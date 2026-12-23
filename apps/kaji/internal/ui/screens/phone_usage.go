@@ -25,7 +25,7 @@ const settingsUsageHigh = 80
 // PhoneUsage is the page of what the agents use: quotas, tokens and spend, and the memory and CPU of what runs.
 func PhoneUsage(cx *core.Scope, app *state.AppState) core.Node {
 	tab := app.Resources.UsageTab
-	return settingsPage(cx, func(cx *core.Scope) core.Node {
+	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		return core.View{TestID: "usage-modal", Style: phone.Fill, Children: []core.Node{
 			phone.PageHeader(cx, func() string { return locales.NavUsage(cx) }, phone.Back(cx, app),
 				phone.IconButton{TestID: "usage-refresh-btn", Icon: lucide.RefreshCw, Label: func() string { return locales.UsageRefresh(cx) }, OnPress: func() { refreshUsage(app) }}),
@@ -265,7 +265,7 @@ func settingsUsageCard(cx *core.Scope, app *state.AppState) core.Node {
 		settingsPress(cx, "more-usage", label, core.Style{Padding: core.Symmetric(13, phone.Inset), Gap: 4}, func() { app.UsageOpen.Set(true) },
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(24)}, Children: []core.Node{
 				phone.Label(func() string { return locales.NavUsage(cx) }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
-				ui.Icon(lucide.ChevronRight, 18, colors.Border),
+				phone.Push(cx),
 			}},
 			core.Each(tops.Get, func(t settingsUsageTop) string { return t.Provider }, func(cx *core.Scope, item func() settingsUsageTop, _ func() int) core.Node {
 				pct := func() float64 { return item().Percent }

@@ -2833,12 +2833,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			})
 		})
 		out.orders = page
-		out.control = newControlPhone(cx, controlDeps, phoneProject, func(id string) {
-			if find(id).Studio != nil {
-				ordering.Set(false)
-				app.Shell.OpenStudioOrder(id)
-			}
-		})
+		out.control = newControlPhone(cx, controlDeps, phoneProject)
 		return nil
 	}
 	open := func(i int) {

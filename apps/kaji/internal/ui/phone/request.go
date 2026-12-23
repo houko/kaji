@@ -250,7 +250,7 @@ func (c *requestCard) head() core.Node {
 			name += ", " + c.Work()
 		}
 		return name + ", " + kind()
-	}, OnPress: func(core.PressEvent) { c.guarded(c.OnOpen)() }, Style: fill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(Target)}), StyleFunc: pressed(cx), Children: []core.Node{
+	}, OnPress: func(core.PressEvent) { c.guarded(c.OnOpen)() }, Style: fill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(Target)}), StyleFunc: Pressed(cx), Children: []core.Node{
 		c.Avatar,
 		core.View{Style: fill, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 7}, Children: line},
@@ -513,7 +513,7 @@ func (c *requestCard) choice(id string, o protocol.AgentQuestionOption, on func(
 		text = append(text, Label(func() string { return o.Description }, TypeMeta, colors.Faint, 0))
 	}
 	return base.Button{TestID: id, LabelFunc: func() string { return o.Label }, Selected: on, Disabled: c.off, OnPress: func(core.PressEvent) { press() },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(buttonHeight), Padding: core.Symmetric(8, 12)}, StyleFunc: pressed(c.cx), Children: []core.Node{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(buttonHeight), Padding: core.Symmetric(8, 12)}, StyleFunc: Pressed(c.cx), Children: []core.Node{
 			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 1}, Children: text},
 			core.Show{When: on, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, colors.AccentText) }},
 		}}

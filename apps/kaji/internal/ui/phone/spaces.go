@@ -5,25 +5,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
-	ailogo "github.com/yldm-tech/ai-logo/nsgo"
 )
 
-// The parts the Spaces page adds to the kit: a section header that folds, a hairline that follows a nested row, the small marks under a row, notices, and a list's empty state.
-
-// SectionToggle is a SectionHeader that folds the rows under it. Only while folded does it count them, beside a chevron. Its target reaches over the end of the row above by its real size, since a view's hit slop ends at its parent's bounds.
-func SectionToggle(cx *core.Scope, id string, label, count func() string, folded func() bool, press func()) core.Node {
-	colors := ColorsOf(cx)
-	return base.Button{TestID: id, LabelFunc: label, Expanded: func() bool { return !folded() }, OnPress: func(core.PressEvent) { press() }, StyleFunc: pressed(cx),
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 6, MinHeight: core.Pt(Target), Margin: core.Edges{Top: 40 - Target}, Padding: core.Edges{Left: Inset, Right: Inset, Bottom: 6}},
-		Children: []core.Node{
-			Label(label, TypeSection.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Muted, 1),
-			core.Show{When: folded, Then: func(*core.Scope) core.Node {
-				return core.Group{Label(count, TypeMeta, colors.Faint, 1), core.View{Style: core.Style{Height: core.Pt(20), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(lucide.ChevronRight, 14, colors.Faint)}}}
-			}},
-		}}
-}
+// The parts the Spaces page adds to the kit: a hairline that follows a nested row, the small marks under a row, notices, and a list's empty state.
 
 // HairlineAt is a Hairline whose inset follows a row that moves between levels of a tree.
 func HairlineAt(cx *core.Scope, inset func() core.Points) core.Node {
@@ -33,19 +18,9 @@ func HairlineAt(cx *core.Scope, inset func() core.Points) core.Node {
 	}}
 }
 
-// AgentLogo is a provider's mark for an Avatar's square. Codex's colored mark brings a white tile of its own, which would be a square in the square, so there it takes the text's color.
-func AgentLogo(provider, extends string, dark bool) *core.SVG {
-	if provider == "codex" || extends == "codex" {
-		if svg, err := ailogo.Parse("codex", ailogo.Mono); err == nil {
-			return svg
-		}
-	}
-	return theme.ProviderIconSVG(provider, extends, dark)
-}
-
 // Mark is a small button on the line under a row's text. It takes 22 points of the layout and 44 of a finger's.
 func Mark(cx *core.Scope, id string, label func() string, expanded func() bool, press func(), children ...core.Node) core.Node {
-	return base.Button{TestID: id, LabelFunc: label, Expanded: expanded, OnPress: func(core.PressEvent) { press() }, StyleFunc: pressed(cx),
+	return base.Button{TestID: id, LabelFunc: label, Expanded: expanded, OnPress: func(core.PressEvent) { press() }, StyleFunc: Pressed(cx),
 		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(Target), MinHeight: core.Pt(Target), Margin: core.Symmetric((22-Target)/2, 0), FlexShrink: core.Shrink(1)},
 		Children: children}
 }

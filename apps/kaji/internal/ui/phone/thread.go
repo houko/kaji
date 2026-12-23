@@ -111,31 +111,51 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 		}
 		return core.Style{Color: colors.Faint()}
 	}
-	preview := core.Dynamic(func(*core.Scope) core.Node {
-		lines := 1
-		if r.Lines != nil {
-			lines = r.Lines()
+	says := func() core.Color {
+		switch tone() {
+		case ToneUnread:
+			return colors.Text()
+		case ToneRunning:
+			return colors.Up()
+		case ToneFailed:
+			return colors.Danger()
+		case ToneWaiting:
+			return colors.Waiting()
 		}
-		return Label(r.Preview, TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), func() core.Color {
-			switch tone() {
-			case ToneUnread:
-				return colors.Text()
-			case ToneRunning:
-				return colors.Up()
-			case ToneFailed:
-				return colors.Danger()
-			case ToneWaiting:
-				return colors.Waiting()
+		return colors.Faint()
+	}
+	project := func() string {
+		if r.Project == nil {
+			return ""
+		}
+		return r.Project()
+	}
+	named := core.NewMemo(cx, func() bool { return project() != "" }).Get
+	lines := core.NewMemo(cx, func() int {
+		if r.Lines == nil {
+			return 1
+		}
+		return r.Lines()
+	}).Get
+	preview := core.Dynamic(func(*core.Scope) core.Node {
+		n := lines()
+		line := Label(r.Preview, TypeBody.Merge(Grow), says, n)
+		if !named() {
+			return line
+		}
+		if n > 1 {
+			// The lines after the first start under the project.
+			line.ContentFunc = nil
+			line.SpansFunc = func() []core.Span {
+				return []core.Span{{Content: project(), Style: core.Style{FontWeight: ui.Medium, Color: colors.Muted(), Padding: core.Edges{Right: 6}}}, {Content: r.Preview()}}
 			}
-			return colors.Faint()
-		}, lines)
+			return line
+		}
+		return core.View{Style: Grow.Merge(core.Style{Direction: core.Row, Gap: 6}), Children: []core.Node{
+			Label(project, TypeBody.Merge(core.Style{FontWeight: ui.Medium, MaxWidth: core.Pct(45), FlexShrink: core.NoShrink}), colors.Muted, 1), line,
+		}}
 	})
 	second := []core.Node{core.Show{When: func() bool { return tone() == ToneQueued }, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Clock, 15, colors.Faint) }}}
-	if r.Project != nil {
-		second = append(second, core.Show{When: func() bool { return r.Project() != "" }, Then: func(*core.Scope) core.Node {
-			return Label(r.Project, TypeBody.Merge(core.Style{FontWeight: ui.Medium, MaxWidth: core.Pct(45), Margin: core.Edges{Right: 6}, FlexShrink: core.NoShrink}), colors.Muted, 1)
-		}})
-	}
 	second = append(second, preview, core.Show{When: func() bool { return tone() == ToneUnread }, Then: func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5, FlexShrink: core.NoShrink, Margin: core.Edges{Top: 6}}, StyleFunc: ui.Filled(colors.Unread)}
 	}})
@@ -176,7 +196,7 @@ func rowAction(cx *core.Scope, a *RowAction, of func() string) core.Node {
 	colors := ColorsOf(cx)
 	return base.Button{TestID: a.TestID, LabelFunc: func() string { return a.Text() + ", " + of() }, Disabled: a.Disabled, OnPress: func(core.PressEvent) { a.OnPress() },
 		Style:     core.Style{Position: core.Absolute, Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), MinWidth: core.Pt(96), Padding: core.Edges{Right: Inset, Bottom: 13}, AlignItems: core.AlignEnd, JustifyContent: core.JustifyEnd},
-		StyleFunc: pressed(cx),
+		StyleFunc: Pressed(cx),
 		Children: []core.Node{Label(a.Text, TypeButton, func() core.Color {
 			if a.Disabled != nil && a.Disabled() {
 				return colors.Disabled()

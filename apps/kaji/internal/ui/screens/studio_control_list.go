@@ -66,46 +66,6 @@ func controlNeedOf(e controlEmployee) controlNeed {
 	return controlNeed{}
 }
 
-// Text is what a permission would do, in full: its command, else the file or description it names. The title line above it already says a text equal to it.
-func (n controlNeed) Text() (text string, mono bool) {
-	p := n.Permission
-	title := n.Title()
-	for _, c := range []struct {
-		text string
-		mono bool
-	}{{p.Command, true}, {p.FilePath, true}, {p.Description, false}} {
-		if t := strings.TrimSpace(c.text); t != "" && t != title {
-			return t, c.mono
-		}
-	}
-	return "", false
-}
-
-// Title is the request in a line.
-func (n controlNeed) Title() string {
-	switch n.Kind {
-	case needPermission:
-		return nonEmptyStr(n.Permission.Title, n.Permission.ToolName)
-	case needQuestion:
-		if qs := n.Question.Questions; len(qs) > 0 && qs[0].Question != "" {
-			return qs[0].Question
-		}
-		return n.Question.Title
-	case needPlan:
-		return nonEmptyStr(n.Question.Title, n.Question.PlanText)
-	}
-	return ""
-}
-
-// Choices are the options one tap answers the question with: those of a single question with one choice. A form of several questions, or a free answer, opens the employee's page.
-func (n controlNeed) Choices() []protocol.AgentQuestionOption {
-	qs := n.Question.Questions
-	if n.Kind != needQuestion || len(qs) != 1 || qs[0].MultiSelect || len(qs[0].Options) > 6 {
-		return nil
-	}
-	return qs[0].Options
-}
-
 func controlSectionOf(e controlEmployee) controlSection {
 	if controlNeedOf(e).Kind != needNothing {
 		return sectionNeeds
@@ -157,57 +117,6 @@ func speakForOrders(list []controlEmployee, lead func(missionID string) string) 
 // resumable reports whether e's order stopped in a way Resume continues.
 func (e controlEmployee) resumable() bool {
 	return e.HasMission && !e.SpokenFor && (e.MissionPhase == "stopped" || e.MissionPhase == "queue-error" || e.Status == ctrlError)
-}
-
-// controlRow places an employee in the list.
-type controlRow struct {
-	ID      string
-	Section controlSection
-}
-
-// arrangeControlRows orders list by section, what waited longest first. While still, a row keeps the place it had in prev and a new one joins the end of its section, so nothing moves under a finger reading further down; a row that no longer needs an answer always leaves that section.
-func arrangeControlRows(prev []controlRow, list []controlEmployee, still bool) []controlRow {
-	since := map[string]time.Time{}
-	rows := make([]controlRow, 0, len(list))
-	for _, e := range list {
-		rows = append(rows, controlRow{ID: e.ID, Section: controlSectionOf(e)})
-		since[e.ID] = controlNeedOf(e).Since
-	}
-	rank := map[string]int{}
-	if still {
-		was := map[string]controlSection{}
-		for i, r := range prev {
-			rank[r.ID], was[r.ID] = i, r.Section
-		}
-		for i, r := range rows {
-			if s, ok := was[r.ID]; ok && s != sectionNeeds && r.Section != sectionNeeds {
-				rows[i].Section = s
-			} else if !ok || s != r.Section {
-				rank[r.ID] = len(prev)
-			}
-		}
-	}
-	slices.SortStableFunc(rows, func(a, b controlRow) int {
-		if a.Section != b.Section {
-			return int(a.Section) - int(b.Section)
-		}
-		if still {
-			return rank[a.ID] - rank[b.ID]
-		}
-		if a.Section != sectionNeeds {
-			return 0
-		}
-		sa, sb := since[a.ID], since[b.ID]
-		if sa.IsZero() != sb.IsZero() {
-			// What has no time waits behind what has one.
-			if sa.IsZero() {
-				return 1
-			}
-			return -1
-		}
-		return sa.Compare(sb)
-	})
-	return rows
 }
 
 // matchControl reports whether e answers a search for query in its name, role, department or task.

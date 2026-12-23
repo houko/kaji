@@ -108,7 +108,7 @@ func (s *phoneScripts) logged(cx *core.Scope, r loggedRow) core.Node {
 		names[0] = phone.Label(r.name, phone.TypeLabel, colors.Text, 1)
 		names = append(names, phone.Label(r.detail, phone.TypeMono, colors.Muted, 1))
 	}
-	kids := []core.Node{r.lead, core.View{Style: phoneFill.Merge(core.Style{Gap: 1}), Children: names}}
+	kids := []core.Node{r.lead, core.View{Style: phone.Grow.Merge(core.Style{Gap: 1}), Children: names}}
 	if r.value != nil {
 		kids = append(kids, phone.Label(r.value, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1))
 	}
@@ -124,7 +124,7 @@ func (s *phoneScripts) logged(cx *core.Scope, r loggedRow) core.Node {
 	return core.View{TestID: r.id, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{
 			base.Button{TestID: nonEmpty(r.toggle, r.id+"-toggle"), LabelFunc: r.name, Expanded: open.Get, Disabled: func() bool { return !has() }, OnPress: func(core.PressEvent) { open.Set(!open.GetUntracked()) },
-				Style: phoneFill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(56), Padding: core.Symmetric(8, phone.Inset)}), StyleFunc: phonePressed(cx), Children: kids},
+				Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(56), Padding: core.Symmetric(8, phone.Inset)}), StyleFunc: phone.Pressed(cx), Children: kids},
 			r.end,
 		}},
 		core.Show{When: func() bool { return open.Get() && has() }, Then: func(cx *core.Scope) core.Node {
@@ -193,7 +193,7 @@ func (s *phoneScripts) env(cx *core.Scope) core.Node {
 	entries := core.NewMemoFunc(cx, func() []envEntry { return envEntries(app.WorkspaceEnv.Get()) }, nil).Get
 	return core.View{TestID: "ws-env-section", Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Top: 10, Right: 4}}, Children: []core.Node{
-			core.View{Style: phoneFill, Children: []core.Node{phone.SectionHeader(cx, saying(cx, locales.WsEnvTitle), nil)}},
+			core.View{Style: phone.Grow, Children: []core.Node{phone.SectionHeader(cx, saying(cx, locales.WsEnvTitle), nil)}},
 			phone.IconButton{TestID: "btn-ws-env-reveal", Icon: func() *core.SVG {
 				if s.reveal.Get() {
 					return lucide.EyeOff()
@@ -324,7 +324,7 @@ func (s *phoneScripts) sheets(cx *core.Scope) core.Node {
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{
 				core.Each(func() []bool { return []bool{!s.visible.Get()} }, func(masked bool) bool { return masked }, func(cx *core.Scope, masked func() bool, _ func() int) core.Node {
 					return ui.Input{TestID: "ws-secrets-value", Value: s.secretValue.Get, OnChange: s.secretValue.Set, OnSubmit: func(string) { keep() }, Masked: core.Untracked(cx, masked), NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
-						PlaceholderFunc: saying(cx, locales.SecretsValuePlaceholder), LabelFunc: saying(cx, locales.SecretsValuePlaceholder), Style: phoneFill.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))}
+						PlaceholderFunc: saying(cx, locales.SecretsValuePlaceholder), LabelFunc: saying(cx, locales.SecretsValuePlaceholder), Style: phone.Grow.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))}
 				}),
 				phone.IconButton{TestID: "ws-secrets-reveal", Icon: func() *core.SVG {
 					if s.visible.Get() {

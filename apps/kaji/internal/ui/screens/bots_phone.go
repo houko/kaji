@@ -48,7 +48,7 @@ func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
 			phone.PushHeader{
 				Title:   func() string { return bot().Name },
 				Detail:  func() string { return botAbout(cx, app, bot()) },
-				Avatar:  phone.FaceAvatar{Size: phone.AvatarThread, Face: func() string { return botFace(app, bot()) }, Badge: func() phone.Badge { return botBadge(app, bot()) }},
+				Avatar:  phone.FaceAvatar{Size: phone.AvatarThread, Face: func() string { return phone.BotFace(app, bot()) }, Badge: func() phone.Badge { return botBadge(app, bot()) }},
 				TitleID: "bot-about", OnTitle: func() { app.Shell.OpenContact(id) },
 				Lined: true, Trailing: botPhoneMenu(cx, app, confirms), Back: phone.Back(cx, app),
 			},
@@ -119,18 +119,6 @@ func botAbout(cx *core.Scope, app *state.AppState, b protocol.Bot) string {
 		}
 	}
 	return strings.Join(parts, " · ")
-}
-
-// botFace is a bot's portrait: that of the employee it works as, else one picked by its name.
-func botFace(app *state.AppState, b protocol.Bot) string {
-	if studio := app.Shell.Studio.Get(); studio != nil {
-		for _, e := range studio.Staff.Get() {
-			if e.ID == b.ID && b.ID != "" {
-				return phone.Face(e)
-			}
-		}
-	}
-	return phone.LeadFace("lounge", b.Name)
 }
 
 func phoneMenu(cx *core.Scope, testID string, icon func() *core.SVG, label func() string, items func(closeThen func(func()) func()) []core.Node) core.Node {
@@ -278,7 +266,7 @@ func botAgentBusy(ag *protocol.AgentSnapshot) bool {
 
 // botAvatar is the bot as every list draws it.
 func botAvatar(app *state.AppState, bot func() protocol.Bot, size core.Points, badge func() phone.Badge) phone.FaceAvatar {
-	return phone.FaceAvatar{Face: func() string { return botFace(app, bot()) }, Size: size, Badge: badge}
+	return phone.FaceAvatar{Face: func() string { return phone.BotFace(app, bot()) }, Size: size, Badge: badge}
 }
 
 // counted is a tab's label with how many of its items wait for the owner.

@@ -2001,8 +2001,6 @@ studioShip:
   message: "What must work before release? I’ll organize testing and prepare release notes."
 studioRemote:
   message: "CEO Console"
-studioOnHost:
-  message: "Files and agents stay on the selected computer."
 studioFirstPerson:
   message: "First person · V"
 studioOverhead:
@@ -7263,20 +7261,12 @@ cityUnstored:
   message: "Couldn’t save this stamp on the device."
 cityMuted:
   message: "Sound unavailable"
-phoneControlRoom:
-  message: "Control Room"
 phoneOrders:
   message: "Orders"
 phoneOrder:
   message: "Order"
-phoneNewOrder:
-  message: "New order"
-phoneAllClear:
-  message: "Nothing needs you"
 phoneAccept:
   message: "Accept"
-phoneReviewCommand:
-  message: "Review"
 phoneAnswerRequest:
   message: "Answer request"
 phoneAllowedOnce:
@@ -7285,14 +7275,10 @@ phoneDenied:
   message: "Denied"
 phoneAnswered:
   message: "Answered"
-phoneNext:
-  message: "Next"
 phoneNextPerson:
   message: "Next: {name}"
 phoneMessage:
   message: "Message {name}"
-phoneTo:
-  message: "To"
 phoneEveryone:
   message: "Everyone"
 phoneDepartments:
@@ -7301,8 +7287,6 @@ phoneMeeting:
   message: "Call a meeting"
 phoneNewBranch:
   message: "New branch"
-phoneCopies:
-  message: "{count, plural, one {# copy} other {# copies}}"
 phoneOffline:
   message: "{host} is offline"
 phoneReconnect:
@@ -7323,12 +7307,6 @@ phoneMoveTitle:
   message: "Move {name}"
 phoneMoveTo:
   message: "Move to {place}"
-phoneNoStaff:
-  message: "No staff yet"
-phoneApp:
-  message: "App"
-phoneMore:
-  message: "More"
 phoneNow:
   message: "Now"
   description: "Age of a phone list row that was active within the last minute."
@@ -7361,8 +7339,6 @@ phoneAsksPlan:
   message: "Plan waits for you"
 phoneAsksAccept:
   message: "Waits for acceptance"
-phoneAsksMerge:
-  message: "PR can be merged"
 phoneAsksFailed:
   message: "Failed"
 phoneAlwaysAllow:

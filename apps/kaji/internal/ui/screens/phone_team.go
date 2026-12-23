@@ -50,6 +50,11 @@ func PhoneTeam(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node {
 func (t workTeam) page(cx *core.Scope) core.Node {
 	app := t.app
 	searching, query := core.NewSignal(cx, false), core.NewSignal(cx, "")
+	search := func(on bool) {
+		searching.Set(on)
+		query.Set("")
+	}
+	phone.InPage(cx, searching.Get, func() { search(false) })
 	find := func() string { return locales.PhWorkFind(cx) }
 	rooms := core.NewMemoFunc(cx, func() []teamRoom { return t.rooms(cx, strings.ToLower(strings.TrimSpace(query.Get()))) }, func(a, b []teamRoom) bool {
 		return slices.EqualFunc(a, b, func(a, b teamRoom) bool {
@@ -77,15 +82,11 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 		t.desk.deps.game.Refresh()
 	}
 	return core.View{TestID: "team-surface", Style: phone.Fill, Children: []core.Node{
+		phone.TabHeader(cx, app, func() string { return locales.PhoneTeam(cx) },
+			phone.IconButton{TestID: "team-search", Icon: lucide.Search, Tint: phone.ColorsOf(cx).Text, Label: find, OnPress: func() { search(!searching.GetUntracked()) }},
+			t.add(cx)),
 		core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{Padding: core.Edges{Top: 6}, FlexShrink: core.NoShrink}, Children: []core.Node{phone.FilterField(cx, "team-search-field", query.Get, query.Set, find, func() {
-				query.Set("")
-				searching.Set(false)
-			})}}
-		}, Else: func(cx *core.Scope) core.Node {
-			return phone.TabHeader(cx, app, func() string { return locales.PhoneTeam(cx) }, nil,
-				phone.IconButton{TestID: "team-search", Icon: lucide.Search, Tint: phone.ColorsOf(cx).Text, Label: find, OnPress: func() { searching.Set(true) }},
-				t.add(cx))
+			return phone.FilterField(cx, "team-search-field", query.Get, query.Set, find, func() { search(false) })
 		}},
 		list,
 	}}
@@ -365,15 +366,13 @@ func (t workTeam) keep(cx *core.Scope, id func() string) func() controlEmployee 
 // PhoneTeamDetail is a page of the company's own, opened with ShellUIState.OpenPhoneDetail(state.PhoneTeamDetail, id). Every id it knows has its case here.
 func PhoneTeamDetail(cx *core.Scope, app *state.AppState, s *PhoneStudio, id string) core.Node {
 	t := workTeam{app: app, desk: s.control, orders: s.orders}
-	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
-		switch id {
-		case teamGroups:
-			return t.groups(cx)
-		case teamOperations:
-			return s.orders.operations(cx, phone.Back(cx, app))
-		}
-		return t.hire(cx)
-	})
+	switch id {
+	case teamGroups:
+		return phone.ListPage(cx, t.groups)
+	case teamOperations:
+		return phone.PushPage(cx, func(cx *core.Scope) core.Node { return s.orders.operations(cx, phone.Back(cx, app)) })
+	}
+	return phone.PushPage(cx, t.hire)
 }
 
 // groups are the chats several bots share.
@@ -434,9 +433,9 @@ func groupFaces(cx *core.Scope, app *state.AppState, size core.Points, members f
 		return core.Show{When: func() bool { return len(members()) > i }, Then: func(cx *core.Scope) core.Node {
 			a := phone.FaceAvatar{Size: small, Face: func() string {
 				if m := members(); i < len(m) {
-					return botFace(app, m[i])
+					return phone.BotFace(app, m[i])
 				}
-				return botFace(app, protocol.Bot{})
+				return phone.BotFace(app, protocol.Bot{})
 			}}
 			if i > 0 {
 				a.Badge = badge

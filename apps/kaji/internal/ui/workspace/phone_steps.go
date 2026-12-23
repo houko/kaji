@@ -79,13 +79,13 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 		core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
 			cx.Post(field.Focus)
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Left: phone.Inset, Right: 4}, MinHeight: core.Pt(52)}, Children: []core.Node{
-				ui.Input{TestID: "thread-steps-find", Ref: field, Value: query.Get, OnChange: query.Set, PlaceholderFunc: func() string { return locales.PhThreadFindSteps(cx) }, LabelFunc: func() string { return locales.PhThreadFindSteps(cx) }, Style: phoneFill.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))},
+				ui.Input{TestID: "thread-steps-find", Ref: field, Value: query.Get, OnChange: query.Set, PlaceholderFunc: func() string { return locales.PhThreadFindSteps(cx) }, LabelFunc: func() string { return locales.PhThreadFindSteps(cx) }, Style: phone.Grow.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))},
 				phone.IconButton{TestID: "thread-steps-find-close", Icon: lucide.X, Label: func() string { return locales.ActionClose(cx) }, OnPress: func() { searching.Set(false); query.Set("") }},
 			}}
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Edges{Left: phone.Inset, Right: 6}, MinHeight: core.Pt(52)}, Children: []core.Node{
 				core.Text{Role: core.RoleHeader, ContentFunc: count, Style: phone.TypeName, StyleFunc: ui.Colored(colors.Text), MaxLines: 1},
-				phone.Label(func() string { return phoneSpan(cx, entry().Elapsed) }, phone.TypeBody.Merge(phoneFill), colors.Muted, 1),
+				phone.Label(func() string { return phoneSpan(cx, entry().Elapsed) }, phone.TypeBody.Merge(phone.Grow), colors.Muted, 1),
 				phone.IconButton{TestID: "thread-steps-search", Icon: lucide.Search, Label: func() string { return locales.PhThreadFindSteps(cx) }, OnPress: func() { searching.Set(true) }},
 			}}
 		}},
@@ -227,7 +227,7 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step) cor
 	}
 	words := []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 10}, Children: []core.Node{
-			phone.Label(title, phone.TypeLabel.Merge(phoneFill), colors.Text, lines),
+			phone.Label(title, phone.TypeLabel.Merge(phone.Grow), colors.Text, lines),
 			phoneCounts(cx, "", phone.TypeMono.Merge(core.Style{LineHeight: 22}), func() int { n, _ := delta(); return n }, func() int { _, n := delta(); return n }),
 		}},
 		core.Show{When: func() bool { text, _ := stepDetail(step()); return text != "" }, Then: func(*core.Scope) core.Node {
@@ -243,10 +243,10 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step) cor
 	row := core.Style{Direction: core.Row, Gap: 14, Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Top: 11, Bottom: 11}, MinHeight: core.Pt(phone.Target)}
 	head := []core.Node{
 		core.View{Style: core.Style{Width: core.Pt(20), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{icon}},
-		core.View{Style: phoneFill.Merge(core.Style{Gap: 1, JustifyContent: core.JustifyCenter}), Children: words},
+		core.View{Style: phone.Grow.Merge(core.Style{Gap: 1, JustifyContent: core.JustifyCenter}), Children: words},
 	}
 	kids := []core.Node{core.Show{When: opens, Then: func(cx *core.Scope) core.Node {
-		return base.Button{TestID: "thread-step", LabelFunc: title, OnPress: func(core.PressEvent) { open() }, Style: row, StyleFunc: phonePressed(cx), Children: head}
+		return base.Button{TestID: "thread-step", LabelFunc: title, OnPress: func(core.PressEvent) { open() }, Style: row, StyleFunc: phone.Pressed(cx), Children: head}
 	}, Else: func(cx *core.Scope) core.Node { return core.View{TestID: "thread-step", Style: row, Children: head} }}}
 	under := core.Style{Padding: core.Edges{Left: stepEdge, Right: phone.Inset}}
 	if kind == protocol.TimelineTodo {
@@ -295,7 +295,7 @@ func todoLine(cx *core.Scope, it func() protocol.TodoItem) core.Node {
 			}
 			return colors.Faint()
 		})}},
-		phone.Label(func() string { return it().Content }, phone.TypeBody.Merge(phoneFill), colors.Muted, 0),
+		phone.Label(func() string { return it().Content }, phone.TypeBody.Merge(phone.Grow), colors.Muted, 0),
 	}}
 }
 

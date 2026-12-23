@@ -83,8 +83,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 		placeTint = colors.Faint
 	}
 	action := func() bool { return r.Action != nil && (r.Action.Shown == nil || r.Action.Shown()) }
-	fill := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
-	title := Label(r.Title, TypeName.Merge(fill), colors.Text, 1)
+	title := Label(r.Title, TypeName.Merge(Grow), colors.Text, 1)
 	title.StyleFunc = func() core.Style {
 		s := core.Style{Color: colors.Text()}
 		if r.Quiet != nil && r.Quiet() {
@@ -112,7 +111,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 			}
 			return n
 		}).Get
-		second := []core.Node{core.Dynamic(func(*core.Scope) core.Node { return Label(r.Detail, style.Merge(fill), tint, lines()) })}
+		second := []core.Node{core.Dynamic(func(*core.Scope) core.Node { return Label(r.Detail, style.Merge(Grow), tint, lines()) })}
 		if r.End != nil {
 			second = append(second, r.End)
 		}
@@ -138,7 +137,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			r.Avatar,
-			core.View{Style: fill, Children: text},
+			core.View{Style: Grow, Children: text},
 		}}
 	kids := []core.Node{main}
 	if r.Action != nil {
@@ -147,7 +146,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 			off := func() bool { return a.Disabled != nil && a.Disabled() }
 			return base.Button{TestID: a.TestID, LabelFunc: func() string { return a.Text() + ", " + r.Title() }, Disabled: a.Disabled, OnPress: func(core.PressEvent) { a.OnPress() },
 				Style:     core.Style{Position: core.Absolute, Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), MinWidth: core.Pt(96), Padding: core.Edges{Right: Inset, Bottom: 11}, AlignItems: core.AlignEnd, JustifyContent: core.JustifyEnd},
-				StyleFunc: pressed(cx),
+				StyleFunc: Pressed(cx),
 				Children: []core.Node{Label(a.Text, TypeButton, func() core.Color {
 					if off() {
 						return colors.Disabled()
@@ -164,7 +163,8 @@ func (r Row) Render(cx *core.Scope) core.Node {
 	return core.View{Children: out}
 }
 
-func pressed(cx *core.Scope) func() core.Style {
+// Pressed is how a target of the kit looks under a finger and with the focus.
+func Pressed(cx *core.Scope) func() core.Style {
 	return func() core.Style {
 		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, 2)}
 	}
@@ -210,12 +210,22 @@ type ActionRow struct {
 	Text      func() string
 	Value     func() string
 	ValueMono bool
+	// End stands where the value does, for one of more than a text.
+	End core.Node
 	// Push shows that it opens a page or a sheet, and Checked that it is the current choice.
 	Push     bool
 	Checked  func() bool
 	Danger   bool
 	Disabled func() bool
 	OnPress  func()
+}
+
+// edge is where the row's label starts.
+func (r ActionRow) edge() core.Points {
+	if r.Icon == nil && r.Leading == nil {
+		return Inset
+	}
+	return labelEdge
 }
 
 func (r ActionRow) Render(cx *core.Scope) core.Node {
@@ -247,11 +257,14 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 		}
 		kids = append(kids, Label(r.Value, style.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(55)}), colors.Faint, 1))
 	}
+	if r.End != nil {
+		kids = append(kids, r.End)
+	}
 	if r.Checked != nil {
 		kids = append(kids, core.Show{When: r.Checked, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, colors.AccentText) }})
 	}
 	if r.Push {
-		kids = append(kids, ui.Icon(lucide.ChevronRight, 18, colors.Border))
+		kids = append(kids, Push(cx))
 	}
 	return base.Button{TestID: r.TestID, LabelFunc: r.Text, Selected: r.Checked, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(6, Inset)},
@@ -261,7 +274,10 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 		Children: kids}
 }
 
-// Actions is a list of ActionRows with the hairlines between them.
+// Push is the chevron of a row that opens a page.
+func Push(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronRight, 18, ColorsOf(cx).Faint) }
+
+// Actions is a list of ActionRows with the hairlines between them, each from the edge of the label over it.
 func Actions(cx *core.Scope, rows ...core.Node) core.Node {
 	var kids []core.Node
 	for _, r := range rows {
@@ -269,12 +285,19 @@ func Actions(cx *core.Scope, rows ...core.Node) core.Node {
 			if built == nil {
 				return nil
 			}
-			return core.Group{built, Hairline(cx, labelEdge)}
+			return core.Group{built, Hairline(cx, rowEdge(built))}
 		}); ok {
 			kids = append(kids, region)
 			continue
 		}
-		kids = append(kids, core.Group{r, Hairline(cx, labelEdge)})
+		kids = append(kids, core.Group{r, Hairline(cx, rowEdge(r))})
 	}
 	return core.View{Children: kids}
+}
+
+func rowEdge(row core.Node) core.Points {
+	if r, ok := row.(interface{ edge() core.Points }); ok {
+		return r.edge()
+	}
+	return labelEdge
 }

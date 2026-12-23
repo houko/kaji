@@ -405,22 +405,9 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 	}}
 }
 
-// header is phone.TabHeader, whose title gives way to a long name of a computer. This one keeps its title whole: the name is cut first, and very large text gets smaller.
 func (c *controlPage) header(cx *core.Scope) core.Node {
-	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: phone.Inset, Right: 8}}, Children: []core.Node{
-			core.Text{Role: core.RoleHeader, ContentFunc: func() string { return locales.TabControl(cx) }, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: phone.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: ui.Colored(c.colors.Text)},
-			core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(phone.Target)}, Children: []core.Node{phone.HostScope(cx, c.app)}},
-			phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }},
-			base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { c.app.Shell.OpenSettings() },
-				Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
-				StyleFunc: func() core.Style {
-					return core.Style{Active: &core.Style{Opacity: core.Alpha(.6)}, FocusVisible: ui.FocusRing(cx, 0)}
-				},
-				Children: []core.Node{phone.FaceAvatar{Size: phone.AvatarOwner, Face: func() string { return phone.Owner }}}},
-		}},
-		phone.OfflineBar(cx, c.app),
-	}}
+	return phone.TabHeader(cx, c.app, func() string { return locales.TabControl(cx) },
+		phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }})
 }
 
 func (c *controlPage) chips(cx *core.Scope) core.Node {

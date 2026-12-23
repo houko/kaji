@@ -141,13 +141,13 @@ func (t *phoneTerminal) keys(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return !t.typing.Get() }, Then: func(cx *core.Scope) core.Node {
 		keys := make([]core.Node, len(terminalKeys))
 		for i, k := range terminalKeys {
-			keys[i] = base.Button{TestID: "terminal-key-" + k.name, Label: k.label, Disabled: func() bool { return !phone.Online(t.app) }, OnPress: func(core.PressEvent) { send(k.seq) }, Style: t.keyFace(), StyleFunc: phonePressed(cx), Children: []core.Node{
+			keys[i] = base.Button{TestID: "terminal-key-" + k.name, Label: k.label, Disabled: func() bool { return !phone.Online(t.app) }, OnPress: func(core.PressEvent) { send(k.seq) }, Style: t.keyFace(), StyleFunc: phone.Pressed(cx), Children: []core.Node{
 				phone.Label(func() string { return k.label }, phone.TypeMonoName, colors.Text, 1),
 			}}
 		}
 		return core.View{TestID: "terminal-keys", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(46), Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: t.barFill, Children: []core.Node{
 			phone.IconButton{TestID: "terminal-keyboard", Icon: lucide.Keyboard, Label: saying(cx, locales.PhThreadKeyboard), Tint: colors.Text, OnPress: t.view.Focus},
-			core.Scroll{Horizontal: true, HideIndicator: true, Style: phoneFill, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row}, Children: keys}}},
+			core.Scroll{Horizontal: true, HideIndicator: true, Style: phone.Grow, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row}, Children: keys}}},
 		}}
 	}}
 }

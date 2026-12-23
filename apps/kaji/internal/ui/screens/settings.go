@@ -1512,16 +1512,10 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 
 // --- Shared screen chrome helpers ---
 
-// screenHeader is a page's header: the phone's in the compact layout, with back on a page below a tab's root, and otherwise the desk's, whose ribbon already names the page.
+// screenHeader is a page's header: the phone's in the compact layout and otherwise the desk's, whose ribbon already names the page.
 func screenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title func() string, trailing core.Node) core.Node {
 	return core.Show{When: phoneLayout(cx, app).Get, Then: func(cx *core.Scope) core.Node {
-		switch {
-		case phone.Pushed(cx):
-			return phone.PageHeader(cx, title, phone.Back(cx, app), trailing)
-		case trailing == nil:
-			return phone.TabHeader(cx, app, title, nil)
-		}
-		return phone.TabHeader(cx, app, title, nil, trailing)
+		return phone.PageHeader(cx, title, phone.Back(cx, app), trailing)
 	}, Else: func(cx *core.Scope) core.Node { return deskHeader(cx, app, trailing) }}
 }
 

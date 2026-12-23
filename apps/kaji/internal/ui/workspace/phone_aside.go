@@ -165,7 +165,7 @@ func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, ro
 	open := core.NewSignal(cx, false)
 	return core.View{Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Left: 44}}, Children: []core.Node{
 		base.Button{TestID: id, LabelFunc: func() string { return why() + ", " + text() }, OnPress: func(core.PressEvent) { open.Set(true) },
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, JustifyContent: core.JustifyEnd, Gap: 8, MinHeight: core.Pt(phone.Target), MaxWidth: core.Pct(100)}, StyleFunc: phonePressed(cx), Children: []core.Node{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, JustifyContent: core.JustifyEnd, Gap: 8, MinHeight: core.Pt(phone.Target), MaxWidth: core.Pct(100)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 				core.View{Style: core.Style{Height: core.Pt(41), JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Icon(lucide.Clock, 16, colors.Faint)}},
 				core.View{Style: core.Style{Opacity: core.Alpha(.55), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(bubbleWidth)}, Children: []core.Node{phoneBubble(cx, text, func(*core.Scope) core.Node { return core.Group{} })}},
 			}},
@@ -236,15 +236,15 @@ type asideRow struct {
 
 func (r asideRow) Render(cx *core.Scope) core.Node {
 	colors := phone.ColorsOf(cx)
-	words := core.View{Style: phoneFill.Merge(core.Style{Gap: 1}), Children: []core.Node{
+	words := core.View{Style: phone.Grow.Merge(core.Style{Gap: 1}), Children: []core.Node{
 		phone.Label(r.Text, phone.TypeLabel, colors.Text, 2),
 		core.Show{When: func() bool { return r.Detail() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(r.Detail, phone.TypeMeta, colors.Faint, 3) }},
 	}}
 	icon := core.View{Style: core.Style{Width: core.Pt(20), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{r.Icon}}
-	line := phoneFill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, MinHeight: core.Pt(56), Padding: core.Symmetric(8, 0)})
+	line := phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, MinHeight: core.Pt(56), Padding: core.Symmetric(8, 0)})
 	body := core.Node(core.View{Style: line, Children: []core.Node{icon, words}})
 	if r.OnPress != nil {
-		body = base.Button{TestID: r.TestID, LabelFunc: r.Text, OnPress: func(core.PressEvent) { r.OnPress() }, Style: line, StyleFunc: phonePressed(cx), Children: []core.Node{icon, words, ui.Icon(lucide.ChevronRight, 18, colors.Faint)}}
+		body = base.Button{TestID: r.TestID, LabelFunc: r.Text, OnPress: func(core.PressEvent) { r.OnPress() }, Style: line, StyleFunc: phone.Pressed(cx), Children: []core.Node{icon, words, ui.Icon(lucide.ChevronRight, 18, colors.Faint)}}
 	}
 	kids := []core.Node{body}
 	if r.Action != nil {

@@ -129,7 +129,7 @@ func settingsHostRow(cx *core.Scope, app *state.AppState, id string, item func()
 		}},
 	}
 	if push {
-		kids = append(kids, ui.Icon(lucide.ChevronRight, 18, colors.Border))
+		kids = append(kids, phone.Push(cx))
 	}
 	return settingsPress(cx, id, func() string { return name() + ", " + words() }, core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(60), Padding: core.Symmetric(8, phone.Inset)}, press, kids...)
 }

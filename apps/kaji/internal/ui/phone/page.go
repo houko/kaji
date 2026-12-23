@@ -17,6 +17,9 @@ import (
 // Fill takes the room a page has.
 var Fill = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 
+// Grow takes the room its neighbours in a row leave, however long what is in it.
+var Grow = core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
+
 // TabPage is a tab's root page: it keeps clear of the status bar and the sides, and its list runs on under the floating tab bar, where it fades out. The list leaves TabClearance free at its end, which it reads as its bottom inset (core.Insets, core.EnvSafeArea). Column does.
 func TabPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 	ground := ColorsOf(cx).Background
@@ -54,36 +57,27 @@ func inside(insets func(*core.Scope) core.Edges, page func(*core.Scope) core.Nod
 	})
 }
 
-// TabHeader is the header of a tab's root page: its title, the page's own actions, the computer it shows and the user's portrait, which opens Settings. The bar that says the computer is offline stands under it.
-func TabHeader(cx *core.Scope, app *state.AppState, title func() string, scope core.Node, actions ...core.Node) core.Node {
-	colors := ColorsOf(cx)
-	kids := []core.Node{core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: TypeTitle.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(72)}), StyleFunc: ui.Colored(colors.Text)}}
-	if scope != nil {
-		kids = append(kids, scope)
+// ListPage is a pushed page that ends in a list: the list runs on under the home indicator and ends clear of it and of the keyboard by its bottom inset, which Column reads. A page with something at its foot is a PushPage.
+func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
+	return core.View{Style: Fill.Merge(core.Style{PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Left: core.EnvSafeArea, Right: core.EnvSafeArea}}), Children: []core.Node{inside(func(cx *core.Scope) core.Edges {
+		env := cx.Env()
+		return core.Edges{Bottom: max(env.KeyboardHeight(), env.SafeArea().Bottom)}
+	}, page)}}
+}
+
+// TabHeader is the header of a tab's root page: its title, the computer it shows, the page's own actions and the user's portrait, which opens Settings. The title stays whole: a long name of a computer is cut first, and very large text gets smaller. The bar that says the computer is offline stands under it.
+func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions ...core.Node) core.Node {
+	kids := []core.Node{
+		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: ui.Colored(ColorsOf(cx).Text)},
+		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, Children: []core.Node{HostScope(cx, app)}},
 	}
-	kids = append(append(kids, HostScope(cx, app)), actions...)
-	kids = append(kids, base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { app.Shell.OpenSettings() },
-		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: pressed(cx),
+	kids = append(append(kids, actions...), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { app.Shell.OpenSettings() },
+		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx),
 		Children: []core.Node{FaceAvatar{Size: AvatarOwner, Face: func() string { return Owner }}}})
 	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: Inset, Right: 8}}, Children: kids},
 		OfflineBar(cx, app),
 	}}
-}
-
-// ScopeButton is a choice beside a page's title that narrows what the page shows.
-func ScopeButton(cx *core.Scope, id string, label, text func() string, press func()) core.Node {
-	return scopeButton(cx, id, label, text, nil, press)
-}
-
-func scopeButton(cx *core.Scope, id string, label, text func() string, lead core.Node, press func()) core.Node {
-	colors := ColorsOf(cx)
-	kids := []core.Node{Label(text, TypeScope.Merge(core.Style{MaxWidth: core.Pt(96)}), colors.Muted, 1), ui.Icon(lucide.ChevronDown, 15, colors.Muted)}
-	if lead != nil {
-		kids = append([]core.Node{lead}, kids...)
-	}
-	return base.Button{TestID: id, LabelFunc: label, OnPress: func(core.PressEvent) { press() },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(Target), Padding: core.Symmetric(0, 6), FlexShrink: core.Shrink(1), MinWidth: core.Pt(Target)}, StyleFunc: pressed(cx), Children: kids}
 }
 
 // HostName is the name of the computer the app shows.
@@ -100,29 +94,30 @@ func HostName(app *state.AppState) string {
 // HostScope names the computer the page shows, with a dot that goes out while it does not answer, and opens the list of paired ones.
 func HostScope(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ColorsOf(cx)
-	return scopeButton(cx, "home-host", func() string { return locales.HomeHost(cx) + ", " + HostName(app) }, func() string { return HostName(app) }, core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
-		if Online(app) {
-			return core.Style{Background: colors.Up()}
-		}
-		return core.Style{Background: colors.Faint()}
-	}}, func() { app.Shell.HostsOpen.Set(true) })
-}
-
-// HeaderText is a header's text button.
-func HeaderText(cx *core.Scope, id string, text func() string, press func()) core.Node {
-	return base.Button{TestID: id, LabelFunc: text, OnPress: func(core.PressEvent) { press() }, Style: core.Style{MinHeight: core.Pt(Target), Padding: core.Symmetric(0, 10), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: pressed(cx),
-		Children: []core.Node{Label(text, TypeButton.Merge(core.Style{FontWeight: ui.Medium}), ColorsOf(cx).Muted, 1)}}
+	name := func() string { return HostName(app) }
+	return base.Button{TestID: "home-host", LabelFunc: func() string { return locales.HomeHost(cx) + ", " + name() }, OnPress: func(core.PressEvent) { app.Shell.HostsOpen.Set(true) },
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(Target), Padding: core.Symmetric(0, 6), FlexShrink: core.Shrink(1), MinWidth: core.Pt(Target)}, StyleFunc: Pressed(cx), Children: []core.Node{
+			core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+				if Online(app) {
+					return core.Style{Background: colors.Up()}
+				}
+				return core.Style{Background: colors.Faint()}
+			}},
+			Label(name, TypeScope.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(96)}), colors.Muted, 1), ui.Icon(lucide.ChevronDown, 15, colors.Muted),
+		}}
 }
 
 // PushHeader is the header of a pushed page: back, what the page is about and what can be done with it.
 type PushHeader struct {
+	// Title is nil on a page that names itself under the header.
 	Title func() string
 	// Detail is a faint second line, and Avatar stands before both. With OnTitle they are one target.
 	Detail  func() string
 	Avatar  core.Node
 	OnTitle func()
-	// TitleID is the target's test id.
+	// TitleID is the target's test id, and Scoped draws it as a choice of what the page shows, a chevron down at Detail.
 	TitleID string
+	Scoped  bool
 	// Waiting is how many other conversations wait for the user, an orange count beside back.
 	Waiting func() int
 	// Lined draws a hairline below, over a thread that scrolls.
@@ -149,7 +144,7 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		if levels == nil || !levels.Back(cx) {
 			h.Back()
 		}
-	}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: pressed(cx), Children: []core.Node{
+	}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx), Children: []core.Node{
 		ui.Icon(lucide.ChevronLeft, 27, colors.Text),
 		core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
 			return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.WaitingFill), Children: []core.Node{
@@ -162,26 +157,39 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 			}}
 		}},
 	}}
-	fill := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
-	lines := []core.Node{core.Text{Role: core.RoleHeader, ContentFunc: h.Title, MaxLines: 1, Style: TypeNavTitle, StyleFunc: ui.Colored(colors.Text)}}
-	if h.OnTitle != nil {
-		lines[0] = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
-			core.Text{Role: core.RoleHeader, ContentFunc: h.Title, MaxLines: 1, Style: TypeNavTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: ui.Colored(colors.Text)},
-			ui.Icon(lucide.ChevronRight, 15, colors.Faint),
-		}}
+	one := core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
+	// marked puts the chevron of the target after the line it belongs to.
+	marked := func(line core.Node, icon Icon) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{line, ui.Icon(icon, 15, colors.Faint)}}
+	}
+	var lines []core.Node
+	if h.Title != nil {
+		title := core.Node(core.Text{Role: core.RoleHeader, ContentFunc: h.Title, MaxLines: 1, Style: TypeNavTitle.Merge(one), StyleFunc: ui.Colored(colors.Text)})
+		if h.OnTitle != nil && !h.Scoped {
+			title = marked(title, lucide.ChevronRight)
+		}
+		lines = append(lines, title)
 	}
 	if h.Detail != nil {
 		lines = append(lines, core.Show{When: func() bool { return h.Detail() != "" }, Then: func(*core.Scope) core.Node {
-			return Label(h.Detail, TypeMeta.Merge(core.Style{LineHeight: 17}), colors.Faint, 1)
+			detail := core.Node(Label(h.Detail, TypeMeta.Merge(core.Style{LineHeight: 17}).Merge(one), colors.Faint, 1))
+			if h.Scoped {
+				detail = marked(detail, lucide.ChevronDown)
+			}
+			return detail
 		}})
 	}
-	middle := []core.Node{core.View{Style: fill, Children: lines}}
+	middle := []core.Node{core.View{Style: Grow, Children: lines}}
 	if h.Avatar != nil {
 		middle = append([]core.Node{h.Avatar}, middle...)
 	}
-	title := core.Node(core.View{Style: fill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}), Children: middle})
+	title := core.Node(core.View{Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}), Children: middle})
 	if h.OnTitle != nil {
-		title = base.Button{TestID: h.TitleID, LabelFunc: h.Title, OnPress: func(core.PressEvent) { h.OnTitle() }, Style: fill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(Target)}), StyleFunc: pressed(cx), Children: middle}
+		label := h.Title
+		if h.Scoped {
+			label = func() string { return h.Title() + ", " + h.Detail() }
+		}
+		title = base.Button{TestID: h.TitleID, LabelFunc: label, OnPress: func(core.PressEvent) { h.OnTitle() }, Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(Target)}), StyleFunc: Pressed(cx), Children: middle}
 	}
 	kids := []core.Node{back, title}
 	if h.Trailing != nil {
@@ -207,15 +215,6 @@ func Column(id string, children ...core.Node) core.Scroll {
 	}}
 }
 
-// AllClear stands in for a list of what waits when nothing does.
-func AllClear(cx *core.Scope, id string) core.Node {
-	colors := ColorsOf(cx)
-	return core.View{TestID: id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(52), Padding: core.Symmetric(0, Inset)}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(avatarSize), AlignItems: core.AlignCenter}, Children: []core.Node{ui.Icon(lucide.CircleCheck, 22, colors.Up)}},
-		Label(func() string { return locales.PhoneAllClear(cx) }, TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Muted, 2),
-	}}
-}
-
 // Online reports whether the host answers (tracked). Everything that sends is disabled while it does not.
 func Online(app *state.AppState) bool { return app.ConnStatus.Get() == "connected" }
 
@@ -228,6 +227,8 @@ func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
 			ui.Icon(lucide.WifiOff, 19, colors.Muted),
 			Label(func() string {
 				switch lost := app.LostAt.Get(); {
+				case app.ConnStatus.Get() == "connecting":
+					return locales.PhSettingsConnecting(cx)
 				case app.ActiveHostNeedsPairing():
 					return locales.PhonePairNeeded(cx, HostName(app))
 				// Other computers still answer, so the bar says which one does not.

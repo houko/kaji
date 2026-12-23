@@ -53,7 +53,7 @@ func Chips(cx *core.Scope, id string, chips func() []Chip, current func() string
 						cx.PlayHaptic(core.HapticSelection)
 						set(item().ID)
 					}
-				}, Style: core.Style{Height: core.Pt(Target), MinWidth: core.Pt(Target), JustifyContent: core.JustifyCenter}, StyleFunc: pressed(cx), Children: []core.Node{
+				}, Style: core.Style{Height: core.Pt(Target), MinWidth: core.Pt(Target), JustifyContent: core.JustifyCenter}, StyleFunc: Pressed(cx), Children: []core.Node{
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 5, Height: core.Pt(34), CornerRadius: 17, Padding: core.Symmetric(0, 10)}, StyleFunc: func() core.Style {
 						if on() {
 							return core.Style{Background: colors.ChipFill()}

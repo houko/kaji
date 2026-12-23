@@ -117,9 +117,9 @@ func (g *phoneGit) branch(cx *core.Scope) core.Node {
 		return strings.Join(parts, " · ")
 	}
 	return base.Button{TestID: "git-branch-select", LabelFunc: func() string { return locales.GitBranch(cx) + ", " + name() }, Disabled: g.offline, OnPress: func(core.PressEvent) { g.branches.Set(true) },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target)}, StyleFunc: phonePressed(cx), Children: []core.Node{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 			ui.Icon(lucide.GitBranch, 21, colors.Muted),
-			core.View{Style: phoneFill, Children: []core.Node{
+			core.View{Style: phone.Grow, Children: []core.Node{
 				phone.Label(name, phone.TypeMonoName, colors.Text, 1),
 				core.Show{When: func() bool { return detail() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(detail, phone.TypeMeta, colors.Muted, 1) }},
 			}},
@@ -148,7 +148,7 @@ func (g *phoneGit) checks(cx *core.Scope) core.Node {
 					case c.URL != "":
 						cx.OpenURL(c.URL, nil)
 					}
-				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phonePressed(cx), Children: []core.Node{
+				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 					ui.IconOf(func() *core.SVG {
 						switch st() {
 						case "failure":
@@ -166,8 +166,8 @@ func (g *phoneGit) checks(cx *core.Scope) core.Node {
 						}
 						return colors.Muted()
 					}),
-					phone.Label(func() string { return name }, phone.TypeLabel.Merge(phoneFill), colors.Text, 2),
-					ui.Icon(lucide.ChevronRight, 18, colors.Border),
+					phone.Label(func() string { return name }, phone.TypeLabel.Merge(phone.Grow), colors.Text, 2),
+					phone.Push(cx),
 				}}, phone.Hairline(cx, 47)}
 			}),
 		}}
@@ -215,7 +215,7 @@ func (g *phoneGit) activity(cx *core.Scope) core.Node {
 			core.Each(items, func(it protocol.PRTimelineItem) string { return it.ID }, func(cx *core.Scope, it func() protocol.PRTimelineItem, _ func() int) core.Node {
 				id := core.Untracked(cx, it).ID
 				return core.Group{core.View{TestID: "pr-entry-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 4, Padding: core.Edges{Left: phone.Inset, Right: 4, Top: 4, Bottom: 10}}, Children: []core.Node{
-					core.View{Style: phoneFill.Merge(core.Style{Gap: 2, Padding: core.Edges{Top: 8}}), Children: []core.Node{
+					core.View{Style: phone.Grow.Merge(core.Style{Gap: 2, Padding: core.Edges{Top: 8}}), Children: []core.Node{
 						phone.Label(func() string {
 							return strings.Join(slices.DeleteFunc([]string{it().Author, verdict(it()), phoneWhen(cx, it().CreatedAt)}, func(s string) bool { return s == "" }), " · ")
 						}, phone.TypeMeta, colors.Muted, 2),
@@ -256,7 +256,7 @@ func (g *phoneGit) commits(cx *core.Scope) core.Node {
 				}
 				return core.Group{base.Button{TestID: "git-commit-" + core.Untracked(cx, c).ShortHash, LabelFunc: func() string { return c().Subject }, OnPress: func(core.PressEvent) {
 					app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, commitPrefix+hash)
-				}, Style: core.Style{Gap: 2, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(9, phone.Inset)}, StyleFunc: phonePressed(cx), Children: []core.Node{
+				}, Style: core.Style{Gap: 2, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(9, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 					phone.Label(func() string { return c().Subject }, phone.TypeLabel, colors.Text, 2),
 					phone.Label(func() string { return c().ShortHash + " · " + c().Author + " · " + phoneWhen(cx, c().Timestamp) }, phone.TypeMeta, colors.Faint, 1),
 					core.Show{When: func() bool { return refs() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(refs, phone.TypeMonoLine, colors.Muted, 1) }},
@@ -380,8 +380,8 @@ func (g *phoneGit) branchRows(open *core.Signal[bool], id string, current func()
 				if !on() {
 					choose(name)
 				}
-			}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48), Padding: core.Symmetric(8, phone.Inset)}, StyleFunc: phonePressed(cx), Children: []core.Node{
-				phone.Label(func() string { return name }, phone.TypeMonoName.Merge(phoneFill), g.colors.Text, 2),
+			}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48), Padding: core.Symmetric(8, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
+				phone.Label(func() string { return name }, phone.TypeMonoName.Merge(phone.Grow), g.colors.Text, 2),
 				core.Show{When: on, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, g.colors.AccentText) }},
 			}}, phone.Hairline(cx, phone.Inset)}
 		})
@@ -672,10 +672,10 @@ func (g *phoneGit) openRequests(cx *core.Scope) core.Node {
 func (g *phoneGit) started(cx *core.Scope, id string, title, detail func() string, action func(*core.Scope) string, start, open func()) core.Node {
 	colors := g.colors
 	text := []core.Node{phone.Label(title, phone.TypeLabel, colors.Text, 2), phone.Label(detail, phone.TypeMeta, colors.Faint, 1)}
-	fill := phoneFill.Merge(core.Style{Gap: 1, MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter})
+	fill := phone.Grow.Merge(core.Style{Gap: 1, MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter})
 	lead := core.Node(core.View{Style: fill, Children: text})
 	if open != nil {
-		lead = base.Button{TestID: id + "-open", LabelFunc: title, OnPress: func(core.PressEvent) { open() }, Style: fill, StyleFunc: phonePressed(cx), Children: text}
+		lead = base.Button{TestID: id + "-open", LabelFunc: title, OnPress: func(core.PressEvent) { open() }, Style: fill, StyleFunc: phone.Pressed(cx), Children: text}
 	}
 	return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: phone.Inset, Right: 8, Top: 6, Bottom: 6}}, Children: []core.Node{lead, phone.TextAction(cx, id, saying(cx, action), start)}}, phone.Hairline(cx, phone.Inset)}
 }

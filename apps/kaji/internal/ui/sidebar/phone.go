@@ -109,26 +109,31 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 	listed := func() bool { v := view.Get(); return v == spacesAll || v == spacesArchived }
-	// What the options leave out of the list, which their icon says in the text's color.
+	// What the options leave out of the list, which a dot on their icon says.
 	narrowed := func() bool { return app.SelectedLabelID.Get() != "" || len(sh.HiddenProvenance.Get()) > 0 }
 	return core.View{TestID: "left-sidebar", Style: phone.Fill, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
-		phone.TabHeader(cx, app, func() string { return locales.NavSpaces(cx) }, nil,
+		phone.TabHeader(cx, app, func() string { return locales.NavSpaces(cx) },
 			core.Show{When: listed, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
-					phone.IconButton{TestID: "sidebar-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, OnPress: func() { searching.Set(true) }},
-					phone.IconButton{TestID: "sidebar-options", Icon: lucide.ListFilter, Label: func() string { return locales.PhSpaceArrange(cx) }, Tint: func() core.Color {
-						if narrowed() {
-							return colors.AccentText()
+					phone.IconButton{TestID: "sidebar-search", Icon: lucide.Search, Tint: colors.Text, Label: func() string { return locales.SidebarSearch(cx) }, OnPress: func() {
+						if core.Untracked(cx, filtering) {
+							endSearch()
+						} else {
+							searching.Set(true)
 						}
-						return colors.Muted()
-					}, OnPress: func() { arranging.Set(true) }},
+					}},
+					core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
+						phone.IconButton{TestID: "sidebar-options", Icon: lucide.ListFilter, Tint: colors.Text, Label: func() string { return locales.PhSpaceArrange(cx) }, OnPress: func() { arranging.Set(true) }},
+						core.Show{When: narrowed, Then: func(*core.Scope) core.Node {
+							return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(9), Right: core.Pt(8), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: ui.Filled(colors.Unread)}
+						}},
+					}},
 				}
 			}},
 		),
-		phone.Chips(cx, "spaces-view", chips, view.Get, show),
 		core.Show{When: func() bool { return listed() && filtering() }, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "sidebar-filter", app.SidebarFilter.Get, app.SidebarFilter.Set, func() string { return locales.SidebarFilterPlaceholder(cx) }, endSearch)
-		}},
+		}, Else: func(cx *core.Scope) core.Node { return phone.Chips(cx, "spaces-view", chips, view.Get, show) }},
 		core.Show{When: listed, Then: func(cx *core.Scope) core.Node {
 			return phoneWorkspaces(cx, app, selecting, choosing, endSelection)
 		}, Else: func(cx *core.Scope) core.Node {

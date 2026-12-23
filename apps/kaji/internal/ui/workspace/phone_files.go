@@ -251,9 +251,9 @@ func (f *phoneFiles) row(cx *core.Scope, e func() protocol.FileEntry) core.Node 
 	}
 	return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 4}}, Children: []core.Node{
 		base.Button{TestID: "explorer-entry-" + first.Name, LabelFunc: func() string { return e().Name }, OnPress: func(core.PressEvent) { f.open(core.Untracked(cx, e)) }, OnLongPress: func(core.PressEvent) { f.about(core.Untracked(cx, e)) },
-			Style: phoneFill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(48), Padding: core.Edges{Left: phone.Inset, Top: 5, Bottom: 5}}), StyleFunc: phonePressed(cx), Children: []core.Node{
+			Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(48), Padding: core.Edges{Left: phone.Inset, Top: 5, Bottom: 5}}), StyleFunc: phone.Pressed(cx), Children: []core.Node{
 				ui.Icon(icon, 21, colors.Muted),
-				core.View{Style: phoneFill, Children: []core.Node{
+				core.View{Style: phone.Grow, Children: []core.Node{
 					phone.Label(func() string { return e().Name }, phone.TypeLabel, colors.Text, 1),
 					core.Show{When: func() bool { return where() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(where, phone.TypeMeta, colors.Faint, 1) }},
 				}},

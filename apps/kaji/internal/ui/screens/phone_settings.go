@@ -8,7 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
@@ -22,25 +21,14 @@ const (
 	settingsHostPage  = "host:"
 )
 
-// settingsPage is a pushed page whose list scrolls under the home indicator and ends clear of it: phone.PushPage would cut the list off above it. The page's list has to end by its bottom inset, as phone.Column does.
-func settingsPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
-	return core.View{Style: phone.Fill.Merge(core.Style{PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Left: core.EnvSafeArea, Right: core.EnvSafeArea}}), StyleFunc: ui.Filled(phone.ColorsOf(cx).Background), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
-		core.ProvideInsets(cx, func() core.Edges {
-			env := cx.Env()
-			return core.Edges{Bottom: max(env.KeyboardHeight(), env.SafeArea().Bottom)}
-		})
-		return page(cx)
-	})}}
-}
-
 // PhoneSettings is the settings list: the computers, what the agents use, the computer's own pages and settings, then the app's. Search finds a single setting in any of them.
 func PhoneSettings(cx *core.Scope, app *state.AppState) core.Node {
-	return settingsPage(cx, func(cx *core.Scope) core.Node { return MoreScreen(cx, app) })
+	return phone.ListPage(cx, func(cx *core.Scope) core.Node { return MoreScreen(cx, app) })
 }
 
 // PhoneSettingsPage is the page of section id of state.SettingsSections.
 func PhoneSettingsPage(cx *core.Scope, app *state.AppState, _ string) core.Node {
-	return settingsPage(cx, func(cx *core.Scope) core.Node {
+	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		motion.Look.Provide(cx, settingsLook(app))
 		return SettingsScreen(cx, app, false)
 	})
@@ -49,7 +37,7 @@ func PhoneSettingsPage(cx *core.Scope, app *state.AppState, _ string) core.Node 
 // PhoneSection is one of the computer's own pages: its projects, its automations or the fleet. While ShellUIState.MoreDetailOpen it shows one of them in the list's place.
 func PhoneSection(cx *core.Scope, app *state.AppState, nav state.NavSection) core.Node {
 	if nav == state.NavProjects {
-		return settingsPage(cx, func(cx *core.Scope) core.Node {
+		return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 			motion.Look.Provide(cx, settingsLook(app))
 			return ProjectsScreen(cx, app, false)
 		})
@@ -64,7 +52,7 @@ func PhoneSection(cx *core.Scope, app *state.AppState, nav state.NavSection) cor
 
 // PhoneSettingsDetail is a page a settings page opens, with ShellUIState.OpenPhoneDetail(state.PhoneSettingsDetail, id). Every id it knows has its case here.
 func PhoneSettingsDetail(cx *core.Scope, app *state.AppState, id string) core.Node {
-	return settingsPage(cx, func(cx *core.Scope) core.Node {
+	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		if choice, ok := strings.CutPrefix(id, settingsChoicePage); ok {
 			return settingsChoiceScreen(cx, app, choice)
 		}

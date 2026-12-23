@@ -93,9 +93,12 @@ func Buttons(children ...core.Node) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: children}
 }
 
+// textAction is what a button that is only a text takes up.
+var textAction = core.Style{MinWidth: core.Pt(Target), MinHeight: core.Pt(Target), Padding: core.Symmetric(0, 8), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}
+
 // TextAction is a text button in the accent's color.
 func TextAction(cx *core.Scope, id string, text func() string, press func()) core.Node {
-	return base.Button{TestID: id, LabelFunc: text, OnPress: func(core.PressEvent) { press() }, Style: core.Style{MinHeight: core.Pt(Target), Padding: core.Symmetric(0, 8), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: pressed(cx),
+	return base.Button{TestID: id, LabelFunc: text, OnPress: func(core.PressEvent) { press() }, Style: textAction, StyleFunc: Pressed(cx),
 		Children: []core.Node{Label(text, TypeButton, ColorsOf(cx).AccentText, 1)}}
 }
 
@@ -120,7 +123,7 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 		tint = colors.Muted
 	}
 	return base.Button{TestID: b.TestID, LabelFunc: b.Label, Disabled: b.Disabled, OnPress: func(core.PressEvent) { b.OnPress() },
-		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}.Merge(Rounded(radius)), StyleFunc: pressed(cx),
+		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}.Merge(Rounded(radius)), StyleFunc: Pressed(cx),
 		Children: []core.Node{ui.IconOf(b.Icon, size, func() core.Color {
 			if b.Disabled != nil && b.Disabled() {
 				return colors.Disabled()
@@ -144,31 +147,40 @@ func PickerFace(cx *core.Scope, icon Icon, text func() string, style core.Style)
 
 // Picker is a PickerFace that runs press.
 func Picker(cx *core.Scope, id string, icon Icon, text func() string, style core.Style, press func()) core.Node {
-	return base.Button{TestID: id, LabelFunc: text, OnPress: func(core.PressEvent) { press() }, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: pressed(cx), Children: []core.Node{PickerFace(cx, icon, text, style)}}
+	return base.Button{TestID: id, LabelFunc: text, OnPress: func(core.PressEvent) { press() }, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: Pressed(cx), Children: []core.Node{PickerFace(cx, icon, text, style)}}
 }
+
+// segmentBar holds the choices of Segments and TabStrip.
+var segmentBar = core.Style{Direction: core.Row, Padding: core.All(3)}.Merge(Rounded(radius))
 
 // Segments picks one of a few choices of equal weight.
 func Segments[T comparable](cx *core.Scope, idPrefix string, values []T, label func(T) string, id func(T) string, current func() T, set func(T)) core.Node {
-	colors := ColorsOf(cx)
 	var kids []core.Node
 	for _, v := range values {
-		on := func() bool { return current() == v }
-		kids = append(kids, base.Button{Role: core.RoleTab, TestID: idPrefix + id(v), LabelFunc: func() string { return label(v) }, Selected: on, OnPress: func(core.PressEvent) { set(v) },
-			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pt(40), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(Rounded(9)),
-			StyleFunc: func() core.Style {
-				if on() {
-					return core.Style{Background: colors.ChipFill()}
-				}
-				return core.Style{}
-			},
-			Children: []core.Node{Label(func() string { return label(v) }, TypeBody.Merge(core.Style{FontWeight: ui.Medium}), func() core.Color {
-				if on() {
-					return colors.Text()
-				}
-				return colors.Muted()
-			}, 1)}})
+		kids = append(kids, segment(cx, idPrefix+id(v), func() string { return label(v) }, func() bool { return current() == v }, core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(0, 4)}, func() { set(v) }))
 	}
-	return core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Padding: core.All(3)}.Merge(Rounded(radius)), StyleFunc: ui.Filled(colors.CodeFill), Children: kids}
+	return core.View{Role: core.RoleTabList, Style: segmentBar, StyleFunc: ui.Filled(ColorsOf(cx).CodeFill), Children: kids}
+}
+
+func segment(cx *core.Scope, id string, label func() string, on func() bool, width core.Style, press func()) core.Node {
+	colors := ColorsOf(cx)
+	name := Label(label, TypeBody.Merge(core.Style{FontWeight: ui.Medium, TextAlign: core.TextAlignCenter, MaxWidth: core.Pct(100)}), func() core.Color {
+		if on() {
+			return colors.Text()
+		}
+		return colors.Muted()
+	}, 1)
+	name.AdjustsFontSizeToFit, name.MinimumFontScale = true, .8
+	return base.Button{Role: core.RoleTab, TestID: id, LabelFunc: label, Selected: on, OnPress: func(core.PressEvent) { press() },
+		Style: width.Merge(core.Style{Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}).Merge(Rounded(9)),
+		StyleFunc: func() core.Style {
+			s := core.Style{FocusVisible: ui.FocusRing(cx, -2)}
+			if on() {
+				s.Background = colors.ChipFill()
+			}
+			return s
+		},
+		Children: []core.Node{name}}
 }
 
 // Field is a text field on the surface color that grows with its lines.

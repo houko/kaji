@@ -35,7 +35,7 @@ type workContact struct {
 
 // PhoneContact is the page of who does the work: employee id, or the agent of the workspace id stands for (state.ContactWorkspace).
 func PhoneContact(cx *core.Scope, app *state.AppState, s *PhoneStudio, id string) core.Node {
-	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
+	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		c := workContact{workTeam: workTeam{app: app, desk: s.control, orders: s.orders}}
 		ws, workspace := state.ContactWorkspace(id)
 		c.emp = func() controlEmployee { return controlEmployee{} }
@@ -154,7 +154,7 @@ func (c workContact) page(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Margin: core.Edges{Top: 10}}, Children: []core.Node{n}}
 	}
 	return core.View{TestID: id, Style: phone.Fill, Children: []core.Node{
-		phone.PageHeader(cx, func() string { return "" }, phone.Back(cx, app), core.Show{When: func() bool { return c.row().Workspace.ID != "" || c.bot().ID != "" }, Then: c.menu}),
+		phone.PushHeader{Back: phone.Back(cx, app), Trailing: core.Show{When: func() bool { return c.row().Workspace.ID != "" || c.bot().ID != "" }, Then: c.menu}},
 		phone.Column("phone-contact-body",
 			core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.Edges{Left: 2 * phone.Inset, Right: 2 * phone.Inset}}, Children: []core.Node{
 				portrait,
@@ -252,7 +252,7 @@ func (c workContact) actions(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return c.row().Agent.ID != "" }, Then: func(cx *core.Scope) core.Node {
 			return button("contact-find", lucide.Search, locales.PhWorkFindIn, colors.Text, away, func() {
 				if app.OpenAgent(core.Untracked(cx, c.row).Agent.ID) {
-					app.ChatSearchOpen.Set(true)
+					app.Shell.FindInThread.Set(true)
 				}
 			})
 		}},
@@ -345,7 +345,7 @@ func (c workContact) current(cx *core.Scope) core.Node {
 	}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 			phone.Label(title, phone.TypeName.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 2),
-			phone.Label(progress, phone.TypeBody, colors.Faint, 1), ui.Icon(lucide.ChevronRight, 18, colors.Muted),
+			phone.Label(progress, phone.TypeBody, colors.Faint, 1), phone.Push(cx),
 		}},
 		core.Show{When: func() bool { return project() != "" || branch() != "" }, Then: func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14}, Children: []core.Node{
@@ -412,10 +412,9 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 	row := func(kind state.PaneKind, icon phone.Icon, text func(*core.Scope) string, value func() string) phone.ActionRow {
 		return phone.ActionRow{TestID: "contact-pane-" + string(kind), Icon: icon, Text: func() string { return text(cx) }, Value: value, Push: true, OnPress: func() { app.OpenWorkspacePane(c.workspace(cx).ID, kind) }}
 	}
-	none := func() string { return "" }
 	pane := func(kind state.PaneKind) phone.ActionRow {
 		icon, label := shellkit.PaneMeta(cx, kind)
-		return row(kind, icon, func(*core.Scope) string { return label() }, none)
+		return row(kind, icon, func(*core.Scope) string { return label() }, nil)
 	}
 	terminals := func() string {
 		n := 0
@@ -429,15 +428,14 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 		}
 		return strconv.Itoa(n)
 	}
-	changes := row(state.PaneDiff, lucide.FileDiff, locales.PhWorkChanges, none)
-	return phone.Card(cx, "contact-tools",
-		core.View{Children: []core.Node{changes, core.Show{When: func() bool { return status().Additions+status().Deletions > 0 }, Then: func(*core.Scope) core.Node {
-			// The row's own value has one color.
-			return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(phone.Inset + 31), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9}, Children: []core.Node{
-				phone.Label(func() string { return "+" + strconv.Itoa(status().Additions) }, phone.TypeMono, colors.AddText, 1),
-				phone.Label(func() string { return "−" + strconv.Itoa(status().Deletions) }, phone.TypeMono, colors.DelText, 1),
-			}}
-		}}}},
+	changes := row(state.PaneDiff, lucide.FileDiff, locales.PhWorkChanges, nil)
+	changes.End = core.Show{When: func() bool { return status().Additions+status().Deletions > 0 }, Then: func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, FlexShrink: core.NoShrink}, Children: []core.Node{
+			phone.Label(func() string { return "+" + strconv.Itoa(status().Additions) }, phone.TypeMono, colors.AddText, 1),
+			phone.Label(func() string { return "−" + strconv.Itoa(status().Deletions) }, phone.TypeMono, colors.DelText, 1),
+		}}
+	}}
+	return phone.Card(cx, "contact-tools", changes,
 		row(state.PaneGit, lucide.GitPullRequest, locales.PhWorkCommits, func() string {
 			switch st := status(); {
 			case st.PullRequest != nil && st.PullRequest.Number > 0:
@@ -450,7 +448,7 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 			return ""
 		}),
 		row(state.PaneTerminal, lucide.Terminal, locales.PaneTerminal, terminals),
-		row(state.PaneEditor, lucide.Folder, locales.PaneFiles, none),
+		row(state.PaneEditor, lucide.Folder, locales.PaneFiles, nil),
 		row(state.PaneBrowser, lucide.Globe, locales.PaneBrowser, func() string {
 			if !here() {
 				return ""
@@ -695,6 +693,7 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 			}},
 			core.Show{When: func() bool { return c.row().Agent.ID != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
+					item("search-chats", lucide.TextSearch, say(locales.SearchChatsTitle), func(protocol.Workspace) { app.ChatSearchOpen.Set(true) }),
 					item("export", lucide.Download, say(locales.ChatExportMarkdown), talk(app.CopyActiveConversation)),
 					item("copy-link", lucide.Link, say(locales.ComposerCopyAgentLink), func(protocol.Workspace) { app.CopyAgentLink(core.Untracked(cx, c.row).Agent.ID) }),
 				}

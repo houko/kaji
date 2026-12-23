@@ -418,7 +418,7 @@ func (l settingsLine) Render(cx *core.Scope) core.Node {
 		kids = append(kids, core.Show{When: l.Checked, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, colors.AccentText) }})
 	}
 	if l.Push && l.OnPress != nil {
-		kids = append(kids, ui.Icon(lucide.ChevronRight, 18, colors.Border))
+		kids = append(kids, phone.Push(cx))
 	}
 	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(8, phone.Inset)}
 	label := l.Label
@@ -519,7 +519,7 @@ func settingsFormChoice(cx *core.Scope, app *state.AppState, c motion.Choice) co
 				}
 				return colors.Text()
 			}, 1),
-			ui.Icon(lucide.ChevronRight, 18, colors.Border),
+			phone.Push(cx),
 		}}
 }
 

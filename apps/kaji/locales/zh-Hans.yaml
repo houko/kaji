@@ -1988,8 +1988,6 @@ studioShip:
   message: "上线前必须保证什么？我来组织测试和准备发布说明。"
 studioRemote:
   message: "CEO 指挥台"
-studioOnHost:
-  message: "项目文件保存在所选电脑上，员工在该电脑上执行任务。"
 studioFirstPerson:
   message: "第一视角 · V"
 studioOverhead:
@@ -7190,20 +7188,12 @@ cityUnstored:
   message: "印章未能保存到本机。"
 cityMuted:
   message: "声音不可用"
-phoneControlRoom:
-  message: "控制室"
 phoneOrders:
   message: "任务"
 phoneOrder:
   message: "任务"
-phoneNewOrder:
-  message: "新任务"
-phoneAllClear:
-  message: "没有待处理的事"
 phoneAccept:
   message: "验收"
-phoneReviewCommand:
-  message: "查看"
 phoneAnswerRequest:
   message: "处理请求"
 phoneAllowedOnce:
@@ -7212,14 +7202,10 @@ phoneDenied:
   message: "已拒绝"
 phoneAnswered:
   message: "已回答"
-phoneNext:
-  message: "下一个"
 phoneNextPerson:
   message: "下一个：{name}"
 phoneMessage:
   message: "给{name}发消息"
-phoneTo:
-  message: "发给"
 phoneEveryone:
   message: "所有人"
 phoneDepartments:
@@ -7228,8 +7214,6 @@ phoneMeeting:
   message: "召集会议"
 phoneNewBranch:
   message: "新分支"
-phoneCopies:
-  message: "{count} 份"
 phoneOffline:
   message: "{host} 已离线"
 phoneReconnect:
@@ -7250,12 +7234,6 @@ phoneMoveTitle:
   message: "调动{name}"
 phoneMoveTo:
   message: "调到{place}"
-phoneNoStaff:
-  message: "还没有员工"
-phoneApp:
-  message: "应用"
-phoneMore:
-  message: "更多"
 phoneNow:
   message: "刚刚"
 # Phone, shared by every page (phone*)
@@ -7287,8 +7265,6 @@ phoneAsksPlan:
   message: "计划等你确认"
 phoneAsksAccept:
   message: "等你验收"
-phoneAsksMerge:
-  message: "PR 可以合并"
 phoneAsksFailed:
   message: "失败了"
 phoneAlwaysAllow:

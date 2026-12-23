@@ -183,14 +183,14 @@ func phoneChangeRequest(cx *core.Scope, app *state.AppState, id string, press fu
 		return colors.Up()
 	}
 	return base.Button{TestID: id, LabelFunc: func() string { return strings.TrimSuffix(title()+", "+detail(), ", ") }, OnPress: func(core.PressEvent) { press() },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target)}, StyleFunc: phonePressed(cx), Children: []core.Node{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 			ui.IconOf(func() *core.SVG {
 				if merged() {
 					return lucide.GitMerge()
 				}
 				return lucide.GitPullRequest()
 			}, 21, tint),
-			core.View{Style: phoneFill, Children: []core.Node{
+			core.View{Style: phone.Grow, Children: []core.Node{
 				phone.Label(title, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), colors.Text, 1),
 				core.Show{When: func() bool { return detail() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(detail, phone.TypeMeta, colors.Muted, 2) }},
 			}},
@@ -242,7 +242,7 @@ func (t *phoneThread) branch(cx *core.Scope, status func() string) core.Node {
 	app, colors := t.app, t.colors
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
 		ui.Icon(lucide.GitBranch, 21, colors.Muted),
-		core.View{Style: phoneFill, Children: []core.Node{
+		core.View{Style: phone.Grow, Children: []core.Node{
 			phone.Label(func() string {
 				if st := app.CheckoutStatus.Get(); st != nil {
 					return st.Branch
@@ -325,8 +325,8 @@ func (t *phoneThread) filesCard(cx *core.Scope, item func() chatview.PhoneEntry)
 			style = phone.TypeLabel
 		}
 		return base.Button{TestID: id, LabelFunc: func() string { return text() + ", " + countsLabel(added(), removed()) }, OnPress: func(core.PressEvent) { press() },
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(6, 14)}, StyleFunc: phonePressed(cx), Children: []core.Node{
-				phone.Label(text, style.Merge(phoneFill), colors.Text, 1), phoneCounts(cx, "", phone.TypeMonoName, added, removed), ui.Icon(lucide.ChevronRight, 17, colors.Faint),
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(6, 14)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
+				phone.Label(text, style.Merge(phone.Grow), colors.Text, 1), phoneCounts(cx, "", phone.TypeMonoName, added, removed), ui.Icon(lucide.ChevronRight, 17, colors.Faint),
 			}}
 	}
 	stat := func() protocol.TurnDiffStat {

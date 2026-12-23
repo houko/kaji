@@ -5,6 +5,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // A row of the Control list shows the same way wherever it is named: in the list, on a card, in the conversation's header and on the next one's button.
@@ -67,14 +68,31 @@ func RowBadge(r state.ControlRow) Badge {
 	return NoBadge
 }
 
-// RowAvatar is a person's portrait or an agent's tile, with r's badge.
+// BotFace is a bot's portrait: that of the employee it works as, else one picked by its name (tracked).
+func BotFace(app *state.AppState, b protocol.Bot) string {
+	if studio := app.Shell.Studio.Get(); studio != nil && b.ID != "" {
+		for _, e := range studio.Staff.Get() {
+			if e.ID == b.ID {
+				return Face(e)
+			}
+		}
+	}
+	return LeadFace("lounge", b.Name)
+}
+
+// RowAvatar is the portrait of a person or a bot, or an agent's tile, with r's badge.
 func RowAvatar(cx *core.Scope, app *state.AppState, row func() state.ControlRow, size core.Points, behind func() core.Color) core.Node {
-	person := core.NewMemo(cx, func() bool { return row().Staff.Name != "" }).Get
+	someone := core.NewMemo(cx, func() bool { r := row(); return r.Staff.Name != "" || r.Bot.Name != "" }).Get
 	badge := func() Badge { return RowBadge(row()) }
-	return core.Show{When: person, Then: func(*core.Scope) core.Node {
-		return FaceAvatar{Face: func() string { return Face(row().Staff) }, Size: size, Badge: badge, Behind: behind}
+	return core.Show{When: someone, Then: func(*core.Scope) core.Node {
+		return FaceAvatar{Face: func() string {
+			if r := row(); r.Staff.Name == "" {
+				return BotFace(app, r.Bot)
+			}
+			return Face(row().Staff)
+		}, Size: size, Badge: badge, Behind: behind}
 	}, Else: func(*core.Scope) core.Node {
-		provider := func() string { return cmp.Or(row().Agent.Provider, row().Bot.Provider) }
+		provider := func() string { return row().Agent.Provider }
 		return TileAvatar{Project: func() string { r := row(); return cmp.Or(r.Workspace.ProjectID, RowPlace(app, r)) }, Provider: provider, Extends: func() string { return app.ProviderExtends(provider()) }, Size: size, Badge: badge, Behind: behind}
 	}}
 }

@@ -149,7 +149,7 @@ func closing(open *core.Signal[bool], r phone.ActionRow) phone.ActionRow {
 // switchRow is a line of a sheet that is on or off.
 func switchRow(cx *core.Scope, id string, text func() string, on func() bool, set func(bool)) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(3, phone.Inset)}, Children: []core.Node{
-		phone.Label(text, phone.TypeLabel.Merge(phoneFill), phone.ColorsOf(cx).Text, 2),
+		phone.Label(text, phone.TypeLabel.Merge(phone.Grow), phone.ColorsOf(cx).Text, 2),
 		phone.Switch{TestID: id, Label: text, Checked: on, OnChange: set},
 	}}
 }
@@ -165,7 +165,7 @@ func (c *phoneChanges) render(cx *core.Scope) core.Node {
 		}
 	}
 	return core.View{TestID: "pane-diff", Style: phone.Fill, Children: []core.Node{
-		phone.PushHeader{Title: func() string { return locales.PhThreadFiles(cx, len(c.files.Get())) }, Detail: func() string { return c.scope(cx) }, TitleID: "diff-mode-select", OnTitle: func() { c.scopes.Set(true) }, Back: phone.Back(cx, c.app),
+		phone.PushHeader{Title: func() string { return locales.PhThreadFiles(cx, len(c.files.Get())) }, Detail: func() string { return c.scope(cx) }, TitleID: "diff-mode-select", Scoped: true, OnTitle: func() { c.scopes.Set(true) }, Back: phone.Back(cx, c.app),
 			Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}, Children: []core.Node{
 				phoneCounts(cx, "diff-total", phone.TypeMonoName, total(func(f protocol.CheckoutDiffFile) int { return f.Additions }), total(func(f protocol.CheckoutDiffFile) int { return f.Deletions })),
 				phone.IconButton{TestID: "diff-more", Icon: lucide.Ellipsis, Label: func() string { return locales.WorkspaceHeaderMore(cx) }, OnPress: func() { c.menu.Set(true) }},
@@ -225,7 +225,7 @@ func phoneStrip(cx *core.Scope, id string, tabs, end core.Node) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(46), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 		return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 	}, Children: []core.Node{
-		core.Scroll{TestID: id, Horizontal: true, HideIndicator: true, Style: phoneFill, Children: []core.Node{core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Gap: 20, Padding: core.Symmetric(0, phone.Inset)}, Children: []core.Node{tabs}}}},
+		core.Scroll{TestID: id, Horizontal: true, HideIndicator: true, Style: phone.Grow, Children: []core.Node{core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Gap: 20, Padding: core.Symmetric(0, phone.Inset)}, Children: []core.Node{tabs}}}},
 		end,
 	}}
 }
@@ -259,7 +259,7 @@ func (t stripTab) Render(cx *core.Scope) core.Node {
 		label = t.Text
 	}
 	return base.Button{Ref: tab, Role: core.RoleTab, TestID: t.TestID, LabelFunc: label, Selected: t.On, OnPress: func(core.PressEvent) { t.OnPress() },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Height: core.Pt(46), MinWidth: core.Pt(phone.Target), FlexShrink: core.NoShrink}, StyleFunc: phonePressed(cx), Children: []core.Node{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Height: core.Pt(46), MinWidth: core.Pt(phone.Target), FlexShrink: core.NoShrink}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 			t.Lead, name, t.Trail,
 			core.Show{When: t.On, Then: func(*core.Scope) core.Node {
 				return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Height: core.Pt(2.5)}, StyleFunc: ui.Filled(colors.Text)}
@@ -360,7 +360,7 @@ func (c *phoneChanges) fold(cx *core.Scope, s basediff.Separator) core.Node {
 		return core.View{Style: line, Children: []core.Node{phone.Label(func() string { return s.Header }, phone.TypeMonoLine, colors.Faint, 1)}}
 	}
 	text := func() string { return locales.PhThreadExpand(cx, s.Lines) }
-	return base.Button{TestID: "diff-expand", LabelFunc: text, OnPress: func(core.PressEvent) { c.view.Expand(s.Gap, basediff.ExpandEvery, 0) }, Style: line, StyleFunc: phonePressed(cx), Children: []core.Node{
+	return base.Button{TestID: "diff-expand", LabelFunc: text, OnPress: func(core.PressEvent) { c.view.Expand(s.Gap, basediff.ExpandEvery, 0) }, Style: line, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 		ui.Icon(lucide.UnfoldVertical, 16, colors.Muted), phone.Label(text, phone.TypeKind, colors.Muted, 1),
 	}}
 }
@@ -393,7 +393,7 @@ func (c *phoneChanges) note(cx *core.Scope, file func() string, id string) core.
 	}).Get
 	return base.Button{TestID: "review-note-" + id, LabelFunc: func() string { return note().Body }, OnPress: func(core.PressEvent) { c.show(id) },
 		Style: core.Style{Direction: core.Row, Gap: 9, Padding: core.Edges{Left: 12, Right: 14, Top: 10, Bottom: 11}, MinHeight: core.Pt(phone.Target)}.Merge(phone.Rounded(14)), StyleFunc: func() core.Style {
-			s := phonePressed(cx)()
+			s := phone.Pressed(cx)()
 			s.Background = colors.Surface2()
 			if note().Resolved {
 				s.Opacity = core.Alpha(.6)
@@ -401,7 +401,7 @@ func (c *phoneChanges) note(cx *core.Scope, file func() string, id string) core.
 			return s
 		}, Children: []core.Node{
 			c.noteFace(cx, note),
-			core.View{Style: phoneFill.Merge(core.Style{Padding: core.Edges{Top: 2}}), Children: []core.Node{
+			core.View{Style: phone.Grow.Merge(core.Style{Padding: core.Edges{Top: 2}}), Children: []core.Node{
 				phone.Label(func() string { return note().Body }, phone.TypeBody, colors.Text, 0),
 				core.Show{When: func() bool { return c.noteState(cx, note()) != "" }, Then: func(*core.Scope) core.Node {
 					return phone.Label(func() string { return c.noteState(cx, note()) }, phone.TypeMeta, colors.Faint, 1)
@@ -443,7 +443,7 @@ func (c *phoneChanges) writing(cx *core.Scope) core.Node {
 	return core.View{TestID: "diff-comment", Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Padding: core.Edges{Left: 2, Right: 2}}.Merge(phone.Rounded(14)), StyleFunc: ui.Filled(c.colors.Surface2), Children: []core.Node{
 		phone.IconButton{TestID: "diff-comment-cancel", Icon: lucide.X, Size: 19, Tint: c.colors.Muted, Label: func() string { return locales.ActionCancel(cx) }, OnPress: c.drop},
 		base.Input{TestID: "diff-comment-input", Ref: field, Value: c.text.Get, OnChange: c.text.Set, Multiline: true, PlaceholderFunc: label, LabelFunc: label,
-			Style: phoneFill.Merge(phone.TypeLabel).Merge(core.Style{MinHeight: core.Pt(phone.Target), MaxHeight: core.Pt(132), Padding: core.Symmetric(11, 0)}),
+			Style: phone.Grow.Merge(phone.TypeLabel).Merge(core.Style{MinHeight: core.Pt(phone.Target), MaxHeight: core.Pt(132), Padding: core.Symmetric(11, 0)}),
 			StyleFunc: func() core.Style {
 				return core.Style{Color: c.colors.Text(), PlaceholderColor: c.colors.Faint(), CaretColor: c.colors.Waiting()}
 			}},
@@ -574,9 +574,9 @@ func (c *phoneChanges) fileRows(cx *core.Scope) core.Node {
 			base.Button{TestID: "diff-list-" + file, LabelFunc: func() string { return file + ", " + countsLabel(f().Additions, f().Deletions) }, Selected: on, OnPress: func(core.PressEvent) {
 				c.list.Set(false)
 				app.SelectedDiffPath.Set(file)
-			}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(48), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phonePressed(cx), Children: []core.Node{
+			}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(48), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 				phone.Label(func() string { return diffStatusLetter(f().Status) }, phone.TypeMonoName.Merge(core.Style{Width: core.Pt(16)}), func() core.Color { return diffStatusColor(cx, f().Status) }, 1),
-				phone.Label(func() string { return path.Base(file) }, phone.TypeMonoName.Merge(phoneFill), func() core.Color {
+				phone.Label(func() string { return path.Base(file) }, phone.TypeMonoName.Merge(phone.Grow), func() core.Color {
 					if app.DiffReview.Viewed(app.SelectedWorkspaceID.Get(), f()) && !on() {
 						return colors.Muted()
 					}
@@ -700,7 +700,7 @@ func (c *phoneChanges) commentRows(cx *core.Scope) core.Node {
 		core.Each(notes.Comments, func(m state.ReviewComment) string { return m.ID() }, func(cx *core.Scope, item func() state.ReviewComment, _ func() int) core.Node {
 			id := core.Untracked(cx, item).ID()
 			return core.Group{base.Button{TestID: "review-comment-" + id, LabelFunc: func() string { return item().Location() + ", " + item().Body() }, OnPress: func(core.PressEvent) { c.show(id) },
-				Style: core.Style{Gap: 2, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(10, phone.Inset)}, StyleFunc: phonePressed(cx), Children: []core.Node{
+				Style: core.Style{Gap: 2, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(10, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 					phone.Label(func() string { return item().Body() }, phone.TypeBody, func() core.Color {
 						if item().Resolved() {
 							return colors.Muted()

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nsgo-dev/nsgo-rich"
+	rich "github.com/nsgo-dev/nsgo-rich"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
@@ -115,9 +115,9 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 				base.Button{TestID: "thread-waits", LabelFunc: func() string { return t.waitsText(cx) }, OnPress: func(core.PressEvent) { t.showRequest() },
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(8, 14)}.Merge(phone.Rounded(phone.RadiusCard)),
 					StyleFunc: func() core.Style {
-						return phonePressed(cx)().Merge(core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()})
+						return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()})
 					}, Children: []core.Node{
-						ui.Icon(lucide.Hand, 18, colors.Text), phone.Label(func() string { return t.waitsText(cx) }, phone.TypeButton.Merge(phoneFill), colors.Text, 1), ui.Icon(lucide.ArrowDown, 18, colors.Muted),
+						ui.Icon(lucide.Hand, 18, colors.Text), phone.Label(func() string { return t.waitsText(cx) }, phone.TypeButton.Merge(phone.Grow), colors.Text, 1), ui.Icon(lucide.ArrowDown, 18, colors.Muted),
 					}},
 			}}
 		}, Else: func(cx *core.Scope) core.Node {
@@ -126,7 +126,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 					base.Button{TestID: "thread-latest", LabelFunc: func() string { return locales.ChatJumpToLatest(cx) }, OnPress: func(core.PressEvent) { conv.JumpToLatest() },
 						Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), CornerRadius: phone.Target / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 						StyleFunc: func() core.Style {
-							return phonePressed(cx)().Merge(core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()})
+							return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()})
 						}, Children: []core.Node{ui.Icon(lucide.ArrowDown, 20, colors.Text)}},
 				}}
 			}}
@@ -337,7 +337,7 @@ func phoneNote(cx *core.Scope, icon phone.Icon, tint func() core.Color, text fun
 	colors := phone.ColorsOf(cx)
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 9}, Children: []core.Node{
 		core.View{Style: core.Style{Width: core.Pt(18), Height: core.Pt(20), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(icon, 16, tint)}},
-		phone.Label(text, phone.TypeMeta.Merge(core.Style{FontSize: 14, LineHeight: 20}).Merge(phoneFill), colors.Muted, 0),
+		phone.Label(text, phone.TypeMeta.Merge(core.Style{FontSize: 14, LineHeight: 20}).Merge(phone.Grow), colors.Muted, 0),
 	}}
 }
 
@@ -404,7 +404,7 @@ func phoneBubble(cx *core.Scope, text func() string, above func(*core.Scope) cor
 func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment) core.Node {
 	colors := phone.ColorsOf(cx)
 	if att.Type == "image" {
-		return base.Button{TestID: "thread-image", LabelFunc: func() string { return att.Name }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phonePressed(cx),
+		return base.Button{TestID: "thread-image", LabelFunc: func() string { return att.Name }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phone.Pressed(cx),
 			Children: []core.Node{hostImage(cx, app, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
 	}
 	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
@@ -424,7 +424,7 @@ func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.AgentAttac
 	if open == nil {
 		return core.View{Style: line, Children: body}
 	}
-	return base.Button{TestID: "thread-attachment", LabelFunc: func() string { return label }, OnPress: func(core.PressEvent) { open() }, Style: line.Merge(core.Style{MinHeight: core.Pt(phone.Target)}), StyleFunc: phonePressed(cx), Children: body}
+	return base.Button{TestID: "thread-attachment", LabelFunc: func() string { return label }, OnPress: func(core.PressEvent) { open() }, Style: line.Merge(core.Style{MinHeight: core.Pt(phone.Target)}), StyleFunc: phone.Pressed(cx), Children: body}
 }
 
 // reply is what the agent says: text on the page, without a bubble, a name or a portrait.
@@ -541,12 +541,14 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 		}
 		return core.View{Style: core.Style{Gap: threadGap}, Children: []core.Node{t.answer(cx), base.Button{TestID: "thread-working", LabelFunc: said, OnPress: func(core.PressEvent) { open() },
 			Style:     core.Style{Padding: core.Symmetric(13, 14), Gap: 8}.Merge(phone.Rounded(phone.RadiusCard)),
-			StyleFunc: func() core.Style { return phonePressed(cx)().Merge(core.Style{Background: colors.Surface()}) }, Children: []core.Node{
+			StyleFunc: func() core.Style { return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface()}) }, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(20)}, Children: []core.Node{
 					ui.Spinner{Size: 16, LineWidth: 2, Tint: colors.Up},
 					core.Show{When: func() bool { return title() != "" }, Then: func(*core.Scope) core.Node {
-						return phone.Label(title, phone.TypeMonoName.Merge(phoneFill), colors.Text, 1)
-					}, Else: func(*core.Scope) core.Node { return phone.Label(said, phone.TypeBody.Merge(phoneFill), colors.Text, 1) }},
+						return phone.Label(title, phone.TypeMonoName.Merge(phone.Grow), colors.Text, 1)
+					}, Else: func(*core.Scope) core.Node {
+						return phone.Label(said, phone.TypeBody.Merge(phone.Grow), colors.Text, 1)
+					}},
 					core.Show{When: func() bool { return !call().Timestamp.IsZero() }, Then: func(*core.Scope) core.Node {
 						return phone.Label(func() string { return phoneSpan(cx, max(0, now().Sub(call().Timestamp))) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1)
 					}},
@@ -570,7 +572,7 @@ func (t *phoneThread) answer(cx *core.Scope) core.Node {
 	}, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "thread-answered", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11}, Children: []core.Node{
 			ui.Icon(lucide.Check, 18, t.colors.Up),
-			phone.Label(func() string { return t.answered.Get().Outcome }, phone.TypeBody.Merge(phoneFill), t.colors.Muted, 1),
+			phone.Label(func() string { return t.answered.Get().Outcome }, phone.TypeBody.Merge(phone.Grow), t.colors.Muted, 1),
 			phone.Label(func() string { return phoneClock(t.answered.Get().At) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), t.colors.Faint, 1),
 		}}
 	}}
@@ -588,7 +590,7 @@ type threadLine struct {
 
 func (l threadLine) Render(cx *core.Scope) core.Node {
 	colors := phone.ColorsOf(cx)
-	kids := []core.Node{ui.Icon(l.Icon, 18, l.Tint), phone.Label(l.Text, phone.TypeBody.Merge(phoneFill), colors.Muted, 1)}
+	kids := []core.Node{ui.Icon(l.Icon, 18, l.Tint), phone.Label(l.Text, phone.TypeBody.Merge(phone.Grow), colors.Muted, 1)}
 	if l.Value != nil {
 		kids = append(kids, phone.Label(l.Value, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1))
 	}
@@ -597,7 +599,7 @@ func (l threadLine) Render(cx *core.Scope) core.Node {
 			return l.Text()
 		}
 		return l.Text() + ", " + l.Value()
-	}, OnPress: func(core.PressEvent) { l.OnPress() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(phone.Target)}, StyleFunc: phonePressed(cx),
+	}, OnPress: func(core.PressEvent) { l.OnPress() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(phone.Target)}, StyleFunc: phone.Pressed(cx),
 		Children: append(kids, ui.Icon(lucide.ChevronRight, 17, colors.Faint))}
 }
 

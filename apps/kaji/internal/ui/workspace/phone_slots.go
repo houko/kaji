@@ -122,7 +122,7 @@ func (s stopCard) Render(cx *core.Scope) core.Node {
 	}
 	kids := []core.Node{core.View{Style: core.Style{Direction: core.Row, Gap: 10}, Children: []core.Node{
 		core.View{Style: core.Style{Height: core.Pt(22), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(s.Icon, 19, tint)}},
-		phone.Label(s.Title, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}).Merge(phoneFill), colors.Text, 0),
+		phone.Label(s.Title, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}).Merge(phone.Grow), colors.Text, 0),
 	}}}
 	if s.Text != nil {
 		kids = append(kids, core.Show{When: func() bool { return strings.TrimSpace(s.Text()) != "" }, Then: func(*core.Scope) core.Node { return phone.Label(s.Text, phone.TypeBody, colors.Muted, 0) }})
@@ -217,7 +217,7 @@ func phoneUsageLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 	}, Body: core.Show{When: func() bool { l := limit(); return l.ResetAt != nil }, Then: func(cx *core.Scope) core.Node {
 		label := func() string { return locales.UsageLimitResumeAtReset(cx) }
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
-			phone.Label(label, phone.TypeLabel.Merge(phoneFill), phone.ColorsOf(cx).Text, 2),
+			phone.Label(label, phone.TypeLabel.Merge(phone.Grow), phone.ColorsOf(cx).Text, 2),
 			phone.Switch{TestID: "usage-limit-resume-at-reset", Label: label, Checked: func() bool { return limit().AutoResume }, Disabled: func() bool { return !phone.Online(app) }, OnChange: func(on bool) { act(&on, false) }},
 		}}
 	}}, Buttons: []phone.Button{{TestID: "usage-limit-resume-now", Text: func() string { return locales.UsageLimitResumeNow(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { act(nil, true) }}}}

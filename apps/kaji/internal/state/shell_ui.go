@@ -168,6 +168,8 @@ type ShellUIState struct {
 	phoneTab    *core.Signal[MobileTab]
 	phoneRoutes *core.Signal[[]PhoneRoute]
 	phoneDetail *core.Signal[PhoneRoute]
+	// FindInThread asks the compact layout's conversation to open its search, once it is the page on top.
+	FindInThread *core.Signal[bool]
 
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
@@ -258,6 +260,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		Studio:                    core.NewSignal[*StudioState](cx, nil),
 		phoneTab:                  core.NewSignalFunc(cx, MobileTabControl, nil),
 		phoneRoutes:               core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]),
+		FindInThread:              core.NewSignal(cx, false),
 		phoneDetail:               core.NewSignal(cx, PhoneRoute{}),
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),

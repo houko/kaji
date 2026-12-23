@@ -1988,8 +1988,6 @@ studioShip:
   message: "リリース前に何を確認しますか？テストとリリースノートを担当します。"
 studioRemote:
   message: "CEO コンソール"
-studioOnHost:
-  message: "ファイルの保存と作業は選択したパソコンで行います。"
 studioFirstPerson:
   message: "一人称 · V"
 studioOverhead:
@@ -7190,20 +7188,12 @@ cityUnstored:
   message: "スタンプを端末に保存できませんでした"
 cityMuted:
   message: "サウンドを再生できません"
-phoneControlRoom:
-  message: "管制室"
 phoneOrders:
   message: "タスク"
 phoneOrder:
   message: "タスク"
-phoneNewOrder:
-  message: "新しいタスク"
-phoneAllClear:
-  message: "対応待ちはありません"
 phoneAccept:
   message: "承認"
-phoneReviewCommand:
-  message: "確認"
 phoneAnswerRequest:
   message: "リクエストに対応"
 phoneAllowedOnce:
@@ -7212,14 +7202,10 @@ phoneDenied:
   message: "拒否しました"
 phoneAnswered:
   message: "回答しました"
-phoneNext:
-  message: "次へ"
 phoneNextPerson:
   message: "次：{name}"
 phoneMessage:
   message: "{name}にメッセージ"
-phoneTo:
-  message: "宛先"
 phoneEveryone:
   message: "全員"
 phoneDepartments:
@@ -7228,8 +7214,6 @@ phoneMeeting:
   message: "会議を招集"
 phoneNewBranch:
   message: "新しいブランチ"
-phoneCopies:
-  message: "{count} 件"
 phoneOffline:
   message: "{host} はオフラインです"
 phoneReconnect:
@@ -7250,12 +7234,6 @@ phoneMoveTitle:
   message: "{name}を異動"
 phoneMoveTo:
   message: "{place}へ異動"
-phoneNoStaff:
-  message: "まだメンバーがいません"
-phoneApp:
-  message: "アプリ"
-phoneMore:
-  message: "その他"
 phoneNow:
   message: "今"
 # Phone, shared by every page (phone*)
@@ -7287,8 +7265,6 @@ phoneAsksPlan:
   message: "計画の確認待ち"
 phoneAsksAccept:
   message: "検収待ち"
-phoneAsksMerge:
-  message: "PR をマージできます"
 phoneAsksFailed:
   message: "失敗しました"
 phoneAlwaysAllow:

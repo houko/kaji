@@ -18,9 +18,6 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// phoneFill is what grows between two parts of a row.
-var phoneFill = core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
-
 // PhoneView is the page of the selected workspace: its conversation. Its tools are pages over it (PhonePane), which AppState.OpenPane opens. It leaves phone.PushPage out, as the composer follows the keyboard by itself while the transcript is dragged.
 func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 	t := newPhoneThread(cx, app)
@@ -43,13 +40,6 @@ func ofWorkspace(cx *core.Scope, app *state.AppState, page func(*core.Scope) cor
 	return core.Show{When: func() bool { return app.SelectedWorkspace() != nil }, Then: page, Else: func(cx *core.Scope) core.Node {
 		return phone.PageHeader(cx, func() string { return locales.NavSpaces(cx) }, phone.Back(cx, app), nil)
 	}}
-}
-
-// phonePressed is the pressed and focused look of the phone's own targets, the same as the kit's.
-func phonePressed(cx *core.Scope) func() core.Style {
-	return func() core.Style {
-		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, -2)}
-	}
 }
 
 // phoneThread is the conversation of the selected workspace as the phone shows it.
@@ -128,6 +118,15 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 			t.conv.JumpToLatest()
 			t.composer.blur()
 		})
+	})
+	// Asked for on the contact's page, find opens once the conversation is back on top.
+	cx.Effect(func() {
+		if find := app.Shell.FindInThread; find.Get() && t.onTop() {
+			cx.Untrack(func() {
+				find.Set(false)
+				t.conv.OpenSearch()
+			})
+		}
 	})
 	phone.InPage(cx, t.conv.SearchOpen, t.conv.CloseSearch)
 	return t
@@ -208,7 +207,7 @@ func (t *phoneThread) diffButton(cx *core.Scope) core.Node {
 	removed := func() int { _, n := stat(); return n }
 	return core.Show{When: func() bool { return added()+removed() > 0 }, Then: func(cx *core.Scope) core.Node {
 		return base.Button{TestID: "thread-diff", LabelFunc: func() string { return locales.PhThreadViewChanges(cx) + ", " + countsLabel(added(), removed()) }, OnPress: func(core.PressEvent) { app.OpenPane(state.PaneDiff) },
-			Style: core.Style{MinWidth: core.Pt(phone.Target), Height: core.Pt(phone.Target), Padding: core.Symmetric(0, 10), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: phonePressed(cx),
+			Style: core.Style{MinWidth: core.Pt(phone.Target), Height: core.Pt(phone.Target), Padding: core.Symmetric(0, 10), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: phone.Pressed(cx),
 			Children: []core.Node{phoneCounts(cx, "", phone.TypeMonoName.Merge(core.Style{FontVariant: core.FontTabularNums}), added, removed)}}
 	}}
 }
@@ -230,7 +229,7 @@ func (f phoneFind) Render(cx *core.Scope) core.Node {
 	colors, field := phone.ColorsOf(cx), &core.Ref{}
 	cx.Post(field.Focus)
 	return core.View{TestID: f.ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: phone.Inset, Right: 4, Top: 6, Bottom: 6}, FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
-		ui.Input{TestID: f.ID + "-input", Ref: field, Value: f.Value, OnChange: f.OnChange, OnSubmit: func(string) { f.Next() }, PlaceholderFunc: f.Placeholder, LabelFunc: f.Placeholder, Style: phoneFill.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))},
+		ui.Input{TestID: f.ID + "-input", Ref: field, Value: f.Value, OnChange: f.OnChange, OnSubmit: func(string) { f.Next() }, PlaceholderFunc: f.Placeholder, LabelFunc: f.Placeholder, Style: phone.Grow.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))},
 		core.Show{When: func() bool { return f.Value() != "" }, Then: func(*core.Scope) core.Node {
 			at := phone.Label(f.At, phone.TypeMeta.Merge(core.Style{Padding: core.Edges{Left: 8}, FlexShrink: core.NoShrink}), colors.Muted, 1)
 			at.TestID = f.ID + "-count"
@@ -277,11 +276,11 @@ func (n phoneNotice) Render(cx *core.Scope) core.Node {
 		still := icon
 		icon = core.Show{When: n.Busy, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: n.Tint} }, Else: func(*core.Scope) core.Node { return still }}
 	}
-	body := []core.Node{icon, phone.Label(n.Text, phone.TypeBody.Merge(phoneFill), colors.Text, 3)}
+	body := []core.Node{icon, phone.Label(n.Text, phone.TypeBody.Merge(phone.Grow), colors.Text, 3)}
 	line := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(52), Padding: core.Symmetric(6, 0)}
-	kids := []core.Node{core.View{Style: phoneFill.Merge(line), Children: body}}
+	kids := []core.Node{core.View{Style: phone.Grow.Merge(line), Children: body}}
 	if n.OnPress != nil {
-		kids[0] = base.Button{TestID: n.TestID + "-open", LabelFunc: n.Text, OnPress: func(core.PressEvent) { n.OnPress() }, Style: phoneFill.Merge(line), StyleFunc: phonePressed(cx), Children: body}
+		kids[0] = base.Button{TestID: n.TestID + "-open", LabelFunc: n.Text, OnPress: func(core.PressEvent) { n.OnPress() }, Style: phone.Grow.Merge(line), StyleFunc: phone.Pressed(cx), Children: body}
 	}
 	if n.Action != nil {
 		kids = append(kids, core.Show{When: func() bool { return n.Action() != "" }, Then: func(cx *core.Scope) core.Node { return phone.TextAction(cx, n.ActionID, n.Action, n.Run) }})

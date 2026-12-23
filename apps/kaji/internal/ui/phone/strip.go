@@ -3,12 +3,13 @@ package phone
 import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
 // StripItem is someone to write to: a person, a provider or a group.
 type StripItem struct {
 	ID, Name string
-	// Face is a person's portrait (Face, LeadFace). Without one the item is a provider's tile, or Icon's.
+	// Face is a person's portrait (Face, LeadFace), and Icon the mark of several people at once. Without either the item is a provider's tile.
 	Face              string
 	Provider, Extends string
 	Icon              Icon
@@ -38,12 +39,12 @@ func (s Strip) Render(cx *core.Scope) core.Node {
 				case i.Face != "":
 					face = FaceAvatar{Size: size, Face: func() string { return item().Face }}
 				case i.Icon != nil:
-					face = Avatar{Size: size, Name: func() string { return item().Name }, Logo: i.Icon}
+					face = core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{ui.IconOf(i.Icon, size*52/100, colors.Text)}}
 				default:
 					face = TileAvatar{Size: size, Tint: func() core.Color { return ProviderTint(item().Provider) }, Provider: func() string { return item().Provider }, Extends: func() string { return item().Extends }}
 				}
 				round := size/2 + 5
-				if item().Face == "" {
+				if item().Face == "" && item().Icon == nil {
 					round = size*28/100 + 5
 				}
 				name := Label(func() string { return item().Name }, label.Merge(core.Style{TextAlign: core.TextAlignCenter, AlignSelf: core.AlignStretch}), func() core.Color {
@@ -53,7 +54,7 @@ func (s Strip) Render(cx *core.Scope) core.Node {
 					return colors.Muted()
 				}, 1)
 				return base.Button{TestID: s.TestID + "-" + item().ID, LabelFunc: func() string { return item().Name }, Selected: on, OnPress: func(core.PressEvent) { s.OnPress(item().ID) },
-					Style: core.Style{Width: core.Pt(column), AlignItems: core.AlignCenter, Gap: 7}, StyleFunc: pressed(cx), Children: []core.Node{
+					Style: core.Style{Width: core.Pt(column), AlignItems: core.AlignCenter, Gap: 7}, StyleFunc: Pressed(cx), Children: []core.Node{
 						core.View{Style: core.Style{Padding: core.All(5)}, Children: []core.Node{
 							core.Show{When: on, Then: func(*core.Scope) core.Node {
 								return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), BorderWidth: 2.5}.Merge(Rounded(round)), StyleFunc: func() core.Style { return core.Style{BorderColor: colors.AccentFill()} }}

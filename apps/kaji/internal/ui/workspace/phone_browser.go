@@ -155,7 +155,7 @@ func (b *phoneBrowser) picked(cx *core.Scope) core.Node {
 		}
 		return core.View{TestID: "browser-design-card", Children: []core.Node{phoneDock(cx,
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Right: -12}}, Children: []core.Node{
-				phone.Label(func() string { return pick().Selector }, phone.TypeMonoName.Merge(phoneFill), b.colors.Text, 1),
+				phone.Label(func() string { return pick().Selector }, phone.TypeMonoName.Merge(phone.Grow), b.colors.Text, 1),
 				phone.IconButton{TestID: "browser-design-clear", Icon: lucide.X, Label: saying(cx, locales.BrowserClearCapture), OnPress: func() { app.BrowserPickedElement.Set(nil) }},
 			}},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 4}, Children: []core.Node{

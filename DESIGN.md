@@ -113,9 +113,9 @@ System font (SF, Roboto, PingFang SC, Hiragino Sans), letter spacing 0 so Chines
 
 **Status dot.** Bottom right, 14, ringed by 3 of the colour behind the avatar. Waiting orange, running green, failed rose (17, with an x). Idle and done have none. The accessibility label says the status in words (`Badge.Words`).
 
-**Tab header** (`TabHeader`), 56. Title, the page's own icons (44 each), the computer (7 dot, name up to 96 wide, chevron 15; the dot turns faint while it does not answer), the owner's portrait, which opens Settings. The offline bar stands under it.
+**Tab header** (`TabHeader`), 56. Title, the computer (7 dot, name up to 96 wide, chevron 15; the dot turns faint while it does not answer), the page's own icons (44 each, in the text's colour), the owner's portrait, which opens Settings. The title stays whole and the computer's name is cut first. The offline bar stands under it. The search icon opens a field in the filters' place, on every tab.
 
-**Pushed header** (`PushHeader`), 56. Back chevron in a 44 target with the orange count of other conversations that wait (hidden at 0); an optional avatar 38; title and faint second line, one target when they open something; trailing actions. A hairline below only over a scrolling conversation.
+**Pushed header** (`PushHeader`), 56. Back chevron in a 44 target with the orange count of other conversations that wait (hidden at 0); an optional avatar 38; title and faint second line, one target when they open something, with a chevron down at the second line when it chooses what the page shows; trailing actions. A hairline below only over a scrolling conversation.
 
 **Tab bar** (`TabBar`). Floats, 16 from the sides: a capsule 60 high with Control `messages-square`, Spaces `layers` and Team `users-round`, icon 22 over the label, the selected one filled; 10 beside it a 60 ink circle with `square-pen`. A 9 orange dot marks a tab where something waits while another shows. Hidden on pushed pages and with the keyboard up. It stands 26 above the edge on iOS and 14 above the navigation bar on Android; lists end `TabClearance` above the edge and fade into the ground under it. Tapping Control again scrolls to the top.
 
@@ -146,9 +146,9 @@ Swiping left shows two actions (Done and Snooze; Stop and Snooze while running).
 
 **Section** (`SectionHeader`). Name and count, 14/20.
 
-**Strip** (`Strip`). Whom to write to: columns of 70 with a 58 avatar on a quiet Control page, 66 with 46 in Compose, where the chosen one has an ink ring 2.5, 5 out. Horizontal scroll.
+**Strip** (`Strip`). Whom to write to: columns of 70 with a 58 avatar on a quiet Control page, 66 with 46 in Compose, where the chosen one has an ink ring 2.5, 5 out. Several people at once, a department or everyone, are a mark in a circle. Horizontal scroll.
 
-**Sheet** (`Sheet`, `WriteSheet`). Corners 22, grabber, at most 90% high, one vertical scroll. A `WriteSheet` sits on the keyboard.
+**Sheet** (`Sheet`). Corners 22, grabber, at most 90% high, one vertical scroll.
 
 **Offline bar** (`OfflineBar`). Under the header, 52, surface2: `wifi-off`, "Disconnected 12 min ago", Reconnect with a spinner while it dials. It keeps the page's last content in place at full contrast.
 
@@ -194,7 +194,7 @@ Tabs: Control, Spaces, Team. Everything else is a page on the stack, a sheet, or
 
 - Pages push on the platform's stack: slide, edge swipe and Android's back all pop it. Compose, the computers and other sheets lie over the stack.
 - Back closes, in order: menu or dialog, keyboard, sheet, what the page has open in its own place (`phone.InPage`), the page, then from another tab to Control. In Control it is the system's.
-- A page brings its own insets: `phone.TabPage` for a tab, `phone.PushPage` for a pushed page, neither for a page that draws under the keyboard itself.
+- A page brings its own insets: `phone.TabPage` for a tab, `phone.ListPage` for a pushed page that ends in a list, which runs on under the home indicator, `phone.PushPage` for one with something at its foot, neither for a page that draws under the keyboard itself.
 
 ## Motion and touch
 

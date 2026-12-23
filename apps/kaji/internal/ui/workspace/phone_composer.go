@@ -168,7 +168,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(50)}, Children: []core.Node{
 						plus(cx),
-						core.View{Style: phoneFill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), Children: []core.Node{
+						core.View{Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), Children: []core.Node{
 							composerConfigMenu(cx, app, c.modelFace(cx)),
 							core.Show{When: app.SelectedAgentRunning, Then: c.how},
 						}},
@@ -269,7 +269,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 				if item.Detail != "" {
 					words = append(words, core.Text{Content: item.Detail, MaxLines: 1, Style: phone.TypeMeta, StyleFunc: ui.Colored(colors.Muted)})
 				}
-				kids := []core.Node{core.View{Style: phoneFill, Children: words}}
+				kids := []core.Node{core.View{Style: phone.Grow, Children: words}}
 				if i < len(shown) && shown[i].Icon != nil {
 					kids = append([]core.Node{ui.IconOf(shown[i].Icon, 19, colors.Muted)}, kids...)
 				}
@@ -290,7 +290,7 @@ func (c *phoneComposer) mic(cx *core.Scope) core.Node {
 		}
 		return locales.ComposerVoice(cx)
 	}, OnPress: func(core.PressEvent) { app.ToggleVoiceDictation(cx) }, OnLongPress: func(core.PressEvent) { app.VoiceOverlayOpen.Set(true) },
-		Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: phonePressed(cx),
+		Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: phone.Pressed(cx),
 		Children: []core.Node{ui.IconOf(func() *core.SVG {
 			if app.VoiceRecording.Get() {
 				return lucide.MicOff()
@@ -315,7 +315,7 @@ func (c *phoneComposer) stop(cx *core.Scope, disc bool) core.Node {
 		cx.PlayHaptic(core.HapticLight)
 		app.StopActiveAgent()
 	}, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
-		st := phonePressed(cx)()
+		st := phone.Pressed(cx)()
 		if disc {
 			st.Background = colors.Surface2()
 		}
@@ -335,7 +335,7 @@ func (c *phoneComposer) sendButton(cx *core.Scope) core.Node {
 			if c.t.app.SelectedAgentMoved() {
 				return core.Style{Opacity: core.Alpha(.4)}
 			}
-			return phonePressed(cx)()
+			return phone.Pressed(cx)()
 		},
 		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.AccentFill), Children: []core.Node{ui.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
 }
@@ -385,7 +385,7 @@ func (c *phoneComposer) howText(cx *core.Scope) string {
 
 // how picks what Send does while a turn runs.
 func (c *phoneComposer) how(cx *core.Scope) core.Node {
-	return base.Button{TestID: "composer-send-how", LabelFunc: func() string { return c.howText(cx) }, OnPress: func(core.PressEvent) { c.choosing.Set(true) }, Style: toolFaceStyle, StyleFunc: phonePressed(cx),
+	return base.Button{TestID: "composer-send-how", LabelFunc: func() string { return c.howText(cx) }, OnPress: func(core.PressEvent) { c.choosing.Set(true) }, Style: toolFaceStyle, StyleFunc: phone.Pressed(cx),
 		Children: toolFace(c.t.colors, phone.Label(func() string { return c.howText(cx) }, phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), c.t.colors.Muted, 1))}
 }
 
@@ -400,7 +400,7 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 				label := func() string { return locales.ComposerRemoveAttachment(cx) + ", " + name }
 				remove := func(core.PressEvent) { app.RemovePendingAttachment(att) }
 				if att.Type == "image" {
-					return base.Button{TestID: "composer-attachment", LabelFunc: label, OnPress: remove, StyleFunc: phonePressed(cx), Style: core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
+					return base.Button{TestID: "composer-attachment", LabelFunc: label, OnPress: remove, StyleFunc: phone.Pressed(cx), Style: core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
 						hostImage(cx, app, att, core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb)}, core.Cover),
 						core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(3), Right: core.Pt(3), Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.Surface2), Children: []core.Node{ui.Icon(lucide.X, 12, colors.Text)}},
 					}}
@@ -410,7 +410,7 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 					words = append(words, core.Text{Content: detail, MaxLines: 1, Style: phone.TypeMonoName, StyleFunc: ui.Colored(colors.Faint)})
 				}
 				return base.Button{TestID: "composer-attachment", LabelFunc: label, OnPress: remove, StyleFunc: func() core.Style {
-					return phonePressed(cx)().Merge(core.Style{Background: colors.Surface2()})
+					return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface2()})
 				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(composerThumb), MaxWidth: core.Pt(230), Padding: core.Symmetric(0, 12)}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
 					core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: words}, ui.Icon(lucide.X, 15, colors.Faint),
 				}}

@@ -3,36 +3,8 @@ package phone
 import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
-
-// settingsRowHeight is an ActionRow's height in Settings.
-const settingsRowHeight core.Points = 50
-
-// SettingsRow is an ActionRow of Settings' list. With Open set it folds the rows of its group in and out under it instead of opening a page.
-type SettingsRow struct {
-	ActionRow
-	Open func() bool
-}
-
-func (r SettingsRow) Render(cx *core.Scope) core.Node {
-	row := r.ActionRow.Render(cx).(base.Button)
-	row.Style.MinHeight = core.Pt(settingsRowHeight)
-	if r.Open != nil {
-		row.Expanded = r.Open
-		row.Children = append(row.Children, ui.IconOf(func() *core.SVG {
-			if r.Open() {
-				return lucide.ChevronDown()
-			}
-			return lucide.ChevronRight()
-		}, 18, ColorsOf(cx).Border))
-	}
-	return row
-}
-
-// NoIcon keeps a row's text on the edge of its neighbours' when it has no icon of its own, as the rows of an open group have.
-func NoIcon() core.Node { return core.View{} }
 
 // IconMenuFace is the face of a header icon that opens a menu, as large as an IconButton.
 func IconMenuFace(cx *core.Scope, icon Icon) core.Node {
@@ -84,7 +56,7 @@ func MonoBox(cx *core.Scope, id string, text func() string) core.Node {
 // DangerAction is a text button that stops or removes something.
 func DangerAction(cx *core.Scope, id string, text func() string, disabled func() bool, press func()) core.Node {
 	colors := ColorsOf(cx)
-	return base.Button{TestID: id, LabelFunc: text, Disabled: disabled, OnPress: func(core.PressEvent) { press() }, Style: core.Style{MinHeight: core.Pt(Target), Padding: core.Symmetric(0, 8), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: pressed(cx),
+	return base.Button{TestID: id, LabelFunc: text, Disabled: disabled, OnPress: func(core.PressEvent) { press() }, Style: textAction, StyleFunc: Pressed(cx),
 		Children: []core.Node{Label(text, TypeButton, func() core.Color {
 			if disabled != nil && disabled() {
 				return colors.Disabled()
@@ -98,33 +70,11 @@ func Pad(gap core.Points, children ...core.Node) core.Node {
 	return core.View{Style: core.Style{Gap: gap, Padding: core.Symmetric(0, Inset)}, Children: children}
 }
 
-// TabStrip is Segments whose widths follow their names, for a page's tabs, which are too long in some languages to share a narrow phone equally.
+// TabStrip is Segments whose widths follow their names, for a page's tabs, which are too long in some languages to share a narrow phone equally. A name that still does not fit gets smaller.
 func TabStrip(cx *core.Scope, id string, options func() []ui.Option[string], current func() string, set func(string)) core.Node {
-	colors := ColorsOf(cx)
-	return core.View{TestID: id, Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Padding: core.All(3)}.Merge(Rounded(radius)), StyleFunc: ui.Filled(colors.CodeFill), Children: []core.Node{
+	return core.View{TestID: id, Role: core.RoleTabList, Style: segmentBar, StyleFunc: ui.Filled(ColorsOf(cx).CodeFill), Children: []core.Node{
 		core.Each(options, func(o ui.Option[string]) string { return o.Value }, func(cx *core.Scope, item func() ui.Option[string], _ func() int) core.Node {
-			label := func() string { return item().Label }
-			on := func() bool { return current() == item().Value }
-			name := Label(label, TypeBody.Merge(core.Style{FontWeight: ui.Medium}), nil, 1)
-			name.StyleFunc = func() core.Style {
-				s := core.Style{Color: colors.Muted()}
-				if on() {
-					s.Color = colors.Text()
-				}
-				if cx.Env().Window().Width < 360 {
-					s.FontSize = TypeTab.FontSize
-				}
-				return s
-			}
-			return base.Button{Role: core.RoleTab, TestID: item().TestID, LabelFunc: label, Selected: on, OnPress: func(core.PressEvent) { set(item().Value) },
-				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(40), Padding: core.Symmetric(0, 6), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(Rounded(9)),
-				StyleFunc: func() core.Style {
-					if on() {
-						return core.Style{Background: colors.ChipFill()}
-					}
-					return core.Style{}
-				},
-				Children: []core.Node{name}}
+			return segment(cx, item().TestID, func() string { return item().Label }, func() bool { return current() == item().Value }, core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(0, 6)}, func() { set(item().Value) })
 		}),
 	}}
 }
