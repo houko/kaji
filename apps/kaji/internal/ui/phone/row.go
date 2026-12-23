@@ -220,12 +220,12 @@ type ActionRow struct {
 	OnPress  func()
 }
 
-// edge is where the row's label starts.
-func (r ActionRow) edge() core.Points {
+// Edge is where the row's label starts.
+func (r ActionRow) Edge() core.Points {
 	if r.Icon == nil && r.Leading == nil {
 		return Inset
 	}
-	return labelEdge
+	return LabelEdge
 }
 
 func (r ActionRow) Render(cx *core.Scope) core.Node {
@@ -296,8 +296,8 @@ func Actions(cx *core.Scope, rows ...core.Node) core.Node {
 }
 
 func rowEdge(row core.Node) core.Points {
-	if r, ok := row.(interface{ edge() core.Points }); ok {
-		return r.edge()
+	if r, ok := row.(interface{ Edge() core.Points }); ok {
+		return r.Edge()
 	}
-	return labelEdge
+	return LabelEdge
 }

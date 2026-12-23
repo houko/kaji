@@ -1,6 +1,7 @@
 package phone
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"time"
@@ -94,8 +95,8 @@ func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions
 func HostName(app *state.AppState) string {
 	id := app.ActiveHostID.Get()
 	for _, h := range app.Hosts.Get() {
-		if h.ID == id && h.Name != "" {
-			return h.Name
+		if h.ID == id {
+			return cmp.Or(state.ReadableHostName(h.Name, h.URL), id)
 		}
 	}
 	return id

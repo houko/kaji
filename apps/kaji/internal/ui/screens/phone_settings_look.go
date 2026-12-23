@@ -16,9 +16,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// settingsLabelEdge is where the label of a row with an icon starts, as in the kit's cards.
-const settingsLabelEdge core.Points = 50
-
 // settingsTell are the rows and sections whose second line says how things stand or what turning them on allows. The others' only explain, and a phone leaves that out.
 var settingsTell = map[string]bool{
 	"settings-daemon-keep-awake":         true,
@@ -118,10 +115,10 @@ func settingsCardRow(node core.Node) (core.Node, core.Points) {
 	switch n := node.(type) {
 	case motion.FormRow:
 		if n.Icon != nil || n.Leading != nil {
-			return n, settingsLabelEdge
+			return n, phone.LabelEdge
 		}
 	case settingsLine:
-		return n, n.edge()
+		return n, n.Edge()
 	case motion.Button:
 		n.Style.Padding.Left, n.Style.Padding.Right, n.Style.CornerRadius = phone.Inset, phone.Inset, 0
 		return n, phone.Inset
@@ -142,7 +139,7 @@ func settingsCardRow(node core.Node) (core.Node, core.Points) {
 		n.Style.Padding = core.Symmetric(10, phone.Inset)
 		return n, phone.Inset
 	case base.Button:
-		return n, settingsLabelEdge
+		return n, phone.LabelEdge
 	case core.Text, motion.Input, motion.Action:
 		return core.View{Style: core.Style{Padding: core.Symmetric(10, phone.Inset)}, Children: []core.Node{n}}, phone.Inset
 	}
@@ -357,10 +354,10 @@ type settingsLine struct {
 	OnPress  func()
 }
 
-// edge is where the row's text starts.
-func (l settingsLine) edge() core.Points {
+// Edge is where the row's text starts.
+func (l settingsLine) Edge() core.Points {
 	if l.Icon != nil || l.Leading != nil {
-		return settingsLabelEdge
+		return phone.LabelEdge
 	}
 	return phone.Inset
 }
@@ -448,7 +445,7 @@ func (l settingsLine) Render(cx *core.Scope) core.Node {
 	if len(l.Below) == 0 {
 		return head
 	}
-	return core.View{TestID: l.TestID, Children: []core.Node{head, core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Left: l.edge(), Right: phone.Inset, Bottom: 10}}, Children: l.Below}}}
+	return core.View{TestID: l.TestID, Children: []core.Node{head, core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Left: l.Edge(), Right: phone.Inset, Bottom: 10}}, Children: l.Below}}}
 }
 
 // settingsPress is a surface that opens something, in the pressed color of a card's row.

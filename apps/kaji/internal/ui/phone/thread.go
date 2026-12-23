@@ -121,6 +121,8 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 			return colors.Danger()
 		case ToneWaiting:
 			return colors.Waiting()
+		case ToneQueued:
+			return colors.Muted()
 		}
 		return colors.Faint()
 	}
@@ -147,15 +149,15 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 			// The lines after the first start under the project.
 			line.ContentFunc = nil
 			line.SpansFunc = func() []core.Span {
-				return []core.Span{{Content: project(), Style: core.Style{FontWeight: ui.Medium, Color: colors.Muted(), Padding: core.Edges{Right: 6}}}, {Content: r.Preview()}}
+				return []core.Span{{Content: project(), Style: core.Style{FontWeight: ui.Medium, Color: colors.Muted(), Padding: core.Edges{Right: 14}}}, {Content: r.Preview()}}
 			}
 			return line
 		}
-		return core.View{Style: Grow.Merge(core.Style{Direction: core.Row, Gap: 6}), Children: []core.Node{
+		return core.View{Style: Grow.Merge(core.Style{Direction: core.Row, Gap: 14}), Children: []core.Node{
 			Label(project, TypeBody.Merge(core.Style{FontWeight: ui.Medium, MaxWidth: core.Pct(45), FlexShrink: core.NoShrink}), colors.Muted, 1), line,
 		}}
 	})
-	second := []core.Node{core.Show{When: func() bool { return tone() == ToneQueued }, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Clock, 15, colors.Faint) }}}
+	second := []core.Node{core.Show{When: func() bool { return tone() == ToneQueued }, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.ClockArrowUp, 15, colors.Muted) }}}
 	second = append(second, preview, core.Show{When: func() bool { return tone() == ToneUnread }, Then: func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5, FlexShrink: core.NoShrink, Margin: core.Edges{Top: 6}}, StyleFunc: ui.Filled(colors.Unread)}
 	}})

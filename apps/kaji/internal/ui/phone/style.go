@@ -39,8 +39,8 @@ const (
 
 	avatarSize = AvatarRow
 	radius     = RadiusButton
-	// labelEdge is where the label of a row with an icon starts, and its hairline.
-	labelEdge core.Points = 50
+	// LabelEdge is where the label of a row with an icon starts, and its hairline.
+	LabelEdge core.Points = 50
 )
 
 // The type of the compact layout. Letters are never tightened, which Chinese, Japanese and Korean would suffer from first.

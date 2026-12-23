@@ -85,7 +85,7 @@ type OrderAction struct {
 	OnPress  func()
 }
 
-func (a OrderAction) edge() core.Points { return ActionRow{Icon: a.Icon}.edge() }
+func (a OrderAction) Edge() core.Points { return ActionRow{Icon: a.Icon}.Edge() }
 
 func (a OrderAction) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
@@ -212,7 +212,7 @@ func (s OrderSwitch) Render(cx *core.Scope) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(8, Inset)}, Children: kids}
 }
 
-func (s OrderSwitch) edge() core.Points { return ActionRow{Icon: s.Icon}.edge() }
+func (s OrderSwitch) Edge() core.Points { return ActionRow{Icon: s.Icon}.Edge() }
 
 // OrderFact is a line of a page that only says something: a name and its value.
 func OrderFact(cx *core.Scope, id string, label, value func() string) core.Node {
