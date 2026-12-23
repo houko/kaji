@@ -443,7 +443,7 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		return len(v.Rows)+len(v.Tasks)+len(v.Deck) == 0
 	}).Get
 	page := phone.Column("control-list",
-		// Anchored content stays where it is when something comes above it. At the top that is this line, so that a card which comes there shows.
+		// Anchored content stays where it is when something comes above it. At the top that is this line, so that a card which comes there shows. A Scroll should not anchor while it rests at the top: https://github.com/nsgo-dev/nsgo/issues/5468
 		core.View{Style: core.Style{Height: core.Pt(1)}},
 		core.Show{When: func() bool { return len(c.view().Near) > 0 }, Then: c.strip},
 		core.Each(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, c.card),

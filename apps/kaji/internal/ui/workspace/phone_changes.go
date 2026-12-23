@@ -315,6 +315,7 @@ func (c *phoneChanges) diff(cx *core.Scope, file func() protocol.CheckoutDiffFil
 		}
 		return c.note(cx, at, a.ID)
 	}
+	// Only the number can be pressed: https://github.com/nsgo-dev/nsgo/issues/5530
 	plain.OnLineNumberPress = func(l basediff.Line) { c.start(noteSide(l.Side), l.Line) }
 	// Without whitespace the file is git's own patch, whose lines carry no comments.
 	patch := view
