@@ -198,7 +198,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 	return core.View{TestID: "settings-host", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, title, back, nil),
 		phone.Column("settings-host-list", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2, Bottom: 16}}, Children: []core.Node{
-			phone.Card(cx, "",
+			settingsCard(cx,
 				settingsLine{Icon: lucide.Monitor, Title: func() string { return settingsHostWords(cx, app, host(), now.Get()) }, Detail: why, End: core.Show{When: connecting, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }}},
 				core.Show{When: func() bool { return !connecting() && !needsPairing() && !(current() && online()) }, Then: func(cx *core.Scope) core.Node {
 					return settingsLine{TestID: "settings-host-connect", Accent: true, Icon: lucide.Plug, Title: func() string {
@@ -212,7 +212,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 					return settingsLine{TestID: "settings-host-pair", Accent: true, Icon: lucide.QrCode, Title: func() string { return locales.PhonePairAgain(cx) }, OnPress: app.OpenAddHost}
 				}},
 			),
-			phone.Card(cx, "",
+			settingsCard(cx,
 				core.Show{When: func() bool { return !host().IsLocal }, Then: func(cx *core.Scope) core.Node {
 					return settingsLine{Title: func() string { return locales.ProjectsName(cx) }, Below: []core.Node{ui.Input{TestID: "settings-host-name", Value: name.Get, OnChange: func(v string) { name.Set(v); app.RenameHost(id, v) }, LabelFunc: func() string { return locales.ProjectsName(cx) }, Style: core.Style{Width: core.Pct(100), MinHeight: core.Pt(phone.Target), FontSize: 16}.Merge(phone.Rounded(phone.RadiusButton))}}}
 				}},
@@ -224,10 +224,10 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 				}},
 			),
 			core.Show{When: func() bool { return host().Transport == state.HostTransportSSH }, Then: func(cx *core.Scope) core.Node {
-				return phone.Card(cx, "", settingsLine{TestID: "host-ssh-setup-" + id, Icon: lucide.Download, Title: func() string { return locales.HostSetupInstall(cx) }, OnPress: func() { app.OpenSSHSetup(id) }})
+				return settingsCard(cx, settingsLine{TestID: "host-ssh-setup-" + id, Icon: lucide.Download, Title: func() string { return locales.HostSetupInstall(cx) }, OnPress: func() { app.OpenSSHSetup(id) }})
 			}},
 			core.Show{When: func() bool { return !host().IsLocal }, Then: func(cx *core.Scope) core.Node {
-				return phone.Card(cx, "", settingsLine{TestID: "settings-host-remove", Icon: lucide.Trash, Danger: true, Title: func() string { return locales.PhSettingsRemove(cx) }, OnPress: func() { removing.Set(true) }})
+				return settingsCard(cx, settingsLine{TestID: "settings-host-remove", Icon: lucide.Trash, Danger: true, Title: func() string { return locales.PhSettingsRemove(cx) }, OnPress: func() { removing.Set(true) }})
 			}},
 		}}),
 		phone.Sheet{TestID: "settings-host-remove-sheet", Open: removing.Get, OnClose: func() { removing.Set(false) }, Title: title, Children: []core.Node{

@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -533,6 +534,10 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 	id := item().ID
 	editing := core.NewSignal(cx, false)
 	sendingBack := core.NewSignal(cx, false)
+	card, titleSize, textSize := core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6}, core.Points(13), core.Points(11.5)
+	if motion.Look.Use(cx) != nil {
+		card, titleSize, textSize = core.Style{Padding: core.Edges{Top: 6, Left: 16, Right: 6, Bottom: 6}, BorderWidth: 1, Gap: 4}.Merge(phone.Rounded(phone.RadiusCard)), 16, 13
+	}
 	message := core.NewSignal(cx, "")
 	cardAgent := func() (protocol.AgentSnapshot, bool) {
 		agentID := item().AgentID
@@ -581,7 +586,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 				View: core.View{
 					TestID: "board-card-" + id,
 					Label:  item().Title,
-					Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
+					Style:  card,
 					StyleFunc: func() core.Style {
 						border := colors.Border()
 						if item().Error != "" {
@@ -596,7 +601,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 								core.Text{
 									ContentFunc: func() string { return item().Title },
 									MaxLines:    2,
-									Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
+									Style:       core.Style{FontSize: titleSize, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
 									StyleFunc:   ui.Colored(colors.Text),
 								},
 								boardCardMenu(cx, app, item, editing),
@@ -639,7 +644,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 4},
 									Children: []core.Node{
 										ui.Icon(lucide.CircleAlert, 12, colors.Danger),
-										core.Text{TestID: "board-card-error-" + id, ContentFunc: func() string { return item().Error }, MaxLines: 3, Style: core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Danger)},
+										core.Text{TestID: "board-card-error-" + id, ContentFunc: func() string { return item().Error }, MaxLines: 3, Style: core.Style{FontSize: textSize, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Danger)},
 									},
 								}
 							},
@@ -651,7 +656,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 									TestID:      "board-card-last-" + id,
 									ContentFunc: func() string { return protocol.PreviewText(protocol.PlainMarkdown(item().LastMessage)) },
 									MaxLines:    4,
-									Style:       core.Style{FontSize: 11.5},
+									Style:       core.Style{FontSize: textSize},
 									StyleFunc:   ui.Colored(colors.Muted),
 								}
 							},

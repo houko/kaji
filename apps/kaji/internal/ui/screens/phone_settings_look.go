@@ -100,6 +100,17 @@ func settingsFormSection(cx *core.Scope, s motion.FormSection) core.Node {
 	return core.View{TestID: s.TestID, Style: core.Style{MinWidth: core.Pt(0)}.Merge(s.Style), Children: kids}
 }
 
+// settingsCard is phone.Card with each hairline from where the text of its own row starts, for rows that have no icon.
+func settingsCard(cx *core.Scope, rows ...core.Node) core.Node {
+	for i, row := range rows {
+		rows[i] = motion.Divided(row, func(row core.Node) core.Node {
+			_, inset := settingsCardRow(row)
+			return core.Group{row, phone.Hairline(cx, inset)}
+		})
+	}
+	return core.View{Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: ui.Filled(phone.ColorsOf(cx).Surface), Children: rows}
+}
+
 // settingsCardRow is a card's row with its sides on the card's text edge, whatever padding a row that is not a FormRow gives itself, and where the hairline under it starts. A settings item wraps its row in a View of its own.
 func settingsCardRow(node core.Node) (core.Node, core.Points) {
 	switch n := node.(type) {
@@ -107,6 +118,8 @@ func settingsCardRow(node core.Node) (core.Node, core.Points) {
 		if n.Icon != nil || n.Leading != nil {
 			return n, settingsLabelEdge
 		}
+	case settingsLine:
+		return n, n.edge()
 	case motion.Button:
 		n.Style.Padding.Left, n.Style.Padding.Right, n.Style.CornerRadius = phone.Inset, phone.Inset, 0
 		return n, phone.Inset
@@ -321,6 +334,14 @@ type settingsLine struct {
 	OnPress  func()
 }
 
+// edge is where the row's text starts.
+func (l settingsLine) edge() core.Points {
+	if l.Icon != nil || l.Leading != nil {
+		return settingsLabelEdge
+	}
+	return phone.Inset
+}
+
 func (l settingsLine) Render(cx *core.Scope) core.Node {
 	colors := phone.ColorsOf(cx)
 	off := func() bool { return l.Disabled != nil && l.Disabled() }
@@ -397,11 +418,7 @@ func (l settingsLine) Render(cx *core.Scope) core.Node {
 	if len(l.Below) == 0 {
 		return head
 	}
-	edge := phone.Inset
-	if l.Icon != nil || l.Leading != nil {
-		edge = settingsLabelEdge
-	}
-	return core.View{TestID: l.TestID, Children: []core.Node{head, core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Left: edge, Right: phone.Inset, Bottom: 10}}, Children: l.Below}}}
+	return core.View{TestID: l.TestID, Children: []core.Node{head, core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Left: l.edge(), Right: phone.Inset, Bottom: 10}}, Children: l.Below}}}
 }
 
 // settingsPress is a surface that opens something, in the pressed color of a card's row.
@@ -532,7 +549,7 @@ func settingsChoiceScreen(cx *core.Scope, app *state.AppState, id string) core.N
 	list := []core.Node{core.View{Style: core.Style{Height: core.Pt(8)}}}
 	if c.Clear != nil {
 		list = append(list, core.Show{When: func() bool { return query.Get() == "" }, Then: func(cx *core.Scope) core.Node {
-			return phone.Card(cx, "", settingsLine{TestID: id + "-clear", Title: c.Placeholder, Checked: c.Unset, OnPress: func() {
+			return settingsCard(cx, settingsLine{TestID: id + "-clear", Title: c.Placeholder, Checked: c.Unset, OnPress: func() {
 				if !core.Untracked(cx, c.Unset) {
 					cx.PlayHaptic(core.HapticSelection)
 					c.Clear()
@@ -548,7 +565,7 @@ func settingsChoiceScreen(cx *core.Scope, app *state.AppState, id string) core.N
 		} else if c.Clear != nil {
 			kids = append(kids, core.View{Style: core.Style{Height: core.Pt(12)}})
 		}
-		return append(kids, phone.Card(cx, "", core.Each(func() []motion.ChoiceOption { return item().options }, func(o motion.ChoiceOption) string { return o.TestID + "\x00" + o.Label }, func(cx *core.Scope, option func() motion.ChoiceOption, index func() int) core.Node {
+		return append(kids, settingsCard(cx, core.Each(func() []motion.ChoiceOption { return item().options }, func(o motion.ChoiceOption) string { return o.TestID + "\x00" + o.Label }, func(cx *core.Scope, option func() motion.ChoiceOption, index func() int) core.Node {
 			o := option()
 			return settingsLine{TestID: o.TestID, Icon: o.Icon, Leading: o.Leading, Title: func() string { return option().Label }, Checked: func() bool { return option().Chosen }, Disabled: func() bool { return option().Disabled }, OnPress: func() {
 				cx.PlayHaptic(core.HapticSelection)

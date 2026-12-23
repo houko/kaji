@@ -57,10 +57,11 @@ func PhoneBoards(cx *core.Scope, app *state.AppState) core.Node {
 		if i < len(columns)-1 {
 			next = columns[i+1].Status
 		}
-		views[i] = fleetBoardColumnView(cx, app, c, func() []protocol.BoardCard { return boards.ColumnCards(c.Status) }, func() []protocol.Workspace { return items(c.Status) }, prev, next, func() bool { return true })
+		views[i] = core.Show{When: func() bool { return boards.Column.Get() == c.Status }, Then: func(cx *core.Scope) core.Node {
+			return settingsBoardColumn(cx, app, c, func() []protocol.Workspace { return items(c.Status) }, prev, next)
+		}}
 	}
-	return phone.Column("spaces-board", phone.Pad(12,
-		core.View{Style: core.Style{Height: core.Pt(0)}},
+	return phone.Column("spaces-board", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 8}}, Children: []core.Node{phone.Pad(12,
 		fleetBoardHeader(cx, app),
 		phone.TabStrip(cx, "board-column-tabs", func() []ui.Option[string] {
 			out := make([]ui.Option[string], len(columns))
@@ -69,8 +70,52 @@ func PhoneBoards(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return out
 		}, func() string { return string(boards.Column.Get()) }, func(v string) { boards.Column.Set(protocol.WorkspaceBoardStatus(v)) }),
-		dragdrop.Area{Children: views},
-	))
+	), dragdrop.Area{Children: views}}})
+}
+
+// settingsBoardColumn is one column of the board: what adds a card to the first one, its cards, then the workspaces no card started.
+func settingsBoardColumn(cx *core.Scope, app *state.AppState, c fleetBoardColumn, items func() []protocol.Workspace, prev, next protocol.WorkspaceBoardStatus) core.Node {
+	adding := core.NewSignal(cx, false)
+	return core.View{TestID: "kanban-col-" + string(c.Status), Style: core.Style{Gap: 12}, Children: []core.Node{
+		core.Show{When: func() bool { _, ok := app.Boards.Current(); return ok && c.Status == protocol.BoardTodo }, Then: func(cx *core.Scope) core.Node {
+			return core.Show{When: adding.Get, Then: func(cx *core.Scope) core.Node {
+				return phone.Pad(0, boardCardForm(cx, app, protocol.BoardCard{}, func(card protocol.BoardCard) {
+					app.Boards.AddCard(card)
+					adding.Set(false)
+				}, func() { adding.Set(false) }))
+			}, Else: func(cx *core.Scope) core.Node {
+				return phone.Card(cx, "", phone.ActionRow{TestID: "board-add-card", Icon: lucide.Plus, Text: func() string { return locales.BoardAddCard(cx) }, OnPress: func() { adding.Set(true) }})
+			}}
+		}},
+		core.Each(func() []protocol.BoardCard { return app.Boards.ColumnCards(c.Status) }, func(card protocol.BoardCard) string { return card.ID }, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
+			return phone.Pad(0, boardCardView(cx, app, item, prev, next))
+		}),
+		core.Show{When: func() bool { return len(items()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return settingsCard(cx, core.Each(items, func(w protocol.Workspace) string { return w.ID }, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+				return settingsBoardWorkspace(cx, app, item, prev, next)
+			}))
+		}},
+	}}
+}
+
+// settingsBoardWorkspace is a workspace on the board, which opens its conversation, and the arrows that move it to the column on either side.
+func settingsBoardWorkspace(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, prev, next protocol.WorkspaceBoardStatus) core.Node {
+	colors := phone.ColorsOf(cx)
+	id := item().ID
+	kids := []core.Node{settingsPress(cx, "kanban-open-"+id, func() string { return item().Title }, core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(58), JustifyContent: core.JustifyCenter, Gap: 1, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: 4, Bottom: 8}}, func() { app.SelectWorkspace(id) },
+		phone.Label(func() string { return item().Title }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Medium}), colors.Text, 2),
+		core.Show{When: func() bool { return item().Comment != "" }, Then: func(*core.Scope) core.Node {
+			return phone.Label(func() string { return item().Comment }, phone.TypeBody, colors.Muted, 2)
+		}},
+		phone.Label(func() string { return cmp.Or(item().Branch, string(item().Kind)) }, phone.TypeMono.Merge(core.Style{LineHeight: 18}), colors.Faint, 1),
+	)}
+	if prev != "" {
+		kids = append(kids, phone.IconButton{TestID: "kanban-back-" + id, Icon: lucide.ChevronLeft, Label: func() string { return locales.BoardCardMoveLeft(cx) }, OnPress: func() { app.SetWorkspaceBoardStatus(id, prev) }})
+	}
+	if next != "" {
+		kids = append(kids, phone.IconButton{TestID: "kanban-advance-" + id, Icon: lucide.ChevronRight, Label: func() string { return locales.BoardCardMoveRight(cx) }, OnPress: func() { app.SetWorkspaceBoardStatus(id, next) }})
+	}
+	return core.View{TestID: "kanban-card-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: kids}
 }
 
 // settingsArenas are the prompts that several agents work on side by side, each with its workspaces, newest first (tracked).

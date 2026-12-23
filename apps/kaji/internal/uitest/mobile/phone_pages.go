@@ -43,12 +43,16 @@ func MobileSpacesViews(t *testing.T) {
 		st.Workspaces.Set(list)
 	})
 	app.WaitForGone("id:ws-row-vite", 3*time.Second)
+	fits(t, app, 390, "id:spaces-view-board", "id:spaces-view-compare", "id:spaces-view-archived")
 
 	// 1. The board shows one column at a time.
 	app.Press("id:spaces-view-board")
 	app.WaitFor("id:spaces-board", 3*time.Second)
 	app.Press("id:board-column-tab-" + string(protocol.BoardInProgress))
-	app.WaitFor("id:spaces-board >> text:terminal-search", 3*time.Second)
+	app.WaitFor("id:spaces-board >> id:kanban-card-search", 3*time.Second)
+	fits(t, app, 390, "id:board-project", "id:kanban-open-search", "id:kanban-advance-search")
+	// The daemon does not know the projects set here and says so, over which back would only close the message.
+	fixture.ExpireToasts(app)
 	app.Settle()
 	app.Screenshot("spaces/board")
 	app.Back()
@@ -96,6 +100,7 @@ func MobileSettingsPages(t *testing.T) {
 	fixture.PressMobileTab(app, "tab-settings")
 	var id string
 	fixture.WaitState(t, app, 3*time.Second, func() bool { id = st.ActiveHostID.GetUntracked(); return id != "" })
+	fixture.ExpireToasts(app)
 	app.Settle()
 	app.Screenshot("settings/phone-narrow")
 
