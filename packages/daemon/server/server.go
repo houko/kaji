@@ -634,6 +634,9 @@ func (d *Daemon) Close() {
 	}
 	d.stopSnoozeWake()
 	d.attnDispatch.Wait()
+	if d.agents != nil {
+		d.agents.CloseCheckpoints()
+	}
 	if d.store != nil {
 		_ = d.store.Close()
 	}

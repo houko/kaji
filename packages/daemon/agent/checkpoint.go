@@ -24,12 +24,12 @@ func checkpointRef(agentID, turnID, edge string) string {
 	return checkpointRefPrefix + agentID + "/" + turnID + "/" + edge
 }
 
-// CaptureGitCheckpoint snapshots the working tree, untracked files that .gitignore does not exclude included, as a commit built in a temporary index, pins it under ref, and returns its SHA. It leaves the index and working tree untouched and returns "" outside a git repository.
-func CaptureGitCheckpoint(cwd, ref string) string {
+// CaptureGitCheckpoint snapshots the working tree, untracked files that .gitignore does not exclude included, as a commit built in a temporary index, pins it under ref, and returns its SHA. It leaves the index and working tree untouched and returns "" outside a git repository or when ctx ends first.
+func CaptureGitCheckpoint(ctx context.Context, cwd, ref string) string {
 	if strings.TrimSpace(cwd) == "" {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	sha, err := git.PinSnapshot(ctx, cwd, ref)
 	if err != nil {
@@ -51,8 +51,8 @@ func deleteGitCheckpoints(cwd, agentID string) {
 }
 
 // turnDiffStat counts what a turn changed between its start and end checkpoints.
-func turnDiffStat(cwd, from, to string) *protocol.TurnDiffStat {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+func turnDiffStat(ctx context.Context, cwd, from, to string) *protocol.TurnDiffStat {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	st, err := git.TurnDiffStat(ctx, cwd, from, to)
 	if err != nil {

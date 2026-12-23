@@ -117,6 +117,8 @@ type Manager struct {
 	turnHold atomic.Bool
 	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
 	autoCompactDefault func() protocol.AutoCompactConfig
+	// checkpoints are the turn checkpoints being taken (see turn_checkpoint.go).
+	checkpoints *checkpointWork
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -127,6 +129,8 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		listeners: make(map[string]Listener),
 		receipts:  newMessageReceipts(),
 		orch:      newOrchestration(),
+
+		checkpoints: newCheckpointWork(),
 	}
 	existing, err := st.ListAgents("", true)
 	if err != nil {

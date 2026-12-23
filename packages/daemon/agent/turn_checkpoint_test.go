@@ -112,3 +112,42 @@ func TestTurnCheckpointsPinForkDeleteAndRewind(t *testing.T) {
 		t.Fatalf("notes.md status after rewind = %q, want untracked", got)
 	}
 }
+
+// A stopping daemon stores the checkpoints it is taking before it closes its store, and takes no new ones.
+func TestCloseCheckpointsWaitsAndRefusesNewOnes(t *testing.T) {
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "init", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s (%v)", out, err)
+	}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	mgr, err := NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, ok := mgr.checkpoints.start()
+	if !ok {
+		t.Fatal("a running daemon must take checkpoints")
+	}
+	closed := make(chan struct{})
+	go func() {
+		mgr.CloseCheckpoints()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+		t.Fatal("closed while a checkpoint was being taken")
+	case <-time.After(100 * time.Millisecond):
+	}
+	done()
+	<-closed
+	if ref := mgr.beginTurnCheckpoint(&liveAgent{}, "ag-late", repo, "turn-late"); ref != "" {
+		t.Fatal("a checkpoint was taken after the daemon stopped: ", ref)
+	}
+	if out, _ := exec.Command("git", "-C", repo, "for-each-ref", checkpointRefPrefix).CombinedOutput(); len(out) > 0 {
+		t.Fatalf("refs written after the daemon stopped: %s", out)
+	}
+}

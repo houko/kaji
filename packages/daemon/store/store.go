@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -95,8 +96,17 @@ func openDatabase(homeDir string) (*Store, error) {
 	return s, nil
 }
 
+// Close closes the database once the statement or transaction that is using it ends. The database files are closed when it returns, unless that takes more than five seconds.
 func (s *Store) Close() error {
-	return s.db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// sql.DB.Close does not wait for a connection that is in use. Taking the only one does.
+	conn, _ := s.db.Conn(ctx)
+	err := s.db.Close()
+	if conn != nil {
+		err = errors.Join(err, conn.Close())
+	}
+	return err
 }
 
 func (s *Store) Generation() int64 { return s.generation }
