@@ -31,7 +31,7 @@ func ExplorerKeepsEntriesOverStaleFileList(t *testing.T) {
 
 	ui.WaitFor("id:welcome-start-demo", 3*time.Second)
 	ui.Press("id:welcome-start-demo")
-	ui.WaitFor("id:workspace-surface", 5*time.Second)
+	ui.WaitFor("id:workspace-surface", fixture.DemoStart)
 	ui.WaitFor("id:explorer-file-main.go", 5*time.Second)
 	// The file list as a refresh reads it before the folder exists.
 	var listed atomic.Pointer[[]protocol.FileEntry]

@@ -130,7 +130,7 @@ func ConnectedHostsVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
 
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 
 	// A phone paired with the local daemon shows up as a connected device.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

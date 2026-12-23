@@ -50,7 +50,7 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 	app, d := startPressuredApp(t, 1280, 860)
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -90,7 +90,8 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 	app.Press("id:resource-end-confirm")
 	app.WaitForGone("id:resource-end-dialog", 3*time.Second)
 	fixture.OpenNotices(app, "host-pressure-notice")
-	app.WaitForGone("id:host-pressure-row-"+devServer.ID, 10*time.Second)
+	// Each sample reads every process of the machine, which takes long on a busy one.
+	app.WaitForGone("id:host-pressure-row-"+devServer.ID, 30*time.Second)
 	terms, err := cl.ListTerminals(ctx, ws.ID)
 	if err != nil {
 		t.Fatal(err)

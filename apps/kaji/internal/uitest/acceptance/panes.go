@@ -29,7 +29,7 @@ func AcceptPanes(t *testing.T) {
 	headless := nsgotest.Target() == ""
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("id:ws-header", 3*time.Second)
 	cwd := fixture.DemoWorkspaceCwd(t, d)
 	cl := fixture.DialTestDaemon(t, d)

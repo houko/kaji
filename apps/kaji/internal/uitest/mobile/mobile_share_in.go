@@ -95,7 +95,7 @@ func ShareInVisualAcceptance(t *testing.T) {
 	fixture.PressMobileTab(ui, "tab-home")
 	ui.WaitFor("id:welcome-start-demo", 3*time.Second)
 	ui.Press("id:welcome-start-demo")
-	ui.WaitFor("id:workspace-surface", 5*time.Second)
+	ui.WaitFor("id:workspace-surface", fixture.DemoStart)
 	ui.WaitFor("text:Analysis for", 5*time.Second)
 	agent := readApp(ui, func() protocol.AgentSnapshot {
 		if a := app.SelectedAgent(); a != nil {
@@ -284,7 +284,7 @@ func ShareSheetWaitsForSwitchedHost(t *testing.T) {
 	fixture.PressMobileTab(ui, "tab-home")
 	ui.WaitFor("id:welcome-start-demo", 3*time.Second)
 	ui.Press("id:welcome-start-demo")
-	ui.WaitFor("id:workspace-surface", 5*time.Second)
+	ui.WaitFor("id:workspace-surface", fixture.DemoStart)
 	ui.WaitFor("text:Analysis for", 5*time.Second)
 	local := readApp(ui, func() string { return app.ActiveHostID.Get() })
 	ui.Post(func() {

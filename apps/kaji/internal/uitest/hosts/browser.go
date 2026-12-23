@@ -23,7 +23,7 @@ func BrowserToolsVisualAcceptance(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// Agent browser tools are off by default and switched on in General settings.
@@ -93,7 +93,7 @@ func BrowserAutomationLivePage(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820, opts...)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.Key("mod+alt+6")
 	app.WaitFor("id:browser-tab-1", 5*time.Second)
 
