@@ -7,6 +7,9 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
+// buttonHeight is a button's and a dock's field.
+const buttonHeight core.Points = 46
+
 // Kind is a button's weight. Only the action that moves work forward is Primary.
 type Kind uint8
 
@@ -17,7 +20,7 @@ const (
 	Plain
 )
 
-// Button is 44 points high. Grow shares a row's width with its neighbours.
+// Button is 46 points high. Grow shares a row's width with its neighbours.
 type Button struct {
 	TestID    string
 	Text      func() string
@@ -35,17 +38,15 @@ func (b Button) Render(cx *core.Scope) core.Node {
 	off := func() bool { return b.Disabled != nil && b.Disabled() }
 	busy := func() bool { return b.Busy != nil && b.Busy() }
 	tint := func() core.Color {
-		switch {
-		case off():
-			return colors.Disabled()
-		case b.Kind == Primary:
+		switch b.Kind {
+		case Primary:
 			return colors.OnAccent()
-		case b.Kind == Plain:
+		case Plain:
 			return colors.Muted()
 		}
 		return colors.Text()
 	}
-	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, MinHeight: core.Pt(Target), Padding: core.Symmetric(4, 10), CornerRadius: radius, MinWidth: core.Pt(Target)}
+	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, MinHeight: core.Pt(buttonHeight), Padding: core.Symmetric(4, 10), MinWidth: core.Pt(Target)}.Merge(Rounded(radius))
 	if b.Grow {
 		style.FlexGrow, style.FlexShrink = 1, core.Shrink(1)
 	}
@@ -61,16 +62,16 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		Style: style,
 		StyleFunc: func() core.Style {
 			s := core.Style{FocusVisible: ui.FocusRing(cx, 2), Active: &core.Style{Opacity: core.Alpha(.7)}}
-			switch {
-			case b.Kind == Plain:
-			case off():
-				// Half of the raised fill shows on a page and on a sheet alike.
-				s.Background = colors.Raised().Faded(.5)
-			case b.Kind == Primary:
+			switch b.Kind {
+			case Plain:
+			case Primary:
 				s.Background = colors.AccentFill()
 				s.Active = &core.Style{Background: colors.Now().AccentPressed}
 			default:
 				s.Background = colors.Raised()
+			}
+			if off() {
+				s.Opacity, s.Active = core.Alpha(.4), nil
 			}
 			return s
 		},
@@ -119,7 +120,7 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 		tint = colors.Muted
 	}
 	return base.Button{TestID: b.TestID, LabelFunc: b.Label, Disabled: b.Disabled, OnPress: func(core.PressEvent) { b.OnPress() },
-		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink, CornerRadius: radius}, StyleFunc: pressed(cx),
+		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}.Merge(Rounded(radius)), StyleFunc: pressed(cx),
 		Children: []core.Node{ui.IconOf(b.Icon, size, func() core.Color {
 			if b.Disabled != nil && b.Disabled() {
 				return colors.Disabled()
@@ -136,7 +137,7 @@ func PickerFace(cx *core.Scope, icon Icon, text func() string, style core.Style)
 		kids = append(kids, ui.IconOf(icon, 18, colors.Muted))
 	}
 	kids = append(kids,
-		Label(text, core.Style{FontSize: 15, LineHeight: 21, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.Merge(style), colors.Text, 1),
+		Label(text, core.Style{FontSize: 15, LineHeight: 22, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.Merge(style), colors.Text, 1),
 		ui.Icon(lucide.ChevronDown, 14, colors.Faint))
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, MinHeight: core.Pt(Target), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: kids}
 }
@@ -153,21 +154,21 @@ func Segments[T comparable](cx *core.Scope, idPrefix string, values []T, label f
 	for _, v := range values {
 		on := func() bool { return current() == v }
 		kids = append(kids, base.Button{Role: core.RoleTab, TestID: idPrefix + id(v), LabelFunc: func() string { return label(v) }, Selected: on, OnPress: func(core.PressEvent) { set(v) },
-			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pt(38), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pt(40), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(Rounded(9)),
 			StyleFunc: func() core.Style {
 				if on() {
-					return core.Style{Background: colors.Border()}
+					return core.Style{Background: colors.ChipFill()}
 				}
 				return core.Style{}
 			},
-			Children: []core.Node{Label(func() string { return label(v) }, TypeButton.Merge(core.Style{FontWeight: ui.Medium}), func() core.Color {
+			Children: []core.Node{Label(func() string { return label(v) }, TypeBody.Merge(core.Style{FontWeight: ui.Medium}), func() core.Color {
 				if on() {
 					return colors.Text()
 				}
 				return colors.Muted()
 			}, 1)}})
 	}
-	return core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Padding: core.All(3), CornerRadius: radius}, StyleFunc: ui.Filled(colors.Raised), Children: kids}
+	return core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Padding: core.All(3)}.Merge(Rounded(radius)), StyleFunc: ui.Filled(colors.CodeFill), Children: kids}
 }
 
 // Field is a text field on the surface color that grows with its lines.
@@ -183,7 +184,7 @@ type Field struct {
 }
 
 func (f Field) Render(cx *core.Scope) core.Node {
-	style := core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(Target), FontSize: 16, CornerRadius: radius}
+	style := core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(Target), FontSize: 16}.Merge(Rounded(radius))
 	if f.Mono {
 		style.FontFamily, style.FontSize = ui.Mono, 14
 	}
@@ -198,23 +199,18 @@ func (f Field) Render(cx *core.Scope) core.Node {
 	return in
 }
 
-// SendButton sends the text beside it: filled once there is one.
+// SendButton sends the text beside it, faded until there is one.
 func SendButton(cx *core.Scope, id string, label func() string, disabled func() bool, press func()) core.Node {
 	colors := ColorsOf(cx)
 	return base.Button{TestID: id, LabelFunc: label, Disabled: disabled, OnPress: func(core.PressEvent) { press() },
-		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), CornerRadius: radius, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
+		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
 			if disabled() {
-				return core.Style{Background: colors.Raised().Faded(.5)}
+				return core.Style{Opacity: core.Alpha(.4)}
 			}
-			return core.Style{Background: colors.AccentFill(), Active: &core.Style{Background: colors.Now().AccentPressed}}
+			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}}
 		},
-		Children: []core.Node{ui.Icon(lucide.ArrowUp, 21, func() core.Color {
-			if disabled() {
-				return colors.Disabled()
-			}
-			return colors.OnAccent()
-		})}}
+		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.AccentFill), Children: []core.Node{ui.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
 }
 
 // Dock holds a field at the page's foot.

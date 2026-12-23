@@ -84,7 +84,7 @@ func (r AskRow) Render(cx *core.Scope) core.Node {
 	kids := []core.Node{base.Button{TestID: r.TestID, LabelFunc: label, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 10, Left: Inset, Right: Inset, Bottom: 9}},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(cx, -2)}
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(avatarSize), AlignItems: core.AlignEnd, Padding: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, Children: []core.Node{r.Avatar}},
@@ -148,7 +148,7 @@ func Outcome(cx *core.Scope, id string, text func() string) core.Node {
 		shown.Set(0)
 		cx.StartAnimation(core.Timing(shown, 1, core.TimingConfig{Duration: 120 * time.Millisecond}), nil)
 	}
-	return core.View{TestID: id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(Target), Animated: &core.AnimatedStyle{Opacity: shown}}, Children: []core.Node{
+	return core.View{TestID: id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(buttonHeight), Animated: &core.AnimatedStyle{Opacity: shown}}, Children: []core.Node{
 		ui.Icon(lucide.Check, 18, colors.Up), Label(text, TypeBody, colors.Muted, 1),
 	}}
 }
@@ -176,19 +176,32 @@ func (s Switch) Render(cx *core.Scope) core.Node {
 	return base.Switch{TestID: s.TestID, LabelFunc: s.Label, Checked: s.Checked, Disabled: s.Disabled, OnChange: s.OnChange,
 		Style: core.Style{Padding: core.Symmetric(8, 4), Margin: core.Symmetric(-8, -4)},
 		TrackStyleFunc: func() core.Style {
-			t := core.Style{Width: core.Pt(46), Height: core.Pt(28), CornerRadius: 14, Padding: core.All(2), Background: colors.Track(), Transition: move}
-			if s.Checked() {
-				t.Background = colors.AccentFill()
-			}
-			return t
+			return track(colors, s.Checked()).Merge(core.Style{Transition: move})
 		},
 		ThumbStyleFunc: func() core.Style {
-			k := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 12, Background: colors.Knob(), Transition: move}
+			k := knob(colors, s.Checked()).Merge(core.Style{Transition: move})
 			if s.Checked() {
 				k.Transform = core.Transform{TranslateX: 18}
 			}
 			return k
 		}}
+}
+
+// track and knob are a switch's parts: the ink under a knob of the ground while it is on.
+func track(colors Colors, on bool) core.Style {
+	s := core.Style{Width: core.Pt(46), Height: core.Pt(28), CornerRadius: 14, Padding: core.All(2), Background: colors.Surface3()}
+	if on {
+		s.Background = colors.AccentFill()
+	}
+	return s
+}
+
+func knob(colors Colors, on bool) core.Style {
+	s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 12, Background: core.RGB(0xFFFFFF)}
+	if on {
+		s.Background = colors.OnAccent()
+	}
+	return s
 }
 
 // WriteSheet is a bottom sheet to write in: it sits on the keyboard, and as its text grows up to 60 points below the status bar, what is above and under the text stays. Its text must be able to shrink.
@@ -201,11 +214,11 @@ type WriteSheet struct {
 }
 
 func (s WriteSheet) Render(cx *core.Scope) core.Node {
-	colors, env := ColorsOf(cx), cx.Env()
+	env := cx.Env()
 	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Label,
-		Style: core.Style{CornerRadii: core.Corners{TopLeft: 14, TopRight: 14}, Borders: core.Edges{Top: 1}},
+		Style: sheetCorners,
 		StyleFunc: func() core.Style {
-			return core.Style{BorderColors: core.EdgeColors{Top: colors.Border()}, MaxHeight: core.Pt(max(240, env.Window().Height-env.SafeArea().Top-60-env.KeyboardHeight()))}
+			return core.Style{MaxHeight: core.Pt(max(240, env.Window().Height-env.SafeArea().Top-60-env.KeyboardHeight()))}
 		},
 		// The sheet's own side padding would keep a hairline from its edges, and its gap under the grabber the first row from the top. A Gap of 0 leaves the default.
 		Children: []core.Node{core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Margin: core.Edges{Top: -12, Left: -Inset, Right: -Inset, Bottom: -6}}, Children: s.Children}},

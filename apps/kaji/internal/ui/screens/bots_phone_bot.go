@@ -585,7 +585,7 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return strings.TrimRight(locales.BotsHandOffSelect(cx), ".") }, nil),
 				core.View{Children: []core.Node{core.Each(others.Get, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
-					return core.Group{phone.ActionRow{TestID: prefix + "handoff-" + id + "-" + b().Handle, Icon: theme.ProviderIcon(cx, b().Provider, app.ProviderExtends(b().Provider)), Text: func() string { return b().Name }, Value: func() string { return "@" + b().Handle }, Disabled: offline, OnPress: act(func() { app.Bots.ReassignItem(id, "bot", b().ID, "") })}, phone.Hairline(cx, 51)}
+					return core.Group{phone.ActionRow{TestID: prefix + "handoff-" + id + "-" + b().Handle, Icon: theme.ProviderIcon(cx, b().Provider, app.ProviderExtends(b().Provider)), Text: func() string { return b().Name }, Value: func() string { return "@" + b().Handle }, Disabled: offline, OnPress: act(func() { app.Bots.ReassignItem(id, "bot", b().ID, "") })}, phone.Hairline(cx, 50)}
 				})}},
 			}}
 		}},

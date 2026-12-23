@@ -62,6 +62,23 @@ func ProviderIconSVG(provider, extends string, dark bool) *core.SVG {
 	return lucide.Bot()
 }
 
+// ProviderMonoSVG is a provider's mark in one color, for a tile whose fill already tells agents apart, or its ProviderIconSVG where it has no such mark.
+func ProviderMonoSVG(provider, extends string) *core.SVG {
+	for _, id := range []string{provider, extends} {
+		id = strings.ToLower(strings.TrimSpace(id))
+		if m, ok := providerMarks[id]; ok && id != "claude" {
+			id = m.id
+		}
+		if id == "" {
+			continue
+		}
+		if svg, err := ailogo.Parse(id, ailogo.Mono); err == nil {
+			return svg
+		}
+	}
+	return ProviderIconSVG(provider, extends, true)
+}
+
 // ProviderIcon is ProviderIconSVG as the accessor that icon props such as ui.Option.Icon and ui.MenuItem.Icon take, following cx's light or dark appearance.
 func ProviderIcon(cx *core.Scope, provider, extends string) func() *core.SVG {
 	return func() *core.SVG { return ProviderIconSVG(provider, extends, cx.Dark()) }

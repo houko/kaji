@@ -48,7 +48,7 @@ func (f phoneFiles) Render(cx *core.Scope, app *state.AppState) core.Node {
 		}},
 		core.View{Children: []core.Node{
 			core.Each(f.files, func(file phoneFile) string { return file.name }, func(cx *core.Scope, item func() phoneFile, _ func() int) core.Node {
-				return core.Group{phone.ActionRow{TestID: f.edit(item().name), Icon: lucide.FileText, Text: func() string { return item().path }, Push: true, OnPress: func() { show(item()) }}, phone.Hairline(cx, 51)}
+				return core.Group{phone.ActionRow{TestID: f.edit(item().name), Icon: lucide.FileText, Text: func() string { return item().path }, Push: true, OnPress: func() { show(item()) }}, phone.Hairline(cx, 50)}
 			}),
 			phone.ActionRow{TestID: f.add, Icon: lucide.Plus, Text: func() string { return locales.AcpCatalogAdd(cx) }, Disabled: offline, OnPress: func() { show(phoneFile{}) }},
 		}},
@@ -218,11 +218,11 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 							return connectorName(item().Source)
 						}, phone.TypeMeta.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(50)}), colors.Faint, 1),
 						phone.IconButton{TestID: "bot-access-rule-delete-" + id, Icon: lucide.Trash, Size: 20, Label: func() string { return locales.ActionDelete(cx) + ", " + item().Principal }, Disabled: offline, OnPress: func() { r := item(); app.Bots.RemoveAccessRule(r.BotID, r.ID) }},
-					}}, phone.Hairline(cx, 51)}
+					}}, phone.Hairline(cx, 50)}
 				}),
 				phone.ActionRow{TestID: "bot-access-add-row", Icon: lucide.UserRoundPlus, Text: func() string { return locales.BotsWhoCanAskAdd(cx) }, Disabled: offline, OnPress: func() { addRule.Set(true) }},
 				core.Show{When: func() bool { return len(app.Bots.AccessRules.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-					return core.Group{phone.Hairline(cx, 51), phone.ActionRow{TestID: "bot-keep-only-me-btn", Icon: lucide.Lock, Text: func() string { return locales.BotsKeepOnlyMe(cx) }, Disabled: offline, OnPress: func() {
+					return core.Group{phone.Hairline(cx, 50), phone.ActionRow{TestID: "bot-keep-only-me-btn", Icon: lucide.Lock, Text: func() string { return locales.BotsKeepOnlyMe(cx) }, Disabled: offline, OnPress: func() {
 						if b := bot(); b != nil {
 							app.Bots.KeepOnlyMe(b.ID)
 						}

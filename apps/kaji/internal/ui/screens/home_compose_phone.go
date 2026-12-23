@@ -324,7 +324,7 @@ func phoneProjectPicker(cx *core.Scope, app *state.AppState, open *core.Signal[b
 			app.Shell.ComposeOpen.Set(false)
 			app.NewWorkspaceOpen.Set(true)
 		}},
-		phone.Hairline(cx, 51),
+		phone.Hairline(cx, 50),
 		phone.ActionRow{TestID: "home-project-manage", Icon: lucide.Settings2, Text: func() string { return locales.HomeManageProjects(cx) }, Push: true, OnPress: func() {
 			dismiss()
 			app.Shell.ComposeOpen.Set(false)
@@ -351,7 +351,7 @@ func phoneProjectGroup(cx *core.Scope, app *state.AppState, group func() state.H
 			}},
 		}},
 		core.View{Children: []core.Node{core.Each(func() []state.HomeProject { return group().Items }, func(e state.HomeProject) string { return e.Project.ID }, func(cx *core.Scope, item func() state.HomeProject, _ func() int) core.Node {
-			return core.Group{phoneProjectRow(cx, app, item, choose), phone.Hairline(cx, 51)}
+			return core.Group{phoneProjectRow(cx, app, item, choose), phone.Hairline(cx, 50)}
 		})}},
 	}}
 }
@@ -429,7 +429,7 @@ func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 				}
 			}),
 			phone.ActionRow{TestID: "home-branch-default", Icon: lucide.RotateCcw, Text: func() string { return locales.HomeBranchDefault(cx) }, Value: base, OnPress: func() { choose("") }},
-			phone.Hairline(cx, 51),
+			phone.Hairline(cx, 50),
 			core.Show{When: func() bool { return loading.Get() || len(matches()) == 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{MinHeight: core.Pt(48), JustifyContent: core.JustifyCenter, AlignItems: core.AlignStart, Padding: core.Symmetric(8, phone.Inset)}, Children: []core.Node{
 					core.Show{When: loading.Get, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }, Else: func(cx *core.Scope) core.Node {
@@ -439,7 +439,7 @@ func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 			}},
 			core.View{Children: []core.Node{core.Each(matches, func(b string) string { return b }, func(cx *core.Scope, b func() string, _ func() int) core.Node {
 				name := b()
-				return core.Group{phone.ActionRow{TestID: "home-branch-item-" + name, Icon: lucide.GitBranch, Text: b, Checked: func() bool { return name == h.BaseBranch() }, OnPress: func() { choose(name) }}, phone.Hairline(cx, 51)}
+				return core.Group{phone.ActionRow{TestID: "home-branch-item-" + name, Icon: lucide.GitBranch, Text: b, Checked: func() bool { return name == h.BaseBranch() }, OnPress: func() { choose(name) }}, phone.Hairline(cx, 50)}
 			})}},
 		}
 	})}}

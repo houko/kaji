@@ -5,6 +5,9 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
+// sheetCorners is a sheet's top.
+var sheetCorners = core.Style{CornerRadii: core.Corners{TopLeft: RadiusSheet, TopRight: RadiusSheet}, BorderCurve: core.BorderCurveContinuous}
+
 // Sheet is a bottom sheet whose content brings its own side padding, as a page's does. Title names it for assistive technology and shows as its first row unless NoTitle.
 type Sheet struct {
 	TestID   string
@@ -25,8 +28,7 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 	}
 	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Title,
 		// The sheet's own side padding would keep rows from its edges.
-		Style:     core.Style{Gap: 4, MaxHeight: core.Pct(90), CornerRadii: core.Corners{TopLeft: 14, TopRight: 14}, Borders: core.Edges{Top: 1}},
-		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Border()}} },
-		Children:  []core.Node{core.Scroll{Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Margin: core.Symmetric(0, -Inset)}, Children: []core.Node{core.View{Children: kids}}}},
+		Style:    core.Style{Gap: 4, MaxHeight: core.Pct(90)}.Merge(sheetCorners),
+		Children: []core.Node{core.Scroll{Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Margin: core.Symmetric(0, -Inset)}, Children: []core.Node{core.View{Children: kids}}}},
 	}
 }

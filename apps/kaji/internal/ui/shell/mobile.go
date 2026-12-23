@@ -159,7 +159,7 @@ func mobileHosts(cx *core.Scope, app *state.AppState) core.Node {
 					if h.ID != app.ActiveHostID.GetUntracked() {
 						go app.ConnectHost(h)
 					}
-				}}, phone.Hairline(cx, 51)}
+				}}, phone.Hairline(cx, 50)}
 			}),
 			phone.ActionRow{TestID: "hosts-add", Icon: lucide.Plus, Text: func() string { return locales.PhoneAddComputer(cx) }, Push: true, OnPress: func() { open.Set(false); app.OpenAddHost() }},
 		}},
@@ -177,7 +177,7 @@ func hostSelection(cx *core.Scope, app *state.AppState) core.Node {
 		}},
 		core.Show{When: any, Then: func(cx *core.Scope) core.Node {
 			return phone.Column("campus-hosts", core.View{Children: []core.Node{core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
-				return core.Group{phone.ActionRow{TestID: "connect-" + item().ID, Icon: lucide.Monitor, Text: func() string { return item().Name }, Value: func() string { return locales.HostConnect(cx) }, Push: true, OnPress: func() { h := item(); go app.ConnectHost(h) }}, phone.Hairline(cx, 51)}
+				return core.Group{phone.ActionRow{TestID: "connect-" + item().ID, Icon: lucide.Monitor, Text: func() string { return item().Name }, Value: func() string { return locales.HostConnect(cx) }, Push: true, OnPress: func() { h := item(); go app.ConnectHost(h) }}, phone.Hairline(cx, 50)}
 			})}})
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.View{Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 14, Padding: core.All(32)}), Children: []core.Node{

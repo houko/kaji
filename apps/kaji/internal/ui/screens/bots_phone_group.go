@@ -276,7 +276,7 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g botGroupPage) core
 					} else {
 						g.mention(item().Handle)
 					}
-				}}, phone.Hairline(cx, 51)}
+				}}, phone.Hairline(cx, 50)}
 			})}}}}
 		}},
 		core.Show{When: func() bool { return g.replyTo.Get() != nil }, Then: func(cx *core.Scope) core.Node {
@@ -356,7 +356,7 @@ func botGroupPhoneSettings(cx *core.Scope, app *state.AppState, g botGroupPage) 
 					open := app.Bots.SelectedGroup()
 					return open != nil && slices.Contains(open.MemberBotIDs, item().ID)
 				}
-				return core.Group{phone.ActionRow{TestID: "bot-group-toggle-member-" + item().Handle, Icon: theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)), Text: func() string { return item().Name }, Checked: in, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { g.toggleMember(item().ID) }}, phone.Hairline(cx, 51)}
+				return core.Group{phone.ActionRow{TestID: "bot-group-toggle-member-" + item().Handle, Icon: theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)), Text: func() string { return item().Name }, Checked: in, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { g.toggleMember(item().ID) }}, phone.Hairline(cx, 50)}
 			}),
 			phone.ActionRow{TestID: "bot-group-new-bot-btn", Icon: lucide.Plus, Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { app.Bots.OpenNewBot("templates") }},
 		}},

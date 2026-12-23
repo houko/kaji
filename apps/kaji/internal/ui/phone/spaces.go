@@ -16,11 +16,11 @@ import (
 func SectionToggle(cx *core.Scope, id string, label, count func() string, folded func() bool, press func()) core.Node {
 	colors := ColorsOf(cx)
 	return base.Button{TestID: id, LabelFunc: label, Expanded: func() bool { return !folded() }, OnPress: func(core.PressEvent) { press() }, StyleFunc: pressed(cx),
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 6, MinHeight: core.Pt(Target), Margin: core.Edges{Top: 36 - Target}, Padding: core.Edges{Left: Inset, Right: Inset, Bottom: 5}},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 6, MinHeight: core.Pt(Target), Margin: core.Edges{Top: 40 - Target}, Padding: core.Edges{Left: Inset, Right: Inset, Bottom: 6}},
 		Children: []core.Node{
-			Label(label, TypeSection.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Faint, 1),
+			Label(label, TypeSection.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Muted, 1),
 			core.Show{When: folded, Then: func(*core.Scope) core.Node {
-				return core.Group{Label(count, TypeMeta, colors.Faint, 1), core.View{Style: core.Style{Height: core.Pt(18), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(lucide.ChevronRight, 14, colors.Faint)}}}
+				return core.Group{Label(count, TypeMeta, colors.Faint, 1), core.View{Style: core.Style{Height: core.Pt(20), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(lucide.ChevronRight, 14, colors.Faint)}}}
 			}},
 		}}
 }
@@ -92,7 +92,7 @@ func (n Notice) Render(cx *core.Scope) core.Node {
 func EmptyList(cx *core.Scope, icon Icon, text func() string, actions ...core.Node) core.Node {
 	colors := ColorsOf(cx)
 	return core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 14, Padding: core.Edges{Top: 120, Left: 32, Right: 32, Bottom: 32}}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 13, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{ui.IconOf(icon, 26, colors.Muted)}},
+		core.View{Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 15, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{ui.IconOf(icon, 26, colors.Muted)}},
 		Label(text, TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}), colors.Muted, 0),
 		core.View{Style: core.Style{Gap: 4, Margin: core.Edges{Top: 4}, MaxWidth: core.Pct(100)}, Children: actions},
 	}}
@@ -102,7 +102,7 @@ func EmptyList(cx *core.Scope, icon Icon, text func() string, actions ...core.No
 func FilterField(cx *core.Scope, id string, value func() string, change func(string), placeholder func() string, clear func()) core.Node {
 	colors := ColorsOf(cx)
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Top: 4, Left: Inset, Right: 4, Bottom: 4}, FlexShrink: core.NoShrink, Width: core.Pct(100), MaxWidth: core.Pt(MaxWidth), AlignSelf: core.AlignCenter}, Children: []core.Node{
-		ui.Input{TestID: id, Value: value, OnChange: change, AutoFocus: true, PlaceholderFunc: placeholder, LabelFunc: placeholder, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(Target), FontSize: 16, CornerRadius: radius}},
+		ui.Input{TestID: id, Value: value, OnChange: change, AutoFocus: true, PlaceholderFunc: placeholder, LabelFunc: placeholder, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(Target), FontSize: 16}.Merge(Rounded(radius))},
 		IconButton{TestID: id + "-close", Icon: lucide.X, Size: 20, Label: func() string { return locales.ActionClose(cx) }, Tint: colors.Muted, OnPress: clear},
 	}}
 }

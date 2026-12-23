@@ -92,7 +92,7 @@ func phoneHostFilter(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Group{phone.ActionRow{TestID: "home-hosts-" + nonEmptyStr(id, "all"), Icon: icon, Text: func() string { return item().name }, Checked: func() bool { return h.HostScope() == id }, OnPress: func() {
 						open.Set(false)
 						_ = h.HostFilter.Set(id)
-					}}, phone.Hairline(cx, 51)}
+					}}, phone.Hairline(cx, 50)}
 				})}},
 			}},
 		}
