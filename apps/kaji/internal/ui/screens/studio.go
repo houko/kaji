@@ -143,8 +143,7 @@ func stationIcon(r studioRoom, kind func() string, level func() int, size core.P
 func StudioScreen(cx *core.Scope, app *state.AppState, leave func()) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
-		terminal := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
-		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, terminal, leave) })
+		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, nil, leave) })
 	})
 }
 
@@ -193,18 +192,17 @@ func studioPhase(cx *core.Scope, it protocol.BotItem) string {
 	return locales.StudioStopped(cx)
 }
 
-func StudioTerminal(cx *core.Scope, app *state.AppState) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		app.ActiveHostID.Get()
-		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, true, nil) })
-	})
-}
-func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()) core.Node {
-	if !terminal {
+// studioGame is the company's office. With out it builds no scene: it fills out with what the phone's pages of the company read and do.
+func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave func()) core.Node {
+	terminal := out != nil
+	var game *state.StudioState
+	if terminal {
+		game = app.Shell.StudioFor(cx)
+	} else {
 		cx.SetSubtreeAppearance(core.AppearanceDark)
 		cx.SetTheme(theme.CampusTheme(""))
+		game = state.NewStudio(cx, app)
 	}
-	game := state.NewStudio(cx, app)
 	// The host's company names the rooms and sets how many floors, desks and default seats the office offers.
 	company := game.Profile.Get
 	kind := func() string { return company().Kind }
@@ -2748,8 +2746,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 				}
 				compose()
 			},
-			operations: func(cx *core.Scope, shown func() bool, back func()) core.Node {
-				return companyOperationsPhone(cx, app, game, roomName, find, reveal, scanned, saveFinding, shown, back)
+			operations: func(cx *core.Scope, back func()) core.Node {
+				return companyOperationsPhone(cx, app, game, roomName, find, reveal, scanned, saveFinding, back)
 			},
 			form: orderForm{
 				app: app, game: game, company: company, floors: floors, floor: floorIndex, room: currentRoom, pickRoom: pickRoom,
@@ -2785,21 +2783,36 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 				planPlace: func(p studioPlan) string { return projectLabel(p.Project) + " · " + roomName(p.Room, p.Floor) },
 			},
 		}
-		// The orders open on their list again after a tab closed them over an order or the form.
+		// The missions stay out of the way of what lies over them: a form left with its page starts over, and a mission that opens becomes the current one.
 		cx.Effect(func() {
-			if !app.Shell.MoreDetailOpen.Get() {
-				app.Shell.StudioOrder.Set("")
-				app.Shell.StudioOrderOnly = false
+			if slices.ContainsFunc(app.Shell.PhoneRoutes(), func(r state.PhoneRoute) bool { return r.Page == state.PhoneOrders || r.Page == state.PhoneOrder }) {
+				return
+			}
+			cx.Untrack(func() { ordering.Set(false); revising.Set("") })
+		})
+		cx.Effect(func() {
+			id := app.Shell.StudioOrder.Get()
+			if id == "" || !game.Ready.Get() {
+				return
+			}
+			it := find(id)
+			cx.Untrack(func() {
+				switch {
+				case it.Studio == nil:
+					app.Shell.StudioOrder.Set("")
+				case current().ID != id && !ordering.Get():
+					show(it)
+				}
+			})
+		})
+		out.orders = page
+		out.control = newControlPhone(cx, controlDeps, phoneProject, func(id string) {
+			if find(id).Studio != nil {
 				ordering.Set(false)
+				app.Shell.OpenStudioOrder(id)
 			}
 		})
-		return studioControlRoomPhone(cx, controlDeps, phoneProject, func(id string) {
-			if it := find(id); it.Studio != nil {
-				reveal(it)
-				app.Shell.StudioOrderOnly = true
-				app.Shell.MoreDetailOpen.Set(true)
-			}
-		}, func(cx *core.Scope) core.Node { return studioOrdersPhone(cx, page) })
+		return nil
 	}
 	open := func(i int) {
 		if inWing() {

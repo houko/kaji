@@ -21,7 +21,13 @@ var Fill = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.P
 func TabPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 	ground := ColorsOf(cx).Background
 	return core.View{Style: Fill.Merge(core.Style{PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Left: core.EnvSafeArea, Right: core.EnvSafeArea}}), Children: []core.Node{
-		inside(func(cx *core.Scope) core.Edges { return core.Edges{Bottom: TabClearance(cx)} }, page),
+		inside(func(cx *core.Scope) core.Edges {
+			// The bar is away while the keyboard is up.
+			if kb := cx.Env().KeyboardHeight(); kb > 0 {
+				return core.Edges{Bottom: kb}
+			}
+			return core.Edges{Bottom: TabClearance(cx)}
+		}, page),
 		core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: func() core.Style {
 			return core.Style{Height: core.Pt(TabClearance(cx) + 26), Gradients: []core.Gradient{core.LinearGradient(180, ground().Faded(0), ground())}}
 		}},
@@ -122,11 +128,12 @@ type PushHeader struct {
 	// Lined draws a hairline below, over a thread that scrolls.
 	Lined    bool
 	Trailing core.Node
-	Back     func()
+	// Back leaves the page. A level the page has open (InPage) closes first.
+	Back func()
 }
 
 func (h PushHeader) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
+	colors, levels := ColorsOf(cx), levelsKey.Use(cx)
 	waiting := func() int {
 		if h.Waiting == nil {
 			return 0
@@ -138,7 +145,11 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 			return locales.ShellBack(cx) + ", " + locales.PhoneWaitingElsewhere(cx, n)
 		}
 		return locales.ShellBack(cx)
-	}, OnPress: func(core.PressEvent) { h.Back() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: pressed(cx), Children: []core.Node{
+	}, OnPress: func(core.PressEvent) {
+		if levels == nil || !levels.Back(cx) {
+			h.Back()
+		}
+	}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: pressed(cx), Children: []core.Node{
 		ui.Icon(lucide.ChevronLeft, 27, colors.Text),
 		core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
 			return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.WaitingFill), Children: []core.Node{

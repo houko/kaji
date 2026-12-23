@@ -8,7 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -36,10 +35,9 @@ func (c *controlPhone) needsCheck() bool {
 	return !t.Everyone && c.deps.projectID() != "" && (t.Room == "engineering" || t.Room == "launch") && c.deps.defaultStarter(t.Room, t.Level).Provider != "demo"
 }
 
-// compose is the sheet that gives a new order, or speaks to everyone. It keeps its text until the host has taken it.
-func (c *controlPhone) compose(cx *core.Scope) core.Node {
+// compose is the sheet that gives a new order, or speaks to everyone, while open. It keeps its text until the host has taken it.
+func (c *controlPhone) compose(cx *core.Scope, open func() bool) core.Node {
 	d, colors, sh := c.deps, c.colors, c.app.Shell
-	open := func() bool { return sh.ComposeOpen.Get() && sh.MobileTab() == state.MobileTabControl }
 	everyone := func() bool { return c.target.Get().Everyone }
 	var before controlTarget
 	empty := func() bool { return strings.TrimSpace(c.dispatchText.Get()) == "" }

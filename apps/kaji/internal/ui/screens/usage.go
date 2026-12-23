@@ -17,24 +17,24 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// UsageDialog shows over the current destination while UsageOpen is on: multi-provider quota utilization windows, token totals, and USD spend, and on its Resources tab the memory and CPU of every agent, terminal and script. Closing it leaves the user where they were.
+// UsageDialog shows over the current destination of a wide window while UsageOpen is on: multi-provider quota utilization windows, token totals, and USD spend, and on its Resources tab the memory and CPU of every agent, terminal and script. Closing it leaves the user where they were. The compact layout has a page of it (PhoneUsage).
 func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
-	tab := app.Resources.UsageTab
 	compact := compactMemo(cx)
-	refresh := func() {
-		if tab.GetUntracked() == state.UsageTabResources {
-			app.Resources.RefreshSnapshot()
-			return
-		}
-		app.RefreshUsage(true)
-	}
 	cx.Effect(func() {
 		if app.UsageOpen.Get() {
 			cx.Untrack(func() { app.RefreshUsage(false) })
 		}
 	})
+	return core.Show{When: func() bool { return !compact.Get() }, Then: func(cx *core.Scope) core.Node { return usageDialog(cx, app, func() { refreshUsage(app) }) }}
+}
 
-	return core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node { return usageSheet(cx, app, refresh) }, Else: func(cx *core.Scope) core.Node { return usageDialog(cx, app, refresh) }}
+// refreshUsage reads what the open tab shows again.
+func refreshUsage(app *state.AppState) {
+	if app.Resources.UsageTab.GetUntracked() == state.UsageTabResources {
+		app.Resources.RefreshSnapshot()
+		return
+	}
+	app.RefreshUsage(true)
 }
 
 func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
@@ -102,30 +102,6 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 			},
 		},
 	}
-}
-
-// usageSheet is Usage on a phone.
-func usageSheet(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
-	colors, tab := phone.ColorsOf(cx), app.Resources.UsageTab
-	title := func() string { return locales.UsageTitle(cx) }
-	return phone.Sheet{TestID: "usage-modal", Open: app.UsageOpen.Get, OnClose: func() { app.UsageOpen.Set(false) }, Title: title, NoTitle: true, Children: []core.Node{
-		core.View{TestID: "screen-usage", Style: core.Style{Gap: 12, Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Bottom: 16}}, StyleFunc: func() core.Style {
-			// The tabs stay under the finger that switches them.
-			return core.Style{MinHeight: core.Pt(cx.Env().Window().Height * .75)}
-		}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(phone.Target), Margin: core.Edges{Right: -12}}, Children: []core.Node{
-				core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: phone.TypeName.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Text)},
-				phone.IconButton{TestID: "usage-refresh-btn", Icon: lucide.RefreshCw, Label: func() string { return locales.UsageRefresh(cx) }, OnPress: refresh},
-			}},
-			core.View{TestID: "usage-tabs", Children: []core.Node{phone.Segments(cx, "usage-tab-", []string{state.UsageTabQuotas, state.UsageTabResources}, func(v string) string {
-				if v == state.UsageTabResources {
-					return locales.UsageTabResources(cx)
-				}
-				return locales.UsageTabQuotas(cx)
-			}, func(v string) string { return v }, tab.Get, func(v string) { tab.Set(v) })}},
-			core.Show{When: func() bool { return tab.Get() == state.UsageTabResources }, Then: func(cx *core.Scope) core.Node { return usageview.Resources(cx, app) }, Else: func(cx *core.Scope) core.Node { return usageQuotas(cx, app) }},
-		}},
-	}}
 }
 
 // usageQuotas is the Quotas tab: provider quota windows, token totals and recorded spend.

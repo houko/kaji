@@ -58,8 +58,8 @@ type controlPhone struct {
 	check      *core.Signal[string]
 }
 
-// studioControlRoomPhone is the Central Control Room as a phone page, and the pages and sheets that open from it. orders builds the company's orders page, which shows while Shell.MoreDetailOpen.
-func studioControlRoomPhone(cx *core.Scope, deps controlRoomDeps, project *core.Signal[string], openOrder func(string), orders func(*core.Scope) core.Node) core.Node {
+// newControlPhone is the company's roster and orders for the phone's pages. It lives as long as the shell shows its host, so the pages keep what was typed and answered.
+func newControlPhone(cx *core.Scope, deps controlRoomDeps, project *core.Signal[string], openOrder func(string)) *controlPhone {
 	c := &controlPhone{
 		controlDesk: newControlDesk(cx, deps), cx: cx, app: deps.app, colors: phone.ColorsOf(cx), project: project, openOrder: openOrder,
 		held: core.NewSignalFunc(cx, map[string]heldAnswer{}, func(a, b map[string]heldAnswer) bool { return false }), moved: map[string]time.Time{},
@@ -96,28 +96,14 @@ func studioControlRoomPhone(cx *core.Scope, deps controlRoomDeps, project *core.
 	// An employee who left the roster closes their page.
 	staff := c.app.Shell.StaffID
 	cx.Effect(func() {
-		if id := staff.Get(); id != "" && deps.game.Ready.Get() && deps.game.StaffRead.Get() {
+		id := staff.Get()
+		if _, workspace := state.ContactWorkspace(id); id != "" && !workspace && deps.game.Ready.Get() && deps.game.StaffRead.Get() {
 			if _, ok := c.byID()[id]; !ok {
 				cx.Untrack(func() { staff.Set("") })
 			}
 		}
 	})
-	ordersOpen := c.app.Shell.MoreDetailOpen.Get
-	return core.Group{
-		core.Show{When: ordersOpen, Then: orders, Else: func(cx *core.Scope) core.Node {
-			return core.Group{
-				// The list keeps its place under an employee's page.
-				core.View{TestID: "control-room-surface", Style: phone.Fill, StyleFunc: func() core.Style {
-					if staff.Get() != "" {
-						return core.Style{Display: core.DisplayNone}
-					}
-					return core.Style{}
-				}, Children: []core.Node{c.header(cx), c.list(cx)}},
-				core.Show{When: func() bool { return staff.Get() != "" }, Then: c.staffPage},
-			}
-		}},
-		c.compose(cx), c.recipient(cx),
-	}
+	return c
 }
 
 func (c *controlPhone) online() bool { return phone.Online(c.app) }
@@ -155,7 +141,7 @@ func (c *controlPhone) header(cx *core.Scope) core.Node {
 		}
 	}}
 	return phone.TabHeader(cx, c.app, func() string { return locales.PhoneControlRoom(cx) }, scope,
-		phone.HeaderText(cx, "control-room-orders", func() string { return locales.PhoneOrders(cx) }, func() { c.app.Shell.MoreDetailOpen.Set(true) }))
+		phone.HeaderText(cx, "control-room-orders", func() string { return locales.PhoneOrders(cx) }, c.app.Shell.OpenStudioOrders))
 }
 
 // sectionTitle names a section of the list.
@@ -588,7 +574,7 @@ func (c *controlPhone) openStaff(e controlEmployee) {
 	if e.ID != c.app.Shell.StaffID.GetUntracked() {
 		c.commandText.Set("")
 	}
-	c.app.Shell.StaffID.Set(e.ID)
+	c.app.Shell.OpenContact(e.ID)
 }
 
 func (c *controlPhone) control(e controlEmployee, action string) {

@@ -53,11 +53,11 @@ func (j *journey) openDistrict(d location) {
 	a.Shell.MoreOpen.Set(false)
 	switch d.nav {
 	case state.NavHome:
-		a.Shell.SelectMobileTab(state.MobileTabHome)
+		a.Shell.SelectMobileTab(state.MobileTabControl)
 	case state.NavWorkspace:
 		a.Shell.SelectMobileTab(state.MobileTabSpaces)
 	case state.NavBotHub:
-		a.Shell.SelectMobileTab(state.MobileTabBots)
+		a.Shell.SelectMobileTab(state.MobileTabTeam)
 	default:
 		a.Shell.OpenMoreDestination(d.nav)
 	}

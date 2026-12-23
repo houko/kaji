@@ -134,11 +134,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// In a compact window back goes up a level (state.ShellUIState.MobileBack): from a workspace to the page it was opened from, from Spaces or More to Home, from one of More's screens to its list. Whether it is the back gesture, Android's back button, the browser's back or Escape, it never stops the agent (see shortcuts.Bindings).
+	// In a compact window back goes up a level (mobileHost), whether it is the back gesture, Android's back button, the browser's back or Escape, and never stops the agent (see shortcuts.Bindings).
 	compactNow := func() bool { return core.Untracked(cx, isCompact.Get) }
-	cx.OnBackPressWith(func() bool {
-		return compactNow() && app.Shell.MobileBack()
-	}, core.BackOptions{Takes: func() bool { return compactNow() && app.Shell.MobileBackTakes() }})
 
 	j := newJourney(cx, app)
 	// A phone and a window that opens as narrow as one land in the control room, and a window narrowed later shows it in the world's place until it is wide again.
@@ -424,12 +421,12 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	})
 	homeShown := core.NewMemo(cx, app.HomeShown)
 	destinationMotion := motion.Swap(cx, func() {
+		// The compact layout's pages move by themselves.
+		if isCompact.Get() {
+			return
+		}
 		app.ActiveNav.Get()
 		homeShown.Get()
-		if isCompact.Get() {
-			app.Shell.MobileTab()
-			app.Shell.MoreOpen.Get()
-		}
 	})
 
 	destinations := core.View{TestID: "journal-destination",
@@ -440,7 +437,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				return screens.HomeScreen(cx, app, j.details.GetUntracked())
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-				return workspace.View{App: app, IsCompact: isCompact.Get, ExplorerSheet: explorerSheet.Get, Details: j.details.Get, Message: j.message.Get}
+				return workspace.View{App: app, ExplorerSheet: explorerSheet.Get, Details: j.details.Get, Message: j.message.Get}
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavFleet }, Then: func(cx *core.Scope) core.Node {
 				return screens.FleetScreen(cx, app)
@@ -492,8 +489,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}}
 	}
 	mainContent := core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
-		return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return hostSelection(cx, app) }, Else: func(cx *core.Scope) core.Node {
-			return mobileShell(cx, app, isCompact.Get)
+		return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return screens.PhoneNoHost(cx, app) }, Else: func(cx *core.Scope) core.Node {
+			return mobileShell(cx, app)
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
@@ -515,18 +512,17 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		OnMouseMove:    func(core.MouseEvent) { app.RecordUserActivity() },
 		OnTouchCapture: func(core.TouchEvent) { app.RecordUserActivity() },
 		StyleFunc: func() core.Style {
+			// The compact layout draws under the status bar and the home indicator: its pages keep clear of them and of the keyboard (mobileShell).
+			if isCompact.Get() {
+				return core.Style{Background: colors.Background()}
+			}
 			sa := cx.Env().SafeArea()
 			bottom := sa.Bottom
-			// The tab bar stays above the home indicator.
 			if kb := cx.Env().KeyboardHeight(); kb > bottom {
 				bottom = kb
 			}
-			surface := colors.Surface()
-			if isCompact.Get() {
-				surface = colors.Background()
-			}
 			return core.Style{
-				Background: surface,
+				Background: colors.Surface(),
 				Padding: core.Edges{
 					Top:    sa.Top,
 					Right:  sa.Right,

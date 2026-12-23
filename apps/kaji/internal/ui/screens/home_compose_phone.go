@@ -23,19 +23,10 @@ import (
 // composeMinHeight is the least room a task's text gets.
 const composeMinHeight core.Points = 104
 
-// PhoneComposer is the sheet that starts a workspace from any page but the control room and the bots. The tab bar's compose key opens it, and so does whatever asks for Home's dispatch bar (HomeState.FocusDispatch).
-func PhoneComposer(cx *core.Scope, app *state.AppState) core.Node {
+// phoneComposer is the sheet that starts a workspace, while ours.
+func phoneComposer(cx *core.Scope, app *state.AppState, ours func() bool) core.Node {
 	sh, h := app.Shell, app.Home
-	ours := func() bool {
-		tab := sh.MobileTab()
-		return tab != state.MobileTabControl && tab != state.MobileTabBots
-	}
 	close := func() { sh.ComposeOpen.Set(false) }
-	cx.Effect(func() {
-		if h.FocusDispatch.Get() && ours() {
-			cx.Untrack(func() { sh.ComposeOpen.Set(true) })
-		}
-	})
 	cx.Effect(func() {
 		// Before the first project there is nothing to start in, and Home.Show leads to adding one.
 		if sh.ComposeOpen.Get() && ours() && len(app.Projects.Get()) == 0 && len(app.Workspaces.Get()) == 0 {

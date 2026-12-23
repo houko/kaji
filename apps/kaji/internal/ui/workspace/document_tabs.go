@@ -15,10 +15,8 @@ import (
 )
 
 // The strip belongs to the main panel. A split and the file explorer have their own controls.
-func documentTabs(cx *core.Scope, app *state.AppState, compact func() bool, c *agentConversation) core.Node {
-	return core.Show{When: func() bool { return !compact() }, Then: func(cx *core.Scope) core.Node {
-		return conversationTabs(cx, app, compact, c, false)
-	}}
+func documentTabs(cx *core.Scope, app *state.AppState, c *agentConversation) core.Node {
+	return conversationTabs(cx, app, func() bool { return false }, c, false)
 }
 
 func conversationTabs(cx *core.Scope, app *state.AppState, compact func() bool, c *agentConversation, phone bool) core.Node {

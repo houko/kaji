@@ -208,7 +208,8 @@ var relayInventory = core.NewKey[bool]("kaji.relayInventory", false)
 
 // The host uses the constellation. A phone opens one destination at a time.
 func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node {
-	pageOpen := app.Shell.MoreDetailOpen
+	// A phone's page of one section is pushed over the list (PhoneSettingsPage).
+	pageOpen, pushed := app.Shell.MoreDetailOpen, phone.Pushed(cx)
 	wide := func() bool {
 		return fromMap && !app.CompactLayout.Get() && cx.Env().Window().Width >= 920 && cx.Env().Window().Height >= 700 && !app.SidebarOpen.Get()
 	}
@@ -263,7 +264,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 		return app.CompactLayout.Get() || w > 0 && w < theme.CompactBreakpoint
 	})
 
-	listShown := func() bool { return phone.Get() && !pageOpen.Get() }
+	listShown := func() bool { return phone.Get() && !pushed && !pageOpen.Get() }
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
 	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
 	settingsScrollKey.Provide(cx, scroll)
@@ -271,7 +272,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 	relayInventory.Provide(cx, fromMap)
 	// Suppress the duplicate title in the first section.
 	settingsHeaderKey.Provide(cx, func() string {
-		if !phone.Get() || pageOpen.Get() {
+		if !phone.Get() || pushed || pageOpen.Get() {
 			return settingsSectionViews[app.SettingsSection.Get()].label(cx)
 		}
 		return ""
@@ -307,7 +308,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.Settings, func() string {
-				if phone.Get() && pageOpen.Get() {
+				if phone.Get() && (pushed || pageOpen.Get()) {
 					return settingsSectionViews[app.SettingsSection.Get()].label(cx)
 				}
 				return locales.NavSettings(cx)
@@ -1491,27 +1492,14 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 
 // screenHeader is a page's header: the phone's in the compact layout, with back on a page below a tab's root, and otherwise the desk's, whose ribbon already names the page.
 func screenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title func() string, trailing core.Node) core.Node {
-	compact := phoneLayout(cx, app)
-	pushed := func() bool {
-		switch app.Shell.MobileTab() {
-		case state.MobileTabSettings:
-			return true
-		case state.MobileTabBots:
-			return app.Bots.DetailOpen()
-		case state.MobileTabControl:
-			return app.Shell.MoreDetailOpen.Get()
+	return core.Show{When: phoneLayout(cx, app).Get, Then: func(cx *core.Scope) core.Node {
+		switch {
+		case phone.Pushed(cx):
+			return phone.PageHeader(cx, title, phone.Back(cx, app), trailing)
+		case trailing == nil:
+			return phone.TabHeader(cx, app, title, nil)
 		}
-		return false
-	}
-	return core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
-		return core.Show{When: pushed, Then: func(cx *core.Scope) core.Node {
-			return phone.PageHeader(cx, title, func() { app.Shell.MobileBack() }, trailing)
-		}, Else: func(cx *core.Scope) core.Node {
-			if trailing == nil {
-				return phone.TabHeader(cx, app, title, nil)
-			}
-			return phone.TabHeader(cx, app, title, nil, trailing)
-		}}
+		return phone.TabHeader(cx, app, title, nil, trailing)
 	}, Else: func(cx *core.Scope) core.Node { return deskHeader(cx, app, trailing) }}
 }
 

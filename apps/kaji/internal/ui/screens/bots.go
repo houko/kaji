@@ -131,7 +131,6 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		// On a compact layout the header's back returns from a bot or group to the list (state.MobileBack).
 		Children: []core.Node{
 			core.Show{
-				// A phone adds from the tab bar's compose key (PhoneBotsAdd).
 				When: func() bool {
 					return !compact.Get() && app.Bots.SelectedBot() == nil && app.Bots.SelectedGroup() == nil
 				},
@@ -156,6 +155,10 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					}
 				},
+			},
+			core.Show{
+				When: func() bool { return compact.Get() && !app.Bots.DetailOpen() },
+				Then: func(cx *core.Scope) core.Node { return phoneBotsAdd(cx, app) },
 			},
 			core.Show{
 				When: func() bool { return compact.Get() && app.Bots.SelectedGroup() != nil },

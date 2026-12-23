@@ -18,22 +18,13 @@ func MoreScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := phone.ColorsOf(cx)
 	searching := core.NewSignal(cx, false)
 	query := core.NewSignal(cx, "")
-	stop := func() bool {
-		if !searching.GetUntracked() {
-			return false
-		}
+	phone.InPage(cx, searching.Get, func() {
 		searching.Set(false)
 		query.Set("")
-		return true
-	}
-	cx.OnBackPressWith(stop, core.BackOptions{Takes: searching.GetUntracked})
+	})
 	search := func() string { return locales.SidebarSearch(cx) }
 	return core.View{TestID: "more-surface", Style: phone.Fill, Children: []core.Node{
-		phone.PageHeader(cx, func() string { return locales.NavSettings(cx) }, func() {
-			if !stop() {
-				app.Shell.MobileBack()
-			}
-		}, core.Show{When: func() bool { return !searching.Get() }, Then: func(*core.Scope) core.Node {
+		phone.PageHeader(cx, func() string { return locales.NavSettings(cx) }, phone.Back(cx, app), core.Show{When: func() bool { return !searching.Get() }, Then: func(*core.Scope) core.Node {
 			return phone.IconButton{TestID: "settings-search-toggle", Icon: lucide.Search, Label: search, OnPress: func() { searching.Set(true) }}
 		}}),
 		core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
