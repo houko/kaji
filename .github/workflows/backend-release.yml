@@ -83,12 +83,14 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
           # shellcheck disable=SC2046 # one argument per keychain path
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
-          identity=$(security find-identity -v -p codesigning "$keychain" | sed -nE 's/.*"(Developer ID Application: [^"]+)".*/\1/p' | head -1)
+          # The runner's own keychains may hold certificates of the same name, which codesign refuses as ambiguous, so the certificate's SHA-1 names it.
+          read -r identity authority < <(security find-identity -v -p codesigning "$keychain" | sed -nE 's/^ *[0-9]+\) ([0-9A-F]{40}) "(Developer ID Application: [^"]+)".*/\1 \2/p' | head -1) || true
           if [[ -z "$identity" ]]; then
             echo "::error::MACOS_CERTIFICATE holds no Developer ID Application identity."
             exit 1
           fi
           echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          echo "authority=$authority" >> "$GITHUB_OUTPUT"
           (umask 077 && printf '%s' "$APPSTORE_API_KEY_P8" | base64 --decode > "$key")
       - name: Build and sign desktop packages with NSGo
         env:
@@ -108,7 +110,7 @@ jobs:
             -ldflags "$ldflags" apps/kaji
       - name: Check the macOS signature and notarization
         env:
-          IDENTITY: ${{ steps.macos.outputs.identity }}
+          AUTHORITY: ${{ steps.macos.outputs.authority }}
         run: |
           set -euo pipefail
           version=${GITHUB_REF_NAME#v}
@@ -117,7 +119,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           for file in "$app" "$app/Contents/MacOS/kaji-cli"; do
             details=$(codesign -dvv "$file" 2>&1)
-            grep -F "Authority=$IDENTITY" <<< "$details"
+            grep -F "Authority=$AUTHORITY" <<< "$details"
           done
           dmg="releases/kaji-$version-macos-arm64.dmg"
           xcrun stapler validate "$dmg"
