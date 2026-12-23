@@ -210,8 +210,9 @@ type AppState struct {
 	// Host & Connection
 	Hosts        *core.Signal[[]HostEntry]
 	ActiveHostID *core.Signal[string]
-	ConnStatus   *core.Signal[string] // "connected" | "connecting" | "disconnected" | "error"
-	ConnGen      *core.Signal[uint64] // monotonic counter incremented on every successful connect
+	ConnStatus   *core.Signal[string]    // "connected" | "connecting" | "disconnected" | "error"
+	LostAt       *core.Signal[time.Time] // when the connection dropped, zero while it holds (watchLost)
+	ConnGen      *core.Signal[uint64]    // monotonic counter incremented on every successful connect
 	ConnError    *core.Signal[string]
 	ConnHelp     *core.Signal[string] // what the user has to do before the host can answer, or "" while waiting or reconnecting is enough
 	ServerInfo   *core.Signal[protocol.ServerInfoPayload]
@@ -458,6 +459,8 @@ type AppState struct {
 
 	// Home: the dispatch bar and the triage list of the workspaces that need the user
 	Home *HomeState
+	// Control is the phone's Control list and its decisions.
+	Control *ControlState
 
 	// Regenerate title on agents and workspaces
 	Titles *TitlesState
@@ -472,16 +475,16 @@ type AppState struct {
 	attachingTerms       map[string]bool
 	pendingReattachHost  string
 	pendingReattachTerms map[string]struct{}
-	resolvedPerms  map[string]struct{}
-	issuedTokens   map[string]string // host ID -> device credential issued by a redeemed pairing invitation
-	speechSession  *core.SpeechSession
-	audioOut       *audio.Output
-	micStream      *microphone.Stream
-	micSamples     []int16
-	client         *client.Client
-	clientHostID   string
-	localDaemon    *localdaemon.Handle
-	reconnectSeq   uint64
+	resolvedPerms        map[string]struct{}
+	issuedTokens         map[string]string // host ID -> device credential issued by a redeemed pairing invitation
+	speechSession        *core.SpeechSession
+	audioOut             *audio.Output
+	micStream            *microphone.Stream
+	micSamples           []int16
+	client               *client.Client
+	clientHostID         string
+	localDaemon          *localdaemon.Handle
+	reconnectSeq         uint64
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -556,6 +559,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Hosts:                core.NewSignalFunc(cx, []HostEntry{{ID: "local", Name: "Local", URL: opts.DaemonURL, Color: "indigo", IsLocal: true}}, nil),
 		ActiveHostID:         core.NewSignal(cx, "local"),
 		ConnStatus:           core.NewSignal(cx, "connecting"),
+		LostAt:               core.NewSignalFunc(cx, time.Time{}, time.Time.Equal),
 		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),
 		ConnHelp:             core.NewSignal(cx, ""),
@@ -755,8 +759,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		}()
 	}
 	s.initAttention(cx)
+	s.watchLost(cx)
 
 	s.Shell = newShellUIState(cx, s)
+	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
@@ -1448,6 +1454,11 @@ func (s *AppState) ActiveHostName() string {
 // SelectWorkspace switches active workspace and loads its agents, files, git status/diff, commits, scripts, and terminals.
 func (s *AppState) SelectWorkspace(wsID string) {
 	prevWS := s.SelectedWorkspaceID.GetUntracked()
+	if s.Shell != nil && s.CompactLayout.GetUntracked() {
+		// A phone opens the conversation, whatever lay over it or was open beside it.
+		s.Shell.leaveOverlays()
+		s.ActivePane.Set(PaneChat)
+	}
 	s.SelectedWorkspaceID.Set(wsID)
 	s.TrackWorkspaceTab(wsID)
 	s.ActiveNav.Set(NavWorkspace)

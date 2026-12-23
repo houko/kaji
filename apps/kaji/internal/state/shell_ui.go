@@ -150,22 +150,24 @@ type ShellUIState struct {
 	// FocusComposer is raised when the attention slot hands the keyboard back to the composer (attention.composer); the composer takes focus and lowers it.
 	FocusComposer *core.Signal[bool]
 
-	// MoreOpen shows the compact layout's More list (MobileTab). mobileFrom is the root page back from a workspace returns to (watchMobileOrigin).
-	MoreOpen   *core.Signal[bool]
-	mobileFrom mobileOrigin
-	// MoreDetailOpen shows the detail page of one of More's screens in the compact layout, pushed over that screen's list: a Settings section's page, a project's details, or the company's orders over the control room. Back returns to the list.
+	// MoreOpen shows the compact layout's settings list (OpenSettings).
+	MoreOpen *core.Signal[bool]
+	// MoreDetailOpen shows a detail in the compact layout: a Settings section's page, a project's details in the list's place, or under NavStudio the company's orders.
 	MoreDetailOpen *core.Signal[bool]
-	// StudioOrder is the mission whose page lies over the compact layout's orders, or "" for the list. Set before OpenStudioOrders it opens that mission.
+	// StudioOrder is the mission whose page shows while the orders do, or "" for their list.
 	StudioOrder *core.Signal[string]
-	// StudioOrderOnly is set when that mission was opened from the control room rather than from the orders: back then leaves the orders too.
-	StudioOrderOnly bool
-	// HostsOpen shows the compact layout's list of paired computers, and ComposeOpen the sheet of the tab bar's compose key: a new order in the control room, a new workspace elsewhere.
+	// HostsOpen shows the compact layout's list of paired computers, and ComposeOpen the page of the tab bar's compose key, which starts with what ComposeTo names.
 	HostsOpen   *core.Signal[bool]
 	ComposeOpen *core.Signal[bool]
-	// StaffID is the employee whose page shows over the phone's control room, "" for its list.
+	ComposeTo   *core.Signal[ComposeTarget]
+	// StaffID is the contact whose page shows under NavStudio in the compact layout (OpenContact), "" for none.
 	StaffID *core.Signal[string]
-	// moreFrom is the tab Settings was opened from, which back returns to.
-	moreFrom MobileTab
+	// Studio is the company state the compact layout's pages share (StudioFor), nil on a wide window.
+	Studio *core.Signal[*StudioState]
+	// phoneTab, phoneRoutes and phoneDetail are the compact layout's root tab, the pages over it and the detail page on top (watchPhone).
+	phoneTab    *core.Signal[MobileTab]
+	phoneRoutes *core.Signal[[]PhoneRoute]
+	phoneDetail *core.Signal[PhoneRoute]
 
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
@@ -252,8 +254,11 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		HostsOpen:                 core.NewSignal(cx, false),
 		ComposeOpen:               core.NewSignal(cx, false),
 		StaffID:                   core.NewSignal(cx, ""),
-		moreFrom:                  MobileTabControl,
-		mobileFrom:                mobileOrigin{tab: MobileTabHome, nav: NavHome},
+		ComposeTo:                 core.NewSignal(cx, ComposeTarget{}),
+		Studio:                    core.NewSignal[*StudioState](cx, nil),
+		phoneTab:                  core.NewSignal(cx, MobileTabControl),
+		phoneRoutes:               core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]),
+		phoneDetail:               core.NewSignal(cx, PhoneRoute{}),
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),
 		OnboardingSteps:           core.NewSignalFunc(cx, onboardingReplay, slices.Equal[[]int]),
@@ -295,7 +300,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 	sh.watchLayout(cx)
 	sh.watchToolPanes(cx)
 	sh.watchSidebarFreeze(cx)
-	sh.watchMobileOrigin(cx)
+	sh.watchPhone(cx)
 	sh.watchDesktopNavigation(cx)
 	return sh
 }

@@ -2,162 +2,454 @@ package state
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// The compact (phone) layout: a bottom tab bar over the root pages Control room, Home, Spaces and Bots, and Settings opened from their header; Settings, a workspace and an open bot cover the bar, and back only navigates, never stopping an agent.
+// The compact (phone) layout: three root tabs, Control, Spaces and Team, and a stack of pages pushed over them. The pages follow the signals the rest of the app navigates with (ActiveNav, SelectedWorkspaceID, ActivePane and the ones below), so a notification, a link or a shortcut opens its page without knowing about the stack. Back only navigates; no agent stops.
 
 // MobileTab is a root page of the compact layout.
 type MobileTab string
 
 const (
-	// MobileTabControl is the Central Control Room (NavStudio), where a phone lands and back ends. MoreDetailOpen shows the company's orders page over it.
+	// MobileTabControl is the list of everything that works for the user, where a phone lands and back ends.
 	MobileTabControl MobileTab = "control"
-	MobileTabHome    MobileTab = "home"
 	// MobileTabSpaces is the workspace list: the sidebar, which the compact layout shows while SidebarOpen.
 	MobileTabSpaces MobileTab = "spaces"
-	// MobileTabBots is the bots and bot groups (NavBotHub), with an open bot or group in its place.
-	MobileTabBots MobileTab = "bots"
-	// MobileTabSettings lists Usage, Projects, Fleet, Automations and Settings' sections (MoreOpen), and holds the one that opens.
-	MobileTabSettings MobileTab = "settings"
+	// MobileTabTeam is the staff, the bots and the bot groups.
+	MobileTabTeam MobileTab = "team"
 )
 
-// MoreDestinations are the screens the Settings tab opens in place of its list.
-var MoreDestinations = []NavSection{NavFleet, NavAutomations, NavProjects, NavSettings}
+// PhonePage is a page pushed over the root tabs.
+type PhonePage string
 
-// mobileOrigin is the root page a workspace was opened from, which back returns to.
-type mobileOrigin struct {
-	tab    MobileTab
-	nav    NavSection
-	orders bool   // the control room's orders page was open
-	staff  string // the employee whose page was open there
+const (
+	// PhoneThread is the conversation of the selected workspace. It has no ID: the page stays while another workspace is selected.
+	PhoneThread PhonePage = "thread"
+	// PhonePane is one of the workspace's tools; ID is its PaneKind.
+	PhonePane PhonePage = "pane"
+	// PhoneContact is who does the work: ID is an employee's, or a workspace's under WorkspaceContact.
+	PhoneContact PhonePage = "contact"
+	// PhoneOrders lists the company's missions, and PhoneOrder is the one with ID.
+	PhoneOrders PhonePage = "orders"
+	PhoneOrder  PhonePage = "order"
+	// PhoneBot and PhoneGroup are a bot and a bot group.
+	PhoneBot   PhonePage = "bot"
+	PhoneGroup PhonePage = "group"
+	// PhoneSettings is the settings list, PhoneSettingsPage the section of SettingsSections with ID, and PhoneSection the screen of the NavSection ID: projects, automations or the fleet.
+	PhoneSettings     PhonePage = "settings"
+	PhoneSettingsPage PhonePage = "settings-page"
+	PhoneSection      PhonePage = "section"
+	PhoneUsage        PhonePage = "usage"
+	// These are pages with an ID of their own making, pushed by OpenPhoneDetail over the page that opens them.
+	PhoneThreadDetail   PhonePage = "thread-detail"
+	PhoneTeamDetail     PhonePage = "team-detail"
+	PhoneSettingsDetail PhonePage = "settings-detail"
+)
+
+// PhoneRoute is a page of the stack.
+type PhoneRoute struct {
+	Page PhonePage
+	ID   string
+	// part is whether the page showed one of its details in its list's place (MoreDetailOpen) when another page covered it.
+	part bool
 }
 
-// isMoreDestination reports whether nav is one of the screens More opens.
+// Same reports whether r and o are the same page.
+func (r PhoneRoute) Same(o PhoneRoute) bool { return r.Page == o.Page && r.ID == o.ID }
+
+// overlay reports whether r says nothing about where ActiveNav is: it lies over any page.
+func (r PhoneRoute) overlay() bool {
+	switch r.Page {
+	case PhoneSettings, PhoneUsage, PhoneThreadDetail, PhoneTeamDetail, PhoneSettingsDetail:
+		return true
+	}
+	return false
+}
+
+// ofWorkspace reports whether r shows the selected workspace.
+func (r PhoneRoute) ofWorkspace() bool {
+	return r.Page == PhoneThread || r.Page == PhonePane || r.Page == PhoneThreadDetail
+}
+
+// ofHost reports whether r shows something of the active host, which another host does not have.
+func (r PhoneRoute) ofHost() bool {
+	switch r.Page {
+	case PhoneContact, PhoneOrders, PhoneOrder, PhoneBot, PhoneGroup, PhoneTeamDetail:
+		return true
+	}
+	return false
+}
+
+// workspaceContactPrefix marks the StaffID of a workspace without an employee of its own.
+const workspaceContactPrefix = "workspace:"
+
+// WorkspaceContact is the contact ID of workspace wsID, for OpenContact.
+func WorkspaceContact(wsID string) string { return workspaceContactPrefix + wsID }
+
+// ContactWorkspace is the workspace contact ID id stands for, false when it is an employee's.
+func ContactWorkspace(id string) (string, bool) { return strings.CutPrefix(id, workspaceContactPrefix) }
+
+// MoreDestinations are the screens the settings list opens.
+var MoreDestinations = []NavSection{NavFleet, NavAutomations, NavProjects, NavSettings}
+
 func isMoreDestination(nav NavSection) bool {
 	return slices.Contains(MoreDestinations, nav.Canonical())
 }
 
-// MobileWorkspaceShown reports whether a workspace fills the compact layout, which hides the tab bar (tracked).
-func (sh *ShellUIState) MobileWorkspaceShown() bool {
-	app := sh.app
-	return app.ActiveNav.Get() == NavWorkspace && app.SelectedWorkspaceID.Get() != "" && !app.SidebarOpen.Get() && !sh.MoreOpen.Get()
+// ComposeTarget is who and what a new conversation starts with; an empty field leaves the choice to the page.
+type ComposeTarget struct {
+	Staff, Provider, Project string
 }
 
-// MobileBarHidden reports whether a page that fills the compact layout, Settings, a workspace, an employee, or an open bot or bot group, hides the tab bar (tracked). Those pages are left with back.
-func (sh *ShellUIState) MobileBarHidden() bool {
-	tab := sh.MobileTab()
-	if sh.MobileWorkspaceShown() || tab == MobileTabSettings || tab == MobileTabControl && sh.StaffID.Get() != "" && !sh.MoreDetailOpen.Get() {
-		return true
-	}
-	app := sh.app
-	return app.ActiveNav.Get().Canonical() == NavBotHub && !app.SidebarOpen.Get() && !sh.MoreOpen.Get() && app.Bots.DetailOpen()
+// phonePlace is where the navigation signals say the compact layout is.
+type phonePlace struct {
+	under               PhoneRoute // the page ActiveNav shows, the zero route for a root tab
+	spaces, more, usage bool       // SidebarOpen, MoreOpen and UsageOpen, which lie over it
+	detail              PhoneRoute // the detail page over it
+	part                bool       // MoreDetailOpen
+	// Why a root tab shows: Home or the bots are open, or the workspace that was open is gone.
+	home, bots, noWorkspace bool
+	compact                 bool
 }
 
-// MobileTab is the tab the compact layout's bar selects (tracked): Spaces while the workspace list shows, Settings while its list or a page it opened does, Bots while the bots do, the control room while it or its orders do, else Home.
-func (sh *ShellUIState) MobileTab() MobileTab {
+func (sh *ShellUIState) place() phonePlace {
+	app := sh.app
+	p := phonePlace{compact: app.CompactLayout.Get(), spaces: app.SidebarOpen.Get(), more: sh.MoreOpen.Get(), usage: app.UsageOpen.Get(), detail: sh.phoneDetail.Get(), part: sh.MoreDetailOpen.Get()}
+	nav, part := app.ActiveNav.Get().Canonical(), p.part
 	switch {
-	case sh.app.SidebarOpen.Get():
-		return MobileTabSpaces
-	case sh.MoreOpen.Get() || isMoreDestination(sh.app.ActiveNav.Get()):
-		return MobileTabSettings
-	case sh.app.ActiveNav.Get().Canonical() == NavBotHub:
-		return MobileTabBots
-	case sh.app.ActiveNav.Get() == NavStudio:
-		return MobileTabControl
-	}
-	return MobileTabHome
-}
-
-// SelectMobileTab shows tab's root page: the workspace list, the bots as they were left, the Settings list, the control room, or Home for any other tab.
-func (sh *ShellUIState) SelectMobileTab(tab MobileTab) {
-	app := sh.app
-	if tab == MobileTabSettings {
-		if from := core.Untracked(app.Scope, sh.MobileTab); from != MobileTabSettings {
-			sh.moreFrom = from
+	case nav == NavWorkspace && app.SelectedWorkspaceID.Get() == "":
+		p.noWorkspace = true
+	case nav == NavWorkspace:
+		switch pane := app.ActivePane.Get(); pane {
+		case "", PaneChat, PaneSideChat, PaneAgentChat:
+			p.under = PhoneRoute{Page: PhoneThread}
+		default:
+			p.under = PhoneRoute{Page: PhonePane, ID: string(pane)}
 		}
-	}
-	app.SidebarOpen.Set(tab == MobileTabSpaces)
-	sh.MoreOpen.Set(tab == MobileTabSettings)
-	switch tab {
-	case MobileTabSpaces, MobileTabSettings:
-	case MobileTabBots:
-		app.ActiveNav.Set(NavBotHub)
-	case MobileTabControl:
-		sh.MoreDetailOpen.Set(false)
-		sh.StaffID.Set("")
-		app.ActiveNav.Set(NavStudio)
+	case nav == NavStudio && part:
+		if id := sh.StudioOrder.Get(); id != "" {
+			p.under = PhoneRoute{Page: PhoneOrder, ID: id}
+		} else {
+			p.under = PhoneRoute{Page: PhoneOrders}
+		}
+	case nav == NavStudio:
+		if id := sh.StaffID.Get(); id != "" {
+			p.under = PhoneRoute{Page: PhoneContact, ID: id}
+		}
+	case nav == NavBotHub:
+		p.bots = true
+		if id := app.Bots.SelectedBotID.Get(); id != "" {
+			p.under = PhoneRoute{Page: PhoneBot, ID: id}
+		} else if id := app.Bots.SelectedGroupID.Get(); id != "" {
+			p.under = PhoneRoute{Page: PhoneGroup, ID: id}
+		}
+	case nav == NavSettings && part:
+		p.under = PhoneRoute{Page: PhoneSettingsPage, ID: app.SettingsSection.Get()}
+	case nav == NavSettings:
+		p.under = PhoneRoute{Page: PhoneSettings}
+	case isMoreDestination(nav):
+		p.under = PhoneRoute{Page: PhoneSection, ID: string(nav)}
 	default:
-		app.Home.Show(false)
+		p.home = true
 	}
+	return p
 }
 
-// OpenMoreDestination opens one of More's screens in place of its list.
-func (sh *ShellUIState) OpenMoreDestination(nav NavSection) {
-	sh.MoreOpen.Set(false)
-	sh.MoreDetailOpen.Set(false)
-	sh.app.ActiveNav.Set(nav)
-}
-
-// OpenStudioOrders opens the company: its office on a wide window, its orders page over the control room in the compact layout.
-func (sh *ShellUIState) OpenStudioOrders() {
-	if sh.app.CompactLayout.GetUntracked() {
-		sh.app.SidebarOpen.Set(false)
-		sh.MoreOpen.Set(false)
-		sh.MoreDetailOpen.Set(true)
+// top is the page p shows, the zero route for a root tab.
+func (p phonePlace) top() PhoneRoute {
+	switch {
+	case p.spaces:
+		return PhoneRoute{}
+	case p.detail.Page != "":
+		return p.detail
+	case p.usage:
+		return PhoneRoute{Page: PhoneUsage}
+	case p.more:
+		return PhoneRoute{Page: PhoneSettings}
 	}
-	sh.app.ActiveNav.Set(NavStudio)
+	return p.under
 }
 
-// MobileBackTakes reports whether back has somewhere to go in the compact layout: out of a workspace, from the control room's orders or an employee's page to the room, from any other tab to the control room, from Settings to the tab it was opened from, or from a page Settings opened to its list. In the control room it leaves back to the system.
-func (sh *ShellUIState) MobileBackTakes() bool {
-	return core.Untracked(sh.app.Scope, func() bool {
-		return sh.MobileWorkspaceShown() || sh.MobileTab() != MobileTabControl || sh.MoreDetailOpen.Get() || sh.StaffID.Get() != ""
+// watchPhone keeps the stack in step with the signals: a page that is in it already shows again without what lies over it, and any other goes on top.
+func (sh *ShellUIState) watchPhone(cx *core.Scope) {
+	app := sh.app
+	var last phonePlace
+	cx.Effect(func() {
+		p := sh.place()
+		cx.Untrack(func() {
+			was := last
+			last = p
+			if !p.compact {
+				sh.setRoutes(nil)
+				return
+			}
+			moved := !p.under.Same(was.under)
+			if moved && p.under.Page != "" {
+				// What lay over the page the app has just left goes with it.
+				stale := false
+				cx.Batch(func() {
+					for _, over := range []struct {
+						on  bool
+						off func()
+					}{
+						{p.spaces && was.spaces, func() { app.SidebarOpen.Set(false) }},
+						{p.more && was.more, func() { sh.MoreOpen.Set(false) }},
+						{p.usage && was.usage, func() { app.UsageOpen.Set(false) }},
+						{p.detail.Page != "" && p.detail.Same(was.detail), func() { sh.phoneDetail.Set(PhoneRoute{}) }},
+					} {
+						if over.on {
+							stale = true
+							over.off()
+						}
+					}
+				})
+				if stale {
+					// The writes run this again with the place they leave, which still has to count as new.
+					last.under = was.under
+					return
+				}
+			}
+			routes, top := sh.phoneRoutes.Get(), p.top()
+			switch {
+			case top.Page == "" && p.noWorkspace && !p.spaces && len(routes) > 0:
+				// The workspace is gone, and with it the pages that showed it.
+				for len(routes) > 0 && routes[len(routes)-1].ofWorkspace() {
+					routes = routes[:len(routes)-1]
+				}
+				sh.showRoutes(routes)
+			case top.Page == "":
+				tab := sh.phoneTab.Get()
+				switch {
+				case p.spaces:
+					tab = MobileTabSpaces
+				case p.bots:
+					tab = MobileTabTeam
+				case p.home, p.noWorkspace, tab == MobileTabSpaces:
+					tab = MobileTabControl
+				}
+				sh.phoneTab.Set(tab)
+				sh.setRoutes(nil)
+			case len(routes) > 0 && routes[len(routes)-1].Same(top):
+			default:
+				if top.overlay() && moved && p.under.Page != "" {
+					routes = visit(routes, p.under)
+				}
+				if n := len(routes); n > 0 {
+					routes = slices.Clone(routes)
+					routes[n-1].part = was.under.Page == PhoneSection && routes[n-1].Same(was.under) && was.part
+				}
+				sh.setRoutes(visit(routes, top))
+			}
+		})
+	})
+	first := true
+	cx.Effect(func() {
+		app.ActiveHostID.Get()
+		cx.Untrack(func() {
+			if first {
+				first = false
+				return
+			}
+			if !app.CompactLayout.Get() {
+				return
+			}
+			routes := sh.phoneRoutes.Get()
+			if i := slices.IndexFunc(routes, PhoneRoute.ofHost); i >= 0 {
+				sh.showRoutes(routes[:i])
+			}
+		})
 	})
 }
 
-// MobileBack goes up one level in the compact layout and reports whether it went anywhere: a workspace returns to the page it was opened from, the orders page, an employee's page and every other tab to the control room, Settings to the tab it was opened from, an open bot or group to the bots, a project's details to the projects, and a page Settings opened to its list. It only navigates; no agent stops.
+// visit is routes with r on top: what lay over it goes when it is there already, and a conversation takes the place of the tools it is opened from.
+func visit(routes []PhoneRoute, r PhoneRoute) []PhoneRoute {
+	if i := slices.IndexFunc(routes, r.Same); i >= 0 {
+		return routes[:i+1]
+	}
+	if r.Page == PhoneThread {
+		for len(routes) > 0 && routes[len(routes)-1].ofWorkspace() {
+			routes = routes[:len(routes)-1]
+		}
+	}
+	return append(slices.Clone(routes), r)
+}
+
+func (sh *ShellUIState) setRoutes(routes []PhoneRoute) { sh.phoneRoutes.Set(routes) }
+
+// showRoutes makes routes the stack and has the signals say so.
+func (sh *ShellUIState) showRoutes(routes []PhoneRoute) {
+	app := sh.app
+	var top, under PhoneRoute
+	if n := len(routes); n > 0 {
+		top = routes[n-1]
+	}
+	for i := len(routes) - 1; i >= 0; i-- {
+		if !routes[i].overlay() {
+			under = routes[i]
+			break
+		}
+	}
+	app.Scope.Batch(func() {
+		sh.setRoutes(routes)
+		app.SidebarOpen.Set(top.Page == "" && sh.phoneTab.GetUntracked() == MobileTabSpaces)
+		sh.MoreOpen.Set(top.Page == PhoneSettings)
+		app.UsageOpen.Set(top.Page == PhoneUsage)
+		sh.phoneDetail.Set(PhoneRoute{})
+		if top.overlay() && top.Page != PhoneSettings && top.Page != PhoneUsage {
+			sh.phoneDetail.Set(top)
+		}
+		sh.MoreDetailOpen.Set(under.part)
+		app.ActivePane.Set(PaneChat)
+		switch under.Page {
+		case PhoneThread:
+			app.ActiveNav.Set(NavWorkspace)
+		case PhonePane:
+			app.ActivePane.Set(PaneKind(under.ID))
+			app.ActiveNav.Set(NavWorkspace)
+		case PhoneContact:
+			sh.StaffID.Set(under.ID)
+			app.ActiveNav.Set(NavStudio)
+		case PhoneOrders, PhoneOrder:
+			sh.StudioOrder.Set(under.ID)
+			sh.MoreDetailOpen.Set(true)
+			app.ActiveNav.Set(NavStudio)
+		case PhoneBot, PhoneGroup:
+			app.Bots.SelectedBotID.Set("")
+			app.Bots.SelectedGroupID.Set("")
+			if under.Page == PhoneBot {
+				app.Bots.SelectedBotID.Set(under.ID)
+			} else {
+				app.Bots.SelectedGroupID.Set(under.ID)
+			}
+			app.ActiveNav.Set(NavBotHub)
+		case PhoneSettingsPage:
+			app.SettingsSection.Set(under.ID)
+			sh.MoreDetailOpen.Set(true)
+			app.ActiveNav.Set(NavSettings)
+		case PhoneSection:
+			app.ActiveNav.Set(NavSection(under.ID))
+		default:
+			sh.StaffID.Set("")
+			sh.StudioOrder.Set("")
+			app.Bots.SelectedBotID.Set("")
+			app.Bots.SelectedGroupID.Set("")
+			app.ActiveNav.Set(NavStudio)
+		}
+	})
+}
+
+// PhoneRoutes are the pages over the root tab, the lowest first (tracked).
+func (sh *ShellUIState) PhoneRoutes() []PhoneRoute { return sh.phoneRoutes.Get() }
+
+// PhoneTop is the page on top, the zero route while a root tab shows (tracked).
+func (sh *ShellUIState) PhoneTop() PhoneRoute {
+	if routes := sh.phoneRoutes.Get(); len(routes) > 0 {
+		return routes[len(routes)-1]
+	}
+	return PhoneRoute{}
+}
+
+// MobileWorkspaceShown reports whether the selected workspace fills the compact layout: its conversation, or one of its tools (tracked).
+func (sh *ShellUIState) MobileWorkspaceShown() bool { return sh.PhoneTop().ofWorkspace() }
+
+// MobileTab is the root tab the compact layout shows, or has under the pages pushed over it (tracked).
+func (sh *ShellUIState) MobileTab() MobileTab { return sh.phoneTab.Get() }
+
+// SelectMobileTab shows tab's root page, without anything that lay over it.
+func (sh *ShellUIState) SelectMobileTab(tab MobileTab) {
+	sh.phoneTab.Set(tab)
+	sh.showRoutes(nil)
+}
+
+// OpenSettings opens the settings list over the page that shows.
+func (sh *ShellUIState) OpenSettings() { sh.MoreOpen.Set(true) }
+
+// OpenMoreDestination opens one of MoreDestinations.
+func (sh *ShellUIState) OpenMoreDestination(nav NavSection) {
+	sh.app.Scope.Batch(func() {
+		sh.leaveOverlays()
+		sh.MoreDetailOpen.Set(false)
+		sh.app.ActiveNav.Set(nav)
+	})
+}
+
+// OpenStudioOrders opens the company: its office on a wide window, its orders in the compact layout, or the mission StudioOrder names.
+func (sh *ShellUIState) OpenStudioOrders() {
+	sh.app.Scope.Batch(func() {
+		if sh.app.CompactLayout.GetUntracked() {
+			sh.leaveOverlays()
+			sh.MoreDetailOpen.Set(true)
+		}
+		sh.app.ActiveNav.Set(NavStudio)
+	})
+}
+
+// OpenStudioOrder opens the page of mission id in the compact layout.
+func (sh *ShellUIState) OpenStudioOrder(id string) {
+	sh.app.Scope.Batch(func() {
+		sh.StudioOrder.Set(id)
+		sh.OpenStudioOrders()
+	})
+}
+
+// OpenContact opens the page of employee id, or of the workspace id stands for (WorkspaceContact).
+func (sh *ShellUIState) OpenContact(id string) {
+	sh.app.Scope.Batch(func() {
+		sh.leaveOverlays()
+		sh.MoreDetailOpen.Set(false)
+		sh.StaffID.Set(id)
+		sh.app.ActiveNav.Set(NavStudio)
+	})
+}
+
+// OpenPhoneDetail pushes page, one of the detail pages, with id over the page that shows.
+func (sh *ShellUIState) OpenPhoneDetail(page PhonePage, id string) {
+	sh.phoneDetail.Set(PhoneRoute{Page: page, ID: id})
+}
+
+// OpenCompose opens the page that starts a conversation, with to filled in.
+func (sh *ShellUIState) OpenCompose(to ComposeTarget) {
+	sh.app.Scope.Batch(func() {
+		sh.ComposeTo.Set(to)
+		sh.ComposeOpen.Set(true)
+	})
+}
+
+// leaveOverlays closes what lies over the page ActiveNav shows, for one that is about to open.
+func (sh *ShellUIState) leaveOverlays() {
+	if !sh.app.CompactLayout.GetUntracked() {
+		sh.MoreOpen.Set(false)
+		return
+	}
+	sh.app.SidebarOpen.Set(false)
+	sh.MoreOpen.Set(false)
+	sh.app.UsageOpen.Set(false)
+	sh.phoneDetail.Set(PhoneRoute{})
+}
+
+// MobileBackTakes reports whether back has a tab to go to in the compact layout: the pages over a tab are the stack's to leave (PhonePopped), and in Control back is the system's.
+func (sh *ShellUIState) MobileBackTakes() bool {
+	return core.Untracked(sh.app.Scope, func() bool { return len(sh.phoneRoutes.Get()) == 0 && sh.phoneTab.Get() != MobileTabControl })
+}
+
+// PhonePartOpen reports whether the page on top shows a detail in its list's place, which back closes first (tracked).
+func (sh *ShellUIState) PhonePartOpen() bool {
+	return sh.PhoneTop().Page == PhoneSection && sh.MoreDetailOpen.Get()
+}
+
+// MobileBack leaves the page on top, or a tab for Control, and reports whether there was anything to leave.
 func (sh *ShellUIState) MobileBack() bool {
 	return core.Untracked(sh.app.Scope, func() bool {
-		if sh.MobileWorkspaceShown() {
-			from, moreFrom := sh.mobileFrom, sh.moreFrom
-			if from.orders {
-				sh.StaffID.Set(from.staff)
-				sh.OpenStudioOrders()
-			} else if from.tab == MobileTabSettings && isMoreDestination(from.nav) {
-				sh.OpenMoreDestination(from.nav)
-			} else {
-				sh.SelectMobileTab(from.tab)
-				sh.StaffID.Set(from.staff)
-				// The list opens again as it was, not from the workspace.
-				sh.moreFrom = moreFrom
-			}
-			return true
-		}
+		routes := sh.phoneRoutes.Get()
 		switch {
-		case sh.MoreOpen.Get():
-			sh.SelectMobileTab(sh.moreFrom)
-		case sh.app.SidebarOpen.Get():
-			sh.SelectMobileTab(MobileTabControl)
-		case sh.app.ActiveNav.Get().Canonical() == NavSettings:
-			// A Settings page opens from the tab's own list, which back returns to.
-			sh.SelectMobileTab(MobileTabSettings)
-		case isMoreDestination(sh.app.ActiveNav.Get()) && sh.MoreDetailOpen.Get():
+		case sh.PhonePartOpen():
 			sh.MoreDetailOpen.Set(false)
-		case sh.app.ActiveNav.Get().Canonical() == NavBotHub && sh.app.Bots.DetailOpen():
-			sh.app.Bots.SelectedBotID.Set("")
-			sh.app.Bots.SelectedGroupID.Set("")
-		case sh.app.ActiveNav.Get().Canonical() == NavBotHub:
+		case len(routes) > 0:
+			sh.showRoutes(routes[:len(routes)-1])
+		case sh.phoneTab.Get() != MobileTabControl:
 			sh.SelectMobileTab(MobileTabControl)
-		case isMoreDestination(sh.app.ActiveNav.Get()):
-			sh.SelectMobileTab(MobileTabSettings)
-		case sh.app.ActiveNav.Get() != NavStudio:
-			sh.SelectMobileTab(MobileTabControl)
-		case sh.MoreDetailOpen.Get():
-			sh.MoreDetailOpen.Set(false)
-		case sh.StaffID.Get() != "":
-			sh.StaffID.Set("")
 		default:
 			return false
 		}
@@ -165,27 +457,10 @@ func (sh *ShellUIState) MobileBack() bool {
 	})
 }
 
-// watchMobileOrigin keeps the root page the compact layout shows, so back from a workspace returns there. A workspace or destination that opens over the Spaces or Settings list, as a task dispatched from ＋, a notification or a link does, closes the list; back from a workspace opens it again.
-func (sh *ShellUIState) watchMobileOrigin(cx *core.Scope) {
-	app := sh.app
-	cx.Effect(func() {
-		nav := app.ActiveNav.Get()
-		if nav == NavHome || nav == NavWorkspace && app.SelectedWorkspaceID.Get() == "" {
-			return
-		}
-		cx.Untrack(func() {
-			sh.MoreOpen.Set(false)
-			// On a wide window SidebarOpen is the sidebar beside the page, which stays.
-			if app.CompactLayout.Get() {
-				app.SidebarOpen.Set(false)
-			}
-		})
-	})
-	cx.Effect(func() {
-		if sh.MobileWorkspaceShown() {
-			return
-		}
-		tab := sh.MobileTab()
-		sh.mobileFrom = mobileOrigin{tab: tab, nav: app.ActiveNav.Get(), orders: tab == MobileTabControl && sh.MoreDetailOpen.Get(), staff: sh.StaffID.Get()}
-	})
+// PhonePopped tells the stack that r has left the screen by the system's own back or edge swipe.
+func (sh *ShellUIState) PhonePopped(r PhoneRoute) {
+	routes := sh.phoneRoutes.GetUntracked()
+	if i := slices.IndexFunc(routes, r.Same); i >= 0 {
+		sh.showRoutes(routes[:i])
+	}
 }

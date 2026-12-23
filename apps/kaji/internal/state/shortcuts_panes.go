@@ -58,19 +58,21 @@ func (s *AppState) OpenPane(k PaneKind) {
 
 // OpenWorkspacePane applies the destination after restoring the workspace's saved layout. Avoid reselecting the current agent when only changing panes.
 func (s *AppState) OpenWorkspacePane(id string, k PaneKind) {
-	if id != s.SelectedWorkspaceID.GetUntracked() {
-		s.SelectWorkspace(id)
-	} else {
-		s.ActiveNav.Set(NavWorkspace)
-	}
-	if s.CompactLayout.GetUntracked() {
-		s.SidebarOpen.Set(false)
-		s.Shell.MoreOpen.Set(false)
-	}
-	if s.SplitPane.GetUntracked() == k {
-		s.CloseSplit()
-	}
-	s.ActivePane.Set(k)
+	// The compact layout opens the pane's page alone, without the conversation on the way to it.
+	s.Scope.Batch(func() {
+		if id != s.SelectedWorkspaceID.GetUntracked() {
+			s.SelectWorkspace(id)
+		} else {
+			s.ActiveNav.Set(NavWorkspace)
+		}
+		if s.CompactLayout.GetUntracked() {
+			s.Shell.leaveOverlays()
+		}
+		if s.SplitPane.GetUntracked() == k {
+			s.CloseSplit()
+		}
+		s.ActivePane.Set(k)
+	})
 }
 
 // showPane returns the action that opens the workspace view on pane k.

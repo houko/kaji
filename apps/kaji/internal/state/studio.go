@@ -28,13 +28,16 @@ type StudioState struct {
 	staffRead uint64
 }
 
-func NewStudio(cx *core.Scope, app *AppState) *StudioState {
+func NewStudio(cx *core.Scope, app *AppState) *StudioState { return newStudio(cx, app, false) }
+
+// newStudio is NewStudio, whose Items stay while the host is away when keep is set.
+func newStudio(cx *core.Scope, app *AppState, keep bool) *StudioState {
 	s := &StudioState{app: app, cx: cx, lifetime: cx.Context(), Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee]), StaffRead: core.NewSignal(cx, false), Profile: app.StudioCompany.Profile}
 	cx.Effect(func() {
 		_ = app.ConnGen.Get()
 		if app.ConnStatus.Get() == "connected" {
 			cx.Untrack(s.Refresh)
-		} else {
+		} else if !keep {
 			s.Ready.Set(false)
 		}
 	})

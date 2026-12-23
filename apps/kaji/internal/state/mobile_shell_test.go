@@ -1,249 +1,332 @@
 package state
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// newMobileTestState is the state the compact layout's tab bar and back read: the destination, the selected workspace, the sidebar, Home and the shell's mobile signals.
+// newMobileTestState is the state the compact layout's tabs and pages follow.
 func newMobileTestState(t *testing.T) *AppState {
 	t.Helper()
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
 	s := &AppState{Scope: cx}
-	s.ActiveNav = core.NewSignal(cx, NavHome)
+	s.ActiveNav = core.NewSignal(cx, NavStudio)
+	s.ActivePane = core.NewSignal(cx, PaneChat)
+	s.ActiveHostID = core.NewSignal(cx, "local")
 	s.SelectedWorkspaceID = core.NewSignal(cx, "")
+	s.SettingsSection, s.SettingsHighlight = core.NewSignal(cx, SettingsGeneral), core.NewSignal(cx, "")
 	s.SidebarOpen = core.NewSignal(cx, false)
+	s.UsageOpen = core.NewSignal(cx, false)
 	s.CompactLayout = core.NewSignal(cx, true)
 	s.Home = &HomeState{app: s, FocusDispatch: core.NewSignal(cx, false)}
 	s.Bots = &BotsState{app: s, Bots: core.NewSignalFunc(cx, []protocol.Bot{{ID: "b1"}}, nil), Groups: core.NewSignalFunc(cx, []protocol.BotGroup{{ID: "g1"}}, nil), SelectedBotID: core.NewSignal(cx, ""), SelectedGroupID: core.NewSignal(cx, "")}
-	s.Shell = &ShellUIState{app: s, MoreOpen: core.NewSignal(cx, false), MoreDetailOpen: core.NewSignal(cx, false), StaffID: core.NewSignal(cx, ""), mobileFrom: mobileOrigin{tab: MobileTabHome, nav: NavHome}}
-	s.Shell.watchMobileOrigin(cx)
+	s.Shell = &ShellUIState{
+		app: s, MoreOpen: core.NewSignal(cx, false), MoreDetailOpen: core.NewSignal(cx, false), StaffID: core.NewSignal(cx, ""), StudioOrder: core.NewSignal(cx, ""),
+		ComposeOpen: core.NewSignal(cx, false), ComposeTo: core.NewSignal(cx, ComposeTarget{}),
+		phoneTab: core.NewSignal(cx, MobileTabControl), phoneRoutes: core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]), phoneDetail: core.NewSignal(cx, PhoneRoute{}),
+	}
+	s.Shell.watchPhone(cx)
 	return s
 }
 
-func wantMobile(t *testing.T, s *AppState, step string, tab MobileTab, nav NavSection, inWorkspace bool) {
+// wantPhone checks the tab, and the pages over it as "page" or "page/ID".
+func wantPhone(t *testing.T, s *AppState, step string, tab MobileTab, pages ...string) {
 	t.Helper()
-	sh := s.Shell
-	if got := core.Untracked(s.Scope, sh.MobileTab); got != tab {
+	if got := core.Untracked(s.Scope, s.Shell.MobileTab); got != tab {
 		t.Fatalf("%s: tab = %q, want %q", step, got, tab)
 	}
-	if got := s.ActiveNav.GetUntracked(); got != nav {
-		t.Fatalf("%s: nav = %q, want %q", step, got, nav)
+	var got []string
+	for _, r := range core.Untracked(s.Scope, s.Shell.PhoneRoutes) {
+		name := string(r.Page)
+		if r.ID != "" {
+			name += "/" + r.ID
+		}
+		got = append(got, name)
 	}
-	if got := core.Untracked(s.Scope, sh.MobileWorkspaceShown); got != inWorkspace {
-		t.Fatalf("%s: workspace shown = %v, want %v", step, got, inWorkspace)
+	if !slices.Equal(got, pages) {
+		t.Fatalf("%s: pages = %v, want %v", step, got, pages)
 	}
 }
 
-// openWorkspace is what choosing a row does: the workspace is selected and the list, as the sidebar's rows dismiss it, makes way.
+// openWorkspace is what choosing a row does.
 func openWorkspace(s *AppState, id string) {
-	s.SelectedWorkspaceID.Set(id)
-	s.ActiveNav.Set(NavWorkspace)
-	s.SidebarOpen.Set(false)
+	s.Scope.Batch(func() {
+		s.SelectedWorkspaceID.Set(id)
+		s.ActivePane.Set(PaneChat)
+		s.ActiveNav.Set(NavWorkspace)
+	})
 }
 
-func TestMobileBackReturnsToThePageTheWorkspaceOpenedFrom(t *testing.T) {
+func back(t *testing.T, s *AppState) {
+	t.Helper()
+	if !s.Shell.MobileBack() {
+		t.Fatal("back should have gone somewhere")
+	}
+}
+
+func TestPhoneBackReturnsToWhereAPageWasOpened(t *testing.T) {
 	s := newMobileTestState(t)
 	sh := s.Shell
-	wantMobile(t, s, "launch", MobileTabHome, NavHome, false)
-	if !sh.MobileBackTakes() || !sh.MobileBack() {
-		t.Fatal("back on Home should go to the control room")
-	}
-	wantMobile(t, s, "back from Home", MobileTabControl, NavStudio, false)
+	wantPhone(t, s, "launch", MobileTabControl)
 	if sh.MobileBackTakes() || sh.MobileBack() {
-		t.Fatal("back in the control room should be left to the system")
+		t.Fatal("back in Control should be left to the system")
 	}
-	sh.SelectMobileTab(MobileTabHome)
 
-	// From Home: back returns to Home.
 	openWorkspace(s, "ws-1")
-	wantMobile(t, s, "open from Home", MobileTabHome, NavWorkspace, true)
-	if !sh.MobileBackTakes() || !sh.MobileBack() {
-		t.Fatal("back in a workspace should go up")
+	wantPhone(t, s, "a conversation", MobileTabControl, "thread")
+	if !core.Untracked(s.Scope, sh.MobileWorkspaceShown) {
+		t.Fatal("the workspace should fill the screen")
 	}
-	wantMobile(t, s, "back from a workspace opened on Home", MobileTabHome, NavHome, false)
+	if sh.MobileBackTakes() {
+		t.Fatal("a page over the tab is the stack's to leave, not the root handler's")
+	}
+	back(t, s)
+	wantPhone(t, s, "back from the conversation", MobileTabControl)
+	if s.ActiveNav.GetUntracked() != NavStudio {
+		t.Fatalf("nav = %q, want the control room's, so nothing takes the conversation for open", s.ActiveNav.GetUntracked())
+	}
 
-	// From Spaces: back returns to the list, then to the control room.
+	// From Spaces a workspace closes the list, and back opens it again.
 	sh.SelectMobileTab(MobileTabSpaces)
-	wantMobile(t, s, "Spaces", MobileTabSpaces, NavHome, false)
+	wantPhone(t, s, "Spaces", MobileTabSpaces)
+	if !s.SidebarOpen.GetUntracked() {
+		t.Fatal("Spaces is the sidebar's list")
+	}
 	openWorkspace(s, "ws-2")
-	wantMobile(t, s, "open from Spaces", MobileTabHome, NavWorkspace, true)
-	sh.MobileBack()
-	wantMobile(t, s, "back from a workspace opened on Spaces", MobileTabSpaces, NavWorkspace, false)
-	sh.MobileBack()
-	wantMobile(t, s, "back from Spaces", MobileTabControl, NavStudio, false)
-
-	// From one of More's screens: back returns to that screen, then to More's list, then the control room.
-	sh.SelectMobileTab(MobileTabSettings)
-	wantMobile(t, s, "More", MobileTabSettings, NavStudio, false)
-	sh.OpenMoreDestination(NavFleet)
-	if sh.MoreOpen.GetUntracked() {
-		t.Fatal("opening a destination should close More's list")
-	}
-	wantMobile(t, s, "Fleet", MobileTabSettings, NavFleet, false)
-	openWorkspace(s, "ws-3")
-	sh.MobileBack()
-	wantMobile(t, s, "back from a workspace opened on Fleet", MobileTabSettings, NavFleet, false)
-	sh.MobileBack()
-	if !sh.MoreOpen.GetUntracked() {
-		t.Fatal("back from Fleet should show More's list")
-	}
-	sh.MobileBack()
-	wantMobile(t, s, "back from More", MobileTabControl, NavStudio, false)
-	if sh.MoreOpen.GetUntracked() || s.SidebarOpen.GetUntracked() {
-		t.Fatal("the control room should close More's list and the workspace list")
-	}
-
-	// A workspace that opens over More's list, as a dispatched task does, closes the list; back opens it again.
-	sh.SelectMobileTab(MobileTabSettings)
-	openWorkspace(s, "ws-4")
-	if sh.MoreOpen.GetUntracked() {
-		t.Fatal("a workspace should close More's list")
-	}
-	wantMobile(t, s, "open from More", MobileTabHome, NavWorkspace, true)
-	sh.MobileBack()
-	wantMobile(t, s, "back from a workspace opened on More", MobileTabSettings, NavWorkspace, false)
-
-	// A workspace or destination that opens over the Spaces list without a row, as a task dispatched from ＋ or a notification does, closes the list; back from the workspace opens it again.
-	sh.SelectMobileTab(MobileTabHome)
-	sh.SelectMobileTab(MobileTabSpaces)
-	s.SelectedWorkspaceID.Set("ws-5")
-	s.ActiveNav.Set(NavWorkspace)
+	wantPhone(t, s, "open from Spaces", MobileTabSpaces, "thread")
 	if s.SidebarOpen.GetUntracked() {
-		t.Fatal("a workspace should close the Spaces list")
+		t.Fatal("the conversation should close the list")
 	}
-	wantMobile(t, s, "open over Spaces", MobileTabHome, NavWorkspace, true)
-	sh.MobileBack()
-	wantMobile(t, s, "back from a workspace opened over Spaces", MobileTabSpaces, NavWorkspace, false)
-	s.ActiveNav.Set(NavFleet)
-	if s.SidebarOpen.GetUntracked() {
-		t.Fatal("a destination should close the Spaces list")
+	back(t, s)
+	wantPhone(t, s, "back to Spaces", MobileTabSpaces)
+	if !s.SidebarOpen.GetUntracked() {
+		t.Fatal("back should open the list again")
 	}
-	wantMobile(t, s, "Fleet over Spaces", MobileTabSettings, NavFleet, false)
+	if !sh.MobileBackTakes() {
+		t.Fatal("back on Spaces should go to Control")
+	}
+	back(t, s)
+	wantPhone(t, s, "back from Spaces", MobileTabControl)
 }
 
-func TestMobileOriginLeavesTheWideSidebar(t *testing.T) {
+func TestPhonePanesStackOverTheirConversation(t *testing.T) {
+	s := newMobileTestState(t)
+	openWorkspace(s, "ws-1")
+	s.ActivePane.Set(PaneDiff)
+	s.ActivePane.Set(PaneGit)
+	wantPhone(t, s, "two tools", MobileTabControl, "thread", "pane/diff", "pane/git")
+	back(t, s)
+	wantPhone(t, s, "back from the commits", MobileTabControl, "thread", "pane/diff")
+	if s.ActivePane.GetUntracked() != PaneDiff {
+		t.Fatalf("pane = %q, want the diff", s.ActivePane.GetUntracked())
+	}
+	// A side chat opens in the conversation, which is there already.
+	s.ActivePane.Set(PaneSideChat)
+	wantPhone(t, s, "a side chat", MobileTabControl, "thread")
+
+	// Another workspace takes the place of the one that shows.
+	s.ActivePane.Set(PaneTerminal)
+	openWorkspace(s, "ws-2")
+	wantPhone(t, s, "the next conversation", MobileTabControl, "thread")
+
+	// A workspace that is archived takes its pages along.
+	s.ActivePane.Set(PaneTerminal)
+	s.SelectedWorkspaceID.Set("")
+	wantPhone(t, s, "the workspace is gone", MobileTabControl)
+}
+
+func TestPhonePaneOpenedFromAContact(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	sh.SelectMobileTab(MobileTabTeam)
+	sh.OpenContact(WorkspaceContact("ws-1"))
+	wantPhone(t, s, "a contact", MobileTabTeam, "contact/workspace:ws-1")
+	if ws, ok := ContactWorkspace(s.Shell.StaffID.GetUntracked()); !ok || ws != "ws-1" {
+		t.Fatalf("contact workspace = %q, %v", ws, ok)
+	}
+	s.Scope.Batch(func() {
+		s.SelectedWorkspaceID.Set("ws-1")
+		s.ActivePane.Set(PaneTerminal)
+		s.ActiveNav.Set(NavWorkspace)
+	})
+	wantPhone(t, s, "its terminal, without the conversation", MobileTabTeam, "contact/workspace:ws-1", "pane/terminal")
+	// The conversation takes the terminal's place, so back leads to the contact.
+	s.ActivePane.Set(PaneChat)
+	wantPhone(t, s, "the conversation from the terminal", MobileTabTeam, "contact/workspace:ws-1", "thread")
+	back(t, s)
+	wantPhone(t, s, "back to the contact", MobileTabTeam, "contact/workspace:ws-1")
+	// The same workspace opens again, although nothing but the page changes.
+	openWorkspace(s, "ws-1")
+	wantPhone(t, s, "the conversation again", MobileTabTeam, "contact/workspace:ws-1", "thread")
+	sh.OpenContact(WorkspaceContact("ws-1"))
+	wantPhone(t, s, "the header leads back to the contact", MobileTabTeam, "contact/workspace:ws-1")
+	back(t, s)
+	wantPhone(t, s, "the team", MobileTabTeam)
+}
+
+func TestPhoneSettingsPages(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	openWorkspace(s, "ws-1")
+	sh.OpenSettings()
+	wantPhone(t, s, "settings over a conversation", MobileTabControl, "thread", "settings")
+	sh.OpenMoreDestination(NavProjects)
+	wantPhone(t, s, "projects", MobileTabControl, "thread", "settings", "section/projects")
+
+	// A project's details open in the list's place, and are still there after a conversation opened from them.
+	sh.MoreDetailOpen.Set(true)
+	openWorkspace(s, "ws-2")
+	wantPhone(t, s, "back to the conversation that is there", MobileTabControl, "thread")
+	back(t, s)
+
+	sh.OpenSettings()
+	sh.OpenMoreDestination(NavProjects)
+	sh.MoreDetailOpen.Set(true)
+	openWorkspace(s, "ws-3")
+	wantPhone(t, s, "a conversation from a project", MobileTabControl, "settings", "section/projects", "thread")
+	back(t, s)
+	wantPhone(t, s, "the project", MobileTabControl, "settings", "section/projects")
+	if !core.Untracked(s.Scope, sh.PhonePartOpen) {
+		t.Fatal("the project's details should still be open")
+	}
+	back(t, s)
+	wantPhone(t, s, "the projects", MobileTabControl, "settings", "section/projects")
+	if core.Untracked(s.Scope, sh.PhonePartOpen) {
+		t.Fatal("back should close the details first")
+	}
+	back(t, s)
+	wantPhone(t, s, "the settings list", MobileTabControl, "settings")
+
+	// A link to a setting opens its page alone.
+	sh.SelectMobileTab(MobileTabSpaces)
+	s.OpenSetting(SettingsAppearance)
+	wantPhone(t, s, "a setting", MobileTabSpaces, "settings-page/"+SettingsAppearance)
+	s.SettingsSection.Set(SettingsHosts)
+	wantPhone(t, s, "another section", MobileTabSpaces, "settings-page/"+SettingsAppearance, "settings-page/"+SettingsHosts)
+	back(t, s)
+	if got := s.SettingsSection.GetUntracked(); got != SettingsAppearance {
+		t.Fatalf("section = %q, want the one under it", got)
+	}
+	back(t, s)
+	wantPhone(t, s, "Spaces", MobileTabSpaces)
+}
+
+func TestPhoneOverlaysGiveWayToAPage(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	sh.OpenSettings()
+	s.UsageOpen.Set(true)
+	wantPhone(t, s, "usage", MobileTabControl, "settings", "usage")
+	openWorkspace(s, "ws-1")
+	wantPhone(t, s, "an agent from usage", MobileTabControl, "settings", "usage", "thread")
+	back(t, s)
+	wantPhone(t, s, "back to usage", MobileTabControl, "settings", "usage")
+	back(t, s)
+	wantPhone(t, s, "back to settings", MobileTabControl, "settings")
+	if s.UsageOpen.GetUntracked() || !sh.MoreOpen.GetUntracked() {
+		t.Fatal("the signals should say what shows")
+	}
+	back(t, s)
+
+	openWorkspace(s, "ws-1")
+	sh.OpenPhoneDetail(PhoneThreadDetail, "steps/1")
+	sh.OpenPhoneDetail(PhoneThreadDetail, "output/2")
+	wantPhone(t, s, "details", MobileTabControl, "thread", "thread-detail/steps/1", "thread-detail/output/2")
+	back(t, s)
+	wantPhone(t, s, "back to the steps", MobileTabControl, "thread", "thread-detail/steps/1")
+	// A notification for the conversation under them shows it.
+	sh.leaveOverlays()
+	wantPhone(t, s, "the conversation itself", MobileTabControl, "thread")
+}
+
+func TestPhoneOrders(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	sh.SelectMobileTab(MobileTabTeam)
+	sh.OpenStudioOrders()
+	wantPhone(t, s, "the orders", MobileTabTeam, "orders")
+	sh.StudioOrder.Set("m1")
+	wantPhone(t, s, "an order", MobileTabTeam, "orders", "order/m1")
+	sh.OpenContact("ken")
+	wantPhone(t, s, "its lead", MobileTabTeam, "orders", "order/m1", "contact/ken")
+	openWorkspace(s, "ws-1")
+	back(t, s)
+	back(t, s)
+	wantPhone(t, s, "back to the order", MobileTabTeam, "orders", "order/m1")
+	if sh.StudioOrder.GetUntracked() != "m1" || !sh.MoreDetailOpen.GetUntracked() {
+		t.Fatal("the signals should say the order shows")
+	}
+	back(t, s)
+	wantPhone(t, s, "back to the orders", MobileTabTeam, "orders")
+	back(t, s)
+
+	// One opened from a conversation has no list under it.
+	sh.SelectMobileTab(MobileTabControl)
+	openWorkspace(s, "ws-1")
+	sh.OpenStudioOrder("m2")
+	wantPhone(t, s, "an order alone", MobileTabControl, "thread", "order/m2")
+	back(t, s)
+	wantPhone(t, s, "the conversation", MobileTabControl, "thread")
+}
+
+func TestPhoneBots(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	s.ActiveNav.Set(NavBotHub)
+	wantPhone(t, s, "the bots are part of the team", MobileTabTeam)
+	s.Bots.SelectedBotID.Set("b1")
+	wantPhone(t, s, "a bot", MobileTabTeam, "bot/b1")
+	back(t, s)
+	wantPhone(t, s, "back from the bot", MobileTabTeam)
+	if s.Bots.SelectedBotID.GetUntracked() != "" {
+		t.Fatal("the bot should be closed")
+	}
+	s.Scope.Batch(func() { s.ActiveNav.Set(NavBotHub); s.Bots.SelectedGroupID.Set("g1") })
+	wantPhone(t, s, "a group", MobileTabTeam, "group/g1")
+	sh.SelectMobileTab(MobileTabControl)
+	wantPhone(t, s, "a tab closes what lay over it", MobileTabControl)
+	if s.Bots.SelectedGroupID.GetUntracked() != "" {
+		t.Fatal("the group should be closed")
+	}
+}
+
+func TestPhonePoppedByTheSystem(t *testing.T) {
+	s := newMobileTestState(t)
+	openWorkspace(s, "ws-1")
+	s.ActivePane.Set(PaneDiff)
+	s.Shell.PhonePopped(PhoneRoute{Page: PhonePane, ID: string(PaneDiff)})
+	wantPhone(t, s, "an edge swipe", MobileTabControl, "thread")
+	if s.ActivePane.GetUntracked() != PaneChat {
+		t.Fatal("the pane should be closed")
+	}
+	// A page reported twice is gone the first time.
+	s.Shell.PhonePopped(PhoneRoute{Page: PhonePane, ID: string(PaneDiff)})
+	wantPhone(t, s, "the same swipe again", MobileTabControl, "thread")
+}
+
+func TestPhonePagesOfAnotherHost(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	sh.OpenSettings()
+	s.ActiveHostID.Set("studio")
+	wantPhone(t, s, "settings stay while the computer changes", MobileTabControl, "settings")
+	back(t, s)
+	sh.OpenContact("ken")
+	s.ActiveHostID.Set("local")
+	wantPhone(t, s, "an employee is one computer's", MobileTabControl)
+}
+
+func TestPhoneOriginLeavesTheWideSidebar(t *testing.T) {
 	s := newMobileTestState(t)
 	s.CompactLayout.Set(false)
 	s.SidebarOpen.Set(true)
 	openWorkspace(s, "ws-1")
-	s.SidebarOpen.Set(true)
 	s.ActiveNav.Set(NavFleet)
 	if !s.SidebarOpen.GetUntracked() {
 		t.Fatal("a wide window's sidebar should stay beside a destination")
 	}
-}
-
-func TestMobileBackLeavesABotForTheBotList(t *testing.T) {
-	s := newMobileTestState(t)
-	sh := s.Shell
-	sh.SelectMobileTab(MobileTabBots)
-	wantMobile(t, s, "bots tab", MobileTabBots, NavBotHub, false)
-	if sh.MobileBarHidden() {
-		t.Fatal("the list of bots should keep the tab bar")
-	}
-	for sel, id := range map[*core.Signal[string]]string{s.Bots.SelectedBotID: "b1", s.Bots.SelectedGroupID: "g1"} {
-		sel.Set(id)
-		if !sh.MobileBarHidden() {
-			t.Fatal("an open bot or group should hide the tab bar, as a workspace does")
-		}
-		if !sh.MobileBack() || sel.GetUntracked() != "" {
-			t.Fatal("back on a bot or group should return to the list of bots")
-		}
-		wantMobile(t, s, "bot list", MobileTabBots, NavBotHub, false)
-	}
-	if !sh.MobileBack() {
-		t.Fatal("back from the list of bots should go somewhere")
-	}
-	wantMobile(t, s, "control room", MobileTabControl, NavStudio, false)
-}
-
-func TestMobileBackLeavesASettingsPageForTheTabList(t *testing.T) {
-	s := newMobileTestState(t)
-	sh := s.Shell
-	sh.SelectMobileTab(MobileTabSettings)
-	sh.OpenMoreDestination(NavSettings)
-	sh.MoreDetailOpen.Set(true)
-	wantMobile(t, s, "Settings page", MobileTabSettings, NavSettings, false)
-	if !sh.MobileBack() || !sh.MoreOpen.GetUntracked() {
-		t.Fatal("back on a Settings page should return to the Settings tab's list")
-	}
-	wantMobile(t, s, "Settings list", MobileTabSettings, NavSettings, false)
-	sh.MobileBack()
-	wantMobile(t, s, "the tab Settings opened from", MobileTabHome, NavHome, false)
-}
-
-func TestMobileBackLeavesTheOrdersForTheControlRoom(t *testing.T) {
-	s := newMobileTestState(t)
-	sh := s.Shell
-	orders := func(step string, want bool) {
-		t.Helper()
-		wantMobile(t, s, step, MobileTabControl, NavStudio, false)
-		if got := sh.MoreDetailOpen.GetUntracked(); got != want {
-			t.Fatalf("%s: orders open = %v, want %v", step, got, want)
-		}
-	}
-	sh.SelectMobileTab(MobileTabSettings)
-	sh.OpenStudioOrders()
-	orders("orders from Settings", true)
-
-	// A workspace opened from the orders returns to them.
-	openWorkspace(s, "ws-1")
-	sh.MobileBack()
-	orders("back from a workspace opened on the orders", true)
-	if !sh.MobileBackTakes() || !sh.MobileBack() {
-		t.Fatal("back on the orders should go to the control room")
-	}
-	orders("back from the orders", false)
-
-	// One opened from the room returns to the room, and the tab leaves the orders too.
-	openWorkspace(s, "ws-2")
-	sh.MobileBack()
-	orders("back from a workspace opened in the control room", false)
-	sh.OpenStudioOrders()
-	sh.SelectMobileTab(MobileTabControl)
-	orders("the control tab on the orders page", false)
-}
-
-func TestMobileBackLeavesAnEmployeeForTheControlRoom(t *testing.T) {
-	s := newMobileTestState(t)
-	sh := s.Shell
-	staff := func(step, want string) {
-		t.Helper()
-		wantMobile(t, s, step, MobileTabControl, NavStudio, false)
-		if got := sh.StaffID.GetUntracked(); got != want {
-			t.Fatalf("%s: employee = %q, want %q", step, got, want)
-		}
-	}
-	sh.SelectMobileTab(MobileTabControl)
-	sh.StaffID.Set("ken")
-	if !sh.MobileBarHidden() {
-		t.Fatal("an employee's page should hide the tab bar")
-	}
-
-	// Their chat and their order both lead back to them.
-	openWorkspace(s, "ws-1")
-	sh.MobileBack()
-	staff("back from the employee's chat", "ken")
-	sh.OpenStudioOrders()
-	if sh.MobileBarHidden() {
-		t.Fatal("the orders page should keep the tab bar")
-	}
-	sh.MobileBack()
-	staff("back from the employee's order", "ken")
-	if !sh.MobileBackTakes() || !sh.MobileBack() {
-		t.Fatal("back on an employee's page should go to the list")
-	}
-	staff("back from the employee", "")
-	if sh.MobileBackTakes() {
-		t.Fatal("back in the control room should be left to the system")
-	}
-
-	// The tab always shows the list.
-	sh.StaffID.Set("ken")
-	sh.SelectMobileTab(MobileTabHome)
-	sh.SelectMobileTab(MobileTabControl)
-	staff("the control tab", "")
+	wantPhone(t, s, "a wide window has no pages", MobileTabControl)
 }
