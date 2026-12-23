@@ -377,3 +377,10 @@ func (c *controlPhone) departments(cx *core.Scope, prefix string, level int, cur
 	}
 	return out
 }
+
+// controlTarget is who a new order goes to: a department on a floor, everyone, or, when empty, the least busy department.
+type controlTarget struct {
+	Everyone bool
+	Room     string
+	Level    int
+}

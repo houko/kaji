@@ -7518,6 +7518,32 @@ phWorkImport:
   message: "导入会话"
 phWorkCleanup:
   message: "端口和清理"
+phWorkCopies:
+  message: "份数"
+phWorkToAccept:
+  message: "{count} 待验收"
+phWorkGroupCount:
+  message: "{count, plural, other {#}} 个"
+phWorkWeek:
+  message: "本周 {count} 单"
+phWorkWaitsApprove:
+  message: "等你批准：{work}"
+phWorkWaitsAnswer:
+  message: "等你回答：{work}"
+phWorkWaitsAccept:
+  message: "等你验收：{work}"
+phWorkFailedAt:
+  message: "{work} 失败"
+phWorkUnpushed:
+  message: "未推送"
+phWorkUncommitted:
+  message: "未提交"
+phWorkRules:
+  message: "{count, plural, other {#}} 条规则"
+phWorkModel:
+  message: "模型"
+phWorkPermissions:
+  message: "权限"
 # Phone, Spaces, Settings, Usage, computers and pairing (phSpace*, phSettings*)
 phSpaceAll:
   message: "全部"

@@ -7518,6 +7518,32 @@ phWorkImport:
   message: "セッションを読み込む"
 phWorkCleanup:
   message: "ポートと整理"
+phWorkCopies:
+  message: "コピー数"
+phWorkToAccept:
+  message: "検収待ち {count}"
+phWorkGroupCount:
+  message: "{count, plural, other {#}} 件"
+phWorkWeek:
+  message: "今週 {count} 件"
+phWorkWaitsApprove:
+  message: "承認待ち：{work}"
+phWorkWaitsAnswer:
+  message: "回答待ち：{work}"
+phWorkWaitsAccept:
+  message: "検収待ち：{work}"
+phWorkFailedAt:
+  message: "{work} が失敗"
+phWorkUnpushed:
+  message: "未プッシュ"
+phWorkUncommitted:
+  message: "未コミット"
+phWorkRules:
+  message: "ルール {count, plural, other {#}} 件"
+phWorkModel:
+  message: "モデル"
+phWorkPermissions:
+  message: "権限"
 # Phone, Spaces, Settings, Usage, computers and pairing (phSpace*, phSettings*)
 phSpaceAll:
   message: "すべて"

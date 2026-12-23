@@ -271,7 +271,6 @@ type ordersPage struct {
 	projectLabel func(string) string
 	section      *core.Signal[string]
 	revising     *core.Signal[string]
-	ordering     *core.Signal[bool]
 	newOrder     func()
 	complete     func() bool
 	desk         core.Node
@@ -290,42 +289,28 @@ func (p ordersPage) detail(it protocol.BotItem) string {
 	return p.place(it) + " · " + it.Studio.Lead
 }
 
-// page is the company's missions, with its operations and the order form as levels over the list.
+// page is the company's missions, with its operations as a level over the list.
 func (p ordersPage) page(cx *core.Scope) core.Node {
 	operating := core.NewSignal(cx, false)
-	// The form over a mission belongs to the mission's own page.
-	form := func() bool { return p.ordering.Get() && p.app.Shell.StudioOrder.Get() == "" }
 	phone.InPage(cx, operating.Get, func() { operating.Set(false) })
-	phone.InPage(cx, form, func() { p.ordering.Set(false) })
-	operations := func() bool { return !form() && operating.Get() }
-	list := func() bool { return !form() && !operating.Get() }
-	hidden := func(shown func() bool) func() core.Style {
-		return func() core.Style {
-			if !shown() {
+	back := phone.Back(cx, p.app)
+	return core.View{TestID: "studio-terminal", Style: phone.Fill, Children: []core.Node{
+		// The list keeps its place while the operations lie over it.
+		core.View{Style: phone.Fill, StyleFunc: func() core.Style {
+			if operating.Get() {
 				return core.Style{Display: core.DisplayNone}
 			}
 			return core.Style{}
-		}
-	}
-	back := phone.Back(cx, p.app)
-	return core.View{TestID: "studio-terminal", Style: phone.Fill, Children: []core.Node{
-		// The list and the operations keep their place while a level lies over them.
-		core.View{Style: phone.Fill, StyleFunc: hidden(list), Children: []core.Node{ordersList(cx, p, back, func() { operating.Set(true) })}},
-		core.Show{When: operating.Get, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: phone.Fill, StyleFunc: hidden(operations), Children: []core.Node{p.operations(cx, back)}}
-		}},
-		core.Show{When: form, Then: func(cx *core.Scope) core.Node { return p.form.page(cx, back) }},
+		}, Children: []core.Node{ordersList(cx, p, back, func() { operating.Set(true) })}},
+		core.Show{When: operating.Get, Then: func(cx *core.Scope) core.Node { return p.operations(cx, back) }},
 	}}
 }
 
-// order is the page of mission id, with a part of it or the form that continues it as levels.
-func (p ordersPage) order(cx *core.Scope, id string) core.Node {
-	form := func() bool { return p.ordering.Get() && p.app.Shell.StudioOrder.Get() == id }
+// order is the page of the current mission, with a part of it as a level.
+func (p ordersPage) order(cx *core.Scope) core.Node {
 	phone.InPage(cx, func() bool { return p.section.Get() != "" }, func() { p.section.Set("") })
-	phone.InPage(cx, form, func() { p.ordering.Set(false); p.show(p.find(id)) })
 	cx.Cleanup(func() { p.revising.Set("") })
-	back := phone.Back(cx, p.app)
-	return core.Show{When: form, Then: func(cx *core.Scope) core.Node { return p.form.page(cx, back) }, Else: func(cx *core.Scope) core.Node { return orderPage(cx, p, back) }}
+	return orderPage(cx, p, phone.Back(cx, p.app))
 }
 
 func ordersList(cx *core.Scope, p ordersPage, leave, operate func()) core.Node {
