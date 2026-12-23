@@ -13,7 +13,7 @@ import (
 )
 
 // startRemoteDesktop creates the remote desktop service over the OS backend; d.opts.RemoteDesktopBackend replaces it in tests.
-func (d *Daemon) startRemoteDesktop() {
+func (d *Daemon) startRemoteDesktop(workerBin string) {
 	backend := d.opts.RemoteDesktopBackend
 	if backend == nil {
 		backend = remotedesktop.NewBackend()
@@ -26,6 +26,7 @@ func (d *Daemon) startRemoteDesktop() {
 			d.broadcastSessionEvent(protocol.MsgRemoteDesktopSessionsEvent, protocol.RemoteDesktopStatus{Enabled: d.cfgMgr.Config().RemoteDesktop, Sessions: sessions})
 		},
 	})
+	d.startRemoteVideo(workerBin)
 }
 
 // remoteDesktopConfigChanged ends every stream once the host turns remote desktop off, and every agent's control once it turns computer use off, which also lets back in the agents its user stopped.
@@ -73,6 +74,9 @@ func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.Ses
 			return true
 		}
 		d.sendSessionReply(client, protocol.MsgRemoteDesktopStartResp, sm.RequestID, resp, nil)
+	case protocol.MsgRemoteDesktopVideoReq:
+		ticket, err := d.issueRemoteVideoTicket(client, sm.Data)
+		d.sendSessionReply(client, protocol.MsgRemoteDesktopVideoResp, sm.RequestID, ticket, err)
 	case protocol.MsgRemoteDesktopStopReq:
 		var req protocol.RemoteDesktopStopRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

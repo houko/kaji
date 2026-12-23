@@ -143,16 +143,24 @@ func (s *Service) Sessions() []protocol.RemoteDesktopSession {
 	return out
 }
 
-// Start begins streaming req's display to owner, replacing a stream of the same ID.
-func (s *Service) Start(owner Owner, req protocol.RemoteDesktopStartRequest) (protocol.RemoteDesktopStartResponse, error) {
+// Admit says why a client cannot see this computer's screen now, or nil.
+func (s *Service) Admit() error {
 	if !s.opts.Enabled() {
-		return protocol.RemoteDesktopStartResponse{}, ErrDisabled
+		return ErrDisabled
 	}
 	if ok, reason := s.opts.Backend.Supported(); !ok {
-		return protocol.RemoteDesktopStartResponse{}, errUnsupported(reason)
+		return errUnsupported(reason)
 	}
 	if screen, _ := s.opts.Backend.Permissions(false); screen == protocol.RemoteDesktopPermDenied {
-		return protocol.RemoteDesktopStartResponse{}, ErrNoScreenGrant
+		return ErrNoScreenGrant
+	}
+	return nil
+}
+
+// Start begins streaming req's display to owner, replacing a stream of the same ID.
+func (s *Service) Start(owner Owner, req protocol.RemoteDesktopStartRequest) (protocol.RemoteDesktopStartResponse, error) {
+	if err := s.Admit(); err != nil {
+		return protocol.RemoteDesktopStartResponse{}, err
 	}
 	display, ok := pickDisplay(s.opts.Backend.Displays(), req.DisplayID)
 	if !ok {

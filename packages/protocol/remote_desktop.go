@@ -17,11 +17,33 @@ const (
 	MsgRemoteDesktopStartResp       = "remote_desktop.start.response"
 	MsgRemoteDesktopStopReq         = "remote_desktop.stop.request"
 	MsgRemoteDesktopStopResp        = "remote_desktop.stop.response"
+	// MsgRemoteDesktopVideoReq asks for a ticket to open a hardware-encoded session on a socket of its own.
+	MsgRemoteDesktopVideoReq  = "remote_desktop.video.request"
+	MsgRemoteDesktopVideoResp = "remote_desktop.video.response"
 	// MsgRemoteDesktopInput is fire-and-forget: inputs are applied in the order they arrive, and a failure comes back in the next frame's InputError.
 	MsgRemoteDesktopInput = "remote_desktop.input"
 	// MsgRemoteDesktopSessionsEvent tells every client who is controlling the machine now, so the host's own app can show it.
 	MsgRemoteDesktopSessionsEvent = "remote_desktop.sessions"
 )
+
+// EnvelopeRemoteDesktopVideoHello is the first frame of a socket that carries an nsgo-remote session, picture, input, sound and clipboard, instead of a Kaji session; it redeems a single-use ticket. Binary messages after it are the session's bytes.
+const EnvelopeRemoteDesktopVideoHello EnvelopeType = "remote_desktop_video_hello"
+
+// RemoteDesktopVideoRequest asks for a video session. StreamID is picked by the client, as for RemoteDesktopStartRequest; a RemoteDesktopOpEnd frame with it says why the session ended.
+type RemoteDesktopVideoRequest struct {
+	StreamID uint32 `json:"streamId"`
+}
+
+// RemoteDesktopVideoTicket opens the video session's socket once.
+type RemoteDesktopVideoTicket struct {
+	Ticket    string    `json:"ticket"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// RemoteDesktopVideoHello is sent in the remote_desktop_video_hello envelope payload.
+type RemoteDesktopVideoHello struct {
+	Ticket string `json:"ticket"`
+}
 
 // Permission states of the OS grants remote desktop needs.
 const (

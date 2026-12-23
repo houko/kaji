@@ -47,6 +47,18 @@ type RemoteDesktopState struct {
 	// Sessions are the clients controlling the active host now.
 	Sessions *core.Signal[[]protocol.RemoteDesktopSession]
 
+	// Video is not zero while the view shows a video session rather than frames, and another number for each session.
+	Video         *core.Signal[int]
+	VideoStats    *core.Signal[RemoteVideoStats]
+	VideoDisplays *core.Signal[RemoteVideoDisplays]
+	// SelectVideoDisplay shows another display in the video session, nil without one.
+	SelectVideoDisplay func(id string)
+
+	videoClient *client.Client
+	// videoFailed is the connection whose last video session did not start.
+	videoFailed *client.Client
+	videoStream *client.RemoteDesktopVideo
+
 	stream *client.RemoteDesktopStream
 	inputs chan protocol.RemoteDesktopInput
 	cancel context.CancelFunc
@@ -67,6 +79,10 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		InputError: core.NewSignal(cx, ""),
 		Drag:       core.NewSignal(cx, false),
 		Sessions:   core.NewSignalFunc(cx, []protocol.RemoteDesktopSession(nil), nil),
+
+		Video:         core.NewSignal(cx, 0),
+		VideoStats:    core.NewSignal(cx, RemoteVideoStats{}),
+		VideoDisplays: core.NewSignalFunc(cx, RemoteVideoDisplays{}, nil),
 	}
 }
 
@@ -132,6 +148,7 @@ func (r *RemoteDesktopState) SetAgentsEnabled(on bool) {
 // Show opens the view and starts streaming the chosen display.
 func (r *RemoteDesktopState) Show() {
 	r.Open.Set(true)
+	r.videoFailed = nil
 	r.Start()
 }
 
@@ -152,6 +169,15 @@ func (r *RemoteDesktopState) Start() {
 	r.Phase.Set(RemoteDesktopStarting)
 	r.EndReason.Set("")
 	r.InputError.Set("")
+	if r.canVideo(cl) {
+		r.startVideo(cl)
+		return
+	}
+	r.startFrames(cl)
+}
+
+// startFrames streams DisplayID as JPEG frames.
+func (r *RemoteDesktopState) startFrames(cl *client.Client) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
 	inputs := make(chan protocol.RemoteDesktopInput, 256)
@@ -195,6 +221,7 @@ func (r *RemoteDesktopState) fail(err error) {
 
 // Stop ends the running stream, if any.
 func (r *RemoteDesktopState) Stop() {
+	r.stopVideo()
 	if r.cancel != nil {
 		r.cancel()
 		r.cancel = nil

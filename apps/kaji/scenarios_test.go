@@ -130,7 +130,10 @@ func TestKajiNoticesPopoverClosesWithBell(t *testing.T)    { hosts.NoticesPopove
 func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	hosts.LiveWorkspaceMirrorVisualAcceptance(t)
 }
-func TestRemoteDesktopFromDesktop(t *testing.T)    { hosts.RemoteDesktopFromDesktop(t) }
+func TestRemoteDesktopFromDesktop(t *testing.T) { hosts.RemoteDesktopFromDesktop(t) }
+func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
+	hosts.RemoteDesktopFallsBackToFrames(t)
+}
 func TestRemoteDesktopSettingsSwitch(t *testing.T) { hosts.RemoteDesktopSettingsSwitch(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 	hosts.RemoteDesktopHostNoticeEndsControl(t)

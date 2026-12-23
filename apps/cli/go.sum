@@ -239,6 +239,10 @@ github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 h1:zYyBkD/k9seD2A7fsi6
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S/RLdc7JQKbRpFeM1dOBd8T9ki5s+AY8=
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261223.0.20261223122718-937584160a04 h1:mVLVcuwmmHNKsTOznpvUWZd1Wv7oBWQUapzFS23MJnc=
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261223.0.20261223122718-937584160a04/go.mod h1:1GRfBz0tEweLxrjlgxDdLXTULEql9TQWnRDr7R0HbXY=
+github.com/nsgo-dev/nsgo-media v0.2.1-0.20261223104510-ac6e889a1fa7 h1:ViK+GiN2xM/U5VSrpVR58+eV73N66ROfEIdQD+Y00Ck=
+github.com/nsgo-dev/nsgo-media v0.2.1-0.20261223104510-ac6e889a1fa7/go.mod h1:hlRVyPrt9sulTNmjmbbKG+9sT/5mxoVt80Z9/V1Ldl0=
+github.com/nsgo-dev/nsgo-remote v0.0.0-20261223151556-b69a7883fbc0 h1:TeTUewnI+dNaqzzsKkccy86U0tBtvw/pI+IQb/d8dSY=
+github.com/nsgo-dev/nsgo-remote v0.0.0-20261223151556-b69a7883fbc0/go.mod h1:RDmn92YL4W198CnYaBS+rNVzHqv3FQrfnN0tPvxjp9k=
 github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/pierrec/lz4/v4 v4.1.26 h1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=

@@ -4,11 +4,14 @@ package hosts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -189,6 +192,41 @@ func RemoteDesktopFromDesktop(t *testing.T) {
 		st, err := cl.RemoteDesktopStatus(ctx)
 		return err == nil && len(st.Sessions) == 0
 	})
+}
+
+// RemoteDesktopFallsBackToFrames checks that a host whose video session does not start still shows its screen.
+func RemoteDesktopFallsBackToFrames(t *testing.T) {
+	var tries atomic.Int32
+	screen := &fakeHostScreen{}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen,
+		RemoteDesktopVideo: func(context.Context, io.ReadWriteCloser) error { tries.Add(1); return errors.New("no encoder here") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := fixture.DialTestDaemon(t, d)
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: app}
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
+	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
+	ui.Post(app.RemoteDesktop.Show)
+	ui.WaitFor("id:remote-desktop-frame", 20*time.Second)
+	if tries.Load() != 1 {
+		t.Fatalf("%d video sessions tried, want 1", tries.Load())
+	}
+	ui.HoverAt("id:remote-desktop-screen", centerOf(ui, "id:remote-desktop-screen"))
+	screen.waitInput(t, ui, "move ")
 }
 
 func RemoteDesktopSettingsSwitch(t *testing.T) {
