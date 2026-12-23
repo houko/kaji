@@ -95,6 +95,7 @@ type Client struct {
 	info         protocol.ServerInfoPayload
 	connected    bool
 	closed       bool
+	lost         bool // the read loop ended, so nothing would ever answer a request
 	cancel       context.CancelFunc
 	pending      map[string]*pendingRPC
 	termSlots    map[uint8]*TerminalConn
@@ -148,6 +149,7 @@ func (c *Client) Connect(ctx context.Context) error {
 	c.transport = transport
 	c.cancel = cancel
 	c.closed = false
+	c.lost = false
 	c.mu.Unlock()
 
 	hello, err := json.Marshal(protocol.Envelope{
@@ -288,9 +290,10 @@ func (c *Client) writeRaw(ctx context.Context, msgType websocket.MessageType, da
 // writeLocked writes to the socket, which closes when ctx ends first. The caller holds writeMu.
 func (c *Client) writeLocked(ctx context.Context, msgType websocket.MessageType, data []byte) error {
 	c.mu.RLock()
-	transport := c.transport
+	transport, lost := c.transport, c.lost
 	c.mu.RUnlock()
-	if transport == nil {
+	// A write to a connection the other side just dropped can still succeed locally.
+	if transport == nil || lost {
 		return errors.New("not connected")
 	}
 	return transport.Write(ctx, msgType, data)
@@ -335,6 +338,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 			c.mu.Lock()
 			wasConnected := c.connected
 			c.connected = false
+			c.lost = c.transport == transport
 			terms := make([]*TerminalConn, 0, len(c.termSlots))
 			for _, tc := range c.termSlots {
 				terms = append(terms, tc)
