@@ -200,7 +200,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 														TestID: "projects-row-" + item().ID,
 														Avatar: phone.Avatar{Name: func() string { return item().Name }, Logo: lucide.Folder},
 														Title:  func() string { return item().Name },
-														Detail: func() string { return tildePath(item().Path) }, DetailMono: true,
+														Detail: func() string { return projectPlace(item().Path) }, DetailMono: true,
 														OnPress: func() {
 															app.SelectedProjID.Set(item().ID)
 															detailOpen.Set(true)

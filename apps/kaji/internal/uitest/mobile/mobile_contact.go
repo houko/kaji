@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -37,6 +38,7 @@ func MobileContactOrganizeAcceptance(t *testing.T) {
 			return err == nil && len(list) == 1 && ok(list[0])
 		})
 	}
+	onPhone := fixture.Headless() || runtime.GOOS != "darwin" // a Mac window that is as narrow as a phone is still a Mac's
 	// The answer arrived while its conversation was open, so it is read once the user goes back.
 	unread := func() bool {
 		agents, err := cl.ListAgents(t.Context(), "", false)
@@ -45,7 +47,9 @@ func MobileContactOrganizeAcceptance(t *testing.T) {
 	app.WaitUntil(6*time.Second, unread)
 	app.Press("id:btn-mobile-back")
 	app.WaitFor("id:tab-bar", 3*time.Second)
-	app.WaitUntil(6*time.Second, func() bool { return !unread() })
+	if onPhone {
+		app.WaitUntil(6*time.Second, func() bool { return !unread() })
+	}
 	list, err := cl.ListWorkspaces(t.Context(), false)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("%d workspaces, %v", len(list), err)

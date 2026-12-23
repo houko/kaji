@@ -187,7 +187,7 @@ func phoneProjectRow(cx *core.Scope, app *state.AppState, item func() state.Home
 	name := func() string { return nonEmptyStr(item().Project.Name, filepath.Base(item().Project.Path)) }
 	selected := func() bool { return picked() == id }
 	detail := func() string {
-		out := []string{filepath.Base(filepath.Dir(item().Project.Path)) + "/" + filepath.Base(item().Project.Path)}
+		out := []string{projectPlace(item().Project.Path)}
 		if b := item().Branch; b != "" {
 			out = append(out, b)
 		}
@@ -272,4 +272,9 @@ func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 		phone.OrderSwitch{TestID: "home-worktree", Icon: lucide.GitBranchPlus, Text: func() string { return locales.PhoneNewBranch(cx) }, On: own, OnChange: h.SetWorktree, Disabled: func() bool { return h.Count.Get() > 1 }},
 		core.Show{When: own, Then: bases},
 	}}
+}
+
+// projectPlace is a folder with the one it lies in, which tells projects apart where a whole path has no room.
+func projectPlace(path string) string {
+	return filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path)
 }
