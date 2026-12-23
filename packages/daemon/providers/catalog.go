@@ -47,6 +47,16 @@ type SessionInfoSink interface {
 	OnSessionInfo(info SessionInfo)
 }
 
+// CommandsSink is optionally implemented by an EventSink to receive the slash commands an agent advertises during a turn.
+type CommandsSink interface {
+	OnCommands(cmds []protocol.SlashCommand)
+}
+
+// CommandsKeeper is implemented by providers that list the commands their last session advertised, for a session that ran in a worker process.
+type CommandsKeeper interface {
+	SetCommands(cmds []protocol.SlashCommand)
+}
+
 func reportSessionInfo(sink EventSink, info SessionInfo) {
 	if s, ok := sink.(SessionInfoSink); ok {
 		s.OnSessionInfo(info)
