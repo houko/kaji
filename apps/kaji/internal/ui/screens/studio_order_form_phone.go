@@ -295,7 +295,7 @@ func (f orderForm) sheets(cx *core.Scope, w *workCompose, sheet *core.Signal[int
 			choice("studio-swarm", lucide.Users, func() string { return locales.StudioSwarm(cx) }, nil, f.swarm, func() { f.pickLead(studioSwarmLead) }),
 			core.Each(f.app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
 				id := b().ID
-				return phone.OrderAction{TestID: "studio-bot-" + id, Icon: lucide.Bot, Text: func() string { return b().Name }, Value: func() string { return b().Provider }, Checked: func() bool { return f.lead.Get() == id }, Disabled: func() bool { return b().Paused }, OnPress: func() { shut(); f.pickLead(id) }}
+				return phone.ActionRow{TestID: "studio-bot-" + id, Leading: botAvatar(f.app, b, phone.AvatarQueue, nil), Text: func() string { return b().Name }, Value: func() string { return b().Provider }, Checked: func() bool { return f.lead.Get() == id }, Disabled: func() bool { return b().Paused }, OnPress: func() { shut(); f.pickLead(id) }}
 			}),
 		)),
 	}

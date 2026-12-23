@@ -7548,10 +7548,6 @@ phWorkFindIn:
   message: "Find"
 phWorkLater:
   message: "Later"
-phWorkCurrent:
-  message: "Working on"
-phWorkProject:
-  message: "Project"
 phWorkBranch:
   message: "Branch"
 phWorkContext:
@@ -7584,10 +7580,6 @@ phWorkAgents:
   message: "Agents"
 phWorkNewAgent:
   message: "New agent"
-phWorkNotes:
-  message: "Notes"
-phWorkExport:
-  message: "Export"
 phWorkImport:
   message: "Import a session"
 phWorkCleanup:
@@ -7612,8 +7604,6 @@ phWorkUnpushed:
   message: "Not pushed"
 phWorkUncommitted:
   message: "Not committed"
-phWorkRules:
-  message: "{count, plural, one {# rule} other {# rules}}"
 phWorkModel:
   message: "Model"
 phWorkPermissions:

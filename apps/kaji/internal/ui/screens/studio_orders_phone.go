@@ -76,7 +76,7 @@ func phoneLook(cx *core.Scope, app *state.AppState, game *state.StudioState) mis
 	}
 	return missionLook{
 		small: action(false, nil), act: action(false, unsent), danger: action(true, unsent),
-		line: func(children ...core.Node) core.Node { return phone.OrderBleed(phone.Actions(cx, children...)) },
+		line: func(children ...core.Node) core.Node { return phone.OrderBleed(phone.Card(cx, "", children...)) },
 		block: func(id string, children []core.Node) core.Node {
 			return core.View{TestID: id, Style: core.Style{Gap: 6}, Children: append(children, phone.OrderBleed(phone.OrderRule(cx)))}
 		},
@@ -123,12 +123,12 @@ func phoneLook(cx *core.Scope, app *state.AppState, game *state.StudioState) mis
 	}
 }
 
-// phoneRows takes the actions among a page's nodes to its edges, the ones that follow each other as one list.
+// phoneRows puts the actions among a page's nodes in cards, the ones that follow each other in one.
 func phoneRows(cx *core.Scope, nodes []core.Node) (out []core.Node) {
 	var run []core.Node
 	flush := func() {
 		if len(run) > 0 {
-			out, run = append(out, phone.OrderBleed(phone.Actions(cx, run...))), nil
+			out, run = append(out, phone.OrderBleed(phone.Card(cx, "", run...))), nil
 		}
 	}
 	for _, n := range nodes {
@@ -275,7 +275,8 @@ type ordersPage struct {
 	complete     func() bool
 	desk         core.Node
 	form         orderForm
-	operations   func(cx *core.Scope, back func()) core.Node
+	// operations is the page of the company's operations, which Team opens.
+	operations func(cx *core.Scope, back func()) core.Node
 }
 
 func (p ordersPage) place(it protocol.BotItem) string {
@@ -289,21 +290,26 @@ func (p ordersPage) detail(it protocol.BotItem) string {
 	return p.place(it) + " · " + it.Studio.Lead
 }
 
-// page is the company's missions, with its operations as a level over the list.
+// page is the company's missions.
 func (p ordersPage) page(cx *core.Scope) core.Node {
-	operating := core.NewSignal(cx, false)
-	phone.InPage(cx, operating.Get, func() { operating.Set(false) })
-	back := phone.Back(cx, p.app)
-	return core.View{TestID: "studio-terminal", Style: phone.Fill, Children: []core.Node{
-		// The list keeps its place while the operations lie over it.
-		core.View{Style: phone.Fill, StyleFunc: func() core.Style {
-			if operating.Get() {
-				return core.Style{Display: core.DisplayNone}
-			}
-			return core.Style{}
-		}, Children: []core.Node{ordersList(cx, p, back, func() { operating.Set(true) })}},
-		core.Show{When: operating.Get, Then: func(cx *core.Scope) core.Node { return p.operations(cx, back) }},
-	}}
+	return core.View{TestID: "studio-terminal", Style: phone.Fill, Children: []core.Node{ordersList(cx, p, phone.Back(cx, p.app))}}
+}
+
+// face is the portrait of who sits on a mission's seat: 0 for its lead, whose name is on it, then its hires (tracked).
+func (p ordersPage) face(it protocol.BotItem, seat int, name string) string {
+	return seatFace(p.game, it, seat, name)
+}
+
+func seatFace(game *state.StudioState, it protocol.BotItem, seat int, name string) string {
+	id := it.StudioEmployeeID(seat)
+	if i := slices.IndexFunc(game.Staff.Get(), func(e protocol.StudioEmployee) bool { return e.ID == id && id != "" }); i >= 0 {
+		return phone.Face(game.Staff.Get()[i])
+	}
+	room := ""
+	if it.Studio != nil {
+		room = it.Studio.Room
+	}
+	return phone.LeadFace(room, name)
 }
 
 // order is the page of the current mission, with a part of it as a level.
@@ -313,13 +319,13 @@ func (p ordersPage) order(cx *core.Scope) core.Node {
 	return orderPage(cx, p, phone.Back(cx, p.app))
 }
 
-func ordersList(cx *core.Scope, p ordersPage, leave, operate func()) core.Node {
+func ordersList(cx *core.Scope, p ordersPage, leave func()) core.Node {
 	app, game := p.app, p.game
 	colors := phone.ColorsOf(cx)
 	groups := core.NewMemoFunc(cx, func() [orderGroups][]protocol.BotItem { return groupOrders(officeItems(p.items(), "")) }, func(a, b [orderGroups][]protocol.BotItem) bool { return false }).Get
 	total := func() int { return len(officeItems(p.items(), "")) }
 	unsent := func() bool { return !phone.Online(app) || game.Busy.Get() }
-	add := func() string { return locales.PhoneNewOrder(cx) }
+	add := func() string { return locales.PhWorkNewTask(cx) }
 	refreshing := core.NewSignal(cx, false)
 	// The host's answer sets the items, and one that never comes ends the spinner after the request's own limit.
 	cx.Effect(func() { app.Bots.StudioItems.Get(); cx.Untrack(func() { refreshing.Set(false) }) })
@@ -333,7 +339,7 @@ func ordersList(cx *core.Scope, p ordersPage, leave, operate func()) core.Node {
 			id := item().ID
 			r := phone.OrderRow{
 				TestID: "studio-item-" + id,
-				Avatar: phone.Avatar{Name: func() string { return item().Studio.Lead }, Badge: func() phone.Badge { return orderBadge(app, item()) }},
+				Avatar: phone.FaceAvatar{Face: func() string { return p.face(item(), 0, item().Studio.Lead) }, Badge: func() phone.Badge { return orderBadge(app, item()) }},
 				Title:  func() string { return item().Title },
 				Detail: func() string { return p.detail(item()) },
 				Place: func() string {
@@ -381,21 +387,17 @@ func ordersList(cx *core.Scope, p ordersPage, leave, operate func()) core.Node {
 		section(ordersNeedYou, locales.InboxNeedsYou), section(ordersWorking, locales.InboxWorking), section(ordersStopped, locales.StudioStopped),
 		section(ordersQueued, locales.StudioPoolWaiting), section(ordersAccepted, locales.StudioAccepted), section(ordersClosed, locales.AgentStatusClosed))
 	rows.OnRefresh, rows.Refreshing = refresh, refreshing.Get
-	centered := phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 14, Padding: core.All(32)})
 	return core.View{Style: phone.Fill, Children: []core.Node{
-		phone.PageHeader(cx, func() string { return locales.PhoneOrders(cx) }, leave, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{
-			phone.HeaderText(cx, "studio-operations", func() string { return locales.StudioOperations(cx) }, operate),
-			phone.IconButton{TestID: "studio-new-order", Icon: lucide.Plus, Label: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.newOrder},
-		}}),
+		phone.PageHeader(cx, func() string { return locales.PhWorkOrders(cx) }, leave, phone.IconButton{TestID: "studio-new-order", Icon: lucide.SquarePen, Tint: colors.Text, Label: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.newOrder}),
 		core.Show{When: func() bool { return total() > 0 }, Then: func(*core.Scope) core.Node { return rows }, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: game.Ready.Get, Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "studio-orders-empty", Style: centered, Children: []core.Node{
-					ui.Icon(lucide.ClipboardList, 40, colors.Faint),
-					phone.Label(func() string { return locales.StudioEmpty(cx) }, phone.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(280)}), colors.Muted, 0),
-					phone.Button{TestID: "studio-first-order", Text: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.newOrder},
-				}}
-			}, Else: func(*core.Scope) core.Node {
-				return core.View{Style: centered, Children: []core.Node{ui.Spinner{Size: 20, LineWidth: 2, Tint: colors.Faint}}}
+				return core.View{TestID: "studio-orders-empty", Style: phone.Fill, Children: []core.Node{phone.EmptyList(cx, lucide.ClipboardList, func() string { return locales.StudioEmpty(cx) },
+					phone.Button{TestID: "studio-first-order", Text: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.newOrder})}}
+			}, Else: func(cx *core.Scope) core.Node {
+				// Nothing loads while the computer is away.
+				return core.Show{When: func() bool { return phone.Online(app) }, Then: func(*core.Scope) core.Node {
+					return core.View{Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), Children: []core.Node{ui.Spinner{Size: 20, LineWidth: 2, Tint: colors.Faint}}}
+				}, Else: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}
 			}}
 		}},
 	}}
@@ -445,7 +447,7 @@ func orderPage(cx *core.Scope, p ordersPage, back func()) core.Node {
 		lead := mission(func(it protocol.BotItem) string { return it.Studio.Lead })
 		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14}, Children: []core.Node{
-				phone.Avatar{Name: lead, Size: 52, Badge: func() phone.Badge { return orderBadge(p.app, it()) }},
+				phone.FaceAvatar{Face: func() string { return p.face(it(), 0, lead()) }, Size: phone.AvatarStrip, Badge: func() phone.Badge { return orderBadge(p.app, it()) }},
 				core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10}, Children: []core.Node{
 						phone.Label(lead, phone.TypePerson.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
@@ -497,7 +499,7 @@ func phoneMission(cx *core.Scope, m missionParts) core.Node {
 	}
 	return core.View{Style: core.Style{Gap: 14}, Children: []core.Node{
 		core.View{Style: core.Style{Gap: 10}, Children: phoneRows(cx, said)},
-		phone.OrderBleed(phone.OrderRule(cx), phone.Actions(cx, rows...)),
+		phone.OrderBleed(phone.Card(cx, "", rows...)),
 	}}
 }
 
@@ -553,7 +555,7 @@ func phoneStopped(cx *core.Scope, app *state.AppState, game *state.StudioState, 
 }
 
 // phoneTeam lists a mission's people. The one picked shows what they were given or said, and where to find them.
-func phoneTeam(cx *core.Scope, it protocol.BotItem, names []string, picked int, pick func(int), story core.Node, tools []core.Node) core.Node {
+func phoneTeam(cx *core.Scope, game *state.StudioState, it protocol.BotItem, names []string, picked int, pick func(int), story core.Node, tools []core.Node) core.Node {
 	var rows []core.Node
 	for i, name := range names {
 		if name == "" {
@@ -571,12 +573,12 @@ func phoneTeam(cx *core.Scope, it protocol.BotItem, names []string, picked int, 
 		if agent != "" && agent == it.Studio.ActiveID && it.Status == protocol.BotItemInProgress {
 			badge = phone.Working
 		}
-		rows = append(rows, phone.OrderBleed(phone.OrderRow{TestID: fmt.Sprintf("studio-npc-%d", i), Avatar: phone.Avatar{Name: func() string { return name }, Badge: func() phone.Badge { return badge }}, Title: func() string { return name }, Detail: role, Selected: func() bool { return i == picked }, OnPress: func() { pick(i) }}))
+		rows = append(rows, phone.OrderBleed(phone.OrderRow{TestID: fmt.Sprintf("studio-npc-%d", i), Avatar: phone.FaceAvatar{Face: func() string { return seatFace(game, it, i, name) }, Badge: func() phone.Badge { return badge }}, Title: func() string { return name }, Detail: role, Selected: func() bool { return i == picked }, OnPress: func() { pick(i) }}))
 		if i == picked {
 			if story != nil {
 				rows = append(rows, core.View{Style: core.Style{Padding: core.Edges{Left: phone.TextEdge - phone.Inset, Bottom: 8}}, Children: []core.Node{story}})
 			}
-			rows = append(rows, phone.OrderBleed(phone.Actions(cx, tools...)))
+			rows = append(rows, phone.OrderBleed(phone.Card(cx, "", tools...)), core.View{Style: core.Style{Height: core.Pt(12)}})
 		}
 		rows = append(rows, phone.OrderBleed(phone.OrderRule(cx)))
 	}

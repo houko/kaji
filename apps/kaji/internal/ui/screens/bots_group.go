@@ -77,15 +77,13 @@ func extractTrailingMentionQuery(text string) (prefix string, query string, ok b
 	return text[:idx], strings.ToLower(token), true
 }
 
-func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool], confirm *core.Signal[groupConfirm]) core.Node {
-	colors := ui.ColorsOf(cx)
+// newBotGroupPage is what a page of the open group keeps while it shows.
+func newBotGroupPage(cx *core.Scope, app *state.AppState) botGroupPage {
 	draft := core.NewSignal(cx, "")
 	replyTo := core.NewSignalFunc(cx, (*protocol.BotGroupMessage)(nil), nil)
 	editName := core.NewSignal(cx, "")
 	editDesc := core.NewSignal(cx, "")
 	memDraft := core.NewSignal(cx, "")
-	fileName := core.NewSignal(cx, "")
-	fileBody := core.NewSignal(cx, "")
 	lastSyncedGroupID := ""
 	lastSyncedMem := ""
 
@@ -203,6 +201,15 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 		return n
 	}
 
+	return botGroupPage{draft: draft, replyTo: replyTo, editName: editName, editDesc: editDesc, memDraft: memDraft, members: members, active: activeAgents, needsYou: groupNeedsYouCount, mention: appendMention, send: sendGroup, update: updateGroup, toggleMember: toggleGroupMember}
+}
+
+func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[groupConfirm]) core.Node {
+	colors := ui.ColorsOf(cx)
+	page := newBotGroupPage(cx, app)
+	fileName := core.NewSignal(cx, "")
+	fileBody := core.NewSignal(cx, "")
+
 	tabBtn := func(tab state.BotGroupTab, labelFn func() string, badgeFn func() int) core.Node {
 		active := func() bool { return app.Bots.ActiveGroupTab.Get() == tab }
 		return motion.Button{
@@ -273,192 +280,172 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 		TestID: "bot-group-screen",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			motion.AlertDialog{
-				TestID: "bot-group-confirm-dialog",
-				Open:   func() bool { return confirm.Get().action != "" },
-				TitleFunc: func() string {
-					c := confirm.Get()
-					if c.action == "clear" {
-						return locales.BotsGroupClearTitle(cx)
-					}
-					return locales.BotsDeleteTitle(cx, c.name)
+			botGroupConfirmDialog(cx, app, confirm, page.replyTo),
+			core.View{
+				Style: core.Style{Padding: core.Edges{Top: 16, Bottom: 0}, Borders: core.Edges{Bottom: 1}},
+				StyleFunc: func() core.Style {
+					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
-				DescriptionFunc: func() string {
-					c := confirm.Get()
-					if c.action == "clear" {
-						return locales.BotsGroupClearDetail(cx, c.name)
-					}
-					return locales.BotsGroupDeleteDetail(cx)
-				},
-				OnOpenChange: func(open bool, _ base.Reason) {
-					if !open {
-						confirm.Set(groupConfirm{})
-					}
-				},
-				Actions: []ui.AlertAction{
-					{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirm.Set(groupConfirm{}) }},
-					{
-						TestID: "bot-group-confirm-btn",
-						TextFunc: func() string {
-							if confirm.Get().action == "clear" {
-								return locales.BotsGroupClear(cx)
-							}
-							return locales.ActionDelete(cx)
-						},
-						Role: core.AlertDestructive,
-						OnPress: func() {
-							c := confirm.GetUntracked()
-							confirm.Set(groupConfirm{})
-							switch c.action {
-							case "clear":
-								app.Bots.ClearGroup(c.groupID)
-								replyTo.Set(nil)
-							case "delete":
-								app.Bots.DeleteGroup(c.groupID)
-							}
-						},
-					},
-				},
-			},
-			// Header: the desktop's name, badges and actions over its tabs; a phone titles its page header and keeps the actions under ⋯ (botGroupPhoneMenu).
-			core.Show{
-				When: compact.Get,
-				Then: func(cx *core.Scope) core.Node {
-					return botGroupPhonePage(cx, app, botGroupPage{draft: draft, replyTo: replyTo, editName: editName, editDesc: editDesc, memDraft: memDraft, members: members, active: activeAgents, needsYou: groupNeedsYouCount, mention: appendMention, send: sendGroup, update: updateGroup, toggleMember: toggleGroupMember})
-				},
-				Else: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{Padding: core.Edges{Top: 16, Bottom: 0}, Borders: core.Edges{Bottom: 1}},
-						StyleFunc: func() core.Style {
-							return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-						},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Padding: core.Edges{Right: 24, Left: 24}, Gap: 10},
 						Children: []core.Node{
 							core.View{
-								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Padding: core.Edges{Right: 24, Left: 24}, Gap: 10},
+								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 12},
 								Children: []core.Node{
 									core.View{
-										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 12},
+										Style: core.Style{Gap: 3, FlexGrow: 1, MinWidth: core.Pt(200)},
 										Children: []core.Node{
 											core.View{
-												Style: core.Style{Gap: 3, FlexGrow: 1, MinWidth: core.Pt(200)},
+												Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
 												Children: []core.Node{
-													core.View{
-														Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
-														Children: []core.Node{
-															ui.Icon(lucide.Users, 18, colors.Accent),
-															core.Text{
-																TestID: "bot-group-header-name",
-																ContentFunc: func() string {
-																	if g := app.Bots.SelectedGroup(); g != nil {
-																		return g.Name
-																	}
-																	return ""
-																},
-																Style:     core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold},
-																StyleFunc: ui.Colored(colors.Text),
-															},
-															motion.Badge{
-																TestID: "bot-group-routing-badge",
-																TextFunc: func() string {
-																	if g := app.Bots.SelectedGroup(); g != nil {
-																		return botGroupRoutingLabel(cx, g.EffectiveRoutingMode())
-																	}
-																	return ""
-																},
-															},
-															core.Show{
-																When: func() bool {
-																	g := app.Bots.SelectedGroup()
-																	return g != nil && g.ReadOnly
-																},
-																Then: func(cx *core.Scope) core.Node {
-																	return motion.Badge{
-																		TestID:   "bot-group-readonly-badge",
-																		TextFunc: func() string { return locales.BotsGroupReadOnlyLabel(cx) },
-																		Variant:  ui.BadgeWarn,
-																	}
-																},
-															},
+													ui.Icon(lucide.Users, 18, colors.Accent),
+													core.Text{
+														TestID: "bot-group-header-name",
+														ContentFunc: func() string {
+															if g := app.Bots.SelectedGroup(); g != nil {
+																return g.Name
+															}
+															return ""
+														},
+														Style:     core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold},
+														StyleFunc: ui.Colored(colors.Text),
+													},
+													motion.Badge{
+														TestID: "bot-group-routing-badge",
+														TextFunc: func() string {
+															if g := app.Bots.SelectedGroup(); g != nil {
+																return botGroupRoutingLabel(cx, g.EffectiveRoutingMode())
+															}
+															return ""
 														},
 													},
 													core.Show{
 														When: func() bool {
 															g := app.Bots.SelectedGroup()
-															return g != nil && strings.TrimSpace(g.Description) != ""
+															return g != nil && g.ReadOnly
 														},
 														Then: func(cx *core.Scope) core.Node {
-															return core.Text{
-																ContentFunc: func() string {
-																	if g := app.Bots.SelectedGroup(); g != nil {
-																		return g.Description
-																	}
-																	return ""
-																},
-																MaxLines:  2,
-																Style:     core.Style{FontSize: 12.5},
-																StyleFunc: ui.Colored(colors.Muted),
+															return motion.Badge{
+																TestID:   "bot-group-readonly-badge",
+																TextFunc: func() string { return locales.BotsGroupReadOnlyLabel(cx) },
+																Variant:  ui.BadgeWarn,
 															}
 														},
 													},
 												},
 											},
-											core.View{
-												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
-												Children: []core.Node{
-													core.Show{
-														When: func() bool { return len(activeAgents.Get()) > 0 },
-														Then: func(cx *core.Scope) core.Node {
-															return motion.Action{
-																TestID:   "bot-group-stop-btn",
-																TextFunc: func() string { return locales.AgentStop(cx) },
-																Variant:  ui.ButtonSecondary,
-																Size:     ui.SizeSmall,
-																OnPress: func() {
-																	if g := app.Bots.SelectedGroup(); g != nil {
-																		app.Bots.StopGroup(g.ID)
-																	}
-																},
+											core.Show{
+												When: func() bool {
+													g := app.Bots.SelectedGroup()
+													return g != nil && strings.TrimSpace(g.Description) != ""
+												},
+												Then: func(cx *core.Scope) core.Node {
+													return core.Text{
+														ContentFunc: func() string {
+															if g := app.Bots.SelectedGroup(); g != nil {
+																return g.Description
 															}
+															return ""
 														},
-													},
-													motion.Action{
-														TestID:   "bot-group-edit-members-btn",
-														Icon:     lucide.Settings,
-														TextFunc: func() string { return locales.BotsGroupSettings(cx) },
-														Variant:  ui.ButtonSecondary,
-														Size:     ui.SizeSmall,
-														OnPress: func() {
-															if app.Bots.ActiveGroupTab.GetUntracked() == state.BotGroupTabSettings {
-																app.Bots.ActiveGroupTab.Set(state.BotGroupTabChat)
-															} else {
-																app.Bots.ActiveGroupTab.Set(state.BotGroupTabSettings)
-															}
-														},
-													},
-													motion.IconButton{
-														TestID:    "bot-group-clear-btn",
-														Icon:      lucide.RefreshCw,
-														LabelFunc: func() string { return locales.BotsGroupClear(cx) },
-														OnPress:   func() { askConfirm("clear") },
-													},
-													motion.IconButton{
-														TestID:    "bot-group-delete-btn",
-														Icon:      lucide.Trash,
-														LabelFunc: func() string { return locales.ActionDelete(cx) },
-														OnPress:   func() { askConfirm("delete") },
-													},
+														MaxLines:  2,
+														Style:     core.Style{FontSize: 12.5},
+														StyleFunc: ui.Colored(colors.Muted),
+													}
 												},
 											},
 										},
 									},
-									// Clean Underline Tab Bar
 									core.View{
-										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 2},
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 										Children: []core.Node{
-											tabBtn(state.BotGroupTabChat, func() string { return locales.BotsGroupTabChat(cx) }, nil),
-											tabBtn(state.BotGroupTabWork, func() string { return locales.BotsGroupTabWork(cx) }, groupNeedsYouCount),
-											tabBtn(state.BotGroupTabMemory, func() string { return locales.BotsGroupTabMemory(cx) }, nil),
-											tabBtn(state.BotGroupTabSettings, func() string { return locales.BotsGroupTabSettings(cx) }, nil),
+											core.Show{
+												When: func() bool { return len(page.active.Get()) > 0 },
+												Then: func(cx *core.Scope) core.Node {
+													return motion.Action{
+														TestID:   "bot-group-stop-btn",
+														TextFunc: func() string { return locales.AgentStop(cx) },
+														Variant:  ui.ButtonSecondary,
+														Size:     ui.SizeSmall,
+														OnPress: func() {
+															if g := app.Bots.SelectedGroup(); g != nil {
+																app.Bots.StopGroup(g.ID)
+															}
+														},
+													}
+												},
+											},
+											motion.Action{
+												TestID:   "bot-group-edit-members-btn",
+												Icon:     lucide.Settings,
+												TextFunc: func() string { return locales.BotsGroupSettings(cx) },
+												Variant:  ui.ButtonSecondary,
+												Size:     ui.SizeSmall,
+												OnPress: func() {
+													if app.Bots.ActiveGroupTab.GetUntracked() == state.BotGroupTabSettings {
+														app.Bots.ActiveGroupTab.Set(state.BotGroupTabChat)
+													} else {
+														app.Bots.ActiveGroupTab.Set(state.BotGroupTabSettings)
+													}
+												},
+											},
+											motion.IconButton{
+												TestID:    "bot-group-clear-btn",
+												Icon:      lucide.RefreshCw,
+												LabelFunc: func() string { return locales.BotsGroupClear(cx) },
+												OnPress:   func() { askConfirm("clear") },
+											},
+											motion.IconButton{
+												TestID:    "bot-group-delete-btn",
+												Icon:      lucide.Trash,
+												LabelFunc: func() string { return locales.ActionDelete(cx) },
+												OnPress:   func() { askConfirm("delete") },
+											},
+										},
+									},
+								},
+							},
+							// Clean Underline Tab Bar
+							core.View{
+								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 2},
+								Children: []core.Node{
+									tabBtn(state.BotGroupTabChat, func() string { return locales.BotsGroupTabChat(cx) }, nil),
+									tabBtn(state.BotGroupTabWork, func() string { return locales.BotsGroupTabWork(cx) }, page.needsYou),
+									tabBtn(state.BotGroupTabMemory, func() string { return locales.BotsGroupTabMemory(cx) }, nil),
+									tabBtn(state.BotGroupTabSettings, func() string { return locales.BotsGroupTabSettings(cx) }, nil),
+								},
+							},
+						},
+					},
+				},
+			},
+
+			// Tab Content
+			core.Show{
+				When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabChat },
+				Then: func(cx *core.Scope) core.Node {
+					return botGroupChatTab(cx, app, page.draft, page.replyTo, page.members, page.active, page.mention, page.send)
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return core.Scroll{
+						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Gap: 20, Padding: core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}},
+								Children: []core.Node{
+									core.Show{
+										When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabWork },
+										Then: func(cx *core.Scope) core.Node { return botGroupWorkTab(cx, app) },
+										Else: func(cx *core.Scope) core.Node {
+											return core.Show{
+												When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabMemory },
+												Then: func(cx *core.Scope) core.Node {
+													return botGroupMemoryTab(cx, app, page.memDraft, fileName, fileBody)
+												},
+												Else: func(cx *core.Scope) core.Node {
+													return botGroupSettingsTab(cx, app, page.editName, page.editDesc, page.members, page.update, page.toggleMember)
+												},
+											}
 										},
 									},
 								},
@@ -467,43 +454,56 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 					}
 				},
 			},
+		},
+	}
+}
 
-			// Tab Content; a phone's is part of botGroupPhonePage.
-			core.Show{When: func() bool { return !compact.Get() }, Then: func(*core.Scope) core.Node {
-				return core.Show{
-					When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabChat },
-					Then: func(cx *core.Scope) core.Node {
-						return botGroupChatTab(cx, app, draft, replyTo, members, activeAgents, appendMention, sendGroup)
-					},
-					Else: func(cx *core.Scope) core.Node {
-						return core.Scroll{
-							Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-							Children: []core.Node{
-								core.View{
-									Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Gap: 20, Padding: core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}},
-									Children: []core.Node{
-										core.Show{
-											When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabWork },
-											Then: func(cx *core.Scope) core.Node { return botGroupWorkTab(cx, app) },
-											Else: func(cx *core.Scope) core.Node {
-												return core.Show{
-													When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabMemory },
-													Then: func(cx *core.Scope) core.Node {
-														return botGroupMemoryTab(cx, app, memDraft, fileName, fileBody)
-													},
-													Else: func(cx *core.Scope) core.Node {
-														return botGroupSettingsTab(cx, app, editName, editDesc, members, updateGroup, toggleGroupMember)
-													},
-												}
-											},
-										},
-									},
-								},
-							},
-						}
-					},
-				}
-			}},
+func botGroupConfirmDialog(cx *core.Scope, app *state.AppState, confirm *core.Signal[groupConfirm], replyTo *core.Signal[*protocol.BotGroupMessage]) core.Node {
+	return motion.AlertDialog{
+		TestID: "bot-group-confirm-dialog",
+		Open:   func() bool { return confirm.Get().action != "" },
+		TitleFunc: func() string {
+			c := confirm.Get()
+			if c.action == "clear" {
+				return locales.BotsGroupClearTitle(cx)
+			}
+			return locales.BotsDeleteTitle(cx, c.name)
+		},
+		DescriptionFunc: func() string {
+			c := confirm.Get()
+			if c.action == "clear" {
+				return locales.BotsGroupClearDetail(cx, c.name)
+			}
+			return locales.BotsGroupDeleteDetail(cx)
+		},
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				confirm.Set(groupConfirm{})
+			}
+		},
+		Actions: []ui.AlertAction{
+			{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirm.Set(groupConfirm{}) }},
+			{
+				TestID: "bot-group-confirm-btn",
+				TextFunc: func() string {
+					if confirm.Get().action == "clear" {
+						return locales.BotsGroupClear(cx)
+					}
+					return locales.ActionDelete(cx)
+				},
+				Role: core.AlertDestructive,
+				OnPress: func() {
+					c := confirm.GetUntracked()
+					confirm.Set(groupConfirm{})
+					switch c.action {
+					case "clear":
+						app.Bots.ClearGroup(c.groupID)
+						replyTo.Set(nil)
+					case "delete":
+						app.Bots.DeleteGroup(c.groupID)
+					}
+				},
+			},
 		},
 	}
 }

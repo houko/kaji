@@ -7474,10 +7474,6 @@ phWorkFindIn:
   message: "検索"
 phWorkLater:
   message: "あとで"
-phWorkCurrent:
-  message: "作業中"
-phWorkProject:
-  message: "プロジェクト"
 phWorkBranch:
   message: "ブランチ"
 phWorkContext:
@@ -7510,10 +7506,6 @@ phWorkAgents:
   message: "エージェント"
 phWorkNewAgent:
   message: "新しいエージェント"
-phWorkNotes:
-  message: "メモ"
-phWorkExport:
-  message: "書き出す"
 phWorkImport:
   message: "セッションを読み込む"
 phWorkCleanup:
@@ -7538,8 +7530,6 @@ phWorkUnpushed:
   message: "未プッシュ"
 phWorkUncommitted:
   message: "未コミット"
-phWorkRules:
-  message: "ルール {count, plural, other {#}} 件"
 phWorkModel:
   message: "モデル"
 phWorkPermissions:

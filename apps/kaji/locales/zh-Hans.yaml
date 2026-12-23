@@ -7474,10 +7474,6 @@ phWorkFindIn:
   message: "查找"
 phWorkLater:
   message: "稍后"
-phWorkCurrent:
-  message: "当前工作"
-phWorkProject:
-  message: "项目"
 phWorkBranch:
   message: "分支"
 phWorkContext:
@@ -7510,10 +7506,6 @@ phWorkAgents:
   message: "代理"
 phWorkNewAgent:
   message: "新代理"
-phWorkNotes:
-  message: "备注"
-phWorkExport:
-  message: "导出"
 phWorkImport:
   message: "导入会话"
 phWorkCleanup:
@@ -7538,8 +7530,6 @@ phWorkUnpushed:
   message: "未推送"
 phWorkUncommitted:
   message: "未提交"
-phWorkRules:
-  message: "{count, plural, other {#}} 条规则"
 phWorkModel:
   message: "模型"
 phWorkPermissions:

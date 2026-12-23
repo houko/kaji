@@ -2168,7 +2168,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 				case "team":
 					detail = []core.Node{look.line(team...), look.line(tools...)}
 					if terminal {
-						detail = []core.Node{phoneTeam(cx, it, names, idx, selected.Set, story, tools)}
+						detail = []core.Node{phoneTeam(cx, game, it, names, idx, selected.Set, story, tools)}
 					}
 				case "handoffs":
 					detail = handoffs

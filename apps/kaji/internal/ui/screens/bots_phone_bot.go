@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -13,19 +12,18 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // botPhonePage is an open bot under its page header: the tabs and the one that shows.
-func botPhonePage(cx *core.Scope, app *state.AppState, confirms botsConfirms) core.Node {
+func botPhonePage(cx *core.Scope, app *state.AppState, bot func() protocol.Bot, confirms botsConfirms) core.Node {
 	tab := func(t state.BotTab, page func(*core.Scope) core.Node) core.Node {
 		return core.Show{When: func() bool { return app.Bots.ActiveTab.Get() == t }, Then: page}
 	}
 	return core.View{Style: phone.Fill, Children: []core.Node{
-		botPhoneTabs(cx, app),
-		tab(state.BotTabHome, func(cx *core.Scope) core.Node { return botPhoneHome(cx, app, confirms) }),
+		botPhoneTabs(cx, app, bot),
+		tab(state.BotTabHome, func(cx *core.Scope) core.Node { return botPhoneHome(cx, app, bot, confirms) }),
 		tab(state.BotTabItems, func(cx *core.Scope) core.Node { return botPhoneItems(cx, app) }),
 		tab(state.BotTabMemory, func(cx *core.Scope) core.Node { return botPhoneMemory(cx, app) }),
 		tab(state.BotTabAccess, func(cx *core.Scope) core.Node { return botPhoneAccess(cx, app) }),
@@ -34,28 +32,18 @@ func botPhonePage(cx *core.Scope, app *state.AppState, confirms botsConfirms) co
 }
 
 // botPhoneHome is a bot's conversation over the field that writes to it. What waits for an answer comes last, next to the field.
-func botPhoneHome(cx *core.Scope, app *state.AppState, confirms botsConfirms) core.Node {
+func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.Bot, confirms botsConfirms) core.Node {
 	draft := core.NewSignal(cx, "")
-	selected := func() protocol.Bot {
-		if b := app.Bots.SelectedBot(); b != nil {
-			return *b
-		}
-		return protocol.Bot{}
-	}
-	cx.Effect(func() {
-		app.Bots.SelectedBotID.Get()
-		cx.Untrack(func() { confirms.newChat.Set(false) })
-	})
 	messages := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if confirms.newChat.Get() {
 			return nil
 		}
-		return botHomeMessages(app)
+		return botMessages(app, selected())
 	}, nil)
 	agent := func() *protocol.AgentSnapshot { return app.Bots.BotHomeAgent(selected()) }
-	permissions := core.NewMemoFunc(cx, func() []protocol.AgentPermissionRequest {
+	requests := core.NewMemoFunc(cx, func() []state.ControlRequest {
 		if ag := agent(); ag != nil {
-			return ag.PendingPermissions
+			return agentRequests(app, *ag)
 		}
 		return nil
 	}, nil)
@@ -67,24 +55,25 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, confirms botsConfirms) co
 	end := &core.Ref{}
 	cx.Effect(func() {
 		busy := botAgentBusy(agent())
-		if len(messages.Get())+len(permissions.Get())+len(needsYou.Get()) > 0 || busy {
+		if len(messages.Get())+len(requests.Get())+len(needsYou.Get()) > 0 || busy {
 			cx.Post(func() { end.ScrollToEnd(false) })
 		}
 	})
 	off := func() bool { return !phone.Online(app) || strings.TrimSpace(draft.Get()) == "" }
 	send := func() {
-		b := app.Bots.SelectedBot()
 		text := strings.TrimSpace(draft.GetUntracked())
-		if b == nil || text == "" || core.Untracked(cx, off) {
+		if text == "" || core.Untracked(cx, off) {
 			return
 		}
-		app.Bots.ChatWithOptions(b.ID, text, confirms.newChat.GetUntracked())
+		app.Bots.ChatWithOptions(core.Untracked(cx, selected).ID, text, confirms.newChat.GetUntracked())
 		confirms.newChat.Set(false)
 		draft.Set("")
 	}
 
 	list := phone.Column("bot-home-tab",
-		botIntro(cx, app, selected),
+		core.Show{When: func() bool { return strings.TrimSpace(selected().Purpose) != "" }, Then: func(cx *core.Scope) core.Node {
+			return phone.Pad(0, phone.Label(func() string { return strings.TrimSpace(selected().Purpose) }, phone.TypeBody.Merge(core.Style{Padding: core.Edges{Top: 6, Bottom: 4}}), phone.ColorsOf(cx).Muted, 4))
+		}},
 		core.Show{When: func() bool { return len(app.Bots.Suggestions.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "bot-suggestions-section", Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return locales.BotsLookAroundTitle(cx) }, nil),
@@ -99,14 +88,11 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, confirms botsConfirms) co
 				core.View{Children: []core.Node{core.Each(workers.Get, func(a protocol.AgentSnapshot) string { return a.ID }, func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
 					return phone.Lined(cx, phone.Row{
 						TestID: "bot-worker-row-" + item().ID,
-						Avatar: botAvatar(cx, app, selected, 0, func() phone.Badge { return agentBadge(item()) }),
+						Avatar: botAvatar(app, selected, 0, func() phone.Badge { return agentBadge(item()) }),
 						Title:  func() string { return item().Title },
 						Detail: func() string { return botAgentStatusLabel(cx, item().Status) },
 						OnPress: func() {
-							if ag := item(); ag.WorkspaceID != "" {
-								app.SelectWorkspace(ag.WorkspaceID)
-								app.SelectedAgentID.Set(ag.ID)
-							}
+							app.OpenAgent(item().ID)
 						},
 					})
 				})}},
@@ -119,7 +105,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, confirms botsConfirms) co
 				}),
 			}}
 		}},
-		core.Show{When: func() bool { return botAgentBusy(agent()) && len(permissions.Get()) == 0 && !confirms.newChat.Get() }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return botAgentBusy(agent()) && len(requests.Get()) == 0 && !confirms.newChat.Get() }, Then: func(cx *core.Scope) core.Node {
 			return botWorkingLine(cx, func() string { return locales.BotsGroupThinking(cx) }, "bot-home-stop-btn", func() { app.Bots.StopAgent(core.Untracked(cx, selected).HomeAgentID) }, phone.Inset)
 		}},
 		core.Show{When: func() bool { return len(needsYou.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -130,10 +116,8 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, confirms botsConfirms) co
 				})}},
 			}}
 		}},
-		core.Show{When: func() bool { return len(permissions.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "bot-home-permissions", Children: []core.Node{core.Each(permissions.Get, func(p protocol.AgentPermissionRequest) string { return p.ID }, func(cx *core.Scope, item func() protocol.AgentPermissionRequest, _ func() int) core.Node {
-				return botPhonePermission(cx, app, "bot-home-perm-", func() string { return selected().HomeAgentID }, item, phone.Inset)
-			})}}
+		core.Show{When: func() bool { return len(requests.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "bot-home-permissions", Style: core.Style{Gap: 10, Padding: core.Edges{Top: 14, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{agentCards(app, "bot-home-perm", requests.Get)}}
 		}},
 	)
 	list.Ref = end
@@ -158,37 +142,30 @@ func agentBadge(ag protocol.AgentSnapshot) phone.Badge {
 	return phone.NoBadge
 }
 
-// botIntro says who the bot is over its conversation: what it is for, its handle, agent and model.
-func botIntro(cx *core.Scope, app *state.AppState, bot func() protocol.Bot) core.Node {
-	colors := phone.ColorsOf(cx)
-	return core.View{Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 10, Right: phone.Inset, Bottom: 8, Left: phone.Inset}}, Children: []core.Node{
-		botAvatar(cx, app, bot, 52, func() phone.Badge { return botBadge(app, bot()) }),
-		core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), JustifyContent: core.JustifyCenter, Gap: 2}, Children: []core.Node{
-			core.Show{When: func() bool { return strings.TrimSpace(bot().Purpose) != "" }, Then: func(cx *core.Scope) core.Node {
-				return phone.Label(func() string { return strings.TrimSpace(bot().Purpose) }, phone.TypeBody, colors.Text, 4)
-			}},
-			phone.Label(func() string {
-				b := bot()
-				agent := b.Provider
-				if p := app.ProviderByID(b.Provider); p != nil && p.Label != "" {
-					agent = p.Label
-				}
-				parts := []string{"@" + b.Handle}
-				for _, s := range []string{agent, b.Model} {
-					if s != "" {
-						parts = append(parts, s)
-					}
-				}
-				if b.IsPrimary {
-					parts = append(parts, locales.BotsPrimaryBadge(cx))
-				}
-				if b.Paused {
-					parts = append(parts, locales.BotsPausedBadge(cx))
-				}
-				return strings.Join(parts, " · ")
-			}, phone.TypeMeta, colors.Faint, 2),
-		}},
-	}}
+// agentRequests are what agent ag asks, as the request cards take them (tracked).
+func agentRequests(app *state.AppState, ag protocol.AgentSnapshot) []state.ControlRequest {
+	host := app.ActiveHostID.Get()
+	var out []state.ControlRequest
+	for _, p := range ag.PendingPermissions {
+		key := "permission:" + p.ID
+		out = append(out, state.ControlRequest{Key: key, Kind: state.ControlPermission, Since: p.CreatedAt, Card: state.SlotCard{Origin: host, Key: key, Kind: state.SlotPermission, Agent: ag, Permission: p, Since: p.CreatedAt}})
+	}
+	for _, q := range ag.PendingQuestions {
+		key, kind := "question:"+q.ID, state.ControlQuestion
+		if q.Kind == state.QuestionKindPlan {
+			kind = state.ControlPlan
+		}
+		out = append(out, state.ControlRequest{Key: key, Kind: kind, Since: q.CreatedAt, Card: state.SlotCard{Origin: host, Key: key, Kind: state.SlotQuestion, Agent: ag, Question: q, Since: q.CreatedAt}})
+	}
+	return out
+}
+
+// agentCards answers requests in place, as a conversation does.
+func agentCards(app *state.AppState, id string, requests func() []state.ControlRequest) core.Node {
+	return core.Each(requests, func(r state.ControlRequest) string { return r.Key }, func(cx *core.Scope, r func() state.ControlRequest, _ func() int) core.Node {
+		req := core.Untracked(cx, r)
+		return phone.RequestCard{App: app, Request: req, Place: phone.InThread, TestID: id, OnOpen: func() { app.OpenAgent(req.Card.Agent.ID) }}
+	})
 }
 
 // botSuggestion is something Look Around proposes, taken or dismissed in place.
@@ -229,13 +206,13 @@ func botPhoneMessage(cx *core.Scope, item func() protocol.TimelineItem) core.Nod
 // phoneBubble is the owner's own message.
 func phoneBubble(cx *core.Scope, text func() string) core.Node {
 	colors := phone.ColorsOf(cx)
-	return core.View{Style: core.Style{AlignSelf: core.AlignEnd, MaxWidth: core.Pct(85), Padding: core.Symmetric(8, 12), CornerRadius: 12}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{
-		core.Text{ContentFunc: text, Style: phone.TypeBody, StyleFunc: ui.Colored(colors.Text), Selectable: core.SelectableOn},
+	return core.View{Style: core.Style{AlignSelf: core.AlignEnd, MaxWidth: core.Pt(300), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(9, 14), BorderCurve: core.BorderCurveContinuous, CornerRadii: core.Corners{TopLeft: 20, TopRight: 20, BottomLeft: 20, BottomRight: 6}}, StyleFunc: ui.Filled(colors.Mine), Children: []core.Node{
+		core.Text{ContentFunc: text, Style: phone.TypeBubble, StyleFunc: ui.Colored(colors.OnMine), Selectable: core.SelectableOn},
 	}}
 }
 
 func phoneMarkdown(text func() string) core.Node {
-	return ui.TextView{MarkdownFunc: text, Selectable: true, Styles: textview.Styles{textview.PartRoot: phone.TypeBody}}
+	return ui.TextView{MarkdownFunc: text, Selectable: true, Styles: textview.Styles{textview.PartRoot: phone.TypeReading}}
 }
 
 func phoneToolLine(cx *core.Scope, item func() protocol.TimelineItem) core.Node {
@@ -258,36 +235,6 @@ func botWorkingLine(cx *core.Scope, text func() string, stopID string, stop func
 		ui.Spinner{Size: 14, LineWidth: 2, Tint: colors.Up},
 		phone.Label(text, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Muted, 1),
 		phone.DangerAction(cx, stopID, func() string { return locales.AgentStop(cx) }, nil, stop),
-	}}
-}
-
-// botPhonePermission is a request of a bot's agent with its whole command. Allow always asks once more, since it answers every later request too.
-func botPhonePermission(cx *core.Scope, app *state.AppState, prefix string, agentID func() string, item func() protocol.AgentPermissionRequest, inset core.Points) core.Node {
-	colors := phone.ColorsOf(cx)
-	id := item().ID
-	always := core.NewSignal(cx, false)
-	off := func() bool { return !phone.Online(app) }
-	answer := func(d protocol.PermissionDecision) { app.ResolvePermission(core.Untracked(cx, agentID), id, d) }
-	return core.View{TestID: prefix + id, Style: core.Style{Gap: 9, Padding: core.Edges{Top: 12, Right: phone.Inset, Bottom: 4, Left: inset}}, Children: []core.Node{
-		phone.Label(func() string { return item().ToolName }, phone.TypeName, colors.Text, 2),
-		core.Show{When: func() bool { return strings.TrimSpace(item().Command) != "" }, Then: func(cx *core.Scope) core.Node {
-			return phone.MonoBox(cx, prefix+"command-"+id, func() string { return strings.TrimSpace(item().Command) })
-		}, Else: func(cx *core.Scope) core.Node {
-			return phone.Label(func() string { return strings.TrimSpace(item().Description) }, phone.TypeBody, colors.Muted, 0)
-		}},
-		phone.Buttons(
-			phone.Button{TestID: prefix + "deny-" + id, Grow: true, Text: func() string { return locales.PermissionDeny(cx) }, Disabled: off, OnPress: func() { app.DenyPermission(core.Untracked(cx, agentID), id, "") }},
-			phone.Button{TestID: prefix + "allow-" + id, Kind: phone.Primary, Grow: true, Text: func() string { return locales.PermissionAllowOnce(cx) }, Disabled: off, OnPress: func() { answer(protocol.PermissionAllowOnce) }},
-		),
-		phone.Button{TestID: prefix + "always-" + id, Kind: phone.Plain, Text: func() string { return locales.PermissionAllowAlways(cx) }, Disabled: off, OnPress: func() { always.Set(true) }},
-		motion.AlertDialog{Open: always.Get, TitleFunc: func() string { return item().ToolName }, OnOpenChange: func(open bool, _ base.Reason) {
-			if !open {
-				always.Set(false)
-			}
-		}, Actions: []ui.AlertAction{
-			{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { always.Set(false) }},
-			{TestID: prefix + "always-confirm-" + id, TextFunc: func() string { return locales.PermissionAllowAlways(cx) }, OnPress: func() { always.Set(false); answer(protocol.PermissionAllowAlways) }},
-		}},
 	}}
 }
 
@@ -424,7 +371,7 @@ func botItemRow(cx *core.Scope, app *state.AppState, item func() protocol.BotIte
 	}
 	row := phone.Row{
 		TestID: prefix + id,
-		Avatar: botAvatar(cx, app, func() protocol.Bot { return botNamed(app, item().BotID) }, 0, func() phone.Badge { return botItemBadge(item().Status) }),
+		Avatar: botAvatar(app, func() protocol.Bot { return botNamed(app, item().BotID) }, 0, func() phone.Badge { return botItemBadge(item().Status) }),
 		Title:  func() string { return item().Title },
 		Place:  func() string { return "#" + strconv.Itoa(item().Number) },
 		Detail: func() string {
@@ -585,7 +532,7 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return strings.TrimRight(locales.BotsHandOffSelect(cx), ".") }, nil),
 				core.View{Children: []core.Node{core.Each(others.Get, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
-					return core.Group{phone.ActionRow{TestID: prefix + "handoff-" + id + "-" + b().Handle, Icon: theme.ProviderIcon(cx, b().Provider, app.ProviderExtends(b().Provider)), Text: func() string { return b().Name }, Value: func() string { return "@" + b().Handle }, Disabled: offline, OnPress: act(func() { app.Bots.ReassignItem(id, "bot", b().ID, "") })}, phone.Hairline(cx, 50)}
+					return core.Group{phone.ActionRow{TestID: prefix + "handoff-" + id + "-" + b().Handle, Leading: botAvatar(app, b, phone.AvatarQueue, nil), Text: func() string { return b().Name }, Value: func() string { return "@" + b().Handle }, Disabled: offline, OnPress: act(func() { app.Bots.ReassignItem(id, "bot", b().ID, "") })}, phone.Hairline(cx, 50)}
 				})}},
 			}}
 		}},
