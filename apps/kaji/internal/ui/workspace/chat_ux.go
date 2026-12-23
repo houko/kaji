@@ -262,6 +262,26 @@ func openReplyLink(cx *core.Scope, app *state.AppState, url string) {
 	}
 }
 
+// hostImageData reads a picture of folder cwd from the host for done, which gets nil when that fails.
+func hostImageData(cx *core.Scope, app *state.AppState, cwd, rel string, done func([]byte)) {
+	cl := app.Client()
+	if cl == nil {
+		done(nil)
+		return
+	}
+	// The download is the image view's: unmounting it cancels the transfer and drops the result.
+	parent := cx.Context()
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+		defer cancel()
+		b, err := cl.DownloadFile(ctx, cwd, rel)
+		if err != nil {
+			b = nil
+		}
+		cx.Post(func() { done(b) })
+	}()
+}
+
 // replyImage shows an image a reply refers to: a URL the platform loads, or a workspace file read through the daemon (Paseo assistant-image/file-acquisition.ts).
 func replyImage(cx *core.Scope, app *state.AppState, img textview.Image) core.Node {
 	root := ""
@@ -276,22 +296,14 @@ func replyImage(cx *core.Scope, app *state.AppState, img textview.Image) core.No
 	}
 	data := core.NewSignalFunc(cx, []byte(nil), nil)
 	failed := core.NewSignal(cx, false)
-	if cl := app.Client(); cl != nil && ws != nil && rel != "" {
-		cwd := ws.Cwd
-		// The download is the image view's: unmounting it cancels the transfer and drops the result.
-		parent := cx.Context()
-		go func() {
-			ctx, cancel := context.WithTimeout(parent, 15*time.Second)
-			defer cancel()
-			b, err := cl.DownloadFile(ctx, cwd, rel)
-			cx.Post(func() {
-				if err != nil || len(b) == 0 {
-					failed.Set(true)
-					return
-				}
-				data.Set(b)
-			})
-		}()
+	if ws != nil && rel != "" {
+		hostImageData(cx, app, ws.Cwd, rel, func(b []byte) {
+			if len(b) == 0 {
+				failed.Set(true)
+				return
+			}
+			data.Set(b)
+		})
 	} else {
 		failed.Set(true)
 	}

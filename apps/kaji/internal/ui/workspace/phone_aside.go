@@ -89,7 +89,9 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 		}
 		return nil
 	}
-	recovered := func() []protocol.QueuedMessage { return app.Chat.Recovered(app.ActiveHostID.Get() + "/agent:" + owner()) }
+	recovered := func() []protocol.QueuedMessage {
+		return app.Chat.Recovered(app.ActiveHostID.Get() + "/agent:" + owner())
+	}
 	return core.Group{
 		core.Show{When: func() bool { return owner() != "" && len(recovered()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return threadLine{TestID: "queue-recovered", Icon: lucide.Undo2, Tint: t.colors.Muted, Text: func() string {

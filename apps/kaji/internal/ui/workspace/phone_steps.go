@@ -229,7 +229,7 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step) cor
 	words := []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 10}, Children: []core.Node{
 			phone.Label(title, phone.TypeLabel.Merge(phoneFill), colors.Text, lines),
-			diffCounts(cx, "", phone.TypeMono.Merge(core.Style{LineHeight: 22}), func() int { n, _ := delta(); return n }, func() int { _, n := delta(); return n }),
+			phoneCounts(cx, "", phone.TypeMono.Merge(core.Style{LineHeight: 22}), func() int { n, _ := delta(); return n }, func() int { _, n := delta(); return n }),
 		}},
 		core.Show{When: func() bool { text, _ := stepDetail(step()); return text != "" }, Then: func(*core.Scope) core.Node {
 			style := phone.TypeMeta

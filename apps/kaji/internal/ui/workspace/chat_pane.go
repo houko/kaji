@@ -112,8 +112,6 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		ag := app.SelectedAgent()
 		return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
 	}
-	// Composer prompt recall (Up/Down from an empty composer through the prompts already sent).
-	var recall chatview.Recall
 	composerFocused := core.NewSignal(cx, false)
 	editor := &core.Ref{}
 	// The composer takes the keyboard back when the attention slot hands it over.
@@ -153,18 +151,6 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			}
 		})
 	})
-	cx.Effect(func() {
-		app.SelectedAgentID.Get()
-		recall.Reset()
-	})
-	recallKey := func(up bool) {
-		text, ok := recall.Key(up, app.ComposerDraft.GetUntracked(), func() []string {
-			return chatview.SentMessages(timeline.GetUntracked())
-		})
-		if ok {
-			app.ComposerDraft.Set(text)
-		}
-	}
 	placeholder := func() string {
 		if app.Slot.DeniesOnSend() {
 			return locales.AttentionDenyPlaceholder(cx)
@@ -195,14 +181,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 				Children: []core.Node{
 					queueRecovery(cx, app, app.SelectedAgentID.Get),
 					chatRecipient(cx, app, app.SelectedAgentID.Get, "main"),
-					core.Show{
-						When: func() bool { return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) },
-						Then: func(cx *core.Scope) core.Node {
-							cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(true) })
-							cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(false) })
-							return core.View{}
-						},
-					},
+					promptRecall(cx, app, timeline.GetUntracked, composerFocused.Get),
 					core.Show{
 						When: composerFocused.Get,
 						Then: func(cx *core.Scope) core.Node {
@@ -261,6 +240,29 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 					},
 				},
 			}),
+		},
+	}
+}
+
+// promptRecall has Up and Down go through the prompts already sent from an empty composer while it holds the focus.
+func promptRecall(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow, focused func() bool) core.Node {
+	var recall chatview.Recall
+	cx.Effect(func() {
+		app.SelectedAgentID.Get()
+		recall.Reset()
+	})
+	key := func(up bool) {
+		text, ok := recall.Key(up, app.ComposerDraft.GetUntracked(), func() []string { return chatview.SentMessages(timeline()) })
+		if ok {
+			app.ComposerDraft.Set(text)
+		}
+	}
+	return core.Show{
+		When: func() bool { return focused() && recall.Active(app.ComposerDraft.Get()) },
+		Then: func(cx *core.Scope) core.Node {
+			cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() { key(true) })
+			cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways}, func() { key(false) })
+			return core.View{}
 		},
 	}
 }
@@ -856,7 +858,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			composerConfigMenu(cx, app),
+			composerConfigMenu(cx, app, nil),
 		},
 	}
 }

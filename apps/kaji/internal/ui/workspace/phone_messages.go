@@ -97,7 +97,9 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 					t.rules(cx),
 					core.Each(t.entries.Get, func(e chatview.PhoneEntry) string {
 						return app.ActiveHostID.Get() + "/" + t.agentID() + "/" + e.Key
-					}, func(cx *core.Scope, item func() chatview.PhoneEntry, _ func() int) core.Node { return t.entry(cx, item) }),
+					}, func(cx *core.Scope, item func() chatview.PhoneEntry, _ func() int) core.Node {
+						return t.entry(cx, item)
+					}),
 					t.empty(cx),
 					t.asks(cx),
 					t.delivery(cx),
@@ -212,7 +214,9 @@ func (t *phoneThread) syncStatus(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { s := status(); return s == state.TimelineUpdating || s == state.TimelineSyncFailed }, Then: func(cx *core.Scope) core.Node {
 		return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter}, Children: []core.Node{
 			core.View{TestID: "timeline-sync-status", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(0, 14), CornerRadius: phone.Target / 2},
-				StyleFunc: func() core.Style { return core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()} }, Children: []core.Node{
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()}
+				}, Children: []core.Node{
 					core.Show{When: failed, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.CircleAlert, 18, colors.Danger) }, Else: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }},
 					phone.Label(func() string {
 						if failed() {
@@ -436,8 +440,8 @@ func phoneText(cx *core.Scope, app *state.AppState, text func() string, streamin
 		OnLinkPress: func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
 		RenderImage: func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 		Extensions:  []textview.Extension{redactedExtension}, RenderCustom: redactedChip,
-		StyleOf:             phoneTextStyle(colors),
-		CodeBlockActions:    []textview.CodeAction{{ID: textview.CopyAction, Label: locales.ActionCopy(cx)}},
+		StyleOf:              phoneTextStyle(colors),
+		CodeBlockActions:     []textview.CodeAction{{ID: textview.CopyAction, Label: locales.ActionCopy(cx)}},
 		NoCodeBlockScrollbar: true,
 		RenderCodeBlockAction: func(cx *core.Scope, a textview.CodeBlockAction) core.Node {
 			return core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.IconOf(func() *core.SVG {

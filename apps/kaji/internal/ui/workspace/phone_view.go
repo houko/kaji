@@ -62,7 +62,7 @@ type phoneThread struct {
 	// Each is about one message: its actions, and what they open.
 	menu, selecting, rewinding, forking, ruling, details threadSheet
 	// steps is the turn whose steps the sheet lists, and beside whether the sheet of what goes on beside the turn is open.
-	steps              *core.Signal[int64]
+	steps             *core.Signal[int64]
 	stepsOpen, asides *core.Signal[bool]
 	// request is what the workspace asks, and requestBox where it stands in the transcript. offset and height are the transcript's.
 	request        *core.Ref
@@ -175,8 +175,8 @@ func (t *phoneThread) header(cx *core.Scope) core.Node {
 	}}
 }
 
-// diffCounts are lines added and removed, each in its color and left out when there are none.
-func diffCounts(cx *core.Scope, id string, style core.Style, added, removed func() int) core.Node {
+// phoneCounts are lines added and removed, each in its color and left out when there are none.
+func phoneCounts(cx *core.Scope, id string, style core.Style, added, removed func() int) core.Node {
 	colors := phone.ColorsOf(cx)
 	count := func(sign string, n func() int, tint func() core.Color) core.Node {
 		return core.Show{When: func() bool { return n() > 0 }, Then: func(*core.Scope) core.Node {
@@ -207,7 +207,7 @@ func (t *phoneThread) diffButton(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return added()+removed() > 0 }, Then: func(cx *core.Scope) core.Node {
 		return base.Button{TestID: "thread-diff", LabelFunc: func() string { return locales.PhThreadViewChanges(cx) + ", " + countsLabel(added(), removed()) }, OnPress: func(core.PressEvent) { app.OpenPane(state.PaneDiff) },
 			Style: core.Style{MinWidth: core.Pt(phone.Target), Height: core.Pt(phone.Target), Padding: core.Symmetric(0, 10), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: phonePressed(cx),
-			Children: []core.Node{diffCounts(cx, "", phone.TypeMonoName.Merge(core.Style{FontVariant: core.FontTabularNums}), added, removed)}}
+			Children: []core.Node{phoneCounts(cx, "", phone.TypeMonoName.Merge(core.Style{FontVariant: core.FontTabularNums}), added, removed)}}
 	}}
 }
 
