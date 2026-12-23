@@ -105,13 +105,14 @@ func pruneVersions(ctx context.Context, home string) {
 	}
 }
 
-func NewDaemonLifecycleCmds() []*cobra.Command {
+// NewDaemonLifecycleCmds returns the commands that manage the daemon process. bundledCLI finds the CLI of the running desktop app that uses a home.
+func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cobra.Command {
 	return []*cobra.Command{
 		newDaemonStartCmd(),
 		newDaemonStopCmd(),
 		newDaemonRestartCmd(),
 		newDaemonReloadCmd(),
-		newDaemonSwapCmd(),
+		newDaemonSwapCmd(bundledCLI),
 		newDaemonUpgradeCmd(),
 		newDaemonLogsCmd(),
 		newDaemonDiagnosticsCmd(),
@@ -184,11 +185,13 @@ func NewDaemonStatusCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cli := cliBuild()
 			out := map[string]any{"endpoint": cmdutil.ResolveWSURL(), "cli": cli}
+			var local control.Instance
 			if cmdutil.FlagHost == "" {
 				inst, running, err := control.Find(cmdutil.FlagHome)
 				if err != nil {
 					return err
 				}
+				local = inst
 				out["process"] = map[string]any{"running": running, "pid": inst.PID, "healthy": inst.Healthy, "desktopManaged": inst.DesktopManaged, "serviceManaged": inst.ServiceManaged}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -203,7 +206,14 @@ func NewDaemonStatusCmd() *cobra.Command {
 					rpcErr = err
 				} else {
 					out["rpc"] = st
-					out["buildMismatch"] = cli.differs(daemonBuild(st))
+					mismatch := cli.Differs(DaemonBuild(st))
+					out["buildMismatch"] = mismatch
+					// $KAJI_HOST may name another daemon than the one of this home.
+					if mismatch && st["serverId"] == local.ServerID {
+						if binary := pinnedBinary(cmdutil.FlagHome, local); binary != "" {
+							out["pinnedBinary"] = binary
+						}
+					}
 				}
 			}
 			if rpcErr != nil {
@@ -226,12 +236,19 @@ func NewDaemonStatusCmd() *cobra.Command {
 				}
 				fmt.Printf("Endpoint: %s\n", out["endpoint"])
 				if st, ok := out["rpc"].(map[string]any); ok {
-					fmt.Printf("RPC:      online · %s · serverId=%v · agents=%v · terminals=%v · uptime=%vs\n", daemonBuild(st), st["serverId"], st["agents"], st["terminals"], st["uptimeSec"])
+					fmt.Printf("RPC:      online · %s · serverId=%v · agents=%v · terminals=%v · uptime=%vs\n", DaemonBuild(st), st["serverId"], st["agents"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
 				}
 				if out["buildMismatch"] == true {
 					fmt.Println("Warning:  this CLI and the daemon are different builds")
+				}
+				if binary, ok := out["pinnedBinary"]; ok {
+					hint := ""
+					if runtime.GOOS == "darwin" {
+						hint = " (`kaji daemon swap --bundled` returns to the desktop app's own)"
+					}
+					fmt.Printf("Pinned:   %s%s\n", binary, hint)
 				}
 			})
 			if rpcErr != nil {

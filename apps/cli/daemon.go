@@ -90,6 +90,6 @@ func newDaemonCmd() *cobra.Command {
 
 	cmd.AddCommand(runCmd, daemoncmd.NewDaemonStatusCmd(), pairCmd, setPassCmd, daemoncmd.NewDaemonDisconnectCmd())
 	cmd.AddCommand(daemoncmd.NewDaemonAccessCmds()...)
-	cmd.AddCommand(daemoncmd.NewDaemonLifecycleCmds()...)
+	cmd.AddCommand(daemoncmd.NewDaemonLifecycleCmds(bundledCLI)...)
 	return cmd
 }

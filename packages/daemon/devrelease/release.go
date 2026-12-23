@@ -15,10 +15,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"go.yaml.in/yaml/v3"
 )
 
 type Store struct {
@@ -38,6 +41,8 @@ type Manifest struct {
 	// MinProtocol is the oldest wire protocol version the release speaks; releases without it speak only Protocol.
 	MinProtocol    int `json:"MinProtocol,omitempty"`
 	StudioRevision int `json:"StudioRevision,omitempty"`
+	// Version is the build's version; empty in packages that carry only their revision.
+	Version string `json:"Version,omitempty"`
 }
 
 func Hash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -206,7 +211,7 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 			return "", errors.New("expected a Kaji repository")
 		}
 	}
-	m := Manifest{Component: ComponentFull, Revision: rev, Source: "github.com/yldm-ai/kaji", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, MinProtocol: protocol.MinProtocolVersion, StudioRevision: protocol.StudioProtocolRevision, Channel: "development"}
+	m := newManifest(ctx, repo, rev, ComponentFull)
 	// Match the physical working directory seen by Go even when the Kaji home is behind a symlink (including /var on macOS).
 	src, err = filepath.EvalSymlinks(src)
 	if err != nil {
@@ -265,16 +270,7 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 	if err != nil || !strings.HasPrefix(string(data), "module github.com/yldm-ai/kaji/apps/cli\n") {
 		return "", errors.New("expected a Kaji repository")
 	}
-	m := Manifest{
-		Component:      ComponentServer,
-		Revision:       rev,
-		Source:         "github.com/yldm-ai/kaji",
-		Platform:       runtime.GOOS + "/" + runtime.GOARCH,
-		Protocol:       protocol.ProtocolVersion,
-		MinProtocol:    protocol.MinProtocolVersion,
-		StudioRevision: protocol.StudioProtocolRevision,
-		Channel:        "development",
-	}
+	m := newManifest(ctx, repo, rev, ComponentServer)
 	src, err = filepath.EvalSymlinks(src)
 	if err != nil {
 		return "", err
@@ -295,7 +291,74 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 	return l.Publish(out, m)
 }
 
-func Version(m Manifest) string { return "0.1.0-dev." + m.Revision }
+// newManifest describes a build of rev. The desktop app and the daemon are numbered alike, because the app compares its version with that of a selected daemon.
+func newManifest(ctx context.Context, repo, rev, component string) Manifest {
+	return Manifest{
+		Version:        localVersion(ctx, repo, rev),
+		Component:      component,
+		Revision:       rev,
+		Source:         "github.com/yldm-ai/kaji",
+		Platform:       runtime.GOOS + "/" + runtime.GOARCH,
+		Protocol:       protocol.ProtocolVersion,
+		MinProtocol:    protocol.MinProtocolVersion,
+		StudioRevision: protocol.StudioProtocolRevision,
+		Channel:        "development",
+	}
+}
+
+func Version(m Manifest) string {
+	if m.Version != "" {
+		return m.Version
+	}
+	return "0.1.0-dev." + m.Revision
+}
+
+// localVersion numbers a build of rev after the newest release it contains, as .github/scripts/dev-version.sh does for make, so the app does not take it for an older daemon than its own. It is empty when the checkout does not tell.
+func localVersion(ctx context.Context, repo, rev string) string {
+	project, err := runIn(ctx, repo, nil, "git", "show", rev+":apps/kaji/nsgo.yaml")
+	if err != nil {
+		return ""
+	}
+	var p struct{ Version string }
+	if yaml.Unmarshal([]byte(project), &p) != nil || p.Version == "" {
+		return ""
+	}
+	described, err := runIn(ctx, repo, nil, "git", "describe", "--tags", "--long", "--match", "v[0-9]*.[0-9]*.[0-9]*.[0-9]*", "--exclude", "*-*", rev)
+	if err != nil {
+		commits, err := runIn(ctx, repo, nil, "git", "rev-list", "--count", rev)
+		if err != nil {
+			return ""
+		}
+		return p.Version + "-dev." + commits
+	}
+	parts := strings.Split(described, "-")
+	if len(parts) != 3 {
+		return ""
+	}
+	next, raised := numbers(strings.TrimPrefix(parts[0], "v")), numbers(p.Version)
+	if len(next) != 4 || len(raised) != 4 {
+		return ""
+	}
+	next[3]++
+	// A version raised by hand in nsgo.yaml is the next release.
+	if slices.Compare(raised, next) > 0 {
+		next = raised
+	}
+	return fmt.Sprintf("%d.%d.%d.%d-dev.%s", next[0], next[1], next[2], next[3], parts[1])
+}
+
+// numbers reads the parts of a dotted version, or nothing if one is not a number.
+func numbers(version string) []int {
+	var out []int
+	for part := range strings.SplitSeq(version, ".") {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return nil
+		}
+		out = append(out, n)
+	}
+	return out
+}
 
 func (l Store) Publish(out string, m Manifest) (string, error) {
 	lock, err := l.PublicationLock()
