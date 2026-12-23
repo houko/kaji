@@ -244,7 +244,11 @@ func NewDaemonStatusCmd() *cobra.Command {
 					fmt.Println("Warning:  this CLI and the daemon are different builds")
 				}
 				if binary, ok := out["pinnedBinary"]; ok {
-					fmt.Printf("Pinned:   %s (`kaji daemon swap --bundled` returns to the desktop app's own)\n", binary)
+					hint := ""
+					if runtime.GOOS == "darwin" {
+						hint = " (`kaji daemon swap --bundled` returns to the desktop app's own)"
+					}
+					fmt.Printf("Pinned:   %s%s\n", binary, hint)
 				}
 			})
 			if rpcErr != nil {

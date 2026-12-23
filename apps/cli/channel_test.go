@@ -28,10 +28,14 @@ func TestAppHome(t *testing.T) {
 		{name: "shared home", apps: []uicmd.App{main, local}, home: "/default"},
 		{name: "shared home by channel", channel: "dev", apps: []uicmd.App{main, local}, err: "share a home"},
 	} {
-		home, err := appHome(tc.apps, tc.channel, "/default")
+		home, err := appHome(tc.apps, tc.channel, "/default", false)
 		if home != tc.home || (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
 			t.Errorf("%s: home %q, error %v", tc.name, home, err)
 		}
+	}
+	// The bundled CLI differs between apps that share a home.
+	if home, err := appHome([]uicmd.App{main, local}, "dev", "/default", true); err != nil || home != "/default" {
+		t.Errorf("shared home for the bundled CLI: home %q, error %v", home, err)
 	}
 }
 
@@ -63,24 +67,35 @@ func TestChannelFlag(t *testing.T) {
 	if err := checkChannel(root, true); err != nil {
 		t.Errorf("--app: %v", err)
 	}
+	swap, _, err := root.Find([]string{"daemon", "swap"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := swap.ParseFlags([]string{"--bundled", "--channel=dev"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.PersistentPreRunE(swap, nil); err != nil {
+		t.Errorf("daemon swap --bundled: %v", err)
+	}
 }
 
 func TestAppCLI(t *testing.T) {
-	main := uicmd.App{CLI: "/main/kaji-cli"}
-	studio := uicmd.App{Home: "/studio/", CLI: "/studio/kaji-cli"}
-	local := uicmd.App{CLI: "/local/kaji-cli"}
+	main := uicmd.App{Channel: "release", CLI: "/main/kaji-cli"}
+	studio := uicmd.App{Home: "/studio/", Channel: "dev", CLI: "/studio/kaji-cli"}
+	local := uicmd.App{Channel: "dev", CLI: "/local/kaji-cli"}
 	for _, tc := range []struct {
-		name, home string
-		apps       []uicmd.App
-		cli, err   string
+		name, channel, home string
+		apps                []uicmd.App
+		cli, err            string
 	}{
 		{name: "default home", home: "/default", apps: []uicmd.App{main, studio}, cli: "/main/kaji-cli"},
 		{name: "own home", home: "/studio", apps: []uicmd.App{main, studio}, cli: "/studio/kaji-cli"},
 		{name: "not running", home: "/other", apps: []uicmd.App{main, studio}, err: "--app"},
 		{name: "same app twice", home: "/default", apps: []uicmd.App{main, main}, cli: "/main/kaji-cli"},
 		{name: "shared home", home: "/default", apps: []uicmd.App{main, local}, err: "/local/kaji-cli"},
+		{name: "shared home by channel", channel: "dev", home: "/default", apps: []uicmd.App{main, local}, cli: "/local/kaji-cli"},
 	} {
-		cli, err := appCLI(tc.apps, tc.home, "/default")
+		cli, err := appCLI(tc.apps, tc.channel, tc.home, "/default")
 		if cli != tc.cli || (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
 			t.Errorf("%s: CLI %q, error %v", tc.name, cli, err)
 		}
