@@ -80,3 +80,12 @@ func TestGitServiceStatusDiffCommitsWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAutoBranchNamesDoNotCollide(t *testing.T) {
+	for _, title := range []string{"Lead", "A long task title that does not fit into a directory name"} {
+		a, b := AutoBranchName(title), AutoBranchName(title)
+		if a == b || defaultWorktreeDir("/repo", a) == defaultWorktreeDir("/repo", b) {
+			t.Errorf("two tasks named %q share a branch or directory: %s and %s", title, a, b)
+		}
+	}
+}
