@@ -199,7 +199,7 @@ func botGroupPhoneTurn(cx *core.Scope, app *state.AppState, item func() protocol
 	id := item().ID
 	from := func() protocol.Bot { return botNamed(app, item().Labels["kaji.bot_id"]) }
 	text := func() string { t, _ := latestTurnStream(app, id); return t }
-	asks := func() []state.ControlRequest { return agentRequests(app, item()) }
+	asks := agentRequest(cx, app, func() []state.ControlRequest { return agentRequests(app, item()) })
 	tools := func() []protocol.TimelineItem { _, t := latestTurnStream(app, id); return t }
 	return core.View{TestID: "bot-group-live-" + id, Children: []core.Node{
 		botGroupLine(cx, "", botAvatar(app, from, phone.AvatarThread, func() phone.Badge { return agentBadge(item()) }), func() string { name, _ := botLabelForAgent(app, item()); return name }, nil,
@@ -209,7 +209,7 @@ func botGroupPhoneTurn(cx *core.Scope, app *state.AppState, item func() protocol
 			core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node { return phoneMarkdown(text) }},
 		),
 		core.Show{When: func() bool { return len(asks()) > 0 }, Then: func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{Gap: 10, Padding: core.Edges{Top: 10, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{agentCards(app, "bot-group-perm", asks)}}
+			return core.View{Style: core.Style{Gap: 10, Padding: core.Edges{Top: 10, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{agentCard(app, "bot-group-perm", asks)}}
 		}},
 		botWorkingLine(cx, func() string { return locales.BotsGroupThinking(cx) }, "bot-group-live-stop-"+id, func() { app.Bots.StopAgent(id) }, phone.TextEdge),
 	}}

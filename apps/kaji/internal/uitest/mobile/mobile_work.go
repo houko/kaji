@@ -64,7 +64,8 @@ func MobileWork(t *testing.T) {
 	app.Type("id:home-dispatch-input", "Plan the calendar")
 	app.WaitFor("id:compose-to-staff-"+ken.ID, 5*time.Second)
 	app.Press("id:compose-to-staff-" + ken.ID)
-	app.WaitFor("id:home-dispatch-send >> text:Give to Ken", 3*time.Second)
+	// Ken has no bot to lead with, so his department gets the order.
+	app.WaitFor("id:home-dispatch-send >> text:Give to 1F · Interactive demos", 3*time.Second)
 	if got := app.Find("id:home-dispatch-input").Text; got != "Plan the calendar" {
 		t.Fatalf("the text after another recipient: %q", got)
 	}

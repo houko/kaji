@@ -1013,6 +1013,9 @@ func (h *HomeState) SetProvider(id string) {
 	h.Config.Set(h.app.NewAgentConfig(id))
 }
 
+// ConfigChosen reports whether the user picked the new agent's settings, so that they no longer follow the host's defaults.
+func (h *HomeState) ConfigChosen() bool { return h.configChosen }
+
 // SetModel picks the new agent's model.
 func (h *HomeState) SetModel(id string) {
 	h.configChosen = true

@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -41,12 +42,12 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		return botMessages(app, selected())
 	}, nil)
 	agent := func() *protocol.AgentSnapshot { return app.Bots.BotHomeAgent(selected()) }
-	requests := core.NewMemoFunc(cx, func() []state.ControlRequest {
+	request := agentRequest(cx, app, func() []state.ControlRequest {
 		if ag := agent(); ag != nil {
 			return agentRequests(app, *ag)
 		}
 		return nil
-	}, nil)
+	})
 	workers := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot { return app.Bots.BotWorkers(selected().ID) }, nil)
 	needsYou := core.NewMemoFunc(cx, func() []protocol.BotItem { return botItemsIn(app.Bots.Items.Get(), protocol.BotItemNeedsYou) }, nil)
 	sheet := newBotItemSheet(cx)
@@ -55,7 +56,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 	end := &core.Ref{}
 	cx.Effect(func() {
 		busy := botAgentBusy(agent())
-		if len(messages.Get())+len(requests.Get())+len(needsYou.Get()) > 0 || busy {
+		if len(messages.Get())+len(request())+len(needsYou.Get()) > 0 || busy {
 			cx.Post(func() { end.ScrollToEnd(false) })
 		}
 	})
@@ -105,7 +106,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 				}),
 			}}
 		}},
-		core.Show{When: func() bool { return botAgentBusy(agent()) && len(requests.Get()) == 0 && !confirms.newChat.Get() }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return botAgentBusy(agent()) && len(request()) == 0 && !confirms.newChat.Get() }, Then: func(cx *core.Scope) core.Node {
 			return botWorkingLine(cx, func() string { return locales.BotsGroupThinking(cx) }, "bot-home-stop-btn", func() { app.Bots.StopAgent(core.Untracked(cx, selected).HomeAgentID) }, phone.Inset)
 		}},
 		core.Show{When: func() bool { return len(needsYou.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -116,8 +117,8 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 				})}},
 			}}
 		}},
-		core.Show{When: func() bool { return len(requests.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "bot-home-permissions", Style: core.Style{Gap: 10, Padding: core.Edges{Top: 14, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{agentCards(app, "bot-home-perm", requests.Get)}}
+		core.Show{When: func() bool { return len(request()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "bot-home-permissions", Style: core.Style{Gap: 10, Padding: core.Edges{Top: 14, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{agentCard(app, "bot-home-perm", request)}}
 		}},
 	)
 	list.Ref = end
@@ -160,9 +161,27 @@ func agentRequests(app *state.AppState, ag protocol.AgentSnapshot) []state.Contr
 	return out
 }
 
-// agentCards answers requests in place, as a conversation does.
-func agentCards(app *state.AppState, id string, requests func() []state.ControlRequest) core.Node {
-	return core.Each(requests, func(r state.ControlRequest) string { return r.Key }, func(cx *core.Scope, r func() state.ControlRequest, _ func() int) core.Node {
+// agentRequest is the one of requests that shows, none when nothing is asked: the oldest, which stays after its answer while its outcome shows. The next one then comes up as a new card, which ignores the taps meant for the last.
+func agentRequest(cx *core.Scope, app *state.AppState, requests func() []state.ControlRequest) func() []state.ControlRequest {
+	var shown []state.ControlRequest
+	return core.NewMemoFunc(cx, func() []state.ControlRequest {
+		all := requests()
+		if len(shown) > 0 {
+			if _, held := app.Control.Held(shown[0].Key); held {
+				return shown
+			}
+		}
+		shown = nil
+		if len(all) > 0 {
+			shown = []state.ControlRequest{slices.MinFunc(all, func(a, b state.ControlRequest) int { return a.Since.Compare(b.Since) })}
+		}
+		return shown
+	}, nil).Get
+}
+
+// agentCard answers request, which is agentRequest's, in place, as a conversation does.
+func agentCard(app *state.AppState, id string, request func() []state.ControlRequest) core.Node {
+	return core.Each(request, func(r state.ControlRequest) string { return r.Key }, func(cx *core.Scope, r func() state.ControlRequest, _ func() int) core.Node {
 		req := core.Untracked(cx, r)
 		return phone.RequestCard{App: app, Request: req, Place: phone.InThread, TestID: id, OnOpen: func() { app.OpenAgent(req.Card.Agent.ID) }}
 	})
