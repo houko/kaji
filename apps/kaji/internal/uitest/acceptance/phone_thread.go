@@ -129,6 +129,8 @@ func AcceptPhoneThread(t *testing.T) {
 	app.Press("id:request-allow")
 	app.WaitForGone("id:request-allow", 5*time.Second)
 	agentIdle(ctx, t, cl.GetAgent, ws.Agent.ID)
+	// The outcome stands in the dock's place for as long as it is held, and a target's clock only moves when told.
+	app.Advance(2 * state.AnswerHold)
 
 	// The changes: a comment on the first changed line, then the button that sends it to the agent.
 	app.Press("id:thread-diff")
@@ -139,12 +141,22 @@ func AcceptPhoneThread(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("phone-thread/06-changes")
+	// A line's number opens a comment under it, and so does the menu.
+	app.Press("id:diff-viewer >> text:/^3$/")
+	app.WaitFor("id:diff-comment-input", 3*time.Second)
+	app.Settle()
+	app.Screenshot("phone-thread/06-line-tapped")
+	app.Press("id:diff-comment-cancel")
+	app.WaitForGone("id:diff-comment-input", 3*time.Second)
 	app.Press("id:diff-more")
 	app.WaitFor("id:btn-diff-add-comment", 3*time.Second)
 	app.Press("id:btn-diff-add-comment")
 	app.WaitFor("id:diff-comment-input", 3*time.Second)
 	app.Type("id:diff-comment-input", "Say what is localised")
+	app.Settle()
+	app.Screenshot("phone-thread/06-writing")
 	app.Press("id:diff-comment-save")
+	app.WaitForGone("id:diff-comment-input", 5*time.Second)
 	app.WaitFor("id:btn-send-review", 5*time.Second)
 	app.Settle()
 	app.Screenshot("phone-thread/07-comment")
