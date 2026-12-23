@@ -686,7 +686,8 @@ func (w *workCompose) chips(cx *core.Scope) core.Node {
 		}
 	}
 	return core.Show{When: func() bool { return w.to.Get().Key != workAll }, Then: func(cx *core.Scope) core.Node {
-		return core.Scroll{TestID: "compose-chips", Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, phone.Inset)}, Children: []core.Node{
+		// The options stay at the end while the others scroll.
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 12}, FlexShrink: core.NoShrink}, Children: []core.Node{core.Scroll{TestID: "compose-chips", Horizontal: true, HideIndicator: true, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: phone.Inset, Right: 8}}, Children: []core.Node{
 			chip("home-project", func() string { return locales.HomeProject(cx) + ", " + project() }, func() { w.projects.Set(true) },
 				core.Show{When: func() bool { return w.project() != "" }, Then: func(cx *core.Scope) core.Node { return workProjectTile(cx, w.project, project) }, Else: func(*core.Scope) core.Node { return ui.Icon(lucide.Folder, 17, unless(missing)) }},
 				phone.Label(project, small, unless(missing), 1)),
@@ -703,8 +704,7 @@ func (w *workCompose) chips(cx *core.Scope) core.Node {
 					return chip("compose-check", label, func() { w.checking.Set(true) }, ui.Icon(icon, 16, unless(unchecked)), phone.Label(label, small, unless(unchecked), 1))
 				}}
 			}},
-			chip("compose-options", func() string { return locales.PhWorkOptions(cx) }, func() { w.options.Set(true) }, ui.Icon(lucide.SlidersHorizontal, 17, colors.Text)),
-		}}}}
+		}}}}, chip("compose-options", func() string { return locales.PhWorkOptions(cx) }, func() { w.options.Set(true) }, ui.Icon(lucide.SlidersHorizontal, 17, colors.Text))}}
 	}}
 }
 
