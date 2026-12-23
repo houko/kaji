@@ -864,18 +864,24 @@ func NewAttachCmd() *cobra.Command {
 				dcancel()
 				return err
 			}
-			fmt.Printf("Fetching history for agent %s...\n(Press Ctrl+C to detach)\n\n", ag.ID)
+			// With --json stdout carries one timeline row per line, as in logs --follow.
+			jsonMode := cmdutil.OutputFormat() == cmdutil.FormatJSON
+			notice := os.Stdout
+			if jsonMode {
+				notice = os.Stderr
+			}
+			fmt.Fprintf(notice, "Fetching history for agent %s...\n(Press Ctrl+C to detach)\n\n", ag.ID)
 			rows, err := fetchAllTimeline(dctx, cl, ag.ID)
 			dcancel()
-			tw := newTimelineWriter(os.Stdout, "", false, true)
+			tw := newTimelineWriter(os.Stdout, "", jsonMode, true)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Warning: failed to fetch existing timeline: %v\n", err)
 			} else {
 				tw.writeHistory(rows)
 			}
-			fmt.Printf("\nAttached to agent %s.\n", ag.ID)
+			fmt.Fprintf(notice, "\nAttached to agent %s.\n", ag.ID)
 			err = followAgent(ctx, watch, ag.ID, tw.handle, tw.closeChain)
-			fmt.Println("\nDetaching from agent...")
+			fmt.Fprintln(notice, "\nDetaching from agent...")
 			return err
 		},
 	}

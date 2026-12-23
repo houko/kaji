@@ -83,7 +83,7 @@ func newDaemonCmd() *cobra.Command {
 			if err := mgr.SetPassword(args[0]); err != nil {
 				return err
 			}
-			fmt.Println("Daemon password updated.")
+			cmdutil.PrintDone("password_updated", "", "Daemon password updated.")
 			return nil
 		},
 	}

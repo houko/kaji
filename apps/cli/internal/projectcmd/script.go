@@ -91,7 +91,7 @@ func NewScriptCmd() *cobra.Command {
 			if err := cl.StopScript(ctx, wsID, args[0]); err != nil {
 				return err
 			}
-			fmt.Printf("Stopped script %s\n", args[0])
+			cmdutil.PrintDone("stopped", args[0], "Stopped script "+args[0])
 			return nil
 		},
 	}

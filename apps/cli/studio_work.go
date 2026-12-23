@@ -119,6 +119,9 @@ func newStudioAssignCmd() *cobra.Command {
 			if !slices.Contains(studioRooms, o.Room) {
 				return fmt.Errorf("unknown room %q (use %s)", o.Room, strings.Join(studioRooms, ", "))
 			}
+			if o.Delivery && o.Room != "product" {
+				return errors.New("--delivery needs --room product")
+			}
 			return cmdutil.WithClient(90*time.Second, func(ctx context.Context, cl *client.Client) error {
 				var err error
 				if o.ContinueFrom != "" {
@@ -160,6 +163,20 @@ func newStudioAssignCmd() *cobra.Command {
 					o.Parallelism = min(op.Profile.SwarmParallel, o.Seats)
 				}
 				if recruit != "" {
+					if o.Swarm {
+						// The daemon refuses another provider too, but only after the new lead has been hired.
+						hired := provider
+						if hired == "" {
+							cfg, err := cl.GetDaemonConfig(ctx)
+							if err != nil {
+								return err
+							}
+							hired = cfg.DefaultProvider
+						}
+						if hired != "antigravity" {
+							return errors.New("--agy-swarm needs an Antigravity lead; hire one with --provider antigravity")
+						}
+					}
 					// The same starter the Studio screen hires: it asks for permission and does nothing on its own.
 					off := false
 					b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: recruit, Purpose: o.Room, Provider: provider, Model: model, PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})

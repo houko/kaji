@@ -83,7 +83,7 @@ func NewCheckoutCmd() *cobra.Command {
 				if err := cl.MergeFromBase(ctx, protocol.MergeFromBaseRequest{Cwd: cwd, BaseRef: fromBase, RequireCleanTarget: &clean}); err != nil {
 					return describeCheckoutError(err)
 				}
-				fmt.Println("Merged base branch")
+				cmdutil.PrintDone("merged", "", "Merged base branch")
 				return nil
 			})
 		},
@@ -101,7 +101,7 @@ func NewCheckoutCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				fmt.Println(b)
+				cmdutil.PrintOutput(map[string]any{"action": "renamed", "branch": b}, func() { fmt.Println(b) })
 				return nil
 			})
 		},
@@ -170,7 +170,7 @@ func NewCheckoutCmd() *cobra.Command {
 				if err := cl.MergePRWithMethod(ctx, cwd, n, method); err != nil {
 					return err
 				}
-				fmt.Println("Merged pull request")
+				cmdutil.PrintDone("merged", "", "Merged pull request")
 				return nil
 			})
 		},

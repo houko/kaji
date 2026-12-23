@@ -216,8 +216,15 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 
 // DeleteGroup stops and archives member group agents, deletes the group and its transcript.
 func (s *Service) DeleteGroup(id string) error {
+	g, ok, err := s.deps.Store.GetBotGroup(id)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("bot group %q not found", id)
+	}
 	s.bumpGroupRunGen(id)
-	if g, ok, err := s.deps.Store.GetBotGroup(id); err == nil && ok && s.deps.Agents != nil {
+	if s.deps.Agents != nil {
 		for _, agID := range g.MemberAgents {
 			if agID != "" {
 				_ = s.deps.Agents.Abort(agID)
@@ -541,6 +548,11 @@ func (s *Service) ContinueWithBot(ctx context.Context, req protocol.BotGroupCont
 }
 
 func (s *Service) ListGroupMessages(groupID string, limit int) ([]protocol.BotGroupMessage, error) {
+	if _, ok, err := s.deps.Store.GetBotGroup(groupID); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, fmt.Errorf("bot group %q not found", groupID)
+	}
 	return s.deps.Store.ListBotGroupMessages(groupID, limit)
 }
 

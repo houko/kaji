@@ -148,7 +148,7 @@ func NewDaemonAccessCmds() []*cobra.Command {
 				if err := cl.RevokeInvitation(ctx, args[0]); err != nil {
 					return err
 				}
-				fmt.Printf("Revoked invitation %s\n", args[0])
+				cmdutil.PrintDone("revoked", args[0], "Revoked invitation "+args[0])
 				return nil
 			})
 		},
@@ -185,7 +185,7 @@ func NewDaemonAccessCmds() []*cobra.Command {
 				if err := cl.RevokePrincipal(ctx, args[0]); err != nil {
 					return err
 				}
-				fmt.Printf("Revoked device %s\n", args[0])
+				cmdutil.PrintDone("revoked", args[0], "Revoked device "+args[0])
 				return nil
 			})
 		},

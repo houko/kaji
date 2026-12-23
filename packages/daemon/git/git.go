@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -503,9 +504,13 @@ func sanitizeSlug(input string) string {
 	return s
 }
 
-// AutoBranchName derives a clean kaji/<slug> branch name from a task title or prompt.
+// AutoBranchName derives a clean kaji/<slug> branch name from a task title or prompt. Tasks with the same title get different names, and the name is short enough that sanitizeSlug keeps its random end when it names the worktree directory.
 func AutoBranchName(prompt string) string {
-	return "kaji/" + sanitizeSlug(prompt) + "-" + strconv.FormatInt(time.Now().Unix()%10000, 10)
+	slug := sanitizeSlug(prompt)
+	if len(slug) > 26 {
+		slug = strings.TrimRight(slug[:26], "-")
+	}
+	return "kaji/" + slug + "-" + uuid.NewString()[:8]
 }
 
 func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.PullRequestInfo {
@@ -569,7 +574,9 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 	return pr
 }
 
-// CreatePR opens a GitHub pull request via gh CLI.
+var githubPRURL = regexp.MustCompile(`https?://\S+/pull/(\d+)`)
+
+// CreatePR opens a GitHub pull request via gh CLI. A pull request that cannot be read back right away is described from the URL gh printed.
 func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, draft bool) (*protocol.PullRequestInfo, error) {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return nil, errors.New("gh CLI not found on PATH")
@@ -587,7 +594,15 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	if err != nil {
 		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(string(out)))
 	}
-	return s.lookupGitHubPR(ctx, cwd), nil
+	if pr := s.lookupGitHubPR(ctx, cwd); pr != nil {
+		return pr, nil
+	}
+	m := githubPRURL.FindStringSubmatch(string(out))
+	if m == nil {
+		return nil, errors.New("gh reported a created pull request but returned no URL")
+	}
+	n, _ := strconv.Atoi(m[1])
+	return &protocol.PullRequestInfo{Number: n, Title: title, Body: body, State: "open", URL: m[0], BaseBranch: base, Draft: draft}, nil
 }
 
 // MergePR squash-merges a pull request via gh CLI.

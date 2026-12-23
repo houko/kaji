@@ -456,7 +456,10 @@ func (d *Daemon) workspaceSetupStatus(workspaceID string) (protocol.WorkspaceSet
 	if err != nil {
 		return resp, err
 	}
-	if found && ws.SetupBlocked {
+	if !found {
+		return resp, fmt.Errorf("workspace %q not found", workspaceID)
+	}
+	if ws.SetupBlocked {
 		blocked := d.blockedSetupSnapshot(ws)
 		resp.Snapshot = &blocked
 	}

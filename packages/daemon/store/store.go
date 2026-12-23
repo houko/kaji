@@ -924,6 +924,6 @@ func (s *Store) ListPlugins() ([]protocol.PluginManifest, error) {
 func (s *Store) DeletePlugin(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM plugins WHERE id = ?`, id)
-	return err
+	res, err := s.db.Exec(`DELETE FROM plugins WHERE id = ?`, id)
+	return deleted(res, err, "plugin", id)
 }

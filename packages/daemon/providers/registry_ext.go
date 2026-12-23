@@ -43,6 +43,9 @@ func (r *Registry) Refresh(ctx context.Context, providerID string) (protocol.Pro
 
 // ListCommands returns a provider's native slash commands and skills for cwd, de-duplicated and sorted.
 func (r *Registry) ListCommands(ctx context.Context, providerID, cwd string) ([]protocol.SlashCommand, error) {
+	if _, ok := r.Get(providerID); !ok {
+		return nil, fmt.Errorf("unknown provider %q", providerID)
+	}
 	pp, ok := r.profile(providerID)
 	if !ok {
 		return nil, nil
