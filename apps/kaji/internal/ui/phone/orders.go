@@ -230,3 +230,20 @@ func OrderPress(cx *core.Scope, id string, label func() string, style core.Style
 		return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(cx, -2)}
 	}, Children: children}
 }
+
+// MenuRow is the face of a menu that opens from a whole row, which looks like an ActionRow that pushes.
+type MenuRow struct {
+	TestID      string
+	Icon        Icon
+	Text, Value func() string
+}
+
+func (m MenuRow) Render(cx *core.Scope) core.Node {
+	colors := ColorsOf(cx)
+	return core.View{TestID: m.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(8, Inset), FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+		core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{ui.IconOf(m.Icon, 21, colors.Muted)}},
+		Label(m.Text, TypeLabel.Merge(core.Style{FlexShrink: core.NoShrink, MaxWidth: core.Pct(60)}), colors.Text, 1),
+		Label(m.Value, TypeBody.Merge(Grow).Merge(core.Style{TextAlign: core.TextAlignEnd}), colors.Faint, 1),
+		Push(cx),
+	}}
+}

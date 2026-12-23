@@ -4,6 +4,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // StripItem is someone to write to: a person, a provider or a group.
@@ -41,7 +42,7 @@ func (s Strip) Render(cx *core.Scope) core.Node {
 				case i.Icon != nil:
 					face = core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{ui.IconOf(i.Icon, size*52/100, colors.Text)}}
 				default:
-					face = TileAvatar{Size: size, Tint: func() core.Color { return ProviderTint(item().Provider) }, Provider: func() string { return item().Provider }, Extends: func() string { return item().Extends }}
+					face = TileAvatar{Size: size, Tint: func() core.Color { return theme.ProviderFill(item().Provider, item().Extends) }, Provider: func() string { return item().Provider }, Extends: func() string { return item().Extends }}
 				}
 				round := size/2 + 5
 				if item().Face == "" && item().Icon == nil {

@@ -82,22 +82,11 @@ type TileAvatar struct {
 	Project func() string
 	// Provider and Extends name the agent's provider and the one it is built on.
 	Provider, Extends func() string
-	// Tint replaces the project's color, for a provider that stands for itself (ProviderTint).
+	// Tint replaces the project's color, for a provider that stands for itself (theme.ProviderFill).
 	Tint   func() core.Color
 	Size   core.Points
 	Badge  func() Badge
 	Behind func() core.Color
-}
-
-// noProject is a tile without a project.
-const noProject = core.Color(0xFF4A4F57)
-
-// ProviderTint is a provider's own color, in a list of whom to write to.
-func ProviderTint(provider string) core.Color {
-	if provider == "claude" {
-		return core.RGB(0xC96A4A)
-	}
-	return noProject
 }
 
 func (a TileAvatar) Render(cx *core.Scope) core.Node {
@@ -113,7 +102,7 @@ func (a TileAvatar) Render(cx *core.Scope) core.Node {
 		return theme.ProviderMonoSVG(a.Provider(), extends)
 	}
 	return avatar(cx, size, a.Badge, a.Behind, core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(Rounded(size * 28 / 100)), StyleFunc: func() core.Style {
-		fill := noProject
+		fill := theme.ProviderNeutral
 		if a.Tint != nil {
 			fill = a.Tint()
 		} else if project := a.Project(); project != "" {

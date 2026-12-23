@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -186,7 +187,7 @@ func (w *workCompose) avatar(cx *core.Scope, t workTo) core.Node {
 	case i.Icon != nil:
 		return phone.Avatar{Size: phone.AvatarTeam, Name: func() string { return "" }, Logo: i.Icon}
 	}
-	return phone.TileAvatar{Size: phone.AvatarTeam, Tint: func() core.Color { return phone.ProviderTint(i.Provider) }, Provider: func() string { return i.Provider }, Extends: func() string { return i.Extends }}
+	return phone.TileAvatar{Size: phone.AvatarTeam, Tint: func() core.Color { return theme.ProviderFill(i.Provider, i.Extends) }, Provider: func() string { return i.Provider }, Extends: func() string { return i.Extends }}
 }
 
 // workRow is a person or a group in a list: 64 high, an avatar, a name and what there is to say about them.

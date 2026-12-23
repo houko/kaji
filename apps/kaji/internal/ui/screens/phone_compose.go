@@ -108,6 +108,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 		open, target := sh.ComposeOpen.Get(), sh.ComposeTo.Get()
 		cx.Untrack(func() {
 			if open {
+				w.lined.Set(nil)
 				w.begin(cx, target)
 				return
 			}
@@ -117,6 +118,22 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 				part.Set(false)
 			}
 			sh.ComposeTo.Set(state.ComposeTarget{})
+		})
+	})
+	// The page may open before the host has said who there is. Who comes later joins the line, and is chosen if the page waits for them.
+	cx.Effect(func() {
+		if !sh.ComposeOpen.Get() {
+			return
+		}
+		w.agents()
+		w.people()
+		h.Config.Get()
+		cx.Untrack(func() {
+			if w.to.Get().Key == "" {
+				w.begin(cx, sh.ComposeTo.Get())
+			} else {
+				w.line()
+			}
 		})
 	})
 	// The agent starts with Home's settings, so its provider is always the ringed one: a provider picked in the options takes the ring along, and new defaults of the host give way to it.
@@ -185,35 +202,43 @@ func (w *workCompose) begin(cx *core.Scope, target state.ComposeTarget) {
 	case to.Key != "" && strings.TrimSpace(w.read(to)) != "":
 		w.choose(cx, to)
 	default:
-		next := workAgent(h.Config.Get().Provider)
+		var next workTo
+		if p := h.Config.Get().Provider; p != "" {
+			next = workAgent(p)
+		}
 		for _, key := range w.recents.Get() {
 			if t, ok := find(key); ok {
 				next = t
 				break
 			}
 		}
-		w.choose(cx, next)
+		if next.Key != "" {
+			w.choose(cx, next)
+		}
 	}
 	w.line()
 }
 
-// line sets the order of the recipients: the recent ones, the providers, the others with the least busy first, and everyone.
+// line puts who is not in the line yet after those who are, so that nobody moves under a finger: the chosen one in front, the recent ones, the people with the least busy first, the providers, and everyone last.
 func (w *workCompose) line() {
-	var keys []string
-	add := func(key string) {
-		if key != "" && key != workAll && !slices.Contains(keys, key) {
-			keys = append(keys, key)
+	keys := slices.DeleteFunc(slices.Clone(w.lined.Get()), func(key string) bool { return key == workAll })
+	if key := w.to.Get().Key; key != "" && key != workAll && !slices.Contains(keys, key) {
+		keys = append([]string{key}, keys...)
+	}
+	recent := func(t workTo) int {
+		if i := slices.Index(w.recents.Get(), t.Key); i >= 0 {
+			return i
 		}
+		return workRecents
 	}
-	add(w.to.Get().Key)
-	for _, key := range w.recents.Get() {
-		add(key)
-	}
-	for _, t := range w.agents() {
-		add(t.Key)
-	}
-	for _, t := range w.people() {
-		add(t.Key)
+	// A department shows once it was written to.
+	rooms := slices.DeleteFunc(append(w.departments(), workTo{Key: workAuto}), func(t workTo) bool { return recent(t) == workRecents })
+	known := slices.Concat(rooms, w.people(), w.agents())
+	slices.SortStableFunc(known, func(a, b workTo) int { return cmp.Compare(recent(a), recent(b)) })
+	for _, t := range known {
+		if !slices.Contains(keys, t.Key) {
+			keys = append(keys, t.Key)
+		}
 	}
 	w.lined.Set(append(keys, workAll))
 }
@@ -329,7 +354,7 @@ func (w *workCompose) strip(cx *core.Scope) []phone.StripItem {
 	to := w.to.Get()
 	known[to.Key] = to
 	keys := w.lined.Get()
-	if !slices.Contains(keys, to.Key) {
+	if to.Key != "" && !slices.Contains(keys, to.Key) {
 		keys = append([]string{to.Key}, keys...)
 	}
 	var out []phone.StripItem
@@ -546,7 +571,7 @@ func (w *workCompose) sent(cx *core.Scope) {
 // ready reports whether the page can be sent (tracked).
 func (w *workCompose) ready() bool {
 	to, h := w.to.Get(), w.app.Home
-	if !phone.Online(w.app) || strings.TrimSpace(w.read(to)) == "" {
+	if to.Key == "" || !phone.Online(w.app) || strings.TrimSpace(w.read(to)) == "" {
 		return false
 	}
 	switch {

@@ -16,6 +16,7 @@ import (
 	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -432,7 +433,7 @@ func (c *phoneChanges) noteFace(cx *core.Scope, note func() protocol.ReviewNote)
 			}
 			return ""
 		}
-		return phone.TileAvatar{Size: 26, Tint: func() core.Color { return phone.ProviderTint(provider()) }, Provider: provider, Extends: func() string { return c.app.ProviderExtends(provider()) }}
+		return phone.TileAvatar{Size: 26, Tint: func() core.Color { return theme.ProviderFill(provider(), c.app.ProviderExtends(provider())) }, Provider: provider, Extends: func() string { return c.app.ProviderExtends(provider()) }}
 	}}
 }
 
@@ -902,7 +903,7 @@ func (c *phoneChanges) targetRows(cx *core.Scope) core.Node {
 	return core.Group{
 		core.Each(notes.TargetAgents, func(a protocol.AgentSnapshot) string { return a.ID }, func(cx *core.Scope, a func() protocol.AgentSnapshot, _ func() int) core.Node {
 			id, provider := core.Untracked(cx, a).ID, func() string { return a().Provider }
-			return core.Group{closing(c.targets, phone.ActionRow{TestID: "review-send-agent-" + id, Leading: phone.TileAvatar{Size: 24, Tint: func() core.Color { return phone.ProviderTint(provider()) }, Provider: provider, Extends: func() string { return app.ProviderExtends(provider()) }}, Text: func() string { return cmp.Or(a().Title, a().Provider) }, Checked: func() bool { return app.SelectedAgentID.Get() == id }, OnPress: func() { notes.SendTo(id) }}), phone.Hairline(cx, 50)}
+			return core.Group{closing(c.targets, phone.ActionRow{TestID: "review-send-agent-" + id, Leading: phone.TileAvatar{Size: 24, Tint: func() core.Color { return theme.ProviderFill(provider(), app.ProviderExtends(provider())) }, Provider: provider, Extends: func() string { return app.ProviderExtends(provider()) }}, Text: func() string { return cmp.Or(a().Title, a().Provider) }, Checked: func() bool { return app.SelectedAgentID.Get() == id }, OnPress: func() { notes.SendTo(id) }}), phone.Hairline(cx, 50)}
 		}),
 		phone.Actions(cx, closing(c.targets, phone.ActionRow{TestID: "review-send-new-agent", Icon: lucide.Plus, Text: func() string { return locales.DiffSendNotesNewAgent(cx) }, OnPress: func() { notes.SendTo("") }})),
 		core.Show{When: notes.CanPostPRReview, Then: func(cx *core.Scope) core.Node {

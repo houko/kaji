@@ -179,7 +179,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					if open() {
 						return core.Style{Padding: core.Edges{Top: 7, Right: 12, Bottom: 5, Left: 12}}
 					}
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(composerField), Padding: core.Edges{Left: 15}, CornerRadius: composerField / 2, BorderWidth: 1, BorderColor: colors.Line(), Background: colors.Surface()}
+					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: 15}}.Merge(phone.MessageField(colors))
 				}, Children: []core.Node{
 					c.field(cx, open),
 					core.Show{When: idle, Then: c.mic},

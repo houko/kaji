@@ -578,13 +578,19 @@ func (t *phoneThread) answer(cx *core.Scope) core.Node {
 	}}
 }
 
+// WorkLine is the row of an agent's work for a page that has no list of its steps: what they came to.
+func WorkLine(cx *core.Scope, id string, steps func() []protocol.TimelineRow) core.Node {
+	return threadLine{TestID: id, Icon: lucide.ListChecks, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return phoneWorkLabel(cx, chatview.Summarize(steps())) }}
+}
+
 // threadLine is a line of the transcript that opens something: an icon, what it is, a value and a chevron.
 type threadLine struct {
-	TestID  string
-	Icon    phone.Icon
-	Tint    func() core.Color
-	Text    func() string
-	Value   func() string
+	TestID string
+	Icon   phone.Icon
+	Tint   func() core.Color
+	Text   func() string
+	Value  func() string
+	// OnPress opens it. Without one the line only says something, and has no chevron.
 	OnPress func()
 	// Disabled may be nil.
 	Disabled func() bool
@@ -596,12 +602,16 @@ func (l threadLine) Render(cx *core.Scope) core.Node {
 	if l.Value != nil {
 		kids = append(kids, phone.Label(l.Value, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1))
 	}
+	line := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(phone.Target)}
+	if l.OnPress == nil {
+		return core.View{TestID: l.TestID, Style: line, Children: kids}
+	}
 	return base.Button{TestID: l.TestID, LabelFunc: func() string {
 		if l.Value == nil {
 			return l.Text()
 		}
 		return l.Text() + ", " + l.Value()
-	}, Disabled: l.Disabled, OnPress: func(core.PressEvent) { l.OnPress() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(phone.Target)}, StyleFunc: func() core.Style {
+	}, Disabled: l.Disabled, OnPress: func(core.PressEvent) { l.OnPress() }, Style: line, StyleFunc: func() core.Style {
 		if l.Disabled != nil && l.Disabled() {
 			return core.Style{Opacity: core.Alpha(.4)}
 		}
