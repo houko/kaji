@@ -6,6 +6,7 @@ import (
 	"context"
 	"log"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -21,6 +22,46 @@ type turnCheckpoint struct {
 	shared bool
 }
 
+// checkpointCloseGrace bounds how long a stopping daemon lets turn checkpoints finish before it stops their git commands.
+const checkpointCloseGrace = 5 * time.Second
+
+// checkpointWork tracks the checkpoints being taken, so none of them outlives the daemon.
+type checkpointWork struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
+	mu      sync.Mutex
+	closed  bool
+	running sync.WaitGroup
+}
+
+func newCheckpointWork() *checkpointWork {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &checkpointWork{ctx: ctx, cancel: cancel}
+}
+
+// start registers a checkpoint, which calls done once it is stored. It reports false when the daemon is stopping.
+func (w *checkpointWork) start() (done func(), ok bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil, false
+	}
+	w.running.Add(1)
+	return w.running.Done, true
+}
+
+// CloseCheckpoints refuses new turn checkpoints and returns once those being taken are stored. Call it before the store closes: a checkpoint that ends later is lost, and its git commands would still write to the project.
+func (m *Manager) CloseCheckpoints() {
+	w := m.checkpoints
+	w.mu.Lock()
+	w.closed = true
+	w.mu.Unlock()
+	grace := time.AfterFunc(checkpointCloseGrace, w.cancel)
+	w.running.Wait()
+	grace.Stop()
+	w.cancel()
+}
+
 // beginTurnCheckpoint pins the working tree as the start checkpoint of a turn agent la is starting in cwd, and marks every turn running in the same checkout, this one included, as sharing it.
 func (m *Manager) beginTurnCheckpoint(la *liveAgent, agentID, cwd, turnID string) string {
 	// The turn is registered before the snapshot, so two agents starting turns in one checkout at once see each other.
@@ -28,7 +69,12 @@ func (m *Manager) beginTurnCheckpoint(la *liveAgent, agentID, cwd, turnID string
 	la.mu.Lock()
 	la.turnCP = cp
 	la.mu.Unlock()
-	ref := CaptureGitCheckpoint(cwd, checkpointRef(agentID, turnID, "start"))
+	done, ok := m.checkpoints.start()
+	if !ok {
+		return ""
+	}
+	defer done()
+	ref := CaptureGitCheckpoint(m.checkpoints.ctx, cwd, checkpointRef(agentID, turnID, "start"))
 	if ref != "" {
 		m.markSharedCheckout(la, cp, agentID, cwd)
 	}
@@ -90,13 +136,18 @@ func (m *Manager) settleTurnCheckpoint(la *liveAgent, turnID string) {
 	if state.startRef == "" || state.promptRow == nil || state.promptRow.Epoch != epoch {
 		return
 	}
-	end := CaptureGitCheckpoint(cwd, checkpointRef(agentID, turnID, "end"))
+	done, ok := m.checkpoints.start()
+	if !ok {
+		return
+	}
+	defer done()
+	end := CaptureGitCheckpoint(m.checkpoints.ctx, cwd, checkpointRef(agentID, turnID, "end"))
 	if end == "" {
 		return
 	}
 	row := *state.promptRow
 	row.Item.EndCheckpointRef = end
-	if stat := turnDiffStat(cwd, state.startRef, end); stat != nil {
+	if stat := turnDiffStat(m.checkpoints.ctx, cwd, state.startRef, end); stat != nil {
 		stat.SharedWorktree = state.shared
 		row.Item.TurnDiff = stat
 	}
@@ -104,7 +155,7 @@ func (m *Manager) settleTurnCheckpoint(la *liveAgent, turnID string) {
 		return
 	}
 	// The files the turn changed join the files index under the row that opened it, so search can find this agent by file.
-	if names, err := turnDiffNames(context.Background(), cwd, state.startRef, end); err == nil {
+	if names, err := turnDiffNames(m.checkpoints.ctx, cwd, state.startRef, end); err == nil {
 		if err := m.store.RecordAgentFiles(agentID, row.Sequence, time.Now().UTC(), names, protocol.AgentFileSourceDiff); err != nil {
 			log.Printf("agent %s: record turn files: %v", agentID, err)
 		}
