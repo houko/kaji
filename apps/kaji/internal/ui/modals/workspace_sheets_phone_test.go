@@ -173,7 +173,7 @@ func TestWorkspaceSheetsFitSmallPhone(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app.Post(tc.open)
-			app.WaitFor("id:"+tc.dialog, 10*time.Second)
+			app.WaitFor("id:"+tc.dialog, 3*time.Second)
 			app.Settle()
 			app.Screenshot("workspace-sheet-" + tc.name)
 			for _, id := range tc.pressed {

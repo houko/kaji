@@ -112,7 +112,7 @@ func checkRow(cx *core.Scope, id string, mark core.Node, text, detail func() str
 }
 
 // choiceRow is a row of two lines that is taken by a press, with a check mark while it is the current one.
-func choiceRow(cx *core.Scope, id string, mark core.Node, text, detail func() string, detailStyle core.Style, on func() bool, press func()) core.Node {
+func choiceRow(cx *core.Scope, id string, mark core.Node, text, detail func() string, detailStyle core.Style, on func() bool, press func()) base.Button {
 	kids := []core.Node{}
 	if mark != nil {
 		kids = append(kids, rowMark(mark))

@@ -145,16 +145,26 @@ func TestSearchSheetsOnPhone(t *testing.T) {
 	app.WaitForGone("id:diagnostics-dialog", 3*time.Second)
 
 	// A list closed without a choice leaves the workspace alone and forgets what it was opened for; a session chosen leads to the workspace it was opened for.
+	list := func() {
+		st.Sessions.Set([]protocol.ProviderSessionSummary{
+			{Provider: "demo", SessionID: "s1", Cwd: "/srv/harbor", Title: "Move the buoys", UpdatedAt: time.Now().Add(-49 * time.Hour)},
+			{Provider: "demo", SessionID: "s2", Cwd: "/srv/pier", UpdatedAt: time.Now()},
+		})
+	}
 	open := func() {
 		app.Post(func() {
-			st.Sessions.Set([]protocol.ProviderSessionSummary{
-				{Provider: "demo", SessionID: "s1", Cwd: "/srv/harbor", Title: "Move the buoys", UpdatedAt: time.Now().Add(-49 * time.Hour)},
-				{Provider: "demo", SessionID: "s2", Cwd: "/srv/pier", UpdatedAt: time.Now()},
-			})
+			list()
 			st.ImportSessionInto.Set(second.Workspace.ID)
 			st.ImportSessionOpen.Set(true)
 		})
-		app.WaitFor("id:import-session-demo:s1", 3*time.Second)
+		app.WaitUntil(5*time.Second, func() bool {
+			if app.Exists("id:import-session-demo:s1") {
+				return true
+			}
+			// The daemon's own list, an empty one, may come late and replace this one.
+			app.Post(list)
+			return false
+		})
 	}
 	open()
 	shown("import")

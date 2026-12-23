@@ -23,6 +23,7 @@ type onboardingForm struct {
 func onboardingSheet(cx *core.Scope, app *state.AppState, f onboardingForm) core.Node {
 	sh := app.Shell
 	step := whileOpen(cx, sh.OnboardingOpen.Get, sh.OnboardingStep.Get)
+	position := whileOpen(cx, sh.OnboardingOpen.Get, sh.OnboardingPosition)
 	page := func(n int, build func(cx *core.Scope) core.Node) core.Node {
 		return core.Show{When: func() bool { return step() == n }, Then: build}
 	}
@@ -37,8 +38,8 @@ func onboardingSheet(cx *core.Scope, app *state.AppState, f onboardingForm) core
 		page(state.OnboardingPhone, func(cx *core.Scope) core.Node { return onboardingReview(cx, app, f) }),
 		sheetError(cx, f.failure),
 		sheetEnd(
-			phone.Button{TestID: "onboarding-next", Kind: phone.Primary, Text: f.nextLabel, Busy: f.busy, OnPress: f.next},
-			core.Show{When: func() bool { return sh.OnboardingPosition() > 0 }, Then: func(cx *core.Scope) core.Node {
+			phone.Button{TestID: "onboarding-next", Kind: phone.Primary, Text: whileOpen(cx, sh.OnboardingOpen.Get, f.nextLabel), Busy: f.busy, OnPress: f.next},
+			core.Show{When: func() bool { return position() > 0 }, Then: func(cx *core.Scope) core.Node {
 				return phone.Button{TestID: "onboarding-back", Kind: phone.Plain, Text: func() string { return locales.ShellBack(cx) }, Disabled: f.busy, OnPress: f.back}
 			}},
 		),

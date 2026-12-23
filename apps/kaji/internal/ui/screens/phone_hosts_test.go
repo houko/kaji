@@ -72,10 +72,23 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	if app.Exists("id:settings-result-hosts.directory-sync") || app.Exists("id:settings-result-hub.directory-sync") {
 		t.Error("the search finds the folder sync")
 	}
+	app.Clear("id:settings-search")
 	app.Type("id:settings-search", "pair")
 	app.Settle()
 	if app.Exists("id:settings-result-hosts.pair") {
 		t.Error("the search finds the pairing code")
+	}
+	app.Clear("id:settings-search")
+	app.Type("id:settings-search", "tab row")
+	app.Settle()
+	if app.Exists("id:settings-result-appearance.workspace-tabs") {
+		t.Error("the search finds the workspace tab row, which the page leaves out")
+	}
+	app.Clear("id:settings-search")
+	app.Type("id:settings-search", "theme")
+	app.Settle()
+	if app.Exists("id:settings-result-appearance.theme") || !app.Exists("id:settings-result-appearance.color-theme") {
+		t.Error("the search for a theme does not lead to the grid of themes alone")
 	}
 }
 

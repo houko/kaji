@@ -110,7 +110,9 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 				all := app.Providers.GetUntracked()
 				// A default this computer does not offer is no choice of the list.
 				if !slices.ContainsFunc(all, func(p protocol.ProviderSnapshotEntry) bool { return p.Enabled && p.Provider == defProv }) {
-					if i := slices.IndexFunc(all, func(p protocol.ProviderSnapshotEntry) bool { return p.Enabled && p.Status == protocol.ProviderStatusReady }); i >= 0 {
+					if i := slices.IndexFunc(all, func(p protocol.ProviderSnapshotEntry) bool {
+						return p.Enabled && p.Status == protocol.ProviderStatusReady
+					}); i >= 0 {
 						defProv = all[i].Provider
 					}
 				}

@@ -169,6 +169,13 @@ func TestPromptSheets(t *testing.T) {
 	app.Back()
 	app.WaitForGone("id:prompt-editor-field-name", 3*time.Second)
 	app.WaitFor("id:prompt-editor-field-0 >> text:Choice", 3*time.Second)
+	app.Press("id:prompt-editor-field-0")
+	app.WaitFor("id:prompt-editor-field-options", 3*time.Second)
+	if got := app.Find("id:prompt-editor-field-options").Text; got != "login, billing" {
+		t.Errorf("choices when the field is opened again %q", got)
+	}
+	app.Back()
+	app.WaitForGone("id:prompt-editor-field-name", 3*time.Second)
 	app.Press("id:prompt-editor-save")
 	app.WaitForGone("id:prompt-editor-save", 5*time.Second)
 	var saved protocol.SavedPrompt
