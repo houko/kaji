@@ -7365,8 +7365,6 @@ phThreadUsed:
   message: "用了 {count} 次工具"
 phThreadSteps:
   message: "{count} 步"
-phThreadFullOutput:
-  message: "完整输出"
 phThreadEarlier:
   message: "更早 {count} 件"
 phThreadAllFiles:
@@ -7375,8 +7373,6 @@ phThreadViewChanges:
   message: "查看改动"
 phThreadShip:
   message: "提交并推送"
-phThreadCreatePR:
-  message: "创建 PR"
 phThreadMerge:
   message: "合并"
 phThreadMergeAsk:
@@ -7385,8 +7381,6 @@ phThreadFix:
   message: "让它修"
 phThreadMerged:
   message: "{pr} 已合并"
-phThreadChecksPassed:
-  message: "检查已通过"
 phThreadChecksRunning:
   message: "检查进行中"
 phThreadChecksFailed:
@@ -7417,8 +7411,6 @@ phThreadProjectFile:
   message: "项目文件"
 phThreadCommand:
   message: "命令"
-phThreadPlanMode:
-  message: "计划模式"
 phThreadPermissions:
   message: "权限"
 phThreadStash:
@@ -7445,8 +7437,6 @@ phThreadViewed:
   message: "标为已看"
 phThreadOwnMessage:
   message: "自己写说明"
-phThreadAmend:
-  message: "修订上次提交"
 phThreadCommitOnly:
   message: "只提交"
 phThreadTwo:
@@ -7517,22 +7507,20 @@ phThreadFindSteps:
   message: "搜索步骤"
 phThreadBeside:
   message: "其他进行中"
-phThreadBackground:
-  message: "后台任务"
 phThreadKeyboard:
   message: "键盘"
 phThreadComment:
   message: "评论"
-phThreadPushed:
-  message: "已推送到 {branch}"
 phThreadCommit:
   message: "提交"
 phThreadScope:
   message: "改动范围"
 phThreadFiles:
   message: "{count} 个文件"
-phThreadPR:
-  message: "PR {number}"
+phThreadDeleteAsk:
+  message: "删除 {name}？"
+phThreadDiscardAsk:
+  message: "放弃对 {name} 的修改？"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "要做什么？"

@@ -501,7 +501,7 @@ func (c *phoneChanges) sheets(cx *core.Scope) core.Node {
 		phone.Sheet{TestID: "diff-comment-sheet", Open: c.comment.Get, OnClose: close(c.comment), Title: func() string { return c.one().Location() }, Children: []core.Node{core.Func(c.commentActions)}},
 		phone.Sheet{TestID: "diff-targets", Open: c.targets.Get, OnClose: close(c.targets), Title: saying(cx, locales.DiffSendNotesTo), Children: []core.Node{core.Func(c.targetRows)}},
 		phone.Sheet{TestID: "diff-review-sheet", Open: c.review.Get, OnClose: close(c.review), Title: saying(cx, locales.DiffReviewAgentChecks), Children: []core.Node{core.Func(c.reviewRows)}},
-		phoneConfirm(cx, "diff-discard", c.discarding, func(cx *core.Scope) string { return locales.DiffDiscard(cx) + " " + path.Base(c.file.Get().Path) }, locales.DiffDiscard, func() { c.onFile((*client.Client).DiscardFiles) }),
+		phoneConfirm(cx, "diff-discard", c.discarding, func(cx *core.Scope) string { return locales.PhThreadDiscardAsk(cx, path.Base(c.file.Get().Path)) }, locales.DiffDiscard, func() { c.onFile((*client.Client).DiscardFiles) }),
 	}
 }
 

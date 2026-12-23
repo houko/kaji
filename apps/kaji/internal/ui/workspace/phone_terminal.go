@@ -72,6 +72,16 @@ func (t *phoneTerminal) live() bool {
 	return id != "" && t.app.LiveTerminal(id) != nil
 }
 
+// title names the active terminal (tracked).
+func (t *phoneTerminal) title() string {
+	for _, i := range t.app.Terminals.Get() {
+		if i.ID == t.app.ActiveTerminalID.Get() {
+			return i.Title
+		}
+	}
+	return ""
+}
+
 // keyFace is a key of either bar.
 func (t *phoneTerminal) keyFace() core.Style {
 	return core.Style{MinWidth: core.Pt(phone.Target), Height: core.Pt(phone.Target), Padding: core.Symmetric(0, 10), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}
@@ -163,11 +173,7 @@ func (t *phoneTerminal) sheets(cx *core.Scope) core.Node {
 				phone.Actions(cx,
 					row("btn-terminal-find", lucide.Search, locales.TerminalFind, func() { t.find.Set(true) }),
 					row("btn-terminal-rename", lucide.Pencil, locales.TerminalRename, func() {
-						for _, i := range app.Terminals.GetUntracked() {
-							if i.ID == app.ActiveTerminalID.GetUntracked() {
-								t.name.Set(i.Title)
-							}
-						}
+						t.name.Set(core.Untracked(cx, t.title))
 						t.naming.Set(true)
 					}),
 					kill,
@@ -187,6 +193,6 @@ func (t *phoneTerminal) sheets(cx *core.Scope) core.Node {
 			t.naming.Set(false)
 			app.RenameTerminal(app.ActiveTerminalID.GetUntracked(), t.name.GetUntracked())
 		}),
-		phoneConfirm(cx, "terminal-kill", t.killing, func(cx *core.Scope) string { return locales.TerminalKill(cx) + "?" }, locales.TerminalKill, func() { app.KillTerminal(app.ActiveTerminalID.GetUntracked()) }),
+		phoneConfirm(cx, "terminal-kill", t.killing, func(cx *core.Scope) string { return locales.ResourcesEndTitle(cx, t.title()) }, locales.TerminalKill, func() { app.KillTerminal(app.ActiveTerminalID.GetUntracked()) }),
 	}
 }

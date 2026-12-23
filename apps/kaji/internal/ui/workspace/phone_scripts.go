@@ -305,7 +305,7 @@ func (s *phoneScripts) sheets(cx *core.Scope) core.Node {
 		})
 	}
 	asks := func(name *core.Signal[string]) func(*core.Scope) string {
-		return func(cx *core.Scope) string { return locales.ActionDelete(cx) + " " + name.Get() + "?" }
+		return func(cx *core.Scope) string { return locales.PhThreadDeleteAsk(cx, name.Get()) }
 	}
 	return core.Group{
 		phone.Sheet{TestID: "ws-env-sheet", Open: s.editing.Get, OnClose: func() { s.editing.Set(false) }, Title: saying(cx, locales.WsEnvAddVar), NoTitle: true, Children: []core.Node{phone.Pad(10,

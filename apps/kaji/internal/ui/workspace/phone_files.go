@@ -390,7 +390,7 @@ func (f *phoneFiles) sheets(cx *core.Scope) core.Node {
 			}
 			return locales.ExplorerNewFile(cx)
 		}, f.name, locales.ActionSave, func() { f.save(cx) }),
-		phoneConfirm(cx, "explorer-delete", f.deleting, func(cx *core.Scope) string { return locales.ActionDelete(cx) + " " + f.at.Get().Name }, locales.ActionDelete, func() { f.remove(cx) }),
+		phoneConfirm(cx, "explorer-delete", f.deleting, func(cx *core.Scope) string { return locales.PhThreadDeleteAsk(cx, f.at.Get().Name) }, locales.ActionDelete, func() { f.remove(cx) }),
 		phone.Sheet{TestID: "editor-menu", Open: f.tools.Get, OnClose: func() { f.tools.Set(false) }, Title: func() string { return path.Base(f.app.OpenFilePath.Get()) }, NoTitle: true, Children: []core.Node{core.Func(f.fileRows)}},
 	}
 }

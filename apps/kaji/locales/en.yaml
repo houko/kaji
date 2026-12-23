@@ -7439,8 +7439,6 @@ phThreadUsed:
   message: "{count, plural, one {used # tool} other {used # tools}}"
 phThreadSteps:
   message: "{count, plural, one {# step} other {# steps}}"
-phThreadFullOutput:
-  message: "Full output"
 phThreadEarlier:
   message: "{count, plural, one {# earlier} other {# earlier}}"
 phThreadAllFiles:
@@ -7449,8 +7447,6 @@ phThreadViewChanges:
   message: "View changes"
 phThreadShip:
   message: "Commit and push"
-phThreadCreatePR:
-  message: "Create PR"
 phThreadMerge:
   message: "Merge"
 phThreadMergeAsk:
@@ -7459,8 +7455,6 @@ phThreadFix:
   message: "Have it fixed"
 phThreadMerged:
   message: "{pr} merged"
-phThreadChecksPassed:
-  message: "Checks passed"
 phThreadChecksRunning:
   message: "Checks running"
 phThreadChecksFailed:
@@ -7491,8 +7485,6 @@ phThreadProjectFile:
   message: "Project file"
 phThreadCommand:
   message: "Command"
-phThreadPlanMode:
-  message: "Plan mode"
 phThreadPermissions:
   message: "Permissions"
 phThreadStash:
@@ -7519,8 +7511,6 @@ phThreadViewed:
   message: "Mark as viewed"
 phThreadOwnMessage:
   message: "Write the message"
-phThreadAmend:
-  message: "Amend the last commit"
 phThreadCommitOnly:
   message: "Commit only"
 phThreadTwo:
@@ -7591,22 +7581,20 @@ phThreadFindSteps:
   message: "Search steps"
 phThreadBeside:
   message: "Also running"
-phThreadBackground:
-  message: "Background work"
 phThreadKeyboard:
   message: "Keyboard"
 phThreadComment:
   message: "Comment"
-phThreadPushed:
-  message: "Pushed to {branch}"
 phThreadCommit:
   message: "Commit"
 phThreadScope:
   message: "Changes to show"
 phThreadFiles:
   message: "{count, plural, one {# file} other {# files}}"
-phThreadPR:
-  message: "PR {number}"
+phThreadDeleteAsk:
+  message: "Delete {name}?"
+phThreadDiscardAsk:
+  message: "Discard changes to {name}?"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "What needs doing?"

@@ -7365,8 +7365,6 @@ phThreadUsed:
   message: "ツールを{count}回使用"
 phThreadSteps:
   message: "{count}ステップ"
-phThreadFullOutput:
-  message: "全出力"
 phThreadEarlier:
   message: "以前の{count}件"
 phThreadAllFiles:
@@ -7375,8 +7373,6 @@ phThreadViewChanges:
   message: "変更を見る"
 phThreadShip:
   message: "コミットしてプッシュ"
-phThreadCreatePR:
-  message: "PR を作成"
 phThreadMerge:
   message: "マージ"
 phThreadMergeAsk:
@@ -7385,8 +7381,6 @@ phThreadFix:
   message: "修正させる"
 phThreadMerged:
   message: "{pr} をマージしました"
-phThreadChecksPassed:
-  message: "チェック合格"
 phThreadChecksRunning:
   message: "チェック中"
 phThreadChecksFailed:
@@ -7417,8 +7411,6 @@ phThreadProjectFile:
   message: "プロジェクトのファイル"
 phThreadCommand:
   message: "コマンド"
-phThreadPlanMode:
-  message: "計画モード"
 phThreadPermissions:
   message: "権限"
 phThreadStash:
@@ -7445,8 +7437,6 @@ phThreadViewed:
   message: "確認済みにする"
 phThreadOwnMessage:
   message: "メッセージを書く"
-phThreadAmend:
-  message: "前回のコミットを修正"
 phThreadCommitOnly:
   message: "コミットのみ"
 phThreadTwo:
@@ -7517,22 +7507,20 @@ phThreadFindSteps:
   message: "ステップを検索"
 phThreadBeside:
   message: "ほかの作業"
-phThreadBackground:
-  message: "バックグラウンド処理"
 phThreadKeyboard:
   message: "キーボード"
 phThreadComment:
   message: "コメント"
-phThreadPushed:
-  message: "{branch} にプッシュ済み"
 phThreadCommit:
   message: "コミット"
 phThreadScope:
   message: "表示する変更"
 phThreadFiles:
   message: "{count}ファイル"
-phThreadPR:
-  message: "PR {number}"
+phThreadDeleteAsk:
+  message: "{name} を削除しますか？"
+phThreadDiscardAsk:
+  message: "{name} の変更を破棄しますか？"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "何をしますか？"
