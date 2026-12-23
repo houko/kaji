@@ -435,6 +435,39 @@ func TestBotDecisionAndFollowThrough(t *testing.T) {
 	}
 }
 
+// A Look Around takes as long as its agent does, and the owner keeps using the bot meanwhile.
+func TestLookAroundKeepsChangesMadeWhileItRuns(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	b, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpsertItem(protocol.BotItem{BotID: b.ID, Title: "Audit retries", Status: protocol.BotItemPlanned}); err != nil {
+		t.Fatal(err)
+	}
+	during := 0
+	svc.deps.OnSuggestion = func(protocol.BotSuggestion) {
+		during++
+		paused := true
+		if _, err := svc.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Paused: &paused}); err != nil {
+			t.Error(err)
+		}
+		if _, err := svc.updateBot(b.ID, func(b *protocol.Bot) { b.HomeAgentID = "ag-home" }); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := svc.RunLookAround(context.Background(), b.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.GetBot(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if during != 1 || !got.Paused || got.HomeAgentID != "ag-home" || got.LastLookAroundAt == nil {
+		t.Fatalf("after %d changes: paused=%v home=%q lookedAround=%v", during, got.Paused, got.HomeAgentID, got.LastLookAroundAt)
+	}
+}
+
 func TestBotGroupMentionsAndDistinctNames(t *testing.T) {
 	svc, _ := newTestBotsService(t)
 	scout, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})

@@ -106,6 +106,23 @@ CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id);
 func (s *Store) SaveBot(b protocol.Bot) (protocol.Bot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveBotLocked(b)
+}
+
+// UpdateBot applies change to the stored bot and saves it in one step, so a caller that read the bot earlier cannot write its old copy over what others saved since. It reports false when the bot no longer exists.
+func (s *Store) UpdateBot(id string, change func(*protocol.Bot)) (protocol.Bot, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok, err := s.getBotLocked(id)
+	if err != nil || !ok {
+		return protocol.Bot{}, false, err
+	}
+	change(&b)
+	saved, err := s.saveBotLocked(b)
+	return saved, true, err
+}
+
+func (s *Store) saveBotLocked(b protocol.Bot) (protocol.Bot, error) {
 	now := time.Now().UTC()
 	if b.CreatedAt.IsZero() {
 		b.CreatedAt = now
