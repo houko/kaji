@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -161,6 +160,19 @@ func (c workContact) page(cx *core.Scope) core.Node {
 	gap := func(n core.Node) core.Node {
 		return core.View{Style: core.Style{Margin: core.Edges{Top: 10}}, Children: []core.Node{n}}
 	}
+	// Nothing is left to do here or in its conversation once the workspace is archived, and the message that says so can undo it.
+	was := core.Untracked(cx, c.row).Workspace
+	cx.Effect(func() {
+		w := c.row().Workspace
+		if w.ID == was.ID && w.Archived && !was.Archived && !c.person() && c.bot().ID == "" {
+			cx.Untrack(func() {
+				for top := app.Shell.PhoneTop().Page; top == state.PhoneContact || top == state.PhoneThread; top = app.Shell.PhoneTop().Page {
+					app.Shell.MobileBack()
+				}
+			})
+		}
+		was = w
+	})
 	return core.View{TestID: id, Style: phone.Fill, Children: []core.Node{
 		phone.PushHeader{Back: phone.Back(cx, app), Trailing: core.Show{When: func() bool { return c.row().Workspace.ID != "" || c.bot().ID != "" }, Then: c.menu}},
 		phone.Column("phone-contact-body",
@@ -174,6 +186,7 @@ func (c workContact) page(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return !c.person() && c.row().Workspace.ID != "" }, Then: func(cx *core.Scope) core.Node { return gap(c.team(cx)) }},
 			core.Show{When: func() bool { return c.row().Workspace.ID != "" }, Then: func(cx *core.Scope) core.Node { return gap(c.tools(cx)) }},
 			c.settings(cx, moving, model, mode),
+			core.Show{When: func() bool { w := c.row().Workspace; return w.ID != "" && !w.Archived }, Then: func(cx *core.Scope) core.Node { return gap(c.organize(cx)) }},
 			c.earlier(cx),
 			core.View{Style: core.Style{Height: core.Pt(16)}},
 		),
@@ -692,9 +705,6 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 							sh.DoneWorkspace(id)
 						}
 					})},
-					c.labels(cx, closeThen), c.board(cx, closeThen),
-					shellkit.ColorMenu(cx, app, ws),
-					shellkit.MuteMenu(cx, "contact-mute", func() bool { return ws().IsMuted(cx.Now()) }, func(muted bool, until *time.Time) { app.SetWorkspaceMute(c.workspace(cx).ID, muted, until) }),
 					item("title", lucide.Sparkles, say(locales.TitleRegenerate), func(w protocol.Workspace) { app.Titles.RegenerateWorkspace(w.ID) }),
 					ui.MenuSeparator{},
 				}
@@ -715,7 +725,7 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 				}
 				return core.Group{
 					item("import-session", lucide.ClockFading, say(locales.PhWorkImport), func(w protocol.Workspace) {
-						app.SelectWorkspace(w.ID)
+						app.ImportSessionInto.Set(w.ID)
 						app.ImportSessionOpen.Set(true)
 					}),
 					motion.Submenu{TestID: "contact-tasks", Text: locales.WorkspaceTasks(cx), Icon: lucide.ListTodo, Back: locales.ShellBack(cx), Children: []core.Node{
@@ -731,34 +741,6 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 			}},
 		}
 	})
-}
-
-// labels puts the workspace's labels on and off.
-func (c workContact) labels(cx *core.Scope, closeThen func(func()) func()) core.Node {
-	app := c.app
-	return motion.Submenu{TestID: "contact-labels", Text: locales.WorkspaceLabelsMenu(cx), Icon: lucide.Tag, Back: locales.ShellBack(cx), Children: []core.Node{
-		core.Each(app.Labels.Get, func(l protocol.WorkspaceLabel) string { return l.ID }, func(cx *core.Scope, l func() protocol.WorkspaceLabel, _ func() int) core.Node {
-			id := l().ID
-			on := func() bool { return slices.Contains(c.row().Workspace.LabelIDs, id) }
-			return motion.MenuItem{TestID: "contact-label-" + id, TextFunc: func() string { return l().Name }, Leading: phone.Swatch(func() core.Color { return theme.IdentityTint(l().Color, cx.Dark()) }), Checked: on, OnSelect: closeThen(func() {
-				app.ToggleWorkspaceLabel(c.workspace(cx).ID, id, !core.Untracked(cx, on))
-			})}
-		}),
-		motion.MenuItem{TestID: "contact-labels-manage", Icon: lucide.Pencil, TextFunc: func() string { return locales.LabelsTitle(cx) }, OnSelect: closeThen(func() { app.LabelManagerOpen.Set(true) })},
-	}}
-}
-
-// board moves the workspace across its board's columns.
-func (c workContact) board(cx *core.Scope, closeThen func(func()) func()) core.Node {
-	var columns []core.Node
-	for _, s := range []struct {
-		status protocol.WorkspaceBoardStatus
-		icon   phone.Icon
-		name   func(*core.Scope) string
-	}{{protocol.BoardTodo, lucide.Circle, locales.BoardTodo}, {protocol.BoardInProgress, lucide.Play, locales.BoardInProgress}, {protocol.BoardInReview, lucide.GitPullRequest, locales.BoardInReview}, {protocol.BoardDone, lucide.Check, locales.BoardDone}} {
-		columns = append(columns, motion.MenuItem{TestID: "contact-board-" + string(s.status), Icon: s.icon, TextFunc: func() string { return s.name(cx) }, Checked: func() bool { return c.app.EffectiveBoardStatus(c.row().Workspace) == s.status }, OnSelect: closeThen(func() { c.app.SetWorkspaceBoardStatus(c.workspace(cx).ID, s.status) })})
-	}
-	return motion.Submenu{TestID: "contact-board", Text: locales.WorkspaceStatusComment(cx), Icon: lucide.SquareKanban, Back: locales.ShellBack(cx), Children: columns}
 }
 
 // ports are what listens for the workspace, each opening in its browser.

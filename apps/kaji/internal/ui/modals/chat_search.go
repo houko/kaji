@@ -96,10 +96,9 @@ func chatSearchKindLabel(cx *core.Scope, kind string) string {
 	return locales.SearchChatsKindMessage(cx)
 }
 
-// chatSearchHints shows, under the chat search input, completions for the field being typed and the query parts the parser could not use. The query is parsed locally with the daemon's parser, so warnings appear as the user types and in the app's language.
-func chatSearchHints(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
-	suggestions := core.NewMemoFunc(cx, func() []chatSearchSuggestion {
+// chatSearchParts are what the query being typed says about itself: completions for its last token, and the parts the parser could not use. The query is parsed locally with the daemon's parser, so warnings appear as the user types and in the app's language.
+func chatSearchParts(cx *core.Scope, app *state.AppState) (suggestions *core.Memo[[]chatSearchSuggestion], warnings *core.Memo[[]protocol.SearchWarning]) {
+	suggestions = core.NewMemoFunc(cx, func() []chatSearchSuggestion {
 		var providers []string
 		for _, p := range app.Providers.Get() {
 			if p.Enabled {
@@ -112,10 +111,27 @@ func chatSearchHints(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return chatSearchSuggestions(app.ChatSearchQuery.Get(), providers, labels)
 	}, slices.Equal)
-	warnings := core.NewMemoFunc(cx, func() []protocol.SearchWarning {
+	warnings = core.NewMemoFunc(cx, func() []protocol.SearchWarning {
 		_, warns := protocol.ParseSearchQuery(app.ChatSearchQuery.Get(), time.Now())
 		return warns
 	}, slices.Equal)
+	return suggestions, warnings
+}
+
+// openChatMatch shows the conversation a match was found in.
+func openChatMatch(app *state.AppState, m protocol.ChatSearchMatch) {
+	app.ChatSearchOpen.Set(false)
+	if m.WorkspaceID != "" {
+		app.SelectWorkspace(m.WorkspaceID)
+	}
+	app.SelectAgent(m.AgentID)
+	app.ActivePane.Set(state.PaneChat)
+}
+
+// chatSearchHints shows, under the chat search input, completions for the field being typed and the query parts the parser could not use.
+func chatSearchHints(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	suggestions, warnings := chatSearchParts(cx, app)
 	return core.View{
 		Style: core.Style{Gap: 6},
 		Children: []core.Node{

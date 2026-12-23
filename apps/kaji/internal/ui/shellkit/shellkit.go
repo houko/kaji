@@ -78,6 +78,13 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 	if compact {
 		size = core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
 	}
+	swatch := func(ch themeChoice) core.Node {
+		frame := core.Style{Width: core.Pct(100), Height: core.Pt(34), CornerRadius: 6, BorderWidth: 1}
+		if compact {
+			return core.View{Style: frame.Merge(core.Style{Direction: core.Row, Overflow: core.Hidden}), StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} }, Children: phoneSwatch(ch)}
+		}
+		return core.View{Style: frame, StyleFunc: func() core.Style { return core.Style{Background: ch.swatch, BorderColor: colors.Border()} }}
+	}
 	choices := themeChoices()
 	nodes := make([]core.Node, 0, len(choices))
 	for _, c := range choices {
@@ -107,10 +114,7 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 				return core.Style{BorderColor: colors.Line()}
 			},
 			Children: []core.Node{
-				core.View{
-					Style:     core.Style{Width: core.Pct(100), Height: core.Pt(34), CornerRadius: 6, BorderWidth: 1},
-					StyleFunc: func() core.Style { return core.Style{Background: ch.swatch, BorderColor: colors.Border()} },
-				},
+				swatch(ch),
 				core.Text{ContentFunc: func() string { return ch.label(cx) }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Text)},
 			},
 		})
@@ -127,6 +131,24 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 		return core.View{TestID: "theme-picker", Style: core.Style{Gap: 8}, Children: rows}
 	}
 	return core.View{TestID: "theme-picker", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: nodes}
+}
+
+// phoneSwatch shows a phone's theme as it looks, its page with a card and its accent on it; the system's choice is half light and half dark.
+func phoneSwatch(ch themeChoice) []core.Node {
+	look := theme.PhoneTheme(ch.variant)
+	half := func(p core.Palette) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Background: p.Background}, Children: []core.Node{
+			core.View{Style: core.Style{Width: core.Pt(26), Height: core.Pt(12), CornerRadius: 4, Background: p.Surface}},
+			core.View{Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 6, Background: p.Accent}},
+		}}
+	}
+	switch ch.appearance {
+	case "light":
+		return []core.Node{half(look.Light)}
+	case "system":
+		return []core.Node{half(look.Light), half(look.Dark)}
+	}
+	return []core.Node{half(look.Dark)}
 }
 
 // --- Debounced host lookups ---
@@ -161,10 +183,9 @@ func debounce[T any](cx *core.Scope, query func() string, delay time.Duration, f
 	})
 }
 
-// PathField is a folder input that autocompletes from the connected host's file system (Paseo add-project-flow/searches.ts getDirectorySuggestions), so a remote host lists its own folders.
-func PathField(cx *core.Scope, app *state.AppState, value *core.Signal[string], testID string, placeholder func() string) core.Node {
-	colors := ui.ColorsOf(cx)
-	hits := core.NewSignalFunc(cx, []protocol.DirectorySuggestion(nil), nil)
+// PathHits looks up the folders of the connected host that value could mean as it is typed. pick takes one of them, which ends the lookup.
+func PathHits(cx *core.Scope, app *state.AppState, value *core.Signal[string]) (hits func() []protocol.DirectorySuggestion, pick func(path string)) {
+	found := core.NewSignalFunc(cx, []protocol.DirectorySuggestion(nil), nil)
 	picked := core.NewSignal(cx, "")
 	debounce(cx, value.Get, 180*time.Millisecond, func(q string) ([]protocol.DirectorySuggestion, error) {
 		cl := app.Client()
@@ -178,8 +199,19 @@ func PathField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 		if q == picked.GetUntracked() {
 			v = nil
 		}
-		hits.Set(v)
+		found.Set(v)
 	})
+	return found.Get, func(path string) {
+		picked.Set(path)
+		value.Set(path)
+		found.Set(nil)
+	}
+}
+
+// PathField is a folder input that autocompletes from the connected host's file system (Paseo add-project-flow/searches.ts getDirectorySuggestions), so a remote host lists its own folders.
+func PathField(cx *core.Scope, app *state.AppState, value *core.Signal[string], testID string, placeholder func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	hits, pick := PathHits(cx, app, value)
 	return core.View{
 		Style: core.Style{Gap: 4},
 		Children: []core.Node{
@@ -191,7 +223,7 @@ func PathField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 				LabelFunc:       placeholder,
 			},
 			core.Show{
-				When: func() bool { return len(hits.Get()) > 0 },
+				When: func() bool { return len(hits()) > 0 },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						TestID: testID + "-suggestions",
@@ -200,18 +232,13 @@ func PathField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 							return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 						},
 						Children: []core.Node{
-							core.Each(hits.Get, func(d protocol.DirectorySuggestion) string { return d.Path },
+							core.Each(hits, func(d protocol.DirectorySuggestion) string { return d.Path },
 								func(cx *core.Scope, item func() protocol.DirectorySuggestion, _ func() int) core.Node {
 									return suggestionRow(cx, testID+"-hit-"+item().Name, lucide.Folder,
 										func() string { return item().Name },
 										func() string { return item().Path },
 										func() bool { return item().IsGit },
-										func() {
-											p := item().Path
-											picked.Set(p)
-											value.Set(p)
-											hits.Set(nil)
-										})
+										func() { pick(item().Path) })
 								}),
 						},
 					}
@@ -221,10 +248,9 @@ func PathField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 	}
 }
 
-// RepoField is a GitHub repository input that searches the host's GitHub account as the user types (Paseo add-project-flow/searches.ts searchGithubRepositories).
-func RepoField(cx *core.Scope, app *state.AppState, value *core.Signal[string], testID string) core.Node {
-	colors := ui.ColorsOf(cx)
-	hits := core.NewSignalFunc(cx, []protocol.ForgeRepoSummary(nil), nil)
+// RepoHits looks up the repositories of the host's GitHub account that value could mean as it is typed. pick takes one of them, which ends the lookup.
+func RepoHits(cx *core.Scope, app *state.AppState, value *core.Signal[string]) (hits func() []protocol.ForgeRepoSummary, pick func(name string)) {
+	found := core.NewSignalFunc(cx, []protocol.ForgeRepoSummary(nil), nil)
 	picked := core.NewSignal(cx, "")
 	debounce(cx, value.Get, 300*time.Millisecond, func(q string) ([]protocol.ForgeRepoSummary, error) {
 		cl := app.Client()
@@ -239,8 +265,19 @@ func RepoField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 		if q == picked.GetUntracked() {
 			v = nil
 		}
-		hits.Set(v)
+		found.Set(v)
 	})
+	return found.Get, func(name string) {
+		picked.Set(name)
+		value.Set(name)
+		found.Set(nil)
+	}
+}
+
+// RepoField is a GitHub repository input that searches the host's GitHub account as the user types (Paseo add-project-flow/searches.ts searchGithubRepositories).
+func RepoField(cx *core.Scope, app *state.AppState, value *core.Signal[string], testID string) core.Node {
+	colors := ui.ColorsOf(cx)
+	hits, pick := RepoHits(cx, app, value)
 	return core.View{
 		Style: core.Style{Gap: 4},
 		Children: []core.Node{
@@ -252,7 +289,7 @@ func RepoField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 				LabelFunc:       func() string { return locales.ShellRepository(cx) },
 			},
 			core.Show{
-				When: func() bool { return len(hits.Get()) > 0 },
+				When: func() bool { return len(hits()) > 0 },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						TestID: testID + "-suggestions",
@@ -261,18 +298,13 @@ func RepoField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 							return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 						},
 						Children: []core.Node{
-							core.Each(hits.Get, func(r protocol.ForgeRepoSummary) string { return r.FullName },
+							core.Each(hits, func(r protocol.ForgeRepoSummary) string { return r.FullName },
 								func(cx *core.Scope, item func() protocol.ForgeRepoSummary, _ func() int) core.Node {
 									return suggestionRow(cx, testID+"-hit-"+item().FullName, lucide.GitBranch,
 										func() string { return item().FullName },
 										func() string { return item().Description },
 										func() bool { return item().Private },
-										func() {
-											n := item().FullName
-											picked.Set(n)
-											value.Set(n)
-											hits.Set(nil)
-										})
+										func() { pick(item().FullName) })
 								}),
 						},
 					}
@@ -313,9 +345,18 @@ func suggestionRow(cx *core.Scope, testID string, icon func() *core.SVG, title, 
 
 // --- Project suggestions (Paseo project-suggestions/internal/project-suggestions.tsx) ---
 
-// SuggestionList shows the folders the user already ran agents in, preselecting the busy recent ones, and adds the checked ones as projects.
-func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.Node {
-	colors := ui.ColorsOf(cx)
+// SuggestionPicks is which of the folders the user already ran agents in are to become projects.
+type SuggestionPicks struct {
+	Checked func(protocol.ProjectSuggestion) bool
+	Check   func(path string, on bool)
+	// Paths are the checked folders, and Add makes projects of them while Busy.
+	Paths func() []string
+	Busy  func() bool
+	Add   func()
+}
+
+// NewSuggestionPicks preselects the busy recent folders and reads the history of the agents when nothing has yet. onAdded runs once a folder was added.
+func NewSuggestionPicks(cx *core.Scope, app *state.AppState, onAdded func()) SuggestionPicks {
 	sh := app.Shell
 	// choices holds the rows the user toggled; untouched rows follow the preselection, so counts that change as providers answer never flip a choice.
 	choices := core.NewSignalFunc(cx, map[string]bool{}, nil)
@@ -339,6 +380,42 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 	if !core.Untracked(cx, sh.ProjectSuggestionsLoaded.Get) {
 		cx.Post(sh.RefreshProjectSuggestions)
 	}
+	return SuggestionPicks{Checked: checked, Paths: selectedPaths, Busy: busy.Get,
+		Check: func(p string, v bool) {
+			choices.Update(func(m map[string]bool) map[string]bool {
+				next := make(map[string]bool, len(m)+1)
+				for k, x := range m {
+					next[k] = x
+				}
+				next[p] = v
+				return next
+			})
+		},
+		Add: func() {
+			paths := core.Untracked(cx, selectedPaths)
+			busy.Set(true)
+			sh.AddProjects(paths, func(failed map[string]string) {
+				busy.Set(false)
+				if len(failed) > 0 {
+					msgs := make([]string, 0, len(failed))
+					for p, e := range failed {
+						msgs = append(msgs, p+": "+e)
+					}
+					app.NotifyError(strings.Join(msgs, "\n"))
+				}
+				if onAdded != nil && len(failed) < len(paths) {
+					onAdded()
+				}
+			})
+		},
+	}
+}
+
+// SuggestionList shows the folders the user already ran agents in and adds the checked ones as projects.
+func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	sh := app.Shell
+	picks := NewSuggestionPicks(cx, app, onAdded)
 	return core.View{
 		TestID: "project-suggestions",
 		Style:  core.Style{Gap: 8},
@@ -367,19 +444,9 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 						Children: []core.Node{
 							motion.Checkbox{
 								TestID:    "suggestion-check-" + item().DisplayName,
-								Checked:   func() bool { return checked(item()) },
+								Checked:   func() bool { return picks.Checked(item()) },
 								LabelFunc: func() string { return item().DisplayName },
-								OnChange: func(v bool) {
-									p := item().RootPath
-									choices.Update(func(m map[string]bool) map[string]bool {
-										next := make(map[string]bool, len(m)+1)
-										for k, x := range m {
-											next[k] = x
-										}
-										next[p] = v
-										return next
-									})
-								},
+								OnChange:  func(v bool) { picks.Check(item().RootPath, v) },
 							},
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
@@ -409,28 +476,12 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 							motion.Action{
 								TestID: "suggestions-add",
 								TextFunc: func() string {
-									return locales.ShellAddSelected(cx, len(selectedPaths()))
+									return locales.ShellAddSelected(cx, len(picks.Paths()))
 								},
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
-								Disabled: func() bool { return busy.Get() || len(selectedPaths()) == 0 },
-								OnPress: func() {
-									paths := core.Untracked(cx, selectedPaths)
-									busy.Set(true)
-									sh.AddProjects(paths, func(failed map[string]string) {
-										busy.Set(false)
-										if len(failed) > 0 {
-											msgs := make([]string, 0, len(failed))
-											for p, e := range failed {
-												msgs = append(msgs, p+": "+e)
-											}
-											app.NotifyError(strings.Join(msgs, "\n"))
-										}
-										if onAdded != nil && len(failed) < len(paths) {
-											onAdded()
-										}
-									})
-								},
+								Disabled: func() bool { return picks.Busy() || len(picks.Paths()) == 0 },
+								OnPress:  picks.Add,
 							},
 						},
 					}

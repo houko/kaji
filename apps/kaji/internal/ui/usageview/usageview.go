@@ -81,8 +81,8 @@ func formatDuration(cx *core.Scope, d time.Duration) string {
 	return locales.UsageDurationMinutes(cx, strconv.Itoa(max(minutes, 1)))
 }
 
-// resetLabel is the countdown to a window's reset, empty when it has none.
-func resetLabel(cx *core.Scope, resetAt string, now time.Time) string {
+// ResetLabel is the countdown to a window's reset, empty when it has none.
+func ResetLabel(cx *core.Scope, resetAt string, now time.Time) string {
 	if resetAt == "" {
 		return ""
 	}
@@ -125,7 +125,7 @@ func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, prov
 	tone := func() state.UsageTone { return state.UsageWindowTone(metric(), pace()) }
 	datapoints := func() string {
 		out := ""
-		for _, part := range []string{resetLabel(cx, metric().ResetAt, now.Get()), PaceLabel(cx, pace(), now.Get())} {
+		for _, part := range []string{ResetLabel(cx, metric().ResetAt, now.Get()), PaceLabel(cx, pace(), now.Get())} {
 			if part == "" {
 				continue
 			}

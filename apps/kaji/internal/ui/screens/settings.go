@@ -704,7 +704,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 		TitleFunc: sectionTitle(cx, locales.SettingsAppearance),
 		Children: []core.Node{
 			dockIconPicker(cx, app),
-			settingItem(cx, app, "appearance.theme", motion.FormRow{
+			settingsBesideList(cx, settingItem(cx, app, "appearance.theme", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsTheme(cx) },
 				Control: motion.Select[string]{
 					TestID: "settings-theme-select",
@@ -721,7 +721,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 						{Value: "dark", Label: locales.SettingsThemeDark(cx)},
 					},
 				},
-			}),
+			})),
 			core.Show{
 				When: func() bool { return len(theme.PluginThemeChoices(app.Plugins.Get())) > 0 },
 				Then: func(cx *core.Scope) core.Node {
@@ -768,7 +768,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
-			settingItem(cx, app, "appearance.workspace-tabs", motion.FormRow{
+			settingsBesideList(cx, settingItem(cx, app, "appearance.workspace-tabs", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
 				Control: motion.Switch{
 					TestID:    "settings-show-workspace-tabs",
@@ -776,7 +776,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					Checked:   app.ShowWorkspaceTabs.Get,
 					OnChange:  func(on bool) { _ = app.ShowWorkspaceTabs.Set(on) },
 				},
-			}),
+			})),
 		},
 	}
 }
@@ -787,6 +787,14 @@ func settingsFields(cx *core.Scope, align core.Align) core.Style {
 		return core.Style{Gap: 8}
 	}
 	return core.Style{Direction: core.Row, AlignItems: align, Gap: 8}
+}
+
+// settingsBesideList is node, or nothing on a phone, where the grid of themes has light, dark and the system's choice as well and a workspace has no row of tabs.
+func settingsBesideList(cx *core.Scope, node core.Node) core.Node {
+	if motion.Look.Use(cx) != nil {
+		return nil
+	}
+	return node
 }
 
 // settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer.

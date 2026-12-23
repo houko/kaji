@@ -38,6 +38,16 @@ func SpaceWork(w protocol.Workspace, a protocol.AgentSnapshot) string {
 	return cmp.Or(w.Title, a.Title)
 }
 
+// SpaceName is what a list calls workspace w of the active host, the same as its conversation does (tracked).
+func SpaceName(app *state.AppState, w protocol.Workspace) string {
+	for _, r := range app.Control.Rows.Get() {
+		if r.HostID == "" && r.Workspace.ID == w.ID {
+			return cmp.Or(SpaceWork(w, r.Agent), w.ID)
+		}
+	}
+	return w.Title
+}
+
 // RowPlace is where the row's work is: its project, or the other computer it runs on (tracked).
 func RowPlace(app *state.AppState, r state.ControlRow) string {
 	if r.HostID != "" {

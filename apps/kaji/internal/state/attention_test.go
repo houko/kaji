@@ -182,3 +182,20 @@ func TestAttentionAgent(t *testing.T) {
 		})
 	}
 }
+
+// Leaving a conversation on a phone reads what arrived in it, but answers no permission.
+func TestAttentionClearerClearsOnLeaving(t *testing.T) {
+	c := &attentionClearer{}
+	if id := c.leave(nil); id != "" {
+		t.Fatalf("cleared %q of nobody", id)
+	}
+	if id := c.leave(&protocol.AgentSnapshot{ID: "a", AttentionRequired: true, AttentionReason: "permission:shell"}); id != "" {
+		t.Fatalf("cleared the permission of %q", id)
+	}
+	if id := c.leave(&protocol.AgentSnapshot{ID: "a"}); id != "" {
+		t.Fatalf("cleared %q, which had nothing", id)
+	}
+	if id := c.leave(&protocol.AgentSnapshot{ID: "a", AttentionRequired: true, AttentionReason: protocol.AttentionFinished}); id != "a" {
+		t.Fatalf("cleared %q, want the agent just left", id)
+	}
+}

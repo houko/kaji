@@ -394,6 +394,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		}
 		return rowStatusText(cx, app, item(), kind(), now.Get(), phoneAge(cx, now.Get()))
 	}
+	title := core.NewMemo(cx, func() string { return phone.SpaceName(app, item()) }).Get
 	branch := func() string {
 		if !sh.SidebarShowBranch.Get() {
 			return ""
@@ -426,7 +427,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	row := base.Button{
 		TestID: "ws-row-" + id,
 		LabelFunc: func() string {
-			parts := []string{item().Title, theme.AttentionLabel(cx, kind())}
+			parts := []string{title(), theme.AttentionLabel(cx, kind())}
 			for _, s := range []string{branch(), item().Comment} {
 				if s != "" {
 					parts = append(parts, s)
@@ -443,7 +444,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10}, Children: []core.Node{
-				phone.Label(func() string { return item().Title }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Medium, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
+				phone.Label(title, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Medium, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
 				word,
 			}},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 0, MinHeight: core.Pt(18)}, Children: second},

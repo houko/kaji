@@ -423,3 +423,25 @@ func TestControlAnswerIsHeldAndOffersTheNext(t *testing.T) {
 	}
 	wantKeys(t, "rows while the host is away", c.Threads(), "workspace:two", "workspace:one")
 }
+
+func TestMissionOfAgent(t *testing.T) {
+	now := time.Now()
+	staff := []protocol.StudioEmployee{{ID: "lead", Name: "Nao"}, {ID: "eng", Name: "Mina"}, {ID: "qa", Name: "Rin"}}
+	missions := []protocol.BotItem{
+		{ID: "old", BotID: "lead", AgentID: "a-lead", UpdatedAt: now.Add(-time.Hour), Studio: &protocol.StudioMission{
+			Hires: []protocol.StudioHire{{EmployeeID: "eng", AgentID: "a-eng"}, {EmployeeID: "gone", AgentID: "a-gone"}},
+		}},
+		{ID: "new", BotID: "boss", AgentID: "a-boss", UpdatedAt: now, Studio: &protocol.StudioMission{Lead: "Ken", Room: "product",
+			Tasks: []protocol.StudioTask{{EmployeeID: "qa", AgentID: "a-qa"}, {EmployeeID: "lead", AgentID: "a-lead"}, {EmployeeID: "qa"}},
+		}},
+		{ID: "chore", AgentID: "a-chore", UpdatedAt: now},
+	}
+	for agent, want := range map[string][2]string{
+		"a-eng": {"old", "Mina"}, "a-qa": {"new", "Rin"}, "a-lead": {"new", "Nao"}, "a-boss": {"new", "Ken"}, "a-gone": {}, "a-chore": {}, "a-none": {}, "": {},
+	} {
+		it, who, ok := MissionOfAgent(missions, agent, staff)
+		if ok != (want[0] != "") || ok && (it.ID != want[0] || who.Name != want[1]) {
+			t.Errorf("MissionOfAgent(%q) = %q %q %v, want %v", agent, it.ID, who.Name, ok, want)
+		}
+	}
+}

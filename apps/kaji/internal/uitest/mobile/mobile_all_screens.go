@@ -86,6 +86,8 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 	// 3. The board and the parallel attempts, beside the list.
 	app.Press("id:spaces-view-board")
 	// Both concurrency steppers show whole; a desktop width clipped the + on touch.
+	app.WaitFor("id:board-autorun", 5*time.Second)
+	app.Press("id:board-autorun")
 	app.WaitFor("id:board-concurrency", 5*time.Second)
 	app.Settle()
 	input := app.Find("id:board-concurrency")

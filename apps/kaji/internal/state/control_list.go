@@ -348,6 +348,41 @@ func missionLead(it protocol.BotItem, staff []protocol.StudioEmployee) protocol.
 	return protocol.StudioEmployee{ID: it.BotID, Name: m.Lead, Room: m.Room, Level: m.Level, Provider: m.Provider, Model: m.Model, Look: protocol.DefaultStudioLeadLook(m.Room, m.Lead)}
 }
 
+// MissionOfAgent is the mission agent id works on, the latest of several, and who of staff the agent is there. It is false for an agent of no mission.
+func MissionOfAgent(missions []protocol.BotItem, id string, staff []protocol.StudioEmployee) (protocol.BotItem, protocol.StudioEmployee, bool) {
+	var found protocol.BotItem
+	who := ""
+	for _, it := range missions {
+		m := it.Studio
+		if m == nil || id == "" || found.ID != "" && !it.UpdatedAt.After(found.UpdatedAt) {
+			continue
+		}
+		seat := slices.IndexFunc(m.Hires, func(h protocol.StudioHire) bool { return h.AgentID == id })
+		task := slices.IndexFunc(m.Tasks, func(t protocol.StudioTask) bool { return t.AgentID == id && t.EmployeeID != "" })
+		switch {
+		case task >= 0:
+			who = m.Tasks[task].EmployeeID
+		case seat >= 0:
+			who = it.StudioEmployeeID(seat + 1)
+		case it.AgentID == id:
+			who = it.BotID
+		default:
+			continue
+		}
+		found = it
+	}
+	if found.ID == "" {
+		return found, protocol.StudioEmployee{}, false
+	}
+	if i := slices.IndexFunc(staff, func(p protocol.StudioEmployee) bool { return p.ID == who }); i >= 0 {
+		return found, staff[i], true
+	}
+	if who == found.BotID {
+		return found, missionLead(found, staff), true
+	}
+	return found, protocol.StudioEmployee{}, false
+}
+
 // ControlFilter is a chip over the list.
 type ControlFilter string
 

@@ -148,6 +148,9 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return ""
 	}
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return agentMoveSheet(cx, app, move, hostName)
+	}
 	return motion.Dialog{
 		TestID:    "agent-move-dialog",
 		Open:      func() bool { return mv.AgentID.Get() != "" },
@@ -183,10 +186,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 						motion.Action{
 							TestID: "agent-move-start",
 							TextFunc: func() string {
-								if mv.Mode.Get() == protocol.AgentMoveModeCopy {
-									return locales.AgentMoveStartCopy(cx, hostName())
-								}
-								return locales.AgentMoveStartMove(cx, hostName())
+								return agentMoveStartText(cx, mv.Mode.Get() == protocol.AgentMoveModeCopy, hostName())
 							},
 							Icon:     lucide.ArrowRightLeft,
 							Variant:  ui.ButtonPrimary,
@@ -252,6 +252,28 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// agentMoveStartText names the button that starts a move or a copy to host.
+func agentMoveStartText(cx *core.Scope, copies bool, host string) string {
+	if copies {
+		return locales.AgentMoveStartCopy(cx, host)
+	}
+	return locales.AgentMoveStartMove(cx, host)
+}
+
+// agentMoveCounts reports whether e has anything to count, which a checkout that could not be read (not a repository) has not.
+func agentMoveCounts(e protocol.AgentMoveEstimate) bool {
+	return e.Files > 0 || e.Bytes > 0 || len(e.Blockers) == 0
+}
+
+// agentMoveSummary says how much a move carries.
+func agentMoveSummary(cx *core.Scope, e protocol.AgentMoveEstimate) string {
+	parts := []string{locales.AgentMoveFiles(cx, e.Files), state.FormatBytes(uint64(max(e.Bytes, 0)))}
+	if e.Commits > 0 {
+		parts = append(parts, locales.AgentMoveCommits(cx, e.Commits))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // agentMoveForm picks the destination and mode and shows the estimate with what blocks the move.
@@ -343,21 +365,13 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 						},
 						Children: []core.Node{
 							core.Show{
-								// A checkout that could not be read (not a repository) has nothing to count.
-								When: func() bool { e := est(); return e.Files > 0 || e.Bytes > 0 || len(e.Blockers) == 0 },
+								When: func() bool { return agentMoveCounts(est()) },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
-										TestID: "agent-move-summary",
-										ContentFunc: func() string {
-											e := est()
-											parts := []string{locales.AgentMoveFiles(cx, e.Files), state.FormatBytes(uint64(max(e.Bytes, 0)))}
-											if e.Commits > 0 {
-												parts = append(parts, locales.AgentMoveCommits(cx, e.Commits))
-											}
-											return strings.Join(parts, " · ")
-										},
-										Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightMedium},
-										StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+										TestID:      "agent-move-summary",
+										ContentFunc: func() string { return agentMoveSummary(cx, est()) },
+										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium},
+										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									}
 								},
 							},
@@ -472,6 +486,44 @@ func agentMoveBlockerText(cx *core.Scope, est protocol.AgentMoveEstimate, b prot
 	return b.Detail
 }
 
+// agentMovePhase says what a move is doing.
+func agentMovePhase(cx *core.Scope, s protocol.AgentMoveSnapshot) string {
+	switch s.Phase {
+	case protocol.AgentMovePreparing:
+		return locales.AgentMovePreparing(cx)
+	case protocol.AgentMoveSending:
+		return locales.AgentMoveSending(cx, s.HostName)
+	case protocol.AgentMoveImporting:
+		return locales.AgentMoveImporting(cx, s.HostName)
+	case protocol.AgentMoveDone:
+		return locales.AgentMoveDone(cx, s.HostName)
+	case protocol.AgentMoveCanceled:
+		return locales.AgentMoveCanceled(cx)
+	}
+	return locales.AgentMoveFailed(cx)
+}
+
+// agentMovePercent is how much of a move has been sent.
+func agentMovePercent(s protocol.AgentMoveSnapshot) float32 {
+	if s.Phase == protocol.AgentMoveDone {
+		return 100
+	}
+	if s.TotalBytes <= 0 {
+		return 0
+	}
+	return 100 * float32(s.SentBytes) / float32(s.TotalBytes)
+}
+
+// agentMoveUncounted reports whether a move is in a phase whose length is not known.
+func agentMoveUncounted(s protocol.AgentMoveSnapshot) bool {
+	return s.Phase == protocol.AgentMovePreparing || s.Phase == protocol.AgentMoveImporting
+}
+
+// agentMoveSpeed says how much has been sent, and how fast.
+func agentMoveSpeed(cx *core.Scope, s protocol.AgentMoveSnapshot) string {
+	return locales.AgentMoveProgress(cx, state.FormatBytes(uint64(s.SentBytes)), state.FormatBytes(uint64(s.TotalBytes)), state.FormatBytes(uint64(s.BytesPerSec)))
+}
+
 // agentMoveProgress follows a running move ("X / Y · avg Z/s", Cindy task migration) to its receipt or failure.
 func agentMoveProgress(cx *core.Scope, app *state.AppState, move func() *protocol.AgentMoveSnapshot) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -486,51 +538,21 @@ func agentMoveProgress(cx *core.Scope, app *state.AppState, move func() *protoco
 		Style:  core.Style{Gap: 10},
 		Children: []core.Node{
 			core.Text{
-				TestID: "agent-move-phase",
-				ContentFunc: func() string {
-					s := m()
-					switch s.Phase {
-					case protocol.AgentMovePreparing:
-						return locales.AgentMovePreparing(cx)
-					case protocol.AgentMoveSending:
-						return locales.AgentMoveSending(cx, s.HostName)
-					case protocol.AgentMoveImporting:
-						return locales.AgentMoveImporting(cx, s.HostName)
-					case protocol.AgentMoveDone:
-						return locales.AgentMoveDone(cx, s.HostName)
-					case protocol.AgentMoveCanceled:
-						return locales.AgentMoveCanceled(cx)
-					}
-					return locales.AgentMoveFailed(cx)
-				},
-				Style:     core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold},
-				StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+				TestID:      "agent-move-phase",
+				ContentFunc: func() string { return agentMovePhase(cx, m()) },
+				Style:       core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold},
+				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 			},
 			ui.Progress{
-				TestID: "agent-move-bar",
-				Value: func() float32 {
-					s := m()
-					if s.Phase == protocol.AgentMoveDone {
-						return 100
-					}
-					if s.TotalBytes <= 0 {
-						return 0
-					}
-					return 100 * float32(s.SentBytes) / float32(s.TotalBytes)
-				},
-				Indeterminate: func() bool {
-					p := m().Phase
-					return p == protocol.AgentMovePreparing || p == protocol.AgentMoveImporting
-				},
-				LabelFunc: func() string { return locales.AgentMoveTitle(cx) },
+				TestID:        "agent-move-bar",
+				Value:         func() float32 { return agentMovePercent(m()) },
+				Indeterminate: func() bool { return agentMoveUncounted(m()) },
+				LabelFunc:     func() string { return locales.AgentMoveTitle(cx) },
 			},
 			core.Show{
 				When: func() bool { return m().TotalBytes > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string {
-						s := m()
-						return locales.AgentMoveProgress(cx, state.FormatBytes(uint64(s.SentBytes)), state.FormatBytes(uint64(s.TotalBytes)), state.FormatBytes(uint64(s.BytesPerSec)))
-					}, 12, ui.Regular, colors.Muted)
+					return ui.Textf(func() string { return agentMoveSpeed(cx, m()) }, 12, ui.Regular, colors.Muted)
 				},
 			},
 			core.Show{

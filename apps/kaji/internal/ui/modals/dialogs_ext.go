@@ -17,6 +17,9 @@ import (
 )
 
 func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return chatSearchSheet(cx, app)
+	}
 	colors := ui.ColorsOf(cx)
 	return motion.Dialog{
 		TestID:    "chat-search-dialog",
@@ -66,16 +69,9 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 												func(cx *core.Scope, item func() protocol.ChatSearchMatch, _ func() int) core.Node {
 													m := item()
 													return motion.Button{
-														TestID: "chat-search-result-" + m.AgentID + "-" + strconv.FormatInt(m.Sequence, 10),
-														Label:  m.AgentTitle,
-														OnPress: func(core.PressEvent) {
-															app.ChatSearchOpen.Set(false)
-															if m.WorkspaceID != "" {
-																app.SelectWorkspace(m.WorkspaceID)
-															}
-															app.SelectAgent(m.AgentID)
-															app.ActivePane.Set(state.PaneChat)
-														},
+														TestID:  "chat-search-result-" + m.AgentID + "-" + strconv.FormatInt(m.Sequence, 10),
+														Label:   m.AgentTitle,
+														OnPress: func(core.PressEvent) { openChatMatch(app, m) },
 														Style: core.Style{
 															Padding:      core.All(10),
 															CornerRadius: 8,
@@ -130,14 +126,27 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// labelPalette are the colors of a label.
+var labelPalette = []string{"violet", "sky", "emerald", "orange", "pink", "indigo", "teal", "red", "amber", "blue"}
+
 func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	nameIn := core.NewSignal(cx, "")
 	colorIn := core.NewSignal(cx, "indigo")
-	palette := []string{"violet", "sky", "emerald", "orange", "pink", "indigo", "teal", "red", "amber", "blue"}
+	create := func() {
+		n := strings.TrimSpace(nameIn.GetUntracked())
+		if n == "" {
+			return
+		}
+		app.CreateOrUpdateLabel("", n, colorIn.GetUntracked())
+		nameIn.Set("")
+	}
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return labelManagerSheet(cx, app, nameIn, colorIn, create)
+	}
 
-	colorBtns := make([]core.Node, 0, len(palette))
-	for _, cName := range palette {
+	colorBtns := make([]core.Node, 0, len(labelPalette))
+	for _, cName := range labelPalette {
 		cn := cName
 		colorBtns = append(colorBtns, motion.Button{
 			Label:   cn,
@@ -189,14 +198,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.ActionCreate(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
-								OnPress: func() {
-									n := strings.TrimSpace(nameIn.GetUntracked())
-									if n == "" {
-										return
-									}
-									app.CreateOrUpdateLabel("", n, colorIn.GetUntracked())
-									nameIn.Set("")
-								},
+								OnPress:  create,
 							},
 						},
 					},

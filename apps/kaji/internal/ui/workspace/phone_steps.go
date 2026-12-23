@@ -90,7 +90,7 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 			}}
 		}},
 		core.Each(shown.Get, func(s chatview.Step) string { return s.Key }, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
-			return stepRow(cx, app, step)
+			return stepRow(cx, app, step, true)
 		}),
 	}}
 }
@@ -189,7 +189,8 @@ func stepDetail(s chatview.Step) (text string, mono bool) {
 	return "", false
 }
 
-func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step) core.Node {
+// stepRow is a step with what it was done with. Unless whole is set it does not open the rest, which only the steps of a conversation of its own have a page for.
+func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, whole bool) core.Node {
 	colors := phone.ColorsOf(cx)
 	detail := func() protocol.ToolCallDetail {
 		if d := step().Row().Item.Detail; d != nil {
@@ -239,7 +240,7 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step) cor
 		}},
 	}
 	open := func() { openStep(app, core.Untracked(cx, step)) }
-	opens := func() bool { return stepOpens(step()) }
+	opens := func() bool { return whole && stepOpens(step()) }
 	row := core.Style{Direction: core.Row, Gap: 14, Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Top: 11, Bottom: 11}, MinHeight: core.Pt(phone.Target)}
 	head := []core.Node{
 		core.View{Style: core.Style{Width: core.Pt(20), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{icon}},
@@ -264,7 +265,7 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step) cor
 					return strings.Join(all[max(0, len(all)-failedLines):], "\n")
 				}, phone.TypeMono.Merge(core.Style{LineHeight: 20}), colors.Muted, 0),
 			}},
-			core.Show{When: func() bool { return lineCount() > failedLines }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return whole && lineCount() > failedLines }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{AlignItems: core.AlignStart, Margin: core.Edges{Left: -8}}, Children: []core.Node{
 					phone.TextAction(cx, "thread-step-full", func() string { return locales.PhThreadOutputLines(cx, lineCount()) }, open),
 				}}

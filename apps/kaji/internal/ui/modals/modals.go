@@ -142,6 +142,33 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return launchChat
 	}
 
+	providerOptions := func() []ui.Option[string] {
+		provs := app.Providers.Get()
+		if len(provs) == 0 {
+			return []ui.Option[string]{{Value: "demo", Label: "Kaji Demo Agent", Leading: theme.ProviderMark{Provider: "demo", Size: 14}}}
+		}
+		out := make([]ui.Option[string], 0, len(provs))
+		for _, p := range provs {
+			lbl := p.Label
+			if lbl == "" {
+				lbl = p.Provider
+			}
+			if p.Status == protocol.ProviderStatusReady {
+				lbl += " (" + locales.ShellProviderReady(cx) + ")"
+			}
+			out = append(out, ui.Option[string]{Value: p.Provider, Label: lbl, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
+		}
+		return out
+	}
+	setProvider := func(v string) {
+		providerChosen = true
+		providerVal.Set(v)
+	}
+	setWorktree := func(v bool) {
+		worktreeChosen = true
+		useWorktree.Set(v)
+	}
+
 	submit := func() {
 		if app.WorkspaceCreation.GetUntracked() != nil {
 			return
@@ -185,6 +212,15 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		launchVal.Set(launchChat)
 	}
 
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return newWorkspaceSheet(cx, app, newWorkspaceForm{
+			path: pathVal, title: titleVal, branch: branchVal, prompt: promptVal,
+			worktree: useWorktree.Get, setWorktree: setWorktree,
+			launches: launchOptions, launch: effectiveLaunch, setLaunch: launchVal.Set,
+			providers: providerOptions, provider: providerVal.Get, setProvider: setProvider,
+			submit: submit,
+		})
+	}
 	return motion.Dialog{
 		TestID:    "new-workspace-dialog",
 		Open:      app.NewWorkspaceOpen.Get,
@@ -213,12 +249,9 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 								TitleFunc:  func() string { return locales.NewWsWorktreeTitle(cx) },
 								DetailFunc: func() string { return locales.NewWsWorktreeDetail(cx) },
 								Control: motion.Switch{
-									TestID:  "new-ws-worktree-switch",
-									Checked: useWorktree.Get,
-									OnChange: func(v bool) {
-										worktreeChosen = true
-										useWorktree.Set(v)
-									},
+									TestID:   "new-ws-worktree-switch",
+									Checked:  useWorktree.Get,
+									OnChange: setWorktree,
 								},
 							},
 						},
@@ -253,30 +286,10 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 									motion.Select[string]{
 										TestID: "new-ws-provider",
 										// Full width like the fields above, so a provider's name and its "(Ready)" are not cut at the select's default 200 pt.
-										Style: core.Style{Width: core.Pct(100)},
-										Value: providerVal.Get,
-										OnChange: func(v string) {
-											providerChosen = true
-											providerVal.Set(v)
-										},
-										OptionsFunc: func() []ui.Option[string] {
-											provs := app.Providers.Get()
-											if len(provs) == 0 {
-												return []ui.Option[string]{{Value: "demo", Label: "Kaji Demo Agent", Leading: theme.ProviderMark{Provider: "demo", Size: 14}}}
-											}
-											out := make([]ui.Option[string], 0, len(provs))
-											for _, p := range provs {
-												lbl := p.Label
-												if lbl == "" {
-													lbl = p.Provider
-												}
-												if p.Status == protocol.ProviderStatusReady {
-													lbl += " (" + locales.ShellProviderReady(cx) + ")"
-												}
-												out = append(out, ui.Option[string]{Value: p.Provider, Label: lbl, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
-											}
-											return out
-										},
+										Style:       core.Style{Width: core.Pct(100)},
+										Value:       providerVal.Get,
+										OnChange:    setProvider,
+										OptionsFunc: providerOptions,
 									}),
 								modalField(cx, func() string { return locales.NewWsInitialPrompt(cx) }, "",
 									motion.Input{
@@ -619,6 +632,25 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return png
 	}, nil)
 
+	caption := func() string {
+		if o := app.PairingOffer.Get(); o != nil {
+			return locales.PairDeviceHost(cx, o.Hostname)
+		}
+		if tailnet.Supported && app.ActiveHostID.Get() == "local" && endpoint.Get() == "" {
+			return locales.TailnetWaiting(cx)
+		}
+		return locales.PairDeviceWaiting(cx)
+	}
+	copyLink := func() {
+		if link := app.PairingLink.GetUntracked(); link != "" {
+			cx.SetClipboard(link)
+			app.NotifyInfo(locales.PairDeviceLinkCopied(cx))
+		}
+	}
+
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return pairDeviceSheet(cx, app, qrBytes.Get, caption, copyLink)
+	}
 	return motion.Dialog{
 		TestID:    "pair-device-dialog",
 		Open:      app.PairDialogOpen.Get,
@@ -657,17 +689,9 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Text{
-						ContentFunc: func() string {
-							if o := app.PairingOffer.Get(); o != nil {
-								return locales.PairDeviceHost(cx, o.Hostname)
-							}
-							if tailnet.Supported && app.ActiveHostID.Get() == "local" && endpoint.Get() == "" {
-								return locales.TailnetWaiting(cx)
-							}
-							return locales.PairDeviceWaiting(cx)
-						},
-						Style:     core.Style{FontSize: 12.5},
-						StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+						ContentFunc: caption,
+						Style:       core.Style{FontSize: 12.5},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
 					core.Text{
 						ContentFunc: app.PairingLink.Get,
@@ -684,12 +708,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Disabled: func() bool { return app.PairingLink.Get() == "" },
 				Icon:     lucide.Copy,
 				Variant:  ui.ButtonSecondary,
-				OnPress: func() {
-					if link := app.PairingLink.GetUntracked(); link != "" {
-						cx.SetClipboard(link)
-						app.NotifyInfo(locales.PairDeviceLinkCopied(cx))
-					}
-				},
+				OnPress:  copyLink,
 			},
 			motion.Action{
 				TestID:   "pair-device-close",
@@ -707,7 +726,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 		w := app.ArchiveConfirmWS.Get()
 		return w != nil && w.Kind == protocol.WorkspaceKindWorktree
 	}
-	archiveKeep := func() {
+	archive := func(deleteWorktree bool) {
 		w := app.ArchiveConfirmWS.GetUntracked()
 		app.ArchiveConfirmWS.Set(nil)
 		if w == nil {
@@ -717,9 +736,13 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
-				_, _ = cl.ArchiveWorkspace(ctx, w.ID, false, true)
+				_, _ = cl.ArchiveWorkspace(ctx, w.ID, deleteWorktree && w.Kind == protocol.WorkspaceKindWorktree, true)
 			}()
 		}
+	}
+	archiveKeep := func() { archive(false) }
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return archiveConfirmSheet(cx, app, archive)
 	}
 	folder := motion.AlertDialog{
 		TestID:          "archive-confirm-dialog",
@@ -776,22 +799,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Role:    core.AlertDestructive,
 				Variant: ui.ButtonDanger,
-				OnPress: func() {
-					w := app.ArchiveConfirmWS.GetUntracked()
-					app.ArchiveConfirmWS.Set(nil)
-					if w == nil {
-						return
-					}
-					cl := app.Client()
-					if cl == nil {
-						return
-					}
-					go func() {
-						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-						defer cancel()
-						_, _ = cl.ArchiveWorkspace(ctx, w.ID, w.Kind == protocol.WorkspaceKindWorktree, true)
-					}()
-				},
+				OnPress: func() { archive(true) },
 			},
 		},
 	}}

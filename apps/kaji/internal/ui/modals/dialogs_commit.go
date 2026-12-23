@@ -20,6 +20,18 @@ import (
 // commitRequestTimeout covers a commit or message generation whose model turn runs up to the daemon's five minute deadline.
 const commitRequestTimeout = 6 * time.Minute
 
+// commitForm is what the commit dialog and its phone sheet share.
+type commitForm struct {
+	files               *core.Signal[[]protocol.CheckoutDiffFile]
+	message             *core.Signal[string]
+	loading, generating *core.Signal[bool]
+	// included reports whether a file goes into the commit, include decides it, and chosen counts the ones that do.
+	included         func(path string) bool
+	include          func(path string, on bool)
+	chosen           func() int
+	generate, commit func()
+}
+
 // commitDialog is Ship's Commit…: the working tree's changed files, each of which can be left out of the commit, and the message, which is generated from the chosen files when left blank. The commit runs on the Ship button, which shows its progress and result.
 func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -92,6 +104,20 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return n
 	}
+	include := func(path string, on bool) {
+		excluded.Update(func(m map[string]bool) map[string]bool {
+			out := make(map[string]bool, len(m)+1)
+			for k, v := range m {
+				out[k] = v
+			}
+			if on {
+				delete(out, path)
+			} else {
+				out[path] = true
+			}
+			return out
+		})
+	}
 	generate := func() {
 		cl := app.Client()
 		ws := app.SelectedWorkspace()
@@ -130,6 +156,9 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return commitSheet(cx, app, commitForm{files: files, message: message, loading: loading, generating: generating, included: func(path string) bool { return !excluded.Get()[path] }, include: include, chosen: chosen, generate: generate, commit: commit})
+	}
 	return motion.Dialog{
 		TestID:    "ship-commit-dialog",
 		Open:      open.Get,
@@ -171,20 +200,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 																		TestID:    "ship-commit-file-" + f.Path,
 																		Checked:   func() bool { return !excluded.Get()[f.Path] },
 																		LabelFunc: func() string { return locales.ShipCommitFileToggle(cx, f.Path) },
-																		OnChange: func(on bool) {
-																			excluded.Update(func(m map[string]bool) map[string]bool {
-																				out := make(map[string]bool, len(m)+1)
-																				for k, v := range m {
-																					out[k] = v
-																				}
-																				if on {
-																					delete(out, f.Path)
-																				} else {
-																					out[f.Path] = true
-																				}
-																				return out
-																			})
-																		},
+																		OnChange:  func(on bool) { include(f.Path, on) },
 																	},
 																	core.Text{Content: f.Path, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 																	core.Text{Content: commitFileStat(f), Style: core.Style{FontFamily: ui.Mono, FontSize: 11}, StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} }},

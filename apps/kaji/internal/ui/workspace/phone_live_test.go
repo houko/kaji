@@ -457,3 +457,30 @@ func TestPhoneDetachKeepsToItsAgent(t *testing.T) {
 		t.Fatalf("detached %q, want the agent the question was about", req.AgentID)
 	}
 }
+
+// TestPhoneDockButtonsAreOneHeight has a comment to send beside a commit. Its label is one line, and the two buttons stay equally high where large text wraps it.
+func TestPhoneDockButtonsAreOneHeight(t *testing.T) {
+	s, host := startLive(t, nil, changesPage)
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", Dirty: true})
+	s.showFiles("a.go", goFile("a.go"))
+	host.answer(protocol.MsgReviewNoteUpsertReq, protocol.ReviewNotesUpdate{WorkspaceID: "w", Notes: []protocol.ReviewNote{{ID: "n", WorkspaceID: "w", File: "a.go", StartLine: 2, EndLine: 2, Body: "Say why"}}})
+	s.openMenu()
+	s.Press("id:btn-diff-add-comment")
+	s.WaitFor("id:diff-comment-input", 3*time.Second)
+	s.Type("id:diff-comment-input", "Say why")
+	s.Press("id:diff-comment-save")
+	s.WaitFor("id:btn-send-review", 3*time.Second)
+	for lang, label := range map[string]string{"en": "Send 1 comment", "ja": "コメント1件を送信", "zh-Hans": "发送 1 条评论"} {
+		for _, scale := range []float32{1, 2} {
+			s.SetEnvironment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: lang, FontScale: scale})
+			s.WaitFor("id:btn-send-review >> text:"+label, 3*time.Second)
+			commit, send := s.Find("id:diff-commit").WindowFrame(), s.Find("id:btn-send-review").WindowFrame()
+			if commit.Size.Height != send.Size.Height || commit.Origin.Y != send.Origin.Y {
+				t.Errorf("%s at %v: the commit is at %+v and the comments at %+v", lang, scale, commit, send)
+			}
+			if scale == 1 && send.Size.Height != 46 {
+				t.Errorf("%s: %q is %v high", lang, label, send.Size.Height)
+			}
+		}
+	}
+}

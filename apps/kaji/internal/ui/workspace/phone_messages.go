@@ -374,6 +374,9 @@ func (t *phoneThread) bubble(cx *core.Scope, row func() protocol.TimelineRow) co
 			delete(t.promptRefs, seq)
 		}
 	})
+	if studioBrief(core.Untracked(cx, row).Item.Text) {
+		return core.View{Ref: ref, Children: []core.Node{t.briefLine(cx, row)}}
+	}
 	return core.View{Ref: ref, Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Left: 44}}, Children: []core.Node{
 		t.acting(cx, "user-message", core.Style{MaxWidth: core.Pt(bubbleWidth)}, row, phoneBubble(cx, func() string { return row().Item.Text }, func(cx *core.Scope) core.Node {
 			return core.Each(func() []protocol.AgentAttachment { return row().Item.Attachments }, func(a protocol.AgentAttachment) string { return state.AttachmentKey(a) + a.Name }, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
@@ -390,12 +393,12 @@ func phoneBubble(cx *core.Scope, text func() string, above func(*core.Scope) cor
 		above(cx),
 		// A TextView shows the text as written and lets Find reach it.
 		core.Show{When: func() bool { return strings.TrimSpace(text()) != "" }, Then: func(cx *core.Scope) core.Node {
-			return ui.TextView{DocumentFunc: func() textview.Document { return plainDocument(text()) }, StyleOf: func(p textview.Part) core.Style {
+			return clipped(cx, text, ui.TextView{DocumentFunc: func() textview.Document { return plainDocument(text()) }, StyleOf: func(p textview.Part) core.Style {
 				if p == textview.PartRoot {
 					return phone.TypeBubble.Merge(core.Style{Color: colors.OnMine(), SelectionColor: colors.WaitingFill().Faded(.35)})
 				}
 				return core.Style{}
-			}}
+			}})
 		}},
 	}}
 }
@@ -429,7 +432,7 @@ func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.AgentAttac
 
 // reply is what the agent says: text on the page, without a bubble, a name or a portrait.
 func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
-	return t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, phoneText(cx, t.app, func() string { return row().Item.Text }, core.Untracked(cx, row).Item.Streaming, false, nil))
+	return t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, phoneText(cx, t.app, func() string { return readableReply(row().Item.Text) }, core.Untracked(cx, row).Item.Streaming, false, nil))
 }
 
 // phoneText is Markdown in the type of the conversation. Selectable text goes to selection as the user selects.

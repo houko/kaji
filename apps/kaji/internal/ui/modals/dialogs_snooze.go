@@ -43,6 +43,14 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 		sh.SnoozeWorkspaces([]string{sh.SnoozeCustomWS.GetUntracked()}, wake(), false)
 		closeDialog()
 	}
+	disabled := func(d time.Time) bool {
+		now := time.Now()
+		today := base.NewDate(now.Year(), now.Month(), now.Day(), base.TimeOfDay{})
+		return d.Before(today) || d.Sub(today) > protocol.MaxSnoozeAhead
+	}
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return snoozeCustomSheet(cx, app, day, clock, disabled, valid, closeDialog, save)
+	}
 	return motion.Dialog{
 		TestID:    "snooze-custom-dialog",
 		Open:      func() bool { return sh.SnoozeCustomWS.Get() != "" },
@@ -57,14 +65,10 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(260)},
 				Children: []core.Node{
 					ui.Calendar{
-						TestID:   "snooze-custom-calendar",
-						Value:    day.Get,
-						OnChange: day.Set,
-						DisabledMatcher: func(d time.Time) bool {
-							now := time.Now()
-							today := base.NewDate(now.Year(), now.Month(), now.Day(), base.TimeOfDay{})
-							return d.Before(today) || d.Sub(today) > protocol.MaxSnoozeAhead
-						},
+						TestID:          "snooze-custom-calendar",
+						Value:           day.Get,
+						OnChange:        day.Set,
+						DisabledMatcher: disabled,
 					},
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},

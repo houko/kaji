@@ -308,16 +308,19 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 											ui.Textf(func() string { return locales.BoardAutoRun(cx) }, 12.5, ui.Medium, colors.Text),
 										},
 									},
-									ui.NumberInput{
-										TestID:    "board-concurrency",
-										Value:     func() float64 { return float64(current().AutoRun.EffectiveConcurrency()) },
-										OnChange:  func(v float64) { boards.SetAutoRun(autoRun(), int(v), nil) },
-										Min:       protocol.MinBoardAutoRunConcurrency,
-										Max:       protocol.MaxBoardAutoRunConcurrency,
-										Step:      1,
-										LabelFunc: func() string { return locales.BoardConcurrency(cx) },
-										Style:     core.Style{Width: concurrencyWidth},
-									},
+									// How many run at once says nothing until some do, and a narrow row has no room to say what the number is.
+									core.Show{When: func() bool { return !compact.Get() || autoRun() }, Then: func(cx *core.Scope) core.Node {
+										return ui.NumberInput{
+											TestID:    "board-concurrency",
+											Value:     func() float64 { return float64(current().AutoRun.EffectiveConcurrency()) },
+											OnChange:  func(v float64) { boards.SetAutoRun(autoRun(), int(v), nil) },
+											Min:       protocol.MinBoardAutoRunConcurrency,
+											Max:       protocol.MaxBoardAutoRunConcurrency,
+											Step:      1,
+											LabelFunc: func() string { return locales.BoardConcurrency(cx) },
+											Style:     core.Style{Width: concurrencyWidth},
+										}
+									}},
 									motion.IconButton{
 										TestID:    "board-settings",
 										Icon:      lucide.Settings2,

@@ -115,20 +115,18 @@ func MobileSettingsPages(t *testing.T) {
 
 	// 2. A choice opens what it can be, with a check mark on what it is.
 	app.ScrollIntoView("id:settings-nav-appearance")
+	// A device's list still glides, and a tap then only stops it.
+	app.Settle()
 	app.Press("id:settings-nav-appearance")
 	app.WaitFor("id:settings-page-appearance", 3*time.Second)
 	app.Settle()
 	app.Screenshot("settings/phone-appearance")
-	app.Press("id:settings-theme-select")
-	app.WaitFor("id:settings-choice", 3*time.Second)
-	app.Settle()
-	app.Screenshot("settings/phone-choice")
-	app.Press("id:settings-theme-select-2")
-	app.WaitFor("id:settings-page-appearance", 3*time.Second)
-	app.WaitFor("id:settings-theme-select >> text:Dark", 3*time.Second)
+	app.Press("id:theme-choice-dark")
 	// Two sizes have no name of their own, and each still opens its own page.
 	app.Press("id:settings-row-appearance.code-size-choice")
 	app.WaitFor("id:settings-choice >> text:12 pt", 3*time.Second)
+	app.Settle()
+	app.Screenshot("settings/phone-choice")
 	app.Back()
 	app.WaitFor("id:settings-page-appearance", 3*time.Second)
 	app.Back()

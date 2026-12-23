@@ -172,6 +172,9 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	mode := core.NewSignal(cx, "both")
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return rewindSheet(cx, app, mode)
+	}
 	return motion.Dialog{
 		TestID:    "rewind-modal-dialog",
 		Open:      func() bool { return app.RewindTargetRow.Get() != nil },

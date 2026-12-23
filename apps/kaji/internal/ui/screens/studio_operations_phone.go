@@ -53,7 +53,7 @@ func companyOperationsPhone(cx *core.Scope, app *state.AppState, game *state.Stu
 				return phone.OrderFact(cx, "", func() string { return label }, func() string { return value })
 			}
 			facts := []core.Node{
-				fact(op.Ledger.Month, fmt.Sprintf("$%.4f", total.USD)),
+				fact(locales.PhOpsMonthSpend(cx), fmt.Sprintf("$%.4f", total.USD)),
 				fact(locales.StudioDeskLedgerToday(cx), strconv.Itoa(op.Ledger.Days[op.Today])),
 				fact(locales.StudioDeskUnpriced(cx), strconv.Itoa(total.Unpriced)),
 			}

@@ -4861,7 +4861,7 @@ botsTabItems:
 botsTabMemory:
   message: 记忆与人设
 botsTabAccessShort:
-  message: "权限"
+  message: "访问"
 botsTabMemoryShort:
   message: "记忆"
 botsTabAccess:
@@ -7454,7 +7454,7 @@ phThreadScopeBase:
 phThreadExpand:
   message: "展开 {count} 行"
 phThreadSendComments:
-  message: "把 {count} 条评论发给{name}"
+  message: "发送 {count} 条评论"
 phThreadHideTests:
   message: "隐藏测试"
 phThreadHideWhitespace:
@@ -7539,6 +7539,12 @@ phThreadComment:
   message: "评论"
 phThreadCommit:
   message: "提交"
+phOpsMonthSpend:
+  message: "本月花费"
+phThreadBrief:
+  message: "给智能体的指令"
+phThreadShowAll:
+  message: "显示全部"
 phThreadScope:
   message: "改动范围"
 phThreadFiles:
@@ -7609,7 +7615,7 @@ phWorkNewAgent:
 phWorkImport:
   message: "导入会话"
 phWorkCleanup:
-  message: "端口和清理"
+  message: "清理"
 phWorkCopies:
   message: "份数"
 phWorkToAccept:

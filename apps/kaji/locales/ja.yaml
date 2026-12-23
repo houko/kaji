@@ -4861,7 +4861,7 @@ botsTabItems:
 botsTabMemory:
   message: メモリと Soul
 botsTabAccessShort:
-  message: "権限"
+  message: "アクセス"
 botsTabMemoryShort:
   message: "メモリ"
 botsTabAccess:
@@ -7454,7 +7454,7 @@ phThreadScopeBase:
 phThreadExpand:
   message: "{count}行を展開"
 phThreadSendComments:
-  message: "コメント{count}件を{name}に送信"
+  message: "コメント{count}件を送信"
 phThreadHideTests:
   message: "テストを隠す"
 phThreadHideWhitespace:
@@ -7539,6 +7539,12 @@ phThreadComment:
   message: "コメント"
 phThreadCommit:
   message: "コミット"
+phOpsMonthSpend:
+  message: "今月の費用"
+phThreadBrief:
+  message: "エージェントへの指示"
+phThreadShowAll:
+  message: "すべて表示"
 phThreadScope:
   message: "表示する変更"
 phThreadFiles:
@@ -7609,7 +7615,7 @@ phWorkNewAgent:
 phWorkImport:
   message: "セッションを読み込む"
 phWorkCleanup:
-  message: "ポートと整理"
+  message: "クリーンアップ"
 phWorkCopies:
   message: "コピー数"
 phWorkToAccept:

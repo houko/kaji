@@ -125,6 +125,32 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
+	hosts := func() []ui.Option[string] {
+		var opts []ui.Option[string]
+		for _, h := range sh.HostsByRecent() {
+			opts = append(opts, ui.Option[string]{Value: h.ID, Label: h.Name, TestID: "share-host-" + h.ID})
+		}
+		return opts
+	}
+	removeFile := func(p string) {
+		files.Update(func(list []state.OutboxFile) []state.OutboxFile {
+			out := make([]state.OutboxFile, 0, len(list))
+			for _, f := range list {
+				if f.Path != p {
+					out = append(out, f)
+				}
+			}
+			return out
+		})
+	}
+
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return shareTargetSheet(cx, app, shareForm{
+			text: text, target: target, query: query, agent: agentID, workspace: workspaceID, provider: provider,
+			files: files.Get, removeFile: removeFile, hosts: hosts, switching: switching.Get, effectiveWorkspace: effectiveWorkspace,
+			canSend: canSend, send: send, discard: discard,
+		})
+	}
 	return motion.Dialog{
 		TestID:    "share-target-dialog",
 		Open:      func() bool { return sh.Current() != nil },
@@ -141,16 +167,10 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return modalField(cx, func() string { return locales.ShareHost(cx) }, "",
 								motion.Select[string]{
-									TestID:   "share-host",
-									Value:    app.ActiveHostID.Get,
-									OnChange: sh.SelectHost,
-									OptionsFunc: func() []ui.Option[string] {
-										var opts []ui.Option[string]
-										for _, h := range sh.HostsByRecent() {
-											opts = append(opts, ui.Option[string]{Value: h.ID, Label: h.Name, TestID: "share-host-" + h.ID})
-										}
-										return opts
-									},
+									TestID:      "share-host",
+									Value:       app.ActiveHostID.Get,
+									OnChange:    sh.SelectHost,
+									OptionsFunc: hosts,
 								})
 						},
 					},
@@ -198,18 +218,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									core.Each(files.Get, func(f state.OutboxFile) string { return f.Path },
 										func(cx *core.Scope, item func() state.OutboxFile, _ func() int) core.Node {
-											return shareFileChip(cx, item, func() {
-												p := item().Path
-												files.Update(func(list []state.OutboxFile) []state.OutboxFile {
-													out := make([]state.OutboxFile, 0, len(list))
-													for _, f := range list {
-														if f.Path != p {
-															out = append(out, f)
-														}
-													}
-													return out
-												})
-											})
+											return shareFileChip(cx, item, func() { removeFile(item().Path) })
 										}),
 								},
 							}
@@ -249,48 +258,66 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// shareWorkspaces are where the agent a share starts can work.
+func shareWorkspaces(app *state.AppState) []ui.Option[string] {
+	var opts []ui.Option[string]
+	for _, w := range app.Workspaces.Get() {
+		if !w.Archived {
+			opts = append(opts, ui.Option[string]{Value: w.ID, Label: w.Title, TestID: "share-workspace-" + w.ID})
+		}
+	}
+	return opts
+}
+
+// shareProviders are what the agent a share starts can run on.
+func shareProviders(app *state.AppState) []ui.Option[string] {
+	var opts []ui.Option[string]
+	for _, p := range app.Providers.Get() {
+		label := p.Label
+		if label == "" {
+			label = p.Provider
+		}
+		opts = append(opts, ui.Option[string]{Value: p.Provider, Label: label, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
+	}
+	return opts
+}
+
+// shareProvider is the provider picked for the agent a share starts, the composer's until one was.
+func shareProvider(app *state.AppState, provider *core.Signal[string]) string {
+	if p := provider.Get(); p != "" {
+		return p
+	}
+	return app.ComposerProvider.Get()
+}
+
+// shareWorkspaceTitle is the title of the workspace with the ID, empty when there is none.
+func shareWorkspaceTitle(app *state.AppState, id string) string {
+	for _, w := range app.Workspaces.Get() {
+		if w.ID == id {
+			return w.Title
+		}
+	}
+	return ""
+}
+
 // shareNewAgentFields picks the workspace and provider of the agent a share starts.
 func shareNewAgentFields(cx *core.Scope, app *state.AppState, workspaceID *core.Signal[string], effectiveWorkspace func() string, provider *core.Signal[string]) core.Node {
-	effectiveProvider := func() string {
-		if p := provider.Get(); p != "" {
-			return p
-		}
-		return app.ComposerProvider.Get()
-	}
 	return core.View{
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
 			modalField(cx, func() string { return locales.ShareWorkspace(cx) }, "",
 				motion.Select[string]{
-					TestID:   "share-workspace",
-					Value:    effectiveWorkspace,
-					OnChange: workspaceID.Set,
-					OptionsFunc: func() []ui.Option[string] {
-						var opts []ui.Option[string]
-						for _, w := range app.Workspaces.Get() {
-							if !w.Archived {
-								opts = append(opts, ui.Option[string]{Value: w.ID, Label: w.Title, TestID: "share-workspace-" + w.ID})
-							}
-						}
-						return opts
-					},
+					TestID:      "share-workspace",
+					Value:       effectiveWorkspace,
+					OnChange:    workspaceID.Set,
+					OptionsFunc: func() []ui.Option[string] { return shareWorkspaces(app) },
 				}),
 			modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
 				motion.Select[string]{
-					TestID:   "share-provider",
-					Value:    effectiveProvider,
-					OnChange: provider.Set,
-					OptionsFunc: func() []ui.Option[string] {
-						var opts []ui.Option[string]
-						for _, p := range app.Providers.Get() {
-							label := p.Label
-							if label == "" {
-								label = p.Provider
-							}
-							opts = append(opts, ui.Option[string]{Value: p.Provider, Label: label, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
-						}
-						return opts
-					},
+					TestID:      "share-provider",
+					Value:       func() string { return shareProvider(app, provider) },
+					OnChange:    provider.Set,
+					OptionsFunc: func() []ui.Option[string] { return shareProviders(app) },
 				}),
 		},
 	}
@@ -305,14 +332,6 @@ func shareAgentPicker(cx *core.Scope, app *state.AppState, query, agentID *core.
 			list = list[:shareAgentRows]
 		}
 		return list
-	}
-	wsTitle := func(id string) string {
-		for _, w := range app.Workspaces.Get() {
-			if w.ID == id {
-				return w.Title
-			}
-		}
-		return ""
 	}
 	return core.View{
 		Style: core.Style{Gap: 6},
@@ -363,7 +382,7 @@ func shareAgentPicker(cx *core.Scope, app *state.AppState, query, agentID *core.
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									},
 									core.Text{
-										ContentFunc: func() string { return wsTitle(item().WorkspaceID) },
+										ContentFunc: func() string { return shareWorkspaceTitle(app, item().WorkspaceID) },
 										MaxLines:    1,
 										Style:       core.Style{FontSize: 11.5},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },

@@ -180,7 +180,7 @@ func ColorMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 	children := []core.Node{choice("", locales.WorkspaceColorNone), ui.MenuSeparator{}}
 	for _, token := range protocol.ColorTokens {
-		children = append(children, choice(token, colorName(token)))
+		children = append(children, choice(token, ColorName(token)))
 	}
 	return motion.Submenu{
 		TestID:   "ws-menu-color-" + id,
@@ -191,8 +191,8 @@ func ColorMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
-// colorName is a palette colour's localized name.
-func colorName(token string) func(*core.Scope) string {
+// ColorName is a palette colour's localized name.
+func ColorName(token string) func(*core.Scope) string {
 	switch token {
 	case "violet":
 		return locales.ColorViolet

@@ -7532,7 +7532,7 @@ phThreadScopeBase:
 phThreadExpand:
   message: "{count, plural, one {Show # line} other {Show # lines}}"
 phThreadSendComments:
-  message: "{count, plural, one {Send # comment to {name}} other {Send # comments to {name}}}"
+  message: "{count, plural, one {Send # comment} other {Send # comments}}"
 phThreadHideTests:
   message: "Hide tests"
 phThreadHideWhitespace:
@@ -7617,6 +7617,12 @@ phThreadComment:
   message: "Comment"
 phThreadCommit:
   message: "Commit"
+phOpsMonthSpend:
+  message: "Spent this month"
+phThreadBrief:
+  message: "Instructions for the agent"
+phThreadShowAll:
+  message: "Show all"
 phThreadScope:
   message: "Changes to show"
 phThreadFiles:
@@ -7687,7 +7693,7 @@ phWorkNewAgent:
 phWorkImport:
   message: "Import a session"
 phWorkCleanup:
-  message: "Ports and cleanup"
+  message: "Clean up"
 phWorkCopies:
   message: "Copies"
 phWorkToAccept:

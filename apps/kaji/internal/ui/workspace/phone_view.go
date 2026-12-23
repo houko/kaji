@@ -141,9 +141,14 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 // onTop reports whether the conversation is the page that shows, and not one it opened over itself (tracked).
 func (t *phoneThread) onTop() bool { return t.app.Shell.PhoneTop().Page == state.PhoneThread }
 
-// threadRow is the row of the Control list the conversation belongs to, which names it (tracked).
+// threadRow is the row of the Control list the conversation belongs to, which names it (tracked). A mission's row carries who leads the latest mission of its workspace, and here the mission the conversation is about and whoever of its team it is with.
 func threadRow(app *state.AppState) state.ControlRow {
 	if r, ok := app.Control.Current(); ok {
+		if studio := app.Shell.Studio.Get(); studio != nil {
+			if it, who, ok := state.MissionOfAgent(studio.Items(), app.SelectedAgentID.Get(), studio.Staff.Get()); ok {
+				r.Mission, r.Staff = it, who
+			}
+		}
 		return r
 	}
 	var r state.ControlRow
@@ -165,7 +170,7 @@ func (t *phoneThread) header(cx *core.Scope) core.Node {
 			Detail: func() string {
 				r := row()
 				// Another agent of the workspace says which it is.
-				if ag := app.SelectedAgent(); ag != nil && ag.ID != r.Agent.ID && strings.TrimSpace(ag.Title) != "" {
+				if ag := app.SelectedAgent(); ag != nil && ag.ID != r.Agent.ID && strings.TrimSpace(ag.Title) != "" && ag.Title != phone.RowName(r) {
 					return ag.Title
 				}
 				return cmp.Or(phone.RowWork(r), phone.RowPlace(app, r))

@@ -369,6 +369,10 @@ type AppState struct {
 	LightboxAttachment        *core.Signal[*protocol.AgentAttachment]
 	ModelBrowserOpen          *core.Signal[bool]
 	ImportSessionOpen         *core.Signal[bool]
+	// ImportSessionInto is the workspace the list of sessions was opened for from a page that stays, "" for the selected one. Choosing a session leads there, and closing the list clears it.
+	ImportSessionInto *core.Signal[string]
+	// ChatSearching is on while the host has not answered the current query.
+	ChatSearching *core.Signal[bool]
 	// UsageOpen shows the Usage dialog over the current destination.
 	UsageOpen           *core.Signal[bool]
 	VoiceOverlayOpen    *core.Signal[bool]
@@ -641,6 +645,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
 		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
+		ChatSearching:        core.NewSignal(cx, false),
 		PaneFindOpen:         core.NewSignal(cx, false),
 		PaneFindQuery:        core.NewSignal(cx, ""),
 		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
@@ -652,6 +657,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		LightboxAttachment:   core.NewSignal[*protocol.AgentAttachment](cx, nil),
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),
+		ImportSessionInto:    core.NewSignal(cx, ""),
 		UsageOpen:            core.NewSignal(cx, false),
 		AutomationsTab:       core.NewSignal(cx, AutomationsSchedules),
 		ProjectsTab:          core.NewSignal(cx, ProjectsTabList),
