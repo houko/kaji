@@ -375,6 +375,11 @@ func TestControlFits(t *testing.T) {
 				}
 				r.s.Workspaces.Set(spaces)
 			})
+			// The host's refusal can arrive late and deal the card again: measure it once it has slid in.
+			r.WaitUntil(3*time.Second, func() bool {
+				r.Advance(300 * time.Millisecond)
+				return r.Find("id:request-allow").WindowFrame().Origin.X < 320
+			})
 			for _, id := range []string{"control-search", "open-settings", "home-host", "control-chips-all", "control-deck-next", "request-allow", "request-deny", "control-row-workspace:c", "control-row-workspace:d"} {
 				f := r.Find("id:" + id).WindowFrame()
 				if f.Size.Width < 44 || f.Size.Height < 44 {

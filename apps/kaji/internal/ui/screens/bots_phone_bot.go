@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -35,11 +36,11 @@ func botPhonePage(cx *core.Scope, app *state.AppState, bot func() protocol.Bot, 
 // botPhoneHome is a bot's conversation over the field that writes to it. What waits for an answer comes last, next to the field.
 func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.Bot, confirms botsConfirms) core.Node {
 	draft := core.NewSignal(cx, "")
-	messages := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
+	messages := core.NewMemoFunc(cx, func() []botLine {
 		if confirms.newChat.Get() {
 			return nil
 		}
-		return botMessages(app, selected())
+		return lastOf(botLines(botRows(app, selected())), botMessagesShown)
 	}, nil)
 	agent := func() *protocol.AgentSnapshot { return app.Bots.BotHomeAgent(selected()) }
 	request := agentRequest(cx, app, func() []state.ControlRequest {
@@ -101,8 +102,11 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		}},
 		core.Show{When: func() bool { return len(messages.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "bot-home-messages", Style: core.Style{Gap: 14, Padding: core.Edges{Top: 14, Right: phone.Inset, Bottom: 4, Left: phone.Inset}}, Children: []core.Node{
-				core.Each(messages.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) }, func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
-					return botPhoneMessage(cx, func() protocol.TimelineItem { return item().Item })
+				core.Each(messages.Get, botLine.key, func(cx *core.Scope, item func() botLine, _ func() int) core.Node {
+					if len(item().Work) > 0 {
+						return workspace.WorkLine(cx, "bot-home-work", func() []protocol.TimelineRow { return item().Work })
+					}
+					return botPhoneMessage(cx, func() protocol.TimelineItem { return item().Row.Item })
 				}),
 			}}
 		}},
@@ -125,9 +129,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 	return core.Group{
 		list,
 		botItemSheetOf(cx, app, sheet, app.Bots.Items.Get, "bot-item-"),
-		phone.Dock(cx,
-			phone.Field{TestID: "bot-chat-input", Value: draft.Get, OnChange: draft.Set, OnSubmit: send, Multiline: true, Placeholder: func() string { return locales.PhoneMessage(cx, selected().Name) }, Disabled: func() bool { return !phone.Online(app) }},
-			phone.SendButton(cx, "bot-chat-send-btn", func() string { return locales.BotsSendChat(cx) }, off, send)),
+		phone.Composer{TestID: "bot-chat-input", SendID: "bot-chat-send-btn", Value: draft.Get, OnChange: draft.Set, OnSend: send, Placeholder: func() string { return locales.PhoneMessage(cx, selected().Name) }, SendLabel: func() string { return locales.BotsSendChat(cx) }, Disabled: func() bool { return !phone.Online(app) }},
 	}
 }
 
@@ -205,14 +207,43 @@ func botSuggestion(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 	}}, phone.Hairline(cx, phone.TextEdge)}
 }
 
-// botPhoneMessage is one line of a bot's conversation: the owner's at the right, the bot's across the page, and what it ran or failed at in one line.
+// botLine is a line of a bot's conversation: something said, or the Work the bot did between two of them.
+type botLine struct {
+	Row  protocol.TimelineRow
+	Work []protocol.TimelineRow
+}
+
+func (l botLine) key() string {
+	r := l.Row
+	if len(l.Work) > 0 {
+		r = l.Work[0]
+	}
+	return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID)
+}
+
+// botLines folds the tool calls that follow one another in rows into one line.
+func botLines(rows []protocol.TimelineRow) []botLine {
+	var out []botLine
+	for _, r := range rows {
+		n := len(out)
+		switch {
+		case r.Item.Type != protocol.TimelineToolCall:
+			out = append(out, botLine{Row: r})
+		case n > 0 && len(out[n-1].Work) > 0:
+			out[n-1].Work = append(out[n-1].Work, r)
+		default:
+			out = append(out, botLine{Work: []protocol.TimelineRow{r}})
+		}
+	}
+	return out
+}
+
+// botPhoneMessage is something said in a bot's conversation: the owner's at the right, the bot's across the page, and what it failed at in one line.
 func botPhoneMessage(cx *core.Scope, item func() protocol.TimelineItem) core.Node {
 	colors := phone.ColorsOf(cx)
 	switch item().Type {
 	case protocol.TimelineUserMessage:
 		return phoneBubble(cx, func() string { return stripBotInternalContext(item().Text) })
-	case protocol.TimelineToolCall:
-		return phoneToolLine(cx, item)
 	case protocol.TimelineError:
 		return core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Top: 2}}, Children: []core.Node{ui.Icon(lucide.CircleAlert, 16, colors.Danger)}},
@@ -232,19 +263,6 @@ func phoneBubble(cx *core.Scope, text func() string) core.Node {
 
 func phoneMarkdown(text func() string) core.Node {
 	return ui.TextView{MarkdownFunc: text, Selectable: true, Styles: textview.Styles{textview.PartRoot: phone.TypeReading}}
-}
-
-func phoneToolLine(cx *core.Scope, item func() protocol.TimelineItem) core.Node {
-	colors := phone.ColorsOf(cx)
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-		ui.Icon(lucide.Wrench, 14, colors.Faint),
-		phone.Label(func() string {
-			if it := item(); it.ToolStatus != "" {
-				return it.ToolName + " · " + string(it.ToolStatus)
-			}
-			return item().ToolName
-		}, phone.TypeMono.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Muted, 1),
-	}}
 }
 
 // botWorkingLine says that a turn runs, and stops it.

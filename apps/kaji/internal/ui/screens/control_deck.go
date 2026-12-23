@@ -2,6 +2,7 @@ package screens
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -114,7 +115,7 @@ func (c *controlPage) card(cx *core.Scope, item func() state.ControlRequest, _ f
 		}}
 }
 
-// queue is who waits behind the card in front, and goes on to the first of them.
+// queue is who waits behind the card in front, and goes on to the first of them. On the narrowest phones it is their number, which leaves the card's own words their room.
 func (c *controlPage) queue(cx *core.Scope, waiting func() []state.ControlRequest, next func()) core.Node {
 	const size, overlap, ring = phone.AvatarQueue, core.Points(9), core.Points(2)
 	face := func(i int) core.Node {
@@ -135,21 +136,32 @@ func (c *controlPage) queue(cx *core.Scope, waiting func() []state.ControlReques
 			})
 		}}
 	}
+	narrow := func() bool { return cx.Env().Window().Width < 360 }
+	// edge is how far the target reaches into the card's padding on a narrow phone.
+	const edge core.Points = 10
 	return base.Button{TestID: "control-deck-next", LabelFunc: func() string {
 		return locales.PhoneNextRequest(cx) + ", " + locales.PhoneWaitingElsewhere(cx, len(waiting()))
 	}, OnPress: func(core.PressEvent) { next() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 2, MinWidth: core.Pt(phone.Target), Height: core.Pt(phone.Target), FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Opacity: core.Alpha(.6)}, FocusVisible: ui.FocusRing(cx, 0)}
+			s := core.Style{Active: &core.Style{Opacity: core.Alpha(.6)}, FocusVisible: ui.FocusRing(cx, 0)}
+			if narrow() {
+				s.Margin, s.Padding = core.Edges{Right: -edge}, core.Edges{Right: edge}
+			}
+			return s
 		},
 		Children: []core.Node{
-			// The first stands over the second.
-			core.View{Style: core.Style{Height: core.Pt(size)}, StyleFunc: func() core.Style {
-				if len(waiting()) > 1 {
-					return core.Style{Width: core.Pt(2*size - overlap)}
-				}
-				return core.Style{Width: core.Pt(size)}
-			}, Children: []core.Node{face(1), face(0)}},
+			core.Show{When: narrow, Then: func(*core.Scope) core.Node {
+				return phone.Label(func() string { return strconv.Itoa(len(waiting())) }, phone.TypeButton, c.colors.Text, 1)
+			}, Else: func(*core.Scope) core.Node {
+				// The first stands over the second.
+				return core.View{Style: core.Style{Height: core.Pt(size)}, StyleFunc: func() core.Style {
+					if len(waiting()) > 1 {
+						return core.Style{Width: core.Pt(2*size - overlap)}
+					}
+					return core.Style{Width: core.Pt(size)}
+				}, Children: []core.Node{face(1), face(0)}}
+			}},
 			ui.Icon(lucide.ChevronRight, 18, c.colors.Text),
 		}}
 }

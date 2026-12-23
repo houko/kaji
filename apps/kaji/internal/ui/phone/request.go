@@ -240,7 +240,14 @@ func (c *requestCard) head() core.Node {
 		}
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(24)}, Children: kids}
 	}
-	line := []core.Node{Label(c.Name, TypeName.Merge(core.Style{FlexShrink: core.NoShrink, MaxWidth: core.Pct(60)}), colors.Text, 1)}
+	name := Label(c.Name, TypeName.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Text, 1)
+	name.StyleFunc = func() core.Style {
+		if c.Work != nil && c.Work() != "" {
+			return core.Style{Color: colors.Text(), MaxWidth: core.Pct(60)}
+		}
+		return core.Style{Color: colors.Text(), MaxWidth: core.Pct(100)}
+	}
+	line := []core.Node{name}
 	if c.Work != nil {
 		line = append(line, Label(c.Work, TypeWork.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Muted, 1))
 	}

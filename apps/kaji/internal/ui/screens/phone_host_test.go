@@ -113,7 +113,7 @@ var phoneHostProviders = []protocol.ProviderSnapshotEntry{
 }
 
 // startPhoneHost mounts page on a phone whose host has agents, one workspace for each. ready, which may be nil, writes more answers.
-func startPhoneHost(t *testing.T, agents []protocol.AgentSnapshot, ready func(*phoneHost), page func(*core.Scope, *state.AppState, *PhoneStudio) core.Node) *phoneHostRig {
+func startPhoneHost(t *testing.T, agents []protocol.AgentSnapshot, ready func(*phoneHost), page func(*core.Scope, *state.AppState, *PhoneStudio) core.Node, opts ...nsgotest.Option) *phoneHostRig {
 	t.Helper()
 	h := &phoneHost{t: t, answers: map[string]func(json.RawMessage) (any, string){}, asked: map[string][]json.RawMessage{}}
 	var spaces []protocol.Workspace
@@ -138,7 +138,7 @@ func startPhoneHost(t *testing.T, agents []protocol.AgentSnapshot, ready func(*p
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
 		r.s.CompactLayout.Set(true)
 		return core.View{Style: phone.Fill, Children: []core.Node{page(cx, r.s, NewPhoneStudio(cx, r.s))}}
-	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Locale: "en"}))
+	}, append([]nsgotest.Option{nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Locale: "en"})}, opts...)...)
 	r.WaitUntil(10*time.Second, func() bool {
 		return r.s.ConnStatus.GetUntracked() == "connected" && len(r.s.Agents.GetUntracked()) == len(agents) && len(r.s.Workspaces.GetUntracked()) == len(spaces) && len(r.s.Providers.GetUntracked()) == len(phoneHostProviders) && r.s.Shell.Studio.GetUntracked().Ready.GetUntracked() && r.s.Shell.Studio.GetUntracked().StaffRead.GetUntracked()
 	})

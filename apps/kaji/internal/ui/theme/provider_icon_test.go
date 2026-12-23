@@ -1,8 +1,10 @@
 package theme
 
 import (
+	"math"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	ailogo "github.com/yldm-tech/ai-logo/nsgo"
 )
@@ -54,5 +56,38 @@ func TestDemoProviderWearsKajiMark(t *testing.T) {
 	}
 	if w, h := KajiMarkMonoSVG().Size(); w <= 0 || h <= 0 {
 		t.Error("Kaji's monochrome mark should parse with a size")
+	}
+}
+
+// A white mark reads on every provider's tile, and the brands that have a color differ from each other.
+func TestProviderFill(t *testing.T) {
+	seen := map[core.Color]string{}
+	for id := range providerMarks {
+		fill := ProviderFill(id, "")
+		r, g, b, a := fill.Components()
+		if a != 1 {
+			t.Errorf("%s: the tile lets the page through: %v", id, fill)
+		}
+		linear := func(v float64) float64 {
+			if v <= .04045 {
+				return v / 12.92
+			}
+			return math.Pow((v+.055)/1.055, 2.4)
+		}
+		if got := 1.05 / (.2126*linear(r) + .7152*linear(g) + .0722*linear(b) + .05); got < 3 {
+			t.Errorf("%s: white has a contrast of %.2f with the tile", id, got)
+		}
+		if other := seen[fill]; other != "" && fill != ProviderNeutral {
+			t.Errorf("%s and %s have one color", id, other)
+		}
+		seen[fill] = id
+	}
+	for id := range providerFills {
+		if _, ok := providerMarks[id]; !ok {
+			t.Errorf("%s has a color and no mark", id)
+		}
+	}
+	if ProviderFill("my-claude", "claude") != ProviderFill("claude", "") {
+		t.Error("a provider built on Claude should have its color")
 	}
 }

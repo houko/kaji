@@ -646,6 +646,16 @@ func botHomeMessages(app *state.AppState) []protocol.TimelineRow {
 }
 
 func botMessages(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
+	return lastOf(botRows(app, b), botMessagesShown)
+}
+
+// botMessagesShown is how much of a bot's conversation its page shows.
+const botMessagesShown = 30
+
+func lastOf[T any](list []T, n int) []T { return list[max(0, len(list)-n):] }
+
+// botRows is the whole conversation, of which botMessages is the end (tracked).
+func botRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 	if b.HomeAgentID == "" {
 		return nil
 	}
@@ -664,9 +674,6 @@ func botMessages(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 				msgs = append(msgs, r)
 			}
 		}
-	}
-	if len(msgs) > 30 {
-		msgs = msgs[len(msgs)-30:]
 	}
 	return msgs
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -200,12 +201,23 @@ func botGroupPhoneTurn(cx *core.Scope, app *state.AppState, item func() protocol
 	from := func() protocol.Bot { return botNamed(app, item().Labels["kaji.bot_id"]) }
 	text := func() string { t, _ := latestTurnStream(app, id); return t }
 	asks := agentRequest(cx, app, func() []state.ControlRequest { return agentRequests(app, item()) })
-	tools := func() []protocol.TimelineItem { _, t := latestTurnStream(app, id); return t }
+	work := func() []protocol.TimelineRow {
+		var out []protocol.TimelineRow
+		for _, r := range app.TimelineSignal(id).Get() {
+			switch r.Item.Type {
+			case protocol.TimelineUserMessage:
+				out = nil
+			case protocol.TimelineToolCall:
+				out = append(out, r)
+			}
+		}
+		return out
+	}
 	return core.View{TestID: "bot-group-live-" + id, Children: []core.Node{
 		botGroupLine(cx, "", botAvatar(app, from, phone.AvatarThread, func() phone.Badge { return agentBadge(item()) }), func() string { name, _ := botLabelForAgent(app, item()); return name }, nil,
-			core.Each(tools, func(t protocol.TimelineItem) string { return t.ID }, func(cx *core.Scope, t func() protocol.TimelineItem, _ func() int) core.Node {
-				return phoneToolLine(cx, t)
-			}),
+			core.Show{When: func() bool { return len(work()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				return workspace.WorkLine(cx, "bot-group-work-"+id, work)
+			}},
 			core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node { return phoneMarkdown(text) }},
 		),
 		core.Show{When: func() bool { return len(asks()) > 0 }, Then: func(*core.Scope) core.Node {
@@ -291,9 +303,7 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g botGroupPage) core
 				phone.IconButton{TestID: "bot-group-reply-clear", Icon: lucide.X, Size: 20, Label: func() string { return locales.ActionCancel(cx) }, OnPress: func() { g.replyTo.Set(nil) }},
 			}}
 		}},
-		phone.Dock(cx,
-			phone.Field{TestID: "bot-group-composer", Value: g.draft.Get, OnChange: g.draft.Set, OnSubmit: send, Multiline: true, Placeholder: groupMessage, Disabled: func() bool { return !phone.Online(app) }},
-			phone.SendButton(cx, "bot-group-send-btn", func() string { return locales.BotsSendChat(cx) }, off, send)),
+		phone.Composer{TestID: "bot-group-composer", SendID: "bot-group-send-btn", Value: g.draft.Get, OnChange: g.draft.Set, OnSend: send, Placeholder: groupMessage, SendLabel: func() string { return locales.BotsSendChat(cx) }, Disabled: func() bool { return !phone.Online(app) }},
 	}
 }
 
