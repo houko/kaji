@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -206,6 +207,7 @@ func (f *fixture) workers() []int {
 
 func (f *fixture) start() {
 	f.t.Helper()
+	f.awaitFreeAddr()
 	d, err := server.Start(server.Options{HomeDir: f.home, ListenAddr: f.addr, WorkerBinary: f.bin})
 	if err != nil {
 		f.t.Fatalf("start daemon: %v", err)
@@ -215,6 +217,20 @@ func (f *fixture) start() {
 	if err := f.cl.Connect(f.ctx); err != nil {
 		f.t.Fatalf("connect: %v", err)
 	}
+}
+
+// awaitFreeAddr waits until nothing answers on the daemon's address. The tests run in parallel, so a process another one is forking holds a copy of the closed listener until it execs. A trial listener could be copied the same way, so this dials.
+func (f *fixture) awaitFreeAddr() {
+	f.t.Helper()
+	for range 500 {
+		conn, err := net.DialTimeout("tcp", f.addr, time.Second)
+		if err != nil {
+			return
+		}
+		_ = conn.Close()
+		time.Sleep(20 * time.Millisecond)
+	}
+	f.t.Fatalf("%s is still in use", f.addr)
 }
 
 func (f *fixture) stop() {
@@ -301,11 +317,17 @@ func (f *fixture) lines(id string) []string {
 	return out
 }
 
+// expect waits for the timeline to be want: after a restart the daemon replays the turn's events, and until then a finished message can show as streaming.
 func (f *fixture) expect(id string, want ...string) {
 	f.t.Helper()
-	if got := f.lines(id); strings.Join(got, "\n") != strings.Join(want, "\n") {
-		f.t.Fatalf("timeline:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	var got []string
+	for range 250 {
+		if got = f.lines(id); slices.Equal(got, want) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
+	f.t.Fatalf("timeline:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 }
 
 func (f *fixture) awaitLines(id string, n int) {

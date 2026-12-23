@@ -16,7 +16,7 @@ func AttentionVisualAcceptance(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("text:Analysis for", fixture.DemoStart)
 
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -78,7 +78,7 @@ func AttentionNotificationRouting(t *testing.T) {
 	app.NotificationAnswer = core.NotificationsGranted
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("text:Analysis for", fixture.DemoStart)
 	app.WaitFor("id:explorer-file-README.md", 3*time.Second)
 	app.Press("id:explorer-file-README.md")
 	app.WaitFor("id:pane-editor", 3*time.Second)

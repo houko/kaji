@@ -22,7 +22,7 @@ func TestKajiGLBViewer(t *testing.T) {
 	app, daemon := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("text:Analysis for", fixture.DemoStart)
 	app.WaitFor("id:explorer-file-README.md", 5*time.Second)
 	dir := fixture.DemoWorkspaceCwd(t, daemon)
 	if err := os.WriteFile(filepath.Join(dir, "Mira.glb"), viewerModel, 0644); err != nil {

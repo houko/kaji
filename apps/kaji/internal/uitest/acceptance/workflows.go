@@ -23,7 +23,7 @@ func DesktopFullWorkflow(t *testing.T) {
 
 	// 2. Click "Try interactive demo workspace" -> creates real workspace, files, and runs demo agent.
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Screenshot("02-desktop-workspace-chat")
 
@@ -143,7 +143,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	fixture.ShowTools(app)
 
@@ -230,7 +230,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// 1. Inspect Edit tool call -> Tool Call Details Dialog with real syntax-highlighted Diff! The answered turn is folded, so open it first.
@@ -322,7 +322,7 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	// Start from interactive demo git workspace so Arena spawns real isolated git worktrees!
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// 1. Open Parallel Worktree Arena Launcher Modal & launch 2 concurrent worktree lanes

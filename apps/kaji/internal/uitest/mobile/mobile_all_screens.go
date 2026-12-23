@@ -44,7 +44,7 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:mobile-workspace-header", 8*time.Second)
+	app.WaitFor("id:mobile-workspace-header", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 8*time.Second)
 	app.Settle()
 

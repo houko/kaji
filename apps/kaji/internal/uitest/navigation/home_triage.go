@@ -257,7 +257,7 @@ func HomeLanding(t *testing.T) {
 	empty.Settle()
 	empty.Screenshot("home/after-empty")
 	empty.Press("id:welcome-start-demo")
-	empty.WaitFor("id:workspace-surface", 5*time.Second)
+	empty.WaitFor("id:workspace-surface", fixture.DemoStart)
 }
 
 // HomeRecovery opens the same compact layout with a request interrupted before its receipt arrived.

@@ -60,7 +60,7 @@ func ScheduleRunnerReliabilityVisual(t *testing.T) {
 	app, d := startScheduleRunnerApp(t)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	cl := fixture.DialTestDaemon(t, d)

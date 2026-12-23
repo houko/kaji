@@ -52,7 +52,7 @@ func SideChats(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	// The agent tabs and the chat header's ⋯ are in the tools, so the check that a side chat gets no agent tab looks at a shown strip.
 	fixture.ShowTools(app)
