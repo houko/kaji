@@ -1038,21 +1038,21 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				// Directory Sync controls
-				settingItem(cx, app, "hub.directory-sync", motion.FormRow{
+				settingsAtComputer(cx, settingItem(cx, app, "hub.directory-sync", motion.FormRow{
 					TitleFunc: func() string { return locales.DirSyncSource(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
 					},
-				}),
-				motion.FormRow{
+				})),
+				settingsAtComputer(cx, motion.FormRow{
 					TitleFunc: func() string { return locales.DirSyncTarget(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", LabelFunc: func() string { return locales.DirSyncTarget(cx) }}},
 					},
-				},
-				core.View{
+				}),
+				settingsAtComputer(cx, core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
 						motion.Action{
@@ -1082,7 +1082,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-				},
+				}),
 			},
 		},
 

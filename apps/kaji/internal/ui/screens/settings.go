@@ -789,6 +789,14 @@ func settingsFields(cx *core.Scope, align core.Align) core.Style {
 	return core.Style{Direction: core.Row, AlignItems: align, Gap: 8}
 }
 
+// settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer.
+func settingsAtComputer(cx *core.Scope, node core.Node) core.Node {
+	if idiom := cx.Env().Idiom(); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
+		return nil
+	}
+	return node
+}
+
 func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	syncSrc := core.NewSignal(cx, "")
@@ -914,13 +922,13 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.HostAdd(cx) },
 					OnPress:   app.OpenAddHost,
 				}),
-				settingItem(cx, app, "hosts.pair", motion.FormRow{
+				settingsAtComputer(cx, settingItem(cx, app, "hosts.pair", motion.FormRow{
 					TestID:     "settings-pair",
 					Icon:       lucide.QrCode,
 					TitleFunc:  func() string { return locales.HostPair(cx) },
 					DetailFunc: func() string { return locales.HostPairSubtitle(cx) },
 					OnPress:    func() { app.PairDialogOpen.Set(true) },
-				}),
+				})),
 			},
 		},
 		core.Show{When: func() bool { return runtime.GOOS != "js" }, Then: func(cx *core.Scope) core.Node {
@@ -928,7 +936,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{When: func() bool { return app.ActiveHostID.Get() == "local" }, Then: func(cx *core.Scope) core.Node { return shellkit.TailnetPanel(cx, app, true, nil) }, Else: func(cx *core.Scope) core.Node { return shellkit.TailnetPanel(cx, app, false, nil) }},
 			}}}}
 		}},
-		motion.FormSection{
+		settingsAtComputer(cx, motion.FormSection{
 			TitleFunc: func() string { return locales.DirSyncTitle(cx) },
 			Children: []core.Node{
 				settingItem(cx, app, "hosts.directory-sync", core.View{
@@ -987,7 +995,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				}),
 			},
-		},
+		}),
 	}
 }
 

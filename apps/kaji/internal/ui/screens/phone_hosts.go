@@ -3,6 +3,7 @@ package screens
 import (
 	"cmp"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,6 +37,21 @@ func settingsHostVia(cx *core.Scope, h state.HostEntry) string {
 	}
 	if u, err := url.Parse(h.URL); err == nil {
 		return u.Hostname()
+	}
+	return ""
+}
+
+// settingsHostAddress is the address of h when another computer has the same name, which tells the two apart (tracked).
+func settingsHostAddress(app *state.AppState, h state.HostEntry) string {
+	name := settingsHostName(h)
+	if !slices.ContainsFunc(app.Hosts.Get(), func(other state.HostEntry) bool { return other.ID != h.ID && settingsHostName(other) == name }) {
+		return ""
+	}
+	if h.SSHTarget != "" {
+		return h.SSHTarget
+	}
+	if u, err := url.Parse(h.URL); err == nil {
+		return u.Host
 	}
 	return ""
 }
@@ -105,7 +121,13 @@ func settingsHostRow(cx *core.Scope, app *state.AppState, id string, item func()
 	now := usageview.MinuteClock(cx)
 	current := func() bool { return item().ID == app.ActiveHostID.Get() }
 	name := func() string { return settingsHostName(item()) }
-	words := func() string { return settingsHostWords(cx, app, item(), now.Get()) }
+	words := func() string {
+		words := settingsHostWords(cx, app, item(), now.Get())
+		if address := settingsHostAddress(app, item()); address != "" {
+			return address + " · " + words
+		}
+		return words
+	}
 	title := phone.Label(name, phone.TypeLabel, nil, 1)
 	title.StyleFunc = func() core.Style {
 		if current() {
@@ -135,7 +157,13 @@ func settingsHostRow(cx *core.Scope, app *state.AppState, id string, item func()
 }
 
 // settingsConnect shows another computer, or dials the current one again.
-func settingsConnect(app *state.AppState, h state.HostEntry) { go app.ConnectHost(h) }
+func settingsConnect(app *state.AppState, h state.HostEntry) {
+	if h.ID == app.ActiveHostID.GetUntracked() {
+		app.Reconnect()
+		return
+	}
+	go app.ConnectHost(h)
+}
 
 // settingsComputers is the card of the paired computers on the settings page. Another one becomes the current one, which opens its own page.
 func settingsComputers(cx *core.Scope, app *state.AppState) core.Node {
@@ -186,10 +214,19 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 		}
 		return ""
 	}
+	how := func() string {
+		if needsPairing() && !connecting() {
+			return locales.PhonePairNeeded(cx, title())
+		}
+		return settingsHostWords(cx, app, host(), now.Get())
+	}
 	// Why the current computer does not answer, once it has been tried.
 	why := func() string {
 		if !current() || online() || connecting() {
 			return ""
+		}
+		if needsPairing() {
+			return app.ConnHelp.Get()
 		}
 		return cmp.Or(app.ConnHelp.Get(), locales.PhSettingsNoAnswer(cx, title()))
 	}
@@ -199,7 +236,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 		phone.PageHeader(cx, title, back, nil),
 		phone.Column("settings-host-list", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2, Bottom: 16}}, Children: []core.Node{
 			settingsCard(cx,
-				settingsLine{Icon: lucide.Monitor, Title: func() string { return settingsHostWords(cx, app, host(), now.Get()) }, Detail: why, End: core.Show{When: connecting, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }}},
+				settingsLine{Icon: lucide.Monitor, Title: how, Detail: why, End: core.Show{When: connecting, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }}},
 				core.Show{When: func() bool { return !connecting() && !needsPairing() && !(current() && online()) }, Then: func(cx *core.Scope) core.Node {
 					return settingsLine{TestID: "settings-host-connect", Accent: true, Icon: lucide.Plug, Title: func() string {
 						if current() {

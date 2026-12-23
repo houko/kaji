@@ -170,7 +170,7 @@ func MobileSettingsPages(t *testing.T) {
 	app.WaitFor("id:settings-page-tunnels", 3*time.Second)
 }
 
-// MobilePairingAnswers covers what the first pairing says when it does not work: a code the computer no longer takes is not kept, and an address where nothing answers can be tried again.
+// MobilePairingAnswers covers what the first pairing says when it does not work: a code the computer no longer takes is not kept, and an address where nothing answers can be tried again. A computer that is paired already keeps its pairing when it refuses a code, and asks for a new one once it has revoked the phone.
 func MobilePairingAnswers(t *testing.T) {
 	if !fixture.Headless() && !strings.HasPrefix(nsgotest.Target(), "ios") {
 		t.Skip("requires a phone idiom with no preconfigured host")
@@ -184,9 +184,10 @@ func MobilePairingAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if err := fixture.DialTestDaemon(t, host).RevokeInvitation(ctx, inv.Invitation.ID); err != nil {
+	owner := fixture.DialTestDaemon(t, host)
+	if err := owner.RevokeInvitation(ctx, inv.Invitation.ID); err != nil {
 		t.Fatal(err)
 	}
 	var st *state.AppState
@@ -219,4 +220,51 @@ func MobilePairingAnswers(t *testing.T) {
 	app.Screenshot("pairing/unreached")
 	app.Press("id:settings-pair-retry")
 	app.WaitFor("id:settings-pair-unreached", 15*time.Second)
+	app.Back()
+	app.WaitForGone("id:add-host-dialog", 3*time.Second)
+
+	// 3. A used code leaves the pairing with its computer as it was.
+	inv, err = host.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func() {
+		t.Helper()
+		app.Post(func() { st.AddHostOpen.Set(true) })
+		app.WaitFor("id:add-host-url", 3*time.Second)
+		app.Type("id:add-host-url", inv.Link)
+		app.Press("id:add-host-submit")
+	}
+	add()
+	app.WaitForGone("id:add-host-dialog", 10*time.Second)
+	paired := func() (token string) {
+		for _, h := range st.Hosts.GetUntracked() {
+			if h.ID == inv.Offer.ServerID {
+				token = h.Token
+			}
+		}
+		return token
+	}
+	token := paired()
+	add()
+	app.WaitFor("id:settings-pair-refused", 10*time.Second)
+	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
+	if token == "" || paired() != token {
+		t.Fatal("a used code replaced the pairing")
+	}
+	app.Back()
+	app.WaitForGone("id:add-host-dialog", 3*time.Second)
+
+	// 4. The computer revokes the phone, which only another pairing mends.
+	var principal string
+	fixture.WaitState(t, app, 3*time.Second, func() bool {
+		principal = st.ServerInfo.GetUntracked().Access.PrincipalID
+		return principal != ""
+	})
+	if err := owner.RevokePrincipal(ctx, principal); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:phone-pair-again", 10*time.Second)
+	app.Settle()
+	app.Screenshot("pairing/revoked")
 }

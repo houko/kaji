@@ -195,17 +195,10 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 		app.WaitFor("id:more-list", 3*time.Second)
 	}
 
-	// 8. Settings -> Hosts: Pair Device & Add Host modals.
+	// 8. Settings -> Hosts: the Add Host modal.
 	fixture.SelectSettingsSection(app, "hosts")
-	app.WaitFor("id:settings-pair", 3*time.Second)
+	app.WaitFor("id:settings-add-host", 3*time.Second)
 	titledOnce("hosts")
-	app.Press("id:settings-pair")
-	app.WaitFor("id:pair-device-dialog", 3*time.Second)
-	app.Settle()
-	app.Screenshot("mobile-all/14-pair-dialog")
-	app.Back() // a phone has no Escape key; its back dismisses the dialog
-	app.WaitForGone("id:pair-device-dialog", 3*time.Second)
-
 	app.Press("id:settings-add-host")
 	app.WaitFor("id:add-host-dialog", 3*time.Second)
 	app.Settle()
