@@ -1,11 +1,13 @@
 package phone
 
 import (
+	"embed"
+	"sync"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -51,6 +53,24 @@ func Face(e protocol.StudioEmployee) string { return faceOf(e.Look) }
 // LeadFace is the portrait of a department's lead without a saved profile.
 func LeadFace(room, name string) string { return faceOf(protocol.DefaultStudioLeadLook(room, name)) }
 
+//go:embed faces/*.png
+var portraits embed.FS
+
+var portraitData = sync.OnceValue(func() map[string][]byte {
+	images := map[string][]byte{}
+	for _, name := range append(faces[:], Owner) {
+		data, err := portraits.ReadFile("faces/" + name + ".png")
+		if err != nil {
+			panic(err)
+		}
+		images[name] = data
+	}
+	return images
+})
+
+// portrait is the image of a face, rendered from the person's model in the 3D office (faces/render.sh).
+func portrait(face string) core.ImageSource { return core.ImageSource{Data: portraitData()[face]} }
+
 func faceOf(look int) string { return faces[max(look, 0)%len(faces)] }
 
 // FaceAvatar is a person: a portrait in a circle.
@@ -68,11 +88,8 @@ func (a FaceAvatar) Render(cx *core.Scope) core.Node {
 	if size == 0 {
 		size = AvatarRow
 	}
-	// The middle 78% of a portrait leaves its painted sky a thin rim.
-	full := size / .78
-	off := (size - full) / 2
 	return avatar(cx, size, a.Badge, a.Behind, core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Overflow: core.Hidden}, StyleFunc: ui.Filled(ColorsOf(cx).Raised), Children: []core.Node{
-		core.Image{SourceFunc: func() core.ImageSource { return motion.Artwork(a.Face()) }, ResizeMode: core.Cover, Style: core.Style{Position: core.Absolute, Left: core.Pt(off), Top: core.Pt(off), Width: core.Pt(full), Height: core.Pt(full)}},
+		core.Image{SourceFunc: func() core.ImageSource { return portrait(a.Face()) }, ResizeMode: core.Cover, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}},
 	}})
 }
 
