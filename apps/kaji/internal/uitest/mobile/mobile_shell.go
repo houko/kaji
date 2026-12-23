@@ -313,7 +313,8 @@ func MobileControlRoom(t *testing.T) {
 		agents, err := host.ListAgents(ctx, "", false)
 		reached := false
 		for _, a := range agents {
-			if a.Status == protocol.AgentStatusRunning {
+			// The question of step 2 stays open.
+			if a.Status == protocol.AgentStatusRunning && len(a.PendingQuestions) == 0 {
 				return false
 			}
 			prompts, _ := host.ListTimelinePrompts(ctx, a.ID)

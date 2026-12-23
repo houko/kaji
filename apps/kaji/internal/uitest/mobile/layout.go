@@ -35,17 +35,29 @@ func CompactMobileLayout(t *testing.T) {
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Settle()
-	if chip, mic := app.Find("id:composer-config-face").WindowFrame(), app.Find("id:composer-mic").WindowFrame(); chip.Origin.X+chip.Size.Width > mic.Origin.X+1 {
-		t.Fatalf("composer config chip %+v overlaps microphone control %+v on mobile", chip, mic)
-	}
-	if plus, findBtn := app.Find("id:btn-new-agent").WindowFrame(), app.Find("id:btn-chat-find").WindowFrame(); plus.Size.Width < 20 || plus.Origin.X+plus.Size.Width > findBtn.Origin.X+1 {
-		t.Fatalf("new agent button %+v clipped or overlaps find button %+v on mobile", plus, findBtn)
+	// At rest the composer is ＋, the field and the microphone in it, side by side.
+	fits(t, app, 390, "id:btn-mobile-back", "id:thread-contact", "id:composer-add", "id:composer-mic")
+	if add, field, mic := app.Find("id:composer-add").WindowFrame(), app.Find("id:agent-composer-input").WindowFrame(), app.Find("id:composer-mic").WindowFrame(); add.Origin.X+add.Size.Width > field.Origin.X+1 || field.Origin.X+field.Size.Width > mic.Origin.X+1 {
+		t.Fatalf("the composer's parts overlap: add %+v, field %+v, microphone %+v", add, field, mic)
 	}
 	app.Screenshot("13-mobile-chat")
 
-	// Verify mobile bottom-sheet Explorer opens cleanly: Files in the header's ⋯.
-	app.Press("id:ws-mobile-more")
-	app.Press("id:ws-mobile-files")
-	app.WaitFor("id:compact-explorer-sheet", 3*time.Second)
-	app.Screenshot("14-mobile-explorer-sheet")
+	// Writing opens it: the text over the whole width, and under it what is attached, the model and Send.
+	app.Type("id:agent-composer-input", "Next step")
+	app.WaitFor("id:composer-config-face", 3*time.Second)
+	app.Settle()
+	fits(t, app, 390, "id:composer-add", "id:composer-config-face", "id:composer-send")
+	if chip, send := app.Find("id:composer-config-face").WindowFrame(), app.Find("id:composer-send").WindowFrame(); chip.Origin.X+chip.Size.Width > send.Origin.X+1 {
+		t.Fatalf("composer config chip %+v overlaps Send %+v on mobile", chip, send)
+	}
+	app.Screenshot("14-mobile-composer")
+
+	// The files are a page of the workspace, from who works on it.
+	app.Press("id:thread-contact")
+	app.WaitFor("id:contact-pane-editor", 3*time.Second)
+	app.ScrollIntoView("id:contact-pane-editor")
+	app.Press("id:contact-pane-editor")
+	app.WaitFor("id:phone-pane-editor >> id:/^explorer-entry-/ >> nth=0", 5*time.Second)
+	app.Settle()
+	app.Screenshot("14-mobile-files")
 }

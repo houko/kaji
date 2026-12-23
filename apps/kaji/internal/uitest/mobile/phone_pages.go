@@ -93,7 +93,7 @@ func MobileSpacesViews(t *testing.T) {
 	app.WaitForGone("id:sidebar-selection-bar", 3*time.Second)
 }
 
-// MobileSettingsPages covers the phone's settings: the computers and their page, a group of sections, a choice that opens a page of check marks and takes effect, the search, and the usage page, at the narrowest width.
+// MobileSettingsPages covers the phone's settings: the computers and their page, a group of sections, a choice that opens a page of check marks and takes effect, and the search, at the narrowest width.
 func MobileSettingsPages(t *testing.T) {
 	app, st := startSpaces(t, "Mac Studio", nil)
 	app.Resize(320, 720)
