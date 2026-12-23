@@ -7549,10 +7549,6 @@ phSettingsConnection:
   message: "接続"
 phSettingsResets:
   message: "{time}にリセット"
-phSettingsCurrent:
-  message: "現在のパソコン"
-phSettingsUsageAll:
-  message: "使用量の詳細"
 phSettingsOn:
   message: "接続済み · {via}"
 phSettingsOff:

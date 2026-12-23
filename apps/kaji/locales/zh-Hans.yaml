@@ -7549,10 +7549,6 @@ phSettingsConnection:
   message: "连接"
 phSettingsResets:
   message: "{time} 重置"
-phSettingsCurrent:
-  message: "当前电脑"
-phSettingsUsageAll:
-  message: "全部用量"
 phSettingsOn:
   message: "已连接 · {via}"
 phSettingsOff:

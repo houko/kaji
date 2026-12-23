@@ -409,6 +409,11 @@ func settingItem(cx *core.Scope, app *state.AppState, id string, row core.Node) 
 	scroll := settingsScrollKey.Use(cx)
 	ref := &core.Ref{}
 	highlighted := func() bool { return app.SettingsHighlight.Get() == id }
+	if r, ok := row.(motion.FormRow); ok && r.TestID == "" && motion.Look.Use(cx) != nil {
+		// The page of a choice is found by its row's name.
+		r.TestID = "settings-row-" + id
+		row = r
+	}
 	cx.Effect(func() {
 		if !highlighted() || scroll == nil {
 			return
@@ -776,6 +781,14 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// settingsFields sets fields and buttons side by side, or under each other on a phone.
+func settingsFields(cx *core.Scope, align core.Align) core.Style {
+	if motion.Look.Use(cx) != nil {
+		return core.Style{Gap: 8}
+	}
+	return core.Style{Direction: core.Row, AlignItems: align, Gap: 8}
+}
+
 func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	syncSrc := core.NewSignal(cx, "")
@@ -922,7 +935,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					Style: core.Style{Gap: 8, Padding: core.Symmetric(8, 12)},
 					Children: []core.Node{
 						core.View{
-							Style: core.Style{Direction: core.Row, Gap: 8},
+							Style: settingsFields(cx, core.AlignStretch),
 							Children: []core.Node{
 								core.View{
 									Style: core.Style{FlexGrow: 1},
@@ -939,7 +952,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 						core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+							Style: settingsFields(cx, core.AlignCenter),
 							Children: []core.Node{
 								core.View{
 									Style: core.Style{FlexGrow: 1},

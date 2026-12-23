@@ -19,11 +19,16 @@ const settingsLabelEdge core.Points = 50
 
 // settingsTell are the rows and sections whose second line says how things stand or what turning them on allows. The others' only explain, and a phone leaves that out.
 var settingsTell = map[string]bool{
-	"settings-daemon-keep-awake":     true,
-	"settings-studio-specialists":    true,
-	"settings-studio":                true,
-	"settings-remote-desktop-switch": true,
-	"settings-agent-computer-use":    true,
+	"settings-daemon-keep-awake":         true,
+	"settings-studio-specialists":        true,
+	"settings-studio":                    true,
+	"settings-remote-desktop-switch":     true,
+	"settings-agent-computer-use-switch": true,
+}
+
+// settingsTells reports whether the second line of the row whose control is id stays: besides settingsTell, a skill's and an agent's own option, whose names alone say little.
+func settingsTells(id string) bool {
+	return settingsTell[id] || strings.HasPrefix(id, "skills-bundle-toggle-") || strings.HasPrefix(id, "profile-option-")
 }
 
 // settingsQuiet are rows without a choice whose second line only explains.
@@ -130,7 +135,8 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 	if title == nil {
 		title = func() string { return "" }
 	}
-	row := settingsLine{TestID: r.TestID, Leading: r.Leading, Icon: r.Icon, Title: title, Value: r.Value, Checked: r.Checked, OnPress: r.OnPress, Disabled: r.Disabled, Danger: r.Variant == ui.FormRowDanger, Accent: r.Variant == ui.FormRowAccent, Push: r.Variant == ui.FormRowDefault && r.Control == nil && r.Checked == nil && r.Role != core.RoleRadio, Label: settingsBound(r.Label, r.LabelFunc)}
+	row := settingsLine{TestID: r.TestID, Leading: r.Leading, Icon: r.Icon, Title: title, Value: r.Value, Checked: r.Checked, OnPress: r.OnPress, Disabled: r.Disabled, Danger: r.Variant == ui.FormRowDanger, Accent: r.Variant == ui.FormRowAccent || strings.HasSuffix(r.TestID, "-add"), Mono: r.TitleStyle.FontFamily == ui.Mono, Lines: r.TitleMaxLines, Label: settingsBound(r.Label, r.LabelFunc)}
+	row.Push = r.Variant == ui.FormRowDefault && !row.Accent && r.Checked == nil && r.Role != core.RoleRadio
 	if r.Role == core.RoleRadio {
 		row.Role = r.Role
 	}
@@ -140,16 +146,38 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 	if settingsQuiet[r.TestID] {
 		detail = nil
 	}
+	control := r.Control
+	// A lone control in a View only has its width from it.
+	if v, ok := control.(core.View); ok && len(v.Children) == 1 {
+		if _, ok := motion.ChoiceOf(v.Children[0]); ok {
+			control = v.Children[0]
+		} else if in, ok := v.Children[0].(motion.Input); ok {
+			control = in
+		}
+	}
 	wrap := ""
-	switch c := r.Control.(type) {
+	// beside follows a choice, whose row opens its page.
+	var beside []core.Node
+	if v, ok := control.(core.View); ok && len(v.Children) > 1 {
+		if _, ok := motion.ChoiceOf(v.Children[0]); ok {
+			control, beside = v.Children[0], v.Children[1:]
+		}
+	}
+	switch c := control.(type) {
 	case nil:
 	case motion.Under:
 		row.Below = append(row.Below, c.Node)
 	case motion.Input:
 		c.Style.Width, c.Style.MaxWidth = core.Pct(100), core.Length{}
 		row.Below = append(row.Below, c)
+	case ui.Slider:
+		c.Style.Width = core.Pct(100)
+		row.Below = append(row.Below, c)
+	case core.Show:
+		// What a row can do under a condition takes the place of its value.
+		row.End, row.Push = c, false
 	case motion.Switch:
-		if !settingsTell[c.TestID] {
+		if !settingsTells(c.TestID) {
 			detail = nil
 		}
 		if c.Label == "" && c.LabelFunc == nil {
@@ -158,6 +186,13 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		row.End = c
 	case motion.Action:
 		text := settingsBound(c.Text, c.TextFunc)
+		if r.Title == "" && r.TitleFunc == nil && text != nil {
+			// The row is the button.
+			wrap, row.TestID, row.Title, row.Icon, row.OnPress = r.TestID, c.TestID, text, c.Icon, c.OnPress
+			row.Accent, row.Push = true, false
+			row.Disabled = func() bool { return c.Disabled != nil && c.Disabled() || c.Busy != nil && c.Busy() }
+			break
+		}
 		if settingsOpens[c.TestID] && r.OnPress == nil {
 			wrap, row.TestID, row.OnPress, row.Disabled, row.Push = r.TestID, c.TestID, c.OnPress, c.Disabled, true
 			break
@@ -167,9 +202,16 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 			break
 		}
 		row.End = settingsTextAction(cx, c, text)
+		if r.Value != nil {
+			// A value has no room between a text and its button.
+			row.Value, detail = nil, settingsJoined(r.Value, detail)
+		}
 	case core.View:
-		// Several controls have no room beside a text.
-		if len(c.Children) > 1 {
+		// Several controls have no room beside a text, but a row that opens something only marks how things stand there.
+		if len(c.Children) > 1 && r.OnPress == nil {
+			if r.Value != nil {
+				row.Value, detail = nil, settingsJoined(r.Value, detail)
+			}
 			c.Style.Wrap, c.Style.JustifyContent, c.Style.AlignItems = core.Wrap, core.JustifyStart, core.AlignCenter
 			row.Below = append(row.Below, c)
 		} else {
@@ -181,7 +223,7 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 			row.End = c
 			break
 		}
-		if !settingsTell[choice.TestID] {
+		if !settingsTells(choice.TestID) {
 			detail = nil
 		}
 		if choice.TestID == "" {
@@ -192,10 +234,39 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		row.OnPress = settingsOpenChoice(cx, app, choice)
 	}
 	row.Detail = detail
+	if len(beside) > 0 {
+		return core.View{TestID: wrap, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 4}}, Children: append([]core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{row}},
+		}, beside...)}
+	}
 	if wrap != "" {
 		return core.View{TestID: wrap, Children: []core.Node{row}}
 	}
 	return row
+}
+
+// settingsJoined is a row's value and its second line as one.
+func settingsJoined(value, detail func() string) func() string {
+	return func() string {
+		v := value()
+		if detail == nil {
+			return v
+		}
+		if d := detail(); v != "" && d != "" {
+			return v + " · " + d
+		} else if v == "" {
+			return d
+		}
+		return v
+	}
+}
+
+// settingsPlain is a text that explains the control beside it, which only a wide page has room to say.
+func settingsPlain(cx *core.Scope, text core.Node) core.Node {
+	if motion.Look.Use(cx) != nil {
+		return core.Group{}
+	}
+	return text
 }
 
 // settingsTextAction is a row's button as its text alone, in the accent's color or in red.
@@ -240,6 +311,9 @@ type settingsLine struct {
 	Push   bool
 	Danger bool
 	Accent bool
+	// Mono is for a title nobody reads as words, and Lines cuts one off, zero for none.
+	Mono  bool
+	Lines int
 	// Checked marks the current one of several.
 	Checked  func() bool
 	Disabled func() bool
@@ -268,13 +342,17 @@ func (l settingsLine) Render(cx *core.Scope) core.Node {
 		kids = append(kids, core.View{Style: slot, Children: []core.Node{l.Leading}})
 	case l.Icon != nil:
 		kids = append(kids, core.View{Style: slot, Children: []core.Node{ui.IconOf(l.Icon, 21, func() core.Color {
-			if off() || l.Danger {
+			if off() || l.Danger || l.Accent {
 				return tint()
 			}
 			return colors.Muted()
 		})}})
 	}
-	texts := []core.Node{phone.Label(l.Title, phone.TypeLabel, tint, 0)}
+	face := phone.TypeLabel
+	if l.Mono {
+		face = face.Merge(core.Style{FontFamily: ui.Mono, FontSize: 14})
+	}
+	texts := []core.Node{phone.Label(l.Title, face, tint, l.Lines)}
 	if l.Detail != nil {
 		texts = append(texts, core.Show{When: func() bool { return l.Detail() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(l.Detail, phone.TypeMeta, colors.Faint, 0) }})
 	}

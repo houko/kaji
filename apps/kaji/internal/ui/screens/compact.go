@@ -25,7 +25,7 @@ func phoneLayout(cx *core.Scope, app *state.AppState) *core.Memo[bool] {
 func compactPadding(compact *core.Memo[bool], wide core.Edges) func() core.Style {
 	return func() core.Style {
 		if compact.Get() {
-			return core.Style{Padding: core.Edges{Top: 12, Right: 16, Bottom: wide.Bottom, Left: 16}}
+			return core.Style{Padding: core.Edges{Top: 12, Right: 16, Bottom: wide.Bottom, Left: 16}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}
 		}
 		return core.Style{Padding: wide}
 	}

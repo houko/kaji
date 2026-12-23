@@ -230,15 +230,20 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 		}
 		return ""
 	}
+	// A phone has the two fields under each other.
+	fields, nameWidth := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, core.Pt(200)
+	if motion.Look.Use(cx) != nil {
+		fields, nameWidth = core.Style{Gap: 8}, core.Pct(100)
+	}
 	return core.View{
 		TestID: testID + "-form",
 		Style:  core.Style{Padding: core.Symmetric(10, 12), Gap: 8},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				Style: fields,
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Width: core.Pt(200), FlexShrink: core.Shrink(1)},
+						Style: core.Style{Width: nameWidth, FlexShrink: core.Shrink(1)},
 						Children: []core.Node{
 							motion.Input{
 								TestID:          testID + "-name",

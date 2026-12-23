@@ -7623,10 +7623,6 @@ phSettingsConnection:
   message: "Connection"
 phSettingsResets:
   message: "Resets {time}"
-phSettingsCurrent:
-  message: "Current computer"
-phSettingsUsageAll:
-  message: "All usage"
 phSettingsOn:
   message: "Connected · {via}"
 phSettingsOff:

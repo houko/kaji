@@ -845,6 +845,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{
 				core.Each(app.Tunnels.Get, func(t protocol.TunnelStatus) string { return t.Provider },
 					func(cx *core.Scope, item func() protocol.TunnelStatus, _ func() int) core.Node {
+						plain := motion.Look.Use(cx) != nil
 						row := motion.FormRow{
 							TitleFunc: func() string { return item().Provider },
 							DetailFunc: func() string {
@@ -857,6 +858,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 								}
 								if !t.Installed {
 									return locales.SettingsProviderUnavailable(cx)
+								}
+								if plain {
+									return ""
 								}
 								return locales.TunnelsSubtitle(cx)
 							},
