@@ -370,6 +370,19 @@ func MobileControlRoom(t *testing.T) {
 	app.Screenshot("control/broadcast")
 	app.Press("id:studio-ctrl-broadcast-send")
 	app.WaitForGone("id:studio-ctrl-compose", 5*time.Second)
+	// It reaches the agents at work. Their turns end before the test does, as the daemon writes a checkpoint into the project's folder when a turn starts and when it ends.
+	app.WaitUntil(20*time.Second, func() bool {
+		agents, err := host.ListAgents(ctx, "", false)
+		reached := false
+		for _, a := range agents {
+			if a.Status == protocol.AgentStatusRunning {
+				return false
+			}
+			prompts, _ := host.ListTimelinePrompts(ctx, a.ID)
+			reached = reached || strings.Contains(fmt.Sprintf("%+v", prompts), "Post a short status")
+		}
+		return err == nil && reached
+	})
 
 	// 8. A phone turned sideways keeps the same page. A desktop target's window that wide is not compact.
 	if !fixture.Headless() {
