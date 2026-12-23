@@ -36,7 +36,9 @@ type Floor struct {
 	// Hires is the number of specialist desks beside the lead's seat in each desk room (protocol.StudioProfile.Hires); zero reads as protocol.MaxStudioHires. The scene furnishes and seats only those.
 	Hires int
 	// Hints labels the first-person crosshair and object view in the screen's language.
-	Hints        AimHints
+	Hints AimHints
+	// SeatLabels names the people's states for assistive technology in the screen's language.
+	SeatLabels   SeatLabels
 	WingOverview bool
 	Wing         int
 	// Rendered counts successful 3D frames while the live board is mounted, on the engine goroutine.
@@ -167,6 +169,11 @@ type world struct {
 	prepassFailed bool
 	arrive        func(room string)
 	inspect       func(int)
+	// uncovered reports whether a click at a point of the canvas reaches it rather than a panel above it; nil when nothing covers the canvas.
+	uncovered     func(x, y float32) bool
+	personScratch []personHit
+	nodes         []core.CanvasNode
+	named         nameUpdate
 	// Office mode state, owned by officescene.go, pose.go and officeplan.go.
 	scn         *officeScene
 	crowd       *crowd
@@ -956,82 +963,53 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 	}
 	cam := w.camera(width / height)
 	if w.office {
-		if w.objectView != nil || (w.sitting() && absf(x-width/2) < 65 && y >= 58 && y <= 100) {
+		if w.objectView != nil || (w.sitting() && overStandUp(x, y, width)) {
 			w.leaveObject()
 			return
 		}
 		w.leaveObject()
-		for i := len(w.signs) - 1; i >= 0; i-- {
-			if s := w.signs[i]; x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
-				if f.ControlRoom && s.seat >= 0 {
+		if s, ok := w.signAt(x, y); ok {
+			if f.ControlRoom && s.seat >= 0 {
+				if w.arrive != nil {
+					w.arrive(s.room)
+				}
+				if w.inspect != nil {
+					w.inspect(s.seat)
+				}
+				return
+			}
+			switch s.room {
+			case "@lift":
+				if f.ActiveFloors() > 1 && !f.ControlRoom {
+					w.callLift(nearestLift(w.player.X))
+				}
+			case "@board":
+				if w.inspect != nil {
+					w.inspect(ProjectBoard)
+				}
+			case "@ceo":
+				if w.inspect != nil {
+					w.inspect(floorDesk(w.level))
+				}
+			default:
+				if f.ControlRoom {
 					if w.arrive != nil {
 						w.arrive(s.room)
 					}
 					if w.inspect != nil {
-						w.inspect(s.seat)
+						w.inspect(Department)
 					}
-					return
+				} else {
+					w.walkInto(s.room)
 				}
-				switch s.room {
-				case "@lift":
-					if f.ActiveFloors() > 1 && !f.ControlRoom {
-						w.callLift(nearestLift(w.player.X))
-					}
-				case "@board":
-					if w.inspect != nil {
-						w.inspect(ProjectBoard)
-					}
-				case "@ceo":
-					if w.inspect != nil {
-						w.inspect(floorDesk(w.level))
-					}
-				default:
-					if f.ControlRoom {
-						if w.arrive != nil {
-							w.arrive(s.room)
-						}
-						if w.inspect != nil {
-							w.inspect(Department)
-						}
-					} else {
-						w.walkInto(s.room)
-					}
-				}
-				return
 			}
+			return
 		}
 	}
 	if f.Office && f.Crews != nil && w.inspect != nil {
-		best := float32(math.MaxFloat32)
-		room, seat := "", -1
-		for _, c := range f.Crews {
-			r, ok := w.storey().room(c.Room)
-			if !ok {
-				continue
-			}
-			names := c.Names
-			if c.Room == f.Room {
-				names = f.Names
-			}
-			for _, p := range w.livePeople(r, c, names) {
-				if f.FirstPerson && p.pos.Sub(w.player).Len() > 6 {
-					continue
-				}
-				foot, depth, ok := cam.WorldToScreen(p.pos, width, height)
-				if !ok {
-					continue
-				}
-				head, _, visible := cam.WorldToScreen(p.pos.Add(vec{Y: tagHeight(p.standing)}), width, height)
-				reach := max(12, (foot.Y-head.Y)*.38)
-				if f.ControlRoom {
-					reach = max(16, reach)
-				}
-				if visible && absf(x-head.X) < reach && y >= head.Y-15 && y <= foot.Y+5 && depth < best {
-					room, seat, best = c.Room, p.seat, depth
-				}
-			}
-		}
-		if seat >= 0 {
+		people := w.people(cam, width, height, f)
+		if i := personAt(people, x, y); i >= 0 {
+			room, seat := people[i].room, people[i].seat
 			if f.ControlRoom {
 				if w.arrive != nil {
 					w.arrive(room)
@@ -1214,6 +1192,15 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	loop.Run(cx)
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
 	var width, height float32
+	canvas := &core.Ref{}
+	w.uncovered = func(x, y float32) bool {
+		at, ok := canvas.Bounds()
+		if !ok {
+			return false
+		}
+		_, ok = canvas.HitTest(core.Point{X: at.Origin.X + core.Points(x), Y: at.Origin.Y + core.Points(y)})
+		return ok
+	}
 	root := core.View{Style: fill, OnWheel: func(e core.WheelEvent) {
 		if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {
 			w.scroll(float32(e.Delta.Y))
@@ -1294,8 +1281,9 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 				OnError: func(err gpu.Error) { fallback(); fmt.Printf("Skyport GPU: %v\n", err) },
 			})
 		}),
-		core.Canvas{Style: fill, TestID: id + "-floor", Label: "Skyport",
-			OnPress: func(e core.PressEvent) { w.tap(float32(e.Position.X), float32(e.Position.Y), width, height, floor()) },
+		core.Canvas{Style: fill, TestID: id + "-floor", Label: "Skyport", Ref: canvas,
+			OnAccessibilityAction: func(e core.CanvasActionEvent) { w.pressPerson(e.NodeID, width, height, floor()) },
+			OnPress:               func(e core.PressEvent) { w.tap(float32(e.Position.X), float32(e.Position.Y), width, height, floor()) },
 			Draw: func(d *core.Drawing, size core.Size) {
 				_ = frame.Get()
 				width, height = float32(size.Width), float32(size.Height)
@@ -1307,6 +1295,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					w.chart(d, width, height, f)
 				}
 				w.labels(d, width, height, f)
+				w.namePeople(d, width, height, f)
 			},
 		},
 		core.Show{When: func() bool { return floor().Portrait && (chart.Get() || !painted.Get()) }, Then: func(cx *core.Scope) core.Node {
