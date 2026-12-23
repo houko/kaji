@@ -101,10 +101,12 @@ func SSHHostUpgradeVisualAcceptance(t *testing.T) {
 		}
 	})
 	app.WaitFor("text:Updating Kaji on build-box to "+to, 30*time.Second)
+	app.Advance(time.Second) // the notice slides in
 	app.Settle()
 	app.Screenshot("ssh-host-upgrade/updating")
 	writeTestFile(t, filepath.Join(hostHome, "go"), "")
 	app.WaitFor("text:Kaji on build-box is now "+to, 30*time.Second)
+	app.Advance(time.Second) // the notice slides in
 	app.Settle()
 	app.Screenshot("ssh-host-upgrade/updated")
 	if got, _ := os.ReadFile(filepath.Join(hostHome, "running")); strings.TrimSpace(string(got)) != to {
