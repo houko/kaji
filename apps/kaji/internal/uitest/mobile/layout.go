@@ -57,7 +57,7 @@ func CompactMobileLayout(t *testing.T) {
 	app.WaitFor("id:contact-pane-editor", 3*time.Second)
 	app.ScrollIntoView("id:contact-pane-editor")
 	app.Press("id:contact-pane-editor")
-	app.WaitFor("id:phone-pane-editor >> id:/^explorer-entry-/ >> nth=0", 5*time.Second)
+	app.WaitFor("id:explorer-files >> role:button >> nth=0", 5*time.Second)
 	app.Settle()
 	app.Screenshot("14-mobile-files")
 }
