@@ -170,7 +170,9 @@ type world struct {
 	arrive        func(room string)
 	inspect       func(int)
 	// uncovered reports whether a click at a point of the canvas reaches it rather than a panel above it; nil when nothing covers the canvas.
-	uncovered     func(x, y float32) bool
+	uncovered func(x, y float32) bool
+	// recheck names the people again shortly after a change of floor or size: panels are laid out only after the drawing, and a covered or minimized window pauses the clock that would do it.
+	recheck       func()
 	personScratch []personHit
 	nodes         []core.CanvasNode
 	named         nameUpdate
@@ -1200,6 +1202,21 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		}
 		_, ok = canvas.HitTest(core.Point{X: at.Origin.X + core.Points(x), Y: at.Origin.Y + core.Points(y)})
 		return ok
+	}
+	rechecking := false
+	w.recheck = func() {
+		if rechecking {
+			return
+		}
+		rechecking = true
+		// In cx rather than in the drawing, whose next run would stop the timer.
+		cx.Run(func() {
+			cx.AfterFunc(nodeInterval*1000*time.Millisecond, func() {
+				rechecking = false
+				w.named.ready = false
+				frame.Set(frame.GetUntracked() + 1)
+			})
+		})
 	}
 	root := core.View{Style: fill, OnWheel: func(e core.WheelEvent) {
 		if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {

@@ -196,3 +196,40 @@ func BenchmarkNamePeople(b *testing.B) {
 		})
 	}
 }
+
+// A covered window pauses the scene's clock, while a script still opens and closes panels in it.
+func TestPeopleFollowPanelsInCoveredWindow(t *testing.T) {
+	var show func(bool)
+	var open *core.Signal[bool]
+	panel := core.Show{When: func() bool { return open.Get() }, Then: func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), Width: core.Pt(640)}}
+	}}
+	app, _ := peopleApp(t, func(cx *core.Scope, f Floor) Floor {
+		if open == nil {
+			open = core.NewSignal(cx, false)
+			show = func(v bool) { cx.Post(func() { open.Set(v) }) }
+		}
+		f.ControlRoom, f.Menu, f.SceneClick = true, open.Get(), true
+		return f
+	}, panel)
+	// behind counts the people wholly behind the panel's place.
+	behind := func() (n int) {
+		for _, v := range personViews(app) {
+			if b := v.Node.Bounds; b.Origin.X+b.Size.Width <= 640 {
+				n++
+			}
+		}
+		return n
+	}
+	app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+	show(true)
+	app.Advance(200 * time.Millisecond)
+	if n := behind(); n != 0 {
+		t.Fatalf("%d people named behind the open panel", n)
+	}
+	show(false)
+	app.Advance(200 * time.Millisecond)
+	if behind() == 0 {
+		t.Fatal("nobody named where the panel was")
+	}
+}

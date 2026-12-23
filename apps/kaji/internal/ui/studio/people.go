@@ -171,7 +171,11 @@ type nameUpdate struct {
 // namePeople gives everyone a click can select an accessible button at their place on the canvas.
 func (w *world) namePeople(d *core.Drawing, width, height float32, f Floor) {
 	last := &w.named
-	if !last.ready || w.elapsed-last.at >= nodeInterval || last.width != width || last.height != height || last.floor != f {
+	changed := last.width != width || last.height != height || last.floor != f
+	if changed && w.recheck != nil {
+		w.recheck()
+	}
+	if changed || !last.ready || w.elapsed-last.at >= nodeInterval {
 		*last = nameUpdate{floor: f, width: width, height: height, at: w.elapsed, ready: true}
 		w.nodes = w.personNodes(w.nodes[:0], width, height, f)
 	}
