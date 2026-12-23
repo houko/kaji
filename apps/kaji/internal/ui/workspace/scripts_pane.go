@@ -23,93 +23,84 @@ type envEntry struct {
 	Value string
 }
 
+// envEntries are env's variables by name.
+func envEntries(env map[string]string) []envEntry {
+	out := make([]envEntry, 0, len(env))
+	for k, v := range env {
+		out = append(out, envEntry{Key: k, Value: v})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+// setWorkspaceEnv gives the selected workspace's variable key a value, or removes it when value is nil. sync writes them to the .env file too.
+func setWorkspaceEnv(app *state.AppState, key string, value *string, sync bool) {
+	ws := app.SelectedWorkspace()
+	if ws == nil || key == "" {
+		return
+	}
+	next := map[string]string{}
+	for k, v := range app.WorkspaceEnv.GetUntracked() {
+		next[k] = v
+	}
+	if value != nil {
+		next[key] = *value
+	} else {
+		delete(next, key)
+	}
+	app.SaveWorkspaceEnv(ws.ID, next, sync)
+}
+
+// startScript runs a script of the selected workspace.
+func startScript(app *state.AppState, scriptID string) {
+	cl, ws := app.Client(), app.SelectedWorkspace()
+	if cl == nil || ws == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := cl.StartScript(ctx, ws.ID, ws.Cwd, scriptID); err != nil {
+			app.Scope.Post(func() { app.NotifyError(err.Error()) })
+		}
+	}()
+}
+
+// stopScript stops the run st describes.
+func stopScript(app *state.AppState, st protocol.ScriptStatus) {
+	cl, ws := app.Client(), app.SelectedWorkspace()
+	if cl == nil || ws == nil || st.WorkspaceID != ws.ID {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := cl.StopScriptRun(ctx, st); err != nil {
+			app.Scope.Post(func() { app.NotifyError(err.Error()) })
+		}
+	}()
+}
+
 // scriptsPane lists discovered workspace scripts with start/stop controls, allocated ports, live logs,
 // and Orca's per-workspace .env environment variable editor (automatically injected into terminals & scripts).
 func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	selectedScript := core.NewSignal(cx, "")
 	newEnvKey := core.NewSignal(cx, "")
 	newEnvVal := core.NewSignal(cx, "")
 	revealEnv := core.NewSignal(cx, false)
 	syncDotEnv := core.NewSignal(cx, true)
 
-	sortedEnv := core.NewMemoFunc(cx, func() []envEntry {
-		m := app.WorkspaceEnv.Get()
-		keys := make([]string, 0, len(m))
-		for k := range m {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		out := make([]envEntry, 0, len(keys))
-		for _, k := range keys {
-			out = append(out, envEntry{Key: k, Value: m[k]})
-		}
-		return out
-	}, nil)
+	sortedEnv := core.NewMemoFunc(cx, func() []envEntry { return envEntries(app.WorkspaceEnv.Get()) }, nil)
 
 	addEnvVar := func() {
 		k := strings.TrimSpace(newEnvKey.GetUntracked())
-		v := newEnvVal.GetUntracked()
-		ws := app.SelectedWorkspace()
-		if k == "" || ws == nil {
+		if k == "" || app.SelectedWorkspace() == nil {
 			return
 		}
-		next := make(map[string]string)
-		for ek, ev := range app.WorkspaceEnv.GetUntracked() {
-			next[ek] = ev
-		}
-		next[k] = v
+		v := newEnvVal.GetUntracked()
 		newEnvKey.Set("")
 		newEnvVal.Set("")
-		app.SaveWorkspaceEnv(ws.ID, next, syncDotEnv.GetUntracked())
-	}
-
-	deleteEnvVar := func(key string) {
-		ws := app.SelectedWorkspace()
-		if ws == nil || key == "" {
-			return
-		}
-		next := make(map[string]string)
-		for ek, ev := range app.WorkspaceEnv.GetUntracked() {
-			if ek != key {
-				next[ek] = ev
-			}
-		}
-		app.SaveWorkspaceEnv(ws.ID, next, syncDotEnv.GetUntracked())
-	}
-
-	startScript := func(scriptID string) {
-		cl := app.Client()
-		ws := app.SelectedWorkspace()
-		if cl == nil || ws == nil {
-			return
-		}
-		selectedScript.Set(scriptID)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if _, err := cl.StartScript(ctx, ws.ID, ws.Cwd, scriptID); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
-			}
-		}()
-	}
-
-	stopScript := func(st protocol.ScriptStatus) {
-		cl := app.Client()
-		ws := app.SelectedWorkspace()
-		if cl == nil || ws == nil {
-			return
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if st.WorkspaceID != ws.ID {
-				return
-			}
-			if err := cl.StopScriptRun(ctx, st); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
-			}
-		}()
+		setWorkspaceEnv(app, k, &v, syncDotEnv.GetUntracked())
 	}
 
 	page := core.NewSignal(cx, "runbook")
@@ -266,7 +257,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																				Icon:     lucide.Square,
 																				Variant:  ui.ButtonOutline,
 																				Size:     ui.SizeSmall,
-																				OnPress:  func() { stopScript(instance) },
+																				OnPress:  func() { stopScript(app, instance) },
 																			}
 																		},
 																		Else: func(cx *core.Scope) core.Node {
@@ -276,7 +267,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																				Icon:     lucide.Play,
 																				Variant:  ui.ButtonSecondary,
 																				Size:     ui.SizeSmall,
-																				OnPress:  func() { startScript(item().ScriptID) },
+																				OnPress:  func() { startScript(app, item().ScriptID) },
 																			}
 																		},
 																	},
@@ -404,7 +395,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 												Icon:      lucide.Trash,
 												Size:      22,
 												LabelFunc: func() string { return locales.ActionDelete(cx) },
-												OnPress:   func() { deleteEnvVar(e.Key) },
+												OnPress:   func() { setWorkspaceEnv(app, e.Key, nil, syncDotEnv.GetUntracked()) },
 											},
 										},
 									}

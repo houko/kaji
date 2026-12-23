@@ -7365,8 +7365,6 @@ phThreadUsed:
   message: "用了 {count} 次工具"
 phThreadSteps:
   message: "{count} 步"
-phThreadFullOutput:
-  message: "完整输出"
 phThreadEarlier:
   message: "更早 {count} 件"
 phThreadAllFiles:
@@ -7375,8 +7373,6 @@ phThreadViewChanges:
   message: "查看改动"
 phThreadShip:
   message: "提交并推送"
-phThreadCreatePR:
-  message: "创建 PR"
 phThreadMerge:
   message: "合并"
 phThreadMergeAsk:
@@ -7385,8 +7381,6 @@ phThreadFix:
   message: "让它修"
 phThreadMerged:
   message: "{pr} 已合并"
-phThreadChecksPassed:
-  message: "检查已通过"
 phThreadChecksRunning:
   message: "检查进行中"
 phThreadChecksFailed:
@@ -7417,8 +7411,6 @@ phThreadProjectFile:
   message: "项目文件"
 phThreadCommand:
   message: "命令"
-phThreadPlanMode:
-  message: "计划模式"
 phThreadPermissions:
   message: "权限"
 phThreadStash:
@@ -7445,10 +7437,92 @@ phThreadViewed:
   message: "标为已看"
 phThreadOwnMessage:
   message: "自己写说明"
-phThreadAmend:
-  message: "修订上次提交"
 phThreadCommitOnly:
   message: "只提交"
+phThreadTwo:
+  message: "{first}，{second}"
+phThreadToday:
+  message: "今天 {time}"
+phThreadYesterday:
+  message: "昨天 {time}"
+phThreadSeconds:
+  message: "{count} 秒"
+phThreadMinutes:
+  message: "{count} 分钟"
+phThreadHours:
+  message: "{hours} 小时 {minutes} 分"
+phThreadThought:
+  message: "思考"
+phThreadCreated:
+  message: "新建 {name}"
+phThreadChanged:
+  message: "改了 {name}"
+phThreadReadOne:
+  message: "读了 {name}"
+phThreadSearch:
+  message: "搜索"
+phThreadFetched:
+  message: "打开网页"
+phThreadCommandRan:
+  message: "运行命令"
+phThreadSubagent:
+  message: "派出子代理"
+phThreadTasks:
+  message: "任务 {done}/{total}"
+phThreadOutputLines:
+  message: "完整输出，{count} 行"
+phThreadChecksAll:
+  message: "{count} 项检查全部通过"
+phThreadAcceptedToday:
+  message: "今天验收"
+phThreadAcceptedYesterday:
+  message: "昨天验收"
+phThreadAcceptedOn:
+  message: "{date} 验收"
+phThreadFindPrev:
+  message: "上一处"
+phThreadFindNext:
+  message: "下一处"
+phThreadModel:
+  message: "模型"
+phThreadDuration:
+  message: "用时"
+phThreadTokens:
+  message: "词元"
+phThreadTokensOf:
+  message: "输入 {input}，输出 {output}"
+phThreadCost:
+  message: "费用"
+phThreadDetails:
+  message: "详情"
+phThreadSendNow:
+  message: "立即发送"
+phThreadWithdraw:
+  message: "撤回"
+phThreadEdit:
+  message: "编辑"
+phThreadPending:
+  message: "待发送"
+phThreadFindSteps:
+  message: "搜索步骤"
+phThreadBeside:
+  message: "其他进行中"
+phThreadKeyboard:
+  message: "键盘"
+phThreadComment:
+  message: "评论"
+phThreadCommit:
+  message: "提交"
+phThreadScope:
+  message: "改动范围"
+phThreadFiles:
+  message: "{count} 个文件"
+phThreadDeleteAsk:
+  message: "删除 {name}？"
+phThreadDiscardAsk:
+  message: "放弃对 {name} 的修改？"
+phThreadNoTerminal:
+  message: "没有终端"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "要做什么？"

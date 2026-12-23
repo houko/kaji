@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// MultiAgentSplit covers the agent split: Open in split from a sidebar row's menu shows a second agent's chat beside the main one, its own composer sends to that agent, its permission card is answered in the attention slot, Swap and Ungroup work, a row dragged onto the chat's right edge opens the split, the keyboard toggles it, and a compact window shows no split and turns Open in split into navigation.
+// MultiAgentSplit covers the agent split: Open in split from a sidebar row's menu shows a second agent's chat beside the main one, its own composer sends to that agent, its permission card is answered in the attention slot, Swap and Ungroup work, a row dragged onto the chat's right edge opens the split, the keyboard toggles it, and a compact window shows no split and turns the shortcut into navigation.
 func MultiAgentSplit(t *testing.T) {
 	app, cl, impl := fixture.StartApprovalsTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -83,11 +83,12 @@ func MultiAgentSplit(t *testing.T) {
 	app.Key("mod+shift+\\")
 	app.WaitFor("id:split-pane-host >> id:pane-agent-split", 3*time.Second)
 
-	// 5. A compact window keeps the split for later but does not show it; Open in split there opens the agent.
+	// 5. A compact window keeps the split for later but does not show it; the shortcut there opens the other agent.
 	app.Resize(520, 820)
 	app.WaitForGone("id:pane-agent-split", 3*time.Second)
-	app.RightClick("id:agent-tab-" + impl.ID)
-	app.Press("id:agent-tab-split-" + impl.ID)
+	// The first press drops the split that is kept, the second opens the other agent.
+	app.Key("mod+shift+\\")
+	app.Key("mod+shift+\\")
 	app.WaitUntil(3*time.Second, func() bool {
 		return !app.Exists("id:agent-conversation >> text:Run shell verification with permission")
 	})

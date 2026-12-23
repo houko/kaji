@@ -1,0 +1,726 @@
+package workspace
+
+import (
+	"cmp"
+	"fmt"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-rich"
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/textview"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+const (
+	// threadGap stands between two turns, and bubbleWidth is the widest a message of the user's gets.
+	threadGap   core.Points = 19
+	bubbleWidth core.Points = 300
+	// freshFor is how long after it was sent a message still slides in as it shows.
+	freshFor = 10 * time.Second
+	// requestInView is how much of a request shows before the bar that leads to it goes.
+	requestInView core.Points = 60
+)
+
+// transcript is the scrolling conversation. It stays at its end while the agent writes, until the user scrolls up, and floats what leads back over its foot, so that showing it moves nothing.
+func (t *phoneThread) transcript(cx *core.Scope) core.Node {
+	app, conv, colors := t.app, t.conv, t.colors
+	textview.ProvideSearch(cx, conv.Search())
+	match := 0
+	cx.Effect(func() {
+		if n := conv.Search().Selected(); n != match {
+			if match = n; n != 0 {
+				conv.StopFollowing()
+			}
+		}
+	})
+	following := func() bool { return core.Untracked(cx, conv.AtLatest) }
+	// loaded is the height of the transcript when it last asked for older turns, -1 once it left its start.
+	last, loaded := core.Points(0), core.Points(-1)
+	content := core.NewSignal(cx, core.Points(0))
+	nearStart := func(offset, viewport core.Points) {
+		switch {
+		case offset > viewport:
+			loaded = -1
+		case viewport > 0 && content.GetUntracked() != loaded && (content.GetUntracked() <= viewport || !following()):
+			loaded = content.GetUntracked()
+			app.LoadOlderTimeline(core.Untracked(cx, t.agentID))
+		}
+	}
+	return core.View{TestID: "pane-chat", Style: phone.Fill, Children: []core.Node{
+		core.Scroll{
+			TestID: "agent-conversation", Ref: conv.Scroll(), AnchorContent: true, Style: phone.Fill,
+			Behavior: core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissInteractive},
+			OnScroll: func(e core.ScrollEvent) {
+				switch {
+				case e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2:
+					if !following() {
+						conv.JumpToLatest()
+					}
+				case e.Offset.Y < last-1:
+					conv.StopFollowing()
+				}
+				last = e.Offset.Y
+				t.offset.Set(e.Offset.Y)
+				if !e.Stale {
+					nearStart(e.Offset.Y, e.Size.Height)
+				}
+			},
+			// The keyboard and the composer take from its height.
+			OnLayout: func(b core.Bounds) {
+				t.height.Set(b.Size.Height)
+				if following() {
+					conv.Scroll().ScrollToEnd(false)
+				}
+			},
+			Children: []core.Node{core.View{
+				OnLayout: func(b core.Bounds) {
+					content.Set(b.Size.Height)
+					if following() {
+						conv.Scroll().ScrollToEnd(false)
+					}
+					if h := t.height.GetUntracked(); h > 0 && b.Size.Height <= h {
+						nearStart(0, h)
+					}
+				},
+				Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Padding: core.Edges{Top: 10, Bottom: 18, Left: phone.Inset, Right: phone.Inset}},
+				Children: []core.Node{core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), Gap: threadGap}, Children: []core.Node{
+					t.older(cx),
+					t.earlierWork(cx),
+					t.rules(cx),
+					core.Each(t.entries.Get, func(e chatview.PhoneEntry) string {
+						return app.ActiveHostID.Get() + "/" + t.agentID() + "/" + e.Key
+					}, func(cx *core.Scope, item func() chatview.PhoneEntry, _ func() int) core.Node {
+						return t.entry(cx, item)
+					}),
+					t.empty(cx),
+					t.asks(cx),
+					t.delivery(cx),
+					t.pending(cx),
+					t.beside(cx),
+				}}},
+			}},
+		},
+		t.syncStatus(cx),
+		core.Show{When: t.requestAway, Then: func(cx *core.Scope) core.Node {
+			return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(phone.DeckInset), Right: core.Pt(phone.DeckInset), Bottom: core.Pt(8)}, Children: []core.Node{
+				base.Button{TestID: "thread-waits", LabelFunc: func() string { return t.waitsText(cx) }, OnPress: func(core.PressEvent) { t.showRequest() },
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(8, 14)}.Merge(phone.Rounded(phone.RadiusCard)),
+					StyleFunc: func() core.Style {
+						return phonePressed(cx)().Merge(core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()})
+					}, Children: []core.Node{
+						ui.Icon(lucide.Hand, 18, colors.Text), phone.Label(func() string { return t.waitsText(cx) }, phone.TypeButton.Merge(phoneFill), colors.Text, 1), ui.Icon(lucide.ArrowDown, 18, colors.Muted),
+					}},
+			}}
+		}, Else: func(cx *core.Scope) core.Node {
+			return core.Show{When: func() bool { return !conv.AtLatest() && t.offset.Get()+t.height.Get() < content.Get()-phone.Target }, Then: func(cx *core.Scope) core.Node {
+				return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Right: core.Pt(phone.DeckInset), Bottom: core.Pt(8)}, Children: []core.Node{
+					base.Button{TestID: "thread-latest", LabelFunc: func() string { return locales.ChatJumpToLatest(cx) }, OnPress: func(core.PressEvent) { conv.JumpToLatest() },
+						Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), CornerRadius: phone.Target / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+						StyleFunc: func() core.Style {
+							return phonePressed(cx)().Merge(core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()})
+						}, Children: []core.Node{ui.Icon(lucide.ArrowDown, 20, colors.Text)}},
+				}}
+			}}
+		}},
+	}}
+}
+
+// asks is what the workspace waits for the user with, in the conversation where the work stopped.
+func (t *phoneThread) asks(cx *core.Scope) core.Node {
+	app := t.app
+	return core.Group{
+		core.Show{When: func() bool { return phoneOffers(app) }, Then: func(cx *core.Scope) core.Node {
+			return core.View{Ref: t.request, OnLayout: func(b core.Bounds) { t.requestBox.Set(b) }, Children: []core.Node{
+				phone.Requests(cx, app, phone.InThread, nil, func(req state.ControlRequest) { t.openRequest(req) }),
+			}}
+		}},
+		t.stopped(cx),
+		t.slotCards(cx),
+	}
+}
+
+// phoneOffers reports whether something stands where requests do: one that waits, its outcome, or the next conversation (tracked).
+func phoneOffers(app *state.AppState) bool {
+	if len(app.Control.Requests()) > 0 {
+		return true
+	}
+	r, ok := app.Control.Current()
+	if !ok {
+		return false
+	}
+	_, next := app.Control.Next(r.Key)
+	return next
+}
+
+// openRequest shows a request in full: a finished mission is a page of its own, and everything else is here.
+func (t *phoneThread) openRequest(req state.ControlRequest) {
+	if req.Kind == state.ControlAccept {
+		t.app.Shell.OpenStudioOrder(req.Mission.ID)
+		return
+	}
+	t.showRequest()
+}
+
+func (t *phoneThread) showRequest() {
+	t.conv.StopFollowing()
+	t.request.Reveal(core.RevealOptions{Vertical: core.ScrollAlignEnd, Animated: true, Margin: core.Edges{Bottom: 18}})
+}
+
+// requestAway reports whether a request waits that the user has scrolled off (tracked).
+func (t *phoneThread) requestAway() bool {
+	if len(t.app.Control.Requests()) == 0 {
+		return false
+	}
+	box, top := t.requestBox.Get(), t.offset.Get()
+	if box.Size.Height == 0 || t.height.Get() == 0 {
+		return false
+	}
+	return box.Origin.Y > top+t.height.Get()-requestInView || box.Origin.Y+box.Size.Height < top+requestInView
+}
+
+func (t *phoneThread) waitsText(cx *core.Scope) string {
+	if reqs := t.app.Control.Requests(); len(reqs) > 0 {
+		return phone.RequestKind(cx, reqs[0])
+	}
+	return locales.PhThreadWaits(cx)
+}
+
+// older shows that turns from before are on their way.
+func (t *phoneThread) older(cx *core.Scope) core.Node {
+	loading := func() bool { v := t.View.Get(); return v != nil && v.LoadingOlder.Get() }
+	return core.Show{When: loading, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "thread-older", Style: core.Style{Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Spinner{Size: 20, LineWidth: 2, Tint: t.colors.Faint}}}
+	}}
+}
+
+// syncStatus floats over the transcript while it catches up with the host, and offers another try once that failed. That the host is away is OfflineBar's to say.
+func (t *phoneThread) syncStatus(cx *core.Scope) core.Node {
+	app, colors := t.app, t.colors
+	status := func() state.TimelineSyncStatus {
+		if v := t.View.Get(); v != nil && phone.Online(app) {
+			return v.Status.Get()
+		}
+		return state.TimelineSynced
+	}
+	failed := func() bool { return status() == state.TimelineSyncFailed }
+	return core.Show{When: func() bool { s := status(); return s == state.TimelineUpdating || s == state.TimelineSyncFailed }, Then: func(cx *core.Scope) core.Node {
+		return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter}, Children: []core.Node{
+			core.View{TestID: "timeline-sync-status", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(0, 14), CornerRadius: phone.Target / 2},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()}
+				}, Children: []core.Node{
+					core.Show{When: failed, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.CircleAlert, 18, colors.Danger) }, Else: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }},
+					phone.Label(func() string {
+						if failed() {
+							return locales.TimelineSyncFailed(cx)
+						}
+						return locales.TimelineUpdating(cx)
+					}, phone.TypeBody, colors.Text, 1),
+					core.Show{When: failed, Then: func(cx *core.Scope) core.Node {
+						return phone.TextAction(cx, "timeline-sync-retry", func() string { return locales.TimelineSyncRetry(cx) }, func() { app.RetryTimelineSync(core.Untracked(cx, t.agentID)) })
+					}},
+				}},
+		}}
+	}}
+}
+
+// entry is one line of the transcript. A row's ref lets a jump to a prompt reveal it.
+func (t *phoneThread) entry(cx *core.Scope, item func() chatview.PhoneEntry) core.Node {
+	first := core.Untracked(cx, item)
+	switch first.Kind {
+	case chatview.PhoneTime:
+		return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return phoneWhen(cx, first.At) }, phone.TypeMeta, t.colors.Faint, 1)}}
+	case chatview.PhoneWork:
+		return t.work(cx, item)
+	case chatview.PhoneFiles:
+		return t.filesCard(cx, item)
+	}
+	ref, seq := &core.Ref{}, first.Row.Sequence
+	t.rowRefs[seq] = ref
+	cx.Cleanup(func() {
+		if t.rowRefs[seq] == ref {
+			delete(t.rowRefs, seq)
+		}
+	})
+	style := core.Style{}
+	if cx.Now().Sub(first.Row.Timestamp) < freshFor {
+		style.Animated = arriving(cx)
+	}
+	return core.View{Ref: ref, Style: style, Children: []core.Node{t.message(cx, func() protocol.TimelineRow { return item().Row })}}
+}
+
+// arriving lets a new message rise into its place.
+func arriving(cx *core.Scope) *core.AnimatedStyle {
+	if core.Untracked(cx, cx.Env().ReduceMotion) {
+		return nil
+	}
+	in := core.NewAnimatedValue(cx, 0)
+	cx.StartAnimation(core.Timing(in, 1, core.TimingConfig{Duration: 160 * time.Millisecond, Easing: core.BezierEasing(core.EaseOut)}), nil)
+	return &core.AnimatedStyle{Opacity: in, TranslateY: core.Interpolate(in, core.Interpolation{Input: []float64{0, 1}, Output: []float64{8, 0}})}
+}
+
+func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
+	app, colors := t.app, t.colors
+	item := func() protocol.TimelineItem { return row().Item }
+	first := core.Untracked(cx, row)
+	if lim := first.Item.Limit; lim != nil {
+		return phoneNote(cx, turnLimitIcon(*lim), colors.Waiting, func() string { return turnLimitText(cx, *lim) })
+	}
+	switch first.Item.Type {
+	case protocol.TimelineUserMessage:
+		return t.bubble(cx, row)
+	case protocol.TimelineAssistantMessage:
+		return t.reply(cx, row)
+	case protocol.TimelineError:
+		return t.failure(cx, row)
+	case protocol.TimelineUsageResumed:
+		return phoneNote(cx, lucide.TimerReset, colors.Faint, func() string { return locales.UsageLimitResumed(cx) })
+	case protocol.TimelineCompaction:
+		return phoneNote(cx, lucide.FoldVertical, colors.Faint, func() string {
+			d := protocol.CompactionDetail{Trigger: protocol.CompactionManual}
+			if c := item().Compaction; c != nil {
+				d = *c
+			}
+			text := compactionSummary(cx, d, item().Streaming)
+			if d.Error != "" && !item().Streaming {
+				text += "\n" + d.Error
+			}
+			return text
+		})
+	case protocol.TimelineGoalTurn:
+		return phoneNote(cx, lucide.Goal, colors.Faint, func() string { return goalTurnText(cx, item().Goal) })
+	case protocol.TimelineGoalAchieved:
+		return phoneNote(cx, lucide.Goal, colors.Up, func() string {
+			if g := item().Goal; g != nil {
+				return locales.GoalAchieved(cx, g.Turns, phoneSpan(cx, time.Duration(g.DurationMs)*time.Millisecond)) + "\n" + g.Objective
+			}
+			return ""
+		})
+	case protocol.TimelineAutoReview:
+		tint := colors.Faint
+		if r := first.Item.AutoReview; r != nil && r.Decision == protocol.AutoReviewBlock {
+			tint = colors.Danger
+		}
+		return phoneNote(cx, lucide.ShieldCheck, tint, func() string {
+			r := item().AutoReview
+			switch {
+			case r == nil:
+				return ""
+			case r.Notice:
+				return locales.AutoReviewUnavailableNotice(cx)
+			}
+			text := autoReviewSummary(cx, *r)
+			if why := autoReviewNote(cx, r); why != "" {
+				text += "\n" + why
+			}
+			return text
+		})
+	case protocol.TimelinePromptCanceled:
+		return phoneNote(cx, lucide.MessageSquareX, colors.Faint, func() string { return promptCanceledText(cx, item()) })
+	case protocol.TimelinePlugin, protocol.TimelineVisual, protocol.TimelineRestack:
+		return timelineRowNode(cx, app, t.agentID, row, t.conv, t.promptRefs)
+	}
+	return phoneNote(cx, lucide.Info, colors.Faint, func() string { return item().Text })
+}
+
+// phoneNote is a line of the transcript that nobody said: what happened to the turn.
+func phoneNote(cx *core.Scope, icon phone.Icon, tint func() core.Color, text func() string) core.Node {
+	colors := phone.ColorsOf(cx)
+	return core.View{Style: core.Style{Direction: core.Row, Gap: 9}, Children: []core.Node{
+		core.View{Style: core.Style{Width: core.Pt(18), Height: core.Pt(20), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(icon, 16, tint)}},
+		phone.Label(text, phone.TypeMeta.Merge(core.Style{FontSize: 14, LineHeight: 20}).Merge(phoneFill), colors.Muted, 0),
+	}}
+}
+
+// acting makes a message open its actions on a long press, and gives assistive technology the same ones by name.
+func (t *phoneThread) acting(cx *core.Scope, id string, style core.Style, row func() protocol.TimelineRow, children ...core.Node) core.Node {
+	return core.View{TestID: id, Style: style, Children: children, DelayLongPress: 350 * time.Millisecond,
+		OnLongPress: func(core.PressEvent) {
+			cx.PlayHaptic(core.HapticLight)
+			t.menu.show(core.Untracked(cx, row))
+		},
+		AccessibilityActionsFunc: func() []core.AccessibilityAction {
+			var out []core.AccessibilityAction
+			for _, a := range t.actions(cx, row()) {
+				out = append(out, core.AccessibilityAction{Name: a.TestID, Label: a.Text()})
+			}
+			return out
+		},
+		OnAccessibilityAction: func(name string) {
+			for _, a := range t.actions(cx, core.Untracked(cx, row)) {
+				if a.TestID == name {
+					a.OnPress()
+				}
+			}
+		},
+	}
+}
+
+// bubble is a message of the user's, with what they attached over its text.
+func (t *phoneThread) bubble(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
+	seq, ref := core.Untracked(cx, row).Sequence, &core.Ref{}
+	t.promptRefs[seq] = ref
+	cx.Cleanup(func() {
+		if t.promptRefs[seq] == ref {
+			delete(t.promptRefs, seq)
+		}
+	})
+	return core.View{Ref: ref, Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Left: 44}}, Children: []core.Node{
+		t.acting(cx, "user-message", core.Style{MaxWidth: core.Pt(bubbleWidth)}, row, phoneBubble(cx, func() string { return row().Item.Text }, func(cx *core.Scope) core.Node {
+			return core.Each(func() []protocol.AgentAttachment { return row().Item.Attachments }, func(a protocol.AgentAttachment) string { return state.AttachmentKey(a) + a.Name }, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+				return sentAttachment(cx, t.app, core.Untracked(cx, item))
+			})
+		})),
+	}}
+}
+
+// phoneBubble is the look of the user's own text.
+func phoneBubble(cx *core.Scope, text func() string, above func(*core.Scope) core.Node) core.Node {
+	colors := phone.ColorsOf(cx)
+	return core.View{Style: core.Style{Padding: core.Symmetric(9, 14), Gap: 8, MinWidth: core.Pt(0), CornerRadii: core.Corners{TopLeft: 20, TopRight: 20, BottomLeft: 20, BottomRight: 6}, BorderCurve: core.BorderCurveContinuous}, StyleFunc: ui.Filled(colors.Mine), Children: []core.Node{
+		above(cx),
+		// A TextView shows the text as written and lets Find reach it.
+		core.Show{When: func() bool { return strings.TrimSpace(text()) != "" }, Then: func(cx *core.Scope) core.Node {
+			return ui.TextView{DocumentFunc: func() textview.Document { return plainDocument(text()) }, StyleOf: func(p textview.Part) core.Style {
+				if p == textview.PartRoot {
+					return phone.TypeBubble.Merge(core.Style{Color: colors.OnMine(), SelectionColor: colors.WaitingFill().Faded(.35)})
+				}
+				return core.Style{}
+			}}
+		}},
+	}}
+}
+
+// sentAttachment is what a sent message carries: a picture, or a line that opens it.
+func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment) core.Node {
+	colors := phone.ColorsOf(cx)
+	if att.Type == "image" {
+		return base.Button{TestID: "thread-image", LabelFunc: func() string { return att.Name }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phonePressed(cx),
+			Children: []core.Node{hostImage(cx, app, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
+	}
+	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
+	switch {
+	case att.Type == protocol.AttachmentAgentRef:
+		icon, label, open = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), func() { app.OpenAgentDeepLink(app.AgentRefChipLink(att.Path)) }
+	case protocol.IsContextAttachment(att):
+		icon, label, open = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), nil
+	case protocol.IsForgeAttachment(att):
+		icon, label, open = lucide.CircleDot, state.ForgeAttachmentLabel(att), func() { cx.OpenURL(att.URL, nil) }
+		if att.Type == protocol.AttachmentForgeChangeRequest {
+			icon = lucide.GitPullRequest
+		}
+	}
+	body := []core.Node{ui.Icon(icon, 17, colors.OnMine), phone.Label(func() string { return label }, phone.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.OnMine, 2)}
+	line := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}
+	if open == nil {
+		return core.View{Style: line, Children: body}
+	}
+	return base.Button{TestID: "thread-attachment", LabelFunc: func() string { return label }, OnPress: func(core.PressEvent) { open() }, Style: line.Merge(core.Style{MinHeight: core.Pt(phone.Target)}), StyleFunc: phonePressed(cx), Children: body}
+}
+
+// reply is what the agent says: text on the page, without a bubble, a name or a portrait.
+func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
+	return t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, phoneText(cx, t.app, func() string { return row().Item.Text }, core.Untracked(cx, row).Item.Streaming, false, nil))
+}
+
+// phoneText is Markdown in the type of the conversation. Selectable text goes to selection as the user selects.
+func phoneText(cx *core.Scope, app *state.AppState, text func() string, streaming, selectable bool, selection func(core.TextSelection)) core.Node {
+	colors := phone.ColorsOf(cx)
+	return ui.TextView{
+		MarkdownFunc: text, Options: textview.Options{Streaming: streaming}, FadeIn: 140 * time.Millisecond, Selectable: selectable, OnTextSelection: selection,
+		Plugins:     rich.Plugins(),
+		OnLinkPress: func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
+		RenderImage: func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
+		Extensions:  []textview.Extension{redactedExtension}, RenderCustom: redactedChip,
+		StyleOf:              phoneTextStyle(colors),
+		CodeBlockActions:     []textview.CodeAction{{ID: textview.CopyAction, Label: locales.ActionCopy(cx)}},
+		NoCodeBlockScrollbar: true,
+		RenderCodeBlockAction: func(cx *core.Scope, a textview.CodeBlockAction) core.Node {
+			return core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.IconOf(func() *core.SVG {
+				if a.Done() {
+					return lucide.Check()
+				}
+				return lucide.Copy()
+			}, 17, colors.Muted)}}
+		},
+	}
+}
+
+func phoneTextStyle(colors phone.Colors) func(textview.Part) core.Style {
+	return func(p textview.Part) core.Style {
+		switch p {
+		case textview.PartRoot:
+			return phone.TypeReading.Merge(core.Style{Color: colors.Text(), Gap: 8})
+		case textview.PartHeading1:
+			return core.Style{FontSize: 20, LineHeight: 28}
+		case textview.PartHeading2:
+			return core.Style{FontSize: 18, LineHeight: 26}
+		case textview.PartHeading3, textview.PartHeading4, textview.PartHeading5, textview.PartHeading6:
+			return core.Style{FontSize: 16, LineHeight: 25, Color: colors.Text()}
+		case textview.PartList:
+			return core.Style{Gap: 6}
+		case textview.PartCode:
+			return phone.TypeMonoName.Merge(core.Style{Background: colors.Surface2(), Color: colors.Text(), CornerRadius: 5})
+		case textview.PartCodeBlock:
+			return phone.Rounded(phone.RadiusButton).Merge(core.Style{Background: colors.CodeFill(), BorderWidth: 1, BorderColor: colors.Line()})
+		case textview.PartCodeBlockHeader:
+			return core.Style{Padding: core.All(core.Zero)}
+		case textview.PartCodeBlockAction:
+			return core.Style{Padding: core.All(core.Zero), Background: core.Transparent, BorderWidth: core.Zero}
+		case textview.PartCodeBlockScroll:
+			return core.Style{Padding: core.Edges{Top: 12, Bottom: 12, Left: 14, Right: phone.Target}}
+		case textview.PartCodeBlockCode:
+			return phone.TypeMono.Merge(core.Style{Color: colors.Text()})
+		case textview.PartTableCell:
+			return core.Style{FontSize: 15, LineHeight: 22}
+		case textview.PartLink:
+			return core.Style{Color: colors.AccentText(), TextDecorationColor: colors.AccentText().Faded(.4)}
+		}
+		return core.Style{}
+	}
+}
+
+// failure is why a turn broke off. The last one offers a way on.
+func (t *phoneThread) failure(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
+	app := t.app
+	item := core.Untracked(cx, row).Item
+	reason := func() string {
+		text := timelineErrorText(cx, item)
+		if d := timelineErrorDetail(cx, item); d != "" {
+			text += "\n" + d
+		}
+		return text
+	}
+	seq := core.Untracked(cx, row).Sequence
+	latest := func() bool {
+		rows := t.Timeline.Get()
+		return !t.Running() && len(rows) > 0 && rows[len(rows)-1].Sequence == seq
+	}
+	return core.Show{When: latest, Then: func(cx *core.Scope) core.Node {
+		goOn := phone.Button{TestID: "thread-continue", Text: func() string { return locales.PhoneContinue(cx) }, Disabled: func() bool { return !phone.Online(app) || app.SelectedAgentMoved() }, OnPress: func() { app.SendRawPrompt(locales.PhoneContinue(cx)) }}
+		card := phone.FailedCard{TestID: "thread-failed", Reason: reason, Action: goOn}
+		if target := state.RepairSetting(reason(), ""); target != "" {
+			card.Action, card.Other = phone.Button{TestID: "chat-repair", Text: func() string { return locales.TaskRepair(cx) }, OnPress: func() { app.OpenSetting(target) }}, &goOn
+		}
+		return card
+	}, Else: func(cx *core.Scope) core.Node { return phoneNote(cx, lucide.CircleX, t.colors.Danger, reason) }}
+}
+
+// work is everything the agent did in a turn, in one line that opens its steps, and while it works what it does right now.
+func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core.Node {
+	colors := t.colors
+	open := func() {
+		if e := core.Untracked(cx, item); len(e.Steps) > 0 {
+			t.openSteps(e.Turn)
+		}
+	}
+	return core.Show{When: func() bool { return item().Live }, Then: func(cx *core.Scope) core.Node {
+		call := core.NewMemoFunc(cx, func() protocol.TimelineRow { r, _ := chatview.CurrentCall(item().Steps); return r }, nil).Get
+		title := func() string {
+			if d := call().Item.Detail; d != nil && toolSummary(d) != "" {
+				return oneLine(toolSummary(d))
+			}
+			return ""
+		}
+		said := func() string { return cmp.Or(title(), call().Item.ToolName, locales.AgentStatusRunning(cx)) }
+		now := everySecond(cx)
+		lastLine := func() string {
+			if d := call().Item.Detail; d != nil {
+				return lastOf(d.Output)
+			}
+			return ""
+		}
+		return core.View{Style: core.Style{Gap: threadGap}, Children: []core.Node{t.answer(cx), base.Button{TestID: "thread-working", LabelFunc: said, OnPress: func(core.PressEvent) { open() },
+			Style:     core.Style{Padding: core.Symmetric(13, 14), Gap: 8}.Merge(phone.Rounded(phone.RadiusCard)),
+			StyleFunc: func() core.Style { return phonePressed(cx)().Merge(core.Style{Background: colors.Surface()}) }, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(20)}, Children: []core.Node{
+					ui.Spinner{Size: 16, LineWidth: 2, Tint: colors.Up},
+					core.Show{When: func() bool { return title() != "" }, Then: func(*core.Scope) core.Node {
+						return phone.Label(title, phone.TypeMonoName.Merge(phoneFill), colors.Text, 1)
+					}, Else: func(*core.Scope) core.Node { return phone.Label(said, phone.TypeBody.Merge(phoneFill), colors.Text, 1) }},
+					core.Show{When: func() bool { return !call().Timestamp.IsZero() }, Then: func(*core.Scope) core.Node {
+						return phone.Label(func() string { return phoneSpan(cx, max(0, now().Sub(call().Timestamp))) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1)
+					}},
+				}},
+				core.Show{When: func() bool { return lastLine() != "" }, Then: func(*core.Scope) core.Node {
+					return phone.Label(lastLine, phone.TypeMono.Merge(core.Style{Margin: core.Edges{Left: 27}}), colors.Faint, 1)
+				}},
+			}}}}
+	}, Else: func(cx *core.Scope) core.Node {
+		text := func() string { return phoneWorkLabel(cx, chatview.Summarize(item().Steps)) }
+		return threadLine{TestID: "thread-steps", Icon: lucide.ListChecks, Tint: colors.Muted, Text: text, Value: func() string { return phoneSpan(cx, item().Elapsed) }, OnPress: open}
+	}}
+}
+
+// answer is what the user said last in this turn, once the card it answered is gone.
+func (t *phoneThread) answer(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool {
+		a := t.answered.Get()
+		_, held := t.app.Control.Held(a.Request.Key)
+		return a.Outcome != "" && !held
+	}, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "thread-answered", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11}, Children: []core.Node{
+			ui.Icon(lucide.Check, 18, t.colors.Up),
+			phone.Label(func() string { return t.answered.Get().Outcome }, phone.TypeBody.Merge(phoneFill), t.colors.Muted, 1),
+			phone.Label(func() string { return phoneClock(t.answered.Get().At) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), t.colors.Faint, 1),
+		}}
+	}}
+}
+
+// threadLine is a line of the transcript that opens something: an icon, what it is, a value and a chevron.
+type threadLine struct {
+	TestID  string
+	Icon    phone.Icon
+	Tint    func() core.Color
+	Text    func() string
+	Value   func() string
+	OnPress func()
+}
+
+func (l threadLine) Render(cx *core.Scope) core.Node {
+	colors := phone.ColorsOf(cx)
+	kids := []core.Node{ui.Icon(l.Icon, 18, l.Tint), phone.Label(l.Text, phone.TypeBody.Merge(phoneFill), colors.Muted, 1)}
+	if l.Value != nil {
+		kids = append(kids, phone.Label(l.Value, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1))
+	}
+	return base.Button{TestID: l.TestID, LabelFunc: func() string {
+		if l.Value == nil {
+			return l.Text()
+		}
+		return l.Text() + ", " + l.Value()
+	}, OnPress: func(core.PressEvent) { l.OnPress() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(phone.Target)}, StyleFunc: phonePressed(cx),
+		Children: append(kids, ui.Icon(lucide.ChevronRight, 17, colors.Faint))}
+}
+
+// rules leads to the rules the agent works by.
+func (t *phoneThread) rules(cx *core.Scope) core.Node {
+	count := func() int {
+		if a := t.Agent(); a != nil {
+			return len(a.Rules)
+		}
+		return 0
+	}
+	return core.Show{When: func() bool { return count() > 0 }, Then: func(cx *core.Scope) core.Node {
+		return threadLine{TestID: "task-basis", Icon: lucide.BookOpen, Tint: t.colors.Muted, Text: func() string { return locales.TaskRuleBasis(cx) }, Value: func() string { return fmt.Sprint(count()) },
+			OnPress: func() { t.app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "rules:"+core.Untracked(cx, t.agentID)) }}
+	}}
+}
+
+// empty offers a first message: the latest saved prompts, or a demo agent's scripted ones.
+func (t *phoneThread) empty(cx *core.Scope) core.Node {
+	app := t.app
+	return core.Show{When: func() bool {
+		v := t.View.Get()
+		return len(t.Timeline.Get()) == 0 && (v == nil || v.Status.Get() == state.TimelineSynced) && len(app.Control.Requests()) == 0
+	}, Then: func(cx *core.Scope) core.Node {
+		button := func(id string, text func() string, press func()) core.Node {
+			return phone.Button{TestID: id, Text: text, Disabled: func() bool { return !phone.Online(app) }, OnPress: press}
+		}
+		demo := func() bool {
+			if a := app.SelectedAgent(); a != nil {
+				return a.Provider == "demo"
+			}
+			return app.ComposerProvider.Get() == "demo"
+		}
+		return core.View{TestID: "thread-empty", Style: core.Style{Gap: 10, Padding: core.Edges{Top: 24}}, Children: []core.Node{core.Show{When: demo, Then: func(cx *core.Scope) core.Node {
+			var out core.Group
+			for i, p := range demoPrompts(cx) {
+				out = append(out, button(fmt.Sprintf("thread-demo-%d", i), p.label, func() { app.SendPrompt(p.prompt) }))
+			}
+			return out
+		}, Else: func(cx *core.Scope) core.Node {
+			return core.Each(func() []protocol.SavedPrompt { return app.Prompts.Recent(3) }, func(p protocol.SavedPrompt) string { return p.Name }, func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
+				name := core.Untracked(cx, item).Name
+				return button("empty-chat-prompt-"+name, func() string { return item().DisplayTitle() }, func() { app.Prompts.Start(name, state.PromptRun, nil) })
+			})
+		}}}}
+	}}
+}
+
+// phoneWorkLabel says what a turn's work came to by the two things that say most about it.
+func phoneWorkLabel(cx *core.Scope, s chatview.Summary) string {
+	type count struct {
+		n   int
+		say func(*core.Scope, int) string
+	}
+	edited, ran, read := count{s.EditedFiles, locales.PhThreadEdited}, count{s.Commands, locales.PhThreadRan}, count{s.ReadFiles, locales.PhThreadRead}
+	counts := []count{edited, ran, read, {s.Searches, locales.PhThreadSearched}, {s.OtherTools, locales.PhThreadUsed}}
+	if edited.n == 0 {
+		counts[1], counts[2] = read, ran
+	}
+	var parts []string
+	for _, c := range counts {
+		if c.n > 0 && len(parts) < 2 {
+			parts = append(parts, c.say(cx, c.n))
+		}
+	}
+	text := locales.PhThreadThought(cx)
+	switch len(parts) {
+	case 1:
+		text = parts[0]
+	case 2:
+		text = locales.PhThreadTwo(cx, parts[0], parts[1])
+	}
+	return upperFirst(text)
+}
+
+// everySecond is the time, which goes on while cx lives (tracked).
+func everySecond(cx *core.Scope) func() time.Time {
+	now := core.NewSignal(cx, cx.WallTime())
+	var tick func()
+	tick = func() { now.Set(cx.WallTime()); cx.AfterFunc(time.Second, tick) }
+	cx.AfterFunc(time.Second, tick)
+	return now.Get
+}
+
+func phoneClock(at time.Time) string { return at.Local().Format("15:04") }
+
+// phoneWhen is a day and a time, by name for today and yesterday.
+func phoneWhen(cx *core.Scope, at time.Time) string {
+	switch daysAgo(cx.WallTime(), at) {
+	case 0:
+		return locales.PhThreadToday(cx, phoneClock(at))
+	case 1:
+		return locales.PhThreadYesterday(cx, phoneClock(at))
+	}
+	at = at.Local()
+	return locales.InboxWakeDate(cx, fmt.Sprint(int(at.Month())), fmt.Sprint(at.Day()), phoneClock(at))
+}
+
+// daysAgo counts the midnights between at and now.
+func daysAgo(now, at time.Time) int {
+	now, at = now.Local(), at.Local()
+	day := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+	return int(day(now).Sub(day(at)).Hours() / 24)
+}
+
+// phoneSpan says how long something took in its largest unit, "" for nothing.
+func phoneSpan(cx *core.Scope, d time.Duration) string {
+	switch d = d.Round(time.Second); {
+	case d <= 0:
+		return ""
+	case d < time.Minute:
+		return locales.PhThreadSeconds(cx, fmt.Sprint(int(d/time.Second)))
+	case d < time.Hour:
+		return locales.PhThreadMinutes(cx, fmt.Sprint(max(1, int(d.Round(time.Minute)/time.Minute))))
+	}
+	return locales.PhThreadHours(cx, fmt.Sprint(int(d/time.Hour)), fmt.Sprint(int(d%time.Hour/time.Minute)))
+}
+
+// oneLine folds a command's lines into one.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// lastOf is the last line of s with something in it.
+func lastOf(s string) string {
+	s = strings.TrimRight(s, " \t\r\n")
+	return strings.TrimSpace(s[strings.LastIndexByte(s, '\n')+1:])
+}

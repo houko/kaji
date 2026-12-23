@@ -24,7 +24,7 @@ import (
 )
 
 // chatPane renders the transcript. On desktop the workspace keeps its conversation and tabs mounted while switching documents.
-func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, conversation *agentConversation) core.Node {
+func chatPane(cx *core.Scope, app *state.AppState, conversation *agentConversation) core.Node {
 	colors := ui.ColorsOf(cx)
 	dropActive := core.NewSignal(cx, false)
 
@@ -86,13 +86,11 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, conver
 					}
 				},
 			},
-			core.Show{When: isCompact, Then: func(cx *core.Scope) core.Node { return conversationTabs(cx, app, isCompact, conversation, true) }},
-
 			// Child agents link back to their parent and can detach; the parent's subagents live in the composer track.
 			subagentParentCallout(cx, app),
 
 			// Conversation viewport
-			conversation.Viewport(cx, "agent-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return isCompact == nil || !isCompact() }),
+			conversation.Viewport(cx, "agent-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
 
 			// Review findings of an agent under review
 			reviewRunBar(cx, app),
@@ -100,8 +98,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, conver
 	}
 }
 
-// ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, the phone's full-width Ship button while shipShown, and the selected agent's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
-func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown, shipShown func() bool) core.Node {
+// ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, and the selected agent's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
+func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown func() bool) core.Node {
 	timeline := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := app.SelectedAgentID.Get(); id != "" {
 			return app.TimelineSignal(id).Get()
@@ -112,8 +110,6 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		ag := app.SelectedAgent()
 		return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
 	}
-	// Composer prompt recall (Up/Down from an empty composer through the prompts already sent).
-	var recall chatview.Recall
 	composerFocused := core.NewSignal(cx, false)
 	editor := &core.Ref{}
 	// The composer takes the keyboard back when the attention slot hands it over.
@@ -153,18 +149,6 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			}
 		})
 	})
-	cx.Effect(func() {
-		app.SelectedAgentID.Get()
-		recall.Reset()
-	})
-	recallKey := func(up bool) {
-		text, ok := recall.Key(up, app.ComposerDraft.GetUntracked(), func() []string {
-			return chatview.SentMessages(timeline.GetUntracked())
-		})
-		if ok {
-			app.ComposerDraft.Set(text)
-		}
-	}
 	placeholder := func() string {
 		if app.Slot.DeniesOnSend() {
 			return locales.AttentionDenyPlaceholder(cx)
@@ -181,7 +165,6 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		Children: []core.Node{
 			core.Show{When: slotShown, Then: func(cx *core.Scope) core.Node { return AttentionSlot(cx, app) }},
 			composerTray(cx, app, timeline.Get),
-			core.Show{When: shipShown, Then: func(cx *core.Scope) core.Node { return PrimaryAction(cx, app, true) }},
 			composerDropTarget(cx, app, core.View{
 				StyleFunc: func() core.Style {
 					if !writing() || app.ActivePane.Get() == state.PaneDesign {
@@ -195,14 +178,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 				Children: []core.Node{
 					queueRecovery(cx, app, app.SelectedAgentID.Get),
 					chatRecipient(cx, app, app.SelectedAgentID.Get, "main"),
-					core.Show{
-						When: func() bool { return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) },
-						Then: func(cx *core.Scope) core.Node {
-							cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(true) })
-							cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways}, func() { recallKey(false) })
-							return core.View{}
-						},
-					},
+					promptRecall(cx, app, timeline.GetUntracked, composerFocused.Get),
 					core.Show{
 						When: composerFocused.Get,
 						Then: func(cx *core.Scope) core.Node {
@@ -265,6 +241,43 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	}
 }
 
+// promptRecall has Up and Down go through the prompts already sent from an empty composer while it holds the focus.
+func promptRecall(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow, focused func() bool) core.Node {
+	var recall chatview.Recall
+	cx.Effect(func() {
+		app.SelectedAgentID.Get()
+		recall.Reset()
+	})
+	key := func(up bool) {
+		text, ok := recall.Key(up, app.ComposerDraft.GetUntracked(), func() []string { return chatview.SentMessages(timeline()) })
+		if ok {
+			app.ComposerDraft.Set(text)
+		}
+	}
+	return core.Show{
+		When: func() bool { return focused() && recall.Active(app.ComposerDraft.Get()) },
+		Then: func(cx *core.Scope) core.Node {
+			cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, func() { key(true) })
+			cx.OnKeyWith("down", core.KeyOptions{When: core.KeyAlways}, func() { key(false) })
+			return core.View{}
+		},
+	}
+}
+
+// demoPrompt is an example that drives one of the demo provider's scripted turns.
+type demoPrompt struct {
+	label  func() string
+	prompt string
+}
+
+func demoPrompts(cx *core.Scope) []demoPrompt {
+	return []demoPrompt{
+		{func() string { return locales.ChatDemoPromptInspect(cx) }, "Inspect the files in this workspace and summarize the architecture."},
+		{func() string { return locales.ChatDemoPromptDiff(cx) }, "Review the current git changes and call out any risks or missing tests."},
+		{func() string { return locales.ChatDemoPromptPermission(cx) }, "Run shell verification check with permission."},
+	}
+}
+
 func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	// The example prompts drive the demo provider's scripted turns, so only a demo agent offers them; any other agent offers the latest saved prompts.
@@ -274,14 +287,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return app.ComposerProvider.Get() == "demo"
 	}
-	examples := []struct {
-		label  func() string
-		prompt string
-	}{
-		{func() string { return locales.ChatDemoPromptInspect(cx) }, "Inspect the files in this workspace and summarize the architecture."},
-		{func() string { return locales.ChatDemoPromptDiff(cx) }, "Review the current git changes and call out any risks or missing tests."},
-		{func() string { return locales.ChatDemoPromptPermission(cx) }, "Run shell verification check with permission."},
-	}
+	examples := demoPrompts(cx)
 	exampleChips := make([]core.Node, 0, len(examples))
 	for i, ex := range examples {
 		e := ex
@@ -597,36 +603,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		key := func() string {
 			return app.ActiveHostID.Get() + "/" + agentID() + "/r:" + fmt.Sprint(itemFn().Sequence)
 		}
-		output := func() string {
-			if d := itemFn().Item.Detail; d != nil {
-				var parts []string
-				if d.Command != "" {
-					parts = append(parts, "$ "+d.Command)
-				}
-				if d.OldString != "" || d.NewString != "" {
-					if d.FilePath != "" {
-						parts = append(parts, "--- "+d.FilePath)
-					}
-					if d.OldString != "" {
-						parts = append(parts, "- "+d.OldString)
-					}
-					if d.NewString != "" {
-						parts = append(parts, "+ "+d.NewString)
-					}
-				}
-				if d.Output != "" {
-					parts = append(parts, d.Output)
-				}
-				if d.ExitCode != nil {
-					parts = append(parts, fmt.Sprintf("[exit %d]", *d.ExitCode))
-				}
-				if len(parts) > 0 {
-					return strings.Join(parts, "\n")
-				}
-				return d.Content
-			}
-			return ""
-		}
+		output := func() string { return toolOutput(itemFn().Item.Detail) }
 		expanded := func() bool { return app.Chat.Disclosure.Get()[key()] && output() != "" }
 		toggle := func(core.PressEvent) {
 			if output() == "" {
@@ -878,7 +855,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			composerConfigMenu(cx, app),
+			composerConfigMenu(cx, app, nil),
 		},
 	}
 }
@@ -960,6 +937,38 @@ func toolIcon(d *protocol.ToolCallDetail) func() *core.SVG {
 	default:
 		return lucide.Wrench
 	}
+}
+
+// toolOutput is what a tool call was given and what came of it, "" when it left nothing.
+func toolOutput(d *protocol.ToolCallDetail) string {
+	if d == nil {
+		return ""
+	}
+	var parts []string
+	if d.Command != "" {
+		parts = append(parts, "$ "+d.Command)
+	}
+	if d.OldString != "" || d.NewString != "" {
+		if d.FilePath != "" {
+			parts = append(parts, "--- "+d.FilePath)
+		}
+		if d.OldString != "" {
+			parts = append(parts, "- "+d.OldString)
+		}
+		if d.NewString != "" {
+			parts = append(parts, "+ "+d.NewString)
+		}
+	}
+	if d.Output != "" {
+		parts = append(parts, d.Output)
+	}
+	if d.ExitCode != nil {
+		parts = append(parts, fmt.Sprintf("[exit %d]", *d.ExitCode))
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, "\n")
+	}
+	return d.Content
 }
 
 func toolSummary(d *protocol.ToolCallDetail) string {

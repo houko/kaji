@@ -25,37 +25,23 @@ func workspacePanels(cx *core.Scope, app *state.AppState, body core.Node) core.N
 			{TestID: "terminal-dock", MinSize: 130, MaxSize: 520, Size: sh.TerminalHeight.Get, OnResize: sh.TerminalHeight.Set, Visible: app.DockVisible,
 				Style: core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				Children: []core.Node{core.Show{When: app.DockVisible, Then: func(cx *core.Scope) core.Node {
-					return terminalPane(cx, app, func() bool { return false }, sh.TerminalDock.GetUntracked())
+					return terminalPane(cx, app, sh.TerminalDock.GetUntracked())
 				}}},
 			},
 		},
 	}
 }
 
-// terminalPane embeds NSGo's Ghostty-powered ui/terminal.View connected over the daemon's binary PTY stream, with Orca-style side-by-side multi-terminal split grid support.
-func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, dockOwner string) core.Node {
-	colors := ui.ColorsOf(cx)
-	var passKeys []string
-	if dockOwner != "" {
-		toggle, _ := state.ShortcutActionByID("terminal.dock")
-		if app.Shell.ShortcutCombo(toggle.ID) == toggle.Default {
-			passKeys = []string{toggle.Default}
-		}
-	}
+// attachTerminals attaches an existing terminal or launches a fresh shell when the user enters a workspace's Terminal pane. gone reports that the pane no longer belongs to a workspace.
+func attachTerminals(cx *core.Scope, app *state.AppState, gone func(workspace string) bool) {
 	autoStartedWS := core.NewSignal(cx, "")
-	findOpen := core.NewSignal(cx, false)
-	renameOpen := core.NewSignal(cx, false)
-	renameDraft := core.NewSignal(cx, "")
-
-	// Automatically attach an existing terminal or launch a fresh shell when entering a workspace's Terminal pane.
 	cx.Effect(func() {
 		_ = app.ConnGen.Get()
 		ws := app.SelectedWorkspace()
 		allTerms := app.Terminals.Get()
 		activeID := app.ActiveTerminalID.Get()
 		cx.Untrack(func() {
-			// A workspace change can reach this effect before the old dock unmounts.
-			if ws == nil || (dockOwner != "" && (ws.ID != dockOwner || !app.DockVisible())) {
+			if ws == nil || gone(ws.ID) {
 				return
 			}
 			// Terminals of the workspace shown before the list reloads are not this workspace's.
@@ -94,13 +80,24 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 		id := app.ActiveTerminalID.Get()
 		cx.Untrack(func() { app.FocusTerminal(id) })
 	})
+}
 
-	sendKeys := func(seq []byte) {
-		tid := app.ActiveTerminalID.GetUntracked()
-		if lt := app.LiveTerminal(tid); lt != nil && lt.Conn != nil {
-			go func() { _, _ = lt.Conn.Write(seq) }()
+// terminalPane embeds NSGo's Ghostty-powered ui/terminal.View connected over the daemon's binary PTY stream, with Orca-style side-by-side multi-terminal split grid support.
+func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.Node {
+	colors := ui.ColorsOf(cx)
+	var passKeys []string
+	if dockOwner != "" {
+		toggle, _ := state.ShortcutActionByID("terminal.dock")
+		if app.Shell.ShortcutCombo(toggle.ID) == toggle.Default {
+			passKeys = []string{toggle.Default}
 		}
 	}
+	findOpen := core.NewSignal(cx, false)
+	renameOpen := core.NewSignal(cx, false)
+	renameDraft := core.NewSignal(cx, "")
+
+	// A workspace change can reach the effect before the old dock unmounts.
+	attachTerminals(cx, app, func(ws string) bool { return dockOwner != "" && (ws != dockOwner || !app.DockVisible()) })
 
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
@@ -176,7 +173,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return app.ActiveTerminalID.Get() != "" && (isCompact == nil || !isCompact()) },
+								When: func() bool { return app.ActiveTerminalID.Get() != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return motion.Action{
 										TestID: "btn-terminal-split",
@@ -342,7 +339,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 					core.Show{
 						When: func() bool {
 							sid := app.SplitTerminalID.Get()
-							return sid != "" && sid != app.ActiveTerminalID.Get() && app.LiveTerminal(sid) != nil && (isCompact == nil || !isCompact())
+							return sid != "" && sid != app.ActiveTerminalID.Get() && app.LiveTerminal(sid) != nil
 						},
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -411,52 +408,6 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 							}
 						},
 					},
-				},
-			},
-
-			// Mobile accessory keybar (Esc, Tab, Ctrl+C, Arrows, Enter) matching original Paseo mobile terminal
-			core.Show{
-				When: func() bool { return isCompact != nil && isCompact() && app.ActiveTerminalID.Get() != "" },
-				Then: func(cx *core.Scope) core.Node {
-					keys := []struct {
-						label string
-						seq   []byte
-					}{
-						{"Esc", []byte{0x1b}},
-						{"Tab", []byte{'\t'}},
-						{"Ctrl+C", []byte{0x03}},
-						{"↑", []byte("\x1b[A")},
-						{"↓", []byte("\x1b[B")},
-						{"←", []byte("\x1b[D")},
-						{"→", []byte("\x1b[C")},
-						{"Enter", []byte{'\r'}},
-					}
-					btns := make([]core.Node, 0, len(keys))
-					for _, k := range keys {
-						item := k
-						btns = append(btns, motion.Action{
-							Text:    item.label,
-							Variant: ui.ButtonSecondary,
-							Size:    ui.SizeSmall,
-							OnPress: func() { sendKeys(item.seq) },
-						})
-					}
-					return core.Scroll{
-						Horizontal: true,
-						Style: core.Style{
-							Borders:    core.Edges{Top: 1},
-							FlexShrink: core.NoShrink,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Top: colors.Line()}}
-						},
-						Children: []core.Node{
-							core.View{
-								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 10)},
-								Children: btns,
-							},
-						},
-					}
 				},
 			},
 		},

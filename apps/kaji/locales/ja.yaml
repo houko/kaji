@@ -7365,8 +7365,6 @@ phThreadUsed:
   message: "ツールを{count}回使用"
 phThreadSteps:
   message: "{count}ステップ"
-phThreadFullOutput:
-  message: "全出力"
 phThreadEarlier:
   message: "以前の{count}件"
 phThreadAllFiles:
@@ -7375,8 +7373,6 @@ phThreadViewChanges:
   message: "変更を見る"
 phThreadShip:
   message: "コミットしてプッシュ"
-phThreadCreatePR:
-  message: "PR を作成"
 phThreadMerge:
   message: "マージ"
 phThreadMergeAsk:
@@ -7385,8 +7381,6 @@ phThreadFix:
   message: "修正させる"
 phThreadMerged:
   message: "{pr} をマージしました"
-phThreadChecksPassed:
-  message: "チェック合格"
 phThreadChecksRunning:
   message: "チェック中"
 phThreadChecksFailed:
@@ -7417,8 +7411,6 @@ phThreadProjectFile:
   message: "プロジェクトのファイル"
 phThreadCommand:
   message: "コマンド"
-phThreadPlanMode:
-  message: "計画モード"
 phThreadPermissions:
   message: "権限"
 phThreadStash:
@@ -7445,10 +7437,92 @@ phThreadViewed:
   message: "確認済みにする"
 phThreadOwnMessage:
   message: "メッセージを書く"
-phThreadAmend:
-  message: "前回のコミットを修正"
 phThreadCommitOnly:
   message: "コミットのみ"
+phThreadTwo:
+  message: "{first}、{second}"
+phThreadToday:
+  message: "今日 {time}"
+phThreadYesterday:
+  message: "昨日 {time}"
+phThreadSeconds:
+  message: "{count}秒"
+phThreadMinutes:
+  message: "{count}分"
+phThreadHours:
+  message: "{hours}時間{minutes}分"
+phThreadThought:
+  message: "考えた"
+phThreadCreated:
+  message: "{name}を作成"
+phThreadChanged:
+  message: "{name}を変更"
+phThreadReadOne:
+  message: "{name}を確認"
+phThreadSearch:
+  message: "検索"
+phThreadFetched:
+  message: "ウェブページを開いた"
+phThreadCommandRan:
+  message: "コマンドを実行"
+phThreadSubagent:
+  message: "サブエージェントを起動"
+phThreadTasks:
+  message: "タスク {done}/{total}"
+phThreadOutputLines:
+  message: "全出力、{count}行"
+phThreadChecksAll:
+  message: "{count}件のチェックすべて合格"
+phThreadAcceptedToday:
+  message: "今日検収"
+phThreadAcceptedYesterday:
+  message: "昨日検収"
+phThreadAcceptedOn:
+  message: "{date} 検収"
+phThreadFindPrev:
+  message: "前の一致"
+phThreadFindNext:
+  message: "次の一致"
+phThreadModel:
+  message: "モデル"
+phThreadDuration:
+  message: "所要時間"
+phThreadTokens:
+  message: "トークン"
+phThreadTokensOf:
+  message: "入力 {input}、出力 {output}"
+phThreadCost:
+  message: "費用"
+phThreadDetails:
+  message: "詳細"
+phThreadSendNow:
+  message: "今すぐ送信"
+phThreadWithdraw:
+  message: "取り消す"
+phThreadEdit:
+  message: "編集"
+phThreadPending:
+  message: "送信待ち"
+phThreadFindSteps:
+  message: "ステップを検索"
+phThreadBeside:
+  message: "ほかの作業"
+phThreadKeyboard:
+  message: "キーボード"
+phThreadComment:
+  message: "コメント"
+phThreadCommit:
+  message: "コミット"
+phThreadScope:
+  message: "表示する変更"
+phThreadFiles:
+  message: "{count}ファイル"
+phThreadDeleteAsk:
+  message: "{name} を削除しますか？"
+phThreadDiscardAsk:
+  message: "{name} の変更を破棄しますか？"
+phThreadNoTerminal:
+  message: "ターミナルはありません"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "何をしますか？"

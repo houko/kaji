@@ -225,31 +225,32 @@ func compactCount(n int) string {
 // goalTurnRow is the activity row of a goal turn the daemon started; it shows the objective on the first turn and the turn number after, not the directive the agent received.
 func goalTurnRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
-	label := func() string {
-		g := itemFn().Item.Goal
-		switch {
-		case g == nil:
-			return ""
-		case g.Turn <= 1:
-			return locales.GoalStarted(cx, g.Objective)
-		case g.MaxTurns > 0:
-			return locales.GoalTurnRowOf(cx, strconv.Itoa(g.Turn), strconv.Itoa(g.MaxTurns))
-		}
-		return locales.GoalTurnRow(cx, strconv.Itoa(g.Turn))
-	}
 	return core.View{
 		TestID: "goal-turn-row",
 		Style:  core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
 		Children: []core.Node{
 			ui.Icon(lucide.Goal, 13, colors.Muted),
 			core.Text{
-				ContentFunc: label,
+				ContentFunc: func() string { return goalTurnText(cx, itemFn().Item.Goal) },
 				MaxLines:    2,
 				Style:       core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 			},
 		},
 	}
+}
+
+// goalTurnText names the goal turn a row starts.
+func goalTurnText(cx *core.Scope, g *protocol.TimelineGoal) string {
+	switch {
+	case g == nil:
+		return ""
+	case g.Turn <= 1:
+		return locales.GoalStarted(cx, g.Objective)
+	case g.MaxTurns > 0:
+		return locales.GoalTurnRowOf(cx, strconv.Itoa(g.Turn), strconv.Itoa(g.MaxTurns))
+	}
+	return locales.GoalTurnRow(cx, strconv.Itoa(g.Turn))
 }
 
 // goalAchievedDivider is the persistent divider recorded when the agent completed its goal: how many goal turns it took and how long.

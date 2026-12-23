@@ -1,0 +1,171 @@
+package workspace
+
+import (
+	"cmp"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// threadSheet is a sheet or a dialog about one message. The message stays while it closes, so its content does not vanish before it.
+type threadSheet struct {
+	open *core.Signal[bool]
+	row  *core.Signal[protocol.TimelineRow]
+}
+
+func newThreadSheet(cx *core.Scope) threadSheet {
+	return threadSheet{open: core.NewSignal(cx, false), row: core.NewSignalFunc(cx, protocol.TimelineRow{}, nil)}
+}
+
+func (s threadSheet) show(row protocol.TimelineRow) { s.row.Set(row); s.open.Set(true) }
+func (s threadSheet) close()                        { s.open.Set(false) }
+
+// actions are what a message offers: on a long press, and by name to assistive technology.
+func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.ActionRow {
+	app, item := t.app, row.Item
+	id := core.Untracked(cx, t.agentID)
+	action := func(id string, icon phone.Icon, text func(*core.Scope) string, run func()) phone.ActionRow {
+		return phone.ActionRow{TestID: id, Icon: icon, Text: func() string { return text(cx) }, OnPress: run}
+	}
+	rows := []phone.ActionRow{
+		action("message-copy", lucide.Copy, locales.ActionCopy, func() {
+			cx.SetClipboard(item.Text)
+			cx.PlayHaptic(core.HapticLight)
+		}),
+		action("message-select", lucide.TextCursorInput, locales.PhThreadSelectText, func() { t.selecting.show(row) }),
+	}
+	if item.Type == protocol.TimelineUserMessage {
+		return append(rows, action("message-copy-prompt-link", lucide.Link, locales.ComposerCopyPromptLink, func() {
+			cx.SetClipboard(app.MessagePromptLink(id, item.Text))
+			app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
+		}))
+	}
+	rows = append(rows,
+		action("message-speak", lucide.Volume2, locales.ChatReadAloud, func() { app.SpeakText(item.Text) }),
+		action("message-rule", lucide.BookOpen, locales.PhThreadSaveRule, func() { t.ruling.show(row) }),
+		action("message-fork", lucide.GitFork, locales.PhThreadForkHere, func() { t.forking.show(row) }),
+		action("message-rewind", lucide.RotateCcw, locales.PhThreadRewind, func() { t.rewinding.show(row) }),
+	)
+	if item.TurnModel != "" || item.TurnDurationMs > 0 || item.TurnUsage != nil {
+		rows = append(rows, action("message-details", lucide.Info, locales.PhThreadDetails, func() { t.details.show(row) }))
+	}
+	for i, link := range extractFileLinkTokens(item.Text) {
+		rows = append(rows, phone.ActionRow{TestID: "message-file-" + strconv.Itoa(i), Icon: lucide.FileCode, Text: func() string { return link }, Push: true, OnPress: func() { app.OpenFileLink(link) }})
+	}
+	return rows
+}
+
+// sheets are what the conversation opens over itself.
+func (t *phoneThread) sheets(cx *core.Scope) core.Node {
+	app := t.app
+	id := func() string { return core.Untracked(cx, t.agentID) }
+	return core.Group{
+		phone.Sheet{TestID: "thread-message", Open: t.menu.open.Get, OnClose: t.menu.close, Title: func() string { return locales.PhThreadDetails(cx) }, NoTitle: true, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+			var rows []core.Node
+			for _, r := range t.actions(cx, t.menu.row.Get()) {
+				run := r.OnPress
+				r.OnPress = func() { t.menu.close(); run() }
+				rows = append(rows, r)
+			}
+			return phone.Actions(cx, rows...)
+		})}},
+		t.selectSheet(cx),
+		phone.Sheet{TestID: "thread-rewind", Open: t.rewinding.open.Get, OnClose: t.rewinding.close, Title: func() string { return locales.PhThreadRewindAsk(cx) }, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			mode := func(name string, icon phone.Icon, text func(*core.Scope) string) core.Node {
+				return phone.ActionRow{TestID: "thread-rewind-" + name, Icon: icon, Text: func() string { return text(cx) }, OnPress: func() {
+					t.rewinding.close()
+					app.RewindAgentWithMode(id(), t.rewinding.row.GetUntracked().Sequence, name)
+				}}
+			}
+			return phone.Actions(cx, mode("conversation", lucide.MessagesSquare, locales.RewindModeConversation), mode("files", lucide.Files, locales.RewindModeFiles), mode("both", lucide.RotateCcw, locales.RewindModeBoth))
+		})}},
+		phoneConfirm(cx, "thread-fork", t.forking.open, locales.PhThreadForkAsk, locales.PhThreadForkHere, func() { app.ForkAgent(id(), t.forking.row.GetUntracked().Sequence) }),
+		core.Show{When: t.ruling.open.Get, Then: func(cx *core.Scope) core.Node {
+			if p, ok := suggestionFor(app, id(), t.ruling.row.GetUntracked()); ok {
+				return RuleDialog(cx, app, p, t.ruling.close)
+			}
+			return core.Group(nil)
+		}},
+		phone.Sheet{TestID: "thread-details", Open: t.details.open.Get, OnClose: t.details.close, Title: func() string { return locales.PhThreadDetails(cx) }, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+			it := t.details.row.Get().Item
+			var rows []core.Node
+			fact := func(id string, label func(*core.Scope) string, value string) {
+				rows = append(rows, phone.OrderFact(cx, id, func() string { return label(cx) }, func() string { return value }))
+			}
+			if it.TurnModel != "" {
+				fact("thread-details-model", locales.PhThreadModel, it.TurnModel)
+			}
+			if it.TurnDurationMs > 0 {
+				fact("thread-details-time", locales.PhThreadDuration, phoneSpan(cx, time.Duration(it.TurnDurationMs)*time.Millisecond))
+			}
+			if u := it.TurnUsage; u != nil {
+				if u.InputTokens > 0 || u.OutputTokens > 0 {
+					fact("thread-details-tokens", locales.PhThreadTokens, locales.PhThreadTokensOf(cx, compactCount(int(u.InputTokens)), compactCount(int(u.OutputTokens))))
+				}
+				if u.TotalCostUSD > 0 {
+					fact("thread-details-cost", locales.PhThreadCost, fmt.Sprintf("$%.4f", u.TotalCostUSD))
+				}
+			}
+			return phone.Actions(cx, rows...)
+		})}},
+		t.stepsSheet(cx),
+		t.besideSheet(cx),
+		sideChatSheet(cx, app),
+		subagentTranscriptDialog(cx, app),
+	}
+}
+
+// selectSheet shows a message as text to select from, which the transcript itself leaves to its long press. A selection of the agent's words can be quoted in the next message.
+func (t *phoneThread) selectSheet(cx *core.Scope) core.Node {
+	app := t.app
+	selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
+	selected := func() string { s := selection.Get(); return strings.TrimSpace(cmp.Or(s.Markdown, s.Text)) }
+	return phone.Sheet{TestID: "thread-select", Open: t.selecting.open.Get, OnClose: t.selecting.close, Title: func() string { return locales.PhThreadSelectText(cx) }, Children: []core.Node{
+		core.View{Style: core.Style{Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Top: 6, Bottom: 14}, Gap: 14}, Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				row := t.selecting.row.Get()
+				selection.Set(core.TextSelection{})
+				return phoneText(cx, app, func() string { return row.Item.Text }, false, true, selection.Set)
+			}),
+			core.Show{When: func() bool { return t.selecting.row.Get().Item.Type == protocol.TimelineAssistantMessage }, Then: func(cx *core.Scope) core.Node {
+				return phone.Button{TestID: "quote-selection", Icon: lucide.TextQuote, Text: func() string { return locales.ComposerQuote(cx) }, Disabled: func() bool { return selected() == "" }, OnPress: func() {
+					text := core.Untracked(cx, selected)
+					t.selecting.close()
+					app.AttachResponseQuote(core.Untracked(cx, t.agentID), t.selecting.row.GetUntracked().Item.ID, text)
+					app.Shell.FocusComposer.Set(true)
+				}}
+			}},
+		}},
+	}}
+}
+
+// rulesPage are the rules an agent works by.
+func rulesPage(cx *core.Scope, app *state.AppState, id string) core.Node {
+	colors := phone.ColorsOf(cx)
+	rules := func() []protocol.AppliedRule {
+		if a := app.Agent(id); a != nil {
+			return a.Rules
+		}
+		return nil
+	}
+	return core.View{TestID: "thread-rules", Style: phone.Fill, Children: []core.Node{
+		phone.PageHeader(cx, func() string { return locales.TaskRuleBasis(cx) }, phone.Back(cx, app), nil),
+		phone.Column("thread-rules-list", phone.Pad(20, core.Each(rules, func(r protocol.AppliedRule) string { return r.ID }, func(cx *core.Scope, rule func() protocol.AppliedRule, _ func() int) core.Node {
+			return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+				phone.Label(func() string {
+					r := rule()
+					return fmt.Sprintf("%s · v%d · %s", scopeName(cx, r.Scope), r.Version, r.Source)
+				}, phone.TypeMeta, colors.Muted, 2),
+				phoneText(cx, app, func() string { return rule().Body }, false, true, nil),
+			}}
+		}))),
+	}}
+}

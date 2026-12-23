@@ -87,7 +87,7 @@ func localizedLabel(t *testing.T, app *nsgotest.App, selector string) {
 	}
 }
 
-// AcceptMobileI18nPhone walks a 390×844 phone in Simplified Chinese: the tab bar's pages, a workspace with its pane picker, ⋯ menu, Files and Review sheet, the ＋ dispatch sheet, every More destination and every Settings section, checking each for English leftovers and overflowing text; then it switches the language to Japanese from Settings and the tab bar follows.
+// AcceptMobileI18nPhone walks a 390×844 phone in Simplified Chinese: the tab bar's pages, a workspace's conversation with a message's actions, the steps and the Git and Changes pages, the ＋ dispatch sheet, every More destination and every Settings section, checking each for English leftovers and overflowing text; then it switches the language to Japanese from Settings and the tab bar follows.
 func AcceptMobileI18nPhone(t *testing.T) {
 	const w = 390
 	app, cl, ws := fixture.AcceptI18nApp(t, "zh-Hans", w, 844, core.IdiomPhone)
@@ -115,18 +115,10 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app.Press("id:ws-row-" + ws.Workspace.ID)
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
-	app.WaitFor("id:ws-mobile-review", 10*time.Second)
-	if got := app.Find("id:mobile-workspace-title").Text; got != "release-notes" {
-		t.Fatalf("mobile header title = %q", got)
-	}
-	// The reply's actions are named in the app's language.
-	for _, l := range []string{"复制", "朗读", "从此处分叉", "回退到此处"} {
-		app.WaitFor("label:"+l, 3*time.Second)
-	}
-	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-review", "id:ws-mobile-design", "id:ws-mobile-more"} {
+	app.WaitFor("id:assistant-message", 10*time.Second)
+	app.WaitFor("id:thread-diff", 10*time.Second)
+	for _, sel := range []string{"id:btn-mobile-back", "id:thread-diff", "id:thread-steps", "id:composer-add"} {
 		localizedLabel(t, app, sel)
-	}
-	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-more", "id:ws-mobile-design", "id:ws-mobile-review"} {
 		if f := app.Find(sel).WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > w {
 			t.Errorf("%s is off the %dpt screen: %+v", sel, w, f)
 		}
@@ -134,21 +126,24 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	acceptLocalized(t, app, "workspace", w)
 	shot("03-workspace-chat")
 
-	// 3. The header is one row with no pane picker: the page is the chat, and its tools are pages over it.
-	app.WaitForGone("id:btn-mobile-pane-switcher", 3*time.Second)
-	if h := app.Find("id:mobile-workspace-header").WindowFrame().Size.Height; h > 56 {
+	// 3. A long press names a reply's actions in the app's language.
+	app.LongPress("id:assistant-message >> nth=0")
+	app.WaitFor("id:message-copy", 3*time.Second)
+	acceptLocalized(t, app, "message actions", w)
+	shot("04-message-actions")
+	app.Back()
+	app.WaitForGone("id:message-copy", 3*time.Second)
+	app.Press("id:thread-steps")
+	app.WaitFor("id:thread-steps-sheet >> id:thread-step >> nth=0", 3*time.Second)
+	shot("05-steps")
+	app.Back()
+	app.WaitForGone("id:thread-steps-sheet >> id:thread-step >> nth=0", 3*time.Second)
+
+	// 4. The header is one row; Git opens as a page whose back is the chat.
+	if h := app.Find("id:mobile-workspace-header").WindowFrame().Size.Height; h > 64 {
 		t.Errorf("the phone workspace header is %vpt tall, want one row", h)
 	}
-
-	// 4. The tools menu lists the tools and actions by name; Git opens as a page whose back is the chat.
-	app.Press("id:ws-mobile-more")
-	app.WaitFor("id:ws-mobile-pane-git", 3*time.Second)
-	for _, item := range []string{"ws-mobile-pane-git", "ws-mobile-pane-terminal", "ws-mobile-files", "ws-mobile-pane-browser", "ws-mobile-pane-scripts"} {
-		app.WaitFor("id:"+item, 3*time.Second)
-	}
-	acceptLocalized(t, app, "workspace more menu", w)
-	shot("06-workspace-more")
-	app.Press("id:ws-mobile-pane-git")
+	app.Key("mod+alt+5")
 	app.WaitFor("id:phone-pane-git", 3*time.Second)
 	localizedLabel(t, app, "id:btn-mobile-back")
 	acceptLocalized(t, app, "git page", w)
@@ -157,7 +152,7 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app.WaitForGone("id:phone-pane-git", 3*time.Second)
 
 	// 5. The diff stat opens Review as a page with the changed file.
-	app.Press("id:ws-mobile-review")
+	app.Press("id:thread-diff")
 	app.WaitFor("id:phone-pane-diff >> id:pane-diff", 5*time.Second)
 	app.WaitFor("id:phone-pane-diff >> text:README.md >> nth=0", 5*time.Second)
 	acceptLocalized(t, app, "review page", w)
