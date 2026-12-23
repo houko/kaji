@@ -141,10 +141,14 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	// A phone and a window that opens as narrow as one land in the control room, and a window narrowed later shows it in the world's place until it is wide again.
 	touch := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
 	opening, narrow := true, false
+	office := false               // the window was narrowed in the company office
 	var worldNav state.NavSection // the district the control room took the place of
 	cx.Effect(func() {
 		compact := isCompact.Get()
 		cx.Untrack(func() {
+			if compact && !narrow {
+				office = !opening && app.ActiveNav.Get() == state.NavStudio
+			}
 			switch {
 			case compact && touch && (opening || app.ActiveNav.Get() == state.NavHome):
 				// The page the last launch ended on is not where the next one starts: what waits for the user is.
@@ -158,7 +162,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					app.ActiveNav.Set(worldNav)
 				}
 				worldNav = ""
-			case !compact && narrow && app.ActiveNav.Get() == state.NavStudio && app.Shell.StaffID.Get() == "" && !app.Shell.MoreDetailOpen.Get():
+			case !compact && narrow && !office && app.ActiveNav.Get() == state.NavStudio && app.Shell.StaffID.Get() == "" && !app.Shell.MoreDetailOpen.Get():
 				// Every root tab of a narrow window is NavStudio; a wide one has Home.
 				app.ActiveNav.Set(state.NavHome)
 			}
