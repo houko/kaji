@@ -72,7 +72,7 @@ func newBotSheet(cx *core.Scope, app *state.AppState, f newBotForm) core.Node {
 				),
 				core.Show{When: planned, Then: func(cx *core.Scope) core.Node { return botImportPlan(cx, app, f.apply) }, Else: func(cx *core.Scope) core.Node {
 					return sheetEnd(phone.Button{TestID: "bot-import-scan-btn", Kind: phone.Primary, Text: func() string { return locales.BotsImportScan(cx) }, Busy: bots.Busy.Get, OnPress: f.scan, Disabled: func() bool {
-						return strings.TrimSpace(f.importDir.Get()) == "" && strings.TrimSpace(f.importReply.Get()) == "" || offline()
+						return strings.TrimSpace(f.importDir.Get()) == "" || offline()
 					}})
 				}},
 			}
@@ -88,20 +88,22 @@ func botTemplates(cx *core.Scope, app *state.AppState, f newBotForm) core.Node {
 			{ID: "support", Text: locales.BotsTemplateCatSupport(cx)}, {ID: "planning", Text: locales.BotsTemplateCatPlanning(cx)}, {ID: "ops", Text: locales.BotsTemplateCatOps(cx)},
 		}
 	}
+	off := func() bool { return app.Bots.Busy.Get() || !phone.Online(app) }
 	return core.Group{
 		phone.Chips(cx, "bot-template-cat", kinds, f.category.Get, f.category.Set),
 		core.Each(f.templates, func(t protocol.BotTemplate) string { return t.ID }, func(cx *core.Scope, t func() protocol.BotTemplate, _ func() int) core.Node {
 			id := core.Untracked(cx, t).ID
 			name := func() string { n, _, _ := localizedTemplateText(cx, t()); return n }
 			line := func() string { _, l, _ := localizedTemplateText(cx, t()); return l }
-			return core.View{TestID: "bot-template-card-" + id, Children: []core.Node{
-				choiceRow(cx, "bot-template-use-"+id, nil, name, line, phone.TypeMeta, nil, func() {
-					if !app.Bots.Busy.GetUntracked() {
-						f.use(core.Untracked(cx, t))
-					}
-				}),
-				phone.Hairline(cx, phone.Inset),
-			}}
+			row := choiceRow(cx, "bot-template-use-"+id, nil, name, line, phone.TypeMeta, nil, func() { f.use(core.Untracked(cx, t)) })
+			row.Disabled = off
+			row.StyleFunc = func() core.Style {
+				if off() {
+					return core.Style{Opacity: core.Alpha(.4)}
+				}
+				return phone.Pressed(cx)()
+			}
+			return core.View{TestID: "bot-template-card-" + id, Children: []core.Node{row, phone.Hairline(cx, phone.Inset)}}
 		}),
 	}
 }

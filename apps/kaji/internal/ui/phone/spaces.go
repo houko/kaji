@@ -74,11 +74,11 @@ func EmptyList(cx *core.Scope, icon Icon, text func() string, actions ...core.No
 	}}
 }
 
-// FilterField narrows the list under it as the user types, and clears.
+// FilterField narrows the list under it as the user types, and clears. What is looked for is a name or code, which a keyboard must not correct.
 func FilterField(cx *core.Scope, id string, value func() string, change func(string), placeholder func() string, clear func()) core.Node {
 	colors := ColorsOf(cx)
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Top: 4, Left: Inset, Right: 4, Bottom: 4}, FlexShrink: core.NoShrink, Width: core.Pct(100), MaxWidth: core.Pt(MaxWidth), AlignSelf: core.AlignCenter}, Children: []core.Node{
-		ui.Input{TestID: id, Value: value, OnChange: change, AutoFocus: true, PlaceholderFunc: placeholder, LabelFunc: placeholder, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(Target), FontSize: 16}.Merge(Rounded(radius))},
+		ui.Input{TestID: id, Value: value, OnChange: change, AutoFocus: true, NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, PlaceholderFunc: placeholder, LabelFunc: placeholder, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(Target), FontSize: 16}.Merge(Rounded(radius))},
 		IconButton{TestID: id + "-close", Icon: lucide.X, Size: 20, Label: func() string { return locales.ActionClose(cx) }, Tint: colors.Muted, OnPress: clear},
 	}}
 }

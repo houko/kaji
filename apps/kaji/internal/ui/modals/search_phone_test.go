@@ -23,8 +23,16 @@ import (
 // TestSearchSheetsOnPhone finds a conversation, a line in a file and a model, imports a session into the workspace the list was opened for, and reads the context and the diagnostics, each from the sheet a phone shows. The phone is a small one in large text, where every control is still a full target on the screen.
 func TestSearchSheetsOnPhone(t *testing.T) {
 	t.Setenv("KAJI_METADATA_GENERATION", "manual")
+	// Discovery runs the agents installed on this computer, which write into the home folder below while the test removes it.
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	// The providers look for sessions there.
-	t.Setenv("HOME", t.TempDir())
+	// The tools the daemon looks up may still write to their home when the test ends, which t.TempDir would fail it for.
+	home, err := os.MkdirTemp("", "search-sheets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	t.Setenv("HOME", home)
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
@@ -137,16 +145,26 @@ func TestSearchSheetsOnPhone(t *testing.T) {
 	app.WaitForGone("id:diagnostics-dialog", 3*time.Second)
 
 	// A list closed without a choice leaves the workspace alone and forgets what it was opened for; a session chosen leads to the workspace it was opened for.
+	list := func() {
+		st.Sessions.Set([]protocol.ProviderSessionSummary{
+			{Provider: "demo", SessionID: "s1", Cwd: "/srv/harbor", Title: "Move the buoys", UpdatedAt: time.Now().Add(-49 * time.Hour)},
+			{Provider: "demo", SessionID: "s2", Cwd: "/srv/pier", UpdatedAt: time.Now()},
+		})
+	}
 	open := func() {
 		app.Post(func() {
-			st.Sessions.Set([]protocol.ProviderSessionSummary{
-				{Provider: "demo", SessionID: "s1", Cwd: "/srv/harbor", Title: "Move the buoys", UpdatedAt: time.Now().Add(-49 * time.Hour)},
-				{Provider: "demo", SessionID: "s2", Cwd: "/srv/pier", UpdatedAt: time.Now()},
-			})
+			list()
 			st.ImportSessionInto.Set(second.Workspace.ID)
 			st.ImportSessionOpen.Set(true)
 		})
-		app.WaitFor("id:import-session-demo:s1", 3*time.Second)
+		app.WaitUntil(5*time.Second, func() bool {
+			if app.Exists("id:import-session-demo:s1") {
+				return true
+			}
+			// The daemon's own list, an empty one, may come late and replace this one.
+			app.Post(list)
+			return false
+		})
 	}
 	open()
 	shown("import")

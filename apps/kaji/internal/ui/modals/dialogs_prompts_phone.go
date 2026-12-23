@@ -43,7 +43,7 @@ func promptFormSheet(cx *core.Scope, app *state.AppState, f promptForm) core.Nod
 			}
 			return rows
 		}),
-		sheetEnd(phone.Button{TestID: "prompt-form-submit", Kind: phone.Primary, Text: f.submitLabel, Disabled: func() bool { return len(f.missing()) > 0 }, OnPress: f.submit}),
+		sheetEnd(phone.Button{TestID: "prompt-form-submit", Kind: phone.Primary, Text: whileOpen(cx, open, f.submitLabel), Disabled: func() bool { return len(f.missing()) > 0 }, OnPress: f.submit}),
 	}}
 }
 

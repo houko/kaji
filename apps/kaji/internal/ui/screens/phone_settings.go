@@ -211,8 +211,10 @@ func settingsResults(cx *core.Scope, app *state.AppState, query func() string) c
 		}
 		words := locales.For(cx)
 		touch := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
+		// The sections open without these two, which settingsBesideList leaves out.
+		besideList := []string{"appearance.theme", "appearance.workspace-tabs"}
 		for _, e := range state.SettingsIndex {
-			if e.ID == "about.local-update" && app.LocalUpdate == nil || touch && slices.Contains([]string{"hosts.pair", "hosts.directory-sync", "hub.directory-sync"}, e.ID) {
+			if e.ID == "about.local-update" && app.LocalUpdate == nil || slices.Contains(besideList, e.ID) || touch && slices.Contains([]string{"hosts.pair", "hosts.directory-sync", "hub.directory-sync"}, e.ID) {
 				continue
 			}
 			icons[e.ID] = icons[e.Section]

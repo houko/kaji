@@ -107,7 +107,7 @@ func agentMoveChoices(cx *core.Scope, app *state.AppState, open func() bool, hos
 				}},
 			}}
 		}},
-		phone.Pad(0, phone.Button{TestID: "agent-move-start", Kind: phone.Primary, Text: func() string { return agentMoveStartText(cx, copies(), hostName()) }, Disabled: func() bool { return !mv.CanStart() }, OnPress: mv.Start}),
+		phone.Pad(0, phone.Button{TestID: "agent-move-start", Kind: phone.Primary, Text: func() string { return agentMoveStartText(cx, copies(), hostName()) }, Disabled: func() bool { return !mv.CanStart() || !phone.Online(app) }, OnPress: mv.Start}),
 	}}
 }
 
