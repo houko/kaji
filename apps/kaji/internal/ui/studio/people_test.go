@@ -154,6 +154,25 @@ func TestHiddenPeopleAreNotNamed(t *testing.T) {
 	}
 }
 
+// Someone hidden behind a nearer person or a sign has no point to click, and someone half hidden is clicked where they show.
+func TestCoveredPeopleHaveNoClickPoint(t *testing.T) {
+	w := officeWorld("lobby")
+	back := personHit{room: "lobby", seat: 1, depth: .9, x0: 100, y0: 100, x1: 140, y1: 180}
+	front := personHit{room: "lobby", depth: .5, x0: 95, y0: 90, x1: 145, y1: 190}
+	if _, _, ok := w.clickPoint([]personHit{back, front}, 0, 800, 600); ok {
+		t.Fatal("the nearer person covers the other")
+	}
+	front.x1 = 125
+	people := []personHit{back, front}
+	if x, y, ok := w.clickPoint(people, 0, 800, 600); !ok || personAt(people, x, y) != 0 {
+		t.Fatalf("the half hidden person is clicked at %v, %v: %t", x, y, ok)
+	}
+	w.signs = []signHit{{room: "lobby", seat: -1, x0: 90, y0: 90, x1: 150, y1: 190}}
+	if _, _, ok := w.clickPoint(people, 0, 800, 600); ok {
+		t.Fatal("the sign covers the person")
+	}
+}
+
 // At eye level the wall behind reception hides the people on its far side.
 func TestWallHidesPeople(t *testing.T) {
 	w := officeWorld("lobby")
