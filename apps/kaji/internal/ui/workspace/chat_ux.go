@@ -50,8 +50,12 @@ func overviewLabel(cx *core.Scope, s chatview.Summary) string {
 	case len(parts) > 2:
 		joined = strings.Join(parts[:len(parts)-1], ", ") + ", " + and + " " + parts[len(parts)-1]
 	}
-	r, size := utf8.DecodeRuneInString(joined)
-	return string(unicode.ToUpper(r)) + joined[size:]
+	return upperFirst(joined)
+}
+
+func upperFirst(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 // summaryBadge is the disclosure row a tool-call group or a folded turn shows: an icon, the summary and a chevron, with a spinner while work in it still runs.

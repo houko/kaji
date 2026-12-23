@@ -265,6 +265,20 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	}
 }
 
+// demoPrompt is an example that drives one of the demo provider's scripted turns.
+type demoPrompt struct {
+	label  func() string
+	prompt string
+}
+
+func demoPrompts(cx *core.Scope) []demoPrompt {
+	return []demoPrompt{
+		{func() string { return locales.ChatDemoPromptInspect(cx) }, "Inspect the files in this workspace and summarize the architecture."},
+		{func() string { return locales.ChatDemoPromptDiff(cx) }, "Review the current git changes and call out any risks or missing tests."},
+		{func() string { return locales.ChatDemoPromptPermission(cx) }, "Run shell verification check with permission."},
+	}
+}
+
 func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	// The example prompts drive the demo provider's scripted turns, so only a demo agent offers them; any other agent offers the latest saved prompts.
@@ -274,14 +288,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return app.ComposerProvider.Get() == "demo"
 	}
-	examples := []struct {
-		label  func() string
-		prompt string
-	}{
-		{func() string { return locales.ChatDemoPromptInspect(cx) }, "Inspect the files in this workspace and summarize the architecture."},
-		{func() string { return locales.ChatDemoPromptDiff(cx) }, "Review the current git changes and call out any risks or missing tests."},
-		{func() string { return locales.ChatDemoPromptPermission(cx) }, "Run shell verification check with permission."},
-	}
+	examples := demoPrompts(cx)
 	exampleChips := make([]core.Node, 0, len(examples))
 	for i, ex := range examples {
 		e := ex
@@ -597,36 +604,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		key := func() string {
 			return app.ActiveHostID.Get() + "/" + agentID() + "/r:" + fmt.Sprint(itemFn().Sequence)
 		}
-		output := func() string {
-			if d := itemFn().Item.Detail; d != nil {
-				var parts []string
-				if d.Command != "" {
-					parts = append(parts, "$ "+d.Command)
-				}
-				if d.OldString != "" || d.NewString != "" {
-					if d.FilePath != "" {
-						parts = append(parts, "--- "+d.FilePath)
-					}
-					if d.OldString != "" {
-						parts = append(parts, "- "+d.OldString)
-					}
-					if d.NewString != "" {
-						parts = append(parts, "+ "+d.NewString)
-					}
-				}
-				if d.Output != "" {
-					parts = append(parts, d.Output)
-				}
-				if d.ExitCode != nil {
-					parts = append(parts, fmt.Sprintf("[exit %d]", *d.ExitCode))
-				}
-				if len(parts) > 0 {
-					return strings.Join(parts, "\n")
-				}
-				return d.Content
-			}
-			return ""
-		}
+		output := func() string { return toolOutput(itemFn().Item.Detail) }
 		expanded := func() bool { return app.Chat.Disclosure.Get()[key()] && output() != "" }
 		toggle := func(core.PressEvent) {
 			if output() == "" {
@@ -960,6 +938,38 @@ func toolIcon(d *protocol.ToolCallDetail) func() *core.SVG {
 	default:
 		return lucide.Wrench
 	}
+}
+
+// toolOutput is what a tool call was given and what came of it, "" when it left nothing.
+func toolOutput(d *protocol.ToolCallDetail) string {
+	if d == nil {
+		return ""
+	}
+	var parts []string
+	if d.Command != "" {
+		parts = append(parts, "$ "+d.Command)
+	}
+	if d.OldString != "" || d.NewString != "" {
+		if d.FilePath != "" {
+			parts = append(parts, "--- "+d.FilePath)
+		}
+		if d.OldString != "" {
+			parts = append(parts, "- "+d.OldString)
+		}
+		if d.NewString != "" {
+			parts = append(parts, "+ "+d.NewString)
+		}
+	}
+	if d.Output != "" {
+		parts = append(parts, d.Output)
+	}
+	if d.ExitCode != nil {
+		parts = append(parts, fmt.Sprintf("[exit %d]", *d.ExitCode))
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, "\n")
+	}
+	return d.Content
 }
 
 func toolSummary(d *protocol.ToolCallDetail) string {

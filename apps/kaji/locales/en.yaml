@@ -7523,6 +7523,90 @@ phThreadAmend:
   message: "Amend the last commit"
 phThreadCommitOnly:
   message: "Commit only"
+phThreadTwo:
+  message: "{first}, {second}"
+phThreadToday:
+  message: "Today {time}"
+phThreadYesterday:
+  message: "Yesterday {time}"
+phThreadSeconds:
+  message: "{count} sec"
+phThreadMinutes:
+  message: "{count} min"
+phThreadHours:
+  message: "{hours} h {minutes} min"
+phThreadThought:
+  message: "Thought"
+phThreadCreated:
+  message: "Created {name}"
+phThreadChanged:
+  message: "Changed {name}"
+phThreadReadOne:
+  message: "Read {name}"
+phThreadSearch:
+  message: "Searched"
+phThreadFetched:
+  message: "Opened a web page"
+phThreadCommandRan:
+  message: "Ran a command"
+phThreadSubagent:
+  message: "Started an agent"
+phThreadTasks:
+  message: "Tasks {done}/{total}"
+phThreadOutputLines:
+  message: "{count, plural, one {Full output, # line} other {Full output, # lines}}"
+phThreadChecksAll:
+  message: "{count, plural, one {# check passed} other {All # checks passed}}"
+phThreadAcceptedToday:
+  message: "Accepted today"
+phThreadAcceptedYesterday:
+  message: "Accepted yesterday"
+phThreadAcceptedOn:
+  message: "Accepted {date}"
+phThreadFindPrev:
+  message: "Previous match"
+phThreadFindNext:
+  message: "Next match"
+phThreadModel:
+  message: "Model"
+phThreadDuration:
+  message: "Duration"
+phThreadTokens:
+  message: "Tokens"
+phThreadTokensOf:
+  message: "{input} in, {output} out"
+phThreadCost:
+  message: "Cost"
+phThreadDetails:
+  message: "Details"
+phThreadSendNow:
+  message: "Send now"
+phThreadWithdraw:
+  message: "Withdraw"
+phThreadEdit:
+  message: "Edit"
+phThreadPending:
+  message: "Waiting to be sent"
+phThreadFindSteps:
+  message: "Search steps"
+phThreadBeside:
+  message: "Also running"
+phThreadBackground:
+  message: "Background work"
+phThreadKeyboard:
+  message: "Keyboard"
+phThreadComment:
+  message: "Comment"
+phThreadPushed:
+  message: "Pushed to {branch}"
+phThreadCommit:
+  message: "Commit"
+phThreadScope:
+  message: "Changes to show"
+phThreadFiles:
+  message: "{count, plural, one {# file} other {# files}}"
+phThreadPR:
+  message: "PR {number}"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "What needs doing?"

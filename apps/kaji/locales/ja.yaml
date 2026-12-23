@@ -7449,6 +7449,90 @@ phThreadAmend:
   message: "前回のコミットを修正"
 phThreadCommitOnly:
   message: "コミットのみ"
+phThreadTwo:
+  message: "{first}、{second}"
+phThreadToday:
+  message: "今日 {time}"
+phThreadYesterday:
+  message: "昨日 {time}"
+phThreadSeconds:
+  message: "{count}秒"
+phThreadMinutes:
+  message: "{count}分"
+phThreadHours:
+  message: "{hours}時間{minutes}分"
+phThreadThought:
+  message: "考えた"
+phThreadCreated:
+  message: "{name}を作成"
+phThreadChanged:
+  message: "{name}を変更"
+phThreadReadOne:
+  message: "{name}を確認"
+phThreadSearch:
+  message: "検索"
+phThreadFetched:
+  message: "ウェブページを開いた"
+phThreadCommandRan:
+  message: "コマンドを実行"
+phThreadSubagent:
+  message: "サブエージェントを起動"
+phThreadTasks:
+  message: "タスク {done}/{total}"
+phThreadOutputLines:
+  message: "全出力、{count}行"
+phThreadChecksAll:
+  message: "{count}件のチェックすべて合格"
+phThreadAcceptedToday:
+  message: "今日検収"
+phThreadAcceptedYesterday:
+  message: "昨日検収"
+phThreadAcceptedOn:
+  message: "{date} 検収"
+phThreadFindPrev:
+  message: "前の一致"
+phThreadFindNext:
+  message: "次の一致"
+phThreadModel:
+  message: "モデル"
+phThreadDuration:
+  message: "所要時間"
+phThreadTokens:
+  message: "トークン"
+phThreadTokensOf:
+  message: "入力 {input}、出力 {output}"
+phThreadCost:
+  message: "費用"
+phThreadDetails:
+  message: "詳細"
+phThreadSendNow:
+  message: "今すぐ送信"
+phThreadWithdraw:
+  message: "取り消す"
+phThreadEdit:
+  message: "編集"
+phThreadPending:
+  message: "送信待ち"
+phThreadFindSteps:
+  message: "ステップを検索"
+phThreadBeside:
+  message: "ほかの作業"
+phThreadBackground:
+  message: "バックグラウンド処理"
+phThreadKeyboard:
+  message: "キーボード"
+phThreadComment:
+  message: "コメント"
+phThreadPushed:
+  message: "{branch} にプッシュ済み"
+phThreadCommit:
+  message: "コミット"
+phThreadScope:
+  message: "表示する変更"
+phThreadFiles:
+  message: "{count}ファイル"
+phThreadPR:
+  message: "PR {number}"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "何をしますか？"
