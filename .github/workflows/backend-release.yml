@@ -184,3 +184,16 @@ jobs:
         run: |
           rm -f "$NOTARY_KEY" "$RUNNER_TEMP/certificate.p12"
           security delete-keychain "$KEYCHAIN" || true
+
+  # See retry-unassigned.yml, which starts the release again only when GitHub had no runner for it.
+  retry:
+    needs: [verify, publish]
+    if: always() && (contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure'))
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run retry-unassigned.yml --repo "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID"
