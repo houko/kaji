@@ -87,18 +87,18 @@ func SettingsStudioReadOnly(t *testing.T) {
 	}
 }
 
-// FirstRunReadOnlyDevice: a fresh phone that pairs with a host as a device without daemon.manage gets the first-run wizard without the company step, though the host never saved a company, and finishing the wizard leaves the host's company unsaved.
+// FirstRunReadOnlyDevice: a fresh tablet that pairs with a host as a device without daemon.manage gets the first-run wizard without the company step, though the host never saved a company, and finishing the wizard leaves the host's company unsaved.
 func FirstRunReadOnlyDevice(t *testing.T) {
 	if !fixture.Headless() {
-		t.Skip("requires the simulated phone idiom with no preconfigured host")
+		t.Skip("requires the simulated tablet idiom with no preconfigured host")
 	}
 	d := fixture.StartTestDaemon(t)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{})
-	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Idiom(core.IdiomTablet), nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitFor("id:campus-add-host", 5*time.Second)
 	app.Press("id:campus-add-host")
-	fixture.PairLimitedDevice(t, app, d, "Viewer phone", fixture.StudioReaderPermissions)
+	fixture.PairLimitedDevice(t, app, d, "Viewer tablet", fixture.StudioReaderPermissions)
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-languages", 10*time.Second)
 	// An owner's wizard on this host has six steps with the company second (FirstRunCompany).
 	app.WaitFor("text:Step 1 of 5", 3*time.Second)

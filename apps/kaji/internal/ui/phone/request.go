@@ -108,7 +108,7 @@ func permissionText(p protocol.AgentPermissionRequest) (text string, mono bool) 
 	return "", false
 }
 
-// joiner forbids a line break and takes no room.
+// joiner forbids a line break and takes no room. Text styles have no option for where lines break: https://github.com/nsgo-dev/nsgo/issues/5479
 const joiner = "\u2060"
 
 // unbroken is command so that a line breaks at its spaces only: a break after the hyphen of "-count" reads as another flag. One word longer than a line still breaks, as it has to.

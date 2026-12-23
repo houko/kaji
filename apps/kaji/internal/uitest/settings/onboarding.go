@@ -341,10 +341,32 @@ func FirstRunTask(t *testing.T, sample bool) {
 	}
 }
 
-// FirstRunCompanyOnPhone: the company step fits a phone, where the cards stack, and saves from there too.
-func FirstRunCompanyOnPhone(t *testing.T) {
+// FirstRunOnPhone: a phone that pairs with a computer lands on the control room in the system's language, whatever page the last launch ended on, with neither the wizard nor the release notes over it.
+func FirstRunOnPhone(t *testing.T) {
+	for _, last := range []string{"", string(state.NavBotHub), string(state.NavSettings)} {
+		t.Run("after "+last, func(t *testing.T) {
+			storage := map[string]string{}
+			if last != "" {
+				storage["kaji.activeNav"] = `{"version":0,"value":"` + last + `"}`
+			}
+			d := fixture.StartTestDaemon(t)
+			app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Locale("ja"), nsgotest.Storage(storage))
+			app.WaitFor("id:tab-control >> text:管制室", 10*time.Second)
+			app.WaitFor("id:control-room-surface", 5*time.Second)
+			app.Settle()
+			for _, over := range []string{"id:onboarding-dialog", "id:changelog-dialog"} {
+				if app.Exists(over) {
+					t.Fatalf("%s covers a phone's first launch", over)
+				}
+			}
+		})
+	}
+}
+
+// FirstRunCompanyNarrow: the company step fits a window as narrow as a phone, where the cards stack, and saves from there too.
+func FirstRunCompanyNarrow(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
-	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Size(390, 844))
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-languages", 5*time.Second)
 	app.Press("id:onboarding-next")
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-company", 3*time.Second)
@@ -353,14 +375,14 @@ func FirstRunCompanyOnPhone(t *testing.T) {
 	app.Press("id:onboarding-hires-2")
 	app.WaitFor("id:onboarding-headcount >> text:30 people", 3*time.Second)
 	if game, content := app.Find("id:onboarding-kind-game").WindowFrame(), app.Find("id:onboarding-kind-content").WindowFrame(); game.Size.Width > 390 || content.Origin.Y <= game.Origin.Y {
-		t.Fatalf("the company cards did not stack on a phone: game %+v, content %+v", game, content)
+		t.Fatalf("the company cards did not stack in a narrow window: game %+v, content %+v", game, content)
 	}
 	app.Settle()
-	app.Screenshot("onboarding/company-phone")
+	app.Screenshot("onboarding/company-narrow")
 	app.Press("id:onboarding-next")
 	app.WaitFor("id:onboarding-dialog >> id:theme-picker", 5*time.Second)
 	if p, _ := fixture.StudioCompany(t, d); p.Kind != protocol.StudioKindContent || p.Floors != 1 || p.Hires != 2 {
-		t.Fatalf("the phone saved %+v", p)
+		t.Fatalf("the narrow window saved %+v", p)
 	}
 }
 

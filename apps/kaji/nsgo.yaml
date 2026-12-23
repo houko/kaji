@@ -14,7 +14,7 @@ updates:
   automatic: true
   automatic_downloads: true
 
-# macOS uses assets/wings/ice.svg. Other sources are assets/kaji-icon-*.svg; dev builds pick up assets/AppIcon-dev.icns and assets/Icon-dev.png (amber helm) on their own. Icon.png is full bleed (kaji-icon-ios*.svg) because iOS rounds the icon itself and shows transparent corners black; Windows and Linux keep the inset rounded tile.
+# Every icon but the Windows and Linux ones shows the wing mark of assets/wings/ice.svg: macOS uses it as it is, Icon.png (iOS and the web) comes from ice-ios.svg, which is full bleed because iOS rounds the icon itself and shows transparent corners black, and Android's layers come from ice-android.svg and ice-android-mono.svg. Windows and Linux keep the helm of assets/kaji-icon-light.svg on an inset rounded tile. Dev builds pick up assets/AppIcon-dev.icns and assets/Icon-dev.png (amber helm) on their own.
 icon:
   apple: assets/AppIcon.icns
   png: assets/Icon.png
@@ -22,7 +22,7 @@ icon:
   linux: assets/IconDesktop.png
   android:
     foreground: assets/IconForeground.png
-    background: "#E9EEF5"
+    background: "#E3F1FD"
     monochrome: assets/IconMonochrome.png
 
 dev:
@@ -53,10 +53,10 @@ web:
 
 apple:
   info:
-    NSCameraUsageDescription: Scan pairing QR codes to connect to a Kaji or Paseo daemon.
-    NSMicrophoneUsageDescription: Dictate prompts and talk to coding agents by voice.
-    NSSpeechRecognitionUsageDescription: Transcribe spoken prompts for coding agents.
-    NSLocalNetworkUsageDescription: Connect to Kaji and Paseo daemons on your local network.
+    NSCameraUsageDescription: Scan the code your computer shows to pair with it.
+    NSMicrophoneUsageDescription: Dictate messages and talk to your agents.
+    NSSpeechRecognitionUsageDescription: Turn what you say into text.
+    NSLocalNetworkUsageDescription: Connect to your computer on the same network.
   # Links, text, screenshots and files shared from other apps open the share sheet (internal/ui/modals/share_target.go).
   share_types: [public.plain-text, public.url, public.image, public.movie, public.data]
 

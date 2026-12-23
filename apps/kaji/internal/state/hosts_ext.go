@@ -82,6 +82,11 @@ func (h HostEntry) needsPairing() bool {
 	return h.URL == "" && !h.IsLocal && h.Transport != HostTransportSSH
 }
 
+// canReconnect reports whether h can be dialed without the user: it has an address and the credential its pairing stored.
+func (h HostEntry) canReconnect() bool {
+	return !h.needsPairing() && (h.Token != "" || !h.HasCredential && h.Transport != protocol.SessionTransportTailscale)
+}
+
 // ActiveHostNeedsPairing reports whether the current host has no address left to dial, so only pairing it again brings it back (tracked).
 func (s *AppState) ActiveHostNeedsPairing() bool {
 	id := s.ActiveHostID.Get()

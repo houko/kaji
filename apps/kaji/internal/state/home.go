@@ -51,6 +51,14 @@ func LandingNav(saved string) (NavSection, func(*AppState)) {
 	return nav, open
 }
 
+// defaultLanguage is the language preference of a client that has picked none: the system's on a phone, which has no wizard to ask in, and Simplified Chinese elsewhere.
+func defaultLanguage(cx *core.Scope) string {
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return ""
+	}
+	return "zh-Hans"
+}
+
 // The dedicated company launcher takes priority over a saved map or dialog.
 func (opts BootOptions) landing(saved string) (NavSection, func(*AppState)) {
 	if opts.LaunchStudio && opts.LaunchAgent == nil {

@@ -1,5 +1,13 @@
 appName:
   message: Kaji
+NSCameraUsageDescription:
+  message: 扫描电脑上显示的二维码来配对。
+NSMicrophoneUsageDescription:
+  message: 用于语音输入消息，以及和智能体对话。
+NSSpeechRecognitionUsageDescription:
+  message: 把你说的话转成文字。
+NSLocalNetworkUsageDescription:
+  message: 连接同一网络中的电脑。
 languageName:
   message: 简体中文
 language:

@@ -146,7 +146,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		compact := isCompact.Get()
 		cx.Untrack(func() {
 			switch {
-			case compact && touch && app.ActiveNav.Get() == state.NavHome:
+			case compact && touch && (opening || app.ActiveNav.Get() == state.NavHome):
+				// The page the last launch ended on is not where the next one starts: what waits for the user is.
 				app.Shell.SelectMobileTab(state.MobileTabControl)
 			case compact && !touch && (!j.journal.Get() && app.ActiveNav.Get() != state.NavStudio || opening && app.ActiveNav.Get() == state.NavHome):
 				worldNav = app.ActiveNav.Get()

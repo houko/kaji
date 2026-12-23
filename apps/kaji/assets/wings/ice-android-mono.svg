@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 432 432" width="432" height="432">
+<!-- Android tints this shape for themed icons; the stem and the tail are lighter so the wing still reads. -->
+<g transform="translate(216 216) scale(.315) translate(-539 -495)">
+<path fill="#fff" fill-opacity=".6" d="M236 743L296 331Q305 266 359 266H423Q456 266 450 299L378 750Q373 782 350 782H267Q231 782 236 743Z"/>
+<path fill="#fff" fill-opacity=".6" d="M359 597Q367 550 448 551Q531 601 709 782L496 741Q482 739 471 730L373 645Q356 628 359 597Z"/>
+<path fill="#fff" d="M359 618C347 591 393 468 419 419C484 360 698 269 846 209C677 408 628 493 535 525C455 554 355 561 359 618Z"/>
+</g>
+</svg>
