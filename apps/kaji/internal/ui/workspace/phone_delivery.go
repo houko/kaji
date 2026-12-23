@@ -28,7 +28,16 @@ type phoneShip struct {
 }
 
 func newPhoneShip(cx *core.Scope, app *state.AppState) *phoneShip {
-	return &phoneShip{app: app, asking: core.NewSignal(cx, state.ShipStep{}), method: core.NewSignal(cx, core.Untracked(cx, app.MergeMethod.Get)), asks: core.NewSignal(cx, false), output: core.NewSignal(cx, false)}
+	s := &phoneShip{app: app, asking: core.NewSignal(cx, state.ShipStep{}), method: core.NewSignal(cx, core.Untracked(cx, app.MergeMethod.Get)), asks: core.NewSignal(cx, false), output: core.NewSignal(cx, false)}
+	// The page can go on with another workspace, whose change request a yes must not merge.
+	cx.Effect(func() {
+		app.SelectedWorkspaceID.Get()
+		cx.Untrack(func() {
+			s.asks.Set(false)
+			s.output.Set(false)
+		})
+	})
+	return s
 }
 
 // text names a step (tracked).

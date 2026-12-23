@@ -21,11 +21,17 @@ type phoneScene struct {
 
 func startPhone(t *testing.T, env core.Environment, size core.Size, rows []protocol.TimelineItem, page func(*core.Scope, *state.AppState) core.Node) phoneScene {
 	t.Helper()
+	return startPhoneOn(t, "ws://127.0.0.1:1", env, size, rows, page)
+}
+
+// startPhoneOn is startPhone on the host at url.
+func startPhoneOn(t *testing.T, url string, env core.Environment, size core.Size, rows []protocol.TimelineItem, page func(*core.Scope, *state.AppState) core.Node) phoneScene {
+	t.Helper()
 	var s phoneScene
 	env.OS, env.Idiom = core.OSIOS, core.IdiomPhone
 	s.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(theme.PhoneTheme(""))
-		app := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		app := state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
 		s.state = app
 		cx.Effect(func() {
 			if app.ConnStatus.Get() != "connected" {

@@ -2,9 +2,11 @@ package state
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -24,10 +26,20 @@ type ReviewNotesState struct {
 	PRLoading *core.Signal[bool]
 	PRError   *core.Signal[string]
 
+	// drafts maps workspace ID to the comment the phone's Review page has open, which outlives that page.
+	drafts *core.Signal[map[string]ReviewDraft]
+
 	pr      *core.Signal[prTimelineLoad]
 	pending *core.Signal[map[string]bool]
 	// edits counts the optimistic changes shown over the loaded timeline (updateThreads); a load started before the latest one, or while one was pending, is dropped (ReloadPR).
 	edits int
+}
+
+// ReviewDraft is a comment being written. Its AnchorText keeps it on its lines while the file changes.
+type ReviewDraft struct {
+	Note protocol.ReviewNote
+	// Saving is set until the host has answered.
+	Saving bool
 }
 
 func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
@@ -38,6 +50,7 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 		Filter:       core.NewSignal(cx, ReviewCommentsAll),
 		PRLoading:    core.NewSignal(cx, false),
 		PRError:      core.NewSignal(cx, ""),
+		drafts:       core.NewSignalFunc(cx, map[string]ReviewDraft(nil), nil),
 		pr:           core.NewSignalFunc(cx, prTimelineLoad{}, nil),
 		pending:      core.NewSignalFunc(cx, map[string]bool(nil), nil),
 	}
@@ -76,9 +89,15 @@ func (r *ReviewNotesState) apply(update protocol.ReviewNotesUpdate) {
 
 // change runs a note request for the selected workspace and shows the notes the daemon answers with, or the error.
 func (r *ReviewNotesState) change(op func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error)) {
+	r.changeThen(op, func(bool) {})
+}
+
+// changeThen is change, and runs done on the UI thread with whether the daemon took it.
+func (r *ReviewNotesState) changeThen(op func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error), done func(ok bool)) {
 	cl := r.app.Client()
 	wsID := r.app.SelectedWorkspaceID.GetUntracked()
 	if cl == nil || wsID == "" {
+		done(false)
 		return
 	}
 	go func() {
@@ -88,9 +107,11 @@ func (r *ReviewNotesState) change(op func(ctx context.Context, cl *client.Client
 		r.app.Scope.Post(func() {
 			if err != nil {
 				r.app.NotifyError(err.Error())
+				done(false)
 				return
 			}
 			r.apply(update)
+			done(true)
 		})
 	}()
 }
@@ -99,6 +120,66 @@ func (r *ReviewNotesState) change(op func(ctx context.Context, cl *client.Client
 func (r *ReviewNotesState) Add(n protocol.ReviewNote) {
 	r.change(func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error) {
 		return cl.UpsertReviewNotes(ctx, wsID, []protocol.ReviewNote{n})
+	})
+}
+
+// Draft returns the comment being written in the selected workspace, on the lines its text has moved to (tracked).
+func (r *ReviewNotesState) Draft() (ReviewDraft, bool) {
+	d, ok := r.drafts.Get()[r.app.SelectedWorkspaceID.Get()]
+	if ok {
+		d.Note = AnchorReviewNotes([]protocol.ReviewNote{d.Note}, r.app.DiffFiles.Get())[0]
+	}
+	return d, ok
+}
+
+// SetDraft keeps n as the comment being written in the selected workspace.
+func (r *ReviewNotesState) SetDraft(n protocol.ReviewNote) {
+	r.setDraft(r.app.SelectedWorkspaceID.GetUntracked(), &ReviewDraft{Note: n})
+}
+
+// DropDraft gives up the comment being written in the selected workspace.
+func (r *ReviewNotesState) DropDraft() {
+	r.setDraft(r.app.SelectedWorkspaceID.GetUntracked(), nil)
+}
+
+func (r *ReviewNotesState) setDraft(wsID string, d *ReviewDraft) {
+	next := maps.Clone(r.drafts.GetUntracked())
+	if next == nil {
+		next = map[string]ReviewDraft{}
+	}
+	delete(next, wsID)
+	if d != nil && wsID != "" {
+		next[wsID] = *d
+	}
+	r.drafts.Set(next)
+}
+
+// SaveDraft saves the comment being written, which stays until the host has it.
+func (r *ReviewNotesState) SaveDraft() {
+	wsID := r.app.SelectedWorkspaceID.GetUntracked()
+	var d ReviewDraft
+	r.app.Scope.Untrack(func() { d, _ = r.Draft() })
+	if d.Saving || strings.TrimSpace(d.Note.Body) == "" {
+		return
+	}
+	if d.Note.ID == "" {
+		// The host may store a comment whose answer is then lost: under the same ID, saving it again does not write it twice.
+		d.Note.ID = "rn-" + uuid.NewString()[:12]
+	}
+	d.Saving = true
+	r.setDraft(wsID, &d)
+	r.changeThen(func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error) {
+		return cl.UpsertReviewNotes(ctx, wsID, []protocol.ReviewNote{d.Note})
+	}, func(ok bool) {
+		switch cur, open := r.drafts.GetUntracked()[wsID]; {
+		case !open || cur.Note.ID != d.Note.ID:
+			// Given up or replaced meanwhile.
+		case ok:
+			r.setDraft(wsID, nil)
+		default:
+			d.Saving = false
+			r.setDraft(wsID, &d)
+		}
 	})
 }
 

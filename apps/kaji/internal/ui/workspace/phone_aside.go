@@ -99,10 +99,8 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 					return locales.QueueRecovered(cx) + " · " + r[0].Text
 				}
 				return ""
-			}, OnPress: func() {
-				if app.ComposerDraft.GetUntracked() == "" && len(app.PendingAttachments.GetUntracked()) == 0 {
-					app.Chat.RestoreQueued(core.Untracked(cx, func() string { return app.ActiveHostID.Get() + "/agent:" + owner() }), 0)
-				}
+			}, Disabled: func() bool { return app.ComposerDraft.Get() != "" || len(app.PendingAttachments.Get()) > 0 }, OnPress: func() {
+				app.Chat.RestoreQueued(core.Untracked(cx, func() string { return app.ActiveHostID.Get() + "/agent:" + owner() }), 0)
 			}}
 		}},
 		core.Each(queued, func(m protocol.QueuedMessage) string { return app.ActiveHostID.Get() + owner() + m.ID }, func(cx *core.Scope, msg func() protocol.QueuedMessage, index func() int) core.Node {

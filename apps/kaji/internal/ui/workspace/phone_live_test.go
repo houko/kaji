@@ -1,0 +1,411 @@
+//go:build !js
+
+package workspace
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// recordingHost is a host that writes down what it is asked and refuses it, except for the types with an answer.
+type recordingHost struct {
+	url string
+	mu  sync.Mutex
+	// calls are the requests of each type, and answers what a type gets instead of a refusal.
+	calls   map[string][]json.RawMessage
+	answers map[string]any
+}
+
+func newRecordingHost(t *testing.T) *recordingHost {
+	t.Helper()
+	h := &recordingHost{calls: map[string][]json.RawMessage{}, answers: map[string]any{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		for {
+			_, data, err := conn.Read(r.Context())
+			if err != nil {
+				return
+			}
+			var env protocol.Envelope
+			if json.Unmarshal(data, &env) != nil {
+				continue
+			}
+			var out protocol.Envelope
+			switch env.Type {
+			case protocol.EnvelopeHello:
+				out.Type = protocol.EnvelopeStatus
+				out.Payload, _ = json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "host"})
+			case protocol.EnvelopeSession:
+				var sm protocol.SessionMessage
+				if json.Unmarshal(env.Payload, &sm) != nil || sm.RequestID == "" {
+					continue
+				}
+				reply := protocol.SessionMessage{Type: protocol.MsgRPCError, RequestID: sm.RequestID, Error: "refused"}
+				h.mu.Lock()
+				h.calls[sm.Type] = append(h.calls[sm.Type], sm.Data)
+				if a, ok := h.answers[sm.Type]; ok {
+					reply.Type, reply.Error = "answer", ""
+					reply.Data, _ = json.Marshal(a)
+				}
+				h.mu.Unlock()
+				out.Type = protocol.EnvelopeSession
+				out.Payload, _ = json.Marshal(reply)
+			default:
+				continue
+			}
+			b, _ := json.Marshal(out)
+			if conn.Write(r.Context(), websocket.MessageText, b) != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	h.url = "ws" + strings.TrimPrefix(srv.URL, "http")
+	return h
+}
+
+func (h *recordingHost) answer(kind string, with any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.answers[kind] = with
+}
+
+func (h *recordingHost) count(kind string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.calls[kind])
+}
+
+func (h *recordingHost) total() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, c := range h.calls {
+		n += len(c)
+	}
+	return n
+}
+
+// last reads the latest request of a type into out.
+func (h *recordingHost) last(t *testing.T, kind string, out any) {
+	t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if all := h.calls[kind]; len(all) == 0 {
+		t.Fatalf("the host got no %s", kind)
+	} else if err := json.Unmarshal(all[len(all)-1], out); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// startLive is page on a phone connected to a recordingHost.
+func startLive(t *testing.T, rows []protocol.TimelineItem, page func(*core.Scope, *state.AppState) core.Node) (phoneScene, *recordingHost) {
+	t.Helper()
+	h := newRecordingHost(t)
+	s := startPhoneOn(t, h.url, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, rows, page)
+	s.WaitUntil(10*time.Second, func() bool { return s.state.Client() != nil })
+	// What the app loads on connecting replaces what a test puts in its place, so it has to be over first.
+	n, since := 0, time.Now()
+	s.WaitUntil(20*time.Second, func() bool {
+		if now := h.total(); now != n {
+			n, since = now, time.Now()
+		}
+		return n > 0 && time.Since(since) > 300*time.Millisecond
+	})
+	s.Settle()
+	return s, h
+}
+
+func changesPage(cx *core.Scope, app *state.AppState) core.Node {
+	return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{newPhoneChanges(cx, app).render(cx)}}
+}
+
+func goFile(path string) protocol.CheckoutDiffFile {
+	return protocol.CheckoutDiffFile{Path: path, Status: "modified", Additions: 1, Deletions: 1, OldContent: "one\ntwo\nthree\n", NewContent: "one\nTWO\nthree\n", Patch: "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n"}
+}
+
+func (s phoneScene) showFiles(at string, files ...protocol.CheckoutDiffFile) {
+	s.state.DiffMode.Set(protocol.DiffModeWorkingTree)
+	s.state.SelectedDiffPath.Set(at)
+	s.state.DiffFiles.Set(files)
+	s.Settle()
+}
+
+func (s phoneScene) openMenu() {
+	s.Press("id:diff-more")
+	s.Settle()
+}
+
+// TestPhoneDiscardKeepsToItsFile has the file leave the live diff at each step on the way to discarding it. The file that takes its place on screen must not be touched.
+func TestPhoneDiscardKeepsToItsFile(t *testing.T) {
+	s, host := startLive(t, nil, changesPage)
+	a, b := goFile("a.go"), goFile("b.go")
+
+	s.showFiles("b.go", a, b)
+	s.openMenu()
+	s.Press("id:diff-file-discard")
+	s.WaitFor("id:diff-discard-confirm", 3*time.Second)
+	s.showFiles("b.go", a)
+	s.WaitForGone("id:diff-discard-confirm", 3*time.Second)
+
+	s.showFiles("b.go", a, b)
+	s.openMenu()
+	s.showFiles("b.go", a)
+	for _, row := range []string{"diff-file-stage", "diff-file-discard", "btn-diff-add-comment"} {
+		if s.Exists("id:" + row) {
+			t.Errorf("%s is offered for a file that has left the diff", row)
+		}
+	}
+	s.Back()
+	s.Settle()
+	if n := host.count(protocol.MsgCheckoutDiscardReq); n != 0 {
+		t.Fatalf("%d files were discarded", n)
+	}
+
+	// Another file in front of it changes what the page shows, not what the dialog is about.
+	s.showFiles("", b)
+	s.openMenu()
+	s.Press("id:diff-file-discard")
+	s.WaitFor("id:diff-discard-confirm", 3*time.Second)
+	s.showFiles("", a, b)
+	s.Press("id:diff-discard-confirm")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgCheckoutDiscardReq) == 1 })
+	var req struct{ Paths []string }
+	host.last(t, protocol.MsgCheckoutDiscardReq, &req)
+	if len(req.Paths) != 1 || req.Paths[0] != "b.go" {
+		t.Fatalf("discarded %q, want b.go", req.Paths)
+	}
+}
+
+// TestPhoneCommentOutlivesAFailedSaveAndThePage checks that the text of a comment goes only once the host has it.
+func TestPhoneCommentOutlivesAFailedSaveAndThePage(t *testing.T) {
+	var shown *core.Signal[bool]
+	s, host := startLive(t, nil, func(cx *core.Scope, app *state.AppState) core.Node {
+		shown = core.NewSignal(cx, true)
+		return core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node { return changesPage(cx, app) }}
+	})
+	text := func(when string) {
+		t.Helper()
+		s.WaitFor("id:diff-comment-input", 3*time.Second)
+		if got := s.Find("id:diff-comment-input").Text; got != "Say why" {
+			t.Fatalf("%s the comment reads %q", when, got)
+		}
+	}
+	s.showFiles("a.go", goFile("a.go"))
+	s.openMenu()
+	s.Press("id:btn-diff-add-comment")
+	s.WaitFor("id:diff-comment-input", 3*time.Second)
+	s.Type("id:diff-comment-input", "Say why")
+	s.Press("id:diff-comment-save")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgReviewNoteUpsertReq) == 1 })
+	s.WaitUntil(3*time.Second, func() bool { d, ok := s.state.ReviewNotes.Draft(); return ok && !d.Saving })
+	text("after a failed save")
+
+	shown.Set(false)
+	s.Settle()
+	s.state.SelectedWorkspaceID.Set("other")
+	if _, ok := s.state.ReviewNotes.Draft(); ok {
+		t.Error("another workspace has the comment")
+	}
+	s.state.SelectedWorkspaceID.Set("w")
+	shown.Set(true)
+	s.Settle()
+	text("back on the page")
+
+	var first, second protocol.ReviewNoteUpsertRequest
+	host.last(t, protocol.MsgReviewNoteUpsertReq, &first)
+	host.answer(protocol.MsgReviewNoteUpsertReq, protocol.ReviewNotesUpdate{WorkspaceID: "w"})
+	s.Press("id:diff-comment-save")
+	s.WaitForGone("id:diff-comment-input", 3*time.Second)
+	host.last(t, protocol.MsgReviewNoteUpsertReq, &second)
+	if n := second.Notes[0]; n.Body != "Say why" || n.File != "a.go" || n.StartLine != 1 || n.AnchorText != "TWO" || n.ID == "" || n.ID != first.Notes[0].ID {
+		t.Fatalf("saved %+v after %+v", n, first.Notes[0])
+	}
+}
+
+// TestPhoneCommentNeverHidesTheDock checks that the page's one step on gives way only to a comment that shows.
+func TestPhoneCommentNeverHidesTheDock(t *testing.T) {
+	s, _ := startLive(t, nil, changesPage)
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", Dirty: true})
+	a, big := goFile("a.go"), goFile("big.go")
+	big.TooLarge = true
+	off := func() bool {
+		s.openMenu()
+		defer func() {
+			s.Back()
+			s.WaitForGone("id:btn-diff-add-comment", 3*time.Second)
+		}()
+		return s.Find("id:btn-diff-add-comment").Props.Disabled
+	}
+	s.showFiles("big.go", a, big)
+	s.WaitFor("id:diff-commit", 3*time.Second)
+	if !off() {
+		t.Error("a file without lines takes a comment")
+	}
+	s.showFiles("a.go", a, big)
+	s.state.DiffIgnoreWhitespace.Set(true)
+	s.Settle()
+	if !off() {
+		t.Error("the patch without whitespace takes a comment")
+	}
+	s.state.DiffIgnoreWhitespace.Set(false)
+	s.Settle()
+
+	s.openMenu()
+	s.Press("id:btn-diff-add-comment")
+	s.WaitFor("id:diff-comment-input", 3*time.Second)
+	if s.Exists("id:diff-commit") {
+		t.Error("the dock stays under a comment being written")
+	}
+	s.Type("id:diff-comment-input", "Say why")
+	s.showFiles("big.go", a, big)
+	if s.Exists("id:diff-comment-input") || !s.Exists("id:diff-commit") {
+		t.Error("another file shows neither the comment nor the dock")
+	}
+	s.showFiles("a.go", a, big)
+	if !s.Exists("id:diff-comment-input") || s.Find("id:diff-comment-input").Text != "Say why" {
+		t.Error("the comment is gone on the way back to its file")
+	}
+}
+
+func threadPage(cx *core.Scope, app *state.AppState) core.Node { return PhoneView(cx, app) }
+
+// TestPhoneSendDeniesTheRequestOnScreen has a question on screen with a permission of the same agent behind it.
+func TestPhoneSendDeniesTheRequestOnScreen(t *testing.T) {
+	s, host := startLive(t, loginTurn(), threadPage)
+	at := time.Now().Add(-time.Hour)
+	ask := func(permission string, questions ...protocol.AgentQuestionRequest) {
+		s.state.Agents.Update(func(all []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+			a := all[0]
+			a.PendingQuestions = questions
+			a.PendingPermissions = []protocol.AgentPermissionRequest{{ID: permission, AgentID: "a", ToolName: "Bash", CreatedAt: at.Add(time.Minute)}}
+			return append([]protocol.AgentSnapshot{a}, all[1:]...)
+		})
+		s.Settle()
+	}
+	ask("p1")
+	if got := s.Find("id:agent-composer-input").Input.Placeholder; got != "Deny and say why" {
+		t.Errorf("the composer offers %q while a permission shows", got)
+	}
+	s.Type("id:agent-composer-input", "Not on main")
+	s.Press("id:composer-send")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgPermissionRespReq) == 1 })
+	var req protocol.PermissionResponseRequest
+	host.last(t, protocol.MsgPermissionRespReq, &req)
+	if req.PermissionID != "p1" || req.Decision != protocol.PermissionDeny || req.Message != "Not on main" {
+		t.Fatalf("answered %+v", req)
+	}
+	if draft := s.state.ComposerDraft.GetUntracked(); draft != "" || host.count(protocol.MsgSendAgentMsgReq) != 0 {
+		t.Fatalf("the reason stayed as %q or went out as a message", draft)
+	}
+
+	ask("p2", protocol.AgentQuestionRequest{ID: "q", AgentID: "a", CreatedAt: at, Questions: []protocol.AgentQuestionItem{{Question: "Which one?"}}})
+	if got := s.Find("id:agent-composer-input").Input.Placeholder; got != "Message" {
+		t.Errorf("the composer offers %q while a question shows", got)
+	}
+	s.Type("id:agent-composer-input", "The second one")
+	s.Press("id:composer-send")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgSendAgentMsgReq) == 1 })
+	if host.count(protocol.MsgPermissionRespReq) != 1 {
+		t.Fatal("a permission that is not on screen was denied")
+	}
+}
+
+// TestPhoneThreadSheetsStayWithTheirConversation opens what acts on a conversation and then follows a notification to another one.
+func TestPhoneThreadSheetsStayWithTheirConversation(t *testing.T) {
+	var thread *phoneThread
+	s, host := startLive(t, loginTurn(), func(cx *core.Scope, app *state.AppState) core.Node {
+		thread = newPhoneThread(cx, app)
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{thread.transcript(cx), thread.composer.render(cx), thread.sheets(cx)}}
+	})
+	s.state.Workspaces.Update(func(all []protocol.Workspace) []protocol.Workspace {
+		return append(all[:len(all):len(all)], protocol.Workspace{ID: "w2", Title: "Other", Cwd: "/other"})
+	})
+	s.state.Agents.Update(func(all []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+		return append(all[:len(all):len(all)], protocol.AgentSnapshot{ID: "b", WorkspaceID: "w2", Cwd: "/other", Provider: "claude", Status: protocol.AgentStatusRunning})
+	})
+	rows := s.state.TimelineSignal("a").GetUntracked()
+	answer := rows[len(rows)-1]
+	pr := &protocol.PullRequestInfo{Number: 7, State: "open", Forge: "github"}
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", PullRequest: pr})
+	s.Settle()
+
+	for id, sheet := range map[string]threadSheet{"thread-rewind-both": thread.rewinding, "thread-fork-confirm": thread.forking, "message-copy": thread.menu} {
+		s.state.OpenAgent("a")
+		s.Settle()
+		sheet.show(answer)
+		s.WaitFor("id:"+id, 3*time.Second)
+		s.state.OpenAgent("b")
+		s.WaitForGone("id:"+id, 3*time.Second)
+	}
+
+	s.state.OpenAgent("a")
+	thread.composer.steer.Set(true)
+	s.Settle()
+	s.state.OpenAgent("b")
+	s.Settle()
+	if thread.composer.steer.GetUntracked() {
+		t.Error("the next conversation steers because this one did")
+	}
+
+	// Even a sheet that is still on its way out acts on the conversation it was opened in.
+	thread.rewinding.show(answer)
+	s.WaitFor("id:thread-rewind-both", 3*time.Second)
+	s.Press("id:thread-rewind-both")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgRewindAgentReq) == 1 })
+	var req protocol.RewindAgentRequest
+	host.last(t, protocol.MsgRewindAgentReq, &req)
+	if req.AgentID != "a" || req.ToSequence != answer.Sequence {
+		t.Fatalf("rewound %+v", req)
+	}
+}
+
+// TestPhoneMergeStaysWithItsWorkspace asks to merge and then goes on with another workspace.
+func TestPhoneMergeStaysWithItsWorkspace(t *testing.T) {
+	var ship *phoneShip
+	s, _ := startLive(t, nil, func(cx *core.Scope, app *state.AppState) core.Node {
+		ship = newPhoneShip(cx, app)
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{ship.layers(cx)}}
+	})
+	s.state.Workspaces.Update(func(all []protocol.Workspace) []protocol.Workspace {
+		return append(all[:len(all):len(all)], protocol.Workspace{ID: "w2", Title: "Other", Cwd: "/other"})
+	})
+	ship.asking.Set(state.ShipStep{Kind: state.ShipMerge, Confirm: true})
+	ship.asks.Set(true)
+	s.WaitFor("id:ship-confirm-run", 3*time.Second)
+	s.state.SelectWorkspace("w2")
+	s.WaitForGone("id:ship-confirm-run", 3*time.Second)
+}
+
+// TestPhoneRecoveredMessageWaitsForAnEmptyComposer checks that the line of a withdrawn message shows when it can be taken back.
+func TestPhoneRecoveredMessageWaitsForAnEmptyComposer(t *testing.T) {
+	s, host := startLive(t, loginTurn(), threadPage)
+	host.answer(protocol.MsgAgentQueueRemoveReq, nil)
+	s.state.ComposerDraft.Set("a draft")
+	s.state.EditQueuedMessage("a", protocol.QueuedMessage{ID: "m", Text: "withdrawn"})
+	s.WaitFor("id:queue-recovered", 3*time.Second)
+	if !s.Find("id:queue-recovered").Props.Disabled {
+		t.Error("the message looks as if it could be taken back over a draft")
+	}
+	s.state.ComposerDraft.Set("")
+	s.Settle()
+	s.Press("id:queue-recovered")
+	s.WaitForGone("id:queue-recovered", 3*time.Second)
+	if got := s.state.ComposerDraft.GetUntracked(); got != "withdrawn" {
+		t.Fatalf("the composer holds %q", got)
+	}
+}
