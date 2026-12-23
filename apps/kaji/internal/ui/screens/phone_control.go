@@ -105,6 +105,8 @@ type controlPage struct {
 	swipes *ui.SwipeActionsGroup
 	// later is the workspace whose menu of times to come back is open, and task the dispatch whose actions are.
 	later, task *core.Signal[string]
+	// retrying are the agents whose last message is on its way to them again.
+	retrying *core.Signal[map[string]bool]
 	// followed are the agents whose timeline the page has asked for.
 	followed map[string]bool
 }
@@ -113,7 +115,7 @@ func newControlPage(cx *core.Scope, app *state.AppState) *controlPage {
 	c := &controlPage{
 		cx: cx, app: app, colors: phone.ColorsOf(cx), clock: usageview.MinuteClock(cx),
 		query: core.NewSignal(cx, ""), searching: core.NewSignal(cx, false), unsentOnly: core.NewSignal(cx, false), sort: core.NewSignal(cx, 0),
-		later: core.NewSignal(cx, ""), task: core.NewSignal(cx, ""),
+		later: core.NewSignal(cx, ""), task: core.NewSignal(cx, ""), retrying: core.NewSignalFunc(cx, map[string]bool{}, nil),
 		scroll: &core.Ref{}, moved: map[string]time.Time{}, shift: map[string]int{}, swipes: ui.NewSwipeActionsGroup(), followed: map[string]bool{},
 	}
 	c.view = core.NewMemoFunc(cx, c.build, nil).Get

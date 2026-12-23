@@ -2010,15 +2010,19 @@ func (s *AppState) resolveLocalPermission(agentID, permID string, dec protocol.P
 		s.resolvedPerms[permID] = struct{}{}
 		s.mu.Unlock()
 	}
+	host := s.ActiveHostID.GetUntracked()
+	restore := func() {}
 	// Optimistically clear the resolved permission so UI responds immediately.
 	s.Agents.Update(func(list []protocol.AgentSnapshot) []protocol.AgentSnapshot {
 		out := append([]protocol.AgentSnapshot(nil), list...)
 		for i := range out {
 			if out[i].ID == agentID && len(out[i].PendingPermissions) > 0 {
 				rem := make([]protocol.AgentPermissionRequest, 0, len(out[i].PendingPermissions))
-				for _, p := range out[i].PendingPermissions {
+				for at, p := range out[i].PendingPermissions {
 					if p.ID != permID {
 						rem = append(rem, p)
+					} else {
+						restore = func() { s.restorePermission(agentID, at, p) }
 					}
 				}
 				out[i].PendingPermissions = rem
@@ -2032,9 +2036,35 @@ func (s *AppState) resolveLocalPermission(agentID, permID string, dec protocol.P
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := cl.ResolvePermission(ctx, req); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				s.mu.Lock()
+				delete(s.resolvedPerms, permID)
+				s.mu.Unlock()
+				if s.ActiveHostID.GetUntracked() == host {
+					restore()
+					// The host may have taken the answer all the same, or have dropped the request.
+					s.RefreshAll()
+				}
+			})
 		}
 	}()
+}
+
+// restorePermission puts p back at place at of agent agentID's requests after an answer that did not reach the host. The Sequence goes back too, or RefreshAll would keep the local snapshot over the host's.
+func (s *AppState) restorePermission(agentID string, at int, p protocol.AgentPermissionRequest) {
+	s.Agents.Update(func(list []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+		out := slices.Clone(list)
+		for i := range out {
+			a := &out[i]
+			if a.ID != agentID || slices.ContainsFunc(a.PendingPermissions, func(q protocol.AgentPermissionRequest) bool { return q.ID == p.ID }) {
+				continue
+			}
+			a.PendingPermissions = slices.Insert(slices.Clone(a.PendingPermissions), min(at, len(a.PendingPermissions)), p)
+			a.Sequence--
+		}
+		return out
+	})
 }
 
 // RewindLastPrompt opens the rewind dialog on the selected agent's latest prompt, as /rewind and the command center's Rewind do, and reports whether it has one.

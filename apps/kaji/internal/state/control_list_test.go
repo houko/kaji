@@ -259,6 +259,10 @@ func TestControlSnoozeAndDone(t *testing.T) {
 	if counts[ControlAll] != 2 || counts[ControlWaiting] != 1 || counts[ControlSnoozed] != 1 {
 		t.Fatalf("counts = %v", counts)
 	}
+	// Its request stays, for the conversation, and has no card in the deck.
+	if deck := ControlDeck(rows); len(deck) != 1 || deck[0].Card.Permission.ID != "p2" || len(rows[0].Requests) != 1 {
+		t.Fatalf("deck = %+v with a snoozed row that asks %+v", deck, rows[0].Requests)
+	}
 	deck := ControlDeck(rows)
 	if len(deck) != 1 || deck[0].Row != "workspace:woken" {
 		t.Fatalf("a snoozed row asks nothing: %+v", deck)
@@ -366,6 +370,15 @@ func TestControlAnswerIsHeldAndOffersTheNext(t *testing.T) {
 	if c.Waiting() != 2 || c.WaitingElsewhere() != 1 {
 		t.Fatalf("waiting %d, elsewhere %d", c.Waiting(), c.WaitingElsewhere())
 	}
+	// A snoozed conversation still answers what it was asked before.
+	later := controlNow.Add(time.Hour)
+	snoozed := controlSpaces("one", "two")
+	snoozed[0].SnoozedUntil = &later
+	s.Workspaces.Set(snoozed)
+	if len(c.Requests()) != 1 || c.Waiting() != 1 || len(c.Deck.Get()) != 1 {
+		t.Fatalf("snoozed: %d requests, %d waiting, %d cards, want one each", len(c.Requests()), c.Waiting(), len(c.Deck.Get()))
+	}
+	s.Workspaces.Set(controlSpaces("one", "two"))
 	req := c.Deck.Get()[0]
 	sent := 0
 	answer := func() bool { sent++; return true }

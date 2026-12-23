@@ -119,6 +119,20 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 			sh.ComposeTo.Set(state.ComposeTarget{})
 		})
 	})
+	// The agent starts with Home's settings, so its provider is always the ringed one: a provider picked in the options takes the ring along, and new defaults of the host give way to it.
+	cx.Effect(func() {
+		provider := h.Config.Get().Provider
+		cx.Untrack(func() {
+			to := w.to.Get()
+			switch {
+			case !sh.ComposeOpen.Get() || to.Provider == "" || provider == "" || provider == to.Provider:
+			case !h.ConfigChosen() && slices.Contains(w.agents(), to):
+				h.SetProvider(to.Provider)
+			default:
+				w.to.Set(workAgent(provider))
+			}
+		})
+	})
 	cx.Cleanup(w.close)
 	return core.Show{When: sh.ComposeOpen.Get, Then: func(cx *core.Scope) core.Node {
 		return core.Modal{TestID: "compose", Animation: core.ModalSlide, Presentation: core.ModalFullScreen, LabelFunc: func() string { return locales.PhoneNewConversation(cx) },
@@ -762,6 +776,9 @@ func (w *workCompose) tools(cx *core.Scope) core.Node {
 			return locales.StudioAddQueue(cx)
 		case to.Key == workAuto:
 			return locales.StudioControlDispatch(cx)
+		case to.Staff != "" && w.desk.byID()[to.Staff].BotID != w.form.lead.Get():
+			// The host takes a lead and no other name, so somebody without a bot gets it through their department.
+			return locales.PhWorkAssign(cx, w.desk.place(w.form.room().id, w.form.floor.Get()))
 		}
 		return locales.PhWorkAssign(cx, name())
 	}

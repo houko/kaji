@@ -2,6 +2,7 @@ package screens
 
 import (
 	"cmp"
+	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -205,6 +206,9 @@ func (r controlRowState) action() controlAct {
 		return controlResume
 	case row.Agent.UsageLimit != nil:
 		return controlRenew
+	case state.AgentAttention(row.Agent) != state.AttentionFailed || r.retrying.Get()[row.Agent.ID]:
+		// A sub-agent of it failed, which its own last message does not start again, or the message is already on its way.
+		return controlNoAction
 	case r.lastPrompt() != "" && r.app.Shell.Studio.Get() != nil:
 		return controlRetry
 	}
@@ -223,8 +227,20 @@ func (r controlRowState) act() {
 	case controlRenew:
 		app.SetAgentUsageLimit(row.Agent.ID, row.Agent.UsageLimit.RunID, nil, true)
 	case controlRetry:
-		studio.CommandAgent(row.Agent.ID, core.Untracked(r.cx, r.lastPrompt), false, nil)
+		id, prompt := row.Agent.ID, core.Untracked(r.cx, r.lastPrompt)
+		r.retry(id, true)
+		studio.CommandAgent(id, prompt, false, func(bool) { r.retry(id, false) })
 	}
+}
+
+func (c *controlPage) retry(agent string, on bool) {
+	next := maps.Clone(c.retrying.GetUntracked())
+	if on {
+		next[agent] = true
+	} else {
+		delete(next, agent)
+	}
+	c.retrying.Set(next)
 }
 
 // lastPrompt is the user's last message to the row's agent in full, "" while it is not known or had files, which go with a message from the conversation only.

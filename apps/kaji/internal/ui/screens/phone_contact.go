@@ -119,6 +119,14 @@ func (c workContact) agents(ws string) []protocol.AgentSnapshot {
 
 func (c workContact) person() bool { return c.emp().ID != "" }
 
+// own is the agent of whom the page is about (tracked). The row of a mission that somebody leads has the agent whose turn it is, which may be another person's.
+func (c workContact) own() protocol.AgentSnapshot {
+	if c.person() {
+		return c.agent(c.emp().AgentID)
+	}
+	return c.row().Agent
+}
+
 // workspace is where the work is, read outside of a tracked place by what a press does.
 func (c workContact) workspace(cx *core.Scope) protocol.Workspace {
 	return core.Untracked(cx, c.row).Workspace
@@ -202,7 +210,7 @@ func (c workContact) place(cx *core.Scope) string {
 // running reports whether there is something to stop (tracked).
 func (c workContact) running() bool {
 	if e := c.emp(); e.ID != "" {
-		return controlSectionOf(e) == sectionWorking || c.row().Kind == state.AttentionWorking && c.row().Agent.ID != ""
+		return controlSectionOf(e) == sectionWorking || c.row().Kind == state.AttentionWorking && c.own().ID != "" && c.own().ID == c.row().Agent.ID
 	}
 	return botAgentBusy(ref(c.row().Agent))
 }
@@ -249,9 +257,9 @@ func (c workContact) actions(cx *core.Scope) core.Node {
 				app.Shell.OpenCompose(to)
 			})
 		}),
-		core.Show{When: func() bool { return c.row().Agent.ID != "" }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return c.own().ID != "" }, Then: func(cx *core.Scope) core.Node {
 			return button("contact-find", lucide.Search, locales.PhWorkFindIn, colors.Text, away, func() {
-				if app.OpenAgent(core.Untracked(cx, c.row).Agent.ID) {
+				if app.OpenAgent(core.Untracked(cx, c.own).ID) {
 					app.Shell.FindInThread.Set(true)
 				}
 			})
@@ -273,7 +281,7 @@ func (c workContact) actions(cx *core.Scope) core.Node {
 						c.desk.stop(e)
 					} else {
 						cx.PlayHaptic(core.HapticLight)
-						app.Bots.StopAgent(c.row().Agent.ID)
+						app.Bots.StopAgent(c.own().ID)
 					}
 				})
 			})
@@ -462,7 +470,7 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 // settings are how they work: the model, what it may do, how full its memory is, what they remember and where they sit.
 func (c workContact) settings(cx *core.Scope, moving, model, mode *core.Signal[bool]) core.Node {
 	app := c.app
-	agent := func() protocol.AgentSnapshot { return c.row().Agent }
+	agent := c.own
 	away := func() bool { return !phone.Online(app) }
 	text := func(label func(*core.Scope) string) func() string { return func() string { return label(cx) } }
 	tab := func(t state.BotTab) func() {
@@ -594,7 +602,7 @@ func modesOf(app *state.AppState, a protocol.AgentSnapshot) []protocol.AgentMode
 // change sends what of the agent changes, through the composer when it shows the same agent, so that both agree.
 func (c workContact) change(cx *core.Scope, req protocol.UpdateAgentRequest, composer func()) {
 	cx.PlayHaptic(core.HapticSelection)
-	if req.AgentID = core.Untracked(cx, c.row).Agent.ID; req.AgentID == c.app.SelectedAgentID.GetUntracked() {
+	if req.AgentID = core.Untracked(cx, c.own).ID; req.AgentID == c.app.SelectedAgentID.GetUntracked() {
 		composer()
 		return
 	}
@@ -603,7 +611,7 @@ func (c workContact) change(cx *core.Scope, req protocol.UpdateAgentRequest, com
 
 func (c workContact) modelSheet(cx *core.Scope, open *core.Signal[bool]) core.Node {
 	app := c.app
-	agent := func() protocol.AgentSnapshot { return c.row().Agent }
+	agent := c.own
 	shut := func() { open.Set(false) }
 	return phone.Sheet{TestID: "contact-model-sheet", Open: open.Get, OnClose: shut, Title: func() string { return locales.PhWorkModel(cx) }, Children: []core.Node{
 		core.Each(func() []protocol.AgentModelDefinition { return modelsOf(app, agent()) }, func(m protocol.AgentModelDefinition) string { return m.ID }, func(cx *core.Scope, m func() protocol.AgentModelDefinition, i func() int) core.Node {
@@ -630,7 +638,7 @@ func (c workContact) modelSheet(cx *core.Scope, open *core.Signal[bool]) core.No
 
 func (c workContact) modeSheet(cx *core.Scope, open *core.Signal[bool]) core.Node {
 	app := c.app
-	agent := func() protocol.AgentSnapshot { return c.row().Agent }
+	agent := c.own
 	shut := func() { open.Set(false) }
 	return phone.Sheet{TestID: "contact-mode-sheet", Open: open.Get, OnClose: shut, Title: func() string { return locales.PhWorkPermissions(cx) }, Children: []core.Node{
 		core.Each(func() []protocol.AgentMode { return modesOf(app, agent()) }, func(m protocol.AgentMode) string { return m.ID }, func(cx *core.Scope, m func() protocol.AgentMode, i func() int) core.Node {
@@ -657,7 +665,7 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 		// These act on the conversation the app has open.
 		talk := func(run func()) func(protocol.Workspace) {
 			return func(protocol.Workspace) {
-				if app.OpenAgent(core.Untracked(cx, c.row).Agent.ID) {
+				if app.OpenAgent(core.Untracked(cx, c.own).ID) {
 					run()
 				}
 			}
@@ -691,11 +699,11 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 					ui.MenuSeparator{},
 				}
 			}},
-			core.Show{When: func() bool { return c.row().Agent.ID != "" }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return c.own().ID != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
 					item("search-chats", lucide.TextSearch, say(locales.SearchChatsTitle), func(protocol.Workspace) { app.ChatSearchOpen.Set(true) }),
 					item("export", lucide.Download, say(locales.ChatExportMarkdown), talk(app.CopyActiveConversation)),
-					item("copy-link", lucide.Link, say(locales.ComposerCopyAgentLink), func(protocol.Workspace) { app.CopyAgentLink(core.Untracked(cx, c.row).Agent.ID) }),
+					item("copy-link", lucide.Link, say(locales.ComposerCopyAgentLink), func(protocol.Workspace) { app.CopyAgentLink(core.Untracked(cx, c.own).ID) }),
 				}
 			}},
 			core.Show{When: open, Then: func(cx *core.Scope) core.Node {

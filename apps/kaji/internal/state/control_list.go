@@ -40,7 +40,7 @@ type ControlRow struct {
 	// Staff is the person who does the work, the zero one when it is nobody of the company.
 	Staff protocol.StudioEmployee
 	Kind  AttentionKind
-	// Requests are what the row asks, the oldest first. A row can wait without one: a mission stopped for its owner, or an agent whose request has not arrived.
+	// Requests are what the row asks, the oldest first. A row can wait without one: a mission stopped for its owner, or an agent whose request has not arrived. A snoozed row keeps them, as its conversation can still answer, but neither waits nor has a card in the deck.
 	Requests []ControlRequest
 	// At is when the row's last turn event was: it asked, finished, failed or started, or the user wrote.
 	At time.Time
@@ -304,7 +304,7 @@ func (r *ControlRow) settle(in ControlInput, h RemoteHost, agents []protocol.Age
 	}
 	slices.SortStableFunc(r.Requests, func(a, b ControlRequest) int { return a.Since.Compare(b.Since) })
 	if r.Workspace.IsSnoozed(in.Now) {
-		r.Kind, r.Requests = AttentionSnoozed, nil
+		r.Kind = AttentionSnoozed
 	}
 	return true
 }
@@ -393,11 +393,11 @@ func CountControl(rows []ControlRow) map[ControlFilter]int {
 	return out
 }
 
-// ControlDeck is the queue of decisions: the oldest request of each row whose host answers, the oldest first. The next request of a row follows once this one is answered, so the deck is as long as the rows that wait.
+// ControlDeck is the queue of decisions: the oldest request of each row that is not snoozed and whose host answers, the oldest first. The next request of a row follows once this one is answered, so the deck is as long as the rows that wait.
 func ControlDeck(rows []ControlRow) []ControlRequest {
 	var out []ControlRequest
 	for _, r := range rows {
-		if len(r.Requests) > 0 && !r.Offline {
+		if len(r.Requests) > 0 && !r.Offline && r.Kind != AttentionSnoozed {
 			out = append(out, r.Requests[0])
 		}
 	}
