@@ -112,6 +112,11 @@ func KeepAgentsAliveVisualAcceptance(t *testing.T) {
 		ui.Press("id:sidebar-notices")
 		ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
 		ui.Key("escape")
+		if ui.Exists("id:sidebar-keep-awake") {
+			// Escape closes a toast first, and the agent's can come just before it.
+			fixture.ExpireToasts(ui)
+			ui.Key("escape")
+		}
 		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
 		// The keep-awake notice opens the keep-awake setting in Settings → Daemon, though Settings last showed another section.
 		ui.Press("id:sidebar-notices")
