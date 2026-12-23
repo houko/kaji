@@ -149,6 +149,9 @@ jobs:
         if: steps.access.outputs.skip != 'true'
         run: |
           go vet ./apps/kaji/...
+          for target in android/arm64 js/wasm; do
+            CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./apps/kaji
+          done
           go build -o "$RUNNER_TEMP/kaji-cli" ./apps/cli
           git config --global user.name 'Kaji CI'
           git config --global user.email 'ci@example.invalid'
