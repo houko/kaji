@@ -469,3 +469,30 @@ func TestControlWhenAndDoing(t *testing.T) {
 		return core.Group{}
 	})
 }
+
+// A mission's lead answers its host in JSON, which the row never shows.
+func TestControlMissionSaysWhatItsLeadDecided(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		m    protocol.StudioMission
+		want string
+	}{
+		{"a new round", protocol.StudioMission{Phase: "review", StrategyUsed: true, Strategy: &protocol.StudioStrategy{Action: "propose", Reason: "Search is slow", Brief: "Index the notes"}}, "Index the notes"},
+		{"only a reason", protocol.StudioMission{Phase: "review", StrategyUsed: true, Strategy: &protocol.StudioStrategy{Action: "hold", Reason: "Search is slow"}}, "Search is slow"},
+		{"the round it led to", protocol.StudioMission{Phase: "review", StrategyUsed: true, NextCycle: "next", Strategy: &protocol.StudioStrategy{Action: "propose", Brief: "Index the notes"}}, ""},
+		{"another answer", protocol.StudioMission{Phase: "building"}, ""},
+	} {
+		r := startControl(t, []protocol.AgentSnapshot{controlTalk("a", 5)})
+		item := protocol.BotItem{ID: "m", Title: "Notes", Status: protocol.BotItemInProgress, Studio: &c.m}
+		var got, phase string
+		nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			row := state.ControlRow{Owner: state.ControlMission, Kind: state.AttentionIdle, Mission: item, Agent: protocol.AgentSnapshot{LastAssistantText: "```json\n{\"action\":\"propose\",\"brief\":\"Index"}}
+			got = controlRowState{cx: cx, controlPage: &controlPage{app: r.s}, row: func() state.ControlRow { return row }}.preview()
+			phase = studioPhase(cx, item)
+			return core.Group{}
+		})
+		if strings.Contains(got, "{") || got == "" || !strings.Contains(got, c.want) || c.want == "" && got != phase {
+			t.Errorf("%s: the row says %q", c.name, got)
+		}
+	}
+}

@@ -27,7 +27,15 @@ func RowWork(r state.ControlRow) string {
 }
 
 func taskOf(r state.ControlRow) string {
-	return cmp.Or(r.Mission.Title, r.Workspace.Title, r.Agent.Title, r.Workspace.ID, r.Mission.ID)
+	return cmp.Or(r.Mission.Title, SpaceWork(r.Workspace, r.Agent), r.Workspace.ID, r.Mission.ID)
+}
+
+// SpaceWork names what is worked on in w: its title, or its agent's while w still has the branch or folder it opened with as its title, which every conversation on that branch shares.
+func SpaceWork(w protocol.Workspace, a protocol.AgentSnapshot) string {
+	if !w.UserTitled() && w.Title == protocol.WorkspacePlaceholderTitle(w.Branch, w.Cwd) && a.Title != protocol.DefaultAgentTitle {
+		return cmp.Or(a.Title, w.Title)
+	}
+	return cmp.Or(w.Title, a.Title)
 }
 
 // RowPlace is where the row's work is: its project, or the other computer it runs on (tracked).

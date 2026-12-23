@@ -333,10 +333,26 @@ func (r controlRowState) preview() string {
 		return studioPhase(cx, row.Mission)
 	}
 	said = protocol.PlainMarkdown(said)
+	if row.Owner == state.ControlMission && strings.HasPrefix(said, "{") {
+		return controlDecided(cx, row.Mission)
+	}
 	if len(r.view().Chips) > 0 {
 		return controlFirstSentence(said)
 	}
 	return said
+}
+
+// controlDecided says what a mission's lead decided, whose own words are JSON for the host to read.
+func controlDecided(cx *core.Scope, m protocol.BotItem) string {
+	if m.Studio == nil || m.Studio.Strategy == nil || m.Studio.NextCycle != "" {
+		return studioPhase(cx, m)
+	}
+	next := m.Studio.Strategy
+	text := protocol.PlainMarkdown(cmp.Or(next.Brief, next.Reason))
+	if text == "" {
+		return strategyAction(cx, next.Action)
+	}
+	return strategyAction(cx, next.Action) + " · " + text
 }
 
 // controlDoing says what the agent of rows does, the tool it called last, and what it did last once its host is gone. It is empty while the agent thinks or writes.

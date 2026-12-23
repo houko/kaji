@@ -314,7 +314,7 @@ func (c workContact) current(cx *core.Scope) core.Node {
 			return mission().Title
 		}
 		r := c.row()
-		return cmp.Or(r.Workspace.Title, r.Agent.Title, r.Workspace.ID)
+		return cmp.Or(phone.SpaceWork(r.Workspace, r.Agent), r.Workspace.ID)
 	}
 	progress := func() string {
 		if n, of := done(); of > 0 {
