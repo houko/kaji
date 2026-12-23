@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -345,7 +346,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 													core.View{
 														Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
 														Children: []core.Node{
-															ui.Icon(lucide.Users, 18, colors.Accent),
+															theme.Icon(lucide.Users, 18, colors.Accent),
 															core.Text{
 																TestID: "bot-group-header-name",
 																ContentFunc: func() string {
@@ -355,7 +356,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 																	return ""
 																},
 																Style:     core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold},
-																StyleFunc: ui.Colored(colors.Text),
+																StyleFunc: theme.Colored(colors.Text),
 															},
 															motion.Badge{
 																TestID: "bot-group-routing-badge",
@@ -396,7 +397,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 																},
 																MaxLines:  2,
 																Style:     core.Style{FontSize: 12.5},
-																StyleFunc: ui.Colored(colors.Muted),
+																StyleFunc: theme.Colored(colors.Muted),
 															}
 														},
 													},
@@ -674,7 +675,7 @@ func botGroupChatTab(
 													return core.Text{
 														ContentFunc: func() string { return locales.BotsGroupLeadBadge(cx) },
 														Style:       core.Style{FontSize: 10, FontWeight: core.FontWeightSemibold},
-														StyleFunc:   ui.Colored(colors.Accent),
+														StyleFunc:   theme.Colored(colors.Accent),
 													}
 												},
 											},
@@ -700,11 +701,11 @@ func botGroupChatTab(
 									return core.View{
 										Style: core.Style{Padding: core.Symmetric(28, 12), AlignItems: core.AlignCenter, Gap: 6},
 										Children: []core.Node{
-											ui.Icon(lucide.Users, 24, colors.Faint),
+											theme.Icon(lucide.Users, 24, colors.Faint),
 											core.Text{
 												ContentFunc: func() string { return locales.BotsGroupEmpty(cx) },
 												Style:       core.Style{FontSize: 13, TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(480)},
-												StyleFunc:   ui.Colored(colors.Muted),
+												StyleFunc:   theme.Colored(colors.Muted),
 											},
 										},
 									}
@@ -772,7 +773,7 @@ func botGroupChatTab(
 																				Children: []core.Node{
 																					core.Show{
 																						When: func() bool { return !isOwner },
-																						Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.Bot, 13, colors.Accent) },
+																						Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Bot, 13, colors.Accent) },
 																					},
 																					core.Text{
 																						ContentFunc: func() string { return botGroupSenderDisplay(cx, item().SenderType, item().SenderName) },
@@ -790,7 +791,7 @@ func botGroupChatTab(
 																							return core.Text{
 																								ContentFunc: func() string { return "@" + item().SenderHandle },
 																								Style:       core.Style{FontSize: 11.5},
-																								StyleFunc:   ui.Colored(colors.Faint),
+																								StyleFunc:   theme.Colored(colors.Faint),
 																							}
 																						},
 																					},
@@ -820,7 +821,7 @@ func botGroupChatTab(
 																									return "· " + label
 																								},
 																								Style:     core.Style{FontSize: 11},
-																								StyleFunc: ui.Colored(colors.Faint),
+																								StyleFunc: theme.Colored(colors.Faint),
 																							}
 																						},
 																					},
@@ -830,7 +831,7 @@ func botGroupChatTab(
 																							return core.Text{
 																								ContentFunc: func() string { return item().CreatedAt.Local().Format("15:04") },
 																								Style:       core.Style{FontSize: 11},
-																								StyleFunc:   ui.Colored(colors.Faint),
+																								StyleFunc:   theme.Colored(colors.Faint),
 																							}
 																						},
 																					},
@@ -901,7 +902,7 @@ func botGroupChatTab(
 																						},
 																						MaxLines:  1,
 																						Style:     core.Style{FontSize: 11.5, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-																						StyleFunc: ui.Colored(colors.Muted),
+																						StyleFunc: theme.Colored(colors.Muted),
 																					},
 																				},
 																			}
@@ -945,14 +946,14 @@ func botGroupChatTab(
 																	core.View{
 																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0)},
 																		Children: []core.Node{
-																			ui.Icon(lucide.Bot, 14, colors.Accent),
+																			theme.Icon(lucide.Bot, 14, colors.Accent),
 																			core.Text{
 																				ContentFunc: func() string {
 																					name, _ := botLabelForAgent(app, item())
 																					return name
 																				},
 																				Style:     core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold},
-																				StyleFunc: ui.Colored(colors.Accent),
+																				StyleFunc: theme.Colored(colors.Accent),
 																			},
 																			core.Text{
 																				ContentFunc: func() string {
@@ -963,13 +964,13 @@ func botGroupChatTab(
 																					return ""
 																				},
 																				Style:     core.Style{FontSize: 11.5},
-																				StyleFunc: ui.Colored(colors.Faint),
+																				StyleFunc: theme.Colored(colors.Faint),
 																			},
 																			ui.Spinner{Size: 11},
 																			core.Text{
 																				ContentFunc: func() string { return locales.BotsGroupThinking(cx) },
 																				Style:       core.Style{FontSize: 11.5},
-																				StyleFunc:   ui.Colored(colors.Muted),
+																				StyleFunc:   theme.Colored(colors.Muted),
 																			},
 																		},
 																	},
@@ -1011,7 +1012,7 @@ func botGroupChatTab(
 																									return p.ToolName
 																								},
 																								Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-																								StyleFunc: ui.Colored(colors.Text),
+																								StyleFunc: theme.Colored(colors.Text),
 																							},
 																							core.View{
 																								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
@@ -1066,7 +1067,7 @@ func botGroupChatTab(
 																							return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
 																						},
 																						Children: []core.Node{
-																							ui.Icon(lucide.Wrench, 11, colors.Faint),
+																							theme.Icon(lucide.Wrench, 11, colors.Faint),
 																							core.Text{
 																								ContentFunc: func() string {
 																									t := ti()
@@ -1077,7 +1078,7 @@ func botGroupChatTab(
 																								},
 																								MaxLines:  1,
 																								Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono},
-																								StyleFunc: ui.Colored(colors.Muted),
+																								StyleFunc: theme.Colored(colors.Muted),
 																							},
 																						},
 																					}
@@ -1139,7 +1140,7 @@ func botGroupChatTab(
 											core.Text{
 												ContentFunc: func() string { return locales.BotsGroupReadOnlyBanner(cx) },
 												Style:       core.Style{FontSize: 12.5},
-												StyleFunc:   ui.Colored(colors.Muted),
+												StyleFunc:   theme.Colored(colors.Muted),
 											},
 											core.View{
 												Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
@@ -1197,8 +1198,8 @@ func botGroupChatTab(
 																				Children: []core.Node{
 																					core.Show{
 																						When: func() bool { return item().IsAll },
-																						Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.Users, 13, colors.Accent) },
-																						Else: func(cx *core.Scope) core.Node { return ui.Icon(lucide.Bot, 13, colors.Accent) },
+																						Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Users, 13, colors.Accent) },
+																						Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Bot, 13, colors.Accent) },
 																					},
 																					core.Text{
 																						ContentFunc: func() string { return item().Title },
@@ -1213,7 +1214,7 @@ func botGroupChatTab(
 																						ContentFunc: func() string { return item().Detail },
 																						MaxLines:    1,
 																						Style:       core.Style{FontSize: 11.5, FlexGrow: 1, FlexShrink: core.Shrink(1), TextAlign: core.TextAlignEnd},
-																						StyleFunc:   ui.Colored(colors.Faint),
+																						StyleFunc:   theme.Colored(colors.Faint),
 																					}
 																				},
 																			},
@@ -1255,7 +1256,7 @@ func botGroupChatTab(
 																		},
 																		MaxLines:  1,
 																		Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-																		StyleFunc: ui.Colored(colors.Muted),
+																		StyleFunc: theme.Colored(colors.Muted),
 																	},
 																	motion.IconButton{
 																		TestID:    "bot-group-reply-clear",
@@ -1285,7 +1286,7 @@ func botGroupChatTab(
 																	return ""
 																},
 																Style:     core.Style{FontSize: 11.5},
-																StyleFunc: ui.Colored(colors.Faint),
+																StyleFunc: theme.Colored(colors.Faint),
 															},
 															core.View{
 																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
@@ -1344,11 +1345,11 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{
 						Style: core.Style{Padding: core.Symmetric(28, 12), AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							ui.Icon(lucide.ListTodo, 22, colors.Faint),
+							theme.Icon(lucide.ListTodo, 22, colors.Faint),
 							core.Text{
 								ContentFunc: func() string { return locales.BotsGroupWorkEmpty(cx) },
 								Style:       core.Style{FontSize: 13, TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(460)},
-								StyleFunc:   ui.Colored(colors.Muted),
+								StyleFunc:   theme.Colored(colors.Muted),
 							},
 						},
 					}
@@ -1388,7 +1389,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 															core.Text{
 																ContentFunc: func() string { return fmt.Sprintf("#%d %s", item().Number, item().Title) },
 																Style:       core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold},
-																StyleFunc:   ui.Colored(colors.Text),
+																StyleFunc:   theme.Colored(colors.Text),
 															},
 															motion.Badge{
 																TextFunc: func() string { return botGroupItemStatusLabel(cx, item().Status) },
@@ -1399,7 +1400,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 																	return core.Text{
 																		ContentFunc: func() string { return botNameForItem(item().BotID) },
 																		Style:       core.Style{FontSize: 11.5},
-																		StyleFunc:   ui.Colored(colors.Faint),
+																		StyleFunc:   theme.Colored(colors.Faint),
 																	}
 																},
 															},
@@ -1419,7 +1420,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 													return core.Text{
 														ContentFunc: func() string { return protocol.PlainMarkdown(item().Summary) },
 														Style:       core.Style{FontSize: 12.5},
-														StyleFunc:   ui.Colored(colors.Muted),
+														StyleFunc:   theme.Colored(colors.Muted),
 													}
 												},
 											},
@@ -1532,7 +1533,7 @@ func botGroupMemoryTab(
 								},
 								MaxLines:  1,
 								Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-								StyleFunc: ui.Colored(colors.Muted),
+								StyleFunc: theme.Colored(colors.Muted),
 							},
 							motion.IconButton{
 								TestID:    "bot-group-copy-dir",
@@ -1559,7 +1560,7 @@ func botGroupMemoryTab(
 							core.Text{
 								ContentFunc: func() string { return locales.BotsGroupSharedMemoryTitle(cx) },
 								Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
-								StyleFunc:   ui.Colored(colors.Text),
+								StyleFunc:   theme.Colored(colors.Text),
 							},
 							motion.Action{
 								TestID:   "bot-group-memory-save",
@@ -1593,7 +1594,7 @@ func botGroupMemoryTab(
 					core.Text{
 						ContentFunc: func() string { return locales.BotsGroupSharedFilesTitle(cx) },
 						Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
-						StyleFunc:   ui.Colored(colors.Text),
+						StyleFunc:   theme.Colored(colors.Text),
 					},
 					core.Show{
 						When: func() bool {
@@ -1604,7 +1605,7 @@ func botGroupMemoryTab(
 							return core.Text{
 								ContentFunc: func() string { return locales.BotsGroupSharedFilesEmpty(cx) },
 								Style:       core.Style{FontSize: 12.5},
-								StyleFunc:   ui.Colored(colors.Muted),
+								StyleFunc:   theme.Colored(colors.Muted),
 							}
 						},
 						Else: func(cx *core.Scope) core.Node {
@@ -1632,7 +1633,7 @@ func botGroupMemoryTab(
 															core.Text{
 																ContentFunc: func() string { return item().Name },
 																Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FontFamily: ui.Mono},
-																StyleFunc:   ui.Colored(colors.Text),
+																StyleFunc:   theme.Colored(colors.Text),
 															},
 															core.Show{
 																When: func() bool { return strings.TrimSpace(item().Content) != "" },
@@ -1641,7 +1642,7 @@ func botGroupMemoryTab(
 																		ContentFunc: func() string { return protocol.PreviewText(protocol.PlainMarkdown(item().Content)) },
 																		MaxLines:    2,
 																		Style:       core.Style{FontSize: 12},
-																		StyleFunc:   ui.Colored(colors.Muted),
+																		StyleFunc:   theme.Colored(colors.Muted),
 																	}
 																},
 															},
@@ -1895,7 +1896,7 @@ func botGroupSettingsTab(
 							core.Text{
 								ContentFunc: func() string { return locales.BotsGroupMembers(cx) },
 								Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
-								StyleFunc:   ui.Colored(colors.Text),
+								StyleFunc:   theme.Colored(colors.Text),
 							},
 							motion.Action{
 								TestID:   "bot-group-new-bot-btn",

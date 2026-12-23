@@ -51,8 +51,8 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 						Children: []core.Node{
 							core.Show{
 								When: failed,
-								Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.TriangleAlert, 14, tone) },
-								Else: func(cx *core.Scope) core.Node { return ui.Icon(lucide.RefreshCw, 14, tone) },
+								Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.TriangleAlert, 14, tone) },
+								Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.RefreshCw, 14, tone) },
 							},
 							core.Text{
 								TestID:      "daemon-update-title",

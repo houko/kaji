@@ -66,7 +66,7 @@ func AttentionSlot(cx *core.Scope, app *state.AppState) core.Node {
 					BorderWidth:  1,
 					Gap:          8,
 					FlexShrink:   core.NoShrink,
-					FocusVisible: ui.FocusRing(cx, 2),
+					FocusVisible: ui.FocusRing(2),
 				},
 				StyleFunc: func() core.Style {
 					return core.Style{Background: colors.Raised(), BorderColor: tone()}
@@ -226,8 +226,8 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					ui.Icon(lucide.ShieldAlert, 16, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-					ui.Textf(func() string { return locales.PermissionTitle(cx) + " · " + p.ToolName }, 13, ui.Medium, colors.Text),
+					theme.Icon(lucide.ShieldAlert, 16, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+					theme.Textf(func() string { return locales.PermissionTitle(cx) + " · " + p.ToolName }, 13, ui.Medium, colors.Text),
 				},
 			},
 			core.Text{
@@ -286,7 +286,7 @@ func slotNextLine(cx *core.Scope, app *state.AppState, focused func() bool) core
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				k := kind()
-				return ui.Icon(theme.AttentionGlyph(k), 15, func() core.Color { return theme.AttentionColor(k, cx.Dark(), colors.Faint()) })
+				return theme.Icon(theme.AttentionGlyph(k), 15, func() core.Color { return theme.AttentionColor(k, cx.Dark(), colors.Faint()) })
 			}),
 			core.Text{
 				ContentFunc: func() string {

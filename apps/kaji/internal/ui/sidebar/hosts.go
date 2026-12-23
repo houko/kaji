@@ -26,7 +26,7 @@ func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) 
 					core.View{
 						Style: core.Style{Padding: core.Symmetric(4, 8)},
 						Children: []core.Node{
-							ui.Textf(func() string { return locales.HostOtherHosts(cx) }, 11, ui.Medium, colors.Faint),
+							theme.Textf(func() string { return locales.HostOtherHosts(cx) }, 11, ui.Medium, colors.Faint),
 						},
 					},
 					core.Each(func() []state.HostWorkspace { return otherHostRows(app) }, func(hw state.HostWorkspace) string { return hw.HostID + "/" + hw.Workspace.ID },

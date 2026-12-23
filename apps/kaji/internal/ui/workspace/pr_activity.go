@@ -70,7 +70,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 	}
 
 	sectionTitle := func(text func() string) core.Node {
-		return ui.Textf(text, 11.5, ui.Semibold, colors.Muted)
+		return theme.Textf(text, 11.5, ui.Semibold, colors.Muted)
 	}
 
 	checkRow := func(cx *core.Scope, c protocol.CICheck) core.Node {
@@ -95,7 +95,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 				Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 				StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 			},
-			ui.Text(st, 11, ui.Regular, colors.Muted),
+			theme.Text(st, 11, ui.Regular, colors.Muted),
 		}
 		if st == "failure" {
 			children = append(children, attachButton("btn-pr-check-attach-"+c.Name, c.Name, fmt.Sprintf("pr:%d:check:%s", pr().Number, c.Name), func() string { return state.PRCheckContext(pr(), c) }))
@@ -129,14 +129,14 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 
 	itemHeader := func(cx *core.Scope, it protocol.PRTimelineItem, extra ...core.Node) core.Node {
 		children := []core.Node{
-			ui.Text(it.Author, 12, ui.Semibold, colors.Text),
+			theme.Text(it.Author, 12, ui.Semibold, colors.Text),
 		}
 		if it.Kind == "review" {
 			children = append(children, reviewBadge(cx, it.ReviewState))
 		}
 		children = append(children, core.View{Style: core.Style{FlexGrow: 1}})
 		if !it.CreatedAt.IsZero() {
-			children = append(children, ui.Text(it.CreatedAt.Local().Format("Jan 2 15:04"), 11, ui.Regular, colors.Muted))
+			children = append(children, theme.Text(it.CreatedAt.Local().Format("Jan 2 15:04"), 11, ui.Regular, colors.Muted))
 		}
 		children = append(children, extra...)
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: children}
@@ -257,19 +257,19 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 			core.Show{
 				When: func() bool { return notes.PRTimeline() == nil && notes.PRError.Get() == "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return locales.GitPRActivityLoading(cx) }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.GitPRActivityLoading(cx) }, 12, ui.Regular, colors.Muted)
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { return notes.PRTimeline() == nil },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(notes.PRError.Get, 12, ui.Regular, func() core.Color { return theme.StatusDanger(cx.Dark()) })
+							return theme.Textf(notes.PRError.Get, 12, ui.Regular, func() core.Color { return theme.StatusDanger(cx.Dark()) })
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.Show{
 								When: func() bool { return len(entries.Get()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Textf(func() string { return locales.GitPRActivityEmpty(cx) }, 12, ui.Regular, colors.Muted)
+									return theme.Textf(func() string { return locales.GitPRActivityEmpty(cx) }, 12, ui.Regular, colors.Muted)
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.View{
@@ -317,8 +317,8 @@ func untrustedWorkspaceBanner(cx *core.Scope, app *state.AppState) core.Node {
 		core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1)},
 			Children: []core.Node{
-				ui.Icon(lucide.ShieldAlert, 14, func() core.Color { return core.RGB(0xd97706) }),
-				ui.Textf(func() string {
+				theme.Icon(lucide.ShieldAlert, 14, func() core.Color { return core.RGB(0xd97706) }),
+				theme.Textf(func() string {
 					ws := app.SelectedWorkspace()
 					if ws == nil || ws.UntrustedSource == nil {
 						return ""

@@ -115,7 +115,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 						Focusable:    func() bool { return true },
 						LabelFunc:    func() string { return locales.NavWorkspaces(cx) },
 						Style:        core.Style{Padding: core.Edges{Top: 2, Right: 8, Bottom: 12, Left: 8}, Gap: 2, CornerRadius: 8},
-						StyleFunc:    func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} },
+						StyleFunc:    func() core.Style { return core.Style{FocusVisible: ui.FocusRing(2)} },
 						OnMouseEnter: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, true) },
 						OnMouseLeave: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, false) },
 						OnFocusIn: func() {
@@ -197,7 +197,7 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 								ContentFunc: func() string { return locales.SidebarSearch(cx) },
 								MaxLines:    1,
 								Style:       core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-								StyleFunc:   ui.Colored(colors.Faint),
+								StyleFunc:   theme.Colored(colors.Faint),
 							},
 						},
 					},
@@ -215,10 +215,10 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 									Then: func(cx *core.Scope) core.Node {
 										return core.Text{
 											ContentFunc: func() string { return shortcuts.Display(cx, sh.ShortcutCombo("command-center.toggle")) },
-											MaxLines:    1, Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted),
+											MaxLines:    1, Style: core.Style{FontSize: 11}, StyleFunc: theme.Colored(colors.Muted),
 										}
 									},
-									Else: func(cx *core.Scope) core.Node { return ui.Icon(lucide.Command, 13, colors.Muted) },
+									Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Command, 13, colors.Muted) },
 								},
 							},
 						},
@@ -273,7 +273,7 @@ func homeRow(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 				ContentFunc: func() string { return locales.NavHome(cx) },
 				MaxLines:    1,
 				Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-				StyleFunc:   ui.Colored(colors.Text),
+				StyleFunc:   theme.Colored(colors.Text),
 			},
 			core.Show{
 				When: func() bool { return count() > 0 },
@@ -310,8 +310,8 @@ func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		},
 		Children: []core.Node{
-			ui.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 13, ui.Medium, colors.Text),
-			ui.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12, ui.Regular, colors.Muted),
+			theme.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 13, ui.Medium, colors.Text),
+			theme.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12, ui.Regular, colors.Muted),
 			core.View{
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 4}},
 				Children: []core.Node{
@@ -436,7 +436,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 								ContentFunc: func() string { return item().Comment },
 								MaxLines:    1,
 								Style:       core.Style{FontSize: 11.5},
-								StyleFunc:   ui.Colored(colors.Muted),
+								StyleFunc:   theme.Colored(colors.Muted),
 							}
 						},
 					},
@@ -495,7 +495,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						Then: func(cx *core.Scope) core.Node { return provenanceBadge(cx, app, item) },
 					},
 					core.Show{When: func() bool { return len(app.Hosts.Get()) > 1 || len(app.HubHosts.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: ui.Colored(colors.Muted)}
+						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: theme.Colored(colors.Muted)}
 					}},
 					core.Show{
 						When: sh.SidebarShowBranch.Get,
@@ -510,7 +510,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 								},
 								MaxLines:  1,
 								Style:     core.Style{FontSize: 11, FlexShrink: core.Shrink(1)},
-								StyleFunc: ui.Colored(colors.Faint),
+								StyleFunc: theme.Colored(colors.Faint),
 							}
 						},
 					},
@@ -881,19 +881,19 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 				if collapsed() {
 					icon = lucide.ChevronRight
 				}
-				return ui.Icon(icon, 12, colors.Faint)
+				return theme.Icon(icon, 12, colors.Faint)
 			}),
 			mark,
 			core.Text{
 				ContentFunc: func() string { return strings.ToUpper(sectionTitle(cx, item())) },
 				MaxLines:    1,
 				Style:       core.Style{FontSize: 10.5, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.4, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-				StyleFunc:   ui.Colored(colors.Muted),
+				StyleFunc:   theme.Colored(colors.Muted),
 			},
 			core.Text{
 				ContentFunc: func() string { return strconv.Itoa(len(item().Workspaces)) },
 				Style:       core.Style{FontSize: 11, FontFamily: ui.Mono},
-				StyleFunc:   ui.Colored(colors.Faint),
+				StyleFunc:   theme.Colored(colors.Faint),
 			},
 		},
 	}
@@ -946,7 +946,7 @@ func selectionBar(cx *core.Scope, app *state.AppState, order func() []string) co
 				ContentFunc: func() string { return locales.ShellSelectedCount(cx, len(sh.SelectedWorkspaceIDs.Get())) },
 				MaxLines:    1,
 				Style:       core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-				StyleFunc:   ui.Colored(colors.Text),
+				StyleFunc:   theme.Colored(colors.Text),
 			},
 			motion.IconButton{
 				TestID:    "btn-selection-all",
@@ -992,7 +992,7 @@ func splitDragPreview(cx *core.Scope, title string) core.Node {
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(5, 10), CornerRadius: 8, BorderWidth: 1},
 		StyleFunc: func() core.Style { return core.Style{Background: colors.Raised(), BorderColor: colors.Border()} },
 		Children: []core.Node{
-			ui.Icon(lucide.Columns2, 13, colors.Muted),
+			theme.Icon(lucide.Columns2, 13, colors.Muted),
 			core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 12.5, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		},
 	}

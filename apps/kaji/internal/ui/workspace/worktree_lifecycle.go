@@ -57,8 +57,8 @@ func recoveryBanner(cx *core.Scope, app *state.AppState) core.Node {
 		core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Children: []core.Node{
-				ui.Icon(lucide.FolderX, 14, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-				ui.Textf(func() string {
+				theme.Icon(lucide.FolderX, 14, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+				theme.Textf(func() string {
 					rec := app.SelectedWorkspaceRecovery()
 					if rec == nil {
 						return ""
@@ -129,7 +129,7 @@ func setupBanner(cx *core.Scope, app *state.AppState) core.Node {
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Children: []core.Node{
 				setupStatusIcon(cx, status, 14),
-				ui.Textf(func() string {
+				theme.Textf(func() string {
 					switch status() {
 					case protocol.SetupRunning:
 						return locales.SetupBannerRunning(cx)
@@ -194,11 +194,11 @@ func setupStatusIcon(cx *core.Scope, status func() protocol.WorkspaceSetupStatus
 			return core.Dynamic(func(cx *core.Scope) core.Node {
 				switch status() {
 				case protocol.SetupCompleted:
-					return ui.Icon(lucide.CircleCheck, size, func() core.Color { return theme.StatusSuccess(cx.Dark()) })
+					return theme.Icon(lucide.CircleCheck, size, func() core.Color { return theme.StatusSuccess(cx.Dark()) })
 				case protocol.SetupFailed:
-					return ui.Icon(lucide.CircleX, size, func() core.Color { return theme.StatusDanger(cx.Dark()) })
+					return theme.Icon(lucide.CircleX, size, func() core.Color { return theme.StatusDanger(cx.Dark()) })
 				}
-				return ui.Icon(lucide.ShieldAlert, size, func() core.Color { return theme.StatusWarning(cx.Dark()) })
+				return theme.Icon(lucide.ShieldAlert, size, func() core.Color { return theme.StatusWarning(cx.Dark()) })
 			})
 		},
 	}
@@ -258,8 +258,8 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{
-									ui.Icon(lucide.Hammer, 14, colors.Muted),
-									ui.Textf(func() string { return locales.SetupTitle(cx) }, 13.5, ui.Medium, colors.Text),
+									theme.Icon(lucide.Hammer, 14, colors.Muted),
+									theme.Textf(func() string { return locales.SetupTitle(cx) }, 13.5, ui.Medium, colors.Text),
 									motion.Badge{TextFunc: func() string { return setupStatusLabel(cx, status()) }, VariantFunc: func() ui.BadgeVariant { return setupBadgeVariant(status()) }},
 								},
 							},
@@ -308,7 +308,7 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 									return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 								},
 								Children: []core.Node{
-									ui.Textf(func() string { return locales.SetupPendingCommands(cx) }, 11.5, ui.Medium, colors.Muted),
+									theme.Textf(func() string { return locales.SetupPendingCommands(cx) }, 11.5, ui.Medium, colors.Muted),
 									core.Text{
 										ContentFunc: func() string {
 											if snap := app.SelectedWorkspaceSetup(); snap != nil {
@@ -378,7 +378,7 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 														Style:     core.Style{FontSize: 11, FlexShrink: core.NoShrink},
 														StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 													},
-													ui.Icon(func() *core.SVG {
+													theme.Icon(func() *core.SVG {
 														if open() {
 															return lucide.ChevronDown()
 														}

@@ -50,9 +50,9 @@ func setupSharedDirectories(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						if item().Linked {
-							return ui.Icon(lucide.FolderSymlink, 13, colors.Muted)
+							return theme.Icon(lucide.FolderSymlink, 13, colors.Muted)
 						}
-						return ui.Icon(lucide.TriangleAlert, 13, func() core.Color { return theme.StatusWarning(cx.Dark()) })
+						return theme.Icon(lucide.TriangleAlert, 13, func() core.Color { return theme.StatusWarning(cx.Dark()) })
 					}),
 					core.Text{
 						ContentFunc: func() string { return item().Path },

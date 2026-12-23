@@ -122,7 +122,7 @@ func terminalFindBar(cx *core.Scope, app *state.AppState, open *core.Signal[bool
 			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}, Background: colors.Surface()}
 		},
 		Children: []core.Node{
-			ui.Icon(lucide.Search, 14, colors.Muted),
+			theme.Icon(lucide.Search, 14, colors.Muted),
 			core.View{
 				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(360)},
 				Children: []core.Node{

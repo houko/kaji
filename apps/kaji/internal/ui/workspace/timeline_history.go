@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -97,10 +98,10 @@ func timelineSyncStatus(cx *core.Scope, app *state.AppState, agentID func() stri
 						Children: []core.Node{
 							core.Show{
 								When: failed,
-								Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.CircleAlert, 14, colors.Danger) },
+								Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.CircleAlert, 14, colors.Danger) },
 								Else: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 12} },
 							},
-							ui.Textf(label, 12.5, ui.Regular, colors.Text),
+							theme.Textf(label, 12.5, ui.Regular, colors.Text),
 							core.Show{
 								When: failed,
 								Then: func(cx *core.Scope) core.Node {

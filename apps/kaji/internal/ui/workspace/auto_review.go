@@ -24,11 +24,11 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 			TestID: "auto-review-unavailable",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
 			Children: []core.Node{
-				ui.Icon(lucide.ShieldQuestionMark, 13, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+				theme.Icon(lucide.ShieldQuestionMark, 13, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
 				core.Text{
 					ContentFunc: func() string { return locales.AutoReviewUnavailableNotice(cx) },
 					Style:       core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
-					StyleFunc:   ui.Colored(colors.Muted),
+					StyleFunc:   theme.Colored(colors.Muted),
 				},
 			},
 		}
@@ -45,7 +45,7 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 				OnPress:   func(core.PressEvent) { expanded.Set(!expanded.Get()) },
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(2, 0)},
 				Children: []core.Node{
-					ui.IconOf(func() *core.SVG {
+					theme.IconOf(func() *core.SVG {
 						if blocked() {
 							return lucide.ShieldX()
 						}
@@ -60,12 +60,12 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 						ContentFunc: func() string { return autoReviewSummary(cx, review()) },
 						MaxLines:    1,
 						Style:       core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
-						StyleFunc:   ui.Colored(colors.Muted),
+						StyleFunc:   theme.Colored(colors.Muted),
 					},
 					core.Show{
 						When: expanded.Get,
-						Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronDown, 12, colors.Muted) },
-						Else: func(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronRight, 12, colors.Muted) },
+						Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 12, colors.Muted) },
+						Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 12, colors.Muted) },
 					},
 				},
 			},
@@ -82,14 +82,14 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 									return core.Text{
 										ContentFunc: func() string { return review().Target },
 										Style:       core.Style{FontFamily: ui.Mono, FontSize: 11.5},
-										StyleFunc:   ui.Colored(colors.Muted),
+										StyleFunc:   theme.Colored(colors.Muted),
 									}
 								},
 							},
 							core.Text{
 								ContentFunc: func() string { return review().Reason },
 								Style:       core.Style{FontSize: 11.5},
-								StyleFunc:   ui.Colored(colors.Text),
+								StyleFunc:   theme.Colored(colors.Text),
 							},
 						},
 					}
@@ -143,11 +143,11 @@ func autoReviewNoteRow(cx *core.Scope, r *protocol.AutoReview) core.Node {
 				TestID: "perm-auto-review-note",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 6},
 				Children: []core.Node{
-					ui.Icon(lucide.ShieldQuestionMark, 13, colors.Muted),
+					theme.Icon(lucide.ShieldQuestionMark, 13, colors.Muted),
 					core.Text{
 						ContentFunc: func() string { return autoReviewNote(cx, r) },
 						Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(1)},
-						StyleFunc:   ui.Colored(colors.Muted),
+						StyleFunc:   theme.Colored(colors.Muted),
 					},
 				},
 			}

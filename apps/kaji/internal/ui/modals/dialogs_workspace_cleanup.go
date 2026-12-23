@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -50,7 +51,7 @@ func keptBranchesDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
 										Children: []core.Node{
-											ui.Textf(func() string { return item().BranchKept }, 13, ui.Medium, colors.Text),
+											theme.Textf(func() string { return item().BranchKept }, 13, ui.Medium, colors.Text),
 											core.Text{
 												ContentFunc: func() string { return item().Title },
 												MaxLines:    1,

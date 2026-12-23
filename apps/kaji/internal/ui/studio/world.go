@@ -8,13 +8,13 @@ import (
 	"math"
 	"time"
 
-	"github.com/nsgo-dev/game/pkg/gameloop"
-	"github.com/nsgo-dev/game/pkg/input"
-	"github.com/nsgo-dev/game/pkg/math3d"
-	"github.com/nsgo-dev/game/pkg/render3d"
-	"github.com/nsgo-dev/game/pkg/scene3d"
-	"github.com/nsgo-dev/game/pkg/sceneformat"
-	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo-game/pkg/gameloop"
+	"github.com/nsgo-dev/nsgo-game/pkg/input"
+	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/sceneformat"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -22,6 +22,7 @@ import (
 	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 var assets = studioassets.Files
@@ -1259,10 +1260,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			})
 		})
 	}
-	root := core.View{Style: fill, OnWheel: func(e core.WheelEvent) {
+	root := core.View{Style: fill, OnWheel: func(e core.WheelEvent) bool {
 		if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {
 			w.scroll(float32(e.Delta.Y))
 		}
+		return true
 	}, OnPan: w.drag, OnPinch: w.pinch, OnRotation: w.rotate, Children: []core.Node{
 		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
 		core.Dynamic(func(vcx *core.Scope) core.Node {
@@ -1383,7 +1385,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 				nodes := []core.Node{
 					core.Canvas{Style: core.Style{Width: core.Pt(MinimapWidth), Height: core.Pt(MinimapHeight), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, size core.Size) { _ = frame.Get(); w.drawMinimap(d, floor()) }},
 					core.View{OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Top: core.Pt(35), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0)}},
-					motion.Button{TestID: "studio-map", LabelFunc: func() string { return floor().MapTitle }, OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(35), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 14)}, Children: []core.Node{ui.Icon(lucide.Map, 16, gold), ui.Textf(title, 14, ui.Semibold, gold), core.View{Style: core.Style{FlexGrow: 1}}, ui.Text("M", 12, ui.Semibold, gold), ui.Icon(lucide.ChevronRight, 14, gold)}},
+					motion.Button{TestID: "studio-map", LabelFunc: func() string { return floor().MapTitle }, OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(35), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 14)}, Children: []core.Node{theme.Icon(lucide.Map, 16, gold), theme.Textf(title, 14, ui.Semibold, gold), core.View{Style: core.Style{FlexGrow: 1}}, theme.Text("M", 12, ui.Semibold, gold), theme.Icon(lucide.ChevronRight, 14, gold)}},
 				}
 				for _, r := range l.Rooms {
 					x, y := mapPoint(l, r.Center[0], r.Center[1])

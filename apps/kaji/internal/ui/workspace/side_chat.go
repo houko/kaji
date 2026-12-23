@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -71,7 +72,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					ui.Icon(lucide.MessagesSquare, 14, colors.Muted),
+					theme.Icon(lucide.MessagesSquare, 14, colors.Muted),
 					core.Text{
 						ContentFunc: title,
 						MaxLines:    1,
@@ -118,7 +119,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return len(rows.Get()) == 0 && !running() },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Textf(func() string { return locales.SideChatEmpty(cx) }, 12.5, ui.Regular, colors.Muted)
+											return theme.Textf(func() string { return locales.SideChatEmpty(cx) }, 12.5, ui.Regular, colors.Muted)
 										},
 									},
 									core.Each(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence },
@@ -132,7 +133,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 												Children: []core.Node{
 													ui.Spinner{Size: 12},
-													ui.Textf(func() string { return locales.AgentStatusRunning(cx) }, 12, ui.Regular, colors.Muted),
+													theme.Textf(func() string { return locales.AgentStatusRunning(cx) }, 12, ui.Regular, colors.Muted),
 												},
 											}
 										},
@@ -154,7 +155,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 						},
 						Children: []core.Node{
-							ui.Textf(func() string { return locales.SideChatAwaitingInput(cx) }, 12, ui.Medium, colors.Text),
+							theme.Textf(func() string { return locales.SideChatAwaitingInput(cx) }, 12, ui.Medium, colors.Text),
 							core.View{Style: core.Style{FlexGrow: 1}},
 							motion.Action{
 								TextFunc: func() string { return locales.SideChatOpenMain(cx) },
@@ -249,7 +250,7 @@ func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []prot
 										OnPress:   func(core.PressEvent) { app.OpenSideChat(id) },
 										Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(2, 0)},
 										Children: []core.Node{
-											ui.Icon(lucide.MessagesSquare, 14, colors.Muted),
+											theme.Icon(lucide.MessagesSquare, 14, colors.Muted),
 											core.View{
 												Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
 												Children: []core.Node{

@@ -113,8 +113,8 @@ func agentPRBadge(cx *core.Scope, app *state.AppState, agentID string) core.Node
 		Trigger: core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3},
 			Children: []core.Node{
-				ui.Icon(lucide.GitPullRequest, 11, iconColor),
-				ui.Textf(label, 11, ui.Medium, colors.Muted),
+				theme.Icon(lucide.GitPullRequest, 11, iconColor),
+				theme.Textf(label, 11, ui.Medium, colors.Muted),
 				core.Show{
 					When: attention,
 					Then: func(cx *core.Scope) core.Node {

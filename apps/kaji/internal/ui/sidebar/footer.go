@@ -100,7 +100,7 @@ func navItem(cx *core.Scope, app *state.AppState, narrow func() bool, testID str
 			return core.Style{Color: colors.Muted()}
 		},
 		Children: []core.Node{
-			ui.Icon(icon, 15, ui.Inherited),
+			theme.Icon(icon, 15, theme.Inherited),
 			core.Show{
 				When: func() bool { return !narrow() },
 				Then: func(cx *core.Scope) core.Node {
@@ -143,7 +143,7 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 				return core.Style{Color: colors.Muted()}
 			},
 			Children: []core.Node{
-				ui.Icon(lucide.Ellipsis, 15, ui.Inherited),
+				theme.Icon(lucide.Ellipsis, 15, theme.Inherited),
 				core.Show{
 					When: func() bool { return !narrow() },
 					Then: func(cx *core.Scope) core.Node {
@@ -187,7 +187,7 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 					Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
 					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 				},
-				ui.Icon(lucide.ChevronsUpDown, 12, colors.Muted),
+				theme.Icon(lucide.ChevronsUpDown, 12, colors.Muted),
 			},
 		})
 }

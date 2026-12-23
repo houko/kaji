@@ -8,8 +8,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/nsgo-dev/game/pkg/sceneformat"
-	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo-game/pkg/sceneformat"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"

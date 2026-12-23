@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -24,7 +25,7 @@ func redactedChip(cx *core.Scope, node textview.Custom) core.Node {
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 		},
 		Children: []core.Node{
-			ui.Icon(lucide.Lock, 10, colors.Muted),
+			theme.Icon(lucide.Lock, 10, colors.Muted),
 			core.Text{Content: name, Style: core.Style{FontFamily: ui.Mono, FontSize: 11}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
 		},
 	}

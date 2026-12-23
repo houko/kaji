@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -199,7 +200,7 @@ func settingsStudio(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		label := func() string { return fmt.Sprintf("%02d · %s", i+1, studioStageName(cx, profile(), i)) }
 		heads = append(heads, core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(170), MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
-			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Muted)},
 			motion.Input{
 				TestID:    fmt.Sprintf("settings-studio-lead-%d", i),
 				Value:     text.Get,
@@ -227,7 +228,7 @@ func settingsStudio(cx *core.Scope, app *state.AppState) core.Node {
 		core.Show{
 			When: func() bool { return failure.Get() != "" },
 			Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "settings-studio-error", Children: []core.Node{ui.Textf(failure.Get, 12.5, ui.Regular, colors.Danger)}}
+				return core.View{TestID: "settings-studio-error", Children: []core.Node{theme.Textf(failure.Get, 12.5, ui.Regular, colors.Danger)}}
 			},
 		},
 		companySection,

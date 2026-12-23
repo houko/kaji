@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/tailnet"
@@ -135,8 +136,8 @@ func TailnetPanel(cx *core.Scope, app *state.AppState, host bool, changed func(p
 						return "Headscale"
 					}
 					return "Tailscale"
-				}, Style: core.Style{FontSize: 14}, StyleFunc: ui.Colored(colors.Text)},
-				ui.Textf(func() string {
+				}, Style: core.Style{FontSize: 14}, StyleFunc: theme.Colored(colors.Text)},
+				theme.Textf(func() string {
 					st := status.Get()
 					if st.IP != "" {
 						return st.IP
@@ -161,7 +162,7 @@ func TailnetPanel(cx *core.Scope, app *state.AppState, host bool, changed func(p
 			}},
 		}},
 		core.Show{When: func() bool { return failure.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.Group{ui.Textf(failure.Get, 12, ui.Regular, colors.Danger), motion.Action{Icon: lucide.RefreshCw, TextFunc: func() string { return locales.StudioRetry(cx) }, Variant: ui.ButtonGhost, OnPress: func() { refresh("status", false) }}}
+			return core.Group{theme.Textf(failure.Get, 12, ui.Regular, colors.Danger), motion.Action{Icon: lucide.RefreshCw, TextFunc: func() string { return locales.StudioRetry(cx) }, Variant: ui.ButtonGhost, OnPress: func() { refresh("status", false) }}}
 		}},
 		core.Show{When: func() bool { return status.Get().State == "Off" }, Then: func(cx *core.Scope) core.Node {
 			return core.Group{

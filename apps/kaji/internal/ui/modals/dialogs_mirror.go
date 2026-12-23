@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -38,7 +39,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							ui.Icon(lucide.Server, 14, colors.Muted),
+							theme.Icon(lucide.Server, 14, colors.Muted),
 							core.Text{
 								TestID:      "workspace-mirror-source",
 								ContentFunc: func() string { return locales.WorkspaceMirrorSource(cx, source().Workspace.Title, source().HostName) },
@@ -94,7 +95,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									{Value: protocol.MirrorModeOnce, LabelFunc: func() string { return locales.WorkspaceMirrorModeOnce(cx) }, TestID: "workspace-mirror-mode-once"},
 								},
 							},
-							ui.Textf(func() string {
+							theme.Textf(func() string {
 								if mr.Mode.Get() == protocol.MirrorModeOnce {
 									return locales.WorkspaceMirrorModeOnceHint(cx)
 								}
@@ -109,7 +110,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{
 									ui.Spinner{Size: 12},
-									ui.Textf(func() string { return locales.WorkspaceMirrorChecking(cx) }, 12.5, ui.Regular, colors.Muted),
+									theme.Textf(func() string { return locales.WorkspaceMirrorChecking(cx) }, 12.5, ui.Regular, colors.Muted),
 								},
 							}
 						},
@@ -121,7 +122,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 								TestID: "workspace-mirror-plan",
 								Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
-									ui.Icon(lucide.GitBranch, 13, colors.Muted),
+									theme.Icon(lucide.GitBranch, 13, colors.Muted),
 									core.Text{
 										ContentFunc: func() string {
 											if p := mr.Plan.Get(); p != nil {

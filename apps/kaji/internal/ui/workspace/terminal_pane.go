@@ -11,6 +11,7 @@ import (
 	uiterm "github.com/nsgo-dev/nsgo/ui/terminal"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -154,7 +155,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 												},
 												Children: []core.Node{
 													terminalActivityDot(cx, item),
-													ui.Icon(lucide.Terminal, 12, ui.Inherited),
+													theme.Icon(lucide.Terminal, 12, theme.Inherited),
 													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(200), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 												},
 											}
@@ -324,8 +325,8 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 									return core.View{
 										Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10},
 										Children: []core.Node{
-											ui.Icon(lucide.Terminal, 24, colors.Muted),
-											ui.Textf(func() string { return locales.PaneTerminal(cx) }, 14, ui.Medium, colors.Text),
+											theme.Icon(lucide.Terminal, 24, colors.Muted),
+											theme.Textf(func() string { return locales.PaneTerminal(cx) }, 14, ui.Medium, colors.Text),
 											motion.Action{
 												TestID:   "btn-start-terminal",
 												TextFunc: func() string { return locales.TerminalNew(cx) },

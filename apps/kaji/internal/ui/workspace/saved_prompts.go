@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -29,7 +30,7 @@ func composerPromptItems(cx *core.Scope, app *state.AppState, closeMenu func()) 
 							TestID:   "composer-prompt-" + item().Name,
 							Icon:     lucide.ScrollText,
 							TextFunc: func() string { return item().DisplayTitle() },
-							Trailing: ui.Textf(func() string { return "/" + item().Name }, 11.5, ui.Regular, ui.ColorsOf(cx).Faint),
+							Trailing: theme.Textf(func() string { return "/" + item().Name }, 11.5, ui.Regular, ui.ColorsOf(cx).Faint),
 							OnSelect: func() {
 								closeMenu()
 								app.Prompts.Start(item().Name, state.PromptRun, nil)

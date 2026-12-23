@@ -79,7 +79,7 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 				core.Scroll{StyleFunc: func() core.Style { return core.Style{MaxHeight: core.Pt(min(460, cx.Env().Window().Height*0.52))} },
 					Children: []core.Node{core.View{Style: core.Style{Gap: 14, Padding: core.All(2)}, Children: []core.Node{
 						core.Show{When: func() bool { return len(groups.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(func() string { return locales.HomeNoProjects(cx) }, 13, ui.Regular, colors.Muted)
+							return theme.Textf(func() string { return locales.HomeNoProjects(cx) }, 13, ui.Regular, colors.Muted)
 						}},
 						core.Each(groups.Get, func(g state.HomeProjectGroup) string { return g.Key }, func(cx *core.Scope, group func() state.HomeProjectGroup, index func() int) core.Node {
 							return projectGroup(cx, app, group, index, groups.Get, selectProject)
@@ -116,7 +116,7 @@ func projectGroup(cx *core.Scope, app *state.AppState, group func() state.HomePr
 	key := group().Key
 	items := func() []state.HomeProject { return group().Items }
 	title := func() string { return homeProjectGroupTitle(cx, group()) }
-	header := []core.Node{core.Text{ContentFunc: func() string { return title() + "  " + strconv.Itoa(len(items())) }, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Muted)}}
+	header := []core.Node{core.Text{ContentFunc: func() string { return title() + "  " + strconv.Itoa(len(items())) }, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Muted)}}
 	if strings.HasPrefix(key, "owner-") {
 		canMove := func(delta int) bool {
 			i := index() + delta
@@ -168,13 +168,13 @@ func projectCard(cx *core.Scope, app *state.AppState, item func() state.HomeProj
 						core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
 							core.Dynamic(func(cx *core.Scope) core.Node {
 								if selected() {
-									return ui.Icon(lucide.CircleCheck, 14, colors.Accent)
+									return theme.Icon(lucide.CircleCheck, 14, colors.Accent)
 								}
 								return shellkit.ProjectMark(cx, app, "home", id, name)
 							}),
-							core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontWeight: core.FontWeightSemibold, FontSize: 13, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Text)},
+							core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontWeight: core.FontWeightSemibold, FontSize: 13, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 						}},
-						core.Text{ContentFunc: func() string { return filepath.Dir(item().Project.Path) }, MaxLines: 1, EllipsizeMode: core.EllipsizeHead, Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
+						core.Text{ContentFunc: func() string { return filepath.Dir(item().Project.Path) }, MaxLines: 1, EllipsizeMode: core.EllipsizeHead, Style: core.Style{FontSize: 11}, StyleFunc: theme.Colored(colors.Muted)},
 						projectCardInfo(cx, item),
 					},
 				}},
@@ -199,18 +199,18 @@ func projectCardInfo(cx *core.Scope, item func() state.HomeProject) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(16)}, Children: []core.Node{
 		core.Show{When: func() bool { return item().Branch != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.Group{ui.Icon(lucide.GitBranch, 11, colors.Muted), core.Text{ContentFunc: func() string { return item().Branch }, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Muted)}}
+			return core.Group{theme.Icon(lucide.GitBranch, 11, colors.Muted), core.Text{ContentFunc: func() string { return item().Branch }, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Muted)}}
 		}},
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			st := item().Checkout
 			if st == nil || st.Additions+st.Deletions == 0 {
 				return core.Group{}
 			}
-			return core.Group{ui.Text("+"+strconv.Itoa(st.Additions), 11, ui.Medium, func() core.Color { return theme.DotSuccess(cx.Dark()) }),
-				ui.Text("−"+strconv.Itoa(st.Deletions), 11, ui.Medium, func() core.Color { return theme.DotDanger(cx.Dark()) })}
+			return core.Group{theme.Text("+"+strconv.Itoa(st.Additions), 11, ui.Medium, func() core.Color { return theme.DotSuccess(cx.Dark()) }),
+				theme.Text("−"+strconv.Itoa(st.Deletions), 11, ui.Medium, func() core.Color { return theme.DotDanger(cx.Dark()) })}
 		}),
 		core.Show{When: func() bool { return item().Draft }, Then: func(cx *core.Scope) core.Node {
-			return ui.Textf(func() string { return locales.HomeDraft(cx) }, 11, ui.Medium, colors.Accent)
+			return theme.Textf(func() string { return locales.HomeDraft(cx) }, 11, ui.Medium, colors.Accent)
 		}},
 	}}
 }
@@ -303,15 +303,15 @@ func branchChoices(cx *core.Scope, h *state.HomeState, defaultBranch string, cho
 			TextFunc: func() string { return strings.TrimSpace(locales.HomeBranchDefault(cx) + " " + defaultBranch) }, OnPress: func() { choose("") }},
 		core.Show{When: loading.Get, Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 16} }},
 		core.Show{When: func() bool { return !loading.Get() && len(matches()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return ui.Textf(func() string { return nonEmptyStr(failure.Get(), locales.HomeNoBranches(cx)) }, 12, ui.Regular, colors.Muted)
+			return theme.Textf(func() string { return nonEmptyStr(failure.Get(), locales.HomeNoBranches(cx)) }, 12, ui.Regular, colors.Muted)
 		}},
 		core.Scroll{Style: core.Style{MaxHeight: core.Pt(280)}, Children: []core.Node{core.View{Children: []core.Node{
 			core.Each(matches, func(b string) string { return b }, func(cx *core.Scope, b func() string, _ func() int) core.Node {
 				return motion.Button{TestID: "home-branch-item-" + b(), Selected: func() bool { return b() == h.BaseBranch() }, LabelFunc: b,
 					OnPress: func(core.PressEvent) { choose(b()) }, Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 9), CornerRadius: 6},
-					Children: []core.Node{ui.Icon(lucide.GitBranch, 13, colors.Muted),
-						core.Text{ContentFunc: b, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Text)},
-						core.Show{When: func() bool { return b() == h.BaseBranch() }, Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.Check, 14, colors.Accent) }},
+					Children: []core.Node{theme.Icon(lucide.GitBranch, 13, colors.Muted),
+						core.Text{ContentFunc: b, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
+						core.Show{When: func() bool { return b() == h.BaseBranch() }, Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Accent) }},
 					}}
 			}),
 		}}}},

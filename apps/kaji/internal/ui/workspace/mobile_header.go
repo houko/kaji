@@ -11,6 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -50,7 +51,7 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 					},
 					MaxLines:  1,
 					Style:     phone.TypeName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-					StyleFunc: ui.Colored(colors.Text),
+					StyleFunc: theme.Colored(colors.Text),
 				},
 				headerStatusGlyph(cx, app),
 			}},
@@ -67,14 +68,14 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 			mobileMoreMenu(cx, app, paneMeta, openSheet, diffStat),
 		}},
 		// Not a kit hairline: that hides as the last child.
-		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
+		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: theme.Filled(colors.Line)},
 	}}
 }
 
 // mobilePressed is the pressed and focused look of the phone header's own buttons, the same as the kit's.
 func mobilePressed(cx *core.Scope) func() core.Style {
 	return func() core.Style {
-		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, -2)}
+		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
 	}
 }
 
@@ -179,7 +180,7 @@ func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, radioOpen
 						style := core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: 8, Right: 8}, CornerRadius: 8}
 						switch kind {
 						case state.PaneDiff, state.PaneGit, state.PaneTerminal, state.PaneEditor:
-							children = append(children, ui.IconOf(func() *core.SVG {
+							children = append(children, theme.IconOf(func() *core.SVG {
 								if radioOpen.Get() {
 									return lucide.ChevronUp()
 								}

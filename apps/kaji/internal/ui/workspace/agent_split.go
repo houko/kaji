@@ -126,7 +126,7 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 			conversation.Viewport(cx, "agent-split-conversation", 640, func(cx *core.Scope) core.Node {
 				return core.View{
 					Style:    core.Style{Padding: core.Symmetric(16, 16)},
-					Children: []core.Node{ui.Textf(func() string { return locales.AgentSplitEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
+					Children: []core.Node{theme.Textf(func() string { return locales.AgentSplitEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
 				}
 			}, func() bool { return false }),
 			agentQueueDrawer(cx, app, agentID),

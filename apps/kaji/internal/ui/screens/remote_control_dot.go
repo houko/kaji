@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -79,7 +80,7 @@ func remoteControlDotBody(cx *core.Scope, app *state.AppState) core.Node {
 						When: open.Get,
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
-								ui.Textf(func() string { return remoteDotText(cx, rd.ControlledBy()) }, 12.5, ui.Semibold, text),
+								theme.Textf(func() string { return remoteDotText(cx, rd.ControlledBy()) }, 12.5, ui.Semibold, text),
 								core.View{
 									TestID:    "remote-control-dot-disconnect",
 									Role:      core.RoleButton,
@@ -87,7 +88,7 @@ func remoteControlDotBody(cx *core.Scope, app *state.AppState) core.Node {
 									OnPress:   func(core.PressEvent) { rd.StopAll() },
 									Style: core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}, Height: core.Pt(22), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 11, Background: core.RGB(0xff453a),
 										AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(0xff6961)}},
-									Children: []core.Node{ui.Textf(func() string { return locales.RemoteDesktopDisconnect(cx) }, 12, ui.Semibold, white)},
+									Children: []core.Node{theme.Textf(func() string { return locales.RemoteDesktopDisconnect(cx) }, 12, ui.Semibold, white)},
 								},
 							}}
 						},

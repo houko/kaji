@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -23,7 +24,7 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 			}
 			return core.Style{}
 		},
-		Children: []core.Node{ui.Icon(lucide.SlidersHorizontal, 15, colors.Muted)},
+		Children: []core.Node{theme.Icon(lucide.SlidersHorizontal, 15, colors.Muted)},
 	})
 }
 

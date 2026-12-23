@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -69,7 +70,7 @@ func SnoozeItems(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			nodes = append(nodes, motion.MenuItem{
 				TestID:   "ws-snooze-" + preset.ID + "-" + ws.ID,
 				TextFunc: func() string { return snoozePresetName(cx, preset.ID) },
-				Trailing: core.Text{Content: WakeLabel(cx, preset.Until, now), MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: ui.Colored(colors.Muted)},
+				Trailing: core.Text{Content: WakeLabel(cx, preset.Until, now), MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: theme.Colored(colors.Muted)},
 				OnSelect: choose(func() {
 					if !preset.Until.After(time.Now()) {
 						app.NotifyError(locales.InboxSnoozeInvalid(cx))

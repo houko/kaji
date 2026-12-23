@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -39,16 +40,16 @@ func officeLook(row core.Style, inset func() core.Color, small func(string, func
 		small: small, act: small, danger: small,
 		line: func(children ...core.Node) core.Node { return core.View{Style: row, Children: children} },
 		block: func(id string, children []core.Node) core.Node {
-			return core.View{TestID: id, Style: core.Style{Gap: 5, Padding: core.All(10), CornerRadius: 10}, StyleFunc: ui.Filled(inset), Children: children}
+			return core.View{TestID: id, Style: core.Style{Gap: 5, Padding: core.All(10), CornerRadius: 10}, StyleFunc: theme.Filled(inset), Children: children}
 		},
 		say: func(text func() string, size core.Points, weight core.FontWeight, tint func() core.Color) core.Node {
-			return ui.Textf(text, size, weight, tint)
+			return theme.Textf(text, size, weight, tint)
 		},
 		prose: func(t core.Text) core.Node { return t },
 		field: func(in motion.Input) core.Node { return in },
 		run:   func(a motion.Action) core.Node { return a },
 		quote: func(children ...core.Node) core.Node {
-			return core.View{Style: core.Style{Gap: 8, Padding: core.All(12), CornerRadius: 10}, StyleFunc: ui.Filled(inset), Children: children}
+			return core.View{Style: core.Style{Gap: 8, Padding: core.All(12), CornerRadius: 10}, StyleFunc: theme.Filled(inset), Children: children}
 		},
 		rows: func(nodes ...core.Node) []core.Node { return nodes },
 		bad:  func() core.Color { return core.RGB(0xff918a) },
@@ -94,11 +95,11 @@ func phoneLook(cx *core.Scope, app *state.AppState, game *state.StudioState) mis
 		prose: func(t core.Text) core.Node {
 			switch {
 			case t.Style.FontFamily != "":
-				t.Style, t.StyleFunc = phone.TypeMono, ui.Colored(colors.Text)
+				t.Style, t.StyleFunc = phone.TypeMono, theme.Colored(colors.Text)
 			case t.Style.FontSize >= 16:
-				t.Style, t.StyleFunc = phone.TypeName, ui.Colored(colors.Text)
+				t.Style, t.StyleFunc = phone.TypeName, theme.Colored(colors.Text)
 			default:
-				t.Style, t.StyleFunc = phone.TypeBody, ui.Colored(colors.Text)
+				t.Style, t.StyleFunc = phone.TypeBody, theme.Colored(colors.Text)
 			}
 			return t
 		},
@@ -437,7 +438,7 @@ func ordersList(cx *core.Scope, p ordersPage, leave, operate func()) core.Node {
 		core.Show{When: func() bool { return total() > 0 }, Then: func(*core.Scope) core.Node { return rows }, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: game.Ready.Get, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "studio-orders-empty", Style: centered, Children: []core.Node{
-					ui.Icon(lucide.ClipboardList, 40, colors.Faint),
+					theme.Icon(lucide.ClipboardList, 40, colors.Faint),
 					phone.Label(func() string { return locales.StudioEmpty(cx) }, phone.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(280)}), colors.Muted, 0),
 					phone.Button{TestID: "studio-first-order", Text: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.newOrder},
 				}}
@@ -503,7 +504,7 @@ func orderPage(cx *core.Scope, p ordersPage, back func()) core.Node {
 			}},
 			phone.Label(mission(func(it protocol.BotItem) string { return it.Title }), phone.TypeName, colors.Text, 0),
 			core.Show{When: p.complete, Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "studio-trophy", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{ui.Icon(lucide.CircleCheck, 18, colors.Up), phone.Label(func() string { return locales.StudioTrophy(cx) }, phone.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Muted, 0)}}
+				return core.View{TestID: "studio-trophy", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{theme.Icon(lucide.CircleCheck, 18, colors.Up), phone.Label(func() string { return locales.StudioTrophy(cx) }, phone.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Muted, 0)}}
 			}},
 		}}
 	}}

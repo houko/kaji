@@ -6,11 +6,11 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/sidebar"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -41,7 +41,7 @@ func mobileShell(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 			dest(state.NavSettings, func(cx *core.Scope, app *state.AppState) core.Node { return screens.SettingsScreen(cx, app, false) }),
 		}}
 	}
-	return core.View{TestID: "tabbar", Style: phone.Fill, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
+	return core.View{TestID: "tabbar", Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		page(state.MobileTabControl, func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node { return screens.StudioTerminal(cx, app) }}
 		}),
@@ -88,10 +88,10 @@ func mobileTabBar(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return text()
 		}, OnPress: func(core.PressEvent) { sh.SelectMobileTab(of) }, Style: style, Children: []core.Node{
-			ui.Icon(icon, 22, tint),
+			theme.Icon(icon, 22, tint),
 			phone.Label(text, phone.TypeTab, tint, 1),
 			core.Show{When: func() bool { return waits && !active() && waiting() > 0 }, Then: func(*core.Scope) core.Node {
-				return core.View{TestID: id + "-waits", Style: core.Style{Position: core.Absolute, Top: core.Pt(6), Left: core.Pct(50), Margin: core.Edges{Left: 13}, Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: ui.Filled(colors.WaitingFill)}
+				return core.View{TestID: id + "-waits", Style: core.Style{Position: core.Absolute, Top: core.Pt(6), Left: core.Pct(50), Margin: core.Edges{Left: 13}, Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: theme.Filled(colors.WaitingFill)}
 			}},
 		}}
 	}
@@ -122,7 +122,7 @@ func mobileTabBar(cx *core.Scope, app *state.AppState) core.Node {
 				return core.Style{Background: colors.Inset()}
 			}
 			return core.Style{Background: colors.Raised()}
-		}, Children: []core.Node{ui.IconOf(func() *core.SVG {
+		}, Children: []core.Node{theme.IconOf(func() *core.SVG {
 			if bots() {
 				return lucide.Plus()
 			}
@@ -171,9 +171,9 @@ func hostSelection(cx *core.Scope, app *state.AppState) core.Node {
 	colors := phone.ColorsOf(cx)
 	any := func() bool { return len(app.Hosts.Get()) > 0 }
 	add := func() { app.AddHostOpen.Set(true) }
-	return core.View{TestID: "campus-pair", Style: phone.Fill, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
+	return core.View{TestID: "campus-pair", Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		core.View{Style: core.Style{MinHeight: core.Pt(58), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, phone.Inset), FlexShrink: core.NoShrink}, Children: []core.Node{
-			core.Text{Role: core.RoleHeader, ContentFunc: func() string { return locales.PhoneComputers(cx) }, Style: phone.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Role: core.RoleHeader, ContentFunc: func() string { return locales.PhoneComputers(cx) }, Style: phone.TypeTitle, StyleFunc: theme.Colored(colors.Text)},
 		}},
 		core.Show{When: any, Then: func(cx *core.Scope) core.Node {
 			return phone.Column("campus-hosts", core.View{Children: []core.Node{core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
@@ -181,7 +181,7 @@ func hostSelection(cx *core.Scope, app *state.AppState) core.Node {
 			})}})
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.View{Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 14, Padding: core.All(32)}), Children: []core.Node{
-				ui.Icon(lucide.MonitorSmartphone, 40, colors.Faint),
+				theme.Icon(lucide.MonitorSmartphone, 40, colors.Faint),
 				phone.Label(func() string { return locales.StudioOnHost(cx) }, phone.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(300)}), colors.Muted, 0),
 			}}
 		}},

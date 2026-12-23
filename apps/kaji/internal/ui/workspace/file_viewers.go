@@ -129,8 +129,8 @@ func editorOfflineBanner(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					ui.Icon(lucide.CloudOff, 14, colors.Muted),
-					ui.Textf(func() string { return locales.EditorOfflineCopy(cx, offlineCopyTime(cx, offlineAt(), cx.WallTime())) }, 12, ui.Medium, colors.Muted),
+					theme.Icon(lucide.CloudOff, 14, colors.Muted),
+					theme.Textf(func() string { return locales.EditorOfflineCopy(cx, offlineCopyTime(cx, offlineAt(), cx.WallTime())) }, 12, ui.Medium, colors.Muted),
 				},
 			}
 		},
@@ -177,17 +177,17 @@ func editorConflictBanner(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: theme.StatusWarning(cx.Dark())}}
 				},
 				Children: []core.Node{
-					ui.Icon(lucide.TriangleAlert, 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+					theme.Icon(lucide.TriangleAlert, 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
 					core.View{
 						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(160), Gap: 2},
 						Children: []core.Node{
-							ui.Textf(func() string {
+							theme.Textf(func() string {
 								if diskState() == state.DiskDeleted {
 									return locales.FileDeletedOnDisk(cx)
 								}
 								return locales.FileChangedOnDisk(cx)
 							}, 12.5, ui.Medium, colors.Text),
-							ui.Textf(func() string {
+							theme.Textf(func() string {
 								if diskState() == state.DiskDeleted {
 									return locales.FilePreservedDescription(cx)
 								}
@@ -264,8 +264,8 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 			TestID: testID,
 			Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(24)},
 			Children: []core.Node{
-				ui.Icon(icon, 24, colors.Muted),
-				ui.Textf(text, 13, ui.Regular, colors.Muted),
+				theme.Icon(icon, 24, colors.Muted),
+				theme.Textf(text, 13, ui.Regular, colors.Muted),
 			},
 		}
 	}

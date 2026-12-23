@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // commandLines is how much of a command a list shows before it is a page's to show.
@@ -84,7 +85,7 @@ func (r AskRow) Render(cx *core.Scope) core.Node {
 	kids := []core.Node{base.Button{TestID: r.TestID, LabelFunc: label, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 10, Left: Inset, Right: Inset, Bottom: 9}},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(avatarSize), AlignItems: core.AlignEnd, Padding: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, Children: []core.Node{r.Avatar}},
@@ -149,13 +150,13 @@ func Outcome(cx *core.Scope, id string, text func() string) core.Node {
 		cx.StartAnimation(core.Timing(shown, 1, core.TimingConfig{Duration: 120 * time.Millisecond}), nil)
 	}
 	return core.View{TestID: id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(Target), Animated: &core.AnimatedStyle{Opacity: shown}}, Children: []core.Node{
-		ui.Icon(lucide.Check, 18, colors.Up), Label(text, TypeBody, colors.Muted, 1),
+		theme.Icon(lucide.Check, 18, colors.Up), Label(text, TypeBody, colors.Muted, 1),
 	}}
 }
 
 // MenuIcon is the face of a header's menu, in a finger's target.
 func MenuIcon(cx *core.Scope, icon Icon, size core.Points, width core.Points) core.Node {
-	return core.View{Style: core.Style{Width: core.Pt(width), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.IconOf(icon, size, ColorsOf(cx).Muted)}}
+	return core.View{Style: core.Style{Width: core.Pt(width), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.IconOf(icon, size, ColorsOf(cx).Muted)}}
 }
 
 // Switch is on or off, in the size the compact layout draws on every platform.

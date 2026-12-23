@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -27,7 +28,7 @@ func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 						r := item()
 						return r.HostName + " / " + nonEmptyStr(r.ProjectName, r.Path) + "   ·   " + strings.TrimSpace(r.Text)
 					}, MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-					ui.Textf(status, 12, ui.Regular, colors.Muted),
+					theme.Textf(status, 12, ui.Regular, colors.Muted),
 					core.Show{When: func() bool { return !busy() }, Then: func(cx *core.Scope) core.Node {
 						return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5}, Children: []core.Node{
 							core.Show{When: unavailable, Then: func(cx *core.Scope) core.Node {

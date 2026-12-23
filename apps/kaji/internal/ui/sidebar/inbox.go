@@ -8,6 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -40,9 +41,9 @@ func allClear(cx *core.Scope) core.Node {
 		TestID: "inbox-all-clear",
 		Style:  core.Style{AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(14, 8)},
 		Children: []core.Node{
-			ui.Icon(lucide.Coffee, 18, colors.Faint),
-			ui.Textf(func() string { return locales.InboxAllClear(cx) }, 12.5, ui.Medium, colors.Muted),
-			ui.Textf(func() string { return locales.InboxAllClearDetail(cx) }, 11.5, ui.Regular, colors.Faint),
+			theme.Icon(lucide.Coffee, 18, colors.Faint),
+			theme.Textf(func() string { return locales.InboxAllClear(cx) }, 12.5, ui.Medium, colors.Muted),
+			theme.Textf(func() string { return locales.InboxAllClearDetail(cx) }, 11.5, ui.Regular, colors.Faint),
 		},
 	}
 }
@@ -97,7 +98,7 @@ func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 									// The menu owns the trigger's press, so the face is a plain view.
 									Face: motion.MenuFace{
 										Style:    core.Style{Width: core.Pt(22), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-										Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},
+										Children: []core.Node{theme.Icon(lucide.AlarmClock, 14, colors.Muted)},
 									},
 									Children: []core.Node{shellkit.SnoozeItems(cx, app, item, nil, func() { sh.SidebarSnoozeMenu.Set("") })},
 								},

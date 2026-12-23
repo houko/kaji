@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -27,7 +28,7 @@ func selectableToolLog(cx *core.Scope, output func() string, conv *chat.Conversa
 						return v
 					}
 					return output()
-				}, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}, StyleFunc: ui.Colored(colors.Text)},
+				}, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}, StyleFunc: theme.Colored(colors.Text)},
 			}},
 		}},
 		core.Show{When: func() bool { return held.Get() != "" && held.Get() != output() }, Then: func(cx *core.Scope) core.Node {

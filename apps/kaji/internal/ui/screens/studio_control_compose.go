@@ -11,6 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -103,7 +104,7 @@ func (c *controlPhone) compose(cx *core.Scope) core.Node {
 	space := core.View{Style: core.Style{FlexGrow: 1}}
 	return phone.Sheet{TestID: "studio-ctrl-compose", Open: open, OnClose: func() { sh.ComposeOpen.Set(false) }, NoTitle: true, Title: func() string { return locales.PhoneNewOrder(cx) }, Children: []core.Node{
 		core.Show{When: everyone, Then: func(cx *core.Scope) core.Node {
-			return line(to, ui.Icon(lucide.UsersRound, 18, colors.Muted), phone.Label(name, bold, colors.Text, 1), space,
+			return line(to, theme.Icon(lucide.UsersRound, 18, colors.Muted), phone.Label(name, bold, colors.Text, 1), space,
 				phone.IconButton{TestID: "studio-ctrl-everyone-off", Icon: lucide.X, Label: func() string { return locales.ActionClose(cx) }, OnPress: func() { c.target.Set(before) }})
 		}, Else: func(cx *core.Scope) core.Node {
 			return line(to, phone.Picker(cx, "studio-ctrl-dispatch-target", icon, name, bold, func() { c.recipients.Set(true) }), space,
@@ -111,7 +112,7 @@ func (c *controlPhone) compose(cx *core.Scope) core.Node {
 					before = c.target.GetUntracked()
 					c.target.Set(controlTarget{Everyone: true})
 				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(0, 10), FlexShrink: core.NoShrink}, Children: []core.Node{
-					ui.Icon(lucide.UsersRound, 18, colors.Muted), phone.Label(func() string { return locales.PhoneEveryone(cx) }, phone.TypeButton.Merge(core.Style{FontWeight: ui.Medium}), colors.Muted, 1),
+					theme.Icon(lucide.UsersRound, 18, colors.Muted), phone.Label(func() string { return locales.PhoneEveryone(cx) }, phone.TypeButton.Merge(core.Style{FontWeight: ui.Medium}), colors.Muted, 1),
 				}})
 		}},
 		ui.Input{TestID: "studio-ctrl-dispatch-input", AutoFocus: true, Multiline: true, Value: c.dispatchText.Get, OnChange: c.dispatchText.Set, LabelFunc: func() string { return locales.PhoneNewOrder(cx) }, PlaceholderFunc: func() string {
@@ -127,7 +128,7 @@ func (c *controlPhone) compose(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(0, phone.Inset), Borders: core.Edges{Top: 1}}, StyleFunc: func() core.Style {
 				return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 			}, Children: []core.Node{
-				ui.Icon(lucide.Terminal, 18, colors.Muted),
+				theme.Icon(lucide.Terminal, 18, colors.Muted),
 				ui.Input{TestID: "studio-ctrl-check", Value: c.check.Get, OnChange: c.check.Set, PlaceholderFunc: label, LabelFunc: label,
 					Style: phone.TypeMono.Merge(core.Style{FontSize: 14, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(phone.Target), Padding: core.Edges{Left: core.Zero, Right: core.Zero}, BorderWidth: core.Zero}), StyleFunc: func() core.Style {
 						return core.Style{Background: core.Transparent, BorderColor: core.Transparent}
@@ -181,7 +182,7 @@ func (c *controlPhone) recipient(cx *core.Scope) core.Node {
 			core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
 				return phone.Field{TestID: "studio-ctrl-recipient-field", Value: query.Get, OnChange: query.Set, Placeholder: search}
 			}, Else: func(cx *core.Scope) core.Node {
-				return core.Text{Role: core.RoleHeader, ContentFunc: func() string { return locales.PhoneTo(cx) }, Style: phone.TypeName.Merge(core.Style{FlexGrow: 1}), StyleFunc: ui.Colored(colors.Text)}
+				return core.Text{Role: core.RoleHeader, ContentFunc: func() string { return locales.PhoneTo(cx) }, Style: phone.TypeName.Merge(core.Style{FlexGrow: 1}), StyleFunc: theme.Colored(colors.Text)}
 			}},
 			phone.IconButton{TestID: "studio-ctrl-recipient-search", Icon: func() *core.SVG {
 				if searching.Get() {

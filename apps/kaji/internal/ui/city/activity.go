@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -109,14 +110,14 @@ func activity(cx *core.Scope, v venue, book *core.Persisted[passport], view *cor
 			message = locales.CityMiss(cx)
 		}
 		title := core.View{Style: row, Children: []core.Node{
-			ui.Icon(symbols[v], 23, fixed(gold)), ui.Textf(func() string { return names[v](cx) }, 21, ui.Semibold, fixed(paper)),
+			theme.Icon(symbols[v], 23, fixed(gold)), theme.Textf(func() string { return names[v](cx) }, 21, ui.Semibold, fixed(paper)),
 		}}
 		items := []core.Node{title, core.Text{Content: message, Style: core.Style{FontSize: 14, Color: paper}}}
 		if task := g.task(cx); task != "" {
 			items = append(items, core.Text{Content: task, Style: core.Style{FontSize: 16, FontWeight: core.FontWeightSemibold, Color: gold}})
 		}
 		if muted.Get() {
-			items = append(items, ui.Textf(func() string { return locales.CityMuted(cx) }, 12, ui.Medium, fixed(gold)))
+			items = append(items, theme.Textf(func() string { return locales.CityMuted(cx) }, 12, ui.Medium, fixed(gold)))
 		}
 		retry := locales.CityRetry(cx)
 		if g.won {

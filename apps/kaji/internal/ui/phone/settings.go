@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // settingsRowHeight is an ActionRow's height in Settings, whose list is longer than a sheet's.
@@ -21,7 +22,7 @@ func (r SettingsRow) Render(cx *core.Scope) core.Node {
 	row.Style.MinHeight = core.Pt(settingsRowHeight)
 	if r.Open != nil {
 		row.Expanded = r.Open
-		row.Children = append(row.Children, ui.IconOf(func() *core.SVG {
+		row.Children = append(row.Children, theme.IconOf(func() *core.SVG {
 			if r.Open() {
 				return lucide.ChevronDown()
 			}
@@ -36,14 +37,14 @@ func NoIcon() core.Node { return core.View{} }
 
 // IconMenuFace is the face of a header icon that opens a menu, as large as an IconButton.
 func IconMenuFace(cx *core.Scope, icon Icon) core.Node {
-	return core.View{Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.IconOf(icon, 22, ColorsOf(cx).Muted)}}
+	return core.View{Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.IconOf(icon, 22, ColorsOf(cx).Muted)}}
 }
 
 // Empty fills a page that has nothing to list yet: what is missing, why, and what to do about it.
 func Empty(cx *core.Scope, id string, icon Icon, title, detail func() string, actions ...core.Node) core.Node {
 	colors := ColorsOf(cx)
 	kids := []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 13, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Margin: core.Edges{Bottom: 8}}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{ui.IconOf(icon, 26, colors.Muted)}},
+		core.View{Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 13, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Margin: core.Edges{Bottom: 8}}, StyleFunc: theme.Filled(colors.Raised), Children: []core.Node{theme.IconOf(icon, 26, colors.Muted)}},
 		Label(title, TypeName.Merge(core.Style{TextAlign: core.TextAlignCenter}), colors.Text, 0),
 	}
 	if detail != nil {
@@ -79,7 +80,7 @@ func MonoBox(cx *core.Scope, id string, text func() string) core.Node {
 	colors := ColorsOf(cx)
 	return core.Scroll{TestID: id, Style: core.Style{MaxHeight: core.Pt(12*21 + 24), CornerRadius: radius, BorderWidth: 1, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 		return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
-	}, Children: []core.Node{core.Text{ContentFunc: text, Selectable: core.SelectableOn, Style: TypeMonoBox.Merge(core.Style{Padding: core.Symmetric(11, 14)}), StyleFunc: ui.Colored(colors.Text)}}}
+	}, Children: []core.Node{core.Text{ContentFunc: text, Selectable: core.SelectableOn, Style: TypeMonoBox.Merge(core.Style{Padding: core.Symmetric(11, 14)}), StyleFunc: theme.Colored(colors.Text)}}}
 }
 
 // DangerAction is a text button that stops or removes something.
@@ -102,7 +103,7 @@ func Pad(gap core.Points, children ...core.Node) core.Node {
 // TabStrip is Segments whose widths follow their names, for a page's tabs, which are too long in some languages to share a narrow phone equally.
 func TabStrip(cx *core.Scope, id string, options func() []ui.Option[string], current func() string, set func(string)) core.Node {
 	colors := ColorsOf(cx)
-	return core.View{TestID: id, Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Padding: core.All(3), CornerRadius: radius}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{
+	return core.View{TestID: id, Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Padding: core.All(3), CornerRadius: radius}, StyleFunc: theme.Filled(colors.Raised), Children: []core.Node{
 		core.Each(options, func(o ui.Option[string]) string { return o.Value }, func(cx *core.Scope, item func() ui.Option[string], _ func() int) core.Node {
 			label := func() string { return item().Label }
 			on := func() bool { return current() == item().Value }

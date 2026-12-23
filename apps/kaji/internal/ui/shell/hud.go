@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -24,7 +25,7 @@ func orb(id string, icon func() *core.SVG, name func() string, size core.Points,
 	}
 	return motion.Button{TestID: id, LabelFunc: name, Tooltip: core.Text{ContentFunc: name}, OnPress: func(core.PressEvent) { action() }, Style: core.Style{
 		Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: size / 2, BorderWidth: 2, BorderColor: ivory(), Background: bg, Hover: &core.Style{Opacity: core.Alpha(.82)},
-	}, Children: []core.Node{ui.Icon(icon, size*.45, color)}}
+	}, Children: []core.Node{theme.Icon(icon, size*.45, color)}}
 }
 
 // A phone and a desktop share these host reports. Surface the next pending
@@ -63,7 +64,7 @@ func (j *journey) walkLinks(cx *core.Scope, room func() location) core.Node {
 				}
 				label := func() string { return d.title(cx) }
 				title := core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, Color: ivory(), FlexShrink: core.Shrink(1)}}
-				items := []core.Node{ui.Icon(icon, 16, amber)}
+				items := []core.Node{theme.Icon(icon, 16, amber)}
 				if width >= 780 {
 					items = append(items, title)
 				}
@@ -145,8 +146,8 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 							}},
 						}},
 						core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{Padding: core.Symmetric(8, 14), Background: core.RGBA(0x11243a, .75), Gap: 3, CornerRadius: 12}, Children: []core.Node{
-							ui.Textf(func() string { return room().title(cx) }, 18, ui.Semibold, ivory),
-							ui.Textf(func() string { return fmt.Sprintf("Lv.%d   ✦  %d / 7", 1+j.xp()/300, len(p.stars.Get())) }, 13, ui.Medium, amber),
+							theme.Textf(func() string { return room().title(cx) }, 18, ui.Semibold, ivory),
+							theme.Textf(func() string { return fmt.Sprintf("Lv.%d   ✦  %d / 7", 1+j.xp()/300, len(p.stars.Get())) }, 13, ui.Medium, amber),
 						}},
 					}},
 					core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(20), Top: core.Pt(22), Direction: core.Row, Gap: 12}, Children: []core.Node{
@@ -162,9 +163,9 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 							j.travel(dest)
 						}
 					}, Style: core.Style{Position: core.Absolute, Left: core.Pt(24), Top: core.Pt(143), MaxWidth: core.Pct(38), Gap: 6, Background: core.RGBA(0x102039, .75), Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: amber()}, Padding: core.Symmetric(10, 14)}, Children: []core.Node{
-						ui.Textf(func() string { return "◆   " + locales.SkyContract(cx) }, 14, ui.Semibold, amber),
+						theme.Textf(func() string { return "◆   " + locales.SkyContract(cx) }, 14, ui.Semibold, amber),
 						core.Text{ContentFunc: func() string { s, _ := j.contract(); return s + "   ›" }, MaxLines: 2, Style: core.Style{FontSize: 14, Color: ivory()}},
-						ui.Textf(func() string {
+						theme.Textf(func() string {
 							if len(p.stars.Get()) == 7 {
 								return locales.SkyHatched(cx)
 							}
@@ -173,7 +174,7 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 					}},
 					core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(24), Bottom: core.Pt(22), Gap: 8, Background: core.RGBA(0x102039, .72), CornerRadius: 18, Padding: core.Symmetric(10, 16)}, Children: []core.Node{
 						core.View{Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter}, Children: []core.Node{
-							motion.Portrait("ceo", 34), ui.Textf(func() string { return fmt.Sprintf("CEO    Lv.%d       %d XP", 1+j.xp()/300, j.xp()) }, 14, ui.Semibold, ivory),
+							motion.Portrait("ceo", 34), theme.Textf(func() string { return fmt.Sprintf("CEO    Lv.%d       %d XP", 1+j.xp()/300, j.xp()) }, 14, ui.Semibold, ivory),
 						}},
 						core.View{Style: core.Style{Height: core.Pt(5), CornerRadius: 4, Background: core.RGBA(0xffffff, .22)}, Children: []core.Node{
 							core.View{StyleFunc: func() core.Style {
@@ -181,14 +182,14 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 							}},
 						}},
 						core.Show{When: func() bool { return cx.Env().Window().Width > 900 }, Then: func(*core.Scope) core.Node {
-							return ui.Textf(func() string { return locales.SkyWalk(cx) }, 12, ui.Regular, ivory)
+							return theme.Textf(func() string { return locales.SkyWalk(cx) }, 12, ui.Regular, ivory)
 						}},
 					}},
 					core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(34), Bottom: core.Pt(28), Direction: core.Row, Gap: 18, AlignItems: core.AlignCenter}, Children: []core.Node{
 						orb("sky-jump", lucide.ChevronUp, func() string { return locales.SkyJump(cx) }, 50, false, func() { p.jump.Update(func(i int) int { return i + 1 }) }),
 						core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 							orb("campus-talk", lucide.MessageCircle, func() string { return room().guide + " · " + locales.CampusTalk(cx) }, 76, true, func() { talk(0) }),
-							core.View{Style: core.Style{Padding: core.Symmetric(4, 10), Background: veil, CornerRadius: 13}, Children: []core.Node{ui.Textf(func() string { return "F   " + locales.CampusTalk(cx) }, 13, ui.Medium, ivory)}},
+							core.View{Style: core.Style{Padding: core.Symmetric(4, 10), Background: veil, CornerRadius: 13}, Children: []core.Node{theme.Textf(func() string { return "F   " + locales.CampusTalk(cx) }, 13, ui.Medium, ivory)}},
 						}},
 					}},
 				}}
@@ -241,7 +242,7 @@ func (j *journey) dialogue(cx *core.Scope, cast func() []visitor) core.Node {
 		core.View{Style: core.Style{Width: core.Pct(94), MaxWidth: core.Pt(940), MaxHeight: core.Pct(78), Gap: 13, Padding: core.Symmetric(12, 6)}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16}, Children: []core.Node{
 				core.View{Style: core.Style{Width: core.Pct(22), Height: core.Pt(1), Gradients: []core.Gradient{core.LinearGradient(90, core.Transparent, amber())}}},
-				ui.Textf(func() string { return "✦     " + actor().name + "     ✦" }, 23, ui.Semibold, amber),
+				theme.Textf(func() string { return "✦     " + actor().name + "     ✦" }, 23, ui.Semibold, amber),
 				core.View{Style: core.Style{Width: core.Pct(22), Height: core.Pt(1), Gradients: []core.Gradient{core.LinearGradient(90, amber(), core.Transparent)}}},
 			}},
 			core.Scroll{Style: core.Style{MaxHeight: core.Pt(155), MinHeight: core.Pt(22), FlexShrink: core.Shrink(1)}, Children: []core.Node{
@@ -276,7 +277,7 @@ func destinationCover(cx *core.Scope, id string, title func(*core.Scope) string,
 		core.View{Style: fill.Merge(core.Style{Gradients: []core.Gradient{core.LinearGradient(180, core.Transparent, core.Transparent, core.RGBA(0x050d16, .10), core.RGBA(0x050d16, .83))}})},
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.All(pad), Gap: 8, PointerEvents: core.PointerEventsNone}, Children: []core.Node{
 			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: size, FontWeight: core.FontWeightSemibold, Color: ivory(), FlexGrow: 1, FlexShrink: core.Shrink(1)}},
-			core.View{Style: core.Style{Width: core.Pt(size + 10), Height: core.Pt(size + 10), CornerRadius: (size + 10) / 2, Background: core.RGBA(0xffffff, .15), BorderWidth: 1, BorderColor: core.RGBA(0xffffff, .45), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Icon(lucide.ArrowUpRight, size*.67, ivory)}},
+			core.View{Style: core.Style{Width: core.Pt(size + 10), Height: core.Pt(size + 10), CornerRadius: (size + 10) / 2, Background: core.RGBA(0xffffff, .15), BorderWidth: 1, BorderColor: core.RGBA(0xffffff, .45), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.ArrowUpRight, size*.67, ivory)}},
 		}},
 	}}
 }
@@ -287,7 +288,7 @@ func (j *journey) atlasPlace(cx *core.Scope, d location, height core.Points) cor
 		fg, bg, border = amber, core.RGB(0x2a2926), core.RGBA(0xffd889, .72)
 	}
 	items := []core.Node{
-		ui.Icon(j.icon(d), 19, fg),
+		theme.Icon(j.icon(d), 19, fg),
 		core.Text{ContentFunc: func() string { return d.title(cx) }, MaxLines: 2, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightMedium, Color: fg(), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 	}
 	label := func() string {
@@ -297,9 +298,9 @@ func (j *journey) atlasPlace(cx *core.Scope, d location, height core.Points) cor
 		return d.title(cx)
 	}
 	if slices.Contains(j.party.stars.Get(), d.room) {
-		items = append(items, ui.Icon(lucide.Star, 16, amber))
+		items = append(items, theme.Icon(lucide.Star, 16, amber))
 	} else if slices.Contains(j.visited.Get(), d.room) {
-		items = append(items, ui.Icon(lucide.Check, 16, mint))
+		items = append(items, theme.Icon(lucide.Check, 16, mint))
 	}
 	return motion.Button{TestID: "travel-" + d.room, LabelFunc: label, OnPress: func(core.PressEvent) { j.travel(d.nav) }, Style: core.Style{
 		Direction: core.Row, FlexBasis: core.Pt(0), FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(height), AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(0, 16),
@@ -333,7 +334,7 @@ func (j *journey) atlas(cx *core.Scope) core.Node {
 				destinationCover(cx, "travel-beach", locales.BeachTitle, beachCover, coverHeight, launch(coast)),
 			}},
 			core.View{Style: core.Style{Direction: core.Row, Gap: 16, AlignItems: core.AlignCenter, Margin: core.Edges{Top: gap / 2}}, Children: []core.Node{
-				ui.Textf(j.progress, 15, ui.Medium, muted),
+				theme.Textf(j.progress, 15, ui.Medium, muted),
 				core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1), Background: core.RGB(0x263545)}},
 			}},
 		}
@@ -352,18 +353,18 @@ func (j *journey) atlas(cx *core.Scope) core.Node {
 			quest = locales.SkyHatched(cx)
 		}
 		content = append(content, core.View{Style: core.Style{Direction: core.Row, Gap: 16, AlignItems: core.AlignCenter, Margin: core.Edges{Top: gap / 2}, Padding: core.Symmetric(16, 18), CornerRadius: 14, Background: core.RGB(0x101c29)}, Children: []core.Node{
-			ui.Icon(lucide.Sparkles, 25, amber),
+			theme.Icon(lucide.Sparkles, 25, amber),
 			core.View{Style: core.Style{Gap: 5, FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
-				ui.Textf(func() string { return locales.SkyQuest(cx) }, 15, ui.Semibold, ivory),
+				theme.Textf(func() string { return locales.SkyQuest(cx) }, 15, ui.Semibold, ivory),
 				core.Text{Content: quest, Style: core.Style{FontSize: 13, Color: muted()}},
 			}},
-			ui.Textf(func() string { return fmt.Sprintf("%d / 7", stars) }, 16, ui.Semibold, amber),
+			theme.Textf(func() string { return fmt.Sprintf("%d / 7", stars) }, 16, ui.Semibold, amber),
 		}})
 		return core.View{TestID: "sky-atlas", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), AlignItems: core.AlignCenter, Padding: core.Edges{Left: pad, Right: pad, Top: pad * .75}, Gap: gap, Gradients: []core.Gradient{core.LinearGradient(180, core.RGB(0x111e2e), core.RGB(0x080f18))}}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, Width: core.Pct(100), MaxWidth: core.Pt(1360), AlignItems: core.AlignCenter, Gap: 13}, Children: []core.Node{
-				ui.Icon(lucide.Compass, 29, amber), ui.Textf(func() string { return locales.CampusMap(cx) }, 28, ui.Semibold, ivory),
+				theme.Icon(lucide.Compass, 29, amber), theme.Textf(func() string { return locales.CampusMap(cx) }, 28, ui.Semibold, ivory),
 				core.View{Style: core.Style{FlexGrow: 1}},
-				motion.Button{TestID: "atlas-close", LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func(core.PressEvent) { p.atlas.Set(false) }, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 20, Background: core.RGBA(0xffffff, .08), Hover: &core.Style{Background: core.RGBA(0xffffff, .17)}}, Children: []core.Node{ui.Icon(lucide.X, 21, ivory)}},
+				motion.Button{TestID: "atlas-close", LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func(core.PressEvent) { p.atlas.Set(false) }, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 20, Background: core.RGBA(0xffffff, .08), Hover: &core.Style{Background: core.RGBA(0xffffff, .17)}}, Children: []core.Node{theme.Icon(lucide.X, 21, ivory)}},
 			}},
 			core.Scroll{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(1360), FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 				core.View{Style: core.Style{Gap: gap, Padding: core.Edges{Bottom: pad}}, Children: content},

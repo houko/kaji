@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -27,7 +28,7 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 			Control: core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					ui.Textf(func() string {
+					theme.Textf(func() string {
 						switch value() {
 						case protocol.RemoteDesktopPermGranted:
 							return locales.SettingsRemoteDesktopGranted(cx)

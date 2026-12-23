@@ -230,9 +230,9 @@ func trackPill(cx *core.Scope, testID string, icon func() *core.SVG, text func()
 			core.Show{
 				When: running,
 				Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 10} },
-				Else: func(cx *core.Scope) core.Node { return ui.Icon(icon, 12, colors.Muted) },
+				Else: func(cx *core.Scope) core.Node { return theme.Icon(icon, 12, colors.Muted) },
 			},
-			ui.Textf(text, 11.5, ui.Medium, colors.Text),
+			theme.Textf(text, 11.5, ui.Medium, colors.Text),
 		},
 	}
 }
@@ -448,7 +448,7 @@ func panelHeader(cx *core.Scope, title func() string, trailing ...core.Node) cor
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 		Children: []core.Node{
-			ui.Textf(title, 12, ui.Semibold, colors.Muted),
+			theme.Textf(title, 12, ui.Semibold, colors.Muted),
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: trailing},
 		},
 	}
@@ -466,7 +466,7 @@ func taskListPanel(cx *core.Scope, todos func() []protocol.TodoItem) core.Node {
 					return core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							ui.Icon(func() *core.SVG {
+							theme.Icon(func() *core.SVG {
 								switch item().Status {
 								case "completed":
 									return lucide.CircleCheck()
@@ -542,7 +542,7 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 										TestID: "background-work-item-" + it.ID,
 										Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
 										Children: []core.Node{
-											ui.Icon(backgroundKindIcon(it.Kind), 14, colors.Muted),
+											theme.Icon(backgroundKindIcon(it.Kind), 14, colors.Muted),
 											core.View{
 												Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
 												Children: []core.Node{
@@ -553,7 +553,7 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 															return core.Text{Content: command, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
 														},
 													},
-													ui.Textf(func() string {
+													theme.Textf(func() string {
 														return backgroundKindLabel(cx, item().Kind) + " · " + formatElapsed(now.Get().Sub(item().StartedAt))
 													}, 11, ui.Regular, colors.Muted),
 												},
@@ -618,7 +618,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 		return core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
 			Children: []core.Node{
-				ui.Icon(icon, 14, colors.Muted),
+				theme.Icon(icon, 14, colors.Muted),
 				core.View{
 					Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
 					Children: []core.Node{
@@ -763,9 +763,9 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 							LabelFunc: func() string { return nonEmpty(parentTitle(), locales.SubagentParent(cx)) },
 							Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 6, Padding: core.Symmetric(5, 7), CornerRadius: 6},
 							Children: []core.Node{
-								ui.Icon(lucide.ArrowLeft, 13, colors.Muted),
+								theme.Icon(lucide.ArrowLeft, 13, colors.Muted),
 								core.Text{ContentFunc: func() string { return nonEmpty(parentTitle(), locales.SubagentParent(cx)) }, MaxLines: 1,
-									Style: core.Style{FontSize: 12, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Text)},
+									Style: core.Style{FontSize: 12, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 							},
 							OnPress: func(core.PressEvent) {
 								if ag := app.SelectedAgent(); ag != nil && ag.ParentAgentID != "" {
@@ -877,7 +877,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc:    func() string { s, _ := descriptor(); return subagentStatusLabel(cx, s.Status) },
 								VariantFunc: func() ui.BadgeVariant { s, _ := descriptor(); return subagentStatusVariant(s.Status) },
 							},
-							ui.Textf(func() string {
+							theme.Textf(func() string {
 								s, _ := descriptor()
 								_, secondary := subagentLabel(s)
 								return secondary
@@ -895,7 +895,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(rows()) == 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(func() string { return locales.SubagentTranscriptEmpty(cx) }, 12.5, ui.Regular, colors.Muted)
+							return theme.Textf(func() string { return locales.SubagentTranscriptEmpty(cx) }, 12.5, ui.Regular, colors.Muted)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.Scroll{
@@ -938,7 +938,7 @@ func subagentTimelineRow(cx *core.Scope, item func() protocol.TimelineRow) core.
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 10), CornerRadius: 8, BorderWidth: 1},
 			StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Border()} },
 			Children: []core.Node{
-				ui.Icon(toolIcon(item().Item.Detail), 13, colors.Muted),
+				theme.Icon(toolIcon(item().Item.Detail), 13, colors.Muted),
 				core.Text{ContentFunc: func() string { return item().Item.ToolName }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 				core.Text{ContentFunc: func() string { return toolSummary(item().Item.Detail) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
 				motion.Badge{TextFunc: func() string { return string(item().Item.ToolStatus) }},

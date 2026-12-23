@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -21,7 +22,7 @@ func TabHeader(cx *core.Scope, app *state.AppState, title func() string, scope c
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(58), Padding: core.Edges{Top: 4, Left: Inset, Right: 4}, FlexShrink: core.NoShrink}, Children: append(append([]core.Node{
 		core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-			core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: TypeTitle, StyleFunc: theme.Colored(colors.Text)},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, MinHeight: core.Pt(20)}, Children: line},
 		}},
 	}, actions...), IconButton{TestID: "open-settings", Icon: lucide.Settings, Label: func() string { return locales.NavSettings(cx) }, OnPress: func() { app.Shell.SelectMobileTab(state.MobileTabSettings) }})}
@@ -33,7 +34,7 @@ func ScopeButton(cx *core.Scope, id string, label, text func() string, press fun
 	// Slop ends at the 20 point line the button is in, so the button itself is as high as a finger needs, over the title.
 	return base.Button{TestID: id, LabelFunc: label, OnPress: func(core.PressEvent) { press() }, HitSlop: core.Edges{Left: 4, Right: 6},
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 5, Height: core.Pt(Target), Margin: core.Edges{Top: 23 - Target, Bottom: -3}, Padding: core.Edges{Bottom: 3}, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: pressed(cx),
-		Children: []core.Node{Label(text, TypeScope.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Faint, 1), core.View{Style: core.Style{Height: core.Pt(20), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(lucide.ChevronDown, 14, colors.Faint)}}}}
+		Children: []core.Node{Label(text, TypeScope.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Faint, 1), core.View{Style: core.Style{Height: core.Pt(20), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{theme.Icon(lucide.ChevronDown, 14, colors.Faint)}}}}
 }
 
 // HostName is the name of the computer the app shows.
@@ -63,7 +64,7 @@ func PageHeader(cx *core.Scope, title func() string, back func(), trailing core.
 	colors := ColorsOf(cx)
 	kids := []core.Node{
 		IconButton{TestID: "btn-mobile-back", Icon: lucide.ChevronLeft, Size: 26, Label: func() string { return locales.ShellBack(cx) }, Tint: colors.Text, OnPress: back},
-		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: TypeNavTitle.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: TypeNavTitle.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(colors.Text)},
 	}
 	if trailing != nil {
 		kids = append(kids, trailing)
@@ -82,7 +83,7 @@ func Column(id string, children ...core.Node) core.Scroll {
 func AllClear(cx *core.Scope, id string) core.Node {
 	colors := ColorsOf(cx)
 	return core.View{TestID: id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(52), Padding: core.Symmetric(0, Inset)}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(avatarSize), AlignItems: core.AlignCenter}, Children: []core.Node{ui.Icon(lucide.CircleCheck, 22, colors.Up)}},
+		core.View{Style: core.Style{Width: core.Pt(avatarSize), AlignItems: core.AlignCenter}, Children: []core.Node{theme.Icon(lucide.CircleCheck, 22, colors.Up)}},
 		Label(func() string { return locales.PhoneAllClear(cx) }, TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Muted, 2),
 	}}
 }
@@ -97,7 +98,7 @@ func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
 		return core.View{TestID: "phone-offline", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(52), Padding: core.Edges{Left: Inset, Right: 8}, Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 		}, Children: []core.Node{
-			ui.Icon(lucide.WifiOff, 19, colors.Muted),
+			theme.Icon(lucide.WifiOff, 19, colors.Muted),
 			Label(func() string {
 				if app.ActiveHostNeedsPairing() {
 					return locales.PhonePairNeeded(cx, HostName(app))

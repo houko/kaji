@@ -3,7 +3,7 @@ package studio
 import (
 	"math"
 
-	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 )
 
 func (b *fittings) atrium() {

@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // Badge is a row's status, which its avatar shows once and nothing repeats in words.
@@ -40,13 +41,13 @@ func (a Avatar) Render(cx *core.Scope) core.Node {
 	var mark core.Node
 	if a.Logo != nil {
 		face.CornerRadius = size / 4
-		mark = ui.IconOf(a.Logo, size*21/40, colors.Text)
+		mark = theme.IconOf(a.Logo, size*21/40, colors.Text)
 	} else {
 		letter := Label(func() string { return Initial(a.Name()) }, core.Style{FontSize: size * 2 / 5, FontWeight: ui.Semibold}, colors.Muted, 1)
 		letter.NoFontScaling = true
 		mark = letter
 	}
-	return core.View{Style: face, StyleFunc: ui.Filled(colors.Raised), AccessibilityElementsHidden: func() bool { return true }, Children: []core.Node{
+	return core.View{Style: face, StyleFunc: theme.Filled(colors.Raised), AccessibilityElementsHidden: func() bool { return true }, Children: []core.Node{
 		mark,
 		core.Show{When: func() bool { return a.Badge != nil && a.Badge() != NoBadge }, Then: func(cx *core.Scope) core.Node { return badge(cx, a.Badge) }},
 	}}
@@ -56,7 +57,7 @@ func (a Avatar) Render(cx *core.Scope) core.Node {
 func badge(cx *core.Scope, of func() Badge) core.Node {
 	colors := ColorsOf(cx)
 	return core.View{
-		Style: core.Style{Position: core.Absolute, Right: core.Pt(-6), Bottom: core.Pt(-6), Width: core.Pt(20), Height: core.Pt(20), CornerRadius: 10, Padding: core.All(2)}, StyleFunc: ui.Filled(colors.Background),
+		Style: core.Style{Position: core.Absolute, Right: core.Pt(-6), Bottom: core.Pt(-6), Width: core.Pt(20), Height: core.Pt(20), CornerRadius: 10, Padding: core.All(2)}, StyleFunc: theme.Filled(colors.Background),
 		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), CornerRadius: 8, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: func() core.Style {
 			switch of() {
 			case Approve, Question:
@@ -79,9 +80,9 @@ func badge(cx *core.Scope, of func() Badge) core.Node {
 			case Question:
 				return mark("?")
 			case Failed:
-				return ui.Icon(lucide.X, 11, colors.Background)
+				return theme.Icon(lucide.X, 11, colors.Background)
 			case Done:
-				return ui.Icon(lucide.Check, 11, colors.Background)
+				return theme.Icon(lucide.Check, 11, colors.Background)
 			case Working:
 				return ui.Spinner{Size: 14, LineWidth: 2, Tint: colors.Up}
 			}
@@ -188,7 +189,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 	}, OnLongPress: r.OnLongPress,
 		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 10, Left: Inset, Right: Inset, Bottom: 11}},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Top: 1}}, Children: []core.Node{r.Avatar}},
@@ -220,13 +221,13 @@ func (r Row) Render(cx *core.Scope) core.Node {
 
 func pressed(cx *core.Scope) func() core.Style {
 	return func() core.Style {
-		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, 2)}
+		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(2)}
 	}
 }
 
 // Hairline separates rows from the text edge on. In a Section it hides after the last row.
 func Hairline(cx *core.Scope, inset core.Points) core.Node {
-	return core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset}, FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(ColorsOf(cx).Line)}
+	return core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset}, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(ColorsOf(cx).Line)}
 }
 
 // Lined is row and the hairline under it.
@@ -235,7 +236,7 @@ func Lined(cx *core.Scope, row core.Node) core.Node { return core.Group{row, Hai
 // SectionHeader names the rows under it, with their count when count is set.
 func SectionHeader(cx *core.Scope, label func() string, count func() string) core.Node {
 	colors := ColorsOf(cx)
-	kids := []core.Node{core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Faint)}}
+	kids := []core.Node{core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(colors.Faint)}}
 	if count != nil {
 		kids = append(kids, Label(count, TypeMeta, colors.Faint, 1))
 	}
@@ -281,7 +282,7 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 	case r.Leading != nil:
 		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(23), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{r.Leading}})
 	case r.Icon != nil:
-		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(23), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{ui.IconOf(r.Icon, 21, tone(colors.Muted))}})
+		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(23), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(r.Icon, 21, tone(colors.Muted))}})
 	}
 	kids = append(kids, Label(r.Text, TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), tone(colors.Text), 1))
 	if r.Value != nil {
@@ -292,15 +293,15 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 		kids = append(kids, Label(r.Value, style.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(55)}), colors.Faint, 1))
 	}
 	if r.Checked != nil {
-		kids = append(kids, core.Show{When: r.Checked, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, colors.AccentText) }})
+		kids = append(kids, core.Show{When: r.Checked, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }})
 	}
 	if r.Push {
-		kids = append(kids, ui.Icon(lucide.ChevronRight, 18, colors.Border))
+		kids = append(kids, theme.Icon(lucide.ChevronRight, 18, colors.Border))
 	}
 	return base.Button{TestID: r.TestID, LabelFunc: r.Text, Selected: r.Checked, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48), Padding: core.Symmetric(6, Inset)},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: kids}
 }

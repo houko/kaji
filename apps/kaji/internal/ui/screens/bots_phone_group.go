@@ -169,8 +169,8 @@ func botGroupPhoneMessage(cx *core.Scope, app *state.AppState, g botGroupPage, i
 	if owner {
 		return core.View{TestID: id, Style: core.Style{Padding: core.Edges{Left: 4, Right: phone.Inset}, Gap: 2, AlignItems: core.AlignEnd}, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Left: 44}}, Children: []core.Node{quoted}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Width: core.Pct(100)}, Children: []core.Node{menu, core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(8, 12), CornerRadius: 12}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{
-				core.Text{ContentFunc: func() string { return item().Content }, Style: phone.TypeBody, StyleFunc: ui.Colored(colors.Text), Selectable: core.SelectableOn},
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Width: core.Pct(100)}, Children: []core.Node{menu, core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(8, 12), CornerRadius: 12}, StyleFunc: theme.Filled(colors.Raised), Children: []core.Node{
+				core.Text{ContentFunc: func() string { return item().Content }, Style: phone.TypeBody, StyleFunc: theme.Colored(colors.Text), Selectable: core.SelectableOn},
 			}}}},
 		}}
 	}
@@ -283,7 +283,7 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g botGroupPage) core
 			return core.View{TestID: "bot-group-reply-banner", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: phone.Inset, Right: 4}, Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 				return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 			}, Children: []core.Node{
-				ui.Icon(lucide.Reply, 18, colors.Muted),
+				theme.Icon(lucide.Reply, 18, colors.Muted),
 				phone.Label(func() string {
 					to := g.replyTo.Get()
 					if to == nil {

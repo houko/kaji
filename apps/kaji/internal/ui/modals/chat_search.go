@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -150,13 +151,13 @@ func chatSearchHints(cx *core.Scope, app *state.AppState) core.Node {
 						TestID: "chat-search-warning-" + w.Token,
 						Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							ui.Icon(lucide.TriangleAlert, 12, colors.Warn),
+							theme.Icon(lucide.TriangleAlert, 12, colors.Warn),
 							core.Text{
 								Content:    chatSearchWarning(cx, w),
 								LiveRegion: core.LiveRegionPolite,
 								MaxLines:   2,
 								Style:      ui.TypeCaption,
-								StyleFunc:  ui.Colored(colors.Muted),
+								StyleFunc:  theme.Colored(colors.Muted),
 							},
 						},
 					}

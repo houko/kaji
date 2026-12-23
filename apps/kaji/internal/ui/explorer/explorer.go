@@ -431,7 +431,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								return locales.ExplorerPorts(cx)
 							}
 							return locales.ExplorerFiles(cx)
-						}, MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontWeight: ui.Medium, FontSize: 12.5, Padding: core.Edges{Left: 4}}, StyleFunc: ui.Colored(colors.Text)}
+						}, MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontWeight: ui.Medium, FontSize: 12.5, Padding: core.Edges{Left: 4}}, StyleFunc: theme.Colored(colors.Text)}
 					}, Else: func(cx *core.Scope) core.Node {
 						return core.Scroll{
 							Horizontal: true,
@@ -643,7 +643,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 														return core.View{
 															TestID:   "explorer-no-matches",
 															Style:    core.Style{Padding: core.All(12), AlignItems: core.AlignCenter},
-															Children: []core.Node{ui.Textf(func() string { return locales.ExplorerNoMatches(cx) }, 12, ui.Regular, colors.Muted)},
+															Children: []core.Node{theme.Textf(func() string { return locales.ExplorerNoMatches(cx) }, 12, ui.Regular, colors.Muted)},
 														}
 													},
 													Else: func(cx *core.Scope) core.Node {
@@ -676,7 +676,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																		return core.Style{Color: colors.Muted()}
 																	},
 																	Children: []core.Node{
-																		ui.Icon(icon, 14, ui.Inherited),
+																		theme.Icon(icon, 14, theme.Inherited),
 																		core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.NoShrink}},
 																		core.Text{
 																			Content:   parentDir(e.Path),
@@ -706,7 +706,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(2, 4)},
 												Children: []core.Node{
-													ui.Textf(func() string { return fmt.Sprintf("%s (%d)", locales.ExplorerPorts(cx), len(app.ListeningPorts.Get())) }, 11.5, ui.Medium, colors.Muted),
+													theme.Textf(func() string { return fmt.Sprintf("%s (%d)", locales.ExplorerPorts(cx), len(app.ListeningPorts.Get())) }, 11.5, ui.Medium, colors.Muted),
 													motion.IconButton{
 														TestID:    "btn-explorer-ports-refresh",
 														Icon:      lucide.RefreshCw,
@@ -721,7 +721,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												Then: func(cx *core.Scope) core.Node {
 													return core.View{
 														Style:    core.Style{Padding: core.All(12), AlignItems: core.AlignCenter},
-														Children: []core.Node{ui.Textf(func() string { return locales.ExplorerPortsEmpty(cx) }, 11.5, ui.Regular, colors.Muted)},
+														Children: []core.Node{theme.Textf(func() string { return locales.ExplorerPortsEmpty(cx) }, 11.5, ui.Regular, colors.Muted)},
 													}
 												},
 												Else: func(cx *core.Scope) core.Node {
@@ -979,15 +979,15 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 								Then: func(cx *core.Scope) core.Node {
 									return motion.Reveal{
 										When: isOpen,
-										Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronDown, 12, ui.Inherited) },
-										Else: func(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronRight, 12, ui.Inherited) },
+										Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 12, theme.Inherited) },
+										Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 12, theme.Inherited) },
 									}
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.View{Style: core.Style{Width: core.Pt(12), FlexShrink: core.NoShrink}}
 								},
 							},
-							ui.Icon(icon, 14, ui.Inherited),
+							theme.Icon(icon, 14, theme.Inherited),
 							core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), Margin: core.Edges{Left: 3}}},
 						},
 					},
@@ -1171,8 +1171,8 @@ func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.No
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					ui.Icon(lucide.GitCompare, 13, colors.Muted),
-					ui.Textf(func() string { return locales.ExplorerChanges(cx) }, 12, ui.Medium, colors.Text),
+					theme.Icon(lucide.GitCompare, 13, colors.Muted),
+					theme.Textf(func() string { return locales.ExplorerChanges(cx) }, 12, ui.Medium, colors.Text),
 					core.Text{
 						ContentFunc: func() string { a, _ := counts(); return fmt.Sprintf("+%d", a) },
 						Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono},
@@ -1183,7 +1183,7 @@ func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.No
 						Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1},
 						StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
 					},
-					ui.Icon(lucide.ChevronRight, 13, colors.Muted),
+					theme.Icon(lucide.ChevronRight, 13, colors.Muted),
 				},
 			}
 		},

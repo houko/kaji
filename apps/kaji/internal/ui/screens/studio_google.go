@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -424,8 +425,8 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 		white := func() core.Color { return core.RGB(0xfff9ee) }
 		gold := func() core.Color { return core.RGB(0xffdc89) }
 		muted := func() core.Color { return core.RGB(0xc1d3e8) }
-		label := func(t string) core.Node { return ui.Text(t, 13, ui.Regular, muted) }
-		heading := func(t string) core.Node { return ui.Text(t, 15, ui.Semibold, white) }
+		label := func(t string) core.Node { return theme.Text(t, 13, ui.Regular, muted) }
+		heading := func(t string) core.Node { return theme.Text(t, 15, ui.Semibold, white) }
 		stack := func(nodes ...core.Node) core.Node { return core.View{Style: core.Style{Gap: 13}, Children: nodes} }
 		row := func(nodes ...core.Node) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: nodes}
@@ -451,7 +452,7 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 		}
 		var nodes []core.Node
 		if status != "" {
-			nodes = append(nodes, ui.Text(status, 14, ui.Semibold, gold))
+			nodes = append(nodes, theme.Text(status, 14, ui.Semibold, gold))
 		}
 		add := func(parts ...core.Node) { nodes = append(nodes, parts...) }
 		if email == "" {
@@ -492,7 +493,7 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 			}
 			add(button("disconnect", locales.GoogleWorkDisconnect(cx), lucide.LogOut, func() { forget = true; redraw() }), button("grants", locales.GoogleWorkRevoke(cx), lucide.ExternalLink, func() { cx.OpenURL("https://myaccount.google.com/connections", nil) }))
 		} else if review {
-			add(heading(draft.To), heading(draft.Subject), ui.Text(draft.Body, 14, ui.Regular, white), row(button("cancel", locales.ActionCancel(cx), lucide.X, cancel), button("send", locales.GoogleWorkSend(cx), lucide.Send, send)))
+			add(heading(draft.To), heading(draft.Subject), theme.Text(draft.Body, 14, ui.Regular, white), row(button("cancel", locales.ActionCancel(cx), lucide.X, cancel), button("send", locales.GoogleWorkSend(cx), lucide.Send, send)))
 		} else if creating {
 			add(heading(string(product)))
 			submit := locales.ActionCreate(cx)

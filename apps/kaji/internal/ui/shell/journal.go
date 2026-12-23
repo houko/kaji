@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -232,7 +233,7 @@ func (j *journey) ribbon(cx *core.Scope) core.Node {
 			j.speaking.Set(0)
 		}, Children: []core.Node{
 			core.Show{When: func() bool { return j.bannerHeight() >= 110 || j.guideWidth() > 0 }, Then: func(*core.Scope) core.Node {
-				return core.View{Style: core.Style{Background: veil, CornerRadius: 13, Padding: core.Symmetric(4, 10), Margin: core.Edges{Bottom: 6}, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{ui.Icon(lucide.MessageCircle, 14, amber), line(func() string { return locales.CampusTalk(cx) }, ivory(), 12)}}
+				return core.View{Style: core.Style{Background: veil, CornerRadius: 13, Padding: core.Symmetric(4, 10), Margin: core.Edges{Bottom: 6}, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{theme.Icon(lucide.MessageCircle, 14, amber), line(func() string { return locales.CampusTalk(cx) }, ivory(), 12)}}
 			}},
 		}},
 		core.View{Style: core.Style{AlignItems: core.AlignEnd, Gap: 8, Width: core.Pct(34)}, StyleFunc: func() core.Style {
@@ -260,9 +261,9 @@ func (j *journey) companion(cx *core.Scope) core.Node {
 			StyleFunc: func() core.Style { return core.Style{Width: core.Pt(j.guideWidth())} },
 			OnPress:   func(core.PressEvent) { j.here.Set(d().nav); j.stamp(d().room); j.setJournal(false); j.speaking.Set(0) },
 			Children: []core.Node{core.View{Style: core.Style{Gap: 7, Background: veil, Padding: core.All(14), CornerRadius: 16, Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: amber()}}, Children: []core.Node{
-				ui.Textf(func() string { return "◆   " + d().guide }, 17, ui.Semibold, amber),
-				ui.Textf(func() string { return d().prompt(cx) }, 14, ui.Medium, ivory),
-				ui.Textf(func() string { return "›   " + locales.CampusTalk(cx) }, 14, ui.Medium, mint),
+				theme.Textf(func() string { return "◆   " + d().guide }, 17, ui.Semibold, amber),
+				theme.Textf(func() string { return d().prompt(cx) }, 14, ui.Medium, ivory),
+				theme.Textf(func() string { return "›   " + locales.CampusTalk(cx) }, 14, ui.Medium, mint),
 			}}},
 		}
 	}}

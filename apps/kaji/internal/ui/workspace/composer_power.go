@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -42,7 +43,7 @@ func sentQuoteChip(cx *core.Scope, att protocol.AgentAttachment) core.Node {
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 9), CornerRadius: 6, BorderWidth: 1},
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} },
 		Children: []core.Node{
-			ui.Icon(contextAttachmentIcon(att), 12, colors.Muted),
+			theme.Icon(contextAttachmentIcon(att), 12, colors.Muted),
 			core.Text{Content: state.ContextAttachmentLabel(att), MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(320)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		},
 	}
@@ -63,7 +64,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 		Align:        core.AlignEnd,
 		Face: motion.MenuFace{
 			Style:    core.Style{Direction: core.Row, Height: core.Pt(26), MinWidth: core.Pt(22), Padding: core.Symmetric(0, 4), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-			Children: []core.Node{ui.Icon(lucide.ChevronDown, 14, colors.Muted)},
+			Children: []core.Node{theme.Icon(lucide.ChevronDown, 14, colors.Muted)},
 		},
 		MaxHeight: 420,
 		Children: []core.Node{

@@ -12,6 +12,7 @@ import (
 	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -140,8 +141,8 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 				TestID: "diff-file-notice",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(8, 12), FlexShrink: core.NoShrink},
 				Children: []core.Node{
-					ui.Icon(lucide.FileText, 14, colors.Muted),
-					ui.Textf(func() string {
+					theme.Icon(lucide.FileText, 14, colors.Muted),
+					theme.Textf(func() string {
 						f := file()
 						switch {
 						case f != nil && f.Binary:

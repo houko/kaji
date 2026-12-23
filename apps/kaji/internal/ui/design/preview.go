@@ -7,6 +7,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/design"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -115,7 +116,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 								}
 							}}
 					}, Else: func(cx *core.Scope) core.Node {
-						return ui.Textf(func() string { return locales.EditorWebPreviewUnavailable(cx) }, 12, ui.Regular, colors.Muted)
+						return theme.Textf(func() string { return locales.EditorWebPreviewUnavailable(cx) }, 12, ui.Regular, colors.Muted)
 					}},
 				}}
 			}},
@@ -126,7 +127,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 				core.Show{When: func() bool { return d.Element.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.View{TestID: "design-selection", Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(2, 12), AlignItems: core.AlignCenter},
 						Children: []core.Node{
-							ui.Icon(lucide.MousePointerClick, 14, colors.Muted),
+							theme.Icon(lucide.MousePointerClick, 14, colors.Muted),
 							core.Text{ContentFunc: d.Element.Get, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}},
 							motion.IconButton{Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.DesignClear(cx) }, OnPress: func() { d.Element.Set("") }},
 						}}
