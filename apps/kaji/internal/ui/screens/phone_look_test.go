@@ -88,6 +88,53 @@ func TestComposeWaitsForTheDefaultAgent(t *testing.T) {
 	}
 }
 
+// What was typed before the host has named its projects, its providers or its staff stays on the page as they come.
+func TestComposeKeepsWhatWasTypedBeforeTheHostAnswered(t *testing.T) {
+	text := func(r *phoneHostRig, want string) {
+		t := r.host.t
+		t.Helper()
+		r.Settle()
+		if got := r.Find("id:home-dispatch-input").Text; got != want {
+			t.Fatalf("the page reads %q, want %q", got, want)
+		}
+	}
+	t.Run("projects", func(t *testing.T) {
+		r := startPhoneHost(t, nil, nil, PhoneCompose)
+		projects := r.s.Projects.Get()
+		if len(projects) == 0 {
+			t.Fatal("the host has no project")
+		}
+		r.s.Projects.Set(nil)
+		r.s.Shell.OpenCompose(state.ComposeTarget{Provider: "codex"})
+		r.Settle()
+		r.Type("id:home-dispatch-input", "Pl")
+		r.s.Projects.Set(projects)
+		text(r, "Pl")
+		r.Type("id:home-dispatch-input", "an")
+		text(r, "Plan")
+		if r.s.Home.HasUnassigned() {
+			t.Fatal("the text is offered a second time")
+		}
+	})
+	t.Run("staff", func(t *testing.T) {
+		r := startPhoneHost(t, nil, nil, PhoneCompose)
+		r.s.Home.SetDraft("For an agent")
+		r.s.Shell.OpenCompose(state.ComposeTarget{Staff: "ken"})
+		r.Settle()
+		r.s.Shell.Studio.GetUntracked().Staff.Set([]protocol.StudioEmployee{{ID: "ken", Name: "Ken", Room: "engineering"}})
+		text(r, "")
+		r.s.Shell.ComposeOpen.Set(false)
+		r.s.Shell.Studio.GetUntracked().Staff.Set(nil)
+		r.s.Home.SetDraft("")
+		r.Settle()
+		r.s.Shell.OpenCompose(state.ComposeTarget{Staff: "ken"})
+		r.Settle()
+		r.Type("id:home-dispatch-input", "Plan")
+		r.s.Shell.Studio.GetUntracked().Staff.Set([]protocol.StudioEmployee{{ID: "ken", Name: "Ken", Room: "engineering"}})
+		text(r, "Plan")
+	})
+}
+
 // inside fails unless id holds a finger within the screen's side margins.
 func (r *phoneHostRig) inside(what, id string, width float32) {
 	r.host.t.Helper()

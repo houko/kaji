@@ -57,6 +57,8 @@ type workCompose struct {
 	all   *core.Signal[string]
 	// filled is the verification command the page put in itself, from the project's last mission.
 	filled string
+	// found is the agents' draft as the page came upon it, which nobody has typed into since.
+	found string
 
 	finding, projects, branches, checking, options *core.Signal[bool]
 	text                                           *core.Ref
@@ -109,6 +111,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 		cx.Untrack(func() {
 			if open {
 				w.lined.Set(nil)
+				w.found = h.Draft()
 				w.begin(cx, target)
 				return
 			}
@@ -130,10 +133,31 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 		h.Config.Get()
 		cx.Untrack(func() {
 			if w.to.Get().Key == "" {
+				typed := h.Draft()
 				w.begin(cx, sh.ComposeTo.Get())
+				// What was typed for nobody yet goes to who is chosen now. What waited here for an agent stays.
+				if to := w.to.Get(); typed != w.found && to.Key != "" && to.Provider == "" {
+					waiting := w.read(to)
+					w.write(to, typed)
+					w.write(workTo{}, waiting)
+				}
 			} else {
 				w.line()
 			}
+		})
+	})
+	// Home keeps a draft per project. One typed before the host has named its projects comes along to the first that shows.
+	placed := core.Untracked(cx, h.Project) != nil
+	cx.Effect(func() {
+		on := h.Project() != nil
+		cx.Untrack(func() {
+			if on && !placed && sh.ComposeOpen.Get() {
+				if !h.HasUnassigned() {
+					w.found = h.Draft()
+				}
+				h.CarryUnassigned()
+			}
+			placed = on
 		})
 	})
 	// The agent starts with Home's settings, so its provider is always the ringed one: a provider picked in the options takes the ring along, and new defaults of the host give way to it.
