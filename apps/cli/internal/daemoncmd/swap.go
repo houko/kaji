@@ -27,11 +27,13 @@ type SwapOptions struct {
 	SkipProbe bool
 	Force     bool
 	Timeout   time.Duration
+	// Bundled marks Binary as the desktop app's own CLI: the home's selection is cleared instead of pointing at it.
+	Bundled bool
 }
 
 // SwapResult summarizes the outcome of SwapDaemon.
 type SwapResult struct {
-	Action          string `json:"action"` // "swapped" | "started"
+	Action          string `json:"action"` // "swapped" | "started" | "already_running"
 	PreviousPID     int    `json:"previousPid,omitempty"`
 	PreviousVersion string `json:"previousVersion,omitempty"`
 	PID             int    `json:"pid"`
@@ -43,22 +45,41 @@ type SwapResult struct {
 	LogPath         string `json:"logPath,omitempty"`
 }
 
-func newDaemonSwapCmd() *cobra.Command {
-	var force bool
+func newDaemonSwapCmd(bundledCLI func(home string) (string, error)) *cobra.Command {
+	var force, bundled bool
 	var timeoutSec int
 	cmd := &cobra.Command{
-		Use:   "swap <binary>",
+		Use:   "swap <binary> | --bundled",
 		Short: "Hot-swap the running local daemon to another kaji-cli binary without restarting the UI",
-		Args:  cobra.ExactArgs(1),
+		Long:  "Hot-swap the running local daemon to another kaji-cli binary without restarting the UI. The binary stays selected for this home until the desktop app brings a newer one. --bundled goes back to the CLI of the running desktop app and clears the selection; choose the app with --app and --channel.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if bundled == (len(args) > 0) || len(args) > 1 {
+				return errors.New("supply either one binary or --bundled")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmdutil.FlagHost != "" {
 				return errors.New("daemon swap only operates on a local daemon (omit --host)")
+			}
+			var binary string
+			if bundled {
+				home, err := config.ResolveHomeDir(cmdutil.FlagHome)
+				if err != nil {
+					return err
+				}
+				if binary, err = bundledCLI(home); err != nil {
+					return err
+				}
+			} else {
+				binary = args[0]
 			}
 			ctx, cancel := cmdutil.SignalContext()
 			defer cancel()
 			res, err := SwapDaemon(ctx, SwapOptions{
 				Home:    cmdutil.FlagHome,
-				Binary:  args[0],
+				Binary:  binary,
+				Bundled: bundled,
 				Force:   force,
 				Timeout: time.Duration(timeoutSec) * time.Second,
 			})
@@ -68,6 +89,8 @@ func newDaemonSwapCmd() *cobra.Command {
 			cmdutil.PrintOutput(res, func() {
 				if res.Action == "swapped" {
 					fmt.Printf("Swapped daemon on %s: PID %d (%s) -> PID %d (%s)\nBinary: %s\n", res.Listen, res.PreviousPID, res.PreviousVersion, res.PID, res.Version, res.Binary)
+				} else if res.Action == "already_running" {
+					fmt.Printf("Already running on %s: PID %d (%s)\nBinary: %s\n", res.Listen, res.PID, res.Version, res.Binary)
 				} else {
 					fmt.Printf("Started daemon on %s: PID %d (%s)\nBinary: %s\n", res.Listen, res.PID, res.Version, res.Binary)
 				}
@@ -75,6 +98,7 @@ func newDaemonSwapCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&bundled, "bundled", false, "Return to the CLI bundled with the running desktop app (macOS)")
 	cmd.Flags().BoolVar(&force, "force", false, "Skip the idle check and swap immediately even if tasks are running")
 	cmd.Flags().IntVar(&timeoutSec, "timeout", int(control.DefaultStartTimeout/time.Second), "Readiness deadline in seconds")
 	return cmd
@@ -162,7 +186,7 @@ func UpgradeDaemonFromRepo(ctx context.Context, home, repoDir, ref string, force
 	})
 }
 
-// SwapDaemon validates/probes opts.Binary, freezes the running daemon (unless Force), persists selected.json,
+// SwapDaemon validates/probes opts.Binary, freezes the running daemon (unless Force), persists selected.json (or clears it for a bundled binary),
 // stops the old daemon keeping PTY terminals alive, starts the new binary on the same listen address, and rolls back on failure.
 func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 	home, err := config.ResolveHomeDir(opts.Home)
@@ -217,6 +241,13 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 		return SwapResult{LogPath: logPath}, err
 	}
 
+	if opts.Bundled && running && inst.Healthy && inst.BuildSHA256 == sum {
+		if err := devrelease.SaveDaemonSelection(home, devrelease.DaemonSelection{}); err != nil {
+			return SwapResult{LogPath: logPath}, fmt.Errorf("clear daemon selection: %w", err)
+		}
+		return SwapResult{Action: "already_running", PID: inst.PID, Version: inst.Version, Listen: inst.ListenAddr, Binary: bin, LogPath: logPath}, nil
+	}
+
 	var args []string
 	if running {
 		if inst.ListenAddr != "" {
@@ -262,7 +293,12 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 		}
 	}
 
-	if _, err := devrelease.SelectDaemon(home, target); err != nil {
+	if opts.Bundled {
+		err = devrelease.SaveDaemonSelection(home, devrelease.DaemonSelection{})
+	} else {
+		_, err = devrelease.SelectDaemon(home, target)
+	}
+	if err != nil {
 		if liveClient != nil && !opts.Force {
 			_ = devrelease.ReleaseGate(liveClient)
 		}

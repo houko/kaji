@@ -56,7 +56,7 @@ func (s *AppState) WatchBackendReleases(cx *core.Scope) {
 		go func() {
 			defer cancel()
 			sel, err := devrelease.LoadDaemonSelection(s.opts.LocalHomeDir)
-			if err != nil || !backendrelease.CanUpdate(sel.Current) {
+			if err != nil || !backendrelease.CanUpdate(sel.Current, core.App().Version) {
 				return
 			}
 			release, err := backendrelease.Check(ctx, s.opts.BackendKey, version)
@@ -111,7 +111,7 @@ func (s *AppState) stageBackend(ctx context.Context, ld *localdaemon.Handle, up 
 		if err != nil {
 			return localdaemon.ReplaceResult{}, err
 		}
-		if !backendrelease.CanUpdate(previous.Current) || os.Getenv("KAJI_CLI_PATH") != "" {
+		if !backendrelease.CanUpdate(previous.Current, core.App().Version) || os.Getenv("KAJI_CLI_PATH") != "" {
 			return localdaemon.ReplaceResult{}, errors.New("local backend selection changed")
 		}
 		bin, version, err := devrelease.VerifyDaemonTarget(home, target)

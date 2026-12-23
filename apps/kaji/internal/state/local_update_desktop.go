@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 )
 
@@ -36,9 +37,25 @@ type LocalUpdate struct {
 	View           *core.Signal[LocalUpdateView]
 	Selected       localbuild.Selection
 	DaemonSelected devrelease.DaemonSelection
+	appVersion     string
 	manager        localbuild.Manager
 	cancel         context.CancelFunc
 	generation     int
+}
+
+// DaemonPinned reports whether a selected backend runs instead of the bundled one.
+func (u *LocalUpdate) DaemonPinned() bool { return u.selectable(u.DaemonSelected.Current) }
+
+// PreviousDaemon is the backend that restoring returns to; it is empty when that is the bundled one.
+func (u *LocalUpdate) PreviousDaemon() devrelease.DaemonTarget {
+	if prev := u.DaemonSelected.Previous; u.selectable(prev) {
+		return prev
+	}
+	return devrelease.DaemonTarget{}
+}
+
+func (u *LocalUpdate) selectable(t devrelease.DaemonTarget) bool {
+	return (t.ID != "" || t.Binary != "") && !backendrelease.Superseded(t, u.appVersion)
 }
 
 func (s *AppState) LocalRevision() string { return s.opts.LocalRevision }
@@ -59,7 +76,7 @@ func (s *AppState) initLocalUpdate(cx *core.Scope) {
 	} else if derr != nil {
 		v.Error = derr.Error()
 	}
-	u := &LocalUpdate{View: core.NewSignal(cx, v), Selected: sel, DaemonSelected: dsel, manager: m}
+	u := &LocalUpdate{View: core.NewSignal(cx, v), Selected: sel, DaemonSelected: dsel, appVersion: core.App().Version, manager: m}
 	s.LocalUpdate = u
 	cx.Cleanup(u.stop)
 }
@@ -157,7 +174,7 @@ func (s *AppState) ApplyLocalDaemon() {
 		return
 	}
 	serverID := s.ServerInfo.GetUntracked().ServerID
-	prevSel := u.DaemonSelected
+	prevSel, restore := u.DaemonSelected, u.PreviousDaemon()
 	u.stop()
 	token := u.generation
 	valid := func() bool {
@@ -183,9 +200,9 @@ func (s *AppState) ApplyLocalDaemon() {
 			var dt devrelease.DaemonTarget
 			var err error
 			if v.Rollback {
-				if prevSel.Previous.ID != "" || prevSel.Previous.Binary != "" {
-					bin, ver, err = devrelease.VerifyDaemonTarget(s.opts.LocalHomeDir, prevSel.Previous)
-					nextSel = devrelease.DaemonSelection{Current: prevSel.Previous}
+				if restore != (devrelease.DaemonTarget{}) {
+					bin, ver, err = devrelease.VerifyDaemonTarget(s.opts.LocalHomeDir, restore)
+					nextSel = devrelease.DaemonSelection{Current: restore}
 				} else {
 					bin = localdaemon.BundledCLI()
 					ver = core.App().Version

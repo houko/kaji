@@ -139,7 +139,7 @@ func StartManaged(homeDir, listenAddr string, timeout time.Duration) (*Handle, e
 
 // ActiveCLI resolves the kaji-cli binary to run for home:
 // 1. $KAJI_CLI_PATH (when set)
-// 2. verified <home>/daemon-builds/selected.json matching protocol.ProtocolVersion
+// 2. verified <home>/daemon-builds/selected.json matching protocol.ProtocolVersion, unless the bundled CLI supersedes it (backendrelease.Superseded)
 // 3. sibling BundledCLI() beside the desktop executable.
 func ActiveCLI(home string) string {
 	if p := strings.TrimSpace(os.Getenv("KAJI_CLI_PATH")); p != "" {
@@ -164,14 +164,13 @@ func ActiveVersion(home string) string {
 	return version
 }
 
-// A downloaded companion only bridges the gap until the desktop installer catches up. Explicit CLI and local build selections stay pinned.
 func selectedCLI(home, version, bundled string) (path, cliVersion string) {
 	sel, err := devrelease.LoadDaemonSelection(home)
 	if err != nil {
 		return bundled, version
 	}
 	t := sel.Current
-	if bundled != "" && t.Repo == backendrelease.Repository && (version == t.Version || backendrelease.Newer(version, t.Version)) {
+	if bundled != "" && backendrelease.Superseded(t, version) {
 		return bundled, version
 	}
 	if path, v, err := devrelease.VerifyDaemonTarget(home, t); err == nil {

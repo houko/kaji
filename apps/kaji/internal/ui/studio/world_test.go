@@ -497,3 +497,37 @@ func TestHeadquartersExit(t *testing.T) {
 		t.Fatalf("missed exit at %v, want %v", w.player, officeExit())
 	}
 }
+
+func TestScenePace(t *testing.T) {
+	const dt = float32(1) / liveRate
+	f := Floor{Office: true, Room: "lobby"}
+	w := &world{office: true, keys: input.NewActions(), pending: -1}
+	w.enter("lobby")
+	w.target = w.player
+	run := func(n int) (rate int) {
+		for range n {
+			w.step(dt, f, func(int) {})
+			rate = w.pace(dt, f)
+		}
+		return rate
+	}
+	if got := run(600); got != restRate {
+		t.Fatalf("an office at rest runs at %d, want %d", got, restRate)
+	}
+	w.turn(.02)
+	if got := run(1); got != liveRate {
+		t.Fatalf("a turning camera runs at %d, want %d", got, liveRate)
+	}
+	if got := run(600); got != restRate {
+		t.Fatalf("the camera stopped and the office runs at %d, want %d", got, restRate)
+	}
+	w.advanceJump(dt, true)
+	if got := run(3); got != liveRate {
+		t.Fatalf("a jump runs at %d, want %d", got, liveRate)
+	}
+	run(600)
+	f.Lift = 1
+	if got := w.pace(dt, f); got != liveRate {
+		t.Fatalf("a lift ride runs at %d, want %d", got, liveRate)
+	}
+}

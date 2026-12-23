@@ -1,0 +1,226 @@
+package studio
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+// SeatLabels are the localized names of the seat states. The screen fills them because the scene has no locale.
+type SeatLabels struct {
+	Idle, Working, Thinking, Attention, Error, Celebrating string
+}
+
+func (l SeatLabels) of(status string) string {
+	switch status {
+	case SeatWorking:
+		return l.Working
+	case SeatThinking:
+		return l.Thinking
+	case SeatAttention:
+		return l.Attention
+	case SeatError:
+		return l.Error
+	case SeatCelebrating:
+		return l.Celebrating
+	}
+	return l.Idle
+}
+
+// personHit is the area of the canvas where a click selects one person, from just above the head to the feet.
+type personHit struct {
+	room, title, name, status string
+	seat                      int
+	head                      vec
+	depth                     float32
+	x0, y0, x1, y1            float32
+}
+
+func (p *personHit) id() string { return fmt.Sprintf("studio-person-%s-%d", p.room, p.seat) }
+
+func (p *personHit) holds(x, y float32) bool { return x > p.x0 && x < p.x1 && y >= p.y0 && y <= p.y1 }
+
+// people are the click areas of everyone on the floor in front of the camera, including those off screen.
+func (w *world) people(cam *scene3d.Camera, width, height float32, f Floor) []personHit {
+	out := w.personScratch[:0]
+	for _, c := range f.Crews {
+		r, ok := w.storey().room(c.Room)
+		if !ok {
+			continue
+		}
+		if c.Room == f.Room {
+			c.Names = f.Names
+		}
+		f.vacateHidden(&c)
+		for _, p := range w.livePeople(r, c, c.Names) {
+			if f.FirstPerson && p.pos.Sub(w.player).Len() > 6 {
+				continue
+			}
+			foot, depth, ok := cam.WorldToScreen(p.pos, width, height)
+			if !ok {
+				continue
+			}
+			top := p.pos.Add(vec{Y: tagHeight(p.standing)})
+			head, _, visible := cam.WorldToScreen(top, width, height)
+			if !visible {
+				continue
+			}
+			reach := max(12, (foot.Y-head.Y)*.38)
+			if f.ControlRoom {
+				reach = max(16, reach)
+			}
+			out = append(out, personHit{room: c.Room, title: c.Title, name: p.name, status: c.resolvedSeatStatus(p.seat), seat: p.seat, head: top, depth: depth,
+				x0: head.X - reach, y0: head.Y - 15, x1: head.X + reach, y1: foot.Y + 5})
+		}
+	}
+	w.personScratch = out
+	return out
+}
+
+// personAt is the index of the person a click at (x, y) selects, the nearest to the camera, or -1.
+func personAt(people []personHit, x, y float32) int {
+	best := -1
+	for i := range people {
+		if people[i].holds(x, y) && (best < 0 || people[i].depth < people[best].depth) {
+			best = i
+		}
+	}
+	return best
+}
+
+// signAt is the topmost sign or name tag drawn at (x, y).
+func (w *world) signAt(x, y float32) (signHit, bool) {
+	for i := len(w.signs) - 1; i >= 0; i-- {
+		if s := w.signs[i]; x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
+			return s, true
+		}
+	}
+	return signHit{}, false
+}
+
+// overStandUp reports whether (x, y) is on the hint that ends sitting or an object view.
+func overStandUp(x, y, width float32) bool { return absf(x-width/2) < 65 && y >= 58 && y <= 100 }
+
+// peopleClickable reports whether tap can select people at all on this floor.
+func (w *world) peopleClickable(f Floor) bool {
+	return f.Office && f.Crews != nil && w.inspect != nil && !w.roofView && w.objectView == nil && f.Lift == 0 && !f.Closeup && w.closeup <= .15 && !f.Portrait && (!f.Menu || f.SceneClick)
+}
+
+// clickPoint is a point on screen where a click selects people[i], preferring the middle of what is visible of them. There is none when they are off screen or covered by a sign, someone nearer or a panel over the canvas.
+func (w *world) clickPoint(people []personHit, i int, width, height float32) (float32, float32, bool) {
+	p := &people[i]
+	x0, y0, x1, y1 := max(0, p.x0), max(0, p.y0), min(width, p.x1), min(height, p.y1)
+	if x1-x0 < 4 || y1-y0 < 4 {
+		return 0, 0, false
+	}
+	for _, v := range [...]float32{.5, .3, .7, .1, .9} {
+		for _, u := range [...]float32{.5, .2, .8} {
+			x, y := x0+(x1-x0)*u, y0+(y1-y0)*v
+			if w.sitting() && overStandUp(x, y, width) {
+				continue
+			}
+			if s, ok := w.signAt(x, y); ok {
+				// A name tag in the control room selects the same person.
+				if s.seat != p.seat || s.room != p.room {
+					continue
+				}
+			} else if personAt(people, x, y) != i {
+				continue
+			}
+			if w.uncovered == nil || w.uncovered(x, y) {
+				return x, y, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+// behindWall reports whether a full-height wall hides p in the first-person view. The other views look over the walls or fade them.
+func (w *world) behindWall(p *personHit, eye vec, f Floor) bool {
+	if !f.FirstPerson || w.built == nil {
+		return false
+	}
+	ray := math3d.Ray{Origin: eye, Dir: p.head.Sub(eye)}
+	l := w.storey()
+	for i := range l.Rooms {
+		r := &l.Rooms[i]
+		for _, wall := range r.Occluders {
+			b := r.worldRect(wall.rect)
+			if t, _, hit := ray.IntersectAABB(math3d.AABB{Min: vec{X: b.Min[0], Z: b.Min[1]}, Max: vec{X: b.Max[0], Y: wall.Height, Z: b.Max[1]}}); hit && t < 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// nodeInterval is how often, in seconds, the people's accessible elements follow the camera and the people. Replacing them on every frame would have the platform update each one 60 times a second.
+const nodeInterval = .1
+
+// nameUpdate is what the accessible elements were last built from.
+type nameUpdate struct {
+	floor         Floor
+	width, height float32
+	at            float32
+	ready         bool
+}
+
+// namePeople gives everyone a click can select an accessible button at their place on the canvas.
+func (w *world) namePeople(d *core.Drawing, width, height float32, f Floor) {
+	last := &w.named
+	changed := last.width != width || last.height != height || last.floor != f
+	if changed && w.recheck != nil {
+		w.recheck()
+	}
+	if changed || !last.ready || w.elapsed-last.at >= nodeInterval {
+		*last = nameUpdate{floor: f, width: width, height: height, at: w.elapsed, ready: true}
+		w.nodes = w.personNodes(w.nodes[:0], width, height, f)
+	}
+	for _, n := range w.nodes {
+		d.Node(n)
+	}
+}
+
+func (w *world) personNodes(nodes []core.CanvasNode, width, height float32, f Floor) []core.CanvasNode {
+	if width <= 0 || height <= 0 || !w.peopleClickable(f) {
+		return nodes
+	}
+	cam := w.camera(width / height)
+	people := w.people(cam, width, height, f)
+	for i := range people {
+		p := &people[i]
+		if _, _, ok := w.clickPoint(people, i, width, height); !ok || w.behindWall(p, cam.Pos, f) {
+			continue
+		}
+		// Whole points keep a person who only sways in their chair from changing the element.
+		round := func(v float32) core.Points { return core.Points(math.Round(float64(v))) }
+		x0, y0, x1, y1 := round(max(0, p.x0)), round(max(0, p.y0)), round(min(width, p.x1)), round(min(height, p.y1))
+		label := p.name
+		if state := f.SeatLabels.of(p.status); state != "" {
+			label += " · " + state
+		}
+		nodes = append(nodes, core.CanvasNode{ID: p.id(), Role: core.RoleButton, Label: label, ValueText: p.title,
+			Bounds: core.Bounds{Origin: core.Point{X: x0, Y: y0}, Size: core.Size{Width: x1 - x0, Height: y1 - y0}}})
+	}
+	return nodes
+}
+
+// pressPerson clicks the person an accessible element stands for, wherever they are by now.
+func (w *world) pressPerson(id string, width, height float32, f Floor) {
+	if width <= 0 || height <= 0 || !w.peopleClickable(f) {
+		return
+	}
+	people := w.people(w.camera(width/height), width, height, f)
+	for i := range people {
+		if people[i].id() != id {
+			continue
+		}
+		if x, y, ok := w.clickPoint(people, i, width, height); ok {
+			w.tap(x, y, width, height, f)
+		}
+		return
+	}
+}
