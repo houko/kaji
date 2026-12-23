@@ -221,7 +221,7 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app.WaitFor("id:settings-page-"+state.SettingsGeneral, 3*time.Second)
 	shot("15-settings-general")
 	app.Press("id:settings-language-select")
-	app.Press("role:option 日本語")
+	app.Press("role:button 日本語")
 	app.WaitUntil(5*time.Second, func() bool { v, _ := app.Storage().GetItem("kaji.language"); return strings.Contains(v, `"ja"`) })
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)
