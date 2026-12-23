@@ -44,6 +44,8 @@ To open it on a phone, run `kaji demo --lan` and scan the QR code with Kaji in t
 
 In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running agent turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts and CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
 
+`kaji daemon swap <binary>` and `kaji daemon upgrade --from <repo>` select a local daemon build for a home. The app keeps using it until the CLI it ships with is newer. `kaji daemon swap --bundled` returns to the daemon of the running app right away (macOS).
+
 ## Skyport
 
 ### Play on the computer

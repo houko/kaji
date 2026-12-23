@@ -3,28 +3,36 @@
 package daemoncmd
 
 import (
+	"context"
 	"fmt"
+	"os"
 
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// build identifies the build of a kaji binary. Channel is empty for a daemon that predates it.
-type build struct {
+// Build identifies the build of a kaji binary. Channel is empty for a daemon that predates it.
+type Build struct {
 	Version string `json:"version"`
 	Channel string `json:"channel,omitempty"`
 	Commit  string `json:"commit,omitempty"`
 }
 
-func cliBuild() build {
-	return build{server.Version, server.BuildChannel(), server.BuildCommit()}
+func cliBuild() Build {
+	return Build{server.Version, server.BuildChannel(), server.BuildCommit()}
 }
 
-func daemonBuild(status map[string]any) build {
+// DaemonBuild reads the build from a daemon status reply.
+func DaemonBuild(status map[string]any) Build {
 	text := func(key string) string { s, _ := status[key].(string); return s }
-	return build{text("version"), text("channel"), text("commit")}
+	return Build{text("version"), text("channel"), text("commit")}
 }
 
-func (b build) String() string {
+func (b Build) String() string {
 	channel := b.Channel
 	if channel == "" {
 		channel = "unknown build"
@@ -35,8 +43,48 @@ func (b build) String() string {
 	return fmt.Sprintf("%s (%s)", b.Version, channel)
 }
 
-// differs reports whether two builds are known to differ. What an older daemon does not report is not a difference.
-func (b build) differs(other build) bool {
+// Differs reports whether two builds are known to differ. What an older daemon does not report is not a difference.
+func (b Build) Differs(other Build) bool {
 	known := func(a, b string) bool { return a != "" && b != "" && a != b }
 	return known(b.Version, other.Version) || known(b.Channel, other.Channel) || known(b.Commit, other.Commit)
+}
+
+// HomeBuild asks the daemon that serves home for its build. It reports false when none answers.
+func HomeBuild(ctx context.Context, home string) (Build, bool) {
+	inst, ok, err := control.Find(home)
+	if err != nil || !ok || !inst.Healthy {
+		return Build{}, false
+	}
+	wsURL := "ws://" + inst.ListenAddr + "/ws"
+	cl := client.New(client.Options{URL: wsURL, ClientType: protocol.ClientCLI, AuthToken: config.ReadLocalCredentialForTarget(home, wsURL)}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err == nil {
+		defer cl.Close()
+		if status, err := cl.DaemonStatus(ctx); err == nil {
+			return DaemonBuild(status), true
+		}
+	}
+	// It is running but does not let this CLI in; its PID record still names the version.
+	return Build{Version: inst.Version}, true
+}
+
+// pinnedBinary returns the binary selected for home when the daemon inst runs it.
+func pinnedBinary(home string, inst control.Instance) string {
+	sel, err := devrelease.LoadDaemonSelection(home)
+	if err != nil || sel.Current.Binary == "" {
+		return ""
+	}
+	t := sel.Current
+	if inst.BuildSHA256 != "" && t.SHA256 != "" {
+		if inst.BuildSHA256 != t.SHA256 {
+			return ""
+		}
+		return t.Binary
+	}
+	// Daemons that predate the build hash are recognized by their file.
+	a, errA := os.Stat(inst.Executable)
+	b, errB := os.Stat(t.Binary)
+	if errA != nil || errB != nil || !os.SameFile(a, b) {
+		return ""
+	}
+	return t.Binary
 }

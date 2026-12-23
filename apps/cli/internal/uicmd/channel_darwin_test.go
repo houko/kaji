@@ -5,10 +5,13 @@ package uicmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 )
 
-func TestBundleChannel(t *testing.T) {
+func TestBundleBuild(t *testing.T) {
 	for output, want := range map[string]string{
 		`echo '{"version":"1","channel":"release"}'`: "release",
 		`echo '{"version":"1","channel":"dev"}'`:     "dev",
@@ -24,7 +27,7 @@ func TestBundleChannel(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "kaji-cli"), []byte("#!/bin/sh\n"+output+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if got := bundleChannel(bundle); got != want {
+		if got := bundleBuild(bundle).Channel; got != want {
 			t.Errorf("%s: channel %q, want %q", output, got, want)
 		}
 	}
@@ -43,17 +46,44 @@ func TestSignatureChannel(t *testing.T) {
 	}
 }
 
-func TestWithChannel(t *testing.T) {
+func TestWithBuild(t *testing.T) {
 	wins := []window{{PID: 1, Window: 11}, {PID: 2, Window: 21}, {PID: 2, Window: 22}}
 	reads := 0
-	read := func(w window) string {
+	read := func(w window) daemoncmd.Build {
 		reads++
-		return map[int]string{1: "release", 2: "dev"}[w.PID]
+		return map[int]daemoncmd.Build{1: {Version: "0.1.0.4", Channel: "release"}, 2: {Channel: "dev"}}[w.PID]
 	}
-	if got := withChannel(wins, "", read); len(got) != 3 || got[0].Channel != "release" || got[2].Channel != "dev" || reads != 2 {
+	if got := withBuild(wins, "", read); len(got) != 3 || got[0].Channel != "release" || got[0].Build.Version != "0.1.0.4" || got[2].Channel != "dev" || reads != 2 {
 		t.Fatalf("all windows = %+v after %d reads", got, reads)
 	}
-	if got := withChannel(wins, "dev", read); len(got) != 2 || got[0].Window != 21 || got[1].Window != 22 {
+	if got := withBuild(wins, "dev", read); len(got) != 2 || got[0].Window != 21 || got[1].Window != 22 {
 		t.Fatalf("dev windows = %+v", got)
+	}
+}
+
+func TestWithDaemon(t *testing.T) {
+	app := daemoncmd.Build{Version: "0.1.0.4", Channel: "release"}
+	wins := []window{{PID: 1, Build: app}, {PID: 1, Build: app}, {PID: 2, Build: app}, {PID: 3, Build: app}}
+	daemons := map[int]*daemoncmd.Build{1: {Version: "0.1.0"}, 2: &app}
+	reads := 0
+	withDaemon(wins, func(w window) *daemoncmd.Build {
+		reads++
+		return daemons[w.PID]
+	})
+	if reads != 3 {
+		t.Errorf("asked %d daemons, want one for each app", reads)
+	}
+	for i, want := range []struct {
+		mismatch bool
+		line     string
+	}{
+		{true, "daemon 0.1.0 (unknown build) differs from app 0.1.0.4 (release)"},
+		{true, "daemon 0.1.0 (unknown build) differs from app 0.1.0.4 (release)"},
+		{false, "daemon 0.1.0.4 (release)"},
+		{false, "daemon not reachable"},
+	} {
+		if got := wins[i].String(); wins[i].DaemonMismatch != want.mismatch || !strings.HasSuffix(got, " "+want.line) {
+			t.Errorf("window %d: mismatch %v, %q; want %v, %q", i, wins[i].DaemonMismatch, got, want.mismatch, want.line)
+		}
 	}
 }

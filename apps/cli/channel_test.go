@@ -64,3 +64,36 @@ func TestChannelFlag(t *testing.T) {
 		t.Errorf("--app: %v", err)
 	}
 }
+
+func TestAppCLI(t *testing.T) {
+	main := uicmd.App{CLI: "/main/kaji-cli"}
+	studio := uicmd.App{Home: "/studio/", CLI: "/studio/kaji-cli"}
+	local := uicmd.App{CLI: "/local/kaji-cli"}
+	for _, tc := range []struct {
+		name, home string
+		apps       []uicmd.App
+		cli, err   string
+	}{
+		{name: "default home", home: "/default", apps: []uicmd.App{main, studio}, cli: "/main/kaji-cli"},
+		{name: "own home", home: "/studio", apps: []uicmd.App{main, studio}, cli: "/studio/kaji-cli"},
+		{name: "not running", home: "/other", apps: []uicmd.App{main, studio}, err: "--app"},
+		{name: "same app twice", home: "/default", apps: []uicmd.App{main, main}, cli: "/main/kaji-cli"},
+		{name: "shared home", home: "/default", apps: []uicmd.App{main, local}, err: "/local/kaji-cli"},
+	} {
+		cli, err := appCLI(tc.apps, tc.home, "/default")
+		if cli != tc.cli || (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
+			t.Errorf("%s: CLI %q, error %v", tc.name, cli, err)
+		}
+	}
+}
+
+func TestSwapArguments(t *testing.T) {
+	for _, args := range []string{"daemon swap", "daemon swap kaji --bundled", "daemon swap one two"} {
+		root := newRootCmd()
+		root.SilenceErrors, root.SilenceUsage = true, true
+		root.SetArgs(strings.Fields(args))
+		if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "either one binary or --bundled") {
+			t.Errorf("%s: %v", args, err)
+		}
+	}
+}

@@ -196,3 +196,35 @@ func appHome(apps []uicmd.App, channel, defaultHome string) (string, error) {
 	}
 	return homes[0], nil
 }
+
+// bundledCLI finds the CLI in the bundle of the running desktop app that uses home.
+func bundledCLI(home string) (string, error) {
+	dir, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	apps, err := uicmd.Apps()
+	if err != nil {
+		return "", err
+	}
+	return appCLI(apps, home, filepath.Join(dir, ".kaji"))
+}
+
+func appCLI(apps []uicmd.App, home, defaultHome string) (string, error) {
+	var found []string
+	for _, app := range apps {
+		if app.Home == "" {
+			app.Home = defaultHome
+		}
+		if filepath.Clean(app.Home) == home && !slices.Contains(found, app.CLI) {
+			found = append(found, app.CLI)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return "", fmt.Errorf("no running Kaji desktop app uses the home %s, start it or choose another with --app", home)
+	case 1:
+		return found[0], nil
+	}
+	return "", fmt.Errorf("several running Kaji desktop apps use the home %s, quit all but one or pass one of their CLIs:\n  %s", home, strings.Join(found, "\n  "))
+}

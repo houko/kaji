@@ -3,8 +3,11 @@
 package uicmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -13,6 +16,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 )
 
 type id = objc.ID
@@ -110,7 +114,11 @@ type window struct {
 	Window  int    `json:"window"`
 	Title   string `json:"title"`
 	Bounds  bounds `json:"bounds"`
-	app     id
+	// Build is the app's, and Daemon that of the daemon of its home, nil when none answers.
+	Build          daemoncmd.Build  `json:"build"`
+	Daemon         *daemoncmd.Build `json:"daemon"`
+	DaemonMismatch bool             `json:"daemonMismatch"`
+	app            id
 }
 
 // kajiBundle accepts the main app and its separately installed variants, such as Kaji Studio (dev.yldm.kaji.studio.practice).
@@ -143,11 +151,19 @@ func appName(app id) string {
 	return text(app.Send(sel("localizedName")))
 }
 
-func appChannel(app id) string {
-	return bundleChannel(text(app.Send(sel("bundleURL")).Send(sel("path"))))
+func appBundle(app id) string {
+	return text(app.Send(sel("bundleURL")).Send(sel("path")))
 }
 
-// Apps returns the running desktop apps by process ID. The channel is left empty when one app runs and --channel is not set, because reading it starts a process. An app variant such as Kaji Studio names its own home in Info.plist.
+// appHome is the home an app variant such as Kaji Studio names in Info.plist, or "" for the default one.
+func appHome(app id) string {
+	if env := bundleInfo(app, "LSEnvironment"); env != 0 {
+		return text(field(env, "KAJI_HOME"))
+	}
+	return ""
+}
+
+// Apps returns the running desktop apps by process ID. The channel is left empty when one app runs and --channel is not set, because reading it starts a process.
 func Apps() ([]App, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -160,12 +176,9 @@ func Apps() ([]App, error) {
 	apps := []App{}
 	running := a.apps()
 	for pid, app := range running {
-		v := App{Name: appName(app), PID: pid}
+		v := App{Name: appName(app), Home: appHome(app), CLI: bundleCLI(appBundle(app)), PID: pid}
 		if cmdutil.FlagChannel != "" || len(running) > 1 {
-			v.Channel = appChannel(app)
-		}
-		if env := bundleInfo(app, "LSEnvironment"); env != 0 {
-			v.Home = text(field(env, "KAJI_HOME"))
+			v.Channel = bundleBuild(appBundle(app)).Channel
 		}
 		apps = append(apps, v)
 	}
@@ -217,20 +230,65 @@ func (a *api) windows(o options) ([]window, error) {
 	return out, nil
 }
 
-// withChannel fills in the channel of each window and keeps those of the wanted one, or all when it is empty. Reading a channel starts a process, so each app is read once.
-func withChannel(wins []window, want string, read func(window) string) []window {
-	channels := map[int]string{}
+// withBuild fills in the build of each window's app and keeps those of the wanted channel, or all when it is empty. Reading a build starts a process, so each app is read once.
+func withBuild(wins []window, want string, read func(window) daemoncmd.Build) []window {
+	builds := map[int]daemoncmd.Build{}
 	out := []window{}
 	for _, w := range wins {
-		if _, ok := channels[w.PID]; !ok {
-			channels[w.PID] = read(w)
+		if _, ok := builds[w.PID]; !ok {
+			builds[w.PID] = read(w)
 		}
-		w.Channel = channels[w.PID]
+		w.Build = builds[w.PID]
+		w.Channel = w.Build.Channel
 		if want == "" || w.Channel == want {
 			out = append(out, w)
 		}
 	}
 	return out
+}
+
+// withDaemon fills in the daemon of each window's app, asking once for each app.
+func withDaemon(wins []window, read func(window) *daemoncmd.Build) {
+	daemons := map[int]*daemoncmd.Build{}
+	for i := range wins {
+		w := &wins[i]
+		if _, ok := daemons[w.PID]; !ok {
+			daemons[w.PID] = read(*w)
+		}
+		w.Daemon = daemons[w.PID]
+		w.DaemonMismatch = w.Daemon != nil && w.Build.Differs(*w.Daemon)
+	}
+}
+
+// appDaemon returns the build of the daemon that serves the home of w's app, or nil when none answers in time.
+func appDaemon(w window) *daemoncmd.Build {
+	home := appHome(w.app)
+	if home == "" {
+		dir, err := os.UserHomeDir()
+		if err != nil {
+			return nil
+		}
+		// The app never sees this shell's KAJI_HOME.
+		home = filepath.Join(dir, ".kaji")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	b, ok := daemoncmd.HomeBuild(ctx, home)
+	if !ok {
+		return nil
+	}
+	return &b
+}
+
+func (w window) String() string {
+	line := fmt.Sprintf("pid=%d window=%d %.0fx%.0f %s (%s, %s)", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, w.Title, w.App, w.Channel)
+	switch {
+	case w.Daemon == nil:
+		return line + " daemon not reachable"
+	case w.DaemonMismatch:
+		return fmt.Sprintf("%s daemon %s differs from app %s", line, w.Daemon, w.Build)
+	}
+	return fmt.Sprintf("%s daemon %s", line, w.Daemon)
 }
 
 func selectWindow(wins []window, o options) (window, error) {
@@ -264,12 +322,13 @@ func run(op string, args []string, o options) (err error) {
 		return err
 	}
 	if op == "windows" || cmdutil.FlagChannel != "" {
-		wins = withChannel(wins, cmdutil.FlagChannel, func(w window) string { return appChannel(w.app) })
+		wins = withBuild(wins, cmdutil.FlagChannel, func(w window) daemoncmd.Build { return bundleBuild(appBundle(w.app)) })
 	}
 	if op == "windows" {
+		withDaemon(wins, appDaemon)
 		cmdutil.PrintOutput(wins, func() {
 			for _, w := range wins {
-				fmt.Printf("pid=%d window=%d %.0fx%.0f %s (%s, %s)\n", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, w.Title, w.App, w.Channel)
+				fmt.Println(w)
 			}
 		})
 		return nil
