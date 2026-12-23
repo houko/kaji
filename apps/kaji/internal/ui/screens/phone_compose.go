@@ -72,6 +72,15 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 		lined: core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]), all: core.NewSignal(cx, ""),
 		finding: closed(), projects: closed(), branches: closed(), checking: closed(), options: closed(), text: &core.Ref{},
 	}
+	// What the host does not take of a text for everyone goes back into the page.
+	w.desk.broadcastEnded = func(text string, taken bool) {
+		switch kept := w.all.GetUntracked(); {
+		case !taken && kept == "":
+			w.all.Set(text)
+		case taken && kept == text:
+			w.all.Set("")
+		}
+	}
 	// A task taken back from Home, and a shortcut, ask for the agents' side by raising FocusDispatch.
 	cx.Effect(func() {
 		if h.FocusDispatch.Get() {
@@ -550,8 +559,8 @@ func (w *workCompose) send(cx *core.Scope) {
 	case to.Key == workAll:
 		text := strings.TrimSpace(w.all.GetUntracked())
 		w.desk.broadcastText.Set(text)
-		w.desk.sendBroadcast(false)
 		w.all.Set("")
+		w.desk.sendBroadcast(false)
 		w.sent(cx)
 		w.close()
 	case to.order():

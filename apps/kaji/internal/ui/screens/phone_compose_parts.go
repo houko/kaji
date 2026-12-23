@@ -2,6 +2,7 @@ package screens
 
 import (
 	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -161,16 +162,15 @@ func (w *workCompose) find(cx *core.Scope) core.Node {
 		}}
 	}
 	agents, people := rows(w.agents), rows(w.people)
-	departments := rows(func() []workTo { return append([]workTo{{Key: workAuto}}, w.departments()...) })
-	all := rows(func() []workTo { return []workTo{{Key: workAll}} })
+	departments := rows(func() []workTo { return slices.Concat([]workTo{{Key: workAll}, {Key: workAuto}}, w.departments()) })
 	return core.View{TestID: "compose-finder", Style: phone.Fill, Children: []core.Node{
 		phone.FilterField(cx, "compose-find-field", query.Get, query.Set, func() string { return locales.PhWorkFind(cx) }, func() {
 			w.finding.Set(false)
 			cx.Post(w.text.Focus)
 		}),
 		phone.Column("compose-found",
-			section(locales.PhWorkAgents, agents), section(locales.PhoneTeam, people), section(locales.PhoneDepartments, departments), section(locales.PhoneEveryone, all),
-			core.Show{When: func() bool { return len(agents())+len(people())+len(departments())+len(all()) == 0 }, Then: func(cx *core.Scope) core.Node {
+			section(locales.PhWorkAgents, agents), section(locales.PhoneTeam, people), section(locales.PhoneDepartments, departments),
+			core.Show{When: func() bool { return len(agents())+len(people())+len(departments()) == 0 }, Then: func(cx *core.Scope) core.Node {
 				return phone.Pad(0, phone.Label(func() string { return locales.CommandNoResults(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
 			}},
 		),
