@@ -65,7 +65,7 @@ func split(tag string) (base, build string) {
 	return strings.Join(parts[:3], "."), "v" + parts[3] + ".0.0" + pre
 }
 
-// older reports whether build version a is known to come before b. It also reads what release tags exclude: the three numbers of the first builds, 0.1.0 being 0.1.0.0, and development versions such as 0.1.0.5-dev.11, which is between 0.1.0.4 and 0.1.0.5. A version it cannot read has no order.
+// older reports whether build version a is known to come before b. It also reads what release tags exclude: the three numbers of the first builds, 0.1.0 being 0.1.0.0, and development versions such as 0.1.0.5-dev.11, which is between 0.1.0.4 and 0.1.0.5. The commit of 0.1.0-dev.<commit> says nothing about age. A version it cannot read has no order.
 func older(a, b string) bool {
 	a, b = buildTag(a), buildTag(b)
 	return a != "" && b != "" && compare(a, b) < 0
@@ -78,6 +78,9 @@ func buildTag(version string) string {
 	}
 	tag := "v" + core
 	if hasPre {
+		if commit, ok := strings.CutPrefix(pre, "dev."); ok && len(commit) == 40 {
+			pre = "dev"
+		}
 		tag += "-" + pre
 	}
 	if base, build := split(tag); !semver.IsValid(base) || !semver.IsValid(build) {

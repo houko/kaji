@@ -165,6 +165,11 @@ func TestLocalVersionMatchesMake(t *testing.T) {
 		if got := localVersion(t.Context(), repo, "HEAD"); got != want || made != want {
 			t.Errorf("packed %q, make %q, want %q", got, made, want)
 		}
+		for _, component := range []string{ComponentFull, ComponentServer} {
+			if got := Version(newManifest(t.Context(), repo, "HEAD", component)); got != want {
+				t.Errorf("%s package has version %q, want %q", component, got, want)
+			}
+		}
 	}
 	git("init")
 	commit("0.1.0.1")

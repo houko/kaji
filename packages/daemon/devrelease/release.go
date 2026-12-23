@@ -206,7 +206,7 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 			return "", errors.New("expected a Kaji repository")
 		}
 	}
-	m := Manifest{Component: ComponentFull, Revision: rev, Source: "github.com/yldm-ai/kaji", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, StudioRevision: protocol.StudioProtocolRevision, Channel: "development"}
+	m := newManifest(ctx, repo, rev, ComponentFull)
 	// Match the physical working directory seen by Go even when the Kaji home is behind a symlink (including /var on macOS).
 	src, err = filepath.EvalSymlinks(src)
 	if err != nil {
@@ -265,16 +265,7 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 	if err != nil || !strings.HasPrefix(string(data), "module github.com/yldm-ai/kaji/apps/cli\n") {
 		return "", errors.New("expected a Kaji repository")
 	}
-	m := Manifest{
-		Version:        localVersion(ctx, repo, rev),
-		Component:      ComponentServer,
-		Revision:       rev,
-		Source:         "github.com/yldm-ai/kaji",
-		Platform:       runtime.GOOS + "/" + runtime.GOARCH,
-		Protocol:       protocol.ProtocolVersion,
-		StudioRevision: protocol.StudioProtocolRevision,
-		Channel:        "development",
-	}
+	m := newManifest(ctx, repo, rev, ComponentServer)
 	src, err = filepath.EvalSymlinks(src)
 	if err != nil {
 		return "", err
@@ -293,6 +284,20 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 		return "", err
 	}
 	return l.Publish(out, m)
+}
+
+// newManifest describes a build of rev. The desktop app and the daemon are numbered alike, because the app compares its version with that of a selected daemon.
+func newManifest(ctx context.Context, repo, rev, component string) Manifest {
+	return Manifest{
+		Version:        localVersion(ctx, repo, rev),
+		Component:      component,
+		Revision:       rev,
+		Source:         "github.com/yldm-ai/kaji",
+		Platform:       runtime.GOOS + "/" + runtime.GOARCH,
+		Protocol:       protocol.ProtocolVersion,
+		StudioRevision: protocol.StudioProtocolRevision,
+		Channel:        "development",
+	}
 }
 
 func Version(m Manifest) string {

@@ -116,6 +116,8 @@ func TestSuperseded(t *testing.T) {
 		{"0.1.0.4-beta", "0.1.0.4", true},
 		{"0.1.0.9", "0.1.0.10", true},
 		{"0.1.0-dev.b70fe4cc50722d5eb70fe4cc50722d5eb70fe4cc", "0.1.0.4", true},
+		{"0.1.0-dev.0070fe4cc50722d5eb70fe4cc50722d5eb70fe41", "0.1.0-dev.b70fe4cc50722d5eb70fe4cc50722d5eb70fe4cc", false},
+		{"0.1.0-dev.0123456789012345678901234567890123456789", "0.1.0.4", true},
 		{"0.1.0.5-dev.2", "0.1.0.5-dev.11", true},
 		{"0.1.0.4", "0.1.0.4", false},
 		{"0.1.0", "0.1.0.0", false},
