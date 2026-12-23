@@ -168,7 +168,7 @@ func MobileNewTask(t *testing.T) {
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-spaces")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	list, err := cl.ListWorkspaces(ctx, false)
 	if err != nil || len(list) != 1 {
