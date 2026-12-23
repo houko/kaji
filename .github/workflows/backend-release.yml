@@ -184,3 +184,20 @@ jobs:
         run: |
           rm -f "$NOTARY_KEY" "$RUNNER_TEMP/certificate.p12"
           security delete-keychain "$KEYCHAIN" || true
+
+  # See retry-unassigned.yml, which starts the release again only when GitHub had no runner for it.
+  retry:
+    needs: [verify, publish]
+    # The result of a job no runner took is neither cancelled nor failure here, although the API reports it as cancelled.
+    if: always() && github.repository == 'yldm-ai/kaji' && needs.publish.result != 'success'
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.publish.result }}
+        run: |
+          echo "publish ended as '$RESULT'."
+          gh workflow run retry-unassigned.yml --repo "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID"
