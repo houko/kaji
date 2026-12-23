@@ -30,6 +30,10 @@ const (
 	undeliveredExit = 7 * 24 * time.Hour
 	// watchInterval is how often a worker looks at its harness processes and whether it can exit.
 	watchInterval = time.Second
+	// stopWait bounds how long an ending worker waits for its turns to stop their harness; it stays below the daemon's exitTimeout.
+	stopWait = 4 * time.Second
+	// steerBacklog is how many messages a turn holds until its provider takes them.
+	steerBacklog = 64
 )
 
 // Options configures a worker process.
@@ -64,8 +68,9 @@ type worker struct {
 	turns    map[string]*workerTurn
 	order    []string // turn IDs, oldest first
 	asks     map[string]chan answerParams
-	prov     *providers.ClaudeProvider
-	conf     protocol.ProviderUserConf
+	prov     providers.Provider
+	adapter  providers.Adapter
+	running  sync.WaitGroup // turns whose provider has not returned
 	conn     *stdiorpc.Conn
 	lost     chan struct{} // closed when conn is replaced or ends
 	closing  bool
@@ -82,6 +87,7 @@ type workerTurn struct {
 	profileID  string
 	autonomous bool
 	cancel     context.CancelFunc
+	steer      chan string // nil when nobody steers the turn
 	done       bool
 }
 
@@ -141,11 +147,31 @@ func Run(opts Options) error {
 	<-w.exit
 	w.mu.Lock()
 	prov := w.prov
+	for _, t := range w.turns {
+		if t.cancel != nil {
+			t.cancel()
+		}
+	}
 	w.mu.Unlock()
-	if prov != nil {
-		prov.CloseSession(opts.AgentID)
+	closeSession(prov, opts.AgentID)
+	// Most providers end their harness when the turn returns.
+	ended := make(chan struct{})
+	go func() {
+		w.running.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(stopWait):
 	}
 	return nil
+}
+
+// closeSession ends the harness session prov keeps between turns, if it keeps one.
+func closeSession(prov providers.Provider, agentID string) {
+	if c, ok := prov.(providers.SessionCloser); ok {
+		c.CloseSession(agentID)
+	}
 }
 
 // stop ends the worker. No turn can start any more.
@@ -289,6 +315,12 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 		p, err := decode[turnParams](r.Params)
 		w.settle(p.TurnID)
 		_ = r.Reply(struct{}{}, err)
+	case methodSteer:
+		p, err := decode[steerParams](r.Params)
+		if err == nil {
+			err = w.steer(p)
+		}
+		_ = r.Reply(struct{}{}, err)
 	case methodAnswer:
 		p, err := decode[answerParams](r.Params)
 		w.answer(p)
@@ -308,20 +340,19 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 			w.mu.Lock()
 			prov := w.prov
 			w.mu.Unlock()
-			if prov == nil {
+			stopper, ok := prov.(providers.BackgroundWorkStopper)
+			if !ok {
 				_ = r.Reply(nil, errors.New("background work is no longer available"))
 				return
 			}
-			_ = r.Reply(struct{}{}, prov.StopBackgroundWork(context.Background(), w.opts.AgentID, p.ItemID))
+			_ = r.Reply(struct{}{}, stopper.StopBackgroundWork(context.Background(), w.opts.AgentID, p.ItemID))
 		}()
 	case methodClose:
 		go func() {
 			w.mu.Lock()
 			prov := w.prov
 			w.mu.Unlock()
-			if prov != nil {
-				prov.CloseSession(w.opts.AgentID)
-			}
+			closeSession(prov, w.opts.AgentID)
 			_ = r.Reply(struct{}{}, nil)
 		}()
 	case methodExit:
@@ -378,8 +409,18 @@ func (w *worker) start(p startParams) error {
 	if id == "" {
 		return errors.New("a turn needs an id")
 	}
+	next, err := p.Adapter.Provider()
+	if err != nil {
+		return err
+	}
+	if _, ok := next.(providers.Compactor); p.Compact && !ok {
+		return providers.ErrCompactionUnsupported
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	turn := &workerTurn{id: id, profileID: p.Request.Launch.ProfileID, cancel: cancel}
+	if p.Request.Steer {
+		turn.steer = make(chan string, steerBacklog)
+	}
 	w.mu.Lock()
 	if w.closing {
 		w.mu.Unlock()
@@ -392,19 +433,27 @@ func (w *worker) start(p startParams) error {
 		return errors.New("the turn already runs")
 	}
 	old := w.prov
-	if old == nil || !reflect.DeepEqual(w.conf, p.Conf) {
-		w.prov, w.conf = providers.NewClaudeProvider(p.Conf), p.Conf
+	if old == nil || !reflect.DeepEqual(w.adapter, p.Adapter) {
+		w.prov, w.adapter = next, p.Adapter
 	} else {
 		old = nil
 	}
 	prov := w.prov
+	w.running.Add(1)
 	w.turns[id] = turn
 	w.order = append(w.order, id)
 	w.mu.Unlock()
 
 	req := p.Request.request()
 	req.Background = (*reporter)(w)
+	if turn.steer != nil {
+		req.SteerCh = turn.steer
+	}
 	req.AskPermissionResponse = func(ctx context.Context, r protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+		if r.ID == "" {
+			// The request keeps its ID across daemons.
+			r.ID = "perm-" + uuid.NewString()[:8]
+		}
 		a, err := w.ask(ctx, turn, entry{Kind: kindPermission, Permission: &r})
 		if err != nil || a.Permission == nil {
 			return protocol.PermissionResponseRequest{AgentID: r.AgentID, PermissionID: r.ID, Decision: protocol.PermissionDeny}, err
@@ -415,24 +464,30 @@ func (w *worker) start(p startParams) error {
 		resp, err := req.AskPermissionResponse(ctx, r)
 		return resp.Decision, err
 	}
-	req.AskQuestion = func(ctx context.Context, r protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
-		a, err := w.ask(ctx, turn, entry{Kind: kindQuestion, Question: &r})
-		if err != nil || a.Question == nil {
-			return protocol.QuestionAnswerRequest{}, err
+	if !p.Request.NoQuestions {
+		req.AskQuestion = func(ctx context.Context, r protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			if r.ID == "" {
+				r.ID = "qst-" + uuid.NewString()[:8]
+			}
+			a, err := w.ask(ctx, turn, entry{Kind: kindQuestion, Question: &r})
+			if err != nil || a.Question == nil {
+				return protocol.QuestionAnswerRequest{}, err
+			}
+			return *a.Question, nil
 		}
-		return *a.Question, nil
 	}
 	go func() {
+		defer w.running.Done()
 		defer cancel()
 		if old != nil {
 			// The provider settings changed; the session of the previous ones ends before a new one resumes the conversation.
-			old.CloseSession(w.opts.AgentID)
+			closeSession(old, w.opts.AgentID)
 		}
 		sink := &logSink{w: w, turnID: id}
 		var res providers.TurnResult
 		var err error
 		if p.Compact {
-			res, err = prov.Compact(ctx, providers.CompactRequest{TurnRequest: req, Instructions: p.Instructions}, sink)
+			res, err = prov.(providers.Compactor).Compact(ctx, providers.CompactRequest{TurnRequest: req, Instructions: p.Instructions}, sink)
 		} else {
 			res, err = prov.RunTurn(ctx, req, sink)
 		}
@@ -444,11 +499,28 @@ func (w *worker) start(p startParams) error {
 func (w *worker) finish(turn *workerTurn, res providers.TurnResult, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if turn.done || w.turns[turn.id] != turn {
+	// A turn the ending worker stopped has no outcome of its own; the daemon sees the worker go.
+	if turn.done || w.closing || w.turns[turn.id] != turn {
 		return
 	}
 	turn.done = true
 	w.appendLocked(entry{Kind: kindDone, TurnID: turn.id, Result: &res, Err: errorToWire(err)})
+}
+
+// steer hands a message to a running turn.
+func (w *worker) steer(p steerParams) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	t := w.turns[p.TurnID]
+	if t == nil || t.done || t.steer == nil {
+		return errors.New("the turn takes no messages")
+	}
+	select {
+	case t.steer <- p.Text:
+		return nil
+	default:
+		return errors.New("the turn has too many messages waiting")
+	}
 }
 
 // settle forgets a turn whose outcome the daemon stored.
@@ -618,6 +690,9 @@ func (s *logSink) OnNotice(severity, text string) {
 func (s *logSink) OnUsage(u protocol.AgentUsage) { s.add(entry{Kind: kindUsage, Usage: &u}) }
 func (s *logSink) OnUsageObserved(obs usage.Observation) {
 	s.add(entry{Kind: kindObserved, Observed: &obs})
+}
+func (s *logSink) OnCommands(cmds []protocol.SlashCommand) {
+	s.add(entry{Kind: kindCommands, Commands: cmds})
 }
 func (s *logSink) OnSessionInfo(info providers.SessionInfo) {
 	s.add(entry{Kind: kindInfo, Info: &info})

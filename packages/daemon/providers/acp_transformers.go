@@ -26,6 +26,20 @@ type ACPToolCall struct {
 	MCPServers []string
 }
 
+// acpVendor translates what an ACP agent sends beyond the protocol.
+type acpVendor struct {
+	// toolCall rewrites a tool call into the name and detail Kaji shows.
+	toolCall func(call ACPToolCall, previous *ACPToolCall) (string, *protocol.ToolCallDetail)
+	// notification handles a notification the ACP client does not know and reports whether it did.
+	notification func(method string, params json.RawMessage, sink EventSink) bool
+}
+
+var acpVendors = map[string]acpVendor{
+	"antigravity": {toolCall: AntigravityToolCall},
+	"hermes":      {toolCall: HermesToolCall},
+	"hoplite":     {notification: HopliteRunPhase},
+}
+
 // mergeACPToolCall folds an update into the previous snapshot: fields the update sends replace the old ones.
 func mergeACPToolCall(u map[string]any, prev *ACPToolCall) ACPToolCall {
 	var c ACPToolCall
