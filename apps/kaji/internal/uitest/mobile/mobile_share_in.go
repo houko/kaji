@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -243,18 +244,23 @@ func OutboxSendsInOrderOnReconnect(t *testing.T) {
 	ui, app := startShareInApp(t, d, map[string]string{"kaji.outbox": string(raw)})
 
 	userRows := func() []string {
-		var texts []string
+		// The queue comes first: a message that leaves it for the timeline between the two reads is then in both, never in neither.
+		ag, err := cl.GetAgent(ctx, agentID)
+		if err != nil {
+			return nil
+		}
 		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Direction: protocol.TimelineDirectionTail, Limit: 200})
 		if err != nil {
 			return nil
 		}
+		var texts []string
 		for _, r := range page.Rows {
 			if r.Item.Type == protocol.TimelineUserMessage && strings.Contains(r.Item.Text, ": ") {
 				texts = append(texts, r.Item.Text)
 			}
 		}
-		if ag, err := cl.GetAgent(ctx, agentID); err == nil {
-			for _, q := range ag.QueuedMessages {
+		for _, q := range ag.QueuedMessages {
+			if !slices.Contains(texts, q.Text) {
 				texts = append(texts, q.Text)
 			}
 		}
