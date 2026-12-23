@@ -7292,7 +7292,7 @@ phoneAlwaysAllow:
 phoneAlwaysAllowAsk:
   message: "始终允许 {tool}？"
 phoneAlwaysAllowScope:
-  message: "此后这个代理使用 {tool} 前不再询问，无论用它执行什么。"
+  message: "此后这个智能体使用 {tool} 前不再询问，无论用它执行什么。"
 phoneAlwaysAllowed:
   message: "已始终允许"
 phoneApproved:
@@ -7442,7 +7442,7 @@ phThreadPermissions:
 phThreadStash:
   message: "暂存草稿"
 phThreadSendNew:
-  message: "发给新代理"
+  message: "发给新智能体"
 phThreadScopeTurn:
   message: "本轮改动"
 phThreadScopeUncommitted:
@@ -7492,7 +7492,7 @@ phThreadFetched:
 phThreadCommandRan:
   message: "运行命令"
 phThreadSubagent:
-  message: "派出子代理"
+  message: "派出子智能体"
 phThreadTasks:
   message: "任务 {done}/{total}"
 phThreadOutputLines:
@@ -7514,7 +7514,7 @@ phThreadModel:
 phThreadDuration:
   message: "用时"
 phThreadTokens:
-  message: "词元"
+  message: "Token"
 phThreadTokensOf:
   message: "输入 {input}，输出 {output}"
 phThreadCost:
@@ -7567,7 +7567,7 @@ phWorkPickProject:
 phWorkOptions:
   message: "选项"
 phWorkFind:
-  message: "查找人或代理"
+  message: "查找人或智能体"
 phWorkNewTask:
   message: "新任务"
 phWorkFindIn:
@@ -7603,9 +7603,9 @@ phWorkNewGroup:
 phWorkFree:
   message: "空闲"
 phWorkAgents:
-  message: "代理"
+  message: "智能体"
 phWorkNewAgent:
-  message: "新代理"
+  message: "新智能体"
 phWorkImport:
   message: "导入会话"
 phWorkCleanup:
@@ -7660,7 +7660,7 @@ phSpaceYesterday:
 phSettingsCode:
   message: "代码"
 phSettingsAgents:
-  message: "代理"
+  message: "智能体"
 phSettingsConnection:
   message: "连接"
 phSettingsResets:

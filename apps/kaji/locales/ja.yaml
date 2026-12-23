@@ -7589,7 +7589,7 @@ phWorkCommits:
 phWorkEarlier:
   message: "以前"
 phWorkOrders:
-  message: "注文"
+  message: "タスク"
 phWorkGroups:
   message: "グループ"
 phWorkOperations:
