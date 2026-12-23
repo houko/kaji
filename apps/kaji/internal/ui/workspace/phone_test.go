@@ -29,6 +29,27 @@ func TestPhoneComposerLeavesAThirdToTheTranscript(t *testing.T) {
 	}
 }
 
+func TestPhoneComposerFitsWholeWords(t *testing.T) {
+	const name, thinks, how = 100, 50, 45
+	for _, c := range []struct {
+		what                    string
+		room, name, thinks, how core.Points
+		want                    toolFit
+	}{
+		{"all", 300, name, thinks, how, toolFit{name: true, thinks: true, how: true}},
+		{"no effort", 232, name, thinks, how, toolFit{name: true, how: true}},
+		{"how as an icon", 200, name, thinks, how, toolFit{name: true}},
+		{"the model as a mark", 162, name, thinks, how, toolFit{how: true}},
+		{"marks alone", 110, name, thinks, how, toolFit{}},
+		{"idle", 206, name, thinks, 0, toolFit{name: true, thinks: true, how: true}},
+		{"idle and narrow", 160, name, thinks, 0, toolFit{name: true, how: true}},
+	} {
+		if got := fitTools(c.room, c.name, c.thinks, c.how); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.what, got, c.want)
+		}
+	}
+}
+
 func TestPhoneRevealOf(t *testing.T) {
 	text := "one\n日本 two\nthree"
 	at := len("one\n日本 ")

@@ -54,6 +54,8 @@ func MobileWork(t *testing.T) {
 			return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 		}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(core.IdiomPhone), storage)
 		app.WaitFor("id:tab-bar", 8*time.Second)
+		// Nothing can be started before the phone has reached its host.
+		app.WaitUntil(8*time.Second, func() bool { return !app.Find("id:compose-key").Props.Disabled })
 		return app
 	}
 	person := "id:team-person-" + ken.ID

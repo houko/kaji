@@ -3,6 +3,7 @@
 package workspace
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -96,5 +97,84 @@ func TestPhoneThreadFitsANarrowPhone(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPhoneComposerNeverCutsAWord writes to an agent at work, when the composer's last line holds the most.
+func TestPhoneComposerNeverCutsAWord(t *testing.T) {
+	for _, lang := range []string{"en", "ja", "zh-Hans"} {
+		for _, width := range []core.Points{320, 390} {
+			for _, scale := range []float32{1, 1.3} {
+				for _, model := range []string{"Opus", "Kaji Demo Agent", "Claude Opus 5.5 (1M context)"} {
+					t.Run(fmt.Sprintf("%s/%v/%v/%s", lang, width, scale, model), func(t *testing.T) {
+						var scope *core.Scope
+						s := startPhone(t, core.Environment{Locale: lang, FontScale: scale}, core.Size{Width: width, Height: 700}, loginTurn(), func(cx *core.Scope, app *state.AppState) core.Node {
+							scope = cx
+							app.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "claude", Label: "Claude", Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{{ID: "m", Label: model, IsDefault: true, ThinkingOptions: []protocol.AgentSelectOption{{ID: "medium", Label: "Medium"}}}}}})
+							return PhoneView(cx, app)
+						})
+						s.state.Agents.Update(func(all []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+							a := all[0]
+							a.Status = protocol.AgentStatusRunning
+							return []protocol.AgentSnapshot{a}
+						})
+						s.state.ComposerModel.Set("m")
+						s.state.ComposerThinking.Set("medium")
+						s.state.ComposerDraft.Set("Wait five seconds")
+						s.Settle()
+						words := 0
+						for _, id := range []string{"composer-config-face", "composer-send-how"} {
+							for _, v := range s.Query("id:" + id + " >> text:/./") {
+								if v.Kind != nsgotest.KindText {
+									continue
+								}
+								words++
+								want := scope.MeasureText(v.Text, core.Font{Size: toolType.FontSize * core.Points(scale), Weight: toolType.FontWeight}).Width
+								if got := float32(v.WindowFrame().Size.Width); got < want-.5 {
+									t.Errorf("%q has %.1f of the %.1f points it needs", v.Text, got, want)
+								}
+							}
+						}
+						if model == "Opus" && width == 390 && scale == 1 && words != 3 {
+							t.Errorf("%d choices are in words, want the model, its effort and how it sends", words)
+						}
+						end := core.Points(0)
+						for _, id := range []string{"composer-add", "composer-config", "composer-send-how", "composer-stop", "composer-send"} {
+							f := s.Find("id:" + id).WindowFrame()
+							if f.Size.Width < 43.5 || f.Size.Height < 43.5 || f.Origin.X < end-.5 || f.Origin.X+f.Size.Width > width {
+								t.Errorf("%s is at %+v, after %v", id, f, end)
+							}
+							end = f.Origin.X + f.Size.Width
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// TestPhoneCopyButtonIsClearOfTheCode checks that the code scrolls beside its copy button, not under it.
+func TestPhoneCopyButtonIsClearOfTheCode(t *testing.T) {
+	const line = "// Ready for follow-up edits, terminal checks and a review of all of it"
+	for _, width := range []core.Points{320, 390} {
+		s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: width, Height: 700}, []protocol.TimelineItem{
+			{Type: protocol.TimelineUserMessage, Text: "Go on"},
+			{Type: protocol.TimelineAssistantMessage, ID: "m1", Text: "```go\n" + line + "\n```"},
+		}, PhoneView)
+		copies := s.Find("id:assistant-message >> label:Copy").WindowFrame()
+		code := s.Find("id:assistant-message >> text:/Ready for follow-up/")
+		for code != nil && code.Kind != nsgotest.KindScroll {
+			code = code.Parent
+		}
+		if code == nil {
+			t.Fatal("the code does not scroll")
+		}
+		f := code.WindowFrame()
+		if end := f.Origin.X + f.Size.Width; end > copies.Origin.X+.5 || f.Size.Width < width/2 {
+			t.Errorf("at %v the code ends at %v and the button starts at %v", width, end, copies.Origin.X)
+		}
+		if copies.Size.Width < 43.5 || copies.Size.Height < 43.5 || copies.Origin.X+copies.Size.Width > width-15 {
+			t.Errorf("at %v the button is at %+v", width, copies)
+		}
 	}
 }

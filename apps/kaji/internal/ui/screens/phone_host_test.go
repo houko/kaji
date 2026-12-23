@@ -311,3 +311,34 @@ func TestComposeNamesWhoGetsTheOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestComposeLinesUpWhoArrivesLate opens the page before the host has named anyone.
+func TestComposeLinesUpWhoArrivesLate(t *testing.T) {
+	r := startPhoneHost(t, nil, nil, PhoneCompose)
+	line := func() (keys []string) {
+		r.Settle()
+		var ends []core.Points
+		for _, v := range r.Query("id:compose-to >> role:button") {
+			keys, ends = append(keys, strings.TrimPrefix(v.Props.TestID, "compose-to-")), append(ends, v.WindowFrame().Origin.X)
+		}
+		if !slices.IsSorted(ends) {
+			t.Fatalf("%q stand at %v", keys, ends)
+		}
+		return keys
+	}
+	want := func(what string, keys ...string) {
+		t.Helper()
+		if got := line(); !slices.Equal(got, keys) {
+			t.Fatalf("%s: %q, want %q", what, got, keys)
+		}
+	}
+	r.s.Providers.Set(phoneHostProviders[:1])
+	r.Settle()
+	r.s.Shell.OpenCompose(state.ComposeTarget{Provider: "codex"})
+	want("as it opens", "agent-codex", "everyone")
+	studio := r.s.Shell.Studio.GetUntracked()
+	studio.Staff.Set([]protocol.StudioEmployee{{ID: "ken", Name: "Ken", Room: "engineering"}})
+	want("with the staff", "agent-codex", "staff-ken", "everyone")
+	r.s.Providers.Set([]protocol.ProviderSnapshotEntry{phoneHostProviders[1], phoneHostProviders[0]})
+	want("with another provider", "agent-codex", "staff-ken", "agent-claude", "everyone")
+}

@@ -506,18 +506,19 @@ func phoneParentNotice(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{When: func() bool { return parent() != "" }, Then: func(cx *core.Scope) core.Node {
 		colors := phone.ColorsOf(cx)
 		sure := core.NewSignal(cx, false)
+		// asked is the agent the question is about: a notification can put another one on screen before the answer.
+		asked := ""
 		return core.Group{
 			phoneNotice{TestID: "subagent-parent", Icon: lucide.CornerLeftUp, Tint: colors.Muted, Text: func() string {
 				if a := app.Agent(parent()); a != nil && strings.TrimSpace(a.Title) != "" {
 					return a.Title
 				}
 				return locales.SubagentParent(cx)
-			}, OnPress: func() { app.OpenTaskEntry(state.TaskEntry{AgentID: core.Untracked(cx, parent)}) }, ActionID: "subagent-parent-detach", Action: func() string { return locales.SubagentDetach(cx) }, Run: func() { sure.Set(true) }},
-			phoneConfirm(cx, "subagent-parent-detach", sure, locales.SubagentDetachTitle, locales.SubagentDetach, func() {
-				if ag := app.SelectedAgent(); ag != nil {
-					app.DetachSubagent(ag.ID)
-				}
-			}),
+			}, OnPress: func() { app.OpenTaskEntry(state.TaskEntry{AgentID: core.Untracked(cx, parent)}) }, ActionID: "subagent-parent-detach", Action: func() string { return locales.SubagentDetach(cx) }, Run: func() {
+				asked = app.SelectedAgentID.GetUntracked()
+				sure.Set(true)
+			}},
+			phoneConfirm(cx, "subagent-parent-detach", sure, locales.SubagentDetachTitle, locales.SubagentDetach, func() { app.DetachSubagent(asked) }),
 		}
 	}}
 }

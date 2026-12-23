@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -46,6 +47,8 @@ type phoneComposer struct {
 	// text is the height of the draft.
 	text    *core.Signal[core.Points]
 	focused *core.Signal[bool]
+	// tools is the room the open composer has for its choices.
+	tools *core.Signal[core.Points]
 	// steer sends into the running turn instead of after it.
 	steer *core.Signal[bool]
 	// Each is a sheet: what to add, how to send, and what else to do with the draft.
@@ -54,7 +57,7 @@ type phoneComposer struct {
 
 func newPhoneComposer(cx *core.Scope, t *phoneThread) *phoneComposer {
 	sheet := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
-	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet()}
+	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet()}
 }
 
 func (c *phoneComposer) blur() {
@@ -152,6 +155,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	open := core.NewMemo(cx, c.open).Get
 	idle := func() bool { return !open() }
 	motion.Reflow(cx, func() { open() })
+	fit := c.fit(cx)
 	plus := func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "composer-add", Icon: lucide.Plus, Size: 24, Tint: colors.Text, Label: func() string { return locales.ComposerAttach(cx) }, OnPress: func() { c.adding.Set(true) }}
 	}
@@ -188,9 +192,9 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(50)}, Children: []core.Node{
 						plus(cx),
-						core.View{Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), Children: []core.Node{
-							composerConfigMenu(cx, app, c.modelFace(cx)),
-							core.Show{When: app.SelectedAgentRunning, Then: c.how},
+						core.View{OnLayout: func(b core.Bounds) { c.tools.Set(b.Size.Width) }, Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), Children: []core.Node{
+							composerConfigMenu(cx, app, c.modelFace(cx, fit)),
+							core.Show{When: app.SelectedAgentRunning, Then: func(cx *core.Scope) core.Node { return c.how(cx, fit) }},
 						}},
 						core.Show{When: app.SelectedAgentRunning, Then: func(cx *core.Scope) core.Node { return c.stop(cx, false) }},
 						core.Show{When: func() bool { return !c.filled() || app.VoiceRecording.Get() }, Then: c.mic},
@@ -361,39 +365,104 @@ func (c *phoneComposer) sendButton(cx *core.Scope) core.Node {
 		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.AccentFill), Children: []core.Node{ui.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
 }
 
-// toolFace is a choice on the open composer's last line, whose name gives way on a narrow phone.
-func toolFace(colors phone.Colors, words ...core.Node) []core.Node {
-	return append(words, ui.Icon(lucide.ChevronDown, 16, colors.Faint))
+// The parts of a choice on the open composer's last line: its padding, the gap between its words and its marks.
+const (
+	toolPad     core.Points = 7
+	toolGap     core.Points = 5
+	toolChevron core.Points = 16
+	toolMark    core.Points = 20
+)
+
+// toolFit says what the choices on the open composer's last line show in words. The model's name gives way to its provider's mark, how Send works to its icon, and how much the model thinks to nothing, as the plus sheet names it too.
+type toolFit struct{ name, thinks, how bool }
+
+// fitTools is what has room in words that are never cut. The widths are those of the words, 0 for a choice that is not there.
+func fitTools(room, name, thinks, how core.Points) toolFit {
+	choice := func(words core.Points) core.Points { return 2*toolPad + words + toolGap + toolChevron }
+	for _, f := range []toolFit{{name: true, thinks: true, how: true}, {name: true, how: true}, {name: true}, {how: true}} {
+		model, send := toolMark, core.Points(0)
+		if f.name {
+			model = name
+		}
+		if f.thinks && thinks > 0 {
+			model += toolGap + thinks
+		}
+		switch {
+		case how > 0 && f.how:
+			send = choice(how)
+		case how > 0:
+			send = phone.Target
+		}
+		if choice(model)+send <= room {
+			return f
+		}
+	}
+	return toolFit{}
 }
 
-var toolFaceStyle = core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(phone.Target), MinWidth: core.Pt(phone.Target), Padding: core.Symmetric(0, 7), FlexShrink: core.Shrink(1)}
+// fit is what the open composer has room for (tracked).
+func (c *phoneComposer) fit(cx *core.Scope) func() toolFit {
+	return core.NewMemo(cx, func() toolFit {
+		width := func(text string) core.Points {
+			if text == "" {
+				return 0
+			}
+			// A point for the rounding of the layout.
+			return core.Points(cx.MeasureText(text, core.Font{Size: toolType.FontSize * core.Points(cx.Env().FontScale()), Weight: toolType.FontWeight}).Width) + 1
+		}
+		how := ""
+		if c.t.app.SelectedAgentRunning() {
+			how = c.howText(cx)
+		}
+		return fitTools(c.tools.Get(), width(c.modelName()), width(c.thinks()), width(how))
+	}).Get
+}
 
-// modelFace names the model and how much it thinks. Its menu holds the provider's other choices too.
-func (c *phoneComposer) modelFace(cx *core.Scope) *motion.MenuFace {
-	app, colors := c.t.app, c.t.colors
-	model := func() string {
-		if m := app.ComposerModelEntry(); m != nil {
-			return m.Label
-		}
-		if p := app.ComposerProviderEntry(); app.ComposerModel.Get() == "" && p != nil {
-			return cmp.Or(p.Label, p.Provider)
-		}
-		return cmp.Or(app.ComposerModel.Get(), app.ComposerProvider.Get())
+var toolType = phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium})
+
+// toolFace is a choice on the open composer's last line.
+func toolFace(colors phone.Colors, words ...core.Node) []core.Node {
+	return append(words, ui.Icon(lucide.ChevronDown, toolChevron, colors.Faint))
+}
+
+var toolFaceStyle = core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: toolGap, Height: core.Pt(phone.Target), MinWidth: core.Pt(phone.Target), Padding: core.Symmetric(0, toolPad), FlexShrink: core.Shrink(1)}
+
+// modelName is the model the message goes to (tracked).
+func (c *phoneComposer) modelName() string {
+	app := c.t.app
+	if m := app.ComposerModelEntry(); m != nil {
+		return m.Label
 	}
-	thinks := func() string {
-		if m := app.ComposerModelEntry(); m != nil {
-			for _, o := range m.ThinkingOptions {
-				if o.ID == app.ComposerThinking.Get() {
-					return o.Label
-				}
+	if p := app.ComposerProviderEntry(); app.ComposerModel.Get() == "" && p != nil {
+		return cmp.Or(p.Label, p.Provider)
+	}
+	return cmp.Or(app.ComposerModel.Get(), app.ComposerProvider.Get())
+}
+
+// thinks is how much the model thinks, "" where it leaves no choice (tracked).
+func (c *phoneComposer) thinks() string {
+	app := c.t.app
+	if m := app.ComposerModelEntry(); m != nil {
+		for _, o := range m.ThinkingOptions {
+			if o.ID == app.ComposerThinking.Get() {
+				return o.Label
 			}
 		}
-		return ""
 	}
-	name := phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})
+	return ""
+}
+
+// modelFace names the model and how much it thinks. Its menu holds the provider's other choices too.
+func (c *phoneComposer) modelFace(cx *core.Scope, fit func() toolFit) *motion.MenuFace {
+	app, colors := c.t.app, c.t.colors
 	return &motion.MenuFace{TestID: "composer-config-face", Style: toolFaceStyle, Children: toolFace(colors,
-		phone.Label(model, name, colors.Muted, 1),
-		core.Show{When: func() bool { return thinks() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(thinks, name, colors.Faint, 1) }},
+		core.Show{When: func() bool { return fit().name }, Then: func(*core.Scope) core.Node { return phone.Label(c.modelName, toolType, colors.Muted, 1) }, Else: func(cx *core.Scope) core.Node {
+			return ui.IconOf(func() *core.SVG {
+				id := app.ComposerProvider.Get()
+				return theme.ProviderIconSVG(id, app.ProviderExtends(id), cx.Dark())
+			}, toolMark, colors.Muted)
+		}},
+		core.Show{When: func() bool { return fit().thinks && c.thinks() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(c.thinks, toolType, colors.Faint, 1) }},
 	)}
 }
 
@@ -405,9 +474,19 @@ func (c *phoneComposer) howText(cx *core.Scope) string {
 }
 
 // how picks what Send does while a turn runs.
-func (c *phoneComposer) how(cx *core.Scope) core.Node {
+func (c *phoneComposer) how(cx *core.Scope, fit func() toolFit) core.Node {
+	colors := c.t.colors
 	return base.Button{TestID: "composer-send-how", LabelFunc: func() string { return c.howText(cx) }, OnPress: func(core.PressEvent) { c.choosing.Set(true) }, Style: toolFaceStyle, StyleFunc: phone.Pressed(cx),
-		Children: toolFace(c.t.colors, phone.Label(func() string { return c.howText(cx) }, phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), c.t.colors.Muted, 1))}
+		Children: []core.Node{core.Show{When: func() bool { return fit().how }, Then: func(*core.Scope) core.Node {
+			return core.Group(toolFace(colors, phone.Label(func() string { return c.howText(cx) }, toolType, colors.Muted, 1)))
+		}, Else: func(*core.Scope) core.Node {
+			return ui.IconOf(func() *core.SVG {
+				if c.steers() {
+					return lucide.Navigation()
+				}
+				return lucide.Clock()
+			}, toolMark, colors.Muted)
+		}}}}
 }
 
 // attachments are what the message carries, on one line that scrolls. A tap takes one away.
@@ -512,6 +591,13 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 				rows = append(rows, phone.ActionRow{TestID: "composer-add-command", Icon: lucide.Slash, Text: words(locales.PhThreadCommand), OnPress: insert("/")})
 			}
 			kids := []core.Node{phone.Actions(cx, rows...)}
+			if m := app.ComposerModelEntry(); m != nil && len(m.ThinkingOptions) > 0 {
+				var efforts []core.Node
+				for _, o := range m.ThinkingOptions {
+					efforts = append(efforts, phone.ActionRow{TestID: "composer-effort-" + o.ID, Text: func() string { return o.Label }, Checked: func() bool { return app.ComposerThinking.Get() == o.ID }, OnPress: leave(c.adding, func() { app.SelectComposerThinking(o.ID) })})
+				}
+				kids = append(kids, phone.CardTitle(cx, words(locales.ComposerThinking)), phone.Actions(cx, efforts...))
+			}
 			if p := app.ComposerProviderEntry(); p != nil && len(p.Modes) > 0 {
 				var modes []core.Node
 				for _, m := range p.Modes {

@@ -471,13 +471,14 @@ func phoneTextStyle(colors phone.Colors) func(textview.Part) core.Style {
 		case textview.PartCode:
 			return phone.TypeMonoName.Merge(core.Style{Background: colors.Surface2(), Color: colors.Text(), CornerRadius: 5})
 		case textview.PartCodeBlock:
-			return phone.Rounded(phone.RadiusButton).Merge(core.Style{Background: colors.CodeFill(), BorderWidth: 1, BorderColor: colors.Line()})
+			// The copy button has a column of its own, so it never lies on the code.
+			return phone.Rounded(phone.RadiusButton).Merge(core.Style{Direction: core.Row, Background: colors.CodeFill(), BorderWidth: 1, BorderColor: colors.Line()})
 		case textview.PartCodeBlockHeader:
-			return core.Style{Padding: core.All(core.Zero)}
+			return core.Style{Position: core.Relative, Padding: core.All(core.Zero), FlexShrink: core.NoShrink}
 		case textview.PartCodeBlockAction:
 			return core.Style{Padding: core.All(core.Zero), Background: core.Transparent, BorderWidth: core.Zero}
 		case textview.PartCodeBlockScroll:
-			return core.Style{Padding: core.Edges{Top: 12, Bottom: 12, Left: 14, Right: phone.Target}}
+			return phone.Grow.Merge(core.Style{Padding: core.Edges{Top: 12, Bottom: 12, Left: 14}})
 		case textview.PartCodeBlockCode:
 			return phone.TypeMono.Merge(core.Style{Color: colors.Text()})
 		case textview.PartTableCell:
