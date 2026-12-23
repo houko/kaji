@@ -70,3 +70,10 @@ func compare(a, b string) int {
 	bBase, bBuild := split(b)
 	return cmp.Or(semver.Compare(aBase, bBase), semver.Compare(aBuild, bBuild))
 }
+
+// Newer accepts only NSGo's offered version, never a URL from the network or a development build.
+func Newer(offered, current string) bool {
+	v := Version("v" + offered)
+	floor := "v" + strings.TrimPrefix(current, "v")
+	return v != "" && Version(floor) != "" && compare(v, floor) > 0
+}

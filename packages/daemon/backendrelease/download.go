@@ -25,13 +25,6 @@ func CanUpdate(t devrelease.DaemonTarget) bool {
 	return t.ID == "" && (t.Binary == "" || t.Repo == Repository)
 }
 
-// Newer accepts only NSGo's offered version, never a URL from the network or a development build.
-func Newer(offered, current string) bool {
-	v := Version("v" + offered)
-	floor := "v" + strings.TrimPrefix(current, "v")
-	return v != "" && Version(floor) != "" && compare(v, floor) > 0
-}
-
 var releaseHTTP = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	if req.URL.Scheme != "https" || len(via) >= 10 {
 		return errors.New("invalid backend release redirect")
