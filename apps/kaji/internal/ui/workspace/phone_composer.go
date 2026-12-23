@@ -242,8 +242,10 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 			PopupStyleFunc: func() core.Style {
 				return core.Style{Width: core.Pt(min(env.Window().Width-16, phone.MaxWidth)), Background: colors.Surface2(), BorderColor: colors.Line()}
 			},
-			ItemStyle:     core.Style{MinHeight: core.Pt(52), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(4, 14)},
-			ItemStyleFunc: func() core.Style { return core.Style{Focused: nil, Active: &core.Style{Opacity: core.Alpha(.7)}} },
+			ItemStyle: core.Style{MinHeight: core.Pt(52), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(4, 14)},
+			ItemStyleFunc: func() core.Style {
+				return core.Style{Focus: &core.Style{Background: colors.Surface3()}, Active: &core.Style{Opacity: core.Alpha(.7)}}
+			},
 			Items: func(query string) []base.SuggestItem {
 				shown = nil
 				if t := opened(); t.Suggest != nil {
@@ -335,11 +337,7 @@ func (c *phoneComposer) sendButton(cx *core.Scope) core.Node {
 			}
 			return phonePressed(cx)()
 		},
-		AccessibilityActionsFunc: func() []core.AccessibilityAction {
-			return []core.AccessibilityAction{{Name: "more", Label: locales.ComposerSendOptions(cx)}}
-		},
-		OnAccessibilityAction: func(string) { c.more.Set(true) },
-		Children:              []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.AccentFill), Children: []core.Node{ui.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
+		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.AccentFill), Children: []core.Node{ui.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
 }
 
 // toolFace is a choice on the open composer's last line, whose name gives way on a narrow phone.
@@ -394,7 +392,7 @@ func (c *phoneComposer) how(cx *core.Scope) core.Node {
 // attachments are what the message carries, on one line that scrolls. A tap takes one away.
 func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 	app, colors := c.t.app, c.t.colors
-	return core.Scroll{TestID: "composer-attachments", Axis: core.Horizontal, HideIndicators: true, Style: core.Style{Height: core.Pt(composerThumb + 8), FlexShrink: core.NoShrink}, Children: []core.Node{
+	return core.Scroll{TestID: "composer-attachments", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(composerThumb + 8), FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, Gap: 8, Padding: core.Edges{Left: 7, Right: 7, Top: 6}}, Children: []core.Node{
 			core.Each(app.PendingAttachments.Get, state.AttachmentKey, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
 				att := core.Untracked(cx, item)
@@ -519,7 +517,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 						return cmp.Or(state.PromptStashSnippet(e()), locales.ComposerStashAttachments(cx, len(e().Attachments)))
 					}, Detail: func() string { return "" }, OnPress: leave(c.more, func() { app.Chat.RestoreStash(id) }), Action: core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
 						phone.IconButton{TestID: "composer-stash-save-prompt-" + n, Icon: lucide.BookmarkPlus, Label: words(locales.SavedPromptSaveAs), OnPress: leave(c.more, func() { app.Prompts.SaveStashAsPrompt(id) })},
-						phone.IconButton{TestID: "composer-stash-delete-" + n, Icon: lucide.Trash2, Label: words(locales.ComposerStashDelete), OnPress: func() { app.Chat.DeleteStash(id) }},
+						phone.IconButton{TestID: "composer-stash-delete-" + n, Icon: lucide.Trash, Label: words(locales.ComposerStashDelete), OnPress: func() { app.Chat.DeleteStash(id) }},
 					}}}
 				})}
 			}},

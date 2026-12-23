@@ -60,7 +60,7 @@ func (t *phoneThread) earlierWork(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return len(orders()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "thread-earlier", Children: []core.Node{
 			core.Show{When: func() bool { return folded() > 0 }, Then: func(cx *core.Scope) core.Node {
-				return line(cx, "thread-earlier-more", lucide.History, colors.Muted, func() string { return locales.PhThreadEarlier(cx, folded()) }, nil, func() { all.Set(true) })
+				return line(cx, "thread-earlier-more", lucide.RotateCcwClock, colors.Muted, func() string { return locales.PhThreadEarlier(cx, folded()) }, nil, func() { all.Set(true) })
 			}},
 			core.Each(func() []protocol.BotItem { return orders()[folded():] }, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, it func() protocol.BotItem, _ func() int) core.Node {
 				id := core.Untracked(cx, it).ID
@@ -89,7 +89,7 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 		}
 		return nil
 	}
-	recovered := func() []protocol.QueuedMessage {
+	recovered := func() []state.ComposerDraftEntry {
 		return app.Chat.Recovered(app.ActiveHostID.Get() + "/agent:" + owner())
 	}
 	return core.Group{

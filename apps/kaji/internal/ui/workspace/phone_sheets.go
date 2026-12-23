@@ -40,7 +40,7 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 			cx.SetClipboard(item.Text)
 			cx.PlayHaptic(core.HapticLight)
 		}),
-		action("message-select", lucide.TextSelect, locales.PhThreadSelectText, func() { t.selecting.show(row) }),
+		action("message-select", lucide.TextCursorInput, locales.PhThreadSelectText, func() { t.selecting.show(row) }),
 	}
 	if item.Type == protocol.TimelineUserMessage {
 		return append(rows, action("message-copy-prompt-link", lucide.Link, locales.ComposerCopyPromptLink, func() {

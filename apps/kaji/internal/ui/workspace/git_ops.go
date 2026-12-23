@@ -79,11 +79,14 @@ func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 
 func (g *gitOps) status() *protocol.CheckoutStatus { return g.app.CheckoutStatus.Get() }
 
-func (g *gitOps) baseBranch() string {
-	if ws := g.app.SelectedWorkspace(); ws != nil && ws.BaseBranch != "" {
+func (g *gitOps) baseBranch() string { return baseBranch(g.app) }
+
+// baseBranch is the branch the selected workspace compares and merges against (tracked).
+func baseBranch(app *state.AppState) string {
+	if ws := app.SelectedWorkspace(); ws != nil && ws.BaseBranch != "" {
 		return ws.BaseBranch
 	}
-	if st := g.status(); st != nil && st.BaseBranch != "" {
+	if st := app.CheckoutStatus.Get(); st != nil && st.BaseBranch != "" {
 		return st.BaseBranch
 	}
 	return "main"
