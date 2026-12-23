@@ -79,9 +79,14 @@ func mobileHost(cx *core.Scope, app *state.AppState) core.Node {
 			// A page of one of the computer's sections shows a detail in its list's place, which goes first too.
 			held := func() bool { return l.Open() || r.Page == state.PhoneSection && sh.PhonePartOpen() }
 			page.NoPopOnBackFunc, page.NoPopOnSwipeFunc = held, held
+			// The stack asks NoPopOnBackFunc after this has run, so the level closes once the press is over.
 			page.OnBackPress = func() {
-				if !l.Back(cx) {
-					sh.MobileBack()
+				if core.Untracked(cx, held) {
+					cx.Post(func() {
+						if !l.Back(cx) {
+							sh.MobileBack()
+						}
+					})
 				}
 			}
 			page.OnDismiss = func() { sh.PhonePopped(r) }

@@ -287,12 +287,12 @@ func DesignNavigation(t *testing.T) {
 	}
 
 	app.Press("id:ws-mobile-design")
-	app.WaitFor("id:pane-sheet >> id:design-brief", 3*time.Second)
+	app.WaitFor("id:phone-pane-design >> id:design-brief", 3*time.Second)
 	if app.Find("id:design-submit").Props.Disabled {
 		t.Fatal("design draft lost after changing tabs and resizing")
 	}
-	app.Press("id:pane-sheet-close")
-	app.WaitForGone("id:pane-sheet", 3*time.Second)
+	app.Press("id:btn-mobile-back")
+	app.WaitForGone("id:phone-pane-design", 3*time.Second)
 	app.WaitFor("id:pane-chat", 3*time.Second)
 }
 

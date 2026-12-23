@@ -140,7 +140,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	j := newJourney(cx, app)
 	// A phone and a window that opens as narrow as one land in the control room, and a window narrowed later shows it in the world's place until it is wide again.
 	touch := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
-	opening := true
+	opening, narrow := true, false
 	var worldNav state.NavSection // the district the control room took the place of
 	cx.Effect(func() {
 		compact := isCompact.Get()
@@ -157,8 +157,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					app.ActiveNav.Set(worldNav)
 				}
 				worldNav = ""
+			case !compact && narrow && app.ActiveNav.Get() == state.NavStudio && app.Shell.StaffID.Get() == "" && !app.Shell.MoreDetailOpen.Get():
+				// Every root tab of a narrow window is NavStudio; a wide one has Home.
+				app.ActiveNav.Set(state.NavHome)
 			}
-			opening = false
+			opening, narrow = false, compact
 		})
 	})
 	// A shortcut for the already selected tool emits no ActiveNav change.

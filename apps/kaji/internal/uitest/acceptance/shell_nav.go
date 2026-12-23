@@ -359,14 +359,14 @@ func AcceptShellNavigation(t *testing.T) {
 
 	// 12. Compact layout: tab bar, Spaces, More and back.
 	app.Resize(420, 820)
-	// A workspace fills a compact window without the tab bar; Home brings it back.
+	// A workspace covers the tab bar in a compact window; the key that shows Home elsewhere brings the tabs back.
 	app.WaitForGone("id:left-sidebar", 3*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
 	app.Key("mod+8")
-	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:control-room-surface", 3*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
 	app.Settle()
-	app.Screenshot("shell-nav/16-compact-home")
+	app.Screenshot("shell-nav/16-compact-control")
 	fixture.PressMobileTab(app, "tab-settings")
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.Settle()
@@ -377,7 +377,7 @@ func AcceptShellNavigation(t *testing.T) {
 	app.WaitFor("id:more-surface", 3*time.Second)
 	// Settings covers the tab it was opened from.
 	app.Back()
-	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:control-room-surface", 3*time.Second)
 	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	app.Settle()
@@ -494,15 +494,9 @@ func PaneNavigation(t *testing.T) {
 	app.Press("id:home-pane-diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.WaitFor("id:right-explorer", 3*time.Second)
+	// The tool that shows is a page of its own in a compact window, and again a document of the workspace in a wide one.
 	app.Resize(390, 844)
-	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
-	app.Press("id:pane-sheet-close")
-	app.WaitForGone("id:pane-sheet", 3*time.Second)
-	app.Press("id:ws-mobile-more")
-	app.WaitFor("id:ws-mobile-pane-editor", 3*time.Second)
-	app.Press("id:ws-mobile-pane-diff")
-	app.WaitFor("id:pane-sheet >> id:pane-diff", 3*time.Second)
-	app.Press("id:pane-sheet-close")
+	app.WaitFor("id:phone-pane-diff >> id:pane-diff", 5*time.Second)
 	app.Resize(1100, 760)
 	app.WaitFor("id:right-explorer", 5*time.Second)
 	app.WaitFor("id:nav-home", 5*time.Second)

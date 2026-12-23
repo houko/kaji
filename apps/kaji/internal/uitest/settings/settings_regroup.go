@@ -209,7 +209,7 @@ func SettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
 
 func SettingsPhoneGroups(t *testing.T) {
 	app, _, _ := fixture.AcceptI18nApp(t, "zh-Hans", 390, 844, core.IdiomPhone)
-	app.WaitFor("id:home-surface", 5*time.Second)
+	app.WaitFor("id:control-room-surface", 5*time.Second)
 	fixture.PressMobileTab(app, "tab-settings")
 	app.WaitFor("id:more-list", 3*time.Second)
 	app.Settle()

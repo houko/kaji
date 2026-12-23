@@ -80,15 +80,14 @@ func InteractionMotion(t *testing.T) {
 	app.Resize(390, 844)
 	app.Advance(350 * time.Millisecond)
 	app.Press("id:ws-mobile-design")
-	app.Advance(450 * time.Millisecond)
-	app.Press("id:pane-sheet-close")
-	app.Advance(50 * time.Millisecond)
-	if !app.Exists("id:pane-sheet >> id:design-brief") {
-		t.Fatal("sheet discarded its contents before the exit animation finished")
-	}
 	app.Advance(500 * time.Millisecond)
-	if app.Exists("id:pane-sheet") || !app.Exists("id:pane-chat") {
-		t.Fatal("mobile sheet did not return to chat")
+	if !app.Exists("id:phone-pane-design >> id:design-brief") || app.Exists("id:pane-chat") {
+		t.Fatal("the tool did not open as a page over the chat")
+	}
+	app.Press("id:btn-mobile-back")
+	app.Advance(500 * time.Millisecond)
+	if app.Exists("id:phone-pane-design") || !app.Exists("id:pane-chat") {
+		t.Fatal("back from the tool did not return to the chat")
 	}
 
 	app.Resize(1280, 820)

@@ -155,7 +155,6 @@ func TestKajiCompactMobileLayout(t *testing.T)            { mobile.CompactMobile
 func TestKajiMobileShell(t *testing.T)                    { mobile.MobileShell(t) }
 func TestKajiMobileNewTask(t *testing.T)                  { mobile.MobileNewTask(t) }
 func TestKajiMobileSpaces(t *testing.T)                   { mobile.MobileSpaces(t) }
-func TestKajiMobileHomeRows(t *testing.T)                 { mobile.MobileHomeRows(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }
 func TestKajiChildApprovalsInParent(t *testing.T) { navigation.ChildApprovalsInParent(t) }

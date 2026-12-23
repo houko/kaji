@@ -68,34 +68,34 @@ func MobileShell(t *testing.T) {
 	}
 	pending := func(agentID string) int { return len(fixture.AgentAttention(t, cl, agentID).PendingPermissions) }
 
-	// 1. The app lands on the control room with the tab bar; Home is the next tab.
+	// 1. The app lands on the control room with the tab bar.
 	app.WaitFor("id:control-room-surface", 5*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-control")
-	fixture.PressMobileTab(app, "tab-home")
-	app.WaitFor("id:home-surface", 5*time.Second)
-	fixture.TabSelected(t, app, "tab-home")
 
-	// 2. A permission and a question wait on Home; Approve on the permission's row answers it in place.
+	// 2. A permission and a question wait there; Allow on the permission's row answers it in place. From another tab a dot says that someone waits, and the count is in the tab's label.
 	build := create("fix-auth-401", "Run shell verification with permission")
 	ask := create("api-pagination", "Ask a question about storage")
 	app.WaitUntil(10*time.Second, func() bool { return pending(build.Agent.ID) == 1 })
-	app.WaitFor("id:home-approve-"+build.Workspace.ID, 5*time.Second)
-	app.WaitFor("id:home-option-"+ask.Workspace.ID+"-1", 5*time.Second)
-	// A dot on the control room's tab says someone waits there; the count is in the tab's label.
+	app.WaitFor("id:studio-ctrl-allow-agent:"+build.Agent.ID, 5*time.Second)
+	app.WaitFor("id:studio-ctrl-option-agent:"+ask.Agent.ID+"-1", 5*time.Second)
+	fixture.PressMobileTab(app, "tab-team")
 	app.WaitFor("id:tab-control-waits", 3*time.Second)
 	if label := app.Find(fixture.MobileTabSelector("tab-control")).Props.Label; !strings.Contains(label, "2") {
 		t.Fatalf("the control room's tab is labelled %q, without the two who wait", label)
 	}
+	fixture.PressMobileTab(app, "tab-control")
+	app.WaitForGone("id:tab-control-waits", 3*time.Second)
 	app.Settle()
-	app.Screenshot("mobile/after-home")
-	app.Press("id:home-approve-" + build.Workspace.ID)
+	app.Screenshot("mobile/after-control")
+	time.Sleep(450 * time.Millisecond) // Rows that have just moved ignore taps.
+	app.Press("id:studio-ctrl-allow-agent:" + build.Agent.ID)
 	app.WaitUntil(8*time.Second, func() bool { return pending(build.Agent.ID) == 0 })
-	if !app.Exists("id:home-surface") || app.Exists("id:workspace-surface") {
-		t.Fatal("approving on the row left Home")
+	if !app.Exists("id:control-room-surface") || app.Exists("id:workspace-surface") {
+		t.Fatal("allowing on the row left the control room")
 	}
 
-	// 3. More shows common destinations and groups. Fleet opens in place and back returns to the list, then to Home, which the settings were opened from.
+	// 3. More shows common destinations and groups. Fleet opens over the list and back returns to it, then to the control room, which the settings were opened from.
 	fixture.PressMobileTab(app, "tab-settings")
 	app.WaitFor("id:more-surface", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-settings")
@@ -116,51 +116,31 @@ func MobileShell(t *testing.T) {
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.Back()
-	app.WaitFor("id:home-surface", 3*time.Second)
-	fixture.TabSelected(t, app, "tab-home")
+	app.WaitFor("id:control-room-surface", 3*time.Second)
+	fixture.TabSelected(t, app, "tab-control")
 
-	// 4. A workspace opened from Home covers the tab bar; back returns to Home and its agent keeps running.
+	// 4. A workspace covers the tab bar; back returns to the tab it was opened from and its agent keeps running.
 	hang := create("nightly-build", "Tail the build log and hang forever")
-	// On a desktop's renderer the list has the focus after back, which holds its rows until the key that shows the new ones.
-	app.WaitUntil(8*time.Second, func() bool { return app.Exists("id:home-section-working") || app.Exists("id:home-show-new") })
-	if app.Exists("id:home-show-new") {
-		app.Press("id:home-show-new")
-	}
-	app.WaitFor("id:home-section-working", 8*time.Second)
-	app.WaitFor("id:home-select-"+hang.Workspace.ID, 5*time.Second)
-	app.Press("id:home-select-" + hang.Workspace.ID)
+	fixture.PressMobileTab(app, "tab-spaces")
+	fixture.RevealRow(app, hang.Workspace.ID)
+	app.Press("id:ws-row-" + hang.Workspace.ID)
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
 	app.WaitFor("id:agent-composer >> text:Stop", 5*time.Second)
 	fixture.ExpireToasts(app)
 	app.Back()
-	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:spaces-surface", 3*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
-	fixture.TabSelected(t, app, "tab-home")
+	fixture.TabSelected(t, app, "tab-spaces")
 	fixture.AgentKeepsRunning(t, cl, hang.Agent.ID, "back")
 
-	// 5. A row's long press, or a secondary click, offers Done and Snooze.
-	row := "id:home-row-" + hang.Workspace.ID
-	if fixture.Headless() {
-		app.LongPress(row)
-	} else {
-		app.RightClick(row)
-	}
-	app.WaitFor("id:home-menu-done-"+hang.Workspace.ID, 3*time.Second)
-	app.WaitFor("id:home-menu-snooze-"+hang.Workspace.ID, 3*time.Second)
-	app.Key("escape")
-	app.WaitForGone("id:home-menu-done-"+hang.Workspace.ID, 3*time.Second)
-
-	// 6. With changes in the checkout and the agent idle, the workspace shows its diff stat and Ship over the composer.
+	// 5. With changes in the checkout and the agent idle, the workspace shows its diff stat and Ship over the composer.
 	if _, err := cl.WaitForFinish(ctx, build.Agent.ID, 15000); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# mobile share\n\nShare sheets from the phone.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	fixture.PressMobileTab(app, "tab-spaces")
-	app.WaitFor("id:spaces-surface", 3*time.Second)
-	fixture.TabSelected(t, app, "tab-spaces")
 	fixture.RevealRow(app, build.Workspace.ID)
 	app.Press("id:ws-row-" + build.Workspace.ID)
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
@@ -169,30 +149,29 @@ func MobileShell(t *testing.T) {
 	app.Settle()
 	app.Screenshot("mobile/after-ship")
 
-	// 7. The diff stat opens Review as a full-screen sheet; a permission that comes while it shows takes the attention slot at its foot.
+	// 6. The diff stat opens Review as a page over the conversation; a permission that comes while it shows takes the attention slot at its foot.
 	app.Press("id:ws-mobile-review")
-	app.WaitFor("id:pane-sheet", 3*time.Second)
-	app.WaitFor("id:pane-sheet >> id:pane-diff", 5*time.Second)
-	app.WaitFor("id:pane-sheet >> id:radio-instrument", 3*time.Second)
-	app.WaitForGone("id:pane-sheet >> id:diff-mode-select", 3*time.Second)
+	app.WaitFor("id:phone-pane-diff >> id:pane-diff", 5*time.Second)
+	app.WaitFor("id:phone-pane-diff >> id:radio-instrument", 3*time.Second)
+	app.WaitForGone("id:phone-pane-diff >> id:diff-mode-select", 3*time.Second)
 	app.Press("id:radio-instrument")
-	app.WaitFor("id:pane-sheet >> id:diff-mode-select", 3*time.Second)
+	app.WaitFor("id:phone-pane-diff >> id:diff-mode-select", 3*time.Second)
 	app.Press("id:radio-instrument")
-	app.WaitForGone("id:pane-sheet >> id:diff-mode-select", 3*time.Second)
+	app.WaitForGone("id:phone-pane-diff >> id:diff-mode-select", 3*time.Second)
 	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: build.Agent.ID, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitUntil(10*time.Second, func() bool { return pending(build.Agent.ID) == 1 })
-	app.WaitFor("id:pane-sheet >> id:attention-slot >> id:permission-card", 8*time.Second)
+	app.WaitFor("id:phone-pane-diff >> id:attention-slot >> id:permission-card", 8*time.Second)
 	if n := len(app.Query("id:attention-slot")); n != 1 {
-		t.Fatalf("%d attention slots show, want the sheet's alone", n)
+		t.Fatalf("%d attention slots show, want the page's alone", n)
 	}
 	app.Settle()
 	app.Screenshot("mobile/after-workspace-approval")
 
-	// Closing the sheet returns to the chat, the slot back over the composer; back returns to Spaces, where the workspace was opened.
-	app.Press("id:pane-sheet-close")
-	app.WaitForGone("id:pane-sheet", 3*time.Second)
+	// Back from it is the chat, the slot over the composer again, and then Spaces, where the workspace was opened.
+	app.Press("id:phone-pane-diff >> id:btn-mobile-back")
+	app.WaitForGone("id:phone-pane-diff", 3*time.Second)
 	app.WaitFor("id:attention-slot >> id:permission-card", 3*time.Second)
 	// The permission's notification stays until it is answered or closed, and back closes it first, as it does any layer over the page.
 	if toast := "id:agent:" + build.Agent.ID + "-close"; app.Exists(toast) {
@@ -235,97 +214,6 @@ func MobileNewTask(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("dispatched workspaces: %v %+v", err, list)
 	}
-}
-
-// MobileHomeRows covers Home's rows on a phone: no row keeps a selection highlight, neither the first one, which the keys would act on at a desk, nor one tapped open and come back from; and a swipe on a row snoozes it.
-func MobileHomeRows(t *testing.T) {
-	app, cl, repo := startMobileShellApp(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	ready := func(title, prompt string) protocol.CreateWorkspaceResponse {
-		t.Helper()
-		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: title, InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: prompt})
-		if err != nil || res.Agent == nil {
-			t.Fatalf("create %s: %v", title, err)
-		}
-		if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 15000); err != nil {
-			t.Fatal(err)
-		}
-		return res
-	}
-	notes := ready("release-notes", "Draft the release notes")
-	docs := ready("docs-refresh", "Refresh the getting started guide")
-	hang, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "nightly-build", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "Tail the build log and hang forever"})
-	if err != nil || hang.Agent == nil {
-		t.Fatalf("create nightly-build: %v", err)
-	}
-	fixture.PressMobileTab(app, "tab-home")
-	app.WaitFor("id:home-surface", 5*time.Second)
-	for _, w := range []string{notes.Workspace.ID, docs.Workspace.ID} {
-		app.WaitFor("id:home-section-ready >> id:home-row-"+w, 8*time.Second)
-	}
-	// Under -target the platform's own idiom applies, which is a phone only on a phone.
-	unmarked := func(when string, ids ...string) {
-		t.Helper()
-		if !fixture.Headless() {
-			return
-		}
-		for _, w := range ids {
-			if bg := app.Find("id:home-row-" + w).Style.Background; bg != 0 {
-				t.Fatalf("%s: row %s is highlighted (%v) on a phone", when, w, bg)
-			}
-		}
-	}
-	app.Settle()
-	unmarked("on landing", notes.Workspace.ID, docs.Workspace.ID)
-
-	// A tapped row opens its workspace; back on Home it is not left highlighted.
-	app.WaitFor("id:home-section-working", 8*time.Second)
-	app.WaitFor("id:home-select-"+hang.Workspace.ID, 5*time.Second)
-	app.Press("id:home-select-" + hang.Workspace.ID)
-	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
-	fixture.ExpireToasts(app)
-	app.Back()
-	app.WaitFor("id:home-surface", 3*time.Second)
-	app.WaitFor("id:home-row-"+hang.Workspace.ID, 3*time.Second)
-	app.Settle()
-	app.Screenshot("mobile/home-rows")
-	unmarked("back from a tapped row", hang.Workspace.ID, docs.Workspace.ID)
-
-	// A swipe offers Snooze, whose choice moves the workspace to Snoozed.
-	app.SwipeAction("id:home-select-"+docs.Workspace.ID, "snooze")
-	app.WaitFor("id:ws-snooze-tomorrow-"+docs.Workspace.ID, 3*time.Second)
-	app.Screenshot("mobile/home-rows-snooze")
-	app.Press("id:ws-snooze-tomorrow-" + docs.Workspace.ID)
-	app.WaitUntil(5*time.Second, func() bool {
-		list, err := cl.ListWorkspaces(ctx, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, w := range list {
-			if w.ID == docs.Workspace.ID {
-				return w.IsSnoozed(time.Now())
-			}
-		}
-		return false
-	})
-	app.WaitForGone("id:home-section-ready >> id:home-row-"+docs.Workspace.ID, 3*time.Second)
-	app.WaitFor("id:home-section-snoozed", 3*time.Second)
-
-	// A phone turned sideways is wider than the compact breakpoint but still has no detail pane and shows no selection, so a tap still opens the row rather than selecting it unseen.
-	if !fixture.Headless() {
-		return
-	}
-	app.Resize(844, 390)
-	// A landscape handset keeps the tab bar and the same host.
-	app.WaitFor("id:tab-bar", 3*time.Second)
-	if app.Exists("id:campus-floor") {
-		t.Fatal("a rotated phone mounted the desktop world")
-	}
-	app.Settle()
-	unmarked("sideways", notes.Workspace.ID)
-	app.Press("id:home-select-" + notes.Workspace.ID)
-	app.WaitForGone("id:home-surface", 3*time.Second)
 }
 
 // MobileControlRoom runs the phone's landing page, the desktop's Central Control Room as a list: a permission answered in its row and one answered on the employee's page, an employee stopped, a direct order, a new order and its verification command, a broadcast, and the orders page that back leaves.
@@ -670,11 +558,11 @@ func MobilePairAgain(t *testing.T) {
 	if app.Exists("id:phone-reconnect") {
 		t.Fatal("the bar offers to reconnect to a computer without an address")
 	}
-	fixture.PressMobileTab(app, "tab-home")
+	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:phone-unreached >> text:paired through a relay", 3*time.Second)
 	app.Settle()
 	app.Screenshot("pairing/pair-again")
-	for _, tab := range []string{"tab-control", "tab-spaces", "tab-bots"} {
+	for _, tab := range []string{"tab-control", "tab-spaces", "tab-team"} {
 		fixture.PressMobileTab(app, tab)
 		app.WaitFor("id:phone-unreached", 3*time.Second)
 		app.Settle()

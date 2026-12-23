@@ -260,7 +260,7 @@ func HomeLanding(t *testing.T) {
 	empty.WaitFor("id:workspace-surface", 5*time.Second)
 }
 
-// HomeRecovery opens the same compact layout with a request interrupted before its receipt arrived.
+// HomeRecovery opens a compact layout's composer with a request interrupted before its receipt arrived.
 func HomeRecovery(t *testing.T) {
 	r := state.HomeDispatch{Key: "workspace-resume", HostID: "local", HostName: "Local", ProjectName: "kaji-triage", Text: "Verify the export flow", Provider: "demo", Count: 1, Stage: protocol.CreationStageWorkspace}
 	app, cl, repo := startHomeTestApp(t, 390, 844, nil, r)
@@ -271,8 +271,8 @@ func HomeRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture.PressMobileTab(app, "tab-home")
-	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 8*time.Second)
+	fixture.PressMobileTab(app, "tab-spaces")
+	app.WaitFor("id:ws-row-"+perm.Workspace.ID, 8*time.Second)
 	app.Press("id:compose-key")
 	app.WaitFor("id:home-restore-"+r.Key, 5*time.Second)
 	// Cached receipts appear before the daemon has confirmed the project identity.
@@ -307,27 +307,10 @@ func HomeRecovery(t *testing.T) {
 	}
 }
 
-// HomeCompact checks Home in a phone-wide window: a row's answers stand below its title instead of squeezing it away, and the composer's pickers stay clear of Dispatch.
+// HomeCompact checks a phone-wide window's composer: its pickers stay clear of Dispatch.
 func HomeCompact(t *testing.T) {
-	app, cl, repo := startHomeTestApp(t, 390, 844, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
-	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: demo, InitialPrompt: "Run shell verification with permission"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture.PressMobileTab(app, "tab-home")
-	app.WaitFor("id:home-surface", 5*time.Second)
-	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 8*time.Second)
-	app.Settle()
-	title, approve := app.Find("id:home-select-"+perm.Workspace.ID).WindowFrame(), app.Find("id:home-approve-"+perm.Workspace.ID).WindowFrame()
-	if title.Size.Width < 150 {
-		t.Fatalf("the row's title is squeezed to %vpt beside its actions", title.Size.Width)
-	}
-	if approve.Origin.Y < title.Origin.Y+title.Size.Height {
-		t.Fatalf("the row's actions (y %v) share the line of its title (y %v, height %v) in a narrow window", approve.Origin.Y, title.Origin.Y, title.Size.Height)
-	}
+	app, _, _ := startHomeTestApp(t, 390, 844, nil)
+	fixture.PressMobileTab(app, "tab-spaces")
 	app.Press("id:compose-key")
 	app.WaitFor("id:home-dispatch-send", 3*time.Second)
 	app.Settle()

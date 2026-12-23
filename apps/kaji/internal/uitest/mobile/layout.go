@@ -31,11 +31,7 @@ func CompactMobileLayout(t *testing.T) {
 			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(390, 844))
-	fixture.PressMobileTab(app, "tab-home")
-
-	app.WaitFor("id:home-surface", 3*time.Second)
-	app.WaitFor("id:welcome-start-demo", 5*time.Second)
-	app.Press("id:welcome-start-demo")
+	fixture.StartPhoneDemo(app)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Settle()

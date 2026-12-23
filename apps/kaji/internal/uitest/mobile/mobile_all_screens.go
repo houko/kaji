@@ -38,34 +38,31 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
-	fixture.PressMobileTab(app, "tab-home")
 
-	// Start a demo workspace so Projects, Fleet, Spaces, and Workspace sheets have real data.
-	app.WaitFor("id:home-surface", 5*time.Second)
-	app.WaitFor("id:welcome-start-demo", 5*time.Second)
-	app.Press("id:welcome-start-demo")
+	// Start a demo workspace so Projects, Fleet, Spaces, and the workspace's tools have real data.
+	fixture.StartPhoneDemo(app)
 	app.WaitFor("id:mobile-workspace-header", 8*time.Second)
 	app.WaitFor("text:Analysis for", 8*time.Second)
 	app.Settle()
 
-	// 1. Mobile Workspace sheets: PR/Git, Terminal, Scripts.
+	// 1. The workspace's tools as pages: PR/Git and Scripts.
 	app.Press("id:ws-mobile-more")
 	app.Press("id:ws-mobile-pane-git")
-	app.WaitFor("id:pane-sheet", 3*time.Second)
+	app.WaitFor("id:phone-pane-git", 3*time.Second)
 	app.Settle()
-	app.Screenshot("mobile-all/16-workspace-git-sheet")
+	app.Screenshot("mobile-all/16-workspace-git")
 	app.Back()
-	app.WaitForGone("id:pane-sheet", 3*time.Second)
+	app.WaitForGone("id:phone-pane-git", 3*time.Second)
 
 	app.Press("id:ws-mobile-more")
 	app.Press("id:ws-mobile-pane-scripts")
-	app.WaitFor("id:pane-sheet", 3*time.Second)
+	app.WaitFor("id:phone-pane-scripts", 3*time.Second)
 	app.Settle()
-	app.Screenshot("mobile-all/18-workspace-scripts-sheet")
+	app.Screenshot("mobile-all/18-workspace-scripts")
 	app.Back()
-	app.WaitForGone("id:pane-sheet", 3*time.Second)
+	app.WaitForGone("id:phone-pane-scripts", 3*time.Second)
 
-	// Return to Home tab bar.
+	// Return to the tab it was opened from.
 	app.Press("id:btn-mobile-back")
 	app.WaitFor("id:tabbar", 3*time.Second)
 

@@ -93,17 +93,17 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app, cl, ws := fixture.AcceptI18nApp(t, "zh-Hans", w, 844, core.IdiomPhone)
 	shot := func(name string) { app.Settle(); app.Screenshot("accept-mobile-i18n/phone-" + name) }
 
-	// 1. Home with the tab bar, every tab named in Chinese.
-	app.WaitFor("id:home-surface", 5*time.Second)
+	// 1. The control room with the tab bar, every tab named in Chinese.
+	app.WaitFor("id:control-room-surface", 5*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
-	fixture.TabSelected(t, app, "tab-home")
+	fixture.TabSelected(t, app, "tab-control")
 	localizedLabel(t, app, "id:open-settings")
-	for _, tab := range []string{"tab-control", "tab-home", "tab-spaces", "tab-bots"} {
+	for _, tab := range []string{"tab-control", "tab-spaces", "tab-team"} {
 		localizedLabel(t, app, fixture.MobileTabSelector(tab))
 	}
-	app.WaitFor("id:tab-bar >> text:主页", 3*time.Second)
-	acceptLocalized(t, app, "home", w)
-	shot("01-home")
+	app.WaitFor("id:tab-bar >> text:团队", 3*time.Second)
+	acceptLocalized(t, app, "control", w)
+	shot("01-control")
 
 	// 2. Spaces lists the workspace; its row opens the workspace over the tab bar.
 	fixture.PressMobileTab(app, "tab-spaces")
@@ -134,13 +134,13 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	acceptLocalized(t, app, "workspace", w)
 	shot("03-workspace-chat")
 
-	// 3. The header is one row with no pane picker: the main view is always the chat, and the other panes show as sheets over it.
+	// 3. The header is one row with no pane picker: the page is the chat, and its tools are pages over it.
 	app.WaitForGone("id:btn-mobile-pane-switcher", 3*time.Second)
 	if h := app.Find("id:mobile-workspace-header").WindowFrame().Size.Height; h > 56 {
 		t.Errorf("the phone workspace header is %vpt tall, want one row", h)
 	}
 
-	// 4. The tools menu lists the sheets and actions by name; Git opens as a sheet that closes back to the chat.
+	// 4. The tools menu lists the tools and actions by name; Git opens as a page whose back is the chat.
 	app.Press("id:ws-mobile-more")
 	app.WaitFor("id:ws-mobile-pane-git", 3*time.Second)
 	for _, item := range []string{"ws-mobile-pane-git", "ws-mobile-pane-terminal", "ws-mobile-files", "ws-mobile-pane-browser", "ws-mobile-pane-scripts"} {
@@ -149,21 +149,21 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	acceptLocalized(t, app, "workspace more menu", w)
 	shot("06-workspace-more")
 	app.Press("id:ws-mobile-pane-git")
-	app.WaitFor("id:pane-sheet", 3*time.Second)
-	localizedLabel(t, app, "id:pane-sheet-close")
-	acceptLocalized(t, app, "git sheet", w)
-	shot("07-git-sheet")
-	app.Press("id:pane-sheet-close")
-	app.WaitForGone("id:pane-sheet", 3*time.Second)
+	app.WaitFor("id:phone-pane-git", 3*time.Second)
+	localizedLabel(t, app, "id:btn-mobile-back")
+	acceptLocalized(t, app, "git page", w)
+	shot("07-git")
+	app.Press("id:btn-mobile-back")
+	app.WaitForGone("id:phone-pane-git", 3*time.Second)
 
-	// 5. The diff stat opens Review as a sheet with the changed file.
+	// 5. The diff stat opens Review as a page with the changed file.
 	app.Press("id:ws-mobile-review")
-	app.WaitFor("id:pane-sheet >> id:pane-diff", 5*time.Second)
-	app.WaitFor("id:pane-sheet >> text:README.md >> nth=0", 5*time.Second)
-	acceptLocalized(t, app, "review sheet", w)
-	shot("08-review-sheet")
+	app.WaitFor("id:phone-pane-diff >> id:pane-diff", 5*time.Second)
+	app.WaitFor("id:phone-pane-diff >> text:README.md >> nth=0", 5*time.Second)
+	acceptLocalized(t, app, "review page", w)
+	shot("08-review")
 	app.Back()
-	app.WaitForGone("id:pane-sheet", 3*time.Second)
+	app.WaitForGone("id:phone-pane-diff", 3*time.Second)
 
 	// 6. Back leaves the workspace for Spaces, where it was opened.
 	fixture.ExpireToasts(app)

@@ -92,9 +92,7 @@ func ShareInVisualAcceptance(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	ui, app := startShareInApp(t, d, nil)
-	fixture.PressMobileTab(ui, "tab-home")
-	ui.WaitFor("id:welcome-start-demo", 3*time.Second)
-	ui.Press("id:welcome-start-demo")
+	fixture.StartPhoneDemo(ui)
 	ui.WaitFor("id:workspace-surface", 5*time.Second)
 	ui.WaitFor("text:Analysis for", 5*time.Second)
 	agent := readApp(ui, func() protocol.AgentSnapshot {
@@ -166,8 +164,8 @@ func ShareInVisualAcceptance(t *testing.T) {
 
 	// 3. A file opened while connected is kept; once the host is gone it opens from that copy under the offline banner.
 	ui.Post(func() { app.OpenFile("main.go") })
-	// The phone's main view stays the chat: a file opened from anywhere shows in a sheet over it.
-	ui.WaitFor("id:pane-sheet >> id:pane-editor", 5*time.Second)
+	// A file opened from anywhere is a page over the chat.
+	ui.WaitFor("id:phone-pane-editor >> id:pane-editor", 5*time.Second)
 	ws := readApp(ui, func() string { return app.SelectedWorkspace().Cwd })
 	waitApp(t, ui, 5*time.Second, "main.go to be cached", func() bool {
 		_, _, _, ok := app.ViewedFiles.Offline("local", ws, "main.go")
@@ -281,9 +279,7 @@ func ShareSheetWaitsForSwitchedHost(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	ui, app := startShareInApp(t, d, nil)
-	fixture.PressMobileTab(ui, "tab-home")
-	ui.WaitFor("id:welcome-start-demo", 3*time.Second)
-	ui.Press("id:welcome-start-demo")
+	fixture.StartPhoneDemo(ui)
 	ui.WaitFor("id:workspace-surface", 5*time.Second)
 	ui.WaitFor("text:Analysis for", 5*time.Second)
 	local := readApp(ui, func() string { return app.ActiveHostID.Get() })
