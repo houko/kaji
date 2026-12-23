@@ -25,7 +25,6 @@ const (
 )
 
 func (t *phoneThread) openSteps(turn int64) {
-	t.conv.StopFollowing()
 	t.steps.Set(turn)
 	t.stepsOpen.Set(true)
 }
@@ -256,6 +255,7 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step) cor
 		}})
 	}
 	output := func() string { return strings.TrimRight(detail().Output, "\n") }
+	lineCount := func() int { return strings.Count(output(), "\n") + 1 }
 	kids = append(kids, core.Show{When: func() bool { return step().Failed() && output() != "" }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: under, Children: []core.Node{
 			core.View{TestID: "thread-step-output", Style: core.Style{Padding: core.Symmetric(10, 12)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: ui.Filled(colors.CommandFill), Children: []core.Node{
@@ -264,9 +264,11 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step) cor
 					return strings.Join(all[max(0, len(all)-failedLines):], "\n")
 				}, phone.TypeMono.Merge(core.Style{LineHeight: 20}), colors.Muted, 0),
 			}},
-			core.View{Style: core.Style{AlignItems: core.AlignStart, Margin: core.Edges{Left: -12}}, Children: []core.Node{
-				phone.TextAction(cx, "thread-step-full", func() string { return locales.PhThreadOutputLines(cx, strings.Count(output(), "\n")+1) }, open),
-			}},
+			core.Show{When: func() bool { return lineCount() > failedLines }, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{AlignItems: core.AlignStart, Margin: core.Edges{Left: -8}}, Children: []core.Node{
+					phone.TextAction(cx, "thread-step-full", func() string { return locales.PhThreadOutputLines(cx, lineCount()) }, open),
+				}}
+			}, Else: func(*core.Scope) core.Node { return core.View{Style: core.Style{Height: core.Pt(13)}} }},
 		}}
 	}}, phone.Hairline(cx, stepEdge))
 	return core.View{Children: kids}

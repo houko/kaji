@@ -57,7 +57,7 @@ func phoneTerminalPage(cx *core.Scope, app *state.AppState) core.Node {
 		core.Show{When: t.live, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: phone.Fill, Children: []core.Node{t.screen(cx), t.keys(cx)}}
 		}, Else: func(cx *core.Scope) core.Node {
-			return core.View{Style: phone.Fill, Children: []core.Node{phone.EmptyList(cx, lucide.Terminal, saying(cx, locales.PaneTerminal),
+			return core.View{Style: phone.Fill, Children: []core.Node{phone.EmptyList(cx, lucide.Terminal, saying(cx, locales.PhThreadNoTerminal),
 				phone.Button{TestID: "btn-start-terminal", Icon: lucide.Plus, Text: saying(cx, locales.TerminalNew), Disabled: func() bool { return !phone.Online(app) }, OnPress: app.CreateAndAttachTerminal})}}
 		}},
 		t.sheets(cx),

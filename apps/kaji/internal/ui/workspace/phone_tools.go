@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/design"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -53,8 +54,14 @@ func phoneTool(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 	return core.View{TestID: "pane-design", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, state.PaneDesign), phone.OfflineBar(cx, app), design.Pane(cx, app)}}
 }
 
-// toolTitle names the tool kind.
+// toolTitle names the tool kind, as the contact's page does.
 func toolTitle(cx *core.Scope, kind state.PaneKind) func() string {
+	switch kind {
+	case state.PaneGit:
+		return func() string { return locales.PhWorkCommits(cx) }
+	case state.PaneEditor:
+		return func() string { return locales.PaneFiles(cx) }
+	}
 	_, title := shellkit.PaneMeta(cx, kind)
 	return title
 }

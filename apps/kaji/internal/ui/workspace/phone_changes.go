@@ -321,7 +321,8 @@ func (c *phoneChanges) diff(cx *core.Scope, file func() protocol.CheckoutDiffFil
 	patch.TestID, patch.Patch = "diff-viewer-ignore-whitespace", func() string { return file().Patch }
 	hidden := func() bool { f := file(); return f.Binary || f.TooLarge || f.Deferred }
 	return core.View{Style: phone.Fill, StyleFunc: ui.Filled(c.colors.CodeFill), PanActivation: core.PanActivation{ActiveOffsetX: 24, FailOffsetY: 12}, OnPan: func(e core.PanEvent) {
-		if e.Phase != core.GestureEnded || max(e.Translation.X, -e.Translation.X) < 60 {
+		// A swipe that starts at the page's edge goes back.
+		if e.Phase != core.GestureEnded || max(e.Translation.X, -e.Translation.X) < 60 || e.PagePosition.X-e.Translation.X < phone.Target {
 			return
 		}
 		if e.Translation.X < 0 {
@@ -446,7 +447,7 @@ func (c *phoneChanges) writing(cx *core.Scope) core.Node {
 			StyleFunc: func() core.Style {
 				return core.Style{Color: c.colors.Text(), PlaceholderColor: c.colors.Faint(), CaretColor: c.colors.Waiting()}
 			}},
-		phone.SendButton(cx, "diff-comment-save", func() string { return locales.ActionSave(cx) }, func() bool { return strings.TrimSpace(c.text.Get()) == "" }, c.save),
+		phone.SendButton(cx, "diff-comment-save", func() string { return locales.ActionSave(cx) }, func() bool { return strings.TrimSpace(c.text.Get()) == "" || !phone.Online(c.app) }, c.save),
 	}}
 }
 
@@ -624,13 +625,14 @@ func (c *phoneChanges) menuRows(cx *core.Scope) core.Node {
 					}}),
 					closing(c.menu, phone.ActionRow{TestID: "diff-file-open", Icon: lucide.FileText, Text: saying(cx, locales.DiffOpenInEditor), Push: true, OnPress: func() { app.OpenFile(c.file.GetUntracked().Path) }}),
 				),
+				phone.Hairline(cx, 50),
 				core.Show{When: func() bool { return c.file.Get().Staged }, Then: func(cx *core.Scope) core.Node {
 					return phone.Actions(cx, closing(c.menu, phone.ActionRow{TestID: "diff-file-unstage", Icon: lucide.Minus, Text: saying(cx, locales.DiffUnstageFile), Disabled: offline, OnPress: func() { c.onFile((*client.Client).UnstageFiles) }}))
 				}, Else: func(cx *core.Scope) core.Node {
 					return phone.Actions(cx, closing(c.menu, phone.ActionRow{TestID: "diff-file-stage", Icon: lucide.Plus, Text: saying(cx, locales.DiffStageFile), Disabled: offline, OnPress: func() { c.onFile((*client.Client).StageFiles) }}))
 				}},
 				core.Show{When: func() bool { return app.DiffMode.Get() == protocol.DiffModeWorkingTree && !c.file.Get().Staged }, Then: func(cx *core.Scope) core.Node {
-					return phone.Actions(cx, closing(c.menu, phone.ActionRow{TestID: "diff-file-discard", Icon: lucide.Undo2, Danger: true, Text: saying(cx, locales.DiffDiscard), Disabled: offline, OnPress: func() { c.discarding.Set(true) }}))
+					return core.Group{phone.Hairline(cx, 50), phone.Actions(cx, closing(c.menu, phone.ActionRow{TestID: "diff-file-discard", Icon: lucide.Undo2, Danger: true, Text: saying(cx, locales.DiffDiscard), Disabled: offline, OnPress: func() { c.discarding.Set(true) }}))}
 				}},
 			}}
 		}},

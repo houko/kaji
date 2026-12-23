@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -118,12 +119,13 @@ func AcceptPhoneThread(t *testing.T) {
 	agentIdle(ctx, t, cl.GetAgent, ws.Agent.ID)
 
 	// A permission is answered in the conversation, and leaves a line while its turn goes on.
+	app.Clear("id:agent-composer-input")
 	app.Type("id:agent-composer-input", "Run shell verification with permission")
 	app.Press("id:agent-composer >> label:Send")
 	app.WaitFor("id:request-card >> id:request-allow", 10*time.Second)
 	app.Settle()
 	app.Screenshot("phone-thread/05-request")
-	time.Sleep(700 * time.Millisecond)
+	app.Advance(state.CardGuard)
 	app.Press("id:request-allow")
 	app.WaitForGone("id:request-allow", 5*time.Second)
 	agentIdle(ctx, t, cl.GetAgent, ws.Agent.ID)
@@ -138,11 +140,11 @@ func AcceptPhoneThread(t *testing.T) {
 	app.Settle()
 	app.Screenshot("phone-thread/06-changes")
 	app.Press("id:diff-more")
-	app.WaitFor("id:diff-comment", 3*time.Second)
-	app.Press("id:diff-comment")
+	app.WaitFor("id:btn-diff-add-comment", 3*time.Second)
+	app.Press("id:btn-diff-add-comment")
 	app.WaitFor("id:diff-comment-input", 3*time.Second)
 	app.Type("id:diff-comment-input", "Say what is localised")
-	app.Press("id:btn-diff-add-comment")
+	app.Press("id:diff-comment-save")
 	app.WaitFor("id:btn-send-review", 5*time.Second)
 	app.Settle()
 	app.Screenshot("phone-thread/07-comment")

@@ -215,7 +215,11 @@ func phoneUsageLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 		}
 		return strings.Join(lines, "\n")
 	}, Body: core.Show{When: func() bool { l := limit(); return l.ResetAt != nil }, Then: func(cx *core.Scope) core.Node {
-		return phone.Switch{TestID: "usage-limit-resume-at-reset", Label: func() string { return locales.UsageLimitResumeAtReset(cx) }, Checked: func() bool { return limit().AutoResume }, Disabled: func() bool { return !phone.Online(app) }, OnChange: func(on bool) { act(&on, false) }}
+		label := func() string { return locales.UsageLimitResumeAtReset(cx) }
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
+			phone.Label(label, phone.TypeLabel.Merge(phoneFill), phone.ColorsOf(cx).Text, 2),
+			phone.Switch{TestID: "usage-limit-resume-at-reset", Label: label, Checked: func() bool { return limit().AutoResume }, Disabled: func() bool { return !phone.Online(app) }, OnChange: func(on bool) { act(&on, false) }},
+		}}
 	}}, Buttons: []phone.Button{{TestID: "usage-limit-resume-now", Text: func() string { return locales.UsageLimitResumeNow(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { act(nil, true) }}}}
 }
 

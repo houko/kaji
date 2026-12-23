@@ -44,17 +44,18 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 	})
 	following := func() bool { return core.Untracked(cx, conv.AtLatest) }
 	// loaded is the height of the transcript when it last asked for older turns, -1 once it left its start.
-	last, content, loaded := core.Points(0), core.Points(0), core.Points(-1)
+	last, loaded := core.Points(0), core.Points(-1)
+	content := core.NewSignal(cx, core.Points(0))
 	nearStart := func(offset, viewport core.Points) {
 		switch {
 		case offset > viewport:
 			loaded = -1
-		case viewport > 0 && content != loaded && (content <= viewport || !following()):
-			loaded = content
+		case viewport > 0 && content.GetUntracked() != loaded && (content.GetUntracked() <= viewport || !following()):
+			loaded = content.GetUntracked()
 			app.LoadOlderTimeline(core.Untracked(cx, t.agentID))
 		}
 	}
-	return core.View{Style: phone.Fill, Children: []core.Node{
+	return core.View{TestID: "pane-chat", Style: phone.Fill, Children: []core.Node{
 		core.Scroll{
 			TestID: "agent-conversation", Ref: conv.Scroll(), AnchorContent: true, Style: phone.Fill,
 			Behavior: core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissInteractive},
@@ -82,11 +83,11 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 			},
 			Children: []core.Node{core.View{
 				OnLayout: func(b core.Bounds) {
-					content = b.Size.Height
+					content.Set(b.Size.Height)
 					if following() {
 						conv.Scroll().ScrollToEnd(false)
 					}
-					if h := t.height.GetUntracked(); h > 0 && content <= h {
+					if h := t.height.GetUntracked(); h > 0 && b.Size.Height <= h {
 						nearStart(0, h)
 					}
 				},
@@ -120,7 +121,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 					}},
 			}}
 		}, Else: func(cx *core.Scope) core.Node {
-			return core.Show{When: func() bool { return !conv.AtLatest() }, Then: func(cx *core.Scope) core.Node {
+			return core.Show{When: func() bool { return !conv.AtLatest() && t.offset.Get()+t.height.Get() < content.Get()-phone.Target }, Then: func(cx *core.Scope) core.Node {
 				return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Right: core.Pt(phone.DeckInset), Bottom: core.Pt(8)}, Children: []core.Node{
 					base.Button{TestID: "thread-latest", LabelFunc: func() string { return locales.ChatJumpToLatest(cx) }, OnPress: func(core.PressEvent) { conv.JumpToLatest() },
 						Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), CornerRadius: phone.Target / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},

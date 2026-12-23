@@ -95,6 +95,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 	// A turn that ends folds only once the user is back at the end, so nothing moves under what they read.
 	cx.Effect(func() {
 		if !t.Running() {
+			t.answered.Set(state.HeldAnswer{})
 			if t.conv.AtLatest() {
 				t.held.Set(0)
 			}
@@ -110,7 +111,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 	})
 	// An answered request leaves a line behind while its turn goes on.
 	cx.Effect(func() {
-		if r, ok := app.Control.Current(); ok {
+		if r, ok := app.Control.Current(); ok && t.Running() {
 			if h, ok := app.Control.Held(r.Key); ok {
 				h.At = cx.WallTime()
 				t.answered.Set(h)

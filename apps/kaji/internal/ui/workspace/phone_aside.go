@@ -165,9 +165,9 @@ func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, ro
 	open := core.NewSignal(cx, false)
 	return core.View{Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Left: 44}}, Children: []core.Node{
 		base.Button{TestID: id, LabelFunc: func() string { return why() + ", " + text() }, OnPress: func(core.PressEvent) { open.Set(true) },
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, JustifyContent: core.JustifyEnd, Gap: 8, MinHeight: core.Pt(phone.Target), MaxWidth: core.Pt(bubbleWidth + 24)}, StyleFunc: phonePressed(cx), Children: []core.Node{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, JustifyContent: core.JustifyEnd, Gap: 8, MinHeight: core.Pt(phone.Target), MaxWidth: core.Pct(100)}, StyleFunc: phonePressed(cx), Children: []core.Node{
 				core.View{Style: core.Style{Height: core.Pt(41), JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Icon(lucide.Clock, 16, colors.Faint)}},
-				core.View{Style: core.Style{Opacity: core.Alpha(.55), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{phoneBubble(cx, text, func(*core.Scope) core.Node { return core.Group{} })}},
+				core.View{Style: core.Style{Opacity: core.Alpha(.55), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(bubbleWidth)}, Children: []core.Node{phoneBubble(cx, text, func(*core.Scope) core.Node { return core.Group{} })}},
 			}},
 		phone.Sheet{TestID: sheet, Open: open.Get, OnClose: func() { open.Set(false) }, Title: why, Children: []core.Node{
 			phone.Pad(0, core.View{Style: core.Style{Padding: core.Edges{Bottom: 8}}, Children: []core.Node{phone.Label(text, phone.TypeBody, colors.Muted, 3)}}),
