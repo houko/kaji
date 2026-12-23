@@ -7529,6 +7529,18 @@ phSpaceArchived:
   message: "アーカイブ"
 phSpaceArrange:
   message: "グループと絞り込み"
+phSpaceSelect:
+  message: "選択"
+phSpaceNoCompare:
+  message: "比較中のものはありません"
+phSpaceKeep:
+  message: "採用"
+phSpaceMinutes:
+  message: "{count} 分"
+phSpaceHours:
+  message: "{count} 時間"
+phSpaceYesterday:
+  message: "昨日"
 phSettingsCode:
   message: "コード"
 phSettingsAgents:
@@ -7541,3 +7553,37 @@ phSettingsCurrent:
   message: "現在のパソコン"
 phSettingsUsageAll:
   message: "使用量の詳細"
+phSettingsOn:
+  message: "接続済み · {via}"
+phSettingsOff:
+  message: "オフライン · {time}"
+phSettingsConnecting:
+  message: "接続中"
+phSettingsYesterday:
+  message: "昨日 {time}"
+phSettingsLan:
+  message: "LAN"
+phSettingsRunning:
+  message: "{count} 件実行中"
+phSettingsReady:
+  message: "{count} 件利用可"
+phSettingsPin:
+  message: "{window} を設定に表示"
+phSettingsUnpin:
+  message: "{window} を設定で非表示"
+phSettingsWhereCode:
+  message: "コードはコンピューターの Kaji の「{path}」に表示されます。"
+phSettingsJoining:
+  message: "{name} に接続中"
+phSettingsRefused:
+  message: "{name} がこのコードを受け付けませんでした。新しいコードを表示してください。"
+phSettingsNoAnswer:
+  message: "{name} が応答しません。起動しているか、同じネットワークにあるかを確認してください。"
+phSettingsRetry:
+  message: "再試行"
+phSettingsScanAgain:
+  message: "もう一度スキャン"
+phSettingsAddress:
+  message: "アドレス"
+phSettingsRemove:
+  message: "コンピューターを削除"

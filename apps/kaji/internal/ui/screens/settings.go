@@ -87,7 +87,12 @@ func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label 
 	colors := ui.ColorsOf(cx)
 	compact := core.Untracked(cx, compactMemo(cx).Get)
 	size, mark := core.Points(14), core.Node(motion.Crest(icon, 24, open))
-	if compact {
+	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12), MinHeight: core.Pt(44), CornerRadius: 8}
+	if motion.Look.Use(cx) != nil {
+		// A row of the phone's settings cards.
+		size, mark = 16, core.View{Style: core.Style{Width: core.Pt(21)}, Children: []core.Node{ui.Icon(icon, 21, colors.Muted)}}
+		style.Gap, style.Padding, style.MinHeight, style.CornerRadius = 13, core.Symmetric(10, phone.Inset), core.Pt(50), 0
+	} else if compact {
 		size, mark = 16, core.View{Style: core.Style{Width: core.Pt(22), AlignItems: core.AlignCenter}, Children: []core.Node{ui.Icon(icon, 20, colors.Muted)}}
 	}
 	title := ui.Textf(label, size, ui.Regular, colors.Text)
@@ -102,7 +107,7 @@ func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label 
 	return motion.Button{
 		TestID: id, LabelFunc: label, HintFunc: summary, Expanded: open,
 		OnPress:   func(core.PressEvent) { toggle() },
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12), MinHeight: core.Pt(44), CornerRadius: 8},
+		Style:     style,
 		StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} },
 		Children:  children,
 	}
@@ -356,7 +361,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 									Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
 									StyleFunc: func() core.Style {
 										if phone.Get() {
-											return core.Style{Padding: core.Edges{Top: 4, Right: 16, Bottom: 24, Left: 16}}
+											return core.Style{Padding: core.Edges{Top: 4, Right: 16, Bottom: 24, Left: 16}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}
 										}
 										return core.Style{}
 									},
@@ -819,6 +824,10 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID },
 					func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 						h := item()
+						if motion.Look.Use(cx) != nil {
+							// A phone's row opens the computer's own page, which has room for what the row's buttons do.
+							return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), settingsHostRow(cx, app, "settings-hosts-"+h.ID, item, true, func() { settingsOpenDetail(app, settingsHostPage+h.ID) }))
+						}
 						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), motion.FormRow{
 							Title: h.Name,
 							DetailFunc: func() string {

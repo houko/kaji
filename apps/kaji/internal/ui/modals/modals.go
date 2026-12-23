@@ -337,6 +337,9 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		tailnet    bool
 	}
 	scanned := core.NewSignal(cx, scanResult{})
+	// What follows a computer that was added, and a code that was scanned. The phone's sheet stays open until the computer answers and submits a scan by itself.
+	added, read := func() { app.AddHostOpen.Set(false) }, func() {}
+	phone := cx.Env().Idiom() == core.IdiomPhone
 	var scanGeneration uint64
 	scan := func() {
 		scanGeneration++
@@ -359,12 +362,16 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			// Keep the single-use invitation out of visible inputs, the keyboard and clipboard.
 			host := offer.Hostname
+			if phone {
+				host = state.ReadableHostName(host, offer.DirectURL+offer.TailnetURL)
+			}
 			if host == "" {
 				host = offer.ServerID
 			}
 			scanned.Set(scanResult{link: code.Text, host: host, tailnet: offer.TailnetURL != ""})
 			urlVal.Set("")
 			errVal.Set("")
+			read()
 		})
 	}
 	cx.Effect(func() {
@@ -409,7 +416,11 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 				errVal.Set(locales.TailnetLoginNeeded(cx))
 				return
 			}
-			err = app.AddHostFromPairing(input, strings.TrimSpace(nameVal.GetUntracked()))
+			name := strings.TrimSpace(nameVal.GetUntracked())
+			if name == "" && phone && e == nil {
+				name = state.ReadableHostName(offer.Hostname, offer.DirectURL+offer.TailnetURL)
+			}
+			err = app.AddHostFromPairing(input, name)
 		}
 		if err != nil {
 			errVal.Set(err.Error())
@@ -423,14 +434,15 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		sshPort.Set("")
 		daemonPort.Set("")
 		daemonPassword.Set("")
-		app.AddHostOpen.Set(false)
+		added()
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
+	if phone {
 		return addHostSheet(cx, app, addHostForm{
 			name: nameVal, link: urlVal, err: errVal, tailnetReady: tailnetReady,
 			scanned: func() (string, string) { r := scanned.Get(); return r.link, r.host },
-			scan:    scan, submit: submit,
+			forget:  func() { scanned.Set(scanResult{}) },
+			scan:    scan, submit: submit, added: &added, read: &read,
 		})
 	}
 	return motion.Dialog{

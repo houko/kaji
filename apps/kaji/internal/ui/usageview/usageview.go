@@ -96,8 +96,8 @@ func resetLabel(cx *core.Scope, resetAt string, now time.Time) string {
 	return locales.UsageResetsIn(cx, formatDuration(cx, reset.Sub(now)))
 }
 
-// paceLabel is the forecast text for a pace, empty when the tone alone carries it.
-func paceLabel(cx *core.Scope, pace state.UsagePace, now time.Time) string {
+// PaceLabel is the forecast text for a pace, empty when the tone alone carries it.
+func PaceLabel(cx *core.Scope, pace state.UsagePace, now time.Time) string {
 	switch pace.Kind {
 	case state.UsagePaceReached:
 		return locales.UsageLimitReached(cx)
@@ -125,7 +125,7 @@ func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, prov
 	tone := func() state.UsageTone { return state.UsageWindowTone(metric(), pace()) }
 	datapoints := func() string {
 		out := ""
-		for _, part := range []string{resetLabel(cx, metric().ResetAt, now.Get()), paceLabel(cx, pace(), now.Get())} {
+		for _, part := range []string{resetLabel(cx, metric().ResetAt, now.Get()), PaceLabel(cx, pace(), now.Get())} {
 			if part == "" {
 				continue
 			}

@@ -7603,6 +7603,18 @@ phSpaceArchived:
   message: "Archived"
 phSpaceArrange:
   message: "Group and filter"
+phSpaceSelect:
+  message: "Select"
+phSpaceNoCompare:
+  message: "Nothing to compare"
+phSpaceKeep:
+  message: "Keep"
+phSpaceMinutes:
+  message: "{count, plural, one {#} other {#}}m"
+phSpaceHours:
+  message: "{count, plural, one {#} other {#}}h"
+phSpaceYesterday:
+  message: "Yesterday"
 phSettingsCode:
   message: "Code"
 phSettingsAgents:
@@ -7615,3 +7627,37 @@ phSettingsCurrent:
   message: "Current computer"
 phSettingsUsageAll:
   message: "All usage"
+phSettingsOn:
+  message: "Connected · {via}"
+phSettingsOff:
+  message: "Offline · {time}"
+phSettingsConnecting:
+  message: "Connecting"
+phSettingsYesterday:
+  message: "yesterday {time}"
+phSettingsLan:
+  message: "LAN"
+phSettingsRunning:
+  message: "{count, plural, one {#} other {#}} running"
+phSettingsReady:
+  message: "{count, plural, one {#} other {#}} ready"
+phSettingsPin:
+  message: "Show {window} in Settings"
+phSettingsUnpin:
+  message: "Hide {window} from Settings"
+phSettingsWhereCode:
+  message: "The code is in Kaji on your computer, in {path}."
+phSettingsJoining:
+  message: "Connecting to {name}"
+phSettingsRefused:
+  message: "{name} refused this code. Show a new one there."
+phSettingsNoAnswer:
+  message: "{name} does not answer. Check that it is awake and on the same network."
+phSettingsRetry:
+  message: "Try again"
+phSettingsScanAgain:
+  message: "Scan again"
+phSettingsAddress:
+  message: "Address"
+phSettingsRemove:
+  message: "Remove computer"
