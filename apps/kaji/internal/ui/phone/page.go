@@ -57,11 +57,21 @@ func inside(insets func(*core.Scope) core.Edges, page func(*core.Scope) core.Nod
 	})
 }
 
-// ListPage is a pushed page that ends in a list: the list runs on under the home indicator and ends clear of it and of the keyboard by its bottom inset, which Column reads. A page with something at its foot is a PushPage.
+// ListPage is a pushed page that ends in a list: the list runs on under the home indicator and ends clear of it by its bottom inset, which Column reads. A page with something at its foot is a PushPage.
 func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
-	return core.View{Style: Fill.Merge(core.Style{PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Left: core.EnvSafeArea, Right: core.EnvSafeArea}}), Children: []core.Node{inside(func(cx *core.Scope) core.Edges {
-		env := cx.Env()
-		return core.Edges{Bottom: max(env.KeyboardHeight(), env.SafeArea().Bottom)}
+	env := cx.Env()
+	typing := func() bool { return env.KeyboardHeight() > 0 }
+	return core.View{Style: Fill, StyleFunc: func() core.Style {
+		in := core.EnvEdges{Top: core.EnvSafeArea, Left: core.EnvSafeArea, Right: core.EnvSafeArea}
+		if typing() {
+			in.Bottom = core.EnvKeyboard
+		}
+		return core.Style{PaddingEnv: in}
+	}, Children: []core.Node{inside(func(*core.Scope) core.Edges {
+		if typing() {
+			return core.Edges{}
+		}
+		return core.Edges{Bottom: env.SafeArea().Bottom}
 	}, page)}}
 }
 
