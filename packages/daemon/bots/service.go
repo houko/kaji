@@ -1243,16 +1243,17 @@ func (s *Service) DeleteItem(id string) error {
 	if err != nil {
 		return err
 	}
-	if ok && item.Studio != nil && item.Status == protocol.BotItemInProgress {
+	if !ok {
+		return fmt.Errorf("bot item %q not found", id)
+	}
+	if item.Studio != nil && item.Status == protocol.BotItemInProgress {
 		return errors.New("stop the assignment before deleting it")
 	}
 	if err := s.deps.Store.DeleteBotItem(id); err != nil {
 		return err
 	}
-	if ok {
-		if refreshed, err := s.GetBot(item.BotID); err == nil {
-			s.emitBot(&refreshed, refreshed.ID, false)
-		}
+	if refreshed, err := s.GetBot(item.BotID); err == nil {
+		s.emitBot(&refreshed, refreshed.ID, false)
 	}
 	return nil
 }

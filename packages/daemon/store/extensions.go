@@ -6,10 +6,22 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// deleted turns a delete by ID that matched nothing into a "not found" error.
+func deleted(res sql.Result, err error, what, id string) error {
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return fmt.Errorf("%s %q not found", what, id)
+}
 
 // --- Agent Profiles ---
 
@@ -143,8 +155,8 @@ func (s *Store) ListWorkflows() ([]protocol.WorkflowSpec, error) {
 func (s *Store) DeleteWorkflow(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM workflows WHERE id = ?`, id)
-	return err
+	res, err := s.db.Exec(`DELETE FROM workflows WHERE id = ?`, id)
+	return deleted(res, err, "workflow", id)
 }
 
 func (s *Store) SaveWorkflowRun(run protocol.WorkflowRun) error {
@@ -235,8 +247,8 @@ func (s *Store) ListConnectedHosts() ([]protocol.ConnectedHost, error) {
 func (s *Store) DeleteConnectedHost(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM connected_hosts WHERE id = ?`, id)
-	return err
+	res, err := s.db.Exec(`DELETE FROM connected_hosts WHERE id = ?`, id)
+	return deleted(res, err, "connected host", id)
 }
 
 // --- Push Devices ---

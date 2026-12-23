@@ -647,8 +647,8 @@ func (s *Store) ListBotAccessRules(botID string) ([]protocol.BotAccessRule, erro
 func (s *Store) DeleteBotAccessRule(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM bot_access_rules WHERE id = ?`, id)
-	return err
+	res, err := s.db.Exec(`DELETE FROM bot_access_rules WHERE id = ?`, id)
+	return deleted(res, err, "access rule", id)
 }
 
 func (s *Store) ClearBotAccessRules(botID string) error {
@@ -729,8 +729,8 @@ func (s *Store) ListBotConnectors(botID string) ([]protocol.BotConnector, error)
 func (s *Store) DeleteBotConnector(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM bot_connectors WHERE id = ?`, id)
-	return err
+	res, err := s.db.Exec(`DELETE FROM bot_connectors WHERE id = ?`, id)
+	return deleted(res, err, "connector", id)
 }
 
 func (s *Store) SaveStudioReport(report protocol.StudioReport) error {
