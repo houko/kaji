@@ -16,23 +16,16 @@ import (
 
 // The strip belongs to the main panel. A split and the file explorer have their own controls.
 func documentTabs(cx *core.Scope, app *state.AppState, c *agentConversation) core.Node {
-	return conversationTabs(cx, app, func() bool { return false }, c, false)
-}
-
-func conversationTabs(cx *core.Scope, app *state.AppState, compact func() bool, c *agentConversation, phone bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	tabs := []core.Node{agentTabs(cx, app, phone)}
-	var add core.Node
-	if phone {
-		add = motion.IconButton{TestID: "btn-new-agent", Icon: lucide.Plus, Size: 24, LabelFunc: func() string { return locales.AgentNew(cx) }, OnPress: app.StartNewAgentDraft}
-	} else {
+	tabs := []core.Node{
+		agentTabs(cx, app),
 		// An active agent already owns a tab. Keep the draft reachable when no agent is selected.
-		tabs = append(tabs, core.Show{When: func() bool { return app.SelectedAgent() == nil }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return app.SelectedAgent() == nil }, Then: func(cx *core.Scope) core.Node {
 			return documentTab(cx, app, state.PaneChat)
-		}}, core.Each(app.OpenToolPanes.Get, func(k state.PaneKind) string { return string(k) }, func(cx *core.Scope, item func() state.PaneKind, _ func() int) core.Node {
+		}},
+		core.Each(app.OpenToolPanes.Get, func(k state.PaneKind) string { return string(k) }, func(cx *core.Scope, item func() state.PaneKind, _ func() int) core.Node {
 			return documentTab(cx, app, item())
-		}))
-		add = newDocumentMenu(cx, app)
+		}),
 	}
 	return core.View{
 		TestID:    "workspace-documents",
@@ -42,7 +35,7 @@ func conversationTabs(cx *core.Scope, app *state.AppState, compact func() bool, 
 			core.Scroll{Horizontal: true, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: tabs},
 			}},
-			add,
+			newDocumentMenu(cx, app),
 			core.View{Style: core.Style{FlexGrow: 1}},
 			core.Show{When: func() bool { return app.ActivePane.Get() == state.PaneChat && app.SelectedAgent() != nil }, Then: func(cx *core.Scope) core.Node {
 				rewind := func() {
@@ -50,7 +43,7 @@ func conversationTabs(cx *core.Scope, app *state.AppState, compact func() bool, 
 						app.RewindTargetRow.Set(&row)
 					}
 				}
-				return chatHeader(cx, app, compact, c.conv, rewind, c.View.Get)
+				return chatHeader(cx, app, c.conv, rewind, c.View.Get)
 			}},
 		},
 	}
@@ -142,7 +135,7 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
 		LabelFunc: func() string { return locales.PaneNewTab(cx) }, Face: headerMenuFace(cx, "ws-new-tab-icon", lucide.Plus, nil, open.Get), Children: items}
 }
 
-func agentTabs(cx *core.Scope, app *state.AppState, phone bool) core.Node {
+func agentTabs(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	workspaceAgents := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
 		wsID := app.SelectedWorkspaceID.Get()
@@ -231,9 +224,6 @@ func agentTabs(cx *core.Scope, app *state.AppState, phone bool) core.Node {
 						},
 					},
 				},
-			}
-			if phone {
-				return menu
 			}
 			menu.Children = append(menu.Children, ui.MenuSeparator{})
 			menu.Children = append(menu.Children, splitItems(cx, app)...)

@@ -205,12 +205,12 @@ func (f *phoneFiles) folder(cx *core.Scope) core.Node {
 			if dir := f.dir.Get(); dir != "" {
 				return path.Base(dir)
 			}
-			return toolTitle(cx, state.PaneEditor)
+			return toolTitle(cx, state.PaneEditor)()
 		}, Detail: func() string {
 			if dir := parentFolder(f.dir.Get()); dir != "" {
 				return dir
 			}
-			return toolDetail(app)
+			return toolDetail(app)()
 		}, Lined: true, Back: phone.Back(cx, app), Trailing: core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink}, Children: []core.Node{
 			phone.IconButton{TestID: "explorer-filter", Icon: lucide.Search, Label: saying(cx, locales.ExplorerFilterFiles), OnPress: func() { f.searching.Set(true) }},
 			phone.IconButton{TestID: "explorer-new", Icon: lucide.Plus, Label: saying(cx, locales.ActionCreate), Disabled: func() bool { return !phone.Online(app) }, OnPress: func() {

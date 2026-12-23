@@ -286,7 +286,7 @@ func DesignNavigation(t *testing.T) {
 		t.Fatal("phone shows a desktop tool stripe")
 	}
 
-	app.Press("id:ws-mobile-design")
+	app.Key("mod+alt+8")
 	app.WaitFor("id:phone-pane-design >> id:design-brief", 3*time.Second)
 	if app.Find("id:design-submit").Props.Disabled {
 		t.Fatal("design draft lost after changing tabs and resizing")

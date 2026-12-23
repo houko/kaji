@@ -24,7 +24,7 @@ import (
 )
 
 // chatPane renders the transcript. On desktop the workspace keeps its conversation and tabs mounted while switching documents.
-func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, conversation *agentConversation) core.Node {
+func chatPane(cx *core.Scope, app *state.AppState, conversation *agentConversation) core.Node {
 	colors := ui.ColorsOf(cx)
 	dropActive := core.NewSignal(cx, false)
 
@@ -86,13 +86,11 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, conver
 					}
 				},
 			},
-			core.Show{When: isCompact, Then: func(cx *core.Scope) core.Node { return conversationTabs(cx, app, isCompact, conversation, true) }},
-
 			// Child agents link back to their parent and can detach; the parent's subagents live in the composer track.
 			subagentParentCallout(cx, app),
 
 			// Conversation viewport
-			conversation.Viewport(cx, "agent-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return isCompact == nil || !isCompact() }),
+			conversation.Viewport(cx, "agent-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
 
 			// Review findings of an agent under review
 			reviewRunBar(cx, app),
@@ -100,8 +98,8 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, conver
 	}
 }
 
-// ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, the phone's full-width Ship button while shipShown, and the selected agent's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
-func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown, shipShown func() bool) core.Node {
+// ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, and the selected agent's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
+func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown func() bool) core.Node {
 	timeline := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := app.SelectedAgentID.Get(); id != "" {
 			return app.TimelineSignal(id).Get()
@@ -167,7 +165,6 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		Children: []core.Node{
 			core.Show{When: slotShown, Then: func(cx *core.Scope) core.Node { return AttentionSlot(cx, app) }},
 			composerTray(cx, app, timeline.Get),
-			core.Show{When: shipShown, Then: func(cx *core.Scope) core.Node { return PrimaryAction(cx, app, true) }},
 			composerDropTarget(cx, app, core.View{
 				StyleFunc: func() core.Style {
 					if !writing() || app.ActivePane.Get() == state.PaneDesign {

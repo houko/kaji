@@ -27,6 +27,8 @@ func TestKajiAcceptDiffGit(t *testing.T)                { acceptance.AcceptDiffG
 func TestKajiAcceptFleetHome(t *testing.T)              { acceptance.AcceptFleetHome(t) }
 func TestKajiAcceptMobileI18nPhone(t *testing.T)        { acceptance.AcceptMobileI18nPhone(t) }
 func TestKajiAcceptMobileI18nDesktop(t *testing.T)      { acceptance.AcceptMobileI18nDesktop(t) }
+func TestKajiAcceptPhoneThread(t *testing.T)            { acceptance.AcceptPhoneThread(t) }
+func TestKajiAcceptPhoneTools(t *testing.T)             { acceptance.AcceptPhoneTools(t) }
 func TestKajiAcceptModals(t *testing.T)                 { acceptance.AcceptModals(t) }
 func TestKajiAcceptPanes(t *testing.T)                  { acceptance.AcceptPanes(t) }
 func TestKajiAcceptSettings(t *testing.T)               { acceptance.AcceptSettings(t) }

@@ -134,7 +134,7 @@ func (b *phoneBrowser) start(cx *core.Scope) core.Node {
 func (b *phoneBrowser) designing(cx *core.Scope) core.Node {
 	return core.Show{When: b.app.BrowserDesignMode.Get, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "browser-design-bar", Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
-			phoneNotice{TestID: "browser-design-notice", Icon: lucide.Crosshair, Tint: b.colors.AccentText, Text: saying(cx, locales.BrowserDesignMode), ActionID: "btn-browser-design-pick", Action: saying(cx, locales.BrowserDesignCaptureSample), Run: b.captureActiveElement},
+			phoneNotice{TestID: "browser-design-notice", Icon: lucide.Crosshair, Tint: b.colors.AccentText, Text: saying(cx, locales.BrowserDesignMode), ActionID: "browser-design-end", Action: saying(cx, locales.ActionClose), Run: b.toggleDesignMode},
 		}}
 	}}
 }
@@ -180,7 +180,11 @@ func (b *phoneBrowser) sheets(cx *core.Scope) core.Node {
 			return core.Group{
 				phone.Actions(cx,
 					row("browser-copy-url", lucide.Copy, locales.ExplorerCopyURL, b.empty, func() { cx.SetClipboard(app.BrowserURL.GetUntracked()) }),
-					row("btn-browser-design-mode", lucide.Crosshair, locales.BrowserDesignMode, b.empty, b.toggleDesignMode),
+					core.Show{When: app.BrowserDesignMode.Get, Then: func(cx *core.Scope) core.Node {
+						return row("btn-browser-design-pick", lucide.Crosshair, locales.BrowserDesignCaptureSample, b.empty, b.captureActiveElement)
+					}, Else: func(cx *core.Scope) core.Node {
+						return row("btn-browser-design-mode", lucide.Crosshair, locales.BrowserDesignMode, b.empty, b.toggleDesignMode)
+					}},
 					row("browser-devtools-toggle", lucide.Terminal, locales.BrowserDevtoolsTitle, b.empty, func() { b.console.Set(true) }),
 					switchRow(cx, "browser-mobile-toggle", saying(cx, locales.BrowserMobileToggle), app.BrowserMobileMode.Get, app.BrowserMobileMode.Set),
 				),

@@ -24,7 +24,6 @@ type View struct {
 	Details, Message func() bool
 }
 
-var radioSheet = core.NewKey[func() bool]("kaji.radioSheet", func() bool { return false })
 var toolDetails = core.NewKey[func() bool]("kaji.toolDetails", func() bool { return true })
 
 // Keep the controls mounted while the instrument is closed. The editor and terminal retain their own focus and state.
@@ -42,7 +41,7 @@ func equipment(cx *core.Scope, kind state.PaneKind, open func() bool, toggle fun
 		return core.Style{Gradients: []core.Gradient{core.LinearGradient(95, ui.Alpha(colors.Accent(), .13), ui.Alpha(colors.Inset(), .82))}}
 	}
 	return core.View{Style: core.Style{FlexShrink: core.NoShrink, MinWidth: core.Pt(0)}, Children: []core.Node{
-		core.Show{When: func() bool { return !toolDetails.Use(cx)() && !radioSheet.Use(cx)() }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return !toolDetails.Use(cx)() }, Then: func(cx *core.Scope) core.Node {
 			return motion.Button{TestID: id, LabelFunc: title, Expanded: open, OnPress: func(core.PressEvent) { toggle() }, Style: core.Style{Direction: core.Row, AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(1, 16), CornerRadius: 25, Hover: &core.Style{Background: core.RGBA(0x57e5c9, .16)}}, Children: []core.Node{
 				motion.Miniature("pane-"+string(kind), 46, 42),
 				ui.Textf(title, 15, ui.Semibold, colors.Accent),
@@ -70,7 +69,6 @@ func (v View) Render(cx *core.Scope) core.Node {
 	details := func() bool { return v.Details == nil || v.Details() }
 
 	explorerSheet := v.ExplorerSheet
-	wide := func() bool { return false }
 	// Restoring a workspace can republish the same tabs. Animate changes to visible tabs only.
 	workspaceTabs := core.NewMemoFunc(cx, func() []string {
 		if app.ShowWorkspaceTabs.Get() {
@@ -108,9 +106,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 		case state.PaneAgentChat:
 			return agentSplitPane(cx, app)
 		case state.PaneTerminal, state.PaneEditor, state.PaneDiff, state.PaneGit, state.PaneBrowser, state.PaneScripts, state.PaneDesign:
-			return toolPane(cx, app, kind, wide)
+			return toolPane(cx, app, kind)
 		default:
-			return chatPane(cx, app, wide, conversation)
+			return chatPane(cx, app, conversation)
 		}
 	}
 	toolDetails.Provide(cx, details)
@@ -246,7 +244,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												ComposerDock(cx, app, conv, func() bool {
 													return app.ActivePane.Get() == state.PaneChat || details() || v.Message == nil || v.Message()
 												},
-													func() bool { return true }, func() bool { return false }),
+													func() bool { return true }),
 											},
 										},
 										{
@@ -316,10 +314,10 @@ func filesSheet(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // toolPane is one of the workspace's tools. The chats keep a conversation of their own.
-func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind, isCompact func() bool) core.Node {
+func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Node {
 	switch kind {
 	case state.PaneTerminal:
-		return terminalPane(cx, app, isCompact, "")
+		return terminalPane(cx, app, "")
 	case state.PaneEditor:
 		return editorPane(cx, app)
 	case state.PaneDiff:
