@@ -211,7 +211,10 @@ func (c *ControlState) Answer(req ControlRequest, outcome string, send func() bo
 			after(AnswerHold / 2)
 			return
 		}
-		if !waits {
+		if waits {
+			// The host refused, and the request asks again.
+			cx.PlayHaptic(core.HapticWarning)
+		} else {
 			c.offerNext(req.Row)
 		}
 		c.hold(func(m map[string]HeldAnswer) { delete(m, req.Key) })

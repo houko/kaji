@@ -422,8 +422,9 @@ var Parameters = map[string][]string{
 	"PhoneLostDays":                     {"count"},
 	"PhoneAsksUse":                      {"tool"},
 	"PhoneAsksQuestions":                {"count"},
-	"PhoneAlwaysAllow":                  {"command"},
-	"PhoneAlwaysAllowAsk":               {"command"},
+	"PhoneAlwaysAllow":                  {"tool"},
+	"PhoneAlwaysAllowAsk":               {"tool"},
+	"PhoneAlwaysAllowScope":             {"tool"},
 	"PhoneWaitingElsewhere":             {"count"},
 	"PhControlRunningCommand":           {"command"},
 	"PhControlEditing":                  {"file"},
@@ -816,8 +817,9 @@ type Translation struct {
 	PhoneLostDays                     func(count int) string
 	PhoneAsksUse                      func(tool string) string
 	PhoneAsksQuestions                func(count int) string
-	PhoneAlwaysAllow                  func(command string) string
-	PhoneAlwaysAllowAsk               func(command string) string
+	PhoneAlwaysAllow                  func(tool string) string
+	PhoneAlwaysAllowAsk               func(tool string) string
+	PhoneAlwaysAllowScope             func(tool string) string
 	PhoneWaitingElsewhere             func(count int) string
 	PhControlRunningCommand           func(command string) string
 	PhControlEditing                  func(file string) string
@@ -8695,8 +8697,9 @@ func init() {
 		i18n.MessageSpec{Key: "phoneLostDays", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phoneAsksUse", Params: []i18n.Param{{Name: "tool", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneAsksQuestions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "phoneAlwaysAllow", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "phoneAlwaysAllowAsk", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phoneAlwaysAllow", Params: []i18n.Param{{Name: "tool", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phoneAlwaysAllowAsk", Params: []i18n.Param{{Name: "tool", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phoneAlwaysAllowScope", Params: []i18n.Param{{Name: "tool", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneWaitingElsewhere", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phControlRunningCommand", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phControlEditing", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
@@ -9843,6 +9846,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhoneAlwaysAllowAsk != nil {
 		s.PhoneAlwaysAllowAsk = t.PhoneAlwaysAllowAsk
+	}
+	if t.PhoneAlwaysAllowScope != nil {
+		s.PhoneAlwaysAllowScope = t.PhoneAlwaysAllowScope
 	}
 	if t.PhoneWaitingElsewhere != nil {
 		s.PhoneWaitingElsewhere = t.PhoneWaitingElsewhere
@@ -53760,96 +53766,141 @@ func PhoneAsksFailed(cx *core.Scope) string { return textFor(cx, textPhoneAsksFa
 // PhoneAsksFailed is the package's PhoneAsksFailed in the language of msgs.
 func (msgs Messages) PhoneAsksFailed() string { return msgs.text(textPhoneAsksFailed) }
 
-// PhoneAlwaysAllow says "Always allow {command}"
+// PhoneAlwaysAllow says "Always allow {tool}"
 // in the language the app shows under cx.
-func PhoneAlwaysAllow(cx *core.Scope, command string) string {
-	return For(cx).PhoneAlwaysAllow(command)
-}
+func PhoneAlwaysAllow(cx *core.Scope, tool string) string { return For(cx).PhoneAlwaysAllow(tool) }
 
 // PhoneAlwaysAllow is the package's PhoneAlwaysAllow in the language of msgs.
-func (msgs Messages) PhoneAlwaysAllow(command string) string {
+func (msgs Messages) PhoneAlwaysAllow(tool string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhoneAlwaysAllow(command))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhoneAlwaysAllow(tool))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phoneAlwaysAllow", command); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phoneAlwaysAllow", tool); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[lang].PhoneAlwaysAllow; f != nil {
-					return f(command)
+					return f(tool)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phoneAlwaysAllow", command); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phoneAlwaysAllow", tool); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[Source].PhoneAlwaysAllow; f != nil {
-					return f(command)
+					return f(tool)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Always allow " + msgs.arg(command)
+			return "Always allow " + msgs.arg(tool)
 		case "ja":
-			return command + " を常に許可"
+			return tool + " を常に許可"
 		case "zh-Hans":
-			return "始终允许 " + command
+			return "始终允许 " + tool
 		}
 	}
 }
 
-// PhoneAlwaysAllowAsk says "Always allow {command}?"
+// PhoneAlwaysAllowAsk says "Always allow {tool}?"
 // in the language the app shows under cx.
-func PhoneAlwaysAllowAsk(cx *core.Scope, command string) string {
-	return For(cx).PhoneAlwaysAllowAsk(command)
+func PhoneAlwaysAllowAsk(cx *core.Scope, tool string) string {
+	return For(cx).PhoneAlwaysAllowAsk(tool)
 }
 
 // PhoneAlwaysAllowAsk is the package's PhoneAlwaysAllowAsk in the language of msgs.
-func (msgs Messages) PhoneAlwaysAllowAsk(command string) string {
+func (msgs Messages) PhoneAlwaysAllowAsk(tool string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhoneAlwaysAllowAsk(command))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhoneAlwaysAllowAsk(tool))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phoneAlwaysAllowAsk", command); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phoneAlwaysAllowAsk", tool); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[lang].PhoneAlwaysAllowAsk; f != nil {
-					return f(command)
+					return f(tool)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phoneAlwaysAllowAsk", command); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phoneAlwaysAllowAsk", tool); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[Source].PhoneAlwaysAllowAsk; f != nil {
-					return f(command)
+					return f(tool)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Always allow " + msgs.arg(command) + "?"
+			return "Always allow " + msgs.arg(tool) + "?"
 		case "ja":
-			return command + " を常に許可しますか？"
+			return tool + " を常に許可しますか？"
 		case "zh-Hans":
-			return "始终允许 " + command + "？"
+			return "始终允许 " + tool + "？"
+		}
+	}
+}
+
+// PhoneAlwaysAllowScope says "This agent will not ask again before it uses {tool}, whatever it runs with it."
+// in the language the app shows under cx.
+func PhoneAlwaysAllowScope(cx *core.Scope, tool string) string {
+	return For(cx).PhoneAlwaysAllowScope(tool)
+}
+
+// PhoneAlwaysAllowScope is the package's PhoneAlwaysAllowScope in the language of msgs.
+func (msgs Messages) PhoneAlwaysAllowScope(tool string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhoneAlwaysAllowScope(tool))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phoneAlwaysAllowScope", tool); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhoneAlwaysAllowScope; f != nil {
+					return f(tool)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phoneAlwaysAllowScope", tool); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhoneAlwaysAllowScope; f != nil {
+					return f(tool)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This agent will not ask again before it uses " + msgs.arg(tool) + ", whatever it runs with it."
+		case "ja":
+			return "このエージェントは今後、内容にかかわらず " + tool + " を使う前に確認しません。"
+		case "zh-Hans":
+			return "此后这个代理使用 " + tool + " 前不再询问，无论用它执行什么。"
 		}
 	}
 }

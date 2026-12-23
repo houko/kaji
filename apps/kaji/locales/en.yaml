@@ -7366,9 +7366,11 @@ phoneAsksMerge:
 phoneAsksFailed:
   message: "Failed"
 phoneAlwaysAllow:
-  message: "Always allow {command}"
+  message: "Always allow {tool}"
 phoneAlwaysAllowAsk:
-  message: "Always allow {command}?"
+  message: "Always allow {tool}?"
+phoneAlwaysAllowScope:
+  message: "This agent will not ask again before it uses {tool}, whatever it runs with it."
 phoneAlwaysAllowed:
   message: "Always allowed"
 phoneApproved:

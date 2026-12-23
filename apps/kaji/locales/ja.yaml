@@ -7292,9 +7292,11 @@ phoneAsksMerge:
 phoneAsksFailed:
   message: "失敗しました"
 phoneAlwaysAllow:
-  message: "{command} を常に許可"
+  message: "{tool} を常に許可"
 phoneAlwaysAllowAsk:
-  message: "{command} を常に許可しますか？"
+  message: "{tool} を常に許可しますか？"
+phoneAlwaysAllowScope:
+  message: "このエージェントは今後、内容にかかわらず {tool} を使う前に確認しません。"
 phoneAlwaysAllowed:
   message: "常に許可しました"
 phoneApproved:
