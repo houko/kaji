@@ -57,6 +57,8 @@ type controlView struct {
 	// Chips are the filters to choose from and Near whom to write to. Neither shows while it is empty.
 	Chips []state.ControlFilter
 	Near  []phone.StripItem
+	// Away says that the host does not answer, which puts a bar over the list.
+	Away bool
 	// Deck is the queue of decisions, of which the card with the key Front shows, or every one while Stacked.
 	Deck    []state.ControlRequest
 	Front   string
@@ -124,10 +126,10 @@ func newControlPage(cx *core.Scope, app *state.AppState) *controlPage {
 func (c *controlPage) wanted() controlView {
 	ctl := c.app.Control
 	if c.searching.Get() {
-		return controlView{Rows: c.matches()}
+		return controlView{Away: !phone.Online(c.app), Rows: c.matches()}
 	}
 	filter, counts := c.filter(), c.counts()
-	v := controlView{Stacked: filter == state.ControlWaiting}
+	v := controlView{Away: !phone.Online(c.app), Stacked: filter == state.ControlWaiting}
 	if filter == controlQueued {
 		v.Rows = c.queued()
 	} else {
@@ -147,7 +149,7 @@ func (c *controlPage) wanted() controlView {
 			}
 		}
 	}
-	if !busy && filter == state.ControlAll && len(v.Deck) == 0 && phone.Online(c.app) {
+	if !busy && filter == state.ControlAll && len(v.Deck) == 0 && !v.Away {
 		v.Near = c.near()
 	}
 	return v
@@ -276,7 +278,7 @@ func controlMoved(last, next controlView) []string {
 		}
 		return keys
 	}
-	all := (len(last.Chips) > 0) != (len(next.Chips) > 0) || (len(last.Near) > 0) != (len(next.Near) > 0) || !slices.Equal(above(last), above(next))
+	all := last.Away != next.Away || (len(last.Chips) > 0) != (len(next.Chips) > 0) || (len(last.Near) > 0) != (len(next.Near) > 0) || !slices.Equal(above(last), above(next))
 	var out []string
 	for i, r := range next.Rows {
 		if all || i >= len(last.Rows) || last.Rows[i].Key != r.Key {

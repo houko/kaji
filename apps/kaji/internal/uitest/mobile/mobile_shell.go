@@ -207,11 +207,17 @@ func MobileControlRoom(t *testing.T) {
 	// 1. The oldest request shows alone, whole on the narrowest phone too, with who waits behind it.
 	first := ask("fix-auth-401", "Run shell verification with permission")
 	app.WaitUntil(10*time.Second, func() bool { return waits(first) == 1 })
-	second := ask("storage-choice", "Ask a question about storage")
+	second := ask("fix-auth-403", "Run shell verification with permission")
 	app.WaitUntil(10*time.Second, func() bool { return waits(second) == 1 })
-	app.WaitFor(page+"request-allow", 8*time.Second)
+	question := ask("storage-choice", "Ask a question about storage")
+	app.WaitUntil(10*time.Second, func() bool { return waits(question) == 1 })
+	card := func(r protocol.CreateWorkspaceResponse) string {
+		return "id:control-card-permission:" + fixture.AgentAttention(t, host, r.Agent.ID).PendingPermissions[0].ID
+	}
+	one, two := card(first), card(second)
+	app.WaitFor(one, 8*time.Second)
 	app.WaitFor("id:control-deck-next", 8*time.Second)
-	if app.Exists(page+"request-option-1") || app.Exists("id:control-row-"+row(first)) {
+	if app.Exists(two) || app.Exists("id:control-row-"+row(first)) {
 		t.Fatal("the deck shows more than one request, or a request is in the list too")
 	}
 	for _, size := range []core.Size{{Width: 320, Height: 640}, {Width: 390, Height: 844}} {
@@ -226,21 +232,32 @@ func MobileControlRoom(t *testing.T) {
 		}
 	}
 
-	// 2. The next request comes in its place. Its answer reaches the agent, stays readable for a moment, and gives way to the one that is left.
+	// 2. The next request comes in its place. Its answer reaches the agent, stays readable for a moment, and gives way to the one behind it.
 	app.Press("id:control-deck-next")
-	app.WaitFor(page+"request-option-1", 3*time.Second)
+	app.WaitFor(two, 3*time.Second)
+	app.WaitForGone(one, 3*time.Second)
 	app.Advance(time.Second)
-	app.Press(page + "request-option-1")
-	app.WaitFor(page+"request-outcome", 3*time.Second)
+	app.Press(two + " >> id:request-allow")
+	app.WaitFor(two+" >> id:request-outcome", 3*time.Second)
 	app.WaitUntil(8*time.Second, func() bool { return waits(second) == 0 })
 	app.Advance(state.AnswerHold)
-	app.WaitFor(page+"request-allow", 5*time.Second)
-	app.WaitForGone("id:control-deck-next", 3*time.Second)
+	app.WaitForGone(two, 5*time.Second)
+	// A question whose choices need explaining opens its conversation, and back returns to its card.
+	app.WaitFor(page+"request-open", 3*time.Second)
 	app.Advance(time.Second)
-	app.Press(page + "request-allow")
+	fixture.ExpireToasts(app)
+	app.Press(page + "request-open")
+	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
+	fixture.ExpireToasts(app)
+	app.Back()
+	app.WaitFor(page+"request-open", 4*time.Second)
+	app.Press("id:control-deck-next")
+	app.WaitFor(one, 3*time.Second)
+	app.Advance(time.Second)
+	app.Press(one + " >> id:request-allow")
 	app.WaitUntil(8*time.Second, func() bool { return waits(first) == 0 })
 	app.Advance(state.AnswerHold)
-	app.WaitForGone(page+"request-card", 5*time.Second)
+	app.WaitForGone(one, 5*time.Second)
 
 	// 3. A row opens its conversation, and back returns to the list.
 	if _, err := host.WaitForFinish(ctx, first.Agent.ID, 15000); err != nil {
@@ -250,7 +267,7 @@ func MobileControlRoom(t *testing.T) {
 	// A finished run raises a toast, which would take the first back.
 	fixture.ExpireToasts(app)
 	app.Settle()
-	app.Screenshot("control/quiet")
+	app.Screenshot("control/list")
 	app.Press("id:control-row-" + row(first))
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
