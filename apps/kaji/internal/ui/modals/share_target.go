@@ -188,7 +188,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: switching.Get,
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(func() string { return locales.HostConnecting(cx) }, 12.5, ui.Regular, colors.Muted)
+							return theme.Textf(func() string { return locales.HostConnecting(cx) }, 12.5, ui.Regular, colors.Muted)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return motion.Reveal{
@@ -230,8 +230,8 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
-									ui.Icon(lucide.CloudOff, 13, colors.Muted),
-									ui.Textf(func() string { return locales.ShareHostOffline(cx) }, 12, ui.Regular, colors.Muted),
+									theme.Icon(lucide.CloudOff, 13, colors.Muted),
+									theme.Textf(func() string { return locales.ShareHostOffline(cx) }, 12, ui.Regular, colors.Muted),
 								},
 							}
 						},
@@ -346,7 +346,7 @@ func shareAgentPicker(cx *core.Scope, app *state.AppState, query, agentID *core.
 			core.Show{
 				When: func() bool { return len(rows()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return locales.ShareNoAgents(cx) }, 12.5, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.ShareNoAgents(cx) }, 12.5, ui.Regular, colors.Muted)
 				},
 			},
 			core.Each(rows, func(a protocol.AgentSnapshot) string { return a.ID },
@@ -424,14 +424,14 @@ func shareFileChip(cx *core.Scope, item func() state.OutboxFile, remove func()) 
 		},
 		StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
 		Children: []core.Node{
-			ui.Icon(icon, 12.5, colors.Muted),
+			theme.Icon(icon, 12.5, colors.Muted),
 			core.Text{
 				ContentFunc: func() string { return item().Name },
 				MaxLines:    1,
 				Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(1)},
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 			},
-			ui.Textf(func() string { return state.FormatBytes(uint64(max(item().Size, 0))) }, 11, ui.Regular, colors.Faint),
+			theme.Textf(func() string { return state.FormatBytes(uint64(max(item().Size, 0))) }, 11, ui.Regular, colors.Faint),
 			motion.IconButton{
 				TestID:    "share-file-remove",
 				Icon:      lucide.X,

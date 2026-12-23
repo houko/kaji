@@ -262,13 +262,13 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 12, Width: core.Pct(100)},
 				Children: []core.Node{
-					ui.Textf(func() string { return locales.ArenaSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
+					theme.Textf(func() string { return locales.ArenaSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
 
 					// Base workspace selector pills
 					core.View{
 						Style: core.Style{Gap: 6},
 						Children: []core.Node{
-							ui.Textf(func() string { return locales.ArenaBaseRepo(cx) }, 12, ui.Medium, colors.Text),
+							theme.Textf(func() string { return locales.ArenaBaseRepo(cx) }, 12, ui.Medium, colors.Text),
 							core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 								Children: []core.Node{
@@ -295,7 +295,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 													return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
 												},
 												Children: []core.Node{
-													ui.Icon(lucide.FolderGit2, 12, ui.Inherited),
+													theme.Icon(lucide.FolderGit2, 12, theme.Inherited),
 													core.Text{Content: w.Title, MaxLines: 1, Style: core.Style{FontSize: 12}},
 												},
 											}
@@ -323,7 +323,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
-									ui.Textf(func() string { return locales.ArenaLanesHeading(cx, fmt.Sprint(len(slots.Get())), "4") }, 12, ui.Medium, colors.Text),
+									theme.Textf(func() string { return locales.ArenaLanesHeading(cx, fmt.Sprint(len(slots.Get())), "4") }, 12, ui.Medium, colors.Text),
 									motion.Action{
 										TestID:   "btn-arena-add-slot",
 										TextFunc: func() string { return locales.ArenaAddSlot(cx) },
@@ -356,8 +356,8 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 												Children: []core.Node{
-													ui.Icon(lucide.GitBranch, 13, colors.Accent),
-													ui.Textf(func() string { return item().Label }, 12.5, ui.Medium, colors.Text),
+													theme.Icon(lucide.GitBranch, 13, colors.Accent),
+													theme.Textf(func() string { return item().Label }, 12.5, ui.Medium, colors.Text),
 													theme.ProviderMark{Provider: item().Provider, Extends: app.ProviderExtends(item().Provider), Size: 14},
 													motion.Badge{Text: item().Provider + " · " + item().Model},
 												},

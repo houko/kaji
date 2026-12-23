@@ -170,7 +170,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							ui.Icon(lucide.GitBranch, 15, colors.Muted),
+							theme.Icon(lucide.GitBranch, 15, colors.Muted),
 							motion.Select[string]{
 								TestID: "git-branch-select",
 								Style:  core.Style{Width: core.Pt(148), Height: core.Pt(28), FontSize: 12},
@@ -391,8 +391,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 													core.View{
 														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, Wrap: core.Wrap},
 														Children: []core.Node{
-															ui.Icon(lucide.GitPullRequest, 15, func() core.Color { return theme.StatusSuccess(cx.Dark()) }),
-															ui.Textf(func() string { return pr().Title }, 13, ui.Medium, colors.Text),
+															theme.Icon(lucide.GitPullRequest, 15, func() core.Color { return theme.StatusSuccess(cx.Dark()) }),
+															theme.Textf(func() string { return pr().Title }, 13, ui.Medium, colors.Text),
 															motion.Badge{TextFunc: func() string {
 																p := pr()
 																return protocol.ForgeItemLabel(p.Forge, protocol.ForgeItemChangeRequest, p.Number)
@@ -536,7 +536,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																					}
 																				},
 																			},
-																			ui.Text(chk.Name, 11.5, ui.Regular, colors.Text),
+																			theme.Text(chk.Name, 11.5, ui.Regular, colors.Text),
 																		},
 																	}
 																}),
@@ -681,7 +681,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
-									ui.Textf(openCRsLabel, 12, ui.Semibold, colors.Text),
+									theme.Textf(openCRsLabel, 12, ui.Semibold, colors.Text),
 									motion.Action{
 										TextFunc: func() string { return locales.GitLoadPRs(cx) },
 										Icon:     lucide.RefreshCw,
@@ -694,7 +694,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return len(openPRs.Get()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Textf(func() string {
+									return theme.Textf(func() string {
 										if isGitLab() {
 											return locales.GitNoOpenMRs(cx)
 										}
@@ -726,7 +726,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		},
 																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 8), FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		Children: []core.Node{
-																			ui.Text(protocol.LookupForgeDefinition(p.Forge).ChangeRequestPrefix+strconv.Itoa(p.Number)+" "+p.Title, 12, ui.Medium, colors.Text),
+																			theme.Text(protocol.LookupForgeDefinition(p.Forge).ChangeRequestPrefix+strconv.Itoa(p.Number)+" "+p.Title, 12, ui.Medium, colors.Text),
 																			motion.Badge{Text: p.HeadBranch},
 																		},
 																	},
@@ -771,7 +771,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
-									ui.Textf(func() string {
+									theme.Textf(func() string {
 										label := locales.GitIssuesTitle(cx)
 										if f := app.CurrentForge(); f != nil {
 											label = locales.GitForgeIssuesTitle(cx, protocol.LookupForgeDefinition(f.ID).DisplayName)
@@ -795,7 +795,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return len(activeIssues()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Textf(func() string { return locales.GitIssuesEmpty(cx) }, 12, ui.Regular, colors.Muted)
+									return theme.Textf(func() string { return locales.GitIssuesEmpty(cx) }, 12, ui.Regular, colors.Muted)
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.Scroll{
@@ -864,7 +864,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 							Children: []core.Node{
 								motion.Dial(cx, "pane-git"),
-								ui.Textf(func() string { return locales.GitNoCommits(cx) }, 14, ui.Medium, colors.Text),
+								theme.Textf(func() string { return locales.GitNoCommits(cx) }, 14, ui.Medium, colors.Text),
 							},
 						},
 						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},

@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -238,12 +239,12 @@ func (d *controlDesk) permission(cx *core.Scope, emp controlEmployee) core.Node 
 	permDetail := nonEmptyStr(perm.Command, perm.FilePath, perm.Description)
 	permKids := []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-			ui.Icon(lucide.ShieldCheck, 15, func() core.Color { return core.RGB(0xffb648) }),
-			core.Text{Content: permTitle, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(ctrlWhite)},
+			theme.Icon(lucide.ShieldCheck, 15, func() core.Color { return core.RGB(0xffb648) }),
+			core.Text{Content: permTitle, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(ctrlWhite)},
 		}},
 	}
 	if permDetail != "" {
-		permKids = append(permKids, core.Text{Content: permDetail, MaxLines: 2, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(ctrlMuted)})
+		permKids = append(permKids, core.Text{Content: permDetail, MaxLines: 2, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(ctrlMuted)})
 	}
 	permKids = append(permKids, core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
 		motion.Button{
@@ -254,7 +255,7 @@ func (d *controlDesk) permission(cx *core.Scope, emp controlEmployee) core.Node 
 				d.deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
 			},
 			Style:    core.Style{FlexGrow: 1, Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, CornerRadius: 9, Background: core.RGB(0x1f7a5c)},
-			Children: []core.Node{ui.Icon(lucide.Check, 13, ctrlWhite), ui.Textf(func() string { return locales.PermissionAllowOnce(cx) }, 11.5, ui.Semibold, ctrlWhite)},
+			Children: []core.Node{theme.Icon(lucide.Check, 13, ctrlWhite), theme.Textf(func() string { return locales.PermissionAllowOnce(cx) }, 11.5, ui.Semibold, ctrlWhite)},
 		},
 		motion.Button{
 			TestID:    "studio-ctrl-perm-always",
@@ -264,7 +265,7 @@ func (d *controlDesk) permission(cx *core.Scope, emp controlEmployee) core.Node 
 				d.deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
 			},
 			Style:    core.Style{Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 9), CornerRadius: 9, Background: core.RGBA(0x46f0c8, .18)},
-			Children: []core.Node{ui.Textf(func() string { return locales.PermissionAllowAlways(cx) }, 11.5, ui.Semibold, ctrlTeal)},
+			Children: []core.Node{theme.Textf(func() string { return locales.PermissionAllowAlways(cx) }, 11.5, ui.Semibold, ctrlTeal)},
 		},
 		motion.Button{
 			TestID:    "studio-ctrl-perm-deny",
@@ -273,7 +274,7 @@ func (d *controlDesk) permission(cx *core.Scope, emp controlEmployee) core.Node 
 				d.deps.app.DenyPermission(emp.AgentID, perm.ID, "")
 			},
 			Style:    core.Style{Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Padding: core.Symmetric(0, 9), CornerRadius: 9, Background: core.RGBA(0xff6b60, .20)},
-			Children: []core.Node{ui.Icon(lucide.Ban, 13, func() core.Color { return core.RGB(0xff8e85) }), ui.Textf(func() string { return locales.PermissionDeny(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0xff8e85) })},
+			Children: []core.Node{theme.Icon(lucide.Ban, 13, func() core.Color { return core.RGB(0xff8e85) }), theme.Textf(func() string { return locales.PermissionDeny(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0xff8e85) })},
 		},
 	}})
 	return core.View{
@@ -306,10 +307,10 @@ func (d *controlDesk) question(cx *core.Scope, emp controlEmployee) core.Node {
 		opts = q.Questions[0].Options
 	}
 	qKids := []core.Node{
-		core.Text{Content: qHeader, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(ctrlGold)},
+		core.Text{Content: qHeader, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(ctrlGold)},
 	}
 	if qBody != "" {
-		qKids = append(qKids, core.Text{Content: qBody, MaxLines: 3, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(ctrlWhite)})
+		qKids = append(qKids, core.Text{Content: qBody, MaxLines: 3, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(ctrlWhite)})
 	}
 	if q.Kind == "plan" {
 		qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
@@ -321,7 +322,7 @@ func (d *controlDesk) question(cx *core.Scope, emp controlEmployee) core.Node {
 					d.deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
 				},
 				Style:    core.Style{FlexGrow: 1, Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 5, CornerRadius: 9, Background: core.RGB(0x1f7a5c)},
-				Children: []core.Node{ui.Icon(lucide.CheckCheck, 14, ctrlWhite), ui.Textf(func() string { return locales.StudioControlApprovePlan(cx) }, 12, ui.Semibold, ctrlWhite)},
+				Children: []core.Node{theme.Icon(lucide.CheckCheck, 14, ctrlWhite), theme.Textf(func() string { return locales.StudioControlApprovePlan(cx) }, 12, ui.Semibold, ctrlWhite)},
 			},
 		}})
 	} else if len(opts) > 0 {
@@ -341,7 +342,7 @@ func (d *controlDesk) question(cx *core.Scope, emp controlEmployee) core.Node {
 					d.deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
 				},
 				Style:    core.Style{Padding: core.Symmetric(5, 10), MinHeight: core.Pt(26), JustifyContent: core.JustifyCenter, CornerRadius: 9, Background: core.RGBA(0x77e6cc, .18)},
-				Children: []core.Node{ui.Text(opt.Label, 11.5, ui.Semibold, ctrlTeal)},
+				Children: []core.Node{theme.Text(opt.Label, 11.5, ui.Semibold, ctrlTeal)},
 			})
 		}
 		qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5}, Children: optNodes})
@@ -363,7 +364,7 @@ func (d *controlDesk) question(cx *core.Scope, emp controlEmployee) core.Node {
 		}
 		qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 			motion.Input{TestID: "studio-ctrl-reply-input", Value: d.replyText.Get, OnChange: d.replyText.Set, OnSubmit: func(string) { submitReply() }, PlaceholderFunc: func() string { return locales.StudioControlReplyPlaceholder(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
-			motion.Button{TestID: "studio-ctrl-reply-send", LabelFunc: func() string { return locales.StudioControlReply(cx) }, OnPress: func(core.PressEvent) { submitReply() }, Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 10), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: ctrlGold()}, Children: []core.Node{ui.Textf(func() string { return locales.StudioControlReply(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}},
+			motion.Button{TestID: "studio-ctrl-reply-send", LabelFunc: func() string { return locales.StudioControlReply(cx) }, OnPress: func(core.PressEvent) { submitReply() }, Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 10), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: ctrlGold()}, Children: []core.Node{theme.Textf(func() string { return locales.StudioControlReply(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}},
 		}})
 	}
 	return core.View{
@@ -396,7 +397,7 @@ func (d *controlDesk) command(cx *core.Scope, emp controlEmployee) core.Node {
 			LabelFunc: func() string { return locales.AgentSend(cx) },
 			OnPress:   func(core.PressEvent) { d.sendInlineCommand(emp) },
 			Style:     core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 11), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 10, Background: ctrlTeal()},
-			Children:  []core.Node{ui.Icon(lucide.Send, 14, func() core.Color { return core.RGB(0x0b1a31) })},
+			Children:  []core.Node{theme.Icon(lucide.Send, 14, func() core.Color { return core.RGB(0x0b1a31) })},
 		},
 	}}
 }
@@ -409,7 +410,7 @@ func (d *controlDesk) actions(cx *core.Scope, emp controlEmployee) core.Node {
 			LabelFunc: func() string { return label },
 			OnPress:   func(core.PressEvent) { onPress() },
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(28), Padding: core.Symmetric(0, 9), CornerRadius: 9, Background: ui.Alpha(tint, .16)},
-			Children:  []core.Node{ui.Icon(icon, 13, func() core.Color { return tint }), ui.Text(label, 11.5, ui.Semibold, func() core.Color { return tint })},
+			Children:  []core.Node{theme.Icon(icon, 13, func() core.Color { return tint }), theme.Text(label, 11.5, ui.Semibold, func() core.Color { return tint })},
 		}
 	}
 	var quickActions []core.Node
@@ -501,7 +502,7 @@ func (d *controlDesk) reassign(cx *core.Scope, emp controlEmployee) core.Node {
 			LabelFunc: func() string { return fmt.Sprintf("%dF", lv+1) },
 			OnPress:   func(core.PressEvent) { d.moveLevel.Set(lv) },
 			Style:     core.Style{Height: core.Pt(24), Padding: core.Symmetric(0, 7), CornerRadius: 7, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: bg},
-			Children:  []core.Node{ui.Text(fmt.Sprintf("%dF", lv+1), 11, ui.Semibold, fg)},
+			Children:  []core.Node{theme.Text(fmt.Sprintf("%dF", lv+1), 11, ui.Semibold, fg)},
 		})
 	}
 	canMove := targetLvl != emp.Level || targetRm != emp.Room
@@ -510,7 +511,7 @@ func (d *controlDesk) reassign(cx *core.Scope, emp controlEmployee) core.Node {
 		Style:  core.Style{Gap: 6, Padding: core.Symmetric(8, 10), CornerRadius: 12, Background: core.RGBA(0xffffff, .04), Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: core.RGBA(0xffffff, .08)}},
 		Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: append([]core.Node{
-				ui.Icon(lucide.ArrowRightLeft, 13, func() core.Color { return core.RGB(0xb995ff) }),
+				theme.Icon(lucide.ArrowRightLeft, 13, func() core.Color { return core.RGB(0xb995ff) }),
 			}, lvlBtns...)},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 				motion.Menu{
@@ -548,7 +549,7 @@ func (d *controlDesk) reassign(cx *core.Scope, emp controlEmployee) core.Node {
 						JustifyContent: core.JustifyCenter,
 						Background:     core.RGB(0x7c5ce6),
 					},
-					Children: []core.Node{ui.Textf(func() string { return locales.StudioControlReassign(cx) }, 11.5, ui.Semibold, ctrlWhite)},
+					Children: []core.Node{theme.Textf(func() string { return locales.StudioControlReassign(cx) }, 11.5, ui.Semibold, ctrlWhite)},
 				},
 			}},
 		},

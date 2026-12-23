@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -161,9 +162,9 @@ func (t workTeam) tiles(cx *core.Scope) core.Node {
 		}, OnPress: func(core.PressEvent) { press() },
 			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(82), AlignItems: core.AlignStart, Padding: core.Symmetric(11, 12)}.Merge(phone.Rounded(phone.RadiusCard)),
 			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Surface(), Active: &core.Style{Background: colors.Surface3()}, FocusVisible: ui.FocusRing(cx, 2)}
+				return core.Style{Background: colors.Surface(), Active: &core.Style{Background: colors.Surface3()}, FocusVisible: ui.FocusRing(2)}
 			}, Children: []core.Node{
-				ui.IconOf(icon, 21, colors.Text),
+				theme.IconOf(icon, 21, colors.Text),
 				phone.Label(text, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, LineHeight: 20, Margin: core.Edges{Top: 3}}), colors.Text, 1),
 				phone.Label(detail, phone.TypeMeta, tint, 2),
 			}}
@@ -440,7 +441,7 @@ func groupFaces(cx *core.Scope, app *state.AppState, size core.Points, members f
 			if i > 0 {
 				a.Badge = badge
 			}
-			return core.View{Style: core.Style{Position: core.Absolute, Padding: core.All(2), CornerRadius: small/2 + 2}.Merge(at), StyleFunc: ui.Filled(ground), Children: []core.Node{a}}
+			return core.View{Style: core.Style{Position: core.Absolute, Padding: core.All(2), CornerRadius: small/2 + 2}.Merge(at), StyleFunc: theme.Filled(ground), Children: []core.Node{a}}
 		}}
 	}
 	return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink}, Children: []core.Node{

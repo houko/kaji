@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -292,7 +293,7 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g botGroupPage) core
 			return core.View{TestID: "bot-group-reply-banner", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: phone.Inset, Right: 4}, Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 				return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 			}, Children: []core.Node{
-				ui.Icon(lucide.Reply, 18, colors.Muted),
+				theme.Icon(lucide.Reply, 18, colors.Muted),
 				phone.Label(func() string {
 					to := g.replyTo.Get()
 					if to == nil {

@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -63,7 +64,7 @@ func addProjectSheet(cx *core.Scope, app *state.AppState, f addProjectForm) core
 					return core.View{TestID: "add-project-repo-suggestions", Children: []core.Node{
 						core.Each(hits, func(r protocol.ForgeRepoSummary) string { return r.FullName }, func(cx *core.Scope, r func() protocol.ForgeRepoSummary, _ func() int) core.Node {
 							name := core.Untracked(cx, r).FullName
-							return core.Group{choiceRow(cx, "add-project-repo-hit-"+name, ui.Icon(lucide.GitBranch, 21, colors.Muted), func() string { return r().FullName }, func() string { return r().Description }, phone.TypeMeta, nil, func() { pick(name) }), phone.Hairline(cx, phone.LabelEdge)}
+							return core.Group{choiceRow(cx, "add-project-repo-hit-"+name, theme.Icon(lucide.GitBranch, 21, colors.Muted), func() string { return r().FullName }, func() string { return r().Description }, phone.TypeMeta, nil, func() { pick(name) }), phone.Hairline(cx, phone.LabelEdge)}
 						}),
 					}}
 				}},

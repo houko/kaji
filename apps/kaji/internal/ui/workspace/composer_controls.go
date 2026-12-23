@@ -150,7 +150,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 				},
-				ui.Icon(lucide.ChevronDown, 11, colors.Muted),
+				theme.Icon(lucide.ChevronDown, 11, colors.Muted),
 			},
 		}
 	}
@@ -237,7 +237,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 								return motion.MenuItem{
 									TestID:   "composer-mode-" + item().ID,
 									TextFunc: func() string { return item().Label },
-									Trailing: core.Text{ContentFunc: func() string { return modeDescription(cx, item()) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: ui.Colored(colors.Muted)},
+									Trailing: core.Text{ContentFunc: func() string { return modeDescription(cx, item()) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: theme.Colored(colors.Muted)},
 									Checked:  func() bool { return app.ComposerMode.Get() == item().ID },
 									OnSelect: choose(func() { app.SelectComposerMode(item().ID) }),
 								}
@@ -284,7 +284,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 						TestID:          "composer-option-" + item().Key,
 						Icon:            controlIcon(item().Icon),
 						TextFunc:        func() string { return item().Label },
-						Trailing:        core.Text{ContentFunc: func() string { return item().Description }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: ui.Colored(colors.Muted)},
+						Trailing:        core.Text{ContentFunc: func() string { return item().Description }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: theme.Colored(colors.Muted)},
 						Checked:         on,
 						NoCloseOnSelect: true,
 						OnSelect: func() {

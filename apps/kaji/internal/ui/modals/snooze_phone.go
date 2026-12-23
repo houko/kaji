@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -54,7 +55,7 @@ func phoneCalendar(cx *core.Scope, id string, value func() base.DateValue, chang
 		BodyStyle:   core.Style{Height: core.Pt(weekdays + weeks*phone.Target)},
 		ItemStyle:   cell,
 		ItemStyleOf: func(kind base.CalendarItemKind) core.Style {
-			s := core.Style{Color: colors.Text(), Active: &core.Style{Background: colors.Raised()}, FocusVisible: ui.FocusRing(cx, -2)}
+			s := core.Style{Color: colors.Text(), Active: &core.Style{Background: colors.Raised()}, FocusVisible: ui.FocusRing(-2)}
 			switch kind {
 			case base.CalendarWeekday:
 				return core.Style{MinHeight: core.Pt(weekdays), Disabled: &core.Style{Opacity: core.Alpha(1)}}
@@ -74,9 +75,9 @@ func phoneCalendar(cx *core.Scope, id string, value func() base.DateValue, chang
 			// A day takes its color from its cell, which follows the choice.
 			switch e.Kind {
 			case base.CalendarPrevious:
-				return ui.Icon(lucide.ChevronLeft, 22, colors.Muted)
+				return theme.Icon(lucide.ChevronLeft, 22, colors.Muted)
 			case base.CalendarNext:
-				return ui.Icon(lucide.ChevronRight, 22, colors.Muted)
+				return theme.Icon(lucide.ChevronRight, 22, colors.Muted)
 			case base.CalendarMonthToggle:
 				return core.Text{Content: month(e.Month), Style: phone.TypeButton}
 			case base.CalendarYearToggle:

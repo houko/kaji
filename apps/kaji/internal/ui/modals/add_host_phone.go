@@ -2,15 +2,16 @@ package modals
 
 import (
 	"cmp"
+	"github.com/nsgo-dev/nsgo/ui"
 	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
@@ -194,10 +195,10 @@ func joinView(cx *core.Scope, phase func() joinPhase, name, help func() string, 
 		return phone.Button{TestID: "settings-pair-link", Kind: kind, Text: func() string { return locales.PhonePairingLink(cx) }, OnPress: paste}
 	}
 	return core.Show{When: func() bool { return phase() == joinRefused }, Then: func(cx *core.Scope) core.Node {
-		return view("settings-pair-refused", ui.Icon(lucide.ShieldX, 40, colors.Danger), func() string { return locales.PhSettingsRefused(cx, name()) }, rescan(phone.Primary), link(cx))
+		return view("settings-pair-refused", theme.Icon(lucide.ShieldX, 40, colors.Danger), func() string { return locales.PhSettingsRefused(cx, name()) }, rescan(phone.Primary), link(cx))
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return phase() == joinUnreached }, Then: func(cx *core.Scope) core.Node {
-			return view("settings-pair-unreached", ui.Icon(lucide.MonitorOff, 40, colors.Muted), func() string { return cmp.Or(help(), locales.PhSettingsNoAnswer(cx, name())) },
+			return view("settings-pair-unreached", theme.Icon(lucide.MonitorOff, 40, colors.Muted), func() string { return cmp.Or(help(), locales.PhSettingsNoAnswer(cx, name())) },
 				phone.Button{TestID: "settings-pair-retry", Kind: phone.Primary, Text: func() string { return locales.PhSettingsRetry(cx) }, OnPress: retry}, rescan(phone.Secondary))
 		}, Else: func(cx *core.Scope) core.Node {
 			return view("settings-pair-joining", ui.Spinner{Size: 34, LineWidth: 3, Tint: colors.AccentText}, func() string { return locales.PhSettingsJoining(cx, name()) })
@@ -220,7 +221,7 @@ func addHostLink(cx *core.Scope, app *state.AppState, f addHostForm, link *core.
 	return core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Top: 4, Bottom: 16}}, Children: []core.Node{
 		core.Show{When: func() bool { l, _ := f.scanned(); return l != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "add-host-scanned", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
-				ui.Icon(lucide.Monitor, 21, colors.Muted),
+				theme.Icon(lucide.Monitor, 21, colors.Muted),
 				phone.Label(func() string { _, host := f.scanned(); return host }, phone.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Text, 1),
 			}}
 		}, Else: func(cx *core.Scope) core.Node {

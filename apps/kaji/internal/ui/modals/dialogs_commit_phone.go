@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -61,7 +62,7 @@ func commitFileRow(cx *core.Scope, f commitForm, file func() protocol.CheckoutDi
 		base.Checkbox{TestID: "ship-commit-file-" + p, Checked: on, LabelFunc: func() string { return locales.ShipCommitFileToggle(cx, p) }, OnChange: func(v bool) { f.include(p, v) },
 			Style: core.Style{Direction: core.RowReverse, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(52), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phone.Pressed(cx),
 			IndicatorStyle: core.Style{Width: core.Pt(20), Height: core.Pt(20), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
-			Indicator:      core.Show{When: on, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 20, colors.AccentText) }},
+			Indicator:      core.Show{When: on, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 20, colors.AccentText) }},
 			Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexShrink: core.NoShrink}, Children: []core.Node{
 					count("+", func() int { return file().Additions }, colors.AddText), count("−", func() int { return file().Deletions }, colors.DelText),

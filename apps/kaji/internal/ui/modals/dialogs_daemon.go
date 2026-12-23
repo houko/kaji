@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -28,7 +29,7 @@ func daemonLogsDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 10, Width: core.Pct(100)},
 				Children: []core.Node{
-					ui.Textf(lc.LogPath.Get, 11, ui.Regular, colors.Muted),
+					theme.Textf(lc.LogPath.Get, 11, ui.Regular, colors.Muted),
 					core.Scroll{
 						Style: core.Style{Height: core.Pt(360), CornerRadius: 8, Borders: core.All(1), Padding: core.All(8)},
 						StyleFunc: func() core.Style {
@@ -38,7 +39,7 @@ func daemonLogsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return len(lc.LogLines.Get()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Textf(func() string { return locales.DaemonLogsEmpty(cx) }, 12, ui.Regular, colors.Muted)
+									return theme.Textf(func() string { return locales.DaemonLogsEmpty(cx) }, 12, ui.Regular, colors.Muted)
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.Text{

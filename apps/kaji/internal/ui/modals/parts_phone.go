@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -107,7 +108,7 @@ func checkRow(cx *core.Scope, id string, mark core.Node, text, detail func() str
 	return base.Checkbox{TestID: id, Checked: on, LabelFunc: text, OnChange: change,
 		Style: core.Style{Direction: core.RowReverse, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(52), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phone.Pressed(cx),
 		IndicatorStyle: core.Style{Width: core.Pt(20), Height: core.Pt(20), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
-		Indicator:      core.Show{When: on, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 20, phone.ColorsOf(cx).AccentText) }},
+		Indicator:      core.Show{When: on, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 20, phone.ColorsOf(cx).AccentText) }},
 		Children:       kids}
 }
 
@@ -119,7 +120,7 @@ func choiceRow(cx *core.Scope, id string, mark core.Node, text, detail func() st
 	}
 	kids = append(kids, rowWords(cx, text, detail, detailStyle))
 	if on != nil {
-		kids = append(kids, core.Show{When: on, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 20, phone.ColorsOf(cx).AccentText) }})
+		kids = append(kids, core.Show{When: on, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 20, phone.ColorsOf(cx).AccentText) }})
 	}
 	return base.Button{TestID: id, LabelFunc: text, Selected: on, OnPress: func(core.PressEvent) { press() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(52), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: kids}
@@ -141,7 +142,7 @@ func (p sheetPath) Render(cx *core.Scope) core.Node {
 			return core.View{TestID: p.TestID + "-suggestions", Children: []core.Node{
 				core.Each(hits, func(d protocol.DirectorySuggestion) string { return d.Path }, func(cx *core.Scope, d func() protocol.DirectorySuggestion, _ func() int) core.Node {
 					hit := core.Untracked(cx, d)
-					return core.Group{choiceRow(cx, p.TestID+"-hit-"+hit.Name, ui.Icon(lucide.Folder, 21, phone.ColorsOf(cx).Muted), func() string { return d().Name }, func() string { return d().Path }, phone.TypeMono, nil, func() { pick(hit.Path) }), phone.Hairline(cx, phone.LabelEdge)}
+					return core.Group{choiceRow(cx, p.TestID+"-hit-"+hit.Name, theme.Icon(lucide.Folder, 21, phone.ColorsOf(cx).Muted), func() string { return d().Name }, func() string { return d().Path }, phone.TypeMono, nil, func() { pick(hit.Path) }), phone.Hairline(cx, phone.LabelEdge)}
 				}),
 			}}
 		}},

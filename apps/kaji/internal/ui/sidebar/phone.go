@@ -111,7 +111,7 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 	listed := func() bool { v := view.Get(); return v == spacesAll || v == spacesArchived }
 	// What the options leave out of the list, which a dot on their icon says.
 	narrowed := func() bool { return app.SelectedLabelID.Get() != "" || len(sh.HiddenProvenance.Get()) > 0 }
-	return core.View{TestID: "left-sidebar", Style: phone.Fill, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
+	return core.View{TestID: "left-sidebar", Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		phone.TabHeader(cx, app, func() string { return locales.NavSpaces(cx) },
 			core.Show{When: listed, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
@@ -125,7 +125,7 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 						phone.IconButton{TestID: "sidebar-options", Icon: lucide.ListFilter, Tint: colors.Text, Label: func() string { return locales.PhSpaceArrange(cx) }, OnPress: func() { arranging.Set(true) }},
 						core.Show{When: narrowed, Then: func(*core.Scope) core.Node {
-							return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(9), Right: core.Pt(8), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: ui.Filled(colors.Unread)}
+							return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(9), Right: core.Pt(8), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: theme.Filled(colors.Unread)}
 						}},
 					}},
 				}
@@ -209,7 +209,7 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 	}
 	list := core.View{
 		TestID: "sidebar-list", Focusable: func() bool { return true }, LabelFunc: func() string { return locales.NavWorkspaces(cx) },
-		StyleFunc:    func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, -2)} },
+		StyleFunc:    func() core.Style { return core.Style{FocusVisible: ui.FocusRing(-2)} },
 		OnMouseEnter: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, true) },
 		OnMouseLeave: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, false) },
 		OnFocusIn: func() {
@@ -320,19 +320,19 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 		if item().Kind == "pinned" || item().Key == "inbox:pinned" {
 			icon = lucide.Pin
 		}
-		tile.Children = []core.Node{ui.Icon(icon, 18, colors.Muted)}
+		tile.Children = []core.Node{theme.Icon(icon, 18, colors.Muted)}
 	}
 	kids := []core.Node{base.Button{
 		TestID: "sidebar-section-" + item().Key, LabelFunc: func() string { return title() + ", " + count() }, Expanded: func() bool { return !collapsed() }, OnPress: func(core.PressEvent) { app.Shell.ToggleSection(item().Key) },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phoneHeadHeight), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: phone.Inset}},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
 			tile,
 			phone.Label(title, phone.TypeName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
 			phone.Label(count, phone.TypeBody.Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Faint, 1),
-			core.Show{When: collapsed, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.ChevronRight, 16, colors.Faint) }},
+			core.Show{When: collapsed, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 16, colors.Faint) }},
 		},
 	}}
 	if project && item().ProjectID != "" && !app.ShowArchived.GetUntracked() {
@@ -440,7 +440,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		OnLongPress: func(core.PressEvent) { menuOpen.Set(true) },
 		Style:       core.Style{MinHeight: core.Pt(phoneRowHeight), JustifyContent: core.JustifyCenter, Gap: 1},
 		StyleFunc: func() core.Style {
-			return core.Style{Padding: core.Edges{Top: 8, Left: phoneInset(slot), Right: phone.Inset, Bottom: 8}, Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Padding: core.Edges{Top: 8, Left: phoneInset(slot), Right: phone.Inset, Bottom: 8}, Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10}, Children: []core.Node{
@@ -470,7 +470,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 					}
 					return core.Style{BorderColor: colors.Border()}
 				}, Children: []core.Node{core.Show{When: picked, Then: func(*core.Scope) core.Node {
-					return core.View{TestID: "ws-picked-" + id, Children: []core.Node{ui.Icon(lucide.Check, 14, colors.OnAccent)}}
+					return core.View{TestID: "ws-picked-" + id, Children: []core.Node{theme.Icon(lucide.Check, 14, colors.OnAccent)}}
 				}}}}
 			}},
 			phoneSnoozeKey(cx, app, item),
@@ -489,12 +489,12 @@ func phoneSwipe(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 	colors := phone.ColorsOf(cx)
 	id := item().ID
 	action := func(name string, icon phone.Icon, text func() string, fill, tint func() core.Color, press func()) base.SwipeAction {
-		return base.SwipeAction{Name: name, TestID: "spaces-" + name + "-" + id, LabelFunc: text, OnPress: press, StyleFunc: ui.Filled(fill),
+		return base.SwipeAction{Name: name, TestID: "spaces-" + name + "-" + id, LabelFunc: text, OnPress: press, StyleFunc: theme.Filled(fill),
 			Content: core.View{Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 3, Padding: core.Symmetric(0, 6)}, Children: []core.Node{
-				ui.IconOf(icon, 21, tint), phone.Label(text, phone.TypeTab, tint, 1),
+				theme.IconOf(icon, 21, tint), phone.Label(text, phone.TypeTab, tint, 1),
 			}}}
 	}
-	return base.SwipeActions{Group: group, FullSwipeDisabled: true, NoContextMenu: true, ActionWidth: 78, Child: row, ContentStyleFunc: ui.Filled(colors.Background),
+	return base.SwipeActions{Group: group, FullSwipeDisabled: true, NoContextMenu: true, ActionWidth: 78, Child: row, ContentStyleFunc: theme.Filled(colors.Background),
 		TrailingFunc: func() []base.SwipeAction {
 			switch {
 			case off():
@@ -529,7 +529,7 @@ func phoneTint(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
 	colors := phone.ColorsOf(cx)
 	icon := func(when func() bool, svg func() *core.SVG) core.Node {
-		return core.Show{When: when, Then: func(*core.Scope) core.Node { return ui.IconOf(svg, 14, colors.Faint) }}
+		return core.Show{When: when, Then: func(*core.Scope) core.Node { return theme.IconOf(svg, 14, colors.Faint) }}
 	}
 	provenance := func() protocol.WorkspaceProvenance { return item().Provenance(app.Agents.Get()) }
 	counts := func() *protocol.CheckoutStatus {
@@ -573,7 +573,7 @@ func phoneRowBelow(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 			core.Show{When: note, Then: func(cx *core.Scope) core.Node {
 				// The row above says the note to assistive technology, and its text opens the workspace as the row does.
 				return base.Button{NoFocus: true, OnPress: func(core.PressEvent) { open() }, AccessibilityElementsHidden: func() bool { return true }, Children: []core.Node{
-					core.Text{TestID: "ws-comment-" + id, ContentFunc: func() string { return item().Comment }, MaxLines: 2, Style: phone.TypeBody, StyleFunc: ui.Colored(colors.Muted)},
+					core.Text{TestID: "ws-comment-" + id, ContentFunc: func() string { return item().Comment }, MaxLines: 2, Style: phone.TypeBody, StyleFunc: theme.Colored(colors.Muted)},
 				}}
 			}},
 			core.Show{When: marks, Then: func(cx *core.Scope) core.Node {
@@ -585,9 +585,9 @@ func phoneRowBelow(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 							}
 							return locales.SidebarCollapseNested(cx)
 						}, func() bool { return !folded() }, func() { sh.ToggleSection(state.WorkspaceTreeKey(id)) },
-							ui.Icon(lucide.ListTree, 15, colors.Muted),
+							theme.Icon(lucide.ListTree, 15, colors.Muted),
 							phone.Label(func() string { return strconv.Itoa(slot().Children) }, phone.TypeMeta, colors.Muted, 1),
-							ui.IconOf(func() *core.SVG {
+							theme.IconOf(func() *core.SVG {
 								if folded() {
 									return lucide.ChevronRight()
 								}
@@ -646,7 +646,7 @@ func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core
 						OnLongPress: func(core.PressEvent) { menuOpen.Set(canMirror()) },
 						Style:       core.Style{MinHeight: core.Pt(phoneRowHeight), JustifyContent: core.JustifyCenter, Gap: 1, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: phone.Inset, Bottom: 8}},
 						StyleFunc: func() core.Style {
-							return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(cx, -2)}
+							return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
 						},
 						Children: []core.Node{
 							core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10}, Children: []core.Node{
@@ -759,7 +759,7 @@ func phonePressure(cx *core.Scope, app *state.AppState) core.Node {
 		return colors.Waiting()
 	}, End: motion.Menu{
 		TestID: "host-pressure-hide", LabelFunc: func() string { return locales.PressureHide(cx) }, Open: hide.Get, OnOpenChange: func(o bool, _ base.Reason) { hide.Set(o) },
-		Face:     core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Icon(lucide.X, 20, colors.Muted)}},
+		Face:     core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.X, 20, colors.Muted)}},
 		Children: pressureHideItems(cx, app, func() { hide.Set(false) }),
 	}, Children: []core.Node{core.Each(func() []protocol.ResourceUsage { return notice().Heaviest }, func(u protocol.ResourceUsage) string { return u.Kind + "/" + u.WorkspaceID + "/" + u.ID }, func(cx *core.Scope, item func() protocol.ResourceUsage, _ func() int) core.Node {
 		return core.View{TestID: "host-pressure-row-" + item().ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Margin: core.Edges{Right: -8}}, Children: []core.Node{
@@ -786,7 +786,7 @@ func phoneUpdate(cx *core.Scope, app *state.AppState) core.Node {
 	}, End: core.Show{When: func() bool { return updateFailed(app) }, Then: func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "daemon-update-dismiss", Icon: lucide.X, Size: 20, Label: func() string { return locales.DaemonUpdateDismiss(cx) }, OnPress: app.DismissDaemonUpdate}
 	}}, Children: []core.Node{
-		core.Text{TestID: "daemon-update-detail", ContentFunc: func() string { return updateDetail(cx, app) }, Style: phone.TypeBody.Merge(core.Style{Margin: core.Edges{Top: -8, Bottom: 3}}), StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{TestID: "daemon-update-detail", ContentFunc: func() string { return updateDetail(cx, app) }, Style: phone.TypeBody.Merge(core.Style{Margin: core.Edges{Top: -8, Bottom: 3}}), StyleFunc: theme.Colored(colors.Muted)},
 		core.Show{When: func() bool { return updateCanRestart(app) }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, Margin: core.Edges{Left: -8}}, Children: []core.Node{phone.TextAction(cx, "daemon-update-restart-now", func() string { return locales.DaemonUpdateRestartNow(cx) }, func() { restartForUpdate(app) })}}
 		}},

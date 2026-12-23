@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // buttonHeight is a button's and a dock's field.
@@ -61,7 +62,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 	return base.Button{TestID: b.TestID, LabelFunc: label, Busy: b.Busy, Disabled: func() bool { return off() || busy() }, OnPress: func(core.PressEvent) { b.OnPress() },
 		Style: style,
 		StyleFunc: func() core.Style {
-			s := core.Style{FocusVisible: ui.FocusRing(cx, 2), Active: &core.Style{Opacity: core.Alpha(.7)}}
+			s := core.Style{FocusVisible: ui.FocusRing(2), Active: &core.Style{Opacity: core.Alpha(.7)}}
 			switch b.Kind {
 			case Plain:
 			case Primary:
@@ -78,7 +79,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		Children: []core.Node{core.Show{When: busy, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: tint} }, Else: func(*core.Scope) core.Node {
 			var kids core.Group
 			if b.Icon != nil {
-				kids = append(kids, ui.IconOf(b.Icon, 18, tint))
+				kids = append(kids, theme.IconOf(b.Icon, 18, tint))
 			}
 			if b.Text != nil {
 				kids = append(kids, Label(b.Text, text.Merge(core.Style{TextAlign: core.TextAlignCenter, FlexShrink: core.Shrink(1)}), tint, 2))
@@ -124,7 +125,7 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 	}
 	return base.Button{TestID: b.TestID, LabelFunc: b.Label, Disabled: b.Disabled, OnPress: func(core.PressEvent) { b.OnPress() },
 		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}.Merge(Rounded(radius)), StyleFunc: Pressed(cx),
-		Children: []core.Node{ui.IconOf(b.Icon, size, func() core.Color {
+		Children: []core.Node{theme.IconOf(b.Icon, size, func() core.Color {
 			if b.Disabled != nil && b.Disabled() {
 				return colors.Disabled()
 			}
@@ -137,11 +138,11 @@ func PickerFace(cx *core.Scope, icon Icon, text func() string, style core.Style)
 	colors := ColorsOf(cx)
 	var kids []core.Node
 	if icon != nil {
-		kids = append(kids, ui.IconOf(icon, 18, colors.Muted))
+		kids = append(kids, theme.IconOf(icon, 18, colors.Muted))
 	}
 	kids = append(kids,
 		Label(text, core.Style{FontSize: 15, LineHeight: 22, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.Merge(style), colors.Text, 1),
-		ui.Icon(lucide.ChevronDown, 14, colors.Faint))
+		theme.Icon(lucide.ChevronDown, 14, colors.Faint))
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, MinHeight: core.Pt(Target), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: kids}
 }
 
@@ -159,7 +160,7 @@ func Segments[T comparable](cx *core.Scope, idPrefix string, values []T, label f
 	for _, v := range values {
 		kids = append(kids, segment(cx, idPrefix+id(v), func() string { return label(v) }, func() bool { return current() == v }, core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(0, 4)}, func() { set(v) }))
 	}
-	return core.View{Role: core.RoleTabList, Style: segmentBar, StyleFunc: ui.Filled(ColorsOf(cx).CodeFill), Children: kids}
+	return core.View{Role: core.RoleTabList, Style: segmentBar, StyleFunc: theme.Filled(ColorsOf(cx).CodeFill), Children: kids}
 }
 
 func segment(cx *core.Scope, id string, label func() string, on func() bool, width core.Style, press func()) core.Node {
@@ -175,7 +176,7 @@ func segment(cx *core.Scope, id string, label func() string, on func() bool, wid
 	return base.Button{Role: core.RoleTab, TestID: id, LabelFunc: label, Selected: on, OnPress: func(core.PressEvent) { press() },
 		Style: width.Merge(core.Style{Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}).Merge(Rounded(9)),
 		StyleFunc: func() core.Style {
-			s := core.Style{FocusVisible: ui.FocusRing(cx, -2)}
+			s := core.Style{FocusVisible: ui.FocusRing(-2)}
 			if on() {
 				s.Background = colors.TabFill()
 			}
@@ -229,7 +230,7 @@ func SendButton(cx *core.Scope, id string, label func() string, disabled func() 
 			}
 			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}}
 		},
-		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.AccentFill), Children: []core.Node{ui.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
+		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.AccentFill), Children: []core.Node{theme.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
 }
 
 // Dock holds a field at the page's foot.

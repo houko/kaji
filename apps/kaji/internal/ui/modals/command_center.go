@@ -582,7 +582,7 @@ func commandRow(cx *core.Scope, e base.CommandEntry) core.Node {
 					return core.Style{BorderColor: colors.Line()}
 				},
 				Children: []core.Node{
-					core.Text{Content: digit, Style: ui.TypeCaption.Merge(core.Style{FontWeight: core.FontWeightMedium}), StyleFunc: ui.Colored(colors.Muted)},
+					core.Text{Content: digit, Style: ui.TypeCaption.Merge(core.Style{FontWeight: core.FontWeightMedium}), StyleFunc: theme.Colored(colors.Muted)},
 				},
 			},
 			ui.CommandRow(cx, e),
@@ -862,7 +862,7 @@ func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorksp
 			Description: state.WaitSummary(r, app.HostAgents(r.HostID)),
 			Group:       group,
 			Leading:     attentionGlyph(cx, r.Kind),
-			Trailing:    core.Text{Content: where + host, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)},
+			Trailing:    core.Text{Content: where + host, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(ui.ColorsOf(cx).Faint)},
 			Shortcut:    strconv.Itoa(i + 1),
 		})
 	}

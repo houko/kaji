@@ -3,7 +3,6 @@ package phone
 import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
@@ -40,7 +39,7 @@ func (s Strip) Render(cx *core.Scope) core.Node {
 				case i.Face != "":
 					face = FaceAvatar{Size: size, Face: func() string { return item().Face }}
 				case i.Icon != nil:
-					face = core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{ui.IconOf(i.Icon, size*52/100, colors.Text)}}
+					face = core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.Raised), Children: []core.Node{theme.IconOf(i.Icon, size*52/100, colors.Text)}}
 				default:
 					face = TileAvatar{Size: size, Tint: func() core.Color { return theme.ProviderFill(item().Provider, item().Extends) }, Provider: func() string { return item().Provider }, Extends: func() string { return item().Extends }}
 				}

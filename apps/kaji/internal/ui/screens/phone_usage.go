@@ -62,7 +62,7 @@ func settingsResets(cx *core.Scope, resetAt string, now time.Time) string {
 // settingsMeter is a bar filled to pct of 100.
 func settingsMeter(cx *core.Scope, pct func() float64) core.Node {
 	colors := phone.ColorsOf(cx)
-	return core.View{Style: core.Style{Height: core.Pt(6), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(24), CornerRadius: 3, Overflow: core.Hidden}, StyleFunc: ui.Filled(colors.Surface3), Children: []core.Node{
+	return core.View{Style: core.Style{Height: core.Pt(6), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(24), CornerRadius: 3, Overflow: core.Hidden}, StyleFunc: theme.Filled(colors.Surface3), Children: []core.Node{
 		core.View{Style: core.Style{Height: core.Pct(100), CornerRadius: 3}, StyleFunc: func() core.Style {
 			fill := colors.Text()
 			if pct() > settingsUsageHigh {
@@ -87,7 +87,7 @@ func settingsQuotas(cx *core.Scope, app *state.AppState) core.Node {
 		return phone.EmptyList(cx, lucide.Gauge, func() string { return locales.UsageNoSources(cx) }, phone.Button{TestID: "usage-refresh", Text: func() string { return locales.UsageRefresh(cx) }, OnPress: func() { app.RefreshUsage(true) }})
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
-			core.View{TestID: "usage-totals", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12, Margin: core.Symmetric(0, phone.Inset), Padding: core.Symmetric(14, phone.Inset)}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{
+			core.View{TestID: "usage-totals", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12, Margin: core.Symmetric(0, phone.Inset), Padding: core.Symmetric(14, phone.Inset)}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
 				total(func() string { return locales.UsageTotalSessions(cx) }, func() string {
 					n := 0
 					for _, s := range app.UsageSnapshots.Get() {
@@ -160,7 +160,7 @@ func settingsQuota(cx *core.Scope, app *state.AppState, item func() protocol.Usa
 		}}
 	}
 	provider := item().Provider
-	return core.View{TestID: "usage-card-" + provider, Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Padding: core.Symmetric(12, 0)}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{
+	return core.View{TestID: "usage-card-" + provider, Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Padding: core.Symmetric(12, 0)}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(28), Padding: core.Symmetric(0, phone.Inset)}, Children: []core.Node{
 			theme.ProviderMark{Provider: provider, Extends: app.ProviderExtends(provider), Size: 21},
 			phone.Label(func() string { return item().Label }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
@@ -261,7 +261,7 @@ func settingsUsageCard(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return strings.Join(parts, ", ")
 	}
-	return core.View{Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{
+	return core.View{Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
 		settingsPress(cx, "more-usage", label, core.Style{Padding: core.Symmetric(13, phone.Inset), Gap: 4}, func() { app.UsageOpen.Set(true) },
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(24)}, Children: []core.Node{
 				phone.Label(func() string { return locales.NavUsage(cx) }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),

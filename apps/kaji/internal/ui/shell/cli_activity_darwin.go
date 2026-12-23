@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 type cliNotice struct {
@@ -91,7 +92,7 @@ func cliActivity(cx *core.Scope) core.Node {
 		}
 		return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(top), Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter, PointerEvents: core.PointerEventsNone}, Children: []core.Node{
 			core.View{TestID: "cli-activity-" + notice.state, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 14), CornerRadius: 18, Background: veil, BorderColor: core.RGBA(0xffffff, .23), BorderWidth: 1}, Children: []core.Node{
-				ui.Icon(lucide.Terminal, 15, amber), ui.Text("kaji ui "+notice.command, 13, ui.Medium, ivory), ui.Icon(status, 16, color),
+				theme.Icon(lucide.Terminal, 15, amber), theme.Text("kaji ui "+notice.command, 13, ui.Medium, ivory), theme.Icon(status, 16, color),
 			}},
 		}}
 	})

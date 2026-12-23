@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -226,19 +227,19 @@ func pluginViewNode(cx *core.Scope, app *state.AppState, pluginID string, view p
 	colors := ui.ColorsOf(cx)
 	children := make([]core.Node, 0, len(view.Blocks)+1)
 	if view.Title != "" {
-		children = append(children, ui.Textf(func() string { return view.Title }, 13, ui.Semibold, colors.Text))
+		children = append(children, theme.Textf(func() string { return view.Title }, 13, ui.Semibold, colors.Text))
 	}
 	for i, block := range view.Blocks {
 		b := block
 		switch b.Type {
 		case "heading":
-			children = append(children, ui.Textf(func() string { return b.Text }, 14, ui.Semibold, colors.Text))
+			children = append(children, theme.Textf(func() string { return b.Text }, 14, ui.Semibold, colors.Text))
 		case "kv":
 			children = append(children, core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 12},
 				Children: []core.Node{
-					ui.Textf(func() string { return b.Text }, 12.5, ui.Regular, colors.Muted),
-					ui.Textf(func() string { return b.Value }, 12.5, ui.Medium, colors.Text),
+					theme.Textf(func() string { return b.Text }, 12.5, ui.Regular, colors.Muted),
+					theme.Textf(func() string { return b.Value }, 12.5, ui.Medium, colors.Text),
 				},
 			})
 		case "code", "link":
@@ -269,7 +270,7 @@ func pluginViewNode(cx *core.Scope, app *state.AppState, pluginID string, view p
 				}},
 			})
 		default:
-			children = append(children, ui.Textf(func() string { return b.Text }, 12.5, ui.Regular, colors.Text))
+			children = append(children, theme.Textf(func() string { return b.Text }, 12.5, ui.Regular, colors.Text))
 		}
 	}
 	return core.View{Style: core.Style{Gap: 8}, Children: children}
@@ -338,14 +339,14 @@ func pluginPanel(cx *core.Scope, app *state.AppState, pluginID string, panel pro
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 				Children: []core.Node{
-					ui.Textf(func() string { return panel.Title }, 12, ui.Medium, colors.Muted),
+					theme.Textf(func() string { return panel.Title }, 12, ui.Medium, colors.Muted),
 					motion.IconButton{Icon: lucide.RefreshCw, Size: 24, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: load},
 				},
 			},
 			core.Show{
 				When: func() bool { return errMsg.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(errMsg.Get, 12, ui.Regular, colors.Danger)
+					return theme.Textf(errMsg.Get, 12, ui.Regular, colors.Danger)
 				},
 			},
 			core.Each(func() []string {
@@ -512,7 +513,7 @@ func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Nod
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 				Children: []core.Node{
-					ui.Textf(func() string { return locales.PluginsLogs(cx) }, 12, ui.Medium, colors.Muted),
+					theme.Textf(func() string { return locales.PluginsLogs(cx) }, 12, ui.Medium, colors.Muted),
 					motion.IconButton{TestID: "plugin-logs-refresh-" + pluginID, Icon: lucide.RefreshCw, Size: 24, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: loadLogs},
 				},
 			},

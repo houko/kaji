@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -145,7 +146,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 		if grow {
 			st = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(width), MinWidth: core.Pt(0)}
 		}
-		return core.View{Style: st, Children: []core.Node{ui.Textf(label, 11.5, ui.Medium, colors.Muted)}}
+		return core.View{Style: st, Children: []core.Node{theme.Textf(label, 11.5, ui.Medium, colors.Muted)}}
 	}
 	allSelected := func() bool {
 		r := rows.Get()
@@ -196,7 +197,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return cl.Err.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(cl.Err.Get, 12, ui.Regular, colors.Muted)
+					return theme.Textf(cl.Err.Get, 12, ui.Regular, colors.Muted)
 				},
 			},
 			core.View{
@@ -214,7 +215,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								TestID: "cleanup-empty",
 								Style:  core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
-								Children: []core.Node{ui.Textf(func() string {
+								Children: []core.Node{theme.Textf(func() string {
 									if cl.Preview.Get() == nil {
 										return ""
 									}
@@ -358,9 +359,9 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 				TextFunc:    func() string { return cleanupActionLabel(cx, item().Action) },
 				VariantFunc: func() ui.BadgeVariant { return cleanupActionVariant(item().Action) },
 			}),
-			wide(cell(cleanupColActivity, ui.Textf(func() string { return cleanupActivityLabel(cx, item().LastActivityAt) }, 12, ui.Regular, colors.Muted))),
-			wide(cell(cleanupColSize, ui.Textf(func() string { return size(false) }, 12, ui.Regular, colors.Text))),
-			wide(cell(cleanupColReclaimable, ui.Textf(func() string { return size(true) }, 12, ui.Regular, colors.Muted))),
+			wide(cell(cleanupColActivity, theme.Textf(func() string { return cleanupActivityLabel(cx, item().LastActivityAt) }, 12, ui.Regular, colors.Muted))),
+			wide(cell(cleanupColSize, theme.Textf(func() string { return size(false) }, 12, ui.Regular, colors.Text))),
+			wide(cell(cleanupColReclaimable, theme.Textf(func() string { return size(true) }, 12, ui.Regular, colors.Muted))),
 			wide(growCell(140, core.Text{
 				ContentFunc: func() string { return cleanupGitLabel(cx, item().Git) },
 				MaxLines:    2,

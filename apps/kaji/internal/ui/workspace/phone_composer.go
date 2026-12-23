@@ -290,13 +290,13 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 				return row.Text()
 			},
 			RenderItem: func(item base.SuggestItem, i int) core.Node {
-				words := []core.Node{core.Text{Content: item.Label, MaxLines: 1, Style: phone.TypeLabel, StyleFunc: ui.Colored(colors.Text)}}
+				words := []core.Node{core.Text{Content: item.Label, MaxLines: 1, Style: phone.TypeLabel, StyleFunc: theme.Colored(colors.Text)}}
 				if item.Detail != "" {
-					words = append(words, core.Text{Content: item.Detail, MaxLines: 1, Style: phone.TypeMeta, StyleFunc: ui.Colored(colors.Muted)})
+					words = append(words, core.Text{Content: item.Detail, MaxLines: 1, Style: phone.TypeMeta, StyleFunc: theme.Colored(colors.Muted)})
 				}
 				kids := []core.Node{core.View{Style: phone.Grow, Children: words}}
 				if i < len(shown) && shown[i].Icon != nil {
-					kids = append([]core.Node{ui.IconOf(shown[i].Icon, 19, colors.Muted)}, kids...)
+					kids = append([]core.Node{theme.IconOf(shown[i].Icon, 19, colors.Muted)}, kids...)
 				}
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexGrow: 1}, Children: kids}
 			}},
@@ -316,7 +316,7 @@ func (c *phoneComposer) mic(cx *core.Scope) core.Node {
 		return locales.ComposerVoice(cx)
 	}, OnPress: func(core.PressEvent) { app.ToggleVoiceDictation(cx) }, OnLongPress: func(core.PressEvent) { app.VoiceOverlayOpen.Set(true) },
 		Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: phone.Pressed(cx),
-		Children: []core.Node{ui.IconOf(func() *core.SVG {
+		Children: []core.Node{theme.IconOf(func() *core.SVG {
 			if app.VoiceRecording.Get() {
 				return lucide.MicOff()
 			}
@@ -345,7 +345,7 @@ func (c *phoneComposer) stop(cx *core.Scope, disc bool) core.Node {
 			st.Background = colors.Surface2()
 		}
 		return st
-	}, Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), CornerRadius: 4}, StyleFunc: ui.Filled(colors.Danger)}}}
+	}, Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), CornerRadius: 4}, StyleFunc: theme.Filled(colors.Danger)}}}
 }
 
 // sendButton sends, and holds the other things a draft can become.
@@ -362,7 +362,7 @@ func (c *phoneComposer) sendButton(cx *core.Scope) core.Node {
 			}
 			return phone.Pressed(cx)()
 		},
-		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.AccentFill), Children: []core.Node{ui.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
+		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.AccentFill), Children: []core.Node{theme.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
 }
 
 // The parts of a choice on the open composer's last line: its padding, the gap between its words and its marks.
@@ -422,7 +422,7 @@ var toolType = phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium})
 
 // toolFace is a choice on the open composer's last line.
 func toolFace(colors phone.Colors, words ...core.Node) []core.Node {
-	return append(words, ui.Icon(lucide.ChevronDown, toolChevron, colors.Faint))
+	return append(words, theme.Icon(lucide.ChevronDown, toolChevron, colors.Faint))
 }
 
 var toolFaceStyle = core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: toolGap, Height: core.Pt(phone.Target), MinWidth: core.Pt(phone.Target), Padding: core.Symmetric(0, toolPad), FlexShrink: core.Shrink(1)}
@@ -457,7 +457,7 @@ func (c *phoneComposer) modelFace(cx *core.Scope, fit func() toolFit) *motion.Me
 	app, colors := c.t.app, c.t.colors
 	return &motion.MenuFace{TestID: "composer-config-face", Style: toolFaceStyle, Children: toolFace(colors,
 		core.Show{When: func() bool { return fit().name }, Then: func(*core.Scope) core.Node { return phone.Label(c.modelName, toolType, colors.Muted, 1) }, Else: func(cx *core.Scope) core.Node {
-			return ui.IconOf(func() *core.SVG {
+			return theme.IconOf(func() *core.SVG {
 				id := app.ComposerProvider.Get()
 				return theme.ProviderIconSVG(id, app.ProviderExtends(id), cx.Dark())
 			}, toolMark, colors.Muted)
@@ -480,7 +480,7 @@ func (c *phoneComposer) how(cx *core.Scope, fit func() toolFit) core.Node {
 		Children: []core.Node{core.Show{When: func() bool { return fit().how }, Then: func(*core.Scope) core.Node {
 			return core.Group(toolFace(colors, phone.Label(func() string { return c.howText(cx) }, toolType, colors.Muted, 1)))
 		}, Else: func(*core.Scope) core.Node {
-			return ui.IconOf(func() *core.SVG {
+			return theme.IconOf(func() *core.SVG {
 				if c.steers() {
 					return lucide.Navigation()
 				}
@@ -502,17 +502,17 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 				if att.Type == "image" {
 					return base.Button{TestID: "composer-attachment", LabelFunc: label, OnPress: remove, StyleFunc: phone.Pressed(cx), Style: core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
 						hostImage(cx, app, att, core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb)}, core.Cover),
-						core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(3), Right: core.Pt(3), Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.Surface2), Children: []core.Node{ui.Icon(lucide.X, 12, colors.Text)}},
+						core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(3), Right: core.Pt(3), Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{theme.Icon(lucide.X, 12, colors.Text)}},
 					}}
 				}
-				words := []core.Node{core.Text{Content: name, MaxLines: 1, Style: phone.TypeMonoName, StyleFunc: ui.Colored(colors.Text)}}
+				words := []core.Node{core.Text{Content: name, MaxLines: 1, Style: phone.TypeMonoName, StyleFunc: theme.Colored(colors.Text)}}
 				if detail != "" {
-					words = append(words, core.Text{Content: detail, MaxLines: 1, Style: phone.TypeMonoName, StyleFunc: ui.Colored(colors.Faint)})
+					words = append(words, core.Text{Content: detail, MaxLines: 1, Style: phone.TypeMonoName, StyleFunc: theme.Colored(colors.Faint)})
 				}
 				return base.Button{TestID: "composer-attachment", LabelFunc: label, OnPress: remove, StyleFunc: func() core.Style {
 					return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface2()})
 				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(composerThumb), MaxWidth: core.Pt(230), Padding: core.Symmetric(0, 12)}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
-					core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: words}, ui.Icon(lucide.X, 15, colors.Faint),
+					core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: words}, theme.Icon(lucide.X, 15, colors.Faint),
 				}}
 			}),
 		}},
@@ -620,7 +620,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return len(app.Chat.StashEntries()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{phone.CardTitle(cx, words(locales.ComposerStashList)), core.Each(app.Chat.StashEntries, func(e state.PromptStashEntry) string { return e.ID }, func(cx *core.Scope, e func() state.PromptStashEntry, i func() int) core.Node {
 					id, n := core.Untracked(cx, e).ID, strconv.Itoa(core.Untracked(cx, i))
-					return asideRow{TestID: "composer-stash-entry-" + n, Icon: ui.Icon(lucide.ArchiveRestore, 20, c.t.colors.Muted), Text: func() string {
+					return asideRow{TestID: "composer-stash-entry-" + n, Icon: theme.Icon(lucide.ArchiveRestore, 20, c.t.colors.Muted), Text: func() string {
 						return cmp.Or(state.PromptStashSnippet(e()), locales.ComposerStashAttachments(cx, len(e().Attachments)))
 					}, Detail: func() string { return "" }, OnPress: leave(c.more, func() { app.Chat.RestoreStash(id) }), Action: core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
 						phone.IconButton{TestID: "composer-stash-save-prompt-" + n, Icon: lucide.BookmarkPlus, Label: words(locales.SavedPromptSaveAs), OnPress: leave(c.more, func() { app.Prompts.SaveStashAsPrompt(id) })},
@@ -653,6 +653,6 @@ func hostImage(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment
 	return core.Show{When: func() bool { return len(data.Get()) > 0 }, Then: func(*core.Scope) core.Node {
 		return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: fit, Style: style, Label: att.Name}
 	}, Else: func(*core.Scope) core.Node {
-		return core.View{Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), StyleFunc: ui.Filled(colors.Surface2), Children: []core.Node{ui.Icon(lucide.Image, 22, colors.Faint)}}
+		return core.View{Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{theme.Icon(lucide.Image, 22, colors.Faint)}}
 	}}
 }

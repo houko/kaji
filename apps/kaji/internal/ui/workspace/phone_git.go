@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -70,7 +71,7 @@ func (g *phoneGit) request() protocol.PullRequestInfo {
 // standing is where the work is: its pull request or its branch, what went wrong, and the next step.
 func (g *phoneGit) standing(cx *core.Scope) core.Node {
 	app, colors := g.app, g.colors
-	return core.View{TestID: "git-standing", Style: core.Style{Margin: core.Edges{Left: phone.DeckInset, Right: phone.DeckInset, Top: 4, Bottom: 8}, Padding: core.All(14), Gap: 12}.Merge(phone.Rounded(phone.RadiusDeck)), StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{
+	return core.View{TestID: "git-standing", Style: core.Style{Margin: core.Edges{Left: phone.DeckInset, Right: phone.DeckInset, Top: 4, Bottom: 8}, Padding: core.All(14), Gap: 12}.Merge(phone.Rounded(phone.RadiusDeck)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
 		core.Show{When: func() bool { return app.Ship.ChangeRequest() != nil }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 				phoneChangeRequest(cx, app, "git-pr", func() {
@@ -118,12 +119,12 @@ func (g *phoneGit) branch(cx *core.Scope) core.Node {
 	}
 	return base.Button{TestID: "git-branch-select", LabelFunc: func() string { return locales.GitBranch(cx) + ", " + name() }, Disabled: g.offline, OnPress: func(core.PressEvent) { g.branches.Set(true) },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
-			ui.Icon(lucide.GitBranch, 21, colors.Muted),
+			theme.Icon(lucide.GitBranch, 21, colors.Muted),
 			core.View{Style: phone.Grow, Children: []core.Node{
 				phone.Label(name, phone.TypeMonoName, colors.Text, 1),
 				core.Show{When: func() bool { return detail() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(detail, phone.TypeMeta, colors.Muted, 1) }},
 			}},
-			ui.Icon(lucide.ChevronsUpDown, 17, colors.Faint),
+			theme.Icon(lucide.ChevronsUpDown, 17, colors.Faint),
 		}}
 }
 
@@ -149,7 +150,7 @@ func (g *phoneGit) checks(cx *core.Scope) core.Node {
 						cx.OpenURL(c.URL, nil)
 					}
 				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
-					ui.IconOf(func() *core.SVG {
+					theme.IconOf(func() *core.SVG {
 						switch st() {
 						case "failure":
 							return lucide.CircleX()
@@ -382,7 +383,7 @@ func (g *phoneGit) branchRows(open *core.Signal[bool], id string, current func()
 				}
 			}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48), Padding: core.Symmetric(8, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 				phone.Label(func() string { return name }, phone.TypeMonoName.Merge(phone.Grow), g.colors.Text, 2),
-				core.Show{When: on, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, g.colors.AccentText) }},
+				core.Show{When: on, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, g.colors.AccentText) }},
 			}}, phone.Hairline(cx, phone.Inset)}
 		})
 	}
@@ -763,7 +764,7 @@ func commitPage(cx *core.Scope, app *state.AppState, sha string) core.Node {
 			Trailing: core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 10}, FlexShrink: core.NoShrink}, Children: []core.Node{phoneCounts(cx, "", phone.TypeMonoName, total(func(f protocol.CheckoutDiffFile) int { return f.Additions }), total(func(f protocol.CheckoutDiffFile) int { return f.Deletions }))}}},
 		phone.OfflineBar(cx, app),
 		core.Show{When: func() bool { return got.Get().Sha != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: phone.Fill, StyleFunc: ui.Filled(colors.CodeFill), Children: []core.Node{basediff.DiffView{
+			return core.View{Style: phone.Fill, StyleFunc: theme.Filled(colors.CodeFill), Children: []core.Node{basediff.DiffView{
 				TestID: "git-commit-diff-viewer", Patch: func() string { return got.Get().Patch }, UnifiedFunc: func() bool { return true }, SoftWrap: true, Indicators: basediff.IndicatorNone, Selectable: true,
 				FontFamily: phone.TypeMono.FontFamily, FontSize: phone.TypeMono.FontSize, LineHeight: phone.TypeMono.LineHeight, StylesFunc: diffStyles(cx), Style: phone.Fill,
 			}}}

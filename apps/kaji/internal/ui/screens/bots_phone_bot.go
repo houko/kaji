@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -246,7 +247,7 @@ func botPhoneMessage(cx *core.Scope, item func() protocol.TimelineItem) core.Nod
 		return phoneBubble(cx, func() string { return stripBotInternalContext(item().Text) })
 	case protocol.TimelineError:
 		return core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
-			core.View{Style: core.Style{Padding: core.Edges{Top: 2}}, Children: []core.Node{ui.Icon(lucide.CircleAlert, 16, colors.Danger)}},
+			core.View{Style: core.Style{Padding: core.Edges{Top: 2}}, Children: []core.Node{theme.Icon(lucide.CircleAlert, 16, colors.Danger)}},
 			phone.Label(func() string { return strings.TrimSpace(item().Text) }, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Danger, 0),
 		}}
 	}
@@ -256,8 +257,8 @@ func botPhoneMessage(cx *core.Scope, item func() protocol.TimelineItem) core.Nod
 // phoneBubble is the owner's own message.
 func phoneBubble(cx *core.Scope, text func() string) core.Node {
 	colors := phone.ColorsOf(cx)
-	return core.View{Style: core.Style{AlignSelf: core.AlignEnd, MaxWidth: core.Pt(300), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(9, 14), BorderCurve: core.BorderCurveContinuous, CornerRadii: core.Corners{TopLeft: 20, TopRight: 20, BottomLeft: 20, BottomRight: 6}}, StyleFunc: ui.Filled(colors.Mine), Children: []core.Node{
-		core.Text{ContentFunc: text, Style: phone.TypeBubble, StyleFunc: ui.Colored(colors.OnMine), Selectable: core.SelectableOn},
+	return core.View{Style: core.Style{AlignSelf: core.AlignEnd, MaxWidth: core.Pt(300), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(9, 14), BorderCurve: core.BorderCurveContinuous, CornerRadii: core.Corners{TopLeft: 20, TopRight: 20, BottomLeft: 20, BottomRight: 6}}, StyleFunc: theme.Filled(colors.Mine), Children: []core.Node{
+		core.Text{ContentFunc: text, Style: phone.TypeBubble, StyleFunc: theme.Colored(colors.OnMine), Selectable: core.SelectableOn},
 	}}
 }
 
@@ -505,7 +506,7 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 		return core.Show{When: func() bool { return of() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(of, phone.TypeBody, tint, 0) }}
 	}
 	head := phone.Pad(6,
-		core.Text{Role: core.RoleHeader, ContentFunc: func() string { return item().Title }, Style: phone.TypeName, StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Role: core.RoleHeader, ContentFunc: func() string { return item().Title }, Style: phone.TypeName, StyleFunc: theme.Colored(colors.Text)},
 		phone.Label(func() string {
 			parts := []string{"#" + strconv.Itoa(item().Number), botGroupItemStatusLabel(cx, item().Status)}
 			if name := botNamed(app, item().BotID).Name; name != "" {

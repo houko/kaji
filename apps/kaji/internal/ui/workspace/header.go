@@ -126,8 +126,8 @@ func headerBreadcrumbs(cx *core.Scope, app *state.AppState, short func() bool) c
 			Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 			Label: loc.title + ", " + locales.WorkspaceHeaderMore(cx),
 			Face: motion.MenuFace{TestID: "ws-breadcrumbs", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
-				core.Text{Content: title, MaxLines: 1, Style: core.Style{FontWeight: ui.Medium, FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Text)},
-				ui.Icon(lucide.ChevronDown, 11, ui.ColorsOf(cx).Muted),
+				core.Text{Content: title, MaxLines: 1, Style: core.Style{FontWeight: ui.Medium, FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Text)},
+				theme.Icon(lucide.ChevronDown, 11, ui.ColorsOf(cx).Muted),
 			}},
 			Children: append(menuItems, workspaceMenuItems(cx, app, closeThen)...),
 		}
@@ -141,14 +141,14 @@ func headerMenuFace(cx *core.Scope, testID string, icon func() *core.SVG, text f
 	if text != nil {
 		size = 14
 	}
-	children := []core.Node{ui.Icon(icon, size, colors.Muted)}
+	children := []core.Node{theme.Icon(icon, size, colors.Muted)}
 	if text != nil {
 		children = append(children, core.Text{
 			ContentFunc: text,
 			MaxLines:    1,
 			Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MaxWidth: core.Pt(180)},
-			StyleFunc:   ui.Colored(colors.Text),
-		}, ui.Icon(lucide.ChevronDown, 11, colors.Muted))
+			StyleFunc:   theme.Colored(colors.Text),
+		}, theme.Icon(lucide.ChevronDown, 11, colors.Muted))
 	}
 	return motion.MenuFace{
 		TestID: testID,

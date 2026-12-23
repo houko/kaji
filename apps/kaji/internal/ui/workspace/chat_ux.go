@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -81,10 +82,10 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 			core.Show{
 				When: loading,
 				Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 12} },
-				Else: func(cx *core.Scope) core.Node { return ui.Icon(icon, 13, colors.Muted) },
+				Else: func(cx *core.Scope) core.Node { return theme.Icon(icon, 13, colors.Muted) },
 			},
 			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}},
-			ui.IconOf(func() *core.SVG {
+			theme.IconOf(func() *core.SVG {
 				if expanded() {
 					return lucide.ChevronDown()
 				}

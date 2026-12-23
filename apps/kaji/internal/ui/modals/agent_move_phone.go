@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -78,7 +79,7 @@ func agentMoveChoices(cx *core.Scope, app *state.AppState, open func() bool, hos
 			return core.View{TestID: "agent-move-estimate", Style: core.Style{Gap: 8}, Children: []core.Node{
 				phone.Pad(4,
 					core.Show{When: func() bool { return agentMoveCounts(est()) }, Then: func(cx *core.Scope) core.Node {
-						return core.Text{TestID: "agent-move-summary", ContentFunc: func() string { return agentMoveSummary(cx, est()) }, Style: phone.TypeBody, StyleFunc: ui.Colored(colors.Text)}
+						return core.Text{TestID: "agent-move-summary", ContentFunc: func() string { return agentMoveSummary(cx, est()) }, Style: phone.TypeBody, StyleFunc: theme.Colored(colors.Text)}
 					}},
 					fact(func() string { return est().Branch }, phone.TypeMonoName),
 					fact(func() string {
@@ -120,7 +121,7 @@ func agentMoveSteps(cx *core.Scope, app *state.AppState, m func() protocol.Agent
 		return protocol.AgentImportResult{}
 	}
 	return core.View{TestID: "agent-move-progress", Children: []core.Node{phone.Pad(12,
-		core.Text{TestID: "agent-move-phase", ContentFunc: func() string { return agentMovePhase(cx, m()) }, Style: phone.TypeLabel, StyleFunc: ui.Colored(colors.Text)},
+		core.Text{TestID: "agent-move-phase", ContentFunc: func() string { return agentMovePhase(cx, m()) }, Style: phone.TypeLabel, StyleFunc: theme.Colored(colors.Text)},
 		core.Show{When: func() bool { return !m().Finished() }, Then: func(cx *core.Scope) core.Node {
 			return ui.Progress{TestID: "agent-move-bar", Value: func() float32 { return agentMovePercent(m()) }, Indeterminate: func() bool { return agentMoveUncounted(m()) }, LabelFunc: func() string { return locales.AgentMoveTitle(cx) }}
 		}},

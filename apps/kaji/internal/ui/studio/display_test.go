@@ -4,7 +4,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"testing"
 
-	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 )
 
 // Every company type's programs keep the slot's movie sheet or panned image, so they animate on the same UV path.

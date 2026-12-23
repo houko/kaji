@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -45,7 +46,7 @@ func settingsTaskRules(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 			core.Each(rules, func(r state.ScopedRule) string { return r.ID }, func(cx *core.Scope, get func() state.ScopedRule, _ func() int) core.Node {
 				return core.View{Style: core.Style{Gap: 5, Padding: core.All(8), AlignItems: core.AlignStart}, Children: []core.Node{
-					ui.Textf(func() string {
+					theme.Textf(func() string {
 						r := get()
 						return fmt.Sprintf("%s %s · v%d · %s", r.Scope, r.Project, r.Version, r.Source)
 					}, 12, ui.Medium, ui.ColorsOf(cx).Muted),

@@ -69,7 +69,7 @@ func documentTab(cx *core.Scope, app *state.AppState, k state.PaneKind) core.Nod
 	active := func() bool { return app.ActivePane.Get() == k }
 	body := motion.Button{
 		TestID: "tab-" + string(k), Selected: active, LabelFunc: label,
-		Tooltip: ui.Textf(shortcuts.Tooltip(cx, app, "pane."+string(k)), 12, ui.Regular, colors.Text),
+		Tooltip: theme.Textf(shortcuts.Tooltip(cx, app, "pane."+string(k)), 12, ui.Regular, colors.Text),
 		OnPress: func(core.PressEvent) { app.OpenPane(k) },
 		Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(3, 6), Gap: 4},
 		StyleFunc: func() core.Style {

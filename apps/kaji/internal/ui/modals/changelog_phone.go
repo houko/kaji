@@ -7,6 +7,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -20,7 +21,7 @@ func changelogSheet(cx *core.Scope, app *state.AppState, visible func() []change
 		core.Each(visible, func(r changelog.Release) string { return r.Version }, func(cx *core.Scope, item func() changelog.Release, _ func() int) core.Node {
 			r := core.Untracked(cx, item)
 			kids := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
-				core.Text{Role: core.RoleHeader, Content: r.Version, Style: phone.TypeName, StyleFunc: ui.Colored(colors.Text)},
+				core.Text{Role: core.RoleHeader, Content: r.Version, Style: phone.TypeName, StyleFunc: theme.Colored(colors.Text)},
 				phone.Label(func() string { return r.Date }, phone.TypeMeta, colors.Muted, 1),
 			}}}
 			if r.Highlights != "" {

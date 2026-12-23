@@ -51,7 +51,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					ui.Icon(lucide.CircleAlert, 15, func() core.Color { return theme.StatusDanger(cx.Dark()) }),
+					theme.Icon(lucide.CircleAlert, 15, func() core.Color { return theme.StatusDanger(cx.Dark()) }),
 					core.Text{
 						TestID:      "git-recovery-title",
 						ContentFunc: func() string { return gitRecoveryTitle(cx, failure()) },
@@ -62,7 +62,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(failure().ConflictFiles) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(func() string { return locales.GitRecoveryConflictCount(cx, len(failure().ConflictFiles)) }, 11.5, ui.Regular, colors.Muted)
+							return theme.Textf(func() string { return locales.GitRecoveryConflictCount(cx, len(failure().ConflictFiles)) }, 11.5, ui.Regular, colors.Muted)
 						},
 					},
 					// Conflicts git is stopped on stay until they are resolved, so only a recorded failure can be dismissed.

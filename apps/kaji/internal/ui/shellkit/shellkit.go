@@ -115,7 +115,7 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			Children: []core.Node{
 				swatch(ch),
-				core.Text{ContentFunc: func() string { return ch.label(cx) }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Text)},
+				core.Text{ContentFunc: func() string { return ch.label(cx) }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Text)},
 			},
 		})
 	}
@@ -322,22 +322,22 @@ func suggestionRow(cx *core.Scope, testID string, icon func() *core.SVG, title, 
 		OnPress:   func(core.PressEvent) { onPress() },
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 8), CornerRadius: 6},
 		Children: []core.Node{
-			ui.Icon(icon, 13, colors.Muted),
+			theme.Icon(icon, 13, colors.Muted),
 			core.View{
 				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 12.5}, StyleFunc: ui.Colored(colors.Text)},
+					core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(colors.Text)},
 					core.Show{
 						When: func() bool { return detail() != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return core.Text{ContentFunc: detail, MaxLines: 1, Style: core.Style{FontSize: 11, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Faint)}
+							return core.Text{ContentFunc: detail, MaxLines: 1, Style: core.Style{FontSize: 11, FontFamily: ui.Mono}, StyleFunc: theme.Colored(colors.Faint)}
 						},
 					},
 				},
 			},
 			core.Show{
 				When: marked,
-				Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.GitBranch, 11, colors.Faint) },
+				Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.GitBranch, 11, colors.Faint) },
 			},
 		},
 	}
@@ -423,7 +423,7 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 			core.Show{
 				When: func() bool { return sh.ProjectSuggestionsLoading.Get() && len(sh.ProjectSuggestions.Get()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return locales.ShellReadingHistory(cx) }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.ShellReadingHistory(cx) }, 12, ui.Regular, colors.Muted)
 				},
 			},
 			core.Show{
@@ -431,7 +431,7 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 					return sh.ProjectSuggestionsLoaded.Get() && !sh.ProjectSuggestionsLoading.Get() && len(sh.ProjectSuggestions.Get()) == 0
 				},
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return locales.ShellNoSuggestions(cx) }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.ShellNoSuggestions(cx) }, 12, ui.Regular, colors.Muted)
 				},
 			},
 			core.Each(sh.ProjectSuggestions.Get, func(s protocol.ProjectSuggestion) string { return s.RootPath },
@@ -451,8 +451,8 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2},
 								Children: []core.Node{
-									core.Text{ContentFunc: func() string { return item().DisplayName }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: ui.Colored(colors.Text)},
-									core.Text{ContentFunc: func() string { return item().RootPath }, MaxLines: 1, Style: core.Style{FontSize: 11, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Faint)},
+									core.Text{ContentFunc: func() string { return item().DisplayName }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: theme.Colored(colors.Text)},
+									core.Text{ContentFunc: func() string { return item().RootPath }, MaxLines: 1, Style: core.Style{FontSize: 11, FontFamily: ui.Mono}, StyleFunc: theme.Colored(colors.Faint)},
 								},
 							},
 							core.Text{
@@ -462,7 +462,7 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 								},
 								MaxLines:  1,
 								Style:     core.Style{FontSize: 11, FlexShrink: core.NoShrink},
-								StyleFunc: ui.Colored(colors.Muted),
+								StyleFunc: theme.Colored(colors.Muted),
 							},
 						},
 					}

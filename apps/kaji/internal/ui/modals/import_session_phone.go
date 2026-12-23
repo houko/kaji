@@ -81,7 +81,7 @@ func importSessionSheet(cx *core.Scope, app *state.AppState) core.Node {
 // sheetHeading is a sheet's title with one action at its end, for a sheet with NoTitle.
 func sheetHeading(cx *core.Scope, title func() string, action core.Node) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
-		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: phone.TypeName.Merge(phone.Grow), StyleFunc: ui.Colored(phone.ColorsOf(cx).Text)},
+		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: phone.TypeName.Merge(phone.Grow), StyleFunc: theme.Colored(phone.ColorsOf(cx).Text)},
 		action,
 	}}
 }

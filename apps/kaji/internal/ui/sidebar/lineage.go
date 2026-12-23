@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -58,7 +59,7 @@ func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 								if collapsed() {
 									icon = lucide.ChevronRight
 								}
-								return ui.Icon(icon, 12, colors.Faint)
+								return theme.Icon(icon, 12, colors.Faint)
 							}),
 						},
 					}
@@ -81,7 +82,7 @@ func provenanceBadge(cx *core.Scope, app *state.AppState, item func() protocol.W
 				TextFunc: func() string { return state.WorkspaceProvenanceText(cx, item(), app.Agents.Get()) },
 				Style:    core.Style{FlexShrink: core.NoShrink},
 				Trigger: core.Dynamic(func(cx *core.Scope) core.Node {
-					return ui.Icon(provenanceIcon(provenance()), 11, colors.Faint)
+					return theme.Icon(provenanceIcon(provenance()), 11, colors.Faint)
 				}),
 			}
 		},

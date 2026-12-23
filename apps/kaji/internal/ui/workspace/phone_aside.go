@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -164,7 +163,7 @@ func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, ro
 	return core.View{Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Left: 44}}, Children: []core.Node{
 		base.Button{TestID: id, LabelFunc: func() string { return why() + ", " + text() }, OnPress: func(core.PressEvent) { open.Set(true) },
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, JustifyContent: core.JustifyEnd, Gap: 8, MinHeight: core.Pt(phone.Target), MaxWidth: core.Pct(100)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
-				core.View{Style: core.Style{Height: core.Pt(41), JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Icon(lucide.Clock, 16, colors.Faint)}},
+				core.View{Style: core.Style{Height: core.Pt(41), JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Clock, 16, colors.Faint)}},
 				core.View{Style: core.Style{Opacity: core.Alpha(.55), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(bubbleWidth)}, Children: []core.Node{phoneBubble(cx, text, func(*core.Scope) core.Node { return core.Group{} })}},
 			}},
 		phone.Sheet{TestID: sheet, Open: open.Get, OnClose: func() { open.Set(false) }, Title: why, Children: []core.Node{
@@ -242,7 +241,7 @@ func (r asideRow) Render(cx *core.Scope) core.Node {
 	line := phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, MinHeight: core.Pt(56), Padding: core.Symmetric(8, 0)})
 	body := core.Node(core.View{Style: line, Children: []core.Node{icon, words}})
 	if r.OnPress != nil {
-		body = base.Button{TestID: r.TestID, LabelFunc: r.Text, OnPress: func(core.PressEvent) { r.OnPress() }, Style: line, StyleFunc: phone.Pressed(cx), Children: []core.Node{icon, words, ui.Icon(lucide.ChevronRight, 18, colors.Faint)}}
+		body = base.Button{TestID: r.TestID, LabelFunc: r.Text, OnPress: func(core.PressEvent) { r.OnPress() }, Style: line, StyleFunc: phone.Pressed(cx), Children: []core.Node{icon, words, theme.Icon(lucide.ChevronRight, 18, colors.Faint)}}
 	}
 	kids := []core.Node{body}
 	if r.Action != nil {
@@ -264,7 +263,7 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 		return protocol.AgentSnapshot{}
 	}
 	leave := func(run func()) func() { return func() { t.asides.Set(false); run() } }
-	icon := func(i phone.Icon) core.Node { return ui.Icon(i, 20, colors.Text) }
+	icon := func(i phone.Icon) core.Node { return theme.Icon(i, 20, colors.Text) }
 	return phone.Sheet{TestID: "thread-beside-sheet", Open: func() bool { return t.asides.Get() && t.asideCount() > 0 && t.onTop() }, OnClose: func() { t.asides.Set(false) }, Title: func() string { return locales.PhThreadBeside(cx) }, Children: []core.Node{
 		core.Show{When: func() bool { return agent().Goal != nil }, Then: func(cx *core.Scope) core.Node {
 			now := everySecond(cx)

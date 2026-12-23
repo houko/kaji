@@ -86,7 +86,7 @@ func formats(cx *core.Scope, d *state.DesignDraft, compact bool) core.Node {
 		active := func() bool { return d.Kind.Get() == key }
 		text := func() string { return label(cx) }
 		labelNode := core.Text{ContentFunc: text, Style: core.Style{FontWeight: ui.Medium, FontSize: 12.5}}
-		content := []core.Node{ui.Icon(icon, 14, ui.Inherited), labelNode}
+		content := []core.Node{theme.Icon(icon, 14, theme.Inherited), labelNode}
 		if compact {
 			content = []core.Node{labelNode}
 		}
@@ -124,7 +124,7 @@ func styleSelector(cx *core.Scope, d *state.DesignDraft) core.Node {
 func agentIdentity(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
-		// SVGFunc reads the providers for the icon alone: ui.Icon would read them for the whole composer and rebuild it, dropping focus and presses, whenever they refresh.
+		// SVGFunc reads the providers for the icon alone: theme.Icon would read them for the whole composer and rebuild it, dropping focus and presses, whenever they refresh.
 		core.Icon{Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
 			StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 			SVGFunc: func() *core.SVG {
@@ -137,6 +137,6 @@ func agentIdentity(cx *core.Scope, app *state.AppState) core.Node {
 					return model
 				}
 				return app.ComposerProvider.Get()
-			}, StyleFunc: ui.Colored(colors.Muted)},
+			}, StyleFunc: theme.Colored(colors.Muted)},
 	}}
 }

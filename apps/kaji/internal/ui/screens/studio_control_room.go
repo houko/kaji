@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -856,15 +857,15 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				},
 				Children: []core.Node{
 					core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, Background: dot}},
-					ui.Text(label, 12, ui.Semibold, white),
+					theme.Text(label, 12, ui.Semibold, white),
 				},
 			}
 		}
 
 		topChildren := []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Symmetric(0, 6)}, Children: []core.Node{
-				ui.Icon(lucide.Radio, 16, teal),
-				ui.Textf(func() string { return locales.StudioControlRoom(cx) }, 14, ui.Semibold, gold),
+				theme.Icon(lucide.Radio, 16, teal),
+				theme.Textf(func() string { return locales.StudioControlRoom(cx) }, 14, ui.Semibold, gold),
 			}},
 			pill("studio-ctrl-stat-working", controlStatusColor(ctrlWorking), fmt.Sprintf("%s %d", locales.StudioWorking(cx), sum.Working), statusFilter.Get() == "working", func() {
 				if statusFilter.Get() == "working" {
@@ -907,7 +908,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				bg = gold()
 				fg = func() core.Color { return core.RGB(0x0b1a31) }
 			}
-			kids := []core.Node{ui.Text(fmt.Sprintf("%dF", l+1), 12, ui.Semibold, fg)}
+			kids := []core.Node{theme.Text(fmt.Sprintf("%dF", l+1), 12, ui.Semibold, fg)}
 			if sum.AlertByFloor[l] > 0 {
 				kids = append(kids, core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: core.RGB(0xff6b60)}})
 			}
@@ -937,7 +938,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				LabelFunc: func() string { return locales.StudioControlOverview(cx) },
 				OnPress:   func(core.PressEvent) { clearSelection() },
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(28), Padding: core.Symmetric(0, 9), CornerRadius: 12, Background: core.RGBA(0x182c4a, .85)},
-				Children:  []core.Node{ui.Icon(lucide.Maximize2, 13, teal), ui.Textf(func() string { return locales.StudioControlOverview(cx) }, 12, ui.Medium, white)},
+				Children:  []core.Node{theme.Icon(lucide.Maximize2, 13, teal), theme.Textf(func() string { return locales.StudioControlOverview(cx) }, 12, ui.Medium, white)},
 			},
 			motion.IconButton{TestID: "studio-ctrl-exit", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: deps.exitControl},
 		)
@@ -983,7 +984,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				LabelFunc: func() string { return label },
 				OnPress:   func(core.PressEvent) { statusFilter.Set(value) },
 				Style:     core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 9, Background: bg},
-				Children:  []core.Node{ui.Text(label, 11.5, ui.Semibold, fg)},
+				Children:  []core.Node{theme.Text(label, 11.5, ui.Semibold, fg)},
 			}
 		}
 
@@ -1016,14 +1017,14 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 			rowKids := []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}, Children: []core.Node{
 					core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, Background: dot}},
-					core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(white)},
+					core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(white)},
 					core.View{Style: core.Style{Padding: core.Symmetric(2, 6), CornerRadius: 6, Background: ui.Alpha(dot, .16)}, Children: []core.Node{
-						ui.Text(controlStatusLabel(cx, e.Status), 10.5, ui.Semibold, func() core.Color { return dot }),
+						theme.Text(controlStatusLabel(cx, e.Status), 10.5, ui.Semibold, func() core.Color { return dot }),
 					}},
 				}},
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-					ui.Text(loc, 11, ui.Medium, gold),
-					core.Text{Content: sub, MaxLines: 1, Style: core.Style{FontSize: 11, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(muted)},
+					theme.Text(loc, 11, ui.Medium, gold),
+					core.Text{Content: sub, MaxLines: 1, Style: core.Style{FontSize: 11, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(muted)},
 				}},
 			}
 			rosterRows = append(rosterRows, motion.Button{
@@ -1043,7 +1044,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 		}
 		if len(rosterRows) == 0 {
 			rosterRows = append(rosterRows, core.View{Style: core.Style{Padding: core.All(14), AlignItems: core.AlignCenter}, Children: []core.Node{
-				ui.Textf(func() string { return locales.StudioControlNoStaff(cx) }, 12, ui.Medium, muted),
+				theme.Textf(func() string { return locales.StudioControlNoStaff(cx) }, 12, ui.Medium, muted),
 			}})
 		}
 
@@ -1075,7 +1076,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 					filterTab("studio-ctrl-filter-idle", "idle", locales.StudioIdle(cx)),
 				}},
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
-					ui.Text(fmt.Sprintf("%d / %d", len(filtered), sum.Total), 11.5, ui.Semibold, muted),
+					theme.Text(fmt.Sprintf("%d / %d", len(filtered), sum.Total), 11.5, ui.Semibold, muted),
 					motion.Button{
 						TestID: "studio-ctrl-floor-scope",
 						LabelFunc: func() string {
@@ -1086,7 +1087,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 						},
 						OnPress: func(core.PressEvent) { allFloors.Set(!allFloors.Get()) },
 						Style:   core.Style{Padding: core.Symmetric(3, 8), CornerRadius: 8, Background: core.RGBA(0xffffff, .08)},
-						Children: []core.Node{ui.Textf(func() string {
+						Children: []core.Node{theme.Textf(func() string {
 							if allFloors.Get() {
 								return locales.StudioControlAllFloors(cx)
 							}
@@ -1109,15 +1110,15 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 					core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 5, Background: dot}},
 					core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
-						core.Text{Content: emp.Name, MaxLines: 1, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(white)},
-						ui.Text(fmt.Sprintf("%dF · %s  ·  %s", emp.Level+1, deps.roomName(emp.Room, emp.Level), controlStatusLabel(cx, emp.Status)), 11.5, ui.Medium, func() core.Color { return dot }),
+						core.Text{Content: emp.Name, MaxLines: 1, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(white)},
+						theme.Text(fmt.Sprintf("%dF · %s  ·  %s", emp.Level+1, deps.roomName(emp.Room, emp.Level), controlStatusLabel(cx, emp.Status)), 11.5, ui.Medium, func() core.Color { return dot }),
 					}},
 					motion.IconButton{TestID: "studio-ctrl-card-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: clearSelection},
 				}},
 			}
 			if emp.TaskLabel != "" {
 				cardKids = append(cardKids, core.View{Style: core.Style{Padding: core.Symmetric(7, 9), CornerRadius: 10, Background: core.RGBA(0xffffff, .05)}, Children: []core.Node{
-					core.Text{Content: emp.TaskLabel, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(muted)},
+					core.Text{Content: emp.TaskLabel, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(muted)},
 				}})
 			}
 
@@ -1169,7 +1170,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				LabelFunc: func() string { return label },
 				OnPress:   func(core.PressEvent) { bottomTab.Set(value) },
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(32), Padding: core.Symmetric(0, 10), CornerRadius: 10, Background: bg},
-				Children:  []core.Node{ui.Icon(icon, 14, fg), ui.Text(label, 12, ui.Semibold, fg)},
+				Children:  []core.Node{theme.Icon(icon, 14, fg), theme.Text(label, 12, ui.Semibold, fg)},
 			}
 		}
 
@@ -1189,14 +1190,14 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 					LabelFunc: func() string { return locales.StudioControlBroadcast(cx) },
 					OnPress:   func(core.PressEvent) { sendBroadcast(false) },
 					Style:     core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 12), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 10, Background: gold()},
-					Children:  []core.Node{ui.Icon(lucide.Megaphone, 14, func() core.Color { return core.RGB(0x0b1a31) }), ui.Textf(func() string { return locales.StudioControlBroadcast(cx) }, 12, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })},
+					Children:  []core.Node{theme.Icon(lucide.Megaphone, 14, func() core.Color { return core.RGB(0x0b1a31) }), theme.Textf(func() string { return locales.StudioControlBroadcast(cx) }, 12, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })},
 				},
 				motion.Button{
 					TestID:    "studio-ctrl-summon",
 					LabelFunc: func() string { return locales.StudioControlSummon(cx) },
 					OnPress:   func(core.PressEvent) { sendBroadcast(true) },
 					Style:     core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 11), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 10, Background: core.RGBA(0x77e6cc, .18)},
-					Children:  []core.Node{ui.Icon(lucide.Presentation, 14, teal), ui.Textf(func() string { return locales.StudioControlSummon(cx) }, 12, ui.Semibold, teal)},
+					Children:  []core.Node{theme.Icon(lucide.Presentation, 14, teal), theme.Textf(func() string { return locales.StudioControlSummon(cx) }, 12, ui.Semibold, teal)},
 				},
 			}
 		} else {
@@ -1215,7 +1216,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 					LabelFunc: func() string { return locales.StudioControlDispatch(cx) },
 					OnPress:   func(core.PressEvent) { sendGlobalDispatch() },
 					Style:     core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 12), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 10, Background: gold()},
-					Children:  []core.Node{ui.Icon(lucide.Send, 14, func() core.Color { return core.RGB(0x0b1a31) }), ui.Textf(func() string { return locales.StudioControlDispatch(cx) }, 12, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })},
+					Children:  []core.Node{theme.Icon(lucide.Send, 14, func() core.Color { return core.RGB(0x0b1a31) }), theme.Textf(func() string { return locales.StudioControlDispatch(cx) }, 12, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })},
 				},
 			}
 		}

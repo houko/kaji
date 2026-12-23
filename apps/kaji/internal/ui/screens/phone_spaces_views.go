@@ -11,6 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -151,7 +152,7 @@ func PhoneArenas(cx *core.Scope, app *state.AppState) core.Node {
 			phone.Card(cx, "", phone.ActionRow{TestID: "spaces-arena-new", Icon: lucide.Plus, Text: func() string { return locales.FleetLaunchArena(cx) }, OnPress: launch}),
 			core.Each(groups.Get, func(g arenaGroupView) string { return g.GroupID }, func(cx *core.Scope, group func() arenaGroupView, _ func() int) core.Node {
 				return core.View{TestID: "arena-group-" + group().GroupID, Children: []core.Node{
-					core.Text{Role: core.RoleHeader, ContentFunc: func() string { return cmp.Or(group().Prompt, locales.PhSpaceCompare(cx)) }, MaxLines: 3, Style: phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium, Margin: core.Edges{Top: 20, Bottom: 8}, Padding: core.Symmetric(0, 2*phone.Inset)}), StyleFunc: ui.Colored(colors.Text)},
+					core.Text{Role: core.RoleHeader, ContentFunc: func() string { return cmp.Or(group().Prompt, locales.PhSpaceCompare(cx)) }, MaxLines: 3, Style: phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium, Margin: core.Edges{Top: 20, Bottom: 8}, Padding: core.Symmetric(0, 2*phone.Inset)}), StyleFunc: theme.Colored(colors.Text)},
 					phone.Card(cx, "", core.Each(func() []protocol.Workspace { return group().Lanes }, func(w protocol.Workspace) string { return w.ID }, func(cx *core.Scope, lane func() protocol.Workspace, _ func() int) core.Node {
 						return settingsArenaLane(cx, app, lane)
 					})),

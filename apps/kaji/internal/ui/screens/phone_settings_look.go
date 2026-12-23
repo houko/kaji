@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -74,7 +75,7 @@ func settingsFormSection(cx *core.Scope, s motion.FormSection) core.Node {
 	var kids []core.Node
 	if title := settingsBound(s.Title, s.TitleFunc); title != nil {
 		kids = append(kids, core.Show{When: func() bool { return title() != "" }, Then: func(*core.Scope) core.Node {
-			return core.Text{Role: core.RoleHeader, ContentFunc: title, Style: phone.TypeSection.Merge(core.Style{Padding: core.Symmetric(0, phone.Inset), Margin: core.Edges{Bottom: 7}}), StyleFunc: ui.Colored(colors.Muted)}
+			return core.Text{Role: core.RoleHeader, ContentFunc: title, Style: phone.TypeSection.Merge(core.Style{Padding: core.Symmetric(0, phone.Inset), Margin: core.Edges{Bottom: 7}}), StyleFunc: theme.Colored(colors.Muted)}
 		}})
 	}
 	rows := make([]core.Node, len(s.Children))
@@ -107,7 +108,7 @@ func settingsCard(cx *core.Scope, rows ...core.Node) core.Node {
 			return core.Group{row, phone.Hairline(cx, inset)}
 		})
 	}
-	return core.View{Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: ui.Filled(phone.ColorsOf(cx).Surface), Children: rows}
+	return core.View{Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(phone.ColorsOf(cx).Surface), Children: rows}
 }
 
 // settingsCardRow is a card's row with its sides on the card's text edge, whatever padding a row that is not a FormRow gives itself, and where the hairline under it starts. A settings item wraps its row in a View of its own.
@@ -329,7 +330,7 @@ func settingsTextAction(cx *core.Scope, b motion.Action, text func() string) cor
 	},
 		Style: core.Style{MinHeight: core.Pt(phone.Target), MinWidth: core.Pt(phone.Target), Margin: core.Symmetric(-6, 0), JustifyContent: core.JustifyCenter, AlignItems: core.AlignEnd},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, 2)}
+			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(2)}
 		},
 		Children: []core.Node{core.Show{When: busy, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: tint} }, Else: func(*core.Scope) core.Node {
 			return phone.Label(text, phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium, TextAlign: core.TextAlignRight}), tint, 2)
@@ -390,7 +391,7 @@ func (l settingsLine) Render(cx *core.Scope) core.Node {
 	case l.Leading != nil:
 		kids = append(kids, core.View{Style: slot, Children: []core.Node{l.Leading}})
 	case l.Icon != nil:
-		kids = append(kids, core.View{Style: slot, Children: []core.Node{ui.IconOf(l.Icon, 21, func() core.Color {
+		kids = append(kids, core.View{Style: slot, Children: []core.Node{theme.IconOf(l.Icon, 21, func() core.Color {
 			if off() || l.Danger || l.Accent {
 				return tint()
 			}
@@ -420,7 +421,7 @@ func (l settingsLine) Render(cx *core.Scope) core.Node {
 		kids = append(kids, core.View{Style: core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(50), AlignItems: core.AlignEnd}, Children: []core.Node{l.End}})
 	}
 	if l.Checked != nil {
-		kids = append(kids, core.Show{When: l.Checked, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, colors.AccentText) }})
+		kids = append(kids, core.Show{When: l.Checked, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }})
 	}
 	if l.Push && l.OnPress != nil {
 		kids = append(kids, phone.Push(cx))
@@ -464,7 +465,7 @@ func settingsPress(cx *core.Scope, id string, label func() string, style core.St
 func settingsPressed(cx *core.Scope) func() core.Style {
 	inset := phone.ColorsOf(cx).Inset
 	return func() core.Style {
-		return core.Style{Active: &core.Style{Background: inset()}, FocusVisible: ui.FocusRing(cx, -2)}
+		return core.Style{Active: &core.Style{Background: inset()}, FocusVisible: ui.FocusRing(-2)}
 	}
 }
 
@@ -515,7 +516,7 @@ func settingsFormChoice(cx *core.Scope, app *state.AppState, c motion.Choice) co
 	}, OnPress: func(core.PressEvent) { settingsOpenChoice(cx, app, c)() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), MinWidth: core.Pt(120), FlexShrink: core.Shrink(1), Padding: core.Symmetric(8, 12)}.Merge(phone.Rounded(phone.RadiusButton)),
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, 2)}
+			return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(2)}
 		},
 		Children: []core.Node{
 			phone.Label(c.Text, phone.TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), func() core.Color {

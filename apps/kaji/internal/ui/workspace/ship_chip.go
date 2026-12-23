@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -45,7 +46,7 @@ func shipPill(cx *core.Scope) core.Node {
 			return core.Style{Background: colors.Raised(), BorderColor: colors.Accent()}
 		},
 		Children: []core.Node{
-			ui.Icon(lucide.Rocket, 13, colors.Accent),
+			theme.Icon(lucide.Rocket, 13, colors.Accent),
 			core.Text{
 				ContentFunc: func() string { return locales.GitShipping(cx) },
 				Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},

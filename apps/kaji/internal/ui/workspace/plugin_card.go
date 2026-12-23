@@ -4,6 +4,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -18,7 +19,7 @@ func pluginTimelineCard(cx *core.Scope, itemFn func() protocol.TimelineRow) core
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
-					ui.Icon(lucide.Puzzle, 13, colors.Muted),
+					theme.Icon(lucide.Puzzle, 13, colors.Muted),
 					core.Text{
 						ContentFunc: func() string {
 							item := itemFn().Item

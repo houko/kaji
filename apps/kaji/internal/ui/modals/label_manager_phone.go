@@ -5,7 +5,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
@@ -82,7 +81,7 @@ func labelColors(cx *core.Scope, idPrefix string, current *core.Signal[string]) 
 						return core.Style{BorderColor: colors.Text()}
 					}
 					return core.Style{BorderColor: core.Transparent}
-				}, Children: []core.Node{core.View{Style: core.Style{FlexGrow: 1, CornerRadius: 12}, StyleFunc: ui.Filled(func() core.Color { return theme.IdentityFill(token) })}}},
+				}, Children: []core.Node{core.View{Style: core.Style{FlexGrow: 1, CornerRadius: 12}, StyleFunc: theme.Filled(func() core.Color { return theme.IdentityFill(token) })}}},
 			}})
 	}
 	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap}, Children: dots}

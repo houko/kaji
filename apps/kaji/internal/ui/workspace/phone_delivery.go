@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -193,7 +194,7 @@ func phoneChangeRequest(cx *core.Scope, app *state.AppState, id string, press fu
 	}
 	return base.Button{TestID: id, LabelFunc: func() string { return strings.TrimSuffix(title()+", "+detail(), ", ") }, OnPress: func(core.PressEvent) { press() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
-			ui.IconOf(func() *core.SVG {
+			theme.IconOf(func() *core.SVG {
 				if merged() {
 					return lucide.GitMerge()
 				}
@@ -203,7 +204,7 @@ func phoneChangeRequest(cx *core.Scope, app *state.AppState, id string, press fu
 				phone.Label(title, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), colors.Text, 1),
 				core.Show{When: func() bool { return detail() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(detail, phone.TypeMeta, colors.Muted, 2) }},
 			}},
-			ui.Icon(lucide.ChevronRight, 18, colors.Faint),
+			theme.Icon(lucide.ChevronRight, 18, colors.Faint),
 		}}
 }
 
@@ -229,7 +230,7 @@ func (t *phoneThread) delivery(cx *core.Scope) core.Node {
 	}
 	return core.Group{
 		core.Show{When: shown, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "thread-delivery", Style: core.Style{Padding: core.All(14), Gap: 12}.Merge(phone.Rounded(phone.RadiusDeck)), StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{
+			return core.View{TestID: "thread-delivery", Style: core.Style{Padding: core.All(14), Gap: 12}.Merge(phone.Rounded(phone.RadiusDeck)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
 				core.Show{When: func() bool { return app.Ship.ChangeRequest() != nil }, Then: func(cx *core.Scope) core.Node {
 					return phoneChangeRequest(cx, app, "thread-pr", func() { app.OpenPane(state.PaneGit) })
 				}, Else: func(cx *core.Scope) core.Node {
@@ -250,7 +251,7 @@ func (t *phoneThread) delivery(cx *core.Scope) core.Node {
 func (t *phoneThread) branch(cx *core.Scope, status func() string) core.Node {
 	app, colors := t.app, t.colors
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
-		ui.Icon(lucide.GitBranch, 21, colors.Muted),
+		theme.Icon(lucide.GitBranch, 21, colors.Muted),
 		core.View{Style: phone.Grow, Children: []core.Node{
 			phone.Label(func() string {
 				if st := app.CheckoutStatus.Get(); st != nil {
@@ -335,7 +336,7 @@ func (t *phoneThread) filesCard(cx *core.Scope, item func() chatview.PhoneEntry)
 		}
 		return base.Button{TestID: id, LabelFunc: func() string { return text() + ", " + countsLabel(added(), removed()) }, OnPress: func(core.PressEvent) { press() },
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(6, 14)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
-				phone.Label(text, style.Merge(phone.Grow), colors.Text, 1), phoneCounts(cx, "", phone.TypeMonoName, added, removed), ui.Icon(lucide.ChevronRight, 17, colors.Faint),
+				phone.Label(text, style.Merge(phone.Grow), colors.Text, 1), phoneCounts(cx, "", phone.TypeMonoName, added, removed), theme.Icon(lucide.ChevronRight, 17, colors.Faint),
 			}}
 	}
 	stat := func() protocol.TurnDiffStat {
@@ -345,7 +346,7 @@ func (t *phoneThread) filesCard(cx *core.Scope, item func() chatview.PhoneEntry)
 		return protocol.TurnDiffStat{}
 	}
 	card := core.Style{Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard))
-	return core.View{TestID: "thread-files", Style: card, StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{
+	return core.View{TestID: "thread-files", Style: card, StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
 		core.Show{When: func() bool { return turn != "" && t.files.turn.Get() == turn }, Then: func(cx *core.Scope) core.Node {
 			more := func() int { return len(t.files.files.Get()) - filesShown }
 			return core.Group{

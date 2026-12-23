@@ -65,7 +65,7 @@ func shareTargetSheet(cx *core.Scope, app *state.AppState, f shareForm) core.Nod
 						icon = lucide.Image
 					}
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
-						ui.Icon(icon, 21, colors.Muted),
+						theme.Icon(icon, 21, colors.Muted),
 						phone.Label(func() string { return file().Name }, phone.TypeLabel.Merge(phone.Grow), colors.Text, 1),
 						phone.Label(func() string { return state.FormatBytes(uint64(max(file().Size, 0))) }, phone.TypeMeta, colors.Faint, 1),
 						phone.IconButton{TestID: "share-file-remove", Icon: lucide.X, Size: 20, Label: func() string { return locales.ShareRemoveFile(cx) }, OnPress: func() { f.removeFile(file().Path) }},

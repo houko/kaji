@@ -137,7 +137,9 @@ func floorStaff(staff []protocol.StudioEmployee, level int) []protocol.StudioEmp
 }
 
 func stationIcon(r studioRoom, kind func() string, level func() int, size core.Points, tint func() core.Color) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node { return ui.Icon(studio.StationIcon(kind(), r.id, level()), size, tint) })
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		return theme.Icon(studio.StationIcon(kind(), r.id, level()), size, tint)
+	})
 }
 
 func StudioScreen(cx *core.Scope, app *state.AppState, leave func()) core.Node {
@@ -977,7 +979,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 	// Room navigation in the map.
 	for i, r := range rooms {
 		tile := core.Style{FlexGrow: 1, FlexBasis: core.Pct(46), MinWidth: core.Pt(0), Direction: core.Row, JustifyContent: core.JustifyStart, AlignItems: core.AlignCenter, Padding: core.Symmetric(10, 12), Gap: 9, CornerRadius: 12, Background: core.RGBA(0x688cb8, .17)}
-		caption := ui.Textf(func() string {
+		caption := theme.Textf(func() string {
 			if departmentDone(i) {
 				return "✓ " + studioFloorRoom(kind(), r, floorIndex.Get()).title(cx)
 			}
@@ -1005,7 +1007,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			},
 			Children: []core.Node{stationIcon(r, kind, floorIndex.Get, 19, gold), caption,
 				core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: crewOf(i).Dot()} }},
-				ui.Textf(func() string { return fmt.Sprint(crewOf(i).Headcount()) }, 11, ui.Medium, func() core.Color { return core.RGBA(0xfff9ee, .7) }),
+				theme.Textf(func() string { return fmt.Sprint(crewOf(i).Headcount()) }, 11, ui.Medium, func() core.Color { return core.RGBA(0xfff9ee, .7) }),
 			}})
 	}
 	row := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}
@@ -1116,12 +1118,12 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 	}
 	backlog := core.Show{When: func() bool { return len(plans.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "studio-plans", Style: core.Style{Gap: 8}, Children: []core.Node{
-			ui.Textf(func() string { return fmt.Sprintf("%s   %d", locales.StudioPlans(cx), len(plans.Get())) }, 15, ui.Semibold, colors.Text),
+			theme.Textf(func() string { return fmt.Sprintf("%s   %d", locales.StudioPlans(cx), len(plans.Get())) }, 15, ui.Semibold, colors.Text),
 			core.Each(plans.Get, func(p studioPlan) string { return p.ID }, func(cx *core.Scope, item func() studioPlan, _ func() int) core.Node {
 				confirm := core.NewSignal(cx, false)
 				return core.View{Style: core.Style{Padding: core.All(10), CornerRadius: 12, Gap: 6}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
-					ui.Textf(func() string { return item().Brief }, 14, ui.Medium, colors.Text),
-					ui.Textf(func() string {
+					theme.Textf(func() string { return item().Brief }, 14, ui.Medium, colors.Text),
+					theme.Textf(func() string {
 						return roomName(item().Room, item().Floor) + "  ·  " + projectLabel(item().Project)
 					}, 12, ui.Regular, colors.Muted),
 					core.View{Style: row, Children: []core.Node{
@@ -1212,14 +1214,14 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		return list
 	}
 	history := core.View{TestID: "studio-history", Style: core.Style{Gap: 8}, Children: []core.Node{
-		ui.Textf(func() string {
+		theme.Textf(func() string {
 			if todayOnly.Get() {
 				return locales.StudioTodayDone(cx)
 			}
 			return locales.StudioHistory(cx)
 		}, 15, ui.Medium, colors.Text),
 		core.Show{When: func() bool { return len(historyItems()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return ui.Textf(func() string { return locales.StudioEmpty(cx) }, 12, ui.Regular, colors.Muted)
+			return theme.Textf(func() string { return locales.StudioEmpty(cx) }, 12, ui.Regular, colors.Muted)
 		}},
 		core.Each(historyItems, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 			return motion.Button{TestID: "studio-item-" + item().ID, OnPress: func(core.PressEvent) { choseRoom = true; show(item()) }, LabelFunc: func() string { return item().Title },
@@ -1229,8 +1231,8 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					}
 					return core.Style{Background: colors.Inset()}
 				},
-				Children: []core.Node{core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 2, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: ui.Colored(colors.Text)},
-					ui.Textf(func() string {
+				Children: []core.Node{core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 2, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: theme.Colored(colors.Text)},
+					theme.Textf(func() string {
 						it := item()
 						return projectLabel(it.Studio.ProjectID) + " · " + roomName(it.Studio.Room, house.Get().levelFor(it)) + " · " + it.Studio.Lead + " · " + studioPhase(cx, it) + "   " + it.UpdatedAt.Local().Format("01/02 15:04")
 					}, 12, ui.Regular, colors.Muted)}}
@@ -1321,10 +1323,10 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 				}, 13, ui.Medium, colors.Text))
 			}
 			if it.WaitReason != "" {
-				lines = append(lines, look.prose(core.Text{Content: it.WaitReason, StyleFunc: ui.Colored(colors.Text)}))
+				lines = append(lines, look.prose(core.Text{Content: it.WaitReason, StyleFunc: theme.Colored(colors.Text)}))
 			}
 			for _, c := range it.Comments {
-				lines = append(lines, look.prose(core.Text{Content: c.AuthorName + "  ·  " + c.Body, StyleFunc: ui.Colored(colors.Text)}))
+				lines = append(lines, look.prose(core.Text{Content: c.AuthorName + "  ·  " + c.Body, StyleFunc: theme.Colored(colors.Text)}))
 			}
 			if it.Status != protocol.BotItemClosed {
 				control := func(a string, label func(*core.Scope) string) core.Node {
@@ -1488,17 +1490,17 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		if m.Kickoff || len(m.Resources) > 0 {
 			if page == "handoffs" {
 				if m.Minutes != "" {
-					handoffs = append(handoffs, look.prose(core.Text{Content: m.Minutes, Style: core.Style{FontSize: 14}, StyleFunc: ui.Colored(colors.Text)}))
+					handoffs = append(handoffs, look.prose(core.Text{Content: m.Minutes, Style: core.Style{FontSize: 14}, StyleFunc: theme.Colored(colors.Text)}))
 				}
 				for i, t := range m.Tasks {
 					if t.Proposal != "" {
-						handoffs = append(handoffs, look.say(func() string { return fmt.Sprintf("#%d  %s  ·  %s", i+1, m.Hires[i].Group, m.Hires[i].Name) }, 13, ui.Semibold, colors.Accent), look.prose(core.Text{Content: t.Proposal, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)}))
+						handoffs = append(handoffs, look.say(func() string { return fmt.Sprintf("#%d  %s  ·  %s", i+1, m.Hires[i].Group, m.Hires[i].Name) }, 13, ui.Semibold, colors.Accent), look.prose(core.Text{Content: t.Proposal, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Text)}))
 					}
 				}
 				if len(m.Resources) > 0 {
 					handoffs = append(handoffs, look.say(func() string { return locales.StudioLessons(cx) }, 14, ui.Semibold, colors.Text))
 					for _, note := range m.Resources {
-						handoffs = append(handoffs, look.prose(core.Text{Content: note, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)}))
+						handoffs = append(handoffs, look.prose(core.Text{Content: note, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Muted)}))
 					}
 				}
 			}
@@ -1693,7 +1695,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					}
 				}
 				if len(e.Paths) > 0 {
-					keep(look.prose(core.Text{Content: strings.Join(e.Paths, "\n"), MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}), small("studio-files-preview", lucide.NotebookPen, func() string { return locales.StudioOpenFiles(cx) }, func() { app.OpenWorkspacePane(it.WorkspaceID, state.PaneEditor) }))
+					keep(look.prose(core.Text{Content: strings.Join(e.Paths, "\n"), MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}), small("studio-files-preview", lucide.NotebookPen, func() string { return locales.StudioOpenFiles(cx) }, func() { app.OpenWorkspacePane(it.WorkspaceID, state.PaneEditor) }))
 				}
 			}
 			context = append(context, look.say(func() string {
@@ -1742,7 +1744,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 				evidence = append(evidence, look.say(func() string { return m.Check }, 12, ui.Regular, colors.Muted))
 			}
 			for i, q := range m.QualityRounds {
-				evidence = append(evidence, look.prose(core.Text{Content: fmt.Sprintf("%s · %d\n%s", locales.StudioQualityCheck(cx), i+1, strings.TrimSpace(q.Playtest+"\n"+q.Failure)), Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text)}))
+				evidence = append(evidence, look.prose(core.Text{Content: fmt.Sprintf("%s · %d\n%s", locales.StudioQualityCheck(cx), i+1, strings.TrimSpace(q.Playtest+"\n"+q.Failure)), Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Text)}))
 				for _, v := range q.Verdicts {
 					role, action := v.Role, v.Action
 					switch role {
@@ -1762,12 +1764,12 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 						action = locales.StudioQualityEscalate(cx)
 					}
 					detail := fmt.Sprintf("%s · %d/10 · %s\n%s", role, v.Score, action, strings.TrimSpace(v.Observation+" "+v.Fix))
-					evidence = append(evidence, look.prose(core.Text{Content: detail, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text)}))
+					evidence = append(evidence, look.prose(core.Text{Content: detail, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Text)}))
 				}
 			}
 			if e.Failure != "" || e.Output != "" {
 				detail := strings.TrimSpace(e.Failure + "\n" + e.Output)
-				evidence = append(evidence, look.prose(core.Text{Content: detail, MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text)}))
+				evidence = append(evidence, look.prose(core.Text{Content: detail, MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Text)}))
 			}
 			if it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
 				cmd := core.NewSignal(cx, m.Check)
@@ -1784,7 +1786,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			evidence = append(evidence, look.say(func() string { return locales.StudioActions(cx) }, 13, ui.Medium, colors.Text))
 			for _, a := range m.Actions {
 				lines := []core.Node{
-					look.prose(core.Text{Content: a.Command, MaxLines: 3, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Text)}),
+					look.prose(core.Text{Content: a.Command, MaxLines: 3, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: theme.Colored(colors.Text)}),
 					look.say(func() string {
 						status := map[string]func(*core.Scope) string{"proposed": locales.StudioActionProposed, "running": locales.StudioActionRunning, "done": locales.StudioActionDone, "failed": locales.StudioActionFailed, "dismissed": locales.StudioActionDismissed}[a.Status]
 						label := a.Reason
@@ -1798,7 +1800,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					}, 12, ui.Regular, colors.Muted),
 				}
 				if a.Output != "" {
-					lines = append(lines, look.prose(core.Text{Content: a.Output, MaxLines: 4, Style: core.Style{FontSize: 11, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Muted)}))
+					lines = append(lines, look.prose(core.Text{Content: a.Output, MaxLines: 4, Style: core.Style{FontSize: 11, FontFamily: ui.Mono}, StyleFunc: theme.Colored(colors.Muted)}))
 				}
 				if a.Status == "proposed" || a.Status == "failed" {
 					key := it.ID + "action/" + a.ID
@@ -1837,7 +1839,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			if long && !open {
 				lines = 5
 			}
-			nodes := []core.Node{look.prose(core.Text{Content: body, MaxLines: lines, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)})}
+			nodes := []core.Node{look.prose(core.Text{Content: body, MaxLines: lines, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Text)})}
 			if long {
 				nodes = append(nodes, small("studio-expand", lucide.NotebookPen, func() string {
 					if open {
@@ -2066,7 +2068,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					return status
 				}
 				id := fmt.Sprintf("studio-task-%d", i+1)
-				children := []core.Node{look.prose(core.Text{Content: fmt.Sprintf("#%d   %s", i+1, task.Title), MaxLines: 3, Style: core.Style{FontSize: 14}, StyleFunc: ui.Colored(colors.Text)}), look.say(badge, 12, ui.Medium, func() core.Color {
+				children := []core.Node{look.prose(core.Text{Content: fmt.Sprintf("#%d   %s", i+1, task.Title), MaxLines: 3, Style: core.Style{FontSize: 14}, StyleFunc: theme.Colored(colors.Text)}), look.say(badge, 12, ui.Medium, func() core.Color {
 					if task.Status == "blocked" {
 						return look.bad()
 					}
@@ -2090,7 +2092,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					children = append(children, manage(i+1))
 				}
 				if task.Failure != "" {
-					children = append(children, look.prose(core.Text{Content: task.Failure, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text), MaxLines: 3}))
+					children = append(children, look.prose(core.Text{Content: task.Failure, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Text), MaxLines: 3}))
 				}
 				keyTask := it.ID + "/" + id
 				if task.WorkspaceID != "" {
@@ -2104,7 +2106,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					}
 					line := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 						core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Gap: 5}, Children: label},
-						ui.Icon(lucide.ChevronRight, 16, colors.Muted),
+						theme.Icon(lucide.ChevronRight, 16, colors.Muted),
 					}}
 					if terminal {
 						children = []core.Node{phone.OrderBleed(phone.OrderPress(cx, id+"-open", func() string { return task.Title }, core.Style{Padding: core.Symmetric(10, phone.Inset)}, toggle, line))}
@@ -2140,7 +2142,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 							}
 						}))
 						children = append(children, core.Show{When: func() bool { return expanded.Get() == key }, Then: func(cx *core.Scope) core.Node {
-							return look.prose(core.Text{Content: reportText, Selectable: core.SelectableOn, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)})
+							return look.prose(core.Text{Content: reportText, Selectable: core.SelectableOn, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Text)})
 						}})
 					}
 					children = append(children, look.line(controls...))
@@ -2186,7 +2188,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					return
 				}
 				links = append(links, motion.Button{TestID: "studio-view-" + id, LabelFunc: func() string { return label(cx) }, OnPress: func(core.PressEvent) { taskOpen.Set(""); section.Set(id) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(14, 6), Gap: 12, CornerRadius: 9, Hover: &core.Style{Background: core.RGBA(0xffffff, .06)}}, Children: []core.Node{
-					ui.Icon(icon, 17, colors.Muted), look.say(func() string { return label(cx) }, 15, ui.Medium, colors.Text), core.View{Style: core.Style{FlexGrow: 1}}, look.say(func() string { return value }, 13, ui.Medium, colors.Muted), ui.Icon(lucide.ChevronRight, 16, colors.Muted),
+					theme.Icon(icon, 17, colors.Muted), look.say(func() string { return label(cx) }, 15, ui.Medium, colors.Text), core.View{Style: core.Style{FlexGrow: 1}}, look.say(func() string { return value }, 13, ui.Medium, colors.Muted), theme.Icon(lucide.ChevronRight, 16, colors.Muted),
 				}})
 			}
 			if len(m.Tasks) > 0 {
@@ -2225,7 +2227,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		}
 		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 			look.line(team...),
-			look.prose(core.Text{Content: it.Title, MaxLines: 3, Style: core.Style{FontSize: 20, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)}),
+			look.prose(core.Text{Content: it.Title, MaxLines: 3, Style: core.Style{FontSize: 20, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)}),
 			look.say(func() string {
 				if it.Status == protocol.BotItemClosed {
 					p, known := record(it.StudioEmployeeID(idx))
@@ -2347,14 +2349,14 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		return true
 	}
 	lounge := core.View{TestID: "studio-lounge", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
-		ui.Textf(func() string { return currentRoom().pitch(cx) }, 14, ui.Regular, colors.Text),
+		theme.Textf(func() string { return currentRoom().pitch(cx) }, 14, ui.Regular, colors.Text),
 		core.Show{When: func() bool { return !upper() && len(resting()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return ui.Textf(func() string { return locales.StudioNoStaff(cx) }, 12, ui.Regular, colors.Muted)
+			return theme.Textf(func() string { return locales.StudioNoStaff(cx) }, 12, ui.Regular, colors.Muted)
 		}},
 		core.Each(resting, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
 			return core.View{Style: row, Children: []core.Node{
-				ui.Icon(lucide.Bot, 15, colors.Accent),
-				core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{ui.Textf(func() string {
+				theme.Icon(lucide.Bot, 15, colors.Accent),
+				core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{theme.Textf(func() string {
 					return b().Name + " · " + locales.StudioResting(cx)
 				}, 13, ui.Medium, colors.Text)}},
 				small("studio-lounge-"+b().ID, lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() { app.Bots.SelectBot(b().ID) }),
@@ -2363,7 +2365,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 	}}
 	work := core.View{Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
 		core.Show{When: pipeline, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "studio-trophy", Style: row, Children: []core.Node{ui.Icon(lucide.Trophy, 18, colors.Accent), ui.Textf(func() string { return locales.StudioTrophy(cx) }, 14, ui.Medium, colors.Text)}}
+			return core.View{TestID: "studio-trophy", Style: row, Children: []core.Node{theme.Icon(lucide.Trophy, 18, colors.Accent), theme.Textf(func() string { return locales.StudioTrophy(cx) }, 14, ui.Medium, colors.Text)}}
 		}},
 		desk, core.Show{When: func() bool { return current().Studio == nil }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
@@ -2385,7 +2387,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 						}, func() {
 							native.Set(!native.Get())
 						}),
-						ui.Textf(func() string {
+						theme.Textf(func() string {
 							if native.Get() && candidate().Provider != "demo" {
 								return locales.StudioNativeCost(cx)
 							}
@@ -2396,7 +2398,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 				core.Show{When: native.Get, Then: func(cx *core.Scope) core.Node {
 					field := func(id string, label func(*core.Scope) string, value func() string, set func(string)) core.Node {
 						return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Gap: 4}, Children: []core.Node{
-							ui.Textf(func() string { return label(cx) }, 12, ui.Medium, colors.Muted),
+							theme.Textf(func() string { return label(cx) }, 12, ui.Medium, colors.Muted),
 							motion.Input{TestID: id, Value: value, OnChange: set, LabelFunc: func() string { return label(cx) }},
 						}}
 					}
@@ -2416,16 +2418,16 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 							return locales.StudioKickoff(cx)
 						}, func() { kickoff.Set(!kickoff.Get()) }),
 						core.Show{When: kickoff.Get, Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(func() string {
+							return theme.Textf(func() string {
 								return fmt.Sprintf("%s · %d + %s", locales.StudioTurns(cx), 2+2*members(), locales.StudioExtraTurns(cx))
 							}, 12, ui.Medium, colors.Accent)
 						}},
-						ui.Textf(swarmHint, 12, ui.Medium, colors.Accent),
+						theme.Textf(swarmHint, 12, ui.Medium, colors.Accent),
 					}}
 				}},
-				ui.Textf(orderHint, 12, ui.Regular, colors.Muted),
+				theme.Textf(orderHint, 12, ui.Regular, colors.Muted),
 				core.Show{When: func() bool { return !native.Get() && !swarmSelected() && currentRoom().id == "product" }, Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return locales.StudioDeliveryNote(cx) }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.StudioDeliveryNote(cx) }, 12, ui.Regular, colors.Muted)
 				}},
 				motion.Input{TestID: "studio-brief", Multiline: kilnRoom(kind(), currentRoom().id, floorIndex.Get()), Value: brief, OnChange: func(v string) { draft().brief.Set(v) }, LabelFunc: func() string { return locales.StudioBrief(cx) }, PlaceholderFunc: func() string { return locales.StudioBrief(cx) }},
 				motion.Input{TestID: "studio-criteria", Value: criteria, OnChange: func(v string) { draft().criteria.Set(v) }, LabelFunc: func() string { return locales.StudioCriteria(cx) }, PlaceholderFunc: func() string { return locales.StudioCriteria(cx) + " · " + locales.StudioCriteriaHint(cx) }},
@@ -2453,12 +2455,12 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 				}},
 				core.Show{When: func() bool { return canCycle() && cyclePreview.Get() }, Then: func(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Gap: 8, Padding: core.All(10), CornerRadius: 8}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
-						ui.Textf(func() string {
+						theme.Textf(func() string {
 							return locales.StudioManagerName(cx) + "  ·  " + candidate().Name + "   /   " + projectLabel(project.Get())
 						}, 14, ui.Semibold, colors.Accent),
 						core.Dynamic(func(cx *core.Scope) core.Node {
 							if !managed.Get() {
-								return ui.Textf(func() string { return locales.StudioCyclePlan(cx) }, 13, ui.Medium, colors.Text)
+								return theme.Textf(func() string { return locales.StudioCyclePlan(cx) }, 13, ui.Medium, colors.Text)
 							}
 							return motion.Input{TestID: "studio-objective", Value: objective.Get, OnChange: objective.Set, LabelFunc: func() string { return locales.StudioObjective(cx) }, PlaceholderFunc: func() string { return locales.StudioObjectiveHint(cx) }}
 						}),
@@ -2468,7 +2470,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 							}
 							return locales.StudioManaged(cx)
 						}, func() { managed.Set(!managed.Get()) }),
-						ui.Textf(cycleHint, 12, ui.Regular, colors.Muted),
+						theme.Textf(cycleHint, 12, ui.Regular, colors.Muted),
 						small("studio-recruit-heads", lucide.Users, func() string {
 							if recruitHeads.Get() {
 								return "✓  " + locales.StudioRecruitHeads(cx)
@@ -2533,14 +2535,14 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		desks = append(desks, core.View{Style: row, Children: []core.Node{
 			stationIcon(r, kind, floorIndex.Get, 15, colors.Accent),
 			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
-				ui.Textf(func() string { return studioFloorRoom(kind(), r, floorIndex.Get()).title(cx) }, 13, ui.Medium, colors.Text),
+				theme.Textf(func() string { return studioFloorRoom(kind(), r, floorIndex.Get()).title(cx) }, 13, ui.Medium, colors.Text),
 				core.Text{ContentFunc: func() string {
 					last := desksForScope()[r.id]
 					if last.ID == "" {
 						return locales.StudioNoWork(cx)
 					}
 					return last.Title + " · " + studioPhase(cx, last)
-				}, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
+				}, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)},
 			}},
 			small("studio-go-"+r.id, lucide.ArrowRight, func() string { return locales.StudioGo(cx) }, func() { chooseRoom(i); openPanel(department) }),
 		}})
@@ -2617,7 +2619,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		return core.View{Style: core.Style{Gap: 6}, Children: children}
 	}
 	lobby := core.View{TestID: "studio-lobby", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: append([]core.Node{
-		ui.Textf(func() string { return studioFloorRoom(kind(), rooms[0], floorIndex.Get()).pitch(cx) }, 14, ui.Regular, colors.Text),
+		theme.Textf(func() string { return studioFloorRoom(kind(), rooms[0], floorIndex.Get()).pitch(cx) }, 14, ui.Regular, colors.Text),
 	}, desks...)}
 	kilnView := studioKiln(cx, app, departmentView, func() bool { return candidate().Provider == "demo" }, func() string { return draft().brief.GetUntracked() }, func(v string) {
 		startBrief()
@@ -3031,7 +3033,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 	}
 	queue := core.View{TestID: "studio-inbox", Style: core.Style{Gap: 8}, Children: []core.Node{
 		core.View{Style: row, Children: []core.Node{
-			ui.Textf(func() string {
+			theme.Textf(func() string {
 				title := locales.StudioAllWork(cx)
 				switch filter.Get() {
 				case 2:
@@ -3048,7 +3050,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			}},
 		}},
 		core.Show{When: func() bool { return len(visible()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return ui.Textf(func() string { return locales.StudioClear(cx) }, 14, ui.Medium, colors.Text)
+			return theme.Textf(func() string { return locales.StudioClear(cx) }, 14, ui.Medium, colors.Text)
 		}},
 		core.Each(visible, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 			return motion.Button{TestID: "studio-pending-" + item().ID, OnPress: func(core.PressEvent) {
@@ -3062,7 +3064,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					}
 				}
 			}, LabelFunc: func() string { return item().Title }, Style: core.Style{Padding: core.All(12), Gap: 6, CornerRadius: 12}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
-				ui.Textf(func() string {
+				theme.Textf(func() string {
 					it := item()
 					phase := studioPhase(cx, it)
 					if it.Studio.Phase == "review" {
@@ -3086,8 +3088,8 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					}
 					return colors.Accent()
 				}),
-				core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 2, Style: core.Style{FontSize: 14}, StyleFunc: ui.Colored(colors.Text)},
-				ui.Textf(func() string {
+				core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 2, Style: core.Style{FontSize: 14}, StyleFunc: theme.Colored(colors.Text)},
+				theme.Textf(func() string {
 					it := item()
 					m := it.Studio
 					label := projectLabel(m.ProjectID)
@@ -3109,7 +3111,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					return label + "    " + it.UpdatedAt.Local().Format("01/02 15:04")
 				}, 12, ui.Regular, colors.Muted),
 				core.Show{When: func() bool { return item().WaitReason != "" }, Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return item().WaitReason }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return item().WaitReason }, 12, ui.Regular, colors.Muted)
 				}},
 			}}
 		}),
@@ -3180,7 +3182,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		}
 		var fields []core.Node
 		if manager {
-			fields = append(fields, ui.Textf(func() string { return saved.Name + " · " + locales.StudioManager(cx) }, 16, ui.Semibold, gold))
+			fields = append(fields, theme.Textf(func() string { return saved.Name + " · " + locales.StudioManager(cx) }, 16, ui.Semibold, gold))
 		} else {
 			fields = append(fields, motion.Input{TestID: "studio-name", Value: name.Get, OnChange: name.Set, LabelFunc: func() string { return locales.StudioPersonName(cx) }, PlaceholderFunc: func() string { return locales.StudioPersonName(cx) }})
 		}
@@ -3239,7 +3241,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		actions = append(actions, small("studio-all-staff", lucide.Users, func() string { return locales.StudioBackRoster(cx) }, func() { openPanel(people) }))
 		fields = append(fields, core.View{Style: row, Children: actions})
 		if saved.ID != "" {
-			fields = append(fields, ui.Textf(func() string { return locales.StudioJoin(cx) + " · " + saved.HiredAt.Local().Format("2006-01-02") }, 12, ui.Regular, colors.Muted))
+			fields = append(fields, theme.Textf(func() string { return locales.StudioJoin(cx) + " · " + saved.HiredAt.Local().Format("2006-01-02") }, 12, ui.Regular, colors.Muted))
 			fields = append(fields, core.Dynamic(func(cx *core.Scope) core.Node {
 				var entries []core.Node
 				for _, it := range officeItems(items(), "") {
@@ -3313,7 +3315,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			}, func() { choseRoom = true; show(it); selected.Set(person.seat); openPanel(profile) }))
 		}
 		if len(links) == 0 {
-			return ui.Textf(func() string { return locales.StudioNoStaff(cx) }, 14, ui.Medium, colors.Muted)
+			return theme.Textf(func() string { return locales.StudioNoStaff(cx) }, 14, ui.Medium, colors.Muted)
 		}
 		return core.View{TestID: "studio-roster", Style: core.Style{Gap: 10}, Children: links}
 	})
@@ -3330,13 +3332,13 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		}, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(70), Gap: 5, Padding: core.Symmetric(12, 9), CornerRadius: 12}, StyleFunc: func() core.Style {
 			return core.Style{Background: ui.Alpha(tint(), .1)}
 		}, Children: []core.Node{
-			ui.Textf(func() string { return fmt.Sprint(value(total())) }, 24, ui.Semibold, tint),
-			ui.Textf(title, 12, ui.Medium, white),
+			theme.Textf(func() string { return fmt.Sprint(value(total())) }, 24, ui.Semibold, tint),
+			theme.Textf(title, 12, ui.Medium, white),
 		}}
 	}
 	dashboard := stacked(
 		core.View{Style: row, Children: []core.Node{
-			ui.Textf(func() string { return locales.StudioOperations(cx) }, 16, ui.Semibold, white),
+			theme.Textf(func() string { return locales.StudioOperations(cx) }, 16, ui.Semibold, white),
 			core.View{Style: core.Style{FlexGrow: 1}},
 			small("studio-exec-control-room", lucide.Radio, func() string { return locales.StudioControlRoom(cx) }, enterControlRoom),
 			small("studio-people", lucide.Users, func() string { return locales.StudioTeam(cx) + " · " + fmt.Sprint(total().staff) }, func() { openPanel(people) }),
@@ -3352,7 +3354,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			metric("running", locales.StudioInFlight, func(v officeSummary) int { return v.running }, func() core.Color { return core.RGB(0x91ccff) }, 4),
 			metric("today", locales.StudioTodayDone, func(v officeSummary) int { return v.today }, func() core.Color { return core.RGB(0x80e3bc) }, 0),
 		}},
-		ui.Textf(func() string {
+		theme.Textf(func() string {
 			v := total()
 			cost := "—"
 			if v.cost > 0 {
@@ -3367,10 +3369,10 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		}},
 		companyOperations(cx, game, roomName, find, show, scanned, saveFinding),
 		queue, backlog,
-		ui.Textf(func() string {
+		theme.Textf(func() string {
 			return projectName() + " · " + locales.StudioProgress(cx) + "  " + progress().Progress()
 		}, 15, ui.Semibold, colors.Text),
-		ui.Textf(func() string { return fmt.Sprintf("CEO   Lv.%d   ·   %d XP", 1+xp()/300, xp()) }, 13, ui.Medium, gold),
+		theme.Textf(func() string { return fmt.Sprintf("CEO   Lv.%d   ·   %d XP", 1+xp()/300, xp()) }, 13, ui.Medium, gold),
 		suite, dockIconPicker(cx, app))
 	employeeHistory := core.Dynamic(func(cx *core.Scope) core.Node {
 		it := current()
@@ -3406,10 +3408,10 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 				if query != "" && !strings.Contains(strings.ToLower(text), query) {
 					continue
 				}
-				entries = append(entries, small("studio-record-"+old.ID, lucide.NotebookPen, func() string { return fmt.Sprintf("#%d · %s", old.Number, old.Title) }, func() { show(old) }), core.Text{Content: old.Summary, MaxLines: 4, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)})
+				entries = append(entries, small("studio-record-"+old.ID, lucide.NotebookPen, func() string { return fmt.Sprintf("#%d · %s", old.Number, old.Title) }, func() { show(old) }), core.Text{Content: old.Summary, MaxLines: 4, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Muted)})
 			}
 			if len(entries) == 0 {
-				return ui.Textf(func() string { return locales.StudioEmpty(cx) }, 13, ui.Regular, colors.Muted)
+				return theme.Textf(func() string { return locales.StudioEmpty(cx) }, 13, ui.Regular, colors.Muted)
 			}
 			return stacked(entries...)
 		}))
@@ -3422,14 +3424,14 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 				if ws.ID != it.WorkspaceID || ws.Archived {
 					continue
 				}
-				entries = append(entries, ui.Textf(func() string { return projectLabel(it.Studio.ProjectID) + " · " + ws.Title }, 14, ui.Semibold, colors.Text), core.Text{Content: it.Studio.Check, MaxLines: 4, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}, small("studio-continuous", lucide.CalendarClock, func() string { return locales.StudioContinuous(cx) }, func() {
+				entries = append(entries, theme.Textf(func() string { return projectLabel(it.Studio.ProjectID) + " · " + ws.Title }, 14, ui.Semibold, colors.Text), core.Text{Content: it.Studio.Check, MaxLines: 4, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}, small("studio-continuous", lucide.CalendarClock, func() string { return locales.StudioContinuous(cx) }, func() {
 					app.StudioScheduleHost = app.ActiveHostID.GetUntracked()
 					app.StudioScheduleDraft = &protocol.Schedule{Name: projectLabel(it.Studio.ProjectID) + " · " + locales.StudioContinuous(cx), WorkspaceID: ws.ID, Cwd: ws.Cwd, Provider: it.Studio.Provider, Model: it.Studio.Model, EveryMs: time.Hour.Milliseconds(), MaxRuns: 24, PreRun: &protocol.ScheduleHook{Command: it.Studio.Check}, Prompt: "The project verification command passed. Review the working tree for regressions and report concrete evidence only. Do not change files, commit, publish or deploy."}
 					app.OpenAutomations(state.AutomationsSchedules)
 				}))
 				for _, sc := range app.Schedules.Get() {
 					if sc.WorkspaceID == ws.ID && !sc.Completed {
-						entries = append(entries, ui.Textf(func() string { return sc.Name + " · " + scheduleCadenceLabel(cx, sc) + " · " + sc.LastStatus }, 13, ui.Medium, colors.Muted))
+						entries = append(entries, theme.Textf(func() string { return sc.Name + " · " + scheduleCadenceLabel(cx, sc) + " · " + sc.LastStatus }, 13, ui.Medium, colors.Muted))
 					}
 				}
 			}
@@ -3456,7 +3458,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			if todayOnly.Get() {
 				return stacked(small("studio-all-history", lucide.NotebookPen, func() string { return locales.StudioHistory(cx) }, func() { todayOnly.Set(false) }), history)
 			}
-			return stacked(ui.Textf(func() string { return projectName() + " · " + progress().Progress() }, 15, ui.Semibold, gold),
+			return stacked(theme.Textf(func() string { return projectName() + " · " + progress().Progress() }, 15, ui.Semibold, gold),
 				core.View{Style: row, Children: append([]core.Node{small("studio-library", lucide.NotebookPen, func() string { return locales.StudioProjectLibrary(cx) }, func() { openPanel(libraryPanel) }), small("studio-ops", lucide.CalendarClock, func() string { return locales.NavAutomations(cx) }, func() { openPanel(operationsPanel) }), small("studio-meeting", lucide.MessageCircle, func() string { return locales.StudioMeeting(cx) }, func() { open(studio.MeetingTable) })}, googleEntry(func() { openPanel(googlePanel) })...)}, lobby, history)
 		case inbox:
 			return queue
@@ -3480,7 +3482,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 						continue
 					}
 					if len(links) == 0 {
-						links = append(links, ui.Textf(func() string { return locales.StudioRoomHistory(cx) }, 13, ui.Semibold, colors.Muted))
+						links = append(links, theme.Textf(func() string { return locales.StudioRoomHistory(cx) }, 13, ui.Semibold, colors.Muted))
 					}
 					links = append(links, small("studio-room-item-"+old.ID, lucide.NotebookPen, func() string { return old.Title + " · " + studioPhase(cx, old) }, func() { show(old) }))
 				}
@@ -3524,7 +3526,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 	liftPicker := core.Show{When: func() bool { return menu.Get() && panelMode.Get() == liftPanel }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "studio-lift-picker", Style: core.Style{Position: core.Absolute, Bottom: core.Pt(40), Left: core.Pt(16), Right: core.Pt(16), AlignItems: core.AlignCenter}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.All(14), Gap: 14, CornerRadius: 18, Background: glass}, Children: []core.Node{
-				ui.Textf(func() string { return fmt.Sprintf("%c · %dF", 'A'+liftCar.Get()-1, floorIndex.Get()+1) }, 16, ui.Semibold, gold),
+				theme.Textf(func() string { return fmt.Sprintf("%c · %dF", 'A'+liftCar.Get()-1, floorIndex.Get()+1) }, 16, ui.Semibold, gold),
 				core.Dynamic(func(cx *core.Scope) core.Node { return destinations(true) }),
 				motion.IconButton{TestID: "studio-lift-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func() {
 					if liftPhase.Get() < departing {
@@ -3563,9 +3565,9 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					case department, profile:
 						icon = studio.StationIcon(kind(), currentRoom().id, floorIndex.Get())
 					}
-					return ui.Icon(icon, 19, gold)
+					return theme.Icon(icon, 19, gold)
 				}),
-				ui.Textf(panelTitle, 17, ui.Semibold, gold),
+				theme.Textf(panelTitle, 17, ui.Semibold, gold),
 				core.View{Style: core.Style{FlexGrow: 1}},
 				motion.IconButton{TestID: "studio-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: game.Refresh},
 				motion.IconButton{TestID: "studio-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func() { menu.Set(false) }},
@@ -3609,7 +3611,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			slim := collapsed.Get() || smallWindow || browsing
 			top := max(15, cx.Env().TitleBar().Top+4)
 			oneLine := func(label func() string) core.Text {
-				text := ui.Textf(label, 13, ui.Medium, white)
+				text := theme.Textf(label, 13, ui.Medium, white)
 				text.MaxLines = 1
 				text.Style.FlexGrow = 1
 				text.Style.FlexBasis = core.Pt(0)
@@ -3625,7 +3627,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					tint = midnight
 					ink = midnight
 				}
-				nodes := []core.Node{ui.Icon(icon, 18, tint)}
+				nodes := []core.Node{theme.Icon(icon, 18, tint)}
 				if !iconOnly {
 					key := ""
 					display := label
@@ -3638,26 +3640,26 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					case "studio-control-room":
 						key = "C"
 					}
-					nodes = append(nodes, ui.Textf(display, 14, ui.Semibold, ink))
+					nodes = append(nodes, theme.Textf(display, 14, ui.Semibold, ink))
 					if key != "" && !smallWindow {
-						nodes = append(nodes, core.View{Style: core.Style{Padding: core.Symmetric(3, 6), CornerRadius: 5, Background: core.RGB(0x314761)}, Children: []core.Node{ui.Text(key, 11, ui.Semibold, white)}})
+						nodes = append(nodes, core.View{Style: core.Style{Padding: core.Symmetric(3, 6), CornerRadius: 5, Background: core.RGB(0x314761)}, Children: []core.Node{theme.Text(key, 11, ui.Semibold, white)}})
 					}
 				}
 				return motion.Button{TestID: id, LabelFunc: label, OnPress: func(core.PressEvent) { press() }, Style: style, Children: nodes}
 			}
 			floorTitle := func() string { return studioFloorLabel(cx, kind(), floorIndex.Get()) }
 			home := action("studio-company", lucide.Crown, floorTitle, func() { filter.Set(0); openPanel(executive) }, false, smallWindow)
-			projectButton := motion.Button{TestID: "studio-board", LabelFunc: projectName, OnPress: func(core.PressEvent) { boardButton() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(8, 11), CornerRadius: 10, Background: core.RGB(0x1b324f)}, Children: []core.Node{ui.Icon(lucide.FolderKanban, 16, teal), oneLine(projectName), ui.Icon(lucide.ChevronRight, 14, muted)}}
-			hostIcon := core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(lucide.Monitor, 16, teal)}}
+			projectButton := motion.Button{TestID: "studio-board", LabelFunc: projectName, OnPress: func(core.PressEvent) { boardButton() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(8, 11), CornerRadius: 10, Background: core.RGB(0x1b324f)}, Children: []core.Node{theme.Icon(lucide.FolderKanban, 16, teal), oneLine(projectName), theme.Icon(lucide.ChevronRight, 14, muted)}}
+			hostIcon := core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{theme.Icon(lucide.Monitor, 16, teal)}}
 			hostFace := motion.MenuFace{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Symmetric(8, 11), CornerRadius: 10, Background: core.RGB(0x1b324f)}, Children: []core.Node{
 				hostIcon,
 				core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
 					core.Text{ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: white()}},
 					core.Show{When: func() bool { return app.ConnStatus.Get() != "connected" }, Then: func(cx *core.Scope) core.Node {
-						return ui.Textf(func() string { return shellkit.HostStatus(cx, app) }, 12, ui.Medium, muted)
+						return theme.Textf(func() string { return shellkit.HostStatus(cx, app) }, 12, ui.Medium, muted)
 					}},
 				}},
-				shellkit.HostDot(cx, app), ui.Icon(lucide.ChevronsUpDown, 14, muted),
+				shellkit.HostDot(cx, app), theme.Icon(lucide.ChevronsUpDown, 14, muted),
 			}}
 			if slim {
 				hostFace = motion.MenuFace{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Width: core.Pt(40), Height: core.Pt(40)}, Children: []core.Node{hostIcon, shellkit.HostDot(cx, app)}}
@@ -3719,7 +3721,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			if !slim {
 				stat := func(id string, label func(*core.Scope) string, count func(officeSummary) int, tint func() core.Color, priority int) core.Node {
 					value := func() string { return fmt.Sprint(count(summary())) }
-					return motion.Button{TestID: id, LabelFunc: func() string { return label(cx) + " " + value() }, OnPress: func(core.PressEvent) { filter.Set(priority); openPanel(inbox) }, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, Gap: 2, Padding: core.Symmetric(7, 0), CornerRadius: 9}, Children: []core.Node{ui.Textf(value, 18, ui.Semibold, tint), ui.Textf(func() string { return label(cx) }, 12, ui.Medium, muted)}}
+					return motion.Button{TestID: id, LabelFunc: func() string { return label(cx) + " " + value() }, OnPress: func(core.PressEvent) { filter.Set(priority); openPanel(inbox) }, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, Gap: 2, Padding: core.Symmetric(7, 0), CornerRadius: 9}, Children: []core.Node{theme.Textf(value, 18, ui.Semibold, tint), theme.Textf(func() string { return label(cx) }, 12, ui.Medium, muted)}}
 				}
 				entries := func(history bool) core.Node {
 					return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -3741,7 +3743,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 							if history {
 								row.Style.Direction = core.Row
 								row.Style.AlignItems = core.AlignCenter
-								row.Children = []core.Node{ui.Text(it.UpdatedAt.Local().Format("15:04"), 12, ui.Medium, teal), oneLine(func() string { return it.Title }), ui.Text(phase, 12, ui.Medium, muted)}
+								row.Children = []core.Node{theme.Text(it.UpdatedAt.Local().Format("15:04"), 12, ui.Medium, teal), oneLine(func() string { return it.Title }), theme.Text(phase, 12, ui.Medium, muted)}
 							} else {
 								detail := phase
 								if lead := it.Studio.Lead; lead != "" {
@@ -3756,10 +3758,10 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 											done++
 										}
 									}
-									meta = append(meta, ui.Text(fmt.Sprintf("%d / %d", done, count), 12, ui.Semibold, teal))
+									meta = append(meta, theme.Text(fmt.Sprintf("%d / %d", done, count), 12, ui.Semibold, teal))
 								}
 								row.Children = []core.Node{
-									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{oneLine(func() string { return it.Title }), ui.Icon(lucide.ChevronRight, 14, muted)}},
+									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{oneLine(func() string { return it.Title }), theme.Icon(lucide.ChevronRight, 14, muted)}},
 									core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: meta},
 								}
 							}
@@ -3772,13 +3774,13 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 										continue
 									}
 									lines = append(lines, core.View{Style: core.Style{Direction: core.Row, Gap: 9, AlignItems: core.AlignCenter}, Children: []core.Node{
-										ui.Text(v.clock, 12, ui.Medium, teal), oneLine(func() string {
+										theme.Text(v.clock, 12, ui.Medium, teal), oneLine(func() string {
 											return fmt.Sprintf("%dF   ›   %s", v.level+1, studioFloorRoom(kind(), rooms[v.index], v.level).title(cx))
 										}),
 									}})
 								}
 							} else {
-								lines = append(lines, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}, Children: []core.Node{ui.Icon(lucide.Check, 15, teal), ui.Textf(func() string { return locales.StudioClear(cx) }, 13, ui.Regular, muted)}})
+								lines = append(lines, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}, Children: []core.Node{theme.Icon(lucide.Check, 15, teal), theme.Textf(func() string { return locales.StudioClear(cx) }, 13, ui.Regular, muted)}})
 							}
 						}
 						return core.View{Style: core.Style{Gap: 3}, Children: lines}
@@ -3786,7 +3788,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 				}
 				layers = append(layers,
 					core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(max(top+studio.MinimapHeight+14, win.Height*.36)), Right: core.Pt(16), Width: core.Pt(studio.MinimapWidth), Padding: core.All(12), Background: surface, CornerRadius: 16, Gap: 10}, Children: []core.Node{
-						motion.Button{TestID: "studio-task-list", LabelFunc: func() string { return locales.WorkspaceTasks(cx) }, OnPress: func(core.PressEvent) { filter.Set(0); openPanel(inbox) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(26)}, Children: []core.Node{ui.Icon(lucide.ListChecks, 18, gold), ui.Textf(func() string { return locales.WorkspaceTasks(cx) }, 14, ui.Semibold, white), core.View{Style: core.Style{FlexGrow: 1}}, ui.Icon(lucide.ChevronRight, 15, muted)}},
+						motion.Button{TestID: "studio-task-list", LabelFunc: func() string { return locales.WorkspaceTasks(cx) }, OnPress: func(core.PressEvent) { filter.Set(0); openPanel(inbox) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(26)}, Children: []core.Node{theme.Icon(lucide.ListChecks, 18, gold), theme.Textf(func() string { return locales.WorkspaceTasks(cx) }, 14, ui.Semibold, white), core.View{Style: core.Style{FlexGrow: 1}}, theme.Icon(lucide.ChevronRight, 15, muted)}},
 						core.View{Style: core.Style{Direction: core.Row, Background: core.RGB(0x192e4b), CornerRadius: 10}, Children: []core.Node{
 							stat("studio-hud-running", locales.StudioRunning, func(s officeSummary) int { return s.running }, teal, 4),
 							stat("studio-alerts", locales.StudioApprovals, func(s officeSummary) int { return s.decisions }, gold, 3),
@@ -3794,7 +3796,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 						}}, entries(false),
 					}},
 					core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(16), Bottom: core.Pt(84), Width: core.Pt(278), Padding: core.All(14), Gap: 8, CornerRadius: 16, Background: surface}, Children: []core.Node{
-						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9}, Children: []core.Node{ui.Icon(lucide.Activity, 17, teal), ui.Textf(func() string { return locales.StudioActivity(cx) }, 14, ui.Semibold, white)}},
+						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9}, Children: []core.Node{theme.Icon(lucide.Activity, 17, teal), theme.Textf(func() string { return locales.StudioActivity(cx) }, 14, ui.Semibold, white)}},
 						entries(true),
 					}})
 			}
@@ -3808,7 +3810,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 				interact := func() string { return currentRoom().title(cx) }
 				layers = append(layers, core.View{Style: core.Style{Position: core.Absolute, Bottom: core.Pt(16), Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 					core.Show{When: func() bool { return showKeys.Get() }, Then: func(cx *core.Scope) core.Node {
-						return core.View{TestID: "studio-key-guide", Style: core.Style{Background: glass, Padding: core.Symmetric(5, 12), CornerRadius: 12}, Children: []core.Node{ui.Textf(func() string { return locales.StudioHint(cx) }, 12, ui.Medium, white)}}
+						return core.View{TestID: "studio-key-guide", Style: core.Style{Background: glass, Padding: core.Symmetric(5, 12), CornerRadius: 12}, Children: []core.Node{theme.Textf(func() string { return locales.StudioHint(cx) }, 12, ui.Medium, white)}}
 					}},
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.All(7), Background: surface, CornerRadius: 17, Gap: 4}, Children: []core.Node{
 						team, ctrlBtn, live, action("studio-hud-assign", lucide.Plus, func() string { return locales.StudioNewTask(cx) }, assignTask, true, false),
@@ -3833,7 +3835,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			bar := core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter, Background: glass, Padding: core.All(10), CornerRadius: 16}
 			top := []core.Node{
 				small("studio-wing-back", lucide.ArrowLeft, func() string { return locales.StudioNativeBoard(cx) }, leaveWing),
-				ui.Textf(func() string { return fmt.Sprintf("2F · %s   %d", locales.StudioSwarmOffice(cx), len(m.Tasks)) }, 15, ui.Semibold, gold),
+				theme.Textf(func() string { return fmt.Sprintf("2F · %s   %d", locales.StudioSwarmOffice(cx), len(m.Tasks)) }, 15, ui.Semibold, gold),
 			}
 			for j, pods := range all {
 				count, running := 0, 0
@@ -3876,7 +3878,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			var pods, seats []core.Node
 			for j, pod := range all[index] {
 				if j == 0 || all[index][j-1].group != pod.group {
-					pods = append(pods, ui.Textf(func() string { return fmt.Sprintf("%s · %d", pod.group, pod.total) }, 13, ui.Medium, gold))
+					pods = append(pods, theme.Textf(func() string { return fmt.Sprintf("%s · %d", pod.group, pod.total) }, 13, ui.Medium, gold))
 				}
 				label := fmt.Sprintf("%c%d", 'A'+index, j+1)
 				if !overview.Get() && pod.room == wingRoom.Get() {
@@ -3910,7 +3912,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 							wingMember.Set(n)
 						}
 					}, Style: core.Style{Padding: core.Symmetric(8, 4), CornerRadius: 10, Background: core.RGBA(0xffffff, .07)}, Children: []core.Node{
-						ui.Textf(func() string { return fmt.Sprintf("%02d  ·  %s", n+1, status) }, 13, ui.Medium, tint),
+						theme.Textf(func() string { return fmt.Sprintf("%02d  ·  %s", n+1, status) }, 13, ui.Medium, tint),
 					}})
 				}
 			}
@@ -3918,8 +3920,8 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			if n := wingMember.Get(); n >= 0 && n < len(m.Tasks) {
 				task, h := m.Tasks[n], m.Hires[n]
 				details := []core.Node{
-					ui.Textf(func() string { return fmt.Sprintf("%02d · %s / %s", n+1, h.Group, h.Role) }, 14, ui.Semibold, gold),
-					core.Text{Content: task.Title, MaxLines: 3, Style: core.Style{FontSize: 14}, StyleFunc: ui.Colored(white)},
+					theme.Textf(func() string { return fmt.Sprintf("%02d · %s / %s", n+1, h.Group, h.Role) }, 14, ui.Semibold, gold),
+					core.Text{Content: task.Title, MaxLines: 3, Style: core.Style{FontSize: 14}, StyleFunc: theme.Colored(white)},
 				}
 				if task.AgentID != "" {
 					details = append(details, small("studio-wing-chat", lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() {

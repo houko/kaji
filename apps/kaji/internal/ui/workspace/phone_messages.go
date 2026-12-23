@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -117,7 +118,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 					StyleFunc: func() core.Style {
 						return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()})
 					}, Children: []core.Node{
-						ui.Icon(lucide.Hand, 18, colors.Text), phone.Label(func() string { return t.waitsText(cx) }, phone.TypeButton.Merge(phone.Grow), colors.Text, 1), ui.Icon(lucide.ArrowDown, 18, colors.Muted),
+						theme.Icon(lucide.Hand, 18, colors.Text), phone.Label(func() string { return t.waitsText(cx) }, phone.TypeButton.Merge(phone.Grow), colors.Text, 1), theme.Icon(lucide.ArrowDown, 18, colors.Muted),
 					}},
 			}}
 		}, Else: func(cx *core.Scope) core.Node {
@@ -127,7 +128,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 						Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), CornerRadius: phone.Target / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 						StyleFunc: func() core.Style {
 							return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()})
-						}, Children: []core.Node{ui.Icon(lucide.ArrowDown, 20, colors.Text)}},
+						}, Children: []core.Node{theme.Icon(lucide.ArrowDown, 20, colors.Text)}},
 				}}
 			}}
 		}},
@@ -218,7 +219,7 @@ func (t *phoneThread) syncStatus(cx *core.Scope) core.Node {
 				StyleFunc: func() core.Style {
 					return core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()}
 				}, Children: []core.Node{
-					core.Show{When: failed, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.CircleAlert, 18, colors.Danger) }, Else: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }},
+					core.Show{When: failed, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.CircleAlert, 18, colors.Danger) }, Else: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }},
 					phone.Label(func() string {
 						if failed() {
 							return locales.TimelineSyncFailed(cx)
@@ -336,7 +337,7 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 func phoneNote(cx *core.Scope, icon phone.Icon, tint func() core.Color, text func() string) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 9}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(18), Height: core.Pt(20), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(icon, 16, tint)}},
+		core.View{Style: core.Style{Width: core.Pt(18), Height: core.Pt(20), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{theme.Icon(icon, 16, tint)}},
 		phone.Label(text, phone.TypeMeta.Merge(core.Style{FontSize: 14, LineHeight: 20}).Merge(phone.Grow), colors.Muted, 0),
 	}}
 }
@@ -389,7 +390,7 @@ func (t *phoneThread) bubble(cx *core.Scope, row func() protocol.TimelineRow) co
 // phoneBubble is the look of the user's own text.
 func phoneBubble(cx *core.Scope, text func() string, above func(*core.Scope) core.Node) core.Node {
 	colors := phone.ColorsOf(cx)
-	return core.View{Style: core.Style{Padding: core.Symmetric(9, 14), Gap: 8, MinWidth: core.Pt(0), CornerRadii: core.Corners{TopLeft: 20, TopRight: 20, BottomLeft: 20, BottomRight: 6}, BorderCurve: core.BorderCurveContinuous}, StyleFunc: ui.Filled(colors.Mine), Children: []core.Node{
+	return core.View{Style: core.Style{Padding: core.Symmetric(9, 14), Gap: 8, MinWidth: core.Pt(0), CornerRadii: core.Corners{TopLeft: 20, TopRight: 20, BottomLeft: 20, BottomRight: 6}, BorderCurve: core.BorderCurveContinuous}, StyleFunc: theme.Filled(colors.Mine), Children: []core.Node{
 		above(cx),
 		// A TextView shows the text as written and lets Find reach it.
 		core.Show{When: func() bool { return strings.TrimSpace(text()) != "" }, Then: func(cx *core.Scope) core.Node {
@@ -422,7 +423,7 @@ func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.AgentAttac
 			icon = lucide.GitPullRequest
 		}
 	}
-	body := []core.Node{ui.Icon(icon, 17, colors.OnMine), phone.Label(func() string { return label }, phone.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.OnMine, 2)}
+	body := []core.Node{theme.Icon(icon, 17, colors.OnMine), phone.Label(func() string { return label }, phone.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.OnMine, 2)}
 	line := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}
 	if open == nil {
 		return core.View{Style: line, Children: body}
@@ -448,7 +449,7 @@ func phoneText(cx *core.Scope, app *state.AppState, text func() string, streamin
 		CodeBlockActions:     []textview.CodeAction{{ID: textview.CopyAction, Label: locales.ActionCopy(cx)}},
 		NoCodeBlockScrollbar: true,
 		RenderCodeBlockAction: func(cx *core.Scope, a textview.CodeBlockAction) core.Node {
-			return core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.IconOf(func() *core.SVG {
+			return core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.IconOf(func() *core.SVG {
 				if a.Done() {
 					return lucide.Check()
 				}
@@ -575,7 +576,7 @@ func (t *phoneThread) answer(cx *core.Scope) core.Node {
 		return a.Outcome != "" && !held
 	}, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "thread-answered", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11}, Children: []core.Node{
-			ui.Icon(lucide.Check, 18, t.colors.Up),
+			theme.Icon(lucide.Check, 18, t.colors.Up),
 			phone.Label(func() string { return t.answered.Get().Outcome }, phone.TypeBody.Merge(phone.Grow), t.colors.Muted, 1),
 			phone.Label(func() string { return phoneClock(t.answered.Get().At) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), t.colors.Faint, 1),
 		}}
@@ -602,7 +603,7 @@ type threadLine struct {
 
 func (l threadLine) Render(cx *core.Scope) core.Node {
 	colors := phone.ColorsOf(cx)
-	kids := []core.Node{ui.Icon(l.Icon, 18, l.Tint), phone.Label(l.Text, phone.TypeBody.Merge(phone.Grow), colors.Muted, 1)}
+	kids := []core.Node{theme.Icon(l.Icon, 18, l.Tint), phone.Label(l.Text, phone.TypeBody.Merge(phone.Grow), colors.Muted, 1)}
 	if l.Value != nil {
 		kids = append(kids, phone.Label(l.Value, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1))
 	}
@@ -621,7 +622,7 @@ func (l threadLine) Render(cx *core.Scope) core.Node {
 		}
 		return phone.Pressed(cx)()
 	},
-		Children: append(kids, ui.Icon(lucide.ChevronRight, 17, colors.Faint))}
+		Children: append(kids, theme.Icon(lucide.ChevronRight, 17, colors.Faint))}
 }
 
 // rules leads to the rules the agent works by.

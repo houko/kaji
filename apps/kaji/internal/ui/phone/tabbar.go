@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -77,14 +78,14 @@ func TabBar(cx *core.Scope, compose IconButton, tabs ...Tab) core.Node {
 		}, OnPress: func(core.PressEvent) { cx.PlayHaptic(core.HapticSelection); t.OnPress() },
 			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(Rounded(26)),
 			StyleFunc: func() core.Style {
-				s := core.Style{FocusVisible: ui.FocusRing(cx, -2), Active: &core.Style{Opacity: core.Alpha(.7)}}
+				s := core.Style{FocusVisible: ui.FocusRing(-2), Active: &core.Style{Opacity: core.Alpha(.7)}}
 				if t.Selected() {
 					s.Background = colors.TabFill()
 				}
 				return s
 			},
-			Children: []core.Node{ui.IconOf(t.Icon, 22, tint), name, core.Show{When: func() bool { return !t.Selected() && waits() > 0 }, Then: func(*core.Scope) core.Node {
-				return core.View{TestID: t.TestID + "-waits", Style: core.Style{Position: core.Absolute, Top: core.Pt(6), Left: core.Pct(50), Margin: core.Edges{Left: 8}, Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 4.5}, StyleFunc: ui.Filled(colors.WaitingFill)}
+			Children: []core.Node{theme.IconOf(t.Icon, 22, tint), name, core.Show{When: func() bool { return !t.Selected() && waits() > 0 }, Then: func(*core.Scope) core.Node {
+				return core.View{TestID: t.TestID + "-waits", Style: core.Style{Position: core.Absolute, Top: core.Pt(6), Left: core.Pct(50), Margin: core.Edges{Left: 8}, Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 4.5}, StyleFunc: theme.Filled(colors.WaitingFill)}
 			}}},
 		})
 	}
@@ -98,13 +99,13 @@ func TabBar(cx *core.Scope, compose IconButton, tabs ...Tab) core.Node {
 		base.Button{TestID: compose.TestID, LabelFunc: compose.Label, Disabled: compose.Disabled, OnPress: func(core.PressEvent) { compose.OnPress() },
 			Style: core.Style{Width: core.Pt(tabBarHeight), Height: core.Pt(tabBarHeight), CornerRadius: tabBarHeight / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink, Shadows: shadow},
 			StyleFunc: func() core.Style {
-				s := core.Style{Background: colors.AccentFill(), FocusVisible: ui.FocusRing(cx, 2), Active: &core.Style{Background: colors.Now().AccentPressed}}
+				s := core.Style{Background: colors.AccentFill(), FocusVisible: ui.FocusRing(2), Active: &core.Style{Background: colors.Now().AccentPressed}}
 				if off() {
 					s.Background, s.Active = colors.Raised(), nil
 				}
 				return s
 			},
-			Children: []core.Node{ui.Icon(lucide.SquarePen, 23, func() core.Color {
+			Children: []core.Node{theme.Icon(lucide.SquarePen, 23, func() core.Color {
 				if off() {
 					return colors.Faint()
 				}

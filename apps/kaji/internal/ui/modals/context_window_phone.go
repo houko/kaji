@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -60,7 +61,7 @@ func usageMeter(cx *core.Scope, label func() string, pct func() float64, note fu
 			phone.Label(label, phone.TypeLabel.Merge(phone.Grow).Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Text, 1),
 			phone.Label(func() string { return usageview.FormatPercent(pct()) }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}), colors.Text, 1),
 		}},
-		core.View{Style: core.Style{Height: core.Pt(6), CornerRadius: 3, Overflow: core.Hidden}, StyleFunc: ui.Filled(colors.Surface3), Children: []core.Node{
+		core.View{Style: core.Style{Height: core.Pt(6), CornerRadius: 3, Overflow: core.Hidden}, StyleFunc: theme.Filled(colors.Surface3), Children: []core.Node{
 			core.View{Style: core.Style{Height: core.Pct(100), CornerRadius: 3}, StyleFunc: func() core.Style {
 				bar := colors.Text()
 				if pct() >= 85 {

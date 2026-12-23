@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -114,7 +115,7 @@ func (s *phoneScripts) logged(cx *core.Scope, r loggedRow) core.Node {
 	}
 	has := func() bool { return strings.TrimSpace(r.log()) != "" }
 	kids = append(kids, core.Show{When: has, Then: func(*core.Scope) core.Node {
-		return ui.Icon(func() *core.SVG {
+		return theme.Icon(func() *core.SVG {
 			if open.Get() {
 				return lucide.ChevronDown()
 			}

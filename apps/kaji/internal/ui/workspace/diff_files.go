@@ -177,7 +177,7 @@ func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.N
 					Label:    locales.DiffTurnOption(cx, strconv.Itoa(t.Number), prompt),
 					Group:    locales.DiffTurnsGroup(cx),
 					TestID:   "diff-scope-turn-" + t.TurnID,
-					Trailing: ui.Text(turnStatLabel(cx, t), 11, ui.Regular, colors.Muted),
+					Trailing: theme.Text(turnStatLabel(cx, t), 11, ui.Regular, colors.Muted),
 				})
 			}
 			return opts
@@ -218,8 +218,8 @@ func diffSharedWorktreeHint(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					ui.Icon(lucide.Users, 13, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-					ui.Textf(func() string { return locales.DiffSharedWorktree(cx) }, 12, ui.Regular, colors.Muted),
+					theme.Icon(lucide.Users, 13, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+					theme.Textf(func() string { return locales.DiffSharedWorktree(cx) }, 12, ui.Regular, colors.Muted),
 				},
 			}
 		},
@@ -256,7 +256,7 @@ func diffEmptyState(cx *core.Scope, app *state.AppState) core.Node {
 		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(16)},
 		Children: []core.Node{
 			core.Show{When: func() bool { return !problem() }, Then: func(*core.Scope) core.Node { return motion.Dial(cx, "pane-diff") }},
-			ui.IconOf(func() *core.SVG {
+			theme.IconOf(func() *core.SVG {
 				if problem() {
 					return lucide.TriangleAlert()
 				}
@@ -267,7 +267,7 @@ func diffEmptyState(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return theme.StatusSuccess(cx.Dark())
 			}),
-			ui.Textf(func() string { return diffEmptyText(cx, app) }, 14, ui.Medium, colors.Text),
+			theme.Textf(func() string { return diffEmptyText(cx, app) }, 14, ui.Medium, colors.Text),
 		},
 	}
 }
@@ -445,7 +445,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			return core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					ui.IconOf(func() *core.SVG {
+					theme.IconOf(func() *core.SVG {
 						if cur().Dir {
 							return lucide.Folder()
 						}
@@ -618,7 +618,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 							return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 						},
 						Children: []core.Node{
-							ui.IconOf(func() *core.SVG {
+							theme.IconOf(func() *core.SVG {
 								if collapsed() {
 									return lucide.ChevronRight()
 								}
@@ -793,8 +793,8 @@ func turnDiffChip(cx *core.Scope, app *state.AppState, turnID func() string) cor
 					return core.Style{BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}}
 				},
 				Children: []core.Node{
-					ui.Icon(lucide.FileDiff, 12, colors.Muted),
-					ui.Textf(func() string {
+					theme.Icon(lucide.FileDiff, 12, colors.Muted),
+					theme.Textf(func() string {
 						if t := turn(); t != nil {
 							return turnStatLabel(cx, *t)
 						}
@@ -803,7 +803,7 @@ func turnDiffChip(cx *core.Scope, app *state.AppState, turnID func() string) cor
 					core.Show{
 						When: func() bool { t := turn(); return t != nil && t.Stat != nil && t.Stat.SharedWorktree },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Icon(lucide.Users, 12, func() core.Color { return theme.StatusWarning(cx.Dark()) })
+							return theme.Icon(lucide.Users, 12, func() core.Color { return theme.StatusWarning(cx.Dark()) })
 						},
 					},
 				},

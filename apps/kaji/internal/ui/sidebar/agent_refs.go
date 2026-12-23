@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -80,7 +81,7 @@ func agentDragPreview(title string) core.Node {
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 9), CornerRadius: 999, BorderWidth: 1},
 			StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Border()} },
 			Children: []core.Node{
-				ui.Icon(lucide.Bot, 12, colors.Muted),
+				theme.Icon(lucide.Bot, 12, colors.Muted),
 				core.Text{Content: "@" + title, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(240)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 			},
 		}

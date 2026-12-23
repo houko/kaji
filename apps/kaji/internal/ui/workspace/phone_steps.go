@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -84,7 +85,7 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 			}}
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Edges{Left: phone.Inset, Right: 6}, MinHeight: core.Pt(52)}, Children: []core.Node{
-				core.Text{Role: core.RoleHeader, ContentFunc: count, Style: phone.TypeName, StyleFunc: ui.Colored(colors.Text), MaxLines: 1},
+				core.Text{Role: core.RoleHeader, ContentFunc: count, Style: phone.TypeName, StyleFunc: theme.Colored(colors.Text), MaxLines: 1},
 				phone.Label(func() string { return phoneSpan(cx, entry().Elapsed) }, phone.TypeBody.Merge(phone.Grow), colors.Muted, 1),
 				phone.IconButton{TestID: "thread-steps-search", Icon: lucide.Search, Label: func() string { return locales.PhThreadFindSteps(cx) }, OnPress: func() { searching.Set(true) }},
 			}}
@@ -211,7 +212,7 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, who
 	}
 	running := func() bool { return step().Row().Item.ToolStatus == protocol.ToolCallRunning }
 	icon := core.Show{When: running, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 17, LineWidth: 2, Tint: colors.Up} }, Else: func(*core.Scope) core.Node {
-		return ui.IconOf(func() *core.SVG { return stepIcon(step())() }, 20, func() core.Color {
+		return theme.IconOf(func() *core.SVG { return stepIcon(step())() }, 20, func() core.Color {
 			s := step()
 			switch {
 			case s.Failed():
@@ -259,7 +260,7 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, who
 	lineCount := func() int { return strings.Count(output(), "\n") + 1 }
 	kids = append(kids, core.Show{When: func() bool { return step().Failed() && output() != "" }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: under, Children: []core.Node{
-			core.View{TestID: "thread-step-output", Style: core.Style{Padding: core.Symmetric(10, 12)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: ui.Filled(colors.CommandFill), Children: []core.Node{
+			core.View{TestID: "thread-step-output", Style: core.Style{Padding: core.Symmetric(10, 12)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: theme.Filled(colors.CommandFill), Children: []core.Node{
 				phone.Label(func() string {
 					all := strings.Split(output(), "\n")
 					return strings.Join(all[max(0, len(all)-failedLines):], "\n")
@@ -279,7 +280,7 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, who
 func todoLine(cx *core.Scope, it func() protocol.TodoItem) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 9}, Children: []core.Node{
-		core.View{Style: core.Style{Height: core.Pt(22), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.IconOf(func() *core.SVG {
+		core.View{Style: core.Style{Height: core.Pt(22), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(func() *core.SVG {
 			switch it().Status {
 			case "completed":
 				return lucide.CircleCheck()
@@ -397,7 +398,7 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 					cx.PlayHaptic(core.HapticLight)
 				}},
 			}),
-			core.Scroll{Behavior: phone.Typing, TestID: "thread-output-text", Style: phone.Fill, StyleFunc: ui.Filled(colors.CodeFill), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			core.Scroll{Behavior: phone.Typing, TestID: "thread-output-text", Style: phone.Fill, StyleFunc: theme.Filled(colors.CodeFill), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 				if said {
 					return phone.Pad(0, core.View{Style: core.Style{Padding: core.Symmetric(14, 0)}, Children: []core.Node{phoneText(cx, app, text, false, true, nil)}})
 				}

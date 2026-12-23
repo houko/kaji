@@ -15,6 +15,7 @@ import (
 	uiterm "github.com/nsgo-dev/nsgo/ui/terminal"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -183,7 +184,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 		}},
 		core.Show{When: func() bool { return current().Enabled && !ready() && current().InstallCommand != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
-				ui.Textf(func() string { return current().InstallCommand }, 13, ui.Regular, colors.Text),
+				theme.Textf(func() string { return current().InstallCommand }, 13, ui.Regular, colors.Text),
 				motion.Action{TestID: "onboarding-agent-install", Icon: lucide.Download, TextFunc: func() string { return locales.CliInstall(cx) }, Variant: ui.ButtonPrimary, Disabled: disabled, Busy: busy.Get, OnPress: func() { reload(true) }},
 			}}
 		}},
@@ -208,19 +209,19 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 						}, OnChange: func(m string) { clearResult(); app.Home.SetDefaultModel(m) }},
 					motion.Action{TestID: "onboarding-agent-refresh-models", TextFunc: func() string { return locales.ProviderRefresh(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: disabled, OnPress: refresh},
 				}},
-				ui.Textf(func() string { return locales.ShellAgentVerifyCost(cx) }, 12, ui.Regular, colors.Muted),
+				theme.Textf(func() string { return locales.ShellAgentVerifyCost(cx) }, 12, ui.Regular, colors.Muted),
 				motion.Action{TestID: "onboarding-agent-verify", TextFunc: func() string { return locales.ShellAgentVerify(cx) }, Variant: ui.ButtonPrimary, Disabled: disabled, OnPress: verify},
 			}}
 		}},
 		core.Show{When: busy.Get, Then: func(cx *core.Scope) core.Node {
-			return ui.Textf(func() string { return locales.LocalChecking(cx) }, 12, ui.Regular, colors.Muted)
+			return theme.Textf(func() string { return locales.LocalChecking(cx) }, 12, ui.Regular, colors.Muted)
 		}},
 		core.Show{When: func() bool { return message.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 			color := colors.Danger
 			if success.Get() {
 				color = colors.Accent
 			}
-			return core.View{TestID: "onboarding-agent-result", Children: []core.Node{ui.Textf(message.Get, 13, ui.Regular, color)}}
+			return core.View{TestID: "onboarding-agent-result", Children: []core.Node{theme.Textf(message.Get, 13, ui.Regular, color)}}
 		}},
 	}}
 }
@@ -229,7 +230,7 @@ func onboardingLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSna
 	colors := ui.ColorsOf(cx)
 	login, status := agentLoginCommand(p.Provider)
 	if len(login) == 0 {
-		return ui.Textf(func() string { return locales.ShellAgentLoginManual(cx) }, 13, ui.Regular, colors.Muted)
+		return theme.Textf(func() string { return locales.ShellAgentLoginManual(cx) }, 13, ui.Regular, colors.Muted)
 	}
 	command := strings.Join(login, " ")
 	if len(login) == 1 {
@@ -244,7 +245,7 @@ func onboardingLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSna
 		return app.LocalProviderHost() && current != nil && localLoginBinary(current.BinaryPath, login[0])
 	}
 	if !canRun() {
-		return ui.Textf(func() string { return locales.ShellAgentLoginHost(cx) + " · " + command }, 13, ui.Regular, colors.Text)
+		return theme.Textf(func() string { return locales.ShellAgentLoginHost(cx) + " · " + command }, 13, ui.Regular, colors.Text)
 	}
 	ctx := cx.Context()
 	session := core.NewSignal[*terminal.Terminal](cx, nil)
@@ -317,7 +318,7 @@ func onboardingLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSna
 		}()
 	}
 	return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-		ui.Textf(func() string { return command }, 12, ui.Regular, colors.Muted),
+		theme.Textf(func() string { return command }, 12, ui.Regular, colors.Muted),
 		core.View{Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap}, Children: []core.Node{
 			motion.Action{TestID: "onboarding-agent-login", TextFunc: func() string { return locales.ShellAgentLogin(cx) }, Disabled: disabled, OnPress: start},
 			core.Show{When: func() bool { return len(status) > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -330,7 +331,7 @@ func onboardingLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSna
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			term := session.Get()
 			if term == nil {
-				return ui.Textf(info.Get, 12, ui.Regular, colors.Text)
+				return theme.Textf(info.Get, 12, ui.Regular, colors.Text)
 			}
 			return uiterm.View{TestID: "onboarding-login-terminal", Label: locales.TerminalInteractive(cx), Terminal: term, Theme: terminal.DarkTheme(), Font: core.Font{Size: 12}, AutoFocus: true, Style: core.Style{Height: core.Pt(244), MinWidth: core.Pt(0)}}
 		}),

@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -239,7 +240,7 @@ type phoneFind struct {
 func (f phoneFind) Render(cx *core.Scope) core.Node {
 	colors, field := phone.ColorsOf(cx), &core.Ref{}
 	cx.Post(field.Focus)
-	return core.View{TestID: f.ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: phone.Inset, Right: 4, Top: 6, Bottom: 6}, FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
+	return core.View{TestID: f.ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: phone.Inset, Right: 4, Top: 6, Bottom: 6}, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		ui.Input{TestID: f.ID + "-input", Ref: field, Value: f.Value, OnChange: f.OnChange, OnSubmit: func(string) { f.Next() }, PlaceholderFunc: f.Placeholder, LabelFunc: f.Placeholder, Style: phone.Grow.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))},
 		core.Show{When: func() bool { return f.Value() != "" }, Then: func(*core.Scope) core.Node {
 			at := phone.Label(f.At, phone.TypeMeta.Merge(core.Style{Padding: core.Edges{Left: 8}, FlexShrink: core.NoShrink}), colors.Muted, 1)
@@ -282,7 +283,7 @@ type phoneNotice struct {
 func (n phoneNotice) Render(cx *core.Scope) core.Node {
 	colors := phone.ColorsOf(cx)
 	more := core.NewSignal(cx, false)
-	icon := core.Node(ui.IconOf(n.Icon, 19, n.Tint))
+	icon := core.Node(theme.IconOf(n.Icon, 19, n.Tint))
 	if n.Busy != nil {
 		still := icon
 		icon = core.Show{When: n.Busy, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: n.Tint} }, Else: func(*core.Scope) core.Node { return still }}
@@ -308,7 +309,7 @@ func (n phoneNotice) Render(cx *core.Scope) core.Node {
 				return phone.Actions(cx, rows...)
 			})}})
 	}
-	return core.View{TestID: n.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Left: phone.DeckInset, Right: phone.DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: ui.Filled(colors.Surface2), Children: kids}
+	return core.View{TestID: n.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Left: phone.DeckInset, Right: phone.DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: kids}
 }
 
 // phoneNotices are the bars over the conversation, the most pressing first: those of the status bar, a review of the agent's work, and the agent a sub-agent works for.

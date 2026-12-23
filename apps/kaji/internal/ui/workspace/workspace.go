@@ -44,8 +44,8 @@ func equipment(cx *core.Scope, kind state.PaneKind, open func() bool, toggle fun
 		core.Show{When: func() bool { return !toolDetails.Use(cx)() }, Then: func(cx *core.Scope) core.Node {
 			return motion.Button{TestID: id, LabelFunc: title, Expanded: open, OnPress: func(core.PressEvent) { toggle() }, Style: core.Style{Direction: core.Row, AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(1, 16), CornerRadius: 25, Hover: &core.Style{Background: core.RGBA(0x57e5c9, .16)}}, Children: []core.Node{
 				motion.Miniature("pane-"+string(kind), 46, 42),
-				ui.Textf(title, 15, ui.Semibold, colors.Accent),
-				ui.IconOf(func() *core.SVG {
+				theme.Textf(title, 15, ui.Semibold, colors.Accent),
+				theme.IconOf(func() *core.SVG {
 					if open() {
 						return lucide.ChevronUp()
 					}
@@ -373,7 +373,7 @@ func welcomeHero(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Children: []core.Node{
 					theme.KajiMark{Size: 52, TestID: "welcome-brand-mark"},
-					ui.Textf(func() string { return locales.WelcomeTitle(cx) }, 22, ui.Medium, colors.Text),
+					theme.Textf(func() string { return locales.WelcomeTitle(cx) }, 22, ui.Medium, colors.Text),
 					core.View{
 						Style: core.Style{MaxWidth: core.Pt(460)},
 						Children: []core.Node{

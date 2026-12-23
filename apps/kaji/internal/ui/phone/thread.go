@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // Tone is what a thread's second line says, which is its color.
@@ -63,7 +64,7 @@ func (r ThreadRow) Render(cx *core.Scope) core.Node {
 		}
 	})
 	if r.Swipe != nil {
-		row = base.SwipeActions{Group: r.Group, FullSwipeDisabled: true, NoContextMenu: true, ActionWidth: 78, Child: row, ContentStyleFunc: ui.Filled(colors.Background),
+		row = base.SwipeActions{Group: r.Group, FullSwipeDisabled: true, NoContextMenu: true, ActionWidth: 78, Child: row, ContentStyleFunc: theme.Filled(colors.Background),
 			TrailingFunc: func() []base.SwipeAction {
 				acts := r.Swipe()
 				out := make([]base.SwipeAction, len(acts))
@@ -75,9 +76,9 @@ func (r ThreadRow) Render(cx *core.Scope) core.Node {
 					if a.Stops {
 						fill, tint = colors.Danger, colors.Background
 					}
-					out[i] = base.SwipeAction{Name: a.TestID, TestID: a.TestID, LabelFunc: a.Text, OnPress: a.OnPress, StyleFunc: ui.Filled(fill),
+					out[i] = base.SwipeAction{Name: a.TestID, TestID: a.TestID, LabelFunc: a.Text, OnPress: a.OnPress, StyleFunc: theme.Filled(fill),
 						Content: core.View{Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 3, Padding: core.Symmetric(0, 6)}, Children: []core.Node{
-							ui.IconOf(a.Icon, 21, tint), Label(a.Text, TypeTab, tint, 1),
+							theme.IconOf(a.Icon, 21, tint), Label(a.Text, TypeTab, tint, 1),
 						}}}
 				}
 				return out
@@ -157,9 +158,9 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 			Label(project, TypeBody.Merge(core.Style{FontWeight: ui.Medium, MaxWidth: core.Pct(45), FlexShrink: core.NoShrink}), colors.Muted, 1), line,
 		}}
 	})
-	second := []core.Node{core.Show{When: func() bool { return tone() == ToneQueued }, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.ClockArrowUp, 15, colors.Muted) }}}
+	second := []core.Node{core.Show{When: func() bool { return tone() == ToneQueued }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ClockArrowUp, 15, colors.Muted) }}}
 	second = append(second, preview, core.Show{When: func() bool { return tone() == ToneUnread }, Then: func(*core.Scope) core.Node {
-		return core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5, FlexShrink: core.NoShrink, Margin: core.Edges{Top: 6}}, StyleFunc: ui.Filled(colors.Unread)}
+		return core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5, FlexShrink: core.NoShrink, Margin: core.Edges{Top: 6}}, StyleFunc: theme.Filled(colors.Unread)}
 	}})
 	label := r.LabelFunc
 	if label == nil {
@@ -168,7 +169,7 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 	kids := []core.Node{base.Button{TestID: r.TestID, LabelFunc: label, OnPress: func(core.PressEvent) { r.OnPress() }, OnLongPress: func(core.PressEvent) { hold() },
 		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 9, Left: Inset}},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
 			r.Avatar,

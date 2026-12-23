@@ -6,7 +6,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -88,7 +87,7 @@ func (a FaceAvatar) Render(cx *core.Scope) core.Node {
 	if size == 0 {
 		size = AvatarRow
 	}
-	return avatar(cx, size, a.Badge, a.Behind, core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Overflow: core.Hidden}, StyleFunc: ui.Filled(ColorsOf(cx).Raised), Children: []core.Node{
+	return avatar(cx, size, a.Badge, a.Behind, core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Overflow: core.Hidden}, StyleFunc: theme.Filled(ColorsOf(cx).Raised), Children: []core.Node{
 		core.Image{SourceFunc: func() core.ImageSource { return portrait(a.Face()) }, ResizeMode: core.Cover, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}},
 	}})
 }
@@ -126,7 +125,7 @@ func (a TileAvatar) Render(cx *core.Scope) core.Node {
 			fill = theme.IdentityFill(theme.DeriveIdentityName(project))
 		}
 		return core.Style{Background: fill}
-	}, Children: []core.Node{ui.IconOf(mark, size*52/100, func() core.Color { return core.RGB(0xFFFFFF) })}})
+	}, Children: []core.Node{theme.IconOf(mark, size*52/100, func() core.Color { return core.RGB(0xFFFFFF) })}})
 }
 
 // avatar puts a status dot on the corner of what draws a person or an agent.
@@ -145,7 +144,7 @@ func statusDot(cx *core.Scope, of func() Badge, behind func() core.Color) core.N
 		behind = colors.Background
 	}
 	const ring = 3
-	return core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(-1 - ring), Bottom: core.Pt(-1 - ring), Padding: core.All(ring), CornerRadius: 12}, StyleFunc: ui.Filled(behind), Children: []core.Node{
+	return core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(-1 - ring), Bottom: core.Pt(-1 - ring), Padding: core.All(ring), CornerRadius: 12}, StyleFunc: theme.Filled(behind), Children: []core.Node{
 		core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: func() core.Style {
 			side, fill := core.Points(14), colors.Up()
 			switch of() {
@@ -156,7 +155,7 @@ func statusDot(cx *core.Scope, of func() Badge, behind func() core.Color) core.N
 			}
 			return core.Style{Width: core.Pt(side), Height: core.Pt(side), CornerRadius: side / 2, Background: fill}
 		}, Children: []core.Node{core.Show{When: func() bool { return of() == Failed }, Then: func(*core.Scope) core.Node {
-			return core.Icon{SVG: lucide.X(), Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), StrokeWidth: 4}, StyleFunc: ui.Colored(behind)}
+			return core.Icon{SVG: lucide.X(), Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), StrokeWidth: 4}, StyleFunc: theme.Colored(behind)}
 		}}}},
 	}}
 }

@@ -819,12 +819,12 @@ func modalFieldErr(cx *core.Scope, label func() string, errFn func() string, con
 				core.View{Style: core.Style{Width: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcda866, .58)}},
 			}},
 			core.View{Style: core.Style{Gap: 5, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-				ui.Textf(label, 13, ui.Semibold, colors.Accent),
+				theme.Textf(label, 13, ui.Semibold, colors.Accent),
 				control,
 				core.Show{
 					When: func() bool { return errFn != nil && errFn() != "" },
 					Then: func(cx *core.Scope) core.Node {
-						return ui.Textf(errFn, 12, ui.Regular, colors.Danger)
+						return theme.Textf(errFn, 12, ui.Regular, colors.Danger)
 					},
 				}}},
 		},

@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -36,7 +37,7 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Padding: core.Symmetric(6, 12)},
-						Children: []core.Node{ui.Textf(func() string {
+						Children: []core.Node{theme.Textf(func() string {
 							return locales.SavedPromptRepoError(cx, app.Prompts.RepoError.Get())
 						}, 12, ui.Regular, colors.Danger)},
 					}
@@ -66,7 +67,7 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 								core.Show{
 									When: func() bool { return item().Scope == protocol.PromptScopeRepo },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.Icon(lucide.Lock, 14, colors.Faint)
+										return theme.Icon(lucide.Lock, 14, colors.Faint)
 									},
 								},
 								core.Show{

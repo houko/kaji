@@ -178,7 +178,7 @@ func (c workContact) page(cx *core.Scope) core.Node {
 		phone.Column("phone-contact-body",
 			core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.Edges{Left: 2 * phone.Inset, Right: 2 * phone.Inset}}, Children: []core.Node{
 				portrait,
-				core.Text{TestID: "contact-name", Role: core.RoleHeader, ContentFunc: c.name, MaxLines: 3, Style: phone.TypePerson.Merge(core.Style{FontSize: 24, LineHeight: 30, FontWeight: ui.Bold, TextAlign: core.TextAlignCenter, Margin: core.Edges{Top: 12}}), StyleFunc: ui.Colored(colors.Text)},
+				core.Text{TestID: "contact-name", Role: core.RoleHeader, ContentFunc: c.name, MaxLines: 3, Style: phone.TypePerson.Merge(core.Style{FontSize: 24, LineHeight: 30, FontWeight: ui.Bold, TextAlign: core.TextAlignCenter, Margin: core.Edges{Top: 12}}), StyleFunc: theme.Colored(colors.Text)},
 				phone.Label(func() string { return c.place(cx) }, phone.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}), colors.Muted, 2),
 			}},
 			c.actions(cx),
@@ -237,11 +237,11 @@ func (c workContact) actions(cx *core.Scope) core.Node {
 	face := func(icon phone.Icon, text func() string, tint func() core.Color) core.Node {
 		var mark core.Node
 		if icon != nil {
-			mark = ui.IconOf(icon, 21, tint)
+			mark = theme.IconOf(icon, 21, tint)
 		} else {
-			mark = core.View{Style: core.Style{Width: core.Pt(21), Height: core.Pt(21), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), CornerRadius: 4}, StyleFunc: ui.Filled(tint)}}}
+			mark = core.View{Style: core.Style{Width: core.Pt(21), Height: core.Pt(21), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), CornerRadius: 4}, StyleFunc: theme.Filled(tint)}}}
 		}
-		return core.View{Style: core.Style{Width: core.Pct(100), MinHeight: core.Pt(64), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 3, Padding: core.Symmetric(8, 4)}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{
+		return core.View{Style: core.Style{Width: core.Pct(100), MinHeight: core.Pt(64), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 3, Padding: core.Symmetric(8, 4)}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
 			mark, phone.Label(text, phone.TypeMeta.Merge(core.Style{FontWeight: ui.Medium, TextAlign: core.TextAlignCenter}), tint, 1),
 		}}
 	}
@@ -255,7 +255,7 @@ func (c workContact) actions(cx *core.Scope) core.Node {
 			return tint()
 		}
 		return base.Button{TestID: id, LabelFunc: text, Disabled: off, OnPress: func(core.PressEvent) { press() }, Style: cell, StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, 2)}
+			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(2)}
 		}, Children: []core.Node{face(icon, text, shade)}}
 	}
 	later := core.NewSignal(cx, false)
@@ -362,7 +362,7 @@ func (c workContact) current(cx *core.Scope) core.Node {
 			}
 		})
 	}, Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Padding: core.Symmetric(13, phone.Inset), Gap: 3}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: func() core.Style {
-		return core.Style{Background: colors.Surface(), Active: &core.Style{Background: colors.Surface3()}, FocusVisible: ui.FocusRing(cx, 2)}
+		return core.Style{Background: colors.Surface(), Active: &core.Style{Background: colors.Surface3()}, FocusVisible: ui.FocusRing(2)}
 	}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 			phone.Label(title, phone.TypeName.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 2),
@@ -392,7 +392,7 @@ func (c workContact) current(cx *core.Scope) core.Node {
 					if on == 1 {
 						tint = colors.Up
 					}
-					kids = append(kids, core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pt(4), CornerRadius: 2}, StyleFunc: ui.Filled(tint)})
+					kids = append(kids, core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pt(4), CornerRadius: 2}, StyleFunc: theme.Filled(tint)})
 				}
 				return core.Group(kids)
 			})}}
@@ -408,7 +408,7 @@ func (c workContact) team(cx *core.Scope) core.Node {
 		core.Each(list, func(a protocol.AgentSnapshot) string { return a.ID }, func(cx *core.Scope, a func() protocol.AgentSnapshot, _ func() int) core.Node {
 			id := a().ID
 			return phone.ActionRow{TestID: "contact-agent-" + id, Leading: core.Dynamic(func(cx *core.Scope) core.Node {
-				return ui.Icon(theme.ProviderIcon(cx, a().Provider, app.ProviderExtends(a().Provider)), 21, colors.Text)
+				return theme.Icon(theme.ProviderIcon(cx, a().Provider, app.ProviderExtends(a().Provider)), 21, colors.Text)
 			}), Text: func() string { return cmp.Or(a().Title, a().Provider) }, Value: func() string { return botAgentStatusLabel(cx, a().Status) }, Push: true, OnPress: func() { app.OpenAgent(id) }}
 		}),
 		phone.ActionRow{TestID: "contact-new-agent", Icon: lucide.Plus, Text: func() string { return locales.PhWorkNewAgent(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() {

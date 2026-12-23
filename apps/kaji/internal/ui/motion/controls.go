@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // Feedback affects paint only. The pointer target, caret and focus ring keep their actual geometry.
@@ -91,11 +92,11 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 			if r.Variant == ui.FormRowDanger {
 				tint = ui.ColorsOf(cx).Danger
 			}
-			r.LeadingWidth, r.Leading = plainRowIcon, ui.Icon(r.Icon, 20, tint)
+			r.LeadingWidth, r.Leading = plainRowIcon, theme.Icon(r.Icon, 20, tint)
 		}
 		// A value beside a detail would share the row with it and lose its end.
 		if r.Value != nil && r.Control == nil && (r.Detail != "" || r.DetailFunc != nil) {
-			r.Control, r.Value = core.Text{ContentFunc: r.Value, Style: core.Style{FontSize: 13, LineHeight: 18, TextAlign: core.TextAlignRight, MaxWidth: core.Pt(plainLimit(cx))}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}, nil
+			r.Control, r.Value = core.Text{ContentFunc: r.Value, Style: core.Style{FontSize: 13, LineHeight: 18, TextAlign: core.TextAlignRight, MaxWidth: core.Pt(plainLimit(cx))}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}, nil
 		}
 		if field, ok := r.Control.(resizable); ok {
 			_, under := field.(Under)

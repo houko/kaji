@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -295,7 +296,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 													return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 												},
 												Children: []core.Node{
-													ui.Textf(func() string {
+													theme.Textf(func() string {
 														if d := draftNote.Get(); d != nil {
 															return d.Path + " " + noteLines(d.Start, d.End)
 														}
@@ -316,7 +317,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 															},
 														},
 													},
-													ui.Text(cx.KeyLabel("mod+enter"), 11, ui.Regular, colors.Faint),
+													theme.Text(cx.KeyLabel("mod+enter"), 11, ui.Regular, colors.Faint),
 													motion.Action{
 														TestID:   "diff-comment-save",
 														TextFunc: func() string { return locales.ActionSave(cx) },

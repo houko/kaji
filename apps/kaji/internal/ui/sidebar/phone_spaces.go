@@ -5,7 +5,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -29,7 +28,7 @@ func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], 
 		return phone.ActionRow{TestID: id, Text: text, Leading: lead, Checked: on, OnPress: func() { run(); closed() }}
 	}
 	group := func(mode, id string, icon phone.Icon, text func() string) core.Node {
-		return pick(id, text, ui.IconOf(icon, 21, colors.Muted), func() bool { return sh.GroupingNow() == mode }, func() {
+		return pick(id, text, theme.IconOf(icon, 21, colors.Muted), func() bool { return sh.GroupingNow() == mode }, func() {
 			_ = sh.SidebarGrouping.Set(mode)
 			_ = sh.SidebarProjectHint.Set(false)
 		})
@@ -55,7 +54,7 @@ func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], 
 			core.View{Children: []core.Node{
 				phone.CardTitle(cx, func() string { return locales.LabelsTitle(cx) }),
 				phone.Card(cx, "sidebar-labels",
-					pick("sidebar-label-all", func() string { return locales.SidebarAllLabels(cx) }, ui.Icon(lucide.Tag, 21, colors.Muted), func() bool { return app.SelectedLabelID.Get() == "" }, func() { app.SelectedLabelID.Set("") }),
+					pick("sidebar-label-all", func() string { return locales.SidebarAllLabels(cx) }, theme.Icon(lucide.Tag, 21, colors.Muted), func() bool { return app.SelectedLabelID.Get() == "" }, func() { app.SelectedLabelID.Set("") }),
 					core.Each(app.Labels.Get, func(l protocol.WorkspaceLabel) string { return l.ID }, func(cx *core.Scope, item func() protocol.WorkspaceLabel, _ func() int) core.Node {
 						id := item().ID
 						return pick("sidebar-label-"+id, func() string { return item().Name }, phone.Swatch(func() core.Color { return theme.IdentityFill(item().Color) }), func() bool { return app.SelectedLabelID.Get() == id }, func() { app.SelectedLabelID.Set(id) })
@@ -99,5 +98,5 @@ func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], 
 
 // phoneSwitches is a card of switches, whose rows have no icon and so keep to the text's edge with their hairlines.
 func phoneSwitches(cx *core.Scope, rows ...core.Node) core.Node {
-	return core.View{Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: ui.Filled(phone.ColorsOf(cx).Surface), Children: rows}
+	return core.View{Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(phone.ColorsOf(cx).Surface), Children: rows}
 }

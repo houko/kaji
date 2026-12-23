@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -164,8 +165,8 @@ func archivedBanner(cx *core.Scope, app *state.AppState) core.Node {
 		core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			Children: []core.Node{
-				ui.Icon(lucide.Archive, 14, func() core.Color { return core.RGB(0xd97706) }),
-				ui.Text(locales.ArchivedWorkspaceBanner(cx), 12, ui.Medium, colors.Text),
+				theme.Icon(lucide.Archive, 14, func() core.Color { return core.RGB(0xd97706) }),
+				theme.Text(locales.ArchivedWorkspaceBanner(cx), 12, ui.Medium, colors.Text),
 			},
 		},
 		motion.Action{

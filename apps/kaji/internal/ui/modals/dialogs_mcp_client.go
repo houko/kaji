@@ -73,7 +73,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 			OnPress:    func() { preset.Set(p) },
 			Control: core.Show{
 				When: func() bool { return preset.Get() == p },
-				Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.Check, 15, ui.Inherited) },
+				Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Check, 15, theme.Inherited) },
 			},
 		}
 	}
@@ -105,10 +105,10 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 						core.View{
 							Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1},
 							Children: []core.Node{
-								ui.Textf(title, 12.5, ui.Medium, colors.Text),
+								theme.Textf(title, 12.5, ui.Medium, colors.Text),
 								core.Show{
 									When: func() bool { return hint != nil },
-									Then: func(cx *core.Scope) core.Node { return ui.Textf(hint, 11.5, ui.Regular, colors.Muted) },
+									Then: func(cx *core.Scope) core.Node { return theme.Textf(hint, 11.5, ui.Regular, colors.Muted) },
 								},
 							},
 						},
@@ -187,7 +187,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 							Children: []core.Node{
-								ui.Icon(lucide.Link, 14, colors.Muted),
+								theme.Icon(lucide.Link, 14, colors.Muted),
 								core.Text{
 									TestID: "mcp-client-url",
 									ContentFunc: func() string {
@@ -218,13 +218,13 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 									TestID: "mcp-client-insecure",
 									Style:  core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 8},
 									Children: []core.Node{
-										ui.Icon(lucide.TriangleAlert, 14, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-										ui.Textf(func() string { return locales.AccessMCPInsecure(cx) }, 12, ui.Regular, colors.Text),
+										theme.Icon(lucide.TriangleAlert, 14, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+										theme.Textf(func() string { return locales.AccessMCPInsecure(cx) }, 12, ui.Regular, colors.Text),
 									},
 								}
 							},
 						},
-						ui.Textf(func() string { return locales.AccessMCPTokenOnce(cx) }, 12, ui.Regular, colors.Muted),
+						theme.Textf(func() string { return locales.AccessMCPTokenOnce(cx) }, 12, ui.Regular, colors.Muted),
 					},
 				},
 				commandBlock("claude", func() string { return locales.AccessMCPClaude(cx) }, nil, func(c protocol.MCPClientCommands) string { return c.Claude }),

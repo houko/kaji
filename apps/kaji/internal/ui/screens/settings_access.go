@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -179,7 +180,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 			OnPress:    func() { preset.Set(p) },
 			Control: core.Show{
 				When: func() bool { return preset.Get() == p },
-				Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.Check, 15, ui.Inherited) },
+				Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Check, 15, theme.Inherited) },
 			},
 		}
 	}

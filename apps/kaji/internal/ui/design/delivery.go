@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -30,7 +31,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 		}
 		field := func(id string, label func(*core.Scope) string, get func(state.DesignDelivery) string, set func(*state.DesignDelivery, string)) core.Node {
 			text := func() string { return label(cx) }
-			return core.View{Style: core.Style{Gap: 3}, Children: []core.Node{ui.Textf(text, 12, ui.Medium, colors.Muted), motion.Input{TestID: "delivery-" + id, PlaceholderFunc: text, LabelFunc: text, Value: func() string { return get(rec.Get()) }, OnChange: func(v string) { update(func(r *state.DesignDelivery) { set(r, v) }) }}}}
+			return core.View{Style: core.Style{Gap: 3}, Children: []core.Node{theme.Textf(text, 12, ui.Medium, colors.Muted), motion.Input{TestID: "delivery-" + id, PlaceholderFunc: text, LabelFunc: text, Value: func() string { return get(rec.Get()) }, OnChange: func(v string) { update(func(r *state.DesignDelivery) { set(r, v) }) }}}}
 		}
 		close := func() {
 			if d.Submitted || app.SaveDelivery(rec.GetUntracked()) {
@@ -50,7 +51,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 		}
 		previous := core.NewSignal(cx, false)
 		content := []core.Node{
-			ui.Textf(func() string {
+			theme.Textf(func() string {
 				desc := d.Source + " · " + d.Digest[:12]
 				if d.Parent != "" {
 					desc += " · " + locales.DeliveryOriginal(cx) + " " + d.Parent
@@ -75,14 +76,14 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 			sort.Strings(history)
 			content = append(content, motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.DeliveryHistory(cx) }, OnPress: func() { previous.Set(!previous.GetUntracked()) }},
 				core.Show{When: previous.Get, Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return strings.Join(history, "\n\n") }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return strings.Join(history, "\n\n") }, 12, ui.Regular, colors.Muted)
 				}})
 		}
 		if !d.Submitted {
 			content = append(content, field("task", locales.DeliveryTask, func(r state.DesignDelivery) string { return r.Task }, func(r *state.DesignDelivery, v string) { r.Task = v }),
 				field("stop", locales.DeliveryStop, func(r state.DesignDelivery) string { return r.Stop }, func(r *state.DesignDelivery, v string) { r.Stop = v }))
 		} else {
-			content = append(content, ui.Textf(func() string { return d.Task + " · " + d.Stop }, 14, ui.Medium, colors.Text))
+			content = append(content, theme.Textf(func() string { return d.Task + " · " + d.Stop }, 14, ui.Medium, colors.Text))
 		}
 		tabs := []core.Node{}
 		for _, key := range states {
@@ -156,7 +157,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 					}})
 				}
 			} else {
-				fields = append(fields, ui.Textf(func() string { c := check(); return fmt.Sprintf("%s → %s\n%s", c.Change, c.Target, c.Step) }, 14, ui.Regular, colors.Text),
+				fields = append(fields, theme.Textf(func() string { c := check(); return fmt.Sprintf("%s → %s\n%s", c.Change, c.Target, c.Step) }, 14, ui.Regular, colors.Text),
 					checkField("evidence", locales.DeliveryEvidence, func(c *state.DesignCheck) *string { return &c.Evidence }))
 				var actions []core.Node
 				for _, outcome := range []string{"pass", "fail", ""} {
@@ -169,7 +170,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 			return core.View{Style: core.Style{Gap: 8}, Children: fields}
 		}))
 		return core.View{TestID: "design-confirm", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Padding: core.All(14), Gap: 10}, Children: []core.Node{
-			ui.Textf(func() string {
+			theme.Textf(func() string {
 				if d.Submitted {
 					return locales.DeliveryReview(cx)
 				}

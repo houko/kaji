@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -82,7 +83,7 @@ func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 // TabHeader is the header of a tab's root page: its title, the computer it shows, the page's own actions and the user's portrait, which opens Settings. The title stays whole: a long name of a computer is cut first, and very large text gets smaller. The bar that says the computer is offline stands under it.
 func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions ...core.Node) core.Node {
 	kids := []core.Node{
-		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: ui.Colored(ColorsOf(cx).Text)},
+		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(ColorsOf(cx).Text)},
 		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, Children: []core.Node{HostScope(cx, app)}},
 	}
 	kids = append(append(kids, actions...), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { app.Shell.OpenSettings() },
@@ -120,7 +121,7 @@ func HostScope(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return core.Style{Background: colors.Faint()}
 			}},
-			Label(name, TypeScope.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(96)}), colors.Muted, 1), ui.Icon(lucide.ChevronDown, 15, colors.Muted),
+			Label(name, TypeScope.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(96)}), colors.Muted, 1), theme.Icon(lucide.ChevronDown, 15, colors.Muted),
 		}}
 }
 
@@ -162,21 +163,21 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 			h.Back()
 		}
 	}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx), Children: []core.Node{
-		ui.Icon(lucide.ChevronLeft, 27, colors.Text),
+		theme.Icon(lucide.ChevronLeft, 27, colors.Text),
 		core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
-			return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.WaitingFill), Children: []core.Node{
-				core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: ui.Colored(func() core.Color { return core.RGB(0x1A0C04) })},
+			return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.WaitingFill), Children: []core.Node{
+				core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: theme.Colored(func() core.Color { return core.RGB(0x1A0C04) })},
 			}}
 		}},
 	}}
 	one := core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 	// marked puts the chevron of the target after the line it belongs to.
 	marked := func(line core.Node, icon Icon) core.Node {
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{line, ui.Icon(icon, 15, colors.Faint)}}
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{line, theme.Icon(icon, 15, colors.Faint)}}
 	}
 	var lines []core.Node
 	if h.Title != nil {
-		title := core.Node(core.Text{Role: core.RoleHeader, ContentFunc: h.Title, MaxLines: 1, Style: TypeNavTitle.Merge(one), StyleFunc: ui.Colored(colors.Text)})
+		title := core.Node(core.Text{Role: core.RoleHeader, ContentFunc: h.Title, MaxLines: 1, Style: TypeNavTitle.Merge(one), StyleFunc: theme.Colored(colors.Text)})
 		if h.OnTitle != nil && !h.Scoped {
 			title = marked(title, lucide.ChevronRight)
 		}
@@ -235,8 +236,8 @@ func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ColorsOf(cx)
 	return core.Show{When: func() bool { return !Online(app) }, Then: func(cx *core.Scope) core.Node {
 		now := usageview.MinuteClock(cx)
-		return core.View{TestID: "phone-offline", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(52), Margin: core.Edges{Left: DeckInset, Right: DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(Rounded(RadiusCard)), StyleFunc: ui.Filled(colors.Surface2), Children: []core.Node{
-			ui.Icon(lucide.WifiOff, 19, colors.Muted),
+		return core.View{TestID: "phone-offline", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(52), Margin: core.Edges{Left: DeckInset, Right: DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{
+			theme.Icon(lucide.WifiOff, 19, colors.Muted),
 			Label(func() string {
 				switch lost := app.LostAt.Get(); {
 				case app.ConnStatus.Get() == "connecting":

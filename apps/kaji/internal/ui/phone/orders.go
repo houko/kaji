@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // OrderRow is a Row for work rather than people: its title, a sentence somebody wrote, takes up to two lines.
@@ -46,7 +47,7 @@ func (r OrderRow) Render(cx *core.Scope) core.Node {
 	kids := []core.Node{base.Button{TestID: r.TestID, LabelFunc: label, Selected: r.Selected, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 10, Left: Inset, Right: Inset, Bottom: 11}},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
 			r.Avatar,
@@ -102,7 +103,7 @@ func (a OrderAction) Render(cx *core.Scope) core.Node {
 	}
 	var kids []core.Node
 	if a.Icon != nil {
-		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{ui.IconOf(a.Icon, 21, tone(colors.Muted))}})
+		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(a.Icon, 21, tone(colors.Muted))}})
 	}
 	text := TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})
 	if a.Value != nil {
@@ -115,7 +116,7 @@ func (a OrderAction) Render(cx *core.Scope) core.Node {
 		kids = append(kids, Label(a.Value, TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), TextAlign: core.TextAlignEnd}), colors.Faint, 1))
 	}
 	if a.Checked != nil {
-		kids = append(kids, core.Show{When: a.Checked, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, colors.AccentText) }})
+		kids = append(kids, core.Show{When: a.Checked, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }})
 	}
 	if a.Push {
 		kids = append(kids, Push(cx))
@@ -128,7 +129,7 @@ func (a OrderAction) Render(cx *core.Scope) core.Node {
 	}, Selected: a.Checked, Disabled: a.Disabled, OnPress: func(core.PressEvent) { a.OnPress() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(8, Inset)},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: kids}
 }
@@ -140,7 +141,7 @@ func OrderBleed(children ...core.Node) core.Node {
 
 // OrderRule is a hairline across the page, between the parts of one.
 func OrderRule(cx *core.Scope) core.Node {
-	return core.View{Style: core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(ColorsOf(cx).Line)}
+	return core.View{Style: core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(ColorsOf(cx).Line)}
 }
 
 // OrderField is a Field under its name, which a placeholder shows only until the field has a value, and over a hint too long for one.
@@ -192,7 +193,7 @@ func (s OrderSwitch) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
 	var kids []core.Node
 	if s.Icon != nil {
-		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{ui.IconOf(s.Icon, 21, colors.Muted)}})
+		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(s.Icon, 21, colors.Muted)}})
 	}
 	text := []core.Node{Label(s.Text, TypeLabel, colors.Text, 2)}
 	if s.Note != nil {
@@ -227,7 +228,7 @@ func OrderFact(cx *core.Scope, id string, label, value func() string) core.Node 
 func OrderPress(cx *core.Scope, id string, label func() string, style core.Style, press func(), children ...core.Node) core.Node {
 	colors := ColorsOf(cx)
 	return base.Button{TestID: id, LabelFunc: label, OnPress: func(core.PressEvent) { press() }, Style: style, StyleFunc: func() core.Style {
-		return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(cx, -2)}
+		return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
 	}, Children: children}
 }
 
@@ -241,7 +242,7 @@ type MenuRow struct {
 func (m MenuRow) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
 	return core.View{TestID: m.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(8, Inset), FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{ui.IconOf(m.Icon, 21, colors.Muted)}},
+		core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(m.Icon, 21, colors.Muted)}},
 		Label(m.Text, TypeLabel.Merge(core.Style{FlexShrink: core.NoShrink, MaxWidth: core.Pct(60)}), colors.Text, 1),
 		Label(m.Value, TypeBody.Merge(Grow).Merge(core.Style{TextAlign: core.TextAlignEnd}), colors.Faint, 1),
 		Push(cx),

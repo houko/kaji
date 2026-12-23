@@ -7,5 +7,5 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
-func googleEntry(func()) []core.Node                                { return nil }
+func googleEntry(func()) []core.Node                                 { return nil }
 func googleWorkspace(*core.Scope, *state.AppState, func()) core.Node { return core.View{} }

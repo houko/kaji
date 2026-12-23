@@ -40,7 +40,7 @@ func mirrorBar(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 	return noticeRow("workspace-mirror-bar",
-		ui.Icon(func() *core.SVG {
+		theme.Icon(func() *core.SVG {
 			if paused() {
 				return lucide.CirclePause()
 			}

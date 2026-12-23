@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -17,7 +18,7 @@ func agentMoveCardRow(cx *core.Scope, testID string, icon func() *core.SVG, acce
 		TestID: testID,
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8},
 		Children: append([]core.Node{
-			ui.Icon(icon, 16, accent),
+			theme.Icon(icon, 16, accent),
 			core.Text{
 				TestID:      testID + "-text",
 				ContentFunc: text,

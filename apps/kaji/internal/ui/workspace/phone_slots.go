@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -121,7 +122,7 @@ func (s stopCard) Render(cx *core.Scope) core.Node {
 		tint = colors.Waiting
 	}
 	kids := []core.Node{core.View{Style: core.Style{Direction: core.Row, Gap: 10}, Children: []core.Node{
-		core.View{Style: core.Style{Height: core.Pt(22), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(s.Icon, 19, tint)}},
+		core.View{Style: core.Style{Height: core.Pt(22), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{theme.Icon(s.Icon, 19, tint)}},
 		phone.Label(s.Title, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}).Merge(phone.Grow), colors.Text, 0),
 	}}}
 	if s.Text != nil {
@@ -137,7 +138,7 @@ func (s stopCard) Render(cx *core.Scope) core.Node {
 		}
 		kids = append(kids, phone.Halves(cx, row...))
 	}
-	return core.View{TestID: s.TestID, Style: core.Style{Padding: core.All(14), Gap: 12}.Merge(phone.Rounded(phone.RadiusDeck)), StyleFunc: ui.Filled(colors.Surface), Children: kids}
+	return core.View{TestID: s.TestID, Style: core.Style{Padding: core.All(14), Gap: 12}.Merge(phone.Rounded(phone.RadiusDeck)), StyleFunc: theme.Filled(colors.Surface), Children: kids}
 }
 
 // phoneTurnLimit is a turn a limit stopped: go on once, or with a higher limit.

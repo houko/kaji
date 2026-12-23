@@ -111,7 +111,7 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 		Style: core.Style{Gap: 16},
 		Children: []core.Node{
 			core.Show{When: func() bool { return !compact.Get() }, Then: func(cx *core.Scope) core.Node {
-				return ui.Textf(func() string { return locales.UsageSubtitle(cx) }, 12.5, ui.Regular, colors.Muted)
+				return theme.Textf(func() string { return locales.UsageSubtitle(cx) }, 12.5, ui.Regular, colors.Muted)
 			}},
 			// Summary strip
 			core.View{
@@ -181,8 +181,8 @@ func usageStatCard(cx *core.Scope, colors ui.Colors, label, value func() string)
 			return core.Style{MinWidth: core.Pt(160), Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Background: colors.Surface(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
-			ui.Textf(label, 11.5, ui.Regular, colors.Muted),
-			ui.Textf(value, 18, ui.Semibold, colors.Text),
+			theme.Textf(label, 11.5, ui.Regular, colors.Muted),
+			theme.Textf(value, 18, ui.Semibold, colors.Text),
 		},
 	}
 }
@@ -230,7 +230,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 								StyleFunc: func() core.Style { return core.Style{Background: statusColor()} },
 							},
 							theme.ProviderMark{Provider: u.Provider, Extends: app.ProviderExtends(u.Provider), Size: 16},
-							ui.Textf(func() string { return item().Label }, 14, ui.Semibold, colors.Text),
+							theme.Textf(func() string { return item().Label }, 14, ui.Semibold, colors.Text),
 							core.Show{
 								When: func() bool { return item().Plan != "" },
 								Then: func(cx *core.Scope) core.Node {
@@ -245,7 +245,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 							core.Show{
 								When: func() bool { return item().CostUSD > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Textf(func() string { return fmt.Sprintf("$%.4f", item().CostUSD) }, 12.5, ui.Medium, colors.Text)
+									return theme.Textf(func() string { return fmt.Sprintf("$%.4f", item().CostUSD) }, 12.5, ui.Medium, colors.Text)
 								},
 							},
 							core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
@@ -270,13 +270,13 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
-									ui.Textf(func() string {
+									theme.Textf(func() string {
 										if item().ResetAt != "" {
 											return item().ResetAt
 										}
 										return locales.UsageTitle(cx)
 									}, 12, ui.Regular, colors.Muted),
-									ui.Textf(func() string { return fmt.Sprintf("%.1f%%", item().UsedPercent) }, 12, ui.Medium, colors.Text),
+									theme.Textf(func() string { return fmt.Sprintf("%.1f%%", item().UsedPercent) }, 12, ui.Medium, colors.Text),
 								},
 							},
 							ui.Progress{
@@ -302,7 +302,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 											return core.Style{Padding: core.Symmetric(4, 8), CornerRadius: 6, BorderWidth: 1, Background: colors.Inset(), BorderColor: colors.Line()}
 										},
 										Children: []core.Node{
-											ui.Textf(func() string { return usageview.FormatMetricValue(mFn()) }, 11.5, ui.Regular, colors.Text),
+											theme.Textf(func() string { return usageview.FormatMetricValue(mFn()) }, 11.5, ui.Regular, colors.Text),
 										},
 									}
 								}),
@@ -313,7 +313,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 			core.Show{
 				When: func() bool { return item().Error != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return usageview.ErrorText(cx, item()) }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return usageview.ErrorText(cx, item()) }, 12, ui.Regular, colors.Muted)
 				},
 			},
 		},

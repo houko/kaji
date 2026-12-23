@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -85,7 +86,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 																OnPress: func(core.PressEvent) { app.SwitchOpenFile(item().Path) },
 																Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
 																Children: []core.Node{
-																	ui.Icon(lucide.FileCode, 12.5, colors.Muted),
+																	theme.Icon(lucide.FileCode, 12.5, colors.Muted),
 																	core.Text{
 																		ContentFunc: func() string {
 																			t := item()
@@ -133,8 +134,8 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 											return core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 												Children: []core.Node{
-													ui.Icon(lucide.FileCode, 14, colors.Muted),
-													ui.Textf(func() string { return locales.PaneEditor(cx) }, 12.5, ui.Medium, colors.Muted),
+													theme.Icon(lucide.FileCode, 14, colors.Muted),
+													theme.Textf(func() string { return locales.PaneEditor(cx) }, 12.5, ui.Medium, colors.Muted),
 												},
 											}
 										},
@@ -231,7 +232,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 						},
 						Children: []core.Node{
-							ui.Icon(lucide.Search, 13, colors.Muted),
+							theme.Icon(lucide.Search, 13, colors.Muted),
 							motion.Input{
 								TestID:          "editor-find-input",
 								Value:           app.PaneFindQuery.Get,
@@ -248,7 +249,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 								LabelFunc:       func() string { return locales.EditorReplacePlaceholder(cx) },
 								Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
 							},
-							ui.Textf(matchSummary, 11.5, ui.Medium, colors.Muted),
+							theme.Textf(matchSummary, 11.5, ui.Medium, colors.Muted),
 							motion.Action{
 								TestID:   "editor-replace-one",
 								TextFunc: func() string { return locales.EditorReplace(cx) },
@@ -288,7 +289,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8},
 								Children: []core.Node{
 									motion.Button{TestID: "editor-book", LabelFunc: func() string { return locales.PaneFiles(cx) }, OnPress: func(core.PressEvent) { app.ExplorerTab.Set("files"); app.ExplorerOpen.Set(true) }, Children: []core.Node{motion.Dial(cx, "pane-editor")}},
-									ui.Textf(func() string { return locales.EditorNoFile(cx) }, 14, ui.Regular, colors.Text),
+									theme.Textf(func() string { return locales.EditorNoFile(cx) }, 14, ui.Regular, colors.Text),
 									motion.Action{TestID: "editor-open-files", Icon: lucide.FolderOpen, TextFunc: func() string { return locales.PaneFiles(cx) }, OnPress: func() { app.ExplorerTab.Set("files"); app.ExplorerOpen.Set(true) }},
 								},
 							}

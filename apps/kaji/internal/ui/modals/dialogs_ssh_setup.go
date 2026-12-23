@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
@@ -48,7 +49,7 @@ func sshAliasPicker(cx *core.Scope, app *state.AppState, target, sshPort *core.S
 										Value:    h.Alias,
 										Label:    h.Alias,
 										TestID:   "add-host-ssh-alias-" + h.Alias,
-										Trailing: ui.Text(configHostDetail(h), 11.5, ui.Regular, colors.Muted),
+										Trailing: theme.Text(configHostDetail(h), 11.5, ui.Regular, colors.Muted),
 									})
 								}
 								return opts
@@ -151,7 +152,7 @@ func sshSetupPanel(cx *core.Scope, app *state.AppState, start func()) core.Node 
 						Disabled: running,
 						OnPress:  start,
 					},
-					ui.Spacer{},
+					core.Spacer(),
 					motion.Switch{
 						TestID:    "ssh-setup-service",
 						Checked:   st.AsService.Get,
@@ -160,7 +161,7 @@ func sshSetupPanel(cx *core.Scope, app *state.AppState, start func()) core.Node 
 						Size:      ui.SizeSmall,
 						LabelFunc: func() string { return locales.HostSetupAsService(cx) },
 					},
-					ui.Textf(func() string { return locales.HostSetupAsService(cx) }, 12.5, ui.Regular, colors.Muted),
+					theme.Textf(func() string { return locales.HostSetupAsService(cx) }, 12.5, ui.Regular, colors.Muted),
 				},
 			},
 			core.Show{
@@ -210,7 +211,7 @@ func sshSetupPanel(cx *core.Scope, app *state.AppState, start func()) core.Node 
 										Style:  core.Style{Gap: 2},
 										Children: []core.Node{
 											func() core.Node {
-												t := ui.Textf(func() string { return sshSetupErrorText(cx, st.Run.Get()) }, 12.5, ui.Medium, colors.Danger)
+												t := theme.Textf(func() string { return sshSetupErrorText(cx, st.Run.Get()) }, 12.5, ui.Medium, colors.Danger)
 												t.TestID = "ssh-setup-error-summary"
 												return t
 											}(),
@@ -263,7 +264,7 @@ func sshSetupDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(380)},
 				Children: []core.Node{
-					ui.Textf(func() string { return host().SSHTarget }, 12.5, ui.Regular, ui.ColorsOf(cx).Muted),
+					theme.Textf(func() string { return host().SSHTarget }, 12.5, ui.Regular, ui.ColorsOf(cx).Muted),
 					sshSetupPanel(cx, app, func() { app.SetupSSHHostByID(st.HostID.GetUntracked()) }),
 				},
 			},

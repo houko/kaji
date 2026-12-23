@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -157,7 +158,7 @@ func (r RequestCard) Render(cx *core.Scope) core.Node {
 	if r.Place == InThread {
 		pad = core.Edges{Top: 13, Left: 14, Right: 14, Bottom: 14}
 	}
-	return core.View{TestID: r.TestID + "-card", Role: core.RoleGroup, LabelFunc: func() string { return RequestKind(cx, r.Request) }, Style: core.Style{Padding: pad, Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: ui.Filled(c.colors.Surface), Children: append([]core.Node{c.head()}, body...)}
+	return core.View{TestID: r.TestID + "-card", Role: core.RoleGroup, LabelFunc: func() string { return RequestKind(cx, r.Request) }, Style: core.Style{Padding: pad, Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: theme.Filled(c.colors.Surface), Children: append([]core.Node{c.head()}, body...)}
 }
 
 // guard has the card ignore taps for a moment, as what is under the finger has just changed.
@@ -196,7 +197,7 @@ func (c *requestCard) answers(answers core.Node) core.Node {
 	}).Get
 	return core.Show{When: func() bool { return given() != "" }, Then: func(*core.Scope) core.Node {
 		return core.View{TestID: c.TestID + "-outcome", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(buttonHeight)}, Children: []core.Node{
-			ui.Icon(lucide.Check, 19, c.colors.Up), Label(given, TypeLabel, c.colors.Muted, 1),
+			theme.Icon(lucide.Check, 19, c.colors.Up), Label(given, TypeLabel, c.colors.Muted, 1),
 		}}
 	}, Else: func(*core.Scope) core.Node { return answers }}
 }
@@ -234,7 +235,7 @@ func (c *requestCard) head() core.Node {
 		if c.Request.Kind == state.ControlAccept {
 			title = func() string { return c.Request.Mission.Title }
 		}
-		kids := []core.Node{ui.IconOf(requestIcon(c.Request.Kind), 19, colors.Waiting), Label(title, TypeLabel.Merge(fill).Merge(core.Style{FontWeight: ui.Semibold}), colors.Text, 2)}
+		kids := []core.Node{theme.IconOf(requestIcon(c.Request.Kind), 19, colors.Waiting), Label(title, TypeLabel.Merge(fill).Merge(core.Style{FontWeight: ui.Semibold}), colors.Text, 2)}
 		if !c.Request.Since.IsZero() {
 			kids = append(kids, Label(func() string { return c.Request.Since.Local().Format("15:04") }, TypeMeta, colors.Faint, 1))
 		}
@@ -272,7 +273,7 @@ func (c *requestCard) head() core.Node {
 
 // box holds a command, a plan or a list of choices.
 func (c *requestCard) box(children ...core.Node) core.Node {
-	return core.View{TestID: c.TestID + "-text", Style: core.Style{Overflow: core.Hidden}.Merge(Rounded(RadiusBox)), StyleFunc: ui.Filled(c.colors.CommandFill), Children: children}
+	return core.View{TestID: c.TestID + "-text", Style: core.Style{Overflow: core.Hidden}.Merge(Rounded(RadiusBox)), StyleFunc: theme.Filled(c.colors.CommandFill), Children: children}
 }
 
 // permission asks to allow a command or another use of a tool. Allow shows only while every line does: a longer command opens first, here or in its conversation.
@@ -522,7 +523,7 @@ func (c *requestCard) choice(id string, o protocol.AgentQuestionOption, on func(
 	return base.Button{TestID: id, LabelFunc: func() string { return o.Label }, Selected: on, Disabled: c.off, OnPress: func(core.PressEvent) { press() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(buttonHeight), Padding: core.Symmetric(8, 12)}, StyleFunc: Pressed(c.cx), Children: []core.Node{
 			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 1}, Children: text},
-			core.Show{When: on, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, colors.AccentText) }},
+			core.Show{When: on, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }},
 		}}
 }
 
@@ -577,9 +578,9 @@ func (f FailedCard) Render(cx *core.Scope) core.Node {
 	if f.Other != nil {
 		kids = append([]core.Node{Equal(cx, *f.Other)}, kids...)
 	}
-	return core.View{TestID: f.TestID, Style: core.Style{Padding: core.All(14), Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{
+	return core.View{TestID: f.TestID, Style: core.Style{Padding: core.All(14), Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
-			ui.Icon(lucide.CircleX, 19, colors.Danger), Label(func() string { return locales.PhoneAsksFailed(cx) }, TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), colors.Text, 1),
+			theme.Icon(lucide.CircleX, 19, colors.Danger), Label(func() string { return locales.PhoneAsksFailed(cx) }, TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), colors.Text, 1),
 		}},
 		// The reason wraps in full: what to do about it is often in its last words.
 		Label(f.Reason, TypeBody, colors.Danger, 0),

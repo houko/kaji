@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -30,8 +31,8 @@ func outboxDrawer(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							ui.Icon(lucide.CloudOff, 13, colors.Muted),
-							ui.Textf(func() string { return locales.OutboxWaiting(cx) }, 12, ui.Medium, colors.Muted),
+							theme.Icon(lucide.CloudOff, 13, colors.Muted),
+							theme.Textf(func() string { return locales.OutboxWaiting(cx) }, 12, ui.Medium, colors.Muted),
 						},
 					},
 					core.Each(app.Outbox.ForComposer, func(e state.OutboxEntry) string { return e.ID },
@@ -40,7 +41,7 @@ func outboxDrawer(cx *core.Scope, app *state.AppState) core.Node {
 								TestID: "outbox-entry",
 								Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{
-									ui.Icon(lucide.Clock, 12, colors.Faint),
+									theme.Icon(lucide.Clock, 12, colors.Faint),
 									core.Text{
 										ContentFunc: func() string { return item().Summary() },
 										MaxLines:    1,
@@ -53,8 +54,8 @@ func outboxDrawer(cx *core.Scope, app *state.AppState) core.Node {
 											return core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3, FlexShrink: core.NoShrink},
 												Children: []core.Node{
-													ui.Icon(lucide.Paperclip, 12, colors.Muted),
-													ui.Textf(func() string { return locales.OutboxAttachmentCount(cx, len(item().Files)+len(item().Attachments)) }, 11.5, ui.Regular, colors.Muted),
+													theme.Icon(lucide.Paperclip, 12, colors.Muted),
+													theme.Textf(func() string { return locales.OutboxAttachmentCount(cx, len(item().Files)+len(item().Attachments)) }, 11.5, ui.Regular, colors.Muted),
 												},
 											}
 										},

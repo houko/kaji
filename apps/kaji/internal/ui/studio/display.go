@@ -9,7 +9,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"

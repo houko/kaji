@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -259,10 +260,10 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 					LabelFunc: func() string { return locales.StudioControlRoom(cx) },
 					OnPress:   func(core.PressEvent) { openControlRoom() },
 					Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(30), Padding: core.Symmetric(0, 10), CornerRadius: 12, Background: core.RGBA(0x77e6cc, .16), BorderWidth: 1, BorderColor: core.RGBA(0x77e6cc, .42)},
-					Children:  []core.Node{ui.Icon(lucide.Radio, 14, func() core.Color { return core.RGB(0x77e6cc) }), ui.Textf(func() string { return locales.StudioControlRoom(cx) }, 12, ui.Semibold, func() core.Color { return core.RGB(0xffffff) })},
+					Children:  []core.Node{theme.Icon(lucide.Radio, 14, func() core.Color { return core.RGB(0x77e6cc) }), theme.Textf(func() string { return locales.StudioControlRoom(cx) }, 12, ui.Semibold, func() core.Color { return core.RGB(0xffffff) })},
 				}
 			}},
-			ui.Textf(func() string {
+			theme.Textf(func() string {
 				if connection() != "connected" {
 					return locales.DaemonNotConnected(cx)
 				}
@@ -272,7 +273,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				return "●  " + locales.StudioLiveSync(cx)
 			}, 13, ui.Medium, status),
 			core.Show{When: func() bool { return cx.Env().Window().Width > 980 }, Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "studio-live-fps", Children: []core.Node{ui.Textf(func() string {
+				return core.View{TestID: "studio-live-fps", Children: []core.Node{theme.Textf(func() string {
 					if n := rates.Get()[29]; n > 0 {
 						return fmt.Sprintf("%d FPS", n)
 					}
@@ -281,7 +282,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 			}},
 			core.View{Style: core.Style{FlexGrow: 1}},
 			core.Show{When: func() bool { return cx.Env().Window().Width > 660 }, Then: func(cx *core.Scope) core.Node {
-				return ui.Textf(func() string { return clock.Get().Format("2006.01.02    15:04:05") }, 16, ui.Semibold, ink)
+				return theme.Textf(func() string { return clock.Get().Format("2006.01.02    15:04:05") }, 16, ui.Semibold, ink)
 			}},
 		}},
 		wallTabs(cx, mode, page, rows, ink, assign, func() bool { return len(data.Get().all) > 0 || mode.Get() == 4 }),
@@ -663,7 +664,7 @@ func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wa
 				return core.Style{Background: core.RGB(0x104579), Borders: core.Edges{Bottom: 2}, BorderColors: core.EdgeColors{Bottom: core.RGB(wallCyan)}}
 			}
 			return core.Style{}
-		}, Children: []core.Node{ui.Textf(func() string { return name(cx) }, 14, ui.Semibold, ink)}}
+		}, Children: []core.Node{theme.Textf(func() string { return name(cx) }, 14, ui.Semibold, ink)}}
 		if i == 4 {
 			tabs = append(tabs, core.Show{When: showFloors, Then: func(cx *core.Scope) core.Node { return button }})
 		} else {
@@ -673,14 +674,14 @@ func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wa
 	tabs = append(tabs, core.View{Style: core.Style{FlexGrow: 1}}, core.Show{When: func() bool { return len(rows.Get()) > 8 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
 			motion.IconButton{TestID: "studio-wall-prev", Icon: lucide.ArrowLeft, LabelFunc: func() string { return locales.StudioWallPrev(cx) }, OnPress: func() { page.Set(max(0, min(page.Get(), (len(rows.Get())-1)/8)-1)) }},
-			ui.Textf(func() string {
+			theme.Textf(func() string {
 				count := (len(rows.Get()) + 7) / 8
 				return fmt.Sprintf("%d / %d", min(page.Get()+1, count), count)
 			}, 13, ui.Medium, ink),
 			motion.IconButton{TestID: "studio-wall-next", Icon: lucide.ArrowRight, LabelFunc: func() string { return locales.StudioWallNext(cx) }, OnPress: func() { page.Set(min(page.Get()+1, (len(rows.Get())-1)/8)) }},
 		}}
 	}})
-	tabs = append(tabs, motion.Button{TestID: "studio-wall-assign", LabelFunc: func() string { return locales.StudioNewTask(cx) }, OnPress: func(core.PressEvent) { assign() }, Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), CornerRadius: 4, Background: core.RGB(wallCyan)}, Children: []core.Node{ui.Icon(lucide.Plus, 15, func() core.Color { return core.RGB(0x11243c) }), ui.Textf(func() string { return locales.StudioNewTask(cx) }, 14, ui.Semibold, func() core.Color { return core.RGB(0x11243c) })}})
+	tabs = append(tabs, motion.Button{TestID: "studio-wall-assign", LabelFunc: func() string { return locales.StudioNewTask(cx) }, OnPress: func(core.PressEvent) { assign() }, Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), CornerRadius: 4, Background: core.RGB(wallCyan)}, Children: []core.Node{theme.Icon(lucide.Plus, 15, func() core.Color { return core.RGB(0x11243c) }), theme.Textf(func() string { return locales.StudioNewTask(cx) }, 14, ui.Semibold, func() core.Color { return core.RGB(0x11243c) })}})
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(10, 20), AlignItems: core.AlignCenter}, Children: tabs}
 }
 

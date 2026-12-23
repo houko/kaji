@@ -110,7 +110,9 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 				all := app.Providers.GetUntracked()
 				// A default this computer does not offer is no choice of the list.
 				if !slices.ContainsFunc(all, func(p protocol.ProviderSnapshotEntry) bool { return p.Enabled && p.Provider == defProv }) {
-					if i := slices.IndexFunc(all, func(p protocol.ProviderSnapshotEntry) bool { return p.Enabled && p.Status == protocol.ProviderStatusReady }); i >= 0 {
+					if i := slices.IndexFunc(all, func(p protocol.ProviderSnapshotEntry) bool {
+						return p.Enabled && p.Status == protocol.ProviderStatusReady
+					}); i >= 0 {
 						defProv = all[i].Provider
 					}
 				}
@@ -338,7 +340,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																							return name
 																						},
 																						Style:     core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
-																						StyleFunc: ui.Colored(colors.Text),
+																						StyleFunc: theme.Colored(colors.Text),
 																					},
 																					core.Text{
 																						ContentFunc: func() string {
@@ -346,7 +348,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																							return line
 																						},
 																						Style:     core.Style{FontSize: 12},
-																						StyleFunc: ui.Colored(colors.Muted),
+																						StyleFunc: theme.Colored(colors.Muted),
 																					},
 																				},
 																			},
@@ -371,7 +373,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																			return detail
 																		},
 																		Style:     core.Style{FontSize: 11.5},
-																		StyleFunc: ui.Colored(colors.Faint),
+																		StyleFunc: theme.Colored(colors.Faint),
 																	},
 																},
 															}
@@ -393,7 +395,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 								return core.Text{
 									ContentFunc: fn,
 									Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-									StyleFunc:   ui.Colored(colors.Muted),
+									StyleFunc:   theme.Colored(colors.Muted),
 								}
 							}
 							return core.View{
@@ -489,7 +491,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.Text{
 												ContentFunc: func() string { return locales.BotsFieldFolder(cx) },
 												Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-												StyleFunc:   ui.Colored(colors.Muted),
+												StyleFunc:   theme.Colored(colors.Muted),
 											},
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -555,7 +557,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																locales.BotsImportRedactedLines(cx), p.RedactedLines)
 														},
 														Style:     core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
-														StyleFunc: ui.Colored(colors.Text),
+														StyleFunc: theme.Colored(colors.Text),
 													},
 													core.View{
 														Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
@@ -676,7 +678,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.Text{
 								ContentFunc: func() string { return locales.BotsFieldName(cx) },
 								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-								StyleFunc:   ui.Colored(colors.Muted),
+								StyleFunc:   theme.Colored(colors.Muted),
 							},
 							motion.Input{
 								TestID:          "new-bot-group-name",
@@ -693,7 +695,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.Text{
 								ContentFunc: func() string { return locales.BotsFieldPurpose(cx) },
 								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-								StyleFunc:   ui.Colored(colors.Muted),
+								StyleFunc:   theme.Colored(colors.Muted),
 							},
 							motion.Input{
 								TestID:          "new-bot-group-desc",
@@ -713,7 +715,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.Text{
 										ContentFunc: func() string { return locales.BotsGroupRoutingLabel(cx) },
 										Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-										StyleFunc:   ui.Colored(colors.Muted),
+										StyleFunc:   theme.Colored(colors.Muted),
 									},
 									motion.Select[string]{
 										TestID:      "new-bot-group-routing",
@@ -732,7 +734,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.Text{
 												ContentFunc: func() string { return locales.BotsGroupLeadLabel(cx) },
 												Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-												StyleFunc:   ui.Colored(colors.Muted),
+												StyleFunc:   theme.Colored(colors.Muted),
 											},
 											motion.Select[string]{
 												TestID:      "new-bot-group-lead",
@@ -749,7 +751,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Text{
 						ContentFunc: func() string { return locales.BotsGroupMembers(cx) },
 						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold},
-						StyleFunc:   ui.Colored(colors.Muted),
+						StyleFunc:   theme.Colored(colors.Muted),
 					},
 					core.Show{
 						When: func() bool { return len(app.Bots.Bots.Get()) == 0 },
@@ -757,7 +759,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Text{
 								ContentFunc: func() string { return locales.BotsNoBotsYet(cx) },
 								Style:       core.Style{FontSize: 12.5},
-								StyleFunc:   ui.Colored(colors.Muted),
+								StyleFunc:   theme.Colored(colors.Muted),
 							}
 						},
 						Else: func(cx *core.Scope) core.Node {
@@ -790,7 +792,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 																		Children: []core.Node{
 																			core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}},
-																			core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Faint)},
+																			core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Faint)},
 																		},
 																	},
 																	core.Show{
@@ -800,7 +802,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 																				ContentFunc: func() string { return item().Purpose },
 																				MaxLines:    1,
 																				Style:       core.Style{FontSize: 11.5},
-																				StyleFunc:   ui.Colored(colors.Faint),
+																				StyleFunc:   theme.Colored(colors.Faint),
 																			}
 																		},
 																	},

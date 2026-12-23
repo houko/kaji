@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -139,10 +140,10 @@ func (j *journey) nextGuide(cx *core.Scope, id string) core.Node {
 		}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexShrink: core.NoShrink, Background: veil, BorderWidth: 1, BorderColor: core.RGB(0x9b885e), CornerRadius: 16, Padding: core.Symmetric(7, 12)}, Children: []core.Node{
 			motion.Trim(), motion.Portrait(d.guide, 46),
 			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
-				ui.Text(d.guide+"    ◆    "+d.title(cx), 12, ui.Medium, amber),
+				theme.Text(d.guide+"    ◆    "+d.title(cx), 12, ui.Medium, amber),
 				core.Text{Content: objective, MaxLines: 2, Style: core.Style{Color: ivory(), FontSize: 14, FontWeight: core.FontWeightSemibold}},
 			}},
-			ui.Icon(lucide.ChevronRight, 18, mint),
+			theme.Icon(lucide.ChevronRight, 18, mint),
 		}}
 	})
 }
@@ -175,9 +176,9 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 		Children: []core.Node{core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.All(14), Gap: 10}, Children: []core.Node{
 			motion.Sky(mint), motion.Trim(),
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
-				ui.Icon(lucide.Backpack, 24, amber),
+				theme.Icon(lucide.Backpack, 24, amber),
 				core.Text{ContentFunc: func() string { return locales.CampusEquip(cx) }, MaxLines: 1, Style: core.Style{FontSize: 19, Color: amber(), FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)}},
-				motion.Miniature("star", 24, 24), ui.Textf(func() string { return fmt.Sprintf("%d / 3", len(e.slots.Get())) }, 14, ui.Medium, mint),
+				motion.Miniature("star", 24, 24), theme.Textf(func() string { return fmt.Sprintf("%d / 3", len(e.slots.Get())) }, 14, ui.Medium, mint),
 				orb("gear-close", lucide.X, func() string { return locales.ActionClose(cx) }, 36, false, closeMenu),
 			}},
 			core.View{Style: core.Style{Direction: core.Row, Gap: 5, FlexShrink: core.NoShrink}, Children: tabs},
@@ -215,7 +216,7 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 							},
 								Selected: equipped, Disabled: func() bool { return !equipped() && (len(e.slots.Get()) >= 3 || j.unavailable(item.id)) }, OnPress: func(core.PressEvent) { e.equip(item.id) },
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 13, Gap: 5, MinHeight: core.Pt(38), Background: core.RGBA(0x051429, .44), Disabled: &core.Style{Opacity: core.Alpha(.38)}},
-								Children: []core.Node{ui.Icon(lucide.Pin, 13, amber), ui.Textf(func() string {
+								Children: []core.Node{theme.Icon(lucide.Pin, 13, amber), theme.Textf(func() string {
 									if equipped() {
 										return locales.ActionUnpin(cx)
 									}

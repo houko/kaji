@@ -57,7 +57,7 @@ func (r searchRow) Render(cx *core.Scope) core.Node {
 	return core.Group{base.Button{TestID: r.TestID, LabelFunc: func() string { return r.Title() + ", " + r.Detail() }, Busy: r.Busy, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, Gap: 13, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(9, phone.Inset)},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(21), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{

@@ -740,7 +740,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 										Then: func(cx *core.Scope) core.Node {
 											return core.View{TestID: "mill-dial", Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16}, StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(min(600, cx.Env().Window().Height*.58))} }, Children: []core.Node{
 												core.Show{When: func() bool { return !compact.Get() }, Then: func(cx *core.Scope) core.Node { return motion.Dial(cx, "mill") }},
-												ui.Textf(func() string { return locales.SchedulesEmpty(cx) }, 16, ui.Medium, ui.ColorsOf(cx).Text),
+												theme.Textf(func() string { return locales.SchedulesEmpty(cx) }, 16, ui.Medium, ui.ColorsOf(cx).Text),
 												newSchedule,
 											}}
 										},
@@ -880,7 +880,7 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 								StyleFunc: wrapped,
 								Children: []core.Node{
-									ui.Textf(func() string { return item().Name }, 14, ui.Medium, colors.Text),
+									theme.Textf(func() string { return item().Name }, 14, ui.Medium, colors.Text),
 									motion.Badge{TextFunc: func() string { return scheduleCadenceLabel(cx, item()) }},
 									core.Show{
 										When: func() bool { return scheduleDeferred(item()) },

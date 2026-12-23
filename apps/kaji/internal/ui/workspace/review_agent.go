@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -95,7 +96,7 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 				hasFindings := func() bool { return run().Findings.Total > 0 }
 				return frame("review-card", accent,
 					row(
-						ui.Icon(icon, 16, accent),
+						theme.Icon(icon, 16, accent),
 						core.Text{
 							TestID:      "review-card-text",
 							ContentFunc: func() string { return reviewCardText(cx, run()) },
@@ -230,7 +231,7 @@ func reviewAgentMenu(cx *core.Scope, app *state.AppState) core.Node {
 						Trailing: core.Show{
 							When: func() bool { return item().Description != "" },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Textf(func() string { return item().Description }, 11.5, ui.Regular, ui.ColorsOf(cx).Muted)
+								return theme.Textf(func() string { return item().Description }, 11.5, ui.Regular, ui.ColorsOf(cx).Muted)
 							},
 						},
 						Checked: func() bool {
@@ -271,7 +272,7 @@ func reviewNoteAuthor(cx *core.Scope, app *state.AppState, note func() protocol.
 	return core.Show{
 		When: func() bool { return note().AuthorAgentID != "" },
 		Then: func(cx *core.Scope) core.Node {
-			author := ui.Textf(func() string {
+			author := theme.Textf(func() string {
 				n := note()
 				name := locales.ReviewNoteReviewer(cx)
 				for _, a := range app.Agents.Get() {
@@ -291,7 +292,7 @@ func reviewNoteAuthor(cx *core.Scope, app *state.AppState, note func() protocol.
 			return core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 				Children: []core.Node{
-					ui.Icon(lucide.Bot, 12, colors.Muted),
+					theme.Icon(lucide.Bot, 12, colors.Muted),
 					author,
 					core.Show{
 						When: func() bool { return note().Severity != "" },

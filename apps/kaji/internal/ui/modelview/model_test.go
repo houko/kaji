@@ -6,7 +6,7 @@ import (
 	"path"
 	"testing"
 
-	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
 )
 

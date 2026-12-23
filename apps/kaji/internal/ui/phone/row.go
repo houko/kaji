@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // Avatar is who or what a row is about where neither a portrait (FaceAvatar) nor a project's tile (TileAvatar) is known: an initial in a circle, or a mark in a rounded square.
@@ -27,13 +28,13 @@ func (a Avatar) Render(cx *core.Scope) core.Node {
 	var mark core.Node
 	if a.Logo != nil {
 		face = face.Merge(Rounded(size * 28 / 100))
-		mark = ui.IconOf(a.Logo, size*52/100, colors.Text)
+		mark = theme.IconOf(a.Logo, size*52/100, colors.Text)
 	} else {
 		letter := Label(func() string { return Initial(a.Name()) }, core.Style{FontSize: size * 2 / 5, FontWeight: ui.Semibold}, colors.Muted, 1)
 		letter.NoFontScaling = true
 		mark = letter
 	}
-	return avatar(cx, size, a.Badge, a.Behind, core.View{Style: face, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{mark}})
+	return avatar(cx, size, a.Badge, a.Behind, core.View{Style: face, StyleFunc: theme.Filled(colors.Raised), Children: []core.Node{mark}})
 }
 
 // Row is a line of any list: an avatar, a title with its place at the right, and what is going on under it. Below takes the row's width under its text, for an answer in place.
@@ -133,7 +134,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 	}, OnLongPress: r.OnLongPress,
 		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 9, Left: Inset, Right: Inset, Bottom: 9}, MinHeight: core.Pt(68)},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
 			r.Avatar,
@@ -166,23 +167,23 @@ func (r Row) Render(cx *core.Scope) core.Node {
 // Pressed is how a target of the kit looks under a finger and with the focus.
 func Pressed(cx *core.Scope) func() core.Style {
 	return func() core.Style {
-		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, 2)}
+		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(2)}
 	}
 }
 
 // Hairline separates rows from the text edge on. In a Section it hides after the last row.
 func Hairline(cx *core.Scope, inset core.Points) core.Node {
-	return core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset}, FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(ColorsOf(cx).Line)}
+	return core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset}, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(ColorsOf(cx).Line)}
 }
 
 // Card is a surface that groups rows of one kind, each with a hairline from its label's edge (Actions). It stands Inset from the page's sides.
 func Card(cx *core.Scope, id string, rows ...core.Node) core.Node {
-	return core.View{TestID: id, Style: core.Style{Margin: core.Symmetric(0, Inset), Overflow: core.Hidden}.Merge(Rounded(RadiusCard)), StyleFunc: ui.Filled(ColorsOf(cx).Surface), Children: []core.Node{Actions(cx, rows...)}}
+	return core.View{TestID: id, Style: core.Style{Margin: core.Symmetric(0, Inset), Overflow: core.Hidden}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(ColorsOf(cx).Surface), Children: []core.Node{Actions(cx, rows...)}}
 }
 
 // CardTitle names the card under it, on the edge of its rows.
 func CardTitle(cx *core.Scope, label func() string) core.Node {
-	return core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{Margin: core.Edges{Top: 18, Bottom: 7}, Padding: core.Symmetric(0, 2*Inset)}), StyleFunc: ui.Colored(ColorsOf(cx).Muted)}
+	return core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{Margin: core.Edges{Top: 18, Bottom: 7}, Padding: core.Symmetric(0, 2*Inset)}), StyleFunc: theme.Colored(ColorsOf(cx).Muted)}
 }
 
 // Lined is row and the hairline under it.
@@ -191,7 +192,7 @@ func Lined(cx *core.Scope, row core.Node) core.Node { return core.Group{row, Hai
 // SectionHeader names the rows under it, with their count when count is set.
 func SectionHeader(cx *core.Scope, label func() string, count func() string) core.Node {
 	colors := ColorsOf(cx)
-	kids := []core.Node{core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Muted)}}
+	kids := []core.Node{core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(colors.Muted)}}
 	if count != nil {
 		kids = append(kids, Label(count, TypeMeta, colors.Faint, 1))
 	}
@@ -247,7 +248,7 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 	case r.Leading != nil:
 		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{r.Leading}})
 	case r.Icon != nil:
-		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{ui.IconOf(r.Icon, 21, tone(colors.Muted))}})
+		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(r.Icon, 21, tone(colors.Muted))}})
 	}
 	kids = append(kids, Label(r.Text, TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), tone(colors.Text), 1))
 	if r.Value != nil {
@@ -261,7 +262,7 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 		kids = append(kids, r.End)
 	}
 	if r.Checked != nil {
-		kids = append(kids, core.Show{When: r.Checked, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, colors.AccentText) }})
+		kids = append(kids, core.Show{When: r.Checked, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }})
 	}
 	if r.Push {
 		kids = append(kids, Push(cx))
@@ -278,13 +279,13 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 	return base.Button{TestID: r.TestID, LabelFunc: label, Selected: r.Checked, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(6, Inset)},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: kids}
 }
 
 // Push is the chevron of a row that opens a page.
-func Push(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronRight, 18, ColorsOf(cx).Faint) }
+func Push(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 18, ColorsOf(cx).Faint) }
 
 // Actions is a list of ActionRows with the hairlines between them, each from the edge of the label over it.
 func Actions(cx *core.Scope, rows ...core.Node) core.Node {

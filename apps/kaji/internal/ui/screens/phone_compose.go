@@ -184,7 +184,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 				}
 				w.close()
 			},
-			Style: core.Style{FlexGrow: 1}, StyleFunc: ui.Filled(phone.ColorsOf(cx).Background),
+			Style: core.Style{FlexGrow: 1}, StyleFunc: theme.Filled(phone.ColorsOf(cx).Background),
 			Children: []core.Node{phone.PushPage(cx, w.page), w.sheets(cx)},
 		}
 	}}
@@ -668,7 +668,7 @@ func (w *workCompose) page(cx *core.Scope) core.Node {
 	}
 	header := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Symmetric(0, 4), FlexShrink: core.NoShrink}, Children: []core.Node{
 		phone.IconButton{TestID: "compose-close", Icon: lucide.X, Size: 24, Tint: colors.Text, Label: func() string { return locales.ActionClose(cx) }, OnPress: w.close},
-		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: phone.TypeNavTitle.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), TextAlign: core.TextAlignCenter}), StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: phone.TypeNavTitle.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), TextAlign: core.TextAlignCenter}), StyleFunc: theme.Colored(colors.Text)},
 		phone.IconButton{TestID: "compose-find", Icon: lucide.Search, Tint: colors.Text, Label: func() string { return locales.PhWorkFind(cx) }, OnPress: func() { w.finding.Set(true) }},
 	}}
 	return core.View{TestID: "home-dispatch", OnFileDrop: w.app.Home.DropFiles, Style: phone.Fill.Merge(core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), AlignSelf: core.AlignCenter}), Children: []core.Node{
@@ -713,9 +713,9 @@ func (w *workCompose) chips(cx *core.Scope) core.Node {
 	colors := phone.ColorsOf(cx)
 	chip := func(id string, label func() string, press func(), children ...core.Node) core.Node {
 		return base.Button{TestID: id, LabelFunc: label, OnPress: func(core.PressEvent) { press() }, Style: core.Style{MinWidth: core.Pt(phone.Target), Height: core.Pt(phone.Target), JustifyContent: core.JustifyCenter}, StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
 		}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Height: core.Pt(36), Padding: core.Symmetric(0, 11)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: ui.Filled(colors.Surface2), Children: children},
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Height: core.Pt(36), Padding: core.Symmetric(0, 11)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: theme.Filled(colors.Surface2), Children: children},
 		}}
 	}
 	small := phone.TypeBody.Merge(core.Style{FontSize: 14, LineHeight: 20, FontWeight: ui.Medium, MaxWidth: core.Pt(180)})
@@ -752,22 +752,22 @@ func (w *workCompose) chips(cx *core.Scope) core.Node {
 		// The options stay at the end while the others scroll.
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 12}, FlexShrink: core.NoShrink}, Children: []core.Node{core.Scroll{Behavior: phone.Typing, TestID: "compose-chips", Horizontal: true, HideIndicator: true, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: phone.Inset, Right: 8}}, Children: []core.Node{
 			chip("home-project", func() string { return locales.HomeProject(cx) + ", " + project() }, func() { w.projects.Set(true) },
-				core.Show{When: func() bool { return w.project() != "" }, Then: func(cx *core.Scope) core.Node { return workProjectTile(cx, w.project, project) }, Else: func(*core.Scope) core.Node { return ui.Icon(lucide.Folder, 17, unless(missing)) }},
+				core.Show{When: func() bool { return w.project() != "" }, Then: func(cx *core.Scope) core.Node { return workProjectTile(cx, w.project, project) }, Else: func(*core.Scope) core.Node { return theme.Icon(lucide.Folder, 17, unless(missing)) }},
 				phone.Label(project, small, unless(missing), 1)),
 			core.Show{When: branched, Then: func(cx *core.Scope) core.Node {
 				text := func() string { return w.branch(cx) }
-				return chip("home-branch", func() string { return locales.PhWorkBranch(cx) + ", " + text() }, func() { w.branches.Set(true) }, ui.Icon(lucide.GitBranch, 16, colors.Text), phone.Label(text, small, colors.Text, 1))
+				return chip("home-branch", func() string { return locales.PhWorkBranch(cx) + ", " + text() }, func() { w.branches.Set(true) }, theme.Icon(lucide.GitBranch, 16, colors.Text), phone.Label(text, small, colors.Text, 1))
 			}},
 			core.Show{When: func() bool { return w.to.Get().order() && w.form.project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				icon := lucide.CircleCheck
 				return core.Show{When: func() bool { return strings.TrimSpace(w.form.check.get()) != "" }, Then: func(cx *core.Scope) core.Node {
-					return chip("compose-check", func() string { return locales.StudioCheck(cx) + ", " + w.form.check.get() }, func() { w.checking.Set(true) }, ui.Icon(icon, 16, colors.Text), phone.Label(w.form.check.get, phone.TypeMono.Merge(core.Style{FontSize: 13.5, MaxWidth: core.Pt(190)}), colors.Text, 1))
+					return chip("compose-check", func() string { return locales.StudioCheck(cx) + ", " + w.form.check.get() }, func() { w.checking.Set(true) }, theme.Icon(icon, 16, colors.Text), phone.Label(w.form.check.get, phone.TypeMono.Merge(core.Style{FontSize: 13.5, MaxWidth: core.Pt(190)}), colors.Text, 1))
 				}, Else: func(cx *core.Scope) core.Node {
 					label := func() string { return locales.StudioCheck(cx) }
-					return chip("compose-check", label, func() { w.checking.Set(true) }, ui.Icon(icon, 16, unless(unchecked)), phone.Label(label, small, unless(unchecked), 1))
+					return chip("compose-check", label, func() { w.checking.Set(true) }, theme.Icon(icon, 16, unless(unchecked)), phone.Label(label, small, unless(unchecked), 1))
 				}}
 			}},
-		}}}}, chip("compose-options", func() string { return locales.PhWorkOptions(cx) }, func() { w.options.Set(true) }, ui.Icon(lucide.SlidersHorizontal, 17, colors.Text))}}
+		}}}}, chip("compose-options", func() string { return locales.PhWorkOptions(cx) }, func() { w.options.Set(true) }, theme.Icon(lucide.SlidersHorizontal, 17, colors.Text))}}
 	}}
 }
 

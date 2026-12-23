@@ -7,10 +7,10 @@ import (
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	uiterm "github.com/nsgo-dev/nsgo/ui/terminal"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -123,7 +123,7 @@ func (t *phoneTerminal) screen(cx *core.Scope) core.Node {
 			}
 		}),
 		core.Show{When: t.typing.Get, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{
+			return core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
 				phone.IconButton{TestID: "terminal-keyboard-hide", Icon: lucide.ChevronDown, Label: saying(cx, locales.PhThreadKeyboard), OnPress: cx.DismissKeyboard},
 			}}
 		}},

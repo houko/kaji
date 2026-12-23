@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -130,7 +131,7 @@ func (c *controlPage) queue(cx *core.Scope, waiting func() []state.ControlReques
 				if core.Untracked(cx, row).Staff.Name == "" {
 					round = size*28/100 + ring
 				}
-				return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(-ring), Left: core.Pt(core.Points(i)*(size-overlap) - ring), Padding: core.All(ring)}.Merge(phone.Rounded(round)), StyleFunc: ui.Filled(c.colors.Surface), Children: []core.Node{
+				return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(-ring), Left: core.Pt(core.Points(i)*(size-overlap) - ring), Padding: core.All(ring)}.Merge(phone.Rounded(round)), StyleFunc: theme.Filled(c.colors.Surface), Children: []core.Node{
 					phone.RowAvatar(cx, c.app, controlPlain(row), size, c.colors.Surface),
 				}}
 			})
@@ -144,7 +145,7 @@ func (c *controlPage) queue(cx *core.Scope, waiting func() []state.ControlReques
 	}, OnPress: func(core.PressEvent) { next() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 2, MinWidth: core.Pt(phone.Target), Height: core.Pt(phone.Target), FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
-			s := core.Style{Active: &core.Style{Opacity: core.Alpha(.6)}, FocusVisible: ui.FocusRing(cx, 0)}
+			s := core.Style{Active: &core.Style{Opacity: core.Alpha(.6)}, FocusVisible: ui.FocusRing(0)}
 			if narrow() {
 				s.Margin, s.Padding = core.Edges{Right: -edge}, core.Edges{Right: edge}
 			}
@@ -162,6 +163,6 @@ func (c *controlPage) queue(cx *core.Scope, waiting func() []state.ControlReques
 					return core.Style{Width: core.Pt(size)}
 				}, Children: []core.Node{face(1), face(0)}}
 			}},
-			ui.Icon(lucide.ChevronRight, 18, c.colors.Text),
+			theme.Icon(lucide.ChevronRight, 18, c.colors.Text),
 		}}
 }

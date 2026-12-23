@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -71,7 +72,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							core.View{TestID: "relay-channel", Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
 								motion.Portrait("luna", 30),
-								core.Text{ContentFunc: func() string { return locales.CampusMessage(cx) + "  ·  " + app.ActiveHostName() }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(func() core.Color { return remoteTheme(cx).Text })},
+								core.Text{ContentFunc: func() string { return locales.CampusMessage(cx) + "  ·  " + app.ActiveHostName() }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(func() core.Color { return remoteTheme(cx).Text })},
 							}},
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
@@ -79,7 +80,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{StyleFunc: func() core.Style {
 										return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: remotePhaseColor(remoteTheme(cx), rd.Phase.Get())}
 									}},
-									ui.Textf(func() string { return remotePhaseText(cx, rd) }, 12, ui.Regular, func() core.Color { return remoteTheme(cx).Dim }),
+									theme.Textf(func() string { return remotePhaseText(cx, rd) }, 12, ui.Regular, func() core.Color { return remoteTheme(cx).Dim }),
 								},
 							},
 						},
@@ -114,8 +115,8 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 								Padding: core.Edges{Top: 8, Bottom: 8, Left: 12, Right: 6}, CornerRadius: 12, Background: c.ErrorFill, BorderWidth: 1, BorderColor: c.ErrorBorder}
 						},
 						Children: []core.Node{
-							ui.Icon(lucide.TriangleAlert, 16, func() core.Color { return remoteTheme(cx).Danger }),
-							core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}, Children: []core.Node{ui.Textf(rd.InputError.Get, 12.5, ui.Regular, func() core.Color { return remoteTheme(cx).ErrorText })}},
+							theme.Icon(lucide.TriangleAlert, 16, func() core.Color { return remoteTheme(cx).Danger }),
+							core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}, Children: []core.Node{theme.Textf(rd.InputError.Get, 12.5, ui.Regular, func() core.Color { return remoteTheme(cx).ErrorText })}},
 							motion.IconButton{Icon: lucide.X, Size: 26, Tint: func() core.Color { return remoteTheme(cx).ErrorText }, LabelFunc: func() string { return locales.RemoteDesktopDismiss(cx) }, OnPress: func() { rd.InputError.Set("") }},
 						},
 					}
@@ -223,7 +224,7 @@ func remoteRoundButton(cx *core.Scope, testID string, icon func() *core.SVG, lab
 			return core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 17, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
 				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: c.SurfaceHover}}
 		},
-		Children: []core.Node{ui.Icon(icon, 17, func() core.Color { return remoteTheme(cx).Text })},
+		Children: []core.Node{theme.Icon(icon, 17, func() core.Color { return remoteTheme(cx).Text })},
 	}
 }
 
@@ -246,8 +247,8 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 				return s
 			},
 			Children: []core.Node{
-				ui.Icon(icon, 15, func() core.Color { return remoteTheme(cx).Text }),
-				ui.Textf(text, 13, ui.Medium, func() core.Color { return remoteTheme(cx).Text }),
+				theme.Icon(icon, 15, func() core.Color { return remoteTheme(cx).Text }),
+				theme.Textf(text, 13, ui.Medium, func() core.Color { return remoteTheme(cx).Text }),
 			},
 		}
 	}
@@ -280,7 +281,7 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 							}
 							return s
 						},
-						Children: []core.Node{ui.Icon(lucide.Keyboard, 17, func() core.Color {
+						Children: []core.Node{theme.Icon(lucide.Keyboard, 17, func() core.Color {
 							c := remoteTheme(cx)
 							if keyboard.Get() {
 								return c.OnAccent
@@ -325,7 +326,7 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{AlignItems: core.AlignCenter, Gap: 14},
 						Children: []core.Node{
 							ui.Spinner{Size: 22},
-							ui.Textf(func() string { return locales.RemoteDesktopConnecting(cx) }, 13, ui.Regular, dim),
+							theme.Textf(func() string { return locales.RemoteDesktopConnecting(cx) }, 13, ui.Regular, dim),
 						},
 					}
 				},
@@ -338,10 +339,10 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 									c := remoteTheme(cx)
 									return core.Style{Width: core.Pt(56), Height: core.Pt(56), CornerRadius: 28, Margin: core.Edges{Bottom: 6}, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
 								},
-								Children: []core.Node{ui.Icon(lucide.MonitorOff, 24, dim)},
+								Children: []core.Node{theme.Icon(lucide.MonitorOff, 24, dim)},
 							},
-							centered(ui.Textf(func() string { return remoteNoticeTitle(cx, rd) }, 16, ui.Semibold, light)),
-							centered(ui.Textf(rd.EndReason.Get, 13, ui.Regular, dim)),
+							centered(theme.Textf(func() string { return remoteNoticeTitle(cx, rd) }, 16, ui.Semibold, light)),
+							centered(theme.Textf(rd.EndReason.Get, 13, ui.Regular, dim)),
 							core.View{
 								Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Margin: core.Edges{Top: 8}},
 								Children: []core.Node{
@@ -581,16 +582,17 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		}
 	}
 	view.OnContextMenu = func(core.ContextMenuEvent) {}
-	view.OnWheel = func(e core.WheelEvent) {
+	view.OnWheel = func(e core.WheelEvent) bool {
 		wheel.X += e.Delta.X
 		wheel.Y += e.Delta.Y
 		dx, dy := int(float64(wheel.X)/remoteWheelLine), int(float64(wheel.Y)/remoteWheelLine)
 		if dx == 0 && dy == 0 {
-			return
+			return true
 		}
 		wheel.X -= core.Points(float64(dx) * remoteWheelLine)
 		wheel.Y -= core.Points(float64(dy) * remoteWheelLine)
 		send(protocol.RemoteInputScroll, e.Position, func(in *protocol.RemoteDesktopInput) { in.DX, in.DY = dx, dy })
+		return true
 	}
 	view.OnKeyDown = func(e core.KeyEvent) bool {
 		key := remoteKeyName(e.Key)
@@ -757,7 +759,7 @@ func remoteKeyCap(cx *core.Scope, testID, label string, held func() bool, press 
 			return core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pt(40), CornerRadius: 8, Background: bg, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 				Shadows: []core.BoxShadow{{Offset: core.Point{Y: 1}, Color: c.KeyShadow}}, Pressed: &core.Style{Background: c.KeyPressed}}
 		},
-		Children: []core.Node{ui.Text(label, 16, ui.Medium, func() core.Color {
+		Children: []core.Node{theme.Text(label, 16, ui.Medium, func() core.Color {
 			c := remoteTheme(cx)
 			if on() {
 				return c.OnAccent
@@ -778,11 +780,11 @@ func RemoteControlNotice(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "remote-control-notice",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Edges{Top: 7, Bottom: 7, Left: 14, Right: 8}, Background: core.RGB(0xc2410c)},
 				Children: []core.Node{
-					ui.Icon(lucide.ScreenShare, 16, func() core.Color { return core.RGB(0xffffff) }),
+					theme.Icon(lucide.ScreenShare, 16, func() core.Color { return core.RGB(0xffffff) }),
 					core.View{
 						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)},
 						Children: []core.Node{
-							ui.Textf(func() string { return remoteControlledText(cx, rd.ControlledBy()) }, 12.5, ui.Semibold, func() core.Color { return core.RGB(0xffffff) }),
+							theme.Textf(func() string { return remoteControlledText(cx, rd.ControlledBy()) }, 12.5, ui.Semibold, func() core.Color { return core.RGB(0xffffff) }),
 						},
 					},
 					core.View{
@@ -792,7 +794,7 @@ func RemoteControlNotice(cx *core.Scope, app *state.AppState) core.Node {
 						OnPress:   func(core.PressEvent) { rd.StopAll() },
 						Style: core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}, Height: core.Pt(26), Padding: core.Edges{Left: 14, Right: 14}, CornerRadius: 13, Background: core.RGB(0xffffff), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 							Hover: &core.Style{Background: core.RGB(0xffedd5)}},
-						Children: []core.Node{ui.Textf(func() string { return locales.RemoteDesktopDisconnect(cx) }, 12.5, ui.Semibold, func() core.Color { return core.RGB(0xc2410c) })},
+						Children: []core.Node{theme.Textf(func() string { return locales.RemoteDesktopDisconnect(cx) }, 12.5, ui.Semibold, func() core.Color { return core.RGB(0xc2410c) })},
 					},
 				},
 			}

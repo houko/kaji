@@ -5,13 +5,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nsgo-dev/game/pkg/gameloop"
-	"github.com/nsgo-dev/game/pkg/input"
-	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo-game/pkg/gameloop"
+	"github.com/nsgo-dev/nsgo-game/pkg/input"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -32,10 +33,10 @@ func button(id string, symbol icon, label string, visible bool, bg core.Color, a
 	}
 	var children []core.Node
 	if symbol != nil {
-		children = append(children, ui.Icon(symbol, 19, fg))
+		children = append(children, theme.Icon(symbol, 19, fg))
 	}
 	if visible {
-		children = append(children, ui.Textf(func() string { return label }, 14, ui.Semibold, fg))
+		children = append(children, theme.Textf(func() string { return label }, 14, ui.Semibold, fg))
 	}
 	return motion.Button{TestID: "city-" + id, LabelFunc: func() string { return label }, Style: core.Style{
 		Background: bg, CornerRadius: 22, Direction: core.Row, Height: core.Pt(44), MinWidth: core.Pt(44), Padding: core.Symmetric(0, 12), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Hover: &core.Style{Opacity: core.Alpha(.84)}},
@@ -235,7 +236,7 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 			case street:
 				return controls(cx)
 			case transit:
-				items := []core.Node{ui.Textf(func() string { return fmt.Sprintf("%s  %d / %d", locales.CityStamps(cx), book.Get().stamps(), count) }, 22, ui.Semibold, fixed(paper))}
+				items := []core.Node{theme.Textf(func() string { return fmt.Sprintf("%s  %d / %d", locales.CityStamps(cx), book.Get().stamps(), count) }, 22, ui.Semibold, fixed(paper))}
 				scores := book.Get()
 				for i := range count {
 					title := names[i](cx)

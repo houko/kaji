@@ -3,6 +3,7 @@ package phone
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // sheetCorners is a sheet's top.
@@ -23,7 +24,7 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 	kids := s.Children
 	if !s.NoTitle {
 		kids = append([]core.Node{core.View{Style: core.Style{MinHeight: core.Pt(Target), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, Inset), FlexShrink: core.NoShrink}, Children: []core.Node{
-			core.Text{Role: core.RoleHeader, ContentFunc: s.Title, MaxLines: 1, Style: TypeName, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Role: core.RoleHeader, ContentFunc: s.Title, MaxLines: 1, Style: TypeName, StyleFunc: theme.Colored(colors.Text)},
 		}}}, kids...)
 	}
 	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Title,

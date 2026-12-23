@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -23,7 +24,7 @@ func phoneAttachments(cx *core.Scope, h *state.HomeState) core.Node {
 			core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
 				name := func() string { return item().Name }
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
-					ui.Icon(lucide.Paperclip, 18, colors.Muted),
+					theme.Icon(lucide.Paperclip, 18, colors.Muted),
 					phone.Label(name, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
 					phone.IconButton{Icon: lucide.X, Size: 18, Label: func() string { return locales.ComposerRemoveAttachment(cx) + ", " + name() }, OnPress: func() { h.RemoveAttachment(item()) }},
 				}}
@@ -118,7 +119,7 @@ func phoneProjectPicker(cx *core.Scope, app *state.AppState, open *core.Signal[b
 	title := func() string { return locales.ProjectsTitle(cx) }
 	return phone.Sheet{TestID: "home-project-picker", Open: open.Get, OnClose: dismiss, Title: title, NoTitle: true, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
-			core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: phone.TypeName.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: phone.TypeName.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(colors.Text)},
 			phone.IconButton{TestID: "home-project-group", Icon: lucide.ListTree, Label: func() string { return locales.HomeGroupOwner(cx) }, OnPress: h.ToggleOwnerGroups, Tint: func() core.Color {
 				if h.GroupByOwner() {
 					return colors.AccentText()
@@ -203,14 +204,14 @@ func phoneProjectRow(cx *core.Scope, app *state.AppState, item func() state.Home
 		base.Button{TestID: "home-project-" + id, Selected: selected, LabelFunc: func() string { return name() + " · " + item().Project.Path }, OnPress: func(core.PressEvent) { choose(id) },
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Edges{Top: 8, Bottom: 9, Left: phone.Inset}},
 			StyleFunc: func() core.Style {
-				return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(cx, -2)}
+				return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
 			},
 			Children: []core.Node{
-				ui.Icon(lucide.Folder, 21, colors.Muted),
+				theme.Icon(lucide.Folder, 21, colors.Muted),
 				core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 					phone.Label(name, phone.TypeLabel, colors.Text, 1), phone.Label(detail, phone.TypeMeta, colors.Faint, 1),
 				}},
-				core.Show{When: selected, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, colors.AccentText) }},
+				core.Show{When: selected, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }},
 			}},
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			icon, verb := lucide.Pin, locales.ActionPin(cx)

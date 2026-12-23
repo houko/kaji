@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -44,13 +45,13 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func(), c
 								Children: []core.Node{
 									core.Show{
 										When: collapsed.Get,
-										Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronRight, 12, colors.Faint) },
-										Else: func(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronDown, 12, colors.Faint) },
+										Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 12, colors.Faint) },
+										Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 12, colors.Faint) },
 									},
 									core.Text{
 										ContentFunc: func() string { return strings.ToUpper(locales.BotsSectionTitle(cx)) },
 										Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.4},
-										StyleFunc:   ui.Colored(colors.Faint),
+										StyleFunc:   theme.Colored(colors.Faint),
 									},
 								},
 							},
@@ -130,7 +131,7 @@ func botSidebarRow(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					ui.Icon(lucide.Bot, 14, ui.Inherited),
+					theme.Icon(lucide.Bot, 14, theme.Inherited),
 					core.Text{
 						ContentFunc: func() string { return item().Name },
 						MaxLines:    1,
@@ -157,7 +158,7 @@ func botSidebarRow(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 									core.Text{
 										ContentFunc: func() string { return locales.BotsPrimaryShort(cx) },
 										Style:       core.Style{FontSize: 10, FontWeight: core.FontWeightSemibold},
-										StyleFunc:   ui.Colored(colors.Accent),
+										StyleFunc:   theme.Colored(colors.Accent),
 									},
 								},
 							}
@@ -184,7 +185,7 @@ func botSidebarRow(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 					core.Show{
 						When: func() bool { return item().Paused && item().NeedsYouCount == 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Icon(lucide.Pause, 11, colors.Faint)
+							return theme.Icon(lucide.Pause, 11, colors.Faint)
 						},
 					},
 				},
@@ -226,7 +227,7 @@ func botGroupSidebarRow(cx *core.Scope, app *state.AppState, item func() protoco
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					ui.Icon(lucide.Users, 14, ui.Inherited),
+					theme.Icon(lucide.Users, 14, theme.Inherited),
 					core.Text{
 						ContentFunc: func() string { return item().Name },
 						MaxLines:    1,
@@ -244,7 +245,7 @@ func botGroupSidebarRow(cx *core.Scope, app *state.AppState, item func() protoco
 					core.Text{
 						ContentFunc: func() string { return strconv.Itoa(len(item().MemberBotIDs)) },
 						Style:       core.Style{FontSize: 11},
-						StyleFunc:   ui.Colored(colors.Faint),
+						StyleFunc:   theme.Colored(colors.Faint),
 					},
 				},
 			},

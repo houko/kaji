@@ -405,7 +405,7 @@ func (g *gitOps) baseBranchSelect(cx *core.Scope) core.Node {
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 		Children: []core.Node{
-			ui.Icon(lucide.GitCompare, 14, colors.Muted),
+			theme.Icon(lucide.GitCompare, 14, colors.Muted),
 			motion.Select[string]{
 				TestID:    "git-base-branch-select",
 				Style:     core.Style{Width: core.Pt(124), Height: core.Pt(28), FontSize: 12},
@@ -516,7 +516,7 @@ func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.N
 							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 						},
 						Children: []core.Node{
-							ui.Icon(lucide.GitCommitHorizontal, 14, colors.Muted),
+							theme.Icon(lucide.GitCommitHorizontal, 14, colors.Muted),
 							core.Text{
 								ContentFunc: func() string {
 									if d := cd(); d != nil && len(d.Sha) >= 7 {
@@ -614,7 +614,7 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { d := details(); return d == nil || len(d.FailedJobs) == 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(func() string { return locales.GitCheckNoFailedJobs(cx) }, 12.5, ui.Regular, colors.Muted)
+							return theme.Textf(func() string { return locales.GitCheckNoFailedJobs(cx) }, 12.5, ui.Regular, colors.Muted)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.Scroll{
@@ -638,7 +638,7 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 																		Style:     core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3},
 																		StyleFunc: func() core.Style { return core.Style{Background: theme.DotDanger(cx.Dark())} },
 																	},
-																	ui.Text(j.Name, 12.5, ui.Semibold, colors.Text),
+																	theme.Text(j.Name, 12.5, ui.Semibold, colors.Text),
 																	motion.Badge{Text: j.Conclusion},
 																},
 															},
@@ -702,7 +702,7 @@ func (g *gitOps) timelineSection(cx *core.Scope) core.Node {
 			return core.Show{
 				When: func() bool { return len(g.timeline.Get()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return locales.GitReviewsEmpty(cx) }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.GitReviewsEmpty(cx) }, 12, ui.Regular, colors.Muted)
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.Scroll{
@@ -729,8 +729,8 @@ func (g *gitOps) timelineSection(cx *core.Scope) core.Node {
 													core.View{
 														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 														Children: []core.Node{
-															ui.Text(label, 12, ui.Semibold, colors.Text),
-															ui.Text(it.CreatedAt.Local().Format("2006-01-02 15:04"), 11, ui.Regular, colors.Faint),
+															theme.Text(label, 12, ui.Semibold, colors.Text),
+															theme.Text(it.CreatedAt.Local().Format("2006-01-02 15:04"), 11, ui.Regular, colors.Faint),
 														},
 													},
 													core.Show{

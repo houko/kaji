@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -40,7 +41,7 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 			core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
 				return core.Each(rules, func(r protocol.AppliedRule) string { return r.ID }, func(cx *core.Scope, get func() protocol.AppliedRule, _ func() int) core.Node {
 					return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-						ui.Textf(func() string {
+						theme.Textf(func() string {
 							r := get()
 							return fmt.Sprintf("%s · v%d · %s", scopeName(cx, r.Scope), r.Version, r.Source)
 						}, 12, ui.Medium, ui.ColorsOf(cx).Muted),
@@ -124,7 +125,7 @@ func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, clo
 		},
 		Children: []core.Node{
 			core.Scroll{Style: core.Style{MaxHeight: core.Pt(440)}, Children: []core.Node{core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
-				ui.Textf(func() string { return locales.TaskRuleReason(cx) }, 12, ui.Medium, colors.Muted),
+				theme.Textf(func() string { return locales.TaskRuleReason(cx) }, 12, ui.Medium, colors.Muted),
 				ruleText(cx, "rule-reason", reason, locales.TaskRuleReason),
 				motion.Select[string]{TestID: "rule-scope", Value: scope.Get, LabelFunc: func() string { return locales.TaskRuleScope(cx) }, OptionsFunc: func() []ui.Option[string] {
 					opts := []ui.Option[string]{{Value: "", Label: locales.TaskRuleScope(cx)}}
@@ -145,12 +146,12 @@ func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, clo
 					return opts
 				}, OnChange: func(id string) { ruleID.Set(id); p.Version = current().Version; stale.Set(false) }},
 				core.Show{When: func() bool { return ruleID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return locales.TaskRuleBefore(cx) + "  − " + current().Body }, 13, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.TaskRuleBefore(cx) + "  − " + current().Body }, 13, ui.Regular, colors.Muted)
 				}},
-				ui.Textf(func() string { return locales.TaskRuleBody(cx) + "  +" }, 12, ui.Medium, colors.Text),
+				theme.Textf(func() string { return locales.TaskRuleBody(cx) + "  +" }, 12, ui.Medium, colors.Text),
 				ruleText(cx, "rule-body", body, locales.TaskRuleBody),
 				core.Show{When: stale.Get, Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return locales.TaskRuleChanged(cx) }, 12, ui.Medium, colors.Text)
+					return theme.Textf(func() string { return locales.TaskRuleChanged(cx) }, 12, ui.Medium, colors.Text)
 				}},
 			}}}},
 			core.View{Style: core.Style{Direction: core.Row, Gap: 6, Wrap: core.Wrap}, Children: []core.Node{

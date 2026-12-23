@@ -269,7 +269,7 @@ func (c *phoneChanges) strip(cx *core.Scope) core.Node {
 	return phoneStrip(cx, "diff-file-strip", core.Each(c.files.Get, func(f protocol.CheckoutDiffFile) string { return strconv.FormatBool(f.Staged) + f.Path }, func(cx *core.Scope, f func() protocol.CheckoutDiffFile, _ func() int) core.Node {
 		file := core.Untracked(cx, f).Path
 		return stripTab{TestID: "diff-file-" + file, Text: func() string { return path.Base(file) }, Label: func() string { return file + ", " + countsLabel(f().Additions, f().Deletions) }, On: func() bool { return c.file.Get().Path == file }, OnPress: func() { app.SelectedDiffPath.Set(file) },
-			Lead:  core.Show{When: func() bool { return app.DiffReview.Viewed(app.SelectedWorkspaceID.Get(), f()) }, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 14, colors.Muted) }},
+			Lead:  core.Show{When: func() bool { return app.DiffReview.Viewed(app.SelectedWorkspaceID.Get(), f()) }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Muted) }},
 			Trail: phoneCounts(cx, "", phone.TypeMonoName, func() int { return f().Additions }, func() int { return f().Deletions }),
 		}
 	}), phone.IconButton{TestID: "diff-files", Icon: lucide.FolderTree, Label: func() string { return locales.DiffChangedFiles(cx) }, OnPress: func() { c.list.Set(true) }})
@@ -318,7 +318,7 @@ func (t stripTab) Render(cx *core.Scope) core.Node {
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Height: core.Pt(46), MinWidth: core.Pt(phone.Target), FlexShrink: core.NoShrink}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 			t.Lead, name, t.Trail,
 			core.Show{When: t.On, Then: func(*core.Scope) core.Node {
-				return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Height: core.Pt(2.5)}, StyleFunc: ui.Filled(colors.Text)}
+				return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Height: core.Pt(2.5)}, StyleFunc: theme.Filled(colors.Text)}
 			}},
 		}}
 }
@@ -377,7 +377,7 @@ func (c *phoneChanges) diff(cx *core.Scope, file func() protocol.CheckoutDiffFil
 	patch := view
 	patch.TestID, patch.Patch = "diff-viewer-ignore-whitespace", func() string { return file().Patch }
 	hidden := func() bool { f := file(); return f.Binary || f.TooLarge || f.Deferred }
-	return core.View{Style: phone.Fill, StyleFunc: ui.Filled(c.colors.CodeFill), PanActivation: core.PanActivation{ActiveOffsetX: 24, FailOffsetY: 12}, OnPan: func(e core.PanEvent) {
+	return core.View{Style: phone.Fill, StyleFunc: theme.Filled(c.colors.CodeFill), PanActivation: core.PanActivation{ActiveOffsetX: 24, FailOffsetY: 12}, OnPan: func(e core.PanEvent) {
 		// A swipe that starts at the page's edge goes back.
 		if e.Phase != core.GestureEnded || max(e.Translation.X, -e.Translation.X) < 60 || e.PagePosition.X-e.Translation.X < phone.Target {
 			return
@@ -418,7 +418,7 @@ func (c *phoneChanges) fold(cx *core.Scope, s basediff.Separator) core.Node {
 	}
 	text := func() string { return locales.PhThreadExpand(cx, s.Lines) }
 	return base.Button{TestID: "diff-expand", LabelFunc: text, OnPress: func(core.PressEvent) { c.view.Expand(s.Gap, basediff.ExpandEvery, 0) }, Style: line, StyleFunc: phone.Pressed(cx), Children: []core.Node{
-		ui.Icon(lucide.UnfoldVertical, 16, colors.Muted), phone.Label(text, phone.TypeKind, colors.Muted, 1),
+		theme.Icon(lucide.UnfoldVertical, 16, colors.Muted), phone.Label(text, phone.TypeKind, colors.Muted, 1),
 	}}
 }
 
@@ -511,7 +511,7 @@ func (c *phoneChanges) writing(cx *core.Scope) core.Node {
 		}
 	})
 	label := func() string { return locales.PhThreadComment(cx) }
-	return core.View{TestID: "diff-comment", Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Padding: core.Edges{Left: 2, Right: 2}}.Merge(phone.Rounded(14)), StyleFunc: ui.Filled(c.colors.Surface2), Children: []core.Node{
+	return core.View{TestID: "diff-comment", Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Padding: core.Edges{Left: 2, Right: 2}}.Merge(phone.Rounded(14)), StyleFunc: theme.Filled(c.colors.Surface2), Children: []core.Node{
 		phone.IconButton{TestID: "diff-comment-cancel", Icon: lucide.X, Size: 19, Tint: c.colors.Muted, Label: func() string { return locales.ActionCancel(cx) }, OnPress: notes.DropDraft},
 		base.Input{TestID: "diff-comment-input", Ref: field, Value: func() string { return draft().Note.Body }, OnChange: write, ReadonlyFunc: func() bool { return draft().Saving }, Multiline: true, PlaceholderFunc: label, LabelFunc: label,
 			Style: phone.Grow.Merge(phone.TypeLabel).Merge(core.Style{MinHeight: core.Pt(phone.Target), MaxHeight: core.Pt(132), Padding: core.Symmetric(11, 0)}),
@@ -667,7 +667,7 @@ func (c *phoneChanges) fileRows(cx *core.Scope) core.Node {
 					return colors.Text()
 				}, 1),
 				phoneCounts(cx, "", phone.TypeMonoName, func() int { return f().Additions }, func() int { return f().Deletions }),
-				core.Show{When: on, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 18, colors.AccentText) }},
+				core.Show{When: on, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }},
 			}},
 		}}
 	})
@@ -723,7 +723,7 @@ func (c *phoneChanges) menuRows(cx *core.Scope) core.Node {
 				}},
 			}}
 		}},
-		core.View{Style: core.Style{Height: core.Pt(8)}, StyleFunc: ui.Filled(c.colors.Background)},
+		core.View{Style: core.Style{Height: core.Pt(8)}, StyleFunc: theme.Filled(c.colors.Background)},
 		phone.Actions(cx,
 			closing(c.menu, phone.ActionRow{TestID: "diff-all-comments", Icon: lucide.MessageSquare, Text: func() string { return locales.DiffComments(cx, len(notes.Comments())) }, Push: true, OnPress: func() { c.comments.Set(true) }}),
 			closing(c.menu, phone.ActionRow{TestID: "btn-review-agent", Icon: lucide.ScanSearch, Text: saying(cx, locales.DiffReviewAgentRun), Push: true, Disabled: func() bool {

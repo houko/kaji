@@ -76,7 +76,7 @@ func workText(cx *core.Scope, w *workCompose) core.Node {
 			},
 			Leading: func(_ base.SuggestItem, i int) core.Node {
 				if i < len(shown) && shown[i].Icon != nil {
-					return ui.IconOf(shown[i].Icon, 18, colors.Muted)
+					return theme.IconOf(shown[i].Icon, 18, colors.Muted)
 				}
 				return nil
 			},
@@ -223,13 +223,13 @@ func (r workRow) Render(cx *core.Scope) core.Node {
 		kids = append(kids, r.End)
 	}
 	if r.Checked != nil {
-		kids = append(kids, core.Show{When: r.Checked, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 20, colors.AccentText) }})
+		kids = append(kids, core.Show{When: r.Checked, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 20, colors.AccentText) }})
 	}
 	return core.Group{
 		base.Button{TestID: r.TestID, LabelFunc: label, Selected: r.Checked, OnPress: func(core.PressEvent) { r.OnPress() },
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(63), Padding: core.Symmetric(7, phone.Inset)},
 			StyleFunc: func() core.Style {
-				return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(cx, -2)}
+				return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
 			}, Children: kids},
 		phone.Hairline(cx, phone.Inset+phone.AvatarTeam+12),
 	}
@@ -268,7 +268,7 @@ func (w *workCompose) agentOptions(cx *core.Scope) core.Node {
 	app, h, colors := w.app, w.app.Home, phone.ColorsOf(cx)
 	line := func(icon phone.Icon, label func(*core.Scope) string, value core.Node) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Edges{Left: phone.Inset, Right: 8}}, Children: []core.Node{
-			ui.IconOf(icon, 21, colors.Muted), phone.Label(func() string { return label(cx) }, phone.TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.NoShrink}), colors.Text, 1), value,
+			theme.IconOf(icon, 21, colors.Muted), phone.Label(func() string { return label(cx) }, phone.TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.NoShrink}), colors.Text, 1), value,
 		}}
 	}
 	tools := []core.Node{}

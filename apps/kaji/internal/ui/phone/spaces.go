@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -32,7 +33,7 @@ func Marks(children ...core.Node) core.Node {
 
 // Swatch is a dot in a color the user picked, such as a label's.
 func Swatch(tint func() core.Color) core.Node {
-	return core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(tint)}
+	return core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(tint)}
 }
 
 // Notice says something about the computer over a list: an icon in the avatars' column, what happened, and under it what it means and what can be done.
@@ -49,7 +50,7 @@ type Notice struct {
 func (n Notice) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
 	head := []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(avatarSize), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.IconOf(n.Icon, 22, n.Tint)}},
+		core.View{Style: core.Style{Width: core.Pt(avatarSize), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(n.Icon, 22, n.Tint)}},
 		Label(n.Title, TypeName.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(11, 0)}), colors.Text, 3),
 	}
 	right := Inset
@@ -67,7 +68,7 @@ func (n Notice) Render(cx *core.Scope) core.Node {
 func EmptyList(cx *core.Scope, icon Icon, text func() string, actions ...core.Node) core.Node {
 	colors := ColorsOf(cx)
 	return core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 14, Padding: core.Edges{Top: 120, Left: 32, Right: 32, Bottom: 32}}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 15, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{ui.IconOf(icon, 26, colors.Muted)}},
+		core.View{Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 15, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.Raised), Children: []core.Node{theme.IconOf(icon, 26, colors.Muted)}},
 		Label(text, TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}), colors.Muted, 0),
 		core.View{Style: core.Style{Gap: 4, Margin: core.Edges{Top: 4}, MaxWidth: core.Pct(100)}, Children: actions},
 	}}
