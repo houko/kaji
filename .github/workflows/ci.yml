@@ -100,8 +100,7 @@ jobs:
     name: Stage companion
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.stage != 'false' }}
-    # Trusted code, which is main and version tags, runs on Kaji's own Mac; everything else gets a hosted runner. The Mac refuses other jobs itself.
-    runs-on: ${{ github.repository == 'yldm-ai/kaji' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'kaji-macos' || 'macos-latest' }}
+    runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -120,7 +119,7 @@ jobs:
   desktop:
     name: Desktop with local voice
     if: github.repository == 'yldm-ai/kaji' && (github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag'))
-    runs-on: kaji-macos
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -151,8 +150,6 @@ jobs:
         run: |
           go vet ./apps/kaji/...
           go build -o "$RUNNER_TEMP/kaji-cli" ./apps/cli
-          # The runner is a shared Mac, so its own Git configuration stays as it is.
-          export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
           git config --global user.name 'Kaji CI'
           git config --global user.email 'ci@example.invalid'
           # The UI tests wait in real time for a real daemon, which a busy runner can exceed: a failed test runs again by itself, and one that fails three times fails the job. nsgotest cannot give all waits more time: https://github.com/nsgo-dev/nsgo/issues/5464
