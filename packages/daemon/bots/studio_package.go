@@ -24,6 +24,9 @@ func (s *Service) StudioPackage(ctx context.Context, req protocol.StudioControl)
 		return out, err
 	}
 	m := it.Studio
+	if ok && m != nil && (m.Cycle == "" || m.Stage != 5) {
+		return out, errors.New("only the release stage of a company cycle can be packaged")
+	}
 	if !ok || !req.UpdatedAt.Equal(it.UpdatedAt) || it.Status != protocol.BotItemClosed || m == nil || m.Phase != "review" || m.Stage != 5 || m.Cycle == "" || !m.QualityApproved() || !m.Evidence.Passed() {
 		return out, errors.New("approve a verified release candidate first")
 	}
