@@ -183,6 +183,44 @@ type world struct {
 	controlRoom bool
 	beams       []activeBeam
 	seenBeams   map[uint64]bool
+	// view is what the last step showed of the player and the camera, and still how long neither has moved.
+	view  sight
+	still float32
+}
+
+// The scene follows the player at liveRate. People and screens that only animate in place need restRate, as the city and the beach run, and each frame poses and skins the whole cast, so the rate is most of what an open office costs.
+const (
+	liveRate  = 60
+	restRate  = 30
+	restAfter = .4
+)
+
+type sight struct {
+	player, eye vec
+	turn        math3d.Quat
+	yaw, fovY   float32
+}
+
+func (s sight) near(o sight) bool {
+	const e = 1e-3
+	return s.player.Sub(o.player).Len() < e && s.eye.Sub(o.eye).Len() < e && absf(s.yaw-o.yaw) < e && absf(s.fovY-o.fovY) < e &&
+		absf(s.turn.X-o.turn.X) < e && absf(s.turn.Y-o.turn.Y) < e && absf(s.turn.Z-o.turn.Z) < e && absf(s.turn.W-o.turn.W) < e
+}
+
+// pace returns the rate for the steps after one of dt: the full rate while the player, the camera or the lift moves, and for restAfter seconds more.
+func (w *world) pace(dt float32, f Floor) int {
+	cam := w.camera(1)
+	now := sight{player: w.player, eye: cam.Pos, turn: cam.Rot, yaw: w.yaw, fovY: cam.Projection.FOVY}
+	if f.Lift != 0 || w.jumpTime != 0 || !now.near(w.view) {
+		w.still = 0
+	} else {
+		w.still += dt
+	}
+	w.view = now
+	if w.still < restAfter {
+		return liveRate
+	}
+	return restRate
 }
 
 // frame places a room's set: the origin of its back edge and the yaw that turns its front, local +Z, toward the player.
@@ -1177,7 +1215,9 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	})
 	// With the journal open, the software chart is static. Let the display
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
-	loop := &gameloop.Loop{Rate: 60, OnDemand: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
+	// A gpu.View renders on every display frame, so without MatchDisplayToRate a 120 Hz display draws each step twice.
+	var loop *gameloop.Loop
+	loop = &gameloop.Loop{Rate: liveRate, OnDemand: true, MatchDisplayToRate: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
 		f := floor()
 		if opening.GetUntracked() {
 			elapsed += float32(dt.Seconds())
@@ -1189,6 +1229,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			}
 		}
 		w.step(float32(dt.Seconds()), f, talk)
+		loop.Rate = w.pace(float32(dt.Seconds()), f)
 		frame.Set(frame.GetUntracked() + 1)
 	}}
 	loop.Run(cx)

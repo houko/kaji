@@ -290,6 +290,7 @@ func TestKajiInteractionMotion(t *testing.T) { workspaces.InteractionMotion(t) }
 func TestKajiMotionIsolation(t *testing.T)    { acceptance.MotionIsolation(t) }
 func TestKajiPaneNavigation(t *testing.T)     { acceptance.PaneNavigation(t) }
 func TestKajiDesktopNavigation(t *testing.T)  { acceptance.DesktopNavigation(t) }
+func TestKajiIdleScreens(t *testing.T)        { navigation.IdleScreens(t) }
 func TestKajiStudioTeam(t *testing.T)         { navigation.StudioTeam(t) }
 func TestKajiStudioFloors(t *testing.T)       { navigation.StudioFloors(t) }
 func TestKajiStudioReactions(t *testing.T)    { navigation.StudioReactions(t) }
