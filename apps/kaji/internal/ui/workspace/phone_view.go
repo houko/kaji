@@ -108,11 +108,17 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 			}
 		}
 	})
-	// Another agent's conversation opens at its end, without the keyboard.
+	// Another agent's conversation opens at its end, without the keyboard and without what was open over the last one.
 	cx.Effect(func() {
 		app.SelectedAgentID.Get()
+		app.SelectedWorkspaceID.Get()
 		cx.Untrack(func() {
+			for _, s := range []threadSheet{t.menu, t.selecting, t.rewinding, t.forking, t.ruling, t.details} {
+				s.close()
+			}
 			t.stepsOpen.Set(false)
+			t.asides.Set(false)
+			t.composer.steer.Set(false)
 			t.answered.Set(state.HeldAnswer{})
 			t.conv.CloseSearch()
 			t.conv.JumpToLatest()

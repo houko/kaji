@@ -586,6 +586,8 @@ type threadLine struct {
 	Text    func() string
 	Value   func() string
 	OnPress func()
+	// Disabled may be nil.
+	Disabled func() bool
 }
 
 func (l threadLine) Render(cx *core.Scope) core.Node {
@@ -599,7 +601,12 @@ func (l threadLine) Render(cx *core.Scope) core.Node {
 			return l.Text()
 		}
 		return l.Text() + ", " + l.Value()
-	}, OnPress: func(core.PressEvent) { l.OnPress() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(phone.Target)}, StyleFunc: phone.Pressed(cx),
+	}, Disabled: l.Disabled, OnPress: func(core.PressEvent) { l.OnPress() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(phone.Target)}, StyleFunc: func() core.Style {
+		if l.Disabled != nil && l.Disabled() {
+			return core.Style{Opacity: core.Alpha(.4)}
+		}
+		return phone.Pressed(cx)()
+	},
 		Children: append(kids, ui.Icon(lucide.ChevronRight, 17, colors.Faint))}
 }
 

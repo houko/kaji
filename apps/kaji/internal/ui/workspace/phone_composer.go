@@ -76,11 +76,31 @@ func (c *phoneComposer) steers() bool {
 	return c.steer.Get() && len(c.t.app.PendingAttachments.Get()) == 0
 }
 
+// denies is the permission Send says no to, with the text as the reason: the request on screen, when it is one of the agent the composer writes to (tracked).
+func (c *phoneComposer) denies() (state.SlotCard, bool) {
+	app := c.t.app
+	all := app.Control.Requests()
+	if len(all) == 0 || all[0].Kind != state.ControlPermission || all[0].Card.HostID != "" || all[0].Card.Agent.ID != app.SelectedAgentID.Get() {
+		return state.SlotCard{}, false
+	}
+	_, held := app.Control.Held(all[0].Key)
+	return all[0].Card, !held
+}
+
 func (c *phoneComposer) send(cx *core.Scope) {
 	app := c.t.app
 	draft := app.ComposerDraft.GetUntracked()
-	if app.Slot.DenyWithReason(draft) {
-		return
+	if text := strings.TrimSpace(draft); text != "" && !strings.HasPrefix(text, "/") {
+		var card state.SlotCard
+		var denies bool
+		cx.Untrack(func() { card, denies = c.denies() })
+		if denies {
+			// A stale decision must never fall through to sending the reason as a prompt.
+			if app.DecidePermission(card, protocol.PermissionDeny, text) {
+				app.ComposerDraft.Set("")
+			}
+			return
+		}
 	}
 	cx.PlayHaptic(core.HapticLight)
 	c.t.conv.JumpToLatest()
@@ -184,10 +204,11 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 
 func (c *phoneComposer) placeholder(cx *core.Scope) string {
 	app := c.t.app
+	_, denies := c.denies()
 	switch {
 	case app.Speech.Phase.Get() == state.VoicePhasePreparing && app.Speech.LocalStatus.Get() != "":
 		return app.Speech.LocalStatus.Get()
-	case app.Slot.DeniesOnSend():
+	case denies:
 		return locales.PhThreadDenyWhy(cx)
 	}
 	return locales.PhThreadMessage(cx)

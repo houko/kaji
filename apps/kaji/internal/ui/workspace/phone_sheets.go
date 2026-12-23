@@ -82,12 +82,16 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 			mode := func(name string, icon phone.Icon, text func(*core.Scope) string) core.Node {
 				return phone.ActionRow{TestID: "thread-rewind-" + name, Icon: icon, Text: func() string { return text(cx) }, OnPress: func() {
 					t.rewinding.close()
-					app.RewindAgentWithMode(id(), t.rewinding.row.GetUntracked().Sequence, name)
+					row := t.rewinding.row.GetUntracked()
+					app.RewindAgentWithMode(row.AgentID, row.Sequence, name)
 				}}
 			}
 			return phone.Actions(cx, mode("conversation", lucide.MessagesSquare, locales.RewindModeConversation), mode("files", lucide.Files, locales.RewindModeFiles), mode("both", lucide.RotateCcw, locales.RewindModeBoth))
 		})}},
-		phoneConfirm(cx, "thread-fork", t.forking.open, locales.PhThreadForkAsk, locales.PhThreadForkHere, func() { app.ForkAgent(id(), t.forking.row.GetUntracked().Sequence) }),
+		phoneConfirm(cx, "thread-fork", t.forking.open, locales.PhThreadForkAsk, locales.PhThreadForkHere, func() {
+			row := t.forking.row.GetUntracked()
+			app.ForkAgent(row.AgentID, row.Sequence)
+		}),
 		core.Show{When: t.ruling.open.Get, Then: func(cx *core.Scope) core.Node {
 			if p, ok := suggestionFor(app, id(), t.ruling.row.GetUntracked()); ok {
 				return RuleDialog(cx, app, p, t.ruling.close)
