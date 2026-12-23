@@ -167,7 +167,7 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	fixture.TabSelected(t, app, "tab-spaces")
 
 	// 7. The compose key opens the workspace composer over Spaces.
-	app.Press("id:compose-key")
+	fixture.PressCompose(app)
 	app.WaitFor("id:home-dispatch", 3*time.Second)
 	acceptLocalized(t, app, "home dispatch", w)
 	shot("09-home-dispatch")

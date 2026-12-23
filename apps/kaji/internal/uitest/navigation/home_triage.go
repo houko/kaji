@@ -306,7 +306,7 @@ func HomeRecovery(t *testing.T) {
 func HomeCompact(t *testing.T) {
 	app, _, _ := startHomeTestApp(t, 390, 844, nil)
 	fixture.PressMobileTab(app, "tab-spaces")
-	app.Press("id:compose-key")
+	fixture.PressCompose(app)
 	app.WaitFor("id:home-dispatch-send", 3*time.Second)
 	app.Settle()
 	options, send := app.Find("id:compose-options").WindowFrame(), app.Find("id:home-dispatch-send").WindowFrame()

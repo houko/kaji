@@ -68,7 +68,7 @@ func ProjectLauncher(t *testing.T) {
 	app.Resize(390, 844)
 	// On a phone the composer is a sheet, and its projects are a list.
 	fixture.PressMobileTab(app, "tab-spaces")
-	app.Press("id:compose-key")
+	fixture.PressCompose(app)
 	app.Press("id:home-project")
 	app.WaitFor("id:home-project-"+second, 3*time.Second)
 	app.Settle()

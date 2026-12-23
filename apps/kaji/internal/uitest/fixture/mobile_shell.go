@@ -31,6 +31,12 @@ func TabSelected(t *testing.T, app *nsgotest.App, tab string) {
 // MobileTabSelector names a tab of the phone's tab bar: tab-control, tab-spaces or tab-team.
 func MobileTabSelector(tab string) string { return "id:tab-bar >> id:" + tab }
 
+// PressCompose presses the phone's compose key, which takes input once the host has answered.
+func PressCompose(app *nsgotest.App) {
+	app.WaitUntil(20*time.Second, func() bool { return app.Enabled("id:compose-key") })
+	app.Press("id:compose-key")
+}
+
 // PressMobileTab shows a root page of the phone: a tab of its bar or, for tab-settings, the list the portrait in a tab's header opens. A pushed page covers the bar, so back leaves it first.
 func PressMobileTab(app *nsgotest.App, tab string) {
 	if tab == "tab-settings" {

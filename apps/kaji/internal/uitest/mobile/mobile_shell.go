@@ -146,9 +146,7 @@ func MobileNewTask(t *testing.T) {
 	app.WaitFor("id:tabbar", 5*time.Second)
 	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:spaces-surface", 3*time.Second)
-	// The key works once the host has answered, and sending once its projects are here.
-	app.WaitUntil(20*time.Second, func() bool { return app.Enabled("id:compose-key") })
-	app.Press("id:compose-key")
+	fixture.PressCompose(app)
 	app.WaitFor("id:home-dispatch", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-spaces")
 	if app.Exists("id:new-workspace-dialog") {
@@ -304,7 +302,7 @@ func MobileControlRoom(t *testing.T) {
 	app.WaitFor("id:control-row-"+row(first), 3*time.Second)
 
 	// 6. Compose speaks to everyone.
-	app.Press("id:compose-key")
+	fixture.PressCompose(app)
 	app.Press("id:compose-to-everyone")
 	app.WaitFor("id:compose-meet", 3*time.Second)
 	app.Type("id:home-dispatch-input", "Post a short status")
