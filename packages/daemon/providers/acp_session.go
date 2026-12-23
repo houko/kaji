@@ -397,7 +397,11 @@ func (p *ACPProvider) handleACPSessionUpdate(raw json.RawMessage, sink EventSink
 	}
 	switch u.SessionUpdate {
 	case "available_commands_update":
-		p.setCommands(parseACPCommands(raw))
+		cmds := parseACPCommands(raw)
+		p.SetCommands(cmds)
+		if s, ok := sink.(CommandsSink); ok {
+			s.OnCommands(cmds)
+		}
 	case "current_mode_update":
 		if u.CurrentModeID == "" {
 			return
@@ -427,7 +431,8 @@ func (p *ACPProvider) handleACPSessionUpdate(raw json.RawMessage, sink EventSink
 	}
 }
 
-func (p *ACPProvider) setCommands(cmds []protocol.SlashCommand) {
+// SetCommands implements CommandsKeeper.
+func (p *ACPProvider) SetCommands(cmds []protocol.SlashCommand) {
 	p.cmdMu.Lock()
 	p.lastCommands = cmds
 	p.cmdMu.Unlock()
@@ -500,7 +505,7 @@ func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (
 	cmdMu.Lock()
 	defer cmdMu.Unlock()
 	if len(cmds) > 0 {
-		p.setCommands(cmds)
+		p.SetCommands(cmds)
 	}
 	return ProviderCatalog{Models: st.Models, Modes: withAutoMode(st.Modes), Commands: cmds}, nil
 }

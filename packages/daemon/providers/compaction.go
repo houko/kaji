@@ -41,7 +41,7 @@ func compactCommand(instructions string) string {
 
 // Compact forwards a compaction to the base provider with this profile's launch override and options, or reports that the base provider cannot compact.
 func (p *profileProvider) Compact(ctx context.Context, req CompactRequest, sink EventSink) (TurnResult, error) {
-	c, ok := p.base.(Compactor)
+	c, ok := p.turns.(Compactor)
 	if !ok || !p.base.Capabilities().SupportsCompaction {
 		return TurnResult{}, ErrCompactionUnsupported
 	}

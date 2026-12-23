@@ -34,17 +34,16 @@ type ACPProviderSpec struct {
 	Models         []protocol.AgentModelDefinition
 	// ForceJSONRPC selects ACP JSON-RPC regardless of argv (plugin-registered ACP providers).
 	ForceJSONRPC bool
-	// ToolCall rewrites a vendor's tool call into the name and detail Kaji shows; nil keeps the generic mapping (see acp_transformers.go).
-	ToolCall func(call ACPToolCall, previous *ACPToolCall) (string, *protocol.ToolCallDetail)
-	// Notification handles a vendor notification the ACP client does not know and reports whether it did.
-	Notification func(method string, params json.RawMessage, sink EventSink) bool
+	// Vendor names the agent whose own tool calls and notifications Kaji translates (see acpVendors); empty keeps the generic mapping. It is a name rather than functions because worker processes build the provider from this spec.
+	Vendor string
 }
 
 // ACPProvider runs an Agent Client Protocol (JSON-RPC 2.0 over stdio) coding agent subprocess,
 // falling back to line-streaming CLI mode when the provider is not configured for ACP/RPC.
 type ACPProvider struct {
-	spec ACPProviderSpec
-	conf protocol.ProviderUserConf
+	spec   ACPProviderSpec
+	conf   protocol.ProviderUserConf
+	vendor acpVendor
 
 	cmdMu        sync.Mutex
 	lastCommands []protocol.SlashCommand
@@ -54,7 +53,7 @@ func NewACPProvider(spec ACPProviderSpec, conf protocol.ProviderUserConf) *ACPPr
 	if spec.Source == "" {
 		spec.Source = "builtin"
 	}
-	return &ACPProvider{spec: spec, conf: conf}
+	return &ACPProvider{spec: spec, conf: conf, vendor: acpVendors[spec.Vendor]}
 }
 
 func (p *ACPProvider) ID() string { return p.spec.ID }
@@ -213,7 +212,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		case "terminal/create", "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
 			go terminals.handle(r.Method, r.Params, r.Reply)
 		default:
-			if r.Notif && p.spec.Notification != nil && p.spec.Notification(r.Method, r.Params, sink) {
+			if r.Notif && p.vendor.notification != nil && p.vendor.notification(r.Method, r.Params, sink) {
 				return
 			}
 			_ = r.Reply(nil, stdiorpc.MethodNotFound("method not supported: "+r.Method))
@@ -398,12 +397,12 @@ func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, resul
 			callID = title
 		}
 		name := title
-		if p.spec.ToolCall != nil {
+		if p.vendor.toolCall != nil {
 			prev := toolCalls[callID]
 			call := mergeACPToolCall(u, prev)
 			call.MCPServers = mcpNames
 			toolCalls[callID] = &call
-			if n, d := p.spec.ToolCall(call, prev); d != nil {
+			if n, d := p.vendor.toolCall(call, prev); d != nil {
 				detail = d
 				if n != "" {
 					name = n

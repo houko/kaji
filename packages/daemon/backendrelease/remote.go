@@ -16,8 +16,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
-// ForHost returns the release source of SSH host setup: it fetches the signed CLI of version for the host's platform into home's cache.
+// ForHost returns the release source of SSH host setup: it fetches the signed CLI of version for the host's platform into home's cache. It is nil for a development version, which has no release.
 func ForHost(home, version string) func(context.Context, sshtunnel.Platform) (*sshtunnel.LocalBinary, error) {
+	if Version("v"+version) == "" {
+		return nil
+	}
 	return func(ctx context.Context, p sshtunnel.Platform) (*sshtunnel.LocalBinary, error) {
 		key, err := updatekey.ParsePublic(PublicKey)
 		if err != nil {

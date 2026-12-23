@@ -17,7 +17,11 @@ import (
 )
 
 // wireVersion is the version of the messages between a daemon and its workers. A daemon must keep reading the versions of the workers an older release may have left running.
-const wireVersion = 1
+const (
+	wireVersion = 2
+	// wireClaudeOnly workers run Claude and nothing else.
+	wireClaudeOnly = 1
+)
 
 // Requests the daemon sends.
 const (
@@ -25,6 +29,7 @@ const (
 	methodStart      = "turn.start"
 	methodCancel     = "turn.cancel"
 	methodSettle     = "turn.settle"
+	methodSteer      = "turn.steer"
 	methodAnswer     = "answer"
 	methodAck        = "ack"
 	methodStop       = "background.stop"
@@ -48,6 +53,7 @@ const (
 	kindUsage     entryKind = "usage"
 	kindObserved  entryKind = "usageObserved"
 	kindInfo      entryKind = "sessionInfo"
+	kindCommands  entryKind = "commands"
 	kindDone      entryKind = "done"
 	// Prompts; they stay in the log until they are answered. An ask without a turn belongs to work that outlived its turn.
 	kindPermission entryKind = "permission"
@@ -78,6 +84,7 @@ type entry struct {
 	Usage      *protocol.AgentUsage             `json:"usage,omitempty"`
 	Observed   *usage.Observation               `json:"observed,omitempty"`
 	Info       *providers.SessionInfo           `json:"info,omitempty"`
+	Commands   []protocol.SlashCommand          `json:"commands,omitempty"`
 	Result     *providers.TurnResult            `json:"result,omitempty"`
 	Err        *wireError                       `json:"err,omitempty"`
 	Permission *protocol.AgentPermissionRequest `json:"permission,omitempty"`
@@ -117,10 +124,15 @@ type turnState struct {
 }
 
 type startParams struct {
-	Conf         protocol.ProviderUserConf `json:"conf"`
-	Request      wireRequest               `json:"request"`
-	Compact      bool                      `json:"compact,omitempty"`
-	Instructions string                    `json:"instructions,omitempty"`
+	providers.Adapter
+	Request      wireRequest `json:"request"`
+	Compact      bool        `json:"compact,omitempty"`
+	Instructions string      `json:"instructions,omitempty"`
+}
+
+type steerParams struct {
+	TurnID string `json:"turnId"`
+	Text   string `json:"text"`
 }
 
 type turnParams struct {
@@ -162,6 +174,10 @@ type wireRequest struct {
 	Launch         providers.LaunchOverride            `json:"launch"`
 	LaunchEnv      map[string]string                   `json:"launchEnv,omitempty"`
 	Wrap           []string                            `json:"wrap,omitempty"`
+	// Steer marks a turn whose caller may send it messages while it runs.
+	Steer bool `json:"steer,omitempty"`
+	// NoQuestions marks a turn without anyone to answer questions.
+	NoQuestions bool `json:"noQuestions,omitempty"`
 }
 
 func requestToWire(r providers.TurnRequest) wireRequest {
@@ -169,7 +185,7 @@ func requestToWire(r providers.TurnRequest) wireRequest {
 		AgentID: r.AgentID, TurnID: r.TurnID, Cwd: r.Cwd, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
-		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap,
+		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Steer: r.SteerCh != nil, NoQuestions: r.AskQuestion == nil,
 	}
 }
 

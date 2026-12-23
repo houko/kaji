@@ -314,12 +314,22 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, host SessionHost) *Regis
 }
 
 func (r *Registry) newProfile(id, kind string, base Provider, conf protocol.ProviderUserConf) *profileProvider {
-	if claude, ok := base.(*ClaudeProvider); ok && r.sessions != nil {
-		base = r.sessions.Wrap(claude, conf)
-	}
 	p := newProfileProvider(id, kind, base, conf)
+	p.turns = r.hosted(base)
 	p.ctx = r.ctx
 	return p
+}
+
+// hosted returns p with its turns running on the registry's session host, or p itself where there is no host or p has to run in the daemon.
+func (r *Registry) hosted(p Provider) Provider {
+	if r.sessions == nil {
+		return p
+	}
+	adapter, ok := adapterOf(p)
+	if !ok {
+		return p
+	}
+	return r.sessions.Wrap(p, adapter)
 }
 
 // helperStopper is implemented by providers that keep helper processes alive beyond a single call (Claude's per-agent sessions). With force every helper stops now; without it helpers still in use stop once released.
@@ -393,6 +403,9 @@ func (r *Registry) InvalidProfiles() []string {
 func (r *Registry) Register(p Provider) {
 	if r.practiceOnly {
 		return
+	}
+	if _, ok := p.(*profileProvider); !ok {
+		p = r.hosted(p)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

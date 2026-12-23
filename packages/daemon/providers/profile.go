@@ -22,9 +22,11 @@ const (
 
 // profileProvider applies one providers.<id> config entry to a provider adapter: its identity (id, label, extends), launch overrides, static or additional models, option defaults and enablement, plus the runtime-discovered catalog cache.
 type profileProvider struct {
-	id     string
-	kind   string // built-in provider id the adapter implements, or "acp"
-	base   Provider
+	id   string
+	kind string // built-in provider id the adapter implements, or "acp"
+	base Provider
+	// turns runs the turns of base: base itself, or base with its sessions in worker processes.
+	turns  Provider
 	conf   protocol.ProviderUserConf
 	launch LaunchOverride
 
@@ -41,10 +43,11 @@ type profileProvider struct {
 func newProfileProvider(id, kind string, base Provider, conf protocol.ProviderUserConf) *profileProvider {
 	label := conf.Label
 	return &profileProvider{
-		id:   id,
-		kind: kind,
-		base: base,
-		conf: conf,
+		id:    id,
+		kind:  kind,
+		base:  base,
+		turns: base,
+		conf:  conf,
 		launch: LaunchOverride{
 			Command:         append([]string(nil), conf.Command...),
 			Env:             conf.Env,
@@ -324,7 +327,7 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	}
 	req.Launch = p.launch
 	req.Options = MergeProviderOptions(p.conf.Options, req.Options)
-	res, err := p.base.RunTurn(ctx, req, sink)
+	res, err := p.turns.RunTurn(ctx, req, sink)
 	if res.Persistence != nil {
 		res.Persistence.Provider = p.id
 	}
@@ -351,7 +354,7 @@ func (p *profileProvider) SupportsSteering() bool {
 
 // StopBackgroundWork forwards a background work stop to the base provider; the agent manager checks for it on the registered (wrapped) provider.
 func (p *profileProvider) StopBackgroundWork(ctx context.Context, agentID, itemID string) error {
-	st, ok := p.base.(BackgroundWorkStopper)
+	st, ok := p.turns.(BackgroundWorkStopper)
 	if !ok {
 		return fmt.Errorf("provider %q cannot stop background work", p.id)
 	}
@@ -360,7 +363,7 @@ func (p *profileProvider) StopBackgroundWork(ctx context.Context, agentID, itemI
 
 // CloseSession releases the base provider's long-lived per-agent session, if it keeps one.
 func (p *profileProvider) CloseSession(agentID string) {
-	if c, ok := p.base.(SessionCloser); ok {
+	if c, ok := p.turns.(SessionCloser); ok {
 		c.CloseSession(agentID)
 	}
 }

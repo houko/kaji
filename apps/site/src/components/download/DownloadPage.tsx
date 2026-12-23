@@ -103,8 +103,10 @@ export function DownloadPage() {
         <div className="wrap grid gap-x-16 gap-y-14 lg:grid-cols-2">
           <div className="min-w-0">
             <h2 className="text-2xl font-semibold sm:text-3xl">{t.download.terminal}</h2>
-            <h3 className="mt-6 mb-2 font-sans font-semibold">{t.download.terminalUnix}</h3>
-            <Command command={INSTALL_COMMANDS.unix} />
+            <h3 className="mt-6 mb-2 font-sans font-semibold">{t.download.macos.name}</h3>
+            <Command command={INSTALL_COMMANDS.macos} />
+            <h3 className="mt-5 mb-2 font-sans font-semibold">{t.download.terminalLinux}</h3>
+            <Command command={INSTALL_COMMANDS.linux} />
             <h3 className="mt-5 mb-2 font-sans font-semibold">{t.download.terminalWindows}</h3>
             <Command command={INSTALL_COMMANDS.windows} />
           </div>

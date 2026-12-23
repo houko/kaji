@@ -5,6 +5,7 @@ package providers
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -14,8 +15,8 @@ var ErrTurnDetached = errors.New("the turn continues in its worker process")
 
 // SessionHost runs provider sessions in processes that outlive the daemon.
 type SessionHost interface {
-	// Wrap returns claude with its interactive sessions running on the host.
-	Wrap(claude *ClaudeProvider, conf protocol.ProviderUserConf) Provider
+	// Wrap returns p, which adapter describes, with its interactive sessions running on the host.
+	Wrap(p Provider, adapter Adapter) Provider
 	// LiveTurns lists the unsettled turns of a session that survived the previous daemon, oldest first; ok is false when the agent has no such session.
 	LiveTurns(agentID string) (turns []LiveTurn, ok bool)
 	// ResumeSession takes a surviving session up again: its events reach req's callbacks from now on. drained is called once everything that happened before was delivered.
@@ -26,6 +27,48 @@ type SessionHost interface {
 	DiscardTurn(agentID, turnID string)
 	// Prune ends the surviving sessions of agents that keep refuses.
 	Prune(keep func(agentID string) bool)
+}
+
+// Adapter describes a provider as data, so that a worker process can build the same one.
+type Adapter struct {
+	// Kind is a built-in provider kind, "muse" or "acp".
+	Kind string                    `json:"kind,omitempty"`
+	Conf protocol.ProviderUserConf `json:"conf"`
+	// ACP is the agent an "acp" adapter runs.
+	ACP *ACPProviderSpec `json:"acp,omitempty"`
+}
+
+// adapterOf describes p; ok is false for a provider that only exists in the daemon, such as the demo.
+func adapterOf(p Provider) (a Adapter, ok bool) {
+	switch p := p.(type) {
+	case *ClaudeProvider:
+		return Adapter{Kind: "claude", Conf: p.conf}, true
+	case *CodexProvider:
+		return Adapter{Kind: "codex", Conf: p.conf}, true
+	case *OpenCodeProvider:
+		return Adapter{Kind: "opencode", Conf: p.conf}, true
+	case *PiRPCProvider:
+		return Adapter{Kind: p.spec.ID, Conf: p.conf}, true
+	case *MuseProvider:
+		return Adapter{Kind: "muse", Conf: p.conf}, true
+	case *ACPProvider:
+		return Adapter{Kind: "acp", Conf: p.conf, ACP: &p.spec}, true
+	}
+	return Adapter{}, false
+}
+
+// Provider builds the provider a describes.
+func (a Adapter) Provider() (Provider, error) {
+	switch {
+	case a.Kind == "acp" && a.ACP != nil:
+		return NewACPProvider(*a.ACP, a.Conf), nil
+	case a.Kind == "muse":
+		return NewMuseProvider(a.Conf), nil
+	}
+	if p := builtinProvider(a.Kind, a.Conf); p != nil {
+		return p, nil
+	}
+	return nil, fmt.Errorf("unknown provider kind %q", a.Kind)
 }
 
 // LiveTurn is one unsettled turn of a surviving session.

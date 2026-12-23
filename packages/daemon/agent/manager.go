@@ -742,17 +742,8 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 
 	sink := m.newSink(la, snap, turnID)
 
-	steerCh := make(chan string, 8)
-	la.mu.Lock()
-	la.steerCh = steerCh
-	la.mu.Unlock()
-	defer func() {
-		la.mu.Lock()
-		if la.steerCh == steerCh {
-			la.steerCh = nil
-		}
-		la.mu.Unlock()
-	}()
+	steerCh, stopSteering := la.openSteering()
+	defer stopSteering()
 
 	turnReq := m.turnRequest(la, snap, sysPrompt, agentEnv, turnID, sink)
 	turnReq.Prompt = effectivePrompt
@@ -769,6 +760,21 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 	startedAt := time.Now()
 	res, err := prov.RunTurn(ctx, turnReq, sink)
 	m.endTurn(la, snap, sink, startedAt, res, err, hooks)
+}
+
+// openSteering lets messages reach the running turn through the returned channel until stop is called.
+func (la *liveAgent) openSteering() (ch <-chan string, stop func()) {
+	steerCh := make(chan string, 8)
+	la.mu.Lock()
+	la.steerCh = steerCh
+	la.mu.Unlock()
+	return steerCh, func() {
+		la.mu.Lock()
+		if la.steerCh == steerCh {
+			la.steerCh = nil
+		}
+		la.mu.Unlock()
+	}
 }
 
 // newSink returns the sink that stores and streams the output of turn turnID.

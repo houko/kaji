@@ -14,15 +14,19 @@ The desktop app includes the CLI and manages a local daemon for you. Choose the 
 | --- | --- | --- |
 | macOS · Apple silicon | [DMG](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-macos-arm64.dmg) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-darwin-arm64) |
 | Windows · x64 | [Setup EXE](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-windows-x64-setup.exe) | [kaji-cli.exe](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-windows-amd64.exe) |
-| Linux · x64 | [AppImage](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-linux-x64.AppImage) · [Debian](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-linux-x64.deb) · [Arch](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-linux-x64.pkg.tar.gz) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-linux-amd64) |
+| Linux · x64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-linux-amd64) |
 
-On macOS, open the signed and notarized DMG and drag Kaji to Applications. On Windows, run the installer. The v0.1.0 installer has no Authenticode signature, so Windows may show an unknown publisher. On Linux, install the package for your distribution or mark the AppImage executable and run it.
+On macOS, open the signed and notarized DMG and drag Kaji to Applications. On Windows, run the installer. The v0.1.0 installer has no Authenticode signature, so Windows may show an unknown publisher.
 
 To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version --json` on macOS or Linux, or `.\kaji-cli.exe version --json` in PowerShell on Windows.
 
+### Linux
+
+Kaji has no desktop app for Linux. A Linux computer runs the daemon and your agents, and you work with it from Kaji on a Mac or Windows PC. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
+
 ### Another computer over SSH
 
-`kaji-cli host install user@server` installs Kaji on a macOS or Linux computer you can reach with SSH and starts its daemon. In the app, add an SSH host and choose **Install / start Kaji**. When that computer has a different system or processor, Kaji downloads the official release of the same version, checks its signature and copies it over, so the other computer needs no internet access.
+`kaji-cli host install user@server` installs Kaji on a macOS or Linux computer you can reach with SSH and starts its daemon. In the app, add an SSH host and choose **Install / start Kaji**. When that computer has a different system or processor, Kaji downloads the official release of the same version, checks its signature and copies it over, so the other computer needs no internet access. A version you built yourself has no official release, so it installs only on computers of the same system and processor.
 
 ### First run
 
@@ -140,6 +144,8 @@ The Go workspace contains runnable apps (`apps/`) and shared libraries (`package
 ## Development
 
 Use the Go version in [go.work](go.work) and run these commands from the repository root. Building the desktop app from source requires read access to the private `github.com/nsgo-dev/nsgo-voice` module. The [desktop installers](#install-kaji) already include voice support.
+
+Versions of builds made with `make` count from the newest release tag: `0.1.0.3-dev.11` is the eleventh commit after `v0.1.0.2`. Run `git fetch --tags` first to get new tags.
 
 ```sh
 # Build bin/kaji and launch the native app with the local CLI

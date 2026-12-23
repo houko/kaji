@@ -124,7 +124,10 @@ func (m *Manager) resumeTurn(la *liveAgent, snap protocol.AgentSnapshot, sysProm
 	}
 	m.watchTurn(la, snap.ID, turnID, nil)
 	m.watchTurnLimits(la, snap, turnID, "", m.limitConfig())
+	steerCh, stopSteering := la.openSteering()
+	req.SteerCh = steerCh
 	go func() {
+		defer stopSteering()
 		res, err := host.ResumeTurn(ctx, req, sink)
 		m.endTurn(la, snap, sink, startedAt, res, err, m.lifecycleHooks())
 	}()

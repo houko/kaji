@@ -25,9 +25,14 @@ func SchedulesAndScriptsVisual(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	kajiYAML := "scripts:\n  - id: web\n    type: service\n    command: python3 -m http.server $PORT --bind 127.0.0.1\n  - id: worker\n    type: service\n    command: sleep 600\n  - id: test\n    command: go test ./...\n"
+	kajiYAML := "scripts:\n  - id: web\n    type: service\n    command: python3 web.py\n  - id: worker\n    type: service\n    command: sleep 600\n  - id: test\n    command: go test ./...\n"
+	// `python3 -m http.server` looks up its own host name before it listens, which takes longer than the health wait on a machine with slow reverse DNS. A plain TCPServer skips the lookup.
+	webPy := "import http.server, os, socketserver\nsocketserver.TCPServer((\"127.0.0.1\", int(os.environ[\"PORT\"])), http.server.SimpleHTTPRequestHandler).serve_forever()\n"
 	for _, dir := range fixture.DemoWorkspaceDirs(t, started) {
 		if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte(kajiYAML), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "web.py"), []byte(webPy), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
