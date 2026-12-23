@@ -262,6 +262,16 @@ func failedChecksPrompt(pr protocol.PullRequestInfo) string {
 	return strings.Join(lines, "\n")
 }
 
+// checkLogsPrompt asks the agent to fix one failed check, with the end of its jobs' logs.
+func checkLogsPrompt(d protocol.CheckDetails) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "The CI check %q failed (%s). Please investigate and fix it.\n", d.Name, d.URL)
+	for _, j := range d.FailedJobs {
+		fmt.Fprintf(&b, "\n### %s (%s)\n```\n%s\n```\n", j.Name, j.Conclusion, j.LogTail)
+	}
+	return b.String()
+}
+
 func (g *gitOps) setAutoMerge(cx *core.Scope, enabled bool, method string) {
 	pr := g.openPR()
 	if pr == nil {
@@ -663,14 +673,9 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 					if d == nil {
 						return
 					}
-					var b strings.Builder
-					fmt.Fprintf(&b, "The CI check %q failed (%s). Please investigate and fix it.\n", d.Name, d.URL)
-					for _, j := range d.FailedJobs {
-						fmt.Fprintf(&b, "\n### %s (%s)\n```\n%s\n```\n", j.Name, j.Conclusion, j.LogTail)
-					}
 					g.checkOpen.Set(false)
 					g.app.ActivePane.Set(state.PaneChat)
-					g.app.SendRawPrompt(b.String())
+					g.app.SendRawPrompt(checkLogsPrompt(*d))
 				},
 			},
 			motion.Action{

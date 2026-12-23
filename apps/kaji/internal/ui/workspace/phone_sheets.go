@@ -98,7 +98,7 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 			it := t.details.row.Get().Item
 			var rows []core.Node
 			fact := func(id string, label func(*core.Scope) string, value string) {
-				rows = append(rows, phone.ActionRow{TestID: id, Text: func() string { return label(cx) }, Value: func() string { return value }})
+				rows = append(rows, phone.OrderFact(cx, id, func() string { return label(cx) }, func() string { return value }))
 			}
 			if it.TurnModel != "" {
 				fact("thread-details-model", locales.PhThreadModel, it.TurnModel)

@@ -32,30 +32,16 @@ func workspacePanels(cx *core.Scope, app *state.AppState, body core.Node) core.N
 	}
 }
 
-// terminalPane embeds NSGo's Ghostty-powered ui/terminal.View connected over the daemon's binary PTY stream, with Orca-style side-by-side multi-terminal split grid support.
-func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, dockOwner string) core.Node {
-	colors := ui.ColorsOf(cx)
-	var passKeys []string
-	if dockOwner != "" {
-		toggle, _ := state.ShortcutActionByID("terminal.dock")
-		if app.Shell.ShortcutCombo(toggle.ID) == toggle.Default {
-			passKeys = []string{toggle.Default}
-		}
-	}
+// attachTerminals attaches an existing terminal or launches a fresh shell when the user enters a workspace's Terminal pane. gone reports that the pane no longer belongs to a workspace.
+func attachTerminals(cx *core.Scope, app *state.AppState, gone func(workspace string) bool) {
 	autoStartedWS := core.NewSignal(cx, "")
-	findOpen := core.NewSignal(cx, false)
-	renameOpen := core.NewSignal(cx, false)
-	renameDraft := core.NewSignal(cx, "")
-
-	// Automatically attach an existing terminal or launch a fresh shell when entering a workspace's Terminal pane.
 	cx.Effect(func() {
 		_ = app.ConnGen.Get()
 		ws := app.SelectedWorkspace()
 		allTerms := app.Terminals.Get()
 		activeID := app.ActiveTerminalID.Get()
 		cx.Untrack(func() {
-			// A workspace change can reach this effect before the old dock unmounts.
-			if ws == nil || (dockOwner != "" && (ws.ID != dockOwner || !app.DockVisible())) {
+			if ws == nil || gone(ws.ID) {
 				return
 			}
 			// Terminals of the workspace shown before the list reloads are not this workspace's.
@@ -94,6 +80,24 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 		id := app.ActiveTerminalID.Get()
 		cx.Untrack(func() { app.FocusTerminal(id) })
 	})
+}
+
+// terminalPane embeds NSGo's Ghostty-powered ui/terminal.View connected over the daemon's binary PTY stream, with Orca-style side-by-side multi-terminal split grid support.
+func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, dockOwner string) core.Node {
+	colors := ui.ColorsOf(cx)
+	var passKeys []string
+	if dockOwner != "" {
+		toggle, _ := state.ShortcutActionByID("terminal.dock")
+		if app.Shell.ShortcutCombo(toggle.ID) == toggle.Default {
+			passKeys = []string{toggle.Default}
+		}
+	}
+	findOpen := core.NewSignal(cx, false)
+	renameOpen := core.NewSignal(cx, false)
+	renameDraft := core.NewSignal(cx, "")
+
+	// A workspace change can reach the effect before the old dock unmounts.
+	attachTerminals(cx, app, func(ws string) bool { return dockOwner != "" && (ws != dockOwner || !app.DockVisible()) })
 
 	sendKeys := func(seq []byte) {
 		tid := app.ActiveTerminalID.GetUntracked()

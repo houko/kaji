@@ -693,9 +693,9 @@ func phoneSpan(cx *core.Scope, d time.Duration) string {
 	case d <= 0:
 		return ""
 	case d < time.Minute:
-		return locales.PhThreadSeconds(cx, int(d/time.Second))
+		return locales.PhThreadSeconds(cx, fmt.Sprint(int(d/time.Second)))
 	case d < time.Hour:
-		return locales.PhThreadMinutes(cx, max(1, int(d.Round(time.Minute)/time.Minute)))
+		return locales.PhThreadMinutes(cx, fmt.Sprint(max(1, int(d.Round(time.Minute)/time.Minute))))
 	}
 	return locales.PhThreadHours(cx, fmt.Sprint(int(d/time.Hour)), fmt.Sprint(int(d%time.Hour/time.Minute)))
 }

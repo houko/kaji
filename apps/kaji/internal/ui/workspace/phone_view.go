@@ -211,23 +211,43 @@ func (t *phoneThread) diffButton(cx *core.Scope) core.Node {
 	}}
 }
 
+// phoneFind is a bar that looks for a word in what the page shows. id starts the test ids of its parts.
+type phoneFind struct {
+	ID          string
+	Value       func() string
+	OnChange    func(string)
+	Placeholder func() string
+	// At is where among how many matches the page stands, and None whether there is nothing to step through.
+	At         func() string
+	None       func() bool
+	Prev, Next func()
+	Close      func()
+}
+
+func (f phoneFind) Render(cx *core.Scope) core.Node {
+	colors, field := phone.ColorsOf(cx), &core.Ref{}
+	cx.Post(field.Focus)
+	return core.View{TestID: f.ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: phone.Inset, Right: 4, Top: 6, Bottom: 6}, FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
+		ui.Input{TestID: f.ID + "-input", Ref: field, Value: f.Value, OnChange: f.OnChange, OnSubmit: func(string) { f.Next() }, PlaceholderFunc: f.Placeholder, LabelFunc: f.Placeholder, Style: phoneFill.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))},
+		core.Show{When: func() bool { return f.Value() != "" }, Then: func(*core.Scope) core.Node {
+			at := phone.Label(f.At, phone.TypeMeta.Merge(core.Style{Padding: core.Edges{Left: 8}, FlexShrink: core.NoShrink}), colors.Muted, 1)
+			at.TestID = f.ID + "-count"
+			return at
+		}},
+		phone.IconButton{TestID: f.ID + "-prev", Icon: lucide.ChevronUp, Label: func() string { return locales.PhThreadFindPrev(cx) }, Disabled: f.None, OnPress: f.Prev},
+		phone.IconButton{TestID: f.ID + "-next", Icon: lucide.ChevronDown, Label: func() string { return locales.PhThreadFindNext(cx) }, Disabled: f.None, OnPress: f.Next},
+		phone.IconButton{TestID: f.ID + "-close", Icon: lucide.X, Label: func() string { return locales.ActionClose(cx) }, OnPress: f.Close},
+	}}
+}
+
+// matchAt says which of how many matches is the current one.
+func matchAt(at, of int) string { return strconv.Itoa(at) + "/" + strconv.Itoa(of) }
+
 // findBar looks for a word in the conversation.
 func (t *phoneThread) findBar(cx *core.Scope) core.Node {
-	search, colors := t.conv.Search(), t.colors
-	field := &core.Ref{}
-	cx.Post(field.Focus)
-	step := func(id string, icon phone.Icon, label func(*core.Scope) string, move func()) core.Node {
-		return phone.IconButton{TestID: id, Icon: icon, Label: func() string { return label(cx) }, Disabled: func() bool { return search.Count() == 0 }, OnPress: move}
-	}
-	return core.View{TestID: "thread-find", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: phone.Inset, Right: 4, Top: 6, Bottom: 6}}, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
-		ui.Input{TestID: "thread-find-input", Ref: field, Value: search.Query, OnChange: search.SetQuery, OnSubmit: func(string) { search.Next() }, PlaceholderFunc: func() string { return locales.ChatFindPlaceholder(cx) }, LabelFunc: func() string { return locales.ChatFindPlaceholder(cx) }, Style: phoneFill.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))},
-		core.Show{When: func() bool { return search.Query() != "" }, Then: func(*core.Scope) core.Node {
-			return phone.Label(func() string { return strconv.Itoa(search.Selected()) + "/" + strconv.Itoa(search.Count()) }, phone.TypeMeta.Merge(core.Style{Padding: core.Edges{Left: 8}}), colors.Muted, 1)
-		}},
-		step("thread-find-prev", lucide.ChevronUp, locales.PhThreadFindPrev, search.Previous),
-		step("thread-find-next", lucide.ChevronDown, locales.PhThreadFindNext, search.Next),
-		phone.IconButton{TestID: "thread-find-close", Icon: lucide.X, Label: func() string { return locales.ActionClose(cx) }, OnPress: t.conv.CloseSearch},
-	}}
+	search := t.conv.Search()
+	return phoneFind{ID: "thread-find", Value: search.Query, OnChange: search.SetQuery, Placeholder: func() string { return locales.ChatFindPlaceholder(cx) },
+		At: func() string { return matchAt(search.Selected(), search.Count()) }, None: func() bool { return search.Count() == 0 }, Prev: search.Previous, Next: search.Next, Close: t.conv.CloseSearch}
 }
 
 // phoneNotice is a bar over the conversation: what is wrong with the workspace or where it stands, and what to do about it.
