@@ -20,6 +20,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// controlQueued filters the conversations with a message that has not left the phone, whatever else they are.
+const controlQueued state.ControlFilter = "queued"
+
 const (
 	// controlQuiet is how many rows a page has at most to leave out the filters and give each row more lines.
 	controlQuiet = 8
@@ -79,7 +82,9 @@ type controlPage struct {
 	clock     *core.Signal[time.Time]
 	query     *core.Signal[string]
 	searching *core.Signal[bool]
-	view      func() controlView
+	// unsentOnly has the page show controlQueued, which ControlState does not know.
+	unsentOnly *core.Signal[bool]
+	view       func() controlView
 
 	scroll *core.Ref
 	last   controlView
@@ -105,7 +110,7 @@ type controlPage struct {
 func newControlPage(cx *core.Scope, app *state.AppState) *controlPage {
 	c := &controlPage{
 		cx: cx, app: app, colors: phone.ColorsOf(cx), clock: usageview.MinuteClock(cx),
-		query: core.NewSignal(cx, ""), searching: core.NewSignal(cx, false), sort: core.NewSignal(cx, 0),
+		query: core.NewSignal(cx, ""), searching: core.NewSignal(cx, false), unsentOnly: core.NewSignal(cx, false), sort: core.NewSignal(cx, 0),
 		later: core.NewSignal(cx, ""), task: core.NewSignal(cx, ""),
 		scroll: &core.Ref{}, moved: map[string]time.Time{}, shift: map[string]int{}, swipes: ui.NewSwipeActionsGroup(), followed: map[string]bool{},
 	}
@@ -121,17 +126,22 @@ func (c *controlPage) wanted() controlView {
 	if c.searching.Get() {
 		return controlView{Rows: c.matches()}
 	}
-	filter, counts := ctl.Filter.Get(), ctl.Counts()
-	v := controlView{Rows: ctl.Threads(), Stacked: filter == state.ControlWaiting}
+	filter, counts := c.filter(), c.counts()
+	v := controlView{Stacked: filter == state.ControlWaiting}
+	if filter == controlQueued {
+		v.Rows = c.queued()
+	} else {
+		v.Rows = ctl.Threads()
+	}
 	if filter == state.ControlAll || v.Stacked {
 		v.Deck = ctl.Deck.Get()
 	}
 	if filter == state.ControlAll {
 		v.Tasks = c.app.Home.Dispatches()
 	}
-	busy := counts[state.ControlWaiting]+counts[state.ControlFailed] > 0 || counts[state.ControlAll] > controlQuiet
+	busy := counts[state.ControlWaiting]+counts[state.ControlFailed]+counts[controlQueued] > 0 || counts[state.ControlAll] > controlQuiet
 	if busy || filter != state.ControlAll || counts[state.ControlSnoozed] > 0 {
-		for _, f := range state.ControlFilters {
+		for _, f := range slices.Insert(slices.Clone(state.ControlFilters), 2, controlQueued) {
 			if f == state.ControlAll || f == filter || counts[f] > 0 {
 				v.Chips = append(v.Chips, f)
 			}
@@ -143,11 +153,34 @@ func (c *controlPage) wanted() controlView {
 	return v
 }
 
+// filter is the chosen filter. As the others do, the one of what is still to be sent gives way to the whole list once it leaves nothing.
+func (c *controlPage) filter() state.ControlFilter {
+	if f := c.app.Control.Filter.Get(); f != state.ControlAll || !c.unsentOnly.Get() || len(c.queued()) == 0 {
+		return f
+	}
+	return controlQueued
+}
+
+// queued are the rows with a message that has not left the phone.
+func (c *controlPage) queued() []state.ControlRow {
+	return slices.DeleteFunc(slices.Clone(c.app.Control.Rows.Get()), func(r state.ControlRow) bool { return c.unsent(r) == "" })
+}
+
+// counts is how many rows each filter leaves. Nothing is known to run on hosts that do not answer.
+func (c *controlPage) counts() map[state.ControlFilter]int {
+	counts := c.app.Control.Counts()
+	counts[controlQueued] = len(c.queued())
+	if !slices.ContainsFunc(c.app.Control.Rows.Get(), func(r state.ControlRow) bool { return r.Kind == state.AttentionWorking && c.answers(r) }) {
+		delete(counts, state.ControlRunning)
+	}
+	return counts
+}
+
 // build is the list to show: what is wanted, held where a finger is on it or it is being read further down.
 func (c *controlPage) build() controlView {
 	c.sort.Get()
 	next := c.wanted()
-	ask := controlAsk{Filter: c.app.Control.Filter.Get(), Searching: c.searching.Get(), Query: c.query.Get()}
+	ask := controlAsk{Filter: c.filter(), Searching: c.searching.Get(), Query: c.query.Get()}
 	at := c.app.Control.DeckAt.Get()
 	fresh := !c.built || ask != c.asked
 	c.held = !fresh && (c.touched || c.scrolled)
@@ -346,9 +379,10 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 		mounted = true
 	})
 	// What the filter and the search leave is read from its start.
+	filter := core.NewMemo(cx, c.filter).Get
 	first := true
 	cx.Effect(func() {
-		c.app.Control.Filter.Get()
+		filter()
 		c.searching.Get()
 		c.query.Get()
 		if !first {
@@ -388,20 +422,26 @@ func (c *controlPage) header(cx *core.Scope) core.Node {
 }
 
 func (c *controlPage) chips(cx *core.Scope) core.Node {
-	filter := c.app.Control.Filter
 	names := map[state.ControlFilter]func(*core.Scope) string{
-		state.ControlAll: locales.PhControlAll, state.ControlWaiting: locales.PhControlWaiting, state.ControlRunning: locales.PhControlRunning,
+		controlQueued: locales.PhControlQueued, state.ControlAll: locales.PhControlAll, state.ControlWaiting: locales.PhControlWaiting, state.ControlRunning: locales.PhControlRunning,
 		state.ControlNew: locales.PhControlNew, state.ControlFailed: locales.PhControlFailed, state.ControlSnoozed: locales.PhControlSnoozed,
 	}
 	return phone.Chips(cx, "control-chips", func() []phone.Chip {
-		counts := c.app.Control.Counts()
+		counts := c.counts()
 		var out []phone.Chip
 		for _, f := range c.view().Chips {
 			out = append(out, phone.Chip{ID: cmp.Or(string(f), "all"), Text: names[f](cx), Count: counts[f], Waits: f == state.ControlWaiting})
 		}
 		return out
-	}, func() string { return cmp.Or(string(filter.Get()), "all") }, func(id string) {
-		filter.Set(state.ControlFilter(strings.TrimPrefix(id, "all")))
+	}, func() string { return cmp.Or(string(c.filter()), "all") }, func(id string) {
+		f := state.ControlFilter(strings.TrimPrefix(id, "all"))
+		cx.Batch(func() {
+			c.unsentOnly.Set(f == controlQueued)
+			if f == controlQueued {
+				f = state.ControlAll
+			}
+			c.app.Control.Filter.Set(f)
+		})
 	})
 }
 
@@ -457,7 +497,7 @@ func (c *controlPage) empty(cx *core.Scope) core.Node {
 	app := c.app
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch {
-		case c.searching.Get() || app.Control.Filter.Get() != state.ControlAll:
+		case c.searching.Get() || c.filter() != state.ControlAll:
 			return core.View{TestID: "control-nothing", Style: core.Style{Padding: core.Symmetric(28, phone.Inset), AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return locales.PhControlNothing(cx) }, phone.TypeBody, c.colors.Muted, 0)}}
 		case !phone.Online(app):
 			return phone.Unreached(cx, app)

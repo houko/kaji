@@ -295,6 +295,19 @@ func TestControlWhileTheHostIsAway(t *testing.T) {
 	if len(r.s.Control.Deck.Get()) != 0 || r.Exists("id:request-allow") {
 		t.Fatal("nothing can be answered while the host is away")
 	}
+	if r.Exists("id:control-chips-running") {
+		t.Fatal("nothing is known to run while the host is away")
+	}
+	// A message written now waits on the phone, and has a filter of its own.
+	r.set(func() {
+		r.s.Outbox.Enqueue(r.s.ActiveHostID.Get(), state.OutboxEntry{ID: "m1", AgentID: "agent-b", WorkspaceID: "b", Text: "Look at the size of the build"})
+	})
+	r.Press("id:control-chips-queued")
+	r.Settle()
+	r.wantOrder("under To send", "b")
+	r.Press("id:control-chips-all")
+	r.Settle()
+	r.Advance(state.CardGuard)
 	if got := r.order(); !slices.Contains(got, "a") {
 		t.Fatalf("what waits should be a row: %v", got)
 	}

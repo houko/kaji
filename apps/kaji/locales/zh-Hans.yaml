@@ -7342,6 +7342,8 @@ phControlPin:
   message: "置顶"
 phControlNothing:
   message: "这里没有内容"
+phControlQueued:
+  message: "待发送"
 phControlToSend:
   message: "待发送：{text}"
 phControlWasRunning:

@@ -32,12 +32,14 @@ type controlRowState struct {
 }
 
 // live reports whether the row's host answers, so that what it says is so now.
-func (r controlRowState) live() bool {
-	row := r.row()
+func (r controlRowState) live() bool { return r.answers(r.row()) }
+
+// answers reports whether row's host is there.
+func (c *controlPage) answers(row state.ControlRow) bool {
 	if row.HostID != "" {
 		return !row.Offline
 	}
-	return phone.Online(r.app)
+	return phone.Online(c.app)
 }
 
 // runs reports whether the row's work can be stopped from here.
@@ -239,16 +241,15 @@ func (r controlRowState) lastPrompt() string {
 	return ""
 }
 
-// unsent is the oldest message of the user's to the row that has not left the phone.
-func (r controlRowState) unsent() string {
-	row := r.row()
+// unsent is the oldest message of the user's to row that has not left the phone.
+func (c *controlPage) unsent(row state.ControlRow) string {
 	if row.HostID != "" {
 		return ""
 	}
-	for _, e := range r.app.Outbox.Entries() {
+	for _, e := range c.app.Outbox.Entries() {
 		ws := e.WorkspaceID
 		if e.AgentID != "" {
-			agents := r.app.Agents.Get()
+			agents := c.app.Agents.Get()
 			if i := slices.IndexFunc(agents, func(a protocol.AgentSnapshot) bool { return a.ID == e.AgentID }); i >= 0 {
 				ws = agents[i].WorkspaceID
 			}
@@ -264,7 +265,7 @@ func (r controlRowState) tone() phone.Tone {
 	switch row := r.row(); {
 	case row.Waits():
 		return phone.ToneWaiting
-	case r.unsent() != "":
+	case r.unsent(r.row()) != "":
 		return phone.ToneQueued
 	case row.Kind == state.AttentionFailed || row.Kind == state.AttentionUsageLimited:
 		return phone.ToneFailed
@@ -291,7 +292,7 @@ func (r controlRowState) preview() string {
 		}
 		return phone.RequestKind(cx, req)
 	case phone.ToneQueued:
-		return locales.PhControlToSend(cx, protocol.PreviewText(r.unsent()))
+		return locales.PhControlToSend(cx, protocol.PreviewText(r.unsent(r.row())))
 	case phone.ToneFailed:
 		if r.openMission() {
 			return protocol.PreviewText(cmp.Or(controlWaitText(cx, row.Mission.WaitReason), row.Agent.LastError, studioPhase(cx, row.Mission)))

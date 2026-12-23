@@ -7342,6 +7342,8 @@ phControlPin:
   message: "一番上に固定"
 phControlNothing:
   message: "該当なし"
+phControlQueued:
+  message: "送信待ち"
 phControlToSend:
   message: "送信待ち: {text}"
 phControlWasRunning:

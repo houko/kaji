@@ -7416,6 +7416,8 @@ phControlPin:
   message: "Pin to top"
 phControlNothing:
   message: "Nothing here"
+phControlQueued:
+  message: "To send"
 phControlToSend:
   message: "To send: {text}"
 phControlWasRunning:
