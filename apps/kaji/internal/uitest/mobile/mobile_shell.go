@@ -402,6 +402,10 @@ func StudioMobile(t *testing.T) {
 		if i == 0 {
 			// Another department takes along what was typed.
 			app.Type("id:home-dispatch-input", "Calendar "+room)
+			// The demo team only works in the practice folder.
+			app.Press("id:home-project")
+			app.Press("id:studio-practice")
+			app.WaitForGone("id:studio-practice", 3*time.Second)
 			app.Press("id:compose-options")
 			app.Press("id:studio-department")
 			app.Press("id:studio-room-data")

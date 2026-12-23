@@ -140,7 +140,10 @@ func MobileWork(t *testing.T) {
 	app.Press("id:bot-home-perm-allow")
 	app.WaitUntil(10*time.Second, func() bool { app.Advance(200 * time.Millisecond); return !app.Exists("id:bot-home-perm-card") })
 	app.Press("id:bot-about")
-	app.WaitFor("id:contact-name >> text:Reviewer", 5*time.Second)
+	app.WaitFor("id:contact-name", 5*time.Second)
+	if got := app.Find("id:contact-name").Text; got != "Reviewer" {
+		t.Fatalf("the page is about %q", got)
+	}
 	app.Settle()
 	app.Screenshot("work/bot-contact")
 	app.Resize(320, 640)
@@ -174,7 +177,10 @@ func MobileWork(t *testing.T) {
 		return err == nil && rio != ""
 	})
 	app.Press("id:team-person-" + rio)
-	app.WaitFor("id:contact-name >> text:Rio", 5*time.Second)
+	app.WaitFor("id:contact-name", 5*time.Second)
+	if got := app.Find("id:contact-name").Text; got != "Rio" {
+		t.Fatalf("the page is about %q", got)
+	}
 	app.Press("id:studio-ctrl-move")
 	app.WaitFor("id:studio-ctrl-move-room-launch", 3*time.Second)
 	app.Press("id:studio-ctrl-move-room-launch")
