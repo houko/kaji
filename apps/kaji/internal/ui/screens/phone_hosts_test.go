@@ -114,3 +114,46 @@ func TestRefusedComputerAsksForPairing(t *testing.T) {
 		t.Error("the page still offers to reconnect")
 	}
 }
+
+// startSettings opens a section of the settings as its page at 320 points.
+func startSettings(t *testing.T, section string) (*nsgotest.App, *state.AppState) {
+	t.Helper()
+	app, s := startHosts(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+		s.SettingsSection.Set(section)
+		s.Shell.MoreDetailOpen.Set(true)
+		return PhoneSettingsPage(cx, s, section)
+	})
+	app.Resize(320, 720)
+	app.Settle()
+	return app, s
+}
+
+func TestPhoneThemesFillTwoColumns(t *testing.T) {
+	app, s := startSettings(t, state.SettingsAppearance)
+	_ = s.AppearancePref.Set("dark")
+	app.Settle()
+	picker := app.Find("id:theme-picker").WindowFrame()
+	cards := app.Query("id:theme-picker >> role:button")
+	if len(cards) < 4 || picker.Size.Width < 250 {
+		t.Fatalf("%d cards in %v points", len(cards), picker.Size.Width)
+	}
+	for i, c := range cards {
+		f := c.WindowFrame()
+		at := picker.Origin.X + core.Points(i%2)*(picker.Size.Width+8)/2
+		if want := (picker.Size.Width - 8) / 2; f.Size.Width < want-1 || f.Size.Width > want+1 || f.Origin.X < at-1 || f.Origin.X > at+1 {
+			t.Errorf("%s is %v wide at %v, want %v at %v", c.Props.TestID, f.Size.Width, f.Origin.X, want, at)
+		}
+	}
+	chosen, plain := app.Find("id:theme-choice-dark").Style, app.Find("id:theme-choice-light").Style
+	if chosen.Background != plain.Background || chosen.BorderColor == plain.BorderColor {
+		t.Errorf("the chosen theme differs by more or less than its ring: %+v and %+v", chosen, plain)
+	}
+}
+
+func TestPhoneInstructionsFillTheCard(t *testing.T) {
+	app, _ := startSettings(t, state.SettingsModels)
+	field := app.Find("id:settings-auto-compact-instructions").WindowFrame()
+	if field.Origin.X != 32 || field.Size.Width != 320-2*32 {
+		t.Errorf("the field is %v wide at %v, want all of the card", field.Size.Width, field.Origin.X)
+	}
+}

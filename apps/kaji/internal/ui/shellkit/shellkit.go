@@ -73,7 +73,11 @@ func VariantLabel(cx *core.Scope, name string) string {
 
 // ThemePicker is a grid of swatches for light, dark, system and the dark variants.
 func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
+	colors, compact := ui.ColorsOf(cx), motion.Look.Use(cx) != nil
+	size := core.Style{Width: core.Pt(88)}
+	if compact {
+		size = core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
+	}
 	choices := themeChoices()
 	nodes := make([]core.Node, 0, len(choices))
 	for _, c := range choices {
@@ -92,9 +96,12 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 				_ = app.AppearancePref.Set(ch.appearance)
 				_ = app.Shell.ThemeVariant.Set(ch.variant)
 			},
-			Style: core.Style{Width: core.Pt(88), Gap: 6, Padding: core.All(6), CornerRadius: 9, BorderWidth: 1.5, AlignItems: core.AlignCenter},
+			Style: core.Style{Gap: 6, Padding: core.All(6), CornerRadius: 9, BorderWidth: 1.5, AlignItems: core.AlignCenter}.Merge(size),
 			StyleFunc: func() core.Style {
-				if selected() {
+				switch {
+				case compact && selected():
+					return core.Style{BorderColor: colors.Accent()}
+				case selected():
 					return core.Style{BorderColor: colors.Accent(), Background: colors.Now().Selection}
 				}
 				return core.Style{BorderColor: colors.Line()}
@@ -107,6 +114,17 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 				core.Text{ContentFunc: func() string { return ch.label(cx) }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Text)},
 			},
 		})
+	}
+	if compact {
+		// Two equal columns. An odd card at the end stays as wide as the others.
+		if len(nodes)%2 == 1 {
+			nodes = append(nodes, core.View{Style: size})
+		}
+		var rows []core.Node
+		for pair := range slices.Chunk(nodes, 2) {
+			rows = append(rows, core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: pair})
+		}
+		return core.View{TestID: "theme-picker", Style: core.Style{Gap: 8}, Children: rows}
 	}
 	return core.View{TestID: "theme-picker", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: nodes}
 }

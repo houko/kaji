@@ -187,6 +187,14 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		row.Below = append(row.Below, c.Node)
 	case motion.Input:
 		c.Style.Width, c.Style.MaxWidth = core.Pct(100), core.Length{}
+		if own := c.StyleFunc; own != nil {
+			// The width a field asks for is that beside a title.
+			c.StyleFunc = func() core.Style {
+				s := own()
+				s.Width = core.Length{}
+				return s
+			}
+		}
 		row.Below = append(row.Below, c)
 	case ui.Slider:
 		c.Style.Width = core.Pct(100)
