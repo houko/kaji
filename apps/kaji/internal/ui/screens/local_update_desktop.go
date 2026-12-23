@@ -68,9 +68,9 @@ func localUpdateRow(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			switch v.Phase {
 			case "":
-				if u.DaemonSelected.Current.ID != "" || u.DaemonSelected.Current.Binary != "" {
+				if u.DaemonPinned() {
 					add("rollback-backend", locales.LocalRestoreBackend, func() {
-						prev := u.DaemonSelected.Previous
+						prev := u.PreviousDaemon()
 						u.View.Set(state.LocalUpdateView{
 							Phase:      state.LocalReady,
 							DaemonOnly: true,

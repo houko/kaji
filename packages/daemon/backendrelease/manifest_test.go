@@ -97,8 +97,44 @@ func TestReleasePolicy(t *testing.T) {
 			t.Errorf("accepted %q", v)
 		}
 	}
-	if CanUpdate(devrelease.DaemonTarget{ID: "local"}) || CanUpdate(devrelease.DaemonTarget{Binary: "explicit"}) {
+	if CanUpdate(devrelease.DaemonTarget{ID: "local"}, "0.1.0.4") || CanUpdate(devrelease.DaemonTarget{Binary: "explicit", Version: "0.1.0.4"}, "0.1.0.4") {
 		t.Fatal("would override a local selection")
+	}
+	if !CanUpdate(devrelease.DaemonTarget{}, "0.1.0.4") || !CanUpdate(devrelease.DaemonTarget{Binary: "explicit", Version: "0.1.0"}, "0.1.0.4") {
+		t.Fatal("a selection that no longer runs blocks updates")
+	}
+}
+
+func TestSuperseded(t *testing.T) {
+	for _, tc := range []struct {
+		pinned, app string
+		want        bool
+	}{
+		{"0.1.0", "0.1.0.4", true},
+		{"0.1.0.3", "0.1.0.4", true},
+		{"0.1.0.4-dev.7", "0.1.0.4", true},
+		{"0.1.0.4-beta", "0.1.0.4", true},
+		{"0.1.0.9", "0.1.0.10", true},
+		{"0.1.0-dev.b70fe4cc50722d5eb70fe4cc50722d5eb70fe4cc", "0.1.0.4", true},
+		{"0.1.0.5-dev.2", "0.1.0.5-dev.11", true},
+		{"0.1.0.4", "0.1.0.4", false},
+		{"0.1.0", "0.1.0.0", false},
+		{"0.1.0.5-dev.11", "0.1.0.4", false},
+		{"0.1.0.5", "0.1.0.4", false},
+		{"0.2.0", "0.1.0.4", false},
+		{"", "0.1.0.4", false},
+		{"custom", "0.1.0.4", false},
+		{"0.1.0", "", false},
+		{"0.1.0", "dev", false},
+		{"0.1.0.x", "0.1.0.4", false},
+	} {
+		if got := Superseded(devrelease.DaemonTarget{Binary: "kaji", Version: tc.pinned}, tc.app); got != tc.want {
+			t.Errorf("local %q in app %q: superseded %v, want %v", tc.pinned, tc.app, got, tc.want)
+		}
+	}
+	download := devrelease.DaemonTarget{Binary: "kaji", Repo: Repository, Version: "0.1.0.4"}
+	if !Superseded(download, "0.1.0.4") || Superseded(download, "0.1.0.3") {
+		t.Error("a download is needed only until the app has its version")
 	}
 }
 

@@ -281,8 +281,13 @@ func TestActiveCLISelectionPrecedence(t *testing.T) {
 	if got := ActiveCLI(home); got != current {
 		t.Fatalf("ActiveCLI(home) = %q, want %q", got, current)
 	}
-	if got := selectedCLI(home, "1.1.0", previous); got != current {
-		t.Fatal("overrode an explicit selection")
+	for app, want := range map[string]string{"0.9.0.4": current, "1.0.0": current, "1.0.0.1-dev.3": previous, "1.1.0": previous, "unknown": current} {
+		if got := selectedCLI(home, app, previous); got != want {
+			t.Errorf("app %s with a local 1.0.0 selected runs %q, want %q", app, got, want)
+		}
+	}
+	if got := selectedCLI(home, "1.1.0", ""); got != current {
+		t.Fatal("dropped the selection without a bundled CLI to run")
 	}
 	if _, err := devrelease.SelectDaemon(home, devrelease.DaemonTarget{Binary: current, Repo: backendrelease.Repository, SHA256: sum, Version: "1.0.0", Protocol: protocol.ProtocolVersion}); err != nil {
 		t.Fatal(err)
