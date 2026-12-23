@@ -49,14 +49,14 @@ func taskGroup(cx *core.Scope, app *state.AppState, id string, label func(*core.
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						if expanded() {
-							return ui.Icon(lucide.ChevronDown, 12, colors.Faint)
+							return theme.Icon(lucide.ChevronDown, 12, colors.Faint)
 						}
-						return ui.Icon(lucide.ChevronRight, 12, colors.Faint)
+						return theme.Icon(lucide.ChevronRight, 12, colors.Faint)
 					}),
 					core.Text{ContentFunc: func() string { return strings.ToUpper(label(cx)) }, MaxLines: 1,
 						Style:     core.Style{FontSize: 10.5, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.4, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-						StyleFunc: ui.Colored(colors.Muted)},
-					ui.Textf(func() string { return strconv.Itoa(len(rows())) }, 11, ui.Medium, colors.Muted),
+						StyleFunc: theme.Colored(colors.Muted)},
+					theme.Textf(func() string { return strconv.Itoa(len(rows())) }, 11, ui.Medium, colors.Muted),
 				},
 			},
 			core.Show{When: expanded, Then: func(cx *core.Scope) core.Node {
@@ -114,10 +114,10 @@ func taskRow(cx *core.Scope, app *state.AppState, item func() state.TaskEntry, m
 					Children: []core.Node{
 						core.Dynamic(func(cx *core.Scope) core.Node {
 							if main {
-								return ui.Icon(lucide.Workflow, 14, colors.Accent)
+								return theme.Icon(lucide.Workflow, 14, colors.Accent)
 							}
 							kind := item().Kind
-							return ui.Icon(theme.AttentionGlyph(kind), 12, func() core.Color { return theme.AttentionColor(kind, cx.Dark(), colors.Faint()) })
+							return theme.Icon(theme.AttentionGlyph(kind), 12, func() core.Color { return theme.AttentionColor(kind, cx.Dark(), colors.Faint()) })
 						}),
 						core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1,
 							Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
@@ -129,7 +129,7 @@ func taskRow(cx *core.Scope, app *state.AppState, item func() state.TaskEntry, m
 								return style
 							}},
 						core.Show{When: func() bool { return item().TranscriptID != "" }, Then: func(cx *core.Scope) core.Node {
-							return ui.Icon(lucide.ScrollText, 13, colors.Muted)
+							return theme.Icon(lucide.ScrollText, 13, colors.Muted)
 						}},
 					},
 				},

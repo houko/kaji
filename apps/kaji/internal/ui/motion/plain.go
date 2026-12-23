@@ -3,6 +3,7 @@ package motion
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // plainRowPad is what ui.FormRow keeps free at its sides.
@@ -19,7 +20,7 @@ func plainSection(cx *core.Scope, s FormSection) core.Node {
 			of = func() string { return fixed }
 		}
 		return core.Show{When: func() bool { return of() != "" }, Then: func(*core.Scope) core.Node {
-			return core.Text{Role: role, ContentFunc: of, Style: core.Style{FontSize: 13, LineHeight: 18}.Merge(style), StyleFunc: ui.Colored(tint)}
+			return core.Text{Role: role, ContentFunc: of, Style: core.Style{FontSize: 13, LineHeight: 18}.Merge(style), StyleFunc: theme.Colored(tint)}
 		}}
 	}
 	rows := make([]core.Node, len(s.Children))
@@ -54,7 +55,7 @@ func plainDivided(colors ui.Colors, node core.Node) core.Node {
 		return region
 	}
 	node, inset := plainRow(node)
-	return core.Group{node, core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset, Right: plainRowPad - plainPagePad}}, StyleFunc: ui.Filled(colors.Line)}}
+	return core.Group{node, core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset, Right: plainRowPad - plainPagePad}}, StyleFunc: theme.Filled(colors.Line)}}
 }
 
 // plainRow is a section's row with its sides on the text edge, whatever padding a row that is not a FormRow gives itself, and where the hairline under it starts. A settings item wraps its row in a View of its own.

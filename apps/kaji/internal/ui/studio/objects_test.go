@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nsgo-dev/game/pkg/input"
-	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/input"
+	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

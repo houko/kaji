@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -61,7 +62,7 @@ func (c *controlPhone) staffPage(cx *core.Scope) core.Node {
 		phone.PageHeader(cx, func() string { return "" }, func() { c.app.Shell.MobileBack() }, core.Show{When: waits, Then: func(cx *core.Scope) core.Node {
 			return base.Button{TestID: "studio-ctrl-next", LabelFunc: func() string { return locales.PhoneNextPerson(cx, next().Name) }, OnPress: func(core.PressEvent) { goNext() },
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: 12, Right: 8}}, Children: []core.Node{
-					phone.Label(func() string { return locales.PhoneNext(cx) }, phone.TypeButton.Merge(core.Style{FontWeight: ui.Medium}), colors.Muted, 1), ui.Icon(lucide.ChevronRight, 18, colors.Muted),
+					phone.Label(func() string { return locales.PhoneNext(cx) }, phone.TypeButton.Merge(core.Style{FontWeight: ui.Medium}), colors.Muted, 1), theme.Icon(lucide.ChevronRight, 18, colors.Muted),
 				}}
 		}}),
 		core.Show{When: known, Then: func(cx *core.Scope) core.Node {
@@ -70,7 +71,7 @@ func (c *controlPhone) staffPage(cx *core.Scope) core.Node {
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, Padding: core.Edges{Top: 2, Left: phone.Inset, Right: phone.Inset}}, Children: []core.Node{
 						phone.Avatar{Size: 52, Name: func() string { return emp().Name }, Badge: func() phone.Badge { return c.badge(emp()) }},
 						core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
-							core.Text{Role: core.RoleHeader, ContentFunc: func() string { return emp().Name }, MaxLines: 2, Style: phone.TypePerson, StyleFunc: ui.Colored(colors.Text)},
+							core.Text{Role: core.RoleHeader, ContentFunc: func() string { return emp().Name }, MaxLines: 2, Style: phone.TypePerson, StyleFunc: theme.Colored(colors.Text)},
 							phone.Label(func() string {
 								e := emp()
 								return strings.Join(slices.DeleteFunc([]string{e.Role, c.department(e)}, func(s string) bool { return s == "" }), " · ")
@@ -109,7 +110,7 @@ func (c *controlPhone) staffPage(cx *core.Scope) core.Node {
 							phone.Button{TestID: "studio-ctrl-next-person", Text: func() string { return locales.PhoneNextPerson(cx, next().Name) }, OnPress: goNext},
 						}}
 					}},
-					core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Top: 18}}, StyleFunc: ui.Filled(colors.Line)},
+					core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Top: 18}}, StyleFunc: theme.Filled(colors.Line)},
 					c.staffActions(cx, emp, moving),
 				),
 				c.staffDock(cx, emp),
@@ -125,7 +126,7 @@ func (c *controlPhone) staffActions(cx *core.Scope, emp func() controlEmployee, 
 	when := func(shown func(controlEmployee) bool, row phone.ActionRow) core.Node {
 		// Each row carries its own hairline, so the list stays whole as rows come and go.
 		return core.Show{When: func() bool { return shown(emp()) }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Children: []core.Node{row, core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: 51}}, StyleFunc: ui.Filled(c.colors.Line)}}}
+			return core.View{Children: []core.Node{row, core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: 51}}, StyleFunc: theme.Filled(c.colors.Line)}}}
 		}}
 	}
 	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
@@ -199,7 +200,7 @@ func (c *controlPhone) pageRequest(cx *core.Scope, emp func() controlEmployee, n
 			if mono {
 				style = phone.TypeMono.Merge(core.Style{FontSize: 14, LineHeight: 21})
 			}
-			kids = append(kids, box(core.Text{Content: text, Selectable: core.SelectableOn, Style: style, StyleFunc: ui.Colored(colors.Text)}))
+			kids = append(kids, box(core.Text{Content: text, Selectable: core.SelectableOn, Style: style, StyleFunc: theme.Colored(colors.Text)}))
 			if p.Description != "" && p.Description != text && p.Description != n.Title() {
 				kids = append(kids, phone.Label(func() string { return p.Description }, phone.TypeBody, colors.Muted, 0))
 			}

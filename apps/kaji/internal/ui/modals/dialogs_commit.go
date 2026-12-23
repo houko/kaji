@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -151,7 +152,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Show{
 								When: func() bool { return len(files.Get()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Textf(func() string { return locales.ShipBlockNoChanges(cx) }, 12.5, ui.Regular, colors.Muted)
+									return theme.Textf(func() string { return locales.ShipBlockNoChanges(cx) }, 12.5, ui.Regular, colors.Muted)
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.Scroll{

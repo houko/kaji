@@ -17,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modelview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -281,8 +282,8 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 		return core.Dynamic(func(sc *core.Scope) core.Node {
 			gold := func() core.Color { return core.RGB(0xffdc89) }
 			pale := func() core.Color { return core.RGB(0xc8d9eb) }
-			text := func(v string) core.Node { return ui.Text(v, 13, ui.Regular, pale) }
-			title := func(v string) core.Node { return ui.Text(v, 15, ui.Semibold, gold) }
+			text := func(v string) core.Node { return theme.Text(v, 13, ui.Regular, pale) }
+			title := func(v string) core.Node { return theme.Text(v, 15, ui.Semibold, gold) }
 			row := func(nodes ...core.Node) core.Node {
 				return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 7, AlignItems: core.AlignCenter}, Children: nodes}
 			}

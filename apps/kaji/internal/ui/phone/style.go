@@ -69,7 +69,7 @@ func (c Colors) Disabled() core.Color { return c.role(theme.PhoneDisabled, c.Fai
 
 // Label is a text that follows its content and color, cut after lines unless lines is 0.
 func Label(text func() string, style core.Style, tint func() core.Color, lines int) core.Text {
-	return core.Text{ContentFunc: text, Style: style, StyleFunc: ui.Colored(tint), MaxLines: lines}
+	return core.Text{ContentFunc: text, Style: style, StyleFunc: theme.Colored(tint), MaxLines: lines}
 }
 
 // Initial is the letter an avatar shows for a name: its first, or its last character for a Chinese, Japanese or Korean name, whose first is the family's or a diminutive.

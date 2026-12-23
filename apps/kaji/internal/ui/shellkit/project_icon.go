@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // projectIconSide is the size of a project's mark in its section header.
@@ -36,7 +37,7 @@ func ProjectMark(cx *core.Scope, app *state.AppState, prefix, projectID string, 
 			Children: []core.Node{core.Text{
 				ContentFunc: func() string { return projectInitial(name()) },
 				Style:       core.Style{FontSize: 9.5, FontWeight: core.FontWeightSemibold},
-				StyleFunc:   ui.Colored(colors.Muted),
+				StyleFunc:   theme.Colored(colors.Muted),
 			}},
 		}
 	})

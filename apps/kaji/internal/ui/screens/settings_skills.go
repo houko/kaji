@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -207,7 +208,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-								Children: []core.Node{ui.Textf(func() string {
+								Children: []core.Node{theme.Textf(func() string {
 									if p := pending.Get(); p != nil {
 										return locales.SkillsBundleConfirmRemove(cx, strings.Join(p.removals, ", "))
 									}
@@ -255,7 +256,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Padding: core.Symmetric(8, 12)},
-						Children: []core.Node{ui.Textf(func() string {
+						Children: []core.Node{theme.Textf(func() string {
 							dirs := make([]string, 0, len(current().InstallDirs))
 							for _, d := range current().InstallDirs {
 								dirs = append(dirs, homeRelative(d))

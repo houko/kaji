@@ -75,7 +75,7 @@ func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 					return core.Style{Background: colors.Raised(), BorderColor: tone()}
 				},
 				Children: []core.Node{
-					ui.Icon(lucide.Goal, 15, tone),
+					theme.Icon(lucide.Goal, 15, tone),
 					core.View{
 						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
 						Children: []core.Node{
@@ -241,7 +241,7 @@ func goalTurnRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 		TestID: "goal-turn-row",
 		Style:  core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
 		Children: []core.Node{
-			ui.Icon(lucide.Goal, 13, colors.Muted),
+			theme.Icon(lucide.Goal, 13, colors.Muted),
 			core.Text{
 				ContentFunc: label,
 				MaxLines:    2,
@@ -270,7 +270,7 @@ func goalAchievedDivider(cx *core.Scope, itemFn func() protocol.TimelineRow) cor
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					rule(),
-					ui.Icon(lucide.CircleCheckBig, 14, success),
+					theme.Icon(lucide.CircleCheckBig, 14, success),
 					core.Text{
 						TestID: "goal-achieved-summary",
 						ContentFunc: func() string {

@@ -140,10 +140,10 @@ func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, prov
 
 	header := []core.Node{
 		core.Text{ContentFunc: func() string { return metric().Label }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-		ui.Textf(func() string { return FormatPercent(metric().UsedPercent) }, 12.5, ui.Semibold, colors.Text),
+		theme.Textf(func() string { return FormatPercent(metric().UsedPercent) }, 12.5, ui.Semibold, colors.Text),
 	}
 	if pinnable {
-		header = append(header, ui.Icon(func() *core.SVG {
+		header = append(header, theme.Icon(func() *core.SVG {
 			if pinned() {
 				return lucide.Pin()
 			}
@@ -330,7 +330,7 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 					core.Show{
 						When: hasGroups,
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Icon(lucide.ChevronRight, 12, colors.Faint)
+							return theme.Icon(lucide.ChevronRight, 12, colors.Faint)
 						},
 					},
 				},
@@ -390,7 +390,7 @@ func pinnedWindowChip(cx *core.Scope, colors ui.Colors, now *core.Signal[time.Ti
 				ContentFunc: func() string { return w().ShortLabel },
 				MaxLines:    1,
 				Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink},
-				StyleFunc:   ui.Colored(colors.Muted),
+				StyleFunc:   theme.Colored(colors.Muted),
 			},
 			core.View{
 				Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(20), Direction: core.Row},
@@ -434,7 +434,7 @@ func AgentAccountUsage(cx *core.Scope, app *state.AppState, provider func() stri
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							ui.Textf(func() string { return snap().Label }, 12.5, ui.Semibold, colors.Text),
+							theme.Textf(func() string { return snap().Label }, 12.5, ui.Semibold, colors.Text),
 							core.Show{
 								When: func() bool { return snap().Plan != "" },
 								Then: func(cx *core.Scope) core.Node {

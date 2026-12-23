@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -180,7 +181,7 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 															return target
 														}
 														return locales.AgentStatusRunning(cx)
-													}, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 12.5}, StyleFunc: ui.Colored(colors.Muted)},
+													}, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
 												},
 											}
 										},
@@ -277,8 +278,8 @@ func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							ui.Icon(lucide.ListOrdered, 13, colors.Muted),
-							ui.Textf(func() string {
+							theme.Icon(lucide.ListOrdered, 13, colors.Muted),
+							theme.Textf(func() string {
 								if ag := app.Agent(agentID()); ag != nil {
 									return locales.ComposerQueuedCount(cx, len(ag.QueuedMessages))
 								}
@@ -336,7 +337,7 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, onRemo
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
-			ui.Icon(icon, 11, colors.Muted),
+			theme.Icon(icon, 11, colors.Muted),
 			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 			motion.IconButton{
 				Icon:      lucide.X,

@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // Kind is a button's weight. Only the action that moves work forward is Primary.
@@ -60,7 +61,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 	return base.Button{TestID: b.TestID, LabelFunc: label, Busy: b.Busy, Disabled: func() bool { return off() || busy() }, OnPress: func(core.PressEvent) { b.OnPress() },
 		Style: style,
 		StyleFunc: func() core.Style {
-			s := core.Style{FocusVisible: ui.FocusRing(cx, 2), Active: &core.Style{Opacity: core.Alpha(.7)}}
+			s := core.Style{FocusVisible: ui.FocusRing(2), Active: &core.Style{Opacity: core.Alpha(.7)}}
 			switch {
 			case b.Kind == Plain:
 			case off():
@@ -77,7 +78,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		Children: []core.Node{core.Show{When: busy, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: tint} }, Else: func(*core.Scope) core.Node {
 			var kids core.Group
 			if b.Icon != nil {
-				kids = append(kids, ui.IconOf(b.Icon, 18, tint))
+				kids = append(kids, theme.IconOf(b.Icon, 18, tint))
 			}
 			if b.Text != nil {
 				kids = append(kids, Label(b.Text, text.Merge(core.Style{TextAlign: core.TextAlignCenter, FlexShrink: core.Shrink(1)}), tint, 2))
@@ -120,7 +121,7 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 	}
 	return base.Button{TestID: b.TestID, LabelFunc: b.Label, Disabled: b.Disabled, OnPress: func(core.PressEvent) { b.OnPress() },
 		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink, CornerRadius: radius}, StyleFunc: pressed(cx),
-		Children: []core.Node{ui.IconOf(b.Icon, size, func() core.Color {
+		Children: []core.Node{theme.IconOf(b.Icon, size, func() core.Color {
 			if b.Disabled != nil && b.Disabled() {
 				return colors.Disabled()
 			}
@@ -133,11 +134,11 @@ func PickerFace(cx *core.Scope, icon Icon, text func() string, style core.Style)
 	colors := ColorsOf(cx)
 	var kids []core.Node
 	if icon != nil {
-		kids = append(kids, ui.IconOf(icon, 18, colors.Muted))
+		kids = append(kids, theme.IconOf(icon, 18, colors.Muted))
 	}
 	kids = append(kids,
 		Label(text, core.Style{FontSize: 15, LineHeight: 21, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.Merge(style), colors.Text, 1),
-		ui.Icon(lucide.ChevronDown, 14, colors.Faint))
+		theme.Icon(lucide.ChevronDown, 14, colors.Faint))
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, MinHeight: core.Pt(Target), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: kids}
 }
 
@@ -167,7 +168,7 @@ func Segments[T comparable](cx *core.Scope, idPrefix string, values []T, label f
 				return colors.Muted()
 			}, 1)}})
 	}
-	return core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Padding: core.All(3), CornerRadius: radius}, StyleFunc: ui.Filled(colors.Raised), Children: kids}
+	return core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Padding: core.All(3), CornerRadius: radius}, StyleFunc: theme.Filled(colors.Raised), Children: kids}
 }
 
 // Field is a text field on the surface color that grows with its lines.
@@ -209,7 +210,7 @@ func SendButton(cx *core.Scope, id string, label func() string, disabled func() 
 			}
 			return core.Style{Background: colors.AccentFill(), Active: &core.Style{Background: colors.Now().AccentPressed}}
 		},
-		Children: []core.Node{ui.Icon(lucide.ArrowUp, 21, func() core.Color {
+		Children: []core.Node{theme.Icon(lucide.ArrowUp, 21, func() core.Color {
 			if disabled() {
 				return colors.Disabled()
 			}

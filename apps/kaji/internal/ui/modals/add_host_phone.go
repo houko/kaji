@@ -5,10 +5,10 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
@@ -44,7 +44,7 @@ func addHostSheet(cx *core.Scope, app *state.AppState, f addHostForm) core.Node 
 		core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Top: 4, Bottom: 16}}, Children: []core.Node{
 			core.Show{When: func() bool { l, _ := f.scanned(); return l != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "add-host-scanned", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
-					ui.Icon(lucide.Monitor, 21, colors.Muted),
+					theme.Icon(lucide.Monitor, 21, colors.Muted),
 					phone.Label(func() string { _, host := f.scanned(); return host }, phone.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Text, 1),
 				}}
 			}, Else: func(cx *core.Scope) core.Node {

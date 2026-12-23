@@ -56,7 +56,7 @@ func compactionCard(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Nod
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					rule(),
-					ui.Icon(lucide.FoldVertical, 14, tone),
+					theme.Icon(lucide.FoldVertical, 14, tone),
 					core.Text{
 						TestID:      "compaction-summary",
 						ContentFunc: func() string { return compactionSummary(cx, detail(), itemFn().Item.Streaming) },
@@ -158,7 +158,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 			TestID:   "context-meter-details",
 			Icon:     lucide.Gauge,
 			TextFunc: func() string { return locales.ContextWindowTitle(cx) },
-			Trailing: ui.Textf(func() string {
+			Trailing: theme.Textf(func() string {
 				ag := app.SelectedAgent()
 				if ag == nil || ag.Usage == nil || ag.Usage.ContextWindowMaxTokens <= 0 {
 					return ""
@@ -268,11 +268,11 @@ func compactHandoffCard(cx *core.Scope, app *state.AppState, agentID string) cor
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					ui.Icon(lucide.FoldVertical, 15, colors.Accent),
-					ui.Textf(func() string { return locales.CompactUnsupportedTitle(cx) }, 13, ui.Medium, colors.Text),
+					theme.Icon(lucide.FoldVertical, 15, colors.Accent),
+					theme.Textf(func() string { return locales.CompactUnsupportedTitle(cx) }, 13, ui.Medium, colors.Text),
 				},
 			},
-			ui.Textf(func() string { return locales.CompactUnsupportedMessage(cx) }, 12.5, ui.Regular, colors.Muted),
+			theme.Textf(func() string { return locales.CompactUnsupportedMessage(cx) }, 12.5, ui.Regular, colors.Muted),
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 				Children: []core.Node{

@@ -7,14 +7,15 @@ import (
 	"math"
 	"time"
 
-	"github.com/nsgo-dev/game/pkg/math3d"
-	"github.com/nsgo-dev/game/pkg/render3d"
-	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -62,7 +63,7 @@ func View(cx *core.Scope, read func(context.Context) ([]byte, error)) core.Node 
 
 func Status(cx *core.Scope, msg string) core.Node {
 	return core.View{TestID: "model-status", Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(14)},
-		Children: []core.Node{ui.Text(msg, 13, ui.Regular, ui.ColorsOf(cx).Muted)}}
+		Children: []core.Node{theme.Text(msg, 13, ui.Regular, ui.ColorsOf(cx).Muted)}}
 }
 
 func viewport(cx *core.Scope, m *model, fail func()) core.Node {
@@ -86,11 +87,12 @@ func viewport(cx *core.Scope, m *model, fail func()) core.Node {
 			pan = e.Translation
 			dirty = true
 		},
-		OnWheel: func(e core.WheelEvent) {
+		OnWheel: func(e core.WheelEvent) bool {
 			if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {
 				o.scale(float32(math.Exp(-float64(e.Delta.Y) * .003)))
 				update()
 			}
+			return true
 		},
 		OnPinch: func(e core.GestureEvent) {
 			if e.Phase == core.GestureBegan {
@@ -152,7 +154,7 @@ func viewport(cx *core.Scope, m *model, fail func()) core.Node {
 	bar := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(4)},
 		Children: []core.Node{
 			motion.IconButton{TestID: "model-minus", Icon: lucide.Minus, LabelFunc: func() string { return locales.ModelZoomOut(cx) }, OnPress: func() { o.scale(.8); update() }},
-			ui.Textf(func() string { return fmt.Sprintf("%.0f%%", zoom.Get()*100) }, 13, ui.Semibold, colors.Text),
+			theme.Textf(func() string { return fmt.Sprintf("%.0f%%", zoom.Get()*100) }, 13, ui.Semibold, colors.Text),
 			motion.IconButton{TestID: "model-plus", Icon: lucide.Plus, LabelFunc: func() string { return locales.ModelZoomIn(cx) }, OnPress: func() { o.scale(1.25); update() }},
 			motion.IconButton{TestID: "model-reset", Icon: lucide.RotateCcw, LabelFunc: func() string { return locales.ModelReset(cx) }, OnPress: func() { o = home(); update() }},
 		},

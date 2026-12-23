@@ -307,7 +307,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Children: []core.Node{
 								modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
 									hostFolderField(cx, app, folder, "add-project-path", locales.ShellFolderPlaceholder)),
-								ui.Textf(func() string { return locales.ShellSuggested(cx) }, 12.5, ui.Medium, colors.Text),
+								theme.Textf(func() string { return locales.ShellSuggested(cx) }, 12.5, ui.Medium, colors.Text),
 								core.Scroll{TestID: "add-project-suggestions", StyleFunc: func() core.Style {
 									// Keep the centered dialog steady as provider history arrives.
 									return core.Style{Height: core.Pt(min(208, max(72, cx.Env().Window().Height-420))), MinHeight: core.Pt(0)}
@@ -344,7 +344,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return errText.Get() != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(errText.Get, 12, ui.Regular, colors.Danger)
+							return theme.Textf(errText.Get, 12, ui.Regular, colors.Danger)
 						},
 					},
 				},
@@ -688,9 +688,9 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 // onboardingChoice is one selectable card of a wizard step: a title, and a line about it when detail is set.
 func onboardingChoice(cx *core.Scope, testID string, basis core.Points, title, detail func() string, selected func() bool, choose func()) core.Node {
 	colors := ui.ColorsOf(cx)
-	children := []core.Node{core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)}}
+	children := []core.Node{core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)}}
 	if detail != nil {
-		children = append(children, core.Text{ContentFunc: detail, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)})
+		children = append(children, core.Text{ContentFunc: detail, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)})
 	}
 	return motion.Button{
 		TestID:    testID,
@@ -906,7 +906,7 @@ func onboardingCompany(cx *core.Scope, d *companyDraft, failure func() string) c
 			core.Show{
 				When: func() bool { return failure() != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(failure, 12, ui.Regular, colors.Danger)
+					return theme.Textf(failure, 12, ui.Regular, colors.Danger)
 				},
 			},
 		},
@@ -918,7 +918,7 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func(), con
 	canManage := func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage) }
 	return core.View{TestID: "onboarding-providers", Style: core.Style{Gap: 6}, Children: []core.Node{
 		core.Show{When: func() bool { return len(app.Providers.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return ui.Textf(func() string { return locales.ShellOnboardNoAgents(cx) }, 13, ui.Regular, colors.Muted)
+			return theme.Textf(func() string { return locales.ShellOnboardNoAgents(cx) }, 13, ui.Regular, colors.Muted)
 		}},
 		core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
 			func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
@@ -945,10 +945,10 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func(), con
 					},
 					Children: []core.Node{
 						theme.ProviderMark{Provider: id, Extends: item().Extends, Size: 16, TestID: "provider-icon-" + id},
-						core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-						core.Show{When: chosen, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 16, colors.Accent) }},
+						core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 13}, StyleFunc: theme.Colored(colors.Text)},
+						core.Show{When: chosen, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 16, colors.Accent) }},
 						motion.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
-						core.Show{When: func() bool { return id != "demo" && canManage() }, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.ChevronRight, 14, colors.Muted) }},
+						core.Show{When: func() bool { return id != "demo" && canManage() }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 14, colors.Muted) }},
 					},
 				}
 			}),
@@ -1010,7 +1010,7 @@ func onboardingProjects(cx *core.Scope, app *state.AppState) core.Node {
 				OnChange: app.Home.SetProject,
 			}
 		}, Else: func(cx *core.Scope) core.Node {
-			return ui.Textf(func() string {
+			return theme.Textf(func() string {
 				if canAdd() {
 					return locales.ShellOnboardProjectLater(cx)
 				}
@@ -1038,10 +1038,10 @@ func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, fa
 	colors := ui.ColorsOf(cx)
 	row := func(icon func() *core.SVG, label func(*core.Scope) string, value func() string) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
-			ui.Icon(icon, 16, colors.Accent),
-			ui.Textf(func() string { return label(cx) }, 12.5, ui.Regular, colors.Muted),
+			theme.Icon(icon, 16, colors.Accent),
+			theme.Textf(func() string { return label(cx) }, 12.5, ui.Regular, colors.Muted),
 			core.View{Style: core.Style{FlexGrow: 1}},
-			core.Text{ContentFunc: value, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{ContentFunc: value, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 		}}
 	}
 	return core.View{TestID: "onboarding-summary", Style: core.Style{Gap: 14}, Children: []core.Node{
@@ -1063,12 +1063,12 @@ func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, fa
 			return screens.FirstTask(cx, app, busy, runDemo, finish)
 		}},
 		core.Show{When: func() bool { return failure() != "" }, Then: func(cx *core.Scope) core.Node {
-			return ui.Textf(failure, 12, ui.Regular, colors.Danger)
+			return theme.Textf(failure, 12, ui.Regular, colors.Danger)
 		}},
 		core.Show{When: func() bool { return !busy() && app.ServerInfo.Get().Access.Allows(protocol.PermAccessManage) }, Then: func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return app.ConnStatus.Get() == "connected" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-					ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
+					theme.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
 					motion.Action{TestID: "onboarding-pair", TextFunc: func() string { return locales.HostPair(cx) }, Icon: lucide.QrCode, Variant: ui.ButtonOutline, OnPress: func() { app.PairDialogOpen.Set(true) }},
 				}}
 			}, Else: func(cx *core.Scope) core.Node {
@@ -1118,8 +1118,8 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 										core.View{
 											Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8},
 											Children: []core.Node{
-												ui.Textf(func() string { return r.Version }, 15, ui.Semibold, colors.Text),
-												ui.Textf(func() string { return r.Date }, 12, ui.Regular, colors.Muted),
+												theme.Textf(func() string { return r.Version }, 15, ui.Semibold, colors.Text),
+												theme.Textf(func() string { return r.Date }, 12, ui.Regular, colors.Muted),
 											},
 										},
 									}
@@ -1128,7 +1128,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 									}
 									for _, s := range r.Sections {
 										children = append(children,
-											ui.Textf(func() string { return s.Title }, 13, ui.Semibold, colors.Text),
+											theme.Textf(func() string { return s.Title }, 13, ui.Semibold, colors.Text),
 											ui.TextView{Markdown: s.Body, Selectable: true})
 									}
 									return core.View{TestID: "changelog-release-" + r.Version, Style: core.Style{Gap: 8}, Children: children}
@@ -1173,18 +1173,18 @@ func keymapComparison(cx *core.Scope, app *state.AppState) core.Node {
 		return cell
 	}
 	label := func(text func() string) core.Node {
-		return core.Text{ContentFunc: text, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)}
+		return core.Text{ContentFunc: text, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)}
 	}
 	rowStyle := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 0), Borders: core.Edges{Bottom: 1}}
 	rowColors := func() core.Style {
 		return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 	}
-	children := []core.Node{ui.Textf(func() string { return locales.ShellWhatsNewKeys(cx) }, 15, ui.Semibold, colors.Text)}
+	children := []core.Node{theme.Textf(func() string { return locales.ShellWhatsNewKeys(cx) }, 15, ui.Semibold, colors.Text)}
 	for _, row := range keymapRows() {
 		old, next := keyRange(cx, row, func(c state.ChangedDefault) string { return c.Old }), keyRange(cx, row, func(c state.ChangedDefault) string { return c.New })
 		arrow := core.Node(core.View{Style: core.Style{Width: core.Pt(12)}})
 		if old != "" {
-			arrow = ui.Icon(lucide.ArrowRight, 12, colors.Faint)
+			arrow = theme.Icon(lucide.ArrowRight, 12, colors.Faint)
 		}
 		first := row[0]
 		children = append(children, core.View{

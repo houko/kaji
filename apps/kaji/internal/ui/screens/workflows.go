@@ -239,7 +239,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 							core.View{
 								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(800), Gap: 20},
 								Children: []core.Node{
-									ui.Textf(func() string { return locales.WorkflowsSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
+									theme.Textf(func() string { return locales.WorkflowsSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
 									// YAML Authoring Editor
 									motion.Reveal{
 										When: showEditor.Get,
@@ -303,7 +303,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 														Style: core.Style{Padding: core.All(20), AlignItems: core.AlignCenter, Gap: 8},
 														Children: []core.Node{
 															core.Show{When: func() bool { return !compact.Get() }, Then: func(*core.Scope) core.Node { return motion.Miniature("pane-scripts", 128, 128) }},
-															ui.Textf(func() string { return locales.WorkflowsEmpty(cx) }, 13, ui.Regular, colors.Muted),
+															theme.Textf(func() string { return locales.WorkflowsEmpty(cx) }, 13, ui.Regular, colors.Muted),
 															motion.Action{
 																TextFunc: func() string { return locales.WorkflowsNewSample(cx) },
 																Variant:  ui.ButtonSecondary,
@@ -404,7 +404,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																	core.View{
 																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 																		Children: []core.Node{
-																			ui.Textf(func() string {
+																			theme.Textf(func() string {
 																				r := item()
 																				return fmt.Sprintf("%s · %s", r.Name, r.StartedAt.Local().Format("15:04:05"))
 																			}, 13, ui.Medium, colors.Text),
@@ -463,7 +463,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																					return core.Style{Background: colors.Inset(), BorderColor: theme.StatusWarning(cx.Dark())}
 																				},
 																				Children: []core.Node{
-																					ui.Textf(func() string {
+																					theme.Textf(func() string {
 																						if g := item().PendingGate; g != nil {
 																							return locales.WorkflowsGateWaiting(cx) + ": " + g.Prompt
 																						}
@@ -472,7 +472,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																					core.Show{
 																						When: func() bool { g := item().PendingGate; return g != nil && g.Summary != "" },
 																						Then: func(cx *core.Scope) core.Node {
-																							return ui.Textf(func() string {
+																							return theme.Textf(func() string {
 																								if g := item().PendingGate; g != nil {
 																									return g.Summary
 																								}
@@ -542,7 +542,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																							}
 																						},
 																					},
-																					ui.Textf(func() string {
+																					theme.Textf(func() string {
 																						st := sFn()
 																						name := st.Name
 																						if st.Attempt > 1 {
@@ -568,7 +568,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																	core.Show{
 																		When: func() bool { return runFooter(item()) != "" },
 																		Then: func(cx *core.Scope) core.Node {
-																			return ui.Textf(func() string { return runFooter(item()) }, 12, ui.Regular, func() core.Color {
+																			return theme.Textf(func() string { return runFooter(item()) }, 12, ui.Regular, func() core.Color {
 																				if item().Status == "failed" {
 																					return theme.StatusDanger(cx.Dark())
 																				}

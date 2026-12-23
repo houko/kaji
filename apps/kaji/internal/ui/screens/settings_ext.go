@@ -24,17 +24,17 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 		TitleFunc: func() string { return locales.IntegrationsTaskTitle(cx) },
 		Children: []core.Node{
 			settingItem(cx, app, "integrations.github-issues", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
-				ui.Textf(func() string { return "GitHub Issues" }, 14, ui.Semibold, colors.Text),
-				ui.Textf(func() string { return locales.IntegrationsGithubDetail(cx) }, 12.5, ui.Regular, colors.Muted),
+				theme.Textf(func() string { return "GitHub Issues" }, 14, ui.Semibold, colors.Text),
+				theme.Textf(func() string { return locales.IntegrationsGithubDetail(cx) }, 12.5, ui.Regular, colors.Muted),
 			}}),
 			settingItem(cx, app, "integrations.linear", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
-				ui.Textf(func() string { return "Linear" }, 14, ui.Semibold, colors.Text),
-				ui.Textf(func() string { return locales.IntegrationsLinearDetail(cx) }, 12.5, ui.Regular, colors.Muted),
+				theme.Textf(func() string { return "Linear" }, 14, ui.Semibold, colors.Text),
+				theme.Textf(func() string { return locales.IntegrationsLinearDetail(cx) }, 12.5, ui.Regular, colors.Muted),
 				motion.Action{TestID: "settings-linear-refresh", TextFunc: func() string { return locales.IntegrationsLinearRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
 			}}),
 			settingItem(cx, app, "integrations.jira", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
-				ui.Textf(func() string { return "Jira" }, 14, ui.Semibold, colors.Text),
-				ui.Textf(func() string { return locales.IntegrationsJiraDetail(cx) }, 12.5, ui.Regular, colors.Muted),
+				theme.Textf(func() string { return "Jira" }, 14, ui.Semibold, colors.Text),
+				theme.Textf(func() string { return locales.IntegrationsJiraDetail(cx) }, 12.5, ui.Regular, colors.Muted),
 				motion.Action{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
 			}}),
 		},
@@ -441,7 +441,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 															skillsIn.Set(next)
 														},
 													},
-													ui.Textf(func() string { return sk().Name }, 12, ui.Regular, colors.Text),
+													theme.Textf(func() string { return sk().Name }, 12, ui.Regular, colors.Text),
 												},
 											}
 										}),
@@ -464,7 +464,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 						return core.View{
 							TestID:   "profile-form-error",
 							Style:    core.Style{Padding: core.Symmetric(0, 14)},
-							Children: []core.Node{ui.Textf(formErr.Get, 12, ui.Regular, colors.Danger)},
+							Children: []core.Node{theme.Textf(formErr.Get, 12, ui.Regular, colors.Danger)},
 						}
 					},
 				},
@@ -492,7 +492,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 					Then: func(cx *core.Scope) core.Node {
 						return core.View{
 							Style:    core.Style{Padding: core.All(14)},
-							Children: []core.Node{ui.Textf(func() string { return locales.SkillsEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
+							Children: []core.Node{theme.Textf(func() string { return locales.SkillsEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
 						}
 					},
 					Else: func(cx *core.Scope) core.Node {
@@ -982,7 +982,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					Then: func(cx *core.Scope) core.Node {
 						return core.View{
 							Style:    core.Style{Padding: core.All(12)},
-							Children: []core.Node{ui.Textf(func() string { return locales.HubHostsEmpty(cx) }, 12, ui.Regular, colors.Muted)},
+							Children: []core.Node{theme.Textf(func() string { return locales.HubHostsEmpty(cx) }, 12, ui.Regular, colors.Muted)},
 						}
 					},
 					Else: func(cx *core.Scope) core.Node {
@@ -1160,7 +1160,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					Then: func(cx *core.Scope) core.Node {
 						return core.View{
 							Style:    core.Style{Padding: core.All(12)},
-							Children: []core.Node{ui.Textf(func() string { return locales.PushDevicesEmpty(cx) }, 12, ui.Regular, colors.Muted)},
+							Children: []core.Node{theme.Textf(func() string { return locales.PushDevicesEmpty(cx) }, 12, ui.Regular, colors.Muted)},
 						}
 					},
 					Else: func(cx *core.Scope) core.Node {

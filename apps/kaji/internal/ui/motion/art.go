@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	motionassets "github.com/yldm-ai/kaji-assets/runtime/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 var miniatureData = sync.OnceValue(func() map[string][]byte {
@@ -60,7 +61,7 @@ func glyph(name string, width, height core.Points) func(*core.Scope) core.Node {
 		}
 		side := min(width, height, 56)
 		return core.View{Style: core.Style{Width: core.Pt(side), Height: core.Pt(side), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, PointerEvents: core.PointerEventsNone}, Children: []core.Node{
-			ui.Icon(icon, min(28, max(16, side*.6)), ui.ColorsOf(cx).Accent),
+			theme.Icon(icon, min(28, max(16, side*.6)), ui.ColorsOf(cx).Accent),
 		}}
 	}
 }
@@ -83,7 +84,7 @@ func Plaque(name string, heading, detail func() string) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 12, CornerRadius: 16, AlignItems: core.AlignCenter, Padding: core.Symmetric(9, 14), Background: Deep(), BorderWidth: 1, BorderColor: core.RGB(0xb39969)}, Children: []core.Node{
 		Trim(), Portrait(name, 52),
 		core.View{Style: core.Style{Gap: 4, FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
-			ui.Textf(heading, 15, ui.Semibold, Gilt),
+			theme.Textf(heading, 15, ui.Semibold, Gilt),
 			core.Text{ContentFunc: detail, Style: core.Style{FontSize: 13, Color: core.RGB(0xfff7e1)}},
 		}},
 	}}

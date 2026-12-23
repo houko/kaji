@@ -78,7 +78,7 @@ func Crest(icon func() *core.SVG, size core.Points, selected func() bool) core.N
 	socket := core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}
 	return ornament{plain: func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		return core.View{Style: socket, Children: []core.Node{ui.Icon(icon, min(24, max(16, size*.6)), func() core.Color {
+		return core.View{Style: socket, Children: []core.Node{theme.Icon(icon, min(24, max(16, size*.6)), func() core.Color {
 			if lit() {
 				return colors.Accent()
 			}
@@ -103,7 +103,7 @@ func Crest(icon func() *core.SVG, size core.Points, selected func() bool) core.N
 			}
 			d.Restore()
 		}},
-		ui.Icon(icon, size*.47, func() core.Color {
+		theme.Icon(icon, size*.47, func() core.Color {
 			if lit() {
 				return Gilt()
 			}
@@ -163,7 +163,7 @@ func (d Dialog) framed(cx *core.Scope) core.Node {
 		}
 		title := core.Text{Content: d.Title, ContentFunc: d.TitleFunc, Role: core.RoleHeader, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontWeight: core.FontWeightSemibold, FontSize: 18}.Merge(d.TitleStyle), StyleFunc: d.TitleStyleFunc}
 		if title.StyleFunc == nil {
-			title.StyleFunc = ui.Colored(colors.Text)
+			title.StyleFunc = theme.Colored(colors.Text)
 		}
 		d.Title, d.TitleFunc = "", nil
 		heading := []core.Node{title}
@@ -243,9 +243,9 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 				Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter, MinHeight: core.Pt(38), Padding: core.Symmetric(3, 8), CornerRadius: 18, Hover: &core.Style{Background: core.RGBA(0x52decc, .14)}},
 				Children: []core.Node{
 					Crest(lucide.BookOpen, 30, open.Get),
-					core.Text{Role: core.RoleHeader, ContentFunc: title, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Accent)},
+					core.Text{Role: core.RoleHeader, ContentFunc: title, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Accent)},
 					core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1)}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Accent(), .48)} }},
-					ui.IconOf(func() *core.SVG {
+					theme.IconOf(func() *core.SVG {
 						if open.Get() {
 							return lucide.ChevronDown()
 						}
@@ -256,7 +256,7 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 	}
 	body := []core.Node{core.View{Style: core.Style{Gap: 5, MinWidth: core.Pt(0)}.Merge(s.CardStyle), StyleFunc: s.CardStyleFunc, Children: s.Children}}
 	if s.Footer != "" || s.FooterFunc != nil {
-		body = append(body, core.Text{Content: s.Footer, ContentFunc: s.FooterFunc, Style: core.Style{FontSize: 12, LineHeight: 16, Padding: core.Symmetric(0, 12)}, StyleFunc: ui.Colored(colors.Muted)})
+		body = append(body, core.Text{Content: s.Footer, ContentFunc: s.FooterFunc, Style: core.Style{FontSize: 12, LineHeight: 16, Padding: core.Symmetric(0, 12)}, StyleFunc: theme.Colored(colors.Muted)})
 	}
 	children = append(children, core.View{Style: core.Style{Gap: 6, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
 		if !open.Get() && title() != "" {

@@ -399,7 +399,7 @@ func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipAct
 			},
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)},
 			Children: []core.Node{
-				ui.Icon(lucide.Check, 13, ok),
+				theme.Icon(lucide.Check, 13, ok),
 				text("ship-result-text", func() string { return shipResultText(cx, app.Ship.Current()) }, ok),
 			},
 		}
@@ -525,7 +525,7 @@ func toolbarShipMenu(cx *core.Scope, menu motion.Menu, synced func() bool) core.
 	}
 	menu.Face = shellkit.IconTip(cx, "ship-menu-tip", label, open.Get, motion.MenuFace{
 		Style:    core.Style{Width: core.Pt(28), Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-		Children: []core.Node{ui.Icon(icon, 16, tint)},
+		Children: []core.Node{theme.Icon(icon, 16, tint)},
 	})
 	return menu
 }
@@ -615,7 +615,7 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 					core.View{
 						Style: core.Style{Gap: 3},
 						Children: []core.Node{
-							ui.Textf(label, 13, ui.Semibold, colors.Text),
+							theme.Textf(label, 13, ui.Semibold, colors.Text),
 							core.Text{
 								TestID:      "ship-confirm-target",
 								ContentFunc: func() string { return shipConfirmTarget(app, step()) },
@@ -643,7 +643,7 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 										Label:    locales.ShipMergeMethod(cx),
 										Children: []core.Node{methodButton(protocol.MergeMethodSquash), methodButton(protocol.MergeMethodMerge), methodButton(protocol.MergeMethodRebase)},
 									},
-									ui.Text(cx.KeyLabel("tab"), 11, ui.Regular, colors.Faint),
+									theme.Text(cx.KeyLabel("tab"), 11, ui.Regular, colors.Faint),
 								},
 							}
 						},

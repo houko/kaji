@@ -55,7 +55,7 @@ func usageLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.No
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					ui.Icon(lucide.Hourglass, 16, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+					theme.Icon(lucide.Hourglass, 16, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
 					core.Text{
 						TestID:      "usage-limit-summary",
 						ContentFunc: summary,
@@ -104,11 +104,11 @@ func usageLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.No
 						OnPress:   func(core.PressEvent) { expanded.Set(!expanded.Get()) },
 						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 6), Margin: core.Edges{Left: 4}},
 						Children: []core.Node{
-							ui.Textf(func() string { return locales.UsageLimitDetails(cx) }, 12, ui.Regular, colors.Muted),
+							theme.Textf(func() string { return locales.UsageLimitDetails(cx) }, 12, ui.Regular, colors.Muted),
 							core.Show{
 								When: expanded.Get,
-								Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronDown, 12, colors.Muted) },
-								Else: func(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronRight, 12, colors.Muted) },
+								Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 12, colors.Muted) },
+								Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 12, colors.Muted) },
 							},
 						},
 					},
@@ -141,8 +141,8 @@ func usageLimitResumedRow(cx *core.Scope) core.Node {
 		TestID: "usage-limit-resumed-row",
 		Style:  core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
 		Children: []core.Node{
-			ui.Icon(lucide.TimerReset, 13, colors.Muted),
-			ui.Textf(func() string { return locales.UsageLimitResumed(cx) }, 11.5, ui.Regular, colors.Muted),
+			theme.Icon(lucide.TimerReset, 13, colors.Muted),
+			theme.Textf(func() string { return locales.UsageLimitResumed(cx) }, 11.5, ui.Regular, colors.Muted),
 		},
 	}
 }

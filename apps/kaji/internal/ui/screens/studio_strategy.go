@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -37,18 +38,18 @@ func studioStrategy(cx *core.Scope, game *state.StudioState, it protocol.BotItem
 		look.say(func() string {
 			return fmt.Sprintf("%s %d   /   %s", locales.StudioRound(cx), goal.Round, locales.StudioObjective(cx))
 		}, 13, ui.Semibold, colors.Accent),
-		look.prose(core.Text{Content: goal.Objective, Style: core.Style{FontSize: 18, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)}),
+		look.prose(core.Text{Content: goal.Objective, Style: core.Style{FontSize: 18, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)}),
 		look.say(func() string {
 			return fmt.Sprintf("%s   $%.4f    ·    %s %d", locales.StudioCumulative(cx), goal.SettledUSD+m.PriorUSD+m.SpentUSD(), locales.StudioTurnsUsed(cx), goal.SettledTurns+m.TurnsUsed())
 		}, 13, ui.Medium, colors.Muted),
 		look.say(func() string { return locales.StudioStrategy(cx) + "  ·  " + strategyAction(cx, next.Action) }, 15, ui.Semibold, colors.Accent),
-		look.prose(core.Text{Content: next.Reason, StyleFunc: ui.Colored(colors.Text)}),
+		look.prose(core.Text{Content: next.Reason, StyleFunc: theme.Colored(colors.Text)}),
 	)
 	if next.Action == "propose" {
 		nodes = append(nodes, look.quote(
-			look.prose(core.Text{Content: next.Brief, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)}),
+			look.prose(core.Text{Content: next.Brief, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)}),
 			look.say(func() string { return locales.StudioCriteria(cx) }, 13, ui.Medium, colors.Muted),
-			look.prose(core.Text{Content: next.Criteria, StyleFunc: ui.Colored(colors.Text)}),
+			look.prose(core.Text{Content: next.Criteria, StyleFunc: theme.Colored(colors.Text)}),
 		))
 		if m.NextCycle != "" {
 			nodes = append(nodes, look.say(func() string { return locales.StudioRoundStarted(cx) }, 14, ui.Semibold, colors.Accent))

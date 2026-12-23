@@ -155,8 +155,8 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 											Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 999},
 											StyleFunc: func() core.Style { return core.Style{Background: boardStatusColor(cx, c.Status)} },
 										},
-										ui.Textf(c.Label, 12.5, ui.Semibold, colors.Text),
-										ui.Textf(func() string { return fmt.Sprintf("%d", len(cards())+len(items())) }, 11.5, ui.Medium, colors.Muted),
+										theme.Textf(c.Label, 12.5, ui.Semibold, colors.Text),
+										theme.Textf(func() string { return fmt.Sprintf("%d", len(cards())+len(items())) }, 11.5, ui.Medium, colors.Muted),
 									},
 								},
 								core.Show{
@@ -304,7 +304,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 												LabelFunc: func() string { return locales.BoardAutoRun(cx) },
 												Size:      ui.SizeSmall,
 											},
-											ui.Textf(func() string { return locales.BoardAutoRun(cx) }, 12.5, ui.Medium, colors.Text),
+											theme.Textf(func() string { return locales.BoardAutoRun(cx) }, 12.5, ui.Medium, colors.Text),
 										},
 									},
 									ui.NumberInput{
@@ -367,7 +367,7 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					motion.Switch{TestID: "board-archive-on-accept", Checked: archive.Get, OnChange: archive.Set, LabelFunc: func() string { return locales.BoardArchiveOnAccept(cx) }, Size: ui.SizeSmall},
-					ui.Textf(func() string { return locales.BoardArchiveOnAccept(cx) }, 12.5, ui.Regular, colors.Text),
+					theme.Textf(func() string { return locales.BoardArchiveOnAccept(cx) }, 12.5, ui.Regular, colors.Text),
 				},
 			},
 			core.View{
@@ -597,7 +597,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 									ContentFunc: func() string { return item().Title },
 									MaxLines:    2,
 									Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
-									StyleFunc:   ui.Colored(colors.Text),
+									StyleFunc:   theme.Colored(colors.Text),
 								},
 								boardCardMenu(cx, app, item, editing),
 							},
@@ -638,8 +638,8 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 								return core.View{
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 4},
 									Children: []core.Node{
-										ui.Icon(lucide.CircleAlert, 12, colors.Danger),
-										core.Text{TestID: "board-card-error-" + id, ContentFunc: func() string { return item().Error }, MaxLines: 3, Style: core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Danger)},
+										theme.Icon(lucide.CircleAlert, 12, colors.Danger),
+										core.Text{TestID: "board-card-error-" + id, ContentFunc: func() string { return item().Error }, MaxLines: 3, Style: core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Danger)},
 									},
 								}
 							},
@@ -652,7 +652,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 									ContentFunc: func() string { return protocol.PreviewText(protocol.PlainMarkdown(item().LastMessage)) },
 									MaxLines:    4,
 									Style:       core.Style{FontSize: 11.5},
-									StyleFunc:   ui.Colored(colors.Muted),
+									StyleFunc:   theme.Colored(colors.Muted),
 								}
 							},
 						},
@@ -744,7 +744,7 @@ func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Face: motion.MenuFace{
 			Style:    core.Style{Width: core.Pt(22), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-			Children: []core.Node{ui.Icon(lucide.Ellipsis, 14, colors.Muted)},
+			Children: []core.Node{theme.Icon(lucide.Ellipsis, 14, colors.Muted)},
 		},
 		Children: []core.Node{
 			motion.MenuItem{TestID: "board-card-edit-" + id, TextFunc: func() string { return locales.BoardCardEdit(cx) }, Icon: lucide.Pencil, OnSelect: func() { open.Set(false); editing.Set(true) }},
@@ -762,7 +762,7 @@ func boardDragPreview(cx *core.Scope, title string) core.Node {
 			return core.Style{Background: colors.Surface(), BorderColor: colors.Accent()}
 		},
 		Children: []core.Node{
-			core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium}, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium}, StyleFunc: theme.Colored(colors.Text)},
 		},
 	}
 }
@@ -835,7 +835,7 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() p
 							ContentFunc: func() string { return item().Comment },
 							MaxLines:    3,
 							Style:       core.Style{FontSize: 11.5},
-							StyleFunc:   ui.Colored(colors.Muted),
+							StyleFunc:   theme.Colored(colors.Muted),
 						}
 					},
 				},

@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -261,7 +262,7 @@ func (c *controlPhone) list(cx *core.Scope) core.Node {
 				core.Show{When: strip, Then: func(*core.Scope) core.Node {
 					// The strip names the sections, so a hairline across the page is enough between them.
 					return core.Show{When: func() bool { return !first(s) }, Then: func(*core.Scope) core.Node {
-						return core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Top: 12, Bottom: 4}}, StyleFunc: ui.Filled(colors.Line)}
+						return core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Top: 12, Bottom: 4}}, StyleFunc: theme.Filled(colors.Line)}
 					}}
 				}, Else: func(cx *core.Scope) core.Node {
 					return phone.SectionHeader(cx, func() string { return c.sectionTitle(cx, s) }, func() string { return strconv.Itoa(count()) })
@@ -336,7 +337,7 @@ func (c *controlPhone) strip(cx *core.Scope, counts [controlSections]func() int,
 	}, Children: []core.Node{
 		core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
 			return core.Group{
-				ui.Icon(lucide.Search, 18, colors.Faint),
+				theme.Icon(lucide.Search, 18, colors.Faint),
 				ui.Input{TestID: "studio-ctrl-search-field", AutoFocus: true, Value: query.Get, OnChange: query.Set, PlaceholderFunc: search, LabelFunc: search,
 					Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(phone.Target), FontSize: 16, BorderWidth: core.Zero}, StyleFunc: func() core.Style { return core.Style{Background: core.Transparent, BorderColor: core.Transparent} }},
 				phone.IconButton{TestID: "studio-ctrl-search-close", Icon: lucide.X, Size: 20, Label: func() string { return locales.ActionClose(cx) }, OnPress: func() { query.Set(""); searching.Set(false) }},
@@ -357,7 +358,7 @@ func (c *controlPhone) strip(cx *core.Scope, counts [controlSections]func() int,
 							phone.Label(func() string { return c.sectionTitle(cx, s) }, phone.TypeButton.Merge(core.Style{FontWeight: ui.Medium}), tint, 1),
 							phone.Label(func() string { return strconv.Itoa(counts[s]()) }, phone.TypeBody, tint, 1),
 							core.Show{When: on, Then: func(*core.Scope) core.Node {
-								return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Height: core.Pt(2)}, StyleFunc: ui.Filled(colors.Text)}
+								return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Height: core.Pt(2)}, StyleFunc: theme.Filled(colors.Text)}
 							}},
 						}}
 				}})
@@ -374,7 +375,7 @@ func (c *controlPhone) strip(cx *core.Scope, counts [controlSections]func() int,
 func (c *controlPhone) empty(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return c.deps.game.Ready.Get() && c.online() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "studio-ctrl-empty", Style: core.Style{AlignItems: core.AlignCenter, Gap: 14, Padding: core.Edges{Top: 150, Left: 32, Right: 32}}, Children: []core.Node{
-			core.View{Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 26, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(c.colors.Raised), Children: []core.Node{ui.Icon(lucide.UsersRound, 24, c.colors.Muted)}},
+			core.View{Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 26, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(c.colors.Raised), Children: []core.Node{theme.Icon(lucide.UsersRound, 24, c.colors.Muted)}},
 			phone.Label(func() string { return locales.PhoneNoStaff(cx) }, phone.TypeName, c.colors.Text, 0),
 			phone.Button{TestID: "studio-ctrl-first-order", Kind: phone.Primary, Text: func() string { return locales.PhoneNewOrder(cx) }, OnPress: func() { c.app.Shell.ComposeOpen.Set(true) }},
 		}}
@@ -546,7 +547,7 @@ func (c *controlPhone) row(cx *core.Scope, id string, roomy func() bool) core.No
 	// A memo, as what the action reads builds it again: news of the row must not take it from under the finger.
 	working := core.NewMemo(cx, func() bool { return controlSectionOf(item()) == sectionWorking }).Get
 	return ui.SwipeActions{
-		Child: row, NoContextMenu: true, Disabled: func() bool { return !working() || !c.online() }, FullSwipeDisabled: true, ContentStyleFunc: ui.Filled(colors.Background),
+		Child: row, NoContextMenu: true, Disabled: func() bool { return !working() || !c.online() }, FullSwipeDisabled: true, ContentStyleFunc: theme.Filled(colors.Background),
 		TrailingFunc: func() []ui.SwipeAction {
 			if !working() {
 				return nil
@@ -676,7 +677,7 @@ func (c *controlPhone) request(cx *core.Scope, item func() controlEmployee, n co
 			}}),
 			ui.Menu{TestID: "studio-ctrl-more-" + id, Open: menu.Get, OnOpenChange: func(v bool, _ base.Reason) { menu.Set(v) }, Align: core.AlignEnd, LabelFunc: func() string { return locales.PhoneMore(cx) },
 				Trigger: ui.Button{Variant: ui.ButtonGhost, Style: core.Style{Width: core.Pt(36), Height: core.Pt(phone.Target)}},
-				Face:    core.View{Style: core.Style{Width: core.Pt(36), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Icon(lucide.Ellipsis, 20, c.colors.Muted)}},
+				Face:    core.View{Style: core.Style{Width: core.Pt(36), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Ellipsis, 20, c.colors.Muted)}},
 				Children: []core.Node{
 					core.Show{When: func() bool { return !long.Get() }, Then: func(cx *core.Scope) core.Node {
 						return ui.MenuItem{TestID: "studio-ctrl-always-" + id, Icon: lucide.ShieldCheck, TextFunc: func() string { return locales.PermissionAllowAlways(cx) }, Disabled: off, OnSelect: func() { c.allow(cx, item(), n, protocol.PermissionAllowAlways) }}
@@ -734,7 +735,7 @@ func (c *controlPhone) answered(cx *core.Scope, id string, answers core.Node) co
 	given := core.NewMemo(cx, func() string { return c.held.Get()[id].Text }).Get
 	return core.Show{When: func() bool { return given() != "" }, Then: func(*core.Scope) core.Node {
 		return core.View{TestID: "studio-ctrl-answered-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
-			ui.Icon(lucide.Check, 18, c.colors.Up), phone.Label(given, phone.TypeBody, c.colors.Muted, 1),
+			theme.Icon(lucide.Check, 18, c.colors.Up), phone.Label(given, phone.TypeBody, c.colors.Muted, 1),
 		}}
 	}, Else: func(*core.Scope) core.Node { return answers }}
 }

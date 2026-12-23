@@ -294,7 +294,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 					core.Show{
 						When: func() bool { return status.Get() != "" || entry() != nil && entry().CatalogError != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(func() string {
+							return theme.Textf(func() string {
 								if s := status.Get(); s != "" {
 									return s
 								}
@@ -314,7 +314,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 										Children: []core.Node{
-											ui.Textf(func() string { return locales.ProviderDiagnostic(cx) }, 12, ui.Medium, colors.Muted),
+											theme.Textf(func() string { return locales.ProviderDiagnostic(cx) }, 12, ui.Medium, colors.Muted),
 											motion.IconButton{
 												TestID:    "provider-diagnostic-copy",
 												Icon:      lucide.Copy,

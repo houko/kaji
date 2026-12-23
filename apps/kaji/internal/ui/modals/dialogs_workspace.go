@@ -134,8 +134,8 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 													core.View{
 														Style: core.Style{Gap: 2, FlexGrow: 1},
 														Children: []core.Node{
-															ui.Text(e.Model.Label, 13, ui.Semibold, colors.Text),
-															ui.Text(e.ProviderName+" · "+e.Model.ID, 11.5, ui.Regular, colors.Muted),
+															theme.Text(e.Model.Label, 13, ui.Semibold, colors.Text),
+															theme.Text(e.ProviderName+" · "+e.Model.ID, 11.5, ui.Regular, colors.Muted),
 														},
 													},
 													core.View{
@@ -252,7 +252,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style:    core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
-										Children: []core.Node{ui.Textf(func() string { return locales.SessionsEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
+										Children: []core.Node{theme.Textf(func() string { return locales.SessionsEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
 									}
 								},
 								Else: func(cx *core.Scope) core.Node {
@@ -280,8 +280,8 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 															core.View{
 																Style: core.Style{Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																Children: []core.Node{
-																	ui.Text(s.Title, 12.5, ui.Semibold, colors.Text),
-																	ui.Text(s.Provider+" · "+s.UpdatedAt.Format("2006-01-02 15:04")+" · "+s.Cwd, 11, ui.Regular, colors.Muted),
+																	theme.Text(s.Title, 12.5, ui.Semibold, colors.Text),
+																	theme.Text(s.Provider+" · "+s.UpdatedAt.Format("2006-01-02 15:04")+" · "+s.Cwd, 11, ui.Regular, colors.Muted),
 																},
 															},
 															motion.Action{
@@ -421,7 +421,7 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 						},
 						Children: bars,
 					},
-					ui.Textf(func() string {
+					theme.Textf(func() string {
 						if txt := strings.TrimSpace(app.VoiceLiveTranscript.Get()); txt != "" {
 							return txt
 						}
@@ -570,7 +570,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 						ContentFunc: origin,
 						MaxLines:    2,
 						Style:       core.Style{FontSize: 12},
-						StyleFunc:   ui.Colored(colors.Muted),
+						StyleFunc:   theme.Colored(colors.Muted),
 					},
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
@@ -732,7 +732,7 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 											return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 										},
 										Children: []core.Node{
-											ui.Textf(func() string { return shortcuts.Label(cx, item().ID) }, 12.5, ui.Regular, colors.Text),
+											theme.Textf(func() string { return shortcuts.Label(cx, item().ID) }, 12.5, ui.Regular, colors.Text),
 											motion.Badge{TextFunc: func() string { return shortcuts.Display(cx, app.Shell.ShortcutCombo(item().ID)) }},
 										},
 									}
@@ -785,8 +785,8 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 				return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 			},
 			Children: []core.Node{
-				ui.Textf(label, 12.5, ui.Regular, colors.Muted),
-				ui.Textf(value, 12.5, ui.Semibold, colors.Text),
+				theme.Textf(label, 12.5, ui.Regular, colors.Muted),
+				theme.Textf(value, 12.5, ui.Semibold, colors.Text),
 			},
 		}
 	}
@@ -817,14 +817,14 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
-									ui.Textf(func() string {
+									theme.Textf(func() string {
 										u := usageOf()
 										if u.ContextWindowMaxTokens <= 0 {
 											return "0 / —"
 										}
 										return fmt.Sprintf("%d / %d tokens", u.ContextWindowUsed, u.ContextWindowMaxTokens)
 									}, 12, ui.Medium, colors.Text),
-									ui.Textf(func() string {
+									theme.Textf(func() string {
 										u := usageOf()
 										if u.ContextWindowMaxTokens <= 0 {
 											return "0%"
@@ -945,8 +945,8 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 				return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 			},
 			Children: []core.Node{
-				ui.Text(label, 12, ui.Regular, colors.Muted),
-				ui.Textf(val, 12, ui.Medium, colors.Text),
+				theme.Text(label, 12, ui.Regular, colors.Muted),
+				theme.Textf(val, 12, ui.Medium, colors.Text),
 			},
 		}
 	}

@@ -230,7 +230,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																core.Show{When: func() bool { return len(app.Projects.Get()) == 1 }, Then: func(cx *core.Scope) core.Node { return motion.Dial(cx, "archive") }, Else: func(*core.Scope) core.Node { return motion.Miniature("archive", 218, 155) }},
 																core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
 																	motion.Crest(lucide.BookOpen, 34, selected),
-																	core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 2, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
+																	core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 2, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)},
 																}},
 															}}
 														}),

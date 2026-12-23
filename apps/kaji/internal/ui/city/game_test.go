@@ -4,8 +4,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/nsgo-dev/game/pkg/sceneformat"
-	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo-game/pkg/sceneformat"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 )
 
 func TestEveryChallengeIsPlayable(t *testing.T) {

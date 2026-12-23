@@ -57,7 +57,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7},
 						Children: []core.Node{
-							ui.Icon(lucide.TriangleAlert, 14, tone),
+							theme.Icon(lucide.TriangleAlert, 14, tone),
 							core.Text{
 								ContentFunc: func() string { return pressureTitle(cx, notice().Kind) },
 								Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
@@ -71,7 +71,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 								// The menu owns the trigger's press, so the face is a plain view.
 								Face: motion.MenuFace{
 									Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink},
-									Children: []core.Node{ui.Icon(lucide.X, 13, colors.Muted)},
+									Children: []core.Node{theme.Icon(lucide.X, 13, colors.Muted)},
 								},
 								Children: pressureHideItems(cx, app, func() { hideOpen.Set(false); dismiss() }),
 							},
@@ -102,7 +102,7 @@ func pressureRow(cx *core.Scope, app *state.AppState, notice func() *protocol.Ho
 				Style:       core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 			},
-			ui.Textf(amount, 11.5, ui.Regular, colors.Muted),
+			theme.Textf(amount, 11.5, ui.Regular, colors.Muted),
 			motion.Action{
 				TestID:   "host-pressure-stop-" + item().ID,
 				TextFunc: func() string { return locales.PressureStop(cx) },

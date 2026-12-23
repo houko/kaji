@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -73,7 +74,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Left: 10, Right: 4, Top: 4, Bottom: 4}, Borders: core.Edges{Bottom: 1}},
 				StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 				Children: []core.Node{
-					ui.Icon(lucide.ChartColumn, 13, colors.Muted),
+					theme.Icon(lucide.ChartColumn, 13, colors.Muted),
 					core.Text{
 						Content:   title,
 						Style:     core.Style{FontSize: 12.5, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
@@ -139,7 +140,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 										TestID: "visual-unavailable-" + item.VisualID,
 										Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 										Children: []core.Node{
-											ui.Icon(lucide.ImageOff, 13, colors.Muted),
+											theme.Icon(lucide.ImageOff, 13, colors.Muted),
 											core.Text{
 												ContentFunc: func() string {
 													if failed.Get() {

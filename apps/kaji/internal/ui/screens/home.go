@@ -93,7 +93,7 @@ func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			motion.Backdrop("harbor", core.RGBA(0x0c1831, .18), core.RGBA(0x0c1831, .77), core.RGBA(0x0c1831, .82), core.RGBA(0x0c1831, .28)),
 			core.View{Style: core.Style{Padding: core.All(17), CornerRadius: 52, BorderWidth: 2, BorderColor: motion.Gilt(), Background: motion.Deep()}, Children: []core.Node{theme.KajiMark{Size: 52, TestID: "home-brand-mark"}}},
-			ui.Textf(func() string { return locales.WelcomeTitle(cx) }, 28, ui.Semibold, func() core.Color { return core.RGB(0xfff6df) }),
+			theme.Textf(func() string { return locales.WelcomeTitle(cx) }, 28, ui.Semibold, func() core.Color { return core.RGB(0xfff6df) }),
 			core.View{
 				Style: core.Style{MaxWidth: core.Pt(460)},
 				Children: []core.Node{
@@ -173,7 +173,7 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 								}
 								return motion.Miniature("commission", 144, 112)
 							}),
-							core.View{Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter, Background: motion.Gilt(), CornerRadius: 24, Padding: core.Symmetric(10, 28)}, Children: []core.Node{ui.Icon(lucide.Send, 18, motion.Deep), ui.Textf(func() string { return locales.HomeDispatch(cx) }, 16, ui.Semibold, motion.Deep)}},
+							core.View{Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter, Background: motion.Gilt(), CornerRadius: 24, Padding: core.Symmetric(10, 28)}, Children: []core.Node{theme.Icon(lucide.Send, 18, motion.Deep), theme.Textf(func() string { return locales.HomeDispatch(cx) }, 16, ui.Semibold, motion.Deep)}},
 						}}
 					}},
 					homeList(cx, app),
@@ -232,7 +232,7 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 						Children: []core.Node{
 							core.Show{When: func() bool { return !app.CompactLayout.Get() }, Then: func(*core.Scope) core.Node { return motion.Miniature("commission", 54, 38) }},
 							homeHostMenu(cx, app),
-							ui.Text("◆", 11, ui.Medium, colors.Accent),
+							theme.Text("◆", 11, ui.Medium, colors.Accent),
 							homeProjectMenu(cx, app),
 							homeBranchPicker(cx, app),
 							core.View{Style: core.Style{FlexGrow: 1}},
@@ -267,7 +267,7 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 								core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
 									return workspace.ComposerAttachmentChip(cx, item(), func() { h.RemoveAttachment(item()) })
 								}),
-								core.Show{When: h.Uploading, Then: func(cx *core.Scope) core.Node { return ui.Text("…", 13, ui.Regular, colors.Muted) }},
+								core.Show{When: h.Uploading, Then: func(cx *core.Scope) core.Node { return theme.Text("…", 13, ui.Regular, colors.Muted) }},
 							}}
 						},
 						Suggest:  suggest,
@@ -317,7 +317,7 @@ func homeChip(cx *core.Scope, testID string, icon func() *core.SVG, text func() 
 				Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 			},
-			ui.Icon(lucide.ChevronDown, 11, colors.Muted),
+			theme.Icon(lucide.ChevronDown, 11, colors.Muted),
 		},
 	}
 }
@@ -384,17 +384,17 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 		When: func() bool { return h.Project() != nil && ready() },
 		Else: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
-				ui.Textf(func() string { return locales.ShellOnboardDemoHint(cx) }, 13, ui.Regular, colors.Text),
+				theme.Textf(func() string { return locales.ShellOnboardDemoHint(cx) }, 13, ui.Regular, colors.Text),
 				demo(true),
 			}}
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.Show{When: single, Else: func(cx *core.Scope) core.Node {
-				return ui.Textf(func() string { return locales.ShellOnboardReviewDraft(cx) }, 13, ui.Regular, colors.Muted)
+				return theme.Textf(func() string { return locales.ShellOnboardReviewDraft(cx) }, 13, ui.Regular, colors.Muted)
 			}, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
-						ui.Textf(func() string { return locales.ShellOnboardFirstTask(cx) }, 13, ui.Semibold, colors.Text),
+						theme.Textf(func() string { return locales.ShellOnboardFirstTask(cx) }, 13, ui.Semibold, colors.Text),
 						motion.Action{TestID: "onboarding-example", Icon: lucide.Lightbulb, Variant: ui.ButtonGhost, Size: ui.SizeSmall,
 							TextFunc: func() string { return locales.ShellOnboardUseExample(cx) },
 							Disabled: func() bool { return busy() || h.Draft() != "" },
@@ -408,7 +408,7 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 						core.Show{When: func() bool { p := h.Project(); return p != nil && p.IsGitRepo }, Then: func(cx *core.Scope) core.Node { return homeWorktreeSwitch(cx, app) }},
 					}},
 					core.Show{When: func() bool { return h.Config.Get().Provider != "demo" }, Then: func(cx *core.Scope) core.Node {
-						return ui.Textf(func() string { return locales.ShellOnboardCharges(cx) }, 12, ui.Regular, colors.Muted)
+						return theme.Textf(func() string { return locales.ShellOnboardCharges(cx) }, 12, ui.Regular, colors.Muted)
 					}},
 					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, JustifyContent: core.JustifyEnd}, Children: []core.Node{
 						demo(false),
@@ -543,7 +543,7 @@ func homeWorktreeSwitch(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(0, 6), FlexShrink: core.NoShrink},
 		Children: []core.Node{
-			ui.Icon(lucide.GitBranch, 13, colors.Muted),
+			theme.Icon(lucide.GitBranch, 13, colors.Muted),
 			motion.Switch{
 				TestID:    "home-worktree",
 				Size:      ui.SizeSmall,
@@ -613,7 +613,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 				OnMouseEnter: func(core.MouseEvent) { h.Freeze(state.FreezePointer, true) },
 				OnMouseLeave: func(core.MouseEvent) { h.Freeze(state.FreezePointer, false) },
 				Style:        core.Style{Padding: core.Edges{Right: 20, Bottom: 20, Left: 20}, AlignItems: core.AlignCenter, CornerRadius: 8},
-				StyleFunc:    func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} },
+				StyleFunc:    func() core.Style { return core.Style{FocusVisible: ui.FocusRing(2)} },
 				Children: []core.Node{
 					core.Show{
 						When: focused.Get,
@@ -665,7 +665,7 @@ func homeFilterChip(cx *core.Scope, app *state.AppState) core.Node {
 			return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent()}
 		},
 		Children: []core.Node{
-			ui.Textf(func() string { return homeSectionTitle(cx, h.Filter.Get()) }, 12, ui.Medium, colors.Text),
+			theme.Textf(func() string { return homeSectionTitle(cx, h.Filter.Get()) }, 12, ui.Medium, colors.Text),
 			motion.IconButton{
 				TestID:    "home-filter-clear",
 				Icon:      lucide.X,
@@ -813,7 +813,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 						Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12)},
 						StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} },
 					},
-					motion.Crest(emblem, 32, func() bool { return !sec().Collapsed }), ui.Textf(func() string { return homeSectionTitle(cx, key) }, 15, ui.Semibold, colors.Text),
+					motion.Crest(emblem, 32, func() bool { return !sec().Collapsed }), theme.Textf(func() string { return homeSectionTitle(cx, key) }, 15, ui.Semibold, colors.Text),
 					core.Text{
 						TestID:      "home-section-count-" + suffix,
 						ContentFunc: func() string { return strconv.Itoa(sec().Count) },
@@ -823,7 +823,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 					core.Show{
 						When: func() bool { return sec().NextWake != nil },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(func() string {
+							return theme.Textf(func() string {
 								if t := sec().NextWake; t != nil {
 									if protocol.IsSnoozeIndefinite(t) {
 										return ""
@@ -844,7 +844,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 						Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 8)},
 						Children: []core.Node{
 							motion.Miniature("spirit", 46, 46),
-							ui.Textf(func() string { return locales.InboxAllClearDetail(cx) }, 13, ui.Regular, colors.Faint),
+							theme.Textf(func() string { return locales.InboxAllClearDetail(cx) }, 13, ui.Regular, colors.Faint),
 						},
 					}
 				},
@@ -978,7 +978,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 									core.Show{
 										When: func() bool { return row().Workspace.SnoozedUntil != nil && !row().Sub },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Textf(func() string { return shellkit.SnoozedLabel(cx, row().Workspace) }, 12, ui.Regular, colors.Faint)
+											return theme.Textf(func() string { return shellkit.SnoozedLabel(cx, row().Workspace) }, 12, ui.Regular, colors.Faint)
 										},
 									},
 								},
@@ -1010,7 +1010,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Symmetric(2, 6), CornerRadius: 6, FlexShrink: core.NoShrink},
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Raised()}} },
 						Children: []core.Node{
-							ui.Textf(func() string { return locales.HomeMoreAgents(cx, len(row().Subs)) }, 12, ui.Medium, colors.Muted),
+							theme.Textf(func() string { return locales.HomeMoreAgents(cx, len(row().Subs)) }, 12, ui.Medium, colors.Muted),
 							core.Icon{
 								SVGFunc: func() *core.SVG {
 									if h.Expanded(key) {
@@ -1118,7 +1118,7 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 						OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 						Face: motion.MenuFace{
 							Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-							Children: []core.Node{ui.Icon(lucide.Ellipsis, 14, colors.Muted)},
+							Children: []core.Node{theme.Icon(lucide.Ellipsis, 14, colors.Muted)},
 						},
 						Children: []core.Node{
 							motion.MenuItem{TestID: "home-allow-always-" + key, TextFunc: func() string { return locales.PermissionAllowAlways(cx) }, OnSelect: func() { app.ApproveCard(row().Card, true) }},
@@ -1174,7 +1174,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 			},
 			Face: motion.MenuFace{
 				Style:    core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-				Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},
+				Children: []core.Node{theme.Icon(lucide.AlarmClock, 14, colors.Muted)},
 			},
 			Children: []core.Node{shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return row().Workspace }, func() []string { return h.SnoozeTargets(wsID) }, func() { h.SnoozeMenu.Set("") })},
 		}
@@ -1334,7 +1334,7 @@ func homeLastTurn(cx *core.Scope, row func() state.HomeRow) core.Node {
 				TestID: "home-last-turn",
 				Style:  core.Style{Gap: 6},
 				Children: []core.Node{
-					ui.Textf(func() string { return locales.HomeLastTurn(cx) }, 12, ui.Semibold, colors.Muted),
+					theme.Textf(func() string { return locales.HomeLastTurn(cx) }, 12, ui.Semibold, colors.Muted),
 					core.Show{
 						When: func() bool { return prompt() != "" },
 						Then: func(cx *core.Scope) core.Node {

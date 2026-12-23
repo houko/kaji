@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -210,7 +211,7 @@ func (s *shipOps) dialog(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							ui.Icon(lucide.Rocket, 15, colors.Accent),
+							theme.Icon(lucide.Rocket, 15, colors.Accent),
 							core.Text{
 								TestID:      "git-ship-target",
 								ContentFunc: func() string { return shipTargetText(cx, preview().Target) },

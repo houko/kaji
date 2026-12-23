@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -55,11 +56,11 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: buttons},
 		}}
 		if index >= len(reports) || len(reports[index].Jobs) == 0 {
-			box.Children = append(box.Children, ui.Textf(func() string { return locales.StudioNoBriefings(cx) }, 13, ui.Regular, colors.Muted))
+			box.Children = append(box.Children, theme.Textf(func() string { return locales.StudioNoBriefings(cx) }, 13, ui.Regular, colors.Muted))
 			return box
 		}
 		report := reports[index]
-		box.Children = append(box.Children, ui.Textf(func() string {
+		box.Children = append(box.Children, theme.Textf(func() string {
 			title := locales.StudioNow(cx)
 			switch report.Period {
 			case "morning":
@@ -70,7 +71,7 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 				title = locales.StudioWeek(cx)
 			}
 			return fmt.Sprintf("%s  ·  %s", title, report.At.Format("2006-01-02 15:04"))
-		}, 14, ui.Semibold, colors.Accent), ui.Textf(func() string {
+		}, 14, ui.Semibold, colors.Accent), theme.Textf(func() string {
 			summary := fmt.Sprintf("%s %d   ·   $%.4f", locales.StudioAccepted(cx), report.Completed, report.USD)
 			if report.Checked > 0 {
 				summary += fmt.Sprintf("   ·   %s %d/%d", locales.StudioPassedChecks(cx), report.Passed, report.Checked)
@@ -90,12 +91,12 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 		}
 		if report.Period == "morning" {
 			for _, f := range report.Minutes {
-				box.Children = append(box.Children, ui.Textf(func() string { return roomName(f.Room, 0) + " · " + agendaLabel(cx, f.Kind) + " · " + f.Title }, 13, ui.Regular, colors.Muted))
+				box.Children = append(box.Children, theme.Textf(func() string { return roomName(f.Room, 0) + " · " + agendaLabel(cx, f.Kind) + " · " + f.Title }, 13, ui.Regular, colors.Muted))
 			}
 		}
 		for _, job := range report.Jobs {
 			box.Children = append(box.Children, motion.Action{TestID: "studio-report-job-" + job.ItemID, Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.ArrowRight, TextFunc: func() string { return job.Title }, OnPress: func() { open(job.ItemID) }},
-				ui.Textf(func() string {
+				theme.Textf(func() string {
 					item, ok := live[job.ItemID]
 					if !ok {
 						item = protocol.BotItem{Status: job.Status, Studio: &protocol.StudioMission{Phase: job.Phase}}
@@ -112,7 +113,7 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 					return stage + "  ·  " + job.Lead + "  ·  " + phase
 				}, 13, ui.Medium, colors.Text))
 			if job.Detail != "" {
-				box.Children = append(box.Children, core.Text{Content: job.Detail, MaxLines: 3, StyleFunc: ui.Colored(colors.Muted)})
+				box.Children = append(box.Children, core.Text{Content: job.Detail, MaxLines: 3, StyleFunc: theme.Colored(colors.Muted)})
 			}
 			if it, ok := live[job.ItemID]; ok {
 				box.Children = append(box.Children, companyControls(cx, game, it, confirm.Get() == it.ID, func(ask bool) {
@@ -133,16 +134,16 @@ func companyControls(cx *core.Scope, game *state.StudioState, it protocol.BotIte
 	m := it.Studio
 	row := core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, AlignItems: core.AlignCenter}}
 	if m.BudgetUSD > 0 {
-		row.Children = append(row.Children, ui.Textf(func() string { return fmt.Sprintf("$%.4f / $%.2f", m.PriorUSD+m.SpentUSD(), m.BudgetUSD) }, 13, ui.Medium, colors.Muted))
+		row.Children = append(row.Children, theme.Textf(func() string { return fmt.Sprintf("$%.4f / $%.2f", m.PriorUSD+m.SpentUSD(), m.BudgetUSD) }, 13, ui.Medium, colors.Muted))
 	}
 	if m.OwnerReview {
-		row.Children = append(row.Children, ui.Textf(func() string { return locales.StudioOwnerReviews(cx) }, 13, ui.Semibold, colors.Accent))
+		row.Children = append(row.Children, theme.Textf(func() string { return locales.StudioOwnerReviews(cx) }, 13, ui.Semibold, colors.Accent))
 	} else if confirming {
 		row.Children = append(row.Children,
 			motion.Action{TestID: "studio-takeover-confirm", Size: ui.SizeSmall, TextFunc: func() string { return locales.StudioTakeover(cx) }, Disabled: game.Busy.Get, OnPress: func() { ask(false); game.Control(it, "takeover", "") }},
 			motion.Action{TestID: "studio-takeover-cancel", Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.ActionCancel(cx) }, OnPress: func() { ask(false) }})
 		return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-			ui.Textf(func() string { return locales.StudioTakeoverHint(cx) }, 13, ui.Medium, colors.Text), row,
+			theme.Textf(func() string { return locales.StudioTakeoverHint(cx) }, 13, ui.Medium, colors.Text), row,
 		}}
 	} else {
 		row.Children = append(row.Children, motion.Action{TestID: "studio-takeover-" + it.ID, Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.Crown, TextFunc: func() string { return locales.StudioTakeover(cx) }, Disabled: game.Busy.Get, OnPress: func() { ask(true) }})

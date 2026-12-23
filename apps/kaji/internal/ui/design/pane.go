@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -33,12 +34,12 @@ func Pane(cx *core.Scope, app *state.AppState) core.Node {
 		motion.Reflow(cx, func() { d.Pending.Get(); d.Element.Get() })
 		return core.View{TestID: "design-pane", Style: style, Children: []core.Node{
 			core.Show{When: func() bool { return g.problem.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-				return ui.Textf(g.problem.Get, 12, ui.Medium, ui.ColorsOf(cx).Muted)
+				return theme.Textf(g.problem.Get, 12, ui.Medium, ui.ColorsOf(cx).Muted)
 			}},
 			core.Show{When: func() bool { return d.Pending.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(4, 12), AlignItems: core.AlignCenter},
 					Children: []core.Node{
-						ui.Textf(func() string { return locales.DesignWaiting(cx) }, 12, ui.Medium, ui.ColorsOf(cx).Muted),
+						theme.Textf(func() string { return locales.DesignWaiting(cx) }, 12, ui.Medium, ui.ColorsOf(cx).Muted),
 						core.Text{TestID: "design-target", ContentFunc: d.Pending.Get, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 						motion.IconButton{TestID: "design-dismiss", Size: 24, Icon: lucide.X, LabelFunc: func() string { return locales.ActionCancel(cx) }, OnPress: func() {
 							d.Pending.Set("")
@@ -76,9 +77,9 @@ func galleryMenu(cx *core.Scope, d *state.DesignDraft, g gallery) core.Node {
 			TestID: "design-gallery",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 4), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Children: []core.Node{
-				ui.Icon(lucide.FolderOpen, 15, colors.Muted),
-				core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MaxWidth: core.Pt(190)}, StyleFunc: ui.Colored(colors.Text)},
-				ui.Icon(lucide.ChevronDown, 12, colors.Muted),
+				theme.Icon(lucide.FolderOpen, 15, colors.Muted),
+				core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MaxWidth: core.Pt(190)}, StyleFunc: theme.Colored(colors.Text)},
+				theme.Icon(lucide.ChevronDown, 12, colors.Muted),
 			},
 		},
 		Children: []core.Node{

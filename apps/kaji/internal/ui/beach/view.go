@@ -5,14 +5,15 @@ import (
 	"math"
 	"time"
 
-	"github.com/nsgo-dev/game/pkg/gameloop"
-	"github.com/nsgo-dev/game/pkg/input"
-	"github.com/nsgo-dev/game/pkg/math3d"
-	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/gameloop"
+	"github.com/nsgo-dev/nsgo-game/pkg/input"
+	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -127,9 +128,9 @@ func View(cx *core.Scope, back func(*core.Scope) string, leave func()) core.Node
 	paper := core.RGBA(0xf7f1e8, .95)
 	ink := func() core.Color { return core.RGB(0x39221e) }
 	control := func(id string, icon func() *core.SVG, label func() string, show bool, press func()) core.Node {
-		items := []core.Node{ui.Icon(icon, 18, ink)}
+		items := []core.Node{theme.Icon(icon, 18, ink)}
 		if show {
-			items = append(items, ui.Textf(label, 14, ui.Medium, ink))
+			items = append(items, theme.Textf(label, 14, ui.Medium, ink))
 		}
 		return motion.Button{TestID: "beach-" + id, LabelFunc: label, Style: core.Style{Height: core.Pt(44), MinWidth: core.Pt(44), Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 16), Background: paper, CornerRadius: 24, Hover: &core.Style{Background: core.RGB(0xffffff)}}, OnPress: func(core.PressEvent) { press() }, Children: items}
 	}
@@ -171,7 +172,7 @@ func View(cx *core.Scope, back func(*core.Scope) string, leave func()) core.Node
 		core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(26), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, PointerEvents: core.PointerEventsBoxNone}, Children: []core.Node{
 			control("west", lucide.ChevronLeft, func() string { return locales.BeachWest(cx) }, false, func() { stop(-1) }),
 			core.View{Style: core.Style{Background: paper, CornerRadius: 24, Width: core.Pt(156), Height: core.Pt(44), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter}, Children: []core.Node{
-				ui.Textf(func() string {
+				theme.Textf(func() string {
 					return []func(*core.Scope) string{locales.BeachPier, locales.BeachCove, locales.BeachHuts}[location.Get()+1](cx)
 				}, 15, ui.Semibold, ink),
 			}},

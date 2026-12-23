@@ -103,7 +103,7 @@ func phoneHostFilter(cx *core.Scope, app *state.AppState) core.Node {
 func phoneHomeEmpty(cx *core.Scope, app *state.AppState) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.View{TestID: "home-empty", Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(24, 32)}), Children: []core.Node{
-		ui.Icon(lucide.FolderPlus, 40, colors.Faint),
+		theme.Icon(lucide.FolderPlus, 40, colors.Faint),
 		phone.Label(func() string { return locales.WelcomeTitle(cx) }, phone.TypeNavTitle.Merge(core.Style{TextAlign: core.TextAlignCenter, Margin: core.Edges{Top: 16}}), colors.Text, 2),
 		phone.Label(func() string { return locales.WelcomeSubtitle(cx) }, phone.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(320), Margin: core.Edges{Top: 6}}), colors.Muted, 0),
 		core.View{Style: core.Style{Gap: 8, Width: core.Pct(100), MaxWidth: core.Pt(280), Margin: core.Edges{Top: 24}}, Children: []core.Node{
@@ -348,7 +348,7 @@ func (p *phoneHomeList) render() core.Node {
 		page.OnFocusOut = func() { p.focused.Set(false); h.Freeze(state.FreezeFocus, false) }
 		page.OnMouseEnter = func(core.MouseEvent) { h.Freeze(state.FreezePointer, true) }
 		page.OnMouseLeave = func(core.MouseEvent) { h.Freeze(state.FreezePointer, false) }
-		page.StyleFunc = func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, -2)} }
+		page.StyleFunc = func() core.Style { return core.Style{FocusVisible: ui.FocusRing(-2)} }
 		page.Children = append(page.Children, core.Show{When: p.focused.Get, Then: func(cx *core.Scope) core.Node {
 			return shortcuts.ListBindings(app, state.ListHome, func(id string) {
 				if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
@@ -357,7 +357,7 @@ func (p *phoneHomeList) render() core.Node {
 			})
 		}})
 	}
-	return core.View{Style: phone.Fill, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{page}}
+	return core.View{Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{page}}
 }
 
 // phoneHomeFilter names the one section the list narrows to and shows them all again.

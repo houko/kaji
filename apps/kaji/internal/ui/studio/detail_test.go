@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 )
 
 func addOfficeDetail(scene *scenemodel.Built) error { return fitStorey(scene, &layout, "") }

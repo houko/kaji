@@ -6,6 +6,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/appicon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -37,11 +38,11 @@ func dockIconPicker(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			Children: []core.Node{
 				core.Image{Source: core.ImageSource{Data: appicon.PNG(id)}, ResizeMode: core.Contain, Style: core.Style{Width: core.Pt(46), Height: core.Pt(46)}},
-				ui.Textf(label, 11, ui.Medium, colors.Text),
+				theme.Textf(label, 11, ui.Medium, colors.Text),
 			},
 		})
 	}
 	return core.View{Style: core.Style{Gap: 5, Padding: core.All(6)}, Children: []core.Node{
-		ui.Textf(func() string { return locales.DockIconTitle(cx) }, 13, ui.Semibold, colors.Text), choices,
+		theme.Textf(func() string { return locales.DockIconTitle(cx) }, 13, ui.Semibold, colors.Text), choices,
 	}}
 }

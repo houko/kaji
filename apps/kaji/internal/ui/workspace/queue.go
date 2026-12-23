@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -89,7 +90,7 @@ func queueRow(cx *core.Scope, app *state.AppState, agentID func() string, queued
 								LabelFunc: func() string { return locales.QueueOrder(cx) + " " + strconv.Itoa(index()+1) },
 								Placement: core.PlaceTop, Align: core.AlignStart,
 								Face: motion.MenuFace{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Height: core.Pt(26), MinWidth: core.Pt(30), CornerRadius: 5, Gap: 2}, Children: []core.Node{
-									ui.Icon(lucide.GripVertical, 13, colors.Muted), ui.Textf(func() string { return strconv.Itoa(index() + 1) }, 11, ui.Medium, colors.Muted),
+									theme.Icon(lucide.GripVertical, 13, colors.Muted), theme.Textf(func() string { return strconv.Itoa(index() + 1) }, 11, ui.Medium, colors.Muted),
 								}},
 								Children: []core.Node{
 									move("first", lucide.ArrowUpToLine, locales.QueueFirst, func() int { return 0 }),

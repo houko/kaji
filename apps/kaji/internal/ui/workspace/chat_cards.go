@@ -33,8 +33,8 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					ui.Icon(lucide.FileCheck, 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-					ui.Text(nonEmpty(q.Title, locales.PlanApproveBtn(cx)), 13.5, ui.Semibold, colors.Text),
+					theme.Icon(lucide.FileCheck, 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+					theme.Text(nonEmpty(q.Title, locales.PlanApproveBtn(cx)), 13.5, ui.Semibold, colors.Text),
 				},
 			},
 			core.Show{
@@ -113,9 +113,9 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				}
 				return cur == o.Label
 			}
-			label := []core.Node{ui.Text(o.Label, 12.5, ui.Semibold, colors.Text)}
+			label := []core.Node{theme.Text(o.Label, 12.5, ui.Semibold, colors.Text)}
 			if optIndex < 9 {
-				label = append([]core.Node{ui.Text(strconv.Itoa(optIndex+1), 11, ui.Semibold, colors.Muted)}, label...)
+				label = append([]core.Node{theme.Text(strconv.Itoa(optIndex+1), 11, ui.Semibold, colors.Muted)}, label...)
 			}
 			optNodes = append(optNodes, motion.Button{
 				TestID:  "question-opt-" + strings.ToLower(strings.ReplaceAll(o.Label, " ", "-")),
@@ -138,7 +138,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 					core.Show{
 						When: func() bool { return o.Description != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Text(o.Description, 11.5, ui.Regular, colors.Muted)
+							return theme.Text(o.Description, 11.5, ui.Regular, colors.Muted)
 						},
 					},
 				},
@@ -167,7 +167,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 						},
 						core.View{
 							Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-							Children: []core.Node{ui.Text(item.Question, 13, ui.Medium, questionColor)},
+							Children: []core.Node{theme.Text(item.Question, 13, ui.Medium, questionColor)},
 						},
 						motion.IconButton{
 							Disabled: func() bool { return c.HostID != "" }, TestID: "question-attach-" + strconv.Itoa(qIndex),
@@ -213,8 +213,8 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					ui.Icon(lucide.MessageSquare, 15, colors.Accent),
-					ui.Text(nonEmpty(q.Title, locales.QuestionSubmit(cx)), 13.5, ui.Semibold, colors.Text),
+					theme.Icon(lucide.MessageSquare, 15, colors.Accent),
+					theme.Text(nonEmpty(q.Title, locales.QuestionSubmit(cx)), 13.5, ui.Semibold, colors.Text),
 				},
 			},
 			core.View{Style: core.Style{Gap: 10}, Children: qNodes},
@@ -267,7 +267,7 @@ func questionAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, remove
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
-			ui.Icon(icon, 11, colors.Muted),
+			theme.Icon(icon, 11, colors.Muted),
 			core.Text{Content: att.Name, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 			motion.IconButton{
 				Icon:      lucide.X,

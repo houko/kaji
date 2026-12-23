@@ -76,7 +76,7 @@ func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() prot
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					ui.Icon(func() *core.SVG {
+					theme.Icon(func() *core.SVG {
 						if mismatch() {
 							return lucide.TriangleAlert()
 						}

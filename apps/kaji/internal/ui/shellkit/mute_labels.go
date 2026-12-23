@@ -70,7 +70,7 @@ func MutedGlyph(cx *core.Scope, testID string, until func() *time.Time) core.Nod
 			return locales.MutedLabel(cx)
 		},
 		Style:   core.Style{FlexShrink: core.NoShrink},
-		Trigger: ui.Icon(lucide.BellOff, 11, colors.Faint),
+		Trigger: theme.Icon(lucide.BellOff, 11, colors.Faint),
 	}
 }
 
@@ -141,7 +141,7 @@ func LabelFilterChip(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Style{Background: theme.IdentityTint(c, cx.Dark()), Color: theme.IdentityForeground(c, cx.Dark())}
 				},
 				Children: []core.Node{
-					ui.Icon(lucide.Tag, 11, ui.Inherited),
+					theme.Icon(lucide.Tag, 11, theme.Inherited),
 					core.Text{ContentFunc: func() string { return label().Name }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontWeight: core.FontWeightMedium}},
 					motion.IconButton{
 						TestID:    "sidebar-label-filter-clear",

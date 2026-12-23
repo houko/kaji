@@ -98,7 +98,7 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return res.SnapshotErr.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return core.View{TestID: "usage-resources-error", Children: []core.Node{ui.Textf(res.SnapshotErr.Get, 12, ui.Regular, colors.Muted)}}
+					return core.View{TestID: "usage-resources-error", Children: []core.Node{theme.Textf(res.SnapshotErr.Get, 12, ui.Regular, colors.Muted)}}
 				},
 			},
 			core.Show{
@@ -107,7 +107,7 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{
 						TestID:   "usage-resources-empty",
 						Style:    core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
-						Children: []core.Node{ui.Textf(func() string { return locales.ResourcesEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
+						Children: []core.Node{theme.Textf(func() string { return locales.ResourcesEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
 					}
 				},
 			},
@@ -155,8 +155,8 @@ func resourceGroup(cx *core.Scope, app *state.AppState, group func() state.Resou
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					ui.Textf(title, 13, ui.Semibold, colors.Text),
-					ui.Textf(func() string { return state.FormatBytes(group().Memory) }, 12, ui.Medium, colors.Muted),
+					theme.Textf(title, 13, ui.Semibold, colors.Text),
+					theme.Textf(func() string { return state.FormatBytes(group().Memory) }, 12, ui.Medium, colors.Muted),
 				},
 			},
 			core.Each(func() []protocol.ResourceUsage { return group().Usage },
@@ -198,7 +198,7 @@ func resourceRow(cx *core.Scope, app *state.AppState, item func() protocol.Resou
 			return core.Style{}
 		},
 		Children: []core.Node{
-			ui.Icon(icon, 14, colors.Muted),
+			theme.Icon(icon, 14, colors.Muted),
 			core.View{
 				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 1},
 				Children: []core.Node{
@@ -208,18 +208,18 @@ func resourceRow(cx *core.Scope, app *state.AppState, item func() protocol.Resou
 						Style:       core.Style{FontSize: 13},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					},
-					ui.Textf(func() string {
+					theme.Textf(func() string {
 						return kind() + " · " + locales.ResourcesProcesses(cx, item().Processes)
 					}, 11.5, ui.Regular, colors.Muted),
 				},
 			},
 			core.View{
 				Style:    core.Style{Width: core.Pt(56), AlignItems: core.AlignEnd},
-				Children: []core.Node{ui.Textf(func() string { return FormatPercent(math.Round(item().CPUPercent)) }, 12, ui.Regular, colors.Muted)},
+				Children: []core.Node{theme.Textf(func() string { return FormatPercent(math.Round(item().CPUPercent)) }, 12, ui.Regular, colors.Muted)},
 			},
 			core.View{
 				Style:    core.Style{Width: core.Pt(72), AlignItems: core.AlignEnd},
-				Children: []core.Node{ui.Textf(func() string { return state.FormatBytes(item().MemoryBytes) }, 12.5, ui.Medium, colors.Text)},
+				Children: []core.Node{theme.Textf(func() string { return state.FormatBytes(item().MemoryBytes) }, 12.5, ui.Medium, colors.Text)},
 			},
 			motion.Action{
 				TestID:   "usage-resource-end-" + item().ID,

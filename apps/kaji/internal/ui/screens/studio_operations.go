@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -232,7 +233,7 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 	button := func(id, title string, press func()) motion.Action {
 		return motion.Action{TestID: "studio-ops-" + id, Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return title }, OnPress: press}
 	}
-	text := func(v string) core.Node { return ui.Textf(func() string { return v }, 13, ui.Regular, colors.Muted) }
+	text := func(v string) core.Node { return theme.Textf(func() string { return v }, 13, ui.Regular, colors.Muted) }
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		current := tab.Get()
 		loading := busy.Get()
@@ -281,7 +282,7 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 			tabs = append(tabs, b)
 		}
 		box.Children = append(box.Children, row(tabs...), core.Show{When: func() bool { return notice.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "studio-ops-notice", Children: []core.Node{ui.Textf(notice.Get, 13, ui.Medium, colors.Muted)}}
+			return core.View{TestID: "studio-ops-notice", Children: []core.Node{theme.Textf(notice.Get, 13, ui.Medium, colors.Muted)}}
 		}})
 		if current == 3 {
 			room := rooms[dept.Get()]
@@ -327,7 +328,7 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 						d.pack(game, find(f.ItemID))
 					}))
 				}
-				lines = append(lines, row(actions...), ui.Textf(func() string { return f.Title }, 13, ui.Medium, colors.Muted))
+				lines = append(lines, row(actions...), theme.Textf(func() string { return f.Title }, 13, ui.Medium, colors.Muted))
 				if f.Detail != "" {
 					lines = append(lines, text(f.Detail))
 				}

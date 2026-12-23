@@ -7,13 +7,13 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/beach"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -356,7 +356,7 @@ func badge(id string, icon func() *core.SVG, label func() string, primary bool, 
 	}
 	return motion.Button{TestID: id, LabelFunc: label, OnPress: func(core.PressEvent) { act() }, Style: core.Style{
 		Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, CornerRadius: 22, Padding: core.Symmetric(10, 15), Background: bg, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Hover: &core.Style{Opacity: core.Alpha(.87)}},
-		Children: []core.Node{ui.Icon(icon, 16, fg), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: fg(), FlexShrink: core.Shrink(1)}}}}
+		Children: []core.Node{theme.Icon(icon, 16, fg), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: fg(), FlexShrink: core.Shrink(1)}}}}
 }
 
 // Keep the host subscription alive across excursions, but only mount one scene and input loop at a time.

@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -69,7 +70,7 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							ui.Textf(func() string { return locales.InboxSnoozeTime(cx) }, 12.5, ui.Medium, colors.Muted),
+							theme.Textf(func() string { return locales.InboxSnoozeTime(cx) }, 12.5, ui.Medium, colors.Muted),
 							ui.TimeField{
 								TestID:   "snooze-custom-time",
 								Value:    clock.Get,
@@ -81,7 +82,7 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return !valid() },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Textf(func() string { return locales.InboxSnoozeInvalid(cx) }, 12, ui.Regular, colors.Danger)
+							return theme.Textf(func() string { return locales.InboxSnoozeInvalid(cx) }, 12, ui.Regular, colors.Danger)
 						},
 					},
 					core.View{

@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -430,7 +431,7 @@ return 'design-mode-disabled';
 																OnPress: func(core.PressEvent) { br.Activate(item().WorkspaceID, item().ID) },
 																Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 																Children: []core.Node{
-																	ui.Icon(tabIcon, 12, colors.Muted),
+																	theme.Icon(tabIcon, 12, colors.Muted),
 																	core.Text{
 																		ContentFunc: func() string { return state.BrowserURLLabel(item().URL) },
 																		MaxLines:    1,
@@ -643,8 +644,8 @@ return 'design-mode-disabled';
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1)},
 										Children: []core.Node{
-											ui.Icon(lucide.Crosshair, 14, colors.Accent),
-											ui.Textf(func() string { return locales.BrowserDesignHint(cx) }, 12, ui.Regular, colors.Text),
+											theme.Icon(lucide.Crosshair, 14, colors.Accent),
+											theme.Textf(func() string { return locales.BrowserDesignHint(cx) }, 12, ui.Regular, colors.Text),
 										},
 									},
 									core.View{
@@ -755,11 +756,11 @@ return 'design-mode-disabled';
 				return core.Scroll{TestID: "browser-compass", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 					core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 18, Padding: core.All(20)}, StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(min(656, cx.Env().Window().Height*.7))} }, Children: []core.Node{
 						motion.Dial(cx, "pane-browser"),
-						ui.Textf(func() string { return locales.PaneBrowser(cx) }, 24, ui.Semibold, colors.Accent),
+						theme.Textf(func() string { return locales.PaneBrowser(cx) }, 24, ui.Semibold, colors.Accent),
 						core.Show{When: landing, Then: func(cx *core.Scope) core.Node {
 							t, _ := activeTab()
 							return core.View{Style: core.Style{Gap: 18, Width: core.Pct(100), MaxWidth: core.Pt(540)}, Children: []core.Node{
-								core.View{TestID: fmt.Sprintf("browser-tab-%d", t.Seq), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(10, 16), Gap: 12, CornerRadius: 28, BorderWidth: 1, BorderColor: motion.Gilt()}, StyleFunc: ui.Filled(colors.Inset), Children: []core.Node{
+								core.View{TestID: fmt.Sprintf("browser-tab-%d", t.Seq), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(10, 16), Gap: 12, CornerRadius: 28, BorderWidth: 1, BorderColor: motion.Gilt()}, StyleFunc: theme.Filled(colors.Inset), Children: []core.Node{
 									motion.Crest(lucide.Compass, 32, nil), core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}}, goButton(ui.ButtonPrimary),
 								}},
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
@@ -809,8 +810,8 @@ return 'design-mode-disabled';
 							return core.View{
 								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8},
 								Children: []core.Node{
-									ui.Icon(lucide.Globe, 24, colors.Muted),
-									ui.Textf(func() string { return locales.BrowserWebViewUnavailable(cx) }, 13, ui.Regular, colors.Muted),
+									theme.Icon(lucide.Globe, 24, colors.Muted),
+									theme.Textf(func() string { return locales.BrowserWebViewUnavailable(cx) }, 13, ui.Regular, colors.Muted),
 								},
 							}
 						},
@@ -853,8 +854,8 @@ return 'design-mode-disabled';
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 										Children: []core.Node{
-											ui.Icon(lucide.Terminal, 13, colors.Accent),
-											ui.Text(locales.BrowserDevtoolsTitle(cx), 11.5, ui.Semibold, colors.Text),
+											theme.Icon(lucide.Terminal, 13, colors.Accent),
+											theme.Text(locales.BrowserDevtoolsTitle(cx), 11.5, ui.Semibold, colors.Text),
 											motion.Action{
 												TextFunc: func() string { return locales.BrowserInspectDom(cx) },
 												Variant:  ui.ButtonGhost,
@@ -890,7 +891,7 @@ return 'design-mode-disabled';
 											core.Show{
 												When: func() bool { return len(consoleLogs.Get()) == 0 },
 												Then: func(cx *core.Scope) core.Node {
-													return ui.Text(locales.BrowserDevtoolsHint(cx), 11.5, ui.Regular, colors.Muted)
+													return theme.Text(locales.BrowserDevtoolsHint(cx), 11.5, ui.Regular, colors.Muted)
 												},
 											},
 											core.Each(consoleLogs.Get, func(s string) string { return s },

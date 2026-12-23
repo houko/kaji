@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -70,7 +71,7 @@ func start(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g gallery)
 						}},
 						compose(cx, app, d, "", func() bool { return true }),
 						core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
-							ui.Textf(func() string { return locales.DesignStyle(cx) }, 13, ui.Medium, colors.Muted),
+							theme.Textf(func() string { return locales.DesignStyle(cx) }, 13, ui.Medium, colors.Muted),
 							core.Dynamic(func(cx *core.Scope) core.Node {
 								row := func(keys ...string) core.Node {
 									var cards []core.Node
@@ -121,7 +122,7 @@ func styleCard(cx *core.Scope, d *state.DesignDraft, key string) core.Node {
 						return core.View{
 							Style:     core.Style{Position: core.Absolute, Right: core.Pt(8), Top: core.Pt(8), Width: core.Pt(19), Height: core.Pt(19), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 							StyleFunc: func() core.Style { return core.Style{Background: colors.AccentFill()} },
-							Children:  []core.Node{ui.Icon(lucide.Check, 13, colors.OnAccent)},
+							Children:  []core.Node{theme.Icon(lucide.Check, 13, colors.OnAccent)},
 						}
 					}},
 				}},

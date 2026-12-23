@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -270,7 +271,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 			core.Show{
 				When: func() bool { return len(mv.Hosts()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return locales.AgentMoveNoHosts(cx) }, 12.5, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.AgentMoveNoHosts(cx) }, 12.5, ui.Regular, colors.Muted)
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return modalField(cx, func() string { return locales.AgentMoveHost(cx) }, "",
@@ -306,7 +307,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 							{Value: protocol.AgentMoveModeCopy, LabelFunc: func() string { return locales.AgentMoveModeCopy(cx) }, TestID: "agent-move-mode-copy"},
 						},
 					},
-					ui.Textf(func() string {
+					theme.Textf(func() string {
 						if mv.Mode.Get() == protocol.AgentMoveModeCopy {
 							return locales.AgentMoveModeCopyHint(cx)
 						}
@@ -321,7 +322,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
 							ui.Spinner{Size: 12},
-							ui.Textf(func() string { return locales.AgentMoveEstimating(cx) }, 12.5, ui.Regular, colors.Muted),
+							theme.Textf(func() string { return locales.AgentMoveEstimating(cx) }, 12.5, ui.Regular, colors.Muted),
 						},
 					}
 				},
@@ -329,7 +330,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 			core.Show{
 				When: func() bool { return mv.EstimateErr.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(mv.EstimateErr.Get, 12.5, ui.Regular, colors.Danger)
+					return theme.Textf(mv.EstimateErr.Get, 12.5, ui.Regular, colors.Danger)
 				},
 			},
 			core.Show{
@@ -386,7 +387,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 							core.Show{
 								When: func() bool { return len(est().Skipped) > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Textf(func() string { return locales.AgentMoveSkipped(cx, len(est().Skipped)) }, 12, ui.Regular, colors.Muted)
+									return theme.Textf(func() string { return locales.AgentMoveSkipped(cx, len(est().Skipped)) }, 12, ui.Regular, colors.Muted)
 								},
 							},
 							core.Each(func() []protocol.AgentMoveBlocker { return est().Blockers }, func(b protocol.AgentMoveBlocker) string { return b.Code },
@@ -395,7 +396,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 										TestID: "agent-move-blocker-" + item().Code,
 										Style:  core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 6},
 										Children: []core.Node{
-											ui.Icon(lucide.CircleAlert, 13, func() core.Color {
+											theme.Icon(lucide.CircleAlert, 13, func() core.Color {
 												if item().Code == protocol.AgentMoveBlockProjectMissing {
 													return colors.Muted()
 												}
@@ -433,8 +434,8 @@ func agentMoveFact(cx *core.Scope, icon func() *core.SVG, text func() string) co
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 		Children: []core.Node{
-			ui.Icon(icon, 12, colors.Muted),
-			ui.Textf(text, 12, ui.Regular, colors.Muted),
+			theme.Icon(icon, 12, colors.Muted),
+			theme.Textf(text, 12, ui.Regular, colors.Muted),
 		},
 	}
 }
@@ -527,7 +528,7 @@ func agentMoveProgress(cx *core.Scope, app *state.AppState, move func() *protoco
 			core.Show{
 				When: func() bool { return m().TotalBytes > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string {
+					return theme.Textf(func() string {
 						s := m()
 						return locales.AgentMoveProgress(cx, state.FormatBytes(uint64(s.SentBytes)), state.FormatBytes(uint64(s.TotalBytes)), state.FormatBytes(uint64(s.BytesPerSec)))
 					}, 12, ui.Regular, colors.Muted)
@@ -536,7 +537,7 @@ func agentMoveProgress(cx *core.Scope, app *state.AppState, move func() *protoco
 			core.Show{
 				When: func() bool { return m().Error != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return m().Error }, 12.5, ui.Regular, colors.Danger)
+					return theme.Textf(func() string { return m().Error }, 12.5, ui.Regular, colors.Danger)
 				},
 			},
 			core.Show{
@@ -559,10 +560,10 @@ func agentMoveProgress(cx *core.Scope, app *state.AppState, move func() *protoco
 									return core.View{
 										Style: core.Style{Gap: 2},
 										Children: []core.Node{
-											ui.Textf(func() string { return locales.AgentMoveSkipped(cx, len(res().Skipped)) }, 12, ui.Medium, colors.Muted),
+											theme.Textf(func() string { return locales.AgentMoveSkipped(cx, len(res().Skipped)) }, 12, ui.Medium, colors.Muted),
 											core.Each(func() []protocol.AgentMoveSkipped { return res().Skipped }, func(s protocol.AgentMoveSkipped) string { return s.Path },
 												func(cx *core.Scope, item func() protocol.AgentMoveSkipped, _ func() int) core.Node {
-													return ui.Textf(func() string { return item().Path + " · " + item().Reason }, 11.5, ui.Regular, colors.Muted)
+													return theme.Textf(func() string { return item().Path + " · " + item().Reason }, 11.5, ui.Regular, colors.Muted)
 												}),
 										},
 									}

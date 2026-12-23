@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -204,7 +205,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 				core.Each(app.Bots.AccessRules.Get, func(r protocol.BotAccessRule) string { return r.ID }, func(cx *core.Scope, item func() protocol.BotAccessRule, _ func() int) core.Node {
 					id := item().ID
 					return core.Group{core.View{TestID: "bot-access-rule-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48), Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
-						core.View{Style: core.Style{Width: core.Pt(23)}, Children: []core.Node{ui.Icon(lucide.UserRound, 21, colors.Muted)}},
+						core.View{Style: core.Style{Width: core.Pt(23)}, Children: []core.Node{theme.Icon(lucide.UserRound, 21, colors.Muted)}},
 						phone.Label(func() string {
 							if n := strings.TrimSpace(item().DisplayName); n != "" {
 								return n

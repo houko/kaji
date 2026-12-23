@@ -219,7 +219,7 @@ func botPhoneMessage(cx *core.Scope, item func() protocol.TimelineItem) core.Nod
 		return phoneToolLine(cx, item)
 	case protocol.TimelineError:
 		return core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
-			core.View{Style: core.Style{Padding: core.Edges{Top: 2}}, Children: []core.Node{ui.Icon(lucide.CircleAlert, 16, colors.Danger)}},
+			core.View{Style: core.Style{Padding: core.Edges{Top: 2}}, Children: []core.Node{theme.Icon(lucide.CircleAlert, 16, colors.Danger)}},
 			phone.Label(func() string { return strings.TrimSpace(item().Text) }, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Danger, 0),
 		}}
 	}
@@ -229,8 +229,8 @@ func botPhoneMessage(cx *core.Scope, item func() protocol.TimelineItem) core.Nod
 // phoneBubble is the owner's own message.
 func phoneBubble(cx *core.Scope, text func() string) core.Node {
 	colors := phone.ColorsOf(cx)
-	return core.View{Style: core.Style{AlignSelf: core.AlignEnd, MaxWidth: core.Pct(85), Padding: core.Symmetric(8, 12), CornerRadius: 12}, StyleFunc: ui.Filled(colors.Raised), Children: []core.Node{
-		core.Text{ContentFunc: text, Style: phone.TypeBody, StyleFunc: ui.Colored(colors.Text), Selectable: core.SelectableOn},
+	return core.View{Style: core.Style{AlignSelf: core.AlignEnd, MaxWidth: core.Pct(85), Padding: core.Symmetric(8, 12), CornerRadius: 12}, StyleFunc: theme.Filled(colors.Raised), Children: []core.Node{
+		core.Text{ContentFunc: text, Style: phone.TypeBody, StyleFunc: theme.Colored(colors.Text), Selectable: core.SelectableOn},
 	}}
 }
 
@@ -241,7 +241,7 @@ func phoneMarkdown(text func() string) core.Node {
 func phoneToolLine(cx *core.Scope, item func() protocol.TimelineItem) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-		ui.Icon(lucide.Wrench, 14, colors.Faint),
+		theme.Icon(lucide.Wrench, 14, colors.Faint),
 		phone.Label(func() string {
 			if it := item(); it.ToolStatus != "" {
 				return it.ToolName + " · " + string(it.ToolStatus)
@@ -521,7 +521,7 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 		return core.Show{When: func() bool { return of() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(of, phone.TypeBody, tint, 0) }}
 	}
 	head := phone.Pad(6,
-		core.Text{Role: core.RoleHeader, ContentFunc: func() string { return item().Title }, Style: phone.TypeName, StyleFunc: ui.Colored(colors.Text)},
+		core.Text{Role: core.RoleHeader, ContentFunc: func() string { return item().Title }, Style: phone.TypeName, StyleFunc: theme.Colored(colors.Text)},
 		phone.Label(func() string {
 			parts := []string{"#" + strconv.Itoa(item().Number), botGroupItemStatusLabel(cx, item().Status)}
 			if name := botNamed(app, item().BotID).Name; name != "" {

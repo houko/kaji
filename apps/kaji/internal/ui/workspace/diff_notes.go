@@ -122,7 +122,7 @@ func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id 
 				},
 				StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
 				Children: []core.Node{
-					ui.Icon(lucide.CircleCheck, 13, colors.Up),
+					theme.Icon(lucide.CircleCheck, 13, colors.Up),
 					core.Text{
 						ContentFunc: func() string { return note.Get().Body },
 						MaxLines:    1,
@@ -151,7 +151,7 @@ func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id 
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							ui.Textf(func() string { n := note.Get(); return noteLines(n.StartLine, n.EndLine) }, 11.5, ui.Medium, colors.Muted),
+							theme.Textf(func() string { n := note.Get(); return noteLines(n.StartLine, n.EndLine) }, 11.5, ui.Medium, colors.Muted),
 							reviewNoteBadges(cx, note.Get),
 							core.View{Style: core.Style{FlexGrow: 1}},
 							motion.Action{
@@ -241,7 +241,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		},
 		Children: []core.Node{
-			ui.Textf(func() string { return locales.DiffComments(cx, len(notes.Listed())) }, 12, ui.Semibold, colors.Text),
+			theme.Textf(func() string { return locales.DiffComments(cx, len(notes.Listed())) }, 12, ui.Semibold, colors.Text),
 			core.View{Style: core.Style{FlexGrow: 1}},
 			ui.ToggleGroup{
 				TestID: "review-comments-filter",
@@ -276,7 +276,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 			return core.View{
 				Style: core.Style{Padding: core.Symmetric(6, 10)},
 				Children: []core.Node{
-					ui.Textf(func() string {
+					theme.Textf(func() string {
 						if err := notes.PRError.Get(); err != "" {
 							return err
 						}
@@ -301,7 +301,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style:    core.Style{Padding: core.All(12), AlignItems: core.AlignCenter},
-						Children: []core.Node{ui.Textf(func() string { return locales.DiffCommentsEmpty(cx) }, 12, ui.Regular, colors.Muted)},
+						Children: []core.Node{theme.Textf(func() string { return locales.DiffCommentsEmpty(cx) }, 12, ui.Regular, colors.Muted)},
 					}
 				},
 				Else: func(cx *core.Scope) core.Node {
@@ -561,7 +561,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 			Style:     core.Style{Gap: 2, Padding: core.Edges{Left: 8}, Borders: core.Edges{Left: 2}},
 			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}} },
 			Children: []core.Node{
-				ui.Textf(func() string { return m().Author }, 11.5, ui.Medium, colors.Muted),
+				theme.Textf(func() string { return m().Author }, 11.5, ui.Medium, colors.Muted),
 				core.Text{ContentFunc: func() string { return strings.TrimSpace(m().Body) }, MaxLines: 4, Style: style, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 			},
 		}

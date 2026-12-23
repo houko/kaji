@@ -169,8 +169,8 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		children := []core.Node{
 			motion.Crest(icon, 46, func() bool { return val() != "0" }),
-			ui.Textf(val, 23, ui.Semibold, accent),
-			core.Text{ContentFunc: label, MaxLines: 2, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 12}, StyleFunc: ui.Colored(colors.Text)},
+			theme.Textf(val, 23, ui.Semibold, accent),
+			core.Text{ContentFunc: label, MaxLines: 2, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 12}, StyleFunc: theme.Colored(colors.Text)},
 		}
 		if core.Untracked(cx, isCompact.Get) {
 			style = core.Style{Width: core.Pct(33), MinHeight: core.Pt(phone.Target), Gap: 1, Padding: core.Edges{Top: 6, Right: 8, Bottom: 6}}
@@ -351,8 +351,8 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 												Children: []core.Node{
-													ui.Icon(lucide.GitFork, 15, colors.Accent),
-													ui.Textf(func() string { return locales.FleetArenaGroups(cx) }, 14, ui.Semibold, colors.Text),
+													theme.Icon(lucide.GitFork, 15, colors.Accent),
+													theme.Textf(func() string { return locales.FleetArenaGroups(cx) }, 14, ui.Semibold, colors.Text),
 												},
 											},
 											core.Each(arenaGroups.Get, func(g arenaGroupView) string { return g.GroupID },
@@ -448,7 +448,7 @@ func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 					core.View{TestID: "arena-diff-" + w.ID, Children: []core.Node{motion.Badge{TextFunc: diffSummary}}},
 				},
 			},
-			ui.Textf(func() string { return item().Branch }, 11.5, ui.Regular, colors.Muted),
+			theme.Textf(func() string { return item().Branch }, 11.5, ui.Regular, colors.Muted),
 			core.View{
 				Style: core.Style{Direction: core.Row, Gap: 6, Margin: core.Edges{Top: 2}},
 				Children: []core.Node{
@@ -488,8 +488,8 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 					return core.Style{CornerRadius: 12, BorderWidth: 1, Background: colors.Inset(), BorderColor: colors.Line()}
 				},
 				Children: []core.Node{
-					ui.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 14, ui.Medium, colors.Text),
-					ui.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12.5, ui.Regular, colors.Muted),
+					theme.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 14, ui.Medium, colors.Text),
+					theme.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12.5, ui.Regular, colors.Muted),
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 8, Margin: core.Edges{Top: 4}},
 						Children: []core.Node{
@@ -622,7 +622,7 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 										ContentFunc: func() string { return item().Comment },
 										MaxLines:    2,
 										Style:       core.Style{FontSize: 12},
-										StyleFunc:   ui.Colored(colors.Muted),
+										StyleFunc:   theme.Colored(colors.Muted),
 									}
 								},
 							},

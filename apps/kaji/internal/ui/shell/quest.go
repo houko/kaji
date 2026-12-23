@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -293,7 +294,7 @@ func (j *journey) scroll(cx *core.Scope) core.Node {
 			}),
 			badge("quest-cancel", lucide.ChevronLeft, func() string { return locales.ShellBack(cx) }, false, func() { p.writing.Set(false) }),
 			core.Show{When: p.game.Busy.Get, Then: func(*core.Scope) core.Node {
-				return ui.Textf(func() string { return locales.StudioPlanning(cx) }, 14, ui.Medium, mint)
+				return theme.Textf(func() string { return locales.StudioPlanning(cx) }, 14, ui.Medium, mint)
 			}},
 		}},
 	}}

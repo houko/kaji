@@ -88,28 +88,28 @@ func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label 
 	compact := core.Untracked(cx, compactMemo(cx).Get)
 	size, mark := core.Points(14), core.Node(motion.Crest(icon, 24, open))
 	if compact {
-		size, mark = 16, core.View{Style: core.Style{Width: core.Pt(22), AlignItems: core.AlignCenter}, Children: []core.Node{ui.Icon(icon, 20, colors.Muted)}}
+		size, mark = 16, core.View{Style: core.Style{Width: core.Pt(22), AlignItems: core.AlignCenter}, Children: []core.Node{theme.Icon(icon, 20, colors.Muted)}}
 	}
-	title := ui.Textf(label, size, ui.Regular, colors.Text)
+	title := theme.Textf(label, size, ui.Regular, colors.Text)
 	title.Style.FlexShrink = core.Shrink(1)
 	title.Style.FlexGrow = 1
 	title.Style.MinWidth = core.Pt(0)
 	children := []core.Node{mark, title}
 	if summary != nil {
-		children = append(children, ui.Textf(summary, 12, ui.Regular, colors.Muted))
+		children = append(children, theme.Textf(summary, 12, ui.Regular, colors.Muted))
 	}
 	children = append(children, settingsArrow(cx, open))
 	return motion.Button{
 		TestID: id, LabelFunc: label, HintFunc: summary, Expanded: open,
 		OnPress:   func(core.PressEvent) { toggle() },
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12), MinHeight: core.Pt(44), CornerRadius: 8},
-		StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} },
+		StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(2)} },
 		Children:  children,
 	}
 }
 
 func settingsArrow(cx *core.Scope, open func() bool) core.Node {
-	return ui.IconOf(func() *core.SVG {
+	return theme.IconOf(func() *core.SVG {
 		if open() {
 			return lucide.ChevronDown()
 		}
@@ -170,7 +170,7 @@ func relayChart(cx *core.Scope, stars []core.Node) core.Node {
 			}
 		}},
 		motion.Miniature("relay", 300, 194),
-		ui.Textf(func() string { return locales.CampusRelay(cx) }, 21, ui.Semibold, motion.Gilt),
+		theme.Textf(func() string { return locales.CampusRelay(cx) }, 21, ui.Semibold, motion.Gilt),
 	}
 	for i, star := range stars {
 		x, y := point(float64(i) * 2 * math.Pi / float64(len(stars)))
@@ -254,7 +254,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 		branches = append(branches, core.Show{When: func() bool { return expanded.Get() == g }, Then: func(cx *core.Scope) core.Node {
 			return motion.Button{TestID: "settings-nav-" + sec.ID, LabelFunc: label, Selected: selected, OnPress: func(core.PressEvent) { open() },
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(5, 8), CornerRadius: 20, Hover: &core.Style{Background: core.RGBA(0x52decc, .15)}},
-				Children: []core.Node{motion.Crest(v.icon, 30, selected), ui.Textf(label, 13, ui.Medium, colors.Text)}}
+				Children: []core.Node{motion.Crest(v.icon, 30, selected), theme.Textf(label, 13, ui.Medium, colors.Text)}}
 		}})
 	}
 	// A phone window shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.MoreDetailOpen), with back to the list.
@@ -288,7 +288,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 						return core.View{TestID: "sigil-" + id, Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
 							motion.Miniature(stationInstrument(id), 84, 74),
 							core.View{Style: core.Style{FlexGrow: 1, Gap: 2}, Children: []core.Node{
-								core.Show{When: func() bool { return group != "" && group != label }, Then: func(*core.Scope) core.Node { return ui.Text(group, 11, ui.Medium, colors.Muted) }}, ui.Text(label, 18, ui.Semibold, colors.Accent),
+								core.Show{When: func() bool { return group != "" && group != label }, Then: func(*core.Scope) core.Node { return theme.Text(group, 11, ui.Medium, colors.Muted) }}, theme.Text(label, 18, ui.Semibold, colors.Accent),
 							}},
 							core.Show{When: wide, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{TestID: "relay-return", Icon: lucide.Radio, TextFunc: func() string { return locales.CampusRelay(cx) }, Variant: ui.ButtonOutline, OnPress: func() { pageOpen.Set(false) }}
@@ -1208,7 +1208,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 														return core.Style{BorderColor: ui.Alpha(tint, .52), Gradients: []core.Gradient{core.RadialGradient(ui.Alpha(tint, .27), core.Transparent)}}
 													}, Children: []core.Node{
 														core.View{Style: core.Style{Width: core.Pt(48), Height: core.Pt(48), CornerRadius: 24, BorderColor: motion.Gilt(), BorderWidth: 1.5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: motion.Deep()}, Children: []core.Node{theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 28, TestID: "provider-icon-" + p.Provider}}},
-														core.Text{Content: p.Label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, MaxWidth: core.Pct(100)}, StyleFunc: ui.Colored(colors.Text)},
+														core.Text{Content: p.Label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, MaxWidth: core.Pct(100)}, StyleFunc: theme.Colored(colors.Text)},
 														statusSlot, updateBadge,
 													}}
 											},
@@ -1266,7 +1266,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 						return core.View{
 							Style: core.Style{Padding: core.All(12), Gap: 4},
 							Children: []core.Node{
-								ui.Textf(func() string { return locales.ProviderInstallOutput(cx) }, 12, ui.Medium, colors.Muted),
+								theme.Textf(func() string { return locales.ProviderInstallOutput(cx) }, 12, ui.Medium, colors.Muted),
 								core.Scroll{
 									Style:     core.Style{MaxHeight: core.Pt(140), Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
 									StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
@@ -1452,7 +1452,7 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 							},
 							MaxLines:  1,
 							Style:     core.Style{FontSize: 12, FontFamily: ui.Mono},
-							StyleFunc: ui.Colored(colors.Text),
+							StyleFunc: theme.Colored(colors.Text),
 						},
 					},
 				},
@@ -1578,7 +1578,7 @@ func centeredEmpty(cx *core.Scope, model string, text func() string, action core
 	colors := ui.ColorsOf(cx)
 	children := []core.Node{
 		motion.Miniature(model, 180, 112),
-		ui.Textf(text, 14, ui.Regular, colors.Muted),
+		theme.Textf(text, 14, ui.Regular, colors.Muted),
 	}
 	if action != nil {
 		children = append(children, action)

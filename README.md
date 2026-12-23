@@ -98,7 +98,7 @@ The phone opens the Central Control Room, the same staff and orders the desktop 
 
 Demo simulates reports and makes no product edits. For actual work, open the lead menu and select an existing Bot or hire a lead with your configured provider. Real turns can incur charges. Employees inherit the lead’s model and permission mode. New leads start in Ask mode. The practice folder is a fresh local directory, Git projects get a separate worktree, and ordinary folders are edited directly. Even a demo commission creates workspace and conversation records.
 
-The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The application embeds the finished models and illustrations. The phone uses neither: it shows plain icons and never starts the game loop. Software rendering uses a projected navigation chart with the same movement and interactions.
+The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/nsgo-game) with a perspective camera, a fixed-step game loop and original Kiln models. The application embeds the finished models and illustrations. The phone uses neither: it shows plain icons and never starts the game loop. Software rendering uses a projected navigation chart with the same movement and interactions.
 
 Kaji pins `github.com/yldm-ai/kaji-assets/runtime` in `apps/kaji/go.mod`. A normal Go build downloads the prebuilt assets and embeds them in the binary. Running Kaji needs no asset checkout or network connection for Studio artwork.
 

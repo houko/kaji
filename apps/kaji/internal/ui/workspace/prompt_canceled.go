@@ -4,6 +4,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -15,11 +16,11 @@ func promptCanceledRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.
 		TestID: "prompt-canceled-" + itemFn().Item.ID,
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
 		Children: []core.Node{
-			ui.Icon(lucide.MessageSquareX, 13, colors.Muted),
+			theme.Icon(lucide.MessageSquareX, 13, colors.Muted),
 			core.Text{
 				ContentFunc: func() string { return promptCanceledText(cx, itemFn().Item) },
 				Style:       core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
-				StyleFunc:   ui.Colored(colors.Muted),
+				StyleFunc:   theme.Colored(colors.Muted),
 			},
 		},
 	}

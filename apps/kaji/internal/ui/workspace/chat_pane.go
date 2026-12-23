@@ -79,9 +79,9 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, conver
 							}
 						},
 						Children: []core.Node{
-							ui.Icon(lucide.Upload, 28, colors.Accent),
-							ui.Textf(func() string { return locales.ChatDropFilesTitle(cx) }, 15, ui.Semibold, colors.Text),
-							ui.Textf(func() string { return locales.ChatDropFilesHint(cx) }, 12.5, ui.Regular, colors.Muted),
+							theme.Icon(lucide.Upload, 28, colors.Accent),
+							theme.Textf(func() string { return locales.ChatDropFilesTitle(cx) }, 15, ui.Semibold, colors.Text),
+							theme.Textf(func() string { return locales.ChatDropFilesHint(cx) }, 12.5, ui.Regular, colors.Muted),
 						},
 					}
 				},
@@ -303,8 +303,8 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			motion.Miniature("commission", 140, 108),
-			ui.Textf(func() string { return locales.AgentNoMessages(cx) }, 16, ui.Medium, colors.Text),
-			ui.Textf(func() string { return locales.AgentNoMessagesHint(cx) }, 13, ui.Regular, colors.Muted),
+			theme.Textf(func() string { return locales.AgentNoMessages(cx) }, 16, ui.Medium, colors.Text),
+			theme.Textf(func() string { return locales.AgentNoMessagesHint(cx) }, 13, ui.Regular, colors.Muted),
 			core.Show{
 				When: demo,
 				Then: func(cx *core.Scope) core.Node { return core.View{Style: chipRow, Children: exampleChips} },
@@ -462,7 +462,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		return chat.Message{
 			Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
-					motion.Portrait("ken", 34), ui.Textf(speaker, 14, ui.Semibold, ui.ColorsOf(cx).Accent),
+					motion.Portrait("ken", 34), theme.Textf(speaker, 14, ui.Semibold, ui.ColorsOf(cx).Accent),
 					core.View{Style: core.Style{Height: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcca65e, .48)}},
 				}},
 				core.View{
@@ -567,7 +567,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 										return turnDiffChip(cx, app, func() string { return itemFn().Item.TurnID })
 									},
 								},
-								ui.Textf(func() string {
+								theme.Textf(func() string {
 									it := itemFn().Item
 									var parts []string
 									if it.TurnModel != "" {
@@ -663,7 +663,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)},
 							Children: []core.Node{
-								ui.Icon(toolIcon(row.Item.Detail), 14, colors.Muted),
+								theme.Icon(toolIcon(row.Item.Detail), 14, colors.Muted),
 								core.Text{
 									ContentFunc: func() string { return itemFn().Item.ToolName },
 									Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
@@ -758,7 +758,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 						return core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 							Children: []core.Node{
-								ui.IconOf(func() *core.SVG {
+								theme.IconOf(func() *core.SVG {
 									if tItem().Status == "completed" {
 										return lucide.CircleCheck()
 									}
@@ -805,7 +805,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 				return core.Style{BorderColor: theme.StatusDanger(cx.Dark())}
 			},
 			Children: []core.Node{
-				ui.Icon(lucide.CircleAlert, 15, func() core.Color { return theme.StatusDanger(cx.Dark()) }),
+				theme.Icon(lucide.CircleAlert, 15, func() core.Color { return theme.StatusDanger(cx.Dark()) }),
 				core.View{
 					Style:    core.Style{Direction: core.Column, Gap: 2, FlexShrink: core.Shrink(1)},
 					Children: message,
@@ -902,7 +902,7 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 					return locales.ComposerVoice(cx)
 				},
 				Selected: recording,
-				Tooltip: ui.Textf(func() string {
+				Tooltip: theme.Textf(func() string {
 					if status := app.Speech.LocalStatus.Get(); status != "" {
 						return status
 					}

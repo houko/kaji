@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -89,7 +90,7 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return core.View{
 			Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.All(16), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			Children: []core.Node{
-				core.Text{ContentFunc: text, LiveRegion: core.LiveRegionPolite, Style: ui.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}), StyleFunc: ui.Colored(colors.Muted)},
+				core.Text{ContentFunc: text, LiveRegion: core.LiveRegionPolite, Style: ui.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}), StyleFunc: theme.Colored(colors.Muted)},
 			},
 		}
 	}
@@ -150,11 +151,11 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 	renderGroup := func(g base.CommandGroup) core.Node {
 		dir := path.Dir(g.Heading)
 		children := []core.Node{
-			ui.Icon(lucide.FileCode, 13, colors.Muted),
-			core.Text{Content: path.Base(g.Heading), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Text)},
+			theme.Icon(lucide.FileCode, 13, colors.Muted),
+			core.Text{Content: path.Base(g.Heading), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink}), StyleFunc: theme.Colored(colors.Text)},
 		}
 		if dir != "." {
-			children = append(children, core.Text{Content: dir, MaxLines: 1, EllipsizeMode: core.EllipsizeHead, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: ui.Colored(colors.Muted)})
+			children = append(children, core.Text{Content: dir, MaxLines: 1, EllipsizeMode: core.EllipsizeHead, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(colors.Muted)})
 		}
 		children = append(children,
 			core.View{Style: core.Style{FlexGrow: 1}},
@@ -176,8 +177,8 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 			TestID: "content-search-match-" + m.Path + "-" + strconv.Itoa(m.Line),
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Children: []core.Node{
-				core.Text{Content: strconv.Itoa(m.Line), MaxLines: 1, Style: ui.TypeCode.Merge(core.Style{Width: core.Pt(40), FlexShrink: core.NoShrink, TextAlign: core.TextAlignRight}), StyleFunc: ui.Colored(colors.Faint)},
-				core.Text{Spans: highlightedLine(cx, m), MaxLines: 1, Style: ui.TypeCode.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: ui.Colored(colors.Text)},
+				core.Text{Content: strconv.Itoa(m.Line), MaxLines: 1, Style: ui.TypeCode.Merge(core.Style{Width: core.Pt(40), FlexShrink: core.NoShrink, TextAlign: core.TextAlignRight}), StyleFunc: theme.Colored(colors.Faint)},
+				core.Text{Spans: highlightedLine(cx, m), MaxLines: 1, Style: ui.TypeCode.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(colors.Text)},
 			},
 		}
 	}
@@ -208,7 +209,7 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(14, 18), FlexShrink: core.NoShrink, Borders: core.Edges{Bottom: 1},
 		},
 		SearchBarStyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
-		SearchPrefix:       ui.Icon(lucide.TextSearch, 18, colors.Muted),
+		SearchPrefix:       theme.Icon(lucide.TextSearch, 18, colors.Muted),
 		SearchSuffix:       toggles,
 		SearchField: func(in core.Input) core.Node {
 			in.TestID = "content-search-input"

@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -20,7 +21,7 @@ const (
 // pluginHooksSection lists the lifecycle hooks a plugin answers in the order they run, each with its priority, and says what the hooks that can change an agent's work are allowed to do.
 func pluginHooksSection(cx *core.Scope, pluginID string, hooks []protocol.PluginHook) core.Node {
 	colors := ui.ColorsOf(cx)
-	rows := []core.Node{ui.Textf(func() string { return locales.PluginsHooks(cx) }, 12, ui.Medium, colors.Muted)}
+	rows := []core.Node{theme.Textf(func() string { return locales.PluginsHooks(cx) }, 12, ui.Medium, colors.Muted)}
 	for _, h := range hooks {
 		hook := h
 		line := []core.Node{
@@ -33,7 +34,7 @@ func pluginHooksSection(cx *core.Scope, pluginID string, hooks []protocol.Plugin
 			},
 		}
 		if explain := pluginHookEffect(cx, hook.Name); explain != nil {
-			line = append(line, core.Text{ContentFunc: explain, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)})
+			line = append(line, core.Text{ContentFunc: explain, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Muted)})
 		}
 		rows = append(rows, core.View{TestID: "plugin-hook-" + pluginID + "-" + hook.Name, Style: core.Style{Gap: 2}, Children: line})
 	}

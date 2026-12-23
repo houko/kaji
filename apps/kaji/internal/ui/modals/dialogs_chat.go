@@ -13,6 +13,7 @@ import (
 	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -50,7 +51,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 								Children: []core.Node{
-									ui.Text(row.Item.ToolName, 14, ui.Semibold, colors.Text),
+									theme.Text(row.Item.ToolName, 14, ui.Semibold, colors.Text),
 									core.View{
 										Style: core.Style{Direction: core.Row, Gap: 6},
 										Children: []core.Node{
@@ -82,7 +83,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 4},
 										Children: []core.Node{
-											ui.Textf(func() string { return locales.ToolDiffLabel(cx) + " · " + d.FilePath }, 12, ui.Medium, colors.Muted),
+											theme.Textf(func() string { return locales.ToolDiffLabel(cx) + " · " + d.FilePath }, 12, ui.Medium, colors.Muted),
 											core.View{
 												Style:     core.Style{Height: core.Pt(220), BorderWidth: 1, CornerRadius: 8, Overflow: core.Hidden},
 												StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} },
@@ -107,7 +108,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 4},
 										Children: []core.Node{
-											ui.Textf(func() string { return locales.ToolInputLabel(cx) }, 12, ui.Medium, colors.Muted),
+											theme.Textf(func() string { return locales.ToolInputLabel(cx) }, 12, ui.Medium, colors.Muted),
 											core.Scroll{
 												Style:     core.Style{MaxHeight: core.Pt(120), Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
 												StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
@@ -126,7 +127,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 												Children: []core.Node{
-													ui.Textf(func() string { return locales.ToolOutputLabel(cx) }, 12, ui.Medium, colors.Muted),
+													theme.Textf(func() string { return locales.ToolOutputLabel(cx) }, 12, ui.Medium, colors.Muted),
 													motion.Action{
 														TextFunc: func() string { return locales.ToolCopyOutput(cx) },
 														Icon:     lucide.Copy,
@@ -208,7 +209,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 								}
 								return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 							},
-							Children: []core.Node{ui.Textf(md.label, 12.5, ui.Medium, colors.Text)},
+							Children: []core.Node{theme.Textf(md.label, 12.5, ui.Medium, colors.Text)},
 						})
 					}
 					return core.View{
@@ -277,7 +278,7 @@ func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{
 						StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(380), core.Pt(640)),
 						Children: []core.Node{
-							ui.Text(att.Name, 13.5, ui.Semibold, colors.Text),
+							theme.Text(att.Name, 13.5, ui.Semibold, colors.Text),
 							core.Show{
 								When: func() bool { return isImg && att.Path != "" },
 								Then: func(cx *core.Scope) core.Node {
@@ -291,8 +292,8 @@ func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style:     core.Style{Padding: core.All(12), CornerRadius: 8, BorderWidth: 1, Gap: 4},
 										StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
 										Children: []core.Node{
-											ui.Text(att.Path, 12, ui.Regular, colors.Text),
-											ui.Text(att.MimeType, 11.5, ui.Regular, colors.Muted),
+											theme.Text(att.Path, 12, ui.Regular, colors.Text),
+											theme.Text(att.MimeType, 11.5, ui.Regular, colors.Muted),
 										},
 									}
 								},

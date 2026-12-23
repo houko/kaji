@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -242,14 +243,14 @@ func diffGeneratedGroupHeader(cx *core.Scope, count func() int, open *core.Signa
 			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}, Hover: &core.Style{Background: colors.Hover()}}
 		},
 		Children: []core.Node{
-			ui.IconOf(func() *core.SVG {
+			theme.IconOf(func() *core.SVG {
 				if open.Get() {
 					return lucide.ChevronDown()
 				}
 				return lucide.ChevronRight()
 			}, 14, colors.Muted),
-			ui.Icon(lucide.FileCog, 13, colors.Muted),
-			ui.Textf(func() string { return locales.DiffGeneratedFiles(cx, count()) }, 12, ui.Medium, colors.Muted),
+			theme.Icon(lucide.FileCog, 13, colors.Muted),
+			theme.Textf(func() string { return locales.DiffGeneratedFiles(cx, count()) }, 12, ui.Medium, colors.Muted),
 		},
 	}
 }

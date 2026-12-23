@@ -126,7 +126,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 				return core.Style{Background: ui.Alpha(colors.Accent(), .15)}
 			}
 			return core.Style{}
-		}, Children: []core.Node{motion.Miniature(model, 76, 68), ui.Textf(title, 13, ui.Medium, colors.Text)}}
+		}, Children: []core.Node{motion.Miniature(model, 76, 68), theme.Textf(title, 13, ui.Medium, colors.Text)}}
 	}
 	entry := func(name string, content core.Node) core.Node {
 		return core.View{StyleFunc: func() core.Style {
@@ -160,7 +160,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{
 									motion.Dial(cx, "pane-scripts"),
-									ui.Textf(func() string { return locales.ScriptsEmpty(cx) }, 12.5, ui.Regular, colors.Muted),
+									theme.Textf(func() string { return locales.ScriptsEmpty(cx) }, 12.5, ui.Regular, colors.Muted),
 								},
 							}
 						},
@@ -330,8 +330,8 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Gap: 2},
 										Children: []core.Node{
-											ui.Textf(func() string { return locales.WsEnvTitle(cx) }, 14, ui.Semibold, colors.Text),
-											ui.Textf(func() string { return locales.WsEnvSubtitle(cx) }, 12, ui.Regular, colors.Muted),
+											theme.Textf(func() string { return locales.WsEnvTitle(cx) }, 14, ui.Semibold, colors.Text),
+											theme.Textf(func() string { return locales.WsEnvSubtitle(cx) }, 12, ui.Regular, colors.Muted),
 										},
 									},
 									core.View{
@@ -345,7 +345,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 														Checked:   syncDotEnv.Get,
 														OnChange:  syncDotEnv.Set,
 													},
-													ui.Textf(func() string { return locales.WsEnvSyncDisk(cx) }, 11.5, ui.Regular, colors.Muted),
+													theme.Textf(func() string { return locales.WsEnvSyncDisk(cx) }, 11.5, ui.Regular, colors.Muted),
 												},
 											},
 											motion.IconButton{

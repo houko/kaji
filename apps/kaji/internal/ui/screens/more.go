@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
@@ -44,7 +45,7 @@ func MoreScreen(cx *core.Scope, app *state.AppState) core.Node {
 				settingsResults(cx, app, query.Get),
 			}
 		}, Else: func(cx *core.Scope) core.Node { return settingsList(cx, app) }},
-	}, StyleFunc: ui.Filled(colors.Background)}
+	}, StyleFunc: theme.Filled(colors.Background)}
 }
 
 // openSettingsPage shows a section of state.SettingsSections over the list.

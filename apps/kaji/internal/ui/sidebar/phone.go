@@ -57,7 +57,7 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 	list := core.View{
 		TestID: "sidebar-list", Focusable: func() bool { return true }, LabelFunc: func() string { return locales.NavWorkspaces(cx) },
 		StyleFunc: func() core.Style {
-			s := core.Style{FocusVisible: ui.FocusRing(cx, -2)}
+			s := core.Style{FocusVisible: ui.FocusRing(-2)}
 			// The first header of a page needs no room over it.
 			if !noticed() {
 				s.Margin.Top = -7
@@ -96,11 +96,11 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 		// The host pushes its changes one by one, so there is no single answer to wait for.
 		cx.AfterFunc(800*time.Millisecond, func() { refreshing.Set(false) })
 	}
-	return core.View{TestID: "left-sidebar", Style: phone.Fill, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
+	return core.View{TestID: "left-sidebar", Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		phone.TabHeader(cx, app, func() string { return locales.NavSpaces(cx) }, nil,
 			phone.IconButton{TestID: "sidebar-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, OnPress: sh.OpenWorkspaceSearch},
 			// The icon is in the text's color while a choice under it leaves workspaces out.
-			listOptionsMenu(cx, app, filterShown, core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Icon(lucide.SlidersHorizontal, 22, func() core.Color {
+			listOptionsMenu(cx, app, filterShown, core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.SlidersHorizontal, 22, func() core.Color {
 				if narrowed() {
 					return colors.Text()
 				}
@@ -261,7 +261,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 			core.Show{When: picked, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "ws-picked-" + id, PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(11), Width: core.Pt(40), Height: core.Pt(40), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: func() core.Style {
 					return core.Style{Left: core.Pt(phone.Inset + core.Points(slot().Depth*phoneIndent)), Background: colors.Raised()}
-				}, Children: []core.Node{ui.Icon(lucide.Check, 22, colors.AccentText)}}
+				}, Children: []core.Node{theme.Icon(lucide.Check, 22, colors.AccentText)}}
 			}},
 			phoneSnoozeKey(cx, app, item),
 		},
@@ -299,7 +299,7 @@ func phoneTint(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
 	colors := phone.ColorsOf(cx)
 	icon := func(when func() bool, svg func() *core.SVG) core.Node {
-		return core.Show{When: when, Then: func(*core.Scope) core.Node { return ui.IconOf(svg, 14, colors.Faint) }}
+		return core.Show{When: when, Then: func(*core.Scope) core.Node { return theme.IconOf(svg, 14, colors.Faint) }}
 	}
 	provenance := func() protocol.WorkspaceProvenance { return item().Provenance(app.Agents.Get()) }
 	counts := func() *protocol.CheckoutStatus {
@@ -338,7 +338,7 @@ func phoneRowBelow(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 			core.Show{When: note, Then: func(cx *core.Scope) core.Node {
 				// The row above says the note to assistive technology, and its text opens the workspace as the row does.
 				return base.Button{NoFocus: true, OnPress: func(core.PressEvent) { open() }, AccessibilityElementsHidden: func() bool { return true }, Children: []core.Node{
-					core.Text{TestID: "ws-comment-" + id, ContentFunc: func() string { return item().Comment }, MaxLines: 2, Style: phone.TypeBody, StyleFunc: ui.Colored(colors.Muted)},
+					core.Text{TestID: "ws-comment-" + id, ContentFunc: func() string { return item().Comment }, MaxLines: 2, Style: phone.TypeBody, StyleFunc: theme.Colored(colors.Muted)},
 				}}
 			}},
 			core.Show{When: marks, Then: func(cx *core.Scope) core.Node {
@@ -350,9 +350,9 @@ func phoneRowBelow(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 							}
 							return locales.SidebarCollapseNested(cx)
 						}, func() bool { return !folded() }, func() { sh.ToggleSection(state.WorkspaceTreeKey(id)) },
-							ui.Icon(lucide.ListTree, 15, colors.Muted),
+							theme.Icon(lucide.ListTree, 15, colors.Muted),
 							phone.Label(func() string { return strconv.Itoa(slot().Children) }, phone.TypeMeta, colors.Muted, 1),
-							ui.IconOf(func() *core.SVG {
+							theme.IconOf(func() *core.SVG {
 								if folded() {
 									return lucide.ChevronRight()
 								}
@@ -508,7 +508,7 @@ func phonePressure(cx *core.Scope, app *state.AppState) core.Node {
 		return colors.Waiting()
 	}, End: motion.Menu{
 		TestID: "host-pressure-hide", LabelFunc: func() string { return locales.PressureHide(cx) }, Open: hide.Get, OnOpenChange: func(o bool, _ base.Reason) { hide.Set(o) },
-		Face:     core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Icon(lucide.X, 20, colors.Muted)}},
+		Face:     core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.X, 20, colors.Muted)}},
 		Children: pressureHideItems(cx, app, func() { hide.Set(false) }),
 	}, Children: []core.Node{core.Each(func() []protocol.ResourceUsage { return notice().Heaviest }, func(u protocol.ResourceUsage) string { return u.Kind + "/" + u.WorkspaceID + "/" + u.ID }, func(cx *core.Scope, item func() protocol.ResourceUsage, _ func() int) core.Node {
 		return core.View{TestID: "host-pressure-row-" + item().ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Margin: core.Edges{Right: -8}}, Children: []core.Node{
@@ -535,7 +535,7 @@ func phoneUpdate(cx *core.Scope, app *state.AppState) core.Node {
 	}, End: core.Show{When: func() bool { return updateFailed(app) }, Then: func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "daemon-update-dismiss", Icon: lucide.X, Size: 20, Label: func() string { return locales.DaemonUpdateDismiss(cx) }, OnPress: app.DismissDaemonUpdate}
 	}}, Children: []core.Node{
-		core.Text{TestID: "daemon-update-detail", ContentFunc: func() string { return updateDetail(cx, app) }, Style: phone.TypeBody.Merge(core.Style{Margin: core.Edges{Top: -8, Bottom: 3}}), StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{TestID: "daemon-update-detail", ContentFunc: func() string { return updateDetail(cx, app) }, Style: phone.TypeBody.Merge(core.Style{Margin: core.Edges{Top: -8, Bottom: 3}}), StyleFunc: theme.Colored(colors.Muted)},
 		core.Show{When: func() bool { return updateCanRestart(app) }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, Margin: core.Edges{Left: -8}}, Children: []core.Node{phone.TextAction(cx, "daemon-update-restart-now", func() string { return locales.DaemonUpdateRestartNow(cx) }, func() { restartForUpdate(app) })}}
 		}},

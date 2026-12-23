@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -329,13 +330,13 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 						}),
 						core.View{
 							Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
-							Children: append([]core.Node{ui.Textf(func() string { return locales.SavedPromptVariables(cx) }, 12, ui.Medium, colors.Muted)},
+							Children: append([]core.Node{theme.Textf(func() string { return locales.SavedPromptVariables(cx) }, 12, ui.Medium, colors.Muted)},
 								promptVariableChips(cx, variables)...),
 						},
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Margin: core.Edges{Top: 4}},
 							Children: []core.Node{
-								ui.Textf(func() string { return locales.SavedPromptFields(cx) }, 12.5, ui.Medium, colors.Text),
+								theme.Textf(func() string { return locales.SavedPromptFields(cx) }, 12.5, ui.Medium, colors.Text),
 								motion.Action{
 									TestID:   "prompt-editor-add-field",
 									TextFunc: func() string { return locales.SavedPromptAddField(cx) },
@@ -531,7 +532,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { return errText.Get() != "" || (invalid() != "" && name.Get() != "") },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Textf(func() string {
+								return theme.Textf(func() string {
 									if e := errText.Get(); e != "" {
 										return e
 									}

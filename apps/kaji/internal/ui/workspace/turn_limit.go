@@ -80,8 +80,8 @@ func turnLimitNotice(cx *core.Scope, lim protocol.TurnLimit) core.Node {
 		TestID: "turn-limit-notice",
 		Style:  core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
 		Children: []core.Node{
-			ui.Icon(turnLimitIcon(lim), 13, warning),
-			ui.Textf(func() string { return turnLimitText(cx, lim) }, 11.5, ui.Regular, warning),
+			theme.Icon(turnLimitIcon(lim), 13, warning),
+			theme.Textf(func() string { return turnLimitText(cx, lim) }, 11.5, ui.Regular, warning),
 		},
 	}
 }
@@ -93,7 +93,7 @@ func turnLimitSummary(cx *core.Scope, lim protocol.TurnLimit, titleID string) []
 		core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			Children: []core.Node{
-				ui.Icon(turnLimitIcon(lim), 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+				theme.Icon(turnLimitIcon(lim), 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
 				core.Text{
 					TestID:      titleID,
 					ContentFunc: func() string { return turnLimitText(cx, lim) },
@@ -104,7 +104,7 @@ func turnLimitSummary(cx *core.Scope, lim protocol.TurnLimit, titleID string) []
 		},
 	}
 	if lim.Holds() {
-		out = append(out, ui.Textf(func() string { return locales.TurnLimitHeldDetail(cx) }, 11.5, ui.Regular, colors.Muted))
+		out = append(out, theme.Textf(func() string { return locales.TurnLimitHeldDetail(cx) }, 11.5, ui.Regular, colors.Muted))
 	}
 	return out
 }
@@ -139,7 +139,7 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.Nod
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, Margin: core.Edges{Top: 2}},
 				Children: []core.Node{
 					raiseLimitInput(cx, lim, value),
-					ui.Textf(func() string { return limitUnit(cx, lim) }, 12, ui.Regular, colors.Muted),
+					theme.Textf(func() string { return limitUnit(cx, lim) }, 12, ui.Regular, colors.Muted),
 					motion.Action{
 						TestID:   "turn-limit-raise-save",
 						TextFunc: func() string { return locales.ActionSave(cx) },
