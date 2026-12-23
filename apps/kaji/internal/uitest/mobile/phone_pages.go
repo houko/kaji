@@ -146,6 +146,19 @@ func MobileSettingsPages(t *testing.T) {
 	app.Screenshot("settings/phone-models")
 	app.Back()
 	app.WaitFor("id:settings-group", 3*time.Second)
+	// A profile's skills are chosen together: a tap marks one and stays.
+	app.Press("id:settings-nav-profiles")
+	app.WaitFor("id:profile-skills", 5*time.Second)
+	app.ScrollIntoView("id:profile-skills")
+	app.Press("id:profile-skills")
+	app.WaitFor("id:profile-skill-diff-review", 3*time.Second)
+	app.ScrollIntoView("id:profile-skill-diff-review")
+	app.Press("id:profile-skill-diff-review")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:profile-skill-diff-review").Props.Selected })
+	app.Back()
+	app.WaitFor("id:profile-skills >> text:1", 3*time.Second)
+	app.Back()
+	app.WaitFor("id:settings-group", 3*time.Second)
 	app.Back()
 
 	// 4. The search finds a single setting.

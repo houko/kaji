@@ -406,6 +406,9 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{
 					When: func() bool { return len(app.Skills.Get()) > 0 },
 					Then: func(cx *core.Scope) core.Node {
+						if motion.Look.Use(cx) != nil {
+							return settingsSkillsRow(cx, app, skillsIn)
+						}
 						return motion.FormRow{
 							TitleFunc: func() string { return locales.SkillsTitle(cx) },
 							Below: core.View{

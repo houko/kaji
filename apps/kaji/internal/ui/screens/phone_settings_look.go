@@ -1,6 +1,8 @@
 package screens
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -126,6 +128,10 @@ func settingsCardRow(node core.Node) (core.Node, core.Points) {
 	case core.View:
 		if pad := &n.Style.Padding; *pad != (core.Edges{}) {
 			pad.Left, pad.Right = phone.Inset, phone.Inset
+			if n.Style.JustifyContent == core.JustifyEnd {
+				// A form's buttons, which a narrow page has no room for in one line.
+				n.Style.Wrap = core.Wrap
+			}
 			return n, phone.Inset
 		}
 		if len(n.Children) == 1 {
@@ -166,6 +172,8 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 			control = v.Children[0]
 		} else if in, ok := v.Children[0].(motion.Input); ok {
 			control = in
+		} else if show, ok := v.Children[0].(core.Show); ok && v.TestID == "" {
+			control = show
 		}
 	}
 	wrap := ""
@@ -188,7 +196,15 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		row.Below = append(row.Below, c)
 	case core.Show:
 		// What a row can do under a condition takes the place of its value.
-		row.End, row.Push = c, false
+		row.End, _ = core.WrapRegion(c, func(cx *core.Scope, built core.Node) core.Node {
+			if b, ok := built.(motion.Action); ok {
+				if text := settingsBound(b.Text, b.TextFunc); text != nil {
+					return settingsTextAction(cx, b, text)
+				}
+			}
+			return built
+		})
+		row.Push = false
 	case motion.Switch:
 		if !settingsTells(c.TestID) {
 			detail = nil
@@ -245,6 +261,11 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		choice.Label = title
 		wrap, row.TestID, row.Value, row.Disabled, row.Push = r.TestID, choice.TestID, choice.Text, choice.Disabled, true
 		row.OnPress = settingsOpenChoice(cx, app, choice)
+	}
+	if sw, ok := control.(motion.Switch); ok && strings.HasPrefix(sw.TestID, "skills-bundle-toggle-") {
+		row.DetailLines = 2
+	} else if _, ok := control.(motion.Badge); ok {
+		row.DetailLines = 2
 	}
 	row.Detail = detail
 	if len(beside) > 0 {
@@ -327,6 +348,8 @@ type settingsLine struct {
 	// Mono is for a title nobody reads as words, and Lines cuts one off, zero for none.
 	Mono  bool
 	Lines int
+	// DetailLines cuts the second line off, zero for none: a skill describes itself in a paragraph meant for agents.
+	DetailLines int
 	// Checked marks the current one of several.
 	Checked  func() bool
 	Disabled func() bool
@@ -374,12 +397,19 @@ func (l settingsLine) Render(cx *core.Scope) core.Node {
 		face = face.Merge(core.Style{FontFamily: ui.Mono, FontSize: 14})
 	}
 	texts := []core.Node{phone.Label(l.Title, face, tint, l.Lines)}
+	// Large text leaves a title and its value no room beside each other.
+	stacked := func() bool { return cx.Env().FontScale() >= 1.3 }
+	if l.Value != nil {
+		texts = append(texts, core.Show{When: func() bool { return stacked() && l.Value() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(l.Value, phone.TypeBody, colors.Faint, 0) }})
+	}
 	if l.Detail != nil {
-		texts = append(texts, core.Show{When: func() bool { return l.Detail() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(l.Detail, phone.TypeMeta, colors.Faint, 0) }})
+		texts = append(texts, core.Show{When: func() bool { return l.Detail() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(l.Detail, phone.TypeMeta, colors.Faint, l.DetailLines) }})
 	}
 	kids = append(kids, core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 1}, Children: texts})
 	if l.Value != nil {
-		kids = append(kids, phone.Label(l.Value, phone.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(50), TextAlign: core.TextAlignRight}), colors.Faint, 2))
+		kids = append(kids, core.Show{When: func() bool { return !stacked() }, Then: func(*core.Scope) core.Node {
+			return phone.Label(l.Value, phone.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(50), TextAlign: core.TextAlignRight}), colors.Faint, 2)
+		}})
 	}
 	if l.End != nil {
 		kids = append(kids, core.View{Style: core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(50), AlignItems: core.AlignEnd}, Children: []core.Node{l.End}})
@@ -447,9 +477,9 @@ func settingsFormIcon(cx *core.Scope, b motion.IconButton) core.Node {
 
 // settingsFormAction is a button in a page, in a finger's height and on a fill of its own.
 func settingsFormAction(_ *core.Scope, b motion.Action) ui.Button {
-	b.Style = b.Style.Merge(phone.Rounded(phone.RadiusButton)).Merge(core.Style{MinHeight: core.Pt(phone.Target), MinWidth: core.Pt(phone.Target)})
+	b.Style = b.Style.Merge(phone.Rounded(phone.RadiusButton)).Merge(core.Style{MinHeight: core.Pt(phone.Target), MinWidth: core.Pt(phone.Target), MaxWidth: core.Pct(100)})
 	b.Size = ui.SizeDefault
-	b.TextStyle = phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium}).Merge(core.Style{Color: b.TextStyle.Color})
+	b.TextStyle = phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), TextAlign: core.TextAlignCenter}).Merge(core.Style{Color: b.TextStyle.Color})
 	if b.Variant == ui.ButtonOutline {
 		b.Variant = ui.ButtonSecondary
 	}
@@ -514,7 +544,7 @@ func settingsOpenChoice(cx *core.Scope, app *state.AppState, c motion.Choice) fu
 	}
 }
 
-// settingsChoiceScreen lists what a setting can be, with a check mark on what it is. A tap picks and goes back.
+// settingsChoiceScreen lists what a setting can be, with a check mark on what it is. A tap picks and goes back, unless several can be chosen.
 func settingsChoiceScreen(cx *core.Scope, app *state.AppState, id string) core.Node {
 	back := phone.Back(cx, app)
 	held, ok := settingsChoices.Load(settingsChoiceKey{app, id})
@@ -570,7 +600,9 @@ func settingsChoiceScreen(cx *core.Scope, app *state.AppState, id string) core.N
 			return settingsLine{TestID: o.TestID, Icon: o.Icon, Leading: o.Leading, Title: func() string { return option().Label }, Checked: func() bool { return option().Chosen }, Disabled: func() bool { return option().Disabled }, OnPress: func() {
 				cx.PlayHaptic(core.HapticSelection)
 				option().Pick()
-				back()
+				if !c.Multiple {
+					back()
+				}
 			}}
 		})))
 	}))
@@ -594,4 +626,31 @@ func settingsSearchField(cx *core.Scope, id string, value func() string, set fun
 	return core.View{Style: core.Style{Padding: core.Edges{Top: 4, Left: phone.Inset, Right: phone.Inset, Bottom: 8}, FlexShrink: core.NoShrink, Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), AlignSelf: core.AlignCenter}, Children: []core.Node{
 		ui.Input{TestID: id, Value: value, OnChange: set, PlaceholderFunc: hint, LabelFunc: hint, AutoFocus: focus, Style: core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}.Merge(phone.Rounded(phone.RadiusButton))},
 	}}
+}
+
+// settingsSkillsRow opens the skills a profile can carry, with a check mark on those in names.
+func settingsSkillsRow(cx *core.Scope, app *state.AppState, names *core.Signal[[]string]) core.Node {
+	title := func() string { return locales.SkillsTitle(cx) }
+	count := func() string {
+		if n := len(names.Get()); n > 0 {
+			return strconv.Itoa(n)
+		}
+		return ""
+	}
+	choice := motion.Choice{TestID: "profile-skills", Label: title, Text: count, Searchable: true, Multiple: true, Options: func() []motion.ChoiceOption {
+		var out []motion.ChoiceOption
+		chosen := names.Get()
+		for _, sk := range app.Skills.Get() {
+			out = append(out, motion.ChoiceOption{TestID: "profile-skill-" + sk.Name, Label: sk.Name, Chosen: slices.Contains(chosen, sk.Name), Pick: func() {
+				now := slices.Clone(names.GetUntracked())
+				if i := slices.Index(now, sk.Name); i >= 0 {
+					names.Set(slices.Delete(now, i, i+1))
+				} else {
+					names.Set(append(now, sk.Name))
+				}
+			}})
+		}
+		return out
+	}}
+	return settingsLine{TestID: choice.TestID, Title: title, Value: count, Push: true, OnPress: settingsOpenChoice(cx, app, choice)}
 }

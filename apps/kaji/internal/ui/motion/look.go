@@ -30,7 +30,9 @@ type Choice struct {
 	// Options are what can be chosen now (tracked).
 	Options    func() []ChoiceOption
 	Searchable bool
-	Disabled   func() bool
+	// Multiple lets several be chosen, each of which Pick turns on and off.
+	Multiple bool
+	Disabled func() bool
 	// Clear chooses none, and is nil where one has to be chosen.
 	Clear func()
 	// Unset reports that none is chosen (tracked).
