@@ -530,7 +530,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		opts:                 opts,
 		DockIcon:             core.NewPersisted(cx, "kaji.dock-icon", "ice", core.PersistOptions{}),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
-		LanguagePref:         core.NewPersisted(cx, "kaji.language", "zh-Hans", core.PersistOptions{}),
+		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),

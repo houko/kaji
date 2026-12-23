@@ -1,6 +1,18 @@
 appName:
   message: Kaji
   description: The application name.
+NSCameraUsageDescription:
+  message: Scan the code your computer shows to pair with it.
+  description: Why the system asks for this permission (iOS and macOS).
+NSMicrophoneUsageDescription:
+  message: Dictate messages and talk to your agents.
+  description: Why the system asks for this permission (iOS and macOS).
+NSSpeechRecognitionUsageDescription:
+  message: Turn what you say into text.
+  description: Why the system asks for this permission (iOS and macOS).
+NSLocalNetworkUsageDescription:
+  message: Connect to your computer on the same network.
+  description: Why the system asks for this permission (iOS and macOS).
 languageName:
   message: English
   description: The display name of this language.

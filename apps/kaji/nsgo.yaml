@@ -53,10 +53,10 @@ web:
 
 apple:
   info:
-    NSCameraUsageDescription: Scan pairing QR codes to connect to a Kaji or Paseo daemon.
-    NSMicrophoneUsageDescription: Dictate prompts and talk to coding agents by voice.
-    NSSpeechRecognitionUsageDescription: Transcribe spoken prompts for coding agents.
-    NSLocalNetworkUsageDescription: Connect to Kaji and Paseo daemons on your local network.
+    NSCameraUsageDescription: Scan the code your computer shows to pair with it.
+    NSMicrophoneUsageDescription: Dictate messages and talk to your agents.
+    NSSpeechRecognitionUsageDescription: Turn what you say into text.
+    NSLocalNetworkUsageDescription: Connect to your computer on the same network.
   # Links, text, screenshots and files shared from other apps open the share sheet (internal/ui/modals/share_target.go).
   share_types: [public.plain-text, public.url, public.image, public.movie, public.data]
 

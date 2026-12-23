@@ -209,7 +209,8 @@ func TestKajiFirstRunSampleTask(t *testing.T)             { settings.FirstRunTas
 func TestKajiFirstRunProjectTask(t *testing.T)            { settings.FirstRunTask(t, false) }
 func TestKajiFirstRunLanguage(t *testing.T)               { settings.FirstRunLanguage(t) }
 func TestKajiFirstRunCompany(t *testing.T)                { settings.FirstRunCompany(t) }
-func TestKajiFirstRunCompanyOnPhone(t *testing.T)         { settings.FirstRunCompanyOnPhone(t) }
+func TestKajiFirstRunOnPhone(t *testing.T)                { settings.FirstRunOnPhone(t) }
+func TestKajiFirstRunCompanyNarrow(t *testing.T)          { settings.FirstRunCompanyNarrow(t) }
 func TestKajiFirstRunExistingUserCompany(t *testing.T)    { settings.ExistingUserCompany(t) }
 func TestKajiSecondClientSkipsCompany(t *testing.T)       { settings.SecondClientSkipsCompany(t) }
 func TestKajiFirstRunCompanyConflict(t *testing.T)        { settings.FirstRunCompanyConflict(t) }

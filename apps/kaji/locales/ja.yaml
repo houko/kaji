@@ -1,5 +1,13 @@
 appName:
   message: Kaji
+NSCameraUsageDescription:
+  message: パソコンに表示されたコードを読み取ってペアリングします。
+NSMicrophoneUsageDescription:
+  message: メッセージの音声入力とエージェントとの会話に使います。
+NSSpeechRecognitionUsageDescription:
+  message: 話した内容を文字にします。
+NSLocalNetworkUsageDescription:
+  message: 同じネットワーク上のパソコンに接続します。
 languageName:
   message: 日本語
 language:

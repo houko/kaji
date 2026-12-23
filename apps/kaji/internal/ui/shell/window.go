@@ -118,7 +118,7 @@ func rememberWindowFrame(cx *core.Scope, app *state.AppState) {
 	})
 }
 
-// showFirstRunSheets opens onboarding on a fresh client as soon as the host connects, the company setup alone for a client that finished onboarding before or switches to another host when that host has no company yet, and the what's-new sheet after an update or a change of the default keys once the tools are open and no wizard covers them (Paseo onboarding and changelog hosts). A client that may set up the company waits for the host's profile, so the wizard knows whether to include that step.
+// showFirstRunSheets opens onboarding on a fresh client as soon as the host connects, the company setup alone for a client that finished onboarding before or switches to another host when that host has no company yet, and the what's-new sheet after an update or a change of the default keys once the tools are open and no wizard covers them (Paseo onboarding and changelog hosts). A client that may set up the company waits for the host's profile, so the wizard knows whether to include that step. A phone never shows the wizard.
 func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool) {
 	if app.SkipFirstRun() {
 		return
@@ -137,6 +137,11 @@ func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool) 
 			asked = host
 			cx.Untrack(func() {
 				switch {
+				case cx.Env().Idiom() == core.IdiomPhone:
+					// A phone joins a computer that is set up already. It starts in the system's language on the control room, and the wizard stays on the computer. The company can still be set up from Settings.
+					if first && !sh.OnboardingCompleted.Get() {
+						sh.CompleteOnboarding(changelog.Latest())
+					}
 				case first && !sh.OnboardingCompleted.Get():
 					sh.StartOnboarding(state.OnboardingFirstRunSteps(company.SetupDue()))
 					access := app.ServerInfo.Get().Access
