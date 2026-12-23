@@ -569,7 +569,9 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 	return pr
 }
 
-// CreatePR opens a GitHub pull request via gh CLI.
+var githubPRURL = regexp.MustCompile(`https?://\S+/pull/(\d+)`)
+
+// CreatePR opens a GitHub pull request via gh CLI. A pull request that cannot be read back right away is described from the URL gh printed.
 func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, draft bool) (*protocol.PullRequestInfo, error) {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return nil, errors.New("gh CLI not found on PATH")
@@ -587,7 +589,15 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	if err != nil {
 		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(string(out)))
 	}
-	return s.lookupGitHubPR(ctx, cwd), nil
+	if pr := s.lookupGitHubPR(ctx, cwd); pr != nil {
+		return pr, nil
+	}
+	m := githubPRURL.FindStringSubmatch(string(out))
+	if m == nil {
+		return nil, errors.New("gh reported a created pull request but returned no URL")
+	}
+	n, _ := strconv.Atoi(m[1])
+	return &protocol.PullRequestInfo{Number: n, Title: title, Body: body, State: "open", URL: m[0], BaseBranch: base, Draft: draft}, nil
 }
 
 // MergePR squash-merges a pull request via gh CLI.
