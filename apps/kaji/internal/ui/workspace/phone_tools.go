@@ -100,7 +100,7 @@ func imagePage(cx *core.Scope, app *state.AppState, file string) core.Node {
 	name, height := path.Base(file), core.NewSignal(cx, core.Points(0))
 	return core.View{TestID: "thread-image-page", Style: phone.Fill, Children: []core.Node{
 		phone.PushHeader{Title: func() string { return name }, Back: phone.Back(cx, app)},
-		core.Scroll{TestID: "thread-image-zoom", Style: phone.Fill, OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) }, MinZoomScale: 1, MaxZoomScale: 5, Children: []core.Node{
+		core.Scroll{Behavior: phone.Typing, TestID: "thread-image-zoom", Style: phone.Fill, OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) }, MinZoomScale: 1, MaxZoomScale: 5, Children: []core.Node{
 			core.View{StyleFunc: func() core.Style { return core.Style{Height: core.Pt(height.Get())} }, Children: []core.Node{
 				hostImage(cx, app, protocol.AgentAttachment{Type: "image", Name: name, Path: file}, core.Style{Width: core.Pct(100), Height: core.Pct(100)}, core.Contain),
 			}},

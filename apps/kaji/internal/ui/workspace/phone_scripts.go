@@ -309,8 +309,8 @@ func (s *phoneScripts) sheets(cx *core.Scope) core.Node {
 	}
 	return core.Group{
 		phone.Sheet{TestID: "ws-env-sheet", Open: s.editing.Get, OnClose: func() { s.editing.Set(false) }, Title: saying(cx, locales.WsEnvAddVar), NoTitle: true, Children: []core.Node{phone.Pad(10,
-			phone.Field{TestID: "ws-env-key-input", Value: s.key.Get, OnChange: s.key.Set, Placeholder: saying(cx, locales.WsEnvKeyPlaceholder), Disabled: s.known.Get, Mono: true},
-			phone.Field{TestID: "ws-env-val-input", Value: s.value.Get, OnChange: s.value.Set, OnSubmit: save, Placeholder: saying(cx, locales.WsEnvValPlaceholder), Mono: true},
+			phone.Field{TestID: "ws-env-key-input", Exact: true, Value: s.key.Get, OnChange: s.key.Set, Placeholder: saying(cx, locales.WsEnvKeyPlaceholder), Disabled: s.known.Get, Mono: true},
+			phone.Field{TestID: "ws-env-val-input", Exact: true, Value: s.value.Get, OnChange: s.value.Set, OnSubmit: save, Placeholder: saying(cx, locales.WsEnvValPlaceholder), Mono: true},
 			phone.Button{TestID: "btn-ws-env-add", Kind: phone.Primary, Text: saying(cx, locales.ActionSave), Disabled: func() bool { return blank() || !phone.Online(app) }, OnPress: save},
 			core.Show{When: s.known.Get, Then: func(cx *core.Scope) core.Node {
 				return phone.DangerAction(cx, "btn-ws-env-delete", saying(cx, locales.ActionDelete), func() bool { return !phone.Online(app) }, func() {
@@ -320,7 +320,7 @@ func (s *phoneScripts) sheets(cx *core.Scope) core.Node {
 			}},
 		)}},
 		phone.Sheet{TestID: "ws-secrets-form", Open: s.secreting.Get, OnClose: func() { s.secreting.Set(false) }, Title: saying(cx, locales.SecretsAdd), NoTitle: true, Children: []core.Node{phone.Pad(10,
-			phone.Field{TestID: "ws-secrets-name", Value: s.secret.Get, OnChange: func(v string) { s.secret.Set(strings.ToUpper(v)) }, Placeholder: saying(cx, locales.SecretsNamePlaceholder), Disabled: s.replaces.Get, Mono: true},
+			phone.Field{TestID: "ws-secrets-name", Exact: true, Value: s.secret.Get, OnChange: func(v string) { s.secret.Set(strings.ToUpper(v)) }, Placeholder: saying(cx, locales.SecretsNamePlaceholder), Disabled: s.replaces.Get, Mono: true},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{
 				core.Each(func() []bool { return []bool{!s.visible.Get()} }, func(masked bool) bool { return masked }, func(cx *core.Scope, masked func() bool, _ func() int) core.Node {
 					return ui.Input{TestID: "ws-secrets-value", Value: s.secretValue.Get, OnChange: s.secretValue.Set, OnSubmit: func(string) { keep() }, Masked: core.Untracked(cx, masked), NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,

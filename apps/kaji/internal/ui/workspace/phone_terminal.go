@@ -147,7 +147,7 @@ func (t *phoneTerminal) keys(cx *core.Scope) core.Node {
 		}
 		return core.View{TestID: "terminal-keys", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(46), Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: t.barFill, Children: []core.Node{
 			phone.IconButton{TestID: "terminal-keyboard", Icon: lucide.Keyboard, Label: saying(cx, locales.PhThreadKeyboard), Tint: colors.Text, OnPress: t.view.Focus},
-			core.Scroll{Horizontal: true, HideIndicator: true, Style: phone.Grow, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row}, Children: keys}}},
+			core.Scroll{Behavior: phone.Typing, Horizontal: true, HideIndicator: true, Style: phone.Grow, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row}, Children: keys}}},
 		}}
 	}}
 }

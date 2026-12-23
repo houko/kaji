@@ -478,7 +478,7 @@ func (t workTeam) hire(cx *core.Scope) core.Node {
 	return core.View{TestID: "team-hire-page", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.PhWorkHire(cx) }, back, nil),
 		phone.Column("team-hire-form",
-			core.Scroll{Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Gap: 4, Padding: core.Symmetric(8, phone.Inset-5)}, Children: faces}}},
+			core.Scroll{Behavior: phone.Typing, Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Gap: 4, Padding: core.Symmetric(8, phone.Inset-5)}, Children: faces}}},
 			phone.Pad(14, field("studio-name", locales.StudioPersonName, name), field("studio-skill", locales.StudioSkill, skill)),
 			core.View{Style: core.Style{Height: core.Pt(18)}},
 			phone.Card(cx, "", phone.ActionRow{TestID: "team-hire-room", Icon: lucide.Building, Text: func() string { return locales.PhWorkDepartment(cx) }, Value: func() string { return t.desk.place(room.Get(), level.Get()) }, Push: true, OnPress: func() { choosing.Set(true) }}),

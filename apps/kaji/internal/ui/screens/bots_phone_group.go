@@ -96,7 +96,7 @@ func botGroupPhoneMembers(cx *core.Scope, app *state.AppState, g botGroupPage) c
 				phone.Label(text, phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium}), colors.Muted, 1),
 			}}
 	}
-	return core.Scroll{TestID: "bot-group-member-chips", Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink, Height: core.Pt(phone.Target + 1), Borders: core.Edges{Bottom: 1}}, StyleFunc: func() core.Style {
+	return core.Scroll{Behavior: phone.Typing, TestID: "bot-group-member-chips", Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink, Height: core.Pt(phone.Target + 1), Borders: core.Edges{Bottom: 1}}, StyleFunc: func() core.Style {
 		return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 	}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(0, phone.Inset-9)}, Children: []core.Node{
 		chip("bot-group-mention-all", func() string { return locales.BotsGroupMentionAll(cx) }, func() bool { return false }, func() { g.mention("all") }),
@@ -262,7 +262,7 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g botGroupPage) core
 	}
 	return core.Group{
 		core.Show{When: func() bool { return len(mentions.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return core.Scroll{TestID: "bot-group-mention-popup", Style: core.Style{MaxHeight: core.Pt(196), FlexShrink: core.NoShrink, Borders: core.Edges{Top: 1}}, StyleFunc: func() core.Style {
+			return core.Scroll{Behavior: phone.Typing, TestID: "bot-group-mention-popup", Style: core.Style{MaxHeight: core.Pt(196), FlexShrink: core.NoShrink, Borders: core.Edges{Top: 1}}, StyleFunc: func() core.Style {
 				return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 			}, Children: []core.Node{core.View{Children: []core.Node{core.Each(mentions.Get, func(m groupMentionChoice) string { return m.Key }, func(cx *core.Scope, item func() groupMentionChoice, _ func() int) core.Node {
 				var face core.Node

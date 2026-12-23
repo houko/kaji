@@ -21,6 +21,9 @@ var Fill = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.P
 // Grow takes the room its neighbours in a row leave, however long what is in it.
 var Grow = core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
 
+// Typing is how whatever scrolls on a phone treats the software keyboard: a tap on a button presses it and leaves the keyboard, a tap beside one puts it away, and so does pulling it down. By default the first tap would only close the keyboard, and the button would move from under the finger.
+var Typing = core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissInteractive, KeyboardShouldPersistTaps: core.KeyboardTapsHandled}
+
 // TabPage is a tab's root page: it keeps clear of the status bar and the sides, and its list runs on under the floating tab bar, where it fades out. The list leaves TabClearance free at its end, which it reads as its bottom inset (core.Insets, core.EnvSafeArea). Column does.
 func TabPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 	ground := ColorsOf(cx).Background
@@ -219,7 +222,7 @@ func PageHeader(cx *core.Scope, title func() string, back func(), trailing core.
 
 // Column scrolls a page's list, at most MaxWidth wide in the middle of a wider screen, with its last row clear of what lies over the page's end.
 func Column(id string, children ...core.Node) core.Scroll {
-	return core.Scroll{TestID: id, Style: Fill, Children: []core.Node{
+	return core.Scroll{Behavior: Typing, TestID: id, Style: Fill, Children: []core.Node{
 		core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(MaxWidth), AlignSelf: core.AlignCenter, Padding: core.Edges{Bottom: 12}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}, Children: children},
 	}}
 }

@@ -31,7 +31,7 @@ func (s Strip) Render(cx *core.Scope) core.Node {
 	if s.Small {
 		size, column, label = AvatarTeam, 66, TypeMeta
 	}
-	return core.Scroll{TestID: s.TestID, Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
+	return core.Scroll{Behavior: Typing, TestID: s.TestID, Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, Gap: 4, Padding: core.Symmetric(6, 10)}, Children: []core.Node{
 			core.Each(s.Items, func(i StripItem) string { return i.ID }, func(cx *core.Scope, item func() StripItem, _ func() int) core.Node {
 				on := func() bool { return s.Selected != nil && s.Selected(item().ID) }

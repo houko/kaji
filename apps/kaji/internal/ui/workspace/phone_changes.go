@@ -281,7 +281,7 @@ func phoneStrip(cx *core.Scope, id string, tabs, end core.Node) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(46), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 		return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 	}, Children: []core.Node{
-		core.Scroll{TestID: id, Horizontal: true, HideIndicator: true, Style: phone.Grow, Children: []core.Node{core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Gap: 20, Padding: core.Symmetric(0, phone.Inset)}, Children: []core.Node{tabs}}}},
+		core.Scroll{Behavior: phone.Typing, TestID: id, Horizontal: true, HideIndicator: true, Style: phone.Grow, Children: []core.Node{core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Gap: 20, Padding: core.Symmetric(0, phone.Inset)}, Children: []core.Node{tabs}}}},
 		end,
 	}}
 }

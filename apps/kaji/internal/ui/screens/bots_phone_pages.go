@@ -233,7 +233,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 
 		phone.Sheet{TestID: "bot-connector-sheet", Open: addConnector.Get, OnClose: func() { addConnector.Set(false) }, Title: func() string { return locales.BotsConnectorAdd(cx) }, Children: []core.Node{phone.Pad(10,
 			motion.Select[string]{TestID: "bot-connector-kind", LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) }, Value: kind.Get, OnChange: kind.Set, Options: connectorKinds, Style: phoneSelect},
-			phone.Field{TestID: "bot-connector-target", Value: target.Get, OnChange: target.Set, Placeholder: func() string { return locales.BotsConnectorTargetPlaceholder(cx) }},
+			phone.Field{TestID: "bot-connector-target", Exact: true, Value: target.Get, OnChange: target.Set, Placeholder: func() string { return locales.BotsConnectorTargetPlaceholder(cx) }},
 			phone.Button{TestID: "bot-connector-add-btn", Kind: phone.Primary, Text: func() string { return locales.BotsConnectorAdd(cx) }, Disabled: offline, OnPress: func() {
 				b := bot()
 				if b == nil {
@@ -246,7 +246,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 		)}},
 		phone.Sheet{TestID: "bot-access-sheet", Open: addRule.Get, OnClose: func() { addRule.Set(false) }, Title: func() string { return locales.BotsWhoCanAskAdd(cx) }, Children: []core.Node{phone.Pad(10,
 			motion.Select[string]{TestID: "bot-access-source", LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) }, Value: source.Get, OnChange: source.Set, Options: connectorKinds[:3], Style: phoneSelect},
-			phone.Field{TestID: "bot-access-principal", Value: principal.Get, OnChange: principal.Set, Placeholder: func() string { return locales.BotsAccessPrincipalPlaceholder(cx) }},
+			phone.Field{TestID: "bot-access-principal", Exact: true, Value: principal.Get, OnChange: principal.Set, Placeholder: func() string { return locales.BotsAccessPrincipalPlaceholder(cx) }},
 			phone.Field{TestID: "bot-access-name", Value: name.Get, OnChange: name.Set, Placeholder: func() string { return locales.BotsAccessNamePlaceholder(cx) }},
 			phone.Button{TestID: "bot-access-add-btn", Kind: phone.Primary, Text: func() string { return locales.BotsWhoCanAskAdd(cx) }, Disabled: func() bool { return offline() || strings.TrimSpace(principal.Get()) == "" }, OnPress: func() {
 				b := bot()

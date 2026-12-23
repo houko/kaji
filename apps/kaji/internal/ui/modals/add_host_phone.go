@@ -224,7 +224,7 @@ func addHostLink(cx *core.Scope, app *state.AppState, f addHostForm, link *core.
 				phone.Label(func() string { _, host := f.scanned(); return host }, phone.TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Text, 1),
 			}}
 		}, Else: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Field{TestID: "add-host-url", Mono: true, Value: f.link.Get, OnChange: set, OnSubmit: func() { f.submit() }, Placeholder: func() string { return locales.PhonePairingLink(cx) }}}}
+			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Field{TestID: "add-host-url", Mono: true, Keyboard: core.KeyboardURL, Value: f.link.Get, OnChange: set, OnSubmit: func() { f.submit() }, Placeholder: func() string { return locales.PhonePairingLink(cx) }}}}
 		}},
 		core.Show{When: bare, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Field{TestID: "add-host-name", Value: f.name.Get, OnChange: func(v string) { f.name.Set(v) }, OnSubmit: func() { f.submit() }, Placeholder: func() string { return locales.ProjectsName(cx) }}}}

@@ -490,7 +490,7 @@ func (f *phoneFiles) find(cx *core.Scope) core.Node {
 		phoneFind{ID: "editor-find", Value: app.PaneFindQuery.Get, OnChange: func(q string) { at.Set(-1); app.PaneFindQuery.Set(q) }, Placeholder: saying(cx, locales.EditorFindPlaceholder),
 			At: func() string { return matchAt(min(at.Get()+1, len(matches())), len(matches())) }, None: func() bool { return len(matches()) == 0 }, Prev: step(-1), Next: step(1), Close: func() { app.PaneFindOpen.Set(false) }},
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Left: phone.Inset, Right: 8, Bottom: 6}}, Children: []core.Node{
-			phone.Field{TestID: "editor-replace-input", Value: with.Get, OnChange: with.Set, Placeholder: saying(cx, locales.EditorReplacePlaceholder)},
+			phone.Field{TestID: "editor-replace-input", Exact: true, Value: with.Get, OnChange: with.Set, Placeholder: saying(cx, locales.EditorReplacePlaceholder)},
 			phone.TextAction(cx, "editor-replace-one", saying(cx, locales.EditorReplace), func() { replaceInFile(app, with.GetUntracked(), false) }),
 			phone.TextAction(cx, "editor-replace-all", saying(cx, locales.EditorReplaceAll), func() { replaceInFile(app, with.GetUntracked(), true) }),
 		}},

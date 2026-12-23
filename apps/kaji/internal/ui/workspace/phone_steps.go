@@ -396,7 +396,7 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 					cx.PlayHaptic(core.HapticLight)
 				}},
 			}),
-			core.Scroll{TestID: "thread-output-text", Style: phone.Fill, StyleFunc: ui.Filled(colors.CodeFill), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			core.Scroll{Behavior: phone.Typing, TestID: "thread-output-text", Style: phone.Fill, StyleFunc: ui.Filled(colors.CodeFill), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 				if said {
 					return phone.Pad(0, core.View{Style: core.Style{Padding: core.Symmetric(14, 0)}, Children: []core.Node{phoneText(cx, app, text, false, true, nil)}})
 				}

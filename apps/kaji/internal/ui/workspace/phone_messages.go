@@ -58,7 +58,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 	return core.View{TestID: "pane-chat", Style: phone.Fill, Children: []core.Node{
 		core.Scroll{
 			TestID: "agent-conversation", Ref: conv.Scroll(), AnchorContent: true, Style: phone.Fill,
-			Behavior: core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissInteractive},
+			Behavior: phone.Typing,
 			OnScroll: func(e core.ScrollEvent) {
 				switch {
 				case e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2:

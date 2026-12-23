@@ -392,7 +392,7 @@ func (g *phoneGit) branchRows(open *core.Signal[bool], id string, current func()
 func nameSheet(cx *core.Scope, id string, open *core.Signal[bool], title func(*core.Scope) string, name *core.Signal[string], action func(*core.Scope) string, run func()) core.Node {
 	blank := func() bool { return strings.TrimSpace(name.Get()) == "" }
 	return phone.Sheet{TestID: id + "-sheet", Open: open.Get, OnClose: func() { open.Set(false) }, Title: saying(cx, title), Children: []core.Node{phone.Pad(10,
-		phone.Field{TestID: id + "-input", Value: name.Get, OnChange: name.Set, Placeholder: saying(cx, title), OnSubmit: func() {
+		phone.Field{TestID: id + "-input", Exact: true, Value: name.Get, OnChange: name.Set, Placeholder: saying(cx, title), OnSubmit: func() {
 			if !core.Untracked(cx, blank) {
 				run()
 			}

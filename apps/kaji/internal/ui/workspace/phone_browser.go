@@ -88,7 +88,7 @@ func (b *phoneBrowser) address(cx *core.Scope) core.Node {
 	}, Children: []core.Node{
 		step(lucide.ArrowLeft, locales.BrowserBack, "browser-back", func(r *core.Ref) { r.GoBack() }),
 		step(lucide.ArrowRight, locales.BrowserForward, "browser-forward", func(r *core.Ref) { r.GoForward() }),
-		phone.Field{TestID: "browser-url-input", Value: b.urlInput.Get, OnChange: b.urlInput.Set, OnSubmit: func() { cx.DismissKeyboard(); b.navigate(b.urlInput.GetUntracked()) }, Placeholder: func() string { return "localhost:3000" }},
+		phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.urlInput.Get, OnChange: b.urlInput.Set, OnSubmit: func() { cx.DismissKeyboard(); b.navigate(b.urlInput.GetUntracked()) }, Placeholder: func() string { return "localhost:3000" }},
 		step(lucide.RotateCw, locales.BrowserReload, "browser-reload", func(r *core.Ref) { r.Reload() }),
 	}}
 }
@@ -206,7 +206,7 @@ func (b *phoneBrowser) sheets(cx *core.Scope) core.Node {
 				phone.TextAction(cx, "browser-devtools-clear", saying(cx, locales.BrowserClearLogs), func() { b.consoleLogs.Set(nil) }),
 			}},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				phone.Field{TestID: "browser-devtools-input", Value: b.script.Get, OnChange: b.script.Set, OnSubmit: func() { run(b.script.GetUntracked()) }, Placeholder: func() string { return "document.title" }, Mono: true},
+				phone.Field{TestID: "browser-devtools-input", Exact: true, Value: b.script.Get, OnChange: b.script.Set, OnSubmit: func() { run(b.script.GetUntracked()) }, Placeholder: func() string { return "document.title" }, Mono: true},
 				phone.Button{TestID: "browser-devtools-run", Text: saying(cx, locales.BrowserEvalBtn), Disabled: func() bool { return strings.TrimSpace(b.script.Get()) == "" }, OnPress: func() { run(b.script.GetUntracked()) }},
 			}},
 		)}},

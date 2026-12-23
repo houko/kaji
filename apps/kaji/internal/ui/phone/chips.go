@@ -19,7 +19,7 @@ type Chip struct {
 // Chips is a line of filters that scrolls sideways. The chosen one filters the list under it in place.
 func Chips(cx *core.Scope, id string, chips func() []Chip, current func() string, set func(string)) core.Node {
 	colors := ColorsOf(cx)
-	return core.Scroll{TestID: id, Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(Target), FlexShrink: core.NoShrink}, Children: []core.Node{
+	return core.Scroll{Behavior: Typing, TestID: id, Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(Target), FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Gap: 2, Padding: core.Symmetric(0, 10)}, Children: []core.Node{
 			core.Each(chips, func(c Chip) string { return c.ID }, func(cx *core.Scope, item func() Chip, _ func() int) core.Node {
 				on := func() bool { return current() == item().ID }

@@ -42,14 +42,14 @@ func (e Editor) Render(cx *core.Scope) core.Node {
 	if height == 0 {
 		height = 220
 	}
-	return ui.Input{TestID: e.TestID, Value: e.Value, OnChange: e.OnChange, LabelFunc: e.Label, PlaceholderFunc: e.Placeholder, Multiline: true,
+	return ui.Input{TestID: e.TestID, Value: e.Value, OnChange: e.OnChange, LabelFunc: e.Label, PlaceholderFunc: e.Placeholder, Multiline: true, NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 		Style: core.Style{Height: core.Pt(height), FontFamily: ui.Mono, FontSize: 14, Padding: core.Symmetric(10, 12)}.Merge(Rounded(radius))}
 }
 
 // MonoBox shows a whole command, scrolling inside itself past twelve lines.
 func MonoBox(cx *core.Scope, id string, text func() string) core.Node {
 	colors := ColorsOf(cx)
-	return core.Scroll{TestID: id, Style: core.Style{MaxHeight: core.Pt(12*21 + 20), FlexShrink: core.NoShrink}.Merge(Rounded(RadiusBox)), StyleFunc: ui.Filled(colors.CodeFill),
+	return core.Scroll{Behavior: Typing, TestID: id, Style: core.Style{MaxHeight: core.Pt(12*21 + 20), FlexShrink: core.NoShrink}.Merge(Rounded(RadiusBox)), StyleFunc: ui.Filled(colors.CodeFill),
 		Children: []core.Node{core.Text{ContentFunc: text, Selectable: core.SelectableOn, Style: TypeMonoBox.Merge(core.Style{Padding: core.Symmetric(10, 12)}), StyleFunc: ui.Colored(colors.Text)}}}
 }
 

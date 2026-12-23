@@ -492,7 +492,7 @@ func (c *phoneComposer) how(cx *core.Scope, fit func() toolFit) core.Node {
 // attachments are what the message carries, on one line that scrolls. A tap takes one away.
 func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 	app, colors := c.t.app, c.t.colors
-	return core.Scroll{TestID: "composer-attachments", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(composerThumb + 8), FlexShrink: core.NoShrink}, Children: []core.Node{
+	return core.Scroll{Behavior: phone.Typing, TestID: "composer-attachments", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(composerThumb + 8), FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, Gap: 8, Padding: core.Edges{Left: 7, Right: 7, Top: 6}}, Children: []core.Node{
 			core.Each(app.PendingAttachments.Get, state.AttachmentKey, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
 				att := core.Untracked(cx, item)
