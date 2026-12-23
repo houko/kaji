@@ -119,6 +119,13 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 			sh.ComposeTo.Set(state.ComposeTarget{})
 		})
 	})
+	// The host's lists can arrive after the page has opened.
+	cx.Effect(func() {
+		if sh.ComposeOpen.Get() {
+			w.everyone()
+			cx.Untrack(w.late)
+		}
+	})
 	// The agent starts with Home's settings, so its provider is always the ringed one: a provider picked in the options takes the ring along, and new defaults of the host give way to it.
 	cx.Effect(func() {
 		provider := h.Config.Get().Provider
@@ -198,16 +205,31 @@ func (w *workCompose) begin(cx *core.Scope, target state.ComposeTarget) {
 }
 
 // line sets the order of the recipients: the recent ones, the providers, the others with the least busy first, and everyone.
-func (w *workCompose) line() {
+func (w *workCompose) line() { w.lineAfter(w.to.Get().Key) }
+
+// late lines up whom the host has named since the page opened. They come after the ones already shown, which stay under the finger, and before everyone.
+func (w *workCompose) late() {
+	if shown := w.lined.Get(); len(shown) > 0 {
+		w.lineAfter(shown...)
+	}
+}
+
+func (w *workCompose) lineAfter(first ...string) {
 	var keys []string
 	add := func(key string) {
 		if key != "" && key != workAll && !slices.Contains(keys, key) {
 			keys = append(keys, key)
 		}
 	}
-	add(w.to.Get().Key)
-	for _, key := range w.recents.Get() {
+	for _, key := range first {
 		add(key)
+	}
+	known := w.everyone()
+	for _, key := range w.recents.Get() {
+		// One the host has not named yet would take a place among those shown when it does.
+		if slices.ContainsFunc(known, func(t workTo) bool { return t.Key == key }) {
+			add(key)
+		}
 	}
 	for _, t := range w.agents() {
 		add(t.Key)
