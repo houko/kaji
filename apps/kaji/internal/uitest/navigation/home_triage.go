@@ -260,7 +260,7 @@ func HomeLanding(t *testing.T) {
 	empty.WaitFor("id:workspace-surface", 5*time.Second)
 }
 
-// HomeRecovery opens a compact layout's composer with a request interrupted before its receipt arrived.
+// HomeRecovery opens a compact layout's Control with a request interrupted before its receipt arrived, and tries it again from its row.
 func HomeRecovery(t *testing.T) {
 	r := state.HomeDispatch{Key: "workspace-resume", HostID: "local", HostName: "Local", ProjectName: "kaji-triage", Text: "Verify the export flow", Provider: "demo", Count: 1, Stage: protocol.CreationStageWorkspace}
 	app, cl, repo := startHomeTestApp(t, 390, 844, nil, r)
@@ -271,24 +271,19 @@ func HomeRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture.PressMobileTab(app, "tab-spaces")
-	app.WaitFor("id:ws-row-"+perm.Workspace.ID, 8*time.Second)
-	app.Press("id:compose-key")
-	app.WaitFor("id:home-restore-"+r.Key, 5*time.Second)
-	// Cached receipts appear before the daemon has confirmed the project identity.
-	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:home-restore-" + r.Key).Props.Disabled })
+	// Control has it as a conversation that did not start, which can go on once the daemon has confirmed the project's identity.
+	row := "control-task-" + r.Key
+	app.WaitFor("id:"+row, 8*time.Second)
+	app.WaitFor("id:control-task-retry-"+r.Key, 10*time.Second)
 	fixture.ExpireToasts(app)
 	app.Settle()
 	app.Screenshot("home/recovery")
-	app.Press("id:home-restore-" + r.Key)
-	app.WaitUntil(4*time.Second, func() bool {
-		return app.Find("id:home-dispatch-input").Text == r.Text && !app.Exists("id:home-dispatch-records")
-	})
-	app.Focus("id:home-dispatch-input")
-	app.Key("mod+shift+enter")
-	app.WaitUntil(8*time.Second, func() bool {
-		return !app.Exists("id:home-dispatch-records") && app.Find("id:home-dispatch-input").Text == ""
-	})
+	app.Press("id:" + row)
+	app.WaitFor("id:control-task-again", 3*time.Second)
+	app.Back()
+	app.WaitForGone("id:control-task-again", 3*time.Second)
+	app.Press("id:control-task-retry-" + r.Key)
+	app.WaitForGone("id:"+row, 10*time.Second)
 	all, err := cl.ListWorkspaces(ctx, false)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("recovered dispatch: %d workspaces, %v", len(all), err)

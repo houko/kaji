@@ -1255,12 +1255,18 @@ func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
 
 // RefreshAll fetches directory, agents, providers, commands, schedules, plugins, and config from the connected daemon. It may be called from any goroutine: connection and action goroutines call it, so the signal reads it starts from run on the graph goroutine through Scope.Post.
 func (s *AppState) RefreshAll() {
-	s.Scope.Post(s.refreshAll)
+	s.RefreshAllThen(func() {})
 }
 
-func (s *AppState) refreshAll() {
+// RefreshAllThen is RefreshAll, and runs done on the graph goroutine once the daemon has answered or given up, at once while none is connected.
+func (s *AppState) RefreshAllThen(done func()) {
+	s.Scope.Post(func() { s.refreshAll(done) })
+}
+
+func (s *AppState) refreshAll(done func()) {
 	cl := s.Client()
 	if cl == nil {
+		done()
 		return
 	}
 	cmdProvider := s.ComposerProvider.GetUntracked()
@@ -1285,6 +1291,7 @@ func (s *AppState) refreshAll() {
 		cfg, cfgErr := cl.GetDaemonConfig(ctx)
 
 		s.Scope.Post(func() {
+			defer done()
 			if s.Client() != cl {
 				return
 			}

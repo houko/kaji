@@ -4,7 +4,6 @@ package mobile
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -52,7 +51,7 @@ func startMobileShellApp(t *testing.T) (*nsgotest.App, *client.Client, string) {
 	return app, cl, repo
 }
 
-// MobileShell covers the phone layout: it lands on Home with the tab bar; a permission is approved on its Home row without leaving Home; More lists every destination and host action by name, opens Fleet in its place and comes back; a workspace covers the tab bar and back returns to the page it was opened from without stopping its agent; a row's long press offers Done and Snooze; the diff stat opens Review as a full-screen sheet that keeps the attention slot; and Ship shows over the composer while the agent is idle with changes to deliver.
+// MobileShell covers the phone layout: it lands on Control with the tab bar; a permission is allowed on its card without leaving the page, and the tab says who waits while another one shows; the portrait opens Settings and back leaves them; a workspace covers the tab bar and back returns to the page it was opened from without stopping its agent; and its diff stat opens Review as a page over the conversation.
 func MobileShell(t *testing.T) {
 	app, cl, repo := startMobileShellApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
@@ -68,53 +67,36 @@ func MobileShell(t *testing.T) {
 	}
 	pending := func(agentID string) int { return len(fixture.AgentAttention(t, cl, agentID).PendingPermissions) }
 
-	// 1. The app lands on the control room with the tab bar.
+	// 1. The app lands on Control with the tab bar.
 	app.WaitFor("id:control-room-surface", 5*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-control")
 
-	// 2. A permission and a question wait there; Allow on the permission's row answers it in place. From another tab a dot says that someone waits, and the count is in the tab's label.
+	// 2. A permission and a question wait there. From another tab a dot says that someone waits, and the count is in the tab's label. Allow answers on the card.
 	build := create("fix-auth-401", "Run shell verification with permission")
-	ask := create("api-pagination", "Ask a question about storage")
 	app.WaitUntil(10*time.Second, func() bool { return pending(build.Agent.ID) == 1 })
-	app.WaitFor("id:studio-ctrl-allow-agent:"+build.Agent.ID, 5*time.Second)
-	app.WaitFor("id:studio-ctrl-option-agent:"+ask.Agent.ID+"-1", 5*time.Second)
+	create("api-pagination", "Ask a question about storage")
+	app.WaitFor("id:control-deck-next", 10*time.Second)
 	fixture.PressMobileTab(app, "tab-team")
 	app.WaitFor("id:tab-control-waits", 3*time.Second)
 	if label := app.Find(fixture.MobileTabSelector("tab-control")).Props.Label; !strings.Contains(label, "2") {
-		t.Fatalf("the control room's tab is labelled %q, without the two who wait", label)
+		t.Fatalf("Control's tab is labelled %q, without the two who wait", label)
 	}
 	fixture.PressMobileTab(app, "tab-control")
 	app.WaitForGone("id:tab-control-waits", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile/after-control")
-	time.Sleep(450 * time.Millisecond) // Rows that have just moved ignore taps.
-	app.Press("id:studio-ctrl-allow-agent:" + build.Agent.ID)
+	app.Advance(state.CardGuard)
+	app.Press("id:control-room-surface >> id:request-allow")
 	app.WaitUntil(8*time.Second, func() bool { return pending(build.Agent.ID) == 0 })
 	if !app.Exists("id:control-room-surface") || app.Exists("id:workspace-surface") {
-		t.Fatal("allowing on the row left the control room")
+		t.Fatal("allowing on the card left Control")
 	}
 
-	// 3. More shows common destinations and groups. Fleet opens over the list and back returns to it, then to the control room, which the settings were opened from.
+	// 3. The portrait opens Settings over the page, and back closes them. Back closes a toast first, as it does any layer over the page.
 	fixture.PressMobileTab(app, "tab-settings")
-	app.WaitFor("id:more-surface", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-settings")
-	for _, item := range []string{"Usage", "Projects", "Agent Fleet", "Automations", "General", "Agents", "Code", "Connections"} {
-		app.WaitFor("id:more-list >> text:"+item, 3*time.Second)
-	}
-	app.WaitForGone("id:settings-nav-providers", 3*time.Second)
-	app.Screenshot("mobile/after-more")
-	app.Press("id:settings-group-agents")
-	app.WaitFor("id:more-list >> text:Providers", 3*time.Second)
-	app.Press("id:settings-group-agents")
-	app.WaitForGone("id:settings-nav-providers", 3*time.Second)
-	app.Press("id:more-fleet")
-	app.WaitFor("id:screen-fleet", 3*time.Second)
-	fixture.TabSelected(t, app, "tab-settings")
-	// Back closes a toast first, as it does any layer over the page.
 	fixture.ExpireToasts(app)
-	app.Back()
-	app.WaitFor("id:more-surface", 3*time.Second)
 	app.Back()
 	app.WaitFor("id:control-room-surface", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-control")
@@ -126,7 +108,6 @@ func MobileShell(t *testing.T) {
 	app.Press("id:ws-row-" + hang.Workspace.ID)
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
-	app.WaitFor("id:agent-composer >> text:Stop", 5*time.Second)
 	fixture.ExpireToasts(app)
 	app.Back()
 	app.WaitFor("id:spaces-surface", 3*time.Second)
@@ -134,7 +115,7 @@ func MobileShell(t *testing.T) {
 	fixture.TabSelected(t, app, "tab-spaces")
 	fixture.AgentKeepsRunning(t, cl, hang.Agent.ID, "back")
 
-	// 5. With changes in the checkout and the agent idle, the workspace shows its diff stat and Ship over the composer.
+	// 5. With changes in the checkout the workspace shows its diff stat, which opens Review as a page over the conversation. Back from it is the chat, and then Spaces, where the workspace was opened.
 	if _, err := cl.WaitForFinish(ctx, build.Agent.ID, 15000); err != nil {
 		t.Fatal(err)
 	}
@@ -145,39 +126,14 @@ func MobileShell(t *testing.T) {
 	app.Press("id:ws-row-" + build.Workspace.ID)
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
 	app.WaitFor("id:ws-mobile-review", 10*time.Second)
-	app.WaitFor("id:ship-action >> id:ship-primary", 5*time.Second)
 	app.Settle()
 	app.Screenshot("mobile/after-ship")
-
-	// 6. The diff stat opens Review as a page over the conversation; a permission that comes while it shows takes the attention slot at its foot.
 	app.Press("id:ws-mobile-review")
-	app.WaitFor("id:phone-pane-diff >> id:pane-diff", 5*time.Second)
-	app.WaitFor("id:phone-pane-diff >> id:radio-instrument", 3*time.Second)
-	app.WaitForGone("id:phone-pane-diff >> id:diff-mode-select", 3*time.Second)
-	app.Press("id:radio-instrument")
-	app.WaitFor("id:phone-pane-diff >> id:diff-mode-select", 3*time.Second)
-	app.Press("id:radio-instrument")
-	app.WaitForGone("id:phone-pane-diff >> id:diff-mode-select", 3*time.Second)
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: build.Agent.ID, Text: "Run shell verification with permission"}); err != nil {
-		t.Fatal(err)
-	}
-	app.WaitUntil(10*time.Second, func() bool { return pending(build.Agent.ID) == 1 })
-	app.WaitFor("id:phone-pane-diff >> id:attention-slot >> id:permission-card", 8*time.Second)
-	if n := len(app.Query("id:attention-slot")); n != 1 {
-		t.Fatalf("%d attention slots show, want the page's alone", n)
-	}
-	app.Settle()
-	app.Screenshot("mobile/after-workspace-approval")
-
-	// Back from it is the chat, the slot over the composer again, and then Spaces, where the workspace was opened.
-	app.Press("id:phone-pane-diff >> id:btn-mobile-back")
+	app.WaitFor("id:phone-pane-diff", 5*time.Second)
+	fixture.ExpireToasts(app)
+	app.Back()
 	app.WaitForGone("id:phone-pane-diff", 3*time.Second)
-	app.WaitFor("id:attention-slot >> id:permission-card", 3*time.Second)
-	// The permission's notification stays until it is answered or closed, and back closes it first, as it does any layer over the page.
-	if toast := "id:agent:" + build.Agent.ID + "-close"; app.Exists(toast) {
-		app.Press(toast)
-		app.WaitForGone(toast, 3*time.Second)
-	}
+	app.WaitFor("id:mobile-workspace-header", 3*time.Second)
 	app.Back()
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-spaces")
@@ -216,7 +172,7 @@ func MobileNewTask(t *testing.T) {
 	}
 }
 
-// MobileControlRoom runs the phone's landing page, the desktop's Central Control Room as a list: a permission answered in its row and one answered on the employee's page, an employee stopped, a direct order, a new order and its verification command, a broadcast, and the orders page that back leaves.
+// MobileControlRoom runs the phone's landing page: the deck asks one thing at a time and goes on to the next, an answer reaches the agent and shows its outcome, a row opens its conversation, a swipe stops work, the filters and the search leave what they name, and choosing the tab again scrolls to the top.
 func MobileControlRoom(t *testing.T) {
 	app, host, repo := startMobileShellApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -228,148 +184,130 @@ func MobileControlRoom(t *testing.T) {
 			t.Fatalf("the phone still shows %s", id)
 		}
 	}
-	ask := func(title, prompt string) *protocol.AgentSnapshot {
+	// Nothing waits: whom to write to stands where the filters will.
+	app.WaitFor("id:control-strip-provider-demo", 8*time.Second)
+	if app.Exists("id:control-chips") {
+		t.Fatal("a quiet page needs no filters")
+	}
+	ask := func(title, prompt string) protocol.CreateWorkspaceResponse {
 		t.Helper()
 		res, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: title, InitialAgent: &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: prompt})
 		if err != nil || res.Agent == nil {
 			t.Fatalf("create workspace %s: %v", title, err)
 		}
-		return res.Agent
+		return res
 	}
-	waits := func(id string) int {
-		a := fixture.AgentAttention(t, host, id)
+	waits := func(r protocol.CreateWorkspaceResponse) int {
+		a := fixture.AgentAttention(t, host, r.Agent.ID)
 		return len(a.PendingPermissions) + len(a.PendingQuestions)
 	}
-	first := ask("fix-auth-401", "Run shell verification with permission")
-	second := ask("storage-choice", "Ask a question about storage")
-	row := func(a *protocol.AgentSnapshot) string { return "agent:" + a.ID }
+	row := func(r protocol.CreateWorkspaceResponse) string { return "workspace:" + r.Workspace.ID }
+	const page = "id:control-room-surface >> id:"
 
-	// 1. Both wait at the top of the list, each with its answers in its row, on the narrowest phone too.
-	app.WaitUntil(10*time.Second, func() bool { return waits(first.ID) == 1 && waits(second.ID) == 1 })
-	app.WaitFor("id:studio-ctrl-section-0 >> id:studio-ctrl-allow-"+row(first), 8*time.Second)
-	app.WaitFor("id:studio-ctrl-section-0 >> id:studio-ctrl-option-"+row(second)+"-1", 8*time.Second)
+	// 1. The oldest request shows alone, whole on the narrowest phone too, with who waits behind it.
+	first := ask("fix-auth-401", "Run shell verification with permission")
+	app.WaitUntil(10*time.Second, func() bool { return waits(first) == 1 })
+	second := ask("fix-auth-403", "Run shell verification with permission")
+	app.WaitUntil(10*time.Second, func() bool { return waits(second) == 1 })
+	question := ask("storage-choice", "Ask a question about storage")
+	app.WaitUntil(10*time.Second, func() bool { return waits(question) == 1 })
+	card := func(r protocol.CreateWorkspaceResponse) string {
+		return "id:control-card-permission:" + fixture.AgentAttention(t, host, r.Agent.ID).PendingPermissions[0].ID
+	}
+	one, two := card(first), card(second)
+	app.WaitFor(one, 8*time.Second)
+	app.WaitFor("id:control-deck-next", 8*time.Second)
+	if app.Exists(two) || app.Exists("id:control-row-"+row(first)) {
+		t.Fatal("the deck shows more than one request, or a request is in the list too")
+	}
 	for _, size := range []core.Size{{Width: 320, Height: 640}, {Width: 390, Height: 844}} {
 		app.Resize(size.Width, size.Height)
 		app.Settle()
 		app.Screenshot("control/needs-you-" + strconv.Itoa(int(size.Width)))
-		for _, id := range []string{"open-settings", "control-room-orders", "compose-key", "studio-ctrl-deny-" + row(first), "studio-ctrl-allow-" + row(first), "studio-ctrl-more-" + row(first), "studio-ctrl-option-" + row(second) + "-0", "studio-ctrl-option-" + row(second) + "-1"} {
-			f := app.Find("id:" + id).WindowFrame()
-			if f.Size.Width < 36 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > size.Width+1 {
+		for _, id := range []string{"home-host", "control-search", "open-settings", "control-chips-all", "control-chips-waiting", "request-deny", "request-allow", "control-deck-next"} {
+			f := app.Find(page + id).WindowFrame()
+			if f.Size.Width < 44 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > size.Width+1 {
 				t.Fatalf("%s is clipped or too small for a finger at %v: %v", id, size, f)
 			}
 		}
 	}
 
-	// 2. An answer in the row reaches the agent, which says so there and then leaves the section.
-	time.Sleep(450 * time.Millisecond) // Rows that have just moved ignore taps.
-	app.Press("id:studio-ctrl-option-" + row(second) + "-1")
-	app.WaitFor("id:studio-ctrl-answered-"+row(second), 3*time.Second)
-	app.WaitUntil(8*time.Second, func() bool { return waits(second.ID) == 0 })
-	app.Advance(2 * time.Second) // The answer stays readable for a moment on the app's clock.
-	app.WaitForGone("id:studio-ctrl-section-0 >> id:studio-ctrl-emp-"+row(second), 6*time.Second)
-
-	// 3. The page of the other shows the whole command. Allowing it there continues the agent, and the field writes to it.
-	app.Press("id:studio-ctrl-emp-" + row(first))
-	app.WaitFor("id:studio-ctrl-staff >> id:studio-ctrl-request-text >> text:git status --short", 4*time.Second)
-	app.WaitForGone("id:tab-bar", 3*time.Second)
-	app.Settle()
-	app.Screenshot("control/employee")
-	app.Press("id:studio-ctrl-perm-allow")
-	app.WaitUntil(8*time.Second, func() bool { return waits(first.ID) == 0 })
-	app.Advance(2 * time.Second)
-	app.WaitForGone("id:studio-ctrl-request", 6*time.Second)
-	if _, err := host.WaitForFinish(ctx, first.ID, 15000); err != nil {
-		t.Fatal(err)
-	}
-	app.Type("id:studio-ctrl-cmd-input", "Summarize the fix")
-	app.Press("id:studio-ctrl-cmd-send")
-	app.WaitUntil(10*time.Second, func() bool {
-		prompts, err := host.ListTimelinePrompts(ctx, first.ID)
-		return err == nil && strings.Contains(fmt.Sprintf("%+v", prompts), "Summarize the fix")
-	})
-	// A finished run raises a toast, which would take the first back.
-	if _, err := host.WaitForFinish(ctx, first.ID, 15000); err != nil {
-		t.Fatal(err)
-	}
-	app.Settle()
-	// Its chat covers the page, and back returns to it, then to the list.
+	// 2. The next request comes in its place. Its answer reaches the agent, stays readable for a moment, and gives way to the one behind it.
+	app.Press("id:control-deck-next")
+	app.WaitFor(two, 3*time.Second)
+	app.WaitForGone(one, 3*time.Second)
+	app.Advance(time.Second)
+	app.Press(two + " >> id:request-allow")
+	app.WaitFor(two+" >> id:request-outcome", 3*time.Second)
+	app.WaitUntil(8*time.Second, func() bool { return waits(second) == 0 })
+	app.Advance(state.AnswerHold)
+	app.WaitForGone(two, 5*time.Second)
+	// A question whose choices need explaining opens its conversation, and back returns to its card.
+	app.WaitFor(page+"request-open", 3*time.Second)
+	app.Advance(time.Second)
 	fixture.ExpireToasts(app)
-	app.Press("id:studio-ctrl-open-chat")
+	app.Press(page + "request-open")
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
+	fixture.ExpireToasts(app)
 	app.Back()
-	app.WaitFor("id:studio-ctrl-staff", 4*time.Second)
+	app.WaitFor(page+"request-open", 4*time.Second)
+	app.Press("id:control-deck-next")
+	app.WaitFor(one, 3*time.Second)
+	app.Advance(time.Second)
+	app.Press(one + " >> id:request-allow")
+	app.WaitUntil(8*time.Second, func() bool { return waits(first) == 0 })
+	app.Advance(state.AnswerHold)
+	app.WaitForGone(one, 5*time.Second)
+
+	// 3. A row opens its conversation, and back returns to the list.
+	if _, err := host.WaitForFinish(ctx, first.Agent.ID, 15000); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:control-row-"+row(first), 5*time.Second)
+	// A finished run raises a toast, which would take the first back.
+	fixture.ExpireToasts(app)
+	app.Settle()
+	app.Screenshot("control/list")
+	app.Press("id:control-row-" + row(first))
+	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
+	app.WaitForGone("id:tab-bar", 3*time.Second)
+	fixture.ExpireToasts(app)
 	app.Back()
-	app.WaitForGone("id:studio-ctrl-staff", 4*time.Second)
+	app.WaitFor("id:tab-bar", 4*time.Second)
 	fixture.TabSelected(t, app, "tab-control")
 
-	// 4. An employee at work stops from their page.
+	// 4. Work that goes on stops with a swipe on its row.
 	third := ask("watch-logs", "hang forever")
-	app.WaitFor("id:studio-ctrl-section-3 >> id:studio-ctrl-emp-"+row(third), 10*time.Second)
-	app.Press("id:studio-ctrl-emp-" + row(third))
-	app.WaitFor("id:studio-ctrl-stop", 4*time.Second)
-	app.Press("id:studio-ctrl-stop")
-	app.WaitForGone("id:studio-ctrl-stop", 10*time.Second)
-	fixture.ExpireToasts(app)
-	app.Back()
-	app.WaitForGone("id:studio-ctrl-staff", 4*time.Second)
-
-	// A swipe on their row stops them too.
-	fourth := ask("watch-metrics", "hang forever")
-	app.WaitFor("id:studio-ctrl-section-3 >> id:studio-ctrl-emp-"+row(fourth), 10*time.Second)
-	app.SwipeAction("id:studio-ctrl-emp-"+row(fourth), "stop")
-	app.WaitForGone("id:studio-ctrl-section-3 >> id:studio-ctrl-emp-"+row(fourth), 10*time.Second)
-	fixture.ExpireToasts(app)
-
-	// 5. A new order goes to the chosen department, and its sheet closes and empties once the host has it.
-	app.Press("id:compose-key")
-	app.WaitFor("id:studio-ctrl-compose", 3*time.Second)
-	app.Press("id:studio-ctrl-project")
-	app.Press("id:studio-ctrl-project-practice")
-	app.Press("id:studio-ctrl-dispatch-target")
-	app.WaitFor("id:studio-ctrl-recipient", 3*time.Second)
-	app.Press("id:studio-ctrl-dispatch-1-design")
-	app.WaitForGone("id:studio-ctrl-recipient", 3*time.Second)
-	if app.Enabled("id:studio-ctrl-dispatch-send") {
-		t.Fatal("an order without a brief can be sent")
-	}
-	app.Type("id:studio-ctrl-dispatch-input", "Draft the calendar page")
-	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:studio-ctrl-dispatch-send") })
-	app.Press("id:studio-ctrl-dispatch-send")
-	var order protocol.BotItem
-	app.WaitUntil(12*time.Second, func() bool {
-		items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
-		if err != nil || len(items) != 1 {
-			return false
-		}
-		order = items[0]
-		return true
+	app.WaitFor("id:control-row-"+row(third), 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool {
+		return fixture.AgentAttention(t, host, third.Agent.ID).Status == protocol.AgentStatusRunning
 	})
-	if order.Studio == nil || order.Studio.Room != "design" {
-		t.Fatalf("the order went to %+v", order.Studio)
-	}
-	app.WaitForGone("id:studio-ctrl-compose", 5*time.Second)
-
-	// 6. The orders page has the same order; a phone's back returns to the room.
-	app.Press("id:control-room-orders")
-	app.WaitFor("id:studio-item-"+order.ID, 6*time.Second)
+	app.Advance(time.Second)
+	app.SwipeAction("id:control-row-"+row(third), "control-stop-"+row(third))
+	app.WaitUntil(10*time.Second, func() bool {
+		return fixture.AgentAttention(t, host, third.Agent.ID).Status != protocol.AgentStatusRunning
+	})
 	fixture.ExpireToasts(app)
-	app.Back()
-	app.WaitFor("id:control-room-surface", 4*time.Second)
-	app.WaitForGone("id:studio-terminal", 3*time.Second)
 
-	// 7. The same sheet speaks to everyone, with nothing left of the last order in it.
+	// 5. The search leaves the conversations it names, and back closes it.
+	app.Press("id:control-search")
+	app.WaitFor("id:control-search-field", 3*time.Second)
+	app.Type("id:control-search-field", "watch")
+	app.WaitForGone("id:control-row-"+row(first), 3*time.Second)
+	app.WaitFor("id:control-row-"+row(third), 3*time.Second)
+	app.Back()
+	app.WaitForGone("id:control-search-field", 3*time.Second)
+	app.WaitFor("id:control-row-"+row(first), 3*time.Second)
+
+	// 6. Compose speaks to everyone.
 	app.Press("id:compose-key")
-	app.WaitFor("id:studio-ctrl-compose", 3*time.Second)
-	if got := app.Find("id:studio-ctrl-dispatch-input").Text; got != "" {
-		t.Fatalf("the sheet still has %q", got)
-	}
-	app.Press("id:studio-ctrl-everyone")
-	app.WaitFor("id:studio-ctrl-summon", 3*time.Second)
-	app.Type("id:studio-ctrl-dispatch-input", "Post a short status")
+	app.Press("id:compose-to-everyone")
+	app.WaitFor("id:compose-meet", 3*time.Second)
+	app.Type("id:home-dispatch-input", "Post a short status")
 	app.Settle()
 	app.Screenshot("control/broadcast")
-	app.Press("id:studio-ctrl-broadcast-send")
-	app.WaitForGone("id:studio-ctrl-compose", 5*time.Second)
+	app.Press("id:home-dispatch-send")
+	app.WaitForGone("id:home-dispatch-input", 5*time.Second)
 	// It reaches the agents at work. Their turns end before the test does, as the daemon writes a checkpoint into the project's folder when a turn starts and when it ends.
 	app.WaitUntil(20*time.Second, func() bool {
 		agents, err := host.ListAgents(ctx, "", false)
@@ -384,7 +322,7 @@ func MobileControlRoom(t *testing.T) {
 		return err == nil && reached
 	})
 
-	// 8. A phone turned sideways keeps the same page. A desktop target's window that wide is not compact.
+	// 7. A phone turned sideways keeps the same page. A desktop target's window that wide is not compact.
 	if !fixture.Headless() {
 		return
 	}

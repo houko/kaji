@@ -7324,8 +7324,6 @@ phControlFailed:
   message: "失敗"
 phControlSnoozed:
   message: "延期中"
-phControlQueued:
-  message: "送信待ち"
 phControlDone:
   message: "完了"
 phControlLater:
@@ -7340,12 +7338,44 @@ phControlSearching:
   message: "{query} を検索中"
 phControlWorking:
   message: "作業中"
-phControlLastSeen:
-  message: "最終 {time}"
 phControlPin:
   message: "一番上に固定"
 phControlNothing:
   message: "該当なし"
+phControlQueued:
+  message: "送信待ち"
+phControlToSend:
+  message: "送信待ち: {text}"
+phControlWasRunning:
+  message: "最後は {command} を実行中"
+phControlWasEditing:
+  message: "最後は {file} を編集中"
+phControlWasReading:
+  message: "最後は {file} を確認中"
+phControlWasSearching:
+  message: "最後は {query} を検索中"
+phControlWasWorking:
+  message: "最後は作業中"
+phControlYesterday:
+  message: "昨日"
+phControlMon:
+  message: "月曜"
+phControlTue:
+  message: "火曜"
+phControlWed:
+  message: "水曜"
+phControlThu:
+  message: "木曜"
+phControlFri:
+  message: "金曜"
+phControlSat:
+  message: "土曜"
+phControlSun:
+  message: "日曜"
+phControlDate:
+  message: "{month}/{day}"
+phControlDiscard:
+  message: "このタスクを破棄しますか？"
 # Phone, a conversation and its pages (phThread*)
 phThreadMessage:
   message: "メッセージ"

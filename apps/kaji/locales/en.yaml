@@ -7398,8 +7398,6 @@ phControlFailed:
   message: "Failed"
 phControlSnoozed:
   message: "Snoozed"
-phControlQueued:
-  message: "To send"
 phControlDone:
   message: "Done"
 phControlLater:
@@ -7414,12 +7412,44 @@ phControlSearching:
   message: "Searching {query}"
 phControlWorking:
   message: "Working"
-phControlLastSeen:
-  message: "Last active {time}"
 phControlPin:
   message: "Pin to top"
 phControlNothing:
   message: "Nothing here"
+phControlQueued:
+  message: "To send"
+phControlToSend:
+  message: "To send: {text}"
+phControlWasRunning:
+  message: "Was running {command}"
+phControlWasEditing:
+  message: "Was editing {file}"
+phControlWasReading:
+  message: "Was reading {file}"
+phControlWasSearching:
+  message: "Was searching {query}"
+phControlWasWorking:
+  message: "Was working"
+phControlYesterday:
+  message: "Yesterday"
+phControlMon:
+  message: "Mon"
+phControlTue:
+  message: "Tue"
+phControlWed:
+  message: "Wed"
+phControlThu:
+  message: "Thu"
+phControlFri:
+  message: "Fri"
+phControlSat:
+  message: "Sat"
+phControlSun:
+  message: "Sun"
+phControlDate:
+  message: "{month}/{day}"
+phControlDiscard:
+  message: "Discard this task?"
 # Phone, a conversation and its pages (phThread*)
 phThreadMessage:
   message: "Message"

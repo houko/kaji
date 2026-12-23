@@ -106,17 +106,6 @@ func TestArrangeControlRowsHoldsPlacesWhileStill(t *testing.T) {
 	}
 }
 
-func TestOrdersAcceptedOnKeepsTheDayLatestFirst(t *testing.T) {
-	now := time.Date(2026, 12, 22, 15, 0, 0, 0, time.Local)
-	it := func(id string, at time.Time, status protocol.BotItemStatus) protocol.BotItem {
-		return protocol.BotItem{ID: id, Status: status, UpdatedAt: at, Studio: &protocol.StudioMission{Phase: "review"}}
-	}
-	got := ordersAcceptedOn([]protocol.BotItem{it("early", now.Add(-5*time.Hour), protocol.BotItemClosed), it("yesterday", now.Add(-24*time.Hour), protocol.BotItemClosed), it("open", now, protocol.BotItemNeedsYou), it("late", now.Add(-time.Hour), protocol.BotItemClosed)}, now)
-	if len(got) != 2 || got[0].ID != "late" || got[1].ID != "early" {
-		t.Fatalf("accepted today: %+v", got)
-	}
-}
-
 // Three people on one order ask for its acceptance once, through its lead.
 func TestAnOrderIsAskedAboutOnce(t *testing.T) {
 	on := func(id, order, phase string, st controlStatus) controlEmployee {
