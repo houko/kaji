@@ -3922,9 +3922,21 @@ hostSetupErrAuth:
 hostSetupErrUnreachable:
   message: "ホストに接続できません"
 hostSetupErrBusy:
-  message: "ホストでエージェントまたはターミナルが動作中のため、デーモンを更新しませんでした"
+  message: "更新すると中断される作業がホストで動作中のため、デーモンを更新しませんでした"
 hostSetupErrFailed:
   message: "Kaji のセットアップに失敗しました"
+hostUpgradeRunning:
+  message: "{host} の Kaji を {version} に更新しています"
+hostUpgradeKeepsWork:
+  message: "エージェントとターミナルは動作を続けます"
+hostUpgradeDone:
+  message: "{host} の Kaji を {version} に更新しました"
+hostUpgradeFailed:
+  message: "{host} の Kaji を {version} に更新できませんでした"
+connDaemonOutdated:
+  message: "「{host}」の Kaji はこのアプリには古すぎます。そのホストで更新してください。"
+connAppOutdated:
+  message: "「{host}」の Kaji はこのアプリが対応するバージョンより新しいものです。このアプリを更新してください。"
 editorRemoteUnsupported:
   message: "このエディタは SSH 経由でフォルダを開けません"
 editorRemoteNoSSH:

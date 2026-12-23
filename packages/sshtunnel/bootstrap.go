@@ -26,7 +26,9 @@ const (
 	ErrDownloadFailed       BootstrapErrorCode = "download_failed"
 	ErrChecksumMismatch     BootstrapErrorCode = "checksum_mismatch"
 	ErrInstallFailed        BootstrapErrorCode = "install_failed"
+	ErrStopFailed           BootstrapErrorCode = "stop_failed"
 	ErrStartFailed          BootstrapErrorCode = "start_failed"
+	ErrNotManaged           BootstrapErrorCode = "not_managed"
 	ErrHostKeyChanged       BootstrapErrorCode = "host_key_changed"
 	ErrAuthFailed           BootstrapErrorCode = "auth_failed"
 	ErrUnreachable          BootstrapErrorCode = "unreachable"
@@ -62,14 +64,16 @@ var bootstrapErrorText = map[BootstrapErrorCode]string{
 	ErrDownloadFailed:       "downloading kaji on the host failed",
 	ErrChecksumMismatch:     "the kaji binary failed its checksum",
 	ErrInstallFailed:        "installing kaji on the host failed",
+	ErrStopFailed:           "the daemon running on the host did not stop",
 	ErrStartFailed:          "the daemon did not start on the host",
+	ErrNotManaged:           "the daemon on the host was not installed over SSH, or its version changed meanwhile",
 	ErrHostKeyChanged:       "the host key changed; remove the old key from known_hosts if the change is expected",
 	ErrAuthFailed:           "SSH authentication failed; add the key to ssh-agent or your SSH config",
 	ErrUnreachable:          "the host is unreachable",
 	ErrForwardingDisabled:   "the host's sshd forbids TCP forwarding (AllowTcpForwarding)",
 	ErrDaemonNotRunning:     "Kaji is not running on the host",
 	ErrSSHFailed:            "ssh failed",
-	ErrSessionsBlockUpdate:  "the host runs agents or terminals, so its daemon was not updated",
+	ErrSessionsBlockUpdate:  "the host runs work an update would interrupt, so its daemon was not updated",
 	ErrBootstrapUnsupported: "SSH host setup needs the desktop app",
 }
 
@@ -135,6 +139,7 @@ const (
 	probeVersion = "__KAJI_PROBE_VERSION__"
 	probeSHA     = "__KAJI_PROBE_SHA256__"
 	probeStatus  = "__KAJI_PROBE_STATUS__"
+	probeBusy    = "__KAJI_PROBE_BUSY__"
 	probeEnd     = "__KAJI_PROBE_END__"
 )
 
@@ -154,6 +159,9 @@ fi
 echo ` + probeStatus + `
 [ -x "$bin" ] && "$bin" daemon status --json 2>/dev/null
 echo
+echo ` + probeBusy + `
+[ -x "$bin" ] && "$bin" daemon busy --json 2>/dev/null
+echo
 echo ` + probeEnd + `
 `
 
@@ -168,13 +176,32 @@ type ProbeResult struct {
 	DaemonRunning  bool   `json:"daemonRunning"`
 	DaemonHealthy  bool   `json:"daemonHealthy"`
 	ServiceManaged bool   `json:"serviceManaged"`
+	DesktopManaged bool   `json:"desktopManaged"`
 	DaemonVersion  string `json:"daemonVersion,omitempty"`
 	RunningAgents  int    `json:"runningAgents"`
 	Terminals      int    `json:"terminals"`
+	// Busy is the daemon's own report of the work a restart would cut short, from `kaji daemon busy --json`; nil when it gave none.
+	Busy *BusyReport `json:"busy,omitempty"`
 }
 
-// LiveSessions reports whether the remote daemon hosts work an update would interrupt (Orca managed-server-update-check.ts).
-func (r ProbeResult) LiveSessions() bool { return r.RunningAgents > 0 || r.Terminals > 0 }
+// BusyReport is the part of protocol.DaemonBusy that setup reads.
+type BusyReport struct {
+	Busy    bool     `json:"busy"`
+	Reasons []string `json:"reasons,omitempty"`
+}
+
+// BlockingWork names the work a restart of the remote daemon would cut short, "" for none. Turns in worker processes and terminals go on without the daemon and do not count; a daemon that reports no busy state is taken to keep nothing alive.
+func (r ProbeResult) BlockingWork() string {
+	switch {
+	case r.Busy != nil && !r.Busy.Busy:
+		return ""
+	case r.Busy != nil:
+		return strings.Join(r.Busy.Reasons, ", ")
+	case r.RunningAgents > 0 || r.Terminals > 0:
+		return fmt.Sprintf("%d running agents, %d terminals", r.RunningAgents, r.Terminals)
+	}
+	return ""
+}
 
 // ParseProbeOutput reads the marker-delimited probe output.
 func ParseProbeOutput(out string) (ProbeResult, error) {
@@ -184,7 +211,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimRight(line, "\r")
 		switch line {
-		case probeUname, probeVersion, probeSHA, probeStatus:
+		case probeUname, probeVersion, probeSHA, probeStatus, probeBusy:
 			cur = line
 			continue
 		case probeEnd:
@@ -223,6 +250,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 				Running        bool `json:"running"`
 				Healthy        bool `json:"healthy"`
 				ServiceManaged bool `json:"serviceManaged"`
+				DesktopManaged bool `json:"desktopManaged"`
 			} `json:"process"`
 			RPC struct {
 				Version       string `json:"version"`
@@ -234,17 +262,24 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			r.DaemonRunning = status.Process.Running
 			r.DaemonHealthy = status.Process.Healthy
 			r.ServiceManaged = status.Process.ServiceManaged
+			r.DesktopManaged = status.Process.DesktopManaged
 			r.DaemonVersion = status.RPC.Version
 			r.RunningAgents = status.RPC.RunningAgents
 			r.Terminals = status.RPC.Terminals
 		}
 	}
+	if b := strings.Join(sections[probeBusy], "\n"); b != "" {
+		var busy BusyReport
+		if json.Unmarshal([]byte(b), &busy) == nil {
+			r.Busy = &busy
+		}
+	}
 	return r, nil
 }
 
-// BootstrapEvent is one line of installer output: a progress step, the final READY, a typed ERROR, or a relayed log line.
+// BootstrapEvent is one line of installer output: a progress step, "installing" once setup starts to change the host, the final READY, a typed ERROR, or a relayed log line.
 type BootstrapEvent struct {
-	Kind    string             `json:"kind"` // "progress" | "ready" | "error" | "log"
+	Kind    string             `json:"kind"` // "progress" | "installing" | "ready" | "error" | "log"
 	Message string             `json:"message"`
 	Code    BootstrapErrorCode `json:"code,omitempty"`
 }
@@ -302,8 +337,10 @@ type BootstrapOptions struct {
 	Release func(context.Context, Platform) (*LocalBinary, error)
 	// Service runs the remote daemon as a launchd/systemd user service.
 	Service bool
-	// Force updates a daemon that still hosts agents or terminals.
+	// Force updates a daemon even when that interrupts the work it runs.
 	Force bool
+	// UpdateFrom limits setup to updating the daemon it installed earlier, as long as that daemon still runs this version; anything else fails with ErrNotManaged and leaves the host alone. Empty sets up any host.
+	UpdateFrom string
 }
 
 // InstallPlan is what Bootstrap will do on a probed host.
@@ -314,6 +351,10 @@ type InstallPlan struct {
 	ChecksumURL string
 	// Restart stops a running daemon of another version before starting the new one.
 	Restart bool
+	// Force stops it whatever it runs.
+	Force bool
+	// RollBackTo is the version to start again when the new one does not come up, "" for none.
+	RollBackTo string
 	// UpToDate means the host already runs this version healthily; nothing is installed.
 	UpToDate bool
 	// Service runs the daemon as a user service: when asked, or when the host already does, since setup never takes a service away.
@@ -322,6 +363,9 @@ type InstallPlan struct {
 
 // PlanInstall decides how to bring a probed host to opts.Version, in the reviewer-ordered sources: the local binary when the platform matches, then the configured URL templates, then the official release, else a typed no_binary_for_platform error.
 func PlanInstall(probe ProbeResult, opts BootstrapOptions) (InstallPlan, error) {
+	if opts.UpdateFrom != "" && (!probe.Installed || !probe.DaemonRunning || !probe.DaemonHealthy || probe.DesktopManaged || probe.DaemonVersion != opts.UpdateFrom) {
+		return InstallPlan{}, &BootstrapError{Code: ErrNotManaged}
+	}
 	sameBinary := probe.Installed && probe.Version == opts.Version
 	if sameBinary && opts.Local != nil && opts.Local.Platform == probe.Platform && opts.Local.SHA256 != "" && probe.SHA256 != "" && probe.SHA256 != opts.Local.SHA256 {
 		// Same version string, different build (development binaries): replace it like an update.
@@ -334,10 +378,13 @@ func PlanInstall(probe ProbeResult, opts BootstrapOptions) (InstallPlan, error) 
 	}
 	outdated := running && (!sameBinary || (probe.DaemonVersion != "" && probe.DaemonVersion != opts.Version))
 	restart := outdated || (running && probe.ServiceManaged != service)
-	if restart && probe.LiveSessions() && !opts.Force {
-		return InstallPlan{}, &BootstrapError{Code: ErrSessionsBlockUpdate, Detail: fmt.Sprintf("%d running agents, %d terminals", probe.RunningAgents, probe.Terminals)}
+	if work := probe.BlockingWork(); restart && work != "" && !opts.Force {
+		return InstallPlan{}, &BootstrapError{Code: ErrSessionsBlockUpdate, Detail: work}
 	}
-	plan := InstallPlan{Restart: restart, Service: service}
+	plan := InstallPlan{Restart: restart, Force: opts.Force, Service: service}
+	if restart && probe.DaemonVersion != opts.Version {
+		plan.RollBackTo = probe.DaemonVersion
+	}
 	switch {
 	case sameBinary:
 		plan.Source = SourceNone
@@ -372,7 +419,11 @@ func installArgs(plan InstallPlan, opts BootstrapOptions, daemonPort int) []stri
 		}
 		return "0"
 	}
-	return []string{opts.Version, fmt.Sprint(daemonPort), string(plan.Source), arg1, arg2, flag(plan.Service), flag(plan.Restart)}
+	restart := flag(plan.Restart)
+	if plan.Restart && plan.Force {
+		restart = "force"
+	}
+	return []string{opts.Version, fmt.Sprint(daemonPort), string(plan.Source), arg1, arg2, flag(plan.Service), restart, plan.RollBackTo}
 }
 
 // installCommand is the remote command line that runs the streamed script with args, each quoted as one POSIX shell word because the remote login shell is unknown.

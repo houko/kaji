@@ -35,6 +35,7 @@ func StartManaged(homeDir, listenAddr string, timeout time.Duration) (*Handle, e
 }
 
 func ActiveCLI(home string) string                                     { return "" }
+func ActiveVersion(home string) string                                 { return "" }
 func BundledCLI() string                                               { return "" }
 func (h *Handle) Mode() Mode                                           { return "" }
 func (h *Handle) PID() int                                             { return 0 }

@@ -153,13 +153,14 @@ func (c *Client) Connect(ctx context.Context) error {
 	c.mu.Unlock()
 
 	hello, err := json.Marshal(protocol.Envelope{
-		Type:            protocol.EnvelopeHello,
-		ClientID:        c.opts.ClientID,
-		ClientType:      c.opts.ClientType,
-		ProtocolVersion: protocol.ProtocolVersion,
-		AppVersion:      c.opts.AppVersion,
-		AuthToken:       c.opts.AuthToken,
-		ClientInfo:      c.helloClientInfo(),
+		Type:               protocol.EnvelopeHello,
+		ClientID:           c.opts.ClientID,
+		ClientType:         c.opts.ClientType,
+		ProtocolVersion:    protocol.ProtocolVersion,
+		MinProtocolVersion: protocol.MinProtocolVersion,
+		AppVersion:         c.opts.AppVersion,
+		AuthToken:          c.opts.AuthToken,
+		ClientInfo:         c.helloClientInfo(),
 		Capabilities: &protocol.ClientCapabilities{
 			OwnedSubscriptions: !c.opts.BroadcastDelivery,
 			BinaryTerminal:     true,
@@ -186,6 +187,17 @@ func (c *Client) Connect(ctx context.Context) error {
 
 	select {
 	case info := <-infoCh:
+		version, err := protocol.NegotiateProtocol(protocol.SupportedProtocols(), info.Protocols())
+		if err != nil {
+			cancel()
+			_ = transport.Close(websocket.StatusPolicyViolation, protocol.HelloProtocolMismatch)
+			var mismatch *protocol.ProtocolMismatchError
+			if errors.As(err, &mismatch) {
+				mismatch.DaemonVersion = info.Version
+			}
+			return err
+		}
+		info.SessionProtocol = version
 		c.mu.Lock()
 		c.info = info
 		c.connected = true
@@ -377,17 +389,18 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 		}
 		switch env.Type {
 		case protocol.EnvelopeStatus:
-			var statusProbe struct {
-				Status string `json:"status"`
-				Error  string `json:"error"`
-			}
+			var statusProbe protocol.HelloRejectedPayload
 			if json.Unmarshal(env.Payload, &statusProbe) == nil && statusProbe.Status == "hello.rejected" && !gotInfo {
 				msg := statusProbe.Error
 				if msg == "" {
 					msg = "authentication rejected"
 				}
+				err := errors.New(msg)
+				if statusProbe.Code == protocol.HelloProtocolMismatch && statusProbe.Protocols != nil {
+					err = &protocol.ProtocolMismatchError{Client: protocol.SupportedProtocols(), Daemon: *statusProbe.Protocols, DaemonVersion: statusProbe.Version}
+				}
 				select {
-				case errCh <- errors.New(msg):
+				case errCh <- err:
 				default:
 				}
 				return

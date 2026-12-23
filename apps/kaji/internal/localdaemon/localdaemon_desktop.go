@@ -148,23 +148,36 @@ func ActiveCLI(home string) string {
 		}
 		return ""
 	}
-	return selectedCLI(home, core.App().Version, bundledSiblingCLI())
+	path, _ := selectedCLI(home, core.App().Version, bundledSiblingCLI())
+	return path
+}
+
+// ActiveVersion is the version of the CLI ActiveCLI resolves, "" when there is none or $KAJI_CLI_PATH names it.
+func ActiveVersion(home string) string {
+	if strings.TrimSpace(os.Getenv("KAJI_CLI_PATH")) != "" {
+		return ""
+	}
+	path, version := selectedCLI(home, core.App().Version, bundledSiblingCLI())
+	if path == "" {
+		return ""
+	}
+	return version
 }
 
 // A downloaded companion only bridges the gap until the desktop installer catches up. Explicit CLI and local build selections stay pinned.
-func selectedCLI(home, version, bundled string) string {
+func selectedCLI(home, version, bundled string) (path, cliVersion string) {
 	sel, err := devrelease.LoadDaemonSelection(home)
 	if err != nil {
-		return bundled
+		return bundled, version
 	}
 	t := sel.Current
 	if bundled != "" && t.Repo == backendrelease.Repository && (version == t.Version || backendrelease.Newer(version, t.Version)) {
-		return bundled
+		return bundled, version
 	}
-	if path, _, err := devrelease.VerifyDaemonTarget(home, t); err == nil {
-		return path
+	if path, v, err := devrelease.VerifyDaemonTarget(home, t); err == nil {
+		return path, v
 	}
-	return bundled
+	return bundled, version
 }
 
 // BundledCLI returns the kaji CLI shipped beside the app executable (macOS Contents/MacOS/<id>.kaji-cli, Windows kaji-cli.exe, Linux kaji-cli), or KAJI_CLI_PATH when set; empty when this build has none.
