@@ -7649,6 +7649,18 @@ phSpaceArchived:
   message: "已归档"
 phSpaceArrange:
   message: "分组与筛选"
+phSpaceSelect:
+  message: "选择"
+phSpaceNoCompare:
+  message: "没有正在对比的内容"
+phSpaceKeep:
+  message: "采用"
+phSpaceMinutes:
+  message: "{count} 分钟"
+phSpaceHours:
+  message: "{count} 小时"
+phSpaceYesterday:
+  message: "昨天"
 phSettingsCode:
   message: "代码"
 phSettingsAgents:
@@ -7657,7 +7669,37 @@ phSettingsConnection:
   message: "连接"
 phSettingsResets:
   message: "{time} 重置"
-phSettingsCurrent:
-  message: "当前电脑"
-phSettingsUsageAll:
-  message: "全部用量"
+phSettingsOn:
+  message: "已连接 · {via}"
+phSettingsOff:
+  message: "离线 · {time}"
+phSettingsConnecting:
+  message: "正在连接"
+phSettingsYesterday:
+  message: "昨天 {time}"
+phSettingsLan:
+  message: "局域网"
+phSettingsRunning:
+  message: "{count} 个运行中"
+phSettingsReady:
+  message: "{count} 个可用"
+phSettingsPin:
+  message: "在设置中显示 {window}"
+phSettingsUnpin:
+  message: "不在设置中显示 {window}"
+phSettingsWhereCode:
+  message: "配对码在电脑版 Kaji 的“{path}”里。"
+phSettingsJoining:
+  message: "正在连接 {name}"
+phSettingsRefused:
+  message: "{name} 拒绝了这个配对码，请在那台电脑上重新生成。"
+phSettingsNoAnswer:
+  message: "{name} 没有响应，请确认它没有休眠，并且在同一网络。"
+phSettingsRetry:
+  message: "重试"
+phSettingsScanAgain:
+  message: "重新扫描"
+phSettingsAddress:
+  message: "地址"
+phSettingsRemove:
+  message: "移除电脑"

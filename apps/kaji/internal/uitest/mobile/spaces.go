@@ -120,16 +120,17 @@ func MobileSpaces(t *testing.T) {
 			t.Fatalf("%s is not above %s", pair[0], pair[1])
 		}
 	}
-	for id, word := range map[string]string{"fix": "Approval", "pages": "Question", "vite": "Failed", "search": "Now", "main": "2d"} {
+	for id, word := range map[string]string{"fix": "Approval", "pages": "Question", "vite": "Failed", "search": "Working"} {
 		app.WaitFor(row(id)+" >> text:"+word, 2*time.Second)
 	}
-	app.WaitFor(row("relay")+" >> text:+128 −41", 2*time.Second)
+	app.WaitFor(row("relay")+" >> text:+128", 2*time.Second)
+	app.WaitFor(row("relay")+" >> text:−41", 2*time.Second)
 
 	// 2. Nothing is clipped at either width and every control takes a finger.
 	for _, width := range []core.Points{320, 390} {
 		app.Resize(width, 844)
 		app.Settle()
-		for _, sel := range []string{"id:sidebar-search", "id:sidebar-options", "id:open-settings", "id:compose-key", "id:sidebar-section-project:kaji", row("fix"), row("search-ui"), "id:ws-tree-toggle-search", "id:ws-label-pages-backend", "id:ws-label-pages-customer"} {
+		for _, sel := range []string{"id:sidebar-search", "id:sidebar-options", "id:open-settings", "id:compose-key", "id:spaces-view-all", "id:sidebar-section-project:kaji", "id:spaces-new-kaji", row("fix"), row("search-ui"), "id:ws-tree-toggle-search", "id:ws-label-pages-backend", "id:ws-label-pages-customer"} {
 			if f := app.Find(sel).WindowFrame(); f.Size.Width < 44 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > width+.5 {
 				t.Fatalf("%s is clipped or too small at %v: %v", sel, width, f)
 			}
@@ -157,7 +158,8 @@ func MobileSpaces(t *testing.T) {
 	app.WaitFor(row("fix"), 2*time.Second)
 
 	// 5. The filter field narrows by title and its close gives the list back.
-	fixture.SidebarOption(app, "sidebar-show-filter")
+	app.Press("id:sidebar-search")
+	app.WaitFor("id:sidebar-filter", 2*time.Second)
 	app.Type("id:sidebar-filter", "invoice")
 	app.WaitForGone(row("fix"), 2*time.Second)
 	app.WaitFor(row("invoice"), 2*time.Second)

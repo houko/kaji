@@ -140,7 +140,11 @@ func frame(s core.Style) core.Style {
 
 // Dialogs keep a localized accessible title even when their visual title moves onto the banner.
 func (d Dialog) Render(cx *core.Scope) core.Node {
-	return core.Show{When: func() bool { return flat(cx) }, Then: func(*core.Scope) core.Node { return ui.Dialog(d) }, Else: d.framed}
+	return core.Show{When: func() bool { return flat(cx) }, Then: func(cx *core.Scope) core.Node {
+		// A page pushed from a control in a dialog would open under it.
+		Look.Provide(cx, nil)
+		return ui.Dialog(d)
+	}, Else: d.framed}
 }
 
 func (d Dialog) framed(cx *core.Scope) core.Node {
@@ -187,7 +191,10 @@ func guideFor(id string) string {
 	}
 }
 func (d Sheet) Render(cx *core.Scope) core.Node {
-	return core.Show{When: func() bool { return flat(cx) }, Then: func(*core.Scope) core.Node { return ui.Sheet(d) }, Else: func(*core.Scope) core.Node {
+	return core.Show{When: func() bool { return flat(cx) }, Then: func(cx *core.Scope) core.Node {
+		Look.Provide(cx, nil)
+		return ui.Sheet(d)
+	}, Else: func(*core.Scope) core.Node {
 		framed := d
 		framed.Style = frame(d.Style)
 		framed.Children = append([]core.Node{Trim()}, d.Children...)
@@ -214,6 +221,9 @@ var RevealChapter = core.NewKey[func() string]("kaji.revealChapter", nil)
 
 // The body stays mounted when folded, so drafts, selections and subscriptions survive a page turn.
 func (s FormSection) Render(cx *core.Scope) core.Node {
+	if look := Look.Use(cx); look != nil && look.Section != nil {
+		return look.Section(cx, s)
+	}
 	if plain(cx) {
 		return plainSection(cx, s)
 	}
