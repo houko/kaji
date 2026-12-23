@@ -604,7 +604,7 @@ func newDaemonConfigCmd() *cobra.Command {
 		Short: "Print a config value, or the whole config",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := config.Open(cmdutil.FlagHome)
+			mgr, err := openLocalConfig()
 			if err != nil {
 				return err
 			}
@@ -670,9 +670,17 @@ func newDaemonConfigCmd() *cobra.Command {
 	return cmd
 }
 
+// openLocalConfig opens config.yaml of --home. With --host it would read or change a file the other daemon never sees and still report success.
+func openLocalConfig() (*config.Manager, error) {
+	if cmdutil.FlagHost != "" {
+		return nil, errors.New("daemon config only works on the config.yaml of a local daemon (choose it with --home instead of --host)")
+	}
+	return config.Open(cmdutil.FlagHome)
+}
+
 // editConfigAndApply edits config.yaml for --home and then reloads it into the daemon when one is running.
 func editConfigAndApply(edit func(*config.Manager) error) error {
-	mgr, err := config.Open(cmdutil.FlagHome)
+	mgr, err := openLocalConfig()
 	if err != nil {
 		return err
 	}

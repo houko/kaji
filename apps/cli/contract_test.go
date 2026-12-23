@@ -111,6 +111,20 @@ func TestCLIContract(t *testing.T) {
 	}
 }
 
+// config.yaml is edited on this computer, so with --host it would change the wrong daemon and claim success.
+func TestDaemonConfigRefusesHost(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KAJI_HOME", home)
+	for _, args := range [][]string{{"get"}, {"set", "keep_awake", "off"}, {"unset", "keep_awake"}} {
+		if err := runCLIError("127.0.0.1:1", append([]string{"daemon", "config"}, args...)...); err == nil || !strings.Contains(err.Error(), "--home") {
+			t.Fatalf("daemon config %v --host: %v", args, err)
+		}
+	}
+	if files, err := os.ReadDir(home); err != nil || len(files) != 0 {
+		t.Fatalf("the local home was changed: %v %v", files, err)
+	}
+}
+
 func TestOpenReportsFailure(t *testing.T) {
 	// Without PATH the desktop app cannot be launched by accident.
 	t.Setenv("PATH", t.TempDir())
