@@ -35,9 +35,6 @@ func startMobileShellApp(t *testing.T) (*nsgotest.App, *client.Client, string) {
 		t.Fatal(err)
 	}
 	fixture.RunGitT(t, repo, "init", "-b", "main")
-	// Maintenance that a commit leaves running in the background still writes when the test removes the folder.
-	fixture.RunGitT(t, repo, "config", "maintenance.autoDetach", "false")
-	fixture.RunGitT(t, repo, "config", "gc.autoDetach", "false")
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# mobile share\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
