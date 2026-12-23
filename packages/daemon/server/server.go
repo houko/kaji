@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"net"
@@ -32,6 +33,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
+	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
 	"github.com/yldm-ai/kaji/packages/daemon/plugins"
 	"github.com/yldm-ai/kaji/packages/daemon/power"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
@@ -73,6 +75,8 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
+	// RemoteDesktopVideo replaces the video session's worker process (tests).
+	RemoteDesktopVideo func(ctx context.Context, stream io.ReadWriteCloser) error
 	// OnLifecycle receives restart/shutdown requests after the daemon has closed itself; nil means restart RPCs are refused and shutdown only closes the daemon.
 	OnLifecycle func(LifecycleIntent)
 	// WorkerBinary is the kaji CLI executable used for detached terminal and agent workers; empty falls back to the current executable when it is the kaji CLI.
@@ -113,7 +117,10 @@ type Daemon struct {
 	watcher       *workspaceWatcher
 	resources     *resources.Monitor
 	remoteDesktop *remotedesktop.Service
-	conn          *connectedHostsState // connected clients, host links/routes, network tunnel
+	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
+	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
+	remoteVideoTickets *nettunnel.Service
+	conn               *connectedHostsState // connected clients, host links/routes, network tunnel
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
 	secrets       *secrets.Service
@@ -430,7 +437,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	d.startResources()
-	d.startRemoteDesktop()
+	d.startRemoteDesktop(workerBin)
 	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source string) (string, error) {
 		res, err := d.bots.Chat(ctx, protocol.BotChatRequest{
 			BotID:  botID,
@@ -808,6 +815,10 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			if d.attachNetTunnel(ctx, client, env) {
 				return
 			}
+		case protocol.EnvelopeRemoteDesktopVideoHello:
+			// The socket becomes a video session, as a tunnel's does.
+			d.attachRemoteVideo(client, env)
+			return
 		case protocol.EnvelopePing:
 			pong, _ := json.Marshal(protocol.Envelope{
 				Type:      protocol.EnvelopePong,
@@ -948,6 +959,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TerminalsSurviveRestart: d.terminals.SurvivesRestart(),
 			UpdateGate:              true,
 			RemoteDesktop:           true,
+			RemoteDesktopVideo:      d.remoteVideo != nil,
 			ProjectIcons:            true,
 			Kiln:                    true,
 			GoogleWork:              true,

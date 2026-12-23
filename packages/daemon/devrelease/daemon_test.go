@@ -184,7 +184,8 @@ func TestLocalVersionMatchesMake(t *testing.T) {
 }
 
 func TestPackAndProbeDaemon(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	// PackDaemon compiles the whole CLI, which takes minutes on a busy machine with a cold build cache.
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 
 	wd, err := os.Getwd()

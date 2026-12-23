@@ -539,15 +539,7 @@ func (d *Daemon) attachNetTunnel(ctx context.Context, client *wsClient, env prot
 		return true
 	}
 	// The ticket was issued to an authenticated session; this socket now belongs to the tunnel.
-	d.mu.Lock()
-	delete(d.clients, client.id)
-	d.mu.Unlock()
-	client.mu.Lock()
-	if !client.closed {
-		client.closed = true
-		close(client.sendCh)
-	}
-	client.mu.Unlock()
+	d.releaseSocket(client)
 	// The session's writer goroutine cancels ctx once sendCh closes, so the tunnel runs on its own context and ends when the socket closes.
 	d.conn.net.Serve(context.WithoutCancel(ctx), client.transport, owner)
 	return true

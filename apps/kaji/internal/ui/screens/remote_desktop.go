@@ -3,6 +3,7 @@ package screens
 import (
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -86,7 +87,28 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
-						When: func() bool { return st(rd) != nil && len(st(rd).Displays) > 1 },
+						When: func() bool { return len(rd.VideoDisplays.Get().IDs) > 1 },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Select[string]{
+								TestID: "remote-desktop-video-display",
+								OptionsFunc: func() []ui.Option[string] {
+									var out []ui.Option[string]
+									for i, id := range rd.VideoDisplays.Get().IDs {
+										out = append(out, ui.Option[string]{Value: id, Label: locales.RemoteDesktopDisplay(cx, fmt.Sprint(i+1))})
+									}
+									return out
+								},
+								Value: func() string { return rd.VideoDisplays.Get().Shown },
+								OnChange: func(id string) {
+									if rd.SelectVideoDisplay != nil {
+										rd.SelectVideoDisplay(id)
+									}
+								},
+							}
+						},
+					},
+					core.Show{
+						When: func() bool { return rd.Video.Get() == 0 && st(rd) != nil && len(st(rd).Displays) > 1 },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.Select[int]{
 								TestID: "remote-desktop-display",
@@ -126,9 +148,20 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: core.Edges{Left: insets.Left + side, Right: insets.Right + side, Bottom: remoteAreaBottom(touch, side)}},
 				Children: []core.Node{
 					core.Show{
-						When: func() bool { return rd.Phase.Get() == state.RemoteDesktopLive && rd.FrameSize.Get().Width > 0 },
-						Then: func(cx *core.Scope) core.Node { return remoteScreen(cx, app, touch) },
-						Else: func(cx *core.Scope) core.Node { return remoteNotice(cx, app) },
+						When: func() bool { return rd.Video.Get() != 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Dynamic(func(cx *core.Scope) core.Node {
+								rd.Video.Get()
+								return remoteVideo(cx, app)
+							})
+						},
+						Else: func(cx *core.Scope) core.Node {
+							return core.Show{
+								When: func() bool { return rd.Phase.Get() == state.RemoteDesktopLive && rd.FrameSize.Get().Width > 0 },
+								Then: func(cx *core.Scope) core.Node { return remoteScreen(cx, app, touch) },
+								Else: func(cx *core.Scope) core.Node { return remoteNotice(cx, app) },
+							}
+						},
 					},
 					core.Show{
 						When: func() bool { return touch },
@@ -300,7 +333,15 @@ func remotePhaseText(cx *core.Scope, rd *state.RemoteDesktopState) string {
 	case state.RemoteDesktopStarting:
 		return locales.RemoteDesktopConnecting(cx)
 	case state.RemoteDesktopLive:
-		return locales.RemoteDesktopLive(cx)
+		live := locales.RemoteDesktopLive(cx)
+		if s := rd.VideoStats.Get(); s.RTT > 0 {
+			live += fmt.Sprintf(" · %d ms", max(1, s.RTT.Round(time.Millisecond).Milliseconds()))
+			// A still screen sends no pictures, which is not a stall.
+			if s.FPS > 0 {
+				live += fmt.Sprintf(" · %d fps", s.FPS)
+			}
+		}
+		return live
 	case state.RemoteDesktopEnded:
 		return locales.RemoteDesktopEnded(cx)
 	}
