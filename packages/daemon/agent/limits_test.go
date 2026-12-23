@@ -65,13 +65,16 @@ func (p *turnLimitProvider) RunTurn(ctx context.Context, req providers.TurnReque
 	return providers.TurnResult{LastText: "done", Usage: &usage}, nil
 }
 
+// lastPrompt is the last prompt a test sent. Agents share the provider, so a parent told that its child finished prompts it too, at a time of its own; those prompts are left out.
 func (p *turnLimitProvider) lastPrompt() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.prompts) == 0 {
-		return ""
+	for _, prompt := range slices.Backward(p.prompts) {
+		if !strings.Contains(prompt, `kind="agent-notification"`) {
+			return prompt
+		}
 	}
-	return p.prompts[len(p.prompts)-1]
+	return ""
 }
 
 // newLimitTestManager counts turn time in 40ms "minutes" checked every 5ms, under the daemon limits cfg.

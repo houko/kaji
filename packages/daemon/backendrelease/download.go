@@ -31,13 +31,6 @@ func Superseded(t devrelease.DaemonTarget, app string) bool {
 	return older(t.Version, app) || t.Repo == Repository && t.Version == app
 }
 
-// Newer accepts only NSGo's offered version, never a URL from the network or a development build.
-func Newer(offered, current string) bool {
-	v := Version("v" + offered)
-	floor := "v" + strings.TrimPrefix(current, "v")
-	return v != "" && Version(floor) != "" && compare(v, floor) > 0
-}
-
 var releaseHTTP = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	if req.URL.Scheme != "https" || len(via) >= 10 {
 		return errors.New("invalid backend release redirect")
