@@ -67,10 +67,14 @@ func (b *BotsState) noteStudio(item protocol.BotItem) {
 	list := slices.DeleteFunc(slices.Clone(current), func(v protocol.BotItem) bool { return v.ID == item.ID })
 	b.StudioItems.Set(append([]protocol.BotItem{item}, list...))
 }
-func (s *StudioState) Refresh() {
+func (s *StudioState) Refresh() { s.RefreshThen(func() {}) }
+
+// RefreshThen is Refresh, and runs done once the missions have been read or could not be.
+func (s *StudioState) RefreshThen(done func()) {
 	b := s.app.Bots
 	cl := s.app.Client()
 	if cl == nil {
+		done()
 		return
 	}
 	b.Refresh()
@@ -81,6 +85,7 @@ func (s *StudioState) Refresh() {
 		defer cancel()
 		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 		s.cx.Post(func() {
+			defer done()
 			if cl != s.app.Client() {
 				return
 			}

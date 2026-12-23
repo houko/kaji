@@ -8,7 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// controlSection is a part of the phone's control room list, in the order they show.
+// controlSection is what an employee is doing, in the order the lists of the staff show it.
 type controlSection uint8
 
 const (
@@ -17,8 +17,6 @@ const (
 	sectionReady
 	sectionWorking
 	sectionIdle
-	sectionDone // the orders accepted today, which are not people
-	controlSections
 )
 
 // controlNeedKind is what an employee waits for.
@@ -221,16 +219,4 @@ func matchControl(e controlEmployee, department, query string) bool {
 		}
 	}
 	return false
-}
-
-// ordersAcceptedOn are the orders accepted on now's day, the latest first.
-func ordersAcceptedOn(items []protocol.BotItem, now time.Time) []protocol.BotItem {
-	var out []protocol.BotItem
-	for _, it := range items {
-		if acceptedToday(it, now) {
-			out = append(out, it)
-		}
-	}
-	slices.SortStableFunc(out, func(a, b protocol.BotItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	return out
 }

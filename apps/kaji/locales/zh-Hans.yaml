@@ -7324,8 +7324,6 @@ phControlFailed:
   message: "失败"
 phControlSnoozed:
   message: "已延后"
-phControlQueued:
-  message: "待发送"
 phControlDone:
   message: "完成"
 phControlLater:
@@ -7340,12 +7338,42 @@ phControlSearching:
   message: "正在搜索 {query}"
 phControlWorking:
   message: "正在工作"
-phControlLastSeen:
-  message: "最后在 {time}"
 phControlPin:
   message: "置顶"
 phControlNothing:
   message: "这里没有内容"
+phControlToSend:
+  message: "待发送：{text}"
+phControlWasRunning:
+  message: "最后在运行 {command}"
+phControlWasEditing:
+  message: "最后在改 {file}"
+phControlWasReading:
+  message: "最后在读 {file}"
+phControlWasSearching:
+  message: "最后在搜索 {query}"
+phControlWasWorking:
+  message: "最后在工作"
+phControlYesterday:
+  message: "昨天"
+phControlMon:
+  message: "周一"
+phControlTue:
+  message: "周二"
+phControlWed:
+  message: "周三"
+phControlThu:
+  message: "周四"
+phControlFri:
+  message: "周五"
+phControlSat:
+  message: "周六"
+phControlSun:
+  message: "周日"
+phControlDate:
+  message: "{month}月{day}日"
+phControlDiscard:
+  message: "丢弃这个任务？"
 # Phone, a conversation and its pages (phThread*)
 phThreadMessage:
   message: "发消息"

@@ -164,7 +164,7 @@ type ShellUIState struct {
 	StaffID *core.Signal[string]
 	// Studio is the company state the compact layout's pages share (StudioFor), nil on a wide window.
 	Studio *core.Signal[*StudioState]
-	// phoneTab, phoneRoutes and phoneDetail are the compact layout's root tab, the pages over it and the detail page on top (watchPhone).
+	// phoneTab, phoneRoutes and phoneDetail are the compact layout's root tab, the pages over it and the detail page on top (watchPhone). phoneTab tells of the tab chosen again too, which scrolls its page to the top.
 	phoneTab    *core.Signal[MobileTab]
 	phoneRoutes *core.Signal[[]PhoneRoute]
 	phoneDetail *core.Signal[PhoneRoute]
@@ -256,7 +256,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		StaffID:                   core.NewSignal(cx, ""),
 		ComposeTo:                 core.NewSignal(cx, ComposeTarget{}),
 		Studio:                    core.NewSignal[*StudioState](cx, nil),
-		phoneTab:                  core.NewSignal(cx, MobileTabControl),
+		phoneTab:                  core.NewSignalFunc(cx, MobileTabControl, nil),
 		phoneRoutes:               core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]),
 		phoneDetail:               core.NewSignal(cx, PhoneRoute{}),
 		OnboardingOpen:            core.NewSignal(cx, false),
