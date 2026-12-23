@@ -519,7 +519,7 @@ func (c *requestCard) choice(id string, o protocol.AgentQuestionOption, on func(
 		}}
 }
 
-// Requests are what the selected workspace asks, for its conversation (InThread) or the foot of one of its tools (InDock): the first one, with its outcome once it is answered, and then for a moment the next conversation that waits. note, which may be nil, is what stands under a permission. open shows the conversation at the request, and the page of a finished mission when order is set.
+// Requests are what the selected workspace asks, for its conversation (InThread) or the foot of one of its tools (InDock): the first one, with its outcome once it is answered, and then for a moment the next conversation that waits. note, which may be nil, is what stands under a permission. open shows req in full: the conversation at the request, or the page of a finished mission.
 func Requests(cx *core.Scope, app *state.AppState, place RequestPlace, note func(*core.Scope, state.ControlRequest) core.Node, open func(req state.ControlRequest)) core.Node {
 	first := core.NewMemoFunc(cx, func() []state.ControlRequest {
 		if all := app.Control.Requests(); len(all) > 0 {
