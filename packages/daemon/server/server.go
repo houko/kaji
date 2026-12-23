@@ -1298,10 +1298,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		list, err := d.store.ListWorkspaces(req.IncludeArchived)
 		if err == nil {
-			for i := range list {
-				st := d.git.Status(ctx, list[i].Cwd, list[i].BaseBranch)
-				list[i].CheckoutStatus = &st
-			}
+			d.readCheckouts(ctx, list)
 		}
 		d.sendSessionReply(client, protocol.MsgFetchWorkspacesResp, sm.RequestID, list, err)
 
