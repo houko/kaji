@@ -190,9 +190,12 @@ func checkTunnel(ctx context.Context, t Target) error {
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	if _, err := io.WriteString(conn, "GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"); err != nil {
-		return &BootstrapError{Code: ErrSSHFailed, Detail: err.Error()}
-	}
+	return checkHealth(conn)
+}
+
+// checkHealth reads the answer even when the request could not be written: ssh may have answered, or said why it failed, and exited before it.
+func checkHealth(conn io.ReadWriter) error {
+	_, writeErr := io.WriteString(conn, "GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
 	line, err := bufio.NewReader(conn).ReadString('\n')
 	if strings.HasPrefix(line, "HTTP/") {
 		return nil
@@ -200,6 +203,9 @@ func checkTunnel(ctx context.Context, t Target) error {
 	var be *BootstrapError
 	if errors.As(err, &be) {
 		return be
+	}
+	if writeErr != nil {
+		return &BootstrapError{Code: ErrSSHFailed, Detail: writeErr.Error()}
 	}
 	detail := strings.TrimSpace(line)
 	if err != nil {

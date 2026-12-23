@@ -239,3 +239,40 @@ func TestBootstrapUpdatesADaemonWithDetachedTurns(t *testing.T) {
 	check("update once it ended", update("0.9.2", "0.9.0"), "", "0.9.2", "0.9.2")
 	check("another version meanwhile", update("0.9.3", "0.9.0"), ErrNotManaged, "0.9.2", "0.9.2")
 }
+
+// TestCheckTunnelReadsWhatAnExitedSSHLeft dials an ssh client that answered and exited before the request was written.
+func TestCheckTunnelReadsWhatAnExitedSSHLeft(t *testing.T) {
+	for _, c := range []struct {
+		name, script string
+		want         BootstrapErrorCode
+	}{
+		{"answered", `printf 'HTTP/1.0 200 OK\r\n\r\n'`, ""},
+		{"refused", `echo 'dev@box: Permission denied (publickey).' >&2; exit 255`, ErrAuthFailed},
+		{"silent", `exit 1`, ErrSSHFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\n"+c.script+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			conn, err := DialContext(context.Background(), Target{Host: "box", DaemonPort: 17686})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			<-conn.(*stdioConn).done
+			err = checkHealth(conn)
+			if c.want == "" {
+				if err != nil {
+					t.Fatalf("the answer is lost: %v", err)
+				}
+				return
+			}
+			var be *BootstrapError
+			if !errors.As(err, &be) || be.Code != c.want {
+				t.Fatalf("got %v, want %s", err, c.want)
+			}
+		})
+	}
+}
