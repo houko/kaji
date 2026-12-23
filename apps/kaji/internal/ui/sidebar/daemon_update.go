@@ -165,7 +165,7 @@ func updateDetail(cx *core.Scope, app *state.AppState) string {
 		}
 		return locales.DaemonUpdateFailedEarlier(cx)
 	}
-	if p := app.ServerInfo.Get().ProtocolVersion; p != 0 && p != protocol.ProtocolVersion {
+	if _, ok := protocol.SupportedProtocols().Common(app.ServerInfo.Get().Protocols()); !ok {
 		return locales.DaemonUpdateIncompatible(cx)
 	}
 	if work := shellkit.DaemonBusySummary(cx, app); work != "" {

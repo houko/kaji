@@ -61,8 +61,17 @@ func TestParseProbeOutputIgnoresBannersAndReadsStatus(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
-	if !got.LiveSessions() {
-		t.Fatal("running agents are live sessions")
+	if got.BlockingWork() == "" {
+		t.Fatal("a daemon without a busy report keeps nothing alive")
+	}
+	for report, want := range map[string]string{
+		`{"busy":false,"detachedTurns":2,"terminals":1}`:            "",
+		`{"busy":true,"runningTurns":1,"reasons":["1 agent move"]}`: "1 agent move",
+	} {
+		got, err := ParseProbeOutput(strings.Replace(out, probeEnd, probeBusy+"\n"+report+"\n\n"+probeEnd, 1))
+		if err != nil || got.RunningAgents != 2 || got.BlockingWork() != want {
+			t.Fatalf("%s: %+v, %v", report, got, err)
+		}
 	}
 
 	bare, err := ParseProbeOutput(strings.Join([]string{probeUname, "Darwin arm64", probeVersion, "", probeSHA, probeStatus, "", probeEnd}, "\n"))
@@ -130,8 +139,13 @@ func TestPlanInstallUpdatesAndProtectsLiveSessions(t *testing.T) {
 	if !errors.As(err, &be) || be.Code != ErrSessionsBlockUpdate {
 		t.Fatalf("busy daemon must not be replaced: %v", err)
 	}
+	detached := old
+	detached.Terminals, detached.Busy = 3, &BusyReport{}
+	if p, err := PlanInstall(detached, opts); err != nil || !p.Restart || p.Force || p.RollBackTo != "0.1.0" {
+		t.Fatalf("work that goes on without the daemon must not hold up the update: %+v, %v", p, err)
+	}
 	opts.Force = true
-	if p, err := PlanInstall(old, opts); err != nil || !p.Restart || p.Source != SourceStdin {
+	if p, err := PlanInstall(old, opts); err != nil || !p.Restart || !p.Force || p.Source != SourceStdin {
 		t.Fatalf("forced update: %+v, %v", p, err)
 	}
 	opts.Force, opts.Service = false, true
@@ -146,13 +160,36 @@ func TestPlanInstallUpdatesAndProtectsLiveSessions(t *testing.T) {
 	}
 }
 
+func TestPlanInstallUpdatesOnlyItsOwnDaemon(t *testing.T) {
+	linux := Platform{"linux", "amd64"}
+	opts := BootstrapOptions{Version: "0.2.0", UpdateFrom: "0.1.0", Local: &LocalBinary{Path: "/opt/kaji", Platform: linux, SHA256: "aa"}}
+	host := ProbeResult{Platform: linux, Installed: true, Version: "0.1.0", DaemonRunning: true, DaemonHealthy: true, DaemonVersion: "0.1.0", Busy: &BusyReport{}}
+	if p, err := PlanInstall(host, opts); err != nil || !p.Restart {
+		t.Fatalf("plan %+v, %v", p, err)
+	}
+	for name, change := range map[string]func(*ProbeResult){
+		"not installed over SSH": func(r *ProbeResult) { r.Installed = false },
+		"run by a desktop app":   func(r *ProbeResult) { r.DesktopManaged = true },
+		"stopped":                func(r *ProbeResult) { r.DaemonRunning, r.DaemonHealthy = false, false },
+		"updated by someone":     func(r *ProbeResult) { r.DaemonVersion = "0.3.0" },
+	} {
+		other := host
+		change(&other)
+		_, err := PlanInstall(other, opts)
+		var be *BootstrapError
+		if !errors.As(err, &be) || be.Code != ErrNotManaged {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestInstallCommandQuotesArguments(t *testing.T) {
 	plan := InstallPlan{Source: SourceURL, URL: "https://dl.example.com/it's/kaji", Restart: true, Service: true}
 	got, err := installCommand(installArgs(plan, BootstrapOptions{Version: "0.1.0"}, 7000))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `bash -s -- 0.1.0 7000 url "https://dl.example.com/it's/kaji" '' 1 1`
+	want := `bash -s -- 0.1.0 7000 url "https://dl.example.com/it's/kaji" '' 1 1 ''`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

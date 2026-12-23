@@ -175,3 +175,67 @@ func TestBootstrapReportsAuthFailure(t *testing.T) {
 		t.Fatalf("want auth_failed, got %v", err)
 	}
 }
+
+// versionedKaji is a kaji of version whose daemon commands keep the running version in $HOME/running. A daemon with $HOME/busy does not stop when idle is asked for, and version 0.9.1 does not start.
+func versionedKaji(version string) string {
+	return `#!/bin/sh
+version=` + version + `
+case "$*" in
+  "version --json") echo "{\"version\":\"$version\"}" ;;
+  "daemon status --json")
+    [ -f "$HOME/running" ] || exit 1
+    echo "{\"process\":{\"running\":true,\"healthy\":true},\"rpc\":{\"version\":\"$(cat "$HOME/running")\",\"runningAgents\":1}}" ;;
+  "daemon busy --json") echo '{"busy":false,"detachedTurns":1}' ;;
+  "daemon stop"*)
+    case "$*" in *--when-idle*) [ ! -f "$HOME/busy" ] || { echo "Error: the daemon is busy: script dev" >&2; exit 1; } ;; esac
+    rm -f "$HOME/running" ;;
+  "daemon start"*)
+    [ "$version" != 0.9.1 ] || { echo "Error: no start" >&2; exit 1; }
+    echo "$version" > "$HOME/running" ;;
+esac
+`
+}
+
+func TestBootstrapUpdatesADaemonWithDetachedTurns(t *testing.T) {
+	home, _ := setupFakeSSH(t)
+	update := func(version, from string) error {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "kaji")
+		if err := os.WriteFile(path, []byte(versionedKaji(version)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		local, err := LocalCLI(path, version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		_, err = Bootstrap(ctx, BootstrapOptions{Target: Target{Host: "build-box"}, Version: version, UpdateFrom: from, Local: local}, func(BootstrapEvent) {})
+		return err
+	}
+	check := func(what string, err error, code BootstrapErrorCode, running, linked string) {
+		t.Helper()
+		var be *BootstrapError
+		if (code == "") != (err == nil) || (code != "" && (!errors.As(err, &be) || be.Code != code)) {
+			t.Fatalf("%s: %v, want %q", what, err, code)
+		}
+		got, _ := os.ReadFile(filepath.Join(home, "running"))
+		link, _ := os.Readlink(filepath.Join(home, ".kaji", "bin", "kaji"))
+		if strings.TrimSpace(string(got)) != running || filepath.Base(filepath.Dir(link)) != linked {
+			t.Fatalf("%s: running %q, linked %q", what, got, link)
+		}
+	}
+	check("install", update("0.9.0", ""), "", "0.9.0", "0.9.0")
+	check("a daemon that does not start is rolled back", update("0.9.1", "0.9.0"), ErrStartFailed, "0.9.0", "0.9.0")
+
+	busy := filepath.Join(home, "busy")
+	if err := os.WriteFile(busy, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("work found at the last moment", update("0.9.2", "0.9.0"), ErrSessionsBlockUpdate, "0.9.0", "0.9.2")
+	if err := os.Remove(busy); err != nil {
+		t.Fatal(err)
+	}
+	check("update once it ended", update("0.9.2", "0.9.0"), "", "0.9.2", "0.9.2")
+	check("another version meanwhile", update("0.9.3", "0.9.0"), ErrNotManaged, "0.9.2", "0.9.2")
+}

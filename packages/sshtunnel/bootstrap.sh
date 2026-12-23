@@ -2,16 +2,17 @@
 #   PROGRESS <message>
 #   READY <version>
 #   ERROR <code> <detail>
-# Arguments: <version> <daemon-port> <source> <arg1> <arg2> <service> <restart>
+# Arguments: <version> <daemon-port> <source> <arg1> <arg2> <service> <restart> <rollback>
 #   source "stdin": arg1 is the byte size and arg2 the SHA-256 of the kaji binary that follows this script on stdin.
 #   source "url":   arg1 is the download URL and arg2 the checksum URL (may be empty).
 #   source "none":  the binary for <version> is already installed.
-#   service "1" runs the daemon as a launchd/systemd user service; restart "1" stops an older running daemon first.
+#   service "1" runs the daemon as a launchd/systemd user service; restart "1" stops the running daemon first unless that interrupts work, "force" stops it regardless.
+#   rollback is the version started again when the new one does not come up (may be empty).
 # Everything runs inside main, which bash parses in full before it reads the streamed binary.
 set -u
 
 main() {
-	version=$1 port=$2 source=$3 arg1=${4:-} arg2=${5:-} service=${6:-0} restart=${7:-0}
+	version=$1 port=$2 source=$3 arg1=${4:-} arg2=${5:-} service=${6:-0} restart=${7:-0} rollback=${8:-}
 	root="$HOME/.kaji"
 	dir="$root/server/$version"
 	bin="$dir/kaji"
@@ -64,19 +65,49 @@ main() {
 	ln -sfn "$bin" "$link" || fail install_failed "cannot link $link"
 	emit PROGRESS "Installed ~/.kaji/bin/kaji -> ~/.kaji/server/$version/kaji"
 
-	if [ "$restart" = "1" ]; then
+	# The host must not be left without a daemon when the connection drops between the stop and the start. Handlers that do nothing, unlike ignored signals, are not passed on to the daemon.
+	trap : HUP PIPE TERM
+	case "$restart" in
+	1)
+		emit PROGRESS "Stopping the previous daemon"
+		out=$("$link" daemon stop --when-idle --keep-terminals 2>&1) || case "$out" in
+		*"daemon is busy"*) fail sessions_block_update "$(summary "$out")" ;;
+		*) fail stop_failed "$(summary "$out")" ;;
+		esac
+		;;
+	force)
 		emit PROGRESS "Stopping the previous daemon"
 		"$link" daemon stop --keep-terminals >/dev/null 2>&1 || "$link" daemon stop >/dev/null 2>&1 || true
-	fi
+		;;
+	esac
 	if [ "$service" = "1" ]; then
 		emit PROGRESS "Installing the user service"
-		out=$("$link" daemon service install --listen "127.0.0.1:$port" 2>&1) || fail start_failed "$(echo "$out" | tail -n 3 | tr '\n' ' ')"
 	else
 		emit PROGRESS "Starting the daemon on 127.0.0.1:$port"
-		out=$("$link" daemon start --listen "127.0.0.1:$port" 2>&1) || fail start_failed "$(echo "$out" | tail -n 3 | tr '\n' ' ')"
+	fi
+	if ! out=$(start_daemon); then
+		reason=$(summary "$out")
+		old="$root/server/$rollback/kaji"
+		if [ -n "$rollback" ] && [ -x "$old" ]; then
+			emit PROGRESS "Starting kaji $rollback again"
+			"$link" daemon stop --keep-terminals >/dev/null 2>&1 || true
+			ln -sfn "$old" "$link"
+			start_daemon >/dev/null || reason="$reason; kaji $rollback did not start again either"
+		fi
+		fail start_failed "$reason"
 	fi
 	emit READY "$version"
 }
+
+start_daemon() {
+	if [ "$service" = "1" ]; then
+		"$link" daemon service install --listen "127.0.0.1:$port" 2>&1
+	else
+		"$link" daemon start --listen "127.0.0.1:$port" 2>&1
+	fi
+}
+
+summary() { echo "$1" | tail -n 3 | tr '\n' ' '; }
 
 emit() { printf '%s %s\n' "$1" "$2"; }
 

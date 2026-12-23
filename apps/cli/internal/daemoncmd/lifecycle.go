@@ -244,7 +244,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 
 func newDaemonStopCmd() *cobra.Command {
 	var timeoutSec, killTimeoutSec int
-	var force, keepTerminals bool
+	var force, keepTerminals, whenIdle bool
 	cmd := &cobra.Command{
 		Use:   "stop",
 		Short: "Stop the daemon (closing its terminals unless --keep-terminals)",
@@ -252,7 +252,17 @@ func newDaemonStopCmd() *cobra.Command {
 			if force && keepTerminals {
 				return errors.New("--force kills terminals; it cannot be combined with --keep-terminals")
 			}
+			if whenIdle && (force || cmdutil.FlagHost != "") {
+				return errors.New("--when-idle works on a local daemon and without --force")
+			}
 			timeout := time.Duration(timeoutSec) * time.Second
+			if whenIdle {
+				release, err := holdForStop()
+				if err != nil {
+					return err
+				}
+				defer release()
+			}
 			requestShutdown := func(ctx context.Context) error {
 				cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 				if err != nil {
@@ -306,8 +316,39 @@ func newDaemonStopCmd() *cobra.Command {
 	cmd.Flags().IntVar(&timeoutSec, "timeout", 15, "Graceful exit deadline in seconds")
 	cmd.Flags().BoolVar(&force, "force", false, "Kill the daemon process if it does not exit in time")
 	cmd.Flags().IntVar(&killTimeoutSec, "kill-timeout", 3, "Forced exit deadline in seconds")
+	cmd.Flags().BoolVar(&whenIdle, "when-idle", false, "Stop only when that interrupts no agent work; turns in worker processes go on and do not count")
 	cmd.Flags().BoolVar(&keepTerminals, "keep-terminals", false, "Leave terminals running; the next daemon for this home takes them back")
 	return cmd
+}
+
+// holdForStop makes the local daemon hold new work for a stop, or fails while it runs work the stop would cut short. release lets the daemon take work again if it is still there. A daemon that is not running needs no hold.
+func holdForStop() (release func(), err error) {
+	inst, ok, err := control.Find(cmdutil.FlagHome)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || !inst.Healthy {
+		return func() {}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+	if err != nil {
+		return nil, err
+	}
+	if err := devrelease.Settle(ctx, cl); err != nil {
+		cl.Close()
+		if errors.Is(err, devrelease.ErrBusy) {
+			return nil, fmt.Errorf("the daemon is %w", err)
+		}
+		return nil, err
+	}
+	return func() {
+		if cl.Connected() {
+			_ = devrelease.ReleaseGate(cl)
+		}
+		cl.Close()
+	}, nil
 }
 
 func newDaemonRestartCmd() *cobra.Command {

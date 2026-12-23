@@ -20,9 +20,9 @@ func Connect(ctx context.Context, inst control.Instance) (*client.Client, error)
 	if err := cl.Connect(ctx); err != nil {
 		return nil, err
 	}
-	if info := cl.ServerInfo(); info.Version != inst.Version || info.ProtocolVersion != protocol.ProtocolVersion || info.ServerID != inst.ServerID {
+	if info := cl.ServerInfo(); info.Version != inst.Version || info.ServerID != inst.ServerID {
 		cl.Close()
-		return nil, errors.New("daemon identity or wire version mismatch")
+		return nil, errors.New("daemon identity mismatch")
 	}
 	return cl, nil
 }
@@ -99,7 +99,7 @@ func (l Store) ProbeDaemon(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if info.Version != Version(m) || info.ProtocolVersion != protocol.ProtocolVersion || (info.BuildSHA256 != "" && info.BuildSHA256 != m.Server) {
+	if info.Version != Version(m) || (info.BuildSHA256 != "" && info.BuildSHA256 != m.Server) {
 		return errors.New("server probe failed")
 	}
 	return nil
@@ -154,9 +154,6 @@ func probeBinaryIn(ctx context.Context, parentDir, binary, expectedSHA string) (
 	}
 	defer cl.Close()
 	info = cl.ServerInfo()
-	if info.ProtocolVersion != protocol.ProtocolVersion {
-		return info, fmt.Errorf("daemon protocol version %d does not match %d", info.ProtocolVersion, protocol.ProtocolVersion)
-	}
 	if info.Version == "" {
 		return info, errors.New("daemon reported empty version")
 	}
