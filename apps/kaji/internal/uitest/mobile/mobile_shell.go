@@ -146,6 +146,8 @@ func MobileNewTask(t *testing.T) {
 	app.WaitFor("id:tabbar", 5*time.Second)
 	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:spaces-surface", 3*time.Second)
+	// The key works once the host has answered, and sending once its projects are here.
+	app.WaitUntil(20*time.Second, func() bool { return app.Enabled("id:compose-key") })
 	app.Press("id:compose-key")
 	app.WaitFor("id:home-dispatch", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-spaces")
@@ -156,8 +158,10 @@ func MobileNewTask(t *testing.T) {
 	app.WaitFor("id:compose-to-agent-demo", 5*time.Second)
 	app.Press("id:compose-to-agent-demo")
 	app.Type("id:home-dispatch-input", "Summarize the open work")
+	app.WaitUntil(20*time.Second, func() bool { return app.Enabled("id:home-dispatch-send") })
 	app.Press("id:home-dispatch-send")
-	app.WaitFor("id:mobile-workspace-header", 8*time.Second)
+	// The conversation opens with the host's answer, which takes over ten seconds on a loaded machine.
+	app.WaitFor("id:mobile-workspace-header", 30*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
 	fixture.ExpireToasts(app)
 	app.Back()

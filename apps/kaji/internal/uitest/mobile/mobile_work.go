@@ -212,6 +212,8 @@ func MobileWork(t *testing.T) {
 	}
 	fixture.PressMobileTab(ja, "tab-team")
 	ja.WaitFor(person, 6*time.Second)
+	// The bots come with an answer of their own, after the staff.
+	ja.WaitFor("id:bots-hub-row-watcher", 6*time.Second)
 	fits("team-search", "bots-add-open", "team-orders", "team-groups", "team-operations", "team-person-"+ken.ID)
 	ja.Screenshot("work/ja-team")
 	ja.Press("id:bots-hub-row-watcher")
