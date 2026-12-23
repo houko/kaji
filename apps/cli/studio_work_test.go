@@ -131,6 +131,9 @@ func TestStudioActionResult(t *testing.T) {
 }
 
 func TestUnknownSubcommandFails(t *testing.T) {
+	if err := runCLIError("127.0.0.1:1", "studio", "contrl"); err == nil || !strings.Contains(err.Error(), `did you mean "control"`) {
+		t.Fatalf("a typo gets no suggestion: %v", err)
+	}
 	for _, args := range [][]string{{"studio", "nosuch"}, {"ui", "windws"}, {"project", "nosuch"}} {
 		if err := runCLIError("127.0.0.1:1", args...); err == nil || !strings.Contains(err.Error(), "unknown command") {
 			t.Fatalf("kaji %v: %v", args, err)

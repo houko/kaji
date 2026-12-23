@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"strings"
 	"text/tabwriter"
 
@@ -56,7 +57,20 @@ func PrintOutput(v any, human func()) {
 	writeOutput(os.Stdout, v, human)
 }
 
+// PrintDone reports a finished action on one thing: its name and ID as data, or the sentence for people.
+func PrintDone(action, id, sentence string) {
+	res := map[string]any{"action": action}
+	if id != "" {
+		res["id"] = id
+	}
+	PrintOutput(res, func() { fmt.Println(sentence) })
+}
+
 func writeOutput(w io.Writer, v any, human func()) {
+	// The daemon answers an empty list with null, which would break a script that iterates the output.
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Slice && rv.IsNil() {
+		v = []any{}
+	}
 	switch OutputFormat() {
 	case FormatJSON:
 		b, _ := json.MarshalIndent(v, "", "  ")

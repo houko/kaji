@@ -1,0 +1,140 @@
+//go:build !js
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func TestUsageErrorIsLeftToMain(t *testing.T) {
+	for _, args := range [][]string{{"attach"}, {"ls", "--nosuch"}, {"nosuch"}} {
+		root := newRootCmd()
+		var out bytes.Buffer
+		root.SetOut(&out)
+		root.SetErr(&out)
+		root.SetArgs(args)
+		err := root.Execute()
+		if err == nil || strings.Contains(out.String(), err.Error()) {
+			t.Fatalf("kaji %v: %v is printed by cobra and again by main:\n%s", args, err, out.String())
+		}
+	}
+}
+
+func TestExtraArgumentsFail(t *testing.T) {
+	for _, args := range [][]string{{"ls", "x"}, {"daemon", "status", "x"}, {"skill", "update", "x"}, {"checkout", "diff", "x"}} {
+		if err := runCLIError("127.0.0.1:1", args...); err == nil || !strings.Contains(err.Error(), "unknown command") {
+			t.Fatalf("kaji %v: %v", args, err)
+		}
+	}
+}
+
+func TestCLIContract(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: filepath.Join(t.TempDir(), "home"), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	dir := t.TempDir()
+
+	for _, args := range [][]string{
+		{"bot", "access", "remove", "nosuch"},
+		{"bot", "connector", "remove", "nosuch"},
+		{"bot", "group", "delete", "nosuch"},
+		{"bot", "group", "messages", "nosuch"},
+		{"bot", "item", "delete", "nosuch"},
+		{"host", "rm", "nosuch"},
+		{"plugin", "remove", "nosuch"},
+		{"provider", "commands", "nosuch"},
+		{"schedule", "logs", "nosuch"},
+		{"script", "stop", "nosuch"},
+		{"workflow", "delete", "nosuch"},
+		{"workspace", "setup-status", "nosuch"},
+	} {
+		if err := runCLIError(d.Addr(), args...); err == nil || !strings.Contains(err.Error(), "nosuch") {
+			t.Errorf("kaji %v: got %v, want an error that names the ID", args, err)
+		}
+	}
+	if err := runCLIError(d.Addr(), "file", "version", "--cwd", dir, "../outside"); err == nil {
+		t.Error("file version succeeded outside the workspace")
+	}
+
+	for _, args := range [][]string{{"heartbeat", "ls"}, {"permit", "ls"}, {"workflow", "ls"}, {"script", "ls", "--cwd", dir}, {"studio", "ls"}} {
+		if out := strings.TrimSpace(runCLICapture(t, d.Addr(), args...)); out != "[]" {
+			t.Errorf("kaji %v: an empty list prints %s", args, out)
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte("scripts:\n  - id: web\n    name: web\n    command: sleep 30\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var st protocol.ScriptStatus
+	if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "script", "start", "web", "--cwd", dir)), &st); err != nil || !st.Running {
+		t.Fatalf("script start: %+v %v", st, err)
+	}
+	var host protocol.ConnectedHost
+	if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "host", "add", "ws://127.0.0.1:1/ws")), &host); err != nil {
+		t.Fatal(err)
+	}
+	repo, _ := newShipRepo(t)
+	testGit(t, repo, "remote", "remove", "origin")
+	testGit(t, repo, "switch", "-q", "-c", "work")
+	var run struct {
+		AgentID string `json:"agentId"`
+	}
+	if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "run", "--provider", "demo", "--cwd", dir, "hello")), &run); err != nil || run.AgentID == "" {
+		t.Fatalf("run: %+v %v", run, err)
+	}
+	for _, args := range [][]string{
+		{"script", "stop", "web"},
+		{"host", "rm", host.ID},
+		{"checkout", "merge-from-base", "--cwd", repo, "--base", "main"},
+		{"checkout", "rename-branch", "--cwd", repo, "renamed"},
+		{"stop", strings.TrimPrefix(run.AgentID, "ag-")[:6]},
+	} {
+		if out := runCLICapture(t, d.Addr(), args...); !json.Valid([]byte(out)) {
+			t.Errorf("kaji %v prints no JSON: %s", args, out)
+		}
+	}
+}
+
+func TestOpenReportsFailure(t *testing.T) {
+	// Without PATH the desktop app cannot be launched by accident.
+	t.Setenv("PATH", t.TempDir())
+	for _, dir := range []string{t.TempDir(), filepath.Join(t.TempDir(), "nosuch")} {
+		if err := runCLIError("127.0.0.1:1", "open", dir); err == nil {
+			t.Fatalf("kaji open %s succeeded without a daemon or an app", dir)
+		}
+	}
+}
+
+func TestAttachJSON(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: filepath.Join(t.TempDir(), "home"), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	var run struct {
+		AgentID string `json:"agentId"`
+	}
+	if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "hello")), &run); err != nil || run.AgentID == "" {
+		t.Fatalf("run: %+v %v", run, err)
+	}
+	// attach follows until the connection ends.
+	time.AfterFunc(2*time.Second, func() { d.Close() })
+	out, _ := runCLI(t, "--host", d.Addr(), "--json", "attach", run.AgentID)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	for _, line := range lines {
+		if !json.Valid([]byte(line)) {
+			t.Fatalf("attach --json printed %q", line)
+		}
+	}
+}

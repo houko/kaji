@@ -5,6 +5,7 @@ package projectcmd
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -30,20 +31,29 @@ func NewOpenCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if st, err := os.Stat(abs); err != nil {
+				return err
+			} else if !st.IsDir() {
+				return fmt.Errorf("%s is not a directory", abs)
+			}
 			// Try registering workspace on running daemon first.
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if cl, err := cmdutil.DialClient(ctx, client.EventHandlers{}); err == nil {
+			cl, regErr := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if regErr == nil {
 				defer cl.Close()
-				_, _ = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: abs})
+				_, regErr = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: abs})
 			}
 			if runtime.GOOS == "darwin" {
-				if err := exec.Command("open", "-a", "Kaji", abs).Start(); err == nil {
-					fmt.Printf("Opened %s in Kaji\n", abs)
+				if err := exec.Command("open", "-a", "Kaji", abs).Run(); err == nil {
+					cmdutil.PrintDone("opened", abs, "Opened "+abs+" in Kaji")
 					return nil
 				}
 			}
-			fmt.Printf("Workspace ready: %s\n", abs)
+			if regErr != nil {
+				return regErr
+			}
+			cmdutil.PrintDone("registered", abs, "Workspace ready: "+abs)
 			return nil
 		},
 	}

@@ -169,7 +169,7 @@ func NewHeartbeatCmd() *cobra.Command {
 				if err := cl.DeleteSchedule(ctx, args[0]); err != nil {
 					return err
 				}
-				fmt.Printf("Deleted heartbeat %s\n", args[0])
+				cmdutil.PrintDone("deleted", args[0], "Deleted heartbeat "+args[0])
 				return nil
 			})
 		},

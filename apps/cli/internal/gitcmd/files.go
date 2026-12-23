@@ -4,6 +4,7 @@ package gitcmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -147,6 +148,9 @@ func NewFileCmd() *cobra.Command {
 				v, err := cl.FileVersion(ctx, root(), args[0])
 				if err != nil {
 					return err
+				}
+				if v.Status == protocol.FileVersionError {
+					return errors.New(v.Error)
 				}
 				cmdutil.PrintOutput(v, func() { printFileVersion(v) })
 				return nil

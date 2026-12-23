@@ -117,7 +117,7 @@ func newSpeechModelsCmd() *cobra.Command {
 					return err
 				}
 				if !wait {
-					fmt.Printf("Downloading %s\n", args[0])
+					cmdutil.PrintDone("downloading", args[0], "Downloading "+args[0])
 					return nil
 				}
 				ticker := time.NewTicker(time.Second)
@@ -133,7 +133,7 @@ func newSpeechModelsCmd() *cobra.Command {
 						}
 						switch m.Status {
 						case "installed":
-							fmt.Printf("Installed %s\n", m.ID)
+							cmdutil.PrintDone("installed", m.ID, "Installed "+m.ID)
 							return nil
 						case "failed":
 							return fmt.Errorf("download %s failed: %s", m.ID, m.Error)
@@ -159,7 +159,7 @@ func newSpeechModelsCmd() *cobra.Command {
 				if err := cl.DeleteLocalSpeechModel(ctx, args[0]); err != nil {
 					return err
 				}
-				fmt.Printf("Deleted %s\n", args[0])
+				cmdutil.PrintDone("deleted", args[0], "Deleted "+args[0])
 				return nil
 			})
 		},

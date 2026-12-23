@@ -4,7 +4,6 @@ package agentcmd
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -25,10 +24,14 @@ func NewStopCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			if err := cl.AbortAgent(ctx, args[0]); err != nil {
+			ag, err := cmdutil.ResolveAgent(ctx, cl, args[0])
+			if err != nil {
 				return err
 			}
-			fmt.Printf("Stopped %s\n", args[0])
+			if err := cl.AbortAgent(ctx, ag.ID); err != nil {
+				return err
+			}
+			cmdutil.PrintDone("stopped", ag.ID, "Stopped "+ag.ID)
 			return nil
 		},
 	}
