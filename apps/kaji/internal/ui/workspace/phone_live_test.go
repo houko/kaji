@@ -409,3 +409,26 @@ func TestPhoneRecoveredMessageWaitsForAnEmptyComposer(t *testing.T) {
 		t.Fatalf("the composer holds %q", got)
 	}
 }
+
+// TestPhoneDetachKeepsToItsAgent follows a notification to another sub-agent while the app asks whether to detach the first.
+func TestPhoneDetachKeepsToItsAgent(t *testing.T) {
+	s, host := startLive(t, loginTurn(), threadPage)
+	s.state.Agents.Update(func(all []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+		child, other := all[0], all[0]
+		child.ParentAgentID = "lead"
+		other.ID, other.ParentAgentID = "b", "lead"
+		return []protocol.AgentSnapshot{child, other}
+	})
+	s.Settle()
+	s.Press("id:subagent-parent-detach")
+	s.WaitFor("id:subagent-parent-detach-confirm", 3*time.Second)
+	s.state.SelectedAgentID.Set("b")
+	s.Settle()
+	s.Press("id:subagent-parent-detach-confirm")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgAgentDetachReq) == 1 })
+	var req protocol.DetachAgentRequest
+	host.last(t, protocol.MsgAgentDetachReq, &req)
+	if req.AgentID != "a" {
+		t.Fatalf("detached %q, want the agent the question was about", req.AgentID)
+	}
+}
