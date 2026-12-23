@@ -162,12 +162,7 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		ui.Icon(lucide.ChevronLeft, 27, colors.Text),
 		core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
 			return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.WaitingFill), Children: []core.Node{
-				core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: func() core.Style {
-					if cx.Dark() {
-						return core.Style{Color: core.RGB(0x1A0C04)}
-					}
-					return core.Style{Color: core.RGB(0xFFFFFF)}
-				}},
+				core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: ui.Colored(func() core.Color { return core.RGB(0x1A0C04) })},
 			}}
 		}},
 	}}
