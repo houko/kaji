@@ -35,7 +35,7 @@ func NewVersionCmd() *cobra.Command {
 				return err
 			}
 			b := cliBuild()
-			v := map[string]any{"version": b.Version, "channel": b.Channel, "commit": b.Commit, "os": runtime.GOOS, "arch": runtime.GOARCH, "protocol": protocol.ProtocolVersion, "sha256": sum}
+			v := map[string]any{"version": b.Version, "channel": b.Channel, "commit": b.Commit, "os": runtime.GOOS, "arch": runtime.GOARCH, "protocol": protocol.ProtocolVersion, "minProtocol": protocol.MinProtocolVersion, "sha256": sum}
 			cmdutil.PrintOutput(v, func() { fmt.Printf("kaji %s %s/%s\n", b, runtime.GOOS, runtime.GOARCH) })
 			return nil
 		},
@@ -118,6 +118,6 @@ func newHostInstallCmd() *cobra.Command {
 	}
 	tf.register(cmd)
 	cmd.Flags().BoolVar(&asService, "service", false, "Run the remote daemon as a launchd/systemd user service")
-	cmd.Flags().BoolVar(&force, "force", false, "Upgrade even while the remote daemon runs agents or terminals")
+	cmd.Flags().BoolVar(&force, "force", false, "Upgrade even when that interrupts work the remote daemon runs")
 	return cmd
 }

@@ -3920,9 +3920,21 @@ hostSetupErrAuth:
 hostSetupErrUnreachable:
   message: "无法连接主机"
 hostSetupErrBusy:
-  message: "主机上有正在运行的代理或终端，未更新其守护进程"
+  message: "主机上有更新会打断的工作，未更新其守护进程"
 hostSetupErrFailed:
   message: "设置 Kaji 失败"
+hostUpgradeRunning:
+  message: "正在将 {host} 上的 Kaji 更新到 {version}"
+hostUpgradeKeepsWork:
+  message: "代理和终端会继续运行"
+hostUpgradeDone:
+  message: "{host} 上的 Kaji 已更新到 {version}"
+hostUpgradeFailed:
+  message: "未能将 {host} 上的 Kaji 更新到 {version}"
+connDaemonOutdated:
+  message: "“{host}”上的 Kaji 版本过旧，此应用无法连接。请在该主机上更新。"
+connAppOutdated:
+  message: "“{host}”上的 Kaji 比此应用支持的版本新。请更新此应用。"
 editorRemoteUnsupported:
   message: "此编辑器无法通过 SSH 打开文件夹"
 editorRemoteNoSSH:

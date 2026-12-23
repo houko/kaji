@@ -281,16 +281,16 @@ func TestActiveCLISelectionPrecedence(t *testing.T) {
 	if got := ActiveCLI(home); got != current {
 		t.Fatalf("ActiveCLI(home) = %q, want %q", got, current)
 	}
-	if got := selectedCLI(home, "1.1.0", previous); got != current {
+	if got, _ := selectedCLI(home, "1.1.0", previous); got != current {
 		t.Fatal("overrode an explicit selection")
 	}
 	if _, err := devrelease.SelectDaemon(home, devrelease.DaemonTarget{Binary: current, Repo: backendrelease.Repository, SHA256: sum, Version: "1.0.0", Protocol: protocol.ProtocolVersion}); err != nil {
 		t.Fatal(err)
 	}
-	if got := selectedCLI(home, "0.9.0", previous); got != current {
+	if got, _ := selectedCLI(home, "0.9.0", previous); got != current {
 		t.Fatal("lost a newer downloaded backend")
 	}
-	if got := selectedCLI(home, "1.0.0", previous); got != previous {
+	if got, _ := selectedCLI(home, "1.0.0", previous); got != previous {
 		t.Fatal("download still shadows the updated bundle")
 	}
 

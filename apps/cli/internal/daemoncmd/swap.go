@@ -21,12 +21,12 @@ import (
 
 // SwapOptions configures a zero-UI-restart backend daemon swap.
 type SwapOptions struct {
-	Home       string
-	Binary     string
-	Target     devrelease.DaemonTarget
-	SkipProbe  bool
-	Force      bool
-	Timeout    time.Duration
+	Home      string
+	Binary    string
+	Target    devrelease.DaemonTarget
+	SkipProbe bool
+	Force     bool
+	Timeout   time.Duration
 }
 
 // SwapResult summarizes the outcome of SwapDaemon.
@@ -150,13 +150,14 @@ func UpgradeDaemonFromRepo(ctx context.Context, home, repoDir, ref string, force
 		Force:     force,
 		Timeout:   timeout,
 		Target: devrelease.DaemonTarget{
-			ID:       id,
-			Binary:   bin,
-			SHA256:   m.Server,
-			Revision: m.Revision,
-			Version:  devrelease.Version(m),
-			Repo:     repo,
-			Protocol: m.Protocol,
+			ID:          id,
+			Binary:      bin,
+			SHA256:      m.Server,
+			Revision:    m.Revision,
+			Version:     devrelease.Version(m),
+			Repo:        repo,
+			Protocol:    m.Protocol,
+			MinProtocol: m.MinProtocol,
 		},
 	})
 }
@@ -184,7 +185,7 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 	target.Binary = bin
 	target.SHA256 = sum
 	if target.Protocol == 0 {
-		target.Protocol = protocol.ProtocolVersion
+		target.Protocol, target.MinProtocol = protocol.ProtocolVersion, protocol.MinProtocolVersion
 	}
 
 	if !opts.SkipProbe {
@@ -195,7 +196,7 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 		if target.Version == "" {
 			target.Version = probed.Version
 		}
-		target.Protocol = probed.ProtocolVersion
+		target.Protocol, target.MinProtocol = probed.ProtocolVersion, probed.MinProtocolVersion
 	}
 
 	timeout := opts.Timeout

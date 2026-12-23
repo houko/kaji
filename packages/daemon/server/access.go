@@ -459,7 +459,12 @@ func connMetaFor(remoteAddr string) connMeta {
 
 // helloRejection builds the status frame sent before closing a rejected hello.
 func helloRejection(err error) []byte {
-	payload, _ := json.Marshal(map[string]string{"status": "hello.rejected", "error": err.Error()})
+	rejected := protocol.HelloRejectedPayload{Status: "hello.rejected", Error: err.Error()}
+	var mismatch *protocol.ProtocolMismatchError
+	if errors.As(err, &mismatch) {
+		rejected.Code, rejected.Protocols, rejected.Version = protocol.HelloProtocolMismatch, &mismatch.Daemon, Version
+	}
+	payload, _ := json.Marshal(rejected)
 	env, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: payload})
 	return env
 }

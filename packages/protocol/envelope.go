@@ -2,9 +2,6 @@ package protocol
 
 import "encoding/json"
 
-// ProtocolVersion is the current WebSocket wire protocol version.
-const ProtocolVersion = 1
-
 // ClientType identifies the surface connecting to the daemon.
 type ClientType string
 
@@ -30,17 +27,19 @@ const (
 
 // Envelope is the top-level JSON WebSocket frame exchanged between clients and daemon.
 type Envelope struct {
-	Type            EnvelopeType        `json:"type"`
-	ClientID        string              `json:"clientId,omitempty"`
-	ClientType      ClientType          `json:"clientType,omitempty"`
-	ProtocolVersion int                 `json:"protocolVersion,omitempty"`
-	AppVersion      string              `json:"appVersion,omitempty"`
-	Capabilities    *ClientCapabilities `json:"capabilities,omitempty"`
-	AuthToken       string              `json:"authToken,omitempty"`
-	Timestamp       int64               `json:"timestamp,omitempty"`
-	Payload         json.RawMessage     `json:"payload,omitempty"`
-	Recording       bool                `json:"recording,omitempty"`
-	ClientInfo      *HelloClientInfo    `json:"clientInfo,omitempty"`
+	Type       EnvelopeType `json:"type"`
+	ClientID   string       `json:"clientId,omitempty"`
+	ClientType ClientType   `json:"clientType,omitempty"`
+	// ProtocolVersion and MinProtocolVersion are the newest and the oldest wire protocol version a hello's client speaks (see AnnouncedProtocols).
+	ProtocolVersion    int                 `json:"protocolVersion,omitempty"`
+	MinProtocolVersion int                 `json:"minProtocolVersion,omitempty"`
+	AppVersion         string              `json:"appVersion,omitempty"`
+	Capabilities       *ClientCapabilities `json:"capabilities,omitempty"`
+	AuthToken          string              `json:"authToken,omitempty"`
+	Timestamp          int64               `json:"timestamp,omitempty"`
+	Payload            json.RawMessage     `json:"payload,omitempty"`
+	Recording          bool                `json:"recording,omitempty"`
+	ClientInfo         *HelloClientInfo    `json:"clientInfo,omitempty"`
 }
 
 // ClientCapabilities advertises optional features supported by a connected socket.
@@ -92,6 +91,11 @@ type ServerFeatures struct {
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 }
 
+// Protocols is the range of wire protocol versions the daemon speaks.
+func (p ServerInfoPayload) Protocols() ProtocolRange {
+	return AnnouncedProtocols(p.MinProtocolVersion, p.ProtocolVersion)
+}
+
 // ServerInfoPayload is sent immediately after accepting a hello handshake.
 type ServerInfoPayload struct {
 	BuildSHA256 string `json:"buildSHA256,omitempty"`
@@ -99,8 +103,11 @@ type ServerInfoPayload struct {
 	ServerID    string `json:"serverId"`
 	Hostname    string `json:"hostname"`
 	Version     string `json:"version"`
-	// ProtocolVersion is the daemon's wire protocol version; 0 from daemons that predate it, which speak version 1.
-	ProtocolVersion int            `json:"protocolVersion,omitempty"`
+	// ProtocolVersion and MinProtocolVersion are the newest and the oldest wire protocol version the daemon speaks (see AnnouncedProtocols).
+	ProtocolVersion    int `json:"protocolVersion,omitempty"`
+	MinProtocolVersion int `json:"minProtocolVersion,omitempty"`
+	// SessionProtocol is the version this connection uses, the newest both sides speak. The client fills it in for daemons that do not send it.
+	SessionProtocol int            `json:"sessionProtocol,omitempty"`
 	OS              string         `json:"os,omitempty"`
 	Arch            string         `json:"arch,omitempty"`
 	HomeDir         string         `json:"homeDir,omitempty"`

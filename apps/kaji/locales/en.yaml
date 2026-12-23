@@ -3956,9 +3956,21 @@ hostSetupErrAuth:
 hostSetupErrUnreachable:
   message: "The host is unreachable"
 hostSetupErrBusy:
-  message: "Agents or terminals are running on the host, so its daemon was not updated"
+  message: "The host runs work that an update would interrupt, so its daemon was not updated"
 hostSetupErrFailed:
   message: "Setting up Kaji failed"
+hostUpgradeRunning:
+  message: "Updating Kaji on {host} to {version}"
+hostUpgradeKeepsWork:
+  message: "Its agents and terminals keep running"
+hostUpgradeDone:
+  message: "Kaji on {host} is now {version}"
+hostUpgradeFailed:
+  message: "Kaji on {host} was not updated to {version}"
+connDaemonOutdated:
+  message: "Kaji on “{host}” is too old for this app. Update it on that host."
+connAppOutdated:
+  message: "Kaji on “{host}” is newer than this app supports. Update this app."
 editorRemoteUnsupported:
   message: "This editor cannot open folders over SSH"
 editorRemoteNoSSH:
