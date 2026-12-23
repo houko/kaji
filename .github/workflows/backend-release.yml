@@ -188,7 +188,8 @@ jobs:
   # See retry-unassigned.yml, which starts the release again only when GitHub had no runner for it.
   retry:
     needs: [verify, publish]
-    if: always() && (contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure'))
+    # The result of a job no runner took is neither cancelled nor failure here, although the API reports it as cancelled.
+    if: always() && github.repository == 'yldm-ai/kaji' && needs.publish.result != 'success'
     permissions:
       actions: write
     runs-on: ubuntu-latest
@@ -196,4 +197,7 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run retry-unassigned.yml --repo "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID"
+          RESULT: ${{ needs.publish.result }}
+        run: |
+          echo "publish ended as '$RESULT'."
+          gh workflow run retry-unassigned.yml --repo "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID"
