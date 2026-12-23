@@ -10,30 +10,28 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
-// bundleChannel tells whether an app bundle is a published release or a development build by asking its own kaji-cli. Builds that predate the channel are told apart by their signature: releases are signed with a Developer ID.
-func bundleChannel(bundle string) string {
+// bundleCLI is the kaji-cli in an app bundle.
+func bundleCLI(bundle string) string {
+	return filepath.Join(bundle, "Contents", "MacOS", "kaji-cli")
+}
+
+// bundleBuild reads the build of an app bundle from its own kaji-cli. Builds that predate the channel are told apart by their signature: releases are signed with a Developer ID.
+func bundleBuild(bundle string) daemoncmd.Build {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, filepath.Join(bundle, "Contents", "MacOS", "kaji-cli"), "version", "--json").Output()
-	if err == nil {
-		if channel := versionChannel(out); channel != "" {
-			return channel
-		}
+	out, err := exec.CommandContext(ctx, bundleCLI(bundle), "version", "--json").Output()
+	var b daemoncmd.Build
+	if err == nil && json.Unmarshal(out, &b) == nil && b.Channel != "" {
+		return b
 	}
 	// codesign prints the details on stderr and fails for an unsigned bundle, which is a development build.
 	details, _ := exec.CommandContext(ctx, "/usr/bin/codesign", "-dvv", bundle).CombinedOutput()
-	return signatureChannel(string(details))
-}
-
-func versionChannel(out []byte) string {
-	var v struct{ Channel string }
-	if json.Unmarshal(out, &v) != nil {
-		return ""
-	}
-	return v.Channel
+	b.Channel = signatureChannel(string(details))
+	return b
 }
 
 func signatureChannel(details string) string {

@@ -415,8 +415,19 @@ func StudioFloors(t *testing.T) {
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-map", 6*time.Second)
 	waitStudioReady(app)
+	// People in the scene are buttons, until the live board covers the office.
+	const receptionist = "id:studio-person-lobby-0"
+	app.WaitFor(receptionist, 4*time.Second)
+	app.AccessibilityAction(receptionist, core.ActionActivate)
+	app.WaitFor("id:studio-dialog", 4*time.Second)
+	app.Press("id:studio-close")
+	app.WaitFor(receptionist, 4*time.Second)
 	app.Press("id:studio-live")
 	app.WaitFor("id:studio-live-data", 4*time.Second)
+	app.WaitFor("id:studio-live-floor-2", 4*time.Second)
+	if app.Exists(receptionist) {
+		t.Fatal("the office behind the live board is still named")
+	}
 	if app.Exists("id:campus-leave-studio") {
 		t.Fatal("campus navigation overlaps the live board")
 	}

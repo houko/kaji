@@ -21,8 +21,14 @@ import (
 
 const download = "https://github.com/" + Repository + "/releases/download/"
 
-func CanUpdate(t devrelease.DaemonTarget) bool {
-	return t.ID == "" && (t.Binary == "" || t.Repo == Repository)
+// CanUpdate reports whether a released backend may replace selection t in an app of version app. A local selection stays unless the app's own CLI already runs instead of it.
+func CanUpdate(t devrelease.DaemonTarget, app string) bool {
+	return t.ID == "" && (t.Binary == "" || t.Repo == Repository) || Superseded(t, app)
+}
+
+// Superseded reports whether the CLI bundled with an app of version app runs instead of selection t: the selection is older, or it is a download that only bridged the gap until the desktop installer caught up. A local build of the same or a newer version stays selected, and so does one whose version has no order.
+func Superseded(t devrelease.DaemonTarget, app string) bool {
+	return older(t.Version, app) || t.Repo == Repository && t.Version == app
 }
 
 var releaseHTTP = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {

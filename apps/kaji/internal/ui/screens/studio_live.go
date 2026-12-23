@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"fmt"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"math"
@@ -170,8 +171,17 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 	}
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0)}
 	selectedFloor := core.NewSignal(cx, -1)
-	var hits []wallHit
 	mode := core.NewSignal(cx, 0)
+	var hits []wallHit
+	press := func(hit wallHit) {
+		if hit.id != "" {
+			open(hit.id, mode.Get())
+		} else if selectedFloor.Get() == hit.level {
+			selectedFloor.Set(-1)
+		} else {
+			selectedFloor.Set(hit.level)
+		}
+	}
 	page := core.NewSignal(cx, 0)
 	animation := animateTower(cx, mode, selectedFloor, func() int { return data.GetUntracked().level }, func() bool { return ready() && connection() == "connected" })
 	taskRows := core.NewMemoFunc(cx, func() []wallRow {
@@ -303,19 +313,18 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 		}, OnPress: func(e core.PressEvent) {
 			for _, hit := range hits {
 				if y := float32(e.Position.Y); y >= hit.y && y < hit.end {
-					if hit.id != "" {
-						open(hit.id, mode.Get())
-						return
-					}
-					x := float32(e.Position.X)
-					if x < hit.left || x > hit.right {
+					// A task opens from anywhere on its line, a floor only from its own column.
+					if x := float32(e.Position.X); hit.id == "" && (x < hit.left || x > hit.right) {
 						continue
 					}
-					if selectedFloor.Get() == hit.level {
-						selectedFloor.Set(-1)
-					} else {
-						selectedFloor.Set(hit.level)
-					}
+					press(hit)
+					return
+				}
+			}
+		}, OnAccessibilityAction: func(e core.CanvasActionEvent) {
+			for _, hit := range hits {
+				if hit.node == e.NodeID {
+					press(hit)
 					return
 				}
 			}
@@ -327,6 +336,15 @@ type wallHit struct {
 	y, end, left, right float32
 	level               int
 	id                  string
+	node                string // The accessible element's ID.
+}
+
+// name gives a drawn row an accessible element at its place on the canvas. A row that opens nothing reads as text.
+func (hit *wallHit) name(d *core.Drawing, node, label, detail string, role core.Role, selected bool) {
+	hit.node = node
+	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	d.Node(core.CanvasNode{ID: node, Role: role, Label: flat(label), ValueText: flat(detail), Selected: selected,
+		Bounds: core.Bounds{Origin: core.Point{X: core.Points(hit.left), Y: core.Points(hit.y)}, Size: core.Size{Width: core.Points(hit.right - hit.left), Height: core.Points(hit.end - hit.y)}}})
 }
 
 func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, roomName func(string, int) string, now time.Time, overview bool, rates [30]int, selected int, m towerMotion) []wallHit {
@@ -462,6 +480,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 			}
 		}
 		text(fmt.Sprint(n), margin+side-45, y, 15, 44, tint)
+		hits[len(hits)-1].name(d, fmt.Sprintf("studio-live-floor-%d", i+1), studioFloorLabel(cx, s.kind, i), fmt.Sprint(n), core.RoleButton, i == selected)
 	}
 	center := w / 2
 	space := w - 2*(side+margin)
@@ -619,7 +638,9 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		}
 		text(stamp, w-margin-82, y+19, 12, 51, muted)
 		text("›", w-margin-28, y+19, 18, 18, colors[4])
-		hits = append(hits, wallHit{y: y * k, end: (y + 37) * k, id: it.ID})
+		hit := wallHit{y: y * k, end: (y + 37) * k, left: (margin + 16) * k, right: (w - margin - 16) * k, id: it.ID}
+		hit.name(d, "studio-live-task-"+it.ID, title+" · "+state, roomName(it.Studio.Room, s.levels[index]), core.RoleButton, false)
+		hits = append(hits, hit)
 		y += 37
 	}
 	return hits
@@ -629,6 +650,7 @@ type wallRow struct {
 	network                          [4]string
 	running                          bool
 	id, title, detail, second, value string
+	state                            string // The assignment's phase in the accessible name, where value holds something else.
 	blocked                          bool
 	progress                         float32
 }
@@ -688,7 +710,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 			continue
 		}
 		title := project(m.ProjectID) + "  /  " + it.Title
-		row := wallRow{id: it.ID, title: title, blocked: m.Phase == "stopped" || m.Evidence != nil && m.Evidence.Failure != ""}
+		row := wallRow{id: it.ID, title: title, state: studioPhase(cx, it), blocked: m.Phase == "stopped" || m.Evidence != nil && m.Evidence.Failure != ""}
 		type counts struct{ total, done, running, blocked, queued int }
 		groups := map[string]*counts{}
 		var names []string
@@ -809,6 +831,36 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 	return rows
 }
 
+// taskState names a planned task's status, which the board draws as it is stored.
+func taskState(cx *core.Scope, status string) string {
+	switch status {
+	case "running":
+		return locales.StudioWorking(cx)
+	case "blocked":
+		return locales.StudioBlockedTask(cx)
+	case "ready":
+		return locales.StudioReadyTask(cx)
+	case "integrated":
+		return locales.StudioIntegratedTask(cx)
+	}
+	return locales.StudioQueuedTask(cx)
+}
+
+// nameRow names row i of a list, with its state or, for a row about no assignment, its value.
+func (hit *wallHit) nameRow(d *core.Drawing, i int, row wallRow, detail string) {
+	role := core.RoleButton
+	if row.id == "" {
+		role = core.RoleText
+	}
+	state := row.state
+	if state == "" {
+		state = row.value
+	} else {
+		detail = row.value + " " + detail
+	}
+	hit.name(d, fmt.Sprintf("studio-live-row-%d", i+1), row.title+" · "+state, detail, role, false)
+}
+
 func drawWallRows(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRow, page int) []wallHit {
 	w, h := float32(size.Width), float32(size.Height)
 	if w < 160 || h < 120 {
@@ -844,8 +896,10 @@ func drawWallRows(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRo
 		if row.progress > 0 {
 			d.SetFillColor(core.RGB(tint)).FillRect(w-120, y+height*.72, row.progress*90, 3)
 		}
+		hit := wallHit{y: y, end: y + height, left: 14, right: w - 14, id: row.id}
+		hit.nameRow(d, start+i, row, row.detail+" "+row.second)
 		if row.id != "" {
-			hits = append(hits, wallHit{y: y, end: y + height, id: row.id})
+			hits = append(hits, hit)
 		}
 	}
 	return hits
@@ -943,7 +997,7 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 			if t.Reviewer > 0 && t.Reviewer <= len(m.Hires) {
 				peer = "↔  " + m.Hires[t.Reviewer-1].Name
 			}
-			rows = append(rows, wallRow{id: it.ID, title: t.Title, network: [4]string{depends, parent, fmt.Sprintf("#%d   %s", j+1, who), t.Status}, second: peer, running: t.Status == "running", blocked: t.Status == "blocked"})
+			rows = append(rows, wallRow{id: it.ID, title: t.Title, network: [4]string{depends, parent, fmt.Sprintf("#%d   %s", j+1, who), t.Status}, state: taskState(cx, t.Status), second: peer, running: t.Status == "running", blocked: t.Status == "blocked"})
 		}
 	}
 	return rows
@@ -998,7 +1052,10 @@ func drawNetwork(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRow
 				text("›", start+14, mid+5, 10, 16, accent)
 			}
 		}
-		hits = append(hits, wallHit{y: y, end: y + height, id: r.id})
+		hit := wallHit{y: y, end: y + height, left: 16, right: 16 + 4*cell - 24, id: r.id}
+		r.state = cmp.Or(r.state, r.network[3])
+		hit.nameRow(d, first+i, r, r.network[1]+" · "+r.network[2])
+		hits = append(hits, hit)
 	}
 	return hits
 }

@@ -216,6 +216,9 @@ const staffLimit = 12 * 4
 // staffHalfRate is the distance from the camera past which a staff member is reposed only every other frame, half of them on each, so the CPU skins about half the distant staff per frame: the engine skips skinning a figure whose joints did not move (game scenemodel renderer_skin.go poseSkinnedMesh). From that far a pose a frame old does not show; the widest zoom puts every staff member past it. This works around the engine skinning every visible figure before culling, on one goroutine: https://github.com/nsgo-dev/nsgo-game/issues/4028
 const staffHalfRate = 15
 
+// staffStride is how far a distant staff member may be from where they were last drawn before a skipped pose shows. At restRate every other frame is 15 a second, which is enough for someone at a desk but makes a walk jump.
+const staffStride = .01
+
 // staffBound is the radius of a sphere about a staff member's waist that holds the whole figure and its blob shadow in any pose, cape and raised arms included.
 const staffBound = 1.3
 
@@ -1436,7 +1439,8 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 				delete(c.posed, node)
 				continue
 			}
-			if last, ok := c.posed[node]; ok && last == slots[i] && cam != nil && (c.tick+k*staffPerModel+n)%2 == 1 && st.pos.Sub(cam.Pos).Len() > staffHalfRate {
+			if last, ok := c.posed[node]; ok && last == slots[i] && cam != nil && (c.tick+k*staffPerModel+n)%2 == 1 && st.pos.Sub(cam.Pos).Len() > staffHalfRate &&
+				(dt < 1.5/liveRate || st.pos.Sub(node.Local.Pos).Len() < staffStride) {
 				continue
 			}
 			c.posed[node] = slots[i]

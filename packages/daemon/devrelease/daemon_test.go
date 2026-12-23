@@ -5,6 +5,7 @@ package devrelease
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -126,6 +127,62 @@ func TestDaemonSelectionAndVerify(t *testing.T) {
 	}
 }
 
+// The version of a packed daemon must match the one make gives a local build of the same commit.
+func TestLocalVersionMatchesMake(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil || runtime.GOOS == "windows" {
+		t.Skip("needs bash")
+	}
+	script, err := filepath.Abs("../../../.github/scripts/dev-version.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		if _, err := runIn(t.Context(), repo, nil, "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(version string) {
+		t.Helper()
+		dir := filepath.Join(repo, "apps", "kaji")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "nsgo.yaml"), []byte("name: Kaji\nversion: "+version+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		git("add", ".")
+		git("commit", "--allow-empty", "-m", "change")
+	}
+	check := func(want string) {
+		t.Helper()
+		made, err := runIn(t.Context(), repo, nil, bash, script, "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := localVersion(t.Context(), repo, "HEAD"); got != want || made != want {
+			t.Errorf("packed %q, make %q, want %q", got, made, want)
+		}
+		for _, component := range []string{ComponentFull, ComponentServer} {
+			if got := Version(newManifest(t.Context(), repo, "HEAD", component)); got != want {
+				t.Errorf("%s package has version %q, want %q", component, got, want)
+			}
+		}
+	}
+	git("init")
+	commit("0.1.0.1")
+	check("0.1.0.1-dev.1")
+	git("tag", "v0.1.0.9")
+	check("0.1.0.10-dev.0")
+	commit("0.1.0.1")
+	git("tag", "v0.1.0.10-beta")
+	check("0.1.0.10-dev.1")
+	commit("0.2.0.0")
+	check("0.2.0.0-dev.2")
+}
+
 func TestPackAndProbeDaemon(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -149,6 +206,9 @@ func TestPackAndProbeDaemon(t *testing.T) {
 	}
 	if m.Component != ComponentServer || m.App != "" || m.Server == "" || m.Revision != rev || m.Protocol != protocol.ProtocolVersion || m.StudioRevision != protocol.StudioProtocolRevision {
 		t.Fatalf("unexpected PackDaemon manifest: %+v", m)
+	}
+	if want := localVersion(ctx, repo, rev); want == "" || Version(m) != want {
+		t.Fatalf("packed version %q, want %q", Version(m), want)
 	}
 	if _, err := os.Stat(Binary(st.Release(id), "kaji")); !os.IsNotExist(err) {
 		t.Fatalf("PackDaemon should not build desktop kaji binary, stat err = %v", err)

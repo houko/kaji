@@ -92,6 +92,10 @@ func makeSwapTestBinaries(t *testing.T) (v1, v2, broken string) {
 		if _, err := io.Copy(dst, src); err != nil {
 			t.Fatal(err)
 		}
+		// Distinct bytes give every version its own build hash.
+		if _, err := dst.WriteString(name); err != nil {
+			t.Fatal(err)
+		}
 		if err := dst.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -157,6 +161,43 @@ func TestSwapDaemonHotSwapAndRollback(t *testing.T) {
 	}
 	if active := devrelease.ActiveDaemonBinary(home); active != v2 {
 		t.Fatalf("selected.json not reverted on rollback: got %q, want %q", active, v2)
+	}
+	if got := pinnedBinary(home, afterRB); got != v2 {
+		t.Fatalf("pinned binary %q, want %q", got, v2)
+	}
+	if b, ok := HomeBuild(ctx, home); !ok || b.Version != "0.2.0" {
+		t.Fatalf("home build = %+v, %v", b, ok)
+	}
+
+	// The CLI of the desktop app replaces a pinned one without being pinned, and a failed start brings the pin back.
+	if res, err := SwapDaemon(ctx, SwapOptions{Home: home, Binary: broken, Bundled: true, SkipProbe: true, Timeout: 20 * time.Second}); err == nil || !res.RolledBack {
+		t.Fatalf("broken bundled CLI: %+v, %v", res, err)
+	}
+	if active := devrelease.ActiveDaemonBinary(home); active != v2 {
+		t.Fatalf("pin after a failed return to the bundled CLI: %q, want %q", active, v2)
+	}
+	bundled, err := SwapDaemon(ctx, SwapOptions{Home: home, Binary: v1, Bundled: true, Timeout: 20 * time.Second})
+	if err != nil || bundled.Action != "swapped" || bundled.Version != "0.1.0" || bundled.Listen != start1.Instance.ListenAddr {
+		t.Fatalf("bundled swap: %+v, %v", bundled, err)
+	}
+	if sel, err := devrelease.LoadDaemonSelection(home); err != nil || sel != (devrelease.DaemonSelection{}) {
+		t.Fatalf("selection after a bundled swap: %+v, %v", sel, err)
+	}
+
+	// A pin on the bundled CLI itself is cleared without a restart.
+	sum, err := devrelease.Digest(v1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devrelease.SelectDaemon(home, devrelease.DaemonTarget{Binary: v1, SHA256: sum, Version: "0.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	same, err := SwapDaemon(ctx, SwapOptions{Home: home, Binary: v1, Bundled: true, Timeout: 20 * time.Second})
+	if err != nil || same.Action != "already_running" || same.PID != bundled.PID {
+		t.Fatalf("bundled swap to the running CLI: %+v, %v", same, err)
+	}
+	if sel, err := devrelease.LoadDaemonSelection(home); err != nil || sel != (devrelease.DaemonSelection{}) {
+		t.Fatalf("selection after clearing: %+v, %v", sel, err)
 	}
 }
 

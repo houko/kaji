@@ -19,7 +19,9 @@ import (
 // App is a running Kaji desktop app. Home is its own Kaji home, or "" for the default one.
 type App struct {
 	Name, Home, Channel string
-	PID                 int
+	// CLI is the kaji-cli in the app bundle.
+	CLI string
+	PID int
 }
 
 type options struct {
@@ -87,7 +89,7 @@ func Command() *cobra.Command {
 		root.AddCommand(cmd)
 		return cmd
 	}
-	add("windows", "List visible Kaji windows in front-to-back order", cobra.NoArgs, false)
+	add("windows", "List visible Kaji windows in front-to-back order, with the daemon each app uses", cobra.NoArgs, false)
 	tree := add("tree", "List accessible controls, their bounds and supported actions", cobra.NoArgs, true)
 	tree.Flags().BoolVar(&o.values, "values", false, "Include non-password control values")
 	wait := add("wait", "Wait for a matching control to appear", cobra.NoArgs, true)
