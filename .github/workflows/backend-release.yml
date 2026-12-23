@@ -27,7 +27,7 @@ jobs:
     permissions:
       actions: read
       contents: write
-    runs-on: kaji-macos
+    runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -83,7 +83,7 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
           # shellcheck disable=SC2046 # one argument per keychain path
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
-          # The runner's own keychain can hold other certificates of the same name, so codesign gets the fingerprint.
+          # codesign refuses a name that several certificates share, so it gets the fingerprint.
           read -r fingerprint authority < <(security find-identity -v -p codesigning "$keychain" | sed -nE 's/^.* ([0-9A-F]{40}) "(Developer ID Application: [^"]+)".*/\1 \2/p' | head -1) || true
           if [[ -z "$fingerprint" ]]; then
             echo "::error::MACOS_CERTIFICATE holds no Developer ID Application identity."

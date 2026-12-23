@@ -1,0 +1,50 @@
+name: Retry unassigned jobs
+# GitHub is often short of macOS runners and gives up on a job after 15 minutes without one. This starts such a run again, up to ten attempts. A run with any other failure stays as it is.
+on:
+  workflow_run:
+    workflows: [CI, Publish desktop release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 10
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - name: Start the run again when its only failure is a missing runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          IS_RELEASE: ${{ github.event.workflow_run.name == 'Publish desktop release' }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          failed=$(gh api --paginate "$api/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')
+          [[ -n "$failed" ]] || exit 0
+          for job in $failed; do
+            unassigned=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" --jq '[.[] | select(.message | contains("was not acquired by Runner"))] | length')
+            if [[ "$unassigned" -eq 0 ]]; then
+              echo "Job $job failed by itself."
+              exit 0
+            fi
+          done
+          # A newer run contains this one, and starting this one again would take the newer one's place in the queue. Releases queue across tags.
+          query=(-f per_page=1)
+          if [[ "$IS_RELEASE" != true ]]; then query+=(-f "branch=$BRANCH" -f "event=$EVENT"); fi
+          newest=$(gh api --method GET "$api/workflows/$WORKFLOW_ID/runs" "${query[@]}" --jq '.workflow_runs[0].id')
+          if [[ "$newest" != "$RUN_ID" ]]; then
+            echo "Run $newest is newer."
+            exit 0
+          fi
+          gh api --method POST "$api/runs/$RUN_ID/rerun-failed-jobs" --silent
+          echo "Started attempt $((ATTEMPT + 1))."
