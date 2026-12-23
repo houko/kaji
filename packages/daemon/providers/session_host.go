@@ -19,6 +19,8 @@ type SessionHost interface {
 	Wrap(p Provider, adapter Adapter) Provider
 	// LiveTurns lists the unsettled turns of a session that survived the previous daemon, oldest first; ok is false when the agent has no such session.
 	LiveTurns(agentID string) (turns []LiveTurn, ok bool)
+	// HoldsTurn reports whether turnID runs in the host's own process, where it goes on without the daemon.
+	HoldsTurn(agentID, turnID string) bool
 	// ResumeSession takes a surviving session up again: its events reach req's callbacks from now on. drained is called once everything that happened before was delivered.
 	ResumeSession(req TurnRequest, drained func())
 	// ResumeTurn takes up req.TurnID of a surviving session: its events so far are delivered to sink from the start, and the call returns when the turn ends.

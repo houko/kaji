@@ -52,6 +52,8 @@ type clientTurn struct {
 	id   string
 	req  providers.TurnRequest
 	sink providers.EventSink
+	// held is set once the worker has the turn; guarded by client.mu.
+	held bool
 	// ctx ends the turn's prompts with the turn.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -214,6 +216,26 @@ func (c *client) register(ctx context.Context, req providers.TurnRequest, sink p
 	c.cond.Broadcast()
 	c.mu.Unlock()
 	return t
+}
+
+// hold marks a turn the worker has: it goes on when the daemon ends.
+func (c *client) hold(t *clientTurn) {
+	c.mu.Lock()
+	t.held = true
+	c.mu.Unlock()
+	c.host.mu.Lock()
+	fn := c.host.onHeld
+	c.host.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+func (c *client) holds(turnID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := c.turns[turnID]
+	return t != nil && t.held && !c.over
 }
 
 func (c *client) unregister(t *clientTurn) {
@@ -444,6 +466,7 @@ func (c *client) beginAutonomous(turnID string, session *providers.TurnRequest) 
 			req := *session
 			req.TurnID, req.SteerCh = turnID, nil
 			turn := c.register(ctx, req, sink)
+			c.hold(turn)
 			go func() {
 				res, err := c.wait(ctx, turn)
 				if errors.Is(err, providers.ErrTurnDetached) {

@@ -285,6 +285,7 @@ export const en = {
     cliText: "One file for servers and scripts. The desktop app already includes it.",
     phone: "Phones",
     phoneText: "There is no iPhone or Android release yet.",
-    updates: "Kaji updates itself. Before it restarts its background service, it waits until your agents are idle.",
+    updates:
+      "Kaji updates itself. On macOS and Linux, agents and terminals keep running while its background service restarts. On Windows, it waits until your agents are idle.",
   },
 } as const;

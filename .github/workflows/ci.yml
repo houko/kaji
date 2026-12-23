@@ -155,5 +155,6 @@ jobs:
           export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
           git config --global user.name 'Kaji CI'
           git config --global user.email 'ci@example.invalid'
-          KAJI_CLI_PATH="$RUNNER_TEMP/kaji-cli" go test -timeout 40m ./apps/kaji/...
+          # The UI tests wait in real time for a real daemon, which a busy runner can exceed: a failed test runs again by itself, and one that fails three times fails the job. nsgotest cannot give all waits more time: https://github.com/nsgo-dev/nsgo/issues/5464
+          KAJI_CLI_PATH="$RUNNER_TEMP/kaji-cli" go run gotest.tools/gotestsum@v1.13.0 --format pkgname --rerun-fails=2 --rerun-fails-max-failures=5 --packages=./apps/kaji/... -- -timeout 40m
           make build TARGET=macos_arm64

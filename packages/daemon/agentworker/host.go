@@ -50,6 +50,8 @@ type Host struct {
 	clients  map[string]*client
 	starting map[string]*sync.Mutex
 	detached bool
+	// onHeld hears that a worker took a turn.
+	onHeld func()
 }
 
 var _ providers.SessionHost = (*Host)(nil)
@@ -289,6 +291,19 @@ func (h *Host) LiveTurns(agentID string) ([]providers.LiveTurn, bool) {
 	return turns, true
 }
 
+// HoldsTurn implements providers.SessionHost.
+func (h *Host) HoldsTurn(agentID, turnID string) bool {
+	c := h.client(agentID)
+	return c != nil && c.holds(turnID)
+}
+
+// OnTurnHeld sets the callback that hears each turn a worker took, from when on HoldsTurn reports it.
+func (h *Host) OnTurnHeld(fn func()) {
+	h.mu.Lock()
+	h.onHeld = fn
+	h.mu.Unlock()
+}
+
 // ResumeSession implements providers.SessionHost.
 func (h *Host) ResumeSession(req providers.TurnRequest, drained func()) {
 	c := h.client(req.AgentID)
@@ -311,7 +326,9 @@ func (h *Host) ResumeTurn(ctx context.Context, req providers.TurnRequest, sink p
 			profile = t.ProfileID
 		}
 	}
-	res, err := c.wait(ctx, c.register(ctx, req, sink))
+	turn := c.register(ctx, req, sink)
+	c.hold(turn)
+	res, err := c.wait(ctx, turn)
 	if res.Persistence != nil && profile != "" {
 		// A turn started through its profile reports the profile as the session's provider.
 		res.Persistence.Provider = profile
@@ -404,6 +421,7 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 			}
 			return providers.TurnResult{}, true, err
 		}
+		c.hold(turn)
 		res, err := c.wait(ctx, turn)
 		return res, true, err
 	}
