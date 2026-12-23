@@ -156,7 +156,7 @@ func NewHostCmd() *cobra.Command {
 			if err := cl.RemoveHubHost(ctx, args[0]); err != nil {
 				return err
 			}
-			fmt.Printf("Removed host %s\n", args[0])
+			cmdutil.PrintDone("removed", args[0], "Removed host "+args[0])
 			return nil
 		},
 	}

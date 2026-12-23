@@ -38,7 +38,7 @@ func NewDaemonDisconnectCmd() *cobra.Command {
 			if err := cl.DisconnectClient(ctx, protocol.DisconnectClientRequest{SessionID: args[0]}); err != nil {
 				return err
 			}
-			fmt.Printf("Disconnected %s\n", args[0])
+			cmdutil.PrintDone("disconnected", args[0], "Disconnected "+args[0])
 			return nil
 		},
 	}
@@ -200,7 +200,7 @@ func addTunnelExposureCmds(cmd *cobra.Command) {
 				if !closed {
 					return fmt.Errorf("exposure %q not found", args[0])
 				}
-				fmt.Printf("Closed %s\n", args[0])
+				cmdutil.PrintDone("closed", args[0], "Closed "+args[0])
 				return nil
 			})
 		},

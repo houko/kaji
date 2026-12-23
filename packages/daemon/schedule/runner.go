@@ -561,6 +561,11 @@ func (r *Runner) Delete(id string) error {
 }
 
 func (r *Runner) Logs(scheduleID string, limit int) ([]protocol.ScheduleRun, error) {
+	if _, ok, err := r.load(scheduleID); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, fmt.Errorf("schedule %q not found", scheduleID)
+	}
 	return r.store.ListScheduleRuns(scheduleID, limit)
 }
 

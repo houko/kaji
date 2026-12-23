@@ -455,3 +455,28 @@ func TestChangeRequestPollerBacksOffAndPausesHost(t *testing.T) {
 		t.Fatal("c still observed")
 	}
 }
+
+// GitHub can take a moment to show a pull request it just created, and the lookup has its own short timeout.
+func TestCreatePRWithoutLookup(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, c := range []struct{ output, url string }{
+		{"Creating draft pull request for boost into main\n\nhttps://github.com/acme/rocket/pull/7", "https://github.com/acme/rocket/pull/7"},
+		{"created", ""},
+	} {
+		script := "#!/bin/sh\n[ \"$2\" = view ] && exit 1\ncat <<'END'\n" + c.output + "\nEND\n"
+		if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		pr, err := NewService().CreatePR(context.Background(), t.TempDir(), "Boost", "", "main", true)
+		if c.url == "" {
+			if err == nil {
+				t.Fatalf("%q: a missing pull request must be an error, got %+v", c.output, pr)
+			}
+			continue
+		}
+		if err != nil || pr == nil || pr.URL != c.url || pr.Number != 7 || !pr.Draft {
+			t.Fatalf("%q: %+v %v", c.output, pr, err)
+		}
+	}
+}

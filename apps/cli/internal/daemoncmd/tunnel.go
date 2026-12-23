@@ -85,7 +85,7 @@ func NewTunnelCmd() *cobra.Command {
 			if err := cl.StopTunnel(ctx, args[0]); err != nil {
 				return err
 			}
-			fmt.Printf("Stopped tunnel %s\n", args[0])
+			cmdutil.PrintDone("stopped", args[0], "Stopped tunnel "+args[0])
 			return nil
 		},
 	}

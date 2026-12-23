@@ -35,6 +35,8 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "kaji",
 		Short: "Kaji — cross-platform coding agent orchestrator & daemon CLI",
+		// main prints the error once, for usage mistakes too.
+		SilenceErrors: true,
 	}
 	root.PersistentFlags().StringVar(&cmdutil.FlagHost, "host", "", "Daemon host:port, ws:// URL or pairing link ($KAJI_HOST; default: auto-discover or 127.0.0.1:6767)")
 	root.PersistentFlags().StringVar(&cmdutil.FlagHome, "home", "", "Kaji home directory ($KAJI_HOME)")
@@ -46,8 +48,8 @@ func newRootCmd() *cobra.Command {
 	root.PersistentFlags().BoolVar(&useApp, "app", false, "Use the daemon of the running Kaji desktop app, such as Kaji Studio (macOS)")
 	root.PersistentFlags().StringVar(&cmdutil.FlagChannel, "channel", "", "With --app or ui, choose the desktop app by build: dev or release")
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		// The command line parsed, so a later failure is not a usage mistake. main prints the error once.
-		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		// The command line parsed, so a later failure is not a usage mistake.
+		cmd.SilenceUsage = true
 		// The app's own CLI differs between apps that share a home and its daemon.
 		bundled := cmd.Flags().Changed("bundled")
 		if err := checkChannel(cmd, useApp || bundled); err != nil {
@@ -101,7 +103,18 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(daemoncmd.NewRootDaemonAliases()...)
 	root.AddCommand(toolcmd.NewMetadataCmd(), daemoncmd.NewVersionCmd())
 	rejectUnknownSubcommands(root)
+	rejectExtraArguments(root)
 	return root
+}
+
+// rejectExtraArguments makes a command whose usage line names no argument fail when it is given one, instead of ignoring it.
+func rejectExtraArguments(parent *cobra.Command) {
+	for _, cmd := range parent.Commands() {
+		rejectExtraArguments(cmd)
+		if !cmd.HasSubCommands() && cmd.Args == nil && !strings.Contains(cmd.Use, " ") {
+			cmd.Args = cobra.NoArgs
+		}
+	}
 }
 
 // rejectUnknownSubcommands makes a mistyped subcommand of a command group fail. Cobra checks only the root and otherwise prints help with exit code 0.
@@ -116,6 +129,8 @@ func rejectUnknownSubcommands(parent *cobra.Command) {
 				return cmd.Help()
 			}
 			msg := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+			// Cobra applies its default typing distance only at the root; without one only prefixes match.
+			cmd.SuggestionsMinimumDistance = 2
 			if near := cmd.SuggestionsFor(args[0]); len(near) > 0 {
 				msg += fmt.Sprintf(", did you mean %q?", near[0])
 			}

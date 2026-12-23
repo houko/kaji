@@ -134,7 +134,7 @@ func NewWorktreeCmd() *cobra.Command {
 			if err := cl.RemoveWorktree(ctx, cwd, args[0], force); err != nil {
 				return err
 			}
-			fmt.Printf("Removed worktree %s\n", args[0])
+			cmdutil.PrintDone("removed", args[0], "Removed worktree "+args[0])
 			return nil
 		},
 	}

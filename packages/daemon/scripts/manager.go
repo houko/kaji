@@ -456,6 +456,12 @@ func sortedKeys(m map[string]string) []string {
 
 // Stop requests graceful termination (SIGTERM to the process group, SIGKILL after a grace period) and returns without waiting.
 func (m *Manager) Stop(workspaceID, scriptID string) error {
+	m.mu.RLock()
+	_, ok := m.running[workspaceID+":"+scriptID]
+	m.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("script %q has not been started in this workspace", scriptID)
+	}
 	m.stop(workspaceID, scriptID)
 	return nil
 }

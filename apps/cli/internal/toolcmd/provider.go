@@ -160,6 +160,14 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withClient(3*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				out, err := cl.InstallProvider(ctx, strings.ToLower(args[0]))
+				if cmdutil.StructuredOutput() {
+					if err != nil {
+						fmt.Fprint(os.Stderr, out)
+						return err
+					}
+					cmdutil.PrintOutput(map[string]any{"action": "installed", "id": strings.ToLower(args[0]), "output": out}, nil)
+					return nil
+				}
 				if out != "" {
 					fmt.Println(out)
 				}
@@ -296,7 +304,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 				if _, err := cl.AddACPCatalogEntry(ctx, args[0]); err != nil {
 					return err
 				}
-				fmt.Printf("Added %s\n", args[0])
+				cmdutil.PrintDone("added", args[0], "Added "+args[0])
 				return nil
 			})
 		},
