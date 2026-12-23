@@ -99,6 +99,9 @@ func HostName(app *state.AppState) string {
 			return cmp.Or(state.ReadableHostName(h.Name, h.URL), id)
 		}
 	}
+	if h := app.DialedHost(); h.ID == id {
+		return cmp.Or(state.ReadableHostName(h.Name, h.URL), id)
+	}
 	return id
 }
 
@@ -159,12 +162,7 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		ui.Icon(lucide.ChevronLeft, 27, colors.Text),
 		core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
 			return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.WaitingFill), Children: []core.Node{
-				core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: func() core.Style {
-					if cx.Dark() {
-						return core.Style{Color: core.RGB(0x1A0C04)}
-					}
-					return core.Style{Color: core.RGB(0xFFFFFF)}
-				}},
+				core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: ui.Colored(func() core.Color { return core.RGB(0x1A0C04) })},
 			}}
 		}},
 	}}
@@ -275,15 +273,7 @@ func lostFor(cx *core.Scope, d time.Duration) string {
 
 // reconnect dials the current host again.
 func reconnect(cx *core.Scope, app *state.AppState) core.Node {
-	return TextAction(cx, "phone-reconnect", func() string { return locales.PhoneReconnect(cx) }, func() {
-		id := app.ActiveHostID.GetUntracked()
-		for _, h := range app.Hosts.GetUntracked() {
-			if h.ID == id {
-				go app.ConnectHost(h)
-				return
-			}
-		}
-	})
+	return TextAction(cx, "phone-reconnect", func() string { return locales.PhoneReconnect(cx) }, app.Reconnect)
 }
 
 // Unreached stands in for a page's content when there is none because its computer does not answer, with what brings it back when waiting is not enough. It stays empty until the first attempt has failed, which an ordinary start never sees.

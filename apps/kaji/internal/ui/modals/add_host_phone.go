@@ -51,12 +51,6 @@ type joinRun struct {
 	dialed bool
 }
 
-// joinRefusal reports whether err says that the computer answered and does not take the code.
-func joinRefusal(err string) bool {
-	err = strings.ToLower(err)
-	return slices.ContainsFunc([]string{"authentication", "password required", "device credential", "invitation"}, func(s string) bool { return strings.Contains(err, s) })
-}
-
 // addHostSheet adds a computer on a phone: one link, scanned or pasted, and then how the connection to it goes. A name is only asked for with a bare address, since an invitation brings its own, and the sign-in to Tailscale only shows for an invitation that needs it.
 func addHostSheet(cx *core.Scope, app *state.AppState, f addHostForm) core.Node {
 	phase := core.NewSignal(cx, joinNone)
@@ -98,15 +92,14 @@ func addHostSheet(cx *core.Scope, app *state.AppState, f addHostForm) core.Node 
 		submit()
 	}
 	*f.added = func() {
-		hosts := app.Hosts.GetUntracked()
-		host := hosts[len(hosts)-1]
+		host := core.Untracked(cx, app.DialedHost)
 		*run = joinRun{host: host, fresh: !slices.Contains(known, host.ID), previous: previous, gen: app.ConnGen.GetUntracked(), dialed: previous != host.ID}
 		name.Set(host.Name)
 		help.Set("")
 		f.forget()
 		phase.Set(joinDialing)
 	}
-	// A computer that refused the code of its first pairing is not kept: it would be dialed forever. The app goes back to the one it showed.
+	// A computer that refused the code of its first pairing is not kept: it would be dialed forever. The app goes back to the one it showed. One that was paired before keeps that pairing (AppState.saveAndConnectHost).
 	drop := func() {
 		refused := run.host
 		remove := func() {
@@ -126,7 +119,7 @@ func addHostSheet(cx *core.Scope, app *state.AppState, f addHostForm) core.Node 
 		}()
 	}
 	cx.Effect(func() {
-		current, status, gen, failure, hint := app.ActiveHostID.Get(), app.ConnStatus.Get(), app.ConnGen.Get(), app.ConnError.Get(), app.ConnHelp.Get()
+		current, status, gen, refused, hint := app.ActiveHostID.Get(), app.ConnStatus.Get(), app.ConnGen.Get(), app.RefusedHostID.Get() == run.host.ID, app.ConnHelp.Get()
 		if at := phase.Get(); at == joinNone || at == joinRefused || current != run.host.ID {
 			return
 		}
@@ -141,7 +134,7 @@ func addHostSheet(cx *core.Scope, app *state.AppState, f addHostForm) core.Node 
 			case status == "connecting":
 				run.dialed = true
 			case status != "error" || !run.dialed || phase.GetUntracked() != joinDialing:
-			case hint == "" && joinRefusal(failure):
+			case hint == "" && refused:
 				phase.Set(joinRefused)
 				if run.fresh {
 					drop()

@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Bind the keychain entry to the endpoint as well as the host ID. Editing a saved address must not redirect a credential.
@@ -43,7 +45,14 @@ func (s *AppState) restoreHostCredential(h *HostEntry) {
 func (s *AppState) forgetHostCredential(host HostEntry) {
 	s.mu.Lock()
 	delete(s.issuedTokens, host.ID)
+	if s.repairing != nil && s.repairing.ID == host.ID {
+		s.repairing = nil
+	}
 	s.mu.Unlock()
+	s.deleteHostCredential(host)
+}
+
+func (s *AppState) deleteHostCredential(host HostEntry) {
 	if host.HasCredential {
 		if err := s.Scope.Secrets().Delete(host.credentialAccount()); err != nil {
 			s.NotifyError(err.Error())
@@ -51,8 +60,21 @@ func (s *AppState) forgetHostCredential(host HostEntry) {
 	}
 }
 
+// saveAndConnectHost adds host and dials it. A computer that is paired already keeps its entry and credential until it has taken the new code (adoptIssuedCredential), which can be used up or expired.
 func (s *AppState) saveAndConnectHost(host HostEntry) {
+	s.dialed.Set(host)
 	hosts := slices.Clone(s.Hosts.GetUntracked())
+	if slices.ContainsFunc(hosts, func(h HostEntry) bool {
+		return h.ID == host.ID && !h.IsLocal && h.canReconnect() && !strings.HasPrefix(h.Token, protocol.InvitationTokenPrefix)
+	}) {
+		s.mu.Lock()
+		s.repairing = &host
+		// The saved entry holds the credential too, and here it would go before the new code.
+		delete(s.issuedTokens, host.ID)
+		s.mu.Unlock()
+		go s.ConnectHost(host)
+		return
+	}
 	hosts = slices.DeleteFunc(hosts, func(previous HostEntry) bool {
 		if previous.IsLocal || previous.ID != host.ID {
 			return false
@@ -84,26 +106,84 @@ func (s *AppState) authTokenFor(host HostEntry, dialURL string) string {
 	return ""
 }
 
-// adoptIssuedCredential replaces a host's one-time pairing invitation with the device credential the daemon issued for it, so reconnects and later launches authenticate as the paired device.
-func (s *AppState) adoptIssuedCredential(hostID, credential string) {
-	if credential == "" {
+// adoptIssuedCredential replaces a host's one-time pairing invitation with the device credential the daemon issued for it, so reconnects and later launches authenticate as the paired device. A host that was paired again takes the place of its former entry.
+func (s *AppState) adoptIssuedCredential(host HostEntry, credential string) {
+	s.mu.Lock()
+	replaces := s.repairing != nil && *s.repairing == host
+	if replaces {
+		s.repairing = nil
+	}
+	if credential != "" {
+		if s.issuedTokens == nil {
+			s.issuedTokens = make(map[string]string)
+		}
+		s.issuedTokens[host.ID] = credential
+		host.Token = credential
+	}
+	s.mu.Unlock()
+	if credential == "" && !replaces {
 		return
 	}
-	s.mu.Lock()
-	if s.issuedTokens == nil {
-		s.issuedTokens = make(map[string]string)
-	}
-	s.issuedTokens[hostID] = credential
-	s.mu.Unlock()
 	s.Scope.Post(func() {
 		hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
 		for i := range hosts {
-			if hosts[i].ID == hostID {
-				hosts[i].Token = credential
-				s.saveHostCredential(&hosts[i])
+			if hosts[i].ID != host.ID {
+				continue
 			}
+			if replaces {
+				if hosts[i].credentialAccount() != host.credentialAccount() {
+					s.deleteHostCredential(hosts[i])
+				}
+				hosts[i] = host
+			}
+			hosts[i].Token = host.Token
+			s.saveHostCredential(&hosts[i])
 		}
 		s.Hosts.Set(hosts)
 		s.persistRemoteHosts(hosts)
 	})
+}
+
+// helloRefused reports whether err says that the daemon answered and does not take the credential.
+func helloRefused(err error) bool {
+	text := strings.ToLower(err.Error())
+	return slices.ContainsFunc([]string{"authentication", "password required", "device credential", "invitation"}, func(s string) bool { return strings.Contains(text, s) })
+}
+
+// abandonPairing gives up pairing host again after its computer refused the code of dial seq, and reports whether there was such a pairing.
+func (s *AppState) abandonPairing(host HostEntry, seq uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.repairing == nil || *s.repairing != host || s.reconnectSeq != seq {
+		return false
+	}
+	s.repairing = nil
+	return true
+}
+
+func (s *AppState) savedHost(id string) (HostEntry, bool) {
+	hosts := s.Hosts.GetUntracked()
+	i := slices.IndexFunc(hosts, func(h HostEntry) bool { return h.ID == id })
+	if i < 0 {
+		return HostEntry{}, false
+	}
+	return hosts[i], true
+}
+
+// DialedHost is the computer dialed last, as it is dialed (tracked). It is not among Hosts when it is only linked to another computer, and differs from its entry there while it is paired again.
+func (s *AppState) DialedHost() HostEntry { return s.dialed.Get() }
+
+// Reconnect dials the current computer again.
+func (s *AppState) Reconnect() {
+	id := s.ActiveHostID.GetUntracked()
+	host, saved := s.savedHost(id)
+	s.mu.Lock()
+	repairing := s.repairing != nil && s.repairing.ID == id
+	s.mu.Unlock()
+	if !saved || repairing {
+		host = s.dialed.GetUntracked()
+	}
+	if id != "" && host.ID == id {
+		go s.ConnectHost(host)
+	}
 }

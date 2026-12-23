@@ -210,8 +210,9 @@ func settingsResults(cx *core.Scope, app *state.AppState, query func() string) c
 			out = append(out, base.CommandItem{ID: sec.ID, Label: label, Description: group})
 		}
 		words := locales.For(cx)
+		touch := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
 		for _, e := range state.SettingsIndex {
-			if e.ID == "about.local-update" && app.LocalUpdate == nil {
+			if e.ID == "about.local-update" && app.LocalUpdate == nil || touch && slices.Contains([]string{"hosts.pair", "hosts.directory-sync", "hub.directory-sync"}, e.ID) {
 				continue
 			}
 			icons[e.ID] = icons[e.Section]

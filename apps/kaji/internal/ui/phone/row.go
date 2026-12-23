@@ -266,7 +266,16 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 	if r.Push {
 		kids = append(kids, Push(cx))
 	}
-	return base.Button{TestID: r.TestID, LabelFunc: r.Text, Selected: r.Checked, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
+	// A button is read by its label alone, without the texts in it.
+	label := func() string {
+		if r.Value != nil {
+			if value := r.Value(); value != "" {
+				return r.Text() + ", " + value
+			}
+		}
+		return r.Text()
+	}
+	return base.Button{TestID: r.TestID, LabelFunc: label, Selected: r.Checked, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(6, Inset)},
 		StyleFunc: func() core.Style {
 			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(cx, -2)}

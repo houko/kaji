@@ -214,11 +214,14 @@ type AppState struct {
 	LostAt       *core.Signal[time.Time] // when the connection dropped, zero while it holds (watchLost)
 	ConnGen      *core.Signal[uint64]    // monotonic counter incremented on every successful connect
 	ConnError    *core.Signal[string]
-	ConnHelp     *core.Signal[string] // what the user has to do before the host can answer, or "" while waiting or reconnecting is enough
-	ServerInfo   *core.Signal[protocol.ServerInfoPayload]
-	DaemonConfig *core.Signal[protocol.DaemonConfig]
-	PairingOffer *core.Signal[*protocol.PairingOffer]
-	PairingLink  *core.Signal[string]
+	// RefusedHostID is the computer that answered the last dial and did not take the credential, which pairing it again replaces.
+	RefusedHostID *core.Signal[string]
+	dialed        *core.Signal[HostEntry] // DialedHost
+	ConnHelp      *core.Signal[string]    // what the user has to do before the host can answer, or "" while waiting or reconnecting is enough
+	ServerInfo    *core.Signal[protocol.ServerInfoPayload]
+	DaemonConfig  *core.Signal[protocol.DaemonConfig]
+	PairingOffer  *core.Signal[*protocol.PairingOffer]
+	PairingLink   *core.Signal[string]
 
 	// Core Domain Data (synced from active daemon)
 	Projects *core.Signal[[]protocol.Project]
@@ -477,6 +480,7 @@ type AppState struct {
 	pendingReattachTerms map[string]struct{}
 	resolvedPerms        map[string]struct{}
 	issuedTokens         map[string]string // host ID -> device credential issued by a redeemed pairing invitation
+	repairing            *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
 	speechSession        *core.SpeechSession
 	audioOut             *audio.Output
 	micStream            *microphone.Stream
@@ -563,6 +567,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),
 		ConnHelp:             core.NewSignal(cx, ""),
+		RefusedHostID:        core.NewSignal(cx, ""),
+		dialed:               core.NewSignal(cx, HostEntry{}),
 		ServerInfo:           core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		DaemonConfig:         core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
 		PairingOffer:         core.NewSignal[*protocol.PairingOffer](cx, nil),
@@ -955,6 +961,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	}
 	s.reconnectSeq++
 	seq := s.reconnectSeq
+	if s.repairing != nil && *s.repairing != host {
+		s.repairing = nil
+	}
 	old := s.client
 	s.client = nil
 	sameHost := s.clientHostID == host.ID || s.pendingReattachHost == host.ID
@@ -983,6 +992,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 		if s.ActiveHostID.GetUntracked() != host.ID {
 			s.ConnHelp.Set("")
+			s.RefusedHostID.Set("")
 			s.Home.directoryReady = false
 			s.Bots.StudioItems.Set(nil)
 			s.StudioCompany.reset()
@@ -992,6 +1002,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.PairingOffer.Set(nil)
 		s.PairingLink.Set("")
 		s.ActiveHostID.Set(host.ID)
+		s.dialed.Set(host)
 		s.ConnStatus.Set("connecting")
 		s.ConnError.Set("")
 	})
@@ -1013,6 +1024,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && !s.localNetworkAllowed() {
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
+			s.RefusedHostID.Set("")
 			s.ConnHelp.Set(locales.ConnLocalNetworkDenied(s.Scope, lan))
 			s.ConnError.Set(s.ConnHelp.GetUntracked())
 		})
@@ -1047,7 +1059,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			}
 		},
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
-			s.adoptIssuedCredential(host.ID, info.IssuedCredential)
+			s.adoptIssuedCredential(host, info.IssuedCredential)
 			s.Scope.Post(func() { s.ServerInfo.Set(info) })
 		},
 		OnProjectUpdate: func(p protocol.Project) {
@@ -1181,14 +1193,26 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.upgradeHost(host, cl, err)
 	if err != nil {
 		help := s.protocolHelp(host, err)
+		refusedID := ""
+		if !host.IsLocal && host.Transport != HostTransportSSH && help == "" && helloRefused(err) {
+			refusedID = host.ID
+		}
+		// The computer keeps the pairing it had when it does not take the new code.
+		restore := refusedID != "" && s.abandonPairing(host, seq)
 		err = s.sshFailure(host, err)
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
 			s.ConnHelp.Set(help)
 			s.ConnError.Set(err.Error())
+			s.RefusedHostID.Set(refusedID)
 			s.offerSSHSetup(host)
+			if saved, ok := s.savedHost(host.ID); restore && ok {
+				go s.ConnectHost(saved)
+			}
 		})
-		s.scheduleReconnect(host, seq, attempt+1)
+		if !restore {
+			s.scheduleReconnect(host, seq, attempt+1)
+		}
 		return
 	}
 	s.subscribeSessionEvents(cl)
@@ -1208,13 +1232,15 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		if s.Client() != cl {
 			return
 		}
-		if s.lastHost != nil && !host.IsLocal && s.lastHost.GetUntracked() != host.ID {
+		// A computer that is only linked to another one is not saved, so the next start could not dial it.
+		if _, saved := s.savedHost(host.ID); saved && s.lastHost != nil && !host.IsLocal && s.lastHost.GetUntracked() != host.ID {
 			_ = s.lastHost.Set(host.ID)
 		}
 		s.Chat.connectPreferences(cl)
 		s.ConnStatus.Set("connected")
 		s.ConnError.Set("")
 		s.ConnHelp.Set("")
+		s.RefusedHostID.Set("")
 		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
 		s.resubscribeOpenFiles()
 	})

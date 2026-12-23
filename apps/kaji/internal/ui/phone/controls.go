@@ -164,19 +164,20 @@ func Segments[T comparable](cx *core.Scope, idPrefix string, values []T, label f
 
 func segment(cx *core.Scope, id string, label func() string, on func() bool, width core.Style, press func()) core.Node {
 	colors := ColorsOf(cx)
-	name := Label(label, TypeBody.Merge(core.Style{FontWeight: ui.Medium, TextAlign: core.TextAlignCenter, MaxWidth: core.Pct(100)}), func() core.Color {
+	name := Label(label, TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter, MaxWidth: core.Pct(100)}), nil, 1)
+	name.StyleFunc = func() core.Style {
 		if on() {
-			return colors.Text()
+			return core.Style{Color: colors.Text(), FontWeight: ui.Semibold}
 		}
-		return colors.Muted()
-	}, 1)
+		return core.Style{Color: colors.Muted(), FontWeight: ui.Medium}
+	}
 	name.AdjustsFontSizeToFit, name.MinimumFontScale = true, .8
 	return base.Button{Role: core.RoleTab, TestID: id, LabelFunc: label, Selected: on, OnPress: func(core.PressEvent) { press() },
 		Style: width.Merge(core.Style{Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}).Merge(Rounded(9)),
 		StyleFunc: func() core.Style {
 			s := core.Style{FocusVisible: ui.FocusRing(cx, -2)}
 			if on() {
-				s.Background = colors.ChipFill()
+				s.Background = colors.TabFill()
 			}
 			return s
 		},

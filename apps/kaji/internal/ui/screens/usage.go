@@ -19,7 +19,7 @@ import (
 
 // UsageDialog shows over the current destination of a wide window while UsageOpen is on: multi-provider quota utilization windows, token totals, and USD spend, and on its Resources tab the memory and CPU of every agent, terminal and script. Closing it leaves the user where they were. The compact layout has a page of it (PhoneUsage).
 func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
-	compact := compactMemo(cx)
+	compact := phoneLayout(cx, app)
 	cx.Effect(func() {
 		if app.UsageOpen.Get() {
 			cx.Untrack(func() { app.RefreshUsage(false) })
