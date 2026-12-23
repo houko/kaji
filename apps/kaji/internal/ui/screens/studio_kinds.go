@@ -162,3 +162,11 @@ func aimHints(cx *core.Scope) studio.AimHints {
 		Seat: locales.StudioAimSeat(cx), Department: locales.StudioAimDepartment(cx), Company: locales.StudioAimCompany(cx), Closer: locales.StudioAimCloser(cx),
 	}
 }
+
+func seatLabels(cx *core.Scope) studio.SeatLabels {
+	label := func(st controlStatus) string { return controlStatusLabel(cx, st) }
+	return studio.SeatLabels{
+		Idle: label(ctrlIdle), Working: label(ctrlWorking), Thinking: label(ctrlThinking),
+		Attention: label(ctrlAttention), Error: label(ctrlError), Celebrating: label(ctrlCelebrating),
+	}
+}
