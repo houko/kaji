@@ -35,7 +35,9 @@ type Manifest struct {
 	Component                                        string `json:"Component,omitempty"`
 	Revision, Source, Platform, App, Server, Channel string
 	Protocol                                         int
-	StudioRevision                                   int `json:"StudioRevision,omitempty"`
+	// MinProtocol is the oldest wire protocol version the release speaks; releases without it speak only Protocol.
+	MinProtocol    int `json:"MinProtocol,omitempty"`
+	StudioRevision int `json:"StudioRevision,omitempty"`
 }
 
 func Hash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -106,8 +108,11 @@ func verifyDirectory(dir, id string, daemonOnly bool) (Manifest, error) {
 	if err = json.Unmarshal(raw, &m); err != nil {
 		return m, err
 	}
-	if m.Source != "github.com/yldm-ai/kaji" || m.Platform != runtime.GOOS+"/"+runtime.GOARCH || m.Channel != "development" || m.Protocol != protocol.ProtocolVersion || len(m.Revision) != 40 {
+	if m.Source != "github.com/yldm-ai/kaji" || m.Platform != runtime.GOOS+"/"+runtime.GOARCH || m.Channel != "development" || len(m.Revision) != 40 {
 		return m, errors.New("incompatible development release")
+	}
+	if _, err := protocol.NegotiateProtocol(protocol.SupportedProtocols(), protocol.AnnouncedProtocols(m.MinProtocol, m.Protocol)); err != nil {
+		return m, fmt.Errorf("incompatible development release: %w", err)
 	}
 	var files map[string]string
 	if daemonOnly {
@@ -201,7 +206,7 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 			return "", errors.New("expected a Kaji repository")
 		}
 	}
-	m := Manifest{Component: ComponentFull, Revision: rev, Source: "github.com/yldm-ai/kaji", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, StudioRevision: protocol.StudioProtocolRevision, Channel: "development"}
+	m := Manifest{Component: ComponentFull, Revision: rev, Source: "github.com/yldm-ai/kaji", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, MinProtocol: protocol.MinProtocolVersion, StudioRevision: protocol.StudioProtocolRevision, Channel: "development"}
 	// Match the physical working directory seen by Go even when the Kaji home is behind a symlink (including /var on macOS).
 	src, err = filepath.EvalSymlinks(src)
 	if err != nil {
@@ -266,6 +271,7 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 		Source:         "github.com/yldm-ai/kaji",
 		Platform:       runtime.GOOS + "/" + runtime.GOARCH,
 		Protocol:       protocol.ProtocolVersion,
+		MinProtocol:    protocol.MinProtocolVersion,
 		StudioRevision: protocol.StudioProtocolRevision,
 		Channel:        "development",
 	}

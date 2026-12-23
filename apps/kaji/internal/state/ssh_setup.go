@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
@@ -120,11 +121,10 @@ func (s *AppState) SetupSSHHost(target string, sshPort, daemonPort int) {
 		return
 	}
 	asService := st.AsService.GetUntracked()
-	version := s.ServerInfo.GetUntracked().Version
-	if version == "" {
-		version = core.App().Version
+	fallback := core.App().Version
+	if v := s.ServerInfo.GetUntracked().Version; v != "" && s.ActiveHostID.GetUntracked() == localHostID {
+		fallback = v
 	}
-	ri := s.DaemonConfig.GetUntracked().RemoteInstall
 	st.Run.Set(SSHSetupRun{Target: t.Host, Running: true})
 	ctx, cancel := context.WithTimeout(context.Background(), sshSetupTimeout)
 	st.cancel = cancel
@@ -143,12 +143,16 @@ func (s *AppState) SetupSSHHost(target string, sshPort, daemonPort int) {
 	}
 	go func() {
 		defer cancel()
-		err := runSSHBootstrap(ctx, s.opts.LocalHomeDir, version, ri, t, asService, func(ev sshtunnel.BootstrapEvent) {
+		unlock := s.lockHostSetup(t)
+		defer unlock()
+		// The host gets the version this machine runs, not the active host's: that one may be the very host to update.
+		version := nonEmptyString(localdaemon.ActiveVersion(s.opts.LocalHomeDir), fallback)
+		err := runSSHBootstrap(ctx, s.opts.LocalHomeDir, sshtunnel.BootstrapOptions{Target: t, Version: version, Service: asService}, func(ev sshtunnel.BootstrapEvent) {
 			update(func(r *SSHSetupRun) {
 				switch ev.Kind {
 				case "ready":
 					r.Version = ev.Message
-				case "error":
+				case "error", "installing":
 					return
 				}
 				r.Lines = append(r.Lines, SSHSetupLine{Kind: ev.Kind, Text: ev.Message})
@@ -202,7 +206,7 @@ func (s *AppState) offerSSHSetup(host HostEntry) {
 	if code, ok := sshtunnel.ClassifySSHFailure(p.FailureDetail()); !ok || code != sshtunnel.ErrDaemonNotRunning {
 		return
 	}
-	if s.SSHSetup.HostID.GetUntracked() == host.ID {
+	if s.SSHSetup.HostID.GetUntracked() == host.ID || s.hostUpgrading(host) {
 		return
 	}
 	s.Toasts.Show(ui.ToastContent{

@@ -1165,11 +1165,13 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	err := cl.Connect(ctx)
 	cancel()
+	s.upgradeHost(host, cl, err)
 	if err != nil {
+		help := s.protocolHelp(host, err)
 		err = s.sshFailure(host, err)
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
-			s.ConnHelp.Set("")
+			s.ConnHelp.Set(help)
 			s.ConnError.Set(err.Error())
 			s.offerSSHSetup(host)
 		})
