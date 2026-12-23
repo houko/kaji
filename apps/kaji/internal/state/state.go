@@ -149,7 +149,7 @@ type AppState struct {
 	Toasts              *ui.Toaster
 	opts                BootOptions
 	Tailnet             *tailnet.Node
-	lastTailnetHost     *core.Persisted[string]
+	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
 	Lifecycle *DaemonLifecycle
@@ -750,7 +750,13 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	} else {
 		s.Tailnet = tailnet.New(dir, "kaji-controller", nil)
 	}
-	s.lastTailnetHost = core.NewPersisted(cx, "kaji.lastTailnetHost", "", core.PersistOptions{})
+	s.lastHost = core.NewPersisted(cx, "kaji.lastHost", "", core.PersistOptions{})
+	if s.lastHost.GetUntracked() == "" {
+		// Before, only a Tailscale host was remembered, under its own key.
+		if id := core.NewPersisted(cx, "kaji.lastTailnetHost", "", core.PersistOptions{}).GetUntracked(); id != "" {
+			_ = s.lastHost.Set(id)
+		}
+	}
 	if opts.Tailnet == nil {
 		go func() {
 			if err := s.Tailnet.Resume(); err != nil && dir != "" {
@@ -777,9 +783,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		s.shutdown()
 	})
 
-	// A native phone or tablet controls a computer. With no configured
-	// endpoint, let the user select a paired host instead of dialing the
-	// device's own loopback address or starting a local daemon.
+	// A native phone or tablet controls a computer. With no configured endpoint it goes back to the paired computer it used last, and lets the user pick one when there is none, instead of dialing the device's own loopback address or starting a local daemon.
 	if cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet {
 		endpoint := opts.DaemonURL
 		if endpoint == "" {
@@ -791,7 +795,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			s.ActiveHostID.Set("")
 			s.ConnStatus.Set("disconnected")
 			for _, h := range hosts[1:] {
-				if h.Transport == protocol.SessionTransportTailscale && h.ID == s.lastTailnetHost.GetUntracked() && h.Token != "" {
+				if h.ID == s.lastHost.GetUntracked() && h.canReconnect() {
+					// Set here, not when the dial starts, so the list of computers does not flash first.
+					s.ActiveHostID.Set(h.ID)
+					s.ConnStatus.Set("connecting")
 					go s.ConnectHost(h)
 					break
 				}
@@ -1199,12 +1206,8 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		if s.Client() != cl {
 			return
 		}
-		if s.lastTailnetHost != nil && !host.IsLocal {
-			if host.Transport == protocol.SessionTransportTailscale {
-				_ = s.lastTailnetHost.Set(host.ID)
-			} else if s.lastTailnetHost.GetUntracked() != "" {
-				_ = s.lastTailnetHost.Set("")
-			}
+		if s.lastHost != nil && !host.IsLocal && s.lastHost.GetUntracked() != host.ID {
+			_ = s.lastHost.Set(host.ID)
 		}
 		s.Chat.connectPreferences(cl)
 		s.ConnStatus.Set("connected")
