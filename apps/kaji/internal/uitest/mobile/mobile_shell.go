@@ -151,12 +151,11 @@ func MobileNewTask(t *testing.T) {
 	if app.Exists("id:new-workspace-dialog") {
 		t.Fatal("an existing project must open the task composer without a workspace dialog")
 	}
-	app.Press("id:home-config")
-	// The menu can open before the daemon's provider list arrives, so wait for the demo provider's item.
-	app.WaitFor("id:home-provider-demo", 5*time.Second)
-	app.Press("id:home-provider-demo")
-	app.Type("id:home-dispatch", "Summarize the open work")
-	app.Press("id:home-dispatch >> label:Dispatch")
+	// The page can open before the daemon's provider list arrives, so wait for the demo provider among the recipients.
+	app.WaitFor("id:compose-to-agent-demo", 5*time.Second)
+	app.Press("id:compose-to-agent-demo")
+	app.Type("id:home-dispatch-input", "Summarize the open work")
+	app.Press("id:home-dispatch-send")
 	app.WaitFor("id:mobile-workspace-header", 8*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
 	fixture.ExpireToasts(app)
@@ -339,8 +338,9 @@ func MobileControlRoom(t *testing.T) {
 func StudioMobile(t *testing.T) {
 	app, host, _ := startMobileShellApp(t)
 	app.WaitFor("id:tabbar", 5*time.Second)
-	app.WaitFor("id:control-room-orders", 8*time.Second)
-	app.Press("id:control-room-orders")
+	fixture.PressMobileTab(app, "tab-team")
+	app.WaitFor("id:team-orders", 8*time.Second)
+	app.Press("id:team-orders")
 	app.WaitFor("id:studio-terminal", 5*time.Second)
 	if app.Exists("id:studio-gpu") || app.Exists("id:studio-floor") {
 		t.Fatal("phone should not mount a 3D scene")
@@ -352,22 +352,32 @@ func StudioMobile(t *testing.T) {
 	for i, room := range []string{"product", "design", "engineering", "launch"} {
 		if i == 0 {
 			// Another department takes along what was typed.
+			app.Type("id:home-dispatch-input", "Calendar "+room)
+			// The demo team only works in the practice folder.
+			app.Press("id:home-project")
+			app.Press("id:studio-practice")
+			app.WaitForGone("id:studio-practice", 3*time.Second)
+			app.Press("id:compose-options")
 			app.Press("id:studio-department")
 			app.Press("id:studio-room-data")
-			app.Type("id:studio-brief", "Calendar "+room)
+			app.WaitForGone("id:studio-room-data", 3*time.Second)
 		} else {
 			app.Press("id:studio-compose")
+			app.WaitFor("id:home-dispatch-input", 3*time.Second)
+			app.Press("id:compose-options")
 		}
 		app.Press("id:studio-department")
 		app.Press("id:studio-room-" + room)
 		app.WaitForGone("id:studio-room-"+room, 3*time.Second)
+		app.Back()
+		app.WaitForGone("id:studio-order-form", 3*time.Second)
 		if i > 0 {
-			app.Type("id:studio-brief", "Calendar "+room)
-		} else if got := app.Find("id:studio-brief").Text; got != "Calendar "+room {
+			app.Type("id:home-dispatch-input", "Calendar "+room)
+		} else if got := app.Find("id:home-dispatch-input").Text; got != "Calendar "+room {
 			t.Fatalf("the brief after another department: %q", got)
 		}
-		app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:studio-assign") })
-		app.Press("id:studio-assign")
+		app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:home-dispatch-send") })
+		app.Press("id:home-dispatch-send")
 		app.WaitFor("id:studio-accept", 18*time.Second)
 		app.Press("id:studio-accept")
 		app.WaitForGone("id:studio-accept", 5*time.Second)
@@ -387,11 +397,14 @@ func StudioMobile(t *testing.T) {
 		}
 	}
 	app.Press("id:studio-compose")
+	app.Press("id:compose-options")
 	app.Press("id:studio-reset")
 	app.WaitForGone("id:studio-reset", 3*time.Second)
 
-	// Back leaves the form for the order it was opened from, and the order for the list, which has all four.
+	// Back leaves the options, then Compose for the order it was opened from, and the order for the list, which has all four.
 	fixture.ExpireToasts(app)
+	app.Back()
+	app.WaitForGone("id:studio-order-form", 3*time.Second)
 	app.Back()
 	app.WaitFor("id:studio-trophy", 3*time.Second)
 	app.Press("id:studio-view-team")
@@ -415,8 +428,9 @@ func StudioMobile(t *testing.T) {
 	app.Press("id:studio-accept-" + next.ID)
 	app.WaitForGone("id:studio-accept-"+next.ID, 5*time.Second)
 
-	// The operations open over the list, and back closes them a level at a time before it leaves for the control room.
-	app.Press("id:studio-operations")
+	// The operations open from Team, and back closes them a level at a time.
+	app.Back()
+	app.Press("id:team-operations")
 	app.WaitFor("id:studio-ops-3", 6*time.Second)
 	app.Press("id:studio-ops-3")
 	app.WaitFor("id:studio-ops-save", 3*time.Second)
@@ -424,9 +438,8 @@ func StudioMobile(t *testing.T) {
 	app.WaitFor("id:studio-ops-0", 3*time.Second)
 	app.Back()
 	app.WaitForGone("id:studio-ops-page", 3*time.Second)
-	app.WaitFor("id:studio-item-"+next.ID, 3*time.Second)
-	app.Back()
-	app.WaitFor("id:control-room-surface", 4*time.Second)
+	app.WaitFor("id:tab-bar", 3*time.Second)
+	fixture.TabSelected(t, app, "tab-team")
 }
 
 // CampusPairing starts with no daemon URL or preselected host. The only

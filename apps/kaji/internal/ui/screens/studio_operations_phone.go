@@ -68,10 +68,6 @@ func companyOperationsPhone(cx *core.Scope, app *state.AppState, game *state.Stu
 					d.apply(v, "")
 				}})
 			}
-			var lines []core.Node
-			for _, f := range facts {
-				lines = append(lines, f, phone.Hairline(cx, phone.Inset))
-			}
 			var rows []core.Node
 			for i, label := range labels {
 				count := func() string { return "" }
@@ -86,7 +82,7 @@ func companyOperationsPhone(cx *core.Scope, app *state.AppState, game *state.Stu
 					}
 				}})
 			}
-			return phone.Column("studio-ops-panel", notice, core.View{Children: lines}, phone.OrderRule(cx), phone.Actions(cx, rows...))
+			return phone.Column("studio-ops-panel", notice, core.View{Style: core.Style{Gap: 10, Padding: core.Edges{Top: 6}}, Children: []core.Node{phone.Card(cx, "", facts...), phone.Card(cx, "", rows...)}})
 		case limits:
 			amount := func(id string, label, hint func() string, value *core.Signal[string]) core.Node {
 				return phone.OrderField{TestID: "studio-ops-" + id, Label: label, Hint: hint, Value: value.Get, OnChange: value.Set, Number: true}
@@ -109,7 +105,7 @@ func companyOperationsPhone(cx *core.Scope, app *state.AppState, game *state.Stu
 		}
 		kids := []core.Node{notice}
 		if p := selected(); current == inbox && p.ID != "" {
-			kids = append(kids, phone.OrderAction{TestID: "studio-ops-issues", Icon: lucide.CircleDot, Text: say(locales.StudioDeskIssues), Value: func() string { return p.Name }, Disabled: off, OnPress: func() { d.notice.Set(""); d.scan(true) }}, phone.OrderRule(cx))
+			kids = append(kids, phone.Card(cx, "", phone.OrderAction{TestID: "studio-ops-issues", Icon: lucide.CircleDot, Text: say(locales.StudioDeskIssues), Value: func() string { return p.Name }, Disabled: off, OnPress: func() { d.notice.Set(""); d.scan(true) }}))
 		}
 		if current == library {
 			kids = append(kids, inset(phone.Field{TestID: "studio-ops-search", Placeholder: say(locales.StudioDeskLookup), Value: d.query.Get, OnChange: d.query.Set}))
@@ -141,7 +137,7 @@ func companyOperationsPhone(cx *core.Scope, app *state.AppState, game *state.Stu
 			if i := part.Get(); i != overview {
 				return labels[i](cx)
 			}
-			return locales.StudioOperations(cx)
+			return locales.PhWorkOperations(cx)
 		}, back, phone.IconButton{TestID: "studio-ops-refresh", Icon: lucide.RefreshCw, Size: 20, Label: say(locales.UsageRefresh), Disabled: off, OnPress: d.refresh}),
 		page,
 	}}

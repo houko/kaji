@@ -11,7 +11,7 @@ func PhoneOrders(cx *core.Scope, _ *state.AppState, s *PhoneStudio) core.Node {
 	return phone.PushPage(cx, s.orders.page)
 }
 
-// PhoneOrder is the page of mission id.
-func PhoneOrder(cx *core.Scope, _ *state.AppState, s *PhoneStudio, id string) core.Node {
-	return phone.PushPage(cx, func(cx *core.Scope) core.Node { return s.orders.order(cx, id) })
+// PhoneOrder is the page of a mission, the one ShellUIState.StudioOrder names.
+func PhoneOrder(cx *core.Scope, _ *state.AppState, s *PhoneStudio, _ string) core.Node {
+	return phone.PushPage(cx, func(cx *core.Scope) core.Node { return s.orders.order(cx) })
 }

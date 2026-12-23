@@ -7652,10 +7652,6 @@ phWorkFindIn:
   message: "Find"
 phWorkLater:
   message: "Later"
-phWorkCurrent:
-  message: "Working on"
-phWorkProject:
-  message: "Project"
 phWorkBranch:
   message: "Branch"
 phWorkContext:
@@ -7688,14 +7684,34 @@ phWorkAgents:
   message: "Agents"
 phWorkNewAgent:
   message: "New agent"
-phWorkNotes:
-  message: "Notes"
-phWorkExport:
-  message: "Export"
 phWorkImport:
   message: "Import a session"
 phWorkCleanup:
   message: "Ports and cleanup"
+phWorkCopies:
+  message: "Copies"
+phWorkToAccept:
+  message: "{count} to accept"
+phWorkGroupCount:
+  message: "{count, plural, one {# group} other {# groups}}"
+phWorkWeek:
+  message: "{count} this week"
+phWorkWaitsApprove:
+  message: "Waiting for approval: {work}"
+phWorkWaitsAnswer:
+  message: "Waiting for an answer: {work}"
+phWorkWaitsAccept:
+  message: "Waiting for acceptance: {work}"
+phWorkFailedAt:
+  message: "{work} failed"
+phWorkUnpushed:
+  message: "Not pushed"
+phWorkUncommitted:
+  message: "Not committed"
+phWorkModel:
+  message: "Model"
+phWorkPermissions:
+  message: "Permissions"
 # Phone, Spaces, Settings, Usage, computers and pairing (phSpace*, phSettings*)
 phSpaceAll:
   message: "All"

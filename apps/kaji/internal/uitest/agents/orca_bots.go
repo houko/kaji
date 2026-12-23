@@ -558,24 +558,23 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-02-bot-access")
 
-	// An open bot fills the phone and hides the tab bar, as a workspace does; back returns to the list of bots.
+	// An open bot fills the phone and hides the tab bar, as a workspace does; back returns to the Team tab.
 	if mob.Exists("id:tab-bar") {
 		t.Fatal("an open bot should hide the tab bar")
 	}
 	mob.Press("id:btn-mobile-back")
-	mob.WaitFor("id:bots-hub-list", 5*time.Second)
-	// The Team tab keeps the list of bots back returned to.
+	mob.WaitFor("id:team-list", 5*time.Second)
+	// The Team tab keeps the list back returned to.
 	mob.WaitFor("id:tab-bar", 5*time.Second)
 	if !mob.Find(fixture.MobileTabSelector("tab-team")).Props.Selected {
-		t.Fatal("the list of bots should select the Team tab")
+		t.Fatal("back from a bot should select the Team tab")
 	}
 	mob.WaitForGone("id:btn-mobile-back", 3*time.Second)
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-03-team-tab")
 	fixture.PressMobileTab(mob, "tab-control")
 	fixture.PressMobileTab(mob, "tab-team")
-	mob.WaitFor("id:screen-bots", 5*time.Second)
-	mob.WaitFor("id:bots-hub-list", 5*time.Second)
+	mob.WaitFor("id:team-list", 5*time.Second)
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-04-bots-hub")
 
