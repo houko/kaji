@@ -534,20 +534,25 @@ func (c *phoneChanges) dock(cx *core.Scope) core.Node {
 	unsent := func() int { return len(app.ReviewNotes.Unsent()) }
 	dirty := func() bool { st := app.CheckoutStatus.Get(); return st != nil && st.Dirty }
 	delivers := func() bool { return app.Ship.Delivers() && app.Ship.Next().Kind != state.ShipArchive }
+	// Without a remote to deliver to, the next step is the commit itself, and one button says so.
+	only := func() bool { return unsent() == 0 && dirty() && app.Ship.Next().Kind == state.ShipCommit }
+	commit := func(cx *core.Scope, kind phone.Kind) core.Node {
+		return phone.Button{TestID: "diff-commit", Kind: kind, Text: func() string { return locales.PhThreadCommit(cx) }, Busy: func() bool { return kind == phone.Primary && app.Ship.Running() }, Disabled: func() bool { return !phone.Online(app) || app.Ship.Running() }, OnPress: func() { c.commit.Set(true) }}
+	}
 	return core.Show{When: func() bool {
 		return len(app.Control.Requests()) == 0 && !c.writes() && (delivers() || unsent() > 0)
 	}, Then: func(cx *core.Scope) core.Node {
 		return phoneDock(cx,
 			c.ship.failure(cx, 3),
-			core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
-				core.Show{When: dirty, Then: func(cx *core.Scope) core.Node {
-					return core.View{Style: core.Style{FlexGrow: 2, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-						phone.Button{TestID: "diff-commit", Text: func() string { return locales.PhThreadCommit(cx) }, Disabled: func() bool { return !phone.Online(app) || app.Ship.Running() }, OnPress: func() { c.commit.Set(true) }},
-					}}
-				}},
-				core.View{Style: core.Style{FlexGrow: 3, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{core.Show{When: func() bool { return unsent() > 0 }, Then: func(cx *core.Scope) core.Node {
-					return phone.Button{TestID: "btn-send-review", Kind: phone.Primary, Text: func() string { return locales.PhThreadSendComments(cx, unsent(), c.recipient()) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { app.ReviewNotes.SendUnsent(app.SelectedAgentID.GetUntracked()) }}
-				}, Else: func(cx *core.Scope) core.Node { return c.ship.button(cx) }}}},
+			core.Show{When: only, Then: func(cx *core.Scope) core.Node { return commit(cx, phone.Primary) }, Else: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+					core.Show{When: dirty, Then: func(cx *core.Scope) core.Node {
+						return core.View{Style: core.Style{FlexGrow: 2, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{commit(cx, phone.Secondary)}}
+					}},
+					core.View{Style: core.Style{FlexGrow: 3, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{core.Show{When: func() bool { return unsent() > 0 }, Then: func(cx *core.Scope) core.Node {
+						return phone.Button{TestID: "btn-send-review", Kind: phone.Primary, Text: func() string { return locales.PhThreadSendComments(cx, unsent(), c.recipient()) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { app.ReviewNotes.SendUnsent(app.SelectedAgentID.GetUntracked()) }}
+					}, Else: func(cx *core.Scope) core.Node { return c.ship.button(cx) }}}},
+				}}
 			}},
 		)
 	}}

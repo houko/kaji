@@ -282,6 +282,31 @@ func TestPhoneCommentNeverHidesTheDock(t *testing.T) {
 	}
 }
 
+// TestPhoneChangesOfferOneCommit has the next step be the commit itself, which the page offers once, and beside another step again.
+func TestPhoneChangesOfferOneCommit(t *testing.T) {
+	s, _ := startLive(t, nil, changesPage)
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", Dirty: true})
+	s.showFiles("a.go", goFile("a.go"))
+	s.WaitFor("id:diff-commit", 3*time.Second)
+	if next := core.Untracked(s.state.Scope, s.state.Ship.Next).Kind; next != state.ShipCommit {
+		t.Fatalf("the next step is %v", next)
+	}
+	if s.Exists("id:ship-primary") {
+		t.Error("the page offers the commit twice")
+	}
+	s.Press("id:diff-commit")
+	s.WaitFor("id:ship-commit-only", 3*time.Second)
+	s.WaitFor("id:ship-commit-message", 3*time.Second)
+	s.Back()
+	s.WaitForGone("id:ship-commit-only", 3*time.Second)
+
+	s.state.Projects.Set([]protocol.Project{{ID: "p", Path: "/work", RemoteURL: "https://example.com/r.git"}})
+	s.WaitFor("id:ship-primary", 3*time.Second)
+	if !s.Exists("id:diff-commit") {
+		t.Error("the commit alone is gone beside the delivery")
+	}
+}
+
 func threadPage(cx *core.Scope, app *state.AppState) core.Node { return PhoneView(cx, app) }
 
 // TestPhoneSendDeniesTheRequestOnScreen has a question on screen with a permission of the same agent behind it.
