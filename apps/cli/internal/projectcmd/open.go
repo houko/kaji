@@ -31,18 +31,23 @@ func NewOpenCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if st, err := os.Stat(abs); err != nil {
-				return err
-			} else if !st.IsDir() {
-				return fmt.Errorf("%s is not a directory", abs)
-			}
 			// Try registering workspace on running daemon first.
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			cl, regErr := cmdutil.DialClient(ctx, client.EventHandlers{})
-			if regErr == nil {
+			cl, dialErr := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if dialErr == nil {
 				defer cl.Close()
-				_, regErr = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: abs})
+				// The daemon may run on another computer, so it decides whether the directory exists. Creating the workspace alone does not check that.
+				if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: abs}); err != nil {
+					return err
+				}
+				if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: abs}); err != nil {
+					return err
+				}
+			} else if st, err := os.Stat(abs); err != nil {
+				return err
+			} else if !st.IsDir() {
+				return fmt.Errorf("%s is not a directory", abs)
 			}
 			if runtime.GOOS == "darwin" {
 				if err := exec.Command("open", "-a", "Kaji", abs).Run(); err == nil {
@@ -50,8 +55,8 @@ func NewOpenCmd() *cobra.Command {
 					return nil
 				}
 			}
-			if regErr != nil {
-				return regErr
+			if dialErr != nil {
+				return dialErr
 			}
 			cmdutil.PrintDone("registered", abs, "Workspace ready: "+abs)
 			return nil

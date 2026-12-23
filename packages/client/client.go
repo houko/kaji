@@ -338,7 +338,9 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 			c.mu.Lock()
 			wasConnected := c.connected
 			c.connected = false
-			c.lost = c.transport == transport
+			if c.transport == transport {
+				c.lost = true
+			}
 			terms := make([]*TerminalConn, 0, len(c.termSlots))
 			for _, tc := range c.termSlots {
 				terms = append(terms, tc)

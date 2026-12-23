@@ -67,6 +67,11 @@ func TestCLIContract(t *testing.T) {
 		t.Error("file version succeeded outside the workspace")
 	}
 
+	// Whether a directory exists is up to the daemon, which may run on another computer.
+	if err := runCLIError(d.Addr(), "open", filepath.Join(dir, "nosuch")); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("open: got %v, want the daemon's refusal", err)
+	}
+
 	for _, args := range [][]string{{"heartbeat", "ls"}, {"permit", "ls"}, {"workflow", "ls"}, {"script", "ls", "--cwd", dir}, {"studio", "ls"}} {
 		if out := strings.TrimSpace(runCLICapture(t, d.Addr(), args...)); out != "[]" {
 			t.Errorf("kaji %v: an empty list prints %s", args, out)

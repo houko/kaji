@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -246,6 +247,24 @@ func TestStudioShipCLI(t *testing.T) {
 		c.refused("--room product", "studio", "assign", "--room", "ops", "--delivery", "--practice", "--recruit", "Wrong", "x")
 		if c.run(&after, "bot", "ls"); len(after) != len(before) {
 			t.Fatalf("a refused order hired someone: %d bots, then %d", len(before), len(after))
+		}
+		// Without --provider the daemon hires with its default provider, which may be Antigravity.
+		cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+		if err := cl.Connect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer cl.Close()
+		cfg, err := cl.GetDaemonConfig(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.DefaultProvider = "antigravity"
+		if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+			t.Fatal(err)
+		}
+		c.run(&it, "studio", "assign", "--room", "product", "--agy-swarm", "--practice", "--hold", "--recruit", "Default", "Swarm later")
+		if it.Studio.Provider != "antigravity" {
+			t.Fatalf("hired %s", it.Studio.Provider)
 		}
 		id = c.deliver(append([]string{"--room", "product", "--agy-swarm", "Swarm it"}, on...)...)
 		if c.run(&it, "studio", "control", id, "handoff"); testGit(t, repo, "show", it.Studio.Handoff.Commit+":swarm.txt") != "Swarm finished." {
