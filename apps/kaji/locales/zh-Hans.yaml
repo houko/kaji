@@ -7258,3 +7258,284 @@ phoneMore:
   message: "更多"
 phoneNow:
   message: "刚刚"
+# Phone, shared by every page (phone*)
+phoneLostNow:
+  message: "刚刚断开"
+phoneLostMinutes:
+  message: "{count} 分钟前断开"
+phoneLostHours:
+  message: "{count} 小时前断开"
+phoneLostDays:
+  message: "{count} 天前断开"
+phoneContinue:
+  message: "继续"
+phoneViewFull:
+  message: "查看全文"
+phoneAnswer:
+  message: "回答"
+phoneAsksCommand:
+  message: "请求运行命令"
+phoneAsksEdit:
+  message: "请求改文件"
+phoneAsksUse:
+  message: "请求使用 {tool}"
+phoneAsksQuestion:
+  message: "问你一个问题"
+phoneAsksQuestions:
+  message: "问你 {count} 个问题"
+phoneAsksPlan:
+  message: "计划等你确认"
+phoneAsksAccept:
+  message: "等你验收"
+phoneAsksMerge:
+  message: "PR 可以合并"
+phoneAsksFailed:
+  message: "失败了"
+phoneAlwaysAllow:
+  message: "始终允许 {command}"
+phoneAlwaysAllowAsk:
+  message: "始终允许 {command}？"
+phoneAlwaysAllowed:
+  message: "已始终允许"
+phoneApproved:
+  message: "已批准"
+phoneAccepted:
+  message: "已验收"
+phoneNextRequest:
+  message: "下一个请求"
+phoneWaitingElsewhere:
+  message: "另有 {count} 个对话等你"
+phoneTeam:
+  message: "团队"
+phoneNewConversation:
+  message: "新对话"
+# Phone, the Control list and its deck (phControl*)
+phControlAll:
+  message: "全部"
+phControlWaiting:
+  message: "等你"
+phControlRunning:
+  message: "进行中"
+phControlNew:
+  message: "新结果"
+phControlFailed:
+  message: "失败"
+phControlSnoozed:
+  message: "已延后"
+phControlQueued:
+  message: "待发送"
+phControlDone:
+  message: "完成"
+phControlLater:
+  message: "稍后"
+phControlRunningCommand:
+  message: "正在运行 {command}"
+phControlEditing:
+  message: "正在改 {file}"
+phControlReading:
+  message: "正在读 {file}"
+phControlSearching:
+  message: "正在搜索 {query}"
+phControlWorking:
+  message: "正在工作"
+phControlLastSeen:
+  message: "最后在 {time}"
+phControlPin:
+  message: "置顶"
+phControlNothing:
+  message: "这里没有内容"
+# Phone, a conversation and its pages (phThread*)
+phThreadMessage:
+  message: "发消息"
+phThreadDenyWhy:
+  message: "拒绝并说明原因"
+phThreadWaits:
+  message: "等你批准"
+phThreadRead:
+  message: "读了 {count} 个文件"
+phThreadRan:
+  message: "运行 {count} 条命令"
+phThreadEdited:
+  message: "改了 {count} 个文件"
+phThreadSearched:
+  message: "搜索 {count} 次"
+phThreadUsed:
+  message: "用了 {count} 次工具"
+phThreadSteps:
+  message: "{count} 步"
+phThreadFullOutput:
+  message: "完整输出"
+phThreadEarlier:
+  message: "更早 {count} 件"
+phThreadAllFiles:
+  message: "全部 {count} 个文件"
+phThreadViewChanges:
+  message: "查看改动"
+phThreadShip:
+  message: "提交并推送"
+phThreadCreatePR:
+  message: "创建 PR"
+phThreadMerge:
+  message: "合并"
+phThreadMergeAsk:
+  message: "合并 {pr}？"
+phThreadFix:
+  message: "让它修"
+phThreadMerged:
+  message: "{pr} 已合并"
+phThreadChecksPassed:
+  message: "检查已通过"
+phThreadChecksRunning:
+  message: "检查进行中"
+phThreadChecksFailed:
+  message: "{count} 项检查失败"
+phThreadSteer:
+  message: "立即插话"
+phThreadQueue:
+  message: "排队"
+phThreadSelectText:
+  message: "选择文字"
+phThreadSaveRule:
+  message: "存为规则"
+phThreadForkHere:
+  message: "从这里分叉"
+phThreadForkAsk:
+  message: "从这条消息分叉？"
+phThreadRewind:
+  message: "回到这里"
+phThreadRewindAsk:
+  message: "回到这条消息？"
+phThreadPhoto:
+  message: "照片"
+phThreadCamera:
+  message: "拍照"
+phThreadFile:
+  message: "文件"
+phThreadProjectFile:
+  message: "项目文件"
+phThreadCommand:
+  message: "命令"
+phThreadPlanMode:
+  message: "计划模式"
+phThreadPermissions:
+  message: "权限"
+phThreadStash:
+  message: "暂存草稿"
+phThreadSendNew:
+  message: "发给新代理"
+phThreadScopeTurn:
+  message: "本轮改动"
+phThreadScopeUncommitted:
+  message: "未提交"
+phThreadScopeStaged:
+  message: "已暂存"
+phThreadScopeBase:
+  message: "对比 {branch}"
+phThreadExpand:
+  message: "展开 {count} 行"
+phThreadSendComments:
+  message: "把 {count} 条评论发给{name}"
+phThreadHideTests:
+  message: "隐藏测试"
+phThreadHideWhitespace:
+  message: "忽略空白"
+phThreadViewed:
+  message: "标为已看"
+phThreadOwnMessage:
+  message: "自己写说明"
+phThreadAmend:
+  message: "修订上次提交"
+phThreadCommitOnly:
+  message: "只提交"
+# Phone, Compose, Team, orders and a contact's page (phWork*)
+phWorkWhat:
+  message: "要做什么？"
+phWorkStart:
+  message: "开始"
+phWorkAssign:
+  message: "派给{name}"
+phWorkSendAll:
+  message: "群发"
+phWorkMeeting:
+  message: "开会"
+phWorkOffline:
+  message: "连接后发送"
+phWorkPickProject:
+  message: "选择项目"
+phWorkOptions:
+  message: "选项"
+phWorkFind:
+  message: "查找人或代理"
+phWorkNewTask:
+  message: "新任务"
+phWorkFindIn:
+  message: "查找"
+phWorkLater:
+  message: "稍后"
+phWorkCurrent:
+  message: "当前工作"
+phWorkProject:
+  message: "项目"
+phWorkBranch:
+  message: "分支"
+phWorkContext:
+  message: "上下文"
+phWorkMemory:
+  message: "记忆"
+phWorkDepartment:
+  message: "部门"
+phWorkChanges:
+  message: "改动"
+phWorkCommits:
+  message: "提交与 PR"
+phWorkEarlier:
+  message: "更早"
+phWorkOrders:
+  message: "任务单"
+phWorkGroups:
+  message: "群聊"
+phWorkOperations:
+  message: "运营"
+phWorkHire:
+  message: "招聘"
+phWorkNewBot:
+  message: "新机器人"
+phWorkNewGroup:
+  message: "新群聊"
+phWorkFree:
+  message: "空闲"
+phWorkAgents:
+  message: "代理"
+phWorkNewAgent:
+  message: "新代理"
+phWorkNotes:
+  message: "备注"
+phWorkExport:
+  message: "导出"
+phWorkImport:
+  message: "导入会话"
+phWorkCleanup:
+  message: "端口和清理"
+# Phone, Spaces, Settings, Usage, computers and pairing (phSpace*, phSettings*)
+phSpaceAll:
+  message: "全部"
+phSpaceBoard:
+  message: "看板"
+phSpaceCompare:
+  message: "对比"
+phSpaceArchived:
+  message: "已归档"
+phSpaceArrange:
+  message: "分组与筛选"
+phSettingsCode:
+  message: "代码"
+phSettingsAgents:
+  message: "代理"
+phSettingsConnection:
+  message: "连接"
+phSettingsResets:
+  message: "{time} 重置"
+phSettingsCurrent:
+  message: "当前电脑"
+phSettingsUsageAll:
+  message: "全部用量"

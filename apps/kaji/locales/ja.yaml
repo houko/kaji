@@ -7258,3 +7258,284 @@ phoneMore:
   message: "その他"
 phoneNow:
   message: "今"
+# Phone, shared by every page (phone*)
+phoneLostNow:
+  message: "たった今切断"
+phoneLostMinutes:
+  message: "{count}分前に切断"
+phoneLostHours:
+  message: "{count}時間前に切断"
+phoneLostDays:
+  message: "{count}日前に切断"
+phoneContinue:
+  message: "続ける"
+phoneViewFull:
+  message: "全文を見る"
+phoneAnswer:
+  message: "回答する"
+phoneAsksCommand:
+  message: "コマンドの実行許可待ち"
+phoneAsksEdit:
+  message: "ファイルの変更許可待ち"
+phoneAsksUse:
+  message: "{tool} の使用許可待ち"
+phoneAsksQuestion:
+  message: "質問があります"
+phoneAsksQuestions:
+  message: "質問が{count}件あります"
+phoneAsksPlan:
+  message: "計画の確認待ち"
+phoneAsksAccept:
+  message: "検収待ち"
+phoneAsksMerge:
+  message: "PR をマージできます"
+phoneAsksFailed:
+  message: "失敗しました"
+phoneAlwaysAllow:
+  message: "{command} を常に許可"
+phoneAlwaysAllowAsk:
+  message: "{command} を常に許可しますか？"
+phoneAlwaysAllowed:
+  message: "常に許可しました"
+phoneApproved:
+  message: "承認しました"
+phoneAccepted:
+  message: "検収しました"
+phoneNextRequest:
+  message: "次のリクエスト"
+phoneWaitingElsewhere:
+  message: "ほかに{count}件の会話が待っています"
+phoneTeam:
+  message: "チーム"
+phoneNewConversation:
+  message: "新しい会話"
+# Phone, the Control list and its deck (phControl*)
+phControlAll:
+  message: "すべて"
+phControlWaiting:
+  message: "あなた待ち"
+phControlRunning:
+  message: "実行中"
+phControlNew:
+  message: "新着"
+phControlFailed:
+  message: "失敗"
+phControlSnoozed:
+  message: "延期中"
+phControlQueued:
+  message: "送信待ち"
+phControlDone:
+  message: "完了"
+phControlLater:
+  message: "あとで"
+phControlRunningCommand:
+  message: "{command} を実行中"
+phControlEditing:
+  message: "{file} を編集中"
+phControlReading:
+  message: "{file} を確認中"
+phControlSearching:
+  message: "{query} を検索中"
+phControlWorking:
+  message: "作業中"
+phControlLastSeen:
+  message: "最終 {time}"
+phControlPin:
+  message: "一番上に固定"
+phControlNothing:
+  message: "該当なし"
+# Phone, a conversation and its pages (phThread*)
+phThreadMessage:
+  message: "メッセージ"
+phThreadDenyWhy:
+  message: "理由を添えて拒否"
+phThreadWaits:
+  message: "承認待ち"
+phThreadRead:
+  message: "{count}ファイルを確認"
+phThreadRan:
+  message: "{count}件のコマンドを実行"
+phThreadEdited:
+  message: "{count}ファイルを変更"
+phThreadSearched:
+  message: "{count}回検索"
+phThreadUsed:
+  message: "ツールを{count}回使用"
+phThreadSteps:
+  message: "{count}ステップ"
+phThreadFullOutput:
+  message: "全出力"
+phThreadEarlier:
+  message: "以前の{count}件"
+phThreadAllFiles:
+  message: "全{count}ファイル"
+phThreadViewChanges:
+  message: "変更を見る"
+phThreadShip:
+  message: "コミットしてプッシュ"
+phThreadCreatePR:
+  message: "PR を作成"
+phThreadMerge:
+  message: "マージ"
+phThreadMergeAsk:
+  message: "{pr} をマージしますか？"
+phThreadFix:
+  message: "修正させる"
+phThreadMerged:
+  message: "{pr} をマージしました"
+phThreadChecksPassed:
+  message: "チェック合格"
+phThreadChecksRunning:
+  message: "チェック中"
+phThreadChecksFailed:
+  message: "{count}件のチェックが失敗"
+phThreadSteer:
+  message: "今すぐ割り込む"
+phThreadQueue:
+  message: "キューに追加"
+phThreadSelectText:
+  message: "テキストを選択"
+phThreadSaveRule:
+  message: "ルールとして保存"
+phThreadForkHere:
+  message: "ここから分岐"
+phThreadForkAsk:
+  message: "このメッセージから分岐しますか？"
+phThreadRewind:
+  message: "ここまで戻す"
+phThreadRewindAsk:
+  message: "このメッセージまで戻しますか？"
+phThreadPhoto:
+  message: "写真"
+phThreadCamera:
+  message: "カメラ"
+phThreadFile:
+  message: "ファイル"
+phThreadProjectFile:
+  message: "プロジェクトのファイル"
+phThreadCommand:
+  message: "コマンド"
+phThreadPlanMode:
+  message: "計画モード"
+phThreadPermissions:
+  message: "権限"
+phThreadStash:
+  message: "下書きを退避"
+phThreadSendNew:
+  message: "新しいエージェントに送信"
+phThreadScopeTurn:
+  message: "このターン"
+phThreadScopeUncommitted:
+  message: "未コミット"
+phThreadScopeStaged:
+  message: "ステージ済み"
+phThreadScopeBase:
+  message: "{branch} と比較"
+phThreadExpand:
+  message: "{count}行を展開"
+phThreadSendComments:
+  message: "コメント{count}件を{name}に送信"
+phThreadHideTests:
+  message: "テストを隠す"
+phThreadHideWhitespace:
+  message: "空白を無視"
+phThreadViewed:
+  message: "確認済みにする"
+phThreadOwnMessage:
+  message: "メッセージを書く"
+phThreadAmend:
+  message: "前回のコミットを修正"
+phThreadCommitOnly:
+  message: "コミットのみ"
+# Phone, Compose, Team, orders and a contact's page (phWork*)
+phWorkWhat:
+  message: "何をしますか？"
+phWorkStart:
+  message: "開始"
+phWorkAssign:
+  message: "{name}に任せる"
+phWorkSendAll:
+  message: "全員に送信"
+phWorkMeeting:
+  message: "会議"
+phWorkOffline:
+  message: "接続後に送信"
+phWorkPickProject:
+  message: "プロジェクトを選択"
+phWorkOptions:
+  message: "オプション"
+phWorkFind:
+  message: "人やエージェントを検索"
+phWorkNewTask:
+  message: "新しいタスク"
+phWorkFindIn:
+  message: "検索"
+phWorkLater:
+  message: "あとで"
+phWorkCurrent:
+  message: "作業中"
+phWorkProject:
+  message: "プロジェクト"
+phWorkBranch:
+  message: "ブランチ"
+phWorkContext:
+  message: "コンテキスト"
+phWorkMemory:
+  message: "メモリー"
+phWorkDepartment:
+  message: "部署"
+phWorkChanges:
+  message: "変更"
+phWorkCommits:
+  message: "コミットと PR"
+phWorkEarlier:
+  message: "以前"
+phWorkOrders:
+  message: "注文"
+phWorkGroups:
+  message: "グループ"
+phWorkOperations:
+  message: "運営"
+phWorkHire:
+  message: "採用"
+phWorkNewBot:
+  message: "新しいボット"
+phWorkNewGroup:
+  message: "新しいグループ"
+phWorkFree:
+  message: "待機中"
+phWorkAgents:
+  message: "エージェント"
+phWorkNewAgent:
+  message: "新しいエージェント"
+phWorkNotes:
+  message: "メモ"
+phWorkExport:
+  message: "書き出す"
+phWorkImport:
+  message: "セッションを読み込む"
+phWorkCleanup:
+  message: "ポートと整理"
+# Phone, Spaces, Settings, Usage, computers and pairing (phSpace*, phSettings*)
+phSpaceAll:
+  message: "すべて"
+phSpaceBoard:
+  message: "ボード"
+phSpaceCompare:
+  message: "比較"
+phSpaceArchived:
+  message: "アーカイブ"
+phSpaceArrange:
+  message: "グループと絞り込み"
+phSettingsCode:
+  message: "コード"
+phSettingsAgents:
+  message: "エージェント"
+phSettingsConnection:
+  message: "接続"
+phSettingsResets:
+  message: "{time}にリセット"
+phSettingsCurrent:
+  message: "現在のパソコン"
+phSettingsUsageAll:
+  message: "使用量の詳細"

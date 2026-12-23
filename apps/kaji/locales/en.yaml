@@ -7332,3 +7332,284 @@ phoneMore:
 phoneNow:
   message: "Now"
   description: "Age of a phone list row that was active within the last minute."
+# Phone, shared by every page (phone*)
+phoneLostNow:
+  message: "Just disconnected"
+phoneLostMinutes:
+  message: "Disconnected {count, plural, one {# minute} other {# minutes}} ago"
+phoneLostHours:
+  message: "Disconnected {count, plural, one {# hour} other {# hours}} ago"
+phoneLostDays:
+  message: "Disconnected {count, plural, one {# day} other {# days}} ago"
+phoneContinue:
+  message: "Continue"
+phoneViewFull:
+  message: "View all"
+phoneAnswer:
+  message: "Answer"
+phoneAsksCommand:
+  message: "Wants to run a command"
+phoneAsksEdit:
+  message: "Wants to change files"
+phoneAsksUse:
+  message: "Wants to use {tool}"
+phoneAsksQuestion:
+  message: "Asks you a question"
+phoneAsksQuestions:
+  message: "{count, plural, one {Asks you # question} other {Asks you # questions}}"
+phoneAsksPlan:
+  message: "Plan waits for you"
+phoneAsksAccept:
+  message: "Waits for acceptance"
+phoneAsksMerge:
+  message: "PR can be merged"
+phoneAsksFailed:
+  message: "Failed"
+phoneAlwaysAllow:
+  message: "Always allow {command}"
+phoneAlwaysAllowAsk:
+  message: "Always allow {command}?"
+phoneAlwaysAllowed:
+  message: "Always allowed"
+phoneApproved:
+  message: "Approved"
+phoneAccepted:
+  message: "Accepted"
+phoneNextRequest:
+  message: "Next request"
+phoneWaitingElsewhere:
+  message: "{count, plural, one {# other conversation waits for you} other {# other conversations wait for you}}"
+phoneTeam:
+  message: "Team"
+phoneNewConversation:
+  message: "New conversation"
+# Phone, the Control list and its deck (phControl*)
+phControlAll:
+  message: "All"
+phControlWaiting:
+  message: "Needs you"
+phControlRunning:
+  message: "Running"
+phControlNew:
+  message: "New"
+phControlFailed:
+  message: "Failed"
+phControlSnoozed:
+  message: "Snoozed"
+phControlQueued:
+  message: "To send"
+phControlDone:
+  message: "Done"
+phControlLater:
+  message: "Later"
+phControlRunningCommand:
+  message: "Running {command}"
+phControlEditing:
+  message: "Editing {file}"
+phControlReading:
+  message: "Reading {file}"
+phControlSearching:
+  message: "Searching {query}"
+phControlWorking:
+  message: "Working"
+phControlLastSeen:
+  message: "Last active {time}"
+phControlPin:
+  message: "Pin to top"
+phControlNothing:
+  message: "Nothing here"
+# Phone, a conversation and its pages (phThread*)
+phThreadMessage:
+  message: "Message"
+phThreadDenyWhy:
+  message: "Deny and say why"
+phThreadWaits:
+  message: "Waits for your approval"
+phThreadRead:
+  message: "{count, plural, one {read # file} other {read # files}}"
+phThreadRan:
+  message: "{count, plural, one {ran # command} other {ran # commands}}"
+phThreadEdited:
+  message: "{count, plural, one {changed # file} other {changed # files}}"
+phThreadSearched:
+  message: "{count, plural, one {searched once} other {searched # times}}"
+phThreadUsed:
+  message: "{count, plural, one {used # tool} other {used # tools}}"
+phThreadSteps:
+  message: "{count, plural, one {# step} other {# steps}}"
+phThreadFullOutput:
+  message: "Full output"
+phThreadEarlier:
+  message: "{count, plural, one {# earlier} other {# earlier}}"
+phThreadAllFiles:
+  message: "{count, plural, one {All # file} other {All # files}}"
+phThreadViewChanges:
+  message: "View changes"
+phThreadShip:
+  message: "Commit and push"
+phThreadCreatePR:
+  message: "Create PR"
+phThreadMerge:
+  message: "Merge"
+phThreadMergeAsk:
+  message: "Merge {pr}?"
+phThreadFix:
+  message: "Have it fixed"
+phThreadMerged:
+  message: "{pr} merged"
+phThreadChecksPassed:
+  message: "Checks passed"
+phThreadChecksRunning:
+  message: "Checks running"
+phThreadChecksFailed:
+  message: "{count, plural, one {# check failed} other {# checks failed}}"
+phThreadSteer:
+  message: "Interrupt now"
+phThreadQueue:
+  message: "Queue"
+phThreadSelectText:
+  message: "Select text"
+phThreadSaveRule:
+  message: "Save as a rule"
+phThreadForkHere:
+  message: "Fork from here"
+phThreadForkAsk:
+  message: "Fork from this message?"
+phThreadRewind:
+  message: "Go back to here"
+phThreadRewindAsk:
+  message: "Go back to this message?"
+phThreadPhoto:
+  message: "Photo"
+phThreadCamera:
+  message: "Camera"
+phThreadFile:
+  message: "File"
+phThreadProjectFile:
+  message: "Project file"
+phThreadCommand:
+  message: "Command"
+phThreadPlanMode:
+  message: "Plan mode"
+phThreadPermissions:
+  message: "Permissions"
+phThreadStash:
+  message: "Stash draft"
+phThreadSendNew:
+  message: "Send to a new agent"
+phThreadScopeTurn:
+  message: "This turn"
+phThreadScopeUncommitted:
+  message: "Uncommitted"
+phThreadScopeStaged:
+  message: "Staged"
+phThreadScopeBase:
+  message: "Against {branch}"
+phThreadExpand:
+  message: "{count, plural, one {Show # line} other {Show # lines}}"
+phThreadSendComments:
+  message: "{count, plural, one {Send # comment to {name}} other {Send # comments to {name}}}"
+phThreadHideTests:
+  message: "Hide tests"
+phThreadHideWhitespace:
+  message: "Ignore whitespace"
+phThreadViewed:
+  message: "Mark as viewed"
+phThreadOwnMessage:
+  message: "Write the message"
+phThreadAmend:
+  message: "Amend the last commit"
+phThreadCommitOnly:
+  message: "Commit only"
+# Phone, Compose, Team, orders and a contact's page (phWork*)
+phWorkWhat:
+  message: "What needs doing?"
+phWorkStart:
+  message: "Start"
+phWorkAssign:
+  message: "Give to {name}"
+phWorkSendAll:
+  message: "Send to all"
+phWorkMeeting:
+  message: "Meet"
+phWorkOffline:
+  message: "Sends once connected"
+phWorkPickProject:
+  message: "Pick a project"
+phWorkOptions:
+  message: "Options"
+phWorkFind:
+  message: "Find a person or an agent"
+phWorkNewTask:
+  message: "New task"
+phWorkFindIn:
+  message: "Find"
+phWorkLater:
+  message: "Later"
+phWorkCurrent:
+  message: "Working on"
+phWorkProject:
+  message: "Project"
+phWorkBranch:
+  message: "Branch"
+phWorkContext:
+  message: "Context"
+phWorkMemory:
+  message: "Memory"
+phWorkDepartment:
+  message: "Department"
+phWorkChanges:
+  message: "Changes"
+phWorkCommits:
+  message: "Commits and PR"
+phWorkEarlier:
+  message: "Earlier"
+phWorkOrders:
+  message: "Orders"
+phWorkGroups:
+  message: "Groups"
+phWorkOperations:
+  message: "Operations"
+phWorkHire:
+  message: "Hire"
+phWorkNewBot:
+  message: "New bot"
+phWorkNewGroup:
+  message: "New group"
+phWorkFree:
+  message: "Free"
+phWorkAgents:
+  message: "Agents"
+phWorkNewAgent:
+  message: "New agent"
+phWorkNotes:
+  message: "Notes"
+phWorkExport:
+  message: "Export"
+phWorkImport:
+  message: "Import a session"
+phWorkCleanup:
+  message: "Ports and cleanup"
+# Phone, Spaces, Settings, Usage, computers and pairing (phSpace*, phSettings*)
+phSpaceAll:
+  message: "All"
+phSpaceBoard:
+  message: "Board"
+phSpaceCompare:
+  message: "Compare"
+phSpaceArchived:
+  message: "Archived"
+phSpaceArrange:
+  message: "Group and filter"
+phSettingsCode:
+  message: "Code"
+phSettingsAgents:
+  message: "Agents"
+phSettingsConnection:
+  message: "Connection"
+phSettingsResets:
+  message: "Resets {time}"
+phSettingsCurrent:
+  message: "Current computer"
+phSettingsUsageAll:
+  message: "All usage"
