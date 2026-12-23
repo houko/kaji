@@ -357,6 +357,48 @@ func TestPoseOfficeHalfRate(t *testing.T) {
 	}
 }
 
+// TestPoseOfficeWalkersAtRest checks that in an office drawn at restRate the distant staff who walk are reposed on every frame, while the seated ones still take turns.
+func TestPoseOfficeWalkersAtRest(t *testing.T) {
+	scene := buildStudio(t)
+	crews := fullCrews()
+	r, _ := layoutRoom("engineering")
+	w := &world{built: scene, office: true, room: "engineering", player: r.at(r.Inside), elapsed: 10}
+	f := Floor{Office: true, Room: "engineering", Crews: &crews, Names: crews[slices.Index(officeRooms, "engineering")].Names}
+	cam := w.camera(1.6)
+	w.poseOffice(f, cam)
+	// reposed draws one frame after the distant staff were last drawn off by the given distance, and counts those who caught up.
+	reposed := func(rate, off float32) (n, distant int) {
+		var far []*scene3d.Node
+		var was []math3d.Quat
+		for _, m := range staffModels {
+			for i := range staffPerModel {
+				node := scene.Objects[staffID(m, i)]
+				if node.Visible && node.Local.Pos.Sub(cam.Pos).Len() > staffHalfRate+1 {
+					node.SetPosition(node.Local.Pos.Add(vec{X: off}))
+					far, was = append(far, node), append(was, node.FindByName("head").Local.Rot)
+				}
+			}
+		}
+		w.elapsed += 1 / rate
+		w.poseOffice(f, cam)
+		for i, node := range far {
+			if node.FindByName("head").Local.Rot != was[i] {
+				n++
+			}
+		}
+		return n, len(far)
+	}
+	if n, distant := reposed(restRate, .05); distant < 4 || n != distant {
+		t.Errorf("%d of %d distant walkers were reposed in a frame at %d a second, want all", n, distant, restRate)
+	}
+	if n, distant := reposed(restRate, 0); n == 0 || n == distant {
+		t.Errorf("%d of %d distant seated staff were reposed in a frame at %d a second, want about half", n, distant, restRate)
+	}
+	if n, distant := reposed(liveRate, .05); n == 0 || n == distant {
+		t.Errorf("%d of %d distant walkers were reposed in a frame at %d a second, want about half", n, distant, liveRate)
+	}
+}
+
 func TestLeadErrands(t *testing.T) {
 	for _, id := range officeRooms {
 		r, _ := layoutRoom(id)
