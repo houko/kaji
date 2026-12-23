@@ -14,9 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const swapHelperEnv = "SWAP_TEST_HELPER_DAEMON"
@@ -196,5 +198,64 @@ func TestSwapDaemonHotSwapAndRollback(t *testing.T) {
 	}
 	if sel, err := devrelease.LoadDaemonSelection(home); err != nil || sel != (devrelease.DaemonSelection{}) {
 		t.Fatalf("selection after clearing: %+v, %v", sel, err)
+	}
+}
+
+func TestStopWhenIdleLeavesABusyDaemonAlone(t *testing.T) {
+	v1, _, _ := makeSwapTestBinaries(t)
+	home := t.TempDir()
+	prev := cmdutil.FlagHome
+	cmdutil.FlagHome = home
+	t.Cleanup(func() {
+		cmdutil.FlagHome = prev
+		_, _ = control.Stop(home, control.StopOptions{Timeout: 5 * time.Second, Force: true})
+	})
+	started, err := control.Start(control.StartOptions{Home: home, Binary: v1, Args: []string{"--listen", "127.0.0.1:0"}, Timeout: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cl, err := devrelease.Connect(ctx, started.Instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	// The demo provider's turn runs in the daemon and waits at its permission prompt.
+	a, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "Run shell verification with permission"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := func() error {
+		cmd := newDaemonStopCmd()
+		cmd.SetArgs([]string{"--when-idle", "--keep-terminals"})
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		return cmd.ExecuteContext(ctx)
+	}
+	for {
+		b, err := cl.DaemonBusy(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Busy {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// The SSH bootstrap script looks for these words.
+	if err := stop(); err == nil || !strings.Contains(err.Error(), "daemon is busy") {
+		t.Fatalf("stop while busy: %v", err)
+	}
+	if b, err := cl.DaemonBusy(ctx); err != nil || b.PreparingRestart {
+		t.Fatalf("the daemon still holds new work: %+v, %v", b, err)
+	}
+	if err := cl.DeleteAgent(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := control.Find(home); ok || err != nil {
+		t.Fatalf("still running: %v, %v", ok, err)
 	}
 }

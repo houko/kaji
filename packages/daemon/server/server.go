@@ -787,6 +787,12 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		}
 		switch env.Type {
 		case protocol.EnvelopeHello:
+			// The versions are compared first, so a hello that cannot work does not use up a pairing invitation.
+			version, err := protocol.NegotiateProtocol(protocol.AnnouncedProtocols(env.MinProtocolVersion, env.ProtocolVersion), protocol.SupportedProtocols())
+			if err != nil {
+				writeAndClose(ctx, transport, helloRejection(err), protocol.HelloProtocolMismatch)
+				return
+			}
 			if err := d.admitHello(client, env); err != nil {
 				writeAndClose(ctx, transport, helloRejection(err), "unauthorized")
 				return
@@ -795,7 +801,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			client.mu.Lock()
 			client.meta.clientInfo = env.ClientInfo
 			client.mu.Unlock()
-			d.sendServerInfo(client)
+			d.sendServerInfo(client, version)
 			d.notifyClientsChanged()
 		case protocol.EnvelopeTunnelHello:
 			// The socket becomes a multiplexed TCP tunnel; the tunnel session owns it from here on.
@@ -900,23 +906,25 @@ func (c *wsClient) close() {
 	_ = c.transport.Close(websocket.StatusNormalClosure, "closed")
 }
 
-func (d *Daemon) sendServerInfo(client *wsClient) {
+func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 	host, _ := os.Hostname()
 	client.mu.Lock()
 	principalID := client.principalID
 	perms := client.perms.list()
 	client.mu.Unlock()
 	payload, _ := json.Marshal(protocol.ServerInfoPayload{
-		Status:          "server_info",
-		ServerID:        d.cfgMgr.ServerID(),
-		Hostname:        host,
-		Version:         Version,
-		BuildSHA256:     developmentDigest(),
-		ProtocolVersion: protocol.ProtocolVersion,
-		OS:              runtime.GOOS,
-		Arch:            runtime.GOARCH,
-		HomeDir:         d.cfgMgr.HomeDir(),
-		Generation:      d.store.Generation(),
+		Status:             "server_info",
+		ServerID:           d.cfgMgr.ServerID(),
+		Hostname:           host,
+		Version:            Version,
+		BuildSHA256:        developmentDigest(),
+		ProtocolVersion:    protocol.ProtocolVersion,
+		MinProtocolVersion: protocol.MinProtocolVersion,
+		SessionProtocol:    sessionProtocol,
+		OS:                 runtime.GOOS,
+		Arch:               runtime.GOARCH,
+		HomeDir:            d.cfgMgr.HomeDir(),
+		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
 			DispatchAttachments:     true,

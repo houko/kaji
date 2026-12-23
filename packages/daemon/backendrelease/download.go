@@ -127,7 +127,7 @@ func (r Release) Stage(ctx context.Context, home string) (devrelease.DaemonTarge
 		return zero, err
 	}
 	bin := devrelease.Binary(dir, "kaji-cli")
-	t := devrelease.DaemonTarget{Binary: bin, SHA256: r.SHA256, Version: r.Version(), Protocol: protocol.ProtocolVersion, Repo: Repository}
+	t := devrelease.DaemonTarget{Binary: bin, SHA256: r.SHA256, Version: r.Version(), Protocol: protocol.ProtocolVersion, MinProtocol: protocol.MinProtocolVersion, Repo: Repository}
 	if _, _, err = devrelease.VerifyDaemonTarget(home, t); err == nil {
 		return t, nil
 	}

@@ -22,7 +22,9 @@ type DaemonTarget struct {
 	Revision string `json:"revision,omitempty"`
 	Version  string `json:"version,omitempty"`
 	Repo     string `json:"repo,omitempty"`
-	Protocol int    `json:"protocol,omitempty"`
+	// Protocol and MinProtocol are the newest and the oldest wire protocol version the backend speaks; zero when unknown.
+	Protocol    int `json:"protocol,omitempty"`
+	MinProtocol int `json:"minProtocol,omitempty"`
 }
 
 // DaemonSelection persists the active and previous backend selections in <home>/daemon-builds/selected.json.
@@ -136,8 +138,10 @@ func VerifyDaemonTarget(home string, t DaemonTarget) (binary, version string, er
 	if t.Binary == "" {
 		return "", "", errors.New("empty daemon target")
 	}
-	if t.Protocol != 0 && t.Protocol != protocol.ProtocolVersion {
-		return "", "", fmt.Errorf("backend protocol %d does not match %d", t.Protocol, protocol.ProtocolVersion)
+	if t.Protocol != 0 {
+		if _, err := protocol.NegotiateProtocol(protocol.SupportedProtocols(), protocol.AnnouncedProtocols(t.MinProtocol, t.Protocol)); err != nil {
+			return "", "", err
+		}
 	}
 	if !isExecutableFile(t.Binary) {
 		return "", "", fmt.Errorf("backend binary %s is not executable", t.Binary)

@@ -109,6 +109,7 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(Bootstra
 	if plan.UpToDate {
 		return probe, finishBootstrap(ctx, t, opts.Version, onEvent)
 	}
+	onEvent(BootstrapEvent{Kind: "installing", Message: opts.Version})
 	if plan.Source == SourceRelease {
 		progress("Downloading kaji %s for %s", opts.Version, probe.Platform)
 		opts.Local, err = opts.Release(ctx, probe.Platform)

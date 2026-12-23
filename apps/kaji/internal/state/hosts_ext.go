@@ -61,6 +61,8 @@ type hostExtState struct {
 	mu  sync.Mutex
 	ssh map[string]sshProxy
 	bg  map[string]*backgroundHost
+	// setups holds the running and finished setups by SSH target (host_upgrade.go).
+	setups map[string]*hostSetup
 }
 
 // sshTarget returns the validated SSH target of a host.
@@ -407,6 +409,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			err = cl.Connect(cctx)
 			cancel()
+			s.upgradeHost(host, cl, err)
 		}
 		if err == nil {
 			lctx, cancel := context.WithTimeout(ctx, 10*time.Second)

@@ -38,7 +38,9 @@ type Manifest struct {
 	Component                                        string `json:"Component,omitempty"`
 	Revision, Source, Platform, App, Server, Channel string
 	Protocol                                         int
-	StudioRevision                                   int `json:"StudioRevision,omitempty"`
+	// MinProtocol is the oldest wire protocol version the release speaks; releases without it speak only Protocol.
+	MinProtocol    int `json:"MinProtocol,omitempty"`
+	StudioRevision int `json:"StudioRevision,omitempty"`
 	// Version is the build's version; empty in packages that carry only their revision.
 	Version string `json:"Version,omitempty"`
 }
@@ -111,8 +113,11 @@ func verifyDirectory(dir, id string, daemonOnly bool) (Manifest, error) {
 	if err = json.Unmarshal(raw, &m); err != nil {
 		return m, err
 	}
-	if m.Source != "github.com/yldm-ai/kaji" || m.Platform != runtime.GOOS+"/"+runtime.GOARCH || m.Channel != "development" || m.Protocol != protocol.ProtocolVersion || len(m.Revision) != 40 {
+	if m.Source != "github.com/yldm-ai/kaji" || m.Platform != runtime.GOOS+"/"+runtime.GOARCH || m.Channel != "development" || len(m.Revision) != 40 {
 		return m, errors.New("incompatible development release")
+	}
+	if _, err := protocol.NegotiateProtocol(protocol.SupportedProtocols(), protocol.AnnouncedProtocols(m.MinProtocol, m.Protocol)); err != nil {
+		return m, fmt.Errorf("incompatible development release: %w", err)
 	}
 	var files map[string]string
 	if daemonOnly {
@@ -295,6 +300,7 @@ func newManifest(ctx context.Context, repo, rev, component string) Manifest {
 		Source:         "github.com/yldm-ai/kaji",
 		Platform:       runtime.GOOS + "/" + runtime.GOARCH,
 		Protocol:       protocol.ProtocolVersion,
+		MinProtocol:    protocol.MinProtocolVersion,
 		StudioRevision: protocol.StudioProtocolRevision,
 		Channel:        "development",
 	}
