@@ -65,11 +65,52 @@ func TestProjectGroupsConsecutiveToolCalls(t *testing.T) {
 		t.Fatalf("keys = %v, want %v", keys(got), want)
 	}
 	g := got[3]
-	if g.Kind != EntryToolGroup || len(g.Calls) != 4 || !g.Loading {
+	if g.Kind != EntryToolGroup || len(g.Calls) != 4 || g.Live {
 		t.Fatalf("group = %+v", g)
 	}
 	if want := (Summary{EditedFiles: 1, Commands: 1, Searches: 1}); g.Summary != want {
 		t.Fatalf("summary = %+v, want %+v", g.Summary, want)
+	}
+}
+
+// The group an agent works on is live from its first call to the reply or the end of the turn, whatever its calls say in between.
+func TestProjectMarksTheGroupTheAgentWorksOn(t *testing.T) {
+	stale := tool(2, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallRunning)
+	thinking := thought(3)
+	thinking.Item.Streaming = true
+	done := tool(4, "Edit", protocol.ToolDetailEdit, "main.go", protocol.ToolCallCompleted)
+	work := []protocol.TimelineRow{user(1, "fix it"), tool(2, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted), thought(3), done}
+	unfinished := []protocol.TimelineRow{user(1, "fix it"), stale, thinking, done}
+	with := func(rows []protocol.TimelineRow, more ...protocol.TimelineRow) []protocol.TimelineRow {
+		return append(slices.Clone(rows), more...)
+	}
+	for _, tc := range []struct {
+		name string
+		rows []protocol.TimelineRow
+		open bool
+		live []string
+	}{
+		{"between two calls", work, true, []string{"g:2"}},
+		{"during a call", with(work, tool(5, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallRunning)), true, []string{"g:2"}},
+		{"after a reply", with(unfinished, reply(5, "Fixed.")), true, nil},
+		{"after the turn", unfinished, false, nil},
+		{"an earlier turn", with(unfinished, user(5, "again"), tool(6, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted), thought(7)), true, []string{"g:6"}},
+	} {
+		for _, display := range []Display{DisplayFull, DisplayCollapseToolCalls, DisplayCollapseTurns} {
+			want := tc.live
+			if display == DisplayFull {
+				want = nil
+			}
+			var live []string
+			for _, e := range Project(tc.rows, display, tc.open, nil) {
+				if e.Live {
+					live = append(live, e.Key)
+				}
+			}
+			if !slices.Equal(live, want) {
+				t.Errorf("%s, %s: live = %v, want %v", tc.name, display, live, want)
+			}
+		}
 	}
 }
 
@@ -212,6 +253,21 @@ func TestCurrentStepDoesNotRepeatPreviousTurn(t *testing.T) {
 	}
 	if CurrentStep(append(rows, user(2, "next"))) != "" {
 		t.Fatal("leaked a previous turn's operation")
+	}
+}
+
+func TestLatestStepStaysBetweenCalls(t *testing.T) {
+	first := tool(1, "Read", protocol.ToolDetailRead, "a.go", protocol.ToolCallCompleted)
+	second := tool(2, "Read", protocol.ToolDetailRead, "b.go", protocol.ToolCallCompleted)
+	if got := LatestStep([]protocol.TimelineRow{first, second, thought(3)}); got != "Read · b.go" {
+		t.Fatalf("between calls = %q", got)
+	}
+	first.Item.ToolStatus = protocol.ToolCallRunning
+	if got := LatestStep([]protocol.TimelineRow{first, second}); got != "Read · a.go" {
+		t.Fatalf("with a call running = %q", got)
+	}
+	if got := LatestStep([]protocol.TimelineRow{thought(1)}); got != "" {
+		t.Fatalf("without a call = %q", got)
 	}
 }
 
