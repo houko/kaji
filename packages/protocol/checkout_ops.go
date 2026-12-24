@@ -104,6 +104,16 @@ type MergeToBaseRequest struct {
 	CommitMessage      string `json:"commitMessage,omitempty"`
 }
 
+// CheckoutFetchUpstreamRequest asks for a fetch of the branch that Cwd's branch pulls from.
+type CheckoutFetchUpstreamRequest struct {
+	Cwd string `json:"cwd"`
+}
+
+// CheckoutFetchUpstreamResponse says whether the fetch found anything new.
+type CheckoutFetchUpstreamResponse struct {
+	Moved bool `json:"moved"`
+}
+
 // MergeFromBaseRequest merges the base branch (local or origin, whichever is further ahead) into the checkout's branch.
 type MergeFromBaseRequest struct {
 	Cwd     string `json:"cwd"`

@@ -89,24 +89,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 		raw := app.GitCommits.Get()
 		out := make([]commitgraph.Commit, 0, len(raw))
 		for i, c := range raw {
-			var refs []commitgraph.Ref
-			for _, r := range c.Refs {
-				kind := commitgraph.RefBranch
-				name := r
-				curr := false
-				switch {
-				case strings.HasPrefix(r, "HEAD -> "):
-					kind = commitgraph.RefHead
-					name = strings.TrimPrefix(r, "HEAD -> ")
-					curr = true
-				case strings.HasPrefix(r, "tag: "):
-					kind = commitgraph.RefTag
-					name = strings.TrimPrefix(r, "tag: ")
-				case strings.Contains(r, "/"):
-					kind = commitgraph.RefRemote
-				}
-				refs = append(refs, commitgraph.Ref{Name: name, Kind: kind, Current: curr})
-			}
 			out = append(out, commitgraph.Commit{
 				Hash:    c.Hash,
 				Parents: c.Parents,
@@ -114,7 +96,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				Subject: c.Subject,
 				Author:  c.Author,
 				Date:    c.Timestamp,
-				Refs:    refs,
+				Refs:    graphRefs(c),
 				Head:    i == 0,
 			})
 		}
@@ -245,27 +227,14 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							motion.Action{
-								TextFunc: func() string { return locales.GitPull(cx) },
+								TestID:   "git-pull",
+								TextFunc: func() string { return pullLabel(cx, app) },
 								Icon:     lucide.ArrowDown,
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
-								OnPress: func() {
-									cl := app.Client()
-									ws := app.SelectedWorkspace()
-									if cl == nil || ws == nil {
-										return
-									}
-									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-										defer cancel()
-										if err := cl.Pull(ctx, ws.Cwd); err != nil {
-											app.Scope.Post(func() { app.NotifyError(err.Error()) })
-											return
-										}
-										app.Scope.Post(func() { app.NotifyInfo(locales.GitPulledLatest(cx)) })
-										refresh()
-									}()
-								},
+								Disabled: app.Ship.Running,
+								Busy:     func() bool { r := app.Ship.Current(); return r.Phase == state.ShipRunning && r.Kind == state.ShipPull },
+								OnPress:  func() { app.Ship.Run(state.ShipPull, shipTimeout, shipPullOp(false)) },
 							},
 							motion.Action{
 								TestID:   "git-open-prs-btn",
@@ -876,6 +845,51 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			ops.checkDetailsDialog(cx),
 		},
 	}
+}
+
+// graphRefs are the refs of a commit as the graph draws them.
+func graphRefs(c protocol.GitCommit) []commitgraph.Ref {
+	if c.RefList == nil {
+		return shortRefs(c.Refs)
+	}
+	kinds := map[string]commitgraph.RefKind{protocol.GitRefBranch: commitgraph.RefBranch, protocol.GitRefRemote: commitgraph.RefRemote, protocol.GitRefTag: commitgraph.RefTag, protocol.GitRefHead: commitgraph.RefHead}
+	refs := make([]commitgraph.Ref, 0, len(c.RefList))
+	for _, r := range c.RefList {
+		kind, known := kinds[r.Kind]
+		if !known {
+			continue
+		}
+		if r.Current {
+			kind = commitgraph.RefHead
+		}
+		refs = append(refs, commitgraph.Ref{Name: r.Name, Kind: kind, Current: r.Current})
+	}
+	return refs
+}
+
+// shortRefs guesses the kinds of refs from a daemon that sends only their short names, where any branch with a slash looks like a remote's.
+func shortRefs(short []string) []commitgraph.Ref {
+	var refs []commitgraph.Ref
+	for _, r := range short {
+		ref := commitgraph.Ref{Name: r}
+		if name, ok := strings.CutPrefix(r, "HEAD -> "); ok {
+			ref = commitgraph.Ref{Name: name, Kind: commitgraph.RefHead, Current: true}
+		} else if name, ok := strings.CutPrefix(r, "tag: "); ok {
+			ref = commitgraph.Ref{Name: name, Kind: commitgraph.RefTag}
+		} else if strings.Contains(r, "/") {
+			ref.Kind = commitgraph.RefRemote
+		}
+		refs = append(refs, ref)
+	}
+	return refs
+}
+
+// pullLabel is Pull with the number of commits it brings.
+func pullLabel(cx *core.Scope, app *state.AppState) string {
+	if st := app.CheckoutStatus.Get(); st != nil && st.Behind > 0 {
+		return locales.GitPullCount(cx, strconv.Itoa(st.Behind))
+	}
+	return locales.GitPull(cx)
 }
 
 func nonEmptyIssueID(issue protocol.ForgeIssue) string {
