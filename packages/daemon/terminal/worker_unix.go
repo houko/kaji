@@ -506,13 +506,14 @@ func (m *Manager) RestoreDetached() int {
 		info.Activity = nil
 		info.Busy = false
 		info.CommandRunning = false
+		info.Named = meta.ManualTitle
 		if info.Slot >= m.nextSlot {
 			m.nextSlot = info.Slot + 1
 			if m.nextSlot == 0 {
 				m.nextSlot = 1
 			}
 		}
-		s := m.newSession(info, proc, meta.Token, meta.ManualTitle)
+		s := m.newSession(info, proc, meta.Token)
 		m.sessions[info.ID] = s
 		m.mu.Unlock()
 

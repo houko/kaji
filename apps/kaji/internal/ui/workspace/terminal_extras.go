@@ -1,9 +1,6 @@
 package workspace
 
 import (
-	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -124,106 +121,26 @@ func (s *terminalSearch) end() {
 	s.status.Set(terminal.SearchStatus{})
 }
 
-// terminalFindBar searches the active terminal's scrollback (Paseo's terminal find).
-func terminalFindBar(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) core.Node {
-	colors := ui.ColorsOf(cx)
-	search := newTerminalSearch(cx, app)
-	query, status, step := search.query, search.status, search.step
-	closeBar := func() {
-		search.end()
-		open.Set(false)
-	}
-
-	return core.View{
-		TestID: "terminal-find-bar",
-		Style: core.Style{
-			Direction:  core.Row,
-			AlignItems: core.AlignCenter,
-			Gap:        6,
-			Padding:    core.Symmetric(6, 12),
-			Borders:    core.Edges{Bottom: 1},
-			FlexShrink: core.NoShrink,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}, Background: colors.Surface()}
-		},
-		Children: []core.Node{
-			theme.Icon(lucide.Search, 14, colors.Muted),
-			core.View{
-				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(360)},
-				Children: []core.Node{
-					motion.Input{
-						TestID:          "terminal-find-input",
-						Value:           query.Get,
-						AutoFocus:       true,
-						PlaceholderFunc: func() string { return locales.TerminalFindPlaceholder(cx) },
-						LabelFunc:       func() string { return locales.TerminalFind(cx) },
-						OnChange:        search.set,
-						OnSubmit:        func(string) { step(false) },
-						OnKeyPress: func(key string) {
-							if key == "escape" {
-								closeBar()
-							}
-						},
-					},
-				},
-			},
-			core.Text{
-				TestID: "terminal-find-count",
-				ContentFunc: func() string {
-					st := status.Get()
-					switch {
-					case query.Get() == "":
-						return ""
-					case st.Total == 0 && !st.Searching:
-						return locales.TerminalFindNoMatches(cx)
-					}
-					return locales.TerminalFindCount(cx, strconv.Itoa(st.Selected), strconv.Itoa(st.Total))
-				},
-				MaxLines:  1,
-				Style:     core.Style{FontSize: 12, FlexShrink: core.NoShrink},
-				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
-			},
-			motion.IconButton{
-				TestID:    "terminal-find-prev",
-				Icon:      lucide.ChevronUp,
-				LabelFunc: func() string { return locales.TerminalFindPrevious(cx) },
-				Disabled:  func() bool { return status.Get().Total == 0 },
-				OnPress:   func() { step(true) },
-			},
-			motion.IconButton{
-				TestID:    "terminal-find-next",
-				Icon:      lucide.ChevronDown,
-				LabelFunc: func() string { return locales.TerminalFindNext(cx) },
-				Disabled:  func() bool { return status.Get().Total == 0 },
-				OnPress:   func() { step(false) },
-			},
-			motion.IconButton{
-				TestID:    "terminal-find-close",
-				Icon:      lucide.X,
-				LabelFunc: func() string { return locales.TerminalFindClose(cx) },
-				OnPress:   closeBar,
-			},
-		},
-	}
-}
-
-// terminalRenameDialog renames the active terminal (Paseo terminal.rename).
-func terminalRenameDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bool], draft *core.Signal[string]) core.Node {
+// terminalRenameDialog renames terminal id while there is one (Paseo terminal.rename).
+func terminalRenameDialog(cx *core.Scope, app *state.AppState, id, draft *core.Signal[string]) core.Node {
 	submit := func() {
 		title := strings.TrimSpace(draft.GetUntracked())
 		if title == "" {
 			return
 		}
-		app.RenameTerminal(app.ActiveTerminalID.GetUntracked(), title)
-		open.Set(false)
+		app.RenameTerminal(id.GetUntracked(), title)
+		id.Set("")
 	}
 	return motion.Dialog{
-		TestID:       "terminal-rename-dialog",
-		Open:         open.Get,
-		TitleFunc:    func() string { return locales.TerminalRename(cx) },
-		OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-		OnConfirm:    submit,
+		TestID:    "terminal-rename-dialog",
+		Open:      func() bool { return id.Get() != "" },
+		TitleFunc: func() string { return locales.TerminalRename(cx) },
+		OnOpenChange: func(v bool, _ base.Reason) {
+			if !v {
+				id.Set("")
+			}
+		},
+		OnConfirm: submit,
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{MinWidth: core.Pt(300)},
@@ -243,7 +160,7 @@ func terminalRenameDialog(cx *core.Scope, app *state.AppState, open *core.Signal
 			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
-				OnPress:  func() { open.Set(false) },
+				OnPress:  func() { id.Set("") },
 			},
 			motion.Action{
 				TestID:   "terminal-rename-submit",
@@ -296,37 +213,4 @@ func profileLabel(p protocol.TerminalProfile) string {
 		return p.Name
 	}
 	return p.ID
-}
-
-var windowsPath = regexp.MustCompile(`^(?:[A-Za-z]:[\\/]|\\\\)`)
-
-// quoteTerminalPath quotes a dropped path for the shell of the machine it belongs to, told by the path's shape (Paseo's prepareTerminalPath): single quotes for POSIX shells, double quotes around Windows paths with spaces.
-func quoteTerminalPath(p string) string {
-	if windowsPath.MatchString(p) {
-		if strings.Contains(p, " ") {
-			return `"` + p + `"`
-		}
-		return p
-	}
-	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
-}
-
-// droppedPathsText turns the file: URLs of a drop into the quoted paths typed into a terminal, separated and followed by a space.
-func droppedPathsText(uris []string) string {
-	var parts []string
-	for _, raw := range uris {
-		u, err := url.Parse(raw)
-		if err != nil || u.Scheme != "file" || u.Path == "" {
-			continue
-		}
-		p := u.Path
-		if len(p) > 2 && p[0] == '/' && p[2] == ':' {
-			p = p[1:] // file:///C:/dir on Windows
-		}
-		parts = append(parts, quoteTerminalPath(p))
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return strings.Join(parts, " ") + " "
 }

@@ -43,12 +43,11 @@ func (m *Manager) Rename(id, title string) (protocol.TerminalInfo, error) {
 		return protocol.TerminalInfo{}, fmt.Errorf("terminal %q not found", id)
 	}
 	s.mu.Lock()
-	s.manualTitle = true
 	s.pendingTitle = ""
 	if s.titleTimer != nil {
 		s.titleTimer.Stop()
 	}
-	s.info.Title = title
+	s.info.Title, s.info.Named = title, true
 	info := s.info
 	metaPath := ""
 	if s.proc != nil {
