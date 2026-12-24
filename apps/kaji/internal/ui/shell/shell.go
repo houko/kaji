@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pet"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
@@ -261,6 +262,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		if screens.RemoteControlDotAvailable(cx) {
 			screens.RemoteControlDot(cx, app)
 		}
+		pet.Run(cx, app)
 		desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: locales.AppName(cx),
 			Width:   28,

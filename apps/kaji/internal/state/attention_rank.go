@@ -163,25 +163,34 @@ func rankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now t
 	return r
 }
 
-// agentsAttention collapses the live agents of workspace wsID into its most urgent kind, the most recently active agent on a tie. top is the top-level agent the winner waits through, waiting the winner itself, and others the number of other top-level agents that need the user.
-func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind AttentionKind, top, waiting protocol.AgentSnapshot, others int) {
+// liveAgents are the agents of workspace wsID that are not archived, by ID.
+func liveAgents(agents []protocol.AgentSnapshot, wsID string) map[string]protocol.AgentSnapshot {
 	live := map[string]protocol.AgentSnapshot{}
 	for _, a := range agents {
 		if a.WorkspaceID == wsID && !a.Archived {
 			live[a.ID] = a
 		}
 	}
-	topOf := func(a protocol.AgentSnapshot) protocol.AgentSnapshot {
-		seen := map[string]bool{a.ID: true}
-		for {
-			parent, ok := live[a.ParentAgentID]
-			if !ok || seen[parent.ID] {
-				return a
-			}
-			seen[parent.ID] = true
-			a = parent
+	return live
+}
+
+// topAgent is the top-level agent a belongs to among live, a itself when it is one.
+func topAgent(live map[string]protocol.AgentSnapshot, a protocol.AgentSnapshot) protocol.AgentSnapshot {
+	seen := map[string]bool{a.ID: true}
+	for {
+		parent, ok := live[a.ParentAgentID]
+		if !ok || seen[parent.ID] {
+			return a
 		}
+		seen[parent.ID] = true
+		a = parent
 	}
+}
+
+// agentsAttention collapses the live agents of workspace wsID into its most urgent kind, the most recently active agent on a tie. top is the top-level agent the winner waits through, waiting the winner itself, and others the number of other top-level agents that need the user.
+func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind AttentionKind, top, waiting protocol.AgentSnapshot, others int) {
+	live := liveAgents(agents, wsID)
+	topOf := func(a protocol.AgentSnapshot) protocol.AgentSnapshot { return topAgent(live, a) }
 	kind = AttentionIdle
 	needing := map[string]bool{}
 	for _, a := range agents {

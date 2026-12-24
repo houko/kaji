@@ -120,6 +120,7 @@ var SettingsIndex = []SettingEntry{
 	{"appearance.plugin-theme", SettingsAppearance, locales.Messages.PluginsColorTheme, []string{"theme", "plugin"}},
 	{"appearance.interface-size", SettingsAppearance, locales.Messages.SettingsInterfaceSize, []string{"font", "zoom", "size"}},
 	{"appearance.code-size", SettingsAppearance, locales.Messages.SettingsCodeSize, []string{"font", "editor", "size"}},
+	{"appearance.desktop-pet", SettingsAppearance, locales.Messages.PetTitle, []string{"companion", "character", "mascot", "floating"}},
 	{"appearance.workspace-tabs", SettingsAppearance, locales.Messages.SettingsShowWorkspaceTabs, []string{"tab row", "workspace"}},
 	{"appearance.color-theme", SettingsAppearance, locales.Messages.ShellThemes, []string{"color", "palette", "theme"}},
 	{"chat.display", SettingsAppearance, locales.Messages.ChatDisplayLabel, []string{"chat", "tool calls", "collapse"}},

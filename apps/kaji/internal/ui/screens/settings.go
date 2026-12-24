@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pet"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
@@ -768,6 +769,9 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
+			core.Show{When: func() bool { return pet.Available(cx) }, Then: func(cx *core.Scope) core.Node {
+				return settingItem(cx, app, "appearance.desktop-pet", petSetting(cx, app))
+			}},
 			settingsBesideList(cx, settingItem(cx, app, "appearance.workspace-tabs", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
 				Control: motion.Switch{

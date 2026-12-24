@@ -6288,6 +6288,25 @@ studioLevel5MeetingPitch:
   message: "Review launch gates and blockers"
 studioLevel5LoungePitch:
   message: "Collect player feedback and usability issues"
+petTitle:
+  message: "Desktop pet"
+  description: "The setting that shows a small character on the desktop that acts out what the agents are doing."
+petHide:
+  message: "Hide for now"
+petSettings:
+  message: "Desktop pet settings…"
+petScout:
+  message: "Scout"
+  description: "A character's name, after the role."
+petMaker:
+  message: "Maker"
+  description: "A character's name, after the role."
+petPilot:
+  message: "Pilot"
+  description: "A character's name, after the role."
+petCeo:
+  message: "Founder"
+  description: "A character's name, after the role."
 dockIconTitle:
   message: "Dock icon"
 dockIconIce:

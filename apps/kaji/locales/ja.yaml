@@ -6222,6 +6222,20 @@ studioLevel5MeetingPitch:
   message: "配信条件と阻害要因を審査"
 studioLevel5LoungePitch:
   message: "プレイヤーの意見と操作性の問題を収集"
+petTitle:
+  message: "デスクトップペット"
+petHide:
+  message: "いまは隠す"
+petSettings:
+  message: "デスクトップペットの設定…"
+petScout:
+  message: "スカウト"
+petMaker:
+  message: "メイカー"
+petPilot:
+  message: "パイロット"
+petCeo:
+  message: "ファウンダー"
 dockIconTitle:
   message: "Dock アイコン"
 dockIconIce:
