@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// branchFetchTimeout bounds FetchBranch, so a remote that does not answer holds its callers up no longer than this.
+// branchFetchTimeout bounds a fetch nobody waits for, so a remote that does not answer holds its callers up no longer than this.
 const branchFetchTimeout = 10 * time.Second
 
 // FetchBranch brings refs/remotes/origin/<branch> up to date with origin. It fetches that branch alone, prunes nothing, never moves a local branch, and fails where git would ask for credentials. Calls for the same branch of a repository, from any of its worktrees, share the fetch already running; a caller whose ctx ends stops waiting without ending the fetch for the others.
@@ -19,14 +19,62 @@ func (s *Service) FetchBranch(ctx context.Context, repoRoot, branch string) erro
 	if err := validateBranchName(ctx, repoRoot, branch); err != nil {
 		return err
 	}
-	key := repoRoot
-	if root, ok := s.MainRepoRoot(ctx, repoRoot); ok {
-		key = root
+	return s.fetchRef(ctx, repoRoot, s.repoKey(ctx, repoRoot), "origin", "refs/heads/"+branch, "refs/remotes/origin/"+branch)
+}
+
+// upstreamFetchInterval is how long FetchUpstream trusts its last fetch of a branch.
+const upstreamFetchInterval = 5 * time.Minute
+
+// FetchUpstream brings the remote-tracking branch that the branch checked out in cwd pulls from up to date, as FetchBranch does, unless that was done less than upstreamFetchInterval ago. It reports whether the tracking branch moved. A detached checkout, and a branch without an upstream on a remote, have nothing to fetch.
+func (s *Service) FetchUpstream(ctx context.Context, cwd string) (moved bool, err error) {
+	head, err := runGit(ctx, cwd, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return false, nil
 	}
-	done := s.fetches.DoChan(key+"\x00"+branch, func() (any, error) {
+	out, err := runGit(ctx, cwd, "for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)", strings.TrimSpace(head))
+	if err != nil {
+		return false, err
+	}
+	fields := strings.Split(strings.TrimSpace(out), "\x00")
+	if len(fields) != 3 || fields[0] == "" || !strings.HasPrefix(fields[1], "refs/heads/") || !strings.HasPrefix(fields[2], "refs/remotes/") {
+		return false, nil
+	}
+	remote, from, to := fields[0], fields[1], fields[2]
+	repo := s.repoKey(ctx, cwd)
+	key := repo + "\x00" + to
+	s.fetchedMu.Lock()
+	fresh := time.Since(s.fetchedAt[key]) < upstreamFetchInterval
+	s.fetchedMu.Unlock()
+	if fresh {
+		return false, nil
+	}
+	before := runGitOut(ctx, cwd, "rev-parse", "--verify", "--quiet", to)
+	if err := s.fetchRef(ctx, cwd, repo, remote, from, to); err != nil {
+		return false, err
+	}
+	s.fetchedMu.Lock()
+	if s.fetchedAt == nil {
+		s.fetchedAt = make(map[string]time.Time)
+	}
+	s.fetchedAt[key] = time.Now()
+	s.fetchedMu.Unlock()
+	return runGitOut(ctx, cwd, "rev-parse", "--verify", "--quiet", to) != before, nil
+}
+
+// repoKey names the repository of a checkout, the same for all its worktrees.
+func (s *Service) repoKey(ctx context.Context, cwd string) string {
+	if root, ok := s.MainRepoRoot(ctx, cwd); ok {
+		return root
+	}
+	return cwd
+}
+
+// fetchRef brings the remote-tracking branch to up to date with the branch from of remote. repo is the repository's repoKey.
+func (s *Service) fetchRef(ctx context.Context, cwd, repo, remote, from, to string) error {
+	done := s.fetches.DoChan(repo+"\x00"+to, func() (any, error) {
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), branchFetchTimeout)
 		defer cancel()
-		return nil, fetchBranch(fctx, repoRoot, branch)
+		return nil, fetchUnattended(fctx, cwd, remote, "+"+from+":"+to)
 	})
 	select {
 	case res := <-done:
@@ -36,11 +84,11 @@ func (s *Service) FetchBranch(ctx context.Context, repoRoot, branch string) erro
 	}
 }
 
-func fetchBranch(ctx context.Context, repoRoot, branch string) error {
-	args := []string{"fetch", "--quiet", "--no-tags", "--no-prune", "--no-recurse-submodules", "origin", "+refs/heads/" + branch + ":refs/remotes/origin/" + branch}
+func fetchUnattended(ctx context.Context, cwd, remote, refspec string) error {
+	args := []string{"fetch", "--quiet", "--no-tags", "--no-prune", "--no-recurse-submodules", "--", remote, refspec}
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = repoRoot
-	cmd.Env = unattendedGitEnv(ctx, repoRoot)
+	cmd.Dir = cwd
+	cmd.Env = unattendedGitEnv(ctx, cwd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	// ssh and git's HTTP helper outlive a killed git and hold its output open, which Run would otherwise wait for past the timeout.

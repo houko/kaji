@@ -310,8 +310,8 @@ func callsOf(entries []Entry) []protocol.TimelineRow {
 	return calls
 }
 
-// collapseTurns folds each answered turn behind a summary row under its prompt (Paseo turn-collapse/model.ts): everything the agent did before its last reply collapses into that row, and the last reply stays. A turn folds only once it is complete and it called tools or replied before its last reply.
-func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq int64) bool, pinned func(string) bool) []Entry {
+// collapseTurns folds each answered turn behind a summary row under its prompt (Paseo turn-collapse/model.ts): everything the agent did before its last reply collapses into that row, and the last reply stays. A turn folds only once it is complete, held does not name it, and it called tools or replied before its last reply.
+func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
 	out := make([]Entry, 0, len(entries))
 	runStart := 0
 	flushRun := func(runEnd int) {
@@ -323,7 +323,7 @@ func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq i
 		reply := lastReplyIndex(entries, runStart, runEnd)
 		if host == nil || host.Kind != EntryRow ||
 			(host.Row.Item.Type != protocol.TimelineUserMessage && host.Row.Item.Type != protocol.TimelineToolCall) ||
-			!closed || reply <= runStart {
+			!closed || reply <= runStart || held != nil && held(host.Row.Sequence, entries[runEnd-1].rep().Sequence) {
 			out = append(out, entries[runStart:runEnd]...)
 			return
 		}
@@ -379,11 +379,11 @@ func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq i
 
 // Project turns an agent's timeline into the rows the chat shows under display. latestTurnOpen says the agent is still working on its latest turn, which stays unfolded; expanded reports the turns the reader opened, by their prompt's sequence.
 func Project(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(hostSeq int64) bool) []Entry {
-	return ProjectReading(rows, display, latestTurnOpen, expanded, nil)
+	return ProjectReading(rows, display, latestTurnOpen, expanded, nil, nil)
 }
 
-// ProjectReading preserves the identity of a reader's open log while the enclosing turn completes.
-func ProjectReading(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool) []Entry {
+// ProjectReading preserves the identity of a reader's open log while the enclosing turn completes. held reports the finished turns that stay as they were while they ran, by the sequences of their prompt and of their last row.
+func ProjectReading(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
 	visible := make([]protocol.TimelineRow, 0, len(rows))
 	for _, r := range rows {
 		if !hiddenByApproval(r) {
@@ -397,7 +397,15 @@ func ProjectReading(rows []protocol.TimelineRow, display Display, latestTurnOpen
 	if display != DisplayCollapseTurns {
 		return entries
 	}
-	return collapseTurns(entries, latestTurnOpen, expanded, pinned)
+	return collapseTurns(entries, latestTurnOpen, expanded, pinned, held)
+}
+
+// LastSequence is the sequence of the last row entries show, 0 without one.
+func LastSequence(entries []Entry) int64 {
+	if len(entries) == 0 {
+		return 0
+	}
+	return entries[len(entries)-1].rep().Sequence
 }
 
 // Prompts returns the user messages of a timeline, oldest first, for the outline rail.

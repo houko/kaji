@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	ailogo "github.com/yldm-tech/ai-logo/nsgo"
 )
 
@@ -81,13 +82,13 @@ func ProviderFill(provider, extends string) core.Color {
 	return ProviderNeutral
 }
 
-// demoProvider is the built-in demo agent, drawn with Kaji's own mark.
+// demoProvider is the built-in demo agent, drawn with Kaji's own mark like the Kaji agent itself.
 const demoProvider = "demo"
 
-// ProviderIconSVG returns the brand mark for a provider: its own AI Logo mark, else the mark of a same-named AI Logo entry, else the mark of the provider it extends, else a neutral bot icon. Unknown ids never leave a gap. Dark picks the colors of Kaji's own mark, which the demo agent wears, for a dark surface.
+// ProviderIconSVG returns the brand mark for a provider: its own AI Logo mark, else the mark of a same-named AI Logo entry, else the mark of the provider it extends, else a neutral bot icon. Unknown ids never leave a gap. Dark picks the colors of Kaji's own mark, which the demo agent and the Kaji agent wear, for a dark surface.
 func ProviderIconSVG(provider, extends string, dark bool) *core.SVG {
 	for _, id := range []string{provider, extends} {
-		if isDemo(id) {
+		if isDemo(id) || strings.EqualFold(strings.TrimSpace(id), protocol.KajiAgentProviderID) {
 			return KajiMarkSVG(dark)
 		}
 		if svg := providerMark(id); svg != nil {

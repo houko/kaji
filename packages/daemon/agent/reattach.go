@@ -151,6 +151,10 @@ func (m *Manager) adoptTurn(la *liveAgent, snap protocol.AgentSnapshot, turnID s
 	la.mu.Lock()
 	la.cancelTurn = cancel
 	la.turnStartedAt = startedAt
+	if la.snap.TurnStartedAt == nil {
+		// An older daemon started the turn without saying when.
+		la.snap.TurnStartedAt = &startedAt
+	}
 	la.turnCP = cp
 	la.beginTurnUsageLocked()
 	la.mu.Unlock()

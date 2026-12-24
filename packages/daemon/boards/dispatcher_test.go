@@ -67,7 +67,12 @@ func (o *recordingOps) ArchiveWorkspace(id string) error {
 	return nil
 }
 
-func (o *recordingOps) MirrorWorkspaceStatus(string, string, protocol.WorkspaceBoardStatus) {}
+func (o *recordingOps) MirrorWorkspaceStatus(workspaceID, _ string, status protocol.WorkspaceBoardStatus) {
+	_, _, _ = o.st.UpdateWorkspace(workspaceID, func(ws *protocol.Workspace) bool {
+		ws.BoardStatus = status
+		return true
+	})
+}
 
 func (o *recordingOps) ScheduleCapReached() bool {
 	o.mu.Lock()
@@ -253,5 +258,30 @@ func TestDispatcherAutoRunKeepsConcurrency(t *testing.T) {
 	d.autoRun()
 	if got := statuses(t, d, b.ID); got[protocol.BoardInProgress] != 2 || got[protocol.BoardTodo] != 0 || len(ops.started) != 4 {
 		t.Fatalf("after accept: %v started %v", got, ops.started)
+	}
+}
+
+// A turn that settles as its card is accepted shows the card's column late; the workspace must keep the column the card has by then.
+func TestLateMirrorKeepsTheCardsColumn(t *testing.T) {
+	d, ops, b := newTestDispatcher(t)
+	card, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "Fix login", Prompt: "Fix the login redirect"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := d.StartCard(context.Background(), protocol.BoardCardStartRequest{CardID: card.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.TurnSettled(agent.TurnSettled{Agent: protocol.AgentSnapshot{ID: started.AgentID}})
+	review, err := d.Card(card.ID)
+	if err != nil || review.Status != protocol.BoardInReview {
+		t.Fatalf("settled card: %+v %v", review, err)
+	}
+	if _, err := d.Accept(protocol.BoardCardAcceptRequest{CardID: card.ID}); err != nil {
+		t.Fatal(err)
+	}
+	d.mirror(review)
+	if ws, _, _ := ops.st.GetWorkspace(started.WorkspaceID); ws.BoardStatus != protocol.BoardDone {
+		t.Fatalf("the workspace of an accepted card shows %q", ws.BoardStatus)
 	}
 }
