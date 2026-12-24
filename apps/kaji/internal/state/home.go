@@ -421,11 +421,13 @@ type HomeState struct {
 	SnoozeMenu *core.Signal[string]
 	// Filter is the HomeFilter: the one section the list shows, open, as Fleet's counters lead to it ("" shows them all). Leaving Home clears it.
 	Filter *core.Signal[string]
-	// HostFilter is the one host whose workspaces Home, the command center's Needs you and the Dock badge rank: "" for all hosts, the active host's ID for it alone, a remote host's for that one. A host that is gone counts as all.
+	// HostFilter is the one host whose workspaces Home's list shows: "" for all hosts, the active host's ID for it alone, a remote host's for that one. A host that is gone counts as all.
 	HostFilter *core.Persisted[string]
 	pinTasks   *core.Persisted[bool]
-	// ranking is the ranking of the hosts HostFilter keeps (tracked).
+	// ranking is the ranking of every host's workspaces (tracked).
 	ranking *core.Memo[[]RankedWorkspace]
+	// shown is the part of ranking on the hosts HostFilter keeps (tracked).
+	shown *core.Memo[[]RankedWorkspace]
 
 	// FocusDispatch, FocusList and FocusReply ask the dispatch bar, the list and the detail pane's reply box to take the keyboard focus; the view lowers them.
 	FocusDispatch *core.Signal[bool]
@@ -481,15 +483,27 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		})
 	})
 	h.ranking = core.NewMemoFunc(cx, func() []RankedWorkspace {
+		return RankAllWorkspaces(true, s.Workspaces.Get(), s.Agents.Get(), s.RemoteHosts(), time.Now())
+	}, nil)
+	h.shown = core.NewMemoFunc(cx, func() []RankedWorkspace {
+		all := h.ranking.Get()
 		local, hosts := ScopeHosts(h.HostFilter.Get(), s.ActiveHostID.Get(), s.RemoteHosts())
-		return RankAllWorkspaces(local, s.Workspaces.Get(), s.Agents.Get(), hosts, time.Now())
+		if local && len(hosts) == len(s.RemoteHosts()) {
+			return all
+		}
+		return slices.DeleteFunc(slices.Clone(all), func(r RankedWorkspace) bool {
+			if r.HostID == "" {
+				return !local
+			}
+			return !slices.ContainsFunc(hosts, func(rh RemoteHost) bool { return rh.ID == r.HostID })
+		})
 	}, nil)
 	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
 		sections, expanded := FilterHomeSections(h.sections(), h.expanded.Get(), h.Filter.Get())
 		if s.CompactLayout.Get() {
 			sections, expanded = PhoneHomeSections(sections, expanded)
 		}
-		view := HomeView(sections, h.ranking.Get(), s.Agents.Get(), s.RemoteAgents.Get(), expanded)
+		view := HomeView(sections, h.shown.Get(), s.Agents.Get(), s.RemoteAgents.Get(), expanded)
 		host := s.ActiveHostID.Get()
 		for _, sec := range view {
 			for i := range sec.Rows {
@@ -591,14 +605,14 @@ func (h *HomeState) sections() []SidebarSection {
 }
 
 func (h *HomeState) freshSections() []SidebarSection {
-	ranked := h.ranking.Get()
+	ranked := h.shown.Get()
 	if h.app.Shell != nil {
 		ranked = slices.DeleteFunc(slices.Clone(ranked), func(r RankedWorkspace) bool { return r.HostID == "" && h.app.Shell.IsCompleted(r.Workspace.ID) })
 	}
 	return HomeSections(ranked)
 }
 
-// ScopeHosts narrows the hosts a ranking takes to host filter filter (HomeState.HostFilter): whether it takes the active host active, and which remote hosts. An empty filter, or one that names no host, takes them all.
+// ScopeHosts narrows the hosts Home's list takes to host filter filter (HomeState.HostFilter): whether it takes the active host active, and which remote hosts. An empty filter, or one that names no host, takes them all.
 func ScopeHosts(filter, active string, remote []RemoteHost) (local bool, hosts []RemoteHost) {
 	switch {
 	case filter == "":
@@ -626,7 +640,7 @@ func (h *HomeState) HostScope() string {
 	return ""
 }
 
-// Waiting are the workspaces of the hosts Home's host filter keeps that wait on the user to act (tracked), most urgent first: those up to a usage limit, as BadgeCount counts them, on a host the app reaches. The command center's Needs you lists them, and the Dock badge, the sidebar's Home row and the phone's Home tab count them.
+// Waiting are the workspaces of every host that wait on the user to act (tracked), whatever host Home's list is narrowed to, most urgent first: those up to a usage limit, as BadgeCount counts them, on a host the app reaches. The command center's Needs you lists them, and the Dock badge, the sidebar's Home row and the phone's Home tab count them.
 func (h *HomeState) Waiting() []RankedWorkspace {
 	remote := h.app.RemoteAgents.Get()
 	var out []RankedWorkspace
@@ -640,6 +654,19 @@ func (h *HomeState) Waiting() []RankedWorkspace {
 		out = append(out, r)
 	}
 	return out
+}
+
+// HostWaits is the most urgent kind of the workspaces that wait on the user on host id, the active host's or another's ID, and whether there is one (tracked).
+func (h *HomeState) HostWaits(id string) (AttentionKind, bool) {
+	if id == h.app.ActiveHostID.Get() {
+		id = ""
+	}
+	for _, r := range h.Waiting() {
+		if r.HostID == id {
+			return r.Kind, true
+		}
+	}
+	return AttentionIdle, false
 }
 
 // HostAgents are the agents of host hostID (tracked): the active host's for "", else the remote host's.

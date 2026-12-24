@@ -384,7 +384,8 @@ func (m *Manager) startAutonomousTurn(agentID, turnID string) (context.Context, 
 	la.beginTurnUsageLocked()
 	la.beginGoalTurnLocked(turnID, nil)
 	la.snap.Status = protocol.AgentStatusRunning
-	la.beginActiveTurnLocked(turnID)
+	la.snap.ActiveTurnID = turnID
+	la.snap.TurnStartedAt = new(time.Now().UTC())
 	la.snap.LastError = ""
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel

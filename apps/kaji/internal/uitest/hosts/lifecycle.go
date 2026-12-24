@@ -162,6 +162,9 @@ func ConnectedHostsVisualAcceptance(t *testing.T) {
 	if err != nil || len(localWS) == 0 {
 		t.Fatalf("local workspaces: %v", err)
 	}
+	app.WaitFor("id:host-ws-status-local-"+localWS[0].ID, 3*time.Second)
+	app.Settle()
+	app.Screenshot("connected-hosts/other-hosts")
 	app.Press("id:host-ws-row-local-" + localWS[0].ID)
 	app.WaitFor("id:ws-row-"+localWS[0].ID, 10*time.Second)
 	app.WaitFor("id:workspace-surface", 10*time.Second)

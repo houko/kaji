@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -56,11 +57,19 @@ func TestGitServiceStatusDiffCommitsWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The totals of the status are the totals of the changes it leads to, new files included.
+	added, removed := 0, 0
+	for _, f := range diffs {
+		added, removed = added+f.Additions, removed+f.Deletions
+	}
+	if st.Additions != added || st.Deletions != removed || added != 2 || removed != 1 {
+		t.Fatalf("status counts +%d -%d, its changes +%d -%d, want +2 -1", st.Additions, st.Deletions, added, removed)
+	}
 	if len(diffs) != 2 {
 		t.Fatalf("expected 2 diff files, got %d", len(diffs))
 	}
 
-	commits, err := svc.Commits(ctx, repo, 10)
+	commits, err := svc.Commits(ctx, protocol.CheckoutCommitsRequest{Cwd: repo, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,5 +96,42 @@ func TestAutoBranchNamesDoNotCollide(t *testing.T) {
 		if a == b || defaultWorktreeDir("/repo", a) == defaultWorktreeDir("/repo", b) {
 			t.Errorf("two tasks named %q share a branch or directory: %s and %s", title, a, b)
 		}
+	}
+}
+
+// TestStatusCountsNewFilesAsTheDiffDoes compares the totals of the status with those of the changes for the new files that are not plain text with a last newline.
+func TestStatusCountsNewFilesAsTheDiffDoes(t *testing.T) {
+	ctx := context.Background()
+	repo := t.TempDir()
+	if _, err := runGit(ctx, repo, "init", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		".gitignore":      "*.log\n",
+		"empty.txt":       "",
+		"no newline.txt":  "one\ntwo",
+		"dir/ÿ nested.go": "package dir\n",
+		"picture.bin":     "a\x00b\nc\n",
+		"big.txt":         strings.Repeat("0123456789\n", perFileDiffMaxBytes/11+1),
+		"ignored.log":     "one\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := NewService()
+	diffs, err := svc.Diff(ctx, repo, protocol.DiffModeWorkingTree, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := 0
+	for _, f := range diffs {
+		added += f.Additions
+	}
+	if st := svc.LocalStatus(ctx, repo, "main"); st.Additions != added || added != 4 {
+		t.Fatalf("status counts +%d, its changes +%d, want +4", st.Additions, added)
 	}
 }

@@ -53,7 +53,7 @@ func TestLiveAgentsOf(t *testing.T) {
 func TestLiveAgentsSince(t *testing.T) {
 	clock := NewTurnClock()
 	began := liveNow.Add(-40 * time.Minute)
-	a := protocol.AgentSnapshot{ID: "a", Status: protocol.AgentStatusRunning, ActiveTurnID: "t1", ActiveTurnStartedAt: &began, UpdatedAt: liveNow}
+	a := protocol.AgentSnapshot{ID: "a", Status: protocol.AgentStatusRunning, ActiveTurnID: "t1", TurnStartedAt: &began, UpdatedAt: liveNow}
 	since := func(a protocol.AgentSnapshot) time.Time {
 		t.Helper()
 		list := liveAgentsOf("srv", nil, []protocol.AgentSnapshot{a}, liveNow, clock)
@@ -65,7 +65,7 @@ func TestLiveAgentsSince(t *testing.T) {
 	if got := since(a); !got.Equal(began) {
 		t.Fatalf("since %v, want the turn's start %v", got, began)
 	}
-	a.ID, a.ActiveTurnStartedAt = "old", nil
+	a.ID, a.TurnStartedAt = "old", nil
 	if got := since(a); !got.IsZero() {
 		t.Fatalf("a turn first seen in its middle runs since %v", got)
 	}
@@ -78,7 +78,7 @@ func TestLiveAgentsSince(t *testing.T) {
 		t.Fatalf("a turn seen starting runs since %v", got)
 	}
 	ahead := liveNow.Add(time.Minute)
-	a.ActiveTurnStartedAt = &ahead
+	a.TurnStartedAt = &ahead
 	if got := (liveAgent{Kind: AttentionWorking, Since: since(a)}).timer(liveNow); !got.Equal(liveNow) {
 		t.Fatalf("a computer whose clock runs ahead has the timer count down to %v", got)
 	}

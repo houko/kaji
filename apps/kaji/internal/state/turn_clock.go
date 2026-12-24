@@ -58,8 +58,8 @@ func (c *TurnClock) agent(hostID string, a protocol.AgentSnapshot) time.Time {
 
 // turnStart is when the turn of agent a began, which agent noted before: as its computer says, or as the clock saw it start. It is zero when neither knows.
 func (c *TurnClock) turnStart(hostID string, a protocol.AgentSnapshot) time.Time {
-	if a.ActiveTurnStartedAt != nil {
-		return *a.ActiveTurnStartedAt
+	if a.TurnStartedAt != nil {
+		return *a.TurnStartedAt
 	}
 	if m := c.marks[RemoteHostKey(hostID, a.ID)]; !m.guessed {
 		return m.at
