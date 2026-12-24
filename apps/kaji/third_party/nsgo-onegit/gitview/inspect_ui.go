@@ -188,6 +188,8 @@ func (v *View) blameDialogView(cx *core.Scope) core.Node {
 					return t
 				}
 				header := row8(heading(v.text("commit_hash"), 72), heading(v.text("commit_author"), 120), heading(v.text("blame_when"), 96), heading(v.text("blame_line"), 0))
+				// One line high, its columns over those of the rows, which the list insets.
+				header.Style.FlexGrow, header.Style.FlexShrink, header.Style.Padding = 0, core.NoShrink, core.Symmetric(0, 18)
 				lines := d.lines
 				list := ui.List{TestID: "blame", Count: func() int { return len(lines) }, EstimatedSize: 20,
 					Key:      func(i int) any { return i },
