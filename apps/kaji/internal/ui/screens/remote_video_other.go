@@ -1,4 +1,4 @@
-//go:build js || ios || android
+//go:build js || android
 
 package screens
 
@@ -8,4 +8,4 @@ import (
 )
 
 // remoteVideo is never shown: this build views a remote desktop as JPEG frames.
-func remoteVideo(*core.Scope, *state.AppState) core.Node { return nil }
+func remoteVideo(*core.Scope, *state.AppState, bool) core.Node { return nil }

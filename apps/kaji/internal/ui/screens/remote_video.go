@@ -1,25 +1,37 @@
-//go:build !js && !ios && !android
+//go:build !js && !android
 
 package screens
 
 import (
 	"log"
+	"slices"
 	"time"
 
 	remote "github.com/nsgo-dev/nsgo-remote/client"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// remoteVideo is the active host's screen as hardware-encoded video, with its sound, clipboard and dropped files.
-func remoteVideo(cx *core.Scope, app *state.AppState) core.Node {
+// remoteAround names the color around the picture in the video view's theme.
+const remoteAround = "remote-around"
+
+// remoteVideo is the active host's screen as hardware-encoded video, with its sound and, on a computer, its clipboard and dropped files. Fingers do on it what they do on frames.
+func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 	rd := app.RemoteDesktop
+	// The view is built once per session, so what is around the picture follows the theme by name.
+	th := core.Untracked(cx, cx.Theme).Clone()
+	th.Light.Colors[remoteAround], th.Dark.Colors[remoteAround] = remoteLight.Background, remoteDark.Background
+	cx.SetTheme(th)
 	return remote.SessionView{
 		TestID: "remote-desktop-video",
 		Dial:   rd.VideoDialer(),
-		Style:  core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: 10, Background: remoteTheme(cx).Background},
-		Labels: remote.SessionLabels{Connecting: locales.RemoteDesktopConnecting(cx)},
+		Style:  core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: 10, Background: core.ThemeColor(remoteAround)},
+		// A phone's clipboard is not the computer's to replace.
+		NoClipboard:      cx.Env().OS() == core.OSIOS,
+		OneFingerScrolls: func() bool { return touch && !rd.Drag.Get() },
+		Labels:           remote.SessionLabels{Connecting: locales.RemoteDesktopConnecting(cx)},
 		Describe: func(err error, _ bool) string {
 			if err != nil {
 				log.Printf("remote desktop video: %v", err)
@@ -34,7 +46,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState) core.Node {
 					if err := session.SelectDisplay(id); err != nil {
 						app.NotifyError(err.Error())
 					}
-				})
+				}, func(in protocol.RemoteDesktopInput) { sendRemoteVideoKeys(session, in) })
 			case remote.SessionEnded:
 				rd.VideoEnded()
 			}
@@ -56,5 +68,43 @@ func remoteVideo(cx *core.Scope, app *state.AppState) core.Node {
 			cx.AfterFunc(time.Second, tick)
 			return nil
 		},
+	}
+}
+
+// remoteKeys is the part of a video session that takes keys and text.
+type remoteKeys interface {
+	Key(usage uint16, down bool) error
+	Text(text string) error
+}
+
+// sendRemoteVideoKeys presses the key in names, its modifiers held, or types its text. The view itself sends the pointer. A key that fails to go out needs no answer: the session is ending, which the view shows.
+func sendRemoteVideoKeys(s remoteKeys, in protocol.RemoteDesktopInput) {
+	if in.Kind == protocol.RemoteInputText {
+		_ = s.Text(in.Text)
+		return
+	}
+	if in.Kind != protocol.RemoteInputKey {
+		return
+	}
+	key := remote.KeyUsage(in.Key)
+	if key == 0 {
+		// A character no key is named after, as an accented one.
+		_ = s.Text(in.Key)
+		return
+	}
+	var held []uint16
+	for _, m := range in.Modifiers {
+		if m == protocol.RemoteModMeta {
+			m = "meta"
+		}
+		held = append(held, remote.KeyUsage(m))
+	}
+	for _, m := range held {
+		_ = s.Key(m, true)
+	}
+	_ = s.Key(key, true)
+	_ = s.Key(key, false)
+	for _, m := range slices.Backward(held) {
+		_ = s.Key(m, false)
 	}
 }
