@@ -104,11 +104,22 @@ func (a *repositoryApp) shoot(name string) {
 	was := fixture.ReadState(a.App, a.st.AppearancePref.GetUntracked)
 	for theme, shot := range map[string]string{"light": name, "dark": name + "-dark"} {
 		a.Post(func() { _ = a.st.AppearancePref.Set(theme) })
-		a.Settle()
+		// A dialog fades in on the app's clock, which a run on a target moves only here.
+		a.Advance(time.Second)
 		a.Screenshot("repository-view/" + shot)
 	}
 	a.Post(func() { _ = a.st.AppearancePref.Set(was) })
 	a.Settle()
+}
+
+// outside waits until the app has learnt of a change made to the repository outside it, and gives the view the moment it waits before it reads the repository again.
+func (a *repositoryApp) outside(learnt func(protocol.CheckoutStatus) bool) {
+	a.t.Helper()
+	fixture.WaitState(a.t, a.App, 10*time.Second, func() bool {
+		st := a.st.CheckoutStatus.GetUntracked()
+		return st != nil && learnt(*st)
+	})
+	a.Advance(time.Second)
 }
 
 func commitRow(subject string) string { return "id:history >> text:/^" + subject + "$/" }
@@ -149,6 +160,7 @@ func RepositoryViewVisualAcceptance(t *testing.T) {
 
 	// 3. The history.
 	fixture.RunGitT(t, a.repo, "stash", "push", "-q")
+	a.outside(func(st protocol.CheckoutStatus) bool { return st.ModifiedCount == 0 })
 	a.Press("id:all-commits")
 	a.WaitFor(commitRow("feat: greet by name"), 10*time.Second)
 	a.shoot("04-history")
@@ -195,6 +207,7 @@ func RepositoryViewVisualAcceptance(t *testing.T) {
 	a.commit("README.md", "# Greeter\n\nShouts hello.\n", "docs: shout")
 	fixture.RunGitT(t, a.repo, "switch", "-q", "main")
 	mergeConflicts(t, a.repo, "loud")
+	a.outside(func(st protocol.CheckoutStatus) bool { return len(st.ConflictFiles) > 0 })
 	a.WaitFor("text:Merge in progress", 20*time.Second)
 	a.Press("id:current-changes")
 	a.WaitFor("id:resolve-conflicts-btn", 10*time.Second)

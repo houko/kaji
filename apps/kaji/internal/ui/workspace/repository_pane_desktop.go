@@ -133,7 +133,11 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 		})
 	}()
 
-	cx.Effect(func() { r.view.SetLanguage(app.LanguagePref.Get()) })
+	cx.Effect(func() {
+		language := app.LanguagePref.Get()
+		r.view.SetLanguage(language)
+		r.host.setLanguage(language)
+	})
 	// The daemon watches the checkout, so what an agent, a terminal or the Git pane does to it arrives as its status.
 	seen := core.NewMemoFunc(cx, func() protocol.CheckoutStatus {
 		st := app.CheckoutStatus.Get()
@@ -217,7 +221,7 @@ func (p *repositoryPane) hold(ctx context.Context, r *openRepository, dir string
 	select {
 	case run := <-answered:
 		if !run {
-			return errors.New(locales.In(p.app.LanguagePref.GetUntracked()).RepositoryAgentHeld())
+			return errors.New(r.host.messages().RepositoryAgentHeld())
 		}
 		return nil
 	case <-ctx.Done():

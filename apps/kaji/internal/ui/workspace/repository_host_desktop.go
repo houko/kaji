@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo-onegit/gitview/host"
 
@@ -25,17 +26,24 @@ type daemonHost struct {
 	app         *state.AppState
 	workspaceID string
 	os          string
+	// language is the app's, for the host's own errors. The view calls the host from goroutines of its own, which must not read the app's signals.
+	language atomic.Pointer[string]
 	// hold waits until a command that changes the checkout at dir may run, and returns why it may not.
 	hold func(ctx context.Context, dir string) error
 }
 
 func newDaemonHost(app *state.AppState, workspaceID string, hold func(context.Context, string) error) *daemonHost {
 	h := &daemonHost{app: app, workspaceID: workspaceID, os: app.ServerInfo.GetUntracked().OS, hold: hold}
+	h.setLanguage(app.LanguagePref.GetUntracked())
 	if h.os == "" {
 		h.os = runtime.GOOS
 	}
 	return h
 }
+
+func (h *daemonHost) setLanguage(language string) { h.language.Store(&language) }
+
+func (h *daemonHost) messages() locales.Messages { return locales.In(*h.language.Load()) }
 
 func (h *daemonHost) OS() string { return h.os }
 
@@ -43,7 +51,7 @@ func (h *daemonHost) client() (*client.Client, error) {
 	if cl := h.app.Client(); cl != nil {
 		return cl, nil
 	}
-	return nil, errors.New(locales.In(h.app.LanguagePref.GetUntracked()).DaemonNotConnected())
+	return nil, errors.New(h.messages().DaemonNotConnected())
 }
 
 func (h *daemonHost) Run(ctx context.Context, cmd host.Command) (int, error) {
