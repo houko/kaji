@@ -35,7 +35,7 @@ type Service struct {
 	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
 	fetchedMu sync.Mutex
 	fetchedAt map[string]time.Time
-	signIns signInCache
+	signIns   signInCache
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
