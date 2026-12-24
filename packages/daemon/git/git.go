@@ -251,8 +251,21 @@ func (s *Service) Diff(ctx context.Context, cwd string, mode protocol.CheckoutDi
 	return resp.Files, err
 }
 
+// readWorkingFile reads a working tree file the way Git stores it: the content of a symbolic link is the path it points at, never the file behind it, which may lie outside the repository.
+func readWorkingFile(absPath string) ([]byte, error) {
+	info, err := os.Lstat(absPath)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(absPath)
+		return []byte(filepath.ToSlash(target)), err
+	}
+	return os.ReadFile(absPath)
+}
+
 func readWorktreeFile(absPath string) string {
-	b, err := os.ReadFile(absPath)
+	b, err := readWorkingFile(absPath)
 	if err != nil {
 		return ""
 	}

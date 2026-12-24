@@ -5,7 +5,6 @@ package git
 import (
 	"bytes"
 	"context"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -320,7 +319,7 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptio
 	var files []protocol.CheckoutDiffFile
 	for _, f := range listed {
 		gen.markByPath(&f)
-		raw, err := os.ReadFile(filepath.Join(cwd, f.Path))
+		raw, err := readWorkingFile(filepath.Join(cwd, f.Path))
 		if err != nil {
 			files = append(files, f)
 			continue
