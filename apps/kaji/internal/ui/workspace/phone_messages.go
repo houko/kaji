@@ -629,7 +629,7 @@ func (l threadLine) Render(cx *core.Scope) core.Node {
 		Children: append(kids, theme.Icon(lucide.ChevronRight, 17, colors.Faint))}
 }
 
-// rules leads to the rules the agent works by.
+// rules leads to what the agent was told at its start.
 func (t *phoneThread) rules(cx *core.Scope) core.Node {
 	count := func() int {
 		if a := t.Agent(); a != nil {
@@ -637,8 +637,13 @@ func (t *phoneThread) rules(cx *core.Scope) core.Node {
 		}
 		return 0
 	}
-	return core.Show{When: func() bool { return count() > 0 }, Then: func(cx *core.Scope) core.Node {
-		return threadLine{TestID: "task-basis", Icon: lucide.BookOpen, Tint: t.colors.Muted, Text: func() string { return locales.TaskRuleBasis(cx) }, Value: func() string { return fmt.Sprint(count()) },
+	return core.Show{When: func() bool { return count() > 0 || hasBrief(t.app, t.agentID()) }, Then: func(cx *core.Scope) core.Node {
+		return threadLine{TestID: "task-basis", Icon: lucide.BookOpen, Tint: t.colors.Muted, Text: func() string { return locales.TaskRuleBasis(cx) }, Value: func() string {
+			if n := count(); n > 0 {
+				return fmt.Sprint(n)
+			}
+			return ""
+		},
 			OnPress: func() { t.app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "rules:"+core.Untracked(cx, t.agentID)) }}
 	}}
 }

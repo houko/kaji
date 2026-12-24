@@ -81,6 +81,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Reading another agent's conversation runs a model over it but changes nothing; a reference to another host also needs an owner session (handleAgentReadRPC).
 	protocol.MsgAgentReadReq:     reqWorkspaceRead,
 	protocol.MsgAgentActivityReq: reqWorkspaceRead,
+	protocol.MsgAgentBriefReq:    reqWorkspaceRead,
 	// Mirroring a connected host's workspace rewrites a local checkout, so starting, pausing (resuming applies again) and stopping (which may restore a branch) need workspace.manage. The source serves its packages and change subscriptions to readers.
 	protocol.MsgMirrorStartReq:                reqWorkspaceManage,
 	protocol.MsgMirrorPauseReq:                reqWorkspaceManage,

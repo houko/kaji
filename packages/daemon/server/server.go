@@ -975,6 +975,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Kiln:                    true,
 			GoogleWork:              true,
 			DemoWorkspace:           true,
+			AgentBrief:              true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),

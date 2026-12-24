@@ -3,6 +3,7 @@ package workspace
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -145,7 +146,7 @@ func (t *phoneThread) selectSheet(cx *core.Scope) core.Node {
 	}}
 }
 
-// rulesPage are the rules an agent works by.
+// rulesPage is what an agent was told at its start: its rules, its instructions and its MCP servers.
 func rulesPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 	colors := phone.ColorsOf(cx)
 	rules := func() []protocol.AppliedRule {
@@ -154,16 +155,17 @@ func rulesPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 		}
 		return nil
 	}
+	parts, note := briefParts(cx, app, id)
+	all := func() []briefPart { return slices.Concat(ruleParts(cx, rules()), parts()) }
 	return core.View{TestID: "thread-rules", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.TaskRuleBasis(cx) }, phone.Back(cx, app), nil),
-		phone.Column("thread-rules-list", phone.Pad(20, core.Each(rules, func(r protocol.AppliedRule) string { return r.ID }, func(cx *core.Scope, rule func() protocol.AppliedRule, _ func() int) core.Node {
+		phone.Column("thread-rules-list", phone.Pad(20, core.Each(all, func(p briefPart) string { return p.Key }, func(cx *core.Scope, part func() briefPart, _ func() int) core.Node {
 			return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-				phone.Label(func() string {
-					r := rule()
-					return fmt.Sprintf("%s · v%d · %s", scopeName(cx, r.Scope), r.Version, r.Source)
-				}, phone.TypeMeta, colors.Muted, 2),
-				phoneText(cx, app, func() string { return rule().Body }, false, true, nil),
+				phone.Label(func() string { return part().Title }, phone.TypeMeta, colors.Muted, 2),
+				phoneText(cx, app, func() string { return part().Body }, false, true, nil),
 			}}
-		}))),
+		}), core.Show{When: func() bool { return note() != "" }, Then: func(*core.Scope) core.Node {
+			return phone.Label(note, phone.TypeMeta, colors.Muted, 0)
+		}})),
 	}}
 }

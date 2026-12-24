@@ -1,8 +1,11 @@
 package workspace
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -35,22 +38,92 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 		}
 		return nil
 	}
-	return core.Show{When: func() bool { return len(rules()) > 0 }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return len(rules()) > 0 || hasBrief(app, id()) }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Gap: 6, AlignItems: core.AlignStart}, Children: []core.Node{
-			motion.Action{TestID: "task-basis", Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return fmt.Sprintf("%s · %d", locales.TaskRuleBasis(cx), len(rules())) }, OnPress: func() { open.Set(!open.GetUntracked()) }},
+			motion.Action{TestID: "task-basis", Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string {
+				if n := len(rules()); n > 0 {
+					return fmt.Sprintf("%s · %d", locales.TaskRuleBasis(cx), n)
+				}
+				return locales.TaskRuleBasis(cx)
+			}, OnPress: func() { open.Set(!open.GetUntracked()) }},
 			core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
-				return core.Each(rules, func(r protocol.AppliedRule) string { return r.ID }, func(cx *core.Scope, get func() protocol.AppliedRule, _ func() int) core.Node {
-					return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-						theme.Textf(func() string {
-							r := get()
-							return fmt.Sprintf("%s · v%d · %s", scopeName(cx, r.Scope), r.Version, r.Source)
-						}, 12, ui.Medium, ui.ColorsOf(cx).Muted),
-						ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true},
-					}}
-				})
+				parts, note := briefParts(cx, app, id())
+				all := func() []briefPart { return slices.Concat(ruleParts(cx, rules()), parts()) }
+				return core.View{TestID: "task-basis-content", Style: core.Style{Gap: 10}, Children: []core.Node{
+					core.Each(all, func(p briefPart) string { return p.Key }, func(cx *core.Scope, get func() briefPart, _ func() int) core.Node {
+						return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+							theme.Textf(func() string { return get().Title }, 12, ui.Medium, ui.ColorsOf(cx).Muted),
+							ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true},
+						}}
+					}),
+					core.Show{When: func() bool { return note() != "" }, Then: func(cx *core.Scope) core.Node {
+						return theme.Textf(note, 12, ui.Regular, ui.ColorsOf(cx).Muted)
+					}},
+				}}
 			}},
 		}}
 	}}
+}
+
+// briefPart is one titled text of what an agent was told at its start.
+type briefPart struct{ Key, Title, Body string }
+
+func ruleParts(cx *core.Scope, rules []protocol.AppliedRule) []briefPart {
+	var parts []briefPart
+	for _, r := range rules {
+		parts = append(parts, briefPart{Key: "rule:" + r.ID, Title: fmt.Sprintf("%s · v%d · %s", scopeName(cx, r.Scope), r.Version, r.Source), Body: r.Body})
+	}
+	return parts
+}
+
+// hasBrief reports whether agent id may have been told more than its task rules, which its host can say: another agent or a profile started it.
+func hasBrief(app *state.AppState, id string) bool {
+	a := app.Agent(id)
+	return a != nil && (a.ParentAgentID != "" || a.ProfileID != "") && app.ServerInfo.Get().Features.AgentBrief
+}
+
+// briefParts asks agent id's host what the agent was told besides its task rules. note is a line under them: why they are missing, or that the provider reads files of its own.
+func briefParts(cx *core.Scope, app *state.AppState, id string) (parts func() []briefPart, note func() string) {
+	brief, failed := core.NewSignal(cx, (*protocol.AgentBrief)(nil)), core.NewSignal(cx, "")
+	if cl := app.Client(); cl != nil && core.Untracked(cx, func() bool { return app.ServerInfo.Get().Features.AgentBrief }) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			b, err := cl.AgentBrief(ctx, id)
+			cx.Post(func() {
+				if err != nil {
+					failed.Set(err.Error())
+				} else {
+					brief.Set(&b)
+				}
+			})
+		}()
+	}
+	parts = func() []briefPart {
+		b := brief.Get()
+		if b == nil {
+			return nil
+		}
+		var out []briefPart
+		if b.Instructions != "" {
+			title := locales.TaskBriefInstructions(cx)
+			if a := app.Agent(id); a != nil && a.ProfileName != "" {
+				title += " · " + a.ProfileName
+			}
+			out = append(out, briefPart{Key: "instructions", Title: title, Body: b.Instructions})
+		}
+		if len(b.McpServers) > 0 {
+			out = append(out, briefPart{Key: "mcp", Title: locales.TaskBriefMcp(cx), Body: strings.Join(b.McpServers, ", ")})
+		}
+		return out
+	}
+	note = func() string {
+		if brief.Get() != nil {
+			return locales.TaskBriefProviderFiles(cx)
+		}
+		return failed.Get()
+	}
+	return parts, note
 }
 
 func ruleReviewButton(cx *core.Scope, app *state.AppState, id func() string, row func() protocol.TimelineRow) core.Node {
