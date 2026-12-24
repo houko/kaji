@@ -7813,6 +7813,36 @@ phSettingsAddress:
   message: "アドレス"
 phSettingsRemove:
   message: "コンピューターを削除"
+settingsProviderNotSetUp:
+  message: "未設定"
+kajiAgentService:
+  message: "モデルサービス"
+kajiAgentServiceApi:
+  message: "API の種類"
+kajiAgentServiceApiByModel:
+  message: "モデルに合わせて選択"
+kajiAgentServiceUrl:
+  message: "サービス URL"
+kajiAgentServiceKey:
+  message: "API キー"
+kajiAgentServiceKeyKept:
+  message: "空欄なら保存済みのキーを使います"
+kajiAgentServiceKeyAgain:
+  message: "このサービスのキーを入力してください"
+shellAgentNoService:
+  message: "プロバイダー設定でモデルサービスを設定してから更新してください。"
+nsgoBotConnection:
+  message: "接続"
+nsgoBotAddress:
+  message: "アドレス"
+nsgoBotAccess:
+  message: "アクセスコード"
+nsgoBotAccessHint:
+  message: "ボットのコンピューターで次を実行し、出力を貼り付けてください: {command}"
+nsgoBotAccessKept:
+  message: "空欄なら保存済みのコードを使います"
+shellAgentNoBot:
+  message: "プロバイダー設定で NSGo Bot への接続を設定してから更新してください。"
 forgeCliNotInstalled:
   message: "このホストに {cli} がないため、プルリクエストを利用できません"
 forgeNotSignedIn:

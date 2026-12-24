@@ -81,7 +81,7 @@ func TestTurnStartedAtSurvivesRestart(t *testing.T) {
 				want = started
 			}
 			host := survivingTurn{turnID: "turn-1", end: make(chan struct{})}
-			mgr, err := NewManager(st, providers.NewRegistryWithSessions(protocol.DaemonConfig{}, host))
+			mgr, err := NewManager(st, providers.NewRegistryWithSessions(protocol.DaemonConfig{}, "", host))
 			if err != nil {
 				t.Fatal(err)
 			}
