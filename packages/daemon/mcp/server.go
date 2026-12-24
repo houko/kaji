@@ -49,6 +49,8 @@ type ExtendedDeps struct {
 	Reviews *review.Runner
 	// Principal re-reads an outside client's access principal at call time; ok is false once it is revoked or expired. Nil trusts the principal fixed at session start.
 	Principal func(id string) (protocol.AccessPrincipal, bool)
+	// ReadDir reports why a principal without workspace.write may not read dir. Nil refuses every directory such a principal names.
+	ReadDir func(ctx context.Context, dir string) error
 }
 
 // DaemonOps is the daemon-level surface the agent tools need beyond the agent manager.
@@ -151,6 +153,7 @@ type catalog struct {
 	// principal is the outside client's access principal; nil for in-daemon agents and the owner.
 	principal        *protocol.AccessPrincipal
 	resolvePrincipal func(id string) (protocol.AccessPrincipal, bool)
+	readDir          func(ctx context.Context, dir string) error
 }
 
 func (c *catalog) allows(group, name string) bool {
@@ -168,6 +171,9 @@ func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHand
 		name, inner := t.Name, h
 		h = func(ctx context.Context, req *sdkmcp.CallToolRequest, in In) (*sdkmcp.CallToolResult, any, error) {
 			if err := c.authorize(name); err != nil {
+				return nil, nil, err
+			}
+			if err := c.checkReadDir(ctx, name, in); err != nil {
 				return nil, nil, err
 			}
 			return inner(ctx, req, in)
@@ -216,6 +222,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 		loaded:           make(map[string]bool),
 		principal:        principal,
 		resolvePrincipal: s.deps.Principal,
+		readDir:          s.deps.ReadDir,
 	}
 	if callerID != "" {
 		if snap, ok := s.agents.Get(callerID); ok {

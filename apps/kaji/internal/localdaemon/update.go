@@ -16,6 +16,8 @@ type PendingUpdate struct {
 	Executable string
 	// TargetSHA256 is set when the pending update replaces a binary at the same marketing version whose digest changed.
 	TargetSHA256 string
+	// picked is set when the user chose the target build, which then replaces a newer daemon too.
+	picked bool
 }
 
 // ReplaceResult reports what Replace did.

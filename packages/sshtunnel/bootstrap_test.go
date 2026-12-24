@@ -183,6 +183,43 @@ func TestPlanInstallUpdatesOnlyItsOwnDaemon(t *testing.T) {
 	}
 }
 
+func TestPlanInstallKeepsANewerHost(t *testing.T) {
+	linux := Platform{"linux", "amd64"}
+	opts := BootstrapOptions{Version: "0.2.0", Local: &LocalBinary{Path: "/opt/kaji", Platform: linux, SHA256: "aa"}, Downgrade: func(from, to string) bool { return from > to }}
+	newer := ProbeResult{Platform: linux, Installed: true, Version: "0.3.0", DaemonRunning: true, DaemonHealthy: true, DaemonVersion: "0.3.0"}
+	stopped := newer
+	stopped.DaemonRunning, stopped.DaemonHealthy, stopped.DaemonVersion = false, false, ""
+	// A desktop app on the host may run a newer daemon than the CLI installed over SSH.
+	desktop := newer
+	desktop.Version, desktop.DesktopManaged = "0.2.0", true
+	busy := newer
+	busy.Busy = &BusyReport{Busy: true, Reasons: []string{"1 running agent"}}
+	for name, host := range map[string]ProbeResult{"running": newer, "stopped": stopped, "desktop": desktop, "busy": busy} {
+		for _, force := range []bool{false, true} {
+			opts.Force = force
+			_, err := PlanInstall(host, opts)
+			var be *BootstrapError
+			if !errors.As(err, &be) || be.Code != ErrDaemonNewer || be.Detail != "0.3.0 > 0.2.0" {
+				t.Errorf("%s host, force %v: %v", name, force, err)
+			}
+		}
+	}
+
+	opts.Downgrade, opts.Force = nil, false
+	if p, err := PlanInstall(newer, opts); err != nil || p.Source != SourceStdin || !p.Restart || p.Force || p.RollBackTo != "0.3.0" {
+		t.Errorf("asked for the older version: %+v, %v", p, err)
+	}
+	_, err := PlanInstall(busy, opts)
+	var be *BootstrapError
+	if !errors.As(err, &be) || be.Code != ErrSessionsBlockUpdate {
+		t.Errorf("going back must not interrupt work: %v", err)
+	}
+	opts.Force = true
+	if p, err := PlanInstall(busy, opts); err != nil || !p.Restart || !p.Force {
+		t.Errorf("forced: %+v, %v", p, err)
+	}
+}
+
 func TestInstallCommandQuotesArguments(t *testing.T) {
 	plan := InstallPlan{Source: SourceURL, URL: "https://dl.example.com/it's/kaji", Restart: true, Service: true}
 	got, err := installCommand(installArgs(plan, BootstrapOptions{Version: "0.1.0"}, 7000))

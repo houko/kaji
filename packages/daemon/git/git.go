@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,12 +22,18 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/sync/singleflight"
 )
 
 // Service executes Git, worktree, and forge (gh, glab, tea) operations safely without shell interpolation.
-type Service struct{}
+type Service struct {
+	// Log receives what the service works around without failing the caller.
+	Log *slog.Logger
 
-func NewService() *Service { return &Service{} }
+	fetches singleflight.Group
+}
+
+func NewService() *Service { return &Service{Log: slog.Default()} }
 
 func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 	if _, ok := ctx.Deadline(); !ok {
@@ -251,8 +258,21 @@ func (s *Service) Diff(ctx context.Context, cwd string, mode protocol.CheckoutDi
 	return resp.Files, err
 }
 
+// readWorkingFile reads a working tree file the way Git stores it: the content of a symbolic link is the path it points at, never the file behind it, which may lie outside the repository.
+func readWorkingFile(absPath string) ([]byte, error) {
+	info, err := os.Lstat(absPath)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(absPath)
+		return []byte(filepath.ToSlash(target)), err
+	}
+	return os.ReadFile(absPath)
+}
+
 func readWorktreeFile(absPath string) string {
-	b, err := os.ReadFile(absPath)
+	b, err := readWorkingFile(absPath)
 	if err != nil {
 		return ""
 	}
@@ -440,8 +460,38 @@ func (s *Service) Stash(ctx context.Context, cwd, action, message string) (strin
 	}
 }
 
-// CreateWorktree creates a new git worktree on a new or existing branch.
+// CreateWorktree creates a new git worktree on a new or existing branch. A new branch starts from WorktreeStart.
 func (s *Service) CreateWorktree(ctx context.Context, repoRoot, branch, baseBranch, targetDir string) (string, error) {
+	return s.AddWorktree(ctx, repoRoot, branch, s.WorktreeStart(ctx, repoRoot, branch, baseBranch), targetDir)
+}
+
+// WorktreeStart returns the revision a new worktree on branch starts from. A base branch is fetched from origin first, and the commit origin has is the start when the local base is merely behind it or missing. The local base itself is never moved, and stays the start when it has commits origin lacks or origin cannot be reached. An existing branch, or a base that is not a branch, needs no fetch and returns baseBranch.
+func (s *Service) WorktreeStart(ctx context.Context, repoRoot, branch, baseBranch string) string {
+	if baseBranch == "" || baseBranch == "HEAD" || s.LocalBranchExists(ctx, repoRoot, branch) || s.RemoteURL(ctx, repoRoot) == "" {
+		return baseBranch
+	}
+	local, remote := "refs/heads/"+baseBranch, "refs/remotes/origin/"+baseBranch
+	hasLocal := s.refExists(ctx, repoRoot, local)
+	if !hasLocal && !s.refExists(ctx, repoRoot, remote) && s.resolvesToCommit(ctx, repoRoot, baseBranch) {
+		return baseBranch
+	}
+	if err := s.FetchBranch(ctx, repoRoot, baseBranch); err != nil {
+		s.Log.Info("new worktree starts from the local base branch: fetching it from origin failed", "repo", repoRoot, "base", baseBranch, "err", err)
+		return baseBranch
+	}
+	if hasLocal && (!s.IsAncestor(ctx, repoRoot, local, remote) || s.IsAncestor(ctx, repoRoot, remote, local)) {
+		return baseBranch
+	}
+	// A commit rather than origin/<base>, which would become the new branch's upstream.
+	commit, err := revParse(ctx, repoRoot, remote)
+	if err != nil {
+		return baseBranch
+	}
+	return commit
+}
+
+// AddWorktree creates a new git worktree on branch, which starts from the revision start (HEAD when empty) unless it exists already.
+func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targetDir string) (string, error) {
 	if branch == "" {
 		branch = AutoBranchName("workspace")
 	}
@@ -462,8 +512,8 @@ func (s *Service) CreateWorktree(ctx context.Context, repoRoot, branch, baseBran
 		return targetDir, nil
 	}
 	args := []string{"worktree", "add", "-b", branch, targetDir}
-	if baseBranch != "" {
-		args = append(args, baseBranch)
+	if start != "" {
+		args = append(args, start)
 	}
 	if _, err := runGit(ctx, repoRoot, args...); err != nil {
 		return "", err

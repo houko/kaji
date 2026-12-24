@@ -1,6 +1,7 @@
 package sshtunnel
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -36,6 +37,7 @@ const (
 	ErrDaemonNotRunning     BootstrapErrorCode = "daemon_not_running"
 	ErrSSHFailed            BootstrapErrorCode = "ssh_failed"
 	ErrSessionsBlockUpdate  BootstrapErrorCode = "sessions_block_update"
+	ErrDaemonNewer          BootstrapErrorCode = "daemon_newer"
 	ErrBootstrapUnsupported BootstrapErrorCode = "unsupported_client"
 )
 
@@ -74,6 +76,7 @@ var bootstrapErrorText = map[BootstrapErrorCode]string{
 	ErrDaemonNotRunning:     "Kaji is not running on the host",
 	ErrSSHFailed:            "ssh failed",
 	ErrSessionsBlockUpdate:  "the host runs work an update would interrupt, so its daemon was not updated",
+	ErrDaemonNewer:          "the host has a newer kaji than this machine; update kaji on this machine first, or go back to the older version with `host install --downgrade`",
 	ErrBootstrapUnsupported: "SSH host setup needs the desktop app",
 }
 
@@ -339,6 +342,8 @@ type BootstrapOptions struct {
 	Service bool
 	// Force updates a daemon even when that interrupts the work it runs.
 	Force bool
+	// Downgrade reports whether replacing kaji of version from with version to goes back to an older build, which setup refuses with ErrDaemonNewer (backendrelease.Downgrade; that package imports this one). Nil lets setup install an older build.
+	Downgrade func(from, to string) bool
 	// UpdateFrom limits setup to updating the daemon it installed earlier, as long as that daemon still runs this version; anything else fails with ErrNotManaged and leaves the host alone. Empty sets up any host.
 	UpdateFrom string
 }
@@ -365,6 +370,10 @@ type InstallPlan struct {
 func PlanInstall(probe ProbeResult, opts BootstrapOptions) (InstallPlan, error) {
 	if opts.UpdateFrom != "" && (!probe.Installed || !probe.DaemonRunning || !probe.DaemonHealthy || probe.DesktopManaged || probe.DaemonVersion != opts.UpdateFrom) {
 		return InstallPlan{}, &BootstrapError{Code: ErrNotManaged}
+	}
+	// The running daemon may be another build than the installed one; without it, the installed one last used the host's data.
+	if current := cmp.Or(probe.DaemonVersion, probe.Version); opts.Downgrade != nil && opts.Downgrade(current, opts.Version) {
+		return InstallPlan{}, &BootstrapError{Code: ErrDaemonNewer, Detail: current + " > " + opts.Version}
 	}
 	sameBinary := probe.Installed && probe.Version == opts.Version
 	if sameBinary && opts.Local != nil && opts.Local.Platform == probe.Platform && opts.Local.SHA256 != "" && probe.SHA256 != "" && probe.SHA256 != opts.Local.SHA256 {

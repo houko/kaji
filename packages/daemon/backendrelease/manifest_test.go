@@ -140,6 +140,38 @@ func TestSuperseded(t *testing.T) {
 	}
 }
 
+func TestDowngrade(t *testing.T) {
+	const commit, other = "b70fe4cc50722d5eb70fe4cc50722d5eb70fe4cc", "0070fe4cc50722d5eb70fe4cc50722d5eb70fe41"
+	for _, tc := range []struct {
+		running, next string
+		want          bool
+	}{
+		{"0.1.0.5", "0.1.0.4", true},
+		{"0.1.0.10", "0.1.0.9", true},
+		{"0.1.0.5", "0.1.0", true},
+		{"0.1.0.5", "0.1.0.5-beta", true},
+		{"0.1.0.5-dev.3", "0.1.0.4", true},
+		{"0.1.0.5", "0.1.0.5-dev.3", true},
+		{"0.1.0.4", "0.1.0.4", false},
+		{"0.1.0.4", "0.1.0.5", false},
+		{"0.1.0.4", "0.1.0.5-dev.3", false},
+		// Development builds replace each other in any order.
+		{"0.1.0.5-dev.11", "0.1.0.5-dev.2", false},
+		{"0.1.0.6-dev.1", "0.1.0.5-dev.40", false},
+		{"0.1.0-dev." + commit, "0.1.0-dev." + other, false},
+		{"0.1.0.5", "0.1.0-dev." + commit, false},
+		{"0.1.0.5", "0.1.0-dev", false},
+		{"0.2.0-dev." + commit, "0.1.0.5", false},
+		{"", "0.1.0.4", false},
+		{"0.1.0.5", "", false},
+		{"custom", "0.1.0.4", false},
+	} {
+		if got := Downgrade(tc.running, tc.next); got != tc.want {
+			t.Errorf("Downgrade(%q, %q) = %v", tc.running, tc.next, got)
+		}
+	}
+}
+
 func TestReuseOnlyVerifiedFile(t *testing.T) {
 	home := t.TempDir()
 	store, err := devrelease.DaemonStore(home)

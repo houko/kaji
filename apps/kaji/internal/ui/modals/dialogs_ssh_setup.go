@@ -123,6 +123,8 @@ func sshSetupErrorText(cx *core.Scope, run state.SSHSetupRun) string {
 		return locales.HostSetupErrUnreachable(cx)
 	case sshtunnel.ErrSessionsBlockUpdate:
 		return locales.HostSetupErrBusy(cx)
+	case sshtunnel.ErrDaemonNewer:
+		return locales.HostSetupErrNewer(cx)
 	}
 	return locales.HostSetupErrFailed(cx)
 }

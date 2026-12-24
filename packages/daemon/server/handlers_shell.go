@@ -55,15 +55,15 @@ func (d *Daemon) handleWorkspaceShellRPC(ctx context.Context, client *wsClient, 
 			d.sendSessionReply(client, protocol.MsgProjectIconResp, sm.RequestID, nil, err)
 			return true
 		}
-		resp, err := d.projectIcon(ctx, req.ProjectID)
+		resp, err := d.projectIcon(ctx, client, req.ProjectID)
 		d.sendSessionReply(client, protocol.MsgProjectIconResp, sm.RequestID, resp, err)
 		return true
 	}
 	return false
 }
 
-// projectIcon finds the icon among the files of the project id names (files.ProjectIcon).
-func (d *Daemon) projectIcon(ctx context.Context, id string) (protocol.ProjectIconResponse, error) {
+// projectIcon finds the icon among the files of the project id names (files.ProjectIcon). The icon may be a link, so a read-only session only gets one that lies in a registered workspace.
+func (d *Daemon) projectIcon(ctx context.Context, client *wsClient, id string) (protocol.ProjectIconResponse, error) {
 	proj, ok, err := d.store.GetProject(id)
 	if err != nil {
 		return protocol.ProjectIconResponse{}, err
@@ -73,7 +73,14 @@ func (d *Daemon) projectIcon(ctx context.Context, id string) (protocol.ProjectIc
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return files.ProjectIcon(ctx, proj.Path)
+	icon, err := files.ProjectIcon(ctx, proj.Path)
+	if err != nil || icon.Path == "" || client.permissions().has(protocol.PermWorkspaceWrite) {
+		return icon, err
+	}
+	if err := d.checkReadable(ctx, proj.Path, icon.Path); err != nil {
+		return protocol.ProjectIconResponse{}, err
+	}
+	return icon, nil
 }
 
 func (d *Daemon) listProjectSuggestions(ctx context.Context, req protocol.ProjectSuggestionsRequest, now time.Time) (protocol.ProjectSuggestionsResponse, error) {
