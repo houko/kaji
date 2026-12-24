@@ -146,6 +146,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		} else if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
 			a.Status = protocol.AgentStatusIdle
 			a.ActiveTurnID = ""
+			a.TurnStartedAt = nil
 			a.PendingPermissions = nil
 			a, _ = st.SaveAgent(a)
 		}
@@ -575,6 +576,7 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 	goalRow := la.beginGoalTurnLocked(turnID, src)
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
+	la.snap.TurnStartedAt = new(time.Now().UTC())
 	la.snap.LastError = ""
 	if preview := protocol.PreviewText(req.Text); src == nil && preview != "" {
 		la.snap.LastUserText = preview
@@ -1115,6 +1117,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	la.cancelTurn = nil
 	la.lastTurnID = turnID
 	la.snap.ActiveTurnID = ""
+	la.snap.TurnStartedAt = nil
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
 	if preview := m.lastAssistantPreview(la.snap.ID); preview != "" {

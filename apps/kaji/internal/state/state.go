@@ -476,6 +476,9 @@ type AppState struct {
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
 	Mirror *MirrorState
 
+	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
+	hostAhead *core.Signal[time.Duration]
+
 	// Per-agent timelines & live PTY sessions
 	mu                   sync.Mutex
 	timelines            map[string]*core.Signal[[]protocol.TimelineRow]
@@ -548,6 +551,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
 		NavPref:              core.NewPersisted(cx, "kaji.activeNav", "", core.PersistOptions{}),
 		SidebarOpen:          core.NewSignal(cx, true),
+		hostAhead:            core.NewSignal(cx, time.Duration(0)),
 		ExplorerOpen:         core.NewSignal(cx, true),
 		ExplorerTab:          core.NewSignal(cx, "files"),
 		SidebarFilter:        core.NewSignal(cx, ""),
@@ -1006,6 +1010,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.StudioCompany.reset()
 			s.HubHosts.Set(nil)
 			s.clearHostChoices()
+			s.hostAhead.Set(0)
 		}
 		s.PairingOffer.Set(nil)
 		s.PairingLink.Set("")
@@ -1086,7 +1091,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.Scope.Post(func() { s.upsertLabel(l) })
 		},
 		OnAgentUpdate: func(a protocol.AgentSnapshot) {
-			s.Scope.Post(func() { s.upsertAgent(a) })
+			s.Scope.Post(func() {
+				s.noteHostClock(a)
+				s.upsertAgent(a)
+			})
 		},
 		OnAgentDeleted: func(id string) {
 			s.Scope.Post(func() { s.removeAgent(id) })

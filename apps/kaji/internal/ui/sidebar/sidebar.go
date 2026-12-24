@@ -555,7 +555,7 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	}
 }
 
-// rowStatus is a row's last place: what the workspace waits on while it waits on the user, its wake time while snoozed, else how long ago it was last active.
+// rowStatus is a row's last place: what the workspace waits on while it waits on the user, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
 func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
@@ -573,7 +573,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
-// rowStatusText names what a workspace waits on while it waits on the user, its wake time while snoozed, else how long ago it was last active, as age writes it.
+// rowStatusText names what a workspace waits on while it waits on the user, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
 func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
 	if !w.Archived && app.Shell.IsCompleted(w.ID) {
 		return locales.InboxDone(cx)
@@ -589,6 +589,10 @@ func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, ki
 		return locales.SidebarStatusLimit(cx)
 	case state.AttentionSnoozed:
 		return shellkit.SnoozedLabel(cx, w)
+	case state.AttentionWorking:
+		if since := state.WorkingSince(app.Agents.Get(), w.ID); !since.IsZero() {
+			return age(app.HostTime(now).Sub(since))
+		}
 	}
 	at := state.RankWorkspace(w, app.Agents.Get(), now).Since
 	if at.IsZero() {

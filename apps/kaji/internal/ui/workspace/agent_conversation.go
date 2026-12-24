@@ -4,6 +4,7 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -182,6 +183,7 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 														}
 														return locales.AgentStatusRunning(cx)
 													}, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
+													turnElapsed(cx, app, c.Agent),
 												},
 											}
 										},
@@ -200,6 +202,25 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 			},
 		},
 	}
+}
+
+// turnElapsed counts how long the agent's turn has run, by the second. It is absent when the host does not say when the turn started.
+func turnElapsed(cx *core.Scope, app *state.AppState, agent func() *protocol.AgentSnapshot) core.Node {
+	startedAt := func() *time.Time {
+		if ag := agent(); ag != nil {
+			return ag.TurnStartedAt
+		}
+		return nil
+	}
+	return core.Show{When: func() bool { return startedAt() != nil }, Then: func(cx *core.Scope) core.Node {
+		colors, now := ui.ColorsOf(cx), everySecond(cx)
+		return core.Text{TestID: "turn-elapsed", ContentFunc: func() string {
+			if at := startedAt(); at != nil {
+				return formatElapsed(app.HostTime(now()).Sub(*at))
+			}
+			return ""
+		}, MaxLines: 1, Style: core.Style{FlexShrink: core.NoShrink, FontSize: 12.5, FontVariant: core.FontTabularNums}, StyleFunc: theme.Colored(colors.Faint)}
+	}}
 }
 
 // entryNode renders one projected entry. Every row an entry shows maps to the entry's ref, so the prompts menu can reveal it.
