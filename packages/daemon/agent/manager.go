@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -821,11 +822,7 @@ func (m *Manager) endTurn(la *liveAgent, snap protocol.AgentSnapshot, sink *mana
 		m.leaveTurn(snap.ID, turnID)
 		return
 	}
-	modelUsed := snap.Model
-	if modelUsed == "" {
-		modelUsed = snap.Provider
-	}
-	sink.finalize(time.Since(startedAt).Milliseconds(), modelUsed, res.Usage)
+	sink.finalize(time.Since(startedAt).Milliseconds(), cmp.Or(res.Model, snap.Model, snap.Provider), res.Usage)
 	m.finishTurn(la, turnID, &res, err)
 	res.Settled()
 	if hooks != nil {

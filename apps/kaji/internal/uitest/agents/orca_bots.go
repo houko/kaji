@@ -745,7 +745,7 @@ func CompleteCoverageVisualAudit(t *testing.T) {
 	}
 	var baseDetailX, baseConfigX, baseStatusX, baseStatusW, baseInstallX core.Points
 	var haveDetail, haveConfig, haveStatus, haveInstall bool
-	for _, pid := range []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", "demo"} {
+	for _, pid := range []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", "kaji", "demo"} {
 		if nodes := app.Query("id:provider-detail-" + pid); len(nodes) > 0 {
 			x := absX(nodes[0])
 			if !haveDetail {
