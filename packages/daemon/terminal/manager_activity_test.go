@@ -139,6 +139,9 @@ func TestManagerTitlesAndRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.CloseAll)
+	if info.Named {
+		t.Fatal("an untitled terminal counts as named")
+	}
 	if info.Title != "Terminal" {
 		t.Fatalf("an untitled terminal is called Terminal, got %q", info.Title)
 	}
@@ -147,7 +150,7 @@ func TestManagerTitlesAndRename(t *testing.T) {
 	if err := m.WriteInput(info.ID, []byte("printf '\\033]2;%s\\007' building\n")); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the shell's title", func() bool { got, _ := m.Get(info.ID); return got.Title == "building" })
+	waitUntil(t, "the shell's title", func() bool { got, _ := m.Get(info.ID); return got.Title == "building" && !got.Named })
 
 	if err := m.WriteInput(info.ID, []byte("printf '\\033]633;C\\007'\n")); err != nil {
 		t.Fatal(err)
@@ -162,7 +165,7 @@ func TestManagerTitlesAndRename(t *testing.T) {
 		t.Fatal("an empty title is rejected")
 	}
 	renamed, err := m.Rename(info.ID, "Dev server")
-	if err != nil || renamed.Title != "Dev server" {
+	if err != nil || renamed.Title != "Dev server" || !renamed.Named {
 		t.Fatalf("Rename = %+v, %v", renamed, err)
 	}
 	if err := m.WriteInput(info.ID, []byte("printf '\\033]2;%s\\007' ignored; echo DONE_MARK\n")); err != nil {
@@ -178,12 +181,15 @@ func TestManagerTitlesAndRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !titled.Named {
+		t.Fatal("a terminal created with a title does not count as named")
+	}
 	if err := m.WriteInput(titled.ID, []byte("printf '\\033]2;%s\\007' auto; echo TITLED_MARK\n")); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the titled terminal's command", func() bool { return strings.Contains(captureText(t, m, titled.ID), "TITLED_MARK") })
 	time.Sleep(2 * titleDebounce)
-	if got, _ := m.Get(titled.ID); got.Title != "Logs" {
+	if got, _ := m.Get(titled.ID); got.Title != "Logs" || !got.Named {
 		t.Fatalf("a title given at create is manual, got %q", got.Title)
 	}
 }
