@@ -270,6 +270,23 @@ func (sh *ShipState) Run(kind ShipStepKind, timeout time.Duration, op ShipOp) {
 	}()
 }
 
+// FetchUpstream has the daemon look at what the selected workspace's branch pulls from, so the number of commits to pull is not the one of the last fetch. Nobody asked for it, so a failure is not reported and the numbers stay as they are.
+func (sh *ShipState) FetchUpstream() {
+	cl := sh.app.Client()
+	ws := sh.app.SelectedWorkspace()
+	if cl == nil || ws == nil || ws.Cwd == "" {
+		return
+	}
+	w := *ws
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if moved, err := cl.FetchUpstream(ctx, w.Cwd); err == nil && moved {
+			sh.app.RefreshWorkspaceSurface(w.ID, w.Cwd, w.BaseBranch)
+		}
+	}()
+}
+
 // shipOutput is a failure's full output: the git or forge output a typed checkout error carries, else its text.
 func shipOutput(err error) string {
 	var ce *protocol.CheckoutError

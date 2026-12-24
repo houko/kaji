@@ -42,6 +42,16 @@ type HostWorkspace struct {
 	Workspace protocol.Workspace
 }
 
+// MultiHost reports whether the app knows another host besides the active one (tracked).
+func (s *AppState) MultiHost() bool { return len(s.Hosts.Get()) > 1 || len(s.HubHosts.Get()) > 0 }
+
+// HostWorkspaceAttention is the attention kind of another host's workspace, as WorkspaceAttentionKind is of the active host's, and whether that host is out of reach, which leaves the kind at what it last was (tracked).
+func (s *AppState) HostWorkspaceAttention(hw HostWorkspace) (kind AttentionKind, offline bool) {
+	h := s.RemoteAgents.Get()[hw.HostID]
+	kind, _, _ = WorkspaceAttention(hw.Workspace, h.Agents, time.Now())
+	return kind, h.Status == RemoteOffline
+}
+
 // sshProxy is a running SSH endpoint for one host; the desktop build uses pkg/sshtunnel.
 type sshProxy interface {
 	URL() string

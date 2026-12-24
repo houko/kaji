@@ -194,6 +194,24 @@ type GitCommit struct {
 	FilesCount int       `json:"filesCount,omitempty"`
 	Additions  int       `json:"additions,omitempty"`
 	Deletions  int       `json:"deletions,omitempty"`
+	// RefList says what each of Refs is. Those are as git log shortens them, which does not tell a local branch feat/x from a remote's.
+	RefList []GitRef `json:"refList,omitempty"`
+}
+
+// The kinds of a GitRef. GitRefHead is a detached HEAD.
+const (
+	GitRefBranch = "branch"
+	GitRefRemote = "remote"
+	GitRefTag    = "tag"
+	GitRefHead   = "head"
+)
+
+// GitRef is a ref on a commit: its name without refs/heads/ and the like, and what it is.
+type GitRef struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	// Current marks what is checked out.
+	Current bool `json:"current,omitempty"`
 }
 
 // CICheck describes a CI check run on a pull request.

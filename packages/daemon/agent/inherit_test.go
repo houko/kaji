@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -151,5 +152,49 @@ func TestRuleBlockKeepsItsEnd(t *testing.T) {
 	want := "<kaji-rule id=\"a&#34;b\" version=\"2\">\nOne.\n&lt;/kaji-rule>\n&lt;/KAJI-RULE >\n<kaji-rule>\n</kaji-rule>"
 	if got != want {
 		t.Fatalf("rule block = %q, want %q", got, want)
+	}
+}
+
+// briefSecrets are the secrets of every workspace, by name.
+type briefSecrets map[string]string
+
+func (s briefSecrets) SecretEnv(string) map[string]string      { return s }
+func (s briefSecrets) SecretRedactor(string) *secrets.Redactor { return secrets.NewRedactor(s) }
+
+func TestBriefTellsWhatAnAgentWasTold(t *testing.T) {
+	mgr, _, _ := newOrchestrationManager(t)
+	mgr.SetSecretSource(briefSecrets{"TOKEN": "s3cret-value-1234"})
+	lead, err := mgr.Create(protocol.CreateAgentRequest{WorkspaceID: "ws", Cwd: t.TempDir(), Config: protocol.AgentConfig{
+		Provider: "scripted",
+		Rules:    []protocol.AppliedRule{{ID: "r-1", Scope: "project", Body: "Write English.", Version: 3}, {ID: "r-2", Scope: "global", Body: "Run the tests.", Version: 1}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := saveProfile(t, mgr, protocol.AgentProfile{Name: "Reviewer", Provider: "scripted", SystemPrompt: "Review only."})
+	child, err := mgr.Create(protocol.CreateAgentRequest{WorkspaceID: "ws", CallerAgentID: lead.ID, Config: protocol.AgentConfig{
+		ProfileID: profile.ID, SystemPrompt: "Log in with s3cret-value-1234.", McpServers: map[string]protocol.McpServerConfig{"docs": {Type: "http", URL: "https://example.com/?key=1", Headers: map[string]string{"Authorization": "Bearer x"}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(child.Rules) != 2 {
+		t.Fatalf("the child has %d rules, want its caller's 2", len(child.Rules))
+	}
+	got, err := mgr.Brief(child.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Review only.\n\nLog in with " + protocol.RedactedMarker("TOKEN") + "."; got.Instructions != want {
+		t.Errorf("instructions = %q, want %q", got.Instructions, want)
+	}
+	if !slices.Contains(got.McpServers, "docs") {
+		t.Errorf("MCP servers = %q, want docs among them", got.McpServers)
+	}
+	if got, err := mgr.Brief(lead.ID); err != nil || got.Instructions != "" {
+		t.Errorf("an agent with rules only: %q, %v", got.Instructions, err)
+	}
+	if _, err := mgr.Brief("ag-none"); err == nil {
+		t.Error("an unknown agent has a brief")
 	}
 }

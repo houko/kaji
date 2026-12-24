@@ -13,6 +13,13 @@ func (c *Client) ForgeInfo(ctx context.Context, cwd string) (*protocol.ForgeInfo
 	return out, err
 }
 
+// GitHubAccounts reports whether the host has gh and which GitHub hosts it is signed in to.
+func (c *Client) GitHubAccounts(ctx context.Context) (protocol.ForgeAccounts, error) {
+	var out protocol.ForgeAccounts
+	err := c.Call(ctx, protocol.MsgForgeAccountsReq, struct{}{}, &out)
+	return out, err
+}
+
 // SearchForgeItems searches open issues and change requests of cwd's forge repository.
 func (c *Client) SearchForgeItems(ctx context.Context, req protocol.ForgeSearchRequest) ([]protocol.ForgeItem, error) {
 	var out []protocol.ForgeItem

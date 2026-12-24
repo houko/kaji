@@ -115,11 +115,11 @@ func (w *world) sampleCount() int {
 // rendererOptions are the renderer settings for this stage, chosen once in setup because w.office is fixed when the stage is created.
 func (w *world) rendererOptions() scenemodel.RendererOptions {
 	if !w.office {
-		return scenemodel.RendererOptions{Retained: true}
+		return scenemodel.RendererOptions{}
 	}
 	officeShadows(w.built)
 	officeEnvironment(w.built)
-	return scenemodel.RendererOptions{Retained: true, ShadowResolution: officeShadowResolution, SampleCount: w.sampleCount()}
+	return scenemodel.RendererOptions{ShadowResolution: officeShadowResolution, SampleCount: w.sampleCount()}
 }
 
 // officeEnvironment gives the office stage its own tone mapping and ambient occlusion. Campus and office build from the same scene document, so these are set on the office stage's Built rather than in the document's environment, which would change campus too. The renderer reads both every frame; the occlusion only runs because render calls RecordDepthPrepass.

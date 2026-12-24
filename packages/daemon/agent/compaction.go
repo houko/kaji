@@ -228,6 +228,7 @@ func (m *Manager) startCompactionLocked(la *liveAgent, text, trigger string) (pr
 	la.beginTurnUsageLocked()
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
+	la.snap.TurnStartedAt = new(time.Now().UTC())
 	la.snap.LastError = ""
 	if trigger == protocol.CompactionManual {
 		la.snap.AttentionRequired = false
@@ -325,6 +326,7 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 	}
 	la.cancelTurn = nil
 	la.snap.ActiveTurnID = ""
+	la.snap.TurnStartedAt = nil
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
 	detail := *row.Item.Compaction
