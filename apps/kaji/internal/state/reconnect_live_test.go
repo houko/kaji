@@ -256,6 +256,8 @@ func testLiveReconnect(t *testing.T, published bool) {
 		return s.workspaceByID(wsID) != nil
 	})
 	runOnUI(func() {
+		// Only the compact layout's page has LiveTerminals.
+		s.CompactLayout.Set(true)
 		s.SelectWorkspace(wsID)
 		s.CreateAndAttachTerminal()
 	})
