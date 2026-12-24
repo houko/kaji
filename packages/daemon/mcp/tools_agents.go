@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +23,7 @@ type listAgentsInput struct {
 }
 
 type createAgentInput struct {
+	Profile          string            `json:"profile,omitempty" jsonschema:"Agent profile to start from, by name or ID (from list_profiles). It supplies the provider, model, mode, thinking option, instructions and MCP servers; pass the other settings only to override them"`
 	Provider         string            `json:"provider,omitempty" jsonschema:"Provider ID or provider/model (claude, codex, opencode, cursor, kimi, pi, omp, gemini, demo). Call list_providers and list_models when unsure"`
 	Model            string            `json:"model,omitempty" jsonschema:"Optional model ID"`
 	Title            string            `json:"title,omitempty" jsonschema:"Optional agent title"`
@@ -124,6 +127,19 @@ Example: provider:claude file:src/**/*.ts after:3d "rate limit"`
 
 type listProfilesInput struct{}
 
+// profileSummary is an agent profile as list_profiles shows it: enough to choose one. Its MCP servers are named only, since their settings may hold credentials.
+type profileSummary struct {
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Description    string   `json:"description,omitempty"`
+	Provider       string   `json:"provider"`
+	Model          string   `json:"model,omitempty"`
+	Mode           string   `json:"mode,omitempty"`
+	ThinkingOption string   `json:"thinkingOption,omitempty"`
+	Instructions   string   `json:"instructions,omitempty"`
+	McpServers     []string `json:"mcpServers,omitempty"`
+}
+
 type runWorkflowInput struct {
 	WorkflowID string            `json:"workflow_id" jsonschema:"Workflow ID to execute"`
 	Cwd        string            `json:"cwd,omitempty" jsonschema:"Optional working directory override"`
@@ -135,6 +151,7 @@ type agentSummary struct {
 	AgentID            string                            `json:"agentId"`
 	Title              string                            `json:"title"`
 	Provider           string                            `json:"provider"`
+	Profile            string                            `json:"profile,omitempty"`
 	Model              string                            `json:"model,omitempty"`
 	Mode               string                            `json:"mode,omitempty"`
 	Status             protocol.AgentStatus              `json:"status"`
@@ -160,6 +177,7 @@ func summarize(a protocol.AgentSnapshot) agentSummary {
 		AgentID:            a.ID,
 		Title:              a.Title,
 		Provider:           a.Provider,
+		Profile:            a.ProfileName,
 		Model:              a.Model,
 		Mode:               a.Mode,
 		Status:             a.Status,
@@ -259,9 +277,9 @@ func (s *Server) registerAgentTools(c *catalog) {
 		return jsonTextResult(out), nil, nil
 	})
 
-	createDesc := "Create a coding agent with an initial prompt. Returns without waiting for completion. Requires a provider (and usually a model); call list_providers and list_models first if unsure."
+	createDesc := "Create a coding agent with an initial prompt. Returns without waiting for completion. Requires a profile (see list_profiles) or a provider (and usually a model); call list_providers and list_models first if unsure."
 	if c.caller != "" {
-		createDesc = "Create a subagent. Without workspaceId it runs in your own workspace; you get a message when it finishes, errors, needs permission or is closed unless notifyOnFinish is false. Returns without waiting for completion. Requires a provider (and usually a model); call list_providers and list_models first if unsure."
+		createDesc = "Create a subagent. Without workspaceId it runs in your own workspace; you get a message when it finishes, errors, needs permission or is closed unless notifyOnFinish is false. Returns without waiting for completion. Requires a profile (see list_profiles) or a provider (and usually a model); call list_providers and list_models first if unsure."
 	}
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "create_agent",
@@ -276,7 +294,24 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if workspaceID == "" {
 			workspaceID = in.LegacyWorkspace
 		}
-		mode, err := c.clampMode(in.ModeID)
+		mode := in.ModeID
+		if strings.TrimSpace(in.Profile) != "" {
+			if !s.remote.isLocal(in.ServerID) {
+				return nil, nil, errors.New("profile names a profile of this host; pass the provider, model and systemPrompt for an agent on another host")
+			}
+			if s.deps.Profiles == nil {
+				return nil, nil, errors.New("agent profiles unavailable")
+			}
+			p, err := s.deps.Profiles.Find(in.Profile)
+			if err != nil {
+				return nil, nil, err
+			}
+			// The ceiling of an outside client also holds for the mode of a profile. An agent's is applied when the child is created.
+			if mode == "" && c.caller == "" {
+				mode = p.Mode
+			}
+		}
+		mode, err := c.clampMode(mode)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -284,6 +319,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 			WorkspaceID: workspaceID,
 			Cwd:         in.Cwd,
 			Config: protocol.AgentConfig{
+				ProfileID:      in.Profile,
 				Provider:       provider,
 				Model:          model,
 				Mode:           mode,
@@ -605,16 +641,30 @@ func (s *Server) registerAgentTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "list_profiles",
-		Description: "List configured agent profiles (provider, model, mode, system prompt)",
+		Description: "List the agent profiles create_agent can start from: name, description, provider, model, mode and the start of the instructions",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, _ listProfilesInput) (*sdkmcp.CallToolResult, any, error) {
 		if s.deps.Profiles == nil {
-			return jsonTextResult([]protocol.AgentProfile{}), nil, nil
+			return jsonTextResult([]profileSummary{}), nil, nil
 		}
 		list, err := s.deps.Profiles.ListProfiles()
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonTextResult(list), nil, nil
+		out := make([]profileSummary, 0, len(list))
+		for _, p := range list {
+			out = append(out, profileSummary{
+				ID:             p.ID,
+				Name:           p.Name,
+				Description:    p.Description,
+				Provider:       p.Provider,
+				Model:          p.Model,
+				Mode:           p.Mode,
+				ThinkingOption: p.ThinkingOption,
+				Instructions:   protocol.PreviewText(p.SystemPrompt),
+				McpServers:     slices.Sorted(maps.Keys(p.McpServers)),
+			})
+		}
+		return jsonTextResult(out), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{

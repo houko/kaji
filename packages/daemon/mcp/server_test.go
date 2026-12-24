@@ -13,6 +13,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -139,8 +140,9 @@ func newTestServer(t *testing.T, cfg protocol.DaemonConfig) (*Server, *agent.Man
 	}
 	ops := &fakeOps{}
 	srv := NewServer(st, am, git.NewService(), ExtendedDeps{
-		Ops:    ops,
-		Config: func() protocol.DaemonConfig { return cfg },
+		Ops:      ops,
+		Config:   func() protocol.DaemonConfig { return cfg },
+		Profiles: profiles.NewManager(st),
 	})
 	return srv, am, ops
 }

@@ -48,7 +48,7 @@ Pass the remaining arguments through as that skill's input.
 
 ## Launch and synthesize
 
-Call `create_agent` with the briefing, then `wait_for_agent` with a generous `timeout_ms` (call it again if it times out). Read the response and give the user the advisor's verdict plus your recommendation.
+Call `create_agent` with the briefing and the chosen `profile`, then `wait_for_agent` with a generous `timeout_ms` (call it again if it times out). Read the response and give the user the advisor's verdict plus your recommendation.
 
 ## Persistent advisor
 

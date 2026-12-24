@@ -144,6 +144,7 @@ var Parameters = map[string][]string{
 	"ResourcesProcesses":                {"count"},
 	"ResourcesEndTitle":                 {"name"},
 	"ProfileApplied":                    {"name"},
+	"ProfileAppliedToAgent":             {"name"},
 	"PushTestSent":                      {"count"},
 	"SearchChatsWarnUnknownField":       {"token"},
 	"SearchChatsWarnInvalid":            {"token"},
@@ -585,6 +586,7 @@ type Translation struct {
 	ResourcesProcesses                func(count int) string
 	ResourcesEndTitle                 func(name string) string
 	ProfileApplied                    func(name string) string
+	ProfileAppliedToAgent             func(name string) string
 	PushTestSent                      func(count int) string
 	SearchChatsWarnUnknownField       func(token string) string
 	SearchChatsWarnInvalid            func(token string) string
@@ -8611,6 +8613,7 @@ func init() {
 		i18n.MessageSpec{Key: "resourcesProcesses", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "resourcesEndTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "profileAppliedToAgent", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnInvalid", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
@@ -9244,6 +9247,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ProfileApplied != nil {
 		s.ProfileApplied = t.ProfileApplied
+	}
+	if t.ProfileAppliedToAgent != nil {
+		s.ProfileAppliedToAgent = t.ProfileAppliedToAgent
 	}
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
@@ -17950,6 +17956,53 @@ func (msgs Messages) ProfileApplied(name string) string {
 			return "プロファイル " + name + " を適用しました"
 		case "zh-Hans":
 			return "已应用配置 " + name
+		}
+	}
+}
+
+// ProfileAppliedToAgent says "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new agents."
+// in the language the app shows under cx.
+func ProfileAppliedToAgent(cx *core.Scope, name string) string {
+	return For(cx).ProfileAppliedToAgent(name)
+}
+
+// ProfileAppliedToAgent is the package's ProfileAppliedToAgent in the language of msgs.
+func (msgs Messages) ProfileAppliedToAgent(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProfileAppliedToAgent(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "profileAppliedToAgent", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProfileAppliedToAgent; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "profileAppliedToAgent", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProfileAppliedToAgent; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Applied the model and mode of profile " + msgs.arg(name) + ". Its instructions and MCP servers only reach new agents."
+		case "ja":
+			return "プロファイル " + name + " のモデルとモードを適用しました。指示と MCP サーバーは新しいエージェントにのみ反映されます。"
+		case "zh-Hans":
+			return "已应用配置 " + name + " 的模型和模式，其提示词和 MCP 服务器只对新智能体生效。"
 		}
 	}
 }

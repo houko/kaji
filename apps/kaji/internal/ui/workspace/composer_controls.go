@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -89,13 +90,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 		return state.ControlsForModel(*p, modelID)
 	}
 	profileLabel := func() string {
-		pid := app.SelectedProfileID.Get()
-		for _, p := range app.Profiles.Get() {
-			if p.ID == pid {
-				return p.Name
-			}
-		}
-		return locales.ComposerModelDefault(cx)
+		return cmp.Or(app.ComposerProfile(), locales.ComposerModelDefault(cx))
 	}
 	// The submenus name their current choice, so each is rebuilt when its name changes. The names are memos because a provider refresh sets an equal snapshot: rebuilding a submenu gives it a new identity and closes it while it is open. Workaround for https://github.com/nsgo-dev/nsgo/issues/3362.
 	modelText := core.NewMemo(cx, func() string { return locales.ShellSwitchModel(cx, modelLabel()) })
@@ -308,12 +303,24 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					Icon:   lucide.UserCheck,
 					Back:   locales.ShellBack(cx),
 					Children: []core.Node{
+						core.Show{
+							// An existing agent keeps the instructions it was created with, so only a new one can go without a profile.
+							When: func() bool { return app.SelectedAgentID.Get() == "" },
+							Then: func(cx *core.Scope) core.Node {
+								return motion.MenuItem{
+									TestID:   "composer-profile-none",
+									TextFunc: func() string { return locales.ComposerModelDefault(cx) },
+									Checked:  func() bool { return app.SelectedProfileID.Get() == "" },
+									OnSelect: choose(func() { app.SelectedProfileID.Set("") }),
+								}
+							},
+						},
 						core.Each(app.ApplicableProfiles, func(p protocol.AgentProfile) string { return p.ID },
 							func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
 								return motion.MenuItem{
 									TestID:   "composer-profile-" + item().ID,
 									TextFunc: func() string { return item().Name },
-									Checked:  func() bool { return app.SelectedProfileID.Get() == item().ID },
+									Checked:  func() bool { return app.UsesProfile(item()) },
 									OnSelect: choose(func() { app.ApplyProfile(item()) }),
 								}
 							}),

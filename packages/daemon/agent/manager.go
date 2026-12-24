@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/agent/autoreview"
+	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -92,6 +93,7 @@ type Manager struct {
 	listeners map[string]Listener
 	receipts  *messageReceipts
 	orch      *orchestration
+	profiles  *profiles.Manager
 	bg        backgroundWorkStore
 	lifecycle LifecycleHooks
 	// usageObserver receives account usage providers observe mid-turn (see usage_observer.go).
@@ -129,6 +131,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		listeners: make(map[string]Listener),
 		receipts:  newMessageReceipts(),
 		orch:      newOrchestration(),
+		profiles:  profiles.NewManager(st),
 
 		checkpoints: newCheckpointWork(),
 	}
@@ -297,6 +300,10 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 	if err != nil {
 		return protocol.AgentSnapshot{}, err
 	}
+	profile, err := m.applyProfile(&req)
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
 	hooks := m.lifecycleHooks()
 	var createEnv map[string]string
 	if hooks != nil {
@@ -357,6 +364,8 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 		Persistence:    req.ResumeFrom,
 		Labels:         req.Config.Labels,
 		Rules:          append([]protocol.AppliedRule(nil), req.Config.Rules...),
+		ProfileID:      profile.ID,
+		ProfileName:    profile.Name,
 		Epoch:          1,
 		CreatedAt:      time.Now().UTC(),
 		UpdatedAt:      time.Now().UTC(),

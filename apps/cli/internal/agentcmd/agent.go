@@ -49,6 +49,7 @@ func printRunResult(r RunResult) {
 
 type runOptions struct {
 	provider, model, mode, thinking, title, cwd string
+	profile                                     string
 	noWait, legacyWait                          bool
 	workspace, newWorkspace, legacyWorktree     string
 	worktreeMode, worktreeSlug, newBranch       string
@@ -119,6 +120,16 @@ func NewRunCmd() *cobra.Command {
 				parts := strings.SplitN(provider, "/", 2)
 				provider, model = parts[0], parts[1]
 			}
+			mode := o.mode
+			if o.profile != "" {
+				// The default provider and mode stand for a run without a profile; with one the profile supplies them.
+				if !cmd.Flags().Changed("provider") {
+					provider = ""
+				}
+				if !cmd.Flags().Changed("mode") {
+					mode = ""
+				}
+			}
 			images, err := loadImageAttachments(o.images)
 			if err != nil {
 				return err
@@ -183,9 +194,10 @@ func NewRunCmd() *cobra.Command {
 			}
 
 			cfg := protocol.AgentConfig{
+				ProfileID:      o.profile,
 				Provider:       provider,
 				Model:          model,
-				Mode:           o.mode,
+				Mode:           mode,
 				ThinkingOption: strings.TrimSpace(o.thinking),
 				Title:          o.title,
 				Labels:         labels,
@@ -285,6 +297,7 @@ func NewRunCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
+	f.StringVar(&o.profile, "profile", "", "Agent profile to start from, by name or ID (see kaji profile ls); other flags override it")
 	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/claude-sonnet-4-6, codex, demo)")
 	f.StringVar(&o.model, "model", "", "Model ID")
 	f.StringVar(&o.mode, "mode", "default", "Execution mode (default, plan, full-access)")

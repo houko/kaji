@@ -345,7 +345,8 @@ type AppState struct {
 	Prompts *PromptsState
 
 	// Extended Phase A-D State
-	Profiles          *core.Signal[[]protocol.AgentProfile]
+	Profiles *core.Signal[[]protocol.AgentProfile]
+	// SelectedProfileID is the agent profile the next agent started from the composer gets, on the active host; "" for none.
 	SelectedProfileID *core.Signal[string]
 	Skills            *core.Signal[[]protocol.AgentSkill]
 	UsageSnapshots    *core.Signal[[]protocol.UsageSnapshot]
@@ -1584,6 +1585,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 func (s *AppState) SelectAgent(agentID string) {
 	s.SelectedAgentID.Set(agentID)
 	if agentID != "" {
+		s.SelectedProfileID.Set("")
 		for _, a := range s.Agents.GetUntracked() {
 			if a.ID == agentID {
 				s.ComposerProvider.Set(a.Provider)
