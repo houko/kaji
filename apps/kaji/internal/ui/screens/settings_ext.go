@@ -52,6 +52,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	modeIn := core.NewSignal(cx, "default")
 	thinkIn := core.NewSignal(cx, "")
 	sysPromptIn := core.NewSignal(cx, "")
+	// Agents do not get a profile's skills yet, so the form does not offer them and keeps those a profile already names.
 	skillsIn := core.NewSignalFunc(cx, []string(nil), nil)
 	mcpIn := core.NewSignal(cx, "")
 	optionsIn := core.NewSignalFunc(cx, map[string]any(nil), nil)
@@ -403,56 +404,6 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 					PlaceholderFunc: func() string { return locales.ProfilesPromptPlaceholder(cx) },
 					LabelFunc:       func() string { return locales.SchedulesPrompt(cx) },
 				}),
-				core.Show{
-					When: func() bool { return len(app.Skills.Get()) > 0 },
-					Then: func(cx *core.Scope) core.Node {
-						if motion.Look.Use(cx) != nil {
-							return settingsSkillsRow(cx, app, skillsIn)
-						}
-						return motion.FormRow{
-							TitleFunc: func() string { return locales.SkillsTitle(cx) },
-							Below: core.View{
-								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10, Padding: core.Edges{Top: 6}},
-								Children: []core.Node{
-									core.Each(app.Skills.Get, func(sk protocol.AgentSkill) string { return sk.ID },
-										func(cx *core.Scope, sk func() protocol.AgentSkill, _ func() int) core.Node {
-											has := func() bool {
-												for _, n := range skillsIn.Get() {
-													if n == sk().Name {
-														return true
-													}
-												}
-												return false
-											}
-											return core.View{
-												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
-												Children: []core.Node{
-													motion.Checkbox{
-														TestID:    "profile-skill-" + sk().Name,
-														LabelFunc: func() string { return sk().Name },
-														Checked:   has,
-														OnChange: func(on bool) {
-															var next []string
-															for _, n := range skillsIn.GetUntracked() {
-																if n != sk().Name {
-																	next = append(next, n)
-																}
-															}
-															if on {
-																next = append(next, sk().Name)
-															}
-															skillsIn.Set(next)
-														},
-													},
-													theme.Textf(func() string { return sk().Name }, 12, ui.Regular, colors.Text),
-												},
-											}
-										}),
-								},
-							},
-						}
-					},
-				},
 				field(func() string { return locales.ProfilesMcpServers(cx) }, motion.Input{
 					TestID:      "profile-mcp-input",
 					Multiline:   true,

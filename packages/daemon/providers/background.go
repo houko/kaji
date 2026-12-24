@@ -36,6 +36,8 @@ type SubagentEvent struct {
 	Cwd              string
 	Subtitle         string
 	ParentSubagentID string
+	// Background reports that the subagent goes on after the turn that started it. It is sticky like the other fields.
+	Background bool
 	// Item is the child timeline entry for SubagentTimeline events. Entries with the same non-empty ID replace the earlier one (e.g. a tool call moving from running to completed).
 	Item *protocol.TimelineItem
 }

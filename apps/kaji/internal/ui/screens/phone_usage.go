@@ -83,6 +83,7 @@ func settingsQuotas(cx *core.Scope, app *state.AppState) core.Node {
 		}}
 	}
 	lang := func() string { return i18n.Language(cx) }
+	app.KeepUsageFresh(cx, usageview.MinuteClock(cx))
 	return core.Show{When: func() bool { return len(app.UsageSnapshots.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 		return phone.EmptyList(cx, lucide.Gauge, func() string { return locales.UsageNoSources(cx) }, phone.Button{TestID: "usage-refresh", Text: func() string { return locales.UsageRefresh(cx) }, OnPress: func() { app.RefreshUsage(true) }})
 	}, Else: func(cx *core.Scope) core.Node {
@@ -169,7 +170,7 @@ func settingsQuota(cx *core.Scope, app *state.AppState, item func() protocol.Usa
 		core.Each(windows, func(m protocol.UsageMetric) string { return m.ID }, func(cx *core.Scope, metric func() protocol.UsageMetric, _ func() int) core.Node {
 			id := metric().ID
 			pace := func() state.UsagePace { return state.ComputeUsagePace(metric(), item().FetchedAt, now.Get()) }
-			pct := func() float64 { return metric().UsedPercent }
+			pct := func() float64 { return usageview.Share(metric(), now.Get()) }
 			// What the pace leads to, then when the quota starts over.
 			note := func() string {
 				var out []string
@@ -184,12 +185,12 @@ func settingsQuota(cx *core.Scope, app *state.AppState, item func() protocol.Usa
 			body := []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
 					phone.Label(func() string { return metric().Label }, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
-					phone.Label(func() string { return usageview.FormatPercent(pct()) }, phone.TypeBody.Merge(core.Style{FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}), colors.Text, 1),
+					phone.Label(func() string { return usageview.ShareText(cx, metric(), now.Get()) }, phone.TypeBody.Merge(core.Style{FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}), colors.Text, 1),
 				}},
 				core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{settingsMeter(cx, pct)}},
 				core.Show{When: func() bool { return note() != "" }, Then: func(*core.Scope) core.Node {
 					return phone.Label(note, phone.TypeMeta, func() core.Color {
-						if state.UsageWindowTone(metric(), pace()) == state.UsageToneDanger {
+						if usageview.Tone(metric(), item().FetchedAt, now.Get()) == state.UsageToneDanger {
 							return colors.Danger()
 						}
 						return colors.Faint()
@@ -198,13 +199,14 @@ func settingsQuota(cx *core.Scope, app *state.AppState, item func() protocol.Usa
 			}
 			style := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 4}
 			testID := "usage-window-" + provider + "-" + id
+			kept := func() core.Style { return usageview.KeptStyle(item()) }
 			if id == "" {
-				return core.View{TestID: testID, Style: core.Style{Gap: 4, Padding: core.Symmetric(8, phone.Inset)}, Children: body}
+				return core.View{TestID: testID, Style: core.Style{Gap: 4, Padding: core.Symmetric(8, phone.Inset)}, StyleFunc: kept, Children: body}
 			}
 			// The mark chooses which windows the card on the settings page reads.
 			name := func() string { return item().Label + " " + metric().Label }
 			return core.View{TestID: testID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: 4, Bottom: 8}}, Children: []core.Node{
-				core.View{Style: style, Children: body},
+				core.View{Style: style, StyleFunc: kept, Children: body},
 				phone.IconButton{TestID: "usage-pin-" + provider + "-" + id, Icon: lucide.Pin, Size: 18, Tint: func() core.Color {
 					if pinned() {
 						return colors.AccentText()
@@ -219,27 +221,22 @@ func settingsQuota(cx *core.Scope, app *state.AppState, item func() protocol.Usa
 			}}
 		}),
 		line(extra, colors.Muted),
-		line(func() string { return usageview.ErrorText(cx, item()) }, colors.Faint),
+		line(func() string { return usageview.FailureNote(cx, item(), now.Get()) }, colors.Faint),
 	}}
 }
 
-// settingsUsageTop is what the settings page shows of a provider: of its chosen windows the one that is used up furthest.
-type settingsUsageTop struct {
-	Provider, Label, ResetAt string
-	Percent                  float64
-}
-
-func settingsUsageTops(app *state.AppState) []settingsUsageTop {
-	var out []settingsUsageTop
+// settingsUsageTops is what the settings page shows of each provider: of its chosen windows the one that is used up furthest.
+func settingsUsageTops(app *state.AppState, now time.Time) []state.PinnedUsageWindow {
+	var out []state.PinnedUsageWindow
 	for _, w := range app.PinnedUsage() {
-		top := settingsUsageTop{Provider: w.Provider, Label: cmp.Or(w.ProviderLabel, w.Provider), ResetAt: w.Metric.ResetAt, Percent: w.Metric.UsedPercent}
+		w.ProviderLabel = cmp.Or(w.ProviderLabel, w.Provider)
 		if n := len(out); n > 0 && out[n-1].Provider == w.Provider {
-			if top.Percent > out[n-1].Percent {
-				out[n-1] = top
+			if usageview.Share(w.Metric, now) > usageview.Share(out[n-1].Metric, now) {
+				out[n-1] = w
 			}
 			continue
 		}
-		out = append(out, top)
+		out = append(out, w)
 	}
 	return out
 }
@@ -253,11 +250,12 @@ func settingsUsageCard(cx *core.Scope, app *state.AppState) core.Node {
 			cx.Untrack(func() { app.RefreshUsage(false) })
 		}
 	})
-	tops := core.NewMemoFunc(cx, func() []settingsUsageTop { return settingsUsageTops(app) }, nil)
+	app.KeepUsageFresh(cx, now)
+	tops := core.NewMemoFunc(cx, func() []state.PinnedUsageWindow { return settingsUsageTops(app, now.Get()) }, nil)
 	label := func() string {
 		parts := []string{locales.NavUsage(cx)}
 		for _, t := range tops.Get() {
-			parts = append(parts, t.Label+" "+usageview.FormatPercent(t.Percent))
+			parts = append(parts, t.ProviderLabel+" "+usageview.ShareText(cx, t.Metric, now.Get()))
 		}
 		return strings.Join(parts, ", ")
 	}
@@ -267,13 +265,13 @@ func settingsUsageCard(cx *core.Scope, app *state.AppState) core.Node {
 				phone.Label(func() string { return locales.NavUsage(cx) }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
 				phone.Push(cx),
 			}},
-			core.Each(tops.Get, func(t settingsUsageTop) string { return t.Provider }, func(cx *core.Scope, item func() settingsUsageTop, _ func() int) core.Node {
-				pct := func() float64 { return item().Percent }
-				resets := func() string { return settingsResets(cx, item().ResetAt, now.Get()) }
-				return core.View{TestID: "settings-usage-" + item().Provider, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(28)}, Children: []core.Node{
-					phone.Label(func() string { return item().Label }, phone.TypeBody.Merge(core.Style{Width: core.Pct(20), MinWidth: core.Pt(58)}), colors.Text, 1),
+			core.Each(tops.Get, func(t state.PinnedUsageWindow) string { return t.Provider }, func(cx *core.Scope, item func() state.PinnedUsageWindow, _ func() int) core.Node {
+				pct := func() float64 { return usageview.Share(item().Metric, now.Get()) }
+				resets := func() string { return settingsResets(cx, item().Metric.ResetAt, now.Get()) }
+				return core.View{TestID: "settings-usage-" + item().Provider, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(28)}, StyleFunc: func() core.Style { return usageview.KeptStyle(item().Snapshot) }, Children: []core.Node{
+					phone.Label(func() string { return item().ProviderLabel }, phone.TypeBody.Merge(core.Style{Width: core.Pct(20), MinWidth: core.Pt(58)}), colors.Text, 1),
 					settingsMeter(cx, pct),
-					phone.Label(func() string { return usageview.FormatPercent(pct()) }, phone.TypeScope.Merge(core.Style{FontWeight: ui.Semibold, FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink, MinWidth: core.Pt(34)}), colors.Text, 1),
+					phone.Label(func() string { return usageview.ShareText(cx, item().Metric, now.Get()) }, phone.TypeScope.Merge(core.Style{FontWeight: ui.Semibold, FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink, MinWidth: core.Pt(34)}), colors.Text, 1),
 					core.Show{When: func() bool { return resets() != "" }, Then: func(*core.Scope) core.Node {
 						return phone.Label(resets, phone.TypeScope.Merge(core.Style{FlexShrink: core.NoShrink, MinWidth: core.Pt(72), TextAlign: core.TextAlignRight}), colors.Faint, 1)
 					}},

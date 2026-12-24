@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -937,6 +938,7 @@ func (s *claudeSession) handleSystem(ev map[string]any) {
 			tasks = append(tasks, claudeTaskInfo{ID: id, Type: typ, Description: strings.TrimSpace(desc)})
 		}
 		s.mu.Lock()
+		events := s.trackBackgroundSubagentsLocked(s.liveTasks, tasks)
 		s.liveTasks = tasks
 		items, publish := s.refreshInventoryLocked()
 		reporter := s.reporter
@@ -944,6 +946,7 @@ func (s *claudeSession) handleSystem(ev map[string]any) {
 		if publish && reporter != nil {
 			reporter.OnBackgroundWork(items)
 		}
+		s.emit(events)
 		s.mu.Lock()
 		s.confirmedTasks = tasks
 		close(s.bgChanged)
@@ -965,6 +968,9 @@ func (s *claudeSession) handleSystem(ev map[string]any) {
 		var events []SubagentEvent
 		if st != nil {
 			if bg, ok := patch["is_backgrounded"].(bool); ok {
+				if bg && !st.backgrounded {
+					events = append(events, SubagentEvent{Type: SubagentUpsert, ID: id, Background: true})
+				}
 				st.backgrounded = bg
 			}
 			if status := mapClaudeTaskStatus(firstString(patch, "status")); status != "" && status != st.status {
@@ -989,6 +995,28 @@ func (s *claudeSession) handleSystem(ev map[string]any) {
 		s.mu.Unlock()
 		s.emit(events)
 	}
+}
+
+// trackBackgroundSubagentsLocked compares the list of background tasks with the one before it. A listed subagent goes on after its turn. One that left the list without an end of its own (its process died, or it was paused) no longer runs; Claude Code reports a proper end before it shortens the list.
+func (s *claudeSession) trackBackgroundSubagentsLocked(before, now []claudeTaskInfo) []SubagentEvent {
+	var events []SubagentEvent
+	listed := make(map[string]bool, len(now))
+	for _, t := range now {
+		listed[t.ID] = true
+		id := s.subagentTasks[t.ID]
+		if st := s.subagents[id]; st != nil && !st.backgrounded {
+			st.backgrounded = true
+			events = append(events, SubagentEvent{Type: SubagentUpsert, ID: id, Background: true})
+		}
+	}
+	for _, t := range before {
+		id := s.subagentTasks[t.ID]
+		if st := s.subagents[id]; st != nil && !listed[t.ID] && st.status == protocol.ProviderSubagentRunning {
+			st.status = protocol.ProviderSubagentCanceled
+			events = append(events, SubagentEvent{Type: SubagentUpsert, ID: id, Status: st.status})
+		}
+	}
+	return events
 }
 
 // mapClaudeTaskStatus maps Claude task statuses onto subagent statuses; killed and stopped are cancellations, not failures.
@@ -1030,7 +1058,8 @@ func (s *claudeSession) observeTaskStarted(ev map[string]any) []SubagentEvent {
 	s.subagentTasks[taskID] = toolUseID
 	st := s.subagentStateLocked(toolUseID)
 	st.declared = true
-	st.backgrounded = backgrounded
+	// The task can be on the list of background tasks before it is announced; workflows carry no flag of their own.
+	st.backgrounded = backgrounded || slices.ContainsFunc(s.liveTasks, func(t claudeTaskInfo) bool { return t.ID == taskID })
 	st.status = protocol.ProviderSubagentRunning
 	title := subagentType
 	if title == "" && taskType == claudeTaskTypeWorkflow {
@@ -1053,6 +1082,7 @@ func (s *claudeSession) observeTaskStarted(ev map[string]any) []SubagentEvent {
 		Status:      protocol.ProviderSubagentRunning,
 		ToolCallID:  toolUseID,
 		Cwd:         s.lastReq.Cwd,
+		Background:  st.backgrounded,
 	}}
 }
 

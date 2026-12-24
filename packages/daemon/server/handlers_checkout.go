@@ -149,6 +149,7 @@ func checkoutOpResponse(cwd string, err error) protocol.CheckoutOpResponse {
 
 // notifyCheckoutMutation pushes fresh checkout status and diffs after a git mutation, without waiting for the file watcher.
 func (d *Daemon) notifyCheckoutMutation(cwd string) {
+	d.files.InvalidateGitStatus(cwd)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

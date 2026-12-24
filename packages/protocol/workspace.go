@@ -144,13 +144,14 @@ const (
 
 // CheckoutDiffFile holds old/new contents and unified patch for a single changed file.
 type CheckoutDiffFile struct {
-	Path       string `json:"path"`
-	OldPath    string `json:"oldPath,omitempty"`
-	Status     string `json:"status"` // "added" | "modified" | "deleted" | "renamed" | "untracked"
-	Staged     bool   `json:"staged"`
-	Additions  int    `json:"additions"`
-	Deletions  int    `json:"deletions"`
-	Binary     bool   `json:"binary,omitempty"`
+	Path      string `json:"path"`
+	OldPath   string `json:"oldPath,omitempty"`
+	Status    string `json:"status"` // "added" | "modified" | "deleted" | "renamed" | "untracked"
+	Staged    bool   `json:"staged"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Binary    bool   `json:"binary,omitempty"`
+	// TooLarge reports a file whose contents are over the size cap for one file. It still carries its Patch when that is not.
 	TooLarge   bool   `json:"tooLarge,omitempty"`
 	OldContent string `json:"oldContent,omitempty"`
 	NewContent string `json:"newContent,omitempty"`
@@ -158,8 +159,11 @@ type CheckoutDiffFile struct {
 	// Generated marks a lockfile, generated or vendored file, which the diff pane mutes and lists after the files a reviewer reads; GeneratedReason says which rule matched (GeneratedReason* constants).
 	Generated       bool   `json:"generated,omitempty"`
 	GeneratedReason string `json:"generatedReason,omitempty"`
-	// Deferred reports a generated file whose change was too large to load with the diff: it carries stats only until a CheckoutDiffRequest with LoadGenerated asks for it.
+	// Deferred reports a file left out of the diff, a generated one because its change is large or any other because the diff reached its total size cap: it carries stats only until a CheckoutDiffRequest with Paths and LoadGenerated asks for it.
 	Deferred bool `json:"deferred,omitempty"`
+	// OldBlob and NewBlob are git's blob ids of a Deferred or TooLarge file's contents, empty for a side without the file, so a change shows even when the line counts stay the same.
+	OldBlob string `json:"oldBlob,omitempty"`
+	NewBlob string `json:"newBlob,omitempty"`
 }
 
 // Why a CheckoutDiffFile is Generated.
@@ -267,6 +271,8 @@ type TerminalInfo struct {
 	CommandRunning bool `json:"commandRunning,omitempty"`
 	// ProfileID is the terminal profile the terminal was launched from.
 	ProfileID string `json:"profileId,omitempty"`
+	// Named reports that Title was given, at the start or by a rename: the program's titles no longer apply.
+	Named bool `json:"named,omitempty"`
 }
 
 // ScriptConfig defines a workspace setup or service script (from kaji.yaml / paseo.json).

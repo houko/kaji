@@ -384,6 +384,35 @@ func TestLibraryRunNewAgentAndExisting(t *testing.T) {
 	}
 }
 
+func TestLibraryRunNewAgentFromProfile(t *testing.T) {
+	lib, st, _ := newTestLibrary(t)
+	profile, err := st.SaveProfile(protocol.AgentProfile{ID: "prof-1", Name: "Reviewer", Provider: "demo", SystemPrompt: "Review only."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveWorkspace(protocol.Workspace{ID: "ws-run", Title: "Run", Cwd: t.TempDir(), Kind: protocol.WorkspaceKindDirectory, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		prompt protocol.SavedPrompt
+		want   string
+	}{
+		{protocol.SavedPrompt{Name: "greet", Body: "Say hi"}, "Reviewer"},
+		{protocol.SavedPrompt{Name: "own", Body: "Say hi", PromptRunSettings: protocol.PromptRunSettings{Provider: "demo"}}, ""},
+	} {
+		if _, err := lib.Save(c.prompt); err != nil {
+			t.Fatal(err)
+		}
+		res, err := lib.Run(context.Background(), protocol.PromptRunRequest{Name: c.prompt.Name, WorkspaceID: "ws-run", NewAgent: true, ProfileID: profile.ID, Defaults: protocol.PromptRunSettings{Provider: "demo"}}, RunOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Agent.ProfileName != c.want {
+			t.Fatalf("prompt %s started an agent from profile %q, want %q", c.prompt.Name, res.Agent.ProfileName, c.want)
+		}
+	}
+}
+
 func TestNewAgentSettings(t *testing.T) {
 	lib := &Library{config: func() protocol.DaemonConfig {
 		return protocol.DaemonConfig{DefaultProvider: "claude", DefaultModel: "opus"}

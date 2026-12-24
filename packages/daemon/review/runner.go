@@ -608,10 +608,17 @@ func (r *Runner) sideContent(ctx context.Context, ws protocol.Workspace, run pro
 				if f.Binary {
 					return "", fmt.Errorf("%s is a binary file", file)
 				}
+				content, blob := f.NewContent, f.NewBlob
 				if side == protocol.ReviewNoteSideOld {
-					return f.OldContent, nil
+					content, blob = f.OldContent, f.OldBlob
 				}
-				return f.NewContent, nil
+				if !f.TooLarge || blob == "" {
+					return content, nil
+				}
+				// A file too large for the diff is read whole from git, or below from the working tree when git has not stored it.
+				if text, terr := r.git.BlobText(ctx, cwd, blob); terr == nil {
+					return text, nil
+				}
 			}
 		}
 	}
