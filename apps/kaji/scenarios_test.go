@@ -140,6 +140,7 @@ func TestRemoteDesktopSettingsSwitch(t *testing.T) { hosts.RemoteDesktopSettings
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 	hosts.RemoteDesktopHostNoticeEndsControl(t)
 }
+func TestRemoteDesktopVideoFromPhone(t *testing.T)         { hosts.RemoteDesktopVideoFromPhone(t) }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
 func TestKajiStudioHostSwitch(t *testing.T)                { hosts.StudioHostSwitch(t) }

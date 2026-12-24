@@ -6,8 +6,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // RemoteVideoStats is how a video session is doing now.
@@ -22,10 +22,9 @@ type RemoteVideoDisplays struct {
 	Shown string
 }
 
-// canVideo reports whether the view tries a video session with cl: both ends can, the last try did not fail, and a mouse drives it, since the touch controls work on frames.
+// canVideo reports whether the view tries a video session with cl: both ends can and the last try did not fail.
 func (r *RemoteDesktopState) canVideo(cl *client.Client) bool {
-	return remoteVideoViewer && cl.ServerInfo().Features.RemoteDesktopVideo && r.videoFailed != cl &&
-		core.Untracked(r.app.Scope, r.app.Scope.Env().Pointer) != core.PointerCoarse
+	return remoteVideoViewer && cl.ServerInfo().Features.RemoteDesktopVideo && r.videoFailed != cl
 }
 
 // startVideo shows the video view, which dials with DialVideo once it is laid out.
@@ -41,6 +40,7 @@ func (r *RemoteDesktopState) stopVideo() {
 	r.Video.Set(0)
 	r.videoClient = nil
 	r.SelectVideoDisplay = nil
+	r.videoInput = nil
 }
 
 // VideoDialer returns the function that opens the video session's stream. Call it on the UI goroutine; what it returns runs on another.
@@ -65,9 +65,10 @@ func (r *RemoteDesktopState) VideoDialer() func(context.Context) (io.ReadWriteCl
 	}
 }
 
-// VideoConnected marks the video session live; sel shows another of the host's displays.
-func (r *RemoteDesktopState) VideoConnected(sel func(id string)) {
+// VideoConnected marks the video session live; sel shows another of the host's displays, and input presses the key bar's keys and types its text.
+func (r *RemoteDesktopState) VideoConnected(sel func(id string), input func(protocol.RemoteDesktopInput)) {
 	r.SelectVideoDisplay = sel
+	r.videoInput = input
 	r.Phase.Set(RemoteDesktopLive)
 }
 
