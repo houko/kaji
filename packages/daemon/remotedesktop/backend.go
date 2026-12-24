@@ -16,8 +16,10 @@ type Backend interface {
 	Capture(d protocol.RemoteDisplay) (*image.RGBA, error)
 	// Cursor is the pointer's position.
 	Cursor() (x, y int)
-	// Permissions reports the screen and input grants; prompt asks the OS to show its request where it has one.
-	Permissions(prompt bool) (screen, input string)
+	// Permissions reports the screen and input grants.
+	Permissions() (screen, input string)
+	// RequestGrant has the OS ask its user for a missing grant, protocol.RemoteDesktopGrantScreen or RemoteDesktopGrantInput, or for both when grant is empty.
+	RequestGrant(grant string) error
 	// MoveTo moves the pointer, dragging with held pressed when it is not empty.
 	MoveTo(x, y int, held string) error
 	Button(button string, down bool) error
@@ -38,9 +40,10 @@ func (u unsupported) Capture(protocol.RemoteDisplay) (*image.RGBA, error) {
 	return nil, errUnsupported(u.reason)
 }
 func (unsupported) Cursor() (int, int) { return -1, -1 }
-func (unsupported) Permissions(bool) (string, string) {
+func (unsupported) Permissions() (string, string) {
 	return protocol.RemoteDesktopPermDenied, protocol.RemoteDesktopPermDenied
 }
+func (u unsupported) RequestGrant(string) error              { return errUnsupported(u.reason) }
 func (u unsupported) MoveTo(int, int, string) error          { return errUnsupported(u.reason) }
 func (u unsupported) Button(string, bool) error              { return errUnsupported(u.reason) }
 func (u unsupported) Click(string, int) error                { return errUnsupported(u.reason) }

@@ -31,9 +31,10 @@ func (*fakeScreen) Capture(protocol.RemoteDisplay) (*image.RGBA, error) {
 	return image.NewRGBA(image.Rect(0, 0, 200, 100)), nil
 }
 func (*fakeScreen) Cursor() (int, int) { return 0, 0 }
-func (*fakeScreen) Permissions(bool) (string, string) {
+func (*fakeScreen) Permissions() (string, string) {
 	return protocol.RemoteDesktopPermGranted, protocol.RemoteDesktopPermGranted
 }
+func (*fakeScreen) RequestGrant(string) error { return nil }
 func (f *fakeScreen) MoveTo(x, y int, _ string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

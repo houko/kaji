@@ -58,10 +58,21 @@ func (c daemonComputerTools) Input(a remotedesktop.Agent, displayID int, in prot
 func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgRemoteDesktopStatusReq:
-		d.sendSessionReply(client, protocol.MsgRemoteDesktopStatusResp, sm.RequestID, d.remoteDesktop.Status(false), nil)
+		d.sendSessionReply(client, protocol.MsgRemoteDesktopStatusResp, sm.RequestID, d.remoteDesktop.Status(), nil)
 	case protocol.MsgRemoteDesktopPermissionsReq:
-		// Asks the OS on this machine for the missing grants; its prompts appear on the host's screen.
-		d.sendSessionReply(client, protocol.MsgRemoteDesktopPermissionsResp, sm.RequestID, d.remoteDesktop.Status(true), nil)
+		// Older clients send no payload and mean every missing grant.
+		var req protocol.RemoteDesktopPermissionsRequest
+		if len(sm.Data) > 0 {
+			if err := json.Unmarshal(sm.Data, &req); err != nil {
+				d.sendSessionReply(client, protocol.MsgRemoteDesktopPermissionsResp, sm.RequestID, nil, err)
+				return true
+			}
+		}
+		if err := d.remoteDesktop.RequestGrant(req.Grant); err != nil {
+			d.sendSessionReply(client, protocol.MsgRemoteDesktopPermissionsResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgRemoteDesktopPermissionsResp, sm.RequestID, d.remoteDesktop.Status(), nil)
 	case protocol.MsgRemoteDesktopStartReq:
 		var req protocol.RemoteDesktopStartRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

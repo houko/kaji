@@ -3,6 +3,7 @@
 package screens
 
 import (
+	"errors"
 	"log"
 	"slices"
 	"time"
@@ -42,6 +43,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		OnState: func(s remote.SessionState, session *remote.Session) {
 			switch s {
 			case remote.SessionConnected:
+				rd.CancelTransfer = session.CancelTransfer
 				rd.VideoConnected(func(id string) {
 					if err := session.SelectDisplay(id); err != nil {
 						app.NotifyError(err.Error())
@@ -58,6 +60,10 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 			}
 			rd.VideoDisplays.Set(next)
 		},
+		OnTransfer: func(t remote.Transfer) { remoteTransfer(cx, app, t) },
+		OnClipboardSkip: func(skip remote.ClipboardSkip) {
+			app.NotifyError(locales.RemoteDesktopClipboardSkipped(cx, protocol.FormatBytes(uint64(skip.Size)), protocol.FormatBytes(remote.MaxClipboardFiles)))
+		},
 		Overlay: func(cx *core.Scope, session *remote.Session) core.Node {
 			var tick func()
 			tick = func() {
@@ -68,6 +74,25 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 			cx.AfterFunc(time.Second, tick)
 			return nil
 		},
+	}
+}
+
+// remoteTransfer shows how a file transfer goes and says how it ended. A canceled one, and copied files that arrived, need no word.
+func remoteTransfer(cx *core.Scope, app *state.AppState, t remote.Transfer) {
+	if !t.Done {
+		app.RemoteDesktop.TransferProgress(state.RemoteTransfer{ID: t.ID, Incoming: t.Incoming, Clipboard: t.Clipboard, Name: t.Name, Bytes: t.Bytes, Total: t.Total})
+		return
+	}
+	app.RemoteDesktop.TransferEnded(t.ID)
+	switch {
+	case errors.Is(t.Err, remote.ErrCanceled):
+	case t.Err != nil:
+		app.NotifyError(locales.RemoteDesktopTransferFailed(cx, t.Err.Error()))
+	case t.Clipboard:
+	case t.Incoming:
+		app.NotifyInfo(locales.RemoteDesktopTransferReceived(cx))
+	default:
+		app.NotifyInfo(locales.RemoteDesktopTransferSent(cx))
 	}
 }
 

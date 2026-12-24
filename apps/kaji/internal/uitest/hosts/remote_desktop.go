@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,6 +30,9 @@ import (
 type fakeHostScreen struct {
 	mu    sync.Mutex
 	input []string
+	// noScreen and noInput are grants the host has not given; checks counts how often they were read.
+	noScreen, noInput bool
+	checks            int
 }
 
 func (*fakeHostScreen) Supported() (bool, string) { return true, "" }
@@ -57,8 +61,31 @@ func (*fakeHostScreen) Capture(protocol.RemoteDisplay) (*image.RGBA, error) {
 
 func (*fakeHostScreen) Cursor() (int, int) { return 400, 250 }
 
-func (*fakeHostScreen) Permissions(bool) (string, string) {
-	return protocol.RemoteDesktopPermGranted, protocol.RemoteDesktopPermGranted
+func (f *fakeHostScreen) Permissions() (string, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checks++
+	perm := func(missing bool) string {
+		if missing {
+			return protocol.RemoteDesktopPermDenied
+		}
+		return protocol.RemoteDesktopPermGranted
+	}
+	return perm(f.noScreen), perm(f.noInput)
+}
+
+func (f *fakeHostScreen) RequestGrant(grant string) error { return f.record("grant %s", grant) }
+
+func (f *fakeHostScreen) setGrants(screen, input bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noScreen, f.noInput = !screen, !input
+}
+
+func (f *fakeHostScreen) checked() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.checks
 }
 
 func (f *fakeHostScreen) record(format string, args ...any) error {
@@ -246,6 +273,76 @@ func RemoteDesktopSettingsSwitch(t *testing.T) {
 	ui.Press("id:settings-remote-desktop-switch")
 	ui.WaitUntil(5*time.Second, func() bool { return !d.Config().RemoteDesktop })
 	ui.WaitForGone("text:Accessibility: mouse and keyboard", 5*time.Second)
+}
+
+// RemoteDesktopGrants asks for each grant on its own and shows it as allowed once the host's user gave it, without another press.
+func RemoteDesktopGrants(t *testing.T) {
+	ui, d, app, screen := startRemoteDesktopApp(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, 1280, 820)
+	screen.setGrants(false, false)
+	ui.WaitFor("id:home-surface", 5*time.Second)
+	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
+	ui.Post(func() { app.OpenSetting("general.remote-desktop") })
+	ui.WaitFor("id:settings-remote-desktop-switch", 5*time.Second)
+	ui.Press("id:settings-remote-desktop-switch")
+	ui.WaitUntil(5*time.Second, func() bool { return d.Config().RemoteDesktop })
+	const askScreen, askInput = "id:settings-remote-desktop-request-screen", "id:settings-remote-desktop-request-input"
+	ui.WaitFor(askScreen, 5*time.Second)
+	ui.WaitFor(askInput, 5*time.Second)
+	if ui.Exists("text:The request shows on") {
+		t.Fatal("this computer needs no hint where its own request shows")
+	}
+	ui.Advance(2 * time.Second)
+	ui.Settle()
+	ui.Screenshot("remote-desktop-grants/01-missing")
+
+	ui.Press(askScreen)
+	screen.waitInput(t, ui, "grant screen")
+	screen.setGrants(true, false)
+	ui.Advance(2 * time.Second)
+	ui.WaitForGone(askScreen, 5*time.Second)
+	if !ui.Exists(askInput) {
+		t.Fatal("the other grant is still missing")
+	}
+	ui.Settle()
+	ui.Screenshot("remote-desktop-grants/02-screen-allowed")
+
+	// The grant that was asked for is there, so nothing keeps asking the host.
+	ui.Advance(2 * time.Second)
+	ui.Settle()
+	before := screen.checked()
+	ui.Advance(10 * time.Second)
+	ui.Settle()
+	if n := screen.checked(); n != before {
+		t.Fatalf("the host was asked %d more times after the grant", n-before)
+	}
+
+	// Leaving the page ends the checks for a grant nobody gave.
+	ui.Press(askInput)
+	screen.waitInput(t, ui, "grant input")
+	ui.Post(func() { app.OpenSetting("appearance.theme") })
+	ui.WaitForGone(askInput, 5*time.Second)
+	ui.Settle()
+	before = screen.checked()
+	ui.Advance(10 * time.Second)
+	ui.Settle()
+	if n := screen.checked(); n != before {
+		t.Fatalf("the host was asked %d more times after the page closed", n-before)
+	}
+
+	// Seen from another device, the row says where to look.
+	ui.Post(func() {
+		hosts := slices.Clone(app.Hosts.GetUntracked())
+		for i := range hosts {
+			hosts[i].IsLocal = false
+		}
+		app.Hosts.Set(hosts)
+		app.OpenSetting("general.remote-desktop")
+	})
+	ui.WaitFor(askInput, 5*time.Second)
+	ui.WaitFor("text:The request shows on", 5*time.Second)
+	ui.Advance(2 * time.Second)
+	ui.Settle()
+	ui.Screenshot("remote-desktop-grants/03-other-device")
 }
 
 // RemoteDesktopHostNoticeEndsControl checks both ways the host shows it is controlled: a dot over the screen where panels dock at its edge, else a banner in the window.

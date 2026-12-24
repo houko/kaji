@@ -333,20 +333,29 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "list_workspace_scripts",
-		Description: "List a workspace's configured scripts with their running state, port and health",
+		Description: "List a workspace's configured scripts with their running state, port and health. A kaji.yaml that cannot be used comes back as an error that says why",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in workspaceIDInput) (*sdkmcp.CallToolResult, any, error) {
 		ws, err := s.workspaceOrCaller(c, in.WorkspaceID)
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonTextResult(ops.ListScripts(ws.ID, ws.Cwd)), nil, nil
+		list, err := ops.ListScripts(ws.ID, ws.Cwd)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(list), nil, nil
 	})
 
 	resolveScript := func(ws protocol.Workspace, name string) (string, error) {
-		for _, sc := range ops.ListScripts(ws.ID, ws.Cwd) {
+		// A running script is listed even when kaji.yaml is broken, so it can be stopped then too.
+		list, err := ops.ListScripts(ws.ID, ws.Cwd)
+		for _, sc := range list {
 			if sc.ScriptID == name || sc.Name == name {
 				return sc.ScriptID, nil
 			}
+		}
+		if err != nil {
+			return "", err
 		}
 		return "", fmt.Errorf("script %q is not configured in workspace %s", name, ws.ID)
 	}
