@@ -3,8 +3,10 @@
 package settings
 
 import (
+	"bytes"
 	"image"
 	"image/draw"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -66,14 +68,54 @@ func (a *petApp) pet() *nsgotest.Surface {
 	return nil
 }
 
+// petFrame is where the pet's window went last.
+func (a *petApp) petFrame() core.WindowFrame {
+	var last core.WindowFrame
+	for _, r := range a.pet().Window() {
+		if r.Action == nsgotest.WindowSetFrame {
+			last = r.Frame
+		}
+	}
+	return last
+}
+
 func (a *petApp) agents(agents ...protocol.AgentSnapshot) {
 	a.Post(func() {
 		a.st.Workspaces.Set([]protocol.Workspace{{ID: "shop", Title: "Shop front"}, {ID: "docs", Title: "Handbook"}})
 		a.st.Agents.Set(slices.Clone(agents))
 	})
-	// The clip on screen stays until the next one has decoded.
-	a.Advance(600 * time.Millisecond)
 	a.Settle()
+	a.decode()
+}
+
+// decode tells the pet that its sheets have decoded, which a target does itself: the clip on screen stays until the next one has.
+func (a *petApp) decode() {
+	p := a.pet()
+	if p == nil || !fixture.Headless() {
+		return
+	}
+	for _, id := range petSheets {
+		if len(p.FindMounted(id).Image.Source.Data) > 0 {
+			p.Load(id, core.Size{Width: 3400, Height: 400})
+		}
+	}
+}
+
+// petSheets are the engine's two players, of which one shows.
+var petSheets = [...]string{"id:sheet0", "id:sheet1"}
+
+// plays reports whether the pet shows a clip, such as mira/working.
+func (a *petApp) plays(clip string) bool {
+	a.t.Helper()
+	who, mood, _ := strings.Cut(clip, "/")
+	want, err := os.ReadFile("internal/ui/pet/art/" + who + "/sheets/" + mood + ".webp")
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	return slices.ContainsFunc(petSheets[:], func(id string) bool {
+		shown := a.pet().Query(id)
+		return len(shown) == 1 && bytes.Equal(shown[0].Image.Source.Data, want)
+	})
 }
 
 // wants checks which character and clip the pet shows and what it is called for assistive technology.
@@ -83,10 +125,11 @@ func (a *petApp) wants(clip, label string, badge bool) {
 	if p == nil {
 		a.t.Fatal("the pet is not on the desktop")
 	}
-	if !p.Exists("id:desktop-pet-" + clip) {
+	a.decode()
+	if !a.plays(clip) {
 		a.t.Errorf("the pet does not play %s", clip)
 	}
-	if got := p.Find("id:desktop-pet").Props.Label; got != label {
+	if got := p.Find("id:body").Props.Label; got != label {
 		a.t.Errorf("the pet is called %q, want %q", got, label)
 	}
 	if p.Exists("id:desktop-pet-badge") != badge {
@@ -129,23 +172,23 @@ func DesktopPet(t *testing.T) {
 	if cfg.Kind != nsgotest.SurfacePanel || !cfg.NoActivate || !cfg.Transparent || cfg.PointerEvents != core.WindowPointerPainted || cfg.Width != 170 || cfg.Height != 200 {
 		t.Errorf("the pet's window opened as %+v", cfg)
 	}
-	if f := cfg.Frame; !f.Move || f.X != 1440-170-12 || f.Y != 830-200 {
+	if f := a.petFrame(); !f.Move || f.X != 1440-170-24 || f.Y != 830-200 {
 		t.Errorf("the pet stands at %+v, want the bottom right corner clear of the Dock", f)
 	}
 
 	fix := a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusRunning)
 	write := a.agent("write", "docs", "Write the handbook", protocol.AgentStatusRunning)
 	a.agents()
-	a.wants("mira-idle", "Mira, Idle", false)
+	a.wants("mira/idle", "Mira, Idle", false)
 	a.agents(fix)
-	a.wants("mira-working", "Mira, Working, Fix the checkout", false)
+	a.wants("mira/working", "Mira, Working, Fix the checkout", false)
 	asks := write
 	asks.PendingQuestions = []protocol.AgentQuestionRequest{{ID: "q"}}
 	a.agents(fix, asks)
-	a.wants("mira-waiting", "Mira, Has a question, Write the handbook", true)
+	a.wants("mira/waiting", "Mira, Has a question, Write the handbook", true)
 
 	// A click goes to the agent that asks, not to the one that works.
-	p.Press("id:desktop-pet")
+	p.Press("id:body")
 	a.Settle()
 	if got := a.st.SelectedAgentID.GetUntracked(); got != "write" {
 		t.Errorf("a click opened agent %q, want the one that asks", got)
@@ -158,12 +201,12 @@ func DesktopPet(t *testing.T) {
 		a.WaitForGone("id:campus-explore", 3*time.Second)
 	}
 	walkAway()
-	p.Press("id:desktop-pet")
+	p.Press("id:body")
 	a.WaitFor("id:campus-explore", 3*time.Second)
 	walkAway()
 
 	// The menu has both, the one that asks first.
-	p.RightClick("id:desktop-pet")
+	p.RightClick("id:body")
 	var labels []string
 	for _, item := range a.PopupMenu {
 		if !item.Separator {
@@ -183,31 +226,32 @@ func DesktopPet(t *testing.T) {
 	// A finish shows for two minutes over the agent that still works, unless something new comes first.
 	done := petUnread(a.agent("write", "docs", "Write the handbook", protocol.AgentStatusIdle), protocol.AttentionFinished)
 	a.agents(fix, done)
-	a.wants("mira-done", "Mira, Ready for review, Write the handbook", true)
+	a.wants("mira/done", "Mira, Ready for review, Write the handbook", true)
 	a.Advance(2 * time.Minute)
 	a.Advance(time.Second)
-	a.wants("mira-working", "Mira, Working, Fix the checkout", false)
+	a.wants("mira/working", "Mira, Working, Fix the checkout", false)
 
 	// A wall clock set back in the meantime has the pet look again rather than stay on the finish.
 	a.agents(fix, petUnread(a.agent("write", "docs", "Write the handbook", protocol.AgentStatusIdle), protocol.AttentionFinished))
 	a.Clock.SetWallTime(a.Clock.WallTime().Add(-30 * time.Second))
 	a.Advance(2 * time.Minute)
-	a.wants("mira-done", "Mira, Ready for review, Write the handbook", true)
+	a.wants("mira/done", "Mira, Ready for review, Write the handbook", true)
 	a.Advance(31 * time.Second)
-	a.wants("mira-working", "Mira, Working, Fix the checkout", false)
+	a.wants("mira/working", "Mira, Working, Fix the checkout", false)
 
 	a.agents(petUnread(a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusIdle), protocol.AttentionError))
-	a.wants("mira-failed", "Mira, Failed, Fix the checkout", true)
+	a.wants("mira/failed", "Mira, Failed, Fix the checkout", true)
 
 	// Another character takes over, in the same window.
 	a.Post(func() { a.st.OpenSetting("appearance.desktop-pet") })
 	a.WaitFor("id:desktop-pet-character-ken", 3*time.Second)
 	a.Press("id:desktop-pet-character-ken")
-	a.Advance(600 * time.Millisecond)
-	a.wants("ken-failed", "Ken, Failed, Fix the checkout", true)
+	a.decode()
+	a.Advance(2 * time.Second)
+	a.wants("ken/failed", "Ken, Failed, Fix the checkout", true)
 
 	// Hidden for now it is gone, the switch reads off and brings it back.
-	a.pet().RightClick("id:desktop-pet")
+	a.pet().RightClick("id:body")
 	a.ChoosePopup("Hide for now")
 	a.Settle()
 	if a.pet() != nil {
@@ -226,11 +270,11 @@ func DesktopPet(t *testing.T) {
 	// The menu leads back to the settings from anywhere.
 	a.Post(func() { a.st.ActiveNav.Set(state.NavHome) })
 	a.Settle()
-	a.pet().RightClick("id:desktop-pet")
+	a.pet().RightClick("id:body")
 	a.ChoosePopup("Desktop pet settings…")
 	a.WaitFor("id:settings-desktop-pet", 3*time.Second)
 	walkAway()
-	a.pet().RightClick("id:desktop-pet")
+	a.pet().RightClick("id:body")
 	a.ChoosePopup("Desktop pet settings…")
 	a.WaitFor("id:campus-explore", 3*time.Second)
 	a.Press("id:settings-desktop-pet")
@@ -250,28 +294,19 @@ func DesktopPetMoves(t *testing.T) {
 	if p == nil {
 		t.Fatal("the saved setting shows no pet")
 	}
-	p.Pan("id:desktop-pet", core.Point{X: -100, Y: -50}, core.Point{X: -400, Y: -200})
-	want := state.PetPlace{X: 1258 - 400, Y: 630 - 200, Moved: true}
+	p.Pan("id:body", core.Point{X: -100, Y: -50}, core.Point{X: -400, Y: -200})
+	want := state.PetPlace{X: 1246 - 400, Y: 630 - 200, Moved: true}
 	if got := a.st.PetPlace.GetUntracked(); got != want {
 		t.Errorf("dragged to %+v, want %+v", got, want)
 	}
-	frame := func() core.WindowFrame {
-		var last core.WindowFrame
-		for _, r := range p.Window() {
-			if r.Action == nsgotest.WindowSetFrame {
-				last = r.Frame
-			}
-		}
-		return last
-	}
-	if f := frame(); !f.Move || f.X != want.X || f.Y != want.Y {
+	if f := a.petFrame(); !f.Move || f.X != want.X || f.Y != want.Y {
 		t.Errorf("the window went to %+v, want %+v", f, want)
 	}
 	if got := a.st.SelectedWorkspaceID.GetUntracked(); got != "" {
 		t.Errorf("a drag opened %q", got)
 	}
-	p.Pan("id:desktop-pet", core.Point{X: 5000, Y: 5000})
-	if f := frame(); f.X != 1440-170 || f.Y != 830-200 {
+	p.Pan("id:body", core.Point{X: 5000, Y: 5000})
+	if f := a.petFrame(); f.X != 1440-170 || f.Y != 830-200 {
 		t.Errorf("dragged off the screen the window went to %+v", f)
 	}
 	// The app ends with its last window, which the pet's is not.
@@ -288,7 +323,11 @@ func DesktopPetRests(t *testing.T) {
 	a := startPet(t, petEnvironment(), nil)
 	a.agents(a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusRunning))
 	minute := func() int {
-		a.Advance(20 * time.Second)
+		// Both players have shown the clip by then, and play on by themselves.
+		for range 40 {
+			a.Advance(500 * time.Millisecond)
+			a.decode()
+		}
 		before := a.commits
 		a.Advance(time.Minute)
 		return int(a.commits - before)
@@ -315,7 +354,8 @@ func DesktopPetRests(t *testing.T) {
 	}
 	env.Lifecycle, env.ReduceMotion = core.LifecycleActive, true
 	a.SetEnvironment(env)
-	if n := minute() - off; n > 5 {
+	// Only the players change places as the clip starts over.
+	if n := minute() - off; n > 15 {
 		t.Errorf("with reduced motion the pet commits %d times a minute", n)
 	}
 	env.WindowCapabilities.Transparent = false
@@ -351,7 +391,7 @@ func DesktopPetLooks(t *testing.T) {
 		{"done", []protocol.AgentSnapshot{petUnread(idle, protocol.AttentionFinished)}}, {"failed", []protocol.AgentSnapshot{petUnread(idle, protocol.AttentionError)}}} {
 		a.agents(m.agents...)
 		p := a.pet()
-		p.WaitFor("id:desktop-pet-mira-"+m.name, 5*time.Second)
+		a.WaitUntil(5*time.Second, func() bool { return a.plays("mira/" + m.name) })
 		p.Screenshot("desktop-pet-" + m.name)
 		img := p.Capture()
 		rgba := image.NewRGBA(img.Bounds())
