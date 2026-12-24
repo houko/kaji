@@ -32,9 +32,11 @@ func (winBackend) Capture(d protocol.RemoteDisplay) (*image.RGBA, error) {
 
 func (winBackend) Cursor() (int, int) { return win.Location() }
 
-func (winBackend) Permissions(bool) (string, string) {
+func (winBackend) Permissions() (string, string) {
 	return protocol.RemoteDesktopPermNotNeeded, protocol.RemoteDesktopPermNotNeeded
 }
+
+func (winBackend) RequestGrant(string) error { return nil }
 
 // MoveTo moves the pointer; Windows turns a move with a button down into a drag itself.
 func (winBackend) MoveTo(x, y int, _ string) error { return win.Move(x, y) }

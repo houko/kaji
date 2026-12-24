@@ -15,10 +15,10 @@ func (c *Client) RemoteDesktopStatus(ctx context.Context) (protocol.RemoteDeskto
 	return out, err
 }
 
-// RequestRemoteDesktopPermissions asks the daemon machine's OS for the missing screen and input grants; the prompts appear on that machine's screen.
-func (c *Client) RequestRemoteDesktopPermissions(ctx context.Context) (protocol.RemoteDesktopStatus, error) {
+// RequestRemoteDesktopPermissions asks the daemon machine's OS for a grant, or for every missing one when grant is empty; the prompts and the settings appear on that machine's screen.
+func (c *Client) RequestRemoteDesktopPermissions(ctx context.Context, grant string) (protocol.RemoteDesktopStatus, error) {
 	var out protocol.RemoteDesktopStatus
-	err := c.Call(ctx, protocol.MsgRemoteDesktopPermissionsReq, nil, &out)
+	err := c.Call(ctx, protocol.MsgRemoteDesktopPermissionsReq, protocol.RemoteDesktopPermissionsRequest{Grant: grant}, &out)
 	return out, err
 }
 

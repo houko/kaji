@@ -408,6 +408,7 @@ var Parameters = map[string][]string{
 	"RemoteDesktopScreenLabel":          {"name"},
 	"RemoteDesktopDotBy":                {"name"},
 	"RemoteDesktopBeingControlledBy":    {"name"},
+	"SettingsRemoteDesktopAsksOnHost":   {"host"},
 	"StudioDeskDailyPractice":           {"time_"},
 	"StudioRepairsHint":                 {"max_", "repairs"},
 	"StudioTurnMinutesHint":             {"minutes"},
@@ -849,6 +850,7 @@ type Translation struct {
 	RemoteDesktopScreenLabel          func(name string) string
 	RemoteDesktopDotBy                func(name string) string
 	RemoteDesktopBeingControlledBy    func(name string) string
+	SettingsRemoteDesktopAsksOnHost   func(host string) string
 	StudioDeskDailyPractice           func(time_ string) string
 	StudioRepairsHint                 func(max_ string, repairs string) string
 	StudioTurnMinutesHint             func(minutes string) string
@@ -8875,6 +8877,7 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopScreenLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDotBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopBeingControlledBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsRemoteDesktopAsksOnHost", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioDeskDailyPractice", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioRepairsHint", Params: []i18n.Param{{Name: "max", Kind: i18n.ParamString}, {Name: "repairs", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioTurnMinutesHint", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -10036,6 +10039,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDesktopBeingControlledBy != nil {
 		s.RemoteDesktopBeingControlledBy = t.RemoteDesktopBeingControlledBy
+	}
+	if t.SettingsRemoteDesktopAsksOnHost != nil {
+		s.SettingsRemoteDesktopAsksOnHost = t.SettingsRemoteDesktopAsksOnHost
 	}
 	if t.StudioDeskDailyPractice != nil {
 		s.StudioDeskDailyPractice = t.StudioDeskDailyPractice
@@ -45636,6 +45642,53 @@ func SettingsRemoteDesktopRequest(cx *core.Scope) string {
 // SettingsRemoteDesktopRequest is the package's SettingsRemoteDesktopRequest in the language of msgs.
 func (msgs Messages) SettingsRemoteDesktopRequest() string {
 	return msgs.text(textSettingsRemoteDesktopRequest)
+}
+
+// SettingsRemoteDesktopAsksOnHost says "The request shows on {host}"
+// in the language the app shows under cx.
+func SettingsRemoteDesktopAsksOnHost(cx *core.Scope, host string) string {
+	return For(cx).SettingsRemoteDesktopAsksOnHost(host)
+}
+
+// SettingsRemoteDesktopAsksOnHost is the package's SettingsRemoteDesktopAsksOnHost in the language of msgs.
+func (msgs Messages) SettingsRemoteDesktopAsksOnHost(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsRemoteDesktopAsksOnHost(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsRemoteDesktopAsksOnHost", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsRemoteDesktopAsksOnHost; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsRemoteDesktopAsksOnHost", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsRemoteDesktopAsksOnHost; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The request shows on " + msgs.arg(host)
+		case "ja":
+			return "要求は " + host + " に表示されます"
+		case "zh-Hans":
+			return "请求会显示在 " + host + " 上"
+		}
+	}
 }
 
 // TrayStopRemoteControl says "Stop remote control"

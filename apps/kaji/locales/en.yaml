@@ -5494,6 +5494,8 @@ settingsRemoteDesktopNotNeeded:
   message: "Not needed"
 settingsRemoteDesktopRequest:
   message: "Request"
+settingsRemoteDesktopAsksOnHost:
+  message: "The request shows on {host}"
 trayStopRemoteControl:
   message: "Stop remote control"
 paneDesign:
