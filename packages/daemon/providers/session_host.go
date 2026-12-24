@@ -55,6 +55,8 @@ func adapterOf(p Provider) (a Adapter, ok bool) {
 		return Adapter{Kind: p.spec.ID, Conf: p.conf}, true
 	case *KajiProvider:
 		return Adapter{Kind: protocol.KajiAgentProviderID, Conf: p.conf, Home: p.home}, true
+	case *NSGoBotProvider:
+		return Adapter{Kind: protocol.NSGoBotProviderID, Conf: p.conf}, true
 	case *MuseProvider:
 		return Adapter{Kind: "muse", Conf: p.conf}, true
 	case *ACPProvider:

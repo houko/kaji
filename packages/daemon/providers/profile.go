@@ -335,8 +335,8 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 }
 
 func (p *profileProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
-	// A derived profile shares its base provider's session store; listing it again would duplicate every session.
-	if p.isCustom() && p.kind != "acp" {
+	// A derived profile shares its base provider's session store; listing it again would duplicate every session. Each bot has a conversation of its own.
+	if p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID {
 		return nil, nil
 	}
 	list, err := p.base.ListSessions(ctx, cwd)
@@ -344,6 +344,15 @@ func (p *profileProvider) ListSessions(ctx context.Context, cwd string) ([]proto
 		list[i].Provider = p.id
 	}
 	return list, err
+}
+
+// CheckConnection forwards the base provider's own connection check; ok is false when it has none.
+func (p *profileProvider) CheckConnection(ctx context.Context) (ok bool, err error) {
+	c, ok := p.base.(interface{ CheckConnection(context.Context) error })
+	if !ok {
+		return false, nil
+	}
+	return true, c.CheckConnection(ctx)
 }
 
 // SupportsSteering forwards the base provider's mid-turn steering support; the agent manager checks it on the registered (wrapped) provider.

@@ -489,7 +489,7 @@ func TestACPCatalogEntries(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, e := range entries {
-		if seen[e.ID] || !ValidProviderID(e.ID) || len(e.Command) == 0 {
+		if seen[e.ID] || !ValidProviderID(e.ID) || (len(e.Command) == 0) != (e.Extends != "") {
 			t.Fatalf("bad entry %+v", e)
 		}
 		seen[e.ID] = true

@@ -1192,8 +1192,13 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 									LabelFunc: func() string { return locales.ProviderCustomBinary(cx) },
 									OnPress:   func() { actions.editBinary(p.Provider) },
 								}
-								if p.IsKajiAgent() {
-									configBtn.LabelFunc = func() string { return locales.KajiAgentService(cx) }
+								if p.NeedsNoProgram() {
+									configBtn.LabelFunc = func() string {
+										if p.IsNSGoBot() {
+											return locales.NsgoBotConnection(cx)
+										}
+										return locales.KajiAgentService(cx)
+									}
 									configBtn.OnPress = func() { detailProv.Set(p.Provider) }
 								}
 								statusSlot := core.View{
@@ -1350,7 +1355,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		providerDetailDialog(cx, app, detailProv, actions),
-		acpCatalogDialog(cx, app, acpCatalogOpen),
+		acpCatalogDialog(cx, app, acpCatalogOpen, detailProv.Set),
 	}
 }
 
@@ -1359,7 +1364,7 @@ func providerStatusBadge(cx *core.Scope, p protocol.ProviderSnapshotEntry) strin
 	switch {
 	case p.Status == protocol.ProviderStatusReady:
 		return locales.SettingsProviderAvailable(cx)
-	case p.IsKajiAgent():
+	case p.NeedsNoProgram():
 		return locales.SettingsProviderNotSetUp(cx)
 	default:
 		return locales.SettingsProviderUnavailable(cx)

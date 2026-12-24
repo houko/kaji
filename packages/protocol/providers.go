@@ -131,6 +131,8 @@ type ACPCatalogEntry struct {
 	Options     map[string]any    `json:"options,omitempty"`
 	// Plugin names a bundled provider plugin that adding this entry enables instead of creating an ACP profile.
 	Plugin string `json:"plugin,omitempty"`
+	// Extends is the provider kind the entry adds a profile of, instead of an ACP agent. Such an entry has no command and needs setting up once added.
+	Extends string `json:"extends,omitempty"`
 	// Installed is true when the launch command is on PATH; Added is true when the preset is already configured.
 	Installed bool `json:"installed,omitempty"`
 	Added     bool `json:"added,omitempty"`
@@ -159,3 +161,23 @@ const (
 	// KajiAgentAPIGateway picks the protocol by model name, for a service that offers models of several vendors.
 	KajiAgentAPIGateway = "gateway"
 )
+
+// NSGoBotProviderID is the provider kind that chats with an NSGo Bot, a personal bot running on a computer of its own.
+const NSGoBotProviderID = "nsgo-bot"
+
+// IsNSGoBot reports whether the provider is an NSGo Bot.
+func (p ProviderSnapshotEntry) IsNSGoBot() bool {
+	return p.Provider == NSGoBotProviderID || p.Extends == NSGoBotProviderID
+}
+
+// NeedsNoProgram reports whether the provider is set up with a service to reach instead of a program to install.
+func (p ProviderSnapshotEntry) NeedsNoProgram() bool { return p.IsKajiAgent() || p.IsNSGoBot() }
+
+// How a profile names its bot. The access code is what `nsgo-bot-server connect` prints: JSON with the port, the certificate's fingerprint and the token. It is an environment variable for the same reason as the API key above.
+const (
+	NSGoBotAccessEnv     = "NSGO_BOT_ACCESS"
+	NSGoBotOptionAddress = "address"
+)
+
+// ProviderSecretEnvs are the variables a settings form sends alone, because it never sees the others of the profile.
+var ProviderSecretEnvs = []string{KajiAgentAPIKeyEnv, NSGoBotAccessEnv}

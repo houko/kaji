@@ -1012,7 +1012,7 @@ func providerStatusText(cx *core.Scope, p protocol.ProviderSnapshotEntry) string
 	case protocol.ProviderStatusError:
 		return locales.UsageStatusError(cx)
 	}
-	if p.IsKajiAgent() {
+	if p.NeedsNoProgram() {
 		return locales.SettingsProviderNotSetUp(cx)
 	}
 	return locales.ShellProviderMissing(cx)
