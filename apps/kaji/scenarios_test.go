@@ -85,6 +85,8 @@ func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
 }
 func TestKajiScheduleWebhookTriggersVisual(t *testing.T) { automation.ScheduleWebhookTriggersVisual(t) }
 func TestKajiSchedulesAndScriptsVisual(t *testing.T)     { automation.SchedulesAndScriptsVisual(t) }
+func TestKajiScriptsConfigDesktop(t *testing.T)          { automation.ScriptsConfigDesktop(t) }
+func TestKajiScriptsConfigPhone(t *testing.T)            { automation.ScriptsConfigPhone(t) }
 func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 	automation.WorkflowsSkillsVisualAcceptance(t)
 }
@@ -147,6 +149,7 @@ func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 	hosts.RemoteDesktopFallsBackToFrames(t)
 }
 func TestRemoteDesktopSettingsSwitch(t *testing.T) { hosts.RemoteDesktopSettingsSwitch(t) }
+func TestRemoteDesktopGrants(t *testing.T)         { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 	hosts.RemoteDesktopHostNoticeEndsControl(t)
 }
@@ -216,6 +219,8 @@ func TestKajiEscapeInterruptsAgentOnDesktop(t *testing.T) {
 func TestKajiPaletteRedesign(t *testing.T)      { navigation.PaletteRedesign(t) }
 func TestKajiSidebarStatus(t *testing.T)        { navigation.SidebarStatus(t) }
 func TestKajiSidebarFooterNarrow(t *testing.T)  { navigation.SidebarFooterNarrow(t) }
+func TestKajiWaitingAgents(t *testing.T)        { navigation.WaitingAgents(t) }
+func TestKajiMobileWaitingAgents(t *testing.T)  { mobile.MobileWaitingAgents(t) }
 func TestKajiSidebarModeMigration(t *testing.T) { navigation.SidebarModeMigration(t) }
 func TestKajiWorkspaceMuteLabels(t *testing.T)  { navigation.WorkspaceMuteLabels(t) }
 

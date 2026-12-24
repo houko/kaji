@@ -692,6 +692,10 @@ scriptsRestart:
   message: 重启
 scriptsEmpty:
   message: 当前工作区未配置脚本
+scriptsConfigure:
+  message: 让智能体配置
+scriptsConfigFailed:
+  message: 无法加载 kaji.yaml 中的脚本
 projectsTitle:
   message: 项目
 projectsEmpty:
@@ -2657,6 +2661,10 @@ attentionReady:
   message: "待审阅"
 attentionWorking:
   message: "运行中"
+attentionWaitingAgents:
+  message: "等 {count} 个智能体"
+attentionWaitingLock:
+  message: "等锁 {name}"
 attentionSnoozed:
   message: "已推迟"
 attentionIdle:
@@ -5492,6 +5500,8 @@ settingsRemoteDesktopNotNeeded:
   message: "无需授权"
 settingsRemoteDesktopRequest:
   message: "请求授权"
+settingsRemoteDesktopAsksOnHost:
+  message: "请求会显示在 {host} 上"
 trayStopRemoteControl:
   message: "结束远程控制"
 paneDesign:

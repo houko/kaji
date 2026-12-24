@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,15 @@ func writeKajiYAML(t *testing.T, dir, body string) {
 	if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func statuses(t *testing.T, m *Manager, workspaceID, dir string) []protocol.ScriptStatus {
+	t.Helper()
+	list, err := m.ListStatuses(workspaceID, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
 }
 
 func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
@@ -50,7 +60,7 @@ func TestStopRunRejectsStaleInstance(t *testing.T) {
 	if err := m.StopRun("ws", "dev", *one.StartedAt); err == nil {
 		t.Fatal("stale stop accepted")
 	}
-	if now := m.ListStatuses("ws", dir)[0]; !now.Running || now.PID != two.PID {
+	if now := statuses(t, m, "ws", dir)[0]; !now.Running || now.PID != two.PID {
 		t.Fatal("stale stop affected new process")
 	}
 	if err := m.StopRun("ws", "dev", *two.StartedAt); err != nil {
@@ -86,7 +96,7 @@ func TestStopKillsWholeProcessGroup(t *testing.T) {
 	}
 	// The orphaned child is reaped by init shortly after the group is killed.
 	waitFor(t, 3*time.Second, func() bool { return syscall.Kill(childPID, 0) != nil })
-	list := m.ListStatuses("ws-1", dir)
+	list := statuses(t, m, "ws-1", dir)
 	if len(list) != 1 || list[0].Running {
 		t.Fatalf("expected stopped status, got %+v", list)
 	}
@@ -196,17 +206,17 @@ func TestHealthMonitorTransitions(t *testing.T) {
 	rs.mu.Unlock()
 
 	m.pollHealth()
-	if got := m.ListStatuses("ws-1", dir)[0]; got.Health != protocol.ScriptHealthHealthy || !got.Healthy {
+	if got := statuses(t, m, "ws-1", dir)[0]; got.Health != protocol.ScriptHealthHealthy || !got.Healthy {
 		t.Fatalf("expected healthy, got %+v", got)
 	}
 
 	_ = ln.Close()
 	m.pollHealth()
-	if got := m.ListStatuses("ws-1", dir)[0]; got.Health != protocol.ScriptHealthHealthy {
+	if got := statuses(t, m, "ws-1", dir)[0]; got.Health != protocol.ScriptHealthHealthy {
 		t.Fatalf("one failure must not flip health, got %q", got.Health)
 	}
 	m.pollHealth()
-	if got := m.ListStatuses("ws-1", dir)[0]; got.Health != protocol.ScriptHealthUnhealthy || got.Healthy {
+	if got := statuses(t, m, "ws-1", dir)[0]; got.Health != protocol.ScriptHealthUnhealthy || got.Healthy {
 		t.Fatalf("expected unhealthy, got %+v", got)
 	}
 	mu.Lock()
@@ -222,11 +232,102 @@ func TestPaseoJSONServiceDiscovery(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "paseo.json"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	list := NewManager(nil).Discover(dir)
-	if len(list) != 2 || list[0].ID != "test" || list[1].ID != "web" {
-		t.Fatalf("unexpected discovery %+v", list)
+	list, err := NewManager(nil).Discover(dir)
+	if err != nil || len(list) != 2 || list[0].ID != "test" || list[1].ID != "web" {
+		t.Fatalf("unexpected discovery %+v, %v", list, err)
 	}
 	if !IsService(list[1]) || list[1].ServicePort != 4123 || IsService(list[0]) {
 		t.Fatalf("service metadata not parsed: %+v", list)
+	}
+}
+
+func TestKajiYAMLReadsEveryField(t *testing.T) {
+	dir := t.TempDir()
+	writeKajiYAML(t, dir, `scripts:
+  - id: web
+    name: Web app
+    type: service
+    command: npm run dev
+    cwd: frontend
+    env:
+      CI: "1"
+    servicePort: 4123
+    healthUrl: http://127.0.0.1:${PORT}/health
+  - name: old
+    command: ./old
+    serviceport: 4124
+    healthurl: http://127.0.0.1:4124/
+`)
+	list, err := NewManager(nil).Discover(dir)
+	want := []protocol.ScriptConfig{
+		{ID: "web", Name: "Web app", Type: "service", Command: "npm run dev", Cwd: "frontend", Env: map[string]string{"CI": "1"}, ServicePort: 4123, HealthURL: "http://127.0.0.1:${PORT}/health"},
+		{ID: "old", Name: "old", Command: "./old", ServicePort: 4124, HealthURL: "http://127.0.0.1:4124/"},
+	}
+	if err != nil || !reflect.DeepEqual(list, want) {
+		t.Fatalf("got %+v, %v", list, err)
+	}
+}
+
+func TestBrokenKajiYAMLIsReported(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"syntax", "scripts:\n  - id: web\n    command: [npm\n", "line "},
+		{"wrong type", "scripts:\n  - id: web\n    command: npm run dev\n    servicePort: web\n", "line 4"},
+		{"not a list", "scripts:\n  web: npm run dev\n", "line 2"},
+		{"no command", "scripts:\n  - id: web\n    command: npm run dev\n  - id: api\n    command: \" \"\n", `"api" has no command`},
+		{"no id", "scripts:\n  - command: npm run dev\n", "script 1 has no id"},
+		{"same id", "scripts:\n  - id: web\n    command: a\n  - name: web\n    command: b\n", `more than one script has the id "web"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeKajiYAML(t, dir, tc.body)
+			// Without the error these scripts would be guessed instead.
+			if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{"dev":"vite"}}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			m := NewManager(nil)
+			defer m.Close()
+			list, err := m.ListStatuses("ws", dir)
+			if err == nil || !strings.Contains(err.Error(), "kaji.yaml") || !strings.Contains(err.Error(), tc.want) || len(list) != 0 {
+				t.Fatalf("got %+v, %v", list, err)
+			}
+			if _, serr := m.Start("ws", dir, "dev"); serr == nil || serr.Error() != err.Error() {
+				t.Fatalf("start: %v, want %v", serr, err)
+			}
+		})
+	}
+}
+
+func TestScriptsAreGuessedWithoutScriptsSection(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{"dev":"vite","test":"vitest"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string) {
+		t.Helper()
+		list, err := NewManager(nil).Discover(dir)
+		if err != nil || len(list) != 2 || list[0].Command != "npm run dev" || list[1].Command != "npm run test" {
+			t.Fatalf("%s: %+v, %v", when, list, err)
+		}
+	}
+	check("no kaji.yaml")
+	writeKajiYAML(t, dir, "worktree:\n  setup: npm install\n")
+	check("kaji.yaml without scripts")
+}
+
+func TestRunningScriptIsListedWhileKajiYAMLIsBroken(t *testing.T) {
+	dir := t.TempDir()
+	writeKajiYAML(t, dir, "scripts:\n  - id: web\n    command: sleep 30\n  - id: test\n    command: \"true\"\n")
+	m := NewManager(nil)
+	defer m.Close()
+	if _, err := m.Start("ws", dir, "web"); err != nil {
+		t.Fatal(err)
+	}
+	writeKajiYAML(t, dir, "scripts: [\n")
+	list, err := m.ListStatuses("ws", dir)
+	if err == nil || len(list) != 1 || list[0].ScriptID != "web" || !list[0].Running {
+		t.Fatalf("got %+v, %v", list, err)
+	}
+	if other, err := m.ListStatuses("ws-2", dir); err == nil || len(other) != 0 {
+		t.Fatalf("another workspace lists %+v, %v", other, err)
 	}
 }

@@ -48,9 +48,10 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 	mods := core.NewSignalFunc(cx, []string(nil), nil)
 	cx.Effect(func() {
 		if rd.Open.Get() {
-			cx.Untrack(func() { rd.RefreshStatus(false) })
+			cx.Untrack(rd.RefreshStatus)
 		}
 	})
+	cx.Cleanup(rd.StopWatchingGrants)
 	sendKey := func(key string) {
 		rd.Send(protocol.RemoteDesktopInput{Kind: protocol.RemoteInputKey, Key: key, Modifiers: mods.GetUntracked()})
 		mods.Set(nil)
@@ -398,7 +399,7 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return remoteNeedsGrant(st(rd)) },
 										Then: func(cx *core.Scope) core.Node {
-											return motion.Action{TestID: "remote-desktop-grant", TextFunc: func() string { return locales.RemoteDesktopRequestGrant(cx) }, Size: ui.SizeSmall, OnPress: func() { rd.RefreshStatus(true) }}
+											return motion.Action{TestID: "remote-desktop-grant", TextFunc: func() string { return locales.RemoteDesktopRequestGrant(cx) }, Size: ui.SizeSmall, OnPress: func() { rd.RequestGrant("") }}
 										},
 									},
 									core.Show{

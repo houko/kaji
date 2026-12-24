@@ -22,6 +22,12 @@ const (
 	RemoteDesktopEnded    = "ended"
 )
 
+// How often and how long a grant asked for is looked for.
+const (
+	grantCheckInterval = 2 * time.Second
+	grantWatchTime     = 2 * time.Minute
+)
+
 // RemoteDesktopState is this device's view of the active host's screen, and who controls the active host now.
 type RemoteDesktopState struct {
 	app *AppState
@@ -65,6 +71,10 @@ type RemoteDesktopState struct {
 	videoFailed *client.Client
 	videoStream *client.RemoteDesktopVideo
 
+	// statusAsked numbers the status questions, and statusShown is the one whose answer Status holds.
+	statusAsked, statusShown int
+	stopGrantWatch           func() bool
+
 	stream *client.RemoteDesktopStream
 	inputs chan protocol.RemoteDesktopInput
 	cancel context.CancelFunc
@@ -99,26 +109,66 @@ func (r *RemoteDesktopState) Supported() bool {
 	return cl != nil && cl.ServerInfo().Features.RemoteDesktop
 }
 
-// RefreshStatus loads the active host's status; prompt asks the host's OS for the missing grants, whose prompts show on the host.
-func (r *RemoteDesktopState) RefreshStatus(prompt bool) {
+// RefreshStatus loads the active host's status.
+func (r *RemoteDesktopState) RefreshStatus() {
+	r.loadStatus(func(ctx context.Context, cl *client.Client) (protocol.RemoteDesktopStatus, error) {
+		return cl.RemoteDesktopStatus(ctx)
+	})
+}
+
+// RequestGrant has the active host's OS ask for a missing grant, protocol.RemoteDesktopGrantScreen or RemoteDesktopGrantInput, or for every one when grant is empty. What it asks shows on the host, whose user answers in System Settings, so the status is read again until the grant is there, grantWatchTime passes or StopWatchingGrants is called.
+func (r *RemoteDesktopState) RequestGrant(grant string) {
+	cl := r.app.Client()
+	r.loadStatus(func(ctx context.Context, cl *client.Client) (protocol.RemoteDesktopStatus, error) {
+		return cl.RequestRemoteDesktopPermissions(ctx, grant)
+	})
+	r.StopWatchingGrants()
+	left := int(grantWatchTime / grantCheckInterval)
+	var check func()
+	check = func() {
+		if left--; left < 0 || r.app.Client() != cl || !r.lacksGrant(grant) {
+			return
+		}
+		r.RefreshStatus()
+		r.stopGrantWatch = r.app.Scope.AfterFunc(grantCheckInterval, check)
+	}
+	r.stopGrantWatch = r.app.Scope.AfterFunc(grantCheckInterval, check)
+}
+
+// StopWatchingGrants ends the checks RequestGrant started, as the page that shows the grants closes.
+func (r *RemoteDesktopState) StopWatchingGrants() {
+	if r.stopGrantWatch != nil {
+		r.stopGrantWatch()
+		r.stopGrantWatch = nil
+	}
+}
+
+func (r *RemoteDesktopState) lacksGrant(grant string) bool {
+	s := r.Status.GetUntracked()
+	if s == nil {
+		return true
+	}
+	return grant != protocol.RemoteDesktopGrantInput && s.ScreenPermission == protocol.RemoteDesktopPermDenied ||
+		grant != protocol.RemoteDesktopGrantScreen && s.InputPermission == protocol.RemoteDesktopPermDenied
+}
+
+func (r *RemoteDesktopState) loadStatus(read func(context.Context, *client.Client) (protocol.RemoteDesktopStatus, error)) {
 	cl := r.app.Client()
 	if cl == nil || !cl.ServerInfo().Features.RemoteDesktop {
 		return
 	}
+	r.statusAsked++
+	n := r.statusAsked
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		var st protocol.RemoteDesktopStatus
-		var err error
-		if prompt {
-			st, err = cl.RequestRemoteDesktopPermissions(ctx)
-		} else {
-			st, err = cl.RemoteDesktopStatus(ctx)
-		}
+		st, err := read(ctx, cl)
 		r.app.Scope.Post(func() {
-			if r.app.Client() != cl {
+			// An answer that a later question has overtaken would show a grant as missing again.
+			if r.app.Client() != cl || n < r.statusShown {
 				return
 			}
+			r.statusShown = n
 			if err != nil {
 				r.StatusErr.Set(err.Error())
 				return
@@ -136,7 +186,7 @@ func (r *RemoteDesktopState) SetEnabled(on bool) {
 		return
 	}
 	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.RemoteDesktop = on }, func(saved protocol.DaemonConfig) {
-		r.RefreshStatus(false)
+		r.RefreshStatus()
 		// Turned on from the view that said it was off: connect at once.
 		if saved.RemoteDesktop && r.Open.GetUntracked() && r.Phase.GetUntracked() == RemoteDesktopEnded {
 			r.Start()
@@ -149,7 +199,7 @@ func (r *RemoteDesktopState) SetAgentsEnabled(on bool) {
 	if r.app.Client() == nil {
 		return
 	}
-	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.AgentComputerUse = on }, func(protocol.DaemonConfig) { r.RefreshStatus(false) })
+	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.AgentComputerUse = on }, func(protocol.DaemonConfig) { r.RefreshStatus() })
 }
 
 // Show opens the view and starts streaming the chosen display.
@@ -405,7 +455,7 @@ func (r *RemoteDesktopState) afterConnect(cl *client.Client) {
 		r.Status.Set(nil)
 		r.Sessions.Set(nil)
 		if r.app.Client() == cl {
-			r.RefreshStatus(false)
+			r.RefreshStatus()
 		}
 	})
 }

@@ -319,10 +319,12 @@ type AppState struct {
 	BrowserURL        *core.Signal[string]
 	BrowserMobileMode *core.Signal[bool]
 	WorkspaceScripts  *core.Signal[[]protocol.ScriptStatus]
-	Terminals         *core.Signal[[]protocol.TerminalInfo]
-	terminalRevision  uint64
-	scriptRevision    uint64
-	ActiveTerminalID  *core.Signal[string]
+	// ScriptsError says what is wrong with the selected workspace's kaji.yaml, "" when nothing is.
+	ScriptsError     *core.Signal[string]
+	Terminals        *core.Signal[[]protocol.TerminalInfo]
+	terminalRevision uint64
+	scriptRevision   uint64
+	ActiveTerminalID *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on every layout but the compact one, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
 	TerminalDesk   *core.Signal[*TerminalDesk]
 	TerminalTab    *core.Signal[string]
@@ -646,6 +648,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		BrowserURL:           core.NewSignal(cx, ""),
 		BrowserMobileMode:    core.NewSignal(cx, false),
 		WorkspaceScripts:     core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
+		ScriptsError:         core.NewSignal(cx, ""),
 		Terminals:            core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
 		ActiveTerminalID:     core.NewSignal(cx, ""),
 		FocusedTerminalID:    core.NewSignal(cx, ""),
@@ -1565,6 +1568,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.OpenFileOriginal.Set("")
 		s.SelectedDiffPath.Set("")
 		s.WorkspaceScripts.Set(nil)
+		s.ScriptsError.Set("")
 		s.Terminals.Set(nil)
 		s.ActiveTerminalID.Set("")
 		s.WorkspaceEnv.Set(map[string]string{})
@@ -1665,7 +1669,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		}
 		commits, _ := cl.CheckoutCommits(ctx, history.request(0, historyPage))
 		branches, _ := cl.CheckoutBranches(ctx, cwd)
-		scriptList, scriptErr := cl.ListScripts(ctx, wsID, cwd)
+		scriptList, scriptConfigErr, scriptErr := cl.ListScripts(ctx, wsID, cwd)
 		terms, termsErr := cl.ListTerminals(ctx, wsID)
 		notes, notesErr := cl.ListReviewNotes(ctx, wsID)
 		reviews, reviewsErr := cl.ListReviews(ctx, wsID)
@@ -1694,6 +1698,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			}
 			s.GitHistory.applyFirst(history, commits)
 			s.GitBranches.Set(branches)
+			if scriptErr == nil {
+				s.ScriptsError.Set(scriptConfigErr)
+			}
 			if scriptErr == nil && scriptsAtStart == s.scriptRevision {
 				s.WorkspaceScripts.Set(scriptList)
 			}

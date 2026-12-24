@@ -692,6 +692,10 @@ scriptsRestart:
   message: 再起動
 scriptsEmpty:
   message: このワークスペースにスクリプトはありません
+scriptsConfigure:
+  message: エージェントに設定してもらう
+scriptsConfigFailed:
+  message: kaji.yaml のスクリプトを読み込めませんでした
 projectsTitle:
   message: プロジェクト
 projectsEmpty:
@@ -2657,6 +2661,10 @@ attentionReady:
   message: "レビュー待ち"
 attentionWorking:
   message: "実行中"
+attentionWaitingAgents:
+  message: "エージェント {count} 件を待機中"
+attentionWaitingLock:
+  message: "ロック {name} を待機中"
 attentionSnoozed:
   message: "スヌーズ中"
 attentionIdle:
@@ -5492,6 +5500,8 @@ settingsRemoteDesktopNotNeeded:
   message: "不要"
 settingsRemoteDesktopRequest:
   message: "要求"
+settingsRemoteDesktopAsksOnHost:
+  message: "要求は {host} に表示されます"
 trayStopRemoteControl:
   message: "リモート操作を終了"
 paneDesign:

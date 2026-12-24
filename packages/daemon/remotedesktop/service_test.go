@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -44,11 +45,12 @@ func (f *fakeBackend) Capture(protocol.RemoteDisplay) (*image.RGBA, error) {
 	return out, nil
 }
 func (f *fakeBackend) Cursor() (int, int) { return 10, 5 }
-func (f *fakeBackend) Permissions(bool) (string, string) {
+func (f *fakeBackend) Permissions() (string, string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.screenOK, f.inputOK
 }
+func (f *fakeBackend) RequestGrant(grant string) error { return f.record("grant " + grant) }
 func (f *fakeBackend) record(s string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -335,5 +337,28 @@ func TestClosedSocketEndsStream(t *testing.T) {
 	}
 	if len(s.Sessions()) != 0 {
 		t.Fatal("stream outlived its socket")
+	}
+}
+
+func TestRequestGrant(t *testing.T) {
+	b := newFake(80, 40)
+	s := New(Options{Backend: b})
+	for _, grant := range []string{protocol.RemoteDesktopGrantScreen, protocol.RemoteDesktopGrantInput, ""} {
+		if err := s.RequestGrant(grant); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.RequestGrant("camera"); err == nil {
+		t.Error("an unknown grant was asked for")
+	}
+	if want := []string{"grant screen", "grant input", "grant "}; !slices.Equal(b.calls, want) {
+		t.Errorf("asked %q, want %q", b.calls, want)
+	}
+	b.inputErr = errors.New("no System Settings here")
+	if err := s.RequestGrant(protocol.RemoteDesktopGrantInput); !errors.Is(err, b.inputErr) {
+		t.Errorf("RequestGrant hid the backend's error: %v", err)
+	}
+	if err := New(Options{Backend: unsupported{"no display"}}).RequestGrant(""); err != nil {
+		t.Errorf("a host without a screen should answer with its status, not %v", err)
 	}
 }
