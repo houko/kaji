@@ -641,6 +641,8 @@ gitPullCount:
   message: "Pull {count}"
 gitFetch:
   message: Fetch
+gitAllBranches:
+  message: All branches
 gitCommits:
   message: Commits
 gitPullRequest:

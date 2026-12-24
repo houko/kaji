@@ -104,6 +104,14 @@ type MergeToBaseRequest struct {
 	CommitMessage      string `json:"commitMessage,omitempty"`
 }
 
+// CheckoutCommitsRequest asks for commits of Cwd's history, newest first. Skip leaves out the first ones, for the next page. AllBranches lists the commits of every local and remote branch instead of only those of the checked-out one; older daemons ignore both.
+type CheckoutCommitsRequest struct {
+	Cwd         string `json:"cwd"`
+	Limit       int    `json:"limit"`
+	Skip        int    `json:"skip,omitempty"`
+	AllBranches bool   `json:"allBranches,omitempty"`
+}
+
 // CheckoutFetchUpstreamRequest asks for a fetch of the branch that Cwd's branch pulls from.
 type CheckoutFetchUpstreamRequest struct {
 	Cwd string `json:"cwd"`
