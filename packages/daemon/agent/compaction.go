@@ -228,6 +228,7 @@ func (m *Manager) startCompactionLocked(la *liveAgent, text, trigger string) (pr
 	la.beginTurnUsageLocked()
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
+	la.snap.WaitingOn = nil
 	la.snap.LastError = ""
 	if trigger == protocol.CompactionManual {
 		la.snap.AttentionRequired = false
@@ -318,6 +319,7 @@ func (m *Manager) endCompaction(la *liveAgent, snap protocol.AgentSnapshot, sink
 
 // finishCompaction settles compaction turnID: it records the tokens before and after on its row, counts a success, and hands the agent to whatever waits next: the queued prompt (such as one resent after an overflow) or the goal's next turn.
 func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.TimelineRow, startedAt time.Time, res *providers.TurnResult, compactErr error) {
+	waits := m.turnWaits(la, compactErr)
 	la.mu.Lock()
 	if la.snap.ActiveTurnID != turnID {
 		la.mu.Unlock()
@@ -383,7 +385,11 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 	la.dispatchAfterCancel = false
 	failed := compactErr != nil && !canceled
 	goalNext := next == nil && !failed && la.goalTurnReadyLocked()
-	attention := settleAttention(&la.snap, failed, next != nil || goalNext, time.Now().UTC())
+	if next != nil || goalNext {
+		waits = turnWait{}
+	}
+	m.startWaitLocked(la, waits)
+	attention := settleAttention(&la.snap, failed, next != nil || goalNext || waits.on != nil, time.Now().UTC())
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
 	waiters := la.finishChans

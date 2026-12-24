@@ -385,6 +385,7 @@ func (m *Manager) startAutonomousTurn(agentID, turnID string) (context.Context, 
 	la.beginGoalTurnLocked(turnID, nil)
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
+	la.snap.WaitingOn = nil
 	la.snap.LastError = ""
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
@@ -654,7 +655,7 @@ func isFinishedChild(a protocol.AgentSnapshot) bool {
 	default:
 		return false
 	}
-	return len(a.QueuedMessages) == 0 && !backgroundWorkKeepsBusy(a.BackgroundWork)
+	return len(a.QueuedMessages) == 0 && a.WaitingOn == nil && !backgroundWorkKeepsBusy(a.BackgroundWork)
 }
 
 // ArchiveFinishedSubagents archives every finished Kaji child agent and dismisses every finished provider subagent of a parent. Side chats are the user's and stay.

@@ -63,6 +63,18 @@ func AttentionColor(k state.AttentionKind, dark bool, quiet core.Color) core.Col
 	return quiet
 }
 
+// WaitingLabel says what an agent that ended its turn waits for, "" when it does not wait.
+func WaitingLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
+	w := a.WaitingOn
+	switch {
+	case w == nil:
+		return ""
+	case w.Lock != "":
+		return locales.AttentionWaitingLock(cx, w.Lock)
+	}
+	return locales.AttentionWaitingAgents(cx, len(w.AgentIDs)+w.Subagents)
+}
+
 // AttentionLabel names an attention kind for assistive technology.
 func AttentionLabel(cx *core.Scope, k state.AttentionKind) string {
 	switch k {

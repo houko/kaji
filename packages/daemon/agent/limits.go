@@ -117,6 +117,8 @@ func markHeldAttention(snap *protocol.AgentSnapshot, now time.Time) {
 	snap.AttentionRequired = true
 	snap.AttentionReason = protocol.AttentionBudget
 	snap.AttentionTimestamp = &now
+	// What it waited for can no longer start its next turn.
+	snap.WaitingOn = nil
 }
 
 // beginTurnLimitsLocked starts the limits of a turn that is starting: the stop clears, the budget counts the turn, and the waiver of "Continue once" is taken. It returns the note appended to the prompt of a turn whose budget is nearly used, or "", and the waived limit kind. Caller holds la.mu.

@@ -78,6 +78,8 @@ type liveAgent struct {
 	lastTurnCanceled bool
 	// subagentsDone reports the agent's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
 	subagentsDone *time.Timer
+	// waitCheck looks again at what the agent waits for (see waiting.go).
+	waitCheck *time.Timer
 	// titleTried is set once this daemon run tried to generate the agent's title after a turn (see titles.go).
 	titleTried bool
 	// reattaching is set after a daemon restart until everything the agent's worker did meanwhile is applied; prompts wait in the queue until then, and reattachHeld records that one did (see reattach.go).
@@ -187,6 +189,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		return nil, err
 	}
 	m.rearmUsageResumes()
+	m.resumeWaits()
 	return m, nil
 }
 
@@ -588,6 +591,7 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 	goalRow := la.beginGoalTurnLocked(turnID, src)
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
+	la.snap.WaitingOn = nil
 	la.snap.LastError = ""
 	if preview := protocol.PreviewText(req.Text); src == nil && preview != "" {
 		la.snap.LastUserText = preview
@@ -1114,6 +1118,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	compactIn := m.compactionInputs()
 	// The end checkpoint is taken before the agent reads as idle, so a queued prompt's next turn cannot start in between.
 	m.settleTurnCheckpoint(la, turnID)
+	waits := m.turnWaits(la, turnErr)
 
 	la.mu.Lock()
 	if la.snap.ActiveTurnID != turnID {
@@ -1210,7 +1215,11 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		// A message that arrived during a silent scheduled run means someone is engaging with the agent, so the round is no longer quiet.
 		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelScheduleSilent: ""})
 	}
-	attention := settleAttention(&la.snap, failed, continues, time.Now().UTC())
+	if continues || limitHeld || turnErr != nil {
+		waits = turnWait{}
+	}
+	m.startWaitLocked(la, waits)
+	attention := settleAttention(&la.snap, failed, continues || waits.on != nil, time.Now().UTC())
 	if heldStop != nil {
 		markHeldAttention(&la.snap, time.Now().UTC())
 		if attention == "" {
@@ -1453,6 +1462,7 @@ func (m *Manager) Archive(agentID string, archived bool) (protocol.AgentSnapshot
 	la.mu.Lock()
 	la.snap.Archived = archived
 	if archived {
+		la.snap.WaitingOn = nil
 		la.cancelUsageResumeLocked()
 		pauseGoalLocked(&la.snap)
 	}
