@@ -27,3 +27,34 @@ func (s *AppState) watchLost(cx *core.Scope) {
 		})
 	})
 }
+
+// reconnectGrace is how long after a drop failed retries still count as reconnecting, so that a daemon that restarts does not show an error.
+const reconnectGrace = 5 * time.Second
+
+// connFailed shows why attempt of dial seq failed; again tells whether the app keeps trying. A retry it made by itself shows the failure only once the host has been away for reconnectGrace.
+func (s *AppState) connFailed(seq uint64, help, detail string, attempt int, again bool) {
+	if s.shownDial != seq {
+		return
+	}
+	s.ConnHelp.Set(help)
+	s.ConnError.Set(detail)
+	s.connStopped = !again
+	if lost := s.LostAt.GetUntracked(); again && attempt > 0 && !lost.IsZero() && s.Scope.Now().Sub(lost) < reconnectGrace {
+		return
+	}
+	s.ConnStatus.Set("error")
+}
+
+// retryStopped dials a host that only the user can bring back once more whenever they come back to the app: they may have fixed it meanwhile.
+func (s *AppState) retryStopped(cx *core.Scope) {
+	away := false
+	cx.Effect(func() {
+		background := cx.Env().Lifecycle() == core.LifecycleBackground
+		cx.Untrack(func() {
+			if away && !background && s.connStopped {
+				s.redial(1)
+			}
+			away = background
+		})
+	})
+}
