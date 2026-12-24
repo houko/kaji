@@ -58,3 +58,23 @@ func TestTerminalLookTakesConfig(t *testing.T) {
 		t.Fatal("a missing config imported")
 	}
 }
+
+func TestTerminalLookTakesAlacrittyConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	if err := os.Mkdir(filepath.Join(home, "alacritty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "alacritty", "alacritty.toml"), []byte("[font]\nsize = 14.5 # comfortable\nnormal = { family = \"Menlo\" }\n[cursor]\nstyle = { shape = \"Beam\", blinking = \"Off\" }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(mapBackend{}), Post: func(func()) {}})
+	s := &AppState{Scope: cx, TerminalLook: core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{})}
+	if err := s.ImportTerminalLook("alacritty"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := s.TerminalLook.GetUntracked(), (TerminalLook{Font: "Menlo", Size: 14.5, Cursor: TerminalCursorBar, SteadyCursor: true}); got != want {
+		t.Fatalf("imported %+v, want %+v", got, want)
+	}
+}
