@@ -9,9 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modelview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
@@ -273,6 +275,10 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 		t, _ := app.ActiveOpenFileTab()
 		return t.Content
 	}
+	activePath := func() string {
+		t, _ := app.ActiveOpenFileTab()
+		return t.Path
+	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch view.Get() {
 		case viewModel:
@@ -285,7 +291,20 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Padding: core.Symmetric(16, 24), MaxWidth: core.Pt(860)},
 						Children: []core.Node{
-							ui.TextView{MarkdownFunc: activeContent, Selectable: true},
+							ui.TextView{
+								MarkdownFunc: activeContent,
+								Selectable:   true,
+								OnLinkPress: func(e textview.LinkPressEvent) {
+									root := ""
+									if ws := app.SelectedWorkspace(); ws != nil {
+										root = ws.Cwd
+									}
+									openLink(cx, app, chatview.ClassifyDocumentLink(e.URL, activePath(), root))
+								},
+								RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
+									return documentImage(cx, app, core.Untracked(cx, activePath), img)
+								},
+							},
 						},
 					},
 				},

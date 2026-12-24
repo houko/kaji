@@ -3325,6 +3325,12 @@ diffGeneratedFiles:
   message: "{count, plural, other {生成ファイル # 件}}"
 diffGeneratedDeferred:
   message: 大きな生成ファイルの変更は読み込まれていません
+diffImageBefore:
+  message: "変更前"
+diffImageAfter:
+  message: "変更後"
+diffImageFailed:
+  message: "画像を読み込めませんでした: {error}"
 diffTooManyDeferred:
   message: 変更が多すぎるため、このファイルは読み込まれていません
 diffLoadDiff:
