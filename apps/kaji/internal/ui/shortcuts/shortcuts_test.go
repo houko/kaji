@@ -41,6 +41,7 @@ func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App,
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
+			ScriptRuns:          core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return nil }, nil),
 		}
 		return Bindings(app, func(id string) bool {
 			ran = append(ran, id)
@@ -161,6 +162,7 @@ func TestFindKeysAreTheAppsOutsideTextInputs(t *testing.T) {
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
+			ScriptRuns:          core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return nil }, nil),
 		}
 		text := core.NewSignal(cx, "")
 		return core.View{Children: []core.Node{

@@ -29,6 +29,9 @@ type fakeOps struct {
 	labels    []protocol.WorkspaceLabelsEditRequest
 	statuses  []protocol.WorkspaceStatusRequest
 	created   []protocol.CreateWorkspaceRequest
+	scripts   []protocol.ScriptStatus
+	scriptErr error
+	stopped   []string
 }
 
 func (f *fakeOps) CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
@@ -79,11 +82,16 @@ func (f *fakeOps) WriteTerminal(id string, data []byte) error {
 	f.written = append(f.written, string(data))
 	return nil
 }
-func (f *fakeOps) ListScripts(string, string) []protocol.ScriptStatus { return nil }
+func (f *fakeOps) ListScripts(string, string) ([]protocol.ScriptStatus, error) {
+	return f.scripts, f.scriptErr
+}
 func (f *fakeOps) StartScript(string, string, string) (protocol.ScriptStatus, error) {
 	return protocol.ScriptStatus{}, nil
 }
-func (f *fakeOps) StopScript(string, string) error { return nil }
+func (f *fakeOps) StopScript(_, scriptID string) error {
+	f.stopped = append(f.stopped, scriptID)
+	return nil
+}
 func (f *fakeOps) ListSchedules() ([]protocol.Schedule, error) {
 	return f.schedules, nil
 }

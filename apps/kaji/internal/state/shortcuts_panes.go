@@ -21,6 +21,14 @@ var paneShortcuts = []ShortcutAction{
 	{ID: "pane.review.toggle", Default: "mod+d", Group: ShortcutGroupPanes, Run: togglePane(PaneDiff)},
 	{ID: "pane.terminal.toggle", Default: "mod+j", Group: ShortcutGroupPanes, Run: togglePane(PaneTerminal)},
 
+	{ID: "script.main.toggle", Default: "mod+alt+r", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { _, ok := app.MainScript(); return ok }, Run: func(app *AppState) bool {
+		st, ok := mainScript(app.ScriptRuns.GetUntracked())
+		if ok {
+			app.ToggleScript(st)
+		}
+		return ok
+	}},
+
 	{ID: "split.review", Default: "mod+\\", Group: ShortcutGroupPanes, Run: func(app *AppState) bool { return app.ToggleReviewSplit() }},
 	// mod+w is bound only while a split shows, so it closes the window otherwise, as the File menu's Close Window does.
 	{ID: "split.close", Default: "mod+w", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.SplitOpen() }, Run: func(app *AppState) bool { return app.CloseSplit() }},

@@ -159,7 +159,7 @@ func diffShowsPatch(app *state.AppState, f protocol.CheckoutDiffFile) bool {
 func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hooks diffStackHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
-		When: func() bool { f := file(); return f != nil && diffWithheld(*f) },
+		When: func() bool { f := file(); return f != nil && diffWithheld(*f) && !diffShowsImages(*f) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "diff-file-notice",

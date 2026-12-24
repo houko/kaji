@@ -163,7 +163,7 @@ func (o daemonOps) WriteTerminal(terminalID string, data []byte) error {
 	return o.d.terminals.WriteInput(terminalID, data)
 }
 
-func (o daemonOps) ListScripts(workspaceID, cwd string) []protocol.ScriptStatus {
+func (o daemonOps) ListScripts(workspaceID, cwd string) ([]protocol.ScriptStatus, error) {
 	return o.d.scripts.ListStatuses(workspaceID, cwd)
 }
 

@@ -54,6 +54,7 @@ func TestGlobalKeysLeaveTheFocusedTerminalItsKeys(t *testing.T) {
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = &state.AppState{
 			Shell:               shortcutShell(cx),
+			ScriptRuns:          core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return nil }, nil),
 			CompactLayout:       core.NewSignal(cx, false),
 			ActiveNav:           core.NewSignal(cx, state.NavWorkspace),
 			ActivePane:          core.NewSignal(cx, state.PaneChat),
