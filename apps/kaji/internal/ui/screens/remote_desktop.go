@@ -169,6 +169,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						When: func() bool { return touch },
 						Then: func(cx *core.Scope) core.Node { return remoteDock(cx, rd, keyboard) },
 					},
+					remoteTransfers(cx, rd, touch, insets.Right+side, remoteAreaBottom(touch, side)),
 				},
 			},
 			motion.Reveal{

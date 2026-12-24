@@ -5507,6 +5507,18 @@ remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:
   message: "Connecting…"
+remoteDesktopTransferProgress:
+  message: "{done} of {total}"
+remoteDesktopTransferCancel:
+  message: "Cancel transfer"
+remoteDesktopTransferSent:
+  message: "The files are on the other computer's desktop"
+remoteDesktopTransferReceived:
+  message: "The files are in your downloads folder"
+remoteDesktopTransferFailed:
+  message: "The files were not transferred: {error}"
+remoteDesktopClipboardSkipped:
+  message: "The copied files ({size}) were not transferred. The clipboard takes up to {limit}."
 remoteDesktopLive:
   message: "Controlling"
 remoteDesktopEnded:
