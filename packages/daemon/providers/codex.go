@@ -563,6 +563,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			threadConfig[k] = v
 		}
 	}
+	instructions := codexDeveloperInstructions(ctx, callRPC, req)
 	var threadRaw json.RawMessage
 	if req.Resume != nil && req.Resume.SessionID != "" {
 		resumeParams := map[string]any{
@@ -577,6 +578,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		if threadConfig != nil {
 			resumeParams["config"] = threadConfig
 		}
+		if instructions != "" {
+			resumeParams["developerInstructions"] = instructions
+		}
 		threadRaw, err = callRPC(ctx, "thread/resume", resumeParams)
 	} else {
 		params := map[string]any{
@@ -590,8 +594,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		if req.Model != "" {
 			params["model"] = req.Model
 		}
-		if req.SystemPrompt != "" {
-			params["baseInstructions"] = req.SystemPrompt
+		if instructions != "" {
+			params["developerInstructions"] = instructions
 		}
 		threadRaw, err = callRPC(ctx, "thread/start", params)
 	}
@@ -738,6 +742,23 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 		return out, false, ctx.Err()
 	}
+}
+
+// codexDeveloperInstructions returns what a thread is told besides Codex's own instructions, or "" to leave the thread as configured. Kaji's instructions go here and not into baseInstructions, which would replace the ones Codex works by. The parameter replaces developer_instructions from the user's config.toml, so those come first. A resumed thread needs them too: Codex writes them into the conversation again after it compacts it.
+func codexDeveloperInstructions(ctx context.Context, call func(context.Context, string, any) (json.RawMessage, error), req TurnRequest) string {
+	if strings.TrimSpace(req.SystemPrompt) == "" {
+		return ""
+	}
+	var resp struct {
+		Config struct {
+			DeveloperInstructions string `json:"developer_instructions"`
+		} `json:"config"`
+	}
+	// An app-server that cannot read its configuration still gets Kaji's instructions.
+	if raw, err := call(ctx, "config/read", map[string]any{"cwd": req.Cwd, "includeLayers": false}); err == nil {
+		_ = json.Unmarshal(raw, &resp)
+	}
+	return strings.TrimSpace(resp.Config.DeveloperInstructions + "\n\n" + req.SystemPrompt)
 }
 
 func codexPermissionDecision(decision protocol.PermissionDecision) string {

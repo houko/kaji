@@ -43,6 +43,10 @@ type askParentInput struct {
 	Question string `json:"question" jsonschema:"Self-contained question for the agent that created you"`
 }
 
+type gatherInput struct {
+	AgentIDs []string `json:"agentIds" jsonschema:"IDs of at least two agents whose results you need together"`
+}
+
 type replyInput struct {
 	QuestionID string `json:"questionId" jsonschema:"questionId from the agent-question message"`
 	Answer     string `json:"answer" jsonschema:"Your answer; the asking agent resumes with it"`
@@ -118,6 +122,19 @@ func (s *Server) registerLeadTools(c *catalog) {
 	})
 
 	if c.caller != "" {
+		addTool(c, g, &sdkmcp.Tool{
+			Name:        "gather_agents",
+			Description: "Get one message when all of these agents are done, instead of one each. Call it after you started agents whose results you need together, then end your turn; the message holds every agent's last response. You still hear at once when one of them errors or needs permission. An agent that is already idle counts as done.",
+		}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in gatherInput) (*sdkmcp.CallToolResult, any, error) {
+			waiting, err := am.GatherFinish(c.caller, in.AgentIDs)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonTextResult(map[string]any{
+				"waitingFor": waiting,
+				"guidance":   "End your turn now; one message arrives when all of them are done. Do not poll.",
+			}), nil, nil
+		})
 		if self, ok := am.Get(c.caller); ok && self.ParentAgentID != "" {
 			addTool(c, g, &sdkmcp.Tool{
 				Name:        "ask_parent",

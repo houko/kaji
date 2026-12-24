@@ -12,11 +12,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 )
 
@@ -39,6 +41,8 @@ type HostOptions struct {
 	Dir string
 	// Version is the Kaji version; it identifies the build together with the executable.
 	Version string
+	// AttachTimeout overrides how long Restore waits for a worker to answer; zero keeps the default.
+	AttachTimeout time.Duration
 }
 
 // Host starts, tracks and reattaches the workers of one daemon. It implements providers.SessionHost.
@@ -70,6 +74,9 @@ func NewHost(opts HostOptions) (*Host, error) {
 	// Whoever can reach a worker's socket can run commands as this user.
 	if err := os.Chmod(opts.Dir, 0o700); err != nil {
 		return nil, err
+	}
+	if opts.AttachTimeout <= 0 {
+		opts.AttachTimeout = attachTimeout
 	}
 	return &Host{opts: opts, build: buildID(opts.Version, opts.Command[0]), clients: make(map[string]*client), starting: make(map[string]*sync.Mutex)}, nil
 }
@@ -105,9 +112,13 @@ func (h *Host) Restore() {
 			continue
 		}
 		wg.Go(func() {
-			c, err := h.dial(meta.AgentID, meta.SocketPath)
+			c, err := h.reattach(meta)
 			if err != nil {
-				log.Printf("agent %s: its worker (pid %d) did not survive: %v", meta.AgentID, meta.PID, err)
+				if noAnswer(err) && endWorker(meta) {
+					log.Printf("agent %s: ended its worker (pid %d), which did not answer: %v", meta.AgentID, meta.PID, err)
+				} else {
+					log.Printf("agent %s: its worker (pid %d) did not survive: %v", meta.AgentID, meta.PID, err)
+				}
 				removeFiles(meta.SocketPath, path)
 				return
 			}
@@ -117,6 +128,48 @@ func (h *Host) Restore() {
 		})
 	}
 	wg.Wait()
+}
+
+// reattach connects to a worker a previous daemon left running. On an overloaded machine it may take a while to accept, so timeouts are tried again until AttachTimeout is over.
+func (h *Host) reattach(meta workerMeta) (*client, error) {
+	deadline := time.Now().Add(h.opts.AttachTimeout)
+	for {
+		c, err := h.dial(meta.AgentID, meta.SocketPath)
+		if err == nil || !noAnswer(err) || time.Now().After(deadline) {
+			return c, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// noAnswer reports a worker that neither answered nor is known to be gone.
+func noAnswer(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+// endWorker ends a worker the daemon cannot reach and reports whether it was still running. Left alone it would go on changing files with nobody to see it or stop it.
+func endWorker(meta workerMeta) bool {
+	p, err := process.NewProcess(int32(meta.PID))
+	if err != nil {
+		return false
+	}
+	// The PID may belong to another process by now; a worker names its own socket on its command line.
+	running := func() bool {
+		args, err := p.CmdlineSlice()
+		return err == nil && slices.Contains(args, meta.SocketPath)
+	}
+	if !running() {
+		return false
+	}
+	_ = p.Terminate()
+	for deadline := time.Now().Add(exitTimeout); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if !running() {
+			return true
+		}
+	}
+	killGroup(meta.PID)
+	return true
 }
 
 // Detach lets go of every worker without ending its work; running RunTurn calls return providers.ErrTurnDetached. Call it when the daemon closes.
@@ -260,7 +313,7 @@ func (h *Host) dial(agentID, socket string) (*client, error) {
 		return nil, err
 	}
 	c := newClient(h, agentID, conn)
-	ctx, cancel := context.WithTimeout(context.Background(), attachTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), h.opts.AttachTimeout)
 	defer cancel()
 	raw, err := c.conn.Call(ctx, methodAttach, struct{}{})
 	if err == nil {

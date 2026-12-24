@@ -53,6 +53,8 @@ type RemoteDesktopState struct {
 	VideoDisplays *core.Signal[RemoteVideoDisplays]
 	// SelectVideoDisplay shows another display in the video session, nil without one.
 	SelectVideoDisplay func(id string)
+	// videoInput takes inputs while a video session is live.
+	videoInput func(protocol.RemoteDesktopInput)
 
 	videoClient *client.Client
 	// videoFailed is the connection whose last video session did not start.
@@ -257,6 +259,10 @@ func (r *RemoteDesktopState) StopAll() {
 
 // Send queues an input; inputs go out in order, consecutive moves merged into the latest.
 func (r *RemoteDesktopState) Send(in protocol.RemoteDesktopInput) {
+	if r.videoInput != nil {
+		r.videoInput(in)
+		return
+	}
 	if r.inputs == nil {
 		return
 	}

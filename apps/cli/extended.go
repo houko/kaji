@@ -38,6 +38,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		gitcmd.NewCheckoutCmd(),
 		gitcmd.NewPRCmd(),
 		automationcmd.NewBoardCmd(),
+		automationcmd.NewLockCmd(),
 		automationcmd.NewBotCmd(),
 		daemoncmd.NewForwardCmd(),
 		projectcmd.NewMirrorCmd(),

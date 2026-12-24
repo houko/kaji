@@ -1,0 +1,61 @@
+//go:build !js
+
+package main
+
+import (
+	"encoding/json"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func TestCLILockFailsUntilTheAgentHoldsIt(t *testing.T) {
+	t.Setenv("KAJI_HOST", "")
+	t.Setenv("KAJI_HOME", "")
+	t.Setenv("KAJI_AGENT_ID", "")
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	repo := filepath.Join(t.TempDir(), "app")
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s", out)
+	}
+	run := func(args ...string) (string, error) {
+		return runCLI(t, append([]string{"--host", d.WSURL(), "-o", "json"}, args...)...)
+	}
+	var ids []string
+	for range 2 {
+		out, err := run("run", "--provider", "demo", "--cwd", repo, "--wait-timeout", "30s", "hello")
+		var ag agentcmd.RunResult
+		if err != nil || json.Unmarshal([]byte(out), &ag) != nil || ag.AgentID == "" {
+			t.Fatalf("run: %v %s", err, out)
+		}
+		ids = append(ids, ag.AgentID)
+	}
+	if out, err := run("lock", "acquire", "--cwd", repo, "--agent", ids[0], "--reason", "merge"); err != nil {
+		t.Fatalf("acquire: %v %s", err, out)
+	}
+	if _, err := run("lock", "acquire", "--cwd", repo, "--agent", ids[1]); err == nil || !strings.Contains(err.Error(), "number 1 in the queue") {
+		t.Fatalf("a queued acquire must fail: %v", err)
+	}
+	out, err := run("lock", "ls")
+	var list []protocol.AgentLock
+	if err != nil || json.Unmarshal([]byte(out), &list) != nil || len(list) != 1 || list[0].Name != "app" || list[0].Holder.AgentID != ids[0] || len(list[0].Queue) != 1 {
+		t.Fatalf("ls: %v %s", err, out)
+	}
+	if _, err := run("lock", "release", "--cwd", repo); err == nil || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("a release needs an agent or --force: %v", err)
+	}
+	out, err = run("lock", "release", "--cwd", repo, "--force")
+	var res protocol.AgentLockReleaseResult
+	if err != nil || json.Unmarshal([]byte(out), &res) != nil || !res.Released || res.Next == nil || res.Next.AgentID != ids[1] {
+		t.Fatalf("release --force: %v %s", err, out)
+	}
+}

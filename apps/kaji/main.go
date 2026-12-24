@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
@@ -65,6 +66,7 @@ func main() {
 // The saved regular frame is the restore target of the maximized main window.
 func appMain(view func(cx *core.Scope) core.Node) func(app *core.Scope) {
 	return func(app *core.Scope) {
+		errtrack.Start(app)
 		desktop.SetMainWindowFrame(app, state.SavedWindowFrame(app))
 		nsgo.SetMainView(app, view)
 	}

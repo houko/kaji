@@ -1,0 +1,209 @@
+//go:build !js
+
+package hosts
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-media/codec"
+	remote "github.com/nsgo-dev/nsgo-remote/server"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// videoHost serves a fakeHostScreen as an nsgo-remote session with a real encoder, recording the input it is given there.
+type videoHost struct{ screen *fakeHostScreen }
+
+type videoHostFrame struct{ at time.Time }
+
+func (videoHostFrame) Size() (int, int)  { return 800, 500 }
+func (f videoHostFrame) Time() time.Time { return f.at }
+
+func (videoHost) Next(ctx context.Context) (remote.Frame, error) {
+	select {
+	case <-time.After(30 * time.Millisecond):
+		return videoHostFrame{time.Now()}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (videoHost) Codecs() []string { return []string{codec.H264} }
+
+func (h videoHost) New(name string, w, ht int) (remote.Encoder, error) {
+	enc, err := codec.NewEncoder(codec.EncoderConfig{Codec: name, Width: w, Height: ht, FPS: 30, BitRate: 4_000_000})
+	if err != nil {
+		return nil, err
+	}
+	img, err := h.screen.Capture(protocol.RemoteDisplay{})
+	if err != nil {
+		return nil, err
+	}
+	bgra := slices.Clone(img.Pix)
+	for i := 0; i < len(bgra); i += 4 {
+		bgra[i], bgra[i+2] = bgra[i+2], bgra[i]
+	}
+	return videoHostEncoder{enc, bgra}, nil
+}
+
+type videoHostEncoder struct {
+	enc  *codec.Encoder
+	bgra []byte
+}
+
+func (e videoHostEncoder) Encode(_ remote.Frame, key bool) ([]byte, bool, error) {
+	au, err := e.enc.Encode(codec.Frame{Format: codec.BGRA, Width: 800, Height: 500, Data: e.bgra}, key)
+	return au.Data, au.Keyframe, err
+}
+
+func (e videoHostEncoder) Close() error { return e.enc.Close() }
+
+func (h videoHost) Key(usage uint16, down bool) { _ = h.screen.record("usage %#x %v", usage, down) }
+func (h videoHost) Text(text string)            { _ = h.screen.record("type %s", text) }
+func (h videoHost) Pointer(x, y int, b remote.Buttons) {
+	_ = h.screen.record("move %d,%d held %d", x, y, b)
+}
+func (h videoHost) Wheel(dx, dy int) { _ = h.screen.record("wheel %d,%d", dx, dy) }
+
+func (videoHost) Follow(int, int, float64) error { return nil }
+func (videoHost) Restore() error                 { return nil }
+
+// RemoteDesktopVideoFromPhone checks that a phone shows a host's video and that its fingers and key bar do there what they do on frames.
+func RemoteDesktopVideoFromPhone(t *testing.T) {
+	if caps, err := codec.Encoders(); err != nil || len(caps) == 0 {
+		t.Skipf("no H.264 encoder here: %v", err)
+	}
+	if caps, err := codec.Decoders(); err != nil || len(caps) == 0 {
+		t.Skipf("no H.264 decoder here: %v", err)
+	}
+	screen := &fakeHostScreen{}
+	host := videoHost{screen}
+	var sessions atomic.Int32
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen,
+		RemoteDesktopVideo: func(ctx context.Context, stream io.ReadWriteCloser) error {
+			sessions.Add(1)
+			return remote.New(remote.Config{Capturer: host, Encoders: host, Injector: host, Display: host}).Serve(ctx, stream)
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := fixture.DialTestDaemon(t, d)
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: app}
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
+	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
+	ui.Post(app.RemoteDesktop.Show)
+	ui.WaitFor("id:session", 20*time.Second)
+	if ui.Exists("id:remote-desktop-frame") {
+		t.Fatal("the phone shows frames beside the video")
+	}
+	if len(ui.QueryMounted("id:remote-desktop-drag")) == 0 {
+		t.Skip("the touch gestures need a touch screen")
+	}
+
+	// A tap lands only once a picture is drawn; it clicks what is under it.
+	mid := centerOf(ui, "id:session")
+	ui.WaitUntil(10*time.Second, func() bool {
+		ui.Advance(16 * time.Millisecond)
+		ui.Touch("id:session", mid).Lift()
+		return slices.ContainsFunc(screen.all(), func(in string) bool { return strings.HasSuffix(in, "held 1") })
+	})
+	if in := screen.waitInput(t, ui, "move "); !movedNear(in, 400, 250) {
+		t.Fatalf("a tap in the middle moved to %q", in)
+	}
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "remote-desktop-video-phone")
+	around := map[string]core.Color{}
+	for _, theme := range []string{"light", "dark"} {
+		ui.Post(func() { _ = app.AppearancePref.Set(theme) })
+		ui.Settle()
+		around[theme] = ui.Find("id:remote-desktop-video").Style.Background
+	}
+	if around["light"] == around["dark"] || around["light"].IsDeferred() {
+		t.Fatalf("what is around the picture stays %v in both themes", around)
+	}
+	if n := sessions.Load(); n != 1 {
+		t.Fatalf("%d video sessions after a change of theme, want the same one", n)
+	}
+
+	// Input arrives in order, so the taps are all in once the text after them is.
+	ui.Post(func() {
+		app.RemoteDesktop.Send(protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: "tapped"})
+	})
+	screen.waitInput(t, ui, "type tapped")
+
+	// A finger moving up scrolls the content down; held still it right-clicks.
+	screen.reset()
+	f := ui.Touch("id:session", mid)
+	f.Move(core.Point{X: mid.X, Y: mid.Y - 50})
+	f.Lift()
+	screen.waitInput(t, ui, "wheel 0,-120")
+	if all := screen.all(); slices.ContainsFunc(all, func(in string) bool { return strings.HasSuffix(in, "held 1") }) {
+		t.Fatalf("a scroll held the left button: %q", all)
+	}
+	screen.reset()
+	f = ui.Touch("id:session", mid)
+	ui.Advance(time.Second)
+	waitHeld(t, ui, screen, remote.ButtonRight)
+	f.Lift()
+
+	// In drag mode a finger holds the left button down.
+	ui.Press("id:remote-desktop-drag")
+	screen.reset()
+	f = ui.Touch("id:session", mid)
+	f.Move(core.Point{X: mid.X + 40, Y: mid.Y})
+	waitHeld(t, ui, screen, remote.ButtonLeft)
+	f.Lift()
+
+	// The key bar types text and sends shortcuts with a held modifier.
+	ui.Press("id:remote-desktop-keyboard")
+	ui.WaitFor("id:remote-desktop-keybar", 3*time.Second)
+	ui.Type("id:remote-desktop-type", "hello")
+	ui.Submit("id:remote-desktop-type")
+	screen.waitInput(t, ui, "type hello")
+	screen.reset()
+	ui.Press("id:remote-desktop-mod-cmd")
+	ui.Type("id:remote-desktop-type", "v")
+	ui.Submit("id:remote-desktop-type")
+	screen.waitInput(t, ui, "usage 0xe3 false")
+	var keys []string
+	for _, in := range screen.all() {
+		if strings.HasPrefix(in, "usage ") {
+			keys = append(keys, in)
+		}
+	}
+	if got := strings.Join(keys, ", "); got != "usage 0xe3 true, usage 0x19 true, usage 0x19 false, usage 0xe3 false" {
+		t.Fatalf("Command-V from the key bar reached the host as %q", got)
+	}
+}
+
+func waitHeld(t *testing.T, ui *nsgotest.App, screen *fakeHostScreen, b remote.Buttons) {
+	t.Helper()
+	ui.WaitUntil(5*time.Second, func() bool {
+		return slices.ContainsFunc(screen.all(), func(in string) bool { return strings.HasSuffix(in, fmt.Sprintf("held %d", b)) })
+	})
+}

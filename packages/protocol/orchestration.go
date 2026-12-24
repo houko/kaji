@@ -36,6 +36,8 @@ const (
 	AgentMessageKindCompaction = "compaction"
 	// AgentMessageKindCompactRetry is the daemon sending a prompt again after compacting the context window that prompt's turn overflowed.
 	AgentMessageKindCompactRetry = "compact-retry"
+	// AgentMessageKindLock tells an agent that a lock became its own or was taken from it; Title is the name of the lock, and no agent is the source.
+	AgentMessageKindLock = "lock"
 )
 
 // Events carried by an agent-notification source.
@@ -46,6 +48,9 @@ const (
 	AgentNotificationClosed             = "closed"
 	// AgentNotificationQuestionTimedOut marks the reply a child receives when its parent did not answer within the ask timeout.
 	AgentNotificationQuestionTimedOut = "question-timed-out"
+	// AgentNotificationLockGranted and AgentNotificationLockLost are the events of a lock source.
+	AgentNotificationLockGranted = "lock-granted"
+	AgentNotificationLockLost    = "lock-lost"
 )
 
 // AgentMessageSource marks a prompt that was sent by another agent or by the daemon on an agent's behalf (for example a child agent's finish notification).
