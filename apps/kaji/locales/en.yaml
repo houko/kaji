@@ -7875,6 +7875,36 @@ phSettingsAddress:
   message: "Address"
 phSettingsRemove:
   message: "Remove computer"
+settingsProviderNotSetUp:
+  message: "Not set up"
+kajiAgentService:
+  message: "Model service"
+kajiAgentServiceApi:
+  message: "API type"
+kajiAgentServiceApiByModel:
+  message: "Match the model"
+kajiAgentServiceUrl:
+  message: "Service URL"
+kajiAgentServiceKey:
+  message: "API key"
+kajiAgentServiceKeyKept:
+  message: "Leave empty to keep the saved key"
+kajiAgentServiceKeyAgain:
+  message: "Enter the key for this service"
+shellAgentNoService:
+  message: "Set up a model service in Provider settings, then refresh."
+nsgoBotConnection:
+  message: "Connection"
+nsgoBotAddress:
+  message: "Address"
+nsgoBotAccess:
+  message: "Access code"
+nsgoBotAccessHint:
+  message: "Paste what this prints on the bot's computer: {command}"
+nsgoBotAccessKept:
+  message: "Leave empty to keep the saved code"
+shellAgentNoBot:
+  message: "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 forgeCliNotInstalled:
   message: "{cli} is not installed on this host, so pull requests are out of reach"
 forgeNotSignedIn:
