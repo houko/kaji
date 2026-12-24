@@ -70,7 +70,7 @@ type turnLimitError struct {
 
 func (e *turnLimitError) Error() string { return e.limit.Text() }
 
-// SetLimitConfig registers the source of the daemon's limit settings (turn_max_minutes, turn_max_cost_usd, agent_max_cost_usd, child_agent_default_budget); it is read when turns start and end.
+// SetLimitConfig registers the source of the daemon's limit settings (turn_max_minutes, turn_max_cost_usd, agent_max_cost_usd, child_agent_default_budget) and of child_agent_model; it is read when agents are created and turns start and end.
 func (m *Manager) SetLimitConfig(fn func() protocol.DaemonConfig) {
 	m.limits.mu.Lock()
 	m.limits.config = fn

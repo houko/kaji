@@ -949,6 +949,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
+			ChildAgentModel:         true,
 			DispatchAttachments:     true,
 			TaskRules:               true,
 			IdempotentArena:         true,
@@ -975,6 +976,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Kiln:                    true,
 			GoogleWork:              true,
 			DemoWorkspace:           true,
+			AgentBrief:              true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),

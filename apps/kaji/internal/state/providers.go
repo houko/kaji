@@ -56,6 +56,29 @@ func (s *AppState) ComposerModelEntry() *protocol.AgentModelDefinition {
 	return findModelDef(*p, s.ComposerModel.Get())
 }
 
+// SubagentModel is what the agents that agents create run on the active host, without a provider when they run what their creator runs (tracked).
+func (s *AppState) SubagentModel() protocol.ChildAgentModel {
+	return s.DaemonConfig.Get().ChildAgentModel
+}
+
+// SelectSubagentModel sets what such agents run from now on, in every conversation on the active host.
+func (s *AppState) SelectSubagentModel(m protocol.ChildAgentModel) {
+	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.ChildAgentModel = m }, nil)
+}
+
+// SubagentModelEntry is the catalog's entry of the model such agents run, nil when they follow their creator or the catalog does not list it (tracked).
+func (s *AppState) SubagentModelEntry() *protocol.AgentModelDefinition {
+	m := s.SubagentModel()
+	p := s.ProviderByID(m.Provider)
+	if p == nil {
+		return nil
+	}
+	if def := findModelDef(*p, m.Model); def != nil && (m.Model == "" || def.ID == m.Model) {
+		return def
+	}
+	return nil
+}
+
 func findModelDef(p protocol.ProviderSnapshotEntry, id string) *protocol.AgentModelDefinition {
 	var def *protocol.AgentModelDefinition
 	for i := range p.Models {

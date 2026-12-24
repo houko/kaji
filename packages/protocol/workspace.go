@@ -494,6 +494,8 @@ type DaemonConfig struct {
 	AgentMaxCostUSD float64 `json:"agentMaxCostUsd,omitempty" yaml:"agent_max_cost_usd,omitempty"`
 	// ChildAgentDefaultBudget is the budget of an agent another agent creates without giving one (all zero: none).
 	ChildAgentDefaultBudget ChildBudget `json:"childAgentDefaultBudget" yaml:"child_agent_default_budget,omitempty"`
+	// ChildAgentModel is what an agent runs that another agent creates without naming a provider or a model; without a provider it runs what its creator runs.
+	ChildAgentModel ChildAgentModel `json:"childAgentModel" yaml:"child_agent_model,omitempty"`
 	// UsageLimitAutoResume continues an agent automatically when the account usage limit its turn hit resets; on by default, and each agent's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
 	// AutoCompact compacts an agent's provider context once a finished turn used its threshold share of the context window; off by default, and each agent can override it.
@@ -510,6 +512,13 @@ type DaemonConfig struct {
 	UpdateRestartWindow UpdateRestartWindowConfig `json:"updateRestartWindow" yaml:"update_restart_window,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
+}
+
+// ChildAgentModel is a provider with one of its models and thinking levels, each its own default when empty.
+type ChildAgentModel struct {
+	Provider       string `json:"provider,omitempty" yaml:"provider,omitempty"`
+	Model          string `json:"model,omitempty" yaml:"model,omitempty"`
+	ThinkingOption string `json:"thinkingOption,omitempty" yaml:"thinking_option,omitempty"`
 }
 
 // RemoteInstallConfig locates kaji release binaries for SSH host setup. Both templates expand {version}, {os} and {arch} (Go GOOS/GOARCH names); the checksum file holds the binary's SHA-256 hex digest, optionally followed by a file name.

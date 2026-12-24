@@ -389,12 +389,7 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptio
 			continue
 		}
 		content := string(raw)
-		if content != "" {
-			f.Additions = strings.Count(content, "\n")
-			if !strings.HasSuffix(content, "\n") {
-				f.Additions++
-			}
-		}
+		f.Additions = countLines(raw)
 		if gen.defers(&f) {
 			f.Deferred, f.NewBlob = true, blobID(raw)
 			files = append(files, f)

@@ -2817,6 +2817,12 @@ settingsToolGroupVisuals:
   message: "ビジュアル返信"
 settingsToolGroupVisualsDesc:
   message: "エージェントがチャットに表示するグラフ・表・図"
+composerSubagents:
+  message: "サブエージェント: {model}"
+composerSubagentsFollow:
+  message: "メインエージェントと同じ"
+composerSubagentsScope:
+  message: "{host} のすべての会話に適用"
 composerModelDefault:
   message: "デフォルト"
 providerDetails:
@@ -5554,6 +5560,12 @@ taskRuleReview:
   message: "ルールとして確認"
 taskRuleBasis:
   message: "適用した指示"
+taskBriefInstructions:
+  message: "追加の指示"
+taskBriefMcp:
+  message: "MCP サーバー"
+taskBriefProviderFiles:
+  message: "CLAUDE.md などプロバイダーが自分で読むファイルは、ここには含まれません。"
 taskRuleScope:
   message: "新しいタスクへの適用範囲"
 taskRuleGlobal:
@@ -7777,3 +7789,15 @@ phSettingsAddress:
   message: "アドレス"
 phSettingsRemove:
   message: "コンピューターを削除"
+forgeCliNotInstalled:
+  message: "このホストに {cli} がないため、プルリクエストを利用できません"
+forgeNotSignedIn:
+  message: "{cli} は {host} にサインインしていません"
+forgeSignInTerminal:
+  message: "ターミナルでサインイン"
+forgeAccountSignedIn:
+  message: "サインイン済み"
+forgeAccountSignedOut:
+  message: "未サインイン"
+forgeAccountUnknown:
+  message: "サインインの状態を確認できません"

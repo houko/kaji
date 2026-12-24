@@ -3,6 +3,8 @@
 package settings
 
 import (
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
@@ -255,8 +258,15 @@ func SettingsDisclosure(t *testing.T) {
 	app.WaitForGone("id:settings-terminal-hooks-switch", 3*time.Second)
 }
 
+// LocalUpdate offers a build from source to an app that runs its own daemon, which is a kaji-cli process.
 func LocalUpdate(t *testing.T) {
-	home := t.TempDir()
+	home, cli := t.TempDir(), filepath.Join(t.TempDir(), "kaji-cli")
+	if out, err := exec.Command("go", "build", "-o", cli, "github.com/yldm-ai/kaji/apps/cli").CombinedOutput(); err != nil {
+		t.Fatalf("build kaji-cli: %v\n%s", err, out)
+	}
+	t.Setenv("KAJI_CLI_PATH", cli)
+	// The app stops its daemon as it closes; this is for a test that ends before that.
+	t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 5 * time.Second, Force: true}) })
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{AutoStartLocal: true, LocalHomeDir: home, LocalListenAddr: "127.0.0.1:0", SkipFirstRun: true, InitialAppearance: "light"})

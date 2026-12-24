@@ -2817,6 +2817,12 @@ settingsToolGroupVisuals:
   message: "可视化回复"
 settingsToolGroupVisualsDesc:
   message: "智能体在对话中展示的图表、表格和示意图"
+composerSubagents:
+  message: "子智能体：{model}"
+composerSubagentsFollow:
+  message: "跟随主智能体"
+composerSubagentsScope:
+  message: "对 {host} 上的所有对话生效"
 composerModelDefault:
   message: "默认"
 providerDetails:
@@ -5554,6 +5560,12 @@ taskRuleReview:
   message: "审阅为规则"
 taskRuleBasis:
   message: "执行依据"
+taskBriefInstructions:
+  message: "额外说明"
+taskBriefMcp:
+  message: "MCP 服务器"
+taskBriefProviderFiles:
+  message: "提供商还会自行读取 CLAUDE.md 等文件，这里不列出。"
 taskRuleScope:
   message: "应用于以下范围的新任务"
 taskRuleGlobal:
@@ -7777,3 +7789,15 @@ phSettingsAddress:
   message: "地址"
 phSettingsRemove:
   message: "移除电脑"
+forgeCliNotInstalled:
+  message: "这台主机没有安装 {cli}，无法使用拉取请求"
+forgeNotSignedIn:
+  message: "{cli} 未登录 {host}"
+forgeSignInTerminal:
+  message: "在终端里登录"
+forgeAccountSignedIn:
+  message: "已登录"
+forgeAccountSignedOut:
+  message: "未登录"
+forgeAccountUnknown:
+  message: "无法确认登录状态"
