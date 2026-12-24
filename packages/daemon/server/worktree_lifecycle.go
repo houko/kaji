@@ -504,6 +504,10 @@ func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree,
 			}
 		}
 		cur.SnoozedUntil = nil
+		// The merged pull request that archives ws is recorded with the archive, and only when that succeeds.
+		if ws.AutoArchivedPRURL != "" {
+			cur.AutoArchivedPRURL = ws.AutoArchivedPRURL
+		}
 		return true
 	})
 	if err != nil {
