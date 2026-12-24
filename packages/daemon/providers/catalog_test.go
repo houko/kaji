@@ -392,7 +392,7 @@ func TestRegistryProviderProfiles(t *testing.T) {
 		order = append(order, s.Provider)
 		byID[s.Provider] = s
 	}
-	if strings.Join(order, ",") != "claude,codex,opencode,cursor,kimi,pi,omp,gemini,claude-work,zai,demo" {
+	if strings.Join(order, ",") != "claude,codex,opencode,cursor,kimi,pi,omp,gemini,kaji,claude-work,zai,demo" {
 		t.Fatalf("order = %v", order)
 	}
 	if len(r.InvalidProfiles()) != 3 {

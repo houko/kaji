@@ -7727,3 +7727,21 @@ phSettingsAddress:
   message: "アドレス"
 phSettingsRemove:
   message: "コンピューターを削除"
+settingsProviderNotSetUp:
+  message: "未設定"
+kajiAgentService:
+  message: "モデルサービス"
+kajiAgentServiceApi:
+  message: "API の種類"
+kajiAgentServiceApiByModel:
+  message: "モデルに合わせて選択"
+kajiAgentServiceUrl:
+  message: "サービス URL"
+kajiAgentServiceKey:
+  message: "API キー"
+kajiAgentServiceKeyKept:
+  message: "空欄なら保存済みのキーを使います"
+kajiAgentServiceKeyAgain:
+  message: "このサービスのキーを入力してください"
+shellAgentNoService:
+  message: "プロバイダー設定でモデルサービスを設定してから更新してください。"

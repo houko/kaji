@@ -38,6 +38,8 @@ type Adapter struct {
 	Conf protocol.ProviderUserConf `json:"conf"`
 	// ACP is the agent an "acp" adapter runs.
 	ACP *ACPProviderSpec `json:"acp,omitempty"`
+	// Home is the daemon's data directory, for an agent that keeps its sessions there.
+	Home string `json:"home,omitempty"`
 }
 
 // adapterOf describes p; ok is false for a provider that only exists in the daemon, such as the demo.
@@ -51,6 +53,8 @@ func adapterOf(p Provider) (a Adapter, ok bool) {
 		return Adapter{Kind: "opencode", Conf: p.conf}, true
 	case *PiRPCProvider:
 		return Adapter{Kind: p.spec.ID, Conf: p.conf}, true
+	case *KajiProvider:
+		return Adapter{Kind: protocol.KajiAgentProviderID, Conf: p.conf, Home: p.home}, true
 	case *MuseProvider:
 		return Adapter{Kind: "muse", Conf: p.conf}, true
 	case *ACPProvider:
@@ -67,7 +71,7 @@ func (a Adapter) Provider() (Provider, error) {
 	case a.Kind == "muse":
 		return NewMuseProvider(a.Conf), nil
 	}
-	if p := builtinProvider(a.Kind, a.Conf); p != nil {
+	if p := builtinProvider(a.Kind, a.Conf, a.Home); p != nil {
 		return p, nil
 	}
 	return nil, fmt.Errorf("unknown provider kind %q", a.Kind)

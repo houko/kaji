@@ -90,6 +90,12 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 			app.RefreshProviderCatalog(id, nil)
 		}
 	})
+	missing := func() string {
+		if current().IsKajiAgent() {
+			return locales.ShellAgentNoService(cx)
+		}
+		return locales.ShellAgentMissingPath(cx)
+	}
 	reload := func(install bool) {
 		if disabled() {
 			return
@@ -115,7 +121,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 				if installErr != nil {
 					message.Set(locales.ShellAgentInstallFailed(cx))
 				} else if err != nil || !ready() {
-					message.Set(locales.ShellAgentMissingPath(cx))
+					message.Set(missing())
 				}
 			})
 		}()
@@ -157,7 +163,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 					success.Set(true)
 					message.Set(locales.ShellAgentConnected(cx))
 				case result.Reason == protocol.VerifyUnavailable:
-					message.Set(locales.ShellAgentMissingPath(cx))
+					message.Set(missing())
 				case result.Reason == protocol.VerifyTimeout:
 					message.Set(locales.ShellAgentTimeout(cx))
 				case result.Reason == protocol.VerifyModel:
@@ -227,6 +233,9 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 }
 
 func onboardingLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshotEntry, busy *core.Signal[bool], disabled func() bool, clearResult, refresh func()) core.Node {
+	if p.IsKajiAgent() {
+		return core.Group{}
+	}
 	colors := ui.ColorsOf(cx)
 	login, status := agentLoginCommand(p.Provider)
 	if len(login) == 0 {

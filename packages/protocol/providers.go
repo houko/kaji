@@ -135,3 +135,27 @@ type ACPCatalogEntry struct {
 	Installed bool `json:"installed,omitempty"`
 	Added     bool `json:"added,omitempty"`
 }
+
+// KajiAgentProviderID is the agent built into Kaji, which talks to a model service itself.
+const KajiAgentProviderID = "kaji"
+
+// IsKajiAgent reports whether the provider is the built-in agent or a profile of it, which has a model service to set up instead of a program to install.
+func (p ProviderSnapshotEntry) IsKajiAgent() bool {
+	return p.Provider == KajiAgentProviderID || p.Extends == KajiAgentProviderID
+}
+
+// How providers.kaji names its model service. The key is an environment variable, because the daemon seals those and never sends them back to a client.
+const (
+	KajiAgentAPIKeyEnv     = "KAJI_AGENT_API_KEY"
+	KajiAgentOptionBaseURL = "baseUrl"
+	// KajiAgentOptionAPI is the protocol the service speaks: one of the KajiAgentAPI values, KajiAgentAPIChat when unset.
+	KajiAgentOptionAPI = "api"
+)
+
+const (
+	KajiAgentAPIChat      = "openai-chat"
+	KajiAgentAPIResponses = "openai-responses"
+	KajiAgentAPIAnthropic = "anthropic"
+	// KajiAgentAPIGateway picks the protocol by model name, for a service that offers models of several vendors.
+	KajiAgentAPIGateway = "gateway"
+)

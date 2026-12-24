@@ -31,6 +31,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 	check := core.NewSignal[*protocol.ProviderUpdateCheck](cx, nil)
 
 	entry := func() *protocol.ProviderSnapshotEntry { return app.ProviderByID(providerID.Get()) }
+	isKajiAgent := func() bool { p := entry(); return p != nil && p.IsKajiAgent() }
 	reset := func() {
 		busy.Set("")
 		status.Set("")
@@ -209,6 +210,12 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							},
 						},
 					},
+					core.Show{
+						When: isKajiAgent,
+						Then: func(cx *core.Scope) core.Node {
+							return kajiAgentServiceForm(cx, app, providerID.GetUntracked(), busy, status.Set)
+						},
+					},
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 						Children: []core.Node{
@@ -223,7 +230,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 								},
 							},
 							core.Show{
-								When: inventory,
+								When: func() bool { return inventory() && !isKajiAgent() },
 								Then: func(cx *core.Scope) core.Node {
 									return actionButton("provider-detail-binary-btn", lucide.Settings, func() string { return locales.ProviderCustomBinary(cx) }, func() {
 										id := providerID.GetUntracked()
@@ -244,18 +251,23 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 									status.Set("")
 								})
 							}),
-							actionButton("provider-check-update-btn", lucide.Download, func() string { return locales.ProviderCheckUpdate(cx) }, func() {
-								id := providerID.GetUntracked()
-								busy.Set("check")
-								app.CheckProviderUpdate(id, func(c protocol.ProviderUpdateCheck, err error) {
-									busy.Set("")
-									if err != nil {
-										status.Set(err.Error())
-										return
-									}
-									check.Set(&c)
-								})
-							}),
+							core.Show{
+								When: func() bool { return !isKajiAgent() },
+								Then: func(cx *core.Scope) core.Node {
+									return actionButton("provider-check-update-btn", lucide.Download, func() string { return locales.ProviderCheckUpdate(cx) }, func() {
+										id := providerID.GetUntracked()
+										busy.Set("check")
+										app.CheckProviderUpdate(id, func(c protocol.ProviderUpdateCheck, err error) {
+											busy.Set("")
+											if err != nil {
+												status.Set(err.Error())
+												return
+											}
+											check.Set(&c)
+										})
+									})
+								},
+							},
 							actionButton("provider-diagnostic-btn", lucide.Stethoscope, func() string { return locales.ProviderDiagnostic(cx) }, func() {
 								id := providerID.GetUntracked()
 								busy.Set("diagnostic")

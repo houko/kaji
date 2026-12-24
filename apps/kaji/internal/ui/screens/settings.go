@@ -1192,6 +1192,10 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 									LabelFunc: func() string { return locales.ProviderCustomBinary(cx) },
 									OnPress:   func() { actions.editBinary(p.Provider) },
 								}
+								if p.IsKajiAgent() {
+									configBtn.LabelFunc = func() string { return locales.KajiAgentService(cx) }
+									configBtn.OnPress = func() { detailProv.Set(p.Provider) }
+								}
 								statusSlot := core.View{
 									StyleFunc: func() core.Style {
 										return core.Style{
@@ -1215,10 +1219,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 												return motion.Badge{
 													TestID: "provider-status-" + p.Provider,
 													TextFunc: func() string {
-														if item().Status == protocol.ProviderStatusReady {
-															return locales.SettingsProviderAvailable(cx)
-														}
-														return locales.SettingsProviderUnavailable(cx)
+														return providerStatusBadge(cx, item())
 													},
 													Style: statusBadgeStyle,
 												}
@@ -1353,6 +1354,18 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// providerStatusBadge is what a provider's row says about whether it can run.
+func providerStatusBadge(cx *core.Scope, p protocol.ProviderSnapshotEntry) string {
+	switch {
+	case p.Status == protocol.ProviderStatusReady:
+		return locales.SettingsProviderAvailable(cx)
+	case p.IsKajiAgent():
+		return locales.SettingsProviderNotSetUp(cx)
+	default:
+		return locales.SettingsProviderUnavailable(cx)
+	}
+}
+
 // providerPhoneRow is a provider in a phone's list, whose details and actions open on a press.
 func providerPhoneRow(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, open func()) core.Node {
 	colors := phone.ColorsOf(cx)
@@ -1376,10 +1389,7 @@ func providerPhoneRow(cx *core.Scope, item func() protocol.ProviderSnapshotEntry
 				return status("provider-disabled-"+id, func() string { return locales.ProviderDisabledBadge(cx) })
 			}, Else: func(cx *core.Scope) core.Node {
 				return status("provider-status-"+id, func() string {
-					if item().Status == protocol.ProviderStatusReady {
-						return locales.SettingsProviderAvailable(cx)
-					}
-					return locales.SettingsProviderUnavailable(cx)
+					return providerStatusBadge(cx, item())
 				})
 			}},
 		}},

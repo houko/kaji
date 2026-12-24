@@ -7727,3 +7727,21 @@ phSettingsAddress:
   message: "地址"
 phSettingsRemove:
   message: "移除电脑"
+settingsProviderNotSetUp:
+  message: "未设置"
+kajiAgentService:
+  message: "模型服务"
+kajiAgentServiceApi:
+  message: "接口类型"
+kajiAgentServiceApiByModel:
+  message: "按模型自动选择"
+kajiAgentServiceUrl:
+  message: "服务地址"
+kajiAgentServiceKey:
+  message: "API key"
+kajiAgentServiceKeyKept:
+  message: "留空则沿用已保存的 key"
+kajiAgentServiceKeyAgain:
+  message: "请输入这个服务的 key"
+shellAgentNoService:
+  message: "请先在提供商设置里配置模型服务，然后刷新。"
