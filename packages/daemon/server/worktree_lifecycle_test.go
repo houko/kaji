@@ -373,3 +373,70 @@ func TestWorktreeSetupRerunReblocksChangedRepoCommands(t *testing.T) {
 		t.Fatalf("expected approved changed command to run: %v", err)
 	}
 }
+
+// TestWorkspaceWorktreeStartsFromOriginsBase covers a local main that is behind origin: the workspace starts from what origin has and its changes hold nothing of it, while the local main stays where it was.
+func TestWorkspaceWorktreeStartsFromOriginsBase(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	repo, stale, latest := staleRepo(t)
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, CreateWorktree: true, BranchName: "feat/fresh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := created.Workspace
+	if got := revParse(t, ws.Cwd, "HEAD"); got != latest || ws.BaseBranch != "main" {
+		t.Fatalf("worktree head = %s on base %q, want origin's %s on main (local main is %s)", got, ws.BaseBranch, latest, stale)
+	}
+	if got := revParse(t, repo, "main"); got != stale {
+		t.Fatalf("local main moved from %s to %s", stale, got)
+	}
+	diff, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: ws.Cwd, Mode: protocol.DiffModeBranchBase, BaseRef: ws.BaseBranch})
+	if err != nil || len(diff.Files) != 0 {
+		t.Fatalf("a new worktree has no changes, got %+v err=%v", diff.Files, err)
+	}
+}
+
+// staleRepo is a checkout whose main is one commit behind its origin's, which it has not fetched; it returns both commits.
+func staleRepo(t *testing.T) (repo, stale, latest string) {
+	t.Helper()
+	repo = lifecycleRepo(t, t.TempDir())
+	root := filepath.Dir(repo)
+	origin, other := filepath.Join(root, "origin.git"), filepath.Join(root, "other")
+	lifecycleGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	lifecycleGit(t, repo, "remote", "add", "origin", origin)
+	lifecycleGit(t, repo, "push", "-q", "origin", "main")
+	lifecycleGit(t, root, "clone", "-q", origin, other)
+	if err := os.WriteFile(filepath.Join(other, "merged.txt"), []byte("merged\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lifecycleGit(t, other, "add", ".")
+	lifecycleGit(t, other, "commit", "-q", "-m", "merged by a teammate")
+	lifecycleGit(t, other, "push", "-q", "origin", "main")
+	return repo, revParse(t, repo, "main"), revParse(t, other, "HEAD")
+}
+
+func revParse(t *testing.T, dir, rev string) string {
+	t.Helper()
+	cmd := exec.Command("git", "rev-parse", "--verify", rev)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git rev-parse %s: %v", rev, err)
+	}
+	return strings.TrimSpace(string(out))
+}

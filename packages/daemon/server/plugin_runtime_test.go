@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,5 +136,72 @@ func TestDaemonPluginRuntimeRPCs(t *testing.T) {
 	}
 	if _, err := os.Stat(pluginDir); err != nil {
 		t.Fatalf("removing a directory source must keep the directory: %v", err)
+	}
+}
+
+// TestWorktreeManagerPluginGetsOriginsBase covers a plugin that creates the worktrees itself: it is asked to start from what origin has, while the base branch keeps its name for the user and for the hooks after it.
+func TestWorktreeManagerPluginGetsOriginsBase(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	repo, _, latest := staleRepo(t)
+	pluginDir := t.TempDir()
+	manager := `#!/bin/sh
+field() { printf '%s\n' "$line" | sed "s/.*\"$1\":\"\([^\"]*\)\".*/\1/"; }
+while IFS= read -r line; do
+	case "$line" in
+	*'"type":"initialize"'*) echo '{"type":"ready","worktreeManager":{"hasRemove":false}}' ;;
+	*'"type":"worktree.create"'*)
+		git -C "$(field repoRoot)" worktree add -q -b "$(field branch)" "$(field path)" "$(field baseRef)" >&2 && echo "created by the manager" >&2
+		echo "{\"type\":\"result\",\"requestId\":\"$(field requestId)\",\"output\":{\"path\":\"$(field path)\"}}" ;;
+	esac
+done
+`
+	if err := os.WriteFile(filepath.Join(pluginDir, "manager.sh"), []byte(manager), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "kaji-plugin.yaml"), []byte("id: manager\nname: Manager\nversion: 1.0.0\nserver:\n  command: [\"./manager.sh\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.SetPluginsEnabled(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.InstallPluginSource(ctx, protocol.PluginSourceInstallRequest{Source: pluginDir}); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	waitFor(t, "worktree manager plugin", func() bool {
+		list, err := cl.ListPlugins(ctx)
+		return err == nil && slices.ContainsFunc(list, func(p protocol.PluginManifest) bool {
+			return p.ID == "manager" && p.Status == protocol.PluginStatusRunning
+		})
+	})
+
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, CreateWorktree: true, BranchName: "feat/managed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := revParse(t, created.Workspace.Cwd, "HEAD"); got != latest || created.Workspace.BaseBranch != "main" {
+		t.Fatalf("managed worktree head = %s on base %q, want origin's %s on main", got, created.Workspace.BaseBranch, latest)
+	}
+	logs, err := cl.PluginLogs(ctx, "manager", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(logs, func(l protocol.PluginLogEntry) bool { return l.Text == "created by the manager" }) {
+		t.Fatalf("the plugin did not create the worktree: %+v", logs)
 	}
 }
