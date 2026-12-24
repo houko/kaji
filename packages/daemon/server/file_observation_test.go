@@ -158,6 +158,35 @@ func TestWorkspaceWatcherObservesNestedEdits(t *testing.T) {
 	w.mu.Unlock()
 }
 
+// A change is reported ahead of the status that announces it, so a listing asked for on that news is read fresh.
+func TestWorkspaceWatcherReportsDirtyRootBeforeStatus(t *testing.T) {
+	repo := initRepo(t)
+	dirty := make(chan string, 64)
+	statuses := make(chan int, 64)
+	w, err := newWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) { statuses <- len(dirty) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.SetOnDirty(func(root string) { dirty <- root })
+	w.Watch(repo)
+	waitForCanary(t, w, repo)
+	if err := os.WriteFile(filepath.Join(repo, "src", "deep", "a.go"), []byte("package deep\n\nvar X = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case n := <-statuses:
+		if n == 0 {
+			t.Fatal("the status came before the root was reported dirty")
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("the edit never refreshed the status")
+	}
+	if root := <-dirty; root != repo {
+		t.Fatalf("dirty root = %q, want %q", root, repo)
+	}
+}
+
 func TestWorkspaceWatcherResolvesLinkedWorktreeGitDir(t *testing.T) {
 	repo := initRepo(t)
 	wt := filepath.Join(t.TempDir(), "linked")

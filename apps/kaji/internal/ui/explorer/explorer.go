@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -87,15 +88,17 @@ func (v View) Render(cx *core.Scope) core.Node {
 			})
 		}()
 	}
-	setExpanded := func(rel string, open bool) {
-		expanded.Update(func(prev map[string]bool) map[string]bool {
+	setExpanded := func(open bool, dirs ...string) {
+		for _, rel := range dirs {
+			expanded.Update(func(prev map[string]bool) map[string]bool {
+				if open {
+					return withKey(prev, rel)
+				}
+				return withoutKey(prev, rel)
+			})
 			if open {
-				return withKey(prev, rel)
+				loadDir(rel)
 			}
-			return withoutKey(prev, rel)
-		})
-		if open {
-			loadDir(rel)
 		}
 	}
 	// refreshTree reloads the root and every expanded folder.
@@ -144,7 +147,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		walk = func(dir string, depth int) {
 			for _, e := range all[dir] {
 				out = append(out, treeRow{Entry: e, Depth: depth})
-				if e.IsDir && open[e.Path] {
+				if rowOpen(e, open) {
 					walk(e.Path, depth+1)
 				}
 			}
@@ -208,22 +211,25 @@ func (v View) Render(cx *core.Scope) core.Node {
 			target = strings.TrimSuffix(target, "/")
 			parts := strings.Split(target, "/")
 			for i := 1; i < len(parts); i++ {
-				setExpanded(strings.Join(parts[:i], "/"), true)
+				setExpanded(true, strings.Join(parts[:i], "/"))
 			}
 			if expandSelf {
-				setExpanded(target, true)
+				setExpanded(true, target)
 			}
 			revealTarget.Set(target)
 		})
 	})
 
-	startCreate := func(kind, parent string) {
+	// startCreate asks for the name of a new entry in the last of the folders of the row it was picked on, or in the root without one.
+	startCreate := func(kind string, dirs ...string) {
+		parent := ""
+		if len(dirs) > 0 {
+			parent = dirs[len(dirs)-1]
+		}
 		creatingKind.Set(kind)
 		creatingParent.Set(parent)
 		newEntryName.Set("")
-		if parent != "" {
-			setExpanded(parent, true)
-		}
+		setExpanded(true, dirs...)
 	}
 
 	createEntry := func() {
@@ -272,6 +278,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 			app.Scope.Post(func() {
 				loadDir(parentDir(e.Path))
+				// The copy splits a row that merges folders, and shows inside the ones above it.
+				dirs := rowDirs(e)
+				setExpanded(true, dirs[:len(dirs)-1]...)
 				revealTarget.Set(rel)
 				app.NotifyInfo(locales.ExplorerDuplicated(cx, rel))
 			})
@@ -335,7 +344,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 	openEntry := func(e protocol.FileEntry) {
 		if e.IsDir {
-			setExpanded(e.Path, !expanded.GetUntracked()[e.Path])
+			setExpanded(!rowOpen(e, expanded.GetUntracked()), rowDirs(e)...)
 			return
 		}
 		app.OpenFile(e.Path)
@@ -510,7 +519,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 															creatingKind.Set("")
 															return
 														}
-														startCreate("file", "")
+														startCreate("file")
 													},
 												},
 												motion.IconButton{
@@ -523,7 +532,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 															creatingKind.Set("")
 															return
 														}
-														startCreate("directory", "")
+														startCreate("directory")
 													},
 												},
 											},
@@ -611,12 +620,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 										core.Show{
 											When: func() bool { return strings.TrimSpace(filterQuery.Get()) == "" },
 											Then: func(cx *core.Scope) core.Node {
-												return core.Each(rows.Get, func(r treeRow) string { return r.Entry.Path },
+												return core.Each(rows.Get, treeRow.key,
 													func(cx *core.Scope, item func() treeRow, _ func() int) core.Node {
 														return explorerRow(cx, rowDeps{
 															app:          app,
 															row:          item,
-															expanded:     func(p string) bool { return expanded.Get()[p] },
+															open:         func(e protocol.FileEntry) bool { return rowOpen(e, expanded.Get()) },
 															openMenuPath: openMenuPath,
 															revealTarget: revealTarget,
 															scrollRef:    scrollRef,
@@ -896,10 +905,33 @@ type treeRow struct {
 	Depth int
 }
 
+// rowKey is what a row is built with. The name and the depth of a path change when folders above it merge into one row or split.
+type rowKey struct {
+	path, name string
+	depth      int
+}
+
+func (r treeRow) key() rowKey { return rowKey{r.Entry.Path, r.Entry.Name, r.Depth} }
+
+// rowDirs lists the folders a row stands for, outermost first. The daemon merges a folder whose only entry is another folder into one row, named "a/b", and all of them expand and collapse together so the tree keeps its shape when one gets a second entry.
+func rowDirs(e protocol.FileEntry) []string {
+	dirs := []string{e.Path}
+	for range strings.Count(e.Name, "/") {
+		dirs = append(dirs, parentDir(dirs[len(dirs)-1]))
+	}
+	slices.Reverse(dirs)
+	return dirs
+}
+
+// rowOpen reports whether a row shows what is inside it: a folder with every folder merged into its row expanded.
+func rowOpen(e protocol.FileEntry, expanded map[string]bool) bool {
+	return e.IsDir && !slices.ContainsFunc(rowDirs(e), func(dir string) bool { return !expanded[dir] })
+}
+
 type rowDeps struct {
 	app          *state.AppState
 	row          func() treeRow
-	expanded     func(path string) bool
+	open         func(protocol.FileEntry) bool
 	openMenuPath *core.Signal[string]
 	revealTarget *core.Signal[string]
 	scrollRef    *core.Ref
@@ -907,7 +939,7 @@ type rowDeps struct {
 	gitColor     func(string) core.Color
 	onOpen       func(protocol.FileEntry)
 	onAttach     func(protocol.FileEntry)
-	onCreate     func(kind, parent string)
+	onCreate     func(kind string, dirs ...string)
 	onDuplicate  func(protocol.FileEntry)
 	onRename     func(protocol.FileEntry)
 	onDelete     func(string)
@@ -919,11 +951,13 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	app := d.app
 	e := d.row().Entry
 	depth := d.row().Depth
+	// The mark changes while the row stays, so it is read from the row's current entry.
+	gitState := func() string { return d.row().Entry.GitState }
 	rowRef := &core.Ref{}
 
 	// Scroll a revealed row into view once it is laid out.
 	cx.Effect(func() {
-		if d.revealTarget.Get() != e.Path {
+		if target := d.revealTarget.Get(); target == "" || !slices.Contains(rowDirs(e), target) {
 			return
 		}
 		cx.Untrack(func() {
@@ -934,7 +968,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 				if content, ok := d.contentRef.Bounds(); ok {
 					d.scrollRef.ScrollTo(core.Point{Y: max(page.Origin.Y-content.Origin.Y-48, 0)}, true)
 				}
-				if d.revealTarget.GetUntracked() == e.Path {
+				if slices.Contains(rowDirs(e), d.revealTarget.GetUntracked()) {
 					d.revealTarget.Set("")
 				}
 			})
@@ -945,7 +979,12 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	if e.IsDir {
 		icon = lucide.Folder
 	}
-	isOpen := func() bool { return e.IsDir && d.expanded(e.Path) }
+	// A long row of merged folders keeps the end in sight, the folder it opens.
+	ellipsize := core.EllipsizeTail
+	if strings.Contains(e.Name, "/") {
+		ellipsize = core.EllipsizeHead
+	}
+	isOpen := func() bool { return d.open(e) }
 	return core.View{
 		Ref:   rowRef,
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
@@ -988,16 +1027,16 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 								},
 							},
 							theme.Icon(icon, 14, theme.Inherited),
-							core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), Margin: core.Edges{Left: 3}}},
+							core.Text{Content: e.Name, MaxLines: 1, EllipsizeMode: ellipsize, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), Margin: core.Edges{Left: 3}}},
 						},
 					},
 					core.Show{
-						When: func() bool { return e.GitState != "" },
+						When: func() bool { return gitState() != "" },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Text{
-								Content:   e.GitState,
-								Style:     core.Style{FontSize: 11, FontFamily: ui.Mono, FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink},
-								StyleFunc: func() core.Style { return core.Style{Color: d.gitColor(e.GitState)} },
+								ContentFunc: gitState,
+								Style:       core.Style{FontSize: 11, FontFamily: ui.Mono, FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink},
+								StyleFunc:   func() core.Style { return core.Style{Color: d.gitColor(gitState())} },
 							}
 						},
 					},
@@ -1031,7 +1070,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 									Icon:     lucide.FilePlus,
 									OnSelect: func() {
 										d.openMenuPath.Set("")
-										d.onCreate("file", e.Path)
+										d.onCreate("file", rowDirs(e)...)
 									},
 								},
 								motion.MenuItem{
@@ -1040,7 +1079,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 									Icon:     lucide.FolderPlus,
 									OnSelect: func() {
 										d.openMenuPath.Set("")
-										d.onCreate("directory", e.Path)
+										d.onCreate("directory", rowDirs(e)...)
 									},
 								},
 								ui.MenuSeparator{},
