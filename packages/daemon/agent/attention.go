@@ -45,7 +45,7 @@ func (m *Manager) broadcastAttention(sig AttentionSignal) {
 	}
 }
 
-// settleAttention updates the attention of an agent whose turn just ended and returns the signal to broadcast ("" for none). The caller holds la.mu and has already set the final status. A pending permission or question ends with the turn; an error raises error attention unless one is already unread; a finish raises finished attention, keeping the timestamp of a finish that is still unread. A turn that hands off to a queued message raises nothing, as the next turn starts at once. The finish of a silent scheduled run (LabelScheduleSilent) stays read unless the run already asked for the user through schedule_notify.
+// settleAttention updates the attention of an agent whose turn just ended and returns the signal to broadcast ("" for none). The caller holds la.mu and has already set the final status. A pending permission or question ends with the turn; an error raises error attention unless one is already unread; a finish raises finished attention, keeping the timestamp of a finish that is still unread. A turn that hands off to a queued message or ends to wait for other work (continues) raises nothing, as another turn follows. The finish of a silent scheduled run (LabelScheduleSilent) stays read unless the run already asked for the user through schedule_notify.
 func settleAttention(snap *protocol.AgentSnapshot, failed, continues bool, now time.Time) string {
 	if protocol.AttentionKind(snap.AttentionReason) == protocol.AttentionPermission {
 		snap.AttentionRequired = false
@@ -164,6 +164,7 @@ func (m *Manager) EndSilentRun(agentID, runID string, archive bool) (bool, error
 	archived := archive && quiet
 	if archived {
 		la.snap.Archived = true
+		la.snap.WaitingOn = nil
 	}
 	saved, err := m.store.SaveAgent(la.snap)
 	if err != nil {

@@ -153,6 +153,36 @@ func TestProviderSubagentUpsertIsStickyAndTimelineReplacesByID(t *testing.T) {
 	}
 }
 
+func TestSubagentChangesLeaveEarlierSnapshotsAlone(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	ag, _ := mgr.Create(protocol.CreateAgentRequest{WorkspaceID: "ws", Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+	set := func(id string, status protocol.ProviderSubagentStatus) {
+		mgr.applyProviderSubagent(ag.ID, "claude", providers.SubagentEvent{Type: providers.SubagentUpsert, ID: id, Status: status})
+	}
+	set("s1", protocol.ProviderSubagentRunning)
+	set("s2", protocol.ProviderSubagentRunning)
+	running, _ := mgr.Get(ag.ID)
+	set("s1", protocol.ProviderSubagentCompleted)
+	if got := running.ProviderSubagents[0].Status; got != protocol.ProviderSubagentRunning {
+		t.Fatalf("an earlier snapshot changed to %q", got)
+	}
+
+	finished, _ := mgr.Get(ag.ID)
+	// The running one refuses the request, which must not hide the finished one either.
+	if _, err := mgr.DismissProviderSubagents(protocol.ProviderSubagentDismissRequest{ParentAgentID: ag.ID, SubagentIDs: []string{"s1", "s2"}}); err == nil {
+		t.Fatal("a running subagent must not be dismissable")
+	}
+	if now, _ := mgr.Get(ag.ID); now.ProviderSubagents[0].Dismissed {
+		t.Fatal("a refused request dismissed a subagent")
+	}
+	if _, err := mgr.DismissProviderSubagents(protocol.ProviderSubagentDismissRequest{ParentAgentID: ag.ID, SubagentIDs: []string{"s1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if finished.ProviderSubagents[0].Dismissed {
+		t.Fatal("dismissing changed an earlier snapshot")
+	}
+}
+
 func TestDismissRejectsRunningSubagent(t *testing.T) {
 	mgr, _ := newTestManager(t)
 	ag, _ := mgr.Create(protocol.CreateAgentRequest{WorkspaceID: "ws", Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})

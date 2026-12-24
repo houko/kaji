@@ -57,7 +57,7 @@ func TestStoppingAnAgentDoesNotWakeTheOneThatStoppedIt(t *testing.T) {
 
 func TestStoppingAnAgentBetweenTurnsKeepsFollowingIt(t *testing.T) {
 	mgr, sp, _ := newOrchestrationManager(t)
-	mgr.SetLockWaits(func(string) bool { return true })
+	mgr.SetLockWaits(func(string) (string, bool) { return "build", true })
 	lead := createChild(t, mgr, "", "Lead")
 	child := startWorker(t, mgr, sp, lead.ID, "Alpha")
 	sp.release(child)
