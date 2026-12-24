@@ -1718,7 +1718,7 @@ func (s *AppState) SendPrompt(text string) { s.sendComposerPrompt(text, sendFore
 // sendComposerPrompt sends the composer's text and attachments as how says, after the client slash commands.
 func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && len(s.PendingAttachments.GetUntracked()) == 0 {
 		return
 	}
 

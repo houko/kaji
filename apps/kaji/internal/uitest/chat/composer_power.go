@@ -4,6 +4,7 @@ package chat
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ComposerPowerTools covers the composer power tools: the prompt stash and its restore confirmation, starting an agent in the background, quoting a selected response, referencing another agent, the send options menu and large pastes.
@@ -118,6 +120,45 @@ func ComposerPowerTools(t *testing.T) {
 		t.Fatalf("a large paste reached the draft (%d bytes)", len(got))
 	}
 	app.WaitFor("text:/^pasted-[0-9a-f]+\\.txt$/", 5*time.Second)
+}
+
+// AttachmentsSentAlone covers a prompt that is only a file: Send takes it from an existing agent's composer and from a new agent's, which is named after the file.
+func AttachmentsSentAlone(t *testing.T) {
+	app, d := fixture.StartTestApp(t, 1280, 820)
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	paste := func(name string) {
+		t.Helper()
+		app.Paste("id:agent-composer-input", core.PasteEvent{Files: []core.PastedFile{{Name: name, MIME: "text/plain", Data: []byte("exit status 1\n")}}})
+		app.WaitFor("id:agent-composer >> text:"+name, 5*time.Second)
+		app.Focus("id:agent-composer-input")
+		app.Key("enter")
+		app.WaitFor("id:user-message >> text:"+name, 8*time.Second)
+		app.WaitForGone("id:agent-composer >> text:"+name, 3*time.Second)
+	}
+
+	paste("build-log.txt")
+	app.Settle()
+	app.Screenshot("attachments-alone/01-sent")
+
+	fixture.NewAgentDraft(app)
+	paste("crash-report.txt")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	agents, err := fixture.DialTestDaemon(t, d).ListAgents(ctx, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(agents, func(a protocol.AgentSnapshot) bool { return a.Title == "crash-report.txt" })
+	if i < 0 {
+		t.Fatalf("no agent is named after its file: %+v", agents)
+	}
+	app.WaitFor("id:agent-tab-"+agents[i].ID, 5*time.Second)
+	app.Settle()
+	app.Screenshot("attachments-alone/02-new-agent")
 }
 
 // ComposerPromptLinks covers prompt links, Paste as text and copying a prompt link from a sent message. It runs headless: nsgotest delivers links and its own clipboard only there on desktop.

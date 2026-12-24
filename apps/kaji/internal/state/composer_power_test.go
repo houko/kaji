@@ -37,7 +37,12 @@ func (m mapBackend) Write(c core.StorageChange) {
 // newComposerTestState builds the parts of AppState the composer uses, over storage kept in backend.
 func newComposerTestState(backend mapBackend) *AppState {
 	// Posted work (toast timers, the draft store's delayed write) is not run: the tests read state right after each call.
-	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(backend), Post: func(func()) {}})
+	return newComposerTestStateOn(backend, func(func()) {})
+}
+
+// newComposerTestStateOn is newComposerTestState with post taking the posted work.
+func newComposerTestStateOn(backend mapBackend, post func(func())) *AppState {
+	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(backend), Post: post})
 	s := &AppState{
 		Scope:               cx,
 		Toasts:              ui.NewToaster(cx),

@@ -587,10 +587,13 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 			"text": acpSystemInstructions(req.SystemPrompt),
 		})
 	}
-	blocks = append(blocks, map[string]any{
-		"type": "text",
-		"text": req.Prompt,
-	})
+	// Models refuse an empty text block, so attachments sent alone go without one.
+	if req.Prompt != "" || len(req.Attachments) == 0 {
+		blocks = append(blocks, map[string]any{
+			"type": "text",
+			"text": req.Prompt,
+		})
+	}
 	for _, a := range req.Attachments {
 		if a.Type == protocol.AttachmentPRContext {
 			// PR comments, threads and checks carry their text inline; their Path is a dedupe key, not a file to link.
@@ -691,7 +694,7 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 }
 
 func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
-	args = append(append([]string(nil), args...), req.Prompt)
+	args = append(append([]string(nil), args...), appendAttachmentsToPrompt(req.Prompt, req.Attachments))
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd
