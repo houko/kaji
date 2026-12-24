@@ -325,12 +325,48 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 			}
 			return text
 		})
+	case protocol.TimelineToolCall:
+		return t.event(cx, row)
 	case protocol.TimelinePromptCanceled:
 		return phoneNote(cx, lucide.MessageSquareX, colors.Faint, func() string { return promptCanceledText(cx, item()) })
 	case protocol.TimelinePlugin, protocol.TimelineVisual, protocol.TimelineRestack:
 		return timelineRowNode(cx, app, t.agentID, row, t.conv, t.promptRefs)
 	}
 	return phoneNote(cx, lucide.Info, colors.Faint, func() string { return item().Text })
+}
+
+// event is something the daemon told the agent about, as another agent finishing. Pressing it opens the agent it came from.
+func (t *phoneThread) event(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
+	app, colors := t.app, t.colors
+	icon, tint := phone.Icon(lucide.Info), colors.Faint
+	if e, ok := chatview.EventOf(core.Untracked(cx, row)); ok {
+		icon = eventIcon(e.Name)
+		if e.Name == "agent_errored" {
+			tint = colors.Danger
+		}
+	}
+	said := func() string {
+		e, _ := chatview.EventOf(row())
+		return eventText(cx, app, row(), e)
+	}
+	note := phoneNote(cx, icon, tint, func() string {
+		text := said()
+		if text == "" {
+			if d := row().Item.Detail; d != nil && d.Description != "" {
+				return d.Description
+			}
+			return row().Item.ToolName
+		}
+		if e, _ := chatview.EventOf(row()); e.Preview != "" {
+			text += "\n" + e.Preview
+		}
+		return text
+	})
+	return core.Show{When: func() bool { return app.EventSource(row()) != nil }, Then: func(cx *core.Scope) core.Node {
+		return base.Button{TestID: "thread-event", LabelFunc: func() string { return nonEmpty(said(), row().Item.ToolName) + ". " + locales.ShellOpen(cx) },
+			OnPress: func(core.PressEvent) { app.OpenEventSource(core.Untracked(cx, t.agentID), core.Untracked(cx, row)) },
+			Style:   core.Style{MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter}, StyleFunc: phone.Pressed(cx), Children: []core.Node{note}}
+	}, Else: func(*core.Scope) core.Node { return note }}
 }
 
 // phoneNote is a line of the transcript that nobody said: what happened to the turn.
@@ -409,7 +445,7 @@ func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.AgentAttac
 	colors := phone.ColorsOf(cx)
 	if att.Type == "image" {
 		return base.Button{TestID: "thread-image", LabelFunc: func() string { return att.Name }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phone.Pressed(cx),
-			Children: []core.Node{hostImage(cx, app, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
+			Children: []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
 	}
 	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
 	switch {

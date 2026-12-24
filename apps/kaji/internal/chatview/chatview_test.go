@@ -231,3 +231,62 @@ func TestProjectPreservesPinnedLogOnCompletion(t *testing.T) {
 		}
 	}
 }
+
+// replyMarks says, by the sequence of each reply, which ends of its turn it is.
+func replyMarks(entries []Entry) map[int64]string {
+	out := map[int64]string{}
+	for _, e := range entries {
+		if !isReply(e) {
+			continue
+		}
+		mark := ""
+		if e.FirstReply {
+			mark += "first"
+		}
+		if e.LastReply {
+			mark += "last"
+		}
+		out[e.Row.Sequence] = mark
+	}
+	return out
+}
+
+func TestProjectMarksTheEndsOfATurnsReplies(t *testing.T) {
+	rows := []protocol.TimelineRow{
+		user(1, "go"), reply(2, "looking"), tool(3, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted), reply(4, "still"), reply(5, "done"),
+		tool(6, "agent_finished", protocol.ToolDetailSubAgent, "", protocol.ToolCallCompleted), reply(7, "thanks"),
+	}
+	want := map[int64]string{2: "first", 4: "", 5: "last", 7: "firstlast"}
+	for _, display := range []Display{DisplayFull, DisplayCollapseToolCalls} {
+		if got := replyMarks(Project(rows, display, false, nil)); !reflect.DeepEqual(got, want) {
+			t.Errorf("display %v: %v, want %v", display, got, want)
+		}
+	}
+	// A folded turn shows its last reply only, which then carries both.
+	want = map[int64]string{5: "firstlast", 7: "firstlast"}
+	if got := replyMarks(Project(rows, DisplayCollapseTurns, false, nil)); !reflect.DeepEqual(got, want) {
+		t.Errorf("folded: %v, want %v", got, want)
+	}
+}
+
+func TestEventOf(t *testing.T) {
+	row := func(name, text string) protocol.TimelineRow {
+		return protocol.TimelineRow{Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "kaji-agent-message:1", ToolName: name, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailSubAgent, SubAgentID: "a1", Description: "Check links", Output: text}}}
+	}
+	for _, c := range []struct{ name, text, preview string }{
+		{"agent_finished", "Agent a1 (Check links) finished.\n\n<agent-response>\nAll good\n</agent-response>", ""},
+		{"agent_errored", "Agent a1 (Check links) errored.\n\nError: no network", "no network"},
+		{"agent_errored", "Agent a1 (Check links) was canceled.\n\n<agent-response>\nHalf way\n</agent-response>", "Half way"},
+		{"agent_errored", "Agent a1 (Check links) errored.", ""},
+		{"agent_question", "Agent a1 (Check links) asks you:\n\nWhich branch?\n\nIt has ended its turn", "Which branch?"},
+		{"agent_message", "Agent smith is here", "Agent smith is here"},
+	} {
+		e, ok := EventOf(row(c.name, c.text))
+		if !ok || e.Source != "Check links" || e.Preview != c.preview {
+			t.Errorf("%s %q: %+v, %v, want the preview %q", c.name, c.text, e, ok, c.preview)
+		}
+	}
+	if _, ok := EventOf(tool(1, "agent_message", protocol.ToolDetailSubAgent, "", protocol.ToolCallCompleted)); ok {
+		t.Error("a tool call of the agent's own is an event")
+	}
+}
