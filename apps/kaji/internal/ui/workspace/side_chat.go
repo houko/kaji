@@ -211,22 +211,6 @@ func sideChatRow(cx *core.Scope, item func() protocol.TimelineRow) core.Node {
 	}
 }
 
-// sideChatSheet shows the side pane as a sheet on compact windows, which have no split pane.
-func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
-	open := func() bool {
-		return app.SplitPane.Get() == state.PaneSideChat && app.SideChatID.Get() != ""
-	}
-	return motion.Sheet{
-		TestID:       "compact-side-chat-sheet",
-		Open:         open,
-		CloseOnSwipe: true,
-		Label:        locales.SideChatTitle(cx),
-		OnClose:      app.CloseSideChat,
-		Style:        core.Style{Height: core.Pct(80), Padding: core.All(core.Zero)},
-		Children:     []core.Node{core.Func(func(cx *core.Scope) core.Node { return sideChatPane(cx, app) })},
-	}
-}
-
 // sideChatsPanel lists the selected agent's side chats in the composer track, each opening in the side pane.
 func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []protocol.AgentSnapshot) core.Node {
 	colors := ui.ColorsOf(cx)
