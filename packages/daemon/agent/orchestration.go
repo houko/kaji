@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +38,9 @@ const (
 
 // FollowLimit is how long a child with pending work is followed before its last reply is reported.
 const FollowLimit = 24 * time.Hour
+
+// ownTurnGrace is how long an agent has to start a turn of its own after its last background subagent ended. Without one its followers are told that it finished.
+const ownTurnGrace = 2 * time.Minute
 
 const finishNotificationMessageLimit = 4000
 
@@ -70,6 +74,8 @@ type orchestration struct {
 	subs        map[string]store.FinishSubscription
 	timers      map[string]*time.Timer
 	followLimit time.Duration
+	// ownTurnGrace is the constant of that name, shorter in tests.
+	ownTurnGrace time.Duration
 	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
 	questions      map[string]store.ParentQuestion
 	questionTimers map[string]*time.Timer
@@ -88,6 +94,8 @@ func newOrchestration() *orchestration {
 		subs:        make(map[string]store.FinishSubscription),
 		timers:      make(map[string]*time.Timer),
 		followLimit: FollowLimit,
+
+		ownTurnGrace: ownTurnGrace,
 
 		questions:      make(map[string]store.ParentQuestion),
 		questionTimers: make(map[string]*time.Timer),
@@ -139,6 +147,8 @@ func (m *Manager) loadOrchestration() error {
 		m.orch.mu.Unlock()
 		if sub.FollowingSince != nil {
 			m.armFollowLimit(sub)
+			// What the child went on with may have ended with the previous daemon.
+			time.AfterFunc(m.orch.ownTurnGrace, func() { m.reportSettled(sub.ChildAgentID) })
 		}
 		if sub.GroupID != "" {
 			groups[sub.GroupID] = true
@@ -638,16 +648,68 @@ func (m *Manager) stopFollowTimerLocked(id string) {
 	}
 }
 
+// UnsubscribeFinish ends what callerID still hears about childID. Whoever else follows the child is not affected, and a child that already ended stays in the message of its group.
+func (m *Manager) UnsubscribeFinish(callerID, childID string) {
+	for _, sub := range m.FinishSubscriptions(callerID) {
+		if sub.ChildAgentID == childID && !sub.Done {
+			m.dropSubscription(sub.ID)
+		}
+	}
+}
+
+// AbortFor is Abort on behalf of callerID, which needs no message about the end it causes. Stopping an agent between two turns does not end its work, so the caller keeps following that one.
+func (m *Manager) AbortFor(callerID, agentID string) error {
+	if snap, ok := m.Get(agentID); ok && callerID != "" && snap.ActiveTurnID != "" {
+		m.UnsubscribeFinish(callerID, agentID)
+	}
+	return m.Abort(agentID)
+}
+
+// WaitForAgent is WaitForFinish on behalf of callerID, which is not told again about the end it waited for, even if the message about it is already queued. A caller that stopped waiting before the end, or whose turn is over, never saw the result and still gets the message.
+func (m *Manager) WaitForAgent(ctx context.Context, callerID, agentID string) (protocol.WaitForFinishResponse, error) {
+	before, _ := m.Get(callerID)
+	res, turnID, err := m.waitForFinish(ctx, agentID)
+	if err != nil || turnID == "" || ctx.Err() != nil {
+		return res, err
+	}
+	if now, _ := m.Get(callerID); now.ActiveTurnID == "" || now.ActiveTurnID != before.ActiveTurnID {
+		return res, nil
+	}
+	m.markTurnReported(agentID, callerID, turnID)
+	m.withdrawTurnNotice(callerID, agentID, turnID)
+	return res, nil
+}
+
+// withdrawTurnNotice takes the message about the end of childID's turn turnID off the caller's queue, if it still waits there unchanged.
+func (m *Manager) withdrawTurnNotice(callerID, childID, turnID string) {
+	_, _ = m.editQueue(callerID, func(snap protocol.AgentSnapshot) ([]protocol.QueuedMessage, error) {
+		next := slices.DeleteFunc(slices.Clone(snap.QueuedMessages), func(q protocol.QueuedMessage) bool {
+			return q.Source != nil && q.Source.Kind == protocol.AgentMessageKindNotification && q.Source.AgentID == childID && q.Source.TurnID == turnID
+		})
+		if len(next) == len(snap.QueuedMessages) {
+			return nil, errNoNotice
+		}
+		return next, nil
+	})
+}
+
+// errNoNotice leaves a queue without the notice to withdraw as it is.
+var errNoNotice = errors.New("no such notice is queued")
+
 // markReported notes that child messaged caller during its running turn, so that turn's end needs no separate notice.
 func (m *Manager) markReported(child protocol.AgentSnapshot, callerID string) {
-	if child.ActiveTurnID == "" {
-		return
+	if child.ActiveTurnID != "" {
+		m.markTurnReported(child.ID, callerID, child.ActiveTurnID)
 	}
+}
+
+// markTurnReported notes that callerID knows how childID's turn turnID ended or will hear it from the child.
+func (m *Manager) markTurnReported(childID, callerID, turnID string) {
 	m.orch.mu.Lock()
 	var changed []store.FinishSubscription
 	for id, sub := range m.orch.subs {
-		if sub.ChildAgentID == child.ID && sub.CallerAgentID == callerID {
-			sub.ReportedTurnID = child.ActiveTurnID
+		if sub.ChildAgentID == childID && sub.CallerAgentID == callerID {
+			sub.ReportedTurnID = turnID
 			m.orch.subs[id] = sub
 			changed = append(changed, sub)
 		}
@@ -658,8 +720,17 @@ func (m *Manager) markReported(child protocol.AgentSnapshot, callerID string) {
 	}
 }
 
+// turnReported reports whether the subscription's caller already knows how the child's turn ended.
+func (m *Manager) turnReported(subID, turnID string) bool {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	return turnID != "" && m.orch.subs[subID].ReportedTurnID == turnID
+}
+
 type finishNotice struct {
-	reason      string
+	reason string
+	// turnID is the child's turn whose end the notice reports; empty when it reports something else.
+	turnID      string
 	event       string
 	pendingWork bool
 	followLimit bool
@@ -689,14 +760,60 @@ func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID strin
 			m.endSubscription(sub, child, finishNotice{reason: reason, event: protocol.AgentNotificationFinished, held: held}, turnID)
 		case pendingWork:
 			m.startFollowing(sub)
-			if sub.ReportedTurnID != turnID && sub.GroupID == "" {
-				m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, pendingWork: true})
+			if sub.GroupID == "" {
+				m.deliverTurnNotice(sub, child, finishNotice{reason: "finished", turnID: turnID, event: protocol.AgentNotificationFinished, pendingWork: true})
 			}
-		case m.waitsForLock(child.ID) || m.inLaterTurn(child.ID, turnID):
-			// The child ended its turn to wait for a lock, which starts its next one or already did; keep watching silently.
+		case m.waitsForLock(child.ID) || m.hasBackgroundSubagents(child.ID) || m.inLaterTurn(child.ID, turnID):
+			// The child ended its turn to wait for a lock or for its own background subagents, which start its next one or already did; keep watching silently.
 			m.startFollowing(sub)
 		default:
 			m.endSubscription(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished}, turnID)
+		}
+	}
+}
+
+// runsSubagents reports whether subagents of the provider's own still work after the turn that started them. The caller holds the agent's lock.
+func runsSubagents(snap protocol.AgentSnapshot) bool {
+	return slices.ContainsFunc(snap.ProviderSubagents, func(s protocol.ProviderSubagent) bool {
+		return s.Background && !s.Status.Finished()
+	})
+}
+
+func (m *Manager) hasBackgroundSubagents(agentID string) bool {
+	la, ok := m.lookup(agentID)
+	if !ok {
+		return false
+	}
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	return runsSubagents(la.snap)
+}
+
+// awaitOwnTurnLocked runs when an agent's last background subagent ended. The provider usually starts a turn about that, whose end reports the agent; followers of an agent that stays idle are told after ownTurnGrace. The caller holds la.mu.
+func (m *Manager) awaitOwnTurnLocked(la *liveAgent) {
+	if la.subagentsDone != nil {
+		la.subagentsDone.Stop()
+	}
+	agentID := la.snap.ID
+	la.subagentsDone = time.AfterFunc(m.orch.ownTurnGrace, func() { m.reportSettled(agentID) })
+}
+
+// reportSettled tells the callers that follow an agent after a finished turn that it is done, unless something still keeps it going.
+func (m *Manager) reportSettled(agentID string) {
+	la, ok := m.lookup(agentID)
+	if !ok {
+		return
+	}
+	la.mu.Lock()
+	child := la.snap
+	goesOn := child.ActiveTurnID != "" || child.Status == protocol.AgentStatusInitializing || la.handover != nil || len(child.QueuedMessages) > 0 || runsSubagents(child)
+	la.mu.Unlock()
+	if goesOn || m.waitsForLock(agentID) {
+		return
+	}
+	for _, sub := range m.subsForChild(agentID) {
+		if sub.FollowingSince != nil {
+			m.endSubscription(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished}, "")
 		}
 	}
 }
@@ -788,6 +905,17 @@ func (m *Manager) followLimitReached(subID string) {
 	m.endSubscription(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, followLimit: true}, "")
 }
 
+// deliverTurnNotice is deliverNotice for the end of a turn, which a caller that already knows of it is not told. The caller may learn of it from a wait that returns meanwhile: it marks the turn before it looks for the notice, so one of the two sides always takes the notice back.
+func (m *Manager) deliverTurnNotice(sub store.FinishSubscription, child protocol.AgentSnapshot, n finishNotice) {
+	if m.turnReported(sub.ID, n.turnID) {
+		return
+	}
+	m.deliverNotice(sub, child, n)
+	if m.turnReported(sub.ID, n.turnID) {
+		m.withdrawTurnNotice(sub.CallerAgentID, child.ID, n.turnID)
+	}
+}
+
 // deliverNotice queues a marked notification on the caller. A caller that is gone, closed or archived silently ends the subscription.
 func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.AgentSnapshot, n finishNotice) {
 	caller, ok := m.Get(sub.CallerAgentID)
@@ -801,6 +929,7 @@ func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.Age
 		AgentID: child.ID,
 		Title:   child.Title,
 		Event:   n.event,
+		TurnID:  n.turnID,
 	}
 	_, _ = m.sendMessage(protocol.SendAgentMessageRequest{AgentID: caller.ID, Text: body}, src)
 }

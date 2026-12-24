@@ -21,9 +21,10 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `update_queued_message` `{ agentId, messageId, text }`, `remove_queued_message` `{ agentId, messageId }`, `move_queued_message` `{ agentId, messageId, position }`, `merge_queued_messages` `{ agentId, messageIds }` and `send_queued_now` `{ agentId, messageId }` fix a queue you own: your children's whole queue, or the messages you sent elsewhere.
 - `ask_parent` `{ question }` (only for agents created by another agent) asks your parent and ends your turn; `reply` `{ questionId, answer }` answers a child's question and resumes it.
 - `acquire_lock` `{ resource?, cwd?, reason?, noWait? }`, `release_lock` `{ resource?, cwd? }` and `list_locks` let agents take turns on the repository or a named resource. See Locks.
-- `wait_for_agent` `{ agent_id, timeout_ms? }` blocks until the current turn finishes and returns the last message. The default timeout is 30 seconds; pass a larger `timeout_ms` for long reasoning turns and call it again if it times out.
-- `stop_agent` `{ agent_id }` aborts the running turn.
+- `wait_for_agent` `{ agent_id, timeout_ms? }` blocks until the current turn finishes and returns the last message; you get no finish message about an end you waited for. Use it only for a short wait, about as long as the default timeout of 30 seconds. See Waiting.
+- `stop_agent` `{ agent_id }` aborts the running turn. You get no message about an agent you stop, archive or delete yourself.
 - `gather_agents` `{ agentIds }` turns the finish messages of several agents into one that arrives when all of them are done. Use it when you fan work out and need every result before you go on: start the agents, gather them, and end your turn.
+- `subscribe_change_request` `{ url }` watches a pull request: a message wakes you when its checks fail or pass and when it gets comments, reviews, an approval or is closed. `unsubscribe_change_request` `{ url }` stops the watch.
 - `git_status` `{ cwd }` returns branch, dirty state, and diff summary.
 - `search_chats` `{ query, workspace_id?, limit?, offset? }` searches agent titles, messages, tool calls and touched files. Terms and `"phrases"` must all appear, `-term` excludes; fields narrow: `in:title|messages|tools`, `provider:`, `model:`, `status:running|idle|error|attention`, `workspace:`, `project:`, `label:`, `archived:true|false|any`, `pinned:true`, `parent:<agentId>`, `file:<path or glob>`, `pr:true|false|<number>`, `after:` / `before:` (ISO date, `today`, `yesterday`, `24h`, `3d`, `2w`).
 - `find_agents` `{ path, since?, until?, provider?, includeArchived?, limit? }` answers which agents changed a file (exact path, directory or glob), newest first, with the turn to open.
@@ -35,6 +36,12 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 Keep the `id` returned by `create_agent`; every later call needs it.
 
 Some providers start with only the orchestration tools plus `tool_search` and `tool_call`. Search by purpose (`tool_search { query: "terminal" }`) to load the workspace, schedules, pull_requests or browser tools; if they do not show up in your tool list, call them through `tool_call { name, arguments }`.
+
+## Waiting
+
+After you hand out work that takes longer than a short wait, end your turn. A message wakes you when an agent you started or prompted finishes, errors, needs permission or is closed. When you need several results together, call `gather_agents` before you end the turn.
+
+The same goes for events outside Kaji. Do not poll or `sleep` for them: watch a pull request with `subscribe_change_request`, then end your turn.
 
 ## Fixing the queue
 
@@ -101,5 +108,5 @@ Workflows are YAML documents saved with `kaji workflow apply`. A linear workflow
 ## Etiquette
 
 - Give every agent a self-contained briefing: it starts with zero context.
-- Do not poll in a tight loop. Use `wait_for_agent` and trust it.
+- Do not poll or `sleep`. End your turn and let the finish message wake you; see Waiting.
 - Do not stop, archive, or delete agents you did not create unless the user asks.
