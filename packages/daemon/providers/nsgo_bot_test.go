@@ -122,7 +122,7 @@ func TestNSGoBotCatalogShowsItsModel(t *testing.T) {
 		t.Fatalf("models = %+v", models)
 	}
 	b.RemoveModel()
-	if err := p.Refresh(nsgoBotContext(t)); err == nil || !strings.Contains(err.Error(), errNSGoBotNoModel.Error()) {
+	if err := p.Refresh(nsgoBotContext(t)); err == nil || err.Error() != errNSGoBotNoModel.Error() {
 		t.Fatalf("err without a model = %v", err)
 	}
 }

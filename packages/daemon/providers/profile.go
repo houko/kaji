@@ -4,6 +4,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -300,7 +301,7 @@ func (p *profileProvider) pendingRefresh() chan struct{} {
 	return p.refreshDone
 }
 
-// Refresh re-runs catalog discovery now and waits for it (bounded by ctx).
+// Refresh re-runs catalog discovery now and waits for it (bounded by ctx). Who asks knows which provider its error is about.
 func (p *profileProvider) Refresh(ctx context.Context) error {
 	if _, ok := p.base.(CatalogProvider); !ok {
 		return nil
@@ -316,7 +317,7 @@ func (p *profileProvider) Refresh(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.catalogErr != "" {
-		return fmt.Errorf("%s: %s", p.id, p.catalogErr)
+		return errors.New(p.catalogErr)
 	}
 	return nil
 }
