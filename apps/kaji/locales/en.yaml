@@ -4458,8 +4458,10 @@ turnSummaryDetails:
   message: View turn details
 usageResetsIn:
   message: "Resets in {duration}"
-usageResettingNow:
-  message: Resetting now
+usageWindowReset:
+  message: Reset
+usageReadAt:
+  message: "As of {time}"
 usageRunsOutAt:
   message: "Runs out {time}"
 usageMayHaveRunOut:
@@ -5438,6 +5440,12 @@ usageErrorNotInstalled:
   message: "Not installed"
 usageErrorNoQuota:
   message: "No quota reported"
+usageErrorExpired:
+  message: "Sign-in expired. Open the agent or sign in again."
+usageErrorRateLimited:
+  message: "The provider is limiting how often usage can be read"
+usageErrorUnreachable:
+  message: "Could not read usage from the provider"
 navRemoteDesktop:
   message: "Remote desktop"
 remoteDesktopClose:

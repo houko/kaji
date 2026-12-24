@@ -2,9 +2,18 @@ package state
 
 import (
 	"math"
+	"slices"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+const (
+	// usageResetGrace is how long after a window's reset it is read again, so the reading does not race the provider's own rollover.
+	usageResetGrace = 30 * time.Second
+	// usageReturnAge is how old the last reading must be for coming back to the app to ask for a new one.
+	usageReturnAge = 5 * time.Minute
 )
 
 // UsagePin is a window the user pinned to the sidebar usage summary. It matches the window with that ID in the provider's snapshot.
@@ -100,7 +109,58 @@ func IsUsageWindow(m protocol.UsageMetric) bool {
 	return m.ID != "" && m.Unit == "" && (m.UsedPercent > 0 || m.ResetAt != "" || m.DurationSeconds > 0)
 }
 
-// EffectiveUsagePins returns the user's pins, or every summary window of an ok snapshot while the user has not chosen any. Reactive on UsagePinsPref and UsageSnapshots.
+// UsageWindowReset reports whether a window has reset since it was read, so its used share is over.
+func UsageWindowReset(m protocol.UsageMetric, now time.Time) bool {
+	reset, err := time.Parse(time.RFC3339, m.ResetAt)
+	return err == nil && !reset.After(now)
+}
+
+// UsageKept reports whether a snapshot shows an earlier reading because a later one failed.
+func UsageKept(snap protocol.UsageSnapshot) bool {
+	return snap.Status == "error" && slices.ContainsFunc(snap.Metrics, func(m protocol.UsageMetric) bool { return m.ResetAt != "" })
+}
+
+// KeepUsageFresh reads usage again while cx is on screen, in the two cases where what it shows went out of date by itself: a pinned window has reset, or the user comes back to the app and the last reading is old. now is the clock that wakes it. Reading asks every usage source, so nothing else asks on a schedule, and nothing does while the app is in the background.
+func (s *AppState) KeepUsageFresh(cx *core.Scope, now *core.Signal[time.Time]) {
+	away, returned := false, false
+	cx.Effect(func() {
+		now.Get()
+		connected := s.ConnStatus.Get() == "connected"
+		if cx.Env().Lifecycle() == core.LifecycleBackground {
+			away = true
+			return
+		}
+		returned = returned || away
+		away = false
+		if !connected {
+			return
+		}
+		cx.Untrack(func() {
+			if s.usageOutOfDate(cx.Now(), returned) && !s.UsageRefreshing() {
+				s.RefreshUsage(false)
+			}
+		})
+		returned = false
+	})
+}
+
+func (s *AppState) usageOutOfDate(now time.Time, returned bool) bool {
+	if returned && now.Sub(s.usageReadAt) > usageReturnAge {
+		return true
+	}
+	for _, w := range s.PinnedUsage() {
+		reset, err := time.Parse(time.RFC3339, w.Metric.ResetAt)
+		if err != nil {
+			continue
+		}
+		if due := reset.Add(usageResetGrace); !now.Before(due) && s.usageReadAt.Before(due) {
+			return true
+		}
+	}
+	return false
+}
+
+// EffectiveUsagePins returns the user's pins, or every summary window of a snapshot with a quota while the user has not chosen any. Reactive on UsagePinsPref and UsageSnapshots.
 func (s *AppState) EffectiveUsagePins() []UsagePin {
 	if pins := s.UsagePinsPref.Get(); pins != nil {
 		return pins
@@ -111,7 +171,7 @@ func (s *AppState) EffectiveUsagePins() []UsagePin {
 func defaultUsagePins(snaps []protocol.UsageSnapshot) []UsagePin {
 	var pins []UsagePin
 	for _, snap := range snaps {
-		if snap.Status != "ok" {
+		if snap.Status == "unavailable" {
 			continue
 		}
 		for _, m := range snap.Metrics {
@@ -166,7 +226,8 @@ type PinnedUsageWindow struct {
 	Label         string
 	ShortLabel    string
 	Metric        protocol.UsageMetric
-	FetchedAt     time.Time
+	// Snapshot is what the window was read with, which says when that was and what went wrong since.
+	Snapshot protocol.UsageSnapshot
 }
 
 // PinnedUsage lists pinned windows that have data, in snapshot order then metric order. Reactive.
@@ -174,7 +235,7 @@ func (s *AppState) PinnedUsage() []PinnedUsageWindow {
 	pins := s.EffectiveUsagePins()
 	var out []PinnedUsageWindow
 	for _, snap := range s.UsageSnapshots.Get() {
-		if snap.Status != "ok" {
+		if snap.Status == "unavailable" {
 			continue
 		}
 		for _, m := range snap.Metrics {
@@ -192,7 +253,7 @@ func (s *AppState) PinnedUsage() []PinnedUsageWindow {
 				Label:         snap.Label + " " + m.Label,
 				ShortLabel:    short,
 				Metric:        m,
-				FetchedAt:     snap.FetchedAt,
+				Snapshot:      snap,
 			})
 		}
 	}

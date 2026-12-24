@@ -288,7 +288,7 @@ func (s *AppState) RefreshUsage(force bool) {
 	if cl == nil {
 		return
 	}
-	asked := s.usageAsked.Add(1)
+	asked, askedAt := s.usageAsked.Add(1), s.Scope.Now()
 	s.usageInFlight.Add(1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
@@ -297,10 +297,11 @@ func (s *AppState) RefreshUsage(force bool) {
 		s.Scope.Post(func() {
 			defer s.usageInFlight.Add(-1)
 			// Requests overlap (connecting, opening Usage, the Refresh button), and their answers can land out of order.
-			if err != nil || asked < s.usageShown {
+			// An answer of a host the app has left is about another computer's accounts.
+			if err != nil || asked < s.usageShown || s.Client() != cl {
 				return
 			}
-			s.usageShown = asked
+			s.usageShown, s.usageReadAt = asked, askedAt
 			s.UsageSnapshots.Set(snaps)
 		})
 	}()

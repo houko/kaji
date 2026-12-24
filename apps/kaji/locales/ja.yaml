@@ -4413,8 +4413,10 @@ turnSummaryDetails:
   message: ターンの詳細を表示
 usageResetsIn:
   message: "{duration}後にリセット"
-usageResettingNow:
-  message: まもなくリセット
+usageWindowReset:
+  message: リセット済み
+usageReadAt:
+  message: "{time}時点"
 usageRunsOutAt:
   message: "{time}に上限到達の見込み"
 usageMayHaveRunOut:
@@ -5372,6 +5374,12 @@ usageErrorNotInstalled:
   message: "未インストール"
 usageErrorNoQuota:
   message: "使用量の上限が報告されていません"
+usageErrorExpired:
+  message: "サインインの期限が切れました。エージェントを開くか、もう一度サインインしてください。"
+usageErrorRateLimited:
+  message: "プロバイダーが使用量の読み取り回数を制限しています"
+usageErrorUnreachable:
+  message: "プロバイダーから使用量を読み取れませんでした"
 navRemoteDesktop:
   message: "リモートデスクトップ"
 remoteDesktopClose:
