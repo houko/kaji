@@ -777,6 +777,7 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 	return core.View{
 		Children: []core.Node{
 			diffFileNotice(cx, fileFn, hooks),
+			core.Show{When: func() bool { return diffShowsImages(file()) }, Then: func(cx *core.Scope) core.Node { return diffImages(cx, app, file, false) }},
 			// The diff's own box, which its changes' boxes are in.
 			core.View{Ref: hunks.body, Children: []core.Node{core.Show{
 				When: func() bool { return !diffWithheld(file()) },

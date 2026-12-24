@@ -692,6 +692,20 @@ scriptsRestart:
   message: 再起動
 scriptsEmpty:
   message: このワークスペースにスクリプトはありません
+scriptsRunNamed:
+  message: "{name} を実行"
+scriptsStopNamed:
+  message: "{name} を停止"
+scriptsToggleMain:
+  message: "プロジェクトを実行または停止"
+scriptsOpenBrowser:
+  message: "{address} をブラウザで開く"
+sidebarScriptsRunning:
+  message: "実行中: {names}"
+scriptsConfigure:
+  message: エージェントに設定してもらう
+scriptsConfigFailed:
+  message: kaji.yaml のスクリプトを読み込めませんでした
 projectsTitle:
   message: プロジェクト
 projectsEmpty:
@@ -2657,6 +2671,10 @@ attentionReady:
   message: "レビュー待ち"
 attentionWorking:
   message: "実行中"
+attentionWaitingAgents:
+  message: "エージェント {count} 件を待機中"
+attentionWaitingLock:
+  message: "ロック {name} を待機中"
 attentionSnoozed:
   message: "スヌーズ中"
 attentionIdle:
@@ -3307,6 +3325,12 @@ diffGeneratedFiles:
   message: "{count, plural, other {生成ファイル # 件}}"
 diffGeneratedDeferred:
   message: 大きな生成ファイルの変更は読み込まれていません
+diffImageBefore:
+  message: "変更前"
+diffImageAfter:
+  message: "変更後"
+diffImageFailed:
+  message: "画像を読み込めませんでした: {error}"
 diffTooManyDeferred:
   message: 変更が多すぎるため、このファイルは読み込まれていません
 diffLoadDiff:
@@ -5432,6 +5456,18 @@ remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
   message: "接続中…"
+remoteDesktopTransferProgress:
+  message: "{done} / {total}"
+remoteDesktopTransferCancel:
+  message: "転送をキャンセル"
+remoteDesktopTransferSent:
+  message: "ファイルを相手のコンピュータのデスクトップに送りました"
+remoteDesktopTransferReceived:
+  message: "ファイルを「ダウンロード」フォルダに保存しました"
+remoteDesktopTransferFailed:
+  message: "ファイルを転送できませんでした: {error}"
+remoteDesktopClipboardSkipped:
+  message: "コピーしたファイル（{size}）は転送されませんでした。クリップボードで送れるのは {limit} までです"
 remoteDesktopLive:
   message: "操作中"
 remoteDesktopEnded:
@@ -5484,6 +5520,8 @@ settingsRemoteDesktopNotNeeded:
   message: "不要"
 settingsRemoteDesktopRequest:
   message: "要求"
+settingsRemoteDesktopAsksOnHost:
+  message: "要求は {host} に表示されます"
 trayStopRemoteControl:
   message: "リモート操作を終了"
 paneDesign:

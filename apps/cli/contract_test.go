@@ -78,6 +78,12 @@ func TestCLIContract(t *testing.T) {
 		}
 	}
 
+	if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte("scripts:\n  - id: web\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCLIError(d.Addr(), "script", "ls", "--cwd", dir); err == nil || !strings.Contains(err.Error(), `kaji.yaml: script "web" has no command`) {
+		t.Errorf("script ls: got %v, want what is wrong with kaji.yaml", err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte("scripts:\n  - id: web\n    name: web\n    command: sleep 30\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

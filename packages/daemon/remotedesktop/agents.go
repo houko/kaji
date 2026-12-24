@@ -173,7 +173,7 @@ func (s *Service) admitShot(a Agent, displayID int) (protocol.RemoteDisplay, err
 	if err := s.agentCheck(a); err != nil {
 		return protocol.RemoteDisplay{}, err
 	}
-	if screen, _ := s.opts.Backend.Permissions(false); screen == protocol.RemoteDesktopPermDenied {
+	if screen, _ := s.opts.Backend.Permissions(); screen == protocol.RemoteDesktopPermDenied {
 		return protocol.RemoteDisplay{}, ErrNoScreenGrant
 	}
 	d, ok := pickDisplay(s.opts.Backend.Displays(), displayID)
