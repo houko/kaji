@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.1.1 - 2026-12-25
+
+What changed since the first release.
+
+- Running turns go on through a restart or an upgrade of the daemon.
+- The phone app is rebuilt around conversations.
+- Remote desktops are shown as video, on iPhone and iPad too.
+- An optional desktop pet shows what your agents are doing.
+
+### Agents
+
+- An agent profile takes effect in full: its instructions, model, mode and tools reach every new agent started with it, from the app, the command line or another agent.
+- A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
+- Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
+- An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
+- Codex keeps its own instructions beside Kaji's.
+
+### Files, review and Git
+
+- The file list shows the right Git marks, for renames and new folders too, and joins folders that hold only one folder.
+- The review shows every changed file, or says why it does not and offers to load it.
+- New worktrees start from the latest state of the base branch on origin.
+- A file on another computer can be saved to this one.
+
+### Hosts
+
+- Kaji installs itself over SSH on computers of another platform, and updates them when it connects.
+- An older Kaji no longer replaces a newer daemon.
+- Linux runs the daemon and the command line; the desktop app is for macOS and Windows.
+- `kaji demo` starts a host with sample work, for a look around from a phone or this computer.
+- A phone says why a computer does not answer.
+
+### Everything else
+
+- Usage limits stay on show when a reading fails, with the reason and the time of the last one.
+- Kaji Studio can be run from the command line and shows which computer it is connected to.
+- Crash reports can be sent to the developers. This is off until you turn it on.
+
 ## 0.1.0 - 2026-12-02
 
 The first release of Kaji, a native Go and NSGo port of Paseo for running and supervising coding agents on your own machines.
