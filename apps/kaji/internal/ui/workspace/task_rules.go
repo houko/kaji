@@ -89,35 +89,107 @@ func suggestionFor(app *state.AppState, id string, row protocol.TimelineRow) (st
 	return p, true
 }
 
+// ruleForm is what the dialog that reviews a rule and its phone sheet share.
+type ruleForm struct {
+	cx                          *core.Scope
+	app                         *state.AppState
+	suggestion                  state.RuleSuggestion
+	reason, body, scope, ruleID *core.Signal[string]
+	// stale is on once the rule to change turned out to have changed itself.
+	stale *core.Signal[bool]
+	close func()
+}
+
+func newRuleForm(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, close func()) *ruleForm {
+	return &ruleForm{cx: cx, app: app, suggestion: p, close: close, reason: core.NewSignal(cx, p.Reason), body: core.NewSignal(cx, p.Body),
+		scope: core.NewSignal(cx, p.Scope), ruleID: core.NewSignal(cx, p.RuleID), stale: core.NewSignal(cx, false)}
+}
+
+func (f *ruleForm) value() state.RuleSuggestion {
+	v := f.suggestion
+	v.Scope, v.RuleID, v.Reason, v.Body = f.scope.GetUntracked(), f.ruleID.GetUntracked(), f.reason.GetUntracked(), f.body.GetUntracked()
+	return v
+}
+
+// save keeps the suggestion for later.
+func (f *ruleForm) save() {
+	if f.app.SaveSuggestion(f.value()) {
+		f.close()
+	}
+}
+
+func (f *ruleForm) reject() {
+	source := f.suggestion.Source
+	if _, ok := f.app.Instructions.GetUntracked().Suggestions[source]; !ok || f.app.ReviewSuggestion(source, false) {
+		f.close()
+	}
+}
+
+func (f *ruleForm) adopt() {
+	if f.app.SaveSuggestion(f.value()) && f.app.ReviewSuggestion(f.suggestion.Source, true) {
+		f.close()
+	} else {
+		f.stale.Set(true)
+	}
+}
+
+// incomplete reports whether something is missing that a rule needs (tracked).
+func (f *ruleForm) incomplete() bool {
+	return strings.TrimSpace(f.body.Get()) == "" || strings.TrimSpace(f.reason.Get()) == "" || f.scope.Get() == ""
+}
+
+// current is the rule to change, zero for a new one (tracked).
+func (f *ruleForm) current() state.ScopedRule {
+	for _, r := range f.app.Instructions.Get().Rules {
+		if r.ID == f.ruleID.Get() {
+			return r
+		}
+	}
+	return state.ScopedRule{}
+}
+
+// scopes are where the rule can apply: the project only for work that has one.
+func (f *ruleForm) scopes() []string {
+	if f.suggestion.Project == "" {
+		return []string{"host", "global"}
+	}
+	return []string{"project", "host", "global"}
+}
+
+// rules are the rules of the chosen scope, which this one can change (tracked).
+func (f *ruleForm) rules() []state.ScopedRule {
+	var out []state.ScopedRule
+	for _, r := range f.app.Instructions.Get().Rules {
+		if !r.Disabled && r.Scope == f.scope.Get() && (r.Scope == "global" || r.Host == f.suggestion.Host && (r.Scope == "host" || r.Project == f.suggestion.Project)) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (f *ruleForm) pickScope(scope string) {
+	f.scope.Set(scope)
+	f.ruleID.Set("")
+	f.suggestion.Version = 0
+	f.stale.Set(false)
+}
+
+func (f *ruleForm) pickRule(id string) {
+	f.ruleID.Set(id)
+	f.suggestion.Version = core.Untracked(f.cx, f.current).Version
+	f.stale.Set(false)
+}
+
+// RuleDialog reviews p before it becomes a rule. Closing it keeps p for later.
 func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, close func()) core.Node {
+	f := newRuleForm(cx, app, p, close)
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return ruleSheet(cx, f, func() bool { return true })
+	}
 	colors := ui.ColorsOf(cx)
-	reason, body := core.NewSignal(cx, p.Reason), core.NewSignal(cx, p.Body)
-	scope, ruleID := core.NewSignal(cx, p.Scope), core.NewSignal(cx, p.RuleID)
-	stale := core.NewSignal(cx, false)
-	value := func() state.RuleSuggestion {
-		v := p
-		v.Scope = scope.GetUntracked()
-		v.RuleID = ruleID.GetUntracked()
-		v.Reason = reason.GetUntracked()
-		v.Body = body.GetUntracked()
-		return v
-	}
-	save := func() {
-		if app.SaveSuggestion(value()) {
-			close()
-		}
-	}
-	current := func() state.ScopedRule {
-		for _, r := range app.Instructions.Get().Rules {
-			if r.ID == ruleID.Get() {
-				return r
-			}
-		}
-		return state.ScopedRule{}
-	}
 	return motion.Dialog{TestID: "rule-dialog", Open: func() bool { return true }, TitleFunc: func() string { return locales.TaskRuleReview(cx) }, OnOpenChange: func(on bool, _ base.Reason) {
 		if !on {
-			save()
+			f.save()
 		}
 	},
 		StyleFunc: func() core.Style {
@@ -126,50 +198,34 @@ func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, clo
 		Children: []core.Node{
 			core.Scroll{Style: core.Style{MaxHeight: core.Pt(440)}, Children: []core.Node{core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
 				theme.Textf(func() string { return locales.TaskRuleReason(cx) }, 12, ui.Medium, colors.Muted),
-				ruleText(cx, "rule-reason", reason, locales.TaskRuleReason),
-				motion.Select[string]{TestID: "rule-scope", Value: scope.Get, LabelFunc: func() string { return locales.TaskRuleScope(cx) }, OptionsFunc: func() []ui.Option[string] {
+				ruleText(cx, "rule-reason", f.reason, locales.TaskRuleReason),
+				motion.Select[string]{TestID: "rule-scope", Value: f.scope.Get, LabelFunc: func() string { return locales.TaskRuleScope(cx) }, OptionsFunc: func() []ui.Option[string] {
 					opts := []ui.Option[string]{{Value: "", Label: locales.TaskRuleScope(cx)}}
-					for _, sc := range []string{"project", "host", "global"} {
-						if sc != "project" || p.Project != "" {
-							opts = append(opts, ui.Option[string]{TestID: "rule-scope-" + sc, Value: sc, Label: scopeName(cx, sc)})
-						}
+					for _, sc := range f.scopes() {
+						opts = append(opts, ui.Option[string]{TestID: "rule-scope-" + sc, Value: sc, Label: scopeName(cx, sc)})
 					}
 					return opts
-				}, OnChange: func(sc string) { scope.Set(sc); ruleID.Set(""); p.Version = 0; stale.Set(false) }},
-				motion.Select[string]{TestID: "rule-destination", Value: ruleID.Get, LabelFunc: func() string { return locales.TaskRuleManage(cx) }, OptionsFunc: func() []ui.Option[string] {
+				}, OnChange: f.pickScope},
+				motion.Select[string]{TestID: "rule-destination", Value: f.ruleID.Get, LabelFunc: func() string { return locales.TaskRuleManage(cx) }, OptionsFunc: func() []ui.Option[string] {
 					opts := []ui.Option[string]{{Value: "", Label: locales.TaskRuleNew(cx)}}
-					for _, r := range app.Instructions.Get().Rules {
-						if !r.Disabled && r.Scope == scope.Get() && (r.Scope == "global" || r.Host == p.Host && (r.Scope == "host" || r.Project == p.Project)) {
-							opts = append(opts, ui.Option[string]{Value: r.ID, Label: fmt.Sprintf("v%d · %.42s", r.Version, r.Body)})
-						}
+					for _, r := range f.rules() {
+						opts = append(opts, ui.Option[string]{Value: r.ID, Label: fmt.Sprintf("v%d · %.42s", r.Version, r.Body)})
 					}
 					return opts
-				}, OnChange: func(id string) { ruleID.Set(id); p.Version = current().Version; stale.Set(false) }},
-				core.Show{When: func() bool { return ruleID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-					return theme.Textf(func() string { return locales.TaskRuleBefore(cx) + "  − " + current().Body }, 13, ui.Regular, colors.Muted)
+				}, OnChange: f.pickRule},
+				core.Show{When: func() bool { return f.ruleID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+					return theme.Textf(func() string { return locales.TaskRuleBefore(cx) + "  − " + f.current().Body }, 13, ui.Regular, colors.Muted)
 				}},
 				theme.Textf(func() string { return locales.TaskRuleBody(cx) + "  +" }, 12, ui.Medium, colors.Text),
-				ruleText(cx, "rule-body", body, locales.TaskRuleBody),
-				core.Show{When: stale.Get, Then: func(cx *core.Scope) core.Node {
+				ruleText(cx, "rule-body", f.body, locales.TaskRuleBody),
+				core.Show{When: f.stale.Get, Then: func(cx *core.Scope) core.Node {
 					return theme.Textf(func() string { return locales.TaskRuleChanged(cx) }, 12, ui.Medium, colors.Text)
 				}},
 			}}}},
 			core.View{Style: core.Style{Direction: core.Row, Gap: 6, Wrap: core.Wrap}, Children: []core.Node{
-				motion.Action{TestID: "rule-reject", Variant: ui.ButtonGhost, TextFunc: func() string { return locales.TaskRuleReject(cx) }, OnPress: func() {
-					if _, ok := app.Instructions.GetUntracked().Suggestions[p.Source]; !ok || app.ReviewSuggestion(p.Source, false) {
-						close()
-					}
-				}},
-				motion.Action{TestID: "rule-later", Variant: ui.ButtonOutline, TextFunc: func() string { return locales.TaskRuleLater(cx) }, OnPress: save},
-				motion.Action{TestID: "rule-adopt", TextFunc: func() string { return locales.TaskRuleAdopt(cx) }, Disabled: func() bool {
-					return strings.TrimSpace(body.Get()) == "" || strings.TrimSpace(reason.Get()) == "" || scope.Get() == ""
-				}, OnPress: func() {
-					if app.SaveSuggestion(value()) && app.ReviewSuggestion(p.Source, true) {
-						close()
-					} else {
-						stale.Set(true)
-					}
-				}},
+				motion.Action{TestID: "rule-reject", Variant: ui.ButtonGhost, TextFunc: func() string { return locales.TaskRuleReject(cx) }, OnPress: f.reject},
+				motion.Action{TestID: "rule-later", Variant: ui.ButtonOutline, TextFunc: func() string { return locales.TaskRuleLater(cx) }, OnPress: f.save},
+				motion.Action{TestID: "rule-adopt", TextFunc: func() string { return locales.TaskRuleAdopt(cx) }, Disabled: f.incomplete, OnPress: f.adopt},
 			}},
 		}}
 }

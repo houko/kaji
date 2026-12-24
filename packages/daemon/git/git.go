@@ -35,6 +35,7 @@ type Service struct {
 	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
 	fetchedMu sync.Mutex
 	fetchedAt map[string]time.Time
+	signIns signInCache
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
@@ -71,9 +72,9 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 // indexLockAttempts bounds how often runGit runs a command whose index lock was taken, about 1.5s in all, so a lock left behind by a crashed git still fails soon.
 const indexLockAttempts = 6
 
-// gitEnv is the environment for the daemon's git commands. GIT_OPTIONAL_LOCKS=0 keeps status from refreshing the index, which takes index.lock: a background status would otherwise make a user's commit, stage or checkout fail with "Unable to create index.lock". diff still refreshes the index whenever it can take the lock (diff.autoRefreshIndex, which also keeps stat-only changes out of its output), so runGit runs a command whose lock was taken again. Commands that must write the index still lock it.
+// gitEnv is the environment for the daemon's git commands. GIT_OPTIONAL_LOCKS=0 keeps status from refreshing the index, which takes index.lock: a background status would otherwise make a user's commit, stage or checkout fail with "Unable to create index.lock". diff still refreshes the index whenever it can take the lock (diff.autoRefreshIndex, which also keeps stat-only changes out of its output), so runGit runs a command whose lock was taken again. Commands that must write the index still lock it. LANGUAGE=C keeps git's messages in English whatever the user's locale, because failures are recognized by their text; unlike LC_ALL it leaves the encoding that hooks run with alone.
 func gitEnv(extra ...string) []string {
-	return append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0"), extra...)
+	return append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LANGUAGE=C"), extra...)
 }
 
 // gitCmdError is a failed git command. It keeps both output streams so failures such as hook output or push rejections can be classified and handed on.
@@ -236,7 +237,52 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 		st.Additions += add
 		st.Deletions += del
 	}
+	if st.Untracked > 0 {
+		st.Additions += untrackedLines(ctx, cwd)
+	}
 	return st
+}
+
+const (
+	// untrackedMaxFiles and untrackedMaxBytes bound what a status reads to count the lines of new files, as it runs on every change of the working tree. Files over them are not counted.
+	untrackedMaxFiles = 2000
+	untrackedMaxBytes = 32 << 20
+)
+
+// untrackedLines counts the lines of the files git does not track and .gitignore does not exclude, by the rules of untrackedFiles: binary and too large ones have none. git diff HEAD leaves these files out.
+func untrackedLines(ctx context.Context, cwd string) int {
+	out, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return 0
+	}
+	lines, files, left := 0, 0, int64(untrackedMaxBytes)
+	for rel := range strings.SplitSeq(out, "\x00") {
+		if rel == "" {
+			continue
+		}
+		if files++; files > untrackedMaxFiles || ctx.Err() != nil {
+			break
+		}
+		name := filepath.Join(cwd, rel)
+		info, err := os.Stat(name)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > perFileDiffMaxBytes || info.Size() > left {
+			continue
+		}
+		left -= info.Size()
+		if raw, err := os.ReadFile(name); err == nil && !isBinaryContent(raw) {
+			lines += countLines(raw)
+		}
+	}
+	return lines
+}
+
+// countLines counts the lines of a file, the last of which may lack its newline.
+func countLines(raw []byte) int {
+	n := bytes.Count(raw, []byte("\n"))
+	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+		n++
+	}
+	return n
 }
 
 func parseNumstatTotals(out string) (int, int) {

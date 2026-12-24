@@ -254,6 +254,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
+			forgeSignInHint(cx, app, refresh, core.Style{Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}}),
 			ops.ship.dialog(cx),
 			// New branch inline form
 			motion.Reveal{

@@ -7771,3 +7771,15 @@ phSettingsAddress:
   message: "アドレス"
 phSettingsRemove:
   message: "コンピューターを削除"
+forgeCliNotInstalled:
+  message: "このホストに {cli} がないため、プルリクエストを利用できません"
+forgeNotSignedIn:
+  message: "{cli} は {host} にサインインしていません"
+forgeSignInTerminal:
+  message: "ターミナルでサインイン"
+forgeAccountSignedIn:
+  message: "サインイン済み"
+forgeAccountSignedOut:
+  message: "未サインイン"
+forgeAccountUnknown:
+  message: "サインインの状態を確認できません"

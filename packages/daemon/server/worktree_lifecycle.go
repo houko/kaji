@@ -479,10 +479,10 @@ func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force b
 // archiveWorkspaceContents is archiveWorkspace without the local files check, for workspace cleanup under a keep_when level that lets gitignored files go with the worktree. force still decides whether git removes a worktree with changes.
 func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree, force bool) (protocol.Workspace, error) {
 	d.stopWorkspaceSetup(ws.ID)
-	archivedAgents := append([]string(nil), ws.ArchivedAgentIDs...)
+	var archivedAgents []string
 	for _, ag := range d.agents.List(ws.ID, false) {
 		_ = d.agents.Abort(ag.ID)
-		if _, err := d.agents.Archive(ag.ID, true); err == nil && !slices.Contains(archivedAgents, ag.ID) {
+		if _, err := d.agents.Archive(ag.ID, true); err == nil {
 			archivedAgents = append(archivedAgents, ag.ID)
 		}
 	}
@@ -491,16 +491,30 @@ func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree,
 	}
 	d.scripts.StopWorkspace(ws.ID)
 
-	if !ws.Archived {
-		now := time.Now().UTC()
-		ws.ArchivedAt = &now
-	}
-	ws.Archived = true
-	ws.ArchivedAgentIDs = archivedAgents
-	ws.SnoozedUntil = nil
-	saved, err := d.store.SaveWorkspace(ws)
+	// Stopping the above takes a while and changes the record itself, so the archive goes onto the record as it is now, not onto ws.
+	saved, ok, err := d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
+		if !cur.Archived {
+			now := time.Now().UTC()
+			cur.ArchivedAt = &now
+		}
+		cur.Archived = true
+		for _, id := range archivedAgents {
+			if !slices.Contains(cur.ArchivedAgentIDs, id) {
+				cur.ArchivedAgentIDs = append(cur.ArchivedAgentIDs, id)
+			}
+		}
+		cur.SnoozedUntil = nil
+		// The merged pull request that archives ws is recorded with the archive, and only when that succeeds.
+		if ws.AutoArchivedPRURL != "" {
+			cur.AutoArchivedPRURL = ws.AutoArchivedPRURL
+		}
+		return true
+	})
 	if err != nil {
 		return ws, err
+	}
+	if !ok {
+		return ws, errors.New("workspace not found")
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	if removeWorktree && saved.Kind == protocol.WorkspaceKindWorktree {

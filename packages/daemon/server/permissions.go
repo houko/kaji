@@ -129,6 +129,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgForgeRepoSearchReq:        reqWorkspaceRead,
 	protocol.MsgForgeIssueListReq:         reqWorkspaceRead,
 	protocol.MsgForgeInfoReq:              reqWorkspaceRead,
+	protocol.MsgForgeAccountsReq:          reqWorkspaceRead,
 	protocol.MsgForgeSearchReq:            reqWorkspaceRead,
 	protocol.MsgForgeItemReq:              reqWorkspaceRead,
 	protocol.MsgForgeAutoMergeReq:         reqWorkspaceWrite,
