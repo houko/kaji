@@ -637,6 +637,8 @@ gitPush:
   message: Push
 gitPull:
   message: Pull
+gitPullCount:
+  message: "Pull {count}"
 gitFetch:
   message: Fetch
 gitCommits:
@@ -658,8 +660,6 @@ gitChecksRunningCount:
 gitChecksPassedCount:
   message: "{count, plural, one {Checks: # passed} other {Checks: # passed}}"
   description: The pull request card's checks badge when all passed.
-gitPulledLatest:
-  message: Pulled latest commits
 gitPRCreated:
   message: Created pull request
 explorerFiles:

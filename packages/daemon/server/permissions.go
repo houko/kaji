@@ -163,6 +163,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgCheckoutCommitReq:         reqWorkspaceWrite,
 	protocol.MsgCheckoutPushReq:           reqWorkspaceWrite,
 	protocol.MsgCheckoutPullReq:           reqWorkspaceWrite,
+	protocol.MsgCheckoutFetchUpstreamReq:  reqWorkspaceWrite,
 	protocol.MsgCheckoutStashReq:          reqWorkspaceWrite,
 	protocol.MsgCheckoutPRCreateReq:       reqWorkspaceWrite,
 	protocol.MsgCheckoutPRMergeReq:        reqWorkspaceWrite,

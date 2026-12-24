@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,6 +32,9 @@ type Service struct {
 	Log *slog.Logger
 
 	fetches singleflight.Group
+	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
+	fetchedMu sync.Mutex
+	fetchedAt map[string]time.Time
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
@@ -290,7 +294,8 @@ func (s *Service) Commits(ctx context.Context, cwd string, limit int) ([]protoco
 	const sep = "\x1f"
 	const recSep = "\x1e"
 	format := "%H" + sep + "%h" + sep + "%P" + sep + "%s" + sep + "%an" + sep + "%ae" + sep + "%D" + sep + "%cI" + recSep
-	out, err := runGit(ctx, cwd, "log", "-n", strconv.Itoa(limit), "--format="+format)
+	// Full ref names tell the branch feat/x from a branch x of the remote feat.
+	out, err := runGit(ctx, cwd, "log", "-n", strconv.Itoa(limit), "--decorate=full", "--format="+format)
 	if err != nil {
 		return nil, err
 	}
@@ -308,13 +313,7 @@ func (s *Service) Commits(ctx context.Context, cwd string, limit int) ([]protoco
 		if strings.TrimSpace(fields[2]) != "" {
 			parents = strings.Fields(fields[2])
 		}
-		var refs []string
-		for _, r := range strings.Split(fields[6], ",") {
-			r = strings.TrimSpace(r)
-			if r != "" {
-				refs = append(refs, r)
-			}
-		}
+		refs, refList := parseDecoration(fields[6])
 		ts, _ := time.Parse(time.RFC3339, strings.TrimSpace(fields[7]))
 		commits = append(commits, protocol.GitCommit{
 			Hash:      fields[0],
@@ -324,10 +323,47 @@ func (s *Service) Commits(ctx context.Context, cwd string, limit int) ([]protoco
 			Author:    fields[4],
 			Email:     fields[5],
 			Refs:      refs,
+			RefList:   refList,
 			Timestamp: ts,
 		})
 	}
 	return commits, nil
+}
+
+// parseDecoration reads the refs of a commit from git log's %D with full names. short has them the way git shortens them, which clients that do not know list read.
+func parseDecoration(decoration string) (short []string, list []protocol.GitRef) {
+	// A ref name cannot hold a space, but it can hold a comma.
+	for _, r := range strings.Split(strings.TrimSpace(decoration), ", ") {
+		name, current := strings.CutPrefix(r, "HEAD -> ")
+		name, tag := strings.CutPrefix(name, "tag: ")
+		ref := protocol.GitRef{Current: current}
+		switch {
+		case name == "":
+			continue
+		case name == "HEAD":
+			ref.Name, ref.Kind, ref.Current = name, protocol.GitRefHead, true
+		case strings.HasPrefix(name, "refs/heads/"):
+			ref.Name, ref.Kind = strings.TrimPrefix(name, "refs/heads/"), protocol.GitRefBranch
+		case strings.HasPrefix(name, "refs/remotes/"):
+			ref.Name, ref.Kind = strings.TrimPrefix(name, "refs/remotes/"), protocol.GitRefRemote
+		case strings.HasPrefix(name, "refs/tags/"):
+			ref.Name, ref.Kind = strings.TrimPrefix(name, "refs/tags/"), protocol.GitRefTag
+		default:
+			ref.Name = name
+		}
+		label := ref.Name
+		if tag {
+			label = "tag: " + label
+		}
+		if current {
+			label = "HEAD -> " + label
+		}
+		short = append(short, label)
+		if ref.Kind != "" {
+			list = append(list, ref)
+		}
+	}
+	return short, list
 }
 
 // Branches returns all local branch names.
@@ -432,13 +468,17 @@ func (s *Service) ForcePush(ctx context.Context, cwd string) error {
 }
 
 func (s *Service) Pull(ctx context.Context, cwd string) error {
-	_, err := runGit(ctx, cwd, "pull", "--ff-only")
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	_, err := runGit(mctx, cwd, "pull", "--ff-only")
 	return err
 }
 
 // PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for an agent to resolve.
 func (s *Service) PullRebase(ctx context.Context, cwd string) error {
-	_, err := runGit(ctx, cwd, "pull", "--rebase")
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	_, err := runGit(mctx, cwd, "pull", "--rebase")
 	return err
 }
 

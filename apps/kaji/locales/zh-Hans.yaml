@@ -624,6 +624,8 @@ gitPush:
   message: 推送
 gitPull:
   message: 拉取
+gitPullCount:
+  message: "拉取 {count}"
 gitFetch:
   message: 获取
 gitCommits:
@@ -642,8 +644,6 @@ gitChecksRunningCount:
   message: "{count, plural, other {检查项：# 项运行中}}"
 gitChecksPassedCount:
   message: "{count, plural, other {检查项：# 项通过}}"
-gitPulledLatest:
-  message: 已拉取最新提交
 gitPRCreated:
   message: 已创建 Pull Request
 explorerFiles:

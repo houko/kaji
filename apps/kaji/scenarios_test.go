@@ -117,6 +117,7 @@ func TestKajiReviewCommentColumn(t *testing.T)            { gitops.ReviewComment
 func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreadsMovedToReview(t) }
 func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
+func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNumbers(t) }
 
 func TestAgentComputerUseSettingsSwitch(t *testing.T) { hosts.AgentComputerUseSettingsSwitch(t) }
 func TestAgentComputerUseShowsInTheDot(t *testing.T)  { hosts.AgentComputerUseShowsInTheDot(t) }

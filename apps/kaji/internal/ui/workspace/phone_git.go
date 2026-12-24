@@ -302,7 +302,7 @@ func (g *phoneGit) menuRows(cx *core.Scope) core.Node {
 		phone.Actions(cx,
 			g.step(cx, state.ShipCommitDialog, "ship-menu-commit"),
 			g.step(cx, state.ShipPush, "ship-menu-push"),
-			g.row(cx, "git-pull", lucide.ArrowDown, locales.GitPull, app.Ship.Running, func() { g.ship.press(cx, state.ShipStep{Kind: state.ShipPull}) }),
+			g.row(cx, "git-pull", lucide.ArrowDown, func(cx *core.Scope) string { return pullLabel(cx, app) }, app.Ship.Running, func() { g.ship.press(cx, state.ShipStep{Kind: state.ShipPull}) }),
 			g.step(cx, state.ShipCreatePRForm, "ship-menu-create-pr"),
 			core.Show{When: func() bool { _, menu := app.Ship.Action(); return menu[0].Kind == state.ShipRebase }, Then: func(cx *core.Scope) core.Node { return g.step(cx, state.ShipRebase, "ship-menu-rebase") }},
 			push(g.row(cx, "git-merge-menu", lucide.GitMerge, locales.GitMergeMenu, func() bool { return noRequest() && ops.onBaseBranch() }, func() { g.merge.Set(true) })),
