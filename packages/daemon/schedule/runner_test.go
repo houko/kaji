@@ -234,6 +234,27 @@ func TestIsolatedRunUsesAndArchivesRunWorkspace(t *testing.T) {
 	}
 }
 
+// The runs of a schedule are not children of an agent: they take neither its provider nor its rules.
+func TestScheduleWithoutProviderKeepsRunningTheDemoAgent(t *testing.T) {
+	f := newFixture(t)
+	dir := t.TempDir()
+	if _, err := f.agents.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Rules: []protocol.AppliedRule{{ID: "r", Scope: "global", Body: "Write English.", Version: 1}}}}); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := f.runner.Create(protocol.Schedule{Cron: "0 0 1 1 *", Prompt: "hello", WorkspaceID: "ws-1", Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.runner.RunOnce(sc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	if snap, ok := f.agents.Get(run.AgentID); !ok || snap.Provider != "demo" || len(snap.Rules) != 0 {
+		t.Fatalf("scheduled agent = %+v", snap)
+	}
+}
+
 func TestScheduleValidation(t *testing.T) {
 	f := newFixture(t)
 	past := time.Now().Add(-time.Hour)

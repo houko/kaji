@@ -1,0 +1,8 @@
+[
+  {"Id": "idle", "File": "idle.webp", "Frames": 10, "Pool": "Idle", "Weight": 100, "FrameMs": 125, "RestMs": 9000},
+  {"Id": "working", "File": "working.webp", "Frames": 12, "FrameMs": 125, "RestMs": 2000},
+  {"Id": "waiting", "File": "waiting.webp", "Frames": 14, "FrameMs": 85, "RestMs": 4000, "Still": 11},
+  {"Id": "done", "File": "done.webp", "Frames": 14, "FrameMs": 85, "Repeat": 2, "Once": true},
+  {"Id": "failed", "File": "failed.webp", "Frames": 10, "FrameMs": 170, "RestMs": 6000},
+  {"Id": "hello", "File": "idle.webp", "Frames": 10, "FrameMs": 125}
+]

@@ -138,3 +138,83 @@ func UsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:usage-window-demo-five_hour", 3*time.Second)
 	app.Screenshot("after-context-account-usage")
 }
+
+// failedUsageSnapshots are snapshots after readings that failed: Claude keeps what it read three hours ago, though its 5-hour window has reset since, Cursor has nothing to keep, and Codex was read.
+func failedUsageSnapshots(now time.Time) []protocol.UsageSnapshot {
+	demo := demoUsageSnapshots(now)
+	claude := demo[0]
+	claude.Status, claude.ErrorCode, claude.Error, claude.FetchedAt = "error", protocol.UsageErrorRateLimited, "The provider is limiting usage requests", now.Add(-3*time.Hour)
+	claude.Metrics[0].UsedPercent, claude.Metrics[0].ResetAt = 97, now.Add(-10*time.Minute).UTC().Format(time.RFC3339)
+	return []protocol.UsageSnapshot{claude, demo[1], {
+		Provider: "cursor", Label: "Cursor", Status: "error", ErrorCode: protocol.UsageErrorExpired, Error: "The sign-in has expired", FetchedAt: now,
+		Metrics: []protocol.UsageMetric{{Label: "Sessions", Used: 2, Unit: "sessions"}},
+	}}
+}
+
+// startUsageFailures opens the app. show puts failedUsageSnapshots in place of what the daemon found, which is nothing; a view that reads usage as it opens needs it again.
+func startUsageFailures(t *testing.T, opts ...nsgotest.Option) (app *nsgotest.App, show func()) {
+	t.Helper()
+	isolateUsageSources(t)
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	var st *state.AppState
+	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: st}
+	}, append(opts, fixture.EnglishStorage(nil))...)
+	app.WaitUntil(15*time.Second, func() bool {
+		return fixture.ReadState(app, func() bool {
+			return st.ConnStatus.GetUntracked() == "connected" && len(st.UsageSnapshots.GetUntracked()) > 0
+		})
+	})
+	return app, func() {
+		app.WaitUntil(15*time.Second, func() bool { return !st.UsageRefreshing() })
+		app.Post(func() { st.UsageSnapshots.Set(failedUsageSnapshots(st.Scope.Now())) })
+		app.Settle()
+	}
+}
+
+// UsageKeptAfterFailedReading checks that a failed reading leaves the windows read before it in the sidebar and the Usage dialog, with when they were read and what went wrong, and that a window that has reset no longer shows its old share.
+func UsageKeptAfterFailedReading(t *testing.T) {
+	app, show := startUsageFailures(t, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	show()
+	app.WaitFor("id:sidebar-usage-chip-claude/five_hour >> text:Reset", 3*time.Second)
+	app.WaitFor("id:sidebar-usage-chip-claude/weekly >> text:38%", 3*time.Second)
+	app.WaitFor("id:sidebar-usage-chip-codex/five_hour >> text:18%", 3*time.Second)
+	app.Hover("id:sidebar-usage-group-claude")
+	app.WaitFor("text:limiting how often usage can be read", 3*time.Second)
+	app.Screenshot("usage-kept-sidebar")
+	app.HoverOut()
+	app.WaitForGone("text:limiting how often usage can be read", 3*time.Second)
+
+	fixture.OpenUsage(app)
+	show()
+	app.WaitFor("id:usage-card-claude >> id:usage-window-claude-five_hour >> text:Reset", 3*time.Second)
+	app.WaitFor("id:usage-card-claude >> text:limiting how often usage can be read", 3*time.Second)
+	app.WaitFor("id:usage-card-cursor >> text:Sign-in expired", 3*time.Second)
+	if app.Exists("text:97%") {
+		t.Fatal("a window that has reset still shows its old share")
+	}
+	app.Screenshot("usage-kept-dialog")
+}
+
+// UsageKeptAfterFailedReadingPhone is UsageKeptAfterFailedReading on a phone: the card on the settings page and the page about usage.
+func UsageKeptAfterFailedReadingPhone(t *testing.T) {
+	app, show := startUsageFailures(t, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	fixture.PressMobileTab(app, "tab-settings")
+	app.WaitFor("id:more-usage", 5*time.Second)
+	show()
+	// Of Claude's windows the 5-hour one has reset, so the 7-day one is used up furthest.
+	app.WaitFor("id:settings-usage-claude >> text:38%", 3*time.Second)
+	app.Screenshot("usage-kept-phone-settings")
+	app.Press("id:more-usage")
+	app.WaitFor("id:usage-modal >> id:screen-usage", 3*time.Second)
+	show()
+	app.WaitFor("id:usage-window-claude-five_hour >> text:Reset", 3*time.Second)
+	app.WaitFor("id:usage-card-claude >> text:limiting how often usage can be read", 3*time.Second)
+	app.WaitFor("id:usage-card-cursor >> text:Sign-in expired", 3*time.Second)
+	app.Screenshot("usage-kept-phone")
+}

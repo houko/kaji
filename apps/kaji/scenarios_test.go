@@ -42,6 +42,7 @@ func TestKajiAgentReferences(t *testing.T)                 { agents.AgentReferen
 func TestKajiAgentSearchQuery(t *testing.T)                { agents.AgentSearchQuery(t) }
 func TestKajiAgentTitlesVisualAcceptance(t *testing.T)     { agents.AgentTitlesVisualAcceptance(t) }
 func TestKajiAutoPermissionMode(t *testing.T)              { agents.AutoPermissionMode(t) }
+func TestKajiAgentProfile(t *testing.T)                    { agents.AgentProfile(t) }
 func TestKajiGoalModeChip(t *testing.T)                    { agents.GoalModeChip(t) }
 func TestKajiKanbanDispatchVisualAcceptance(t *testing.T)  { agents.KanbanDispatchVisualAcceptance(t) }
 func TestKajiLeadAgentToolGroupsVisual(t *testing.T)       { agents.LeadAgentToolGroupsVisual(t) }
@@ -115,6 +116,7 @@ func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileT
 func TestKajiReviewCommentColumn(t *testing.T)            { gitops.ReviewCommentColumn(t) }
 func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreadsMovedToReview(t) }
 func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
+func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
 
 func TestAgentComputerUseSettingsSwitch(t *testing.T) { hosts.AgentComputerUseSettingsSwitch(t) }
 func TestAgentComputerUseShowsInTheDot(t *testing.T)  { hosts.AgentComputerUseShowsInTheDot(t) }
@@ -145,6 +147,8 @@ func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktop
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
 func TestKajiStudioHostSwitch(t *testing.T)                { hosts.StudioHostSwitch(t) }
 func TestKajiLocalHostName(t *testing.T)                   { hosts.LocalHostName(t) }
+func TestKajiSaveRemoteFiles(t *testing.T)                 { hosts.SaveRemoteFiles(t) }
+func TestKajiPhoneSaveFile(t *testing.T)                   { hosts.PhoneSaveFile(t) }
 func TestKajiDaemonSecurityVisual(t *testing.T)            { hosts.DaemonSecurityVisual(t) }
 func TestKajiDaemonLifecycleVisualAcceptance(t *testing.T) { hosts.DaemonLifecycleVisualAcceptance(t) }
 func TestKajiConnectedHostsVisualAcceptance(t *testing.T)  { hosts.ConnectedHostsVisualAcceptance(t) }
@@ -250,10 +254,18 @@ func TestKajiShortcutScopes(t *testing.T)            { settings.ShortcutScopes(t
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	settings.UsagePaceAndPinsVisualAcceptance(t)
 }
+func TestKajiUsageKeptAfterFailedReading(t *testing.T) { settings.UsageKeptAfterFailedReading(t) }
+func TestKajiUsageKeptAfterFailedReadingPhone(t *testing.T) {
+	settings.UsageKeptAfterFailedReadingPhone(t)
+}
 
 func TestKajiExplorerKeepsEntriesOverStaleFileList(t *testing.T) {
 	workspaces.ExplorerKeepsEntriesOverStaleFileList(t)
 }
+func TestKajiExplorerTreeMarksAndMergedFolders(t *testing.T) {
+	workspaces.ExplorerTreeMarksAndMergedFolders(t)
+}
+func TestKajiPhoneFilesMergedFolders(t *testing.T)      { workspaces.PhoneFilesMergedFolders(t) }
 func TestKajiProjectContentSearch(t *testing.T)         { workspaces.ProjectContentSearch(t) }
 func TestKajiNewWorkspaceCreationProgress(t *testing.T) { workspaces.NewWorkspaceCreationProgress(t) }
 func TestKajiFileObservationVisualAcceptance(t *testing.T) {

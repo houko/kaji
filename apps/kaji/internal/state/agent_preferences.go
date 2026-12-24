@@ -18,6 +18,7 @@ func (u *ChatUXState) resetPreferences() {
 	u.app.ComposerModel.Set("")
 	u.app.ComposerMode.Set("default")
 	u.app.ComposerThinking.Set("medium")
+	u.app.SelectedProfileID.Set("")
 }
 
 func (u *ChatUXState) connectPreferences(cl *client.Client) {
@@ -95,6 +96,9 @@ func (u *ChatUXState) receivePreferences(cl *client.Client, prefs ComposerPrefer
 	s := u.app
 	if s.SelectedAgentID.GetUntracked() == "" && s.ComposerDraft.GetUntracked() == "" && len(u.pending) == 0 {
 		id := s.DefaultNewAgentProvider()
+		if id != s.ComposerProvider.GetUntracked() {
+			s.SelectedProfileID.Set("")
+		}
 		s.ComposerProvider.Set(id)
 		s.ComposerModel.Set("")
 		s.ComposerMode.Set("default")

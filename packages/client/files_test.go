@@ -5,6 +5,7 @@ package client_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -102,4 +103,51 @@ func TestClientFileObservationFlow(t *testing.T) {
 	if ws := mirror.Workspaces(); len(ws) != len(first.Workspaces)+1 {
 		t.Fatalf("mirror workspaces = %d", len(ws))
 	}
+}
+
+// The marks of a listing follow what a client stages and commits right away, although nobody watches the checkout.
+func TestClientListingMarksFollowCheckout(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.name", "Kaji"}, {"config", "user.email", "kaji@example.com"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, "说明.md"), []byte("# 说明\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mark := func(step, want string) {
+		t.Helper()
+		list, err := cl.ListFiles(ctx, repo, "")
+		if err != nil || len(list) != 1 {
+			t.Fatalf("%s: list = %+v, %v", step, list, err)
+		}
+		if list[0].GitState != want {
+			t.Fatalf("%s: mark = %q, want %q", step, list[0].GitState, want)
+		}
+	}
+	mark("new file", "?")
+	if err := cl.StageFiles(ctx, repo, []string{"说明.md"}); err != nil {
+		t.Fatal(err)
+	}
+	mark("staged", "A")
+	if err := cl.Commit(ctx, repo, "docs: add a guide"); err != nil {
+		t.Fatal(err)
+	}
+	mark("committed", "")
 }

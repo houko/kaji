@@ -1,8 +1,6 @@
 package screens
 
 import (
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -633,31 +631,4 @@ func settingsSearchField(cx *core.Scope, id string, value func() string, set fun
 	return core.View{Style: core.Style{Padding: core.Edges{Top: 4, Left: phone.Inset, Right: phone.Inset, Bottom: 8}, FlexShrink: core.NoShrink, Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), AlignSelf: core.AlignCenter}, Children: []core.Node{
 		ui.Input{TestID: id, Value: value, OnChange: set, PlaceholderFunc: hint, LabelFunc: hint, AutoFocus: focus, Style: core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}.Merge(phone.Rounded(phone.RadiusButton))},
 	}}
-}
-
-// settingsSkillsRow opens the skills a profile can carry, with a check mark on those in names.
-func settingsSkillsRow(cx *core.Scope, app *state.AppState, names *core.Signal[[]string]) core.Node {
-	title := func() string { return locales.SkillsTitle(cx) }
-	count := func() string {
-		if n := len(names.Get()); n > 0 {
-			return strconv.Itoa(n)
-		}
-		return ""
-	}
-	choice := motion.Choice{TestID: "profile-skills", Label: title, Text: count, Searchable: true, Multiple: true, Options: func() []motion.ChoiceOption {
-		var out []motion.ChoiceOption
-		chosen := names.Get()
-		for _, sk := range app.Skills.Get() {
-			out = append(out, motion.ChoiceOption{TestID: "profile-skill-" + sk.Name, Label: sk.Name, Chosen: slices.Contains(chosen, sk.Name), Pick: func() {
-				now := slices.Clone(names.GetUntracked())
-				if i := slices.Index(now, sk.Name); i >= 0 {
-					names.Set(slices.Delete(now, i, i+1))
-				} else {
-					names.Set(append(now, sk.Name))
-				}
-			}})
-		}
-		return out
-	}}
-	return settingsLine{TestID: choice.TestID, Title: title, Value: count, Push: true, OnPress: settingsOpenChoice(cx, app, choice)}
 }

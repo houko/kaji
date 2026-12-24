@@ -75,6 +75,20 @@ func TestDiffFileFingerprintFollowsContent(t *testing.T) {
 	if DiffFileFingerprint(untracked) != DiffFileFingerprint(added) {
 		t.Fatal("an untracked file and the same file added have different fingerprints")
 	}
+	// Loading a deferred file, or leaving a loaded one out as the diff grows, is not a change of it. An edit is, though its line counts stay the same.
+	left := protocol.CheckoutDiffFile{Path: "a.go", Status: "modified", Additions: 1, Deletions: 1, Deferred: true, OldBlob: "0a", NewBlob: DiffFileFingerprint(f)}
+	if DiffFileFingerprint(left) != DiffFileFingerprint(f) {
+		t.Fatal("a file has another fingerprint while its contents are left out")
+	}
+	edited := left
+	edited.NewBlob = DiffFileFingerprint(changed)
+	if DiffFileFingerprint(edited) == DiffFileFingerprint(left) {
+		t.Fatal("an edit of a deferred file kept its fingerprint")
+	}
+	gone := protocol.CheckoutDiffFile{Path: "a.go", Status: "deleted", Deletions: 1, OldContent: "package a\n", Patch: "-package a\n"}
+	if DiffFileFingerprint(gone) != DiffFileFingerprint(protocol.CheckoutDiffFile{Path: "a.go", Status: "deleted", Deletions: 1, Deferred: true, OldBlob: DiffFileFingerprint(f)}) || DiffFileFingerprint(gone) == DiffFileFingerprint(f) {
+		t.Fatal("a deleted file's fingerprint does not follow the text it had")
+	}
 }
 
 func TestPruneOldestKeepsNewest(t *testing.T) {
