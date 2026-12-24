@@ -15,7 +15,6 @@ FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS web
 WORKDIR /src
 COPY go.work ./
 COPY apps/kaji/go.mod apps/kaji/go.sum ./apps/kaji/
-COPY apps/kaji/third_party/nsgo-onegit/go.mod ./apps/kaji/third_party/nsgo-onegit/
 COPY apps/cli/go.mod apps/cli/go.sum ./apps/cli/
 COPY packages/protocol/go.mod packages/protocol/go.sum ./packages/protocol/
 COPY packages/sshtunnel/go.mod packages/sshtunnel/go.sum ./packages/sshtunnel/
@@ -39,7 +38,6 @@ ARG TARGETARCH
 WORKDIR /src
 COPY go.work ./
 COPY apps/kaji/go.mod apps/kaji/go.sum ./apps/kaji/
-COPY apps/kaji/third_party/nsgo-onegit/go.mod ./apps/kaji/third_party/nsgo-onegit/
 COPY apps/cli/go.mod apps/cli/go.sum ./apps/cli/
 COPY packages/protocol/go.mod packages/protocol/go.sum ./packages/protocol/
 COPY packages/sshtunnel/go.mod packages/sshtunnel/go.sum ./packages/sshtunnel/
