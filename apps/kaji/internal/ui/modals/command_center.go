@@ -823,7 +823,7 @@ func actionItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	return slices.DeleteFunc(commandItems(cx, app, nil), func(it base.CommandItem) bool { return isEntityRow(it.ID) })
 }
 
-// paletteNeeds are the workspaces of the empty query's Needs you rows: the first paletteDigitKeys of those that wait on the user to act on the hosts Home's host filter keeps, as the Dock badge counts them (state.HomeState.Waiting).
+// paletteNeeds are the workspaces of the empty query's Needs you rows: the first paletteDigitKeys of those that wait on the user to act on any host, as the Dock badge counts them (state.HomeState.Waiting).
 func paletteNeeds(app *state.AppState) []state.RankedWorkspace {
 	needs := app.Home.Waiting()
 	return needs[:min(len(needs), paletteDigitKeys)]
