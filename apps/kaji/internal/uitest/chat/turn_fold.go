@@ -181,7 +181,10 @@ func TurnFoldWaitsForReader(t *testing.T) {
 	kept("Writing")
 
 	// 3. Back at the end both fold, and the shorter transcript stays there.
-	app.Scroll(chat, 100000)
+	// One scroll stops short of the end in a macOS window: https://github.com/nsgo-dev/nsgo/issues/5890
+	for i := 0; i < 5 && !atEnd(); i++ {
+		app.Scroll(chat, 100000)
+	}
 	foldedAtEnd(2)
 	app.Screenshot("turn-fold/03-back-at-the-end")
 
