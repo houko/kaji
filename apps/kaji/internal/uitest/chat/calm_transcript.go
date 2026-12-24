@@ -47,7 +47,7 @@ func CalmTranscript(t *testing.T) {
 		app.WaitForGone("id:rule-dialog", 3*time.Second)
 
 		app.Press("id:sent-picture")
-		app.WaitFor("id:attachment-lightbox-dialog >> role:image", 3*time.Second)
+		app.WaitFor("id:attachment-lightbox-dialog >> text:chart.png", 3*time.Second)
 		app.Key("escape")
 		app.WaitForGone("id:attachment-lightbox-dialog", 3*time.Second)
 
