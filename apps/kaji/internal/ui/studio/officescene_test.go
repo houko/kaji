@@ -106,7 +106,7 @@ func TestOfficeSceneCampus(t *testing.T) {
 	_, scene := officeSceneFixture(t)
 	w := world{built: scene, keys: input.NewActions()}
 	env := scene.Environment
-	if opts := w.rendererOptions(); opts != (scenemodel.RendererOptions{Retained: true}) || w.sampleCount() != 1 {
+	if opts := w.rendererOptions(); opts != (scenemodel.RendererOptions{}) || w.sampleCount() != 1 {
 		t.Fatalf("campus renderer options changed: %+v, %d samples", opts, w.sampleCount())
 	}
 	if scene.Environment.ToneMap != env.ToneMap || scene.Environment.ToneMap.Operator != render3d.ToneMapNone || scene.Environment.HasSSAO {
@@ -163,7 +163,7 @@ func TestOfficeSceneOffice(t *testing.T) {
 	w := world{built: scene, keys: input.NewActions(), office: true}
 	ambient := scene.Environment.Ambient.Intensity
 	opts := w.rendererOptions()
-	if opts.ShadowResolution != 4096 || !opts.Retained || opts.SampleCount != 4 || w.sampleCount() != opts.SampleCount {
+	if opts.ShadowResolution != 4096 || opts.Retained || opts.SampleCount != 4 || w.sampleCount() != opts.SampleCount {
 		t.Fatalf("office renderer options: %+v, view samples %d", opts, w.sampleCount())
 	}
 	if tm := scene.Environment.ToneMap; tm.Operator != render3d.ToneMapNeutral || tm.Exposure != 1.1 {

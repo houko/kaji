@@ -145,6 +145,16 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 				},
+				// What subagents run shows only when it differs from this agent.
+				core.Show{When: func() bool { return subagentModelLabel(app) != "" }, Then: func(cx *core.Scope) core.Node {
+					return core.Text{
+						TestID:      "composer-subagents-chosen",
+						ContentFunc: func() string { return locales.ComposerSubagents(cx, subagentModelLabel(app)) },
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(2), MinWidth: core.Pt(0)},
+						StyleFunc:   theme.Colored(colors.Muted),
+					}
+				}},
 				theme.Icon(lucide.ChevronDown, 11, colors.Muted),
 			},
 		}
@@ -265,6 +275,8 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 				}
 			}),
 
+			subagentModelMenu(cx, app, choose),
+
 			core.Each(controls, func(c protocol.AgentOptionControl) string { return c.Type + ":" + c.Key },
 				func(cx *core.Scope, item func() protocol.AgentOptionControl, _ func() int) core.Node {
 					if item().Type == "select" {
@@ -329,6 +341,99 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 			}),
 		},
 	}
+}
+
+// subagentModelLabel names what subagents run, "" while they run what their creator runs (tracked).
+func subagentModelLabel(app *state.AppState) string {
+	chosen := app.SubagentModel()
+	if chosen.Provider == "" {
+		return ""
+	}
+	if m := app.SubagentModelEntry(); m != nil {
+		return m.Label
+	}
+	return cmp.Or(chosen.Model, chosen.Provider)
+}
+
+// subagentModelMenu picks what the agents that agents create run: what their creator runs, or a provider's model with its thinking level. It is a setting of the host, so it holds for every conversation there. choose closes the menu around it and applies a choice.
+func subagentModelMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()) core.Node {
+	is := func(provider, model string) func() bool {
+		return func() bool {
+			c := app.SubagentModel()
+			return c.Provider == provider && (provider == "" || c.Model == model)
+		}
+	}
+	providers := func() []protocol.ProviderSnapshotEntry {
+		var out []protocol.ProviderSnapshotEntry
+		for _, p := range app.Providers.Get() {
+			if p.Enabled && p.Status != protocol.ProviderStatusUnavailable {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	thinking := func() []protocol.AgentSelectOption {
+		if m := app.SubagentModelEntry(); m != nil {
+			return m.ThinkingOptions
+		}
+		return nil
+	}
+	return core.Show{When: func() bool { return app.ServerInfo.Get().Features.ChildAgentModel }, Then: func(cx *core.Scope) core.Node {
+		return motion.Submenu{
+			TestID: "composer-subagents",
+			Key:    "composer-subagents",
+			TextFunc: func() string {
+				return locales.ComposerSubagents(cx, cmp.Or(subagentModelLabel(app), locales.ComposerSubagentsFollow(cx)))
+			},
+			Icon: lucide.Workflow,
+			Back: locales.ShellBack(cx),
+			Children: []core.Node{
+				ui.MenuLabel{Text: locales.ComposerSubagentsScope(cx, core.Untracked(cx, app.ActiveHostName))},
+				motion.MenuItem{
+					TestID:   "composer-subagents-follow",
+					TextFunc: func() string { return locales.ComposerSubagentsFollow(cx) },
+					Checked:  is("", ""),
+					OnSelect: choose(func() { app.SelectSubagentModel(protocol.ChildAgentModel{}) }),
+				},
+				ui.MenuSeparator{},
+				core.Each(providers, func(p protocol.ProviderSnapshotEntry) string { return p.Provider }, func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+					id := core.Untracked(cx, item).Provider
+					return motion.Submenu{
+						TestID:   "composer-subagents-" + id,
+						Key:      "composer-subagents-" + id,
+						TextFunc: func() string { return nonEmpty(item().Label, id) },
+						Icon:     theme.ProviderIcon(cx, id, core.Untracked(cx, item).Extends),
+						Back:     locales.ShellBack(cx),
+						Children: []core.Node{
+							core.Each(func() []protocol.AgentModelDefinition { return state.VisibleModels(item(), app.SubagentModel().Model) }, func(m protocol.AgentModelDefinition) string { return m.ID }, func(cx *core.Scope, model func() protocol.AgentModelDefinition, _ func() int) core.Node {
+								mid := core.Untracked(cx, model).ID
+								return motion.MenuItem{
+									TestID:   "composer-subagents-" + id + "-" + mid,
+									TextFunc: func() string { return model().Label },
+									Checked:  is(id, mid),
+									OnSelect: choose(func() { app.SelectSubagentModel(protocol.ChildAgentModel{Provider: id, Model: mid}) }),
+								}
+							}),
+						},
+					}
+				}),
+				core.Show{When: func() bool { return len(thinking()) > 0 }, Then: func(cx *core.Scope) core.Node { return ui.MenuSeparator{} }},
+				core.Each(thinking, func(o protocol.AgentSelectOption) string { return o.ID }, func(cx *core.Scope, item func() protocol.AgentSelectOption, _ func() int) core.Node {
+					id := core.Untracked(cx, item).ID
+					return motion.MenuItem{
+						TestID:   "composer-subagents-thinking-" + id,
+						TextFunc: func() string { return item().Label },
+						Checked:  func() bool { return app.SubagentModel().ThinkingOption == id },
+						OnSelect: choose(func() {
+							m := app.DaemonConfig.GetUntracked().ChildAgentModel
+							m.ThinkingOption = id
+							app.SelectSubagentModel(m)
+						}),
+					}
+				}),
+			},
+		}
+	}}
 }
 
 // composerSelectControl is the submenu of a provider option with choices, named by its current choice.

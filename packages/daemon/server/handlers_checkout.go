@@ -70,6 +70,16 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgCheckoutRenameBranchResp, sm.RequestID, resp, nil)
 		return true
 
+	case protocol.MsgCheckoutFetchUpstreamReq:
+		var req protocol.CheckoutFetchUpstreamRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		moved, err := d.git.FetchUpstream(ctx, req.Cwd)
+		if moved {
+			d.notifyCheckoutMutation(req.Cwd)
+		}
+		d.sendSessionReply(client, protocol.MsgCheckoutFetchUpstreamResp, sm.RequestID, protocol.CheckoutFetchUpstreamResponse{Moved: moved}, err)
+		return true
+
 	case protocol.MsgValidateBranchReq:
 		var req protocol.ValidateBranchRequest
 		_ = json.Unmarshal(sm.Data, &req)
