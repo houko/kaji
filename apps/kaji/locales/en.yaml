@@ -2463,10 +2463,34 @@ secretsScopeWorkspace:
   message: Workspace
 secretsRedacted:
   message: "Secret {name}, redacted"
-terminalSplit:
-  message: Split Terminal
-terminalUnsplit:
-  message: Single View
+terminalSplitRight:
+  message: Split right
+terminalSplitDown:
+  message: Split down
+terminalClosePane:
+  message: Close pane
+terminalSwapNext:
+  message: Swap with next pane
+terminalBalance:
+  message: Balance splits
+terminalZoom:
+  message: Zoom pane
+terminalZoomed:
+  message: Zoomed
+terminalReset:
+  message: Reset terminal
+terminalCopyScrollback:
+  message: Copy all output
+terminalCopied:
+  message: Copied
+terminalDropPath:
+  message: Drop to insert the path
+terminalExited:
+  message: Exited
+terminalRestart:
+  message: Restart
+terminalConnectionLost:
+  message: Connection lost
 gitIssuesTitle:
   message: Issues
 gitIssuesEmpty:
@@ -3568,16 +3592,12 @@ terminalFind:
   message: Find in terminal
 terminalFindPlaceholder:
   message: Find
-terminalFindCount:
-  message: "{selected} of {total}"
 terminalFindNoMatches:
   message: No matches
 terminalFindNext:
   message: Next match
 terminalFindPrevious:
   message: Previous match
-terminalFindClose:
-  message: Close find
 terminalNewFromProfile:
   message: New terminal from profile
 newWsLaunch:

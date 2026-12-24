@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
 	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
@@ -325,9 +326,13 @@ type AppState struct {
 	ScriptsError     *core.Signal[string]
 	Terminals        *core.Signal[[]protocol.TerminalInfo]
 	terminalRevision uint64
-	pendingSplit     *terminalSplit
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
+	// TerminalDesk shows the selected workspace's terminals on every layout but the compact one, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
+	TerminalDesk   *core.Signal[*TerminalDesk]
+	TerminalTab    *core.Signal[string]
+	TerminalLayout *core.Signal[*workspace.Layout]
+	deskWanted     *core.Signal[string]
 	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
 	FocusedTerminalID *core.Signal[string]
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
@@ -415,7 +420,6 @@ type AppState struct {
 	ForgeIssues          *core.Signal[[]protocol.ForgeIssue]
 	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
 	JiraIssues           *core.Signal[[]protocol.ForgeIssue]
-	SplitTerminalID      *core.Signal[string]
 	BrowserDesignMode    *core.Signal[bool]
 	BrowserPickedElement *core.Signal[*BrowserElementPick]
 
@@ -706,7 +710,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ForgeIssues:          core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		JiraIssues:           core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
-		SplitTerminalID:      core.NewSignal(cx, ""),
+		TerminalDesk:         core.NewSignal(cx, (*TerminalDesk)(nil)),
+		TerminalTab:          core.NewSignal(cx, ""),
+		TerminalLayout:       core.NewSignalFunc(cx, (*workspace.Layout)(nil), sameTerminalLayout),
+		deskWanted:           core.NewSignal(cx, ""),
 		BrowserDesignMode:    core.NewSignal(cx, false),
 		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),
 		WorkspaceSetups:      core.NewSignalFunc(cx, map[string]protocol.WorkspaceSetupSnapshot{}, nil),
@@ -802,6 +809,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.watchLost(cx)
 
 	s.Shell = newShellUIState(cx, s)
+	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
@@ -1117,8 +1125,12 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnTerminalUpdate: func(ti protocol.TerminalInfo) {
 			s.Scope.Post(func() {
-				if s.ActiveHostID.GetUntracked() == host.ID {
+				switch {
+				case s.ActiveHostID.GetUntracked() != host.ID:
+				case ti.Active:
 					s.upsertTerminal(ti)
+				default:
+					s.terminalEnded(ti)
 				}
 			})
 		},
@@ -1557,8 +1569,6 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.ScriptsError.Set("")
 		s.Terminals.Set(nil)
 		s.ActiveTerminalID.Set("")
-		s.pendingSplit = nil
-		s.SplitTerminalID.Set("")
 		s.WorkspaceEnv.Set(map[string]string{})
 		s.WorkspaceSecrets.Set(nil)
 		s.ForgeIssues.Set(nil)
@@ -2555,11 +2565,22 @@ func (s *AppState) KillTerminal(id string) {
 	if !found {
 		return
 	}
+	s.killTerminal(id, func() {})
+}
+
+// killTerminal ends a terminal on the daemon and then runs done, whether or not that worked.
+func (s *AppState) killTerminal(id string, done func()) {
+	cl, ws := s.Client(), s.SelectedWorkspaceID.GetUntracked()
+	if cl == nil {
+		s.Scope.Post(done)
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		err := cl.KillTerminal(ctx, id)
 		s.Scope.Post(func() {
+			defer done()
 			if s.Client() != cl {
 				return
 			}
@@ -2567,38 +2588,9 @@ func (s *AppState) KillTerminal(id string) {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.mu.Lock()
-			lt := s.liveTerms[id]
-			delete(s.liveTerms, id)
-			s.mu.Unlock()
-			if lt != nil {
-				if lt.Session != nil {
-					_ = lt.Session.Close()
-				}
-				if lt.Conn != nil {
-					_ = lt.Conn.Close()
-				}
-			}
-			if s.SelectedWorkspaceID.GetUntracked() != ws {
-				return
-			}
-			if s.SplitTerminalID.GetUntracked() == id {
-				s.SplitTerminalID.Set("")
-			}
-			next := make([]protocol.TerminalInfo, 0)
-			for _, t := range s.Terminals.GetUntracked() {
-				if t.ID != id {
-					next = append(next, t)
-				}
-			}
-			s.terminalRevision++
-			s.Terminals.Set(next)
-			if s.ActiveTerminalID.GetUntracked() == id {
-				if len(next) > 0 {
-					s.ActiveTerminalID.Set(next[0].ID)
-				} else {
-					s.ActiveTerminalID.Set("")
-				}
+			s.releaseLiveTerminal(id)
+			if s.SelectedWorkspaceID.GetUntracked() == ws {
+				s.dropTerminal(id)
 			}
 		})
 	}()
@@ -2749,21 +2741,16 @@ func (s *AppState) persistRemoteHosts(all []HostEntry) {
 	}
 }
 
-// CreateAndAttachTerminal spawns a PTY terminal on the daemon and opens a live NSGo terminal.Session over it.
+// CreateAndAttachTerminal spawns a PTY terminal on the daemon and shows it.
 func (s *AppState) CreateAndAttachTerminal() {
 	s.CreateAndAttachTerminalWithProfile("")
 }
 
-// CreateAndAttachTerminalWithProfile spawns a terminal from a terminal profile ("" for the default shell) and attaches it. Its title follows the shell until renamed.
+// CreateAndAttachTerminalWithProfile spawns a terminal from a terminal profile ("" for the default shell) and shows it. Its title follows the shell until renamed.
 func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
-	s.createAndAttachTerminal(profileID, nil)
-}
-
-func (s *AppState) createAndAttachTerminal(profileID string, split *terminalSplit) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil {
-		s.finishSplit(split)
 		return
 	}
 	go func() {
@@ -2776,47 +2763,41 @@ func (s *AppState) createAndAttachTerminal(profileID string, split *terminalSpli
 			Rows:        24,
 			Cols:        80,
 		})
-		if err != nil {
-			s.postTerminalResult(cl, info, split, err)
-			return
-		}
-		if s.Client() == cl {
-			s.attachTerminal(cl, info, split)
-		} else if split != nil {
-			s.Scope.Post(func() { s.finishSplit(split) })
-		}
+		s.Scope.Post(func() {
+			switch {
+			case s.Client() != cl:
+			case err != nil:
+				s.NotifyError(err.Error())
+			case s.CompactLayout.GetUntracked():
+				s.attachTerminal(cl, info, false)
+			default:
+				// The desk gives it a tab.
+				s.activateTerminal(info)
+			}
+		})
 	}()
 }
 
-// AttachTerminal connects an NSGo base/terminal.Session to a daemon terminal slot via TerminalConn.
+// AttachTerminal connects an NSGo base/terminal.Session to a daemon terminal slot via TerminalConn, for the compact layout's page.
 func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
-	cl := s.Client()
-	if cl == nil {
-		return
+	if cl := s.Client(); cl != nil {
+		s.attachTerminal(cl, info, false)
 	}
-	s.attachTerminal(cl, info, nil)
-}
-
-func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo, split *terminalSplit) {
-	s.attachTerminalWithMode(cl, info, split, false)
 }
 
 func (s *AppState) reattachTerminal(cl *client.Client, info protocol.TerminalInfo) {
-	s.attachTerminalWithMode(cl, info, nil, true)
+	s.attachTerminal(cl, info, true)
 }
 
-func (s *AppState) attachTerminalWithMode(cl *client.Client, info protocol.TerminalInfo, split *terminalSplit, reattach bool) {
+func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo, reattach bool) {
 	s.mu.Lock()
 	if _, exists := s.liveTerms[info.ID]; exists {
 		s.mu.Unlock()
-		s.postTerminalResultWithMode(cl, info, split, nil, reattach)
+		s.postTerminalResult(cl, info, nil, reattach)
 		return
 	}
 	if s.attachingTerms[info.ID] {
 		s.mu.Unlock()
-		if split != nil {
-			s.Scope.Post(func() { s.finishSplit(split) })
-		}
 		return
 	}
 	s.attachingTerms[info.ID] = true
@@ -2832,7 +2813,7 @@ func (s *AppState) attachTerminalWithMode(cl *client.Client, info protocol.Termi
 		defer cancel()
 		tc, err := cl.OpenTerminalConn(ctx, info.ID)
 		if err != nil {
-			s.postTerminalResultWithMode(cl, info, split, err, reattach)
+			s.postTerminalResult(cl, info, err, reattach)
 			return
 		}
 		lt := &LiveTerminal{Info: info, Conn: tc}
@@ -2843,7 +2824,7 @@ func (s *AppState) attachTerminalWithMode(cl *client.Client, info protocol.Termi
 		})
 		if err != nil {
 			_ = tc.Close()
-			s.postTerminalResultWithMode(cl, info, split, err, reattach)
+			s.postTerminalResult(cl, info, err, reattach)
 			return
 		}
 		s.mu.Lock()
@@ -2851,32 +2832,22 @@ func (s *AppState) attachTerminalWithMode(cl *client.Client, info protocol.Termi
 			s.mu.Unlock()
 			_ = sess.Close()
 			_ = tc.Close()
-			if split != nil {
-				s.Scope.Post(func() { s.finishSplit(split) })
-			}
 			return
 		}
 		lt.Session = sess
 		s.liveTerms[info.ID] = lt
 		s.mu.Unlock()
-		s.postTerminalResultWithMode(cl, info, split, nil, reattach)
+		s.postTerminalResult(cl, info, nil, reattach)
 	}()
 }
 
-func (s *AppState) postTerminalResult(cl *client.Client, info protocol.TerminalInfo, split *terminalSplit, err error) {
-	s.postTerminalResultWithMode(cl, info, split, err, false)
-}
-
-func (s *AppState) postTerminalResultWithMode(cl *client.Client, info protocol.TerminalInfo, split *terminalSplit, err error, reattach bool) {
+func (s *AppState) postTerminalResult(cl *client.Client, info protocol.TerminalInfo, err error, reattach bool) {
 	s.Scope.Post(func() {
 		if s.Client() != cl {
-			s.finishSplit(split)
 			return
 		}
 		if err != nil {
-			if s.finishSplit(split) || split == nil {
-				s.NotifyError(err.Error())
-			}
+			s.NotifyError(err.Error())
 			return
 		}
 		if reattach {
@@ -2886,7 +2857,7 @@ func (s *AppState) postTerminalResultWithMode(cl *client.Client, info protocol.T
 			}
 			return
 		}
-		s.activateAttachedTerminal(info, split)
+		s.activateTerminal(info)
 	})
 }
 

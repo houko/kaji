@@ -2437,10 +2437,34 @@ secretsScopeWorkspace:
   message: 工作区
 secretsRedacted:
   message: "密钥 {name}，已遮盖"
-terminalSplit:
-  message: 分屏终端
-terminalUnsplit:
-  message: 单窗视图
+terminalSplitRight:
+  message: 向右拆分
+terminalSplitDown:
+  message: 向下拆分
+terminalClosePane:
+  message: 关闭窗格
+terminalSwapNext:
+  message: 与下一个窗格互换
+terminalBalance:
+  message: 均分窗格
+terminalZoom:
+  message: 放大窗格
+terminalZoomed:
+  message: 已放大
+terminalReset:
+  message: 重置终端
+terminalCopyScrollback:
+  message: 复制全部输出
+terminalCopied:
+  message: 已复制
+terminalDropPath:
+  message: 松开以插入路径
+terminalExited:
+  message: 已退出
+terminalRestart:
+  message: 重新启动
+terminalConnectionLost:
+  message: 连接已断开
 gitIssuesTitle:
   message: Issues
 gitIssuesEmpty:
@@ -3523,16 +3547,12 @@ terminalFind:
   message: 在终端中查找
 terminalFindPlaceholder:
   message: 查找
-terminalFindCount:
-  message: "{selected} / {total}"
 terminalFindNoMatches:
   message: 无匹配
 terminalFindNext:
   message: 下一个匹配
 terminalFindPrevious:
   message: 上一个匹配
-terminalFindClose:
-  message: 关闭查找
 terminalNewFromProfile:
   message: 从配置新建终端
 newWsLaunch:

@@ -238,7 +238,7 @@ func splitDropTarget(cx *core.Scope, app *state.AppState, pane func() state.Pane
 		case state.PaneChat:
 			app.SelectedAgentID.Get()
 		case state.PaneTerminal:
-			app.ActiveTerminalID.Get()
+			app.TerminalTab.Get()
 		case state.PaneEditor:
 			app.OpenFilePath.Get()
 		case state.PaneDiff:
