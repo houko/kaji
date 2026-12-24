@@ -45,7 +45,7 @@ type session struct {
 	info       protocol.TerminalInfo
 	proc       *ptyProcess
 	scrollback bytes.Buffer
-	subs       map[string]Subscriber
+	subs       map[string]*Subscriber
 	closed     bool
 
 	// token authenticates the activity reports of the agent hooks running in this terminal.
@@ -118,7 +118,7 @@ func (m *Manager) newSession(info protocol.TerminalInfo, proc *ptyProcess, token
 	s := &session{
 		info:        info,
 		proc:        proc,
-		subs:        make(map[string]Subscriber),
+		subs:        make(map[string]*Subscriber),
 		token:       token,
 		manualTitle: manualTitle,
 		emu:         newScreenEmulator(info.Cols, info.Rows),
@@ -289,7 +289,7 @@ func (m *Manager) readLoop(s *session) {
 			subs := make([]Subscriber, 0, len(s.subs))
 			for _, sub := range s.subs {
 				if sub.OnOutput != nil {
-					subs = append(subs, sub)
+					subs = append(subs, *sub)
 				}
 			}
 			s.mu.Unlock()
@@ -325,7 +325,7 @@ func (m *Manager) readLoop(s *session) {
 	subs := make([]Subscriber, 0, len(s.subs))
 	for _, sub := range s.subs {
 		if sub.OnUpdate != nil {
-			subs = append(subs, sub)
+			subs = append(subs, *sub)
 		}
 	}
 	s.mu.Unlock()
@@ -378,7 +378,7 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 	}
 	// Under the session lock no output passes between the snapshot and the subscription.
 	s.mu.Lock()
-	s.subs[subID] = sub
+	s.subs[subID] = &sub
 	info := s.info
 	var snap []byte
 	if s.emu != nil {
@@ -390,7 +390,10 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 	s.mu.Unlock()
 	detach := func() {
 		s.mu.Lock()
-		delete(s.subs, subID)
+		// The same client may have attached again since.
+		if s.subs[subID] == &sub {
+			delete(s.subs, subID)
+		}
 		s.mu.Unlock()
 	}
 	return info, snap, detach, nil

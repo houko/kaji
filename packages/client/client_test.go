@@ -223,3 +223,81 @@ func TestDisconnectClosesTerminalConns(t *testing.T) {
 		t.Fatal("TerminalConn.Read hung after daemon disconnect")
 	}
 }
+
+// TestReattachTerminal lets go of a terminal and attaches to it again on the same connection: the screen is replayed, whatever the terminal wrote meanwhile, and later output still arrives.
+func TestReattachTerminal(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	info, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{Cwd: t.TempDir(), Rows: 24, Cols: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := cl.OpenTerminalConn(ctx, info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = first.Close()
+	// Far more chunks than the client keeps for a terminal that is not attached.
+	if err := cl.SendTerminalInput(ctx, info.ID, "for i in $(seq 1 200); do echo away-$i; sleep 0.005; done; echo away-$((40+2))-done\r"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		out, err := cl.CaptureTerminal(ctx, info.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "away-42-done") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	second, err := cl.OpenTerminalConn(ctx, info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	chunks := make(chan string, 1024)
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := second.Read(buf)
+			if err != nil {
+				close(chunks)
+				return
+			}
+			chunks <- string(buf[:n])
+		}
+	}()
+	var got strings.Builder
+	waitFor := func(want string) {
+		t.Helper()
+		deadline := time.After(10 * time.Second)
+		for !strings.Contains(got.String(), want) {
+			select {
+			case c, ok := <-chunks:
+				if !ok {
+					t.Fatalf("the connection ended before %q", want)
+				}
+				got.WriteString(c)
+			case <-deadline:
+				t.Fatalf("no %q in the attached terminal's output", want)
+			}
+		}
+	}
+	waitFor("away-42-done")
+	if _, err := second.Write([]byte("echo back-$((40+2))\r")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("back-42")
+}
