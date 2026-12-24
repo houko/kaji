@@ -204,6 +204,8 @@ var Parameters = map[string][]string{
 	"InboxSnoozedCount":                 {"count"},
 	"InboxWakeTomorrow":                 {"time_"},
 	"InboxWakeDate":                     {"month", "day", "time_"},
+	"AttentionWaitingAgents":            {"count"},
+	"AttentionWaitingLock":              {"name"},
 	"SidebarNewWhileFrozen":             {"count"},
 	"HomeNewWhileFrozen":                {"count"},
 	"MutedUntil":                        {"time_"},
@@ -656,6 +658,8 @@ type Translation struct {
 	InboxSnoozedCount                 func(count int) string
 	InboxWakeTomorrow                 func(time_ string) string
 	InboxWakeDate                     func(month string, day string, time_ string) string
+	AttentionWaitingAgents            func(count int) string
+	AttentionWaitingLock              func(name string) string
 	SidebarNewWhileFrozen             func(count string) string
 	HomeNewWhileFrozen                func(count int) string
 	MutedUntil                        func(time_ string) string
@@ -8784,6 +8788,8 @@ func init() {
 		i18n.MessageSpec{Key: "inboxSnoozedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "inboxWakeTomorrow", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "inboxWakeDate", Params: []i18n.Param{{Name: "month", Kind: i18n.ParamString}, {Name: "day", Kind: i18n.ParamString}, {Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "attentionWaitingAgents", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "attentionWaitingLock", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sidebarNewWhileFrozen", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "homeNewWhileFrozen", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mutedUntil", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
@@ -9548,6 +9554,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.InboxWakeDate != nil {
 		s.InboxWakeDate = t.InboxWakeDate
+	}
+	if t.AttentionWaitingAgents != nil {
+		s.AttentionWaitingAgents = t.AttentionWaitingAgents
+	}
+	if t.AttentionWaitingLock != nil {
+		s.AttentionWaitingLock = t.AttentionWaitingLock
 	}
 	if t.SidebarNewWhileFrozen != nil {
 		s.SidebarNewWhileFrozen = t.SidebarNewWhileFrozen
@@ -26538,6 +26550,114 @@ func AttentionWorking(cx *core.Scope) string { return textFor(cx, textAttentionW
 
 // AttentionWorking is the package's AttentionWorking in the language of msgs.
 func (msgs Messages) AttentionWorking() string { return msgs.text(textAttentionWorking) }
+
+// AttentionWaitingAgents says "Waiting for {count, plural, one {# agent} other {# agents}}"
+// in the language the app shows under cx.
+//
+// Status of a workspace whose agent ended its turn and goes on when the other agents it waits for are done.
+func AttentionWaitingAgents(cx *core.Scope, count int) string {
+	return For(cx).AttentionWaitingAgents(count)
+}
+
+// AttentionWaitingAgents is the package's AttentionWaitingAgents in the language of msgs.
+func (msgs Messages) AttentionWaitingAgents(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttentionWaitingAgents(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "attentionWaitingAgents", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AttentionWaitingAgents; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "attentionWaitingAgents", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AttentionWaitingAgents; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			b.WriteString("Waiting for ")
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agent")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" agents")
+			}
+			return b.String()
+		case "ja":
+			return "エージェント " + i18n.FormatNumber("ja", float64(count)) + " 件を待機中"
+		case "zh-Hans":
+			return "等 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个智能体"
+		}
+	}
+}
+
+// AttentionWaitingLock says "Waiting for lock {name}"
+// in the language the app shows under cx.
+//
+// Status of a workspace whose agent goes on when it gets the lock called name, which another agent holds.
+func AttentionWaitingLock(cx *core.Scope, name string) string {
+	return For(cx).AttentionWaitingLock(name)
+}
+
+// AttentionWaitingLock is the package's AttentionWaitingLock in the language of msgs.
+func (msgs Messages) AttentionWaitingLock(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttentionWaitingLock(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "attentionWaitingLock", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AttentionWaitingLock; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "attentionWaitingLock", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AttentionWaitingLock; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Waiting for lock " + msgs.arg(name)
+		case "ja":
+			return "ロック " + name + " を待機中"
+		case "zh-Hans":
+			return "等锁 " + name
+		}
+	}
+}
 
 // AttentionSnoozed says "Snoozed"
 // in the language the app shows under cx.

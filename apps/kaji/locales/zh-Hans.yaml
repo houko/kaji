@@ -2661,6 +2661,10 @@ attentionReady:
   message: "待审阅"
 attentionWorking:
   message: "运行中"
+attentionWaitingAgents:
+  message: "等 {count} 个智能体"
+attentionWaitingLock:
+  message: "等锁 {name}"
 attentionSnoozed:
   message: "已推迟"
 attentionIdle:

@@ -2661,6 +2661,10 @@ attentionReady:
   message: "レビュー待ち"
 attentionWorking:
   message: "実行中"
+attentionWaitingAgents:
+  message: "エージェント {count} 件を待機中"
+attentionWaitingLock:
+  message: "ロック {name} を待機中"
 attentionSnoozed:
   message: "スヌーズ中"
 attentionIdle:

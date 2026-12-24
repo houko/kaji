@@ -2697,6 +2697,12 @@ attentionReady:
   description: "Accessibility name of the status glyph of a workspace with an unread finish."
 attentionWorking:
   message: "Working"
+attentionWaitingAgents:
+  message: "Waiting for {count, plural, one {# agent} other {# agents}}"
+  description: "Status of a workspace whose agent ended its turn and goes on when the other agents it waits for are done."
+attentionWaitingLock:
+  message: "Waiting for lock {name}"
+  description: "Status of a workspace whose agent goes on when it gets the lock called name, which another agent holds."
 attentionSnoozed:
   message: "Snoozed"
 attentionIdle:
