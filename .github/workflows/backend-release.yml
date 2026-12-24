@@ -106,6 +106,7 @@ jobs:
           server=github.com/yldm-ai/kaji/packages/daemon/server
           ldflags="-X $server.Version=$version -X $server.Channel=release -X $server.Commit=$GITHUB_SHA"
           echo "KAJI_LDFLAGS=$ldflags" >> "$GITHUB_ENV"
+          .github/scripts/no-mac-widgets.sh
           "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target macos_arm64,windows_x64 \
             -ldflags "$ldflags" apps/kaji
       - name: Check the macOS signature and notarization

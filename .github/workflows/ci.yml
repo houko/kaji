@@ -34,6 +34,7 @@ jobs:
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - run: .github/scripts/next-version_test.sh
       - run: .github/scripts/dev-version_test.sh
+      - run: .github/scripts/no-mac-widgets_test.sh
 
   backend:
     name: Backend and CLI
@@ -157,4 +158,6 @@ jobs:
           git config --global user.email 'ci@example.invalid'
           # The UI tests wait in real time for a real daemon, which a busy runner can exceed: a failed test runs again by itself, and one that fails three times fails the job. nsgotest cannot give all waits more time: https://github.com/nsgo-dev/nsgo/issues/5464
           KAJI_CLI_PATH="$RUNNER_TEMP/kaji-cli" go run gotest.tools/gotestsum@v1.13.0 --format pkgname --rerun-fails=2 --rerun-fails-max-failures=5 --packages=./apps/kaji/... -- -timeout 40m
+          # As the release builds it.
+          .github/scripts/no-mac-widgets.sh
           make build TARGET=macos_arm64
