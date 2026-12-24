@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -22,6 +23,8 @@ func newAgentSplitTestState(t *testing.T) *AppState {
 	s.OpenToolPanes = core.NewSignalFunc(cx, []PaneKind(nil), nil)
 	s.FocusedChatPane = core.NewSignal(cx, ChatPaneMain)
 	s.CompactLayout = core.NewSignal(cx, false)
+	s.TerminalDesk = core.NewSignal(cx, (*TerminalDesk)(nil))
+	s.TerminalLayout = core.NewSignalFunc(cx, (*workspace.Layout)(nil), sameTerminalLayout)
 	s.ComposerOptions = core.NewSignalFunc(cx, map[string]any(nil), nil)
 	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	s.Agents.Set([]protocol.AgentSnapshot{

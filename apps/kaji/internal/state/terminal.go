@@ -2,7 +2,9 @@ package state
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,7 +63,8 @@ func (s *AppState) applyTerminalList(revision uint64, terms []protocol.TerminalI
 		return
 	}
 	s.Terminals.Set(terms)
-	if len(terms) > 0 && s.ActiveTerminalID.GetUntracked() == "" {
+	// The desk's focused pane decides which terminal is the active one on the other layouts.
+	if len(terms) > 0 && s.CompactLayout.GetUntracked() && s.ActiveTerminalID.GetUntracked() == "" {
 		s.ActiveTerminalID.Set(terms[0].ID)
 	}
 	s.reattachSurvivingTerminals(terms)
@@ -116,55 +119,82 @@ func (s *AppState) reattachHostTerminals(cl *client.Client) {
 	}()
 }
 
-type terminalSplit struct {
-	workspace, primary string
-}
-
-// ToggleTerminalSplit binds the secondary pane to this attachment, regardless of how long the PTY takes to connect.
-func (s *AppState) ToggleTerminalSplit() {
-	if s.SplitTerminalID.GetUntracked() != "" {
-		s.SplitTerminalID.Set("")
-		return
-	}
-	ws, active := s.SelectedWorkspaceID.GetUntracked(), s.ActiveTerminalID.GetUntracked()
-	cl := s.Client()
-	if ws == "" || active == "" || cl == nil || s.pendingSplit != nil {
-		return
-	}
-	req := &terminalSplit{workspace: ws, primary: active}
-	s.pendingSplit = req
-	for _, info := range s.Terminals.GetUntracked() {
-		if info.ID != active && (info.WorkspaceID == "" || info.WorkspaceID == ws) {
-			s.attachTerminal(cl, info, req)
-			return
-		}
-	}
-	s.createAndAttachTerminal("", req)
-}
-
-func (s *AppState) finishSplit(req *terminalSplit) bool {
-	if req == nil || s.pendingSplit != req {
-		return false
-	}
-	s.pendingSplit = nil
-	return req.workspace == s.SelectedWorkspaceID.GetUntracked() && req.primary == s.ActiveTerminalID.GetUntracked()
-}
-
-func (s *AppState) activateAttachedTerminal(info protocol.TerminalInfo, split *terminalSplit) {
-	current := s.finishSplit(split)
+// activateTerminal makes a terminal the user started or chose the active one, unless they went to another workspace meanwhile.
+func (s *AppState) activateTerminal(info protocol.TerminalInfo) {
 	if info.WorkspaceID != "" && info.WorkspaceID != s.SelectedWorkspaceID.GetUntracked() {
 		return
 	}
 	s.upsertTerminal(info)
-	if split != nil {
-		if current && info.ID != split.primary {
-			s.SplitTerminalID.Set(info.ID)
-			s.FocusTerminal(info.ID)
-		}
-		return
-	}
 	s.ActiveTerminalID.Set(info.ID)
 	s.FocusTerminal(info.ID)
+}
+
+// terminalEnded takes a terminal that ended out of the list once the daemon no longer has it. One whose program exited stays with its last output until it is closed.
+func (s *AppState) terminalEnded(ti protocol.TerminalInfo) {
+	cl := s.Client()
+	if cl == nil || (ti.WorkspaceID != "" && ti.WorkspaceID != s.SelectedWorkspaceID.GetUntracked()) {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		terms, err := cl.ListTerminals(ctx, ti.WorkspaceID)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			if s.Client() != cl {
+				return
+			}
+			if slices.ContainsFunc(terms, func(t protocol.TerminalInfo) bool { return t.ID == ti.ID }) {
+				s.upsertTerminal(ti)
+				return
+			}
+			s.dropTerminal(ti.ID)
+		})
+	}()
+}
+
+// dropTerminal forgets a terminal the daemon no longer has.
+func (s *AppState) dropTerminal(id string) {
+	next := slices.DeleteFunc(slices.Clone(s.Terminals.GetUntracked()), func(t protocol.TerminalInfo) bool { return t.ID == id })
+	s.terminalRevision++
+	s.Terminals.Set(next)
+	// A desk goes to the pane beside the closed one.
+	if s.TerminalDesk.GetUntracked() != nil || s.ActiveTerminalID.GetUntracked() != id {
+		return
+	}
+	if len(next) > 0 {
+		s.ActiveTerminalID.Set(next[0].ID)
+	} else {
+		s.ActiveTerminalID.Set("")
+	}
+}
+
+// releaseLiveTerminals detaches the terminals attached for the compact layout's page.
+func (s *AppState) releaseLiveTerminals() {
+	s.mu.Lock()
+	ids := slices.Collect(maps.Keys(s.liveTerms))
+	s.mu.Unlock()
+	for _, id := range ids {
+		s.releaseLiveTerminal(id)
+	}
+}
+
+func (s *AppState) releaseLiveTerminal(id string) {
+	s.mu.Lock()
+	lt := s.liveTerms[id]
+	delete(s.liveTerms, id)
+	s.mu.Unlock()
+	if lt == nil {
+		return
+	}
+	if lt.Session != nil {
+		_ = lt.Session.Close()
+	}
+	if lt.Conn != nil {
+		_ = lt.Conn.Close()
+	}
 }
 
 // FocusTerminal tells the daemon the user looks at a terminal, clearing its finished or needs-input attention.
@@ -195,7 +225,10 @@ func (s *AppState) terminalVisible(workspaceID, id string) bool {
 		return false
 	}
 	pane := s.ActivePane.GetUntracked() == PaneTerminal || s.SplitPane.GetUntracked() == PaneTerminal
-	return pane && (s.ActiveTerminalID.GetUntracked() == id || s.SplitTerminalID.GetUntracked() == id)
+	if d := s.TerminalDesk.GetUntracked(); d != nil {
+		return pane && d.showing(id)
+	}
+	return pane && s.ActiveTerminalID.GetUntracked() == id
 }
 
 // onTerminalAttention shows a toast when a terminal the user is not looking at finishes or waits for input, and clears the attention of one they are.
