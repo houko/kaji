@@ -136,8 +136,22 @@ func (s *phoneScripts) logged(cx *core.Scope, r loggedRow) core.Node {
 
 func (s *phoneScripts) scripts(cx *core.Scope) core.Node {
 	app, colors := s.app, s.colors
-	return core.Show{When: func() bool { return len(app.WorkspaceScripts.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
-		return phone.Pad(0, core.View{Style: core.Style{Padding: core.Symmetric(20, 0)}, Children: []core.Node{phone.Label(saying(cx, locales.ScriptsEmpty), phone.TypeBody, colors.Muted, 0)}})
+	broken := func() bool { return app.ScriptsError.Get() != "" }
+	return core.Group{core.Show{When: broken, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "scripts-config-error", Style: core.Style{Padding: core.Symmetric(12, 0), Gap: 8}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
+				core.View{Style: phone.Grow, Children: []core.Node{phone.Label(saying(cx, locales.ScriptsConfigFailed), phone.TypeBody, colors.Danger, 0)}},
+				phone.IconButton{TestID: "scripts-reload", Icon: lucide.RefreshCw, Label: saying(cx, locales.FileReload), Disabled: func() bool { return !phone.Online(app) }, OnPress: app.ReloadScripts},
+			}},
+			phone.Pad(0, phone.MonoBox(cx, "scripts-config-error-detail", app.ScriptsError.Get)),
+		}}
+	}}, core.Show{When: func() bool { return len(app.WorkspaceScripts.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.Show{When: func() bool { return !broken() }, Then: func(cx *core.Scope) core.Node {
+			return phone.Pad(0, core.View{Style: core.Style{Padding: core.Symmetric(20, 0), Gap: 14}, Children: []core.Node{
+				phone.Label(saying(cx, locales.ScriptsEmpty), phone.TypeBody, colors.Muted, 0),
+				phone.Button{TestID: "btn-scripts-configure", Icon: lucide.Sparkles, Text: saying(cx, locales.ScriptsConfigure), Disabled: func() bool { return !phone.Online(app) }, OnPress: app.ConfigureScripts},
+			}})
+		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Each(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string {
 			key := sc.WorkspaceID + "/" + sc.ScriptID
@@ -172,7 +186,7 @@ func (s *phoneScripts) scripts(cx *core.Scope) core.Node {
 				phone.Hairline(cx, phone.Inset+30),
 			}
 		})
-	}}
+	}}}
 }
 
 // health says how a running service answers, unless it does.

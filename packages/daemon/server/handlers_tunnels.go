@@ -61,12 +61,16 @@ func (d *Daemon) openScriptTunnel(req protocol.ScriptTunnelRequest) (protocol.Tu
 		return protocol.TunnelExposure{}, fmt.Errorf("workspace %q not found", req.WorkspaceID)
 	}
 	var script *protocol.ScriptStatus
-	for _, st := range d.scripts.ListStatuses(ws.ID, ws.Cwd) {
+	list, listErr := d.scripts.ListStatuses(ws.ID, ws.Cwd)
+	for _, st := range list {
 		if st.ScriptID == req.ScriptID {
 			cp := st
 			script = &cp
 			break
 		}
+	}
+	if script == nil && listErr != nil {
+		return protocol.TunnelExposure{}, listErr
 	}
 	if script == nil {
 		return protocol.TunnelExposure{}, fmt.Errorf("script %q not found", req.ScriptID)

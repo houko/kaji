@@ -86,6 +86,37 @@ kaji skill status | install | uninstall
 
 Add `--json` to any command for machine-readable output. `kaji run --worktree <branch>` creates an isolated git worktree for the agent.
 
+## Run commands
+
+The scripts of a workspace are the run commands the user starts from the Scripts pane. Declare them in `kaji.yaml` at the root of the workspace and keep them right: update the file when you add, rename or remove a command, move a server to another port, or find an entry that no longer works. Leave the file's other sections alone.
+
+```yaml
+scripts:
+  - id: web
+    name: Web app
+    type: service
+    command: npm install && npm run dev
+    healthUrl: http://127.0.0.1:${PORT}/health
+  - id: api
+    type: service
+    command: go run ./cmd/api
+    cwd: backend
+    servicePort: 8080
+  - id: test
+    command: npm test
+    env:
+      CI: "1"
+```
+
+- `command` is required, and so is an `id` that no other script has. `cwd` is relative to the workspace root.
+- A server is `type: service`. Kaji picks its port and passes it in `PORT`; set `servicePort` only when the port is fixed. Other services are at `KAJI_SERVICE_<ID>_URL`, with the ID in capitals and `_` for other characters.
+- Kaji checks that a service accepts connections on its port, or that `healthUrl` answers when you set it.
+- Install missing dependencies at the start of a server's command, so it also starts in a fresh worktree.
+- Never write a secret into the file. Name the variable and ask the user to add it under Secrets; Kaji passes it to scripts.
+- `autoStart` is not supported: nothing starts until the user or an agent starts it.
+
+After every change call `list_workspace_scripts` `{ workspaceId }` or run `kaji script ls`. A file that cannot be used is reported as an error, and none of its scripts are listed until you fix it. `start_workspace_script` and `stop_workspace_script` `{ workspaceId, scriptName }` run and stop a script.
+
 ## Isolation
 
 Use a worktree (`kaji worktree create` or `kaji run --worktree`) when the agent will edit files in parallel with you or other agents. Use the current directory only for read-only analysis or when the user asks for it.
