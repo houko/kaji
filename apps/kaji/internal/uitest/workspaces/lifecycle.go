@@ -69,6 +69,53 @@ func NewWorkspaceCreationProgress(t *testing.T) {
 	app.WaitFor("text:Analysis for", 20*time.Second)
 }
 
+// WorktreeCreationFailed creates a worktree in a repository whose post-checkout hook fails: the error says so, and once the hook is gone the same branch and folder can be created right away.
+func WorktreeCreationFailed(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 1200, 800)
+
+	repo := filepath.Join(t.TempDir(), "demo")
+	hooks := filepath.Join(repo, ".git", "demo-hooks")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixture.RunGitT(t, repo, "init", "-b", "main")
+	fixture.RunGitT(t, repo, "commit", "--allow-empty", "-m", "init")
+	fixture.RunGitT(t, repo, "config", "core.hooksPath", hooks)
+	if err := os.Mkdir(hooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte("#!/bin/sh\necho 'large files could not be downloaded' >&2\nexit 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	app.WaitFor("id:welcome-open-project", 3*time.Second)
+	app.Press("id:welcome-open-project")
+	create := func(turnOn bool) {
+		app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+		app.Type("id:new-ws-path", repo)
+		if turnOn {
+			app.Press("id:new-ws-worktree-switch")
+		}
+		app.WaitFor("id:new-ws-branch", 3*time.Second)
+		app.Type("id:new-ws-branch", "feat/demo")
+		app.Press("id:new-ws-submit")
+	}
+	create(true)
+	app.WaitFor("text:/post-checkout hook failed: large files could not be downloaded/", 20*time.Second)
+	app.Screenshot("worktree-creation-01-hook-failed")
+	if entries, err := os.ReadDir(filepath.Dir(repo)); err != nil || len(entries) != 1 {
+		t.Fatalf("the failed creation left %v (%v)", entries, err)
+	}
+
+	if err := os.Remove(filepath.Join(hooks, "post-checkout")); err != nil {
+		t.Fatal(err)
+	}
+	// The dialog remembers that this project gets worktrees.
+	create(false)
+	app.WaitForGone("id:new-workspace-dialog", 20*time.Second)
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+}
+
 func FileObservationVisualAcceptance(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 

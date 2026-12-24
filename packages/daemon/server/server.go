@@ -2277,6 +2277,11 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	var untrusted *protocol.UntrustedWorkspaceSource
 	if req.CreateWorktree && proj != nil && proj.IsGitRepo {
 		wt, err := d.createWorkspaceWorktree(ctx, proj.Path, req, baseBranch)
+		var failed *git.WorktreeAddError
+		if errors.As(err, &failed) && !failed.Left {
+			// Nothing of the worktree is left, so the same request may run again.
+			return protocol.Workspace{}, creationRejectedError{err}
+		}
 		if err != nil {
 			return protocol.Workspace{}, err
 		}

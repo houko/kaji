@@ -2340,14 +2340,9 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 		s.WorkspaceCreation.Set(&protocol.CreationSnapshot{Kind: protocol.CreationKindWorkspace, IdempotencyKey: key, Phase: protocol.CreationAccepted})
 	})
 	go func() {
-		var resp protocol.CreateWorkspaceResponse
-		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
-			var err error
-			resp, err = cl.CreateWorkspace(ctx, req)
-			return err
-		})
+		resp, err := s.requestWorkspace(req)
 		if err != nil {
-			s.dropPendingTerminalLaunch()
+			s.dropPendingTerminalLaunch(key)
 			s.Scope.Post(func() {
 				s.finishWorkspaceCreation(key)
 				s.NotifyError(err.Error())
@@ -2361,11 +2356,12 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 				s.upsertAgent(*resp.Agent)
 			}
 			s.NewWorkspaceOpen.Set(false)
+			terminal := s.readyTerminalLaunch(key)
 			s.SelectWorkspace(resp.Workspace.ID)
 			if resp.Agent != nil {
 				s.SelectAgent(resp.Agent.ID)
 			}
-			if s.hasPendingTerminalLaunch() {
+			if terminal {
 				s.ActivePane.Set(PaneTerminal)
 			} else if pane != "" {
 				s.ActivePane.Set(pane)
@@ -2383,12 +2379,7 @@ func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceReque
 	}
 	req.Subscribe = true
 	go func() {
-		var resp protocol.CreateWorkspaceResponse
-		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
-			var err error
-			resp, err = cl.CreateWorkspace(ctx, req)
-			return err
-		})
+		resp, err := s.requestWorkspace(req)
 		s.Scope.Post(func() {
 			if err != nil {
 				t := ui.ToastContent{Type: ui.ToastError, Title: err.Error()}

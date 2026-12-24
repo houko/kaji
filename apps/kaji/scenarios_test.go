@@ -283,6 +283,7 @@ func TestKajiExplorerTreeMarksAndMergedFolders(t *testing.T) {
 func TestKajiPhoneFilesMergedFolders(t *testing.T)      { workspaces.PhoneFilesMergedFolders(t) }
 func TestKajiProjectContentSearch(t *testing.T)         { workspaces.ProjectContentSearch(t) }
 func TestKajiNewWorkspaceCreationProgress(t *testing.T) { workspaces.NewWorkspaceCreationProgress(t) }
+func TestKajiWorktreeCreationFailed(t *testing.T)       { workspaces.WorktreeCreationFailed(t) }
 func TestKajiFileObservationVisualAcceptance(t *testing.T) {
 	workspaces.FileObservationVisualAcceptance(t)
 }

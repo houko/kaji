@@ -277,56 +277,62 @@ func (s *AppState) OpenTerminal(workspaceID, id string) {
 	s.FocusTerminal(id)
 }
 
-// pendingTerminalLaunchTTL bounds how long a terminal launch waits for its workspace, so a failed create does not launch a terminal in a later workspace.
+// pendingTerminalLaunchTTL bounds how long a terminal launch waits for the terminal pane of its workspace once that exists, so a pane that never opened does not launch it in a later workspace.
 const pendingTerminalLaunchTTL = time.Minute
 
 type pendingTerminalLaunch struct {
 	profileID string
-	at        time.Time
+	// key is the creation the launch belongs to, and at when its workspace was created, zero until then.
+	key string
+	at  time.Time
 }
 
 // CreateWorkspaceWithTerminal creates a workspace whose launch target is a terminal from profileID ("" for the default shell) instead of a chat agent (Paseo's new-workspace LaunchTarget).
 func (s *AppState) CreateWorkspaceWithTerminal(req protocol.CreateWorkspaceRequest, profileID string) {
 	req.InitialAgent = nil
 	req.InitialPrompt = ""
+	if strings.TrimSpace(req.IdempotencyKey) == "" {
+		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
+	}
 	s.mu.Lock()
-	s.pendingTermLaunch = &pendingTerminalLaunch{profileID: profileID, at: time.Now()}
+	s.pendingTermLaunch = &pendingTerminalLaunch{profileID: profileID, key: req.IdempotencyKey}
 	s.mu.Unlock()
 	s.CreateWorkspace(req)
 }
 
-// pendingLaunchLocked returns the pending terminal launch unless it expired; s.mu is held.
-func (s *AppState) pendingLaunchLocked() *pendingTerminalLaunch {
-	if p := s.pendingTermLaunch; p != nil && time.Since(p.at) <= pendingTerminalLaunchTTL {
-		return p
-	}
-	s.pendingTermLaunch = nil
-	return nil
-}
-
-func (s *AppState) hasPendingTerminalLaunch() bool {
+// readyTerminalLaunch lets the terminal launch of the creation keyed by key start now that its workspace exists; it reports false when the creation has none.
+func (s *AppState) readyTerminalLaunch(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.pendingLaunchLocked() != nil
+	if s.pendingTermLaunch == nil || s.pendingTermLaunch.key != key {
+		return false
+	}
+	s.pendingTermLaunch.at = time.Now()
+	return true
 }
 
 // TakeTerminalLaunchProfile returns and clears the profile a new workspace's first terminal launches from; ok is false when none is pending.
 func (s *AppState) TakeTerminalLaunchProfile() (profileID string, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p := s.pendingLaunchLocked()
-	if p == nil {
+	p := s.pendingTermLaunch
+	if p == nil || p.at.IsZero() {
 		return "", false
 	}
 	s.pendingTermLaunch = nil
+	if time.Since(p.at) > pendingTerminalLaunchTTL {
+		return "", false
+	}
 	return p.profileID, true
 }
 
-// dropPendingTerminalLaunch forgets the pending terminal launch of a workspace that failed to create, so a later workspace's terminal pane starts the default shell.
-func (s *AppState) dropPendingTerminalLaunch() {
+// dropPendingTerminalLaunch forgets the terminal launch of the creation keyed by key, which failed.
+func (s *AppState) dropPendingTerminalLaunch(key string) {
 	s.mu.Lock()
-	s.pendingTermLaunch = nil
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if s.pendingTermLaunch != nil && s.pendingTermLaunch.key == key {
+		s.pendingTermLaunch = nil
+	}
 }
 
 // TerminalFocusGained records that terminal id's view took the keyboard focus.

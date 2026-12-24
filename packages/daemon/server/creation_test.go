@@ -5,6 +5,9 @@ package server_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -245,5 +248,42 @@ func TestClientReportsConnectionLostForResend(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("pending call never failed after the daemon closed")
+	}
+}
+
+// A creation whose worktree git could not make leaves nothing behind, so the retry with the same key does the work instead of repeating the failure.
+func TestWorkspaceCreationRetriesAfterTheWorktreeFailed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a shell script")
+	}
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-b", "main")
+	gitIn(t, repo, "-c", "user.name=Test", "-c", "user.email=test@kaji.dev", "commit", "--allow-empty", "-m", "init")
+	hook := filepath.Join(t.TempDir(), "post-checkout")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho no lfs here >&2\nexit 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "config", "core.hooksPath", filepath.Dir(hook))
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cl := connectTestClient(t, ctx, d, client.EventHandlers{})
+	req := protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Demo", CreateWorktree: true, BranchName: "feat/demo", IdempotencyKey: "ws-hook"}
+	if _, err := cl.CreateWorkspace(ctx, req); err == nil || !strings.Contains(err.Error(), "post-checkout hook failed: no lfs here") {
+		t.Fatalf("error = %v, want what the hook said", err)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := cl.CreateWorkspace(ctx, req)
+	if err != nil {
+		t.Fatalf("the retry failed: %v", err)
+	}
+	if resp.Workspace.Branch != "feat/demo" || resp.Workspace.Kind != protocol.WorkspaceKindWorktree {
+		t.Fatalf("workspace = %+v", resp.Workspace)
 	}
 }
