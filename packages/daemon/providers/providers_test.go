@@ -119,6 +119,8 @@ func TestHelperProcess(t *testing.T) {
 		runFakeCodexAppServer(false)
 	case "codex-app-server-steer":
 		runFakeCodexAppServer(true)
+	case "codex-app-server-instructions":
+		runFakeCodexInstructionsServer()
 	case "opencode-v2":
 		runFakeOpenCode2()
 	case "muse":
