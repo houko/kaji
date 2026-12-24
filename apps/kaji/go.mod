@@ -27,7 +27,7 @@ require (
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
-	github.com/yldm-tech/ai-logo/nsgo v1.22.0
+	github.com/yldm-tech/ai-logo/nsgo v1.22.1-0.20261224222209-da0f0417bcfa
 	golang.org/x/image v0.49.0
 	mvdan.cc/sh/v3 v3.15.0
 	tailscale.com v1.106.7
