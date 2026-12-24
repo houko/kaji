@@ -624,8 +624,12 @@ gitPush:
   message: プッシュ
 gitPull:
   message: プル
+gitPullCount:
+  message: "プル {count}"
 gitFetch:
   message: フェッチ
+gitAllBranches:
+  message: すべてのブランチ
 gitCommits:
   message: コミット履歴
 gitPullRequest:
@@ -642,8 +646,6 @@ gitChecksRunningCount:
   message: "{count, plural, other {チェック: # 件実行中}}"
 gitChecksPassedCount:
   message: "{count, plural, other {チェック: # 件成功}}"
-gitPulledLatest:
-  message: 最新のコミットをプルしました
 gitPRCreated:
   message: プルリクエストを作成しました
 explorerFiles:
@@ -2423,10 +2425,34 @@ secretsScopeWorkspace:
   message: ワークスペース
 secretsRedacted:
   message: "シークレット {name}（マスク済み）"
-terminalSplit:
-  message: ターミナル分割
-terminalUnsplit:
-  message: 単一表示
+terminalSplitRight:
+  message: 右に分割
+terminalSplitDown:
+  message: 下に分割
+terminalClosePane:
+  message: ペインを閉じる
+terminalSwapNext:
+  message: 次のペインと入れ替え
+terminalBalance:
+  message: 分割を均等にする
+terminalZoom:
+  message: ペインを拡大
+terminalZoomed:
+  message: 拡大中
+terminalReset:
+  message: ターミナルをリセット
+terminalCopyScrollback:
+  message: すべての出力をコピー
+terminalCopied:
+  message: コピーしました
+terminalDropPath:
+  message: ドロップしてパスを挿入
+terminalExited:
+  message: 終了しました
+terminalRestart:
+  message: 再起動
+terminalConnectionLost:
+  message: 接続が切れました
 gitIssuesTitle:
   message: Issue
 gitIssuesEmpty:
@@ -2791,6 +2817,12 @@ settingsToolGroupVisuals:
   message: "ビジュアル返信"
 settingsToolGroupVisualsDesc:
   message: "エージェントがチャットに表示するグラフ・表・図"
+composerSubagents:
+  message: "サブエージェント: {model}"
+composerSubagentsFollow:
+  message: "メインエージェントと同じ"
+composerSubagentsScope:
+  message: "{host} のすべての会話に適用"
 composerModelDefault:
   message: "デフォルト"
 providerDetails:
@@ -3509,16 +3541,12 @@ terminalFind:
   message: ターミナル内を検索
 terminalFindPlaceholder:
   message: 検索
-terminalFindCount:
-  message: "{selected} / {total}"
 terminalFindNoMatches:
   message: 一致なし
 terminalFindNext:
   message: 次の一致
 terminalFindPrevious:
   message: 前の一致
-terminalFindClose:
-  message: 検索を閉じる
 terminalNewFromProfile:
   message: プロファイルから新規ターミナル
 newWsLaunch:
@@ -5528,6 +5556,12 @@ taskRuleReview:
   message: "ルールとして確認"
 taskRuleBasis:
   message: "適用した指示"
+taskBriefInstructions:
+  message: "追加の指示"
+taskBriefMcp:
+  message: "MCP サーバー"
+taskBriefProviderFiles:
+  message: "CLAUDE.md などプロバイダーが自分で読むファイルは、ここには含まれません。"
 taskRuleScope:
   message: "新しいタスクへの適用範囲"
 taskRuleGlobal:
@@ -7751,3 +7785,45 @@ phSettingsAddress:
   message: "アドレス"
 phSettingsRemove:
   message: "コンピューターを削除"
+settingsProviderNotSetUp:
+  message: "未設定"
+kajiAgentService:
+  message: "モデルサービス"
+kajiAgentServiceApi:
+  message: "API の種類"
+kajiAgentServiceApiByModel:
+  message: "モデルに合わせて選択"
+kajiAgentServiceUrl:
+  message: "サービス URL"
+kajiAgentServiceKey:
+  message: "API キー"
+kajiAgentServiceKeyKept:
+  message: "空欄なら保存済みのキーを使います"
+kajiAgentServiceKeyAgain:
+  message: "このサービスのキーを入力してください"
+shellAgentNoService:
+  message: "プロバイダー設定でモデルサービスを設定してから更新してください。"
+nsgoBotConnection:
+  message: "接続"
+nsgoBotAddress:
+  message: "アドレス"
+nsgoBotAccess:
+  message: "アクセスコード"
+nsgoBotAccessHint:
+  message: "ボットのコンピューターで次を実行し、出力を貼り付けてください: {command}"
+nsgoBotAccessKept:
+  message: "空欄なら保存済みのコードを使います"
+shellAgentNoBot:
+  message: "プロバイダー設定で NSGo Bot への接続を設定してから更新してください。"
+forgeCliNotInstalled:
+  message: "このホストに {cli} がないため、プルリクエストを利用できません"
+forgeNotSignedIn:
+  message: "{cli} は {host} にサインインしていません"
+forgeSignInTerminal:
+  message: "ターミナルでサインイン"
+forgeAccountSignedIn:
+  message: "サインイン済み"
+forgeAccountSignedOut:
+  message: "未サインイン"
+forgeAccountUnknown:
+  message: "サインインの状態を確認できません"

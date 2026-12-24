@@ -27,7 +27,7 @@ func openOnboardingProviders(app *nsgotest.App) {
 // assertProviderIcons checks every listed provider row inside scope carries its brand mark.
 func assertProviderIcons(t *testing.T, app *nsgotest.App, scope string) {
 	t.Helper()
-	for _, id := range []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", "demo"} {
+	for _, id := range []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", "kaji", "demo"} {
 		app.WaitFor(scope+" >> id:provider-icon-"+id, 3*time.Second)
 	}
 }

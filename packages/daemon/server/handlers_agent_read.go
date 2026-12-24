@@ -40,7 +40,7 @@ func preferCandidate(candidates []metadata.Candidate, current *metadata.Candidat
 	return append(out, candidates[i+1:]...)
 }
 
-// handleAgentReadRPC serves read_agent and get_agent_activity for clients and connected hosts. Only owner sessions may name an agent on another host, since the read travels over this daemon's host link with the owner's credentials there.
+// handleAgentReadRPC serves read_agent, get_agent_activity and what an agent was told at its start for clients and connected hosts. Only owner sessions may name an agent on another host, since the read travels over this daemon's host link with the owner's credentials there.
 func (d *Daemon) handleAgentReadRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgAgentReadReq:
@@ -59,6 +59,14 @@ func (d *Daemon) handleAgentReadRPC(ctx context.Context, client *wsClient, sm pr
 		}
 		act, err := d.agents.ReadActivity(ctx, req, client.permissions().isOwner())
 		d.sendSessionReply(client, protocol.MsgAgentActivityResp, sm.RequestID, act, err)
+	case protocol.MsgAgentBriefReq:
+		var req protocol.AgentBriefRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentBriefResp, sm.RequestID, nil, err)
+			return true
+		}
+		brief, err := d.agents.Brief(req.AgentID)
+		d.sendSessionReply(client, protocol.MsgAgentBriefResp, sm.RequestID, brief, err)
 	default:
 		return false
 	}

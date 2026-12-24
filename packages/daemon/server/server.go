@@ -285,7 +285,7 @@ func Start(opts Options) (*Daemon, error) {
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
-		providers:        opts.providerRegistry(cfgMgr.Config(), workers),
+		providers:        opts.providerRegistry(cfgMgr.Config(), cfgMgr.HomeDir(), workers),
 		plugins:          plugins.NewManager(st),
 		profiles:         profiles.NewManager(st),
 		usage:            usage.NewService(st),
@@ -949,6 +949,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
+			ChildAgentModel:         true,
 			DispatchAttachments:     true,
 			TaskRules:               true,
 			IdempotentArena:         true,
@@ -975,6 +976,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Kiln:                    true,
 			GoogleWork:              true,
 			DemoWorkspace:           true,
+			AgentBrief:              true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -1637,12 +1639,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgCheckoutDiffResp, sm.RequestID, resp, err)
 
 	case protocol.MsgCheckoutCommitsReq:
-		var req struct {
-			Cwd   string `json:"cwd"`
-			Limit int    `json:"limit"`
-		}
+		var req protocol.CheckoutCommitsRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		commits, err := d.git.Commits(ctx, req.Cwd, req.Limit)
+		commits, err := d.git.Commits(ctx, req)
 		d.sendSessionReply(client, protocol.MsgCheckoutCommitsResp, sm.RequestID, commits, err)
 
 	case protocol.MsgCheckoutBranchesReq:

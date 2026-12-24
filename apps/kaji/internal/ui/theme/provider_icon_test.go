@@ -16,7 +16,7 @@ func TestProviderMarksResolve(t *testing.T) {
 		}
 	}
 	fallback := lucide.Bot()
-	for _, provider := range []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", "demo"} {
+	for _, provider := range []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", "nsgo-bot", "kaji", "demo"} {
 		if ProviderIconSVG(provider, "", false) == fallback {
 			t.Errorf("built-in provider %s falls back to the generic icon", provider)
 		}

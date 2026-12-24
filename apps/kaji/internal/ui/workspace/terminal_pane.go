@@ -1,14 +1,13 @@
 package workspace
 
 import (
-	"fmt"
+	"strings"
 
+	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
 	"github.com/nsgo-dev/nsgo/base"
-	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	uiterm "github.com/nsgo-dev/nsgo/ui/terminal"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -33,73 +32,86 @@ func workspacePanels(cx *core.Scope, app *state.AppState, body core.Node) core.N
 	}
 }
 
-// attachTerminals attaches an existing terminal or launches a fresh shell when the user enters a workspace's Terminal pane. gone reports that the pane no longer belongs to a workspace.
-func attachTerminals(cx *core.Scope, app *state.AppState, gone func(workspace string) bool) {
-	autoStartedWS := core.NewSignal(cx, "")
+// showTerminals asks for the desk of the workspace whose Terminal pane or dock this is, starts a shell in a workspace without any, and clears the attention of the terminals on screen. gone reports that the view no longer belongs to a workspace.
+func showTerminals(cx *core.Scope, app *state.AppState, gone func(workspace string) bool) {
 	cx.Effect(func() {
-		_ = app.ConnGen.Get()
-		ws := app.SelectedWorkspace()
-		allTerms := app.Terminals.Get()
-		activeID := app.ActiveTerminalID.Get()
+		ws := app.SelectedWorkspaceID.Get()
 		cx.Untrack(func() {
-			if ws == nil || gone(ws.ID) {
+			if ws != "" && !gone(ws) {
+				app.ShowTerminals()
+			}
+		})
+	})
+	cx.Effect(func() {
+		if app.TerminalDesk.Get() == nil {
+			return
+		}
+		cx.Untrack(func() {
+			if gone(app.SelectedWorkspaceID.GetUntracked()) || len(app.Terminals.GetUntracked()) > 0 {
 				return
 			}
-			// Terminals of the workspace shown before the list reloads are not this workspace's.
-			terms := make([]protocol.TerminalInfo, 0, len(allTerms))
-			for _, t := range allTerms {
-				if t.WorkspaceID == "" || t.WorkspaceID == ws.ID {
-					terms = append(terms, t)
-				}
-			}
-			if len(terms) > 0 {
-				target := terms[0]
-				for _, t := range terms {
-					if t.ID == activeID {
-						target = t
-						break
-					}
-				}
-				if app.LiveTerminal(target.ID) == nil {
-					app.AttachTerminal(target)
-				} else if activeID == "" {
-					app.ActiveTerminalID.Set(target.ID)
-				}
-				return
-			}
-			if autoStartedWS.GetUntracked() != ws.ID {
-				autoStartedWS.Set(ws.ID)
-				// A workspace created with a terminal launch target starts that profile's terminal.
-				profileID, _ := app.TakeTerminalLaunchProfile()
-				app.CreateAndAttachTerminalWithProfile(profileID)
-			}
+			// A workspace created with a terminal launch target starts that profile's terminal.
+			profileID, _ := app.TakeTerminalLaunchProfile()
+			app.CreateAndAttachTerminalWithProfile(profileID)
 		})
 	})
 
 	// Looking at a terminal clears its finished or needs-input attention.
-	cx.Effect(func() {
-		id := app.ActiveTerminalID.Get()
-		cx.Untrack(func() { app.FocusTerminal(id) })
+	onScreen := core.NewMemo(cx, func() string {
+		var ids []string
+		for _, tab := range terminalTabs(app) {
+			for _, t := range tab.Terminals {
+				if tab.Active {
+					ids = append(ids, t.ID)
+				}
+			}
+		}
+		return strings.Join(ids, " ")
 	})
+	cx.Effect(func() {
+		ids := strings.Fields(onScreen.Get())
+		cx.Untrack(func() {
+			for _, id := range ids {
+				app.FocusTerminal(id)
+			}
+		})
+	})
+	cx.Cleanup(func() { app.FocusedTerminalID.Set("") })
 }
 
-// terminalPane embeds NSGo's Ghostty-powered ui/terminal.View connected over the daemon's binary PTY stream, with Orca-style side-by-side multi-terminal split grid support.
+// terminalTabs are the desk's tabs (tracked), none before there is a desk.
+func terminalTabs(app *state.AppState) []state.TerminalTab {
+	if d := app.TerminalDesk.Get(); d != nil {
+		return d.Tabs()
+	}
+	return nil
+}
+
+// terminalTabKey names a tab after its first terminal.
+func terminalTabKey(t state.TerminalTab) string {
+	if len(t.Terminals) > 0 {
+		return t.Terminals[0].ID
+	}
+	return t.ID
+}
+
+// terminalPane shows the workspace's terminals in tabs of nested splits, under Kaji's own toolbar.
 func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.Node {
 	colors := ui.ColorsOf(cx)
-	var passKeys []string
-	if dockOwner != "" {
-		toggle, _ := state.ShortcutActionByID("terminal.dock")
-		if app.Shell.ShortcutCombo(toggle.ID) == toggle.Default {
-			passKeys = []string{toggle.Default}
-		}
-	}
-	findOpen := core.NewSignal(cx, false)
-	renameOpen := core.NewSignal(cx, false)
+	renameID := core.NewSignal(cx, "")
 	renameDraft := core.NewSignal(cx, "")
 
 	// A workspace change can reach the effect before the old dock unmounts.
-	attachTerminals(cx, app, func(ws string) bool { return dockOwner != "" && (ws != dockOwner || !app.DockVisible()) })
+	showTerminals(cx, app, func(ws string) bool { return dockOwner != "" && (ws != dockOwner || !app.DockVisible()) })
 
+	hasTerminals := core.NewMemo(cx, func() bool { return len(terminalTabs(app)) > 0 })
+	do := func(a workspace.Action) func() {
+		return func() {
+			if d := app.TerminalDesk.GetUntracked(); d != nil {
+				d.Do(a)
+			}
+		}
+	}
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-terminal",
@@ -127,14 +139,15 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
-									core.Each(app.Terminals.Get, func(t protocol.TerminalInfo) string { return t.ID },
-										func(cx *core.Scope, item func() protocol.TerminalInfo, _ func() int) core.Node {
-											selected := func() bool { return app.ActiveTerminalID.Get() == item().ID }
+									core.Each(func() []state.TerminalTab { return terminalTabs(app) }, terminalTabKey,
+										func(cx *core.Scope, item func() state.TerminalTab, _ func() int) core.Node {
 											return motion.Button{
-												TestID:    "terminal-tab-" + item().ID,
+												TestID:    "terminal-tab-" + terminalTabKey(core.Untracked(cx, item)),
 												LabelFunc: func() string { return item().Title },
 												OnPress: func(core.PressEvent) {
-													app.AttachTerminal(item())
+													if d := app.TerminalDesk.GetUntracked(); d != nil {
+														d.SelectTab(core.Untracked(cx, item).ID)
+													}
 												},
 												Style: core.Style{
 													Direction:    core.Row,
@@ -145,13 +158,16 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 													BorderWidth:  1,
 												},
 												StyleFunc: func() core.Style {
-													if selected() {
+													if item().Active {
 														return core.Style{Background: colors.Raised(), BorderColor: colors.Border(), Color: colors.Text()}
 													}
 													return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
 												},
 												Children: []core.Node{
-													terminalActivityDot(cx, item),
+													core.Each(func() []protocol.TerminalInfo { return item().Terminals }, func(t protocol.TerminalInfo) string { return t.ID },
+														func(cx *core.Scope, t func() protocol.TerminalInfo, _ func() int) core.Node {
+															return terminalActivityDot(cx, t)
+														}),
 													theme.Icon(lucide.Terminal, 12, theme.Inherited),
 													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(200), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 												},
@@ -174,62 +190,45 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return app.ActiveTerminalID.Get() != "" },
-								Then: func(cx *core.Scope) core.Node {
-									return motion.Action{
-										TestID: "btn-terminal-split",
-										Icon:   lucide.Columns2,
-										TextFunc: func() string {
-											if app.SplitTerminalID.Get() != "" {
-												return locales.TerminalUnsplit(cx)
-											}
-											return locales.TerminalSplit(cx)
-										},
-										Variant: ui.ButtonOutline,
-										Size:    ui.SizeSmall,
-										OnPress: app.ToggleTerminalSplit,
-									}
-								},
-							},
-							core.Show{
-								When: func() bool { return app.ActiveTerminalID.Get() != "" },
+								When: hasTerminals.Get,
 								Then: func(cx *core.Scope) core.Node {
 									return core.Group{
+										motion.IconButton{
+											TestID:    "btn-terminal-split-right",
+											Icon:      lucide.Columns2,
+											LabelFunc: func() string { return locales.TerminalSplitRight(cx) },
+											OnPress:   do(workspace.SplitRight),
+										},
+										motion.IconButton{
+											TestID:    "btn-terminal-split-down",
+											Icon:      lucide.Rows2,
+											LabelFunc: func() string { return locales.TerminalSplitDown(cx) },
+											OnPress:   do(workspace.SplitDown),
+										},
 										motion.IconButton{
 											TestID:    "btn-terminal-find",
 											Icon:      lucide.Search,
 											LabelFunc: func() string { return locales.TerminalFind(cx) },
-											Selected:  findOpen.Get,
-											OnPress:   func() { findOpen.Set(!findOpen.GetUntracked()) },
+											OnPress:   do(workspace.Find),
 										},
 										motion.IconButton{
 											TestID:    "btn-terminal-rename",
 											Icon:      lucide.Pencil,
 											LabelFunc: func() string { return locales.TerminalRename(cx) },
 											OnPress: func() {
-												tid := app.ActiveTerminalID.GetUntracked()
-												for _, t := range app.Terminals.GetUntracked() {
-													if t.ID == tid {
+												if d := app.TerminalDesk.GetUntracked(); d != nil {
+													if t, ok := d.Focused(); ok {
+														renameID.Set(t.ID)
 														renameDraft.Set(t.Title)
 													}
 												}
-												renameOpen.Set(true)
 											},
 										},
-									}
-								},
-							},
-							core.Show{
-								When: func() bool { return app.ActiveTerminalID.Get() != "" },
-								Then: func(cx *core.Scope) core.Node {
-									return motion.IconButton{
-										TestID:    "btn-kill-terminal",
-										Icon:      lucide.Trash,
-										LabelFunc: func() string { return locales.TerminalKill(cx) },
-										OnPress: func() {
-											if tid := app.ActiveTerminalID.GetUntracked(); tid != "" {
-												app.KillTerminal(tid)
-											}
+										motion.IconButton{
+											TestID:    "btn-kill-terminal",
+											Icon:      lucide.Trash,
+											LabelFunc: func() string { return locales.TerminalKill(cx) },
+											OnPress:   do(workspace.ClosePane),
 										},
 									}
 								},
@@ -241,170 +240,28 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 					},
 				},
 			}),
-			motion.Reveal{
-				When: func() bool { return findOpen.Get() && app.ActiveTerminalID.Get() != "" },
-				Then: func(cx *core.Scope) core.Node { return terminalFindBar(cx, app, findOpen) },
-			},
-			terminalRenameDialog(cx, app, renameOpen, renameDraft),
+			terminalRenameDialog(cx, app, renameID, renameDraft),
 
-			// Terminal viewport (single or Orca-style side-by-side split grid)
 			core.View{
 				TestID: "terminal-viewport",
-				Style:  core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-				// Dropped files type their quoted paths into the active terminal (Paseo's terminal file drop).
-				OnFileDrop: func(uris []string) {
-					text := droppedPathsText(uris)
-					if lt := app.LiveTerminal(app.ActiveTerminalID.GetUntracked()); lt != nil && lt.Session != nil && text != "" {
-						lt.Session.Paste(text)
-					}
-				},
+				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							core.Each(func() []struct {
-								info protocol.TerminalInfo
-								gen  uint64
-							} {
-								gen := app.ConnGen.Get()
-								tid := app.ActiveTerminalID.Get()
-								if tid == "" || app.LiveTerminal(tid) == nil {
-									return nil
-								}
-								for _, t := range app.Terminals.Get() {
-									if t.ID == tid {
-										return []struct {
-											info protocol.TerminalInfo
-											gen  uint64
-										}{{info: t, gen: gen}}
-									}
-								}
-								return nil
-							}, func(item struct {
-								info protocol.TerminalInfo
-								gen  uint64
-							}) string {
-								return fmt.Sprintf("%s:%d", item.info.ID, item.gen)
-							},
-								func(cx *core.Scope, item func() struct {
-									info protocol.TerminalInfo
-									gen  uint64
-								}, _ func() int) core.Node {
-									tid := item().info.ID
-									lt := app.LiveTerminal(tid)
-									if lt == nil || lt.Session == nil {
-										return nil
-									}
-									termTheme := terminal.DarkTheme()
-									if !cx.Dark() {
-										termTheme = terminal.LightTheme()
-									}
-									cx.Cleanup(func() { app.TerminalFocusLost(tid) })
-									return uiterm.View{
-										PassKeys:  passKeys,
-										TestID:    "terminal-view-" + tid,
-										Label:     locales.TerminalInteractive(cx),
-										Terminal:  lt.Session,
-										Theme:     termTheme,
-										Font:      core.Font{Size: core.Points(app.CodeSize.Get())},
-										AutoFocus: true,
-										OnFocus:   func() { app.TerminalFocusGained(tid) },
-										OnBlur:    func() { app.TerminalFocusLost(tid) },
-										Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-									}
-								}),
-							core.Show{
-								When: func() bool {
-									tid := app.ActiveTerminalID.Get()
-									return tid == "" || app.LiveTerminal(tid) == nil
-								},
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10},
-										Children: []core.Node{
-											theme.Icon(lucide.Terminal, 24, colors.Muted),
-											theme.Textf(func() string { return locales.PaneTerminal(cx) }, 14, ui.Medium, colors.Text),
-											motion.Action{
-												TestID:   "btn-start-terminal",
-												TextFunc: func() string { return locales.TerminalNew(cx) },
-												Icon:     lucide.Plus,
-												Variant:  ui.ButtonSecondary,
-												OnPress:  func() { app.CreateAndAttachTerminal() },
-											},
-										},
-									}
-								},
-							},
-						},
-					},
 					core.Show{
-						When: func() bool {
-							sid := app.SplitTerminalID.Get()
-							return sid != "" && sid != app.ActiveTerminalID.Get() && app.LiveTerminal(sid) != nil
-						},
-						Then: func(cx *core.Scope) core.Node {
+						When: hasTerminals.Get,
+						Then: func(cx *core.Scope) core.Node { return app.TerminalDesk.GetUntracked().View() },
+						Else: func(cx *core.Scope) core.Node {
 							return core.View{
-								TestID: "terminal-split-pane",
-								Style: core.Style{
-									FlexGrow:  1,
-									MinHeight: core.Pt(0),
-									MinWidth:  core.Pt(0),
-									Borders:   core.Edges{Left: 1},
-								},
-								StyleFunc: func() core.Style {
-									return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}}
-								},
+								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10},
 								Children: []core.Node{
-									core.Each(func() []struct {
-										info protocol.TerminalInfo
-										gen  uint64
-									} {
-										gen := app.ConnGen.Get()
-										sid := app.SplitTerminalID.Get()
-										if sid == "" || app.LiveTerminal(sid) == nil {
-											return nil
-										}
-										for _, t := range app.Terminals.Get() {
-											if t.ID == sid {
-												return []struct {
-													info protocol.TerminalInfo
-													gen  uint64
-												}{{info: t, gen: gen}}
-											}
-										}
-										return nil
-									}, func(item struct {
-										info protocol.TerminalInfo
-										gen  uint64
-									}) string {
-										return fmt.Sprintf("%s:%d", item.info.ID, item.gen)
+									theme.Icon(lucide.Terminal, 24, colors.Muted),
+									theme.Textf(func() string { return locales.PaneTerminal(cx) }, 14, ui.Medium, colors.Text),
+									motion.Action{
+										TestID:   "btn-start-terminal",
+										TextFunc: func() string { return locales.TerminalNew(cx) },
+										Icon:     lucide.Plus,
+										Variant:  ui.ButtonSecondary,
+										OnPress:  func() { app.CreateAndAttachTerminal() },
 									},
-										func(cx *core.Scope, item func() struct {
-											info protocol.TerminalInfo
-											gen  uint64
-										}, _ func() int) core.Node {
-											sid := item().info.ID
-											lt := app.LiveTerminal(sid)
-											if lt == nil || lt.Session == nil {
-												return nil
-											}
-											termTheme := terminal.DarkTheme()
-											if !cx.Dark() {
-												termTheme = terminal.LightTheme()
-											}
-											cx.Cleanup(func() { app.TerminalFocusLost(sid) })
-											return uiterm.View{
-												PassKeys: passKeys,
-												TestID:   "terminal-split-view-" + sid,
-												Label:    locales.TerminalSplit(cx),
-												Terminal: lt.Session,
-												Theme:    termTheme,
-												Font:     core.Font{Size: core.Points(app.CodeSize.Get())},
-												OnFocus:  func() { app.TerminalFocusGained(sid) },
-												OnBlur:   func() { app.TerminalFocusLost(sid) },
-												Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-											}
-										}),
 								},
 							}
 						},

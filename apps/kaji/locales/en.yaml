@@ -637,8 +637,12 @@ gitPush:
   message: Push
 gitPull:
   message: Pull
+gitPullCount:
+  message: "Pull {count}"
 gitFetch:
   message: Fetch
+gitAllBranches:
+  message: All branches
 gitCommits:
   message: Commits
 gitPullRequest:
@@ -658,8 +662,6 @@ gitChecksRunningCount:
 gitChecksPassedCount:
   message: "{count, plural, one {Checks: # passed} other {Checks: # passed}}"
   description: The pull request card's checks badge when all passed.
-gitPulledLatest:
-  message: Pulled latest commits
 gitPRCreated:
   message: Created pull request
 explorerFiles:
@@ -2444,10 +2446,34 @@ secretsScopeWorkspace:
   message: Workspace
 secretsRedacted:
   message: "Secret {name}, redacted"
-terminalSplit:
-  message: Split Terminal
-terminalUnsplit:
-  message: Single View
+terminalSplitRight:
+  message: Split right
+terminalSplitDown:
+  message: Split down
+terminalClosePane:
+  message: Close pane
+terminalSwapNext:
+  message: Swap with next pane
+terminalBalance:
+  message: Balance splits
+terminalZoom:
+  message: Zoom pane
+terminalZoomed:
+  message: Zoomed
+terminalReset:
+  message: Reset terminal
+terminalCopyScrollback:
+  message: Copy all output
+terminalCopied:
+  message: Copied
+terminalDropPath:
+  message: Drop to insert the path
+terminalExited:
+  message: Exited
+terminalRestart:
+  message: Restart
+terminalConnectionLost:
+  message: Connection lost
 gitIssuesTitle:
   message: Issues
 gitIssuesEmpty:
@@ -2831,6 +2857,15 @@ settingsToolGroupVisuals:
   message: "Visual replies"
 settingsToolGroupVisualsDesc:
   message: "Charts, tables and diagrams agents show in the chat"
+composerSubagents:
+  message: "Subagents: {model}"
+  description: "What the agents run that this agent creates; model is a model's name or composerSubagentsFollow."
+composerSubagentsFollow:
+  message: "Same as the main agent"
+  description: "The choice that subagents run the same model as the agent that creates them."
+composerSubagentsScope:
+  message: "For every conversation on {host}"
+  description: "Heading of the subagent model menu; host is the computer's name."
 composerModelDefault:
   message: "Default"
 providerDetails:
@@ -3549,16 +3584,12 @@ terminalFind:
   message: Find in terminal
 terminalFindPlaceholder:
   message: Find
-terminalFindCount:
-  message: "{selected} of {total}"
 terminalFindNoMatches:
   message: No matches
 terminalFindNext:
   message: Next match
 terminalFindPrevious:
   message: Previous match
-terminalFindClose:
-  message: Close find
 terminalNewFromProfile:
   message: New terminal from profile
 newWsLaunch:
@@ -5594,6 +5625,12 @@ taskRuleReview:
   message: "Review as rule"
 taskRuleBasis:
   message: "Task instructions"
+taskBriefInstructions:
+  message: "Instructions"
+taskBriefMcp:
+  message: "MCP servers"
+taskBriefProviderFiles:
+  message: "The provider also reads files of its own, such as CLAUDE.md."
 taskRuleScope:
   message: "Apply to new tasks in…"
 taskRuleGlobal:
@@ -7834,3 +7871,45 @@ phSettingsAddress:
   message: "Address"
 phSettingsRemove:
   message: "Remove computer"
+settingsProviderNotSetUp:
+  message: "Not set up"
+kajiAgentService:
+  message: "Model service"
+kajiAgentServiceApi:
+  message: "API type"
+kajiAgentServiceApiByModel:
+  message: "Match the model"
+kajiAgentServiceUrl:
+  message: "Service URL"
+kajiAgentServiceKey:
+  message: "API key"
+kajiAgentServiceKeyKept:
+  message: "Leave empty to keep the saved key"
+kajiAgentServiceKeyAgain:
+  message: "Enter the key for this service"
+shellAgentNoService:
+  message: "Set up a model service in Provider settings, then refresh."
+nsgoBotConnection:
+  message: "Connection"
+nsgoBotAddress:
+  message: "Address"
+nsgoBotAccess:
+  message: "Access code"
+nsgoBotAccessHint:
+  message: "Paste what this prints on the bot's computer: {command}"
+nsgoBotAccessKept:
+  message: "Leave empty to keep the saved code"
+shellAgentNoBot:
+  message: "Set up the connection to your NSGo Bot in Provider settings, then refresh."
+forgeCliNotInstalled:
+  message: "{cli} is not installed on this host, so pull requests are out of reach"
+forgeNotSignedIn:
+  message: "{cli} is not signed in to {host}"
+forgeSignInTerminal:
+  message: "Sign in in a terminal"
+forgeAccountSignedIn:
+  message: "Signed in"
+forgeAccountSignedOut:
+  message: "Not signed in"
+forgeAccountUnknown:
+  message: "Sign-in could not be checked"
