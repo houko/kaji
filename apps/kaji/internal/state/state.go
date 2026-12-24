@@ -321,6 +321,11 @@ type AppState struct {
 	terminalRevision  uint64
 	scriptRevision    uint64
 	ActiveTerminalID  *core.Signal[string]
+	// TerminalDesk shows the selected workspace's terminals on every layout but the compact one, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
+	TerminalDesk   *core.Signal[*TerminalDesk]
+	TerminalTab    *core.Signal[string]
+	TerminalLayout *core.Signal[*workspace.Layout]
+	deskWanted     *core.Signal[string]
 	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
 	FocusedTerminalID *core.Signal[string]
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
@@ -395,22 +400,17 @@ type AppState struct {
 	ExternalEditors     []ExternalEditor
 
 	// Orca ADE Extensions: Fleet Dashboard, Kanban, Parallel Arena, Ports, Workspace Env, Design Mode, Split Terminal, Issues
-	SidebarActiveFirst *core.Signal[bool]
-	SidebarGroupByProj *core.Signal[bool]
-	FleetViewMode      *core.Signal[string] // "lanes" | "kanban"
-	ArenaLauncherOpen  *core.Signal[bool]
-	ListeningPorts     *core.Signal[[]protocol.ListeningPort]
-	WorkspaceEnv       *core.Signal[map[string]string]
-	WorkspaceEnvPath   *core.Signal[string]
-	WorkspaceSecrets   *core.Signal[[]protocol.SecretInfo] // names of the secrets in effect, never values: locked rows in the env editor
-	ForgeIssues        *core.Signal[[]protocol.ForgeIssue]
-	LinearIssues       *core.Signal[[]protocol.ForgeIssue]
-	JiraIssues         *core.Signal[[]protocol.ForgeIssue]
-	// TerminalDesk shows the selected workspace's terminals on every layout but the compact one, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
-	TerminalDesk         *core.Signal[*TerminalDesk]
-	TerminalTab          *core.Signal[string]
-	TerminalLayout       *core.Signal[*workspace.Layout]
-	deskWanted           *core.Signal[string]
+	SidebarActiveFirst   *core.Signal[bool]
+	SidebarGroupByProj   *core.Signal[bool]
+	FleetViewMode        *core.Signal[string] // "lanes" | "kanban"
+	ArenaLauncherOpen    *core.Signal[bool]
+	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
+	WorkspaceEnv         *core.Signal[map[string]string]
+	WorkspaceEnvPath     *core.Signal[string]
+	WorkspaceSecrets     *core.Signal[[]protocol.SecretInfo] // names of the secrets in effect, never values: locked rows in the env editor
+	ForgeIssues          *core.Signal[[]protocol.ForgeIssue]
+	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
+	JiraIssues           *core.Signal[[]protocol.ForgeIssue]
 	BrowserDesignMode    *core.Signal[bool]
 	BrowserPickedElement *core.Signal[*BrowserElementPick]
 
