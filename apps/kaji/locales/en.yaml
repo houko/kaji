@@ -4013,6 +4013,8 @@ hostSetupErrUnreachable:
   message: "The host is unreachable"
 hostSetupErrBusy:
   message: "The host runs work that an update would interrupt, so its daemon was not updated"
+hostSetupErrNewer:
+  message: "The host has a newer Kaji. Update Kaji on this computer first"
 hostSetupErrFailed:
   message: "Setting up Kaji failed"
 hostUpgradeRunning:

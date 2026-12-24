@@ -3965,6 +3965,8 @@ hostSetupErrUnreachable:
   message: "无法连接主机"
 hostSetupErrBusy:
   message: "主机上有更新会打断的工作，未更新其守护进程"
+hostSetupErrNewer:
+  message: "主机上的 Kaji 比这台电脑上的新，请先更新这台电脑上的 Kaji"
 hostSetupErrFailed:
   message: "设置 Kaji 失败"
 hostUpgradeRunning:

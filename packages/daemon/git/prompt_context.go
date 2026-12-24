@@ -28,8 +28,8 @@ func (s *Service) PromptContext(ctx context.Context, cwd, baseBranch string) Pro
 	if out, err := runGit(ctx, cwd, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
 		pc.Branch = strings.TrimSpace(out)
 	}
-	if out, err := runGit(ctx, cwd, "merge-base", pc.Base, "HEAD"); err == nil {
-		pc.MergeBase = strings.TrimSpace(out)
+	if point, err := s.branchPoint(ctx, cwd, pc.Base); err == nil {
+		pc.MergeBase = point
 	}
 	since := pc.MergeBase
 	if since == "" {

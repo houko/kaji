@@ -3965,6 +3965,8 @@ hostSetupErrUnreachable:
   message: "ホストに接続できません"
 hostSetupErrBusy:
   message: "更新すると中断される作業がホストで動作中のため、デーモンを更新しませんでした"
+hostSetupErrNewer:
+  message: "ホストの Kaji のほうが新しいバージョンです。先にこのコンピュータの Kaji を更新してください"
 hostSetupErrFailed:
   message: "Kaji のセットアップに失敗しました"
 hostUpgradeRunning:

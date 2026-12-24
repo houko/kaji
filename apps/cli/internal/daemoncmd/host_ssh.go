@@ -66,14 +66,17 @@ func (f *sshTargetFlags) target(raw string) (sshtunnel.Target, error) {
 	return t.Normalize()
 }
 
-// runSSHBootstrap installs, updates and starts kaji on an SSH host, streaming this CLI when the host has the same platform and otherwise using config.yaml's remote_install templates or the official release.
-func runSSHBootstrap(t sshtunnel.Target, asService, force bool) error {
+// runSSHBootstrap installs, updates and starts kaji on an SSH host, streaming this CLI when the host has the same platform and otherwise using config.yaml's remote_install templates or the official release. A newer kaji on the host stays unless downgrade is set.
+func runSSHBootstrap(t sshtunnel.Target, asService, force, downgrade bool) error {
 	mgr, err := config.Open(cmdutil.FlagHome)
 	if err != nil {
 		return err
 	}
 	ri := mgr.Config().RemoteInstall
 	opts := sshtunnel.BootstrapOptions{Target: t, Version: server.Version, URLTemplate: ri.URLTemplate, ChecksumURLTemplate: ri.ChecksumURLTemplate, Release: backendrelease.ForHost(cmdutil.FlagHome, server.Version), Service: asService, Force: force}
+	if !downgrade {
+		opts.Downgrade = backendrelease.Downgrade
+	}
 	if exe, err := os.Executable(); err == nil {
 		opts.Local, _ = sshtunnel.LocalCLI(exe, server.Version)
 	}
@@ -103,7 +106,7 @@ func runSSHBootstrap(t sshtunnel.Target, asService, force bool) error {
 // newHostInstallCmd installs or upgrades kaji on an SSH host and starts its daemon (Cindy installer.ts, Orca ssh-host-server-on-connect.ts).
 func newHostInstallCmd() *cobra.Command {
 	var tf sshTargetFlags
-	var asService, force bool
+	var asService, force, downgrade bool
 	cmd := &cobra.Command{
 		Use:   "install <ssh-host>",
 		Short: "Install or upgrade kaji on an SSH host and start its daemon (ssh config alias, [user@]host or ssh:// URI)",
@@ -113,11 +116,12 @@ func newHostInstallCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runSSHBootstrap(t, asService, force)
+			return runSSHBootstrap(t, asService, force, downgrade)
 		},
 	}
 	tf.register(cmd)
 	cmd.Flags().BoolVar(&asService, "service", false, "Run the remote daemon as a launchd/systemd user service")
 	cmd.Flags().BoolVar(&force, "force", false, "Upgrade even when that interrupts work the remote daemon runs")
+	cmd.Flags().BoolVar(&downgrade, "downgrade", false, "Replace a newer kaji on the host with this version")
 	return cmd
 }

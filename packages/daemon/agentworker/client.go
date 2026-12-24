@@ -207,14 +207,30 @@ func (c *client) keepCommands(k providers.CommandsKeeper) {
 	c.mu.Unlock()
 }
 
+// register adds a turn; its request also receives what happens outside a turn from now on.
 func (c *client) register(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) *clientTurn {
-	t := &clientTurn{id: req.TurnID, req: req, sink: sink, done: make(chan struct{})}
-	t.ctx, t.cancel = context.WithCancel(ctx)
+	t := newClientTurn(ctx, req, sink)
 	c.mu.Lock()
 	c.turns[t.id] = t
 	c.session = &t.req
 	c.cond.Broadcast()
 	c.mu.Unlock()
+	return t
+}
+
+// registerResumed registers a turn that went on while no daemon ran. What happened outside the turn, and the end of the replay, wait for resume: applied before it, the end of the replay would pass unheard and the agent would hold its prompts for good.
+func (c *client) registerResumed(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) *clientTurn {
+	t := newClientTurn(ctx, req, sink)
+	c.mu.Lock()
+	c.turns[t.id] = t
+	c.cond.Broadcast()
+	c.mu.Unlock()
+	return t
+}
+
+func newClientTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) *clientTurn {
+	t := &clientTurn{id: req.TurnID, req: req, sink: sink, done: make(chan struct{})}
+	t.ctx, t.cancel = context.WithCancel(ctx)
 	return t
 }
 

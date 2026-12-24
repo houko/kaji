@@ -4,6 +4,8 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -164,5 +166,55 @@ func TestPrincipalRecheckedOnEveryCall(t *testing.T) {
 	revoked = true
 	if msg := callErr(t, cs, "list_agents", map[string]any{}); !strings.Contains(msg, "revoked") {
 		t.Fatalf("unexpected error: %s", msg)
+	}
+}
+
+// TestReadOnlyPrincipalNamesOnlyReadableDirectories calls every tool a read-only client gets that takes a path, so a tool added later fails here unless checkReadDir covers its argument.
+func TestReadOnlyPrincipalNamesOnlyReadableDirectories(t *testing.T) {
+	srv, _, _ := newTestServer(t, protocol.DaemonConfig{})
+	refused := errors.New("directory refused")
+	srv.deps.ReadDir = func(context.Context, string) error { return refused }
+	cs := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientRead))
+	tools, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Matched against recorded timelines, never read from disk.
+	recorded := map[string]string{"find_agents": "path"}
+	checked := 0
+	for _, tool := range tools.Tools {
+		raw, _ := json.Marshal(tool.InputSchema)
+		var schema struct {
+			Required   []string `json:"required"`
+			Properties map[string]struct {
+				Type any `json:"type"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			t.Fatal(err)
+		}
+		for name := range schema.Properties {
+			namesPath := slices.ContainsFunc([]string{"cwd", "dir", "directory", "path", "paths", "root", "folder"}, func(s string) bool { return strings.HasSuffix(strings.ToLower(name), s) })
+			if !namesPath || recorded[tool.Name] == name {
+				continue
+			}
+			args := map[string]any{}
+			for _, req := range schema.Required {
+				switch schema.Properties[req].Type {
+				case "integer", "number":
+					args[req] = 1
+				default:
+					args[req] = "x"
+				}
+			}
+			args[name] = t.TempDir()
+			if msg := callErr(t, cs, tool.Name, args); !strings.Contains(msg, refused.Error()) {
+				t.Errorf("%s.%s is not checked for a read-only client: %s", tool.Name, name, msg)
+			}
+			checked++
+		}
+	}
+	if checked < 3 {
+		t.Fatalf("only %d path arguments found; git_status, pull_request_read and ci_logs take one", checked)
 	}
 }

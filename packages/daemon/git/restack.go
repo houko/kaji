@@ -25,7 +25,7 @@ var ErrRestackResetDirty = errors.New("the worktree has uncommitted changes that
 // ErrRestackNoCommits refuses a restack of a branch with no commits beyond its base branch.
 var ErrRestackNoCommits = errors.New("the branch has no commits beyond its base branch to restack")
 
-// PrepareRestack records the branch's head, its tree hash, its merge base with base and its commit count, and saves the head under a new refs/kaji/restack/<unix-ts> ref so a rewrite can be undone. It refuses a detached head, the base branch itself, a worktree with uncommitted changes to tracked files and a branch with no commits beyond base. Untracked files do not block it: they are not in any commit and a reset leaves them alone.
+// PrepareRestack records the branch's head, its tree hash, the commit where it left base and its commit count, and saves the head under a new refs/kaji/restack/<unix-ts> ref so a rewrite can be undone. It refuses a detached head, the base branch itself, a worktree with uncommitted changes to tracked files and a branch with no commits beyond base. Untracked files do not block it: they are not in any commit and a reset leaves them alone.
 func (s *Service) PrepareRestack(ctx context.Context, cwd, base string, now time.Time) (protocol.Restack, error) {
 	st := s.LocalStatus(ctx, cwd, base)
 	if !st.IsGitRepo {
@@ -47,11 +47,9 @@ func (s *Service) PrepareRestack(ctx context.Context, cwd, base string, now time
 	if r.OldTree, err = revParse(ctx, cwd, "HEAD^{tree}"); err != nil {
 		return protocol.Restack{}, err
 	}
-	out, err := runGit(ctx, cwd, "merge-base", r.Base, "HEAD")
-	if err != nil {
+	if r.MergeBase, err = s.branchPoint(ctx, cwd, r.Base); err != nil {
 		return protocol.Restack{}, fmt.Errorf("no common history with %s: %w", r.Base, err)
 	}
-	r.MergeBase = strings.TrimSpace(out)
 	if r.OldCommits, err = countCommits(ctx, cwd, r.MergeBase, "HEAD"); err != nil {
 		return protocol.Restack{}, err
 	}
@@ -91,8 +89,8 @@ func (s *Service) VerifyRestack(ctx context.Context, r protocol.Restack) (protoc
 	r.NewHead = head
 	since := r.MergeBase
 	// An agent that replayed the branch onto a newer base moved the merge base; the new commits are counted from where the branch now leaves its base.
-	if out, err := runGit(ctx, r.Cwd, "merge-base", r.Base, "HEAD"); err == nil {
-		since = strings.TrimSpace(out)
+	if point, err := s.branchPoint(ctx, r.Cwd, r.Base); err == nil {
+		since = point
 	}
 	if r.NewCommits, err = countCommits(ctx, r.Cwd, since, "HEAD"); err != nil {
 		return r, err

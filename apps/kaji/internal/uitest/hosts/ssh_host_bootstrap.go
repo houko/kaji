@@ -47,11 +47,14 @@ fi
 exec /bin/sh -c "$*"
 `
 
-// SSHHostBootstrapVisualAcceptance adds an SSH host from ~/.ssh/config, installs kaji on it with a live log, and shows a typed failure (Cindy installer.ts, Orca ssh-host-server-setup-failure.ts).
+// SSHHostBootstrapVisualAcceptance adds an SSH host from ~/.ssh/config, installs kaji on it with a live log, leaves a newer kaji on it alone, and shows a typed failure (Cindy installer.ts, Orca ssh-host-server-setup-failure.ts).
 func SSHHostBootstrapVisualAcceptance(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not installed")
 	}
+	version := server.Version
+	server.Version = "0.1.0.4"
+	t.Cleanup(func() { server.Version = version })
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	writeTestFile(t, filepath.Join(home, ".ssh", "config"), `Host build-box
@@ -106,6 +109,28 @@ Host *
 		t.Fatalf("kaji was not installed on the host: %v", err)
 	}
 	app.Screenshot("ssh-host-bootstrap/setup-ready")
+
+	// Someone with a newer Kaji has updated the host since.
+	link := filepath.Join(home, ".kaji", "bin", "kaji")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, link, `#!/bin/sh
+case "$1 $2" in
+  "version --json") echo '{"version":"0.1.0.5"}' ;;
+  "daemon status") echo '{"process":{"running":true,"healthy":true},"rpc":{"version":"0.1.0.5"}}' ;;
+esac
+`)
+	app.Press("id:ssh-setup-install")
+	app.WaitFor("id:ssh-setup-error", 30*time.Second)
+	if got, want := app.Find("id:ssh-setup-error-summary").Text, "The host has a newer Kaji. Update Kaji on this computer first"; got != want {
+		t.Fatalf("setup error = %q, want %q", got, want)
+	}
+	app.WaitFor("text:0.1.0.5 > 0.1.0.4", 3*time.Second)
+	if info, err := os.Lstat(link); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("the newer kaji was replaced: %v, %v", info, err)
+	}
+	app.Screenshot("ssh-host-bootstrap/setup-newer")
 
 	app.Press("id:add-host-ssh-alias")
 	app.WaitFor("id:add-host-ssh-alias-locked-box", 3*time.Second)
