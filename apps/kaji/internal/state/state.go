@@ -156,7 +156,12 @@ type AppState struct {
 	Lifecycle *DaemonLifecycle
 
 	// Preferences (persisted via NSGo Storage)
-	DockIcon       *core.Persisted[string]
+	DockIcon *core.Persisted[string]
+	// PetPref shows the desktop pet, PetCharacter is who it is, and PetPlace where the user dragged it on the screen; PetHidden puts it away until the app starts again or the setting is turned on.
+	PetPref        *core.Persisted[bool]
+	PetCharacter   *core.Persisted[string]
+	PetPlace       *core.Persisted[PetPlace]
+	PetHidden      *core.Signal[bool]
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
 	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
@@ -538,6 +543,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Toasts:               ui.NewToaster(cx),
 		opts:                 opts,
 		DockIcon:             core.NewPersisted(cx, "kaji.dock-icon", "ice", core.PersistOptions{}),
+		PetPref:              core.NewPersisted(cx, "kaji.pet", false, core.PersistOptions{}),
+		PetCharacter:         core.NewPersisted(cx, "kaji.pet.character", "mira", core.PersistOptions{}),
+		PetPlace:             core.NewPersisted(cx, "kaji.pet.place", PetPlace{}, core.PersistOptions{}),
+		PetHidden:            core.NewSignal(cx, false),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
