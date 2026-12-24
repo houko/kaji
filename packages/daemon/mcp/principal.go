@@ -66,6 +66,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"merge_queued_messages":    protocol.PermWorkspaceWrite,
 	"send_queued_now":          protocol.PermWorkspaceWrite,
 	"reply":                    protocol.PermWorkspaceWrite,
+	"list_locks":               protocol.PermWorkspaceRead,
 	"run_workflow":             protocol.PermAutomationManage,
 	// Saved prompts: listing them reads, running one messages or starts an agent.
 	"list_prompts": protocol.PermWorkspaceRead,

@@ -73,6 +73,8 @@ type orchestration struct {
 	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
 	questions      map[string]store.ParentQuestion
 	questionTimers map[string]*time.Timer
+	// waitsForLock reports whether an agent waits in the queue of a lock.
+	waitsForLock func(agentID string) bool
 }
 
 func newOrchestration() *orchestration {
@@ -146,6 +148,32 @@ func (m *Manager) SetRuntimeTools(rt RuntimeTools) {
 	m.orch.mu.Lock()
 	m.orch.tools = rt
 	m.orch.mu.Unlock()
+}
+
+// SetLockWaits tells the manager which agents wait for a lock. The end of such an agent's turn is not the end of its work.
+func (m *Manager) SetLockWaits(waits func(agentID string) bool) {
+	m.orch.mu.Lock()
+	m.orch.waitsForLock = waits
+	m.orch.mu.Unlock()
+}
+
+func (m *Manager) waitsForLock(agentID string) bool {
+	m.orch.mu.Lock()
+	waits := m.orch.waitsForLock
+	m.orch.mu.Unlock()
+	return waits != nil && waits(agentID)
+}
+
+// inLaterTurn reports whether the agent already runs a turn after turnID.
+func (m *Manager) inLaterTurn(agentID, turnID string) bool {
+	snap, ok := m.Get(agentID)
+	return ok && snap.Status == protocol.AgentStatusRunning && snap.ActiveTurnID != "" && snap.ActiveTurnID != turnID
+}
+
+// NotifyLock sends an agent the marked message that it got or lost the lock called name; event is one of the AgentNotificationLock events.
+func (m *Manager) NotifyLock(agentID, event, name, text string) error {
+	_, err := m.sendMessage(protocol.SendAgentMessageRequest{AgentID: agentID, Text: text}, &protocol.AgentMessageSource{Kind: protocol.AgentMessageKindLock, Title: name, Event: event})
+	return err
 }
 
 // SetAgentTokenKey derives the agents' MCP tokens from key, a secret that stays the same across daemon restarts, so a session that outlives the daemon keeps its access. Without it the tokens of one daemon process stop working when it ends.
@@ -441,6 +469,8 @@ var notificationToolNames = map[string]string{
 	protocol.AgentNotificationErrored:            "agent_errored",
 	protocol.AgentNotificationPermissionRequired: "agent_needs_permission",
 	protocol.AgentNotificationClosed:             "agent_closed",
+	protocol.AgentNotificationLockGranted:        "lock_granted",
+	protocol.AgentNotificationLockLost:           "lock_lost",
 }
 
 // Timeline tool names for the other marked message kinds.
@@ -453,7 +483,7 @@ var sourcedKindToolNames = map[string]string{
 // sourcedMessageItem turns a prompt row into the completed tool-call row clients show for a message from another agent or the daemon.
 func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSource) protocol.TimelineItem {
 	name := "agent_message"
-	if src.Kind == protocol.AgentMessageKindNotification {
+	if src.Kind == protocol.AgentMessageKindNotification || src.Kind == protocol.AgentMessageKindLock {
 		if n, ok := notificationToolNames[src.Event]; ok {
 			name = n
 		}
@@ -463,6 +493,10 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSo
 	label := src.Title
 	if label == "" {
 		label = src.AgentID
+	}
+	detailType := protocol.ToolDetailSubAgent
+	if src.Kind == protocol.AgentMessageKindLock {
+		detailType = protocol.ToolDetailPlainText
 	}
 	return protocol.TimelineItem{
 		Type:          protocol.TimelineToolCall,
@@ -474,7 +508,7 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSo
 		Attachments:   item.Attachments,
 		CheckpointRef: item.CheckpointRef,
 		Detail: &protocol.ToolCallDetail{
-			Type:        protocol.ToolDetailSubAgent,
+			Type:        detailType,
 			SubAgentID:  src.AgentID,
 			Description: label,
 			Output:      item.Text,
@@ -485,9 +519,14 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSo
 // formatAgentMessage appends a marker naming the sender to the text a provider receives. The marker follows the body so the first character stays the sender's (providers read slash commands there), and `length` bounds the body so marker syntax inside it cannot split it.
 func formatAgentMessage(id string, src *protocol.AgentMessageSource, text string) string {
 	text = strings.TrimLeft(text, " \t\r\n")
-	attrs := [][2]string{{"kind", src.Kind}, {"message-id", id}, {"source-agent-id", src.AgentID}}
-	if src.Title != "" {
-		attrs = append(attrs, [2]string{"source-agent-title", src.Title})
+	attrs := [][2]string{{"kind", src.Kind}, {"message-id", id}}
+	if src.Kind == protocol.AgentMessageKindLock {
+		attrs = append(attrs, [2]string{"lock", src.Title})
+	} else {
+		attrs = append(attrs, [2]string{"source-agent-id", src.AgentID})
+		if src.Title != "" {
+			attrs = append(attrs, [2]string{"source-agent-title", src.Title})
+		}
 	}
 	if src.Event != "" {
 		attrs = append(attrs, [2]string{"event", src.Event})
@@ -635,6 +674,9 @@ func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID strin
 			if sub.ReportedTurnID != turnID {
 				m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, pendingWork: true})
 			}
+		case m.waitsForLock(child.ID) || m.inLaterTurn(child.ID, turnID):
+			// The child ended its turn to wait for a lock, which starts its next one or already did; keep watching silently.
+			m.startFollowing(sub)
 		default:
 			if sub.ReportedTurnID != turnID {
 				m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished})
