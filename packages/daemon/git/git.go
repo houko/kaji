@@ -283,8 +283,9 @@ func readWorktreeFile(absPath string) string {
 	return string(b)
 }
 
-// Commits returns recent commit history with parent hashes and refs for the commit graph.
-func (s *Service) Commits(ctx context.Context, cwd string, limit int) ([]protocol.GitCommit, error) {
+// Commits returns a page of commit history with parent hashes and refs for the commit graph, 60 commits when the request names no limit up to 500.
+func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsRequest) ([]protocol.GitCommit, error) {
+	cwd, limit := req.Cwd, req.Limit
 	if !s.IsGitRepo(ctx, cwd) {
 		return nil, nil
 	}
@@ -295,7 +296,12 @@ func (s *Service) Commits(ctx context.Context, cwd string, limit int) ([]protoco
 	const recSep = "\x1e"
 	format := "%H" + sep + "%h" + sep + "%P" + sep + "%s" + sep + "%an" + sep + "%ae" + sep + "%D" + sep + "%cI" + recSep
 	// Full ref names tell the branch feat/x from a branch x of the remote feat.
-	out, err := runGit(ctx, cwd, "log", "-n", strconv.Itoa(limit), "--decorate=full", "--format="+format)
+	args := []string{"log", "-n", strconv.Itoa(limit), "--skip", strconv.Itoa(max(req.Skip, 0)), "--decorate=full", "--format=" + format}
+	if req.AllBranches {
+		// Not --all, which has the stash and refs of tools too.
+		args = append(args, "HEAD", "--branches", "--remotes")
+	}
+	out, err := runGit(ctx, cwd, args...)
 	if err != nil {
 		return nil, err
 	}

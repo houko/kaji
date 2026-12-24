@@ -26,12 +26,13 @@ func TestGraphRefs(t *testing.T) {
 		t.Errorf("graphRefs = %+v, want %+v", got, want)
 	}
 	// An older daemon sends short names only.
-	got = graphRefs(protocol.GitCommit{Refs: []string{"HEAD -> main", "tag: v1", "origin/main", "topic"}})
+	got = graphRefs(protocol.GitCommit{Refs: []string{"HEAD -> main", "tag: v1", "origin/main", "topic", "HEAD"}})
 	want = []commitgraph.Ref{
 		{Name: "main", Kind: commitgraph.RefHead, Current: true},
 		{Name: "v1", Kind: commitgraph.RefTag},
 		{Name: "origin/main", Kind: commitgraph.RefRemote},
 		{Name: "topic", Kind: commitgraph.RefBranch},
+		{Name: "HEAD", Kind: commitgraph.RefHead, Current: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("graphRefs of short names = %+v, want %+v", got, want)

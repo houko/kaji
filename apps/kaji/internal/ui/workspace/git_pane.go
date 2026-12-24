@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,7 +89,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	graphCommits := core.NewMemoFunc(cx, func() []commitgraph.Commit {
 		raw := app.GitCommits.Get()
 		out := make([]commitgraph.Commit, 0, len(raw))
-		for i, c := range raw {
+		for _, c := range raw {
+			refs := graphRefs(c)
 			out = append(out, commitgraph.Commit{
 				Hash:    c.Hash,
 				Parents: c.Parents,
@@ -96,8 +98,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				Subject: c.Subject,
 				Author:  c.Author,
 				Date:    c.Timestamp,
-				Refs:    graphRefs(c),
-				Head:    i == 0,
+				Refs:    refs,
+				Head:    slices.ContainsFunc(refs, func(r commitgraph.Ref) bool { return r.Kind == commitgraph.RefHead }),
 			})
 		}
 		return out
@@ -824,11 +826,24 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(6, 12), FlexShrink: core.NoShrink},
+						Children: []core.Node{
+							theme.Textf(func() string { return locales.GitCommits(cx) }, 12, ui.Medium, colors.Muted),
+							motion.Checkbox{
+								TestID:   "git-all-branches",
+								TextFunc: func() string { return locales.GitAllBranches(cx) },
+								Checked:  app.GitHistory.AllBranches.Get,
+								OnChange: app.GitHistory.SetAllBranches,
+							},
+						},
+					},
 					commitgraph.View{
-						TestID:    "git-commit-graph",
-						Commits:   graphCommits.Get,
-						Selection: selection,
-						Label:     locales.GitCommits(cx),
+						TestID:     "git-commit-graph",
+						Commits:    graphCommits.Get,
+						Selection:  selection,
+						OnLoadMore: app.GitHistory.LoadMore,
+						Label:      locales.GitCommits(cx),
 						Empty: core.View{
 							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 							Children: []core.Node{
@@ -871,7 +886,9 @@ func shortRefs(short []string) []commitgraph.Ref {
 	var refs []commitgraph.Ref
 	for _, r := range short {
 		ref := commitgraph.Ref{Name: r}
-		if name, ok := strings.CutPrefix(r, "HEAD -> "); ok {
+		if r == "HEAD" {
+			ref.Kind, ref.Current = commitgraph.RefHead, true
+		} else if name, ok := strings.CutPrefix(r, "HEAD -> "); ok {
 			ref = commitgraph.Ref{Name: name, Kind: commitgraph.RefHead, Current: true}
 		} else if name, ok := strings.CutPrefix(r, "tag: "); ok {
 			ref = commitgraph.Ref{Name: name, Kind: commitgraph.RefTag}

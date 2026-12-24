@@ -60,7 +60,7 @@ func TestGitServiceStatusDiffCommitsWorktree(t *testing.T) {
 		t.Fatalf("expected 2 diff files, got %d", len(diffs))
 	}
 
-	commits, err := svc.Commits(ctx, repo, 10)
+	commits, err := svc.Commits(ctx, protocol.CheckoutCommitsRequest{Cwd: repo, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

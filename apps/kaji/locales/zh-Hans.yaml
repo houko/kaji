@@ -628,6 +628,8 @@ gitPullCount:
   message: "拉取 {count}"
 gitFetch:
   message: 获取
+gitAllBranches:
+  message: 全部分支
 gitCommits:
   message: 提交历史
 gitPullRequest:

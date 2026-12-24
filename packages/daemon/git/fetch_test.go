@@ -359,7 +359,7 @@ func TestCommitsNameTheirRefs(t *testing.T) {
 	r.git("tag", "v1.0")
 	refs := func() ([]string, []protocol.GitRef) {
 		t.Helper()
-		commits, err := r.svc.Commits(r.ctx, r.dir, 1)
+		commits, err := r.svc.Commits(r.ctx, protocol.CheckoutCommitsRequest{Cwd: r.dir, Limit: 1})
 		if err != nil || len(commits) != 1 {
 			t.Fatalf("commits = %v, %v", commits, err)
 		}
@@ -387,5 +387,45 @@ func TestCommitsNameTheirRefs(t *testing.T) {
 	}
 	if short, list := parseDecoration(""); short != nil || list != nil {
 		t.Errorf("a commit without refs = %q, %+v", short, list)
+	}
+}
+
+func TestCommitsByPage(t *testing.T) {
+	r := newRemoteRepo(t)
+	for _, name := range []string{"one", "two", "three"} {
+		r.git("commit", "-q", "--allow-empty", "-m", name)
+	}
+	r.git("checkout", "-q", "-b", "side", "HEAD~2")
+	r.git("commit", "-q", "--allow-empty", "-m", "aside")
+	r.write("dirty.txt", "x\n")
+	r.git("add", "-A")
+	r.git("stash", "-q")
+	r.git("checkout", "-q", "main")
+	subjects := func(req protocol.CheckoutCommitsRequest) []string {
+		t.Helper()
+		req.Cwd = r.dir
+		commits, err := r.svc.Commits(r.ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, c := range commits {
+			out = append(out, c.Subject)
+		}
+		return out
+	}
+	all := subjects(protocol.CheckoutCommitsRequest{Limit: 50})
+	if len(all) != 4 || all[0] != "three" || slices.Contains(all, "aside") {
+		t.Fatalf("history of main = %q", all)
+	}
+	if got := subjects(protocol.CheckoutCommitsRequest{Limit: 2, Skip: 1}); !slices.Equal(got, all[1:3]) {
+		t.Fatalf("second page = %q, want %q", got, all[1:3])
+	}
+	if got := subjects(protocol.CheckoutCommitsRequest{Limit: 2, Skip: 9}); len(got) != 0 {
+		t.Fatalf("page past the end = %q", got)
+	}
+	branches := subjects(protocol.CheckoutCommitsRequest{Limit: 50, AllBranches: true})
+	if len(branches) != 5 || !slices.Contains(branches, "aside") {
+		t.Fatalf("history of all branches = %q, want main's and aside without the stash", branches)
 	}
 }

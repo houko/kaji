@@ -294,6 +294,8 @@ type AppState struct {
 	GitRecovery *GitRecoveryState
 	// Ship holds the Ship primary action's runs and the dialogs it opens (see ship.go and ship_run.go).
 	Ship *ShipState
+	// GitHistory pages through GitCommits.
+	GitHistory *GitHistoryState
 
 	// Workspace Explorer / Editor / Diff / Git / Browser / Scripts / Terminals
 	WorkspaceFiles   *core.Signal[[]protocol.FileEntry]
@@ -743,6 +745,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Prompts = newPromptsState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 	s.Ship = newShipState(cx, s)
+	s.GitHistory = newGitHistoryState(cx, s)
 	s.Slot = newAttentionSlotState(cx, s)
 	s.initTaskRecords()
 	s.Home = newHomeState(cx, s)
@@ -1630,6 +1633,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		return
 	}
 	diffReq, diffOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
+	history := s.GitHistory.scope(cwd)
 	scriptsAtStart := s.scriptRevision
 	termsAtStart := s.terminalRevision
 	go func() {
@@ -1641,7 +1645,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		if diffOK {
 			diffResp, _ = cl.CheckoutDiff(ctx, diffReq)
 		}
-		commits, _ := cl.CheckoutCommits(ctx, cwd, 50)
+		commits, _ := cl.CheckoutCommits(ctx, history.request(0, historyPage))
 		branches, _ := cl.CheckoutBranches(ctx, cwd)
 		scriptList, scriptErr := cl.ListScripts(ctx, wsID, cwd)
 		terms, termsErr := cl.ListTerminals(ctx, wsID)
@@ -1670,7 +1674,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			if reviewsErr == nil {
 				s.Reviews.apply(reviews...)
 			}
-			s.GitCommits.Set(commits)
+			s.GitHistory.applyFirst(history, commits)
 			s.GitBranches.Set(branches)
 			if scriptErr == nil && scriptsAtStart == s.scriptRevision {
 				s.WorkspaceScripts.Set(scriptList)

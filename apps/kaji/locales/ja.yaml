@@ -628,6 +628,8 @@ gitPullCount:
   message: "プル {count}"
 gitFetch:
   message: フェッチ
+gitAllBranches:
+  message: すべてのブランチ
 gitCommits:
   message: コミット履歴
 gitPullRequest:
