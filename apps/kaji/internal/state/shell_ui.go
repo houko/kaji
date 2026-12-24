@@ -490,7 +490,7 @@ func (sh *ShellUIState) RequestArchiveWorkspaces(ids []string) {
 	if len(targets) == 0 {
 		return
 	}
-	sh.confirmRiskyThen(targets, sh.ArchiveWorkspacesNow)
+	sh.confirmRiskyThen(targets, sh.archiveRemovingWorktrees)
 }
 
 // confirmRiskyThen runs act on targets right away, or through the bulk archive confirmation when any of them could lose work, which then passes force.
@@ -512,7 +512,7 @@ func (sh *ShellUIState) ConfirmBulkArchive() {
 	act := sh.bulkArchiveAction
 	sh.bulkArchiveAction = nil
 	if act == nil {
-		act = sh.ArchiveWorkspacesNow
+		act = sh.archiveRemovingWorktrees
 	}
 	targets := make([]protocol.Workspace, 0, len(risks))
 	for _, r := range risks {
@@ -530,7 +530,7 @@ func (sh *ShellUIState) ConfirmArchiveWorkspace(w protocol.Workspace, always boo
 			sh.app.ArchiveConfirmWS.Set(&cp)
 			return
 		}
-		sh.ArchiveWorkspacesNow([]protocol.Workspace{w}, false)
+		sh.ArchiveWorkspacesNow([]protocol.Workspace{w}, true, false)
 	})
 }
 
@@ -572,21 +572,35 @@ func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done f
 // undoWindow is how long the toast of a Done, Snooze or Archive offers Undo; archived worktrees stay on disk until that toast closes (Paseo WORKSPACE_ARCHIVE_UNDO_WINDOW_MS).
 var undoWindow = 5 * time.Second
 
-// ArchiveWorkspacesNow archives the workspaces and offers an undo toast. Worktree directories are removed from disk only once that toast closes without an undo, so Undo never brings back a workspace whose checkout is already gone.
-func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, force bool) {
+// archiveTimeout is how long one workspace has to be archived.
+const archiveTimeout = 30 * time.Second
+
+// archiveRemovingWorktrees is ArchiveWorkspacesNow for the archives that offer no choice about the worktrees.
+func (sh *ShellUIState) archiveRemovingWorktrees(targets []protocol.Workspace, force bool) {
+	sh.ArchiveWorkspacesNow(targets, true, force)
+}
+
+// ArchiveWorkspacesNow archives the workspaces and offers an undo toast. With removeWorktrees the worktree directories are removed from disk, only once that toast closes without an undo, so Undo never brings back a workspace whose checkout is already gone.
+func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, removeWorktrees, force bool) {
 	app := sh.app
+	if len(targets) == 0 {
+		return
+	}
 	cl := app.Client()
-	if cl == nil || len(targets) == 0 {
+	if cl == nil {
+		app.NotifyError(locales.DaemonNotConnected(app.Scope))
 		return
 	}
 	sh.ClearSelection()
+	// The archived workspaces leave this list, and with them what comes after the open one.
+	needs := slices.Clone(sh.untrackedNeedsOrder())
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
 		var archived []protocol.Workspace
 		var failures []string
 		for _, w := range targets {
+			ctx, cancel := context.WithTimeout(context.Background(), archiveTimeout)
 			ws, err := cl.ArchiveWorkspace(ctx, w.ID, false, force)
+			cancel()
 			if err != nil {
 				failures = append(failures, w.Title+": "+err.Error())
 				continue
@@ -600,7 +614,7 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, force
 				app.upsertWorkspace(ws)
 				sh.PurgeWorkspaceLayout(ws.ID)
 				ids = append(ids, ws.ID)
-				if ws.Kind == protocol.WorkspaceKindWorktree {
+				if removeWorktrees && ws.Kind == protocol.WorkspaceKindWorktree {
 					worktrees = append(worktrees, ws.ID)
 				}
 			}
@@ -616,9 +630,7 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, force
 			for _, id := range worktrees {
 				sh.pendingWorktreeRemoval[id] = true
 			}
-			if cur := app.SelectedWorkspaceID.GetUntracked(); containsID(ids, cur) {
-				app.CloseWorkspaceTab(cur)
-			}
+			sh.leaveArchived(ids, needs)
 			title := locales.ShellArchivedCount(app.Scope, len(ids))
 			if len(archived) == 1 {
 				title = locales.ShellArchivedOne(app.Scope, archived[0].Title)
@@ -631,6 +643,29 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, force
 			}})
 		})
 	}()
+}
+
+// leaveArchived closes the tabs of the workspaces ids and, when one of them shows, opens the last tab left, else the workspace of needs, the ones that needed the user before the archive, that Done would go on to, else Home.
+func (sh *ShellUIState) leaveArchived(ids, needs []string) {
+	app := sh.app
+	gone := func(id string) bool { return slices.Contains(ids, id) }
+	tabs := slices.DeleteFunc(slices.Clone(app.OpenWorkspaceTabs.GetUntracked()), gone)
+	app.OpenWorkspaceTabs.Set(tabs)
+	cur := app.SelectedWorkspaceID.GetUntracked()
+	if app.ActiveNav.GetUntracked() != NavWorkspace || !gone(cur) {
+		return
+	}
+	next := ""
+	if len(tabs) > 0 {
+		next = tabs[len(tabs)-1]
+	} else {
+		next = nextNeeding(slices.DeleteFunc(needs, func(id string) bool { return id != cur && gone(id) }), cur)
+	}
+	if next == "" {
+		app.ActiveNav.Set(NavHome)
+		return
+	}
+	app.SelectWorkspace(next)
 }
 
 // finishArchive closes the undo window of archive batch and removes the worktrees of it that are still archived.
@@ -655,10 +690,11 @@ func (sh *ShellUIState) finishArchive(batch int, worktrees []string, force bool)
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
 		for _, id := range remove {
-			if _, err := cl.ArchiveWorkspace(ctx, id, true, force); err != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), archiveTimeout)
+			_, err := cl.ArchiveWorkspace(ctx, id, true, force)
+			cancel()
+			if err != nil {
 				app.Scope.Post(func() { app.NotifyError(err.Error()) })
 			}
 		}

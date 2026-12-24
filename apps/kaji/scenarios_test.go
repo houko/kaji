@@ -290,6 +290,7 @@ func TestKajiTerminalDepthVisualAcceptance(t *testing.T) { workspaces.TerminalDe
 func TestKajiWorkspaceShellVisual(t *testing.T)          { workspaces.WorkspaceShellVisual(t) }
 func TestKajiDirtyTabCloseConfirm(t *testing.T)          { workspaces.DirtyTabCloseConfirm(t) }
 func TestKajiArchiveUndoKeepsWorktree(t *testing.T)      { workspaces.ArchiveUndoKeepsWorktree(t) }
+func TestKajiConfirmedArchiveUndo(t *testing.T)          { workspaces.ConfirmedArchiveUndo(t) }
 func TestKajiWorkspaceHeader(t *testing.T)               { workspaces.WorkspaceHeader(t) }
 func TestKajiSyncedToolbar(t *testing.T)                 { workspaces.SyncedToolbar(t) }
 func TestKajiWorkspaceStatusBar(t *testing.T)            { workspaces.WorkspaceStatusBar(t) }
