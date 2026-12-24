@@ -708,6 +708,10 @@ scriptsRestart:
   message: Restart
 scriptsEmpty:
   message: No scripts configured for this workspace
+scriptsConfigure:
+  message: Let an agent set them up
+scriptsConfigFailed:
+  message: The scripts in kaji.yaml could not be loaded
 projectsTitle:
   message: Projects
 projectsEmpty:

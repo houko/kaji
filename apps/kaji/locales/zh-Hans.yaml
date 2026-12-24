@@ -692,6 +692,10 @@ scriptsRestart:
   message: 重启
 scriptsEmpty:
   message: 当前工作区未配置脚本
+scriptsConfigure:
+  message: 让智能体配置
+scriptsConfigFailed:
+  message: 无法加载 kaji.yaml 中的脚本
 projectsTitle:
   message: 项目
 projectsEmpty:

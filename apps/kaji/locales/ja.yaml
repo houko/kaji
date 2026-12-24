@@ -692,6 +692,10 @@ scriptsRestart:
   message: 再起動
 scriptsEmpty:
   message: このワークスペースにスクリプトはありません
+scriptsConfigure:
+  message: エージェントに設定してもらう
+scriptsConfigFailed:
+  message: kaji.yaml のスクリプトを読み込めませんでした
 projectsTitle:
   message: プロジェクト
 projectsEmpty:
