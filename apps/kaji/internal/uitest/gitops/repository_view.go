@@ -125,6 +125,16 @@ func RepositoryViewVisualAcceptance(t *testing.T) {
 	a.Press("id:git-open-repository")
 	a.WaitFor("id:pane-repository", 3*time.Second)
 	a.WaitFor("id:tab-repository", 3*time.Second)
+	// The view's own keys leave the app's alone from the start: mod+1 goes to the first workspace, not to the changes.
+	a.WaitFor("id:files-2 >> text:greet.go", 15*time.Second)
+	a.Press("id:all-commits")
+	a.WaitFor(commitRow("feat: greet by name"), 10*time.Second)
+	a.Key("mod+1")
+	a.Settle()
+	if !a.Exists(commitRow("feat: greet by name")) {
+		t.Fatal("mod+1 went to the view's changes instead of the app's first workspace")
+	}
+	a.Press("id:current-changes")
 
 	// 2. Uncommitted changes, whose files stage and whose diff stages line by line.
 	a.WaitFor("id:files-2 >> text:greet.go", 15*time.Second)
@@ -137,15 +147,10 @@ func RepositoryViewVisualAcceptance(t *testing.T) {
 	a.Key("escape")
 	a.WaitForGone("id:blame", 3*time.Second)
 
-	// 3. The history. The view's own keys leave the app's alone: mod+1 goes to the first workspace, not to the changes.
+	// 3. The history.
 	fixture.RunGitT(t, a.repo, "stash", "push", "-q")
 	a.Press("id:all-commits")
 	a.WaitFor(commitRow("feat: greet by name"), 10*time.Second)
-	a.Key("mod+1")
-	a.Settle()
-	if !a.Exists(commitRow("feat: greet by name")) {
-		t.Fatal("mod+1 went to the view's changes instead of the app's first workspace")
-	}
 	a.shoot("04-history")
 
 	// 4. An interactive rebase drops one commit and rewords another.
