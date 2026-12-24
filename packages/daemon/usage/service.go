@@ -5,14 +5,19 @@ package usage
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -55,9 +60,16 @@ type Service struct {
 	cached       []protocol.UsageSnapshot
 	cachedAt     time.Time
 	cacheTTL     time.Duration
-	httpCli      *http.Client
-	external     func(context.Context) []protocol.UsageSnapshot
-	binaries     func(name string) string
+	// accounts holds, by provider, a fingerprint of the credentials the cached reading was made with. A provider without one says nothing about its account, so its reading is never kept past a failed one.
+	accounts map[string]string
+	// keychainBlocked holds the keychain items the system would not hand over without asking the user.
+	keychainBlocked map[string]bool
+	// flight joins requests for the same reading, and collecting lets one reading run at a time.
+	flight     singleflight.Group
+	collecting sync.Mutex
+	httpCli    *http.Client
+	external   func(context.Context) []protocol.UsageSnapshot
+	binaries   func(name string) string
 }
 
 func NewService(st *store.Store) *Service {
@@ -66,6 +78,8 @@ func NewService(st *store.Store) *Service {
 		endpoints: defaultEndpoints(),
 		cacheTTL:  2 * time.Minute,
 		httpCli:   &http.Client{Timeout: 5 * time.Second},
+
+		keychainBlocked: map[string]bool{},
 	}
 }
 
@@ -93,36 +107,74 @@ func (s *Service) isSourceEnabled(pluginID string) bool {
 	return fn(pluginID)
 }
 
-// Snapshot returns cached or freshly collected UsageSnapshots in parallel across enabled usage sources.
+// Snapshot returns the cached UsageSnapshots while they are fresh, or reads every enabled usage source. Requests that overlap share one reading, which goes on when the client that asked for it leaves; that client gets what is cached.
 func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.UsageSnapshot {
-	s.mu.Lock()
-	if !forceRefresh && len(s.cached) > 0 && time.Since(s.cachedAt) < s.cacheTTL {
-		out := append([]protocol.UsageSnapshot(nil), s.cached...)
-		s.mu.Unlock()
-		return out
+	if !forceRefresh {
+		if out, ok := s.freshCache(time.Now()); ok {
+			return out
+		}
 	}
-	s.mu.Unlock()
+	done := s.flight.DoChan(strconv.FormatBool(forceRefresh), func() (any, error) {
+		s.collecting.Lock()
+		defer s.collecting.Unlock()
+		if !forceRefresh {
+			// A refresh the user asked for may have ended meanwhile.
+			if out, ok := s.freshCache(time.Now()); ok {
+				return out, nil
+			}
+		}
+		return s.collect(context.WithoutCancel(ctx), forceRefresh), nil
+	})
+	select {
+	case res := <-done:
+		return slices.Clone(res.Val.([]protocol.UsageSnapshot))
+	case <-ctx.Done():
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return slices.Clone(s.cached)
+	}
+}
 
+// freshCache returns the cached snapshots, unless they are too old or one of their windows has reset since they were read.
+func (s *Service) freshCache(now time.Time) ([]protocol.UsageSnapshot, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.cached) == 0 || now.Sub(s.cachedAt) >= s.cacheTTL {
+		return nil, false
+	}
+	for _, snap := range s.cached {
+		for _, m := range snap.Metrics {
+			// A reset before the reading asks for nothing new: the source answered with it.
+			if at, err := time.Parse(time.RFC3339, m.ResetAt); err == nil && at.After(s.cachedAt) && !at.After(now) {
+				return nil, false
+			}
+		}
+	}
+	return slices.Clone(s.cached), true
+}
+
+// collect reads every enabled usage source in parallel and caches the result.
+func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.UsageSnapshot {
 	localByProv := s.aggregateLocalAgentUsage()
 
 	type collector struct {
 		pluginID string
-		fn       func(context.Context) protocol.UsageSnapshot
+		fn       func(context.Context) reading
 		// timeout overrides the default 5s bound, for sources that start a local host.
 		timeout time.Duration
 	}
 	collectors := []collector{
-		{pluginID: "claude-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeClaude(c, localByProv["claude"]) }},
-		{pluginID: "codex-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeCodex(c, localByProv["codex"]) }},
-		{pluginID: "cursor-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeCursor(c, localByProv["cursor"]) }},
-		{pluginID: "kimi-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeKimi(c, localByProv["kimi"]) }},
-		{pluginID: "opencode-go-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeOpenCodeGo(c, localByProv["opencode"]) }},
-		{pluginID: "openrouter-host-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeOpenRouter(c, localByProv["openrouter"]) }},
-		{pluginID: "grok-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeGrok(c, localByProv["grok"]) }},
-		{pluginID: "minimax-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeMiniMax(c, localByProv["minimax"]) }},
-		{pluginID: "zai-usage-source", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeZAI(c, localByProv["zai"]) }},
-		{pluginID: "muse-provider", fn: func(c context.Context) protocol.UsageSnapshot { return s.probeMuse(c, localByProv["muse"]) }, timeout: 10 * time.Second},
-		{pluginID: "antigravity-provider", fn: func(c context.Context) protocol.UsageSnapshot {
+		{pluginID: "claude-usage-source", fn: func(c context.Context) reading { return s.probeClaude(c, localByProv["claude"], forceRefresh) }},
+		{pluginID: "codex-usage-source", fn: func(c context.Context) reading { return s.probeCodex(c, localByProv["codex"]) }},
+		{pluginID: "cursor-usage-source", fn: func(c context.Context) reading { return s.probeCursor(c, localByProv["cursor"], forceRefresh) }},
+		{pluginID: "kimi-usage-source", fn: func(c context.Context) reading { return s.probeKimi(c, localByProv["kimi"]) }},
+		{pluginID: "opencode-go-usage-source", fn: func(c context.Context) reading { return s.probeOpenCodeGo(c, localByProv["opencode"]) }},
+		{pluginID: "openrouter-host-usage-source", fn: func(c context.Context) reading { return s.probeOpenRouter(c, localByProv["openrouter"]) }},
+		{pluginID: "grok-usage-source", fn: func(c context.Context) reading { return s.probeGrok(c, localByProv["grok"]) }},
+		{pluginID: "minimax-usage-source", fn: func(c context.Context) reading { return s.probeMiniMax(c, localByProv["minimax"]) }},
+		{pluginID: "zai-usage-source", fn: func(c context.Context) reading { return s.probeZAI(c, localByProv["zai"]) }},
+		{pluginID: "muse-provider", fn: func(c context.Context) reading { return s.probeMuse(c, localByProv["muse"]) }, timeout: 10 * time.Second},
+		{pluginID: "antigravity-provider", fn: func(c context.Context) reading {
 			return s.probeAntigravity(c, localByProv["antigravity"], forceRefresh)
 		}, timeout: 10 * time.Second},
 	}
@@ -134,7 +186,7 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.Us
 		}
 	}
 
-	results := make([]protocol.UsageSnapshot, len(active))
+	results := make([]reading, len(active))
 	var wg sync.WaitGroup
 	for i, col := range active {
 		wg.Add(1)
@@ -151,7 +203,20 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.Us
 	}
 	wg.Wait()
 
-	out := results
+	s.mu.Lock()
+	external := s.external
+	accounts := make(map[string]string, len(results))
+	out := make([]protocol.UsageSnapshot, 0, len(results))
+	for _, r := range results {
+		for _, prev := range s.cached {
+			if prev.Provider == r.Provider {
+				r = r.keepWindows(prev, s.accounts[prev.Provider], time.Now())
+			}
+		}
+		accounts[r.Provider] = r.account
+		out = append(out, r.UsageSnapshot)
+	}
+	s.mu.Unlock()
 	if demoAgg, ok := localByProv["demo"]; ok && demoAgg.sessions > 0 {
 		out = append(out, protocol.UsageSnapshot{
 			Provider:    "demo",
@@ -171,9 +236,6 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.Us
 		})
 	}
 
-	s.mu.Lock()
-	external := s.external
-	s.mu.Unlock()
 	if external != nil {
 		out = append(out, external(ctx)...)
 	}
@@ -181,8 +243,66 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.Us
 	s.mu.Lock()
 	s.cached = append([]protocol.UsageSnapshot(nil), out...)
 	s.cachedAt = time.Now().UTC()
+	s.accounts = accounts
 	s.mu.Unlock()
 	return out
+}
+
+// reading is what a probe found: the snapshot, and the account it is about.
+type reading struct {
+	protocol.UsageSnapshot
+	// account is a fingerprint of the credentials the probe used, "" when it cannot tell.
+	account string
+}
+
+// accountOf fingerprints credentials, so a reading can be told apart from one of another account without holding on to a secret. A renewed token counts as another account, which costs a kept reading but never shows a wrong one.
+func accountOf(credentials ...string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(credentials, "\x00"))))
+}
+
+// keepWindows returns r with the quota of prev when r failed for the account prev was read for and a window of prev has not reset yet. The time of the reading stays with it, and the error says why it is not newer.
+func (r reading) keepWindows(prev protocol.UsageSnapshot, account string, now time.Time) reading {
+	if r.Status != "error" || r.account == "" || r.account != account {
+		return r
+	}
+	for _, m := range prev.Metrics {
+		if at, err := time.Parse(time.RFC3339, m.ResetAt); err == nil && at.After(now) {
+			r.Plan, r.UsedPercent, r.ResetAt, r.Metrics, r.FetchedAt = prev.Plan, prev.UsedPercent, prev.ResetAt, prev.Metrics, prev.FetchedAt
+			return r
+		}
+	}
+	return r
+}
+
+// request sends req, a request for the account's usage, and decodes the answer into out. When that fails, r becomes an error that names the reason and carries only the local totals, and request reports false.
+func (s *Service) request(req *http.Request, r *reading, agg localAgg, out any) bool {
+	resp, err := s.httpCli.Do(req)
+	if err != nil {
+		r.fail(agg, protocol.UsageErrorUnreachable, err.Error())
+		return false
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized:
+		r.fail(agg, protocol.UsageErrorExpired, "The sign-in has expired")
+		return false
+	case http.StatusTooManyRequests:
+		r.fail(agg, protocol.UsageErrorRateLimited, "The provider is limiting usage requests")
+		return false
+	default:
+		r.fail(agg, protocol.UsageErrorUnreachable, "The provider answered "+resp.Status)
+		return false
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		r.fail(agg, protocol.UsageErrorUnreachable, "The provider sent an unreadable answer: "+err.Error())
+		return false
+	}
+	return true
+}
+
+func (r *reading) fail(agg localAgg, code, message string) {
+	r.Status, r.ErrorCode, r.Error, r.Metrics = "error", code, message, localMetrics(agg)
 }
 
 type localAgg struct {
@@ -214,8 +334,8 @@ func (s *Service) aggregateLocalAgentUsage() map[string]localAgg {
 	return res
 }
 
-func baseSnap(id, label string, agg localAgg) protocol.UsageSnapshot {
-	return protocol.UsageSnapshot{
+func baseSnap(id, label string, agg localAgg) reading {
+	return reading{UsageSnapshot: protocol.UsageSnapshot{
 		Provider:    id,
 		Label:       label,
 		Status:      "unavailable",
@@ -224,10 +344,10 @@ func baseSnap(id, label string, agg localAgg) protocol.UsageSnapshot {
 		CostUSD:     agg.cost,
 		Sessions:    agg.sessions,
 		FetchedAt:   time.Now().UTC(),
-	}
+	}}
 }
 
-func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+func (s *Service) probeClaude(ctx context.Context, agg localAgg, force bool) reading {
 	snap := baseSnap("claude", "Claude Code", agg)
 	var credBytes []byte
 	home, _ := os.UserHomeDir()
@@ -235,7 +355,7 @@ func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageS
 		credBytes = b
 	}
 	if len(credBytes) == 0 {
-		if kc := readMacOSKeychain(ctx, "Claude Code-credentials", ""); kc != "" {
+		if kc := s.keychain(ctx, "Claude Code-credentials", "", force); kc != "" {
 			credBytes = []byte(kc)
 		}
 	}
@@ -257,21 +377,10 @@ func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageS
 		snap.Plan = strings.ToUpper(cred.ClaudeAiOauth.SubscriptionType[:1]) + cred.ClaudeAiOauth.SubscriptionType[1:]
 	}
 
+	snap.account = accountOf(cred.ClaudeAiOauth.AccessToken)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Claude, nil)
 	req.Header.Set("Authorization", "Bearer "+cred.ClaudeAiOauth.AccessToken)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
-	resp, err := s.httpCli.Do(req)
-	if err != nil {
-		snap.Status = "ok"
-		snap.Metrics = localMetrics(agg)
-		return snap
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		snap.Status = "ok"
-		snap.Metrics = localMetrics(agg)
-		return snap
-	}
 	var raw struct {
 		FiveHour *struct {
 			Utilization float64 `json:"utilization"`
@@ -282,7 +391,7 @@ func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageS
 			ResetsAt    string  `json:"resets_at"`
 		} `json:"seven_day"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+	if s.request(req, &snap, agg, &raw) {
 		snap.Status = "ok"
 		if raw.FiveHour != nil {
 			snap.UsedPercent = raw.FiveHour.Utilization
@@ -312,7 +421,7 @@ func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageS
 	return snap
 }
 
-func (s *Service) probeCodex(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+func (s *Service) probeCodex(ctx context.Context, agg localAgg) reading {
 	snap := baseSnap("codex", "OpenAI Codex", agg)
 	codexHome := os.Getenv("CODEX_HOME")
 	if codexHome == "" {
@@ -342,24 +451,11 @@ func (s *Service) probeCodex(ctx context.Context, agg localAgg) protocol.UsageSn
 		return snap
 	}
 
+	snap.account = accountOf(auth.Tokens.AccessToken, auth.Tokens.AccountID)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Codex, nil)
 	req.Header.Set("Authorization", "Bearer "+auth.Tokens.AccessToken)
 	if auth.Tokens.AccountID != "" {
 		req.Header.Set("ChatGPT-Account-Id", auth.Tokens.AccountID)
-	}
-	resp, err := s.httpCli.Do(req)
-	if err != nil {
-		snap.Status = "ok"
-		snap.Plan = "Codex authenticated"
-		snap.Metrics = localMetrics(agg)
-		return snap
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		snap.Status = "ok"
-		snap.Plan = "Codex authenticated"
-		snap.Metrics = localMetrics(agg)
-		return snap
 	}
 	var raw struct {
 		PlanType  string `json:"plan_type"`
@@ -368,10 +464,11 @@ func (s *Service) probeCodex(ctx context.Context, agg localAgg) protocol.UsageSn
 			SecondaryWindow *codexWindow `json:"secondary_window"`
 		} `json:"rate_limit"`
 		Credits *struct {
-			Balance float64 `json:"balance"`
+			// Balance is a number or a string that holds one.
+			Balance json.Number `json:"balance"`
 		} `json:"credits"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+	if s.request(req, &snap, agg, &raw) {
 		snap.Status = "ok"
 		if raw.PlanType != "" {
 			snap.Plan = raw.PlanType
@@ -389,13 +486,15 @@ func (s *Service) probeCodex(ctx context.Context, agg localAgg) protocol.UsageSn
 			sw := raw.RateLimit.SecondaryWindow
 			snap.Metrics = append(snap.Metrics, sw.metric(false))
 		}
-		if raw.Credits != nil && raw.Credits.Balance > 0 {
-			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
-				ID:    "credits",
-				Label: "Credits balance",
-				Used:  raw.Credits.Balance,
-				Unit:  "credits",
-			})
+		if raw.Credits != nil {
+			if balance, _ := raw.Credits.Balance.Float64(); balance > 0 {
+				snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+					ID:    "credits",
+					Label: "Credits balance",
+					Used:  balance,
+					Unit:  "credits",
+				})
+			}
 		}
 	}
 	return snap
@@ -426,7 +525,7 @@ func (w codexWindow) metric(primary bool) protocol.UsageMetric {
 	}
 }
 
-func (s *Service) probeCursor(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+func (s *Service) probeCursor(ctx context.Context, agg localAgg, force bool) reading {
 	snap := baseSnap("cursor", "Cursor", agg)
 	token := firstEnv("CURSOR_ACCESS_TOKEN", "CURSOR_TOKEN")
 	if token == "" {
@@ -442,26 +541,16 @@ func (s *Service) probeCursor(ctx context.Context, agg localAgg) protocol.UsageS
 		}
 	}
 	if token == "" {
-		token = readMacOSKeychain(ctx, "cursor-access-token", "cursor-user")
+		token = s.keychain(ctx, "cursor-access-token", "cursor-user", force)
 	}
 	if token == "" || strings.HasPrefix(token, "cursor-safe-storage:") {
 		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No Cursor token found")
 	}
 
+	snap.account = accountOf(token)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoints.Cursor, bytes.NewReader([]byte("{}")))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := s.httpCli.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		if resp != nil {
-			resp.Body.Close()
-		}
-		snap.Status = "ok"
-		snap.Plan = "Cursor authenticated"
-		snap.Metrics = localMetrics(agg)
-		return snap
-	}
-	defer resp.Body.Close()
 	var raw struct {
 		PlanUsage *struct {
 			TotalSpend       float64 `json:"totalSpend"`
@@ -472,7 +561,7 @@ func (s *Service) probeCursor(ctx context.Context, agg localAgg) protocol.UsageS
 		} `json:"planUsage"`
 		BillingCycleEnd any `json:"billingCycleEnd"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&raw) == nil && raw.PlanUsage != nil {
+	if s.request(req, &snap, agg, &raw) && raw.PlanUsage != nil {
 		snap.Status = "ok"
 		snap.Plan = "Cursor Plan"
 		snap.UsedPercent = raw.PlanUsage.TotalPercentUsed
@@ -497,7 +586,7 @@ func (s *Service) probeCursor(ctx context.Context, agg localAgg) protocol.UsageS
 	return snap
 }
 
-func (s *Service) probeKimi(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+func (s *Service) probeKimi(ctx context.Context, agg localAgg) reading {
 	snap := baseSnap("kimi", "Kimi", agg)
 	token := firstEnv("KIMI_TOKEN", "KIMI_API_KEY")
 	if token == "" {
@@ -518,19 +607,9 @@ func (s *Service) probeKimi(ctx context.Context, agg localAgg) protocol.UsageSna
 		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No Kimi credentials found")
 	}
 
+	snap.account = accountOf(token)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Kimi, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := s.httpCli.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		if resp != nil {
-			resp.Body.Close()
-		}
-		snap.Status = "ok"
-		snap.Plan = "Kimi authenticated"
-		snap.Metrics = localMetrics(agg)
-		return snap
-	}
-	defer resp.Body.Close()
 	var raw struct {
 		Usage *struct {
 			Limit   json.Number `json:"limit"`
@@ -546,9 +625,7 @@ func (s *Service) probeKimi(ctx context.Context, agg localAgg) protocol.UsageSna
 			} `json:"detail"`
 		} `json:"limits"`
 	}
-	dec := json.NewDecoder(resp.Body)
-	dec.UseNumber()
-	if dec.Decode(&raw) == nil {
+	if s.request(req, &snap, agg, &raw) {
 		snap.Status = "ok"
 		snap.Plan = "Kimi Code"
 		if raw.Usage != nil {
@@ -595,7 +672,7 @@ func (s *Service) probeKimi(ctx context.Context, agg localAgg) protocol.UsageSna
 	return snap
 }
 
-func (s *Service) probeOpenCodeGo(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+func (s *Service) probeOpenCodeGo(ctx context.Context, agg localAgg) reading {
 	snap := baseSnap("opencode", "OpenCode Go", agg)
 	token := firstEnv("OPENCODE_API_KEY", "OPENCODE_GO_API_KEY")
 	if token == "" {
@@ -605,20 +682,10 @@ func (s *Service) probeOpenCodeGo(ctx context.Context, agg localAgg) protocol.Us
 	if token == "" {
 		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No OpenCode Go credentials found")
 	}
+	snap.account = accountOf(token)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.OpenCodeGo, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
-	resp, err := s.httpCli.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		if resp != nil {
-			resp.Body.Close()
-		}
-		snap.Status = "ok"
-		snap.Plan = "OpenCode configured"
-		snap.Metrics = localMetrics(agg)
-		return snap
-	}
-	defer resp.Body.Close()
 	var raw struct {
 		Rolling *struct {
 			UsedPercent float64 `json:"used_percent"`
@@ -633,7 +700,7 @@ func (s *Service) probeOpenCodeGo(ctx context.Context, agg localAgg) protocol.Us
 			ResetAt     string  `json:"reset_at"`
 		} `json:"monthly"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+	if s.request(req, &snap, agg, &raw) {
 		snap.Status = "ok"
 		snap.Plan = "OpenCode Go"
 		if raw.Rolling != nil {
@@ -651,21 +718,15 @@ func (s *Service) probeOpenCodeGo(ctx context.Context, agg localAgg) protocol.Us
 	return snap
 }
 
-func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) reading {
 	snap := baseSnap("openrouter", "OpenRouter", agg)
 	key := firstEnv("OPENROUTER_API_KEY")
 	if key == "" {
 		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "OPENROUTER_API_KEY not set")
 	}
+	snap.account = accountOf(key)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.OpenRouter, nil)
 	req.Header.Set("Authorization", "Bearer "+key)
-	resp, err := s.httpCli.Do(req)
-	if err != nil {
-		snap.Status = "error"
-		snap.Error = err.Error()
-		return snap
-	}
-	defer resp.Body.Close()
 	var body struct {
 		Data struct {
 			Label        string   `json:"label"`
@@ -676,7 +737,7 @@ func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) protocol.Us
 			Limit        *float64 `json:"limit"`
 		} `json:"data"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&body) == nil {
+	if s.request(req, &snap, agg, &body) {
 		snap.Status = "ok"
 		snap.Plan = body.Data.Label
 		snap.CostUSD = body.Data.Usage
@@ -692,7 +753,7 @@ func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) protocol.Us
 	return snap
 }
 
-func (s *Service) probeGrok(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+func (s *Service) probeGrok(ctx context.Context, agg localAgg) reading {
 	snap := baseSnap("grok", "Grok", agg)
 	token := firstEnv("GROK_API_KEY", "XAI_API_KEY")
 	if token == "" {
@@ -702,26 +763,16 @@ func (s *Service) probeGrok(ctx context.Context, agg localAgg) protocol.UsageSna
 	if token == "" {
 		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No Grok credentials found")
 	}
+	snap.account = accountOf(token)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Grok, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-XAI-Token-Auth", "xai-grok-cli")
-	resp, err := s.httpCli.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		if resp != nil {
-			resp.Body.Close()
-		}
-		snap.Status = "ok"
-		snap.Plan = "Grok authenticated"
-		snap.Metrics = localMetrics(agg)
-		return snap
-	}
-	defer resp.Body.Close()
 	var raw struct {
 		UsedCredits  float64 `json:"used_credits"`
 		TotalCredits float64 `json:"total_credits"`
 		Plan         string  `json:"plan"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+	if s.request(req, &snap, agg, &raw) {
 		snap.Status = "ok"
 		snap.Plan = raw.Plan
 		if raw.TotalCredits > 0 {
@@ -738,7 +789,7 @@ func (s *Service) probeGrok(ctx context.Context, agg localAgg) protocol.UsageSna
 	return snap
 }
 
-func (s *Service) probeMiniMax(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+func (s *Service) probeMiniMax(ctx context.Context, agg localAgg) reading {
 	snap := baseSnap("minimax", "MiniMax", agg)
 	token := firstEnv("MINIMAX_API_KEY")
 	if token == "" {
@@ -748,19 +799,9 @@ func (s *Service) probeMiniMax(ctx context.Context, agg localAgg) protocol.Usage
 	if token == "" {
 		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No MiniMax credentials found")
 	}
+	snap.account = accountOf(token)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.MiniMax, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := s.httpCli.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		if resp != nil {
-			resp.Body.Close()
-		}
-		snap.Status = "ok"
-		snap.Plan = "MiniMax authenticated"
-		snap.Metrics = localMetrics(agg)
-		return snap
-	}
-	defer resp.Body.Close()
 	var raw struct {
 		ModelRemains []struct {
 			ModelName string  `json:"model_name"`
@@ -768,7 +809,7 @@ func (s *Service) probeMiniMax(ctx context.Context, agg localAgg) protocol.Usage
 			Remaining float64 `json:"current_interval_usage_count"`
 		} `json:"model_remains"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+	if s.request(req, &snap, agg, &raw) {
 		snap.Status = "ok"
 		snap.Plan = "MiniMax Coding Plan"
 		for _, m := range raw.ModelRemains {
@@ -790,7 +831,7 @@ func (s *Service) probeMiniMax(ctx context.Context, agg localAgg) protocol.Usage
 	return snap
 }
 
-func (s *Service) probeZAI(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+func (s *Service) probeZAI(ctx context.Context, agg localAgg) reading {
 	snap := baseSnap("zai", "ZAI / GLM", agg)
 	token := firstEnv("ZAI_API_KEY", "Z_AI_API_KEY", "GLM_API_KEY")
 	if token == "" {
@@ -804,19 +845,9 @@ func (s *Service) probeZAI(ctx context.Context, agg localAgg) protocol.UsageSnap
 	if token == "" {
 		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No ZAI / GLM credentials found")
 	}
+	snap.account = accountOf(token)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.ZAI, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := s.httpCli.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		if resp != nil {
-			resp.Body.Close()
-		}
-		snap.Status = "ok"
-		snap.Plan = "ZAI authenticated"
-		snap.Metrics = localMetrics(agg)
-		return snap
-	}
-	defer resp.Body.Close()
 	var raw struct {
 		Data []struct {
 			PlanName string  `json:"plan_name"`
@@ -824,7 +855,7 @@ func (s *Service) probeZAI(ctx context.Context, agg localAgg) protocol.UsageSnap
 			Limit    float64 `json:"limit"`
 		} `json:"data"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&raw) == nil {
+	if s.request(req, &snap, agg, &raw) {
 		snap.Status = "ok"
 		if len(raw.Data) > 0 {
 			d := raw.Data[0]
@@ -843,7 +874,22 @@ func (s *Service) probeZAI(ctx context.Context, agg localAgg) protocol.UsageSnap
 	return snap
 }
 
-func fallbackLocal(snap protocol.UsageSnapshot, agg localAgg, code, errMsg string) protocol.UsageSnapshot {
+// keychain reads a sign-in from the macOS keychain. The system may ask the user before it hands an item over, so an item that was refused is read again only when the user asked for a refresh.
+func (s *Service) keychain(ctx context.Context, service, account string, force bool) string {
+	s.mu.Lock()
+	blocked := s.keychainBlocked[service]
+	s.mu.Unlock()
+	if blocked && !force {
+		return ""
+	}
+	secret, blocked := readMacOSKeychain(ctx, service, account)
+	s.mu.Lock()
+	s.keychainBlocked[service] = blocked
+	s.mu.Unlock()
+	return secret
+}
+
+func fallbackLocal(snap reading, agg localAgg, code, errMsg string) reading {
 	if agg.sessions > 0 {
 		snap.Status = "ok"
 		snap.Plan = protocol.UsagePlanLocalHistory

@@ -1092,6 +1092,8 @@ profilesApply:
   message: Apply
 profileApplied:
   message: "Applied profile {name}"
+profileAppliedToAgent:
+  message: "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new agents."
 skillsTitle:
   message: Discovered Skills
 skillsSubtitle:
@@ -1515,6 +1517,18 @@ explorerRename:
   message: Rename…
 explorerRevealFinder:
   message: Reveal in file manager
+explorerSaveToComputer:
+  message: Save to this computer…
+explorerSaveToDevice:
+  message: Save to this device…
+explorerSaveDownloading:
+  message: "Downloading {name}…"
+explorerSaveFailed:
+  message: "Could not save {name}: {error}"
+explorerSaveTooLarge:
+  message: "{name} is {size}. Files larger than {limit} cannot be saved from another computer yet."
+explorerRevealFailed:
+  message: "Could not show {name} in the file manager: {error}"
 chatDropFilesTitle:
   message: Drop files to attach
 chatFilesAttached:
@@ -2430,10 +2444,34 @@ secretsScopeWorkspace:
   message: Workspace
 secretsRedacted:
   message: "Secret {name}, redacted"
-terminalSplit:
-  message: Split Terminal
-terminalUnsplit:
-  message: Single View
+terminalSplitRight:
+  message: Split right
+terminalSplitDown:
+  message: Split down
+terminalClosePane:
+  message: Close pane
+terminalSwapNext:
+  message: Swap with next pane
+terminalBalance:
+  message: Balance splits
+terminalZoom:
+  message: Zoom pane
+terminalZoomed:
+  message: Zoomed
+terminalReset:
+  message: Reset terminal
+terminalCopyScrollback:
+  message: Copy all output
+terminalCopied:
+  message: Copied
+terminalDropPath:
+  message: Drop to insert the path
+terminalExited:
+  message: Exited
+terminalRestart:
+  message: Restart
+terminalConnectionLost:
+  message: Connection lost
 gitIssuesTitle:
   message: Issues
 gitIssuesEmpty:
@@ -3301,6 +3339,8 @@ diffGeneratedFiles:
   message: "{count, plural, one {# generated file} other {# generated files}}"
 diffGeneratedDeferred:
   message: Large generated change not loaded
+diffTooManyDeferred:
+  message: Too many changes; this file was not loaded
 diffLoadDiff:
   message: Load diff
 diffOnlyTests:
@@ -3533,16 +3573,12 @@ terminalFind:
   message: Find in terminal
 terminalFindPlaceholder:
   message: Find
-terminalFindCount:
-  message: "{selected} of {total}"
 terminalFindNoMatches:
   message: No matches
 terminalFindNext:
   message: Next match
 terminalFindPrevious:
   message: Previous match
-terminalFindClose:
-  message: Close find
 terminalNewFromProfile:
   message: New terminal from profile
 newWsLaunch:
@@ -4442,8 +4478,10 @@ turnSummaryDetails:
   message: View turn details
 usageResetsIn:
   message: "Resets in {duration}"
-usageResettingNow:
-  message: Resetting now
+usageWindowReset:
+  message: Reset
+usageReadAt:
+  message: "As of {time}"
 usageRunsOutAt:
   message: "Runs out {time}"
 usageMayHaveRunOut:
@@ -5422,6 +5460,12 @@ usageErrorNotInstalled:
   message: "Not installed"
 usageErrorNoQuota:
   message: "No quota reported"
+usageErrorExpired:
+  message: "Sign-in expired. Open the agent or sign in again."
+usageErrorRateLimited:
+  message: "The provider is limiting how often usage can be read"
+usageErrorUnreachable:
+  message: "Could not read usage from the provider"
 navRemoteDesktop:
   message: "Remote desktop"
 remoteDesktopClose:
@@ -6296,6 +6340,25 @@ studioLevel5MeetingPitch:
   message: "Review launch gates and blockers"
 studioLevel5LoungePitch:
   message: "Collect player feedback and usability issues"
+petTitle:
+  message: "Desktop pet"
+  description: "The setting that shows a small character on the desktop that acts out what the agents are doing."
+petHide:
+  message: "Hide for now"
+petSettings:
+  message: "Desktop pet settings…"
+petScout:
+  message: "Scout"
+  description: "A character's name, after the role."
+petMaker:
+  message: "Maker"
+  description: "A character's name, after the role."
+petPilot:
+  message: "Pilot"
+  description: "A character's name, after the role."
+petCeo:
+  message: "Founder"
+  description: "A character's name, after the role."
 dockIconTitle:
   message: "Dock icon"
 dockIconIce:

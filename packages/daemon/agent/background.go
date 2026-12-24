@@ -504,6 +504,7 @@ func (m *Manager) upsertProviderSubagent(la *liveAgent, providerID string, ev pr
 	if ev.Status != "" {
 		next.Status = ev.Status
 	}
+	next.Background = next.Background || ev.Background
 	if idx >= 0 && next == prev {
 		la.mu.Unlock()
 		return true
@@ -513,6 +514,9 @@ func (m *Manager) upsertProviderSubagent(la *liveAgent, providerID string, ev pr
 		la.snap.ProviderSubagents[idx] = next
 	} else {
 		la.snap.ProviderSubagents = append(la.snap.ProviderSubagents, next)
+	}
+	if next.Background && next.Status.Finished() && !prev.Status.Finished() && !runsSubagents(la.snap) {
+		m.awaitOwnTurnLocked(la)
 	}
 	saved, err := m.store.SaveAgent(la.snap)
 	if err == nil {

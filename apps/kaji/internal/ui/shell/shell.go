@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pet"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
@@ -169,13 +170,18 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			opening, narrow = false, compact
 		})
 	})
-	// A shortcut for the already selected tool emits no ActiveNav change.
+	// Opening the already selected tool emits no ActiveNav change.
 	// Reveal it even when the player has walked away from that desk.
-	dispatchAction := func(id string) bool {
-		ok := runAction(cx, app, id)
-		if ok && !compactNow() && (strings.HasPrefix(id, "nav.") || strings.HasPrefix(id, "pane.") || strings.HasPrefix(id, "workspace.jump.") || id == "settings.open" || id == "agent.new" || id == "terminal.dock") {
+	reveal := func() {
+		if !compactNow() {
 			j.speaking.Set(-1)
 			j.setJournal(true)
+		}
+	}
+	dispatchAction := func(id string) bool {
+		ok := runAction(cx, app, id)
+		if ok && (strings.HasPrefix(id, "nav.") || strings.HasPrefix(id, "pane.") || strings.HasPrefix(id, "workspace.jump.") || id == "settings.open" || id == "agent.new" || id == "terminal.dock") {
+			reveal()
 		}
 		return ok
 	}
@@ -195,7 +201,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		if !notificationsOwner {
 			return
 		}
-		app.OpenNotificationTarget(id)
+		// The studio's orders open where the player is, also on the map.
+		if app.OpenNotificationTarget(id) && !strings.HasPrefix(id, "studio:") {
+			reveal()
+		}
 	})
 	// Allow once and Deny on a permission notification answer the request without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
 	cx.OnNotificationAction(app.AnswerNotificationAction)
@@ -261,6 +270,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		if screens.RemoteControlDotAvailable(cx) {
 			screens.RemoteControlDot(cx, app)
 		}
+		pet.Run(cx, app, reveal)
 		desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: locales.AppName(cx),
 			Width:   28,

@@ -131,11 +131,34 @@ func liveDiffCurrent(app *state.AppState, k liveDiffKey) bool {
 	return t != nil && t.FromRef == k.fromRef && t.ToRef == k.toRef
 }
 
-// diffFileNotice explains why a binary, oversized or deferred generated file has no diff body, and offers to load a deferred one.
+// diffWithheld reports a file without lines to show: a binary one, one left out until asked for, or one too large even for its patch.
+func diffWithheld(f protocol.CheckoutDiffFile) bool {
+	return f.Binary || f.Deferred || (f.TooLarge && f.Patch == "")
+}
+
+// diffWithheldReason says why a withheld file has no lines (tracked).
+func diffWithheldReason(cx *core.Scope, f protocol.CheckoutDiffFile) string {
+	switch {
+	case f.Binary:
+		return locales.DiffBinaryFile(cx)
+	case f.Deferred && f.Generated:
+		return locales.DiffGeneratedDeferred(cx)
+	case f.Deferred:
+		return locales.DiffTooManyDeferred(cx)
+	}
+	return locales.DiffTooLargeFile(cx)
+}
+
+// diffShowsPatch reports a file shown as git's patch rather than its two contents: whitespace is ignored, or the contents are too large to carry (tracked).
+func diffShowsPatch(app *state.AppState, f protocol.CheckoutDiffFile) bool {
+	return f.Patch != "" && (app.DiffIgnoreWhitespace.Get() || f.TooLarge)
+}
+
+// diffFileNotice explains why a withheld file has no diff body, and offers to load a deferred one.
 func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hooks diffStackHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
-		When: func() bool { f := file(); return f != nil && (f.Binary || f.TooLarge || f.Deferred) },
+		When: func() bool { f := file(); return f != nil && diffWithheld(*f) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "diff-file-notice",
@@ -143,14 +166,10 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 				Children: []core.Node{
 					theme.Icon(lucide.FileText, 14, colors.Muted),
 					theme.Textf(func() string {
-						f := file()
-						switch {
-						case f != nil && f.Binary:
-							return locales.DiffBinaryFile(cx)
-						case f != nil && f.Deferred:
-							return locales.DiffGeneratedDeferred(cx)
+						if f := file(); f != nil {
+							return diffWithheldReason(cx, *f)
 						}
-						return locales.DiffTooLargeFile(cx)
+						return ""
 					}, 12.5, ui.Regular, colors.Muted),
 					core.Show{
 						When: func() bool { f := file(); return f != nil && f.Deferred && !f.Binary },
@@ -171,10 +190,10 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 	}
 }
 
-// whitespaceFreeDiffView renders the file's `git diff -w` patch, which leaves whitespace-only lines out. onScroll and styleFunc size it inside the stacked diffs, and ref and onHunks report its changes to the Review keys (see diffFileBody).
-func whitespaceFreeDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.CheckoutDiffFile, onScroll func(core.ScrollEvent), styleFunc func() core.Style, ref *basediff.Ref, onHunks func([]basediff.HunkBounds)) core.Node {
+// patchDiffView renders the file's patch as git made it (see diffShowsPatch). With whitespace ignored that is `git diff -w`, which leaves whitespace-only lines out. onScroll and styleFunc size it inside the stacked diffs, and ref and onHunks report its changes to the Review keys (see diffFileBody).
+func patchDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.CheckoutDiffFile, onScroll func(core.ScrollEvent), styleFunc func() core.Style, ref *basediff.Ref, onHunks func([]basediff.HunkBounds)) core.Node {
 	return uidiff.View{
-		TestID: "diff-viewer-ignore-whitespace",
+		TestID: "diff-viewer-patch",
 		Patch: func() string {
 			if f := file(); f != nil {
 				return f.Patch

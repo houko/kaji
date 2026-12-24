@@ -67,6 +67,10 @@ func TestKeyedWorkspaceCreationIsIdempotentAcrossRestart(t *testing.T) {
 		IdempotencyKey: "ws-key-1",
 		Subscribe:      true,
 	}
+	nameless := protocol.CreateWorkspaceRequest{Cwd: dir, InitialAgent: &protocol.AgentConfig{Title: "No provider"}, InitialPrompt: "hi"}
+	if _, err := cl.CreateWorkspace(ctx, nameless); err == nil || !strings.Contains(err.Error(), "no provider given") {
+		t.Fatalf("a workspace whose agent names no provider: %v", err)
+	}
 	first, err := cl.CreateWorkspace(ctx, req)
 	if err != nil {
 		t.Fatal(err)

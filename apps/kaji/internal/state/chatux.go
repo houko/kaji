@@ -7,6 +7,7 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -363,6 +364,7 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 	if agentID == "" {
 		messageID = newIdempotencyKey(protocol.CreationKindAgent)
 		config.Rules = s.taskRules(s.projectForTask(wsID, ""))
+		config.ProfileID = s.SelectedProfileID.GetUntracked()
 	}
 	outboxEntry := func() OutboxEntry {
 		e := OutboxEntry{ID: messageID, AgentID: agentID, Text: text, Attachments: attachments}
@@ -533,11 +535,15 @@ func (s *AppState) ReplaceAgentWithDraft(agentID string) {
 	if ag.ThinkingOption != "" {
 		s.ComposerThinking.Set(ag.ThinkingOption)
 	}
+	if slices.ContainsFunc(s.Profiles.GetUntracked(), func(p protocol.AgentProfile) bool { return p.ID == ag.ProfileID }) {
+		s.SelectedProfileID.Set(ag.ProfileID)
+	}
 }
 
 // StartNewAgentDraft opens the selected workspace's new-agent draft with the create-agent preferences.
 func (s *AppState) StartNewAgentDraft() {
 	s.SelectedAgentID.Set("")
+	s.SelectedProfileID.Set("")
 	if p := s.Chat.Preferences.GetUntracked(); p.Provider != "" {
 		s.ComposerProvider.Set(p.Provider)
 		s.Chat.applyProviderPreference(p.Provider)

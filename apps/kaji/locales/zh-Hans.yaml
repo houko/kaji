@@ -1076,6 +1076,8 @@ profilesApply:
   message: 应用
 profileApplied:
   message: "已应用配置 {name}"
+profileAppliedToAgent:
+  message: "已应用配置 {name} 的模型和模式，其提示词和 MCP 服务器只对新智能体生效。"
 skillsTitle:
   message: 已发现技能
 skillsSubtitle:
@@ -1498,6 +1500,18 @@ explorerRename:
   message: 重命名…
 explorerRevealFinder:
   message: 在访达 / 文件管理器中显示
+explorerSaveToComputer:
+  message: 存到这台电脑…
+explorerSaveToDevice:
+  message: 存到此设备…
+explorerSaveDownloading:
+  message: "正在下载 {name}…"
+explorerSaveFailed:
+  message: "无法保存 {name}：{error}"
+explorerSaveTooLarge:
+  message: "{name} 有 {size}，目前还不能从别的电脑保存超过 {limit} 的文件。"
+explorerRevealFailed:
+  message: "无法在文件管理器中显示 {name}：{error}"
 chatDropFilesTitle:
   message: 松开即可附加文件
 chatFilesAttached:
@@ -2409,10 +2423,34 @@ secretsScopeWorkspace:
   message: 工作区
 secretsRedacted:
   message: "密钥 {name}，已遮盖"
-terminalSplit:
-  message: 分屏终端
-terminalUnsplit:
-  message: 单窗视图
+terminalSplitRight:
+  message: 向右拆分
+terminalSplitDown:
+  message: 向下拆分
+terminalClosePane:
+  message: 关闭窗格
+terminalSwapNext:
+  message: 与下一个窗格互换
+terminalBalance:
+  message: 均分窗格
+terminalZoom:
+  message: 放大窗格
+terminalZoomed:
+  message: 已放大
+terminalReset:
+  message: 重置终端
+terminalCopyScrollback:
+  message: 复制全部输出
+terminalCopied:
+  message: 已复制
+terminalDropPath:
+  message: 松开以插入路径
+terminalExited:
+  message: 已退出
+terminalRestart:
+  message: 重新启动
+terminalConnectionLost:
+  message: 连接已断开
 gitIssuesTitle:
   message: Issues
 gitIssuesEmpty:
@@ -3261,6 +3299,8 @@ diffGeneratedFiles:
   message: "{count, plural, other {# 个生成文件}}"
 diffGeneratedDeferred:
   message: 较大的生成文件改动未加载
+diffTooManyDeferred:
+  message: 改动太多，此文件未加载
 diffLoadDiff:
   message: 加载差异
 diffOnlyTests:
@@ -3493,16 +3533,12 @@ terminalFind:
   message: 在终端中查找
 terminalFindPlaceholder:
   message: 查找
-terminalFindCount:
-  message: "{selected} / {total}"
 terminalFindNoMatches:
   message: 无匹配
 terminalFindNext:
   message: 下一个匹配
 terminalFindPrevious:
   message: 上一个匹配
-terminalFindClose:
-  message: 关闭查找
 terminalNewFromProfile:
   message: 从配置新建终端
 newWsLaunch:
@@ -4397,8 +4433,10 @@ turnSummaryDetails:
   message: 查看轮次详情
 usageResetsIn:
   message: "{duration}后重置"
-usageResettingNow:
-  message: 即将重置
+usageWindowReset:
+  message: 已重置
+usageReadAt:
+  message: "{time} 的数据"
 usageRunsOutAt:
   message: "预计 {time} 用完"
 usageMayHaveRunOut:
@@ -5356,6 +5394,12 @@ usageErrorNotInstalled:
   message: "未安装"
 usageErrorNoQuota:
   message: "未报告用量配额"
+usageErrorExpired:
+  message: "登录已过期，请打开智能体或重新登录。"
+usageErrorRateLimited:
+  message: "提供商限制了读取用量的频率"
+usageErrorUnreachable:
+  message: "无法从提供商读取用量"
 navRemoteDesktop:
   message: "远程桌面"
 remoteDesktopClose:
@@ -6230,6 +6274,20 @@ studioLevel5MeetingPitch:
   message: "评审上线条件和阻塞项"
 studioLevel5LoungePitch:
   message: "收集玩家反馈和可用性问题"
+petTitle:
+  message: "桌面宠物"
+petHide:
+  message: "暂时隐藏"
+petSettings:
+  message: "桌面宠物设置…"
+petScout:
+  message: "侦察员"
+petMaker:
+  message: "工匠"
+petPilot:
+  message: "飞行员"
+petCeo:
+  message: "创始人"
 dockIconTitle:
   message: "Dock 图标"
 dockIconIce:

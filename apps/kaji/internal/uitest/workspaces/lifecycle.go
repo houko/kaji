@@ -180,7 +180,7 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 	// Terminal pane: tabs toolbar with the live shell.
 	fixture.ShowToolPane(app, "terminal")
 	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
-	app.WaitFor("label:Interactive Terminal", 5*time.Second)
+	app.WaitFor("id:terminal-active", 5*time.Second)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -228,7 +228,7 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 		app.Clear("id:terminal-rename-input")
 		app.Type("id:terminal-rename-input", "Agent run")
 		app.Press("id:terminal-rename-submit")
-		app.DropFiles("id:terminal-viewport", "file:///tmp/demo%20dir/notes.md")
+		app.DropFiles("id:terminal-active", "file:///tmp/demo%20dir/notes.md")
 	} else {
 		if _, err := cl.RenameTerminal(ctx, tid, "Agent run"); err != nil {
 			t.Fatal(err)
@@ -242,15 +242,15 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 
 	// Find in the scrollback.
 	app.Press("id:btn-terminal-find")
-	app.WaitFor("id:terminal-find-input", 3*time.Second)
-	app.Type("id:terminal-find-input", "kaji find")
+	app.WaitFor("id:find-input", 3*time.Second)
+	app.Type("id:find-input", "kaji find")
 	time.Sleep(600 * time.Millisecond)
 	app.Settle()
 	app.Screenshot("terminal-depth-01-terminal-pane")
 
 	// The turn ends while the terminal is in view: its finished attention is cleared at once.
-	app.Press("id:terminal-find-close")
-	app.WaitForGone("id:terminal-find-bar", 3*time.Second)
+	app.Press("id:find-close")
+	app.WaitForGone("id:find-bar", 3*time.Second)
 	report(protocol.HookActivityIdle)
 	app.WaitForGone("id:terminal-activity-"+tid, 8*time.Second)
 

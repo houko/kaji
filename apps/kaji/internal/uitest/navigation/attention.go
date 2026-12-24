@@ -120,7 +120,11 @@ func AttentionNotificationRouting(t *testing.T) {
 		return false
 	})
 
+	// From the map the notification leads back to the page, though it was the app's page all along.
+	app.Press("id:campus-explore")
+	app.WaitForGone("id:campus-explore", 3*time.Second)
 	app.PressNotification(noteID)
+	app.WaitFor("id:campus-explore", 3*time.Second)
 	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("text:Review the attention flow")) > 0 })
 	// Opening the agent from the notification reads its finish.
 	app.WaitUntil(5*time.Second, func() bool { return !fixture.AgentAttention(t, cl, res.Agent.ID).AttentionRequired })

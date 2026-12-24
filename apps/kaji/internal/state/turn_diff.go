@@ -70,21 +70,32 @@ func ReconcileTurnSelection(selected string, turns []TurnDiff) string {
 	return ""
 }
 
-// DiffFileFingerprint identifies a changed file's current content: git's blob id of its new text when the diff carries it, else a hash of its patch and counts. Marking a file viewed remembers it, so a later change reopens the file.
+// DiffFileFingerprint identifies a changed file's current content: git's blob id of its new text, or of the text a deleted file had, whether the diff carries that text or only its id, else a hash of its patch and counts. Marking a file viewed remembers it, so a later change reopens the file, while loading its diff does not.
 func DiffFileFingerprint(f protocol.CheckoutDiffFile) string {
-	h := sha1.New()
-	if f.NewContent != "" || (f.Patch == "" && f.Status != "deleted" && !f.Binary && !f.TooLarge && !f.Deferred) {
-		h.Write([]byte("blob " + strconv.Itoa(len(f.NewContent)) + "\x00"))
-		h.Write([]byte(f.NewContent))
-	} else {
-		// A new file is untracked in the working tree and added once a turn's snapshot or the index has it; the content is the same, so is the fingerprint.
-		status := f.Status
-		if status == "untracked" {
-			status = "added"
-		}
-		h.Write([]byte(status + "\x00" + strconv.Itoa(f.Additions) + "\x00" + strconv.Itoa(f.Deletions) + "\x00" + f.Patch))
+	blob := func(content string) string {
+		return sha1Hex("blob " + strconv.Itoa(len(content)) + "\x00" + content)
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	switch {
+	case f.NewBlob != "":
+		return f.NewBlob
+	case f.NewContent != "" || (f.Patch == "" && f.Status != "deleted" && !f.Binary && !f.TooLarge && !f.Deferred):
+		return blob(f.NewContent)
+	case f.Status == "deleted" && f.OldBlob != "":
+		return "deleted " + f.OldBlob
+	case f.Status == "deleted" && f.OldContent != "":
+		return "deleted " + blob(f.OldContent)
+	}
+	// A new file is untracked in the working tree and added once a turn's snapshot or the index has it; the content is the same, so is the fingerprint.
+	status := f.Status
+	if status == "untracked" {
+		status = "added"
+	}
+	return sha1Hex(status + "\x00" + strconv.Itoa(f.Additions) + "\x00" + strconv.Itoa(f.Deletions) + "\x00" + f.Patch)
+}
+
+func sha1Hex(s string) string {
+	sum := sha1.Sum([]byte(s))
+	return hex.EncodeToString(sum[:])
 }
 
 // diffReviewMaxEntries bounds the remembered collapsed scopes and viewed files; the oldest go first.

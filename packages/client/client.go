@@ -100,6 +100,8 @@ type Client struct {
 	pending      map[string]*pendingRPC
 	termSlots    map[uint8]*TerminalConn
 	termEarlyBuf map[uint8][][]byte
+	// termSlotOf is the slot of each terminal attached since the last connection, by terminal ID.
+	termSlotOf   map[string]uint8
 	fileStreams  map[uint32]*pendingFileStream
 	rdStreams    map[uint32]*RemoteDesktopStream
 	nextStreamID atomic.Uint32
@@ -127,6 +129,7 @@ func New(opts Options, handlers EventHandlers) *Client {
 		pending:      make(map[string]*pendingRPC),
 		termSlots:    make(map[uint8]*TerminalConn),
 		termEarlyBuf: make(map[uint8][][]byte),
+		termSlotOf:   make(map[string]uint8),
 		fileStreams:  make(map[uint32]*pendingFileStream),
 	}
 }
@@ -252,6 +255,7 @@ func (c *Client) Close() error {
 	}
 	c.termSlots = make(map[uint8]*TerminalConn)
 	c.termEarlyBuf = make(map[uint8][][]byte)
+	c.termSlotOf = make(map[string]uint8)
 	for id, p := range c.pending {
 		close(p.ch)
 		delete(c.pending, id)
@@ -359,6 +363,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 			}
 			c.termSlots = make(map[uint8]*TerminalConn)
 			c.termEarlyBuf = make(map[uint8][][]byte)
+			c.termSlotOf = make(map[string]uint8)
 			for id, p := range c.pending {
 				close(p.ch)
 				delete(c.pending, id)
@@ -1075,6 +1080,12 @@ func (c *Client) OpenTerminalConn(ctx context.Context, terminalID string) (*Term
 			}
 		}
 	}()
+	// The daemon keeps sending the output of a terminal this client let go of. The attachment replays the screen, so what waits here is old, and could leave no room for the replay.
+	c.mu.Lock()
+	if slot, ok := c.termSlotOf[terminalID]; ok {
+		delete(c.termEarlyBuf, slot)
+	}
+	c.mu.Unlock()
 	var info protocol.TerminalInfo
 	if err := c.Call(ctx, protocol.MsgTerminalAttachReq, map[string]string{"terminalId": terminalID}, &info); err != nil {
 		tc.closeLocal()
@@ -1083,6 +1094,7 @@ func (c *Client) OpenTerminalConn(ctx context.Context, terminalID string) (*Term
 	tc.Info = info
 	c.mu.Lock()
 	c.termSlots[info.Slot] = tc
+	c.termSlotOf[info.ID] = info.Slot
 	early := c.termEarlyBuf[info.Slot]
 	delete(c.termEarlyBuf, info.Slot)
 	c.mu.Unlock()
@@ -1196,7 +1208,8 @@ func (c *Client) UploadFile(ctx context.Context, cwd, relPath, mimeType string, 
 // DownloadFile streams raw file bytes over the binary file transfer protocol from cwd/relPath.
 func (c *Client) DownloadFile(ctx context.Context, cwd, relPath string) ([]byte, error) {
 	sid := c.nextStreamID.Add(1)
-	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, 64)}
+	// Frames that find no room are dropped, so there is room for the largest file with its begin and end frames.
+	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, protocol.MaxFileDownloadBytes/protocol.FileTransferChunkSize+2)}
 	c.mu.Lock()
 	c.fileStreams[sid] = fs
 	c.mu.Unlock()
