@@ -91,6 +91,6 @@ func KeymapMigrationNotOnPhones(t *testing.T) {
 		t.Fatal("What's New compared the keyboard shortcuts on a phone")
 	}
 	app.Screenshot("keymap/phone-whats-new")
-	app.Press("id:changelog-close")
+	app.Back()
 	app.WaitForGone("id:changelog-dialog", 3*time.Second)
 }

@@ -51,6 +51,15 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		app.Prompts.Submit(values.GetUntracked())
 	}
+	submitLabel := func() string {
+		if f := form.Get(); f != nil && f.Action == state.PromptRun {
+			return locales.SavedPromptRun(cx)
+		}
+		return locales.SavedPromptInsert(cx)
+	}
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return promptFormSheet(cx, app, promptForm{values: values.Get, set: setValue, missing: missing, submit: submit, submitLabel: submitLabel})
+	}
 	return motion.Dialog{
 		TestID:    "prompt-form-dialog",
 		Open:      func() bool { return form.Get() != nil },
@@ -94,13 +103,8 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress:  func() { form.Set(nil) },
 			},
 			motion.Action{
-				TestID: "prompt-form-submit",
-				TextFunc: func() string {
-					if f := form.Get(); f != nil && f.Action == state.PromptRun {
-						return locales.SavedPromptRun(cx)
-					}
-					return locales.SavedPromptInsert(cx)
-				},
+				TestID:   "prompt-form-submit",
+				TextFunc: submitLabel,
 				Variant:  ui.ButtonPrimary,
 				Size:     ui.SizeSmall,
 				Disabled: func() bool { return len(missing()) > 0 },
@@ -129,14 +133,7 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 			},
 		}}}
 	case protocol.PromptFieldSelect:
-		opts := make([]ui.Option[string], 0, len(f.Options)+1)
-		if !f.Required {
-			opts = append(opts, ui.Option[string]{Value: "", Label: "—"})
-		}
-		for _, o := range f.Options {
-			opts = append(opts, ui.Option[string]{Value: o, Label: o})
-		}
-		control = motion.Select[string]{TestID: testID, Value: value, OnChange: set, Options: opts, Label: f.DisplayLabel()}
+		control = motion.Select[string]{TestID: testID, Value: value, OnChange: set, Options: promptFieldChoices(f), Label: f.DisplayLabel()}
 	case protocol.PromptFieldMultiline:
 		control = motion.Input{TestID: testID, Value: value, OnChange: set, Multiline: true, Label: f.DisplayLabel(), Style: core.Style{MinHeight: core.Pt(84)}}
 	case protocol.PromptFieldNumber:
@@ -149,6 +146,18 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 		control = motion.Input{TestID: testID, Value: value, OnChange: set, Label: f.DisplayLabel()}
 	}
 	return modalField(cx, func() string { return label }, "", control)
+}
+
+// promptFieldChoices are the choices of a select field, with an empty one unless the field is required.
+func promptFieldChoices(f protocol.PromptField) []ui.Option[string] {
+	opts := make([]ui.Option[string], 0, len(f.Options)+1)
+	if !f.Required {
+		opts = append(opts, ui.Option[string]{Value: "", Label: "—"})
+	}
+	for _, o := range f.Options {
+		opts = append(opts, ui.Option[string]{Value: o, Label: o})
+	}
+	return opts
 }
 
 // promptEditorRow is one field of the prompt being edited, keyed so its inputs keep their focus while it changes.
@@ -277,19 +286,96 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	for _, v := range protocol.PromptVariables {
 		variables = append(variables, "{{"+v+"}}")
 	}
+	editorTitle := func() string {
+		if app.Prompts.EditorNew.Get() {
+			return locales.SavedPromptNew(cx)
+		}
+		if sp := editor.Get(); sp != nil {
+			return locales.SavedPromptEditorEdit(cx, sp.Name)
+		}
+		return ""
+	}
+	// problem is why the prompt cannot be saved, once it has a name.
+	problem := func() string {
+		if e := errText.Get(); e != "" || name.Get() == "" {
+			return e
+		}
+		return invalid()
+	}
+	addField := func() string {
+		next := slices.Clone(rows.GetUntracked())
+		next = append(next, promptEditorRow{key: uuid.NewString(), field: protocol.PromptField{Name: "field" + strconv.Itoa(len(next)+1), Type: protocol.PromptFieldText}})
+		rows.Set(next)
+		return next[len(next)-1].key
+	}
+	removeField := func(key string) {
+		rows.Set(slices.DeleteFunc(slices.Clone(rows.GetUntracked()), func(r promptEditorRow) bool { return r.key == key }))
+	}
+	setProvider := func(v string) {
+		app.Scope.Batch(func() {
+			provider.Set(v)
+			model.Set("")
+			mode.Set("")
+			thinking.Set("")
+		})
+	}
+	providerOptions := func() []ui.Option[string] {
+		out := []ui.Option[string]{{Value: "", Label: locales.SavedPromptProviderAny(cx)}}
+		for _, p := range app.Providers.Get() {
+			label := p.Label
+			if label == "" {
+				label = p.Provider
+			}
+			out = append(out, ui.Option[string]{Value: p.Provider, Label: label})
+		}
+		return out
+	}
+	setModel := func(v string) {
+		model.Set(v)
+		thinking.Set("")
+	}
+	modelOptions := func() []ui.Option[string] {
+		out := []ui.Option[string]{{Value: "", Label: locales.ComposerModelDefault(cx)}}
+		if p := providerEntry(); p != nil {
+			for _, m := range p.Models {
+				out = append(out, ui.Option[string]{Value: m.ID, Label: m.Label})
+			}
+		}
+		return out
+	}
+	modeOptions := func() []ui.Option[string] {
+		out := []ui.Option[string]{{Value: "", Label: locales.SavedPromptProviderAny(cx)}}
+		if p := providerEntry(); p != nil {
+			for _, m := range p.Modes {
+				out = append(out, ui.Option[string]{Value: m.ID, Label: m.Label})
+			}
+		}
+		return out
+	}
+	thinks := func() bool { m := modelEntry(); return m != nil && len(m.ThinkingOptions) > 0 }
+	thinkingOptions := func() []ui.Option[string] {
+		out := []ui.Option[string]{{Value: "", Label: locales.SavedPromptProviderAny(cx)}}
+		if m := modelEntry(); m != nil {
+			for _, o := range m.ThinkingOptions {
+				out = append(out, ui.Option[string]{Value: o.ID, Label: o.Label})
+			}
+		}
+		return out
+	}
+
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return promptEditorSheet(cx, app, promptEditorForm{
+			name: name, title: title, desc: desc, body: body, provider: provider, model: model, mode: mode, thinking: thinking,
+			heading: editorTitle, problem: problem, variables: variables, rows: rows.Get, updateRow: updateRow, addField: addField, removeField: removeField, fieldTypes: fieldTypeOptions,
+			setProvider: setProvider, setModel: setModel, providers: providerOptions, models: modelOptions, modes: modeOptions, thinkings: thinkingOptions,
+			known: func() bool { return providerEntry() != nil }, thinks: thinks, saving: saving.Get, valid: func() bool { return invalid() == "" }, save: save,
+		})
+	}
 	return motion.Dialog{
 		TestID:    "prompt-editor-dialog",
 		Open:      func() bool { return editor.Get() != nil },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(640), core.Pt(720)),
-		TitleFunc: func() string {
-			if app.Prompts.EditorNew.Get() {
-				return locales.SavedPromptNew(cx)
-			}
-			if sp := editor.Get(); sp != nil {
-				return locales.SavedPromptEditorEdit(cx, sp.Name)
-			}
-			return ""
-		},
+		TitleFunc: editorTitle,
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				editor.Set(nil)
@@ -344,11 +430,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									Variant:  ui.ButtonOutline,
 									Size:     ui.SizeSmall,
 									Disabled: func() bool { return len(rows.Get()) >= protocol.PromptFieldsMax },
-									OnPress: func() {
-										next := slices.Clone(rows.GetUntracked())
-										next = append(next, promptEditorRow{key: uuid.NewString(), field: protocol.PromptField{Name: "field" + strconv.Itoa(len(next)+1), Type: protocol.PromptFieldText}})
-										rows.Set(next)
-									},
+									OnPress:  func() { addField() },
 								},
 							},
 						},
@@ -394,16 +476,8 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 										When: func() bool { return field().EffectiveType() == protocol.PromptFieldSelect },
 										Then: func(cx *core.Scope) core.Node {
 											return modalField(cx, func() string { return locales.SavedPromptFieldOptions(cx) }, "", motion.Input{
-												Value: func() string { return strings.Join(field().Options, ", ") },
-												OnChange: func(v string) {
-													var opts []string
-													for _, o := range strings.Split(v, ",") {
-														if o = strings.TrimSpace(o); o != "" {
-															opts = append(opts, o)
-														}
-													}
-													updateRow(key, func(f *protocol.PromptField) { f.Options = opts })
-												},
+												Value:    func() string { return strings.Join(field().Options, ", ") },
+												OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Options = splitChoices(v) }) },
 											})
 										},
 									},
@@ -425,9 +499,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Icon:      lucide.Trash,
 												Size:      28,
 												LabelFunc: func() string { return locales.SavedPromptRemoveField(cx) },
-												OnPress: func() {
-													rows.Set(slices.DeleteFunc(slices.Clone(rows.GetUntracked()), func(r promptEditorRow) bool { return r.key == key }))
-												},
+												OnPress:   func() { removeField(key) },
 											},
 										},
 									},
@@ -441,27 +513,10 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 								motion.FormRow{
 									TitleFunc: func() string { return locales.ComposerProvider(cx) },
 									Control: motion.Select[string]{
-										TestID: "prompt-editor-provider",
-										Value:  provider.Get,
-										OnChange: func(v string) {
-											app.Scope.Batch(func() {
-												provider.Set(v)
-												model.Set("")
-												mode.Set("")
-												thinking.Set("")
-											})
-										},
-										OptionsFunc: func() []ui.Option[string] {
-											out := []ui.Option[string]{{Value: "", Label: locales.SavedPromptProviderAny(cx)}}
-											for _, p := range app.Providers.Get() {
-												label := p.Label
-												if label == "" {
-													label = p.Provider
-												}
-												out = append(out, ui.Option[string]{Value: p.Provider, Label: label})
-											}
-											return out
-										},
+										TestID:      "prompt-editor-provider",
+										Value:       provider.Get,
+										OnChange:    setProvider,
+										OptionsFunc: providerOptions,
 									},
 								},
 								core.Show{
@@ -471,55 +526,28 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 											motion.FormRow{
 												TitleFunc: func() string { return locales.ComposerModel(cx) },
 												Control: motion.Select[string]{
-													Value: model.Get,
-													OnChange: func(v string) {
-														model.Set(v)
-														thinking.Set("")
-													},
-													OptionsFunc: func() []ui.Option[string] {
-														out := []ui.Option[string]{{Value: "", Label: locales.ComposerModelDefault(cx)}}
-														if p := providerEntry(); p != nil {
-															for _, m := range p.Models {
-																out = append(out, ui.Option[string]{Value: m.ID, Label: m.Label})
-															}
-														}
-														return out
-													},
+													Value:       model.Get,
+													OnChange:    setModel,
+													OptionsFunc: modelOptions,
 												},
 											},
 											motion.FormRow{
 												TitleFunc: func() string { return locales.ComposerMode(cx) },
 												Control: motion.Select[string]{
-													Value:    mode.Get,
-													OnChange: mode.Set,
-													OptionsFunc: func() []ui.Option[string] {
-														out := []ui.Option[string]{{Value: "", Label: locales.SavedPromptProviderAny(cx)}}
-														if p := providerEntry(); p != nil {
-															for _, m := range p.Modes {
-																out = append(out, ui.Option[string]{Value: m.ID, Label: m.Label})
-															}
-														}
-														return out
-													},
+													Value:       mode.Get,
+													OnChange:    mode.Set,
+													OptionsFunc: modeOptions,
 												},
 											},
 											core.Show{
-												When: func() bool { m := modelEntry(); return m != nil && len(m.ThinkingOptions) > 0 },
+												When: thinks,
 												Then: func(cx *core.Scope) core.Node {
 													return motion.FormRow{
 														TitleFunc: func() string { return locales.ComposerThinking(cx) },
 														Control: motion.Select[string]{
-															Value:    thinking.Get,
-															OnChange: thinking.Set,
-															OptionsFunc: func() []ui.Option[string] {
-																out := []ui.Option[string]{{Value: "", Label: locales.SavedPromptProviderAny(cx)}}
-																if m := modelEntry(); m != nil {
-																	for _, o := range m.ThinkingOptions {
-																		out = append(out, ui.Option[string]{Value: o.ID, Label: o.Label})
-																	}
-																}
-																return out
-															},
+															Value:       thinking.Get,
+															OnChange:    thinking.Set,
+															OptionsFunc: thinkingOptions,
 														},
 													}
 												},
@@ -530,14 +558,9 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 						core.Show{
-							When: func() bool { return errText.Get() != "" || (invalid() != "" && name.Get() != "") },
+							When: func() bool { return problem() != "" },
 							Then: func(cx *core.Scope) core.Node {
-								return theme.Textf(func() string {
-									if e := errText.Get(); e != "" {
-										return e
-									}
-									return invalid()
-								}, 12, ui.Regular, colors.Danger)
+								return theme.Textf(problem, 12, ui.Regular, colors.Danger)
 							},
 						},
 					},
@@ -563,6 +586,17 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// splitChoices reads the choices of a select field from the line they are typed in.
+func splitChoices(line string) []string {
+	var opts []string
+	for _, o := range strings.Split(line, ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			opts = append(opts, o)
+		}
+	}
+	return opts
+}
+
 // promptVariableChips shows the built-in template variables as code.
 func promptVariableChips(cx *core.Scope, variables []string) []core.Node {
 	colors := ui.ColorsOf(cx)
@@ -585,25 +619,36 @@ func promptVariableChips(cx *core.Scope, variables []string) []core.Node {
 func promptDeleteDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pending := app.Prompts.PendingDelete
 	reset := func() bool { sp := pending.Get(); return sp != nil && sp.ShadowsBuiltin() }
+	title := func() string {
+		sp := pending.Get()
+		if sp == nil {
+			return ""
+		}
+		if reset() {
+			return locales.SavedPromptResetTitle(cx, sp.Name)
+		}
+		return locales.SavedPromptDeleteTitle(cx, sp.Name)
+	}
+	description := func() string {
+		if reset() {
+			return locales.SavedPromptResetDescription(cx)
+		}
+		return locales.SavedPromptDeleteDescription(cx)
+	}
+	confirm := func() string {
+		if reset() {
+			return locales.SavedPromptReset(cx)
+		}
+		return locales.ActionDelete(cx)
+	}
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return promptDeleteSheet(cx, app, title, description, confirm)
+	}
 	return motion.AlertDialog{
-		TestID: "prompt-delete-dialog",
-		Open:   func() bool { return pending.Get() != nil },
-		TitleFunc: func() string {
-			sp := pending.Get()
-			if sp == nil {
-				return ""
-			}
-			if reset() {
-				return locales.SavedPromptResetTitle(cx, sp.Name)
-			}
-			return locales.SavedPromptDeleteTitle(cx, sp.Name)
-		},
-		DescriptionFunc: func() string {
-			if reset() {
-				return locales.SavedPromptResetDescription(cx)
-			}
-			return locales.SavedPromptDeleteDescription(cx)
-		},
+		TestID:          "prompt-delete-dialog",
+		Open:            func() bool { return pending.Get() != nil },
+		TitleFunc:       title,
+		DescriptionFunc: description,
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				pending.Set(nil)
@@ -617,15 +662,10 @@ func promptDeleteDialog(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress:  func() { pending.Set(nil) },
 			},
 			{
-				TestID: "prompt-delete-confirm",
-				TextFunc: func() string {
-					if reset() {
-						return locales.SavedPromptReset(cx)
-					}
-					return locales.ActionDelete(cx)
-				},
-				Role:    core.AlertDestructive,
-				OnPress: app.Prompts.ConfirmDelete,
+				TestID:   "prompt-delete-confirm",
+				TextFunc: confirm,
+				Role:     core.AlertDestructive,
+				OnPress:  app.Prompts.ConfirmDelete,
 			},
 		},
 	}

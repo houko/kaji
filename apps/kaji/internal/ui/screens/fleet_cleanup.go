@@ -40,6 +40,10 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 		return core.Show{When: func() bool { return !compact.Get() }, Then: func(*core.Scope) core.Node { return n }}
 	}
 
+	chip := core.Style{Padding: core.Symmetric(4, 10), CornerRadius: 999, BorderWidth: 1}
+	if motion.Look.Use(cx) != nil {
+		chip.Padding, chip.MinHeight, chip.JustifyContent = core.Symmetric(4, 16), core.Pt(44), core.JustifyCenter
+	}
 	facetChip := func(facet string, label func() string) core.Node {
 		on := func() bool { return slices.Contains(cl.Facets.Get(), facet) }
 		text := func() string { return label() + " " + strconv.Itoa(cl.FacetCount(facet)) }
@@ -47,7 +51,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 			TestID:    "cleanup-facet-" + facet,
 			LabelFunc: text,
 			OnPress:   func(core.PressEvent) { cl.ToggleFacet(facet) },
-			Style:     core.Style{Padding: core.Symmetric(4, 10), CornerRadius: 999, BorderWidth: 1},
+			Style:     chip,
 			StyleFunc: func() core.Style {
 				if on() {
 					return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent(), Color: colors.Text()}

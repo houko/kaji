@@ -87,7 +87,12 @@ func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label 
 	colors := ui.ColorsOf(cx)
 	compact := core.Untracked(cx, compactMemo(cx).Get)
 	size, mark := core.Points(14), core.Node(motion.Crest(icon, 24, open))
-	if compact {
+	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12), MinHeight: core.Pt(44), CornerRadius: 8}
+	if motion.Look.Use(cx) != nil {
+		// A row of the phone's settings cards.
+		size, mark = 16, core.View{Style: core.Style{Width: core.Pt(21)}, Children: []core.Node{theme.Icon(icon, 21, colors.Muted)}}
+		style.Gap, style.Padding, style.MinHeight, style.CornerRadius = 13, core.Symmetric(10, phone.Inset), core.Pt(50), 0
+	} else if compact {
 		size, mark = 16, core.View{Style: core.Style{Width: core.Pt(22), AlignItems: core.AlignCenter}, Children: []core.Node{theme.Icon(icon, 20, colors.Muted)}}
 	}
 	title := theme.Textf(label, size, ui.Regular, colors.Text)
@@ -102,7 +107,7 @@ func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label 
 	return motion.Button{
 		TestID: id, LabelFunc: label, HintFunc: summary, Expanded: open,
 		OnPress:   func(core.PressEvent) { toggle() },
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12), MinHeight: core.Pt(44), CornerRadius: 8},
+		Style:     style,
 		StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(2)} },
 		Children:  children,
 	}
@@ -208,7 +213,8 @@ var relayInventory = core.NewKey[bool]("kaji.relayInventory", false)
 
 // The host uses the constellation. A phone opens one destination at a time.
 func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node {
-	pageOpen := app.Shell.MoreDetailOpen
+	// A phone's page of one section is pushed over the list (PhoneSettingsPage).
+	pageOpen, pushed := app.Shell.MoreDetailOpen, phone.Pushed(cx)
 	wide := func() bool {
 		return fromMap && !app.CompactLayout.Get() && cx.Env().Window().Width >= 920 && cx.Env().Window().Height >= 700 && !app.SidebarOpen.Get()
 	}
@@ -263,7 +269,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 		return app.CompactLayout.Get() || w > 0 && w < theme.CompactBreakpoint
 	})
 
-	listShown := func() bool { return phone.Get() && !pageOpen.Get() }
+	listShown := func() bool { return phone.Get() && !pushed && !pageOpen.Get() }
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
 	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
 	settingsScrollKey.Provide(cx, scroll)
@@ -271,7 +277,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 	relayInventory.Provide(cx, fromMap)
 	// Suppress the duplicate title in the first section.
 	settingsHeaderKey.Provide(cx, func() string {
-		if !phone.Get() || pageOpen.Get() {
+		if !phone.Get() || pushed || pageOpen.Get() {
 			return settingsSectionViews[app.SettingsSection.Get()].label(cx)
 		}
 		return ""
@@ -307,7 +313,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.Settings, func() string {
-				if phone.Get() && pageOpen.Get() {
+				if phone.Get() && (pushed || pageOpen.Get()) {
 					return settingsSectionViews[app.SettingsSection.Get()].label(cx)
 				}
 				return locales.NavSettings(cx)
@@ -355,7 +361,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 									Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
 									StyleFunc: func() core.Style {
 										if phone.Get() {
-											return core.Style{Padding: core.Edges{Top: 4, Right: 16, Bottom: 24, Left: 16}}
+											return core.Style{Padding: core.Edges{Top: 4, Right: 16, Bottom: 24, Left: 16}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}
 										}
 										return core.Style{}
 									},
@@ -403,6 +409,11 @@ func settingItem(cx *core.Scope, app *state.AppState, id string, row core.Node) 
 	scroll := settingsScrollKey.Use(cx)
 	ref := &core.Ref{}
 	highlighted := func() bool { return app.SettingsHighlight.Get() == id }
+	if r, ok := row.(motion.FormRow); ok && r.TestID == "" && motion.Look.Use(cx) != nil {
+		// The page of a choice is found by its row's name.
+		r.TestID = "settings-row-" + id
+		row = r
+	}
 	cx.Effect(func() {
 		if !highlighted() || scroll == nil {
 			return
@@ -693,7 +704,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 		TitleFunc: sectionTitle(cx, locales.SettingsAppearance),
 		Children: []core.Node{
 			dockIconPicker(cx, app),
-			settingItem(cx, app, "appearance.theme", motion.FormRow{
+			settingsBesideList(cx, settingItem(cx, app, "appearance.theme", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsTheme(cx) },
 				Control: motion.Select[string]{
 					TestID: "settings-theme-select",
@@ -710,7 +721,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 						{Value: "dark", Label: locales.SettingsThemeDark(cx)},
 					},
 				},
-			}),
+			})),
 			core.Show{
 				When: func() bool { return len(theme.PluginThemeChoices(app.Plugins.Get())) > 0 },
 				Then: func(cx *core.Scope) core.Node {
@@ -757,7 +768,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
-			settingItem(cx, app, "appearance.workspace-tabs", motion.FormRow{
+			settingsBesideList(cx, settingItem(cx, app, "appearance.workspace-tabs", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
 				Control: motion.Switch{
 					TestID:    "settings-show-workspace-tabs",
@@ -765,9 +776,33 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					Checked:   app.ShowWorkspaceTabs.Get,
 					OnChange:  func(on bool) { _ = app.ShowWorkspaceTabs.Set(on) },
 				},
-			}),
+			})),
 		},
 	}
+}
+
+// settingsFields sets fields and buttons side by side, or under each other on a phone.
+func settingsFields(cx *core.Scope, align core.Align) core.Style {
+	if motion.Look.Use(cx) != nil {
+		return core.Style{Gap: 8}
+	}
+	return core.Style{Direction: core.Row, AlignItems: align, Gap: 8}
+}
+
+// settingsBesideList is node, or nothing on a phone, where the grid of themes has light, dark and the system's choice as well and a workspace has no row of tabs.
+func settingsBesideList(cx *core.Scope, node core.Node) core.Node {
+	if motion.Look.Use(cx) != nil {
+		return nil
+	}
+	return node
+}
+
+// settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer.
+func settingsAtComputer(cx *core.Scope, node core.Node) core.Node {
+	if idiom := cx.Env().Idiom(); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
+		return nil
+	}
+	return node
 }
 
 func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
@@ -818,6 +853,10 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID },
 					func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 						h := item()
+						if motion.Look.Use(cx) != nil {
+							// A phone's row opens the computer's own page, which has room for what the row's buttons do.
+							return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), settingsHostRow(cx, app, "settings-hosts-"+h.ID, item, true, func() { settingsOpenDetail(app, settingsHostPage+h.ID) }))
+						}
 						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), motion.FormRow{
 							Title: h.Name,
 							DetailFunc: func() string {
@@ -891,13 +930,13 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.HostAdd(cx) },
 					OnPress:   app.OpenAddHost,
 				}),
-				settingItem(cx, app, "hosts.pair", motion.FormRow{
+				settingsAtComputer(cx, settingItem(cx, app, "hosts.pair", motion.FormRow{
 					TestID:     "settings-pair",
 					Icon:       lucide.QrCode,
 					TitleFunc:  func() string { return locales.HostPair(cx) },
 					DetailFunc: func() string { return locales.HostPairSubtitle(cx) },
 					OnPress:    func() { app.PairDialogOpen.Set(true) },
-				}),
+				})),
 			},
 		},
 		core.Show{When: func() bool { return runtime.GOOS != "js" }, Then: func(cx *core.Scope) core.Node {
@@ -905,14 +944,14 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{When: func() bool { return app.ActiveHostID.Get() == "local" }, Then: func(cx *core.Scope) core.Node { return shellkit.TailnetPanel(cx, app, true, nil) }, Else: func(cx *core.Scope) core.Node { return shellkit.TailnetPanel(cx, app, false, nil) }},
 			}}}}
 		}},
-		motion.FormSection{
+		settingsAtComputer(cx, motion.FormSection{
 			TitleFunc: func() string { return locales.DirSyncTitle(cx) },
 			Children: []core.Node{
 				settingItem(cx, app, "hosts.directory-sync", core.View{
 					Style: core.Style{Gap: 8, Padding: core.Symmetric(8, 12)},
 					Children: []core.Node{
 						core.View{
-							Style: core.Style{Direction: core.Row, Gap: 8},
+							Style: settingsFields(cx, core.AlignStretch),
 							Children: []core.Node{
 								core.View{
 									Style: core.Style{FlexGrow: 1},
@@ -929,7 +968,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 						core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+							Style: settingsFields(cx, core.AlignCenter),
 							Children: []core.Node{
 								core.View{
 									Style: core.Style{FlexGrow: 1},
@@ -964,7 +1003,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				}),
 			},
-		},
+		}),
 	}
 }
 
@@ -1489,29 +1528,10 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 
 // --- Shared screen chrome helpers ---
 
-// screenHeader is a page's header: the phone's in the compact layout, with back on a page below a tab's root, and otherwise the desk's, whose ribbon already names the page.
+// screenHeader is a page's header: the phone's in the compact layout and otherwise the desk's, whose ribbon already names the page.
 func screenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title func() string, trailing core.Node) core.Node {
-	compact := phoneLayout(cx, app)
-	pushed := func() bool {
-		switch app.Shell.MobileTab() {
-		case state.MobileTabSettings:
-			return true
-		case state.MobileTabBots:
-			return app.Bots.DetailOpen()
-		case state.MobileTabControl:
-			return app.Shell.MoreDetailOpen.Get()
-		}
-		return false
-	}
-	return core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
-		return core.Show{When: pushed, Then: func(cx *core.Scope) core.Node {
-			return phone.PageHeader(cx, title, func() { app.Shell.MobileBack() }, trailing)
-		}, Else: func(cx *core.Scope) core.Node {
-			if trailing == nil {
-				return phone.TabHeader(cx, app, title, nil)
-			}
-			return phone.TabHeader(cx, app, title, nil, trailing)
-		}}
+	return core.Show{When: phoneLayout(cx, app).Get, Then: func(cx *core.Scope) core.Node {
+		return phone.PageHeader(cx, title, phone.Back(cx, app), trailing)
 	}, Else: func(cx *core.Scope) core.Node { return deskHeader(cx, app, trailing) }}
 }
 

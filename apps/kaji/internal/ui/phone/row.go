@@ -8,27 +8,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
-// Badge is a row's status, which its avatar shows once and nothing repeats in words.
-type Badge uint8
-
-const (
-	NoBadge Badge = iota
-	// Approve waits for a yes or no: a permission or a mission to accept.
-	Approve
-	// Question waits for an answer to a question or a plan.
-	Question
-	Failed
-	Working
-	Done
-)
-
-// Avatar is who or what a row is about: a person's initial in a circle, or an agent's or workspace's logo in a rounded square, with the status badge on its corner.
+// Avatar is who or what a row is about where neither a portrait (FaceAvatar) nor a project's tile (TileAvatar) is known: an initial in a circle, or a mark in a rounded square.
 type Avatar struct {
 	Name func() string
 	// Logo draws a square with a mark in place of the initial.
-	Logo  func() *core.SVG
-	Size  core.Points
-	Badge func() Badge
+	Logo   func() *core.SVG
+	Size   core.Points
+	Badge  func() Badge
+	Behind func() core.Color
 }
 
 func (a Avatar) Render(cx *core.Scope) core.Node {
@@ -37,65 +24,24 @@ func (a Avatar) Render(cx *core.Scope) core.Node {
 	if size == 0 {
 		size = avatarSize
 	}
-	face := core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}
+	face := core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
 	var mark core.Node
 	if a.Logo != nil {
-		face.CornerRadius = size / 4
-		mark = theme.IconOf(a.Logo, size*21/40, colors.Text)
+		face = face.Merge(Rounded(size * 28 / 100))
+		mark = theme.IconOf(a.Logo, size*52/100, colors.Text)
 	} else {
 		letter := Label(func() string { return Initial(a.Name()) }, core.Style{FontSize: size * 2 / 5, FontWeight: ui.Semibold}, colors.Muted, 1)
 		letter.NoFontScaling = true
 		mark = letter
 	}
-	return core.View{Style: face, StyleFunc: theme.Filled(colors.Raised), AccessibilityElementsHidden: func() bool { return true }, Children: []core.Node{
-		mark,
-		core.Show{When: func() bool { return a.Badge != nil && a.Badge() != NoBadge }, Then: func(cx *core.Scope) core.Node { return badge(cx, a.Badge) }},
-	}}
-}
-
-// badge is a 16pt disc with a ring of the page's color round it.
-func badge(cx *core.Scope, of func() Badge) core.Node {
-	colors := ColorsOf(cx)
-	return core.View{
-		Style: core.Style{Position: core.Absolute, Right: core.Pt(-6), Bottom: core.Pt(-6), Width: core.Pt(20), Height: core.Pt(20), CornerRadius: 10, Padding: core.All(2)}, StyleFunc: theme.Filled(colors.Background),
-		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), CornerRadius: 8, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: func() core.Style {
-			switch of() {
-			case Approve, Question:
-				return core.Style{Background: colors.WaitingFill()}
-			case Failed:
-				return core.Style{Background: colors.Danger()}
-			case Done:
-				return core.Style{Background: colors.Up()}
-			}
-			return core.Style{}
-		}, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
-			mark := func(s string) core.Node {
-				t := Label(func() string { return s }, core.Style{FontSize: 12, LineHeight: 16, FontWeight: ui.Bold}, colors.Background, 1)
-				t.NoFontScaling = true
-				return t
-			}
-			switch of() {
-			case Approve:
-				return mark("!")
-			case Question:
-				return mark("?")
-			case Failed:
-				return theme.Icon(lucide.X, 11, colors.Background)
-			case Done:
-				return theme.Icon(lucide.Check, 11, colors.Background)
-			case Working:
-				return ui.Spinner{Size: 14, LineWidth: 2, Tint: colors.Up}
-			}
-			return core.Group{}
-		})}}},
-	}
+	return avatar(cx, size, a.Badge, a.Behind, core.View{Style: face, StyleFunc: theme.Filled(colors.Raised), Children: []core.Node{mark}})
 }
 
 // Row is a line of any list: an avatar, a title with its place at the right, and what is going on under it. Below takes the row's width under its text, for an answer in place.
 type Row struct {
 	TestID    string
 	LabelFunc func() string
-	Avatar    Avatar
+	Avatar    core.Node
 	Title     func() string
 	Place     func() string
 	// PlaceTint is the place's color, faint when nil.
@@ -138,8 +84,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 		placeTint = colors.Faint
 	}
 	action := func() bool { return r.Action != nil && (r.Action.Shown == nil || r.Action.Shown()) }
-	fill := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
-	title := Label(r.Title, TypeName.Merge(fill), colors.Text, 1)
+	title := Label(r.Title, TypeName.Merge(Grow), colors.Text, 1)
 	title.StyleFunc = func() core.Style {
 		s := core.Style{Color: colors.Text()}
 		if r.Quiet != nil && r.Quiet() {
@@ -155,7 +100,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 	if r.Detail != nil {
 		style := TypeBody
 		if r.DetailMono {
-			style = TypeMono.Merge(core.Style{LineHeight: 21})
+			style = TypeMono.Merge(core.Style{LineHeight: 22})
 		}
 		lines := core.NewMemo(cx, func() int {
 			n := 1
@@ -167,7 +112,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 			}
 			return n
 		}).Get
-		second := []core.Node{core.Dynamic(func(*core.Scope) core.Node { return Label(r.Detail, style.Merge(fill), tint, lines()) })}
+		second := []core.Node{core.Dynamic(func(*core.Scope) core.Node { return Label(r.Detail, style.Merge(Grow), tint, lines()) })}
 		if r.End != nil {
 			second = append(second, r.End)
 		}
@@ -187,13 +132,13 @@ func (r Row) Render(cx *core.Scope) core.Node {
 			r.OnPress()
 		}
 	}, OnLongPress: r.OnLongPress,
-		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 10, Left: Inset, Right: Inset, Bottom: 11}},
+		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 9, Left: Inset, Right: Inset, Bottom: 9}, MinHeight: core.Pt(68)},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
+			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
-			core.View{Style: core.Style{Padding: core.Edges{Top: 1}}, Children: []core.Node{r.Avatar}},
-			core.View{Style: fill, Children: text},
+			r.Avatar,
+			core.View{Style: Grow, Children: text},
 		}}
 	kids := []core.Node{main}
 	if r.Action != nil {
@@ -202,7 +147,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 			off := func() bool { return a.Disabled != nil && a.Disabled() }
 			return base.Button{TestID: a.TestID, LabelFunc: func() string { return a.Text() + ", " + r.Title() }, Disabled: a.Disabled, OnPress: func(core.PressEvent) { a.OnPress() },
 				Style:     core.Style{Position: core.Absolute, Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), MinWidth: core.Pt(96), Padding: core.Edges{Right: Inset, Bottom: 11}, AlignItems: core.AlignEnd, JustifyContent: core.JustifyEnd},
-				StyleFunc: pressed(cx),
+				StyleFunc: Pressed(cx),
 				Children: []core.Node{Label(a.Text, TypeButton, func() core.Color {
 					if off() {
 						return colors.Disabled()
@@ -219,7 +164,8 @@ func (r Row) Render(cx *core.Scope) core.Node {
 	return core.View{Children: out}
 }
 
-func pressed(cx *core.Scope) func() core.Style {
+// Pressed is how a target of the kit looks under a finger and with the focus.
+func Pressed(cx *core.Scope) func() core.Style {
 	return func() core.Style {
 		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(2)}
 	}
@@ -230,17 +176,27 @@ func Hairline(cx *core.Scope, inset core.Points) core.Node {
 	return core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset}, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(ColorsOf(cx).Line)}
 }
 
+// Card is a surface that groups rows of one kind, each with a hairline from its label's edge (Actions). It stands Inset from the page's sides.
+func Card(cx *core.Scope, id string, rows ...core.Node) core.Node {
+	return core.View{TestID: id, Style: core.Style{Margin: core.Symmetric(0, Inset), Overflow: core.Hidden}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(ColorsOf(cx).Surface), Children: []core.Node{Actions(cx, rows...)}}
+}
+
+// CardTitle names the card under it, on the edge of its rows.
+func CardTitle(cx *core.Scope, label func() string) core.Node {
+	return core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{Margin: core.Edges{Top: 18, Bottom: 7}, Padding: core.Symmetric(0, 2*Inset)}), StyleFunc: theme.Colored(ColorsOf(cx).Muted)}
+}
+
 // Lined is row and the hairline under it.
 func Lined(cx *core.Scope, row core.Node) core.Node { return core.Group{row, Hairline(cx, TextEdge)} }
 
 // SectionHeader names the rows under it, with their count when count is set.
 func SectionHeader(cx *core.Scope, label func() string, count func() string) core.Node {
 	colors := ColorsOf(cx)
-	kids := []core.Node{core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(colors.Faint)}}
+	kids := []core.Node{core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(colors.Muted)}}
 	if count != nil {
 		kids = append(kids, Label(count, TypeMeta, colors.Faint, 1))
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 6, MinHeight: core.Pt(36), Padding: core.Edges{Left: Inset, Right: Inset, Bottom: 5}}, Children: kids}
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 6, MinHeight: core.Pt(40), Padding: core.Edges{Left: Inset, Right: Inset, Bottom: 6}}, Children: kids}
 }
 
 // Icon is what an ActionRow and a header icon draw.
@@ -255,12 +211,22 @@ type ActionRow struct {
 	Text      func() string
 	Value     func() string
 	ValueMono bool
+	// End stands where the value does, for one of more than a text.
+	End core.Node
 	// Push shows that it opens a page or a sheet, and Checked that it is the current choice.
 	Push     bool
 	Checked  func() bool
 	Danger   bool
 	Disabled func() bool
 	OnPress  func()
+}
+
+// Edge is where the row's label starts.
+func (r ActionRow) Edge() core.Points {
+	if r.Icon == nil && r.Leading == nil {
+		return Inset
+	}
+	return LabelEdge
 }
 
 func (r ActionRow) Render(cx *core.Scope) core.Node {
@@ -280,9 +246,9 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 	var kids []core.Node
 	switch {
 	case r.Leading != nil:
-		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(23), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{r.Leading}})
+		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{r.Leading}})
 	case r.Icon != nil:
-		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(23), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(r.Icon, 21, tone(colors.Muted))}})
+		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(r.Icon, 21, tone(colors.Muted))}})
 	}
 	kids = append(kids, Label(r.Text, TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), tone(colors.Text), 1))
 	if r.Value != nil {
@@ -292,21 +258,36 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 		}
 		kids = append(kids, Label(r.Value, style.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(55)}), colors.Faint, 1))
 	}
+	if r.End != nil {
+		kids = append(kids, r.End)
+	}
 	if r.Checked != nil {
 		kids = append(kids, core.Show{When: r.Checked, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }})
 	}
 	if r.Push {
-		kids = append(kids, theme.Icon(lucide.ChevronRight, 18, colors.Border))
+		kids = append(kids, Push(cx))
 	}
-	return base.Button{TestID: r.TestID, LabelFunc: r.Text, Selected: r.Checked, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48), Padding: core.Symmetric(6, Inset)},
+	// A button is read by its label alone, without the texts in it.
+	label := func() string {
+		if r.Value != nil {
+			if value := r.Value(); value != "" {
+				return r.Text() + ", " + value
+			}
+		}
+		return r.Text()
+	}
+	return base.Button{TestID: r.TestID, LabelFunc: label, Selected: r.Checked, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(6, Inset)},
 		StyleFunc: func() core.Style {
 			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: kids}
 }
 
-// Actions is a list of ActionRows with the hairlines between them.
+// Push is the chevron of a row that opens a page.
+func Push(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 18, ColorsOf(cx).Faint) }
+
+// Actions is a list of ActionRows with the hairlines between them, each from the edge of the label over it.
 func Actions(cx *core.Scope, rows ...core.Node) core.Node {
 	var kids []core.Node
 	for _, r := range rows {
@@ -314,12 +295,19 @@ func Actions(cx *core.Scope, rows ...core.Node) core.Node {
 			if built == nil {
 				return nil
 			}
-			return core.Group{built, Hairline(cx, 51)}
+			return core.Group{built, Hairline(cx, rowEdge(built))}
 		}); ok {
 			kids = append(kids, region)
 			continue
 		}
-		kids = append(kids, core.Group{r, Hairline(cx, 51)})
+		kids = append(kids, core.Group{r, Hairline(cx, rowEdge(r))})
 	}
 	return core.View{Children: kids}
+}
+
+func rowEdge(row core.Node) core.Points {
+	if r, ok := row.(interface{ Edge() core.Points }); ok {
+		return r.Edge()
+	}
+	return LabelEdge
 }

@@ -55,29 +55,38 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 
 func ruleReviewButton(cx *core.Scope, app *state.AppState, id func() string, row func() protocol.TimelineRow) core.Node {
 	open := core.NewSignal(cx, false)
-	source := func() string { return app.RuleOrigin(id(), row().Sequence) }
 	return core.Group([]core.Node{
 		motion.IconButton{TestID: "rule-review", Size: 24, Icon: lucide.BookOpen, LabelFunc: func() string { return locales.TaskRuleReview(cx) }, OnPress: func() { open.Set(true) }},
 		core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
-			key := source()
-			p, ok := app.Instructions.GetUntracked().Suggestions[key]
+			p, ok := suggestionFor(app, id(), row())
 			if !ok {
-				a := app.Agent(id())
-				if a == nil {
-					return core.Group(nil)
-				}
-				p = state.RuleSuggestion{Host: app.ActiveHostID.GetUntracked(), Project: a.ProjectID, Source: key, Reason: row().Item.Text}
-				if p.Project == "" {
-					for _, w := range app.Workspaces.GetUntracked() {
-						if w.ID == a.WorkspaceID {
-							p.Project = w.ProjectID
-						}
-					}
-				}
+				return core.Group(nil)
 			}
 			return RuleDialog(cx, app, p, func() { open.Set(false) })
 		}},
 	})
+}
+
+// suggestionFor is the rule under review that row of agent id gave rise to, or a new one with row's text as its reason. It is false for an agent that is gone.
+func suggestionFor(app *state.AppState, id string, row protocol.TimelineRow) (state.RuleSuggestion, bool) {
+	key := app.RuleOrigin(id, row.Sequence)
+	p, ok := app.Instructions.GetUntracked().Suggestions[key]
+	if ok {
+		return p, true
+	}
+	a := app.Agent(id)
+	if a == nil {
+		return p, false
+	}
+	p = state.RuleSuggestion{Host: app.ActiveHostID.GetUntracked(), Project: a.ProjectID, Source: key, Reason: row.Item.Text}
+	if p.Project == "" {
+		for _, w := range app.Workspaces.GetUntracked() {
+			if w.ID == a.WorkspaceID {
+				p.Project = w.ProjectID
+			}
+		}
+	}
+	return p, true
 }
 
 func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, close func()) core.Node {

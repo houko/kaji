@@ -15,6 +15,9 @@ import (
 // replaceDraftDialog asks before a stashed prompt or a prompt link replaces a composer's draft.
 func replaceDraftDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pending := app.Chat.PendingReplacement
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return replaceDraftSheet(cx, app)
+	}
 	return motion.AlertDialog{
 		TestID:          "replace-draft-dialog",
 		Open:            func() bool { return pending.Get() != nil },

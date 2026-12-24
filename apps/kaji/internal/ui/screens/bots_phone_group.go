@@ -13,11 +13,12 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// botGroupPage is what botGroupScreen keeps for an open group, whichever layout shows it.
+// botGroupPage is what the page of an open group keeps, on the desktop and on a phone.
 type botGroupPage struct {
 	draft              *core.Signal[string]
 	replyTo            *core.Signal[*protocol.BotGroupMessage]
@@ -96,7 +97,7 @@ func botGroupPhoneMembers(cx *core.Scope, app *state.AppState, g botGroupPage) c
 				phone.Label(text, phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium}), colors.Muted, 1),
 			}}
 	}
-	return core.Scroll{TestID: "bot-group-member-chips", Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink, Height: core.Pt(phone.Target + 1), Borders: core.Edges{Bottom: 1}}, StyleFunc: func() core.Style {
+	return core.Scroll{Behavior: phone.Typing, TestID: "bot-group-member-chips", Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink, Height: core.Pt(phone.Target + 1), Borders: core.Edges{Bottom: 1}}, StyleFunc: func() core.Style {
 		return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 	}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(0, phone.Inset-9)}, Children: []core.Node{
 		chip("bot-group-mention-all", func() string { return locales.BotsGroupMentionAll(cx) }, func() bool { return false }, func() { g.mention("all") }),
@@ -169,9 +170,7 @@ func botGroupPhoneMessage(cx *core.Scope, app *state.AppState, g botGroupPage, i
 	if owner {
 		return core.View{TestID: id, Style: core.Style{Padding: core.Edges{Left: 4, Right: phone.Inset}, Gap: 2, AlignItems: core.AlignEnd}, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Left: 44}}, Children: []core.Node{quoted}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Width: core.Pct(100)}, Children: []core.Node{menu, core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(8, 12), CornerRadius: 12}, StyleFunc: theme.Filled(colors.Raised), Children: []core.Node{
-				core.Text{ContentFunc: func() string { return item().Content }, Style: phone.TypeBody, StyleFunc: theme.Colored(colors.Text), Selectable: core.SelectableOn},
-			}}}},
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Width: core.Pct(100)}, Children: []core.Node{menu, phoneBubble(cx, func() string { return item().Content })}},
 		}}
 	}
 	from := func() protocol.Bot {
@@ -194,7 +193,7 @@ func botGroupPhoneMessage(cx *core.Scope, app *state.AppState, g botGroupPage, i
 		}, phone.TypeMeta, colors.Faint, 1),
 		menu,
 	}}
-	return botGroupLine(cx, id, botAvatar(cx, app, from, 0, nil), func() string { return botGroupSenderDisplay(cx, item().SenderType, item().SenderName) }, place, quoted, phoneMarkdown(func() string { return item().Content }))
+	return botGroupLine(cx, id, botAvatar(app, from, phone.AvatarThread, nil), func() string { return botGroupSenderDisplay(cx, item().SenderType, item().SenderName) }, place, quoted, phoneMarkdown(func() string { return item().Content }))
 }
 
 // botGroupPhoneTurn is a member's running turn: what it asks, what it ran and what it has written so far.
@@ -202,17 +201,29 @@ func botGroupPhoneTurn(cx *core.Scope, app *state.AppState, item func() protocol
 	id := item().ID
 	from := func() protocol.Bot { return botNamed(app, item().Labels["kaji.bot_id"]) }
 	text := func() string { t, _ := latestTurnStream(app, id); return t }
-	tools := func() []protocol.TimelineItem { _, t := latestTurnStream(app, id); return t }
+	asks := agentRequest(cx, app, func() []state.ControlRequest { return agentRequests(app, item()) })
+	work := func() []protocol.TimelineRow {
+		var out []protocol.TimelineRow
+		for _, r := range app.TimelineSignal(id).Get() {
+			switch r.Item.Type {
+			case protocol.TimelineUserMessage:
+				out = nil
+			case protocol.TimelineToolCall:
+				out = append(out, r)
+			}
+		}
+		return out
+	}
 	return core.View{TestID: "bot-group-live-" + id, Children: []core.Node{
-		botGroupLine(cx, "", botAvatar(cx, app, from, 0, func() phone.Badge { return agentBadge(item()) }), func() string { name, _ := botLabelForAgent(app, item()); return name }, nil,
-			core.Each(tools, func(t protocol.TimelineItem) string { return t.ID }, func(cx *core.Scope, t func() protocol.TimelineItem, _ func() int) core.Node {
-				return phoneToolLine(cx, t)
-			}),
+		botGroupLine(cx, "", botAvatar(app, from, phone.AvatarThread, func() phone.Badge { return agentBadge(item()) }), func() string { name, _ := botLabelForAgent(app, item()); return name }, nil,
+			core.Show{When: func() bool { return len(work()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				return workspace.WorkLine(cx, "bot-group-work-"+id, work)
+			}},
 			core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node { return phoneMarkdown(text) }},
 		),
-		core.Each(func() []protocol.AgentPermissionRequest { return item().PendingPermissions }, func(p protocol.AgentPermissionRequest) string { return p.ID }, func(cx *core.Scope, p func() protocol.AgentPermissionRequest, _ func() int) core.Node {
-			return botPhonePermission(cx, app, "bot-group-perm-", func() string { return id }, p, phone.TextEdge)
-		}),
+		core.Show{When: func() bool { return len(asks()) > 0 }, Then: func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Gap: 10, Padding: core.Edges{Top: 10, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{agentCard(app, "bot-group-perm", asks)}}
+		}},
 		botWorkingLine(cx, func() string { return locales.BotsGroupThinking(cx) }, "bot-group-live-stop-"+id, func() { app.Bots.StopAgent(id) }, phone.TextEdge),
 	}}
 }
@@ -252,15 +263,14 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g botGroupPage) core
 	}
 	return core.Group{
 		core.Show{When: func() bool { return len(mentions.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return core.Scroll{TestID: "bot-group-mention-popup", Style: core.Style{MaxHeight: core.Pt(196), FlexShrink: core.NoShrink, Borders: core.Edges{Top: 1}}, StyleFunc: func() core.Style {
+			return core.Scroll{Behavior: phone.Typing, TestID: "bot-group-mention-popup", Style: core.Style{MaxHeight: core.Pt(196), FlexShrink: core.NoShrink, Borders: core.Edges{Top: 1}}, StyleFunc: func() core.Style {
 				return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 			}, Children: []core.Node{core.View{Children: []core.Node{core.Each(mentions.Get, func(m groupMentionChoice) string { return m.Key }, func(cx *core.Scope, item func() groupMentionChoice, _ func() int) core.Node {
-				icon := phone.Icon(lucide.Users)
+				var face core.Node
 				if !item().IsAll {
-					b := botNamed(app, item().Key)
-					icon = theme.ProviderIcon(cx, b.Provider, app.ProviderExtends(b.Provider))
+					face = botAvatar(app, func() protocol.Bot { return botNamed(app, item().Key) }, phone.AvatarQueue, nil)
 				}
-				return core.Group{phone.ActionRow{TestID: "bot-group-mention-opt-" + item().Handle, Icon: icon, Text: func() string {
+				return core.Group{phone.ActionRow{TestID: "bot-group-mention-opt-" + item().Handle, Icon: lucide.UsersRound, Leading: face, Text: func() string {
 					if item().IsAll {
 						return item().Title
 					}
@@ -276,7 +286,7 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g botGroupPage) core
 					} else {
 						g.mention(item().Handle)
 					}
-				}}, phone.Hairline(cx, 51)}
+				}}, phone.Hairline(cx, 50)}
 			})}}}}
 		}},
 		core.Show{When: func() bool { return g.replyTo.Get() != nil }, Then: func(cx *core.Scope) core.Node {
@@ -294,9 +304,7 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g botGroupPage) core
 				phone.IconButton{TestID: "bot-group-reply-clear", Icon: lucide.X, Size: 20, Label: func() string { return locales.ActionCancel(cx) }, OnPress: func() { g.replyTo.Set(nil) }},
 			}}
 		}},
-		phone.Dock(cx,
-			phone.Field{TestID: "bot-group-composer", Value: g.draft.Get, OnChange: g.draft.Set, OnSubmit: send, Multiline: true, Placeholder: groupMessage, Disabled: func() bool { return !phone.Online(app) }},
-			phone.SendButton(cx, "bot-group-send-btn", func() string { return locales.BotsSendChat(cx) }, off, send)),
+		phone.Composer{TestID: "bot-group-composer", SendID: "bot-group-send-btn", Value: g.draft.Get, OnChange: g.draft.Set, OnSend: send, Placeholder: groupMessage, SendLabel: func() string { return locales.BotsSendChat(cx) }, Disabled: func() bool { return !phone.Online(app) }},
 	}
 }
 
@@ -356,7 +364,7 @@ func botGroupPhoneSettings(cx *core.Scope, app *state.AppState, g botGroupPage) 
 					open := app.Bots.SelectedGroup()
 					return open != nil && slices.Contains(open.MemberBotIDs, item().ID)
 				}
-				return core.Group{phone.ActionRow{TestID: "bot-group-toggle-member-" + item().Handle, Icon: theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)), Text: func() string { return item().Name }, Checked: in, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { g.toggleMember(item().ID) }}, phone.Hairline(cx, 51)}
+				return core.Group{phone.ActionRow{TestID: "bot-group-toggle-member-" + item().Handle, Leading: botAvatar(app, item, phone.AvatarQueue, nil), Text: func() string { return item().Name }, Checked: in, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { g.toggleMember(item().ID) }}, phone.Hairline(cx, 50)}
 			}),
 			phone.ActionRow{TestID: "bot-group-new-bot-btn", Icon: lucide.Plus, Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { app.Bots.OpenNewBot("templates") }},
 		}},

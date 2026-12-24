@@ -1,194 +1,209 @@
 ---
 version: alpha
 name: Kaji phone client
-description: "A near-black canvas with light text and one lavender accent, which fills only the action that moves work forward. Hierarchy comes from type weight and grey steps, separation from hairlines. Lists are flat: no cards, tiles, pills, gradients, shadows or illustrations."
+description: "A message app whose contacts work for you. Warm near-black or cream ground, surfaces lifted by colour instead of shadow, an ink for the action that moves work forward, and orange for one thing only: this waits for you. People are round portraits, agents are square tiles."
 ---
 
 # Kaji phone client
 
-The design system of the compact layout (a window narrower than 600pt). The components are in `apps/kaji/internal/ui/phone`; pages use them and its colours and type styles instead of their own. The desktop layout and its scene keep the theme they have.
+The design system of the compact layout (a window narrower than 600pt). Its parts are in `apps/kaji/internal/ui/phone` and its colours in `apps/kaji/internal/ui/theme/phone.go`; a page uses them and never its own sizes, colours or type styles. The desktop layout and its scene keep the theme they have.
 
-The palette and type scale follow a product-tool design language: a near-black canvas, grey steps for hierarchy, a single accent. No logo, name, copy or typeface of another product is used; text is in the system font.
+The language follows a customer-messaging inbox: warm ground, charcoal ink, one orange. No logo, name, copy or typeface of another product is used; text is in the system font.
 
 All numbers are pt, for a 390x844 screen with a 47 status bar and a 34 home indicator.
 
 ## Rules
 
-1. Status is shown once, by the badge on the avatar. No status words in rows, no tiles, chips, cards, bands, outlines or tinted rows.
-2. Lavender fills one kind of thing: the action that moves work forward (Allow once, Accept, Dispatch, Broadcast, Send), and a switch that is on. Lavender text marks a text action, the caret and the selected check mark.
-3. Amber, red and green mean status only.
-4. Every list on every page uses the same row and the same text edge (68).
-5. The page never re-sorts under a finger, and a command whose end is hidden can never be allowed.
+1. There is one list, one conversation per contact, and one place at the bottom to talk. A decision is a message in its conversation, and also stands on top of the list until it is answered.
+2. What is yours is ink: your bubbles, your decisions, compose. What waits for you is orange. Running is green, failed is rose with an x, an unread result is blue. No colour is decoration.
+3. Shape tells a person (circle) from an agent (rounded square), the tile's colour tells the project and its mark the provider.
+4. Status is a dot on the avatar and the words of the second line. No status pills, tinted rows, illustrations, scenes, gradients or ornaments; the one fade is the list's end under the tab bar.
+5. A tap never lands on a card that has just come up, a command that is not wholly visible can never be allowed, and the list never re-sorts under a finger.
+6. No text explains the interface. A label, an error, a limit and a confirmation stay; a sentence that repeats what the layout says goes.
+7. Drafts, scroll, the filter and held answers survive a tab change, an opened conversation and a lost connection. Nothing spins forever.
+8. Everything holds at 320 wide in Japanese, English and Chinese.
 
 ## Colour
 
-The app follows its Appearance setting.
+The app follows its Appearance setting. Read colours through `phone.ColorsOf(cx)`.
 
-| Token | Dark | Light | Used for |
+| Token | Dark | Light | Accessor | Used for |
+|---|---|---|---|---|
+| ground | #161412 | #F4F0EA | Background | page, headers |
+| surface1 | #221F1C | #FFFFFF | Surface | card, deck, attachment, field, sheet |
+| surface2 | #2E2A26 | #EAE4DB | Surface2 | inline code, chip in Compose, offline bar, comment, Stop's disc |
+| surface3 | #3B3631 | #DED6CA | Surface3 | progress track |
+| button2 | #3B3631 | #EDE7DD | Raised | secondary button |
+| code | #1C1917 | #FBF9F6 | CodeFill | diff page, code block |
+| command | #1C1917 | #F4F0EA | CommandFill | command box in a card |
+| chip | #2E2A26 | #FFFFFF | ChipFill | selected filter |
+| tab | #3B3631 | #EAE4DB | TabFill | selected tab |
+| bar | #2E2A26 96% | #FFFFFF 97% | BarFill | floating tab bar |
+| hairline | #2C2824 | #E6E0D6 | Line | separators |
+| hairlineStrong | #4A443D | #CBC1B3 | Border | field and bar border, grabber |
+| text | #F6F1EA | #171411 | Text | names, questions, commands, agent text |
+| muted | #BDB4A8 | #574F46 | Muted | work after a name, project, section, inactive tab |
+| faint | #9E958A | #6F665B | Faint | time, read preview, placeholder |
+| disabled | #6B645B | #A29A8F | Disabled | label of a disabled control that does not fade |
+| ink | #F5EFE6 | #171411 | AccentFill | primary fill, compose key |
+| onInk | #171411 | #FFFFFF | OnAccent | label on ink |
+| inkPressed | #DDD5C9 | #38322C | theme only | primary while pressed |
+| mine | #F0E8DC | #24201C | Mine | own bubble |
+| onMine | #1A1714 | #FBF7F1 | OnMine | text in it |
+| waiting | #FF8248 | #B93F00 | Waiting | orange text |
+| waitingFill | #FF6A2B | #E85400 | WaitingFill | dot, count, usage bar over 80% |
+| failed | #FF6F86 | #BE2340 | Danger | failed, Stop, delete |
+| ok | #55CB93 | #0B7547 | Up | running, passed, done |
+| unread | #74B6FF | #1A6BC0 | Unread | new result's dot and time, keyboard focus |
+
+| Diff and code | Dark | Light | Accessor |
 |---|---|---|---|
-| bg | #010102 | #FFFFFF | page, header, tab bar, badge ring |
-| surface | #0F1011 | #F6F7F8 | command box, input, offline bar, disabled button |
-| raised | #1D1E21 | #ECEEF1 | secondary button, avatar, compose key, menu, segmented track |
-| sheet | #121315 | #FFFFFF | bottom sheet |
-| hairline | #1E2023 | #E6E8EB | 1pt separators, input border |
-| hairlineStrong | #36383E | #CDD0D6 | sheet top edge, grabber, chevron, menu border, focused input border, selected segment |
-| text | #F7F8F8 | #0F1011 | names, questions, commands, labels |
-| muted | #B9BEC7 | #454A53 | second line, header icons and text buttons |
-| faint | #8A8F98 | #656A73 | place, section header, idle second line, inactive tab, placeholder |
-| disabled | #5A5D64 | #A4A8B0 | label of a disabled control only |
-| accent | #5E6AD2 | #5E6AD2 | primary fill, switch on |
-| accentPressed | #525DC0 | #525DC0 | primary fill while pressed |
-| onAccent | #FFFFFF | #FFFFFF | label on accent |
-| accentText | #959FF5 | #4E59C4 | text action, caret, check mark |
-| waiting | #F0A53A | #A86400 | amber text, tab dot |
-| waitingFill | #F0A53A | #C97A00 | amber badge disc |
-| failed | #F2706B | #C5372F | failed badge, "Failed" text, Stop |
-| ok | #4CB364 | #1C7F40 | working ring, done badge, check |
-| scrim | black 62% | black 35% | behind sheets |
+| added | #17301F, text #7FDCA6 | #E2F4E6, text #0B7547 | AddFill, AddText |
+| removed | #3A1C20, text #FF9AA8 | #FBE5E6, text #BE2340 | DelFill, DelText |
+| keyword | #D9A6F2 | #8A3FB0 | Keyword |
+| string | #A8D59A | #2F7A34 | Literal |
+| comment | #8B8277 | #766D61 | Comment |
+| function | #86BDF5 | #1A5FA8 | Function |
 
-Badge glyphs take the bg colour. Measured contrast: every text pair used is at least 4.6:1; white on accent is 4.7:1.
+Tiles are filled with `theme.IdentityFill` of the project, #4A4F57 without one; the mark is white. In a list of whom to write to, a provider stands for itself: Claude #C96A4A, others #4A4F57.
+
+Text on ground and surface1 has a contrast of at least 4.7:1, the primary label 16:1. White on a tile is 4.3 to 4.7, for a mark or a letter only. In light, waiting and unread text never lie on surface2.
 
 ## Type
 
-System font (SF, Roboto, PingFang SC, Hiragino Sans). Mono is SF Mono or Roboto Mono. Letter spacing 0 for Chinese and Japanese.
+System font (SF, Roboto, PingFang SC, Hiragino Sans), letter spacing 0 so Chinese and Japanese are never tightened. Mono is SF Mono or Roboto Mono. Nothing is smaller than 12. Text follows the system's text size; only the tab label and counts are capped, at 1.3x.
 
-| Style | Size/line | Weight | Spacing | Use |
-|---|---|---|---|---|
-| title | 24/28 | 600 | -0.5 | tab page title |
-| person | 22/28 | 600 | -0.4 | name on the employee page |
-| navTitle | 20/26 | 600 | -0.3 | title of a pushed page |
-| compose | 17/24 | 400 | -0.2 | text being written in a sheet |
-| name | 16/22 | 600 (500 when idle) | -0.2 | row title, sheet title, request title |
-| listLabel | 16/22 | 400 | -0.2 | settings and action rows, input |
-| task | 16/23 | 400 | -0.1 | task on the employee page |
-| body | 15/21 | 400 | -0.1 | second line, question |
-| button | 15/21 | 600 | -0.1 | buttons, text actions (500 for header text buttons and pickers) |
-| scope | 14/20 | 400 | -0.1 | computer and floor under the title |
-| meta | 13/18 | 400 | 0 | place, phase, time |
-| section | 13/18 | 600, count 400 | 0 | section header |
-| tab | 13/16 | 500 | -0.1 | tab label |
-| mono | 13/19 in rows, 14/21 in the box | 400 | 0 | commands, branches, line counts |
-
-Honour the system text size. A row grows; only place and name truncate. Button labels may shrink to 14 before options wrap.
+| Style | Size/line | Weight | Used for |
+|---|---|---|---|
+| TypeTitle | 28/34 | 700 | title of a tab |
+| TypePerson | 24/30 | 700 | name on a contact page |
+| TypeNavTitle | 17/21 | 600 | title of a pushed page |
+| TypeName | 17/24 | 600 | name in a row and in the deck |
+| TypeWork | 15/24 | 400 muted | work after a name |
+| TypeReading | 16/25 | 400 | agent text |
+| TypeBubble | 16/23 | 400 | own message |
+| TypeComposer | 17/25 | 400 | open composer |
+| TypeCompose | 18/28 | 400 | new conversation |
+| TypeLabel | 16/22 | 400 | row of a card, a sheet, Settings |
+| TypeTask | 16/23 | 400 | question, task in full |
+| TypeBody | 15/22 | 400 | preview, second line |
+| TypeButton | 16/22 | 600 | button, text action |
+| TypeKind | 14/19 | 500 | what a request asks |
+| TypeSection | 14/20 | 600 muted | section header, card title |
+| TypeScope | 14/18 | 400 | computer name in a header |
+| TypeMeta | 13/18 | 400 faint, tabular digits | time, second line of a header, counts |
+| TypeTab | 12/15 | 500, selected 600 | tab label |
+| TypeMonoBox | 13.5/21 | mono | command box |
+| TypeMonoName | 14/20 | mono | file name, inline code |
+| TypeMono | 13/21 | mono | diff, output |
+| TypeMonoLine | 12/21 | mono | line number |
 
 ## Space and shape
 
-- Page padding 16. Avatar 40, gap 12, text starts at 68. Separators start at 68 and run to the right edge; the last row of a section has none.
-- Radius: button, input, box, compose key 8; square avatar 10; menu 12; sheet top corners 14; circles full. No pills.
-- Icons are lucide, stroke 1.75: tabs and header 22, action rows 21, pickers 18, chevrons 14 (menu) and 18 (push). Selected tab uses stroke 2.
-- Hit areas are at least 44x44 everywhere, including where the drawing is smaller.
+- Page inset 16; deck and offline bar 12. A list is at most 640 wide, centred.
+- Row: avatar 50, gap 12, text edge and hairline from 78. A row with an icon in a card: icon 21, label edge 50.
+- Card padding 14, 10 to 12 between cards, 8 between buttons. Conversation: 19 between turns, 8 between paragraphs.
+- Corners are continuous (`phone.Rounded`): command box 10; button and code block 12; card 16; deck and decision 18; bubble 20 with 6 at the bottom right; sheet 22 at the top; field 23; open composer 22; tab bar and compose key 30; filter 17; tile 28% of its size.
+- Elevation is a change of surface. The one shadow is under the floating bar and the compose key: 0 6 20 black 18%.
+- A target is at least 44x44. Where the drawing is smaller, enlarge the view itself: a hit slop ends at its parent.
 
 ## Components
 
-**Header (tab pages), 58 high.** Padding left 16, top 4. Title, then the scope line. Scope: computer name with a 14 chevron; with 2 or more floors, 14 further right, the floor ("All floors", "3F") with a chevron. The computer name truncates first. Each is a 44 high target (extend upward and downward). Right: text button "Orders" (Control only; 15/500 muted, padding 0 10), page icons, then the gear, each 44x44.
+**Portrait** (`FaceAvatar`). One of six embedded portraits by `Look % 6`, cropped to its centre 78%, in a circle. **Tile** (`TileAvatar`): the project's colour, the provider's mark at 52%. Sizes: 28 queue, 32 owner, 38 conversation header, 44 deck, 46 team and recipient, 50 row, 58 strip, 96 contact page. `RowAvatar` picks the right one for a row of the Control list.
 
-**Header (pushed pages), 52 high.** Back chevron 26 in a 44 target at left 4, navTitle, then at most one text button or icon at the right.
+**Status dot.** Bottom right, 14, ringed by 3 of the colour behind the avatar. Waiting orange, running green, failed rose (17, with an x). Idle and done have none. The accessibility label says the status in words (`Badge.Words`).
 
-**Tab bar, 52 plus the home indicator.** bg, hairline on top, 5 equal columns: Control `radio`, Home `house`, Spaces `layers`, Bots `bot`, and the compose key. Icon 22, gap 2, label. Selected: text colour; otherwise faint. Dot: 8pt amber circle, top 6, left edge 13 right of the column centre, on Control or Home while something there waits and that tab is not selected. Never a number; the accessibility label carries the count. Compose key: 52x40, radius 8, raised, `square-pen` 21, its whole column is the target. On Bots it shows `plus` and opens the existing add menu. If Bots is turned off, its column goes and the other four widen.
+**Tab header** (`TabHeader`), 56. Title, the computer (7 dot, name up to 96 wide, chevron 15; the dot turns faint while it does not answer), the page's own icons (44 each, in the text's colour), the owner's portrait, which opens Settings. The title stays whole and the computer's name is cut first. The offline bar stands under it. The search icon opens a field in the filters' place, on every tab.
 
-**Section header.** 36 high (29 when first on the page), label at the bottom with 5 below, left 16, count 6 after the label.
+**Pushed header** (`PushHeader`), 56. Back chevron in a 44 target with the orange count of other conversations that wait (hidden at 0); an optional avatar 38; title and faint second line, one target when they open something, with a chevron down at the second line when it chooses what the page shows; trailing actions. A hairline below only over a scrolling conversation.
 
-**Avatar, 40, top 11 in the row.** People: raised circle, first letter of the name 16/600 muted (last character for Chinese and Japanese names). Agents and workspaces: raised square, radius 10, provider logo 21 from `ai-logo` (fallback `bot`).
+**Tab bar** (`TabBar`). Floats, 16 from the sides: a capsule 60 high with Control `messages-square`, Spaces `layers` and Team `users-round`, icon 22 over the label, the selected one filled; 10 beside it a 60 ink circle with `square-pen`. A 9 orange dot marks a tab where something waits while another shows. Hidden on pushed pages and with the keyboard up. It stands 26 above the edge on iOS and 14 above the navigation bar on Android; lists end `TabClearance` above the edge and fade into the ground under it. Tapping Control again scrolls to the top.
 
-**Badge.** 16 disc plus a 2pt bg ring, offset right -4, bottom -4:
+**Filters** (`Chips`). 44 line, chips 34, horizontal scroll. Only filters with rows show, with their count, orange for what waits. A chip filters the list in place.
 
-| Status | Badge | Data |
-|---|---|---|
-| needs approval, mission to accept | waitingFill disc, "!" 12/700 | attention with a permission; mission in review |
-| question or plan | waitingFill disc, "?" | attention with a question |
-| failed | failed disc, `x` 11 | error |
-| working, thinking | `loader-circle` 14, stroke 3, ok colour, on bg, rotating | working, thinking |
-| accepted | ok disc, `check` 11 | celebrating, accepted |
-| idle | no badge | idle |
+**Conversation row** (`ThreadRow`), 69. Line 1: name and work, time at the right. An agent's name is its task. Line 2, one line: for an agent the project in muted 500, then
+- unread: the result's first sentence in text colour, blue time and a blue dot;
+- running: what it does now, green; the text changes, the order does not;
+- failed: the reason in rose and one text action, whose target is the right 96 of the row at full height;
+- waiting without a card: what it asks, orange;
+- queued: a clock and "queued";
+- read: faint.
+Swiping left shows two actions (Done and Snooze; Stop and Snooze while running). Holding opens the menu. No swipe answers a request.
 
-**Row.** Padding 10 top, 11 bottom, 16 right. Line 1: name (one line) and place at the right in meta, at most 55% wide. Place is the department; "3F · Frontend" with 2 or more floors; "Agent" for a free-standing one. Line 2: body, muted, one line. Two-line row is 65 high. Pressed: surface background. Tap opens the employee, order or workspace. Idle rows show the role in faint. When the whole page has 6 rows or fewer, line 2 may take 2 lines.
+**Decision card** (`RequestCard`), one component in three places. Deck: who asks and what they work on, what it asks in orange, up to 4 lines of the command, Deny and Allow once. Conversation: the whole request, opened from 12 lines on, then "Always allow" as a text row that asks for confirmation. Dock, at the foot of a tool: as the deck, without the head.
+- A command breaks at spaces only. Longer than the deck shows, Allow becomes View all, which opens the conversation at the request.
+- A question's options are secondary buttons, side by side when two short ones fit, else stacked. Several questions or a free answer: one button Answer, which opens the conversation.
+- Plan: View, Approve. Finished mission: View, Accept.
+- The answer's outcome takes the buttons' place for 700ms, then the next card comes and ignores taps for 400ms. When the host refuses, the buttons return with a toast. Everything is disabled while the computer is away.
+- Two or more in the deck: the next two avatars and a chevron at the right go to the next one, as swiping left does. Oldest first.
+- In a conversation, after its last answer, "Next: {name}" stands in the card's place for 4s when something else waits.
 
-**Row with an action** (Resume, Done): lavender text 15/600 at the right end of line 2. The target is the right 96 of the row at its full height.
+**Failure card** (`FailedCard`). The reason in full and the action that goes on with the work.
 
-**Approval block** (inside the row, under line 2):
-- Line 2 is the permission title. Command in mono, text colour, 3 above, up to 3 lines, no box. File path or description takes the same place when there is no command.
-- Buttons 9 below: Deny (raised) and Allow once (accent), equal width, 44 high, gap 8, then `ellipsis` 20 in a 36 wide target, no fill. Its menu: Allow always, Chat.
-- If the text does not fit in 3 lines (check with `OnTextLayout`), Allow once becomes **Review** (raised), which opens the employee page with the full command, and Allow always leaves the menu.
+**Buttons** (`Button`). 46 high; Primary ink, Secondary button2, Plain without a fill; what stops or removes is a rose text action (`DangerAction`). Pressed inkPressed or 70%, disabled 40%, busy a spinner 18 in the label's place. One Primary on a page. `Equal` shares a row between two.
 
-**Question block.** The question is line 2 in text colour, wrapping to 3 lines. Options are raised buttons that share the width by their label length, padding 8, gap 8; what does not fit wraps to the next line. No options: one raised button "Reply", which opens the employee page with the field focused. Plan: Open and Approve.
-**Finished mission.** Open (raised) and Accept (accent).
+**Card** (`Card`, `ActionRow`). Surface1, rows of 50 with a hairline from the label's edge, value muted at the right, chevron when it opens a page, check mark when it is the current choice. A choice pushes a list with a check mark or opens a sheet, never a desktop select. `CardTitle` names a card on the edge of its rows.
 
-**Answered.** The buttons fade out and `check` 18 in ok plus "Allowed once", "Denied" or "Answered" fades in at the same height; the command turns faint; the badge changes. The row keeps its height and place for 1.5 s and until no finger is down, then folds in 200 ms. Any answer button that has just moved ignores taps for 400 ms. Sections re-sort when the page opens, on pull to refresh, and when the user scrolls back to the top. If the host refuses, the buttons come back and the error is a toast.
+**Section** (`SectionHeader`). Name and count, 14/20.
 
-**Jump strip** (Control, only when there are more than 12 staff), 44 high, hairline below. Labels 15/500 faint with counts at 400, gap 18; the section in view is in text colour with a 2pt underline. Tap scrolls to that section. `search` 20 at the right turns the strip into a filter field over name, role, department and task. While the strip shows, section headers are not drawn: a full-width hairline with 12 of space separates sections. Hide labels with 0.
+**Strip** (`Strip`). Whom to write to: columns of 70 with a 58 avatar on a quiet Control page, 66 with 46 in Compose, where the chosen one has an ink ring 2.5, 5 out. Several people at once, a department or everyone, are a mark in a circle. Horizontal scroll.
 
-**All clear line**, 52 high: `circle-check` 22 in ok, centred in the avatar column, "Nothing needs you" in muted. It replaces the Needs you section.
+**Sheet** (`Sheet`). Corners 22, grabber, at most 90% high, one vertical scroll.
 
-**Buttons.** 44 high, radius 8, 15/600. Primary accent, secondary raised, plain (no fill, 500, muted). Pressed: primary accentPressed, others 70% opacity. Disabled: surface fill, disabled label, also for primary. Busy: label replaced by `loader-circle` 18.
+**Offline bar** (`OfflineBar`). Under the header, 52, surface2: `wifi-off`, "Disconnected 12 min ago", Reconnect with a spinner while it dials. It keeps the page's last content in place at full contrast.
 
-**Action row** (employee, sheets), 48 high; 44 in Settings. Icon at 16, label at 51, value 15 faint at the right, chevron only if it pushes a page or opens a sheet. Separator from 51.
-
-**Input dock** (employee), hairline above, padding 8 16. Field: min 44, grows to 5 lines, surface, 1pt hairline (hairlineStrong when focused), radius 8, padding 10 12, text 16/22. Send: 44x44, `arrow-up` 21; accent with text, else surface with disabled icon.
-
-**Bottom sheet.** sheet colour, top corners 14, 1pt hairlineStrong on top, grabber 36x4 with 7 above. Closes by swipe down, scrim tap or Android back; the scrim is labelled Close. Its first row is 44 high.
-
-**Switch.** 46x28, accent when on, raised when off, 24 white knob.
-
-**Offline bar**, 52 high, directly above the tab bar, surface with a hairline on top: `wifi-off` 19, "{host} is offline", and "Reconnect" as a lavender text action. While it reconnects the action is a spinner.
+**Empty** (`EmptyList`, `Unreached`). An icon, what is missing, the action that changes it. Only when there is nothing at all to list.
 
 ## Pages
 
-**Control**. Header, strip if needed, one scrolling list, tab bar. Sections, each left out when empty:
-1. Needs you: permissions, questions and plans, missions to accept. Oldest first if known, else roster order. A mission asks once, through its lead.
-2. Failed: line 2 is the error; Resume when the employee has a mission that can resume.
-3. Ready: agents that finished and wait to be read.
-4. Working: line 2 is the task.
-5. Idle: line 2 is the role.
-6. Accepted today: missions accepted today. Name is the mission title, avatar the lead, line 2 "project · lead".
+Tabs: Control, Spaces, Team. Everything else is a page on the stack, a sheet, or Compose.
 
-This order differs from the desktop, which ranks errors first. No staff: centred `users-round` avatar 52, "No staff yet", New order.
+**Control.** Header with search; filters when something waits or failed or there are more than 8 rows; the deck; the rows. One row per mission (which absorbs its workspace, child workspaces and seats), bot (which absorbs its home agent) or workspace; sub-agents count as their parent. Order: the last turn event (asked, finished, failed, started, you wrote), which is also the time shown; pinned rows first. A request in the deck is not repeated as a row. All connected computers are in it. The order holds while the list is scrolled or touched. The Waiting filter shows every request as a card. Tapping a row opens its conversation.
+- Quiet: no deck and no filters. The strip of staff, least busy first, then installed providers, takes the deck's place. With 8 rows or fewer, previews take 2 lines, an unread one 3.
+- Offline: the deck folds into rows that wait, without buttons; running rows say when they were last seen; conversations open; answering, retrying, committing and starting are disabled.
 
-**Employee**. Pushed, no tab bar. Avatar 52 (badge the same size), name, "role · place"; the task in full; the request; action rows; input dock.
-- Request: title 16/600 with the tool name at the right in meta; the whole command in a box (surface, hairline, radius 8, padding 11 14; scrolls inside itself after 12 lines); Deny and Allow once; below them "Allow always" as a plain 44 row, which asks for confirmation (title: tool name; Allow always, Cancel). Questions, plans and missions use the same place with their own buttons; a free reply gets its own field and send button here.
-- Rows, only those that apply: Chat; Order (value: phase); Recheck (value: the check command in mono; runs at once); Move (value: place; permanent staff only); Resume; Stop in red, always last (working or thinking only; no confirmation).
-- "Next" with a chevron at the top right while someone else waits. After an answer, the buttons give way to one raised button "Next: {name}".
-- The dock steers a working employee, messages an idle agent, adds a note to a mission, or starts an order; routing as in `planControlCommand`.
+**Conversation.** Header: avatar 38, name, work or project; the target opens the contact page. At the right +N −N in mono, which opens Changes, absent when clean. Text edge 16.
+- A person's earlier orders are rows on top, one each, more than 3 collapse into one.
+- Time, centred, only after a gap of 30 minutes.
+- Yours: bubble at the right, at most 300. Pending or queued at 55% with a clock; tapping offers send now, edit, withdraw.
+- What it did: one 44 row, "Read 9 files, ran 3 commands", its duration, a chevron to the steps. While running, a card with the command, the seconds and the last line of output.
+- Agent text: no bubble, no name, no portrait. Holding it offers copy, select, read aloud, save as rule, fork from here, rewind to here, details; fork and rewind confirm, and all are accessibility actions too.
+- Files changed: a card of 44 rows, path cut in the folder and never in the file name; more than 4 behind one row.
+- Decision, then delivery: one card at the end of a finished turn that follows the work from commit to push, pull request, checks and merge, with the pull request's link. Merged, it is one row.
+- A request scrolled off the screen leaves a 44 bar above the composer that goes back to it.
 
-**Move**. Sheet: "Move {name}"; floor segmented control (44 high, raised track with 3 of padding, selected segment hairlineStrong) only with 2 or more floors; departments of that floor; a full-width primary "Move to {place}", disabled until something changes.
+**Composer.** At rest: plus, field 46 with the microphone in it, Stop at the right while running. While a permission waits the field denies with a reason. Open: a surface with radius 22, 8 above the keyboard; attachments, text up to 40% of the free height, then plus, model, send mode while running, Stop and Send. Stop never leaves while a draft exists. Holding Send offers send to a new agent, stash and saved prompts.
 
-**New order**. Sheet that sits on the keyboard; the page stays visible behind it.
-- Row 1: "To", the recipient as a picker (department icon, 16/600), and "Everyone" with `users-round` at the right.
-- Text: at least 4 lines, grows until 60 below the status bar, then scrolls.
-- If a project is chosen and the department is Engineering or Launch, a 44 row "Verification command" in mono appears above the bottom row. The host refuses the order without it; Dispatch stays disabled until it is filled.
-- Bottom: project picker (Practice folder is an entry) at the left, Dispatch at the right. Disabled while the text is empty, the host is busy or offline.
-- Everyone: the recipient reads Everyone without a chevron, an x at the right goes back to the previous department and project, the bottom row is "Call a meeting" (raised, sends to the meeting room at once, text optional) and **Broadcast**.
-- The text is kept until the host accepts the order, also when the sheet closes.
+**Steps.** Sheet, one flat list with search. Failed steps are open, with the last 12 lines of output; the full output is a page.
 
-**Recipient**. Sheet from the picker: Auto-assign, Everyone, then departments with their staff names at the right in faint ("Mira, Oren"), grouped by floor with 2 or more floors. Check mark on the current one. Search also finds people; choosing one closes compose and opens that employee with the text in the field. Auto-assign uses the floor in the scope line, or 1F for All floors.
+**Tools.** Changes, terminal, files, browser, scripts, commits, design: each a page with its own header and a request, when one waits, at its foot.
 
-**Orders**. Pushed over Control, tab bar stays. `plus` at the top right opens the full commission form, "Operations" the operations panel. Sections: Needs you (Open, Accept), Working, Stopped (Resume), Queued, Accepted. Name is the mission title (2 lines), avatar the lead, line 2 "project · department · lead" or the error, right side the phase; in Accepted, the date (12/22 11:20). Tap opens the existing mission detail, restyled with these tokens.
+**Changes.** Scope under the title, a strip of files, the diff on the code surface with wrapped lines and folded unchanged runs. Tapping a line comments on it. The dock has one Primary, by state: send the comments, commit and push, create the pull request, merge, fix the checks. The pull request's link stays after delivery.
 
-**Home**. Header with Tools (`layout-grid`, the existing pane menu including Design) and the gear. Triage rows, sections Needs you, Ready, Failed, Working, Snoozed. Place is the project. Ready rows carry Done. Long press: Open, Done, Snooze. "+2 agents" sits at the end of line 2 in faint and expands.
-- Composer sheet, from the compose key: computer and project pickers; text; hairline; agent (logo and name) and copies pickers; "New branch" switch and Dispatch.
+**Compose.** A full page: recipients (recent, providers, others, Everyone last), the text, chips for project, branch, verification and options, then plus, microphone and the Primary: Start for an agent, Assign to {name} for a person, Send to all for Everyone, with Meeting beside it. The text is kept until the host has taken it. Offline, the Primary says that it sends once connected and is disabled.
 
-**Spaces**. Header with search, display options and the gear. Sections Pinned, then by project (or as display options say). Right: Approval or Question in amber, Failed in red, else the age. Line 2: branch and "+84 −12" in mono, faint. Compose opens the same workspace composer.
+**Contact.** Portrait or tile 96, name, role and place; four actions 64 high (new task, find, later, stop while running); cards for current work, tools, settings and earlier orders. A free agent's page also lists its workspace's agents.
 
-**Bots.** Same header and rows; existing content.
+**Team.** Three tiles 82 high (orders, groups, operations), then people and bots by department, rows of 64 with a 46 avatar. A row opens the conversation, or the contact page when there is none.
 
-**Settings**. Pushed from the gear, no tab bar. Group with the computer's name: Projects, Automations, Agent fleet, Remote desktop, Usage, Agents, Code, Connections. Group App: General, Appearance, Notifications, Voice, Plugins, About. Keyboard shortcuts only on devices that have a keyboard idiom, as today.
+**Spaces.** Every project and workspace, archived ones too. Filters: all, board, compare, archived. Project header 46 with a 26 tile, rows 58 with a state word and branch and counts in mono.
 
-**Computers**. Sheet from the scope line: paired computers, check on the current one, "Offline" or the connection type at the right, Add computer last.
+**Settings.** Pushed. The computers with the current one checked, usage as bars 6 high with percent and reset time (orange over 80%), then the computer's sections, then the app's.
 
-**Offline.** The list keeps its last state and full contrast; answers, Resume, Accept, Done and the compose key are disabled; employee pages open with their dock disabled; drafts are kept.
+## Navigation
 
-## Reach
-
-One tap: Control, Home, Spaces, Bots, new order or workspace, Orders (from Control), Settings, computers. Two taps: broadcast, meeting, Projects, Automations, Agent fleet, Remote desktop, Usage, Move. From any tab, Orders is at most two.
+- Pages push on the platform's stack: slide, edge swipe and Android's back all pop it. Compose, the computers and other sheets lie over the stack.
+- Back closes, in order: menu or dialog, keyboard, sheet, what the page has open in its own place (`phone.InPage`), the page, then from another tab to Control. In Control it is the system's.
+- A page brings its own insets: `phone.TabPage` for a tab, `phone.ListPage` for a pushed page that ends in a list, which runs on under the home indicator, `phone.PushPage` for one with something at its foot, neither for a page that draws under the keyboard itself.
 
 ## Motion and touch
 
-- Answer cross-fade 120 ms; row fold 200 ms ease-out; press feedback immediate.
-- Push and sheet: platform default. Sheet follows the keyboard.
-- Working badge: one turn per 1.6 s, linear. Reduce Motion: no rotation, no fold, cross-fades only.
-- Haptics: light on an answer, warning on a refused one.
-- Pull to refresh on every list. Swipe left on a working person: Stop. No swipe ever answers a request.
-- Android back closes, in order: menu, sheet, page.
+- Deck: an answered card fades into its outcome in 120ms, holds it 700ms, and the next slides in from the right in 240ms, ease-out.
+- The list reorders with a spring, never while scrolled or touched. A new message rises 8 and fades in, 160ms. A working spinner turns once in 1.6s.
+- Pushes are the platform's; sheets take 280ms in and 200ms out; the composer opens in 200ms and follows the keyboard.
+- Reduce Motion: cross-fades only.
+- Haptics: success on allow, accept and merge; light on deny, send and an option; warning when the host refuses; selection on a tab and a filter.
 
 ## Narrow and large
 
-320 wide: nothing is removed. Scope and place truncate, options wrap, commands get more lines. Tablets and landscape: the list keeps a maximum width of 640, centred.
+320 wide: nothing is removed. Names keep their width before work and project, filters and chips scroll, two buttons share a row by the length of their labels, the primary button grows to fit its label. Tablets and landscape: lists stay 640 wide in the middle, the tab bar too.

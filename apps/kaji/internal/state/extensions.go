@@ -48,6 +48,7 @@ func (s *AppState) CloseWorkspaceTab(workspaceID string) {
 // SearchChats queries full-text conversation timelines across the daemon.
 func (s *AppState) SearchChats(query string) {
 	s.ChatSearchQuery.Set(query)
+	s.ChatSearching.Set(false)
 	q := strings.TrimSpace(query)
 	if q == "" {
 		s.ChatSearchResults.Set(nil)
@@ -57,15 +58,17 @@ func (s *AppState) SearchChats(query string) {
 	if cl == nil {
 		return
 	}
+	s.ChatSearching.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		res, err := cl.SearchChats(ctx, protocol.SearchAgentsRequest{Query: q, Limit: 40})
-		if err != nil {
-			return
-		}
 		s.Scope.Post(func() {
-			if s.ChatSearchQuery.GetUntracked() == query {
+			if s.ChatSearchQuery.GetUntracked() != query {
+				return
+			}
+			s.ChatSearching.Set(false)
+			if err == nil {
 				s.ChatSearchResults.Set(res.Matches)
 			}
 		})

@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 
@@ -54,20 +53,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	requestDiffRanking(cx, app, stackHooks.scrolled)
 
-	// visibleFiles are the diff's files in the stack's order, loaded generated diffs swapped in and test files left out while Hide tests is on.
-	visibleFiles := core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
-		files := generatedLoads.substitute(app, app.DiffFiles.Get())
-		if app.DiffReview.HideTests.Get() {
-			kept := make([]protocol.CheckoutDiffFile, 0, len(files))
-			for _, f := range files {
-				if !state.IsTestPath(f.Path) {
-					kept = append(kept, f)
-				}
-			}
-			files = kept
-		}
-		return orderedDiffFiles(app, files)
-	}, nil)
+	visibleFiles := visibleDiffFiles(cx, app, generatedLoads)
 	selectedFile := core.NewMemo(cx, func() *protocol.CheckoutDiffFile {
 		files := visibleFiles.Get()
 		if len(files) == 0 {
@@ -84,14 +70,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		return &cp
 	})
 
-	// Git operation goroutines call this after their RPC, so the selection is read on the graph goroutine.
-	refreshDiff := func() {
-		app.Scope.Post(func() {
-			if ws := app.SelectedWorkspace(); ws != nil {
-				app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-			}
-		})
-	}
+	refreshDiff := func() { refreshCheckout(app) }
 	subscribeLiveDiff(cx, app)
 
 	startNote := func(path string, lines basediff.LineRange) {
@@ -170,26 +149,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	bodyWidth := core.NewSignal(cx, core.Points(0))
 	columnBeside := func() bool { return bodyWidth.Get() >= reviewCommentColumnMinPane }
 
-	runGitOp := func(op func(ctx context.Context, cwd string) error, okMsg string) {
-		ws := app.SelectedWorkspace()
-		if ws == nil {
-			return
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			if err := op(ctx, ws.Cwd); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
-				return
-			}
-			app.Scope.Post(func() {
-				if okMsg != "" {
-					app.NotifyInfo(okMsg)
-				}
-			})
-			refreshDiff()
-		}()
-	}
+	runGitOp := diffGitOp(app)
 
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{

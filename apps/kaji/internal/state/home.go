@@ -51,6 +51,14 @@ func LandingNav(saved string) (NavSection, func(*AppState)) {
 	return nav, open
 }
 
+// defaultLanguage is the language preference of a client that has picked none: the system's on a phone, which has no wizard to ask in, and Simplified Chinese elsewhere.
+func defaultLanguage(cx *core.Scope) string {
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return ""
+	}
+	return "zh-Hans"
+}
+
 // The dedicated company launcher takes priority over a saved map or dialog.
 func (opts BootOptions) landing(saved string) (NavSection, func(*AppState)) {
 	if opts.LaunchStudio && opts.LaunchAgent == nil {
@@ -1004,6 +1012,9 @@ func (h *HomeState) SetProvider(id string) {
 	h.configChosen = true
 	h.Config.Set(h.app.NewAgentConfig(id))
 }
+
+// ConfigChosen reports whether the user picked the new agent's settings, so that they no longer follow the host's defaults.
+func (h *HomeState) ConfigChosen() bool { return h.configChosen }
 
 // SetModel picks the new agent's model.
 func (h *HomeState) SetModel(id string) {

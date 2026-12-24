@@ -1265,8 +1265,8 @@ func CampusLandscape(t *testing.T) {
 		t.Fatal("a compact window mounted the game")
 	}
 	app.Screenshot("campus/landscape")
-	fixture.PressMobileTab(app, "tab-home")
-	app.WaitFor("id:home-surface", 3*time.Second)
+	fixture.PressMobileTab(app, "tab-spaces")
+	app.WaitFor("id:spaces-surface", 3*time.Second)
 }
 
 // CampusQuest commissions and accepts a team without mounting the desktop tools.
@@ -1435,7 +1435,9 @@ func CampusEquipment(t *testing.T) {
 	app.Press("id:settings-group-agents")
 	press("settings-nav-bots")
 	press("settings-bots-enabled-switch")
-	app.WaitForGone("id:tab-bots", 5*time.Second)
+	// Without bots the Team tab has only the staff.
+	fixture.PressMobileTab(app, "tab-team")
+	app.WaitForGone("id:screen-bots", 5*time.Second)
 	if app.Exists("id:campus-floor") || app.Exists("id:studio-gpu") {
 		t.Fatal("phone mounted a local world")
 	}

@@ -130,9 +130,6 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			// Keep the delivery controls reachable when Studio opens a workspace with its desktop header collapsed.
 			core.Show{
 				When: func() bool {
-					if app.CompactLayout.Get() {
-						return true
-					}
 					if details() {
 						return false
 					}
@@ -150,7 +147,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						StyleFunc: func() core.Style {
 							return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 						},
-						Children: []core.Node{PrimaryAction(cx, app, false)},
+						Children: []core.Node{PrimaryAction(cx, app)},
 					}
 				},
 			},

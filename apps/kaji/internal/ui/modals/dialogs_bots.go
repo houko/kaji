@@ -107,12 +107,13 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 				cfg := app.DaemonConfig.GetUntracked()
 				permVal.Set(string(cfg.Bots.EffectivePermissionMode()))
 				defProv := strings.TrimSpace(cfg.DefaultProvider)
-				if defProv == "" {
-					for _, p := range app.Providers.GetUntracked() {
-						if p.Enabled && p.Status == protocol.ProviderStatusReady {
-							defProv = p.Provider
-							break
-						}
+				all := app.Providers.GetUntracked()
+				// A default this computer does not offer is no choice of the list.
+				if !slices.ContainsFunc(all, func(p protocol.ProviderSnapshotEntry) bool { return p.Enabled && p.Provider == defProv }) {
+					if i := slices.IndexFunc(all, func(p protocol.ProviderSnapshotEntry) bool {
+						return p.Enabled && p.Status == protocol.ProviderStatusReady
+					}); i >= 0 {
+						defProv = all[i].Provider
 					}
 				}
 				providerVal.Set(defProv)
@@ -173,6 +174,77 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
+	providers := func() []ui.Option[string] {
+		var opts []ui.Option[string]
+		for _, p := range app.Providers.Get() {
+			if !p.Enabled {
+				continue
+			}
+			lbl := p.Label
+			if lbl == "" {
+				lbl = p.Provider
+			}
+			opts = append(opts, ui.Option[string]{Value: p.Provider, Label: lbl})
+		}
+		return opts
+	}
+	permissions := func() []ui.Option[string] {
+		return []ui.Option[string]{
+			{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
+			{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
+			{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
+			{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
+		}
+	}
+	useTemplate := func(cur protocol.BotTemplate) {
+		name, line, _ := localizedTemplateText(cx, cur)
+		app.Bots.CreateBot(protocol.BotCreateRequest{
+			TemplateID:     cur.ID,
+			Name:           name,
+			Purpose:        line,
+			Provider:       strings.TrimSpace(providerVal.GetUntracked()),
+			PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
+		}, nil)
+	}
+	create := func() {
+		name := strings.TrimSpace(nameVal.GetUntracked())
+		if name == "" {
+			return
+		}
+		app.Bots.CreateBot(protocol.BotCreateRequest{
+			Name:           name,
+			Handle:         strings.TrimSpace(handleVal.GetUntracked()),
+			Purpose:        strings.TrimSpace(purposeVal.GetUntracked()),
+			Provider:       strings.TrimSpace(providerVal.GetUntracked()),
+			PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
+		}, func(protocol.Bot) {
+			nameVal.Set("")
+			handleVal.Set("")
+			purposeVal.Set("")
+		})
+	}
+	scanImport := func() { app.Bots.ScanImport(importDir.GetUntracked(), importReply.GetUntracked()) }
+	applyImport := func() {
+		// Read the plan at press time: a re-scan replaces it while this preview stays mounted.
+		plan := app.Bots.ImportPlan.GetUntracked()
+		if plan == nil {
+			return
+		}
+		app.Bots.ApplyImport(protocol.BotImportApplyRequest{
+			SourceDir:   plan.SourceDir,
+			PastedReply: importReply.GetUntracked(),
+			Provider:    strings.TrimSpace(providerVal.GetUntracked()),
+		})
+	}
+
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return newBotSheet(cx, app, newBotForm{
+			name: nameVal, handle: handleVal, purpose: purposeVal, provider: providerVal, permission: permVal,
+			category: catFilter, importDir: importDir, importReply: importReply,
+			templates: filteredTemplates.Get, providers: providers, permissions: permissions,
+			use: useTemplate, create: create, scan: scanImport, apply: applyImport,
+		})
+	}
 	return motion.Dialog{
 		TestID:    "new-bot-dialog",
 		Open:      app.Bots.NewBotOpen.Get,
@@ -205,23 +277,10 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 								When: func() bool { return len(app.Providers.Get()) > 0 },
 								Then: func(cx *core.Scope) core.Node {
 									return motion.Select[string]{
-										TestID:   "new-bot-provider",
-										Value:    providerVal.Get,
-										OnChange: providerVal.Set,
-										OptionsFunc: func() []ui.Option[string] {
-											var opts []ui.Option[string]
-											for _, p := range app.Providers.Get() {
-												if !p.Enabled {
-													continue
-												}
-												lbl := p.Label
-												if lbl == "" {
-													lbl = p.Provider
-												}
-												opts = append(opts, ui.Option[string]{Value: p.Provider, Label: lbl})
-											}
-											return opts
-										},
+										TestID:      "new-bot-provider",
+										Value:       providerVal.Get,
+										OnChange:    providerVal.Set,
+										OptionsFunc: providers,
 									}
 								},
 							},
@@ -302,17 +361,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																						Variant:  ui.ButtonPrimary,
 																						Size:     ui.SizeSmall,
 																						Busy:     app.Bots.Busy.Get,
-																						OnPress: func() {
-																							cur := item()
-																							name, line, _ := localizedTemplateText(cx, cur)
-																							app.Bots.CreateBot(protocol.BotCreateRequest{
-																								TemplateID:     cur.ID,
-																								Name:           name,
-																								Purpose:        line,
-																								Provider:       strings.TrimSpace(providerVal.GetUntracked()),
-																								PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
-																							}, nil)
-																						},
+																						OnPress:  func() { useTemplate(item()) },
 																					},
 																				},
 																			},
@@ -398,17 +447,10 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											fieldLabel(func() string { return locales.BotsPermissionMode(cx) }),
 											motion.Select[string]{
-												TestID:   "new-bot-permission",
-												Value:    permVal.Get,
-												OnChange: permVal.Set,
-												OptionsFunc: func() []ui.Option[string] {
-													return []ui.Option[string]{
-														{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
-														{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
-														{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
-														{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
-													}
-												},
+												TestID:      "new-bot-permission",
+												Value:       permVal.Get,
+												OnChange:    permVal.Set,
+												OptionsFunc: permissions,
 											},
 										},
 									},
@@ -427,23 +469,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Variant:  ui.ButtonPrimary,
 												Size:     ui.SizeSmall,
 												Busy:     app.Bots.Busy.Get,
-												OnPress: func() {
-													name := strings.TrimSpace(nameVal.GetUntracked())
-													if name == "" {
-														return
-													}
-													app.Bots.CreateBot(protocol.BotCreateRequest{
-														Name:           name,
-														Handle:         strings.TrimSpace(handleVal.GetUntracked()),
-														Purpose:        strings.TrimSpace(purposeVal.GetUntracked()),
-														Provider:       strings.TrimSpace(providerVal.GetUntracked()),
-														PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
-													}, func(protocol.Bot) {
-														nameVal.Set("")
-														handleVal.Set("")
-														purposeVal.Set("")
-													})
-												},
+												OnPress:  create,
 											},
 										},
 									},
@@ -491,7 +517,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Variant:  ui.ButtonSecondary,
 																Size:     ui.SizeSmall,
 																Busy:     app.Bots.Busy.Get,
-																OnPress:  func() { app.Bots.ScanImport(importDir.GetUntracked(), importReply.GetUntracked()) },
+																OnPress:  scanImport,
 															},
 														},
 													},
@@ -542,18 +568,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Variant:  ui.ButtonPrimary,
 																Size:     ui.SizeSmall,
 																Busy:     app.Bots.Busy.Get,
-																OnPress: func() {
-																	// Read the plan at press time: a re-scan replaces it while this preview stays mounted.
-																	plan := app.Bots.ImportPlan.GetUntracked()
-																	if plan == nil {
-																		return
-																	}
-																	app.Bots.ApplyImport(protocol.BotImportApplyRequest{
-																		SourceDir:   plan.SourceDir,
-																		PastedReply: importReply.GetUntracked(),
-																		Provider:    strings.TrimSpace(providerVal.GetUntracked()),
-																	})
-																},
+																OnPress:  applyImport,
 															},
 														},
 													},
@@ -603,6 +618,43 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return opts
 	}
 
+	routings := func() []ui.Option[string] {
+		return []ui.Option[string]{
+			{Value: string(protocol.BotGroupRoutingAuto), Label: locales.BotsGroupRoutingAuto(cx)},
+			{Value: string(protocol.BotGroupRoutingLead), Label: locales.BotsGroupRoutingLead(cx)},
+			{Value: string(protocol.BotGroupRoutingAll), Label: locales.BotsGroupRoutingAll(cx)},
+			{Value: string(protocol.BotGroupRoutingMentionOnly), Label: locales.BotsGroupRoutingMentionOnly(cx)},
+		}
+	}
+	// leads is whether one of the members can be named to answer first.
+	leads := func() bool {
+		return routingVal.Get() == string(protocol.BotGroupRoutingLead) && len(selectedIDs.Get()) > 0
+	}
+	create := func() {
+		name := strings.TrimSpace(nameVal.GetUntracked())
+		if name == "" {
+			return
+		}
+		app.Bots.CreateGroup(protocol.BotGroup{
+			Name:         name,
+			Description:  strings.TrimSpace(descVal.GetUntracked()),
+			MemberBotIDs: selectedIDs.GetUntracked(),
+			RoutingMode:  protocol.BotGroupRoutingMode(routingVal.GetUntracked()),
+			LeadBotID:    leadVal.GetUntracked(),
+		})
+		nameVal.Set("")
+		descVal.Set("")
+		routingVal.Set(string(protocol.BotGroupRoutingLead))
+		leadVal.Set("")
+		selectedIDs.Set(nil)
+	}
+
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return newBotGroupSheet(cx, app, newBotGroupForm{
+			name: nameVal, purpose: descVal, routing: routingVal, lead: leadVal, members: selectedIDs.Get,
+			toggle: toggleMember, routings: routings, leadOptions: leadOptions, leads: leads, create: create,
+		})
+	}
 	return motion.Dialog{
 		TestID:    "new-bot-group-dialog",
 		Open:      app.Bots.NewBotGroupOpen.Get,
@@ -666,24 +718,15 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 										StyleFunc:   theme.Colored(colors.Muted),
 									},
 									motion.Select[string]{
-										TestID: "new-bot-group-routing",
-										Value:  routingVal.Get,
-										OptionsFunc: func() []ui.Option[string] {
-											return []ui.Option[string]{
-												{Value: string(protocol.BotGroupRoutingAuto), Label: locales.BotsGroupRoutingAuto(cx)},
-												{Value: string(protocol.BotGroupRoutingLead), Label: locales.BotsGroupRoutingLead(cx)},
-												{Value: string(protocol.BotGroupRoutingAll), Label: locales.BotsGroupRoutingAll(cx)},
-												{Value: string(protocol.BotGroupRoutingMentionOnly), Label: locales.BotsGroupRoutingMentionOnly(cx)},
-											}
-										},
-										OnChange: routingVal.Set,
+										TestID:      "new-bot-group-routing",
+										Value:       routingVal.Get,
+										OptionsFunc: routings,
+										OnChange:    routingVal.Set,
 									},
 								},
 							},
 							core.Show{
-								When: func() bool {
-									return routingVal.Get() == string(protocol.BotGroupRoutingLead) && len(selectedIDs.Get()) > 0
-								},
+								When: leads,
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 4, FlexGrow: 1, MinWidth: core.Pt(180)},
@@ -797,24 +840,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.BotsNewGroup(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
-								OnPress: func() {
-									name := strings.TrimSpace(nameVal.GetUntracked())
-									if name == "" {
-										return
-									}
-									app.Bots.CreateGroup(protocol.BotGroup{
-										Name:         name,
-										Description:  strings.TrimSpace(descVal.GetUntracked()),
-										MemberBotIDs: selectedIDs.GetUntracked(),
-										RoutingMode:  protocol.BotGroupRoutingMode(routingVal.GetUntracked()),
-										LeadBotID:    leadVal.GetUntracked(),
-									})
-									nameVal.Set("")
-									descVal.Set("")
-									routingVal.Set(string(protocol.BotGroupRoutingLead))
-									leadVal.Set("")
-									selectedIDs.Set(nil)
-								},
+								OnPress:  create,
 							},
 						},
 					},

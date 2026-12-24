@@ -79,11 +79,14 @@ func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 
 func (g *gitOps) status() *protocol.CheckoutStatus { return g.app.CheckoutStatus.Get() }
 
-func (g *gitOps) baseBranch() string {
-	if ws := g.app.SelectedWorkspace(); ws != nil && ws.BaseBranch != "" {
+func (g *gitOps) baseBranch() string { return baseBranch(g.app) }
+
+// baseBranch is the branch the selected workspace compares and merges against (tracked).
+func baseBranch(app *state.AppState) string {
+	if ws := app.SelectedWorkspace(); ws != nil && ws.BaseBranch != "" {
 		return ws.BaseBranch
 	}
-	if st := g.status(); st != nil && st.BaseBranch != "" {
+	if st := app.CheckoutStatus.Get(); st != nil && st.BaseBranch != "" {
 		return st.BaseBranch
 	}
 	return "main"
@@ -257,6 +260,16 @@ func failedChecksPrompt(pr protocol.PullRequestInfo) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// checkLogsPrompt asks the agent to fix one failed check, with the end of its jobs' logs.
+func checkLogsPrompt(d protocol.CheckDetails) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "The CI check %q failed (%s). Please investigate and fix it.\n", d.Name, d.URL)
+	for _, j := range d.FailedJobs {
+		fmt.Fprintf(&b, "\n### %s (%s)\n```\n%s\n```\n", j.Name, j.Conclusion, j.LogTail)
+	}
+	return b.String()
 }
 
 func (g *gitOps) setAutoMerge(cx *core.Scope, enabled bool, method string) {
@@ -660,14 +673,9 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 					if d == nil {
 						return
 					}
-					var b strings.Builder
-					fmt.Fprintf(&b, "The CI check %q failed (%s). Please investigate and fix it.\n", d.Name, d.URL)
-					for _, j := range d.FailedJobs {
-						fmt.Fprintf(&b, "\n### %s (%s)\n```\n%s\n```\n", j.Name, j.Conclusion, j.LogTail)
-					}
 					g.checkOpen.Set(false)
 					g.app.ActivePane.Set(state.PaneChat)
-					g.app.SendRawPrompt(b.String())
+					g.app.SendRawPrompt(checkLogsPrompt(*d))
 				},
 			},
 			motion.Action{

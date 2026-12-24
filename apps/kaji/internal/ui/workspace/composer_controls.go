@@ -15,8 +15,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// composerConfigMenu is the composer's agent configuration chip (agent.config): the chip names the provider, model and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/agent-controls) and the profile, all driven by the provider snapshot.
-func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
+// composerConfigMenu is the composer's agent configuration chip (agent.config): the chip names the provider, model and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/agent-controls) and the profile, all driven by the provider snapshot. face replaces the chip.
+func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFace) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := app.Chat.ConfigOpen
 	choose := func(apply func()) func() {
@@ -125,14 +125,8 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 		return strings.Join(parts, " · ")
 	}
 
-	return motion.Menu{
-		TestID:       "composer-config",
-		LabelFunc:    func() string { return locales.ComposerAgentConfig(cx) },
-		Open:         open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Placement:    core.PlaceTop,
-		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
-		Face: motion.MenuFace{
+	if face == nil {
+		face = &motion.MenuFace{
 			TestID: "composer-config-face",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 8), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Overflow: core.Hidden},
 			StyleFunc: func() core.Style {
@@ -158,7 +152,16 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				theme.Icon(lucide.ChevronDown, 11, colors.Muted),
 			},
-		},
+		}
+	}
+	return motion.Menu{
+		TestID:       "composer-config",
+		LabelFunc:    func() string { return locales.ComposerAgentConfig(cx) },
+		Open:         open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		Placement:    core.PlaceTop,
+		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
+		Face:         *face,
 		Children: []core.Node{
 			core.Each(func() []protocol.ProviderSnapshotEntry {
 				var out []protocol.ProviderSnapshotEntry

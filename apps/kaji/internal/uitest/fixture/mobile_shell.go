@@ -10,7 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// mobileSettings are the pages the compact layout shows for Settings, which cover the tab bar: its list and the pages the list opens.
+// mobileSettings are the pages the compact layout pushes over its tabs for Settings: its list and the pages the list opens.
 var mobileSettings = []string{"id:more-surface", "id:screen-settings", "id:screen-projects", "id:screen-fleet", "id:automations-surface"}
 
 func settingsShown(app *nsgotest.App) bool {
@@ -28,16 +28,22 @@ func TabSelected(t *testing.T, app *nsgotest.App, tab string) {
 	})
 }
 
-// MobileTabSelector names a tab of the phone's tab bar: tab-control, tab-home, tab-spaces or tab-bots.
+// MobileTabSelector names a tab of the phone's tab bar: tab-control, tab-spaces or tab-team.
 func MobileTabSelector(tab string) string { return "id:tab-bar >> id:" + tab }
 
-// PressMobileTab shows a root page of the phone: a tab of its bar or, for tab-settings, the list the gear in a tab's header opens. Settings hides the bar, so back leaves it first.
+// PressCompose presses the phone's compose key, which takes input once the host has answered.
+func PressCompose(app *nsgotest.App) {
+	app.WaitUntil(20*time.Second, func() bool { return app.Enabled("id:compose-key") })
+	app.Press("id:compose-key")
+}
+
+// PressMobileTab shows a root page of the phone: a tab of its bar or, for tab-settings, the list the portrait in a tab's header opens. A pushed page covers the bar, so back leaves it first.
 func PressMobileTab(app *nsgotest.App, tab string) {
 	if tab == "tab-settings" {
-		// A page a tab pushed over its root, such as the orders, has no gear.
+		// A page a tab pushed over its root, such as the orders, has no portrait.
 		upUntil(app, func() bool { return app.Exists("id:more-surface") || app.Exists("id:open-settings") })
 		if !app.Exists("id:more-surface") {
-			// The tabs' pages stay mounted while they are hidden, each with its own gear; only the shown one matches.
+			// The tabs' pages stay mounted while they are hidden, each with its own portrait; only the shown one matches.
 			app.Press("id:open-settings")
 			app.WaitFor("id:more-surface", 3*time.Second)
 		}
@@ -60,4 +66,11 @@ func upUntil(app *nsgotest.App, shown func() bool) {
 		app.Settle()
 	}
 	app.WaitUntil(3*time.Second, shown)
+}
+
+// StartPhoneDemo opens the demo workspace from the empty Spaces page.
+func StartPhoneDemo(app *nsgotest.App) {
+	PressMobileTab(app, "tab-spaces")
+	app.WaitFor("id:sidebar-empty-demo", 8*time.Second)
+	app.Press("id:sidebar-empty-demo")
 }

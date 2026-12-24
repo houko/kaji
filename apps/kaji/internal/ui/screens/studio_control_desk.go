@@ -42,6 +42,8 @@ type controlDesk struct {
 	sendInlineCommand  func(controlEmployee)
 	sendGlobalDispatch func()
 	sendBroadcast      func(summonMeeting bool)
+	// broadcastEnded learns whether the host took a broadcast's text, once for each of those it went to. It may be nil.
+	broadcastEnded func(text string, taken bool)
 	// dispatch gives order to its room in the chosen project, and runs sent once the host has it.
 	dispatch func(order protocol.StudioOrder, beamKind string, sent func())
 }
@@ -176,6 +178,10 @@ func newControlDesk(cx *core.Scope, deps controlRoomDeps) *controlDesk {
 			d.dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", nil)
 			return
 		}
+		var ended func(bool)
+		if d.broadcastEnded != nil {
+			ended = func(taken bool) { d.broadcastEnded(text, taken) }
+		}
 		sent := 0
 		seenMission := map[string]bool{}
 		seenAgent := map[string]bool{}
@@ -185,7 +191,7 @@ func newControlDesk(cx *core.Scope, deps controlRoomDeps) *controlDesk {
 			}
 			if e.AgentID != "" && !seenAgent[e.AgentID] {
 				seenAgent[e.AgentID] = true
-				deps.game.CommandAgent(e.AgentID, text, e.Status == ctrlWorking || e.Status == ctrlThinking, nil)
+				deps.game.CommandAgent(e.AgentID, text, e.Status == ctrlWorking || e.Status == ctrlThinking, ended)
 				if e.Level == level {
 					deps.emitBeam("@ceo", e.Room, e.Seat, "broadcast")
 				}
@@ -203,14 +209,19 @@ func newControlDesk(cx *core.Scope, deps controlRoomDeps) *controlDesk {
 		}
 		for _, g := range deps.app.Bots.Groups.GetUntracked() {
 			if g.ID != "" {
-				deps.game.BroadcastGroup(g.ID, text, nil)
+				deps.game.BroadcastGroup(g.ID, text, ended)
 				sent++
 			}
 		}
 		if sent == 0 {
 			// No active room yet — dispatch to the meeting room as an all-hands kickoff.
 			deps.emitBeam("@ceo", "meeting", -1, "broadcast")
-			d.dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", nil)
+			var taken func()
+			if ended != nil {
+				ended(false)
+				taken = func() { ended(true) }
+			}
+			d.dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", taken)
 			return
 		}
 		deps.app.NotifyInfo(locales.StudioControlBroadcastSent(cx))

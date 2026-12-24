@@ -82,7 +82,7 @@ func BackGestureKeepsAgentRunningOnPhone(t *testing.T) {
 	app.WaitFor("id:agent-conversation", 5*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
 	// The composer's Stop is the phone's way to interrupt, so it shows while the agent runs.
-	app.WaitFor("id:agent-composer >> text:Stop", 5*time.Second)
+	app.WaitFor("id:agent-composer >> label:Stop", 5*time.Second)
 
 	// Back only goes up to the list.
 	app.Back()
@@ -99,7 +99,7 @@ func BackGestureKeepsAgentRunningOnPhone(t *testing.T) {
 	fixture.PressMobileTab(app, "tab-spaces")
 	fixture.RevealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
-	app.Press("id:agent-composer >> text:Stop")
+	app.Press("id:agent-composer >> label:Stop")
 	agentStops(t, cl, agentID, "Stop")
 }
 

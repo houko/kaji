@@ -546,7 +546,7 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
 	mob.WaitFor("id:tab-bar", 10*time.Second)
-	fixture.PressMobileTab(mob, "tab-bots")
+	fixture.PressMobileTab(mob, "tab-team")
 	mob.WaitFor("id:bots-hub-row-pr-review", 10*time.Second)
 	mob.Press("id:bots-hub-row-pr-review")
 	mob.WaitFor("id:bot-workspace", 5*time.Second)
@@ -558,29 +558,28 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-02-bot-access")
 
-	// An open bot fills the phone and hides the tab bar, as a workspace does; back returns to the list of bots.
+	// An open bot fills the phone and hides the tab bar, as a workspace does; back returns to the Team tab.
 	if mob.Exists("id:tab-bar") {
 		t.Fatal("an open bot should hide the tab bar")
 	}
 	mob.Press("id:btn-mobile-back")
-	mob.WaitFor("id:bots-hub-list", 5*time.Second)
-	// The Bots tab keeps the list of bots back returned to.
+	mob.WaitFor("id:team-list", 5*time.Second)
+	// The Team tab keeps the list back returned to.
 	mob.WaitFor("id:tab-bar", 5*time.Second)
-	if !mob.Find(fixture.MobileTabSelector("tab-bots")).Props.Selected {
-		t.Fatal("the list of bots should select the Bots tab")
+	if !mob.Find(fixture.MobileTabSelector("tab-team")).Props.Selected {
+		t.Fatal("back from a bot should select the Team tab")
 	}
 	mob.WaitForGone("id:btn-mobile-back", 3*time.Second)
 	mob.Settle()
-	mob.Screenshot("orca-bots/mobile-03-bots-tab")
-	fixture.PressMobileTab(mob, "tab-home")
-	fixture.PressMobileTab(mob, "tab-bots")
-	mob.WaitFor("id:screen-bots", 5*time.Second)
-	mob.WaitFor("id:bots-hub-list", 5*time.Second)
+	mob.Screenshot("orca-bots/mobile-03-team-tab")
+	fixture.PressMobileTab(mob, "tab-control")
+	fixture.PressMobileTab(mob, "tab-team")
+	mob.WaitFor("id:team-list", 5*time.Second)
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-04-bots-hub")
 
-	// A phone puts New bot and New group in the sheet of the tab bar's compose key.
-	mob.Press("id:compose-key")
+	// A phone puts New bot and New group in the sheet of the header's add key.
+	mob.Press("id:bots-add-open")
 	mob.Press("id:bots-header-new-btn")
 	mob.WaitFor("id:new-bot-dialog", 5*time.Second)
 	mob.WaitFor("id:bot-template-use-pr-review", 5*time.Second)

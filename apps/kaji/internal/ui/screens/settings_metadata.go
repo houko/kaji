@@ -110,7 +110,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Gap: 8, Padding: core.Symmetric(10, 12)},
 				Children: []core.Node{
 					theme.Textf(func() string { return locales.MetadataInstructions(cx) }, 13, ui.Medium, ui.ColorsOf(cx).Text),
-					theme.Textf(func() string { return locales.MetadataInstructionsHint(cx) }, 12, ui.Regular, ui.ColorsOf(cx).Muted),
+					settingsPlain(cx, theme.Textf(func() string { return locales.MetadataInstructionsHint(cx) }, 12, ui.Regular, ui.ColorsOf(cx).Muted)),
 					motion.Input{
 						TestID:          "settings-metadata-instructions",
 						Value:           instructions.Get,

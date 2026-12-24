@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -30,37 +31,58 @@ type modelBrowserEntry struct {
 	Model           protocol.AgentModelDefinition
 }
 
+// modelBrowserEntries are the models of every provider that answer query (tracked).
+func modelBrowserEntries(app *state.AppState, query string) []modelBrowserEntry {
+	q := strings.ToLower(strings.TrimSpace(query))
+	var out []modelBrowserEntry
+	for _, p := range app.Providers.Get() {
+		pName := p.Label
+		if pName == "" {
+			pName = p.Provider
+		}
+		for _, m := range p.Models {
+			if q != "" &&
+				!strings.Contains(strings.ToLower(m.Label), q) &&
+				!strings.Contains(strings.ToLower(m.ID), q) &&
+				!strings.Contains(strings.ToLower(pName), q) {
+				continue
+			}
+			out = append(out, modelBrowserEntry{
+				Key:             p.Provider + ":" + m.ID,
+				ProviderID:      p.Provider,
+				ProviderName:    pName,
+				ProviderExtends: p.Extends,
+				Model:           m,
+			})
+		}
+	}
+	return out
+}
+
+// chooseBrowsedModel puts the composer and the open agent on e and closes the browser.
+func chooseBrowsedModel(app *state.AppState, e modelBrowserEntry) {
+	app.ComposerProvider.Set(e.ProviderID)
+	app.ComposerModel.Set(e.Model.ID)
+	if ag := app.SelectedAgent(); ag != nil {
+		app.UpdateActiveAgent(protocol.UpdateAgentRequest{
+			AgentID:  ag.ID,
+			Provider: e.ProviderID,
+			Model:    e.Model.ID,
+		})
+	}
+	app.RememberComposerSelection()
+	app.ModelBrowserOpen.Set(false)
+}
+
 // modelBrowserDialog provides Paseo-style cross-provider searchable model selection.
 func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return modelBrowserSheet(cx, app)
+	}
 	colors := ui.ColorsOf(cx)
 	query := core.NewSignal(cx, "")
 
-	filtered := core.NewMemoFunc(cx, func() []modelBrowserEntry {
-		q := strings.ToLower(strings.TrimSpace(query.Get()))
-		var out []modelBrowserEntry
-		for _, p := range app.Providers.Get() {
-			pName := p.Label
-			if pName == "" {
-				pName = p.Provider
-			}
-			for _, m := range p.Models {
-				if q != "" &&
-					!strings.Contains(strings.ToLower(m.Label), q) &&
-					!strings.Contains(strings.ToLower(m.ID), q) &&
-					!strings.Contains(strings.ToLower(pName), q) {
-					continue
-				}
-				out = append(out, modelBrowserEntry{
-					Key:             p.Provider + ":" + m.ID,
-					ProviderID:      p.Provider,
-					ProviderName:    pName,
-					ProviderExtends: p.Extends,
-					Model:           m,
-				})
-			}
-		}
-		return out
-	}, nil)
+	filtered := core.NewMemoFunc(cx, func() []modelBrowserEntry { return modelBrowserEntries(app, query.Get()) }, nil)
 
 	return motion.Dialog{
 		TestID:    "model-browser-dialog",
@@ -99,21 +121,9 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 												return app.ComposerProvider.Get() == e.ProviderID && app.ComposerModel.Get() == e.Model.ID
 											}
 											return motion.Button{
-												TestID: "model-opt-" + e.Model.ID,
-												Label:  e.Model.Label,
-												OnPress: func(core.PressEvent) {
-													app.ComposerProvider.Set(e.ProviderID)
-													app.ComposerModel.Set(e.Model.ID)
-													if ag := app.SelectedAgent(); ag != nil {
-														app.UpdateActiveAgent(protocol.UpdateAgentRequest{
-															AgentID:  ag.ID,
-															Provider: e.ProviderID,
-															Model:    e.Model.ID,
-														})
-													}
-													app.RememberComposerSelection()
-													app.ModelBrowserOpen.Set(false)
-												},
+												TestID:  "model-opt-" + e.Model.ID,
+												Label:   e.Model.Label,
+												OnPress: func(core.PressEvent) { chooseBrowsedModel(app, e) },
 												Style: core.Style{
 													Direction:      core.Row,
 													AlignItems:     core.AlignCenter,
@@ -180,25 +190,71 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// importableSessions are the sessions of the host's providers that answer query (tracked).
+func importableSessions(app *state.AppState, query string) []protocol.ProviderSessionSummary {
+	q := strings.ToLower(strings.TrimSpace(query))
+	var out []protocol.ProviderSessionSummary
+	for _, s := range app.Sessions.Get() {
+		if q != "" &&
+			!strings.Contains(strings.ToLower(s.Title), q) &&
+			!strings.Contains(strings.ToLower(s.Provider), q) &&
+			!strings.Contains(strings.ToLower(s.Cwd), q) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// importSession goes on with s in the workspace the list was opened for and shows its conversation. done runs once the host has answered.
+func importSession(app *state.AppState, s protocol.ProviderSessionSummary, done func()) {
+	cl := app.Client()
+	if cl == nil {
+		done()
+		return
+	}
+	target := app.ImportSessionInto.GetUntracked()
+	wsID := cmp.Or(target, app.SelectedWorkspaceID.GetUntracked())
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{
+			WorkspaceID: wsID,
+			Cwd:         s.Cwd,
+			Config:      protocol.AgentConfig{Provider: s.Provider, Title: s.Title},
+			ResumeFrom:  &protocol.AgentPersistenceHandle{Provider: s.Provider, SessionID: s.SessionID},
+		})
+		app.Scope.Post(func() {
+			done()
+			if err != nil {
+				app.NotifyError(err.Error())
+				return
+			}
+			app.ImportSessionOpen.Set(false)
+			if target != "" {
+				app.SelectWorkspace(target)
+			}
+			app.SelectAgent(ag.ID)
+			app.ActiveNav.Set(state.NavWorkspace)
+		})
+		app.RefreshAll()
+	}()
+}
+
 // importSessionDialog lets users search, refresh and resume historical Claude/Codex/OpenCode/Pi sessions in the workspace; it is where the former Sessions screen went.
 func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
+	cx.Effect(func() {
+		if !app.ImportSessionOpen.Get() {
+			app.ImportSessionInto.Set("")
+		}
+	})
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return importSessionSheet(cx, app)
+	}
 	colors := ui.ColorsOf(cx)
 	filter := core.NewSignal(cx, "")
 
-	filtered := core.NewMemoFunc(cx, func() []protocol.ProviderSessionSummary {
-		q := strings.ToLower(strings.TrimSpace(filter.Get()))
-		var out []protocol.ProviderSessionSummary
-		for _, s := range app.Sessions.Get() {
-			if q != "" &&
-				!strings.Contains(strings.ToLower(s.Title), q) &&
-				!strings.Contains(strings.ToLower(s.Provider), q) &&
-				!strings.Contains(strings.ToLower(s.Cwd), q) {
-				continue
-			}
-			out = append(out, s)
-		}
-		return out
-	}, nil)
+	filtered := core.NewMemoFunc(cx, func() []protocol.ProviderSessionSummary { return importableSessions(app, filter.Get()) }, nil)
 
 	return motion.Dialog{
 		TestID:    "import-session-dialog",
@@ -288,33 +344,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 																TextFunc: func() string { return locales.SessionsImport(cx) },
 																Variant:  ui.ButtonPrimary,
 																Size:     ui.SizeSmall,
-																OnPress: func() {
-																	cl := app.Client()
-																	if cl == nil {
-																		return
-																	}
-																	wsID := app.SelectedWorkspaceID.GetUntracked()
-																	go func() {
-																		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-																		defer cancel()
-																		ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{
-																			WorkspaceID: wsID,
-																			Cwd:         s.Cwd,
-																			Config:      protocol.AgentConfig{Provider: s.Provider, Title: s.Title},
-																			ResumeFrom:  &protocol.AgentPersistenceHandle{Provider: s.Provider, SessionID: s.SessionID},
-																		})
-																		app.Scope.Post(func() {
-																			if err != nil {
-																				app.NotifyError(err.Error())
-																				return
-																			}
-																			app.ImportSessionOpen.Set(false)
-																			app.SelectAgent(ag.ID)
-																			app.ActiveNav.Set(state.NavWorkspace)
-																		})
-																		app.RefreshAll()
-																	}()
-																},
+																OnPress:  func() { importSession(app, s, func() {}) },
 															},
 														},
 													}
@@ -533,6 +563,9 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 		d := opened
 		d.Title, d.Comment = draft.GetUntracked(), comment.GetUntracked()
 		app.SaveWorkspaceDetails(app.RenameWorkspaceID.GetUntracked(), d)
+	}
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return workspaceRenameSheet(cx, app, draft, comment, save)
 	}
 	return motion.Dialog{
 		TestID:    "workspace-rename-dialog",
@@ -768,9 +801,26 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// selectedUsage is what the open agent has used, the zero one while none is open (tracked).
+func selectedUsage(app *state.AppState) protocol.AgentUsage {
+	if ag := app.SelectedAgent(); ag != nil && ag.Usage != nil {
+		return *ag.Usage
+	}
+	return protocol.AgentUsage{}
+}
+
+// compactContext has the open agent shorten what it holds.
+func compactContext(app *state.AppState) {
+	app.ContextWindowOpen.Set(false)
+	app.SendPrompt("/compact")
+}
+
 // contextWindowDetailsDialog displays detailed token usage, cached tokens, context fill progress,
 // and a one-click Compact Context trigger for the active agent.
 func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return contextWindowSheet(cx, app)
+	}
 	colors := ui.ColorsOf(cx)
 	metricRow := func(label func() string, value func() string) core.Node {
 		return core.View{
@@ -791,12 +841,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	usageOf := func() protocol.AgentUsage {
-		if ag := app.SelectedAgent(); ag != nil && ag.Usage != nil {
-			return *ag.Usage
-		}
-		return protocol.AgentUsage{}
-	}
+	usageOf := func() protocol.AgentUsage { return selectedUsage(app) }
 
 	return motion.Dialog{
 		TestID:    "context-window-dialog",
@@ -884,10 +929,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Icon:     lucide.Sparkles,
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
-								OnPress: func() {
-									app.ContextWindowOpen.Set(false)
-									app.SendPrompt("/compact")
-								},
+								OnPress:  func() { compactContext(app) },
 							},
 							motion.Action{
 								TestID:   "context-window-close",
@@ -904,33 +946,47 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// readyProviders counts the providers that can run an agent, and all of them (tracked).
+func readyProviders(app *state.AppState) (ready, all int) {
+	list := app.Providers.Get()
+	for _, p := range list {
+		if p.Status == protocol.ProviderStatusReady {
+			ready++
+		}
+	}
+	return ready, len(list)
+}
+
+// copyDiagnostics puts the client's side of the diagnostics on the clipboard as JSON.
+func copyDiagnostics(cx *core.Scope, app *state.AppState) {
+	var ready, all int
+	cx.Untrack(func() { ready, all = readyProviders(app) })
+	srv := app.ServerInfo.GetUntracked()
+	b, _ := json.MarshalIndent(map[string]any{
+		"appVersion":     core.App().Version,
+		"goVersion":      runtime.Version(),
+		"platform":       runtime.GOOS + "/" + runtime.GOARCH,
+		"goroutines":     runtime.NumGoroutine(),
+		"connection":     app.ConnStatus.GetUntracked(),
+		"serverId":       srv.ServerID,
+		"daemonVersion":  srv.Version,
+		"providersReady": ready,
+		"providersTotal": all,
+		"workspaces":     len(app.Workspaces.GetUntracked()),
+		"agents":         len(app.Agents.GetUntracked()),
+		"hubHosts":       len(app.HubHosts.GetUntracked()),
+	}, "", "  ")
+	cx.SetClipboard(string(b))
+	app.NotifyInfo(locales.DiagnosticsCopied(cx))
+}
+
 // diagnosticsDialog shows live Kaji daemon, transport, provider, and Go runtime diagnostics
 // with one-click JSON export to clipboard.
 func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
-	buildReport := func() map[string]any {
-		readyProviders := 0
-		for _, p := range app.Providers.GetUntracked() {
-			if p.Status == protocol.ProviderStatusReady {
-				readyProviders++
-			}
-		}
-		srv := app.ServerInfo.GetUntracked()
-		return map[string]any{
-			"appVersion":     core.App().Version,
-			"goVersion":      runtime.Version(),
-			"platform":       runtime.GOOS + "/" + runtime.GOARCH,
-			"goroutines":     runtime.NumGoroutine(),
-			"connection":     app.ConnStatus.GetUntracked(),
-			"serverId":       srv.ServerID,
-			"daemonVersion":  srv.Version,
-			"providersReady": readyProviders,
-			"providersTotal": len(app.Providers.GetUntracked()),
-			"workspaces":     len(app.Workspaces.GetUntracked()),
-			"agents":         len(app.Agents.GetUntracked()),
-			"hubHosts":       len(app.HubHosts.GetUntracked()),
-		}
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return diagnosticsSheet(cx, app)
 	}
+	colors := ui.ColorsOf(cx)
 
 	diagRow := func(label string, val func() string) core.Node {
 		return core.View{
@@ -975,14 +1031,8 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							diagRow("Platform", func() string { return runtime.GOOS + "/" + runtime.GOARCH + " · " + runtime.Version() }),
 							diagRow("Goroutines", func() string { return fmt.Sprintf("%d", runtime.NumGoroutine()) }),
 							diagRow("Providers", func() string {
-								ready := 0
-								all := app.Providers.Get()
-								for _, p := range all {
-									if p.Status == protocol.ProviderStatusReady {
-										ready++
-									}
-								}
-								return fmt.Sprintf("%d ready / %d total", ready, len(all))
+								ready, all := readyProviders(app)
+								return fmt.Sprintf("%d ready / %d total", ready, all)
 							}),
 							diagRow("Workspaces / Agents", func() string {
 								return fmt.Sprintf("%d workspaces · %d agents", len(app.Workspaces.Get()), len(app.Agents.Get()))
@@ -1001,11 +1051,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Icon:     lucide.Copy,
 										Variant:  ui.ButtonSecondary,
 										Size:     ui.SizeSmall,
-										OnPress: func() {
-											b, _ := json.MarshalIndent(buildReport(), "", "  ")
-											cx.SetClipboard(string(b))
-											app.NotifyInfo(locales.DiagnosticsCopied(cx))
-										},
+										OnPress:  func() { copyDiagnostics(cx, app) },
 									},
 									motion.Action{
 										TestID:   "btn-copy-daemon-diagnostics",

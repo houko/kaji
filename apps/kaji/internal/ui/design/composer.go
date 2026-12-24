@@ -102,7 +102,11 @@ func formats(cx *core.Scope, d *state.DesignDraft, compact bool) core.Node {
 			Children: content,
 		}
 	}
-	return core.View{TestID: "design-format", Style: core.Style{Direction: core.Row, CornerRadius: 10, Padding: core.All(3), Gap: 2},
+	row := core.Style{Direction: core.Row, CornerRadius: 10, Padding: core.All(3), Gap: 2}
+	if compact {
+		row.Wrap, row.MaxWidth = core.Wrap, core.Pct(100)
+	}
+	return core.View{TestID: "design-format", Style: row,
 		StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
 		Children:  []core.Node{option(design.Web, lucide.PanelTop, locales.DesignWeb), option(design.App, lucide.Smartphone, locales.DesignApp), option(design.Slides, lucide.Presentation, locales.DesignSlides)},
 	}

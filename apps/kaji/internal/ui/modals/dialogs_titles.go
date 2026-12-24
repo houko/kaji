@@ -12,15 +12,19 @@ import (
 // titleRegenerateDialog asks before Regenerate title replaces a title the user chose.
 func titleRegenerateDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pending := app.Titles.Pending
+	question := func() string {
+		if r := pending.Get(); r != nil {
+			return locales.TitleRegenerateConfirmTitle(cx, r.Title)
+		}
+		return ""
+	}
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return titleRegenerateSheet(cx, app, question)
+	}
 	return motion.AlertDialog{
-		TestID: "title-regenerate-dialog",
-		Open:   func() bool { return pending.Get() != nil },
-		TitleFunc: func() string {
-			if r := pending.Get(); r != nil {
-				return locales.TitleRegenerateConfirmTitle(cx, r.Title)
-			}
-			return ""
-		},
+		TestID:          "title-regenerate-dialog",
+		Open:            func() bool { return pending.Get() != nil },
+		TitleFunc:       question,
 		DescriptionFunc: func() string { return locales.TitleRegenerateConfirmDescription(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {

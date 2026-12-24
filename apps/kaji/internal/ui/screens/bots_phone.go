@@ -11,17 +11,16 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// A compact layout shows Bots as a phone does: one list of bots and groups, and an open bot or group as a page with its actions under ⋯, its tabs as a segmented control and the message field at its foot. A wide window keeps the desktop layout.
+// The phone's pages of a bot and of a group: who it is and the actions under ⋯ in the header, the tabs as a segmented control, and the message field at the foot. The Team tab lists them.
 
 // groupConfirm names the destructive group action waiting on its alert ("delete" or "clear") and the group it applies to.
 type groupConfirm struct{ action, groupID, name string }
 
-// botsConfirms are the delete and clear alerts of the bot or group on screen, which its own header or, on a phone, the page header's ⋯ asks for, and what else that ⋯ starts on an open bot's page.
+// botsConfirms are the delete and clear alerts of the bot or group on screen, which its header asks for, and what else a phone's ⋯ starts on an open bot's page.
 type botsConfirms struct {
 	deleteBot *core.Signal[string]
 	group     *core.Signal[groupConfirm]
@@ -33,19 +32,93 @@ func newBotsConfirms(cx *core.Scope) botsConfirms {
 	return botsConfirms{deleteBot: core.NewSignal(cx, ""), group: core.NewSignal(cx, groupConfirm{}), newChat: core.NewSignal(cx, false), worker: core.NewSignal(cx, false)}
 }
 
-// botsPhoneTitle is the page header's title on a compact layout: the open bot's or group's name, else Bots.
-func botsPhoneTitle(cx *core.Scope, app *state.AppState, compact *core.Memo[bool]) func() string {
-	return func() string {
-		if compact.Get() {
-			if g := app.Bots.SelectedGroup(); g != nil {
-				return g.Name
+// PhoneBot is the page of the selected bot, whose ID is id.
+func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
+	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
+		confirms := newBotsConfirms(cx)
+		// The page keeps its bot on its way out, when nothing is selected any more.
+		kept := protocol.Bot{ID: id}
+		bot := core.NewMemoFunc(cx, func() protocol.Bot {
+			if b := botNamed(app, id); b.Name != "" {
+				kept = b
 			}
-			if b := app.Bots.SelectedBot(); b != nil {
-				return b.Name
+			return kept
+		}, nil).Get
+		return core.View{TestID: "bot-workspace", Style: phone.Fill, Children: []core.Node{
+			phone.PushHeader{
+				Title:   func() string { return bot().Name },
+				Detail:  func() string { return botAbout(cx, app, bot()) },
+				Avatar:  phone.FaceAvatar{Size: phone.AvatarThread, Face: func() string { return phone.BotFace(app, bot()) }, Badge: func() phone.Badge { return botBadge(app, bot()) }},
+				TitleID: "bot-about", OnTitle: func() { app.Shell.OpenContact(id) },
+				Lined: true, Trailing: botPhoneMenu(cx, app, confirms), Back: phone.Back(cx, app),
+			},
+			core.Show{When: func() bool { return bot().Name != "" }, Then: func(cx *core.Scope) core.Node { return botPhonePage(cx, app, bot, confirms) }, Else: func(cx *core.Scope) core.Node {
+				return core.Show{When: func() bool { return !phone.Online(app) }, Then: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}
+			}},
+			botDeleteDialog(cx, app, confirms.deleteBot),
+		}}
+	})
+}
+
+// PhoneGroup is the page of the selected bot group, whose ID is id.
+func PhoneGroup(cx *core.Scope, app *state.AppState, id string) core.Node {
+	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
+		confirms, g := newBotsConfirms(cx), newBotGroupPage(cx, app)
+		var kept protocol.BotGroup
+		var with []protocol.Bot
+		group := core.NewMemoFunc(cx, func() protocol.BotGroup {
+			if sel := app.Bots.SelectedGroup(); sel != nil && sel.ID == id {
+				kept = *sel
 			}
-		}
-		return locales.BotsSectionTitle(cx)
+			return kept
+		}, nil).Get
+		members := g.members
+		g.members = core.NewMemoFunc(cx, func() []protocol.Bot {
+			if app.Bots.SelectedGroupID.Get() == id {
+				with = members.Get()
+			}
+			return with
+		}, nil)
+		return core.View{TestID: "bot-group-screen", Style: phone.Fill, Children: []core.Node{
+			phone.PushHeader{
+				Title: func() string { return group().Name },
+				Detail: func() string {
+					var names []string
+					for _, b := range g.members.Get() {
+						names = append(names, b.Name)
+					}
+					return strings.Join(names, " · ")
+				},
+				Avatar: groupFaces(cx, app, phone.AvatarThread, g.members.Get, nil),
+				Lined:  true, Trailing: botGroupPhoneMenu(cx, app, confirms), Back: phone.Back(cx, app),
+			},
+			core.Show{When: func() bool { return group().ID != "" }, Then: func(cx *core.Scope) core.Node { return botGroupPhonePage(cx, app, g) }, Else: func(cx *core.Scope) core.Node {
+				return core.Show{When: func() bool { return !phone.Online(app) }, Then: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}
+			}},
+			botGroupConfirmDialog(cx, app, confirms.group, g.replyTo),
+		}}
+	})
+}
+
+// botAbout is a bot's agent and model, and how it stands in the company when that is out of the ordinary.
+func botAbout(cx *core.Scope, app *state.AppState, b protocol.Bot) string {
+	agent := b.Provider
+	if p := app.ProviderByID(b.Provider); p != nil && p.Label != "" {
+		agent = p.Label
 	}
+	var parts []string
+	if b.Paused {
+		parts = append(parts, locales.BotsPausedBadge(cx))
+	}
+	if b.IsPrimary {
+		parts = append(parts, locales.BotsPrimaryBadge(cx))
+	}
+	for _, s := range []string{agent, b.Model} {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 func phoneMenu(cx *core.Scope, testID string, icon func() *core.SVG, label func() string, items func(closeThen func(func()) func()) []core.Node) core.Node {
@@ -191,100 +264,9 @@ func botAgentBusy(ag *protocol.AgentSnapshot) bool {
 	return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
 }
 
-// botAvatar is the bot's agent as every list draws it.
-func botAvatar(cx *core.Scope, app *state.AppState, bot func() protocol.Bot, size core.Points, badge func() phone.Badge) phone.Avatar {
-	return phone.Avatar{Name: func() string { return bot().Name }, Size: size, Badge: badge, Logo: func() *core.SVG {
-		b := bot()
-		return theme.ProviderIcon(cx, b.Provider, app.ProviderExtends(b.Provider))()
-	}}
-}
-
-// botsHubPhoneList is the bots and, under them, the groups.
-func botsHubPhoneList(cx *core.Scope, app *state.AppState) core.Node {
-	few := func() bool { return len(app.Bots.Bots.Get())+len(app.Bots.Groups.Get()) <= 6 }
-	list := phone.Column("bots-hub-list",
-		core.View{Style: core.Style{Padding: core.Edges{Top: 6}}, Children: []core.Node{core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
-			return phone.Lined(cx, phone.Row{
-				TestID: "bots-hub-row-" + item().Handle,
-				LabelFunc: func() string {
-					label := item().Name
-					if n := item().NeedsYouCount; n > 0 {
-						label += ", " + locales.BotsNeedsYou(cx) + " " + strconv.Itoa(n)
-					}
-					return label
-				},
-				Avatar: botAvatar(cx, app, item, 0, func() phone.Badge { return botBadge(app, item()) }),
-				Title:  func() string { return item().Name },
-				Place: func() string {
-					switch b := item(); {
-					case b.Paused:
-						return locales.BotsPausedBadge(cx)
-					case b.IsPrimary:
-						return locales.BotsPrimaryBadge(cx)
-					}
-					return ""
-				},
-				Detail: func() string {
-					if p := strings.TrimSpace(item().Purpose); p != "" {
-						return p
-					}
-					return "@" + item().Handle
-				},
-				Quiet:   func() bool { return botBadge(app, item()) == phone.NoBadge },
-				Roomy:   few,
-				OnPress: func() { app.Bots.SelectBot(item().ID) },
-			})
-		})}},
-		core.Show{When: func() bool { return len(app.Bots.Groups.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Children: []core.Node{
-				phone.SectionHeader(cx, func() string { return locales.BotsGroupsHeading(cx) }, nil),
-				core.View{Children: []core.Node{core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
-					active := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot { return app.Bots.GroupActiveAgents(item().ID) }, nil)
-					badge := func() phone.Badge {
-						for _, ag := range active.Get() {
-							if len(ag.PendingPermissions) > 0 {
-								return phone.Approve
-							}
-						}
-						if len(active.Get()) > 0 {
-							return phone.Working
-						}
-						return phone.NoBadge
-					}
-					return phone.Lined(cx, phone.Row{
-						TestID: "bots-hub-group-" + item().ID,
-						Avatar: phone.Avatar{Name: func() string { return item().Name }, Logo: lucide.Users, Badge: badge},
-						Title:  func() string { return item().Name },
-						Detail: func() string {
-							var names []string
-							for _, id := range item().MemberBotIDs {
-								for _, b := range app.Bots.Bots.Get() {
-									if b.ID == id {
-										names = append(names, b.Name)
-									}
-								}
-							}
-							return strings.Join(names, " · ")
-						},
-						Quiet:   func() bool { return badge() == phone.NoBadge },
-						Roomy:   few,
-						OnPress: func() { app.Bots.SelectGroup(item().ID) },
-					})
-				})}},
-			}}
-		}},
-	)
-	list.OnRefresh = app.Bots.Refresh
-	return list
-}
-
-func botsPhoneEmpty(cx *core.Scope, app *state.AppState) core.Node {
-	return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node {
-		return phone.Empty(cx, "bots-empty-state", lucide.Bot, func() string { return locales.BotsEmptyTitle(cx) }, func() string { return locales.BotsEmptyBody(cx) },
-			phone.Button{TestID: "bots-empty-new-btn", Kind: phone.Primary, Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { app.Bots.OpenNewBot("templates") }},
-			phone.Button{TestID: "bots-empty-import-btn", Text: func() string { return locales.BotsModalTabImport(cx) }, OnPress: func() { app.Bots.OpenNewBot("import") }},
-		)
-	}, Else: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}
+// botAvatar is the bot as every list draws it.
+func botAvatar(app *state.AppState, bot func() protocol.Bot, size core.Points, badge func() phone.Badge) phone.FaceAvatar {
+	return phone.FaceAvatar{Face: func() string { return phone.BotFace(app, bot()) }, Size: size, Badge: badge}
 }
 
 // counted is a tab's label with how many of its items wait for the owner.
@@ -300,15 +282,11 @@ func phoneTabs(tabs core.Node) core.Node {
 	return core.View{Style: core.Style{Padding: core.Edges{Top: 4, Right: phone.Inset, Bottom: 8, Left: phone.Inset}, Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), AlignSelf: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{tabs}}
 }
 
-func botPhoneTabs(cx *core.Scope, app *state.AppState) core.Node {
+func botPhoneTabs(cx *core.Scope, app *state.AppState, bot func() protocol.Bot) core.Node {
 	return phoneTabs(phone.Segments(cx, "bot-tab-", []state.BotTab{state.BotTabHome, state.BotTabItems, state.BotTabMemory, state.BotTabAccess}, func(t state.BotTab) string {
 		switch t {
 		case state.BotTabItems:
-			n := 0
-			if b := app.Bots.SelectedBot(); b != nil {
-				n = b.NeedsYouCount
-			}
-			return counted(locales.BotsTabItems(cx), n)
+			return counted(locales.BotsTabItems(cx), bot().NeedsYouCount)
 		case state.BotTabMemory:
 			return locales.BotsTabMemoryShort(cx)
 		case state.BotTabAccess:

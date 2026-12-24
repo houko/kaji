@@ -67,6 +67,9 @@ func hover(cx *core.Scope, style core.Style, own func() core.Style) func() core.
 type IconButton ui.IconButton
 
 func (b IconButton) Render(cx *core.Scope) core.Node {
+	if look := Look.Use(cx); look != nil && look.IconButton != nil {
+		return look.IconButton(cx, b)
+	}
 	return withFeedback(ui.IconButton(b).Render(cx))
 }
 
@@ -77,6 +80,9 @@ const plainRowIcon core.Points = 22
 type FormRow ui.FormRow
 
 func (r FormRow) Render(cx *core.Scope) core.Node {
+	if look := Look.Use(cx); look != nil && look.Row != nil {
+		return look.Row(cx, r)
+	}
 	if plain(cx) {
 		r.TitleStyle = core.Style{FontSize: 16, LineHeight: 21}.Merge(r.TitleStyle)
 		r.DetailStyle = core.Style{FontSize: 13, LineHeight: 18}.Merge(r.DetailStyle)
@@ -178,6 +184,9 @@ func withFeedback(node core.Node) core.Node {
 type Input ui.Input
 
 func (in Input) Render(cx *core.Scope) core.Node {
+	if look := Look.Use(cx); look != nil && look.Input != nil {
+		return look.Input(cx, in)
+	}
 	if plain(cx) {
 		in.Style.Transition = Feedback
 		return ui.Input(in)
@@ -191,6 +200,9 @@ func (in Input) Render(cx *core.Scope) core.Node {
 type Action ui.Button
 
 func (b Action) face(cx *core.Scope) ui.Button {
+	if look := Look.Use(cx); look != nil && look.Action != nil {
+		return look.Action(cx, b)
+	}
 	if plain(cx) {
 		b.Style.Transition = Feedback
 		return ui.Button(b)
@@ -222,6 +234,9 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 type Switch ui.Switch
 
 func (s Switch) Render(cx *core.Scope) core.Node {
+	if look := Look.Use(cx); look != nil && look.Switch != nil {
+		return look.Switch(cx, s)
+	}
 	if plain(cx) {
 		return ui.Switch(s)
 	}
@@ -265,6 +280,9 @@ func (t Tabs[T]) Render(cx *core.Scope) core.Node {
 type Select[T comparable] ui.Select[T]
 
 func (s Select[T]) Render(cx *core.Scope) core.Node {
+	if look := Look.Use(cx); look != nil && look.Choice != nil {
+		return look.Choice(cx, s.choice())
+	}
 	if plain(cx) {
 		// A wide window's fixed width must not push the field out of a narrow row.
 		s.Style = core.Style{MaxWidth: core.Pct(100)}.Merge(s.Style)

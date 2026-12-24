@@ -284,15 +284,18 @@ const settingHighlightTime = time.Second
 
 // OpenSetting shows Settings at id: a section of SettingsSections, including the ids earlier versions had, or a setting of SettingsIndex, which it scrolls into view in its section and highlights for a moment. An empty id opens Settings at the section it showed last.
 func (s *AppState) OpenSetting(id string) {
-	if id != "" {
-		section, setting := ResolveSetting(id)
-		s.SettingsSection.Set(section)
-		s.highlightSetting(setting)
-		if s.Shell != nil {
-			s.Shell.MoreDetailOpen.Set(true)
+	// The compact layout opens the page once, not each place on the way to it.
+	s.Scope.Batch(func() {
+		if id != "" {
+			section, setting := ResolveSetting(id)
+			s.SettingsSection.Set(section)
+			s.highlightSetting(setting)
+			if s.Shell != nil {
+				s.Shell.MoreDetailOpen.Set(true)
+			}
 		}
-	}
-	s.ActiveNav.Set(NavSettings)
+		s.ActiveNav.Set(NavSettings)
+	})
 }
 
 // Keep the target pending while the host loads its rows. Selecting the same visible row restarts the timer.

@@ -406,6 +406,9 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{
 					When: func() bool { return len(app.Skills.Get()) > 0 },
 					Then: func(cx *core.Scope) core.Node {
+						if motion.Look.Use(cx) != nil {
+							return settingsSkillsRow(cx, app, skillsIn)
+						}
 						return motion.FormRow{
 							TitleFunc: func() string { return locales.SkillsTitle(cx) },
 							Below: core.View{
@@ -845,6 +848,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{
 				core.Each(app.Tunnels.Get, func(t protocol.TunnelStatus) string { return t.Provider },
 					func(cx *core.Scope, item func() protocol.TunnelStatus, _ func() int) core.Node {
+						plain := motion.Look.Use(cx) != nil
 						row := motion.FormRow{
 							TitleFunc: func() string { return item().Provider },
 							DetailFunc: func() string {
@@ -857,6 +861,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 								}
 								if !t.Installed {
 									return locales.SettingsProviderUnavailable(cx)
+								}
+								if plain {
+									return ""
 								}
 								return locales.TunnelsSubtitle(cx)
 							},
@@ -1031,21 +1038,21 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				// Directory Sync controls
-				settingItem(cx, app, "hub.directory-sync", motion.FormRow{
+				settingsAtComputer(cx, settingItem(cx, app, "hub.directory-sync", motion.FormRow{
 					TitleFunc: func() string { return locales.DirSyncSource(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
 					},
-				}),
-				motion.FormRow{
+				})),
+				settingsAtComputer(cx, motion.FormRow{
 					TitleFunc: func() string { return locales.DirSyncTarget(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", LabelFunc: func() string { return locales.DirSyncTarget(cx) }}},
 					},
-				},
-				core.View{
+				}),
+				settingsAtComputer(cx, core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
 						motion.Action{
@@ -1075,7 +1082,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-				},
+				}),
 			},
 		},
 

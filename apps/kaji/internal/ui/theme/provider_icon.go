@@ -46,6 +46,41 @@ var providerMarks = map[string]struct {
 	"traecli":        {"trae", ailogo.Color},
 }
 
+// ProviderNeutral is the fill of a provider whose brand is black and white, and of Codex, whose mark stands on it in the design.
+const ProviderNeutral = core.Color(0x4A4F57FF)
+
+// providerFills are the brand colors of the marks, from their colored variants in AI Logo. The lightest of them (Snowflake, LangChain, Junie, Qoder, Trae) are darkened until a white mark reads on them.
+var providerFills = map[string]core.Color{
+	"claude":         core.RGB(0xC96A4A),
+	"kimi":           core.RGB(0x1783FF),
+	"gemini":         core.RGB(0x207CFE),
+	"amp-acp":        core.RGB(0xF34E3F),
+	"codebuddy-code": core.RGB(0x6C4DFF),
+	"cortex-code":    core.RGB(0x2296D1),
+	"deepagents":     core.RGB(0x5D92BA),
+	"devin":          core.RGB(0x3969CA),
+	"glm-acp-agent":  core.RGB(0x3859FF),
+	"junie":          core.RGB(0x33A13C),
+	"kiro":           core.RGB(0x9046FF),
+	"minimax-code":   core.RGB(0xE2167E),
+	"mistral-vibe":   core.RGB(0xFA500F),
+	"nova":           core.RGB(0x6842FF),
+	"poolside":       core.RGB(0x4137FF),
+	"qoder":          core.RGB(0x1FA244),
+	"qwen-code":      core.RGB(0x6336E7),
+	"traecli":        core.RGB(0x21A15E),
+}
+
+// ProviderFill is the color of a tile that stands for a provider and carries its ProviderMonoSVG in white: the brand's own, or that of the provider it extends.
+func ProviderFill(provider, extends string) core.Color {
+	for _, id := range []string{provider, extends} {
+		if c, ok := providerFills[strings.ToLower(strings.TrimSpace(id))]; ok {
+			return c
+		}
+	}
+	return ProviderNeutral
+}
+
 // demoProvider is the built-in demo agent, drawn with Kaji's own mark.
 const demoProvider = "demo"
 
@@ -60,6 +95,23 @@ func ProviderIconSVG(provider, extends string, dark bool) *core.SVG {
 		}
 	}
 	return lucide.Bot()
+}
+
+// ProviderMonoSVG is a provider's mark in one color, for a tile whose fill already tells agents apart, or its ProviderIconSVG where it has no such mark.
+func ProviderMonoSVG(provider, extends string) *core.SVG {
+	for _, id := range []string{provider, extends} {
+		id = strings.ToLower(strings.TrimSpace(id))
+		if m, ok := providerMarks[id]; ok && id != "claude" {
+			id = m.id
+		}
+		if id == "" {
+			continue
+		}
+		if svg, err := ailogo.Parse(id, ailogo.Mono); err == nil {
+			return svg
+		}
+	}
+	return ProviderIconSVG(provider, extends, true)
 }
 
 // ProviderIcon is ProviderIconSVG as the accessor that icon props such as ui.Option.Icon and ui.MenuItem.Icon take, following cx's light or dark appearance.

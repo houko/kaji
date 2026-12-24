@@ -817,27 +817,32 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// subagentAt is the provider subagent ref names (tracked), false when its parent does not list it.
+func subagentAt(app *state.AppState, ref state.SubagentRef) (protocol.ProviderSubagent, bool) {
+	if ref.SubagentID == "" {
+		return protocol.ProviderSubagent{}, false
+	}
+	for _, a := range app.Agents.Get() {
+		if a.ID != ref.ParentAgentID {
+			continue
+		}
+		for _, s := range a.ProviderSubagents {
+			if s.ID == ref.SubagentID {
+				return s, true
+			}
+		}
+	}
+	return protocol.ProviderSubagent{}, false
+}
+
 // subagentTranscriptDialog shows a provider subagent's own timeline, live while it runs.
 func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	viewer := app.SubagentViewer()
-	descriptor := func() (protocol.ProviderSubagent, bool) {
-		ref := viewer.Get()
-		if ref.SubagentID == "" {
-			return protocol.ProviderSubagent{}, false
-		}
-		for _, a := range app.Agents.Get() {
-			if a.ID != ref.ParentAgentID {
-				continue
-			}
-			for _, s := range a.ProviderSubagents {
-				if s.ID == ref.SubagentID {
-					return s, true
-				}
-			}
-		}
-		return protocol.ProviderSubagent{}, false
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return subagentTranscriptSheet(cx, app)
 	}
+	descriptor := func() (protocol.ProviderSubagent, bool) { return subagentAt(app, viewer.Get()) }
 	rows := func() []protocol.TimelineRow {
 		ref := viewer.Get()
 		if ref.SubagentID == "" {

@@ -36,26 +36,10 @@ func plainSection(cx *core.Scope, s FormSection) core.Node {
 
 // plainDivided is a section's child with a hairline under each row it renders, which the section's last row hides. ui.FormSection's own hairlines stop short of the page's edge and double where a Reveal shows nothing.
 func plainDivided(colors ui.Colors, node core.Node) core.Node {
-	switch n := node.(type) {
-	case nil:
-		return nil
-	case core.Group:
-		out := make(core.Group, len(n))
-		for i, child := range n {
-			out[i] = plainDivided(colors, child)
-		}
-		return out
-	case Reveal:
-		show, _ := core.WrapRegion(core.Show(n), func(_ *core.Scope, built core.Node) core.Node { return plainDivided(colors, built) })
-		if region, ok := show.(core.Show); ok {
-			return Reveal(region)
-		}
-	}
-	if region, ok := core.WrapRegion(node, func(_ *core.Scope, built core.Node) core.Node { return plainDivided(colors, built) }); ok {
-		return region
-	}
-	node, inset := plainRow(node)
-	return core.Group{node, core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset, Right: plainRowPad - plainPagePad}}, StyleFunc: theme.Filled(colors.Line)}}
+	return Divided(node, func(row core.Node) core.Node {
+		row, inset := plainRow(row)
+		return core.Group{row, core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset, Right: plainRowPad - plainPagePad}}, StyleFunc: theme.Filled(colors.Line)}}
+	})
 }
 
 // plainRow is a section's row with its sides on the text edge, whatever padding a row that is not a FormRow gives itself, and where the hairline under it starts. A settings item wraps its row in a View of its own.

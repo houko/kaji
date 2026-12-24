@@ -28,13 +28,16 @@ type StudioState struct {
 	staffRead uint64
 }
 
-func NewStudio(cx *core.Scope, app *AppState) *StudioState {
+func NewStudio(cx *core.Scope, app *AppState) *StudioState { return newStudio(cx, app, false) }
+
+// newStudio is NewStudio, whose Items stay while the host is away when keep is set.
+func newStudio(cx *core.Scope, app *AppState, keep bool) *StudioState {
 	s := &StudioState{app: app, cx: cx, lifetime: cx.Context(), Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee]), StaffRead: core.NewSignal(cx, false), Profile: app.StudioCompany.Profile}
 	cx.Effect(func() {
 		_ = app.ConnGen.Get()
 		if app.ConnStatus.Get() == "connected" {
 			cx.Untrack(s.Refresh)
-		} else {
+		} else if !keep {
 			s.Ready.Set(false)
 		}
 	})
@@ -64,10 +67,14 @@ func (b *BotsState) noteStudio(item protocol.BotItem) {
 	list := slices.DeleteFunc(slices.Clone(current), func(v protocol.BotItem) bool { return v.ID == item.ID })
 	b.StudioItems.Set(append([]protocol.BotItem{item}, list...))
 }
-func (s *StudioState) Refresh() {
+func (s *StudioState) Refresh() { s.RefreshThen(func() {}) }
+
+// RefreshThen is Refresh, and runs done once the missions have been read or could not be.
+func (s *StudioState) RefreshThen(done func()) {
 	b := s.app.Bots
 	cl := s.app.Client()
 	if cl == nil {
+		done()
 		return
 	}
 	b.Refresh()
@@ -78,6 +85,7 @@ func (s *StudioState) Refresh() {
 		defer cancel()
 		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 		s.cx.Post(func() {
+			defer done()
 			if cl != s.app.Client() {
 				return
 			}

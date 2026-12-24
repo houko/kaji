@@ -45,6 +45,23 @@ func orderedDiffFiles(app *state.AppState, files []protocol.CheckoutDiffFile) []
 	return orderDiffFiles(files, order)
 }
 
+// visibleDiffFiles are the diff's files in the stack's order, loaded generated diffs swapped in and test files left out while Hide tests is on.
+func visibleDiffFiles(cx *core.Scope, app *state.AppState, loads *generatedLoads) *core.Memo[[]protocol.CheckoutDiffFile] {
+	return core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
+		files := loads.substitute(app, app.DiffFiles.Get())
+		if app.DiffReview.HideTests.Get() {
+			kept := make([]protocol.CheckoutDiffFile, 0, len(files))
+			for _, f := range files {
+				if !state.IsTestPath(f.Path) {
+					kept = append(kept, f)
+				}
+			}
+			files = kept
+		}
+		return orderedDiffFiles(app, files)
+	}, nil)
+}
+
 // diffOrderSelect switches the stack between the file tree's order and the importance order (Amp's smart diff file ordering).
 func diffOrderSelect(cx *core.Scope, app *state.AppState) core.Node {
 	return motion.Select[string]{

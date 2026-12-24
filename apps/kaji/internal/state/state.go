@@ -149,7 +149,7 @@ type AppState struct {
 	Toasts              *ui.Toaster
 	opts                BootOptions
 	Tailnet             *tailnet.Node
-	lastTailnetHost     *core.Persisted[string]
+	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
 	Lifecycle *DaemonLifecycle
@@ -210,14 +210,18 @@ type AppState struct {
 	// Host & Connection
 	Hosts        *core.Signal[[]HostEntry]
 	ActiveHostID *core.Signal[string]
-	ConnStatus   *core.Signal[string] // "connected" | "connecting" | "disconnected" | "error"
-	ConnGen      *core.Signal[uint64] // monotonic counter incremented on every successful connect
+	ConnStatus   *core.Signal[string]    // "connected" | "connecting" | "disconnected" | "error"
+	LostAt       *core.Signal[time.Time] // when the connection dropped, zero while it holds (watchLost)
+	ConnGen      *core.Signal[uint64]    // monotonic counter incremented on every successful connect
 	ConnError    *core.Signal[string]
-	ConnHelp     *core.Signal[string] // what the user has to do before the host can answer, or "" while waiting or reconnecting is enough
-	ServerInfo   *core.Signal[protocol.ServerInfoPayload]
-	DaemonConfig *core.Signal[protocol.DaemonConfig]
-	PairingOffer *core.Signal[*protocol.PairingOffer]
-	PairingLink  *core.Signal[string]
+	// RefusedHostID is the computer that answered the last dial and did not take the credential, which pairing it again replaces.
+	RefusedHostID *core.Signal[string]
+	dialed        *core.Signal[HostEntry] // DialedHost
+	ConnHelp      *core.Signal[string]    // what the user has to do before the host can answer, or "" while waiting or reconnecting is enough
+	ServerInfo    *core.Signal[protocol.ServerInfoPayload]
+	DaemonConfig  *core.Signal[protocol.DaemonConfig]
+	PairingOffer  *core.Signal[*protocol.PairingOffer]
+	PairingLink   *core.Signal[string]
 
 	// Core Domain Data (synced from active daemon)
 	Projects *core.Signal[[]protocol.Project]
@@ -365,6 +369,10 @@ type AppState struct {
 	LightboxAttachment        *core.Signal[*protocol.AgentAttachment]
 	ModelBrowserOpen          *core.Signal[bool]
 	ImportSessionOpen         *core.Signal[bool]
+	// ImportSessionInto is the workspace the list of sessions was opened for from a page that stays, "" for the selected one. Choosing a session leads there, and closing the list clears it.
+	ImportSessionInto *core.Signal[string]
+	// ChatSearching is on while the host has not answered the current query.
+	ChatSearching *core.Signal[bool]
 	// UsageOpen shows the Usage dialog over the current destination.
 	UsageOpen           *core.Signal[bool]
 	VoiceOverlayOpen    *core.Signal[bool]
@@ -458,6 +466,8 @@ type AppState struct {
 
 	// Home: the dispatch bar and the triage list of the workspaces that need the user
 	Home *HomeState
+	// Control is the phone's Control list and its decisions.
+	Control *ControlState
 
 	// Regenerate title on agents and workspaces
 	Titles *TitlesState
@@ -472,16 +482,17 @@ type AppState struct {
 	attachingTerms       map[string]bool
 	pendingReattachHost  string
 	pendingReattachTerms map[string]struct{}
-	resolvedPerms  map[string]struct{}
-	issuedTokens   map[string]string // host ID -> device credential issued by a redeemed pairing invitation
-	speechSession  *core.SpeechSession
-	audioOut       *audio.Output
-	micStream      *microphone.Stream
-	micSamples     []int16
-	client         *client.Client
-	clientHostID   string
-	localDaemon    *localdaemon.Handle
-	reconnectSeq   uint64
+	resolvedPerms        map[string]struct{}
+	issuedTokens         map[string]string // host ID -> device credential issued by a redeemed pairing invitation
+	repairing            *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
+	speechSession        *core.SpeechSession
+	audioOut             *audio.Output
+	micStream            *microphone.Stream
+	micSamples           []int16
+	client               *client.Client
+	clientHostID         string
+	localDaemon          *localdaemon.Handle
+	reconnectSeq         uint64
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -527,7 +538,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		opts:                 opts,
 		DockIcon:             core.NewPersisted(cx, "kaji.dock-icon", "ice", core.PersistOptions{}),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
-		LanguagePref:         core.NewPersisted(cx, "kaji.language", "zh-Hans", core.PersistOptions{}),
+		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
@@ -556,9 +567,12 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Hosts:                core.NewSignalFunc(cx, []HostEntry{{ID: "local", Name: "Local", URL: opts.DaemonURL, Color: "indigo", IsLocal: true}}, nil),
 		ActiveHostID:         core.NewSignal(cx, "local"),
 		ConnStatus:           core.NewSignal(cx, "connecting"),
+		LostAt:               core.NewSignalFunc(cx, time.Time{}, time.Time.Equal),
 		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),
 		ConnHelp:             core.NewSignal(cx, ""),
+		RefusedHostID:        core.NewSignal(cx, ""),
+		dialed:               core.NewSignal(cx, HostEntry{}),
 		ServerInfo:           core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		DaemonConfig:         core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
 		PairingOffer:         core.NewSignal[*protocol.PairingOffer](cx, nil),
@@ -631,6 +645,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
 		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
+		ChatSearching:        core.NewSignal(cx, false),
 		PaneFindOpen:         core.NewSignal(cx, false),
 		PaneFindQuery:        core.NewSignal(cx, ""),
 		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
@@ -642,6 +657,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		LightboxAttachment:   core.NewSignal[*protocol.AgentAttachment](cx, nil),
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),
+		ImportSessionInto:    core.NewSignal(cx, ""),
 		UsageOpen:            core.NewSignal(cx, false),
 		AutomationsTab:       core.NewSignal(cx, AutomationsSchedules),
 		ProjectsTab:          core.NewSignal(cx, ProjectsTabList),
@@ -746,7 +762,13 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	} else {
 		s.Tailnet = tailnet.New(dir, "kaji-controller", nil)
 	}
-	s.lastTailnetHost = core.NewPersisted(cx, "kaji.lastTailnetHost", "", core.PersistOptions{})
+	s.lastHost = core.NewPersisted(cx, "kaji.lastHost", "", core.PersistOptions{})
+	if s.lastHost.GetUntracked() == "" {
+		// Before, only a Tailscale host was remembered, under its own key.
+		if id := core.NewPersisted(cx, "kaji.lastTailnetHost", "", core.PersistOptions{}).GetUntracked(); id != "" {
+			_ = s.lastHost.Set(id)
+		}
+	}
 	if opts.Tailnet == nil {
 		go func() {
 			if err := s.Tailnet.Resume(); err != nil && dir != "" {
@@ -755,8 +777,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		}()
 	}
 	s.initAttention(cx)
+	s.watchLost(cx)
 
 	s.Shell = newShellUIState(cx, s)
+	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
@@ -771,9 +795,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		s.shutdown()
 	})
 
-	// A native phone or tablet controls a computer. With no configured
-	// endpoint, let the user select a paired host instead of dialing the
-	// device's own loopback address or starting a local daemon.
+	// A native phone or tablet controls a computer. With no configured endpoint it goes back to the paired computer it used last, and lets the user pick one when there is none, instead of dialing the device's own loopback address or starting a local daemon.
 	if cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet {
 		endpoint := opts.DaemonURL
 		if endpoint == "" {
@@ -785,7 +807,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			s.ActiveHostID.Set("")
 			s.ConnStatus.Set("disconnected")
 			for _, h := range hosts[1:] {
-				if h.Transport == protocol.SessionTransportTailscale && h.ID == s.lastTailnetHost.GetUntracked() && h.Token != "" {
+				if h.ID == s.lastHost.GetUntracked() && h.canReconnect() {
+					// Set here, not when the dial starts, so the list of computers does not flash first.
+					s.ActiveHostID.Set(h.ID)
+					s.ConnStatus.Set("connecting")
 					go s.ConnectHost(h)
 					break
 				}
@@ -942,6 +967,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	}
 	s.reconnectSeq++
 	seq := s.reconnectSeq
+	if s.repairing != nil && *s.repairing != host {
+		s.repairing = nil
+	}
 	old := s.client
 	s.client = nil
 	sameHost := s.clientHostID == host.ID || s.pendingReattachHost == host.ID
@@ -970,6 +998,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 		if s.ActiveHostID.GetUntracked() != host.ID {
 			s.ConnHelp.Set("")
+			s.RefusedHostID.Set("")
 			s.Home.directoryReady = false
 			s.Bots.StudioItems.Set(nil)
 			s.StudioCompany.reset()
@@ -979,6 +1008,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.PairingOffer.Set(nil)
 		s.PairingLink.Set("")
 		s.ActiveHostID.Set(host.ID)
+		s.dialed.Set(host)
 		s.ConnStatus.Set("connecting")
 		s.ConnError.Set("")
 	})
@@ -1000,6 +1030,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && !s.localNetworkAllowed() {
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
+			s.RefusedHostID.Set("")
 			s.ConnHelp.Set(locales.ConnLocalNetworkDenied(s.Scope, lan))
 			s.ConnError.Set(s.ConnHelp.GetUntracked())
 		})
@@ -1034,7 +1065,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			}
 		},
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
-			s.adoptIssuedCredential(host.ID, info.IssuedCredential)
+			s.adoptIssuedCredential(host, info.IssuedCredential)
 			s.Scope.Post(func() { s.ServerInfo.Set(info) })
 		},
 		OnProjectUpdate: func(p protocol.Project) {
@@ -1168,14 +1199,26 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.upgradeHost(host, cl, err)
 	if err != nil {
 		help := s.protocolHelp(host, err)
+		refusedID := ""
+		if !host.IsLocal && host.Transport != HostTransportSSH && help == "" && helloRefused(err) {
+			refusedID = host.ID
+		}
+		// The computer keeps the pairing it had when it does not take the new code.
+		restore := refusedID != "" && s.abandonPairing(host, seq)
 		err = s.sshFailure(host, err)
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
 			s.ConnHelp.Set(help)
 			s.ConnError.Set(err.Error())
+			s.RefusedHostID.Set(refusedID)
 			s.offerSSHSetup(host)
+			if saved, ok := s.savedHost(host.ID); restore && ok {
+				go s.ConnectHost(saved)
+			}
 		})
-		s.scheduleReconnect(host, seq, attempt+1)
+		if !restore {
+			s.scheduleReconnect(host, seq, attempt+1)
+		}
 		return
 	}
 	s.subscribeSessionEvents(cl)
@@ -1195,17 +1238,15 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		if s.Client() != cl {
 			return
 		}
-		if s.lastTailnetHost != nil && !host.IsLocal {
-			if host.Transport == protocol.SessionTransportTailscale {
-				_ = s.lastTailnetHost.Set(host.ID)
-			} else if s.lastTailnetHost.GetUntracked() != "" {
-				_ = s.lastTailnetHost.Set("")
-			}
+		// A computer that is only linked to another one is not saved, so the next start could not dial it.
+		if _, saved := s.savedHost(host.ID); saved && s.lastHost != nil && !host.IsLocal && s.lastHost.GetUntracked() != host.ID {
+			_ = s.lastHost.Set(host.ID)
 		}
 		s.Chat.connectPreferences(cl)
 		s.ConnStatus.Set("connected")
 		s.ConnError.Set("")
 		s.ConnHelp.Set("")
+		s.RefusedHostID.Set("")
 		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
 		s.resubscribeOpenFiles()
 	})
@@ -1251,12 +1292,18 @@ func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
 
 // RefreshAll fetches directory, agents, providers, commands, schedules, plugins, and config from the connected daemon. It may be called from any goroutine: connection and action goroutines call it, so the signal reads it starts from run on the graph goroutine through Scope.Post.
 func (s *AppState) RefreshAll() {
-	s.Scope.Post(s.refreshAll)
+	s.RefreshAllThen(func() {})
 }
 
-func (s *AppState) refreshAll() {
+// RefreshAllThen is RefreshAll, and runs done on the graph goroutine once the daemon has answered or given up, at once while none is connected.
+func (s *AppState) RefreshAllThen(done func()) {
+	s.Scope.Post(func() { s.refreshAll(done) })
+}
+
+func (s *AppState) refreshAll(done func()) {
 	cl := s.Client()
 	if cl == nil {
+		done()
 		return
 	}
 	cmdProvider := s.ComposerProvider.GetUntracked()
@@ -1281,6 +1328,7 @@ func (s *AppState) refreshAll() {
 		cfg, cfgErr := cl.GetDaemonConfig(ctx)
 
 		s.Scope.Post(func() {
+			defer done()
 			if s.Client() != cl {
 				return
 			}
@@ -1450,6 +1498,11 @@ func (s *AppState) ActiveHostName() string {
 // SelectWorkspace switches active workspace and loads its agents, files, git status/diff, commits, scripts, and terminals.
 func (s *AppState) SelectWorkspace(wsID string) {
 	prevWS := s.SelectedWorkspaceID.GetUntracked()
+	if s.Shell != nil && s.CompactLayout.GetUntracked() {
+		// A phone opens the conversation, whatever lay over it or was open beside it.
+		s.Shell.leaveOverlays()
+		s.ActivePane.Set(PaneChat)
+	}
 	s.SelectedWorkspaceID.Set(wsID)
 	s.TrackWorkspaceTab(wsID)
 	s.ActiveNav.Set(NavWorkspace)
@@ -1989,15 +2042,19 @@ func (s *AppState) resolveLocalPermission(agentID, permID string, dec protocol.P
 		s.resolvedPerms[permID] = struct{}{}
 		s.mu.Unlock()
 	}
+	host := s.ActiveHostID.GetUntracked()
+	restore := func() {}
 	// Optimistically clear the resolved permission so UI responds immediately.
 	s.Agents.Update(func(list []protocol.AgentSnapshot) []protocol.AgentSnapshot {
 		out := append([]protocol.AgentSnapshot(nil), list...)
 		for i := range out {
 			if out[i].ID == agentID && len(out[i].PendingPermissions) > 0 {
 				rem := make([]protocol.AgentPermissionRequest, 0, len(out[i].PendingPermissions))
-				for _, p := range out[i].PendingPermissions {
+				for at, p := range out[i].PendingPermissions {
 					if p.ID != permID {
 						rem = append(rem, p)
+					} else {
+						restore = func() { s.restorePermission(agentID, at, p) }
 					}
 				}
 				out[i].PendingPermissions = rem
@@ -2011,9 +2068,35 @@ func (s *AppState) resolveLocalPermission(agentID, permID string, dec protocol.P
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := cl.ResolvePermission(ctx, req); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				s.mu.Lock()
+				delete(s.resolvedPerms, permID)
+				s.mu.Unlock()
+				if s.ActiveHostID.GetUntracked() == host {
+					restore()
+					// The host may have taken the answer all the same, or have dropped the request.
+					s.RefreshAll()
+				}
+			})
 		}
 	}()
+}
+
+// restorePermission puts p back at place at of agent agentID's requests after an answer that did not reach the host. The Sequence goes back too, or RefreshAll would keep the local snapshot over the host's.
+func (s *AppState) restorePermission(agentID string, at int, p protocol.AgentPermissionRequest) {
+	s.Agents.Update(func(list []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+		out := slices.Clone(list)
+		for i := range out {
+			a := &out[i]
+			if a.ID != agentID || slices.ContainsFunc(a.PendingPermissions, func(q protocol.AgentPermissionRequest) bool { return q.ID == p.ID }) {
+				continue
+			}
+			a.PendingPermissions = slices.Insert(slices.Clone(a.PendingPermissions), min(at, len(a.PendingPermissions)), p)
+			a.Sequence--
+		}
+		return out
+	})
 }
 
 // RewindLastPrompt opens the rewind dialog on the selected agent's latest prompt, as /rewind and the command center's Rewind do, and reports whether it has one.

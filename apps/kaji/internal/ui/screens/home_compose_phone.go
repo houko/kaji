@@ -9,206 +9,18 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
-
-// composeMinHeight is the least room a task's text gets.
-const composeMinHeight core.Points = 104
-
-// PhoneComposer is the sheet that starts a workspace from any page but the control room and the bots. The tab bar's compose key opens it, and so does whatever asks for Home's dispatch bar (HomeState.FocusDispatch).
-func PhoneComposer(cx *core.Scope, app *state.AppState) core.Node {
-	sh, h := app.Shell, app.Home
-	ours := func() bool {
-		tab := sh.MobileTab()
-		return tab != state.MobileTabControl && tab != state.MobileTabBots
-	}
-	close := func() { sh.ComposeOpen.Set(false) }
-	cx.Effect(func() {
-		if h.FocusDispatch.Get() && ours() {
-			cx.Untrack(func() { sh.ComposeOpen.Set(true) })
-		}
-	})
-	cx.Effect(func() {
-		// Before the first project there is nothing to start in, and Home.Show leads to adding one.
-		if sh.ComposeOpen.Get() && ours() && len(app.Projects.Get()) == 0 && len(app.Workspaces.Get()) == 0 {
-			cx.Untrack(func() { close(); h.Show(true) })
-		}
-	})
-	cx.Effect(func() {
-		if sh.MobileWorkspaceShown() {
-			cx.Untrack(close)
-		}
-	})
-	cx.Cleanup(close)
-	projects, branches := core.NewSignal(cx, false), core.NewSignal(cx, false)
-	return core.Group{
-		phone.WriteSheet{TestID: "home-dispatch-bar", Open: func() bool { return sh.ComposeOpen.Get() && ours() }, OnClose: close, Label: func() string { return locales.NewWorkspace(cx) }, Children: []core.Node{
-			core.Func(func(cx *core.Scope) core.Node { return phoneCompose(cx, app, projects, branches, close) }),
-		}},
-		phoneProjectPicker(cx, app, projects),
-		phoneBranchPicker(cx, app, branches),
-	}
-}
-
-func phoneCompose(cx *core.Scope, app *state.AppState, projects, branches *core.Signal[bool], close func()) core.Node {
-	h := app.Home
-	colors := phone.ColorsOf(cx)
-	ref := &core.Ref{}
-	cx.Effect(func() {
-		if h.FocusDispatch.Get() {
-			cx.Untrack(func() { h.FocusDispatch.Set(false); cx.Post(ref.Focus) })
-		}
-	})
-	ready := func() bool {
-		return phone.Online(app) && h.Project() != nil && !h.Uploading() && strings.TrimSpace(h.Draft()) != ""
-	}
-	send := func() {
-		if !core.Untracked(cx, ready) {
-			return
-		}
-		// The task's workspace opens over Home, and back from it returns to the page the sheet was over.
-		if !core.Untracked(cx, app.HomeShown) {
-			app.ActiveNav.Set(state.NavHome)
-		}
-		if h.Dispatch(false) {
-			cx.PlayHaptic(core.HapticLight)
-			close()
-		}
-	}
-	project := func() string {
-		if p := h.Project(); p != nil {
-			return nonEmptyStr(p.Name, filepath.Base(p.Path))
-		}
-		return locales.HomeProject(cx)
-	}
-	line := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 16, Padding: core.Edges{Left: phone.Inset, Right: phone.Inset}, FlexShrink: core.NoShrink}
-	chip := core.Style{MaxWidth: core.Pt(140)}
-	return core.View{TestID: "home-dispatch", Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}, OnFileDrop: h.DropFiles, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, Padding: core.Edges{Left: phone.Inset, Right: 4}, FlexShrink: core.NoShrink}, Children: []core.Node{
-			// Where the three do not fit side by side, the branch goes under them.
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, ColumnGap: 16, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-				phone.Picker(cx, "home-dispatch-host", lucide.Monitor, func() string { return phone.HostName(app) }, chip, func() { app.Shell.HostsOpen.Set(true) }),
-				phone.Picker(cx, "home-project", lucide.Folder, project, chip, func() { projects.Set(true) }),
-				core.Show{When: func() bool {
-					p := h.Project()
-					return p != nil && p.IsGitRepo && (h.Worktree.Get() || h.Count.Get() > 1)
-				}, Then: func(cx *core.Scope) core.Node {
-					return phone.Picker(cx, "home-branch", lucide.GitBranch, func() string { return nonEmptyStr(h.BaseBranch(), locales.HomeBranchDefault(cx)) }, chip, func() { branches.Set(true) })
-				}},
-			}},
-			core.Show{When: func() bool { return h.Project() != nil }, Then: func(cx *core.Scope) core.Node { return phoneProjectTools(cx, app, close) }},
-		}},
-		phoneTaskField(cx, app, ref, send),
-		phoneAttachments(cx, h),
-		core.Show{When: h.HasUnassigned, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{AlignItems: core.AlignStart, Padding: core.Edges{Left: 8}}, Children: []core.Node{phone.TextAction(cx, "home-carry", func() string { return locales.ComposerRestorePrompt(cx) }, h.CarryUnassigned)}}
-		}},
-		phoneDispatchRecords(cx, h),
-		phone.Hairline(cx, 0),
-		core.View{Style: line, Children: []core.Node{
-			homeConfigPicker(cx, app, func(icon func() *core.SVG, agent, model func() string) core.Node {
-				return core.View{LabelFunc: func() string { return agent() + " · " + model() }, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{phone.PickerFace(cx, icon, agent, core.Style{})}}
-			}),
-			homeCountPicker(cx, app, phone.PickerFace(cx, lucide.Copy, func() string { return locales.PhoneCopies(cx, h.Count.Get()) }, core.Style{})),
-		}},
-		core.View{Style: line, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
-				theme.Icon(lucide.GitBranch, 18, colors.Muted),
-				phone.Label(func() string { return locales.PhoneNewBranch(cx) }, core.Style{FontSize: 15, LineHeight: 21, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Margin: core.Edges{Right: 5}}, colors.Text, 1),
-				phone.Switch{TestID: "home-worktree", Label: func() string { return locales.PhoneNewBranch(cx) }, Checked: h.Worktree.Get, OnChange: h.SetWorktree},
-			}},
-			phone.Button{TestID: "home-dispatch-send", Kind: phone.Primary, Text: func() string { return locales.HomeDispatch(cx) }, Disabled: func() bool { return !ready() }, OnPress: send},
-		}},
-	}}
-}
-
-// phoneTaskField is the task's text with the completions Home's dispatch bar has on the wide layout: agents after "@" and skills after "$".
-func phoneTaskField(cx *core.Scope, app *state.AppState, ref *core.Ref, send func()) core.Node {
-	h := app.Home
-	colors := phone.ColorsOf(cx)
-	mention, triggers := workspace.DispatchCompletions(cx, app)
-	triggers = append([]chat.Trigger{{Text: "@", Suggest: mention}}, triggers...)
-	opts := make([]core.SuggestTrigger, len(triggers))
-	for i, t := range triggers {
-		opts[i] = core.SuggestTrigger{Text: t.Text, AtStart: t.AtStart}
-	}
-	suggest, listed, focused := core.NewSuggest(cx, core.SuggestOptions{Triggers: opts}), core.NewSignal(cx, false), core.NewSignal(cx, false)
-	var shown []chat.Suggestion
-	label := func() string { return locales.HomeDispatchPlaceholder(cx) }
-	submit := core.SubmitBehaviorNewline
-	if cx.Env().Desktop() {
-		submit = core.SubmitBehaviorSubmit
-	}
-	return core.Group{
-		core.Show{When: focused.Get, Then: func(cx *core.Scope) core.Node {
-			return shortcuts.ScopedBindings(app, state.ScopeDispatch, func(id string) {
-				if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
-					a.Run(app)
-				}
-			})
-		}},
-		base.Input{TestID: "home-dispatch-input", Ref: ref, AutoFocus: true, Multiline: true, Value: h.Draft, OnChange: h.SetDraft, LabelFunc: label, PlaceholderFunc: label, OnPaste: h.Paste,
-			SubmitBehavior: submit, OnSubmit: func(string) { send() }, Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
-			OnFocus: func() { focused.Set(true) }, OnBlur: func() { focused.Set(false) },
-			Style: phone.TypeCompose.Merge(core.Style{Padding: core.Edges{Top: 6, Left: phone.Inset, Right: phone.Inset, Bottom: 10}, MinHeight: core.Pt(composeMinHeight), FlexShrink: core.Shrink(1), TextAlignVertical: core.TextAlignVerticalTop}),
-			StyleFunc: func() core.Style {
-				return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), CaretColor: colors.AccentText(), SelectionColor: cx.Palette().Selection}
-			}},
-		ui.SuggestList{Suggest: suggest, Placement: core.PlaceTop, TestID: "home-dispatch-suggestions", LabelFunc: label,
-			Items: func(query string) []base.SuggestItem {
-				shown = nil
-				for _, t := range triggers {
-					if t.Text == suggest.Trigger() {
-						shown = t.Suggest(query)
-					}
-				}
-				out := make([]base.SuggestItem, len(shown))
-				for i, s := range shown {
-					out[i] = s.SuggestItem
-				}
-				return out
-			},
-			Leading: func(_ base.SuggestItem, i int) core.Node {
-				if i < len(shown) && shown[i].Icon != nil {
-					return theme.IconOf(shown[i].Icon, 18, colors.Muted)
-				}
-				return nil
-			},
-			OnAccept: func(_ base.SuggestItem, i int) string { return shown[i].Text() },
-			OnOpen:   func() { listed.Set(true) }, OnClose: func() { listed.Set(false) }},
-	}
-}
-
-// phoneProjectTools opens the project's own checkout in a tool, without an agent.
-func phoneProjectTools(cx *core.Scope, app *state.AppState, close func()) core.Node {
-	open := core.NewSignal(cx, false)
-	var items []core.Node
-	for _, pane := range []state.PaneKind{state.PaneTerminal, state.PaneDiff, state.PaneScripts} {
-		icon, label := shellkit.PaneMeta(cx, pane)
-		items = append(items, motion.MenuItem{TestID: "home-tool-" + string(pane), Icon: icon, TextFunc: label, Disabled: func() bool { return !phone.Online(app) }, OnSelect: func() {
-			open.Set(false)
-			close()
-			app.Home.OpenProjectPane(pane)
-		}})
-	}
-	return motion.Menu{TestID: "home-project-tools", LabelFunc: func() string { return locales.HomeProjectTools(cx) }, Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Face: phone.MenuIcon(cx, lucide.Ellipsis, 20, phone.Target), Children: items}
-}
 
 // phoneAttachments are the files that go with the task, each on a line with its remove button.
 func phoneAttachments(cx *core.Scope, h *state.HomeState) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.Show{When: func() bool { return len(h.Attachments()) > 0 || h.Uploading() }, Then: func(cx *core.Scope) core.Node {
-		return core.Scroll{TestID: "home-attachments", Style: core.Style{MaxHeight: core.Pt(3 * phone.Target), FlexShrink: core.NoShrink}, Children: []core.Node{core.View{Children: []core.Node{
+		return core.Scroll{Behavior: phone.Typing, TestID: "home-attachments", Style: core.Style{MaxHeight: core.Pt(3 * phone.Target), FlexShrink: core.NoShrink}, Children: []core.Node{core.View{Children: []core.Node{
 			core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
 				name := func() string { return item().Name }
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
@@ -228,7 +40,7 @@ func phoneAttachments(cx *core.Scope, h *state.HomeState) core.Node {
 func phoneDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.Show{When: func() bool { return len(h.Dispatches()) > 0 }, Then: func(cx *core.Scope) core.Node {
-		return core.Scroll{TestID: "home-dispatch-records", Style: core.Style{MaxHeight: core.Pt(210), FlexShrink: core.Shrink(1)}, Children: []core.Node{core.View{Children: []core.Node{
+		return core.Scroll{Behavior: phone.Typing, TestID: "home-dispatch-records", Style: core.Style{MaxHeight: core.Pt(210), FlexShrink: core.Shrink(1)}, Children: []core.Node{core.View{Children: []core.Node{
 			core.Each(h.Dispatches, func(r state.HomeDispatch) string { return r.Key }, func(cx *core.Scope, item func() state.HomeDispatch, _ func() int) core.Node {
 				key := item().Key
 				confirm := core.NewSignal(cx, false)
@@ -283,12 +95,20 @@ func phoneSearch(id string, query *core.Signal[string], label func() string, sub
 	}}
 }
 
-// phoneProjectPicker chooses the project a task starts in, and leads to the list of projects and to a new one.
-func phoneProjectPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) core.Node {
+// workProjects is what the project list works on: the project picked, whether the practice folder is a choice, and what a choice, closing the list and leaving Compose do.
+type workProjects struct {
+	picked      func() string
+	practice    func() bool
+	choose      func(id string)
+	done, leave func()
+}
+
+// phoneProjectPicker chooses the project work starts in, and leads to the list of projects and to a new one.
+func phoneProjectPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bool], w workProjects) core.Node {
 	h := app.Home
 	query := core.NewSignal(cx, "")
-	dismiss := func() { open.Set(false); query.Set("") }
-	choose := func(id string) { h.SetProject(id); dismiss(); h.FocusDispatch.Set(true) }
+	dismiss := func() { w.done(); query.Set("") }
+	choose := func(id string) { w.choose(id); dismiss() }
 	groups := core.NewMemoFunc(cx, func() []state.HomeProjectGroup {
 		if !open.Get() {
 			return nil
@@ -317,24 +137,27 @@ func phoneProjectPicker(cx *core.Scope, app *state.AppState, open *core.Signal[b
 			return phone.Label(func() string { return locales.HomeNoProjects(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(12, phone.Inset)}), colors.Muted, 2)
 		}},
 		core.View{Children: []core.Node{core.Each(groups.Get, func(g state.HomeProjectGroup) string { return g.Key }, func(cx *core.Scope, group func() state.HomeProjectGroup, index func() int) core.Node {
-			return phoneProjectGroup(cx, app, group, index, groups.Get, choose)
+			return phoneProjectGroup(cx, app, group, index, groups.Get, w.picked, choose)
 		})}},
 		phone.Hairline(cx, 0),
+		core.Show{When: w.practice, Then: func(cx *core.Scope) core.Node {
+			return core.Group{phone.ActionRow{TestID: "studio-practice", Icon: lucide.GraduationCap, Text: func() string { return locales.StudioPractice(cx) }, Checked: func() bool { return w.picked() == "" }, OnPress: func() { choose("") }}, phone.Hairline(cx, 50)}
+		}},
 		phone.ActionRow{TestID: "home-project-other", Icon: lucide.FolderPlus, Text: func() string { return locales.HomeOtherLocation(cx) }, OnPress: func() {
 			dismiss()
-			app.Shell.ComposeOpen.Set(false)
+			w.leave()
 			app.NewWorkspaceOpen.Set(true)
 		}},
-		phone.Hairline(cx, 51),
+		phone.Hairline(cx, 50),
 		phone.ActionRow{TestID: "home-project-manage", Icon: lucide.Settings2, Text: func() string { return locales.HomeManageProjects(cx) }, Push: true, OnPress: func() {
 			dismiss()
-			app.Shell.ComposeOpen.Set(false)
+			w.leave()
 			app.OpenProjects(state.ProjectsTabList)
 		}},
 	}}
 }
 
-func phoneProjectGroup(cx *core.Scope, app *state.AppState, group func() state.HomeProjectGroup, index func() int, all func() []state.HomeProjectGroup, choose func(string)) core.Node {
+func phoneProjectGroup(cx *core.Scope, app *state.AppState, group func() state.HomeProjectGroup, index func() int, all func() []state.HomeProjectGroup, picked func() string, choose func(string)) core.Node {
 	key := group().Key
 	title := func() string { return homeProjectGroupTitle(cx, group()) }
 	canMove := func(delta int) bool {
@@ -352,20 +175,20 @@ func phoneProjectGroup(cx *core.Scope, app *state.AppState, group func() state.H
 			}},
 		}},
 		core.View{Children: []core.Node{core.Each(func() []state.HomeProject { return group().Items }, func(e state.HomeProject) string { return e.Project.ID }, func(cx *core.Scope, item func() state.HomeProject, _ func() int) core.Node {
-			return core.Group{phoneProjectRow(cx, app, item, choose), phone.Hairline(cx, 51)}
+			return core.Group{phoneProjectRow(cx, app, item, picked, choose), phone.Hairline(cx, 50)}
 		})}},
 	}}
 }
 
 // phoneProjectRow is a project: its name, and under it its folder and branch, with the lines changed in its own checkout.
-func phoneProjectRow(cx *core.Scope, app *state.AppState, item func() state.HomeProject, choose func(string)) core.Node {
+func phoneProjectRow(cx *core.Scope, app *state.AppState, item func() state.HomeProject, picked func() string, choose func(string)) core.Node {
 	h := app.Home
 	colors := phone.ColorsOf(cx)
 	id := item().Project.ID
 	name := func() string { return nonEmptyStr(item().Project.Name, filepath.Base(item().Project.Path)) }
-	selected := func() bool { p := h.Project(); return p != nil && p.ID == id }
+	selected := func() bool { return picked() == id }
 	detail := func() string {
-		out := []string{filepath.Base(filepath.Dir(item().Project.Path)) + "/" + filepath.Base(item().Project.Path)}
+		out := []string{projectPlace(item().Project.Path)}
 		if b := item().Branch; b != "" {
 			out = append(out, b)
 		}
@@ -400,13 +223,14 @@ func phoneProjectRow(cx *core.Scope, app *state.AppState, item func() state.Home
 	}}
 }
 
-// phoneBranchPicker chooses the branch a task's own branch starts from.
-func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) core.Node {
+// phoneBranchPicker chooses whether a task gets a branch of its own, and the one it starts from. Copies that work side by side always do.
+func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bool], done func()) core.Node {
 	h := app.Home
 	query := core.NewSignal(cx, "")
-	dismiss := func() { open.Set(false); query.Set("") }
-	choose := func(branch string) { h.SetBaseBranch(branch); dismiss(); h.FocusDispatch.Set(true) }
-	return phone.Sheet{TestID: "home-branch-picker", Open: open.Get, OnClose: dismiss, Title: func() string { return locales.GitBaseBranch(cx) }, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+	dismiss := func() { done(); query.Set("") }
+	choose := func(branch string) { h.SetBaseBranch(branch); dismiss() }
+	own := func() bool { return h.Worktree.Get() || h.Count.Get() > 1 }
+	bases := func(cx *core.Scope) core.Node {
 		colors := phone.ColorsOf(cx)
 		branches, loading, failure := core.NewSignalFunc(cx, []string(nil), nil), core.NewSignal(cx, true), core.NewSignal(cx, "")
 		h.LoadBranches(cx, func(list []string, err error) {
@@ -424,13 +248,14 @@ func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 			return ""
 		}
 		return core.Group{
+			phone.SectionHeader(cx, func() string { return locales.GitBaseBranch(cx) }, nil),
 			phoneSearch("home-branch-search", query, func() string { return locales.HomeBranchSearch(cx) }, func() {
 				if list := core.Untracked(cx, matches); len(list) > 0 {
 					choose(list[0])
 				}
 			}),
 			phone.ActionRow{TestID: "home-branch-default", Icon: lucide.RotateCcw, Text: func() string { return locales.HomeBranchDefault(cx) }, Value: base, OnPress: func() { choose("") }},
-			phone.Hairline(cx, 51),
+			phone.Hairline(cx, 50),
 			core.Show{When: func() bool { return loading.Get() || len(matches()) == 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{MinHeight: core.Pt(48), JustifyContent: core.JustifyCenter, AlignItems: core.AlignStart, Padding: core.Symmetric(8, phone.Inset)}, Children: []core.Node{
 					core.Show{When: loading.Get, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }, Else: func(cx *core.Scope) core.Node {
@@ -440,8 +265,17 @@ func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 			}},
 			core.View{Children: []core.Node{core.Each(matches, func(b string) string { return b }, func(cx *core.Scope, b func() string, _ func() int) core.Node {
 				name := b()
-				return core.Group{phone.ActionRow{TestID: "home-branch-item-" + name, Icon: lucide.GitBranch, Text: b, Checked: func() bool { return name == h.BaseBranch() }, OnPress: func() { choose(name) }}, phone.Hairline(cx, 51)}
+				return core.Group{phone.ActionRow{TestID: "home-branch-item-" + name, Icon: lucide.GitBranch, Text: b, Checked: func() bool { return name == h.BaseBranch() }, OnPress: func() { choose(name) }}, phone.Hairline(cx, 50)}
 			})}},
 		}
-	})}}
+	}
+	return phone.Sheet{TestID: "home-branch-picker", Open: open.Get, OnClose: dismiss, Title: func() string { return locales.PhWorkBranch(cx) }, Children: []core.Node{
+		phone.OrderSwitch{TestID: "home-worktree", Icon: lucide.GitBranchPlus, Text: func() string { return locales.PhoneNewBranch(cx) }, On: own, OnChange: h.SetWorktree, Disabled: func() bool { return h.Count.Get() > 1 }},
+		core.Show{When: own, Then: bases},
+	}}
+}
+
+// projectPlace is a folder with the one it lies in, which tells projects apart where a whole path has no room.
+func projectPlace(path string) string {
+	return filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path)
 }

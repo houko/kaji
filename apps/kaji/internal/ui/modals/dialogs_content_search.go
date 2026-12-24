@@ -18,8 +18,62 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// openContentMatch closes the search and opens the file of m at its line, with the first match selected.
+func openContentMatch(app *state.AppState, m protocol.FileContentMatch) {
+	length := 0
+	if len(m.Ranges) > 0 {
+		length = len(utf16.Encode([]rune(m.Text[m.Ranges[0][0]:m.Ranges[0][1]])))
+	}
+	app.ContentSearch.Open.Set(false)
+	app.ActiveNav.Set(state.NavWorkspace)
+	app.OpenFileAt(m.Path, m.Line, m.Column, length)
+}
+
+// contentSearchCounts counts the matching lines of each file.
+func contentSearchCounts(cx *core.Scope, cs *state.ContentSearchState) *core.Memo[map[string]int] {
+	return core.NewMemoFunc(cx, func() map[string]int {
+		counts := map[string]int{}
+		for _, m := range cs.Result.Get().Matches {
+			counts[m.Path]++
+		}
+		return counts
+	}, maps.Equal)
+}
+
+// contentSearchEmpty is what stands where no line matches (tracked).
+func contentSearchEmpty(cx *core.Scope, app *state.AppState) string {
+	switch {
+	case app.SelectedWorkspace() == nil:
+		return locales.ContentSearchNoWorkspace(cx)
+	case app.ContentSearch.Query.Get() == "":
+		return locales.ContentSearchHint(cx)
+	}
+	return locales.ContentSearchNoResults(cx)
+}
+
+// contentSearchStatus is how the search stands: progress, the regular expression fallback, which warns, or how many lines matched in how many files (tracked).
+func contentSearchStatus(cx *core.Scope, cs *state.ContentSearchState, files int) (text string, warns bool) {
+	res := cs.Result.Get()
+	switch {
+	case cs.Query.Get() == "" || cs.Error.Get() != "":
+		return "", false
+	case cs.Searching.Get():
+		return locales.ContentSearchSearching(cx), false
+	case res.RegexError != "":
+		return locales.ContentSearchInvalidRegex(cx), true
+	case len(res.Matches) == 0:
+		return "", false
+	case res.Truncated:
+		return locales.ContentSearchSummaryTruncated(cx, len(res.Matches), files), false
+	}
+	return locales.ContentSearchSummary(cx, len(res.Matches), files), false
+}
+
 // contentSearchDialog searches the text of every file in the selected workspace (T3 Code ProjectContentSearchDialog): case, whole-word and regular expression toggles beside the query, matching lines grouped under their files with the matches highlighted, Up and Down to move and Return to open the file at the line.
 func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return contentSearchSheet(cx, app)
+	}
 	cs := app.ContentSearch
 	colors := ui.ColorsOf(cx)
 	result := cs.Result.Get
@@ -34,16 +88,9 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 		var m protocol.FileContentMatch
 		ok := false
 		cx.Untrack(func() { m, ok = match(id) })
-		if !ok {
-			return
+		if ok {
+			openContentMatch(app, m)
 		}
-		length := 0
-		if len(m.Ranges) > 0 {
-			length = len(utf16.Encode([]rune(m.Text[m.Ranges[0][0]:m.Ranges[0][1]])))
-		}
-		cs.Open.Set(false)
-		app.ActiveNav.Set(state.NavWorkspace)
-		app.OpenFileAt(m.Path, m.Line, m.Column, length)
 	}
 
 	items := func() []base.CommandItem {
@@ -54,13 +101,7 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return out
 	}
-	fileCounts := core.NewMemoFunc(cx, func() map[string]int {
-		counts := map[string]int{}
-		for _, m := range result().Matches {
-			counts[m.Path]++
-		}
-		return counts
-	}, maps.Equal)
+	fileCounts := contentSearchCounts(cx, cs)
 
 	toggle := func(id string, icon func() *core.SVG, label string, on func(state.ContentSearchOptions) bool, flip func(*state.ContentSearchOptions)) core.Node {
 		return motion.ToggleButton{
@@ -94,33 +135,10 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		}
 	}
-	empty := message(func() string {
-		switch {
-		case app.SelectedWorkspace() == nil:
-			return locales.ContentSearchNoWorkspace(cx)
-		case cs.Query.Get() == "":
-			return locales.ContentSearchHint(cx)
-		}
-		return locales.ContentSearchNoResults(cx)
-	})
+	empty := message(func() string { return contentSearchEmpty(cx, app) })
 
-	// The status line under the results: progress, the regular expression fallback, or how many lines matched in how many files.
-	status := func() (string, bool) {
-		res := result()
-		switch {
-		case cs.Query.Get() == "" || cs.Error.Get() != "":
-			return "", false
-		case cs.Searching.Get():
-			return locales.ContentSearchSearching(cx), false
-		case res.RegexError != "":
-			return locales.ContentSearchInvalidRegex(cx), true
-		case len(res.Matches) == 0:
-			return "", false
-		case res.Truncated:
-			return locales.ContentSearchSummaryTruncated(cx, len(res.Matches), len(fileCounts.Get())), false
-		}
-		return locales.ContentSearchSummary(cx, len(res.Matches), len(fileCounts.Get())), false
-	}
+	// The status line under the results.
+	status := func() (string, bool) { return contentSearchStatus(cx, cs, len(fileCounts.Get())) }
 	footer := core.Show{
 		When: func() bool { text, _ := status(); return text != "" },
 		Then: func(cx *core.Scope) core.Node {

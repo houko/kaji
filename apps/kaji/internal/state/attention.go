@@ -142,6 +142,15 @@ func (c *attentionClearer) observe(focusedAgentID string, ready bool, agent *pro
 	return agent.ID
 }
 
+// leave takes the agent whose conversation the user just left on a phone and returns it when it has something to clear, or "". The conversation fills a phone's screen, so what arrived while it was open was seen, unlike at a desk the user may be away from.
+func (c *attentionClearer) leave(agent *protocol.AgentSnapshot) string {
+	if agent == nil || !agent.AttentionRequired || protocol.AttentionKind(agent.AttentionReason) == protocol.AttentionPermission || c.inFlight {
+		return ""
+	}
+	c.inFlight = true
+	return agent.ID
+}
+
 // initAttention binds notification preferences and starts presence reporting, attention clearing and the icon badge.
 func (s *AppState) initAttention(cx *core.Scope) {
 	s.NotificationPrefsPref = core.NewPersisted(cx, "kaji.notificationPreferences", "", core.PersistOptions{})
@@ -218,6 +227,22 @@ func (s *AppState) initAttention(cx *core.Scope) {
 		})
 	}
 	cx.Effect(func() { acknowledgeFocusedAgent(false) })
+	if cx.Env().Idiom() == core.IdiomPhone {
+		shown := ""
+		cx.Effect(func() {
+			agentID := focusedAgent()
+			cx.Untrack(func() {
+				left := shown
+				shown = agentID
+				if left == "" || left == agentID {
+					return
+				}
+				if id := s.attnClear.leave(s.agentUntracked(left)); id != "" {
+					s.clearAgentAttentionAsync(id)
+				}
+			})
+		})
+	}
 	// Typing a prompt is activity too, and reads the agent on screen.
 	cx.Effect(func() {
 		_ = s.ComposerDraft.Get()

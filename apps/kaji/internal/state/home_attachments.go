@@ -76,9 +76,16 @@ func (h *HomeState) Paste(p core.PasteEvent) {
 
 func (h *HomeState) DropFiles(uris []string) {
 	for _, uri := range uris {
-		if f, err := core.FileFromURL(uri); err == nil && f.Path != "" && h.app.checkUploadSize(f.Path) {
-			h.upload(filepath.Base(f.Path), mime.TypeByExtension(filepath.Ext(f.Path)), nil, f.Path)
+		if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
+			h.AttachFile(f.Path)
 		}
+	}
+}
+
+// AttachFile sends the file at path with the task.
+func (h *HomeState) AttachFile(path string) {
+	if h.app.checkUploadSize(path) {
+		h.upload(filepath.Base(path), mime.TypeByExtension(filepath.Ext(path)), nil, path)
 	}
 }
 

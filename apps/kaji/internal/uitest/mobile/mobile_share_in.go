@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -92,9 +93,7 @@ func ShareInVisualAcceptance(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	ui, app := startShareInApp(t, d, nil)
-	fixture.PressMobileTab(ui, "tab-home")
-	ui.WaitFor("id:welcome-start-demo", 3*time.Second)
-	ui.Press("id:welcome-start-demo")
+	fixture.StartPhoneDemo(ui)
 	ui.WaitFor("id:workspace-surface", fixture.DemoStart)
 	ui.WaitFor("text:Analysis for", 5*time.Second)
 	agent := readApp(ui, func() protocol.AgentSnapshot {
@@ -166,8 +165,8 @@ func ShareInVisualAcceptance(t *testing.T) {
 
 	// 3. A file opened while connected is kept; once the host is gone it opens from that copy under the offline banner.
 	ui.Post(func() { app.OpenFile("main.go") })
-	// The phone's main view stays the chat: a file opened from anywhere shows in a sheet over it.
-	ui.WaitFor("id:pane-sheet >> id:pane-editor", 5*time.Second)
+	// A file opened from anywhere is a page over the chat.
+	ui.WaitFor("id:phone-pane-editor >> id:pane-editor", 5*time.Second)
 	ws := readApp(ui, func() string { return app.SelectedWorkspace().Cwd })
 	waitApp(t, ui, 5*time.Second, "main.go to be cached", func() bool {
 		_, _, _, ok := app.ViewedFiles.Offline("local", ws, "main.go")
@@ -192,7 +191,7 @@ func ShareInVisualAcceptance(t *testing.T) {
 	ui.Press("id:tray-outbox")
 	ui.WaitFor("id:outbox-drawer", 3*time.Second)
 	ui.WaitFor("text:Waiting to send", 3*time.Second)
-	ui.WaitFor("text:Run the login tests again after the fix", 3*time.Second)
+	ui.WaitFor("id:outbox-drawer >> text:Run the login tests again after the fix", 3*time.Second)
 	ui.Settle()
 	ui.Screenshot("mobile-share-in/04-outbox-waiting")
 	ui.Press("id:outbox-cancel")
@@ -245,18 +244,23 @@ func OutboxSendsInOrderOnReconnect(t *testing.T) {
 	ui, app := startShareInApp(t, d, map[string]string{"kaji.outbox": string(raw)})
 
 	userRows := func() []string {
-		var texts []string
+		// The queue comes first: a message that leaves it for the timeline between the two reads is then in both, never in neither.
+		ag, err := cl.GetAgent(ctx, agentID)
+		if err != nil {
+			return nil
+		}
 		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Direction: protocol.TimelineDirectionTail, Limit: 200})
 		if err != nil {
 			return nil
 		}
+		var texts []string
 		for _, r := range page.Rows {
 			if r.Item.Type == protocol.TimelineUserMessage && strings.Contains(r.Item.Text, ": ") {
 				texts = append(texts, r.Item.Text)
 			}
 		}
-		if ag, err := cl.GetAgent(ctx, agentID); err == nil {
-			for _, q := range ag.QueuedMessages {
+		for _, q := range ag.QueuedMessages {
+			if !slices.Contains(texts, q.Text) {
 				texts = append(texts, q.Text)
 			}
 		}
@@ -281,9 +285,7 @@ func ShareSheetWaitsForSwitchedHost(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	ui, app := startShareInApp(t, d, nil)
-	fixture.PressMobileTab(ui, "tab-home")
-	ui.WaitFor("id:welcome-start-demo", 3*time.Second)
-	ui.Press("id:welcome-start-demo")
+	fixture.StartPhoneDemo(ui)
 	ui.WaitFor("id:workspace-surface", fixture.DemoStart)
 	ui.WaitFor("text:Analysis for", 5*time.Second)
 	local := readApp(ui, func() string { return app.ActiveHostID.Get() })

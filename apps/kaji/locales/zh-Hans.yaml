@@ -1,5 +1,13 @@
 appName:
   message: Kaji
+NSCameraUsageDescription:
+  message: 扫描电脑上显示的二维码来配对。
+NSMicrophoneUsageDescription:
+  message: 用于语音输入消息，以及和智能体对话。
+NSSpeechRecognitionUsageDescription:
+  message: 把你说的话转成文字。
+NSLocalNetworkUsageDescription:
+  message: 连接同一网络中的电脑。
 languageName:
   message: 简体中文
 language:
@@ -1988,8 +1996,6 @@ studioShip:
   message: "上线前必须保证什么？我来组织测试和准备发布说明。"
 studioRemote:
   message: "CEO 指挥台"
-studioOnHost:
-  message: "项目文件保存在所选电脑上，员工在该电脑上执行任务。"
 studioFirstPerson:
   message: "第一视角 · V"
 studioOverhead:
@@ -4855,7 +4861,7 @@ botsTabItems:
 botsTabMemory:
   message: 记忆与人设
 botsTabAccessShort:
-  message: "权限"
+  message: "访问"
 botsTabMemoryShort:
   message: "记忆"
 botsTabAccess:
@@ -7202,20 +7208,12 @@ cityUnstored:
   message: "印章未能保存到本机。"
 cityMuted:
   message: "声音不可用"
-phoneControlRoom:
-  message: "控制室"
 phoneOrders:
   message: "任务"
 phoneOrder:
   message: "任务"
-phoneNewOrder:
-  message: "新任务"
-phoneAllClear:
-  message: "没有待处理的事"
 phoneAccept:
   message: "验收"
-phoneReviewCommand:
-  message: "查看"
 phoneAnswerRequest:
   message: "处理请求"
 phoneAllowedOnce:
@@ -7224,14 +7222,10 @@ phoneDenied:
   message: "已拒绝"
 phoneAnswered:
   message: "已回答"
-phoneNext:
-  message: "下一个"
 phoneNextPerson:
   message: "下一个：{name}"
 phoneMessage:
   message: "给{name}发消息"
-phoneTo:
-  message: "发给"
 phoneEveryone:
   message: "所有人"
 phoneDepartments:
@@ -7240,8 +7234,6 @@ phoneMeeting:
   message: "召集会议"
 phoneNewBranch:
   message: "新分支"
-phoneCopies:
-  message: "{count} 份"
 phoneOffline:
   message: "{host} 已离线"
 phoneReconnect:
@@ -7262,11 +7254,454 @@ phoneMoveTitle:
   message: "调动{name}"
 phoneMoveTo:
   message: "调到{place}"
-phoneNoStaff:
-  message: "还没有员工"
-phoneApp:
-  message: "应用"
-phoneMore:
-  message: "更多"
 phoneNow:
   message: "刚刚"
+# Phone, shared by every page (phone*)
+phoneLostNow:
+  message: "刚刚断开"
+phoneLostMinutes:
+  message: "{count} 分钟前断开"
+phoneLostHours:
+  message: "{count} 小时前断开"
+phoneLostDays:
+  message: "{count} 天前断开"
+phoneContinue:
+  message: "继续"
+phoneViewFull:
+  message: "查看全文"
+phoneAnswer:
+  message: "回答"
+phoneAsksCommand:
+  message: "请求运行命令"
+phoneAsksEdit:
+  message: "请求改文件"
+phoneAsksUse:
+  message: "请求使用 {tool}"
+phoneAsksQuestion:
+  message: "问你一个问题"
+phoneAsksQuestions:
+  message: "问你 {count} 个问题"
+phoneAsksPlan:
+  message: "计划等你确认"
+phoneAsksAccept:
+  message: "等你验收"
+phoneAsksFailed:
+  message: "失败了"
+phoneAlwaysAllow:
+  message: "始终允许 {tool}"
+phoneAlwaysAllowAsk:
+  message: "始终允许 {tool}？"
+phoneAlwaysAllowScope:
+  message: "此后这个智能体使用 {tool} 前不再询问，无论用它执行什么。"
+phoneAlwaysAllowed:
+  message: "已始终允许"
+phoneApproved:
+  message: "已批准"
+phoneAccepted:
+  message: "已验收"
+phoneNextRequest:
+  message: "下一个请求"
+phoneWaitingElsewhere:
+  message: "另有 {count} 个对话等你"
+phoneTeam:
+  message: "团队"
+phoneNewConversation:
+  message: "新对话"
+# Phone, the Control list and its deck (phControl*)
+phControlAll:
+  message: "全部"
+phControlWaiting:
+  message: "等你"
+phControlRunning:
+  message: "进行中"
+phControlNew:
+  message: "新结果"
+phControlFailed:
+  message: "失败"
+phControlSnoozed:
+  message: "已延后"
+phControlDone:
+  message: "完成"
+phControlLater:
+  message: "稍后"
+phControlRunningCommand:
+  message: "正在运行 {command}"
+phControlEditing:
+  message: "正在改 {file}"
+phControlReading:
+  message: "正在读 {file}"
+phControlSearching:
+  message: "正在搜索 {query}"
+phControlWorking:
+  message: "正在工作"
+phControlPin:
+  message: "置顶"
+phControlNothing:
+  message: "这里没有内容"
+phControlQueued:
+  message: "待发送"
+phControlToSend:
+  message: "待发送：{text}"
+phControlWasRunning:
+  message: "最后在运行 {command}"
+phControlWasEditing:
+  message: "最后在改 {file}"
+phControlWasReading:
+  message: "最后在读 {file}"
+phControlWasSearching:
+  message: "最后在搜索 {query}"
+phControlWasWorking:
+  message: "最后在工作"
+phControlYesterday:
+  message: "昨天"
+phControlMon:
+  message: "周一"
+phControlTue:
+  message: "周二"
+phControlWed:
+  message: "周三"
+phControlThu:
+  message: "周四"
+phControlFri:
+  message: "周五"
+phControlSat:
+  message: "周六"
+phControlSun:
+  message: "周日"
+phControlDate:
+  message: "{month}月{day}日"
+phControlDiscard:
+  message: "丢弃这个任务？"
+# Phone, a conversation and its pages (phThread*)
+phThreadMessage:
+  message: "发消息"
+phThreadDenyWhy:
+  message: "拒绝并说明原因"
+phThreadWaits:
+  message: "等你批准"
+phThreadRead:
+  message: "读了 {count} 个文件"
+phThreadRan:
+  message: "运行 {count} 条命令"
+phThreadEdited:
+  message: "改了 {count} 个文件"
+phThreadSearched:
+  message: "搜索 {count} 次"
+phThreadUsed:
+  message: "用了 {count} 次工具"
+phThreadSteps:
+  message: "{count} 步"
+phThreadEarlier:
+  message: "更早 {count} 件"
+phThreadAllFiles:
+  message: "全部 {count} 个文件"
+phThreadViewChanges:
+  message: "查看改动"
+phThreadShip:
+  message: "提交并推送"
+phThreadMerge:
+  message: "合并"
+phThreadMergeAsk:
+  message: "合并 {pr}？"
+phThreadFix:
+  message: "让它修"
+phThreadMerged:
+  message: "{pr} 已合并"
+phThreadChecksRunning:
+  message: "检查进行中"
+phThreadChecksFailed:
+  message: "{count} 项检查失败"
+phThreadSteer:
+  message: "立即插话"
+phThreadQueue:
+  message: "排队"
+phThreadSelectText:
+  message: "选择文字"
+phThreadSaveRule:
+  message: "存为规则"
+phThreadForkHere:
+  message: "从这里分叉"
+phThreadForkAsk:
+  message: "从这条消息分叉？"
+phThreadRewind:
+  message: "回到这里"
+phThreadRewindAsk:
+  message: "回到这条消息？"
+phThreadPhoto:
+  message: "照片"
+phThreadCamera:
+  message: "拍照"
+phThreadFile:
+  message: "文件"
+phThreadProjectFile:
+  message: "项目文件"
+phThreadCommand:
+  message: "命令"
+phThreadPermissions:
+  message: "权限"
+phThreadStash:
+  message: "暂存草稿"
+phThreadSendNew:
+  message: "发给新智能体"
+phThreadScopeTurn:
+  message: "本轮改动"
+phThreadScopeUncommitted:
+  message: "未提交"
+phThreadScopeStaged:
+  message: "已暂存"
+phThreadScopeBase:
+  message: "对比 {branch}"
+phThreadExpand:
+  message: "展开 {count} 行"
+phThreadSendComments:
+  message: "发送 {count} 条评论"
+phThreadHideTests:
+  message: "隐藏测试"
+phThreadHideWhitespace:
+  message: "忽略空白"
+phThreadViewed:
+  message: "标为已看"
+phThreadOwnMessage:
+  message: "自己写说明"
+phThreadCommitOnly:
+  message: "只提交"
+phThreadTwo:
+  message: "{first}，{second}"
+phThreadToday:
+  message: "今天 {time}"
+phThreadYesterday:
+  message: "昨天 {time}"
+phThreadSeconds:
+  message: "{count} 秒"
+phThreadMinutes:
+  message: "{count} 分钟"
+phThreadHours:
+  message: "{hours} 小时 {minutes} 分"
+phThreadThought:
+  message: "思考"
+phThreadCreated:
+  message: "新建 {name}"
+phThreadChanged:
+  message: "改了 {name}"
+phThreadReadOne:
+  message: "读了 {name}"
+phThreadSearch:
+  message: "搜索"
+phThreadFetched:
+  message: "打开网页"
+phThreadCommandRan:
+  message: "运行命令"
+phThreadSubagent:
+  message: "派出子智能体"
+phThreadTasks:
+  message: "任务 {done}/{total}"
+phThreadOutputLines:
+  message: "完整输出，{count} 行"
+phThreadChecksAll:
+  message: "{count} 项检查全部通过"
+phThreadAcceptedToday:
+  message: "今天验收"
+phThreadAcceptedYesterday:
+  message: "昨天验收"
+phThreadAcceptedOn:
+  message: "{date} 验收"
+phThreadFindPrev:
+  message: "上一处"
+phThreadFindNext:
+  message: "下一处"
+phThreadModel:
+  message: "模型"
+phThreadDuration:
+  message: "用时"
+phThreadTokens:
+  message: "Token"
+phThreadTokensOf:
+  message: "输入 {input}，输出 {output}"
+phThreadCost:
+  message: "费用"
+phThreadDetails:
+  message: "详情"
+phThreadSendNow:
+  message: "立即发送"
+phThreadWithdraw:
+  message: "撤回"
+phThreadEdit:
+  message: "编辑"
+phThreadPending:
+  message: "待发送"
+phThreadFindSteps:
+  message: "搜索步骤"
+phThreadBeside:
+  message: "其他进行中"
+phThreadKeyboard:
+  message: "键盘"
+phThreadComment:
+  message: "评论"
+phThreadCommit:
+  message: "提交"
+phOpsMonthSpend:
+  message: "本月花费"
+phThreadBrief:
+  message: "给智能体的指令"
+phThreadShowAll:
+  message: "显示全部"
+phThreadScope:
+  message: "改动范围"
+phThreadFiles:
+  message: "{count} 个文件"
+phThreadDeleteAsk:
+  message: "删除 {name}？"
+phThreadDiscardAsk:
+  message: "放弃对 {name} 的修改？"
+phThreadNoTerminal:
+  message: "没有终端"
+# Phone, Compose, Team, orders and a contact's page (phWork*)
+phWorkWhat:
+  message: "要做什么？"
+phWorkStart:
+  message: "开始"
+phWorkAssign:
+  message: "派给{name}"
+phWorkSendAll:
+  message: "群发"
+phWorkMeeting:
+  message: "开会"
+phWorkOffline:
+  message: "连接后发送"
+phWorkPickProject:
+  message: "选择项目"
+phWorkOptions:
+  message: "选项"
+phWorkFind:
+  message: "查找人或智能体"
+phWorkNewTask:
+  message: "新任务"
+phWorkFindIn:
+  message: "查找"
+phWorkLater:
+  message: "稍后"
+phWorkBranch:
+  message: "分支"
+phWorkContext:
+  message: "上下文"
+phWorkMemory:
+  message: "记忆"
+phWorkDepartment:
+  message: "部门"
+phWorkChanges:
+  message: "改动"
+phWorkCommits:
+  message: "提交与 PR"
+phWorkEarlier:
+  message: "更早"
+phWorkOrders:
+  message: "任务单"
+phWorkGroups:
+  message: "群聊"
+phWorkOperations:
+  message: "运营"
+phWorkHire:
+  message: "招聘"
+phWorkNewBot:
+  message: "新机器人"
+phWorkNewGroup:
+  message: "新群聊"
+phWorkFree:
+  message: "空闲"
+phWorkAgents:
+  message: "智能体"
+phWorkNewAgent:
+  message: "新智能体"
+phWorkImport:
+  message: "导入会话"
+phWorkCleanup:
+  message: "清理"
+phWorkCopies:
+  message: "份数"
+phWorkToAccept:
+  message: "{count} 待验收"
+phWorkGroupCount:
+  message: "{count, plural, other {#}} 个"
+phWorkWeek:
+  message: "本周 {count} 单"
+phWorkWaitsApprove:
+  message: "等你批准：{work}"
+phWorkWaitsAnswer:
+  message: "等你回答：{work}"
+phWorkWaitsAccept:
+  message: "等你验收：{work}"
+phWorkFailedAt:
+  message: "{work} 失败"
+phWorkUnpushed:
+  message: "未推送"
+phWorkUncommitted:
+  message: "未提交"
+phWorkModel:
+  message: "模型"
+phWorkPermissions:
+  message: "权限"
+# Phone, Spaces, Settings, Usage, computers and pairing (phSpace*, phSettings*)
+phSpaceAll:
+  message: "全部"
+phSpaceBoard:
+  message: "看板"
+phSpaceCompare:
+  message: "对比"
+phSpaceArchived:
+  message: "已归档"
+phSpaceArrange:
+  message: "分组与筛选"
+phSpaceSelect:
+  message: "选择"
+phSpaceNoCompare:
+  message: "没有正在对比的内容"
+phSpaceKeep:
+  message: "采用"
+phSpaceMinutes:
+  message: "{count} 分钟"
+phSpaceHours:
+  message: "{count} 小时"
+phSpaceYesterday:
+  message: "昨天"
+phSettingsCode:
+  message: "代码"
+phSettingsAgents:
+  message: "智能体"
+phSettingsConnection:
+  message: "连接"
+phSettingsResets:
+  message: "{time} 重置"
+phSettingsOn:
+  message: "已连接 · {via}"
+phSettingsOff:
+  message: "离线 · {time}"
+phSettingsConnecting:
+  message: "正在连接"
+phSettingsYesterday:
+  message: "昨天 {time}"
+phSettingsLan:
+  message: "局域网"
+phSettingsRunning:
+  message: "{count} 个运行中"
+phSettingsReady:
+  message: "{count} 个可用"
+phSettingsPin:
+  message: "在设置中显示 {window}"
+phSettingsUnpin:
+  message: "不在设置中显示 {window}"
+phSettingsWhereCode:
+  message: "配对码在电脑版 Kaji 的“{path}”里。"
+phSettingsJoining:
+  message: "正在连接 {name}"
+phSettingsRefused:
+  message: "{name} 拒绝了这个配对码，请在那台电脑上重新生成。"
+phSettingsNoAnswer:
+  message: "{name} 没有响应，请确认它没有休眠，并且在同一网络。"
+phSettingsRetry:
+  message: "重试"
+phSettingsScanAgain:
+  message: "重新扫描"
+phSettingsAddress:
+  message: "地址"
+phSettingsRemove:
+  message: "移除电脑"

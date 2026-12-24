@@ -14,7 +14,11 @@ func dockIconPicker(cx *core.Scope, app *state.AppState) core.Node {
 	if !appicon.Supported {
 		return core.Group{}
 	}
-	colors := ui.ColorsOf(cx)
+	colors, compact := ui.ColorsOf(cx), motion.Look.Use(cx) != nil
+	box := core.Style{Width: core.Pt(54), AlignItems: core.AlignCenter, CornerRadius: 10, Padding: core.All(3)}
+	if compact {
+		box.BorderWidth, box.Padding = 1.5, core.All(1.5)
+	}
 	names := [len(appicon.Names)]func(*core.Scope) string{locales.DockIconIce, locales.DockIconMint, locales.DockIconSunset, locales.DockIconIris, locales.DockIconMidnight, locales.DockIconClassic}
 	choices := core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}}
 	for i, id := range appicon.Names {
@@ -29,9 +33,14 @@ func dockIconPicker(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				}
 			},
-			Style: core.Style{Width: core.Pt(54), AlignItems: core.AlignCenter, CornerRadius: 10, Padding: core.All(3)},
+			Style: box,
 			StyleFunc: func() core.Style {
-				if selected() {
+				switch {
+				case compact && selected():
+					return core.Style{BorderColor: colors.Accent()}
+				case compact:
+					return core.Style{BorderColor: core.Transparent}
+				case selected():
 					return core.Style{Background: core.RGBA(0x528ff5, .24)}
 				}
 				return core.Style{}

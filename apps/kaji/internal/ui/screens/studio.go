@@ -145,8 +145,7 @@ func stationIcon(r studioRoom, kind func() string, level func() int, size core.P
 func StudioScreen(cx *core.Scope, app *state.AppState, leave func()) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
-		terminal := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
-		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, terminal, leave) })
+		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, nil, leave) })
 	})
 }
 
@@ -195,18 +194,17 @@ func studioPhase(cx *core.Scope, it protocol.BotItem) string {
 	return locales.StudioStopped(cx)
 }
 
-func StudioTerminal(cx *core.Scope, app *state.AppState) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		app.ActiveHostID.Get()
-		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, true, nil) })
-	})
-}
-func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()) core.Node {
-	if !terminal {
+// studioGame is the company's office. With out it builds no scene: it fills out with what the phone's pages of the company read and do.
+func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave func()) core.Node {
+	terminal := out != nil
+	var game *state.StudioState
+	if terminal {
+		game = app.Shell.StudioFor(cx)
+	} else {
 		cx.SetSubtreeAppearance(core.AppearanceDark)
 		cx.SetTheme(theme.CampusTheme(""))
+		game = state.NewStudio(cx, app)
 	}
-	game := state.NewStudio(cx, app)
 	// The host's company names the rooms and sets how many floors, desks and default seats the office offers.
 	company := game.Profile.Get
 	kind := func() string { return company().Kind }
@@ -589,7 +587,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 		lead.Set(item.BotID)
 		selected.Set(0)
 	}
-	// ordering shows the order form over the phone's orders. reveal also opens the mission's own page there; the office shows it at its desk.
+	// ordering is on while the phone's Compose page writes an order. reveal opens the mission's own page there; the office shows it at its desk.
 	ordering := core.NewSignal(cx, false)
 	reveal := show
 	if terminal {
@@ -599,7 +597,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 			}
 			show(item)
 			ordering.Set(false)
-			app.Shell.StudioOrder.Set(item.ID)
+			app.Shell.OpenStudioOrder(item.ID)
 		}
 		compose = func() { startBrief(); ordering.Set(true) }
 	}
@@ -2172,7 +2170,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 				case "team":
 					detail = []core.Node{look.line(team...), look.line(tools...)}
 					if terminal {
-						detail = []core.Node{phoneTeam(cx, it, names, idx, selected.Set, story, tools)}
+						detail = []core.Node{phoneTeam(cx, game, it, names, idx, selected.Set, story, tools)}
 					}
 				case "handoffs":
 					detail = handoffs
@@ -2715,6 +2713,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 	// Phones operate the selected daemon directly. Never mount a GPU view,
 	// movement controls or a local game loop on the remote console.
 	if terminal {
+		stage := slices.IndexFunc(rooms, studioRoom.assignable)
 		// A draft belongs to a project and a department. Picking another one in the form takes what was typed along, unless a draft waits there.
 		carry := func(pick func()) {
 			from := draft()
@@ -2729,12 +2728,27 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 			}
 			from.planID, to.planID = "", from.planID
 		}
+		// aim points the form at who does the work and where, in a workspace of its own. What is written comes along, and a draft that waited there takes its place.
+		aim := func(projectID, roomID string, level int, id string) {
+			from := draft()
+			carry(func() {
+				fresh(projectID)
+				floorIndex.Set(min(level, floors()-1))
+				chooseRoom(max(stage, slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == roomID && r.assignable() })))
+				startBrief()
+				newLead(id)
+			})
+			if to := draft(); to != from && from.brief.Get() != "" {
+				written, waiting := from.brief.Get(), to.brief.Get()
+				from.brief.Set(waiting)
+				to.brief.Set(written)
+			}
+		}
 		pickRoom := func(i int) {
 			swarm := native.Get()
 			carry(func() { chooseRoom(i); startBrief() })
 			native.Set(swarm && !swarmSelected())
 		}
-		stage := slices.IndexFunc(rooms, studioRoom.assignable)
 		text := signalText
 		written := func(read func() string, of func(*assignmentDraft) *core.Signal[string]) formText {
 			return formText{read, func(v string) { of(draft()).Set(v) }}
@@ -2742,7 +2756,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 		page := ordersPage{
 			app: app, game: game, items: items, find: find, current: current, show: show, reveal: reveal,
 			department:   func(it protocol.BotItem) string { return roomName(it.Studio.Room, house.Get().levelFor(it)) },
-			projectLabel: projectLabel, section: section, revising: revising, ordering: ordering, desk: desk,
+			projectLabel: projectLabel, section: section, revising: revising, desk: desk,
 			complete: func() bool { return find(app.Shell.StudioOrder.Get()).Status == protocol.BotItemClosed && pipeline() },
 			newOrder: func() {
 				if fresh(project.Get()); !currentRoom().assignable() {
@@ -2750,11 +2764,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 				}
 				compose()
 			},
-			operations: func(cx *core.Scope, shown func() bool, back func()) core.Node {
-				return companyOperationsPhone(cx, app, game, roomName, find, reveal, scanned, saveFinding, shown, back)
+			operations: func(cx *core.Scope, back func()) core.Node {
+				return companyOperationsPhone(cx, app, game, roomName, find, reveal, scanned, saveFinding, back)
 			},
 			form: orderForm{
-				app: app, game: game, company: company, floors: floors, floor: floorIndex, room: currentRoom, pickRoom: pickRoom,
+				app: app, game: game, company: company, floors: floors, floor: floorIndex, room: currentRoom, pickRoom: pickRoom, ordering: ordering, aim: aim,
 				pickFloor: func(level int) {
 					carry(func() {
 						// Work that goes on in a workspace stays on its floor, unless it is a company project, which crosses them.
@@ -2766,9 +2780,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 				},
 				roomLead:   func(r studioRoom) string { return roomLead(company(), r, floorIndex.Get()) },
 				continuing: func() bool { return baseID.Get() != "" }, startOver: func() { carry(func() { fresh(project.Get()) }) },
-				project: project, projectName: projectName, pickProject: func(id string) { carry(func() { fresh(id) }) },
-				linking: linking, path: path, link: link,
-				lead: lead, candidate: candidate, leadName: leadName, swarm: swarmSelected, seats: seatCount, setSeats: seats.Set,
+				project: project,
+				lead:    lead, candidate: candidate, leadName: leadName, swarm: swarmSelected, seats: seatCount, setSeats: seats.Set,
 				pickLead: func(id string) {
 					if newLead(id); swarmSelected() {
 						native.Set(false)
@@ -2777,7 +2790,18 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 				},
 				brief: written(brief, func(d *assignmentDraft) *core.Signal[string] { return d.brief }), criteria: written(criteria, func(d *assignmentDraft) *core.Signal[string] { return d.criteria }),
 				check: written(check, func(d *assignmentDraft) *core.Signal[string] { return d.check }), designCheck: written(designCheck, func(d *assignmentDraft) *core.Signal[string] { return d.designCheck }),
-				qualityCheck: written(qualityCheck, func(d *assignmentDraft) *core.Signal[string] { return d.qualityCheck }), hint: orderHint,
+				qualityCheck: written(qualityCheck, func(d *assignmentDraft) *core.Signal[string] { return d.qualityCheck }),
+				blocked: func() string {
+					switch {
+					case needsLead():
+						return locales.StudioSelectLead(cx)
+					case swarmSelected() && !swarmReady():
+						return locales.StudioSwarmSetup(cx)
+					case candidate().Paused:
+						return candidate().Name + " · " + locales.BotsPausedBadge(cx)
+					}
+					return ""
+				},
 				native: native, kickoff: kickoff, members: text(memberText), parallel: text(parallelText), quotas: text(quotaText), budget: text(budgetText), swarmHint: swarmHint,
 				canCycle: canCycle, cycling: cyclePreview, managed: managed, recruit: recruitHeads, release: autoRelease, cycleHint: cycleHint,
 				objective: text(objective), cycleBudget: text(cycleBudget), cycleTurns: text(cycleTurns), turnMinutes: text(turnMinutes), checkMinutes: text(checkMinutes),
@@ -2787,21 +2811,32 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 				planPlace: func(p studioPlan) string { return projectLabel(p.Project) + " · " + roomName(p.Room, p.Floor) },
 			},
 		}
-		// The orders open on their list again after a tab closed them over an order or the form.
+		// The missions stay out of the way of what lies over them: a revision left with its page is dropped, and a mission that opens becomes the current one.
 		cx.Effect(func() {
-			if !app.Shell.MoreDetailOpen.Get() {
-				app.Shell.StudioOrder.Set("")
-				app.Shell.StudioOrderOnly = false
-				ordering.Set(false)
+			if slices.ContainsFunc(app.Shell.PhoneRoutes(), func(r state.PhoneRoute) bool { return r.Page == state.PhoneOrders || r.Page == state.PhoneOrder }) {
+				return
 			}
+			cx.Untrack(func() { revising.Set("") })
 		})
-		return studioControlRoomPhone(cx, controlDeps, phoneProject, func(id string) {
-			if it := find(id); it.Studio != nil {
-				reveal(it)
-				app.Shell.StudioOrderOnly = true
-				app.Shell.MoreDetailOpen.Set(true)
+		cx.Effect(func() {
+			id := app.Shell.StudioOrder.Get()
+			// An order being written over the mission's page has the form until it is sent or left.
+			if ordering.Get() || id == "" || !game.Ready.Get() {
+				return
 			}
-		}, func(cx *core.Scope) core.Node { return studioOrdersPhone(cx, page) })
+			it := find(id)
+			cx.Untrack(func() {
+				switch {
+				case it.Studio == nil:
+					app.Shell.StudioOrder.Set("")
+				case current().ID != id:
+					show(it)
+				}
+			})
+		})
+		out.orders = page
+		out.control = newControlPhone(cx, controlDeps, phoneProject)
+		return nil
 	}
 	open := func(i int) {
 		if inWing() {

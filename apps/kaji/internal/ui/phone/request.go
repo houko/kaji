@@ -1,0 +1,589 @@
+package phone
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// RequestPlace is where a RequestCard stands, which decides how much of the request it shows.
+type RequestPlace uint8
+
+const (
+	// InDeck is the Control page: who asks, four lines, and the answers that need no typing.
+	InDeck RequestPlace = iota
+	// InThread is the conversation: the whole request with every answer.
+	InThread
+	// InDock is the foot of one of the workspace's tools: as in the deck, without the head.
+	InDock
+)
+
+const (
+	// shortLines is how much of a command the deck shows, and threadLines the conversation before it is opened.
+	shortLines  = 4
+	threadLines = 12
+	// deckChoices is the most options a question may have to be answered from the deck.
+	deckChoices = 4
+	// shortChoice is how many characters a choice may have to share its row with another.
+	shortChoice = 10
+)
+
+// RequestCard is one thing the app waits for the user to decide: a permission, a question, a plan or a finished mission. Mount one card for each Request.Key (Requests does): a card keeps the request it was given, and ignores taps for state.CardGuard after it came up, which were meant for the one before. The outcome of its answer takes the answers' place while state.ControlState holds it.
+type RequestCard struct {
+	App     *state.AppState
+	Request state.ControlRequest
+	Place   RequestPlace
+	// TestID starts the ids of the card's parts, "request" when empty.
+	TestID string
+	// Avatar, Name and Work are who asks and what they work on, for the deck's head. Queue stands at its right.
+	Avatar     core.Node
+	Name, Work func() string
+	Queue      core.Node
+	// Note stands under a permission's command.
+	Note core.Node
+	// OnOpen shows the request in full: its conversation, or its order.
+	OnOpen func()
+}
+
+// RequestKind says what req asks for, in a line.
+func RequestKind(cx *core.Scope, req state.ControlRequest) string {
+	switch req.Kind {
+	case state.ControlPermission:
+		p := req.Card.Permission
+		switch {
+		case p.Command != "":
+			return locales.PhoneAsksCommand(cx)
+		case p.FilePath != "" && editsFiles(p.ToolName):
+			return locales.PhoneAsksEdit(cx)
+		}
+		return locales.PhoneAsksUse(cx, p.ToolName)
+	case state.ControlPlan:
+		return locales.PhoneAsksPlan(cx)
+	case state.ControlAccept:
+		return locales.PhoneAsksAccept(cx)
+	}
+	if n := len(req.Card.Question.Questions); n > 1 {
+		return locales.PhoneAsksQuestions(cx, n)
+	}
+	return locales.PhoneAsksQuestion(cx)
+}
+
+// editsFiles reports whether tool, by the names the providers give theirs, changes the file it asks about.
+func editsFiles(tool string) bool {
+	tool = strings.ToLower(tool)
+	return slices.ContainsFunc([]string{"edit", "write", "patch", "filechange"}, func(s string) bool { return strings.Contains(tool, s) })
+}
+
+func requestIcon(kind state.ControlRequestKind) Icon {
+	switch kind {
+	case state.ControlPermission:
+		return lucide.SquareTerminal
+	case state.ControlPlan:
+		return lucide.ListTodo
+	case state.ControlAccept:
+		return lucide.ClipboardCheck
+	}
+	return lucide.MessageCircleQuestionMark
+}
+
+// permissionText is what a permission would do, in full: its command, else the file or the description it names.
+func permissionText(p protocol.AgentPermissionRequest) (text string, mono bool) {
+	for _, c := range []struct {
+		text string
+		mono bool
+	}{{p.Command, true}, {p.FilePath, true}, {p.Description, false}, {p.Title, false}} {
+		if t := strings.TrimSpace(c.text); t != "" {
+			return t, c.mono
+		}
+	}
+	return "", false
+}
+
+// joiner forbids a line break and takes no room. Text styles have no option for where lines break: https://github.com/nsgo-dev/nsgo/issues/5479
+const joiner = "\u2060"
+
+// unbroken is command so that a line breaks at its spaces only: a break after the hyphen of "-count" reads as another flag. One word longer than a line still breaks, as it has to.
+func unbroken(command string) string {
+	var b strings.Builder
+	runes := []rune(command)
+	for i, r := range runes {
+		b.WriteRune(r)
+		word := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_'
+		if i+1 < len(runes) && !word && !isSpace(r) && !isSpace(runes[i+1]) {
+			b.WriteString(joiner)
+		}
+	}
+	return b.String()
+}
+
+func isSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }
+
+// requestCard is a mounted RequestCard.
+type requestCard struct {
+	RequestCard
+	cx     *core.Scope
+	colors Colors
+	// ready is when the card starts to take taps.
+	ready time.Time
+}
+
+func (r RequestCard) Render(cx *core.Scope) core.Node {
+	if r.TestID == "" {
+		r.TestID = "request"
+	}
+	c := &requestCard{RequestCard: r, cx: cx, colors: ColorsOf(cx)}
+	c.guard()
+	var body []core.Node
+	switch r.Request.Kind {
+	case state.ControlPermission:
+		body = c.permission()
+	case state.ControlPlan:
+		body = c.plan()
+	case state.ControlAccept:
+		body = c.accept()
+	default:
+		body = c.question()
+	}
+	pad := core.All(14)
+	if r.Place == InThread {
+		pad = core.Edges{Top: 13, Left: 14, Right: 14, Bottom: 14}
+	}
+	return core.View{TestID: r.TestID + "-card", Role: core.RoleGroup, LabelFunc: func() string { return RequestKind(cx, r.Request) }, Style: core.Style{Padding: pad, Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: theme.Filled(c.colors.Surface), Children: append([]core.Node{c.head()}, body...)}
+}
+
+// guard has the card ignore taps for a moment, as what is under the finger has just changed.
+func (c *requestCard) guard() { c.ready = c.cx.Now().Add(state.CardGuard) }
+
+// guarded is press once the card takes taps.
+func (c *requestCard) guarded(press func()) func() {
+	return func() {
+		if !c.cx.Now().Before(c.ready) {
+			press()
+		}
+	}
+}
+
+// off reports whether nothing can be answered, as the host that asks does not hear it.
+func (c *requestCard) off() bool { return c.Request.Card.HostID == "" && !Online(c.App) }
+
+// answer sends the answer and says outcome in its place. Everything but forward work, such as a denial, gets the lighter haptic.
+func (c *requestCard) answer(outcome string, forward bool, send func() bool) {
+	if !c.App.Control.Answer(c.Request, outcome, send) {
+		return
+	}
+	if forward {
+		c.cx.PlayHaptic(core.HapticSuccess)
+	} else {
+		c.cx.PlayHaptic(core.HapticLight)
+	}
+	c.cx.Announce(outcome)
+}
+
+// answers shows the answers, or in their place the one that was given.
+func (c *requestCard) answers(answers core.Node) core.Node {
+	given := core.NewMemo(c.cx, func() string {
+		h, _ := c.App.Control.Held(c.Request.Key)
+		return h.Outcome
+	}).Get
+	return core.Show{When: func() bool { return given() != "" }, Then: func(*core.Scope) core.Node {
+		return core.View{TestID: c.TestID + "-outcome", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(buttonHeight)}, Children: []core.Node{
+			theme.Icon(lucide.Check, 19, c.colors.Up), Label(given, TypeLabel, c.colors.Muted, 1),
+		}}
+	}, Else: func(*core.Scope) core.Node { return answers }}
+}
+
+func (c *requestCard) button(id string, kind Kind, text func(*core.Scope) string, press func()) core.Node {
+	return Equal(c.cx, Button{TestID: c.TestID + "-" + id, Kind: kind, Text: func() string { return text(c.cx) }, Disabled: c.off, OnPress: c.guarded(press)})
+}
+
+// open is a button that shows the request in full.
+func (c *requestCard) open(text func(*core.Scope) string) core.Node {
+	return Equal(c.cx, Button{TestID: c.TestID + "-open", Text: func() string { return text(c.cx) }, OnPress: c.guarded(c.OnOpen)})
+}
+
+// Equal gives a child of a row of buttons the same width as its neighbours, or on the narrowest phones a share by its label, so that none wraps.
+func Equal(cx *core.Scope, n core.Node) core.Node {
+	return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
+		if cx.Env().Window().Width < 360 {
+			return core.Style{}
+		}
+		return core.Style{FlexBasis: core.Pt(0)}
+	}, Children: []core.Node{n}}
+}
+
+func buttonRow(children ...core.Node) core.Node {
+	return core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: children}
+}
+
+// head says who asks and what for in the deck, and what for elsewhere.
+func (c *requestCard) head() core.Node {
+	cx, colors := c.cx, c.colors
+	kind := func() string { return RequestKind(cx, c.Request) }
+	fill := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
+	if c.Place != InDeck {
+		title := kind
+		if c.Request.Kind == state.ControlAccept {
+			title = func() string { return c.Request.Mission.Title }
+		}
+		kids := []core.Node{theme.IconOf(requestIcon(c.Request.Kind), 19, colors.Waiting), Label(title, TypeLabel.Merge(fill).Merge(core.Style{FontWeight: ui.Semibold}), colors.Text, 2)}
+		if !c.Request.Since.IsZero() {
+			kids = append(kids, Label(func() string { return c.Request.Since.Local().Format("15:04") }, TypeMeta, colors.Faint, 1))
+		}
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(24)}, Children: kids}
+	}
+	name := Label(c.Name, TypeName.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Text, 1)
+	name.StyleFunc = func() core.Style {
+		if c.Work != nil && c.Work() != "" {
+			return core.Style{Color: colors.Text(), MaxWidth: core.Pct(60)}
+		}
+		return core.Style{Color: colors.Text(), MaxWidth: core.Pct(100)}
+	}
+	line := []core.Node{name}
+	if c.Work != nil {
+		line = append(line, Label(c.Work, TypeWork.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Muted, 1))
+	}
+	kids := []core.Node{base.Button{TestID: c.TestID + "-head", LabelFunc: func() string {
+		name := c.Name()
+		if c.Work != nil && c.Work() != "" {
+			name += ", " + c.Work()
+		}
+		return name + ", " + kind()
+	}, OnPress: func(core.PressEvent) { c.guarded(c.OnOpen)() }, Style: fill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(Target)}), StyleFunc: Pressed(cx), Children: []core.Node{
+		c.Avatar,
+		core.View{Style: fill, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 7}, Children: line},
+			Label(kind, TypeKind, colors.Waiting, 1),
+		}},
+	}}}
+	if c.Queue != nil {
+		kids = append(kids, c.Queue)
+	}
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: kids}
+}
+
+// box holds a command, a plan or a list of choices.
+func (c *requestCard) box(children ...core.Node) core.Node {
+	return core.View{TestID: c.TestID + "-text", Style: core.Style{Overflow: core.Hidden}.Merge(Rounded(RadiusBox)), StyleFunc: theme.Filled(c.colors.CommandFill), Children: children}
+}
+
+// permission asks to allow a command or another use of a tool. Allow shows only while every line does: a longer command opens first, here or in its conversation.
+func (c *requestCard) permission() []core.Node {
+	cx, colors := c.cx, c.colors
+	p, card := c.Request.Card.Permission, c.Request.Card
+	limit := shortLines
+	if c.Place == InThread {
+		limit = threadLines
+	}
+	text, mono := permissionText(p)
+	long, whole := core.NewSignal(cx, text != ""), core.NewSignal(cx, false)
+	style, shown := TypeBody, text
+	if mono {
+		style, shown = TypeMonoBox, unbroken(text)
+	}
+	var out []core.Node
+	if text != "" {
+		full := Label(func() string { return shown }, style, colors.Text, 0)
+		// The unseen copy has every line, so a command whose end does not show is never taken for a short one.
+		full.OnTextLayout = func(lines []core.TextLine) { long.Set(len(lines) > limit) }
+		box := c.box(core.View{Style: core.Style{Padding: core.Symmetric(10, 12)}, Children: []core.Node{
+			core.Dynamic(func(*core.Scope) core.Node {
+				n := limit
+				if whole.Get() {
+					n = 0
+				}
+				t := Label(func() string { return shown }, style, colors.Text, n)
+				t.Label = text
+				return t
+			}),
+			core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Right: core.Pt(12), Top: core.Pt(10), Opacity: core.Alpha(0)}, PointerEvents: core.PointerEventsNone, AccessibilityElementsHidden: func() bool { return true }, Children: []core.Node{full}},
+		}})
+		if c.Place == InThread {
+			// The joiners of the shown text must not reach a shell, so the box copies the command itself.
+			menu := core.NewSignal(cx, false)
+			box = ui.ContextMenu{TestID: c.TestID + "-copy", Open: menu.Get, OnOpenChange: func(v bool, _ base.Reason) { menu.Set(v) }, Trigger: box, Children: []core.Node{
+				ui.MenuItem{Icon: lucide.Copy, TextFunc: func() string { return locales.ActionCopy(cx) }, OnSelect: func() { cx.SetClipboard(text) }},
+			}}
+		}
+		out = append(out, box)
+	}
+	if d := strings.TrimSpace(p.Description); d != "" && d != text && c.Place == InThread {
+		out = append(out, Label(func() string { return d }, TypeBody, colors.Muted, 0))
+	}
+	if c.Note != nil {
+		out = append(out, c.Note)
+	}
+	decide := func(outcome string, forward bool, d protocol.PermissionDecision) {
+		c.answer(outcome, forward, func() bool { return c.App.DecidePermission(card, d, "") })
+	}
+	cut := core.NewMemo(cx, func() bool { return long.Get() && !whole.Get() }).Get
+	row := buttonRow(
+		c.button("deny", Secondary, locales.PermissionDeny, func() { decide(locales.PhoneDenied(cx), false, protocol.PermissionDeny) }),
+		Equal(cx, core.Show{When: cut, Then: func(cx *core.Scope) core.Node {
+			return Button{TestID: c.TestID + "-view", Text: func() string { return locales.PhoneViewFull(cx) }, OnPress: c.guarded(func() {
+				if c.Place != InThread {
+					c.OnOpen()
+					return
+				}
+				// Allow comes up under the finger.
+				c.guard()
+				whole.Set(true)
+			})}
+		}, Else: func(cx *core.Scope) core.Node {
+			return Button{TestID: c.TestID + "-allow", Kind: Primary, Text: func() string { return locales.PermissionAllowOnce(cx) }, Disabled: c.off, OnPress: c.guarded(func() { decide(locales.PhoneAllowedOnce(cx), true, protocol.PermissionAllowOnce) })}
+		}}),
+	)
+	if c.Place != InThread {
+		return append(out, c.answers(row))
+	}
+	// Always counts for every later use of the tool and not for this command alone, so it names the tool.
+	sure := core.NewSignal(cx, false)
+	return append(out, c.answers(core.View{Style: core.Style{Gap: 2, Margin: core.Edges{Bottom: -10}}, Children: []core.Node{
+		row,
+		core.Show{When: func() bool { return !cut() && p.ToolName != "" }, Then: func(cx *core.Scope) core.Node {
+			return core.Group{
+				Button{TestID: c.TestID + "-always", Kind: Plain, Text: func() string { return locales.PhoneAlwaysAllow(cx, p.ToolName) }, Disabled: c.off, OnPress: c.guarded(func() { sure.Set(true) })},
+				ui.AlertDialog{TestID: c.TestID + "-always-confirm", Open: sure.Get, OnOpenChange: func(v bool, _ base.Reason) { sure.Set(v) }, TitleFunc: func() string { return locales.PhoneAlwaysAllowAsk(cx, p.ToolName) }, DescriptionFunc: func() string { return locales.PhoneAlwaysAllowScope(cx, p.ToolName) }, Actions: []ui.AlertAction{
+					{TestID: c.TestID + "-always-cancel", Role: core.AlertCancel, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.ActionCancel(cx) }},
+					{TestID: c.TestID + "-always-yes", Variant: ui.ButtonPrimary, TextFunc: func() string { return locales.PermissionAllowAlways(cx) }, OnPress: func() { decide(locales.PhoneAlwaysAllowed(cx), true, protocol.PermissionAllowAlways) }},
+				}},
+			}
+		}},
+	}}))
+}
+
+// plan asks to approve a plan. In the conversation what is written goes back with it, or along with the approval.
+func (c *requestCard) plan() []core.Node {
+	cx, card := c.cx, c.Request.Card
+	q := card.DraftQuestion()
+	approve := c.button("approve", Primary, locales.StudioControlApprovePlan, func() {
+		c.answer(locales.PhoneApproved(cx), true, func() bool { return c.App.ApproveCard(card, false) })
+	})
+	var out []core.Node
+	if t := strings.TrimSpace(q.Title); t != "" {
+		out = append(out, Label(func() string { return t }, TypeTask, c.colors.Text, 3))
+	}
+	if c.Place != InThread {
+		return append(out, c.answers(buttonRow(c.open(locales.ShellOpen), approve)))
+	}
+	if q.PlanText != "" {
+		out = append(out, c.box(core.View{Style: core.Style{Padding: core.Symmetric(10, 12)}, Children: []core.Node{ui.TextView{Markdown: q.PlanText, Selectable: true}}}))
+	}
+	notes := func() string { return c.App.QuestionAnswerOf(q).Notes }
+	return append(out, c.answers(core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
+		Field{TestID: c.TestID + "-reply-input", Value: notes, OnChange: func(v string) { c.App.SetQuestionNotes(q, v) }, Multiline: true, Disabled: c.off, Placeholder: func() string { return locales.StudioControlReplyPlaceholder(cx) }},
+		buttonRow(
+			Equal(cx, Button{TestID: c.TestID + "-revise", Text: func() string { return locales.HomeReply(cx) }, Disabled: func() bool { return c.off() || strings.TrimSpace(notes()) == "" }, OnPress: c.guarded(func() {
+				c.answer(locales.PhoneAnswered(cx), false, func() bool { return c.App.DenyCard(card) })
+			})}),
+			approve,
+		),
+	}}))
+}
+
+// accept asks to accept a finished mission.
+func (c *requestCard) accept() []core.Node {
+	cx, it := c.cx, c.Request.Mission
+	var out []core.Node
+	if c.Place == InDeck && it.Title != "" && (c.Work == nil || core.Untracked(cx, c.Work) != it.Title) {
+		out = append(out, Label(func() string { return it.Title }, TypeTask, c.colors.Text, 3))
+	}
+	return append(out, c.answers(buttonRow(c.open(locales.ShellOpen), c.button("accept", Primary, locales.PhoneAccept, func() {
+		c.answer(locales.PhoneAccepted(cx), true, func() bool {
+			studio := c.App.Shell.Studio.GetUntracked()
+			if studio == nil {
+				return false
+			}
+			studio.Accept(it)
+			return true
+		})
+	}))))
+}
+
+// single is the question's options when one tap answers it: a single question with one choice.
+func (c *requestCard) single() []protocol.AgentQuestionOption {
+	if qs := c.Request.Card.Question.Questions; len(qs) == 1 && !qs[0].MultiSelect {
+		return qs[0].Options
+	}
+	return nil
+}
+
+func (c *requestCard) pick(q protocol.AgentQuestionRequest, label string) {
+	c.answer(label, false, func() bool {
+		c.App.PickQuestionOption(q, 0, label)
+		return c.App.ApproveCard(c.Request.Card, false)
+	})
+}
+
+// question asks one or more questions. One choice of a single question answers at once; a form or a free answer has a send button, which only the conversation has room for.
+func (c *requestCard) question() []core.Node {
+	cx, colors := c.cx, c.colors
+	q := c.Request.Card.DraftQuestion()
+	title := func(item protocol.AgentQuestionItem, lines int) core.Node {
+		text := item.Question
+		if text == "" {
+			text = item.Header
+		}
+		return Label(func() string { return text }, TypeTask, colors.Text, lines)
+	}
+	options := c.single()
+	if c.Place != InThread {
+		var out []core.Node
+		switch {
+		case len(q.Questions) > 0:
+			out = append(out, title(q.Questions[0], shortLines))
+		case q.Title != "":
+			out = append(out, Label(func() string { return q.Title }, TypeTask, colors.Text, shortLines))
+		}
+		// An option with a description, or one of many, is chosen where all of it can be read.
+		if n := len(options); n == 0 || n > deckChoices || slices.ContainsFunc(options, func(o protocol.AgentQuestionOption) bool { return o.Description != "" }) {
+			return append(out, c.answers(c.open(locales.PhoneAnswer)))
+		}
+		var kids []core.Node
+		for i, o := range options {
+			kids = append(kids, Button{TestID: fmt.Sprintf("%s-option-%d", c.TestID, i), Text: func() string { return o.Label }, Disabled: c.off, OnPress: c.guarded(func() { c.pick(q, o.Label) })})
+		}
+		if len(kids) == 2 && !slices.ContainsFunc(options, func(o protocol.AgentQuestionOption) bool { return len([]rune(o.Label)) > shortChoice }) {
+			return append(out, c.answers(buttonRow(Equal(cx, kids[0]), Equal(cx, kids[1]))))
+		}
+		return append(out, c.answers(core.View{Style: core.Style{Gap: 8}, Children: kids}))
+	}
+
+	var asked, form []core.Node
+	free := len(q.Questions) == 0
+	for i, item := range q.Questions {
+		free = free || len(item.Options) == 0
+		if len(q.Questions) == 1 {
+			// The question stays readable while its answer shows.
+			asked = append(asked, title(item, 0))
+		} else {
+			form = append(form, title(item, 0))
+		}
+		if len(item.Options) == 0 {
+			continue
+		}
+		key := state.QuestionAnswerKey(item)
+		var rows []core.Node
+		for j, o := range item.Options {
+			on := func() bool {
+				return options == nil && slices.Contains(strings.Split(c.App.QuestionAnswerOf(q).Picked[key], ", "), o.Label)
+			}
+			rows = append(rows, c.choice(fmt.Sprintf("%s-option-%d-%d", c.TestID, i, j), o, on, c.guarded(func() {
+				if options != nil {
+					c.pick(q, o.Label)
+					return
+				}
+				c.App.PickQuestionOption(q, i, o.Label)
+			})), Hairline(cx, 12))
+		}
+		form = append(form, c.box(rows...))
+	}
+	if len(q.Questions) == 0 && q.Title != "" {
+		asked = append(asked, Label(func() string { return q.Title }, TypeTask, colors.Text, 0))
+	}
+	if options == nil {
+		reply := func() string { return c.App.QuestionAnswerOf(q).Notes }
+		write := func(v string) { c.App.SetQuestionNotes(q, v) }
+		if len(q.Questions) == 1 && free && !q.Questions[0].MultiSelect {
+			// A free answer goes under its question's own key, which every provider reads.
+			key := state.QuestionAnswerKey(q.Questions[0])
+			reply = func() string { return c.App.QuestionAnswerOf(q).Picked[key] }
+			write = func(v string) { c.App.PickQuestionOption(q, 0, v) }
+		}
+		empty := func() bool { return free && strings.TrimSpace(reply()) == "" }
+		send := c.guarded(func() {
+			if !core.Untracked(cx, empty) {
+				c.answer(locales.PhoneAnswered(cx), false, func() bool { return c.App.ApproveCard(c.Request.Card, false) })
+			}
+		})
+		form = append(form, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8}, Children: []core.Node{
+			Field{TestID: c.TestID + "-reply-input", Value: reply, OnChange: write, OnSubmit: send, Multiline: true, Disabled: c.off, Placeholder: func() string { return locales.StudioControlReplyPlaceholder(cx) }},
+			SendButton(cx, c.TestID+"-reply-send", func() string { return locales.StudioControlReply(cx) }, func() bool { return c.off() || empty() }, send),
+		}})
+	}
+	return append(asked, c.answers(core.View{Style: core.Style{Gap: 10}, Children: form}))
+}
+
+// choice is an option with its description.
+func (c *requestCard) choice(id string, o protocol.AgentQuestionOption, on func() bool, press func()) core.Node {
+	colors := c.colors
+	text := []core.Node{Label(func() string { return o.Label }, TypeLabel, colors.Text, 0)}
+	if o.Description != "" {
+		text = append(text, Label(func() string { return o.Description }, TypeMeta, colors.Faint, 0))
+	}
+	return base.Button{TestID: id, LabelFunc: func() string { return o.Label }, Selected: on, Disabled: c.off, OnPress: func(core.PressEvent) { press() },
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(buttonHeight), Padding: core.Symmetric(8, 12)}, StyleFunc: Pressed(c.cx), Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 1}, Children: text},
+			core.Show{When: on, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }},
+		}}
+}
+
+// Requests are what the selected workspace asks, for its conversation (InThread) or the foot of one of its tools (InDock): the first one, with its outcome once it is answered, and then for a moment the next conversation that waits. note, which may be nil, is what stands under a permission. open shows req in full: the conversation at the request, or the page of a finished mission.
+func Requests(cx *core.Scope, app *state.AppState, place RequestPlace, note func(*core.Scope, state.ControlRequest) core.Node, open func(req state.ControlRequest)) core.Node {
+	first := core.NewMemoFunc(cx, func() []state.ControlRequest {
+		if all := app.Control.Requests(); len(all) > 0 {
+			return all[:1]
+		}
+		return nil
+	}, func(a, b []state.ControlRequest) bool {
+		return slices.EqualFunc(a, b, func(a, b state.ControlRequest) bool { return a.Key == b.Key })
+	}).Get
+	next := core.NewMemoFunc(cx, func() state.ControlRow {
+		r, ok := app.Control.Current()
+		if !ok {
+			return state.ControlRow{}
+		}
+		n, _ := app.Control.Next(r.Key)
+		return n
+	}, func(a, b state.ControlRow) bool { return a.Key == b.Key }).Get
+	return core.Group{
+		core.Each(first, func(r state.ControlRequest) string { return r.Key }, func(cx *core.Scope, req func() state.ControlRequest, _ func() int) core.Node {
+			r := core.Untracked(cx, req)
+			card := RequestCard{App: app, Request: r, Place: place, OnOpen: func() { open(r) }}
+			if note != nil {
+				card.Note = note(cx, r)
+			}
+			return card
+		}),
+		core.Show{When: func() bool { return len(first()) == 0 && next().Key != "" }, Then: func(cx *core.Scope) core.Node {
+			row := core.Untracked(cx, next)
+			return Button{TestID: "request-next", Icon: lucide.ArrowRight, Text: func() string { return locales.PhoneNextPerson(cx, RowName(row)) }, OnPress: func() { app.Control.Open(row) }}
+		}},
+	}
+}
+
+// FailedCard says why work stopped and what brings it on.
+type FailedCard struct {
+	TestID string
+	Reason func() string
+	// Action goes on with the work. Other stands before it and may be nil.
+	Action Button
+	Other  *Button
+}
+
+func (f FailedCard) Render(cx *core.Scope) core.Node {
+	colors := ColorsOf(cx)
+	action := f.Action
+	action.Kind = Primary
+	kids := []core.Node{Equal(cx, action)}
+	if f.Other != nil {
+		kids = append([]core.Node{Equal(cx, *f.Other)}, kids...)
+	}
+	return core.View{TestID: f.TestID, Style: core.Style{Padding: core.All(14), Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
+			theme.Icon(lucide.CircleX, 19, colors.Danger), Label(func() string { return locales.PhoneAsksFailed(cx) }, TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), colors.Text, 1),
+		}},
+		// The reason wraps in full: what to do about it is often in its last words.
+		Label(f.Reason, TypeBody, colors.Danger, 0),
+		buttonRow(kids...),
+	}}
+}

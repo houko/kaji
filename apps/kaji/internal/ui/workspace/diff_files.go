@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
@@ -105,6 +106,39 @@ func (n *diffNav) hunk(step int) (diffHunkMark, bool) {
 // gitOp runs one git mutation on the selected workspace's checkout and refreshes the diff.
 type gitOp func(op func(ctx context.Context, cwd string) error, okMsg string)
 
+// refreshCheckout reads the selected workspace's checkout again. Goroutines may call it, so the selection is read on the graph goroutine.
+func refreshCheckout(app *state.AppState) {
+	app.Scope.Post(func() {
+		if ws := app.SelectedWorkspace(); ws != nil {
+			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+		}
+	})
+}
+
+// diffGitOp runs a git command of a page about changes on the selected workspace's checkout, and reads that again.
+func diffGitOp(app *state.AppState) gitOp {
+	return func(op func(ctx context.Context, cwd string) error, okMsg string) {
+		ws := app.SelectedWorkspace()
+		if ws == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if err := op(ctx, ws.Cwd); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				return
+			}
+			app.Scope.Post(func() {
+				if okMsg != "" {
+					app.NotifyInfo(okMsg)
+				}
+			})
+			refreshCheckout(app)
+		}()
+	}
+}
+
 // diffScopeSelect picks what the Review pane compares, remembered per workspace: the branch against its base with uncommitted edits (the default), the latest agent turn or one earlier turn, the uncommitted changes, the index, or the branch's commits (t3code's DiffPanel scope picker).
 func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
 	return motion.Select[string]{
@@ -162,17 +196,20 @@ func turnStatLabel(cx *core.Scope, t state.TurnDiff) string {
 	return locales.DiffTurnStat(cx, strconv.Itoa(t.Stat.Additions), strconv.Itoa(t.Stat.Deletions), t.Stat.Files)
 }
 
+// diffSharesWorktree reports whether the turn shown ran beside another agent in the same checkout (tracked).
+func diffSharesWorktree(app *state.AppState) bool {
+	if app.DiffMode.Get() != protocol.DiffModeTurn {
+		return false
+	}
+	t := app.DiffReview.SelectedTurn()
+	return t != nil && t.Stat != nil && t.Stat.SharedWorktree
+}
+
 // diffSharedWorktreeHint warns that a turn diff includes other agents' edits, when another agent ran in the same checkout during the turn.
 func diffSharedWorktreeHint(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
-		When: func() bool {
-			if app.DiffMode.Get() != protocol.DiffModeTurn {
-				return false
-			}
-			t := app.DiffReview.SelectedTurn()
-			return t != nil && t.Stat != nil && t.Stat.SharedWorktree
-		},
+		When: func() bool { return diffSharesWorktree(app) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "diff-shared-worktree",
@@ -187,6 +224,22 @@ func diffSharedWorktreeHint(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		},
 	}
+}
+
+// diffEmptyText says why there is no file to show (tracked).
+func diffEmptyText(cx *core.Scope, app *state.AppState) string {
+	switch {
+	case app.DiffReview.Error.Get() != nil:
+		if app.DiffReview.Error.Get().Code == protocol.CheckoutErrCheckpointMissing {
+			return locales.DiffCheckpointMissing(cx)
+		}
+		return app.DiffReview.Error.Get().Message
+	case app.DiffMode.Get() == protocol.DiffModeTurn && app.DiffReview.SelectedTurn() == nil:
+		return locales.DiffNoTurns(cx)
+	case len(app.DiffFiles.Get()) > 0:
+		return locales.DiffOnlyTests(cx)
+	}
+	return locales.DiffNoChanges(cx)
 }
 
 // diffEmptyState explains why the pane shows no file: a turn checkpoint the repository no longer holds, no turn to show, only test files changed while they are hidden, or no changes at all.
@@ -214,20 +267,7 @@ func diffEmptyState(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return theme.StatusSuccess(cx.Dark())
 			}),
-			theme.Textf(func() string {
-				switch {
-				case app.DiffReview.Error.Get() != nil:
-					if app.DiffReview.Error.Get().Code == protocol.CheckoutErrCheckpointMissing {
-						return locales.DiffCheckpointMissing(cx)
-					}
-					return app.DiffReview.Error.Get().Message
-				case app.DiffMode.Get() == protocol.DiffModeTurn && app.DiffReview.SelectedTurn() == nil:
-					return locales.DiffNoTurns(cx)
-				case len(app.DiffFiles.Get()) > 0:
-					return locales.DiffOnlyTests(cx)
-				}
-				return locales.DiffNoChanges(cx)
-			}, 14, ui.Medium, colors.Text),
+			theme.Textf(func() string { return diffEmptyText(cx, app) }, 14, ui.Medium, colors.Text),
 		},
 	}
 }

@@ -22,6 +22,9 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return state.MirrorSource{}
 	}
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return workspaceMirrorSheet(cx, app, source)
+	}
 	return motion.Dialog{
 		TestID:    "workspace-mirror-dialog",
 		Open:      func() bool { return mr.Source.Get() != nil },

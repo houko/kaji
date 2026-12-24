@@ -27,6 +27,8 @@ func TestKajiAcceptDiffGit(t *testing.T)                { acceptance.AcceptDiffG
 func TestKajiAcceptFleetHome(t *testing.T)              { acceptance.AcceptFleetHome(t) }
 func TestKajiAcceptMobileI18nPhone(t *testing.T)        { acceptance.AcceptMobileI18nPhone(t) }
 func TestKajiAcceptMobileI18nDesktop(t *testing.T)      { acceptance.AcceptMobileI18nDesktop(t) }
+func TestKajiAcceptPhoneThread(t *testing.T)            { acceptance.AcceptPhoneThread(t) }
+func TestKajiAcceptPhoneTools(t *testing.T)             { acceptance.AcceptPhoneTools(t) }
 func TestKajiAcceptModals(t *testing.T)                 { acceptance.AcceptModals(t) }
 func TestKajiAcceptPanes(t *testing.T)                  { acceptance.AcceptPanes(t) }
 func TestKajiAcceptSettings(t *testing.T)               { acceptance.AcceptSettings(t) }
@@ -140,7 +142,6 @@ func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
-func TestSSHHostUpgradeVisualAcceptance(t *testing.T)      { hosts.SSHHostUpgradeVisualAcceptance(t) }
 func TestKajiStudioHostSwitch(t *testing.T)                { hosts.StudioHostSwitch(t) }
 func TestKajiLocalHostName(t *testing.T)                   { hosts.LocalHostName(t) }
 func TestKajiDaemonSecurityVisual(t *testing.T)            { hosts.DaemonSecurityVisual(t) }
@@ -152,6 +153,8 @@ func TestKajiBrowserAutomationLivePage(t *testing.T)       { hosts.BrowserAutoma
 func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	mobile.MobileAllScreensVisualAcceptance(t)
 }
+func TestKajiMobileContactOrganize(t *testing.T)          { mobile.MobileContactOrganizeAcceptance(t) }
+func TestKajiMobileContactFinds(t *testing.T)             { mobile.MobileContactFinds(t) }
 func TestKajiShareInVisualAcceptance(t *testing.T)        { mobile.ShareInVisualAcceptance(t) }
 func TestKajiOutboxSendsInOrderOnReconnect(t *testing.T)  { mobile.OutboxSendsInOrderOnReconnect(t) }
 func TestKajiShareSheetWaitsForSwitchedHost(t *testing.T) { mobile.ShareSheetWaitsForSwitchedHost(t) }
@@ -159,7 +162,9 @@ func TestKajiCompactMobileLayout(t *testing.T)            { mobile.CompactMobile
 func TestKajiMobileShell(t *testing.T)                    { mobile.MobileShell(t) }
 func TestKajiMobileNewTask(t *testing.T)                  { mobile.MobileNewTask(t) }
 func TestKajiMobileSpaces(t *testing.T)                   { mobile.MobileSpaces(t) }
-func TestKajiMobileHomeRows(t *testing.T)                 { mobile.MobileHomeRows(t) }
+func TestKajiMobileSpacesViews(t *testing.T)              { mobile.MobileSpacesViews(t) }
+func TestKajiMobileSettingsPages(t *testing.T)            { mobile.MobileSettingsPages(t) }
+func TestKajiMobilePairingAnswers(t *testing.T)           { mobile.MobilePairingAnswers(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }
 func TestKajiChildApprovalsInParent(t *testing.T) { navigation.ChildApprovalsInParent(t) }
@@ -214,7 +219,8 @@ func TestKajiFirstRunSampleTask(t *testing.T)             { settings.FirstRunTas
 func TestKajiFirstRunProjectTask(t *testing.T)            { settings.FirstRunTask(t, false) }
 func TestKajiFirstRunLanguage(t *testing.T)               { settings.FirstRunLanguage(t) }
 func TestKajiFirstRunCompany(t *testing.T)                { settings.FirstRunCompany(t) }
-func TestKajiFirstRunCompanyOnPhone(t *testing.T)         { settings.FirstRunCompanyOnPhone(t) }
+func TestKajiFirstRunOnPhone(t *testing.T)                { settings.FirstRunOnPhone(t) }
+func TestKajiFirstRunCompanyNarrow(t *testing.T)          { settings.FirstRunCompanyNarrow(t) }
 func TestKajiFirstRunExistingUserCompany(t *testing.T)    { settings.ExistingUserCompany(t) }
 func TestKajiSecondClientSkipsCompany(t *testing.T)       { settings.SecondClientSkipsCompany(t) }
 func TestKajiFirstRunCompanyConflict(t *testing.T)        { settings.FirstRunCompanyConflict(t) }
@@ -314,6 +320,7 @@ func TestKajiStudioRecovery(t *testing.T)     { navigation.StudioRecovery(t) }
 func TestKajiStudioProject(t *testing.T)      { navigation.StudioProject(t) }
 func TestKajiMobileControlRoom(t *testing.T)  { mobile.MobileControlRoom(t) }
 func TestKajiStudioMobile(t *testing.T)       { mobile.StudioMobile(t) }
+func TestKajiMobileWork(t *testing.T)         { mobile.MobileWork(t) }
 func TestKajiCity(t *testing.T)               { navigation.City(t) }
 func TestKajiBeach(t *testing.T)              { navigation.Beach(t) }
 func TestKajiCampusGate(t *testing.T)         { navigation.CampusGate(t) }

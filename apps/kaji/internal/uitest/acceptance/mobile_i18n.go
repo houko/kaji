@@ -87,23 +87,23 @@ func localizedLabel(t *testing.T, app *nsgotest.App, selector string) {
 	}
 }
 
-// AcceptMobileI18nPhone walks a 390×844 phone in Simplified Chinese: the tab bar's pages, a workspace with its pane picker, ⋯ menu, Files and Review sheet, the ＋ dispatch sheet, every More destination and every Settings section, checking each for English leftovers and overflowing text; then it switches the language to Japanese from Settings and the tab bar follows.
+// AcceptMobileI18nPhone walks a 390×844 phone in Simplified Chinese: the tab bar's pages, a workspace's conversation with a message's actions, the steps and the Git and Changes pages, the ＋ dispatch sheet, every More destination and every Settings section, checking each for English leftovers and overflowing text; then it switches the language to Japanese from Settings and the tab bar follows.
 func AcceptMobileI18nPhone(t *testing.T) {
 	const w = 390
 	app, cl, ws := fixture.AcceptI18nApp(t, "zh-Hans", w, 844, core.IdiomPhone)
 	shot := func(name string) { app.Settle(); app.Screenshot("accept-mobile-i18n/phone-" + name) }
 
-	// 1. Home with the tab bar, every tab named in Chinese.
-	app.WaitFor("id:home-surface", 5*time.Second)
+	// 1. The control room with the tab bar, every tab named in Chinese.
+	app.WaitFor("id:control-room-surface", 5*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
-	fixture.TabSelected(t, app, "tab-home")
+	fixture.TabSelected(t, app, "tab-control")
 	localizedLabel(t, app, "id:open-settings")
-	for _, tab := range []string{"tab-control", "tab-home", "tab-spaces", "tab-bots"} {
+	for _, tab := range []string{"tab-control", "tab-spaces", "tab-team"} {
 		localizedLabel(t, app, fixture.MobileTabSelector(tab))
 	}
-	app.WaitFor("id:tab-bar >> text:主页", 3*time.Second)
-	acceptLocalized(t, app, "home", w)
-	shot("01-home")
+	app.WaitFor("id:tab-bar >> text:团队", 3*time.Second)
+	acceptLocalized(t, app, "control", w)
+	shot("01-control")
 
 	// 2. Spaces lists the workspace; its row opens the workspace over the tab bar.
 	fixture.PressMobileTab(app, "tab-spaces")
@@ -115,18 +115,10 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app.Press("id:ws-row-" + ws.Workspace.ID)
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
-	app.WaitFor("id:ws-mobile-review", 10*time.Second)
-	if got := app.Find("id:mobile-workspace-title").Text; got != "release-notes" {
-		t.Fatalf("mobile header title = %q", got)
-	}
-	// The reply's actions are named in the app's language.
-	for _, l := range []string{"复制", "朗读", "从此处分叉", "回退到此处"} {
-		app.WaitFor("label:"+l, 3*time.Second)
-	}
-	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-review", "id:ws-mobile-design", "id:ws-mobile-more"} {
+	app.WaitFor("id:assistant-message", 10*time.Second)
+	app.WaitFor("id:thread-diff", 10*time.Second)
+	for _, sel := range []string{"id:btn-mobile-back", "id:thread-diff", "id:thread-steps", "id:composer-add"} {
 		localizedLabel(t, app, sel)
-	}
-	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-more", "id:ws-mobile-design", "id:ws-mobile-review"} {
 		if f := app.Find(sel).WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > w {
 			t.Errorf("%s is off the %dpt screen: %+v", sel, w, f)
 		}
@@ -134,36 +126,39 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	acceptLocalized(t, app, "workspace", w)
 	shot("03-workspace-chat")
 
-	// 3. The header is one row with no pane picker: the main view is always the chat, and the other panes show as sheets over it.
-	app.WaitForGone("id:btn-mobile-pane-switcher", 3*time.Second)
-	if h := app.Find("id:mobile-workspace-header").WindowFrame().Size.Height; h > 56 {
+	// 3. A long press names a reply's actions in the app's language.
+	app.LongPress("id:assistant-message >> nth=0")
+	app.WaitFor("id:message-copy", 3*time.Second)
+	acceptLocalized(t, app, "message actions", w)
+	shot("04-message-actions")
+	app.Back()
+	app.WaitForGone("id:message-copy", 3*time.Second)
+	app.Press("id:thread-steps")
+	app.WaitFor("id:thread-steps-sheet >> id:thread-step >> nth=0", 3*time.Second)
+	shot("05-steps")
+	app.Back()
+	app.WaitForGone("id:thread-steps-sheet >> id:thread-step >> nth=0", 3*time.Second)
+
+	// 4. The header is one row; Git opens as a page whose back is the chat.
+	if h := app.Find("id:mobile-workspace-header").WindowFrame().Size.Height; h > 64 {
 		t.Errorf("the phone workspace header is %vpt tall, want one row", h)
 	}
+	app.Key("mod+alt+5")
+	app.WaitFor("id:phone-pane-git", 3*time.Second)
+	localizedLabel(t, app, "id:btn-mobile-back")
+	acceptLocalized(t, app, "git page", w)
+	shot("07-git")
+	app.Press("id:btn-mobile-back")
+	app.WaitForGone("id:phone-pane-git", 3*time.Second)
 
-	// 4. The tools menu lists the sheets and actions by name; Git opens as a sheet that closes back to the chat.
-	app.Press("id:ws-mobile-more")
-	app.WaitFor("id:ws-mobile-pane-git", 3*time.Second)
-	for _, item := range []string{"ws-mobile-pane-git", "ws-mobile-pane-terminal", "ws-mobile-files", "ws-mobile-pane-browser", "ws-mobile-pane-scripts"} {
-		app.WaitFor("id:"+item, 3*time.Second)
-	}
-	acceptLocalized(t, app, "workspace more menu", w)
-	shot("06-workspace-more")
-	app.Press("id:ws-mobile-pane-git")
-	app.WaitFor("id:pane-sheet", 3*time.Second)
-	localizedLabel(t, app, "id:pane-sheet-close")
-	acceptLocalized(t, app, "git sheet", w)
-	shot("07-git-sheet")
-	app.Press("id:pane-sheet-close")
-	app.WaitForGone("id:pane-sheet", 3*time.Second)
-
-	// 5. The diff stat opens Review as a sheet with the changed file.
-	app.Press("id:ws-mobile-review")
-	app.WaitFor("id:pane-sheet >> id:pane-diff", 5*time.Second)
-	app.WaitFor("id:pane-sheet >> text:README.md >> nth=0", 5*time.Second)
-	acceptLocalized(t, app, "review sheet", w)
-	shot("08-review-sheet")
+	// 5. The diff stat opens Review as a page with the changed file.
+	app.Press("id:thread-diff")
+	app.WaitFor("id:phone-pane-diff >> id:pane-diff", 5*time.Second)
+	app.WaitFor("id:phone-pane-diff >> text:README.md >> nth=0", 5*time.Second)
+	acceptLocalized(t, app, "review page", w)
+	shot("08-review")
 	app.Back()
-	app.WaitForGone("id:pane-sheet", 3*time.Second)
+	app.WaitForGone("id:phone-pane-diff", 3*time.Second)
 
 	// 6. Back leaves the workspace for Spaces, where it was opened.
 	fixture.ExpireToasts(app)
@@ -172,21 +167,20 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	fixture.TabSelected(t, app, "tab-spaces")
 
 	// 7. The compose key opens the workspace composer over Spaces.
-	app.Press("id:compose-key")
+	fixture.PressCompose(app)
 	app.WaitFor("id:home-dispatch", 3*time.Second)
 	acceptLocalized(t, app, "home dispatch", w)
 	shot("09-home-dispatch")
 	app.Back()
 	app.WaitForGone("id:home-dispatch", 3*time.Second)
 
-	// 8. More lists every destination; each opens in its place and back returns to the list.
+	// 8. The settings list opens the computer's own pages; each opens in its place and back returns to the list.
 	fixture.PressMobileTab(app, "tab-settings")
 	app.WaitFor("id:more-surface", 3*time.Second)
-	app.WaitFor("id:more-fleet", 5*time.Second)
+	app.WaitFor("id:more-projects", 5*time.Second)
 	acceptLocalized(t, app, "more", w)
 	shot("10-more")
 	for _, dest := range []struct{ item, screen, name string }{
-		{"more-fleet", "id:screen-fleet", "12-fleet"},
 		{"more-automations", "id:automations-surface", "13-automations"},
 		{"more-projects", "id:screen-projects", "14-projects"},
 	} {
@@ -215,6 +209,11 @@ func AcceptMobileI18nPhone(t *testing.T) {
 			acceptLocalized(t, app, "settings "+sec.ID, w)
 		}
 		app.Back()
+		// A grouped section opens from its group's page, so back passes that first.
+		if sec.Group != "" && sec.Group != state.SettingsGroupGeneral {
+			app.WaitFor("id:settings-group", 3*time.Second)
+			app.Back()
+		}
 		app.WaitFor("id:more-list", 3*time.Second)
 	}
 	app.ScrollIntoView("id:settings-nav-" + state.SettingsGeneral)
@@ -222,7 +221,7 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app.WaitFor("id:settings-page-"+state.SettingsGeneral, 3*time.Second)
 	shot("15-settings-general")
 	app.Press("id:settings-language-select")
-	app.Press("role:option 日本語")
+	app.Press("role:button 日本語")
 	app.WaitUntil(5*time.Second, func() bool { v, _ := app.Storage().GetItem("kaji.language"); return strings.Contains(v, `"ja"`) })
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)

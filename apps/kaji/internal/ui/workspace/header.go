@@ -226,7 +226,7 @@ func headerStatusGlyph(cx *core.Scope, app *state.AppState) core.Node {
 		Trigger: core.Icon{
 			TestID: "ws-header-status",
 			SVGFunc: func() *core.SVG {
-				if kind() == state.AttentionIdle && !app.CompactLayout.Get() {
+				if kind() == state.AttentionIdle {
 					return lucide.Dot()
 				}
 				return theme.AttentionGlyph(kind())()

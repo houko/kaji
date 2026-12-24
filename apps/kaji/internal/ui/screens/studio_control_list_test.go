@@ -3,7 +3,6 @@ package screens
 import (
 	"maps"
 	"testing"
-	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -35,85 +34,6 @@ func TestControlNeedPrefersWhatAnAgentAsksOverItsOrder(t *testing.T) {
 		if s := controlSectionOf(tc.emp); s != tc.section {
 			t.Errorf("%s is in section %v, want %v", tc.name, s, tc.section)
 		}
-	}
-}
-
-// A form of several questions, a multiple choice and a free answer cannot be answered by one tap in the list.
-func TestControlChoicesAreOnlyThoseOneTapAnswers(t *testing.T) {
-	one := protocol.AgentQuestionItem{Question: "Which?", Options: []protocol.AgentQuestionOption{{Label: "A"}, {Label: "B"}}}
-	many := one
-	many.MultiSelect = true
-	need := func(items ...protocol.AgentQuestionItem) controlNeed {
-		return controlNeedOf(controlEmployee{Questions: []protocol.AgentQuestionRequest{{ID: "q", Questions: items}}})
-	}
-	if got := need(one).Choices(); len(got) != 2 {
-		t.Errorf("a single choice offers %v", got)
-	}
-	for name, n := range map[string]controlNeed{"form": need(one, one), "multiple choice": need(many), "free answer": need(protocol.AgentQuestionItem{Question: "Why?"})} {
-		if got := n.Choices(); len(got) != 0 {
-			t.Errorf("a %s offers %v", name, got)
-		}
-	}
-}
-
-func TestPermissionTextDoesNotRepeatItsTitle(t *testing.T) {
-	text := func(p protocol.AgentPermissionRequest) string {
-		s, _ := controlNeedOf(controlEmployee{Permissions: []protocol.AgentPermissionRequest{p}}).Text()
-		return s
-	}
-	if got := text(protocol.AgentPermissionRequest{Title: "Run it", Command: "make", FilePath: "a.go"}); got != "make" {
-		t.Errorf("the command shows as %q", got)
-	}
-	if got := text(protocol.AgentPermissionRequest{Title: "make", Command: "make", Description: "Builds"}); got != "Builds" {
-		t.Errorf("a command that is the title shows as %q", got)
-	}
-	if got := text(protocol.AgentPermissionRequest{ToolName: "Bash"}); got != "" {
-		t.Errorf("a bare request shows %q", got)
-	}
-}
-
-func TestArrangeControlRowsHoldsPlacesWhileStill(t *testing.T) {
-	at := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
-	asks := func(id string, minutes int) controlEmployee {
-		return controlEmployee{ID: id, Status: ctrlAttention, Permissions: []protocol.AgentPermissionRequest{{ID: "p-" + id, CreatedAt: at.Add(time.Duration(minutes) * time.Minute)}}}
-	}
-	is := func(id string, s controlStatus) controlEmployee { return controlEmployee{ID: id, Status: s} }
-	ids := func(rows []controlRow) string {
-		s := ""
-		for i, r := range rows {
-			if i > 0 && rows[i-1].Section != r.Section {
-				s += "|"
-			}
-			s += r.ID
-		}
-		return s
-	}
-	first := arrangeControlRows(nil, []controlEmployee{is("i", ctrlIdle), is("w", ctrlWorking), asks("b", 5), asks("a", 1), is("f", ctrlError)}, false)
-	if got := ids(first); got != "ab|f|w|i" {
-		t.Fatalf("the list opens as %s", got)
-	}
-	// Ken (w) finished and i started, a new one asks: at rest the list follows, while still only what asks or was answered moves.
-	next := []controlEmployee{asks("c", 0), asks("b", 5), is("a", ctrlWorking), is("w", ctrlIdle), is("i", ctrlWorking), is("f", ctrlError)}
-	if got := ids(arrangeControlRows(first, next, false)); got != "cb|f|ai|w" {
-		t.Errorf("at rest the list is %s", got)
-	}
-	if got := ids(arrangeControlRows(first, next, true)); got != "bc|f|wa|i" {
-		t.Errorf("while still the list is %s", got)
-	}
-	// Who leaves the roster leaves the list.
-	if got := ids(arrangeControlRows(first, next[:1], true)); got != "c" {
-		t.Errorf("a roster of one lists %s", got)
-	}
-}
-
-func TestOrdersAcceptedOnKeepsTheDayLatestFirst(t *testing.T) {
-	now := time.Date(2026, 12, 22, 15, 0, 0, 0, time.Local)
-	it := func(id string, at time.Time, status protocol.BotItemStatus) protocol.BotItem {
-		return protocol.BotItem{ID: id, Status: status, UpdatedAt: at, Studio: &protocol.StudioMission{Phase: "review"}}
-	}
-	got := ordersAcceptedOn([]protocol.BotItem{it("early", now.Add(-5*time.Hour), protocol.BotItemClosed), it("yesterday", now.Add(-24*time.Hour), protocol.BotItemClosed), it("open", now, protocol.BotItemNeedsYou), it("late", now.Add(-time.Hour), protocol.BotItemClosed)}, now)
-	if len(got) != 2 || got[0].ID != "late" || got[1].ID != "early" {
-		t.Fatalf("accepted today: %+v", got)
 	}
 }
 

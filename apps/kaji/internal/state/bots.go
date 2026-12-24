@@ -765,7 +765,7 @@ func (b *BotsState) ChatWithOptions(botID, prompt string, newChat bool) {
 			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
 			if res.Agent.ID != "" {
 				b.app.LoadTimeline(res.Agent.ID)
-				b.app.refreshAll()
+				b.app.refreshAll(func() {})
 			}
 		})
 	}()
@@ -792,7 +792,7 @@ func (b *BotsState) SpawnWorker(req protocol.BotWorkerSpawnRequest) {
 			if res.Item != nil {
 				b.ApplyItemChanged(*res.Item)
 			}
-			b.app.refreshAll()
+			b.app.refreshAll(func() {})
 		})
 	}()
 }

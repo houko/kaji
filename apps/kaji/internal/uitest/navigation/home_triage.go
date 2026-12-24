@@ -260,7 +260,7 @@ func HomeLanding(t *testing.T) {
 	empty.WaitFor("id:workspace-surface", fixture.DemoStart)
 }
 
-// HomeRecovery opens the same compact layout with a request interrupted before its receipt arrived.
+// HomeRecovery opens a compact layout's Control with a request interrupted before its receipt arrived, and tries it again from its row.
 func HomeRecovery(t *testing.T) {
 	r := state.HomeDispatch{Key: "workspace-resume", HostID: "local", HostName: "Local", ProjectName: "kaji-triage", Text: "Verify the export flow", Provider: "demo", Count: 1, Stage: protocol.CreationStageWorkspace}
 	app, cl, repo := startHomeTestApp(t, 390, 844, nil, r)
@@ -271,24 +271,19 @@ func HomeRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture.PressMobileTab(app, "tab-home")
-	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 8*time.Second)
-	app.Press("id:compose-key")
-	app.WaitFor("id:home-restore-"+r.Key, 5*time.Second)
-	// Cached receipts appear before the daemon has confirmed the project identity.
-	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:home-restore-" + r.Key).Props.Disabled })
+	// Control has it as a conversation that did not start, which can go on once the daemon has confirmed the project's identity.
+	row := "control-task-" + r.Key
+	app.WaitFor("id:"+row, 8*time.Second)
+	app.WaitFor("id:control-task-retry-"+r.Key, 10*time.Second)
 	fixture.ExpireToasts(app)
 	app.Settle()
 	app.Screenshot("home/recovery")
-	app.Press("id:home-restore-" + r.Key)
-	app.WaitUntil(4*time.Second, func() bool {
-		return app.Find("id:home-dispatch-input").Text == r.Text && !app.Exists("id:home-dispatch-records")
-	})
-	app.Focus("id:home-dispatch-input")
-	app.Key("mod+shift+enter")
-	app.WaitUntil(8*time.Second, func() bool {
-		return !app.Exists("id:home-dispatch-records") && app.Find("id:home-dispatch-input").Text == ""
-	})
+	app.Press("id:" + row)
+	app.WaitFor("id:control-task-again", 3*time.Second)
+	app.Back()
+	app.WaitForGone("id:control-task-again", 3*time.Second)
+	app.Press("id:control-task-retry-" + r.Key)
+	app.WaitForGone("id:"+row, 10*time.Second)
 	all, err := cl.ListWorkspaces(ctx, false)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("recovered dispatch: %d workspaces, %v", len(all), err)
@@ -307,33 +302,16 @@ func HomeRecovery(t *testing.T) {
 	}
 }
 
-// HomeCompact checks Home in a phone-wide window: a row's answers stand below its title instead of squeezing it away, and the composer's pickers stay clear of Dispatch.
+// HomeCompact checks a phone-wide window's composer: what the work needs stays clear of the row that sends it, and both stay in the window.
 func HomeCompact(t *testing.T) {
-	app, cl, repo := startHomeTestApp(t, 390, 844, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
-	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: demo, InitialPrompt: "Run shell verification with permission"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture.PressMobileTab(app, "tab-home")
-	app.WaitFor("id:home-surface", 5*time.Second)
-	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 8*time.Second)
-	app.Settle()
-	title, approve := app.Find("id:home-select-"+perm.Workspace.ID).WindowFrame(), app.Find("id:home-approve-"+perm.Workspace.ID).WindowFrame()
-	if title.Size.Width < 150 {
-		t.Fatalf("the row's title is squeezed to %vpt beside its actions", title.Size.Width)
-	}
-	if approve.Origin.Y < title.Origin.Y+title.Size.Height {
-		t.Fatalf("the row's actions (y %v) share the line of its title (y %v, height %v) in a narrow window", approve.Origin.Y, title.Origin.Y, title.Size.Height)
-	}
-	app.Press("id:compose-key")
+	app, _, _ := startHomeTestApp(t, 390, 844, nil)
+	fixture.PressMobileTab(app, "tab-spaces")
+	fixture.PressCompose(app)
 	app.WaitFor("id:home-dispatch-send", 3*time.Second)
 	app.Settle()
-	count, send := app.Find("id:home-count").WindowFrame(), app.Find("id:home-dispatch-send").WindowFrame()
-	if count.Origin.X+count.Size.Width > send.Origin.X && count.Origin.Y+count.Size.Height > send.Origin.Y && count.Origin.Y < send.Origin.Y+send.Size.Height {
-		t.Fatalf("the copies picker %+v runs under Dispatch %+v", count, send)
+	options, send := app.Find("id:compose-options").WindowFrame(), app.Find("id:home-dispatch-send").WindowFrame()
+	if options.Origin.Y+options.Size.Height > send.Origin.Y || options.Origin.X+options.Size.Width > 390 || send.Origin.X+send.Size.Width > 390 {
+		t.Fatalf("the options %+v and what sends the work %+v do not fit", options, send)
 	}
 	fixture.ExpireToasts(app)
 	app.Settle()

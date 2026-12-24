@@ -89,6 +89,9 @@ func archiveDeleteLabel(cx *core.Scope, localFilesAtRisk bool, fallback func(*co
 
 // bulkArchiveDialog confirms archiving several workspaces when some could lose work (Paseo confirmRiskyBulkWorktreeArchive).
 func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return bulkArchiveSheet(cx, app)
+	}
 	sh := app.Shell
 	return motion.AlertDialog{
 		TestID:    "bulk-archive-dialog",
@@ -130,6 +133,9 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // dirtyCloseDialog confirms closing editor tabs with unsaved edits.
 func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return dirtyCloseSheet(cx, app)
+	}
 	sh := app.Shell
 	return motion.AlertDialog{
 		TestID:    "dirty-close-dialog",
@@ -273,33 +279,52 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 	tab := func(id string, build func(cx *core.Scope) core.Node) core.Node {
 		return core.Show{When: func() bool { return sh.AddProjectTab.Get() == id }, Then: build}
 	}
+	tabs := func() []ui.Option[string] {
+		return []ui.Option[string]{
+			{Value: state.AddProjectFolder, Label: locales.ShellTabFolder(cx), TestID: "add-project-tab-folder"},
+			{Value: state.AddProjectClone, Label: locales.ShellTabClone(cx), TestID: "add-project-tab-clone"},
+			{Value: state.AddProjectNewFolder, Label: locales.ShellTabNewFolder(cx), TestID: "add-project-tab-new-folder"},
+		}
+	}
+	setTab := func(v string) { errText.Set(""); sh.AddProjectTab.Set(v) }
+	setOpen := func(open bool) {
+		sh.AddProjectOpen.Set(open)
+		if !open {
+			errText.Set("")
+		}
+	}
+	submitLabel := func() string {
+		switch sh.AddProjectTab.Get() {
+		case state.AddProjectClone:
+			return locales.ShellClone(cx)
+		case state.AddProjectNewFolder:
+			return locales.ActionCreate(cx)
+		}
+		return locales.ShellAddProject(cx)
+	}
 
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return addProjectSheet(cx, app, addProjectForm{
+			folder: folder, repo: repo, cloneDir: cloneDir, parent: parent, name: name,
+			err: errText.Get, busy: busy.Get, tabs: tabs, setTab: setTab, tab: tab,
+			submit: submit, submitLabel: submitLabel, close: func() { setOpen(false) }, added: func() { finish(nil) },
+		})
+	}
 	return motion.Dialog{
-		TestID:    "add-project-dialog",
-		Open:      sh.AddProjectOpen.Get,
-		TitleFunc: func() string { return locales.ShellAddProject(cx) },
-		OnOpenChange: func(open bool, _ base.Reason) {
-			sh.AddProjectOpen.Set(open)
-			if !open {
-				errText.Set("")
-			}
-		},
-		OnConfirm: submit,
+		TestID:       "add-project-dialog",
+		Open:         sh.AddProjectOpen.Get,
+		TitleFunc:    func() string { return locales.ShellAddProject(cx) },
+		OnOpenChange: func(open bool, _ base.Reason) { setOpen(open) },
+		OnConfirm:    submit,
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					motion.Tabs[string]{
-						TestID: "add-project-tabs",
-						OptionsFunc: func() []ui.Option[string] {
-							return []ui.Option[string]{
-								{Value: state.AddProjectFolder, Label: locales.ShellTabFolder(cx), TestID: "add-project-tab-folder"},
-								{Value: state.AddProjectClone, Label: locales.ShellTabClone(cx), TestID: "add-project-tab-clone"},
-								{Value: state.AddProjectNewFolder, Label: locales.ShellTabNewFolder(cx), TestID: "add-project-tab-new-folder"},
-							}
-						},
-						Value:    sh.AddProjectTab.Get,
-						OnChange: func(v string) { errText.Set(""); sh.AddProjectTab.Set(v) },
+						TestID:      "add-project-tabs",
+						OptionsFunc: tabs,
+						Value:       sh.AddProjectTab.Get,
+						OnChange:    setTab,
 					},
 					tab(state.AddProjectFolder, func(cx *core.Scope) core.Node {
 						return core.View{
@@ -357,16 +382,8 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress:  func() { sh.AddProjectOpen.Set(false) },
 			},
 			motion.Action{
-				TestID: "add-project-submit",
-				TextFunc: func() string {
-					switch sh.AddProjectTab.Get() {
-					case state.AddProjectClone:
-						return locales.ShellClone(cx)
-					case state.AddProjectNewFolder:
-						return locales.ActionCreate(cx)
-					}
-					return locales.ShellAddProject(cx)
-				},
+				TestID:   "add-project-submit",
+				TextFunc: submitLabel,
 				Variant:  ui.ButtonPrimary,
 				Disabled: busy.Get,
 				OnPress:  submit,
@@ -558,7 +575,24 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 		complete()
 	}
 	steps := func() int { return len(sh.OnboardingSteps.Get()) }
+	nextLabel := func() string {
+		if sh.OnboardingPosition() >= steps()-1 {
+			return locales.ShellFinish(cx)
+		}
+		return locales.ShellNext(cx)
+	}
+	closeWizard := func() {
+		if !busy.GetUntracked() {
+			complete()
+		}
+	}
 
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return onboardingSheet(cx, app, onboardingForm{
+			title: stepTitle, busy: busy.Get, failure: failure.Get, nextLabel: nextLabel, next: next, runDemo: runDemo, close: closeWizard,
+			back: func() { failure.Set(""); sh.MoveOnboarding(-1) },
+		})
+	}
 	return motion.Dialog{
 		TestID: "onboarding-dialog",
 		Open:   sh.OnboardingOpen.Get,
@@ -569,8 +603,8 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 			return locales.ShellOnboardWelcome(cx)
 		},
 		OnOpenChange: func(open bool, _ base.Reason) {
-			if !open && !busy.GetUntracked() {
-				complete()
+			if !open {
+				closeWizard()
 			}
 		},
 		Children: []core.Node{
@@ -670,13 +704,8 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 				},
 			},
 			motion.Action{
-				TestID: "onboarding-next",
-				TextFunc: func() string {
-					if sh.OnboardingPosition() >= steps()-1 {
-						return locales.ShellFinish(cx)
-					}
-					return locales.ShellNext(cx)
-				},
+				TestID:   "onboarding-next",
+				TextFunc: nextLabel,
 				Variant:  ui.ButtonPrimary,
 				Disabled: func() bool { return busy.Get() || !canAdvance() },
 				OnPress:  next,
@@ -1091,6 +1120,10 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return releases[:n]
 	}
+	more := func() { shown.Update(func(v int) int { return v + 10 }) }
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return changelogSheet(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more)
+	}
 	return motion.Dialog{
 		TestID:    "changelog-dialog",
 		Open:      sh.ChangelogOpen.Get,
@@ -1140,7 +1173,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 										TextFunc: func() string { return locales.ShellShowMore(cx) },
 										Variant:  ui.ButtonGhost,
 										Size:     ui.SizeSmall,
-										OnPress:  func() { shown.Update(func(v int) int { return v + 10 }) },
+										OnPress:  more,
 									}
 								},
 							},

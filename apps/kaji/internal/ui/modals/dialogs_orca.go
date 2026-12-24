@@ -118,20 +118,13 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}
 
-	cycleSlotProvider := func(slotID string) {
-		provs := availableProviders()
+	// switchSlotProvider gives the slot the provider next names from the current one.
+	switchSlotProvider := func(slotID string, next func(current string) protocol.ProviderSnapshotEntry) {
 		slots.Update(func(list []arenaSlotDraft) []arenaSlotDraft {
 			out := append([]arenaSlotDraft(nil), list...)
 			for i := range out {
 				if out[i].ID == slotID {
-					idx := 0
-					for j, p := range provs {
-						if p.Provider == out[i].Provider {
-							idx = (j + 1) % len(provs)
-							break
-						}
-					}
-					nextP := provs[idx]
+					nextP := next(out[i].Provider)
 					out[i].Provider = nextP.Provider
 					if len(nextP.Models) > 0 {
 						out[i].Model = nextP.Models[0].ID
@@ -143,6 +136,17 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 				}
 			}
 			return out
+		})
+	}
+	cycleSlotProvider := func(slotID string) {
+		provs := availableProviders()
+		switchSlotProvider(slotID, func(current string) protocol.ProviderSnapshotEntry {
+			for j, p := range provs {
+				if p.Provider == current {
+					return provs[(j+1)%len(provs)]
+				}
+			}
+			return provs[0]
 		})
 	}
 
@@ -237,6 +241,15 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}
 
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return arenaSheet(cx, app, arenaForm{
+			base: selectedWSID, prompt: prompt, slots: slots.Get, workspaces: activeWorkspaces, providers: availableProviders,
+			setProvider: func(slotID string, p protocol.ProviderSnapshotEntry) {
+				switchSlotProvider(slotID, func(string) protocol.ProviderSnapshotEntry { return p })
+			},
+			add: addSlot, remove: removeSlot, launch: launch,
+		})
+	}
 	return motion.Dialog{
 		TestID:    "arena-launcher-dialog",
 		Open:      app.ArenaLauncherOpen.Get,

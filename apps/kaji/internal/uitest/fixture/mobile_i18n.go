@@ -61,7 +61,7 @@ func AcceptI18nApp(t *testing.T, lang string, w, h core.Points, idiom core.Idiom
 	if idiom == core.IdiomDesktop {
 		OpenJournal(app)
 	} else {
-		PressMobileTab(app, "tab-home")
+		PressMobileTab(app, "tab-control")
 	}
 	return app, cl, ws
 }

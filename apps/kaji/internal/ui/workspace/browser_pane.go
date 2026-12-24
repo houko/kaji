@@ -20,10 +20,35 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// browserPane embeds NSGo's native core.WebView with multi-tab browsing, navigation chrome,
-// mobile layout emulation toggle, MCP browser automation bridge, and localhost preview links.
-func browserPane(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
+const (
+	// browserInspectJS sums up the page's document, and browserLinksJS lists its first links.
+	browserInspectJS = `JSON.stringify({title: document.title, url: location.href, elements: document.querySelectorAll('*').length, headings: Array.from(document.querySelectorAll('h1,h2')).slice(0,5).map(e=>e.textContent.trim())})`
+	browserLinksJS   = `JSON.stringify(Array.from(document.querySelectorAll('a[href]')).slice(0,10).map(a=>({text:a.textContent.trim().slice(0,40),href:a.href})))`
+)
+
+// browserModel is the browser of the selected workspace without its look: its tabs, their address, design mode and the console.
+type browserModel struct {
+	app         *state.AppState
+	urlInput    *core.Signal[string]
+	consoleLogs *core.Signal[[]string]
+	wsID        func() string
+	activeID    func() string
+	activeTab   func() (state.BrowserTab, bool)
+	// activeRef is the shown tab's web view (untracked); nil until it mounts.
+	activeRef func() *core.Ref
+	navigate  func(raw string)
+	addTab    func(url string)
+	evalJS    func(expr string)
+	// empty reports a shown tab nobody has opened a page in.
+	empty                func() bool
+	toggleDesignMode     func()
+	captureActiveElement func()
+	handleWebMessage     func(raw string)
+	// loaded turns design mode on in the page tab id has loaded.
+	loaded func(id string)
+}
+
+func newBrowserModel(cx *core.Scope, app *state.AppState) *browserModel {
 	br := app.Browser
 	wsID := func() string { return app.SelectedWorkspaceID.Get() }
 	activeID := func() string { return br.ActiveTabID(wsID()) }
@@ -48,10 +73,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 		done("", errors.New("no browser tab is shown"))
 	}
 	urlInput := core.NewSignal(cx, app.BrowserURL.GetUntracked())
-	devToolsOpen := core.NewSignal(cx, false)
-	jsInput := core.NewSignal(cx, "")
 	consoleLogs := core.NewSignalFunc(cx, []string{}, nil)
-	designInstruction := core.NewSignal(cx, "")
 
 	const designModeEnableJS = `(function(){
 if(window.__kajiDesignOn){return 'already-on';}
@@ -355,11 +377,55 @@ return 'design-mode-disabled';
 		})
 	})
 
-	tab := core.NewMemo(cx, activeID)
-	empty := func() bool {
-		t, ok := activeTab()
-		return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.ByAgent
+	return &browserModel{
+		app: app, urlInput: urlInput, consoleLogs: consoleLogs, wsID: wsID, activeID: activeID, activeTab: activeTab, activeRef: activeRef,
+		navigate: navigate, addTab: addTab, evalJS: evalJS, toggleDesignMode: toggleDesignMode, captureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
+		empty: func() bool {
+			t, ok := activeTab()
+			return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.ByAgent
+		},
+		loaded: func(id string) {
+			if app.BrowserDesignMode.GetUntracked() && core.Untracked(cx, activeID) == id {
+				evalActive(designModeEnableJS, func(_ string, _ error) {})
+			}
+		},
 	}
+}
+
+// stack is every tab's page.
+func (b *browserModel) stack(cx *core.Scope) core.Node {
+	app, br := b.app, b.app.Browser
+	empty, wsID, activeID := b.empty, b.wsID, b.activeID
+	// Every tab keeps a live web view so agents can drive background tabs; only the workspace's shown tab is visible.
+	return core.View{
+		TestID: "browser-tab-stack",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden},
+		Children: []core.Node{
+			core.Each(br.Tabs.Get, func(t state.BrowserTab) string { return t.ID },
+				func(cx *core.Scope, item func() state.BrowserTab, _ func() int) core.Node {
+					return browserTabLayer(cx, app, core.Untracked(cx, item).ID, browserTabLayerHooks{
+						visible:   func() bool { return !empty() && item().WorkspaceID == wsID() && activeID() == item().ID },
+						onMessage: b.handleWebMessage,
+						onLoad:    func() { b.loaded(item().ID) },
+					})
+				}),
+		},
+	}
+}
+
+// browserPane embeds NSGo's native core.WebView with multi-tab browsing, navigation chrome,
+// mobile layout emulation toggle, MCP browser automation bridge, and localhost preview links.
+func browserPane(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	br, b := app.Browser, newBrowserModel(cx, app)
+	urlInput, consoleLogs := b.urlInput, b.consoleLogs
+	wsID, activeID, activeTab, activeRef, empty := b.wsID, b.activeID, b.activeTab, b.activeRef, b.empty
+	navigate, addTab, evalJS, toggleDesignMode, captureActiveElement := b.navigate, b.addTab, b.evalJS, b.toggleDesignMode, b.captureActiveElement
+	devToolsOpen := core.NewSignal(cx, false)
+	jsInput := core.NewSignal(cx, "")
+	designInstruction := core.NewSignal(cx, "")
+
+	tab := core.NewMemo(cx, activeID)
 	landing := func() bool {
 		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
 	}
@@ -786,25 +852,7 @@ return 'design-mode-disabled';
 					core.Show{
 						When: func() bool { return cx.Env().HasWebView() },
 						Then: func(cx *core.Scope) core.Node {
-							// Every tab keeps a live web view so agents can drive background tabs; only the workspace's shown tab is visible.
-							return core.View{
-								TestID: "browser-tab-stack",
-								Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden},
-								Children: []core.Node{
-									core.Each(br.Tabs.Get, func(t state.BrowserTab) string { return t.ID },
-										func(cx *core.Scope, item func() state.BrowserTab, _ func() int) core.Node {
-											return browserTabLayer(cx, app, core.Untracked(cx, item).ID, browserTabLayerHooks{
-												visible:   func() bool { return !empty() && item().WorkspaceID == wsID() && activeID() == item().ID },
-												onMessage: handleWebMessage,
-												onLoad: func() {
-													if app.BrowserDesignMode.GetUntracked() && core.Untracked(cx, activeID) == item().ID {
-														evalActive(designModeEnableJS, func(_ string, _ error) {})
-													}
-												},
-											})
-										}),
-								},
-							}
+							return b.stack(cx)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -861,7 +909,7 @@ return 'design-mode-disabled';
 												Variant:  ui.ButtonGhost,
 												Size:     ui.SizeSmall,
 												OnPress: func() {
-													evalJS(`JSON.stringify({title: document.title, url: location.href, elements: document.querySelectorAll('*').length, headings: Array.from(document.querySelectorAll('h1,h2')).slice(0,5).map(e=>e.textContent.trim())})`)
+													evalJS(browserInspectJS)
 												},
 											},
 											motion.Action{
@@ -869,7 +917,7 @@ return 'design-mode-disabled';
 												Variant:  ui.ButtonGhost,
 												Size:     ui.SizeSmall,
 												OnPress: func() {
-													evalJS(`JSON.stringify(Array.from(document.querySelectorAll('a[href]')).slice(0,10).map(a=>({text:a.textContent.trim().slice(0,40),href:a.href})))`)
+													evalJS(browserLinksJS)
 												},
 											},
 										},
