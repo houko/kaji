@@ -16,6 +16,8 @@ type turnMark struct {
 	turn    string
 	wrote   string
 	asks    []string
+	// guessed is set while at is not the start of the turn that runs: the clock first saw the agent in the middle of it.
+	guessed bool
 }
 
 // NewTurnClock returns a clock that has seen nothing.
@@ -48,8 +50,21 @@ func (c *TurnClock) agent(hostID string, a protocol.AgentSnapshot) time.Time {
 	case !known && m.at.IsZero(), known && m.running != was.running, m.running && m.turn != was.turn && m.turn != "" && known, known && m.wrote != was.wrote:
 		later(a.UpdatedAt)
 	}
+	started := known && (m.running != was.running || m.running && m.turn != was.turn && m.turn != "")
+	m.guessed = !started && (was.guessed || !known && m.running)
 	c.marks[key] = m
 	return m.at
+}
+
+// turnStart is when the turn of agent a began, which agent noted before: as its computer says, or as the clock saw it start. It is zero when neither knows.
+func (c *TurnClock) turnStart(hostID string, a protocol.AgentSnapshot) time.Time {
+	if a.ActiveTurnStartedAt != nil {
+		return *a.ActiveTurnStartedAt
+	}
+	if m := c.marks[RemoteHostKey(hostID, a.ID)]; !m.guessed {
+		return m.at
+	}
+	return time.Time{}
 }
 
 // mission notes mission it and returns the time its phase or its status last changed.

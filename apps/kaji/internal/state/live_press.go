@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/widget"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -186,6 +187,15 @@ func (l *LiveState) setPhase(key string, phase livePhase) {
 	})
 }
 
+// clearUnconfirmed forgets the answers no computer confirmed, once the user sees the request in the app.
+func (l *LiveState) clearUnconfirmed() {
+	for key, phase := range l.answers.GetUntracked() {
+		if phase == liveUnconfirmed {
+			l.setPhase(key, liveIdle)
+		}
+	}
+}
+
 // answer sends p's decision to the computer that runs the agent, once it has read there that the request is still the one the user saw. It returns when the activity shows the outcome.
 func (l *LiveState) answer(p livePress) {
 	ctx, cancel := context.WithTimeout(context.Background(), livePressDeadline)
@@ -203,7 +213,17 @@ func (l *LiveState) answer(p livePress) {
 	// The outcome shows even when the deadline has passed.
 	end, stop := context.WithTimeout(context.Background(), 2*time.Second)
 	defer stop()
-	l.onUI(end, func() { l.setPhase(key, phase) })
+	l.onUI(end, func() {
+		l.setPhase(key, phase)
+		if phase == liveUnconfirmed && l.app.Scope.Env().Lifecycle() != core.LifecycleBackground {
+			// Kaji is open already, or the shade covers it, so nothing opens it to clear this.
+			l.app.Scope.AfterFunc(liveRefresh, func() {
+				if l.app.Scope.Env().Lifecycle() != core.LifecycleBackground {
+					l.clearUnconfirmed()
+				}
+			})
+		}
+	})
 }
 
 // deliver returns liveIdle when the computer took the decision, or when it no longer asks what the user saw and the lists say what it asks now, and liveUnconfirmed when it could not be reached or did not confirm.

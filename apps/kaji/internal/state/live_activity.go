@@ -3,14 +3,16 @@ package state
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
+	"github.com/mattn/go-runewidth"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/widget"
@@ -46,9 +48,12 @@ type LiveState struct {
 	clock   *TurnClock
 	tick    *core.Signal[int]
 	answers *core.Signal[map[string]livePhase]
-	// confirmed is when a computer last told what the lists hold, the time the activity and the widgets show.
-	confirmed time.Time
-	lostAt    time.Time
+	// hosts holds the computers by server ID.
+	hosts map[string]*liveHost
+	// lostAt is since when no computer is online, zero while one is.
+	lostAt time.Time
+	// passed is when the last pass ran.
+	passed time.Time
 
 	adopted  bool
 	activity *widget.Activity
@@ -65,10 +70,12 @@ type LiveState struct {
 // liveView is what one pass publishes from.
 type liveView struct {
 	agents []liveAgent
-	// ready is false while the active computer's lists are not those of a live connection, none true when the app has no computer to follow.
+	// ready is false while no computer is online, none true when the app has no computer to follow.
 	ready, none bool
-	// answering is set while an answer given on the activity is on its way or unconfirmed.
-	answering bool
+	// unsure is set when agents were running on a computer that has been gone too long to list them.
+	unsure bool
+	// confirmed is the time the online computers together vouch for: the oldest of theirs.
+	confirmed time.Time
 	visible   bool
 	enabled   bool
 	approvals bool
@@ -89,19 +96,15 @@ func newLiveState(cx *core.Scope, s *AppState) *LiveState {
 		tick:      core.NewSignal(cx, 0),
 		answers:   core.NewSignalFunc(cx, map[string]livePhase(nil), nil),
 		seen:      map[string]bool{},
+		hosts:     map[string]*liveHost{},
 	}
 	if !l.Supported && !widget.Available() {
 		return l
 	}
-	// The lists change only with what a computer sends, so each change confirms them.
-	cx.Effect(func() {
-		_, _ = s.Agents.Get(), s.RemoteAgents.Get()
-		cx.Untrack(func() { l.confirmed = s.Scope.Now() })
-	})
 	cx.Effect(func() {
 		if cx.Env().Lifecycle() != core.LifecycleBackground {
-			// The user can answer in the app now, and sees there what became of an answer.
-			cx.Untrack(func() { l.answers.Set(nil) })
+			// The user can answer in the app now. An answer still on its way stays, so no second one is offered beside it.
+			cx.Untrack(l.clearUnconfirmed)
 		}
 	})
 	cx.Effect(func() {
@@ -118,65 +121,98 @@ func newLiveState(cx *core.Scope, s *AppState) *LiveState {
 	return l
 }
 
-// schedule confirms the connection every liveRefresh and publishes again.
+// schedule confirms the connections every liveRefresh and publishes again.
 func (l *LiveState) schedule() {
 	s := l.app
 	s.Scope.AfterFunc(liveRefresh, func() {
 		l.schedule()
 		l.tick.Update(func(n int) int { return n + 1 })
-		cl := s.Client()
-		if cl == nil || s.ConnStatus.GetUntracked() != "connected" {
-			return
+		if cl := s.Client(); cl != nil && s.ConnStatus.GetUntracked() == "connected" {
+			l.probe(s.ServerInfo.GetUntracked().ServerID, func(ctx context.Context) error {
+				return cl.Call(ctx, protocol.MsgLabelListReq, nil, nil)
+			}, func() bool { return s.Client() == cl })
 		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			// After a suspension the connection may be gone without the app knowing, so a reply, not the status, moves the time shown. Pushes arrive in order, so with it the lists are current.
-			if _, err := cl.ListLabels(ctx); err == nil {
-				s.Scope.Post(func() {
-					if s.Client() == cl {
-						l.confirmed = s.Scope.Now()
-						l.tick.Update(func(n int) int { return n + 1 })
-					}
-				})
+		// The active daemon's connected hosts are polled more often than this.
+		for _, h := range s.RemoteAgents.GetUntracked() {
+			if !h.Hub && h.Status == RemoteOnline {
+				l.probe(h.ServerID, func(ctx context.Context) error {
+					return s.callRemoteHost(ctx, h, protocol.MsgLabelListReq, nil, nil)
+				}, func() bool { return true })
 			}
-		}()
+		}
 	})
 }
+
+// probe asks a computer for a small reply, which says that its lists are current: pushes arrive in order, and after a suspension the connection may be gone without the app knowing. A reply that is no longer of use, as still says, counts for nothing.
+func (l *LiveState) probe(server string, call func(ctx context.Context) error, still func() bool) {
+	s := l.app
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if call(ctx) != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			if h := l.hosts[server]; h != nil && h.online && still() {
+				h.confirmed = liveTime(s)
+				l.tick.Update(func(n int) int { return n + 1 })
+			}
+		})
+	}()
+}
+
+// liveTime is the app's clock without its monotonic reading, which stands still while the device sleeps.
+func liveTime(s *AppState) time.Time { return s.Scope.Now().Round(0) }
 
 // view reads what the activity and the widgets follow (tracked).
 func (l *LiveState) view() liveView {
 	s, cx := l.app, l.app.Scope
-	now := s.Scope.Now()
+	now := liveTime(s)
 	v := liveView{
 		visible: cx.Env().Lifecycle() != core.LifecycleBackground, enabled: l.Enabled.Get(), approvals: l.Approvals.Get(),
 		prefs: s.NotificationPreferences(), words: locales.For(cx), lang: i18n.Language(cx), now: now,
 	}
-	answers := l.answers.Get()
-	local, workspaces, agents := s.ConnStatus.Get() == "connected", s.Workspaces.Get(), s.Agents.Get()
-	server, host, remotes := s.ServerInfo.Get().ServerID, s.ActiveHostID.Get(), s.RemoteHosts()
-	v.ready = local && s.Home.directoryReady && server != "" || host == "" && len(remotes) > 0
-	v.none = host == "" && len(remotes) == 0
-	// While the app reconnects the lists are the last ones it had, which an answer being sent still shows with.
-	if host != "" && server != "" && s.Home.directoryReady && (v.ready || !l.lost(now)) {
-		v.agents = liveAgentsOf(server, workspaces, agents, now, l.clock)
-	}
-	for _, h := range remotes {
-		if h.Status == RemoteOnline && h.ServerID != "" {
-			v.agents = append(v.agents, liveAgentsOf(h.ServerID, h.Workspaces, h.Agents, now, l.clock)...)
+	if !l.passed.IsZero() && now.Sub(l.passed) > 2*liveRefresh {
+		// The app was suspended, when it could not reconnect: the time to do so starts now.
+		for _, h := range l.hosts {
+			if !h.lostAt.IsZero() {
+				h.lostAt = now
+			}
+		}
+		if !l.lostAt.IsZero() {
+			l.lostAt = now
 		}
 	}
-	for i := range v.agents {
-		if a := &v.agents[i]; len(a.Asker.PendingPermissions) > 0 {
-			a.Answer = answers[livePermissionKey(a.ServerID, a.Asker.ID, a.Asker.PendingPermissions[0].ID)]
-			v.answering = v.answering || a.Answer != liveIdle
+	l.passed = now
+	answers := l.answers.Get()
+	l.syncHosts(now)
+	v.none = s.ActiveHostID.Get() == "" && len(s.RemoteHosts()) == 0
+	for _, server := range slices.Sorted(maps.Keys(l.hosts)) {
+		h := l.hosts[server]
+		if h.online {
+			if !v.ready || h.confirmed.Before(v.confirmed) {
+				v.confirmed = h.confirmed
+			}
+			v.ready = true
+		}
+		for _, a := range liveAgentsOf(server, h.workspaces, h.agents, now, l.clock) {
+			a.Confirmed = h.confirmed
+			if len(a.Asker.PendingPermissions) > 0 {
+				a.Answer = answers[livePermissionKey(server, a.Asker.ID, a.Asker.PendingPermissions[0].ID)]
+			}
+			// An answer keeps its agent, however long the computer is gone: the activity has to show what became of it.
+			if h.lost(now) && a.Answer == liveIdle {
+				v.unsure = v.unsure || a.active()
+				continue
+			}
+			v.agents = append(v.agents, a)
 		}
 	}
 	sortLive(v.agents)
 	return v
 }
 
-// lost reports whether the connection has been gone for longer than reconnecting takes.
+// lost reports whether no computer has been online for longer than reconnecting takes.
 func (l *LiveState) lost(now time.Time) bool {
 	return !l.lostAt.IsZero() && now.Sub(l.lostAt) >= liveHold
 }
@@ -207,11 +243,11 @@ func (l *LiveState) publishActivity(v liveView) {
 	if v.ready {
 		l.lostAt = time.Time{}
 	} else {
-		// The activity says since when it holds, so it stays as it is for a while instead of leaving and coming back.
+		// While the app starts or switches computers it may know of no agents yet, and the activity stays as it is for a while instead of leaving and coming back.
 		if l.lostAt.IsZero() {
 			l.lostAt = v.now
 		}
-		if !l.lost(v.now) && !v.answering {
+		if !l.lost(v.now) && len(v.agents) == 0 {
 			return
 		}
 	}
@@ -339,13 +375,25 @@ func liveSymbol(k AttentionKind) string {
 	return "terminal.fill"
 }
 
-// liveClock is the time of day the content was confirmed, as the app shows times elsewhere.
-func (l *LiveState) liveClock(v liveView) string {
-	return v.words.LiveAsOf(l.confirmed.Local().Format("15:04"))
+// liveClock says the time of day content was confirmed, as the app shows times elsewhere.
+func liveClock(words locales.Messages, confirmed time.Time) string {
+	return words.LiveAsOf(confirmed.Local().Format("15:04"))
 }
 
 // content is what the activity shows of a, with others more running.
 func (l *LiveState) content(v liveView, a liveAgent, others int) widget.ActivityContent {
+	op, allow, deny := "", "", ""
+	if v.approvals && a.Answer == liveIdle && a.Kind == AttentionPermission {
+		if p, text, ok := glanceable(a.Asker); ok {
+			op = text
+			press := livePress{Server: a.ServerID, Agent: a.Asker.ID, Permission: p.ID, Asked: p.CreatedAt.UnixNano(), Operation: liveDigest(op), Lang: v.lang}
+			deny = encodeLivePress(press)
+			press.Allow = true
+			allow = encodeLivePress(press)
+			// The command and the buttons need most of the 4 KB, and the title has one line.
+			a.Title = liveColumns.Truncate(a.Title, liveCommandWidth, "…")
+		}
+	}
 	word := liveStateWord(v.words, a.Kind)
 	switch a.Answer {
 	case liveSending:
@@ -357,22 +405,13 @@ func (l *LiveState) content(v liveView, a liveAgent, others int) widget.Activity
 	if others > 0 {
 		line += " · " + v.words.LiveMore(strconv.Itoa(others))
 	}
-	asOf := l.liveClock(v)
+	asOf := liveClock(v.words, a.Confirmed)
 	c := widget.ActivityContent{
 		Title: a.Title, Body: line + " · " + asOf, Status: word, Symbol: liveSymbol(a.Kind), Tint: liveColor(a.Kind),
-		URL: BuildAgentDeepLink(a.ServerID, a.ID), Stale: v.now.Add(liveStale),
+		URL: BuildAgentDeepLink(a.ServerID, a.ID), Stale: a.Confirmed.Add(liveStale),
 	}
-	if a.active() {
-		c.Timer = a.Since
-	}
-	op, allow, deny := "", "", ""
-	if v.approvals && a.Answer == liveIdle && a.Kind == AttentionPermission {
-		if p, text, ok := l.glanceable(a.Asker); ok {
-			op = text
-			allow = encodeLivePress(livePress{Allow: true, Server: a.ServerID, Agent: a.Asker.ID, Permission: p.ID, Asked: p.CreatedAt.UnixNano(), Operation: liveDigest(op), Lang: v.lang})
-			deny = encodeLivePress(livePress{Server: a.ServerID, Agent: a.Asker.ID, Permission: p.ID, Asked: p.CreatedAt.UnixNano(), Operation: liveDigest(op), Lang: v.lang})
-		}
-	}
+	since := a.timer(v.now)
+	c.Timer = since
 	if l.android {
 		if op != "" {
 			// A notification has one line for its text: the operation, as it is what Allow once allows.
@@ -381,27 +420,40 @@ func (l *LiveState) content(v liveView, a liveAgent, others int) widget.Activity
 		}
 		return c
 	}
+	// text is a line in a system text style, or, beside the buttons, in a fixed size: iOS cuts an activity off at 160 points, which must not take the command or a button however large the user's text is.
+	text := func(style widget.TextStyle, size core.Points, st widget.Style) widget.Style {
+		if op == "" {
+			st.TextStyle = style
+		} else {
+			st.FontSize = size
+		}
+		return st
+	}
+	gap, lines := core.Points(10), 2
 	var ask []widget.View
 	if op != "" {
+		gap, lines = 8, 1
 		ask = []widget.View{
-			widget.Text{Content: op, Style: widget.Style{TextStyle: widget.Footnote, FontDesign: widget.Monospaced, FillWidth: true, AlignItems: widget.AlignStart, Padding: core.Edges{Top: 6, Bottom: 6, Left: 10, Right: 10}, Background: liveFill, CornerRadius: 8}},
+			widget.Text{Content: op, Style: widget.Style{FontSize: 12, MinScale: 0.75, MaxLines: 1, FontDesign: widget.Monospaced, FillWidth: true, AlignItems: widget.AlignStart, Padding: core.Edges{Top: 5, Bottom: 5, Left: 10, Right: 10}, Background: liveFill, CornerRadius: 8}},
 			widget.Row{Style: widget.Style{Gap: 8, FillWidth: true}, Children: []widget.View{
 				liveButton(v.words.PermissionDeny(), deny, liveFill, widget.Primary),
 				liveButton(v.words.PermissionAllowOnce(), allow, widget.RGB(0x268ae0), widget.RGB(0xffffff)),
 			}},
 		}
+		// One text rather than a column, as the content has to stay within 4 KB.
+		c.Center = widget.Text{Content: a.Title + "\n" + line + "\n" + asOf, Style: widget.Style{FontSize: 13, MaxLines: 4, FillWidth: true, AlignItems: widget.AlignStart}}
 		c.Bottom = widget.Column{Style: widget.Style{Gap: 8, FillWidth: true}, Children: ask}
 	}
-	right := []widget.View{widget.Text{Content: asOf, Style: widget.Style{TextStyle: widget.Caption2, Color: widget.Secondary, MaxLines: 1}}}
-	if a.active() {
-		right = append([]widget.View{widget.Date{Time: a.Since, Format: widget.Timer, Style: widget.Style{TextStyle: widget.Title3, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd, AlignItems: widget.AlignEnd, MaxLines: 1, Width: 88}}}, right...)
+	right := []widget.View{widget.Text{Content: asOf, Style: text(widget.Caption2, 11, widget.Style{Color: widget.Secondary, MaxLines: 1})}}
+	if !since.IsZero() {
+		right = append([]widget.View{widget.Date{Time: since, Format: widget.Timer, Style: text(widget.Title3, 18, widget.Style{FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd, AlignItems: widget.AlignEnd, MaxLines: 1, Width: 88})}}, right...)
 	}
-	c.LockScreen = widget.Column{Style: widget.Style{Gap: 10, AlignItems: widget.AlignStart, FillWidth: true, Padding: core.Edges{Top: 14, Bottom: 14, Left: 16, Right: 16}}, Children: append([]widget.View{
+	c.LockScreen = widget.Column{Style: widget.Style{Gap: gap, AlignItems: widget.AlignStart, FillWidth: true, Padding: core.Edges{Top: 14, Bottom: 14, Left: 16, Right: 16}}, Children: append([]widget.View{
 		widget.Row{Style: widget.Style{Gap: 10, FillWidth: true}, Children: []widget.View{
-			widget.Symbol{Name: c.Symbol, Style: widget.Style{TextStyle: widget.Title2, Color: c.Tint}},
+			widget.Symbol{Name: c.Symbol, Style: text(widget.Title2, 22, widget.Style{Color: c.Tint})},
 			widget.Column{Style: widget.Style{Gap: 2, AlignItems: widget.AlignStart, FillWidth: true}, Children: []widget.View{
-				widget.Text{Content: a.Title, Style: widget.Style{TextStyle: widget.Headline, MaxLines: 1}},
-				widget.Text{Content: line, Style: widget.Style{TextStyle: widget.Subheadline, Color: widget.Secondary, MaxLines: 2}},
+				widget.Text{Content: a.Title, Style: text(widget.Headline, 16, widget.Style{FontWeight: core.FontWeightSemibold, MaxLines: 1})},
+				widget.Text{Content: line, Style: text(widget.Subheadline, 13, widget.Style{Color: widget.Secondary, MaxLines: lines, MinScale: 0.75})},
 			}},
 			widget.Column{Style: widget.Style{Gap: 2, AlignItems: widget.AlignEnd}, Children: right},
 		}},
@@ -419,17 +471,19 @@ var liveFill = widget.RGBA(0x808080, 0.22)
 
 func liveButton(title, action string, fill, text widget.Color) widget.View {
 	return widget.Button{Action: action, Style: widget.Style{FillWidth: true}, Children: []widget.View{
-		widget.Text{Content: title, Style: widget.Style{TextStyle: widget.Subheadline, FontWeight: core.FontWeightSemibold, Color: text, MaxLines: 1, FillWidth: true, Padding: core.Edges{Top: 9, Bottom: 9}, Background: fill, CornerRadius: 10}},
+		widget.Text{Content: title, Style: widget.Style{FontSize: 14, MinScale: 0.75, FontWeight: core.FontWeightSemibold, Color: text, MaxLines: 1, FillWidth: true, Padding: core.Edges{Top: 9, Bottom: 9}, Background: fill, CornerRadius: 10}},
 	}}
 }
 
-// glanceable is protocol.GlanceablePermission within what the activity can show whole: one line of plain characters, short enough for the few lines of the Lock Screen, or the single one of an Android notification.
-func (l *LiveState) glanceable(a protocol.AgentSnapshot) (protocol.AgentPermissionRequest, string, bool) {
+// liveCommandWidth is how many columns of a command the activity can show whole, on the one line it has on the Lock Screen of a phone and in an Android notification.
+const liveCommandWidth = 40
+
+// liveColumns counts columns as a terminal does, taking characters of ambiguous width as wide.
+var liveColumns = &runewidth.Condition{EastAsianWidth: true}
+
+// glanceable is protocol.GlanceablePermission within what the activity can show whole: plain characters that fit its one line.
+func glanceable(a protocol.AgentSnapshot) (protocol.AgentPermissionRequest, string, bool) {
 	p, op, ok := protocol.GlanceablePermission(a)
-	limit := 120
-	if l.android {
-		limit = 40
-	}
 	hidden := strings.ContainsFunc(op, func(r rune) bool { return !unicode.IsPrint(r) })
-	return p, op, ok && !hidden && utf8.RuneCountInString(op) <= limit
+	return p, op, ok && !hidden && liveColumns.StringWidth(op) <= liveCommandWidth
 }

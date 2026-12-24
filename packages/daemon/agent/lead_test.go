@@ -335,6 +335,37 @@ func TestResolveGroupAddress(t *testing.T) {
 	}
 }
 
+// The snapshot says since when its turn runs, which other changes to it leave alone, and nothing once the turn ended.
+func TestSnapshotTellsTheTurnStart(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	a, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp.gate(a.ID)
+	before := time.Now()
+	started, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: a.ID, Text: "working"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStarted(t, sp, a.ID)
+	if at := started.ActiveTurnStartedAt; at == nil || at.Before(before) || at.After(time.Now()) {
+		t.Fatalf("the turn started at %v", at)
+	}
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: a.ID, Text: "next"}); err != nil {
+		t.Fatal(err)
+	}
+	snap, _ := mgr.Get(a.ID)
+	if snap.ActiveTurnStartedAt == nil || !snap.ActiveTurnStartedAt.Equal(*started.ActiveTurnStartedAt) || !snap.UpdatedAt.After(*snap.ActiveTurnStartedAt) {
+		t.Fatalf("a queued prompt moved the turn's start from %v to %v", started.ActiveTurnStartedAt, snap.ActiveTurnStartedAt)
+	}
+	sp.release(a.ID)
+	waitSettled(t, mgr, a.ID)
+	if snap, _ := mgr.Get(a.ID); snap.ActiveTurnStartedAt != nil {
+		t.Fatalf("an idle agent has a turn since %v", snap.ActiveTurnStartedAt)
+	}
+}
+
 func TestReorderWaitingPrompts(t *testing.T) {
 	mgr, sp, _ := newOrchestrationManager(t)
 	a, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted"}})

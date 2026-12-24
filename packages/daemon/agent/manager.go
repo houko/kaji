@@ -145,7 +145,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a, _ = st.SaveAgent(a)
 		} else if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
 			a.Status = protocol.AgentStatusIdle
-			a.ActiveTurnID = ""
+			a.ActiveTurnID, a.ActiveTurnStartedAt = "", nil
 			a.PendingPermissions = nil
 			a, _ = st.SaveAgent(a)
 		}
@@ -574,7 +574,7 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)
 	la.snap.Status = protocol.AgentStatusRunning
-	la.snap.ActiveTurnID = turnID
+	la.beginActiveTurnLocked(turnID)
 	la.snap.LastError = ""
 	if preview := protocol.PreviewText(req.Text); src == nil && preview != "" {
 		la.snap.LastUserText = preview
@@ -708,6 +708,12 @@ func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) 
 	default:
 	}
 	return snap, nil
+}
+
+// beginActiveTurnLocked names the turn the snapshot runs and since when. Caller holds la.mu.
+func (la *liveAgent) beginActiveTurnLocked(turnID string) {
+	now := time.Now().UTC()
+	la.snap.ActiveTurnID, la.snap.ActiveTurnStartedAt = turnID, &now
 }
 
 func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string, in turnInput) {
@@ -1114,7 +1120,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	}
 	la.cancelTurn = nil
 	la.lastTurnID = turnID
-	la.snap.ActiveTurnID = ""
+	la.snap.ActiveTurnID, la.snap.ActiveTurnStartedAt = "", nil
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
 	if preview := m.lastAssistantPreview(la.snap.ID); preview != "" {

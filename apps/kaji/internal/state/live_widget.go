@@ -40,16 +40,26 @@ func (l *LiveState) publishWidget(v liveView) {
 			list = append(list, a)
 		}
 	}
-	// What it shows apart from the time tells whether anything changed.
-	bare := []widget.Entry{l.widgetEntry(v, list, "", false)}
-	if reflect.DeepEqual(bare, l.widgetShown) && l.confirmed.Sub(l.widgetAt) < liveWidgetRefresh && (v.visible || !l.confirmed.After(l.widgetAt)) {
+	if len(list) == 0 && v.unsure {
+		// Agents ran on a computer that is gone: that none runs is not known, so the last timeline goes stale instead.
 		return
 	}
-	asOf := l.liveClock(v)
+	confirmed := v.confirmed
+	for _, a := range list {
+		if a.Confirmed.Before(confirmed) {
+			confirmed = a.Confirmed
+		}
+	}
+	// What it shows apart from the time tells whether anything changed.
+	bare := []widget.Entry{l.widgetEntry(v, list, "", false)}
+	if reflect.DeepEqual(bare, l.widgetShown) && confirmed.Sub(l.widgetAt) < liveWidgetRefresh && (v.visible || !confirmed.After(l.widgetAt)) {
+		return
+	}
+	asOf := liveClock(v.words, confirmed)
 	stale := l.widgetEntry(v, list, asOf, true)
-	stale.Date = l.confirmed.Add(liveStale)
+	stale.Date = confirmed.Add(liveStale)
 	if widget.Update(LiveWidgetKind, l.widgetEntry(v, list, asOf, false), stale) == nil {
-		l.widgetShown, l.widgetAt = bare, l.confirmed
+		l.widgetShown, l.widgetAt = bare, confirmed
 	}
 }
 
@@ -81,8 +91,8 @@ func liveDot(k AttentionKind, stale bool) widget.View {
 	return widget.Symbol{Name: "circle.fill", Style: widget.Style{FontSize: 9, Color: color}}
 }
 
-func liveTimer(a liveAgent, width core.Points) widget.View {
-	return widget.Date{Time: a.Since, Format: widget.Timer, Style: widget.Style{TextStyle: widget.Caption, Color: widget.Secondary, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd, AlignItems: widget.AlignEnd, MaxLines: 1, Width: width}}
+func liveTimer(since time.Time, width core.Points) widget.View {
+	return widget.Date{Time: since, Format: widget.Timer, Style: widget.Style{TextStyle: widget.Caption, Color: widget.Secondary, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd, AlignItems: widget.AlignEnd, MaxLines: 1, Width: width}}
 }
 
 func liveEmpty(words locales.Messages, asOf string) widget.View {
@@ -107,8 +117,8 @@ func (l *LiveState) widgetSmall(v liveView, list []liveAgent, asOf string, stale
 		views = append(views, liveCaption(v.words.LiveMore(strconv.Itoa(n)), widget.Secondary))
 	}
 	last := []widget.View{liveCaptionFill(asOf, widget.AlignStart)}
-	if !stale {
-		last = append(last, liveTimer(a, 56))
+	if since := a.timer(v.now); !stale && !since.IsZero() {
+		last = append(last, liveTimer(since, 56))
 	}
 	return widget.Column{Style: widget.Style{Gap: 5, AlignItems: widget.AlignStart, FillWidth: true, FillHeight: true}, Children: append(views, widget.Row{Style: widget.Style{FillWidth: true}, Children: last})}
 }
@@ -126,8 +136,8 @@ func (l *LiveState) widgetMedium(v liveView, list []liveAgent, asOf string, stal
 				liveCaption(liveStateWord(v.words, a.Kind), widget.Secondary),
 			}},
 		}
-		if !stale {
-			row = append(row, liveTimer(a, 64))
+		if since := a.timer(v.now); !stale && !since.IsZero() {
+			row = append(row, liveTimer(since, 64))
 		}
 		rows = append(rows, widget.Row{Style: widget.Style{Gap: 8, FillWidth: true, Link: BuildAgentDeepLink(a.ServerID, a.ID)}, Children: row})
 	}

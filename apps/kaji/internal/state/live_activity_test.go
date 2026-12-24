@@ -49,6 +49,41 @@ func TestLiveAgentsOf(t *testing.T) {
 	}
 }
 
+// The timer runs from the turn's start: as the computer says, or as the app saw it, and not at all when neither knows.
+func TestLiveAgentsSince(t *testing.T) {
+	clock := NewTurnClock()
+	began := liveNow.Add(-40 * time.Minute)
+	a := protocol.AgentSnapshot{ID: "a", Status: protocol.AgentStatusRunning, ActiveTurnID: "t1", ActiveTurnStartedAt: &began, UpdatedAt: liveNow}
+	since := func(a protocol.AgentSnapshot) time.Time {
+		t.Helper()
+		list := liveAgentsOf("srv", nil, []protocol.AgentSnapshot{a}, liveNow, clock)
+		if len(list) != 1 {
+			t.Fatalf("live agents: %+v", list)
+		}
+		return list[0].Since
+	}
+	if got := since(a); !got.Equal(began) {
+		t.Fatalf("since %v, want the turn's start %v", got, began)
+	}
+	a.ID, a.ActiveTurnStartedAt = "old", nil
+	if got := since(a); !got.IsZero() {
+		t.Fatalf("a turn first seen in its middle runs since %v", got)
+	}
+	a.UpdatedAt = liveNow.Add(-time.Second)
+	if got := since(a); !got.IsZero() {
+		t.Fatalf("the next line of output starts the timer at %v", got)
+	}
+	a.ActiveTurnID, a.UpdatedAt = "t2", liveNow
+	if got := since(a); !got.Equal(liveNow) {
+		t.Fatalf("a turn seen starting runs since %v", got)
+	}
+	ahead := liveNow.Add(time.Minute)
+	a.ActiveTurnStartedAt = &ahead
+	if got := (liveAgent{Kind: AttentionWorking, Since: since(a)}).timer(liveNow); !got.Equal(liveNow) {
+		t.Fatalf("a computer whose clock runs ahead has the timer count down to %v", got)
+	}
+}
+
 // A press answers only the request it was drawn for: not another one, not one whose command changed, and with Allow once not one that came with company.
 func TestLivePressMatches(t *testing.T) {
 	ask := liveAsk("p1", "git status")
@@ -121,10 +156,10 @@ func liveButtons(c widget.ActivityContent) []string {
 
 // The command shows, with the buttons, only once the user opted in, and only when all of it can be read; the content stays within ActivityKit's 4 KB.
 func TestLiveContent(t *testing.T) {
-	l := &LiveState{confirmed: liveNow}
+	l := &LiveState{}
 	v := liveView{words: locales.In("en"), lang: "zh-Hans", now: liveNow}
 	agent := func(command string) liveAgent {
-		return liveAgent{ServerID: "srv-" + strings.Repeat("0", 32), ID: strings.Repeat("a", 36), Title: strings.Repeat("字", liveTitleRunes), Kind: AttentionPermission, Since: liveNow, Asker: protocol.AgentSnapshot{ID: strings.Repeat("a", 36), PendingPermissions: []protocol.AgentPermissionRequest{liveAsk(strings.Repeat("p", 36), command)}}}
+		return liveAgent{ServerID: "srv-" + strings.Repeat("0", 32), ID: strings.Repeat("a", 36), Title: strings.Repeat("字", liveTitleRunes), Kind: AttentionPermission, Since: liveNow, Confirmed: liveNow, Asker: protocol.AgentSnapshot{ID: strings.Repeat("a", 36), PendingPermissions: []protocol.AgentPermissionRequest{liveAsk(strings.Repeat("p", 36), command)}}}
 	}
 	says := func(c widget.ActivityContent) string {
 		t.Helper()
@@ -142,15 +177,16 @@ func TestLiveContent(t *testing.T) {
 	v.approvals = true
 	c = l.content(v, agent(secret), 2)
 	if s := says(c); !strings.Contains(s, secret) || len(liveButtons(c)) != 2 {
-		t.Fatalf("content after opting in: %s", s)
+		t.Fatalf("content after opting in, %d bytes: %s", len(s), s)
 	}
-	for _, longest := range []string{strings.Repeat("字", 120), strings.Repeat("<", 120)} {
-		says(l.content(v, agent(longest), 12))
+	// JSON escapes these to six bytes each, and then the content may do without the buttons.
+	says(l.content(v, agent(strings.Repeat("<", 40)), 12))
+	for _, longest := range []string{strings.Repeat("字", 20), strings.Repeat("x", 40)} {
+		if c := l.content(v, agent(longest), 12); len(liveButtons(c)) != 2 {
+			t.Fatalf("a command of one line cannot be allowed: %s", says(c))
+		}
 	}
-	if c := l.content(v, agent(strings.Repeat("x", 120)), 12); len(liveButtons(c)) != 2 {
-		t.Fatal("a command of three lines cannot be allowed")
-	}
-	for _, hidden := range []string{"rm -rf build", "ls\nrm x", "ls \u202egnp.exe", strings.Repeat("x", 121)} {
+	for _, hidden := range []string{"rm -rf build", "ls\nrm x", "ls \u202egnp.exe", strings.Repeat("x", 41), strings.Repeat("漢", 21)} {
 		c := l.content(v, agent(hidden), 0)
 		if b, _ := json.Marshal(hidden); len(liveButtons(c)) != 0 || strings.Contains(says(c), strings.Trim(string(b), `"`)) {
 			t.Errorf("%q can be allowed at a glance", hidden)
@@ -160,6 +196,50 @@ func TestLiveContent(t *testing.T) {
 	sending.Answer = liveSending
 	if c := l.content(v, sending, 0); len(liveButtons(c)) != 0 || !strings.Contains(c.Body, "Sending") {
 		t.Fatalf("an answer on its way: %+v", c)
+	}
+	// iOS cuts an activity off at 160 points, so beside the buttons nothing wraps or grows with the user's text size.
+	var bounded func(v widget.View)
+	bounded = func(v widget.View) {
+		st := widget.Style{}
+		switch v := v.(type) {
+		case widget.Column:
+			for _, child := range v.Children {
+				bounded(child)
+			}
+			return
+		case widget.Row:
+			for _, child := range v.Children {
+				bounded(child)
+			}
+			return
+		case widget.Button:
+			for _, child := range v.Children {
+				bounded(child)
+			}
+			return
+		case widget.Text:
+			st = v.Style
+		case widget.Date:
+			st = v.Style
+		case widget.Symbol:
+			if st = v.Style; st.TextStyle == widget.NoTextStyle && st.FontSize > 0 {
+				return
+			}
+		}
+		if st.TextStyle != widget.NoTextStyle || st.FontSize == 0 || st.MaxLines != 1 {
+			t.Errorf("%+v can make the activity taller than iOS shows", v)
+		}
+	}
+	c = l.content(v, agent("git status"), 2)
+	bounded(c.LockScreen)
+	if center, ok := c.Center.(widget.Text); !ok || center.Style.FontSize == 0 || center.Style.MaxLines == 0 {
+		t.Errorf("%+v can make the Dynamic Island taller than iOS shows", c.Center)
+	}
+	bounded(c.Bottom)
+	unknown := agent("git status")
+	unknown.Since = time.Time{}
+	if c := l.content(v, unknown, 0); !c.Timer.IsZero() || strings.Contains(says(c), `"timer"`) {
+		t.Fatalf("a timer without a start: %s", says(c))
 	}
 	l.android = true
 	if c := l.content(v, agent("git status"), 0); c.Body != "git status" || len(liveButtons(c)) != 2 || c.LockScreen != nil {
@@ -178,7 +258,8 @@ type liveTest struct {
 	cl    *client.Client
 }
 
-func startLiveTest(t *testing.T, storage map[string]string) *liveTest {
+// startLiveDaemon starts a daemon and the client of another device of the user's.
+func startLiveDaemon(t *testing.T) *liveTest {
 	t.Helper()
 	t.Setenv("KAJI_METADATA_GENERATION", "manual")
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
@@ -192,6 +273,13 @@ func startLiveTest(t *testing.T, storage map[string]string) *liveTest {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.cl.Close() })
+	return l
+}
+
+func startLiveTest(t *testing.T, storage map[string]string) *liveTest {
+	t.Helper()
+	l := startLiveDaemon(t)
+	d := l.d
 	if storage == nil {
 		storage = map[string]string{}
 	}
@@ -402,4 +490,101 @@ func TestLiveActivityKeepsTheLastConfirmedTime(t *testing.T) {
 	if r, _ := l.last(); r.End == nil || r.End.Final != nil {
 		t.Fatalf("long after the connection dropped: %+v", r.End)
 	}
+}
+
+// lifecycle moves the app to the background or back.
+func (l *liveTest) lifecycle(to core.Lifecycle) {
+	l.app.SetEnvironment(core.Environment{Idiom: core.IdiomPhone, Lifecycle: to})
+}
+
+// pressAway starts a press and leaves it on its way.
+func (l *liveTest) pressAway(p widget.ActivityPress) (settled func() bool) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		HandleLivePress(p)
+	}()
+	return func() bool {
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
+// A computer beside the active one that drops keeps its agent on the activity, with the time it last vouched for it, and says when an answer did not reach it. The widget never takes its silence for no agents.
+func TestLiveActivityLinkedComputerDrops(t *testing.T) {
+	l := startLiveTest(t, map[string]string{"kaji.liveActivityApprovals": `{"version":0,"value":true}`})
+	far := startLiveDaemon(t)
+	l.app.Post(func() {
+		l.state.Hosts.Set(append(slices.Clone(l.state.Hosts.GetUntracked()), HostEntry{ID: "far", Name: "Build box", URL: far.d.WSURL()}))
+		l.state.SyncBackgroundHosts()
+	})
+	a := far.ask("Check the build")
+	l.app.WaitUntil(20*time.Second, func() bool { _, c := l.last(); return c.Title == "Check the build" && len(liveButtons(c)) == 2 })
+	r, before := l.last()
+	if link := ParseAgentDeepLink(before.URL); link == nil || link.AgentID != a.ID {
+		t.Fatalf("a tap opens %q", before.URL)
+	}
+	far.d.Close()
+	l.app.WaitUntil(10*time.Second, func() bool {
+		h, ok := l.state.RemoteAgents.GetUntracked()["far"]
+		return ok && h.Status == RemoteOffline
+	})
+	// The active computer goes on vouching for its own lists, and only for those.
+	l.app.Advance(liveRefresh)
+	l.app.WaitUntil(5*time.Second, func() bool {
+		return !l.state.Live.hosts[l.state.ServerInfo.GetUntracked().ServerID].confirmed.Before(liveTime(l.state))
+	})
+	if r, c := l.last(); r.End != nil || c.Body != before.Body || len(liveButtons(c)) != 2 {
+		t.Fatalf("after the computer dropped the activity says %q (ended: %v), before %q", c.Body, r.End != nil, before.Body)
+	}
+
+	l.lifecycle(core.LifecycleBackground)
+	l.press(widget.ActivityPress{Activity: r.Activity, Action: liveButtons(before)[1]})
+	unconfirmed := func() bool {
+		r, c := l.last()
+		return r.End == nil && strings.HasPrefix(c.Body, "Not confirmed. Open Kaji to answer.") && len(liveButtons(c)) == 0
+	}
+	l.app.WaitUntil(5*time.Second, unconfirmed)
+	l.app.Advance(liveHold + 2*liveRefresh)
+	if !unconfirmed() {
+		_, c := l.last()
+		t.Fatalf("while Kaji stays closed the activity says %q", c.Body)
+	}
+	l.lifecycle(core.LifecycleActive)
+	l.app.WaitUntil(5*time.Second, func() bool { r, _ := l.last(); return r.End != nil })
+	if shown := fmt.Sprintf("%+v", l.app.Widgets()[LiveWidgetKind]); strings.Contains(shown, "No agents running") || !strings.Contains(shown, "Check the build") {
+		t.Fatalf("the widget says %s", shown)
+	}
+}
+
+// The system may suspend the app after its connection dropped and wake it for a press much later: the answer still shows what became of it. Opening Kaji meanwhile offers no second one.
+func TestLivePressAfterSuspension(t *testing.T) {
+	l := startLiveTest(t, map[string]string{"kaji.liveActivityApprovals": `{"version":0,"value":true}`})
+	l.ask("Check the build")
+	l.app.WaitUntil(20*time.Second, func() bool { _, c := l.last(); return len(liveButtons(c)) == 2 })
+	r, c := l.last()
+	l.lifecycle(core.LifecycleBackground)
+	l.d.Close()
+	l.app.WaitUntil(10*time.Second, func() bool { return l.state.ConnStatus.GetUntracked() != "connected" })
+	l.app.Clock.Jump(10 * time.Minute)
+	settled := l.pressAway(widget.ActivityPress{Activity: r.Activity, Action: liveButtons(c)[1]})
+	sending := func() bool {
+		r, c := l.last()
+		return r.End == nil && strings.HasPrefix(c.Body, "Sending") && len(liveButtons(c)) == 0
+	}
+	l.app.WaitUntil(5*time.Second, sending)
+	l.lifecycle(core.LifecycleActive)
+	l.app.Advance(time.Second)
+	if _, c := l.last(); !sending() {
+		t.Fatalf("opened while the answer is on its way, the activity says %q with %d buttons", c.Body, len(liveButtons(c)))
+	}
+	l.app.WaitUntil(livePressDeadline+5*time.Second, settled)
+	l.app.WaitUntil(5*time.Second, func() bool { _, c := l.last(); return strings.HasPrefix(c.Body, "Not confirmed") })
+	// Kaji is open: nothing else would clear the message.
+	l.app.Advance(liveRefresh)
+	l.app.WaitUntil(5*time.Second, func() bool { r, c := l.last(); return r.End != nil || !strings.HasPrefix(c.Body, "Not confirmed") })
 }
