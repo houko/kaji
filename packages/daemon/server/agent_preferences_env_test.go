@@ -23,6 +23,7 @@ func TestKajiAgentKeyKeepsTheOtherVariables(t *testing.T) {
 		{"a new key", map[string]string{key: "old", "A": "1"}, map[string]string{key: "new"}, map[string]string{key: "new", "A": "1"}},
 		{"the first key", nil, map[string]string{key: "new"}, map[string]string{key: "new"}},
 		{"the key removed", map[string]string{key: "old", "A": "1"}, map[string]string{key: ""}, map[string]string{"A": "1"}},
+		{"another secret alone", map[string]string{protocol.NSGoBotAccessEnv: "old", "A": "1"}, map[string]string{protocol.NSGoBotAccessEnv: "new"}, map[string]string{protocol.NSGoBotAccessEnv: "new", "A": "1"}},
 		{"a whole environment", map[string]string{key: "old", "A": "1"}, map[string]string{key: "new", "B": "2"}, map[string]string{key: "new", "B": "2"}},
 	} {
 		previous := config(maps.Clone(c.previous))

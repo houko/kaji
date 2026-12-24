@@ -32,6 +32,8 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 
 	entry := func() *protocol.ProviderSnapshotEntry { return app.ProviderByID(providerID.Get()) }
 	isKajiAgent := func() bool { p := entry(); return p != nil && p.IsKajiAgent() }
+	isNSGoBot := func() bool { p := entry(); return p != nil && p.IsNSGoBot() }
+	needsNoProgram := func() bool { p := entry(); return p != nil && p.NeedsNoProgram() }
 	reset := func() {
 		busy.Set("")
 		status.Set("")
@@ -216,6 +218,12 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							return kajiAgentServiceForm(cx, app, providerID.GetUntracked(), busy, status.Set)
 						},
 					},
+					core.Show{
+						When: isNSGoBot,
+						Then: func(cx *core.Scope) core.Node {
+							return nsgoBotForm(cx, app, providerID.GetUntracked(), busy, status.Set)
+						},
+					},
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 						Children: []core.Node{
@@ -230,7 +238,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 								},
 							},
 							core.Show{
-								When: func() bool { return inventory() && !isKajiAgent() },
+								When: func() bool { return inventory() && !needsNoProgram() },
 								Then: func(cx *core.Scope) core.Node {
 									return actionButton("provider-detail-binary-btn", lucide.Settings, func() string { return locales.ProviderCustomBinary(cx) }, func() {
 										id := providerID.GetUntracked()
@@ -252,7 +260,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 								})
 							}),
 							core.Show{
-								When: func() bool { return !isKajiAgent() },
+								When: func() bool { return !needsNoProgram() },
 								Then: func(cx *core.Scope) core.Node {
 									return actionButton("provider-check-update-btn", lucide.Download, func() string { return locales.ProviderCheckUpdate(cx) }, func() {
 										id := providerID.GetUntracked()
@@ -394,8 +402,8 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 	}
 }
 
-// acpCatalogDialog lists the ACP agent presets and adds one as a provider (Paseo packages/app/src/data/acp-provider-catalog.ts).
-func acpCatalogDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) core.Node {
+// acpCatalogDialog lists the ACP agent presets and adds one as a provider (Paseo packages/app/src/data/acp-provider-catalog.ts). setUp opens the settings of an added provider that cannot run without them.
+func acpCatalogDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bool], setUp func(id string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	entries := core.NewSignalFunc(cx, []protocol.ACPCatalogEntry(nil), nil)
 	filter := core.NewSignal(cx, "")
@@ -458,11 +466,16 @@ func acpCatalogDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 											return motion.FormRow{
 												TitleFunc:  func() string { return item().Title },
 												DetailFunc: func() string { return item().Description },
-												Below: core.Text{
-													ContentFunc: func() string { return strings.Join(item().Command, " ") },
-													MaxLines:    1,
-													Style:       core.Style{FontFamily: ui.Mono, FontSize: 11},
-													StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+												Below: core.Show{
+													When: func() bool { return len(item().Command) > 0 },
+													Then: func(cx *core.Scope) core.Node {
+														return core.Text{
+															ContentFunc: func() string { return strings.Join(item().Command, " ") },
+															MaxLines:    1,
+															Style:       core.Style{FontFamily: ui.Mono, FontSize: 11},
+															StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+														}
+													},
 												},
 												Control: motion.Action{
 													TestID: "acp-catalog-add-" + item().ID,
@@ -476,12 +489,17 @@ func acpCatalogDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 													Size:     ui.SizeSmall,
 													Disabled: func() bool { return item().Added || adding.Get() != "" },
 													OnPress: func() {
-														id := item().ID
+														id, needsSetup := item().ID, item().Extends != ""
 														adding.Set(id)
 														app.AddACPPreset(id, func(err error) {
 															adding.Set("")
 															if err != nil {
 																app.NotifyError(err.Error())
+																return
+															}
+															if needsSetup {
+																open.Set(false)
+																setUp(id)
 																return
 															}
 															load()

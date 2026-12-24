@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -145,7 +146,7 @@ func (d *Daemon) addACPCatalogEntry(id string) (protocol.DaemonConfig, error) {
 			c.Providers = make(map[string]protocol.ProviderUserConf)
 		}
 		conf := c.Providers[entry.ID]
-		conf.Extends = "acp"
+		conf.Extends = cmp.Or(entry.Extends, "acp")
 		conf.Label = entry.Title
 		conf.Description = entry.Description
 		conf.Command = entry.Command

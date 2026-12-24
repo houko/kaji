@@ -7745,3 +7745,15 @@ kajiAgentServiceKeyAgain:
   message: "请输入这个服务的 key"
 shellAgentNoService:
   message: "请先在提供商设置里配置模型服务，然后刷新。"
+nsgoBotConnection:
+  message: "连接"
+nsgoBotAddress:
+  message: "地址"
+nsgoBotAccess:
+  message: "访问码"
+nsgoBotAccessHint:
+  message: "在机器人的电脑上运行这条命令，把输出粘贴到这里：{command}"
+nsgoBotAccessKept:
+  message: "留空则沿用已保存的访问码"
+shellAgentNoBot:
+  message: "请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。"

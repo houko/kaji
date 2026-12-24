@@ -7828,3 +7828,15 @@ kajiAgentServiceKeyAgain:
   message: "Enter the key for this service"
 shellAgentNoService:
   message: "Set up a model service in Provider settings, then refresh."
+nsgoBotConnection:
+  message: "Connection"
+nsgoBotAddress:
+  message: "Address"
+nsgoBotAccess:
+  message: "Access code"
+nsgoBotAccessHint:
+  message: "Paste what this prints on the bot's computer: {command}"
+nsgoBotAccessKept:
+  message: "Leave empty to keep the saved code"
+shellAgentNoBot:
+  message: "Set up the connection to your NSGo Bot in Provider settings, then refresh."

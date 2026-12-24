@@ -91,17 +91,24 @@ func preserveEnvironments(next *protocol.DaemonConfig, previous protocol.DaemonC
 		if p.Env == nil {
 			p.Env = previous.Providers[id].Env
 			next.Providers[id] = p
-		} else if key, ok := p.Env[protocol.KajiAgentAPIKeyEnv]; ok && len(p.Env) == 1 {
-			// The settings form sends the key alone, because it never sees the other variables.
+			continue
+		}
+		for _, name := range protocol.ProviderSecretEnvs {
+			secret, ok := p.Env[name]
+			if !ok || len(p.Env) != 1 {
+				continue
+			}
+			// The settings form sends the secret alone, because it never sees the other variables.
 			p.Env = maps.Clone(previous.Providers[id].Env)
 			if p.Env == nil {
 				p.Env = make(map[string]string)
 			}
-			p.Env[protocol.KajiAgentAPIKeyEnv] = key
-			if key == "" {
-				delete(p.Env, protocol.KajiAgentAPIKeyEnv)
+			p.Env[name] = secret
+			if secret == "" {
+				delete(p.Env, name)
 			}
 			next.Providers[id] = p
+			break
 		}
 	}
 	for i, p := range next.CustomACP {

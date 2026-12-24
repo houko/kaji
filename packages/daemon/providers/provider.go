@@ -119,6 +119,8 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 	switch kind {
 	case protocol.KajiAgentProviderID:
 		return NewKajiProvider(conf, home)
+	case protocol.NSGoBotProviderID:
+		return NewNSGoBotProvider(conf)
 	case "claude":
 		return NewClaudeProvider(conf)
 	case "codex":

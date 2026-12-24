@@ -91,8 +91,11 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 		}
 	})
 	missing := func() string {
-		if current().IsKajiAgent() {
+		switch p := current(); {
+		case p.IsKajiAgent():
 			return locales.ShellAgentNoService(cx)
+		case p.IsNSGoBot():
+			return locales.ShellAgentNoBot(cx)
 		}
 		return locales.ShellAgentMissingPath(cx)
 	}
@@ -233,7 +236,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 }
 
 func onboardingLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshotEntry, busy *core.Signal[bool], disabled func() bool, clearResult, refresh func()) core.Node {
-	if p.IsKajiAgent() {
+	if p.NeedsNoProgram() {
 		return core.Group{}
 	}
 	colors := ui.ColorsOf(cx)
