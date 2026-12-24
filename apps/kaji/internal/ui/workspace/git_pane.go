@@ -886,7 +886,7 @@ func shortRefs(short []string) []commitgraph.Ref {
 // pullLabel is Pull with the number of commits it brings.
 func pullLabel(cx *core.Scope, app *state.AppState) string {
 	if st := app.CheckoutStatus.Get(); st != nil && st.Behind > 0 {
-		return locales.GitPullCount(cx, st.Behind)
+		return locales.GitPullCount(cx, strconv.Itoa(st.Behind))
 	}
 	return locales.GitPull(cx)
 }
