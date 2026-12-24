@@ -232,7 +232,52 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 		st.Additions += add
 		st.Deletions += del
 	}
+	if st.Untracked > 0 {
+		st.Additions += untrackedLines(ctx, cwd)
+	}
 	return st
+}
+
+const (
+	// untrackedMaxFiles and untrackedMaxBytes bound what a status reads to count the lines of new files, as it runs on every change of the working tree. Files over them are not counted.
+	untrackedMaxFiles = 2000
+	untrackedMaxBytes = 32 << 20
+)
+
+// untrackedLines counts the lines of the files git does not track and .gitignore does not exclude, by the rules of untrackedFiles: binary and too large ones have none. git diff HEAD leaves these files out.
+func untrackedLines(ctx context.Context, cwd string) int {
+	out, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return 0
+	}
+	lines, files, left := 0, 0, int64(untrackedMaxBytes)
+	for rel := range strings.SplitSeq(out, "\x00") {
+		if rel == "" {
+			continue
+		}
+		if files++; files > untrackedMaxFiles || ctx.Err() != nil {
+			break
+		}
+		name := filepath.Join(cwd, rel)
+		info, err := os.Stat(name)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > perFileDiffMaxBytes || info.Size() > left {
+			continue
+		}
+		left -= info.Size()
+		if raw, err := os.ReadFile(name); err == nil && !isBinaryContent(raw) {
+			lines += countLines(raw)
+		}
+	}
+	return lines
+}
+
+// countLines counts the lines of a file, the last of which may lack its newline.
+func countLines(raw []byte) int {
+	n := bytes.Count(raw, []byte("\n"))
+	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+		n++
+	}
+	return n
 }
 
 func parseNumstatTotals(out string) (int, int) {
