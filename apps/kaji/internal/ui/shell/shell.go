@@ -201,7 +201,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		if !notificationsOwner {
 			return
 		}
-		app.OpenNotificationTarget(id)
+		// The studio's orders open where the player is, also on the map.
+		if app.OpenNotificationTarget(id) && !strings.HasPrefix(id, "studio:") {
+			reveal()
+		}
 	})
 	// Allow once and Deny on a permission notification answer the request without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
 	cx.OnNotificationAction(app.AnswerNotificationAction)
