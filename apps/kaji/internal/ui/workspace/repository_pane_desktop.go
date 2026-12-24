@@ -50,7 +50,10 @@ type openRepository struct {
 	workspace protocol.Workspace
 	view      *gitview.View
 	host      *daemonHost
-	top       string
+	// top is the checkout's top directory as git spells it, empty until it is known, and prefix the workspace's folder below it, empty or ending in a slash.
+	top, prefix string
+	// begun is the write of the view that was let run, by its number.
+	begun uint64
 	// consented is until when, and beside which agents, the user let operations run.
 	consentedUntil time.Time
 	consentedNames []string
@@ -89,11 +92,12 @@ func (p *repositoryPane) keeper() core.Node {
 func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 	app := p.app
 	r := &openRepository{workspace: ws}
-	r.host = newDaemonHost(app, ws.ID, func(ctx context.Context, dir string) error { return p.hold(ctx, r, dir) })
+	r.host = newDaemonHost(app, ws.ID, func(ctx context.Context, dir string) (bool, error) { return p.hold(ctx, r, dir) })
 	var remembered gitview.State
 	_ = json.Unmarshal([]byte(p.layout.GetUntracked()), &remembered)
 	r.view = gitview.New(gitview.Options{
-		Dispatch: cx.Post,
+		// A write goes on when the tab closes, and its end is still to be told.
+		Dispatch: app.Scope.Post,
 		Host:     r.host,
 		Language: app.LanguagePref.GetUntracked(),
 		State:    remembered,
@@ -107,11 +111,14 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 		RevealFile:   func(path string) { p.reveal(r, path) },
 		OpenWorktree: p.openWorktree,
 		Toaster:      app.Toasts,
+		// Between the refs and the app's side panels a row has no room for the author's name and the hash, which would cut off the branch labels.
+		CompactCommitRows: true,
 	})
 	r.view.Bind(cx)
 	p.failed.Set("")
 	p.open.Set(r)
 
+	ready := core.NewSignal(cx, false)
 	ctx, cancel := context.WithCancel(context.Background())
 	cx.Cleanup(func() {
 		cancel()
@@ -122,14 +129,15 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 		r.view.Close()
 	})
 	go func() {
-		top, err := repositoryTop(ctx, r.host, ws.Cwd)
+		top, prefix, err := repositoryTop(ctx, r.host, ws.Cwd)
 		cx.Post(func() {
 			if err != nil {
 				p.failed.Set(err.Error())
 				return
 			}
-			r.top = top
+			r.top, r.prefix = top, prefix
 			r.view.SetPath(top)
+			ready.Set(true)
 		})
 	}()
 
@@ -146,18 +154,41 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 		}
 		return protocol.CheckoutStatus{HeadSHA: st.HeadSHA, Branch: st.Branch, Upstream: st.Upstream, Ahead: st.Ahead, Behind: st.Behind, StagedCount: st.StagedCount, ModifiedCount: st.ModifiedCount, Untracked: st.Untracked, Additions: st.Additions, Deletions: st.Deletions, ConflictFiles: st.ConflictFiles, Operation: st.Operation}
 	}, sameCheckout)
-	first, pending := true, 0
+	pending := 0
+	reload := func() {
+		pending++
+		mine := pending
+		cx.AfterFunc(repositoryReloadDelay, func() {
+			if mine == pending && r.top != "" {
+				r.view.Reload()
+			}
+		})
+	}
+	first := true
 	cx.Effect(func() {
 		seen.Get()
 		if first {
 			first = false
 			return
 		}
-		pending++
-		mine := pending
-		cx.AfterFunc(repositoryReloadDelay, func() {
-			if mine == pending && r.top != "" {
-				r.view.Reload()
+		reload()
+	})
+	// The status only counts lines, so an edit that keeps the counts shows in the diff alone. It is followed while the view is on screen.
+	following := core.NewMemo(cx, func() liveDiffKey {
+		if !ready.Get() || !app.RepositoryPaneShown() {
+			return liveDiffKey{}
+		}
+		return liveDiffKey{cwd: r.top, connected: app.ConnStatus.Get() == "connected", connGen: app.ConnGen.Get()}
+	})
+	cx.Effect(func() {
+		k := following.Get()
+		cl := app.Client()
+		if k.cwd == "" || !k.connected || cl == nil {
+			return
+		}
+		followCheckoutDiff(cx, app, cl, protocol.CheckoutDiffSubscribeRequest{Cwd: k.cwd, Mode: protocol.DiffModeWorkingTree, ChangesOnly: true}, func(protocol.CheckoutDiffResponse) {
+			if p.open.GetUntracked() == r {
+				reload()
 			}
 		})
 	})
@@ -167,22 +198,39 @@ func sameCheckout(a, b protocol.CheckoutStatus) bool {
 	return a.HeadSHA == b.HeadSHA && a.Branch == b.Branch && a.Upstream == b.Upstream && a.Ahead == b.Ahead && a.Behind == b.Behind && a.StagedCount == b.StagedCount && a.ModifiedCount == b.ModifiedCount && a.Untracked == b.Untracked && a.Additions == b.Additions && a.Deletions == b.Deletions && a.Operation == b.Operation && slices.Equal(a.ConflictFiles, b.ConflictFiles)
 }
 
-// repositoryTop is the top directory of the worktree at cwd, which the view works in.
-func repositoryTop(ctx context.Context, h host.Host, cwd string) (string, error) {
+// repositoryTop is the top directory of the worktree at cwd, which the view works in, and what leads from there to cwd: nothing or a path ending in a slash.
+func repositoryTop(ctx context.Context, h host.Host, cwd string) (top, prefix string, err error) {
 	var out, errOut strings.Builder
-	code, err := h.Run(ctx, host.Command{Name: "git", Args: []string{"rev-parse", "--show-toplevel"}, Dir: cwd, Stdout: &out, Stderr: &errOut})
+	code, err := h.Run(ctx, host.Command{Name: "git", Args: []string{"rev-parse", "--show-toplevel", "--show-prefix"}, Dir: cwd, Stdout: &out, Stderr: &errOut})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if code != 0 {
-		return "", errors.New(strings.TrimSpace(errOut.String()))
+		return "", "", errors.New(strings.TrimSpace(errOut.String()))
 	}
-	return strings.TrimSpace(out.String()), nil
+	top, prefix, _ = strings.Cut(strings.ReplaceAll(out.String(), "\r\n", "\n"), "\n")
+	return top, strings.TrimSuffix(prefix, "\n"), nil
 }
 
-// hold lets an operation of r's view on the checkout at dir run at once while no agent works there, and otherwise once the user agrees.
-func (p *repositoryPane) hold(ctx context.Context, r *openRepository, dir string) error {
-	answered := make(chan bool, 1)
+// repositoryWorktrees are the top directories of the worktrees of the repository at top. Without them an agent in one inside the checkout is taken to work in the checkout, which only asks once too often.
+func repositoryWorktrees(ctx context.Context, h host.Host, top string) []string {
+	var out strings.Builder
+	if code, err := h.Run(ctx, host.Command{Name: "git", Args: []string{"worktree", "list", "--porcelain"}, Dir: top, Stdout: &out}); err != nil || code != 0 {
+		return nil
+	}
+	var trees []string
+	for line := range strings.Lines(out.String()) {
+		if tree, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "worktree "); ok {
+			trees = append(trees, tree)
+		}
+	}
+	return trees
+}
+
+// hold lets a change of the checkout at dir, or of the workspace's own when dir is empty, be made at once while no agent works there, and otherwise once the user agrees, which waited reports. A write of the view that has begun is not held again: stopped halfway, it could leave the user's changes in a stash.
+func (p *repositoryPane) hold(ctx context.Context, r *openRepository, dir string) (waited bool, err error) {
+	worktrees := repositoryWorktrees(ctx, r.host, dir)
+	answered, asked := make(chan bool, 1), false
 	h := &repositoryHold{answer: func(run bool) {
 		select {
 		case answered <- run:
@@ -195,22 +243,35 @@ func (p *repositoryPane) hold(ctx context.Context, r *openRepository, dir string
 		})
 	}
 	p.app.Scope.Post(func() {
-		if p.open.GetUntracked() != r || ctx.Err() != nil {
+		if ctx.Err() != nil {
 			h.answer(false)
 			return
 		}
-		id := r.workspace.ID
-		if dir != "" && dir != r.top && dir != r.workspace.Cwd {
-			id = ""
-		}
-		h.names = p.app.AgentsWorkingIn(id, dir)
-		if len(h.names) == 0 || time.Now().Before(r.consentedUntil) && slices.Equal(h.names, r.consentedNames) {
+		writing := r.view.Writing()
+		if writing != 0 && r.begun == writing {
 			h.answer(true)
 			return
 		}
+		id, tops := "", []string{dir}
+		if dir == "" || dir == r.top || dir == r.workspace.Cwd {
+			id, tops = r.workspace.ID, []string{r.top, r.namedTop()}
+		}
+		h.names = p.app.AgentsWorkingIn(id, tops, worktrees)
+		if len(h.names) == 0 || time.Now().Before(r.consentedUntil) && slices.Equal(h.names, r.consentedNames) {
+			r.begun = writing
+			h.answer(true)
+			return
+		}
+		if p.open.GetUntracked() != r {
+			// The tab closed before the write changed anything, and there is nowhere left to ask.
+			h.answer(false)
+			return
+		}
+		asked = true
 		answer := h.answer
 		h.answer = func(run bool) {
 			if run {
+				r.begun = writing
 				r.consentedUntil, r.consentedNames = time.Now().Add(repositoryConsent), h.names
 			}
 			drop()
@@ -221,35 +282,56 @@ func (p *repositoryPane) hold(ctx context.Context, r *openRepository, dir string
 	select {
 	case run := <-answered:
 		if !run {
-			return errors.New(r.host.messages().RepositoryAgentHeld())
+			return asked, errors.New(r.host.messages().RepositoryAgentHeld())
 		}
-		return nil
+		return asked, nil
 	case <-ctx.Done():
 		p.app.Scope.Post(drop)
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 }
 
-// workspacePath is path, on the daemon's machine, relative to the workspace, or false outside it.
-func (r *openRepository) workspacePath(path string) (string, bool) {
-	path = host.ToSlash(r.host.os, path)
-	for _, root := range []string{r.workspace.Cwd, r.top} {
-		root = strings.TrimRight(host.ToSlash(r.host.os, root), "/")
-		if rel, ok := strings.CutPrefix(path, root+"/"); ok && root != "" {
-			return rel, true
-		}
+// namedTop is the checkout's top directory as the workspace spells it, which differs from git's when a link leads there.
+func (r *openRepository) namedTop() string {
+	cwd := strings.TrimRight(host.ToSlash(r.host.os, r.workspace.Cwd), "/")
+	if top, ok := strings.CutSuffix(cwd+"/", "/"+r.prefix); ok && r.prefix != "" {
+		return top
 	}
-	return "", false
+	return cwd
+}
+
+// workspacePath is path, on the daemon's machine, relative to the workspace's folder. inCheckout tells a file elsewhere in the checkout, which the workspace does not show, from one outside it.
+func (r *openRepository) workspacePath(path string) (rel string, inWorkspace, inCheckout bool) {
+	below := func(dir string) (string, bool) {
+		dir = strings.TrimRight(host.ToSlash(r.host.os, dir), "/")
+		if dir == "" {
+			return "", false
+		}
+		return strings.CutPrefix(host.ToSlash(r.host.os, path)+"/", dir+"/")
+	}
+	if rel, ok := below(r.workspace.Cwd); ok {
+		return strings.TrimSuffix(rel, "/"), true, true
+	}
+	rel, ok := below(r.top)
+	if !ok {
+		return "", false, false
+	}
+	rel, inWorkspace = strings.CutPrefix(rel, r.prefix)
+	return strings.TrimSuffix(rel, "/"), inWorkspace, true
 }
 
 // openPath opens a file of the workspace in the editor and shows a folder in the file tree. The view also hands over copies of files from commits, which it wrote on this machine. It runs off the graph.
 func (p *repositoryPane) openPath(r *openRepository, path string) {
-	rel, ok := r.workspacePath(path)
-	if !ok {
+	rel, inWorkspace, inCheckout := r.workspacePath(path)
+	if !inCheckout {
 		if filepath.IsAbs(path) {
 			copied := (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}).String()
 			p.app.Scope.Post(func() { p.app.Scope.OpenURL(copied, nil) })
 		}
+		return
+	}
+	if !inWorkspace {
+		p.outsideWorkspace(path)
 		return
 	}
 	info, err := r.host.Stat(context.Background(), path)
@@ -266,9 +348,17 @@ func (p *repositoryPane) openPath(r *openRepository, path string) {
 }
 
 func (p *repositoryPane) reveal(r *openRepository, path string) {
-	if rel, ok := r.workspacePath(path); ok {
+	switch rel, inWorkspace, inCheckout := r.workspacePath(path); {
+	case inWorkspace:
 		p.app.Scope.Post(func() { p.showInFiles(rel) })
+	case inCheckout:
+		p.outsideWorkspace(path)
 	}
+}
+
+// outsideWorkspace says why a file of the checkout does not open: the editor and the file tree end at the workspace's folder.
+func (p *repositoryPane) outsideWorkspace(path string) {
+	p.app.Scope.Post(func() { p.app.NotifyError(locales.RepositoryOutsideWorkspace(p.cx, path)) })
 }
 
 func (p *repositoryPane) showInFiles(rel string) {

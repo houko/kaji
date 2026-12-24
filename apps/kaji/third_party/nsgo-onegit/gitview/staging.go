@@ -2,6 +2,7 @@ package gitview
 
 import (
 	"bytes"
+	"errors"
 	"path"
 	"slices"
 	"strconv"
@@ -119,7 +120,7 @@ func (v *View) stageLines(p *filePane, take func(side diffSide, line int) bool) 
 		v.stageFiles(file.Area, []FileChange{file})
 		return
 	}
-	failed := v.text("stage_failed")
+	failed, asShown := v.text("stage_failed"), v.asShown(p)
 	if file.Area == AreaStaged {
 		failed = v.text("unstage_failed")
 	}
@@ -128,8 +129,29 @@ func (v *View) stageLines(p *filePane, take func(side diffSide, line int) bool) 
 		if err != nil {
 			return err
 		}
+		if err := asShown(git); err != nil {
+			return err
+		}
 		return git.StageText(top, file.Path, text)
 	})
+}
+
+// asShown returns a check that the shown file still has the versions its
+// diff was made from. A text put together from them would otherwise undo
+// what another program changed since.
+func (v *View) asShown(p *filePane) func(git Git) error {
+	changes, file, before, after := p.changes, p.file, p.before, p.after
+	changed := errors.New(v.text("file_changed_since"))
+	return func(git Git) error {
+		nowBefore, nowAfter, err := git.FileVersions(changes, file)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(nowBefore, before) || !bytes.Equal(nowAfter, after) {
+			return changed
+		}
+		return nil
+	}
 }
 
 // stageRegion stages or unstages the lines of r.
@@ -151,7 +173,7 @@ func (v *View) discardRegion(p *filePane, r diff.Region) {
 	if r.Selected {
 		what = v.text("discard_lines")
 	}
-	v.askDiscardChange(p.file.Path, text, what)
+	v.askDiscardChange(p.file.Path, text, what, v.asShown(p))
 }
 
 // regionActions are the buttons over a change or the selected lines of a
@@ -407,10 +429,12 @@ type discardChange struct {
 	path string
 	text []byte
 	what string
+	// asShown fails once the file is no longer what the diff shows.
+	asShown func(git Git) error
 }
 
-func (v *View) askDiscardChange(path string, text []byte, what string) {
-	v.discardChange = discardChange{open: true, path: path, text: text, what: what}
+func (v *View) askDiscardChange(path string, text []byte, what string, asShown func(git Git) error) {
+	v.discardChange = discardChange{open: true, path: path, text: text, what: what, asShown: asShown}
 	v.invalidate()
 }
 
@@ -420,10 +444,13 @@ func (v *View) discardChangeDialog(cx *core.Scope) core.Node {
 	d := &v.discardChange
 	run := func() {
 		d.open = false
-		file, text := d.path, d.text
+		file, text, asShown := d.path, d.text, d.asShown
 		v.syncRepository(opDiscard, v.text("discard_failed"), func(git Git, path string) error {
 			top, err := git.Top(path)
 			if err != nil {
+				return err
+			}
+			if err := asShown(git); err != nil {
 				return err
 			}
 			return git.DiscardText(top, file, text)

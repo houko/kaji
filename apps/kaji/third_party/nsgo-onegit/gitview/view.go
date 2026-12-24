@@ -323,10 +323,12 @@ type View struct {
 	tracking           Tracking
 	trackingGeneration uint64
 	syncing            map[string]string
-	dialog             syncDialog
-	stashDialog        stashDialog
-	applyStash         applyStash
-	lastToast          toastContent
+	// writes counts the Git writes begun, and writing is the running one's number or 0.
+	writes, writing uint64
+	dialog          syncDialog
+	stashDialog     stashDialog
+	applyStash      applyStash
+	lastToast       toastContent
 	// deletion and discarding confirm deleting a ref from the refs pane and
 	// discarding a worktree's changes; discardingChange discards part of a
 	// file, and restoring resets a file to a commit; action asks for what

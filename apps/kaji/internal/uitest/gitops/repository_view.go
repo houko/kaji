@@ -244,7 +244,7 @@ func RepositoryViewVisualAcceptance(t *testing.T) {
 func RepositoryViewHoldsBackBesideAgent(t *testing.T) {
 	a := startRepositoryApp(t, &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
 	fixture.WaitState(t, a.App, 10*time.Second, func() bool {
-		return len(a.st.AgentsWorkingIn(a.created.Workspace.ID, a.repo)) == 1
+		return len(a.st.AgentsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
 	})
 	fixture.ShowDocument(a.App, "repository")
 	a.WaitFor(commitRow("feat: greet by name"), 15*time.Second)
@@ -275,6 +275,126 @@ func RepositoryViewHoldsBackBesideAgent(t *testing.T) {
 	a.WaitFor("id:bisect-reset", 10*time.Second)
 	a.Press("id:bisect-reset")
 	a.WaitUntil(10*time.Second, func() bool { return !bisecting() })
+}
+
+// discardHunk discards the shown change of file through its diff, up to the dialog that asks for it.
+func (a *repositoryApp) discardHunk(file, line string) {
+	a.t.Helper()
+	a.WaitFor("id:files-2 >> text:"+file, 15*time.Second)
+	a.Press("id:files-2 >> text:" + file)
+	a.WaitFor("id:diff-rows >> "+line+" >> nth=0", 10*time.Second)
+	a.Hover("id:diff-rows >> " + line + " >> nth=0")
+	a.WaitFor("id:discard-region", 3*time.Second)
+	a.Press("id:discard-region")
+	a.WaitFor("id:discard-change-dialog", 3*time.Second)
+}
+
+func (a *repositoryApp) read(name string) string {
+	a.t.Helper()
+	data, err := os.ReadFile(filepath.Join(a.repo, name))
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	return string(data)
+}
+
+func greeting(end string) string {
+	return strings.Replace(greetSource, "Hello, %s", "Hello, %s"+end, 1)
+}
+
+// RepositoryViewKeepsUpWithEdits follows an edit that leaves the line counts as they were, and does not write a file whose text is no longer the one it shows.
+func RepositoryViewKeepsUpWithEdits(t *testing.T) {
+	a := startRepositoryApp(t, nil, "")
+	a.write("greet.go", greeting("!"))
+	fixture.ShowDocument(a.App, "repository")
+	a.discardHunk("greet.go", "text:/Hello, %s!/")
+	a.Press("id:discard-change-dialog >> id:cancel")
+	a.WaitForGone("id:discard-change-dialog", 3*time.Second)
+
+	a.write("greet.go", greeting("?"))
+	// The view reads again a moment after it hears of the edit, on the app's clock.
+	a.WaitUntil(40*time.Second, func() bool {
+		a.Advance(500 * time.Millisecond)
+		return a.Exists("id:diff-rows >> text:/Hello, %s\\?/ >> nth=0")
+	})
+
+	a.discardHunk("greet.go", "text:/Hello, %s\\?/")
+	a.write("greet.go", greeting("..."))
+	a.Press("id:discard-change-dialog >> id:confirm")
+	a.WaitFor("text:/changed since it was shown here/ >> nth=0", 10*time.Second)
+	if got := a.read("greet.go"); got != greeting("...") {
+		t.Fatalf("the newer edit was overwritten: %q", got)
+	}
+}
+
+// RepositoryViewAsksBeforeWritingBesideAgent asks before the view writes a file in the checkout an agent is working in, and leaves the file alone when the agent changed it meanwhile.
+func RepositoryViewAsksBeforeWritingBesideAgent(t *testing.T) {
+	a := startRepositoryApp(t, &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
+	fixture.WaitState(t, a.App, 10*time.Second, func() bool {
+		return len(a.st.AgentsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
+	})
+	a.write("greet.go", greeting("!"))
+	fixture.ShowDocument(a.App, "repository")
+	a.discardHunk("greet.go", "text:/Hello, %s!/")
+	a.Press("id:discard-change-dialog >> id:confirm")
+	a.WaitFor("id:repository-agent-confirm", 10*time.Second)
+	if got := a.read("greet.go"); got != greeting("!") {
+		t.Fatalf("the file was written before the user agreed: %q", got)
+	}
+	a.write("greet.go", greeting("..."))
+	a.Press("id:repository-agent-confirm-run")
+	a.WaitFor("text:/changed meanwhile/ >> nth=0", 10*time.Second)
+	if got := a.read("greet.go"); got != greeting("...") {
+		t.Fatalf("the agent's edit was overwritten: %q", got)
+	}
+}
+
+// RepositoryViewFinishesWriteAfterItsTabCloses closes the tab while a checkout has the user's changes in a stash. The write goes on: stopped there, it would leave them behind.
+func RepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
+	a := startRepositoryApp(t, &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
+	fixture.WaitState(t, a.App, 10*time.Second, func() bool {
+		return len(a.st.AgentsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
+	})
+	fixture.RunGitT(t, a.repo, "branch", "other")
+	a.write("greet.go", greeting("!"))
+	// Git runs this hook whenever it writes the index, so the stash waits while the file is there.
+	gate := filepath.Join(a.repo, ".git", "gate")
+	hook := filepath.Join(a.repo, ".git", "hooks", "post-index-change")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nn=0\nwhile [ -e \"$(git rev-parse --git-dir)/gate\" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stashed := func() bool {
+		cmd := exec.Command("git", "rev-parse", "--verify", "--quiet", "refs/stash")
+		cmd.Dir = a.repo
+		return cmd.Run() == nil
+	}
+
+	fixture.ShowDocument(a.App, "repository")
+	a.WaitFor("id:ref-branches/other", 15*time.Second)
+	a.RightClick("id:ref-branches/other")
+	a.ChoosePopup("Checkout…")
+	a.WaitFor("id:ref-action-dialog", 3*time.Second)
+	a.Press("id:ref-action-dialog >> text:Stash and reapply")
+	if err := os.WriteFile(gate, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(gate) })
+	a.Press("id:ref-action-dialog >> id:confirm")
+	a.WaitFor("id:repository-agent-confirm", 10*time.Second)
+	a.Press("id:repository-agent-confirm-run")
+	a.WaitUntil(20*time.Second, stashed)
+	a.Press("id:tab-close-repository")
+	a.WaitForGone("id:tab-repository", 3*time.Second)
+	if err := os.Remove(gate); err != nil {
+		t.Fatal(err)
+	}
+	a.WaitUntil(30*time.Second, func() bool { return a.git("branch", "--show-current") == "other" && !stashed() })
+	if got := a.read("greet.go"); got != greeting("!") {
+		t.Fatalf("the user's change is %q after the checkout", got)
+	}
 }
 
 // mergeConflicts merges branch, which must stop at a conflict.

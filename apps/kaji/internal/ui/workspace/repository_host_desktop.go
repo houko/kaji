@@ -3,12 +3,14 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo-onegit/gitview/host"
@@ -28,11 +30,14 @@ type daemonHost struct {
 	os          string
 	// language is the app's, for the host's own errors. The view calls the host from goroutines of its own, which must not read the app's signals.
 	language atomic.Pointer[string]
-	// hold waits until a command that changes the checkout at dir may run, and returns why it may not.
-	hold func(ctx context.Context, dir string) error
+	// hold waits until a change of the checkout at dir, or of the workspace's own when dir is empty, may be made, and returns why it may not. waited is set when the user was asked first.
+	hold func(ctx context.Context, dir string) (waited bool, err error)
+	// temps are the temporary directories made for the view, whose files are nobody else's.
+	mu    sync.Mutex
+	temps []string
 }
 
-func newDaemonHost(app *state.AppState, workspaceID string, hold func(context.Context, string) error) *daemonHost {
+func newDaemonHost(app *state.AppState, workspaceID string, hold func(context.Context, string) (bool, error)) *daemonHost {
 	h := &daemonHost{app: app, workspaceID: workspaceID, os: app.ServerInfo.GetUntracked().OS, hold: hold}
 	h.setLanguage(app.LanguagePref.GetUntracked())
 	if h.os == "" {
@@ -56,7 +61,7 @@ func (h *daemonHost) client() (*client.Client, error) {
 
 func (h *daemonHost) Run(ctx context.Context, cmd host.Command) (int, error) {
 	if dir, changes := changesCheckout(cmd); changes {
-		if err := h.hold(ctx, dir); err != nil {
+		if _, err := h.hold(ctx, dir); err != nil {
 			return -1, err
 		}
 	}
@@ -93,6 +98,20 @@ func (h *daemonHost) WriteFile(ctx context.Context, path string, data []byte, pe
 	if len(data) > protocol.MaxGitHostInputBytes {
 		return errors.New("the file is too large")
 	}
+	if !h.isTemp(path) {
+		// The view writes whole files, so a write takes back what an agent did to the file while the user was being asked.
+		before, beforeErr := h.ReadFile(ctx, path)
+		waited, err := h.hold(ctx, "")
+		if err != nil {
+			return err
+		}
+		if waited {
+			now, nowErr := h.ReadFile(ctx, path)
+			if (beforeErr == nil) != (nowErr == nil) || !bytes.Equal(before, now) {
+				return errors.New(h.messages().RepositoryFileChanged())
+			}
+		}
+	}
 	_, err := h.file(ctx, protocol.GitHostFileRequest{Op: protocol.GitHostWrite, Path: path, Data: data, Mode: uint32(perm)})
 	return err
 }
@@ -122,7 +141,20 @@ func (h *daemonHost) MkdirAll(ctx context.Context, path string, perm fs.FileMode
 
 func (h *daemonHost) MkdirTemp(ctx context.Context, pattern string) (string, error) {
 	resp, err := h.file(ctx, protocol.GitHostFileRequest{Op: protocol.GitHostMkdirTemp, Path: pattern})
+	if err == nil {
+		h.mu.Lock()
+		h.temps = append(h.temps, strings.TrimRight(host.ToSlash(h.os, resp.Path), "/")+"/")
+		h.mu.Unlock()
+	}
 	return resp.Path, err
+}
+
+// isTemp reports whether path is in a temporary directory made for the view.
+func (h *daemonHost) isTemp(path string) bool {
+	path = host.ToSlash(h.os, path)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.ContainsFunc(h.temps, func(dir string) bool { return strings.HasPrefix(path, dir) })
 }
 
 func (h *daemonHost) RemoveAll(ctx context.Context, path string) error {

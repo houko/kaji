@@ -1,6 +1,8 @@
 package gitview
 
 import (
+	"bytes"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -16,11 +18,13 @@ type conflictResolverDialog struct {
 	generation uint64
 	top        string
 	relPath    string
-	base       []byte
-	ours       []byte
-	theirs     []byte
-	blocks     []ConflictBlock
-	err        string
+	// worktree is the file's text the blocks were read from.
+	worktree []byte
+	base     []byte
+	ours     []byte
+	theirs   []byte
+	blocks   []ConflictBlock
+	err      string
 }
 
 // openConflictResolver loads the conflicted file's worktree text and index
@@ -58,6 +62,7 @@ func (v *View) openConflictResolver(top, relPath string) {
 			if err != nil {
 				v.conflictResolver.err = err.Error()
 			} else {
+				v.conflictResolver.worktree = worktreeData
 				v.conflictResolver.base = base
 				v.conflictResolver.ours = ours
 				v.conflictResolver.theirs = theirs
@@ -135,10 +140,16 @@ func (v *View) conflictResolverDialogView(cx *core.Scope) core.Node {
 		if !ready() {
 			return
 		}
-		top, relPath := d.top, d.relPath
+		top, relPath, read := d.top, d.relPath, d.worktree
+		changed := errors.New(v.text("file_changed_since"))
 		resolved := []byte(BuildResolvedText(d.blocks))
 		d.open = false
 		v.syncRepository("resolve", v.text("resolve_failed"), func(git Git, _ string) error {
+			if now, err := git.WorktreeFile(top, relPath); err != nil {
+				return err
+			} else if !bytes.Equal(now, read) {
+				return changed
+			}
 			return git.WriteAndStageConflict(top, relPath, resolved)
 		})
 	}

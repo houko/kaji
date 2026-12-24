@@ -16,3 +16,13 @@ func TestKajiRepositoryViewVisualAcceptance(t *testing.T) { gitops.RepositoryVie
 func TestKajiRepositoryViewHoldsBackBesideAgent(t *testing.T) {
 	gitops.RepositoryViewHoldsBackBesideAgent(t)
 }
+
+func TestKajiRepositoryViewKeepsUpWithEdits(t *testing.T) { gitops.RepositoryViewKeepsUpWithEdits(t) }
+
+func TestKajiRepositoryViewAsksBeforeWritingBesideAgent(t *testing.T) {
+	gitops.RepositoryViewAsksBeforeWritingBesideAgent(t)
+}
+
+func TestKajiRepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
+	gitops.RepositoryViewFinishesWriteAfterItsTabCloses(t)
+}

@@ -169,6 +169,30 @@ func TestCheckoutDiffSubscriptionPushesUpdates(t *testing.T) {
 		t.Fatal("no diff update pushed after a file change")
 	}
 
+	// A client that only asks whether the diff changed hears of an edit that keeps the counts, without the files.
+	changes := make(chan protocol.CheckoutDiffResponse, 8)
+	quiet, err := cl.SubscribeCheckoutDiff(ctx, protocol.CheckoutDiffSubscribeRequest{Cwd: repo, ChangesOnly: true}, func(r protocol.CheckoutDiffResponse) { changes <- r })
+	if err != nil || len(quiet.Diff.Files) != 0 {
+		t.Fatalf("subscription to changes = %+v, %v", quiet, err)
+	}
+	writeFile(t, repo, "app.txt", "one\nTWO\n")
+	select {
+	case r := <-changes:
+		if len(r.Files) != 0 {
+			t.Fatalf("a subscription to changes was sent %+v", r.Files)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("an edit that keeps the counts was not announced")
+	}
+	select {
+	case <-updates:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no diff update pushed after the second change")
+	}
+	if err := cl.UnsubscribeCheckoutDiff(ctx, quiet.SubscriptionID); err != nil {
+		t.Fatal(err)
+	}
+
 	// An explicit refresh with an unchanged diff pushes nothing.
 	d.refreshCheckoutDiffs(absRoot(repo))
 	select {
