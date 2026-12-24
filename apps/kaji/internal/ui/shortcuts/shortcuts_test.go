@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestMain(m *testing.M) {
@@ -39,6 +40,7 @@ func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App,
 			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
+			ScriptRuns:          core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return nil }, nil),
 		}
 		return Bindings(app, func(id string) bool {
 			ran = append(ran, id)
@@ -158,6 +160,7 @@ func TestFindKeysAreTheAppsOutsideTextInputs(t *testing.T) {
 			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
+			ScriptRuns:          core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return nil }, nil),
 		}
 		text := core.NewSignal(cx, "")
 		return core.View{Children: []core.Node{

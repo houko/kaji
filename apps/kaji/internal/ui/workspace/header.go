@@ -142,7 +142,7 @@ func headerMenuFace(cx *core.Scope, testID string, icon func() *core.SVG, text f
 	if text != nil {
 		size = 14
 	}
-	children := []core.Node{theme.Icon(icon, size, colors.Muted)}
+	children := []core.Node{theme.IconOf(icon, size, colors.Muted)}
 	if text != nil {
 		children = append(children, core.Text{
 			ContentFunc: text,
