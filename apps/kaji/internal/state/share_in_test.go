@@ -61,6 +61,8 @@ func newShareTestState(t *testing.T, backend mapBackend, dir string) (*AppState,
 		ComposerMode:        core.NewSignal(cx, ""),
 		ComposerThinking:    core.NewSignal(cx, ""),
 		ComposerOptions:     core.NewSignalFunc(cx, map[string]any(nil), nil),
+		Profiles:            core.NewSignalFunc(cx, []protocol.AgentProfile(nil), nil),
+		SelectedProfileID:   core.NewSignal(cx, ""),
 		Agents: core.NewSignalFunc(cx, []protocol.AgentSnapshot{
 			{ID: "ag-1", WorkspaceID: "ws-1", Title: "Fix the login flow", Cwd: "/repo"},
 			{ID: "ag-2", WorkspaceID: "ws-1", Title: "Write release notes", Cwd: "/repo", AttentionRequired: true},

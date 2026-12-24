@@ -18,13 +18,13 @@ import (
 // diffRankTimeout bounds one ranking request, which may wait on the metadata model.
 const diffRankTimeout = 2 * time.Minute
 
-// diffStackHooks connect the stacked diffs to the pane's file order and generated-file loading.
+// diffStackHooks connect the stacked diffs to the pane's file order and the loading of deferred files.
 type diffStackHooks struct {
 	// scrolled is whether the stack is scrolled away from its first file: the reader is in it, so a first ranking waits behind the apply button rather than reordering it.
 	scrolled *core.Signal[bool]
 	// top is the stack's content, revealed to scroll back to the first file.
 	top *core.Ref
-	// load fetches a deferred generated file's diff, and loading reports one in flight.
+	// load fetches a deferred file's diff, and loading reports one in flight.
 	load    func(f protocol.CheckoutDiffFile)
 	loading func(f protocol.CheckoutDiffFile) bool
 	// nav moves through the stack for the Review keys.
@@ -45,7 +45,7 @@ func orderedDiffFiles(app *state.AppState, files []protocol.CheckoutDiffFile) []
 	return orderDiffFiles(files, order)
 }
 
-// visibleDiffFiles are the diff's files in the stack's order, loaded generated diffs swapped in and test files left out while Hide tests is on.
+// visibleDiffFiles are the diff's files in the stack's order, loaded diffs swapped in and test files left out while Hide tests is on.
 func visibleDiffFiles(cx *core.Scope, app *state.AppState, loads *generatedLoads) *core.Memo[[]protocol.CheckoutDiffFile] {
 	return core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
 		files := loads.substitute(app, app.DiffFiles.Get())
@@ -156,14 +156,14 @@ func requestDiffRanking(cx *core.Scope, app *state.AppState, scrolled *core.Sign
 	})
 }
 
-// generatedLoads keeps the diffs of deferred generated files the reader loaded, keyed by scope, side and the deferred file's fingerprint so a changed file defers again.
+// generatedLoads keeps the diffs of deferred files the reader loaded, generated or left out of a very large diff, keyed by scope, side and what the deferred file changes from and to, so a changed file defers again.
 type generatedLoads struct {
 	loaded  *core.Signal[map[string]protocol.CheckoutDiffFile]
 	loading *core.Signal[map[string]bool]
 }
 
 func generatedLoadKey(app *state.AppState, f protocol.CheckoutDiffFile) string {
-	return app.DiffReview.RankScope() + "\x00" + strconv.FormatBool(f.Staged) + "\x00" + f.Path + "\x00" + state.DiffFileFingerprint(f)
+	return app.DiffReview.RankScope() + "\x00" + strconv.FormatBool(f.Staged) + "\x00" + f.Path + "\x00" + state.DiffFileFingerprint(f) + "\x00" + f.OldBlob + "\x00" + strconv.Itoa(f.Additions) + "\x00" + strconv.Itoa(f.Deletions)
 }
 
 func newGeneratedLoads(cx *core.Scope) *generatedLoads {
@@ -200,7 +200,12 @@ func (g *generatedLoads) load(app *state.AppState, f protocol.CheckoutDiffFile) 
 	if cl == nil || ws == nil {
 		return
 	}
-	req, ok := app.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: ws.Cwd, BaseRef: ws.BaseBranch, IgnoreWhitespace: app.DiffIgnoreWhitespace.GetUntracked(), Paths: []string{f.Path}, LoadGenerated: true})
+	paths := []string{f.Path}
+	if f.OldPath != "" {
+		// git finds a rename only with both of its paths.
+		paths = append(paths, f.OldPath)
+	}
+	req, ok := app.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: ws.Cwd, BaseRef: ws.BaseBranch, IgnoreWhitespace: app.DiffIgnoreWhitespace.GetUntracked(), Paths: paths, LoadGenerated: true})
 	if !ok {
 		return
 	}
@@ -234,6 +239,8 @@ func (g *generatedLoads) load(app *state.AppState, f protocol.CheckoutDiffFile) 
 				if full.Path != f.Path || full.Staged != f.Staged {
 					continue
 				}
+				// A header can show only now that the file is generated. It stays where it was opened instead of moving into the closed group of generated files.
+				full.Generated, full.GeneratedReason = f.Generated, f.GeneratedReason
 				g.loaded.Update(func(m map[string]protocol.CheckoutDiffFile) map[string]protocol.CheckoutDiffFile {
 					next := make(map[string]protocol.CheckoutDiffFile, len(m)+1)
 					for k, v := range m {

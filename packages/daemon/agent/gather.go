@@ -110,9 +110,8 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.A
 	}
 	if cur.GroupID == "" {
 		m.orch.mu.Unlock()
-		if turnID == "" || cur.ReportedTurnID != turnID {
-			m.deliverNotice(cur, child, n)
-		}
+		n.turnID = turnID
+		m.deliverTurnNotice(cur, child, n)
 		m.dropSubscription(cur.ID)
 		return
 	}

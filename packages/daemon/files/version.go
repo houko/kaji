@@ -167,6 +167,7 @@ func readSample(full string) []byte {
 
 // Save writes text content to root/rel only if the file still has expectedRevision (an empty expectedRevision requires the file to be absent). It writes through a temporary file and an atomic rename, preserving the file mode, and re-checks the revision right before the rename. A mismatch returns a conflict carrying the version found on disk instead of overwriting.
 func (s *Service) Save(root, rel, content, expectedRevision string) protocol.FileSaveResult {
+	defer s.InvalidateGitStatus(root)
 	if len(content) > MaxEditableFileBytes {
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: "file is too large to edit"}
 	}
@@ -230,6 +231,7 @@ func (s *Service) Save(root, rel, content, expectedRevision string) protocol.Fil
 
 // CreateEntry creates an empty file or a directory called name inside parentRel and returns its workspace-relative path. It never overwrites an existing entry.
 func (s *Service) CreateEntry(root, parentRel, name, kind string) (string, error) {
+	defer s.InvalidateGitStatus(root)
 	name = strings.TrimSpace(name)
 	if name == "" || name == "." || name == ".." {
 		return "", errors.New("invalid name")
@@ -272,6 +274,7 @@ func (s *Service) CreateEntry(root, parentRel, name, kind string) (string, error
 
 // Duplicate copies the file or directory at rel next to itself as "<base> copy<ext>", then "<base> copy 2<ext>" and so on, preserving modes, timestamps and symlinks.
 func (s *Service) Duplicate(root, rel string) (string, error) {
+	defer s.InvalidateGitStatus(root)
 	src, err := resolveSafe(root, rel)
 	if err != nil {
 		return "", err

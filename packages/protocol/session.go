@@ -385,7 +385,7 @@ type CheckoutDiffRequest struct {
 	// FromRef and ToRef select the checkpoints of a DiffModeTurn diff; ToRef empty compares with the working tree.
 	FromRef string `json:"fromRef,omitempty"`
 	ToRef   string `json:"toRef,omitempty"`
-	// Paths narrows the diff to these files, and LoadGenerated loads the contents of large generated files a full diff leaves Deferred (the diff pane's "Load diff").
+	// Paths narrows the diff to these files, and LoadGenerated loads the contents of files a full diff leaves Deferred (the diff pane's "Load diff"). A renamed file loads as a rename when Paths names its old path too.
 	Paths         []string `json:"paths,omitempty"`
 	LoadGenerated bool     `json:"loadGenerated,omitempty"`
 }
@@ -394,7 +394,7 @@ type CheckoutDiffResponse struct {
 	Cwd   string             `json:"cwd"`
 	Mode  CheckoutDiffMode   `json:"mode"`
 	Files []CheckoutDiffFile `json:"files"`
-	// Truncated reports that the total diff size cap was reached and later files carry stats only.
+	// Truncated reports that the total diff size cap was reached and later files are Deferred.
 	Truncated bool `json:"truncated,omitempty"`
 	// Error is a typed failure of the comparison itself, such as CHECKPOINT_MISSING for a turn diff.
 	Error *CheckoutError `json:"error,omitempty"`

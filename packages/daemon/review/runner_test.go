@@ -178,6 +178,31 @@ func agentMessage(t *testing.T, st *store.Store, agentID string) string {
 	return ""
 }
 
+// TestNoteOnFileTooLargeForTheDiff has a finding anchor to a line past the size the diff carries of a file, on either side.
+func TestNoteOnFileTooLargeForTheDiff(t *testing.T) {
+	f := newReviewFixture(t, false)
+	ctx := context.Background()
+	rows := strings.Repeat("0123456789abcdef\n", 40*1024)
+	gitCmd(t, f.ws.Cwd, "checkout", "-q", "main")
+	writeFile(t, f.ws.Cwd, "rows.txt", rows+"last\n")
+	gitCmd(t, f.ws.Cwd, "add", "rows.txt")
+	gitCmd(t, f.ws.Cwd, "commit", "-qm", "rows")
+	gitCmd(t, f.ws.Cwd, "checkout", "-q", "feat/total")
+	gitCmd(t, f.ws.Cwd, "merge", "-q", "--ff-only", "main")
+	writeFile(t, f.ws.Cwd, "rows.txt", rows+"last, edited\n")
+
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for side, want := range map[protocol.ReviewNoteSide]string{protocol.ReviewNoteSideOld: "last", protocol.ReviewNoteSideNew: "last, edited"} {
+		note, _, err := f.runner.AddNote(ctx, NoteInput{ReviewID: res.Run.ID, Path: "rows.txt", Side: side, StartLine: 40*1024 + 1, Body: "Keep the last row."})
+		if err != nil || note.AnchorText != want {
+			t.Errorf("note on the %s side is anchored to %q, want %q: %v", side, note.AnchorText, want, err)
+		}
+	}
+}
+
 func TestReviewRunLifecycle(t *testing.T) {
 	f := newReviewFixture(t, false)
 	ctx := context.Background()

@@ -259,6 +259,10 @@ func (l *Library) runNewAgent(ctx context.Context, req protocol.PromptRunRequest
 		return protocol.PromptRunResponse{}, err
 	}
 	settings := l.newAgentSettings(p.PromptRunSettings, req.Defaults)
+	profileID := req.ProfileID
+	if p.Provider != "" {
+		profileID = ""
+	}
 	if opts.ClampMode != nil {
 		if settings.ModeID, err = opts.ClampMode(settings.ModeID); err != nil {
 			return protocol.PromptRunResponse{}, err
@@ -268,6 +272,7 @@ func (l *Library) runNewAgent(ctx context.Context, req protocol.PromptRunRequest
 		WorkspaceID: ws.ID,
 		Cwd:         ws.Cwd,
 		Config: protocol.AgentConfig{
+			ProfileID:      profileID,
 			Provider:       settings.Provider,
 			Model:          settings.Model,
 			Mode:           settings.ModeID,

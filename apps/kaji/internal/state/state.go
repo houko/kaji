@@ -345,13 +345,15 @@ type AppState struct {
 	Prompts *PromptsState
 
 	// Extended Phase A-D State
-	Profiles          *core.Signal[[]protocol.AgentProfile]
+	Profiles *core.Signal[[]protocol.AgentProfile]
+	// SelectedProfileID is the agent profile the next agent started from the composer gets, on the active host; "" for none.
 	SelectedProfileID *core.Signal[string]
 	Skills            *core.Signal[[]protocol.AgentSkill]
 	UsageSnapshots    *core.Signal[[]protocol.UsageSnapshot]
-	// usageAsked numbers RefreshUsage's requests and usageShown is the newest whose answer UsageSnapshots holds, so an older answer landing late does not replace a newer one; usageInFlight counts the requests not answered yet.
+	// usageAsked numbers RefreshUsage's requests and usageShown is the newest whose answer UsageSnapshots holds, so an older answer landing late does not replace a newer one; usageInFlight counts the requests not answered yet. usageReadAt is when the shown reading was asked for; a snapshot's own FetchedAt also moves when a running agent reports a window.
 	usageAsked, usageInFlight atomic.Int64
 	usageShown                int64
+	usageReadAt               time.Time
 	Workflows                 *core.Signal[[]protocol.WorkflowSpec]
 	WorkflowRuns              *core.Signal[[]protocol.WorkflowRun]
 	Tunnels                   *core.Signal[[]protocol.TunnelStatus]
@@ -1136,7 +1138,11 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.Scope.Post(func() { s.applyFileUpdate(ev) })
 		},
 		OnUsageUpdate: func(snap protocol.UsageSnapshot) {
-			s.Scope.Post(func() { s.UpsertUsageSnapshot(snap) })
+			s.Scope.Post(func() {
+				if s.Client() == cl {
+					s.UpsertUsageSnapshot(snap)
+				}
+			})
 		},
 		OnBotChanged: func(ev protocol.BotChangedEvent) {
 			s.Scope.Post(func() { s.Bots.ApplyBotChanged(ev) })
@@ -1584,6 +1590,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 func (s *AppState) SelectAgent(agentID string) {
 	s.SelectedAgentID.Set(agentID)
 	if agentID != "" {
+		s.SelectedProfileID.Set("")
 		for _, a := range s.Agents.GetUntracked() {
 			if a.ID == agentID {
 				s.ComposerProvider.Set(a.Provider)
@@ -2659,13 +2666,15 @@ func (s *AppState) clearScheduleRuns(id string) {
 	}
 }
 
-// clearHostChoices drops the previous host's options before the new host can populate the wizard.
+// clearHostChoices drops the previous host's options and account usage before the new host can populate them.
 func (s *AppState) clearHostChoices() {
 	s.Home.configChosen = false
 	s.Home.worktreeChosen = false
 	s.Chat.resetPreferences()
 	s.Projects.Set(nil)
 	s.Providers.Set(nil)
+	s.UsageSnapshots.Set(nil)
+	s.usageReadAt = time.Time{}
 	s.Shell.ProjectSuggestions.Set(nil)
 	s.Shell.ProjectSuggestionsLoaded.Set(false)
 	s.Shell.ProjectSuggestionsLoading.Set(false)

@@ -45,8 +45,10 @@ type ProviderSubagent struct {
 	Cwd              string                 `json:"cwd,omitempty"`
 	Subtitle         string                 `json:"subtitle,omitempty"`
 	Dismissed        bool                   `json:"dismissed,omitempty"`
-	CreatedAt        time.Time              `json:"createdAt"`
-	UpdatedAt        time.Time              `json:"updatedAt"`
+	// Background marks a subagent that goes on after the turn that started it.
+	Background bool      `json:"background,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 // Background work, provider subagent, and subagent management RPC message types.

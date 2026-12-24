@@ -53,7 +53,7 @@ Preserve task semantics. Investigate-only means "DO NOT edit files." Fix means "
 ## Launch
 
 1. Choose the working directory: the current workspace, or the worktree created above.
-2. Call `create_agent` with the briefing as `prompt`, the chosen `cwd`, and the profile's `provider` and `model`.
+2. Call `create_agent` with the briefing as `prompt`, the chosen `cwd`, and the profile's name as `profile` (or the `provider` and `model` when no profile fits).
 3. Return the agent ID and its directory to the user.
 
 Do not wait or poll for the agent to finish.

@@ -383,12 +383,17 @@ func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 	if ws.OriginalWorkDir != "" {
 		baseCwd = ws.OriginalWorkDir
 	}
+	profileID := ""
+	if s.SelectedAgentID.GetUntracked() == "" {
+		profileID = s.SelectedProfileID.GetUntracked()
+	}
 	s.CreateWorkspace(protocol.CreateWorkspaceRequest{
 		ProjectID:      ws.ProjectID,
 		Cwd:            baseCwd,
 		CreateWorktree: true,
 		BaseBranch:     ws.BaseBranch,
 		InitialAgent: &protocol.AgentConfig{
+			ProfileID:       profileID,
 			Provider:        s.ComposerProvider.GetUntracked(),
 			Model:           s.ComposerModel.GetUntracked(),
 			Mode:            s.ComposerMode.GetUntracked(),

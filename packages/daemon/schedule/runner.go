@@ -872,6 +872,10 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 	ops := r.ws
 	notifiable := r.notifiable
 	r.mu.Unlock()
+	if sc.Provider == "" {
+		// A schedule saved without a provider runs the demo agent.
+		sc.Provider = "demo"
+	}
 	sc = silentIfNotifiable(sc, notifiable, r.agents)
 	run.Silent = sc.Silent
 	_ = r.store.SaveScheduleRun(run)

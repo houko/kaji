@@ -314,7 +314,7 @@ type UsageMetric struct {
 type UsageSnapshot struct {
 	Provider    string        `json:"provider"`
 	Label       string        `json:"label"`
-	Status      string        `json:"status"` // "ok" | "unavailable" | "error"
+	Status      string        `json:"status"` // "ok" | "unavailable" | "error"; an error can still carry the windows read before it, as of FetchedAt
 	Plan        string        `json:"plan,omitempty"`
 	UsedPercent float64       `json:"usedPercent,omitempty"`
 	CostUSD     float64       `json:"costUsd,omitempty"`
@@ -334,6 +334,12 @@ const (
 	UsageErrorNoCredentials = "no_credentials"
 	UsageErrorNotInstalled  = "not_installed"
 	UsageErrorNoQuota       = "no_quota"
+	// UsageErrorExpired means the provider no longer accepts the sign-in.
+	UsageErrorExpired = "expired"
+	// UsageErrorRateLimited means the provider refused to say because it was asked too often.
+	UsageErrorRateLimited = "rate_limited"
+	// UsageErrorUnreachable means the provider could not be asked, or did not answer with usage.
+	UsageErrorUnreachable = "unreachable"
 )
 
 // UsagePlanLocalHistory is the plan of a snapshot built from the daemon's own session history.

@@ -135,8 +135,19 @@ func (m *Manager) UpdateQueuedMessage(agentID, callerID, messageID, text string)
 		}
 		next := append([]protocol.QueuedMessage(nil), snap.QueuedMessages...)
 		next[i].Text = text
+		next[i].Source = editedSource(next[i].Source)
 		return next, nil
 	})
+}
+
+// editedSource is the source of a waiting message whose text was edited: it says more than which turn ended, so the end of a wait for that turn must not withdraw it.
+func editedSource(src *protocol.AgentMessageSource) *protocol.AgentMessageSource {
+	if src == nil || src.TurnID == "" {
+		return src
+	}
+	edited := *src
+	edited.TurnID = ""
+	return &edited
 }
 
 // WithdrawQueuedMessage removes a waiting message on behalf of callerID.
@@ -204,6 +215,7 @@ func (m *Manager) MergeQueuedMessages(agentID, callerID string, messageIDs []str
 		}
 		merged.Text = strings.Join(texts, "\n\n")
 		merged.Attachments = attachments
+		merged.Source = editedSource(merged.Source)
 		next := make([]protocol.QueuedMessage, 0, len(snap.QueuedMessages)-len(messageIDs)+1)
 		next = append(next, snap.QueuedMessages[:first]...)
 		next = append(next, merged)
