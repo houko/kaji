@@ -89,6 +89,18 @@ type RemoteDesktopStatus struct {
 	Sessions         []RemoteDesktopSession `json:"sessions,omitempty"`
 }
 
+// The OS grants a client can ask for, one at a time.
+const (
+	RemoteDesktopGrantScreen = "screen"
+	RemoteDesktopGrantInput  = "input"
+)
+
+// RemoteDesktopPermissionsRequest asks the host's OS for a grant.
+type RemoteDesktopPermissionsRequest struct {
+	// Grant is RemoteDesktopGrantScreen or RemoteDesktopGrantInput; empty is every missing one.
+	Grant string `json:"grant,omitempty"`
+}
+
 // RemoteDesktopStartRequest asks for a stream of displayID's screen, scaled to fit MaxWidth by MaxHeight pixels.
 type RemoteDesktopStartRequest struct {
 	// StreamID is picked by the client, which listens for its frames before asking.

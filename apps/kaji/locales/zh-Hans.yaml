@@ -5488,6 +5488,8 @@ settingsRemoteDesktopNotNeeded:
   message: "无需授权"
 settingsRemoteDesktopRequest:
   message: "请求授权"
+settingsRemoteDesktopAsksOnHost:
+  message: "请求会显示在 {host} 上"
 trayStopRemoteControl:
   message: "结束远程控制"
 paneDesign:
