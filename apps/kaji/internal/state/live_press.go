@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/url"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -287,6 +288,12 @@ type liveTarget struct {
 	active bool
 }
 
+// currentAgent reports whether a, read from its computer, is not older than the one listed. The computer may have pushed the turn's end before the reply to a read made during the turn is applied, and nothing would correct the list after that.
+func currentAgent(list []protocol.AgentSnapshot, a protocol.AgentSnapshot) bool {
+	i := slices.IndexFunc(list, func(x protocol.AgentSnapshot) bool { return x.ID == a.ID })
+	return i < 0 || list[i].Sequence <= a.Sequence
+}
+
 // target finds the computer with server ID server among the active one and the remote ones. It runs on the UI goroutine.
 func (l *LiveState) target(server string) liveTarget {
 	s := l.app
@@ -300,6 +307,9 @@ func (l *LiveState) target(server string) liveTarget {
 			},
 			apply: func(a protocol.AgentSnapshot) {
 				s.updateRemoteHost(h.ID, func(rh *RemoteHost) {
+					if !currentAgent(rh.Agents, a) {
+						return
+					}
 					next := append([]protocol.AgentSnapshot(nil), rh.Agents...)
 					for i := range next {
 						if next[i].ID == a.ID {
@@ -311,7 +321,11 @@ func (l *LiveState) target(server string) liveTarget {
 			},
 		}
 	}
-	t := liveTarget{active: s.ServerInfo.GetUntracked().ServerID == server || s.ActiveHostID.GetUntracked() == server, apply: s.upsertAgent}
+	t := liveTarget{active: s.ServerInfo.GetUntracked().ServerID == server || s.ActiveHostID.GetUntracked() == server, apply: func(a protocol.AgentSnapshot) {
+		if currentAgent(s.Agents.GetUntracked(), a) {
+			s.upsertAgent(a)
+		}
+	}}
 	cl := s.Client()
 	if cl != nil && s.ConnStatus.GetUntracked() == "connected" && s.ServerInfo.GetUntracked().ServerID == server {
 		t.call = cl.Call

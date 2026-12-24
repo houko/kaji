@@ -415,6 +415,32 @@ func TestLiveActivityUnconfirmed(t *testing.T) {
 	}
 }
 
+// An agent read during its turn does not replace the one its computer pushed since, on the active computer or beside it.
+func TestLivePressKeepsNewerAgents(t *testing.T) {
+	l := startLiveTest(t, nil)
+	now := protocol.AgentSnapshot{ID: "a1", Status: protocol.AgentStatusIdle, Sequence: 1 << 40}
+	old := now
+	old.Status, old.Sequence = protocol.AgentStatusRunning, now.Sequence-1
+	status := func(list []protocol.AgentSnapshot) protocol.AgentStatus {
+		if i := slices.IndexFunc(list, func(a protocol.AgentSnapshot) bool { return a.ID == "a1" }); i >= 0 {
+			return list[i].Status
+		}
+		return ""
+	}
+	l.app.Post(func() {
+		s := l.state
+		s.upsertAgent(now)
+		s.RemoteAgents.Set(map[string]RemoteHost{"far": {ID: "far", ServerID: "far-server", Agents: []protocol.AgentSnapshot{now}}})
+		for _, server := range []string{s.ServerInfo.GetUntracked().ServerID, "far-server"} {
+			s.Live.target(server).apply(old)
+		}
+	})
+	l.app.Settle()
+	if a, b := status(l.state.Agents.GetUntracked()), status(l.state.RemoteAgents.GetUntracked()["far"].Agents); a != protocol.AgentStatusIdle || b != protocol.AgentStatusIdle {
+		t.Fatalf("an older reply left the agents %q and %q", a, b)
+	}
+}
+
 // A press that starts the app has no window to answer through: the activity says so and opens the agent.
 func TestLivePressWithoutWindow(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node { return core.View{} }, nsgotest.LiveActivities(true))
