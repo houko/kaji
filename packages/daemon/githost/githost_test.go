@@ -309,6 +309,64 @@ func TestLargeOutputArrivesInParts(t *testing.T) {
 	}
 }
 
+// TestSlowReaderGetsAllOutput reads slower than a finished command is given to close its pipe, as over a relay. What git left there when it ended must arrive all the same.
+func TestSlowReaderGetsAllOutput(t *testing.T) {
+	f := newFixture(t)
+	want := strings.Repeat("0123456789abcdef", 35<<10)
+	writeT(t, filepath.Join(f.repo, "big.txt"), want)
+	gitT(t, f.repo, "add", ".")
+	part, err := f.s.Run(f.ctx, "client", protocol.GitHostRunRequest{WorkspaceID: "ws", RunID: "run", Program: "git", Args: []string{"cat-file", "blob", ":big.txt"}})
+	var got strings.Builder
+	for {
+		if err != nil || part.Error != "" {
+			t.Fatal(err, part.Error)
+		}
+		data, err := protocol.UnpackGitHostOutput(part.Stdout, part.Packed)
+		if err != nil || len(data) > protocol.GitHostPartBytes {
+			t.Fatalf("a part of %d bytes, %v", len(data), err)
+		}
+		got.Write(data)
+		if part.Done {
+			break
+		}
+		time.Sleep(killDelay + 500*time.Millisecond)
+		part, err = f.s.Read(f.ctx, "client", "run")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if part.ExitCode != 0 || got.String() != want {
+		t.Fatalf("%d bytes of %d, %d", got.Len(), len(want), part.ExitCode)
+	}
+}
+
+// TestBackgroundProcessDoesNotHoldCommand has a hook leave a process that keeps the command's output open.
+func TestBackgroundProcessDoesNotHoldCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell hook")
+	}
+	f := newFixture(t)
+	gitT(t, f.repo, "config", "user.name", "Test")
+	gitT(t, f.repo, "config", "user.email", "test@example.com")
+	hook := filepath.Join(f.repo, ".git", "hooks", "post-commit")
+	writeT(t, hook, "#!/bin/sh\nsleep 40 &\necho $! > "+filepath.Join(f.base, "pid")+"\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		pid, _ := os.ReadFile(filepath.Join(f.base, "pid"))
+		_ = exec.Command("kill", strings.TrimSpace(string(pid))).Run()
+	})
+	began := time.Now()
+	_, stderr, code, err := f.run(protocol.GitHostRunRequest{Args: []string{"commit", "--allow-empty", "-m", "x"}})
+	if err != nil || code != 0 {
+		t.Fatalf("commit = %q, %d, %v", stderr, code, err)
+	}
+	if took := time.Since(began); took > 20*time.Second {
+		t.Fatalf("the command took %v", took)
+	}
+}
+
 func TestCancel(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("needs a shell hook")

@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"os"
 	"os/exec"
 	"sync"
 	"time"
@@ -37,9 +39,10 @@ type run struct {
 	stdout, stderr bytes.Buffer
 	stdoutWritten  int64
 	stderrWritten  int64
-	done           bool
-	code           int
-	err            error
+	// exited is set once the program has ended, though what it left in the pipe may still be on its way, and done once all of it is here.
+	exited, done bool
+	code         int
+	err          error
 	// changed is closed and replaced whenever a reader or the writer may go on.
 	changed chan struct{}
 	lastUse time.Time
@@ -64,13 +67,22 @@ func (w stdoutWriter) Write(p []byte) (int, error) {
 	r, total := w.r, 0
 	for len(p) > 0 {
 		r.mu.Lock()
+		if r.done {
+			r.mu.Unlock()
+			return total, io.ErrClosedPipe
+		}
 		if r.stdoutWritten+int64(len(p)) > maxOutputBytes {
 			r.err = errTooMuchOutput
 			r.mu.Unlock()
 			r.cancel()
 			return total, errTooMuchOutput
 		}
-		if n := min(len(p), protocol.GitHostPartBytes-r.stdout.Len()); n > 0 {
+		n := min(len(p), protocol.GitHostPartBytes-r.stdout.Len())
+		if r.exited {
+			// Waiting holds back a running program. One that has ended has only the pipe's content left, which must not depend on how fast the client reads.
+			n = len(p)
+		}
+		if n > 0 {
 			r.stdout.Write(p[:n])
 			r.stdoutWritten += int64(n)
 			p, total = p[n:], total+n
@@ -105,13 +117,10 @@ func (w stderrWriter) Write(p []byte) (int, error) {
 
 // start runs cmd, which was made with ctx, until it ends.
 func (r *run) start(ctx context.Context, cmd *exec.Cmd) {
-	cmd.Stdout, cmd.Stderr = stdoutWriter{r, ctx}, stderrWriter{r}
+	cmd.Stderr = stderrWriter{r}
 	ownGroup(cmd)
 	cmd.WaitDelay = killDelay
-	err := cmd.Run()
-	if ctx.Err() != nil {
-		killGroup(cmd)
-	}
+	err := r.runWithPipe(ctx, cmd)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.done = true
@@ -124,11 +133,45 @@ func (r *run) start(ctx context.Context, cmd *exec.Cmd) {
 		r.err = errors.New("the command was cancelled")
 	case exited && exit.Exited():
 		r.code = exit.ExitCode()
-	// A background process that a hook left holding the output is not the command's failure.
+	// A background process that a hook left holding the standard error is not the command's failure.
 	case err != nil && !errors.Is(err, exec.ErrWaitDelay):
 		r.err = err
 	}
 	r.signal()
+}
+
+// runWithPipe runs cmd and copies its standard output. The pipe is the run's own rather than os/exec's, which closes it WaitDelay after the program ends even while the copy waits for the client, and so loses the end of the output on a slow connection.
+func (r *run) runWithPipe(ctx context.Context, cmd *exec.Cmd) error {
+	out, in, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	cmd.Stdout = in
+	err = cmd.Start()
+	in.Close()
+	if err != nil {
+		return err
+	}
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		_, _ = io.Copy(stdoutWriter{r, ctx}, out)
+	}()
+	err = cmd.Wait()
+	if ctx.Err() != nil {
+		killGroup(cmd)
+	}
+	r.mu.Lock()
+	r.exited = true
+	r.signal()
+	r.mu.Unlock()
+	// A background process that a hook started may hold the pipe open for as long as it lives.
+	select {
+	case <-copied:
+	case <-time.After(killDelay):
+	}
+	return err
 }
 
 // next waits for more output or the command's end and returns it.
@@ -140,12 +183,15 @@ func (r *run) next(ctx context.Context) (protocol.GitHostRunPart, error) {
 		r.lastUse = time.Now()
 		pending := r.stdout.Len() > 0 || r.stderr.Len() > 0
 		if r.done || r.stdout.Len() >= protocol.GitHostPartBytes || pending && flushed {
-			part := protocol.GitHostRunPart{Done: r.done, ExitCode: r.code, Stderr: bytes.Clone(r.stderr.Bytes())}
-			if r.err != nil && r.done {
-				part.Error = r.err.Error()
+			stdout := bytes.Clone(r.stdout.Next(protocol.GitHostPartBytes))
+			part := protocol.GitHostRunPart{Done: r.done && r.stdout.Len() == 0, Stderr: bytes.Clone(r.stderr.Bytes())}
+			if part.Done {
+				part.ExitCode = r.code
+				if r.err != nil {
+					part.Error = r.err.Error()
+				}
 			}
-			part.Stdout, part.Packed = protocol.PackGitHostOutput(bytes.Clone(r.stdout.Bytes()))
-			r.stdout.Reset()
+			part.Stdout, part.Packed = protocol.PackGitHostOutput(stdout)
 			r.stderr.Reset()
 			r.signal()
 			r.mu.Unlock()
