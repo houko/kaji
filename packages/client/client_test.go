@@ -3,14 +3,19 @@
 package client_test
 
 import (
+	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 func TestClientSDKFullFlow(t *testing.T) {
@@ -153,6 +158,47 @@ func TestClientBinaryFileTransfer(t *testing.T) {
 	}
 	if len(got) != len(payload) || string(got) != string(payload) {
 		t.Fatalf("downloaded bytes mismatch: got %d want %d", len(got), len(payload))
+	}
+}
+
+// slowTransport reads slower than the daemon can queue, as a remote link does.
+type slowTransport struct{ relay.Transport }
+
+func (s slowTransport) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
+	time.Sleep(5 * time.Millisecond)
+	return s.Transport.Read(ctx)
+}
+
+func TestClientDownloadsLargestFileOverSlowLink(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	workDir := t.TempDir()
+	payload := make([]byte, protocol.MaxFileDownloadBytes)
+	for i := range payload {
+		payload[i] = byte(i * 7 % 251)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "largest.bin"), payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{Dialer: func(ctx context.Context) (relay.Transport, error) {
+		conn, err := client.DialTransport(ctx, d.WSURL())
+		return slowTransport{conn}, err
+	}}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	got, err := cl.DownloadFile(ctx, workDir, "largest.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("got %d bytes of %d, or other contents", len(got), len(payload))
 	}
 }
 

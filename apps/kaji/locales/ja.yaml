@@ -1500,6 +1500,18 @@ explorerRename:
   message: 名前を変更…
 explorerRevealFinder:
   message: ファイルマネージャーで表示
+explorerSaveToComputer:
+  message: このコンピュータに保存…
+explorerSaveToDevice:
+  message: このデバイスに保存…
+explorerSaveDownloading:
+  message: "{name} をダウンロードしています…"
+explorerSaveFailed:
+  message: "{name} を保存できませんでした: {error}"
+explorerSaveTooLarge:
+  message: "{name} は {size} あります。{limit} を超えるファイルは、ほかのコンピュータからまだ保存できません。"
+explorerRevealFailed:
+  message: "{name} をファイルマネージャーで表示できませんでした: {error}"
 chatDropFilesTitle:
   message: ファイルをドロップして添付
 chatFilesAttached:
