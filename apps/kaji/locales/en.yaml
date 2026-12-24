@@ -637,8 +637,12 @@ gitPush:
   message: Push
 gitPull:
   message: Pull
+gitPullCount:
+  message: "Pull {count}"
 gitFetch:
   message: Fetch
+gitAllBranches:
+  message: All branches
 gitCommits:
   message: Commits
 gitPullRequest:
@@ -658,8 +662,6 @@ gitChecksRunningCount:
 gitChecksPassedCount:
   message: "{count, plural, one {Checks: # passed} other {Checks: # passed}}"
   description: The pull request card's checks badge when all passed.
-gitPulledLatest:
-  message: Pulled latest commits
 gitPRCreated:
   message: Created pull request
 explorerFiles:
@@ -2859,6 +2861,15 @@ settingsToolGroupVisuals:
   message: "Visual replies"
 settingsToolGroupVisualsDesc:
   message: "Charts, tables and diagrams agents show in the chat"
+composerSubagents:
+  message: "Subagents: {model}"
+  description: "What the agents run that this agent creates; model is a model's name or composerSubagentsFollow."
+composerSubagentsFollow:
+  message: "Same as the main agent"
+  description: "The choice that subagents run the same model as the agent that creates them."
+composerSubagentsScope:
+  message: "For every conversation on {host}"
+  description: "Heading of the subagent model menu; host is the computer's name."
 composerModelDefault:
   message: "Default"
 providerDetails:
@@ -5618,6 +5629,12 @@ taskRuleReview:
   message: "Review as rule"
 taskRuleBasis:
   message: "Task instructions"
+taskBriefInstructions:
+  message: "Instructions"
+taskBriefMcp:
+  message: "MCP servers"
+taskBriefProviderFiles:
+  message: "The provider also reads files of its own, such as CLAUDE.md."
 taskRuleScope:
   message: "Apply to new tasks in…"
 taskRuleGlobal:
@@ -7858,3 +7875,15 @@ phSettingsAddress:
   message: "Address"
 phSettingsRemove:
   message: "Remove computer"
+forgeCliNotInstalled:
+  message: "{cli} is not installed on this host, so pull requests are out of reach"
+forgeNotSignedIn:
+  message: "{cli} is not signed in to {host}"
+forgeSignInTerminal:
+  message: "Sign in in a terminal"
+forgeAccountSignedIn:
+  message: "Signed in"
+forgeAccountSignedOut:
+  message: "Not signed in"
+forgeAccountUnknown:
+  message: "Sign-in could not be checked"

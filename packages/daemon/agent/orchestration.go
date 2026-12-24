@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -344,7 +345,7 @@ func (m *Manager) resolveCreateCaller(req protocol.CreateAgentRequest) (protocol
 	return req, nil
 }
 
-// inheritFromCaller fills in what an agent leaves out of a request for a child, after applyProfile had its say. Without a provider the child runs what its caller runs. A request that names a provider or model gets that provider's own defaults for the rest, since models and thinking levels belong to a provider. A child in the caller's project also follows the task rules the caller was given.
+// inheritFromCaller fills in what an agent leaves out of a request for a child, after applyProfile had its say. Without a provider the child runs what its caller runs, or the model the user chose for such agents when it names no model either. A request that names a provider or model gets that provider's own defaults for the rest, since models and thinking levels belong to a provider. A child in the caller's project also follows the task rules the caller was given.
 func (m *Manager) inheritFromCaller(req *protocol.CreateAgentRequest) {
 	caller, ok := m.Get(req.CallerAgentID)
 	if !ok {
@@ -352,17 +353,31 @@ func (m *Manager) inheritFromCaller(req *protocol.CreateAgentRequest) {
 	}
 	cfg := &req.Config
 	if cfg.Provider == "" {
-		cfg.Provider = caller.Provider
+		run := protocol.ChildAgentModel{Provider: caller.Provider, Model: caller.Model, ThinkingOption: caller.ThinkingOption}
+		if chosen := m.limitConfig().ChildAgentModel; cfg.Model == "" && m.providerReady(chosen.Provider) {
+			run = chosen
+		}
+		cfg.Provider = run.Provider
 		if cfg.Model == "" {
-			cfg.Model = caller.Model
-			if cfg.ThinkingOption == "" {
-				cfg.ThinkingOption = caller.ThinkingOption
-			}
+			cfg.Model = run.Model
+			cfg.ThinkingOption = cmp.Or(cfg.ThinkingOption, run.ThinkingOption)
 		}
 	}
 	if cfg.Rules == nil && m.sameProject(caller.WorkspaceID, req.WorkspaceID) {
 		cfg.Rules = slices.Clone(caller.Rules)
 	}
+}
+
+// providerReady reports whether an agent can run on a provider now: it is known, switched on and installed.
+func (m *Manager) providerReady(id string) bool {
+	p, ok := m.getRegistry().Get(id)
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	snap := p.Snapshot(ctx)
+	return snap.Enabled && snap.Status == protocol.ProviderStatusReady
 }
 
 // sameProject reports whether two workspaces are the same one or belong to one project.

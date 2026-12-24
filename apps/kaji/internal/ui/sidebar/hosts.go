@@ -66,9 +66,17 @@ func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWor
 	if key == "" {
 		key = hw.Workspace.Title
 	}
+	kind := func() state.AttentionKind { k, _ := app.HostWorkspaceAttention(item()); return k }
+	offline := func() bool { _, off := app.HostWorkspaceAttention(item()); return off }
 	row := motion.Button{
-		TestID:    "host-ws-row-" + hw.HostID + "-" + hw.Workspace.ID,
-		LabelFunc: func() string { return item().Workspace.Title + ", " + item().HostName },
+		TestID: "host-ws-row-" + hw.HostID + "-" + hw.Workspace.ID,
+		LabelFunc: func() string {
+			label := item().Workspace.Title + ", " + item().HostName
+			if offline() {
+				label += ", " + locales.HostDisconnected(cx)
+			}
+			return label
+		},
 		OnPress: func(core.PressEvent) {
 			app.OpenHostWorkspace(item())
 			if onDismiss != nil {
@@ -76,7 +84,14 @@ func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWor
 			}
 		},
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
+		StyleFunc: func() core.Style {
+			if offline() {
+				return core.Style{Opacity: core.Alpha(0.5)}
+			}
+			return core.Style{}
+		},
 		Children: []core.Node{
+			statusGlyph(cx, "host-ws-status-"+hw.HostID+"-"+hw.Workspace.ID, kind),
 			core.View{
 				Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 5, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: theme.IdentityFill(theme.DeriveIdentityName(key))},
 				Children: []core.Node{

@@ -50,7 +50,7 @@ func TestCreateDemoWorkspaceRPC(t *testing.T) {
 	if resp.Workspace.Kind != protocol.WorkspaceKindLocalCheckout {
 		t.Fatalf("expected seeded git repo checkout, got kind=%q", resp.Workspace.Kind)
 	}
-	commits, err := d.git.Commits(ctx, resp.Workspace.Cwd, 10)
+	commits, err := d.git.Commits(ctx, protocol.CheckoutCommitsRequest{Cwd: resp.Workspace.Cwd, Limit: 10})
 	if err != nil || len(commits) < 2 {
 		t.Fatalf("expected at least 2 seeded commits, got %d err=%v", len(commits), err)
 	}

@@ -684,7 +684,7 @@ func homeMultiHost(app *state.AppState) bool { return len(app.RemoteHosts()) > 0
 // homeHostOption is one host the host filter offers.
 type homeHostOption struct{ id, name string }
 
-// homeHostFilter picks the one host whose workspaces Home, the command center's Needs you and the Dock badge rank, or all of them (state.HomeState.HostFilter).
+// homeHostFilter picks the one host whose workspaces Home's list shows, or all of them (state.HomeState.HostFilter).
 func homeHostFilter(cx *core.Scope, app *state.AppState) core.Node {
 	h := app.Home
 	open := core.NewSignal(cx, false)
