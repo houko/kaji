@@ -505,14 +505,27 @@ func liveTerminalLayout(l *workspace.Layout, live map[string]bool) *workspace.La
 	return out
 }
 
-// bareTerminalLayout is l without the panes' titles and directories, which the daemon knows and programs change all the time.
+// bareTerminalLayout is a copy of l without the panes' titles and directories, which the daemon knows and programs change all the time. l itself stays as it is: the component compares its next layout with it.
 func bareTerminalLayout(l workspace.Layout) *workspace.Layout {
-	for _, tab := range l.Tabs {
-		for _, p := range terminalPanes(tab.Root) {
-			p.Title, p.Named, p.Dir = "", false, ""
-		}
+	l.Tabs = slices.Clone(l.Tabs)
+	for i := range l.Tabs {
+		l.Tabs[i].Root = bareTerminalNode(l.Tabs[i].Root)
 	}
 	return &l
+}
+
+func bareTerminalNode(n *workspace.Node) *workspace.Node {
+	if n == nil {
+		return nil
+	}
+	c := *n
+	if n.Pane != nil {
+		p := *n.Pane
+		p.Title, p.Named, p.Dir = "", false, ""
+		c.Pane = &p
+	}
+	c.First, c.Second = bareTerminalNode(n.First), bareTerminalNode(n.Second)
+	return &c
 }
 
 func sameTerminalLayout(a, b *workspace.Layout) bool { return a == b || reflect.DeepEqual(a, b) }

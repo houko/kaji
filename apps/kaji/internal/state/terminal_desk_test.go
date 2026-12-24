@@ -1,6 +1,7 @@
 package state
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
@@ -26,6 +27,22 @@ func TestLiveTerminalLayoutLeavesOutEndedTerminals(t *testing.T) {
 	}
 	if empty := liveTerminalLayout(nil, nil); empty == nil || len(empty.Tabs) != 0 {
 		t.Fatal("a workspace without a saved layout must start empty rather than with a new terminal")
+	}
+}
+
+func TestBareTerminalLayoutLeavesItsSourceAlone(t *testing.T) {
+	layout := func(title, dir string, named bool) workspace.Layout {
+		pane := func(id string) *workspace.Node {
+			return &workspace.Node{Pane: &workspace.PaneLayout{ID: id, SessionID: "t" + id, Title: title, Named: named, Dir: dir}}
+		}
+		return workspace.Layout{Active: "one", Tabs: []workspace.TabLayout{{ID: "one", Focused: "b", Root: &workspace.Node{Ratio: 0.4, First: pane("a"), Second: &workspace.Node{Vertical: true, Ratio: 0.5, First: pane("b"), Second: pane("c")}}}}}
+	}
+	source := layout("Dev server", "/srv/shop", true)
+	if got, want := *bareTerminalLayout(source), layout("", "", false); !reflect.DeepEqual(got, want) {
+		t.Fatalf("bare layout = %+v, want %+v", got, want)
+	}
+	if !reflect.DeepEqual(source, layout("Dev server", "/srv/shop", true)) {
+		t.Fatal("the layout passed in was changed")
 	}
 }
 

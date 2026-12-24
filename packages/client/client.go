@@ -68,9 +68,9 @@ type EventHandlers struct {
 	// OnUsageUpdate receives one provider's usage snapshot after a running agent observed newer account usage.
 	OnUsageUpdate func(protocol.UsageSnapshot)
 	// Orca Bots push events.
-	OnBotChanged            func(protocol.BotChangedEvent)
-	OnBotItemChanged        func(protocol.BotItem)
-	OnBotGroupChanged       func(protocol.BotGroupChangedEvent)
+	OnBotChanged           func(protocol.BotChangedEvent)
+	OnBotItemChanged       func(protocol.BotItem)
+	OnBotGroupChanged      func(protocol.BotGroupChangedEvent)
 	OnBotGroupMessage       func(protocol.BotGroupMessage)
 	OnBotSuggestionChanged  func(protocol.BotSuggestion)
 	OnKilnProgress          func(protocol.KilnProgressEvent)
