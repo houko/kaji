@@ -198,6 +198,7 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 			Title:          title,
 			TitleSource:    titleSource,
 			ParentAgentID:  orig.ID,
+			Rules:          orig.Rules,
 		},
 	})
 	if err != nil {

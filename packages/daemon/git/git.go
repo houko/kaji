@@ -276,9 +276,6 @@ func readWorktreeFile(absPath string) string {
 	if err != nil {
 		return ""
 	}
-	if len(b) > 512*1024 {
-		return string(b[:512*1024])
-	}
 	return string(b)
 }
 

@@ -81,17 +81,65 @@ func formatDuration(cx *core.Scope, d time.Duration) string {
 	return locales.UsageDurationMinutes(cx, strconv.Itoa(max(minutes, 1)))
 }
 
-// ResetLabel is the countdown to a window's reset, empty when it has none.
+// ShareText is a window's used share, or that the window has reset since it was read.
+func ShareText(cx *core.Scope, m protocol.UsageMetric, now time.Time) string {
+	if state.UsageWindowReset(m, now) {
+		return locales.UsageWindowReset(cx)
+	}
+	return FormatPercent(m.UsedPercent)
+}
+
+// Share is the used share a window's meter shows, none once the window has reset.
+func Share(m protocol.UsageMetric, now time.Time) float64 {
+	if state.UsageWindowReset(m, now) {
+		return 0
+	}
+	return m.UsedPercent
+}
+
+// Tone is a window's tone as of now, with its pace since fetchedAt.
+func Tone(m protocol.UsageMetric, fetchedAt, now time.Time) state.UsageTone {
+	if state.UsageWindowReset(m, now) {
+		return state.UsageToneDefault
+	}
+	return state.UsageWindowTone(m, state.ComputeUsagePace(m, fetchedAt, now))
+}
+
+// KeptStyle fades what was read before the last reading failed.
+func KeptStyle(snap protocol.UsageSnapshot) core.Style {
+	if state.UsageKept(snap) {
+		return core.Style{Opacity: core.Alpha(.55)}
+	}
+	return core.Style{}
+}
+
+// ReadNote is when a snapshot was read, followed by why it is not newer.
+func ReadNote(cx *core.Scope, snap protocol.UsageSnapshot, now time.Time) string {
+	note := locales.UsageReadAt(cx, timeOrDay(cx, snap.FetchedAt, now))
+	if reason := ErrorText(cx, snap); reason != "" {
+		note += " · " + reason
+	}
+	return note
+}
+
+// timeOrDay writes a time today as a clock time, and one of another day with its weekday.
+func timeOrDay(cx *core.Scope, at, now time.Time) string {
+	at = at.In(now.Location())
+	skeleton := "jm"
+	if at.YearDay() != now.YearDay() || at.Year() != now.Year() {
+		skeleton = "Ejm"
+	}
+	return i18n.FormatDate(i18n.WithHourCycle(cx, i18n.Language(cx)), at, i18n.DateOptions{Skeleton: skeleton})
+}
+
+// ResetLabel is the countdown to a window's reset, empty when it has none or it is over.
 func ResetLabel(cx *core.Scope, resetAt string, now time.Time) string {
 	if resetAt == "" {
 		return ""
 	}
 	reset, err := time.Parse(time.RFC3339, resetAt)
-	if err != nil {
+	if err != nil || !reset.After(now) {
 		return ""
-	}
-	if !reset.After(now) {
-		return locales.UsageResettingNow(cx)
 	}
 	return locales.UsageResetsIn(cx, formatDuration(cx, reset.Sub(now)))
 }
@@ -105,14 +153,7 @@ func PaceLabel(cx *core.Scope, pace state.UsagePace, now time.Time) string {
 		if !pace.At.After(now) {
 			return locales.UsageMayHaveRunOut(cx)
 		}
-		lang := i18n.WithHourCycle(cx, i18n.Language(cx))
-		at := pace.At.In(now.Location())
-		// A time later today reads as a clock time; another day adds its weekday.
-		skeleton := "jm"
-		if at.YearDay() != now.YearDay() || at.Year() != now.Year() {
-			skeleton = "Ejm"
-		}
-		return locales.UsageRunsOutAt(cx, i18n.FormatDate(lang, at, i18n.DateOptions{Skeleton: skeleton}))
+		return locales.UsageRunsOutAt(cx, timeOrDay(cx, pace.At, now))
 	}
 	return ""
 }
@@ -122,7 +163,7 @@ func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, prov
 	colors := ui.ColorsOf(cx)
 	now := MinuteClock(cx)
 	pace := func() state.UsagePace { return state.ComputeUsagePace(metric(), fetchedAt(), now.Get()) }
-	tone := func() state.UsageTone { return state.UsageWindowTone(metric(), pace()) }
+	tone := func() state.UsageTone { return Tone(metric(), fetchedAt(), now.Get()) }
 	datapoints := func() string {
 		out := ""
 		for _, part := range []string{ResetLabel(cx, metric().ResetAt, now.Get()), PaceLabel(cx, pace(), now.Get())} {
@@ -140,7 +181,7 @@ func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, prov
 
 	header := []core.Node{
 		core.Text{ContentFunc: func() string { return metric().Label }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-		theme.Textf(func() string { return FormatPercent(metric().UsedPercent) }, 12.5, ui.Semibold, colors.Text),
+		theme.Textf(func() string { return ShareText(cx, metric(), now.Get()) }, 12.5, ui.Semibold, colors.Text),
 	}
 	if pinnable {
 		header = append(header, theme.Icon(func() *core.SVG {
@@ -157,7 +198,7 @@ func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, prov
 	}
 	content := []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: header},
-		core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{Meter(cx, colors, func() float64 { return metric().UsedPercent }, tone, 6)}},
+		core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{Meter(cx, colors, func() float64 { return Share(metric(), now.Get()) }, tone, 6)}},
 		core.Show{
 			When: func() bool { return datapoints() != "" },
 			Then: func(cx *core.Scope) core.Node {
@@ -192,7 +233,7 @@ func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, prov
 	}
 }
 
-// Windows renders the quota windows of a snapshot, pinnable or not.
+// Windows renders the quota windows of a snapshot, pinnable or not, faded when they were kept from before a reading that failed.
 func Windows(cx *core.Scope, app *state.AppState, item func() protocol.UsageSnapshot, pinnable bool) core.Node {
 	windows := func() []protocol.UsageMetric {
 		var out []protocol.UsageMetric
@@ -204,7 +245,8 @@ func Windows(cx *core.Scope, app *state.AppState, item func() protocol.UsageSnap
 		return out
 	}
 	return core.View{
-		Style: core.Style{Gap: 6},
+		Style:     core.Style{Gap: 6},
+		StyleFunc: func() core.Style { return KeptStyle(item()) },
 		Children: []core.Node{
 			core.Each(windows, func(m protocol.UsageMetric) string { return m.ID },
 				func(cx *core.Scope, m func() protocol.UsageMetric, _ func() int) core.Node {
@@ -247,6 +289,7 @@ func FormatMetricValue(m protocol.UsageMetric) string {
 type pinnedGroup struct {
 	provider string
 	label    string
+	snapshot protocol.UsageSnapshot
 	windows  []state.PinnedUsageWindow
 }
 
@@ -257,23 +300,29 @@ func groupPinned(windows []state.PinnedUsageWindow) []pinnedGroup {
 			groups[n-1].windows = append(groups[n-1].windows, w)
 			continue
 		}
-		groups = append(groups, pinnedGroup{provider: w.Provider, label: w.ProviderLabel, windows: []state.PinnedUsageWindow{w}})
+		groups = append(groups, pinnedGroup{provider: w.Provider, label: w.ProviderLabel, snapshot: w.Snapshot, windows: []state.PinnedUsageWindow{w}})
 	}
 	return groups
 }
 
-// SidebarSummary is the sidebar's usage bar: Usage, then each pinned window with data, one line per provider marked by its brand mark: short label, expanding meter and percent. Pressing it opens Usage.
+// SidebarSummary is the sidebar's usage bar: Usage, then each pinned window with data, one line per provider marked by its brand mark: short label, expanding meter and percent, with when it was read in a tooltip. Pressing it opens Usage.
 func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := MinuteClock(cx)
+	app.KeepUsageFresh(cx, now)
 	groups := core.NewMemoFunc(cx, func() []pinnedGroup { return groupPinned(app.PinnedUsage()) }, nil)
 	hasGroups := func() bool { return len(groups.Get()) > 0 }
 	return motion.Button{
 		TestID: "sidebar-usage-summary",
 		LabelFunc: func() string {
 			text := locales.NavUsage(cx)
-			for _, w := range app.PinnedUsage() {
-				text += ", " + w.Label + " " + FormatPercent(w.Metric.UsedPercent)
+			for _, g := range groups.Get() {
+				for _, w := range g.windows {
+					text += ", " + w.Label + " " + ShareText(cx, w.Metric, now.Get())
+				}
+				if state.UsageKept(g.snapshot) {
+					text += ", " + ReadNote(cx, g.snapshot, now.Get())
+				}
 			}
 			return text
 		},
@@ -343,9 +392,10 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 						Children: []core.Node{
 							core.Each(groups.Get, func(g pinnedGroup) string { return g.provider },
 								func(cx *core.Scope, g func() pinnedGroup, _ func() int) core.Node {
-									return core.View{
-										TestID: "sidebar-usage-group-" + g().provider,
-										Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
+									return ui.Tooltip{TestID: "sidebar-usage-tip-" + g().provider, TextFunc: func() string { return ReadNote(cx, g().snapshot, now.Get()) }, Style: core.Style{MinWidth: core.Pt(0)}, Trigger: core.View{
+										TestID:    "sidebar-usage-group-" + g().provider,
+										Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
+										StyleFunc: func() core.Style { return KeptStyle(g().snapshot) },
 										Children: []core.Node{
 											providerBadge(app, func() string { return g().provider }, func() string { return g().label }),
 											core.View{
@@ -358,7 +408,7 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 												},
 											},
 										},
-									}
+									}}
 								}),
 						},
 					}
@@ -378,10 +428,7 @@ func providerBadge(app *state.AppState, provider, label func() string) core.Node
 }
 
 func pinnedWindowChip(cx *core.Scope, colors ui.Colors, now *core.Signal[time.Time], w func() state.PinnedUsageWindow) core.Node {
-	tone := func() state.UsageTone {
-		p := state.ComputeUsagePace(w().Metric, w().FetchedAt, now.Get())
-		return state.UsageWindowTone(w().Metric, p)
-	}
+	tone := func() state.UsageTone { return Tone(w().Metric, w().Snapshot.FetchedAt, now.Get()) }
 	return core.View{
 		TestID: "sidebar-usage-chip-" + w().Key,
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(72), MinWidth: core.Pt(0)},
@@ -394,10 +441,10 @@ func pinnedWindowChip(cx *core.Scope, colors ui.Colors, now *core.Signal[time.Ti
 			},
 			core.View{
 				Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(20), Direction: core.Row},
-				Children: []core.Node{Meter(cx, colors, func() float64 { return w().Metric.UsedPercent }, tone, 4)},
+				Children: []core.Node{Meter(cx, colors, func() float64 { return Share(w().Metric, now.Get()) }, tone, 4)},
 			},
 			core.Text{
-				ContentFunc: func() string { return FormatPercent(w().Metric.UsedPercent) },
+				ContentFunc: func() string { return ShareText(cx, w().Metric, now.Get()) },
 				MaxLines:    1,
 				Style:       core.Style{FontSize: 11, FontFamily: ui.Mono, FontWeight: core.FontWeightMedium, FlexShrink: core.NoShrink},
 				StyleFunc: func() core.Style {
@@ -421,7 +468,7 @@ func AgentAccountUsage(cx *core.Scope, app *state.AppState, provider func() stri
 	return core.Show{
 		When: func() bool {
 			u, ok := app.UsageSnapshotFor(provider())
-			return ok && u.Status == "ok" && HasWindows(u)
+			return ok && u.Status != "unavailable" && HasWindows(u)
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
@@ -444,10 +491,22 @@ func AgentAccountUsage(cx *core.Scope, app *state.AppState, provider func() stri
 						},
 					},
 					Windows(cx, app, snap, false),
+					core.Show{When: func() bool { return state.UsageKept(snap()) }, Then: func(cx *core.Scope) core.Node {
+						now := MinuteClock(cx)
+						return theme.Textf(func() string { return FailureNote(cx, snap(), now.Get()) }, 12, ui.Regular, colors.Muted)
+					}},
 				},
 			}
 		},
 	}
+}
+
+// FailureNote is why the last reading failed, after when the windows still shown were read, empty when it did not fail.
+func FailureNote(cx *core.Scope, snap protocol.UsageSnapshot, now time.Time) string {
+	if state.UsageKept(snap) {
+		return ReadNote(cx, snap, now)
+	}
+	return ErrorText(cx, snap)
 }
 
 // StatusLabel is a usage snapshot's status in the user's language.
@@ -480,6 +539,12 @@ func ErrorText(cx *core.Scope, u protocol.UsageSnapshot) string {
 		return locales.UsageErrorNotInstalled(cx)
 	case protocol.UsageErrorNoQuota:
 		return locales.UsageErrorNoQuota(cx)
+	case protocol.UsageErrorExpired:
+		return locales.UsageErrorExpired(cx)
+	case protocol.UsageErrorRateLimited:
+		return locales.UsageErrorRateLimited(cx)
+	case protocol.UsageErrorUnreachable:
+		return locales.UsageErrorUnreachable(cx)
 	}
 	return u.Error
 }

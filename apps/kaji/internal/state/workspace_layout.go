@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -22,6 +23,8 @@ type WorkspaceLayout struct {
 	SplitRatio float64 `json:"splitRatio,omitempty"`
 	// ToolPanes are the tool panes opened in the workspace (AppState.OpenToolPanes).
 	ToolPanes []PaneKind `json:"toolPanes,omitempty"`
+	// Terminals is the arrangement of the terminal tabs and their splits (AppState.TerminalLayout).
+	Terminals *workspace.Layout `json:"terminals,omitempty"`
 }
 
 // workspaceSession is everything a workspace shows while the app runs, kept when the user switches away so its unsaved editor tabs, composer draft and panes come back as they were.
@@ -34,7 +37,6 @@ type workspaceSession struct {
 	openFileOrig    string
 	selectedDiff    string
 	activeTerminal  string
-	splitTerminal   string
 	attachments     []protocol.AgentAttachment
 	draft           string
 	agentID         string
@@ -62,6 +64,7 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 		splitAgent := app.SplitAgentID.Get()
 		ratio := app.SplitRatio.Get()
 		tools := app.OpenToolPanes.Get()
+		terminals := app.TerminalLayout.Get()
 		cx.Untrack(func() {
 			wsID := app.SelectedWorkspaceID.GetUntracked()
 			if wsID == "" || sh.switching || sh.pendingRestore[wsID] {
@@ -71,7 +74,7 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 			for _, t := range tabs {
 				paths = append(paths, t.Path)
 			}
-			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur, SideChat: sideChat, SplitAgent: splitAgent, SplitRatio: ratio, ToolPanes: tools})
+			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur, SideChat: sideChat, SplitAgent: splitAgent, SplitRatio: ratio, ToolPanes: tools, Terminals: terminals})
 		})
 	})
 }
@@ -92,7 +95,7 @@ func (sh *ShellUIState) storeLayout(wsID string, l WorkspaceLayout) {
 
 func sameLayout(a, b WorkspaceLayout) bool {
 	return a.ActivePane == b.ActivePane && a.SplitPane == b.SplitPane && a.ActiveFile == b.ActiveFile && a.SideChat == b.SideChat && a.SplitAgent == b.SplitAgent && a.SplitRatio == b.SplitRatio &&
-		slices.Equal(a.OpenFiles, b.OpenFiles) && slices.Equal(a.ToolPanes, b.ToolPanes)
+		slices.Equal(a.OpenFiles, b.OpenFiles) && slices.Equal(a.ToolPanes, b.ToolPanes) && sameTerminalLayout(a.Terminals, b.Terminals)
 }
 
 // PurgeWorkspaceLayout forgets an archived workspace's tabs, as Paseo's purgeWorkspace does.
@@ -134,6 +137,7 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		SplitAgent: app.SplitAgentID.GetUntracked(),
 		SplitRatio: app.SplitRatio.GetUntracked(),
 		ToolPanes:  app.OpenToolPanes.GetUntracked(),
+		Terminals:  app.TerminalLayout.GetUntracked(),
 	}
 	sh.sessions[wsID] = &workspaceSession{
 		layout:          layout,
@@ -144,7 +148,6 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		openFileOrig:    app.OpenFileOriginal.GetUntracked(),
 		selectedDiff:    app.SelectedDiffPath.GetUntracked(),
 		activeTerminal:  app.ActiveTerminalID.GetUntracked(),
-		splitTerminal:   app.SplitTerminalID.GetUntracked(),
 		attachments:     append([]protocol.AgentAttachment(nil), app.PendingAttachments.GetUntracked()...),
 		draft:           app.ComposerDraft.GetUntracked(),
 		agentID:         app.SelectedAgentID.GetUntracked(),
@@ -168,7 +171,6 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 		app.OpenFileOriginal.Set(sess.openFileOrig)
 		app.SelectedDiffPath.Set(sess.selectedDiff)
 		app.ActiveTerminalID.Set(sess.activeTerminal)
-		app.SplitTerminalID.Set(sess.splitTerminal)
 		app.PendingAttachments.Set(sess.attachments)
 		app.ComposerDraft.Set(sess.draft)
 		sh.applyPanes(sess.layout)
@@ -208,6 +210,7 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	if split == PaneAgentChat && !splitCandidate(sh.app.agentUntracked(l.SplitAgent)) {
 		split = ""
 	}
+	sh.app.TerminalLayout.Set(l.Terminals)
 	sh.app.SplitRatio.Set(l.SplitRatio)
 	if split == PaneAgentChat {
 		sh.app.SplitAgentID.Set(l.SplitAgent)

@@ -402,6 +402,11 @@ func (s *AppState) routeToRemote(h RemoteHost, msgType string, req any, clear fu
 
 // OpenRemoteAttention opens remote host hostID's workspace wsID where it waits: it switches the active host to that host, then opens the workspace on the agent that waits (OpenAttention) once the host lists it.
 func (s *AppState) OpenRemoteAttention(hostID, wsID string) {
+	s.openOnRemoteHost(hostID, wsID, func(id string) { s.OpenAttention(id) })
+}
+
+// openOnRemoteHost switches the active host to remote host hostID and runs open on its workspace wsID once the host lists it.
+func (s *AppState) openOnRemoteHost(hostID, wsID string, open func(wsID string)) {
 	h, ok := s.RemoteAgents.GetUntracked()[hostID]
 	if !ok {
 		return
@@ -410,7 +415,7 @@ func (s *AppState) OpenRemoteAttention(hostID, wsID string) {
 	if !ok {
 		return
 	}
-	s.openOnHost(entry, wsID, func(id string) { s.OpenAttention(id) })
+	s.openOnHost(entry, wsID, open)
 }
 
 // remoteHostEntry is the host entry the app connects with to switch to remote host h: the saved host's, or one made from the active daemon's connected host.

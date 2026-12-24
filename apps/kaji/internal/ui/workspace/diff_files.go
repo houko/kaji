@@ -735,12 +735,12 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 			diffFileNotice(cx, fileFn, hooks),
 			// The diff's own box, which its changes' boxes are in.
 			core.View{Ref: hunks.body, Children: []core.Node{core.Show{
-				When: func() bool { f := file(); return !f.Binary && !f.TooLarge && !f.Deferred },
+				When: func() bool { return !diffWithheld(file()) },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Show{
-						When: func() bool { return app.DiffIgnoreWhitespace.Get() && file().Patch != "" },
+						When: func() bool { return diffShowsPatch(app, file()) },
 						Then: func(cx *core.Scope) core.Node {
-							return whitespaceFreeDiffView(cx, app, fileFn, onScroll, styleFunc, hunks.view, onHunks)
+							return patchDiffView(cx, app, fileFn, onScroll, styleFunc, hunks.view, onHunks)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return uidiff.View{

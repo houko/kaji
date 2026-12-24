@@ -397,7 +397,7 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path string) (protoc
 		spec.paths = []string{path}
 		spec.loadGenerated = true
 	}
-	budget := &diffBudget{remaining: totalDiffMaxBytes}
+	budget := newDiffBudget(spec.paths, spec.loadGenerated)
 	files, err := s.trackedDiff(ctx, cwd, spec, false, budget)
 	if err != nil {
 		return resp, err
@@ -416,10 +416,12 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path string) (protoc
 		switch {
 		case f.Binary:
 			fmt.Fprintf(&patch, "# %s: binary diff omitted\n", f.Path)
-		case f.TooLarge:
+		case f.TooLarge && f.Patch == "":
 			fmt.Fprintf(&patch, "# %s: diff too large omitted\n", f.Path)
-		case f.Deferred:
+		case f.Deferred && f.Generated:
 			fmt.Fprintf(&patch, "# %s: generated file diff omitted\n", f.Path)
+		case f.Deferred:
+			fmt.Fprintf(&patch, "# %s: diff omitted, too many changes\n", f.Path)
 		default:
 			patch.WriteString(f.Patch)
 		}

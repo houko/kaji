@@ -3,10 +3,8 @@
 package files
 
 import (
-	"bytes"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -20,6 +18,9 @@ import (
 type Service struct {
 	observerOnce sync.Once
 	observer     *Observer
+
+	gitMu   sync.Mutex
+	gitRuns map[string]*gitStatusRun // absolute workspace root -> its latest status read
 }
 
 func NewService() *Service { return &Service{} }
@@ -54,7 +55,10 @@ func resolveSafe(root, rel string) (string, error) {
 	return full, nil
 }
 
-// List returns directory entries inside root/rel sorted directories-first, skipping heavy VCS/build dirs.
+// hiddenEntries are the VCS, dependency and build folders the file tree leaves out.
+var hiddenEntries = map[string]bool{".git": true, "node_modules": true, ".nsgo": true}
+
+// List returns directory entries inside root/rel sorted directories-first, skipping heavy VCS/build dirs. A folder whose only entry is another folder comes as one entry with it, named "a/b" with the path of the innermost folder.
 func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 	dir, err := resolveSafe(root, rel)
 	if err != nil {
@@ -65,33 +69,28 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		return nil, err
 	}
 	absRoot, _ := filepath.Abs(root)
-	gitStates := readGitStates(absRoot)
+	states := s.gitStates(absRoot)
 	var out []protocol.FileEntry
 	for _, e := range entries {
 		name := e.Name()
-		if name == ".git" || name == "node_modules" || name == ".nsgo" {
+		if hiddenEntries[name] {
 			continue
 		}
-		info, _ := e.Info()
 		full := filepath.Join(dir, name)
-		relPath, _ := filepath.Rel(absRoot, full)
-		slashRel := filepath.ToSlash(relPath)
+		// The outermost folder's mark covers the whole row: only it counts a file deleted beside a folder below.
+		state := states.of(relativeTo(root, full), e.IsDir())
+		for inner := onlyFolder(e, full); inner != nil; inner = onlyFolder(e, full) {
+			e = inner
+			name += "/" + e.Name()
+			full = filepath.Join(full, e.Name())
+		}
 		fe := protocol.FileEntry{
 			Name:     name,
-			Path:     slashRel,
+			Path:     relativeTo(root, full),
 			IsDir:    e.IsDir(),
-			GitState: gitStates[slashRel],
+			GitState: state,
 		}
-		if fe.IsDir && fe.GitState == "" {
-			prefix := slashRel + "/"
-			for gp, gs := range gitStates {
-				if strings.HasPrefix(gp, prefix) {
-					fe.GitState = gs
-					break
-				}
-			}
-		}
-		if info != nil {
+		if info, _ := e.Info(); info != nil {
 			fe.Size = info.Size()
 			fe.ModTime = info.ModTime().UTC()
 		}
@@ -104,6 +103,31 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
 	return out, nil
+}
+
+// onlyFolder returns the folder that is all the tree would show inside e, found at full, or nil.
+func onlyFolder(e os.DirEntry, full string) os.DirEntry {
+	if !e.IsDir() {
+		return nil
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	// Enough entries to meet a second one past every hidden one, however many the folder holds.
+	entries, _ := f.ReadDir(len(hiddenEntries) + 2)
+	var only os.DirEntry
+	for _, inner := range entries {
+		if hiddenEntries[inner.Name()] {
+			continue
+		}
+		if only != nil || !inner.IsDir() {
+			return nil
+		}
+		only = inner
+	}
+	return only
 }
 
 // Read reads a file within root and detects language + binary content.
@@ -165,6 +189,7 @@ func (s *Service) Write(root, rel, content string) error {
 
 // WriteBytes creates or updates raw file bytes within root.
 func (s *Service) WriteBytes(root, rel string, data []byte) error {
+	defer s.InvalidateGitStatus(root)
 	full, err := resolveSafe(root, rel)
 	if err != nil {
 		return err
@@ -194,45 +219,8 @@ func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
 	return os.ReadFile(full)
 }
 
-func readGitStates(absRoot string) map[string]string {
-	out := make(map[string]string)
-	cmd := exec.Command("git", "--no-optional-locks", "status", "--porcelain")
-	cmd.Dir = absRoot
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	if err := cmd.Run(); err != nil {
-		return out
-	}
-	for _, line := range strings.Split(stdout.String(), "\n") {
-		if len(line) < 4 {
-			continue
-		}
-		code := strings.TrimSpace(line[:2])
-		path := strings.TrimSpace(line[3:])
-		if idx := strings.Index(path, " -> "); idx >= 0 {
-			path = path[idx+4:]
-		}
-		path = strings.Trim(path, `"`)
-		if path == "" {
-			continue
-		}
-		switch {
-		case strings.Contains(code, "?"):
-			out[path] = "?"
-		case strings.Contains(code, "D"):
-			out[path] = "D"
-		case strings.Contains(code, "A"):
-			out[path] = "A"
-		case strings.Contains(code, "R"):
-			out[path] = "R"
-		default:
-			out[path] = "M"
-		}
-	}
-	return out
-}
-
 func (s *Service) Delete(root, rel string) error {
+	defer s.InvalidateGitStatus(root)
 	full, err := resolveSafe(root, rel)
 	if err != nil {
 		return err
@@ -241,6 +229,7 @@ func (s *Service) Delete(root, rel string) error {
 }
 
 func (s *Service) Rename(root, oldRel, newRel string) error {
+	defer s.InvalidateGitStatus(root)
 	oldFull, err := resolveSafe(root, oldRel)
 	if err != nil {
 		return err

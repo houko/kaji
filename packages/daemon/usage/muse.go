@@ -57,7 +57,7 @@ func msToISO(ms float64) string {
 }
 
 // probeMuse starts a short-lived `muse serve` host and reads the account's usage windows.
-func (s *Service) probeMuse(ctx context.Context, agg localAgg) protocol.UsageSnapshot {
+func (s *Service) probeMuse(ctx context.Context, agg localAgg) reading {
 	snap := baseSnap("muse", "Muse Code", agg)
 	bin, err := exec.LookPath(s.binary("muse"))
 	if err != nil {
@@ -221,12 +221,12 @@ func antigravityDuration(window string) int64 {
 }
 
 // probeAntigravity runs `agy -p /usage`. Each run refreshes the quota on Google's backend, which publishes no safe polling interval, so it only runs when the user asks for a refresh; other snapshots reuse the last reading.
-func (s *Service) probeAntigravity(ctx context.Context, agg localAgg, force bool) protocol.UsageSnapshot {
+func (s *Service) probeAntigravity(ctx context.Context, agg localAgg, force bool) reading {
 	snap := baseSnap("antigravity", "Antigravity", agg)
 	if !force {
 		if prev, ok := s.cachedSnapshot("antigravity"); ok {
 			prev.InputTokens, prev.OutputToken, prev.CostUSD, prev.Sessions = agg.inTok, agg.outTok, agg.cost, agg.sessions
-			return prev
+			return reading{UsageSnapshot: prev}
 		}
 		snap.Error = "Refresh to read Antigravity usage"
 		return snap

@@ -217,9 +217,39 @@ func (s *AppState) SendQueuedMessageNow(agentID, messageID string) {
 	}()
 }
 
-// ApplyProfile applies a saved AgentProfile to the composer (and active agent if selected).
+// ComposerProfile is the name of the profile the composer shows: the one the selected agent was created from, else the one the next new agent starts from; "" for none.
+func (s *AppState) ComposerProfile() string {
+	if ag := s.SelectedAgent(); ag != nil {
+		return ag.ProfileName
+	}
+	id := s.SelectedProfileID.Get()
+	for _, p := range s.Profiles.Get() {
+		if p.ID == id {
+			return p.Name
+		}
+	}
+	return ""
+}
+
+// UsesProfile reports whether p is the composer's profile (see ComposerProfile).
+func (s *AppState) UsesProfile(p protocol.AgentProfile) bool {
+	if ag := s.SelectedAgent(); ag != nil {
+		return ag.ProfileID == p.ID
+	}
+	return s.SelectedProfileID.Get() == p.ID
+}
+
+// ApplyProfile starts the composer's new agent from a saved AgentProfile. An agent that already exists only takes its provider, model, mode, thinking level and options.
 func (s *AppState) ApplyProfile(p protocol.AgentProfile) {
-	s.SelectedProfileID.Set(p.ID)
+	ag := s.SelectedAgent()
+	if ag == nil {
+		s.SelectedProfileID.Set(p.ID)
+		if p.Provider != "" && p.Provider != s.ComposerProvider.GetUntracked() {
+			// The model and options chosen so far belong to the previous provider.
+			s.ComposerModel.Set("")
+			s.ComposerOptions.Set(nil)
+		}
+	}
 	if p.Provider != "" {
 		s.ComposerProvider.Set(p.Provider)
 	}
@@ -235,7 +265,7 @@ func (s *AppState) ApplyProfile(p protocol.AgentProfile) {
 	if p.ProviderOptions != nil {
 		s.ComposerOptions.Set(p.ProviderOptions)
 	}
-	if ag := s.SelectedAgent(); ag != nil {
+	if ag != nil {
 		s.UpdateActiveAgent(protocol.UpdateAgentRequest{
 			AgentID:         ag.ID,
 			Provider:        p.Provider,
@@ -244,6 +274,10 @@ func (s *AppState) ApplyProfile(p protocol.AgentProfile) {
 			ThinkingOption:  p.ThinkingOption,
 			ProviderOptions: p.ProviderOptions,
 		})
+		if p.SystemPrompt != "" || len(p.McpServers) > 0 {
+			s.NotifyInfo(locales.ProfileAppliedToAgent(s.Scope, p.Name))
+			return
+		}
 	}
 	s.NotifyInfo(locales.ProfileApplied(s.Scope, p.Name))
 }
@@ -254,7 +288,7 @@ func (s *AppState) RefreshUsage(force bool) {
 	if cl == nil {
 		return
 	}
-	asked := s.usageAsked.Add(1)
+	asked, askedAt := s.usageAsked.Add(1), s.Scope.Now()
 	s.usageInFlight.Add(1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
@@ -263,10 +297,11 @@ func (s *AppState) RefreshUsage(force bool) {
 		s.Scope.Post(func() {
 			defer s.usageInFlight.Add(-1)
 			// Requests overlap (connecting, opening Usage, the Refresh button), and their answers can land out of order.
-			if err != nil || asked < s.usageShown {
+			// An answer of a host the app has left is about another computer's accounts.
+			if err != nil || asked < s.usageShown || s.Client() != cl {
 				return
 			}
-			s.usageShown = asked
+			s.usageShown, s.usageReadAt = asked, askedAt
 			s.UsageSnapshots.Set(snaps)
 		})
 	}()
@@ -347,7 +382,7 @@ func (s *AppState) refreshTunnelsAndHub() {
 		hosts, _ := cl.ListHubHosts(ctx)
 		devs, _ := cl.ListPushDevices(ctx)
 		sp, _ := cl.SpeechStatus(ctx)
-		profs, _ := cl.ListProfiles(ctx)
+		profs, profsErr := cl.ListProfiles(ctx)
 		skills, _ := cl.ListSkills(ctx, skillsCwd)
 		s.Scope.Post(func() {
 			s.Tunnels.Set(tuns)
@@ -355,6 +390,9 @@ func (s *AppState) refreshTunnelsAndHub() {
 			s.PushDevices.Set(devs)
 			s.SpeechStatus.Set(sp)
 			s.Profiles.Set(profs)
+			if profsErr == nil && !slices.ContainsFunc(profs, func(p protocol.AgentProfile) bool { return p.ID == s.SelectedProfileID.GetUntracked() }) {
+				s.SelectedProfileID.Set("")
+			}
 			s.Skills.Set(skills)
 		})
 	}()

@@ -87,7 +87,6 @@ func (v View) Render(cx *core.Scope) core.Node {
 		dockVisible.Get()
 
 		workspaceTabs.Get()
-		app.SplitTerminalID.Get()
 		app.TaskDrawer.Get()
 		app.PaneFindOpen.Get()
 		app.BrowserDesignMode.Get()
