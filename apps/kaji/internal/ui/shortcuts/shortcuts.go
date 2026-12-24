@@ -132,6 +132,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.PaneBrowser(cx)
 	case "pane.design":
 		return locales.PaneDesign(cx)
+	case "pane.repository":
+		return locales.PaneRepository(cx)
 	case "pane.scripts":
 		return locales.PaneScripts(cx)
 	case "pane.review.toggle":
@@ -244,6 +246,7 @@ func Display(cx *core.Scope, combo string) string {
 // Bindings registers the current key of every global action, and of every action that works outside text inputs, while it is live (ShortcutAction.Live), and binds them again whenever an override or a liveness changes, so a rebind takes effect at once. While a terminal has the keyboard focus it leaves it the keys the terminal takes, so Control+D, Control+J or Control+W reach the shell where mod is Control. run performs an action by id and reports whether it applied. The other scopes are bound by the views they belong to (ComposerBindings, ScopedBindings).
 func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		app.Shell.ShortcutsRebind.Get()
 		var terminal map[string]bool
 		if app.FocusedTerminalID != nil && app.FocusedTerminalID.Get() != "" {
 			env := cx.Env()

@@ -109,10 +109,12 @@ type ShellUIState struct {
 	SidebarShowBranch *core.Persisted[bool]
 	SidebarShowSource *core.Persisted[bool]
 	// SidebarMigrated records that the list and inbox modes were folded into SidebarGrouping (migrateSidebarModes); SidebarProjectHint offers a list-mode user grouping by project until the user answers it.
-	SidebarMigrated     *core.Persisted[bool]
-	SidebarProjectHint  *core.Persisted[bool]
-	CollapsedSections   *core.Persisted[[]string]
-	ThemeVariant        *core.Persisted[string]
+	SidebarMigrated    *core.Persisted[bool]
+	SidebarProjectHint *core.Persisted[bool]
+	CollapsedSections  *core.Persisted[[]string]
+	ThemeVariant       *core.Persisted[string]
+	// ShortcutsRebind counts the requests to bind the app's shortcuts again, ahead of the keys a view that was just shown bound for itself.
+	ShortcutsRebind     *core.Signal[int]
 	ShortcutOverrides   *core.Persisted[map[string]string]
 	OnboardingCompleted *core.Persisted[bool]
 	LastSeenRelease     *core.Persisted[string]
@@ -234,6 +236,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		completions:               core.NewPersisted(cx, "kaji.completed", map[string]string{}, core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
+		ShortcutsRebind:           core.NewSignal(cx, 0),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
 		LastSeenRelease:           core.NewPersisted(cx, "kaji.lastSeenRelease", "", core.PersistOptions{}),

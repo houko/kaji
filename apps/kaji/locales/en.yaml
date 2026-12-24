@@ -127,6 +127,20 @@ paneBrowser:
   message: Browser
 paneScripts:
   message: Scripts
+paneRepository:
+  message: "Repository"
+repositoryUnavailable:
+  message: "No repository view for this workspace"
+repositoryAgentTitle:
+  message: "An agent is working here"
+repositoryAgentDesc:
+  message: "{agents} is running in this checkout. This changes its files or history."
+repositoryAgentContinue:
+  message: "Continue anyway"
+repositoryAgentHeld:
+  message: "Held back while an agent is working"
+repositoryNoWorkspace:
+  message: "No workspace is open for {path}"
 paneFiles:
   message: Files
 paneNewTab:

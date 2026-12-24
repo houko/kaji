@@ -2,11 +2,12 @@ package state
 
 // paneShortcuts switch the open workspace's pane, find in it, and open or close the split beside it.
 var paneShortcuts = []ShortcutAction{
-	{ID: "pane.find", Default: "mod+f", Group: ShortcutGroupGeneral, Run: func(app *AppState) bool {
+	{ID: "pane.find", Default: "mod+f", Group: ShortcutGroupGeneral, Live: func(app *AppState) bool { return app.ActivePane.Get() != PaneRepository }, Run: func(app *AppState) bool {
 		app.PaneFindOpen.Update(func(v bool) bool { return !v })
 		return true
 	}},
 
+	// The repository view finds in its history with the same key.
 	// mod+1 to mod+9 are left for the workspaces, so the panes take them with Alt, in the same order.
 	{ID: "pane.chat", Default: "mod+alt+1", Group: ShortcutGroupPanes, Run: showPane(PaneChat)},
 	{ID: "pane.terminal", Default: "mod+alt+2", Group: ShortcutGroupPanes, Run: showPane(PaneTerminal)},
@@ -16,6 +17,7 @@ var paneShortcuts = []ShortcutAction{
 	{ID: "pane.browser", Default: "mod+alt+6", Group: ShortcutGroupPanes, Run: showPane(PaneBrowser)},
 	{ID: "pane.scripts", Default: "mod+alt+7", Group: ShortcutGroupPanes, Run: showPane(PaneScripts)},
 	{ID: "pane.design", Default: "mod+alt+8", Group: ShortcutGroupPanes, Run: showPane(PaneDesign)},
+	{ID: "pane.repository", Default: "mod+alt+9", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.RepositoryPaneAvailable() }, Run: showPane(PaneRepository)},
 	{ID: "pane.review.toggle", Default: "mod+d", Group: ShortcutGroupPanes, Run: togglePane(PaneDiff)},
 	{ID: "pane.terminal.toggle", Default: "mod+j", Group: ShortcutGroupPanes, Run: togglePane(PaneTerminal)},
 

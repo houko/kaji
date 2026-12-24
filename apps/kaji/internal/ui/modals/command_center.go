@@ -711,6 +711,10 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		icon, label := shellkit.PaneMeta(cx, k)
 		out = append(out, base.CommandItem{ID: "pane:" + string(k), Label: label(), Group: panes, Icon: icon()})
 	}
+	if app.RepositoryPaneAvailable() {
+		icon, label := shellkit.PaneMeta(cx, state.PaneRepository)
+		out = append(out, base.CommandItem{ID: "pane:" + string(state.PaneRepository), Label: label(), Keywords: []string{"git", "rebase", "bisect", "blame"}, Group: panes, Icon: icon()})
+	}
 	// The Review pane's keys work only while it shows; their rows run them there, opening it first.
 	if app.SelectedWorkspaceID.Get() != "" {
 		review := locales.PaneDiff(cx)
@@ -1178,6 +1182,7 @@ var commandShortcuts = map[string]string{
 	"nav:settings":           "settings.open",
 	"pane:chat":              "pane.chat",
 	"pane:terminal":          "pane.terminal",
+	"pane:repository":        "pane.repository",
 	"pane:editor":            "pane.editor",
 	"pane:diff":              "pane.diff",
 	"pane:git":               "pane.git",

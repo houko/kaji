@@ -69,6 +69,8 @@ const (
 	PaneBrowser  PaneKind = "browser"
 	PaneScripts  PaneKind = "scripts"
 	PaneDesign   PaneKind = "design"
+	// PaneRepository shows the whole repository: history, line staging, blame, conflicts, interactive rebase and bisect. Only desktop windows have it (RepositoryPaneAvailable).
+	PaneRepository PaneKind = "repository"
 	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
 	PaneSideChat PaneKind = "side_chat"
 	// PaneAgentChat shows the agent SplitAgentID names with its own composer, only ever as the split pane (see agent_split.go).

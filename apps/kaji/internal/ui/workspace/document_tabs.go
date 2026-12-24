@@ -131,6 +131,10 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
 			OnSelect: func() { open.Set(false); app.OpenPane(k) },
 		})
 	}
+	items = append(items, core.Show{When: app.RepositoryPaneAvailable, Then: func(cx *core.Scope) core.Node {
+		icon, label := shellkit.PaneMeta(cx, state.PaneRepository)
+		return motion.MenuItem{TestID: "ws-more-pane-repository", TextFunc: label, Icon: icon, Shortcut: app.Shell.ShortcutCombo("pane.repository"), Checked: func() bool { return app.ActivePane.Get() == state.PaneRepository }, OnSelect: func() { open.Set(false); app.OpenPane(state.PaneRepository) }}
+	}})
 	return motion.Menu{TestID: "ws-new-tab", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		LabelFunc: func() string { return locales.PaneNewTab(cx) }, Face: headerMenuFace(cx, "ws-new-tab-icon", lucide.Plus, nil, open.Get), Children: items}
 }

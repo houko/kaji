@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/commitgraph"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -267,6 +268,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									}()
 								},
 							},
+							core.Show{When: app.RepositoryPaneAvailable, Then: func(cx *core.Scope) core.Node {
+								icon, label := shellkit.PaneMeta(cx, state.PaneRepository)
+								return motion.Action{TestID: "git-open-repository", TextFunc: label, Icon: icon, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { app.OpenPane(state.PaneRepository) }}
+							}},
 							motion.Action{
 								TestID:   "git-open-prs-btn",
 								TextFunc: openCRsLabel,

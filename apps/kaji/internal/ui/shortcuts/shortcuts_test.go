@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	nsui "github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestMain(m *testing.M) {
@@ -20,7 +21,7 @@ func shortcutShell(cx *core.Scope) *state.ShellUIState {
 	return &state.ShellUIState{
 		ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		CanGoBack:         core.NewSignal(cx, false), CanGoForward: core.NewSignal(cx, false),
-		TerminalDock: core.NewSignal(cx, ""), FocusMode: core.NewSignal(cx, false),
+		ShortcutsRebind: core.NewSignal(cx, 0), TerminalDock: core.NewSignal(cx, ""), FocusMode: core.NewSignal(cx, false),
 	}
 }
 
@@ -39,6 +40,7 @@ func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App,
 			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
+			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		}
 		return Bindings(app, func(id string) bool {
 			ran = append(ran, id)
@@ -158,6 +160,7 @@ func TestFindKeysAreTheAppsOutsideTextInputs(t *testing.T) {
 			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
+			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		}
 		text := core.NewSignal(cx, "")
 		return core.View{Children: []core.Node{

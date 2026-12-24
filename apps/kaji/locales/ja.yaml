@@ -120,6 +120,20 @@ paneBrowser:
   message: ブラウザ
 paneScripts:
   message: スクリプト
+paneRepository:
+  message: "リポジトリ"
+repositoryUnavailable:
+  message: "このワークスペースにはリポジトリビューがありません"
+repositoryAgentTitle:
+  message: "エージェントが作業中です"
+repositoryAgentDesc:
+  message: "{agents} がこのチェックアウトで実行中です。この操作はファイルまたは履歴を変更します。"
+repositoryAgentContinue:
+  message: "続行する"
+repositoryAgentHeld:
+  message: "エージェントが作業中のため実行しませんでした"
+repositoryNoWorkspace:
+  message: "{path} を開いているワークスペースはありません"
 paneFiles:
   message: ファイル
 paneNewTab:

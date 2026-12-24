@@ -99,6 +99,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	conv := chat.NewConversationState(cx)
 	conversation := newAgentConversation(cx, app, app.SelectedAgentID.Get, conv)
 
+	repository := newRepositoryPane(cx, app)
+
 	renderPane := func(kind state.PaneKind) core.Node {
 		switch kind {
 		case state.PaneSideChat:
@@ -107,6 +109,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return agentSplitPane(cx, app)
 		case state.PaneTerminal, state.PaneEditor, state.PaneDiff, state.PaneGit, state.PaneBrowser, state.PaneScripts, state.PaneDesign:
 			return toolPane(cx, app, kind)
+		case state.PaneRepository:
+			return repository.node(cx)
 		default:
 			return chatPane(cx, app, conversation)
 		}
@@ -125,6 +129,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 					// One status bar for the workspace's notices, the most pressing first.
 					statusBar(cx, app),
+
+					repository.keeper(),
 
 					// Multi-Workspace Tab Strip (desktop, when the setting shows it and 2+ workspaces are open)
 					core.Show{
@@ -343,6 +349,7 @@ func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.No
 		state.PaneBrowser,
 		state.PaneScripts,
 		state.PaneDesign,
+		state.PaneRepository,
 		state.PaneSideChat,
 		state.PaneAgentChat,
 	}
