@@ -4,6 +4,7 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -30,9 +31,25 @@ type agentConversation struct {
 	projected *core.Memo[[]chatview.Entry]
 	// Turns the reader opened, by agent and prompt sequence.
 	expandedTurns *core.Signal[map[string]bool]
+	// held names the turns that stay unfolded once they end, as the reader left the end of the transcript.
+	held *core.Signal[heldTurns]
 	// rowRefs locate rendered rows so jumping to a prompt can reveal one; promptRefs are the user messages on screen, by sequence, for the outline rail to scroll to.
 	rowRefs    map[int64]*core.Ref
 	promptRefs map[int64]*core.Ref
+}
+
+// heldTurns are the turns that keep their rows until the reader is back at the end of the transcript, so nothing they read folds away or moves: the turn that ran as they left the end, and every later one.
+type heldTurns struct {
+	// agent is whose turns they are, empty while none are held.
+	agent string
+	// last is the sequence of the last row as the reader left the end, and running whether its turn still ran.
+	last    int64
+	running bool
+}
+
+// holds reports whether the turn of agent id between the prompt with sequence host and the row with sequence last stays unfolded.
+func (h heldTurns) holds(id string, host, last int64) bool {
+	return h.agent != "" && h.agent == id && (host > h.last || h.running && last >= h.last)
 }
 
 func newAgentConversation(cx *core.Scope, app *state.AppState, agentID func() string, conv *chat.ConversationState) *agentConversation {
@@ -41,6 +58,7 @@ func newAgentConversation(cx *core.Scope, app *state.AppState, agentID func() st
 		agentID:       agentID,
 		conv:          conv,
 		expandedTurns: app.Chat.Disclosure,
+		held:          core.NewSignal(cx, heldTurns{}),
 		rowRefs:       make(map[int64]*core.Ref),
 		promptRefs:    map[int64]*core.Ref{},
 	}
@@ -77,14 +95,25 @@ func newAgentConversation(cx *core.Scope, app *state.AppState, agentID func() st
 	})
 	c.projected = core.NewMemoFunc(cx, func() []chatview.Entry {
 		id := agentID()
-		open := c.expandedTurns.Get()
+		open, held := c.expandedTurns.Get(), c.held.Get()
 		// Find reaches folded turns: while it has a query every turn shows its rows.
 		searching := conv.SearchOpen() && conv.Search().Query() != ""
 		prefix := app.ActiveHostID.Get() + "/" + id + "/"
 		return chatview.ProjectReading(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), func(seq int64) bool {
 			return searching || open[turnKey(app.Chat.AgentDraftKey(id), seq)]
-		}, func(k string) bool { return !searching && open[prefix+k] })
+		}, func(k string) bool { return !searching && open[prefix+k] }, func(host, last int64) bool { return held.holds(id, host, last) })
 	}, nil)
+	cx.Effect(func() {
+		id, held := agentID(), heldTurns{}
+		if !conv.AtLatest() && id != "" && len(c.Timeline.Get()) > 0 {
+			if held = c.held.GetUntracked(); held.agent != id {
+				cx.Untrack(func() {
+					held = heldTurns{agent: id, last: chatview.LastSequence(c.projected.Get()), running: c.Running()}
+				})
+			}
+		}
+		c.held.Set(held)
+	})
 	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow { return chatview.Prompts(c.Timeline.Get()) }, nil)
 	return c
 }
@@ -182,6 +211,7 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 														}
 														return locales.AgentStatusRunning(cx)
 													}, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
+													turnElapsed(cx, app, c.Agent),
 												},
 											}
 										},
@@ -200,6 +230,25 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 			},
 		},
 	}
+}
+
+// turnElapsed counts how long the agent's turn has run, by the second. It is absent when the host does not say when the turn started.
+func turnElapsed(cx *core.Scope, app *state.AppState, agent func() *protocol.AgentSnapshot) core.Node {
+	startedAt := func() *time.Time {
+		if ag := agent(); ag != nil {
+			return ag.TurnStartedAt
+		}
+		return nil
+	}
+	return core.Show{When: func() bool { return startedAt() != nil }, Then: func(cx *core.Scope) core.Node {
+		colors, now := ui.ColorsOf(cx), everySecond(cx)
+		return core.Text{TestID: "turn-elapsed", ContentFunc: func() string {
+			if at := startedAt(); at != nil {
+				return formatElapsed(app.HostTime(now()).Sub(*at))
+			}
+			return ""
+		}, MaxLines: 1, Style: core.Style{FlexShrink: core.NoShrink, FontSize: 12.5, FontVariant: core.FontTabularNums}, StyleFunc: theme.Colored(colors.Faint)}
+	}}
 }
 
 // entryNode renders one projected entry. Every row an entry shows maps to the entry's ref, so the prompts menu can reveal it.

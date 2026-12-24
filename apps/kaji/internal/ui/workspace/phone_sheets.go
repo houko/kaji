@@ -66,7 +66,6 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 // sheets are what the conversation opens over itself.
 func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 	app := t.app
-	id := func() string { return core.Untracked(cx, t.agentID) }
 	return core.Group{
 		phone.Sheet{TestID: "thread-message", Open: t.menu.open.Get, OnClose: t.menu.close, Title: func() string { return locales.PhThreadDetails(cx) }, NoTitle: true, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			var rows []core.Node
@@ -92,12 +91,7 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 			row := t.forking.row.GetUntracked()
 			app.ForkAgent(row.AgentID, row.Sequence)
 		}),
-		core.Show{When: t.ruling.open.Get, Then: func(cx *core.Scope) core.Node {
-			if p, ok := suggestionFor(app, id(), t.ruling.row.GetUntracked()); ok {
-				return RuleDialog(cx, app, p, t.ruling.close)
-			}
-			return core.Group(nil)
-		}},
+		t.rulingSheet(cx),
 		phone.Sheet{TestID: "thread-details", Open: t.details.open.Get, OnClose: t.details.close, Title: func() string { return locales.PhThreadDetails(cx) }, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			it := t.details.row.Get().Item
 			var rows []core.Node

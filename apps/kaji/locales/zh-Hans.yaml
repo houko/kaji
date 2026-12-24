@@ -7773,3 +7773,15 @@ phSettingsAddress:
   message: "地址"
 phSettingsRemove:
   message: "移除电脑"
+forgeCliNotInstalled:
+  message: "这台主机没有安装 {cli}，无法使用拉取请求"
+forgeNotSignedIn:
+  message: "{cli} 未登录 {host}"
+forgeSignInTerminal:
+  message: "在终端里登录"
+forgeAccountSignedIn:
+  message: "已登录"
+forgeAccountSignedOut:
+  message: "未登录"
+forgeAccountUnknown:
+  message: "无法确认登录状态"

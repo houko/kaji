@@ -7856,3 +7856,15 @@ phSettingsAddress:
   message: "Address"
 phSettingsRemove:
   message: "Remove computer"
+forgeCliNotInstalled:
+  message: "{cli} is not installed on this host, so pull requests are out of reach"
+forgeNotSignedIn:
+  message: "{cli} is not signed in to {host}"
+forgeSignInTerminal:
+  message: "Sign in in a terminal"
+forgeAccountSignedIn:
+  message: "Signed in"
+forgeAccountSignedOut:
+  message: "Not signed in"
+forgeAccountUnknown:
+  message: "Sign-in could not be checked"

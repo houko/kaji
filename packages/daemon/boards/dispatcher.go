@@ -52,12 +52,14 @@ type Dispatcher struct {
 	store *store.Store
 	ops   Ops
 	// mu serializes every read-modify-write of boards and cards.
-	mu   sync.Mutex
-	kick chan struct{}
-	stop chan struct{}
-	done chan struct{}
-	once sync.Once
-	now  func() time.Time
+	mu sync.Mutex
+	// mirrorMu orders the writes of cards' columns to their workspaces.
+	mirrorMu sync.Mutex
+	kick     chan struct{}
+	stop     chan struct{}
+	done     chan struct{}
+	once     sync.Once
+	now      func() time.Time
 }
 
 // New returns a dispatcher; Start runs auto-run.
@@ -697,9 +699,15 @@ func (d *Dispatcher) startedFor(c protocol.BoardCard) bool {
 	return err == nil && ok && ws.BoardCardID == c.ID
 }
 
+// mirror shows the card's column on its workspace. It reads the card again, as another change may have moved it on since c was saved.
 func (d *Dispatcher) mirror(c protocol.BoardCard) {
-	if c.WorkspaceID != "" && d.startedFor(c) {
-		d.ops.MirrorWorkspaceStatus(c.WorkspaceID, c.ID, c.Status)
+	if c.WorkspaceID == "" || !d.startedFor(c) {
+		return
+	}
+	d.mirrorMu.Lock()
+	defer d.mirrorMu.Unlock()
+	if cur, err := d.card(c.ID); err == nil && cur.WorkspaceID == c.WorkspaceID {
+		d.ops.MirrorWorkspaceStatus(cur.WorkspaceID, cur.ID, cur.Status)
 	}
 }
 
