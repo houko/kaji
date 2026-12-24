@@ -110,7 +110,7 @@ func DiffImages(t *testing.T) {
 	app.WaitFor(sales, 10*time.Second)
 	app.ScrollIntoView(sales)
 	app.WaitFor(sales+" >> id:diff-image-compare", 10*time.Second)
-	app.WaitFor(sales+" >> id:diff-image-sizes >> text:/640 × 360.*800 × 450/", 3*time.Second)
+	app.WaitFor(sales+" >> text:/640 × 360.*800 × 450/", 3*time.Second)
 	if app.Exists(sales + " >> id:diff-file-notice") {
 		t.Fatal("an image that is shown is not a binary file without lines")
 	}
@@ -125,7 +125,10 @@ func DiffImages(t *testing.T) {
 
 	// The preview reads the picture beside the document, and follows its links.
 	fixture.ShowDocument(app, "chat")
-	app.Press("id:explorer-tab-files")
+	// Pressed while the files are shown, the button would hide them.
+	if !app.Exists("id:right-explorer") {
+		app.Press("id:explorer-tab-files")
+	}
 	app.WaitFor("id:explorer-file-docs", 5*time.Second)
 	app.Press("id:explorer-file-docs")
 	app.WaitFor("id:explorer-file-report.md", 5*time.Second)

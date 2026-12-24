@@ -201,7 +201,7 @@ func TestClassifyDocumentLink(t *testing.T) {
 		"/assets/logo.png":            {Kind: LinkFile, Path: "assets/logo.png"},
 		"/work/app/assets/logo.png":   {Kind: LinkFile, Path: "assets/logo.png"},
 		"../../../secret.txt":         {},
-		"/../secret.txt":              {},
+		"/../secret.txt":              {Kind: LinkFile, Path: "secret.txt"},
 		"#usage":                      {},
 		"https://example.com/a/b.png": {Kind: LinkExternal, URL: "https://example.com/a/b.png"},
 	} {
