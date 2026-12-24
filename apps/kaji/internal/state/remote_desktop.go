@@ -51,6 +51,10 @@ type RemoteDesktopState struct {
 	Video         *core.Signal[int]
 	VideoStats    *core.Signal[RemoteVideoStats]
 	VideoDisplays *core.Signal[RemoteVideoDisplays]
+	// Transfers are the file transfers of the video session under way, in the order they started.
+	Transfers *core.Signal[[]RemoteTransfer]
+	// CancelTransfer stops one of them, nil without a video session.
+	CancelTransfer func(id uint32)
 	// SelectVideoDisplay shows another display in the video session, nil without one.
 	SelectVideoDisplay func(id string)
 	// videoInput takes inputs while a video session is live.
@@ -85,6 +89,7 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		Video:         core.NewSignal(cx, 0),
 		VideoStats:    core.NewSignal(cx, RemoteVideoStats{}),
 		VideoDisplays: core.NewSignalFunc(cx, RemoteVideoDisplays{}, nil),
+		Transfers:     core.NewSignalFunc(cx, []RemoteTransfer(nil), nil),
 	}
 }
 
