@@ -259,7 +259,11 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 	if err != nil {
 		return "", "", err
 	}
-	wtDir, ownerID, handled, err := d.plugins.WorktreeManagerCreate(ctx, req)
+	// A worktree manager gets the revision git would start from as its base, so its worktrees are as fresh as git's.
+	start := d.git.WorktreeStart(ctx, repoRoot, req.Branch, req.BaseRef)
+	managed := req
+	managed.BaseRef = start
+	wtDir, ownerID, handled, err := d.plugins.WorktreeManagerCreate(ctx, managed)
 	if err != nil {
 		return "", "", err
 	}
@@ -269,7 +273,7 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 		}
 		d.recordWorktreeOwner(wtDir, ownerID)
 	} else {
-		wtDir, err = d.git.CreateWorktree(ctx, repoRoot, req.Branch, req.BaseRef, req.Path)
+		wtDir, err = d.git.AddWorktree(ctx, repoRoot, req.Branch, start, req.Path)
 		if err != nil {
 			return "", "", err
 		}

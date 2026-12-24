@@ -148,24 +148,36 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 	return resp, nil
 }
 
-// comparisonBase resolves the merge base of baseRef (default branch when empty) and HEAD, falling back to baseRef itself. A base with no local branch, as in a clone that only fetched it, compares against origin's; one that resolves nowhere, as a renamed or deleted base branch, compares against HEAD, so the branch comparisons still show the uncommitted changes instead of failing.
+// comparisonBase resolves the commit the branch comparisons start from: the branch point from baseRef (default branch when empty), or baseRef itself, the local branch before origin's, without a common history. A base that resolves nowhere, as a renamed or deleted base branch, compares against HEAD, so the branch comparisons still show the uncommitted changes instead of failing.
 func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) string {
 	if strings.TrimSpace(baseRef) == "" {
 		baseRef = s.DefaultBranch(ctx, cwd)
 	}
-	if !s.resolvesToCommit(ctx, cwd, baseRef) {
-		if remote := "origin/" + baseRef; s.resolvesToCommit(ctx, cwd, remote) {
-			baseRef = remote
-		} else {
-			return s.headOrEmptyTree(ctx, cwd)
+	if point, err := s.branchPoint(ctx, cwd, baseRef); err == nil {
+		return point
+	}
+	for _, ref := range []string{baseRef, "origin/" + baseRef} {
+		if s.resolvesToCommit(ctx, cwd, ref) {
+			return ref
 		}
 	}
-	if out, err := runGit(ctx, cwd, "merge-base", baseRef, "HEAD"); err == nil {
-		if mb := strings.TrimSpace(out); mb != "" {
-			return mb
-		}
+	return s.headOrEmptyTree(ctx, cwd)
+}
+
+// branchPoint returns the commit where HEAD left base: its merge base with the local base or with origin's copy of it, whichever is newer. The local base is often behind origin, and the commits HEAD took from origin in the meantime are not its own.
+func (s *Service) branchPoint(ctx context.Context, cwd, base string) (string, error) {
+	local, err := mergeBase(ctx, cwd, base)
+	remote, remoteErr := mergeBase(ctx, cwd, "refs/remotes/origin/"+base)
+	if remoteErr != nil || (err == nil && !s.IsAncestor(ctx, cwd, local, remote)) {
+		return local, err
 	}
-	return baseRef
+	return remote, nil
+}
+
+// mergeBase returns the merge base of ref and HEAD, or an error when they share no history or ref does not exist.
+func mergeBase(ctx context.Context, cwd, ref string) (string, error) {
+	out, err := runGit(ctx, cwd, "merge-base", ref, "HEAD")
+	return strings.TrimSpace(out), err
 }
 
 // resolvesToCommit reports whether ref names a commit in cwd.

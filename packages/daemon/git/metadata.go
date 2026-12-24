@@ -81,14 +81,15 @@ func (s *Service) BranchDiff(ctx context.Context, cwd, baseRef string) (Metadata
 	if baseRef == "" {
 		baseRef = s.DefaultBranch(ctx, cwd)
 	}
-	rangeArgs := []string{baseRef + "...HEAD"}
+	// Without a common history the base tip itself is compared.
+	if point, err := s.branchPoint(ctx, cwd, baseRef); err == nil {
+		baseRef = point
+	}
+	// Both sides are named so uncommitted working tree changes stay out.
+	rangeArgs := []string{baseRef, "HEAD"}
 	files, err := diffStats(ctx, cwd, rangeArgs...)
 	if err != nil {
-		// No merge base: compare the base tip with HEAD directly. Both refs are named so uncommitted working tree changes stay out, as in the merge-base case.
-		rangeArgs = []string{baseRef, "HEAD"}
-		if files, err = diffStats(ctx, cwd, rangeArgs...); err != nil {
-			return MetadataDiff{}, err
-		}
+		return MetadataDiff{}, err
 	}
 	patch, err := runGit(ctx, cwd, append([]string{"diff"}, rangeArgs...)...)
 	if err != nil {

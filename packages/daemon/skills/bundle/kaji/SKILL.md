@@ -69,7 +69,7 @@ kaji workspace ls
 kaji workspace current --json             # read the status comment before replacing it
 kaji workspace set --comment "Reproduced the auth failure; testing the credential-chain fix" --status in_progress
 kaji workspace create --isolation worktree --new-branch feat/x --parent <workspace-id>
-kaji worktree create --cwd . --branch feat/x --base origin/main
+kaji worktree create --cwd . --branch feat/x --base main
 kaji profile ls
 kaji schedule ls
 kaji workflow ls | apply <file.yaml> | run <id> | runs | cancel <run-id> | approve <run-id> --choice <id>
@@ -81,6 +81,8 @@ Add `--json` to any command for machine-readable output. `kaji run --worktree <b
 ## Isolation
 
 Use a worktree (`kaji worktree create` or `kaji run --worktree`) when the agent will edit files in parallel with you or other agents. Use the current directory only for read-only analysis or when the user asks for it.
+
+Name the base as a branch (`--base main`), not `origin/main`: Kaji then fetches that branch and starts the new one from what origin has, without moving the local branch. It starts from the local branch when that has unpushed commits or origin cannot be reached.
 
 ## Checkpoints
 
