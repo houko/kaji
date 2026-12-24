@@ -57,11 +57,12 @@ func remoteTransferCard(cx *core.Scope, rd *state.RemoteDesktopState, t func() s
 				}},
 			}},
 			ui.Progress{
+				TestID: "remote-transfer-bar",
 				Value: func() float32 {
 					if t().Total <= 0 {
 						return 0
 					}
-					return float32(float64(t().Bytes) / float64(t().Total))
+					return float32(100 * float64(t().Bytes) / float64(t().Total))
 				},
 				LabelFunc: func() string { return t().Name },
 			},
