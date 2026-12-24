@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 REPOSITORY = "https://github.com/yldm-ai/kaji-assets.git"
-REVISION = "7b745faecaff9b9a9e3374bfb145668aecca5c37"
+REVISION = "0ea9bf9903f38cc0e31596b217c9dd202a8f211e"
 MODULE = "github.com/yldm-ai/kaji-assets/runtime"
 
 
