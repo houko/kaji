@@ -17,23 +17,20 @@ func (s *AppState) RunInTerminal(command string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		info, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Rows: 24, Cols: 80})
-		if err != nil {
-			s.postTerminalResult(cl, info, nil, err)
-			return
+		if err == nil {
+			// The shell reads it once it is up.
+			err = cl.SendTerminalInput(ctx, info.ID, command+"\r")
 		}
-		if s.Client() != cl {
-			return
-		}
-		s.attachTerminal(cl, info, nil)
-		// The shell reads it once it is up.
-		err = cl.SendTerminalInput(ctx, info.ID, command+"\r")
 		s.Scope.Post(func() {
-			if err != nil {
+			switch {
+			case s.Client() != cl:
+			case err != nil:
 				s.NotifyError(err.Error())
-				return
-			}
-			if s.Client() == cl && s.SelectedWorkspaceID.GetUntracked() == ws.ID {
-				s.OpenPane(PaneTerminal)
+			default:
+				if s.SelectedWorkspaceID.GetUntracked() == ws.ID {
+					s.OpenPane(PaneTerminal)
+				}
+				s.showNewTerminal(cl, info)
 			}
 		})
 	}()

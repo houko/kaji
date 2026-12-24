@@ -2752,14 +2752,21 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			case s.Client() != cl:
 			case err != nil:
 				s.NotifyError(err.Error())
-			case s.CompactLayout.GetUntracked():
-				s.attachTerminal(cl, info, false)
 			default:
-				// The desk gives it a tab.
-				s.activateTerminal(info)
+				s.showNewTerminal(cl, info)
 			}
 		})
 	}()
+}
+
+// showNewTerminal shows a terminal the daemon has just started.
+func (s *AppState) showNewTerminal(cl *client.Client, info protocol.TerminalInfo) {
+	if s.CompactLayout.GetUntracked() {
+		s.attachTerminal(cl, info, false)
+		return
+	}
+	// The desk gives it a tab.
+	s.activateTerminal(info)
 }
 
 // AttachTerminal connects an NSGo base/terminal.Session to a daemon terminal slot via TerminalConn, for the compact layout's page.

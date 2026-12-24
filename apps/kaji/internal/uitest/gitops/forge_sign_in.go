@@ -50,9 +50,10 @@ func ForgeSignInTerminal(t *testing.T) {
 	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:forge-sign-in-btn", 10*time.Second)
 	app.Press("id:forge-sign-in-btn")
-	app.WaitFor("label:Interactive Terminal", 10*time.Second)
 	cl := fixture.DialTestDaemon(t, d)
-	app.WaitUntil(10*time.Second, func() bool { return terminalShows(t, cl, "gh auth login") })
+	var id string
+	app.WaitUntil(15*time.Second, func() bool { id = terminalShowing(t, cl, "gh auth login"); return id != "" })
+	app.WaitFor("id:terminal-tab-"+id, 10*time.Second)
 }
 
 // startSignedOut opens the demo workspace with a GitHub origin and a gh that has an account only once the file account exists.
@@ -77,7 +78,8 @@ func startSignedOut(t *testing.T) (app *nsgotest.App, d *server.Daemon, account 
 	return app, d, account
 }
 
-func terminalShows(t *testing.T, cl *client.Client, text string) bool {
+// terminalShowing is the terminal whose screen has text, "" while none has.
+func terminalShowing(t *testing.T, cl *client.Client, text string) string {
 	t.Helper()
 	terminals, err := cl.ListTerminals(t.Context(), "")
 	if err != nil {
@@ -85,8 +87,8 @@ func terminalShows(t *testing.T, cl *client.Client, text string) bool {
 	}
 	for _, term := range terminals {
 		if out, err := cl.CaptureTerminal(t.Context(), term.ID); err == nil && strings.Contains(out, text) {
-			return true
+			return term.ID
 		}
 	}
-	return false
+	return ""
 }
