@@ -20,6 +20,7 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `list_agent_queue` `{ agentId }` lists waiting messages with their IDs and positions (0 runs next).
 - `update_queued_message` `{ agentId, messageId, text }`, `remove_queued_message` `{ agentId, messageId }`, `move_queued_message` `{ agentId, messageId, position }`, `merge_queued_messages` `{ agentId, messageIds }` and `send_queued_now` `{ agentId, messageId }` fix a queue you own: your children's whole queue, or the messages you sent elsewhere.
 - `ask_parent` `{ question }` (only for agents created by another agent) asks your parent and ends your turn; `reply` `{ questionId, answer }` answers a child's question and resumes it.
+- `acquire_lock` `{ resource?, cwd?, reason?, noWait? }`, `release_lock` `{ resource?, cwd? }` and `list_locks` let agents take turns on the repository or a named resource. See Locks.
 - `wait_for_agent` `{ agent_id, timeout_ms? }` blocks until the current turn finishes and returns the last message. The default timeout is 30 seconds; pass a larger `timeout_ms` for long reasoning turns and call it again if it times out.
 - `stop_agent` `{ agent_id }` aborts the running turn.
 - `git_status` `{ cwd }` returns branch, dirty state, and diff summary.
@@ -42,6 +43,12 @@ A message sent to a busy agent waits in its queue until the running turn ends. W
 
 A child that cannot settle a question on its own calls `ask_parent` and ends its turn instead of guessing or polling. The parent receives an `agent-question` message with a `questionId` and answers with `reply`; the child wakes with an `agent-reply` message. If the daemon sets `ask_parent_timeout_minutes` and nobody answers in time, the child is told to continue on its own judgment.
 
+## Locks
+
+Agents that work in parallel take turns on what they cannot share. Without a `resource`, `acquire_lock` locks the repository, one lock for all its worktrees: take it before you merge into or push the main branch or publish a release, then fetch and rebase, finish, and call `release_lock`, also when a step fails. With a `resource`, such as `android-emulator` or `port-5173`, it locks that name for every agent of the host; agree on one name per device. Editing and testing in your own worktree needs no lock.
+
+When another agent holds the lock you join its queue: end your turn, and a message wakes you once the lock is yours. You cannot wait for a lock while you hold another, so release that first. A holder that sits idle for 15 minutes while others wait loses the lock and is told so. Locks are advisory: Kaji does not stop a `git push` made without one.
+
 ## Choosing a provider
 
 Call `list_profiles` first and pick the profile whose `description` and system prompt fit the work. Materialize it into `create_agent` by passing its `provider` and `model`, and prepend its system prompt to your briefing when it has one. When no profile fits, use `kaji provider ls` to see which providers are installed and pick one that is available.
@@ -55,6 +62,8 @@ kaji send <agent-id> "Follow-up"
 kaji wait <agent-id>
 kaji logs <agent-id>
 kaji stop <agent-id>
+kaji lock ls                             # who holds and waits for what
+kaji lock acquire --reason "merge" && git push origin main && kaji lock release   # fails while another agent holds the lock
 kaji workspace ls
 kaji workspace current --json             # read the status comment before replacing it
 kaji workspace set --comment "Reproduced the auth failure; testing the credential-chain fix" --status in_progress

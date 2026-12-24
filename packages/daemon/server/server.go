@@ -23,6 +23,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/agent/locks"
 	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
@@ -139,6 +140,7 @@ type Daemon struct {
 	prLatchMu   sync.Mutex
 	openPRLatch map[string]string
 	cr          *changeRequestRuntime
+	locks       *locks.Table
 
 	creationOnce sync.Once
 	creation     *creationService
@@ -376,6 +378,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireUpdateGate()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	sched.SetPRTriggers(d.cr.triggers)
+	d.locks = d.newLockTable()
 	d.prompts = prompts.NewLibrary(st, d.git, am, cfgMgr.Config)
 	d.reviews = review.NewRunner(st, am, d.git, d.prompts, cfgMgr.Config, reviewHost{d: d})
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
@@ -384,6 +387,7 @@ func Start(opts Options) (*Daemon, error) {
 		Reviews:        d.reviews,
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
+		Locks:          d.locks,
 		Browser:        daemonBrowserTools{d: d},
 		Computer:       daemonComputerTools{d: d},
 		Ops:            daemonOps{d: d},
@@ -434,6 +438,7 @@ func Start(opts Options) (*Daemon, error) {
 		},
 	})
 	d.cr.start()
+	d.startLocks()
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	d.startResources()
@@ -586,6 +591,9 @@ func (d *Daemon) Close() {
 	}
 	if d.cr != nil {
 		d.cr.close()
+	}
+	if d.locks != nil {
+		d.locks.Close()
 	}
 	if d.resources != nil {
 		d.resources.Close()
