@@ -248,6 +248,8 @@ github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224072828-295eebc536b0 h
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224072828-295eebc536b0/go.mod h1:1GRfBz0tEweLxrjlgxDdLXTULEql9TQWnRDr7R0HbXY=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 h1:3xG1okppmMEwa9bis8aXF+6De6VIUZwxdO7tpzCvJqw=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924/go.mod h1:EY5WvQQSubuvKayf2dCzUo38emcab79PpwJLntd5bPI=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224094806-a8be1e914575 h1:bAFBS+aiUddXpReONjXSrfOZ6l1wFHdLA0iJL/VVDlA=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224094806-a8be1e914575/go.mod h1:1GRfBz0tEweLxrjlgxDdLXTULEql9TQWnRDr7R0HbXY=
 github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/pierrec/lz4/v4 v4.1.26 h1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=

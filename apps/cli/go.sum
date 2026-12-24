@@ -241,6 +241,8 @@ github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224072828-295eebc536b0 h
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224072828-295eebc536b0/go.mod h1:1GRfBz0tEweLxrjlgxDdLXTULEql9TQWnRDr7R0HbXY=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 h1:3xG1okppmMEwa9bis8aXF+6De6VIUZwxdO7tpzCvJqw=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924/go.mod h1:EY5WvQQSubuvKayf2dCzUo38emcab79PpwJLntd5bPI=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224094806-a8be1e914575 h1:bAFBS+aiUddXpReONjXSrfOZ6l1wFHdLA0iJL/VVDlA=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224094806-a8be1e914575/go.mod h1:1GRfBz0tEweLxrjlgxDdLXTULEql9TQWnRDr7R0HbXY=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0 h1:oAq36IMtJExHyvQaMHk9bd3sBuGFcyCVuvgWPABDNyk=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0/go.mod h1:hlRVyPrt9sulTNmjmbbKG+9sT/5mxoVt80Z9/V1Ldl0=
 github.com/nsgo-dev/nsgo-remote v0.0.0-20261224004045-a37452a7a07e h1:VzpTh72ecYc5GvGzJYGJUHzmveyLRGPvOBIeRhikIUs=
