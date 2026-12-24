@@ -153,9 +153,35 @@ func CrossHostAttention(t *testing.T) {
 	app.WaitForGone("id:home-row-"+storageKey, 5*time.Second)
 	app.WaitFor("id:home-row-"+remoteKey, 3*time.Second)
 	app.WaitFor("id:home-hosts-face >> text:Build Server", 3*time.Second)
+	if got := app.Find("id:nav-home-count").Text; got != "2" {
+		t.Fatalf("Home counts %s waiting workspaces with its list on one host, want both hosts' 2", got)
+	}
 	app.Press("id:home-hosts")
 	app.Press("id:home-hosts-all")
 	app.WaitFor("id:home-row-"+storageKey, 5*time.Second)
+
+	// The host switcher marks the hosts that wait on the user.
+	app.Press("id:btn-host-status")
+	app.WaitFor("id:host-menu-pair", 3*time.Second)
+	app.WaitFor("id:host-waits-"+s.host.ID, 3*time.Second)
+	app.Settle()
+	app.Screenshot("hosts/menu")
+	app.Key("escape")
+	app.WaitForGone("id:host-menu-pair", 3*time.Second)
+
+	// Settings names the host whose daemon it sets up, and offers the others.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:settings-page-general", 5*time.Second)
+	name := app.Find("id:settings-host >> text:/./").Text
+	app.WaitFor("id:settings-page-general >> text:"+name, 3*time.Second)
+	app.Settle()
+	app.Screenshot("hosts/settings")
+	app.Press("id:settings-host")
+	app.WaitFor("id:host-waits-"+s.host.ID, 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:host-waits-"+s.host.ID, 3*time.Second)
+	app.Press("id:btn-settings-back")
+	app.WaitFor("id:home-approve-"+remoteKey, 5*time.Second)
 
 	// 3. Approve on the row resolves the permission on the build server, through the laptop daemon's link.
 	app.Press("id:home-approve-" + remoteKey)

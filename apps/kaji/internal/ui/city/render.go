@@ -52,13 +52,14 @@ func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night
 				return
 			}
 			var err error
-			r, err = scenemodel.NewRenderer(cx, dev, scene.Built, scenemodel.RendererOptions{Retained: true, ShadowResolution: 2048, SampleCount: n})
+			r, err = scenemodel.NewRenderer(cx, dev, scene.Built, scenemodel.RendererOptions{ShadowResolution: 2048, SampleCount: n})
 			if err != nil {
 				fail(err)
 			}
 		}
-		return gpu.View(cx, gpu.ViewProps{TestID: "city-gpu", Style: cover, RetainResources: true, DepthFormat: gpu.FormatDepth24Plus, SampleCount: n,
-			OnReady: ready, OnError: func(err gpu.Error) { fail(err) }, OnDeviceLost: func(gpu.DeviceLostEvent) { r = nil }, OnDeviceRestored: ready,
+		// A lost device calls OnReady again, which builds the renderer anew, so the view keeps no copies of its textures and buffers in memory.
+		return gpu.View(cx, gpu.ViewProps{TestID: "city-gpu", Style: cover, DepthFormat: gpu.FormatDepth24Plus, SampleCount: n,
+			OnReady: ready, OnError: func(err gpu.Error) { fail(err) }, OnDeviceLost: func(gpu.DeviceLostEvent) { r = nil },
 			OnFrame: func(f *gpu.Frame) {
 				width, height := f.Size()
 				if r == nil || width < 1 || height < 1 {

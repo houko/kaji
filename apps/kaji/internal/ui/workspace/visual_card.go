@@ -20,50 +20,99 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// visualTimelineCard renders an HTML visual an agent published with render_visual (t3code html-renders): the page the daemon stored in the workspace, read through file.read so every client can show it, in a sandboxed web view with expand, copy and save actions. A visual whose file is gone, as in an archived worktree, shows a placeholder.
+// visual is an HTML page an agent published with render_visual, which the daemon stored in the workspace. The desktop's card and the phone's share it.
+type visual struct {
+	cx     *core.Scope
+	app    *state.AppState
+	item   protocol.TimelineItem
+	height core.Points
+	// page is "" until it is read, and failed is on when its file is gone, as in an archived worktree.
+	page   *core.Signal[string]
+	failed *core.Signal[bool]
+	// link is what a press in the page asks to open.
+	link *core.Signal[string]
+}
+
+// newVisual reads the page through file.read, so every client can show it.
+func newVisual(cx *core.Scope, app *state.AppState, item protocol.TimelineItem) visual {
+	v := visual{cx: cx, app: app, item: item, height: core.Points(protocol.ClampVisualHeight(item.VisualHeight)), page: core.NewSignal(cx, ""), failed: core.NewSignal(cx, false), link: core.NewSignal(cx, "")}
+	ws, cl := core.Untracked(cx, app.SelectedWorkspace), app.Client()
+	if cl == nil || ws == nil || item.VisualID == "" {
+		v.failed.Set(true)
+		return v
+	}
+	cwd := ws.Cwd
+	// The read is the card's: unmounting it cancels the transfer and drops the result.
+	parent := cx.Context()
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+		defer cancel()
+		res, err := cl.ReadFile(ctx, cwd, protocol.VisualPath(item.VisualID))
+		cx.Post(func() {
+			if err != nil || res.Binary || res.Content == "" {
+				v.failed.Set(true)
+				return
+			}
+			v.page.Set(res.Content)
+		})
+	}()
+	return v
+}
+
+func (v visual) ready() bool    { return v.page.Get() != "" }
+func (v visual) notReady() bool { return !v.ready() }
+
+// shows reports whether the page can be on screen: it is read, and the platform has a web view.
+func (v visual) shows() bool { return v.ready() && v.cx.Env().HasWebView() }
+
+// away says why the page never shows, "" while it loads.
+func (v visual) away() string {
+	switch {
+	case v.failed.Get():
+		return locales.VisualUnavailable(v.cx)
+	case v.ready():
+		return locales.EditorWebPreviewUnavailable(v.cx)
+	}
+	return ""
+}
+
+// openLink asks about a link the page posts. A page's own scripts can post too, so every link waits for the user's confirmation, one at a time.
+func (v visual) openLink(data string) {
+	var msg visualLinkMessage
+	if json.Unmarshal([]byte(data), &msg) != nil || v.link.GetUntracked() != "" {
+		return
+	}
+	if u, err := url.Parse(msg.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "mailto") {
+		v.link.Set(msg.URL)
+	}
+}
+
+func (v visual) followLink() {
+	u := v.link.GetUntracked()
+	v.link.Set("")
+	v.cx.OpenURL(u, nil)
+}
+
+func (v visual) copy() {
+	v.cx.SetClipboard(v.page.GetUntracked())
+	v.app.NotifyInfo(locales.VisualCopied(v.cx))
+}
+
+func (v visual) save() {
+	v.cx.SaveFile(core.SaveOptions{Name: visualFileName(v.item.Title), MIME: "text/html", Data: []byte(v.page.GetUntracked())}, func(_ bool, _ string, err error) {
+		if err != nil {
+			v.app.NotifyError(err.Error())
+		}
+	})
+}
+
+// visualTimelineCard shows a visual (t3code html-renders) in a sandboxed web view with expand, copy and save actions, and a placeholder when its file is gone.
 func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	item := itemFn().Item
-	height := core.Points(protocol.ClampVisualHeight(item.VisualHeight))
-	page := core.NewSignal(cx, "")
-	failed := core.NewSignal(cx, false)
+	v := newVisual(cx, app, item)
 	expanded := core.NewSignal(cx, false)
-	link := core.NewSignal(cx, "")
-
-	ws := app.SelectedWorkspace()
-	if cl := app.Client(); cl != nil && ws != nil && item.VisualID != "" {
-		cwd := ws.Cwd
-		// The read is the card's: unmounting it cancels the transfer and drops the result.
-		parent := cx.Context()
-		go func() {
-			ctx, cancel := context.WithTimeout(parent, 15*time.Second)
-			defer cancel()
-			res, err := cl.ReadFile(ctx, cwd, protocol.VisualPath(item.VisualID))
-			cx.Post(func() {
-				if err != nil || res.Binary || res.Content == "" {
-					failed.Set(true)
-					return
-				}
-				page.Set(res.Content)
-			})
-		}()
-	} else {
-		failed.Set(true)
-	}
-
-	ready := func() bool { return page.Get() != "" }
-	notReady := func() bool { return !ready() }
-	// A page's own scripts can post too, so every link waits for the user's confirmation, one at a time.
-	openLink := func(data string) {
-		var msg visualLinkMessage
-		if json.Unmarshal([]byte(data), &msg) != nil || link.GetUntracked() != "" {
-			return
-		}
-		if u, err := url.Parse(msg.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "mailto") {
-			link.Set(msg.URL)
-		}
-	}
-	title := item.Title
+	height, title := v.height, item.Title
 
 	card := core.View{
 		TestID:    "timeline-visual-" + item.VisualID,
@@ -85,48 +134,39 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 						Icon:      lucide.Copy,
 						Size:      26,
 						LabelFunc: func() string { return locales.VisualCopyHtml(cx) },
-						Disabled:  notReady,
-						OnPress: func() {
-							cx.SetClipboard(page.GetUntracked())
-							app.NotifyInfo(locales.VisualCopied(cx))
-						},
+						Disabled:  v.notReady,
+						OnPress:   v.copy,
 					},
 					motion.IconButton{
 						TestID:    "visual-save-" + item.VisualID,
 						Icon:      lucide.Download,
 						Size:      26,
 						LabelFunc: func() string { return locales.VisualSaveAs(cx) },
-						Disabled:  notReady,
-						OnPress: func() {
-							cx.SaveFile(core.SaveOptions{Name: visualFileName(item.Title), MIME: "text/html", Data: []byte(page.GetUntracked())}, func(_ bool, _ string, err error) {
-								if err != nil {
-									app.NotifyError(err.Error())
-								}
-							})
-						},
+						Disabled:  v.notReady,
+						OnPress:   v.save,
 					},
 					motion.IconButton{
 						TestID:    "visual-expand-" + item.VisualID,
 						Icon:      lucide.Maximize2,
 						Size:      26,
 						LabelFunc: func() string { return locales.VisualExpand(cx) },
-						Disabled:  notReady,
+						Disabled:  v.notReady,
 						OnPress:   func() { expanded.Set(true) },
 					},
 				},
 			},
 			core.Show{
-				When: func() bool { return ready() && cx.Env().HasWebView() },
+				When: v.shows,
 				Then: func(cx *core.Scope) core.Node {
-					return visualWebView(cx, "visual-webview-"+item.VisualID, page.Get, func() core.Style {
+					return visualWebView(cx, "visual-webview-"+item.VisualID, v.page.Get, func() core.Style {
 						return core.Style{Height: core.Pt(height), Width: core.Pct(100)}
-					}, openLink)
+					}, v.openLink)
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Padding: core.All(12)},
 						StyleFunc: func() core.Style {
-							if failed.Get() || ready() {
+							if v.away() != "" {
 								return core.Style{Background: colors.Inset()}
 							}
 							// Hold the visual's height while it loads so the chat does not jump.
@@ -134,7 +174,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 						},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return failed.Get() || ready() },
+								When: func() bool { return v.away() != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										TestID: "visual-unavailable-" + item.VisualID,
@@ -142,14 +182,9 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 										Children: []core.Node{
 											theme.Icon(lucide.ImageOff, 13, colors.Muted),
 											core.Text{
-												ContentFunc: func() string {
-													if failed.Get() {
-														return locales.VisualUnavailable(cx)
-													}
-													return locales.EditorWebPreviewUnavailable(cx)
-												},
-												Style:     core.Style{FontSize: 12},
-												StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+												ContentFunc: v.away,
+												Style:       core.Style{FontSize: 12},
+												StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 											},
 										},
 									}
@@ -178,15 +213,15 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 			},
 			Children: []core.Node{
 				core.Show{
-					When: func() bool { return ready() && cx.Env().HasWebView() },
+					When: v.shows,
 					Then: func(cx *core.Scope) core.Node {
-						return visualWebView(cx, "visual-expanded-webview-"+item.VisualID, page.Get, func() core.Style {
+						return visualWebView(cx, "visual-expanded-webview-"+item.VisualID, v.page.Get, func() core.Style {
 							h := core.Points(640)
 							if win := cx.Env().Window(); win.Height > 0 {
 								h = max(win.Height-220, 200)
 							}
 							return core.Style{Width: core.Pct(100), Height: core.Pt(h), CornerRadius: 6}
-						}, openLink)
+						}, v.openLink)
 					},
 				},
 			},
@@ -201,12 +236,12 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 		},
 		motion.AlertDialog{
 			TestID:          "visual-link-dialog-" + item.VisualID,
-			Open:            func() bool { return link.Get() != "" },
+			Open:            func() bool { return v.link.Get() != "" },
 			TitleFunc:       func() string { return locales.VisualOpenLinkTitle(cx) },
-			DescriptionFunc: link.Get,
+			DescriptionFunc: v.link.Get,
 			OnOpenChange: func(open bool, _ base.Reason) {
 				if !open {
-					link.Set("")
+					v.link.Set("")
 				}
 			},
 			Actions: []ui.AlertAction{
@@ -214,17 +249,13 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 					TextFunc: func() string { return locales.ActionCancel(cx) },
 					Role:     core.AlertCancel,
 					Variant:  ui.ButtonGhost,
-					OnPress:  func() { link.Set("") },
+					OnPress:  func() { v.link.Set("") },
 				},
 				{
 					TextFunc: func() string { return locales.VisualOpenLink(cx) },
 					Variant:  ui.ButtonPrimary,
 					TestID:   "visual-link-open-" + item.VisualID,
-					OnPress: func() {
-						u := link.GetUntracked()
-						link.Set("")
-						cx.OpenURL(u, nil)
-					},
+					OnPress:  v.followLink,
 				},
 			},
 		},
