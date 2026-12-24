@@ -1,0 +1,11 @@
+{
+  "name": "scout",
+  "width": 170,
+  "height": 200,
+  "clips": {
+    "greeting": "hello",
+    "exit": "idle",
+    "drag": "idle",
+    "idle": "idle"
+  }
+}

@@ -20,6 +20,8 @@ var (
 	ErrRequestOutcomeUnknown = errors.New("agent_request_outcome_unknown")
 	// ErrAgentIDConflict reports a caller-chosen agent ID that is already registered.
 	ErrAgentIDConflict = errors.New("agent_id_conflict")
+	// ErrNoProvider means a request names neither a provider nor an agent profile and comes from no agent whose provider it could take.
+	ErrNoProvider = errors.New("no provider given: name a provider or an agent profile")
 )
 
 // messageReceipts serializes deliveries per (agent, client message ID) so concurrent retries cannot both run.

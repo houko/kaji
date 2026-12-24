@@ -5,12 +5,13 @@ package git
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -39,7 +40,7 @@ type DiffOptions struct {
 	IgnoreWhitespace bool
 	// FromRef and ToRef are a DiffModeTurn diff's checkpoints; ToRef empty compares with the working tree.
 	FromRef, ToRef string
-	// Paths narrows the diff to these files; LoadGenerated loads large generated files' contents instead of leaving them Deferred.
+	// Paths narrows the diff to these files; LoadGenerated loads large generated files' contents instead of leaving them Deferred, and with Paths also the files a full diff has no room for.
 	Paths         []string
 	LoadGenerated bool
 }
@@ -66,6 +67,15 @@ type diffBudget struct {
 	exhausted bool
 }
 
+// newDiffBudget is the cap for one diff. Files asked for by path always fit: a path has two entries at most, such as a staged and an unstaged one, and the caps per file keep each of them within totalDiffMaxBytes.
+func newDiffBudget(paths []string, load bool) *diffBudget {
+	n := totalDiffMaxBytes
+	if load && len(paths) > 0 {
+		n *= 2 * len(paths)
+	}
+	return &diffBudget{remaining: n}
+}
+
 func (b *diffBudget) take(n int) bool {
 	if b.exhausted || n > b.remaining {
 		b.exhausted = true
@@ -90,7 +100,7 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 	if !s.IsGitRepo(ctx, cwd) {
 		return resp, nil
 	}
-	budget := &diffBudget{remaining: totalDiffMaxBytes}
+	budget := newDiffBudget(opts.Paths, opts.LoadGenerated)
 	ws := opts.IgnoreWhitespace
 	// narrow applies the requested paths and generated-file loading to one comparison.
 	narrow := func(spec diffSpec) diffSpec {
@@ -205,12 +215,12 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 		}
 		return args
 	}
-	nameArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--name-status", "-z", "-M")
+	nameArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--raw", "--no-abbrev", "-z", "-M")
 	out, err := runGit(ctx, cwd, withPaths(nameArgs)...)
 	if err != nil {
 		return nil, err
 	}
-	files := parseNameStatusZ(out, spec.staged)
+	files := parseRawZ(out, spec.staged)
 	if len(files) == 0 {
 		return nil, nil
 	}
@@ -247,16 +257,30 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			kept = append(kept, f)
 			continue
 		}
-		s.populateDiffContents(ctx, cwd, &f, spec, ignoreWhitespace, budget)
-		gen.markByHeader(&f, budget)
+		content := s.populateDiffContents(ctx, cwd, &f, spec, ignoreWhitespace, budget)
+		gen.markByHeader(&f, content, budget)
 		kept = append(kept, f)
+	}
+	// The blob ids stand in for contents left out. git's own id of a working tree file is not used: it is missing for a file changed since it was staged, and names the content after line ending conversion.
+	for i := range kept {
+		f := &kept[i]
+		if !f.Deferred && !f.TooLarge {
+			f.OldBlob, f.NewBlob = "", ""
+		} else if spec.newRef == diffRefWorktree && f.Status != diffStatusDeleted {
+			f.NewBlob = ""
+			if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
+				f.NewBlob = blobID(raw)
+			}
+		}
 	}
 	return kept, nil
 }
 
-func (s *Service) populateDiffContents(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, spec diffSpec, ignoreWhitespace bool, budget *diffBudget) {
+// populateDiffContents loads f's patch and contents, and returns its whole new content. A file with a side over fileContentMaxBytes is TooLarge and carries its patch alone, and one the budget has no room for is Deferred.
+func (s *Service) populateDiffContents(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, spec diffSpec, ignoreWhitespace bool, budget *diffBudget) string {
 	if budget.exhausted {
-		return
+		f.Deferred = true
+		return ""
 	}
 	patchArgs := append([]string{"--no-optional-locks"}, spec.args...)
 	if ignoreWhitespace {
@@ -270,7 +294,7 @@ func (s *Service) populateDiffContents(ctx context.Context, cwd string, f *proto
 	patch, _ := runGit(ctx, cwd, patchArgs...)
 	if len(patch) > perFileDiffMaxBytes {
 		f.TooLarge = true
-		return
+		return ""
 	}
 	oldPath := f.Path
 	if f.OldPath != "" {
@@ -287,13 +311,21 @@ func (s *Service) populateDiffContents(ctx context.Context, cwd string, f *proto
 			newContent = s.readRefFile(ctx, cwd, spec.newRef, f.Path)
 		}
 	}
-	if !budget.take(len(patch) + len(oldContent) + len(newContent)) {
-		return
+	carriedOld, carriedNew := oldContent, newContent
+	tooLarge := max(len(oldContent), len(newContent)) > fileContentMaxBytes
+	if tooLarge {
+		carriedOld, carriedNew = "", ""
 	}
-	f.Patch, f.OldContent, f.NewContent = patch, oldContent, newContent
+	if !budget.take(len(patch) + len(carriedOld) + len(carriedNew)) {
+		f.Deferred = true
+		return newContent
+	}
+	f.TooLarge = tooLarge
+	f.Patch, f.OldContent, f.NewContent = patch, carriedOld, carriedNew
 	if f.Additions == 0 && f.Deletions == 0 {
 		f.Additions, f.Deletions = countPatchLines(patch)
 	}
+	return newContent
 }
 
 func (s *Service) readRefFile(ctx context.Context, cwd, ref, path string) string {
@@ -305,10 +337,20 @@ func (s *Service) readRefFile(ctx context.Context, cwd, ref, path string) string
 	if err != nil {
 		return ""
 	}
-	if len(content) > fileContentMaxBytes {
-		return truncateUTF8(content, fileContentMaxBytes)
-	}
 	return content
+}
+
+// BlobText reads a blob by the id a CheckoutDiffFile without contents carries. It fails for the content of a working tree file git has not stored.
+func (s *Service) BlobText(ctx context.Context, cwd, id string) (string, error) {
+	return runGit(ctx, cwd, "cat-file", "blob", id)
+}
+
+// blobID is the id git gives content as a blob.
+func blobID(content []byte) string {
+	h := sha1.New()
+	h.Write([]byte("blob " + strconv.Itoa(len(content)) + "\x00"))
+	h.Write(content)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // untrackedFiles lists the files git does not track and .gitignore does not exclude, narrowed to opts.Paths when set, with their contents as additions.
@@ -342,7 +384,7 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptio
 			continue
 		}
 		if len(raw) > perFileDiffMaxBytes {
-			f.TooLarge = true
+			f.TooLarge, f.NewBlob = true, blobID(raw)
 			files = append(files, f)
 			continue
 		}
@@ -354,14 +396,19 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptio
 			}
 		}
 		if gen.defers(&f) {
-			f.Deferred = true
+			f.Deferred, f.NewBlob = true, blobID(raw)
 			files = append(files, f)
 			continue
 		}
 		if budget.take(len(content)) {
 			f.NewContent = content
+		} else {
+			f.Deferred = true
 		}
-		gen.markByHeader(&f, budget)
+		gen.markByHeader(&f, content, budget)
+		if f.Deferred {
+			f.NewBlob = blobID(raw)
+		}
 		files = append(files, f)
 	}
 	return files
@@ -386,8 +433,13 @@ func mergeUntrackedIntoAll(tracked, untracked []protocol.CheckoutDiffFile) []pro
 			if u.Generated && !t.Generated {
 				t.Generated, t.GeneratedReason = true, u.GeneratedReason
 			}
-			if u.Deferred {
-				t.Deferred, t.Patch, t.OldContent = true, "", ""
+			t.Deferred = t.Deferred || u.Deferred
+			// The tracked entry's patch deletes the file, so it does not stand in for contents either side leaves out.
+			if t.Deferred || t.TooLarge {
+				if t.NewBlob = u.NewBlob; t.NewBlob == "" {
+					t.NewBlob = blobID([]byte(u.NewContent))
+				}
+				t.Patch, t.OldContent, t.NewContent = "", "", ""
 			}
 			out[i] = t
 			continue
@@ -399,17 +451,27 @@ func mergeUntrackedIntoAll(tracked, untracked []protocol.CheckoutDiffFile) []pro
 	return out
 }
 
-// parseNameStatusZ parses `git diff --name-status -z`: "<code>\0<path>\0" or, for renames and copies, "<code>\0<old>\0<new>\0".
-func parseNameStatusZ(out string, staged bool) []protocol.CheckoutDiffFile {
+// parseRawZ parses `git diff --raw --no-abbrev -z`: ":<old mode> <new mode> <old blob> <new blob> <code>\0<path>\0" or, for renames and copies, "...<code>\0<old>\0<new>\0". A blob id of zeros, a side without the file or one git has not hashed, is left empty.
+func parseRawZ(out string, staged bool) []protocol.CheckoutDiffFile {
 	parts := strings.Split(out, "\x00")
 	var files []protocol.CheckoutDiffFile
 	for i := 0; i < len(parts); {
-		code := parts[i]
-		if code == "" {
+		if parts[i] == "" {
 			i++
 			continue
 		}
+		fields := strings.Fields(parts[i])
+		if len(fields) != 5 {
+			return files
+		}
 		f := protocol.CheckoutDiffFile{Staged: staged}
+		if strings.Trim(fields[2], "0") != "" {
+			f.OldBlob = fields[2]
+		}
+		if strings.Trim(fields[3], "0") != "" {
+			f.NewBlob = fields[3]
+		}
+		code := fields[4]
 		switch code[0] {
 		case 'R', 'C':
 			if i+2 >= len(parts) {
@@ -489,16 +551,4 @@ func isBinaryContent(b []byte) bool {
 		b = b[:binarySniffBytes]
 	}
 	return bytes.IndexByte(b, 0) >= 0
-}
-
-func truncateUTF8(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[:n]
-	// A cut can split at most one multi-byte rune, so at most three trailing bytes are dropped.
-	for i := 0; i < utf8.UTFMax-1 && len(s) > 0 && !utf8.ValidString(s); i++ {
-		s = s[:len(s)-1]
-	}
-	return s
 }

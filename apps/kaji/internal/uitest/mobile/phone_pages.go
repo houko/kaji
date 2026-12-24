@@ -144,17 +144,12 @@ func MobileSettingsPages(t *testing.T) {
 	app.Screenshot("settings/phone-models")
 	app.Back()
 	app.WaitFor("id:settings-group", 3*time.Second)
-	// A profile's skills are chosen together: a tap marks one and stays.
+	// Agents do not get a profile's skills yet, so the form does not offer them.
 	app.Press("id:settings-nav-profiles")
-	app.WaitFor("id:profile-skills", 5*time.Second)
-	app.ScrollIntoView("id:profile-skills")
-	app.Press("id:profile-skills")
-	app.WaitFor("id:profile-skill-diff-review", 3*time.Second)
-	app.ScrollIntoView("id:profile-skill-diff-review")
-	app.Press("id:profile-skill-diff-review")
-	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:profile-skill-diff-review").Props.Selected })
-	app.Back()
-	app.WaitFor("id:profile-skills >> text:1", 3*time.Second)
+	app.WaitFor("id:profile-mcp-input", 5*time.Second)
+	if app.Exists("id:profile-skills") {
+		t.Fatal("the profile form offers skills that no agent gets")
+	}
 	app.Back()
 	app.WaitFor("id:settings-group", 3*time.Second)
 	app.Back()

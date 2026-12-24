@@ -280,6 +280,7 @@ func (p *PromptsState) run(form PromptForm) {
 	} else {
 		req.NewAgent = true
 		req.WorkspaceID = s.SelectedWorkspaceID.GetUntracked()
+		req.ProfileID = s.SelectedProfileID.GetUntracked()
 		req.Defaults = protocol.PromptRunSettings{
 			Provider:         s.ComposerProvider.GetUntracked(),
 			Model:            s.ComposerModel.GetUntracked(),

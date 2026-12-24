@@ -213,3 +213,29 @@ func CrossHostAttention(t *testing.T) {
 	app.WaitFor("id:home-offline-"+migrateKey, 5*time.Second)
 	app.WaitFor("id:home-option-"+storageKey+"-1", 3*time.Second)
 }
+
+// DesktopPetOpensRemoteAgent: an agent of another host the desktop pet stands for opens itself once the app has switched to that host, not the one that waits longer in its workspace.
+func DesktopPetOpensRemoteAgent(t *testing.T) {
+	s := seedCrossHost(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	second, err := s.remoteCli.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: s.deploy.Workspace.ID, Config: *crossHostDemo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: s.local.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: st}
+	}, nsgotest.Size(1440, 900), nsgotest.Idiom(core.IdiomDesktop), fixture.FocusingViews(), fixture.EnglishStorage(nil))
+	waitPermission(t, app, s.remoteCli, s.deploy.Agent.ID)
+	app.WaitFor("id:home-section-needs >> id:home-row-"+state.RemoteHostKey(s.host.ID, s.deploy.Workspace.ID), 15*time.Second)
+	opened := 0
+	app.Post(func() {
+		st.OpenPetAgent(state.PetAgent{HostID: s.host.ID, WorkspaceID: s.deploy.Workspace.ID, AgentID: second.ID, Kind: state.AttentionWorking}, func() { opened++ })
+	})
+	fixture.WaitState(t, app, 15*time.Second, func() bool { return opened > 0 })
+	if got := fixture.ReadState(app, st.SelectedAgentID.Get); got != second.ID || opened != 1 {
+		t.Fatalf("opened agent %q %d times, want %q once and not %q, which asks", got, opened, second.ID, s.deploy.Agent.ID)
+	}
+}

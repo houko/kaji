@@ -103,6 +103,7 @@ func TestTerminalListCannotUndoNewerEvents(t *testing.T) {
 	s := newPaneTestState(t)
 	s.Terminals = core.NewSignalFunc(s.Scope, []protocol.TerminalInfo(nil), nil)
 	s.ActiveTerminalID = core.NewSignal(s.Scope, "")
+	s.CompactLayout.Set(true)
 	before := s.terminalRevision
 	s.upsertTerminal(protocol.TerminalInfo{ID: "new", WorkspaceID: "ws-1"})
 	s.applyTerminalList(before, nil)
@@ -114,37 +115,8 @@ func TestTerminalListCannotUndoNewerEvents(t *testing.T) {
 		t.Fatal("fresh response did not select its terminal")
 	}
 	s.SelectedWorkspaceID.Set("ws-2")
-	s.activateAttachedTerminal(protocol.TerminalInfo{ID: "late", WorkspaceID: "ws-1"}, nil)
+	s.activateTerminal(protocol.TerminalInfo{ID: "late", WorkspaceID: "ws-1"})
 	if s.ActiveTerminalID.GetUntracked() == "late" {
 		t.Fatal("delayed terminal attachment changed workspaces")
-	}
-}
-
-func TestTerminalSplitFollowsOnlyItsOwnAttachment(t *testing.T) {
-	s := newPaneTestState(t)
-	s.SelectedWorkspaceID.Set("ws-1")
-	s.Terminals = core.NewSignalFunc(s.Scope, []protocol.TerminalInfo(nil), nil)
-	s.ActiveTerminalID = core.NewSignal(s.Scope, "primary")
-	s.SplitTerminalID = core.NewSignal(s.Scope, "")
-	req := &terminalSplit{workspace: "ws-1", primary: "primary"}
-	s.pendingSplit = req
-	target := protocol.TerminalInfo{ID: "second", WorkspaceID: "ws-1"}
-	s.activateAttachedTerminal(target, req)
-	if s.SplitTerminalID.GetUntracked() != "second" || s.ActiveTerminalID.GetUntracked() != "primary" || s.pendingSplit != nil {
-		t.Fatal("a completed split must leave the original shell in place")
-	}
-	s.SplitTerminalID.Set("")
-	s.pendingSplit = req
-	s.ActiveTerminalID.Set("newer")
-	s.activateAttachedTerminal(target, req)
-	if s.SplitTerminalID.GetUntracked() != "" || s.ActiveTerminalID.GetUntracked() != "newer" {
-		t.Fatal("a late split replaced a newer selection")
-	}
-	s.ActiveTerminalID.Set("primary")
-	next := &terminalSplit{workspace: "ws-1", primary: "primary"}
-	s.pendingSplit = next
-	s.activateAttachedTerminal(target, req)
-	if s.pendingSplit != next || s.SplitTerminalID.GetUntracked() != "" {
-		t.Fatal("a cancelled attachment consumed the next split")
 	}
 }

@@ -3,6 +3,8 @@
 package profiles
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -73,9 +75,61 @@ func (m *Manager) ListProfiles() ([]protocol.AgentProfile, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := append([]protocol.AgentProfile(nil), builtinProfiles()...)
-	out = append(out, custom...)
-	return out, nil
+	// An edited built-in profile is saved under the built-in's ID and takes its place, so an ID always names one profile.
+	edited := make(map[string]bool, len(custom))
+	for _, p := range custom {
+		edited[p.ID] = true
+	}
+	var out []protocol.AgentProfile
+	for _, p := range builtinProfiles() {
+		if !edited[p.ID] {
+			out = append(out, p)
+		}
+	}
+	return append(out, custom...), nil
+}
+
+// Find returns the profile ref names: the one with that ID, else the one with that name, ignoring case. The user's own profile wins over a built-in one with the same name.
+func (m *Manager) Find(ref string) (protocol.AgentProfile, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return protocol.AgentProfile{}, errors.New("an agent profile name or ID is required")
+	}
+	list, err := m.ListProfiles()
+	if err != nil {
+		return protocol.AgentProfile{}, err
+	}
+	var custom, builtin []protocol.AgentProfile
+	names := make([]string, 0, len(list))
+	for _, p := range list {
+		if p.ID == ref {
+			return p, nil
+		}
+		names = append(names, p.Name)
+		if !strings.EqualFold(strings.TrimSpace(p.Name), ref) {
+			continue
+		}
+		if p.Builtin {
+			builtin = append(builtin, p)
+		} else {
+			custom = append(custom, p)
+		}
+	}
+	named := custom
+	if len(named) == 0 {
+		named = builtin
+	}
+	switch len(named) {
+	case 0:
+		return protocol.AgentProfile{}, fmt.Errorf("unknown agent profile %q (available: %s)", ref, strings.Join(names, ", "))
+	case 1:
+		return named[0], nil
+	}
+	ids := make([]string, 0, len(named))
+	for _, p := range named {
+		ids = append(ids, p.ID)
+	}
+	return protocol.AgentProfile{}, fmt.Errorf("several agent profiles are named %q; name one by its ID (%s)", ref, strings.Join(ids, ", "))
 }
 
 func (m *Manager) SaveProfile(p protocol.AgentProfile) (protocol.AgentProfile, error) {
