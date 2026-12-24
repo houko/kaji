@@ -290,7 +290,7 @@ func TestCommitDiff(t *testing.T) {
 	r.commitAll("feat: edit")
 	head := r.git("rev-parse", "HEAD")
 
-	resp, err := r.svc.CommitDiff(r.ctx, r.dir, head[:8], "")
+	resp, err := r.svc.CommitDiff(r.ctx, r.dir, head[:8], "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,16 +313,24 @@ func TestCommitDiff(t *testing.T) {
 		t.Fatalf("patch = %q", resp.Patch)
 	}
 
-	one, err := r.svc.CommitDiff(r.ctx, r.dir, head, "new.txt")
+	one, err := r.svc.CommitDiff(r.ctx, r.dir, head, "new.txt", "")
 	if err != nil || len(one.Files) != 1 || one.Files[0].Path != "new.txt" {
 		t.Fatalf("file diff = %+v, %v", one, err)
 	}
-	first, err := r.svc.CommitDiff(r.ctx, r.dir, root, "")
+	first, err := r.svc.CommitDiff(r.ctx, r.dir, root, "", "")
 	if err != nil || len(first.Files) != 1 || first.Files[0].Status != "added" {
 		t.Fatalf("root commit diff = %+v, %v", first, err)
 	}
-	if _, err := r.svc.CommitDiff(r.ctx, r.dir, "deadbeef", ""); err == nil {
+	if _, err := r.svc.CommitDiff(r.ctx, r.dir, "deadbeef", "", ""); err == nil {
 		t.Fatal("expected unknown commit error")
+	}
+
+	r.git("mv", "new.txt", "renamed.txt")
+	r.commitAll("refactor: rename")
+	head = r.git("rev-parse", "HEAD")
+	moved, err := r.svc.CommitDiff(r.ctx, r.dir, head, "renamed.txt", "new.txt")
+	if err != nil || len(moved.Files) != 1 || moved.Files[0].Status != "renamed" || moved.Files[0].OldPath != "new.txt" {
+		t.Fatalf("renamed file diff = %+v, %v", moved, err)
 	}
 }
 
@@ -546,12 +554,12 @@ func TestDiffLeavesNoFileUnexplained(t *testing.T) {
 	head := r.git("rev-parse", "HEAD")
 	diff("branch", 7, DiffOptions{Mode: protocol.DiffModeBranchBase, BaseRef: "main"})
 	diff("turn", 7, DiffOptions{Mode: protocol.DiffModeTurn, FromRef: base, ToRef: head})
-	commit, err := r.svc.CommitDiff(r.ctx, r.dir, head, "")
+	commit, err := r.svc.CommitDiff(r.ctx, r.dir, head, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	check("commit", commit.Files, func(path string) []protocol.CheckoutDiffFile {
-		one, err := r.svc.CommitDiff(r.ctx, r.dir, head, path)
+		one, err := r.svc.CommitDiff(r.ctx, r.dir, head, path, "")
 		if err != nil {
 			t.Fatal(err)
 		}

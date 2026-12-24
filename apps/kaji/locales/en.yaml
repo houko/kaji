@@ -3329,6 +3329,10 @@ diffCopyPath:
   message: Copy path
 diffOpenInEditor:
   message: Open in editor
+diffViewVersion:
+  message: View this version
+diffVersionReadOnly:
+  message: Read only, as it was after this change
 diffViewed:
   message: Viewed
 diffFileChanged:

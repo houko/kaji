@@ -119,6 +119,7 @@ func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAc
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
 func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNumbers(t) }
 func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory(t) }
+func TestKajiCommitFiles(t *testing.T)                    { gitops.CommitFiles(t) }
 
 func TestAgentComputerUseSettingsSwitch(t *testing.T) { hosts.AgentComputerUseSettingsSwitch(t) }
 func TestAgentComputerUseShowsInTheDot(t *testing.T)  { hosts.AgentComputerUseShowsInTheDot(t) }

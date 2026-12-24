@@ -97,7 +97,7 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 				return true
 			}
 		}
-		resp, err := d.git.CommitDiff(ctx, req.Cwd, req.Sha, req.Path)
+		resp, err := d.git.CommitDiff(ctx, req.Cwd, req.Sha, req.Path, req.OldPath)
 		d.sendSessionReply(client, respType, sm.RequestID, resp, err)
 		return true
 

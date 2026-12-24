@@ -3289,6 +3289,10 @@ diffCopyPath:
   message: パスをコピー
 diffOpenInEditor:
   message: エディタで開く
+diffViewVersion:
+  message: この版を表示
+diffVersionReadOnly:
+  message: 読み取り専用。この変更の直後の内容
 diffViewed:
   message: 閲覧済み
 diffFileChanged:
