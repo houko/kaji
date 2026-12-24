@@ -12,7 +12,20 @@ const (
 	MsgAgentReadResp     = "agent.read.response"
 	MsgAgentActivityReq  = "agent.activity.request"
 	MsgAgentActivityResp = "agent.activity.response"
+	MsgAgentBriefReq     = "agent.brief.request"
+	MsgAgentBriefResp    = "agent.brief.response"
 )
+
+// AgentBriefRequest asks what an agent was told at its start (ServerFeatures.AgentBrief).
+type AgentBriefRequest struct {
+	AgentID string `json:"agentId"`
+}
+
+// AgentBrief is what Kaji added to an agent's start besides its task rules, which are in its snapshot: the instructions of its creator and its profile, with the workspace's secrets masked, and the names of its MCP servers. What the provider loads itself, such as CLAUDE.md, is not known to the daemon.
+type AgentBrief struct {
+	Instructions string   `json:"instructions,omitempty"`
+	McpServers   []string `json:"mcpServers,omitempty"`
+}
 
 // AgentReadDefaultMaxChars is how much timeline text one read_agent round shows the model when the caller sets no limit.
 const AgentReadDefaultMaxChars = 60000

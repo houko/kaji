@@ -295,3 +295,137 @@ func writeScript(t *testing.T, body string) string {
 	}
 	return path
 }
+
+func TestFetchUpstream(t *testing.T) {
+	r := newRemoteRepo(t)
+	r.gitIn(r.other, "checkout", "-q", "main")
+	latest := r.pushFromOther("main", "merged.txt")
+	r.pushFromOther("unrelated", "unrelated.txt")
+	if st := r.svc.Status(r.ctx, r.dir, "main"); st.Behind != 0 {
+		t.Fatalf("behind before the fetch = %d, want what the last fetch saw", st.Behind)
+	}
+
+	fetch := func(dir string, want bool) {
+		t.Helper()
+		if moved, err := r.svc.FetchUpstream(r.ctx, dir); err != nil || moved != want {
+			t.Fatalf("FetchUpstream = %v, %v; want %v", moved, err, want)
+		}
+	}
+	fetch(r.dir, true)
+	if got := r.git("rev-parse", "origin/main"); got != latest {
+		t.Fatalf("origin/main = %s, want %s", got, latest)
+	}
+	if st := r.svc.Status(r.ctx, r.dir, "main"); st.Behind != 1 {
+		t.Fatalf("behind after the fetch = %d, want 1", st.Behind)
+	}
+	if out := r.git("branch", "-r"); strings.Contains(out, "unrelated") {
+		t.Fatalf("another branch was fetched: %s", out)
+	}
+
+	// The next minutes trust that fetch; after them the remote is asked again.
+	r.gitIn(r.other, "checkout", "-q", "main")
+	latest = r.pushFromOther("main", "later.txt")
+	fetch(r.dir, false)
+	if got := r.git("rev-parse", "origin/main"); got == latest {
+		t.Fatal("fetched again right away")
+	}
+	for key, at := range r.svc.fetchedAt {
+		r.svc.fetchedAt[key] = at.Add(-upstreamFetchInterval)
+	}
+	fetch(r.dir, true)
+
+	// Nothing to fetch: a branch without an upstream, one that tracks a local branch, and a detached checkout.
+	r.git("checkout", "-q", "-b", "feat/new")
+	fetch(r.dir, false)
+	r.git("branch", "-q", "--set-upstream-to=main")
+	fetch(r.dir, false)
+	r.git("checkout", "-q", "--detach")
+	fetch(r.dir, false)
+}
+
+func TestFetchUpstreamReportsAFailure(t *testing.T) {
+	r := newRemoteRepo(t)
+	r.git("remote", "set-url", "origin", filepath.Join(r.root, "gone.git"))
+	for range 2 {
+		if moved, err := r.svc.FetchUpstream(r.ctx, r.dir); err == nil || moved {
+			t.Fatalf("FetchUpstream from a missing remote = %v, %v", moved, err)
+		}
+	}
+}
+
+func TestCommitsNameTheirRefs(t *testing.T) {
+	r := newRemoteRepo(t)
+	r.git("branch", "feat/a,b")
+	r.git("tag", "v1.0")
+	refs := func() ([]string, []protocol.GitRef) {
+		t.Helper()
+		commits, err := r.svc.Commits(r.ctx, protocol.CheckoutCommitsRequest{Cwd: r.dir, Limit: 1})
+		if err != nil || len(commits) != 1 {
+			t.Fatalf("commits = %v, %v", commits, err)
+		}
+		return commits[0].Refs, commits[0].RefList
+	}
+	short, list := refs()
+	for _, want := range []string{"HEAD -> main", "tag: v1.0", "origin/main", "feat/a,b"} {
+		if !slices.Contains(short, want) {
+			t.Errorf("short refs %q lack %q", short, want)
+		}
+	}
+	for _, want := range []protocol.GitRef{
+		{Name: "main", Kind: protocol.GitRefBranch, Current: true},
+		{Name: "v1.0", Kind: protocol.GitRefTag},
+		{Name: "origin/main", Kind: protocol.GitRefRemote},
+		{Name: "feat/a,b", Kind: protocol.GitRefBranch},
+	} {
+		if !slices.Contains(list, want) {
+			t.Errorf("refs %+v lack %+v", list, want)
+		}
+	}
+	r.git("checkout", "-q", "--detach")
+	if _, list := refs(); !slices.Contains(list, protocol.GitRef{Name: "HEAD", Kind: protocol.GitRefHead, Current: true}) {
+		t.Errorf("refs of a detached checkout = %+v", list)
+	}
+	if short, list := parseDecoration(""); short != nil || list != nil {
+		t.Errorf("a commit without refs = %q, %+v", short, list)
+	}
+}
+
+func TestCommitsByPage(t *testing.T) {
+	r := newRemoteRepo(t)
+	for _, name := range []string{"one", "two", "three"} {
+		r.git("commit", "-q", "--allow-empty", "-m", name)
+	}
+	r.git("checkout", "-q", "-b", "side", "HEAD~2")
+	r.git("commit", "-q", "--allow-empty", "-m", "aside")
+	r.write("dirty.txt", "x\n")
+	r.git("add", "-A")
+	r.git("stash", "-q")
+	r.git("checkout", "-q", "main")
+	subjects := func(req protocol.CheckoutCommitsRequest) []string {
+		t.Helper()
+		req.Cwd = r.dir
+		commits, err := r.svc.Commits(r.ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, c := range commits {
+			out = append(out, c.Subject)
+		}
+		return out
+	}
+	all := subjects(protocol.CheckoutCommitsRequest{Limit: 50})
+	if len(all) != 4 || all[0] != "three" || slices.Contains(all, "aside") {
+		t.Fatalf("history of main = %q", all)
+	}
+	if got := subjects(protocol.CheckoutCommitsRequest{Limit: 2, Skip: 1}); !slices.Equal(got, all[1:3]) {
+		t.Fatalf("second page = %q, want %q", got, all[1:3])
+	}
+	if got := subjects(protocol.CheckoutCommitsRequest{Limit: 2, Skip: 9}); len(got) != 0 {
+		t.Fatalf("page past the end = %q", got)
+	}
+	branches := subjects(protocol.CheckoutCommitsRequest{Limit: 50, AllBranches: true})
+	if len(branches) != 5 || !slices.Contains(branches, "aside") {
+		t.Fatalf("history of all branches = %q, want main's and aside without the stash", branches)
+	}
+}

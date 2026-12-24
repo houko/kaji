@@ -368,6 +368,22 @@ func (s *Store) DeleteProject(id string) error {
 func (s *Store) SaveWorkspace(w protocol.Workspace) (protocol.Workspace, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveWorkspace(w)
+}
+
+// UpdateWorkspace conditionally updates the latest saved workspace and reports whether it did, so two changes made at the same time both last. The callback runs under the store lock and must not call the store.
+func (s *Store) UpdateWorkspace(id string, change func(*protocol.Workspace) bool) (protocol.Workspace, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok, err := s.GetWorkspace(id)
+	if err != nil || !ok || !change(&w) {
+		return w, false, err
+	}
+	saved, err := s.saveWorkspace(w)
+	return saved, err == nil, err
+}
+
+func (s *Store) saveWorkspace(w protocol.Workspace) (protocol.Workspace, error) {
 	now := time.Now().UTC()
 	if w.CreatedAt.IsZero() {
 		w.CreatedAt = now
