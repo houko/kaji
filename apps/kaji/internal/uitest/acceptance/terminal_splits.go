@@ -104,10 +104,13 @@ func TerminalSplits(t *testing.T) {
 	left := waitPanes(1)[0]
 
 	// Right, then down: three panes, the new one always the active terminal.
+	// The panes glide into place on the app's clock, which only Advance moves in a real window.
 	app.Press("id:btn-terminal-split-right")
+	app.Advance(time.Second)
 	app.WaitFor("id:split-divider-", 8*time.Second)
 	middle := waitPanes(2)[1]
 	app.Press("id:btn-terminal-split-down")
+	app.Advance(time.Second)
 	app.WaitFor("id:split-divider-1", 8*time.Second)
 	panes := waitPanes(3)
 	bottom := panes[2]
@@ -141,6 +144,7 @@ func TerminalSplits(t *testing.T) {
 	onUI(func() { st.ActiveTerminalID.Set(middle) })
 	app.Settle()
 	app.Press("id:btn-kill-terminal")
+	app.Advance(time.Second)
 	app.WaitForGone("id:split-divider-1", 5*time.Second)
 	if got := waitPanes(2); got[0] != left || got[1] != bottom {
 		t.Fatalf("closing the middle pane left %v, want %v", got, []string{left, bottom})
@@ -223,8 +227,10 @@ func TerminalSplits(t *testing.T) {
 
 	// Closing the last panes leaves the pane empty, with a button to start again.
 	app.Press("id:btn-kill-terminal")
+	app.Advance(time.Second)
 	waitPanes(1)
 	app.Press("id:btn-kill-terminal")
+	app.Advance(time.Second)
 	app.WaitFor("id:btn-start-terminal", 5*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return len(terms(first)) == 0 })
 	app.Press("id:btn-start-terminal")

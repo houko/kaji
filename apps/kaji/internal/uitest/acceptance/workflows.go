@@ -378,6 +378,7 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	fixture.ShowToolPane(app, "terminal")
 	app.WaitFor("id:btn-terminal-split-right", 5*time.Second)
 	app.Press("id:btn-terminal-split-right")
+	app.Advance(time.Second)
 	app.WaitFor("id:split-divider-", 8*time.Second)
 	time.Sleep(800 * time.Millisecond)
 	app.Settle()
