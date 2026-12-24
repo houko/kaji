@@ -152,15 +152,20 @@ func rankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now t
 	var waiting protocol.AgentSnapshot
 	r.Kind, r.Top, waiting, r.Others = agentsAttention(agents, ws.ID)
 	if r.Kind.NeedsUser() {
-		r.Since = waiting.UpdatedAt
-		if waiting.AttentionRequired && waiting.AttentionTimestamp != nil {
-			r.Since = *waiting.AttentionTimestamp
-		}
+		r.Since = waitingSince(waiting)
 	}
 	if ws.IsSnoozed(now) {
 		r.Kind = AttentionSnoozed
 	}
 	return r
+}
+
+// waitingSince is since when an agent that needs the user does.
+func waitingSince(a protocol.AgentSnapshot) time.Time {
+	if a.AttentionRequired && a.AttentionTimestamp != nil {
+		return *a.AttentionTimestamp
+	}
+	return a.UpdatedAt
 }
 
 // liveAgents are the agents of workspace wsID that are not archived, by ID.

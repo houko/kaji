@@ -33,6 +33,7 @@ func TestPetStatus(t *testing.T) {
 		spaces []protocol.Workspace
 		agents []protocol.AgentSnapshot
 		remote []RemoteHost
+		lost   bool
 		mood   PetMood
 		target string
 		host   string
@@ -48,13 +49,19 @@ func TestPetStatus(t *testing.T) {
 		{name: "an old error in the workspace that works on does not either", spaces: []protocol.Workspace{{ID: "a"}}, agents: []protocol.AgentSnapshot{unread("bad", "a", protocol.AttentionError, time.Hour), running("run", "a")}, mood: PetWorking, target: "a/run"},
 		{name: "a fresh finish shows over an old error", spaces: []protocol.Workspace{{ID: "a"}, {ID: "b"}, {ID: "c"}}, agents: []protocol.AgentSnapshot{unread("bad", "a", protocol.AttentionError, time.Hour), unread("done", "b", protocol.AttentionFinished, time.Second), running("run", "c")}, mood: PetDone, target: "b/done", until: true},
 		{name: "an old error stays while nothing runs", spaces: []protocol.Workspace{{ID: "a"}}, agents: []protocol.AgentSnapshot{unread("bad", "a", protocol.AttentionError, time.Hour)}, mood: PetFailed, target: "a/bad"},
+		{name: "a fresh finish shows over an old error while nothing runs too", spaces: []protocol.Workspace{{ID: "a"}, {ID: "b"}}, agents: []protocol.AgentSnapshot{unread("bad", "a", protocol.AttentionError, time.Hour), unread("done", "b", protocol.AttentionFinished, time.Second)}, mood: PetDone, target: "b/done", until: true},
+		{name: "an old error in its own workspace does not hide a fresh finish", spaces: []protocol.Workspace{{ID: "a"}}, agents: []protocol.AgentSnapshot{unread("bad", "a", protocol.AttentionError, time.Hour), unread("done", "a", protocol.AttentionFinished, time.Second)}, mood: PetDone, target: "a/done", until: true},
+		{name: "a fresh finish alone stays", spaces: []protocol.Workspace{{ID: "a"}}, agents: []protocol.AgentSnapshot{unread("done", "a", protocol.AttentionFinished, time.Second)}, mood: PetDone, target: "a/done"},
+		{name: "a fresh error outranks a fresh finish", spaces: []protocol.Workspace{{ID: "a"}, {ID: "b"}}, agents: []protocol.AgentSnapshot{unread("done", "a", protocol.AttentionFinished, time.Minute), unread("bad", "b", protocol.AttentionError, time.Second)}, mood: PetFailed, target: "b/bad"},
 		{name: "a usage limit failed the turn", spaces: []protocol.Workspace{{ID: "a"}}, agents: []protocol.AgentSnapshot{limited}, mood: PetFailed, target: "a/limited"},
 		{name: "snoozed and archived ask nothing", spaces: []protocol.Workspace{{ID: "a"}, {ID: "b", SnoozedUntil: &later}}, agents: []protocol.AgentSnapshot{archived, asking("ask", "b")}, mood: PetIdle, target: "a/"},
 		{name: "a remote host's agent", spaces: []protocol.Workspace{{ID: "a"}}, agents: []protocol.AgentSnapshot{running("run", "a")}, remote: []RemoteHost{{ID: "studio", Workspaces: []protocol.Workspace{{ID: "a"}}, Agents: []protocol.AgentSnapshot{asking("ask", "a")}}}, mood: PetWaiting, target: "a/ask", host: "studio"},
+		{name: "an offline host's last lists say nothing", spaces: []protocol.Workspace{{ID: "a", UpdatedAt: *ago(time.Hour)}}, remote: []RemoteHost{{ID: "studio", Status: RemoteOffline, Workspaces: []protocol.Workspace{{ID: "b", UpdatedAt: now}}, Agents: []protocol.AgentSnapshot{asking("ask", "b"), running("run", "b")}}}, mood: PetIdle, target: "a/"},
+		{name: "nor do a lost active host's, or those that came through it", lost: true, spaces: []protocol.Workspace{{ID: "a"}}, agents: []protocol.AgentSnapshot{running("run", "a")}, remote: []RemoteHost{{ID: "build", Hub: true, Workspaces: []protocol.Workspace{{ID: "b"}}, Agents: []protocol.AgentSnapshot{asking("ask", "b")}}}, mood: PetIdle, target: "a/"},
+		{name: "a host with a session of its own goes on without the active one", lost: true, spaces: []protocol.Workspace{{ID: "a"}}, agents: []protocol.AgentSnapshot{asking("ask", "a")}, remote: []RemoteHost{{ID: "studio", Workspaces: []protocol.Workspace{{ID: "b"}}, Agents: []protocol.AgentSnapshot{running("run", "b")}}}, mood: PetWorking, target: "b/run", host: "studio"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			busy := petAgents(c.spaces, c.agents, c.remote, now)
-			got := petStatus(RankAllWorkspaces(true, c.spaces, c.agents, c.remote, now), busy, now)
+			got := petStatus(reachableHosts(RemoteHost{Workspaces: c.spaces, Agents: c.agents}, c.remote, c.lost), now)
 			target := ""
 			if got.Target.WorkspaceID != "" {
 				target = got.Target.WorkspaceID + "/" + got.Target.AgentID
@@ -65,7 +72,7 @@ func TestPetStatus(t *testing.T) {
 		})
 	}
 
-	busy := petAgents([]protocol.Workspace{{ID: "a", Title: "Space"}, {ID: "b"}}, []protocol.AgentSnapshot{running("run", "a"), child, running("boss", "a"), asking("ask", "b"), unread("done", "b", protocol.AttentionFinished, time.Second)}, nil, now)
+	busy := petAgents([]RemoteHost{{Workspaces: []protocol.Workspace{{ID: "a", Title: "Space"}, {ID: "b"}}, Agents: []protocol.AgentSnapshot{running("run", "a"), child, running("boss", "a"), asking("ask", "b"), unread("done", "b", protocol.AttentionFinished, time.Second)}}}, now)
 	var ids []string
 	for _, a := range busy {
 		ids = append(ids, a.AgentID)

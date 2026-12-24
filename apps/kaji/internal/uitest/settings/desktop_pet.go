@@ -151,6 +151,17 @@ func DesktopPet(t *testing.T) {
 		t.Errorf("a click opened agent %q, want the one that asks", got)
 	}
 
+	// Behind the map the chat it opened is still the app's page, and a click brings it back.
+	walkAway := func() {
+		t.Helper()
+		a.Press("id:campus-explore")
+		a.WaitForGone("id:campus-explore", 3*time.Second)
+	}
+	walkAway()
+	p.Press("id:desktop-pet")
+	a.WaitFor("id:campus-explore", 3*time.Second)
+	walkAway()
+
 	// The menu has both, the one that asks first.
 	p.RightClick("id:desktop-pet")
 	var labels []string
@@ -167,6 +178,7 @@ func DesktopPet(t *testing.T) {
 	if got := a.st.SelectedAgentID.GetUntracked(); got != "fix" {
 		t.Errorf("the menu opened agent %q", got)
 	}
+	a.WaitFor("id:campus-explore", 3*time.Second)
 
 	// A finish shows for two minutes over the agent that still works, unless something new comes first.
 	done := petUnread(a.agent("write", "docs", "Write the handbook", protocol.AgentStatusIdle), protocol.AttentionFinished)
@@ -175,6 +187,15 @@ func DesktopPet(t *testing.T) {
 	a.Advance(2 * time.Minute)
 	a.Advance(time.Second)
 	a.wants("mira-working", "Mira, Working, Fix the checkout", false)
+
+	// A wall clock set back in the meantime has the pet look again rather than stay on the finish.
+	a.agents(fix, petUnread(a.agent("write", "docs", "Write the handbook", protocol.AgentStatusIdle), protocol.AttentionFinished))
+	a.Clock.SetWallTime(a.Clock.WallTime().Add(-30 * time.Second))
+	a.Advance(2 * time.Minute)
+	a.wants("mira-done", "Mira, Ready for review, Write the handbook", true)
+	a.Advance(31 * time.Second)
+	a.wants("mira-working", "Mira, Working, Fix the checkout", false)
+
 	a.agents(petUnread(a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusIdle), protocol.AttentionError))
 	a.wants("mira-failed", "Mira, Failed, Fix the checkout", true)
 
@@ -208,6 +229,10 @@ func DesktopPet(t *testing.T) {
 	a.pet().RightClick("id:desktop-pet")
 	a.ChoosePopup("Desktop pet settings…")
 	a.WaitFor("id:settings-desktop-pet", 3*time.Second)
+	walkAway()
+	a.pet().RightClick("id:desktop-pet")
+	a.ChoosePopup("Desktop pet settings…")
+	a.WaitFor("id:campus-explore", 3*time.Second)
 	a.Press("id:settings-desktop-pet")
 	a.Settle()
 	if a.pet() != nil || a.st.PetPref.GetUntracked() {

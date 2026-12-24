@@ -49,8 +49,8 @@ func Available(cx *core.Scope) bool {
 	return Supported && desktop.IsAvailable(cx) && caps.Transparent && caps.Place && caps.Level
 }
 
-// Run shows the pet while the setting is on, from cx, the scope of the app's main window, with which the pet closes. Its window is a panel that never takes the keyboard and does not keep the app from quitting; while the pet is off there is no window and nothing of it runs.
-func Run(cx *core.Scope, app *state.AppState) {
+// Run shows the pet while the setting is on, from cx, the scope of the app's main window, with which the pet closes. Its window is a panel that never takes the keyboard and does not keep the app from quitting; while the pet is off there is no window and nothing of it runs. reveal brings the page the app is on into view, which a click needs when that page was open already behind the map.
+func Run(cx *core.Scope, app *state.AppState, reveal func()) {
 	var window *desktop.Window
 	on := core.NewMemo(cx, func() bool { return app.PetPref.Get() && !app.PetHidden.Get() && Available(cx) })
 	cx.Effect(func() {
@@ -60,13 +60,13 @@ func Run(cx *core.Scope, app *state.AppState) {
 			return
 		}
 		cx.Untrack(func() {
-			window = open(cx, app)
+			window = open(cx, app, reveal)
 			window.Show()
 		})
 	})
 }
 
-func open(cx *core.Scope, app *state.AppState) *desktop.Window {
+func open(cx *core.Scope, app *state.AppState, reveal func()) *desktop.Window {
 	options := desktop.PanelOptions{Width: width, Height: height, Transparent: true, NoActivate: true, PointerEvents: desktop.WindowPointerPainted}
 	if at, ok := place(app.PetPlace.Get(), cx.Env().Displays()); ok {
 		options.Frame = desktop.WindowFrame{X: at.X, Y: at.Y, Move: true}
@@ -77,11 +77,11 @@ func open(cx *core.Scope, app *state.AppState) *desktop.Window {
 		if desktop.CanSetWindowWorkspaces(cx) {
 			desktop.SetWindowWorkspaces(cx, desktop.WindowWorkspacesAll)
 		}
-		return body(cx, app, main)
+		return body(cx, app, main, reveal)
 	})
 }
 
-func body(cx *core.Scope, app *state.AppState, main *desktop.Window) core.Node {
+func body(cx *core.Scope, app *state.AppState, main *desktop.Window, reveal func()) core.Node {
 	status := watch(cx, app)
 	out := core.NewMemo(cx, func() bool { return cx.Env().Lifecycle() == core.LifecycleBackground })
 	dragging := new(bool)
@@ -90,7 +90,7 @@ func body(cx *core.Scope, app *state.AppState, main *desktop.Window) core.Node {
 	who := core.NewMemo(cx, func() string { return Character(app.PetCharacter.Get()) })
 	goTo := func(a state.PetAgent) {
 		main.Focus()
-		app.OpenPetAgent(a)
+		app.OpenPetAgent(a, reveal)
 	}
 	menu := func(at core.Point) {
 		var items []desktop.MenuItem
@@ -111,6 +111,7 @@ func body(cx *core.Scope, app *state.AppState, main *desktop.Window) core.Node {
 			desktop.MenuItem{Label: locales.PetSettings(cx), OnSelect: func() {
 				main.Focus()
 				app.OpenSetting("appearance.desktop-pet")
+				reveal()
 			}},
 		), at, nil)
 	}
@@ -153,6 +154,8 @@ func watch(cx *core.Scope, app *state.AppState) *core.Memo[state.PetStatus] {
 		return app.PetStatus(cx.WallTime())
 	})
 	cx.Effect(func() {
+		// The timer runs on a clock of its own. When the wall clock was set back meanwhile it comes too early and the status stays the same, so due arms the next one.
+		due.Get()
 		if until := status.Get().Until; !until.IsZero() {
 			cx.AfterFunc(max(until.Sub(cx.WallTime()), time.Millisecond), func() { due.Set(due.GetUntracked() + 1) })
 		}

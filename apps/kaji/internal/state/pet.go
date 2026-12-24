@@ -45,25 +45,48 @@ type PetStatus struct {
 
 // PetStatus reads the pet's status at now from the ranking the sidebar, the inbox and the Dock badge share (tracked).
 func (s *AppState) PetStatus(now time.Time) PetStatus {
-	return petStatus(RankAllWorkspaces(true, s.Workspaces.Get(), s.Agents.Get(), s.RemoteHosts(), now), s.PetAgents(now), now)
+	return petStatus(s.petHosts(), now)
 }
 
-func petStatus(ranked []RankedWorkspace, busy []PetAgent, now time.Time) PetStatus {
+// petHosts are the hosts the pet speaks for, the active one first and with no ID (tracked).
+func (s *AppState) petHosts() []RemoteHost {
+	return reachableHosts(RemoteHost{Workspaces: s.Workspaces.Get(), Agents: s.Agents.Get()}, s.RemoteHosts(), !s.LostAt.Get().IsZero())
+}
+
+// reachableHosts leaves out what nobody can vouch for: a host the app lost keeps its last lists, whose agents may have finished long ago. Of a lost active host the workspaces stay, as a click still opens the last one, and the hosts reached through it go too.
+func reachableHosts(active RemoteHost, remote []RemoteHost, lost bool) []RemoteHost {
+	if lost {
+		active.Agents = nil
+	}
+	out := []RemoteHost{active}
+	for _, h := range remote {
+		if h.Status != RemoteOffline && (!lost || !h.Hub) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func petStatus(hosts []RemoteHost, now time.Time) PetStatus {
+	ranked := RankAllWorkspaces(false, nil, nil, hosts, now)
+	unread := len(ranked) > 0 && ranked[0].Kind.NeedsUser()
+	if unread && petMood(ranked[0].Kind) == PetWaiting {
+		return PetStatus{Mood: PetWaiting, Target: petAgentOf(ranked[0])}
+	}
+	busy := petAgents(hosts, now)
 	working := slices.IndexFunc(busy, func(a PetAgent) bool { return a.Kind == AttentionWorking })
-	for _, r := range ranked {
-		if !r.Kind.NeedsUser() {
-			break
+	if a, since, ok := freshUnread(hosts, now); ok {
+		status := PetStatus{Mood: petMood(a.Kind), Target: a, Until: since.Add(petFresh)}
+		if working < 0 && a == petAgentOf(ranked[0]) {
+			status.Until = time.Time{}
 		}
-		mood := petMood(r.Kind)
-		if mood == PetWaiting || working < 0 {
-			return PetStatus{Mood: mood, Target: petAgentOf(r)}
-		}
-		if until := r.Since.Add(petFresh); now.Before(until) {
-			return PetStatus{Mood: mood, Target: petAgentOf(r), Until: until}
-		}
+		return status
 	}
 	if working >= 0 {
 		return PetStatus{Mood: PetWorking, Target: busy[working]}
+	}
+	if unread {
+		return PetStatus{Mood: petMood(ranked[0].Kind), Target: petAgentOf(ranked[0])}
 	}
 	for _, r := range ranked {
 		if r.Kind == AttentionIdle && !r.Workspace.Archived {
@@ -71,6 +94,32 @@ func petStatus(ranked []RankedWorkspace, busy []PetAgent, now time.Time) PetStat
 		}
 	}
 	return PetStatus{}
+}
+
+// freshUnread is the error or finish of the last petFresh to show, and since when it is unread: errors first, and the longest unread of a kind. It looks at the agents, as the ranking has one kind for a workspace and an old error there would hide what another of its agents just finished.
+func freshUnread(hosts []RemoteHost, now time.Time) (fresh PetAgent, since time.Time, ok bool) {
+	for _, h := range hosts {
+		for _, w := range h.Workspaces {
+			if w.Archived || w.IsSnoozed(now) {
+				continue
+			}
+			live := liveAgents(h.Agents, w.ID)
+			for _, a := range h.Agents {
+				if _, here := live[a.ID]; !here {
+					continue
+				}
+				k, at := AgentAttention(a), waitingSince(a)
+				if mood := petMood(k); mood != PetFailed && mood != PetDone || !now.Before(at.Add(petFresh)) {
+					continue
+				}
+				if !ok || k < fresh.Kind || k == fresh.Kind && at.Before(since) {
+					top := topAgent(live, a)
+					fresh, since, ok = PetAgent{HostID: h.ID, WorkspaceID: w.ID, AgentID: top.ID, Title: cmp.Or(top.Title, w.Title), Kind: k}, at, true
+				}
+			}
+		}
+	}
+	return fresh, since, ok
 }
 
 func petMood(k AttentionKind) PetMood {
@@ -95,21 +144,17 @@ func petAgentOf(r RankedWorkspace) PetAgent {
 
 // PetAgents are the agents in the middle of a turn, which the pet's menu lists: those waiting for the user first, then those working, the most recently active first within a workspace (tracked).
 func (s *AppState) PetAgents(now time.Time) []PetAgent {
-	return petAgents(s.Workspaces.Get(), s.Agents.Get(), s.RemoteHosts(), now)
+	return petAgents(s.petHosts(), now)
 }
 
-func petAgents(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, remote []RemoteHost, now time.Time) []PetAgent {
+func petAgents(hosts []RemoteHost, now time.Time) []PetAgent {
 	var out []PetAgent
-	add := func(hostID string, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot) {
-		for _, w := range workspaces {
+	for _, h := range hosts {
+		for _, w := range h.Workspaces {
 			if !w.Archived && !w.IsSnoozed(now) {
-				out = append(out, busyAgents(hostID, w, agents)...)
+				out = append(out, busyAgents(h.ID, w, h.Agents)...)
 			}
 		}
-	}
-	add("", workspaces, agents)
-	for _, h := range remote {
-		add(h.ID, h.Workspaces, h.Agents)
 	}
 	slices.SortStableFunc(out, func(a, b PetAgent) int { return cmp.Compare(a.Kind, b.Kind) })
 	return out
@@ -144,18 +189,22 @@ func busyAgents(hostID string, w protocol.Workspace, agents []protocol.AgentSnap
 	return out
 }
 
-// OpenPetAgent opens a, on its chat with the attention slot asked to take focus when it waits for the user.
-func (s *AppState) OpenPetAgent(a PetAgent) {
+// OpenPetAgent opens a, on its chat with the attention slot asked to take focus when it waits for the user, and then calls opened. A remote host's agent opens once the app has switched to that host, and an agent that is gone by then leaves its workspace. The zero agent opens nothing.
+func (s *AppState) OpenPetAgent(a PetAgent, opened func()) {
+	open := func(wsID string) {
+		if a.AgentID == "" || !s.OpenAgent(a.AgentID) {
+			s.OpenAttention(wsID)
+		} else if a.Kind.NeedsUser() {
+			s.Shell.FocusAttentionSlot.Set(true)
+		}
+		opened()
+	}
 	switch {
 	case a.WorkspaceID == "":
 	case a.HostID != "":
-		s.OpenRemoteAttention(a.HostID, a.WorkspaceID)
-	case a.AgentID != "" && s.OpenAgent(a.AgentID):
-		if a.Kind.NeedsUser() {
-			s.Shell.FocusAttentionSlot.Set(true)
-		}
+		s.openOnRemoteHost(a.HostID, a.WorkspaceID, open)
 	default:
-		s.OpenAttention(a.WorkspaceID)
+		open(a.WorkspaceID)
 	}
 }
 
