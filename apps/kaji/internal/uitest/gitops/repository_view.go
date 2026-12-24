@@ -311,6 +311,8 @@ func RepositoryViewKeepsUpWithEdits(t *testing.T) {
 	a.discardHunk("greet.go", "text:/Hello, %s!/")
 	a.Press("id:discard-change-dialog >> id:cancel")
 	a.WaitForGone("id:discard-change-dialog", 3*time.Second)
+	// The counts of the first edit have to be here already, or their arrival alone would have the view read again.
+	a.outside(func(st protocol.CheckoutStatus) bool { return st.Additions == 1 && st.Deletions == 1 })
 
 	a.write("greet.go", greeting("?"))
 	// The view reads again a moment after it hears of the edit, on the app's clock.
