@@ -43,7 +43,7 @@ func CommitHistory(t *testing.T) {
 			if app.Exists(graph + " >> text:The oldest of many") {
 				return true
 			}
-			scroll := app.Find(graph + " >> role:list")
+			scroll := app.Find(graph + " >> role:listbox").Children[0]
 			if scroll.Offset.Y+scroll.Frame.Size.Height < scroll.Content.Height-2 {
 				app.Scroll(graph, 100000)
 			}
