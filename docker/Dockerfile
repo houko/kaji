@@ -2,7 +2,7 @@
 
 # Kaji daemon with its bundled web UI, for servers, VMs, NAS and homelab boxes.
 #
-# Build from the repository root:
+# Build from the repository root.:
 #   docker build -f docker/Dockerfile -t kaji .
 #
 # The daemon runs as the non-root `kaji` user on 0.0.0.0:6767 and serves the web UI at that origin. Set KAJI_PASSWORD for any published port. Agent CLIs are not included: add them in a derived image (see docker/Dockerfile.agents.example).
@@ -10,47 +10,36 @@
 ARG GO_IMAGE=golang:1.27-bookworm
 ARG BASE_IMAGE=debian:bookworm-slim
 
-# The NSGo web build (WebAssembly) is the same for every image platform.
+# The NSGo web build (WebAssembly) is the same for every image platform. An empty package stands in for nsgo-voice, a private module that only desktop builds compile, so that the image builds without access to it.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS web
 WORKDIR /src
-COPY go.work ./
-COPY apps/kaji/go.mod apps/kaji/go.sum ./apps/kaji/
-COPY apps/cli/go.mod apps/cli/go.sum ./apps/cli/
-COPY packages/protocol/go.mod packages/protocol/go.sum ./packages/protocol/
-COPY packages/sshtunnel/go.mod packages/sshtunnel/go.sum ./packages/sshtunnel/
-COPY packages/relay/go.mod packages/relay/go.sum ./packages/relay/
-COPY packages/client/go.mod packages/client/go.sum ./packages/client/
-COPY packages/daemon/go.mod packages/daemon/go.sum ./packages/daemon/
-RUN for mod in packages/protocol packages/sshtunnel packages/relay packages/client packages/daemon apps/cli apps/kaji; do \
-      (cd "$mod" && go mod download); \
-    done
+COPY --parents go.work go.work.sum **/go.mod **/go.sum ./
+RUN set -eux; \
+    mkdir -p /nsgo-voice/voice; \
+    echo 'module github.com/nsgo-dev/nsgo-voice' > /nsgo-voice/go.mod; \
+    echo 'package voice' > /nsgo-voice/voice/voice.go; \
+    go work edit -replace=github.com/nsgo-dev/nsgo-voice=/nsgo-voice; \
+    go mod download
 COPY . .
 RUN set -eux; \
+    go work edit -replace=github.com/nsgo-dev/nsgo-voice=/nsgo-voice; \
     go tool nsgo build -target web -installers=false -output /tmp/web-out apps/kaji; \
     mkdir -p /webui; \
     cp -R /tmp/web-out/Kaji-*-web/. /webui/; \
     test -f /webui/index.html
 
-# The daemon binary with the web build embedded (-tags webui), cross-compiled for the image platform.
+# The daemon binary with the web build embedded (-tags webui), cross-compiled for the image platform. It builds outside the Go workspace, whose other modules it does not need.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS daemon
 ARG TARGETOS
 ARG TARGETARCH
+ENV GOWORK=off
 WORKDIR /src
-COPY go.work ./
-COPY apps/kaji/go.mod apps/kaji/go.sum ./apps/kaji/
-COPY apps/cli/go.mod apps/cli/go.sum ./apps/cli/
-COPY packages/protocol/go.mod packages/protocol/go.sum ./packages/protocol/
-COPY packages/sshtunnel/go.mod packages/sshtunnel/go.sum ./packages/sshtunnel/
-COPY packages/relay/go.mod packages/relay/go.sum ./packages/relay/
-COPY packages/client/go.mod packages/client/go.sum ./packages/client/
-COPY packages/daemon/go.mod packages/daemon/go.sum ./packages/daemon/
-RUN for mod in packages/protocol packages/sshtunnel packages/relay packages/client packages/daemon apps/cli; do \
-      (cd "$mod" && go mod download); \
-    done
+COPY --parents **/go.mod **/go.sum ./
+RUN cd apps/cli && go mod download
 COPY . .
 COPY --from=web /webui ./apps/cli/webui
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -tags webui -ldflags="-s -w" -o /out/kaji ./apps/cli
+RUN cd apps/cli && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -tags webui -ldflags="-s -w" -o /out/kaji .
 
 FROM ${BASE_IMAGE}
 

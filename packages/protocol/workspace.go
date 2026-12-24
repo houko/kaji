@@ -295,14 +295,15 @@ type TerminalInfo struct {
 
 // ScriptConfig defines a workspace setup or service script (from kaji.yaml / paseo.json).
 type ScriptConfig struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Command     string            `json:"command"`
-	Cwd         string            `json:"cwd,omitempty"`
-	Env         map[string]string `json:"env,omitempty"`
-	AutoStart   bool              `json:"autoStart,omitempty"`
-	HealthURL   string            `json:"healthUrl,omitempty"`
-	ServicePort int               `json:"servicePort,omitempty"`
+	ID      string            `json:"id" yaml:"id"`
+	Name    string            `json:"name" yaml:"name"`
+	Command string            `json:"command" yaml:"command"`
+	Cwd     string            `json:"cwd,omitempty" yaml:"cwd,omitempty"`
+	Env     map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
+	// AutoStart is not supported yet: Kaji starts a script only when a user or an agent asks for it.
+	AutoStart   bool   `json:"autoStart,omitempty" yaml:"autoStart,omitempty"`
+	HealthURL   string `json:"healthUrl,omitempty" yaml:"healthUrl,omitempty"`
+	ServicePort int    `json:"servicePort,omitempty" yaml:"servicePort,omitempty"`
 	// Type is "service" for long-running servers (planned port, peer service env, health-probed) or "script" (default).
 	Type string `json:"type,omitempty" yaml:"type,omitempty"`
 }
@@ -322,6 +323,8 @@ type ScriptStatus struct {
 	StartedAt   *time.Time `json:"startedAt,omitempty"`
 	// Health is the TCP probe state of a running service: "pending" | "healthy" | "unhealthy" (empty when not running).
 	Health string `json:"health,omitempty"`
+	// Service marks a long-running server rather than a script that ends by itself.
+	Service bool `json:"service,omitempty"`
 }
 
 // Schedule defines a scheduled coding agent task run on a cron or interval cadence, by webhook or PR triggers, or both.

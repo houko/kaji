@@ -72,7 +72,7 @@ type DaemonOps interface {
 	CaptureTerminal(terminalID string) (string, error)
 	WriteTerminal(terminalID string, data []byte) error
 
-	ListScripts(workspaceID, cwd string) []protocol.ScriptStatus
+	ListScripts(workspaceID, cwd string) ([]protocol.ScriptStatus, error)
 	StartScript(workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error)
 	StopScript(workspaceID, scriptID string) error
 

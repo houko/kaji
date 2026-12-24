@@ -41,6 +41,7 @@ var providerMarks = map[string]struct {
 	"minimax-code":   {"minimax", ailogo.Color},
 	"mistral-vibe":   {"mistral", ailogo.Color},
 	"nova":           {"nova", ailogo.Mono},
+	"nsgo-bot":       {"nsgobot", ailogo.Color},
 	"poolside":       {"poolside", ailogo.Mono},
 	"qoder":          {"qoder", ailogo.Color},
 	"qwen-code":      {"qwen", ailogo.Color},
@@ -50,7 +51,7 @@ var providerMarks = map[string]struct {
 // ProviderNeutral is the fill of a provider whose brand is black and white, and of Codex, whose mark stands on it in the design.
 const ProviderNeutral = core.Color(0x4A4F57FF)
 
-// providerFills are the brand colors of the marks, from their colored variants in AI Logo. The lightest of them (Snowflake, LangChain, Junie, Qoder, Trae) are darkened until a white mark reads on them.
+// providerFills are the brand colors of the marks, from their colored variants in AI Logo. The lightest of them (Snowflake, LangChain, Junie, NSGo Bot, Qoder, Trae) are darkened until a white mark reads on them.
 var providerFills = map[string]core.Color{
 	"claude":         core.RGB(0xC96A4A),
 	"kimi":           core.RGB(0x1783FF),
@@ -66,6 +67,7 @@ var providerFills = map[string]core.Color{
 	"minimax-code":   core.RGB(0xE2167E),
 	"mistral-vibe":   core.RGB(0xFA500F),
 	"nova":           core.RGB(0x6842FF),
+	"nsgo-bot":       core.RGB(0x0E9F73),
 	"poolside":       core.RGB(0x4137FF),
 	"qoder":          core.RGB(0x1FA244),
 	"qwen-code":      core.RGB(0x6336E7),

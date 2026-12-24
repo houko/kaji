@@ -4,8 +4,10 @@ package scripts
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -104,19 +106,14 @@ func (m *Manager) SetListenHost(host string) {
 	m.mu.Unlock()
 }
 
-// Discover reads script definitions from kaji.yaml, paseo.json, or package.json inside cwd.
-func (m *Manager) Discover(cwd string) []protocol.ScriptConfig {
+// Discover reads script definitions from kaji.yaml, paseo.json, or package.json inside cwd. A kaji.yaml that does not parse or declares an unusable script is an error, never a reason to guess from the other files.
+func (m *Manager) Discover(cwd string) ([]protocol.ScriptConfig, error) {
 	if cwd == "" {
-		return nil
+		return nil, nil
 	}
 	// 1. kaji.yaml
-	if b, err := os.ReadFile(filepath.Join(cwd, "kaji.yaml")); err == nil {
-		var cfg struct {
-			Scripts []protocol.ScriptConfig `yaml:"scripts"`
-		}
-		if yaml.Unmarshal(b, &cfg) == nil && len(cfg.Scripts) > 0 {
-			return normalizeScripts(cfg.Scripts)
-		}
+	if list, err := kajiYAMLScripts(cwd); err != nil || len(list) > 0 {
+		return list, err
 	}
 	// 2. paseo.json
 	if b, err := os.ReadFile(filepath.Join(cwd, "paseo.json")); err == nil {
@@ -144,7 +141,7 @@ func (m *Manager) Discover(cwd string) []protocol.ScriptConfig {
 			}
 			if len(out) > 0 {
 				sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-				return out
+				return out, nil
 			}
 		}
 	}
@@ -165,7 +162,7 @@ func (m *Manager) Discover(cwd string) []protocol.ScriptConfig {
 				}
 			}
 			if len(out) > 0 {
-				return out
+				return out, nil
 			}
 		}
 	}
@@ -174,21 +171,54 @@ func (m *Manager) Discover(cwd string) []protocol.ScriptConfig {
 		return []protocol.ScriptConfig{
 			{ID: "test", Name: "go test", Command: "go test ./..."},
 			{ID: "vet", Name: "go vet", Command: "go vet ./..."},
-		}
+		}, nil
 	}
-	return nil
+	return nil, nil
 }
 
-func normalizeScripts(in []protocol.ScriptConfig) []protocol.ScriptConfig {
-	for i := range in {
-		if in[i].ID == "" {
-			in[i].ID = in[i].Name
-		}
-		if in[i].Name == "" {
-			in[i].Name = in[i].ID
-		}
+// kajiScript is one entry of kaji.yaml's scripts section.
+type kajiScript struct {
+	protocol.ScriptConfig `yaml:",inline"`
+	// The all-lowercase spellings were once the only ones read, so files written that way keep working.
+	LowerServicePort int    `yaml:"serviceport"`
+	LowerHealthURL   string `yaml:"healthurl"`
+}
+
+// kajiYAMLScripts reads the scripts section of cwd's kaji.yaml; both results are nil when the file or the section is absent.
+func kajiYAMLScripts(cwd string) ([]protocol.ScriptConfig, error) {
+	b, err := os.ReadFile(filepath.Join(cwd, "kaji.yaml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	return in
+	if err != nil {
+		return nil, fmt.Errorf("failed to read kaji.yaml: %w", err)
+	}
+	var cfg struct {
+		Scripts []kajiScript `yaml:"scripts"`
+	}
+	if err := yaml.Unmarshal(b, &cfg); err != nil {
+		return nil, fmt.Errorf("failed to parse kaji.yaml: %w", err)
+	}
+	out := make([]protocol.ScriptConfig, 0, len(cfg.Scripts))
+	seen := make(map[string]bool, len(cfg.Scripts))
+	for i, raw := range cfg.Scripts {
+		sc := raw.ScriptConfig
+		sc.ID = cmp.Or(sc.ID, sc.Name)
+		sc.Name = cmp.Or(sc.Name, sc.ID)
+		sc.ServicePort = cmp.Or(sc.ServicePort, raw.LowerServicePort)
+		sc.HealthURL = cmp.Or(sc.HealthURL, raw.LowerHealthURL)
+		switch {
+		case sc.ID == "":
+			return nil, fmt.Errorf("kaji.yaml: script %d has no id", i+1)
+		case strings.TrimSpace(sc.Command) == "":
+			return nil, fmt.Errorf("kaji.yaml: script %q has no command", sc.ID)
+		case seen[sc.ID]:
+			return nil, fmt.Errorf("kaji.yaml: more than one script has the id %q", sc.ID)
+		}
+		seen[sc.ID] = true
+		out = append(out, sc)
+	}
+	return out, nil
 }
 
 // IsService reports whether a script is a long-running service: explicitly typed, or with a fixed port or health URL.
@@ -196,19 +226,35 @@ func IsService(sc protocol.ScriptConfig) bool {
 	return sc.Type == "service" || sc.ServicePort > 0 || sc.HealthURL != ""
 }
 
-func (m *Manager) ListStatuses(workspaceID, cwd string) []protocol.ScriptStatus {
-	configs := m.Discover(cwd)
+// ListStatuses lists the workspace's scripts with their state. When they cannot be read it returns the error along with the scripts still running, so those can be watched and stopped while the file is broken.
+func (m *Manager) ListStatuses(workspaceID, cwd string) ([]protocol.ScriptStatus, error) {
+	configs, err := m.Discover(cwd)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	status := func(rs *runningScript) protocol.ScriptStatus {
+		rs.mu.Lock()
+		defer rs.mu.Unlock()
+		st := rs.status
+		st.OutputTail = m.outputTail(rs)
+		return st
+	}
 	out := make([]protocol.ScriptStatus, 0, len(configs))
+	if err != nil {
+		for key, rs := range m.running {
+			if !strings.HasPrefix(key, workspaceID+":") {
+				continue
+			}
+			if st := status(rs); st.Running {
+				out = append(out, st)
+			}
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].ScriptID < out[j].ScriptID })
+		return out, err
+	}
 	for _, sc := range configs {
 		key := workspaceID + ":" + sc.ID
 		if rs, ok := m.running[key]; ok {
-			rs.mu.Lock()
-			st := rs.status
-			st.OutputTail = m.outputTail(rs)
-			rs.mu.Unlock()
-			out = append(out, st)
+			out = append(out, status(rs))
 			continue
 		}
 		out = append(out, protocol.ScriptStatus{
@@ -216,9 +262,10 @@ func (m *Manager) ListStatuses(workspaceID, cwd string) []protocol.ScriptStatus 
 			WorkspaceID: workspaceID,
 			Name:        sc.Name,
 			Command:     sc.Command,
+			Service:     IsService(sc),
 		})
 	}
-	return out
+	return out, nil
 }
 
 func (m *Manager) Start(workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {
@@ -226,7 +273,10 @@ func (m *Manager) Start(workspaceID, cwd, scriptID string) (protocol.ScriptStatu
 }
 
 func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[string]string) (protocol.ScriptStatus, error) {
-	configs := m.Discover(cwd)
+	configs, err := m.Discover(cwd)
+	if err != nil {
+		return protocol.ScriptStatus{}, err
+	}
 	var target *protocol.ScriptConfig
 	for i := range configs {
 		if configs[i].ID == scriptID {
@@ -302,6 +352,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 			Running:     true,
 			Port:        port,
 			StartedAt:   &now,
+			Service:     IsService(*target),
 		},
 	}
 	if IsService(*target) && port > 0 {

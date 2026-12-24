@@ -949,6 +949,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
+			RunningScripts:          true,
 			ChildAgentModel:         true,
 			DispatchAttachments:     true,
 			TaskRules:               true,
@@ -1020,6 +1021,10 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 			sm.Data = raw
 		}
 	}
+	d.sendSessionMessage(client, sm)
+}
+
+func (d *Daemon) sendSessionMessage(client *wsClient, sm protocol.SessionMessage) {
 	smBytes, _ := json.Marshal(sm)
 	envBytes, _ := json.Marshal(protocol.Envelope{
 		Type:    protocol.EnvelopeSession,
@@ -1943,8 +1948,21 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd         string `json:"cwd"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		list := d.scripts.ListStatuses(req.WorkspaceID, req.Cwd)
-		d.sendSessionReply(client, protocol.MsgScriptListResp, sm.RequestID, list, nil)
+		list, err := d.scripts.ListStatuses(req.WorkspaceID, req.Cwd)
+		// What is wrong with kaji.yaml travels beside the scripts that still run instead of replacing them; an older client reads only the list.
+		reply := protocol.SessionMessage{Type: protocol.MsgScriptListResp, RequestID: sm.RequestID}
+		reply.Data, _ = protocol.MarshalSessionPayload(list)
+		if err != nil {
+			reply.Error = err.Error()
+		}
+		d.sendSessionMessage(client, reply)
+
+	case protocol.MsgScriptRunningReq:
+		running := d.scripts.Running()
+		for i := range running {
+			running[i].OutputTail = ""
+		}
+		d.sendSessionReply(client, protocol.MsgScriptRunningResp, sm.RequestID, running, nil)
 
 	case protocol.MsgScriptStartReq:
 		var req struct {

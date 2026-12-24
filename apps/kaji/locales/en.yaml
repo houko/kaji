@@ -708,6 +708,25 @@ scriptsRestart:
   message: Restart
 scriptsEmpty:
   message: No scripts configured for this workspace
+scriptsRunNamed:
+  message: "Run {name}"
+  description: "Runs a script of the workspace; name is what the project calls it, such as dev."
+scriptsStopNamed:
+  message: "Stop {name}"
+  description: "Stops a running script; name is what the project calls it, such as dev."
+scriptsToggleMain:
+  message: "Run or stop the project"
+  description: "Keyboard action that runs the workspace's main script, or stops it while it runs."
+scriptsOpenBrowser:
+  message: "Open {address} in the browser"
+  description: "Opens a running service in the Browser pane; address is a host and port."
+sidebarScriptsRunning:
+  message: "Running: {names}"
+  description: "Tooltip in the workspace list; names are the scripts that run there, separated by commas."
+scriptsConfigure:
+  message: Let an agent set them up
+scriptsConfigFailed:
+  message: The scripts in kaji.yaml could not be loaded
 projectsTitle:
   message: Projects
 projectsEmpty:
@@ -2693,6 +2712,12 @@ attentionReady:
   description: "Accessibility name of the status glyph of a workspace with an unread finish."
 attentionWorking:
   message: "Working"
+attentionWaitingAgents:
+  message: "Waiting for {count, plural, one {# agent} other {# agents}}"
+  description: "Status of a workspace whose agent ended its turn and goes on when the other agents it waits for are done."
+attentionWaitingLock:
+  message: "Waiting for lock {name}"
+  description: "Status of a workspace whose agent goes on when it gets the lock called name, which another agent holds."
 attentionSnoozed:
   message: "Snoozed"
 attentionIdle:
@@ -5503,6 +5528,18 @@ remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:
   message: "Connecting…"
+remoteDesktopTransferProgress:
+  message: "{done} of {total}"
+remoteDesktopTransferCancel:
+  message: "Cancel transfer"
+remoteDesktopTransferSent:
+  message: "The files are on the other computer's desktop"
+remoteDesktopTransferReceived:
+  message: "The files are in your downloads folder"
+remoteDesktopTransferFailed:
+  message: "The files were not transferred: {error}"
+remoteDesktopClipboardSkipped:
+  message: "The copied files ({size}) were not transferred. The clipboard takes up to {limit}."
 remoteDesktopLive:
   message: "Controlling"
 remoteDesktopEnded:
@@ -5555,6 +5592,8 @@ settingsRemoteDesktopNotNeeded:
   message: "Not needed"
 settingsRemoteDesktopRequest:
   message: "Request"
+settingsRemoteDesktopAsksOnHost:
+  message: "The request shows on {host}"
 trayStopRemoteControl:
   message: "Stop remote control"
 paneDesign:

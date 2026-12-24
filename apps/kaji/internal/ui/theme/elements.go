@@ -29,16 +29,12 @@ func Textf(fn func() string, size core.Points, weight core.FontWeight, c func() 
 	return t
 }
 
-// Icon draws a glyph size points square in the tint, which it follows; nothing for nil.
+// Icon draws the glyph svg returns, size points square in the tint. It follows both; nothing for nil.
 func Icon(svg func() *core.SVG, size core.Points, tint func() core.Color) core.Node {
-	i := core.Icon{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}, StyleFunc: Colored(tint)}
-	if svg != nil {
-		i.SVG = svg()
-	}
-	return i
+	return core.Icon{SVGFunc: svg, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}, StyleFunc: Colored(tint)}
 }
 
-// IconOf draws the glyph svg returns, which it follows.
+// IconOf is Icon, for callers whose glyph changes.
 func IconOf(svg func() *core.SVG, size core.Points, tint func() core.Color) core.Node {
-	return core.Icon{SVGFunc: svg, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}, StyleFunc: Colored(tint)}
+	return Icon(svg, size, tint)
 }
