@@ -212,12 +212,14 @@ func (o boardOps) ArchiveWorkspace(workspaceID string) error {
 }
 
 func (o boardOps) MirrorWorkspaceStatus(workspaceID, cardID string, status protocol.WorkspaceBoardStatus) {
-	ws, ok, err := o.d.store.GetWorkspace(workspaceID)
-	if err != nil || !ok || ws.BoardCardID != cardID || ws.BoardStatus == status {
-		return
-	}
-	ws.BoardStatus = status
-	if saved, err := o.d.store.SaveWorkspace(ws); err == nil {
+	saved, ok, err := o.d.store.UpdateWorkspace(workspaceID, func(ws *protocol.Workspace) bool {
+		if ws.BoardCardID != cardID || ws.BoardStatus == status {
+			return false
+		}
+		ws.BoardStatus = status
+		return true
+	})
+	if err == nil && ok {
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}
 }

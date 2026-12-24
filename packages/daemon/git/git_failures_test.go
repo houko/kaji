@@ -145,6 +145,9 @@ func TestCommitHookFailureHonorsHooksPath(t *testing.T) {
 }
 
 func TestPushRejected(t *testing.T) {
+	// A git with translations reports the failures in the user's language unless it is told otherwise.
+	t.Setenv("LANG", "zh_CN.UTF-8")
+	t.Setenv("LANGUAGE", "zh_CN")
 	r := newTestRepo(t)
 	remote := filepath.Join(r.root, "remote.git")
 	r.gitIn(r.root, "init", "--bare", "-b", "main", remote)
