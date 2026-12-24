@@ -255,17 +255,17 @@ func AcceptPanes(t *testing.T) {
 
 	// Find in the scrollback.
 	app.Press("id:btn-terminal-find")
-	app.WaitFor("id:terminal-find-input", 3*time.Second)
-	app.Type("id:terminal-find-input", "accept")
+	app.WaitFor("id:find-input", 3*time.Second)
+	app.Type("id:find-input", "accept")
 	time.Sleep(500 * time.Millisecond)
 	app.Settle()
 	app.Screenshot("accept-panes-09-terminal-find")
-	app.Press("id:terminal-find-close")
-	app.WaitForGone("id:terminal-find-bar", 3*time.Second)
+	app.Press("id:find-close")
+	app.WaitForGone("id:find-bar", 3*time.Second)
 
-	// Split starts a second terminal beside the first; Unsplit takes it away.
-	app.Press("id:btn-terminal-split")
-	app.WaitFor("id:terminal-split-pane", 8*time.Second)
+	// Split starts a second terminal beside the first, in the same tab.
+	app.Press("id:btn-terminal-split-right")
+	app.WaitFor("id:split-divider-", 8*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return len(terms()) == 2 })
 	app.Settle()
 	app.Screenshot("accept-panes-10-terminal-split")
@@ -280,17 +280,17 @@ func AcceptPanes(t *testing.T) {
 	if _, err := cl.RenameTerminal(ctx, tid2, longTitle); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:terminal-tab-"+tid2+" >> text:"+longTitle, 5*time.Second)
+	app.WaitFor("id:terminal-tab-"+tid+" >> text:"+longTitle, 5*time.Second)
 	app.Settle()
-	if w := app.Find("id:terminal-tab-" + tid2).Frame.Size.Width; w > 260 {
+	if w := app.Find("id:terminal-tab-" + tid).Frame.Size.Width; w > 260 {
 		t.Fatalf("a long terminal title widened its tab to %.0fpt, pushing New terminal out of view", w)
 	}
-	app.Press("id:btn-terminal-split")
-	app.WaitForGone("id:terminal-split-pane", 3*time.Second)
 
-	// Kill the shown terminal: the daemon drops it.
+	// Kill the focused terminal: the daemon drops it, and the first has the tab to itself again.
 	app.Press("id:btn-kill-terminal")
-	app.WaitUntil(5*time.Second, func() bool { return len(terms()) == 1 })
+	app.WaitForGone("id:split-divider-", 3*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return len(terms()) == 1 && terms()[0].ID == tid })
+	app.WaitFor("id:terminal-tab-"+tid+" >> text:Dev shell", 5*time.Second)
 
 	// ---- Browser ----
 	fixture.ShowToolPane(app, "browser")

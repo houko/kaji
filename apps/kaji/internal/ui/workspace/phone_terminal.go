@@ -40,7 +40,7 @@ type phoneTerminal struct {
 func phoneTerminalPage(cx *core.Scope, app *state.AppState) core.Node {
 	flag := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
 	t := &phoneTerminal{app: app, colors: phone.ColorsOf(cx), menu: flag(), find: flag(), naming: flag(), killing: flag(), name: core.NewSignal(cx, ""), view: &terminal.Ref{}, typing: flag()}
-	attachTerminals(cx, app, func(string) bool { return false })
+	attachTerminals(cx, app)
 	return core.View{TestID: "pane-terminal", Style: phone.Fill, Children: []core.Node{
 		toolHeader(cx, app, state.PaneTerminal,
 			phone.IconButton{TestID: "btn-new-terminal", Icon: lucide.Plus, Label: saying(cx, locales.TerminalNew), Disabled: func() bool { return !phone.Online(app) }, OnPress: app.CreateAndAttachTerminal},
@@ -195,4 +195,54 @@ func (t *phoneTerminal) sheets(cx *core.Scope) core.Node {
 		}),
 		phoneConfirm(cx, "terminal-kill", t.killing, func(cx *core.Scope) string { return locales.ResourcesEndTitle(cx, t.title()) }, locales.TerminalKill, func() { app.KillTerminal(app.ActiveTerminalID.GetUntracked()) }),
 	}
+}
+
+// attachTerminals attaches an existing terminal or launches a fresh shell when the user enters a workspace's Terminal pane.
+func attachTerminals(cx *core.Scope, app *state.AppState) {
+	autoStartedWS := core.NewSignal(cx, "")
+	cx.Effect(func() {
+		_ = app.ConnGen.Get()
+		ws := app.SelectedWorkspace()
+		allTerms := app.Terminals.Get()
+		activeID := app.ActiveTerminalID.Get()
+		cx.Untrack(func() {
+			if ws == nil {
+				return
+			}
+			// Terminals of the workspace shown before the list reloads are not this workspace's.
+			terms := make([]protocol.TerminalInfo, 0, len(allTerms))
+			for _, t := range allTerms {
+				if t.WorkspaceID == "" || t.WorkspaceID == ws.ID {
+					terms = append(terms, t)
+				}
+			}
+			if len(terms) > 0 {
+				target := terms[0]
+				for _, t := range terms {
+					if t.ID == activeID {
+						target = t
+						break
+					}
+				}
+				if app.LiveTerminal(target.ID) == nil {
+					app.AttachTerminal(target)
+				} else if activeID == "" {
+					app.ActiveTerminalID.Set(target.ID)
+				}
+				return
+			}
+			if autoStartedWS.GetUntracked() != ws.ID {
+				autoStartedWS.Set(ws.ID)
+				// A workspace created with a terminal launch target starts that profile's terminal.
+				profileID, _ := app.TakeTerminalLaunchProfile()
+				app.CreateAndAttachTerminalWithProfile(profileID)
+			}
+		})
+	})
+
+	// Looking at a terminal clears its finished or needs-input attention.
+	cx.Effect(func() {
+		id := app.ActiveTerminalID.Get()
+		cx.Untrack(func() { app.FocusTerminal(id) })
+	})
 }

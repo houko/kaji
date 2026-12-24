@@ -2409,10 +2409,34 @@ secretsScopeWorkspace:
   message: ワークスペース
 secretsRedacted:
   message: "シークレット {name}（マスク済み）"
-terminalSplit:
-  message: ターミナル分割
-terminalUnsplit:
-  message: 単一表示
+terminalSplitRight:
+  message: 右に分割
+terminalSplitDown:
+  message: 下に分割
+terminalClosePane:
+  message: ペインを閉じる
+terminalSwapNext:
+  message: 次のペインと入れ替え
+terminalBalance:
+  message: 分割を均等にする
+terminalZoom:
+  message: ペインを拡大
+terminalZoomed:
+  message: 拡大中
+terminalReset:
+  message: ターミナルをリセット
+terminalCopyScrollback:
+  message: すべての出力をコピー
+terminalCopied:
+  message: コピーしました
+terminalDropPath:
+  message: ドロップしてパスを挿入
+terminalExited:
+  message: 終了しました
+terminalRestart:
+  message: 再起動
+terminalConnectionLost:
+  message: 接続が切れました
 gitIssuesTitle:
   message: Issue
 gitIssuesEmpty:
@@ -3493,16 +3517,12 @@ terminalFind:
   message: ターミナル内を検索
 terminalFindPlaceholder:
   message: 検索
-terminalFindCount:
-  message: "{selected} / {total}"
 terminalFindNoMatches:
   message: 一致なし
 terminalFindNext:
   message: 次の一致
 terminalFindPrevious:
   message: 前の一致
-terminalFindClose:
-  message: 検索を閉じる
 terminalNewFromProfile:
   message: プロファイルから新規ターミナル
 newWsLaunch:
