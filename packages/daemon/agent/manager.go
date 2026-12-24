@@ -74,6 +74,10 @@ type liveAgent struct {
 	lastTurnID    string
 	scheduleRun   string
 	continueGuard pluginContinueGuard
+	// lastTurnCanceled is set when lastTurnID was stopped.
+	lastTurnCanceled bool
+	// subagentsDone reports the agent's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
+	subagentsDone *time.Timer
 	// titleTried is set once this daemon run tried to generate the agent's title after a turn (see titles.go).
 	titleTried bool
 	// reattaching is set after a daemon restart until everything the agent's worker did meanwhile is applied; prompts wait in the queue until then, and reattachHeld records that one did (see reattach.go).
@@ -1123,6 +1127,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	}
 	la.cancelTurn = nil
 	la.lastTurnID = turnID
+	la.lastTurnCanceled = errors.Is(turnErr, context.Canceled)
 	la.snap.ActiveTurnID = ""
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
@@ -1507,11 +1512,24 @@ func (m *Manager) Delete(agentID string) error {
 
 // WaitForFinish blocks until an agent settles out of running/initializing or ctx expires. An agent about to start a queued message counts as running.
 func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.WaitForFinishResponse, error) {
+	res, _, err := m.waitForFinish(ctx, agentID)
+	return res, err
+}
+
+// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out, or when that turn was stopped, which the response does not tell.
+func (m *Manager) waitForFinish(ctx context.Context, agentID string) (protocol.WaitForFinishResponse, string, error) {
 	m.mu.RLock()
 	la, ok := m.agents[agentID]
 	m.mu.RUnlock()
 	if !ok {
-		return protocol.WaitForFinishResponse{}, fmt.Errorf("agent %q not found", agentID)
+		return protocol.WaitForFinishResponse{}, "", fmt.Errorf("agent %q not found", agentID)
+	}
+	// The turn is read before its reply, so the reply is never older than the turn.
+	endedTurnLocked := func() string {
+		if la.lastTurnCanceled {
+			return ""
+		}
+		return la.lastTurnID
 	}
 
 	la.mu.Lock()
@@ -1521,15 +1539,15 @@ func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.W
 			select {
 			case <-ctx.Done():
 				snap, _ := m.Get(agentID)
-				return protocol.WaitForFinishResponse{Agent: snap, TimedOut: true}, nil
+				return protocol.WaitForFinishResponse{Agent: snap, TimedOut: true}, "", nil
 			case <-handover:
 			}
 			la.mu.Lock()
 			continue
 		}
-		snap := la.snap
+		snap, turnID := la.snap, endedTurnLocked()
 		la.mu.Unlock()
-		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, nil
+		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, turnID, nil
 	}
 	ch := make(chan struct{})
 	la.finishChans = append(la.finishChans, ch)
@@ -1538,10 +1556,13 @@ func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.W
 	select {
 	case <-ctx.Done():
 		snap, _ := m.Get(agentID)
-		return protocol.WaitForFinishResponse{Agent: snap, TimedOut: true}, nil
+		return protocol.WaitForFinishResponse{Agent: snap, TimedOut: true}, "", nil
 	case <-ch:
+		la.mu.Lock()
+		turnID := endedTurnLocked()
+		la.mu.Unlock()
 		snap, _ := m.Get(agentID)
-		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, nil
+		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, turnID, nil
 	}
 }
 

@@ -59,6 +59,8 @@ type AgentMessageSource struct {
 	AgentID string `json:"agentId"`
 	Title   string `json:"title,omitempty"`
 	Event   string `json:"event,omitempty"`
+	// TurnID is the turn of AgentID whose end a finish notice reports. A queued notice whose text was edited loses it.
+	TurnID string `json:"turnId,omitempty"`
 }
 
 // Kaji MCP tool groups that can be switched off daemon-wide with DaemonConfig.DisabledKajiToolGroups.

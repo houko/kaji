@@ -112,9 +112,13 @@ func waitSettled(t *testing.T, mgr *Manager, agentID string) protocol.AgentSnaps
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		snap, ok := mgr.Get(agentID)
-		if ok && snap.Status != protocol.AgentStatusRunning && snap.Status != protocol.AgentStatusInitializing && len(snap.QueuedMessages) == 0 {
-			return snap
+		if la, ok := mgr.lookup(agentID); ok {
+			la.mu.Lock()
+			snap, between := la.snap, la.handover != nil // Between two turns the next message is neither queued nor running yet.
+			la.mu.Unlock()
+			if !between && snap.Status != protocol.AgentStatusRunning && snap.Status != protocol.AgentStatusInitializing && len(snap.QueuedMessages) == 0 {
+				return snap
+			}
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

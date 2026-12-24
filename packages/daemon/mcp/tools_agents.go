@@ -420,9 +420,13 @@ func (s *Server) registerAgentTools(c *catalog) {
 		return jsonTextResult(out), nil, nil
 	})
 
+	waitDesc := "Wait for a running coding agent to finish its current turn and return its last message"
+	if c.caller != "" {
+		waitDesc = "Wait a short time for a running coding agent to finish its current turn and return its last message; you are not told again about an end you waited for. For longer work end your turn instead: the message about its end wakes you."
+	}
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "wait_for_agent",
-		Description: "Wait for a running coding agent to finish its current turn and return its last message",
+		Description: waitDesc,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in waitAgentInput) (*sdkmcp.CallToolResult, any, error) {
 		timeout := waitTimeout(in.TimeoutMs, 30*time.Second)
 		if !s.remote.isLocal(in.ServerID) {
@@ -433,7 +437,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 		}
 		wctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		res, err := am.WaitForFinish(wctx, in.AgentID)
+		res, err := am.WaitForAgent(wctx, c.caller, in.AgentID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -475,7 +479,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 			if _, ok := am.Get(in.AgentID); !ok {
 				return nil, nil, fmt.Errorf("agent %q not found", in.AgentID)
 			}
-			if err := am.Abort(in.AgentID); err != nil {
+			if err := am.AbortFor(c.caller, in.AgentID); err != nil {
 				return nil, nil, err
 			}
 			return jsonTextResult(map[string]any{"canceled": true, "agentId": in.AgentID}), nil, nil
@@ -489,7 +493,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgAbortAgentReq, map[string]string{"agentId": in.AgentID}); ok {
 			return res, nil, err
 		}
-		if err := am.Abort(in.AgentID); err != nil {
+		if err := am.AbortFor(c.caller, in.AgentID); err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"aborted": true, "agentId": in.AgentID}), nil, nil
@@ -502,6 +506,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if in.AgentID == c.caller {
 			return nil, nil, errors.New("an agent cannot archive itself")
 		}
+		am.UnsubscribeFinish(c.caller, in.AgentID)
 		_ = am.Abort(in.AgentID)
 		ag, err := am.Archive(in.AgentID, true)
 		if err != nil {
@@ -520,6 +525,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if _, ok := am.Get(in.AgentID); !ok {
 			return nil, nil, fmt.Errorf("agent %q not found", in.AgentID)
 		}
+		am.UnsubscribeFinish(c.caller, in.AgentID)
 		if err := am.Delete(in.AgentID); err != nil {
 			return nil, nil, err
 		}
