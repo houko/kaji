@@ -385,8 +385,8 @@ github.com/xhit/go-str2duration/v2 v2.2.0 h1:SofrD1D+8IuhhkP+OiG1ij4Zq+FiiYSEY/s
 github.com/xhit/go-str2duration/v2 v2.2.0/go.mod h1:ohY8p+0f07DiV6Em5LKB0s2YpLtXVyJfNt1+BlmyAsU=
 github.com/xyproto/randomstring v1.0.5 h1:YtlWPoRdgMu3NZtP45drfy1GKoojuR7hmRcnhZqKjWU=
 github.com/xyproto/randomstring v1.0.5/go.mod h1:rgmS5DeNXLivK7YprL0pY+lTuhNQW3iGxZ18UQApw/E=
-github.com/yldm-ai/kaji-assets/runtime v0.1.1 h1:8J/jmxG9cv2LOFuoawomOZ04Ppj4OODI62RkvfzAxjE=
-github.com/yldm-ai/kaji-assets/runtime v0.1.1/go.mod h1:3rO8Bc01DfB0Z+NKNloX6fLaAaKWSWknDCUmWJBcFD8=
+github.com/yldm-ai/kaji-assets/runtime v0.1.2 h1:HivYAmysaTZOFQvTFV8UydVXmNGecs2AXlR7irjyXj4=
+github.com/yldm-ai/kaji-assets/runtime v0.1.2/go.mod h1:3rO8Bc01DfB0Z+NKNloX6fLaAaKWSWknDCUmWJBcFD8=
 github.com/yldm-tech/ai-logo/nsgo v1.22.0 h1:ytMLyo/By1ERlPPO9ulPNsJPK4dFpvyCRLq1QFdltBc=
 github.com/yldm-tech/ai-logo/nsgo v1.22.0/go.mod h1:t4Un25FGWv6QJWyYV0pS3/get0txAGEkbTpNpTYYpZw=
 github.com/yosida95/uritemplate/v3 v3.0.2 h1:Ed3Oyj9yrmi9087+NczuL5BwkIc4wvTb5zIM+UJPGz4=
