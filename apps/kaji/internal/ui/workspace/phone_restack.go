@@ -57,10 +57,10 @@ func (t *phoneThread) restack(cx *core.Scope, row func() protocol.TimelineRow) c
 				note("restack-card-outcome", card.settled, card.outcome, colors.Text),
 				core.Show{When: func() bool { return card.restack().Status == protocol.RestackMismatch }, Then: func(cx *core.Scope) core.Node {
 					off := func() bool { return !phone.Online(app) }
-					return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Halves(cx,
+					return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 						phone.Button{TestID: "restack-reset", Text: saying(cx, locales.GitRestackReset), Disabled: off, OnPress: func() { confirm.Set(true) }},
 						phone.Button{TestID: "restack-keep", Text: saying(cx, locales.GitRestackKeep), Disabled: off, OnPress: func() { card.resolve(protocol.RestackActionKeep) }},
-					)}}
+					}}
 				}},
 			}}
 		}},

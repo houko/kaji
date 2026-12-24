@@ -25,11 +25,18 @@ func MobileContactFinds(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		// Stands until the daemon's own list arrives, which would otherwise replace the sessions seeded below.
+		st.Sessions.Set([]protocol.ProviderSessionSummary{{SessionID: "not-loaded"}})
 		return shell.Root{App: st}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
 	fixture.StartPhoneDemo(app)
 	app.WaitFor("id:mobile-workspace-header", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 8*time.Second)
+	// A search finds a reply once it is saved, which is when its turn ends.
+	app.WaitUntil(8*time.Second, func() bool {
+		ag := core.Untracked(st.Scope, st.SelectedAgent)
+		return ag != nil && ag.Status == protocol.AgentStatusIdle
+	})
 	app.Press("id:thread-contact")
 	app.WaitFor("id:phone-contact", 3*time.Second)
 	menu := func(item, sheet string) {
@@ -65,6 +72,10 @@ func MobileContactFinds(t *testing.T) {
 	app.Settle()
 	app.Screenshot("contact-finds/context-window-dialog")
 	stays("context-window-dialog")
+	app.WaitUntil(20*time.Second, func() bool {
+		seen := core.Untracked(st.Scope, st.Sessions.Get)
+		return len(seen) == 0 || seen[0].SessionID != "not-loaded"
+	})
 	app.Post(func() {
 		st.Sessions.Set([]protocol.ProviderSessionSummary{
 			{Provider: "demo", SessionID: "s1", Cwd: "/srv/harbor", Title: "Move the buoys", UpdatedAt: time.Now().Add(-26 * time.Hour)},
