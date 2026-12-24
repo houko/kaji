@@ -166,6 +166,9 @@ const (
 	MsgScriptStopReq     = "script.stop.request"
 	MsgScriptStopResp    = "script.stop.response"
 	MsgScriptUpdateEvent = "script_status_update"
+	// MsgScriptRunningReq lists the scripts that run in every workspace, without their output.
+	MsgScriptRunningReq  = "script.running.request"
+	MsgScriptRunningResp = "script.running.response"
 
 	// Schedules
 	MsgScheduleListReq     = "schedule.list.request"

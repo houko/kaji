@@ -43,6 +43,9 @@ func TestScriptListCarriesKajiYAMLErrorBesideRunningScripts(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.scripts.Stop(ws.ID, "web") })
+	if running, err := cl.RunningScripts(ctx); err != nil || len(running) != 1 || running[0].WorkspaceID != ws.ID || running[0].ScriptID != "web" {
+		t.Fatalf("running: %+v, %v", running, err)
+	}
 
 	write("scripts:\n  - id: web\n    command: sleep 30\n    servicePort: web\n")
 	list, configErr, err := cl.ListScripts(ctx, ws.ID, cwd)

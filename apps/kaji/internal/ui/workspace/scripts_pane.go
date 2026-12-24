@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -49,36 +48,6 @@ func setWorkspaceEnv(app *state.AppState, key string, value *string, sync bool) 
 		delete(next, key)
 	}
 	app.SaveWorkspaceEnv(ws.ID, next, sync)
-}
-
-// startScript runs a script of the selected workspace.
-func startScript(app *state.AppState, scriptID string) {
-	cl, ws := app.Client(), app.SelectedWorkspace()
-	if cl == nil || ws == nil {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := cl.StartScript(ctx, ws.ID, ws.Cwd, scriptID); err != nil {
-			app.Scope.Post(func() { app.NotifyError(err.Error()) })
-		}
-	}()
-}
-
-// stopScript stops the run st describes.
-func stopScript(app *state.AppState, st protocol.ScriptStatus) {
-	cl, ws := app.Client(), app.SelectedWorkspace()
-	if cl == nil || ws == nil || st.WorkspaceID != ws.ID {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := cl.StopScriptRun(ctx, st); err != nil {
-			app.Scope.Post(func() { app.NotifyError(err.Error()) })
-		}
-	}()
 }
 
 // scriptsConfigError says, while shown, why the scripts in the workspace's kaji.yaml are not listed.
@@ -307,7 +276,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																				Icon:     lucide.Square,
 																				Variant:  ui.ButtonOutline,
 																				Size:     ui.SizeSmall,
-																				OnPress:  func() { stopScript(app, instance) },
+																				OnPress:  func() { app.StopScript(instance) },
 																			}
 																		},
 																		Else: func(cx *core.Scope) core.Node {
@@ -317,7 +286,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																				Icon:     lucide.Play,
 																				Variant:  ui.ButtonSecondary,
 																				Size:     ui.SizeSmall,
-																				OnPress:  func() { startScript(app, item().ScriptID) },
+																				OnPress:  func() { app.StartScript(item().ScriptID) },
 																			}
 																		},
 																	},

@@ -178,9 +178,9 @@ func (s *phoneScripts) scripts(cx *core.Scope) core.Node {
 						return phone.TextAction(cx, "script-port-"+run.ScriptID, func() string { return fmt.Sprintf(":%d", sc().Port) }, func() { app.OpenURLInBrowser(fmt.Sprintf("http://127.0.0.1:%d", core.Untracked(cx, sc).Port)) })
 					}},
 					core.Show{When: func() bool { return sc().Running }, Then: func(cx *core.Scope) core.Node {
-						return phone.IconButton{TestID: "script-stop-" + run.ScriptID, Icon: lucide.Square, Label: saying(cx, locales.ScriptsStop), Tint: colors.Danger, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { stopScript(app, run) }}
+						return phone.IconButton{TestID: "script-stop-" + run.ScriptID, Icon: lucide.Square, Label: saying(cx, locales.ScriptsStop), Tint: colors.Danger, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { app.StopScript(run) }}
 					}, Else: func(cx *core.Scope) core.Node {
-						return phone.IconButton{TestID: "script-run-" + run.ScriptID, Icon: lucide.Play, Label: saying(cx, locales.ScriptsRun), Tint: colors.Text, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { startScript(app, run.ScriptID) }}
+						return phone.IconButton{TestID: "script-run-" + run.ScriptID, Icon: lucide.Play, Label: saying(cx, locales.ScriptsRun), Tint: colors.Text, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { app.StartScript(run.ScriptID) }}
 					}},
 				}}}),
 				phone.Hairline(cx, phone.Inset+30),

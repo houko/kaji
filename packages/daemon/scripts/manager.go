@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -262,9 +263,30 @@ func (m *Manager) ListStatuses(workspaceID, cwd string) ([]protocol.ScriptStatus
 			WorkspaceID: workspaceID,
 			Name:        sc.Name,
 			Command:     sc.Command,
+			Service:     IsService(sc),
 		})
 	}
 	return out, nil
+}
+
+// Running lists the scripts that run in every workspace, by workspace and ID, without their output.
+func (m *Manager) Running() []protocol.ScriptStatus {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []protocol.ScriptStatus{}
+	for _, rs := range m.running {
+		rs.mu.Lock()
+		st := rs.status
+		rs.mu.Unlock()
+		if st.Running {
+			st.OutputTail = ""
+			out = append(out, st)
+		}
+	}
+	slices.SortFunc(out, func(a, b protocol.ScriptStatus) int {
+		return cmp.Or(cmp.Compare(a.WorkspaceID, b.WorkspaceID), cmp.Compare(a.ScriptID, b.ScriptID))
+	})
+	return out
 }
 
 func (m *Manager) Start(workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {
@@ -351,6 +373,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 			Running:     true,
 			Port:        port,
 			StartedAt:   &now,
+			Service:     IsService(*target),
 		},
 	}
 	if IsService(*target) && port > 0 {

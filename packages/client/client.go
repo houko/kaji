@@ -1295,6 +1295,15 @@ func (c *Client) ListScripts(ctx context.Context, workspaceID, cwd string) (list
 	return list, resp.Error, err
 }
 
+// RunningScripts lists the scripts that run in every workspace, without their output. An older daemon, which cannot say, gives none.
+func (c *Client) RunningScripts(ctx context.Context) ([]protocol.ScriptStatus, error) {
+	if !c.ServerInfo().Features.RunningScripts {
+		return nil, nil
+	}
+	var out []protocol.ScriptStatus
+	return out, c.Call(ctx, protocol.MsgScriptRunningReq, nil, &out)
+}
+
 func (c *Client) StartScript(ctx context.Context, workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {
 	var out protocol.ScriptStatus
 	return out, c.Call(ctx, protocol.MsgScriptStartReq, map[string]string{"workspaceId": workspaceID, "cwd": cwd, "scriptId": scriptID}, &out)

@@ -53,7 +53,9 @@ type ClientCapabilities struct {
 
 // ServerFeatures advertises daemon capabilities returned in status.server_info.
 type ServerFeatures struct {
-	ScriptRunTarget     bool `json:"scriptRunTarget,omitempty"`
+	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
+	// RunningScripts means script.running.request lists the scripts that run in every workspace.
+	RunningScripts      bool `json:"runningScripts,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
 	TaskRules           bool `json:"taskRules,omitempty"`
 	IdempotentArena     bool `json:"idempotentArena,omitempty"`

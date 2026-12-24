@@ -690,6 +690,16 @@ scriptsRestart:
   message: 重启
 scriptsEmpty:
   message: 当前工作区未配置脚本
+scriptsRunNamed:
+  message: "运行 {name}"
+scriptsStopNamed:
+  message: "停止 {name}"
+scriptsToggleMain:
+  message: "运行或停止项目"
+scriptsOpenBrowser:
+  message: "在浏览器中打开 {address}"
+sidebarScriptsRunning:
+  message: "正在运行：{names}"
 scriptsConfigure:
   message: 让智能体配置
 scriptsConfigFailed:

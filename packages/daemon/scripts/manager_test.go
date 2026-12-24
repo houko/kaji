@@ -44,6 +44,32 @@ func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
 	}
 }
 
+func TestRunningListsEveryWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	writeKajiYAML(t, dir, "scripts:\n  - id: dev\n    command: echo up; sleep 30\n  - id: web\n    type: service\n    command: sleep 30\n  - id: once\n    command: exit 0\n")
+	m := NewManager(nil)
+	defer m.Close()
+	if got := m.Running(); got == nil || len(got) != 0 {
+		t.Fatalf("nothing runs, but got %+v", got)
+	}
+	for _, run := range [][2]string{{"b", "dev"}, {"a", "web"}, {"a", "dev"}, {"a", "once"}} {
+		if _, err := m.Start(run[0], dir, run[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return len(m.Running()) == 3 && statuses(t, m, "a", dir)[0].OutputTail != ""
+	})
+	for i, want := range []protocol.ScriptStatus{{WorkspaceID: "a", ScriptID: "dev"}, {WorkspaceID: "a", ScriptID: "web", Service: true}, {WorkspaceID: "b", ScriptID: "dev"}} {
+		if got := m.Running()[i]; got.WorkspaceID != want.WorkspaceID || got.ScriptID != want.ScriptID || got.Service != want.Service || got.OutputTail != "" {
+			t.Errorf("running %d = %+v, want %+v", i, got, want)
+		}
+	}
+	if list := statuses(t, m, "c", dir); !list[1].Service || list[0].Service {
+		t.Errorf("scripts that never ran: %+v", list)
+	}
+}
+
 func TestStopRunRejectsStaleInstance(t *testing.T) {
 	dir := t.TempDir()
 	writeKajiYAML(t, dir, "scripts:\n  - id: dev\n    command: sleep 30\n")

@@ -426,6 +426,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 								},
 							},
 							rowMutedGlyph(cx, item),
+							rowRunningGlyph(cx, app, item),
 						},
 					},
 					core.Show{
@@ -476,6 +477,19 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		Trigger:  trigger,
 		Children: rowMenu(cx, app, item, bucket),
 	}
+}
+
+// rowRunningGlyph marks a workspace whose scripts run, such as a server left on, and names them.
+func rowRunningGlyph(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
+	names := core.NewMemo(cx, func() string { return strings.Join(app.RunningScriptsOf(item().ID), ", ") })
+	return core.Show{When: func() bool { return names.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+		return ui.Tooltip{
+			TestID:   "ws-running-" + item().ID,
+			TextFunc: func() string { return locales.SidebarScriptsRunning(cx, names.Get()) },
+			Style:    core.Style{FlexShrink: core.NoShrink},
+			Trigger:  theme.Icon(lucide.Play, 11, ui.ColorsOf(cx).Muted),
+		}
+	}}
 }
 
 // rowDetails is the line under a row's title with its branch and where it came from, each while the list's Display options show it.

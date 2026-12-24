@@ -83,6 +83,7 @@ func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
 }
 func TestKajiScheduleWebhookTriggersVisual(t *testing.T) { automation.ScheduleWebhookTriggersVisual(t) }
 func TestKajiSchedulesAndScriptsVisual(t *testing.T)     { automation.SchedulesAndScriptsVisual(t) }
+func TestKajiHeaderRun(t *testing.T)                     { automation.HeaderRun(t) }
 func TestKajiScriptsConfigDesktop(t *testing.T)          { automation.ScriptsConfigDesktop(t) }
 func TestKajiScriptsConfigPhone(t *testing.T)            { automation.ScriptsConfigPhone(t) }
 func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
