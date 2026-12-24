@@ -234,7 +234,7 @@ func TestToolCatalogPolicies(t *testing.T) {
 func TestCallerScopedAgentTools(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
 	dir := t.TempDir()
-	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Title: "Lead"}})
+	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Model: "kaji-deep", Title: "Lead"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,6 +244,14 @@ func TestCallerScopedAgentTools(t *testing.T) {
 	call(t, cs, "create_agent", map[string]any{"provider": "demo/kaji-fast", "initialPrompt": "write a haiku", "title": "Poet"}, &created)
 	if created.ParentAgentID != lead.ID || created.WorkspaceID != "ws-1" || created.Cwd != dir || created.Model != "kaji-fast" {
 		t.Fatalf("subagent not scoped to caller: %+v", created)
+	}
+	var same agentSummary
+	call(t, cs, "create_agent", map[string]any{"title": "Same", "notifyOnFinish": false}, &same)
+	if same.Provider != "demo" || same.Model != "kaji-deep" {
+		t.Fatalf("a subagent without a provider does not run its caller's: %+v", same)
+	}
+	if msg := callErr(t, connect(t, srv, ""), "create_agent", map[string]any{"cwd": dir}); !strings.Contains(msg, "no provider given") {
+		t.Fatalf("a client without a provider: %s", msg)
 	}
 	if subs := am.FinishSubscriptions(lead.ID); len(subs) != 1 || subs[0].ChildAgentID != created.AgentID {
 		t.Fatalf("expected a finish subscription for the subagent: %+v", subs)

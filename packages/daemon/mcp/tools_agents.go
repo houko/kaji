@@ -24,7 +24,7 @@ type listAgentsInput struct {
 
 type createAgentInput struct {
 	Profile          string            `json:"profile,omitempty" jsonschema:"Agent profile to start from, by name or ID (from list_profiles). It supplies the provider, model, mode, thinking option, instructions and MCP servers; pass the other settings only to override them"`
-	Provider         string            `json:"provider,omitempty" jsonschema:"Provider ID or provider/model (claude, codex, opencode, cursor, kimi, pi, omp, gemini, demo). Call list_providers and list_models when unsure"`
+	Provider         string            `json:"provider,omitempty" jsonschema:"Provider ID or provider/model (claude, codex, opencode, cursor, kimi, pi, omp, gemini, demo). An agent that leaves it out starts a child with its own provider, model and thinking option. Call list_providers and list_models when unsure"`
 	Model            string            `json:"model,omitempty" jsonschema:"Optional model ID"`
 	Title            string            `json:"title,omitempty" jsonschema:"Optional agent title"`
 	InitialPrompt    string            `json:"initialPrompt,omitempty" jsonschema:"Initial task prompt for the agent"`
@@ -279,7 +279,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 
 	createDesc := "Create a coding agent with an initial prompt. Returns without waiting for completion. Requires a profile (see list_profiles) or a provider (and usually a model); call list_providers and list_models first if unsure."
 	if c.caller != "" {
-		createDesc = "Create a subagent. Without workspaceId it runs in your own workspace; you get a message when it finishes, errors, needs permission or is closed unless notifyOnFinish is false. Returns without waiting for completion. Requires a profile (see list_profiles) or a provider (and usually a model); call list_providers and list_models first if unsure."
+		createDesc = "Create a subagent. Without workspaceId it runs in your own workspace; you get a message when it finishes, errors, needs permission or is closed unless notifyOnFinish is false. Returns without waiting for completion. The subagent runs your own provider, model and thinking option unless you name a profile (see list_profiles) or a provider; a provider without a model uses that provider's default model. In your project it also follows your task rules."
 	}
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "create_agent",
