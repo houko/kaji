@@ -299,6 +299,9 @@ func (s *Service) ForgeInfo(ctx context.Context, cwd string) *protocol.ForgeInfo
 	info := &protocol.ForgeInfo{ID: id, Host: webHost, RepoPath: remote.Path, WebURL: "https://" + webHost + "/" + remote.Path}
 	if _, err := exec.LookPath(protocol.LookupForgeDefinition(id).CLI); err == nil {
 		info.CLIInstalled = true
+		if id == "github" {
+			info.SignedIn = s.signIns.get(ctx, webHost)
+		}
 	}
 	return info
 }

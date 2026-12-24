@@ -108,9 +108,6 @@ func TestBoardCardDispatch(t *testing.T) {
 	if !strings.Contains(review.LastMessage, "Summarize the readme") {
 		t.Fatalf("last message: %q", review.LastMessage)
 	}
-	if ws, _, _ := d.store.GetWorkspace(started.WorkspaceID); ws.BoardStatus != protocol.BoardInReview {
-		t.Fatalf("workspace column not mirrored: %q", ws.BoardStatus)
-	}
 	sawReview := false
 	for !sawReview {
 		select {
@@ -121,6 +118,10 @@ func TestBoardCardDispatch(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("no board.changed event for the card entering review")
 		}
+	}
+	// The event goes out once the workspace shows the card's column.
+	if ws, _, _ := d.store.GetWorkspace(started.WorkspaceID); ws.BoardStatus != protocol.BoardInReview {
+		t.Fatalf("workspace column not mirrored: %q", ws.BoardStatus)
 	}
 
 	if _, err := cl.SendBackBoardCard(ctx, card.ID, "Add a table of contents"); err != nil {

@@ -318,7 +318,11 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 					return settingsSectionViews[app.SettingsSection.Get()].label(cx)
 				}
 				return locales.NavSettings(cx)
-			}, nil),
+			}, core.Show{
+				// With several hosts the pages that set up a daemon say whose, and can go to another's.
+				When: func() bool { return !phone.Get() && app.MultiHost() },
+				Then: func(cx *core.Scope) core.Node { return settingsHostSwitcher(cx, app) },
+			}),
 			motion.Reveal{
 				When: listShown,
 				Then: func(cx *core.Scope) core.Node { return settingsList(cx, app) },
@@ -381,6 +385,19 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 			}},
 		},
 	}
+}
+
+// settingsHostSwitcher names the host the settings of a daemon belong to, with the menu of hosts.
+func settingsHostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return shellkit.HostSwitcher(cx, app, "settings-host", ui.Button{Variant: ui.ButtonOutline, Size: ui.SizeSmall}, motion.MenuFace{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Symmetric(5, 10), MaxWidth: core.Pt(240)},
+		Children: []core.Node{
+			shellkit.HostDot(cx, app),
+			core.Text{ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
+			theme.Icon(lucide.ChevronsUpDown, 12, colors.Muted),
+		},
+	})
 }
 
 // settingsScroll is the Settings detail column, which a setting row scrolls itself into view in.
@@ -500,6 +517,13 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		motion.FormSection{
+			// These belong to the active host's daemon, the rest of the page to this app.
+			TitleFunc: func() string {
+				if app.MultiHost() {
+					return app.ActiveHostName()
+				}
+				return ""
+			},
 			Children: []core.Node{
 				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsAgentAutomation,
 					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.review-auto-send"},
