@@ -229,6 +229,10 @@ func TerminalSplits(t *testing.T) {
 	}
 	app.WaitForGone("id:terminal-tab-"+started.ID, 5*time.Second)
 	app.WaitFor("id:split-divider-", 5*time.Second)
+	shown := fixture.ReadState(app, activePanes)
+	if l, r := app.Find("id:tiled-pane-slot-"+shown[0].ID).Bounds(), app.Find("id:tiled-pane-slot-"+shown[1].ID).Bounds(); l.Origin.X+l.Size.Width > r.Origin.X+1 {
+		t.Fatalf("the panes overlap when their tab returns: %v and %v", l, r)
+	}
 	if n := len(terms(first)); n != 2 {
 		t.Fatalf("%d terminals are left, want 2", n)
 	}
