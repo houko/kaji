@@ -949,6 +949,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
+			ChildAgentModel:         true,
 			DispatchAttachments:     true,
 			TaskRules:               true,
 			IdempotentArena:         true,

@@ -42,6 +42,7 @@ func TestKajiAgentReferences(t *testing.T)                 { agents.AgentReferen
 func TestKajiAgentSearchQuery(t *testing.T)                { agents.AgentSearchQuery(t) }
 func TestKajiAgentTitlesVisualAcceptance(t *testing.T)     { agents.AgentTitlesVisualAcceptance(t) }
 func TestKajiAutoPermissionMode(t *testing.T)              { agents.AutoPermissionMode(t) }
+func TestKajiSubagentModel(t *testing.T)                   { agents.SubagentModel(t) }
 func TestKajiAgentBrief(t *testing.T)                      { agents.AgentBrief(t) }
 func TestKajiAgentProfile(t *testing.T)                    { agents.AgentProfile(t) }
 func TestKajiGoalModeChip(t *testing.T)                    { agents.GoalModeChip(t) }

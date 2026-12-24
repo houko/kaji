@@ -2817,6 +2817,12 @@ settingsToolGroupVisuals:
   message: "ビジュアル返信"
 settingsToolGroupVisualsDesc:
   message: "エージェントがチャットに表示するグラフ・表・図"
+composerSubagents:
+  message: "サブエージェント: {model}"
+composerSubagentsFollow:
+  message: "メインエージェントと同じ"
+composerSubagentsScope:
+  message: "{host} のすべての会話に適用"
 composerModelDefault:
   message: "デフォルト"
 providerDetails:
