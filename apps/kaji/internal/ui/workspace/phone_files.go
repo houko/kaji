@@ -56,7 +56,7 @@ func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
 	list := func() bool { return f.listing.Get() || !open() }
 	phone.InPage(cx, func() bool { return !list() && f.listed.Get() }, func() { f.listing.Set(true) })
 	phone.InPage(cx, func() bool { return f.listing.Get() && !f.listed.Get() && open() }, func() { f.listing.Set(false) })
-	phone.InPage(cx, func() bool { return list() && f.dir.Get() != "" && (f.listed.Get() || !open()) }, func() { f.enter(parentFolder(f.dir.GetUntracked())) })
+	phone.InPage(cx, func() bool { return list() && f.dir.Get() != "" && (f.listed.Get() || !open()) }, func() { f.enter(f.above(f.dir.GetUntracked())) })
 	phone.InPage(cx, f.searching.Get, f.endSearch)
 	return core.View{TestID: "pane-editor", Style: phone.Fill, Children: []core.Node{
 		core.Show{When: list, Then: f.folder, Else: f.file},
@@ -162,6 +162,19 @@ func (f *phoneFiles) call(cx *core.Scope, ask func(ctx context.Context, cl *clie
 func (f *phoneFiles) enter(dir string) {
 	f.endSearch()
 	f.dir.Set(dir)
+}
+
+// above is the folder whose list has dir: further up than its parent when dir's row merges folders that hold nothing but the next.
+func (f *phoneFiles) above(dir string) string {
+	entries := f.entries.GetUntracked()
+	for up := parentFolder(dir); ; up = parentFolder(up) {
+		if slices.ContainsFunc(entries[up], func(e protocol.FileEntry) bool { return e.Path == dir }) {
+			return up
+		}
+		if up == "" {
+			return parentFolder(dir)
+		}
+	}
 }
 
 func (f *phoneFiles) endSearch() {
