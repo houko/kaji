@@ -782,6 +782,38 @@ settingsInterfaceSize:
   message: インターフェースサイズ
 settingsCodeSize:
   message: コードサイズ
+terminalFont:
+  message: "ターミナルのフォント"
+terminalFontSystem:
+  message: "システムの等幅フォント"
+terminalFontSize:
+  message: "ターミナルの文字サイズ"
+terminalFontSizeCode:
+  message: "コードサイズと同じ"
+terminalDarkTheme:
+  message: "ダーク時の配色"
+terminalLightTheme:
+  message: "ライト時の配色"
+terminalThemeKaji:
+  message: "Kaji"
+terminalCursor:
+  message: "カーソル"
+terminalCursorBlock:
+  message: "ブロック"
+terminalCursorBar:
+  message: "縦棒"
+terminalCursorUnderline:
+  message: "下線"
+terminalCursorBlink:
+  message: "カーソルを点滅"
+terminalImport:
+  message: "ほかのターミナルから読み込む"
+terminalImportDetail:
+  message: "フォントとカーソル、Ghostty ではテーマも読み込みます"
+terminalImported:
+  message: "{app} の見た目を読み込みました"
+terminalImportFailed:
+  message: "{app} から読み込めませんでした: {error}"
 settingsShowWorkspaceTabs:
   message: "ワークスペースのタブ"
 settingsEnterToSend:
