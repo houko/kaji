@@ -311,6 +311,7 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 	if err != nil {
 		return protocol.AgentSnapshot{}, err
 	}
+	m.inheritFromCaller(&req)
 	hooks := m.lifecycleHooks()
 	var createEnv map[string]string
 	if hooks != nil {
@@ -324,11 +325,11 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 		if strings.TrimSpace(rule.Body) == "" || rule.Version < 1 {
 			return protocol.AgentSnapshot{}, errors.New("invalid task rule")
 		}
-		req.Config.SystemPrompt = strings.TrimSpace(req.Config.SystemPrompt + "\n\n" + rule.Body)
+		req.Config.SystemPrompt = strings.TrimSpace(req.Config.SystemPrompt + "\n\n" + ruleBlock(rule))
 	}
 	providerID := req.Config.Provider
 	if providerID == "" {
-		providerID = "demo"
+		return protocol.AgentSnapshot{}, ErrNoProvider
 	}
 	limits, err := createLimits(req, m.limitConfig())
 	if err != nil {

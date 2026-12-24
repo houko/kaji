@@ -1146,23 +1146,7 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 					return
 				}
 			}
-			data, err := d.files.ReadBytes(meta.Cwd, meta.Path)
-			if err != nil {
-				sendErr(err.Error())
-				return
-			}
-			respMeta, _ := json.Marshal(protocol.FileBeginMeta{
-				Cwd:       meta.Cwd,
-				Path:      meta.Path,
-				Size:      int64(len(data)),
-				Direction: "download",
-			})
-			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, frame.StreamID, respMeta))
-			for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
-				end := min(off+protocol.FileTransferChunkSize, len(data))
-				client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, frame.StreamID, data[off:end]))
-			}
-			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
+			go d.sendFile(client, frame.StreamID, meta)
 			return
 		}
 		if meta.Size > 16*1024*1024 {
@@ -1224,6 +1208,28 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 		}
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
 	}
+}
+
+// sendFile streams one workspace file to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
+func (d *Daemon) sendFile(client *wsClient, streamID uint32, meta protocol.FileBeginMeta) {
+	send := func(op protocol.FileTransferOpcode, payload []byte) {
+		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(op, streamID, payload))
+	}
+	data, err := d.files.ReadBytes(meta.Cwd, meta.Path)
+	if err != nil {
+		send(protocol.FileOpError, []byte(err.Error()))
+		return
+	}
+	begin, _ := json.Marshal(protocol.FileBeginMeta{Cwd: meta.Cwd, Path: meta.Path, Size: int64(len(data)), Direction: "download"})
+	send(protocol.FileOpBegin, begin)
+	for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
+		if !client.waitOutboundBelow(protocol.MaxOutboundBufferBytes / 2) {
+			send(protocol.FileOpError, []byte("the connection stopped taking data"))
+			return
+		}
+		send(protocol.FileOpChunk, data[off:min(off+protocol.FileTransferChunkSize, len(data))])
+	}
+	send(protocol.FileOpEnd, nil)
 }
 
 func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
@@ -2199,6 +2205,9 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 }
 
 func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.CreateWorkspaceRequest, wsID, groupID string) (protocol.Workspace, error) {
+	if a := req.InitialAgent; a != nil && a.Provider == "" && a.ProfileID == "" {
+		return protocol.Workspace{}, creationRejectedError{agent.ErrNoProvider}
+	}
 	var proj *protocol.Project
 	if req.ProjectID != "" {
 		if p, ok, _ := d.store.GetProject(req.ProjectID); ok {

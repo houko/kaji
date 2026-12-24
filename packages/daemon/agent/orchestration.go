@@ -280,11 +280,8 @@ func (m *Manager) turnMcpServers(snap protocol.AgentSnapshot) map[string]protoco
 	return out
 }
 
-// KajiToolsOffered reports whether turns of an agent of providerID receive the daemon's own MCP server, applying the same checks as turnMcpServers. agentID names an existing agent whose InjectKajiTools opt-in counts; "" stands for an agent about to be created without one. An empty providerID is the default provider Create picks.
+// KajiToolsOffered reports whether turns of an agent of providerID receive the daemon's own MCP server, applying the same checks as turnMcpServers. agentID names an existing agent whose InjectKajiTools opt-in counts; "" stands for an agent about to be created without one.
 func (m *Manager) KajiToolsOffered(providerID, agentID string) bool {
-	if providerID == "" {
-		providerID = "demo"
-	}
 	m.orch.mu.Lock()
 	launch := m.orch.launch[agentID]
 	tools := m.orch.tools
@@ -356,6 +353,37 @@ func (m *Manager) resolveCreateCaller(req protocol.CreateAgentRequest) (protocol
 		}
 	}
 	return req, nil
+}
+
+// inheritFromCaller fills in what an agent leaves out of a request for a child, after applyProfile had its say. Without a provider the child runs what its caller runs. A request that names a provider or model gets that provider's own defaults for the rest, since models and thinking levels belong to a provider. A child in the caller's project also follows the task rules the caller was given.
+func (m *Manager) inheritFromCaller(req *protocol.CreateAgentRequest) {
+	caller, ok := m.Get(req.CallerAgentID)
+	if !ok {
+		return
+	}
+	cfg := &req.Config
+	if cfg.Provider == "" {
+		cfg.Provider = caller.Provider
+		if cfg.Model == "" {
+			cfg.Model = caller.Model
+			if cfg.ThinkingOption == "" {
+				cfg.ThinkingOption = caller.ThinkingOption
+			}
+		}
+	}
+	if cfg.Rules == nil && m.sameProject(caller.WorkspaceID, req.WorkspaceID) {
+		cfg.Rules = slices.Clone(caller.Rules)
+	}
+}
+
+// sameProject reports whether two workspaces are the same one or belong to one project.
+func (m *Manager) sameProject(a, b string) bool {
+	if a == b {
+		return true
+	}
+	wa, okA, errA := m.store.GetWorkspace(a)
+	wb, okB, errB := m.store.GetWorkspace(b)
+	return errA == nil && errB == nil && okA && okB && wa.ProjectID != "" && wa.ProjectID == wb.ProjectID
 }
 
 // SendMessage delivers a prompt to an agent, honoring SourceAgentID, ActiveTurnBehavior and NotifyOnFinish.

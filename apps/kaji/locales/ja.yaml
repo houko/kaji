@@ -1500,6 +1500,18 @@ explorerRename:
   message: 名前を変更…
 explorerRevealFinder:
   message: ファイルマネージャーで表示
+explorerSaveToComputer:
+  message: このコンピュータに保存…
+explorerSaveToDevice:
+  message: このデバイスに保存…
+explorerSaveDownloading:
+  message: "{name} をダウンロードしています…"
+explorerSaveFailed:
+  message: "{name} を保存できませんでした: {error}"
+explorerSaveTooLarge:
+  message: "{name} は {size} あります。{limit} を超えるファイルは、ほかのコンピュータからまだ保存できません。"
+explorerRevealFailed:
+  message: "{name} をファイルマネージャーで表示できませんでした: {error}"
 chatDropFilesTitle:
   message: ファイルをドロップして添付
 chatFilesAttached:
@@ -2411,10 +2423,34 @@ secretsScopeWorkspace:
   message: ワークスペース
 secretsRedacted:
   message: "シークレット {name}（マスク済み）"
-terminalSplit:
-  message: ターミナル分割
-terminalUnsplit:
-  message: 単一表示
+terminalSplitRight:
+  message: 右に分割
+terminalSplitDown:
+  message: 下に分割
+terminalClosePane:
+  message: ペインを閉じる
+terminalSwapNext:
+  message: 次のペインと入れ替え
+terminalBalance:
+  message: 分割を均等にする
+terminalZoom:
+  message: ペインを拡大
+terminalZoomed:
+  message: 拡大中
+terminalReset:
+  message: ターミナルをリセット
+terminalCopyScrollback:
+  message: すべての出力をコピー
+terminalCopied:
+  message: コピーしました
+terminalDropPath:
+  message: ドロップしてパスを挿入
+terminalExited:
+  message: 終了しました
+terminalRestart:
+  message: 再起動
+terminalConnectionLost:
+  message: 接続が切れました
 gitIssuesTitle:
   message: Issue
 gitIssuesEmpty:
@@ -3501,16 +3537,12 @@ terminalFind:
   message: ターミナル内を検索
 terminalFindPlaceholder:
   message: 検索
-terminalFindCount:
-  message: "{selected} / {total}"
 terminalFindNoMatches:
   message: 一致なし
 terminalFindNext:
   message: 次の一致
 terminalFindPrevious:
   message: 前の一致
-terminalFindClose:
-  message: 検索を閉じる
 terminalNewFromProfile:
   message: プロファイルから新規ターミナル
 newWsLaunch:
@@ -4405,8 +4437,10 @@ turnSummaryDetails:
   message: ターンの詳細を表示
 usageResetsIn:
   message: "{duration}後にリセット"
-usageResettingNow:
-  message: まもなくリセット
+usageWindowReset:
+  message: リセット済み
+usageReadAt:
+  message: "{time}時点"
 usageRunsOutAt:
   message: "{time}に上限到達の見込み"
 usageMayHaveRunOut:
@@ -5364,6 +5398,12 @@ usageErrorNotInstalled:
   message: "未インストール"
 usageErrorNoQuota:
   message: "使用量の上限が報告されていません"
+usageErrorExpired:
+  message: "サインインの期限が切れました。エージェントを開くか、もう一度サインインしてください。"
+usageErrorRateLimited:
+  message: "プロバイダーが使用量の読み取り回数を制限しています"
+usageErrorUnreachable:
+  message: "プロバイダーから使用量を読み取れませんでした"
 navRemoteDesktop:
   message: "リモートデスクトップ"
 remoteDesktopClose:

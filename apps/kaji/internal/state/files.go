@@ -3,10 +3,12 @@ package state
 import (
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -447,6 +449,59 @@ func (s *AppState) RevealInExplorer(path string) {
 	s.ExplorerTab.Set("files")
 	s.RevealFilePath.Set("")
 	s.RevealFilePath.Set(path)
+}
+
+// FilesOnThisDevice reports whether the active host's files are on the device the app runs on, where its file manager can show them. A browser has no file manager to open.
+func (s *AppState) FilesOnThisDevice() bool {
+	return s.LocalProviderHost() && s.Scope.Env().OS() != core.OSWeb
+}
+
+// RevealInFileManager shows a workspace file or folder in this device's file manager.
+func (s *AppState) RevealInFileManager(rel string) {
+	ws := s.SelectedWorkspace()
+	if ws == nil {
+		return
+	}
+	s.Scope.RevealFile(filepath.Join(ws.Cwd, filepath.FromSlash(rel)), func(err error) {
+		if err != nil {
+			s.NotifyError(locales.ExplorerRevealFailed(s.Scope, path.Base(rel), err.Error()))
+		}
+	})
+}
+
+// SaveFileHere copies a workspace file from its host to a place the user chooses on the device the app runs on.
+func (s *AppState) SaveFileHere(e protocol.FileEntry) {
+	cl, ws := s.Client(), s.SelectedWorkspace()
+	if cl == nil || ws == nil {
+		return
+	}
+	name := path.Base(e.Path)
+	if e.Size > protocol.MaxFileDownloadBytes {
+		s.NotifyError(locales.ExplorerSaveTooLarge(s.Scope, name, FormatBytes(uint64(e.Size)), FormatBytes(protocol.MaxFileDownloadBytes)))
+		return
+	}
+	s.NotifyInfo(locales.ExplorerSaveDownloading(s.Scope, name))
+	cwd := ws.Cwd
+	go func() {
+		// Long enough for the largest file over a slow link.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		data, err := cl.DownloadFile(ctx, cwd, e.Path)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(locales.ExplorerSaveFailed(s.Scope, name, err.Error()))
+				return
+			}
+			s.Scope.SaveFile(core.SaveOptions{Name: name, Data: data}, func(saved bool, _ string, err error) {
+				switch {
+				case err != nil:
+					s.NotifyError(locales.ExplorerSaveFailed(s.Scope, name, err.Error()))
+				case saved:
+					s.NotifyInfo(locales.FileSaved(s.Scope, name))
+				}
+			})
+		})
+	}()
 }
 
 // syncDirectory refreshes projects and agents through cursor-based directory changes, so a reconnect transfers only what changed. The mirror is reset when the client talks to a different daemon.

@@ -57,3 +57,33 @@ func TestCLIRunWithProfile(t *testing.T) {
 		t.Fatalf("an unknown profile must name the available ones: %v", err)
 	}
 }
+
+func TestCLIRunInsideAnAgentTakesItsProvider(t *testing.T) {
+	t.Setenv("KAJI_HOST", "")
+	t.Setenv("KAJI_HOME", "")
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cl.Close() })
+	lead, err := cl.CreateAgent(t.Context(), protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", ThinkingOption: "high"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KAJI_AGENT_ID", lead.ID)
+	t.Setenv("KAJI_HOST", d.WSURL())
+	out, err := runCLI(t, "-o", "json", "run", "--wait-timeout", "30s", "hello")
+	var res agentcmd.RunResult
+	if err != nil || json.Unmarshal([]byte(out), &res) != nil {
+		t.Fatalf("run: %v %s", err, out)
+	}
+	child, err := cl.GetAgent(t.Context(), res.AgentID)
+	if err != nil || child.ParentAgentID != lead.ID || child.Model != "kaji-fast" || child.ThinkingOption != "high" {
+		t.Fatalf("subagent = %+v, %v", child, err)
+	}
+}

@@ -45,7 +45,7 @@ func TestCreateFromProfile(t *testing.T) {
 			t.Fatal("no turn ran")
 		}
 		r := reqs[len(reqs)-1]
-		if r.SystemPrompt != "Review only.\n\nFocus on tests.\n\nWrite English." {
+		if r.SystemPrompt != "Review only.\n\nFocus on tests.\n\n<kaji-rule id=\"r\" version=\"1\">\nWrite English.\n</kaji-rule>" {
 			t.Fatalf("system prompt %q", r.SystemPrompt)
 		}
 		if r.Model != "large" || r.Mode != protocol.AgentModePlan || r.ThinkingOption != "high" || r.Options["fast_mode"] != true {

@@ -607,7 +607,7 @@ func TestTaskRulesPersistAtLaunch(t *testing.T) {
 	}
 	waitSettled(t, restarted, a.ID)
 	reqs := sp.requestsFor(a.ID)
-	if len(reqs) != 1 || reqs[0].SystemPrompt != "role\n\nold" || a.Rules[0].Body != "old" {
+	if len(reqs) != 1 || reqs[0].SystemPrompt != "role\n\n<kaji-rule id=\"r\" version=\"1\">\nold\n</kaji-rule>" || a.Rules[0].Body != "old" {
 		t.Fatalf("wrong revision: %+v", reqs)
 	}
 }
