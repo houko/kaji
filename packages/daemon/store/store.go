@@ -793,6 +793,24 @@ func (s *Store) FetchTimeline(agentID string, afterSeq int64, limit int, include
 	return out, hasMore, lastSeq, nil
 }
 
+// RetireTimelineRow marks one timeline row as retired and drops it from the search index.
+func (s *Store) RetireTimelineRow(agentID string, seq int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE timeline_rows SET retired = 1 WHERE agent_id = ? AND seq = ?`, agentID, seq); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM agent_search_text WHERE agent_id = ? AND seq = ? AND kind != ?`, agentID, seq, protocol.SearchKindTitle); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // RetireTimelineAfter marks all timeline rows with seq > toSeq as retired (used by rewind) and drops them from the search and files indexes.
 func (s *Store) RetireTimelineAfter(agentID string, toSeq int64) error {
 	s.mu.Lock()
