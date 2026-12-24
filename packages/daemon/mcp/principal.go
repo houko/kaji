@@ -4,6 +4,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -209,6 +210,31 @@ func (c *catalog) authorize(tool string) error {
 		return fmt.Errorf("permission denied: %s requires %s", tool, toolPermissions[tool])
 	}
 	return nil
+}
+
+// checkReadDir keeps the cwd of a read tool inside the registered workspaces when the session principal has no workspace.write, as the daemon does for read-only sessions. An optional cwd left out is the tool's to resolve.
+func (c *catalog) checkReadDir(ctx context.Context, tool string, args any) error {
+	p, err := c.livePrincipal()
+	if err != nil || p == nil || toolPermissions[tool] != protocol.PermWorkspaceRead || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
+		return err
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Cwd *string `json:"cwd"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return err
+	}
+	if in.Cwd == nil {
+		return nil
+	}
+	if c.readDir == nil {
+		return errors.New("permission denied: this client cannot read directories")
+	}
+	return c.readDir(ctx, *in.Cwd)
 }
 
 // clampMode limits a requested agent mode to the session principal's ceiling; sessions without a principal keep the mode unchanged.

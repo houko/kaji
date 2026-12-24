@@ -395,6 +395,7 @@ func Start(opts Options) (*Daemon, error) {
 		Bots:           d.bots,
 		Config:         cfgMgr.Config,
 		Principal:      d.activePrincipal,
+		ReadDir:        func(ctx context.Context, dir string) error { return d.checkReadable(ctx, dir) },
 	})
 	if w, werr := newWorkspaceWatcher(d.git, func(cwd string, status protocol.CheckoutStatus) {
 		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{
@@ -1137,6 +1138,12 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			return
 		}
 		if meta.Direction == "download" {
+			if !client.permissions().has(protocol.PermWorkspaceWrite) {
+				if err := d.checkReadable(context.Background(), meta.Cwd, meta.Path); err != nil {
+					sendErr(err.Error())
+					return
+				}
+			}
 			data, err := d.files.ReadBytes(meta.Cwd, meta.Path)
 			if err != nil {
 				sendErr(err.Error())
@@ -1218,6 +1225,10 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 }
 
 func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
+	if err := d.checkReadPaths(ctx, client, sm); err != nil {
+		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, err)
+		return
+	}
 	if d.handleAccessSessionRPC(client, sm) {
 		return
 	}
