@@ -44,6 +44,23 @@ func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
 	}
 }
 
+func TestStatusesTellServices(t *testing.T) {
+	dir := t.TempDir()
+	writeKajiYAML(t, dir, "scripts:\n  - id: dev\n    command: sleep 30\n  - id: web\n    type: service\n    command: sleep 30\n")
+	m := NewManager(nil)
+	defer m.Close()
+	for _, when := range []string{"before a run", "while running"} {
+		if list := statuses(t, m, "ws", dir); list[0].Service || !list[1].Service {
+			t.Errorf("%s: %+v", when, list)
+		}
+		for _, id := range []string{"dev", "web"} {
+			if _, err := m.Start("ws", dir, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestStopRunRejectsStaleInstance(t *testing.T) {
 	dir := t.TempDir()
 	writeKajiYAML(t, dir, "scripts:\n  - id: dev\n    command: sleep 30\n")

@@ -56,6 +56,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},
 				Children: []core.Node{headerBreadcrumbs(cx, app, shortPath), headerStatusGlyph(cx, app)},
 			},
+			headerRun(cx, app),
 			headerAutomations(cx, app),
 			divider(),
 			branchMenu(cx, app),

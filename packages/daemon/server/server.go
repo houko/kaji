@@ -949,6 +949,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
+			RunningScripts:          true,
 			ChildAgentModel:         true,
 			DispatchAttachments:     true,
 			TaskRules:               true,
@@ -1947,6 +1948,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			reply.Error = err.Error()
 		}
 		d.sendSessionMessage(client, reply)
+
+	case protocol.MsgScriptRunningReq:
+		running := d.scripts.Running()
+		for i := range running {
+			running[i].OutputTail = ""
+		}
+		d.sendSessionReply(client, protocol.MsgScriptRunningResp, sm.RequestID, running, nil)
 
 	case protocol.MsgScriptStartReq:
 		var req struct {

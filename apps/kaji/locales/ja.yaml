@@ -692,6 +692,16 @@ scriptsRestart:
   message: 再起動
 scriptsEmpty:
   message: このワークスペースにスクリプトはありません
+scriptsRunNamed:
+  message: "{name} を実行"
+scriptsStopNamed:
+  message: "{name} を停止"
+scriptsToggleMain:
+  message: "プロジェクトを実行または停止"
+scriptsOpenBrowser:
+  message: "{address} をブラウザで開く"
+sidebarScriptsRunning:
+  message: "実行中: {names}"
 scriptsConfigure:
   message: エージェントに設定してもらう
 scriptsConfigFailed:

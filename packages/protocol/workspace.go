@@ -323,6 +323,8 @@ type ScriptStatus struct {
 	StartedAt   *time.Time `json:"startedAt,omitempty"`
 	// Health is the TCP probe state of a running service: "pending" | "healthy" | "unhealthy" (empty when not running).
 	Health string `json:"health,omitempty"`
+	// Service marks a long-running server rather than a script that ends by itself.
+	Service bool `json:"service,omitempty"`
 }
 
 // Schedule defines a scheduled coding agent task run on a cron or interval cadence, by webhook or PR triggers, or both.

@@ -708,6 +708,21 @@ scriptsRestart:
   message: Restart
 scriptsEmpty:
   message: No scripts configured for this workspace
+scriptsRunNamed:
+  message: "Run {name}"
+  description: "Runs a script of the workspace; name is what the project calls it, such as dev."
+scriptsStopNamed:
+  message: "Stop {name}"
+  description: "Stops a running script; name is what the project calls it, such as dev."
+scriptsToggleMain:
+  message: "Run or stop the project"
+  description: "Keyboard action that runs the workspace's main script, or stops it while it runs."
+scriptsOpenBrowser:
+  message: "Open {address} in the browser"
+  description: "Opens a running service in the Browser pane; address is a host and port."
+sidebarScriptsRunning:
+  message: "Running: {names}"
+  description: "Tooltip in the workspace list; names are the scripts that run there, separated by commas."
 scriptsConfigure:
   message: Let an agent set them up
 scriptsConfigFailed:

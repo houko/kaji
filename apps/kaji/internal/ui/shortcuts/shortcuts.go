@@ -138,6 +138,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellToggleReview(cx)
 	case "pane.terminal.toggle":
 		return locales.ShellToggleTerminal(cx)
+	case "script.main.toggle":
+		return locales.ScriptsToggleMain(cx)
 	case "split.review":
 		return locales.PaneSplitReview(cx)
 	case "split.close":

@@ -262,6 +262,7 @@ func (m *Manager) ListStatuses(workspaceID, cwd string) ([]protocol.ScriptStatus
 			WorkspaceID: workspaceID,
 			Name:        sc.Name,
 			Command:     sc.Command,
+			Service:     IsService(sc),
 		})
 	}
 	return out, nil
@@ -351,6 +352,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 			Running:     true,
 			Port:        port,
 			StartedAt:   &now,
+			Service:     IsService(*target),
 		},
 	}
 	if IsService(*target) && port > 0 {
