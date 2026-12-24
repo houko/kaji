@@ -68,7 +68,7 @@ func TestGatheredAgentsReportOnce(t *testing.T) {
 	waitFor(t, "the gathered message", func() bool { return len(sp.requestsFor(lead.ID)) == 1 })
 	waitSettled(t, mgr, lead.ID)
 	got := sp.requestsFor(lead.ID)[0].Prompt
-	for _, want := range []string{"All 3 agents", "done: work on Alpha", "done: work on Beta", "(Gamma) finished"} {
+	for _, want := range []string{"All 3 agents", "done: work on Alpha", "done: work on Beta", "(Gamma) has had no work yet"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("message lacks %q: %s", want, got)
 		}
@@ -133,4 +133,42 @@ func TestGatherCountsAClosedAgentAsDone(t *testing.T) {
 	if got := sp.requestsFor(lead.ID)[0].Prompt; !strings.Contains(got, "(Beta) was closed") {
 		t.Fatalf("gathered message: %s", got)
 	}
+}
+
+// An agent created with a message at its end, but without a prompt, has nothing to end.
+func TestGatherDoesNotWaitForAnAgentWithoutWork(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	lead := createChild(t, mgr, "", "Lead")
+	a := startWorker(t, mgr, sp, lead.ID, "Alpha")
+	idle := createChild(t, mgr, lead.ID, "Beta")
+	mgr.SubscribeFinish(lead.ID, idle.ID)
+	waiting, err := mgr.GatherFinish(lead.ID, []string{a, idle.ID})
+	if err != nil || !slices.Equal(waiting, []string{a}) {
+		t.Fatalf("waiting for %v %v", waiting, err)
+	}
+	sp.release(a)
+	waitFor(t, "the gathered message", func() bool { return len(sp.requestsFor(lead.ID)) == 1 })
+	if got := sp.requestsFor(lead.ID)[0].Prompt; !strings.Contains(got, "(Beta) has had no work yet") || !strings.Contains(got, "done: work on Alpha") {
+		t.Fatalf("gathered message: %s", got)
+	}
+}
+
+func TestGatherOfAgentsThatEndedInAnEarlierGroup(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	lead := createChild(t, mgr, "", "Lead")
+	a, b, c := startWorker(t, mgr, sp, lead.ID, "Alpha"), startWorker(t, mgr, sp, lead.ID, "Beta"), startWorker(t, mgr, sp, lead.ID, "Gamma")
+	if _, err := mgr.GatherFinish(lead.ID, []string{a, b, c}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{a, b} {
+		sp.release(id)
+		waitSettled(t, mgr, id)
+		waitDone(t, mgr, lead.ID, id)
+	}
+	if waiting, err := mgr.GatherFinish(lead.ID, []string{a, b}); err != nil || len(waiting) != 0 {
+		t.Fatalf("waiting for %v %v", waiting, err)
+	}
+	waitFor(t, "the message about the first two", func() bool { return len(sp.requestsFor(lead.ID)) == 1 })
+	sp.release(c)
+	waitFor(t, "the message about the third", func() bool { return len(sp.requestsFor(lead.ID)) == 2 })
 }

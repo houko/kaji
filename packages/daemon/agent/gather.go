@@ -36,7 +36,8 @@ func (m *Manager) GatherFinish(callerID string, agentIDs []string) ([]string, er
 
 	groupID := "fg-" + uuid.NewString()[:8]
 	left := make(map[string]bool)
-	var joined, added []store.FinishSubscription
+	added := make(map[string]bool)
+	var joined []store.FinishSubscription
 	m.orch.mu.Lock()
 	for _, id := range ids {
 		sub := store.FinishSubscription{ID: "fs-" + uuid.NewString()[:8], CallerAgentID: callerID, ChildAgentID: id, CreatedAt: time.Now().UTC()}
@@ -53,16 +54,14 @@ func (m *Manager) GatherFinish(callerID string, agentIDs []string) ([]string, er
 		sub.GroupID = groupID
 		m.orch.subs[sub.ID] = sub
 		joined = append(joined, sub)
-		if !known {
-			added = append(added, sub)
-		}
+		added[sub.ID] = !known
 	}
 	m.orch.mu.Unlock()
 	for _, sub := range joined {
 		_ = m.store.SaveFinishSubscription(sub)
 	}
-	// An agent without a subscription until now may have ended before it; one that runs reports its end itself.
-	for _, sub := range added {
+	// An agent that runs reports its end itself. One that is idle never will when the caller had no subscription until now, or subscribed on creating it and has given it no work since.
+	for _, sub := range joined {
 		child, ok := m.Get(sub.ChildAgentID)
 		if !ok {
 			m.dropSubscription(sub.ID)
@@ -72,15 +71,22 @@ func (m *Manager) GatherFinish(callerID string, agentIDs []string) ([]string, er
 			continue
 		}
 		n := finishNotice{reason: "finished", event: protocol.AgentNotificationFinished}
-		if child.Status == protocol.AgentStatusError {
+		switch rows, _, err := m.store.FetchTimelineTail(child.ID, 1, false); {
+		case child.Status == protocol.AgentStatusError:
 			n = finishNotice{reason: "errored", event: protocol.AgentNotificationErrored}
+		case err == nil && len(rows) == 0:
+			n.reason = "has had no work yet"
+		case !added[sub.ID]:
+			// Its turn is just ending, or it waits for a lock.
+			continue
 		}
 		m.endSubscription(sub, child, n, "")
 	}
-	// Agents that moved here from an earlier group may have been the last it waited for.
+	// Agents that moved here from an earlier group may have been the last it waited for, or all be done already.
 	for id := range left {
 		m.deliverGathered(id)
 	}
+	m.deliverGathered(groupID)
 
 	waiting := []string{}
 	m.orch.mu.Lock()
