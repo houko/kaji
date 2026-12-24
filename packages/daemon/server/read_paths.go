@@ -64,7 +64,7 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 	readNoPath: {
 		// Agents and their history
 		protocol.MsgAgentSearchReq, protocol.MsgFetchAgentsReq, protocol.MsgFetchAgentReq, protocol.MsgCreationSubscribeReq, protocol.MsgWaitForFinishReq, protocol.MsgFetchTimelineReq, protocol.MsgTimelineSetSubscriptionReq, protocol.MsgTimelineListPromptsReq,
-		protocol.MsgAgentReadReq, protocol.MsgAgentActivityReq, protocol.MsgBackgroundWorkListReq, protocol.MsgProviderSubagentsListReq, protocol.MsgProviderSubagentTimelineReq, protocol.MsgAgentLockListReq,
+		protocol.MsgAgentReadReq, protocol.MsgAgentActivityReq, protocol.MsgAgentBriefReq, protocol.MsgBackgroundWorkListReq, protocol.MsgProviderSubagentsListReq, protocol.MsgProviderSubagentTimelineReq, protocol.MsgAgentLockListReq,
 		protocol.MsgAgentMoveEstimateReq, protocol.MsgAgentMoveListReq, protocol.MsgAgentImportPreflightReq, protocol.MsgMirrorListReq, protocol.MsgWorkspaceMirrorPackageReq, protocol.MsgWorkspaceMirrorUnsubscribeReq,
 		// Projects, workspaces, reviews and boards
 		protocol.MsgProjectListReq, protocol.MsgProjectIconReq, protocol.MsgProjectSuggestReq, protocol.MsgFetchWorkspacesReq, protocol.MsgWorkspaceEnvGetReq, protocol.MsgSecretListReq, protocol.MsgLabelListReq, protocol.MsgDirectoryChangesReq,

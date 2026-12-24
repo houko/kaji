@@ -5594,6 +5594,12 @@ taskRuleReview:
   message: "Review as rule"
 taskRuleBasis:
   message: "Task instructions"
+taskBriefInstructions:
+  message: "Instructions"
+taskBriefMcp:
+  message: "MCP servers"
+taskBriefProviderFiles:
+  message: "The provider also reads files of its own, such as CLAUDE.md."
 taskRuleScope:
   message: "Apply to new tasks in…"
 taskRuleGlobal:

@@ -5528,6 +5528,12 @@ taskRuleReview:
   message: "ルールとして確認"
 taskRuleBasis:
   message: "適用した指示"
+taskBriefInstructions:
+  message: "追加の指示"
+taskBriefMcp:
+  message: "MCP サーバー"
+taskBriefProviderFiles:
+  message: "CLAUDE.md などプロバイダーが自分で読むファイルは、ここには含まれません。"
 taskRuleScope:
   message: "新しいタスクへの適用範囲"
 taskRuleGlobal:
