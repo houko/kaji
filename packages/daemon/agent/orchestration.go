@@ -124,6 +124,7 @@ func (m *Manager) loadOrchestration() error {
 	if err != nil {
 		return err
 	}
+	groups := make(map[string]bool)
 	for _, sub := range subs {
 		if _, ok := m.Get(sub.CallerAgentID); !ok {
 			_ = m.store.DeleteFinishSubscription(sub.ID)
@@ -139,6 +140,13 @@ func (m *Manager) loadOrchestration() error {
 		if sub.FollowingSince != nil {
 			m.armFollowLimit(sub)
 		}
+		if sub.GroupID != "" {
+			groups[sub.GroupID] = true
+		}
+	}
+	for id := range groups {
+		// The daemon may have stopped between the last child's end and the message about it.
+		time.AfterFunc(0, func() { m.deliverGathered(id) })
 	}
 	return m.loadParentQuestions()
 }
@@ -557,9 +565,12 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	if callerID == "" || childID == "" || callerID == childID {
 		return ""
 	}
+	groupID := ""
 	m.orch.mu.Lock()
 	for id, sub := range m.orch.subs {
 		if sub.CallerAgentID == callerID && sub.ChildAgentID == childID {
+			// More work for a gathered child keeps its group waiting for it.
+			groupID = sub.GroupID
 			delete(m.orch.subs, id)
 			m.stopFollowTimerLocked(id)
 			_ = m.store.DeleteFinishSubscription(id)
@@ -569,6 +580,7 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 		ID:            "fs-" + uuid.NewString()[:8],
 		CallerAgentID: callerID,
 		ChildAgentID:  childID,
+		GroupID:       groupID,
 		CreatedAt:     time.Now().UTC(),
 	}
 	m.orch.subs[sub.ID] = sub
@@ -595,19 +607,28 @@ func (m *Manager) subsForChild(childID string) []store.FinishSubscription {
 	defer m.orch.mu.Unlock()
 	var out []store.FinishSubscription
 	for _, sub := range m.orch.subs {
-		if sub.ChildAgentID == childID {
+		if sub.ChildAgentID == childID && !sub.Done {
 			out = append(out, sub)
 		}
 	}
 	return out
 }
 
+// dropSubscription ends a subscription; the others of its group no longer wait for it.
 func (m *Manager) dropSubscription(id string) {
+	if groupID := m.forgetSubscription(id); groupID != "" {
+		m.deliverGathered(groupID)
+	}
+}
+
+func (m *Manager) forgetSubscription(id string) (groupID string) {
 	m.orch.mu.Lock()
+	groupID = m.orch.subs[id].GroupID
 	delete(m.orch.subs, id)
 	m.stopFollowTimerLocked(id)
 	m.orch.mu.Unlock()
 	_ = m.store.DeleteFinishSubscription(id)
+	return groupID
 }
 
 func (m *Manager) stopFollowTimerLocked(id string) {
@@ -655,11 +676,9 @@ func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID strin
 			// The turn was replaced by queued work (an interrupt); keep watching silently.
 			m.startFollowing(sub)
 		case errors.Is(turnErr, context.Canceled):
-			m.deliverNotice(sub, child, finishNotice{reason: "was canceled", event: protocol.AgentNotificationErrored})
-			m.dropSubscription(sub.ID)
+			m.endSubscription(sub, child, finishNotice{reason: "was canceled", event: protocol.AgentNotificationErrored}, turnID)
 		case turnErr != nil:
-			m.deliverNotice(sub, child, finishNotice{reason: "errored", event: protocol.AgentNotificationErrored})
-			m.dropSubscription(sub.ID)
+			m.endSubscription(sub, child, finishNotice{reason: "errored", event: protocol.AgentNotificationErrored}, turnID)
 		case heldAt(child, turnID) != nil:
 			// The child stopped for its cost cap or budget; its next turn waits until the limit is raised.
 			held := heldAt(child, turnID)
@@ -667,21 +686,17 @@ func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID strin
 			if held.Kind == protocol.LimitCostCap {
 				reason = "stopped: it reached its cost cap"
 			}
-			m.deliverNotice(sub, child, finishNotice{reason: reason, event: protocol.AgentNotificationFinished, held: held})
-			m.dropSubscription(sub.ID)
+			m.endSubscription(sub, child, finishNotice{reason: reason, event: protocol.AgentNotificationFinished, held: held}, turnID)
 		case pendingWork:
 			m.startFollowing(sub)
-			if sub.ReportedTurnID != turnID {
+			if sub.ReportedTurnID != turnID && sub.GroupID == "" {
 				m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, pendingWork: true})
 			}
 		case m.waitsForLock(child.ID) || m.inLaterTurn(child.ID, turnID):
 			// The child ended its turn to wait for a lock, which starts its next one or already did; keep watching silently.
 			m.startFollowing(sub)
 		default:
-			if sub.ReportedTurnID != turnID {
-				m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished})
-			}
-			m.dropSubscription(sub.ID)
+			m.endSubscription(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished}, turnID)
 		}
 	}
 }
@@ -709,7 +724,7 @@ func (m *Manager) releaseOrchestration(agentID string) {
 	}
 	m.closeParentQuestions(agentID)
 	for _, sub := range m.FinishSubscriptions(agentID) {
-		m.dropSubscription(sub.ID)
+		m.forgetSubscription(sub.ID)
 	}
 	m.orch.mu.Lock()
 	delete(m.orch.launch, agentID)
@@ -720,8 +735,7 @@ func (m *Manager) releaseOrchestration(agentID string) {
 // notifyFinishClosed tells every caller following child that it was closed (deleted or archived) and ends those subscriptions.
 func (m *Manager) notifyFinishClosed(child protocol.AgentSnapshot) {
 	for _, sub := range m.subsForChild(child.ID) {
-		m.deliverNotice(sub, child, finishNotice{reason: "was closed", event: protocol.AgentNotificationClosed})
-		m.dropSubscription(sub.ID)
+		m.endSubscription(sub, child, finishNotice{reason: "was closed", event: protocol.AgentNotificationClosed}, "")
 	}
 }
 
@@ -766,10 +780,12 @@ func (m *Manager) followLimitReached(subID string) {
 	if !ok {
 		return
 	}
-	if child, ok := m.Get(sub.ChildAgentID); ok {
-		m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, followLimit: true})
+	child, ok := m.Get(sub.ChildAgentID)
+	if !ok {
+		m.dropSubscription(subID)
+		return
 	}
-	m.dropSubscription(subID)
+	m.endSubscription(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, followLimit: true}, "")
 }
 
 // deliverNotice queues a marked notification on the caller. A caller that is gone, closed or archived silently ends the subscription.

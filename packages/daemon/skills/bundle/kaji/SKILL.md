@@ -23,6 +23,7 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `acquire_lock` `{ resource?, cwd?, reason?, noWait? }`, `release_lock` `{ resource?, cwd? }` and `list_locks` let agents take turns on the repository or a named resource. See Locks.
 - `wait_for_agent` `{ agent_id, timeout_ms? }` blocks until the current turn finishes and returns the last message. The default timeout is 30 seconds; pass a larger `timeout_ms` for long reasoning turns and call it again if it times out.
 - `stop_agent` `{ agent_id }` aborts the running turn.
+- `gather_agents` `{ agentIds }` turns the finish messages of several agents into one that arrives when all of them are done. Use it when you fan work out and need every result before you go on: start the agents, gather them, and end your turn.
 - `git_status` `{ cwd }` returns branch, dirty state, and diff summary.
 - `search_chats` `{ query, workspace_id?, limit?, offset? }` searches agent titles, messages, tool calls and touched files. Terms and `"phrases"` must all appear, `-term` excludes; fields narrow: `in:title|messages|tools`, `provider:`, `model:`, `status:running|idle|error|attention`, `workspace:`, `project:`, `label:`, `archived:true|false|any`, `pinned:true`, `parent:<agentId>`, `file:<path or glob>`, `pr:true|false|<number>`, `after:` / `before:` (ISO date, `today`, `yesterday`, `24h`, `3d`, `2w`).
 - `find_agents` `{ path, since?, until?, provider?, includeArchived?, limit? }` answers which agents changed a file (exact path, directory or glob), newest first, with the turn to open.
