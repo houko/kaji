@@ -271,6 +271,8 @@ type TerminalInfo struct {
 	CommandRunning bool `json:"commandRunning,omitempty"`
 	// ProfileID is the terminal profile the terminal was launched from.
 	ProfileID string `json:"profileId,omitempty"`
+	// Named reports that Title was given, at the start or by a rename: the program's titles no longer apply.
+	Named bool `json:"named,omitempty"`
 }
 
 // ScriptConfig defines a workspace setup or service script (from kaji.yaml / paseo.json).
