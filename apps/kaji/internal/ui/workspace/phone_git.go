@@ -84,6 +84,7 @@ func (g *phoneGit) standing(cx *core.Scope) core.Node {
 		}},
 		g.branch(cx),
 		g.ship.failure(cx, 0),
+		forgeSignInHint(cx, app, g.ops.refresh, core.Style{}),
 		core.Show{When: func() bool { return !app.Ship.Next().Disabled() || app.Ship.Running() }, Then: func(cx *core.Scope) core.Node { return g.ship.button(cx) }},
 	}}
 }

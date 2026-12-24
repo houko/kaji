@@ -26,6 +26,7 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 			settingItem(cx, app, "integrations.github-issues", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
 				theme.Textf(func() string { return "GitHub Issues" }, 14, ui.Semibold, colors.Text),
 				theme.Textf(func() string { return locales.IntegrationsGithubDetail(cx) }, 12.5, ui.Regular, colors.Muted),
+				settingsGitHubAccounts(cx, app),
 			}}),
 			settingItem(cx, app, "integrations.linear", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
 				theme.Textf(func() string { return "Linear" }, 14, ui.Semibold, colors.Text),
@@ -38,6 +39,67 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 				motion.Action{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
 			}}),
 		},
+	}
+}
+
+// settingsGitHubAccounts lists the GitHub hosts the active host's gh is signed in to, and the command that signs in to the others.
+func settingsGitHubAccounts(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	accounts := core.NewSignal[*protocol.ForgeAccounts](cx, nil)
+	failure := core.NewSignal(cx, "")
+	load := func() {
+		app.LoadGitHubAccounts(func(a protocol.ForgeAccounts, err error) {
+			failure.Set("")
+			if err != nil {
+				failure.Set(err.Error())
+				return
+			}
+			accounts.Set(&a)
+		})
+	}
+	cx.Effect(func() {
+		if app.ConnStatus.Get() == "connected" {
+			app.ActiveHostID.Get()
+			cx.Untrack(load)
+		}
+	})
+	def := protocol.LookupForgeDefinition("github")
+	line := func(text func() string, color func() core.Color) core.Node {
+		return theme.Textf(text, 12.5, ui.Regular, color)
+	}
+	return core.Group{
+		core.Show{When: func() bool { return failure.Get() != "" }, Then: func(cx *core.Scope) core.Node { return line(failure.Get, colors.Danger) }},
+		core.Show{When: func() bool { a := accounts.Get(); return a != nil && !a.CLIInstalled }, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "settings-github-missing", Children: []core.Node{line(func() string { return locales.ForgeCliNotInstalled(cx, def.CLI) }, colors.Text)}}
+		}},
+		core.Each(func() []protocol.ForgeAccount {
+			if a := accounts.Get(); a != nil {
+				return a.Accounts
+			}
+			return nil
+		}, func(a protocol.ForgeAccount) string { return a.Host }, func(cx *core.Scope, item func() protocol.ForgeAccount, _ func() int) core.Node {
+			signedOut := func() bool { in := item().SignedIn; return in != nil && !*in }
+			command := func() string { return def.SignInCommandFor(item().Host) }
+			return core.View{TestID: "settings-github-" + item().Host, Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+				line(func() string { return item().Host }, colors.Text),
+				line(func() string {
+					switch in := item().SignedIn; {
+					case in == nil:
+						return locales.ForgeAccountUnknown(cx)
+					case *in:
+						return locales.ForgeAccountSignedIn(cx)
+					}
+					return locales.ForgeAccountSignedOut(cx)
+				}, colors.Muted),
+				core.Show{When: signedOut, Then: func(cx *core.Scope) core.Node {
+					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+						core.Text{ContentFunc: command, Style: core.Style{FontFamily: ui.Mono, FontSize: 12}, StyleFunc: theme.Colored(colors.Text)},
+						motion.IconButton{TestID: "settings-github-copy-" + item().Host, Icon: lucide.Copy, Size: 24, LabelFunc: func() string { return locales.ActionCopy(cx) }, OnPress: func() { cx.SetClipboard(core.Untracked(cx, command)) }},
+					}}
+				}},
+			}}
+		}),
+		motion.Action{TestID: "settings-github-refresh", TextFunc: func() string { return locales.ExplorerRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: load},
 	}
 }
 

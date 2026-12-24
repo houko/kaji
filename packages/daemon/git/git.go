@@ -31,6 +31,7 @@ type Service struct {
 	Log *slog.Logger
 
 	fetches singleflight.Group
+	signIns signInCache
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
