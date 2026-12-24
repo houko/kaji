@@ -1449,6 +1449,16 @@ actionUnarchive:
   message: Restore workspace
 workspaceRestored:
   message: "Restored workspace {title}"
+worktreeRemovalFailed:
+  message: "Couldn't delete the worktree of {title}"
+worktreeRemovalPartial:
+  message: "Some of its files may already be gone."
+worktreeRemovalRunning:
+  message: "Deleting the worktree of {title}…"
+workspaceRestoring:
+  message: "Restoring {title}…"
+workspaceRestoredPartial:
+  message: "Restored {title}, but some of its files may be missing"
 chatFindPlaceholder:
   message: Find in conversation…
 chatExportMarkdown:

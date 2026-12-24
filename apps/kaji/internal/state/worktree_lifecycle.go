@@ -2,8 +2,14 @@ package state
 
 import (
 	"context"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -127,11 +133,13 @@ func (s *AppState) RestoreWorkspace(workspaceID string) {
 	if cl == nil || workspaceID == "" {
 		return
 	}
+	done := s.sayRestoring(workspaceID)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), restoreTimeout)
 		defer cancel()
 		resp, err := cl.RestoreWorkspace(ctx, workspaceID)
 		s.Scope.Post(func() {
+			done()
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
@@ -142,5 +150,119 @@ func (s *AppState) RestoreWorkspace(workspaceID string) {
 				s.RefreshWorkspaceSurface(resp.Workspace.ID, resp.Workspace.Cwd, resp.Workspace.BaseBranch)
 			}
 		})
+	}()
+}
+
+// restoreTimeout is how long restoring an archived workspace may take: the host first lets a deletion of its worktree that has begun come to its end, then checks the worktree out again.
+const restoreTimeout = 45 * time.Minute
+
+// sayRestoring tells that workspace id is being restored when that takes more than a moment, until the func it returns is called.
+func (s *AppState) sayRestoring(id string) (done func()) {
+	w := s.workspaceByID(id)
+	if w == nil {
+		return func() {}
+	}
+	toast := "workspace-restoring-" + id
+	stop := s.Scope.AfterFunc(time.Second, func() {
+		s.Toasts.Show(ui.ToastContent{ID: toast, Type: ui.ToastInfo, Title: locales.WorkspaceRestoring(s.Scope, w.Title), Duration: -1})
+	})
+	return func() {
+		stop()
+		s.Toasts.Dismiss(toast)
+	}
+}
+
+func worktreeRemovalToast(id string) string { return "worktree-removal-" + id }
+
+// noteWorktreeRemoval tells that the host could not delete the worktree of the archived workspace now, once for each failure, and takes it back when the worktree is gone or the workspace restored. prev is the workspace as it was known before, nil when it was not.
+func (s *AppState) noteWorktreeRemoval(prev *protocol.Workspace, now protocol.Workspace) {
+	failure := now.WorktreeRemovalError
+	if failure == nil && (prev == nil || prev.WorktreeRemovalError == nil) {
+		return
+	}
+	key := hostDraftKey(s.ActiveHostID.GetUntracked(), now.ID)
+	told := maps.Clone(s.Shell.removalsTold.GetUntracked())
+	if failure == nil {
+		delete(told, key)
+		_ = s.Shell.removalsTold.Set(told)
+		s.Toasts.Dismiss(worktreeRemovalToast(now.ID))
+		if !now.Archived && prev.WorktreeRemovalError.Partial {
+			s.Toasts.Show(ui.ToastContent{Type: ui.ToastWarning, Title: locales.WorkspaceRestoredPartial(s.Scope, now.Title), Duration: removalNoticeDuration})
+		}
+		return
+	}
+	at := failure.At.Format(time.RFC3339Nano)
+	if told[key] == at {
+		return
+	}
+	if told == nil {
+		told = map[string]string{}
+	}
+	told[key] = at
+	_ = s.Shell.removalsTold.Set(told)
+	s.showWorktreeRemovalFailure(now, *failure)
+}
+
+// removalNoticeDuration gives the notices about a worktree that was not deleted, which come long after the archive, time to be read.
+const removalNoticeDuration = 20 * time.Second
+
+// showWorktreeRemovalFailure says why the worktree of the archived workspace w is still on disk, and offers to try again and, on the device that has it, to show it.
+func (s *AppState) showWorktreeRemovalFailure(w protocol.Workspace, failure protocol.WorktreeRemovalError) {
+	reason := removalReason(failure.Message)
+	if failure.Partial {
+		reason = locales.WorktreeRemovalPartial(s.Scope) + "\n" + reason
+	}
+	toast := ui.ToastContent{
+		ID:          worktreeRemovalToast(w.ID),
+		Type:        ui.ToastError,
+		Title:       locales.WorktreeRemovalFailed(s.Scope, w.Title),
+		Description: reason,
+		Duration:    removalNoticeDuration,
+		Action:      locales.CleanupRetry(s.Scope),
+		OnAction:    func() { s.retryWorktreeRemoval(w, failure.Force) },
+	}
+	if s.FilesOnThisDevice() {
+		toast.Trailing = ui.Button{
+			TestID:   "worktree-removal-reveal",
+			TextFunc: func() string { return locales.ShellRevealInFiles(s.Scope) },
+			Variant:  ui.ButtonOutline,
+			Size:     ui.SizeSmall,
+			OnPress: func() {
+				s.Scope.RevealFile(w.Cwd, func(err error) {
+					if err != nil {
+						s.NotifyError(locales.ExplorerRevealFailed(s.Scope, filepath.Base(w.Cwd), err.Error()))
+					}
+				})
+			},
+		}
+	}
+	s.Toasts.Show(toast)
+}
+
+// removalReason is message short enough for a toast: the first line names what failed, the last ones say how.
+func removalReason(message string) string {
+	lines := strings.Split(strings.TrimSpace(message), "\n")
+	if len(lines) > 4 {
+		lines = slices.Concat(lines[:1], []string{"…"}, lines[len(lines)-2:])
+	}
+	return clipRunes(strings.Join(lines, "\n"), 300)
+}
+
+// retryWorktreeRemoval has the host delete the worktree of the archived workspace w again, uncommitted work included when force is set.
+func (s *AppState) retryWorktreeRemoval(w protocol.Workspace, force bool) {
+	cl := s.Client()
+	if cl == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		return
+	}
+	s.NotifyInfo(locales.WorktreeRemovalRunning(s.Scope, w.Title))
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), archiveTimeout)
+		defer cancel()
+		if _, err := cl.ArchiveWorkspace(ctx, w.ID, true, force); err != nil {
+			s.Scope.Post(func() {
+				s.showWorktreeRemovalFailure(w, protocol.WorktreeRemovalError{Message: err.Error(), Force: force})
+			})
+		}
 	}()
 }

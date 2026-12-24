@@ -301,6 +301,7 @@ func TestKajiWorktreeSharedDirsAtRiskVisual(t *testing.T) {
 func TestKajiWorktreeLifecycleVisualAcceptance(t *testing.T) {
 	workspaces.WorktreeLifecycleVisualAcceptance(t)
 }
+func TestKajiWorktreeRemovalTold(t *testing.T) { workspaces.WorktreeRemovalTold(t) }
 
 func TestKajiOutsideAgentMCPAccess(t *testing.T) { agents.OutsideAgentMCPAccess(t) }
 

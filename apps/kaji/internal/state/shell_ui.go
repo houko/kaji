@@ -123,6 +123,8 @@ type ShellUIState struct {
 	// HiddenProvenance lists the sidebar provenance filters that are on (SidebarHide*).
 	HiddenProvenance *core.Persisted[[]string]
 	completions      *core.Persisted[map[string]string]
+	// removalsTold is when each worktree the user was told about failed to be deleted, by host and workspace (noteWorktreeRemoval).
+	removalsTold *core.Persisted[map[string]string]
 
 	// Sidebar multi-select (Paseo sidebar-selection): Shift-click enters select mode, Cmd/Ctrl-click toggles, Shift-click selects a range from the anchor.
 	SelectedWorkspaceIDs *core.Signal[[]string]
@@ -232,6 +234,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarProjectHint:        core.NewPersisted(cx, "kaji.sidebarProjectHint", false, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
 		completions:               core.NewPersisted(cx, "kaji.completed", map[string]string{}, core.PersistOptions{}),
+		removalsTold:              core.NewPersisted(cx, "kaji.worktreeRemovalsTold", map[string]string{}, core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
@@ -685,8 +688,16 @@ func (sh *ShellUIState) finishArchive(batch int, worktrees []string, force bool)
 		}
 		delete(sh.pendingWorktreeRemoval, id)
 	}
+	kept := func(id, message string) {
+		if w := app.workspaceByID(id); w != nil {
+			app.showWorktreeRemovalFailure(*w, protocol.WorktreeRemovalError{Message: message, Force: force})
+		}
+	}
 	cl := app.Client()
-	if cl == nil || len(remove) == 0 {
+	if cl == nil {
+		for _, id := range remove {
+			kept(id, locales.DaemonNotConnected(app.Scope))
+		}
 		return
 	}
 	go func() {
@@ -695,7 +706,7 @@ func (sh *ShellUIState) finishArchive(batch int, worktrees []string, force bool)
 			_, err := cl.ArchiveWorkspace(ctx, id, true, force)
 			cancel()
 			if err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				app.Scope.Post(func() { kept(id, err.Error()) })
 			}
 		}
 	}()
