@@ -1273,10 +1273,16 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			upper, look := level.Get().staffed(hires.Get()), company.Get()
 			var generation int
 			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
-			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
+			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
+			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
 				OnResize:     func(int, int) { painted.Set(false) },
 				OnSuspend:    func() { painted.Set(false) },
-				OnDeviceLost: func(gpu.DeviceLostEvent) { generation++; painted.Set(false) },
+				OnDeviceLost: func(gpu.DeviceLostEvent) {
+					generation++
+					painted.Set(false)
+					// Its resources went with the device.
+					w.renderer = nil
+				},
 				OnReady: func(dev *gpu.Device) {
 					generation++
 					painted.Set(false)

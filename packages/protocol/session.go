@@ -123,6 +123,9 @@ const (
 	MsgCheckoutPushResp     = "checkout.push.response"
 	MsgCheckoutPullReq      = "checkout.pull.request"
 	MsgCheckoutPullResp     = "checkout.pull.response"
+	// MsgCheckoutFetchUpstreamReq brings what the checked-out branch pulls from up to date, unless that was done in the last minutes.
+	MsgCheckoutFetchUpstreamReq  = "checkout.fetch_upstream.request"
+	MsgCheckoutFetchUpstreamResp = "checkout.fetch_upstream.response"
 	MsgCheckoutStashReq     = "checkout.stash.request"
 	MsgCheckoutStashResp    = "checkout.stash.response"
 	MsgCheckoutPRCreateReq  = "checkout.forge.pr.create.request"

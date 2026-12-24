@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -145,7 +146,7 @@ func (d *Daemon) addACPCatalogEntry(id string) (protocol.DaemonConfig, error) {
 			c.Providers = make(map[string]protocol.ProviderUserConf)
 		}
 		conf := c.Providers[entry.ID]
-		conf.Extends = "acp"
+		conf.Extends = cmp.Or(entry.Extends, "acp")
 		conf.Label = entry.Title
 		conf.Description = entry.Description
 		conf.Command = entry.Command
@@ -175,7 +176,7 @@ func (d *Daemon) registerOptionProviders(reg *providers.Registry) {
 // replaceProviders rebuilds the provider registry from cfg and retires the previous one: its background probes stop, and its helper processes stop once the turns still running on them finish.
 func (d *Daemon) replaceProviders(cfg protocol.DaemonConfig) {
 	old := d.providers
-	d.providers = d.opts.providerRegistry(cfg, d.agentWorkers)
+	d.providers = d.opts.providerRegistry(cfg, d.cfgMgr.HomeDir(), d.agentWorkers)
 	d.plugins.SyncProviders(d.providers, cfg)
 	d.registerOptionProviders(d.providers)
 	d.agents.SetProviders(d.providers)

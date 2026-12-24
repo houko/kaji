@@ -229,7 +229,7 @@ func shipStepLabel(cx *core.Scope, app *state.AppState, step state.ShipStep, cr 
 		}
 		return locales.ShipRebase(cx, upstream)
 	case state.ShipPull:
-		return locales.GitPull(cx)
+		return pullLabel(cx, app)
 	case state.ShipReview:
 		return locales.ShipReview(cx)
 	case state.ShipCommitPushPR:
@@ -297,9 +297,11 @@ func shipStepIcon(kind state.ShipStepKind) func() *core.SVG {
 	return lucide.ArrowUp
 }
 
-// shipFailedStep names a failed step without the ellipsis of the dialog that started it: "Commit failed", not "Commit… failed".
+// shipFailedStep names a failed step without the ellipsis of the dialog that started it, "Commit failed", not "Commit… failed", and without the number of commits to pull.
 func shipFailedStep(cx *core.Scope, app *state.AppState, kind state.ShipStepKind, cr string) string {
 	switch kind {
+	case state.ShipPull:
+		return locales.GitPull(cx)
 	case state.ShipCommitDialog:
 		kind = state.ShipCommit
 	case state.ShipCreatePRForm:
@@ -452,6 +454,11 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 		LabelFunc: func() string { return locales.ShipMore(cx) },
 		Align:     core.AlignEnd,
 		Trigger:   ui.Button{Icon: lucide.ChevronDown, Variant: ui.ButtonOutline, Size: ui.SizeSmall},
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if open {
+				app.Ship.FetchUpstream()
+			}
+		},
 		Children: []core.Node{
 			core.Show{
 				When: func() bool { return view.Get().menu[0].Kind == state.ShipRebase },
@@ -498,7 +505,11 @@ func toolbarShipMenu(cx *core.Scope, menu motion.Menu, synced func() bool) core.
 	menu.LabelFunc = label
 	open := core.NewSignal(cx, false)
 	menu.Open = open.Get
-	menu.OnOpenChange = func(v bool, _ base.Reason) { open.Set(v) }
+	opened := menu.OnOpenChange
+	menu.OnOpenChange = func(v bool, reason base.Reason) {
+		open.Set(v)
+		opened(v, reason)
+	}
 	icon := func() *core.SVG {
 		if synced() {
 			return lucide.CircleCheck()

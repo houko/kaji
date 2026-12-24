@@ -293,6 +293,19 @@ func VerifyProvider(ctx context.Context, src ProviderSource, req protocol.Provid
 			return protocol.ProviderVerification{Reason: protocol.VerifyModel}
 		}
 	}
+	if c, ok := p.(interface {
+		CheckConnection(context.Context) (bool, error)
+	}); ok {
+		if checked, err := c.CheckConnection(ctx); checked {
+			switch {
+			case ctx.Err() != nil:
+				return protocol.ProviderVerification{Reason: protocol.VerifyTimeout}
+			case err != nil:
+				return protocol.ProviderVerification{Reason: protocol.VerifyFailed}
+			}
+			return protocol.ProviderVerification{Connected: true}
+		}
+	}
 	dir, err := os.MkdirTemp("", "kaji-check-")
 	if err != nil {
 		return protocol.ProviderVerification{Reason: protocol.VerifyFailed}

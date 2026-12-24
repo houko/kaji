@@ -55,7 +55,9 @@ type ClientCapabilities struct {
 type ServerFeatures struct {
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
 	// RunningScripts means script.running.request lists the scripts that run in every workspace.
-	RunningScripts      bool `json:"runningScripts,omitempty"`
+	RunningScripts bool `json:"runningScripts,omitempty"`
+	// ChildAgentModel means the daemon follows DaemonConfig.ChildAgentModel.
+	ChildAgentModel     bool `json:"childAgentModel,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
 	TaskRules           bool `json:"taskRules,omitempty"`
 	IdempotentArena     bool `json:"idempotentArena,omitempty"`
@@ -93,6 +95,8 @@ type ServerFeatures struct {
 	GoogleWork bool `json:"googleWork,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
+	// AgentBrief advertises agent.brief.request.
+	AgentBrief bool `json:"agentBrief,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

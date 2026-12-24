@@ -64,6 +64,8 @@ type TurnResult struct {
 	Persistence *protocol.AgentPersistenceHandle
 	Usage       *protocol.AgentUsage
 	LastText    string
+	// Model names the model that answered, for a provider whose model is not chosen in Kaji. It is empty when the agent's own model did.
+	Model string
 	// Compaction carries the context window tokens before and after that a provider reported for a compaction; only Compact sets it.
 	Compaction *protocol.CompactionDetail
 	// Settle, when set, tells the worker process that ran the turn that its outcome is stored, so the worker can forget it.
@@ -102,7 +104,7 @@ type Registry struct {
 }
 
 // builtinKinds lists the built-in provider adapters in display order.
-var builtinKinds = []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini"}
+var builtinKinds = []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", protocol.KajiAgentProviderID}
 
 // IsBuiltinProvider reports whether id names a built-in provider adapter.
 func IsBuiltinProvider(id string) bool {
@@ -114,9 +116,13 @@ func IsBuiltinProvider(id string) bool {
 	return false
 }
 
-// builtinProvider constructs the adapter for a built-in provider kind.
-func builtinProvider(kind string, conf protocol.ProviderUserConf) Provider {
+// builtinProvider constructs the adapter for a built-in provider kind. home is the daemon's data directory.
+func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) Provider {
 	switch kind {
+	case protocol.KajiAgentProviderID:
+		return NewKajiProvider(conf, home)
+	case protocol.NSGoBotProviderID:
+		return NewNSGoBotProvider(conf)
 	case "claude":
 		return NewClaudeProvider(conf)
 	case "codex":
@@ -205,7 +211,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf) Provider {
 }
 
 // derivedProvider builds a fresh adapter for a providers.<id> entry that sets `extends`.
-func derivedProvider(id string, conf protocol.ProviderUserConf) (Provider, string, error) {
+func derivedProvider(id string, conf protocol.ProviderUserConf, home string) (Provider, string, error) {
 	kind := strings.TrimSpace(conf.Extends)
 	if !ValidProviderID(id) {
 		return nil, "", fmt.Errorf("provider id %q must match ^[a-z][a-z0-9-]*$", id)
@@ -227,7 +233,7 @@ func derivedProvider(id string, conf protocol.ProviderUserConf) (Provider, strin
 			Source:      "custom",
 		}, conf), kind, nil
 	}
-	base := builtinProvider(kind, conf)
+	base := builtinProvider(kind, conf, home)
 	if base == nil {
 		return nil, "", fmt.Errorf("provider %q extends unknown provider %q", id, kind)
 	}
@@ -240,13 +246,13 @@ func NewPracticeRegistry() *Registry {
 	return &Registry{practiceOnly: true, ctx: ctx, cancel: cancel, providers: map[string]Provider{"demo": NewMockProvider()}, order: []string{"demo"}, versionCache: make(map[string]string)}
 }
 
-// NewRegistry creates the provider registry: built-in providers (Claude, Codex, OpenCode, Cursor, Kimi, Pi, OMP, Gemini) with their providers.<id> overrides, legacy custom ACP entries, provider profiles declared with `extends`, and the Demo provider.
+// NewRegistry creates the provider registry: built-in providers (Claude, Codex, OpenCode, Cursor, Kimi, Pi, OMP, Gemini, Kaji) with their providers.<id> overrides, legacy custom ACP entries, provider profiles declared with `extends`, and the Demo provider.
 func NewRegistry(cfg protocol.DaemonConfig) *Registry {
-	return NewRegistryWithSessions(cfg, nil)
+	return NewRegistryWithSessions(cfg, "", nil)
 }
 
-// NewRegistryWithSessions is NewRegistry with the sessions of the providers that support it running on host.
-func NewRegistryWithSessions(cfg protocol.DaemonConfig, host SessionHost) *Registry {
+// NewRegistryWithSessions is NewRegistry for the daemon whose data directory is home, with the sessions of the providers that support it running on host.
+func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host SessionHost) *Registry {
 	r := &Registry{
 		sessions:     host,
 		providers:    make(map[string]Provider),
@@ -255,7 +261,7 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, host SessionHost) *Regis
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	for _, kind := range builtinKinds {
 		conf := cfg.Providers[kind]
-		r.Register(r.newProfile(kind, kind, builtinProvider(kind, conf), conf))
+		r.Register(r.newProfile(kind, kind, builtinProvider(kind, conf, home), conf))
 	}
 
 	for _, custom := range cfg.CustomACP {
@@ -300,7 +306,7 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, host SessionHost) *Regis
 		return profiles[i].id < profiles[j].id
 	})
 	for _, entry := range profiles {
-		base, kind, err := derivedProvider(entry.id, entry.conf)
+		base, kind, err := derivedProvider(entry.id, entry.conf, home)
 		if err != nil {
 			r.invalid = append(r.invalid, err.Error())
 			continue

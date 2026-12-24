@@ -295,6 +295,8 @@ type AppState struct {
 	GitRecovery *GitRecoveryState
 	// Ship holds the Ship primary action's runs and the dialogs it opens (see ship.go and ship_run.go).
 	Ship *ShipState
+	// GitHistory pages through GitCommits.
+	GitHistory *GitHistoryState
 
 	// Workspace Explorer / Editor / Diff / Git / Browser / Scripts / Terminals
 	WorkspaceFiles   *core.Signal[[]protocol.FileEntry]
@@ -494,6 +496,9 @@ type AppState struct {
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
 	Mirror *MirrorState
 
+	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
+	hostAhead *core.Signal[time.Duration]
+
 	// Per-agent timelines & live PTY sessions
 	mu                   sync.Mutex
 	timelines            map[string]*core.Signal[[]protocol.TimelineRow]
@@ -570,6 +575,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
 		NavPref:              core.NewPersisted(cx, "kaji.activeNav", "", core.PersistOptions{}),
 		SidebarOpen:          core.NewSignal(cx, true),
+		hostAhead:            core.NewSignal(cx, time.Duration(0)),
 		ExplorerOpen:         core.NewSignal(cx, true),
 		ExplorerTab:          core.NewSignal(cx, "files"),
 		SidebarFilter:        core.NewSignal(cx, ""),
@@ -759,6 +765,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Prompts = newPromptsState(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 	s.Ship = newShipState(cx, s)
+	s.GitHistory = newGitHistoryState(cx, s)
 	s.Slot = newAttentionSlotState(cx, s)
 	s.initTaskRecords()
 	s.ScriptRuns = core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return scriptRuns(s.WorkspaceScripts.Get()) }, func(a, b []protocol.ScriptStatus) bool { return reflect.DeepEqual(a, b) })
@@ -1035,6 +1042,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.StudioCompany.reset()
 			s.HubHosts.Set(nil)
 			s.clearHostChoices()
+			s.hostAhead.Set(0)
 		}
 		s.PairingOffer.Set(nil)
 		s.PairingLink.Set("")
@@ -1115,7 +1123,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.Scope.Post(func() { s.upsertLabel(l) })
 		},
 		OnAgentUpdate: func(a protocol.AgentSnapshot) {
-			s.Scope.Post(func() { s.upsertAgent(a) })
+			s.Scope.Post(func() {
+				s.noteHostClock(a)
+				s.upsertAgent(a)
+			})
 		},
 		OnAgentDeleted: func(id string) {
 			s.Scope.Post(func() { s.removeAgent(id) })
@@ -1653,6 +1664,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		return
 	}
 	diffReq, diffOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
+	history := s.GitHistory.scope(cwd)
 	scriptsAtStart := s.scriptRevision
 	termsAtStart := s.terminalRevision
 	go func() {
@@ -1664,7 +1676,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		if diffOK {
 			diffResp, _ = cl.CheckoutDiff(ctx, diffReq)
 		}
-		commits, _ := cl.CheckoutCommits(ctx, cwd, 50)
+		commits, _ := cl.CheckoutCommits(ctx, history.request(0, historyPage))
 		branches, _ := cl.CheckoutBranches(ctx, cwd)
 		scriptList, scriptConfigErr, scriptErr := cl.ListScripts(ctx, wsID, cwd)
 		terms, termsErr := cl.ListTerminals(ctx, wsID)
@@ -1693,7 +1705,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			if reviewsErr == nil {
 				s.Reviews.apply(reviews...)
 			}
-			s.GitCommits.Set(commits)
+			s.GitHistory.applyFirst(history, commits)
 			s.GitBranches.Set(branches)
 			if scriptErr == nil {
 				s.ScriptsError.Set(scriptConfigErr)
@@ -2768,14 +2780,21 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			case s.Client() != cl:
 			case err != nil:
 				s.NotifyError(err.Error())
-			case s.CompactLayout.GetUntracked():
-				s.attachTerminal(cl, info, false)
 			default:
-				// The desk gives it a tab.
-				s.activateTerminal(info)
+				s.showNewTerminal(cl, info)
 			}
 		})
 	}()
+}
+
+// showNewTerminal shows a terminal the daemon has just started.
+func (s *AppState) showNewTerminal(cl *client.Client, info protocol.TerminalInfo) {
+	if s.CompactLayout.GetUntracked() {
+		s.attachTerminal(cl, info, false)
+		return
+	}
+	// The desk gives it a tab.
+	s.activateTerminal(info)
 }
 
 // AttachTerminal connects an NSGo base/terminal.Session to a daemon terminal slot via TerminalConn, for the compact layout's page.

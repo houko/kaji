@@ -15,14 +15,14 @@ import (
 
 const practiceMarker = ".studio-practice"
 
-func (opts Options) providerRegistry(cfg protocol.DaemonConfig, workers *agentworker.Host) *providers.Registry {
+func (opts Options) providerRegistry(cfg protocol.DaemonConfig, home string, workers *agentworker.Host) *providers.Registry {
 	if opts.StudioPractice {
 		return providers.NewPracticeRegistry()
 	}
 	if workers == nil {
-		return providers.NewRegistry(cfg)
+		return providers.NewRegistryWithSessions(cfg, home, nil)
 	}
-	return providers.NewRegistryWithSessions(cfg, workers)
+	return providers.NewRegistryWithSessions(cfg, home, workers)
 }
 
 // Require a fresh home on first launch. Never enroll a pre-existing daemon by enabling a flag.

@@ -4,6 +4,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -300,7 +301,7 @@ func (p *profileProvider) pendingRefresh() chan struct{} {
 	return p.refreshDone
 }
 
-// Refresh re-runs catalog discovery now and waits for it (bounded by ctx).
+// Refresh re-runs catalog discovery now and waits for it (bounded by ctx). Who asks knows which provider its error is about.
 func (p *profileProvider) Refresh(ctx context.Context) error {
 	if _, ok := p.base.(CatalogProvider); !ok {
 		return nil
@@ -316,7 +317,7 @@ func (p *profileProvider) Refresh(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.catalogErr != "" {
-		return fmt.Errorf("%s: %s", p.id, p.catalogErr)
+		return errors.New(p.catalogErr)
 	}
 	return nil
 }
@@ -335,8 +336,8 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 }
 
 func (p *profileProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
-	// A derived profile shares its base provider's session store; listing it again would duplicate every session.
-	if p.isCustom() && p.kind != "acp" {
+	// A derived profile shares its base provider's session store; listing it again would duplicate every session. Each bot has a conversation of its own.
+	if p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID {
 		return nil, nil
 	}
 	list, err := p.base.ListSessions(ctx, cwd)
@@ -344,6 +345,15 @@ func (p *profileProvider) ListSessions(ctx context.Context, cwd string) ([]proto
 		list[i].Provider = p.id
 	}
 	return list, err
+}
+
+// CheckConnection forwards the base provider's own connection check; ok is false when it has none.
+func (p *profileProvider) CheckConnection(ctx context.Context) (ok bool, err error) {
+	c, ok := p.base.(interface{ CheckConnection(context.Context) error })
+	if !ok {
+		return false, nil
+	}
+	return true, c.CheckConnection(ctx)
 }
 
 // SupportsSteering forwards the base provider's mid-turn steering support; the agent manager checks it on the registered (wrapped) provider.

@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -153,6 +154,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		} else if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
 			a.Status = protocol.AgentStatusIdle
 			a.ActiveTurnID = ""
+			a.TurnStartedAt = nil
 			a.PendingPermissions = nil
 			a, _ = st.SaveAgent(a)
 		}
@@ -589,6 +591,7 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 	goalRow := la.beginGoalTurnLocked(turnID, src)
 	la.snap.Status = protocol.AgentStatusRunning
 	la.snap.ActiveTurnID = turnID
+	la.snap.TurnStartedAt = new(time.Now().UTC())
 	la.snap.LastError = ""
 	if preview := protocol.PreviewText(req.Text); src == nil && preview != "" {
 		la.snap.LastUserText = preview
@@ -815,11 +818,7 @@ func (m *Manager) endTurn(la *liveAgent, snap protocol.AgentSnapshot, sink *mana
 		m.leaveTurn(snap.ID, turnID)
 		return
 	}
-	modelUsed := snap.Model
-	if modelUsed == "" {
-		modelUsed = snap.Provider
-	}
-	sink.finalize(time.Since(startedAt).Milliseconds(), modelUsed, res.Usage)
+	sink.finalize(time.Since(startedAt).Milliseconds(), cmp.Or(res.Model, snap.Model, snap.Provider), res.Usage)
 	m.finishTurn(la, turnID, &res, err)
 	res.Settled()
 	if hooks != nil {
@@ -1130,6 +1129,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	la.lastTurnID = turnID
 	la.lastTurnCanceled = errors.Is(turnErr, context.Canceled)
 	la.snap.ActiveTurnID = ""
+	la.snap.TurnStartedAt = nil
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
 	if preview := m.lastAssistantPreview(la.snap.ID); preview != "" {

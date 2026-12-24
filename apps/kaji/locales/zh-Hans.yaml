@@ -624,8 +624,12 @@ gitPush:
   message: 推送
 gitPull:
   message: 拉取
+gitPullCount:
+  message: "拉取 {count}"
 gitFetch:
   message: 获取
+gitAllBranches:
+  message: 全部分支
 gitCommits:
   message: 提交历史
 gitPullRequest:
@@ -642,8 +646,6 @@ gitChecksRunningCount:
   message: "{count, plural, other {检查项：# 项运行中}}"
 gitChecksPassedCount:
   message: "{count, plural, other {检查项：# 项通过}}"
-gitPulledLatest:
-  message: 已拉取最新提交
 gitPRCreated:
   message: 已创建 Pull Request
 explorerFiles:
@@ -2829,6 +2831,12 @@ settingsToolGroupVisuals:
   message: "可视化回复"
 settingsToolGroupVisualsDesc:
   message: "智能体在对话中展示的图表、表格和示意图"
+composerSubagents:
+  message: "子智能体：{model}"
+composerSubagentsFollow:
+  message: "跟随主智能体"
+composerSubagentsScope:
+  message: "对 {host} 上的所有对话生效"
 composerModelDefault:
   message: "默认"
 providerDetails:
@@ -5562,6 +5570,12 @@ taskRuleReview:
   message: "审阅为规则"
 taskRuleBasis:
   message: "执行依据"
+taskBriefInstructions:
+  message: "额外说明"
+taskBriefMcp:
+  message: "MCP 服务器"
+taskBriefProviderFiles:
+  message: "提供商还会自行读取 CLAUDE.md 等文件，这里不列出。"
 taskRuleScope:
   message: "应用于以下范围的新任务"
 taskRuleGlobal:
@@ -7785,3 +7799,45 @@ phSettingsAddress:
   message: "地址"
 phSettingsRemove:
   message: "移除电脑"
+settingsProviderNotSetUp:
+  message: "未设置"
+kajiAgentService:
+  message: "模型服务"
+kajiAgentServiceApi:
+  message: "接口类型"
+kajiAgentServiceApiByModel:
+  message: "按模型自动选择"
+kajiAgentServiceUrl:
+  message: "服务地址"
+kajiAgentServiceKey:
+  message: "API key"
+kajiAgentServiceKeyKept:
+  message: "留空则沿用已保存的 key"
+kajiAgentServiceKeyAgain:
+  message: "请输入这个服务的 key"
+shellAgentNoService:
+  message: "请先在提供商设置里配置模型服务，然后刷新。"
+nsgoBotConnection:
+  message: "连接"
+nsgoBotAddress:
+  message: "地址"
+nsgoBotAccess:
+  message: "访问码"
+nsgoBotAccessHint:
+  message: "在机器人的电脑上运行这条命令，把输出粘贴到这里：{command}"
+nsgoBotAccessKept:
+  message: "留空则沿用已保存的访问码"
+shellAgentNoBot:
+  message: "请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。"
+forgeCliNotInstalled:
+  message: "这台主机没有安装 {cli}，无法使用拉取请求"
+forgeNotSignedIn:
+  message: "{cli} 未登录 {host}"
+forgeSignInTerminal:
+  message: "在终端里登录"
+forgeAccountSignedIn:
+  message: "已登录"
+forgeAccountSignedOut:
+  message: "未登录"
+forgeAccountUnknown:
+  message: "无法确认登录状态"
