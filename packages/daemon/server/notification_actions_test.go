@@ -53,7 +53,7 @@ func TestBuildNotificationAction(t *testing.T) {
 		t.Fatalf("a permission without a plain operation offers nothing: %+v", act)
 	}
 	long := perm
-	long.Command = strings.Repeat("x", notificationOperationLimit+1)
+	long.Command = strings.Repeat("x", protocol.GlanceableOperationLimit+1)
 	if act := buildNotificationAction(waiting([]protocol.AgentPermissionRequest{long}, nil), protocol.AttentionPermission); act != nil {
 		t.Fatalf("an operation too long to show offers nothing: %+v", act)
 	}

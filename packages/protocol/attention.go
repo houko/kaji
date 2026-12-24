@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Attention, presence and notification routing messages (Paseo-compatible names).
@@ -174,6 +175,22 @@ func PermissionOperationText(p AgentPermissionRequest) string {
 		return c
 	}
 	return strings.TrimSpace(p.FilePath)
+}
+
+// GlanceableOperationLimit is the longest operation a notification or a Live Activity shows in full; a longer one gets no Allow button, as the user could not read all of what they allow.
+const GlanceableOperationLimit = 220
+
+// highRiskCommand matches commands never offered to allow outside the app (Cindy's notification actions): deleting recursively or by force, running as root, rewriting history, wiping disks and piping downloads into a shell. These are approved in the app only.
+var highRiskCommand = regexp.MustCompile(`(?i)(\brm\s+-\S*[rf]|\brm\b.*--(recursive|force)\b|\bsudo\b|\bdoas\b|\bmkfs|\bdd\s+if=|\bshutdown\b|\breboot\b|\bgit\s+push\b.*(--force|\s-f\b|\s\+)|\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-\S*f|\bchmod\s+-R\b|\bchown\s+-R\b|\b(curl|wget)\b.*\|\s*(sudo\s+)?(ba|z|fi)?sh\b|>\s*/dev/(sd|disk|nvme|hd)|:\(\)\s*\{)`)
+
+// GlanceablePermission returns the permission agent a waits on and its operation, when it may be answered at a glance, from a notification or the Lock Screen: it is the only request pending, so a press cannot answer a different one, and it has a plain operation short enough to show in full and not high-risk.
+func GlanceablePermission(a AgentSnapshot) (p AgentPermissionRequest, op string, ok bool) {
+	if len(a.PendingPermissions) != 1 || len(a.PendingQuestions) != 0 {
+		return p, "", false
+	}
+	p = a.PendingPermissions[0]
+	op = PermissionOperationText(p)
+	return p, op, op != "" && utf8.RuneCountInString(op) <= GlanceableOperationLimit && !highRiskCommand.MatchString(op)
 }
 
 // AgentAttentionEvent tells clients an agent finished, failed or asked for permission. ShouldNotify is true only for the one client the daemon picked to show an in-app/OS notification.

@@ -145,3 +145,23 @@ func TestAgentAndWorkspaceStateBuckets(t *testing.T) {
 		t.Errorf("other workspaces must not count, got %q", got)
 	}
 }
+
+func TestGlanceablePermission(t *testing.T) {
+	agent := func(cmds ...string) AgentSnapshot {
+		var a AgentSnapshot
+		for i, c := range cmds {
+			a.PendingPermissions = append(a.PendingPermissions, AgentPermissionRequest{ID: string(rune('a' + i)), Command: c})
+		}
+		return a
+	}
+	if p, op, ok := GlanceablePermission(agent("go test ./...")); !ok || p.ID != "a" || op != "go test ./..." {
+		t.Fatalf("a plain command: %+v %q %v", p, op, ok)
+	}
+	question := agent("ls")
+	question.PendingQuestions = []AgentQuestionRequest{{ID: "q"}}
+	for name, a := range map[string]AgentSnapshot{"none": agent(), "two": agent("ls", "ls"), "with a question": question, "no operation": agent(""), "high risk": agent("sudo ls"), "too long": agent(strings.Repeat("x", GlanceableOperationLimit+1))} {
+		if _, _, ok := GlanceablePermission(a); ok {
+			t.Errorf("%s: answerable at a glance", name)
+		}
+	}
+}
