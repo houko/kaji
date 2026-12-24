@@ -2831,6 +2831,15 @@ settingsToolGroupVisuals:
   message: "Visual replies"
 settingsToolGroupVisualsDesc:
   message: "Charts, tables and diagrams agents show in the chat"
+composerSubagents:
+  message: "Subagents: {model}"
+  description: "What the agents run that this agent creates; model is a model's name or composerSubagentsFollow."
+composerSubagentsFollow:
+  message: "Same as the main agent"
+  description: "The choice that subagents run the same model as the agent that creates them."
+composerSubagentsScope:
+  message: "For every conversation on {host}"
+  description: "Heading of the subagent model menu; host is the computer's name."
 composerModelDefault:
   message: "Default"
 providerDetails:

@@ -2791,6 +2791,12 @@ settingsToolGroupVisuals:
   message: "可视化回复"
 settingsToolGroupVisualsDesc:
   message: "智能体在对话中展示的图表、表格和示意图"
+composerSubagents:
+  message: "子智能体：{model}"
+composerSubagentsFollow:
+  message: "跟随主智能体"
+composerSubagentsScope:
+  message: "对 {host} 上的所有对话生效"
 composerModelDefault:
   message: "默认"
 providerDetails:

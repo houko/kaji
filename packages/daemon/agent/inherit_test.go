@@ -43,6 +43,45 @@ func TestChildRunsWhatItsCallerRuns(t *testing.T) {
 	}
 }
 
+func TestChildRunsTheModelChosenForIt(t *testing.T) {
+	mgr, _, _ := newOrchestrationManager(t)
+	var cfg protocol.DaemonConfig
+	mgr.SetLimitConfig(func() protocol.DaemonConfig { return cfg })
+	lead, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted", Model: "large", ThinkingOption: "high"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := saveProfile(t, mgr, protocol.AgentProfile{Name: "Helper", Provider: "scripted", Model: "tuned"})
+	fast := protocol.ChildAgentModel{Provider: "demo", Model: "kaji-fast", ThinkingOption: "low"}
+	for _, c := range []struct {
+		name   string
+		chosen protocol.ChildAgentModel
+		cfg    protocol.AgentConfig
+		want   protocol.ChildAgentModel
+	}{
+		{"nothing named", fast, protocol.AgentConfig{}, fast},
+		{"own thinking level", fast, protocol.AgentConfig{ThinkingOption: "high"}, protocol.ChildAgentModel{Provider: "demo", Model: "kaji-fast", ThinkingOption: "high"}},
+		{"own model", fast, protocol.AgentConfig{Model: "small"}, protocol.ChildAgentModel{Provider: "scripted", Model: "small"}},
+		{"own provider", fast, protocol.AgentConfig{Provider: "scripted"}, protocol.ChildAgentModel{Provider: "scripted"}},
+		{"profile", fast, protocol.AgentConfig{ProfileID: profile.ID}, protocol.ChildAgentModel{Provider: "scripted", Model: "tuned"}},
+		{"provider gone", protocol.ChildAgentModel{Provider: "gone", Model: "m"}, protocol.AgentConfig{}, protocol.ChildAgentModel{Provider: "scripted", Model: "large", ThinkingOption: "high"}},
+	} {
+		cfg.ChildAgentModel = c.chosen
+		child, err := mgr.Create(protocol.CreateAgentRequest{CallerAgentID: lead.ID, Config: c.cfg})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := (protocol.ChildAgentModel{Provider: child.Provider, Model: child.Model, ThinkingOption: child.ThinkingOption}); got != c.want {
+			t.Errorf("%s: child runs %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	// It is the user who starts this one.
+	own, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted"}})
+	if err != nil || own.Provider != "scripted" || own.Model != "" {
+		t.Errorf("an agent without a caller runs %s/%s, %v", own.Provider, own.Model, err)
+	}
+}
+
 func TestTaskRulesFollowTheProject(t *testing.T) {
 	mgr, sp, st := newOrchestrationManager(t)
 	for id, project := range map[string]string{"ws-1": "p-1", "ws-2": "p-1", "ws-3": "p-2", "ws-4": "", "ws-5": ""} {
