@@ -34,7 +34,9 @@ func TestMainScript(t *testing.T) {
 func TestRunningScriptsFollowPushes(t *testing.T) {
 	s := newPaneTestState(t)
 	s.runningScripts = core.NewSignalFunc(s.Scope, []protocol.ScriptStatus(nil), nil)
-	names := func(ws string) []string { return core.Untracked(s.Scope, func() []string { return s.RunningScriptsOf(ws) }) }
+	names := func(ws string) []string {
+		return core.Untracked(s.Scope, func() []string { return s.RunningScriptsOf(ws) })
+	}
 	first, second := time.Unix(1, 0), time.Unix(2, 0)
 	push := func(ws, id string, at time.Time, running bool) {
 		s.noteScriptRun(protocol.ScriptStatus{WorkspaceID: ws, ScriptID: id, Name: id, Running: running, StartedAt: &at, OutputTail: "line"})
