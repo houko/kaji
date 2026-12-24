@@ -76,5 +76,6 @@ func scriptsConfig(t *testing.T, app *nsgotest.App, d *server.Daemon, shot strin
 	app.Settle()
 	app.Screenshot("scripts-config/" + shot + "-empty")
 	app.Press("id:btn-scripts-configure")
-	app.WaitFor("text:/Set up this workspace.s run commands/", 8*time.Second)
+	// The demo agent quotes the prompt it was given.
+	app.WaitFor("text:/Set up this workspace.s run commands/ >> nth=0", 8*time.Second)
 }
