@@ -2625,6 +2625,9 @@ sendingPrompt:
 timelineLoadOlder:
   message: Load earlier messages
   description: Button at the top of a chat that loads the previous page of its history.
+timelineLoading:
+  message: Loading messages
+  description: Read out for the spinner of a chat whose history has not arrived yet.
 timelineUpdating:
   message: Updating messages
   description: Status shown while a chat catches up with the host after reconnecting.

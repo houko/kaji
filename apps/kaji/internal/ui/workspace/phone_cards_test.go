@@ -219,6 +219,23 @@ func TestPhoneVisual(t *testing.T) {
 	}
 }
 
+// TestPhoneUnreadHistoryIsNotEmpty checks that a conversation offers a first message only once its history is known to be empty.
+func TestPhoneUnreadHistoryIsNotEmpty(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, nil, PhoneView)
+	if s.Exists("id:thread-empty") || s.Exists("id:timeline-loading") {
+		t.Fatal("a conversation that was just opened says that it is empty or slow")
+	}
+	s.WaitFor("id:timeline-loading", 3*time.Second)
+	if s.Exists("id:thread-empty") {
+		t.Fatal("a conversation that loads offers a first message")
+	}
+	s.Post(func() { s.state.TimelineView("a").Loaded.Set(true) })
+	s.WaitFor("id:thread-empty", 3*time.Second)
+	if s.Exists("id:timeline-loading") {
+		t.Fatal("an empty conversation still loads")
+	}
+}
+
 // TestPhoneSyncStatusFits says that a conversation could not catch up, within a narrow screen in large text.
 func TestPhoneSyncStatusFits(t *testing.T) {
 	for _, lang := range []string{"en", "ja", "zh-Hans"} {

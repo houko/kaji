@@ -3,6 +3,7 @@ package state
 import (
 	"testing"
 
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -87,5 +88,32 @@ func TestKeepLiveTimelineRowsCompletesFirstTail(t *testing.T) {
 	}
 	if empty := keepLiveTimelineRows(nil, held[:2], 2, 0); len(empty) != 2 {
 		t.Fatalf("an empty tail dropped live rows: %d", len(empty))
+	}
+}
+
+// A chat without rows counts as empty only once its history was read, which a failed read is not.
+func TestTimelineLoadedOnceRead(t *testing.T) {
+	s := newAgentSplitTestState(t)
+	loaded := func() bool { return s.TimelineView("ag-impl").Loaded.GetUntracked() }
+	if loaded() {
+		t.Fatal("loaded before the first answer")
+	}
+	// A client that never connected refuses every request.
+	offline := client.New(client.Options{URL: "ws://127.0.0.1:1"}, client.EventHandlers{})
+	s.loadTimelineTail(offline, "ag-impl")
+	if loaded() {
+		t.Fatal("loaded after a failed read")
+	}
+	s.installTimelineTail(nil, "ag-impl", protocol.FetchTimelineResponse{Epoch: 1})
+	if !loaded() {
+		t.Fatal("not loaded after an empty answer")
+	}
+	s.restoreTimelineSync(offline)
+	if !loaded() {
+		t.Fatal("a reconnect made a read history unread")
+	}
+	s.forgetTimeline("ag-impl")
+	if loaded() {
+		t.Fatal("still loaded after the agent was deleted")
 	}
 }
