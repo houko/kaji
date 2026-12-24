@@ -85,6 +85,9 @@ func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
 }
 func TestKajiScheduleWebhookTriggersVisual(t *testing.T) { automation.ScheduleWebhookTriggersVisual(t) }
 func TestKajiSchedulesAndScriptsVisual(t *testing.T)     { automation.SchedulesAndScriptsVisual(t) }
+func TestKajiHeaderRun(t *testing.T)                     { automation.HeaderRun(t) }
+func TestKajiScriptsConfigDesktop(t *testing.T)          { automation.ScriptsConfigDesktop(t) }
+func TestKajiScriptsConfigPhone(t *testing.T)            { automation.ScriptsConfigPhone(t) }
 func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 	automation.WorkflowsSkillsVisualAcceptance(t)
 }
@@ -122,6 +125,7 @@ func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileT
 func TestKajiReviewCommentColumn(t *testing.T)            { gitops.ReviewCommentColumn(t) }
 func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreadsMovedToReview(t) }
 func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
+func TestKajiDiffImages(t *testing.T)                     { gitops.DiffImages(t) }
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
 func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNumbers(t) }
 func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory(t) }
@@ -147,9 +151,11 @@ func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 	hosts.RemoteDesktopFallsBackToFrames(t)
 }
 func TestRemoteDesktopSettingsSwitch(t *testing.T) { hosts.RemoteDesktopSettingsSwitch(t) }
+func TestRemoteDesktopGrants(t *testing.T)         { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 	hosts.RemoteDesktopHostNoticeEndsControl(t)
 }
+func TestRemoteDesktopTransfers(t *testing.T)              { hosts.RemoteDesktopTransfers(t) }
 func TestRemoteDesktopVideoFromPhone(t *testing.T)         { hosts.RemoteDesktopVideoFromPhone(t) }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
@@ -216,6 +222,8 @@ func TestKajiEscapeInterruptsAgentOnDesktop(t *testing.T) {
 func TestKajiPaletteRedesign(t *testing.T)      { navigation.PaletteRedesign(t) }
 func TestKajiSidebarStatus(t *testing.T)        { navigation.SidebarStatus(t) }
 func TestKajiSidebarFooterNarrow(t *testing.T)  { navigation.SidebarFooterNarrow(t) }
+func TestKajiWaitingAgents(t *testing.T)        { navigation.WaitingAgents(t) }
+func TestKajiMobileWaitingAgents(t *testing.T)  { mobile.MobileWaitingAgents(t) }
 func TestKajiSidebarModeMigration(t *testing.T) { navigation.SidebarModeMigration(t) }
 func TestKajiWorkspaceMuteLabels(t *testing.T)  { navigation.WorkspaceMuteLabels(t) }
 

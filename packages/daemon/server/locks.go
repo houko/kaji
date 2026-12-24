@@ -22,10 +22,7 @@ func (d *Daemon) newLockTable() *locks.Table {
 		RepoRoot: d.git.MainRepoRoot,
 		Logf:     log.Printf,
 	})
-	d.agents.SetLockWaits(func(agentID string) bool {
-		_, waits := t.Waiting(agentID)
-		return waits
-	})
+	d.agents.SetLockWaits(t.Waiting)
 	return t
 }
 

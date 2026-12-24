@@ -319,10 +319,17 @@ type AppState struct {
 	BrowserURL        *core.Signal[string]
 	BrowserMobileMode *core.Signal[bool]
 	WorkspaceScripts  *core.Signal[[]protocol.ScriptStatus]
-	Terminals         *core.Signal[[]protocol.TerminalInfo]
-	terminalRevision  uint64
-	scriptRevision    uint64
-	ActiveTerminalID  *core.Signal[string]
+	// ScriptRuns are WorkspaceScripts without their output.
+	ScriptRuns *core.Memo[[]protocol.ScriptStatus]
+	// runningScripts are the scripts that run in every workspace of the active host, without their output.
+	runningScripts  *core.Signal[[]protocol.ScriptStatus]
+	runningRevision uint64
+	// ScriptsError says what is wrong with the selected workspace's kaji.yaml, "" when nothing is.
+	ScriptsError     *core.Signal[string]
+	Terminals        *core.Signal[[]protocol.TerminalInfo]
+	terminalRevision uint64
+	scriptRevision   uint64
+	ActiveTerminalID *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on every layout but the compact one, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
 	TerminalDesk   *core.Signal[*TerminalDesk]
 	TerminalTab    *core.Signal[string]
@@ -649,6 +656,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		BrowserURL:           core.NewSignal(cx, ""),
 		BrowserMobileMode:    core.NewSignal(cx, false),
 		WorkspaceScripts:     core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
+		runningScripts:       core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
+		ScriptsError:         core.NewSignal(cx, ""),
 		Terminals:            core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
 		ActiveTerminalID:     core.NewSignal(cx, ""),
 		FocusedTerminalID:    core.NewSignal(cx, ""),
@@ -762,6 +771,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.GitHistory = newGitHistoryState(cx, s)
 	s.Slot = newAttentionSlotState(cx, s)
 	s.initTaskRecords()
+	s.ScriptRuns = core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return scriptRuns(s.WorkspaceScripts.Get()) }, func(a, b []protocol.ScriptStatus) bool { return reflect.DeepEqual(a, b) })
 	s.Home = newHomeState(cx, s)
 	s.initRemoteAgents(cx)
 
@@ -1144,6 +1154,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		OnScriptUpdate: func(st protocol.ScriptStatus) {
 			s.Scope.Post(func() {
 				if s.ActiveHostID.GetUntracked() == host.ID {
+					s.noteScriptRun(st)
 					s.upsertScript(st)
 				}
 			})
@@ -1367,6 +1378,7 @@ func (s *AppState) refreshAll(done func()) {
 	plugSince := s.pluginPushes
 	providersSince := s.providerPushes
 	s.LoadAgentPRRefs()
+	s.loadRunningScripts(cl)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -1571,6 +1583,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.OpenFileOriginal.Set("")
 		s.SelectedDiffPath.Set("")
 		s.WorkspaceScripts.Set(nil)
+		s.ScriptsError.Set("")
 		s.Terminals.Set(nil)
 		s.ActiveTerminalID.Set("")
 		s.WorkspaceEnv.Set(map[string]string{})
@@ -1671,7 +1684,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		}
 		commits, _ := cl.CheckoutCommits(ctx, history.request(0, historyPage))
 		branches, _ := cl.CheckoutBranches(ctx, cwd)
-		scriptList, scriptErr := cl.ListScripts(ctx, wsID, cwd)
+		scriptList, scriptConfigErr, scriptErr := cl.ListScripts(ctx, wsID, cwd)
 		terms, termsErr := cl.ListTerminals(ctx, wsID)
 		notes, notesErr := cl.ListReviewNotes(ctx, wsID)
 		reviews, reviewsErr := cl.ListReviews(ctx, wsID)
@@ -1700,6 +1713,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			}
 			s.GitHistory.applyFirst(history, commits)
 			s.GitBranches.Set(branches)
+			if scriptErr == nil {
+				s.ScriptsError.Set(scriptConfigErr)
+			}
 			if scriptErr == nil && scriptsAtStart == s.scriptRevision {
 				s.WorkspaceScripts.Set(scriptList)
 			}

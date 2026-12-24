@@ -316,6 +316,9 @@ func (r controlRowState) preview() string {
 		return protocol.PreviewText(cmp.Or(row.Agent.LastError, theme.AttentionLabel(cx, row.Kind)))
 	}
 	if row.Kind == state.AttentionWorking {
+		if waits := theme.WaitingLabel(cx, row.Agent); waits != "" && r.live() {
+			return waits
+		}
 		if row.HostID == "" {
 			if text := controlDoing(cx, r.app.TimelineSignal(row.Agent.ID).Get(), r.live()); text != "" {
 				return text

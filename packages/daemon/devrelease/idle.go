@@ -47,7 +47,7 @@ func idleProjects(ctx context.Context, cl *client.Client, terminals bool) error 
 		return err
 	}
 	for _, w := range workspaces {
-		scripts, err := cl.ListScripts(ctx, w.ID, w.Cwd)
+		scripts, _, err := cl.ListScripts(ctx, w.ID, w.Cwd)
 		if err != nil {
 			return err
 		}

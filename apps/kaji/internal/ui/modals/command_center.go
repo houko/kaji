@@ -357,6 +357,12 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ActiveNav.Set(state.NavSettings)
 		case id == "action:copy-browser-host":
 			cx.SetClipboard(app.Browser.HostLabel)
+		case strings.HasPrefix(id, "script:"):
+			for _, st := range app.ScriptRuns.GetUntracked() {
+				if st.ScriptID == strings.TrimPrefix(id, "script:") {
+					app.ToggleScript(st)
+				}
+			}
 		case strings.HasPrefix(id, "pane:"):
 			app.OpenPane(state.PaneKind(strings.TrimPrefix(id, "pane:")))
 		case id == "tab:prev":
@@ -677,6 +683,13 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		}
 		out = append(out, base.CommandItem{ID: "action:voice-dictate", Label: dictate, Keywords: []string{"voice", "dictation", "microphone"}, Group: actions, Icon: dictateIcon})
 		out = append(out, taskItems(cx)...)
+		for _, st := range app.ScriptRuns.Get() {
+			item := base.CommandItem{ID: "script:" + st.ScriptID, Label: locales.ScriptsRunNamed(cx, st.Name), Description: st.Command, Group: locales.PaneScripts(cx), Icon: lucide.Play()}
+			if st.Running {
+				item.Label, item.Icon = locales.ScriptsStopNamed(cx, st.Name), lucide.Square()
+			}
+			out = append(out, item)
+		}
 	}
 	if len(sh.SelectedWorkspaceIDs.Get()) > 0 {
 		out = append(out, base.CommandItem{ID: "action:archive-selected", Label: locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())), Group: actions, Icon: lucide.Archive()})

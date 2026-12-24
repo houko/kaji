@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -545,6 +546,16 @@ func AgentNeedsInput(a AgentSnapshot) bool {
 	return a.AttentionRequired && AttentionKind(a.AttentionReason) == AttentionPermission
 }
 
+// AgentWorking reports whether an agent is at work: it runs a turn, its provider's own subagents outlived the turn, or it waits for what starts its next one.
+func AgentWorking(a AgentSnapshot) bool {
+	if a.Status == AgentStatusRunning || a.Status == AgentStatusInitializing || a.WaitingOn != nil {
+		return true
+	}
+	return slices.ContainsFunc(a.ProviderSubagents, func(s ProviderSubagent) bool {
+		return s.Status == ProviderSubagentRunning && !s.Dismissed
+	})
+}
+
 // AgentStateBucket classifies an agent the way Paseo's sidebar does. An error counts as a notification like a finish: once read, the agent shows as done even though its status stays "error" until the next turn. A usage-limit error that continues at reset waits rather than fails.
 func AgentStateBucket(a AgentSnapshot) string {
 	switch {
@@ -554,7 +565,7 @@ func AgentStateBucket(a AgentSnapshot) string {
 		return BucketWaitingReset
 	case a.AttentionRequired && a.AttentionReason == AttentionError:
 		return BucketFailed
-	case a.Status == AgentStatusRunning || a.Status == AgentStatusInitializing:
+	case AgentWorking(a):
 		return BucketRunning
 	case a.AttentionRequired:
 		return BucketAttention

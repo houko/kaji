@@ -286,7 +286,8 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 								},
 							},
 							ui.Progress{
-								Value: func() float32 { return float32(usageview.Share(total(), now.Get()) / 100.0) },
+								TestID: "usage-total-" + u.Provider,
+								Value:  func() float32 { return float32(usageview.Share(total(), now.Get())) },
 							},
 						},
 					}

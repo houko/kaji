@@ -56,6 +56,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},
 				Children: []core.Node{headerBreadcrumbs(cx, app, shortPath), headerStatusGlyph(cx, app)},
 			},
+			headerRun(cx, app),
 			headerAutomations(cx, app),
 			divider(),
 			branchMenu(cx, app),
@@ -124,7 +125,8 @@ func headerBreadcrumbs(cx *core.Scope, app *state.AppState, short func() bool) c
 		return motion.Menu{
 			TestID: "ws-header-more",
 			Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-			Label: loc.title + ", " + locales.WorkspaceHeaderMore(cx),
+			Label:   loc.title + ", " + locales.WorkspaceHeaderMore(cx),
+			Trigger: ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 			Face: motion.MenuFace{TestID: "ws-breadcrumbs", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
 				core.Text{Content: title, MaxLines: 1, Style: core.Style{FontWeight: ui.Medium, FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Text)},
 				theme.Icon(lucide.ChevronDown, 11, ui.ColorsOf(cx).Muted),

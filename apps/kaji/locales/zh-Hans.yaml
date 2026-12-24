@@ -692,6 +692,20 @@ scriptsRestart:
   message: 重启
 scriptsEmpty:
   message: 当前工作区未配置脚本
+scriptsRunNamed:
+  message: "运行 {name}"
+scriptsStopNamed:
+  message: "停止 {name}"
+scriptsToggleMain:
+  message: "运行或停止项目"
+scriptsOpenBrowser:
+  message: "在浏览器中打开 {address}"
+sidebarScriptsRunning:
+  message: "正在运行：{names}"
+scriptsConfigure:
+  message: 让智能体配置
+scriptsConfigFailed:
+  message: 无法加载 kaji.yaml 中的脚本
 projectsTitle:
   message: 项目
 projectsEmpty:
@@ -2657,6 +2671,10 @@ attentionReady:
   message: "待审阅"
 attentionWorking:
   message: "运行中"
+attentionWaitingAgents:
+  message: "等 {count} 个智能体"
+attentionWaitingLock:
+  message: "等锁 {name}"
 attentionSnoozed:
   message: "已推迟"
 attentionIdle:
@@ -3337,6 +3355,12 @@ diffGeneratedFiles:
   message: "{count, plural, other {# 个生成文件}}"
 diffGeneratedDeferred:
   message: 较大的生成文件改动未加载
+diffImageBefore:
+  message: "改动前"
+diffImageAfter:
+  message: "改动后"
+diffImageFailed:
+  message: "图片没有加载成功：{error}"
 diffTooManyDeferred:
   message: 改动太多，此文件未加载
 diffLoadDiff:
@@ -5458,6 +5482,18 @@ remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
   message: "正在连接…"
+remoteDesktopTransferProgress:
+  message: "{done} / {total}"
+remoteDesktopTransferCancel:
+  message: "取消传输"
+remoteDesktopTransferSent:
+  message: "文件已传到对方电脑的桌面"
+remoteDesktopTransferReceived:
+  message: "文件已存到“下载”文件夹"
+remoteDesktopTransferFailed:
+  message: "文件没有传成：{error}"
+remoteDesktopClipboardSkipped:
+  message: "复制的文件（{size}）没有传过去，剪贴板最多传 {limit}"
 remoteDesktopLive:
   message: "正在控制"
 remoteDesktopEnded:
@@ -5510,6 +5546,8 @@ settingsRemoteDesktopNotNeeded:
   message: "无需授权"
 settingsRemoteDesktopRequest:
   message: "请求授权"
+settingsRemoteDesktopAsksOnHost:
+  message: "请求会显示在 {host} 上"
 trayStopRemoteControl:
   message: "结束远程控制"
 paneDesign:

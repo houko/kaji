@@ -65,7 +65,7 @@ func visibleProviderSubagents(ag *protocol.AgentSnapshot) []protocol.ProviderSub
 }
 
 func childIsRunning(a protocol.AgentSnapshot) bool {
-	if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+	if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || a.WaitingOn != nil {
 		return true
 	}
 	for _, it := range a.BackgroundWork {
@@ -76,7 +76,7 @@ func childIsRunning(a protocol.AgentSnapshot) bool {
 	return false
 }
 
-// childIsFinished mirrors the daemon's archive-finished rule: settled, nothing queued, no background work keeping it busy.
+// childIsFinished mirrors the daemon's archive-finished rule: settled, nothing queued, waiting for nothing, no background work keeping it busy.
 func childIsFinished(a protocol.AgentSnapshot) bool {
 	switch a.Status {
 	case protocol.AgentStatusIdle, protocol.AgentStatusError, protocol.AgentStatusClosed:
