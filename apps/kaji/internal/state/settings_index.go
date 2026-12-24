@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -115,6 +116,7 @@ var SettingsIndex = []SettingEntry{
 	{"updates.check", SettingsGeneral, locales.Messages.SettingsCheckUpdates, []string{"update", "version"}},
 	{"updates.mode", SettingsGeneral, locales.Messages.UpdateMode, []string{"update", "automatic"}},
 	{"updates.channel", SettingsGeneral, locales.Messages.UpdateChannel, []string{"update", "beta", "stable"}},
+	{"general.crash-reports", SettingsGeneral, locales.Messages.SettingsCrashReports, []string{"privacy", "sentry", "errors", "telemetry"}},
 
 	{"appearance.theme", SettingsAppearance, locales.Messages.SettingsTheme, []string{"dark", "light", "theme"}},
 	{"appearance.plugin-theme", SettingsAppearance, locales.Messages.PluginsColorTheme, []string{"theme", "plugin"}},
@@ -256,6 +258,8 @@ func (s *AppState) HasSetting(id string) bool {
 	switch id {
 	case "about.local-update":
 		return s.LocalUpdate != nil
+	case "general.crash-reports":
+		return errtrack.Supported
 	case "notifications.live-activity", "notifications.live-approvals":
 		return s.Live != nil && s.Live.Supported
 	}

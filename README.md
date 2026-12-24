@@ -46,6 +46,17 @@ In the desktop app, open **Settings → General → Software Updates** and choos
 
 `kaji daemon swap <binary>` and `kaji daemon upgrade --from <repo>` select a local daemon build for a home. The app keeps using it until the CLI it ships with is newer. `kaji daemon swap --bundled` returns to the daemon of the running app right away (macOS).
 
+### Crash reports
+
+Kaji collects no usage statistics. Crash reports are off until you turn on **Settings → General → Privacy → Send crash reports** in the desktop app. While it is on, release builds of the desktop app report to [Sentry](https://sentry.io) (Functional Software, Inc.):
+
+- crashes that happened since you turned it on, sent the next time Kaji starts
+- a local daemon that did not start for no known reason
+
+A report holds the kind of error, the functions, source file names and lines of the stack, the app version, the system and the processor type. It never holds your code, prompts, terminal output, commands, environment values, file paths, project or host names, user name or the text of an error. As with any server, Sentry sees the IP address a report comes from. One run sends at most 20 reports and each kind once.
+
+Turning the setting off stops reports at once, including those waiting to be sent. `KAJI_CRASH_REPORTS=off` in the app's environment also turns them off, whatever the setting says. The daemon, the `kaji` command, the phone apps and builds made from source send none. The app keeps its crash logs on the computer either way, in `~/Library/Logs/dev.yldm.kaji/crashes` on macOS and `%LOCALAPPDATA%\dev.yldm.kaji\Logs\crashes` on Windows, and removes one after reporting it.
+
 ## Skyport
 
 ### Play on the computer

@@ -152,7 +152,8 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return core.Dynamic(func(cx *core.Scope) core.Node {
 								rd.Video.Get()
-								return remoteVideo(cx, app)
+								// Only another session replaces the view: a change of theme must not end the one it shows.
+								return core.Untracked(cx, func() core.Node { return remoteVideo(cx, app, touch) })
 							})
 						},
 						Else: func(cx *core.Scope) core.Node {

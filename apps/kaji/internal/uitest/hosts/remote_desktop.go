@@ -427,6 +427,8 @@ func shotBothThemes(t *testing.T, ui *nsgotest.App, app *state.AppState, target 
 	shoot := func(theme, shot string) float64 {
 		ui.Post(func() { _ = app.AppearancePref.Set(theme) })
 		ui.Settle()
+		// A GPU view draws the theme's change in its next frame, which the clock brings.
+		ui.Advance(100 * time.Millisecond)
 		target.Screenshot(shot)
 		if fixture.Headless() {
 			return 0

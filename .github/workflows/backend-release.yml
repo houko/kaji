@@ -99,6 +99,8 @@ jobs:
           NSGO_NOTARY_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
           NSGO_NOTARY_ISSUER: ${{ secrets.APPSTORE_API_ISSUER_ID }}
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+          # The Sentry project the desktop app sends crash reports to (apps/kaji/internal/errtrack). Without it the packages send none.
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           set -euo pipefail
           : "${NSGO_UPDATES_KEY:?Set the secret matching apps/kaji/nsgo.yaml updates.key}"
@@ -107,6 +109,10 @@ jobs:
           ldflags="-X $server.Version=$version -X $server.Channel=release -X $server.Commit=$GITHUB_SHA"
           echo "KAJI_LDFLAGS=$ldflags" >> "$GITHUB_ENV"
           .github/scripts/no-mac-widgets.sh
+          # Only the app of a release reports: the commands below are built without it.
+          if [[ -n "$SENTRY_DSN" ]]; then
+            ldflags+=" -X github.com/yldm-ai/kaji/apps/kaji/internal/errtrack.DSN=$SENTRY_DSN"
+          fi
           "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target macos_arm64,windows_x64 \
             -ldflags "$ldflags" apps/kaji
       - name: Check the macOS signature and notarization

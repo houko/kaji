@@ -786,6 +786,12 @@ settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
   message: Return で送信、Shift+Return で改行します
+settingsPrivacy:
+  message: "プライバシー"
+settingsCrashReports:
+  message: "クラッシュレポートを送信"
+settingsCrashReportsDetail:
+  message: "アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。"
 tailnetSignIn:
   message: Tailscale にログイン
 tailnetSignOut:

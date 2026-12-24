@@ -7,3 +7,5 @@ import "os/exec"
 const detachSupported = false
 
 func detach(*exec.Cmd) {}
+
+func killGroup(int) {}
