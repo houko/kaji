@@ -254,7 +254,10 @@ func openReplyLink(cx *core.Scope, app *state.AppState, url string) {
 	if ws := app.SelectedWorkspace(); ws != nil {
 		root = ws.Cwd
 	}
-	l := chatview.ClassifyLink(url, root)
+	openLink(cx, app, chatview.ClassifyLink(url, root))
+}
+
+func openLink(cx *core.Scope, app *state.AppState, l chatview.Link) {
 	switch l.Kind {
 	case chatview.LinkExternal:
 		cx.OpenURL(l.URL, nil)
@@ -286,14 +289,32 @@ func hostImageData(cx *core.Scope, app *state.AppState, cwd, rel string, done fu
 // replyImage shows an image a reply refers to: a URL the platform loads, or a workspace file read through the daemon (Paseo assistant-image/file-acquisition.ts).
 func replyImage(cx *core.Scope, app *state.AppState, img textview.Image) core.Node {
 	root := ""
-	ws := app.SelectedWorkspace()
-	if ws != nil {
+	if ws := app.SelectedWorkspace(); ws != nil {
 		root = ws.Cwd
 	}
-	style := core.Style{MaxWidth: core.Pct(100), MaxHeight: core.Pt(420), CornerRadius: 6}
 	remote, rel := chatview.ImageSource(img.Src, root)
+	return linkedImage(cx, app, img, remote, rel)
+}
+
+// documentImage shows an image that the workspace file doc refers to.
+func documentImage(cx *core.Scope, app *state.AppState, doc string, img textview.Image) core.Node {
+	root := ""
+	if ws := app.SelectedWorkspace(); ws != nil {
+		root = ws.Cwd
+	}
+	remote, rel := chatview.ImageSource(img.Src, root)
+	if remote == "" {
+		rel = chatview.ClassifyDocumentLink(img.Src, doc, root).Path
+	}
+	return linkedImage(cx, app, img, remote, rel)
+}
+
+// linkedImage shows img from the URL remote, or else from the workspace file rel.
+func linkedImage(cx *core.Scope, app *state.AppState, img textview.Image, remote, rel string) core.Node {
+	ws := app.SelectedWorkspace()
+	style := core.Style{MaxWidth: core.Pct(100), MaxHeight: core.Pt(420), CornerRadius: 6}
 	if remote != "" {
-		return core.Image{Source: core.ImageSource{URI: remote}, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
+		return core.Image{Source: core.ImageSource{URI: remote}, Label: img.Alt, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
 	}
 	data := core.NewSignalFunc(cx, []byte(nil), nil)
 	failed := core.NewSignal(cx, false)
@@ -312,7 +333,7 @@ func replyImage(cx *core.Scope, app *state.AppState, img textview.Image) core.No
 	return core.Show{
 		When: func() bool { return len(data.Get()) > 0 },
 		Then: func(cx *core.Scope) core.Node {
-			return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
+			return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, Label: img.Alt, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
 		},
 		Else: func(cx *core.Scope) core.Node {
 			return core.Text{

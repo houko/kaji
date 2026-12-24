@@ -161,7 +161,7 @@ type CheckoutDiffFile struct {
 	GeneratedReason string `json:"generatedReason,omitempty"`
 	// Deferred reports a file left out of the diff, a generated one because its change is large or any other because the diff reached its total size cap: it carries stats only until a CheckoutDiffRequest with Paths and LoadGenerated asks for it.
 	Deferred bool `json:"deferred,omitempty"`
-	// OldBlob and NewBlob are git's blob ids of a Deferred or TooLarge file's contents, empty for a side without the file, so a change shows even when the line counts stay the same.
+	// OldBlob and NewBlob are git's blob ids of the contents of a Deferred or TooLarge file or a Binary image, empty for a side without the file, so a change shows even when the line counts stay the same. FileBeginMeta.Blob downloads what they name.
 	OldBlob string `json:"oldBlob,omitempty"`
 	NewBlob string `json:"newBlob,omitempty"`
 }

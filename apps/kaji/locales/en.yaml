@@ -3339,6 +3339,12 @@ diffGeneratedFiles:
   message: "{count, plural, one {# generated file} other {# generated files}}"
 diffGeneratedDeferred:
   message: Large generated change not loaded
+diffImageBefore:
+  message: "Before"
+diffImageAfter:
+  message: "After"
+diffImageFailed:
+  message: "The image could not be loaded: {error}"
 diffTooManyDeferred:
   message: Too many changes; this file was not loaded
 diffLoadDiff:

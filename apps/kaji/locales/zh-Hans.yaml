@@ -3299,6 +3299,12 @@ diffGeneratedFiles:
   message: "{count, plural, other {# 个生成文件}}"
 diffGeneratedDeferred:
   message: 较大的生成文件改动未加载
+diffImageBefore:
+  message: "改动前"
+diffImageAfter:
+  message: "改动后"
+diffImageFailed:
+  message: "图片没有加载成功：{error}"
 diffTooManyDeferred:
   message: 改动太多，此文件未加载
 diffLoadDiff:

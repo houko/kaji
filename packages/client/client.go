@@ -1207,6 +1207,15 @@ func (c *Client) UploadFile(ctx context.Context, cwd, relPath, mimeType string, 
 
 // DownloadFile streams raw file bytes over the binary file transfer protocol from cwd/relPath.
 func (c *Client) DownloadFile(ctx context.Context, cwd, relPath string) ([]byte, error) {
+	return c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath})
+}
+
+// DownloadFileVersion downloads the version of cwd/relPath with the given blob id, as a CheckoutDiffFile names them.
+func (c *Client) DownloadFileVersion(ctx context.Context, cwd, relPath, blob string) ([]byte, error) {
+	return c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Blob: blob})
+}
+
+func (c *Client) download(ctx context.Context, begin protocol.FileBeginMeta) ([]byte, error) {
 	sid := c.nextStreamID.Add(1)
 	// Frames that find no room are dropped, so there is room for the largest file with its begin and end frames.
 	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, protocol.MaxFileDownloadBytes/protocol.FileTransferChunkSize+2)}
@@ -1219,11 +1228,8 @@ func (c *Client) DownloadFile(ctx context.Context, cwd, relPath string) ([]byte,
 		c.mu.Unlock()
 	}()
 
-	meta, err := json.Marshal(protocol.FileBeginMeta{
-		Cwd:       cwd,
-		Path:      relPath,
-		Direction: "download",
-	})
+	begin.Direction = "download"
+	meta, err := json.Marshal(begin)
 	if err != nil {
 		return nil, err
 	}

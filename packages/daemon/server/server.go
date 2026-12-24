@@ -1087,6 +1087,14 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 	}
 }
 
+// readTransfer reads the workspace file a client downloads, or the version of it that meta.Blob names.
+func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) ([]byte, error) {
+	if meta.Blob != "" {
+		return d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
+	}
+	return d.files.ReadBytes(meta.Cwd, meta.Path)
+}
+
 func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	frame, err := protocol.DecodeFileTransferFrame(raw)
 	if err != nil {
@@ -1210,12 +1218,12 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	}
 }
 
-// sendFile streams one workspace file to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
+// sendFile streams one workspace file, or the version of it that meta.Blob names, to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
 func (d *Daemon) sendFile(client *wsClient, streamID uint32, meta protocol.FileBeginMeta) {
 	send := func(op protocol.FileTransferOpcode, payload []byte) {
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(op, streamID, payload))
 	}
-	data, err := d.files.ReadBytes(meta.Cwd, meta.Path)
+	data, err := d.readTransfer(context.Background(), meta)
 	if err != nil {
 		send(protocol.FileOpError, []byte(err.Error()))
 		return
