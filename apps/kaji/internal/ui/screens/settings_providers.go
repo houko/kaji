@@ -371,8 +371,14 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 											}, func(m protocol.AgentModelDefinition) string { return m.ID },
 												func(cx *core.Scope, item func() protocol.AgentModelDefinition, _ func() int) core.Node {
 													return motion.FormRow{
-														TitleFunc:  func() string { return item().Label },
-														DetailFunc: func() string { return item().ID },
+														TitleFunc: func() string { return item().Label },
+														DetailFunc: func() string {
+															// Every bot has one model, always under the same ID.
+															if isNSGoBot() {
+																return ""
+															}
+															return item().ID
+														},
 														Control: motion.Checkbox{
 															TestID:    "provider-model-" + item().ID,
 															LabelFunc: func() string { return item().Label },
