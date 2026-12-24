@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,6 +32,10 @@ type Service struct {
 	Log *slog.Logger
 
 	fetches singleflight.Group
+	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
+	fetchedMu sync.Mutex
+	fetchedAt map[string]time.Time
+	signIns   signInCache
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
@@ -67,9 +72,9 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 // indexLockAttempts bounds how often runGit runs a command whose index lock was taken, about 1.5s in all, so a lock left behind by a crashed git still fails soon.
 const indexLockAttempts = 6
 
-// gitEnv is the environment for the daemon's git commands. GIT_OPTIONAL_LOCKS=0 keeps status from refreshing the index, which takes index.lock: a background status would otherwise make a user's commit, stage or checkout fail with "Unable to create index.lock". diff still refreshes the index whenever it can take the lock (diff.autoRefreshIndex, which also keeps stat-only changes out of its output), so runGit runs a command whose lock was taken again. Commands that must write the index still lock it.
+// gitEnv is the environment for the daemon's git commands. GIT_OPTIONAL_LOCKS=0 keeps status from refreshing the index, which takes index.lock: a background status would otherwise make a user's commit, stage or checkout fail with "Unable to create index.lock". diff still refreshes the index whenever it can take the lock (diff.autoRefreshIndex, which also keeps stat-only changes out of its output), so runGit runs a command whose lock was taken again. Commands that must write the index still lock it. LANGUAGE=C keeps git's messages in English whatever the user's locale, because failures are recognized by their text; unlike LC_ALL it leaves the encoding that hooks run with alone.
 func gitEnv(extra ...string) []string {
-	return append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0"), extra...)
+	return append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LANGUAGE=C"), extra...)
 }
 
 // gitCmdError is a failed git command. It keeps both output streams so failures such as hook output or push rejections can be classified and handed on.
@@ -232,7 +237,52 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 		st.Additions += add
 		st.Deletions += del
 	}
+	if st.Untracked > 0 {
+		st.Additions += untrackedLines(ctx, cwd)
+	}
 	return st
+}
+
+const (
+	// untrackedMaxFiles and untrackedMaxBytes bound what a status reads to count the lines of new files, as it runs on every change of the working tree. Files over them are not counted.
+	untrackedMaxFiles = 2000
+	untrackedMaxBytes = 32 << 20
+)
+
+// untrackedLines counts the lines of the files git does not track and .gitignore does not exclude, by the rules of untrackedFiles: binary and too large ones have none. git diff HEAD leaves these files out.
+func untrackedLines(ctx context.Context, cwd string) int {
+	out, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return 0
+	}
+	lines, files, left := 0, 0, int64(untrackedMaxBytes)
+	for rel := range strings.SplitSeq(out, "\x00") {
+		if rel == "" {
+			continue
+		}
+		if files++; files > untrackedMaxFiles || ctx.Err() != nil {
+			break
+		}
+		name := filepath.Join(cwd, rel)
+		info, err := os.Stat(name)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > perFileDiffMaxBytes || info.Size() > left {
+			continue
+		}
+		left -= info.Size()
+		if raw, err := os.ReadFile(name); err == nil && !isBinaryContent(raw) {
+			lines += countLines(raw)
+		}
+	}
+	return lines
+}
+
+// countLines counts the lines of a file, the last of which may lack its newline.
+func countLines(raw []byte) int {
+	n := bytes.Count(raw, []byte("\n"))
+	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+		n++
+	}
+	return n
 }
 
 func parseNumstatTotals(out string) (int, int) {
@@ -279,8 +329,9 @@ func readWorktreeFile(absPath string) string {
 	return string(b)
 }
 
-// Commits returns recent commit history with parent hashes and refs for the commit graph.
-func (s *Service) Commits(ctx context.Context, cwd string, limit int) ([]protocol.GitCommit, error) {
+// Commits returns a page of commit history with parent hashes and refs for the commit graph, 60 commits when the request names no limit up to 500.
+func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsRequest) ([]protocol.GitCommit, error) {
+	cwd, limit := req.Cwd, req.Limit
 	if !s.IsGitRepo(ctx, cwd) {
 		return nil, nil
 	}
@@ -290,7 +341,13 @@ func (s *Service) Commits(ctx context.Context, cwd string, limit int) ([]protoco
 	const sep = "\x1f"
 	const recSep = "\x1e"
 	format := "%H" + sep + "%h" + sep + "%P" + sep + "%s" + sep + "%an" + sep + "%ae" + sep + "%D" + sep + "%cI" + recSep
-	out, err := runGit(ctx, cwd, "log", "-n", strconv.Itoa(limit), "--format="+format)
+	// Full ref names tell the branch feat/x from a branch x of the remote feat.
+	args := []string{"log", "-n", strconv.Itoa(limit), "--skip", strconv.Itoa(max(req.Skip, 0)), "--decorate=full", "--format=" + format}
+	if req.AllBranches {
+		// Not --all, which has the stash and refs of tools too.
+		args = append(args, "HEAD", "--branches", "--remotes")
+	}
+	out, err := runGit(ctx, cwd, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -308,13 +365,7 @@ func (s *Service) Commits(ctx context.Context, cwd string, limit int) ([]protoco
 		if strings.TrimSpace(fields[2]) != "" {
 			parents = strings.Fields(fields[2])
 		}
-		var refs []string
-		for _, r := range strings.Split(fields[6], ",") {
-			r = strings.TrimSpace(r)
-			if r != "" {
-				refs = append(refs, r)
-			}
-		}
+		refs, refList := parseDecoration(fields[6])
 		ts, _ := time.Parse(time.RFC3339, strings.TrimSpace(fields[7]))
 		commits = append(commits, protocol.GitCommit{
 			Hash:      fields[0],
@@ -324,10 +375,47 @@ func (s *Service) Commits(ctx context.Context, cwd string, limit int) ([]protoco
 			Author:    fields[4],
 			Email:     fields[5],
 			Refs:      refs,
+			RefList:   refList,
 			Timestamp: ts,
 		})
 	}
 	return commits, nil
+}
+
+// parseDecoration reads the refs of a commit from git log's %D with full names. short has them the way git shortens them, which clients that do not know list read.
+func parseDecoration(decoration string) (short []string, list []protocol.GitRef) {
+	// A ref name cannot hold a space, but it can hold a comma.
+	for _, r := range strings.Split(strings.TrimSpace(decoration), ", ") {
+		name, current := strings.CutPrefix(r, "HEAD -> ")
+		name, tag := strings.CutPrefix(name, "tag: ")
+		ref := protocol.GitRef{Current: current}
+		switch {
+		case name == "":
+			continue
+		case name == "HEAD":
+			ref.Name, ref.Kind, ref.Current = name, protocol.GitRefHead, true
+		case strings.HasPrefix(name, "refs/heads/"):
+			ref.Name, ref.Kind = strings.TrimPrefix(name, "refs/heads/"), protocol.GitRefBranch
+		case strings.HasPrefix(name, "refs/remotes/"):
+			ref.Name, ref.Kind = strings.TrimPrefix(name, "refs/remotes/"), protocol.GitRefRemote
+		case strings.HasPrefix(name, "refs/tags/"):
+			ref.Name, ref.Kind = strings.TrimPrefix(name, "refs/tags/"), protocol.GitRefTag
+		default:
+			ref.Name = name
+		}
+		label := ref.Name
+		if tag {
+			label = "tag: " + label
+		}
+		if current {
+			label = "HEAD -> " + label
+		}
+		short = append(short, label)
+		if ref.Kind != "" {
+			list = append(list, ref)
+		}
+	}
+	return short, list
 }
 
 // Branches returns all local branch names.
@@ -432,13 +520,17 @@ func (s *Service) ForcePush(ctx context.Context, cwd string) error {
 }
 
 func (s *Service) Pull(ctx context.Context, cwd string) error {
-	_, err := runGit(ctx, cwd, "pull", "--ff-only")
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	_, err := runGit(mctx, cwd, "pull", "--ff-only")
 	return err
 }
 
 // PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for an agent to resolve.
 func (s *Service) PullRebase(ctx context.Context, cwd string) error {
-	_, err := runGit(ctx, cwd, "pull", "--rebase")
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	_, err := runGit(mctx, cwd, "pull", "--rebase")
 	return err
 }
 

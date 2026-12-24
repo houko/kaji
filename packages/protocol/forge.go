@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -10,6 +11,8 @@ import (
 const (
 	MsgForgeInfoReq       = "checkout.forge.info.request"
 	MsgForgeInfoResp      = "checkout.forge.info.response"
+	MsgForgeAccountsReq   = "forge.accounts.request"
+	MsgForgeAccountsResp  = "forge.accounts.response"
 	MsgForgeSearchReq     = "checkout.forge.search.request"
 	MsgForgeSearchResp    = "checkout.forge.search.response"
 	MsgForgeItemReq       = "checkout.forge.item.request"
@@ -61,6 +64,14 @@ var ForgeDefinitions = []ForgeDefinition{
 	{ID: "gitea", DisplayName: "Gitea", ChangeRequestAbbrev: "PR", ChangeRequestNoun: "pull request", ChangeRequestPrefix: "#", IssuePrefix: "#", CLI: "tea", SignInCommand: "tea login add", CloudHosts: []string{"gitea.com"}, IssuePath: "/issues/", ChangeRequestPath: "/pulls/"},
 	{ID: "forgejo", DisplayName: "Forgejo", ChangeRequestAbbrev: "PR", ChangeRequestNoun: "pull request", ChangeRequestPrefix: "#", IssuePrefix: "#", CLI: "tea", SignInCommand: "tea login add", IssuePath: "/issues/", ChangeRequestPath: "/pulls/"},
 	{ID: "codeberg", DisplayName: "Codeberg", ChangeRequestAbbrev: "PR", ChangeRequestNoun: "pull request", ChangeRequestPrefix: "#", IssuePrefix: "#", CLI: "tea", SignInCommand: "tea login add", CloudHosts: []string{"codeberg.org"}, IssuePath: "/issues/", ChangeRequestPath: "/pulls/"},
+}
+
+// SignInCommandFor is the command that signs in to host, which a self-hosted instance has to be named for.
+func (d ForgeDefinition) SignInCommandFor(host string) string {
+	if d.SignInHostnameFlag == "" || host == "" || slices.Contains(d.CloudHosts, host) {
+		return d.SignInCommand
+	}
+	return d.SignInCommand + " " + d.SignInHostnameFlag + " " + host
 }
 
 // LookupForgeDefinition returns the definition for id, or a neutral definition for an id this build does not know.
@@ -117,6 +128,23 @@ type ForgeInfo struct {
 	WebURL   string `json:"webUrl,omitempty"`
 	// CLIInstalled reports whether the forge's CLI (gh, glab, tea) is on the daemon's PATH.
 	CLIInstalled bool `json:"cliInstalled"`
+	// SignedIn reports whether the CLI has an account for Host, nil when the daemon cannot tell.
+	SignedIn *bool `json:"signedIn,omitempty"`
+}
+
+// NeedsSignIn reports that the forge's CLI is known to have no account for the host.
+func (f ForgeInfo) NeedsSignIn() bool { return f.CLIInstalled && f.SignedIn != nil && !*f.SignedIn }
+
+// ForgeAccounts is what the daemon's GitHub CLI can reach.
+type ForgeAccounts struct {
+	CLIInstalled bool           `json:"cliInstalled"`
+	Accounts     []ForgeAccount `json:"accounts,omitempty"`
+}
+
+// ForgeAccount says whether the CLI has an account for one host; SignedIn is nil when the daemon cannot tell.
+type ForgeAccount struct {
+	Host     string `json:"host"`
+	SignedIn *bool  `json:"signedIn,omitempty"`
 }
 
 // IssueURL builds the web URL of an issue on this forge.

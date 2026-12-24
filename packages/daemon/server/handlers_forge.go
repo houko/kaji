@@ -22,6 +22,11 @@ func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm
 		d.sendSessionReply(client, protocol.MsgForgeInfoResp, sm.RequestID, d.git.ForgeInfo(ctx, req.Cwd), nil)
 		return true
 
+	case protocol.MsgForgeAccountsReq:
+		accounts, err := d.git.GitHubAccounts(ctx)
+		d.sendSessionReply(client, protocol.MsgForgeAccountsResp, sm.RequestID, accounts, err)
+		return true
+
 	case protocol.MsgForgeSearchReq:
 		var req protocol.ForgeSearchRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
