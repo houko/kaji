@@ -79,6 +79,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       stage: ${{ steps.diff.outputs.stage }}
+      image: ${{ steps.diff.outputs.image }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -95,6 +96,30 @@ jobs:
           else
             echo "stage=false" >> "$GITHUB_OUTPUT"
           fi
+          if grep -qE '^(docker/.*|\.github/workflows/ci\.yml|(.*/)?go\.(mod|sum))$' <<< "$files"; then
+            echo "image=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  image:
+    name: Docker image
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker build -f docker/Dockerfile -t kaji .
+      - name: Serve the web UI from the image
+        run: |
+          docker run -d --name kaji -e KAJI_PASSWORD=ci -p 6767:6767 kaji
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:6767/health
+          grep -qi '<html' <<< "$(curl -fsS http://127.0.0.1:6767/)"
+      - if: failure()
+        run: docker logs kaji
 
   # GitHub is often short of macOS runners and cancels a job that gets none, so a pull request asks for one only when it can change the result. Every other event always runs this.
   stage:
