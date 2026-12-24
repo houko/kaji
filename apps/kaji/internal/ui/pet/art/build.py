@@ -1,4 +1,4 @@
-"""Renders the desktop pet's sprite sheets from the runtime models of Kaji's own 3D cast: art/<character>-<state>.webp, each a row of equal frames that clips.go plays.
+"""Renders the desktop pet's sprite sheets from the runtime models of Kaji's own 3D cast: a pack for nsgo-pet's engine per character, art/<character>, whose sheets/<state>.webp are rows of equal frames.
 
 usage: build.py [-c character,...] [-s state,...] [--keep directory]
 
@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# A frame, in pixels: twice the pet's size in points (clips.go).
+# A frame, in pixels: twice the pet's size in points.
 WIDTH, HEIGHT = 340, 400
 TAU = 2 * math.pi
 
@@ -129,7 +129,7 @@ def failed(k):
     }
 
 
-# How many frames each state has. clips.go gives them their pace.
+# How many frames each state has. RULES gives them their pace.
 STATES = {"idle": (idle, 10), "working": (working, 12), "waiting": (waiting, 14), "done": (done, 14), "failed": (failed, 10)}
 
 
@@ -236,9 +236,31 @@ def sheet(character, state, source, work):
         raise SystemExit(run.stdout[-2000:] + run.stderr[:2000])
     frames = sorted(work.glob("frame-*.png"))
     subprocess.run(["magick", *frames, "+append", "-define", "png:color-type=6", work / "sheet.png"], check=True)
-    out = HERE / f"{character}-{state}.webp"
+    out = HERE / character / "sheets" / f"{state}.webp"
+    out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["cwebp", "-quiet", "-m", "6", "-q", "76", "-alpha_q", "80", "-sharp_yuv", work / "sheet.png", "-o", out], check=True)
     print(f"{out.name}: {len(frames)} frames, {out.stat().st_size // 1024} KB", flush=True)
+
+
+# How the engine plays the states: milliseconds a frame shows and the first is held after them, so that a pet nobody looks at asks for almost no drawing. "Still" is the frame that says the state by itself where motion is reduced. The pet always stands for a state, so chance picks nothing.
+RULES = {
+    "idle": {"Pool": "Idle", "Weight": 100, "FrameMs": 125, "RestMs": 9000},
+    "working": {"FrameMs": 125, "RestMs": 2000},
+    "waiting": {"FrameMs": 85, "RestMs": 4000, "Still": 11},
+    "done": {"FrameMs": 85, "Repeat": 2, "Once": True},
+    "failed": {"FrameMs": 170, "RestMs": 6000},
+}
+
+
+def pack(character):
+    """Writes the character's manifest and rules. The pet opens with one breath, "hello", and goes on to its state."""
+    rules = [{"Id": state, "File": f"{state}.webp", "Frames": STATES[state][1], **rule} for state, rule in RULES.items()]
+    rules.append({"Id": "hello", "File": "idle.webp", "Frames": STATES["idle"][1], "FrameMs": 125})
+    folder = HERE / character
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "animations.json").write_text("[\n" + ",\n".join("  " + json.dumps(rule) for rule in rules) + "\n]\n")
+    manifest = {"name": character, "width": WIDTH // 2, "height": HEIGHT // 2, "clips": {"greeting": "hello", "exit": "idle", "drag": "idle", "idle": "idle"}}
+    (folder / "pet.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 def main():
@@ -250,6 +272,7 @@ def main():
     source = models()
     with tempfile.TemporaryDirectory(prefix="kaji-pet-") as folder:
         for character in args.c.split(","):
+            pack(character)
             for state in args.s.split(","):
                 sheet(character, state, source, (args.keep or Path(folder)) / f"{character}-{state}")
 
