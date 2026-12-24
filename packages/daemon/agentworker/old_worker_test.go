@@ -28,8 +28,8 @@ func (p *inDaemon) RunTurn(context.Context, providers.TurnRequest, providers.Eve
 	return providers.TurnResult{LastText: "in the daemon"}, nil
 }
 
-// oldWorker stands in for a busy worker of the first protocol version, which only runs Claude. Its turns ask a question whatever the request says, and end with the answer.
-func oldWorker(t *testing.T) *agentworker.Host {
+// fakeWorker returns a host that took up agent "a" from a worker whose requests handle answers.
+func fakeWorker(t *testing.T, handle func(conn *stdiorpc.Conn, r *stdiorpc.Request)) *agentworker.Host {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "kaji-old-")
 	if err != nil {
@@ -49,26 +49,9 @@ func oldWorker(t *testing.T) *agentworker.Host {
 		}
 		ready := make(chan struct{})
 		var conn *stdiorpc.Conn
-		conn = stdiorpc.New(c, c, stdiorpc.Options{Name: "old worker", Handle: func(r *stdiorpc.Request) {
+		conn = stdiorpc.New(c, c, stdiorpc.Options{Name: "fake worker", Handle: func(r *stdiorpc.Request) {
 			<-ready
-			switch r.Method {
-			case "attach":
-				_ = r.Reply(obj{"wire": 1, "build": "old", "background": []obj{{"ID": "shell-1"}}}, nil)
-			case "turn.start":
-				_ = r.Reply(obj{}, nil)
-				_ = conn.Notify("events", []obj{{"seq": 1, "kind": "question", "turnId": "turn-1", "askId": "ask-1", "question": obj{"id": "q-1"}}})
-			case "answer":
-				var p struct{ Err *struct{ Message string } }
-				_ = json.Unmarshal(r.Params, &p)
-				_ = r.Reply(obj{}, nil)
-				text := "answered"
-				if p.Err != nil {
-					text = p.Err.Message
-				}
-				_ = conn.Notify("events", []obj{{"seq": 2, "kind": "done", "turnId": "turn-1", "result": obj{"LastText": text}}})
-			default:
-				_ = r.Reply(obj{}, nil)
-			}
+			handle(conn, r)
 		}})
 		close(ready)
 	}()
@@ -83,9 +66,34 @@ func oldWorker(t *testing.T) *agentworker.Host {
 	host.Restore()
 	t.Cleanup(host.Detach)
 	if _, ok := host.LiveTurns("a"); !ok {
-		t.Fatal("a worker of the first protocol version must be taken up")
+		t.Fatal("the worker must be taken up")
 	}
 	return host
+}
+
+// oldWorker stands in for a busy worker of the first protocol version, which only runs Claude. Its turns ask a question whatever the request says, and end with the answer.
+func oldWorker(t *testing.T) *agentworker.Host {
+	t.Helper()
+	return fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
+		switch r.Method {
+		case "attach":
+			_ = r.Reply(obj{"wire": 1, "build": "old", "background": []obj{{"ID": "shell-1"}}}, nil)
+		case "turn.start":
+			_ = r.Reply(obj{}, nil)
+			_ = conn.Notify("events", []obj{{"seq": 1, "kind": "question", "turnId": "turn-1", "askId": "ask-1", "question": obj{"id": "q-1"}}})
+		case "answer":
+			var p struct{ Err *struct{ Message string } }
+			_ = json.Unmarshal(r.Params, &p)
+			_ = r.Reply(obj{}, nil)
+			text := "answered"
+			if p.Err != nil {
+				text = p.Err.Message
+			}
+			_ = conn.Notify("events", []obj{{"seq": 2, "kind": "done", "turnId": "turn-1", "result": obj{"LastText": text}}})
+		default:
+			_ = r.Reply(obj{}, nil)
+		}
+	})
 }
 
 func TestBusyWorkerOfAnEarlierVersionOnlyRunsClaude(t *testing.T) {
