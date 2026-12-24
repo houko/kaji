@@ -24,6 +24,7 @@ var settingsTell = map[string]bool{
 	"settings-studio":                    true,
 	"settings-remote-desktop-switch":     true,
 	"settings-agent-computer-use-switch": true,
+	"settings-live-approvals":            true,
 }
 
 // settingsTells reports whether the second line of the row whose control is id stays: besides settingsTell, a skill's and an agent's own option, whose names alone say little.

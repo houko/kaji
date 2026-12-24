@@ -779,7 +779,7 @@ func paletteItems(cx *core.Scope, app *state.AppState, q paletteQuery, files fun
 	case scopeForge:
 		return forgeItems(cx, app)
 	case scopeSettings:
-		return settingItems(cx, app.LocalUpdate != nil)
+		return settingItems(cx, app.HasSetting)
 	case scopeWorkspaces:
 		if !q.Archived && len(q.Hosts) == 0 && len(q.Labels) == 0 {
 			return workspaceItems(cx, app)
@@ -1085,7 +1085,7 @@ func forgeItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 }
 
 // settingItems are the rows "," searches: Settings' sections, then every setting of state.SettingsIndex under the group and section that show it, each of which opens Settings on it.
-func settingItems(cx *core.Scope, local bool) []base.CommandItem {
+func settingItems(cx *core.Scope, has func(id string) bool) []base.CommandItem {
 	group := locales.NavSettings(cx)
 	type where struct {
 		path string
@@ -1108,7 +1108,7 @@ func settingItems(cx *core.Scope, local bool) []base.CommandItem {
 	}
 	msgs := locales.For(cx)
 	for _, e := range state.SettingsIndex {
-		if e.ID == "about.local-update" && !local {
+		if !has(e.ID) {
 			continue
 		}
 		sec := sections[e.Section]

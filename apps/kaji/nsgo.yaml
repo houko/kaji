@@ -60,6 +60,16 @@ apple:
   # Links, text, screenshots and files shared from other apps open the share sheet (internal/ui/modals/share_target.go).
   share_types: [public.plain-text, public.url, public.image, public.movie, public.data]
 
+# The iPhone and Android Home Screen widget and the Live Activity (internal/state/live_*.go). An iOS device build needs the app group group.dev.yldm.kaji and a profile for dev.yldm.kaji.widgets. Mac releases leave the widget out: .github/scripts/no-mac-widgets.sh.
+widgets:
+  - kind: agents
+    name: widgetAgentsName
+    description: widgetAgentsDescription
+    families: [small, medium]
+
+live_activities:
+  enabled: true
+
 android:
   permissions:
     - CAMERA

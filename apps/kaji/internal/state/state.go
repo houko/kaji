@@ -469,6 +469,9 @@ type AppState struct {
 	// Control is the phone's Control list and its decisions.
 	Control *ControlState
 
+	// Live is the phone's Live Activity and widgets; nil in a secondary window, as the first one keeps them.
+	Live *LiveState
+
 	// Regenerate title on agents and workspaces
 	Titles *TitlesState
 
@@ -790,6 +793,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initAgentSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initLocalVoice(cx)
+	if opts.Tailnet == nil {
+		s.Live = newLiveState(cx, s)
+	}
 
 	cx.Cleanup(func() {
 		s.shutdown()

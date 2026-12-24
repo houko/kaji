@@ -171,17 +171,6 @@ func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind Attenti
 			live[a.ID] = a
 		}
 	}
-	topOf := func(a protocol.AgentSnapshot) protocol.AgentSnapshot {
-		seen := map[string]bool{a.ID: true}
-		for {
-			parent, ok := live[a.ParentAgentID]
-			if !ok || seen[parent.ID] {
-				return a
-			}
-			seen[parent.ID] = true
-			a = parent
-		}
-	}
 	kind = AttentionIdle
 	needing := map[string]bool{}
 	for _, a := range agents {
@@ -190,7 +179,7 @@ func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind Attenti
 		}
 		k := AgentAttention(a)
 		if k.NeedsUser() {
-			needing[topOf(a).ID] = true
+			needing[topAgent(live, a).ID] = true
 		}
 		if k < kind || (k == kind && k != AttentionIdle && a.UpdatedAt.After(waiting.UpdatedAt)) {
 			kind, waiting = k, a
@@ -199,12 +188,25 @@ func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind Attenti
 	if kind == AttentionIdle {
 		return kind, top, waiting, 0
 	}
-	top = topOf(waiting)
+	top = topAgent(live, waiting)
 	others = len(needing)
 	if needing[top.ID] {
 		others--
 	}
 	return kind, top, waiting, others
+}
+
+// topAgent is the top-level agent that a, one of the live agents by ID, runs under, or a itself.
+func topAgent(live map[string]protocol.AgentSnapshot, a protocol.AgentSnapshot) protocol.AgentSnapshot {
+	seen := map[string]bool{a.ID: true}
+	for {
+		parent, ok := live[a.ParentAgentID]
+		if !ok || seen[parent.ID] {
+			return a
+		}
+		seen[parent.ID] = true
+		a = parent
+	}
 }
 
 // attentionInboxSection places a workspace kind in the sidebar's status list: a permission or a question is Needs you, an error or a usage limit Failed, an unread finish Ready, running agents Working, a snoozed workspace Snoozed, and an idle one Ready until the user marks it Done, unless an active automation keeps it Working.

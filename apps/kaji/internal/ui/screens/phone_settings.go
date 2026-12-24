@@ -214,7 +214,7 @@ func settingsResults(cx *core.Scope, app *state.AppState, query func() string) c
 		// The sections open without these two, which settingsBesideList leaves out.
 		besideList := []string{"appearance.theme", "appearance.workspace-tabs"}
 		for _, e := range state.SettingsIndex {
-			if e.ID == "about.local-update" && app.LocalUpdate == nil || slices.Contains(besideList, e.ID) || touch && slices.Contains([]string{"hosts.pair", "hosts.directory-sync", "hub.directory-sync"}, e.ID) {
+			if !app.HasSetting(e.ID) || slices.Contains(besideList, e.ID) || touch && slices.Contains([]string{"hosts.pair", "hosts.directory-sync", "hub.directory-sync"}, e.ID) {
 				continue
 			}
 			icons[e.ID] = icons[e.Section]

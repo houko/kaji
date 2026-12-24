@@ -380,9 +380,18 @@ func BuildAgentDeepLink(serverID, agentID string) string {
 // OpenAgentDeepLink switches to the link's host when it is a known remote one and opens the agent, queuing the link until that agent has loaded.
 func (s *AppState) OpenAgentDeepLink(link AgentDeepLink) {
 	if s.ServerInfo.GetUntracked().ServerID != link.ServerID {
+		known := false
 		for _, h := range s.Hosts.GetUntracked() {
 			if h.ID == link.ServerID && h.ID != s.ActiveHostID.GetUntracked() {
+				known = true
 				go s.ConnectHost(h)
+				break
+			}
+		}
+		// The Live Activity also follows the agents of hosts the active daemon links to.
+		for _, h := range s.RemoteAgents.GetUntracked() {
+			if entry, ok := s.remoteHostEntry(h); ok && !known && h.ServerID == link.ServerID {
+				go s.ConnectHost(entry)
 				break
 			}
 		}
