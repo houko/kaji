@@ -322,6 +322,10 @@ func testLiveReconnect(t *testing.T, published bool) {
 			t.Fatalf("selected daemon %q at %q", version, path)
 		}
 	} else {
+		// The notice of an update this daemon has no use for goes away with the reconnect.
+		runOnUI(func() {
+			s.Lifecycle.Updates.Current.Set(DaemonUpdate{From: "0.1.0.0", To: "0.1.5.0", Phase: UpdateWaiting})
+		})
 		res, err := ld.ReplaceWith(v2, "0.2.0.0")
 		if err != nil {
 			t.Fatalf("ReplaceWith v2: %v", err)
@@ -350,6 +354,9 @@ func testLiveReconnect(t *testing.T, published bool) {
 			return false
 		}
 		return len(s.WorkspaceFiles.GetUntracked()) > 0
+	})
+	waitFor("no update notice", 5*time.Second, func() bool {
+		return s.Lifecycle.Updates.Current.GetUntracked().Phase == ""
 	})
 	if published {
 		lt := s.LiveTerminal(termID)

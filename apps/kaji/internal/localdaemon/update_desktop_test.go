@@ -251,6 +251,122 @@ func TestStudioDetectsMissingRPCsAtSameVersion(t *testing.T) {
 	}
 }
 
+// selectCLI makes binary the selected backend of home, as the app does for a downloaded release and the user for a build of theirs.
+func selectCLI(t *testing.T, home, binary, version, repo string) {
+	t.Helper()
+	sum, err := devrelease.Digest(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := devrelease.SaveDaemonSelection(home, devrelease.DaemonSelection{Current: devrelease.DaemonTarget{Binary: binary, SHA256: sum, Version: version, Repo: repo, Protocol: protocol.ProtocolVersion}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLaunchKeepsANewerDaemonUnlessTheUserPickedAnother(t *testing.T) {
+	previous, current, _ := fakeCLIs(t)
+	t.Setenv("KAJI_CLI_PATH", "")
+	home := t.TempDir()
+	// The daemon that runs is the one of a local build of the whole app.
+	left := devrelease.Binary(filepath.Join(home, "desktop-builds", "versions", "left"), "kaji-cli")
+	if err := os.MkdirAll(filepath.Dir(left), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(previous, left); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KAJI_TEST_EXECUTABLE", left)
+	if _, err := control.Start(control.StartOptions{Home: home, Binary: previous, Args: []string{"--desktop-managed"}, Timeout: 20 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 3 * time.Second, Force: true}) })
+
+	const released = backendrelease.Repository
+	for _, tc := range []struct {
+		name, version, repo string
+		env                 string // $KAJI_CLI_PATH
+		app                 string // desktop-builds/selected.json, the local build of the whole app
+		want                bool
+	}{
+		{name: "older release", version: "0.8.0", repo: released, app: "{}"},
+		{name: "newer release", version: "1.0.0", repo: released, app: "{}", want: true},
+		{name: "version without an order", version: "custom", repo: released, app: "{}", want: true},
+		{name: "backend the user selected", version: "0.8.0", app: "{}", want: true},
+		{name: "KAJI_CLI_PATH", version: "0.8.0", repo: released, env: current, app: "{}", want: true},
+		{name: "local build of the app", version: "0.8.0", repo: released, app: `{"Current":{"ID":"other"}}`, want: true},
+		{name: "back from the build that runs", version: "0.8.0", repo: released, app: `{"Previous":{"ID":"left"}}`, want: true},
+		{name: "back from another build", version: "0.8.0", repo: released, app: `{"Previous":{"ID":"other"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selectCLI(t, home, current, tc.version, tc.repo)
+			t.Setenv("KAJI_CLI_PATH", tc.env)
+			if err := os.WriteFile(filepath.Join(home, "desktop-builds", "selected.json"), []byte(tc.app), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h, err := Launch(LaunchOptions{Home: home, AppVersion: "0.8.0", StartTimeout: 20 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p := h.PendingUpdate(); (p != nil) != tc.want {
+				t.Fatalf("daemon 0.9.0, app wants %s: pending update %+v", tc.version, p)
+			}
+		})
+	}
+}
+
+func TestLaunchReplacesANewerDaemonThatLacksRPCs(t *testing.T) {
+	previous, current, _ := fakeCLIs(t)
+	t.Setenv("KAJI_CLI_PATH", "")
+	t.Setenv("KAJI_TEST_LEGACY_STUDIO", "1")
+	home, _ := startPrevious(t, previous)
+	selectCLI(t, home, current, "0.8.0", backendrelease.Repository)
+	h, err := Launch(LaunchOptions{Home: home, AppVersion: "0.8.0"})
+	if err != nil || h.PendingUpdate() == nil {
+		t.Fatalf("pending update %+v, %v", h.PendingUpdate(), err)
+	}
+}
+
+func TestRefreshDropsAnUpdateTheDaemonIsPast(t *testing.T) {
+	previous, current, _ := fakeCLIs(t)
+	t.Setenv("KAJI_CLI_PATH", "")
+	home, old := startPrevious(t, previous)
+	launch := func(repo string) *Handle {
+		t.Helper()
+		selectCLI(t, home, current, "1.0.0", repo)
+		h, err := Launch(LaunchOptions{Home: home, AppVersion: "0.9.0", StartTimeout: 20 * time.Second})
+		if err != nil || h.PendingUpdate() == nil {
+			t.Fatalf("pending update %+v, %v", h.PendingUpdate(), err)
+		}
+		return h
+	}
+	offered, picked := launch(backendrelease.Repository), launch("")
+
+	// Another version of the app replaces the daemon first.
+	newer := filepath.Join(t.TempDir(), "kaji-1.1.0")
+	if err := os.Symlink(current, newer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Stop(home, control.StopOptions{Timeout: 5 * time.Second, Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Start(control.StartOptions{Home: home, Binary: newer, Args: []string{"--listen", old.ListenAddr, "--desktop-managed"}, Timeout: 20 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []*Handle{offered, picked} {
+		if err := h.Refresh(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := offered.PendingUpdate(); p != nil {
+		t.Fatalf("daemon 1.1.0 would be replaced: %+v", p)
+	}
+	// The user can still go back to an older build.
+	res, err := picked.Replace()
+	if err != nil || res.RolledBack || running(t, home).Version != "1.0.0" {
+		t.Fatalf("replace = %+v, %v", res, err)
+	}
+}
+
 func TestLaunchReturnsErrNoDaemonBinaryWithoutCLI(t *testing.T) {
 	t.Setenv("KAJI_CLI_PATH", filepath.Join(t.TempDir(), "does-not-exist"))
 	home := t.TempDir()

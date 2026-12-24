@@ -1236,6 +1236,13 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.mu.Unlock()
 	s.Browser.registerBrowserHost(cl)
 
+	// Before the connected status lets a waiting daemon update go ahead, find out whether it still applies to the daemon that answers now.
+	var ld *localdaemon.Handle
+	if host.IsLocal {
+		if h := s.localHandle(); h != nil && h.Refresh() == nil {
+			ld = h
+		}
+	}
 	s.Scope.Post(func() {
 		if s.Client() != cl {
 			return
@@ -1253,14 +1260,15 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.resubscribeOpenFiles()
 	})
 	if host.IsLocal {
-		if ld := s.localHandle(); ld != nil {
-			if ld.Refresh() == nil {
-				mode, pid := string(ld.Mode()), ld.PID()
-				s.Scope.Post(func() {
-					s.Lifecycle.Mode.Set(mode)
-					s.Lifecycle.PID.Set(pid)
-				})
-			}
+		if ld != nil {
+			mode, pid, current := string(ld.Mode()), ld.PID(), ld.PendingUpdate() == nil
+			s.Scope.Post(func() {
+				s.Lifecycle.Mode.Set(mode)
+				s.Lifecycle.PID.Set(pid)
+				if up := s.Lifecycle.Updates.Current.GetUntracked(); current && up.release == nil && up.Phase == UpdateWaiting {
+					s.Lifecycle.Updates.Current.Set(DaemonUpdate{})
+				}
+			})
 		}
 		s.RefreshDaemonStatus()
 	}

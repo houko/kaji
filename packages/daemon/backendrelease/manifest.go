@@ -71,6 +71,16 @@ func older(a, b string) bool {
 	return a != "" && b != "" && compare(a, b) < 0
 }
 
+// Downgrade reports whether replacing a daemon of version running with one of version next is known to go back to an older build. Unlike in older, two development builds have no order: their numbers count the commits of whatever branch they came from. Neither has a development build without a count, such as 0.1.0-dev.<commit>, nor a version it cannot read.
+func Downgrade(running, next string) bool {
+	if !older(next, running) {
+		return false
+	}
+	_, runningCount, runningDev := strings.Cut(buildTag(running), "-dev")
+	_, nextCount, nextDev := strings.Cut(buildTag(next), "-dev")
+	return !(runningDev && nextDev) && !(runningDev && runningCount == "") && !(nextDev && nextCount == "")
+}
+
 func buildTag(version string) string {
 	core, pre, hasPre := strings.Cut(strings.TrimPrefix(version, "v"), "-")
 	if strings.Count(core, ".") == 2 {

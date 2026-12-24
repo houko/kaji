@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
@@ -37,13 +38,13 @@ type LaunchOptions struct {
 	Listen string // empty: adopt this home's daemon, else 127.0.0.1:6767 with an ephemeral-port fallback
 	// PreferManaged is retained for callers; local daemons always run out of process via kaji-cli.
 	PreferManaged bool
-	// AppVersion is this app's version: an app-managed daemon of another version is adopted with a PendingUpdate, and Replace swaps it once it is idle.
+	// AppVersion is this app's version: an app-managed daemon of another version is adopted with a PendingUpdate, and Replace swaps it once it is idle. A newer daemon is kept.
 	AppVersion string
 	// StartTimeout bounds a managed daemon's startup; zero uses the control default.
 	StartTimeout time.Duration
 }
 
-// Launch connects the app to its local daemon: it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running agents: the handle reports a PendingUpdate and Replace swaps it once it is idle. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
+// Launch connects the app to its local daemon: it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running agents: the handle reports a PendingUpdate and Replace swaps it once it is idle. A daemon known to be newer stays without one, so that two versions of the app on one home do not keep swapping it and old code does not open new data, unless the user picked the older build. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
 func Launch(opts LaunchOptions) (*Handle, error) {
 	if opts.Listen == "" {
 		if inst, ok, err := control.Find(opts.Home); err == nil && ok && inst.Healthy {
@@ -72,11 +73,13 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 					if to == "" {
 						to = inst.Version
 					}
-					p := &PendingUpdate{From: inst.Version, To: to, Executable: inst.Executable}
+					p := &PendingUpdate{From: inst.Version, To: to, Executable: inst.Executable, picked: userPicked(opts.Home, active, inst.Executable)}
 					if shaMismatch {
 						p.TargetSHA256 = activeSHA
 					}
-					h.pending = p
+					if p.picked || !keepNewer(inst, to) {
+						h.pending = p
+					}
 				}
 			}
 			return h, nil
@@ -94,6 +97,30 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 		h, err = StartManaged(opts.Home, "127.0.0.1:0", opts.StartTimeout)
 	}
 	return h, err
+}
+
+// keepNewer reports whether the running daemon inst is a newer build than version and new enough for this app's RPCs.
+func keepNewer(inst control.Instance, version string) bool {
+	return backendrelease.Downgrade(inst.Version, version) && inst.StudioRevision >= protocol.StudioProtocolRevision
+}
+
+// userPicked reports whether the user chose the CLI active for home over the one that runs: with $KAJI_CLI_PATH, by selecting a backend, or by switching the app to a local build or back from one. A downloaded backend is selected by the app itself and does not count.
+func userPicked(home, active, running string) bool {
+	if strings.TrimSpace(os.Getenv("KAJI_CLI_PATH")) != "" {
+		return true
+	}
+	if sel, err := devrelease.LoadDaemonSelection(home); err == nil && sel.Current.Repo != backendrelease.Repository && sameExecutable(active, devrelease.ActiveDaemonBinary(home)) {
+		return true
+	}
+	builds, err := localbuild.Open(home)
+	if err != nil {
+		return false
+	}
+	sel, err := builds.Load()
+	if err != nil {
+		return false
+	}
+	return sel.Current.ID != "" || sel.Previous.ID != "" && sameExecutable(running, devrelease.Binary(builds.Release(sel.Previous.ID), "kaji-cli"))
 }
 
 func isAddrInUseErr(err error) bool {
@@ -285,6 +312,10 @@ func (h *Handle) Refresh() error {
 		h.mode = ModeExternal
 	}
 	if h.pending != nil && inst.Version == h.pending.To && inst.StudioRevision >= protocol.StudioProtocolRevision && (h.pending.TargetSHA256 == "" || inst.BuildSHA256 == h.pending.TargetSHA256) {
+		h.pending = nil
+	}
+	// Another version of the app may have brought a daemon newer than the one waiting here.
+	if h.pending != nil && !h.pending.picked && keepNewer(inst, h.pending.To) {
 		h.pending = nil
 	}
 	h.mu.Unlock()
