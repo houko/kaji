@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func initMetadataRepo(t *testing.T) string {
@@ -175,5 +177,43 @@ func TestCommitDiffListsLargeUntrackedFileWithoutPatch(t *testing.T) {
 	}
 	if len(diff.Files) != 1 || diff.Files[0].Path != "dump.txt" || diff.Files[0].Change != "A" || strings.Contains(diff.Patch, "dump.txt") {
 		t.Fatalf("large untracked file: %+v, patch %d bytes", diff.Files, len(diff.Patch))
+	}
+}
+
+// TestDiffShowsALinkAsGitStoresIt covers the links of a working tree diff, tracked and untracked: their content is the path they point at, not that of a file outside the repository.
+func TestDiffShowsALinkAsGitStoresIt(t *testing.T) {
+	ctx := context.Background()
+	repo := initMetadataRepo(t)
+	target := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(target, []byte("outside the repository\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(repo, "linked")
+	if err := os.Symlink("app.go", linked); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+	for _, args := range [][]string{{"add", "."}, {"commit", "-m", "link"}} {
+		if _, err := runGit(ctx, repo, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(linked); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []string{linked, filepath.Join(repo, "untracked")} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mode := range []protocol.CheckoutDiffMode{protocol.DiffModeWorkingTree, protocol.DiffModeAll} {
+		files, err := NewService().Diff(ctx, repo, mode, "")
+		if err != nil || len(files) != 2 {
+			t.Fatalf("%s diff = %+v, %v", mode, files, err)
+		}
+		for _, f := range files {
+			if f.NewContent != filepath.ToSlash(target) || strings.Contains(f.Patch, "outside the repository") {
+				t.Fatalf("%s diff of %s = %q\n%s", mode, f.Path, f.NewContent, f.Patch)
+			}
+		}
 	}
 }

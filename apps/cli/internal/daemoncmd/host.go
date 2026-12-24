@@ -72,7 +72,7 @@ func NewHostCmd() *cobra.Command {
 					return err
 				}
 				if bootstrap {
-					if err := runSSHBootstrap(t, asService, false); err != nil {
+					if err := runSSHBootstrap(t, asService, false, false); err != nil {
 						return err
 					}
 				}

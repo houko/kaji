@@ -379,7 +379,7 @@ func (h *Host) ResumeTurn(ctx context.Context, req providers.TurnRequest, sink p
 			profile = t.ProfileID
 		}
 	}
-	turn := c.register(ctx, req, sink)
+	turn := c.registerResumed(ctx, req, sink)
 	c.hold(turn)
 	res, err := c.wait(ctx, turn)
 	if res.Persistence != nil && profile != "" {
