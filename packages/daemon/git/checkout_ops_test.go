@@ -5,6 +5,7 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -451,8 +452,201 @@ func TestDiffTotalCapTruncates(t *testing.T) {
 	if !resp.Truncated || len(resp.Files) != 4 {
 		t.Fatalf("expected truncated response with all files listed, got truncated=%v files=%d", resp.Truncated, len(resp.Files))
 	}
-	if resp.Files[3].NewContent != "" {
-		t.Fatal("files past the cap should carry stats only")
+	if f := resp.Files[3]; !f.Deferred || f.NewContent != "" || f.Additions != 40*1024 {
+		t.Fatalf("a file past the cap should be deferred with its stats: deferred=%v content=%d bytes +%d", f.Deferred, len(f.NewContent), f.Additions)
+	}
+}
+
+// numbered is n lines of 21 bytes, the one at edit different.
+func numbered(n, edit int, text string) string {
+	var b strings.Builder
+	for i := range n {
+		if i == edit {
+			b.WriteString(text + "\n")
+			continue
+		}
+		fmt.Fprintf(&b, "line %06d ........\n", i)
+	}
+	return b.String()
+}
+
+// TestDiffLeavesNoFileUnexplained runs every comparison over a change past the total size cap that also holds a file past the cap for one: each file carries its contents, its patch or the reason it does not, and a deferred one loads in full by path.
+func TestDiffLeavesNoFileUnexplained(t *testing.T) {
+	r := newTestRepo(t)
+	const bigLines, lines = 32000, 16000 // 672 KB and 336 KB
+	names := []string{"b.txt", "c.txt", "d.txt", "e.txt", "f.txt"}
+	r.write("a-big.txt", numbered(bigLines, -1, ""))
+	for _, name := range names {
+		r.write(name, numbered(lines, -1, ""))
+	}
+	r.commitAll("tables")
+	base := r.git("rev-parse", "HEAD")
+	r.git("checkout", "-q", "-b", "feat/edit")
+	edit := func(text string) {
+		t.Helper()
+		r.write("a-big.txt", numbered(bigLines, bigLines-1, text))
+		for _, name := range names {
+			r.write(name, numbered(lines, lines/2, text))
+		}
+	}
+
+	check := func(what string, files []protocol.CheckoutDiffFile, load func(path string) []protocol.CheckoutDiffFile) {
+		t.Helper()
+		deferred := 0
+		for _, f := range files {
+			switch {
+			case f.Path == "a-big.txt":
+				if !f.TooLarge || f.Deferred || f.OldContent != "" || f.NewContent != "" || !strings.Contains(f.Patch, "+edited") || f.OldBlob != r.git("rev-parse", base+":a-big.txt") || f.NewBlob != r.git("hash-object", "a-big.txt") {
+					t.Errorf("%s: a-big.txt too large=%v deferred=%v contents %d/%d bytes, patch %d bytes, blobs %q %q", what, f.TooLarge, f.Deferred, len(f.OldContent), len(f.NewContent), len(f.Patch), f.OldBlob, f.NewBlob)
+				}
+			case f.Deferred:
+				deferred++
+				if f.Generated || f.Patch != "" || f.OldContent != "" || f.NewContent != "" || f.NewBlob != r.git("hash-object", f.Path) {
+					t.Errorf("%s: deferred %s generated=%v, patch %d bytes, contents %d/%d bytes, new blob %q", what, f.Path, f.Generated, len(f.Patch), len(f.OldContent), len(f.NewContent), f.NewBlob)
+				}
+				loaded := load(f.Path)
+				if len(loaded) != 1 || loaded[0].Deferred || loaded[0].TooLarge || !strings.Contains(loaded[0].NewContent, "edited") || loaded[0].NewBlob != "" {
+					t.Errorf("%s: loading %s by its path did not bring its contents (%d files)", what, f.Path, len(loaded))
+				}
+			case f.NewContent == "" || f.NewBlob != "" || f.OldBlob != "":
+				t.Errorf("%s: %s has neither contents nor a reason, or carries blob ids it does not need: %q %q", what, f.Path, f.OldBlob, f.NewBlob)
+			}
+		}
+		if deferred == 0 {
+			t.Errorf("%s: no file is deferred", what)
+		}
+	}
+	diff := func(what string, want int, opts DiffOptions) {
+		t.Helper()
+		resp, err := r.svc.DiffWithOptions(r.ctx, r.dir, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Files) != want || !resp.Truncated {
+			t.Fatalf("%s: %d files, truncated=%v, want %d", what, len(resp.Files), resp.Truncated, want)
+		}
+		check(what, resp.Files, func(path string) []protocol.CheckoutDiffFile {
+			opts.Paths, opts.LoadGenerated = []string{path}, true
+			one, err := r.svc.DiffWithOptions(r.ctx, r.dir, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return one.Files
+		})
+	}
+
+	edit("edited")
+	r.write("new.txt", "edited\n") // untracked, after the budget is gone
+	diff("working tree", 7, DiffOptions{Mode: protocol.DiffModeWorkingTree})
+	diff("all", 7, DiffOptions{Mode: protocol.DiffModeAll, BaseRef: "main"})
+	diff("running turn", 7, DiffOptions{Mode: protocol.DiffModeTurn, FromRef: base})
+	r.git("add", "-A")
+	diff("staged", 7, DiffOptions{Mode: protocol.DiffModeStaged})
+	r.git("commit", "-q", "-m", "edit")
+	head := r.git("rev-parse", "HEAD")
+	diff("branch", 7, DiffOptions{Mode: protocol.DiffModeBranchBase, BaseRef: "main"})
+	diff("turn", 7, DiffOptions{Mode: protocol.DiffModeTurn, FromRef: base, ToRef: head})
+	commit, err := r.svc.CommitDiff(r.ctx, r.dir, head, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("commit", commit.Files, func(path string) []protocol.CheckoutDiffFile {
+		one, err := r.svc.CommitDiff(r.ctx, r.dir, head, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return one.Files
+	})
+	if !strings.Contains(commit.Patch, "+++ b/a-big.txt") || !strings.Contains(commit.Patch, "# f.txt: diff omitted, too many changes") {
+		t.Error("the commit's patch neither shows a-big.txt nor says that f.txt is missing")
+	}
+
+	// Another edit with the same line counts gives a deferred file another id, and undoing it the first one back.
+	last := func() protocol.CheckoutDiffFile {
+		t.Helper()
+		resp, err := r.svc.DiffWithOptions(r.ctx, r.dir, DiffOptions{Mode: protocol.DiffModeAll, BaseRef: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range resp.Files {
+			if f.Path == "f.txt" && f.Deferred {
+				return f
+			}
+		}
+		t.Fatal("f.txt is not deferred")
+		return protocol.CheckoutDiffFile{}
+	}
+	first := last()
+	edit("edited again")
+	second := last()
+	if first.Additions != second.Additions || first.Deletions != second.Deletions || first.NewBlob == second.NewBlob || first.OldBlob != second.OldBlob {
+		t.Errorf("deferred f.txt before %+v and after another edit %+v", first, second)
+	}
+	edit("edited")
+	if got := last(); got.NewBlob != first.NewBlob {
+		t.Errorf("deferred f.txt has id %q after the edit was undone, want %q", got.NewBlob, first.NewBlob)
+	}
+}
+
+// TestDiffLoadsBothSidesOfADeferredPath covers paths a diff lists or reads twice: one with staged and unstaged changes, which are together past the total cap, and a renamed one, which stays a rename when both of its paths are asked for.
+func TestDiffLoadsBothSidesOfADeferredPath(t *testing.T) {
+	r := newTestRepo(t)
+	const lines = 24000 // 504 KB
+	r.write("a.txt", numbered(lines, -1, ""))
+	r.write("old.txt", numbered(lines, 5, "the renamed one"))
+	r.commitAll("tables")
+	// Rewriting the head of a.txt puts about 200 KB in each patch on top of 1 MB of contents.
+	rewrite := func(with string) {
+		r.write("a.txt", strings.Replace(numbered(lines, -1, ""), "........", with, 5000))
+	}
+	rewrite("staged..")
+	r.git("mv", "old.txt", "new.txt")
+	r.git("add", "-A")
+	rewrite("unstaged")
+
+	resp, err := r.svc.DiffWithOptions(r.ctx, r.dir, DiffOptions{Mode: protocol.DiffModeWorkingTree})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deferred := map[string]bool{}
+	for _, f := range resp.Files {
+		deferred[fmt.Sprint(f.Path, " ", f.Staged)] = f.Deferred
+	}
+	if len(resp.Files) != 3 || !deferred["new.txt true"] || !deferred["a.txt false"] {
+		t.Fatalf("files = %v, want the rename and the unstaged a.txt deferred", deferred)
+	}
+	loaded, err := r.svc.DiffWithOptions(r.ctx, r.dir, DiffOptions{Mode: protocol.DiffModeWorkingTree, Paths: []string{"a.txt"}, LoadGenerated: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Files) != 2 || loaded.Truncated || loaded.Files[0].NewContent == "" || !strings.Contains(loaded.Files[1].NewContent, "unstaged") {
+		t.Fatalf("loading a.txt gave %d files, truncated=%v", len(loaded.Files), loaded.Truncated)
+	}
+	renamed, err := r.svc.DiffWithOptions(r.ctx, r.dir, DiffOptions{Mode: protocol.DiffModeWorkingTree, Paths: []string{"new.txt", "old.txt"}, LoadGenerated: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(renamed.Files) != 1 || renamed.Files[0].Status != "renamed" || renamed.Files[0].OldPath != "old.txt" || renamed.Files[0].NewContent == "" || renamed.Files[0].OldContent != renamed.Files[0].NewContent {
+		t.Fatalf("loading the renamed file gave %v", diffPaths(renamed.Files))
+	}
+}
+
+// TestDiffTooLargeFileOutOfIndex has a large file removed from the index but still on disk, which the "all" diff merges from a deletion and an untracked file: the deletion's patch must not pass for the file's change.
+func TestDiffTooLargeFileOutOfIndex(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("big.txt", numbered(32000, -1, ""))
+	r.commitAll("table")
+	r.git("rm", "--cached", "-q", "big.txt")
+	r.write("big.txt", numbered(32000, 9, "edited"))
+	resp, err := r.svc.DiffWithOptions(r.ctx, r.dir, DiffOptions{Mode: protocol.DiffModeAll, BaseRef: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Files) != 1 {
+		t.Fatalf("files = %v", diffPaths(resp.Files))
+	}
+	if f := resp.Files[0]; f.Status != "modified" || !f.TooLarge || f.Patch != "" || f.NewContent != "" || f.NewBlob != r.git("hash-object", "big.txt") {
+		t.Fatalf("status=%s too large=%v, patch %d bytes, content %d bytes, new blob %q", f.Status, f.TooLarge, len(f.Patch), len(f.NewContent), f.NewBlob)
 	}
 }
 
@@ -464,9 +658,12 @@ func TestParseNumstatZRename(t *testing.T) {
 	if !got["img.png"].binary || got["plain.txt"].add != 2 {
 		t.Fatalf("entries = %+v", got)
 	}
-	files := parseNameStatusZ("R087\x00old.go\x00new.go\x00M\x00a.txt\x00D\x00gone.txt\x00", false)
+	files := parseRawZ(":100644 100644 aa11 bb22 R087\x00old.go\x00new.go\x00:100644 100644 cc33 0000 M\x00a.txt\x00:100644 000000 dd44 0000 D\x00gone.txt\x00", false)
 	if len(files) != 3 || files[0].OldPath != "old.go" || files[0].Status != "renamed" || files[2].Status != "deleted" {
-		t.Fatalf("name-status = %+v", files)
+		t.Fatalf("raw = %+v", files)
+	}
+	if files[0].OldBlob != "aa11" || files[0].NewBlob != "bb22" || files[1].OldBlob != "cc33" || files[1].NewBlob != "" || files[2].OldBlob != "dd44" {
+		t.Fatalf("raw blobs = %+v", files)
 	}
 }
 

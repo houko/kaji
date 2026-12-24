@@ -1208,7 +1208,8 @@ func (c *Client) UploadFile(ctx context.Context, cwd, relPath, mimeType string, 
 // DownloadFile streams raw file bytes over the binary file transfer protocol from cwd/relPath.
 func (c *Client) DownloadFile(ctx context.Context, cwd, relPath string) ([]byte, error) {
 	sid := c.nextStreamID.Add(1)
-	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, 64)}
+	// Frames that find no room are dropped, so there is room for the largest file with its begin and end frames.
+	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, protocol.MaxFileDownloadBytes/protocol.FileTransferChunkSize+2)}
 	c.mu.Lock()
 	c.fileStreams[sid] = fs
 	c.mu.Unlock()

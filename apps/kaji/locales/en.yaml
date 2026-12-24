@@ -1092,6 +1092,8 @@ profilesApply:
   message: Apply
 profileApplied:
   message: "Applied profile {name}"
+profileAppliedToAgent:
+  message: "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new agents."
 skillsTitle:
   message: Discovered Skills
 skillsSubtitle:
@@ -1515,6 +1517,18 @@ explorerRename:
   message: Rename…
 explorerRevealFinder:
   message: Reveal in file manager
+explorerSaveToComputer:
+  message: Save to this computer…
+explorerSaveToDevice:
+  message: Save to this device…
+explorerSaveDownloading:
+  message: "Downloading {name}…"
+explorerSaveFailed:
+  message: "Could not save {name}: {error}"
+explorerSaveTooLarge:
+  message: "{name} is {size}. Files larger than {limit} cannot be saved from another computer yet."
+explorerRevealFailed:
+  message: "Could not show {name} in the file manager: {error}"
 chatDropFilesTitle:
   message: Drop files to attach
 chatFilesAttached:
@@ -3325,6 +3339,8 @@ diffGeneratedFiles:
   message: "{count, plural, one {# generated file} other {# generated files}}"
 diffGeneratedDeferred:
   message: Large generated change not loaded
+diffTooManyDeferred:
+  message: Too many changes; this file was not loaded
 diffLoadDiff:
   message: Load diff
 diffOnlyTests:
@@ -4462,8 +4478,10 @@ turnSummaryDetails:
   message: View turn details
 usageResetsIn:
   message: "Resets in {duration}"
-usageResettingNow:
-  message: Resetting now
+usageWindowReset:
+  message: Reset
+usageReadAt:
+  message: "As of {time}"
 usageRunsOutAt:
   message: "Runs out {time}"
 usageMayHaveRunOut:
@@ -5442,6 +5460,12 @@ usageErrorNotInstalled:
   message: "Not installed"
 usageErrorNoQuota:
   message: "No quota reported"
+usageErrorExpired:
+  message: "Sign-in expired. Open the agent or sign in again."
+usageErrorRateLimited:
+  message: "The provider is limiting how often usage can be read"
+usageErrorUnreachable:
+  message: "Could not read usage from the provider"
 navRemoteDesktop:
   message: "Remote desktop"
 remoteDesktopClose:

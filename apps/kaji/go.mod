@@ -14,6 +14,7 @@ require (
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224094806-a8be1e914575
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261222232328-e0652a7b444a
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
+	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261224152648-200020d0f185
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261224004045-a37452a7a07e
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
 	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261224135542-507dda386153
@@ -44,6 +45,7 @@ require (
 	github.com/alexbrainman/sspi v0.0.0-20250919150558-7d374ff0d59e // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
+	github.com/at-wat/ebml-go v0.19.5 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.47.3 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.33.9 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.20.9 // indirect

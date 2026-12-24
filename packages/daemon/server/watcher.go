@@ -46,7 +46,9 @@ type workspaceWatcher struct {
 	closed     bool
 	stop       chan struct{}
 	// onTouch runs after every debounced change of a root, even when its status is unchanged, so live diff subscriptions see edits that keep the same counts.
-	onTouch  func(root string)
+	onTouch func(root string)
+	// onDirty runs as soon as a root may have changed, ahead of the debounce, and again right before its status is read, so what is cached about the root is dropped before a client hears of the change and asks for it.
+	onDirty  func(root string)
 	stopPoll chan struct{}
 }
 
@@ -61,6 +63,25 @@ func (w *workspaceWatcher) SetOnTouch(fn func(root string)) {
 	w.mu.Lock()
 	w.onTouch = fn
 	w.mu.Unlock()
+}
+
+// SetOnDirty registers fn to run whenever a watched root may have changed. It must not block.
+func (w *workspaceWatcher) SetOnDirty(fn func(root string)) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	w.onDirty = fn
+	w.mu.Unlock()
+}
+
+func (w *workspaceWatcher) dirty(root string) {
+	w.mu.Lock()
+	fn := w.onDirty
+	w.mu.Unlock()
+	if fn != nil {
+		fn(root)
+	}
 }
 
 // StartPoll refreshes the roots returned by roots every interval until the watcher closes.
@@ -517,6 +538,7 @@ func (w *workspaceWatcher) tickLoop() {
 }
 
 func (w *workspaceWatcher) scheduleRoot(root string) {
+	w.dirty(root)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
@@ -551,6 +573,7 @@ func (w *workspaceWatcher) refresh(root string) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	w.dirty(root)
 	st := w.git.Status(ctx, root, "")
 
 	// Deduplicate identical snapshots (ignoring UpdatedAt) so benign FS touches and safety rescans never spam clients.

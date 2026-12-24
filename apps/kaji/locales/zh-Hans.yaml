@@ -1076,6 +1076,8 @@ profilesApply:
   message: 应用
 profileApplied:
   message: "已应用配置 {name}"
+profileAppliedToAgent:
+  message: "已应用配置 {name} 的模型和模式，其提示词和 MCP 服务器只对新智能体生效。"
 skillsTitle:
   message: 已发现技能
 skillsSubtitle:
@@ -1498,6 +1500,18 @@ explorerRename:
   message: 重命名…
 explorerRevealFinder:
   message: 在访达 / 文件管理器中显示
+explorerSaveToComputer:
+  message: 存到这台电脑…
+explorerSaveToDevice:
+  message: 存到此设备…
+explorerSaveDownloading:
+  message: "正在下载 {name}…"
+explorerSaveFailed:
+  message: "无法保存 {name}：{error}"
+explorerSaveTooLarge:
+  message: "{name} 有 {size}，目前还不能从别的电脑保存超过 {limit} 的文件。"
+explorerRevealFailed:
+  message: "无法在文件管理器中显示 {name}：{error}"
 chatDropFilesTitle:
   message: 松开即可附加文件
 chatFilesAttached:
@@ -3285,6 +3299,8 @@ diffGeneratedFiles:
   message: "{count, plural, other {# 个生成文件}}"
 diffGeneratedDeferred:
   message: 较大的生成文件改动未加载
+diffTooManyDeferred:
+  message: 改动太多，此文件未加载
 diffLoadDiff:
   message: 加载差异
 diffOnlyTests:
@@ -4417,8 +4433,10 @@ turnSummaryDetails:
   message: 查看轮次详情
 usageResetsIn:
   message: "{duration}后重置"
-usageResettingNow:
-  message: 即将重置
+usageWindowReset:
+  message: 已重置
+usageReadAt:
+  message: "{time} 的数据"
 usageRunsOutAt:
   message: "预计 {time} 用完"
 usageMayHaveRunOut:
@@ -5376,6 +5394,12 @@ usageErrorNotInstalled:
   message: "未安装"
 usageErrorNoQuota:
   message: "未报告用量配额"
+usageErrorExpired:
+  message: "登录已过期，请打开智能体或重新登录。"
+usageErrorRateLimited:
+  message: "提供商限制了读取用量的频率"
+usageErrorUnreachable:
+  message: "无法从提供商读取用量"
 navRemoteDesktop:
   message: "远程桌面"
 remoteDesktopClose:

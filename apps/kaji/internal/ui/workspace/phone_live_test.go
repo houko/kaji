@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -279,6 +280,48 @@ func TestPhoneCommentNeverHidesTheDock(t *testing.T) {
 	s.showFiles("a.go", a, big)
 	if !s.Exists("id:diff-comment-input") || s.Find("id:diff-comment-input").Text != "Say why" {
 		t.Error("the comment is gone on the way back to its file")
+	}
+}
+
+// TestPhoneLoadsAFileLeftOutOfTheDiff checks what the page says of a file the diff had no room for, and that loading it asks for a rename by both paths and keeps the file where it is, also once its header shows that it is generated.
+func TestPhoneLoadsAFileLeftOutOfTheDiff(t *testing.T) {
+	s, host := startLive(t, nil, changesPage)
+	full := goFile("new.go")
+	full.Status, full.OldPath = "renamed", "old.go"
+	left := full
+	left.OldContent, left.NewContent, left.Patch, left.Deferred, left.OldBlob, left.NewBlob = "", "", "", true, "0a", "0b"
+	full.Generated, full.GeneratedReason = true, protocol.GeneratedReasonHeader
+	host.answer(protocol.MsgCheckoutDiffReq, protocol.CheckoutDiffResponse{Files: []protocol.CheckoutDiffFile{full}})
+
+	s.showFiles("new.go", left, goFile("z.go"))
+	s.WaitFor(`id:diff-file-notice >> text:"Too many changes; this file was not loaded"`, 3*time.Second)
+	s.Press("id:diff-file-load")
+	s.WaitFor("id:diff-viewer", 3*time.Second)
+	if s.Exists("id:diff-file-notice") {
+		t.Error("the loaded file still shows why it was left out")
+	}
+	var req protocol.CheckoutDiffRequest
+	host.last(t, protocol.MsgCheckoutDiffReq, &req)
+	if !slices.Equal(req.Paths, []string{"new.go", "old.go"}) || !req.LoadGenerated {
+		t.Errorf("asked for %q, load %v", req.Paths, req.LoadGenerated)
+	}
+	if first, second := s.Find("id:diff-file-new.go").WindowFrame().Origin.X, s.Find("id:diff-file-z.go").WindowFrame().Origin.X; first > second {
+		t.Error("loading the file moved it behind the others")
+	}
+
+	// Another edit with the same line counts leaves the file out again.
+	left.NewBlob = "0c"
+	s.showFiles("new.go", left, goFile("z.go"))
+	s.WaitFor("id:diff-file-load", 3*time.Second)
+
+	// A file too large for its contents shows the patch it has.
+	big := goFile("big.go")
+	big.TooLarge, big.OldContent, big.NewContent = true, "", ""
+	big.Patch = "diff --git a/big.go b/big.go\n--- a/big.go\n+++ b/big.go\n" + big.Patch
+	s.showFiles("big.go", big)
+	s.WaitFor("id:diff-viewer-patch >> text:TWO", 3*time.Second)
+	if s.Exists("id:diff-file-notice") {
+		t.Error("a file with a patch says it is not shown")
 	}
 }
 

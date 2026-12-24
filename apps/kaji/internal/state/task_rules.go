@@ -55,7 +55,8 @@ func (s *AppState) applyCreationRules(req *protocol.CreateWorkspaceRequest) {
 	if s.Instructions == nil || req.InitialAgent == nil && req.InitialPrompt == "" {
 		return
 	}
-	cfg := protocol.AgentConfig{}
+	// The daemon starts the demo agent for a prompt without an agent, and the rules must not change that.
+	cfg := protocol.AgentConfig{Provider: "demo"}
 	if req.InitialAgent != nil {
 		cfg = *req.InitialAgent
 	}

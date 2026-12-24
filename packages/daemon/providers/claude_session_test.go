@@ -341,3 +341,61 @@ func TestClaudeSessionTurnOnExitedProcessIsRefusedAndRetried(t *testing.T) {
 		t.Fatalf("idle release must drop the old process: %q", res2.LastText)
 	}
 }
+
+func TestClaudeBackgroundSubagentsAreMarkedAndNeverLeftRunning(t *testing.T) {
+	r := &recordingReporter{}
+	s := &claudeSession{
+		reporter:      r,
+		taskTools:     make(map[string]string),
+		bgChanged:     make(chan struct{}),
+		subagentTasks: make(map[string]string),
+		subagents:     make(map[string]*claudeSubagentState),
+	}
+	started := func(task, kind string, flag map[string]any) {
+		ev := map[string]any{"type": "system", "subtype": "task_started", "task_id": task, "tool_use_id": "use-" + task, "task_type": kind}
+		for k, v := range flag {
+			ev[k] = v
+		}
+		s.handle(ev)
+	}
+	list := func(ids ...string) {
+		tasks := []any{}
+		for _, id := range ids {
+			tasks = append(tasks, map[string]any{"task_id": id, "task_type": "local_agent"})
+		}
+		s.handle(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": tasks})
+	}
+	state := func(task string) (background bool, status protocol.ProviderSubagentStatus) {
+		for _, ev := range r.snapshotSubagents() {
+			if ev.ID == "use-"+task && ev.Type == SubagentUpsert {
+				background = background || ev.Background
+				if ev.Status != "" {
+					status = ev.Status
+				}
+			}
+		}
+		return background, status
+	}
+
+	started("flagged", "local_agent", map[string]any{"is_backgrounded": true})
+	started("front", "local_agent", map[string]any{"is_backgrounded": false})
+	started("moved", "local_agent", map[string]any{"is_backgrounded": false})
+	s.handle(map[string]any{"type": "system", "subtype": "task_updated", "task_id": "moved", "patch": map[string]any{"is_backgrounded": true}})
+	started("flow", "local_workflow", nil)
+	list("flagged", "moved", "flow", "early")
+	started("early", "local_workflow", nil)
+	for task, want := range map[string]bool{"flagged": true, "front": false, "moved": true, "flow": true, "early": true} {
+		if bg, status := state(task); bg != want || status != protocol.ProviderSubagentRunning {
+			t.Fatalf("%s: background %v, status %q", task, bg, status)
+		}
+	}
+
+	// One ends properly; the others only leave the list.
+	s.handle(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "flagged", "status": "completed"})
+	list("early")
+	for task, want := range map[string]protocol.ProviderSubagentStatus{"flagged": protocol.ProviderSubagentCompleted, "moved": protocol.ProviderSubagentCanceled, "flow": protocol.ProviderSubagentCanceled, "early": protocol.ProviderSubagentRunning, "front": protocol.ProviderSubagentRunning} {
+		if _, status := state(task); status != want {
+			t.Fatalf("%s: status %q, want %q", task, status, want)
+		}
+	}
+}
