@@ -88,17 +88,19 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 	automation.WorkflowsSkillsVisualAcceptance(t)
 }
 
-func TestKajiComposerPowerTools(t *testing.T)    { chat.ComposerPowerTools(t) }
-func TestKajiComposerPromptLinks(t *testing.T)   { chat.ComposerPromptLinks(t) }
-func TestKajiNativeCompaction(t *testing.T)      { chat.NativeCompaction(t) }
-func TestKajiSideChats(t *testing.T)             { chat.SideChats(t) }
-func TestKajiTimelineHistoryWindow(t *testing.T) { chat.TimelineHistoryWindow(t) }
-func TestKajiRewindRestoresPrompt(t *testing.T)  { chat.RewindRestoresPrompt(t) }
+func TestKajiComposerPowerTools(t *testing.T)     { chat.ComposerPowerTools(t) }
+func TestKajiComposerPromptLinks(t *testing.T)    { chat.ComposerPromptLinks(t) }
+func TestKajiNativeCompaction(t *testing.T)       { chat.NativeCompaction(t) }
+func TestKajiSideChats(t *testing.T)              { chat.SideChats(t) }
+func TestKajiTimelineHistoryWindow(t *testing.T)  { chat.TimelineHistoryWindow(t) }
+func TestKajiRewindRestoresPrompt(t *testing.T)   { chat.RewindRestoresPrompt(t) }
+func TestKajiTurnFoldWaitsForReader(t *testing.T) { chat.TurnFoldWaitsForReader(t) }
 func TestKajiComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 	chat.ComposerSubmenuSurvivesProviderRefresh(t)
 }
 func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(t) }
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
+func TestKajiTurnElapsed(t *testing.T)            { chat.TurnElapsed(t) }
 
 func TestKajiDiffFileOrdering(t *testing.T) { gitops.DiffFileOrdering(t) }
 func TestKajiDurableDiffNotesVisualAcceptance(t *testing.T) {
@@ -113,11 +115,15 @@ func TestKajiShipRestackVisualAcceptance(t *testing.T)    { gitops.ShipRestackVi
 func TestKajiGitCheckoutOpsVisualAcceptance(t *testing.T) { gitops.GitCheckoutOpsVisualAcceptance(t) }
 func TestKajiChangeRequestsVisualAcceptance(t *testing.T) { gitops.ChangeRequestsVisualAcceptance(t) }
 func TestKajiMultiForgeVisualAcceptance(t *testing.T)     { gitops.MultiForgeVisualAcceptance(t) }
+func TestKajiForgeSignIn(t *testing.T)                    { gitops.ForgeSignIn(t) }
+func TestKajiForgeSignInTerminal(t *testing.T)            { gitops.ForgeSignInTerminal(t) }
 func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileTree(t) }
 func TestKajiReviewCommentColumn(t *testing.T)            { gitops.ReviewCommentColumn(t) }
 func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreadsMovedToReview(t) }
 func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
+func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNumbers(t) }
+func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory(t) }
 
 func TestAgentComputerUseSettingsSwitch(t *testing.T) { hosts.AgentComputerUseSettingsSwitch(t) }
 func TestAgentComputerUseShowsInTheDot(t *testing.T)  { hosts.AgentComputerUseShowsInTheDot(t) }

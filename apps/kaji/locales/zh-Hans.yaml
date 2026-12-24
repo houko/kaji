@@ -624,8 +624,12 @@ gitPush:
   message: 推送
 gitPull:
   message: 拉取
+gitPullCount:
+  message: "拉取 {count}"
 gitFetch:
   message: 获取
+gitAllBranches:
+  message: 全部分支
 gitCommits:
   message: 提交历史
 gitPullRequest:
@@ -642,8 +646,6 @@ gitChecksRunningCount:
   message: "{count, plural, other {检查项：# 项运行中}}"
 gitChecksPassedCount:
   message: "{count, plural, other {检查项：# 项通过}}"
-gitPulledLatest:
-  message: 已拉取最新提交
 gitPRCreated:
   message: 已创建 Pull Request
 explorerFiles:
@@ -7777,3 +7779,15 @@ phSettingsAddress:
   message: "地址"
 phSettingsRemove:
   message: "移除电脑"
+forgeCliNotInstalled:
+  message: "这台主机没有安装 {cli}，无法使用拉取请求"
+forgeNotSignedIn:
+  message: "{cli} 未登录 {host}"
+forgeSignInTerminal:
+  message: "在终端里登录"
+forgeAccountSignedIn:
+  message: "已登录"
+forgeAccountSignedOut:
+  message: "未登录"
+forgeAccountUnknown:
+  message: "无法确认登录状态"

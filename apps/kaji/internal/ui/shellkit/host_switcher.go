@@ -44,6 +44,7 @@ func HostDot(cx *core.Scope, app *state.AppState) core.Node {
 
 // HostSwitcher is a button showing face whose menu switches hosts, pairs a device, adds a host and opens the hosts' settings.
 func HostSwitcher(cx *core.Scope, app *state.AppState, testID string, trigger ui.Button, face motion.MenuFace) core.Node {
+	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	closeThen := func(run func()) func() {
 		return func() {
@@ -62,6 +63,24 @@ func HostSwitcher(cx *core.Scope, app *state.AppState, testID string, trigger ui
 			}
 		})
 	}
+	// waits marks a host with something that waits on the user, in the color of the most urgent.
+	waits := func(id string) core.Node {
+		return core.Show{
+			When: func() bool { _, ok := app.Home.HostWaits(id); return ok },
+			Then: func(cx *core.Scope) core.Node {
+				kind := func() state.AttentionKind { k, _ := app.Home.HostWaits(id); return k }
+				return core.Icon{
+					TestID:    "host-waits-" + id,
+					SVG:       lucide.CircleDot(),
+					LabelFunc: func() string { return theme.AttentionLabel(cx, kind()) },
+					Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12), FlexShrink: core.NoShrink},
+					StyleFunc: func() core.Style {
+						return core.Style{Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())}
+					},
+				}
+			},
+		}
+	}
 	return motion.Menu{
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
@@ -77,6 +96,7 @@ func HostSwitcher(cx *core.Scope, app *state.AppState, testID string, trigger ui
 					return motion.MenuItem{
 						TestID:   "host-menu-" + h.ID,
 						TextFunc: func() string { return item().Name },
+						Trailing: waits(h.ID),
 						Checked:  active(h.ID),
 						OnSelect: connect(h.ID, func() { go app.ConnectHost(h) }),
 					}
@@ -86,6 +106,7 @@ func HostSwitcher(cx *core.Scope, app *state.AppState, testID string, trigger ui
 					h := item()
 					return motion.MenuItem{
 						Text:     h.Name + " (" + h.Status + ")",
+						Trailing: waits(h.ID),
 						Checked:  active(h.ID),
 						OnSelect: connect(h.ID, func() { app.ConnectToHubHost(h) }),
 					}

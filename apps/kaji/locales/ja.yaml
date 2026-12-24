@@ -624,8 +624,12 @@ gitPush:
   message: プッシュ
 gitPull:
   message: プル
+gitPullCount:
+  message: "プル {count}"
 gitFetch:
   message: フェッチ
+gitAllBranches:
+  message: すべてのブランチ
 gitCommits:
   message: コミット履歴
 gitPullRequest:
@@ -642,8 +646,6 @@ gitChecksRunningCount:
   message: "{count, plural, other {チェック: # 件実行中}}"
 gitChecksPassedCount:
   message: "{count, plural, other {チェック: # 件成功}}"
-gitPulledLatest:
-  message: 最新のコミットをプルしました
 gitPRCreated:
   message: プルリクエストを作成しました
 explorerFiles:
@@ -7777,3 +7779,15 @@ phSettingsAddress:
   message: "アドレス"
 phSettingsRemove:
   message: "コンピューターを削除"
+forgeCliNotInstalled:
+  message: "このホストに {cli} がないため、プルリクエストを利用できません"
+forgeNotSignedIn:
+  message: "{cli} は {host} にサインインしていません"
+forgeSignInTerminal:
+  message: "ターミナルでサインイン"
+forgeAccountSignedIn:
+  message: "サインイン済み"
+forgeAccountSignedOut:
+  message: "未サインイン"
+forgeAccountUnknown:
+  message: "サインインの状態を確認できません"
