@@ -6260,6 +6260,20 @@ studioLevel5MeetingPitch:
   message: "评审上线条件和阻塞项"
 studioLevel5LoungePitch:
   message: "收集玩家反馈和可用性问题"
+petTitle:
+  message: "桌面宠物"
+petHide:
+  message: "暂时隐藏"
+petSettings:
+  message: "桌面宠物设置…"
+petScout:
+  message: "侦察员"
+petMaker:
+  message: "工匠"
+petPilot:
+  message: "飞行员"
+petCeo:
+  message: "创始人"
 dockIconTitle:
   message: "Dock 图标"
 dockIconIce:

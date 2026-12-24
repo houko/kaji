@@ -152,10 +152,7 @@ func rankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now t
 	var waiting protocol.AgentSnapshot
 	r.Kind, r.Top, waiting, r.Others = agentsAttention(agents, ws.ID)
 	if r.Kind.NeedsUser() {
-		r.Since = waiting.UpdatedAt
-		if waiting.AttentionRequired && waiting.AttentionTimestamp != nil {
-			r.Since = *waiting.AttentionTimestamp
-		}
+		r.Since = waitingSince(waiting)
 	}
 	if ws.IsSnoozed(now) {
 		r.Kind = AttentionSnoozed
@@ -163,40 +160,26 @@ func rankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now t
 	return r
 }
 
-// agentsAttention collapses the live agents of workspace wsID into its most urgent kind, the most recently active agent on a tie. top is the top-level agent the winner waits through, waiting the winner itself, and others the number of other top-level agents that need the user.
-func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind AttentionKind, top, waiting protocol.AgentSnapshot, others int) {
+// waitingSince is since when an agent that needs the user does.
+func waitingSince(a protocol.AgentSnapshot) time.Time {
+	if a.AttentionRequired && a.AttentionTimestamp != nil {
+		return *a.AttentionTimestamp
+	}
+	return a.UpdatedAt
+}
+
+// liveAgents are the agents of workspace wsID that are not archived, by ID.
+func liveAgents(agents []protocol.AgentSnapshot, wsID string) map[string]protocol.AgentSnapshot {
 	live := map[string]protocol.AgentSnapshot{}
 	for _, a := range agents {
 		if a.WorkspaceID == wsID && !a.Archived {
 			live[a.ID] = a
 		}
 	}
-	kind = AttentionIdle
-	needing := map[string]bool{}
-	for _, a := range agents {
-		if _, ok := live[a.ID]; !ok {
-			continue
-		}
-		k := AgentAttention(a)
-		if k.NeedsUser() {
-			needing[topAgent(live, a).ID] = true
-		}
-		if k < kind || (k == kind && k != AttentionIdle && a.UpdatedAt.After(waiting.UpdatedAt)) {
-			kind, waiting = k, a
-		}
-	}
-	if kind == AttentionIdle {
-		return kind, top, waiting, 0
-	}
-	top = topAgent(live, waiting)
-	others = len(needing)
-	if needing[top.ID] {
-		others--
-	}
-	return kind, top, waiting, others
+	return live
 }
 
-// topAgent is the top-level agent that a, one of the live agents by ID, runs under, or a itself.
+// topAgent is the top-level agent a belongs to among live, a itself when it is one.
 func topAgent(live map[string]protocol.AgentSnapshot, a protocol.AgentSnapshot) protocol.AgentSnapshot {
 	seen := map[string]bool{a.ID: true}
 	for {
@@ -207,6 +190,35 @@ func topAgent(live map[string]protocol.AgentSnapshot, a protocol.AgentSnapshot) 
 		seen[parent.ID] = true
 		a = parent
 	}
+}
+
+// agentsAttention collapses the live agents of workspace wsID into its most urgent kind, the most recently active agent on a tie. top is the top-level agent the winner waits through, waiting the winner itself, and others the number of other top-level agents that need the user.
+func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind AttentionKind, top, waiting protocol.AgentSnapshot, others int) {
+	live := liveAgents(agents, wsID)
+	topOf := func(a protocol.AgentSnapshot) protocol.AgentSnapshot { return topAgent(live, a) }
+	kind = AttentionIdle
+	needing := map[string]bool{}
+	for _, a := range agents {
+		if _, ok := live[a.ID]; !ok {
+			continue
+		}
+		k := AgentAttention(a)
+		if k.NeedsUser() {
+			needing[topOf(a).ID] = true
+		}
+		if k < kind || (k == kind && k != AttentionIdle && a.UpdatedAt.After(waiting.UpdatedAt)) {
+			kind, waiting = k, a
+		}
+	}
+	if kind == AttentionIdle {
+		return kind, top, waiting, 0
+	}
+	top = topOf(waiting)
+	others = len(needing)
+	if needing[top.ID] {
+		others--
+	}
+	return kind, top, waiting, others
 }
 
 // attentionInboxSection places a workspace kind in the sidebar's status list: a permission or a question is Needs you, an error or a usage limit Failed, an unread finish Ready, running agents Working, a snoozed workspace Snoozed, and an idle one Ready until the user marks it Done, unless an active automation keeps it Working.
