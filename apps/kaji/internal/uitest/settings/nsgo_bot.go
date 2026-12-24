@@ -51,6 +51,9 @@ func NSGoBotSetup(t *testing.T) {
 	app.Type("id:nsgo-bot-access", bot.Access())
 	app.Press("id:nsgo-bot-save")
 	app.WaitFor("id:provider-model-studio-large", 10*time.Second)
+	if app.Exists("id:provider-detail-dialog >> text:studio-large") {
+		t.Fatal("the settings show the ID of the bot's model, which says nothing")
+	}
 	if got := app.Find("id:nsgo-bot-access").Text; got != "" {
 		t.Fatal("the access code stays in the form after it was saved")
 	}

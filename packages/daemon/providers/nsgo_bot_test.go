@@ -5,6 +5,7 @@ package providers
 import (
 	"context"
 	"errors"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -55,12 +56,6 @@ func (s *recordingSink) said() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.assistant
-}
-
-func (s *recordingSink) noticed(text string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.ContainsFunc(s.notices, func(n string) bool { return strings.Contains(n, text) })
 }
 
 func TestNSGoBotEndpoint(t *testing.T) {
@@ -127,7 +122,7 @@ func TestNSGoBotCatalogShowsItsModel(t *testing.T) {
 		t.Fatalf("models = %+v", models)
 	}
 	b.RemoveModel()
-	if err := p.Refresh(nsgoBotContext(t)); err == nil || !strings.Contains(err.Error(), errNSGoBotNoModel.Error()) {
+	if err := p.Refresh(nsgoBotContext(t)); err == nil || err.Error() != errNSGoBotNoModel.Error() {
 		t.Fatalf("err without a model = %v", err)
 	}
 }
@@ -145,6 +140,16 @@ func TestNSGoBotConnectionProblems(t *testing.T) {
 	wrong.Options = map[string]any{protocol.NSGoBotOptionAddress: other.Addr}
 	if err := check(wrong); !errors.Is(err, errNSGoBotFingerprint) {
 		t.Errorf("another server: err = %v", err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nobody := l.Addr().String()
+	l.Close()
+	wrong.Options = map[string]any{protocol.NSGoBotOptionAddress: nobody}
+	if err := check(wrong); err == nil || !strings.HasPrefix(err.Error(), "NSGo Bot cannot be reached at "+nobody) {
+		t.Errorf("nobody there: err = %v", err)
 	}
 	b.Refuse("it is being updated")
 	if err := check(nsgoBotConf(b)); err == nil || !strings.Contains(err.Error(), "it is being updated") {
@@ -185,6 +190,9 @@ func TestNSGoBotTurn(t *testing.T) {
 	}
 	if res.Usage.InputTokens != 120 || res.Usage.OutputTokens != 7 || res.Usage.ContextWindowMaxTokens != 100000 {
 		t.Errorf("usage = %+v", res.Usage)
+	}
+	if res.Model != "Studio Large" {
+		t.Errorf("model = %q, want the name of the bot's", res.Model)
 	}
 	if res.Persistence == nil || res.Persistence.SessionID != "bot" || res.Persistence.Provider != protocol.NSGoBotProviderID {
 		t.Errorf("persistence = %+v", res.Persistence)
@@ -267,6 +275,25 @@ func TestNSGoBotStop(t *testing.T) {
 
 // The bot works on while nobody is connected, so a lost connection must neither end the turn nor repeat what was shown.
 func TestNSGoBotReconnects(t *testing.T) {
+	t.Run("a short loss passes without a word", func(t *testing.T) {
+		if sink := nsgoBotLosesConnection(t); len(sink.notices) != 0 {
+			t.Fatalf("notices = %q", sink.notices)
+		}
+	})
+	t.Run("a longer one is told, and so is its end", func(t *testing.T) {
+		after := nsgoBotLostAfter
+		nsgoBotLostAfter = 0
+		defer func() { nsgoBotLostAfter = after }()
+		sink := nsgoBotLosesConnection(t)
+		if len(sink.notices) != 2 || !strings.Contains(sink.notices[0], "was lost") || !strings.Contains(sink.notices[1], "connected again") {
+			t.Fatalf("notices = %q", sink.notices)
+		}
+	})
+}
+
+// nsgoBotLosesConnection runs a turn whose connection breaks in the middle of a sentence.
+func nsgoBotLosesConnection(t *testing.T) *recordingSink {
+	t.Helper()
 	sink := newRecordingSink()
 	b := nsgobottest.Start(t, func(b *nsgobottest.Bot, turn, _ string) {
 		b.Apply(turn, agent.Event{Type: agent.TextDelta, Segment: "s1", Text: "First half, "})
@@ -284,9 +311,10 @@ func TestNSGoBotReconnects(t *testing.T) {
 	if sink.assistant != "First half, second half." {
 		t.Fatalf("said %q", sink.assistant)
 	}
-	if !sink.noticed("was lost") || len(b.Prompts()) != 1 {
-		t.Fatalf("notices = %q, the bot got %q", sink.notices, b.Prompts())
+	if len(b.Prompts()) != 1 {
+		t.Fatalf("the bot got %q", b.Prompts())
 	}
+	return sink
 }
 
 func TestNSGoBotRestartEndsTheTurn(t *testing.T) {
@@ -296,6 +324,9 @@ func TestNSGoBotRestartEndsTheTurn(t *testing.T) {
 		nsgoBotWait(t, "the text was shown", func() bool { return sink.said() == "Working" })
 		b.Restart()
 	})
+	// What was said before an earlier restart keeps its ID through this one.
+	b.Finish(b.Begin("Hello"), "")
+	b.Restart()
 	p := nsgoBotTestProvider(t, b)
 	if _, err := p.RunTurn(nsgoBotContext(t), TurnRequest{Prompt: "Go", Background: noBackground{}}, sink); !errors.Is(err, errNSGoBotRestarted) {
 		t.Fatalf("err = %v", err)

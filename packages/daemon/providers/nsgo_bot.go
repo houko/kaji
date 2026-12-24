@@ -28,10 +28,12 @@ const (
 	// The wait between attempts to reconnect doubles from the first to the second.
 	nsgoBotMinRetry = 250 * time.Millisecond
 	nsgoBotMaxRetry = 5 * time.Second
+	// nsgoBotReconnectFor is how long a turn tries to reach the bot again after the connection was lost.
+	nsgoBotReconnectFor = 2 * time.Minute
 )
 
-// nsgoBotReconnectFor is how long a turn tries to reach the bot again after the connection was lost.
-var nsgoBotReconnectFor = 2 * time.Minute
+// nsgoBotLostAfter is how long the connection is gone before the user hears of it. Most losses are over sooner and cost nothing.
+var nsgoBotLostAfter = 3 * time.Second
 
 var (
 	errNSGoBotOwnConversation = errors.New("NSGo Bot has one conversation, which belongs to the user, so Kaji sends it nothing on its own")
@@ -96,20 +98,11 @@ func (p *NSGoBotProvider) FetchCatalog(ctx context.Context, launch LaunchOverrid
 		return ProviderCatalog{}, err
 	}
 	defer link.Close()
-	state := link.State()
-	models := state.Models()
-	if len(models) == 0 {
+	m, ok := link.model()
+	if !ok {
 		return ProviderCatalog{}, errNSGoBotNoModel
 	}
-	m := models[0]
-	if current, ok := state.Model(state.Conversation(nsgoBotConversation).Model); ok {
-		m = current
-	}
-	label := m.Name
-	if label == "" {
-		label = m.ID
-	}
-	return ProviderCatalog{Models: []protocol.AgentModelDefinition{{Provider: p.ID(), ID: m.ID, Label: label, IsDefault: true, IsSelectable: true, ContextWindowMaxTokens: int(m.ContextWindow)}}}, nil
+	return ProviderCatalog{Models: []protocol.AgentModelDefinition{{Provider: p.ID(), ID: m.ID, Label: m.Name, IsDefault: true, IsSelectable: true, ContextWindowMaxTokens: int(m.ContextWindow)}}}, nil
 }
 
 // CheckConnection reaches the bot without sending it a message, which would stay in the user's conversation.
@@ -206,12 +199,14 @@ func (p *NSGoBotProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	}
 	t := &nsgoBotTurn{endpoint: e, sink: sink, link: link, others: make(map[string]bool), shown: make(map[string]transcript.Segment)}
 	err = t.run(ctx, appendAttachmentsToPrompt(req.Prompt, req.Attachments), req.SteerCh)
+	model, _ := t.link.model()
 	t.link.Close()
 	t.cancelTools()
 	return TurnResult{
 		Persistence: &protocol.AgentPersistenceHandle{Provider: p.ID(), SessionID: nsgoBotConversation},
 		Usage:       &t.usage,
 		LastText:    t.lastText,
+		Model:       model.Name,
 	}, err
 }
 
@@ -226,6 +221,8 @@ type nsgoBotTurn struct {
 	// own are the turns the messages became, oldest first, and others the ones that are not this Kaji turn's.
 	own    []string
 	others map[string]bool
+	// latest is the last turn of the conversation seen.
+	latest string
 	// shown is what the sink has of each segment.
 	shown    map[string]transcript.Segment
 	usage    protocol.AgentUsage
@@ -303,6 +300,7 @@ func (t *nsgoBotTurn) observe(conv *agio.Conversation) (done bool, err error) {
 	usage := protocol.AgentUsage{ContextWindowUsed: int(conv.ContextTokens), ContextWindowMaxTokens: int(conv.ContextWindow)}
 	running := false
 	for _, turn := range conv.Turns {
+		t.latest = turn.ID
 		if t.others[turn.ID] {
 			continue
 		}
@@ -394,41 +392,41 @@ func (t *nsgoBotTurn) idleWithout(conv *agio.Conversation) bool {
 
 // reconnect opens the stream again. The bot works on without it.
 func (t *nsgoBotTurn) reconnect(ctx context.Context) error {
-	t.sink.OnNotice("warning", "The connection to NSGo Bot was lost. The bot goes on working while Kaji reconnects.")
-	began := time.Now()
-	for wait := nsgoBotMinRetry; ; wait = min(2*wait, nsgoBotMaxRetry) {
+	type result struct {
+		link *nsgoBotLink
+		err  error
+	}
+	reached := make(chan result, 1)
+	go func() {
+		link, err := t.endpoint.connectAgain(ctx)
+		reached <- result{link, err}
+	}()
+	lost, told := time.After(nsgoBotLostAfter), false
+	for {
 		select {
-		case <-time.After(wait):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		link, err := t.endpoint.connect(ctx)
-		if err == nil {
+		case <-lost:
+			t.sink.OnNotice("warning", "The connection to NSGo Bot was lost. The bot goes on working while Kaji reconnects.")
+			told = true
+		case r := <-reached:
+			if r.err != nil {
+				return r.err
+			}
 			t.link.Close()
-			t.link = link
-			if t.restarted(link.conversation()) {
+			t.link = r.link
+			if t.restarted(r.link.conversation()) {
 				return errNSGoBotRestarted
 			}
+			if told {
+				t.sink.OnNotice("info", "NSGo Bot is connected again.")
+			}
 			return nil
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		// A wrong certificate does not end the attempts: on another network, another computer may have the bot's address.
-		if errors.Is(err, errNSGoBotToken) {
-			return err
-		}
-		if time.Since(began) > nsgoBotReconnectFor {
-			return fmt.Errorf("NSGo Bot cannot be reached any more, though it may have finished: %w", err)
 		}
 	}
 }
 
-// restarted reports whether the bot forgot every turn seen before, as a restart gives all of them new IDs.
+// restarted reports whether the bot forgot the latest turn seen before. A restart reads the conversation anew, which gives the turns since the last one new IDs and leaves the older ones theirs.
 func (t *nsgoBotTurn) restarted(conv *agio.Conversation) bool {
-	return len(t.others)+len(t.own) > 0 && !slices.ContainsFunc(conv.Turns, func(turn *transcript.Turn) bool {
-		return t.others[turn.ID] || slices.Contains(t.own, turn.ID)
-	})
+	return t.latest != "" && !slices.ContainsFunc(conv.Turns, func(turn *transcript.Turn) bool { return turn.ID == t.latest })
 }
 
 // stop ends what the bot does for this turn, also when the connection is lost at the moment.

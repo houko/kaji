@@ -175,12 +175,12 @@ func (b *Bot) HoldMessages() {
 // SetRunning says whether the bot works on something.
 func (b *Bot) SetRunning(running bool) { b.change(func() { b.conv.Running = running }) }
 
-// Restart gives every turn another ID and drops the connections, as a restart of the server does.
+// Restart drops the connections and reads the conversation anew, as a restart of the server does: a turn's ID then says where it stands in the history, and is the same after the next restart.
 func (b *Bot) Restart() {
 	b.change(func() {
-		for _, t := range b.conv.Turns {
-			b.turns++
-			t.ID = fmt.Sprintf("turn-%d", b.turns)
+		for i, t := range b.conv.Turns {
+			t.ID = fmt.Sprintf("history-%d", i)
+			t.Finish(transcript.Cancelled, time.Now())
 		}
 		b.conv.Running = false
 	})

@@ -64,6 +64,8 @@ type TurnResult struct {
 	Persistence *protocol.AgentPersistenceHandle
 	Usage       *protocol.AgentUsage
 	LastText    string
+	// Model names the model that answered, for a provider whose model is not chosen in Kaji. It is empty when the agent's own model did.
+	Model string
 	// Compaction carries the context window tokens before and after that a provider reported for a compaction; only Compact sets it.
 	Compaction *protocol.CompactionDetail
 	// Settle, when set, tells the worker process that ran the turn that its outcome is stored, so the worker can forget it.

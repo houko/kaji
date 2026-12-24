@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	agio "github.com/nsgo-dev/nsgo-agio"
+	"github.com/nsgo-dev/nsgo-agio/agent"
 	"github.com/nsgo-dev/nsgo-agio/wire"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -170,7 +172,7 @@ func (e nsgoBotEndpoint) connect(ctx context.Context) (*nsgoBotLink, error) {
 	defer cancel()
 	conn, err := e.dial(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("connect to NSGo Bot: %w", err)
+		return nil, e.unreachable(err)
 	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
@@ -179,7 +181,7 @@ func (e nsgoBotEndpoint) connect(ctx context.Context) (*nsgoBotLink, error) {
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		return nil, fmt.Errorf("connect to NSGo Bot: %w", err)
+		return nil, e.unreachable(err)
 	}
 	l := &nsgoBotLink{Client: client, changed: make(chan struct{}, 1)}
 	client.Watch(func() {
@@ -193,13 +195,60 @@ func (e nsgoBotEndpoint) connect(ctx context.Context) (*nsgoBotLink, error) {
 		case <-l.changed:
 		case <-client.Done():
 			client.Close()
-			return nil, errors.New("connect to NSGo Bot: the connection ended")
+			return nil, e.unreachable(errors.New("the connection ended"))
 		case <-ctx.Done():
 			client.Close()
-			return nil, fmt.Errorf("connect to NSGo Bot: %w", ctx.Err())
+			return nil, e.unreachable(ctx.Err())
 		}
 	}
 	return l, nil
+}
+
+// connectAgain retries connect until it succeeds, cannot any more, or nsgoBotReconnectFor is over.
+func (e nsgoBotEndpoint) connectAgain(ctx context.Context) (*nsgoBotLink, error) {
+	began := time.Now()
+	for wait := nsgoBotMinRetry; ; wait = min(2*wait, nsgoBotMaxRetry) {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		link, err := e.connect(ctx)
+		switch {
+		case err == nil:
+			return link, nil
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		// A wrong certificate does not end the attempts: on another network, another computer may have the bot's address.
+		case errors.Is(err, errNSGoBotToken):
+			return nil, err
+		case time.Since(began) > nsgoBotReconnectFor:
+			return nil, fmt.Errorf("the connection was lost for good, though the bot may have finished: %w", err)
+		}
+	}
+}
+
+// unreachable words why connecting failed. What the bot itself or its certificate says stands alone; anything else names the address, which is where the user looks for the mistake.
+func (e nsgoBotEndpoint) unreachable(err error) error {
+	var refused *nsgoBotRefusedError
+	switch {
+	case errors.As(err, &refused), errors.Is(err, errNSGoBotToken), errors.Is(err, errNSGoBotFingerprint), errors.Is(err, context.Canceled):
+		return err
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("NSGo Bot did not answer at %s: check the address and that its computer is on and in reach: %w", e.addr, err)
+	}
+	return fmt.Errorf("NSGo Bot cannot be reached at %s: check the address and that its server runs: %w", e.addr, err)
+}
+
+// model is the one the bot is set to, always with a name, or false if it has none.
+func (l *nsgoBotLink) model() (agent.Model, bool) {
+	s := l.State()
+	m, ok := s.Model(s.Conversation(nsgoBotConversation).Model)
+	if models := s.Models(); !ok && len(models) > 0 {
+		m, ok = models[0], true
+	}
+	m.Name = cmp.Or(m.Name, m.ID)
+	return m, ok
 }
 
 func (l *nsgoBotLink) conversation() *agio.Conversation {
