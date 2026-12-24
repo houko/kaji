@@ -373,10 +373,9 @@ func (c *phoneChanges) diff(cx *core.Scope, file func() protocol.CheckoutDiffFil
 	}
 	// Only the number can be pressed: https://github.com/nsgo-dev/nsgo/issues/5530
 	plain.OnLineNumberPress = func(l basediff.Line) { c.start(noteSide(l.Side), l.Line) }
-	// Without whitespace the file is git's own patch, whose lines carry no comments.
+	// Without whitespace, or too large for its contents, the file is git's own patch, whose lines carry no comments.
 	patch := view
-	patch.TestID, patch.Patch = "diff-viewer-ignore-whitespace", func() string { return file().Patch }
-	hidden := func() bool { f := file(); return f.Binary || f.TooLarge || f.Deferred }
+	patch.TestID, patch.Patch = "diff-viewer-patch", func() string { return file().Patch }
 	return core.View{Style: phone.Fill, StyleFunc: theme.Filled(c.colors.CodeFill), PanActivation: core.PanActivation{ActiveOffsetX: 24, FailOffsetY: 12}, OnPan: func(e core.PanEvent) {
 		// A swipe that starts at the page's edge goes back.
 		if e.Phase != core.GestureEnded || max(e.Translation.X, -e.Translation.X) < 60 || e.PagePosition.X-e.Translation.X < phone.Target {
@@ -388,23 +387,15 @@ func (c *phoneChanges) diff(cx *core.Scope, file func() protocol.CheckoutDiffFil
 			c.step(-1)
 		}
 	}, Children: []core.Node{
-		core.Show{When: hidden, Then: func(cx *core.Scope) core.Node { return c.withheld(cx, file) }, Else: func(cx *core.Scope) core.Node {
-			return core.Show{When: func() bool { return app.DiffIgnoreWhitespace.Get() && file().Patch != "" }, Then: func(*core.Scope) core.Node { return patch }, Else: func(*core.Scope) core.Node { return plain }}
+		core.Show{When: func() bool { return diffWithheld(file()) }, Then: func(cx *core.Scope) core.Node { return c.withheld(cx, file) }, Else: func(cx *core.Scope) core.Node {
+			return core.Show{When: func() bool { return diffShowsPatch(app, file()) }, Then: func(*core.Scope) core.Node { return patch }, Else: func(*core.Scope) core.Node { return plain }}
 		}},
 	}}
 }
 
 // withheld says why a file has no lines to show, and loads those that were only left out for their size.
 func (c *phoneChanges) withheld(cx *core.Scope, file func() protocol.CheckoutDiffFile) core.Node {
-	return core.View{TestID: "diff-file-notice", Style: phone.Fill, Children: []core.Node{phone.EmptyList(cx, lucide.FileText, func() string {
-		switch f := file(); {
-		case f.Binary:
-			return locales.DiffBinaryFile(cx)
-		case f.Deferred:
-			return locales.DiffGeneratedDeferred(cx)
-		}
-		return locales.DiffTooLargeFile(cx)
-	}, core.Show{When: func() bool { f := file(); return f.Deferred && !f.Binary }, Then: func(cx *core.Scope) core.Node {
+	return core.View{TestID: "diff-file-notice", Style: phone.Fill, Children: []core.Node{phone.EmptyList(cx, lucide.FileText, func() string { return diffWithheldReason(cx, file()) }, core.Show{When: func() bool { f := file(); return f.Deferred && !f.Binary }, Then: func(cx *core.Scope) core.Node {
 		return phone.Button{TestID: "diff-file-load", Text: func() string { return locales.DiffLoadDiff(cx) }, Busy: func() bool { return c.loads.isLoading(c.app, file()) }, OnPress: func() { c.loads.load(c.app, core.Untracked(cx, file)) }}
 	}})}}
 }
