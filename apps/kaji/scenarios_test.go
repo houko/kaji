@@ -147,6 +147,8 @@ func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktop
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
 func TestKajiStudioHostSwitch(t *testing.T)                { hosts.StudioHostSwitch(t) }
 func TestKajiLocalHostName(t *testing.T)                   { hosts.LocalHostName(t) }
+func TestKajiSaveRemoteFiles(t *testing.T)                 { hosts.SaveRemoteFiles(t) }
+func TestKajiPhoneSaveFile(t *testing.T)                   { hosts.PhoneSaveFile(t) }
 func TestKajiDaemonSecurityVisual(t *testing.T)            { hosts.DaemonSecurityVisual(t) }
 func TestKajiDaemonLifecycleVisualAcceptance(t *testing.T) { hosts.DaemonLifecycleVisualAcceptance(t) }
 func TestKajiConnectedHostsVisualAcceptance(t *testing.T)  { hosts.ConnectedHostsVisualAcceptance(t) }

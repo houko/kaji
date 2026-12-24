@@ -1500,6 +1500,18 @@ explorerRename:
   message: 重命名…
 explorerRevealFinder:
   message: 在访达 / 文件管理器中显示
+explorerSaveToComputer:
+  message: 存到这台电脑…
+explorerSaveToDevice:
+  message: 存到此设备…
+explorerSaveDownloading:
+  message: "正在下载 {name}…"
+explorerSaveFailed:
+  message: "无法保存 {name}：{error}"
+explorerSaveTooLarge:
+  message: "{name} 有 {size}，目前还不能从别的电脑保存超过 {limit} 的文件。"
+explorerRevealFailed:
+  message: "无法在文件管理器中显示 {name}：{error}"
 chatDropFilesTitle:
   message: 松开即可附加文件
 chatFilesAttached:

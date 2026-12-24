@@ -378,7 +378,7 @@ func (f *phoneFiles) entryRows(cx *core.Scope) core.Node {
 		if e.IsDir {
 			rows = append(rows, row("btn-explorer-new-file", lucide.FilePlus, locales.ExplorerNewFile, f.ask("file", "")), row("btn-explorer-new-folder", lucide.FolderPlus, locales.ExplorerNewFolder, f.ask("directory", "")))
 		} else {
-			rows = append(rows, row("explorer-attach", lucide.Paperclip, locales.ExplorerAttachChat, func() { f.attach(cx, e) }))
+			rows = append(rows, row("explorer-attach", lucide.Paperclip, locales.ExplorerAttachChat, func() { f.attach(cx, e) }), row("explorer-save", lucide.Download, locales.ExplorerSaveToDevice, func() { f.app.SaveFileHere(e) }))
 		}
 		if e.Name != "" {
 			copying := row("explorer-copy-path", lucide.Copy, locales.ExplorerCopyPath, func() { cx.SetClipboard(e.Path); cx.PlayHaptic(core.HapticLight) })

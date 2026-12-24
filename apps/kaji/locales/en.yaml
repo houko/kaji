@@ -1517,6 +1517,18 @@ explorerRename:
   message: Rename…
 explorerRevealFinder:
   message: Reveal in file manager
+explorerSaveToComputer:
+  message: Save to this computer…
+explorerSaveToDevice:
+  message: Save to this device…
+explorerSaveDownloading:
+  message: "Downloading {name}…"
+explorerSaveFailed:
+  message: "Could not save {name}: {error}"
+explorerSaveTooLarge:
+  message: "{name} is {size}. Files larger than {limit} cannot be saved from another computer yet."
+explorerRevealFailed:
+  message: "Could not show {name} in the file manager: {error}"
 chatDropFilesTitle:
   message: Drop files to attach
 chatFilesAttached:

@@ -1105,13 +1105,36 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							app.NotifyInfo(locales.ShellCopied(cx, e.Path))
 						},
 					},
-					motion.MenuItem{
-						TextFunc: func() string { return locales.ExplorerRevealFinder(cx) },
-						Icon:     lucide.FolderOpen,
-						OnSelect: func() {
-							d.openMenuPath.Set("")
-							if ws := app.SelectedWorkspace(); ws != nil {
-								cx.RevealFile(filepath.Join(ws.Cwd, filepath.FromSlash(e.Path)), nil)
+					core.Show{
+						When: app.FilesOnThisDevice,
+						Then: func(cx *core.Scope) core.Node {
+							return motion.MenuItem{
+								TestID:   "explorer-reveal-" + e.Name,
+								TextFunc: func() string { return locales.ExplorerRevealFinder(cx) },
+								Icon:     lucide.FolderOpen,
+								OnSelect: func() {
+									d.openMenuPath.Set("")
+									app.RevealInFileManager(e.Path)
+								},
+							}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							if e.IsDir {
+								return nil
+							}
+							return motion.MenuItem{
+								TestID: "explorer-save-" + e.Name,
+								TextFunc: func() string {
+									if cx.Env().Idiom() != core.IdiomDesktop {
+										return locales.ExplorerSaveToDevice(cx)
+									}
+									return locales.ExplorerSaveToComputer(cx)
+								},
+								Icon: lucide.Download,
+								OnSelect: func() {
+									d.openMenuPath.Set("")
+									app.SaveFileHere(e)
+								},
 							}
 						},
 					},
