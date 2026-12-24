@@ -112,6 +112,16 @@ func (a *repositoryApp) shoot(name string) {
 	a.Settle()
 }
 
+// shootDialog takes name once dialog has faded in.
+func (a *repositoryApp) shootDialog(dialog, name string) {
+	a.t.Helper()
+	a.Advance(time.Second)
+	if got := a.Find("id:" + dialog).Style.Opacity; got != 1 {
+		a.t.Fatalf("%s shows at opacity %v", dialog, got)
+	}
+	a.shoot(name)
+}
+
 // outside waits until the app has learnt of a change made to the repository outside it, and gives the view the moment it waits before it reads the repository again.
 func (a *repositoryApp) outside(learnt func(protocol.CheckoutStatus) bool) {
 	a.t.Helper()
@@ -154,7 +164,7 @@ func RepositoryViewVisualAcceptance(t *testing.T) {
 	a.RightClick("id:files-2 >> text:greet.go")
 	a.ChoosePopup("Blame…")
 	a.WaitFor("id:blame >> text:Mira Chen >> nth=0", 10*time.Second)
-	a.shoot("03-blame")
+	a.shootDialog("blame-dialog", "03-blame")
 	a.Key("escape")
 	a.WaitForGone("id:blame", 3*time.Second)
 
@@ -177,7 +187,7 @@ func RepositoryViewVisualAcceptance(t *testing.T) {
 	a.WaitFor("id:reword-message", 3*time.Second)
 	a.Clear("id:reword-message")
 	a.Type("id:reword-message", "feat: greet Ada")
-	a.shoot("05-interactive-rebase")
+	a.shootDialog("interactive-rebase-dialog", "05-interactive-rebase")
 	a.Press("id:interactive-rebase-dialog >> id:confirm")
 	a.WaitUntil(30*time.Second, func() bool {
 		return a.git("log", "--format=%s", "main") == "docs: explain what it does\nfeat: greet Ada\nfeat: greet by name\ndocs: add a readme"
@@ -213,7 +223,7 @@ func RepositoryViewVisualAcceptance(t *testing.T) {
 	a.WaitFor("id:resolve-conflicts-btn", 10*time.Second)
 	a.Press("id:resolve-conflicts-btn")
 	a.WaitFor("id:conflict-ours-0", 10*time.Second)
-	a.shoot("07-conflict")
+	a.shootDialog("conflict-resolver-dialog", "07-conflict")
 	a.Press("id:conflict-ours-0")
 	a.Press("id:conflict-resolver-dialog >> id:confirm")
 	a.WaitFor("text:All conflicts resolved", 15*time.Second)
@@ -250,7 +260,7 @@ func RepositoryViewHoldsBackBesideAgent(t *testing.T) {
 		a.WaitFor("id:repository-agent-confirm >> text:Release notes is running in this checkout. This changes its files or history.", 5*time.Second)
 	}
 	start()
-	a.shoot("08-agent-at-work")
+	a.shootDialog("repository-agent-confirm", "08-agent-at-work")
 	a.Press("id:repository-agent-confirm >> text:Cancel")
 	a.WaitForGone("id:repository-agent-confirm", 3*time.Second)
 	a.Settle()

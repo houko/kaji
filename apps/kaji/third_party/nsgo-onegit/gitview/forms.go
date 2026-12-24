@@ -28,8 +28,7 @@ type dialogSpec struct {
 
 // dialogNode shows the dialog while its state is open.
 func (v *View) dialogNode(cx *core.Scope, d dialogSpec) core.Node {
-	open := func() bool { v.track(); return *d.open }
-	shown := core.NewMemo(cx, open)
+	shown := core.NewMemo(cx, func() bool { v.track(); return *d.open })
 	built := func(build func(cx *core.Scope) []core.Node) core.Node {
 		if build == nil {
 			return nil
@@ -50,7 +49,8 @@ func (v *View) dialogNode(cx *core.Scope, d dialogSpec) core.Node {
 	if d.height > 0 {
 		style.Height = core.Pt(d.height)
 	}
-	dialog := ui.Dialog{Open: open, TestID: d.testID, Inset: v.opts.DialogInset, Style: style,
+	// Following the memo rather than every change of the view lets the dialog's entry finish: NSGo drops what ends it when Open is read again before the first frame.
+	dialog := ui.Dialog{Open: shown.Get, TestID: d.testID, Inset: v.opts.DialogInset, Style: style,
 		OnOpenChange: func(o bool, _ reason) {
 			if !o && *d.open {
 				*d.open = false

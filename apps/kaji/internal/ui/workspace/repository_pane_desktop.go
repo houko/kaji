@@ -337,6 +337,8 @@ func (p *repositoryPane) holdDialog(cx *core.Scope) core.Node {
 		}
 		return nil
 	}
+	// A second operation joining within the first frame must not run the dialog's Open again, which would leave it transparent.
+	open := core.NewMemo(cx, func() bool { return asked() != nil })
 	answer := func(run bool) {
 		if holds := p.holds.GetUntracked(); len(holds) > 0 {
 			holds[0].answer(run)
@@ -350,7 +352,7 @@ func (p *repositoryPane) holdDialog(cx *core.Scope) core.Node {
 	})
 	return motion.AlertDialog{
 		TestID:    "repository-agent-confirm",
-		Open:      func() bool { return asked() != nil },
+		Open:      open.Get,
 		TitleFunc: func() string { return locales.RepositoryAgentTitle(cx) },
 		DescriptionFunc: func() string {
 			if h := asked(); h != nil {
