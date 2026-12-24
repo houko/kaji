@@ -4413,8 +4413,10 @@ turnSummaryDetails:
   message: 查看轮次详情
 usageResetsIn:
   message: "{duration}后重置"
-usageResettingNow:
-  message: 即将重置
+usageWindowReset:
+  message: 已重置
+usageReadAt:
+  message: "{time} 的数据"
 usageRunsOutAt:
   message: "预计 {time} 用完"
 usageMayHaveRunOut:
@@ -5372,6 +5374,12 @@ usageErrorNotInstalled:
   message: "未安装"
 usageErrorNoQuota:
   message: "未报告用量配额"
+usageErrorExpired:
+  message: "登录已过期，请打开智能体或重新登录。"
+usageErrorRateLimited:
+  message: "提供商限制了读取用量的频率"
+usageErrorUnreachable:
+  message: "无法从提供商读取用量"
 navRemoteDesktop:
   message: "远程桌面"
 remoteDesktopClose:

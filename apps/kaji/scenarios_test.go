@@ -253,6 +253,10 @@ func TestKajiShortcutScopes(t *testing.T)            { settings.ShortcutScopes(t
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	settings.UsagePaceAndPinsVisualAcceptance(t)
 }
+func TestKajiUsageKeptAfterFailedReading(t *testing.T) { settings.UsageKeptAfterFailedReading(t) }
+func TestKajiUsageKeptAfterFailedReadingPhone(t *testing.T) {
+	settings.UsageKeptAfterFailedReadingPhone(t)
+}
 
 func TestKajiExplorerKeepsEntriesOverStaleFileList(t *testing.T) {
 	workspaces.ExplorerKeepsEntriesOverStaleFileList(t)

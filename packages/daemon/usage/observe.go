@@ -3,6 +3,7 @@
 package usage
 
 import (
+	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -20,13 +21,13 @@ type Observation struct {
 	Plan string
 }
 
-// Observe merges an observation into the cached snapshot of its provider and returns the updated snapshot. It changes nothing (ok=false) when no successful snapshot is cached or nothing in the observation matched, mirroring mergeObservedReport in Paseo's usage-source runtime. The cache keeps its fetch time so the next TTL refresh still polls windows the observation cannot report.
+// Observe merges an observation into the cached snapshot of its provider and returns the updated snapshot. It changes nothing (ok=false) when no snapshot with a quota is cached or nothing in the observation matched, mirroring mergeObservedReport in Paseo's usage-source runtime. The cache keeps its fetch time so the next TTL refresh still polls windows the observation cannot report.
 func (s *Service) Observe(obs Observation) (protocol.UsageSnapshot, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.cached {
 		snap := s.cached[i]
-		if snap.Provider != obs.Provider || snap.Status != "ok" {
+		if snap.Provider != obs.Provider || !hasQuota(snap) {
 			continue
 		}
 		next, ok := mergeObservation(snap, obs)
@@ -40,10 +41,15 @@ func (s *Service) Observe(obs Observation) (protocol.UsageSnapshot, bool) {
 	return protocol.UsageSnapshot{}, false
 }
 
-// Windows returns the usage windows of the provider's last successful snapshot, nil when none is cached.
+// hasQuota reports whether a snapshot says what the account has used: a successful reading, or windows kept from one after a later reading failed.
+func hasQuota(snap protocol.UsageSnapshot) bool {
+	return snap.Status == "ok" || snap.Status == "error" && slices.ContainsFunc(snap.Metrics, func(m protocol.UsageMetric) bool { return m.ID != "" && m.Unit == "" })
+}
+
+// Windows returns the usage windows last read for the provider, nil when none are cached.
 func (s *Service) Windows(provider string) []protocol.UsageMetric {
 	snap, ok := s.cachedSnapshot(provider)
-	if !ok || snap.Status != "ok" {
+	if !ok || !hasQuota(snap) {
 		return nil
 	}
 	return snap.Metrics
