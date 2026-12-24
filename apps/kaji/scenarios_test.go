@@ -303,6 +303,9 @@ func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }
 func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) { settings.SidebarShowsEachProjectsOwnIcon(t) }
 func TestKajiProviderLogos(t *testing.T)               { settings.ProviderLogos(t) }
 func TestKajiProviderLogosDark(t *testing.T)           { settings.ProviderLogosDark(t) }
+func TestKajiAgentSetup(t *testing.T)                  { settings.KajiAgentSetup(t) }
+func TestKajiAgentKeyStaysWithItsService(t *testing.T) { settings.KajiAgentKeyStaysWithItsService(t) }
+func TestNSGoBotSetup(t *testing.T)                    { settings.NSGoBotSetup(t) }
 func TestSettingsHidesTheSidebar(t *testing.T)         { settings.SettingsHidesTheSidebar(t) }
 
 func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLineage(t) }
