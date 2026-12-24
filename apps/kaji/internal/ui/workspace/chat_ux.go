@@ -309,12 +309,12 @@ func documentImage(cx *core.Scope, app *state.AppState, doc string, img textview
 	return linkedImage(cx, app, img, remote, rel)
 }
 
-// linkedImage shows img from the URL remote, or else from the workspace file rel.
+// linkedImage shows img from the URL remote, or else from the workspace file rel. The text view around it already names it by its alternative text.
 func linkedImage(cx *core.Scope, app *state.AppState, img textview.Image, remote, rel string) core.Node {
 	ws := app.SelectedWorkspace()
 	style := core.Style{MaxWidth: core.Pct(100), MaxHeight: core.Pt(420), CornerRadius: 6}
 	if remote != "" {
-		return core.Image{Source: core.ImageSource{URI: remote}, Label: img.Alt, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
+		return core.Image{Source: core.ImageSource{URI: remote}, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
 	}
 	data := core.NewSignalFunc(cx, []byte(nil), nil)
 	failed := core.NewSignal(cx, false)
@@ -333,7 +333,7 @@ func linkedImage(cx *core.Scope, app *state.AppState, img textview.Image, remote
 	return core.Show{
 		When: func() bool { return len(data.Get()) > 0 },
 		Then: func(cx *core.Scope) core.Node {
-			return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, Label: img.Alt, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
+			return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
 		},
 		Else: func(cx *core.Scope) core.Node {
 			return core.Text{

@@ -144,8 +144,9 @@ func DiffImages(t *testing.T) {
 	fixture.PressMobileTab(phone, "tab-spaces")
 	fixture.RevealRow(phone, wsID)
 	phone.Press("id:ws-row-" + wsID)
-	phone.WaitFor("id:thread-diff", 10*time.Second)
-	phone.Press("id:thread-diff")
+	// Pictures have no lines to count, so the changes open from the delivery card.
+	phone.WaitFor("id:thread-view-changes", 10*time.Second)
+	phone.Press("id:thread-view-changes")
 	phone.WaitFor("id:diff-files", 5*time.Second)
 	phone.Press("id:diff-files")
 	phone.WaitFor("id:diff-list-docs/img/sales.png", 5*time.Second)
