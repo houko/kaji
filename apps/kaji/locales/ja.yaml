@@ -1076,6 +1076,8 @@ profilesApply:
   message: 適用
 profileApplied:
   message: "プロファイル {name} を適用しました"
+profileAppliedToAgent:
+  message: "プロファイル {name} のモデルとモードを適用しました。指示と MCP サーバーは新しいエージェントにのみ反映されます。"
 skillsTitle:
   message: 検出済みスキル
 skillsSubtitle:

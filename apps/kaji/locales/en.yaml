@@ -1092,6 +1092,8 @@ profilesApply:
   message: Apply
 profileApplied:
   message: "Applied profile {name}"
+profileAppliedToAgent:
+  message: "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new agents."
 skillsTitle:
   message: Discovered Skills
 skillsSubtitle:

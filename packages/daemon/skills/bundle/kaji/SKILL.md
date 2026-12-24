@@ -14,8 +14,8 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `set_workspace_mute` `{ muted, until?, workspaceId? }` mutes your workspace's notifications (until an RFC 3339 time, or until unmuted) while it stays listed; use it for long automated rounds the user does not need to hear about.
 - `create_workspace` `{ cwd?, projectId?, createWorktree?, branchName?, parentWorkspaceId?, topLevel? }` creates a workspace; in your own project it nests under your workspace unless you pass `topLevel`.
 - `list_agents` `{ workspace_id?, include_archived? }` lists agents with status, provider, and title.
-- `list_profiles` lists saved agent profiles (provider, model, mode, system prompt, description). Read it before choosing who to create.
-- `create_agent` `{ cwd, prompt, provider?, model?, workspace_id? }` starts a new agent with an initial prompt and returns its snapshot (`id`).
+- `list_profiles` lists saved agent profiles: name, description, provider, model, mode and the start of their instructions. Read it before choosing who to create.
+- `create_agent` `{ prompt, profile?, provider?, model?, cwd?, workspace_id? }` starts a new agent with an initial prompt and returns its snapshot (`id`). `profile` takes a profile's name or ID; the other settings override it.
 - `send_agent_message` `{ agent_id, text }` sends a follow-up turn. The result carries `queuedMessageId` when the message waits in the agent's queue, and `pendingFromSender` lists your other messages still waiting there. `agent_id` also takes a group of your children: `@children`, `@idle`, `@<provider>` (for example `@codex`) or `@workspace:<id>`.
 - `list_agent_queue` `{ agentId }` lists waiting messages with their IDs and positions (0 runs next).
 - `update_queued_message` `{ agentId, messageId, text }`, `remove_queued_message` `{ agentId, messageId }`, `move_queued_message` `{ agentId, messageId, position }`, `merge_queued_messages` `{ agentId, messageIds }` and `send_queued_now` `{ agentId, messageId }` fix a queue you own: your children's whole queue, or the messages you sent elsewhere.
@@ -52,13 +52,14 @@ When another agent holds the lock you join its queue: end your turn, and a messa
 
 ## Choosing a provider
 
-Call `list_profiles` first and pick the profile whose `description` and system prompt fit the work. Materialize it into `create_agent` by passing its `provider` and `model`, and prepend its system prompt to your briefing when it has one. When no profile fits, use `kaji provider ls` to see which providers are installed and pick one that is available.
+Call `list_profiles` first and pick the profile whose `description` and `instructions` fit the work. Pass its name as `profile` to `create_agent`: Kaji gives the new agent the profile's provider, model, mode, instructions and MCP servers, so do not copy them into your briefing. The mode never goes above your own. When no profile fits, use `kaji provider ls` to see which providers are installed and pick one that is available.
 
 ## CLI
 
 ```bash
 kaji ls                                  # agents
 kaji run --provider claude --cwd . "Task" # start an agent; --wait streams until the turn ends
+kaji run --profile "Code Reviewer" "Task" # start an agent from a profile
 kaji send <agent-id> "Follow-up"
 kaji wait <agent-id>
 kaji logs <agent-id>

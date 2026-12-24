@@ -1076,6 +1076,8 @@ profilesApply:
   message: 应用
 profileApplied:
   message: "已应用配置 {name}"
+profileAppliedToAgent:
+  message: "已应用配置 {name} 的模型和模式，其提示词和 MCP 服务器只对新智能体生效。"
 skillsTitle:
   message: 已发现技能
 skillsSubtitle:

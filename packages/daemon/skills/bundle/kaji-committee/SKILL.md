@@ -34,7 +34,7 @@ If the user names profiles, use those. If fewer than two suitable profiles exist
 ## Workflow
 
 1. Write one problem-level prompt.
-2. Call `create_agent` twice with the same prompt and different profiles.
+2. Call `create_agent` twice with the same prompt and a different `profile` each.
 3. Wait for both responses.
 4. Resolve disagreements by passing each member's argument to the other with `send_agent_message`.
 5. Repeat until they converge.
