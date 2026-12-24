@@ -14,16 +14,17 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `set_workspace_mute` `{ muted, until?, workspaceId? }` mutes your workspace's notifications (until an RFC 3339 time, or until unmuted) while it stays listed; use it for long automated rounds the user does not need to hear about.
 - `create_workspace` `{ cwd?, projectId?, createWorktree?, branchName?, parentWorkspaceId?, topLevel? }` creates a workspace; in your own project it nests under your workspace unless you pass `topLevel`.
 - `list_agents` `{ workspace_id?, include_archived? }` lists agents with status, provider, and title.
-- `list_profiles` lists saved agent profiles (provider, model, mode, system prompt, description). Read it before choosing who to create.
-- `create_agent` `{ cwd, prompt, provider?, model?, workspace_id? }` starts a new agent with an initial prompt and returns its snapshot (`id`).
+- `list_profiles` lists saved agent profiles: name, description, provider, model, mode and the start of their instructions. Read it before choosing who to create.
+- `create_agent` `{ prompt, profile?, provider?, model?, cwd?, workspace_id? }` starts a new agent with an initial prompt and returns its snapshot (`id`). `profile` takes a profile's name or ID; the other settings override it. Without a profile or provider the child runs your own provider, model and thinking level; a provider without a model uses that provider's default model. A child in your project also gets the task rules you were given.
 - `send_agent_message` `{ agent_id, text }` sends a follow-up turn. The result carries `queuedMessageId` when the message waits in the agent's queue, and `pendingFromSender` lists your other messages still waiting there. `agent_id` also takes a group of your children: `@children`, `@idle`, `@<provider>` (for example `@codex`) or `@workspace:<id>`.
 - `list_agent_queue` `{ agentId }` lists waiting messages with their IDs and positions (0 runs next).
 - `update_queued_message` `{ agentId, messageId, text }`, `remove_queued_message` `{ agentId, messageId }`, `move_queued_message` `{ agentId, messageId, position }`, `merge_queued_messages` `{ agentId, messageIds }` and `send_queued_now` `{ agentId, messageId }` fix a queue you own: your children's whole queue, or the messages you sent elsewhere.
 - `ask_parent` `{ question }` (only for agents created by another agent) asks your parent and ends your turn; `reply` `{ questionId, answer }` answers a child's question and resumes it.
 - `acquire_lock` `{ resource?, cwd?, reason?, noWait? }`, `release_lock` `{ resource?, cwd? }` and `list_locks` let agents take turns on the repository or a named resource. See Locks.
-- `wait_for_agent` `{ agent_id, timeout_ms? }` blocks until the current turn finishes and returns the last message. The default timeout is 30 seconds; pass a larger `timeout_ms` for long reasoning turns and call it again if it times out.
-- `stop_agent` `{ agent_id }` aborts the running turn.
+- `wait_for_agent` `{ agent_id, timeout_ms? }` blocks until the current turn finishes and returns the last message; you get no finish message about an end you waited for. Use it only for a short wait, about as long as the default timeout of 30 seconds. See Waiting.
+- `stop_agent` `{ agent_id }` aborts the running turn. You get no message about an agent you stop, archive or delete yourself.
 - `gather_agents` `{ agentIds }` turns the finish messages of several agents into one that arrives when all of them are done. Use it when you fan work out and need every result before you go on: start the agents, gather them, and end your turn.
+- `subscribe_change_request` `{ url }` watches a pull request: a message wakes you when its checks fail or pass and when it gets comments, reviews, an approval or is closed. `unsubscribe_change_request` `{ url }` stops the watch.
 - `git_status` `{ cwd }` returns branch, dirty state, and diff summary.
 - `search_chats` `{ query, workspace_id?, limit?, offset? }` searches agent titles, messages, tool calls and touched files. Terms and `"phrases"` must all appear, `-term` excludes; fields narrow: `in:title|messages|tools`, `provider:`, `model:`, `status:running|idle|error|attention`, `workspace:`, `project:`, `label:`, `archived:true|false|any`, `pinned:true`, `parent:<agentId>`, `file:<path or glob>`, `pr:true|false|<number>`, `after:` / `before:` (ISO date, `today`, `yesterday`, `24h`, `3d`, `2w`).
 - `find_agents` `{ path, since?, until?, provider?, includeArchived?, limit? }` answers which agents changed a file (exact path, directory or glob), newest first, with the turn to open.
@@ -35,6 +36,12 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 Keep the `id` returned by `create_agent`; every later call needs it.
 
 Some providers start with only the orchestration tools plus `tool_search` and `tool_call`. Search by purpose (`tool_search { query: "terminal" }`) to load the workspace, schedules, pull_requests or browser tools; if they do not show up in your tool list, call them through `tool_call { name, arguments }`.
+
+## Waiting
+
+After you hand out work that takes longer than a short wait, end your turn. A message wakes you when an agent you started or prompted finishes, errors, needs permission or is closed. When you need several results together, call `gather_agents` before you end the turn.
+
+The same goes for events outside Kaji. Do not poll or `sleep` for them: watch a pull request with `subscribe_change_request`, then end your turn.
 
 ## Fixing the queue
 
@@ -52,13 +59,14 @@ When another agent holds the lock you join its queue: end your turn, and a messa
 
 ## Choosing a provider
 
-Call `list_profiles` first and pick the profile whose `description` and system prompt fit the work. Materialize it into `create_agent` by passing its `provider` and `model`, and prepend its system prompt to your briefing when it has one. When no profile fits, use `kaji provider ls` to see which providers are installed and pick one that is available.
+Call `list_profiles` first and pick the profile whose `description` and `instructions` fit the work. Pass its name as `profile` to `create_agent`: Kaji gives the new agent the profile's provider, model, mode, instructions and MCP servers, so do not copy them into your briefing. The mode never goes above your own. When no profile fits, leave `provider` out to run the child like yourself, or use `kaji provider ls` to see which providers are installed and pick one that is available.
 
 ## CLI
 
 ```bash
 kaji ls                                  # agents
 kaji run --provider claude --cwd . "Task" # start an agent; --wait streams until the turn ends
+kaji run --profile "Code Reviewer" "Task" # start an agent from a profile
 kaji send <agent-id> "Follow-up"
 kaji wait <agent-id>
 kaji logs <agent-id>
@@ -101,5 +109,5 @@ Workflows are YAML documents saved with `kaji workflow apply`. A linear workflow
 ## Etiquette
 
 - Give every agent a self-contained briefing: it starts with zero context.
-- Do not poll in a tight loop. Use `wait_for_agent` and trust it.
+- Do not poll or `sleep`. End your turn and let the finish message wake you; see Waiting.
 - Do not stop, archive, or delete agents you did not create unless the user asks.

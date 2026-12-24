@@ -67,3 +67,20 @@ func TestUsageWindowToneAndDefaultPins(t *testing.T) {
 		t.Fatalf("unexpected default pins: %+v", pins)
 	}
 }
+
+func TestKeptUsageStaysPinned(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	kept := protocol.UsageSnapshot{Provider: "claude", Status: "error", ErrorCode: protocol.UsageErrorRateLimited, Metrics: []protocol.UsageMetric{
+		{ID: "five_hour", UsedPercent: 97, ResetAt: "2026-12-02T11:59:00Z", Summary: true},
+		{ID: "weekly", UsedPercent: 38, ResetAt: "2026-12-06T00:00:00Z", Summary: true},
+	}}
+	if pins := defaultUsagePins([]protocol.UsageSnapshot{kept}); len(pins) != 2 {
+		t.Fatalf("a failed reading unpinned the windows it kept: %+v", pins)
+	}
+	if !UsageKept(kept) || UsageKept(protocol.UsageSnapshot{Status: "error", Metrics: []protocol.UsageMetric{{Label: "Sessions", Used: 1}}}) || UsageKept(protocol.UsageSnapshot{Status: "ok", Metrics: kept.Metrics}) {
+		t.Fatal("only a failed reading that carries earlier windows is kept")
+	}
+	if !UsageWindowReset(kept.Metrics[0], now) || UsageWindowReset(kept.Metrics[1], now) || UsageWindowReset(protocol.UsageMetric{UsedPercent: 5}, now) {
+		t.Fatal("a window has reset once its reset time has passed")
+	}
+}

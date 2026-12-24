@@ -248,6 +248,8 @@ type PromptRunRequest struct {
 	Selection          string            `json:"selection,omitempty"`
 	ActiveTurnBehavior string            `json:"activeTurnBehavior,omitempty"`
 	Defaults           PromptRunSettings `json:"defaults,omitzero"`
+	// ProfileID is the agent profile a new agent starts from, sent beside Defaults and like them not used when the prompt names its own provider.
+	ProfileID string `json:"profileId,omitempty"`
 }
 
 // PromptRunResponse is the agent that received the prompt and the text it got.

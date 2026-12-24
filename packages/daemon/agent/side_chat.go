@@ -50,6 +50,7 @@ func (m *Manager) CreateSideChat(req protocol.SideChatCreateRequest) (protocol.A
 			TitleSource:     protocol.TitleSourceAuto,
 			ParentAgentID:   parent.ID,
 			ProviderOptions: parent.ProviderOptions,
+			Rules:           parent.Rules,
 		},
 	}, parent.ID)
 	if err != nil {

@@ -157,6 +157,8 @@ type AgentConfig struct {
 	ProviderOptions map[string]any             `json:"providerOptions,omitempty"`
 	// Env sets extra environment variables on the agent's provider processes. It is kept in daemon memory only and never broadcast.
 	Env map[string]string `json:"env,omitempty"`
+	// ProfileID names, by ID or name, the agent profile a new agent starts from. The daemon fills in the provider, model, mode, thinking level and options the request leaves out, puts the profile's prompt ahead of SystemPrompt and adds its MCP servers.
+	ProfileID string `json:"profileId,omitempty"`
 }
 
 // AgentAttachment represents a file, image, or review context attached to a prompt.
@@ -318,6 +320,9 @@ type AgentSnapshot struct {
 	// Muted silences this agent's notifications as Workspace.Muted does a workspace's; MutedUntil ends the mute (nil: until unmuted).
 	Muted      bool       `json:"muted,omitempty"`
 	MutedUntil *time.Time `json:"mutedUntil,omitempty"`
+	// ProfileID and ProfileName are the agent profile the agent was created from, as it was called then. Later edits of the profile do not reach the agent.
+	ProfileID   string `json:"profileId,omitempty"`
+	ProfileName string `json:"profileName,omitempty"`
 }
 
 // ProviderSessionSummary describes a historical provider session available to import/resume.

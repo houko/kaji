@@ -29,7 +29,7 @@ func contextWindowSheet(cx *core.Scope, app *state.AppState) core.Node {
 		return core.Group{
 			usageMeter(cx, func() string {
 				return number(int64(usage().ContextWindowUsed)) + " / " + number(int64(usage().ContextWindowMaxTokens))
-			}, fill, nil),
+			}, fill, func() string { return usageview.FormatPercent(fill()) }, nil),
 			sheetFacts(cx,
 				phone.OrderFact(cx, "", func() string { return locales.ContextInputTokens(cx) }, func() string { return number(int64(usage().InputTokens)) }),
 				phone.OrderFact(cx, "", func() string { return locales.ContextCachedTokens(cx) }, func() string { return number(int64(usage().CachedInputTokens)) }),
@@ -53,13 +53,13 @@ func sheetFacts(cx *core.Scope, facts ...core.Node) core.Node {
 	return core.View{Children: kids}
 }
 
-// usageMeter is how much of something is used, as a number and a bar, with what note says about it below.
-func usageMeter(cx *core.Scope, label func() string, pct func() float64, note func() string) core.Node {
+// usageMeter is how much of something is used, as value says it and a bar, with what note says about it below.
+func usageMeter(cx *core.Scope, label func() string, pct func() float64, value, note func() string) core.Node {
 	colors := phone.ColorsOf(cx)
 	kids := []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
 			phone.Label(label, phone.TypeLabel.Merge(phone.Grow).Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Text, 1),
-			phone.Label(func() string { return usageview.FormatPercent(pct()) }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}), colors.Text, 1),
+			phone.Label(value, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}), colors.Text, 1),
 		}},
 		core.View{Style: core.Style{Height: core.Pt(6), CornerRadius: 3, Overflow: core.Hidden}, StyleFunc: theme.Filled(colors.Surface3), Children: []core.Node{
 			core.View{Style: core.Style{Height: core.Pct(100), CornerRadius: 3}, StyleFunc: func() core.Style {
@@ -86,11 +86,11 @@ func accountUsage(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return protocol.UsageSnapshot{}
 	}
-	return core.Show{When: func() bool { u := snap(); return u.Status == "ok" && usageview.HasWindows(u) }, Then: func(cx *core.Scope) core.Node {
-		now := usageview.MinuteClock(cx)
+	return core.Show{When: func() bool { u := snap(); return u.Status != "unavailable" && usageview.HasWindows(u) }, Then: func(cx *core.Scope) core.Node {
+		now, colors := usageview.MinuteClock(cx), phone.ColorsOf(cx)
 		return core.View{TestID: "context-account-usage", Children: []core.Node{
 			phone.SectionHeader(cx, func() string { return snap().Label }, func() string { return usageview.PlanLabel(cx, snap().Plan) }),
-			core.Each(func() []protocol.UsageMetric {
+			core.View{StyleFunc: func() core.Style { return usageview.KeptStyle(snap()) }, Children: []core.Node{core.Each(func() []protocol.UsageMetric {
 				var out []protocol.UsageMetric
 				for _, m := range snap().Metrics {
 					if state.IsUsageWindow(m) {
@@ -99,11 +99,14 @@ func accountUsage(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return out
 			}, func(m protocol.UsageMetric) string { return m.ID }, func(cx *core.Scope, m func() protocol.UsageMetric, _ func() int) core.Node {
-				return usageMeter(cx, func() string { return m().Label }, func() float64 { return m().UsedPercent }, func() string {
+				return usageMeter(cx, func() string { return m().Label }, func() float64 { return usageview.Share(m(), now.Get()) }, func() string { return usageview.ShareText(cx, m(), now.Get()) }, func() string {
 					pace := state.ComputeUsagePace(m(), snap().FetchedAt, now.Get())
 					return strings.Trim(usageview.ResetLabel(cx, m().ResetAt, now.Get())+" · "+usageview.PaceLabel(cx, pace, now.Get()), " ·")
 				})
-			}),
+			})}},
+			core.Show{When: func() bool { return state.UsageKept(snap()) }, Then: func(*core.Scope) core.Node {
+				return phone.Label(func() string { return usageview.FailureNote(cx, snap(), now.Get()) }, phone.TypeMeta.Merge(core.Style{Padding: core.Symmetric(0, phone.Inset)}), colors.Faint, 0)
+			}},
 		}}
 	}}
 }
