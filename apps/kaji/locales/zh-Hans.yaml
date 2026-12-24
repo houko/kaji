@@ -7803,6 +7803,36 @@ phSettingsAddress:
   message: "地址"
 phSettingsRemove:
   message: "移除电脑"
+settingsProviderNotSetUp:
+  message: "未设置"
+kajiAgentService:
+  message: "模型服务"
+kajiAgentServiceApi:
+  message: "接口类型"
+kajiAgentServiceApiByModel:
+  message: "按模型自动选择"
+kajiAgentServiceUrl:
+  message: "服务地址"
+kajiAgentServiceKey:
+  message: "API key"
+kajiAgentServiceKeyKept:
+  message: "留空则沿用已保存的 key"
+kajiAgentServiceKeyAgain:
+  message: "请输入这个服务的 key"
+shellAgentNoService:
+  message: "请先在提供商设置里配置模型服务，然后刷新。"
+nsgoBotConnection:
+  message: "连接"
+nsgoBotAddress:
+  message: "地址"
+nsgoBotAccess:
+  message: "访问码"
+nsgoBotAccessHint:
+  message: "在机器人的电脑上运行这条命令，把输出粘贴到这里：{command}"
+nsgoBotAccessKept:
+  message: "留空则沿用已保存的访问码"
+shellAgentNoBot:
+  message: "请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。"
 forgeCliNotInstalled:
   message: "这台主机没有安装 {cli}，无法使用拉取请求"
 forgeNotSignedIn:

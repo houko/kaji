@@ -287,7 +287,7 @@ func Start(opts Options) (*Daemon, error) {
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
-		providers:        opts.providerRegistry(cfgMgr.Config(), workers),
+		providers:        opts.providerRegistry(cfgMgr.Config(), cfgMgr.HomeDir(), workers),
 		plugins:          plugins.NewManager(st),
 		profiles:         profiles.NewManager(st),
 		usage:            usage.NewService(st),
