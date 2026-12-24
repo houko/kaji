@@ -600,6 +600,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 				updateChannelRow(cx, app),
 			},
 		},
+		crashReportsSection(cx, app),
 	}
 }
 

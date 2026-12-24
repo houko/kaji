@@ -24,6 +24,7 @@ import (
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -877,6 +878,7 @@ func (s *AppState) bootstrap() {
 	if url == "" && s.opts.AutoStartLocal && localdaemon.Supported() {
 		launched, err := s.launchLocalDaemon(true)
 		if err != nil {
+			errtrack.Failure("local daemon did not start", err)
 			s.Scope.Post(func() {
 				s.ConnStatus.Set("error")
 				s.ConnError.Set(err.Error())
