@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func paneNode(id, session string) *workspace.Node {
@@ -17,13 +18,19 @@ func TestLiveTerminalLayoutLeavesOutEndedTerminals(t *testing.T) {
 		{ID: "two", Root: &workspace.Node{Ratio: 0.5, First: paneNode("d", "gone"), Second: paneNode("e", "")}},
 		{ID: "three", Root: paneNode("f", "ta")},
 	}}
-	got := liveTerminalLayout(saved, map[string]bool{"ta": true, "tc": true, "elsewhere": true})
+	for _, p := range terminalPanes(saved.Tabs[0].Root) {
+		p.Title, p.Named = "Old name", true
+	}
+	got := liveTerminalLayout(saved, map[string]protocol.TerminalInfo{"ta": {ID: "ta", Title: "Dev server", Cwd: "/srv/shop"}, "tc": {ID: "tc"}, "elsewhere": {ID: "elsewhere"}})
 	if len(got.Tabs) != 1 || got.Tabs[0].ID != "one" {
 		t.Fatalf("kept tabs %+v, want only the one with live terminals", got.Tabs)
 	}
 	root := got.Tabs[0].Root
 	if root.Ratio != 0.3 || root.First.Pane.SessionID != "ta" || root.Second.Pane == nil || root.Second.Pane.SessionID != "tc" {
 		t.Fatalf("the split of the ended terminal did not close up: %+v", root)
+	}
+	if p := root.First.Pane; p.Title != "Dev server" || p.Named || p.Dir != "/srv/shop" {
+		t.Fatalf("the pane came back as %+v, want its terminal's title and directory, and no name before the daemon says so", p)
 	}
 	if empty := liveTerminalLayout(nil, nil); empty == nil || len(empty.Tabs) != 0 {
 		t.Fatal("a workspace without a saved layout must start empty rather than with a new terminal")

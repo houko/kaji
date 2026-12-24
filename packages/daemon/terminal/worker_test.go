@@ -79,11 +79,20 @@ func TestDetachedPTYWorkerSurvivesManagerRestart(t *testing.T) {
 	mgr1.DetachAll()
 
 	// 3. Start brand-new Manager 2 and restore surviving detached terminals!
-	mgr2 := NewManager(nil)
+	announced := make(chan protocol.TerminalInfo, 1)
+	mgr2 := NewManager(func(info protocol.TerminalInfo) {
+		select {
+		case announced <- info:
+		default:
+		}
+	})
 	mgr2.SetWorkerLauncher(exe, baseArgs, stateDir)
 	restored := mgr2.RestoreDetached()
 	if restored != 1 {
 		t.Fatalf("expected 1 restored detached terminal, got %d", restored)
+	}
+	if got := <-announced; got.Title != "Persistent Shell" || !got.Named {
+		t.Fatalf("the restored terminal was announced as %+v, without its given name", got)
 	}
 
 	// The restored terminal keeps the size it had, which its emulator needs to take the worker's screen snapshot.

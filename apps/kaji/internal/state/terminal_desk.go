@@ -59,6 +59,8 @@ type TerminalDesk struct {
 	changed *core.Signal[int]
 	// seen are the terminals that were listed, closing those whose pane was closed and which the daemon has not ended yet.
 	seen, closing map[string]bool
+	// named are the names the panes were given, by pane ID.
+	named map[string]string
 	// active and focused are what follow last made of AppState.ActiveTerminalID and of the focused pane, to tell which of the two moved.
 	active, focused string
 
@@ -128,9 +130,9 @@ func (s *AppState) planTerminalDesk(ctx context.Context, k deskKey, plan *core.S
 					if ctx.Err() != nil {
 						return
 					}
-					live := map[string]bool{}
+					live := map[string]protocol.TerminalInfo{}
 					for _, t := range terms {
-						live[t.ID] = true
+						live[t.ID] = t
 						if !slices.ContainsFunc(s.Terminals.GetUntracked(), func(l protocol.TerminalInfo) bool { return l.ID == t.ID }) {
 							s.upsertTerminal(t)
 						}
@@ -162,7 +164,7 @@ func (s *AppState) clientOf(host string) *client.Client {
 }
 
 func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
-	d := &TerminalDesk{app: s, key: p.key, cwd: p.cwd, changed: core.NewSignal(cx, 0), seen: map[string]bool{}, closing: map[string]bool{}, claimed: map[string]bool{}}
+	d := &TerminalDesk{app: s, key: p.key, cwd: p.cwd, changed: core.NewSignal(cx, 0), seen: map[string]bool{}, closing: map[string]bool{}, named: map[string]string{}, claimed: map[string]bool{}}
 	// A window that was compact until now has the terminals attached for its page.
 	s.releaseLiveTerminals()
 	opts := workspace.Options{
@@ -410,8 +412,9 @@ func (d *TerminalDesk) settle(terms []protocol.TerminalInfo, panes []workspace.P
 	for _, p := range panes {
 		info, ok := infos[p.SessionID]
 		switch {
-		case ok && info.Title != "" && info.Title != p.Title:
-			// The daemon follows the program's title until the user names the terminal.
+		case ok && info.Named && d.named[p.ID] != info.Title:
+			// Only a given title is a name. The panes follow the program's titles by themselves.
+			d.named[p.ID] = info.Title
 			d.panes.RenamePane(p.ID, info.Title)
 		case !ok && d.seen[p.SessionID]:
 			d.panes.ClosePane(p.ID)
@@ -427,7 +430,7 @@ func (d *TerminalDesk) settle(terms []protocol.TerminalInfo, panes []workspace.P
 		if shown[t.ID] || claimed[t.ID] || d.closing[t.ID] {
 			continue
 		}
-		d.panes.NewTab(workspace.OpenOptions{SessionID: t.ID, Title: t.Title, Background: true})
+		d.panes.NewTab(workspace.OpenOptions{SessionID: t.ID, Title: t.Title, Dir: t.Cwd, Background: true})
 		changed = true
 	}
 	return changed
@@ -468,8 +471,8 @@ func terminalPanes(n *workspace.Node) []*workspace.PaneLayout {
 	return append(terminalPanes(n.First), terminalPanes(n.Second)...)
 }
 
-// liveTerminalLayout is l with only the panes of the terminals in live, each once. It is never nil, so a workspace without any starts empty.
-func liveTerminalLayout(l *workspace.Layout, live map[string]bool) *workspace.Layout {
+// liveTerminalLayout is l with only the panes of the terminals in live, each once, with their titles and directories. It is never nil, so a workspace without any starts empty.
+func liveTerminalLayout(l *workspace.Layout, live map[string]protocol.TerminalInfo) *workspace.Layout {
 	out := &workspace.Layout{}
 	if l == nil {
 		return out
@@ -482,11 +485,14 @@ func liveTerminalLayout(l *workspace.Layout, live map[string]bool) *workspace.La
 			return nil
 		}
 		if n.Pane != nil {
-			if !left[n.Pane.SessionID] {
+			info, ok := left[n.Pane.SessionID]
+			if !ok {
 				return nil
 			}
-			delete(left, n.Pane.SessionID)
-			return n
+			delete(left, info.ID)
+			pane := *n.Pane
+			pane.Title, pane.Named, pane.Dir = info.Title, false, info.Cwd
+			return &workspace.Node{Pane: &pane}
 		}
 		first, second := keep(n.First), keep(n.Second)
 		if first == nil {

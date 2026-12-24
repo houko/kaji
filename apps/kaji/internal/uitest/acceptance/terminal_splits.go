@@ -5,6 +5,7 @@ package acceptance
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -59,15 +60,15 @@ func TerminalSplits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// sessions are the terminals of the active tab's panes, first to last.
-	sessions := func() []string {
-		var ids []string
+	// activePanes are the active tab's panes, first to last.
+	activePanes := func() []workspace.PaneLayout {
+		var panes []workspace.PaneLayout
 		var walk func(n *workspace.Node)
 		walk = func(n *workspace.Node) {
 			switch {
 			case n == nil:
 			case n.Pane != nil:
-				ids = append(ids, n.Pane.SessionID)
+				panes = append(panes, *n.Pane)
 			default:
 				walk(n.First)
 				walk(n.Second)
@@ -80,7 +81,25 @@ func TerminalSplits(t *testing.T) {
 				}
 			}
 		}
+		return panes
+	}
+	sessions := func() []string {
+		var ids []string
+		for _, p := range activePanes() {
+			ids = append(ids, p.SessionID)
+		}
 		return ids
+	}
+	// waitHeader waits for the header of a terminal's pane in the active tab to read text.
+	waitHeader := func(id, text string) {
+		t.Helper()
+		for _, p := range activePanes() {
+			if p.SessionID == id {
+				app.WaitFor("id:pane-header-"+p.ID+" >> text:"+text, 5*time.Second)
+				return
+			}
+		}
+		t.Fatalf("terminal %s has no pane in the active tab", id)
 	}
 	waitPanes := func(n int) []string {
 		t.Helper()
@@ -213,6 +232,22 @@ func TerminalSplits(t *testing.T) {
 	if n := len(terms(first)); n != 2 {
 		t.Fatalf("%d terminals are left, want 2", n)
 	}
+
+	// A program's title names the tab, while the pane keeps showing its directory: only a given title names the pane too.
+	onUI(func() { st.ActiveTerminalID.Set(left) })
+	run(left, `printf '\033]0;storefront dev\007'; cat`) // The shell sets its own title again at the next prompt.
+	app.WaitFor("id:terminal-tab-"+left+" >> text:storefront dev", 5*time.Second)
+	for _, info := range terms(first) {
+		if info.ID == left {
+			waitHeader(left, filepath.Base(info.Cwd))
+		}
+	}
+	if _, err := cl.RenameTerminal(ctx, bottom, "File watcher"); err != nil {
+		t.Fatal(err)
+	}
+	waitHeader(bottom, "File watcher")
+	app.Settle()
+	app.Screenshot("terminal-splits-05-named")
 
 	// The panes' own keys split and close the focused pane.
 	if fixture.Headless() {

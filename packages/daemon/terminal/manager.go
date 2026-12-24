@@ -49,10 +49,8 @@ type session struct {
 	closed     bool
 
 	// token authenticates the activity reports of the agent hooks running in this terminal.
-	token    string
-	activity activityTracker
-	// manualTitle is set by a rename or a title given at create; the shell's titles no longer apply.
-	manualTitle  bool
+	token        string
+	activity     activityTracker
 	pendingTitle string
 	titleTimer   *time.Timer
 	osc          oscScanner
@@ -114,17 +112,16 @@ func newActivityToken() string {
 	return hex.EncodeToString(b[:])
 }
 
-func (m *Manager) newSession(info protocol.TerminalInfo, proc *ptyProcess, token string, manualTitle bool) *session {
+func (m *Manager) newSession(info protocol.TerminalInfo, proc *ptyProcess, token string) *session {
 	s := &session{
-		info:        info,
-		proc:        proc,
-		subs:        make(map[string]*Subscriber),
-		token:       token,
-		manualTitle: manualTitle,
-		emu:         newScreenEmulator(info.Cols, info.Rows),
+		info:  info,
+		proc:  proc,
+		subs:  make(map[string]*Subscriber),
+		token: token,
+		emu:   newScreenEmulator(info.Cols, info.Rows),
 	}
 	s.osc.onTitle = func(title string) {
-		if s.manualTitle || title == "" {
+		if s.info.Named || title == "" {
 			return
 		}
 		s.pendingTitle = title
@@ -153,7 +150,7 @@ func (m *Manager) applyPendingTitle(s *session) {
 	s.mu.Lock()
 	title := s.pendingTitle
 	s.pendingTitle = ""
-	if s.released || s.manualTitle || title == "" || title == s.info.Title {
+	if s.released || s.info.Named || title == "" || title == s.info.Title {
 		s.mu.Unlock()
 		return
 	}
@@ -199,7 +196,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 
 	id := "term-" + uuid.NewString()[:8]
 	title := strings.TrimSpace(req.Title)
-	manualTitle := title != ""
+	named := title != ""
 	if title == "" && profile != nil && profile.Name != "" && !profile.Default {
 		title = profile.Name
 	}
@@ -223,6 +220,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		ID:          id,
 		WorkspaceID: req.WorkspaceID,
 		Title:       title,
+		Named:       named,
 		Cwd:         req.Cwd,
 		Shell:       shell,
 		Rows:        rows,
@@ -238,7 +236,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		err  error
 	)
 	if workerBin != "" && stateDir != "" {
-		proc, err = spawnDetachedWorker(workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: manualTitle})
+		proc, err = spawnDetachedWorker(workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: named})
 	}
 	if proc == nil {
 		proc, err = startPTY(shell, args, req.Cwd, env, rows, cols)
@@ -250,7 +248,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		info.Shell = proc.Shell
 	}
 
-	s := m.newSession(info, proc, token, manualTitle)
+	s := m.newSession(info, proc, token)
 	m.mu.Lock()
 	m.sessions[id] = s
 	m.mu.Unlock()
