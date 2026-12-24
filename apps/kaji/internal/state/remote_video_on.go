@@ -1,6 +1,6 @@
-//go:build !js && !ios && !android
+//go:build !js && !android
 
 package state
 
-// remoteVideoViewer says whether this build can show a remote desktop's video; the phone and web apps show its JPEG frames.
+// remoteVideoViewer says whether this build can show a remote desktop's video; the Android and web apps show its JPEG frames.
 const remoteVideoViewer = true

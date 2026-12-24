@@ -73,6 +73,8 @@ type orchestration struct {
 	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
 	questions      map[string]store.ParentQuestion
 	questionTimers map[string]*time.Timer
+	// waitsForLock reports whether an agent waits in the queue of a lock.
+	waitsForLock func(agentID string) bool
 }
 
 func newOrchestration() *orchestration {
@@ -122,6 +124,7 @@ func (m *Manager) loadOrchestration() error {
 	if err != nil {
 		return err
 	}
+	groups := make(map[string]bool)
 	for _, sub := range subs {
 		if _, ok := m.Get(sub.CallerAgentID); !ok {
 			_ = m.store.DeleteFinishSubscription(sub.ID)
@@ -137,6 +140,13 @@ func (m *Manager) loadOrchestration() error {
 		if sub.FollowingSince != nil {
 			m.armFollowLimit(sub)
 		}
+		if sub.GroupID != "" {
+			groups[sub.GroupID] = true
+		}
+	}
+	for id := range groups {
+		// The daemon may have stopped between the last child's end and the message about it.
+		time.AfterFunc(0, func() { m.deliverGathered(id) })
 	}
 	return m.loadParentQuestions()
 }
@@ -146,6 +156,32 @@ func (m *Manager) SetRuntimeTools(rt RuntimeTools) {
 	m.orch.mu.Lock()
 	m.orch.tools = rt
 	m.orch.mu.Unlock()
+}
+
+// SetLockWaits tells the manager which agents wait for a lock. The end of such an agent's turn is not the end of its work.
+func (m *Manager) SetLockWaits(waits func(agentID string) bool) {
+	m.orch.mu.Lock()
+	m.orch.waitsForLock = waits
+	m.orch.mu.Unlock()
+}
+
+func (m *Manager) waitsForLock(agentID string) bool {
+	m.orch.mu.Lock()
+	waits := m.orch.waitsForLock
+	m.orch.mu.Unlock()
+	return waits != nil && waits(agentID)
+}
+
+// inLaterTurn reports whether the agent already runs a turn after turnID.
+func (m *Manager) inLaterTurn(agentID, turnID string) bool {
+	snap, ok := m.Get(agentID)
+	return ok && snap.Status == protocol.AgentStatusRunning && snap.ActiveTurnID != "" && snap.ActiveTurnID != turnID
+}
+
+// NotifyLock sends an agent the marked message that it got or lost the lock called name; event is one of the AgentNotificationLock events.
+func (m *Manager) NotifyLock(agentID, event, name, text string) error {
+	_, err := m.sendMessage(protocol.SendAgentMessageRequest{AgentID: agentID, Text: text}, &protocol.AgentMessageSource{Kind: protocol.AgentMessageKindLock, Title: name, Event: event})
+	return err
 }
 
 // SetAgentTokenKey derives the agents' MCP tokens from key, a secret that stays the same across daemon restarts, so a session that outlives the daemon keeps its access. Without it the tokens of one daemon process stop working when it ends.
@@ -441,6 +477,8 @@ var notificationToolNames = map[string]string{
 	protocol.AgentNotificationErrored:            "agent_errored",
 	protocol.AgentNotificationPermissionRequired: "agent_needs_permission",
 	protocol.AgentNotificationClosed:             "agent_closed",
+	protocol.AgentNotificationLockGranted:        "lock_granted",
+	protocol.AgentNotificationLockLost:           "lock_lost",
 }
 
 // Timeline tool names for the other marked message kinds.
@@ -453,7 +491,7 @@ var sourcedKindToolNames = map[string]string{
 // sourcedMessageItem turns a prompt row into the completed tool-call row clients show for a message from another agent or the daemon.
 func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSource) protocol.TimelineItem {
 	name := "agent_message"
-	if src.Kind == protocol.AgentMessageKindNotification {
+	if src.Kind == protocol.AgentMessageKindNotification || src.Kind == protocol.AgentMessageKindLock {
 		if n, ok := notificationToolNames[src.Event]; ok {
 			name = n
 		}
@@ -463,6 +501,10 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSo
 	label := src.Title
 	if label == "" {
 		label = src.AgentID
+	}
+	detailType := protocol.ToolDetailSubAgent
+	if src.Kind == protocol.AgentMessageKindLock {
+		detailType = protocol.ToolDetailPlainText
 	}
 	return protocol.TimelineItem{
 		Type:          protocol.TimelineToolCall,
@@ -474,7 +516,7 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSo
 		Attachments:   item.Attachments,
 		CheckpointRef: item.CheckpointRef,
 		Detail: &protocol.ToolCallDetail{
-			Type:        protocol.ToolDetailSubAgent,
+			Type:        detailType,
 			SubAgentID:  src.AgentID,
 			Description: label,
 			Output:      item.Text,
@@ -485,9 +527,14 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSo
 // formatAgentMessage appends a marker naming the sender to the text a provider receives. The marker follows the body so the first character stays the sender's (providers read slash commands there), and `length` bounds the body so marker syntax inside it cannot split it.
 func formatAgentMessage(id string, src *protocol.AgentMessageSource, text string) string {
 	text = strings.TrimLeft(text, " \t\r\n")
-	attrs := [][2]string{{"kind", src.Kind}, {"message-id", id}, {"source-agent-id", src.AgentID}}
-	if src.Title != "" {
-		attrs = append(attrs, [2]string{"source-agent-title", src.Title})
+	attrs := [][2]string{{"kind", src.Kind}, {"message-id", id}}
+	if src.Kind == protocol.AgentMessageKindLock {
+		attrs = append(attrs, [2]string{"lock", src.Title})
+	} else {
+		attrs = append(attrs, [2]string{"source-agent-id", src.AgentID})
+		if src.Title != "" {
+			attrs = append(attrs, [2]string{"source-agent-title", src.Title})
+		}
 	}
 	if src.Event != "" {
 		attrs = append(attrs, [2]string{"event", src.Event})
@@ -518,9 +565,12 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	if callerID == "" || childID == "" || callerID == childID {
 		return ""
 	}
+	groupID := ""
 	m.orch.mu.Lock()
 	for id, sub := range m.orch.subs {
 		if sub.CallerAgentID == callerID && sub.ChildAgentID == childID {
+			// More work for a gathered child keeps its group waiting for it.
+			groupID = sub.GroupID
 			delete(m.orch.subs, id)
 			m.stopFollowTimerLocked(id)
 			_ = m.store.DeleteFinishSubscription(id)
@@ -530,6 +580,7 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 		ID:            "fs-" + uuid.NewString()[:8],
 		CallerAgentID: callerID,
 		ChildAgentID:  childID,
+		GroupID:       groupID,
 		CreatedAt:     time.Now().UTC(),
 	}
 	m.orch.subs[sub.ID] = sub
@@ -556,19 +607,28 @@ func (m *Manager) subsForChild(childID string) []store.FinishSubscription {
 	defer m.orch.mu.Unlock()
 	var out []store.FinishSubscription
 	for _, sub := range m.orch.subs {
-		if sub.ChildAgentID == childID {
+		if sub.ChildAgentID == childID && !sub.Done {
 			out = append(out, sub)
 		}
 	}
 	return out
 }
 
+// dropSubscription ends a subscription; the others of its group no longer wait for it.
 func (m *Manager) dropSubscription(id string) {
+	if groupID := m.forgetSubscription(id); groupID != "" {
+		m.deliverGathered(groupID)
+	}
+}
+
+func (m *Manager) forgetSubscription(id string) (groupID string) {
 	m.orch.mu.Lock()
+	groupID = m.orch.subs[id].GroupID
 	delete(m.orch.subs, id)
 	m.stopFollowTimerLocked(id)
 	m.orch.mu.Unlock()
 	_ = m.store.DeleteFinishSubscription(id)
+	return groupID
 }
 
 func (m *Manager) stopFollowTimerLocked(id string) {
@@ -616,11 +676,9 @@ func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID strin
 			// The turn was replaced by queued work (an interrupt); keep watching silently.
 			m.startFollowing(sub)
 		case errors.Is(turnErr, context.Canceled):
-			m.deliverNotice(sub, child, finishNotice{reason: "was canceled", event: protocol.AgentNotificationErrored})
-			m.dropSubscription(sub.ID)
+			m.endSubscription(sub, child, finishNotice{reason: "was canceled", event: protocol.AgentNotificationErrored}, turnID)
 		case turnErr != nil:
-			m.deliverNotice(sub, child, finishNotice{reason: "errored", event: protocol.AgentNotificationErrored})
-			m.dropSubscription(sub.ID)
+			m.endSubscription(sub, child, finishNotice{reason: "errored", event: protocol.AgentNotificationErrored}, turnID)
 		case heldAt(child, turnID) != nil:
 			// The child stopped for its cost cap or budget; its next turn waits until the limit is raised.
 			held := heldAt(child, turnID)
@@ -628,18 +686,17 @@ func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID strin
 			if held.Kind == protocol.LimitCostCap {
 				reason = "stopped: it reached its cost cap"
 			}
-			m.deliverNotice(sub, child, finishNotice{reason: reason, event: protocol.AgentNotificationFinished, held: held})
-			m.dropSubscription(sub.ID)
+			m.endSubscription(sub, child, finishNotice{reason: reason, event: protocol.AgentNotificationFinished, held: held}, turnID)
 		case pendingWork:
 			m.startFollowing(sub)
-			if sub.ReportedTurnID != turnID {
+			if sub.ReportedTurnID != turnID && sub.GroupID == "" {
 				m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, pendingWork: true})
 			}
+		case m.waitsForLock(child.ID) || m.inLaterTurn(child.ID, turnID):
+			// The child ended its turn to wait for a lock, which starts its next one or already did; keep watching silently.
+			m.startFollowing(sub)
 		default:
-			if sub.ReportedTurnID != turnID {
-				m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished})
-			}
-			m.dropSubscription(sub.ID)
+			m.endSubscription(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished}, turnID)
 		}
 	}
 }
@@ -667,7 +724,7 @@ func (m *Manager) releaseOrchestration(agentID string) {
 	}
 	m.closeParentQuestions(agentID)
 	for _, sub := range m.FinishSubscriptions(agentID) {
-		m.dropSubscription(sub.ID)
+		m.forgetSubscription(sub.ID)
 	}
 	m.orch.mu.Lock()
 	delete(m.orch.launch, agentID)
@@ -678,8 +735,7 @@ func (m *Manager) releaseOrchestration(agentID string) {
 // notifyFinishClosed tells every caller following child that it was closed (deleted or archived) and ends those subscriptions.
 func (m *Manager) notifyFinishClosed(child protocol.AgentSnapshot) {
 	for _, sub := range m.subsForChild(child.ID) {
-		m.deliverNotice(sub, child, finishNotice{reason: "was closed", event: protocol.AgentNotificationClosed})
-		m.dropSubscription(sub.ID)
+		m.endSubscription(sub, child, finishNotice{reason: "was closed", event: protocol.AgentNotificationClosed}, "")
 	}
 }
 
@@ -724,10 +780,12 @@ func (m *Manager) followLimitReached(subID string) {
 	if !ok {
 		return
 	}
-	if child, ok := m.Get(sub.ChildAgentID); ok {
-		m.deliverNotice(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, followLimit: true})
+	child, ok := m.Get(sub.ChildAgentID)
+	if !ok {
+		m.dropSubscription(subID)
+		return
 	}
-	m.dropSubscription(subID)
+	m.endSubscription(sub, child, finishNotice{reason: "finished", event: protocol.AgentNotificationFinished, followLimit: true}, "")
 }
 
 // deliverNotice queues a marked notification on the caller. A caller that is gone, closed or archived silently ends the subscription.

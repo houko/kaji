@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
@@ -214,7 +215,7 @@ func settingsResults(cx *core.Scope, app *state.AppState, query func() string) c
 		// The sections open without these two, which settingsBesideList leaves out.
 		besideList := []string{"appearance.theme", "appearance.workspace-tabs"}
 		for _, e := range state.SettingsIndex {
-			if e.ID == "about.local-update" && app.LocalUpdate == nil || slices.Contains(besideList, e.ID) || touch && slices.Contains([]string{"hosts.pair", "hosts.directory-sync", "hub.directory-sync"}, e.ID) {
+			if e.ID == "about.local-update" && app.LocalUpdate == nil || e.ID == "general.crash-reports" && !errtrack.Supported || slices.Contains(besideList, e.ID) || touch && slices.Contains([]string{"hosts.pair", "hosts.directory-sync", "hub.directory-sync"}, e.ID) {
 				continue
 			}
 			icons[e.ID] = icons[e.Section]

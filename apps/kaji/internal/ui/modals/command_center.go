@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
@@ -1112,7 +1113,7 @@ func settingItems(cx *core.Scope, local bool) []base.CommandItem {
 	}
 	msgs := locales.For(cx)
 	for _, e := range state.SettingsIndex {
-		if e.ID == "about.local-update" && !local {
+		if e.ID == "about.local-update" && !local || e.ID == "general.crash-reports" && !errtrack.Supported {
 			continue
 		}
 		sec := sections[e.Section]

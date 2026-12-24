@@ -89,6 +89,8 @@ var deliveredPromptTools = map[string]bool{
 	"agent_question":         true,
 	"agent_reply":            true,
 	"plugin_continue":        true,
+	"lock_granted":           true,
+	"lock_lost":              true,
 }
 
 // IsTurnTrigger reports whether the row starts a turn when history has no turn IDs.

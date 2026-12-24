@@ -148,6 +148,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgChangeRequestSubscribeReq: reqWorkspaceWrite,
 	protocol.MsgChangeRequestUnsubReq:     reqWorkspaceWrite,
 	protocol.MsgChangeRequestWatchListReq: reqWorkspaceRead,
+	protocol.MsgAgentLockListReq:          reqWorkspaceRead,
+	protocol.MsgAgentLockAcquireReq:       reqWorkspaceWrite,
+	protocol.MsgAgentLockReleaseReq:       reqWorkspaceWrite,
 	protocol.MsgCheckoutStatusReq:         reqWorkspaceRead,
 	protocol.MsgCheckoutDiffReq:           reqWorkspaceRead,
 	protocol.MsgCheckoutDiffRankReq:       reqWorkspaceRead, // reads paths and stats; the metadata model it may ask runs read-only

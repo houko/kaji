@@ -11,6 +11,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/agent/locks"
 	"github.com/yldm-ai/kaji/packages/daemon/agent/prwatch"
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
@@ -36,6 +37,8 @@ type ExtendedDeps struct {
 	Config func() protocol.DaemonConfig
 	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
 	ChangeRequests *prwatch.Watches
+	// Locks backs acquire_lock, release_lock and list_locks; nil leaves them out.
+	Locks *locks.Table
 	// Boards backs the Kanban board tools; nil leaves them out.
 	Boards *boards.Dispatcher
 	// Bots backs the Orca Bots tools; nil leaves them out.
@@ -227,6 +230,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerPromptTools(c)
 	s.registerReviewTools(c)
 	s.registerLeadTools(c)
+	s.registerLockTools(c)
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)
 	s.registerWorkspaceTools(c)

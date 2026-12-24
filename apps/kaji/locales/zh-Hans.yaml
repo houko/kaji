@@ -132,6 +132,10 @@ repositoryAgentContinue:
   message: "仍然继续"
 repositoryAgentHeld:
   message: "智能体正在工作，操作未执行"
+repositoryFileChanged:
+  message: "文件在此期间有改动，未写入"
+repositoryOutsideWorkspace:
+  message: "{path} 不在此工作区的文件夹内"
 repositoryNoWorkspace:
   message: "没有打开 {path} 的工作区"
 paneFiles:
@@ -800,6 +804,12 @@ settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
   message: 按回车发送消息，Shift+回车换行
+settingsPrivacy:
+  message: "隐私"
+settingsCrashReports:
+  message: "发送崩溃报告"
+settingsCrashReportsDetail:
+  message: "报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。"
 tailnetSignIn:
   message: 登录 Tailscale
 tailnetSignOut:

@@ -149,8 +149,10 @@ type agentSummary struct {
 	Goal               *protocol.AgentGoal               `json:"goal,omitempty"`
 	Limits             *protocol.AgentLimits             `json:"limits,omitempty"`
 	// AwaitingQuestionID is the ask_parent question the agent waits on.
-	AwaitingQuestionID string    `json:"awaitingQuestionId,omitempty"`
-	UpdatedAt          time.Time `json:"updatedAt"`
+	AwaitingQuestionID string `json:"awaitingQuestionId,omitempty"`
+	// AwaitingLock is the lock the agent waits for; it continues by itself once the lock is its own.
+	AwaitingLock string    `json:"awaitingLock,omitempty"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 func summarize(a protocol.AgentSnapshot) agentSummary {
@@ -182,10 +184,13 @@ func splitProviderModel(provider, model string) (string, string) {
 	return provider, model
 }
 
-// summarizeAwaiting is summarize plus the ask_parent question the agent waits on.
-func summarizeAwaiting(am *agent.Manager, a protocol.AgentSnapshot) agentSummary {
+// summarizeAwaiting is summarize plus the ask_parent question or lock the agent waits for.
+func (s *Server) summarizeAwaiting(a protocol.AgentSnapshot) agentSummary {
 	out := summarize(a)
-	if q, ok := am.OpenParentQuestion(a.ID); ok {
+	if s.deps.Locks != nil {
+		out.AwaitingLock, _ = s.deps.Locks.Waiting(a.ID)
+	}
+	if q, ok := s.agents.OpenParentQuestion(a.ID); ok {
 		out.AwaitingQuestionID = q.ID
 	}
 	return out
@@ -249,7 +254,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 		list := am.List(in.WorkspaceID, in.IncludeArchived)
 		out := make([]agentSummary, 0, len(list))
 		for _, a := range list {
-			out = append(out, summarizeAwaiting(am, a))
+			out = append(out, s.summarizeAwaiting(a))
 		}
 		return jsonTextResult(out), nil, nil
 	})
@@ -407,7 +412,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 		if !ok {
 			return nil, nil, fmt.Errorf("agent %q not found", in.AgentID)
 		}
-		return jsonTextResult(map[string]any{"agent": summarizeAwaiting(am, snap), "lastMessage": am.LastAssistantText(in.AgentID)}), nil, nil
+		return jsonTextResult(map[string]any{"agent": s.summarizeAwaiting(snap), "lastMessage": am.LastAssistantText(in.AgentID)}), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{
