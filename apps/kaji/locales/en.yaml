@@ -2712,6 +2712,12 @@ attentionReady:
   description: "Accessibility name of the status glyph of a workspace with an unread finish."
 attentionWorking:
   message: "Working"
+attentionWaitingAgents:
+  message: "Waiting for {count, plural, one {# agent} other {# agents}}"
+  description: "Status of a workspace whose agent ended its turn and goes on when the other agents it waits for are done."
+attentionWaitingLock:
+  message: "Waiting for lock {name}"
+  description: "Status of a workspace whose agent goes on when it gets the lock called name, which another agent holds."
 attentionSnoozed:
   message: "Snoozed"
 attentionIdle:
@@ -5516,6 +5522,18 @@ remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:
   message: "Connecting…"
+remoteDesktopTransferProgress:
+  message: "{done} of {total}"
+remoteDesktopTransferCancel:
+  message: "Cancel transfer"
+remoteDesktopTransferSent:
+  message: "The files are on the other computer's desktop"
+remoteDesktopTransferReceived:
+  message: "The files are in your downloads folder"
+remoteDesktopTransferFailed:
+  message: "The files were not transferred: {error}"
+remoteDesktopClipboardSkipped:
+  message: "The copied files ({size}) were not transferred. The clipboard takes up to {limit}."
 remoteDesktopLive:
   message: "Controlling"
 remoteDesktopEnded:
@@ -5568,6 +5586,8 @@ settingsRemoteDesktopNotNeeded:
   message: "Not needed"
 settingsRemoteDesktopRequest:
   message: "Request"
+settingsRemoteDesktopAsksOnHost:
+  message: "The request shows on {host}"
 trayStopRemoteControl:
   message: "Stop remote control"
 paneDesign:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
@@ -20,6 +21,41 @@ type RemoteVideoStats struct {
 type RemoteVideoDisplays struct {
 	IDs   []string
 	Shown string
+}
+
+// RemoteTransfer is a file transfer of a video session.
+type RemoteTransfer struct {
+	ID uint32
+	// Incoming says the files come from the host, and Clipboard that they were copied rather than dropped.
+	Incoming, Clipboard bool
+	// Name is the file being sent.
+	Name         string
+	Bytes, Total int64
+}
+
+// clipboardTransferShown is the size above which copied files show their progress. Every copy sends them, whether or not anyone pastes, and smaller ones are there at once.
+const clipboardTransferShown = 16 << 20
+
+// TransferProgress shows where t is.
+func (r *RemoteDesktopState) TransferProgress(t RemoteTransfer) {
+	if t.Clipboard && t.Total <= clipboardTransferShown {
+		return
+	}
+	r.Transfers.Update(func(list []RemoteTransfer) []RemoteTransfer {
+		list = slices.Clone(list)
+		if i := slices.IndexFunc(list, func(o RemoteTransfer) bool { return o.ID == t.ID }); i >= 0 {
+			list[i] = t
+			return list
+		}
+		return append(list, t)
+	})
+}
+
+// TransferEnded takes a transfer that ended off the screen.
+func (r *RemoteDesktopState) TransferEnded(id uint32) {
+	r.Transfers.Update(func(list []RemoteTransfer) []RemoteTransfer {
+		return slices.DeleteFunc(slices.Clone(list), func(t RemoteTransfer) bool { return t.ID == id })
+	})
 }
 
 // canVideo reports whether the view tries a video session with cl: both ends can and the last try did not fail.
@@ -40,6 +76,8 @@ func (r *RemoteDesktopState) stopVideo() {
 	r.Video.Set(0)
 	r.videoClient = nil
 	r.SelectVideoDisplay = nil
+	r.CancelTransfer = nil
+	r.Transfers.Set(nil)
 	r.videoInput = nil
 }
 

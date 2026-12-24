@@ -575,7 +575,7 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	}
 }
 
-// rowStatus is a row's last place: what the workspace waits on while it waits on the user, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
+// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other agents or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
 func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
@@ -583,7 +583,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 		TestID:      "ws-state-" + item().ID,
 		ContentFunc: func() string { return rowStatusText(cx, app, item(), kind(), now.Get(), shellkit.ShortDuration) },
 		MaxLines:    1,
-		Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink, MaxWidth: core.Pt(96)},
+		Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink, MaxWidth: core.Pt(120)},
 		StyleFunc: func() core.Style {
 			if kind().NeedsUser() && kind() != state.AttentionReady {
 				return core.Style{Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())}
@@ -593,7 +593,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
-// rowStatusText names what a workspace waits on while it waits on the user, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
+// rowStatusText names what a workspace waits on while it waits on the user, on other agents or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
 func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
 	if !w.Archived && app.Shell.IsCompleted(w.ID) {
 		return locales.InboxDone(cx)
@@ -609,16 +609,20 @@ func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, ki
 		return locales.SidebarStatusLimit(cx)
 	case state.AttentionSnoozed:
 		return shellkit.SnoozedLabel(cx, w)
-	case state.AttentionWorking:
+	}
+	ranked := state.RankWorkspace(w, app.Agents.Get(), now)
+	if kind == state.AttentionWorking {
+		if waits := theme.WaitingLabel(cx, ranked.Top); waits != "" {
+			return waits
+		}
 		if since := state.WorkingSince(app.Agents.Get(), w.ID); !since.IsZero() {
 			return age(app.HostTime(now).Sub(since))
 		}
 	}
-	at := state.RankWorkspace(w, app.Agents.Get(), now).Since
-	if at.IsZero() {
+	if ranked.Since.IsZero() {
 		return ""
 	}
-	return age(now.Sub(at))
+	return age(now.Sub(ranked.Since))
 }
 
 // rowMenu is a row's context menu: the verbs used most, then More with the rest.

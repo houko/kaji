@@ -150,9 +150,11 @@ func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 	hosts.RemoteDesktopFallsBackToFrames(t)
 }
 func TestRemoteDesktopSettingsSwitch(t *testing.T) { hosts.RemoteDesktopSettingsSwitch(t) }
+func TestRemoteDesktopGrants(t *testing.T)         { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 	hosts.RemoteDesktopHostNoticeEndsControl(t)
 }
+func TestRemoteDesktopTransfers(t *testing.T)              { hosts.RemoteDesktopTransfers(t) }
 func TestRemoteDesktopVideoFromPhone(t *testing.T)         { hosts.RemoteDesktopVideoFromPhone(t) }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
@@ -218,6 +220,8 @@ func TestKajiEscapeInterruptsAgentOnDesktop(t *testing.T) {
 func TestKajiPaletteRedesign(t *testing.T)      { navigation.PaletteRedesign(t) }
 func TestKajiSidebarStatus(t *testing.T)        { navigation.SidebarStatus(t) }
 func TestKajiSidebarFooterNarrow(t *testing.T)  { navigation.SidebarFooterNarrow(t) }
+func TestKajiWaitingAgents(t *testing.T)        { navigation.WaitingAgents(t) }
+func TestKajiMobileWaitingAgents(t *testing.T)  { mobile.MobileWaitingAgents(t) }
 func TestKajiSidebarModeMigration(t *testing.T) { navigation.SidebarModeMigration(t) }
 func TestKajiWorkspaceMuteLabels(t *testing.T)  { navigation.WorkspaceMuteLabels(t) }
 

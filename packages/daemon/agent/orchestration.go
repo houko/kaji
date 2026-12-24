@@ -80,8 +80,10 @@ type orchestration struct {
 	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
 	questions      map[string]store.ParentQuestion
 	questionTimers map[string]*time.Timer
-	// waitsForLock reports whether an agent waits in the queue of a lock.
-	waitsForLock func(agentID string) bool
+	// waitsForLock returns the lock whose queue an agent waits in.
+	waitsForLock func(agentID string) (string, bool)
+	// waitCheckInterval is the constant of that name, shorter in tests.
+	waitCheckInterval time.Duration
 }
 
 func newOrchestration() *orchestration {
@@ -96,7 +98,8 @@ func newOrchestration() *orchestration {
 		timers:      make(map[string]*time.Timer),
 		followLimit: FollowLimit,
 
-		ownTurnGrace: ownTurnGrace,
+		ownTurnGrace:      ownTurnGrace,
+		waitCheckInterval: waitCheckInterval,
 
 		questions:      make(map[string]store.ParentQuestion),
 		questionTimers: make(map[string]*time.Timer),
@@ -169,18 +172,26 @@ func (m *Manager) SetRuntimeTools(rt RuntimeTools) {
 	m.orch.mu.Unlock()
 }
 
-// SetLockWaits tells the manager which agents wait for a lock. The end of such an agent's turn is not the end of its work.
-func (m *Manager) SetLockWaits(waits func(agentID string) bool) {
+// SetLockWaits tells the manager which agents wait for a lock, and for which one. The end of such an agent's turn is not the end of its work.
+func (m *Manager) SetLockWaits(waits func(agentID string) (string, bool)) {
 	m.orch.mu.Lock()
 	m.orch.waitsForLock = waits
 	m.orch.mu.Unlock()
 }
 
 func (m *Manager) waitsForLock(agentID string) bool {
+	_, waits := m.lockWait(agentID)
+	return waits
+}
+
+func (m *Manager) lockWait(agentID string) (name string, waits bool) {
 	m.orch.mu.Lock()
-	waits := m.orch.waitsForLock
+	lookup := m.orch.waitsForLock
 	m.orch.mu.Unlock()
-	return waits != nil && waits(agentID)
+	if lookup == nil {
+		return "", false
+	}
+	return lookup(agentID)
 }
 
 // inLaterTurn reports whether the agent already runs a turn after turnID.

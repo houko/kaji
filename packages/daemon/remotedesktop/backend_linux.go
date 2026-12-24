@@ -41,9 +41,11 @@ func (x11Backend) Capture(d protocol.RemoteDisplay) (*image.RGBA, error) {
 
 func (x11Backend) Cursor() (int, int) { return x11.Location() }
 
-func (x11Backend) Permissions(bool) (string, string) {
+func (x11Backend) Permissions() (string, string) {
 	return protocol.RemoteDesktopPermNotNeeded, protocol.RemoteDesktopPermNotNeeded
 }
+
+func (x11Backend) RequestGrant(string) error { return nil }
 
 // MoveTo moves the pointer; X11 turns a move with a button down into a drag itself.
 func (x11Backend) MoveTo(x, y int, _ string) error { return x11.Move(x, y) }
