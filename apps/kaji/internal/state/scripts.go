@@ -116,7 +116,7 @@ func (s *AppState) callScript(call func(context.Context, *client.Client) error) 
 	}()
 }
 
-// RunningScriptsOf are the names of the scripts that run in a workspace (tracked).
+// RunningScriptsOf are the names of the scripts that run in a workspace, in alphabetical order (tracked).
 func (s *AppState) RunningScriptsOf(workspaceID string) []string {
 	var names []string
 	for _, st := range s.runningScripts.Get() {
@@ -124,6 +124,7 @@ func (s *AppState) RunningScriptsOf(workspaceID string) []string {
 			names = append(names, st.Name)
 		}
 	}
+	slices.Sort(names)
 	return names
 }
 

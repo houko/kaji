@@ -1951,7 +1951,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionMessage(client, reply)
 
 	case protocol.MsgScriptRunningReq:
-		d.sendSessionReply(client, protocol.MsgScriptRunningResp, sm.RequestID, d.scripts.Running(), nil)
+		running := d.scripts.Running()
+		for i := range running {
+			running[i].OutputTail = ""
+		}
+		d.sendSessionReply(client, protocol.MsgScriptRunningResp, sm.RequestID, running, nil)
 
 	case protocol.MsgScriptStartReq:
 		var req struct {
