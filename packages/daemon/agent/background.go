@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -510,11 +511,14 @@ func (m *Manager) upsertProviderSubagent(la *liveAgent, providerID string, ev pr
 		return true
 	}
 	next.UpdatedAt = now
+	// Snapshots handed out before share the list, so it is replaced, not written to.
+	subs := slices.Clone(la.snap.ProviderSubagents)
 	if idx >= 0 {
-		la.snap.ProviderSubagents[idx] = next
+		subs[idx] = next
 	} else {
-		la.snap.ProviderSubagents = append(la.snap.ProviderSubagents, next)
+		subs = append(subs, next)
 	}
+	la.snap.ProviderSubagents = subs
 	if next.Background && next.Status.Finished() && !prev.Status.Finished() && !runsSubagents(la.snap) {
 		m.awaitOwnTurnLocked(la)
 	}
@@ -586,8 +590,10 @@ func (m *Manager) DismissProviderSubagents(req protocol.ProviderSubagentDismissR
 	}
 	la.mu.Lock()
 	changed := false
-	for i := range la.snap.ProviderSubagents {
-		s := &la.snap.ProviderSubagents[i]
+	// Snapshots handed out before share the list, so a copy takes its place once every ID is found.
+	subs := slices.Clone(la.snap.ProviderSubagents)
+	for i := range subs {
+		s := &subs[i]
 		if !want[s.ID] {
 			continue
 		}
@@ -606,6 +612,7 @@ func (m *Manager) DismissProviderSubagents(req protocol.ProviderSubagentDismissR
 		return protocol.AgentSnapshot{}, fmt.Errorf("subagent %q not found under agent %q", id, req.ParentAgentID)
 	}
 	if changed {
+		la.snap.ProviderSubagents = subs
 		if saved, err := m.store.SaveAgent(la.snap); err == nil {
 			la.snap = saved
 		}
