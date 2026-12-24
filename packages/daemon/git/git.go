@@ -67,9 +67,9 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 // indexLockAttempts bounds how often runGit runs a command whose index lock was taken, about 1.5s in all, so a lock left behind by a crashed git still fails soon.
 const indexLockAttempts = 6
 
-// gitEnv is the environment for the daemon's git commands. GIT_OPTIONAL_LOCKS=0 keeps status from refreshing the index, which takes index.lock: a background status would otherwise make a user's commit, stage or checkout fail with "Unable to create index.lock". diff still refreshes the index whenever it can take the lock (diff.autoRefreshIndex, which also keeps stat-only changes out of its output), so runGit runs a command whose lock was taken again. Commands that must write the index still lock it.
+// gitEnv is the environment for the daemon's git commands. GIT_OPTIONAL_LOCKS=0 keeps status from refreshing the index, which takes index.lock: a background status would otherwise make a user's commit, stage or checkout fail with "Unable to create index.lock". diff still refreshes the index whenever it can take the lock (diff.autoRefreshIndex, which also keeps stat-only changes out of its output), so runGit runs a command whose lock was taken again. Commands that must write the index still lock it. LANGUAGE=C keeps git's messages in English whatever the user's locale, because failures are recognized by their text; unlike LC_ALL it leaves the encoding that hooks run with alone.
 func gitEnv(extra ...string) []string {
-	return append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0"), extra...)
+	return append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LANGUAGE=C"), extra...)
 }
 
 // gitCmdError is a failed git command. It keeps both output streams so failures such as hook output or push rejections can be classified and handed on.
