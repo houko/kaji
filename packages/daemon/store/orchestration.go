@@ -26,8 +26,12 @@ type FinishSubscription struct {
 	// FollowingSince is set once the child ended a turn with queued work; the subscription then follows it until it settles or the follow limit passes.
 	FollowingSince *time.Time `json:"followingSince,omitempty"`
 	// ReportedTurnID is the child's turn that already messaged the caller directly, so its end needs no notice.
-	ReportedTurnID string    `json:"reportedTurnId,omitempty"`
-	CreatedAt      time.Time `json:"createdAt"`
+	ReportedTurnID string `json:"reportedTurnId,omitempty"`
+	// GroupID joins the subscriptions of one caller that are reported together once every one of them is Done; Report is what the message will say about this child.
+	GroupID   string    `json:"groupId,omitempty"`
+	Done      bool      `json:"done,omitempty"`
+	Report    string    `json:"report,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // ParentQuestion is a child agent's open ask_parent question; the child awaits the parent's reply until the question is answered, times out or either agent goes away.
