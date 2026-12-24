@@ -2199,6 +2199,9 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 }
 
 func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.CreateWorkspaceRequest, wsID, groupID string) (protocol.Workspace, error) {
+	if a := req.InitialAgent; a != nil && a.Provider == "" && a.ProfileID == "" {
+		return protocol.Workspace{}, creationRejectedError{agent.ErrNoProvider}
+	}
 	var proj *protocol.Project
 	if req.ProjectID != "" {
 		if p, ok, _ := d.store.GetProject(req.ProjectID); ok {
