@@ -52,7 +52,9 @@ func NewForgeCmd() *cobra.Command {
 					def := protocol.LookupForgeDefinition(info.ID)
 					cli := "installed"
 					if !info.CLIInstalled {
-						cli = "missing (sign in with: " + def.SignInCommand + ")"
+						cli = "missing (sign in with: " + def.SignInCommandFor(info.Host) + ")"
+					} else if info.NeedsSignIn() {
+						cli = "installed, not signed in (sign in with: " + def.SignInCommandFor(info.Host) + ")"
 					}
 					fmt.Printf("%s  %s\n%s CLI: %s\n", def.DisplayName, info.WebURL, def.CLI, cli)
 				})
