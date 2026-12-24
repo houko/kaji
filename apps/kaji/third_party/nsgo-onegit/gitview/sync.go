@@ -204,9 +204,11 @@ func (v *View) write(op, failed string, run func(git Git, path string) error, do
 	})
 	go func() {
 		err := run(git, path)
+		// The user cancels through the same context that is released here, which would make every write look cancelled.
+		cancelled := ctx.Err() != nil
 		cancel()
 		switch {
-		case ctx.Err() == context.Canceled:
+		case cancelled:
 			v.activity.Finish(actID, ActivityCancelled, "")
 		case err != nil:
 			v.activity.Finish(actID, ActivityError, err.Error())
@@ -221,16 +223,14 @@ func (v *View) write(op, failed string, run func(git Git, path string) error, do
 			if v.opts.OnWrite != nil {
 				v.opts.OnWrite(op, path)
 			}
+			// Also once the view has closed, as nothing else would say that the write failed.
+			if err != nil && !cancelled {
+				v.toast(failed, err)
+			}
 			if v.closed {
-				// The write went on after the view closed, and nothing else would say that it failed.
-				if err != nil && ctx.Err() != context.Canceled {
-					v.toast(failed, err)
-				}
 				return
 			}
-			if err != nil && ctx.Err() != context.Canceled {
-				v.toast(failed, err)
-			} else if err == nil && done != nil {
+			if err == nil && done != nil {
 				done()
 			}
 			if v.path == path {

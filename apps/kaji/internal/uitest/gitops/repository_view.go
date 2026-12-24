@@ -263,6 +263,7 @@ func RepositoryViewHoldsBackBesideAgent(t *testing.T) {
 	a.shootDialog("repository-agent-confirm", "08-agent-at-work")
 	a.Press("id:repository-agent-confirm >> text:Cancel")
 	a.WaitForGone("id:repository-agent-confirm", 3*time.Second)
+	a.WaitFor("text:/Held back while an agent is working/ >> nth=0", 5*time.Second)
 	a.Settle()
 	if bisecting() {
 		t.Fatal("the bisect started although the user declined")
@@ -357,13 +358,13 @@ func RepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
 	})
 	fixture.RunGitT(t, a.repo, "branch", "other")
 	a.write("greet.go", greeting("!"))
-	// Git runs this hook whenever it writes the index, so the stash waits while the file is there.
+	// Git runs this hook whenever it writes the index, so while the file is there the stash waits between being made and its changes leaving the worktree.
 	gate := filepath.Join(a.repo, ".git", "gate")
 	hook := filepath.Join(a.repo, ".git", "hooks", "post-index-change")
 	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nn=0\nwhile [ -e \"$(git rev-parse --git-dir)/gate\" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done\n"), 0o755); err != nil {
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nn=0\nwhile [ -e \"$(git rev-parse --git-dir)/gate\" ] && [ $n -lt 300 ] && git rev-parse --verify --quiet refs/stash >/dev/null; do sleep 0.1; n=$((n+1)); done\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	stashed := func() bool {
