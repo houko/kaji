@@ -5,6 +5,7 @@ package chat
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
 	"time"
@@ -21,19 +22,23 @@ func TurnElapsed(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	// A short neutral path keeps the machine's temp directory out of screenshots.
-	dir, err := os.MkdirTemp("/tmp", "turn-elapsed-")
+	root, err := os.MkdirTemp("/tmp", "turn-elapsed-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	dir, elsewhere := filepath.Join(root, "app"), filepath.Join(root, "elsewhere")
+	for _, d := range []string{dir, elsewhere} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Watch the build", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Watch the build"}, InitialPrompt: "Follow the build log, hang forever"})
 	if err != nil || res.Agent == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
-	// A row under the pointer shows its actions in place of the time.
-	app.HoverOut()
 	app.WaitFor("id:agent-conversation >> text:/tail -f build.log/ >> nth=0", 8*time.Second)
 	// The agent's last updates arrive before the clock moves, as each compares the host's clock with the app's.
 	time.Sleep(time.Second)
@@ -45,13 +50,26 @@ func TurnElapsed(t *testing.T) {
 	if !regexp.MustCompile(`^12m [3-5]\ds$`).MatchString(elapsed) {
 		t.Fatalf("the working line says the turn has run %q, want a little over 12m 30s", elapsed)
 	}
-	if row := app.Find("id:ws-state-" + res.Workspace.ID).Text; row != "12m" {
-		t.Fatalf("the sidebar says the turn has run %q, want 12m", row)
-	}
 	app.Advance(3 * time.Second)
 	if later := app.Find("id:turn-elapsed").Text; later <= elapsed {
 		t.Fatalf("three seconds after %q the working line says %q", elapsed, later)
 	}
+
+	// The selected row and the one under the pointer show their actions in place of the time.
+	other, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: elsewhere, Title: "Elsewhere"})
+	if err != nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	fixture.RevealRow(app, other.Workspace.ID)
+	app.Press("id:ws-row-" + other.Workspace.ID)
+	app.HoverOut()
+	if row := app.WaitFor("id:ws-state-"+res.Workspace.ID, 3*time.Second).Text; row != "12m" {
+		t.Fatalf("the sidebar says the turn has run %q, want 12m", row)
+	}
+	app.Settle()
+	app.Screenshot("turn-elapsed/02-sidebar")
+	app.Press("id:ws-row-" + res.Workspace.ID)
+	app.WaitFor("id:turn-elapsed", 3*time.Second)
 
 	if err := cl.AbortAgent(ctx, res.Agent.ID); err != nil {
 		t.Fatal(err)
