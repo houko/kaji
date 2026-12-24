@@ -802,6 +802,12 @@ settingsEnterToSend:
   message: Press Enter to send
 settingsEnterToSendDetail:
   message: Send messages on Return; use Shift+Return for a newline
+settingsPrivacy:
+  message: "Privacy"
+settingsCrashReports:
+  message: "Send crash reports"
+settingsCrashReportsDetail:
+  message: "Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names."
 tailnetSignIn:
   message: Sign in to Tailscale
 tailnetSignOut:
