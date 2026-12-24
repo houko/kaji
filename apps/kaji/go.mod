@@ -12,6 +12,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261223.0.20261223122718-937584160a04
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261222232328-e0652a7b444a
+	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261222010726-ecb9c8bddd85
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261223151556-b69a7883fbc0
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261219080528-e5c1d4fc79a6
@@ -99,7 +100,7 @@ require (
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/go-tpm v0.9.8 // indirect
-	github.com/google/jsonschema-go v0.4.3 // indirect
+	github.com/google/jsonschema-go v0.4.4 // indirect
 	github.com/google/licenseclassifier/v2 v2.0.0 // indirect
 	github.com/google/nftables v0.3.0 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
@@ -211,3 +212,5 @@ replace (
 	github.com/yldm-ai/kaji/packages/relay => ../../packages/relay
 	github.com/yldm-ai/kaji/packages/sshtunnel => ../../packages/sshtunnel
 )
+
+replace github.com/nsgo-dev/nsgo-onegit => ./third_party/nsgo-onegit
