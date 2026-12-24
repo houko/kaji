@@ -270,8 +270,10 @@ func printDiffFiles(files []protocol.CheckoutDiffFile, truncated bool) {
 			note = " (binary)"
 		case f.TooLarge:
 			note = " (too large)"
-		case f.Deferred:
+		case f.Deferred && f.Generated:
 			note = " (generated, not loaded)"
+		case f.Deferred:
+			note = " (not loaded)"
 		case f.Generated:
 			note = " (generated)"
 		}

@@ -62,7 +62,7 @@ func GitCheckoutOpsVisualAcceptance(t *testing.T) {
 	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
 	app.Press("id:diff-ignore-whitespace")
-	app.WaitFor("id:diff-file-main.go >> id:diff-viewer-ignore-whitespace", 5*time.Second)
+	app.WaitFor("id:diff-file-main.go >> id:diff-viewer-patch", 5*time.Second)
 	app.Settle()
 	app.Screenshot("git-checkout-ops/diff-pane")
 }

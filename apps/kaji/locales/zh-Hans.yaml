@@ -3263,6 +3263,8 @@ diffGeneratedFiles:
   message: "{count, plural, other {# 个生成文件}}"
 diffGeneratedDeferred:
   message: 较大的生成文件改动未加载
+diffTooManyDeferred:
+  message: 改动太多，此文件未加载
 diffLoadDiff:
   message: 加载差异
 diffOnlyTests:

@@ -3263,6 +3263,8 @@ diffGeneratedFiles:
   message: "{count, plural, other {生成ファイル # 件}}"
 diffGeneratedDeferred:
   message: 大きな生成ファイルの変更は読み込まれていません
+diffTooManyDeferred:
+  message: 変更が多すぎるため、このファイルは読み込まれていません
 diffLoadDiff:
   message: 差分を読み込む
 diffOnlyTests:
