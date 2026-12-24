@@ -93,7 +93,7 @@ func TerminalSplits(t *testing.T) {
 	// waitHeader waits for the header of a terminal's pane in the active tab to read text.
 	waitHeader := func(id, text string) {
 		t.Helper()
-		for _, p := range activePanes() {
+		for _, p := range fixture.ReadState(app, activePanes) {
 			if p.SessionID == id {
 				app.WaitFor("id:pane-header-"+p.ID+" >> text:"+text, 5*time.Second)
 				return
