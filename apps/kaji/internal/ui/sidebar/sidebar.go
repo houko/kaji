@@ -361,18 +361,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				},
 			}
 		}
-		return core.View{
-			Style: core.Style{Width: core.Pt(14), AlignItems: core.AlignCenter},
-			Children: []core.Node{core.Icon{
-				TestID:    "ws-status-" + item().ID,
-				SVGFunc:   func() *core.SVG { return theme.AttentionGlyph(kind())() },
-				LabelFunc: func() string { return theme.AttentionLabel(cx, kind()) },
-				Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12), FlexShrink: core.NoShrink},
-				StyleFunc: func() core.Style {
-					return core.Style{Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())}
-				},
-			}},
-		}
+		return statusGlyph(cx, "ws-status-"+item().ID, kind)
 	})
 
 	row := motion.Button{
@@ -478,13 +467,30 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	}
 }
 
+// statusGlyph leads a row with its workspace's attention kind, by shape and color.
+func statusGlyph(cx *core.Scope, testID string, kind func() state.AttentionKind) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{Width: core.Pt(14), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
+		Children: []core.Node{core.Icon{
+			TestID:    testID,
+			SVGFunc:   func() *core.SVG { return theme.AttentionGlyph(kind())() },
+			LabelFunc: func() string { return theme.AttentionLabel(cx, kind()) },
+			Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12), FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style {
+				return core.Style{Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())}
+			},
+		}},
+	}
+}
+
 // rowDetails is the line under a row's title with its branch and where it came from, each while the list's Display options show it.
 func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	return core.Show{
 		When: func() bool {
-			return sh.SidebarShowBranch.Get() || sh.SidebarShowSource.Get() || len(app.Hosts.Get()) > 1 || len(app.HubHosts.Get()) > 0
+			return sh.SidebarShowBranch.Get() || sh.SidebarShowSource.Get() || app.MultiHost()
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
@@ -494,7 +500,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						When: sh.SidebarShowSource.Get,
 						Then: func(cx *core.Scope) core.Node { return provenanceBadge(cx, app, item) },
 					},
-					core.Show{When: func() bool { return len(app.Hosts.Get()) > 1 || len(app.HubHosts.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+					core.Show{When: app.MultiHost, Then: func(cx *core.Scope) core.Node {
 						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: theme.Colored(colors.Muted)}
 					}},
 					core.Show{

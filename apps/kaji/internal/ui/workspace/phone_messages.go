@@ -214,8 +214,8 @@ func (t *phoneThread) syncStatus(cx *core.Scope) core.Node {
 	}
 	failed := func() bool { return status() == state.TimelineSyncFailed }
 	return core.Show{When: func() bool { s := status(); return s == state.TimelineUpdating || s == state.TimelineSyncFailed }, Then: func(cx *core.Scope) core.Node {
-		return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter}, Children: []core.Node{
-			core.View{TestID: "timeline-sync-status", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(0, 14), CornerRadius: phone.Target / 2},
+		return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Left: core.Pt(phone.DeckInset), Right: core.Pt(phone.DeckInset), AlignItems: core.AlignCenter}, Children: []core.Node{
+			core.View{TestID: "timeline-sync-status", Style: core.Style{MaxWidth: core.Pct(100), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(0, 14), CornerRadius: phone.Target / 2},
 				StyleFunc: func() core.Style {
 					return core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()}
 				}, Children: []core.Node{
@@ -225,7 +225,7 @@ func (t *phoneThread) syncStatus(cx *core.Scope) core.Node {
 							return locales.TimelineSyncFailed(cx)
 						}
 						return locales.TimelineUpdating(cx)
-					}, phone.TypeBody, colors.Text, 1),
+					}, phone.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 2),
 					core.Show{When: failed, Then: func(cx *core.Scope) core.Node {
 						return phone.TextAction(cx, "timeline-sync-retry", func() string { return locales.TimelineSyncRetry(cx) }, func() { app.RetryTimelineSync(core.Untracked(cx, t.agentID)) })
 					}},
@@ -329,7 +329,11 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		return t.event(cx, row)
 	case protocol.TimelinePromptCanceled:
 		return phoneNote(cx, lucide.MessageSquareX, colors.Faint, func() string { return promptCanceledText(cx, item()) })
-	case protocol.TimelinePlugin, protocol.TimelineVisual, protocol.TimelineRestack:
+	case protocol.TimelineVisual:
+		return t.visual(cx, first.Item)
+	case protocol.TimelineRestack:
+		return t.restack(cx, row)
+	case protocol.TimelinePlugin:
 		return timelineRowNode(cx, app, t.agentID, row, t.conv, t.promptRefs)
 	}
 	return phoneNote(cx, lucide.Info, colors.Faint, func() string { return item().Text })
@@ -661,7 +665,7 @@ func (l threadLine) Render(cx *core.Scope) core.Node {
 		Children: append(kids, theme.Icon(lucide.ChevronRight, 17, colors.Faint))}
 }
 
-// rules leads to the rules the agent works by.
+// rules leads to what the agent was told at its start.
 func (t *phoneThread) rules(cx *core.Scope) core.Node {
 	count := func() int {
 		if a := t.Agent(); a != nil {
@@ -669,8 +673,13 @@ func (t *phoneThread) rules(cx *core.Scope) core.Node {
 		}
 		return 0
 	}
-	return core.Show{When: func() bool { return count() > 0 }, Then: func(cx *core.Scope) core.Node {
-		return threadLine{TestID: "task-basis", Icon: lucide.BookOpen, Tint: t.colors.Muted, Text: func() string { return locales.TaskRuleBasis(cx) }, Value: func() string { return fmt.Sprint(count()) },
+	return core.Show{When: func() bool { return count() > 0 || hasBrief(t.app, t.agentID()) }, Then: func(cx *core.Scope) core.Node {
+		return threadLine{TestID: "task-basis", Icon: lucide.BookOpen, Tint: t.colors.Muted, Text: func() string { return locales.TaskRuleBasis(cx) }, Value: func() string {
+			if n := count(); n > 0 {
+				return fmt.Sprint(n)
+			}
+			return ""
+		},
 			OnPress: func() { t.app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "rules:"+core.Untracked(cx, t.agentID)) }}
 	}}
 }

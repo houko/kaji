@@ -36,6 +36,8 @@ type gitOps struct {
 	timeline     *core.Signal[[]protocol.PullRequestTimelineItem]
 	// ship holds the agent-driven Ship and Restack actions (see git_ship.go).
 	ship *shipOps
+	// commitSeq counts the commits chosen, so the diff of one chosen earlier does not replace a later one's.
+	commitSeq int
 }
 
 func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *ui.Selection) *gitOps {
@@ -64,9 +66,22 @@ func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 			}
 		})
 	})
+	// Opening the page asks how far the branch is behind its remote.
+	checkout := core.NewMemo(cx, func() string {
+		if ws := app.SelectedWorkspace(); ws != nil {
+			return ws.Cwd
+		}
+		return ""
+	})
+	cx.Effect(func() {
+		if checkout.Get() != "" {
+			cx.Untrack(app.Ship.FetchUpstream)
+		}
+	})
 	// Choosing a commit in the graph opens its diff, as Paseo's commit rows open a commit_diff tab.
 	cx.Effect(func() {
 		keys := selection.Keys()
+		g.commitSeq++
 		if len(keys) != 1 {
 			return
 		}
@@ -331,12 +346,15 @@ func (g *gitOps) loadCommitDiff(sha string) {
 	if cl == nil || ws == nil {
 		return
 	}
-	cwd := ws.Cwd
+	cwd, seq := ws.Cwd, g.commitSeq
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		resp, err := cl.CommitDiff(ctx, cwd, sha)
 		g.app.Scope.Post(func() {
+			if g.commitSeq != seq {
+				return
+			}
 			if err != nil {
 				g.app.NotifyError(err.Error())
 				return

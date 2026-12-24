@@ -941,9 +941,9 @@ func (c *Client) CheckoutDiff(ctx context.Context, req protocol.CheckoutDiffRequ
 	return out, c.Call(ctx, protocol.MsgCheckoutDiffReq, req, &out)
 }
 
-func (c *Client) CheckoutCommits(ctx context.Context, cwd string, limit int) ([]protocol.GitCommit, error) {
+func (c *Client) CheckoutCommits(ctx context.Context, req protocol.CheckoutCommitsRequest) ([]protocol.GitCommit, error) {
 	var out []protocol.GitCommit
-	return out, c.Call(ctx, protocol.MsgCheckoutCommitsReq, map[string]any{"cwd": cwd, "limit": limit}, &out)
+	return out, c.Call(ctx, protocol.MsgCheckoutCommitsReq, req, &out)
 }
 
 func (c *Client) CheckoutBranches(ctx context.Context, cwd string) ([]string, error) {

@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -218,7 +219,7 @@ func TestProjectPreservesPinnedLogOnCompletion(t *testing.T) {
 	rows := demoTurn(1, protocol.ToolCallCompleted)
 	for _, key := range []string{"r:4", "g:4"} {
 		for _, running := range []bool{true, false} {
-			items := ProjectReading(rows, DisplayCollapseTurns, running, func(seq int64) bool { return seq == 1 }, func(k string) bool { return k == key })
+			items := ProjectReading(rows, DisplayCollapseTurns, running, func(seq int64) bool { return seq == 1 }, func(k string) bool { return k == key }, nil)
 			found := false
 			for _, item := range items {
 				if item.Key == key && !item.Nested {
@@ -288,5 +289,32 @@ func TestEventOf(t *testing.T) {
 	}
 	if _, ok := EventOf(tool(1, "agent_message", protocol.ToolDetailSubAgent, "", protocol.ToolCallCompleted)); ok {
 		t.Error("a tool call of the agent's own is an event")
+	}
+}
+
+func TestHeldTurnsKeepTheirRows(t *testing.T) {
+	rows := slices.Concat(demoTurn(1, protocol.ToolCallCompleted), demoTurn(11, protocol.ToolCallCompleted), demoTurn(21, protocol.ToolCallCompleted))
+	from := func(first int64) func(int64, int64) bool { return func(_, last int64) bool { return last >= first } }
+	got := keys(ProjectReading(rows, DisplayCollapseTurns, false, nil, nil, from(18)))
+	want := slices.Concat([]string{"r:1", "t:1", "r:8"}, keys(Project(rows[8:], DisplayCollapseToolCalls, false, nil)))
+	if !slices.Equal(got, want) {
+		t.Fatalf("held from the second turn = %v, want %v", got, want)
+	}
+	if got, want := keys(ProjectReading(rows, DisplayCollapseTurns, false, nil, nil, from(29))), keys(Project(rows, DisplayCollapseTurns, false, nil)); !slices.Equal(got, want) {
+		t.Fatalf("nothing held = %v, want %v", got, want)
+	}
+}
+
+func TestLastSequence(t *testing.T) {
+	rows := demoTurn(1, protocol.ToolCallCompleted)
+	if got := LastSequence(Project(rows, DisplayCollapseTurns, false, nil)); got != 8 {
+		t.Fatalf("last sequence of a folded turn = %d, want 8", got)
+	}
+	// The run of tool calls at the end is one entry.
+	if got := LastSequence(Project(rows[:7], DisplayCollapseTurns, true, nil)); got != 7 {
+		t.Fatalf("last sequence of a group = %d, want 7", got)
+	}
+	if got := LastSequence(nil); got != 0 {
+		t.Fatalf("last sequence of nothing = %d", got)
 	}
 }

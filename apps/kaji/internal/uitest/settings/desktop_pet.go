@@ -382,16 +382,18 @@ func DesktopPetLooks(t *testing.T) {
 	a.Advance(time.Second)
 	fix := a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusRunning)
 	asks := fix
-	asks.PendingPermissions = []protocol.AgentPermissionRequest{{ID: "p"}}
+	asks.PendingQuestions = []protocol.AgentQuestionRequest{{ID: "q"}}
 	idle := a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusIdle)
 	for _, m := range []struct {
-		name   string
-		agents []protocol.AgentSnapshot
-	}{{"idle", nil}, {"working", []protocol.AgentSnapshot{fix}}, {"waiting", []protocol.AgentSnapshot{asks}},
-		{"done", []protocol.AgentSnapshot{petUnread(idle, protocol.AttentionFinished)}}, {"failed", []protocol.AgentSnapshot{petUnread(idle, protocol.AttentionError)}}} {
+		name, label string
+		agents      []protocol.AgentSnapshot
+	}{{"idle", "Idle", nil}, {"working", "Working", []protocol.AgentSnapshot{fix}}, {"waiting", "Has a question", []protocol.AgentSnapshot{asks}},
+		{"done", "Ready for review", []protocol.AgentSnapshot{petUnread(idle, protocol.AttentionFinished)}}, {"failed", "Failed", []protocol.AgentSnapshot{petUnread(idle, protocol.AttentionError)}}} {
 		a.agents(m.agents...)
 		p := a.pet()
-		a.WaitUntil(5*time.Second, func() bool { return a.plays("mira/" + m.name) })
+		// The sheets' files are not at hand on a target, so the name for assistive technology tells the mood.
+		a.WaitUntil(5*time.Second, func() bool { return strings.HasPrefix(p.Find("id:body").Props.Label, "Mira, "+m.label) })
+		a.Advance(200 * time.Millisecond)
 		p.Screenshot("desktop-pet-" + m.name)
 		img := p.Capture()
 		rgba := image.NewRGBA(img.Bounds())
