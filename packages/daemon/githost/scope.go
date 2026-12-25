@@ -273,15 +273,23 @@ func containsASCIIFold(haystack []byte, needle string) bool {
 	if n == 0 || len(haystack) < n {
 		return false
 	}
+	first := needle[0]
 	limit := len(haystack) - n
 	for i := 0; i <= limit; i++ {
+		c := haystack[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != first {
+			continue
+		}
 		match := true
-		for j := range n {
-			c := haystack[i+j]
-			if c >= 'A' && c <= 'Z' {
-				c += 'a' - 'A'
+		for j := 1; j < n; j++ {
+			b := haystack[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
 			}
-			if c != needle[j] {
+			if b != needle[j] {
 				match = false
 				break
 			}
@@ -426,9 +434,22 @@ func (s *scope) isGit(real string) bool {
 }
 
 func namesGit(real string) bool {
-	for part := range strings.SplitSeq(filepath.ToSlash(real), "/") {
+	s := filepath.ToSlash(real)
+	for i := 0; i < len(s); {
+		slash := strings.IndexByte(s[i:], '/')
+		var part string
+		if slash < 0 {
+			part = s[i:]
+			i = len(s)
+		} else {
+			part = s[i : i+slash]
+			i += slash + 1
+		}
 		// NTFS also knows .git by its short name.
-		if strings.EqualFold(part, ".git") || strings.EqualFold(part, "git~1") {
+		if len(part) == 4 && part[0] == '.' && (part[1]|0x20) == 'g' && (part[2]|0x20) == 'i' && (part[3]|0x20) == 't' {
+			return true
+		}
+		if len(part) == 5 && (part[0]|0x20) == 'g' && (part[1]|0x20) == 'i' && (part[2]|0x20) == 't' && part[3] == '~' && part[4] == '1' {
 			return true
 		}
 	}
@@ -475,14 +496,33 @@ func remoteEnv(ctx context.Context, goos, dir string) []string {
 	return git.UnattendedSSH(ctx, dir)
 }
 
+func isBlockedGitEnvName(name string) bool {
+	if len(name) < 7 || (name[0]|0x20) != 'g' || (name[1]|0x20) != 'i' || (name[2]|0x20) != 't' || name[3] != '_' {
+		return false
+	}
+	switch len(name) {
+	case 7:
+		return strings.EqualFold(name, "GIT_DIR")
+	case 10:
+		return strings.EqualFold(name, "GIT_PREFIX")
+	case 13:
+		return strings.EqualFold(name, "GIT_WORK_TREE") || strings.EqualFold(name, "GIT_NAMESPACE")
+	case 14:
+		return strings.EqualFold(name, "GIT_COMMON_DIR") || strings.EqualFold(name, "GIT_INDEX_FILE")
+	case 20:
+		return strings.EqualFold(name, "GIT_OBJECT_DIRECTORY")
+	default:
+		return false
+	}
+}
+
 // environ is the environment of the daemon's git commands for a client, without the variables that would point them at another repository. It asks nothing on a terminal that nobody sees.
 func environ() []string {
 	raw := os.Environ()
 	env := make([]string, 0, len(raw)+5)
 	for _, entry := range raw {
-		switch name, _, _ := strings.Cut(entry, "="); strings.ToUpper(name) {
-		case "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX":
-		default:
+		name, _, _ := strings.Cut(entry, "=")
+		if !isBlockedGitEnvName(name) {
 			env = append(env, entry)
 		}
 	}
