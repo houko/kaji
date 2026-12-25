@@ -3377,6 +3377,10 @@ diffCopyPath:
   message: 复制路径
 diffOpenInEditor:
   message: 在编辑器中打开
+diffViewVersion:
+  message: 查看此版本
+diffVersionReadOnly:
+  message: 只读，这次改动之后的内容
 diffViewed:
   message: 已查看
 diffFileChanged:
@@ -5420,6 +5424,34 @@ chatForkFromHere:
   message: 从此处分叉
 chatRewindToHere:
   message: 回退到此处
+eventAgentFinished:
+  message: "{name} 已完成"
+eventAgentErrored:
+  message: "{name} 没有完成"
+eventAgentNeedsPermission:
+  message: "{name} 需要授权"
+eventAgentClosed:
+  message: "{name} 已关闭"
+eventAgentQuestion:
+  message: "{name} 提问"
+eventAgentReply:
+  message: "{name} 回复"
+eventAgentMessage:
+  message: "来自 {name} 的消息"
+eventPluginContinue:
+  message: "{name} 继续了对话"
+eventLockGranted:
+  message: "已获得锁 {name}"
+eventLockLost:
+  message: "已失去锁 {name}"
+eventShowMessage:
+  message: "显示消息"
+chatTurnTook:
+  message: "用时：{time}"
+chatTurnTokens:
+  message: "Token：输入 {read}，输出 {written}"
+chatTurnCost:
+  message: "费用：{cost}"
 chatJumpToLatest:
   message: 跳到最新
 composerViewDiff:
