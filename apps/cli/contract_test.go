@@ -105,7 +105,7 @@ func TestCLIContract(t *testing.T) {
 		t.Fatalf("run: %+v %v", run, err)
 	}
 	for _, args := range [][]string{
-		{"script", "stop", "web"},
+		{"script", "stop", "web", "--cwd", dir},
 		{"host", "rm", host.ID},
 		{"checkout", "merge-from-base", "--cwd", repo, "--base", "main"},
 		{"checkout", "rename-branch", "--cwd", repo, "renamed"},
