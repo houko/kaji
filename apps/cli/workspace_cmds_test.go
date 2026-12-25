@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -721,6 +722,76 @@ func TestCLIHostWaiting(t *testing.T) {
 	}
 }
 
+// The daemon keeps the password it signs in to a host with, and the app reads it there, but no command prints it.
+func TestCLIHostPasswordsStayStored(t *testing.T) {
+	d := startCLIDaemon(t)
+	addr := d.Addr()
+	const password = "h0st-passw0rd"
+	h := cliJSON[protocol.ConnectedHost](t, addr, "host", "add", "127.0.0.1:1", "--label", "Build", "--auth-token", password)
+	if h.URL != "ws://127.0.0.1:1/ws" || h.AuthToken != "" {
+		t.Fatalf("host add = %+v", h)
+	}
+	for _, args := range [][]string{{"host", "ls"}, {"host", "update", h.ID, "--label", "Renamed"}, {"host", "probe"}, {"hub", "status"}} {
+		if out := runCLICapture(t, addr, args...); !strings.Contains(out, h.ID) || strings.Contains(out, password) {
+			t.Errorf("kaji %v printed %s", args, out)
+		}
+	}
+	cliFails(t, addr, "a host needs an address", "host", "add", "not-a-url")
+	cliFails(t, addr, "a host needs an address", "host", "update", h.ID, "--url", "ftp://build:21")
+	if list, err := d.cl.ListHubHosts(d.ctx); err != nil || len(list) != 1 || list[0].Name != "Renamed" || list[0].AuthToken != password || list[0].URL != h.URL {
+		t.Fatalf("stored hosts = %+v %v", list, err)
+	}
+}
+
+func TestCLIDuplicateHost(t *testing.T) {
+	d, remote := startCLIDaemon(t), startCLIDaemon(t)
+	h := linkHost(t, d, remote, "Build Server")
+	addr := d.Addr()
+	if _, err := d.cl.AddHubHost(d.ctx, protocol.ConnectedHost{Name: "Twin", URL: remote.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+	const reason = "duplicate of connected host"
+	waitUntil(t, "the second host to be refused", func() bool {
+		return strings.Contains(fmt.Sprint(runCLIError(addr, "workspace", "ls", "--on", "Twin")), "not online: Twin: "+reason)
+	})
+	type host struct{ Name, Status, Error string }
+	for _, row := range cliJSON[[]host](t, addr, "host", "waiting") {
+		if refused := strings.Contains(row.Error, reason); refused != (row.Name == "Twin") || refused == (row.Status == "online") {
+			t.Fatalf("host waiting = %+v", row)
+		}
+	}
+	runCLICapture(t, addr, "host", "rm", h.ID)
+	waitUntil(t, "the second host to connect in place of the first", func() bool {
+		return runCLIError(addr, "workspace", "ls", "--on", "Twin") == nil
+	})
+}
+
+func TestCLIErrorsHoldNoSecret(t *testing.T) {
+	d := startCLIDaemon(t)
+	addr, plugin := d.Addr(), t.TempDir()
+	ws := d.workspace(t, t.TempDir())
+	writeTestFile(t, plugin, "kaji-plugin.yaml", "id: plg\nname: Plg\nversion: 1.0.0\nsettings:\n  - {key: token, type: secret}\n")
+	runCLICapture(t, addr, "plugin", "install", plugin)
+	const value = "s3cr3t-value"
+	for _, args := range [][]string{
+		{"workspace", "env", "set", ws.ID, "TOKEN", value},
+		{"workspace", "env", "set", ws.ID, "=" + value},
+		{"workspace", "env", "unset", ws.ID, "TOKEN=" + value},
+		{"secret", "set", "TOKEN=" + value},
+		{"secret", "rm", "TOKEN=" + value},
+		{"plugin", "settings", "set", "plg", "token", value},
+		{"plugin", "settings", "set", "plg", "=" + value},
+		{"plugin", "settings", "set", "plg", "--unset", "token=" + value},
+		{"plugin", "settings", "set", "plg", "--secret", "token=" + value},
+		{"plugin", "call", "plg", "status", value},
+	} {
+		if err := runCLIError(addr, args...); err == nil || strings.Contains(err.Error(), value) {
+			t.Errorf("kaji %v: %v", args, err)
+		}
+	}
+	cliFails(t, addr, "the value is empty", "plugin", "settings", "set", "plg", "token=x", "--secret", "")
+}
+
 func TestCLIMirrorPause(t *testing.T) {
 	d, remote := startCLIDaemon(t), startCLIDaemon(t)
 	base := t.TempDir()
@@ -896,4 +967,5 @@ func TestCLIQuiet(t *testing.T) {
 		t.Fatal(err)
 	}
 	quiet("TOKEN", "secret", "rm", "TOKEN")
+	withStdin(t, "a long secret value\n", func() { quiet("TOKEN", "secret", "set", "TOKEN") })
 }

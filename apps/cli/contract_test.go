@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -145,6 +146,23 @@ func TestLocalCommandsHeedKajiHost(t *testing.T) {
 			t.Errorf("daemon %v with $KAJI_HOST succeeded: %s", args, out)
 		}
 	}
+	for _, args := range [][]string{
+		{"daemon", "start"},
+		{"daemon", "swap", "kaji-cli"},
+		{"daemon", "upgrade", "--from", "."},
+		{"daemon", "service", "install"},
+		{"daemon", "service", "uninstall"},
+		{"daemon", "service", "status"},
+		{"onboard", "--start=false"},
+	} {
+		if out, err := runCLI(t, args...); err == nil || !strings.Contains(err.Error(), "--home instead of --host or $KAJI_HOST") {
+			t.Errorf("kaji %v with $KAJI_HOST: %v\n%s", args, err, out)
+		}
+	}
+	// The process of this home says nothing about the daemon $KAJI_HOST names.
+	if out, err := runCLI(t, "-o", "json", "daemon", "status"); err == nil || strings.Contains(out, `"process"`) || !strings.Contains(out, "127.0.0.1:1") {
+		t.Errorf("daemon status with $KAJI_HOST: %v\n%s", err, out)
+	}
 	if files, err := os.ReadDir(user); err != nil || len(files) != 0 {
 		t.Fatalf("the local home was changed: %v %v", files, err)
 	}
@@ -171,6 +189,54 @@ func TestSetPasswordFromStdin(t *testing.T) {
 	}
 	if !mgr.PasswordConfigured() || !mgr.VerifyPassword("s3cret") || mgr.VerifyPassword("other") {
 		t.Fatal("the password from standard input was not saved")
+	}
+}
+
+// A password that waits for the next start leaves the daemon open, and one the daemon does not know is gone with the next setting it saves.
+func TestSetPasswordReachesRunningDaemon(t *testing.T) {
+	for _, name := range []string{"KAJI_HOST", "KAJI_HOME", "PASEO_HOME", "KAJI_PASSWORD", "PASEO_PASSWORD"} {
+		t.Setenv(name, "")
+	}
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	connect := func(token string) error {
+		cl := client.New(client.Options{URL: d.WSURL(), AuthToken: token, ClientType: protocol.ClientCLI}, client.EventHandlers{})
+		defer cl.Close()
+		return cl.Connect(t.Context())
+	}
+	check := func(password string) {
+		t.Helper()
+		if err := connect(password); err != nil {
+			t.Fatalf("the password is refused: %v", err)
+		}
+		if connect("") == nil || connect("other") == nil {
+			t.Fatal("the daemon lets a client in without the password")
+		}
+	}
+	if err := connect(""); err != nil {
+		t.Fatal(err)
+	}
+	for _, password := range []string{"first-s3cret", "second-s3cret"} {
+		out, err := runCLI(t, "--home", home, "-o", "json", "daemon", "set-password", password)
+		var res struct{ Applied bool }
+		if err != nil || json.Unmarshal([]byte(out), &res) != nil || !res.Applied || strings.Contains(out, password) {
+			t.Fatalf("set-password: %v\n%s", err, out)
+		}
+		check(password)
+	}
+	if connect("first-s3cret") == nil {
+		t.Fatal("the replaced password still works")
+	}
+	if out, err := runCLI(t, "--home", home, "daemon", "awake", "off"); err != nil {
+		t.Fatalf("daemon awake: %v\n%s", err, out)
+	}
+	check("second-s3cret")
+	if mgr, err := config.Open(home); err != nil || !mgr.PasswordConfigured() || !mgr.VerifyPassword("second-s3cret") {
+		t.Fatalf("config.yaml lost the password: %v", err)
 	}
 }
 

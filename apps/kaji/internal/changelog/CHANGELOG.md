@@ -81,7 +81,7 @@ What changed since the first release.
 - `kaji checkout`, `kaji pr` and `kaji review` do what the Git pane does: stage, discard, commit, stash, pull, push, and open, answer and review pull requests.
 - `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, marks finished agents as read, and marks the latest one of a workspace as unread; `kaji profile` creates and edits agent profiles.
 - `kaji file`, `kaji script` and `kaji machine` read and change a workspace's files, follow its scripts and show a computer's load and ports.
-- `--on <host>` lets `kaji run`, `send`, `permit`, `question`, `checkout`, `pr` and most other commands act on a connected computer, also one with a password, and `kaji host waiting` prints the command that answers each agent.
+- `--on <host>` lets `kaji run`, `send`, `permit`, `question`, `checkout`, `pr`, `board`, `provider` and most other commands act on a connected computer, also one with a password, and `kaji host waiting` prints the command that answers each agent.
 - `kaji workspace` pins, colors and labels workspaces and sets their environment; `kaji board` edits whole boards, and `kaji arena` starts and settles an arena.
 - `kaji run`, `kaji send` and board cards take pictures and other files with `--image` and `--file`, with or without text, and every agent can now open them.
 - `kaji workspace create --issue` starts an agent on a GitHub, Linear or Jira issue in a worktree of its own.
@@ -89,7 +89,10 @@ What changed since the first release.
 - `kaji bot group set` changes a group's members, lead and rules, and `kaji bot set` changes how often a bot looks around and tidies its memory.
 - `kaji script logs --follow` keeps printing a script's output until it ends, and `kaji workspace setup-status` shows the output of a setup command that failed.
 - `kaji workspace recovery` and `kaji workspace ls --all` say why an archived workspace's worktree is still there and how to try again.
-- `kaji daemon stop`, `logs`, `awake`, `config` and `set-password` heed `$KAJI_HOST`, and the last two refuse to change this computer for it. `set-password` can read the password from a prompt.
+- `kaji daemon` and `kaji onboard` heed `$KAJI_HOST`, and what only works on this computer, such as `start`, `swap`, `config` and `set-password`, refuses to run for another one.
+- `kaji daemon set-password` takes effect in the running daemon at once, the password is no longer lost when another setting is saved, and it can be read from a prompt.
+- `kaji host` and `kaji hub status` no longer print the stored passwords, `kaji host add` completes an address such as `192.168.1.20:6767` and refuses what is none, and an unreachable host says why.
+- `kaji workspace env`, `kaji secret` and `kaji plugin settings` no longer repeat a value in an error message.
 - `kaji secret` refuses an empty `--project` or `--workspace` instead of acting on the whole daemon.
 - `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read.
 - `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
