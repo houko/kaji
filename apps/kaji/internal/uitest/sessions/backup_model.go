@@ -64,6 +64,9 @@ func BackupModel(t *testing.T) {
 	if wait.TimedOut || wait.Session.Status != protocol.SessionStatusIdle || wait.Session.Model != "kaji-careful" {
 		t.Fatalf("the backup did not finish: timedOut=%v status=%s model=%s", wait.TimedOut, wait.Session.Status, wait.Session.Model)
 	}
+	app.Settle()
+	app.ScrollIntoView("id:model-handover-row")
+	app.Settle()
 	app.Screenshot("backup-model-row")
 
 	saved := func(want ...protocol.BackupModel) {
