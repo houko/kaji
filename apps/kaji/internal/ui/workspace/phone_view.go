@@ -135,7 +135,6 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 			})
 		}
 	})
-	phone.InPage(cx, t.conv.SearchOpen, t.conv.CloseSearch)
 	return t
 }
 
@@ -233,7 +232,7 @@ func (t *phoneThread) diffButton(cx *core.Scope) core.Node {
 	}}
 }
 
-// phoneFind is a bar that looks for a word in what the page shows. id starts the test ids of its parts.
+// phoneFind is a bar that looks for a word in what the page shows. While it is open, back closes it and not the page. id starts the test ids of its parts.
 type phoneFind struct {
 	ID          string
 	Value       func() string
@@ -249,6 +248,7 @@ type phoneFind struct {
 func (f phoneFind) Render(cx *core.Scope) core.Node {
 	colors, field := phone.ColorsOf(cx), &core.Ref{}
 	cx.Post(field.Focus)
+	phone.InPage(cx, func() bool { return true }, f.Close)
 	return core.View{TestID: f.ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: phone.Inset, Right: 4, Top: 6, Bottom: 6}, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		ui.Input{TestID: f.ID + "-input", Ref: field, Value: f.Value, OnChange: f.OnChange, OnSubmit: func(string) { f.Next() }, PlaceholderFunc: f.Placeholder, LabelFunc: f.Placeholder, Style: phone.Grow.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))},
 		core.Show{When: func() bool { return f.Value() != "" }, Then: func(*core.Scope) core.Node {

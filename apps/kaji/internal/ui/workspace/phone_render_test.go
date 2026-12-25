@@ -18,6 +18,7 @@ import (
 type phoneScene struct {
 	*nsgotest.App
 	state *state.AppState
+	conn  *string // the connection status the page is kept at
 }
 
 func startPhone(t *testing.T, env core.Environment, size core.Size, rows []protocol.TimelineItem, page func(*core.Scope, *state.AppState) core.Node) phoneScene {
@@ -28,15 +29,16 @@ func startPhone(t *testing.T, env core.Environment, size core.Size, rows []proto
 // startPhoneOn is startPhone on the host at url.
 func startPhoneOn(t *testing.T, url string, env core.Environment, size core.Size, rows []protocol.TimelineItem, page func(*core.Scope, *state.AppState) core.Node) phoneScene {
 	t.Helper()
-	var s phoneScene
+	conn := "connected"
+	s := phoneScene{conn: &conn}
 	env.OS, env.Idiom = core.OSIOS, core.IdiomPhone
 	s.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(theme.PhoneTheme(""))
 		app := state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
 		s.state = app
 		cx.Effect(func() {
-			if app.ConnStatus.Get() != "connected" {
-				cx.Untrack(func() { app.ConnStatus.Set("connected") })
+			if app.ConnStatus.Get() != conn {
+				cx.Untrack(func() { app.ConnStatus.Set(conn) })
 			}
 		})
 		app.CompactLayout.Set(true)
