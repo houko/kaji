@@ -121,6 +121,13 @@ func TestAttachmentsCLI(t *testing.T) {
 	attachedFile(t, r.Attachments[0], "image", "shot.png", testPNG)
 	attachedFile(t, r.Attachments[1], "uploaded_file", "notes.txt", "another file of that name")
 	attachedFile(t, first, "uploaded_file", "notes.txt", "read me")
+	// With the digest before it this name is longer than a file's may be.
+	long := strings.Repeat("画", 82) + ".txt"
+	c.run(&res, "send", id, "--file", writeTestFile(t, src, long, "a long name"))
+	if r = p.turn(t); len(r.Attachments) != 1 {
+		t.Fatalf("a message with a long file name sent %+v", r.Attachments)
+	}
+	attachedFile(t, r.Attachments[0], "uploaded_file", long, "a long name")
 
 	c.run(&res, "agent", "side-chat", id, "What is this?", "--file", notes)
 	if r = p.turn(t); len(r.Attachments) != 1 {

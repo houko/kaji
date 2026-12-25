@@ -1,9 +1,12 @@
 package protocol
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // AgentStatus represents the lifecycle state machine of a managed agent.
@@ -252,9 +255,26 @@ const MaxQuestionAttachments = 100
 // AttachmentUploadDir is the workspace-relative directory that attachments are uploaded into. The daemon keeps it out of git.
 const AttachmentUploadDir = ".kaji/uploads"
 
-// AttachmentUploadPath is where an attachment named name is uploaded, relative to the agent's working directory.
+// maxUploadName bounds the bytes of an uploaded file's name. Most file systems take 255, but one that encrypts names may take no more than 143.
+const maxUploadName = 140
+
+// AttachmentUploadPath is where an attachment named name is uploaded, relative to the agent's working directory. A name too long for a file keeps its start and its extension, with a digest between them that tells it from others that start alike.
 func AttachmentUploadPath(name string) string {
-	return path.Join(AttachmentUploadDir, path.Base(strings.ReplaceAll(name, "\\", "/")))
+	name = path.Base(strings.ReplaceAll(name, "\\", "/"))
+	if len(name) > maxUploadName {
+		ext := path.Ext(name)
+		if len(ext) > 20 {
+			ext = ""
+		}
+		sum := sha256.Sum256([]byte(name))
+		end := fmt.Sprintf("-%x%s", sum[:4], ext)
+		cut := maxUploadName - len(end)
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = name[:cut] + end
+	}
+	return path.Join(AttachmentUploadDir, name)
 }
 
 // QueuedMessage is a follow-up prompt waiting for the current turn to complete.
