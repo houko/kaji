@@ -54,6 +54,7 @@ What changed since the first release.
 - The terminal has its own font, colors and cursor under Settings > Appearance, and can take them from Ghostty, Kitty or Alacritty.
 - The workspace header runs the project and opens its page, and the workspace list marks each workspace with a running script.
 - A broken `kaji.yaml` is reported with the line or the script at fault, and its `servicePort` and `healthUrl` take effect.
+- A damaged record no longer keeps Kaji from starting, a damaged pairing key is reported instead of replaced, and an update keeps a copy of the database.
 - Kaji Studio can be run from the command line and shows which computer it is connected to.
 - Crash reports can be sent to the developers. This is off until you turn it on.
 

@@ -138,12 +138,14 @@ func (m *Manager) loadOrchestration() error {
 	}
 	groups := make(map[string]bool)
 	for _, sub := range subs {
-		if _, ok := m.Get(sub.CallerAgentID); !ok {
+		if m.Gone(sub.CallerAgentID) || m.Gone(sub.ChildAgentID) {
 			_ = m.store.DeleteFinishSubscription(sub.ID)
 			continue
 		}
+		if _, ok := m.Get(sub.CallerAgentID); !ok {
+			continue
+		}
 		if _, ok := m.Get(sub.ChildAgentID); !ok {
-			_ = m.store.DeleteFinishSubscription(sub.ID)
 			continue
 		}
 		m.orch.mu.Lock()

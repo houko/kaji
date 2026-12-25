@@ -269,7 +269,7 @@ func Start(opts Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := store.Open(cfgMgr.HomeDir())
+	st, err := store.OpenVersion(cfgMgr.HomeDir(), Version)
 	if err != nil {
 		lock.Release()
 		return nil, err

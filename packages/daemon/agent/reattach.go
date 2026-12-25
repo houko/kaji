@@ -45,10 +45,7 @@ func (m *Manager) ReattachSessions() {
 		return
 	}
 	host := reg.Sessions()
-	host.Prune(func(agentID string) bool {
-		_, ok := m.lookup(agentID)
-		return ok
-	})
+	host.Prune(func(agentID string) bool { return !m.Gone(agentID) })
 	m.mu.RLock()
 	var live []*liveAgent
 	for _, la := range m.agents {
