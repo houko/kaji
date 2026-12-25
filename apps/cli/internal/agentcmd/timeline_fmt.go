@@ -173,7 +173,8 @@ func (t *timelineWriter) writeHistory(rows []protocol.TimelineRow) {
 func (t *timelineWriter) handle(ev protocol.AgentStreamEvent) {
 	switch ev.Type {
 	case protocol.StreamTimeline:
-		if ev.Row != nil {
+		// A retired row takes back a message that did not reach its turn; it is printed again when it is sent.
+		if ev.Row != nil && !ev.Row.Retired {
 			t.handleRow(*ev.Row, ev.Delta)
 		}
 	case protocol.StreamTurnCompleted, protocol.StreamTurnCanceled:

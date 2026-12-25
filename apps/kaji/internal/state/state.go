@@ -835,6 +835,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initAgentSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initLocalVoice(cx)
+	s.watchDictation(cx)
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -1195,6 +1196,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnCheckoutStatus: func(cwd string, status protocol.CheckoutStatus) {
 			s.Scope.Post(func() {
+				s.noteCheckoutStatus(cwd, status)
 				ws := s.SelectedWorkspace()
 				if ws != nil && filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
 					s.setCheckoutStatus(status)
@@ -1774,6 +1776,37 @@ func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 	s.CheckoutStatus.Set(&st)
 }
 
+// noteCheckoutStatus gives every workspace in cwd the status the daemon read there, so that its row and the question before an archive go by what is on disk now. The daemon reads it against the default branch, so a workspace keeps the base it has.
+func (s *AppState) noteCheckoutStatus(cwd string, st protocol.CheckoutStatus) {
+	list := slices.Clone(s.Workspaces.GetUntracked())
+	changed := false
+	for i, w := range list {
+		if filepath.Clean(w.Cwd) != filepath.Clean(cwd) {
+			continue
+		}
+		next := st
+		if w.BaseBranch != "" {
+			next.BaseBranch = w.BaseBranch
+		}
+		if cur := w.CheckoutStatus; cur != nil {
+			if next.UpdatedAt.Before(cur.UpdatedAt) {
+				continue
+			}
+			same := next
+			same.UpdatedAt = cur.UpdatedAt
+			if reflect.DeepEqual(same, *cur) {
+				continue
+			}
+		}
+		s.workspaceWrites.mark(w.ID)
+		list[i].CheckoutStatus = &next
+		changed = true
+	}
+	if changed {
+		s.Workspaces.Set(list)
+	}
+}
+
 // SendPrompt sends the current composer draft (or creates a new agent if none is selected). A send that fails puts the message and its attachments back into the composer.
 func (s *AppState) SendPrompt(text string) { s.sendComposerPrompt(text, sendForeground) }
 
@@ -1783,6 +1816,7 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	if text == "" {
 		return
 	}
+	s.EndDictation()
 
 	// Built-in client slash commands
 	if strings.HasPrefix(text, "/") {
@@ -2371,11 +2405,11 @@ func (s *AppState) StartDemoWorkspace(done func(error)) {
 
 // CreateWorkspace creates a new workspace (optionally worktree) and selects it. The request is keyed, so it is resent safely if the connection drops, and its milestones drive WorkspaceCreation.
 func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
-	s.CreateWorkspaceInPane(req, "")
+	s.CreateWorkspaceInPane(req, "", nil)
 }
 
-// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies.
-func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind) {
+// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed.
+func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func()) {
 	s.applyCreationRules(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
@@ -2386,14 +2420,9 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 		s.WorkspaceCreation.Set(&protocol.CreationSnapshot{Kind: protocol.CreationKindWorkspace, IdempotencyKey: key, Phase: protocol.CreationAccepted})
 	})
 	go func() {
-		var resp protocol.CreateWorkspaceResponse
-		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
-			var err error
-			resp, err = cl.CreateWorkspace(ctx, req)
-			return err
-		})
+		resp, err := s.requestWorkspace(req)
 		if err != nil {
-			s.dropPendingTerminalLaunch()
+			s.dropPendingTerminalLaunch(key)
 			s.Scope.Post(func() {
 				s.finishWorkspaceCreation(key)
 				s.NotifyError(err.Error())
@@ -2407,11 +2436,15 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 				s.upsertAgent(*resp.Agent)
 			}
 			s.NewWorkspaceOpen.Set(false)
+			if onCreated != nil {
+				onCreated()
+			}
+			terminal := s.readyTerminalLaunch(key)
 			s.SelectWorkspace(resp.Workspace.ID)
 			if resp.Agent != nil {
 				s.SelectAgent(resp.Agent.ID)
 			}
-			if s.hasPendingTerminalLaunch() {
+			if terminal {
 				s.ActivePane.Set(PaneTerminal)
 			} else if pane != "" {
 				s.ActivePane.Set(pane)
@@ -2429,12 +2462,7 @@ func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceReque
 	}
 	req.Subscribe = true
 	go func() {
-		var resp protocol.CreateWorkspaceResponse
-		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
-			var err error
-			resp, err = cl.CreateWorkspace(ctx, req)
-			return err
-		})
+		resp, err := s.requestWorkspace(req)
 		s.Scope.Post(func() {
 			if err != nil {
 				t := ui.ToastContent{Type: ui.ToastError, Title: err.Error()}
@@ -3129,7 +3157,10 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 				break
 			}
 		}
-		if !replaced {
+		switch {
+		case ev.Row.Retired:
+			rows = slices.DeleteFunc(rows, func(r protocol.TimelineRow) bool { return r.Sequence == ev.Row.Sequence })
+		case !replaced:
 			rows = s.placeLiveTimelineRow(rows, *ev.Row)
 			s.restoreCanceledPrompt(ev.AgentID, *ev.Row)
 		}

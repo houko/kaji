@@ -19,6 +19,9 @@ type SteeringProvider interface {
 // SupportsSteering reports that Codex app-server turns accept turn/steer.
 func (c *CodexProvider) SupportsSteering() bool { return true }
 
+// SupportsSteering reports that a running Muse turn takes further messages.
+func (p *MuseProvider) SupportsSteering() bool { return true }
+
 // applyTurnEnv adds the per-agent environment to a provider process, keeping whatever environment the command already carries.
 func applyTurnEnv(cmd *exec.Cmd, env map[string]string) {
 	if len(env) == 0 {

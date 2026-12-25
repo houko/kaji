@@ -250,7 +250,7 @@ func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
 		if ws.Archived || ws.Kind != protocol.WorkspaceKindWorktree || absRoot(ws.Cwd) != root {
 			continue
 		}
-		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) {
+		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) || d.agents.HasUnreadable(ws.ID) {
 			continue
 		}
 		ws.AutoArchivedPRURL = pr.URL

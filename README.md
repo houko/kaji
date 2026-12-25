@@ -24,6 +24,15 @@ To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version
 
 Kaji has no desktop app for Linux. A Linux computer runs the daemon and your agents, and you work with it from Kaji on a Mac or Windows PC. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
 
+Run the daemon as a normal user. Claude Code refuses `full-access` mode as root unless `IS_SANDBOX=1` is set. Set it only in a VM or container you can throw away, since the agent then runs any command as root without asking: `kaji-cli run --provider claude --mode full-access --env IS_SANDBOX=1 "<task>"` sets it for one agent until the daemon restarts. For all Claude agents, permanently, add it to `config.yaml` in the Kaji home (`~/.kaji` by default) and run `kaji-cli daemon reload`:
+
+```yaml
+providers:
+  claude:
+    env:
+      IS_SANDBOX: "1"
+```
+
 ### Another computer over SSH
 
 `kaji-cli host install user@server` installs Kaji on a macOS or Linux computer you can reach with SSH and starts its daemon. In the app, add an SSH host and choose **Install / start Kaji**. When you connect to a computer set up this way and its Kaji is older than yours, the app updates it. Agents and terminals keep running meanwhile, and other work, such as a running script, finishes first. When that computer has a different system or processor, Kaji downloads the official release of the same version, checks its signature and copies it over, so the other computer needs no internet access. A version you built yourself has no official release, so it installs only on computers of the same system and processor. If the other computer already has a newer Kaji, update yours first; `kaji-cli host install --downgrade user@server` replaces it with your older version instead.
@@ -32,7 +41,25 @@ Kaji has no desktop app for Linux. A Linux computer runs the daemon and your age
 
 Open Kaji and choose **Try interactive demo workspace** to explore chat, files and diffs with the built-in Demo agent. In Skyport, choose **Use the festival demo** to rehearse a team project.
 
-For a real project, open a repository and choose an agent configured on the host that will run it. Kaji supports Claude Code, Codex, OpenCode (version 2 or later), Cursor, Kimi, Pi, OMP, Gemini CLI, official provider plugins and custom ACP providers.
+For a real project, open a repository and choose an agent configured on the host that will run it. Kaji supports Claude Code, Codex, OpenCode (version 2 or later), Cursor, Kimi, Pi, OMP, Gemini CLI, official provider plugins and custom ACP providers. Claude Code, Codex and Antigravity can also run [through EveryAPI](#agents-through-everyapi).
+
+### Agents through EveryAPI
+
+If the [EveryAPI](https://docs.everyapi.ai/) CLI is installed on the host and signed in (`everyapi auth login`), pick **Claude Code (EveryAPI)**, **Codex (EveryAPI)** or **Antigravity (EveryAPI)** like any other agent, or use `everyapi-claude`, `everyapi-codex` and `everyapi-antigravity` on the command line:
+
+```sh
+kaji-cli run --provider everyapi-claude --model opus "<task>"
+```
+
+EveryAPI starts the agent program installed on the host, so `claude`, `codex` or `agy` has to be there too; a provider is unavailable while either is missing, and `kaji-cli provider diagnostic everyapi-codex` says which. Codex lists the models your EveryAPI key can use, and Antigravity those of `agy`. The permission mode chosen in Kaji applies even when EveryAPI's own dangerous mode is on.
+
+To pass options to EveryAPI, such as a routing group, set the whole command in `config.yaml`. A command set there always wins, for these providers and for `claude` or `codex` themselves:
+
+```yaml
+providers:
+  everyapi-claude:
+    command: [everyapi, use, claude, --group, work, --]
+```
 
 ### Try it with sample work
 

@@ -4,6 +4,8 @@ package agentworker_test
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -53,5 +55,41 @@ func TestEndOfTheReplayWaitsForTheSession(t *testing.T) {
 	case <-drained:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the end of the replay must be reported, or the agent holds its prompts for good")
+	}
+}
+
+func TestMessagesTheWorkerDidNotTakeComeBackWithTheTurn(t *testing.T) {
+	for name, result := range map[string]obj{
+		"current worker": {"LastText": "ok", "Undelivered": []string{"held back"}},
+		"older worker":   {"LastText": "ok"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
+				switch r.Method {
+				case "attach":
+					_ = r.Reply(obj{"wire": 2, "build": "b", "turns": []obj{{"id": "turn-1"}}}, nil)
+				case "turn.steer":
+					_ = r.Reply(nil, errors.New("the turn takes no messages"))
+					_ = conn.Notify("events", []obj{{"seq": 1, "kind": "done", "turnId": "turn-1", "result": result}})
+				default:
+					_ = r.Reply(obj{}, nil)
+				}
+			})
+			steer := make(chan string, 1)
+			steer <- "refused"
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			res, err := host.ResumeTurn(ctx, providers.TurnRequest{AgentID: "a", TurnID: "turn-1", SteerCh: steer}, textSink{})
+			if err != nil || res.LastText != "ok" {
+				t.Fatalf("result %+v, %v", res, err)
+			}
+			var want []string
+			if held, ok := result["Undelivered"].([]string); ok {
+				want = held
+			}
+			if want = append(want, "refused"); !slices.Equal(res.Undelivered, want) {
+				t.Fatalf("undelivered = %q, want %q", res.Undelivered, want)
+			}
+		})
 	}
 }

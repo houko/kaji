@@ -145,10 +145,10 @@ func (h *HomeState) OpenProjectPane(pane PaneKind) {
 	}
 	req := protocol.CreateWorkspaceRequest{ProjectID: p.ID, Cwd: p.Path}
 	if pane == PaneTerminal {
-		s.CreateWorkspaceWithTerminal(req, "")
+		s.CreateWorkspaceWithTerminal(req, "", nil)
 		return
 	}
-	s.CreateWorkspaceInPane(req, pane)
+	s.CreateWorkspaceInPane(req, pane, nil)
 }
 
 type projectLayout struct {
