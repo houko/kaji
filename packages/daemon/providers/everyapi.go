@@ -80,7 +80,7 @@ func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderU
 }
 
 // describeEveryAPI presents the adapter's snapshot as the routed profile. The adapter describes a program Kaji does not start here.
-func (p *profileProvider) describeEveryAPI(snap *protocol.ProviderSnapshotEntry) {
+func (p *profileProvider) describeEveryAPI(snap *protocol.ProviderSnapshotEntry, resolved, found bool) {
 	for _, e := range everyAPIProfiles {
 		if e.id == p.id {
 			snap.Extends = e.extends
@@ -90,7 +90,10 @@ func (p *profileProvider) describeEveryAPI(snap *protocol.ProviderSnapshotEntry)
 		snap.Description = "Runs through EveryAPI, with the account of the everyapi CLI"
 	}
 	snap.DocsURL = "https://docs.everyapi.ai/"
-	if _, _, ok := p.launch.resolve("", ""); !ok {
+	if !resolved {
+		_, _, found = p.launch.resolve("", "")
+	}
+	if !found {
 		snap.InstallCommand = everyAPIInstallCommand
 	}
 }

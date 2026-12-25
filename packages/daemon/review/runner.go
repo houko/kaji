@@ -164,7 +164,9 @@ func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest, opt
 	if err != nil {
 		return protocol.ReviewRunResponse{}, err
 	}
-	diff, err := r.git.DiffWithOptions(ctx, cwd, diffOpts)
+	statOpts := diffOpts
+	statOpts.StatOnly = true
+	diff, err := r.git.DiffWithOptions(ctx, cwd, statOpts)
 	if err != nil {
 		return protocol.ReviewRunResponse{}, err
 	}

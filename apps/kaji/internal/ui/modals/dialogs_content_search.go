@@ -266,7 +266,7 @@ func highlightedLine(cx *core.Scope, m protocol.FileContentMatch) []core.Span {
 	mark := func() core.Style {
 		return core.Style{Background: ui.Alpha(colors.Accent(), 0.28), CornerRadius: 3, Color: colors.Text()}
 	}
-	var spans []core.Span
+	spans := make([]core.Span, 0, len(m.Ranges)*2+1)
 	at := len(m.Text) - len(strings.TrimLeft(m.Text, " \t"))
 	if len(m.Ranges) > 0 {
 		at = min(at, m.Ranges[0][0])

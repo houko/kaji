@@ -109,6 +109,13 @@ func (l *LogFile) Close() error {
 	return err
 }
 
+var tailBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 32*1024)
+		return &b
+	},
+}
+
 // TailFile returns up to lines trailing non-empty lines of path, reading at most maxBytes from its end. A missing file yields no lines.
 func TailFile(path string, lines int, maxBytes int64) ([]string, error) {
 	f, err := os.Open(path)
@@ -123,32 +130,127 @@ func TailFile(path string, lines int, maxBytes int64) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	start := info.Size() - maxBytes
+	size := info.Size()
+	if size == 0 {
+		return nil, nil
+	}
+	start := size - maxBytes
 	if start < 0 {
 		start = 0
 	}
-	if _, err := f.Seek(start, io.SeekStart); err != nil {
+	if lines > 0 {
+		// Read from the end in progressively larger chunks up to maxBytes so tailing
+		// a large log file only reads the trailing kilobytes needed.
+		const initialChunk int64 = 32 * 1024
+		window := min(size-start, max(initialChunk, int64(lines)*256))
+		bp := tailBufPool.Get().(*[]byte)
+		defer func() {
+			if cap(*bp) <= 256*1024 {
+				tailBufPool.Put(bp)
+			}
+		}()
+		for {
+			readStart := size - window
+			if readStart < start {
+				readStart = start
+			}
+			need := int(size - readStart)
+			if cap(*bp) < need {
+				*bp = make([]byte, need)
+			}
+			buf := (*bp)[:need]
+			n, rerr := f.ReadAt(buf, readStart)
+			if rerr != nil && !errors.Is(rerr, io.EOF) {
+				return nil, rerr
+			}
+			buf = buf[:n]
+			data := buf
+			if readStart > 0 {
+				// Drop the partial first line cut by the byte window.
+				if i := bytes.IndexByte(data, '\n'); i >= 0 {
+					data = data[i+1:]
+				} else if readStart > start {
+					window *= 4
+					continue
+				} else {
+					data = nil
+				}
+			}
+			out := tailLinesFromBuf(data, lines)
+			if len(out) >= lines || readStart == start {
+				return out, nil
+			}
+			window *= 4
+		}
+	}
+	buf := make([]byte, size-start)
+	n, err := f.ReadAt(buf, start)
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
-	buf, err := io.ReadAll(f)
-	if err != nil {
-		return nil, err
-	}
+	buf = buf[:n]
 	if start > 0 {
-		// Drop the partial first line cut by the byte window.
 		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
 			buf = buf[i+1:]
 		}
 	}
 	var out []string
-	for _, line := range bytes.Split(buf, []byte{'\n'}) {
+	rest := buf
+	for len(rest) > 0 {
+		var line []byte
+		if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
+			line = rest[:nl]
+			rest = rest[nl+1:]
+		} else {
+			line = rest
+			rest = nil
+		}
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
 		out = append(out, string(line))
 	}
-	if lines > 0 && len(out) > lines {
-		out = out[len(out)-lines:]
-	}
 	return out, nil
+}
+
+func tailLinesFromBuf(buf []byte, lines int) []string {
+	type span struct{ start, end int }
+	var spansBuf [128]span
+	var spans []span
+	if lines <= len(spansBuf) {
+		spans = spansBuf[:0]
+	} else {
+		spans = make([]span, 0, lines)
+	}
+	end := len(buf)
+	for end > 0 && len(spans) < lines {
+		nl := bytes.LastIndexByte(buf[:end], '\n')
+		lStart := 0
+		if nl >= 0 {
+			lStart = nl + 1
+		}
+		lEnd := end
+		if nl >= 0 {
+			end = nl
+		} else {
+			end = 0
+		}
+		if len(bytes.TrimSpace(buf[lStart:lEnd])) == 0 {
+			continue
+		}
+		spans = append(spans, span{start: lStart, end: lEnd})
+	}
+	if len(spans) == 0 {
+		return nil
+	}
+	// Copy the contiguous tail slice into one backing string so all returned line strings share 1 allocation.
+	lo := spans[len(spans)-1].start
+	hi := spans[0].end
+	packed := string(buf[lo:hi])
+	out := make([]string, len(spans))
+	for i := range spans {
+		sp := spans[len(spans)-1-i]
+		out[i] = packed[sp.start-lo : sp.end-lo]
+	}
+	return out
 }

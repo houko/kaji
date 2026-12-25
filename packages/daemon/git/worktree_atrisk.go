@@ -29,11 +29,22 @@ var RegenerableDirNames = []string{
 	".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", "coverage", ".nyc_output",
 }
 
+var regenerableDirSet = func() map[string]struct{} {
+	m := make(map[string]struct{}, len(RegenerableDirNames))
+	for _, n := range RegenerableDirNames {
+		m[n] = struct{}{}
+	}
+	return m
+}()
+
 // IsRegenerableDirName reports whether a directory name is in RegenerableDirNames.
-func IsRegenerableDirName(name string) bool { return slices.Contains(RegenerableDirNames, name) }
+func IsRegenerableDirName(name string) bool {
+	_, ok := regenerableDirSet[name]
+	return ok
+}
 
 var (
-	disposableFileNames    = []string{".DS_Store", "Thumbs.db", "desktop.ini", ".eslintcache"}
+	disposableFileNameSet  = map[string]struct{}{".DS_Store": {}, "Thumbs.db": {}, "desktop.ini": {}, ".eslintcache": {}}
 	disposableFileSuffixes = []string{".pyc", ".pyo", ".tsbuildinfo", ".log"}
 	envFileRe              = regexp.MustCompile(`(^|/)\.env[^/]*/?$`)
 )
@@ -179,7 +190,7 @@ func isRegenerableEntry(name string, isDir bool) bool {
 	if isDir {
 		return IsRegenerableDirName(name)
 	}
-	if slices.Contains(disposableFileNames, name) {
+	if _, ok := disposableFileNameSet[name]; ok {
 		return true
 	}
 	for _, suffix := range disposableFileSuffixes {

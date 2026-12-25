@@ -289,9 +289,17 @@ func newStudioOperationsCmd() *cobra.Command {
 					printStudioDepartments(op)
 					printStudioFindings("", op.Attention)
 					// Minutes lists all open work; what needs the owner is already above.
-					printStudioFindings("Under way", slices.DeleteFunc(slices.Clone(op.Minutes), func(f protocol.StudioFinding) bool {
-						return slices.ContainsFunc(op.Attention, func(a protocol.StudioFinding) bool { return a.ItemID == f.ItemID })
-					}))
+					attentionIDs := make(map[string]struct{}, len(op.Attention))
+					for _, a := range op.Attention {
+						attentionIDs[a.ItemID] = struct{}{}
+					}
+					underWay := make([]protocol.StudioFinding, 0, len(op.Minutes))
+					for _, f := range op.Minutes {
+						if _, shown := attentionIDs[f.ItemID]; !shown {
+							underWay = append(underWay, f)
+						}
+					}
+					printStudioFindings("Under way", underWay)
 					printStudioFindings("Knowledge", op.Knowledge)
 				})
 				return nil

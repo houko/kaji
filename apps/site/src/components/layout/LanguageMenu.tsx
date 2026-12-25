@@ -1,5 +1,5 @@
 import { Link, useMatches } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LOCALES, localizedPath, PAGES, type PagePath } from "../../i18n";
 import { CheckIcon, GlobeIcon } from "../ui/icons";
 import { saveLocale, useSite } from "./SiteContext";
@@ -15,8 +15,10 @@ export function LanguageMenu() {
   const { locale, t } = useSite();
   const page = useCurrentPage();
   const menu = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
+    if (!open) return;
     function close(event: MouseEvent | KeyboardEvent) {
       const el = menu.current;
       if (!el?.open) return;
@@ -34,12 +36,13 @@ export function LanguageMenu() {
       document.removeEventListener("click", close);
       document.removeEventListener("keydown", close);
     };
-  }, []);
+  }, [open]);
 
   return (
     <details
       ref={menu}
       className="relative"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }}

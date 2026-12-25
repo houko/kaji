@@ -3,6 +3,7 @@ package shortcuts
 
 import (
 	"strings"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -132,6 +133,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.PaneBrowser(cx)
 	case "pane.design":
 		return locales.PaneDesign(cx)
+	case "pane.repository":
+		return locales.PaneRepository(cx)
 	case "pane.canvas":
 		return locales.PaneCanvas(cx)
 	case "pane.scripts":
@@ -248,10 +251,14 @@ func Display(cx *core.Scope, combo string) string {
 // Bindings registers the current key of every global action, and of every action that works outside text inputs, while it is live (ShortcutAction.Live), and binds them again whenever an override or a liveness changes, so a rebind takes effect at once. While a terminal has the keyboard focus it leaves it the keys the terminal takes, so Control+D, Control+J or Control+W reach the shell where mod is Control. run performs an action by id and reports whether it applied. The other scopes are bound by the views they belong to (ComposerBindings, ScopedBindings).
 func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		app.Shell.ShortcutsRebind.Get()
 		var terminal map[string]bool
+		var envOS core.OS
+		var apple bool
 		if app.FocusedTerminalID != nil && app.FocusedTerminalID.Get() != "" {
 			env := cx.Env()
-			terminal = terminalKeys(env.OS(), env.AppleKeys())
+			envOS, apple = env.OS(), env.AppleKeys()
+			terminal = terminalKeys(envOS, apple)
 		}
 		for _, a := range state.ShortcutActions {
 			var opts core.KeyOptions
@@ -272,7 +279,7 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			}
 			// The dock owns its default toggle even when its PTY has focus. Custom bindings still yield to terminal input.
 			dockToggle := id == "terminal.dock" && combo == a.Default && app.DockVisible()
-			if !dockToggle && terminal != nil && terminal[core.KeyLabel(combo, cx.Env().OS(), cx.Env().AppleKeys(), "")] {
+			if !dockToggle && terminal != nil && terminal[core.KeyLabel(combo, envOS, apple, "")] {
 				continue
 			}
 			if combo == "escape" {
@@ -290,9 +297,21 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 	})
 }
 
+type terminalKeysCacheKey struct {
+	os    core.OS
+	apple bool
+}
+
+var terminalKeysCache sync.Map // map[terminalKeysCacheKey]map[string]bool
+
 // terminalKeys is the set of keys, as core.KeyLabel names them for os, that a focused terminal view binds itself, as base/terminal's view does while it has the focus: the named keys with any of Control, Alt and Shift, Control's chords of the text keys and, but where Option types characters (apple), Alt's, and its font size keys. NSGo neither exports them nor lets a focused view's own keys win over app-wide keys bound after them, so Kaji copies the list: https://github.com/nsgo-dev/nsgo/issues/3230
+// The returned map is cached and shared; callers must treat it as read-only.
 func terminalKeys(os core.OS, apple bool) map[string]bool {
-	keys := map[string]bool{}
+	cacheKey := terminalKeysCacheKey{os: os, apple: apple}
+	if cached, ok := terminalKeysCache.Load(cacheKey); ok {
+		return cached.(map[string]bool)
+	}
+	keys := make(map[string]bool, 420)
 	add := func(key string) { keys[core.KeyLabel(key, os, apple, "")] = true }
 	for _, k := range []string{"enter", "escape", "backspace", "tab", "delete", "home", "end", "pageup", "pagedown", "left", "right", "up", "down", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"} {
 		for m := range 8 {
@@ -332,7 +351,8 @@ func terminalKeys(os core.OS, apple bool) map[string]bool {
 			add(k)
 		}
 	}
-	return keys
+	actual, _ := terminalKeysCache.LoadOrStore(cacheKey, keys)
+	return actual.(map[string]bool)
 }
 
 // backOnlyNavigates reports whether back only navigates where cx shows: on a phone or tablet, or in a compact window (tracked).

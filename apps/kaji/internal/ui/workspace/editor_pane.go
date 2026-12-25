@@ -163,6 +163,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										Icon:      lucide.Search,
 										Size:      26,
 										Selected:  app.PaneFindOpen.Get,
+										Disabled:  func() bool { return officeOpen(app) },
 										LabelFunc: func() string { return shortcuts.Label(cx, "pane.find") },
 										Tooltip:   shortcuts.Tooltip(cx, app, "pane.find"),
 										OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
@@ -201,7 +202,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 
 			// In-pane Find & Replace bar (Cmd+F)
 			core.Show{
-				When: func() bool { return app.PaneFindOpen.Get() && app.OpenFilePath.Get() != "" },
+				When: func() bool { return app.PaneFindOpen.Get() && app.OpenFilePath.Get() != "" && !officeOpen(app) },
 				Then: func(cx *core.Scope) core.Node {
 					replaceQuery := core.NewSignal(cx, "")
 					matchSummary := func() string {

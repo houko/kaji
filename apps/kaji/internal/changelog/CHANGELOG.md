@@ -55,6 +55,7 @@ What changed since the first release.
 - A worktree of a large repository has the time it needs, and one that cannot be created says why.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
+- The desktop has a Repository view with staging by line, blame, conflicts, interactive rebase and bisect.
 - Merging into the base branch refuses while that branch's folder has uncommitted changes or an unfinished operation, and a merge that fails is undone in full.
 - Creating a branch or stashing during an unfinished merge is refused instead of dropping the merge.
 - Discarding a file whose name has brackets, such as `[id].tsx`, no longer touches other files.
@@ -64,6 +65,7 @@ What changed since the first release.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
 - A file on another computer can be saved to this one.
+- Excel, Word and PowerPoint files (.xlsx, .docx and .pptx) open in the editor, where you can change their cells and text and save them.
 - A workspace whose worktree could not be removed says why and tries again when you ask, and the worktree's uncommitted changes are never deleted unasked.
 - A force push is refused when it would remove commits you never took in, and removing a worktree asks first when its commits are on no branch.
 - Variables written to `.env` live there alone, so later edits of the file count. Changing one leaves the other lines as they are, and a `.env` that cannot be read is not touched.

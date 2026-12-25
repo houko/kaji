@@ -239,16 +239,16 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 	if err != nil {
 		return protocol.AgentSnapshot{}, err
 	}
-	var copied []protocol.TimelineRow
+	toCopy := make([]protocol.TimelineItem, 0, len(rows))
 	for _, r := range rows {
 		if req.AtSequence > 0 && r.Sequence > req.AtSequence {
 			break
 		}
-		row, err := m.store.AppendTimelineRow(forked.ID, forked.Epoch, r.Item)
-		if err != nil {
-			return forked, err
-		}
-		copied = append(copied, row)
+		toCopy = append(toCopy, r.Item)
+	}
+	copied, err := m.store.AppendTimelineRows(forked.ID, forked.Epoch, toCopy)
+	if err != nil {
+		return forked, err
 	}
 	pinForkedCheckpoints(forked.Cwd, forked.ID, copied)
 
@@ -559,7 +559,7 @@ func formatToolEntry(item protocol.TimelineItem) string {
 			summary = item.Detail.FilePath
 		}
 	}
-	summary = strings.Join(strings.Fields(summary), " ")
+	summary = collapseSpaces(summary)
 	if len(summary) > maxToolSummaryChars {
 		summary = truncateRunes(summary, maxToolSummaryChars-3) + "..."
 	}

@@ -56,8 +56,8 @@ func (s *Store) SaveBoard(b protocol.Board) (protocol.Board, error) {
 
 // GetBoard returns one board by ID.
 func (s *Store) GetBoard(id string) (protocol.Board, bool, error) {
-	var raw string
-	err := s.db.QueryRow(`SELECT data FROM boards WHERE id = ?`, id).Scan(&raw)
+	var raw []byte
+	err := s.roDB().QueryRow(`SELECT data FROM boards WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.Board{}, false, nil
 	}
@@ -65,7 +65,7 @@ func (s *Store) GetBoard(id string) (protocol.Board, bool, error) {
 		return protocol.Board{}, false, err
 	}
 	var b protocol.Board
-	return b, true, json.Unmarshal([]byte(raw), &b)
+	return b, true, json.Unmarshal(raw, &b)
 }
 
 // ListBoards returns a project's boards, or every board when projectID is empty, oldest first.
@@ -81,11 +81,18 @@ func (s *Store) ListBoards(projectID string) ([]protocol.Board, error) {
 func (s *Store) DeleteBoard(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.Exec(`DELETE FROM board_cards WHERE board_id = ?`, id); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`DELETE FROM boards WHERE id = ?`, id)
-	return err
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM board_cards WHERE board_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM boards WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SaveBoardCard inserts or replaces a card; a new card gets CreatedAt, and every save sets UpdatedAt.
@@ -112,8 +119,8 @@ func (s *Store) SaveBoardCard(c protocol.BoardCard) (protocol.BoardCard, error) 
 
 // GetBoardCard returns one card by ID.
 func (s *Store) GetBoardCard(id string) (protocol.BoardCard, bool, error) {
-	var raw string
-	err := s.db.QueryRow(`SELECT data FROM board_cards WHERE id = ?`, id).Scan(&raw)
+	var raw []byte
+	err := s.roDB().QueryRow(`SELECT data FROM board_cards WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.BoardCard{}, false, nil
 	}
@@ -121,7 +128,7 @@ func (s *Store) GetBoardCard(id string) (protocol.BoardCard, bool, error) {
 		return protocol.BoardCard{}, false, err
 	}
 	var c protocol.BoardCard
-	return c, true, json.Unmarshal([]byte(raw), &c)
+	return c, true, json.Unmarshal(raw, &c)
 }
 
 // ListBoardCards returns a board's cards in the order they were added.
@@ -147,19 +154,19 @@ func (s *Store) DeleteBoardCard(id string) error {
 
 // queryJSON decodes the JSON data column of every row q returns.
 func queryJSON[T any](s *Store, q string, args ...any) ([]T, error) {
-	rows, err := s.db.Query(q, args...)
+	rows, err := s.roDB().Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []T
+	var raw sql.RawBytes
 	for rows.Next() {
-		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var v T
-		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		if err := json.Unmarshal(raw, &v); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

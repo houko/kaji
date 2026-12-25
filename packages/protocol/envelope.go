@@ -97,8 +97,12 @@ type ServerFeatures struct {
 	GoogleWork bool `json:"googleWork,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
+	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.
+	GitHost bool `json:"gitHost,omitempty"`
 	// AgentBrief advertises agent.brief.request.
 	AgentBrief bool `json:"agentBrief,omitempty"`
+	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
+	SaveFileData bool `json:"saveFileData,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

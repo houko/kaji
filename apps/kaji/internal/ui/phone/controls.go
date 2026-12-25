@@ -62,7 +62,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 	return base.Button{TestID: b.TestID, LabelFunc: label, Busy: b.Busy, Disabled: func() bool { return off() || busy() }, OnPress: func(core.PressEvent) { b.OnPress() },
 		Style: style,
 		StyleFunc: func() core.Style {
-			s := core.Style{FocusVisible: ui.FocusRing(2), Active: &core.Style{Opacity: core.Alpha(.7)}}
+			s := core.Style{FocusVisible: focusRing2, Active: activeOpacity70}
 			switch b.Kind {
 			case Plain:
 			case Primary:
@@ -176,7 +176,7 @@ func segment(cx *core.Scope, id string, label func() string, on func() bool, wid
 	return base.Button{Role: core.RoleTab, TestID: id, LabelFunc: label, Selected: on, OnPress: func(core.PressEvent) { press() },
 		Style: width.Merge(core.Style{Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}).Merge(Rounded(9)),
 		StyleFunc: func() core.Style {
-			s := core.Style{FocusVisible: ui.FocusRing(-2)}
+			s := core.Style{FocusVisible: focusRingNeg2}
 			if on() {
 				s.Background = colors.TabFill()
 			}
@@ -228,7 +228,7 @@ func SendButton(cx *core.Scope, id string, label func() string, disabled func() 
 			if disabled() {
 				return core.Style{Opacity: core.Alpha(.4)}
 			}
-			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}}
+			return core.Style{Active: activeOpacity70}
 		},
 		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.AccentFill), Children: []core.Node{theme.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
 }

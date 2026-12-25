@@ -67,6 +67,11 @@ func withMutationTimeout(ctx context.Context) (context.Context, context.CancelFu
 
 // CurrentBranch returns the checked-out branch, or "" when HEAD is detached.
 func (s *Service) CurrentBranch(ctx context.Context, cwd string) string {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		if branch, ok := readDirectCurrentBranch(layout); ok {
+			return branch
+		}
+	}
 	return currentBranch(ctx, cwd)
 }
 
@@ -143,6 +148,11 @@ func (s *Service) readyToMerge(ctx context.Context, cwd string) error {
 }
 
 func (s *Service) refExists(ctx context.Context, cwd, ref string) bool {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		if exists, ok := readDirectRefExists(layout, ref); ok {
+			return exists
+		}
+	}
 	_, err := runGit(ctx, cwd, "show-ref", "--verify", "--quiet", ref)
 	return err == nil
 }
@@ -628,28 +638,81 @@ func (s *Service) ValidateBranch(ctx context.Context, cwd, name string) protocol
 // CommitDiff returns the changes one commit introduced relative to its first parent (the root commit against the empty tree), optionally narrowed to one path, with a combined patch for rendering.
 func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path, oldPath string) (protocol.CommitDiffResponse, error) {
 	resp := protocol.CommitDiffResponse{Cwd: cwd, Sha: sha}
-	if err := s.requireRepo(ctx, cwd); err != nil {
-		return resp, err
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
+		return resp, NewCheckoutError(protocol.CheckoutErrNotGitRepo, "Not a git repository: "+cwd)
 	}
 	sha = strings.TrimSpace(sha)
 	if sha == "" || strings.HasPrefix(sha, "-") {
 		return resp, NewCheckoutError(protocol.CheckoutErrUnknown, "Commit sha is required")
 	}
-	out, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	normPath, normOldPath := rootName(path), rootName(oldPath)
+
+	// Fast path: resolve full hex OID, HEAD, or local branch directly without spawning git
+	// and return the cached immutable commit diff when .gitattributes are unchanged.
+	if directOID, ok := readDirectCommitOID(layout, sha); ok {
+		key := commitDiffKey{
+			commonDir: layout.commonDir,
+			sha:       directOID,
+			path:      normPath,
+			oldPath:   normOldPath,
+		}
+		if cached, hit := s.commitDiffs.get(key, layout.topLevel, cwd); hit {
+			return cached, nil
+		}
+	}
+
+	if ctx.Err() != nil {
+		return s.commitDiffUncached(ctx, cwd, layout, sha, normPath, normOldPath)
+	}
+	flightKey := layout.commonDir + "\x00" + layout.topLevel + "\x00" + sha + "\x00" + normPath + "\x00" + normOldPath
+	runCtx := context.WithoutCancel(ctx)
+	ch := s.commitDiffFlight.DoChan(flightKey, func() (any, error) {
+		return s.commitDiffUncached(runCtx, layout.topLevel, layout, sha, normPath, normOldPath)
+	})
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			out := res.Val.(protocol.CommitDiffResponse)
+			out.Cwd = cwd
+			return out, res.Err
+		}
+		return cloneCommitDiffResponse(res.Val.(protocol.CommitDiffResponse), cwd), nil
+	case <-ctx.Done():
+		return resp, ctx.Err()
+	}
+}
+
+func (s *Service) commitDiffUncached(ctx context.Context, cwd string, layout repoLayout, sha, path, oldPath string) (protocol.CommitDiffResponse, error) {
+	resp := protocol.CommitDiffResponse{Cwd: cwd, Sha: sha}
+	attrStamp := readGitAttrStamp(layout.topLevel, layout.commonDir)
+	out, err := runGit(ctx, cwd, "--no-optional-locks", "log", "-1", "--format=%H%x00%P%x00%s", sha+"^{commit}")
 	if err != nil {
 		return resp, NewCheckoutError(protocol.CheckoutErrUnknown, "Unknown commit: "+sha)
 	}
-	full := strings.TrimSpace(out)
-	resp.Sha = full
-	if subj, err := runGit(ctx, cwd, "log", "-1", "--format=%s", full); err == nil {
-		resp.Subject = strings.TrimSpace(subj)
+	parts := strings.SplitN(strings.TrimSuffix(out, "\n"), "\x00", 3)
+	if len(parts) < 3 {
+		return resp, NewCheckoutError(protocol.CheckoutErrUnknown, "Unknown commit: "+sha)
 	}
+	full := strings.ToLower(strings.TrimSpace(parts[0]))
+	cacheKey := commitDiffKey{
+		commonDir: layout.commonDir,
+		sha:       full,
+		path:      path,
+		oldPath:   oldPath,
+	}
+	// Short SHAs, HEAD~N, or tags may resolve to a commit OID already in the cache.
+	if cached, hit := s.commitDiffs.get(cacheKey, layout.topLevel, cwd); hit {
+		return cached, nil
+	}
+
+	resp.Sha = full
+	resp.Subject = strings.TrimSpace(parts[2])
 	parent := emptyTreeObjectID
-	if p, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", full+"^1"); err == nil {
-		parent = strings.TrimSpace(p)
+	if pFields := strings.Fields(parts[1]); len(pFields) > 0 {
+		parent = pFields[0]
 	}
 	spec := diffSpec{args: []string{"diff", parent, full}, oldRef: parent, newRef: full}
-	path, oldPath = rootName(path), rootName(oldPath)
 	// A single file asked for by path loads in full, even a large generated one.
 	if path != "" {
 		spec.paths = []string{path}
@@ -694,6 +757,9 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path, oldPath string
 	resp.Files = files
 	resp.Patch = patch.String()
 	resp.Truncated = budget.exhausted
+	if ctx.Err() == nil {
+		s.commitDiffs.set(cacheKey, attrStamp, resp)
+	}
 	return resp, nil
 }
 
