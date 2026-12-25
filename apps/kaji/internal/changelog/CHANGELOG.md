@@ -10,6 +10,7 @@ Agents you manage are now called sessions.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
 
 ## 0.1.1 - 2026-12-25
 
@@ -65,7 +66,6 @@ What changed since the first release.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
 - A worktree of a large repository has the time it needs, and one that cannot be created says why.
-- When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
 - The desktop has a Repository view with staging by line, blame, conflicts, interactive rebase and bisect.
