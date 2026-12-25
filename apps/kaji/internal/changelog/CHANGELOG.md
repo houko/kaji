@@ -10,6 +10,7 @@ Agents you manage are now called sessions.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 
 ## 0.1.1 - 2026-12-25
 
@@ -60,7 +61,6 @@ What changed since the first release.
 - The file list shows the right Git marks, for renames and new folders too, and joins folders that hold only one folder.
 - Renaming a file no longer replaces another file of that name.
 - The review shows every changed file, or says why it does not and offers to load it.
-- The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 - The file list follows every file that comes and goes, in folders without Git and for ignored files too.
 - Going to another workspace clears the changes and the branch of the one you left at once, and changes that could not be read say why instead of counting as none.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
