@@ -92,7 +92,7 @@ func CommandOutputEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: testsPrompt, InitialSession: &protocol.SessionConfig{Provider: "demo", Title: testsPrompt}, InitialPrompt: testsPrompt})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	fixture.RevealRow(app, res.Workspace.ID)
@@ -158,7 +158,7 @@ func CommandOutputEnd(t *testing.T) {
 	shows("2 of 6001 tests failed")
 	close(print)
 	fixture.WaitState(t, app, 8*time.Second, func() bool {
-		return slices.ContainsFunc(st.TimelineSignal(res.Agent.ID).GetUntracked(), func(r protocol.TimelineRow) bool {
+		return slices.ContainsFunc(st.TimelineSignal(res.Session.ID).GetUntracked(), func(r protocol.TimelineRow) bool {
 			return r.Item.ToolStatus == protocol.ToolCallFailed
 		})
 	})
