@@ -5311,7 +5311,7 @@ gitCommitsLoading:
 gitReadRetry:
   message: "重试"
 agentStopFailed:
-  message: "无法停止代理：{reason}"
+  message: "无法停止智能体：{reason}"
 hostAnswerTimeout:
   message: "没有及时响应"
 gitNoCommits:

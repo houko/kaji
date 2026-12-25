@@ -46046,7 +46046,7 @@ func (msgs Messages) AgentStopFailed(reason string) string {
 		case "ja":
 			return "エージェントを停止できませんでした: " + reason
 		case "zh-Hans":
-			return "无法停止代理：" + reason
+			return "无法停止智能体：" + reason
 		}
 	}
 }
