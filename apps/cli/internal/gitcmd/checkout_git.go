@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// maxCommitPage is the most commits the daemon returns at once; it answers a larger request with its default page instead.
+// maxCommitPage is the most commits the daemon returns at once; it cuts a larger request down to that.
 const maxCommitPage = 500
 
 // addCheckoutGitCommands adds the everyday git steps of the app's Git pane to `kaji checkout`.
@@ -47,8 +47,12 @@ func newCheckoutStatusCmd(cwd *string) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withCheckoutClient(cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
 				if fetch {
-					if _, err := cl.FetchUpstream(ctx, *cwd); err != nil {
+					res, err := cl.FetchUpstream(ctx, *cwd)
+					if err != nil {
 						return err
+					}
+					if res.Skipped == protocol.FetchSkippedRecent {
+						fmt.Fprintln(os.Stderr, fetchedRecently)
 					}
 				}
 				st, err := cl.CheckoutStatus(ctx, *cwd, base)
@@ -63,10 +67,12 @@ func newCheckoutStatusCmd(cwd *string) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&base, "base", "", "Base branch (default: the repository's default branch)")
+	cmd.Flags().StringVar(&base, "base", "", baseFlagHelp)
 	cmd.Flags().BoolVar(&fetch, "fetch", false, "Fetch the upstream branch first, so the count behind is current (at most every five minutes)")
 	return cmd
 }
+
+const fetchedRecently = "Not fetched: the last fetch is less than five minutes old"
 
 func notARepo(dir string) error { return fmt.Errorf("%s is not a git repository", dir) }
 
@@ -291,7 +297,7 @@ func newCheckoutDiscardCmd(cwd *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "discard [path...]",
 		Short: "Throw away unstaged changes and delete untracked files, after a confirmation",
-		Long:  "Throw away the unstaged changes of the named files, or of every file below the checkout path with --all, and delete the untracked ones. What is staged stays. This cannot be undone; `kaji checkout stash push` keeps the changes instead.",
+		Long:  "Throw away the unstaged changes of the named files and folders, or of every file below the checkout path with --all, and delete the untracked ones. What is staged stays. A name that matches nothing stops it before anything is discarded. This cannot be undone; `kaji checkout stash push` keeps the changes instead.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := pathsOrAll(args, all); err != nil {
 				return err
@@ -332,6 +338,19 @@ func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 				if all {
 					if err := cl.StageFiles(ctx, *cwd, nil); err != nil {
 						return err
+					}
+				}
+				if generate {
+					// The daemon would commit a stock message where the model fails, so the message is asked for here.
+					staged, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: *cwd, Mode: protocol.DiffModeStaged})
+					if err != nil {
+						return err
+					}
+					if len(staged.Files) == 0 {
+						return errors.New("nothing staged to commit")
+					}
+					if message, err = cl.GenerateCommitMessage(ctx, *cwd); err != nil {
+						return fmt.Errorf("nothing committed, the message could not be generated: %w", err)
 					}
 				}
 				if err := cl.Commit(ctx, *cwd, message); err != nil {
@@ -405,14 +424,24 @@ func newCheckoutFetchCmd(cwd *string) *cobra.Command {
 		Short: "Fetch the branch the current one pulls from (at most every five minutes) and report whether it moved",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withCheckoutClient(cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
-				moved, err := cl.FetchUpstream(ctx, *cwd)
+				res, err := cl.FetchUpstream(ctx, *cwd)
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(protocol.CheckoutFetchUpstreamResponse{Moved: moved}, func() {
-					if moved {
+				if res.Skipped == protocol.FetchSkippedNotGitRepo {
+					return notARepo(*cwd)
+				}
+				cmdutil.PrintOutput(res, func() {
+					switch {
+					case res.Moved:
 						fmt.Println("The upstream branch moved")
-					} else {
+					case res.Skipped == protocol.FetchSkippedRecent:
+						fmt.Println(fetchedRecently)
+					case res.Skipped == protocol.FetchSkippedNoUpstream:
+						fmt.Println("Nothing to fetch: the current branch has no upstream branch on a remote")
+					case res.Skipped == protocol.FetchSkippedDetached:
+						fmt.Println("Nothing to fetch: no branch is checked out")
+					default:
 						fmt.Println("Nothing new upstream")
 					}
 				})
@@ -433,7 +462,7 @@ func newCheckoutStashCmd(cwd *string) *cobra.Command {
 				return withCheckoutClient(cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
 					out, err := cl.Stash(ctx, *cwd, use, message)
 					if err != nil {
-						return err
+						return describeCheckoutError(err)
 					}
 					out = strings.TrimSpace(out)
 					cmdutil.PrintOutput(map[string]string{"output": out}, func() {

@@ -228,9 +228,7 @@ func (s *Service) SearchGitHubRepos(ctx context.Context, query string, limit int
 	if query == "" {
 		return nil, nil
 	}
-	if limit <= 0 || limit > 30 {
-		limit = 15
-	}
+	limit = pageLimit(limit, 15, 30)
 	out, err := runGHTimeout(ctx, "", 10*time.Second, "search", "repos", query, "--limit", strconv.Itoa(limit),
 		"--json", "fullName,description,url,isPrivate,stargazersCount,updatedAt")
 	if err != nil {

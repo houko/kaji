@@ -107,7 +107,7 @@ func NewForgeCmd() *cobra.Command {
 	}
 	issuesCmd.Flags().StringVar(&state, "state", "open", "open | closed | all")
 	issuesCmd.Flags().StringVar(&tracker, "tracker", "", "linear or jira: list the issues of the account set in the daemon's environment instead (LINEAR_API_TOKEN, or JIRA_BASE_URL, JIRA_USER and JIRA_API_TOKEN)")
-	issuesCmd.Flags().IntVar(&issueLimit, "limit", 30, "Maximum issues to list")
+	issuesCmd.Flags().IntVar(&issueLimit, "limit", 30, "Maximum issues to list (up to 100)")
 
 	searchCmd := &cobra.Command{
 		Use:   "search [query]",
@@ -132,7 +132,7 @@ func NewForgeCmd() *cobra.Command {
 			})
 		},
 	}
-	searchCmd.Flags().IntVar(&searchLimit, "limit", 20, "Maximum results")
+	searchCmd.Flags().IntVar(&searchLimit, "limit", 20, "Maximum results (up to 50)")
 
 	checksCmd := &cobra.Command{
 		Use:   "checks [number]",

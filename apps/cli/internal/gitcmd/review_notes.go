@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,6 +177,7 @@ func newReviewNoteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			file = path.Clean(file)
 			text, err := noteText(cmd, &addBody)
 			if err != nil {
 				return err
@@ -394,7 +397,9 @@ func pickNotes(notes []protocol.ReviewNote, refs []string) ([]protocol.ReviewNot
 		case 0:
 			return nil, fmt.Errorf("note not found: %s", ref)
 		case 1:
-			out = append(out, found[0])
+			if !slices.ContainsFunc(out, func(n protocol.ReviewNote) bool { return n.ID == found[0].ID }) {
+				out = append(out, found[0])
+			}
 		default:
 			return nil, fmt.Errorf("note %q is ambiguous: %s", ref, strings.Join(noteIDs(found), ", "))
 		}

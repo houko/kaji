@@ -101,6 +101,19 @@ func newPRCreateCmd() *cobra.Command {
 				if err := forgeReady(ctx, cl, cwd); err != nil {
 					return err
 				}
+				if strings.TrimSpace(title) == "" || strings.TrimSpace(text) == "" {
+					// The daemon would publish stock text where the model fails, so the text is asked for here.
+					gen, err := cl.GeneratePullRequestText(ctx, cwd, base)
+					if err != nil {
+						return fmt.Errorf("no pull request opened, its text could not be generated: %w", err)
+					}
+					if strings.TrimSpace(title) == "" {
+						title = gen.Title
+					}
+					if strings.TrimSpace(text) == "" {
+						text = gen.Body
+					}
+				}
 				pr, err := cl.CreatePR(ctx, cwd, title, text, base, draft)
 				if err != nil {
 					return err

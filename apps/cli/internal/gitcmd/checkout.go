@@ -55,6 +55,8 @@ func describeCheckoutError(err error) error {
 	return err
 }
 
+const baseFlagHelp = "Base branch (default: the workspace's base branch, else the repository's default branch)"
+
 func NewCheckoutCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "checkout", Short: "Merge, diff and pull request operations on a git checkout"}
 	var cwd string
@@ -65,6 +67,7 @@ func NewCheckoutCmd() *cobra.Command {
 	mergeCmd := &cobra.Command{
 		Use:   "merge",
 		Short: "Merge the current branch into its base branch locally",
+		Long:  "Merge the current branch into its base branch locally, in the worktree that has the base branch checked out, or in this one, which then returns to its branch. It is refused while a merge, rebase or cherry-pick is unfinished there or tracked files have uncommitted changes, and a merge that fails is undone.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withCheckoutClient(&cwd, 3*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				req := protocol.MergeToBaseRequest{Cwd: cwd, BaseRef: base, RequireCleanTarget: requireClean, Strategy: protocol.MergeMethodMerge}
@@ -75,14 +78,14 @@ func NewCheckoutCmd() *cobra.Command {
 				if err != nil {
 					return describeCheckoutError(err)
 				}
-				cmdutil.PrintOutput(res, func() { fmt.Printf("Merged into base in %s\n", res.OperationCwd) })
+				cmdutil.PrintOutput(res, func() { fmt.Printf("Merged into %s in %s\n", res.BaseBranch, res.OperationCwd) })
 				return nil
 			})
 		},
 	}
-	mergeCmd.Flags().StringVar(&base, "base", "", "Base branch (default: the repository's default branch)")
+	mergeCmd.Flags().StringVar(&base, "base", "", baseFlagHelp)
 	mergeCmd.Flags().BoolVar(&squash, "squash", false, "Squash the branch into one commit on the base")
-	mergeCmd.Flags().BoolVar(&requireClean, "require-clean", false, "Refuse to merge with uncommitted changes")
+	mergeCmd.Flags().BoolVar(&requireClean, "require-clean", false, "Refuse to merge while this checkout has uncommitted changes or untracked files")
 
 	var fromBase string
 	var allowDirty bool
@@ -100,7 +103,7 @@ func NewCheckoutCmd() *cobra.Command {
 			})
 		},
 	}
-	mergeFromBaseCmd.Flags().StringVar(&fromBase, "base", "", "Base branch (default: the repository's default branch)")
+	mergeFromBaseCmd.Flags().StringVar(&fromBase, "base", "", baseFlagHelp)
 	mergeFromBaseCmd.Flags().BoolVar(&allowDirty, "allow-dirty", false, "Merge even with uncommitted changes")
 
 	renameCmd := &cobra.Command{
@@ -134,6 +137,9 @@ func NewCheckoutCmd() *cobra.Command {
 				if resp.Error != nil {
 					return resp.Error
 				}
+				if resp.Problem != "" {
+					return errors.New(resp.Problem)
+				}
 				cmdutil.PrintOutput(resp, func() {
 					if patches {
 						printDiffPatches(resp.Files)
@@ -146,7 +152,7 @@ func NewCheckoutCmd() *cobra.Command {
 		},
 	}
 	diffCmd.Flags().StringVar(&mode, "mode", string(protocol.DiffModeWorkingTree), "Compare mode")
-	diffCmd.Flags().StringVar(&diffBase, "base", "", "Base branch for branch_base and all")
+	diffCmd.Flags().StringVar(&diffBase, "base", "", "Base branch for branch_base and all (default: the workspace's base branch, else the repository's default branch)")
 	diffCmd.Flags().BoolVarP(&ignoreWS, "ignore-whitespace", "w", false, "Ignore whitespace-only changes")
 	diffCmd.Flags().StringVar(&diffFrom, "from", "", "Start checkpoint of a turn diff")
 	diffCmd.Flags().StringVar(&diffTo, "to", "", "End checkpoint of a turn diff (the working tree when empty)")
@@ -302,7 +308,11 @@ func printDiffFiles(files []protocol.CheckoutDiffFile, truncated bool) {
 		if f.OldPath != "" && f.OldPath != f.Path {
 			path = f.OldPath + " -> " + f.Path
 		}
-		fmt.Printf("%-10s +%-5d -%-5d %s%s\n", f.Status, f.Additions, f.Deletions, path, diffFileNote(f))
+		note := diffFileNote(f)
+		if f.Staged {
+			note = " (staged)" + note
+		}
+		fmt.Printf("%-10s +%-5d -%-5d %s%s\n", f.Status, f.Additions, f.Deletions, path, note)
 	}
 	if truncated {
 		fmt.Println("(diff size cap reached; later files list stats only)")
