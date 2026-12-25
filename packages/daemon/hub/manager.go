@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"net/url"
@@ -19,6 +20,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,9 +41,16 @@ type Manager struct {
 }
 
 func NewManager(st *store.Store) *Manager {
+	var transport http.RoundTripper = http.DefaultTransport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
+		tr := base.Clone()
+		tr.MaxIdleConns = 64
+		tr.MaxIdleConnsPerHost = 16
+		transport = tr
+	}
 	return &Manager{
 		store:   st,
-		httpCli: &http.Client{Timeout: 6 * time.Second},
+		httpCli: &http.Client{Timeout: 6 * time.Second, Transport: transport},
 	}
 }
 
@@ -116,73 +126,95 @@ func (m *Manager) RemoveHost(id string) error {
 	return m.store.DeleteConnectedHost(id)
 }
 
-// ProbeHosts checks `/health` across all registered hosts and updates their online/offline status and latency.
+// ProbeHosts checks `/health` across all registered hosts concurrently and updates their online/offline status and latency.
 func (m *Manager) ProbeHosts(ctx context.Context) ([]protocol.ConnectedHost, error) {
 	hosts, err := m.store.ListConnectedHosts()
 	if err != nil {
 		return nil, err
 	}
-	for i := range hosts {
-		healthURL := wsToHealthURL(hosts[i].URL)
-		httpCli := m.httpCli
-		if strings.HasPrefix(strings.TrimSpace(hosts[i].URL), "ssh://") {
-			// SSH hosts answer /health on the remote loopback, reached through `ssh -W`.
-			t, err := sshtunnel.ParseURI(hosts[i].URL)
-			if err != nil {
-				continue
-			}
-			hc, base, err := client.SSHHTTPClient(t)
-			if err != nil {
-				continue
-			}
-			hc.Timeout = 15 * time.Second
-			httpCli, healthURL = hc, base+"/health"
-		} else if anytls.IsURI(hosts[i].URL) {
-			t, err := anytls.ParseURI(hosts[i].URL)
-			if err != nil {
-				continue
-			}
-			hc, base, err := client.AnyTLSHTTPClient(t)
-			if err != nil {
-				continue
-			}
-			hc.Timeout = 15 * time.Second
-			httpCli, healthURL = hc, base+"/health"
-		}
-		if healthURL == "" {
-			continue
-		}
-		start := time.Now()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
-		if hosts[i].AuthToken != "" {
-			req.Header.Set("X-Kaji-Token", hosts[i].AuthToken)
-		}
-		resp, err := httpCli.Do(req)
-		if err != nil {
-			hosts[i].Status = "offline"
-			hosts[i], _ = m.store.SaveConnectedHost(hosts[i])
-			continue
-		}
-		var info struct {
-			Status   string `json:"status"`
-			ServerID string `json:"serverId"`
-			Version  string `json:"version"`
-		}
-		_ = json.NewDecoder(resp.Body).Decode(&info)
-		_ = resp.Body.Close()
-		hosts[i].LatencyMs = time.Since(start).Milliseconds()
-		if resp.StatusCode == http.StatusOK {
-			now := time.Now().UTC()
-			hosts[i].Status = "online"
-			hosts[i].ServerID = info.ServerID
-			hosts[i].Version = info.Version
-			hosts[i].LastSeenAt = &now
-		} else {
-			hosts[i].Status = "offline"
-		}
-		hosts[i], _ = m.store.SaveConnectedHost(hosts[i])
+	if len(hosts) == 0 {
+		return hosts, nil
 	}
+	const maxConcurrentProbes = 16
+	workers := min(len(hosts), maxConcurrentProbes)
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for i := range hosts {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			m.probeOneHost(ctx, &hosts[idx])
+		}(i)
+	}
+	wg.Wait()
 	return hosts, nil
+}
+
+func (m *Manager) probeOneHost(ctx context.Context, h *protocol.ConnectedHost) {
+	healthURL := wsToHealthURL(h.URL)
+	httpCli := m.httpCli
+	if strings.HasPrefix(strings.TrimSpace(h.URL), "ssh://") {
+		// SSH hosts answer /health on the remote loopback, reached through `ssh -W`.
+		t, err := sshtunnel.ParseURI(h.URL)
+		if err != nil {
+			return
+		}
+		hc, base, err := client.SSHHTTPClient(t)
+		if err != nil {
+			return
+		}
+		hc.Timeout = 15 * time.Second
+		httpCli, healthURL = hc, base+"/health"
+	} else if anytls.IsURI(h.URL) {
+		t, err := anytls.ParseURI(h.URL)
+		if err != nil {
+			return
+		}
+		hc, base, err := client.AnyTLSHTTPClient(t)
+		if err != nil {
+			return
+		}
+		hc.Timeout = 15 * time.Second
+		httpCli, healthURL = hc, base+"/health"
+	}
+	if healthURL == "" {
+		return
+	}
+	start := time.Now()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
+	if err != nil {
+		return
+	}
+	if h.AuthToken != "" {
+		req.Header.Set("X-Kaji-Token", h.AuthToken)
+	}
+	resp, err := httpCli.Do(req)
+	if err != nil {
+		h.Status = "offline"
+		*h, _ = m.store.SaveConnectedHost(*h)
+		return
+	}
+	var info struct {
+		Status   string `json:"status"`
+		ServerID string `json:"serverId"`
+		Version  string `json:"version"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&info)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	h.LatencyMs = time.Since(start).Milliseconds()
+	if resp.StatusCode == http.StatusOK {
+		now := time.Now().UTC()
+		h.Status = "online"
+		h.ServerID = info.ServerID
+		h.Version = info.Version
+		h.LastSeenAt = &now
+	} else {
+		h.Status = "offline"
+	}
+	*h, _ = m.store.SaveConnectedHost(*h)
 }
 
 func wsToHealthURL(raw string) string {
@@ -279,88 +311,186 @@ func (m *Manager) syncLocalDirectory(req protocol.DirectorySyncRequest) (protoco
 	return res, nil
 }
 
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// forEachFolderAbove visits each ancestor folder of a slash-separated relative path, innermost first, without allocating a slice.
+// Returning false stops the walk early.
+func forEachFolderAbove(p string, fn func(dir string) bool) {
+	for i := strings.LastIndexByte(p, '/'); i > 0; i = strings.LastIndexByte(p[:i], '/') {
+		if !fn(p[:i]) {
+			return
+		}
+	}
+}
+
 // planSync compares two manifests by content and records in res what makes the target equal the source. It returns the files to copy and, with deleteExtra, the target's files to delete. Those have to go first: one that became a folder, or that the target's disk takes for the same file under another spelling, is in the place of a copy.
 func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *protocol.DirectorySyncResult) (toCopy []protocol.DirSyncFileMeta, toDelete []string, err error) {
 	res.TargetReadError = to.ReadError
 	// place is what tells one path from another on the target's disk.
-	place := func(p string) string { return p }
+	var place func(string) string
 	switch {
 	case to.FoldsForm && to.FoldsCase:
-		// The Mac's disks also take ß for ss.
+		// The Mac's disks also take ß for ss. Pure ASCII paths skip NFD and full Unicode case folding.
 		fold := cases.Fold()
-		place = func(p string) string { return norm.NFD.String(fold.String(norm.NFD.String(p))) }
+		cache := make(map[string]string, len(from.Files)+len(to.Files))
+		place = func(p string) string {
+			if cached, ok := cache[p]; ok {
+				return cached
+			}
+			var out string
+			if isASCII(p) {
+				out = strings.ToLower(p)
+			} else {
+				out = norm.NFD.String(fold.String(norm.NFD.String(p)))
+			}
+			cache[p] = out
+			return out
+		}
 	case to.FoldsForm:
-		place = norm.NFD.String
+		cache := make(map[string]string, len(from.Files)+len(to.Files))
+		place = func(p string) string {
+			if isASCII(p) {
+				return p
+			}
+			if cached, ok := cache[p]; ok {
+				return cached
+			}
+			out := norm.NFD.String(p)
+			cache[p] = out
+			return out
+		}
 	case to.FoldsCase:
 		place = strings.ToLower
+	default:
+		place = func(p string) string { return p }
 	}
 	places := func(paths []string) map[string]bool {
+		if len(paths) == 0 {
+			return nil
+		}
 		out := make(map[string]bool, len(paths))
 		for _, p := range paths {
 			out[place(p)] = true
 		}
 		return out
 	}
-	within := func(set map[string]bool, p string) bool {
-		p = place(p)
-		return set[p] || slices.ContainsFunc(foldersAbove(p), func(dir string) bool { return set[dir] })
+	withinPlaced := func(set map[string]bool, placed string) bool {
+		if len(set) == 0 {
+			return false
+		}
+		if set[placed] {
+			return true
+		}
+		hit := false
+		forEachFolderAbove(placed, func(dir string) bool {
+			if set[dir] {
+				hit = true
+				return false
+			}
+			return true
+		})
+		return hit
 	}
 	sourceLeftOut, targetLeftOut := places(from.LeftOut), places(to.LeftOut)
 
+	toPlaced := make([]string, len(to.Files))
 	target := make(map[string]protocol.DirSyncFileMeta, len(to.Files))
 	// folders tells which of the target's folders hold something that sync leaves out, and so cannot make way for a file.
-	folders := map[string]bool{}
-	for _, f := range to.Files {
-		target[place(f.RelPath)] = f
-		for _, dir := range foldersAbove(place(f.RelPath)) {
+	folders := make(map[string]bool, len(to.Files)/2+len(to.LeftOut))
+	for i, f := range to.Files {
+		at := place(f.RelPath)
+		toPlaced[i] = at
+		target[at] = f
+		forEachFolderAbove(at, func(dir string) bool {
+			if _, exists := folders[dir]; exists {
+				return false
+			}
 			folders[dir] = false
-		}
+			return true
+		})
 	}
 	for _, p := range to.LeftOut {
-		for _, dir := range foldersAbove(place(p)) {
+		forEachFolderAbove(place(p), func(dir string) bool {
+			if folders[dir] {
+				return false
+			}
 			folders[dir] = true
-		}
+			return true
+		})
 	}
 
 	// kept gives the target's spelling of the folders that a sync leaves there, because something in them stays.
 	kept := map[string]string{}
 	keepAbove := func(p string) {
-		for _, dir := range foldersAbove(p) {
-			kept[place(dir)] = dir
-		}
+		forEachFolderAbove(p, func(dir string) bool {
+			k := place(dir)
+			if _, exists := kept[k]; exists {
+				return false
+			}
+			kept[k] = dir
+			return true
+		})
 	}
 	for _, p := range to.LeftOut {
 		keepAbove(p)
 	}
-	for _, f := range to.Files {
-		if within(sourceLeftOut, f.RelPath) {
-			keepAbove(f.RelPath)
+	if len(sourceLeftOut) > 0 {
+		for i, f := range to.Files {
+			if withinPlaced(sourceLeftOut, toPlaced[i]) {
+				keepAbove(f.RelPath)
+			}
 		}
 	}
 	// inTarget is the path under which the target lists the source file p once it has it.
 	inTarget := func(p string) string {
-		for _, dir := range foldersAbove(p) {
-			if spelled, ok := kept[place(dir)]; ok {
-				return spelled + p[len(dir):]
-			}
+		if len(kept) == 0 {
+			return p
 		}
-		return p
+		out := p
+		forEachFolderAbove(p, func(dir string) bool {
+			if spelled, ok := kept[place(dir)]; ok {
+				out = spelled + p[len(dir):]
+				return false
+			}
+			return true
+		})
+		return out
 	}
 
 	// Of source files that would share a place, the one the target has already gets it.
+	fromPlaced := make([]string, len(from.Files))
+	fromInTarget := make([]string, len(from.Files))
 	source := make(map[string]bool, len(from.Files))
 	owner := make(map[string]string, len(from.Files))
-	for _, f := range from.Files {
-		source[inTarget(f.RelPath)] = true
-		if at := place(f.RelPath); owner[at] == "" || target[at].RelPath == inTarget(f.RelPath) {
+	for i, f := range from.Files {
+		it := inTarget(f.RelPath)
+		at := place(f.RelPath)
+		fromPlaced[i] = at
+		fromInTarget[i] = it
+		source[it] = true
+		if owner[at] == "" || target[at].RelPath == it {
 			owner[at] = f.RelPath
 		}
 	}
 
-	for _, f := range from.Files {
-		at := place(f.RelPath)
-		above := foldersAbove(at)
-		if owner[at] != f.RelPath || within(targetLeftOut, f.RelPath) || slices.ContainsFunc(above, func(dir string) bool { return owner[dir] != "" }) {
+	for i, f := range from.Files {
+		at := fromPlaced[i]
+		parentIsOwner := false
+		forEachFolderAbove(at, func(dir string) bool {
+			if owner[dir] != "" {
+				parentIsOwner = true
+				return false
+			}
+			return true
+		})
+		if owner[at] != f.RelPath || withinPlaced(targetLeftOut, at) || parentIsOwner {
 			res.LeftOut = append(res.LeftOut, f.RelPath)
 			continue
 		}
@@ -369,11 +499,21 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		} else if isFolder && !deleteExtra {
 			return nil, nil, fmt.Errorf("nothing was changed: %s is a file in the source and a folder in the target, which only a sync that deletes extra files can replace", f.RelPath)
 		}
-		if i := slices.IndexFunc(above, func(dir string) bool { _, isFile := target[dir]; return isFile }); i >= 0 && !deleteExtra {
-			return nil, nil, fmt.Errorf("nothing was changed: %s is a folder in the source and a file in the target, which only a sync that deletes extra files can replace", target[above[i]].RelPath)
+		if !deleteExtra {
+			var conflictPath string
+			forEachFolderAbove(at, func(dir string) bool {
+				if existing, isFile := target[dir]; isFile {
+					conflictPath = existing.RelPath
+					return false
+				}
+				return true
+			})
+			if conflictPath != "" {
+				return nil, nil, fmt.Errorf("nothing was changed: %s is a folder in the source and a file in the target, which only a sync that deletes extra files can replace", conflictPath)
+			}
 		}
 		old, exists := target[at]
-		if deleteExtra && old.RelPath != inTarget(f.RelPath) {
+		if deleteExtra && old.RelPath != fromInTarget[i] {
 			// The other spelling is deleted.
 			exists = false
 		}
@@ -390,8 +530,8 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		}
 	}
 	if deleteExtra {
-		for _, f := range to.Files {
-			if !source[f.RelPath] && !within(sourceLeftOut, f.RelPath) {
+		for i, f := range to.Files {
+			if !source[f.RelPath] && !withinPlaced(sourceLeftOut, toPlaced[i]) {
 				toDelete = append(toDelete, f.RelPath)
 			}
 		}
@@ -473,13 +613,25 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	}
 	out.Found = true
 	out.FoldsCase, out.FoldsForm = foldsCase(root), foldsForm
-	excludes := append([]string{".git", "node_modules", ".nsgo"}, extraExcludes...)
+	excludeSet := make(map[string]struct{}, 3+len(extraExcludes))
+	excludeSet[".git"] = struct{}{}
+	excludeSet["node_modules"] = struct{}{}
+	excludeSet[".nsgo"] = struct{}{}
+	for _, ex := range extraExcludes {
+		excludeSet[ex] = struct{}{}
+	}
 	unreadable := func(err error) {
 		// A file that vanished during the scan is gone, not unreadable.
 		if out.ReadError == "" && !errors.Is(err, os.ErrNotExist) {
 			out.ReadError = err.Error()
 		}
 	}
+	type pendingFile struct {
+		abs  string
+		meta protocol.DirSyncFileMeta
+		err  error
+	}
+	var pending []pendingFile
 	err = filepath.WalkDir(root, func(p string, d os.DirEntry, werr error) error {
 		if p == root {
 			return werr
@@ -488,7 +640,14 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 		if err != nil {
 			return err
 		}
-		if slices.Contains(excludes, d.Name()) || slices.Contains(excludes, rel) {
+		if _, skip := excludeSet[d.Name()]; skip {
+			out.LeftOut = append(out.LeftOut, filepath.ToSlash(rel))
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if _, skip := excludeSet[rel]; skip {
 			out.LeftOut = append(out.LeftOut, filepath.ToSlash(rel))
 			if d.IsDir() {
 				return filepath.SkipDir
@@ -517,21 +676,66 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 			out.LeftOut = append(out.LeftOut, rel)
 			return nil
 		}
-		hash, err := fileSHA256(p)
-		if err != nil {
-			unreadable(err)
-			return nil
-		}
-		out.Files = append(out.Files, protocol.DirSyncFileMeta{
-			RelPath: rel,
-			Size:    info.Size(),
-			SHA256:  hash,
-			Mode:    uint32(info.Mode().Perm()),
-			ModTime: info.ModTime().Unix(),
+		pending = append(pending, pendingFile{
+			abs: p,
+			meta: protocol.DirSyncFileMeta{
+				RelPath: rel,
+				Size:    info.Size(),
+				Mode:    uint32(info.Mode().Perm()),
+				ModTime: info.ModTime().Unix(),
+			},
 		})
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	if len(pending) >= 4 {
+		workers := min(runtime.GOMAXPROCS(0), 8, len(pending))
+		var next atomic.Int64
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := 0; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				h := sha256Pool.Get().(hash.Hash)
+				buf := copyBufPool.Get().(*[]byte)
+				defer sha256Pool.Put(h)
+				defer copyBufPool.Put(buf)
+				for {
+					idx := int(next.Add(1) - 1)
+					if idx >= len(pending) {
+						return
+					}
+					sum, herr := fileSHA256With(pending[idx].abs, h, *buf)
+					if herr != nil {
+						pending[idx].err = herr
+					} else {
+						pending[idx].meta.SHA256 = sum
+					}
+				}
+			}()
+		}
+		wg.Wait()
+	} else {
+		for i := range pending {
+			sum, herr := fileSHA256(pending[i].abs)
+			if herr != nil {
+				pending[i].err = herr
+			} else {
+				pending[i].meta.SHA256 = sum
+			}
+		}
+	}
+	out.Files = make([]protocol.DirSyncFileMeta, 0, len(pending))
+	for i := range pending {
+		if pending[i].err != nil {
+			unreadable(pending[i].err)
+			continue
+		}
+		out.Files = append(out.Files, pending[i].meta)
+	}
+	return out, nil
 }
 
 // foldsForm tells that disks here take the composed and the decomposed spelling of an accented letter for the same name, as those of a Mac do whether or not they tell upper from lower case.
@@ -995,17 +1199,50 @@ func removeEmptyFolders(dir string) error {
 	return os.Remove(dir)
 }
 
+var (
+	sha256Pool = sync.Pool{
+		New: func() any { return sha256.New() },
+	}
+	copyBufPool = sync.Pool{
+		New: func() any {
+			b := make([]byte, 32*1024)
+			return &b
+		},
+	}
+)
+
 func fileSHA256(path string) (string, error) {
+	h := sha256Pool.Get().(hash.Hash)
+	buf := copyBufPool.Get().(*[]byte)
+	defer sha256Pool.Put(h)
+	defer copyBufPool.Put(buf)
+	return fileSHA256With(path, h, *buf)
+}
+
+func fileSHA256With(path string, h hash.Hash, buf []byte) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
+	h.Reset()
+	// Read directly into the pooled buffer: io.CopyBuffer invokes os.File.WriteTo,
+	// which ignores buf and allocates a fresh 32 KiB buffer per file.
+	for {
+		n, rerr := f.Read(buf)
+		if n > 0 {
+			_, _ = h.Write(buf[:n])
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return "", rerr
+		}
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func copySyncFile(src, root, rel string, mode os.FileMode) error {
@@ -1152,36 +1389,70 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 	if err != nil {
 		return 0, err
 	}
-	sent := 0
+	type delivery struct {
+		url     string
+		payload any
+	}
+	deliveries := make([]delivery, 0, len(devices))
 	for _, dev := range devices {
 		if kind != nil && !acceptsPush(dev, *kind) {
 			continue
 		}
-		var targetURL string
-		var payload any
 		switch {
 		case isExpoToken(dev.Token):
-			targetURL = "https://exp.host/--/api/v2/push/send"
-			payload = expoPayload(dev.Token, msg)
+			deliveries = append(deliveries, delivery{
+				url:     "https://exp.host/--/api/v2/push/send",
+				payload: expoPayload(dev.Token, msg),
+			})
 		case dev.EndpointURL != "":
-			targetURL = dev.EndpointURL
-			payload = webhookPayload(dev.Token, msg)
-		default:
-			continue
+			deliveries = append(deliveries, delivery{
+				url:     dev.EndpointURL,
+				payload: webhookPayload(dev.Token, msg),
+			})
 		}
-		b, _ := json.Marshal(payload)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(b))
+	}
+	if len(deliveries) == 0 {
+		return 0, nil
+	}
+	sendOne := func(d delivery) bool {
+		b, err := json.Marshal(d.payload)
 		if err != nil {
-			continue
+			return false
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.url, bytes.NewReader(b))
+		if err != nil {
+			return false
 		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := m.httpCli.Do(req)
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-				sent++
-			}
+		if err != nil {
+			return false
 		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode >= 200 && resp.StatusCode < 300
 	}
-	return sent, nil
+	if len(deliveries) == 1 {
+		if sendOne(deliveries[0]) {
+			return 1, nil
+		}
+		return 0, nil
+	}
+	const maxConcurrentPush = 16
+	sem := make(chan struct{}, min(len(deliveries), maxConcurrentPush))
+	var sent atomic.Int64
+	var wg sync.WaitGroup
+	for _, d := range deliveries {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(del delivery) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if sendOne(del) {
+				sent.Add(1)
+			}
+		}(d)
+	}
+	wg.Wait()
+	return int(sent.Load()), nil
 }

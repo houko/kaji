@@ -30,13 +30,15 @@ type Engine struct {
 	agents   *agent.Manager
 	onUpdate func(protocol.WorkflowRun)
 
-	mu        sync.Mutex
-	active    map[string]context.CancelFunc
-	gates     map[string]*pendingGate
-	subjects  map[string]string // workflow ID + subject key -> run ID holding it
-	worktrees WorktreeFunc
-	cron      *cron.Cron
-	cronJobs  map[string]cron.EntryID
+	mu              sync.Mutex
+	active          map[string]context.CancelFunc
+	gates           map[string]*pendingGate
+	subjects        map[string]string // workflow ID + subject key -> run ID holding it
+	worktrees       WorktreeFunc
+	cron            *cron.Cron
+	cronJobs        map[string]cron.EntryID
+	hookIndex       map[string][]protocol.WorkflowSpec // lower(hook event) -> matching workflows
+	hookIndexLoaded bool
 	// stopWake ends the cronwake watch that catches cron triggers up after the host slept.
 	stopWake context.CancelFunc
 	closing  atomic.Bool
@@ -60,6 +62,7 @@ func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.Workfl
 		startedAt: time.Now(),
 		cron:      cron.New(),
 		cronJobs:  make(map[string]cron.EntryID),
+		hookIndex: make(map[string][]protocol.WorkflowSpec),
 	}
 	e.cron.Start()
 	wakeCtx, stopWake := context.WithCancel(context.Background())
@@ -150,7 +153,7 @@ func (e *Engine) reconcileCron(now time.Time, slept bool) {
 	}
 }
 
-// ReloadCronTriggers synchronizes all workflows with trigger: "cron:<expr>" into the cron scheduler.
+// ReloadCronTriggers synchronizes all workflows with trigger: "cron:<expr>" into the cron scheduler and refreshes the in-memory hook trigger index.
 func (e *Engine) ReloadCronTriggers() {
 	if e.store == nil || e.cron == nil {
 		return
@@ -166,8 +169,15 @@ func (e *Engine) ReloadCronTriggers() {
 	if err != nil {
 		return
 	}
+	hooks := make(map[string][]protocol.WorkflowSpec)
 	for _, wf := range list {
 		trig := strings.TrimSpace(wf.Trigger)
+		if name, ok := cutPrefixFold(trig, "hook:"); ok {
+			if key := strings.ToLower(strings.TrimSpace(name)); key != "" {
+				hooks[key] = append(hooks[key], wf)
+			}
+			continue
+		}
 		if !strings.HasPrefix(strings.ToLower(trig), "cron:") {
 			continue
 		}
@@ -184,6 +194,65 @@ func (e *Engine) ReloadCronTriggers() {
 			e.mu.Lock()
 			e.cronJobs[id] = entryID
 			e.mu.Unlock()
+		}
+	}
+	e.mu.Lock()
+	e.hookIndex = hooks
+	e.hookIndexLoaded = true
+	e.mu.Unlock()
+}
+
+func (e *Engine) syncWorkflowTriggers(wf protocol.WorkflowSpec) {
+	e.mu.Lock()
+	if e.cron != nil {
+		if oldID, ok := e.cronJobs[wf.ID]; ok {
+			e.cron.Remove(oldID)
+			delete(e.cronJobs, wf.ID)
+		}
+	}
+	if e.hookIndexLoaded {
+		e.removeHookIndexLocked(wf.ID)
+	}
+	e.mu.Unlock()
+
+	trig := strings.TrimSpace(wf.Trigger)
+	if name, ok := cutPrefixFold(trig, "hook:"); ok {
+		if key := strings.ToLower(strings.TrimSpace(name)); key != "" {
+			e.mu.Lock()
+			if e.hookIndexLoaded {
+				if e.hookIndex == nil {
+					e.hookIndex = make(map[string][]protocol.WorkflowSpec)
+				}
+				e.hookIndex[key] = append(e.hookIndex[key], wf)
+			}
+			e.mu.Unlock()
+		}
+		return
+	}
+	if e.cron != nil && strings.HasPrefix(strings.ToLower(trig), "cron:") {
+		if expr := strings.TrimSpace(trig[5:]); expr != "" {
+			id, cwd := wf.ID, wf.Cwd
+			if entryID, err := e.cron.AddFunc(expr, func() { _, _ = e.Run(id, cwd, nil) }); err == nil {
+				e.mu.Lock()
+				e.cronJobs[id] = entryID
+				e.mu.Unlock()
+			}
+		}
+	}
+}
+
+func (e *Engine) removeHookIndexLocked(workflowID string) {
+	for key, list := range e.hookIndex {
+		filtered := list[:0]
+		for _, wf := range list {
+			if wf.ID != workflowID {
+				filtered = append(filtered, wf)
+			}
+		}
+		if len(filtered) == 0 {
+			delete(e.hookIndex, key)
+		} else {
+			e.hookIndex[key] = filtered
 		}
 	}
 }
@@ -283,7 +352,7 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 	if err != nil {
 		return saved, err
 	}
-	e.ReloadCronTriggers()
+	e.syncWorkflowTriggers(saved)
 	// A webhook trigger gets an inbound endpoint (its id and secret survive edits); any other trigger drops it.
 	if isWebhook {
 		_, err = e.store.EnsureWebhookEndpoint(protocol.WebhookTargetWorkflow, saved.ID, preset)
@@ -296,7 +365,17 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 func (e *Engine) Delete(id string) error {
 	err := e.store.DeleteWorkflow(id)
 	if err == nil {
-		e.ReloadCronTriggers()
+		e.mu.Lock()
+		if e.cron != nil {
+			if entryID, ok := e.cronJobs[id]; ok {
+				e.cron.Remove(entryID)
+				delete(e.cronJobs, id)
+			}
+		}
+		if e.hookIndexLoaded {
+			e.removeHookIndexLocked(id)
+		}
+		e.mu.Unlock()
 		err = e.store.DeleteWebhookEndpoint(protocol.WebhookTargetWorkflow, id)
 	}
 	return err

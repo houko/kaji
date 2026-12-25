@@ -287,6 +287,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		s.handleDaemonBusyChanged(sm.Data)
 	case protocol.MsgScheduleRuntimeSnapshot:
 		s.handleScheduleRuntime(sm.Data)
+	case protocol.MsgAgentWorkerEvent:
+		s.handleAgentWorker(sm.Data)
 	case protocol.MsgAgentPRRefsEvent:
 		var update protocol.AgentPRRefsUpdate
 		if json.Unmarshal(sm.Data, &update) == nil {

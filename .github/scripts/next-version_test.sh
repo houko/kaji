@@ -9,7 +9,7 @@ git config user.name test
 git config user.email test@example.invalid
 git config commit.gpgsign false
 git config tag.gpgsign false
-mkdir -p apps/kaji
+mkdir -p apps/kaji packages/protocol
 
 commit() {
   printf 'name: Kaji\nversion: %s\n' "$1" > apps/kaji/nsgo.yaml
@@ -50,4 +50,17 @@ commit 0.1.5.0
 expect 'below the newest release' error
 commit 0.3.0
 expect 'three numbers' error
+protocol() { printf 'const (\n\tProtocolVersion = 9\n\tMinProtocolVersion = %s\n)\n' "$1" > packages/protocol/version.go; }
+protocol 1
+commit 0.2.0.0
+expect 'version 1 is what releases without the file speak' 0.2.0.1
+git tag v0.2.0.1
+protocol 2
+commit 0.2.0.0
+expect 'a build must not shut out older apps' error
+commit 0.3.0.0
+expect 'a raised version may' 0.3.0.0
+git tag v0.3.0.0
+commit 0.3.0.0
+expect 'build after that' 0.3.0.1
 echo ok

@@ -33,6 +33,12 @@ type ReviewNotesState struct {
 	pending *core.Signal[map[string]bool]
 	// edits counts the optimistic changes shown over the loaded timeline (updateThreads); a load started before the latest one, or while one was pending, is dropped (ReloadPR).
 	edits int
+
+	// Memoized anchored notes & comment lists so diff views and the comment column anchor once per diff/note change.
+	anchored       *core.Memo[[]protocol.ReviewNote]
+	anchoredByFile *core.Memo[map[string][]protocol.ReviewNote]
+	comments       *core.Memo[[]ReviewComment]
+	listed         *core.Memo[[]ReviewComment]
 }
 
 // ReviewDraft is a comment being written. Its AnchorText keeps it on its lines while the file changes.
@@ -54,8 +60,54 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 		pr:           core.NewSignalFunc(cx, prTimelineLoad{}, nil),
 		pending:      core.NewSignalFunc(cx, map[string]bool(nil), nil),
 	}
+	r.anchored = core.NewMemoFunc(cx, func() []protocol.ReviewNote {
+		sel := r.Selected()
+		if len(sel) == 0 {
+			return nil
+		}
+		return AnchorReviewNotes(sel, r.app.DiffFiles.Get())
+	}, nil)
+	r.anchoredByFile = core.NewMemoFunc(cx, func() map[string][]protocol.ReviewNote {
+		anchored := r.anchored.Get()
+		if len(anchored) == 0 {
+			return nil
+		}
+		m := make(map[string][]protocol.ReviewNote, len(anchored))
+		for _, n := range anchored {
+			m[n.File] = append(m[n.File], n)
+		}
+		return m
+	}, nil)
+	r.comments = core.NewMemoFunc(cx, func() []ReviewComment {
+		return MergeReviewComments(r.anchored.Get(), r.Threads())
+	}, nil)
+	r.listed = core.NewMemoFunc(cx, func() []ReviewComment {
+		return FilterReviewComments(r.comments.Get(), r.Filter.Get())
+	}, nil)
 	r.watchPR(cx)
 	return r
+}
+
+// Anchored returns the selected workspace's notes anchored once against the current diff files (tracked, memoized).
+func (r *ReviewNotesState) Anchored() []protocol.ReviewNote {
+	if r.anchored != nil {
+		return r.anchored.Get()
+	}
+	return AnchorReviewNotes(r.Selected(), r.app.DiffFiles.Get())
+}
+
+// AnchoredForFile returns the selected workspace's anchored notes for path in O(1) using the memoized per-file index (tracked).
+func (r *ReviewNotesState) AnchoredForFile(path string) []protocol.ReviewNote {
+	if r.anchoredByFile != nil {
+		return r.anchoredByFile.Get()[path]
+	}
+	var out []protocol.ReviewNote
+	for _, n := range AnchorReviewNotes(r.Selected(), r.app.DiffFiles.Get()) {
+		if n.File == path {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // Selected returns the selected workspace's notes in the order they were written (tracked).
@@ -310,15 +362,54 @@ func (r *ReviewNotesState) PostAsPRReview(number int, done func()) {
 
 // AnchorReviewNotes places notes in the diff files shown: each follows its anchor text in its side's content there, as the daemon does against the working tree, so the diff of the index, a branch or a turn shows it at the right line too. Notes on files the diff leaves out, or carries without contents, keep the daemon's lines.
 func AnchorReviewNotes(notes []protocol.ReviewNote, files []protocol.CheckoutDiffFile) []protocol.ReviewNote {
-	byPath := make(map[string]protocol.CheckoutDiffFile, len(files))
-	for _, f := range files {
-		byPath[f.Path] = f
+	if len(notes) == 0 {
+		return []protocol.ReviewNote{}
 	}
 	out := make([]protocol.ReviewNote, len(notes))
+	if len(files) == 0 {
+		copy(out, notes)
+		return out
+	}
+	// For a handful of notes against many files, scan backwards (last wins) without allocating a map.
+	if len(notes) <= 4 && len(files) > 8 {
+		for i, n := range notes {
+			out[i] = n
+			for j := len(files) - 1; j >= 0; j-- {
+				f := &files[j]
+				if f.Path != n.File {
+					continue
+				}
+				if !f.Binary && !f.TooLarge && !f.Deferred {
+					content := f.NewContent
+					if n.OnOldSide() {
+						content = f.OldContent
+					}
+					out[i] = protocol.ReanchorReviewNote(n, content)
+				}
+				break
+			}
+		}
+		return out
+	}
+	// Index only the file paths referenced by notes (storing slice index int instead of copying CheckoutDiffFile structs).
+	byPath := make(map[string]int, len(notes))
+	for i := range notes {
+		byPath[notes[i].File] = -1
+	}
+	for i := range files {
+		p := files[i].Path
+		if _, wanted := byPath[p]; wanted {
+			byPath[p] = i
+		}
+	}
 	for i, n := range notes {
 		out[i] = n
-		f, ok := byPath[n.File]
-		if !ok || f.Binary || f.TooLarge || f.Deferred {
+		fi, ok := byPath[n.File]
+		if !ok || fi < 0 {
+			continue
+		}
+		f := &files[fi]
+		if f.Binary || f.TooLarge || f.Deferred {
 			continue
 		}
 		content := f.NewContent

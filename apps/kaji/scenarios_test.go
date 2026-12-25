@@ -96,6 +96,7 @@ func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) 
 func TestKajiAttachmentsSentAlone(t *testing.T)    { chat.AttachmentsSentAlone(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
+func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
 func TestKajiUnreadHistoryIsNotEmpty(t *testing.T) { chat.UnreadHistoryIsNotEmpty(t) }
 func TestKajiTimelineHistoryWindow(t *testing.T)   { chat.TimelineHistoryWindow(t) }
@@ -145,10 +146,12 @@ func TestKajiAgentHostMigrationVisualAcceptance(t *testing.T) {
 func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	hosts.DaemonUpdateIdleGateVisualAcceptance(t)
 }
+func TestKajiDaemonCluster(t *testing.T)                   { hosts.DaemonCluster(t) }
 func TestKajiUpdateChannel(t *testing.T)                   { hosts.UpdateChannel(t) }
 func TestKajiUpdateChannelNeedsAnAppcast(t *testing.T)     { hosts.UpdateChannelNeedsAnAppcast(t) }
 func TestKajiNodesDesktop(t *testing.T)                    { hosts.NodesDesktop(t) }
 func TestKajiNodesPhone(t *testing.T)                      { hosts.NodesPhone(t) }
+func TestKajiAutomaticPlacement(t *testing.T)              { hosts.AutomaticPlacement(t) }
 func TestKajiHostResourcesVisualAcceptance(t *testing.T)   { hosts.HostResourcesVisualAcceptance(t) }
 func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) { hosts.KeepAgentsAliveVisualAcceptance(t) }
 func TestKajiQuitAsksAboutSubagents(t *testing.T)          { hosts.QuitAsksAboutSubagents(t) }
@@ -195,6 +198,7 @@ func TestKajiMobileNewTask(t *testing.T)                  { mobile.MobileNewTask
 func TestKajiMobileSpaces(t *testing.T)                   { mobile.MobileSpaces(t) }
 func TestKajiMobileSpacesViews(t *testing.T)              { mobile.MobileSpacesViews(t) }
 func TestKajiMobileSettingsPages(t *testing.T)            { mobile.MobileSettingsPages(t) }
+func TestKajiMobileLiveActivitySettings(t *testing.T)     { mobile.MobileLiveActivitySettings(t) }
 func TestKajiMobilePairingAnswers(t *testing.T)           { mobile.MobilePairingAnswers(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }

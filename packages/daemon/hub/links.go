@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
@@ -33,6 +34,36 @@ const (
 // ErrHostNotConnected is returned when a call targets a host whose link is not online.
 var ErrHostNotConnected = errors.New("connected host is not online")
 
+// hostIndex holds immutable O(1) lookup maps for saved connected hosts.
+type hostIndex struct {
+	byID       map[string]protocol.ConnectedHost
+	byServerID map[string]protocol.ConnectedHost
+	byName     map[string]protocol.ConnectedHost // lowercased host name
+}
+
+func buildHostIndex(hosts []protocol.ConnectedHost) *hostIndex {
+	idx := &hostIndex{
+		byID:       make(map[string]protocol.ConnectedHost, len(hosts)),
+		byServerID: make(map[string]protocol.ConnectedHost, len(hosts)),
+		byName:     make(map[string]protocol.ConnectedHost, len(hosts)),
+	}
+	for _, h := range hosts {
+		idx.byID[h.ID] = h
+		if h.ServerID != "" {
+			if _, exists := idx.byServerID[h.ServerID]; !exists {
+				idx.byServerID[h.ServerID] = h
+			}
+		}
+		if h.Name != "" {
+			lower := strings.ToLower(h.Name)
+			if _, exists := idx.byName[lower]; !exists {
+				idx.byName[lower] = h
+			}
+		}
+	}
+	return idx
+}
+
 // LinkManager keeps one persistent daemon link per enabled connected host (Paseo server/connected-hosts): it reconnects with capped backoff, pins the destination serverId on first contact, refuses self, duplicate and changed identities until the host is updated, and forwards calls for routed APIs and agent delegation.
 type LinkManager struct {
 	store         *store.Store
@@ -44,6 +75,7 @@ type LinkManager struct {
 	closed bool
 	// onEvent receives the push events a linked host sends this daemon, with the saved host's ID.
 	onEvent func(hostID string, sm protocol.SessionMessage)
+	index   atomic.Pointer[hostIndex]
 }
 
 type hostLink struct {
@@ -110,6 +142,7 @@ func (m *LinkManager) Sync() {
 	if err != nil {
 		return
 	}
+	m.index.Store(buildHostIndex(hosts))
 	want := make(map[string]protocol.ConnectedHost, len(hosts))
 	for _, h := range hosts {
 		if !h.Disabled {
@@ -340,6 +373,9 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 			h.Error = ""
 			if saved, err := m.store.SaveConnectedHost(h); err == nil {
 				cfg = saved
+				if hosts, err := m.store.ListConnectedHosts(); err == nil {
+					m.index.Store(buildHostIndex(hosts))
+				}
 			}
 		} else {
 			cfg.ServerID = info.ServerID
@@ -403,19 +439,26 @@ func (m *LinkManager) Overlay(hosts []protocol.ConnectedHost) []protocol.Connect
 // Resolve finds a saved host by id, pinned serverId, or name.
 func (m *LinkManager) Resolve(ref string) (protocol.ConnectedHost, bool) {
 	ref = strings.TrimSpace(ref)
-	hosts, err := m.store.ListConnectedHosts()
-	if err != nil || ref == "" {
+	if ref == "" {
 		return protocol.ConnectedHost{}, false
 	}
-	for _, h := range hosts {
-		if h.ID == ref || (h.ServerID != "" && h.ServerID == ref) {
-			return h, true
+	idx := m.index.Load()
+	if idx == nil {
+		hosts, err := m.store.ListConnectedHosts()
+		if err != nil {
+			return protocol.ConnectedHost{}, false
 		}
+		idx = buildHostIndex(hosts)
+		m.index.Store(idx)
 	}
-	for _, h := range hosts {
-		if strings.EqualFold(h.Name, ref) {
-			return h, true
-		}
+	if h, ok := idx.byID[ref]; ok {
+		return h, true
+	}
+	if h, ok := idx.byServerID[ref]; ok {
+		return h, true
+	}
+	if h, ok := idx.byName[strings.ToLower(ref)]; ok {
+		return h, true
 	}
 	return protocol.ConnectedHost{}, false
 }

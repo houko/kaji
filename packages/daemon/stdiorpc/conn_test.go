@@ -271,3 +271,68 @@ func TestLineReaderHasNoLengthCap(t *testing.T) {
 type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
+
+func BenchmarkStdioRPCRoundTrip(b *testing.B) {
+	clientR, peerW := io.Pipe()
+	peerR, clientW := io.Pipe()
+	c := New(clientW, clientR, Options{})
+	defer func() {
+		_ = c.Close()
+		_ = peerW.Close()
+	}()
+
+	go func() {
+		br := bufio.NewReaderSize(peerR, 64*1024)
+		for {
+			line, err := br.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			var req struct {
+				ID json.RawMessage `json:"id"`
+			}
+			if json.Unmarshal(line, &req) != nil || len(req.ID) == 0 {
+				continue
+			}
+			resp := append([]byte(`{"jsonrpc":"2.0","id":`), req.ID...)
+			resp = append(resp, `,"result":{"ok":true,"status":"done"}}`+"\n"...)
+			if _, err := peerW.Write(resp); err != nil {
+				return
+			}
+		}
+	}()
+
+	ctx := context.Background()
+	params := map[string]any{"sessionId": "sess-1", "delta": "streaming token output"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := c.Call(ctx, "session/update", params); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkStdioRPCReadStream(b *testing.B) {
+	const batch = 256
+	line := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","delta":"assistant output token chunk with typical markdown content"}}` + "\n"
+	payload := strings.Repeat(line, batch)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		done := make(chan struct{})
+		count := 0
+		c := New(nopWriteCloser{io.Discard}, strings.NewReader(payload), Options{
+			Handle: func(r *Request) {
+				count++
+				if count == batch {
+					close(done)
+				}
+			},
+		})
+		<-done
+		<-c.Drained()
+		_ = c.Close()
+	}
+}

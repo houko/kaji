@@ -85,6 +85,12 @@ type ServerFeatures struct {
 	TerminalsSurviveRestart bool `json:"terminalsSurviveRestart,omitempty"`
 	// UpdateGate advertises daemon.busy.request and daemon.prepare_restart.request, so an updating client can wait for the daemon to be idle.
 	UpdateGate bool `json:"updateGate,omitempty"`
+	// Cluster advertises daemon.cluster.get_status.request and daemon.cluster.action.request.
+	Cluster bool `json:"cluster,omitempty"`
+	// AgentWorker advertises agent.worker.get.request, on hosts where agents run in worker processes.
+	AgentWorker bool `json:"agentWorker,omitempty"`
+	// Placement means the daemon reports its load and follows CreateWorkspaceRequest.Placement.
+	Placement bool `json:"placement,omitempty"`
 	// RemoteDesktop advertises the remote_desktop.* requests and frames.
 	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
 	// RemoteDesktopVideo advertises remote_desktop.video.request and the remote_desktop_video_hello socket.
@@ -97,6 +103,8 @@ type ServerFeatures struct {
 	GoogleWork bool `json:"googleWork,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
+	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.
+	GitHost bool `json:"gitHost,omitempty"`
 	// AgentBrief advertises agent.brief.request.
 	AgentBrief bool `json:"agentBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).

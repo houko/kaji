@@ -44,6 +44,66 @@ func taskEntry(a *protocol.AgentSnapshot) TaskEntry {
 // BuildTaskFamily follows the selection back to its main task, then includes
 // all reachable descendants, even when a child has a separate worktree.
 func BuildTaskFamily(agents []protocol.AgentSnapshot, selected string) TaskFamily {
+	if selected == "" || len(agents) == 0 {
+		return TaskFamily{}
+	}
+	// Fast path: locate selected agent and check if any agent participates in a parent/child relationship.
+	var sel *protocol.AgentSnapshot
+	hasChildOfSel := false
+	hasAnyParent := false
+	for i := range agents {
+		a := &agents[i]
+		if a.Archived || a.SideChatOf != "" || a.ID == "" {
+			continue
+		}
+		if a.ID == selected {
+			sel = a
+		}
+		if a.ParentAgentID != "" {
+			hasAnyParent = true
+			if a.ParentAgentID == selected {
+				hasChildOfSel = true
+			}
+		}
+	}
+	if sel == nil {
+		return TaskFamily{}
+	}
+	// Standalone root agent with no children: zero map allocations.
+	if sel.ParentAgentID == "" && !hasChildOfSel {
+		family := TaskFamily{Main: taskEntry(sel)}
+		if len(sel.ProviderSubagents) == 0 {
+			return family
+		}
+		for _, sub := range sel.ProviderSubagents {
+			if sub.Dismissed || sub.ID == "" {
+				continue
+			}
+			e := TaskEntry{AgentID: sel.ID, TranscriptID: sub.ID, Updated: sub.UpdatedAt,
+				Title: cmp.Or(strings.TrimSpace(sub.Description), strings.TrimSpace(sub.Title), sub.Provider), Kind: AttentionWorking}
+			switch sub.Status {
+			case protocol.ProviderSubagentFailed:
+				e.Kind = AttentionFailed
+			case protocol.ProviderSubagentCompleted, protocol.ProviderSubagentCanceled:
+				e.Kind = AttentionIdle
+				e.Canceled = sub.Status == protocol.ProviderSubagentCanceled
+			}
+			if !e.Waiting && (e.Kind == AttentionIdle || e.Kind == AttentionReady) {
+				family.Completed = append(family.Completed, e)
+			} else {
+				family.Working = append(family.Working, e)
+			}
+		}
+		recent := func(a, b TaskEntry) int {
+			return cmp.Or(b.Updated.Compare(a.Updated), cmp.Compare(a.AgentID, b.AgentID), cmp.Compare(a.TranscriptID, b.TranscriptID))
+		}
+		slices.SortFunc(family.Working, recent)
+		slices.SortFunc(family.Completed, recent)
+		return family
+	}
+	if !hasAnyParent {
+		return TaskFamily{Main: taskEntry(sel)}
+	}
 	live := make(map[string]*protocol.AgentSnapshot, len(agents))
 	children := make(map[string][]*protocol.AgentSnapshot)
 	for i := range agents {

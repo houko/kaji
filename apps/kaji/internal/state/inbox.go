@@ -127,61 +127,155 @@ type InboxInput struct {
 // BuildInbox projects workspaces into the sidebar's status list through the attention ranking (RankWorkspaces), the sidebar's one list. A workspace without agents that no automation works on is a Draft, and a pinned one stays in Pinned whatever its state, until either is archived or snoozed. Needs you is always present, so its empty state can show; the other sections only when they have rows. Needs you, Failed and Ready list by rank: the longest waiting first within a kind, then idle workspaces most recently active first. Drafts and Working list the most recently active first, Pinned by rank, Snoozed the next to wake first, Done the most recently archived first.
 func BuildInbox(in InboxInput) []SidebarSection {
 	query := strings.ToLower(strings.TrimSpace(in.Query))
-	var listed []protocol.Workspace
-	for _, w := range in.Workspaces {
+	queryHasSpace := strings.IndexByte(query, ' ') >= 0
+
+	// Single pass over Agents builds workspace agent linked list and (when querying) latest preview text per workspace.
+	type prevEntry struct {
+		text string
+		at   time.Time
+	}
+	wsSpan := make(map[string]idxSpan, len(in.Workspaces))
+	nextIdx := make([]int, len(in.Agents))
+	var previewBest map[string]prevEntry
+	if query != "" {
+		previewBest = make(map[string]prevEntry, len(in.Workspaces))
+	}
+	for i := range in.Agents {
+		nextIdx[i] = -1
+		a := &in.Agents[i]
+		wsID := a.WorkspaceID
+		if sp, ok := wsSpan[wsID]; ok {
+			nextIdx[sp.tail] = i
+			sp.tail = i
+			wsSpan[wsID] = sp
+		} else {
+			wsSpan[wsID] = idxSpan{head: i, tail: i}
+		}
+		if query != "" && a.ParentAgentID == "" && a.LastAssistantText != "" {
+			cur, ok := previewBest[wsID]
+			if !ok || a.UpdatedAt.After(cur.at) {
+				previewBest[wsID] = prevEntry{text: a.LastAssistantText, at: a.UpdatedAt}
+			}
+		}
+	}
+
+	// Filter and rank lightweight rankMeta directly (zero Top AgentSnapshot copies, zero intermediate []protocol.Workspace copy).
+	metas := make([]rankMeta, 0, len(in.Workspaces))
+	for wi := range in.Workspaces {
+		w := &in.Workspaces[wi]
 		if in.LabelID != "" && !containsID(w.LabelIDs, in.LabelID) {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+WorkspacePreview(in.Agents, w.ID)), query) {
-			continue
+		if query != "" {
+			preview := previewBest[w.ID].text
+			matched := containsLower(w.Title, query) || containsLower(w.Branch, query) || containsLower(w.Cwd, query) || containsLower(preview, query)
+			if !matched && queryHasSpace {
+				matched = strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+preview), query)
+			}
+			if !matched {
+				continue
+			}
 		}
-		listed = append(listed, w)
+		metas = append(metas, rankWorkspaceMeta(0, wi, w, in.Agents, wsSpan, nextIdx, nil, in.Now, false))
 	}
-	started := map[string]bool{}
-	for _, a := range in.Agents {
-		started[a.WorkspaceID] = true
-	}
-	buckets := map[string][]protocol.Workspace{}
-	since := map[string]time.Time{}
-	for _, r := range RankWorkspaces(listed, in.Agents, in.Now) {
-		w := r.Workspace
+	sortRankMetas(metas)
+
+	// Map each ranked workspace to its inbox bucket index [0..7] without copying protocol.Workspace structs yet.
+	const (
+		bDrafts = iota
+		bPinned
+		bNeedsYou
+		bFailed
+		bReady
+		bWorking
+		bSnoozed
+		bDone
+		bCount
+	)
+	var counts [bCount]int
+	bucketOf := make([]uint8, len(metas))
+	for i := range metas {
+		m := &metas[i]
+		w := &in.Workspaces[m.wsIdx]
 		automated := in.Automated[w.ID]
-		sec := InboxDone
+		var b uint8
 		switch {
 		case w.Archived || in.Completed[w.ID]:
-		case r.Kind == AttentionSnoozed:
-			sec = InboxSnoozed
+			b = bDone
+		case m.kind == AttentionSnoozed:
+			b = bSnoozed
 		case w.Pinned:
-			sec = InboxPinned
-		case !started[w.ID] && !automated:
-			sec = InboxDrafts
+			b = bPinned
+		case !m.started && !automated:
+			b = bDrafts
 		default:
-			sec = attentionInboxSection(r.Kind, automated)
+			switch attentionInboxSection(m.kind, automated) {
+			case InboxNeedsYou:
+				b = bNeedsYou
+			case InboxFailed:
+				b = bFailed
+			case InboxWorking:
+				b = bWorking
+			case InboxSnoozed:
+				b = bSnoozed
+			default:
+				b = bReady
+			}
 		}
-		buckets[sec] = append(buckets[sec], w)
-		since[w.ID] = r.Since
+		bucketOf[i] = b
+		counts[b]++
 	}
-	for _, sec := range []string{InboxDrafts, InboxWorking} {
-		rows := buckets[sec]
-		sort.SliceStable(rows, func(i, j int) bool { return since[rows[i].ID].After(since[rows[j].ID]) })
-	}
-	snoozed := buckets[InboxSnoozed]
-	sort.SliceStable(snoozed, func(i, j int) bool { return snoozed[i].SnoozedUntil.Before(*snoozed[j].SnoozedUntil) })
-	done := buckets[InboxDone]
-	archivedAt := func(w protocol.Workspace) time.Time {
-		if w.ArchivedAt != nil {
-			return *w.ArchivedAt
+	// Allocate one flat index slab for per-bucket meta indices and one flat workspace slab for output sections.
+	idxSlab := make([]int, len(metas))
+	var bIdx [bCount][]int
+	off := 0
+	for b := 0; b < bCount; b++ {
+		if counts[b] > 0 {
+			bIdx[b] = idxSlab[off : off : off+counts[b]]
+			off += counts[b]
 		}
-		return since[w.ID]
 	}
-	sort.SliceStable(done, func(i, j int) bool { return archivedAt(done[i]).After(archivedAt(done[j])) })
+	for i, b := range bucketOf {
+		bIdx[b] = append(bIdx[b], i)
+	}
+	for _, b := range []int{bDrafts, bWorking} {
+		if rows := bIdx[b]; len(rows) > 1 {
+			sort.SliceStable(rows, func(i, j int) bool { return metas[rows[i]].since.After(metas[rows[j]].since) })
+		}
+	}
+	if rows := bIdx[bSnoozed]; len(rows) > 1 {
+		sort.SliceStable(rows, func(i, j int) bool {
+			return in.Workspaces[metas[rows[i]].wsIdx].SnoozedUntil.Before(*in.Workspaces[metas[rows[j]].wsIdx].SnoozedUntil)
+		})
+	}
+	if rows := bIdx[bDone]; len(rows) > 1 {
+		archivedAt := func(mi int) time.Time {
+			w := &in.Workspaces[metas[mi].wsIdx]
+			if w.ArchivedAt != nil {
+				return *w.ArchivedAt
+			}
+			return metas[mi].since
+		}
+		sort.SliceStable(rows, func(i, j int) bool { return archivedAt(rows[i]).After(archivedAt(rows[j])) })
+	}
 
-	out := make([]SidebarSection, 0, len(inboxSectionOrder))
-	for _, sec := range inboxSectionOrder {
-		if sec != InboxNeedsYou && len(buckets[sec]) == 0 {
+	wsSlab := make([]protocol.Workspace, len(metas))
+	wsOff := 0
+	out := make([]SidebarSection, 0, bCount)
+	for b, sec := range inboxSectionOrder {
+		rows := bIdx[b]
+		if sec != InboxNeedsYou && len(rows) == 0 {
 			continue
 		}
-		out = append(out, SidebarSection{Kind: "inbox", Key: "inbox:" + sec, Name: sec, Workspaces: buckets[sec]})
+		var wsSlice []protocol.Workspace
+		if len(rows) > 0 {
+			wsSlice = wsSlab[wsOff : wsOff+len(rows) : wsOff+len(rows)]
+			for i, mi := range rows {
+				wsSlice[i] = in.Workspaces[metas[mi].wsIdx]
+			}
+			wsOff += len(rows)
+		}
+		out = append(out, SidebarSection{Kind: "inbox", Key: "inbox:" + sec, Name: sec, Workspaces: wsSlice})
 	}
 	return out
 }
@@ -496,27 +590,73 @@ func (sh *ShellUIState) automatedUntracked() map[string]bool {
 	return AutomatedWorkspaces(app.Schedules.GetUntracked(), sh.ChangeRequestWatches.GetUntracked(), app.Agents.GetUntracked())
 }
 
-// InboxSections is the status list of the sidebar's workspaces, those the provenance filters hide left out (tracked); SidebarSections holds it in place while the sidebar is frozen.
-func (sh *ShellUIState) InboxSections() []SidebarSection {
+type cachedInboxSections struct {
+	sections []SidebarSection
+	nextWake time.Time
+}
+
+func earliestSnoozeWake(workspaces []protocol.Workspace, now time.Time) time.Time {
+	var next time.Time
+	for i := range workspaces {
+		u := workspaces[i].SnoozedUntil
+		if u == nil || protocol.IsSnoozeIndefinite(u) || !u.After(now) {
+			continue
+		}
+		if next.IsZero() || u.Before(next) {
+			next = *u
+		}
+	}
+	return next
+}
+
+func (sh *ShellUIState) computeInboxSections() cachedInboxSections {
 	app := sh.app
 	agents := app.Agents.Get()
 	hidden := sh.HiddenProvenance.Get()
-	completed := map[string]bool{}
+	allWS := app.Workspaces.Get()
 	var shown []protocol.Workspace
-	for _, w := range app.Workspaces.Get() {
-		if !workspaceHiddenByProvenance(w, agents, hidden) {
-			shown = append(shown, w)
-			completed[w.ID] = sh.IsCompleted(w.ID)
+	if len(hidden) == 0 {
+		shown = allWS
+	} else {
+		prov := newProvenanceIndex(agents, hidden)
+		shown = make([]protocol.Workspace, 0, len(allWS))
+		for i := range allWS {
+			if !prov.hiddenWorkspace(allWS[i]) {
+				shown = append(shown, allWS[i])
+			}
 		}
 	}
-	return BuildInbox(InboxInput{
+	completed := sh.completedWorkspaces()
+	var automated map[string]bool
+	scheds := app.Schedules.Get()
+	watches := sh.ChangeRequestWatches.Get()
+	if len(scheds) > 0 || len(watches) > 0 {
+		automated = AutomatedWorkspaces(scheds, watches, agents)
+	}
+	now := time.Now()
+	secs := BuildInbox(InboxInput{
 		Workspaces: shown, Completed: completed,
-		Agents:    app.Agents.Get(),
-		Automated: AutomatedWorkspaces(app.Schedules.Get(), sh.ChangeRequestWatches.Get(), app.Agents.Get()),
+		Agents:    agents,
+		Automated: automated,
 		Query:     app.SidebarFilter.Get(),
 		LabelID:   app.SelectedLabelID.Get(),
-		Now:       time.Now(),
+		Now:       now,
 	})
+	return cachedInboxSections{
+		sections: secs,
+		nextWake: earliestSnoozeWake(shown, now),
+	}
+}
+
+// InboxSections is the status list of the sidebar's workspaces, those the provenance filters hide left out (tracked); SidebarSections holds it in place while the sidebar is frozen.
+func (sh *ShellUIState) InboxSections() []SidebarSection {
+	if sh.inboxSections != nil {
+		cached := sh.inboxSections.Get()
+		if cached.nextWake.IsZero() || time.Now().Before(cached.nextWake) {
+			return cached.sections
+		}
+	}
+	return sh.computeInboxSections().sections
 }
 
 // refreshChangeRequestWatches loads the PR watches the inbox counts as active automation; the daemon pushes changes afterwards.

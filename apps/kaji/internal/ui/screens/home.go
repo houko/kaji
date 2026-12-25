@@ -332,6 +332,9 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
 		Face: homeChip(cx, "home-host-face", lucide.Server, func() string {
+			if app.Home.Placed() {
+				return locales.HomeAutomatic(cx)
+			}
 			id := app.ActiveHostID.Get()
 			for _, host := range app.Hosts.Get() {
 				if host.ID == id {
@@ -341,12 +344,24 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 			return id
 		}),
 		Children: []core.Node{
+			// The least loaded of the active host and the ones it is connected to.
+			core.Show{When: app.Home.CanPlace, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:   "home-host-automatic",
+					TextFunc: func() string { return locales.HomeAutomatic(cx) },
+					Checked:  app.Home.Placed,
+					OnSelect: func() { app.Home.SetAutomatic(true) },
+				}
+			}},
 			core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 				return motion.MenuItem{
 					TestID:   "home-host-" + item().ID,
 					TextFunc: func() string { return nonEmptyStr(item().Name, item().ID) },
-					Checked:  func() bool { return app.ActiveHostID.Get() == item().ID },
+					Checked:  func() bool { return app.ActiveHostID.Get() == item().ID && !app.Home.Placed() },
 					OnSelect: func() {
+						if core.Untracked(cx, app.Home.CanPlace) {
+							app.Home.SetAutomatic(false)
+						}
 						if host := item(); host.ID != app.ActiveHostID.GetUntracked() {
 							go app.ConnectHost(host)
 						}
@@ -600,6 +615,20 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 			cx.Post(ref.Focus)
 		})
 	})
+	projectNames := core.NewMemoFunc(cx, func() map[string]string {
+		ps := app.Projects.Get()
+		m := make(map[string]string, len(ps))
+		for _, p := range ps {
+			m[p.ID] = p.Name
+		}
+		return m
+	}, nil)
+	isSelected := core.NewSelector(cx, func() string {
+		if r, ok := h.Selected(); ok {
+			return r.Key
+		}
+		return ""
+	})
 	return core.Scroll{
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 		Children: []core.Node{
@@ -644,7 +673,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 								return motion.Action{TestID: "home-show-new", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.HomeNewWhileFrozen(cx, h.PendingWhileFrozen()) }, OnPress: func() { h.Freeze(state.FreezePointer|state.FreezeFocus, false); h.FocusDispatch.Set(true) }}
 							}},
 							core.Each(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
-								return homeSection(cx, app, sec)
+								return homeSection(cx, app, sec, projectNames.Get, isSelected)
 							}),
 						},
 					},
@@ -773,7 +802,7 @@ func homeSectionTitle(cx *core.Scope, key string) string {
 }
 
 // homeSection is a section's header, which opens and collapses it, and its rows; an empty Needs you says all is clear.
-func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSectionView) core.Node {
+func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSectionView, projectNames func() map[string]string, isSelected func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	key := sec().Key
@@ -850,7 +879,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 				},
 			},
 			core.Each(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
-				return homeRow(cx, app, row)
+				return homeRow(cx, app, row, projectNames, isSelected)
 			}),
 			core.Show{
 				When: func() bool { return sec().More > 0 },
@@ -874,20 +903,14 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 }
 
 // homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other agents' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane; in a compact window, which has no detail pane, and on a phone at any width, it opens the row, and a phone's rows never show as selected. A long press, or a secondary click, opens its menu.
-func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
+func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, projectNames func() map[string]string, isSelected func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	key := row().Key
 	wsID := row().Workspace.ID
-	selected := func() bool { return h.IsSelected(key) }
+	selected := func() bool { return isSelected(key) }
 	projectName := func() string {
-		id := row().Workspace.ProjectID
-		for _, p := range app.Projects.Get() {
-			if p.ID == id {
-				return p.Name
-			}
-		}
-		return ""
+		return projectNames()[row().Workspace.ProjectID]
 	}
 	title := func() string {
 		r := row()

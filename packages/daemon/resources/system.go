@@ -37,6 +37,10 @@ type hostProvider struct{}
 
 func (hostProvider) processes(ctx context.Context) ([]procInfo, error) { return listProcesses(ctx) }
 
+func (hostProvider) processesForOwners(ctx context.Context, owners []Owner) ([]procInfo, error) {
+	return listProcessesForOwners(ctx, owners)
+}
+
 func (hostProvider) cpuTimes(ctx context.Context) (cpu.TimesStat, error) {
 	times, err := cpu.TimesWithContext(ctx, false)
 	if err != nil {

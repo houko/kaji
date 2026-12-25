@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -24,7 +25,7 @@ type checkoutDiffSub struct {
 	client  *wsClient
 	root    string
 	req     protocol.CheckoutDiffSubscribeRequest
-	lastSig string
+	lastSig [sha256.Size]byte
 	running bool
 }
 
@@ -35,9 +36,32 @@ type checkoutDiffSubs struct {
 	ticking bool
 }
 
-func diffSignature(resp protocol.CheckoutDiffResponse) string {
-	b, _ := json.Marshal(resp)
-	return string(b)
+type diffRequestKey struct {
+	cwd              string
+	mode             protocol.CheckoutDiffMode
+	baseRef          string
+	ignoreWhitespace bool
+	fromRef          string
+	toRef            string
+}
+
+func diffKeyFor(req protocol.CheckoutDiffSubscribeRequest) diffRequestKey {
+	return diffRequestKey{
+		cwd:              req.Cwd,
+		mode:             req.Mode,
+		baseRef:          req.BaseRef,
+		ignoreWhitespace: req.IgnoreWhitespace,
+		fromRef:          req.FromRef,
+		toRef:            req.ToRef,
+	}
+}
+
+func diffSignature(resp protocol.CheckoutDiffResponse) [sha256.Size]byte {
+	h := sha256.New()
+	_ = json.NewEncoder(h).Encode(resp)
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return sum
 }
 
 func absRoot(cwd string) string {
@@ -49,6 +73,14 @@ func absRoot(cwd string) string {
 
 func (d *Daemon) computeSubscribedDiff(ctx context.Context, req protocol.CheckoutDiffSubscribeRequest) (protocol.CheckoutDiffResponse, error) {
 	return d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace, FromRef: req.FromRef, ToRef: req.ToRef})
+}
+
+// answer is what the subscriber is sent of its diff.
+func (s *checkoutDiffSub) answer(diff protocol.CheckoutDiffResponse) protocol.CheckoutDiffResponse {
+	if s.req.ChangesOnly {
+		diff.Files = nil
+	}
+	return diff
 }
 
 // subscribeCheckoutDiff registers a subscription, returns the initial diff, and starts watching its checkout.
@@ -95,7 +127,7 @@ func (d *Daemon) subscribeCheckoutDiff(ctx context.Context, client *wsClient, re
 	if startTicker {
 		go d.runDiffFallbackRefresh()
 	}
-	return protocol.CheckoutDiffSubscribeResponse{SubscriptionID: sub.id, Diff: diff}, nil
+	return protocol.CheckoutDiffSubscribeResponse{SubscriptionID: sub.id, Diff: sub.answer(diff)}, nil
 }
 
 func (d *Daemon) unsubscribeCheckoutDiff(client *wsClient, id string) bool {
@@ -130,23 +162,37 @@ func (d *Daemon) refreshCheckoutDiffs(root string) {
 	}
 	reg.mu.Unlock()
 
+	// Group identical diff requests so N clients watching the same checkout compute git diff and its hash once.
+	type diffResult struct {
+		diff protocol.CheckoutDiffResponse
+		sig  [sha256.Size]byte
+		err  error
+	}
+	computed := make(map[diffRequestKey]diffResult, len(due))
 	for _, s := range due {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		diff, err := d.computeSubscribedDiff(ctx, s.req)
-		cancel()
+		key := diffKeyFor(s.req)
+		res, ok := computed[key]
+		if !ok {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			diff, err := d.computeSubscribedDiff(ctx, s.req)
+			cancel()
+			res = diffResult{diff: diff, err: err}
+			if err == nil {
+				res.sig = diffSignature(diff)
+			}
+			computed[key] = res
+		}
 		reg.mu.Lock()
 		s.running = false
 		_, live := reg.byID[s.id]
 		changed := false
-		if err == nil && live {
-			if sig := diffSignature(diff); sig != s.lastSig {
-				s.lastSig = sig
-				changed = true
-			}
+		if res.err == nil && live && res.sig != s.lastSig {
+			s.lastSig = res.sig
+			changed = true
 		}
 		reg.mu.Unlock()
 		if changed {
-			d.sendSessionReply(s.client, protocol.MsgCheckoutDiffUpdateEvent, "", protocol.CheckoutDiffUpdate{SubscriptionID: s.id, Diff: diff}, nil)
+			d.sendSessionReply(s.client, protocol.MsgCheckoutDiffUpdateEvent, "", protocol.CheckoutDiffUpdate{SubscriptionID: s.id, Diff: s.answer(res.diff)}, nil)
 		}
 	}
 }

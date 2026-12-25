@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -70,79 +72,222 @@ func EnsureBotFiles(dir, soul, initialMemory string) error {
 			return err
 		}
 	}
+	invalidateMemorySnapshotCache(dir)
 	return nil
+}
+
+type fileFingerprint struct {
+	path   string
+	exists bool
+	info   os.FileInfo
+}
+
+func statFingerprint(path string) fileFingerprint {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileFingerprint{path: path}
+	}
+	return fileFingerprint{path: path, exists: true, info: info}
+}
+
+func (fp fileFingerprint) valid() bool {
+	info, err := os.Stat(fp.path)
+	if err != nil {
+		return !fp.exists
+	}
+	if !fp.exists {
+		return false
+	}
+	return os.SameFile(fp.info, info) &&
+		fp.info.Size() == info.Size() &&
+		fp.info.ModTime().Equal(info.ModTime()) &&
+		fp.info.IsDir() == info.IsDir()
+}
+
+type cachedMemorySnapshot struct {
+	soul      fileFingerprint
+	memory    fileFingerprint
+	prev      fileFingerprint
+	diff      fileFingerprint
+	memDir    fileFingerprint
+	topics    []fileFingerprint
+	skillsDir fileFingerprint
+	skillDirs []fileFingerprint
+	skills    []fileFingerprint
+	snap      protocol.BotMemorySnapshot
+}
+
+func (c *cachedMemorySnapshot) valid() bool {
+	if !c.soul.valid() || !c.memory.valid() || !c.prev.valid() || !c.diff.valid() || !c.memDir.valid() || !c.skillsDir.valid() {
+		return false
+	}
+	for i := range c.topics {
+		if !c.topics[i].valid() {
+			return false
+		}
+	}
+	for i := range c.skillDirs {
+		if !c.skillDirs[i].valid() {
+			return false
+		}
+	}
+	for i := range c.skills {
+		if !c.skills[i].valid() {
+			return false
+		}
+	}
+	return true
+}
+
+const maxMemSnapshotCacheEntries = 256
+
+var (
+	memSnapCacheMu sync.RWMutex
+	memSnapCache   = make(map[string]*cachedMemorySnapshot)
+)
+
+func invalidateMemorySnapshotCache(dir string) {
+	if dir == "" {
+		return
+	}
+	memSnapCacheMu.Lock()
+	delete(memSnapCache, dir)
+	memSnapCacheMu.Unlock()
+}
+
+func cloneMemorySnapshot(snap protocol.BotMemorySnapshot, botID string) protocol.BotMemorySnapshot {
+	snap.BotID = botID
+	if len(snap.Topics) > 0 {
+		snap.Topics = slices.Clone(snap.Topics)
+	}
+	if len(snap.Skills) > 0 {
+		snap.Skills = slices.Clone(snap.Skills)
+	}
+	return snap
 }
 
 // ReadMemorySnapshot loads SOUL.md, MEMORY.md, memory/*.md, skills/*/SKILL.md, and undo metadata.
 func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
+	if dir != "" {
+		memSnapCacheMu.RLock()
+		cached := memSnapCache[dir]
+		memSnapCacheMu.RUnlock()
+		if cached != nil && cached.valid() {
+			return cloneMemorySnapshot(cached.snap, botID), nil
+		}
+	}
+
 	snap := protocol.BotMemorySnapshot{
 		BotID: botID,
 		Dir:   dir,
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, soulFileName)); err == nil {
-		snap.Soul = string(b)
+	soulPath := filepath.Join(dir, soulFileName)
+	memPath := filepath.Join(dir, memoryFileName)
+	prevPath := filepath.Join(dir, memoryPrevFileName)
+	diffPath := filepath.Join(dir, memoryDiffFileName)
+	memDirPath := filepath.Join(dir, "memory")
+	skillsDirPath := filepath.Join(dir, "skills")
+
+	entry := &cachedMemorySnapshot{
+		soul:      statFingerprint(soulPath),
+		memory:    statFingerprint(memPath),
+		prev:      statFingerprint(prevPath),
+		diff:      statFingerprint(diffPath),
+		memDir:    statFingerprint(memDirPath),
+		skillsDir: statFingerprint(skillsDirPath),
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, memoryFileName)); err == nil {
-		snap.Memory = string(b)
+
+	if entry.soul.exists {
+		if b, err := os.ReadFile(soulPath); err == nil {
+			snap.Soul = string(b)
+		}
 	}
-	if info, err := os.Stat(filepath.Join(dir, memoryPrevFileName)); err == nil && !info.IsDir() {
+	if entry.memory.exists {
+		if b, err := os.ReadFile(memPath); err == nil {
+			snap.Memory = string(b)
+		}
+	}
+	if entry.prev.exists && !entry.prev.info.IsDir() {
 		snap.CanUndoMemory = true
-		t := info.ModTime().UTC()
+		t := entry.prev.info.ModTime().UTC()
 		snap.LastMemoryAt = &t
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, memoryDiffFileName)); err == nil {
-		snap.LastMemoryDiff = string(b)
+	if entry.diff.exists {
+		if b, err := os.ReadFile(diffPath); err == nil {
+			snap.LastMemoryDiff = string(b)
+		}
 	}
 
 	// Read topic memory files.
-	if entries, err := os.ReadDir(filepath.Join(dir, "memory")); err == nil {
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
-				continue
+	if entry.memDir.exists && entry.memDir.info.IsDir() {
+		if entries, err := os.ReadDir(memDirPath); err == nil {
+			for _, e := range entries {
+				if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
+					continue
+				}
+				full := filepath.Join(memDirPath, e.Name())
+				fp := statFingerprint(full)
+				data, err := os.ReadFile(full)
+				if err != nil {
+					continue
+				}
+				var mod time.Time
+				if fp.exists {
+					mod = fp.info.ModTime().UTC()
+					entry.topics = append(entry.topics, fp)
+				}
+				slug := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+				snap.Topics = append(snap.Topics, protocol.BotMemoryTopic{
+					Slug:      slug,
+					Content:   string(data),
+					UpdatedAt: mod,
+				})
 			}
-			full := filepath.Join(dir, "memory", e.Name())
-			data, err := os.ReadFile(full)
-			if err != nil {
-				continue
-			}
-			var mod time.Time
-			if info, err := e.Info(); err == nil {
-				mod = info.ModTime().UTC()
-			}
-			slug := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
-			snap.Topics = append(snap.Topics, protocol.BotMemoryTopic{
-				Slug:      slug,
-				Content:   string(data),
-				UpdatedAt: mod,
-			})
+			sort.Slice(snap.Topics, func(i, j int) bool { return snap.Topics[i].Slug < snap.Topics[j].Slug })
 		}
-		sort.Slice(snap.Topics, func(i, j int) bool { return snap.Topics[i].Slug < snap.Topics[j].Slug })
 	}
 
 	// Read skills/<slug>/SKILL.md files.
-	if entries, err := os.ReadDir(filepath.Join(dir, "skills")); err == nil {
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
+	if entry.skillsDir.exists && entry.skillsDir.info.IsDir() {
+		if entries, err := os.ReadDir(skillsDirPath); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() {
+					continue
+				}
+				subDir := filepath.Join(skillsDirPath, e.Name())
+				entry.skillDirs = append(entry.skillDirs, statFingerprint(subDir))
+				skillPath := filepath.Join(subDir, "SKILL.md")
+				fp := statFingerprint(skillPath)
+				if !fp.exists {
+					continue
+				}
+				data, err := os.ReadFile(skillPath)
+				if err != nil {
+					continue
+				}
+				entry.skills = append(entry.skills, fp)
+				snap.Skills = append(snap.Skills, protocol.BotSkillFile{
+					Slug:      e.Name(),
+					Content:   string(data),
+					UpdatedAt: fp.info.ModTime().UTC(),
+				})
 			}
-			skillPath := filepath.Join(dir, "skills", e.Name(), "SKILL.md")
-			data, err := os.ReadFile(skillPath)
-			if err != nil {
-				continue
-			}
-			var mod time.Time
-			if info, err := os.Stat(skillPath); err == nil {
-				mod = info.ModTime().UTC()
-			}
-			snap.Skills = append(snap.Skills, protocol.BotSkillFile{
-				Slug:      e.Name(),
-				Content:   string(data),
-				UpdatedAt: mod,
-			})
+			sort.Slice(snap.Skills, func(i, j int) bool { return snap.Skills[i].Slug < snap.Skills[j].Slug })
 		}
-		sort.Slice(snap.Skills, func(i, j int) bool { return snap.Skills[i].Slug < snap.Skills[j].Slug })
 	}
-	return snap, nil
+
+	if dir != "" {
+		cachedSnap := snap
+		cachedSnap.BotID = ""
+		entry.snap = cachedSnap
+		memSnapCacheMu.Lock()
+		if len(memSnapCache) >= maxMemSnapshotCacheEntries {
+			clear(memSnapCache)
+		}
+		memSnapCache[dir] = entry
+		memSnapCacheMu.Unlock()
+	}
+	return cloneMemorySnapshot(snap, botID), nil
 }
 
 // WriteSoul overwrites SOUL.md inside the bot folder.
@@ -150,7 +295,9 @@ func WriteSoul(dir, content string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return config.WriteFileAtomic(filepath.Join(dir, soulFileName), []byte(content), 0o600)
+	err := config.WriteFileAtomic(filepath.Join(dir, soulFileName), []byte(content), 0o600)
+	invalidateMemorySnapshotCache(dir)
+	return err
 }
 
 // WriteMemory writes MEMORY.md, optionally saving the previous copy and diff summary for Undo.
@@ -173,6 +320,7 @@ func WriteMemory(dir, content string, saveBackup bool) (string, error) {
 	if err := config.WriteFileAtomic(memPath, []byte(content), 0o600); err != nil {
 		return "", err
 	}
+	invalidateMemorySnapshotCache(dir)
 	return diffSummary, nil
 }
 
@@ -191,6 +339,7 @@ func UndoMemory(dir string) error {
 	}
 	_ = os.Remove(prevPath)
 	_ = os.Remove(filepath.Join(dir, memoryDiffFileName))
+	invalidateMemorySnapshotCache(dir)
 	return nil
 }
 
@@ -209,9 +358,12 @@ func WriteMemoryTopic(dir, rawSlug, content string) (string, error) {
 		if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
+		invalidateMemorySnapshotCache(dir)
 		return slug, nil
 	}
-	return slug, config.WriteFileAtomic(target, []byte(content), 0o600)
+	err = config.WriteFileAtomic(target, []byte(content), 0o600)
+	invalidateMemorySnapshotCache(dir)
+	return slug, err
 }
 
 // WriteSkill creates or updates skills/<slug>/SKILL.md inside the bot folder.
@@ -225,12 +377,15 @@ func WriteSkill(dir, rawSlug, content string) (string, error) {
 		if err := os.RemoveAll(skillDir); err != nil {
 			return "", err
 		}
+		invalidateMemorySnapshotCache(dir)
 		return slug, nil
 	}
 	if err := os.MkdirAll(skillDir, 0o700); err != nil {
 		return "", err
 	}
-	return slug, config.WriteFileAtomic(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o600)
+	err = config.WriteFileAtomic(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o600)
+	invalidateMemorySnapshotCache(dir)
+	return slug, err
 }
 
 func computeLineDiffSummary(before, after string) string {
