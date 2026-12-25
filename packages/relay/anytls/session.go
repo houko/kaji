@@ -91,11 +91,18 @@ func (s *session) write(frames []byte) error {
 	s.packet++
 	for _, b := range s.pad.split(n, frames) {
 		if _, err := s.conn.Write(b); err != nil {
-			s.fail(err)
-			return err
+			s.fail(s.explain(err))
+			return s.failure()
 		}
 	}
 	return nil
+}
+
+// failure is what ended the session first, or nil.
+func (s *session) failure() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
 }
 
 func (s *session) fail(err error) {
@@ -141,7 +148,9 @@ func (s *session) read() {
 func (s *session) explain(err error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.confirmed && !s.v2 && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
+	// The end can also show as a reset or a broken pipe, depending on what was still on its way.
+	var ne net.Error
+	if !s.confirmed && !s.v2 && !(errors.As(err, &ne) && ne.Timeout()) {
 		return ErrRefused
 	}
 	if errors.Is(err, io.EOF) {
@@ -168,7 +177,7 @@ func (s *session) handle(cmd byte, id uint32, data []byte) error {
 			return nil
 		}
 		if len(data) > 0 {
-			st.end(fmt.Errorf("the AnyTLS server could not reach the computer: %s", printable(data)))
+			st.end(&UnreachableError{Reason: printable(data)})
 			return nil
 		}
 		s.mu.Lock()

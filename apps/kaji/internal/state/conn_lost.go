@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // watchLost keeps LostAt: when the active host's connection dropped, the zero time while it holds or before it first came up.
@@ -38,6 +39,10 @@ func dialReason(err error) string {
 	var op *net.OpError
 	if errors.As(err, &op) {
 		return op.Error()
+	}
+	var unreachable *anytls.UnreachableError
+	if errors.As(err, &unreachable) {
+		return unreachable.Error()
 	}
 	return err.Error()
 }

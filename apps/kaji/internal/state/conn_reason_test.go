@@ -5,6 +5,7 @@ package state
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // deafHost takes connections on addr and hangs up at once, counting them, until stop.
@@ -189,6 +191,9 @@ func TestDialReasonIsWhatTheSystemSaid(t *testing.T) {
 	}
 	if got := dialReason(err); !strings.HasPrefix(got, "dial tcp "+l.Addr().String()+": ") {
 		t.Fatalf("reason = %q, from %q", got, err)
+	}
+	if got := dialReason(fmt.Errorf("dial ws://10.0.0.2:6767/ws: %w", &anytls.UnreachableError{Reason: "no route to host"})); got != "the AnyTLS server could not reach the computer: no route to host" {
+		t.Errorf("reason of a computer the AnyTLS server cannot reach = %q", got)
 	}
 	if got := dialReason(errors.New("the token was refused")); got != "the token was refused" {
 		t.Fatalf("another failure became %q", got)
