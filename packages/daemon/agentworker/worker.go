@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -66,7 +67,7 @@ type worker struct {
 	mu                 sync.Mutex
 	cond               *sync.Cond // signals new log entries and connection changes
 	log                []entry
-	sessionScopedCount int
+	sessionScopedCount atomic.Int32
 	askEntryCount      int
 	seq                uint64
 	turns              map[string]*workerTurn
@@ -243,7 +244,7 @@ func (w *worker) appendLocked(e entry) {
 	w.seq++
 	e.Seq = w.seq
 	if e.sessionScoped() {
-		w.sessionScopedCount++
+		w.sessionScopedCount.Add(1)
 	}
 	if e.Kind == kindPermission || e.Kind == kindQuestion {
 		w.askEntryCount++
@@ -259,7 +260,7 @@ func (w *worker) deleteLogLocked(drop func(e entry) bool) {
 			return false
 		}
 		if e.sessionScoped() {
-			w.sessionScopedCount--
+			w.sessionScopedCount.Add(-1)
 		}
 		if e.Kind == kindPermission || e.Kind == kindQuestion {
 			w.askEntryCount--
@@ -313,7 +314,7 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 		}
 		w.conn, w.lost = conn, lost
 		w.compactLocked()
-		if w.sessionScopedCount > 0 {
+		if w.sessionScopedCount.Load() > 0 {
 			w.deleteLogLocked(func(e entry) bool { return e.Kind == kindReplayed })
 		}
 		w.appendLocked(entry{Kind: kindReplayed})
@@ -361,15 +362,12 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 		w.answer(p)
 		_ = r.Reply(struct{}{}, err)
 	case methodAck:
-		w.mu.Lock()
-		if w.sessionScopedCount == 0 {
-			w.mu.Unlock()
+		if w.sessionScopedCount.Load() == 0 {
 			return
 		}
-		w.mu.Unlock()
 		p, _ := decode[ackParams](r.Params)
 		w.mu.Lock()
-		if w.sessionScopedCount > 0 {
+		if w.sessionScopedCount.Load() > 0 {
 			w.deleteLogLocked(func(e entry) bool { return e.sessionScoped() && e.Seq <= p.Seq })
 		}
 		w.mu.Unlock()
@@ -409,9 +407,10 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 // send delivers the log to conn while it is the worker's connection.
 func (w *worker) send(conn *stdiorpc.Conn) {
 	var sent uint64
+	var batchBuf [64]entry
 	for {
 		w.mu.Lock()
-		var batch []entry
+		n := 0
 		for {
 			if w.conn != conn {
 				w.mu.Unlock()
@@ -419,16 +418,20 @@ func (w *worker) send(conn *stdiorpc.Conn) {
 			}
 			i, _ := slices.BinarySearchFunc(w.log, sent+1, func(e entry, seq uint64) int { return cmp.Compare(e.Seq, seq) })
 			if i < len(w.log) {
-				batch = slices.Clone(w.log[i:min(len(w.log), i+64)])
+				n = copy(batchBuf[:], w.log[i:min(len(w.log), i+len(batchBuf))])
 				break
 			}
 			w.cond.Wait()
 		}
 		w.mu.Unlock()
-		if conn.Notify(methodEvents, batch) != nil {
+		batch := batchBuf[:n]
+		lastSeq := batch[n-1].Seq
+		err := conn.Notify(methodEvents, batch)
+		clear(batch)
+		if err != nil {
 			return
 		}
-		sent = batch[len(batch)-1].Seq
+		sent = lastSeq
 	}
 }
 

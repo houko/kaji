@@ -87,15 +87,17 @@ func BuildContextHandoff(rows []protocol.TimelineRow, opts ContextHandoffOptions
 
 	// The work state always covers the whole timeline, so a resumed session also learns what it did before it was parked.
 	workState := handoffWorkState(rows, budget/4)
-	bodyBudget := budget - len(wrapChatHistory(opts.Header, ""))
+	const (
+		wrapOpen  = "<chat-history-summary>\n"
+		wrapMid   = "\n\n"
+		wrapClose = "\n</chat-history-summary>"
+	)
+	wrapOverhead := len(wrapOpen) + len(opts.Header) + len(wrapMid) + len(wrapClose)
+	bodyBudget := budget - wrapOverhead
 	if workState != "" {
 		bodyBudget -= len(workState) + 2
 	}
-	body := fitHandoffScope(scope, opts, bodyBudget)
-	if workState != "" {
-		body += "\n\n" + workState
-	}
-	return wrapChatHistory(opts.Header, body) + "\n\n"
+	return buildWrappedHandoff(scope, opts, bodyBudget, workState)
 }
 
 // hasHandoffEntry reports whether handoffEntryText(item) would return a non-empty string, without allocating.
@@ -128,17 +130,27 @@ func hasNonSpace(s string) bool {
 	return false
 }
 
-// fitHandoffScope lazily formats only the rows that fit inside budget (the pinned first user message
-// and the newest tail rows), counting omitted middle entries without formatting their text.
-func fitHandoffScope(scope []protocol.TimelineRow, opts ContextHandoffOptions, budget int) string {
+// buildWrappedHandoff lazily formats only the rows that fit inside budget (the pinned first user message
+// and the newest tail rows), writing the complete <chat-history-summary> block in a single strings.Builder
+// to avoid intermediate body/workState/wrapper string copies.
+func buildWrappedHandoff(scope []protocol.TimelineRow, opts ContextHandoffOptions, budget int, workState string) string {
 	type indexedEntry struct {
 		scopeIdx int
 		seq      int64
 		text     string
 	}
+	const (
+		wrapOpen  = "<chat-history-summary>\n"
+		wrapMid   = "\n\n"
+		wrapClose = "\n</chat-history-summary>\n\n"
+	)
+	wrapExtra := len(wrapOpen) + len(opts.Header) + len(wrapMid) + len(wrapClose)
+	if workState != "" {
+		wrapExtra += 2 + len(workState)
+	}
 
 	// Walk newest-first while entries could still all fit unclipped within budget.
-	var tail []indexedEntry
+	tail := make([]indexedEntry, 0, min(len(scope), 128))
 	unclippedTotal := -1
 	fitsAll := true
 	scanIdx := len(scope) - 1
@@ -157,17 +169,23 @@ func fitHandoffScope(scope []protocol.TimelineRow, opts ContextHandoffOptions, b
 	}
 
 	if fitsAll {
-		// Every entry in scope fits unclipped: join in chronological order.
+		// Every entry in scope fits unclipped: join in chronological order directly inside the wrapper.
 		var b strings.Builder
-		if unclippedTotal > 0 {
-			b.Grow(unclippedTotal)
-		}
+		b.Grow(max(unclippedTotal, 0) + wrapExtra)
+		b.WriteString(wrapOpen)
+		b.WriteString(opts.Header)
+		b.WriteString(wrapMid)
 		for i := len(tail) - 1; i >= 0; i-- {
 			if i < len(tail)-1 {
 				b.WriteByte('\n')
 			}
 			b.WriteString(tail[i].text)
 		}
+		if workState != "" {
+			b.WriteString("\n\n")
+			b.WriteString(workState)
+		}
+		b.WriteString(wrapClose)
 		return b.String()
 	}
 
@@ -256,7 +274,7 @@ func fitHandoffScope(scope []protocol.TimelineRow, opts ContextHandoffOptions, b
 		note = omissionNoteRange(opts.SessionID, omittedCount, firstOmittedSeq, lastOmittedSeq)
 	}
 
-	outLen := 0
+	outLen := wrapExtra
 	count := 0
 	if pinnedIdx >= 0 {
 		outLen += len(pinnedText)
@@ -276,6 +294,9 @@ func fitHandoffScope(scope []protocol.TimelineRow, opts ContextHandoffOptions, b
 
 	var b strings.Builder
 	b.Grow(outLen)
+	b.WriteString(wrapOpen)
+	b.WriteString(opts.Header)
+	b.WriteString(wrapMid)
 	wrote := false
 	writeLine := func(s string) {
 		if wrote {
@@ -293,6 +314,11 @@ func fitHandoffScope(scope []protocol.TimelineRow, opts ContextHandoffOptions, b
 	for i := len(kept) - 1; i >= 0; i-- {
 		writeLine(kept[i])
 	}
+	if workState != "" {
+		b.WriteString("\n\n")
+		b.WriteString(workState)
+	}
+	b.WriteString(wrapClose)
 	return b.String()
 }
 
@@ -436,7 +462,7 @@ func handoffWorkState(rows []protocol.TimelineRow, budget int) string {
 		if len(fileFacts) >= maxWorkStateFiles && len(commandFacts) >= maxWorkStateCommands {
 			break
 		}
-		r := rows[i]
+		r := &rows[i]
 		d := r.Item.Detail
 		if r.Item.Type != protocol.TimelineToolCall || d == nil {
 			continue
@@ -464,32 +490,47 @@ func handoffWorkState(rows []protocol.TimelineRow, budget int) string {
 	const filesTitle = "\nChanged files:"
 	const commandsTitle = "\nCommands run:"
 	remaining := budget - len(title) - len(filesTitle) - len(commandsTitle)
-	take := func(facts []string) []string {
-		var lines []string
+	take := func(facts []string) ([]string, int) {
+		n := 0
+		bytesLen := 0
 		for _, line := range facts {
 			if len(line)+1 > remaining {
 				break
 			}
-			lines = append(lines, line)
+			n++
+			bytesLen += len(line) + 1
 			remaining -= len(line) + 1
 		}
-		for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
-			lines[i], lines[j] = lines[j], lines[i]
-		}
-		return lines
+		return facts[:n], bytesLen
 	}
-	fileLines := take(fileFacts)
-	commandLines := take(commandFacts)
+	fileLines, fileBytes := take(fileFacts)
+	commandLines, cmdBytes := take(commandFacts)
 	if len(fileLines) == 0 && len(commandLines) == 0 {
 		return ""
 	}
-	var b strings.Builder
-	b.WriteString(title)
+	totalLen := len(title)
 	if len(fileLines) > 0 {
-		b.WriteString(filesTitle + "\n" + strings.Join(fileLines, "\n"))
+		totalLen += len(filesTitle) + fileBytes
 	}
 	if len(commandLines) > 0 {
-		b.WriteString(commandsTitle + "\n" + strings.Join(commandLines, "\n"))
+		totalLen += len(commandsTitle) + cmdBytes
+	}
+	var b strings.Builder
+	b.Grow(totalLen)
+	b.WriteString(title)
+	if len(fileLines) > 0 {
+		b.WriteString(filesTitle)
+		for i := len(fileLines) - 1; i >= 0; i-- {
+			b.WriteByte('\n')
+			b.WriteString(fileLines[i])
+		}
+	}
+	if len(commandLines) > 0 {
+		b.WriteString(commandsTitle)
+		for i := len(commandLines) - 1; i >= 0; i-- {
+			b.WriteByte('\n')
+			b.WriteString(commandLines[i])
+		}
 	}
 	return b.String()
 }
