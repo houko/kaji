@@ -949,6 +949,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
+			RunningScripts:          true,
 			ChildAgentModel:         true,
 			DispatchAttachments:     true,
 			TaskRules:               true,
@@ -1020,6 +1021,10 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 			sm.Data = raw
 		}
 	}
+	d.sendSessionMessage(client, sm)
+}
+
+func (d *Daemon) sendSessionMessage(client *wsClient, sm protocol.SessionMessage) {
 	smBytes, _ := json.Marshal(sm)
 	envBytes, _ := json.Marshal(protocol.Envelope{
 		Type:    protocol.EnvelopeSession,
@@ -1087,6 +1092,14 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 			_ = d.terminals.ResizeBySlot(frame.Slot, dims.Rows, dims.Cols)
 		}
 	}
+}
+
+// readTransfer reads the workspace file a client downloads, or the version of it that meta.Blob names.
+func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) ([]byte, error) {
+	if meta.Blob != "" {
+		return d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
+	}
+	return d.files.ReadBytes(meta.Cwd, meta.Path)
 }
 
 func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
@@ -1212,12 +1225,12 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	}
 }
 
-// sendFile streams one workspace file to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
+// sendFile streams one workspace file, or the version of it that meta.Blob names, to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
 func (d *Daemon) sendFile(client *wsClient, streamID uint32, meta protocol.FileBeginMeta) {
 	send := func(op protocol.FileTransferOpcode, payload []byte) {
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(op, streamID, payload))
 	}
-	data, err := d.files.ReadBytes(meta.Cwd, meta.Path)
+	data, err := d.readTransfer(context.Background(), meta)
 	if err != nil {
 		send(protocol.FileOpError, []byte(err.Error()))
 		return
@@ -1935,8 +1948,21 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd         string `json:"cwd"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		list := d.scripts.ListStatuses(req.WorkspaceID, req.Cwd)
-		d.sendSessionReply(client, protocol.MsgScriptListResp, sm.RequestID, list, nil)
+		list, err := d.scripts.ListStatuses(req.WorkspaceID, req.Cwd)
+		// What is wrong with kaji.yaml travels beside the scripts that still run instead of replacing them; an older client reads only the list.
+		reply := protocol.SessionMessage{Type: protocol.MsgScriptListResp, RequestID: sm.RequestID}
+		reply.Data, _ = protocol.MarshalSessionPayload(list)
+		if err != nil {
+			reply.Error = err.Error()
+		}
+		d.sendSessionMessage(client, reply)
+
+	case protocol.MsgScriptRunningReq:
+		running := d.scripts.Running()
+		for i := range running {
+			running[i].OutputTail = ""
+		}
+		d.sendSessionReply(client, protocol.MsgScriptRunningResp, sm.RequestID, running, nil)
 
 	case protocol.MsgScriptStartReq:
 		var req struct {

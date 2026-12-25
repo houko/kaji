@@ -302,6 +302,8 @@ type AgentSnapshot struct {
 	BackgroundWork []BackgroundWorkItem `json:"backgroundWork,omitempty"`
 	// ProviderSubagents are subagents spawned inside the provider harness, oldest first.
 	ProviderSubagents []ProviderSubagent `json:"providerSubagents,omitempty"`
+	// WaitingOn is what an agent without a running turn still waits for, so its last turn was not the end of its work; nil while it works and once it is done.
+	WaitingOn *AgentWaitingOn `json:"waitingOn,omitempty"`
 	// UsageLimit is set while the last turn's failure is an account usage limit; it clears when the next turn starts.
 	UsageLimit *AgentUsageLimit `json:"usageLimit,omitempty"`
 	// Goal is the objective the daemon keeps the agent working toward (goal mode); nil when the agent has no goal.
@@ -325,6 +327,16 @@ type AgentSnapshot struct {
 	// ProfileID and ProfileName are the agent profile the agent was created from, as it was called then. Later edits of the profile do not reach the agent.
 	ProfileID   string `json:"profileId,omitempty"`
 	ProfileName string `json:"profileName,omitempty"`
+}
+
+// AgentWaitingOn names what wakes an agent that ended its turn to wait.
+type AgentWaitingOn struct {
+	// AgentIDs are the agents whose end it is told about.
+	AgentIDs []string `json:"agentIds,omitempty"`
+	// Subagents counts the provider's own subagents that go on in the background.
+	Subagents int `json:"subagents,omitempty"`
+	// Lock is the name of the lock it is in the queue for.
+	Lock string `json:"lock,omitempty"`
 }
 
 // ProviderSessionSummary describes a historical provider session available to import/resume.

@@ -13,8 +13,9 @@ import (
 // remoteDesktopSettings is the host's switch for remote control and, while it is on, the OS grants it needs with a way to ask for them.
 func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 	rd := app.RemoteDesktop
-	cx.Untrack(func() { rd.RefreshStatus(false) })
-	grantRow := func(id string, title func() string, perm func(*protocol.RemoteDesktopStatus) string) core.Node {
+	cx.Untrack(rd.RefreshStatus)
+	cx.Cleanup(rd.StopWatchingGrants)
+	grantRow := func(grant string, title func() string, perm func(*protocol.RemoteDesktopStatus) string) core.Node {
 		colors := ui.ColorsOf(cx)
 		value := func() string {
 			s := rd.Status.Get()
@@ -25,6 +26,13 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return motion.FormRow{
 			TitleFunc: title,
+			// The request shows on the host, out of sight of someone who set out from another device.
+			DetailFunc: func() string {
+				if _, _, remote := app.ActiveHostLocation(); remote && value() == protocol.RemoteDesktopPermDenied {
+					return locales.SettingsRemoteDesktopAsksOnHost(cx, app.ActiveHostName())
+				}
+				return ""
+			},
 			Control: core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
@@ -40,7 +48,7 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return value() == protocol.RemoteDesktopPermDenied },
 						Then: func(cx *core.Scope) core.Node {
-							return motion.Action{TestID: "settings-remote-desktop-request-" + id, TextFunc: func() string { return locales.SettingsRemoteDesktopRequest(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonSecondary, OnPress: func() { rd.RefreshStatus(true) }}
+							return motion.Action{TestID: "settings-remote-desktop-request-" + grant, TextFunc: func() string { return locales.SettingsRemoteDesktopRequest(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonSecondary, OnPress: func() { rd.RequestGrant(grant) }}
 						},
 					},
 				},
@@ -79,8 +87,8 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Children: []core.Node{
-							grantRow("screen", func() string { return locales.SettingsRemoteDesktopScreen(cx) }, func(s *protocol.RemoteDesktopStatus) string { return s.ScreenPermission }),
-							grantRow("input", func() string { return locales.SettingsRemoteDesktopInput(cx) }, func(s *protocol.RemoteDesktopStatus) string { return s.InputPermission }),
+							grantRow(protocol.RemoteDesktopGrantScreen, func() string { return locales.SettingsRemoteDesktopScreen(cx) }, func(s *protocol.RemoteDesktopStatus) string { return s.ScreenPermission }),
+							grantRow(protocol.RemoteDesktopGrantInput, func() string { return locales.SettingsRemoteDesktopInput(cx) }, func(s *protocol.RemoteDesktopStatus) string { return s.InputPermission }),
 						},
 					}
 				},

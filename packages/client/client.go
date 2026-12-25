@@ -692,6 +692,18 @@ var ErrConnectionLost = errors.New("connection closed while awaiting RPC respons
 
 // Call executes a correlated session RPC and decodes its JSON response into out.
 func (c *Client) Call(ctx context.Context, msgType string, req any, out any) error {
+	resp, err := c.roundTrip(ctx, msgType, req)
+	if err != nil {
+		return err
+	}
+	if out != nil && len(resp.Data) > 0 {
+		return json.Unmarshal(resp.Data, out)
+	}
+	return nil
+}
+
+// roundTrip sends a request and returns the daemon's reply, or its refusal as an error.
+func (c *Client) roundTrip(ctx context.Context, msgType string, req any) (protocol.SessionMessage, error) {
 	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 60*time.Second)
@@ -703,7 +715,7 @@ func (c *Client) Call(ctx context.Context, msgType string, req any, out any) err
 		var err error
 		data, err = protocol.MarshalSessionPayload(req)
 		if err != nil {
-			return err
+			return protocol.SessionMessage{}, err
 		}
 	}
 	smBytes, err := json.Marshal(protocol.SessionMessage{
@@ -712,14 +724,14 @@ func (c *Client) Call(ctx context.Context, msgType string, req any, out any) err
 		Data:      data,
 	})
 	if err != nil {
-		return err
+		return protocol.SessionMessage{}, err
 	}
 	envBytes, err := json.Marshal(protocol.Envelope{
 		Type:    protocol.EnvelopeSession,
 		Payload: smBytes,
 	})
 	if err != nil {
-		return err
+		return protocol.SessionMessage{}, err
 	}
 
 	p := &pendingRPC{ch: make(chan protocol.SessionMessage, 1)}
@@ -732,28 +744,25 @@ func (c *Client) Call(ctx context.Context, msgType string, req any, out any) err
 		delete(c.pending, reqID)
 		c.mu.Unlock()
 		if ctx.Err() != nil {
-			return err
+			return protocol.SessionMessage{}, err
 		}
-		return fmt.Errorf("%w: %v", ErrConnectionLost, err)
+		return protocol.SessionMessage{}, fmt.Errorf("%w: %v", ErrConnectionLost, err)
 	}
 
 	select {
 	case resp, ok := <-p.ch:
 		if !ok {
-			return ErrConnectionLost
+			return protocol.SessionMessage{}, ErrConnectionLost
 		}
 		if resp.Type == protocol.MsgRPCError {
-			return rpcError(resp)
+			return protocol.SessionMessage{}, rpcError(resp)
 		}
-		if out != nil && len(resp.Data) > 0 {
-			return json.Unmarshal(resp.Data, out)
-		}
-		return nil
+		return resp, nil
 	case <-ctx.Done():
 		c.mu.Lock()
 		delete(c.pending, reqID)
 		c.mu.Unlock()
-		return ctx.Err()
+		return protocol.SessionMessage{}, ctx.Err()
 	}
 }
 
@@ -1207,6 +1216,15 @@ func (c *Client) UploadFile(ctx context.Context, cwd, relPath, mimeType string, 
 
 // DownloadFile streams raw file bytes over the binary file transfer protocol from cwd/relPath.
 func (c *Client) DownloadFile(ctx context.Context, cwd, relPath string) ([]byte, error) {
+	return c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath})
+}
+
+// DownloadFileVersion downloads the version of cwd/relPath with the given blob id, as a CheckoutDiffFile names them.
+func (c *Client) DownloadFileVersion(ctx context.Context, cwd, relPath, blob string) ([]byte, error) {
+	return c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Blob: blob})
+}
+
+func (c *Client) download(ctx context.Context, begin protocol.FileBeginMeta) ([]byte, error) {
 	sid := c.nextStreamID.Add(1)
 	// Frames that find no room are dropped, so there is room for the largest file with its begin and end frames.
 	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, protocol.MaxFileDownloadBytes/protocol.FileTransferChunkSize+2)}
@@ -1219,11 +1237,8 @@ func (c *Client) DownloadFile(ctx context.Context, cwd, relPath string) ([]byte,
 		c.mu.Unlock()
 	}()
 
-	meta, err := json.Marshal(protocol.FileBeginMeta{
-		Cwd:       cwd,
-		Path:      relPath,
-		Direction: "download",
-	})
+	begin.Direction = "download"
+	meta, err := json.Marshal(begin)
 	if err != nil {
 		return nil, err
 	}
@@ -1286,9 +1301,25 @@ func (t *TerminalConn) Close() error {
 
 // --- Scripts ---
 
-func (c *Client) ListScripts(ctx context.Context, workspaceID, cwd string) ([]protocol.ScriptStatus, error) {
+// ListScripts lists a workspace's scripts. configErr says what is wrong with its kaji.yaml, in which case only the scripts still running are listed.
+func (c *Client) ListScripts(ctx context.Context, workspaceID, cwd string) (list []protocol.ScriptStatus, configErr string, err error) {
+	resp, err := c.roundTrip(ctx, protocol.MsgScriptListReq, map[string]string{"workspaceId": workspaceID, "cwd": cwd})
+	if err != nil {
+		return nil, "", err
+	}
+	if len(resp.Data) > 0 {
+		err = json.Unmarshal(resp.Data, &list)
+	}
+	return list, resp.Error, err
+}
+
+// RunningScripts lists the scripts that run in every workspace, without their output. An older daemon, which cannot say, gives none.
+func (c *Client) RunningScripts(ctx context.Context) ([]protocol.ScriptStatus, error) {
+	if !c.ServerInfo().Features.RunningScripts {
+		return nil, nil
+	}
 	var out []protocol.ScriptStatus
-	return out, c.Call(ctx, protocol.MsgScriptListReq, map[string]string{"workspaceId": workspaceID, "cwd": cwd}, &out)
+	return out, c.Call(ctx, protocol.MsgScriptRunningReq, nil, &out)
 }
 
 func (c *Client) StartScript(ctx context.Context, workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {

@@ -4,6 +4,7 @@ package projectcmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -31,7 +32,7 @@ func NewScriptCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			list, err := cl.ListScripts(ctx, wsID, cwd)
+			list, configErr, err := cl.ListScripts(ctx, wsID, cwd)
 			if err != nil {
 				return err
 			}
@@ -44,6 +45,9 @@ func NewScriptCmd() *cobra.Command {
 					fmt.Printf("%-16s %-24s %s\n", s.ScriptID, state, s.Command)
 				}
 			})
+			if configErr != "" {
+				return errors.New(configErr)
+			}
 			return nil
 		},
 	}

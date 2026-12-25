@@ -80,21 +80,13 @@ func (h videoHost) Wheel(dx, dy int) { _ = h.screen.record("wheel %d,%d", dx, dy
 func (videoHost) Follow(int, int, float64) error { return nil }
 func (videoHost) Restore() error                 { return nil }
 
-// RemoteDesktopVideoFromPhone checks that a phone shows a host's video and that its fingers and key bar do there what they do on frames.
-func RemoteDesktopVideoFromPhone(t *testing.T) {
-	if caps, err := codec.Encoders(); err != nil || len(caps) == 0 {
-		t.Skipf("no H.264 encoder here: %v", err)
-	}
-	if caps, err := codec.Decoders(); err != nil || len(caps) == 0 {
-		t.Skipf("no H.264 decoder here: %v", err)
-	}
-	screen := &fakeHostScreen{}
+// startVideoHost starts a daemon that allows remote desktop and hands each video session of screen to serve.
+func startVideoHost(t *testing.T, screen *fakeHostScreen, serve func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error) *server.Daemon {
+	t.Helper()
 	host := videoHost{screen}
-	var sessions atomic.Int32
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen,
 		RemoteDesktopVideo: func(ctx context.Context, stream io.ReadWriteCloser) error {
-			sessions.Add(1)
-			return remote.New(remote.Config{Capturer: host, Encoders: host, Injector: host, Display: host}).Serve(ctx, stream)
+			return serve(ctx, stream, remote.Config{Capturer: host, Encoders: host, Injector: host, Display: host})
 		}})
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +101,23 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
+	return d
+}
+
+// RemoteDesktopVideoFromPhone checks that a phone shows a host's video and that its fingers and key bar do there what they do on frames.
+func RemoteDesktopVideoFromPhone(t *testing.T) {
+	if caps, err := codec.Encoders(); err != nil || len(caps) == 0 {
+		t.Skipf("no H.264 encoder here: %v", err)
+	}
+	if caps, err := codec.Decoders(); err != nil || len(caps) == 0 {
+		t.Skipf("no H.264 decoder here: %v", err)
+	}
+	screen := &fakeHostScreen{}
+	var sessions atomic.Int32
+	d := startVideoHost(t, screen, func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error {
+		sessions.Add(1)
+		return remote.New(cfg).Serve(ctx, stream)
+	})
 	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
