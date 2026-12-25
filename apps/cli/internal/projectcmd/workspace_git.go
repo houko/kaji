@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -137,11 +138,16 @@ type keptBranch struct {
 	Title       string `json:"title,omitempty"`
 	Branch      string `json:"branch"`
 	Reason      string `json:"reason,omitempty"`
+	Commit      string `json:"commit,omitempty"`
 }
 
-// keptBranches lists the branches the recorded cleanup runs kept that still exist.
+// keptBranches lists the branches the recorded cleanup runs kept that are still there as they were: not deleted, moved or in use by their restored workspace since.
 func keptBranches(ctx context.Context, cl *client.Client) ([]keptBranch, error) {
 	rep, err := cl.WorkspaceCleanupReport(ctx)
+	if err != nil {
+		return nil, err
+	}
+	active, err := cl.ListWorkspaces(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -155,18 +161,25 @@ func keptBranches(ctx context.Context, cl *client.Client) ([]keptBranch, error) 
 	}
 	out := []keptBranch{}
 	seen := map[string]bool{}
+	for _, ws := range active {
+		seen[ws.ID] = true
+	}
 	for _, run := range rep.Runs {
 		for _, row := range run.KeptBranches() {
 			if seen[row.WorkspaceID] {
 				continue
 			}
 			seen[row.WorkspaceID] = true
+			commit := row.BranchCommit
 			if dir := paths[row.ProjectID]; dir != "" {
-				if check, err := cl.ValidateBranch(ctx, dir, row.BranchKept); err == nil && check.Error == "" && (!check.Exists || check.IsRemote) {
-					continue
+				if check, err := cl.ValidateBranch(ctx, dir, row.BranchKept); err == nil && check.Error == "" {
+					if !check.Exists || check.IsRemote || (commit != "" && check.Commit != commit) {
+						continue
+					}
+					commit = check.Commit
 				}
 			}
-			out = append(out, keptBranch{WorkspaceID: row.WorkspaceID, Title: row.Title, Branch: row.BranchKept, Reason: row.BranchError})
+			out = append(out, keptBranch{WorkspaceID: row.WorkspaceID, Title: row.Title, Branch: row.BranchKept, Reason: row.BranchError, Commit: commit})
 		}
 	}
 	return out, nil
@@ -185,9 +198,9 @@ func newCleanupKeptBranchesCmd() *cobra.Command {
 				cmdutil.PrintOutput(list, func() {
 					rows := make([][]string, len(list))
 					for i, b := range list {
-						rows[i] = []string{b.WorkspaceID, b.Branch, cmdutil.OrDash(b.Title), cmdutil.OrDash(cmdutil.OneLine(b.Reason, 100))}
+						rows[i] = []string{b.WorkspaceID, b.Branch, cmdutil.OrDash(cmdutil.ShortRev(b.Commit)), cmdutil.OrDash(b.Title), cmdutil.OrDash(cmdutil.OneLine(b.Reason, 100))}
 					}
-					cmdutil.PrintTable([]string{"WORKSPACE", "BRANCH", "TITLE", "REASON"}, rows)
+					cmdutil.PrintTable([]string{"WORKSPACE", "BRANCH", "COMMIT", "TITLE", "REASON"}, rows)
 				})
 				return nil
 			})
@@ -215,17 +228,18 @@ func newCleanupDeleteBranchesCmd() *cobra.Command {
 			}
 			var refs []protocol.WorkspaceCleanupBranchRef
 			var names []string
-			for _, id := range args {
+			slices.Sort(args)
+			for _, id := range slices.Compact(args) {
 				found := false
 				for _, b := range kept {
 					if b.WorkspaceID == id {
 						refs = append(refs, protocol.WorkspaceCleanupBranchRef{WorkspaceID: id, Branch: b.Branch})
-						names = append(names, b.Branch)
+						names = append(names, fmt.Sprintf("%s (%s)", b.Branch, cmdutil.OrDash(cmdutil.ShortRev(b.Commit))))
 						found = true
 					}
 				}
 				if !found {
-					return fmt.Errorf("no cleanup kept a branch of %s (see kaji workspace cleanup kept-branches)", id)
+					return fmt.Errorf("no cleanup kept a branch of %s, or it has moved, was deleted or is in use again (see kaji workspace cleanup kept-branches)", id)
 				}
 			}
 			if !yes && !cmdutil.Confirm(fmt.Sprintf("Delete %s with commits that are not merged?", strings.Join(names, ", "))) {
@@ -238,7 +252,7 @@ func newCleanupDeleteBranchesCmd() *cobra.Command {
 			cmdutil.PrintOutput(resp.Results, func() {
 				for _, r := range resp.Results {
 					if r.Deleted {
-						fmt.Printf("Deleted %s\n", r.Branch)
+						fmt.Printf("Deleted %s (was %s)\n", r.Branch, cmdutil.OrDash(cmdutil.ShortRev(r.Commit)))
 					}
 				}
 			})

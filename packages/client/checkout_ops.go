@@ -91,11 +91,11 @@ func (c *Client) RenameBranch(ctx context.Context, cwd, branch string) (string, 
 	return out.CurrentBranch, checkoutOpError(out)
 }
 
-// FetchUpstream brings the branch that cwd's branch pulls from up to date, unless the daemon did so in the last minutes, and reports whether it moved.
-func (c *Client) FetchUpstream(ctx context.Context, cwd string) (moved bool, err error) {
+// FetchUpstream brings the branch that cwd's branch pulls from up to date, unless the daemon did so in the last minutes, and reports whether it moved or why nothing was fetched.
+func (c *Client) FetchUpstream(ctx context.Context, cwd string) (protocol.CheckoutFetchUpstreamResponse, error) {
 	var out protocol.CheckoutFetchUpstreamResponse
-	err = c.Call(ctx, protocol.MsgCheckoutFetchUpstreamReq, protocol.CheckoutFetchUpstreamRequest{Cwd: cwd}, &out)
-	return out.Moved, err
+	err := c.Call(ctx, protocol.MsgCheckoutFetchUpstreamReq, protocol.CheckoutFetchUpstreamRequest{Cwd: cwd}, &out)
+	return out, err
 }
 
 func (c *Client) ValidateBranch(ctx context.Context, cwd, name string) (protocol.ValidateBranchResponse, error) {

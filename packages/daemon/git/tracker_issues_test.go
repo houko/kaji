@@ -3,12 +3,16 @@
 package git
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestListJiraIssues(t *testing.T) {
@@ -69,6 +73,37 @@ func TestListLinearIssuesAuthorization(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("Authorization for %q = %q, want %q", token, got, want)
+		}
+	}
+}
+
+// TestIssueListsKeepToTheServicesLimit asks for more than a service gives at once, which has to give all it can rather than the default few.
+func TestIssueListsKeepToTheServicesLimit(t *testing.T) {
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if asked = r.URL.Query().Get("maxResults"); asked == "" {
+			body, _ := io.ReadAll(r.Body)
+			asked = string(body)
+		}
+		_, _ = w.Write([]byte(`{"issues":[],"data":{"issues":{"nodes":[]}}}`))
+	}))
+	defer srv.Close()
+	prev := linearAPIURL
+	linearAPIURL = srv.URL
+	defer func() { linearAPIURL = prev }()
+	t.Setenv("JIRA_BASE_URL", srv.URL)
+	t.Setenv("JIRA_USER", "ann@example.com")
+	t.Setenv("JIRA_API_TOKEN", "jira-token")
+	t.Setenv("LINEAR_API_TOKEN", "lin_api_abc")
+	for name, list := range map[string]func(context.Context, string, int) ([]protocol.ForgeIssue, error){
+		"jira":   (&Service{}).ListJiraIssues,
+		"linear": (&Service{}).ListLinearIssues,
+	} {
+		if _, err := list(t.Context(), "open", 150); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !strings.Contains(asked, "100") {
+			t.Errorf("%s was asked for %s, want 100 issues", name, asked)
 		}
 	}
 }
