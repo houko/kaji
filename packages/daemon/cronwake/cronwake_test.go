@@ -60,3 +60,42 @@ func TestReconcileRunsMissedFireOnceAndRearms(t *testing.T) {
 		t.Fatalf("cron holds %d entries, want 1", got)
 	}
 }
+
+type fixedOffset struct{ d time.Duration }
+
+func (f fixedOffset) Next(t time.Time) time.Time { return t.Add(f.d) }
+
+func TestReconcileAwakeCacheDetectsNewEarlierEntryAndLateAdvance(t *testing.T) {
+	c := cron.New()
+	c.Start()
+	defer c.Stop()
+
+	jobA := cron.FuncJob(func() {})
+	jobB := cron.FuncJob(func() {})
+	entries := map[string]cron.EntryID{
+		"a": c.Schedule(fixedOffset{time.Hour}, jobA),
+	}
+	base := time.Now()
+	// Warm awake cache with entry "a" (fires in 1h).
+	if missed := Reconcile(c, entries, base, false); len(missed) != 0 {
+		t.Fatalf("warm missed = %d, want 0", len(missed))
+	}
+	// Repeat awake tick before earliestNext+Tick hits fast path.
+	if missed := Reconcile(c, entries, base.Add(10*time.Minute), false); len(missed) != 0 {
+		t.Fatalf("cached tick missed = %d, want 0", len(missed))
+	}
+	// Adding a new entry with an earlier fire invalidates the fingerprint immediately.
+	entries["b"] = c.Schedule(fixedOffset{2 * time.Minute}, jobB)
+	nextB := c.Entry(entries["b"]).Next
+	if missed := Reconcile(c, entries, nextB.Add(Tick+time.Second), false); len(missed) != 1 {
+		t.Fatalf("after adding earlier entry, missed = %d, want 1", len(missed))
+	}
+	// Advancing now past entry "a"'s fire catches it even after awake cache was warmed.
+	if missed := Reconcile(c, entries, base, false); len(missed) != 0 {
+		t.Fatalf("rewarm missed = %d, want 0", len(missed))
+	}
+	nextA := c.Entry(entries["a"]).Next
+	if missed := Reconcile(c, entries, nextA.Add(Tick+time.Second), false); len(missed) != 2 {
+		t.Fatalf("after advancing past both fires, missed = %d, want 2", len(missed))
+	}
+}
