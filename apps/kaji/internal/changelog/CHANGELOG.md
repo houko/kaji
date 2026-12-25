@@ -24,6 +24,7 @@ What changed since the first release.
 - An agent that waits for other agents or for a lock no longer counts as finished, so its notification comes when there is something to look at.
 - Codex keeps its own instructions beside Kaji's.
 - A conversation that is still loading no longer looks empty.
+- When Claude Code refuses full access because Kaji runs as root, the error says how to go on.
 
 ### Files, review and Git
 
