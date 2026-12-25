@@ -19,7 +19,7 @@ func TestWorkspaceRequestModes(t *testing.T) {
 		t.Fatalf("checkout-branch inferred: %+v %v", req, err)
 	}
 	req, err = WorkspaceRequest("/repo", "", "worktree", "checkout-pr", "pr-slug", "", "", "", 42)
-	if err != nil || req.PRNumber != 42 || req.WorktreeSlug != "pr-slug" {
+	if err != nil || req.PRNumber != 42 || req.CheckoutSource == nil || req.CheckoutSource.Number != 42 || req.WorktreeSlug != "pr-slug" {
 		t.Fatalf("checkout-pr: %+v %v", req, err)
 	}
 	for _, bad := range [][]string{
