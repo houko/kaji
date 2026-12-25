@@ -99,3 +99,36 @@ func TestReconcileAwakeCacheDetectsNewEarlierEntryAndLateAdvance(t *testing.T) {
 		t.Fatalf("after advancing past both fires, missed = %d, want 2", len(missed))
 	}
 }
+
+func TestReconcileSparseAndBatchRearm(t *testing.T) {
+	c := cron.New()
+	c.Start()
+	defer c.Stop()
+
+	job := cron.FuncJob(func() {})
+	entries := map[string]cron.EntryID{
+		"keep-first": c.Schedule(fixedOffset{time.Hour}, job),
+	}
+	// Create a large gap in EntryIDs to exercise the sparse map fallback path.
+	for range 1200 {
+		id := c.Schedule(fixedOffset{time.Hour}, job)
+		c.Remove(id)
+	}
+	entries["keep-last"] = c.Schedule(fixedOffset{2 * time.Hour}, job)
+	oldFirst, oldLast := entries["keep-first"], entries["keep-last"]
+
+	// Sleep re-arms both entries without losing any.
+	now := time.Now()
+	if missed := Reconcile(c, entries, now, true); len(missed) != 0 {
+		t.Fatalf("slept missed = %d, want 0", len(missed))
+	}
+	if entries["keep-first"] == oldFirst || entries["keep-last"] == oldLast {
+		t.Fatalf("entries were not re-armed: %+v", entries)
+	}
+	if got := len(c.Entries()); got != 2 {
+		t.Fatalf("cron has %d entries, want 2", got)
+	}
+	if !c.Entry(entries["keep-first"]).Valid() || !c.Entry(entries["keep-last"]).Valid() {
+		t.Fatalf("re-armed entries invalid: %+v", entries)
+	}
+}
