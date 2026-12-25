@@ -111,11 +111,9 @@ func (j *journey) guideWidth() core.Points {
 // The tool belt is outside the document. Switching tools keeps the live workspace and its unsent drafts mounted.
 func (j *journey) toolbelt(cx *core.Scope) core.Node {
 	a := j.app
-	var tools []core.Node
-	for i, c := range j.orders(place(state.NavWorkspace)) {
-		k := shellkit.WorkspacePanes[i]
+	station := func(k state.PaneKind, c choice, art core.Node) core.Node {
 		active := func() bool { return a.ActivePane.Get() == k }
-		tools = append(tools, motion.Button{TestID: "station-" + string(k), Label: c.title, Tooltip: core.Text{Content: c.title}, Selected: active, OnPress: func(core.PressEvent) { c.act() },
+		return motion.Button{TestID: "station-" + string(k), Label: c.title, Tooltip: core.Text{Content: c.title}, Selected: active, OnPress: func(core.PressEvent) { c.act() },
 			Style: core.Style{FlexBasis: core.Pt(0), FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(96), AlignItems: core.AlignCenter, Gap: 2, Padding: core.Symmetric(4, 1), CornerRadius: 16, BorderWidth: 1, BorderColor: core.Transparent},
 			StyleFunc: func() core.Style {
 				if active() {
@@ -124,7 +122,7 @@ func (j *journey) toolbelt(cx *core.Scope) core.Node {
 				return core.Style{}
 			},
 			Children: []core.Node{
-				motion.Miniature("pane-"+string(k), 44, 40),
+				art,
 				core.Text{Content: c.title, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style {
 					if active() {
 						return core.Style{Color: amber()}
@@ -132,8 +130,18 @@ func (j *journey) toolbelt(cx *core.Scope) core.Node {
 					return core.Style{Color: ivory()}
 				}},
 			},
-		})
+		}
 	}
+	var tools []core.Node
+	for i, c := range j.orders(place(state.NavWorkspace)) {
+		k := shellkit.WorkspacePanes[i]
+		tools = append(tools, station(k, c, motion.Miniature("pane-"+string(k), 44, 40)))
+	}
+	// Only a swarm that paints has a canvas.
+	tools = append(tools, core.Show{When: func() bool { return a.CanvasAgent() != "" }, Then: func(cx *core.Scope) core.Node {
+		icon, label := shellkit.PaneMeta(cx, state.PaneCanvas)
+		return station(state.PaneCanvas, choice{label(), icon, func() { a.OpenPane(state.PaneCanvas) }}, core.View{Style: core.Style{Width: core.Pt(44), Height: core.Pt(40), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(icon, 26, mint)}})
+	}})
 	return core.View{TestID: "atelier-belt", Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 10), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Margin: core.Edges{Left: j.guideWidth()}} }, Children: tools}
 }
 

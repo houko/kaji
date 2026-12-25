@@ -724,6 +724,10 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		icon, label := shellkit.PaneMeta(cx, k)
 		out = append(out, base.CommandItem{ID: "pane:" + string(k), Label: label(), Group: panes, Icon: icon()})
 	}
+	if app.CanvasAgent() != "" {
+		icon, label := shellkit.PaneMeta(cx, state.PaneCanvas)
+		out = append(out, base.CommandItem{ID: "pane:" + string(state.PaneCanvas), Label: label(), Group: panes, Icon: icon()})
+	}
 	// The Review pane's keys work only while it shows; their rows run them there, opening it first.
 	if app.SelectedWorkspaceID.Get() != "" {
 		review := locales.PaneDiff(cx)
