@@ -893,6 +893,62 @@ func TestWorktreeRelativeCwd(t *testing.T) {
 	if !filepath.IsAbs(res.Path) || testGit(t, res.Path, "branch", "--show-current") != "feat/rel" {
 		t.Fatalf("worktree = %+v", res)
 	}
+	// The daemon gets the absolute path of a folder that is not here too, so it never finds another one below its own directory.
+	c.refused("does not exist", "worktree", "create", "--cwd", "nosuch", "--branch", "feat/stray")
+	for _, args := range [][]string{{"worktree", "ls"}, {"checkout", "status"}, {"checkout", "diff"}} {
+		if err := runCLIError(c.addr, append(args, "--cwd", "nosuch")...); err != nil && strings.Contains(err.Error(), "absolute path") {
+			t.Errorf("kaji %v sent a relative directory: %v", args, err)
+		}
+	}
+
+	// From a folder inside the repository a relative worktree path is not the one git would find from the repository.
+	var second protocol.WorktreeCreateResult
+	c.run(&second, "worktree", "create", "--branch", "feat/rel-two")
+	sub := filepath.Join(repo, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	relative := func(path string) string {
+		t.Helper()
+		rel, err := filepath.Rel(sub, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rel
+	}
+	runCLICapture(t, c.addr, "worktree", "archive", "--cwd", "..", relative(res.Path))
+	runCLICapture(t, c.addr, "worktree", "rm", "--cwd", "..", relative(second.Path))
+	for _, path := range []string{res.Path, second.Path} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", path, err)
+		}
+	}
+}
+
+// The directories of this computer mean nothing to a daemon on another one, so a relative path is refused before anything is sent.
+func TestRelativePathForARemoteDaemon(t *testing.T) {
+	for _, args := range [][]string{
+		{"worktree", "ls", "--cwd", "app"},
+		{"worktree", "create", "--branch", "x", "--cwd", "app"},
+		{"worktree", "archive", "--cwd", "/srv/app", "../app-wt-x"},
+		{"worktree", "rm", "--cwd", "/srv/app", "./app-wt-x"},
+		{"checkout", "status", "--cwd", "app"},
+		{"forge", "info", "--cwd", "app"},
+		{"pr", "checkout", "7", "--cwd", "app"},
+		{"clone", "acme/rocket", "--dir", "code/rocket"},
+		{"open", "app"},
+		{"mirror", "ag-1", "app"},
+		{"host", "sync", "app", "/srv/app"},
+		{"host", "sync", "/srv/app", "app"},
+		{"bot", "import", "scan", "helper"},
+		{"bot", "import", "apply", "helper"},
+		{"kiln", "build", "robot.scene.yaml"},
+		{"kiln", "save", "robot.glb", "here.glb"},
+		{"kiln", "movie", "robot.glb"},
+	} {
+		cliFails(t, "10.0.0.5:6767", "needs an absolute path", args...)
+	}
 }
 
 // A pull request named by --pr-number is checked out as `kaji pr checkout` does it: a fork's setup waits for trust, and no branch is moved.

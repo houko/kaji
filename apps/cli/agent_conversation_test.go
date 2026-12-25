@@ -287,6 +287,51 @@ func TestCLIAgentQueue(t *testing.T) {
 	}
 }
 
+// The answer to another message is not the answer to a message that was withdrawn from the queue.
+func TestCLISendEndsWhenItsMessageIsWithdrawn(t *testing.T) {
+	f := newConversationFixture(t)
+	id := f.run("--cwd", t.TempDir(), "--no-wait", "please hang forever")
+	f.until("the turn to start", func() bool { return f.agent(id).TurnStartedAt != nil })
+	withdrawn := make(chan error, 1)
+	go func() {
+		f.until("the message to be queued", func() bool { return len(f.agent(id).QueuedMessages) == 1 })
+		mine := f.agent(id).QueuedMessages[0].ID
+		a, err := f.cl.SendMessage(f.ctx, protocol.SendAgentMessageRequest{AgentID: id, Text: "the other message"})
+		if err == nil {
+			_, err = f.cl.RemoveQueuedMessage(f.ctx, id, mine)
+		}
+		if err == nil {
+			_, err = f.cl.SendQueuedMessageNow(f.ctx, id, a.QueuedMessages[len(a.QueuedMessages)-1].ID)
+		}
+		withdrawn <- err
+	}()
+	var res agentcmd.WaitResult
+	f.failsWith(&res, "withdrawn", "send", id, "the withdrawn message")
+	if err := <-withdrawn; err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "withdrawn" || res.AgentID != id || strings.Contains(res.Message, "the other message") {
+		t.Fatalf("send of a withdrawn message = %+v", res)
+	}
+	f.ok(&res, "wait", id)
+	if !strings.Contains(res.Message, "the other message") {
+		t.Fatalf("the agent's last answer = %+v", res)
+	}
+}
+
+// A run for structured output that ends without it leaves an agent behind, which its error names.
+func TestCLIStructuredRunNamesItsAgent(t *testing.T) {
+	f := newConversationFixture(t)
+	err := runCLIError(f.d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "--output-schema", `{"type":"object"}`, "--wait-timeout", "500ms", "please hang forever")
+	agents, listErr := f.cl.ListAgents(f.ctx, "", false)
+	if listErr != nil || len(agents) != 1 {
+		t.Fatalf("agents = %+v, %v", agents, listErr)
+	}
+	if err == nil || !strings.Contains(err.Error(), "did not finish within") || !strings.Contains(err.Error(), "kaji wait "+agents[0].ID) {
+		t.Fatalf("a structured run that takes too long: %v", err)
+	}
+}
+
 func TestCLIAgentAutoCompact(t *testing.T) {
 	f := newConversationFixture(t)
 	id := f.run("--cwd", t.TempDir(), "hello")
@@ -728,8 +773,19 @@ func TestCLIRunIsRefusedBeforeItCreatesAnything(t *testing.T) {
 	}
 	f.fails("unknown provider", "pr", "checkout", "7", "--cwd", repo, "--prompt", "hello", "--provider", "nope")
 	f.fails("disabled in settings", "pr", "checkout", "7", "--cwd", repo, "--prompt", "hello")
+	for want, agent := range map[string]string{
+		"lane 2: unknown provider":                "nope",
+		"lane 2: provider \"claude\" is disabled": "claude",
+		"not installed":                           "kaji",
+		"has no model":                            "demo/none",
+		"has no mode":                             "demo,mode=bogus",
+	} {
+		f.fails(want, "arena", "launch", "hello", "--cwd", repo, "--agent", "demo", "--agent", agent)
+	}
 	plain := t.TempDir()
 	missing := filepath.Join(plain, "nosuch")
+	f.fails("not a Git repository", "worktree", "create", "--cwd", plain, "--branch", "b5")
+	f.fails("does not exist", "worktree", "create", "--cwd", missing, "--branch", "b5")
 	f.fails("not a Git repository", "run", "--provider", "demo", "--cwd", plain, "--worktree", "feat/zz", "hello")
 	f.fails("not a Git repository", "workspace", "create", "--path", plain, "--isolation", "worktree", "--new-branch", "b4")
 	f.fails("does not exist", "run", "--provider", "demo", "--cwd", missing, "hello")
