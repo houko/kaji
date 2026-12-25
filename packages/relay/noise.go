@@ -72,6 +72,10 @@ func (c *CipherState) EncryptWithAd(ad, plaintext []byte) ([]byte, error) {
 func (c *CipherState) encryptTo(dst, ad, plaintext []byte) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.encryptToUnlocked(dst, ad, plaintext)
+}
+
+func (c *CipherState) encryptToUnlocked(dst, ad, plaintext []byte) ([]byte, error) {
 	if c.cs == nil {
 		return append(dst, plaintext...), nil
 	}
@@ -90,6 +94,10 @@ func (c *CipherState) DecryptWithAd(ad, ciphertext []byte) ([]byte, error) {
 func (c *CipherState) decryptTo(dst, ad, ciphertext []byte) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.decryptToUnlocked(dst, ad, ciphertext)
+}
+
+func (c *CipherState) decryptToUnlocked(dst, ad, ciphertext []byte) ([]byte, error) {
 	if c.cs == nil {
 		return append(dst, ciphertext...), nil
 	}

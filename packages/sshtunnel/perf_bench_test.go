@@ -109,3 +109,21 @@ func BenchmarkProxyCopyThroughput(b *testing.B) {
 		_, _ = copyProxyStream(plainWriter{io.Discard}, plainReader{bytes.NewReader(payload)})
 	}
 }
+
+func BenchmarkTargetURI(b *testing.B) {
+	t := Target{Host: "devops@build-box.internal", SSHPort: 2222, DaemonPort: 7878}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = t.URI()
+	}
+}
+
+func TestParseSSHGIndentedAndSubstringTraps(t *testing.T) {
+	out := "  user indented-user\r\nproxycommand ssh -W %h:%p user fake\nhostname 10.0.0.9\r\n  port 2202\r\n"
+	got := parseSSHG([]byte(out))
+	want := ConfigHost{HostName: "10.0.0.9", User: "indented-user", Port: 2202}
+	if got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}

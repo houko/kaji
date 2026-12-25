@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -37,16 +38,16 @@ type NetTunnel struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 
-	writeMu         sync.Mutex
-	writeCancelMu   sync.Mutex
-	writeCtx        context.Context
-	writeCancel     context.CancelFunc
-	writeArmed      bool
-	writeTimer      *time.Timer
-	writeTimerFired chan struct{}
+	writeMu           sync.Mutex
+	writeCancelMu     sync.Mutex
+	writeCtx          context.Context
+	writeCancel       context.CancelFunc
+	writeDeadlineNano atomic.Int64
+	watchdogOnce      sync.Once
 
 	mu             sync.Mutex
 	cond           *sync.Cond
+	waiters        int
 	streams        map[uint32]*TunnelConn
 	nextID         uint32
 	connCredit     int64
@@ -84,56 +85,64 @@ func newNetTunnel(transport relay.Transport) *NetTunnel {
 	tctx, cancel := context.WithCancel(context.Background())
 	wctx, wcancel := context.WithCancel(tctx)
 	nt := &NetTunnel{
-		transport:       transport,
-		ctx:             tctx,
-		cancel:          cancel,
-		writeCtx:        wctx,
-		writeCancel:     wcancel,
-		writeTimerFired: make(chan struct{}, 1),
-		streams:         make(map[uint32]*TunnelConn),
-		connCredit:      protocol.NetTunnelInitialConnWindow,
+		transport:   transport,
+		ctx:         tctx,
+		cancel:      cancel,
+		writeCtx:    wctx,
+		writeCancel: wcancel,
+		streams:     make(map[uint32]*TunnelConn),
+		connCredit:  protocol.NetTunnelInitialConnWindow,
 	}
-	nt.writeTimer = time.AfterFunc(time.Hour, func() {
-		nt.writeCancelMu.Lock()
-		if nt.writeArmed && nt.writeCancel != nil {
-			nt.writeCancel()
-		}
-		nt.writeCancelMu.Unlock()
-		nt.writeTimerFired <- struct{}{}
-	})
-	nt.writeTimer.Stop()
 	nt.cond = sync.NewCond(&nt.mu)
 	go nt.readLoop()
 	return nt
 }
 
+func (nt *NetTunnel) startWatchdog() {
+	nt.watchdogOnce.Do(func() {
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-nt.ctx.Done():
+					return
+				case now := <-ticker.C:
+					if dl := nt.writeDeadlineNano.Load(); dl != 0 && now.UnixNano() >= dl {
+						nt.writeCancelMu.Lock()
+						if nt.writeDeadlineNano.Load() == dl && nt.writeCancel != nil {
+							nt.writeCancel()
+						}
+						nt.writeCancelMu.Unlock()
+					}
+				}
+			}
+		}()
+	})
+}
+
 func (nt *NetTunnel) writeRaw(b []byte) error {
+	nt.startWatchdog()
 	nt.writeMu.Lock()
 	defer nt.writeMu.Unlock()
 
-	nt.writeCancelMu.Lock()
-	if nt.writeCtx == nil || nt.writeCtx.Err() != nil {
+	wctx := nt.writeCtx
+	if wctx == nil || wctx.Err() != nil {
 		if nt.ctx.Err() != nil {
-			nt.writeCancelMu.Unlock()
 			return nt.ctx.Err()
 		}
-		nt.writeCtx, nt.writeCancel = context.WithCancel(nt.ctx)
-	}
-	wctx := nt.writeCtx
-	nt.writeArmed = true
-	nt.writeCancelMu.Unlock()
-
-	nt.writeTimer.Reset(clientTunnelWriteTimeout)
-	err := nt.transport.Write(wctx, websocket.MessageBinary, b)
-	stopped := nt.writeTimer.Stop()
-
-	nt.writeCancelMu.Lock()
-	nt.writeArmed = false
-	nt.writeCancelMu.Unlock()
-	if !stopped {
-		<-nt.writeTimerFired
 		nt.writeCancelMu.Lock()
-		if nt.writeCtx != nil && nt.writeCtx.Err() != nil {
+		nt.writeCtx, nt.writeCancel = context.WithCancel(nt.ctx)
+		wctx = nt.writeCtx
+		nt.writeCancelMu.Unlock()
+	}
+
+	nt.writeDeadlineNano.Store(time.Now().Add(clientTunnelWriteTimeout).UnixNano())
+	err := nt.transport.Write(wctx, websocket.MessageBinary, b)
+	nt.writeDeadlineNano.Store(0)
+	if err != nil && wctx.Err() != nil {
+		nt.writeCancelMu.Lock()
+		if nt.writeCtx == wctx {
 			nt.writeCtx = nil
 			nt.writeCancel = nil
 		}
@@ -220,6 +229,42 @@ func (nt *NetTunnel) readLoop() {
 		if mt != websocket.MessageBinary {
 			continue
 		}
+		// Fast path for the two hot frame types (DATA and WINDOW_UPDATE) without DecodeNetTunnelFrame overhead.
+		if len(data) >= protocol.NetTunnelHeaderBytes && data[0] == protocol.NetTunnelVersion &&
+			binary.BigEndian.Uint32(data[12:16]) == 0 {
+			ft := protocol.NetTunnelFrameType(data[1])
+			payloadLen := binary.BigEndian.Uint32(data[8:12])
+			if int(payloadLen) == len(data)-protocol.NetTunnelHeaderBytes {
+				streamID := binary.BigEndian.Uint32(data[4:8])
+				if ft == protocol.NetTunnelData && streamID != 0 && payloadLen <= protocol.NetTunnelMaxDataPayload {
+					nt.mu.Lock()
+					if s := nt.streams[streamID]; s != nil && payloadLen > 0 {
+						s.pushChunkLocked(data[protocol.NetTunnelHeaderBytes:])
+					}
+					if nt.waiters > 0 {
+						nt.cond.Broadcast()
+					}
+					nt.mu.Unlock()
+					continue
+				}
+				if ft == protocol.NetTunnelWindowUpdate && payloadLen == 4 {
+					win := binary.BigEndian.Uint32(data[16:20])
+					if win > 0 {
+						nt.mu.Lock()
+						if streamID == 0 {
+							nt.connCredit += int64(win)
+						} else if s := nt.streams[streamID]; s != nil {
+							s.credit += int64(win)
+						}
+						if nt.waiters > 0 {
+							nt.cond.Broadcast()
+						}
+						nt.mu.Unlock()
+						continue
+					}
+				}
+			}
+		}
 		f, err := protocol.DecodeNetTunnelFrame(data)
 		if err != nil {
 			nt.fail(err)
@@ -264,7 +309,9 @@ func (nt *NetTunnel) readLoop() {
 		case protocol.NetTunnelPing:
 			go func(p []byte) { _ = nt.send(protocol.NetTunnelFrame{Type: protocol.NetTunnelPong, Data: p}) }(append([]byte(nil), f.Data...))
 		}
-		nt.cond.Broadcast()
+		if nt.waiters > 0 {
+			nt.cond.Broadcast()
+		}
 		nt.mu.Unlock()
 	}
 }
@@ -296,7 +343,9 @@ func (nt *NetTunnel) Dial(ctx context.Context, host string, port int) (net.Conn,
 	nt.mu.Lock()
 	defer nt.mu.Unlock()
 	for !s.opened && s.err == nil && ctx.Err() == nil {
+		nt.waiters++
 		nt.cond.Wait()
+		nt.waiters--
 	}
 	if s.err != nil {
 		return nil, s.err
@@ -388,7 +437,9 @@ func (s *TunnelConn) waitReadLocked() error {
 		if !deadline.IsZero() && !time.Now().Before(deadline) {
 			return os.ErrDeadlineExceeded
 		}
+		nt.waiters++
 		nt.cond.Wait()
+		nt.waiters--
 	}
 	return nil
 }
@@ -412,7 +463,9 @@ func (s *TunnelConn) waitWriteLocked() error {
 		if !deadline.IsZero() && !time.Now().Before(deadline) {
 			return os.ErrDeadlineExceeded
 		}
+		nt.waiters++
 		nt.cond.Wait()
+		nt.waiters--
 	}
 	return nil
 }

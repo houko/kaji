@@ -152,3 +152,62 @@ func BenchmarkSecureTransport_Throughput_4KB(b *testing.B) {
 func BenchmarkSecureTransport_Throughput_128KB(b *testing.B) {
 	benchSecureTransportThroughput(b, 128*1024)
 }
+
+func TestSecureChannelInPlaceDoesNotMutateInput(t *testing.T) {
+	kp, err := GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	init := NewNoiseNKInitiator(kp.PublicKey, nil)
+	resp := NewNoiseNKResponder(kp, nil)
+	m1, err := init.WriteMessage(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resp.ReadMessage(m1); err != nil {
+		t.Fatal(err)
+	}
+	m2, err := resp.WriteMessage(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := init.ReadMessage(m2); err != nil {
+		t.Fatal(err)
+	}
+	cSend, cRecv, err := init.Split()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dSend, dRecv, err := resp.Split()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cCh := NewNoiseSecureChannel(cSend, cRecv)
+	dCh := NewNoiseSecureChannel(dSend, dRecv)
+
+	for _, sz := range []int{0, 1, 63, 4096, 32768} {
+		orig := make([]byte, sz)
+		for i := range orig {
+			orig[i] = byte(i*31 + 7)
+		}
+		snap := append([]byte(nil), orig...)
+		sealed, err := cCh.Seal(FrameBinary, orig)
+		if err != nil {
+			t.Fatalf("size %d seal: %v", sz, err)
+		}
+		for i := range orig {
+			if orig[i] != snap[i] {
+				t.Fatalf("size %d: Seal mutated caller input at %d", sz, i)
+			}
+		}
+		kind, opened, err := dCh.Open(sealed)
+		if err != nil || kind != FrameBinary || len(opened) != len(snap) {
+			t.Fatalf("size %d open: kind=%v len=%d err=%v", sz, kind, len(opened), err)
+		}
+		for i := range opened {
+			if opened[i] != snap[i] {
+				t.Fatalf("size %d: mismatch at %d", sz, i)
+			}
+		}
+	}
+}
