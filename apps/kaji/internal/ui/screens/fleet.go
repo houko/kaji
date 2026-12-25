@@ -452,7 +452,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 													theme.Textf(func() string { return locales.FleetArenaGroups(cx) }, 14, ui.Semibold, colors.Text),
 												},
 											},
-											core.Each(arenaGroups.Get, func(g arenaGroupView) string { return g.GroupID },
+											core.EachFunc(arenaGroups.Get, func(g arenaGroupView) string { return g.GroupID }, equalArenaGroupView,
 												func(cx *core.Scope, item func() arenaGroupView, _ func() int) core.Node {
 													g := item()
 													return core.View{
@@ -480,7 +480,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 															core.View{
 																Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10},
 																Children: []core.Node{
-																	core.Each(func() []protocol.Workspace { return item().Lanes }, func(w protocol.Workspace) string { return w.ID },
+																	core.EachFunc(func() []protocol.Workspace { return item().Lanes }, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
 																		func(cx *core.Scope, wItem func() protocol.Workspace, _ func() int) core.Node {
 																			return arenaLaneCard(cx, app, wItem)
 																		}),
@@ -618,7 +618,7 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 					return core.Style{Gap: 8}
 				},
 				Children: []core.Node{
-					core.Each(listFn, func(w protocol.Workspace) string { return w.ID },
+					core.EachFunc(listFn, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
 						func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 							return fleetWorkspaceRow(cx, app, item, statsFn)
 						}),

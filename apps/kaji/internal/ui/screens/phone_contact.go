@@ -405,7 +405,7 @@ func (c workContact) team(cx *core.Scope) core.Node {
 	app, colors := c.app, phone.ColorsOf(cx)
 	list := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot { return c.sessions(c.row().Workspace.ID) }, nil).Get
 	return phone.Card(cx, "contact-sessions",
-		core.Each(list, func(a protocol.SessionSnapshot) string { return a.ID }, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
+		core.EachFunc(list, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
 			id := a().ID
 			return phone.ActionRow{TestID: "contact-session-" + id, Leading: core.Dynamic(func(cx *core.Scope) core.Node {
 				return theme.Icon(theme.ProviderIcon(cx, a().Provider, app.ProviderExtends(a().Provider)), 21, colors.Text)
@@ -569,7 +569,7 @@ func (c workContact) earlier(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return len(list()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Group{
 			phone.CardTitle(cx, func() string { return locales.PhWorkEarlier(cx) }),
-			phone.Card(cx, "contact-earlier", core.Each(list, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, it func() protocol.BotItem, _ func() int) core.Node {
+			phone.Card(cx, "contact-earlier", core.EachFunc(list, func(it protocol.BotItem) string { return it.ID }, equalBotItem, func(cx *core.Scope, it func() protocol.BotItem, _ func() int) core.Node {
 				id := it().ID
 				return phone.ActionRow{TestID: "contact-order-" + id, Icon: lucide.ClipboardList, Text: func() string { return it().Title }, Value: func() string { return it().UpdatedAt.Local().Format("01/02") }, Push: true, OnPress: func() { c.app.Shell.OpenStudioOrder(id) }}
 			})),

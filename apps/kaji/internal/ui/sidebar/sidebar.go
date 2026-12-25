@@ -141,7 +141,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								When: isEmpty,
 								Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) },
 								Else: func(cx *core.Scope) core.Node {
-									return core.Each(sections.Get, func(sec state.SidebarSection) string { return sec.Key },
+									return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, equalSidebarSection,
 										func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
 											return sidebarSection(cx, app, item, lv)
 										})
@@ -943,7 +943,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	sh := app.Shell
 	rows := func() []protocol.Workspace { return item().Workspaces }
 	nested := item().Depth != nil
-	var list core.Node = core.Each(rows, func(w protocol.Workspace) string { return w.ID },
+	var list core.Node = core.EachFunc(rows, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
 		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
 			var nest func() treeSlot
 			if nested {

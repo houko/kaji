@@ -487,10 +487,10 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		// Anchored content stays where it is when something comes above it. At the top that is this line, so that a card which comes there shows. A Scroll should not anchor while it rests at the top: https://github.com/nsgo-dev/nsgo/issues/5468
 		core.View{Style: core.Style{Height: core.Pt(1)}},
 		core.Show{When: func() bool { return len(c.view().Near) > 0 }, Then: c.strip},
-		core.Each(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, c.card),
-		core.Each(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, c.taskRow),
+		core.EachFunc(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, equalControlRequest, c.card),
+		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, equalHomeDispatch, c.taskRow),
 		core.View{TestID: "control-threads", Children: []core.Node{
-			core.Each(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, c.thread),
+			core.EachFunc(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, equalControlRow, c.thread),
 		}},
 		core.Show{When: nothing, Then: c.empty},
 	)

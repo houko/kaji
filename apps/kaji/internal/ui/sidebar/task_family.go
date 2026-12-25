@@ -60,7 +60,7 @@ func taskGroup(cx *core.Scope, app *state.AppState, id string, label func(*core.
 				},
 			},
 			core.Show{When: expanded, Then: func(cx *core.Scope) core.Node {
-				return core.Each(rows, taskKey, func(cx *core.Scope, item func() state.TaskEntry, _ func() int) core.Node {
+				return core.EachFunc(rows, taskKey, equalTaskEntry, func(cx *core.Scope, item func() state.TaskEntry, _ func() int) core.Node {
 					return taskRow(cx, app, item, false)
 				})
 			}},

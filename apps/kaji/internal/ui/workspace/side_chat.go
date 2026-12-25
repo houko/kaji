@@ -122,7 +122,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 											return theme.Textf(func() string { return locales.SideChatEmpty(cx) }, 12.5, ui.Regular, colors.Muted)
 										},
 									},
-									core.Each(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence },
+									core.EachFunc(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence }, equalTimelineRow,
 										func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 											return sideChatRow(cx, item)
 										}),
@@ -225,7 +225,7 @@ func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []prot
 					core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.Each(sideChats, func(a protocol.SessionSnapshot) string { return a.ID },
+							core.EachFunc(sideChats, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
 								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := item().ID
 									return motion.Button{

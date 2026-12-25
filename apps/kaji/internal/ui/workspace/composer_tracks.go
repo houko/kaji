@@ -531,7 +531,7 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 					core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.Each(items, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken },
+							core.EachFunc(items, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken }, equalBackgroundWorkItem,
 								func(cx *core.Scope, item func() protocol.BackgroundWorkItem, _ func() int) core.Node {
 									it := item()
 									title := nonEmpty(it.Description, it.Command, backgroundKindLabel(cx, it.Kind))
@@ -666,7 +666,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 					core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.Each(children, func(a protocol.SessionSnapshot) string { return a.ID },
+							core.EachFunc(children, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
 								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := item().ID
 									return core.View{
@@ -691,7 +691,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 										)},
 									}
 								}),
-							core.Each(providerSubs, func(s protocol.ProviderSubagent) string { return s.ID },
+							core.EachFunc(providerSubs, func(s protocol.ProviderSubagent) string { return s.ID }, equalProviderSubagent,
 								func(cx *core.Scope, item func() protocol.ProviderSubagent, _ func() int) core.Node {
 									sub := item()
 									return core.View{
@@ -911,7 +911,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Gap: 10, Padding: core.Edges{Right: 6}},
 										Children: []core.Node{
-											core.Each(rows, func(r protocol.TimelineRow) int64 { return r.Sequence },
+											core.EachFunc(rows, func(r protocol.TimelineRow) int64 { return r.Sequence }, equalTimelineRow,
 												func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 													return subagentTimelineRow(cx, item)
 												}),

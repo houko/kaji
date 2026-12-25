@@ -173,7 +173,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, nil)
 
-	return core.Each(workspaceSessions.Get, func(a protocol.SessionSnapshot) string { return a.ID },
+	return core.EachFunc(workspaceSessions.Get, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
 		func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 			selected := func() bool { return app.SelectedSessionID.Get() == item().ID }
 			dotCol := func() core.Color {

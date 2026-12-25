@@ -667,7 +667,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 						},
 						Children: []core.Node{
-							core.Each(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string { return sc.ScriptID },
+							core.EachFunc(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string { return sc.ScriptID }, equalScriptStatus,
 								func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
 									return core.Show{
 										When: func() bool { return item().Running && item().Port > 0 },
