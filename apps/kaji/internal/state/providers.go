@@ -397,6 +397,7 @@ func (s *AppState) RefreshProviders() {
 	if cl == nil {
 		return
 	}
+	since := s.providerRefreshes
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -406,7 +407,7 @@ func (s *AppState) RefreshProviders() {
 				return
 			}
 			if err == nil {
-				s.Providers.Set(provs)
+				s.setProviders(provs, since)
 			} else if s.Shell.OnboardingOpen.GetUntracked() {
 				s.NotifyError(err.Error())
 			}
@@ -414,8 +415,29 @@ func (s *AppState) RefreshProviders() {
 	}()
 }
 
-// upsertProvider replaces one provider snapshot in the list.
+// setProviders stores a list whose read began when providerRefreshes was since. A provider refreshed during the read keeps its newer snapshot.
+func (s *AppState) setProviders(list []protocol.ProviderSnapshotEntry, since int) {
+	list = slices.Clone(list)
+	for _, cur := range s.Providers.GetUntracked() {
+		if s.providerRefreshed[cur.Provider] <= since {
+			continue
+		}
+		if i := slices.IndexFunc(list, func(p protocol.ProviderSnapshotEntry) bool { return p.Provider == cur.Provider }); i >= 0 {
+			list[i] = cur
+		} else {
+			list = append(list, cur)
+		}
+	}
+	s.Providers.Set(list)
+}
+
+// upsertProvider replaces one provider snapshot, just refreshed, in the list.
 func (s *AppState) upsertProvider(p protocol.ProviderSnapshotEntry) {
+	s.providerRefreshes++
+	if s.providerRefreshed == nil {
+		s.providerRefreshed = map[string]int{}
+	}
+	s.providerRefreshed[p.Provider] = s.providerRefreshes
 	list := append([]protocol.ProviderSnapshotEntry(nil), s.Providers.GetUntracked()...)
 	for i := range list {
 		if list[i].Provider == p.Provider {
@@ -489,10 +511,12 @@ func (s *AppState) UpdateProviderCLI(id string, done func(protocol.ProviderUpdat
 		ctx, cancel := context.WithTimeout(context.Background(), 11*time.Minute)
 		defer cancel()
 		res, err := cl.UpdateProvider(ctx, id)
-		s.Scope.Post(func() { done(res, err) })
-		if err == nil {
-			s.RefreshProviders()
-		}
+		s.Scope.Post(func() {
+			done(res, err)
+			if err == nil {
+				s.RefreshProviders()
+			}
+		})
 	}()
 }
 
@@ -525,10 +549,10 @@ func (s *AppState) AddACPPreset(id string, done func(error)) {
 				s.applyDaemonConfigRead(cfg)
 			}
 			done(err)
+			if err == nil {
+				s.RefreshProviders()
+			}
 		})
-		if err == nil {
-			s.RefreshProviders()
-		}
 	}()
 }
 

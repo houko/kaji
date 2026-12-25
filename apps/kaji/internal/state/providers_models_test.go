@@ -1,6 +1,7 @@
 package state
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -51,5 +52,36 @@ func TestComposerNamesAnUnlistedModel(t *testing.T) {
 		if m == nil || m.Label != want {
 			t.Fatalf("model %q shows %+v, want %q", id, m, want)
 		}
+	}
+}
+
+// A slow list read, as when the app connects, ends after the user saved a model service and its models were read.
+func TestSlowProviderListKeepsARefreshedProvider(t *testing.T) {
+	s := newComposerTestState(mapBackend{})
+	entry := func(id string, models ...string) protocol.ProviderSnapshotEntry {
+		p := protocol.ProviderSnapshotEntry{Provider: id}
+		for _, m := range models {
+			p.Models = append(p.Models, protocol.AgentModelDefinition{ID: m})
+		}
+		return p
+	}
+	models := func() map[string]int {
+		out := map[string]int{}
+		for _, p := range s.Providers.GetUntracked() {
+			out[p.Provider] = len(p.Models)
+		}
+		return out
+	}
+	since := s.providerRefreshes
+	s.upsertProvider(entry("kaji", "small", "large"))
+	s.upsertProvider(entry("added", "one"))
+	s.setProviders([]protocol.ProviderSnapshotEntry{entry("claude", "opus"), entry("kaji")}, since)
+	if got, want := models(), map[string]int{"claude": 1, "kaji": 2, "added": 1}; !maps.Equal(got, want) {
+		t.Fatalf("models per provider = %v, want %v", got, want)
+	}
+	// A read that began after the refreshes is the newer one, also for a provider that is gone.
+	s.setProviders([]protocol.ProviderSnapshotEntry{entry("claude", "opus"), entry("kaji", "small")}, s.providerRefreshes)
+	if got, want := models(), map[string]int{"claude": 1, "kaji": 1}; !maps.Equal(got, want) {
+		t.Fatalf("models per provider = %v, want %v", got, want)
 	}
 }

@@ -110,7 +110,7 @@ func (u *ChatUXState) receivePreferences(cl *client.Client, prefs ComposerPrefer
 // Reload only the inventory and settings after a provider edit on another device.
 func (s *AppState) refreshProviderSettings(cl *client.Client) {
 	s.providerPushes++
-	since := s.providerPushes
+	since, refreshesSince := s.providerPushes, s.providerRefreshes
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -124,7 +124,7 @@ func (s *AppState) refreshProviderSettings(cl *client.Client) {
 				s.applyDaemonConfigRead(cfg)
 			}
 			if listErr == nil {
-				s.Providers.Set(providers)
+				s.setProviders(providers, refreshesSince)
 			}
 		})
 	}()

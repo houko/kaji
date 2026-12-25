@@ -255,6 +255,9 @@ type AppState struct {
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
 	pluginPushes   int
 	providerPushes int
+	// providerRefreshes counts the refreshes of a single provider, and providerRefreshed has the number of each provider's latest one; see setProviders.
+	providerRefreshes int
+	providerRefreshed map[string]int
 
 	// Active Workspace State
 	SelectedWorkspaceID *core.Signal[string]
@@ -1426,7 +1429,7 @@ func (s *AppState) refreshAll(done func()) {
 	wsSince := s.workspaceWrites.count.Load()
 	agSince := s.agentWrites.count.Load()
 	plugSince := s.pluginPushes
-	providersSince := s.providerPushes
+	providersSince, refreshesSince := s.providerPushes, s.providerRefreshes
 	s.LoadAgentPRRefs()
 	s.loadRunningScripts(cl)
 	go func() {
@@ -1501,7 +1504,7 @@ func (s *AppState) refreshAll(done func()) {
 					s.Agents.Set(s.mergeAgentSnapshot(merged, agSince))
 				}
 				if provErr == nil && len(provs) > 0 && providersSince == s.providerPushes {
-					s.Providers.Set(provs)
+					s.setProviders(provs, refreshesSince)
 				}
 				if cmdErr == nil {
 					s.Commands.Set(cmds)
@@ -2789,6 +2792,7 @@ func (s *AppState) clearHostChoices() {
 	s.Chat.resetPreferences()
 	s.Projects.Set(nil)
 	s.Providers.Set(nil)
+	s.providerRefreshed = nil
 	s.UsageSnapshots.Set(nil)
 	s.usageReadAt = time.Time{}
 	s.Shell.ProjectSuggestions.Set(nil)
