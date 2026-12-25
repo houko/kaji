@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"image"
 	"image/png"
+	"path/filepath"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -29,6 +30,7 @@ func TestAttachmentPreviewNamesItsPicture(t *testing.T) {
 	for _, tc := range []struct{ name, path, want string }{
 		{"chart.png", "uploads/1.png", "chart.png"},
 		{"", "uploads/1.png", "1.png"},
+		{"", filepath.Join("uploads", "2.png"), "2.png"},
 		{"", "", "Attachment Preview"},
 	} {
 		st.LightboxAttachment.Set(&protocol.AgentAttachment{Type: "image", Name: tc.name, Path: tc.path, MimeType: "image/png", Data: base64.StdEncoding.EncodeToString(data.Bytes())})

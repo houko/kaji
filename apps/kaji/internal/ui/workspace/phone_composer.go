@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -649,7 +650,7 @@ func pictureName(cx *core.Scope, att protocol.AgentAttachment) string {
 	if att.Name == "" && att.Path == "" {
 		return locales.LightboxTitle(cx)
 	}
-	return cmp.Or(att.Name, path.Base(att.Path))
+	return cmp.Or(att.Name, filepath.Base(att.Path))
 }
 
 // HostImage is a picture an attachment carries, or keeps in the workspace.
