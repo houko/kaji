@@ -1,6 +1,8 @@
 import { SHOTS } from "../../data/shots";
 import { DownloadButton } from "../download/DownloadButton";
+import { PageLink } from "../layout/PageLink";
 import { useSite } from "../layout/SiteContext";
+import { pill } from "../ui/Button";
 import { Compass } from "../ui/Compass";
 import { Shot } from "../ui/Shot";
 
@@ -19,9 +21,12 @@ export function Hero() {
         <p className="mx-auto mt-6 max-w-[38rem] text-balance text-lg leading-relaxed text-moon sm:text-xl">
           {t.home.hero.lead}
         </p>
-        <div className="mt-9 flex flex-col items-center gap-3">
+        <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
           <DownloadButton />
-          <p className="text-[0.9375rem] text-moon">{t.home.hero.platforms}</p>
+          <PageLink page="/agents" className={pill("ghost-night")}>
+            {t.nav.agents}
+          </PageLink>
+          <p className="basis-full text-[0.9375rem] text-moon">{t.home.hero.platforms}</p>
         </div>
         <div className="mx-auto mt-14 max-w-[70rem] sm:mt-16">
           <Shot
