@@ -137,7 +137,11 @@ func CommandOutputEnd(t *testing.T) {
 	app.Screenshot("command-output/01-running")
 
 	// 2. A reader who scrolled up stays there.
+	end := view().Offset.Y
 	app.Scroll(output, -300)
+	// A real window gets the scroll as a wheel event, which can arrive after Scroll returns.
+	app.WaitUntil(3*time.Second, func() bool { return view().Offset.Y < end })
+	app.Settle()
 	at := view().Offset.Y
 	say(passedTests(90, 120))
 	shows("part0119")
