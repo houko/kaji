@@ -387,7 +387,12 @@ func (c *phoneChanges) diff(cx *core.Scope, file func() protocol.CheckoutDiffFil
 			c.step(-1)
 		}
 	}, Children: []core.Node{
-		core.Show{When: func() bool { return diffWithheld(file()) }, Then: func(cx *core.Scope) core.Node { return c.withheld(cx, file) }, Else: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return diffWithheld(file()) }, Then: func(cx *core.Scope) core.Node {
+			return core.Show{When: func() bool { return diffShowsImages(file()) }, Then: func(cx *core.Scope) core.Node {
+				// Swiping sideways goes to another file, so the divider moves up and down.
+				return core.Scroll{Style: phone.Fill, Children: []core.Node{diffImages(cx, app, file, true)}}
+			}, Else: func(cx *core.Scope) core.Node { return c.withheld(cx, file) }}
+		}, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return diffShowsPatch(app, file()) }, Then: func(*core.Scope) core.Node { return patch }, Else: func(*core.Scope) core.Node { return plain }}
 		}},
 	}}
