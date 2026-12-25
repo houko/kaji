@@ -249,8 +249,9 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 		Short: "List a provider's native slash commands and skills",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
+			cwd, err := cmdutil.WorkingDir(cwd)
+			if err != nil {
+				return err
 			}
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
 				cmds, err := cl.ListProviderCommands(ctx, strings.ToLower(args[0]), cwd)

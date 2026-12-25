@@ -91,7 +91,7 @@ func newPushAddCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "Name shown in the list")
-	cmd.Flags().StringVar(&token, "token", "", "Token sent with every notification, so the receiver knows it is yours (default: a new one)")
+	cmd.Flags().StringVar(&token, "device-token", "", "Token sent with every notification, so the receiver knows it is yours (default: a new one)")
 	return cmd
 }
 

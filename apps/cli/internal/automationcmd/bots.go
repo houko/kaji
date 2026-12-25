@@ -404,11 +404,18 @@ func newBotWorkerCmd() *cobra.Command {
 			if strings.TrimSpace(prompt) == "" {
 				return errors.New("--prompt is required")
 			}
+			dir := strings.TrimSpace(cwd)
+			if dir != "" {
+				var err error
+				if dir, err = cmdutil.WorkingDir(dir); err != nil {
+					return err
+				}
+			}
 			return cmdutil.WithClient(60*time.Second, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.SpawnBotWorker(ctx, protocol.BotWorkerSpawnRequest{
 					BotID:     args[0],
 					ProjectID: strings.TrimSpace(projectID),
-					Cwd:       strings.TrimSpace(cwd),
+					Cwd:       dir,
 					Title:     strings.TrimSpace(title),
 					Branch:    strings.TrimSpace(branch),
 					Prompt:    prompt,

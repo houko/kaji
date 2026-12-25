@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -227,13 +226,13 @@ func newScheduleCreateCmd() *cobra.Command {
 			}
 			// provider/model shorthand, e.g. codex/gpt-6.3-astra
 			sc.Provider, sc.Model, _ = strings.Cut(provider, "/")
-			if cwd == "" {
-				if cmdutil.FlagHost != "" {
-					return errors.New("--cwd is required with --host (the local directory does not exist on the remote daemon)")
-				}
-				cwd, _ = os.Getwd()
+			if cwd == "" && cmdutil.FlagHost != "" {
+				return errors.New("--cwd is required with --host (the local directory does not exist on the remote daemon)")
 			}
-			sc.Cwd = cwd
+			var err error
+			if sc.Cwd, err = cmdutil.WorkingDir(cwd); err != nil {
+				return err
+			}
 			if maxRuns < 0 {
 				return errors.New("--max-runs must be a positive integer")
 			}
@@ -539,7 +538,11 @@ func newScheduleUpdateCmd() *cobra.Command {
 					sc.Mode = mode
 				}
 				if changed("cwd") {
-					sc.Cwd = cwd
+					dir, err := cmdutil.WorkingDir(cwd)
+					if err != nil {
+						return err
+					}
+					sc.Cwd = dir
 				}
 				if changed("isolation") {
 					sc.Isolation = isolation

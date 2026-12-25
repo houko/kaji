@@ -242,7 +242,7 @@ func NewHubCmd() *cobra.Command {
 	}
 	syncCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview sync changes without writing files")
 	syncCmd.Flags().BoolVar(&delExtra, "delete", false, "Delete files in target not present in source")
-	syncCmd.Flags().StringVar(&targetHostID, "host", "", "Connected remote host ID or name for cross-host sync")
+	syncCmd.Flags().StringVar(&targetHostID, "peer", "", "Connected remote host ID or name for cross-host sync")
 	syncCmd.Flags().StringVar(&direction, "direction", "push", "Remote sync direction: push or pull")
 
 	cmd.AddCommand(statusCmd, syncCmd)
