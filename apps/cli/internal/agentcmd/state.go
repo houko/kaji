@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -48,4 +49,12 @@ func turnElapsed(a protocol.AgentSnapshot) string {
 		return ""
 	}
 	return max(time.Since(*a.TurnStartedAt), 0).Truncate(time.Second).String()
+}
+
+// failureReason says in one line why an agent's last turn failed, "" when it did not.
+func failureReason(a protocol.AgentSnapshot) string {
+	if a.Status != protocol.AgentStatusError {
+		return ""
+	}
+	return cmdutil.OneLine(a.LastError, 120)
 }
