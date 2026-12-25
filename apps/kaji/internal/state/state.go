@@ -71,6 +71,8 @@ const (
 	PaneBrowser  PaneKind = "browser"
 	PaneScripts  PaneKind = "scripts"
 	PaneDesign   PaneKind = "design"
+	// PaneCanvas shows the picture a swarm paints, live (see canvas.go).
+	PaneCanvas PaneKind = "canvas"
 	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
 	PaneSideChat PaneKind = "side_chat"
 	// PaneAgentChat shows the agent SplitAgentID names with its own composer, only ever as the split pane (see agent_split.go).
@@ -351,6 +353,9 @@ type AppState struct {
 	ReviewNotes *ReviewNotesState
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and agents.
 	Boards *BoardsState
+	// canvasView is the canvas on show, nil without one.
+	canvasView    *CanvasView
+	canvasWatches canvasWatches
 	// Bots holds the Orca Bots workspace, groups, templates, items, memory, and connectors state.
 	Bots *BotsState
 	// StudioCompany holds the connected host's Studio company profile.

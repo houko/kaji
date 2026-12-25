@@ -315,6 +315,7 @@ func TestKajiWorktreeLifecycleVisualAcceptance(t *testing.T) {
 func TestKajiOutsideAgentMCPAccess(t *testing.T) { agents.OutsideAgentMCPAccess(t) }
 
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
+func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
 
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 

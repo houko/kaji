@@ -22,7 +22,8 @@ What changed since the first release.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
 - A turn that ends while you read back stays unfolded until you are at the end again.
 - The steps an agent works on stay open until its turn ends.
-- `/swarm` splits a task among parallel workers, each in its own worktree on the least loaded of your computers, and brings their results back into the conversation.
+- `/swarm` splits a task among parallel workers, each in its own worktree on the least loaded of your computers, and brings their results back into the conversation. The number of workers follows the work and how busy the computers are.
+- A swarm can paint a picture together: open Canvas above the chat to watch every worker's pointer draw, live.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
 - An agent that waits for other agents or for a lock no longer counts as finished, so its notification comes when there is something to look at.

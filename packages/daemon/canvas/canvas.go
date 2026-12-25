@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package canvas is a picture that many agents paint at once, each with a pointer of its own. The operating system has one pointer; a board has one per worker, moves them all on one clock and streams them to viewers. See docs/design/swarm-cursors.md.
+// Package canvas is a picture that many agents paint at once, each with a pointer of its own. The operating system has one pointer; a board has one per worker, moves them all on one clock and streams them to viewers. See docs/design/swarm.md.
 package canvas
 
 import (

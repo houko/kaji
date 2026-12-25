@@ -1,0 +1,77 @@
+//go:build !js
+
+package chat
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// SwarmCanvas watches a demo swarm paint: the canvas opens from the lead's chat while it works, shows its painters and leads to their chats.
+func SwarmCanvas(t *testing.T) {
+	app, d := fixture.StartTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SwarmMaxLoad = 1_000_000 // whatever else this computer does
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp("/tmp", "canvas-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	prompt := "Paint a small sunset with a swarm"
+	if os.Getenv("KAJI_CANVAS_FULL") != "" {
+		prompt = "Paint a sunset with a swarm"
+	}
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Sunset", InitialAgent: &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Lead painter"}, InitialPrompt: prompt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:ws-row-"+res.Workspace.ID, 15*time.Second)
+	app.Press("id:ws-row-" + res.Workspace.ID)
+	app.WaitFor("id:agent-conversation", 5*time.Second)
+	fixture.ShowTools(app)
+	app.WaitFor("id:btn-canvas", 15*time.Second)
+	app.Press("id:btn-canvas")
+	app.WaitFor("id:canvas-picture", 5*time.Second)
+	app.WaitFor("id:canvas-painters", 10*time.Second)
+	time.Sleep(2500 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("swarm-canvas/painting")
+	app.Press("id:canvas-names")
+	app.Settle()
+
+	// Everybody leaves when done, and the picture stays.
+	app.WaitForGone("id:canvas-painters", 60*time.Second)
+	app.Settle()
+	app.Screenshot("swarm-canvas/finished")
+	app.WaitFor("label:Canvas, 0 painters at work", 5*time.Second)
+
+	// The tab closes, and opening it again brings the picture back.
+	app.Press("id:tab-close-canvas")
+	app.WaitForGone("id:canvas-picture", 5*time.Second)
+	app.WaitFor("id:btn-canvas", 5*time.Second)
+	app.Press("id:btn-canvas")
+	app.WaitFor("id:canvas-picture", 5*time.Second)
+	time.Sleep(500 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("swarm-canvas/reopened")
+}
