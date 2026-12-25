@@ -67,6 +67,28 @@ providers:
 
 To open it on a phone, run `kaji demo --lan` and scan the QR code with Kaji in the same local network. The code pairs one device. The connection is not encrypted, so use it only in a network you trust.
 
+### Event webhook
+
+Instead of polling `kaji ls`, a script or service that manages agents can have the daemon tell it what happens. Set a URL, and the daemon posts each event there as JSON:
+
+```bash
+kaji-cli daemon config set event_webhook.url http://127.0.0.1:9000/kaji
+kaji-cli daemon config set event_webhook.secret "$SECRET"                       # optional: signs each delivery
+kaji-cli daemon config set event_webhook.events '[agent.idle, agent.failed]'    # optional: all events without it
+```
+
+| Event | Sent when |
+| --- | --- |
+| `agent.started` | a turn starts |
+| `agent.finished`, `agent.failed` | a turn ends; `turn.outcome` is `completed`, `canceled` or `failed`, and `turn.continues` says that another turn follows at once |
+| `agent.idle` | the agent has nothing left to do, with no queued message and nothing it waits for |
+| `agent.state` | the agent's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `idle`, `closed` or `archived` |
+| `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
+
+`agent.parentAgentId` names the agent that started a worker. Events carry titles, IDs and error messages, but no conversation text.
+
+Events arrive one at a time and in order. One that fails is tried up to five times, and `id` stays the same. `sequence` counts up from 1 at each start of the daemon, so a gap means that events were lost: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
+
 ### Updates
 
 In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running agent turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts and CLI binaries selected through `KAJI_CLI_PATH` are managed separately.

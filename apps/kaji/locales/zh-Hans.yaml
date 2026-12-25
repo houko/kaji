@@ -4634,7 +4634,7 @@ shellClone:
 shellCloneInto:
   message: "克隆到文件夹"
 shellCloneIntoPlaceholder:
-  message: "主机上的父文件夹（可选）"
+  message: "克隆到主机的主目录（~）"
 shellCloning:
   message: "正在克隆 {repo}…"
 shellCloseLeft:
@@ -7955,3 +7955,39 @@ canvasNone:
   message: "此工作区中没有正在绘画的集群。"
 canvasFailed:
   message: "无法加载画布。"
+nodesTitle:
+  message: "节点"
+nodeActive:
+  message: "运行中"
+nodeDraining:
+  message: "排空中"
+nodeUpdating:
+  message: "更新中"
+nodeFailed:
+  message: "失败"
+nodeChecking:
+  message: "检查中…"
+nodeUptime:
+  message: "已运行 {duration}"
+nodeSessions:
+  message: "{count} 个会话"
+nodeWorkers:
+  message: "{count} 个工作进程"
+nodesActive:
+  message: "{active}/{total} 运行中"
+nodeCPU:
+  message: "CPU"
+nodeMemory:
+  message: "内存"
+nodeLoad:
+  message: "负载"
+nodeCores:
+  message: "{count} 核"
+nodeMemoryOf:
+  message: "{used} / {total}"
+nodeRunning:
+  message: "{count} 个运行中"
+nodeTerminals:
+  message: "{count} 个终端"
+nodeLoadMinute:
+  message: "1 分钟平均"

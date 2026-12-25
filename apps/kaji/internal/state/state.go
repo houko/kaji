@@ -476,6 +476,8 @@ type AppState struct {
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
+	// Nodes is the status of every daemon the app knows, for the Hosts settings.
+	Nodes *NodesState
 
 	// Remote desktop: this device's view of the active host's screen, and who controls the active host
 	RemoteDesktop *RemoteDesktopState
@@ -833,6 +835,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
+	s.Nodes = newNodesState(cx, s)
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
@@ -1048,13 +1051,14 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		}
 	}
 
+	shown := host // host.URL is still filled in below, while the interface runs this
 	s.Scope.Post(func() {
 		// Dials run on their own goroutines, so an older one can get here after the one that replaced it.
 		if seq < s.shownDial {
 			return
 		}
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
-		if s.ActiveHostID.GetUntracked() != host.ID {
+		if s.ActiveHostID.GetUntracked() != shown.ID {
 			s.ConnHelp.Set("")
 			s.ConnError.Set("")
 			s.RefusedHostID.Set("")
@@ -1067,8 +1071,8 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		}
 		s.PairingOffer.Set(nil)
 		s.PairingLink.Set("")
-		s.ActiveHostID.Set(host.ID)
-		s.dialed.Set(host)
+		s.ActiveHostID.Set(shown.ID)
+		s.dialed.Set(shown)
 		s.shownDial = seq
 		s.connStopped = false
 		// While the app keeps trying by itself, a failure stays on screen with its reason until the host answers.

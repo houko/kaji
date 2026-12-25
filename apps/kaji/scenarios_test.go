@@ -146,6 +146,8 @@ func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 }
 func TestKajiUpdateChannel(t *testing.T)                   { hosts.UpdateChannel(t) }
 func TestKajiUpdateChannelNeedsAnAppcast(t *testing.T)     { hosts.UpdateChannelNeedsAnAppcast(t) }
+func TestKajiNodesDesktop(t *testing.T)                    { hosts.NodesDesktop(t) }
+func TestKajiNodesPhone(t *testing.T)                      { hosts.NodesPhone(t) }
 func TestKajiHostResourcesVisualAcceptance(t *testing.T)   { hosts.HostResourcesVisualAcceptance(t) }
 func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) { hosts.KeepAgentsAliveVisualAcceptance(t) }
 func TestKajiQuitAsksAboutSubagents(t *testing.T)          { hosts.QuitAsksAboutSubagents(t) }
@@ -332,6 +334,8 @@ func TestNSGoBotSetup(t *testing.T)                    { settings.NSGoBotSetup(t
 func TestSettingsHidesTheSidebar(t *testing.T)         { settings.SettingsHidesTheSidebar(t) }
 
 func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLineage(t) }
+
+func TestKajiAddProjectReadyForATask(t *testing.T) { workspaces.AddProjectReadyForATask(t) }
 
 func TestKajiRuleReview(t *testing.T) { workspaces.RuleReview(t) }
 func TestKajiDesign(t *testing.T)     { workspaces.Design(t) }

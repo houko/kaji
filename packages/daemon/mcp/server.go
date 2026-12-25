@@ -263,6 +263,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerLeadTools(c)
 	s.registerSwarmTool(c)
 	s.registerCanvasTools(c)
+	s.registerAdvisorTools(c)
 	s.registerLockTools(c)
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)

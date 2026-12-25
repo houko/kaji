@@ -34,32 +34,7 @@ func (m *Manager) GatherFinish(callerID string, agentIDs []string) ([]string, er
 		return nil, errors.New("name at least two agents; a single one reports its end by itself")
 	}
 
-	groupID := "fg-" + uuid.NewString()[:8]
-	left := make(map[string]bool)
-	added := make(map[string]bool)
-	var joined []store.FinishSubscription
-	m.orch.mu.Lock()
-	for _, id := range ids {
-		sub := store.FinishSubscription{ID: "fs-" + uuid.NewString()[:8], CallerAgentID: callerID, ChildAgentID: id, CreatedAt: time.Now().UTC()}
-		known := false
-		for _, cur := range m.orch.subs {
-			if cur.CallerAgentID == callerID && cur.ChildAgentID == id {
-				sub, known = cur, true
-				break
-			}
-		}
-		if sub.GroupID != "" {
-			left[sub.GroupID] = true
-		}
-		sub.GroupID = groupID
-		m.orch.subs[sub.ID] = sub
-		joined = append(joined, sub)
-		added[sub.ID] = !known
-	}
-	m.orch.mu.Unlock()
-	for _, sub := range joined {
-		_ = m.store.SaveFinishSubscription(sub)
-	}
+	groupID, joined, added, left := m.joinFinishGroup(callerID, ids)
 	// An agent that runs reports its end itself. One that is idle never will when the caller had no subscription until now, or subscribed on creating it and has given it no work since.
 	for _, sub := range joined {
 		child, ok := m.Get(sub.ChildAgentID)
@@ -97,6 +72,36 @@ func (m *Manager) GatherFinish(callerID string, agentIDs []string) ([]string, er
 	}
 	m.orch.mu.Unlock()
 	return waiting, nil
+}
+
+// joinFinishGroup subscribes callerID to the end of agentIDs as one new group. It returns the group's subscriptions, which of them (by ID) are new, and the groups that agents were taken from.
+func (m *Manager) joinFinishGroup(callerID string, agentIDs []string) (groupID string, joined []store.FinishSubscription, added, left map[string]bool) {
+	groupID = "fg-" + uuid.NewString()[:8]
+	left = make(map[string]bool)
+	added = make(map[string]bool)
+	m.orch.mu.Lock()
+	for _, id := range agentIDs {
+		sub := store.FinishSubscription{ID: "fs-" + uuid.NewString()[:8], CallerAgentID: callerID, ChildAgentID: id, CreatedAt: time.Now().UTC()}
+		known := false
+		for _, cur := range m.orch.subs {
+			if cur.CallerAgentID == callerID && cur.ChildAgentID == id {
+				sub, known = cur, true
+				break
+			}
+		}
+		if sub.GroupID != "" {
+			left[sub.GroupID] = true
+		}
+		sub.GroupID = groupID
+		m.orch.subs[sub.ID] = sub
+		joined = append(joined, sub)
+		added[sub.ID] = !known
+	}
+	m.orch.mu.Unlock()
+	for _, sub := range joined {
+		_ = m.store.SaveFinishSubscription(sub)
+	}
+	return groupID, joined, added, left
 }
 
 // endSubscription reports that a child is done and ends the subscription. turnID is the turn that ended, which needs no message when the child reported it itself. The report of a gathered child waits for the others of its group, except that an error is also told at once.
