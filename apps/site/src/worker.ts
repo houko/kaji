@@ -37,27 +37,29 @@ const HOP_BY_HOP_HEADERS = [
 ] as const;
 
 interface CachePolicy {
-  edgeTtlSeconds: number;
-  header: string;
+  readonly edgeTtlSeconds: number;
+  readonly header: string;
 }
 
+const IMMUTABLE_POLICY: CachePolicy = {
+  edgeTtlSeconds: 31_536_000,
+  header: "public, max-age=31536000, immutable",
+};
+
+const MEDIA_POLICY: CachePolicy = {
+  edgeTtlSeconds: 86_400,
+  header: "public, max-age=86400, stale-while-revalidate=604800",
+};
+
+const DEFAULT_POLICY: CachePolicy = {
+  edgeTtlSeconds: 60,
+  header: "public, max-age=60, stale-while-revalidate=300",
+};
+
 function cachePolicyFor(subpath: string): CachePolicy {
-  if (subpath.startsWith("assets/")) {
-    return {
-      edgeTtlSeconds: 31_536_000,
-      header: "public, max-age=31536000, immutable",
-    };
-  }
-  if (subpath.startsWith("preview/") || subpath.startsWith("files/")) {
-    return {
-      edgeTtlSeconds: 86_400,
-      header: "public, max-age=86400, stale-while-revalidate=604800",
-    };
-  }
-  return {
-    edgeTtlSeconds: 60,
-    header: "public, max-age=60, stale-while-revalidate=300",
-  };
+  if (subpath.startsWith("assets/")) return IMMUTABLE_POLICY;
+  if (subpath.startsWith("preview/") || subpath.startsWith("files/")) return MEDIA_POLICY;
+  return DEFAULT_POLICY;
 }
 
 function getEdgeCache(): Cache | undefined {
@@ -66,6 +68,21 @@ function getEdgeCache(): Cache | undefined {
   }
   const storage: CfCacheStorage = globalThis.caches;
   return storage.default;
+}
+
+function stripWeakPrefix(tag: string): string {
+  return tag.startsWith("W/") ? tag.slice(2) : tag;
+}
+
+function matchesIfNoneMatch(header: string | null, etag: string | null): boolean {
+  if (!header || !etag) return false;
+  const trimmed = header.trim();
+  if (trimmed === "*") return true;
+  const target = stripWeakPrefix(etag.trim());
+  for (const part of trimmed.split(",")) {
+    if (stripWeakPrefix(part.trim()) === target) return true;
+  }
+  return false;
 }
 
 function withCacheStatus(response: Response, status: "HIT" | "MISS", method: string): Response {
@@ -83,7 +100,10 @@ async function proxyModels(request: Request, url: URL, ctx?: ExecutionContextLik
     const location = `${MODELS_PREFIX}/${url.search}`;
     return new Response(null, {
       status: 301,
-      headers: { Location: location },
+      headers: {
+        Location: location,
+        "Cache-Control": "public, max-age=3600",
+      },
     });
   }
 
@@ -103,6 +123,17 @@ async function proxyModels(request: Request, url: URL, ctx?: ExecutionContextLik
   if (edgeCache) {
     const cached = await edgeCache.match(cacheKey);
     if (cached) {
+      const etag = cached.headers.get("etag");
+      if (matchesIfNoneMatch(request.headers.get("if-none-match"), etag)) {
+        void cached.body?.cancel();
+        const notModifiedHeaders = new Headers({ "X-Models-Cache": "HIT" });
+        if (etag) notModifiedHeaders.set("ETag", etag);
+        const cacheControl = cached.headers.get("cache-control");
+        if (cacheControl) notModifiedHeaders.set("Cache-Control", cacheControl);
+        const vary = cached.headers.get("vary");
+        if (vary) notModifiedHeaders.set("Vary", vary);
+        return new Response(null, { status: 304, headers: notModifiedHeaders });
+      }
       return withCacheStatus(cached, "HIT", request.method);
     }
   }
@@ -172,7 +203,8 @@ async function proxyModels(request: Request, url: URL, ctx?: ExecutionContextLik
     }
   }
 
-  return withCacheStatus(response, "MISS", request.method);
+  response.headers.set("X-Models-Cache", "MISS");
+  return response;
 }
 
 export default {
