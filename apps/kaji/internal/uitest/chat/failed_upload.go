@@ -9,12 +9,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
 // FailedUpload covers a file that does not reach the workspace: its chip stays with the message, which waits for it, and trying again attaches it.
 func FailedUpload(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 820)
+	d := fixture.StartTestDaemon(t)
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: st}
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
@@ -34,7 +43,12 @@ func FailedUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Type("id:session-composer", "Why does the build fail?")
-	app.DropFiles("id:session-composer-input", (&url.URL{Scheme: "file", Path: filepath.ToSlash(log)}).String())
+	if fixture.Headless() {
+		app.DropFiles("id:session-composer-input", (&url.URL{Scheme: "file", Path: filepath.ToSlash(log)}).String())
+	} else {
+		// A real window takes a drop only from the system.
+		app.Post(func() { st.AttachLocalFile(log) })
+	}
 	app.WaitFor("id:composer-upload-failed >> text:build-log.txt", 10*time.Second)
 	app.Focus("id:session-composer-input")
 	app.Key("enter")
