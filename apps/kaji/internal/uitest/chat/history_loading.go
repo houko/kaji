@@ -133,12 +133,14 @@ func UnreadHistoryIsNotEmpty(t *testing.T) {
 	app.Press("id:ws-row-" + res.Workspace.ID)
 	app.WaitFor(chat, 5*time.Second)
 	noExamples("before its history arrived")
+	// In a real window the clock moves only as the test moves it.
+	app.Advance(300 * time.Millisecond)
 	app.WaitFor(loading, 3*time.Second)
 	noExamples("while its history loads")
 	app.Settle()
 	app.Screenshot("history-loading/01-loading")
 	host.answer(false)
-	app.WaitFor(chat+" >> text:Follow-up 01", 8*time.Second)
+	app.WaitFor(chat+" >> text:Follow-up 01 >> nth=0", 8*time.Second)
 	app.WaitForGone(loading, 3*time.Second)
 
 	// 2. An agent nobody has written to is empty once the host said so.
