@@ -6,11 +6,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -41,6 +43,8 @@ type workspaceWatcher struct {
 
 	mu          sync.Mutex
 	roots       map[string]*watchedRoot        // abs workspace root -> state
+	budget      int                            // most entries of all roots together (watchBudget)
+	used        int                            // entries of all roots
 	dirRoots    map[string]map[string]struct{} // watched dir -> roots it belongs to
 	dirChildren map[string]map[string]struct{} // parent dir -> watched child dirs (or ancestors thereof)
 	timers      map[string]*time.Timer
@@ -142,10 +146,11 @@ type watchedRoot struct {
 	root        string
 	gitDir      string
 	commonDir   string
-	dirs        map[string]struct{}
-	entries     int  // watch budget used: directories, plus files on kqueue platforms (watchMaxEntriesPerRoot)
-	ready       bool // setup finished
+	dirs        map[string]int // watched dir -> entries it uses
+	entries     int            // watch budget used: directories, plus files on kqueue platforms (watchMaxEntriesPerRoot)
+	ready       bool           // setup finished
 	degraded    bool
+	unwatched   bool   // gave its watches up for the other roots, for good
 	canary      string // canary file name awaiting its event, "" when none is pending
 	canaryPath  string
 	canaryAt    time.Time
@@ -164,6 +169,7 @@ func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status p
 		git:         gitSvc,
 		onChange:    onChange,
 		roots:       make(map[string]*watchedRoot),
+		budget:      watchBudget(),
 		dirRoots:    make(map[string]map[string]struct{}),
 		dirChildren: make(map[string]map[string]struct{}),
 		timers:      make(map[string]*time.Timer),
@@ -198,7 +204,7 @@ func (w *workspaceWatcher) Watch(cwd string) {
 		w.mu.Unlock()
 		return
 	}
-	wr := &watchedRoot{root: abs, dirs: make(map[string]struct{}), nextRefresh: time.Now().Add(watchHealthyRescan)}
+	wr := &watchedRoot{root: abs, dirs: make(map[string]int), nextRefresh: time.Now().Add(watchHealthyRescan)}
 	w.roots[abs] = wr
 	w.mu.Unlock()
 	// Walking a large tree and asking Git for its directories takes a while; daemon start and checkout status requests must not wait for it.
@@ -273,7 +279,7 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 	}
 }
 
-// addTree watches dir and every descendant directory that is neither a skipped dependency/build directory nor Git-ignored. It returns false when a watch failed or the per-root budget ran out, in which case the root is polled instead; a larger tree would otherwise exhaust file descriptors or inotify watches.
+// addTree watches dir and every descendant directory that is neither a skipped dependency/build directory nor Git-ignored. It returns false when a watch failed or the budget of the root or of all roots ran out, in which case the root is polled instead; a larger tree would otherwise exhaust file descriptors or inotify watches.
 func (w *workspaceWatcher) addTree(wr *watchedRoot, dir string, ignored map[string]bool) bool {
 	ok := true
 	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
@@ -281,16 +287,6 @@ func (w *workspaceWatcher) addTree(wr *watchedRoot, dir string, ignored map[stri
 			return nil
 		}
 		if !d.IsDir() {
-			if watchCountsFiles {
-				w.mu.Lock()
-				wr.entries++
-				over := wr.entries > watchMaxEntriesPerRoot
-				w.mu.Unlock()
-				if over {
-					ok = false
-					return filepath.SkipAll
-				}
-			}
 			return nil
 		}
 		if path != dir {
@@ -314,38 +310,80 @@ func (w *workspaceWatcher) addTree(wr *watchedRoot, dir string, ignored map[stri
 
 func (w *workspaceWatcher) addDir(wr *watchedRoot, dir string) bool {
 	w.mu.Lock()
-	if w.closed {
-		w.mu.Unlock()
-		return false
-	}
-	if _, ok := wr.dirs[dir]; ok {
-		w.mu.Unlock()
-		return true
-	}
-	if wr.entries >= watchMaxEntriesPerRoot {
-		w.mu.Unlock()
-		return false
-	}
+	_, watched := wr.dirs[dir]
+	stopped := w.closed || wr.unwatched
 	w.mu.Unlock()
+	if stopped || watched {
+		return !stopped
+	}
 	if files.WatchOpensDatabase(dir) {
 		// The rest of the tree is still watched. A workspace in Kaji's home itself is polled.
 		return dir != wr.root
 	}
-	if err := w.watcher.Add(dir); err != nil {
+	cost := watchCost(dir)
+	w.mu.Lock()
+	if _, ok := wr.dirs[dir]; ok {
+		w.mu.Unlock()
+		return true
+	}
+	if wr.entries+cost > watchMaxEntriesPerRoot {
+		w.mu.Unlock()
 		return false
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	wr.dirs[dir] = struct{}{}
-	wr.entries++
+	if w.used+cost > w.budget {
+		w.unwatchLocked(wr)
+		w.mu.Unlock()
+		return false
+	}
+	// Other roots are set up and give up their watches at the same time, so this one is entered before it opens anything.
+	wr.dirs[dir] = cost
+	wr.entries += cost
+	w.used += cost
 	set := w.dirRoots[dir]
 	if set == nil {
 		set = make(map[string]struct{})
 		w.dirRoots[dir] = set
 	}
 	set[wr.root] = struct{}{}
+	w.mu.Unlock()
+	err := w.watcher.Add(dir)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case wr.unwatched:
+		if len(w.dirRoots[dir]) == 0 {
+			_ = w.watcher.Remove(dir)
+		}
+		return false
+	case errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE):
+		w.unwatchLocked(wr)
+		return false
+	case err != nil:
+		w.releaseLocked(wr, dir)
+		return false
+	}
 	w.indexDirLocked(wr, dir)
 	return true
+}
+
+// releaseLocked ends wr's watch on dir. It is needed after a failed Add too: kqueue keeps the files it opened before it failed.
+func (w *workspaceWatcher) releaseLocked(wr *watchedRoot, dir string) {
+	wr.entries -= wr.dirs[dir]
+	w.used -= wr.dirs[dir]
+	delete(wr.dirs, dir)
+	delete(w.dirRoots[dir], wr.root)
+	if len(w.dirRoots[dir]) == 0 {
+		delete(w.dirRoots, dir)
+		_ = w.watcher.Remove(dir)
+	}
+}
+
+// unwatchLocked gives up every watch of wr, which is polled from then on. A root that does not fit makes room for the others this way: with a part of every tree watched, all of them would need the poll.
+func (w *workspaceWatcher) unwatchLocked(wr *watchedRoot) {
+	wr.unwatched = true
+	for dir := range wr.dirs {
+		w.releaseLocked(wr, dir)
+	}
 }
 
 func (w *workspaceWatcher) indexDirLocked(wr *watchedRoot, dir string) {
@@ -614,8 +652,9 @@ func (w *workspaceWatcher) forgetDir(path string) {
 		if set, ok := w.dirRoots[dir]; ok {
 			for r := range set {
 				if wr := w.roots[r]; wr != nil {
+					wr.entries -= wr.dirs[dir]
+					w.used -= wr.dirs[dir]
 					delete(wr.dirs, dir)
-					wr.entries--
 				}
 			}
 			delete(w.dirRoots, dir)

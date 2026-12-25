@@ -345,6 +345,10 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	if pr := cleanupStoredPR(ws); pr != nil && in.git.PRState == "merged" && pr.HeadSHA != "" && pr.HeadSHA == st.Status.HeadSHA {
 		in.git.Unpushed = 0
 	}
+	// Without a recorded pull request, as after a squash or rebase merge made with git or on another computer, git can still prove that the base branch has the work.
+	if in.git.Unpushed > 0 && d.git.LandedIn(ctx, ws.Cwd, st.Status.HeadSHA, ws.BaseBranch) {
+		in.git.Unpushed = 0
+	}
 	return in
 }
 
@@ -594,7 +598,7 @@ func (d *Daemon) archiveForCleanup(ws protocol.Workspace, row *protocol.Workspac
 	row.Outcome = protocol.CleanupArchived
 }
 
-// deleteForCleanup archives the workspace, removes its worktree and then deletes its branch with `git branch -d`; a branch git refuses to delete is kept and reported for review.
+// deleteForCleanup archives the workspace, removes its worktree and then deletes its branch when its work is in the base branch; any other branch is kept and reported for review.
 func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, rules protocol.WorkspaceCleanupRules, force bool, row *protocol.WorkspaceCleanupRunRow) {
 	onDisk := isDir(ws.Cwd)
 	if onDisk {
@@ -637,7 +641,7 @@ func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, ru
 	d.forgetSpace(ws.ID)
 	if branch := d.cleanupDeletableBranch(ws); branch != "" {
 		dir := d.worktreeSourceCheckout(ws)
-		if err := d.git.DeleteMergedBranch(ctx, dir, branch); err != nil {
+		if err := d.git.DeleteLandedBranch(ctx, dir, branch, ws.BaseBranch); err != nil {
 			row.BranchKept, row.BranchError, row.BranchCommit = branch, err.Error(), d.git.BranchCommit(ctx, dir, branch)
 		}
 	}
