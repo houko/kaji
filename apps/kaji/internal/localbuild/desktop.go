@@ -227,11 +227,15 @@ func Forward() bool {
 	if pid, err := strconv.Atoi(os.Getenv("KAJI_RESTART_PARENT")); err == nil && pid > 0 {
 		_ = os.Unsetenv("KAJI_RESTART_PARENT")
 		deadline := time.Now().Add(time.Minute)
+		wait := 10 * time.Millisecond
 		for control.ProcessAlive(pid) {
 			if time.Now().After(deadline) {
 				return true
 			}
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(wait)
+			if wait < 100*time.Millisecond {
+				wait = min(wait*2, 100*time.Millisecond)
+			}
 		}
 	}
 	m, err := Open("")
@@ -242,17 +246,25 @@ func Forward() bool {
 	if err != nil || sel.Current.ID == "" {
 		return false
 	}
-	path, err := m.check(sel, sel.Current)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return false
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return false
 	}
 	here, err := os.Stat(exe)
 	if err != nil {
+		return false
+	}
+	// Fast path: if this process is already the selected local build, skip re-hashing both binaries.
+	if isValidReleaseID(sel.Current.ID) {
+		expected := devrelease.Binary(m.Release(sel.Current.ID), "kaji")
+		if there, err := os.Stat(expected); err == nil && os.SameFile(here, there) {
+			_ = os.Unsetenv("KAJI_CLI_PATH")
+			return false
+		}
+	}
+	path, err := m.check(sel, sel.Current)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return false
 	}
 	there, err := os.Stat(path)
@@ -269,5 +281,18 @@ func Forward() bool {
 		return false
 	}
 	_ = cmd.Process.Release()
+	return true
+}
+
+func isValidReleaseID(id string) bool {
+	if len(id) != 64 {
+		return false
+	}
+	for i := range len(id) {
+		c := id[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
 	return true
 }

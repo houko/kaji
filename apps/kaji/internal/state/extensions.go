@@ -324,9 +324,13 @@ func (s *AppState) RefreshWorkflows() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		wfs, _ := cl.ListWorkflows(ctx)
-		runs, _ := cl.ListWorkflowRuns(ctx, "", 30)
+		wfs, wfsErr := cl.ListWorkflows(ctx)
+		runs, runsErr := cl.ListWorkflowRuns(ctx, "", 30)
 		s.Scope.Post(func() {
+			// An answer of a host the app has left is about another computer's workflows.
+			if s.Client() != cl {
+				return
+			}
 			s.mu.Lock()
 			latest := seq == s.workflowsSeq
 			newer := map[string]bool{}
@@ -334,7 +338,7 @@ func (s *AppState) RefreshWorkflows() {
 				switch {
 				case at > runMark:
 					newer[id] = true
-				case latest:
+				case latest && runsErr == nil:
 					// The loaded list already carries this state.
 					delete(s.workflowRunAt, id)
 				}
@@ -343,8 +347,12 @@ func (s *AppState) RefreshWorkflows() {
 			if !latest {
 				return
 			}
-			s.Workflows.Set(wfs)
-			s.WorkflowRuns.Set(mergeLoadedWorkflowRuns(runs, s.WorkflowRuns.GetUntracked(), newer))
+			if wfsErr == nil {
+				s.Workflows.Set(wfs)
+			}
+			if runsErr == nil {
+				s.WorkflowRuns.Set(mergeLoadedWorkflowRuns(runs, s.WorkflowRuns.GetUntracked(), newer))
+			}
 		})
 	}()
 }
@@ -379,22 +387,38 @@ func (s *AppState) refreshTunnelsAndHub() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		tuns, _ := cl.TunnelStatus(ctx)
-		hosts, _ := cl.ListHubHosts(ctx)
-		devs, _ := cl.ListPushDevices(ctx)
-		sp, _ := cl.SpeechStatus(ctx)
+		tuns, tunsErr := cl.TunnelStatus(ctx)
+		hosts, hostsErr := cl.ListHubHosts(ctx)
+		devs, devsErr := cl.ListPushDevices(ctx)
+		sp, spErr := cl.SpeechStatus(ctx)
 		profs, profsErr := cl.ListProfiles(ctx)
-		skills, _ := cl.ListSkills(ctx, skillsCwd)
+		skills, skillsErr := cl.ListSkills(ctx, skillsCwd)
 		s.Scope.Post(func() {
-			s.Tunnels.Set(tuns)
-			s.HubHosts.Set(hosts)
-			s.PushDevices.Set(devs)
-			s.SpeechStatus.Set(sp)
-			s.Profiles.Set(profs)
-			if profsErr == nil && !slices.ContainsFunc(profs, func(p protocol.AgentProfile) bool { return p.ID == s.SelectedProfileID.GetUntracked() }) {
-				s.SelectedProfileID.Set("")
+			// An answer of a host the app has left is about another computer.
+			if s.Client() != cl {
+				return
 			}
-			s.Skills.Set(skills)
+			if tunsErr == nil {
+				s.Tunnels.Set(tuns)
+			}
+			if hostsErr == nil {
+				s.HubHosts.Set(hosts)
+			}
+			if devsErr == nil {
+				s.PushDevices.Set(devs)
+			}
+			if spErr == nil {
+				s.SpeechStatus.Set(sp)
+			}
+			if profsErr == nil {
+				s.Profiles.Set(profs)
+				if !slices.ContainsFunc(profs, func(p protocol.AgentProfile) bool { return p.ID == s.SelectedProfileID.GetUntracked() }) {
+					s.SelectedProfileID.Set("")
+				}
+			}
+			if skillsErr == nil {
+				s.Skills.Set(skills)
+			}
 		})
 	}()
 }
@@ -686,8 +710,8 @@ func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string)
 		restoreDraft = strings.TrimPrefix(target.Item.Text, "[Steer] ")
 	}
 	go func() {
-		// A native provider rewind starts the provider's own tooling, so it gets longer than a plain request.
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		// A native provider rewind starts the provider's own tooling and git may have many files to write, so it gets longer than a plain request.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		if _, err := cl.RewindAgent(ctx, protocol.RewindAgentRequest{
 			AgentID:     agentID,

@@ -60,11 +60,12 @@ func snoozeSubmenu(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 }
 
 // rowFrame frames a live workspace row with its actions at its end: Snooze and Done (Wake now lives in the Snooze menu of a snoozed row) while the pointer is on the row, the row is open or its snooze menu is open (from the menu or the list's s key), the row's status otherwise. The frame takes over the row's look, so the actions sit on the row's highlight. The pointer on the list freezes its layout (state.FreezeLayout), so rows do not move under Done.
-func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, row motion.Button, status core.Node, isSelected func() bool) core.View {
+func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, row motion.Button, status core.Node, isSelected func() bool, snoozeOpen func(string) bool) core.View {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
+	wsID := core.Untracked(cx, item).ID
 	hovered := core.NewSignal(cx, false)
-	menuOpen := func() bool { return sh.SidebarSnoozeMenu.Get() == item().ID }
+	menuOpen := func() bool { return snoozeOpen(wsID) }
 	look := row.StyleFunc
 	row.StyleFunc = nil
 	row.Style.FlexGrow = 1

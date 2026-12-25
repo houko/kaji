@@ -6,7 +6,7 @@ import "github.com/yldm-ai/kaji/packages/protocol"
 func (sh *ShipState) Next() ShipStep {
 	ws, st := sh.app.SelectedWorkspace(), sh.app.CheckoutStatus.Get()
 	if ws == nil || st == nil || st.Cwd != ws.Cwd {
-		return ShipStep{DisabledReason: ShipBlockNotRepo}
+		return ShipStep{DisabledReason: ShipBlockUnread}
 	}
 	return shipNext(NewGitState(st, sh.hasRemote(ws), false), NewPRState(st.PullRequest))
 }

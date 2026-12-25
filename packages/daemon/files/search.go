@@ -8,8 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -29,12 +32,225 @@ var searchSkippedDirs = map[string]bool{
 }
 
 type rankedEntry struct {
-	entry        protocol.FileEntry
+	name         string
+	rel          string
+	isDir        bool
 	tier         int
 	segmentIndex int
 	offset       int
 	fuzzy        int
 	depth        int
+}
+
+type walkedEntry struct {
+	rel       string
+	name      string
+	isDir     bool
+	isRegular bool
+}
+
+type cachedWalkEntry struct {
+	rel       string
+	lowerRel  string
+	name      string
+	isDir     bool
+	isRegular bool
+}
+
+type walkDirStamp struct {
+	path    string
+	modNano int64
+	size    int64
+}
+
+type walkFileStamp struct {
+	path    string
+	exists  bool
+	modNano int64
+	size    int64
+}
+
+type cachedWorkspaceWalk struct {
+	entries    []cachedWalkEntry
+	capped     bool
+	dirStamps  []walkDirStamp
+	fileStamps []walkFileStamp
+	gitEnvKey  string
+}
+
+const maxCachedWorkspaces = 16
+
+type workspaceWalkCache struct {
+	mu      sync.RWMutex
+	entries map[string]*cachedWorkspaceWalk
+}
+
+func currentGitEnvKey() string {
+	return os.Getenv("GIT_DIR") + "\x00" + os.Getenv("GIT_WORK_TREE") + "\x00" + os.Getenv("GIT_CEILING_DIRECTORIES")
+}
+
+func (c *cachedWorkspaceWalk) valid(gitEnvKey string) bool {
+	if c.gitEnvKey != gitEnvKey {
+		return false
+	}
+	for _, fs := range c.fileStamps {
+		meta := fastStat(fs.path)
+		if meta.exists != fs.exists {
+			return false
+		}
+		if fs.exists && (meta.modNano != fs.modNano || meta.size != fs.size) {
+			return false
+		}
+	}
+	for _, ds := range c.dirStamps {
+		meta := fastStat(ds.path)
+		if !meta.exists || !meta.isDir || meta.modNano != ds.modNano || meta.size != ds.size {
+			return false
+		}
+	}
+	return true
+}
+
+func (w *workspaceWalkCache) get(absRoot string) (*cachedWorkspaceWalk, bool) {
+	w.mu.RLock()
+	entry := w.entries[absRoot]
+	w.mu.RUnlock()
+	if entry == nil {
+		return nil, false
+	}
+	if !entry.valid(currentGitEnvKey()) {
+		w.mu.Lock()
+		if w.entries[absRoot] == entry {
+			delete(w.entries, absRoot)
+		}
+		w.mu.Unlock()
+		return nil, false
+	}
+	return entry, true
+}
+
+func (w *workspaceWalkCache) set(absRoot string, entry *cachedWorkspaceWalk) {
+	w.mu.Lock()
+	if w.entries == nil {
+		w.entries = make(map[string]*cachedWorkspaceWalk)
+	} else if len(w.entries) >= maxCachedWorkspaces {
+		clear(w.entries)
+	}
+	w.entries[absRoot] = entry
+	w.mu.Unlock()
+}
+
+func (w *workspaceWalkCache) invalidate(absDir string) {
+	w.mu.Lock()
+	for root := range w.entries {
+		if within(root, absDir) || within(absDir, root) {
+			delete(w.entries, root)
+		}
+	}
+	w.mu.Unlock()
+}
+
+func asciiLowerString(s string) string {
+	hasUpper := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x80 {
+			return strings.ToLower(s)
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
+		}
+	}
+	if !hasUpper {
+		return s
+	}
+	b := make([]byte, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		b[i] = c
+	}
+	return string(b)
+}
+
+func ancestorIgnoreStamps(absRoot string) []walkFileStamp {
+	var stamps []walkFileStamp
+	addStamp := func(p string) {
+		meta := fastStat(p)
+		stamps = append(stamps, walkFileStamp{
+			path:    p,
+			exists:  meta.exists,
+			modNano: meta.modNano,
+			size:    meta.size,
+		})
+	}
+	dir := filepath.Clean(absRoot)
+	for {
+		gitPath := filepath.Join(dir, ".git")
+		gitMeta := fastStat(gitPath)
+		stamps = append(stamps, walkFileStamp{
+			path:    gitPath,
+			exists:  gitMeta.exists,
+			modNano: gitMeta.modNano,
+			size:    gitMeta.size,
+		})
+		if gitMeta.exists && gitMeta.isDir {
+			addStamp(filepath.Join(gitPath, "info", "exclude"))
+		}
+		addStamp(filepath.Join(dir, ".gitignore"))
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return stamps
+}
+
+func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*cachedWorkspaceWalk, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if cached, ok := s.walkCache.get(absRoot); ok {
+		return cached, nil
+	}
+	gitEnvKey := currentGitEnvKey()
+	fileStamps := ancestorIgnoreStamps(absRoot)
+	buckets, dirStamps, ignoreStamps, capped, err := collectWorkspaceEntriesStamped(ctx, absRoot)
+	if err != nil {
+		return nil, err
+	}
+	total := 0
+	for _, b := range buckets {
+		total += len(b)
+	}
+	entries := make([]cachedWalkEntry, 0, total)
+	for _, b := range buckets {
+		for _, item := range b {
+			entries = append(entries, cachedWalkEntry{
+				rel:       item.rel,
+				lowerRel:  asciiLowerString(item.rel),
+				name:      item.name,
+				isDir:     item.isDir,
+				isRegular: item.isRegular,
+			})
+		}
+	}
+	fileStamps = append(fileStamps, ignoreStamps...)
+	walk := &cachedWorkspaceWalk{
+		entries:    entries,
+		capped:     capped,
+		dirStamps:  dirStamps,
+		fileStamps: fileStamps,
+		gitEnvKey:  gitEnvKey,
+	}
+	// Only cache complete (non-canceled) walks.
+	if ctx.Err() == nil {
+		s.walkCache.set(absRoot, walk)
+	}
+	return walk, nil
 }
 
 // Search walks the whole workspace and returns entries matching query, ranked the way Paseo ranks workspace file suggestions: an exact path segment, then a segment prefix, a segment substring, a path substring and finally a fuzzy subsequence of the name; ties go to the earlier segment, the earlier offset, the tighter fuzzy match, the shallower path and directories first. Git-ignored paths are skipped.
@@ -53,22 +269,23 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 	if q == "" {
 		return []protocol.FileEntry{}, nil
 	}
-	var ranked []rankedEntry
-	if _, err := walkWorkspace(context.Background(), absRoot, func(rel string, d os.DirEntry) error {
-		r, ok := rankPath(q, rel)
-		if !ok {
-			return nil
-		}
-		e := protocol.FileEntry{Name: d.Name(), Path: rel, IsDir: d.IsDir()}
-		if info, ierr := d.Info(); ierr == nil {
-			e.Size = info.Size()
-			e.ModTime = info.ModTime().UTC()
-		}
-		r.entry = e
-		ranked = append(ranked, r)
-		return nil
-	}); err != nil {
+
+	walk, err := s.cachedWorkspaceEntries(context.Background(), absRoot)
+	if err != nil {
 		return nil, err
+	}
+
+	var ranked []rankedEntry
+	for i := range walk.entries {
+		item := &walk.entries[i]
+		r, ok := rankPathLower(q, item.lowerRel)
+		if !ok {
+			continue
+		}
+		r.name = item.name
+		r.rel = item.rel
+		r.isDir = item.isDir
+		ranked = append(ranked, r)
 	}
 	sort.Slice(ranked, func(i, j int) bool { return lessRank(ranked[i], ranked[j]) })
 	if len(ranked) > limit {
@@ -76,15 +293,228 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 	}
 	out := make([]protocol.FileEntry, len(ranked))
 	for i, r := range ranked {
-		out[i] = r.entry
+		e := protocol.FileEntry{Name: r.name, Path: r.rel, IsDir: r.isDir}
+		if info, ierr := os.Lstat(filepath.Join(absRoot, filepath.FromSlash(r.rel))); ierr == nil {
+			e.Size = info.Size()
+			e.ModTime = info.ModTime().UTC()
+		}
+		out[i] = e
 	}
 	return out, nil
+}
+
+// collectWorkspaceEntriesStamped walks absRoot in parallel across top-level directories while preserving exact
+// lexicographical WalkDir order across the returned buckets, skipping IsSkippedDir and GitIgnoredPaths, and
+// collecting directory and .gitignore stat stamps for immediate cache invalidation.
+func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string) ([][]walkedEntry, []walkDirStamp, []walkFileStamp, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil, false, err
+	}
+	rootMeta := fastStat(absRoot)
+	topEntries, err := os.ReadDir(absRoot)
+	if err != nil {
+		return nil, nil, nil, false, err
+	}
+	ignored := GitIgnoredPaths(absRoot)
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil, false, err
+	}
+
+	buckets := make([][]walkedEntry, len(topEntries))
+	dirBuckets := make([][]walkDirStamp, len(topEntries))
+	ignBuckets := make([][]walkFileStamp, len(topEntries))
+	var (
+		visited atomic.Int64
+		capped  atomic.Bool
+		ctxErr  atomic.Pointer[error]
+	)
+	recordCtxErr := func(e error) {
+		if e != nil {
+			ctxErr.CompareAndSwap(nil, &e)
+		}
+	}
+
+	workers := min(max(runtime.GOMAXPROCS(0), 2), 8)
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+
+	var walkSubtree func(absDir, relPrefix string, depth int, dst *[]walkedEntry, dStamps *[]walkDirStamp, iStamps *[]walkFileStamp)
+	walkSubtree = func(absDir, relPrefix string, depth int, dst *[]walkedEntry, dStamps *[]walkDirStamp, iStamps *[]walkFileStamp) {
+		if capped.Load() || ctx.Err() != nil {
+			recordCtxErr(ctx.Err())
+			return
+		}
+		if dm := fastStat(absDir); dm.exists && dm.isDir {
+			*dStamps = append(*dStamps, walkDirStamp{path: absDir, modNano: dm.modNano, size: dm.size})
+		}
+		entries, rerr := os.ReadDir(absDir)
+		if rerr != nil {
+			return
+		}
+		// At depth 1 (e.g. packages/* in a monorepo), fan out subdirectories in parallel while
+		// keeping deterministic lexicographical order via per-entry child buckets.
+		if depth == 1 && len(entries) > 1 {
+			childBuckets := make([][]walkedEntry, len(entries))
+			childDirs := make([][]walkDirStamp, len(entries))
+			childIgns := make([][]walkFileStamp, len(entries))
+			var childWg sync.WaitGroup
+			for i, d := range entries {
+				if i&63 == 0 && ctx.Err() != nil {
+					recordCtxErr(ctx.Err())
+					break
+				}
+				if visited.Add(1) > searchMaxVisited {
+					capped.Store(true)
+					break
+				}
+				name := d.Name()
+				isDir := d.IsDir()
+				if isDir && IsSkippedDir(name) {
+					continue
+				}
+				rel := relPrefix + name
+				if len(ignored) > 0 && ignored[rel] {
+					continue
+				}
+				if isDir {
+					childBuckets[i] = append(childBuckets[i], walkedEntry{rel: rel, name: name, isDir: true})
+					subAbs := filepath.Join(absDir, name)
+					subPrefix := rel + "/"
+					idx := i
+					select {
+					case sem <- struct{}{}:
+						childWg.Add(1)
+						go func() {
+							defer func() {
+								<-sem
+								childWg.Done()
+							}()
+							walkSubtree(subAbs, subPrefix, depth+1, &childBuckets[idx], &childDirs[idx], &childIgns[idx])
+						}()
+					default:
+						walkSubtree(subAbs, subPrefix, depth+1, &childBuckets[idx], &childDirs[idx], &childIgns[idx])
+					}
+				} else {
+					if name == ".gitignore" {
+						p := filepath.Join(absDir, name)
+						if fm := fastStat(p); fm.exists {
+							childIgns[i] = append(childIgns[i], walkFileStamp{path: p, exists: true, modNano: fm.modNano, size: fm.size})
+						}
+					}
+					childBuckets[i] = append(childBuckets[i], walkedEntry{rel: rel, name: name, isRegular: d.Type().IsRegular()})
+				}
+			}
+			childWg.Wait()
+			for i := range childBuckets {
+				*dst = append(*dst, childBuckets[i]...)
+				*dStamps = append(*dStamps, childDirs[i]...)
+				*iStamps = append(*iStamps, childIgns[i]...)
+			}
+			return
+		}
+
+		for i, d := range entries {
+			if i&63 == 0 && ctx.Err() != nil {
+				recordCtxErr(ctx.Err())
+				return
+			}
+			if visited.Add(1) > searchMaxVisited {
+				capped.Store(true)
+				return
+			}
+			name := d.Name()
+			isDir := d.IsDir()
+			if isDir && IsSkippedDir(name) {
+				continue
+			}
+			rel := relPrefix + name
+			if len(ignored) > 0 && ignored[rel] {
+				continue
+			}
+			if isDir {
+				*dst = append(*dst, walkedEntry{rel: rel, name: name, isDir: true})
+				walkSubtree(filepath.Join(absDir, name), rel+"/", depth+1, dst, dStamps, iStamps)
+				if capped.Load() {
+					return
+				}
+			} else {
+				if name == ".gitignore" {
+					p := filepath.Join(absDir, name)
+					if fm := fastStat(p); fm.exists {
+						*iStamps = append(*iStamps, walkFileStamp{path: p, exists: true, modNano: fm.modNano, size: fm.size})
+					}
+				}
+				*dst = append(*dst, walkedEntry{rel: rel, name: name, isRegular: d.Type().IsRegular()})
+			}
+		}
+	}
+
+	for i, d := range topEntries {
+		if err := ctx.Err(); err != nil {
+			recordCtxErr(err)
+			break
+		}
+		if visited.Add(1) > searchMaxVisited {
+			capped.Store(true)
+			break
+		}
+		name := d.Name()
+		isDir := d.IsDir()
+		if isDir && IsSkippedDir(name) {
+			continue
+		}
+		if len(ignored) > 0 && ignored[name] {
+			continue
+		}
+		if isDir {
+			buckets[i] = append(buckets[i], walkedEntry{rel: name, name: name, isDir: true})
+			subAbs := filepath.Join(absRoot, name)
+			subPrefix := name + "/"
+			idx := i
+			select {
+			case sem <- struct{}{}:
+				wg.Add(1)
+				go func() {
+					defer func() {
+						<-sem
+						wg.Done()
+					}()
+					walkSubtree(subAbs, subPrefix, 1, &buckets[idx], &dirBuckets[idx], &ignBuckets[idx])
+				}()
+			default:
+				walkSubtree(subAbs, subPrefix, 1, &buckets[idx], &dirBuckets[idx], &ignBuckets[idx])
+			}
+		} else {
+			buckets[i] = append(buckets[i], walkedEntry{rel: name, name: name, isRegular: d.Type().IsRegular()})
+		}
+	}
+	wg.Wait()
+	if ep := ctxErr.Load(); ep != nil {
+		return nil, nil, nil, false, *ep
+	}
+	dirCount := 1
+	ignCount := 0
+	for i := range dirBuckets {
+		dirCount += len(dirBuckets[i])
+		ignCount += len(ignBuckets[i])
+	}
+	allDirs := make([]walkDirStamp, 0, dirCount)
+	if rootMeta.exists && rootMeta.isDir {
+		allDirs = append(allDirs, walkDirStamp{path: absRoot, modNano: rootMeta.modNano, size: rootMeta.size})
+	}
+	allIgns := make([]walkFileStamp, 0, ignCount)
+	for i := range dirBuckets {
+		allDirs = append(allDirs, dirBuckets[i]...)
+		allIgns = append(allIgns, ignBuckets[i]...)
+	}
+	return buckets, allDirs, allIgns, capped.Load(), nil
 }
 
 // walkWorkspace calls fn with the slash-separated relative path of every entry under absRoot, skipping Git-ignored paths and the directories IsSkippedDir names, the shared walk of filename and content search. It stops after searchMaxVisited entries, reporting capped, and when ctx ends; fn may return filepath.SkipDir or filepath.SkipAll as a WalkDir callback does.
 func walkWorkspace(ctx context.Context, absRoot string, fn func(rel string, d os.DirEntry) error) (capped bool, err error) {
 	ignored := GitIgnoredPaths(absRoot)
 	visited := 0
+	prefix := absRoot + string(filepath.Separator)
 	err = filepath.WalkDir(absRoot, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			if path == absRoot {
@@ -103,7 +533,7 @@ func walkWorkspace(ctx context.Context, absRoot string, fn func(rel string, d os
 			capped = true
 			return filepath.SkipAll
 		}
-		rel := filepath.ToSlash(strings.TrimPrefix(path, absRoot+string(filepath.Separator)))
+		rel := filepath.ToSlash(strings.TrimPrefix(path, prefix))
 		if d.IsDir() && IsSkippedDir(d.Name()) {
 			return filepath.SkipDir
 		}
@@ -121,34 +551,59 @@ func walkWorkspace(ctx context.Context, absRoot string, fn func(rel string, d os
 const noMatch = 1 << 30
 
 func rankPath(q, rel string) (rankedEntry, bool) {
-	lower := strings.ToLower(rel)
-	segments := strings.Split(lower, "/")
-	r := rankedEntry{segmentIndex: noMatch, offset: noMatch, fuzzy: noMatch, depth: len(segments)}
+	return rankPathLower(q, asciiLowerString(rel))
+}
+
+func rankPathLower(q, lower string) (rankedEntry, bool) {
+	r := rankedEntry{segmentIndex: noMatch, offset: noMatch, fuzzy: noMatch}
 	offset := strings.Index(lower, q)
 	if offset >= 0 {
 		r.offset = offset
 	}
-	if f, ok := fuzzySubsequence(q, segments[len(segments)-1]); ok {
+
+	t0Idx, t1Idx, t2Idx := noMatch, noMatch, noMatch
+	depth := 0
+	lastSegStart := 0
+	start := 0
+	for i := 0; i <= len(lower); i++ {
+		if i < len(lower) && lower[i] != '/' {
+			continue
+		}
+		seg := lower[start:i]
+		if t0Idx == noMatch && seg == q {
+			t0Idx = depth
+		} else if t1Idx == noMatch && strings.HasPrefix(seg, q) {
+			t1Idx = depth
+		} else if t2Idx == noMatch && strings.Contains(seg, q) {
+			t2Idx = depth
+		}
+		lastSegStart = start
+		depth++
+		start = i + 1
+	}
+	r.depth = depth
+
+	if f, ok := fuzzySubsequence(q, lower[lastSegStart:]); ok {
 		r.fuzzy = f
 	}
-	for tier, match := range []func(string) bool{
-		func(seg string) bool { return seg == q },
-		func(seg string) bool { return strings.HasPrefix(seg, q) },
-		func(seg string) bool { return strings.Contains(seg, q) },
-	} {
-		for i, seg := range segments {
-			if match(seg) {
-				r.tier = tier
-				r.segmentIndex = i
-				return r, true
-			}
-		}
-	}
-	if offset >= 0 {
+
+	switch {
+	case t0Idx != noMatch:
+		r.tier = 0
+		r.segmentIndex = t0Idx
+		return r, true
+	case t1Idx != noMatch:
+		r.tier = 1
+		r.segmentIndex = t1Idx
+		return r, true
+	case t2Idx != noMatch:
+		r.tier = 2
+		r.segmentIndex = t2Idx
+		return r, true
+	case offset >= 0:
 		r.tier = 3
 		return r, true
-	}
-	if r.fuzzy != noMatch {
+	case r.fuzzy != noMatch:
 		r.tier = 4
 		return r, true
 	}
@@ -167,10 +622,10 @@ func lessRank(a, b rankedEntry) bool {
 		return a.fuzzy < b.fuzzy
 	case a.depth != b.depth:
 		return a.depth < b.depth
-	case a.entry.IsDir != b.entry.IsDir:
-		return a.entry.IsDir
+	case a.isDir != b.isDir:
+		return a.isDir
 	default:
-		return a.entry.Path < b.entry.Path
+		return a.rel < b.rel
 	}
 }
 
@@ -196,9 +651,29 @@ func fuzzySubsequence(q, candidate string) (int, bool) {
 	return 0, false
 }
 
+func hasAncestorDotGit(absRoot string) bool {
+	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" {
+		return true
+	}
+	dir := filepath.Clean(absRoot)
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+}
+
 // GitIgnoredPaths lists untracked ignored files and directories (directories without their trailing slash), empty outside a Git work tree.
 func GitIgnoredPaths(absRoot string) map[string]bool {
 	out := make(map[string]bool)
+	if !hasAncestorDotGit(absRoot) {
+		return out
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "ls-files", "-o", "-i", "--directory", "--exclude-standard", "-z")
@@ -209,7 +684,7 @@ func GitIgnoredPaths(absRoot string) map[string]bool {
 	if err := cmd.Run(); err != nil {
 		return out
 	}
-	for _, p := range strings.Split(stdout.String(), "\x00") {
+	for p := range strings.SplitSeq(stdout.String(), "\x00") {
 		p = strings.TrimSuffix(p, "/")
 		if p != "" {
 			out[p] = true

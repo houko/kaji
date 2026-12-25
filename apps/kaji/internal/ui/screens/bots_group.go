@@ -172,13 +172,14 @@ func newBotGroupPage(cx *core.Scope, app *state.AppState) botGroupPage {
 			return nil
 		}
 		all := app.Bots.Bots.Get()
-		var out []protocol.Bot
+		byID := make(map[string]protocol.Bot, len(all))
+		for _, b := range all {
+			byID[b.ID] = b
+		}
+		out := make([]protocol.Bot, 0, len(g.MemberBotIDs))
 		for _, id := range g.MemberBotIDs {
-			for _, b := range all {
-				if b.ID == id {
-					out = append(out, b)
-					break
-				}
+			if b, ok := byID[id]; ok {
+				out = append(out, b)
 			}
 		}
 		return out
@@ -192,7 +193,7 @@ func newBotGroupPage(cx *core.Scope, app *state.AppState) botGroupPage {
 		return app.Bots.GroupActiveAgents(g.ID)
 	}, nil)
 
-	groupNeedsYouCount := func() int {
+	groupNeedsYouCount := core.NewMemo(cx, func() int {
 		n := 0
 		for _, it := range app.Bots.GroupItems.Get() {
 			if it.Status == protocol.BotItemNeedsYou {
@@ -200,7 +201,7 @@ func newBotGroupPage(cx *core.Scope, app *state.AppState) botGroupPage {
 			}
 		}
 		return n
-	}
+	}).Get
 
 	return botGroupPage{draft: draft, replyTo: replyTo, editName: editName, editDesc: editDesc, memDraft: memDraft, members: members, active: activeAgents, needsYou: groupNeedsYouCount, mention: appendMention, send: sendGroup, update: updateGroup, toggleMember: toggleGroupMember}
 }
@@ -1350,6 +1351,14 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 				Else: func(cx *core.Scope) core.Node {
+					botNames := core.NewMemoFunc(cx, func() map[string]string {
+						all := app.Bots.Bots.Get()
+						m := make(map[string]string, len(all))
+						for _, b := range all {
+							m[b.ID] = b.Name
+						}
+						return m
+					}, nil)
 					return core.View{
 						Style: core.Style{Gap: 10},
 						Children: []core.Node{
@@ -1358,12 +1367,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 									it0 := item()
 									replyDraft := core.NewSignal(cx, "")
 									botNameForItem := func(botID string) string {
-										for _, b := range app.Bots.Bots.Get() {
-											if b.ID == botID {
-												return b.Name
-											}
-										}
-										return ""
+										return botNames.Get()[botID]
 									}
 									return core.View{
 										TestID: "bot-group-item-" + it0.ID,

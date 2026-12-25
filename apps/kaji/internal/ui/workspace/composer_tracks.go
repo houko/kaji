@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 	"time"
@@ -143,7 +144,7 @@ func childStatusLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
 	case protocol.AgentNeedsInput(a):
 		return locales.SubagentStatusAwaitingApproval(cx)
 	case childIsRunning(a):
-		return locales.SubagentStatusRunning(cx)
+		return cmp.Or(theme.ActivityLabel(cx, protocol.AgentActivity(a)), locales.SubagentStatusRunning(cx))
 	case protocol.AgentStateBucket(a) == protocol.BucketWaitingReset:
 		return locales.SubagentStatusWaitingReset(cx)
 	case a.Status == protocol.AgentStatusError:

@@ -58,6 +58,8 @@ type Service struct {
 	endpoints    Endpoints
 	mu           sync.Mutex
 	cached       []protocol.UsageSnapshot
+	cachedIdx    map[string]int
+	cachedResets []cachedMetricReset
 	cachedAt     time.Time
 	cacheTTL     time.Duration
 	// accounts holds, by provider, a fingerprint of the credentials the cached reading was made with. A provider without one says nothing about its account, so its reading is never kept past a failed one.
@@ -135,6 +137,14 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.Us
 	}
 }
 
+type cachedMetricReset struct {
+	raw     string
+	unixSec int64
+	valid   bool
+	utcSec  bool
+	at      time.Time
+}
+
 // freshCache returns the cached snapshots, unless they are too old or one of their windows has reset since they were read.
 func (s *Service) freshCache(now time.Time) ([]protocol.UsageSnapshot, bool) {
 	s.mu.Lock()
@@ -142,13 +152,53 @@ func (s *Service) freshCache(now time.Time) ([]protocol.UsageSnapshot, bool) {
 	if len(s.cached) == 0 || now.Sub(s.cachedAt) >= s.cacheTTL {
 		return nil, false
 	}
-	for _, snap := range s.cached {
-		for _, m := range snap.Metrics {
+	cachedSec := s.cachedAt.Unix()
+	nowSec := now.Unix()
+	slot := 0
+	for i := range s.cached {
+		metrics := s.cached[i].Metrics
+		for j := range metrics {
+			resetAt := metrics[j].ResetAt
+			if resetAt == "" {
+				continue
+			}
+			var r cachedMetricReset
+			if slot < len(s.cachedResets) && s.cachedResets[slot].raw == resetAt {
+				r = s.cachedResets[slot]
+			} else {
+				r.raw = resetAt
+				if unixSec, ok := parseRFC3339UTCSecond(resetAt); ok {
+					r.unixSec = unixSec
+					r.valid = true
+					r.utcSec = true
+				} else if at, err := time.Parse(time.RFC3339, resetAt); err == nil {
+					r.at = at
+					r.valid = true
+				}
+				if slot < len(s.cachedResets) {
+					s.cachedResets[slot] = r
+				} else {
+					s.cachedResets = append(s.cachedResets, r)
+				}
+			}
+			slot++
+			if !r.valid {
+				continue
+			}
+			if r.utcSec {
+				if r.unixSec > cachedSec && r.unixSec <= nowSec {
+					return nil, false
+				}
+				continue
+			}
 			// A reset before the reading asks for nothing new: the source answered with it.
-			if at, err := time.Parse(time.RFC3339, m.ResetAt); err == nil && at.After(s.cachedAt) && !at.After(now) {
+			if r.at.After(s.cachedAt) && !r.at.After(now) {
 				return nil, false
 			}
 		}
+	}
+	if slot < len(s.cachedResets) {
+		s.cachedResets = s.cachedResets[:slot]
 	}
 	return slices.Clone(s.cached), true
 }
@@ -205,13 +255,16 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 
 	s.mu.Lock()
 	external := s.external
+	prevByProvider := make(map[string]protocol.UsageSnapshot, len(s.cached))
+	for _, prev := range s.cached {
+		prevByProvider[prev.Provider] = prev
+	}
+	now := time.Now()
 	accounts := make(map[string]string, len(results))
 	out := make([]protocol.UsageSnapshot, 0, len(results))
 	for _, r := range results {
-		for _, prev := range s.cached {
-			if prev.Provider == r.Provider {
-				r = r.keepWindows(prev, s.accounts[prev.Provider], time.Now())
-			}
+		if prev, ok := prevByProvider[r.Provider]; ok {
+			r = r.keepWindows(prev, s.accounts[prev.Provider], now)
 		}
 		accounts[r.Provider] = r.account
 		out = append(out, r.UsageSnapshot)
@@ -242,6 +295,10 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 
 	s.mu.Lock()
 	s.cached = append([]protocol.UsageSnapshot(nil), out...)
+	s.cachedIdx = make(map[string]int, len(s.cached))
+	for i := range s.cached {
+		s.cachedIdx[s.cached[i].Provider] = i
+	}
 	s.cachedAt = time.Now().UTC()
 	s.accounts = accounts
 	s.mu.Unlock()
@@ -266,7 +323,7 @@ func (r reading) keepWindows(prev protocol.UsageSnapshot, account string, now ti
 		return r
 	}
 	for _, m := range prev.Metrics {
-		if at, err := time.Parse(time.RFC3339, m.ResetAt); err == nil && at.After(now) {
+		if at, ok := parseRFC3339Fast(m.ResetAt); ok && at.After(now) {
 			r.Plan, r.UsedPercent, r.ResetAt, r.Metrics, r.FetchedAt = prev.Plan, prev.UsedPercent, prev.ResetAt, prev.Metrics, prev.FetchedAt
 			return r
 		}
@@ -910,16 +967,132 @@ func firstEnv(keys ...string) string {
 	return ""
 }
 
+type jsonTokenCacheKey struct {
+	path string
+	keys string
+}
+
+type jsonTokenCacheEntry struct {
+	size    int64
+	modNano int64
+	token   string
+}
+
+var (
+	jsonTokenCacheMu sync.RWMutex
+	jsonTokenCache   = make(map[jsonTokenCacheKey]jsonTokenCacheEntry, 16)
+)
+
 func readJSONTokenField(path string, keys ...string) string {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return ""
+	}
+	size, modNano := info.Size(), info.ModTime().UnixNano()
+	ck := jsonTokenCacheKey{path: path, keys: strings.Join(keys, "\x00")}
+	jsonTokenCacheMu.RLock()
+	cached, ok := jsonTokenCache[ck]
+	jsonTokenCacheMu.RUnlock()
+	if ok && cached.size == size && cached.modNano == modNano {
+		return cached.token
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
 	var m map[string]any
-	if json.Unmarshal(b, &m) != nil {
-		return ""
+	tok := ""
+	if json.Unmarshal(b, &m) == nil {
+		tok = findTokenInMap(m, keys...)
 	}
-	return findTokenInMap(m, keys...)
+	jsonTokenCacheMu.Lock()
+	if len(jsonTokenCache) >= 128 {
+		clear(jsonTokenCache)
+	}
+	jsonTokenCache[ck] = jsonTokenCacheEntry{size: size, modNano: modNano, token: tok}
+	jsonTokenCacheMu.Unlock()
+	return tok
+}
+
+// parseRFC3339UTCSecond parses YYYY-MM-DDTHH:MM:SSZ directly into Unix seconds
+// using Howard Hinnant's civil-from-days formula, with zero allocations.
+func parseRFC3339UTCSecond(s string) (int64, bool) {
+	if len(s) != 20 || s[4] != '-' || s[7] != '-' || (s[10] != 'T' && s[10] != 't') || s[13] != ':' || s[16] != ':' || (s[19] != 'Z' && s[19] != 'z') {
+		return 0, false
+	}
+	year, ok1 := parseDigits4(s[0], s[1], s[2], s[3])
+	mon, ok2 := parseDigits2(s[5], s[6])
+	day, ok3 := parseDigits2(s[8], s[9])
+	hour, ok4 := parseDigits2(s[11], s[12])
+	min, ok5 := parseDigits2(s[14], s[15])
+	sec, ok6 := parseDigits2(s[17], s[18])
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || mon < 1 || mon > 12 || day < 1 || day > 31 || hour > 23 || min > 59 || sec > 59 {
+		return 0, false
+	}
+	// Validate days in month.
+	maxDay := 31
+	switch mon {
+	case 4, 6, 9, 11:
+		maxDay = 30
+	case 2:
+		if (year%4 == 0 && year%100 != 0) || year%400 == 0 {
+			maxDay = 29
+		} else {
+			maxDay = 28
+		}
+	}
+	if day > maxDay {
+		return 0, false
+	}
+	y := int64(year)
+	m := int64(mon)
+	if m <= 2 {
+		y--
+	}
+	era := y / 400
+	if y < 0 {
+		era = (y - 399) / 400
+	}
+	yoe := y - era*400
+	var mp int64
+	if m > 2 {
+		mp = m - 3
+	} else {
+		mp = m + 9
+	}
+	doy := (153*mp+2)/5 + int64(day) - 1
+	doe := yoe*365 + yoe/4 - yoe/100 + doy
+	days := era*146097 + doe - 719468
+	return days*86400 + int64(hour)*3600 + int64(min)*60 + int64(sec), true
+}
+
+// parseRFC3339Fast parses standard YYYY-MM-DDTHH:MM:SSZ timestamps without allocation,
+// falling back to time.Parse(time.RFC3339, s) for fractional seconds or timezone offsets.
+func parseRFC3339Fast(s string) (time.Time, bool) {
+	if len(s) == 0 {
+		return time.Time{}, false
+	}
+	if sec, ok := parseRFC3339UTCSecond(s); ok {
+		return time.Unix(sec, 0).UTC(), true
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	return t, err == nil
+}
+
+func parseDigits2(a, b byte) (int, bool) {
+	if a < '0' || a > '9' || b < '0' || b > '9' {
+		return 0, false
+	}
+	return int(a-'0')*10 + int(b-'0'), true
+}
+
+func parseDigits4(a, b, c, d byte) (int, bool) {
+	hi, ok1 := parseDigits2(a, b)
+	lo, ok2 := parseDigits2(c, d)
+	if !ok1 || !ok2 {
+		return 0, false
+	}
+	return hi*100 + lo, true
 }
 
 func findTokenInMap(m map[string]any, keys ...string) string {

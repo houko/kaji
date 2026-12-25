@@ -13,11 +13,24 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// newAgentGoalCmd groups the goal mode commands: set an objective an agent keeps working toward, pause, resume or clear it.
+// newAgentGoalCmd groups the goal mode commands: show, set an objective an agent keeps working toward, pause, resume or clear it.
 func newAgentGoalCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "goal", Short: "Keep an agent working toward an objective until it is verifiably done"}
-	cmd.AddCommand(newGoalSetCmd(), newGoalPausedCmd("pause", true), newGoalPausedCmd("resume", false), newGoalClearCmd())
+	cmd.AddCommand(newGoalShowCmd(), newGoalSetCmd(), newGoalPausedCmd("pause", true), newGoalPausedCmd("resume", false), newGoalClearCmd())
 	return cmd
+}
+
+func newGoalShowCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show <agent-id>",
+		Short: "Show an agent's goal and how far it has come",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runGoalCmd(args[0], func(ctx context.Context, cl *client.Client, agentID string) (protocol.AgentSnapshot, error) {
+				return cl.GetAgent(ctx, agentID)
+			})
+		},
+	}
 }
 
 func newGoalSetCmd() *cobra.Command {
@@ -74,6 +87,18 @@ func newGoalClearCmd() *cobra.Command {
 	}
 }
 
+// goalLabel is a goal in one line: its status, the turns it took so far and the objective; "" without a goal.
+func goalLabel(g *protocol.AgentGoal) string {
+	if g == nil {
+		return ""
+	}
+	turns := fmt.Sprint(g.Turns)
+	if g.MaxTurns > 0 {
+		turns += fmt.Sprintf("/%d", g.MaxTurns)
+	}
+	return fmt.Sprintf("%s (turn %s): %s", g.Status, turns, g.Objective)
+}
+
 // runGoalCmd resolves the agent, applies one goal request and prints the goal it leaves.
 func runGoalCmd(ref string, apply func(ctx context.Context, cl *client.Client, agentID string) (protocol.AgentSnapshot, error)) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
@@ -98,11 +123,7 @@ func runGoalCmd(ref string, apply func(ctx context.Context, cl *client.Client, a
 			fmt.Printf("%s has no goal\n", a.ID)
 			return
 		}
-		turns := fmt.Sprint(g.Turns)
-		if g.MaxTurns > 0 {
-			turns += fmt.Sprintf("/%d", g.MaxTurns)
-		}
-		fmt.Printf("%s goal %s (turn %s): %s\n", a.ID, g.Status, turns, g.Objective)
+		fmt.Printf("%s goal %s\n", a.ID, goalLabel(g))
 		if g.LastReason != "" {
 			fmt.Printf("  %s\n", g.LastReason)
 		}

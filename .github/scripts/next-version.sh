@@ -28,4 +28,16 @@ elif [[ "$(printf '%s\n%s\n' "$newest" "$version" | sort -V | tail -1)" != "$ver
   echo "version $version is not newer than the released $newest: raise version in apps/kaji/nsgo.yaml" >&2
   exit 1
 fi
+# Apps install a BUILD by themselves, so one must not shut out the apps, tools and daemons that work with the release before it.
+min_protocol() {
+  { git show "$1:packages/protocol/version.go" 2>/dev/null || true; } | sed -nE 's/^[[:space:]]*MinProtocolVersion = ([0-9]+)$/\1/p'
+}
+if [[ -n "$newest" && "${newest%.*}" == "${version%.*}" ]]; then
+  before=$(min_protocol "v$newest")
+  now=$(min_protocol "$sha")
+  if (( ${now:-1} > ${before:-1} )); then
+    echo "MinProtocolVersion went from ${before:-1} to $now since $newest: raise MAJOR.MINOR.PATCH in apps/kaji/nsgo.yaml for a release that older apps cannot connect to" >&2
+    exit 1
+  fi
+fi
 echo "$version"

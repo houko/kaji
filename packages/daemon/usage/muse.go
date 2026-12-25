@@ -3,14 +3,18 @@
 package usage
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"math"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/daemon/msp"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -97,42 +101,131 @@ func (s *Service) probeMuse(ctx context.Context, agg localAgg) reading {
 	return snap
 }
 
-// antigravityUsage is the JSON `agy -p /usage --output-format json` prints.
-type antigravityUsage struct {
-	Status   string `json:"status"`
-	Error    string `json:"error"`
-	Response string `json:"response"`
-	Command  *struct {
-		Name string `json:"name"`
-		Data struct {
-			Groups []struct {
-				Name    string `json:"name"`
-				Buckets []struct {
-					ID                string   `json:"id"`
-					Name              string   `json:"name"`
-					Window            string   `json:"window"`
-					RemainingFraction *float64 `json:"remaining_fraction"`
-					ResetTime         *string  `json:"reset_time"`
-					Disabled          bool     `json:"disabled"`
-				} `json:"buckets"`
-			} `json:"groups"`
-		} `json:"data"`
-	} `json:"command"`
+// optFloat64 decodes a nullable JSON number without a per-field heap allocation.
+type optFloat64 struct {
+	val float64
+	set bool
 }
 
-var (
-	apiKeySignIn         = regexp.MustCompile(`(?i)GEMINI_API_KEY|api[ _-]?key`)
-	antigravityRemaining = regexp.MustCompile(`(?i)(?:\s+Limit)?\s+Remaining$`)
-	antigravityModels    = regexp.MustCompile(`(?i)(?:^|\s+)models$`)
-)
+func (o *optFloat64) UnmarshalJSON(b []byte) error {
+	if bytes.Equal(b, []byte("null")) {
+		o.val, o.set = 0, false
+		return nil
+	}
+	v, err := strconv.ParseFloat(unsafe.String(unsafe.SliceData(b), len(b)), 64)
+	if err != nil {
+		return err
+	}
+	o.val, o.set = v, true
+	return nil
+}
+
+type antigravityBucket struct {
+	ID                string     `json:"id"`
+	Name              string     `json:"name"`
+	Window            string     `json:"window"`
+	RemainingFraction optFloat64 `json:"remaining_fraction"`
+	ResetTime         string     `json:"reset_time"`
+	Disabled          bool       `json:"disabled"`
+}
+
+type antigravityGroup struct {
+	Name    string              `json:"name"`
+	Buckets []antigravityBucket `json:"buckets"`
+}
+
+type antigravityCommand struct {
+	Name string `json:"name"`
+	Data struct {
+		Groups []antigravityGroup `json:"groups"`
+	} `json:"data"`
+}
+
+// antigravityUsage is the JSON `agy -p /usage --output-format json` prints.
+type antigravityUsage struct {
+	Status   string              `json:"status"`
+	Error    string              `json:"error"`
+	Response string              `json:"response"`
+	Command  *antigravityCommand `json:"command"`
+}
+
+var antigravityUsagePool = sync.Pool{
+	New: func() any {
+		return &antigravityUsage{Command: &antigravityCommand{}}
+	},
+}
+
+var apiKeySignIn = regexp.MustCompile(`(?i)GEMINI_API_KEY|api[ _-]?key`)
+
+// trimModelsSuffix strips a trailing case-insensitive `(?:^|\s+)models` suffix.
+func trimModelsSuffix(s string) string {
+	s = strings.TrimSpace(s)
+	const suffix = "models"
+	if len(s) >= len(suffix) && strings.EqualFold(s[len(s)-len(suffix):], suffix) {
+		prefix := s[:len(s)-len(suffix)]
+		if len(prefix) == 0 || prefix[len(prefix)-1] == ' ' || prefix[len(prefix)-1] == '\t' {
+			return strings.TrimSpace(prefix)
+		}
+	}
+	return s
+}
+
+// trimRemainingSuffix strips a trailing case-insensitive `(?:\s+Limit)?\s+Remaining` suffix.
+func trimRemainingSuffix(s string) string {
+	s = strings.TrimSpace(s)
+	const rem = "remaining"
+	if len(s) > len(rem) && strings.EqualFold(s[len(s)-len(rem):], rem) {
+		prefix := s[:len(s)-len(rem)]
+		if prefix[len(prefix)-1] == ' ' || prefix[len(prefix)-1] == '\t' {
+			s = strings.TrimSpace(prefix)
+			const lim = "limit"
+			if len(s) > len(lim) && strings.EqualFold(s[len(s)-len(lim):], lim) {
+				p2 := s[:len(s)-len(lim)]
+				if p2[len(p2)-1] == ' ' || p2[len(p2)-1] == '\t' {
+					s = strings.TrimSpace(p2)
+				}
+			}
+		}
+	}
+	return s
+}
 
 // errAntigravityAPIKey marks an agy signed in with an API key, which has no subscription quota.
 var errAntigravityAPIKey = errors.New("Antigravity reports quota only for Google sign-in. API key billing has no subscription quota.")
 
 // parseAntigravityUsage maps agy's usage buckets to windows, as Paseo plugins/antigravity-provider/server/usage.ts does.
 func parseAntigravityUsage(out []byte) ([]protocol.UsageMetric, error) {
-	var data antigravityUsage
-	if err := json.Unmarshal(out, &data); err != nil {
+	data := antigravityUsagePool.Get().(*antigravityUsage)
+	cmd := data.Command
+	data.Status = ""
+	data.Error = ""
+	data.Response = ""
+	if cmd == nil {
+		cmd = &antigravityCommand{}
+	}
+	cmd.Name = ""
+	for i := range cmd.Data.Groups {
+		cmd.Data.Groups[i].Name = ""
+		clear(cmd.Data.Groups[i].Buckets)
+		cmd.Data.Groups[i].Buckets = cmd.Data.Groups[i].Buckets[:0]
+	}
+	cmd.Data.Groups = cmd.Data.Groups[:0]
+	data.Command = nil
+	defer func() {
+		if data.Command != nil {
+			cmd = data.Command
+		}
+		if cap(cmd.Data.Groups) <= 64 {
+			data.Command = cmd
+			antigravityUsagePool.Put(data)
+		}
+	}()
+
+	// Pre-attach cmd only when "command" appears with an object; otherwise nil check preserves exact missing-command error.
+	if bytes.Contains(out, []byte(`"command"`)) {
+		data.Command = cmd
+	}
+	if err := json.Unmarshal(out, data); err != nil {
 		return nil, errors.New("agy returned unreadable usage output")
 	}
 	if data.Status != "SUCCESS" {
@@ -148,62 +241,112 @@ func parseAntigravityUsage(out []byte) ([]protocol.UsageMetric, error) {
 		}
 		return nil, errors.New(msg)
 	}
-	if data.Command == nil {
-		return nil, errors.New("agy did not return usage data")
+	if data.Command == nil || (data.Command.Name == "" && len(data.Command.Data.Groups) == 0 && !bytes.Contains(out, []byte(`"command":{`))) {
+		if data.Command == nil {
+			return nil, errors.New("agy did not return usage data")
+		}
 	}
 	groups := data.Command.Data.Groups
 	includeGroup := len(groups) > 1
-	var windows []protocol.UsageMetric
-	for _, g := range groups {
-		groupLabel := strings.TrimSpace(antigravityModels.ReplaceAllString(strings.TrimSpace(g.Name), ""))
-		for _, b := range g.Buckets {
-			if !b.Disabled && b.RemainingFraction == nil {
+	totalBuckets := 0
+	for i := range groups {
+		totalBuckets += len(groups[i].Buckets)
+	}
+	windows := make([]protocol.UsageMetric, 0, totalBuckets)
+	// Pack all computed Label and ShortLabel strings into a single builder to avoid per-bucket string allocations.
+	type span struct{ l0, l1, s0, s1 int }
+	var spansBuf [32]span
+	spans := spansBuf[:0]
+	var sb strings.Builder
+	sb.Grow(totalBuckets * 40)
+
+	for i := range groups {
+		g := &groups[i]
+		groupLabel := trimModelsSuffix(g.Name)
+		for j := range g.Buckets {
+			b := &g.Buckets[j]
+			if !b.Disabled && !b.RemainingFraction.set {
 				continue
 			}
-			label := []string{}
-			if groupLabel != "" {
-				label = append(label, groupLabel)
-			}
-			windowLabel := strings.TrimSpace(antigravityRemaining.ReplaceAllString(strings.TrimSpace(b.Name), ""))
-			if strings.EqualFold(strings.TrimSpace(b.Window), "5h") {
+			windowLabel := trimRemainingSuffix(b.Name)
+			trimmedWin := strings.TrimSpace(b.Window)
+			if strings.EqualFold(trimmedWin, "5h") {
 				windowLabel = "5h"
 			}
-			label = append(label, windowLabel)
+			var sp span
+			sp.l0 = sb.Len()
+			if groupLabel != "" {
+				sb.WriteString(groupLabel)
+				sb.WriteString(" · ")
+			}
+			sb.WriteString(windowLabel)
+			if b.Disabled {
+				sb.WriteString(" · Disabled")
+			}
+			sp.l1 = sb.Len()
+
+			period := antigravityPeriod(trimmedWin)
+			if includeGroup && groupLabel != "" {
+				sp.s0 = sb.Len()
+				sb.WriteString(groupLabel)
+				sb.WriteByte(' ')
+				sb.WriteString(period)
+				sp.s1 = sb.Len()
+			} else {
+				sp.s0, sp.s1 = -1, -1
+			}
+
 			m := protocol.UsageMetric{
 				ID:              b.ID,
-				ShortLabel:      antigravityShortLabel(includeGroup, groupLabel, b.Window),
-				DurationSeconds: antigravityDuration(b.Window),
+				DurationSeconds: antigravityDuration(trimmedWin),
 				Summary:         !b.Disabled && b.Window == "weekly",
 			}
-			if b.Disabled {
-				label = append(label, "Disabled")
-			} else {
-				m.UsedPercent = (1 - *b.RemainingFraction) * 100
-				if b.ResetTime != nil {
+			if sp.s0 < 0 {
+				m.ShortLabel = period
+			}
+			if !b.Disabled {
+				m.UsedPercent = (1 - b.RemainingFraction.val) * 100
+				if b.ResetTime != "" {
 					// agy reports the Unix epoch as the reset time of a window nobody has used yet.
-					if t, err := time.Parse(time.RFC3339, *b.ResetTime); err == nil && t.Unix() > 0 {
-						m.ResetAt = *b.ResetTime
+					if sec, ok := parseRFC3339UTCSecond(b.ResetTime); ok {
+						if sec > 0 {
+							m.ResetAt = b.ResetTime
+						}
+					} else if t, ok := parseRFC3339Fast(b.ResetTime); ok && t.Unix() > 0 {
+						m.ResetAt = b.ResetTime
 					}
 				}
 			}
-			m.Label = strings.Join(label, " · ")
 			windows = append(windows, m)
+			spans = append(spans, sp)
 		}
 	}
 	if len(windows) == 0 {
 		return nil, errors.New("No usage quota reported by agy")
 	}
+	packed := sb.String()
+	for i, sp := range spans {
+		windows[i].Label = packed[sp.l0:sp.l1]
+		if sp.s0 >= 0 {
+			windows[i].ShortLabel = packed[sp.s0:sp.s1]
+		}
+	}
 	return windows, nil
 }
 
-func antigravityShortLabel(includeGroup bool, group, window string) string {
-	period := strings.TrimSpace(window)
-	switch strings.ToLower(period) {
-	case "weekly":
-		period = "wk"
-	case "monthly":
-		period = "mo"
+func antigravityPeriod(trimmedWindow string) string {
+	switch {
+	case strings.EqualFold(trimmedWindow, "weekly"):
+		return "wk"
+	case strings.EqualFold(trimmedWindow, "monthly"):
+		return "mo"
+	default:
+		return trimmedWindow
 	}
+}
+
+func antigravityShortLabel(includeGroup bool, group, window string) string {
+	period := antigravityPeriod(strings.TrimSpace(window))
 	if includeGroup && group != "" {
 		return group + " " + period
 	}
@@ -211,10 +354,11 @@ func antigravityShortLabel(includeGroup bool, group, window string) string {
 }
 
 func antigravityDuration(window string) int64 {
-	switch strings.ToLower(strings.TrimSpace(window)) {
-	case "5h":
+	w := strings.TrimSpace(window)
+	switch {
+	case strings.EqualFold(w, "5h"):
 		return 5 * 3600
-	case "weekly":
+	case strings.EqualFold(w, "weekly"):
 		return 7 * 86400
 	}
 	return 0
@@ -264,10 +408,8 @@ func (s *Service) probeAntigravity(ctx context.Context, agg localAgg, force bool
 func (s *Service) cachedSnapshot(provider string) (protocol.UsageSnapshot, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, c := range s.cached {
-		if c.Provider == provider {
-			return c, true
-		}
+	if idx := s.findCachedIndexLocked(provider); idx >= 0 {
+		return s.cached[idx], true
 	}
 	return protocol.UsageSnapshot{}, false
 }

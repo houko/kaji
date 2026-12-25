@@ -42,7 +42,15 @@ func NewSearchCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() {
+				ids := make([]string, 0, len(res.Rows))
+				seen := make(map[string]struct{}, len(res.Rows))
+				for _, r := range res.Rows {
+					if _, dup := seen[r.AgentID]; !dup {
+						seen[r.AgentID] = struct{}{}
+						ids = append(ids, r.AgentID)
+					}
+				}
+				cmdutil.PrintOutputIDs(res, ids, func() {
 					if len(res.Rows) == 0 {
 						fmt.Println("No agent changed a matching file.")
 						return
@@ -57,10 +65,20 @@ func NewSearchCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cmdutil.PrintOutput(res, func() {
+			if !cmdutil.StructuredOutput() {
 				for _, w := range res.Warnings {
 					fmt.Fprintln(os.Stderr, "warning:", w)
 				}
+			}
+			ids := make([]string, 0, len(res.Matches))
+			seen := make(map[string]struct{}, len(res.Matches))
+			for _, m := range res.Matches {
+				if _, dup := seen[m.AgentID]; !dup {
+					seen[m.AgentID] = struct{}{}
+					ids = append(ids, m.AgentID)
+				}
+			}
+			cmdutil.PrintOutputIDs(res, ids, func() {
 				if len(res.Matches) == 0 {
 					fmt.Println("No matches.")
 					return

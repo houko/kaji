@@ -4,7 +4,6 @@ package daemoncmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/service"
@@ -28,8 +26,8 @@ func newDaemonServiceCmd() *cobra.Command {
 		Use:   "install",
 		Short: "Install and start the user service, taking over from a running daemon (its terminals keep running)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmdutil.FlagHost != "" {
-				return errors.New("the service runs the local daemon; --host does not apply")
+			if err := refuseRemoteHost("daemon service install"); err != nil {
+				return err
 			}
 			exe, err := os.Executable()
 			if err != nil {
@@ -65,6 +63,9 @@ func newDaemonServiceCmd() *cobra.Command {
 		Use:   "uninstall",
 		Short: "Stop the user service and remove it",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := refuseRemoteHost("daemon service uninstall"); err != nil {
+				return err
+			}
 			st, err := service.Uninstall()
 			if err != nil {
 				return err
@@ -89,6 +90,9 @@ func newDaemonServiceCmd() *cobra.Command {
 		Use:   "status",
 		Short: "Show whether the user service is installed and running",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := refuseRemoteHost("daemon service status"); err != nil {
+				return err
+			}
 			st := service.GetStatus()
 			cmdutil.PrintOutput(st, func() {
 				switch {
@@ -114,8 +118,8 @@ func newDaemonServiceCmd() *cobra.Command {
 
 // installDaemonService installs the service for home, stopping a running daemon over its shutdown RPC first with its terminals kept when it supports that.
 func installDaemonService(home, exe, listen string) (service.Status, error) {
-	return service.Takeover(home, service.Spec{Binary: exe, Listen: listen, PathEnv: os.Getenv("PATH")}, func(ctx context.Context, _ control.Instance) error {
-		cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+	return service.Takeover(home, service.Spec{Binary: exe, Listen: listen, PathEnv: os.Getenv("PATH")}, func(ctx context.Context, inst control.Instance) error {
+		cl, err := dialInstance(ctx, inst)
 		if err != nil {
 			return err
 		}

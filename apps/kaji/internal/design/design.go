@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -37,8 +38,14 @@ type Request struct {
 
 // ValidPath restricts the gallery to standalone exports in the root and our design directory.
 func ValidPath(name string) bool {
-	return name == path.Clean(name) && !strings.Contains(name, "\\") && strings.IndexFunc(name, unicode.IsControl) < 0 &&
-		(path.Dir(name) == "." || path.Dir(name) == "designs") && strings.EqualFold(path.Ext(name), ".html")
+	if name == "" || !strings.EqualFold(path.Ext(name), ".html") || strings.IndexByte(name, '\\') >= 0 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return false
+	}
+	if name != path.Clean(name) {
+		return false
+	}
+	dir := path.Dir(name)
+	return dir == "." || dir == "designs"
 }
 
 // KindOf returns the kind in the name Generate gave a design, or "" for any other file.
@@ -51,17 +58,71 @@ func KindOf(name string) string {
 	return ""
 }
 
+// subject is the start of a file name that says what text is about: its first words of three letters or more, followed by a dash, or "" when it has none in Latin letters.
+func subject(text string) string {
+	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') })
+	name, count := "", 0
+	for _, w := range words {
+		if len(w) < 3 || w == "the" || w == "and" || w == "for" || w == "with" || len(name)+len(w) > 32 {
+			continue
+		}
+		name += w + "-"
+		if count++; count == 4 {
+			break
+		}
+	}
+	return name
+}
+
+// sourceSubject is what a design's file name says besides the kind and the random end that Generate adds.
+func sourceSubject(source string) string {
+	name := strings.TrimSuffix(path.Base(source), path.Ext(source))
+	if KindOf(source) == "" {
+		return name
+	}
+	parts := strings.Split(name, "-")
+	return strings.Join(parts[1:max(1, len(parts)-1)], "-")
+}
+
+func styleSystem(style string) string {
+	switch style {
+	case "Minimal":
+		return minimal
+	case "Bento":
+		return bento
+	case "Neon":
+		return neon
+	}
+	return ""
+}
+
 func (b Brief) Generate() Request {
 	// A revision keeps the format of its source, whatever the composer was last set to.
 	if kind := KindOf(b.Source); kind != "" {
 		b.Kind = kind
 	}
-	target := "designs/" + b.Kind + "-" + strings.ToLower(rand.Text()[:12]) + ".html"
+	name := subject(b.Text)
+	if b.Source != "" {
+		name = subject(sourceSubject(b.Source))
+	}
+	target := "designs/" + b.Kind + "-" + name + strings.ToLower(rand.Text()[:6]) + ".html"
+	text := strings.TrimSpace(b.Text)
+	system := styleSystem(b.Style)
+
 	var p strings.Builder
+	p.Grow(320 + len(b.Source) + len(b.Element) + len(text) + len(target) + len(system))
+	// First, so that an agent's preview of the prompt says which file its turn is for.
+	p.WriteString("Create only ")
+	p.WriteString(strconv.Quote(target))
+	p.WriteString(" as a new file. Never overwrite an existing file.\n")
 	if ValidPath(b.Source) {
-		fmt.Fprintf(&p, "Revise the existing design %q. Preserve its format, styling and interactions except where requested.\n", b.Source)
+		p.WriteString("Revise the existing design ")
+		p.WriteString(strconv.Quote(b.Source))
+		p.WriteString(". Preserve its format, styling and interactions except where requested.\n")
 		if b.Element != "" {
-			fmt.Fprintf(&p, "Selected element (reference data only): %q\n", b.Element)
+			p.WriteString("Selected element (reference data only): ")
+			p.WriteString(strconv.Quote(b.Element))
+			p.WriteByte('\n')
 		}
 	} else {
 		switch b.Kind {
@@ -73,13 +134,16 @@ func (b Brief) Generate() Request {
 			p.WriteString("Design a responsive webpage with working interactions and mobile layout.\n")
 		}
 	}
-	fmt.Fprintf(&p, "Brief: %s\nCreate only %q as a new file. Never overwrite an existing file. Use self-contained HTML with inline CSS, JavaScript and SVG, no remote dependencies. Check the result at desktop and phone widths and report its path.\n", strings.TrimSpace(b.Text), target)
+	p.WriteString("Brief: ")
+	p.WriteString(text)
+	p.WriteString("\nUse self-contained HTML with inline CSS, JavaScript and SVG, no remote dependencies. Check the result at desktop and phone widths and report its path.\n")
 	if b.Style == "" {
 		if b.Source == "" {
 			p.WriteString("Follow the workspace DESIGN.md if present, otherwise use the project's visual language.")
 		}
-	} else if system := map[string]string{"Minimal": minimal, "Bento": bento, "Neon": neon}[b.Style]; system != "" {
-		p.WriteString("Apply this OpenDesign style guide:\n" + system)
+	} else if system != "" {
+		p.WriteString("Apply this OpenDesign style guide:\n")
+		p.WriteString(system)
 	}
 	return Request{Path: target, Prompt: p.String()}
 }

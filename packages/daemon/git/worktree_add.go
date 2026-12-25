@@ -3,7 +3,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,12 +15,8 @@ import (
 	"time"
 )
 
-var (
-	// worktreeAddTimeout bounds one git worktree add. Checking out a large repository, downloading its LFS files and running its post-checkout hook take minutes.
-	worktreeAddTimeout = 30 * time.Minute
-	// worktreeAddGrace is how long git has to stop after it was asked to, and how long a process a hook left running may hold on to git's output.
-	worktreeAddGrace = 5 * time.Second
-)
+// worktreeAddTimeout bounds one git worktree add or switch. Checking out a large repository, downloading its LFS files and running its post-checkout hook take minutes.
+var worktreeAddTimeout = 30 * time.Minute
 
 // WorktreeAddError is a worktree that could not be created.
 type WorktreeAddError struct {
@@ -147,22 +142,6 @@ func (s *Service) discardWorktree(ctx context.Context, repoRoot, dir string, bef
 
 // runWorktreeAdd is runGit for git worktree add. It runs git once, because by the time a hook meets a taken index.lock the worktree exists and git would refuse to add it again. Nobody is there to answer a prompt of an LFS download or a hook.
 func runWorktreeAdd(ctx context.Context, repoRoot string, args ...string) *gitCmdError {
-	args = append([]string{"worktree", "add"}, args...)
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = repoRoot
-	cmd.Env = unattendedGitEnv(ctx, repoRoot)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	cmd.WaitDelay = worktreeAddGrace
-	stopWithChildren(cmd)
-	err := cmd.Run()
-	if err != nil && ctx.Err() != nil {
-		killChildren(cmd)
-	}
-	// git is done, and only a process its hook left in the background still holds the output.
-	if err == nil || errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
-		return nil
-	}
-	return &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
+	_, err := execGit(ctx, repoRoot, unattendedGitEnv(ctx, repoRoot), append([]string{"worktree", "add"}, args...)...)
+	return err
 }

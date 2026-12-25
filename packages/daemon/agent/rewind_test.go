@@ -580,3 +580,35 @@ func TestAgentWhoseDirectoryIsGone(t *testing.T) {
 		t.Fatalf("import: %v", err)
 	}
 }
+
+func TestMessageQueuedDuringARewindKeepsItsSenderAndID(t *testing.T) {
+	prov := &blockingRewinder{recordingProvider: recordingProvider{id: "slow"}, started: make(chan struct{}), release: make(chan struct{})}
+	mgr, _ := newRewindTestManager(t, prov)
+	sender := runTurns(t, mgr, "slow")
+	ag := runTurns(t, mgr, "slow", "one", "two")
+	target := userRow(t, activeRows(t, mgr, ag.ID), "two")
+	rewindErr := make(chan error, 1)
+	go func() {
+		_, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence, Mode: "conversation"})
+		rewindErr <- err
+	}()
+	<-prov.started
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "news", SourceAgentID: sender.ID, ClientMessageID: "cm-news"}); err != nil {
+		t.Fatal(err)
+	}
+	close(prov.release)
+	if err := <-rewindErr; err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+	if turn := prov.lastTurn(); !strings.Contains(turn.Prompt, "news") || !strings.Contains(turn.Prompt, sender.ID) {
+		t.Fatalf("the agent was not told who sent the message: %q", turn.Prompt)
+	}
+	found := false
+	for _, r := range activeRows(t, mgr, ag.ID) {
+		found = found || r.Item.ID == "cm-news" && r.Item.Type == protocol.TimelineToolCall && r.Item.Detail.SubAgentID == sender.ID
+	}
+	if !found {
+		t.Fatalf("the conversation does not show the message as the sender's: %+v", activeRows(t, mgr, ag.ID))
+	}
+}

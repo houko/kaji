@@ -16,21 +16,18 @@ import (
 // fileOrderTimeout bounds the model's ordering of a diff, which the diff pane waits on in the background; past it the heuristic order stands.
 const fileOrderTimeout = 90 * time.Second
 
-var fileOrderSchema = Schema{
-	Name: "DiffFileOrder",
-	JSON: map[string]any{
-		"type":                 "object",
-		"additionalProperties": false,
-		"required":             []string{"paths"},
-		"properties": map[string]any{
-			"paths": map[string]any{
-				"type":        "array",
-				"items":       map[string]any{"type": "string"},
-				"description": "Every changed file path exactly once, in the order a reviewer should read them.",
-			},
+var fileOrderSchema = newStaticSchema("DiffFileOrder", map[string]any{
+	"type":                 "object",
+	"additionalProperties": false,
+	"required":             []string{"paths"},
+	"properties": map[string]any{
+		"paths": map[string]any{
+			"type":        "array",
+			"items":       map[string]any{"type": "string"},
+			"description": "Every changed file path exactly once, in the order a reviewer should read them.",
 		},
 	},
-}
+})
 
 type fileOrderReply struct {
 	Paths []string `json:"paths"`

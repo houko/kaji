@@ -42,12 +42,24 @@ var safeDevices = map[string]bool{"/dev/null": true, "/dev/zero": true, "/dev/st
 
 // isCredentialPath reports whether p, or the file a symlink at p resolves to, holds credentials.
 func isCredentialPath(p string) bool {
-	for _, cand := range []string{p, resolvePath(p)} {
-		slashed := filepath.ToSlash(cand)
-		for _, re := range credentialPathPatterns {
-			if re.MatchString(slashed) {
-				return true
-			}
+	return isCredentialPathResolved(p, resolvePath(p))
+}
+
+func isCredentialPathResolved(p, real string) bool {
+	if matchesCredentialPath(p) {
+		return true
+	}
+	if real != p && matchesCredentialPath(real) {
+		return true
+	}
+	return false
+}
+
+func matchesCredentialPath(cand string) bool {
+	slashed := filepath.ToSlash(cand)
+	for _, re := range credentialPathPatterns {
+		if re.MatchString(slashed) {
+			return true
 		}
 	}
 	return false
@@ -58,9 +70,21 @@ func isProtectedSystemPath(p string) bool {
 	if safeDevices[p] {
 		return false
 	}
-	for _, cand := range []string{p, resolvePath(p)} {
+	return isProtectedSystemPathResolved(p, resolvePath(p))
+}
+
+func isProtectedSystemPathResolved(p, real string) bool {
+	if safeDevices[p] {
+		return false
+	}
+	for _, prefix := range protectedSystemPrefixes {
+		if pathWithin(prefix, p) {
+			return true
+		}
+	}
+	if real != p {
 		for _, prefix := range protectedSystemPrefixes {
-			if pathWithin(prefix, cand) {
+			if pathWithin(prefix, real) {
 				return true
 			}
 		}
@@ -68,27 +92,50 @@ func isProtectedSystemPath(p string) bool {
 	return false
 }
 
+func resolveRoots(roots []string) []string {
+	out := make([]string, 0, len(roots))
+	for _, r := range roots {
+		if r != "" {
+			out = append(out, resolvePath(r))
+		}
+	}
+	return out
+}
+
 // isAgentConfigPath reports whether p is an agent, editor or shell hook configuration file, or lies in such a directory, below the root that contains it; both sides are resolved through symlinks, and a root that itself lies in such a directory (an agent's own worktree under .claude) does not count.
 func isAgentConfigPath(p string, roots []string) bool {
-	real := resolvePath(p)
-	for _, r := range roots {
-		if r == "" {
-			continue
-		}
-		root := resolvePath(r)
+	return isAgentConfigPathResolved(resolvePath(p), resolveRoots(roots))
+}
+
+func isAgentConfigPathResolved(real string, resolvedRoots []string) bool {
+	for _, root := range resolvedRoots {
 		if !pathWithin(root, real) {
 			continue
 		}
-		rel, err := filepath.Rel(root, real)
-		if err != nil || rel == "." {
+		if len(real) == len(root) {
 			continue
 		}
-		parts := strings.Split(filepath.ToSlash(rel), "/")
-		if agentConfigFiles[strings.ToLower(parts[len(parts)-1])] {
-			return true
+		rel := real[len(root):]
+		if len(rel) > 0 && rel[0] == filepath.Separator {
+			rel = rel[1:]
 		}
-		for _, part := range parts {
-			if agentConfigDirs[strings.ToLower(part)] {
+		if rel == "" {
+			continue
+		}
+		s := filepath.ToSlash(rel)
+		for len(s) > 0 {
+			var part string
+			last := false
+			if i := strings.IndexByte(s, '/'); i >= 0 {
+				part, s = s[:i], s[i+1:]
+			} else {
+				part, s, last = s, "", true
+			}
+			lower := strings.ToLower(part)
+			if last && agentConfigFiles[lower] {
+				return true
+			}
+			if agentConfigDirs[lower] {
 				return true
 			}
 		}
@@ -136,12 +183,12 @@ func resolvePath(p string) string {
 
 // insideRoots reports whether the real location of p lies inside one of roots. Both sides are resolved through symlinks, so a symlink inside the workspace that points elsewhere does not count as inside.
 func insideRoots(p string, roots []string) bool {
-	real := resolvePath(p)
-	for _, r := range roots {
-		if r == "" {
-			continue
-		}
-		if pathWithin(resolvePath(r), real) {
+	return insideResolvedRoots(resolvePath(p), resolveRoots(roots))
+}
+
+func insideResolvedRoots(real string, resolvedRoots []string) bool {
+	for _, root := range resolvedRoots {
+		if pathWithin(root, real) {
 			return true
 		}
 	}
@@ -150,15 +197,31 @@ func insideRoots(p string, roots []string) bool {
 
 // pathWithin reports whether p is root or below it.
 func pathWithin(root, p string) bool {
-	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		// Both default file systems are case-insensitive.
-		root, p = strings.ToLower(root), strings.ToLower(p)
-	}
-	rel, err := filepath.Rel(root, p)
-	if err != nil {
+	if root == "" || p == "" {
 		return false
 	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+	if !filepath.IsAbs(root) || !filepath.IsAbs(p) {
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+			root, p = strings.ToLower(root), strings.ToLower(p)
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return false
+		}
+		return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+	}
+	root = filepath.Clean(root)
+	p = filepath.Clean(p)
+	if len(p) < len(root) {
+		return false
+	}
+	if root[len(root)-1] != filepath.Separator && len(p) > len(root) && p[len(root)] != filepath.Separator {
+		return false
+	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		return strings.EqualFold(p[:len(root)], root)
+	}
+	return p[:len(root)] == root
 }
 
 // isRoot reports whether p is exactly one of roots, after resolving symlinks.

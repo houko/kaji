@@ -1,7 +1,6 @@
 package resources
 
 import (
-	"sort"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -148,24 +147,49 @@ func (t *pressureTracker) observe(now time.Time, m protocol.MachineStatus, usage
 
 // heaviest returns the process trees using the most of the scarce resource. Disk use is not attributed to processes.
 func heaviest(kind string, usage []protocol.ResourceUsage) []protocol.ResourceUsage {
-	var weight func(u protocol.ResourceUsage) float64
+	isMem := false
 	switch kind {
 	case protocol.PressureMemory:
-		weight = func(u protocol.ResourceUsage) float64 { return float64(u.MemoryBytes) }
+		isMem = true
 	case protocol.PressureCPU:
-		weight = func(u protocol.ResourceUsage) float64 { return u.CPUPercent }
 	default:
 		return nil
 	}
-	list := make([]protocol.ResourceUsage, 0, len(usage))
-	for _, u := range usage {
-		if weight(u) > 0 {
-			list = append(list, u)
+	var top [heaviestLimit]protocol.ResourceUsage
+	var weights [heaviestLimit]float64
+	count := 0
+	for i := range usage {
+		u := usage[i]
+		var w float64
+		if isMem {
+			w = float64(u.MemoryBytes)
+		} else {
+			w = u.CPUPercent
 		}
+		if w <= 0 {
+			continue
+		}
+		if count == heaviestLimit && w <= weights[heaviestLimit-1] {
+			continue
+		}
+		pos := count
+		if pos == heaviestLimit {
+			pos = heaviestLimit - 1
+		} else {
+			count++
+		}
+		for pos > 0 && w > weights[pos-1] {
+			top[pos] = top[pos-1]
+			weights[pos] = weights[pos-1]
+			pos--
+		}
+		top[pos] = u
+		weights[pos] = w
 	}
-	sort.SliceStable(list, func(i, j int) bool { return weight(list[i]) > weight(list[j]) })
-	if len(list) > heaviestLimit {
-		list = list[:heaviestLimit]
+	if count == 0 {
+		return []protocol.ResourceUsage{}
 	}
-	return list
+	out := make([]protocol.ResourceUsage, count)
+	copy(out, top[:count])
+	return out
 }

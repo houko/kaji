@@ -26,21 +26,24 @@ func rowAgent(app *state.AppState, item func() protocol.Workspace) (string, stri
 }
 
 // agentRefMenuItems are the row menu's Reference in prompt, which mentions the row's agent in the composer on screen, and Copy agent link.
-func agentRefMenuItems(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
-	agentID := func() string { id, _ := rowAgent(app, item); return id }
+func agentRefMenuItems(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, idx *sidebarIndex) core.Node {
+	wsID := core.Untracked(cx, item).ID
+	agentID := core.NewMemo(cx, func() string {
+		return idx.summaryFor(wsID).rowAgentID
+	}).Get
 	return core.Show{
 		When: func() bool { return agentID() != "" },
 		Then: func(cx *core.Scope) core.Node {
 			return core.Group([]core.Node{
 				motion.MenuItem{
-					TestID:   "ws-menu-reference-" + item().ID,
+					TestID:   "ws-menu-reference-" + wsID,
 					Icon:     lucide.AtSign,
 					TextFunc: func() string { return locales.ComposerReferenceAgent(cx) },
 					Disabled: func() bool { return agentID() == app.SelectedAgentID.Get() },
 					OnSelect: func() { app.MentionAgent(core.Untracked(cx, agentID)) },
 				},
 				motion.MenuItem{
-					TestID:   "ws-menu-copy-agent-link-" + item().ID,
+					TestID:   "ws-menu-copy-agent-link-" + wsID,
 					Icon:     lucide.Link,
 					TextFunc: func() string { return locales.ComposerCopyAgentLink(cx) },
 					OnSelect: func() { app.CopyAgentLink(core.Untracked(cx, agentID)) },
@@ -51,17 +54,18 @@ func agentRefMenuItems(cx *core.Scope, app *state.AppState, item func() protocol
 }
 
 // agentDragSource lets a workspace row be dragged onto the composer, which mentions the row's agent, or onto the chat's right edge, which opens the workspace in the agent split. A short movement keeps the row's press.
-func agentDragSource(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, row core.Node) core.Node {
+func agentDragSource(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, idx *sidebarIndex, row core.Node) core.Node {
+	wsID := core.Untracked(cx, item).ID
 	return dragdrop.Source{
 		View: core.View{
-			TestID:    "ws-drag-" + item().ID,
+			TestID:    "ws-drag-" + wsID,
 			LabelFunc: func() string { return item().Title },
 			Style:     core.Style{MinWidth: core.Pt(0)},
 			Children:  []core.Node{row},
 		},
 		Data: func() any {
-			id, title := rowAgent(app, item)
-			return state.AgentRefDrag{AgentID: id, Title: title, WorkspaceID: item().ID}
+			st := idx.summaryFor(wsID)
+			return state.AgentRefDrag{AgentID: st.rowAgentID, Title: st.rowAgentTitle, WorkspaceID: wsID}
 		},
 		Preview: func(data any) core.Node {
 			ref, _ := data.(state.AgentRefDrag)
