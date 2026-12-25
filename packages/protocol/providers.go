@@ -53,8 +53,9 @@ type AgentOptionControl struct {
 	Icon         string              `json:"icon,omitempty"`
 	DefaultValue any                 `json:"defaultValue,omitempty"`
 	Choices      []AgentOptionChoice `json:"choices,omitempty"`
-	// Models limits the control to these model ids; empty means every model of the provider.
-	Models []string `json:"models,omitempty"`
+	// Models and ModelPrefixes limit the control to the models with one of these ids or id prefixes; both empty means every model of the provider.
+	Models        []string `json:"models,omitempty"`
+	ModelPrefixes []string `json:"modelPrefixes,omitempty"`
 }
 
 // ProviderDiagnostic is a label/value report about one provider's installation and catalog.
