@@ -110,9 +110,7 @@ func (s *Service) MirrorSourceInfo(ctx context.Context, cwd string) (protocol.Ag
 	if g.RemoteURL == "" {
 		return g, errors.New("the repository has no origin remote")
 	}
-	if out, err := runGit(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-		g.Branch = strings.TrimSpace(out)
-	}
+	g.Branch = currentBranch(ctx, top)
 	return g, nil
 }
 
@@ -150,9 +148,7 @@ func (s *Service) CheckMirrorTarget(ctx context.Context, dir, remoteURL string) 
 	if out, err := runGit(ctx, c.Top, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
 		c.Head = strings.TrimSpace(out)
 	}
-	if out, err := runGit(ctx, c.Top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-		c.Branch = strings.TrimSpace(out)
-	}
+	c.Branch = currentBranch(ctx, c.Top)
 	return c, nil
 }
 
@@ -165,10 +161,7 @@ func (s *Service) MirrorTargetState(ctx context.Context, top string) (head, bran
 	if out, err := runGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
 		head = strings.TrimSpace(out)
 	}
-	if out, err := runGit(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-		branch = strings.TrimSpace(out)
-	}
-	return head, branch, strings.TrimSpace(status) == "", nil
+	return head, currentBranch(ctx, top), strings.TrimSpace(status) == "", nil
 }
 
 // MirrorBranchName returns the local branch a mirror of sourceBranch checks out in repo: kaji-mirror/<sourceBranch>, or kaji-mirror/detached for a detached source or a name git rejects.

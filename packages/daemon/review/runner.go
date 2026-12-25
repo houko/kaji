@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -549,6 +548,14 @@ func (r *Runner) AddNote(ctx context.Context, in NoteInput) (protocol.ReviewNote
 	}
 	content, err := r.sideContent(ctx, ws, run, cwd, file, side)
 	if err != nil {
+		// The reviewer works in the workspace folder, so it may have named the file from there. Notes name it from the repository root.
+		if dir := r.git.DirInRepo(ctx, cwd); dir != "" {
+			if text, derr := r.sideContent(ctx, ws, run, cwd, path.Join(dir, file), side); derr == nil {
+				file, content, err = path.Join(dir, file), text, nil
+			}
+		}
+	}
+	if err != nil {
 		return protocol.ReviewNote{}, run, err
 	}
 	if lines := strings.Count(content, "\n") + 1; end > lines {
@@ -595,7 +602,7 @@ func (r *Runner) checkSeverity(cwd, name string) protocol.ReviewSeverity {
 	return protocol.ReviewSeverityWarning
 }
 
-// sideContent is the text of one side of file in the run's diff; a file the diff does not change has its working tree text on either side.
+// sideContent is the text of one side of file, which is named from the repository root, in the run's diff; a file the diff does not change has its working tree text on either side.
 func (r *Runner) sideContent(ctx context.Context, ws protocol.Workspace, run protocol.ReviewRun, cwd, file string, side protocol.ReviewNoteSide) (string, error) {
 	opts, err := r.diffOptions(ws, run.AgentID, run.Scope)
 	if err == nil {
@@ -622,7 +629,10 @@ func (r *Runner) sideContent(ctx context.Context, ws protocol.Workspace, run pro
 			}
 		}
 	}
-	b, err := os.ReadFile(filepath.Join(cwd, filepath.FromSlash(file)))
+	if root, err := r.git.RepoRoot(ctx, cwd); err == nil {
+		cwd = root
+	}
+	b, err := store.ReadFile(filepath.Join(cwd, filepath.FromSlash(file)))
 	if err != nil {
 		return "", fmt.Errorf("%s is not in the reviewed changes or the working tree", file)
 	}
@@ -768,12 +778,15 @@ func (r *Runner) newContents(run protocol.ReviewRun, notes []protocol.ReviewNote
 	if reviewed, ok := r.agents.Get(run.AgentID); ok && reviewed.Cwd != "" {
 		cwd = reviewed.Cwd
 	}
+	if root, err := r.git.RepoRoot(context.Background(), cwd); err == nil {
+		cwd = root
+	}
 	out := map[string]string{}
 	for _, n := range notes {
 		if _, seen := out[n.File]; seen || n.OnOldSide() {
 			continue
 		}
-		if b, err := os.ReadFile(filepath.Join(cwd, filepath.FromSlash(n.File))); err == nil && len(b) <= maxQuotedFileBytes {
+		if b, err := store.ReadFile(filepath.Join(cwd, filepath.FromSlash(n.File))); err == nil && len(b) <= maxQuotedFileBytes {
 			out[n.File] = string(b)
 		}
 	}

@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
@@ -42,6 +43,8 @@ type runningScript struct {
 	status    protocol.ScriptStatus
 	config    protocol.ScriptConfig
 	output    bytes.Buffer
+	written   int64 // bytes written so far, of which output holds the last
+	plain     bool  // started in a directory without naming a workspace
 	exited    chan struct{}
 	stopOnce  sync.Once
 	stopped   chan struct{} // closed once the process group is gone
@@ -64,20 +67,31 @@ type Manager struct {
 	closeOnce   sync.Once
 	done        chan struct{}
 	probe       func(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
-	// redact masks a workspace's secrets in script output before it leaves the manager; nil passes output through.
-	redact func(workspaceID, text string) string
+	// redactor finds what masks a workspace's secrets in script output before it leaves the manager; nil passes output through.
+	redactor func(workspaceID string) *secrets.Redactor
+	// workspaceDir finds a workspace's directory, "" when there is none.
+	workspaceDir func(workspaceID string) string
 }
 
-// SetOutputRedactor installs the masking applied to every script's output tail. Call it before any script starts.
-func (m *Manager) SetOutputRedactor(redact func(workspaceID, text string) string) { m.redact = redact }
+// SetOutputRedactor installs the masking applied to every script's output. Call it before any script starts.
+func (m *Manager) SetOutputRedactor(redactor func(workspaceID string) *secrets.Redactor) {
+	m.redactor = redactor
+}
+
+// SetWorkspaceDir installs the lookup of a workspace's directory, without which no script of a directory is handed over to a workspace. Call it before any script starts.
+func (m *Manager) SetWorkspaceDir(dir func(workspaceID string) string) { m.workspaceDir = dir }
+
+// secretsOf is the redactor of the script's workspace, which passes text through when it is nil. The caller holds rs.mu.
+func (m *Manager) secretsOf(rs *runningScript) *secrets.Redactor {
+	if m.redactor == nil {
+		return nil
+	}
+	return m.redactor(rs.status.WorkspaceID)
+}
 
 // outputTail is the end of a script's output as clients see it, secrets masked. The caller holds rs.mu.
 func (m *Manager) outputTail(rs *runningScript) string {
-	out := rs.output.String()
-	if m.redact != nil {
-		out = m.redact(rs.status.WorkspaceID, out)
-	}
-	return tailString(out, 4000)
+	return tailString(m.secretsOf(rs).Redact(rs.output.String()), 4000)
 }
 
 // scopeOf is what a script ID is unique in: the workspace, or the directory for one that is no workspace.
@@ -91,10 +105,10 @@ func scopeOf(workspaceID, cwd string) string {
 	return filepath.Clean(cwd)
 }
 
-// workspaceScope is scopeOf for a request. Scripts started in a directory before it became this workspace are handed over to it, or nobody could see or stop them anymore.
+// workspaceScope is scopeOf for a request. Scripts started in a directory before it became this workspace are handed over to it, or nobody could see or stop them anymore. A request may also name a workspace and a directory that is not the workspace's; the scripts of that directory stay its own.
 func (m *Manager) workspaceScope(workspaceID, cwd string) string {
 	scope, dir := scopeOf(workspaceID, cwd), scopeOf("", cwd)
-	if scope == dir || dir == "" {
+	if scope == dir || dir == "" || m.workspaceDir == nil || scopeOf("", m.workspaceDir(workspaceID)) != dir {
 		return scope
 	}
 	m.mu.Lock()
@@ -393,6 +407,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		exited:    make(chan struct{}),
 		stopped:   make(chan struct{}),
 		startedAt: now,
+		plain:     workspaceID == "",
 		status: protocol.ScriptStatus{
 			ScriptID:    target.ID,
 			WorkspaceID: workspaceID,
@@ -559,6 +574,9 @@ func sortedKeys(m map[string]string) []string {
 
 // Stop requests graceful termination (SIGTERM to the process group, SIGKILL after a grace period) and returns without waiting.
 func (m *Manager) Stop(workspaceID, cwd, scriptID string) error {
+	if workspaceID == "" && cwd == "" {
+		return m.stopPlain(scriptID)
+	}
 	scope := m.workspaceScope(workspaceID, cwd)
 	m.mu.RLock()
 	_, ok := m.running[scope+":"+scriptID]
@@ -568,6 +586,26 @@ func (m *Manager) Stop(workspaceID, cwd, scriptID string) error {
 	}
 	m.stop(scope, scriptID)
 	return nil
+}
+
+// stopPlain stops a script started without a workspace for a request that does not say in which directory, as the command line up to 0.1.1 sends it.
+func (m *Manager) stopPlain(scriptID string) error {
+	var found []*runningScript
+	m.mu.RLock()
+	for _, rs := range m.running {
+		if rs.plain && rs.config.ID == scriptID && rs.alive() {
+			found = append(found, rs)
+		}
+	}
+	m.mu.RUnlock()
+	switch len(found) {
+	case 0:
+		return fmt.Errorf("script %q has not been started in this workspace", scriptID)
+	case 1:
+		found[0].terminate()
+		return nil
+	}
+	return fmt.Errorf("script %q runs in %d directories; name the directory to stop it in", scriptID, len(found))
 }
 
 // StopRun targets the captured process instance. An old log view cannot stop a newer invocation with the same script ID.
@@ -875,6 +913,7 @@ type scriptLogWriter struct {
 func (w *scriptLogWriter) Write(p []byte) (int, error) {
 	w.rs.mu.Lock()
 	w.rs.output.Write(p)
+	w.rs.written += int64(len(p))
 	if w.rs.output.Len() > 32*1024 {
 		w.rs.output.Next(w.rs.output.Len() - 32*1024)
 	}

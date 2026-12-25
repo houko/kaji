@@ -175,6 +175,19 @@ func (m *Manager) rewindTarget(req protocol.RewindAgentRequest, mode string) (ro
 		return nil, nil, "", errors.New("rewind target is no longer in the active timeline")
 	}
 	if mode != "conversation" {
+		if target != nil && isSteerRow(target.Item) {
+			// Checkpoints are taken when a turn starts, so none holds the files as they were when this message arrived.
+			start := int64(0)
+			for _, r := range rows {
+				if r.Sequence >= target.Sequence {
+					break
+				}
+				if opensTurn(r.Item) {
+					start = r.Sequence
+				}
+			}
+			return nil, nil, "", fmt.Errorf("files can only go back to the start of a turn, and this message was sent into a running one: rewind to the prompt that started it, at position %d, or rewind only the conversation", start)
+		}
 		if checkpoint = checkpointForRewind(rows, req.ToSequence); checkpoint == "" {
 			return nil, nil, "", errors.New("there is no file checkpoint to restore: Kaji takes one when a turn starts in a Git repository, and has none for this point")
 		}
@@ -407,15 +420,14 @@ func (m *Manager) endRewind(la *liveAgent) {
 	snapID := la.snap.ID
 	defer la.beginHandoverLocked()()
 	la.mu.Unlock()
-	if isCompactionSource(next.Source) {
-		// A compaction asked for during the rewind compacts the rewound session rather than reaching the provider as a prompt.
-		if _, err := m.sendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text}, next.Source); err != nil {
-			log.Printf("agent %s: compaction queued during rewind: %v", snapID, err)
-		}
-		return
-	}
-	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text, Attachments: next.Attachments}); err != nil {
-		log.Printf("agent %s: send prompt queued during rewind: %v", snapID, err)
+	// The message already holds its delivery receipt, so it is dispatched directly.
+	if _, err := m.deliverPrompt(protocol.SendAgentMessageRequest{
+		AgentID:          snapID,
+		Text:             next.Text,
+		Attachments:      next.Attachments,
+		TurnStallMinutes: next.TurnStallMinutes,
+	}, next.ClientMessageID, next.Source, true); err != nil {
+		log.Printf("agent %s: send message queued during rewind: %v", snapID, err)
 	}
 }
 

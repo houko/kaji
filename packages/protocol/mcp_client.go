@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -25,6 +26,42 @@ const (
 	AgentModeDefault    = "default"
 	AgentModeFullAccess = "full-access"
 )
+
+// AgentModeAliases lists the IDs that providers give one of Kaji's generic modes, the best match first. Auto has those of the ask-before-acting modes it runs on; a provider's own mode has none.
+func AgentModeAliases(mode string) []string {
+	switch mode {
+	case AgentModeFullAccess:
+		return []string{"bypassPermissions", "yolo", AgentModeFullAccess, "allowAll", AgentModeAuto, "agent"}
+	case AgentModePlan:
+		return []string{AgentModePlan, "read-only", "readonly", "denyUnmatched"}
+	case AgentModeDefault:
+		return []string{AgentModeDefault, "code", "agent", "build", "onRequest"}
+	case AgentModeAuto:
+		return []string{AgentModeDefault, "code", "agent", "build"}
+	}
+	return nil
+}
+
+// ResolveAgentMode returns the ID that mode has in a provider's mode list, or "" when the provider does not offer it.
+func ResolveAgentMode(modes []AgentMode, mode string) string {
+	if slices.ContainsFunc(modes, func(m AgentMode) bool { return m.ID == mode }) {
+		return mode
+	}
+	find := func(ids []string) string {
+		for _, id := range ids {
+			if i := slices.IndexFunc(modes, func(m AgentMode) bool { return strings.EqualFold(m.ID, id) }); i >= 0 {
+				return modes[i].ID
+			}
+		}
+		return ""
+	}
+	aliases := AgentModeAliases(mode)
+	if find(AgentModeAliases(AgentModeAuto)) != "" {
+		// Beside an ask-before-acting mode, auto is Kaji's own reviewed mode and not the provider's.
+		aliases = slices.DeleteFunc(aliases, func(id string) bool { return id == AgentModeAuto })
+	}
+	return find(aliases)
+}
 
 // MCPClientPreset is the access level offered when connecting an outside agent (T3 Code's read only, supervised and full access).
 type MCPClientPreset string

@@ -3,8 +3,8 @@
 package git
 
 import (
+	"cmp"
 	"context"
-	"strings"
 )
 
 // PromptContext is the git state a saved prompt's built-in variables describe.
@@ -25,9 +25,7 @@ func (s *Service) PromptContext(ctx context.Context, cwd, baseBranch string) Pro
 	if pc.Base == "" {
 		pc.Base = s.DefaultBranch(ctx, cwd)
 	}
-	if out, err := runGit(ctx, cwd, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-		pc.Branch = strings.TrimSpace(out)
-	}
+	pc.Branch = cmp.Or(s.CurrentBranch(ctx, cwd), "HEAD")
 	if point, err := s.branchPoint(ctx, cwd, pc.Base); err == nil {
 		pc.MergeBase = point
 	}

@@ -136,6 +136,45 @@ func runCLIError(addr string, args ...string) error {
 	return root.Execute()
 }
 
+func TestStudioStaffFlagsApplyProvider(t *testing.T) {
+	person := protocol.StudioEmployee{ID: "emp-1", Name: "Emi", Room: "design", Skill: "Art", Seat: 1, Provider: "claude", Model: "opus"}
+	for _, step := range []struct {
+		flags   studioStaffFlags
+		changed []string
+		want    string
+	}{
+		{studioStaffFlags{provider: " Codex "}, []string{"provider"}, "codex/"},
+		{studioStaffFlags{provider: "Claude"}, []string{"provider"}, "claude/opus"},
+		{studioStaffFlags{provider: "codex", model: "gpt"}, []string{"provider", "model"}, "codex/gpt"},
+		{studioStaffFlags{}, []string{"provider"}, "/"},
+		{studioStaffFlags{skill: "Animation"}, []string{"skill"}, "claude/opus"},
+	} {
+		got, err := step.flags.apply(func(name string) bool { return slices.Contains(step.changed, name) }, person)
+		if err != nil || got.Provider+"/"+got.Model != step.want {
+			t.Errorf("%v gave %s/%s, %v; want %s", step.changed, got.Provider, got.Model, err, step.want)
+		}
+	}
+}
+
+// A model or provider that does not exist is refused before anyone is hired or any work is queued.
+func TestStudioRefusesUnknownProviders(t *testing.T) {
+	c, cl := startAreaDaemon(t, "")
+	var projects []protocol.Project
+	c.run(&projects, "project", "create", areaRepo(t))
+	var lead protocol.Bot
+	c.run(&lead, "bot", "create", "Lead", "--provider", "demo")
+	order := []string{"studio", "order", "Ship it", "--bot", lead.ID, "--project", projects[0].ID, "--check", "true", "--max-turns", "10", "--head"}
+	c.refused("unknown provider", append(order, "engineering=nope/x")...)
+	c.refused("has no model", append(order, "engineering=demo/none")...)
+	for want, choice := range map[string][]string{"unknown provider": {"--provider", "nope"}, "has no model": {"--provider", "demo", "--model", "none"}} {
+		c.refused(want, append([]string{"studio", "assign", "--room", "ops", "--practice", "--recruit", "Eve", "x"}, choice...)...)
+		c.refused(want, append([]string{"studio", "staff", "hire", "Emi", "--room", "design", "--skill", "Art"}, choice...)...)
+	}
+	if list, err := cl.ListBots(t.Context()); err != nil || len(list) != 1 {
+		t.Fatalf("refused commands left the bots %+v, %v", list, err)
+	}
+}
+
 func TestWriteStudioProfile(t *testing.T) {
 	p := protocol.DefaultStudioProfile()
 	p.Floors = 3

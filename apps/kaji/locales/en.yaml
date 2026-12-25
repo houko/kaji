@@ -2763,6 +2763,24 @@ attentionWaitingAgents:
 attentionWaitingLock:
   message: "Waiting for lock {name}"
   description: "Status of a workspace whose agent goes on when it gets the lock called name, which another agent holds."
+activityWriting:
+  message: "Writing code"
+  description: "Status of an agent that changes files. Shown in the narrow workspace list, so keep it short."
+activityTesting:
+  message: "Running tests"
+  description: "Status of an agent that runs tests. Shown in the narrow workspace list, so keep it short."
+activityBuilding:
+  message: "Compiling"
+  description: "Status of an agent that compiles or bundles. Shown in the narrow workspace list, so keep it short."
+activityReading:
+  message: "Reading"
+  description: "Status of an agent that reads or searches files or pages. Shown in the narrow workspace list, so keep it short."
+activityCommand:
+  message: "Running command"
+  description: "Status of an agent that runs a shell command that is neither a test nor a build. Shown in the narrow workspace list, so keep it short."
+activityWaiting:
+  message: "Waiting"
+  description: "Status of an agent that goes on once a subagent, another agent or a command it waits for is done. Shown in the narrow workspace list, so keep it short."
 attentionSnoozed:
   message: "Snoozed"
 attentionIdle:

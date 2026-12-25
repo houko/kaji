@@ -94,8 +94,14 @@ func (v *studioStaffFlags) apply(changed func(string) bool, p protocol.StudioEmp
 	set("name", func() { p.Name = v.name })
 	set("room", func() { p.Room = v.room })
 	set("skill", func() { p.Skill = v.skill })
-	set("provider", func() { p.Provider = v.provider })
-	set("model", func() { p.Model = v.model })
+	set("provider", func() {
+		p.Provider = strings.ToLower(strings.TrimSpace(v.provider))
+		if p.Provider != before.Provider {
+			// Models belong to a provider.
+			p.Model = ""
+		}
+	})
+	set("model", func() { p.Model = strings.TrimSpace(v.model) })
 	set("floor", func() { p.Level, p.Upper = v.floor-1, v.floor > 1 })
 	set("seat", func() { p.Seat = v.seat })
 	set("look", func() { p.Look = v.look - 1 })
@@ -126,7 +132,7 @@ func newStudioHireCmd() *cobra.Command {
 		Short: "Hire a specialist into a free desk",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				staff, err := cl.StudioStaff(ctx)
 				if err != nil {
 					return err
@@ -135,7 +141,7 @@ func newStudioHireCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return saveEmployee(ctx, cl, p)
+				return v.save(ctx, cl, p)
 			})
 		},
 	}
@@ -150,10 +156,10 @@ func newStudioStaffSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set <employee>",
 		Short: "Change a person's desk, skill, model, look or duty",
-		Long:  "Change only the settings passed as flags. The employee is an ID, an ID prefix or an exact name. People on an assignment cannot be changed, and heads are renamed with kaji bot set.",
+		Long:  "Change only the settings passed as flags. Another provider also clears the model, unless --model is given too. The employee is an ID, an ID prefix or an exact name. People on an assignment cannot be changed, and heads are renamed with kaji bot set.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				staff, err := cl.StudioStaff(ctx)
 				if err != nil {
 					return err
@@ -165,7 +171,7 @@ func newStudioStaffSetCmd() *cobra.Command {
 				if p, err = v.apply(cmd.Flags().Changed, p); err != nil {
 					return err
 				}
-				return saveEmployee(ctx, cl, p)
+				return v.save(ctx, cl, p)
 			})
 		},
 	}
@@ -175,7 +181,13 @@ func newStudioStaffSetCmd() *cobra.Command {
 	return cmd
 }
 
-func saveEmployee(ctx context.Context, cl *client.Client, p protocol.StudioEmployee) error {
+// save checks the provider and model the flags name and saves p. Without a provider of p's own the model is for the lead's, which may be another one with every assignment.
+func (v *studioStaffFlags) save(ctx context.Context, cl *client.Client, p protocol.StudioEmployee) error {
+	if p.Provider != "" && (v.provider != "" || v.model != "") {
+		if err := cmdutil.CheckProviderAndModel(ctx, cl, p.Provider, p.Model, ""); err != nil {
+			return err
+		}
+	}
 	saved, err := cl.Employ(ctx, p)
 	if err != nil {
 		return err

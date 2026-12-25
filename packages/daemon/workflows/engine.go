@@ -839,6 +839,9 @@ func (e *Engine) runStep(
 		if res.Agent.Status == protocol.AgentStatusError {
 			return finish("failed", errors.New(res.Agent.LastError))
 		}
+		if res.Canceled {
+			return finish("failed", errAgentStopped)
+		}
 		return finish("completed", nil)
 
 	case "condition":

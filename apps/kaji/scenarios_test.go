@@ -236,6 +236,8 @@ func TestKajiSidebarStatus(t *testing.T)        { navigation.SidebarStatus(t) }
 func TestKajiSidebarFooterNarrow(t *testing.T)  { navigation.SidebarFooterNarrow(t) }
 func TestKajiWaitingAgents(t *testing.T)        { navigation.WaitingAgents(t) }
 func TestKajiMobileWaitingAgents(t *testing.T)  { mobile.MobileWaitingAgents(t) }
+func TestKajiMobileAgentActivity(t *testing.T)  { mobile.MobileAgentActivity(t) }
+func TestKajiAgentActivity(t *testing.T)        { mobile.DesktopAgentActivity(t) }
 func TestKajiSidebarModeMigration(t *testing.T) { navigation.SidebarModeMigration(t) }
 func TestKajiWorkspaceMuteLabels(t *testing.T)  { navigation.WorkspaceMuteLabels(t) }
 

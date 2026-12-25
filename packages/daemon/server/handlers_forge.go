@@ -43,6 +43,11 @@ func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm
 			d.sendSessionReply(client, protocol.MsgForgeItemResp, sm.RequestID, nil, err)
 			return true
 		}
+		// git would only say that it finds no forge.
+		if err := requireDirectory(req.Cwd); err != nil {
+			d.sendSessionReply(client, protocol.MsgForgeItemResp, sm.RequestID, nil, err)
+			return true
+		}
 		item, err := d.git.GetForgeItem(ctx, req)
 		d.sendSessionReply(client, protocol.MsgForgeItemResp, sm.RequestID, item, err)
 		return true

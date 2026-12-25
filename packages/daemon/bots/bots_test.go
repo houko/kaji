@@ -435,6 +435,30 @@ func TestBotDecisionAndFollowThrough(t *testing.T) {
 	}
 }
 
+// Models belong to a provider, so another provider starts on its default one unless the change names a model too.
+func TestUpdateBotClearsTheModelOfTheOldProvider(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	b, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout", Provider: "claude", Model: "opus"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claude, codex, luna := "claude", "codex", "gpt-6-luna"
+	for _, step := range []struct {
+		provider, model *string
+		want            string
+	}{
+		{&claude, nil, "claude/opus"},
+		{&codex, nil, "codex/"},
+		{nil, &luna, "codex/gpt-6-luna"},
+		{&claude, nil, "claude/"},
+		{&codex, &luna, "codex/gpt-6-luna"},
+	} {
+		if b, err = svc.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Provider: step.provider, Model: step.model}); err != nil || b.Provider+"/"+b.Model != step.want {
+			t.Fatalf("the bot runs %s/%s, want %s: %v", b.Provider, b.Model, step.want, err)
+		}
+	}
+}
+
 // A Look Around takes as long as its agent does, and the owner keeps using the bot meanwhile.
 func TestLookAroundKeepsChangesMadeWhileItRuns(t *testing.T) {
 	svc, _ := newTestBotsService(t)

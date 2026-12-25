@@ -1,9 +1,12 @@
 package protocol
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // AgentStatus represents the lifecycle state machine of a managed agent.
@@ -96,6 +99,12 @@ type ProviderSnapshotEntry struct {
 	Extends         string                 `json:"extends,omitempty"`
 	Controls        []AgentOptionControl   `json:"controls,omitempty"`
 	CatalogError    string                 `json:"catalogError,omitempty"`
+	// ModelsComplete says that a session runs none but the listed models. Without it, as from an older daemon, a model that is not listed may still run.
+	ModelsComplete bool `json:"modelsComplete,omitempty"`
+	// CatalogPending says that the provider has not reported its own models and modes yet, so the listed ones only stand in for them.
+	CatalogPending bool `json:"catalogPending,omitempty"`
+	// ProjectCatalog says that the listed models and modes are those of a session outside any project, and that the configuration of a project can add its own (see ProviderTargetRequest.Cwd).
+	ProjectCatalog bool `json:"projectCatalog,omitempty"`
 }
 
 // AgentCapabilityFlags advertises what a provider supports.
@@ -243,9 +252,29 @@ type QuestionAnswerRequest struct {
 // MaxQuestionAttachments bounds the files attached to one question answer.
 const MaxQuestionAttachments = 100
 
-// AttachmentUploadPath is where an attachment named name is uploaded, relative to the agent's working directory.
+// AttachmentUploadDir is the workspace-relative directory that attachments are uploaded into. The daemon keeps it out of git.
+const AttachmentUploadDir = ".kaji/uploads"
+
+// maxUploadName bounds the bytes of an uploaded file's name. Most file systems take 255, but one that encrypts names may take no more than 143.
+const maxUploadName = 140
+
+// AttachmentUploadPath is where an attachment named name is uploaded, relative to the agent's working directory. A name too long for a file keeps its start and its extension, with a digest between them that tells it from others that start alike.
 func AttachmentUploadPath(name string) string {
-	return path.Join(".kaji", "uploads", path.Base(strings.ReplaceAll(name, "\\", "/")))
+	name = path.Base(strings.ReplaceAll(name, "\\", "/"))
+	if len(name) > maxUploadName {
+		ext := path.Ext(name)
+		if len(ext) > 20 {
+			ext = ""
+		}
+		sum := sha256.Sum256([]byte(name))
+		end := fmt.Sprintf("-%x%s", sum[:4], ext)
+		cut := maxUploadName - len(end)
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = name[:cut] + end
+	}
+	return path.Join(AttachmentUploadDir, name)
 }
 
 // QueuedMessage is a follow-up prompt waiting for the current turn to complete.
@@ -298,6 +327,8 @@ type AgentSnapshot struct {
 	UpdatedAt          time.Time                `json:"updatedAt"`
 	// TurnStartedAt is when the active turn started, on the clock of the agent's host; nil between turns and from daemons that do not say.
 	TurnStartedAt *time.Time `json:"turnStartedAt,omitempty"`
+	// Activity is what the running turn does at the moment; empty between turns, while it does nothing more specific than ActivityWorking, and from daemons that do not say. AgentActivity reads it together with the rest of the snapshot.
+	Activity ActivityKind `json:"activity,omitempty"`
 	// BackgroundWork is the live inventory of work the agent keeps running outside its foreground turn; it is never restored across daemon restarts.
 	BackgroundWork []BackgroundWorkItem `json:"backgroundWork,omitempty"`
 	// ProviderSubagents are subagents spawned inside the provider harness, oldest first.
