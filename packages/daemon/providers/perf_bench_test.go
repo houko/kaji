@@ -413,3 +413,188 @@ func TestRegistrySnapshotsCacheInvalidatesOnBinaryChange(t *testing.T) {
 		t.Fatalf("expected claude ready immediately after install, got %+v", s)
 	}
 }
+
+func BenchmarkClaudeStreamEventRawLine(b *testing.B) {
+	startLine := []byte(`{"type":"stream_event","session_id":"sess-1","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"msg-1","role":"assistant","model":"claude-opus-4-6"}}}`)
+	blockStartLine := []byte(`{"type":"stream_event","session_id":"sess-1","parent_tool_use_id":null,"event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`)
+	deltaLine := []byte(`{"type":"stream_event","session_id":"sess-1","parent_tool_use_id":null,"uuid":"u-1","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"streaming token chunk from claude model output "}}}`)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		s := &claudeSession{}
+		s.setTurnLocked(&claudeTurn{sink: benchSink{}})
+		s.handleRawLine(startLine)
+		s.handleRawLine(blockStartLine)
+		for i := 0; i < 2000; i++ {
+			s.handleRawLine(deltaLine)
+		}
+	}
+}
+
+func BenchmarkCodexDeltaNotification(b *testing.B) {
+	payload := json.RawMessage(`{"threadId":"th-1","turnId":"turn-1","itemId":"item-1","delta":"Here is a streaming token chunk from Codex app-server output. "}`)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		var total int
+		for i := 0; i < 2000; i++ {
+			d, ok := fastExtractCodexDelta(payload)
+			if !ok {
+				b.Fatal("expected fast extract")
+			}
+			total += len(d)
+		}
+		if total == 0 {
+			b.Fatal("empty")
+		}
+	}
+}
+
+func BenchmarkPiRPCMessageUpdate(b *testing.B) {
+	frame := []byte(`{"type":"message_update","message":{"role":"assistant","content":[{"type":"text","text":"accumulated message text so far across many tokens"}]},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"streaming token chunk from pi rpc ","partial":{"role":"assistant","content":[{"type":"text","text":"accumulated"}]}}}`)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		var total int
+		for i := 0; i < 2000; i++ {
+			kind, delta, ok := fastParsePiRPCFrame(frame)
+			if !ok || kind != piFrameTextDelta {
+				b.Fatalf("kind=%d ok=%v", kind, ok)
+			}
+			total += len(delta)
+		}
+		if total == 0 {
+			b.Fatal("empty")
+		}
+	}
+}
+
+func BenchmarkACPHistoryReplay(b *testing.B) {
+	chunks := make([]json.RawMessage, 2000)
+	for i := range chunks {
+		chunks[i] = json.RawMessage(`{"update":{"sessionUpdate":"agent_message_chunk","messageId":"m-1","content":{"type":"text","text":"Replayed assistant token chunk from OpenCode history. "}}}`)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		h := acpHistory{tools: make(map[string]int)}
+		for _, c := range chunks {
+			h.add(c)
+		}
+		items := h.finish()
+		if len(items) != 1 || len(items[0].Text) == 0 {
+			b.Fatalf("items=%d", len(items))
+		}
+	}
+}
+
+type recordSink struct {
+	text      strings.Builder
+	reasoning strings.Builder
+}
+
+func (r *recordSink) OnReasoningDelta(s string)                                                  { r.reasoning.WriteString(s) }
+func (r *recordSink) OnAssistantDelta(s string)                                                  { r.text.WriteString(s) }
+func (r *recordSink) OnToolCallStart(string, string, *protocol.ToolCallDetail)                   {}
+func (r *recordSink) OnToolCallUpdate(string, protocol.ToolCallStatus, *protocol.ToolCallDetail) {}
+func (r *recordSink) OnTodos([]protocol.TodoItem)                                                {}
+func (r *recordSink) OnNotice(string, string)                                                    {}
+func (r *recordSink) OnUsage(protocol.SessionUsage)                                              {}
+
+func TestClaudeFastStreamEventParity(t *testing.T) {
+	lines := [][]byte{
+		[]byte(`{"type":"stream_event","session_id":"sess-42","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"m1","usage":{"input_tokens":10}}}}`),
+		[]byte(`{"type":"stream_event","session_id":"sess-42","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}`),
+		[]byte(`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"step 1\n\"quoted\""}}}`),
+		[]byte(`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}`),
+		[]byte(`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hello "}}}`),
+		[]byte(`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"unicode \u0041"}}}`),
+		[]byte(`{"type":"stream_event","parent_tool_use_id":"tool-9","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"sidechain ignored"}}}`),
+	}
+
+	var fastSink, slowSink recordSink
+	sFast := &claudeSession{}
+	sFast.setTurnLocked(&claudeTurn{sink: &fastSink})
+	sSlow := &claudeSession{}
+	sSlow.setTurnLocked(&claudeTurn{sink: &slowSink})
+
+	for _, line := range lines {
+		sFast.handleRawLine(line)
+		var ev map[string]any
+		if err := json.Unmarshal(line, &ev); err != nil {
+			t.Fatal(err)
+		}
+		sSlow.handle(ev)
+	}
+	if fastSink.text.String() != slowSink.text.String() {
+		t.Fatalf("text mismatch: fast=%q slow=%q", fastSink.text.String(), slowSink.text.String())
+	}
+	if fastSink.reasoning.String() != slowSink.reasoning.String() {
+		t.Fatalf("reasoning mismatch: fast=%q slow=%q", fastSink.reasoning.String(), slowSink.reasoning.String())
+	}
+	if sFast.providerSessionID != sSlow.providerSessionID {
+		t.Fatalf("sessionID mismatch: fast=%q slow=%q", sFast.providerSessionID, sSlow.providerSessionID)
+	}
+}
+
+func TestFastExtractCodexDeltaParity(t *testing.T) {
+	cases := []struct {
+		raw    string
+		want   string
+		wantOK bool
+	}{
+		{raw: `{"threadId":"t1","delta":"hello\nworld"}`, want: "hello\nworld", wantOK: true},
+		{raw: `{"text":"fallback text","turnId":"t2"}`, want: "fallback text", wantOK: true},
+		{raw: `{"delta":"preferred","text":"ignored"}`, want: "preferred", wantOK: true},
+		{raw: `{"delta":"","text":"non-empty text"}`, want: "non-empty text", wantOK: true},
+		{raw: `{"nested":{"a":[1,true,null]},"delta":"ok"}`, want: "ok", wantOK: true},
+		{raw: `{"delta":"unicode \u0041"}`, wantOK: false},
+	}
+	for _, tc := range cases {
+		got, ok := fastExtractCodexDelta([]byte(tc.raw))
+		if ok != tc.wantOK || (ok && got != tc.want) {
+			t.Fatalf("raw=%s got (%q,%v) want (%q,%v)", tc.raw, got, ok, tc.want, tc.wantOK)
+		}
+	}
+}
+
+func TestFastParsePiRPCFrameParity(t *testing.T) {
+	cases := []struct {
+		raw       string
+		wantKind  uint8
+		wantDelta string
+		wantOK    bool
+	}{
+		{raw: `{"type":"message_update","message":{"a":[1,2]},"assistantMessageEvent":{"type":"text_delta","delta":"hi\nthere"}}`, wantKind: piFrameTextDelta, wantDelta: "hi\nthere", wantOK: true},
+		{raw: `{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"hmm"}}`, wantKind: piFrameThinkingDelta, wantDelta: "hmm", wantOK: true},
+		{raw: `{"type":"message_update","assistantMessageEvent":{"type":"text_start"}}`, wantKind: piFrameOtherMessageUpdate, wantOK: true},
+		{raw: `{"type":"response","id":"kaji-1","success":true}`, wantKind: piFrameResponse, wantOK: true},
+		{raw: `{"type":"tool_execution_start","toolCallId":"c1"}`, wantKind: piFrameUnknown, wantOK: false},
+	}
+	for _, tc := range cases {
+		kind, delta, ok := fastParsePiRPCFrame([]byte(tc.raw))
+		if ok != tc.wantOK || kind != tc.wantKind || delta != tc.wantDelta {
+			t.Fatalf("raw=%s got (%d,%q,%v) want (%d,%q,%v)", tc.raw, kind, delta, ok, tc.wantKind, tc.wantDelta, tc.wantOK)
+		}
+	}
+}
+
+func TestACPHistoryReplayParity(t *testing.T) {
+	h := acpHistory{tools: make(map[string]int)}
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"user_message_chunk","messageId":"u0","content":{"type":"text","text":"<system-instructions>hidden"}}}`))
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"user_message_chunk","messageId":"u1","content":{"type":"text","text":"hel"}}}`))
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"user_message_chunk","messageId":"u1","content":{"type":"text","text":"lo"}}}`))
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"agent_thought_chunk","messageId":"t1","content":{"type":"text","text":"think "}}}`))
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"agent_thought_chunk","messageId":"t1","content":{"type":"text","text":"more"}}}`))
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"tool_call","toolCallId":"c1","title":"read","rawInput":{"path":"a.go"}}}`))
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","rawOutput":"ok"}}`))
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"agent_message_chunk","messageId":"a1","content":{"type":"text","text":"done"}}}`))
+	items := h.finish()
+	if len(items) != 4 {
+		t.Fatalf("got %d items: %+v", len(items), items)
+	}
+	if items[0].Text != "hello" || items[1].Text != "think more" || items[2].Detail.Output != "ok" || items[3].Text != "done" {
+		t.Fatalf("unexpected items: %+v", items)
+	}
+}

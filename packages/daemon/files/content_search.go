@@ -399,7 +399,7 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 		return out, nil
 	}
 
-	workers := min(max(runtime.GOMAXPROCS(0), 2), 8)
+	workers := min(max(runtime.GOMAXPROCS(0), 2), 12)
 
 	// Process files in ordered batches so workers scan in parallel while results merge in exact
 	// path order and stop immediately once limit is reached.
@@ -480,15 +480,20 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 		}()
 	}
 
-	resultsBuf := make([]fileResult, min(contentSearchBatchSize, len(files)))
+	batchSize := contentSearchBatchSize
+	if limit >= 100 {
+		batchSize = max(batchSize, numWorkers*32)
+	}
+	batchSize = min(batchSize, len(files))
+	resultsBuf := make([]fileResult, batchSize)
 	var task batchTask
-	for start := 0; start < len(files); start += contentSearchBatchSize {
+	for start := 0; start < len(files); start += batchSize {
 		if err := ctx.Err(); err != nil {
 			close(taskCh)
 			poolWg.Wait()
 			return out, err
 		}
-		end := min(start+contentSearchBatchSize, len(files))
+		end := min(start+batchSize, len(files))
 		batch := files[start:end]
 		results := resultsBuf[:len(batch)]
 		clear(results)

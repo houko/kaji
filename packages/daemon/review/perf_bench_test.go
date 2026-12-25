@@ -116,6 +116,28 @@ func TestLoadChecksCacheInvalidatesOnEdit(t *testing.T) {
 	if !ok || c.Body != "Version two updated." || c.Severity != protocol.ReviewSeverityError {
 		t.Fatalf("after update got %+v", c)
 	}
+	// Adding and deleting a check file must also invalidate the directory scan cache immediately.
+	addedPath := filepath.Join(dir, ".kaji", "checks", "added.md")
+	if err := os.WriteFile(addedPath, []byte("Added check.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	checks, err = LoadChecks(dir, RepoConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := checkByName(checks, "added"); !ok {
+		t.Fatalf("added check missing from cached dir scan: %+v", checks)
+	}
+	if err := os.Remove(addedPath); err != nil {
+		t.Fatal(err)
+	}
+	checks, err = LoadChecks(dir, RepoConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := checkByName(checks, "added"); ok {
+		t.Fatalf("removed check still returned from cached dir scan: %+v", checks)
+	}
 }
 
 func TestSelectIndexParity(t *testing.T) {
@@ -126,6 +148,8 @@ func TestSelectIndexParity(t *testing.T) {
 		{Name: "double-ext", Globs: []string{"*.tar.gz"}, Body: "b"},
 		{Name: "prefix-docker", Globs: []string{"Dockerfile*"}, Body: "b"},
 		{Name: "dir-prefix", Globs: []string{"api/**"}, Body: "b"},
+		{Name: "deep-dir-prefix", Globs: []string{"packages/daemon/server/**"}, Body: "b"},
+		{Name: "deep-dir-suffix", Globs: []string{"packages/web/src/components/**/*.tsx"}, Body: "b"},
 		{Name: "dir-exact-file", Globs: []string{"README.md"}, Body: "b"},
 		{Name: "path-exact", Globs: []string{"pkg/sub/file.go"}, Body: "b"},
 		{Name: "dir-suffix", Globs: []string{"pkg/**/*.tsx"}, Body: "b"},
@@ -138,6 +162,9 @@ func TestSelectIndexParity(t *testing.T) {
 		{"pkg/sub/file.go", "README.md", "Dockerfile.prod", "archive.tar.gz"},
 		{"api", "a1.go", "日本語file.txt"},
 		{"pkg/web/Button.tsx", "pkg/web/foo_test.go"},
+		{"packages/daemon/server"},
+		{"packages/daemon/server/http.go", "packages/web/src/pages/Home.tsx"},
+		{"packages/web/src/components/ui/Modal.tsx"},
 		{"unrelated/data.bin"},
 	}
 	for _, files := range fileSets {

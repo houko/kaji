@@ -4,6 +4,7 @@ package worktree
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -154,17 +156,20 @@ type eventWriter struct {
 }
 
 func (w *eventWriter) Write(p []byte) (int, error) {
+	chunk := string(p)
 	w.mu.Lock()
-	w.acc.Append(string(p))
+	w.acc.Append(chunk)
 	w.mu.Unlock()
-	w.emit(Event{Type: EventOutput, Chunk: string(p)})
+	w.emit(Event{Type: EventOutput, Chunk: chunk})
 	return len(p), nil
 }
 
 // Accumulator keeps the first and last bytes of a stream within MaxCommandOutputBytes, Paseo's middle-truncation accumulator.
 type Accumulator struct {
 	head      []byte
-	tail      []byte
+	tail      []byte // circular buffer of size tailBudget once truncated
+	tailHead  int
+	tailLen   int
 	truncated bool
 }
 
@@ -177,32 +182,53 @@ func headTailBudgets(max int) (int, int) {
 	return head, avail - head
 }
 
-// Append adds a chunk of output in amortized O(len(chunk)) time.
+// Append adds a chunk of output in O(len(chunk)) time without periodic tail compactions.
 func (a *Accumulator) Append(chunk string) {
 	if chunk == "" {
 		return
 	}
 	headBudget, tailBudget := headTailBudgets(MaxCommandOutputBytes)
 	if !a.truncated {
-		if len(a.head)+len(chunk) <= MaxCommandOutputBytes {
+		need := len(a.head) + len(chunk)
+		if need <= MaxCommandOutputBytes {
+			if cap(a.head) < need && need > MaxCommandOutputBytes/2 {
+				buf := make([]byte, len(a.head), MaxCommandOutputBytes)
+				copy(buf, a.head)
+				a.head = buf
+			}
 			a.head = append(a.head, chunk...)
 			return
 		}
-		// Transition once from un-truncated to head + tail.
-		oldHeadLen := len(a.head)
-		a.head = append(a.head, chunk...)
-		full := a.head
-		headEnd := headBytesLen(full, headBudget)
-		tailStart := tailBytesOffset(full, tailBudget)
-		a.tail = make([]byte, len(full)-tailStart, max(tailBudget*2, len(full)-tailStart))
-		copy(a.tail, full[tailStart:])
-		if headEnd < oldHeadLen || cap(full) > MaxCommandOutputBytes {
-			h := make([]byte, headEnd)
-			copy(h, full[:headEnd])
-			a.head = h
+		// Transition once from un-truncated to head + fixed-size circular tail without doubling a.head.
+		oldHead := a.head
+		var head []byte
+		if len(oldHead) >= headBudget {
+			headEnd := headBytesLen(oldHead, headBudget)
+			if cap(oldHead) <= MaxCommandOutputBytes {
+				head = oldHead[:headEnd]
+			} else {
+				head = make([]byte, headEnd)
+				copy(head, oldHead[:headEnd])
+			}
 		} else {
-			a.head = full[:headEnd]
+			head = make([]byte, headBudget)
+			n := copy(head, oldHead)
+			copy(head[n:], chunk[:headBudget-n])
+			head = head[:headBytesLen(head, headBudget)]
 		}
+		if tailBudget > 0 {
+			a.tail = make([]byte, tailBudget)
+			if len(chunk) >= tailBudget {
+				copy(a.tail, chunk[len(chunk)-tailBudget:])
+			} else {
+				fromHead := tailBudget - len(chunk)
+				copy(a.tail, oldHead[len(oldHead)-fromHead:])
+				copy(a.tail[fromHead:], chunk)
+			}
+			a.tailHead = 0
+			a.tailLen = tailBudget
+		}
+		a.head = head
 		a.truncated = true
 		return
 	}
@@ -210,25 +236,19 @@ func (a *Accumulator) Append(chunk string) {
 		return
 	}
 	if len(chunk) >= tailBudget {
-		start := len(chunk) - tailBudget
-		for start < len(chunk) && !utf8.RuneStart(chunk[start]) {
-			start++
-		}
-		keep := len(chunk) - start
-		if cap(a.tail) < tailBudget*2 {
-			a.tail = make([]byte, keep, tailBudget*2)
-		} else {
-			a.tail = a.tail[:keep]
-		}
-		copy(a.tail, chunk[start:])
+		copy(a.tail, chunk[len(chunk)-tailBudget:])
+		a.tailHead = 0
+		a.tailLen = tailBudget
 		return
 	}
-	a.tail = append(a.tail, chunk...)
-	if len(a.tail) > tailBudget*2 {
-		start := tailBytesOffset(a.tail, tailBudget)
-		keep := len(a.tail) - start
-		copy(a.tail[:keep], a.tail[start:])
-		a.tail = a.tail[:keep]
+	first := min(len(chunk), tailBudget-a.tailHead)
+	copy(a.tail[a.tailHead:], chunk[:first])
+	if rem := len(chunk) - first; rem > 0 {
+		copy(a.tail, chunk[first:])
+	}
+	a.tailHead += len(chunk)
+	if a.tailHead >= tailBudget {
+		a.tailHead -= tailBudget
 	}
 }
 
@@ -240,14 +260,33 @@ func (a *Accumulator) String() string {
 	if !a.truncated {
 		return string(a.head)
 	}
-	_, tailBudget := headTailBudgets(MaxCommandOutputBytes)
-	tailStart := tailBytesOffset(a.tail, tailBudget)
-	tail := a.tail[tailStart:]
+	p1 := a.tail[a.tailHead:]
+	p2 := a.tail[:a.tailHead]
+	skip := 0
+	for skip < a.tailLen {
+		var c byte
+		if skip < len(p1) {
+			c = p1[skip]
+		} else {
+			c = p2[skip-len(p1)]
+		}
+		if utf8.RuneStart(c) {
+			break
+		}
+		skip++
+	}
+	if skip >= len(p1) {
+		p2 = p2[skip-len(p1):]
+		p1 = nil
+	} else {
+		p1 = p1[skip:]
+	}
 	var b strings.Builder
-	b.Grow(len(a.head) + len(truncationMarker) + len(tail))
+	b.Grow(len(a.head) + len(truncationMarker) + len(p1) + len(p2))
 	b.Write(a.head)
 	b.WriteString(truncationMarker)
-	b.Write(tail)
+	b.Write(p1)
+	b.Write(p2)
 	return b.String()
 }
 
@@ -262,18 +301,6 @@ func headBytesLen(b []byte, n int) int {
 	return n
 }
 
-// tailBytesOffset returns the starting index in b that keeps at most n bytes without splitting a UTF-8 sequence.
-func tailBytesOffset(b []byte, n int) int {
-	if len(b) <= n {
-		return 0
-	}
-	i := len(b) - n
-	for i < len(b) && !utf8.RuneStart(b[i]) {
-		i++
-	}
-	return i
-}
-
 // tailBytes keeps at most the last n bytes of s without splitting a UTF-8 sequence.
 func tailBytes(s string, n int) string {
 	if len(s) <= n {
@@ -286,14 +313,35 @@ func tailBytes(s string, n int) string {
 	return s[i:]
 }
 
+const crScratchMaxPoolCap = 256 * 1024
+
+var crScratchPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 8*1024)
+		return &b
+	},
+}
+
 // ProcessCarriageReturns renders progress bars that redraw a line with \r as their final state, like Paseo's processCarriageReturns.
 func ProcessCarriageReturns(text string) string {
 	if strings.IndexByte(text, '\r') < 0 {
 		return text
 	}
-	var out strings.Builder
-	out.Grow(len(text))
-	var asciiBuf []byte
+	bp := crScratchPool.Get().(*[]byte)
+	out := (*bp)[:0]
+	defer func() {
+		if cap(out) <= crScratchMaxPoolCap {
+			*bp = out[:0]
+			crScratchPool.Put(bp)
+		} else if cap(*bp) <= crScratchMaxPoolCap {
+			*bp = (*bp)[:0]
+			crScratchPool.Put(bp)
+		}
+	}()
+
+	allASCII := isASCIIString(text)
+	var asciiStack [256]byte
+	asciiBuf := asciiStack[:0]
 	var runeBuf []rune
 	for len(text) > 0 {
 		var line string
@@ -309,25 +357,42 @@ func ProcessCarriageReturns(text string) string {
 		if len(line) > 0 && line[len(line)-1] == '\r' && hasNL {
 			line = line[:len(line)-1]
 		}
-		if strings.IndexByte(line, '\r') < 0 {
-			out.WriteString(line)
-		} else if isASCIIString(line) {
-			asciiBuf = asciiBuf[:0]
-			cursor := 0
-			for i := 0; i < len(line); i++ {
-				c := line[i]
-				if c == '\r' {
-					cursor = 0
-					continue
-				}
-				if cursor < len(asciiBuf) {
-					asciiBuf[cursor] = c
-				} else {
-					asciiBuf = append(asciiBuf, c)
-				}
-				cursor++
+		lastCR := strings.LastIndexByte(line, '\r')
+		if lastCR < 0 {
+			out = append(out, line...)
+		} else if allASCII || isASCIIString(line) {
+			// Scan \r-delimited segments right-to-left: each output column is written at most once,
+			// skipping earlier progress frames completely when covered by a later frame.
+			seg := line[lastCR+1:]
+			written := len(seg)
+			if cap(asciiBuf) < written {
+				asciiBuf = make([]byte, written)
+			} else {
+				asciiBuf = asciiBuf[:written]
 			}
-			out.Write(asciiBuf)
+			copy(asciiBuf, seg)
+			end := lastCR
+			for end > 0 {
+				prevCR := strings.LastIndexByte(line[:end], '\r')
+				segStart := prevCR + 1
+				segLen := end - segStart
+				if segLen > written {
+					if cap(asciiBuf) < segLen {
+						nb := make([]byte, segLen)
+						copy(nb, asciiBuf[:written])
+						asciiBuf = nb
+					} else {
+						asciiBuf = asciiBuf[:segLen]
+					}
+					copy(asciiBuf[written:segLen], line[segStart+written:end])
+					written = segLen
+				}
+				if prevCR < 0 {
+					break
+				}
+				end = prevCR
+			}
+			out = append(out, asciiBuf...)
 		} else {
 			runeBuf = runeBuf[:0]
 			cursor := 0
@@ -344,19 +409,27 @@ func ProcessCarriageReturns(text string) string {
 				cursor++
 			}
 			for _, r := range runeBuf {
-				out.WriteRune(r)
+				out = utf8.AppendRune(out, r)
 			}
 		}
 		if hasNL {
-			out.WriteByte('\n')
+			out = append(out, '\n')
 		}
 	}
-	return out.String()
+	return string(out)
 }
 
 func isASCIIString(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
+	b := unsafe.Slice(unsafe.StringData(s), len(s))
+	i := 0
+	for i+8 <= len(b) {
+		if binary.LittleEndian.Uint64(b[i:i+8])&0x8080808080808080 != 0 {
+			return false
+		}
+		i += 8
+	}
+	for ; i < len(b); i++ {
+		if b[i] >= 0x80 {
 			return false
 		}
 	}

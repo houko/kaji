@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,11 +33,30 @@ func RuntimeEnv(sourceCheckout, worktreePath, branch string, port int) map[strin
 	return env
 }
 
-var nonEnvNameRe = regexp.MustCompile(`[^A-Z0-9]+`)
-
 // NormalizeServiceEnvName maps a script name to the <NAME> part of PASEO_SERVICE_<NAME>_PORT.
 func NormalizeServiceEnvName(scriptName string) string {
-	return strings.Trim(nonEnvNameRe.ReplaceAllString(strings.ToUpper(scriptName), "_"), "_")
+	var stackBuf [64]byte
+	out := stackBuf[:0]
+	if len(scriptName) > len(stackBuf) {
+		out = make([]byte, 0, len(scriptName))
+	}
+	pendingSep := false
+	for i := 0; i < len(scriptName); i++ {
+		c := scriptName[i]
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		if (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			if pendingSep && len(out) > 0 {
+				out = append(out, '_')
+			}
+			pendingSep = false
+			out = append(out, c)
+		} else {
+			pendingSep = true
+		}
+	}
+	return string(out)
 }
 
 // CheckServiceEnvCollisions fails when two service names map to the same env var name.
