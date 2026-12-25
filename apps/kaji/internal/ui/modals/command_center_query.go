@@ -98,9 +98,17 @@ func matchesAll(values, names []string) bool {
 	return true
 }
 
-// isASCII reports whether s contains only 7-bit ASCII bytes.
+// isASCII reports whether s contains only 7-bit ASCII bytes, scanning 8 bytes at a time.
 func isASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
+	i := 0
+	for ; i+8 <= len(s); i += 8 {
+		w := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
+			uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
+		if w&0x8080808080808080 != 0 {
+			return false
+		}
+	}
+	for ; i < len(s); i++ {
 		if s[i] >= utf8.RuneSelf {
 			return false
 		}
@@ -108,35 +116,91 @@ func isASCII(s string) bool {
 	return true
 }
 
-// containsFoldLower reports whether strings.Contains(strings.ToLower(s), lowerNeedle), avoiding allocations for ASCII inputs.
-func containsFoldLower(s, lowerNeedle string) bool {
+// toLowerFast lowercases s without allocating when s is already lowercase ASCII.
+func toLowerFast(s string) string {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' || c >= utf8.RuneSelf {
+			return strings.ToLower(s)
+		}
+	}
+	return s
+}
+
+// findFoldAnchor picks the best non-letter byte index in a pre-lowercased ASCII needle for SIMD IndexByte anchoring, preferring non-space punctuation/digits over space. Returns -1 if all bytes are ASCII letters.
+func findFoldAnchor(lowerNeedle string) int {
+	spaceIdx := -1
+	for i := 0; i < len(lowerNeedle); i++ {
+		b := lowerNeedle[i]
+		if b < 'a' || b > 'z' {
+			if b != ' ' {
+				return i
+			}
+			if spaceIdx < 0 {
+				spaceIdx = i
+			}
+		}
+	}
+	return spaceIdx
+}
+
+// containsFoldASCIIAnchored reports whether strings.Contains(strings.ToLower(s), lowerNeedle) for a pre-verified ASCII lowerNeedle with precomputed anchorIdx from findFoldAnchor.
+func containsFoldASCIIAnchored(s, lowerNeedle string, anchorIdx int) bool {
 	n := len(lowerNeedle)
 	if n == 0 {
 		return true
 	}
-	if !isASCII(lowerNeedle) || !isASCII(s) {
+	if !isASCII(s) {
 		return strings.Contains(strings.ToLower(s), lowerNeedle)
 	}
 	if len(s) < n {
 		return false
 	}
+	if anchorIdx >= 0 {
+		anchor := lowerNeedle[anchorIdx]
+		tail := n - anchorIdx - 1
+		searchStart := anchorIdx
+		searchEnd := len(s) - tail
+		for searchStart < searchEnd {
+			off := strings.IndexByte(s[searchStart:searchEnd], anchor)
+			if off < 0 {
+				return false
+			}
+			start := searchStart + off - anchorIdx
+			matched := true
+			for j := 0; j < n; j++ {
+				if j == anchorIdx {
+					continue
+				}
+				b := s[start+j]
+				nb := lowerNeedle[j]
+				if nb >= 'a' && nb <= 'z' {
+					if (b | 0x20) != nb {
+						matched = false
+						break
+					}
+				} else if b != nb {
+					matched = false
+					break
+				}
+			}
+			if matched {
+				return true
+			}
+			searchStart += off + 1
+		}
+		return false
+	}
+	// All needle bytes are ASCII letters 'a'..'z'; for 7-bit ASCII s, (b|0x20) == nb iff b is nb or its uppercase.
 	first := lowerNeedle[0]
 	limit := len(s) - n
 	for i := 0; i <= limit; i++ {
-		c := s[i]
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		if c != first {
+		if (s[i] | 0x20) != first {
 			continue
 		}
 		matched := true
 		for j := 1; j < n; j++ {
-			b := s[i+j]
-			if b >= 'A' && b <= 'Z' {
-				b += 'a' - 'A'
-			}
-			if b != lowerNeedle[j] {
+			if (s[i+j] | 0x20) != lowerNeedle[j] {
 				matched = false
 				break
 			}
@@ -146,6 +210,17 @@ func containsFoldLower(s, lowerNeedle string) bool {
 		}
 	}
 	return false
+}
+
+// containsFoldLower reports whether strings.Contains(strings.ToLower(s), lowerNeedle), avoiding allocations for ASCII inputs.
+func containsFoldLower(s, lowerNeedle string) bool {
+	if len(lowerNeedle) == 0 {
+		return true
+	}
+	if !isASCII(lowerNeedle) {
+		return strings.Contains(strings.ToLower(s), lowerNeedle)
+	}
+	return containsFoldASCIIAnchored(s, lowerNeedle, findFoldAnchor(lowerNeedle))
 }
 
 // hasPrefixFoldLower reports whether strings.HasPrefix(strings.ToLower(s), lowerPrefix), avoiding allocations for ASCII inputs.
@@ -192,73 +267,188 @@ func equalFoldLower(s, lowerTarget string) bool {
 	return true
 }
 
+type paletteItemSpan struct {
+	labelStart uint32
+	labelEnd   uint32
+	kwEnd      uint32
+}
+
+// writeLowerString writes strings.ToLower(s) into b without intermediate allocations for ASCII inputs.
+func writeLowerString(b *strings.Builder, s string) {
+	hasUpper := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			b.WriteString(strings.ToLower(s))
+			return
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
+		}
+	}
+	if !hasUpper {
+		b.WriteString(s)
+		return
+	}
+	var buf [128]byte
+	for off := 0; off < len(s); off += len(buf) {
+		end := min(off+len(buf), len(s))
+		chunk := buf[:end-off]
+		for i := range chunk {
+			c := s[off+i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			chunk[i] = c
+		}
+		b.Write(chunk)
+	}
+}
+
+// splitQueryTerms splits a lowercased query into whitespace-separated terms using dst for ASCII inputs without heap allocation.
+func splitQueryTerms(s string, dst []string) []string {
+	if !isASCII(s) {
+		return strings.Fields(s)
+	}
+	terms := dst[:0]
+	i := 0
+	n := len(s)
+	for i < n {
+		for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\v' || s[i] == '\f') {
+			i++
+		}
+		if i >= n {
+			break
+		}
+		start := i
+		for i < n && !(s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\v' || s[i] == '\f') {
+			i++
+		}
+		terms = append(terms, s[start:i])
+	}
+	return terms
+}
+
 // paletteFilter caches pre-folded lowercase text for a command item slice and narrows matches incrementally across keystrokes, matching base.FilterCommands semantics identically.
+// Returned slices may alias an internal reusable buffer and are valid until the next Filter call on the same paletteFilter.
 type paletteFilter struct {
 	// items pins the backing array so (&items[0], len(items)) uniquely identifies the slice.
-	items       []base.CommandItem
-	folded      []string
-	labelLens   []int
-	lastQuery   string
-	lastMatched []int
-	scratchIdx  []int
-	scratchSc   []int
+	items            []base.CommandItem
+	blob             string
+	spans            []paletteItemSpan
+	lastTerms        []string
+	lastMatched      []int
+	lastScores       []int
+	lastPrefixLen    int
+	lastPrefixScores []int
+	scratchIdx       []int
+	scratchSc        []int
+	scratchPrefixSc  []int
+	outBuf           []base.CommandItem
+	lastOut          []base.CommandItem
 }
 
 func (f *paletteFilter) rebuild(items []base.CommandItem) {
 	f.items = items
-	f.lastQuery = ""
-	f.lastMatched = nil
+	f.lastTerms = f.lastTerms[:0]
+	f.lastMatched = f.lastMatched[:0]
+	f.lastScores = f.lastScores[:0]
+	f.lastPrefixLen = 0
+	f.lastPrefixScores = f.lastPrefixScores[:0]
+	f.lastOut = nil
 	n := len(items)
-	if cap(f.folded) < n {
-		f.folded = make([]string, n)
-		f.labelLens = make([]int, n)
+	if cap(f.spans) < n {
+		f.spans = make([]paletteItemSpan, n)
 	} else {
-		f.folded = f.folded[:n]
-		f.labelLens = f.labelLens[:n]
+		f.spans = f.spans[:n]
 	}
+	total := 0
 	for i := range items {
 		it := &items[i]
-		if len(it.Keywords) == 0 {
-			low := strings.ToLower(it.Label)
-			f.folded[i] = low
-			f.labelLens[i] = len(low)
-			continue
-		}
-		total := len(it.Label)
+		total += len(it.Label)
 		for _, k := range it.Keywords {
 			total += 1 + len(k)
 		}
-		var b strings.Builder
-		b.Grow(total)
-		b.WriteString(strings.ToLower(it.Label))
-		f.labelLens[i] = b.Len()
+	}
+	var b strings.Builder
+	b.Grow(total)
+	for i := range items {
+		it := &items[i]
+		lStart := uint32(b.Len())
+		writeLowerString(&b, it.Label)
+		lEnd := uint32(b.Len())
 		for _, k := range it.Keywords {
 			b.WriteByte('\n')
-			b.WriteString(strings.ToLower(k))
+			writeLowerString(&b, k)
 		}
-		f.folded[i] = b.String()
+		f.spans[i] = paletteItemSpan{
+			labelStart: lStart,
+			labelEnd:   lEnd,
+			kwEnd:      uint32(b.Len()),
+		}
 	}
+	f.blob = b.String()
+}
+
+func (f *paletteFilter) scoreTerm(i int, term string) (int, bool) {
+	sp := f.spans[i]
+	label := f.blob[sp.labelStart:sp.labelEnd]
+	if idx := strings.Index(label, term); idx >= 0 {
+		if idx == 0 {
+			if len(label) == len(term) {
+				return 0, true
+			}
+			return 1, true
+		}
+		return 2, true
+	}
+	if sp.labelEnd < sp.kwEnd && strings.Contains(f.blob[sp.labelEnd:sp.kwEnd], term) {
+		return 3, true
+	}
+	return 0, false
 }
 
 func (f *paletteFilter) score(i int, terms []string) (int, bool) {
-	text := f.folded[i]
-	lLen := f.labelLens[i]
-	label, keywords := text[:lLen], text[lLen:]
+	sp := f.spans[i]
+	label := f.blob[sp.labelStart:sp.labelEnd]
+	keywords := f.blob[sp.labelEnd:sp.kwEnd]
 	score := 0
 	for _, term := range terms {
-		switch {
-		case label == term:
-		case strings.HasPrefix(label, term):
-			score++
-		case strings.Contains(label, term):
-			score += 2
-		case strings.Contains(keywords, term):
+		if idx := strings.Index(label, term); idx >= 0 {
+			if idx == 0 {
+				if len(label) != len(term) {
+					score++
+				}
+			} else {
+				score += 2
+			}
+		} else if len(keywords) > 0 && strings.Contains(keywords, term) {
 			score += 3
-		default:
+		} else {
 			return 0, false
 		}
 	}
 	return score, true
+}
+
+func termsRefinePrevious(terms, prev []string) bool {
+	if len(prev) == 0 {
+		return false
+	}
+	// Every previous term must be a substring of some new term for new matches to be a subset of prev matches.
+	for _, pt := range prev {
+		found := false
+		for _, nt := range terms {
+			if strings.Contains(nt, pt) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.CommandItem {
@@ -273,36 +463,85 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 	if !same {
 		f.rebuild(items)
 	}
-	lowerQ := strings.ToLower(trimmed)
-	var singleTerm [1]string
-	var terms []string
-	var normQ string
-	if !strings.ContainsAny(lowerQ, " \t\n\r\v\f") {
-		singleTerm[0] = lowerQ
-		terms = singleTerm[:]
-		normQ = lowerQ
-	} else {
-		terms = strings.Fields(lowerQ)
-		if len(terms) == 0 {
-			return items
-		}
-		normQ = strings.Join(terms, " ")
+	lowerQ := toLowerFast(trimmed)
+	var termsBuf [8]string
+	terms := splitQueryTerms(lowerQ, termsBuf[:0])
+	if len(terms) == 0 {
+		return items
 	}
 
-	useNarrow := f.lastQuery != "" && strings.Contains(normQ, f.lastQuery)
-	var matchedIdx []int
-	if useNarrow {
-		matchedIdx = f.scratchIdx[:0]
-	} else {
-		matchedIdx = f.scratchIdx[:0]
+	// Exact normalized query hit (e.g. trailing space "auth " after "auth").
+	if len(f.lastTerms) > 0 && slices.Equal(terms, f.lastTerms) {
+		return f.lastOut
 	}
+
+	matchedIdx := f.scratchIdx[:0]
 	matchedSc := f.scratchSc[:0]
+	matchedPrefixSc := f.scratchPrefixSc[:0]
+	nextPrefixLen := 0
 
 	maxScore := 3 * len(terms)
 	var counts [32]int
 	useBucket := maxScore < len(counts)
 
-	if useNarrow {
+	switch {
+	case len(terms) == 1:
+		term := terms[0]
+		if len(f.lastTerms) == 1 && strings.Contains(term, f.lastTerms[0]) {
+			for _, idx := range f.lastMatched {
+				if sc, ok := f.scoreTerm(idx, term); ok {
+					matchedIdx = append(matchedIdx, idx)
+					matchedSc = append(matchedSc, sc)
+					counts[sc]++
+				}
+			}
+		} else {
+			for idx := range items {
+				if sc, ok := f.scoreTerm(idx, term); ok {
+					matchedIdx = append(matchedIdx, idx)
+					matchedSc = append(matchedSc, sc)
+					counts[sc]++
+				}
+			}
+		}
+
+	case len(f.lastTerms) == len(terms)-1 && len(f.lastTerms) > 0 && slices.Equal(terms[:len(f.lastTerms)], f.lastTerms):
+		// Appended one new term (e.g. "auth" -> "auth f"): reuse cached scores for the prefix terms.
+		lastTerm := terms[len(terms)-1]
+		nextPrefixLen = len(terms) - 1
+		for k, idx := range f.lastMatched {
+			if sc, ok := f.scoreTerm(idx, lastTerm); ok {
+				baseSc := f.lastScores[k]
+				tot := baseSc + sc
+				matchedIdx = append(matchedIdx, idx)
+				matchedSc = append(matchedSc, tot)
+				matchedPrefixSc = append(matchedPrefixSc, baseSc)
+				if useBucket {
+					counts[tot]++
+				}
+			}
+		}
+
+	case len(f.lastTerms) == len(terms) && f.lastPrefixLen == len(terms)-1 &&
+		slices.Equal(terms[:f.lastPrefixLen], f.lastTerms[:f.lastPrefixLen]) &&
+		strings.Contains(terms[len(terms)-1], f.lastTerms[len(f.lastTerms)-1]):
+		// Extending the final term (e.g. "auth f" -> "auth fi" -> "auth fix"): reuse prefix scores.
+		lastTerm := terms[len(terms)-1]
+		nextPrefixLen = f.lastPrefixLen
+		for k, idx := range f.lastMatched {
+			if sc, ok := f.scoreTerm(idx, lastTerm); ok {
+				baseSc := f.lastPrefixScores[k]
+				tot := baseSc + sc
+				matchedIdx = append(matchedIdx, idx)
+				matchedSc = append(matchedSc, tot)
+				matchedPrefixSc = append(matchedPrefixSc, baseSc)
+				if useBucket {
+					counts[tot]++
+				}
+			}
+		}
+
+	case termsRefinePrevious(terms, f.lastTerms):
 		for _, idx := range f.lastMatched {
 			if sc, ok := f.score(idx, terms); ok {
 				matchedIdx = append(matchedIdx, idx)
@@ -312,7 +551,8 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 				}
 			}
 		}
-	} else {
+
+	default:
 		for idx := range items {
 			if sc, ok := f.score(idx, terms); ok {
 				matchedIdx = append(matchedIdx, idx)
@@ -324,17 +564,36 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 		}
 	}
 
-	// Swap scratchIdx and lastMatched so lastMatched keeps the ascending index list without extra allocations.
+	// Swap scratch buffers with cached state to keep zero allocations across keystrokes.
 	f.scratchIdx = f.lastMatched
 	f.lastMatched = matchedIdx
-	f.scratchSc = matchedSc
-	f.lastQuery = normQ
+	f.scratchSc = f.lastScores
+	f.lastScores = matchedSc
+	f.scratchPrefixSc = f.lastPrefixScores
+	f.lastPrefixScores = matchedPrefixSc
+	f.lastPrefixLen = nextPrefixLen
+	f.lastTerms = append(f.lastTerms[:0], terms...)
 
 	n := len(matchedIdx)
 	if n == 0 {
+		if len(f.outBuf) > 0 {
+			clear(f.outBuf)
+			f.outBuf = f.outBuf[:0]
+		}
+		f.lastOut = nil
 		return nil
 	}
-	out := make([]base.CommandItem, n)
+
+	if cap(f.outBuf) < n {
+		f.outBuf = make([]base.CommandItem, n)
+	} else {
+		if len(f.outBuf) > n {
+			clear(f.outBuf[n:])
+		}
+		f.outBuf = f.outBuf[:n]
+	}
+	out := f.outBuf
+
 	if useBucket {
 		var offsets [32]int
 		pos := 0
@@ -347,6 +606,7 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 			out[offsets[sc]] = items[idx]
 			offsets[sc]++
 		}
+		f.lastOut = out
 		return out
 	}
 
@@ -361,6 +621,7 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 	for i, m := range found {
 		out[i] = items[m.item]
 	}
+	f.lastOut = out
 	return out
 }
 

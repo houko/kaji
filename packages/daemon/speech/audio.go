@@ -45,8 +45,14 @@ func (r *pcm16Resampler) process(in []int16) []int16 {
 }
 
 func (r *pcm16Resampler) processInto(dst, in []int16) []int16 {
+	out, _ := r.appendWithPeak(dst[:0], in)
+	return out
+}
+
+// appendWithPeak resamples in, appends the output directly to dst, and returns the peak absolute amplitude of the appended samples.
+func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 	if len(in) == 0 {
-		return dst[:0]
+		return dst, 0
 	}
 	carry := r.carry
 	hasCarry := r.hasCarry
@@ -57,9 +63,11 @@ func (r *pcm16Resampler) processInto(dst, in []int16) []int16 {
 		totalLen++
 	}
 	if totalLen < 2 {
-		return dst[:0]
+		return dst, 0
 	}
 
+	baseLen := len(dst)
+	peak := 0
 	if r.intStep > 0 {
 		maxPosInt := totalLen - 1
 		stepInt := r.intStep
@@ -68,25 +76,61 @@ func (r *pcm16Resampler) processInto(dst, in []int16) []int16 {
 		if p < maxPosInt {
 			count = (maxPosInt-1-p)/stepInt + 1
 		}
-		if cap(dst) < count {
-			dst = make([]int16, count)
-		} else {
-			dst = dst[:count]
+		if count == 0 {
+			p -= maxPosInt
+			if p < 0 {
+				p = 0
+			}
+			r.pos = float64(p)
+			return dst, 0
 		}
+		if cap(dst) < baseLen+count {
+			newCap := max(cap(dst)*2, baseLen+count)
+			grown := make([]int16, baseLen+count, newCap)
+			copy(grown, dst)
+			dst = grown
+		} else {
+			dst = dst[:baseLen+count]
+		}
+		out := dst[baseLen:]
 		outIdx := 0
 		if hasCarry {
-			if p == 0 && outIdx < count {
-				dst[outIdx] = scalePCM16Sample(carry)
-				outIdx++
+			if p == 0 {
+				v := scalePCM16Sample(carry)
+				out[0] = v
+				a := int(v)
+				if a < 0 {
+					a = -a
+				}
+				if a > peak {
+					peak = a
+				}
+				outIdx = 1
 				p += stepInt
 			}
 			for ; outIdx < count; outIdx++ {
-				dst[outIdx] = scalePCM16Sample(in[p-1])
+				v := scalePCM16Sample(in[p-1])
+				out[outIdx] = v
+				a := int(v)
+				if a < 0 {
+					a = -a
+				}
+				if a > peak {
+					peak = a
+				}
 				p += stepInt
 			}
 		} else {
 			for ; outIdx < count; outIdx++ {
-				dst[outIdx] = scalePCM16Sample(in[p])
+				v := scalePCM16Sample(in[p])
+				out[outIdx] = v
+				a := int(v)
+				if a < 0 {
+					a = -a
+				}
+				if a > peak {
+					peak = a
+				}
 				p += stepInt
 			}
 		}
@@ -95,15 +139,16 @@ func (r *pcm16Resampler) processInto(dst, in []int16) []int16 {
 			p = 0
 		}
 		r.pos = float64(p)
-		return dst
+		return dst, peak
 	}
 
 	maxPos := float64(totalLen - 1)
 	need := int(maxPos/r.step) + 2
-	if cap(dst) < need {
-		dst = make([]int16, 0, need)
-	} else {
-		dst = dst[:0]
+	if cap(dst) < baseLen+need {
+		newCap := max(cap(dst)*2, baseLen+need)
+		grown := make([]int16, baseLen, newCap)
+		copy(grown, dst)
+		dst = grown
 	}
 
 	const scale = 32767.0 / 32768.0
@@ -121,36 +166,60 @@ func (r *pcm16Resampler) processInto(dst, in []int16) []int16 {
 			} else if v < -32767 {
 				v = -32767
 			}
-			dst = append(dst, int16(math.Round(v)))
+			s := int16(math.Round(v))
+			dst = append(dst, s)
+			a := int(s)
+			if a < 0 {
+				a = -a
+			}
+			if a > peak {
+				peak = a
+			}
 			pos += step
 		}
 		for pos < maxPos {
 			i := int(pos)
 			frac := pos - float64(i)
-			a := float64(in[i-1])
-			b := float64(in[i])
-			v := (a + (b-a)*frac) * scale
+			a0 := float64(in[i-1])
+			b0 := float64(in[i])
+			v := (a0 + (b0-a0)*frac) * scale
 			if v > 32767 {
 				v = 32767
 			} else if v < -32767 {
 				v = -32767
 			}
-			dst = append(dst, int16(math.Round(v)))
+			s := int16(math.Round(v))
+			dst = append(dst, s)
+			av := int(s)
+			if av < 0 {
+				av = -av
+			}
+			if av > peak {
+				peak = av
+			}
 			pos += step
 		}
 	} else {
 		for pos < maxPos {
 			i := int(pos)
 			frac := pos - float64(i)
-			a := float64(in[i])
-			b := float64(in[i+1])
-			v := (a + (b-a)*frac) * scale
+			a0 := float64(in[i])
+			b0 := float64(in[i+1])
+			v := (a0 + (b0-a0)*frac) * scale
 			if v > 32767 {
 				v = 32767
 			} else if v < -32767 {
 				v = -32767
 			}
-			dst = append(dst, int16(math.Round(v)))
+			s := int16(math.Round(v))
+			dst = append(dst, s)
+			av := int(s)
+			if av < 0 {
+				av = -av
+			}
+			if av > peak {
+				peak = av
+			}
 			pos += step
 		}
 	}
@@ -160,7 +229,7 @@ func (r *pcm16Resampler) processInto(dst, in []int16) []int16 {
 		pos = 0
 	}
 	r.pos = pos
-	return dst
+	return dst, peak
 }
 
 func isRateDelim(b byte) bool {
@@ -245,15 +314,48 @@ func decodePCM16LEInto(dst []int16, raw []byte) ([]int16, error) {
 }
 
 func peakAbs(samples []int16) int {
-	peak := 0
-	for _, v := range samples {
-		a := int(v)
-		if a < 0 {
-			a = -a
+	var minV, maxV int16
+	n := len(samples)
+	i := 0
+	for ; i+3 < n; i += 4 {
+		v0, v1, v2, v3 := samples[i], samples[i+1], samples[i+2], samples[i+3]
+		if v0 < minV {
+			minV = v0
 		}
-		if a > peak {
-			peak = a
+		if v0 > maxV {
+			maxV = v0
 		}
+		if v1 < minV {
+			minV = v1
+		}
+		if v1 > maxV {
+			maxV = v1
+		}
+		if v2 < minV {
+			minV = v2
+		}
+		if v2 > maxV {
+			maxV = v2
+		}
+		if v3 < minV {
+			minV = v3
+		}
+		if v3 > maxV {
+			maxV = v3
+		}
+	}
+	for ; i < n; i++ {
+		v := samples[i]
+		if v < minV {
+			minV = v
+		}
+		if v > maxV {
+			maxV = v
+		}
+	}
+	peak := int(maxV)
+	if neg := -int(minV); neg > peak {
+		peak = neg
 	}
 	return peak
 }
@@ -339,12 +441,19 @@ func DecodeWAVPCM16(data []byte) ([]int16, int, error) {
 			}
 		}
 	case 2:
-		_ = pcm[frames*4-1]
-		for i := range out {
-			o := i * 4
-			l := int(int16(binary.LittleEndian.Uint16(pcm[o:])))
-			r := int(int16(binary.LittleEndian.Uint16(pcm[o+2:])))
-			out[i] = int16((l + r) / 2)
+		if hostLittleEndian && uintptr(unsafe.Pointer(unsafe.SliceData(pcm)))%2 == 0 {
+			src := unsafe.Slice((*int16)(unsafe.Pointer(unsafe.SliceData(pcm))), frames*2)
+			for i := range out {
+				out[i] = int16((int(src[i*2]) + int(src[i*2+1])) / 2)
+			}
+		} else {
+			_ = pcm[frames*4-1]
+			for i := range out {
+				o := i * 4
+				l := int(int16(binary.LittleEndian.Uint16(pcm[o:])))
+				r := int(int16(binary.LittleEndian.Uint16(pcm[o+2:])))
+				out[i] = int16((l + r) / 2)
+			}
 		}
 	default:
 		for i := 0; i < frames; i++ {

@@ -79,15 +79,26 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 		return img
 	}
 	const navy, slate, white, muted, cyan, green, gold, coral = 0x101626, 0x202b43, 0xf2f4fc, 0x96aec8, 0x65c9ff, 0x62e5c1, 0xffca79, 0xff8392
-	ink := func(c int) *image.Uniform {
-		return image.NewUniform(color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255})
-	}
+	var inkBuf image.Uniform
+	var glyphBuf *image.RGBA
 	rect := func(x, y, w, h, c int) { fillRGBARect(img, x, y, w, h, c) }
 	label := func(x, y, s, c int, str string) {
-		glyphs := image.NewRGBA(image.Rect(0, 0, 7*len(str), 14))
-		pen := font.Drawer{Dst: glyphs, Src: ink(c), Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
+		gw := 7 * len(str)
+		if gw == 0 {
+			return
+		}
+		if glyphBuf == nil || glyphBuf.Bounds().Dx() < gw {
+			glyphBuf = image.NewRGBA(image.Rect(0, 0, max(gw, 256), 14))
+		} else {
+			for yy := range 14 {
+				clear(glyphBuf.Pix[yy*glyphBuf.Stride : yy*glyphBuf.Stride+gw*4])
+			}
+		}
+		sub := glyphBuf.SubImage(image.Rect(0, 0, gw, 14)).(*image.RGBA)
+		inkBuf.C = color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255}
+		pen := font.Drawer{Dst: sub, Src: &inkBuf, Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
 		pen.DrawString(str)
-		xdraw.NearestNeighbor.Scale(img, image.Rect(x, y, x+s*glyphs.Bounds().Dx(), y+14*s), glyphs, glyphs.Bounds(), draw.Over, nil)
+		xdraw.NearestNeighbor.Scale(img, image.Rect(x, y, x+s*gw, y+14*s), sub, sub.Bounds(), draw.Over, nil)
 	}
 	portrait := func(id string, x, y, w, h int) {
 		src := art[id]
@@ -102,7 +113,7 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 		} else {
 			crop.Max.Y = crop.Min.Y + crop.Dx()*h/w
 		}
-		xdraw.BiLinear.Scale(img, image.Rect(x, y, x+w, y+h), src, crop, draw.Over, nil)
+		xdraw.ApproxBiLinear.Scale(img, image.Rect(x, y, x+w, y+h), src, crop, draw.Over, nil)
 	}
 	rect(0, 0, 768, 432, navy)
 	rect(0, 0, 768, 38, slate)
@@ -143,7 +154,7 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 		id := strings.TrimPrefix(kind, "print-")
 		rect(0, 0, 768, 432, 0xffe8c9)
 		if src := art["party-"+id]; src != nil {
-			xdraw.BiLinear.Scale(img, image.Rect(0, 0, 768, 432), src, src.Bounds(), draw.Over, nil)
+			xdraw.ApproxBiLinear.Scale(img, image.Rect(0, 0, 768, 432), src, src.Bounds(), draw.Over, nil)
 		}
 	case "lineup":
 		label(143, 6, 2, white, "STARPORT    /    CHARACTER LINEUP")
@@ -306,10 +317,11 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 		if kind == "build" {
 			source.Max.X = 432
 		}
+		buf := image.NewRGBA(original.Bounds())
 		for n := range rows {
 			status := displayPhases[n%len(displayPhases)]
-			img = image.NewRGBA(original.Bounds())
-			draw.Draw(img, img.Bounds(), original, image.Point{}, draw.Src)
+			copy(buf.Pix, original.Pix)
+			img = buf
 			tone := []int{cyan, gold, green, cyan, gold, coral}[n%len(displayPhases)]
 			if title == "ON DUTY" || title == "APPROVED" {
 				count, total := n, 4
@@ -332,7 +344,7 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 					label(32, 335, 2, muted, "YLDM  /  PROJECT")
 				}
 			}
-			xdraw.BiLinear.Scale(pages, image.Rect(0, cell*n, 512, cell*(n+1)), img, source, draw.Src, nil)
+			xdraw.ApproxBiLinear.Scale(pages, image.Rect(0, cell*n, 512, cell*(n+1)), img, source, draw.Src, nil)
 		}
 		img = pages
 	}
@@ -363,25 +375,33 @@ func flightFilm(kind string, art map[string]image.Image) image.Image {
 		left = 138
 	}
 	bg := image.NewRGBA(image.Rect(0, 0, width, height))
-	xdraw.BiLinear.Scale(bg, bg.Bounds(), base, crop, draw.Src, nil)
+	xdraw.ApproxBiLinear.Scale(bg, bg.Bounds(), base, crop, draw.Src, nil)
 	sheet := image.NewRGBA(image.Rect(0, 0, width*movieColumns, height*(movieFrames/movieColumns)))
+	trailColor := color.RGBA{49, 95, 98, 130}
 	for i := range movieFrames {
 		o := image.Pt(i%movieColumns*width, i/movieColumns*height)
 		area := bg.Bounds().Add(o)
 		draw.Draw(sheet, area, bg, image.Point{}, draw.Src)
-		canvas := sheet.SubImage(area).(*image.RGBA)
 		// Parallax trails move at two depths behind the shuttle.
 		for j := range 16 {
 			x := left + (j*53+i*(1+j%2)*(width-left)/movieFrames)%(width-left)
 			y := 5 + (j*31)%(height/2)
-			draw.Draw(canvas, image.Rect(x, y, x+3+j%5, y+1).Add(o), image.NewUniform(color.RGBA{49, 95, 98, 130}), image.Point{}, draw.Over)
+			x1 := min(width, x+3+j%5)
+			if y < height && x < x1 {
+				blendRGBARect(sheet, o.X+x, o.Y+y, x1-x, 1, trailColor)
+			}
 		}
 		x := left - 15 + i*(width-left+60)/movieFrames
 		y := height/3 + int(float32(height)*.17*sin(2*math.Pi*float32(i)/movieFrames))
-		for j, line := range []string{"           ##", "          ###", "        ######", "    +++####@@###", " +++++############", "    +++########", "          ###", "           ##"} {
-			for k, c := range line {
+		for j, line := range [8]string{"           ##", "          ###", "        ######", "    +++####@@###", " +++++############", "    +++########", "          ###", "           ##"} {
+			py := y + j
+			if py < 0 || py >= height {
+				continue
+			}
+			for k := 0; k < len(line); k++ {
+				c := line[k]
 				px := x + k
-				if c == ' ' || px < left {
+				if c == ' ' || px < left || px >= width {
 					continue
 				}
 				tint := color.RGBA{255, 248, 220, 255}
@@ -395,16 +415,41 @@ func flightFilm(kind string, art map[string]image.Image) image.Image {
 						tint = color.RGBA{235, 145, 49, 255}
 					}
 				}
-				canvas.SetRGBA(o.X+px, o.Y+y+j, tint)
+				sheet.SetRGBA(o.X+px, o.Y+py, tint)
 			}
 		}
 	}
 	return sheet
 }
 
+func blendRGBARect(img *image.RGBA, x, y, w, h int, c color.RGBA) {
+	b := img.Bounds()
+	x0, y0 := max(b.Min.X, x), max(b.Min.Y, y)
+	x1, y1 := min(b.Max.X, x+w), min(b.Max.Y, y+h)
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	sr, sg, sb, sa := uint32(c.R), uint32(c.G), uint32(c.B), uint32(c.A)
+	invA := 255 - sa
+	stride := img.Stride
+	pix := img.Pix
+	for yy := y0; yy < y1; yy++ {
+		off := (yy-b.Min.Y)*stride + (x0-b.Min.X)*4
+		for xx := x0; xx < x1; xx++ {
+			dr, dg, db, da := uint32(pix[off]), uint32(pix[off+1]), uint32(pix[off+2]), uint32(pix[off+3])
+			pix[off] = uint8((sr*255 + dr*invA + 127) / 255)
+			pix[off+1] = uint8((sg*255 + dg*invA + 127) / 255)
+			pix[off+2] = uint8((sb*255 + db*invA + 127) / 255)
+			pix[off+3] = uint8((sa*255 + da*invA + 127) / 255)
+			off += 4
+		}
+	}
+}
+
 type displayCacheKey struct {
 	company string
 	kind    string
+	version string
 	hasArt  bool
 }
 
@@ -415,11 +460,21 @@ func buildAudioSheet() *image.RGBA {
 	const width, height = 224, 126
 	const navy, slate, white, cyan, green, gold, coral = 0x101626, 0x202b43, 0xf2f4fc, 0x65c9ff, 0x62e5c1, 0xffca79, 0xff8392
 	base := image.NewRGBA(image.Rect(0, 0, 768, 432))
+	var inkBuf image.Uniform
+	glyphBuf := image.NewRGBA(image.Rect(0, 0, 256, 14))
 	label := func(dst *image.RGBA, x, y, s, c int, str string) {
-		glyphs := image.NewRGBA(image.Rect(0, 0, 7*len(str), 14))
-		pen := font.Drawer{Dst: glyphs, Src: image.NewUniform(color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255}), Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
+		gw := 7 * len(str)
+		if gw == 0 {
+			return
+		}
+		for yy := range 14 {
+			clear(glyphBuf.Pix[yy*glyphBuf.Stride : yy*glyphBuf.Stride+gw*4])
+		}
+		sub := glyphBuf.SubImage(image.Rect(0, 0, gw, 14)).(*image.RGBA)
+		inkBuf.C = color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255}
+		pen := font.Drawer{Dst: sub, Src: &inkBuf, Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
 		pen.DrawString(str)
-		xdraw.NearestNeighbor.Scale(dst, image.Rect(x, y, x+s*glyphs.Bounds().Dx(), y+14*s), glyphs, glyphs.Bounds(), draw.Over, nil)
+		xdraw.NearestNeighbor.Scale(dst, image.Rect(x, y, x+s*gw, y+14*s), sub, sub.Bounds(), draw.Over, nil)
 	}
 	fillRGBARect(base, 0, 0, 768, 432, navy)
 	fillRGBARect(base, 0, 0, 768, 38, slate)
@@ -464,11 +519,21 @@ func buildMarketingSheet() *image.RGBA {
 	const width, height = 224, 126
 	const navy, slate, white, cyan = 0x101626, 0x202b43, 0xf2f4fc, 0x65c9ff
 	base := image.NewRGBA(image.Rect(0, 0, 768, 432))
+	var inkBuf image.Uniform
+	glyphBuf := image.NewRGBA(image.Rect(0, 0, 256, 14))
 	label := func(dst *image.RGBA, x, y, s, c int, str string) {
-		glyphs := image.NewRGBA(image.Rect(0, 0, 7*len(str), 14))
-		pen := font.Drawer{Dst: glyphs, Src: image.NewUniform(color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255}), Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
+		gw := 7 * len(str)
+		if gw == 0 {
+			return
+		}
+		for yy := range 14 {
+			clear(glyphBuf.Pix[yy*glyphBuf.Stride : yy*glyphBuf.Stride+gw*4])
+		}
+		sub := glyphBuf.SubImage(image.Rect(0, 0, gw, 14)).(*image.RGBA)
+		inkBuf.C = color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255}
+		pen := font.Drawer{Dst: sub, Src: &inkBuf, Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
 		pen.DrawString(str)
-		xdraw.NearestNeighbor.Scale(dst, image.Rect(x, y, x+s*glyphs.Bounds().Dx(), y+14*s), glyphs, glyphs.Bounds(), draw.Over, nil)
+		xdraw.NearestNeighbor.Scale(dst, image.Rect(x, y, x+s*gw, y+14*s), sub, sub.Bounds(), draw.Over, nil)
 	}
 	fillRGBARect(base, 0, 0, 768, 432, navy)
 	fillRGBARect(base, 0, 0, 768, 38, slate)
@@ -497,8 +562,12 @@ func buildMarketingSheet() *image.RGBA {
 
 // workstationDisplay is the texture of one screen program for a company type. The texture keeps the slot's name and layout (movie sheet, panned image or status rows) for every type, so setDisplayFrame and the live feeds animate it the same way.
 func workstationDisplay(company, kind string, art map[string]image.Image) *scenemodel.Texture {
-	cacheable := activeAssets.Load() == nil && kind != "build"
-	key := displayCacheKey{company: company, kind: kind, hasArt: len(art) > 0}
+	cacheable := activeAssets.Load() == nil
+	var version string
+	if kind == "build" {
+		version = core.App().Version
+	}
+	key := displayCacheKey{company: company, kind: kind, version: version, hasArt: len(art) > 0}
 	if cacheable {
 		if cached, ok := displayTexCache.Load(key); ok {
 			return cached.(*scenemodel.Texture)
@@ -591,6 +660,7 @@ func drawGemWith(dst *image.RGBA, frame int, raster *vector.Rasterizer) {
 		ring[i] = [2]float32{284 + 136*float32(math.Sin(angle)), 191 + 39*float32(math.Cos(angle))}
 	}
 	ring[6] = ring[0]
+	var src image.Uniform
 	for i := range 6 {
 		a, b := ring[i], ring[i+1]
 		for j, y := range [2]float32{62, 387} {
@@ -610,7 +680,8 @@ func drawGemWith(dst *image.RGBA, frame int, raster *vector.Rasterizer) {
 			if i == 2 {
 				c = color.RGBA{255, v, 90, 255}
 			}
-			raster.Draw(dst, image.Rect(134, 45, 434, 395), image.NewUniform(c), image.Point{})
+			src.C = c
+			raster.Draw(dst, image.Rect(134, 45, 434, 395), &src, image.Point{})
 		}
 	}
 }

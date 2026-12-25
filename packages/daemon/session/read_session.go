@@ -269,27 +269,31 @@ func bestMatches(entries []readEntry, termCount, n int) []int {
 	if termCount == 0 {
 		return nil
 	}
-	df := make([]int, termCount)
-	for _, e := range entries {
-		for mask := e.terms; mask != 0; mask &= mask - 1 {
+	var dfBuf [readSessionMaxTerms]int
+	var idfBuf [readSessionMaxTerms]float64
+	df := dfBuf[:termCount]
+	for i := range entries {
+		for mask := entries[i].terms; mask != 0; mask &= mask - 1 {
 			df[bits.TrailingZeros64(mask)]++
 		}
 	}
-	idf := make([]float64, termCount)
+	idf := idfBuf[:termCount]
+	numEntries := float64(len(entries)) + 1
 	for i, d := range df {
-		idf[i] = math.Log((float64(len(entries)) + 1) / (float64(d) + 0.5))
+		idf[i] = math.Log(numEntries / (float64(d) + 0.5))
 	}
 	type scored struct {
 		idx   int
 		score float64
 	}
 	var hits []scored
-	for i, e := range entries {
-		if e.terms == 0 {
+	for i := range entries {
+		mask := entries[i].terms
+		if mask == 0 {
 			continue
 		}
 		var s float64
-		for mask := e.terms; mask != 0; mask &= mask - 1 {
+		for ; mask != 0; mask &= mask - 1 {
 			s += idf[bits.TrailingZeros64(mask)]
 		}
 		hits = append(hits, scored{i, s})

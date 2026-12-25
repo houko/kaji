@@ -3,9 +3,11 @@ package office
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/xuri/excelize/v2"
@@ -203,5 +205,91 @@ func TestXMLScannerEdgeCases(t *testing.T) {
 	}
 	if bad.err == nil {
 		t.Fatal("expected error for truncated XML")
+	}
+}
+
+func TestParallelSlidesAndLazyExcelizeParity(t *testing.T) {
+	// Verify parallel PPTX loading (>= 4 slides) matches etree path exactly.
+	const ns = `xmlns:p="p" xmlns:a="a" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`
+	var sldIds, presRels strings.Builder
+	parts := []string{
+		"_rels/.rels", relsHead + `<Relationship Id="rId1" Type="` + relType + `officeDocument" Target="/ppt/presentation.xml"/></Relationships>`,
+	}
+	for i := 1; i <= 10; i++ {
+		rid := fmt.Sprintf("rId%d", i)
+		sldIds.WriteString(fmt.Sprintf(`<p:sldId id="%d" r:id="%s"/>`, 255+i, rid))
+		presRels.WriteString(fmt.Sprintf(`<Relationship Id="%s" Type="%sslide" Target="slides/slide%d.xml"/>`, rid, relType, i))
+		parts = append(parts,
+			fmt.Sprintf("ppt/slides/slide%d.xml", i),
+			fmt.Sprintf(`<p:sld %s><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:rPr b="1"/><a:t>Title %d &amp; Info</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`, ns, i),
+			fmt.Sprintf("ppt/slides/_rels/slide%d.xml.rels", i),
+			relsHead+fmt.Sprintf(`<Relationship Id="n" Type="%snotesSlide" Target="../notesSlides/notesSlide%d.xml"/></Relationships>`, relType, i),
+			fmt.Sprintf("ppt/notesSlides/notesSlide%d.xml", i),
+			fmt.Sprintf(`<p:notes %s><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Notes %d</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>`, ns, i),
+		)
+	}
+	parts = append(parts,
+		"ppt/presentation.xml", `<p:presentation `+ns+`><p:sldIdLst>`+sldIds.String()+`</p:sldIdLst></p:presentation>`,
+		"ppt/_rels/presentation.xml.rels", relsHead+presRels.String()+`</Relationships>`,
+	)
+	deck := pack(t, parts...)
+	fast := load(t, "multi.pptx", deck, nil)
+	if fast.texts != nil {
+		t.Fatal("expected lazy d.texts to remain nil after read-only Load")
+	}
+	pkg, err := openArchive(deck)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edits := Edits{}
+	for p := range pkg.files {
+		edits[p+"#999999"] = "unused"
+	}
+	slow := load(t, "multi.pptx", deck, edits)
+	if !reflect.DeepEqual(fast.Blocks, slow.Blocks) {
+		t.Fatalf("parallel slides blocks mismatch")
+	}
+	for k := range slow.texts {
+		if fast.Text(k) != slow.Text(k) {
+			t.Fatalf("Text(%q) = %q, want %q", k, fast.Text(k), slow.Text(k))
+		}
+		if !reflect.DeepEqual(fast.Runs(k), slow.Runs(k)) {
+			t.Fatalf("Runs(%q) mismatch", k)
+		}
+	}
+
+	// Verify read-only workbook with standard styles & simple SUM skips eager excelize open.
+	f := excelize.NewFile()
+	hdr, _ := f.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true, Color: "FFFFFF"}, Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F4E79"}}, Alignment: &excelize.Alignment{Horizontal: "center"}})
+	dt, _ := f.NewStyle(&excelize.Style{NumFmt: 14})
+	_ = f.SetCellStr("Sheet1", "A1", "Name")
+	_ = f.SetCellStyle("Sheet1", "A1", "A1", hdr)
+	_ = f.SetCellInt("Sheet1", "B1", 46023)
+	_ = f.SetCellStyle("Sheet1", "B1", "B1", dt)
+	_ = f.SetCellInt("Sheet1", "C1", 10)
+	_ = f.SetCellInt("Sheet1", "C2", 20)
+	_ = f.SetCellFormula("Sheet1", "C3", "SUM(C1:C2)")
+	buf, err := f.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wb := load(t, "fast.xlsx", buf.Bytes(), nil)
+	if wb.book.file != nil {
+		t.Fatal("expected fast workbook load to avoid opening excelize eagerly")
+	}
+	if got := wb.Sheets[0].Look(0, 0); !got.Bold || got.Color != "FFFFFF" || got.Fill != "1F4E79" || got.Align != "center" {
+		t.Fatalf("fast style mismatch: %+v", got)
+	}
+	if got := wb.Sheets[0].Rows[2][2]; got != "30" {
+		t.Fatalf("SUM formula = %q, want 30", got)
+	}
+	if got := wb.Text("Sheet1!B1"); got != "2026-01-01" {
+		t.Fatalf("date input = %q, want 2026-01-01", got)
+	}
+	if wb.book.file != nil {
+		t.Fatal("expected Look/Text on fast workbook not to trigger excelize fallback")
+	}
+	if rawOut, err := wb.Bytes(); err != nil || len(rawOut) == 0 {
+		t.Fatalf("lazy Bytes() failed: len=%d err=%v", len(rawOut), err)
 	}
 }

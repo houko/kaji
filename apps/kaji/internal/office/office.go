@@ -102,9 +102,6 @@ func Load(name string, data []byte, edits Edits) (doc *Document, err error) {
 	kind := KindOf(name)
 	switch kind {
 	case KindWorkbook:
-		if err := checkZipSize(data); err != nil {
-			return nil, err
-		}
 		doc = &Document{Kind: kind}
 		err = doc.loadWorkbook(data, edits)
 	case KindDocument, KindPresentation:
@@ -113,7 +110,10 @@ func Load(name string, data []byte, edits Edits) (doc *Document, err error) {
 		if err != nil {
 			return nil, err
 		}
-		doc = &Document{Kind: kind, pkg: pkg, texts: make(map[string]*Paragraph, 64)}
+		doc = &Document{Kind: kind, pkg: pkg}
+		if len(edits) > 0 {
+			doc.texts = make(map[string]*Paragraph, 64)
+		}
 		if kind == KindDocument {
 			err = doc.loadWord(edits)
 		} else {
@@ -131,11 +131,35 @@ func Load(name string, data []byte, edits Edits) (doc *Document, err error) {
 	return doc, nil
 }
 
+func (d *Document) ensureTexts() {
+	if d.texts != nil {
+		return
+	}
+	d.texts = make(map[string]*Paragraph, len(d.Blocks))
+	indexBlockTexts(d.texts, d.Blocks)
+}
+
+func indexBlockTexts(m map[string]*Paragraph, blocks []Block) {
+	for i := range blocks {
+		b := &blocks[i]
+		if b.Paragraph != nil {
+			m[b.Paragraph.Key] = b.Paragraph
+		} else if b.Table != nil {
+			for r := range b.Table.Rows {
+				for c := range b.Table.Rows[r] {
+					indexBlockTexts(m, b.Table.Rows[r][c].Blocks)
+				}
+			}
+		}
+	}
+}
+
 // Text returns what an editor of key starts with: a paragraph's text, or what was typed into a cell.
 func (d *Document) Text(key string) string {
 	if d.book != nil {
 		return d.book.input(key)
 	}
+	d.ensureTexts()
 	if p := d.texts[key]; p != nil {
 		return p.Text()
 	}
@@ -144,6 +168,7 @@ func (d *Document) Text(key string) string {
 
 // Runs returns the formatted text of the paragraph key.
 func (d *Document) Runs(key string) []Run {
+	d.ensureTexts()
 	if p := d.texts[key]; p != nil {
 		return p.Runs
 	}
