@@ -134,13 +134,20 @@ func (m *Manager) importProviderHistory(ctx context.Context, la *liveAgent, snap
 	}
 	added := 0
 	var lastSeq int64
-	for _, item := range items {
-		row, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
-		if err != nil {
-			continue
+	if rows, err := m.store.AppendTimelineRows(snap.ID, snap.Epoch, items); err == nil {
+		added = len(rows)
+		if added > 0 {
+			lastSeq = rows[added-1].Sequence
 		}
-		lastSeq = row.Sequence
-		added++
+	} else {
+		for _, item := range items {
+			row, aerr := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item)
+			if aerr != nil {
+				continue
+			}
+			lastSeq = row.Sequence
+			added++
+		}
 	}
 	if added > 0 {
 		la.mu.Lock()

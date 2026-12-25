@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Attention, presence and notification routing messages (Paseo-compatible names).
@@ -175,6 +176,25 @@ func PermissionOperationText(p AgentPermissionRequest) string {
 		return c
 	}
 	return strings.TrimSpace(p.FilePath)
+}
+
+// GlanceableOperationLimit is the longest operation a notification or a Live Activity shows in full; a longer one gets no Allow button, as the user could not read all of what they allow.
+const GlanceableOperationLimit = 220
+
+// highRiskCommand matches commands never offered to allow outside the app (Cindy's notification actions): deleting recursively or by force, running as root, rewriting history, wiping disks and piping downloads into a shell. Options may come before the subcommand and before or after the operands. These are approved in the app only.
+var highRiskCommand = regexp.MustCompile(`(?i)((^|[^\w-])rm\b[^|;&]*\s["']?-(-r|-f|[a-z]*[rf])|\bfind\b[^|;&]*\s-(delete\b|exec(dir)?\s+(\S*/)?rm\b)|\bsudo\b|\bdoas\b|\bmkfs|\bdd\s+if=|\bshutdown\b|\breboot\b|\bgit\b[^|;&]*\spush\b.*(--force|\s-[a-z]*f|\s\+)|\bgit\b[^|;&]*\sreset\b[^|;&]*\s--hard\b|\bgit\b[^|;&]*\sclean\b[^|;&]*\s-(-force|[a-z]*f)|\b(chmod|chown)\b[^|;&]*\s-(-recursive|[a-z]*R)|\b(curl|wget)\b.*\|\s*(sudo\s+)?(ba|z|fi)?sh\b|>\s*/dev/(sd|disk|nvme|hd)|:\(\)\s*\{)`)
+
+// GlanceablePermission returns the permission agent a waits on and its operation, when it may be answered at a glance, from a notification or the Lock Screen: it is the only request pending, so a press cannot answer a different one, it has a plain operation short enough to show in full and not high-risk, and auto mode did not hand it to the user for a reason, which only the app shows.
+func GlanceablePermission(a AgentSnapshot) (p AgentPermissionRequest, op string, ok bool) {
+	if len(a.PendingPermissions) != 1 || len(a.PendingQuestions) != 0 {
+		return p, "", false
+	}
+	p = a.PendingPermissions[0]
+	if p.AutoReview != nil && p.AutoReview.Source != AutoReviewSourceUnavailable {
+		return p, "", false
+	}
+	op = PermissionOperationText(p)
+	return p, op, op != "" && utf8.RuneCountInString(op) <= GlanceableOperationLimit && !highRiskCommand.MatchString(op)
 }
 
 // AgentAttentionEvent tells clients an agent finished, failed or asked for permission. ShouldNotify is true only for the one client the daemon picked to show an in-app/OS notification.
@@ -422,24 +442,97 @@ func NotificationPreview(text string) string {
 	return cut + "..."
 }
 
+// hasLineStartMarkdown scans line starts (after up to 3 leading spaces) for list or rule prefixes
+// so plain prose containing '.' or '-' skips expensive regex passes.
+func hasLineStartMarkdown(t string) (maybeList, maybeRule bool) {
+	for i := 0; i < len(t); {
+		spaces := 0
+		for i < len(t) && t[i] == ' ' && spaces < 3 {
+			i++
+			spaces++
+		}
+		if i < len(t) {
+			c := t[i]
+			switch {
+			case c == '*' || c == '-':
+				maybeList = true
+				maybeRule = true
+			case c == '+':
+				maybeList = true
+			case c == '_':
+				maybeRule = true
+			case c >= '0' && c <= '9':
+				j := i + 1
+				for j < len(t) && t[j] >= '0' && t[j] <= '9' {
+					j++
+				}
+				if j < len(t) && t[j] == '.' {
+					maybeList = true
+				}
+			}
+		}
+		if maybeList && maybeRule {
+			return true, true
+		}
+		nl := strings.IndexByte(t[i:], '\n')
+		if nl < 0 {
+			break
+		}
+		i += nl + 1
+	}
+	return maybeList, maybeRule
+}
+
 // PlainMarkdown strips markdown syntax from text and collapses its whitespace, leaving what a one-line preview shows.
 func PlainMarkdown(text string) string {
-	t := strings.ReplaceAll(text, "\r\n", "\n")
-	t = mdFence.ReplaceAllString(t, "")
-	t = mdImage.ReplaceAllString(t, "$1")
-	t = mdLink.ReplaceAllString(t, "$1")
-	t = mdHeading.ReplaceAllString(t, "")
-	t = mdQuote.ReplaceAllString(t, "")
-	t = mdList.ReplaceAllString(t, "")
-	t = mdRule.ReplaceAllString(t, "")
-	t = mdCode.ReplaceAllString(t, "$1")
-	t = mdBold.ReplaceAllString(t, "$1")
-	t = mdBoldUnder.ReplaceAllString(t, "$1")
-	t = mdItalic.ReplaceAllString(t, "$1")
-	t = mdItalicUndr.ReplaceAllString(t, "$1")
-	t = mdStrike.ReplaceAllString(t, "$1")
-	t = mdAutolink.ReplaceAllString(t, "$1")
-	return strings.Join(strings.Fields(t), " ")
+	t := text
+	if strings.IndexByte(t, '\r') >= 0 {
+		t = strings.ReplaceAll(t, "\r\n", "\n")
+	}
+	if strings.Contains(t, "```") || strings.Contains(t, "~~~") {
+		t = mdFence.ReplaceAllString(t, "")
+	}
+	if strings.Contains(t, "![") {
+		t = mdImage.ReplaceAllString(t, "$1")
+	}
+	if strings.IndexByte(t, '[') >= 0 && strings.Contains(t, "](") {
+		t = mdLink.ReplaceAllString(t, "$1")
+	}
+	if strings.IndexByte(t, '#') >= 0 {
+		t = mdHeading.ReplaceAllString(t, "")
+	}
+	if strings.IndexByte(t, '>') >= 0 {
+		t = mdQuote.ReplaceAllString(t, "")
+	}
+	maybeList, maybeRule := hasLineStartMarkdown(t)
+	if maybeList {
+		t = mdList.ReplaceAllString(t, "")
+	}
+	if maybeRule {
+		t = mdRule.ReplaceAllString(t, "")
+	}
+	if strings.IndexByte(t, '`') >= 0 {
+		t = mdCode.ReplaceAllString(t, "$1")
+	}
+	if strings.Contains(t, "**") {
+		t = mdBold.ReplaceAllString(t, "$1")
+	}
+	if strings.Contains(t, "__") {
+		t = mdBoldUnder.ReplaceAllString(t, "$1")
+	}
+	if strings.IndexByte(t, '*') >= 0 {
+		t = mdItalic.ReplaceAllString(t, "$1")
+	}
+	if strings.IndexByte(t, '_') >= 0 {
+		t = mdItalicUndr.ReplaceAllString(t, "$1")
+	}
+	if strings.Contains(t, "~~") {
+		t = mdStrike.ReplaceAllString(t, "$1")
+	}
+	if strings.IndexByte(t, '<') >= 0 && strings.IndexByte(t, '>') >= 0 {
+		t = mdAutolink.ReplaceAllString(t, "$1")
+	}
+	return collapseWhitespace(t)
 }
 
 // BuildAgentAttentionNotification renders the notification for an agent attention event: the agent title, the reason, and a preview of the last assistant message or the pending permission.

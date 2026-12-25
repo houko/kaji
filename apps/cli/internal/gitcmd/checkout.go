@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -16,9 +14,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// changeTimeout bounds a command that has git change the checkout. The daemon gives git two minutes, and its answer has to arrive.
+const changeTimeout = 3 * time.Minute
+
 // withCheckoutClient dials the daemon for one checkout command, resolving --cwd to the working directory when empty.
 func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
-	dir, err := checkoutDir(*cwd)
+	dir, err := cmdutil.WorkingDir(*cwd)
 	if err != nil {
 		return err
 	}
@@ -31,19 +32,6 @@ func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.
 	}
 	defer cl.Close()
 	return fn(ctx, cl)
-}
-
-// checkoutDir is the --cwd of a command as the daemon needs it: the working directory when empty, and a relative path made absolute, since the daemon runs elsewhere. A path that does not exist here names a directory on the daemon's computer and stays as given.
-func checkoutDir(dir string) (string, error) {
-	if dir == "" || cmdutil.FlagOn != "" {
-		return cmdutil.WorkingDir(dir)
-	}
-	if abs, err := filepath.Abs(dir); err == nil {
-		if _, err := os.Stat(abs); err == nil {
-			return abs, nil
-		}
-	}
-	return dir, nil
 }
 
 // describeCheckoutError adds the conflicting files of a MERGE_CONFLICT, or what a hook or the remote printed, to its message.
@@ -70,9 +58,9 @@ func NewCheckoutCmd() *cobra.Command {
 	mergeCmd := &cobra.Command{
 		Use:   "merge",
 		Short: "Merge the current branch into its base branch locally",
-		Long:  "Merge the current branch into its base branch locally, in the worktree that has the base branch checked out, or in this one, which then returns to its branch. It is refused while a merge, rebase or cherry-pick is unfinished there or tracked files have uncommitted changes, and a merge that fails is undone.",
+		Long:  "Merge the current branch into its base branch locally, in the worktree that has the base branch checked out, or in this one, which then returns to its branch. It is refused while a merge, rebase or cherry-pick is unfinished there or tracked files have uncommitted changes, and a merge that fails is undone; what was edited in its files meanwhile is kept. A merge that has begun ends in the daemon, also when this command is interrupted.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withCheckoutClient(&cwd, 3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(&cwd, cmdutil.MergeTimeout, func(ctx context.Context, cl *client.Client) error {
 				req := protocol.MergeToBaseRequest{Cwd: cwd, BaseRef: base, RequireCleanTarget: requireClean, Strategy: protocol.MergeMethodMerge}
 				if squash {
 					req.Strategy = protocol.MergeMethodSquash
@@ -96,7 +84,7 @@ func NewCheckoutCmd() *cobra.Command {
 		Use:   "merge-from-base",
 		Short: "Merge the base branch into the current branch",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withCheckoutClient(&cwd, 3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(&cwd, cmdutil.MergeTimeout, func(ctx context.Context, cl *client.Client) error {
 				clean := !allowDirty
 				if err := cl.MergeFromBase(ctx, protocol.MergeFromBaseRequest{Cwd: cwd, BaseRef: fromBase, RequireCleanTarget: &clean}); err != nil {
 					return describeCheckoutError(err)
@@ -114,7 +102,7 @@ func NewCheckoutCmd() *cobra.Command {
 		Short: "Rename the checked-out branch",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withCheckoutClient(&cwd, 30*time.Second, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(&cwd, changeTimeout, func(ctx context.Context, cl *client.Client) error {
 				b, err := cl.RenameBranch(ctx, cwd, args[0])
 				if err != nil {
 					return err

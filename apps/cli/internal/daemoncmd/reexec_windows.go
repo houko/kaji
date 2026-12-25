@@ -18,3 +18,7 @@ func reexecDaemon(exe string) error {
 	}
 	return cmd.Process.Release()
 }
+
+const clusterSupported = false
+
+func ownGroup(*exec.Cmd) {}

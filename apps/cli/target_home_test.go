@@ -18,6 +18,7 @@ import (
 func TestChosenHomeNeverReachesAnotherDaemon(t *testing.T) {
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
+	t.Setenv("PASEO_HOME", "")
 	d := startCLIDaemon(t)
 	home := filepath.Join(t.TempDir(), "idle")
 	mgr, err := config.Open(home)
@@ -33,6 +34,18 @@ func TestChosenHomeNeverReachesAnotherDaemon(t *testing.T) {
 	t.Setenv("KAJI_HOME", home)
 	if out, err := runCLI(t, "workspace", "ls"); err == nil || !strings.Contains(err.Error(), home) {
 		t.Fatalf("$KAJI_HOME of an idle home: %v\n%s", err, out)
+	}
+	t.Setenv("KAJI_HOME", "")
+	t.Setenv("PASEO_HOME", home)
+	if out, err := runCLI(t, "workspace", "ls"); err == nil || !strings.Contains(err.Error(), home) {
+		t.Fatalf("$PASEO_HOME of an idle home: %v\n%s", err, out)
+	}
+	// A daemon that crashed leaves its record, whose process ID and port others have now.
+	if err := mgr.WritePID(config.PIDRecord{PID: os.Getpid(), ListenAddr: d.Addr(), ServerID: "crashed"}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runCLI(t, "--home", home, "workspace", "ls"); err == nil || !strings.Contains(err.Error(), "does not answer") {
+		t.Fatalf("--home with the record of a crashed daemon: %v\n%s", err, out)
 	}
 }
 

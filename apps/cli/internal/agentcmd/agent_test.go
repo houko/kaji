@@ -162,6 +162,28 @@ func TestIsSameOrDescendant(t *testing.T) {
 	}
 }
 
+func TestQueuedMessageIDFindsTheMessageThatWasSent(t *testing.T) {
+	a := protocol.AgentSnapshot{QueuedMessages: []protocol.QueuedMessage{
+		{ID: "q1", ClientMessageID: "m1", Text: "same"},
+		{ID: "q2", ClientMessageID: "m2", Text: "other"},
+	}}
+	for id, want := range map[string]string{"m1": "q1", "m2": "q2", "m3": ""} {
+		if got := queuedMessageID(a, id, "same"); got != want {
+			t.Errorf("queuedMessageID(%s) = %q, want %q", id, got, want)
+		}
+	}
+	// An older daemon does not name the client's ID on a steered message.
+	a.QueuedMessages = append(a.QueuedMessages, protocol.QueuedMessage{ID: "q3", Text: "same "})
+	if got := queuedMessageID(a, "m3", "same"); got != "q3" {
+		t.Errorf("queuedMessageID without a client ID = %q", got)
+	}
+	// The daemon gives the first prompt of a keyed run an ID that the caller does not know.
+	a.QueuedMessages = []protocol.QueuedMessage{{ID: "q4", ClientMessageID: "creation-1", Text: "first"}}
+	if got := queuedMessageID(a, "", "first"); got != "q4" {
+		t.Errorf("queuedMessageID of a keyed creation = %q", got)
+	}
+}
+
 func TestFailureReason(t *testing.T) {
 	failed := protocol.AgentSnapshot{Status: protocol.AgentStatusError, LastError: "not signed in\nrun\tlogin first"}
 	if got := failureReason(failed); got != "not signed in run login first" {

@@ -16,15 +16,7 @@ import (
 
 // Notify sends a fire-and-forget session message that has no correlated response.
 func (c *Client) Notify(ctx context.Context, msgType string, data any) error {
-	raw, err := protocol.MarshalSessionPayload(data)
-	if err != nil {
-		return err
-	}
-	smBytes, err := json.Marshal(protocol.SessionMessage{Type: msgType, Data: raw})
-	if err != nil {
-		return err
-	}
-	envBytes, err := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: smBytes})
+	envBytes, err := encodeSessionFrame(msgType, "", data)
 	if err != nil {
 		return err
 	}
@@ -125,14 +117,33 @@ func (ds *DictationStream) AckSeq() int {
 	return ds.ackSeq
 }
 
+var dictationPCMPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 8192)
+		return &b
+	},
+}
+
 // Send streams one chunk of 16-bit mono PCM samples.
 func (ds *DictationStream) Send(ctx context.Context, samples []int16) error {
 	if len(samples) == 0 {
 		return nil
 	}
-	raw := make([]byte, len(samples)*2)
+	need := len(samples) * 2
+	bp := dictationPCMPool.Get().(*[]byte)
+	raw := *bp
+	if cap(raw) < need {
+		raw = make([]byte, need)
+	} else {
+		raw = raw[:need]
+	}
 	for i, v := range samples {
 		binary.LittleEndian.PutUint16(raw[i*2:], uint16(v))
+	}
+	encoded := base64.StdEncoding.EncodeToString(raw)
+	if cap(raw) <= 64<<10 {
+		*bp = raw
+		dictationPCMPool.Put(bp)
 	}
 	ds.mu.Lock()
 	if ds.err != nil {
@@ -150,7 +161,7 @@ func (ds *DictationStream) Send(ctx context.Context, samples []int16) error {
 	return ds.c.Notify(ctx, protocol.MsgDictationChunk, protocol.DictationChunkMessage{
 		DictationID: ds.id,
 		Seq:         seq,
-		AudioBase64: base64.StdEncoding.EncodeToString(raw),
+		AudioBase64: encoded,
 		Format:      ds.format,
 	})
 }

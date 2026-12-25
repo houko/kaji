@@ -56,7 +56,7 @@ func (s *Service) PendingCommitDiff(ctx context.Context, cwd string) (MetadataDi
 	untracked, _ := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
 	for _, rel := range nulList(untracked) {
 		// Large untracked files (logs, dumps, build output that is not ignored) are listed without a patch so they are never read into memory whole; the prompt truncates patches far below this size anyway.
-		if info, err := os.Stat(filepath.Join(cwd, rel)); err != nil || info.Size() > maxUntrackedPatchBytes {
+		if info, err := os.Stat(filepath.Join(cwd, rel)); err != nil || info.Size() > maxUntrackedPatchBytes || s.ownFile(cwd, filepath.Join(cwd, rel)) {
 			files = append(files, DiffStat{Path: rel, Change: "A"})
 			continue
 		}
@@ -79,6 +79,8 @@ func (s *Service) BranchDiff(ctx context.Context, cwd, baseRef string) (Metadata
 	// Without a common history the base tip itself is compared.
 	if point, err := s.branchPoint(ctx, cwd, baseRef); err == nil {
 		baseRef = point
+	} else {
+		baseRef = s.branchRef(ctx, cwd, baseRef)
 	}
 	// Both sides are named so uncommitted working tree changes stay out.
 	rangeArgs := []string{baseRef, "HEAD"}
@@ -110,33 +112,26 @@ func countAddedLines(patch string) int {
 	return n
 }
 
-// diffStats merges `git diff --name-status` and `--numstat` for the same arguments.
+// diffStats reads file statuses and line counts in a single `git diff --raw --numstat --no-renames -z` call.
 func diffStats(ctx context.Context, cwd string, args ...string) ([]DiffStat, error) {
-	nameStatus, err := runGit(ctx, cwd, append([]string{"diff", "--name-status", "--no-renames", "-z"}, args...)...)
+	out, err := runGit(ctx, cwd, append([]string{"--no-optional-locks", "diff", "--raw", "--numstat", "--no-renames", "-z"}, args...)...)
 	if err != nil {
 		return nil, err
 	}
-	numstat, err := runGit(ctx, cwd, append([]string{"diff", "--numstat", "--no-renames", "-z"}, args...)...)
-	if err != nil {
-		return nil, err
-	}
-	counts := parseNumstatZ(numstat)
-	var out []DiffStat
-	// Pairs of a status and a path.
-	fields := nulList(nameStatus)
-	for i := 0; i+1 < len(fields); i += 2 {
-		path := fields[i+1]
+	files, counts := parseRawAndNumstatZ(out, false)
+	outStats := make([]DiffStat, 0, len(files))
+	for _, f := range files {
 		change := "M"
-		switch fields[i][0] {
-		case 'A':
+		switch f.Status {
+		case diffStatusAdded:
 			change = "A"
-		case 'D':
+		case diffStatusDeleted:
 			change = "D"
 		}
-		c := counts[path]
-		out = append(out, DiffStat{Path: path, Change: change, Additions: c.add, Deletions: c.del})
+		c := counts[f.Path]
+		outStats = append(outStats, DiffStat{Path: f.Path, Change: change, Additions: c.add, Deletions: c.del})
 	}
-	return out, nil
+	return outStats, nil
 }
 
 // HasStagedChanges reports whether the index differs from HEAD, i.e. whether `git commit` has anything to record.
@@ -160,6 +155,8 @@ func (s *Service) RenameCurrentBranch(ctx context.Context, cwd, name string) err
 	if err := ValidateBranchSlug(name); err != nil {
 		return err
 	}
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
 	_, err := runGit(ctx, cwd, "branch", "-m", name)
 	return err
 }

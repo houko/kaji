@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -114,6 +115,7 @@ func (s *Service) ensureGroupWorkspace(g protocol.BotGroup, members []protocol.B
 		fmt.Fprintf(&brief, "- %s (@%s)%s — %s\n", m.Name, m.Handle, leadTag, firstNonEmpty(strings.TrimSpace(m.Purpose), "Bot teammate"))
 	}
 	_ = os.WriteFile(filepath.Join(dir, "GROUP.md"), []byte(brief.String()), 0o644)
+	invalidateGroupMemoryCache(dir)
 	return dir
 }
 
@@ -305,8 +307,12 @@ func groupFileName(dir, raw string) (string, error) {
 	if strings.EqualFold(name, groupMetaFileName) || strings.EqualFold(name, groupMemoryFileName) {
 		return "", fmt.Errorf("%q is reserved for group metadata/memory", name)
 	}
-	// On a disk that ignores case this name would reach a file of another spelling.
+	// On a disk that ignores case or how accented letters are composed, this name would reach a file of another spelling.
 	if exists(name) {
+		file, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil {
+			return "", err
+		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return "", err
@@ -316,9 +322,13 @@ func groupFileName(dir, raw string) (string, error) {
 			if e.Name() == name {
 				return name, nil
 			}
-			if strings.EqualFold(e.Name(), name) {
+			if info, err := e.Info(); err == nil && os.SameFile(info, file) {
 				other = e.Name()
 			}
+		}
+		if other != "" && !strings.EqualFold(other, name) {
+			// Both spellings look the same on a screen.
+			return "", fmt.Errorf("the group already has this file as %q, composed of other characters (%+q): use that name", other, other)
 		}
 		if other != "" {
 			return "", fmt.Errorf("the group already has this file as %q: use that name", other)
@@ -327,18 +337,76 @@ func groupFileName(dir, raw string) (string, error) {
 	return name, nil
 }
 
+type cachedGroupMemory struct {
+	dir    fileFingerprint
+	shared fileFingerprint
+	files  []fileFingerprint
+	snap   protocol.BotGroupMemorySnapshot
+}
+
+func (c *cachedGroupMemory) valid() bool {
+	if !c.dir.valid() || !c.shared.valid() {
+		return false
+	}
+	for i := range c.files {
+		if !c.files[i].valid() {
+			return false
+		}
+	}
+	return true
+}
+
+const maxGroupMemCacheEntries = 256
+
+var (
+	groupMemCacheMu sync.RWMutex
+	groupMemCache   = make(map[string]*cachedGroupMemory)
+)
+
+func invalidateGroupMemoryCache(dir string) {
+	if dir == "" {
+		return
+	}
+	groupMemCacheMu.Lock()
+	delete(groupMemCache, dir)
+	groupMemCacheMu.Unlock()
+}
+
+func cloneGroupMemorySnapshot(snap protocol.BotGroupMemorySnapshot, groupID string) protocol.BotGroupMemorySnapshot {
+	snap.GroupID = groupID
+	if len(snap.Files) > 0 {
+		snap.Files = slices.Clone(snap.Files)
+	}
+	return snap
+}
+
 func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapshot {
 	snap := protocol.BotGroupMemorySnapshot{
 		GroupID: g.ID,
 		Dir:     g.Dir,
 	}
-	if strings.TrimSpace(g.Dir) == "" {
+	dir := strings.TrimSpace(g.Dir)
+	if dir == "" {
 		return snap
 	}
-	if raw, err := os.ReadFile(filepath.Join(g.Dir, groupMemoryFileName)); err == nil {
-		snap.SharedMemory = string(raw)
+	groupMemCacheMu.RLock()
+	cached := groupMemCache[dir]
+	groupMemCacheMu.RUnlock()
+	if cached != nil && cached.valid() {
+		return cloneGroupMemorySnapshot(cached.snap, g.ID)
 	}
-	entries, err := os.ReadDir(g.Dir)
+
+	sharedPath := filepath.Join(dir, groupMemoryFileName)
+	entry := &cachedGroupMemory{
+		dir:    statFingerprint(dir),
+		shared: statFingerprint(sharedPath),
+	}
+	if entry.shared.exists {
+		if raw, err := os.ReadFile(sharedPath); err == nil {
+			snap.SharedMemory = string(raw)
+		}
+	}
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return snap
 	}
@@ -350,13 +418,14 @@ func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapsho
 		if strings.EqualFold(de.Name(), groupMetaFileName) || strings.EqualFold(de.Name(), groupMemoryFileName) {
 			continue
 		}
-		info, err := de.Info()
-		if err != nil {
+		full := filepath.Join(dir, de.Name())
+		fp := statFingerprint(full)
+		if !fp.exists {
 			continue
 		}
-		full := filepath.Join(g.Dir, de.Name())
+		entry.files = append(entry.files, fp)
 		content := ""
-		if info.Size() <= 32*1024 {
+		if fp.info.Size() <= 32*1024 {
 			if raw, rErr := os.ReadFile(full); rErr == nil {
 				content = string(raw)
 			}
@@ -365,15 +434,25 @@ func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapsho
 			Name:      de.Name(),
 			RelPath:   de.Name(),
 			Content:   content,
-			SizeBytes: info.Size(),
-			UpdatedAt: info.ModTime().UTC(),
+			SizeBytes: fp.info.Size(),
+			UpdatedAt: fp.info.ModTime().UTC(),
 		})
 	}
 	sort.Slice(files, func(i, j int) bool {
 		return files[i].UpdatedAt.After(files[j].UpdatedAt)
 	})
 	snap.Files = files
-	return snap
+
+	cachedSnap := snap
+	cachedSnap.GroupID = ""
+	entry.snap = cachedSnap
+	groupMemCacheMu.Lock()
+	if len(groupMemCache) >= maxGroupMemCacheEntries {
+		clear(groupMemCache)
+	}
+	groupMemCache[dir] = entry
+	groupMemCacheMu.Unlock()
+	return cloneGroupMemorySnapshot(snap, g.ID)
 }
 
 // GetGroupMemory returns the group's shared SHARED_MEMORY.md and shared workspace files.
@@ -444,6 +523,7 @@ func (s *Service) SetGroupMemory(req protocol.BotGroupMemoryUpdateRequest) (prot
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return protocol.BotGroupMemorySnapshot{}, err
 	}
+	invalidateGroupMemoryCache(g.Dir)
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: g.ID, Group: &g})
 	return readGroupMemorySnapshot(g), nil
 }
@@ -477,6 +557,7 @@ func (s *Service) WriteGroupFile(req protocol.BotGroupFileWriteRequest) (protoco
 	if err := os.WriteFile(filepath.Join(g.Dir, name), []byte(req.Content), 0o644); err != nil {
 		return protocol.BotGroupMemorySnapshot{}, err
 	}
+	invalidateGroupMemoryCache(g.Dir)
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: g.ID, Group: &g})
 	return readGroupMemorySnapshot(g), nil
 }
@@ -498,6 +579,7 @@ func (s *Service) DeleteGroupFile(req protocol.BotGroupFileDeleteRequest) (proto
 		if err := os.Remove(filepath.Join(g.Dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return protocol.BotGroupMemorySnapshot{}, err
 		}
+		invalidateGroupMemoryCache(g.Dir)
 	}
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: g.ID, Group: &g})
 	return readGroupMemorySnapshot(g), nil
@@ -816,21 +898,66 @@ func pickBestFitMember(content string, active []protocol.Bot) (protocol.Bot, boo
 	bestIdx := -1
 	bestScore := 0
 	tied := false
-	for i, m := range active {
+	var tokBuf [64]byte
+	for i := range active {
+		m := &active[i]
 		score := 0
-		if h := strings.ToLower(m.Handle); len(h) >= 3 && strings.Contains(lower, h) {
+		if len(m.Handle) >= 3 && containsFoldASCIIOrLower(lower, m.Handle) {
 			score += 4
 		}
-		if name := strings.ToLower(strings.TrimSpace(m.Name)); len(name) >= 2 && strings.Contains(lower, name) {
+		if name := strings.TrimSpace(m.Name); len(name) >= 2 && containsFoldASCIIOrLower(lower, name) {
 			score += 4
 		}
-		for _, tok := range strings.FieldsFunc(strings.ToLower(m.Purpose), func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r > 127)
-		}) {
-			if len(tok) < 3 {
-				continue
+		purpose := m.Purpose
+		pLen := len(purpose)
+		for pos := 0; pos < pLen; {
+			b := purpose[pos]
+			if b < 128 {
+				if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')) {
+					pos++
+					continue
+				}
+				start := pos
+				n := 0
+				asciiOnly := true
+				for pos < pLen {
+					c := purpose[pos]
+					if c >= 128 {
+						asciiOnly = false
+						break
+					}
+					if c >= 'A' && c <= 'Z' {
+						c += 'a' - 'A'
+					} else if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+						break
+					}
+					if n < len(tokBuf) {
+						tokBuf[n] = c
+						n++
+					}
+					pos++
+				}
+				if asciiOnly {
+					if n >= 3 && n < len(tokBuf) && strings.Contains(lower, string(tokBuf[:n])) {
+						score++
+					} else if n >= len(tokBuf) && strings.Contains(lower, strings.ToLower(purpose[start:pos])) {
+						score++
+					}
+					continue
+				}
+				pos = start
 			}
-			if strings.Contains(lower, tok) {
+			// Non-ASCII fallback for this token.
+			start := pos
+			for pos < pLen {
+				c := purpose[pos]
+				if c < 128 && !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+					break
+				}
+				pos++
+			}
+			tok := purpose[start:pos]
+			if len(tok) >= 3 && strings.Contains(lower, strings.ToLower(tok)) {
 				score++
 			}
 		}
@@ -846,6 +973,31 @@ func pickBestFitMember(content string, active []protocol.Bot) (protocol.Bot, boo
 		return active[bestIdx], true
 	}
 	return protocol.Bot{}, false
+}
+
+func containsFoldASCIIOrLower(lowerHaystack, needle string) bool {
+	if len(needle) == 0 {
+		return true
+	}
+	if len(needle) <= 64 {
+		var buf [64]byte
+		allASCII := true
+		for i := 0; i < len(needle); i++ {
+			c := needle[i]
+			if c >= 128 {
+				allASCII = false
+				break
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[i] = c
+		}
+		if allASCII {
+			return strings.Contains(lowerHaystack, string(buf[:len(needle)]))
+		}
+	}
+	return strings.Contains(lowerHaystack, strings.ToLower(needle))
 }
 
 func (s *Service) wakeGroupBots(

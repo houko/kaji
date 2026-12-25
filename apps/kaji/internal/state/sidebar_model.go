@@ -128,38 +128,48 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 	if sh.GroupingNow() != SidebarGroupProject {
 		return sh.InboxSections()
 	}
+	if sh.projectSections != nil {
+		return sh.projectSections.Get()
+	}
+	return sh.sidebarSectionsProject()
+}
+
+func workspaceMatchesProjectQuery(w protocol.Workspace, query string, hasSpace bool) bool {
+	if containsLower(w.Title, query) || containsLower(w.Branch, query) || containsLower(w.Cwd, query) || containsLower(w.Comment, query) {
+		return true
+	}
+	if hasSpace {
+		return strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+w.Comment), query)
+	}
+	return false
+}
+
+func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 	app := sh.app
 	all := app.Workspaces.Get()
 	agents := app.Agents.Get()
 	query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
+	queryHasSpace := strings.IndexByte(query, ' ') >= 0
 	labelID := app.SelectedLabelID.Get()
 	showArch := app.ShowArchived.Get()
 	activeFirst := app.SidebarActiveFirst.Get()
 	nested := sh.SidebarNested.Get()
 	hidden := sh.HiddenProvenance.Get()
-
-	urgency := func(wsID string) int {
-		switch sh.WorkspaceStatusBucket(wsID, agents) {
-		case "attention":
-			return 0
-		case "running":
-			return 1
-		}
-		return 2
-	}
+	prov := newProvenanceIndex(agents, hidden)
 
 	var pinned, regular []protocol.Workspace
-	for _, w := range all {
+	for i := range all {
+		w := all[i]
 		if w.Archived != showArch {
 			continue
 		}
 		if labelID != "" && !containsID(w.LabelIDs, labelID) {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+w.Comment), query) {
+		if query != "" && !workspaceMatchesProjectQuery(w, query, queryHasSpace) {
 			continue
 		}
-		if workspaceHiddenByProvenance(w, agents, hidden) {
+		if prov.hiddenWorkspace(w) {
 			continue
 		}
 		if w.Pinned {
@@ -168,9 +178,39 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 			regular = append(regular, w)
 		}
 	}
-	if activeFirst {
+	if activeFirst && len(regular) > 1 {
+		// Precompute urgency bucket per workspace in O(A) instead of scanning agents inside sort.SliceStable O(W log W * A).
+		// 0 = attention, 1 = running, 2 = idle/inactive (represented as absent or 2).
+		urgencyByWS := make(map[string]uint8, len(regular))
+		for i := range agents {
+			a := &agents[i]
+			if a.Archived {
+				continue
+			}
+			wsID := a.WorkspaceID
+			cur, ok := urgencyByWS[wsID]
+			if ok && cur == 0 {
+				continue
+			}
+			if protocol.AgentNeedsInput(*a) {
+				urgencyByWS[wsID] = 0
+				continue
+			}
+			if a.SideChatOf != "" {
+				continue
+			}
+			if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+				urgencyByWS[wsID] = 1
+			}
+		}
+		urgencyOf := func(wsID string) uint8 {
+			if u, ok := urgencyByWS[wsID]; ok {
+				return u
+			}
+			return 2
+		}
 		sort.SliceStable(regular, func(i, j int) bool {
-			ui, uj := urgency(regular[i].ID), urgency(regular[j].ID)
+			ui, uj := urgencyOf(regular[i].ID), urgencyOf(regular[j].ID)
 			if ui != uj {
 				return ui < uj
 			}
@@ -179,21 +219,20 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 	}
 
 	projects := app.Projects.Get()
+	projName := make(map[string]string, len(projects))
+	for i := range projects {
+		projName[projects[i].ID] = projects[i].Name
+	}
 	var out []SidebarSection
 	if len(pinned) > 0 {
 		out = append(out, SidebarSection{Kind: "pinned", Key: "pinned", Workspaces: pinned})
 	}
-	index := map[string]int{}
+	index := make(map[string]int, len(projects)+1)
 	for _, w := range regular {
 		pid := w.ProjectID
 		i, ok := index[pid]
 		if !ok {
-			name := ""
-			for _, p := range projects {
-				if p.ID == pid {
-					name = p.Name
-				}
-			}
+			name := projName[pid]
 			if name == "" && pid != "" {
 				name = baseName(w.Cwd)
 			}
@@ -204,9 +243,24 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 		out[i].Workspaces = append(out[i].Workspaces, w)
 	}
 	if nested {
+		collapsedList := sh.CollapsedSections.Get()
+		var collapsedSet map[string]struct{}
+		if len(collapsedList) > 0 {
+			collapsedSet = make(map[string]struct{}, len(collapsedList))
+			for _, k := range collapsedList {
+				collapsedSet[k] = struct{}{}
+			}
+		}
+		isTreeCollapsed := func(id string) bool {
+			if len(collapsedSet) == 0 {
+				return false
+			}
+			_, ok := collapsedSet[WorkspaceTreeKey(id)]
+			return ok
+		}
 		for i := range out {
 			if out[i].Kind == "project" {
-				sh.nestSection(&out[i])
+				out[i].Workspaces, out[i].Depth, out[i].Children = NestWorkspaces(out[i].Workspaces, isTreeCollapsed)
 			}
 		}
 	}

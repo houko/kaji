@@ -204,7 +204,7 @@ func TestViewerReadsRegisteredCheckouts(t *testing.T) {
 	}
 
 	// The binary download path has its own check.
-	for _, c := range []struct{ cwd, path string }{{rt.outside, "secret.txt"}, {rt.repo, "linked.txt"}, {rt.repo, "linked-dir/secret.txt"}, {filepath.Join(rt.repo, "linked-dir"), "secret.txt"}, {rt.repo, filepath.Join(rt.repo, "linked.txt")}} {
+	for _, c := range []struct{ cwd, path string }{{rt.outside, "secret.txt"}, {rt.repo, "linked.txt"}, {rt.repo, "linked-dir/secret.txt"}, {filepath.Join(rt.repo, "linked-dir"), "secret.txt"}, {rt.repo, filepath.Join(rt.repo, "linked.txt")}, {rt.repo, rt.repo + "/linked-dir/../linked.txt"}} {
 		if b, err := rt.viewer.DownloadFile(ctx, c.cwd, c.path); !refused(err) {
 			t.Fatalf("viewer download of %s in %s = %q, %v", c.path, c.cwd, b, err)
 		}

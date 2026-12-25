@@ -15,7 +15,7 @@ import (
 func TestComposerSaysWhatReturnDoes(t *testing.T) {
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		always := func() bool { return true }
 		return dragdrop.Area{Children: []core.Node{ComposerDock(cx, s, nil, always, always)}}
 	}, nsgotest.Size(900, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))

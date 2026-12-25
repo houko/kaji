@@ -481,3 +481,37 @@ func TestScheduleStartsAgainOnceItsDirectoryIsBack(t *testing.T) {
 		t.Fatalf("an unrelated change revived the schedule: %+v, %v", sc, err)
 	}
 }
+
+// A run someone stopped did not do its work, and its agent holds what it did until then.
+func TestStoppedRunFailsAndKeepsItsAgent(t *testing.T) {
+	for _, silent := range []bool{false, true} {
+		f := newFixture(t)
+		ws := &fakeWorkspaces{dir: t.TempDir()}
+		f.runner.SetWorkspaceOps(ws)
+		sc, err := f.runner.Create(protocol.Schedule{
+			Cron: "0 0 1 1 *", Prompt: "hang forever", Provider: "demo", Cwd: ws.dir, Silent: silent,
+			Isolation: protocol.ScheduleIsolationLocal, ArchiveOnFinish: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := f.runner.RunOnce(sc.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.abortAndWait(t, run.AgentID)
+		f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+		if got := f.runs(t, sc.ID)[0]; got.Status != protocol.ScheduleRunFailed || !strings.Contains(got.Error, "stopped") {
+			t.Fatalf("silent %v: run = %+v", silent, got)
+		}
+		if snap, _ := f.agents.Get(run.AgentID); snap.Archived {
+			t.Fatalf("silent %v: the stopped agent was archived", silent)
+		}
+		ws.mu.Lock()
+		archived := len(ws.archived)
+		ws.mu.Unlock()
+		if archived != 0 {
+			t.Fatalf("silent %v: the stopped run's workspace was archived", silent)
+		}
+	}
+}

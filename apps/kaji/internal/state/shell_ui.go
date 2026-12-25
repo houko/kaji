@@ -99,8 +99,11 @@ func WorkspaceArchiveRisk(w protocol.Workspace) ArchiveRisk {
 
 // ShellUIState holds the workspace shell's UI state ported from Paseo: sidebar grouping and multi-select, per-workspace tab layouts, shortcut overrides, theme variants, onboarding, the changelog and window bounds.
 type ShellUIState struct {
-	TaskFamily *core.Memo[TaskFamily]
-	app        *AppState
+	TaskFamily      *core.Memo[TaskFamily]
+	completedSet    *core.Memo[map[string]bool]
+	projectSections *core.Memo[[]SidebarSection]
+	inboxSections   *core.Memo[cachedInboxSections]
+	app             *AppState
 
 	// SidebarGrouping is how the user has the sidebar group its one list (SidebarGroupStatus or SidebarGroupProject), "" until they choose; GroupingNow is what applies.
 	SidebarGrouping *core.Persisted[string]
@@ -110,10 +113,12 @@ type ShellUIState struct {
 	SidebarShowBranch *core.Persisted[bool]
 	SidebarShowSource *core.Persisted[bool]
 	// SidebarMigrated records that the list and inbox modes were folded into SidebarGrouping (migrateSidebarModes); SidebarProjectHint offers a list-mode user grouping by project until the user answers it.
-	SidebarMigrated     *core.Persisted[bool]
-	SidebarProjectHint  *core.Persisted[bool]
-	CollapsedSections   *core.Persisted[[]string]
-	ThemeVariant        *core.Persisted[string]
+	SidebarMigrated    *core.Persisted[bool]
+	SidebarProjectHint *core.Persisted[bool]
+	CollapsedSections  *core.Persisted[[]string]
+	ThemeVariant       *core.Persisted[string]
+	// ShortcutsRebind counts the requests to bind the app's shortcuts again, ahead of the keys a view that was just shown bound for itself.
+	ShortcutsRebind     *core.Signal[int]
 	ShortcutOverrides   *core.Persisted[map[string]string]
 	OnboardingCompleted *core.Persisted[bool]
 	LastSeenRelease     *core.Persisted[string]
@@ -238,6 +243,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		removalsTold:              core.NewPersisted(cx, "kaji.worktreeRemovalsTold", map[string]string{}, core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
+		ShortcutsRebind:           core.NewSignal(cx, 0),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
 		LastSeenRelease:           core.NewPersisted(cx, "kaji.lastSeenRelease", "", core.PersistOptions{}),
@@ -304,6 +310,9 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		}
 		return BuildTaskFamily(app.Agents.Get(), app.SelectedAgentID.Get())
 	}, nil)
+	sh.completedSet = core.NewMemoFunc(cx, sh.computeCompletedSet, nil)
+	sh.projectSections = core.NewMemoFunc(cx, sh.sidebarSectionsProject, nil)
+	sh.inboxSections = core.NewMemoFunc(cx, sh.computeInboxSections, nil)
 	sh.migrateSidebarModes(cx)
 	sh.watchLayout(cx)
 	sh.watchToolPanes(cx)

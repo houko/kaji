@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/agent/prwatch"
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
+	"github.com/yldm-ai/kaji/packages/daemon/canvas"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
@@ -33,10 +34,14 @@ type ExtendedDeps struct {
 	Computer ComputerTools
 	// Ops runs workspace, terminal, script, schedule and provider operations; nil leaves those tools out.
 	Ops DaemonOps
+	// MachineStatus reads this host's live load for placing swarm workers; nil counts as idle.
+	MachineStatus func(ctx context.Context) protocol.MachineStatus
 	// Config returns the live daemon config used for tool group and per-provider tool policies; nil enables every tool.
 	Config func() protocol.DaemonConfig
 	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
 	ChangeRequests *prwatch.Watches
+	// Canvases backs swarms that paint, canvas_look and canvas_draw; nil leaves them out.
+	Canvases *canvas.Boards
 	// Locks backs acquire_lock, release_lock and list_locks; nil leaves them out.
 	Locks *locks.Table
 	// Boards backs the Kanban board tools; nil leaves them out.
@@ -98,6 +103,10 @@ type Server struct {
 	deps    ExtendedDeps
 	handler http.Handler
 	remote  *remoteHostsRef
+	swarms  *swarmScheduler
+	// done is closed when the daemon stops.
+	done     chan struct{}
+	stopOnce sync.Once
 }
 
 type callerKey struct{}
@@ -115,7 +124,7 @@ func CallerFrom(ctx context.Context) string {
 
 // NewServer builds the agent MCP endpoint.
 func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...ExtendedDeps) *Server {
-	s := &Server{st: st, agents: am, git: gitSvc, remote: &remoteHostsRef{}}
+	s := &Server{st: st, agents: am, git: gitSvc, remote: &remoteHostsRef{}, swarms: newSwarmScheduler(), done: make(chan struct{})}
 	if len(ext) > 0 {
 		s.deps = ext[0]
 	}
@@ -127,6 +136,21 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 	}, nil)
 	return s
 }
+
+// ResumeSwarms goes on with the swarms of the previous daemon. It runs once the host links are there.
+func (s *Server) ResumeSwarms() {
+	s.agents.SetSwarmListener(func(swarmID, childID string) {
+		s.painterDone(childID)
+		s.swarms.ended(childID)
+		s.swarms.wake(s, swarmID)
+	})
+	for _, sw := range s.agents.Swarms() {
+		s.swarms.wake(s, sw.ID)
+	}
+}
+
+// Close stops starting swarm workers.
+func (s *Server) Close() { s.stopOnce.Do(func() { close(s.done) }) }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.handler.ServeHTTP(w, r)
@@ -237,6 +261,8 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerPromptTools(c)
 	s.registerReviewTools(c)
 	s.registerLeadTools(c)
+	s.registerSwarmTool(c)
+	s.registerCanvasTools(c)
 	s.registerAdvisorTools(c)
 	s.registerLockTools(c)
 	registerRemoteHostTools(c, s.remote)

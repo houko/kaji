@@ -22,9 +22,16 @@ type RemoteHosts interface {
 	Call(ctx context.Context, serverID, msgType string, req, out any) error
 }
 
+// Placer creates a workspace with its agent on the least loaded host.
+type Placer func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
+
+// serverAuto is the server_id that lets the daemon choose the host.
+const serverAuto = "auto"
+
 type remoteHostsRef struct {
 	mu    sync.RWMutex
 	hosts RemoteHosts
+	place Placer
 }
 
 func (r *remoteHostsRef) get() RemoteHosts {
@@ -38,6 +45,19 @@ func (s *Server) SetRemoteHosts(h RemoteHosts) {
 	s.remote.mu.Lock()
 	s.remote.hosts = h
 	s.remote.mu.Unlock()
+}
+
+// SetPlacer wires server_id "auto" of create_agent.
+func (s *Server) SetPlacer(p Placer) {
+	s.remote.mu.Lock()
+	s.remote.place = p
+	s.remote.mu.Unlock()
+}
+
+func (r *remoteHostsRef) placer() Placer {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.place
 }
 
 func (r *remoteHostsRef) isLocal(serverID string) bool {
@@ -103,7 +123,7 @@ func fillMachineStatus(ctx context.Context, h RemoteHosts, out []hostSummary) {
 func registerRemoteHostTools(c *catalog, remote *remoteHostsRef) {
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "list_hosts",
-		Description: "List connected Kaji hosts this daemon can delegate to, with each online host's machine status (cores, CPU busy percent, load, available memory, free disk, battery, seconds since the last keyboard or mouse input, running agents) to help pick an idle host. Pass a host's serverId as server_id to list_workspaces, list_agents, create_agent, send_agent_message, wait_for_agent or stop_agent to act on that host.",
+		Description: "List connected Kaji hosts this daemon can delegate to, with each online host's machine status (cores, CPU busy percent, load, available memory, free disk, battery, seconds since the last keyboard or mouse input, running agents) to help pick an idle host; create_agent with server_id \"auto\" picks the least loaded one by itself. Pass a host's serverId as server_id to list_workspaces, list_agents, create_agent, send_agent_message, wait_for_agent or stop_agent to act on that host.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listHostsInput) (*sdkmcp.CallToolResult, any, error) {
 		h := remote.get()
 		out := []hostSummary{}

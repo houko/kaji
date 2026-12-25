@@ -45,7 +45,7 @@ func profileEditCommands() []*cobra.Command {
 			if name == "" {
 				return errors.New("a profile name is required")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				if err := checkProfileName(ctx, cl, name, ""); err != nil {
 					return err
 				}
@@ -67,13 +67,13 @@ func profileEditCommands() []*cobra.Command {
 		Short: "Change a profile; agents that exist already keep what they were created with",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !slices.ContainsFunc([]string{"name", "provider", "model", "mode", "thinking", "description", "system-prompt", "system-prompt-file", "mcp-file"}, cmd.Flags().Changed) {
-				return errors.New("nothing to update: pass --name, --provider, --model, --mode, --thinking, --description, --system-prompt, --system-prompt-file or --mcp-file")
+			if !slices.ContainsFunc([]string{"name", "provider", "model", "mode", "thinking", "option", "description", "system-prompt", "system-prompt-file", "mcp-file"}, cmd.Flags().Changed) {
+				return errors.New("nothing to update: pass --name, --provider, --model, --mode, --thinking, --option, --description, --system-prompt, --system-prompt-file or --mcp-file")
 			}
 			if cmd.Flags().Changed("name") && strings.TrimSpace(newName) == "" {
 				return errors.New("--name cannot be empty")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				p, err := cmdutil.FindProfile(ctx, cl, args[0])
 				if err != nil {
 					return err
@@ -135,6 +135,7 @@ func checkProfileName(ctx context.Context, cl *client.Client, name, ownID string
 type profileFlags struct {
 	provider, model, mode, thinking, description string
 	systemPrompt, systemPromptFile, mcpFile      string
+	options                                      []string
 }
 
 func (o *profileFlags) register(cmd *cobra.Command) {
@@ -143,6 +144,7 @@ func (o *profileFlags) register(cmd *cobra.Command) {
 	f.StringVar(&o.model, "model", "", "Model ID (empty: the provider's default)")
 	f.StringVar(&o.mode, "mode", "", "Execution mode (default, plan, full-access)")
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID")
+	f.StringArrayVar(&o.options, "option", nil, "Provider option key=value, on or off for a toggle; key= takes it out (repeatable; see kaji provider models --options)")
 	f.StringVar(&o.description, "description", "", "What the profile is for")
 	f.StringVar(&o.systemPrompt, "system-prompt", "", "Instructions an agent of the profile starts with")
 	f.StringVar(&o.systemPromptFile, "system-prompt-file", "", "Read the instructions from a UTF-8 text file")
@@ -187,19 +189,38 @@ func (o *profileFlags) apply(ctx context.Context, cmd *cobra.Command, cl *client
 		}
 		p.McpServers = servers
 	}
-	if !changed("provider") && !changed("model") && !changed("mode") && !changed("thinking") {
+	if !changed("provider") && !changed("model") && !changed("mode") && !changed("thinking") && !changed("option") {
 		return nil
 	}
 	entry, err := cmdutil.FindProvider(ctx, cl, p.Provider)
 	if err != nil {
 		return err
 	}
-	if changed("mode") {
-		if err := cmdutil.CheckProviderMode(entry, p.Mode); err != nil {
-			return err
-		}
+	choice := cmdutil.ProviderChoice{CurrentModel: p.Model, Options: o.options, RemoveOptions: p.ID != ""}
+	if changed("provider") || changed("model") {
+		choice.Model = p.Model
 	}
-	return cmdutil.CheckProviderChoice(entry, p.Model, p.ThinkingOption)
+	if changed("provider") || changed("model") || changed("thinking") {
+		choice.Thinking = p.ThinkingOption
+	}
+	if changed("mode") {
+		choice.Mode = p.Mode
+	}
+	options, err := cmdutil.CheckProviderChoice(ctx, cl, entry, choice)
+	if err != nil {
+		return err
+	}
+	for key, value := range options {
+		if value == nil {
+			delete(p.ProviderOptions, key)
+			continue
+		}
+		if p.ProviderOptions == nil {
+			p.ProviderOptions = map[string]any{}
+		}
+		p.ProviderOptions[key] = value
+	}
+	return nil
 }
 
 func readMcpServers(path string) (map[string]protocol.McpServerConfig, error) {
@@ -249,6 +270,7 @@ func printProfile(p protocol.AgentProfile) {
 	fmt.Printf("%s (%s, %s)\n", p.Name, p.ID, kind)
 	for _, row := range [][2]string{
 		{"Description", p.Description}, {"Provider", p.Provider}, {"Model", p.Model}, {"Mode", p.Mode}, {"Thinking", p.ThinkingOption},
+		{"Options", cmdutil.OptionsLabel(p.ProviderOptions)},
 		{"MCP servers", strings.Join(slices.Sorted(maps.Keys(p.McpServers)), ", ")}, {"Skills", strings.Join(p.Skills, ", ")},
 	} {
 		if row[1] != "" {

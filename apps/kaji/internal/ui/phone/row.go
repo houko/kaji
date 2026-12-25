@@ -134,7 +134,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 	}, OnLongPress: r.OnLongPress,
 		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 9, Left: Inset, Right: Inset, Bottom: 9}, MinHeight: core.Pt(68)},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
+			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: focusRingNeg2}
 		},
 		Children: []core.Node{
 			r.Avatar,
@@ -164,11 +164,17 @@ func (r Row) Render(cx *core.Scope) core.Node {
 	return core.View{Children: out}
 }
 
+var (
+	focusRing2       = ui.FocusRing(2)
+	focusRingNeg2    = ui.FocusRing(-2)
+	activeOpacity70  = &core.Style{Opacity: core.Alpha(.7)}
+	pressedStyleVal  = core.Style{Active: activeOpacity70, FocusVisible: focusRing2}
+	pressedStyleFunc = func() core.Style { return pressedStyleVal }
+)
+
 // Pressed is how a target of the kit looks under a finger and with the focus.
 func Pressed(cx *core.Scope) func() core.Style {
-	return func() core.Style {
-		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(2)}
-	}
+	return pressedStyleFunc
 }
 
 // Hairline separates rows from the text edge on. In a Section it hides after the last row.
@@ -279,7 +285,7 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 	return base.Button{TestID: r.TestID, LabelFunc: label, Selected: r.Checked, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(6, Inset)},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
+			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: focusRingNeg2}
 		},
 		Children: kids}
 }

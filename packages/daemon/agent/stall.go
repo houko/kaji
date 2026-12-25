@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -64,6 +65,8 @@ type turnStallWatch struct {
 	// minutes reads the daemon's turn_stall_minutes; nil uses protocol.DefaultTurnStallMinutes.
 	minutes func() int
 	turns   map[string]*turnWatchdog
+	// active mirrors turns for lock-free reads on noteTurnProgress and LastProgressAt.
+	active sync.Map // map[string]*turnWatchdog
 	// minute, slice, suspendGap and grace default to the real durations; tests shrink them.
 	minute, slice, suspendGap, grace time.Duration
 }
@@ -77,9 +80,11 @@ type turnWatchdog struct {
 	settled chan struct{}
 	// finish settles the turn with the watchdog's error when its provider does not return.
 	finish func(error)
-	// counter and lastProgress are guarded by turnStallWatch.mu.
+	// counter and seenSeq are guarded by turnStallWatch.mu; progressNano and progressSeq are updated atomically.
 	counter      stallCounter
-	lastProgress time.Time
+	seenSeq      uint64
+	progressNano atomic.Int64
+	progressSeq  atomic.Uint64
 }
 
 // turnStalledError ends a turn the stall watchdog stopped. It does not wrap context.Canceled, so the turn settles as failed rather than canceled.
@@ -105,13 +110,12 @@ func (m *Manager) SetTurnStallMinutes(fn func() int) {
 
 // LastProgressAt reports when the agent's running turn last made progress; ok is false when no watched turn is running.
 func (m *Manager) LastProgressAt(agentID string) (at time.Time, ok bool) {
-	m.stall.mu.Lock()
-	defer m.stall.mu.Unlock()
-	w := m.stall.turns[agentID]
-	if w == nil {
+	v, ok := m.stall.active.Load(agentID)
+	if !ok {
 		return time.Time{}, false
 	}
-	return w.lastProgress.UTC(), true
+	w := v.(*turnWatchdog)
+	return time.Unix(0, w.progressNano.Load()).UTC(), true
 }
 
 // wallNow strips the monotonic reading, so elapsed time includes any system sleep.
@@ -146,6 +150,7 @@ func (m *Manager) watchTurnWith(la *liveAgent, agentID, turnID string, override 
 	}
 	if old := m.stall.turns[agentID]; old != nil {
 		delete(m.stall.turns, agentID)
+		m.stall.active.Delete(agentID)
 		close(old.settled)
 	}
 	if minutes <= 0 {
@@ -155,29 +160,28 @@ func (m *Manager) watchTurnWith(la *liveAgent, agentID, turnID string, override 
 	limit := time.Duration(minutes) * orDefault(m.stall.minute, time.Minute)
 	slice := orDefault(m.stall.slice, turnStallSlice)
 	w := &turnWatchdog{
-		agentID:      agentID,
-		turnID:       turnID,
-		minutes:      minutes,
-		settled:      make(chan struct{}),
-		finish:       finish,
-		counter:      newStallCounter(limit, slice, orDefault(m.stall.suspendGap, turnStallSuspendGap), now),
-		lastProgress: now,
+		agentID: agentID,
+		turnID:  turnID,
+		minutes: minutes,
+		settled: make(chan struct{}),
+		finish:  finish,
+		counter: newStallCounter(limit, slice, orDefault(m.stall.suspendGap, turnStallSuspendGap), now),
 	}
+	w.progressNano.Store(now.UnixNano())
 	if m.stall.turns == nil {
 		m.stall.turns = make(map[string]*turnWatchdog)
 	}
 	m.stall.turns[agentID] = w
+	m.stall.active.Store(agentID, w)
 	go m.runStallWatchdog(la, w, slice, orDefault(m.stall.grace, turnStallAbortGrace))
 }
 
 // noteTurnProgress re-arms the agent's stall watchdog. Every stream event counts as progress; usage and snapshot updates do not travel as stream events, so those heartbeats never keep a hung turn alive.
 func (m *Manager) noteTurnProgress(agentID string) {
-	m.stall.mu.Lock()
-	defer m.stall.mu.Unlock()
-	if w := m.stall.turns[agentID]; w != nil {
-		now := wallNow()
-		w.counter.progress(now)
-		w.lastProgress = now
+	if v, ok := m.stall.active.Load(agentID); ok {
+		w := v.(*turnWatchdog)
+		w.progressNano.Store(time.Now().UnixNano())
+		w.progressSeq.Add(1)
 	}
 }
 
@@ -187,6 +191,7 @@ func (m *Manager) settleTurnWatch(agentID, turnID string) {
 	defer m.stall.mu.Unlock()
 	if w := m.stall.turns[agentID]; w != nil && w.turnID == turnID {
 		delete(m.stall.turns, agentID)
+		m.stall.active.Delete(agentID)
 		close(w.settled)
 	}
 }
@@ -202,6 +207,10 @@ func (m *Manager) runStallWatchdog(la *liveAgent, w *turnWatchdog, slice, grace 
 		}
 		paused := m.stallPaused(la, w.agentID)
 		m.stall.mu.Lock()
+		if seq := w.progressSeq.Load(); seq != w.seenSeq {
+			w.seenSeq = seq
+			w.counter.progress(time.Unix(0, w.progressNano.Load()))
+		}
 		expired := w.counter.tick(wallNow(), paused)
 		m.stall.mu.Unlock()
 		if expired {

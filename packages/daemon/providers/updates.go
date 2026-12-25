@@ -42,9 +42,14 @@ var updateSpecs = map[string]updateSpec{
 	"opencode": {args: []string{"upgrade"}},
 }
 
+type updateCacheKey struct {
+	kind string
+	bin  string
+}
+
 var (
-	updateCacheMu sync.Mutex
-	updateCache   = map[string]cachedUpdateCheck{}
+	updateCacheMu sync.RWMutex
+	updateCache   = map[updateCacheKey]cachedUpdateCheck{}
 	releaseClient = &http.Client{Timeout: 15 * time.Second}
 )
 
@@ -233,10 +238,10 @@ func (r *Registry) CheckUpdate(ctx context.Context, providerID string, force boo
 		result.Status, result.Message = "unknown", "this provider has no release check"
 		return result, nil
 	}
-	key := pp.kind + "\x00" + bin
-	updateCacheMu.Lock()
+	key := updateCacheKey{kind: pp.kind, bin: bin}
+	updateCacheMu.RLock()
 	cached, hit := updateCache[key]
-	updateCacheMu.Unlock()
+	updateCacheMu.RUnlock()
 	// On battery the cached result is kept four times as long, so background checks run less often (power.StretchInterval).
 	if hit && !force && time.Since(cached.at) < power.StretchInterval(updateCheckTTL) {
 		c := cached.check
@@ -289,12 +294,23 @@ func (r *Registry) decorate(snap *protocol.ProviderSnapshotEntry) {
 		snap.Steers = ok && sp.SupportsSteering()
 	}
 	pp, ok := r.profile(snap.Provider)
-	if !ok || snap.BinaryPath == "" {
+	if !ok {
 		return
 	}
-	updateCacheMu.Lock()
-	cached, hit := updateCache[pp.kind+"\x00"+snap.BinaryPath]
-	updateCacheMu.Unlock()
+	decorateWithKind(pp.kind, snap)
+}
+
+func decorateWithKind(kind string, snap *protocol.ProviderSnapshotEntry) {
+	if snap.BinaryPath == "" {
+		return
+	}
+	updateCacheMu.RLock()
+	if len(updateCache) == 0 {
+		updateCacheMu.RUnlock()
+		return
+	}
+	cached, hit := updateCache[updateCacheKey{kind: kind, bin: snap.BinaryPath}]
+	updateCacheMu.RUnlock()
 	if hit && cached.check.Status == "available" {
 		snap.UpdateAvailable = true
 		snap.LatestVersion = cached.check.LatestVersion
@@ -326,7 +342,7 @@ func (r *Registry) UpdateProvider(ctx context.Context, providerID string) (proto
 	out := strings.TrimSpace(buf.String())
 
 	updateCacheMu.Lock()
-	delete(updateCache, pp.kind+"\x00"+bin)
+	delete(updateCache, updateCacheKey{kind: pp.kind, bin: bin})
 	updateCacheMu.Unlock()
 	verCacheMu.Lock()
 	delete(verCache, binaryStamp(bin))

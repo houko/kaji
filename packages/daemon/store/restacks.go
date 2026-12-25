@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS restacks (
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_restacks_status ON restacks(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_restacks_ws ON restacks(workspace_id);
 `
 
 func (s *Store) migrateRestacks() error {
@@ -49,8 +50,8 @@ func (s *Store) SaveRestack(r protocol.Restack) (protocol.Restack, error) {
 
 // GetRestack returns one restack by ID.
 func (s *Store) GetRestack(id string) (protocol.Restack, bool, error) {
-	var raw string
-	err := s.db.QueryRow(`SELECT data FROM restacks WHERE id = ?`, id).Scan(&raw)
+	var raw []byte
+	err := s.roDB().QueryRow(`SELECT data FROM restacks WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.Restack{}, false, nil
 	}
@@ -58,24 +59,24 @@ func (s *Store) GetRestack(id string) (protocol.Restack, bool, error) {
 		return protocol.Restack{}, false, err
 	}
 	var r protocol.Restack
-	return r, true, json.Unmarshal([]byte(raw), &r)
+	return r, true, json.Unmarshal(raw, &r)
 }
 
 // ListPendingRestacks returns the restacks still waiting for their agent's turn to end, oldest first.
 func (s *Store) ListPendingRestacks() ([]protocol.Restack, error) {
-	rows, err := s.db.Query(`SELECT data FROM restacks WHERE status = ? ORDER BY created_at ASC, rowid ASC`, string(protocol.RestackPending))
+	rows, err := s.roDB().Query(`SELECT data FROM restacks WHERE status = ? ORDER BY created_at ASC, rowid ASC`, string(protocol.RestackPending))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.Restack
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var r protocol.Restack
-		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -93,11 +94,22 @@ func (s *Store) DeleteRestack(id string) error {
 
 // FindTimelineRowByItemID returns the active timeline row of agentID whose item has itemID, such as the user row of a prompt sent with a client message ID.
 func (s *Store) FindTimelineRowByItemID(agentID, itemID string) (protocol.TimelineRow, bool, error) {
-	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND json_extract(item_json, '$.id') = ? ORDER BY seq DESC LIMIT 1`, agentID, itemID)
+	if itemID == "" {
+		return protocol.TimelineRow{}, false, nil
+	}
+	var (
+		q   *sql.Rows
+		err error
+	)
+	if s.stmts != nil && s.stmts.findTimelineByItemID != nil {
+		q, err = s.stmts.findTimelineByItemID.Query(agentID, itemID)
+	} else {
+		q, err = s.roDB().Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND item_id != '' AND item_id = ? AND retired = 0 ORDER BY seq DESC LIMIT 1`, agentID, itemID)
+	}
 	if err != nil {
 		return protocol.TimelineRow{}, false, err
 	}
-	rows, err := scanTimelineRows(agentID, q)
+	rows, err := scanTimelineRows(agentID, q, 1)
 	if err != nil || len(rows) == 0 {
 		return protocol.TimelineRow{}, false, err
 	}

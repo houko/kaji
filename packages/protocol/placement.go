@@ -1,0 +1,152 @@
+package protocol
+
+import "time"
+
+// Placement across hosts: every daemon reports its live load and enforces its own caps, and the daemon a client talks to starts new work on the least loaded of the hosts it is linked to, itself included.
+const (
+	// MsgHostLoadReq reads the live load of the daemon that answers.
+	MsgHostLoadReq  = "host.load.get.request"
+	MsgHostLoadResp = "host.load.get.response"
+	// MsgHostReserveReq asks a daemon to keep room for a workspace that is about to be created there. The daemon refuses when it has reached a cap or cannot do the work.
+	MsgHostReserveReq  = "host.load.reserve.request"
+	MsgHostReserveResp = "host.load.reserve.response"
+	// MsgPlacementStatusReq lists the hosts new work can go to, as the daemon that answers sees them.
+	MsgPlacementStatusReq  = "placement.get_status.request"
+	MsgPlacementStatusResp = "placement.get_status.response"
+)
+
+// Defaults of PlacementConfig.
+const (
+	DefaultPlacementMaxCPUPercent    = 80
+	DefaultPlacementMaxMemoryPercent = 85
+	DefaultPlacementMinFreeDiskGB    = 10
+)
+
+// PlacementConfig caps what automatic placement may start on this machine, so that the other work on it keeps its share. It does not limit what a user starts on this host by choosing it. A zero cap means its default.
+type PlacementConfig struct {
+	// Disabled keeps automatically placed work off this machine.
+	Disabled bool `json:"disabled,omitempty" yaml:"disabled,omitempty"`
+	// MaxSessions is how many agents may run at once; 0 allows one per core, and at most one per 2 GB of memory.
+	MaxSessions int `json:"maxSessions,omitempty" yaml:"max_sessions,omitempty"`
+	// MaxCPUPercent and MaxMemoryPercent are how busy the whole machine may be, whatever keeps it busy.
+	MaxCPUPercent    int `json:"maxCpuPercent,omitempty" yaml:"max_cpu_percent,omitempty"`
+	MaxMemoryPercent int `json:"maxMemoryPercent,omitempty" yaml:"max_memory_percent,omitempty"`
+	// MinFreeDiskGB is the free space that must be left on every volume with workspaces.
+	MinFreeDiskGB int `json:"minFreeDiskGb,omitempty" yaml:"min_free_disk_gb,omitempty"`
+}
+
+// Effective is the config with its defaults filled in and its caps in range, for a machine with that many cores and bytes of memory.
+func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfig {
+	if c.MaxSessions <= 0 {
+		c.MaxSessions = max(cores, 1)
+		if memoryTotal > 0 {
+			c.MaxSessions = max(min(c.MaxSessions, int(memoryTotal/(2<<30))), 1)
+		}
+	}
+	percent := func(v, def int) int {
+		if v <= 0 {
+			return def
+		}
+		return min(v, 100)
+	}
+	c.MaxCPUPercent = percent(c.MaxCPUPercent, DefaultPlacementMaxCPUPercent)
+	c.MaxMemoryPercent = percent(c.MaxMemoryPercent, DefaultPlacementMaxMemoryPercent)
+	if c.MinFreeDiskGB <= 0 {
+		c.MinFreeDiskGB = DefaultPlacementMinFreeDiskGB
+	}
+	return c
+}
+
+// Reasons why a host takes no automatically placed work.
+const (
+	PlacementOff      = "off"      // PlacementConfig.Disabled
+	PlacementDraining = "draining" // the daemon is about to be replaced
+	PlacementSessions = "sessions"
+	PlacementCPU      = "cpu"
+	PlacementMemory   = "memory"
+	PlacementDisk     = "disk"
+	PlacementOffline  = "offline"
+	PlacementOutdated = "outdated" // the daemon predates placement
+	PlacementNoAnswer = "no_answer"
+	// These depend on the work and only occur in HostReserveResponse.
+	PlacementNoProject  = "no_project"
+	PlacementNoProvider = "no_provider"
+	PlacementOtherBase  = "other_base"
+)
+
+// HostLoad is how busy a machine is, measured against its caps.
+type HostLoad struct {
+	Cores int `json:"cores"`
+	// CPUPercent is the higher of the busy share of all cores and the one-minute load average per core, smoothed over some seconds. It goes above 100 when work waits for a core.
+	CPUPercent    *float64 `json:"cpuPercent"`
+	MemoryPercent *float64 `json:"memoryPercent"`
+	// DiskFree is the free space of the fullest volume with workspaces.
+	DiskFree *uint64 `json:"diskFree"`
+	// Running counts the agents at work and Reserved the ones that are about to start.
+	Running  int `json:"running"`
+	Reserved int `json:"reserved"`
+	// Workers counts the processes that hold agent sessions, idle ones included.
+	Workers int `json:"workers"`
+	// Queued counts the messages and schedule runs that wait for their turn.
+	Queued int `json:"queued"`
+	// Caps are the caps in effect.
+	Caps PlacementConfig `json:"caps"`
+	// Score is the share of its caps that the machine uses, by the cap that is closest: 1 is full. New work goes to the lowest score.
+	Score     float64 `json:"score"`
+	Accepting bool    `json:"accepting"`
+	// Reason says why the machine does not accept work.
+	Reason      string    `json:"reason,omitempty"`
+	CollectedAt time.Time `json:"collectedAt"`
+}
+
+// HostReserveRequest describes the work a host is asked to keep room for.
+type HostReserveRequest struct {
+	// RemoteURL finds the host's own checkout of the project.
+	RemoteURL string `json:"remoteUrl,omitempty"`
+	// BaseBranch and BaseCommit are where the new worktree starts. A host whose worktree would start elsewhere refuses, so that work never starts without commits that were not pushed.
+	BaseBranch string `json:"baseBranch,omitempty"`
+	BaseCommit string `json:"baseCommit,omitempty"`
+	// Provider is the provider the agent needs, or empty.
+	Provider string `json:"provider,omitempty"`
+}
+
+// HostReserveResponse is a reservation, or the reason why there is none.
+type HostReserveResponse struct {
+	ID string `json:"id,omitempty"`
+	// ProjectID is the host's project for the requested remote.
+	ProjectID string   `json:"projectId,omitempty"`
+	Reason    string   `json:"reason,omitempty"`
+	Load      HostLoad `json:"load"`
+}
+
+// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin can leave the daemon's own host.
+type PlacementRequest struct {
+	// Provider is the provider the workspace is for, when the request has no InitialAgent that names it.
+	Provider string `json:"provider,omitempty"`
+}
+
+// PlacedHost is the connected host a workspace was created on.
+type PlacedHost struct {
+	ID       string `json:"id"`
+	ServerID string `json:"serverId,omitempty"`
+	Name     string `json:"name"`
+}
+
+// PlacementHost is a host new work can go to.
+type PlacementHost struct {
+	// ID is the connected host's ID, or empty for the daemon that answers.
+	ID       string `json:"id"`
+	ServerID string `json:"serverId"`
+	Name     string `json:"name"`
+	// Load is the last reading, nil before the first and for a host that is out of reach.
+	Load *HostLoad `json:"load,omitempty"`
+	// Reason says why the host gets no work now; empty means that it can.
+	Reason string `json:"reason,omitempty"`
+	// Next marks the host that gets the next work.
+	Next bool `json:"next,omitempty"`
+}
+
+// PlacementStatus lists the hosts, the daemon that answers first.
+type PlacementStatus struct {
+	Hosts []PlacementHost `json:"hosts"`
+}

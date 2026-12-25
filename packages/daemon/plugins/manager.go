@@ -124,16 +124,11 @@ func (m *Manager) List() ([]protocol.PluginManifest, error) {
 }
 
 func (m *Manager) get(id string) (protocol.PluginManifest, bool) {
-	list, err := m.store.ListPlugins()
+	p, ok, err := m.store.GetPlugin(id)
 	if err != nil {
 		return protocol.PluginManifest{}, false
 	}
-	for _, p := range list {
-		if p.ID == id {
-			return p, true
-		}
-	}
-	return protocol.PluginManifest{}, false
+	return p, ok
 }
 
 // Get returns one installed plugin with its runtime status.

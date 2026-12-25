@@ -123,6 +123,25 @@ describe("downloads", () => {
     }
   });
 
+  it("rejects malformed release payloads", () => {
+    expect(() => ReleaseSchema.parse(null)).toThrow();
+    expect(() => ReleaseSchema.parse({ tag_name: 123, published_at: null, assets: [] })).toThrow();
+    expect(() =>
+      ReleaseSchema.parse({
+        tag_name: "v1.0.0.0",
+        published_at: null,
+        assets: [{ name: "a", browser_download_url: "not-a-url", size: 1 }],
+      }),
+    ).toThrow();
+    expect(() =>
+      ReleaseSchema.parse({
+        tag_name: "v1.0.0.0",
+        published_at: null,
+        assets: [{ name: "a", browser_download_url: "https://example.com/a", size: Number.NaN }],
+      }),
+    ).toThrow();
+  });
+
   it("offers a download only on systems that have one", () => {
     const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
     expect(detectPlatform(mac)).toBe("macos");
