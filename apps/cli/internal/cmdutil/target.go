@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // ErrNoPairingAddress reports a pairing link that names no address the CLI can dial, as links made for the former relay do.
@@ -53,9 +54,9 @@ func isPairingLink(host string) bool {
 	return strings.HasPrefix(h, "https://") && (strings.Contains(h, "offer=") || strings.Contains(h, "#offer"))
 }
 
-// hostToWSURL turns host:port or a ws(s):// URL into the daemon's WebSocket URL.
+// hostToWSURL turns host:port or a ws(s):// URL into the daemon's WebSocket URL. An anytls:// URI stays as it is for client.DialTransport.
 func hostToWSURL(host string) string {
-	if strings.HasPrefix(host, "ws://") || strings.HasPrefix(host, "wss://") {
+	if strings.HasPrefix(host, "ws://") || strings.HasPrefix(host, "wss://") || anytls.IsURI(host) {
 		return host
 	}
 	return "ws://" + host + "/ws"

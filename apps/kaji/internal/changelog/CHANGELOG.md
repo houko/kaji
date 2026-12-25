@@ -50,6 +50,7 @@ What changed since the first release.
 ### Hosts
 
 - Kaji installs itself over SSH on computers of another platform, and updates them when it connects.
+- The app reaches a computer at home through your own AnyTLS server, without a VPN or another app.
 - An older Kaji no longer replaces a newer daemon.
 - The host menu marks each computer that waits for you, and Settings names the computer a switch changes.
 - The desktop says why a computer does not answer and offers to try again.

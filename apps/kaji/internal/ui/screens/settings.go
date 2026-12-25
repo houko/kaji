@@ -892,11 +892,11 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 								hm, ok := app.Resources.Machines.Get()[h.ID]
 								switch {
 								case ok && hm.Status != nil:
-									return h.URL + "\n" + usageview.MachineSummary(cx, *hm.Status)
+									return h.Address() + "\n" + usageview.MachineSummary(cx, *hm.Status)
 								case ok && hm.NeedsUpdate:
-									return h.URL + "\n" + locales.MachineNeedsUpdate(cx)
+									return h.Address() + "\n" + locales.MachineNeedsUpdate(cx)
 								}
-								return h.URL
+								return h.Address()
 							},
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
