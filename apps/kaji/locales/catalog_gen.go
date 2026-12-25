@@ -122,6 +122,7 @@ var Parameters = map[string][]string{
 	"TurnLimitBudgetCost":               {"amount"},
 	"ComposerQueues":                    {"enter"},
 	"ComposerQueuesOrSteers":            {"enter", "steer"},
+	"ComposerSteers":                    {"steer"},
 	"ComposerQueuedCount":               {"count"},
 	"PermissionAllowAlwaysCommand":      {"command"},
 	"PermissionAllowAlwaysAny":          {"tool"},
@@ -672,6 +673,7 @@ type Translation struct {
 	TurnLimitBudgetCost               func(amount string) string
 	ComposerQueues                    func(enter string) string
 	ComposerQueuesOrSteers            func(enter string, steer string) string
+	ComposerSteers                    func(steer string) string
 	ComposerQueuedCount               func(count int) string
 	PermissionAllowAlwaysCommand      func(command string) string
 	PermissionAllowAlwaysAny          func(tool string) string
@@ -9285,6 +9287,7 @@ func init() {
 		i18n.MessageSpec{Key: "turnLimitBudgetCost", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerQueues", Params: []i18n.Param{{Name: "enter", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerQueuesOrSteers", Params: []i18n.Param{{Name: "enter", Kind: i18n.ParamString}, {Name: "steer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerSteers", Params: []i18n.Param{{Name: "steer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerQueuedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "permissionAllowAlwaysCommand", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "permissionAllowAlwaysAny", Params: []i18n.Param{{Name: "tool", Kind: i18n.ParamString}}},
@@ -9983,6 +9986,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerQueuesOrSteers != nil {
 		s.ComposerQueuesOrSteers = t.ComposerQueuesOrSteers
+	}
+	if t.ComposerSteers != nil {
+		s.ComposerSteers = t.ComposerSteers
 	}
 	if t.ComposerQueuedCount != nil {
 		s.ComposerQueuedCount = t.ComposerQueuedCount
@@ -15675,6 +15681,51 @@ func (msgs Messages) ComposerQueuesOrSteers(enter string, steer string) string {
 			return enter + "でキューに追加、" + steer + "で実行中のターンに指示"
 		case "zh-Hans":
 			return enter + " 排队，" + steer + " 引导进行中的回合"
+		}
+	}
+}
+
+// ComposerSteers says "{steer} steers the running turn"
+// in the language the app shows under cx.
+func ComposerSteers(cx *core.Scope, steer string) string { return For(cx).ComposerSteers(steer) }
+
+// ComposerSteers is the package's ComposerSteers in the language of msgs.
+func (msgs Messages) ComposerSteers(steer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerSteers(steer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerSteers", steer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerSteers; f != nil {
+					return f(steer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerSteers", steer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerSteers; f != nil {
+					return f(steer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(steer) + " steers the running turn"
+		case "ja":
+			return steer + "で実行中のターンに指示"
+		case "zh-Hans":
+			return steer + " 引导进行中的回合"
 		}
 	}
 }
