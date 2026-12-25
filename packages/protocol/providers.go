@@ -122,10 +122,11 @@ const (
 	VerifyUnexpected  = "unexpected"
 )
 
-// ProviderTargetRequest addresses one provider. Force bypasses cached results (update checks).
+// ProviderTargetRequest addresses one provider. Force bypasses cached results (update checks). Cwd makes a refresh answer with the models and modes of a session in that directory.
 type ProviderTargetRequest struct {
 	Provider string `json:"provider"`
 	Force    bool   `json:"force,omitempty"`
+	Cwd      string `json:"cwd,omitempty"`
 }
 
 // ACPCatalogAddRequest adds an ACP preset as a provider profile (or enables its bundled plugin).

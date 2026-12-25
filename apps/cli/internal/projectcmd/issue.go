@@ -57,6 +57,14 @@ func (s *issueStart) check() error {
 func (s *issueStart) apply(ctx context.Context, cl *client.Client, req *protocol.CreateWorkspaceRequest) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	dir := req.Cwd
+	if dir == "" {
+		proj, err := findProject(ctx, cl, req.ProjectID)
+		if err != nil {
+			return err
+		}
+		dir = proj.Path
+	}
 	id, model := cmdutil.SplitProviderModel(s.provider)
 	p, err := cmdutil.FindProvider(ctx, cl, id)
 	if err != nil {
@@ -65,21 +73,13 @@ func (s *issueStart) apply(ctx context.Context, cl *client.Client, req *protocol
 	if err := cmdutil.CheckProviderReady(p); err != nil {
 		return err
 	}
-	if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: model}); err != nil {
+	if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: model, Dir: dir}); err != nil {
 		return err
 	}
 	req.InitialAgent = &protocol.AgentConfig{Provider: p.Provider, Model: model, Mode: "default"}
 	if s.tracker != "" {
 		req.Issue, err = s.trackerIssue(ctx, cl)
 		return err
-	}
-	dir := req.Cwd
-	if dir == "" {
-		proj, err := findProject(ctx, cl, req.ProjectID)
-		if err != nil {
-			return err
-		}
-		dir = proj.Path
 	}
 	it, err := cl.GetForgeItem(ctx, dir, protocol.ForgeItemIssue, s.number)
 	if err != nil {

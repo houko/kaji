@@ -51,8 +51,8 @@ func (t runTarget) dir(ctx context.Context, cl *client.Client) (string, error) {
 	return ws.Cwd, err
 }
 
-// checkRunConfig refuses a run the daemon would refuse, or start with a model, mode, thinking option or provider option its provider does not have, and returns the provider options of the --option flags. Only what the flags name is checked against the catalog.
-func checkRunConfig(ctx context.Context, cl *client.Client, cfg protocol.AgentConfig, callerAgentID string, modeGiven bool, options []string) (map[string]any, error) {
+// checkRunConfig refuses a run the daemon would refuse, or start with a model, mode, thinking option or provider option its provider does not have, and returns the provider options of the --option flags. Only what the flags name is checked against the catalog, as it is in the directory dir.
+func checkRunConfig(ctx context.Context, cl *client.Client, cfg protocol.AgentConfig, dir, callerAgentID string, modeGiven bool, options []string) (map[string]any, error) {
 	provider, model := cfg.Provider, cfg.Model
 	if cfg.ProfileID != "" {
 		p, err := cmdutil.FindProfile(ctx, cl, cfg.ProfileID)
@@ -83,7 +83,7 @@ func checkRunConfig(ctx context.Context, cl *client.Client, cfg protocol.AgentCo
 	if err := cmdutil.CheckProviderReady(p); err != nil {
 		return nil, err
 	}
-	choice := cmdutil.ProviderChoice{Model: cfg.Model, Thinking: cfg.ThinkingOption, Options: options, CurrentModel: model}
+	choice := cmdutil.ProviderChoice{Model: cfg.Model, Thinking: cfg.ThinkingOption, Options: options, CurrentModel: model, Dir: dir}
 	if modeGiven {
 		choice.Mode = cfg.Mode
 	}

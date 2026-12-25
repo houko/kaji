@@ -146,25 +146,32 @@ func TestCLIAgentUpdateChangesProviderAndModel(t *testing.T) {
 	}
 }
 
-// acpScript is an ACP agent that offers one model and the modes build and yolo.
+// acpScript is an ACP agent that offers one model and the modes build and yolo, and in a directory with a file named project-catalog another model and mode.
 const acpScript = `#!/bin/sh
 [ "$1" = "--version" ] && exit 0
+model= mode=
+if [ -f project-catalog ]; then
+  model=',{"modelId":"m2","name":"Two"}'
+  mode=',{"id":"ship","name":"Ship"}'
+fi
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\("\{0,1\}[0-9][0-9]*"\{0,1\}\).*/\1/p')
   case "$line" in
     *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1}}\n' "$id" ;;
-    *'"method":"session/new"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"s1","modes":{"currentModeId":"build","availableModes":[{"id":"build","name":"Build"},{"id":"yolo","name":"YOLO"}]},"models":{"currentModelId":"m1","availableModels":[{"modelId":"m1","name":"One"}]}}}\n' "$id" ;;
+    *'"method":"session/new"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"s1","modes":{"currentModeId":"build","availableModes":[{"id":"build","name":"Build"},{"id":"yolo","name":"YOLO"}%s]},"models":{"currentModelId":"m1","availableModels":[{"modelId":"m1","name":"One"}%s]}}}\n' "$id" "$mode" "$model"
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}}\n' ;;
   esac
 done
 `
 
-// Until a provider reported its own models and modes, a choice is checked against what it reports when asked, not against the stand-in list.
-func TestCLIAsksAProviderForItsModelsBeforeRefusingOne(t *testing.T) {
+// addACPAgents registers shell scripts as ACP providers under their names and returns the directory they are in.
+func (f *conversationFixture) addACPAgents(scripts map[string]string) string {
+	t := f.t
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake agent is a shell script")
 	}
-	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
-	f := newConversationFixture(t)
 	dir := t.TempDir()
 	cfg, err := f.cl.GetDaemonConfig(f.ctx)
 	if err != nil {
@@ -173,7 +180,7 @@ func TestCLIAsksAProviderForItsModelsBeforeRefusingOne(t *testing.T) {
 	if cfg.Providers == nil {
 		cfg.Providers = map[string]protocol.ProviderUserConf{}
 	}
-	for name, text := range map[string]string{"answers": acpScript, "silent": "#!/bin/sh\nexit 1\n"} {
+	for name, text := range scripts {
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
 			t.Fatal(err)
@@ -183,6 +190,13 @@ func TestCLIAsksAProviderForItsModelsBeforeRefusingOne(t *testing.T) {
 	if _, err := f.cl.SetDaemonConfig(f.ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+// Until a provider reported its own models and modes, a choice is checked against what it reports when asked, not against the stand-in list.
+func TestCLIAsksAProviderForItsModelsBeforeRefusingOne(t *testing.T) {
+	f := newConversationFixture(t)
+	dir := f.addACPAgents(map[string]string{"answers": acpScript, "silent": "#!/bin/sh\nexit 1\n"})
 	create := func(provider string, args ...string) []string {
 		return append([]string{"schedule", "create", "hello", "--every", "1h", "--cwd", dir, "--provider", provider}, args...)
 	}
@@ -195,6 +209,118 @@ func TestCLIAsksAProviderForItsModelsBeforeRefusingOne(t *testing.T) {
 	}
 	// Nobody can tell what this one offers, so it is left to the daemon.
 	f.ok(nil, create("silent/anything", "--mode", "whatever")...)
+}
+
+func TestCLIChecksAChoiceInItsProject(t *testing.T) {
+	f := newConversationFixture(t)
+	dir := f.addACPAgents(map[string]string{"answers": acpScript})
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "project-catalog"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	create := func(cwd, provider string, args ...string) []string {
+		return append([]string{"schedule", "create", "hello", "--every", "1h", "--cwd", cwd, "--provider", provider}, args...)
+	}
+	var sc protocol.Schedule
+	f.ok(&sc, create(project, "answers/m2", "--mode", "ship")...)
+	if sc.Model != "m2" || sc.Mode != "ship" {
+		t.Fatalf("schedule = %+v", sc)
+	}
+	f.ok(nil, "schedule", "update", sc.ID, "--mode", "ship")
+	f.fails("has no model", "schedule", "update", sc.ID, "--model", "m2", "--cwd", dir)
+	f.fails("has no model", create(dir, "answers/m2")...)
+	f.fails("has no mode", create(dir, "answers", "--mode", "ship")...)
+	f.fails("has no model", create(project, "answers/m3")...)
+	before := f.workspaces()
+	f.fails("has no model", "run", "--provider", "answers/m3", "--cwd", project, "hello")
+	if n := f.workspaces(); n != before {
+		t.Fatalf("the refused run left %d workspaces", n-before)
+	}
+	id := f.run("--cwd", project, "hello")
+	f.fails("has no model", "agent", "update", id, "--provider", "answers/m3")
+	f.ok(nil, "agent", "update", id, "--provider", "answers/m2")
+	if a := f.agent(id); a.Provider != "answers" || a.Model != "m2" {
+		t.Fatalf("the agent runs %s/%s", a.Provider, a.Model)
+	}
+
+	// The agent's own model has a name that no list needs to have.
+	f.ok(nil, create(dir, "answers/default")...)
+	// A profile belongs to no project, so nobody can tell where its model has to be.
+	var p protocol.AgentProfile
+	if f.ok(&p, "profile", "create", "Shipper", "--provider", "answers/m2", "--mode", "ship"); p.Model != "m2" || p.Mode != "ship" {
+		t.Fatalf("profile = %+v", p)
+	}
+}
+
+// A provider that does not report its models is asked once, and the command goes on in the time that is left.
+func TestCLIGoesOnWithoutTheModelsOfAProvider(t *testing.T) {
+	f := newConversationFixture(t)
+	dir := f.addACPAgents(map[string]string{
+		"silent": "#!/bin/sh\n[ \"$1\" = \"--version\" ] && exit 0\necho asked >> \"$0.asked\"\nexit 1\n",
+		"hangs":  "#!/bin/sh\n[ \"$1\" = \"--version\" ] && exit 0\nwhile read -r line; do :; done\n",
+	})
+	id := f.run("--cwd", dir, "hello")
+	f.ok(nil, "agent", "update", id, "--provider", "silent", "--model", "a/b")
+	if a := f.agent(id); a.Provider != "silent" || a.Model != "a/b" {
+		t.Fatalf("the agent runs %s/%s", a.Provider, a.Model)
+	}
+	asked, err := os.ReadFile(filepath.Join(dir, "silent.asked"))
+	if err != nil || strings.Count(string(asked), "asked") != 1 {
+		t.Fatalf("the provider was asked for its models %d times, %v", strings.Count(string(asked), "asked"), err)
+	}
+
+	p, err := cmdutil.FindProvider(f.ctx, f.cl, "hangs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(f.ctx, cmdutil.RequestTimeout+300*time.Millisecond)
+	defer cancel()
+	if _, err := cmdutil.CheckProviderChoice(ctx, f.cl, p, cmdutil.ProviderChoice{Model: "a/b", Dir: dir}); err != nil || ctx.Err() != nil {
+		t.Fatalf("the check of a provider that hangs = %v, and the command has no time left: %v", err, ctx.Err())
+	}
+}
+
+func TestCLISubagentModelKeepsSettingsChangedMeanwhile(t *testing.T) {
+	f := newConversationFixture(t)
+	dir := f.addACPAgents(map[string]string{
+		"slow": "#!/bin/sh\n[ \"$1\" = \"--version\" ] && exit 0\ntouch \"$0.asked\"\nwhile read -r line; do :; done\n",
+	})
+	before, err := f.cl.GetDaemonConfig(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := client.New(client.Options{URL: f.d.WSURL()}, client.EventHandlers{})
+	if err := other.Connect(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	changed := make(chan error, 1)
+	go func() {
+		for f.ctx.Err() == nil {
+			if _, err := os.Stat(filepath.Join(dir, "slow.asked")); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		// New settings also end the question to the provider.
+		cfg, err := other.GetDaemonConfig(f.ctx)
+		if err == nil {
+			cfg.HostPressureWarnings = !cfg.HostPressureWarnings
+			_, err = other.SetDaemonConfig(f.ctx, cfg)
+		}
+		changed <- err
+	}()
+	f.ok(nil, "agent", "subagents", "model", "slow/a")
+	if err := <-changed; err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.cl.GetDaemonConfig(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.HostPressureWarnings == before.HostPressureWarnings || after.ChildAgentModel.Provider != "slow" || after.ChildAgentModel.Model != "a" {
+		t.Fatalf("host pressure warnings %v, was %v; subagent model %+v", after.HostPressureWarnings, before.HostPressureWarnings, after.ChildAgentModel)
+	}
 }
 
 func TestCLIHeldPromptIsReportedAsQueued(t *testing.T) {

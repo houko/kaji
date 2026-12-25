@@ -189,8 +189,17 @@ func NewRunCmd() *cobra.Command {
 				Labels:         labels,
 				Env:            env,
 			}
+			dir, where := cwd, target
+			if o.workspace != "" {
+				where.workspaceID = o.workspace
+			}
+			if o.cwd == "" && where != (runTarget{}) {
+				if dir, err = where.dir(rctx, cl); err != nil {
+					return err
+				}
+			}
 			// Checked before the workspace is created, so that a refused run leaves none behind.
-			if cfg.ProviderOptions, err = checkRunConfig(rctx, cl, cfg, target.callerAgentID, cmd.Flags().Changed("mode"), o.options); err != nil {
+			if cfg.ProviderOptions, err = checkRunConfig(rctx, cl, cfg, dir, target.callerAgentID, cmd.Flags().Changed("mode"), o.options); err != nil {
 				return err
 			}
 			if workspaceID := o.workspace; workspaceID != "" {
@@ -1456,18 +1465,19 @@ func checkAgentChange(ctx context.Context, cl *client.Client, a protocol.AgentSn
 			return err
 		}
 	}
-	if switched || req.Model != "" {
+	needsDefaults := switched || req.Model != ""
+	if needsDefaults {
 		// The defaults below come from the catalog, and the models known before it is there are only guesses.
 		p = cmdutil.WithCatalog(ctx, cl, p)
 	}
-	choice := cmdutil.ProviderChoice{Model: req.Model, Thinking: req.ThinkingOption, Options: options, RemoveOptions: true}
+	choice := cmdutil.ProviderChoice{Model: req.Model, Thinking: req.ThinkingOption, Options: options, RemoveOptions: true, Dir: a.Cwd, CatalogAsked: needsDefaults}
 	if !switched {
 		choice.CurrentModel = a.Model
 	}
 	if req.ProviderOptions, err = cmdutil.CheckProviderChoice(ctx, cl, p, choice); err != nil {
 		return err
 	}
-	if !switched && req.Model == "" {
+	if !needsDefaults {
 		return nil
 	}
 	i := slices.IndexFunc(p.Models, func(m protocol.AgentModelDefinition) bool {

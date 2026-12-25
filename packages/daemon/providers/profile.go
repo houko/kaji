@@ -87,6 +87,11 @@ func (p *profileProvider) Capabilities() protocol.AgentCapabilityFlags {
 func (p *profileProvider) isCustom() bool { return p.conf.Extends != "" && p.id != p.kind }
 
 func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	return p.snapshot(ctx, nil)
+}
+
+// snapshot describes the provider with inProject, its catalog in one project, or with the catalog it keeps when that is nil.
+func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatalog) protocol.ProviderSnapshotEntry {
 	snap := p.base.Snapshot(ctx)
 	snap.Provider = p.id
 	if p.conf.Label != "" {
@@ -122,7 +127,12 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 		}
 	}
 
-	if cat, errText := p.cachedCatalog(snap.Status == protocol.ProviderStatusReady && snap.Enabled); cat != nil {
+	cat, errText := inProject, ""
+	if cat == nil {
+		cat, errText = p.cachedCatalog(snap.Status == protocol.ProviderStatusReady && snap.Enabled)
+		_, snap.ProjectCatalog = p.base.(ProjectCatalogProvider)
+	}
+	if cat != nil {
 		if len(cat.Models) > 0 {
 			snap.Models = cat.Models
 		}
