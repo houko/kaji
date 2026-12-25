@@ -15,7 +15,7 @@ func TestToolStatusMark(t *testing.T) {
 		item = core.NewSignalFunc(cx, protocol.TimelineItem{}, nil)
 		return core.View{TestID: "row", Children: []core.Node{ToolStatusMark(cx, item.Get)}}
 	}, nsgotest.Environment(core.Environment{Locale: "ja"}))
-	exit := 2
+	zero, exit := 0, 2
 	for _, tc := range []struct {
 		status protocol.ToolCallStatus
 		detail *protocol.ToolCallDetail
@@ -28,6 +28,7 @@ func TestToolStatusMark(t *testing.T) {
 		{status: protocol.ToolCallFailed, id: "tool-status-failed", label: "失敗"},
 		{status: protocol.ToolCallFailed, detail: &protocol.ToolCallDetail{ExitCode: &exit, Output: "no such file"}, id: "tool-status-failed", label: "失敗、終了コード 2"},
 		{status: protocol.ToolCallFailed, detail: &protocol.ToolCallDetail{Output: "\nno such file\nmore"}, id: "tool-status-failed", label: "失敗: no such file"},
+		{status: protocol.ToolCallFailed, detail: &protocol.ToolCallDetail{ExitCode: &zero, Output: "no such file"}, id: "tool-status-failed", label: "失敗: no such file"},
 		{status: protocol.ToolCallCompleted, detail: &protocol.ToolCallDetail{ExitCode: &exit}, id: "tool-status-failed", label: "失敗、終了コード 2"},
 		{status: protocol.ToolCallWaiting, id: "tool-status-text", text: "待機中"},
 		{status: protocol.ToolCallCanceled, id: "tool-status-text", text: "キャンセル"},

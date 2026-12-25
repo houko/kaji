@@ -16,7 +16,7 @@ import (
 func ToolStatusLabel(cx *core.Scope, it protocol.TimelineItem) string {
 	if chatview.CallFailed(it) {
 		d := it.Detail
-		if d != nil && d.ExitCode != nil {
+		if d != nil && d.ExitCode != nil && *d.ExitCode != 0 {
 			return locales.ToolStatusFailedExit(cx, strconv.Itoa(*d.ExitCode))
 		}
 		if d != nil {
