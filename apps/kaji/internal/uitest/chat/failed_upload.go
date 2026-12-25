@@ -34,7 +34,7 @@ func FailedUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Type("id:session-composer", "Why does the build fail?")
-	app.DropFiles("id:session-composer", (&url.URL{Scheme: "file", Path: filepath.ToSlash(log)}).String())
+	app.DropFiles("id:session-composer-input", (&url.URL{Scheme: "file", Path: filepath.ToSlash(log)}).String())
 	app.WaitFor("id:composer-upload-failed >> text:build-log.txt", 10*time.Second)
 	app.Focus("id:session-composer-input")
 	app.Key("enter")
