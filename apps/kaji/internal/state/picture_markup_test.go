@@ -3,6 +3,7 @@ package state
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -11,6 +12,7 @@ func TestMarkedPictureReplacesTheOriginal(t *testing.T) {
 	shot := protocol.SessionAttachment{Type: "image", Name: "b.png", Path: "up/b.png", MimeType: "image/png"}
 	marked := protocol.SessionAttachment{Type: "image", Name: "b-marked.png", Path: "up/1-b-marked.png", MimeType: "image/png"}
 	s := newComposerTestState(mapBackend{})
+	s.Markup = core.NewSignal[*PictureMarkup](s.Scope, nil)
 	key := s.Chat.ActiveDraftKey()
 
 	s.ComposerDraft.Set("Fix this\n")

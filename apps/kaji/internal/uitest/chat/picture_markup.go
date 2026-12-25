@@ -17,9 +17,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// checkoutPage is a drawn page with one card out of line, as a picture a user would mark up.
+// checkoutPage is a drawn page with a bar far from the button it belongs to, as a picture a user would mark up.
 func checkoutPage(t *testing.T) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 1200, 700))
@@ -29,14 +30,17 @@ func checkoutPage(t *testing.T) []byte {
 	fill(0, 0, 1200, 700, 0xf4f5f7)
 	fill(0, 0, 1200, 72, 0x1f2937)
 	fill(40, 26, 160, 20, 0xe5e7eb)
-	for i, y := range []int{120, 120, 168} {
+	for i, c := range []uint32{0xbfdbfe, 0xbbf7d0, 0xfde68a} {
 		x := 60 + i*370
-		fill(x, y, 340, 300, 0xffffff)
-		fill(x, y, 340, 170, []uint32{0xbfdbfe, 0xbbf7d0, 0xfde68a}[i])
-		fill(x+24, y+194, 200, 16, 0x374151)
-		fill(x+24, y+224, 280, 10, 0xd1d5db)
-		fill(x+24, y+244, 240, 10, 0xd1d5db)
+		fill(x, 110, 340, 210, 0xffffff)
+		fill(x, 110, 340, 120, c)
+		fill(x+24, 250, 200, 16, 0x374151)
+		fill(x+24, 280, 280, 10, 0xd1d5db)
 	}
+	fill(620, 368, 512, 70, 0xffffff)
+	fill(644, 386, 150, 14, 0x374151)
+	fill(644, 412, 240, 10, 0xd1d5db)
+	fill(1010, 392, 96, 22, 0x374151)
 	fill(940, 600, 200, 52, 0x2563eb)
 	var b bytes.Buffer
 	if err := png.Encode(&b, img); err != nil {
@@ -56,10 +60,32 @@ func PictureMarkup(t *testing.T) {
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	original := checkoutPage(t)
-	app.Paste("id:session-composer-input", core.PasteEvent{Files: []core.PastedFile{{Name: "checkout.png", MIME: "image/png", Data: original}}})
-	app.WaitFor("id:composer-picture >> text:checkout.png", 5*time.Second)
-
-	app.Press("id:composer-picture")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cl := fixture.DialTestDaemon(t, d)
+	sessions, err := cl.ListSessions(ctx, "", false)
+	if err != nil || len(sessions) == 0 {
+		t.Fatalf("sessions %v, %v", sessions, err)
+	}
+	if fixture.Headless() {
+		app.Paste("id:session-composer-input", core.PasteEvent{Files: []core.PastedFile{{Name: "checkout.png", MIME: "image/png", Data: original}}})
+		app.WaitFor("id:composer-picture >> text:checkout.png", 5*time.Second)
+		app.Press("id:composer-picture")
+	} else {
+		// A test cannot paste on a platform, so the picture comes from a sent message there, whose preview offers the same.
+		const path = ".kaji/uploads/checkout.png"
+		if err := cl.UploadFile(ctx, sessions[0].Cwd, path, "image/png", original); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessions[0].ID, Text: "The total is far from the button",
+			Attachments: []protocol.SessionAttachment{{Type: "uploaded_file", Name: "checkout.png", Path: path, MimeType: "image/png"}}}); err != nil {
+			t.Fatal(err)
+		}
+		app.WaitFor("id:sent-picture", 10*time.Second)
+		app.Press("id:sent-picture")
+		app.WaitFor("id:lightbox-markup", 5*time.Second)
+		app.Press("id:lightbox-markup")
+	}
 	app.WaitFor("id:markup-picture", 10*time.Second)
 	if !app.Find("id:markup-save").Props.Disabled {
 		t.Fatal("a picture without marks can be added")
@@ -68,7 +94,7 @@ func PictureMarkup(t *testing.T) {
 	at := func(x, y float64) core.Point {
 		return core.Point{X: size.Width * core.Points(x), Y: size.Height * core.Points(y)}
 	}
-	// A box around the card that sits too low; the drag starts in the middle of the picture.
+	// A box around the bar and an arrow to where it belongs; a drag starts in the middle of the picture.
 	app.Drag("id:markup-picture", at(.46, .15))
 	app.Press("id:markup-arrow")
 	app.Drag("id:markup-picture", at(-.2, .25), at(.3, .33))
@@ -77,9 +103,9 @@ func PictureMarkup(t *testing.T) {
 	app.Press("id:markup-redo")
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:markup-redo").Props.Disabled })
 	app.Press("id:markup-note")
-	app.PressAt("id:markup-picture", at(.68, .24))
+	app.PressAt("id:markup-picture", at(.96, .5))
 	app.WaitFor("id:markup-note-text", 3*time.Second)
-	app.Type("id:markup-note-text", "Line this card up with the others")
+	app.Type("id:markup-note-text", "Show the total right above the button")
 	app.Settle()
 	app.Screenshot("picture-markup/after")
 
@@ -89,18 +115,12 @@ func PictureMarkup(t *testing.T) {
 	if n := len(app.Query("id:composer-picture")); n != 1 {
 		t.Fatalf("%d pictures wait in the composer, want the marked copy alone", n)
 	}
-	if got, want := app.Find("id:session-composer-input").Text, "checkout-marked.png:\n1. Line this card up with the others"; got != want {
+	if got, want := app.Find("id:session-composer-input").Text, "checkout-marked.png:\n1. Show the total right above the button"; got != want {
 		t.Fatalf("composer = %q, want %q", got, want)
 	}
 	app.Settle()
 	app.Screenshot("picture-markup/after-composer")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	sessions, err := fixture.DialTestDaemon(t, d).ListSessions(ctx, "", false)
-	if err != nil || len(sessions) == 0 {
-		t.Fatalf("sessions %v, %v", sessions, err)
-	}
 	var kept, marked []byte
 	err = filepath.WalkDir(sessions[0].Cwd, func(path string, e os.DirEntry, err error) error {
 		if err != nil || e.IsDir() {
