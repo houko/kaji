@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
@@ -31,7 +32,107 @@ const (
 	maxPromptFileBytes = 64 * 1024
 	// maxRepoPromptFiles caps how many prompt files a checkout contributes.
 	maxRepoPromptFiles = 200
+	// maxRepoCacheEntries bounds the stat-validated LoadRepo cache.
+	maxRepoCacheEntries = 256
 )
+
+var (
+	utf8BOMBytes    = []byte("\uFEFF")
+	crlfBytes       = []byte("\r\n")
+	lfBytes         = []byte("\n")
+	fmOpenPrefix    = []byte("---\n")
+	fmCloseMid      = []byte("\n---\n")
+	fmCloseSuffix   = []byte("\n---")
+
+	builtinsOnce sync.Once
+	builtinsData []protocol.SavedPrompt
+
+	repoCacheMu sync.RWMutex
+	repoCache   = make(map[string]*repoCacheEntry, 16)
+)
+
+type fileSig struct {
+	exists  bool
+	mode    fs.FileMode
+	size    int64
+	modNano int64
+}
+
+func statSig(path string) fileSig {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileSig{}
+	}
+	return fileSig{exists: true, mode: info.Mode(), size: info.Size(), modNano: info.ModTime().UnixNano()}
+}
+
+func lstatSig(path string) fileSig {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fileSig{}
+	}
+	return fileSig{exists: true, mode: info.Mode(), size: info.Size(), modNano: info.ModTime().UnixNano()}
+}
+
+type cachedPromptFileSig struct {
+	path string
+	sig  fileSig
+}
+
+type repoCacheEntry struct {
+	kajiYAML   fileSig
+	paseoJSON  fileSig
+	dotKaji    fileSig
+	promptsDir fileSig
+	files      []cachedPromptFileSig
+	prompts    []protocol.SavedPrompt
+	err        error
+}
+
+func (e *repoCacheEntry) valid(dir string) bool {
+	if statSig(filepath.Join(dir, "kaji.yaml")) != e.kajiYAML {
+		return false
+	}
+	if statSig(filepath.Join(dir, "paseo.json")) != e.paseoJSON {
+		return false
+	}
+	if lstatSig(filepath.Join(dir, ".kaji")) != e.dotKaji {
+		return false
+	}
+	if lstatSig(filepath.Join(dir, filepath.FromSlash(RepoPromptsDir))) != e.promptsDir {
+		return false
+	}
+	for _, f := range e.files {
+		if lstatSig(f.path) != f.sig {
+			return false
+		}
+	}
+	return true
+}
+
+func clonePrompts(in []protocol.SavedPrompt) []protocol.SavedPrompt {
+	if in == nil {
+		return nil
+	}
+	out := make([]protocol.SavedPrompt, len(in))
+	copy(out, in)
+	for i := range out {
+		if len(out[i].Fields) > 0 {
+			fields := make([]protocol.PromptField, len(out[i].Fields))
+			copy(fields, out[i].Fields)
+			for j := range fields {
+				if len(fields[j].Options) > 0 {
+					fields[j].Options = slices.Clone(fields[j].Options)
+				}
+			}
+			out[i].Fields = fields
+		}
+		if len(out[i].Shadows) > 0 {
+			out[i].Shadows = slices.Clone(out[i].Shadows)
+		}
+	}
+	return out
+}
 
 // promptMeta is a prompt as written in a .md file's front matter or a kaji.yaml / paseo.json `prompts` entry.
 type promptMeta struct {
@@ -84,17 +185,20 @@ func parsePromptFile(name string, content []byte, scope protocol.PromptScope, so
 
 // splitFrontMatter separates a leading block between two `---` lines from the rest; ok is false when content does not open with one. Only the delimiters are found here: the block itself is YAML for yaml.Unmarshal.
 func splitFrontMatter(content []byte) (front, body []byte, ok bool) {
-	content = bytes.ReplaceAll(bytes.TrimPrefix(content, []byte("\uFEFF")), []byte("\r\n"), []byte("\n"))
-	rest, found := bytes.CutPrefix(content, []byte("---\n"))
+	content = bytes.TrimPrefix(content, utf8BOMBytes)
+	if bytes.IndexByte(content, '\r') >= 0 {
+		content = bytes.ReplaceAll(content, crlfBytes, lfBytes)
+	}
+	rest, found := bytes.CutPrefix(content, fmOpenPrefix)
 	if !found {
 		return nil, content, false
 	}
-	if bytes.HasPrefix(rest, []byte("---\n")) {
+	if bytes.HasPrefix(rest, fmOpenPrefix) {
 		return nil, rest[4:], true
 	}
-	front, body, found = bytes.Cut(rest, []byte("\n---\n"))
+	front, body, found = bytes.Cut(rest, fmCloseMid)
 	if !found {
-		if f, ok := bytes.CutSuffix(rest, []byte("\n---")); ok {
+		if f, ok := bytes.CutSuffix(rest, fmCloseSuffix); ok {
 			return f, nil, true
 		}
 		return nil, content, false
@@ -104,22 +208,25 @@ func splitFrontMatter(content []byte) (front, body []byte, ok bool) {
 
 // Builtins returns the built-in prompts embedded in the daemon, sorted by name.
 func Builtins() []protocol.SavedPrompt {
-	entries, _ := fs.ReadDir(builtinFS, "builtins")
-	out := make([]protocol.SavedPrompt, 0, len(entries))
-	for _, e := range entries {
-		b, err := fs.ReadFile(builtinFS, path.Join("builtins", e.Name()))
-		if err != nil {
-			continue
+	builtinsOnce.Do(func() {
+		entries, _ := fs.ReadDir(builtinFS, "builtins")
+		out := make([]protocol.SavedPrompt, 0, len(entries))
+		for _, e := range entries {
+			b, err := fs.ReadFile(builtinFS, path.Join("builtins", e.Name()))
+			if err != nil {
+				continue
+			}
+			name := strings.TrimSuffix(e.Name(), ".md")
+			p, err := parsePromptFile(name, b, protocol.PromptScopeBuiltin, "")
+			if err != nil {
+				// The embedded files are checked by TestBuiltinsParse, so this only guards against a broken build.
+				continue
+			}
+			out = append(out, p)
 		}
-		name := strings.TrimSuffix(e.Name(), ".md")
-		p, err := parsePromptFile(name, b, protocol.PromptScopeBuiltin, "")
-		if err != nil {
-			// The embedded files are checked by TestBuiltinsParse, so this only guards against a broken build.
-			continue
-		}
-		out = append(out, p)
-	}
-	return out
+		builtinsData = out
+	})
+	return clonePrompts(builtinsData)
 }
 
 // LoadRepo reads the prompts a checkout at dir ships: the `prompts` list of kaji.yaml (paseo.json's when kaji.yaml has none), then .kaji/prompts/<name>.md files, which replace a listed prompt of the same name. Prompts that do not parse or validate are skipped and reported in the returned error, which joins every problem; the others are still returned, sorted by name.
@@ -127,6 +234,18 @@ func LoadRepo(dir string) ([]protocol.SavedPrompt, error) {
 	if dir == "" {
 		return nil, nil
 	}
+	repoCacheMu.RLock()
+	cached := repoCache[dir]
+	repoCacheMu.RUnlock()
+	if cached != nil && cached.valid(dir) {
+		return clonePrompts(cached.prompts), cached.err
+	}
+
+	kajiSig := statSig(filepath.Join(dir, "kaji.yaml"))
+	paseoSig := statSig(filepath.Join(dir, "paseo.json"))
+	dotKajiSig := lstatSig(filepath.Join(dir, ".kaji"))
+	promptsDirSig := lstatSig(filepath.Join(dir, filepath.FromSlash(RepoPromptsDir)))
+
 	byName := map[string]protocol.SavedPrompt{}
 	var errs []error
 	listed, source, err := readConfigPrompts(dir)
@@ -141,7 +260,7 @@ func LoadRepo(dir string) ([]protocol.SavedPrompt, error) {
 		}
 		byName[p.Name] = p
 	}
-	files, err := readPromptFiles(dir)
+	files, fileSigs, err := readPromptFiles(dir)
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -158,7 +277,25 @@ func LoadRepo(dir string) ([]protocol.SavedPrompt, error) {
 		out = append(out, p)
 	}
 	slices.SortFunc(out, func(a, b protocol.SavedPrompt) int { return strings.Compare(a.Name, b.Name) })
-	return out, errors.Join(errs...)
+	joinedErr := errors.Join(errs...)
+
+	entry := &repoCacheEntry{
+		kajiYAML:   kajiSig,
+		paseoJSON:  paseoSig,
+		dotKaji:    dotKajiSig,
+		promptsDir: promptsDirSig,
+		files:      fileSigs,
+		prompts:    out,
+		err:        joinedErr,
+	}
+	repoCacheMu.Lock()
+	if len(repoCache) >= maxRepoCacheEntries {
+		clear(repoCache)
+	}
+	repoCache[dir] = entry
+	repoCacheMu.Unlock()
+
+	return clonePrompts(out), joinedErr
 }
 
 // readConfigPrompts reads the top-level `prompts` list of kaji.yaml, or of paseo.json when kaji.yaml does not declare one, as worktree.Load reads the `worktree` section.
@@ -196,19 +333,20 @@ type promptFile struct {
 }
 
 // readPromptFiles reads the regular <name>.md files of .kaji/prompts, skipping symlinks (the directory itself included) and files over maxPromptFileBytes, so a checkout cannot point the daemon at files outside it.
-func readPromptFiles(dir string) ([]promptFile, error) {
+func readPromptFiles(dir string) ([]promptFile, []cachedPromptFileSig, error) {
 	for _, d := range []string{".kaji", RepoPromptsDir} {
 		info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(d)))
 		if err != nil || !info.IsDir() {
-			return nil, nil
+			return nil, nil, nil
 		}
 	}
 	root := filepath.Join(dir, filepath.FromSlash(RepoPromptsDir))
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []promptFile
+	var sigs []cachedPromptFileSig
 	var errs []error
 	for _, e := range entries {
 		if len(out) >= maxRepoPromptFiles {
@@ -217,8 +355,10 @@ func readPromptFiles(dir string) ([]promptFile, error) {
 		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".md") {
 			continue
 		}
+		fullPath := filepath.Join(root, e.Name())
 		source := RepoPromptsDir + "/" + e.Name()
-		f, err := os.Open(filepath.Join(root, e.Name()))
+		sigs = append(sigs, cachedPromptFileSig{path: fullPath, sig: lstatSig(fullPath)})
+		f, err := os.Open(fullPath)
 		if err != nil {
 			continue
 		}
@@ -233,7 +373,7 @@ func readPromptFiles(dir string) ([]promptFile, error) {
 		}
 		out = append(out, promptFile{name: strings.TrimSuffix(e.Name(), ".md"), source: source, content: b})
 	}
-	return out, errors.Join(errs...)
+	return out, sigs, errors.Join(errs...)
 }
 
 // fileFrontMatter is the front matter FormatFile writes: the prompt's metadata without its name, which is the file name, or its body, which follows.
