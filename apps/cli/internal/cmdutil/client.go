@@ -30,6 +30,9 @@ func LocalAuthToken(wsURL string) string {
 // RequestTimeout bounds short request/response commands.
 const RequestTimeout = 15 * time.Second
 
+// WorktreeTimeout bounds commands that create a worktree. The daemon gives git half an hour to check out a large repository.
+const WorktreeTimeout = 35 * time.Minute
+
 // SignalContext returns a context canceled on Ctrl+C / SIGTERM.
 func SignalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -54,6 +57,9 @@ func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 	}
 	// A command that prints live deltas follows an agent it is about to create, before any subscription could name it.
 	t.BroadcastDelivery = handlers.OnStreamEvent != nil
+	if FlagOn != "" {
+		return dialOnHost(ctx, t, handlers)
+	}
 	cl, err := dialTarget(ctx, t, handlers)
 	if err != nil && runtime.GOOS == "darwin" && !globalFlagChanged("host") && !globalFlagChanged("home") {
 		return nil, fmt.Errorf("%w\nUse --app to reach the daemon of the running Kaji desktop app, or --home / --host to choose another one", err)

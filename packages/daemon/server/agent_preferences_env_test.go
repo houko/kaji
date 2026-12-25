@@ -37,3 +37,29 @@ func TestKajiAgentKeyKeepsTheOtherVariables(t *testing.T) {
 		}
 	}
 }
+
+// Clients never get the variables, only whether one of the known secrets is saved.
+func TestPublicConfigSaysWhetherASecretIsSaved(t *testing.T) {
+	config := func(env map[string]string) protocol.DaemonConfig {
+		return protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{"kaji": {Env: env}}}
+	}
+	for _, c := range []struct {
+		env  map[string]string
+		want bool
+	}{
+		{nil, false},
+		{map[string]string{"A": "1", protocol.KajiAgentAPIKeyEnv: ""}, false},
+		{map[string]string{protocol.KajiAgentAPIKeyEnv: "key"}, true},
+	} {
+		saved := config(c.env)
+		public := publicDaemonConfig(saved)
+		if p := public.Providers["kaji"]; p.HasSecret != c.want || p.Env != nil {
+			t.Errorf("env %v is shown as %+v", c.env, p)
+		}
+		// What a client sends back must not end up in the stored config.
+		preserveEnvironments(&public, saved)
+		if public.Providers["kaji"].HasSecret {
+			t.Errorf("env %v: the flag was kept", c.env)
+		}
+	}
+}

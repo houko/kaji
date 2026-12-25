@@ -74,8 +74,9 @@ func NewWorkflowCmd() *cobra.Command {
 		Short: "Execute a saved workflow",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
+			cwd, err := cmdutil.WorkingDir(cwd)
+			if err != nil {
+				return err
 			}
 			vars, err := parseInputs(inputs)
 			if err != nil {
@@ -140,8 +141,9 @@ func NewSkillCmd() *cobra.Command {
 		Use:   "ls",
 		Short: "List discovered skills",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
+			cwd, err := cmdutil.WorkingDir(cwd)
+			if err != nil {
+				return err
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
