@@ -15,7 +15,7 @@ func TestWorkspaceRequestModes(t *testing.T) {
 		t.Fatalf("branch-off: %+v %v", req, err)
 	}
 	req, err = WorkspaceRequest("/repo", "", "worktree", "", "", "", "", "release", 0)
-	if err != nil || req.BranchName != "release" {
+	if err != nil || req.BranchName != "release" || req.WorktreeAction != protocol.WorktreeActionCheckout {
 		t.Fatalf("checkout-branch inferred: %+v %v", req, err)
 	}
 	req, err = WorkspaceRequest("/repo", "", "worktree", "checkout-pr", "pr-slug", "", "", "", 42)
@@ -46,5 +46,20 @@ func TestDeepestWorkspaceFor(t *testing.T) {
 	}
 	if _, ok := deepestWorkspaceFor(list, filepath.FromSlash("/elsewhere")); ok {
 		t.Fatal("unrelated directory matched")
+	}
+}
+
+func TestWorkingDirOnHost(t *testing.T) {
+	FlagOn = "box"
+	defer func() { FlagOn = "" }()
+	for _, dir := range []string{"/srv/app", `C:\src\app`, "c:/src/app", `\\nas\src`} {
+		if got, err := WorkingDir(dir); err != nil || got != dir {
+			t.Errorf("WorkingDir(%q) = %q %v", dir, got, err)
+		}
+	}
+	for _, dir := range []string{"", ".", "app", "~/app", "C:app"} {
+		if got, err := WorkingDir(dir); err == nil {
+			t.Errorf("WorkingDir(%q) = %q", dir, got)
+		}
 	}
 }

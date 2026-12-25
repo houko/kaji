@@ -37,7 +37,7 @@ func (o scheduleWorkspaceOps) CreateRunWorkspace(ctx context.Context, sc protoco
 	return resp.Workspace, nil
 }
 
-// ArchiveWorkspace hides a finished run workspace; worktrees stay on disk so the run's commits are not lost.
+// ArchiveWorkspace archives a finished run workspace and stops what still runs in it, which nobody would see any more; worktrees stay on disk so the run's commits are not lost.
 func (o scheduleWorkspaceOps) ArchiveWorkspace(_ context.Context, workspaceID string) error {
 	ws, ok, err := o.d.store.GetWorkspace(workspaceID)
 	if err != nil {
@@ -46,16 +46,8 @@ func (o scheduleWorkspaceOps) ArchiveWorkspace(_ context.Context, workspaceID st
 	if !ok {
 		return fmt.Errorf("workspace %q not found", workspaceID)
 	}
-	now := time.Now().UTC()
-	ws.Archived = true
-	ws.ArchivedAt = &now
-	ws.SnoozedUntil = nil
-	saved, err := o.d.store.SaveWorkspace(ws)
-	if err != nil {
-		return err
-	}
-	o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	return nil
+	_, err = o.d.archiveWorkspace(ws, false, false)
+	return err
 }
 
 // ProcessEnv is the workspace environment a schedule's pre-run gate runs with, the same one terminals and scripts get.

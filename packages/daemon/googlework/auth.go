@@ -220,6 +220,10 @@ func (c Client) StartConnect(ctx context.Context, access Access) (*AuthFlow, err
 			case <-waitCtx.Done():
 				return Account{}, waitCtx.Err()
 			case <-failed:
+				// Close stops the listener too, which is a cancel and not a failure.
+				if err := flowCtx.Err(); err != nil {
+					return Account{}, err
+				}
 				return Account{}, ErrConsent
 			case code = <-codes:
 			}

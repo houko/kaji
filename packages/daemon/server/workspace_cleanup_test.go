@@ -195,11 +195,22 @@ func TestWorkspaceCleanupPreviewRunAndReport(t *testing.T) {
 	if out := gitCmd(t, repo, "log", "-1", "--format=%s", "feat/dirty"); out != "feat: unmerged work\n" {
 		t.Fatalf("unmerged branch lost its commit: %q", out)
 	}
+	// Work that came after the cleanup is not what the user chose to delete.
+	kept := strings.TrimSpace(gitCmd(t, repo, "rev-parse", "feat/dirty"))
+	if row.BranchCommit != kept {
+		t.Fatalf("kept branch at %q, want %q", row.BranchCommit, kept)
+	}
+	gitCmd(t, repo, "branch", "-f", "feat/dirty", "main")
+	moved, err := cl.DeleteKeptBranches(ctx, []protocol.WorkspaceCleanupBranchRef{{WorkspaceID: dirty.ID, Branch: "feat/dirty"}})
+	if err != nil || len(moved.Results) != 1 || moved.Results[0].Deleted || !strings.Contains(moved.Results[0].Error, "moved") {
+		t.Fatalf("deleting a moved branch = %+v, %v", moved.Results, err)
+	}
+	gitCmd(t, repo, "branch", "-f", "feat/dirty", kept)
 	branches, err := cl.DeleteKeptBranches(ctx, []protocol.WorkspaceCleanupBranchRef{{WorkspaceID: dirty.ID, Branch: "feat/dirty"}, {WorkspaceID: fresh.ID, Branch: "feat/fresh"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(branches.Results) != 2 || !branches.Results[0].Deleted || branches.Results[1].Deleted {
+	if len(branches.Results) != 2 || !branches.Results[0].Deleted || branches.Results[0].Commit != kept || branches.Results[1].Deleted {
 		t.Fatalf("delete kept branches = %+v (an active workspace's branch must stay)", branches.Results)
 	}
 	if out := gitCmd(t, repo, "branch", "--list", "feat/dirty", "feat/fresh"); !strings.Contains(out, "feat/fresh") || strings.Contains(out, "feat/dirty") {

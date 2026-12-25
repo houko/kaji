@@ -181,7 +181,7 @@ func (sh *ShipState) Action() (ShipStep, []ShipStep) {
 	ws := sh.app.SelectedWorkspace()
 	st := sh.app.CheckoutStatus.Get()
 	if ws == nil || st == nil || st.Cwd != ws.Cwd {
-		return ShipAction(GitState{}, PRState{}, PendingNone, false)
+		return ShipAction(GitState{Unread: true}, PRState{}, PendingNone, false)
 	}
 	ag := sh.app.SelectedAgent()
 	running := ag != nil && ag.WorkspaceID == ws.ID && ag.Status == protocol.AgentStatusRunning
@@ -281,7 +281,7 @@ func (sh *ShipState) FetchUpstream() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if moved, err := cl.FetchUpstream(ctx, w.Cwd); err == nil && moved {
+		if res, err := cl.FetchUpstream(ctx, w.Cwd); err == nil && res.Moved {
 			sh.app.RefreshWorkspaceSurface(w.ID, w.Cwd, w.BaseBranch)
 		}
 	}()

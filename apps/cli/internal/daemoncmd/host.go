@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 func NewHostCmd() *cobra.Command {
@@ -42,7 +45,14 @@ func NewHostCmd() *cobra.Command {
 					return
 				}
 				for _, h := range hosts {
-					fmt.Printf("%-14s %-10s %-20s %s\n", h.ID, h.Status, h.Name, h.URL)
+					status := h.Status
+					if h.Disabled {
+						status = "disabled"
+					}
+					fmt.Printf("%-14s %-10s %-20s %s\n", h.ID, status, h.Name, anytls.Redact(h.URL))
+					if h.Error != "" {
+						fmt.Printf("  %s\n", h.Error)
+					}
 				}
 			})
 			return nil
@@ -54,7 +64,7 @@ func NewHostCmd() *cobra.Command {
 	var bootstrap, asService bool
 	addCmd := &cobra.Command{
 		Use:   "add <url-or-pairing-link> | --ssh <ssh-host>",
-		Short: "Register a remote Kaji daemon host, directly or over SSH (optionally installing kaji there first with --bootstrap)",
+		Short: "Register a remote Kaji daemon host, directly, through an AnyTLS server (anytls://) or over SSH (optionally installing kaji there first with --bootstrap)",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if sshHost != "" {
 				return cobra.NoArgs(cmd, args)
@@ -161,7 +171,7 @@ func NewHostCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd(), newHostInstallCmd())
+	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd(), newHostInstallCmd(), newHostWaitingCmd())
 	return cmd
 }
 
@@ -202,9 +212,23 @@ func NewHubCmd() *cobra.Command {
 	syncCmd := &cobra.Command{
 		Use:   "sync <source-dir> <target-dir>",
 		Short: "Synchronize workspace files locally or across connected remote hosts",
+		Long:  "Make the target directory hold the source's files, comparing them by content. With --peer the second directory is an absolute path on that host, and --direction pull copies from it into the first one. Sync leaves out .git, node_modules, .nsgo, folders behind a link and special files, and links to files too with --peer. It never writes through a link in the target, and --delete never removes what sync leaves out. With --peer a file can have up to 11 MiB, or 5 MiB with --direction pull.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			if args[0] == "" || args[1] == "" {
+				return errors.New("name both directories")
+			}
+			source, err := filepath.Abs(args[0])
+			if err != nil {
+				return err
+			}
+			target := args[1]
+			if targetHostID == "" {
+				if target, err = filepath.Abs(target); err != nil {
+					return err
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if err != nil {
@@ -212,8 +236,8 @@ func NewHubCmd() *cobra.Command {
 			}
 			defer cl.Close()
 			res, err := cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{
-				SourceDir:    args[0],
-				TargetDir:    args[1],
+				SourceDir:    source,
+				TargetDir:    target,
 				TargetHostID: targetHostID,
 				Direction:    direction,
 				DeleteExtra:  delExtra,
@@ -230,13 +254,16 @@ func NewHubCmd() *cobra.Command {
 				fmt.Printf("Sync complete (%s, dryRun=%v): copied=%d updated=%d deleted=%d skipped=%d (%d bytes)\n",
 					scope, res.DryRun, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes)
 			})
+			if len(res.LeftOut) > 0 {
+				fmt.Fprintf(os.Stderr, "Left out, because the target has a link, a special file or a file of the same name in another case in their place: %s\n", strings.Join(res.LeftOut, ", "))
+			}
 			return nil
 		},
 	}
 	syncCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview sync changes without writing files")
-	syncCmd.Flags().BoolVar(&delExtra, "delete", false, "Delete files in target not present in source")
-	syncCmd.Flags().StringVar(&targetHostID, "host", "", "Connected remote host ID or name for cross-host sync")
-	syncCmd.Flags().StringVar(&direction, "direction", "push", "Remote sync direction: push or pull")
+	syncCmd.Flags().BoolVar(&delExtra, "delete", false, "Delete the target's files that the source does not have, except what sync leaves out")
+	cmdutil.NamedVar(syncCmd.Flags(), &targetHostID, "peer", "Connected remote host ID or name for cross-host sync")
+	syncCmd.Flags().StringVar(&direction, "direction", "push", "With --peer: push to the host or pull from it")
 
 	cmd.AddCommand(statusCmd, syncCmd)
 	return cmd

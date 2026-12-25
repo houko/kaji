@@ -5,6 +5,7 @@ package state
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // deafHost takes connections on addr and hangs up at once, counting them, until stop.
@@ -167,7 +169,8 @@ func TestDialNeedsUser(t *testing.T) {
 		{"other version", remote, &protocol.ProtocolMismatchError{}, &protocol.ProtocolMismatchError{}, false},
 		{"this computer", HostEntry{ID: "local", IsLocal: true}, refused, refused, false},
 		{"ssh cannot sign in", ssh, network, errors.New("dev@box: Permission denied (publickey)."), true},
-		{"ssh host key", ssh, network, errors.New("Host key verification failed."), true},
+		{"ssh cannot verify the host key", ssh, network, errors.New("Host key verification failed."), true},
+		{"ssh found another host key", ssh, network, errors.New("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed."), true},
 		{"ssh cannot reach", ssh, network, errors.New("ssh: connect to host box port 22: Connection refused"), false},
 		{"local network", remote, network, errors.New("permission denied"), false},
 	} {
@@ -189,6 +192,9 @@ func TestDialReasonIsWhatTheSystemSaid(t *testing.T) {
 	}
 	if got := dialReason(err); !strings.HasPrefix(got, "dial tcp "+l.Addr().String()+": ") {
 		t.Fatalf("reason = %q, from %q", got, err)
+	}
+	if got := dialReason(fmt.Errorf("dial ws://10.0.0.2:6767/ws: %w", &anytls.UnreachableError{Reason: "no route to host"})); got != "the AnyTLS server could not reach the computer: no route to host" {
+		t.Errorf("reason of a computer the AnyTLS server cannot reach = %q", got)
 	}
 	if got := dialReason(errors.New("the token was refused")); got != "the token was refused" {
 		t.Fatalf("another failure became %q", got)

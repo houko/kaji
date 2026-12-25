@@ -551,9 +551,19 @@ func AgentNeedsInput(a AgentSnapshot) bool {
 
 // AgentWorking reports whether an agent is at work: it runs a turn, its provider's own subagents outlived the turn, or it waits for what starts its next one.
 func AgentWorking(a AgentSnapshot) bool {
-	if a.Status == AgentStatusRunning || a.Status == AgentStatusInitializing || a.WaitingOn != nil {
-		return true
-	}
+	return inTurn(a) || a.WaitingOn != nil || hasRunningSubagent(a)
+}
+
+// AgentHasOwnWork reports whether a sleeping computer or a stopped daemon would interrupt an agent: it runs a turn, or its provider's own subagents outlived the turn. Other than AgentWorking it leaves out an agent that only waits for others, which count themselves. A command left running in the background does not count either: a development server would keep the computer awake and hold back updates for good. Archiving ends the subagents but lets a turn run out.
+func AgentHasOwnWork(a AgentSnapshot) bool {
+	return inTurn(a) || (!a.Archived && hasRunningSubagent(a))
+}
+
+func inTurn(a AgentSnapshot) bool {
+	return a.Status == AgentStatusRunning || a.Status == AgentStatusInitializing
+}
+
+func hasRunningSubagent(a AgentSnapshot) bool {
 	return slices.ContainsFunc(a.ProviderSubagents, func(s ProviderSubagent) bool {
 		return s.Status == ProviderSubagentRunning && !s.Dismissed
 	})

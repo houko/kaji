@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -257,7 +258,7 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 		SourceCheckout: repoRoot,
 	})
 	if err != nil {
-		return "", "", err
+		return "", "", creationRejectedError{err}
 	}
 	// A worktree manager gets the revision git would start from as its base, so its worktrees are as fresh as git's.
 	start := d.git.WorktreeStart(ctx, repoRoot, req.Branch, req.BaseRef)
@@ -273,8 +274,21 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 		}
 		d.recordWorktreeOwner(wtDir, ownerID)
 	} else {
+		taken, takenErr := d.worktreeAt(ctx, repoRoot, req.Path)
+		hadBranch := d.git.LocalBranchExists(ctx, repoRoot, req.Branch)
 		wtDir, err = d.git.AddWorktree(ctx, repoRoot, req.Branch, start, req.Path)
 		if err != nil {
+			left, leftErr := d.worktreeAt(ctx, repoRoot, req.Path)
+			// Git usually leaves nothing behind, but a failing checkout hook leaves the worktree. One that was there before is not ours.
+			if left && takenErr == nil && !taken && d.git.RemoveWorktree(ctx, repoRoot, req.Path, true) == nil {
+				left = false
+				if !hadBranch {
+					_ = d.git.DeleteMergedBranch(ctx, repoRoot, req.Branch)
+				}
+			}
+			if leftErr == nil && (!left || taken) {
+				err = creationRejectedError{err}
+			}
 			return "", "", err
 		}
 	}
@@ -283,10 +297,28 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 	}
 	d.shareWorktreeDirectories(ctx, repoRoot, wtDir)
 	if err := d.plugins.WorktreeCreateAfter(ctx, plugins.WorktreeInfo{Path: wtDir, Branch: req.Branch, BaseRef: req.BaseRef, SourceCheckout: repoRoot}); err != nil {
-		_ = d.removeWorktreeWithPlugins(ctx, repoRoot, wtDir, true)
+		if d.removeWorktreeWithPlugins(ctx, repoRoot, wtDir, true) == nil {
+			err = creationRejectedError{err}
+		}
 		return "", "", err
 	}
 	return wtDir, req.Branch, nil
+}
+
+// worktreeAt reports whether dir is a worktree of the repository.
+func (d *Daemon) worktreeAt(ctx context.Context, repoRoot, dir string) (bool, error) {
+	fi, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	entries, err := d.git.ListWorktrees(ctx, repoRoot)
+	return slices.ContainsFunc(entries, func(e protocol.WorktreeEntry) bool {
+		other, err := os.Stat(e.Path)
+		return err == nil && os.SameFile(fi, other)
+	}), err
 }
 
 // removeWorktreeWithPlugins lets the owning worktree manager plugin remove a worktree it created, falling back to git when it declines or is gone.

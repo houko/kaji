@@ -19,8 +19,17 @@ func (h HostEntry) credentialAccount() string {
 	return fmt.Sprintf("host-%x", sha256.Sum256([]byte(h.ID+"\x00"+hostKey(h))))
 }
 
+// tunnelAccount is the keychain entry of the host's AnyTLS password, bound to the endpoint the same way.
+func (h HostEntry) tunnelAccount() string { return h.credentialAccount() + "-tunnel" }
+
 func (s *AppState) saveHostCredential(h *HostEntry) {
 	h.HasCredential = false
+	if h.TunnelPassword != "" {
+		if err := s.Scope.Secrets().Set(h.tunnelAccount(), h.TunnelPassword); err != nil {
+			s.NotifyError(err.Error())
+			return
+		}
+	}
 	if h.IsLocal || h.Token == "" {
 		return
 	}
@@ -32,6 +41,14 @@ func (s *AppState) saveHostCredential(h *HostEntry) {
 }
 
 func (s *AppState) restoreHostCredential(h *HostEntry) {
+	if h.Transport == HostTransportAnyTLS {
+		password, _, err := s.Scope.Secrets().Get(h.tunnelAccount())
+		if err != nil {
+			s.NotifyError(err.Error())
+			return
+		}
+		h.TunnelPassword = password
+	}
 	if !h.HasCredential {
 		return
 	}
@@ -56,6 +73,11 @@ func (s *AppState) forgetHostCredential(host HostEntry) {
 }
 
 func (s *AppState) deleteHostCredential(host HostEntry) {
+	if host.Transport == HostTransportAnyTLS {
+		if err := s.Scope.Secrets().Delete(host.tunnelAccount()); err != nil {
+			s.NotifyError(err.Error())
+		}
+	}
 	if host.HasCredential {
 		if err := s.Scope.Secrets().Delete(host.credentialAccount()); err != nil {
 			s.NotifyError(err.Error())
@@ -153,7 +175,7 @@ func helloRefused(err error) bool {
 	return slices.ContainsFunc([]string{"authentication", "password required", "device credential", "invitation"}, func(s string) bool { return strings.Contains(text, s) })
 }
 
-// dialNeedsUser reports whether dialing host again cannot help before the user does something: the computer does not take the credential, or ssh, whose words cause carries, cannot sign in or found another host key. The credential of this computer's own daemon is read again for each dial, so a refusal there can pass by itself.
+// dialNeedsUser reports whether dialing host again cannot help before the user does something: the computer does not take the credential, or ssh, whose words cause carries, cannot sign in or verify the host's key. The credential of this computer's own daemon is read again for each dial, so a refusal there can pass by itself.
 func dialNeedsUser(host HostEntry, err, cause error) bool {
 	var mismatch *protocol.ProtocolMismatchError
 	if host.IsLocal || errors.As(err, &mismatch) {
@@ -166,7 +188,7 @@ func dialNeedsUser(host HostEntry, err, cause error) bool {
 		return false
 	}
 	code, _ := sshtunnel.ClassifySSHFailure(cause.Error())
-	return code == sshtunnel.ErrAuthFailed || code == sshtunnel.ErrHostKeyChanged
+	return code == sshtunnel.ErrAuthFailed || code == sshtunnel.ErrHostKeyChanged || code == sshtunnel.ErrHostKeyUnverified
 }
 
 // sshHelp says what brings an SSH host back when ssh itself failed for a reason the user can fix, or "".
@@ -179,6 +201,8 @@ func (s *AppState) sshHelp(host HostEntry, cause error) string {
 		return locales.HostSetupErrAuth(s.Scope)
 	case sshtunnel.ErrHostKeyChanged:
 		return locales.HostSetupErrHostKey(s.Scope)
+	case sshtunnel.ErrHostKeyUnverified:
+		return locales.HostSetupErrHostKeyUnverified(s.Scope)
 	}
 	return ""
 }

@@ -26,6 +26,7 @@ func TestShipActionPrimary(t *testing.T) {
 		{"permission", with(func(g *GitState) { g.Dirty = true }), PRState{}, PendingPermission, true, ShipStep{Kind: ShipApprove}},
 		{"question", feature(), PRState{}, PendingQuestion, false, ShipStep{Kind: ShipAnswer}},
 		{"running", with(func(g *GitState) { g.Dirty = true }), PRState{}, PendingNone, true, ShipStep{Kind: ShipStop}},
+		{"not read yet", GitState{Unread: true}, PRState{}, PendingNone, false, ShipStep{Kind: ShipNone, DisabledReason: ShipBlockUnread}},
 		{"not a repo", GitState{}, PRState{}, PendingNone, false, ShipStep{Kind: ShipNone, DisabledReason: ShipBlockNotRepo}},
 		{"conflict", with(func(g *GitState) { g.Conflicted, g.Dirty, g.Behind = true, true, 2 }), PRState{}, PendingNone, false, ShipStep{Kind: ShipResolve}},
 		{"detached", with(func(g *GitState) { g.Branch = "(detached)" }), PRState{}, PendingNone, false, ShipStep{Kind: ShipPush, DisabledReason: ShipBlockDetached}},
@@ -145,6 +146,14 @@ func TestShipActionMenu(t *testing.T) {
 	for _, s := range menu {
 		if s.DisabledReason != ShipBlockNotRepo {
 			t.Fatalf("outside a repository %s = %+v", s.Kind, s)
+		}
+	}
+
+	// A checkout that was never read keeps every step off without calling it anything.
+	_, menu = ShipAction(NewGitState(nil, true, true), PRState{}, PendingNone, false)
+	for _, s := range menu {
+		if s.DisabledReason != ShipBlockUnread || s.ReasonText(locales.In("en")) != "" {
+			t.Fatalf("before the checkout is read %s = %+v", s.Kind, s)
 		}
 	}
 }

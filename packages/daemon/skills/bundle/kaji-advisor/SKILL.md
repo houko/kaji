@@ -11,6 +11,20 @@ One agent reads the situation and gives a judgment. You decide what to do; the a
 
 Use the user's request and the current conversation as input. Optional syntax: `[--profile <name>] <question or topic>`.
 
+## Asking
+
+Call `ask_advisor` with the question and end your turn. The advisor already gets your conversation, and its advice arrives as a message.
+
+- Without `advisors` it asks the `Advisor` profile, which runs Claude. When the user named a profile, a model or a provider, pass the matching profile from `list_profiles`: `GPT Advisor`, `Gemini Advisor`, or one of the user's own.
+- To compare opinions, name several: `advisors: ["Advisor", "GPT Advisor", "Gemini Advisor"]`. They answer independently and one message brings every answer. Do this when the user asks for it, or when a decision is costly to undo and you see good reasons on both sides.
+- Ask follow-up questions with `ask_advisor` too. Archive an advisor with `archive_agent` when the topic changes and fresh eyes would serve better.
+
+## Comparing answers
+
+Judge the reasons, not the number of votes. Say where the advisors agree, check what they disagree on against the code yourself, and put an objection of one to another with a follow-up question if the code does not settle it. Then give the user each advisor's verdict in a line, your decision and why.
+
+The rest of this skill is for running another skill in the advisor, or for when `ask_advisor` is not in your tools.
+
 ## Prerequisites
 
 Read the **kaji** skill. Call `list_profiles` before choosing the advisor.

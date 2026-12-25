@@ -288,7 +288,21 @@ func sendOutboxEntry(cl *client.Client, e OutboxEntry) (protocol.AgentSnapshot, 
 	if e.Config != nil {
 		req.Config = *e.Config
 	}
-	return cl.CreateAgent(ctx, req)
+	return createAgent(ctx, cl, req)
+}
+
+// createAgent creates an agent with its first prompt. Daemons drop the attachments of a creation without text, so attachments alone follow as the agent's first message. Repeating it under the same key creates and sends nothing twice.
+func createAgent(ctx context.Context, cl *client.Client, req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+	attachments := req.Attachments
+	if req.Prompt != "" || len(attachments) == 0 {
+		return cl.CreateAgent(ctx, req)
+	}
+	req.Attachments = nil
+	ag, err := cl.CreateAgent(ctx, req)
+	if err != nil {
+		return ag, err
+	}
+	return cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: ag.ID, Attachments: attachments, ClientMessageID: req.IdempotencyKey})
 }
 
 // uploadOutboxFiles uploads waiting files into cwd's attachment folder, as the composer's attachments are.

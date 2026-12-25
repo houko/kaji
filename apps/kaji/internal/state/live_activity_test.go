@@ -373,8 +373,11 @@ func (l *liveTest) press(p widget.ActivityPress) {
 // The activity follows a real daemon's agents: one activity for all, with titles alone until the user opts in, and Allow once answers the request it shows, once.
 func TestLiveActivityApproves(t *testing.T) {
 	l := startLiveTest(t, nil)
-	first, second := l.ask("Check the build"), l.ask("Tidy the changelog")
-	l.app.WaitUntil(20*time.Second, func() bool { return l.pending(first.ID) == 1 && l.pending(second.ID) == 1 })
+	// The one that has waited longest shows, so the first asks before the second starts.
+	first := l.ask("Check the build")
+	l.app.WaitUntil(20*time.Second, func() bool { return l.pending(first.ID) == 1 })
+	second := l.ask("Tidy the changelog")
+	l.app.WaitUntil(20*time.Second, func() bool { return l.pending(second.ID) == 1 })
 	l.app.WaitUntil(20*time.Second, func() bool {
 		_, c := l.last()
 		return strings.HasPrefix(c.Body, "Waiting for approval · 1 more running · as of ") && c.Title == "Check the build"
@@ -590,9 +593,11 @@ func TestLiveActivityLinkedComputerDrops(t *testing.T) {
 		return ok && h.Status == RemoteOffline
 	})
 	// The active computer goes on vouching for its own lists, and only for those.
+	// The reply may arrive while the clock still advances, so any time after the drop counts.
+	dropped := liveTime(l.state)
 	l.app.Advance(liveRefresh)
 	l.app.WaitUntil(5*time.Second, func() bool {
-		return !l.state.Live.hosts[l.state.ServerInfo.GetUntracked().ServerID].confirmed.Before(liveTime(l.state))
+		return l.state.Live.hosts[l.state.ServerInfo.GetUntracked().ServerID].confirmed.After(dropped)
 	})
 	if r, c := l.last(); r.End != nil || c.Body != before.Body || len(liveButtons(c)) != 2 {
 		t.Fatalf("after the computer dropped the activity says %q (ended: %v), before %q", c.Body, r.End != nil, before.Body)

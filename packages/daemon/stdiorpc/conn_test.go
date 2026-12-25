@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -163,6 +161,22 @@ func TestOutputEndFailsPendingCallWithEOF(t *testing.T) {
 }
 
 // Notifications reach the handler in order, a request is answered with its own id kind, and string ids go out as Codex expects.
+type failingWriter struct{ err error }
+
+func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
+func (failingWriter) Close() error                { return nil }
+
+// A peer that exits at once may be met by the write before the end of its output is read.
+func TestWriteToGonePeerIsEOF(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close()
+	broken := errors.New("write |1: broken pipe")
+	c := New(failingWriter{broken}, r, Options{Name: "codex app-server"})
+	if _, err := c.Call(testCtx(t), "initialize", nil); !errors.Is(err, io.EOF) || !errors.Is(err, broken) || err.Error() != broken.Error() {
+		t.Fatalf("err = %v, want the write's error, as an io.EOF", err)
+	}
+}
+
 func TestHandlerOrderRepliesAndStringIDs(t *testing.T) {
 	got := make(chan string, 8)
 	c, peer := newPair(t, Options{StringIDs: true, Handle: func(r *Request) {
@@ -257,19 +271,3 @@ func TestLineReaderHasNoLengthCap(t *testing.T) {
 type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
-
-type goneWriter struct{ io.WriteCloser }
-
-func (goneWriter) Write([]byte) (int, error) {
-	return 0, &os.PathError{Op: "write", Path: "|1", Err: syscall.EPIPE}
-}
-
-// A peer that ended is reported alike whether the write or the read notices first.
-func TestCallToAPeerThatIsGoneIsEOF(t *testing.T) {
-	r, w := io.Pipe()
-	defer w.Close()
-	c := New(goneWriter{w}, r, Options{})
-	if _, err := c.Call(context.Background(), "initialize", nil); err != io.EOF {
-		t.Fatalf("err = %v, want io.EOF", err)
-	}
-}

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -161,6 +160,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
+	cmd.WaitDelay = harnessExitGrace
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, err
@@ -224,6 +224,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	call := func(method string, params any) (json.RawMessage, error) {
 		return conn.Call(ctx, method, params)
 	}
+	exitError := func(err error) error {
+		return harnessExitError(ctx, p.spec.Label, err, cmd, conn.Drained(), &stderrBuf)
+	}
 	// stop ends the turn's process after a failed handshake: the read loop drains before Wait closes stdout.
 	stop := func() {
 		_ = conn.Close()
@@ -239,16 +242,15 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		"clientInfo":         map[string]any{"name": "kaji", "version": "0.1.0"},
 	})
 	if err != nil {
-		stop()
 		// A launcher that gave up before the agent started (EveryAPI signed out) says why on stderr only.
-		if msg := strings.TrimSpace(stderrBuf.String()); msg != "" && errors.Is(err, io.EOF) {
-			err = errors.New(msg)
-		}
+		err = exitError(err)
+		stop()
 		return result, err
 	}
 
 	if p.spec.AuthMethod != "" {
 		if _, err := call("authenticate", map[string]any{"methodId": p.spec.AuthMethod}); err != nil {
+			err = exitError(err)
 			stop()
 			return result, err
 		}
@@ -286,6 +288,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			"mcpServers": mcpList,
 		})
 		if err != nil {
+			err = exitError(err)
 			stop()
 			return result, err
 		}
@@ -360,9 +363,10 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	if promptErr != nil && ctx.Err() != nil && sessionID != "" {
 		_ = conn.Notify("session/cancel", map[string]any{"sessionId": sessionID})
 	}
+	promptErr = exitError(promptErr)
 	_ = conn.Close()
 	<-conn.Drained()
-	waitErr := cmd.Wait()
+	waitErr := waitHarness(cmd)
 	if promptErr != nil {
 		return result, promptErr
 	}
@@ -601,10 +605,13 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 			"text": acpSystemInstructions(req.SystemPrompt),
 		})
 	}
-	blocks = append(blocks, map[string]any{
-		"type": "text",
-		"text": req.Prompt,
-	})
+	// Models refuse an empty text block, so attachments sent alone go without one.
+	if req.Prompt != "" || len(req.Attachments) == 0 {
+		blocks = append(blocks, map[string]any{
+			"type": "text",
+			"text": req.Prompt,
+		})
+	}
 	for _, a := range req.Attachments {
 		if a.Type == protocol.AttachmentPRContext {
 			// PR comments, threads and checks carry their text inline; their Path is a dedupe key, not a file to link.
@@ -705,7 +712,7 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 }
 
 func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
-	args = append(append([]string(nil), args...), req.Prompt)
+	args = append(append([]string(nil), args...), appendAttachmentsToPrompt(req.Prompt, req.Attachments))
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd

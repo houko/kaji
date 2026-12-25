@@ -145,3 +145,22 @@ func (r *setupRecorder) lastStatus(wsID string) protocol.WorkspaceSetupStatus {
 	defer r.mu.Unlock()
 	return r.last[wsID].Status
 }
+
+func TestProjectUpdateNamesUnlinkedSharedPaths(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	writeTestFile(t, filepath.Join(repo, ".gitignore"), "cache/\n")
+	writeTestFile(t, filepath.Join(repo, "cache", "x"), "x")
+	writeTestFile(t, filepath.Join(repo, "trk", "x"), "x")
+	lifecycleGit(t, repo, "add", ".")
+	lifecycleGit(t, repo, "commit", "-q", "-m", "Add")
+	proj, err := cl.CreateProject(t.Context(), protocol.CreateProjectRequest{Path: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj.SharedPaths = []string{"cache", "trk", "gone"}
+	saved, err := cl.UpdateProject(t.Context(), proj)
+	want := []protocol.WorktreeSharedDirectory{{Path: "trk", Reason: protocol.SharedDirSkipNotIgnored}, {Path: "gone", Reason: protocol.SharedDirSkipMissing}}
+	if err != nil || saved.ID != proj.ID || !slices.Equal(saved.UnlinkedPaths, want) {
+		t.Fatalf("saved = %+v %v, want unlinked %+v", saved, err, want)
+	}
+}

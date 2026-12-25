@@ -81,17 +81,64 @@ func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort,
 	}
 }
 
-// daemonPasswordInput is the optional remote daemon password, masked unless the user reveals it to check what they typed (Paseo add-remote-ssh-host-modal.tsx).
+// anyTLSForm holds what the AnyTLS tab of the add computer dialog asks for. The phone's sheet uses the last two for a pasted anytls:// link.
+type anyTLSForm struct {
+	server, password, fingerprint, daemon, credential *core.Signal[string]
+}
+
+func newAnyTLSForm(cx *core.Scope) anyTLSForm {
+	field := func() *core.Signal[string] { return core.NewSignal(cx, "") }
+	return anyTLSForm{field(), field(), field(), field(), field()}
+}
+
+func (f anyTLSForm) reset() {
+	for _, v := range []*core.Signal[string]{f.server, f.password, f.fingerprint, f.daemon, f.credential} {
+		v.Set("")
+	}
+}
+
+func (f anyTLSForm) host(name string) state.AnyTLSHost {
+	return state.AnyTLSHost{Name: name, Server: f.server.GetUntracked(), Password: f.password.GetUntracked(), Fingerprint: f.fingerprint.GetUntracked(), Daemon: f.daemon.GetUntracked(), Credential: f.credential.GetUntracked()}
+}
+
+// anyTLSHostFields asks for a computer behind an AnyTLS server. A complete anytls:// link in the first field is enough by itself.
+func anyTLSHostFields(cx *core.Scope, f anyTLSForm, errVal *core.Signal[string]) core.Node {
+	input := func(id, placeholder string, label func() string, value *core.Signal[string]) core.Node {
+		return motion.Input{TestID: id, Value: value.Get, OnChange: value.Set, Placeholder: placeholder, NoAutoCorrect: true, LabelFunc: label}
+	}
+	server := func() string { return locales.HostAnyTLSServer(cx) }
+	password := func() string { return locales.HostAnyTLSPassword(cx) }
+	fingerprint := func() string { return locales.HostAnyTLSFingerprint(cx) }
+	daemon := func() string { return locales.HostAnyTLSDaemon(cx) }
+	credential := func() string { return locales.HostAnyTLSCredential(cx) }
+	return core.View{
+		Style: core.Style{Gap: 12},
+		Children: []core.Node{
+			modalFieldErr(cx, server, errVal.Get, input("add-host-anytls-server", "home.example.com:8443", server, f.server)),
+			modalField(cx, password, "", maskedInput(cx, "add-host-anytls-password", password, f.password)),
+			modalField(cx, fingerprint, "", input("add-host-anytls-fingerprint", "SHA-256", fingerprint, f.fingerprint)),
+			modalField(cx, daemon, "", input("add-host-anytls-daemon", "192.168.1.10:6767", daemon, f.daemon)),
+			modalField(cx, credential, "", maskedInput(cx, "add-host-anytls-credential", credential, f.credential)),
+		},
+	}
+}
+
+// daemonPasswordInput is the optional remote daemon password (Paseo add-remote-ssh-host-modal.tsx).
 func daemonPasswordInput(cx *core.Scope, password *core.Signal[string]) core.Node {
+	return maskedInput(cx, "add-host-ssh-daemon-password", func() string { return locales.HostDaemonPassword(cx) }, password)
+}
+
+// maskedInput is a secret, masked unless the user reveals it to check what they typed.
+func maskedInput(cx *core.Scope, id string, label func() string, password *core.Signal[string]) core.Node {
 	visible := core.NewSignal(cx, false)
 	field := func(masked bool) core.Node {
 		return motion.Input{
-			TestID:        "add-host-ssh-daemon-password",
+			TestID:        id,
 			Value:         password.Get,
 			OnChange:      password.Set,
 			Masked:        masked,
 			NoAutoCorrect: true,
-			LabelFunc:     func() string { return locales.HostDaemonPassword(cx) },
+			LabelFunc:     label,
 		}
 	}
 	return core.View{

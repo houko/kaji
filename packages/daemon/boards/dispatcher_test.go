@@ -285,3 +285,26 @@ func TestLateMirrorKeepsTheCardsColumn(t *testing.T) {
 		t.Fatalf("the workspace of an accepted card shows %q", ws.BoardStatus)
 	}
 }
+
+func TestLeavingDoneClearsTheFinishTime(t *testing.T) {
+	d, _, b := newTestDispatcher(t)
+	c, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "Ship"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	move := func(to protocol.WorkspaceBoardStatus) protocol.BoardCard {
+		t.Helper()
+		moved, err := d.MoveCard(protocol.BoardCardMoveRequest{CardID: c.ID, Status: to})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return moved
+	}
+	done := move(protocol.BoardDone)
+	if again := move(protocol.BoardDone); done.FinishedAt == nil || again.FinishedAt == nil || !again.FinishedAt.Equal(*done.FinishedAt) {
+		t.Fatalf("finish time in Done: %v, then %v", done.FinishedAt, again.FinishedAt)
+	}
+	if back := move(protocol.BoardTodo); back.FinishedAt != nil {
+		t.Fatalf("a card in To do finished at %v", back.FinishedAt)
+	}
+}

@@ -192,6 +192,10 @@ func (m *Manager) startFreshWithHandoff(la *liveAgent, agentID string) (protocol
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, errors.New("agent is closed")
 	}
+	if err := movePromptErrLocked(la); err != nil {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, err
+	}
 	la.snap.Persistence = nil
 	m.setPendingHandoffLocked(la, handoff)
 	before := 0
@@ -256,6 +260,7 @@ func (m *Manager) startCompactionLocked(la *liveAgent, text, trigger string) (pr
 		snap = m.noteCompactionRow(la, row)
 	}
 	m.broadcastUpdate(snap)
+	m.watchCompaction(la, snap.ID, turnID, row, time.Now())
 	go m.executeCompaction(ctx, la, turnID, row)
 	return snap, nil
 }
@@ -321,6 +326,8 @@ func (m *Manager) endCompaction(la *liveAgent, snap protocol.AgentSnapshot, sink
 
 // finishCompaction settles compaction turnID: it records the tokens before and after on its row, counts a success, and hands the agent to whatever waits next: the queued prompt (such as one resent after an overflow) or the goal's next turn.
 func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.TimelineRow, startedAt time.Time, res *providers.TurnResult, compactErr error) {
+	// A compaction the stall watchdog stopped failed; its provider only reports the interrupt.
+	compactErr = turnErrAfterStall(la, turnID, compactErr)
 	waits := m.turnWaits(la, compactErr)
 	la.mu.Lock()
 	if la.snap.ActiveTurnID != turnID {
@@ -353,6 +360,10 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 	case canceled:
 		la.snap.Status = protocol.AgentStatusIdle
 		detail.Canceled = true
+		if la.compact.resendPending {
+			// The overflowed turn was handed over to this compaction, so stopping it stops that turn's prompt.
+			la.lastTurnCanceled = true
+		}
 		dropCompactRetryLocked(la)
 		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			q := la.snap.QueuedMessages[0]
@@ -361,11 +372,12 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 		}
 	case compactErr != nil:
 		la.snap.Status = protocol.AgentStatusError
-		la.snap.LastError = compactErr.Error()
+		reason := m.redactorFor(la.snap.WorkspaceID).Redact(compactErr.Error())
+		la.snap.LastError = reason
 		if detail.Trigger == protocol.CompactionOverflow {
-			la.snap.LastError = "The context window overflowed and compacting it failed: " + compactErr.Error()
+			la.snap.LastError = "The context window overflowed and compacting it failed: " + reason
 		}
-		detail.Error = compactErr.Error()
+		detail.Error = reason
 		dropCompactRetryLocked(la)
 	default:
 		la.snap.Status = protocol.AgentStatusIdle
@@ -402,6 +414,7 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 		handedOver = la.beginHandoverLocked()
 	}
 	la.mu.Unlock()
+	m.settleTurnWatch(saved.ID, turnID)
 
 	row.Item.Streaming = false
 	row.Item.Compaction = &detail
@@ -429,6 +442,11 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 	case goalNext:
 		m.continueGoal(saved.ID)
 	}
+}
+
+// resending reports whether the prompt of a turn that overflowed the context window is still to be answered: it waits behind its compaction or runs again now.
+func (c compactionState) resending(activeTurnID string) bool {
+	return c.resendPending || c.retryTurnID != "" && c.retryTurnID == activeTurnID
 }
 
 // compactedUsage is the agent's usage after a compaction: the provider's report when it has the context window, otherwise the previous usage with the tokens the context holds now.

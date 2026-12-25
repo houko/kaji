@@ -446,7 +446,7 @@ func (d *Daemon) cancelAgentMove(moveID string) error {
 	defer d.moves.mu.Unlock()
 	job := d.moves.jobs[moveID]
 	switch {
-	case job == nil:
+	case job == nil || job.snap.Finished():
 		return fmt.Errorf("move %q is not running", moveID)
 	case !job.snap.Cancelable():
 		return errors.New("the destination is already importing; the move can no longer be canceled")
