@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
@@ -28,6 +29,8 @@ type addHostForm struct {
 	scan, submit func()
 	// added runs once submit has saved the computer, and read once a code was scanned.
 	added, read *func()
+	// anyTLS takes what a pasted anytls:// link leaves open.
+	anyTLS anyTLSForm
 }
 
 // joinPhase is how far the first connection to a computer just added has come.
@@ -210,6 +213,14 @@ func joinView(cx *core.Scope, phase func() joinPhase, name, help func() string, 
 func addHostLink(cx *core.Scope, app *state.AppState, f addHostForm, link *core.Memo[string], overTailnet *core.Memo[bool]) core.Node {
 	colors := phone.ColorsOf(cx)
 	bare := func() bool { return strings.HasPrefix(link.Get(), "ws://") || strings.HasPrefix(link.Get(), "wss://") }
+	behind := func() bool { return anytls.IsURI(link.Get()) }
+	namesDaemon := func() bool {
+		t, err := anytls.ParseURI(link.Get())
+		return err != nil || t.Daemon != ""
+	}
+	field := func(id string, value *core.Signal[string], label func() string) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Field{TestID: id, Exact: true, Value: value.Get, OnChange: func(v string) { value.Set(v); f.err.Set("") }, OnSubmit: func() { f.submit() }, Placeholder: label}}}
+	}
 	wait := func() bool { return link.Get() == "" || overTailnet.Get() && !f.tailnetReady.Get() }
 	set := func(v string) { f.link.Set(v); f.err.Set("") }
 	connect := func(kind phone.Kind) core.Node {
@@ -227,7 +238,13 @@ func addHostLink(cx *core.Scope, app *state.AppState, f addHostForm, link *core.
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Field{TestID: "add-host-url", Mono: true, Keyboard: core.KeyboardURL, Value: f.link.Get, OnChange: set, OnSubmit: func() { f.submit() }, Placeholder: func() string { return locales.PhonePairingLink(cx) }}}}
 		}},
-		core.Show{When: bare, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return behind() && !namesDaemon() }, Then: func(cx *core.Scope) core.Node {
+			return field("add-host-anytls-daemon", f.anyTLS.daemon, func() string { return locales.HostAnyTLSDaemon(cx) })
+		}},
+		core.Show{When: behind, Then: func(cx *core.Scope) core.Node {
+			return field("add-host-anytls-credential", f.anyTLS.credential, func() string { return locales.HostAnyTLSCredential(cx) })
+		}},
+		core.Show{When: func() bool { return bare() || behind() }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Field{TestID: "add-host-name", Value: f.name.Get, OnChange: func(v string) { f.name.Set(v) }, OnSubmit: func() { f.submit() }, Placeholder: func() string { return locales.ProjectsName(cx) }}}}
 		}},
 		core.Show{When: func() bool { return f.err.Get() != "" }, Then: func(cx *core.Scope) core.Node {
