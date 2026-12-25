@@ -906,6 +906,8 @@ settingsProviderCustom:
   message: カスタム ACP プロバイダーを追加
 settingsProviderCustomInvalid:
   message: "コマンドが無効です: {error}"
+settingsProviderPathSaved:
+  message: "{name} のバイナリパスを保存しました"
 settingsPluginInstall:
   message: プラグインをインストール
 settingsPluginEmpty:
@@ -2887,6 +2889,8 @@ notifyTitleTerminalNeedsInput:
   message: ターミナルが入力を待機
 notifyTerminalNeedsInputDetail:
   message: ターミナル内のエージェントが入力を待っているとき
+notifyTargetNotFound:
+  message: "{host} に見つかりません"
 notifyTitleTerminalFinished:
   message: ターミナルが完了
 notifyTerminalFinishedDetail:
@@ -3689,6 +3693,16 @@ explorerFilterFiles:
   message: ファイルを絞り込み...
 explorerNoMatches:
   message: 一致するファイルはありません
+explorerGitAdded:
+  message: 追加
+explorerGitModified:
+  message: 変更
+explorerGitDeleted:
+  message: 削除
+explorerGitRenamed:
+  message: 名前変更
+explorerGitUntracked:
+  message: 未追跡
 terminalAttentionFinished:
   message: ターミナルが完了しました
 terminalAttentionNeedsInput:
@@ -4489,6 +4503,10 @@ shareFilesUnsupported:
   message: このバージョンの Kaji ではファイルを共有できません
 composerAttachmentTooLarge:
   message: "{name} は {limit} を超えています"
+composerAttachmentUploading:
+  message: 添付をアップロード中です。完了してからもう一度送信してください
+composerAttachmentFailed:
+  message: "{name} を添付できませんでした: {error}"
 composerStash:
   message: プロンプトを退避
 composerStashFull:
@@ -5540,6 +5558,10 @@ rewindGitCheckpoint:
   message: "Git チェックポイント: {ref}"
 browserWebViewUnavailable:
   message: このターゲットでは内蔵 WebView を利用できません
+browserForwardDenied:
+  message: "このデバイスには {host} で動くページを開く権限がありません。許可するには、{host} で{role}の権限を選んでペアリングし直してください。"
+browserForwardFailed:
+  message: "{host} のポート {port} を開けませんでした: {error}"
 voiceSTTEndpoint:
   message: STT エンドポイント
 voiceTTSEndpoint:

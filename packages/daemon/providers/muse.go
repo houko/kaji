@@ -973,10 +973,18 @@ func (t *museTurn) question(q msp.Question) {
 		return
 	}
 	answers := make([]map[string]any, 0, len(q.Questions))
-	for _, item := range q.Questions {
+	note := questionNote(qr.Questions, ans.Answers)
+	noted := note == ""
+	for i, item := range q.Questions {
 		text, ok := ans.Answers[item.Header]
 		if !ok {
 			text = ans.Answers[item.Question]
+		}
+		if strings.TrimSpace(text) == "" {
+			text, noted = note, true
+		} else if !noted && i == len(q.Questions)-1 {
+			answers = append(answers, map[string]any{"questionId": item.ID, "freeText": text + "\n" + note})
+			continue
 		}
 		has := func(label string) bool {
 			for _, o := range item.Options {

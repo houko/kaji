@@ -518,14 +518,14 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
-				settingItem(cx, app, "general.enter-to-send", motion.FormRow{
+				settingsAtComputer(cx, settingItem(cx, app, "general.enter-to-send", motion.FormRow{
 					TitleFunc:  func() string { return locales.SettingsEnterToSend(cx) },
 					DetailFunc: func() string { return locales.SettingsEnterToSendDetail(cx) },
 					Control: motion.Switch{
 						Checked:  app.EnterToSend.Get,
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
 					},
-				}),
+				})),
 			},
 		},
 		motion.FormSection{
@@ -734,7 +734,7 @@ func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			settingItem(cx, app, "appearance.color-theme", core.View{Style: core.Style{Padding: core.All(12)}, Children: []core.Node{shellkit.ThemePicker(cx, app)}}),
 		},
-	}, settingsAtComputer(cx, settingsTerminal(cx, app)), settingsChatDisplay(cx, app)}
+	}, settingsAtComputer(cx, settingsTerminal(cx, app)), settingsBesideList(cx, settingsChatDisplay(cx, app))}
 }
 
 func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
@@ -780,7 +780,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			settingItem(cx, app, "appearance.interface-size", motion.FormRow{
+			settingsAtComputer(cx, settingItem(cx, app, "appearance.interface-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsInterfaceSize(cx) },
 				Control: motion.Select[int]{
 					Value:    app.InterfaceSize.Get,
@@ -792,7 +792,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 						{Value: 16, Label: "16 pt"},
 					},
 				},
-			}),
+			})),
 			settingItem(cx, app, "appearance.code-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsCodeSize(cx) },
 				Control: motion.Select[int]{
@@ -830,7 +830,7 @@ func settingsFields(cx *core.Scope, align core.Align) core.Style {
 	return core.Style{Direction: core.Row, AlignItems: align, Gap: 8}
 }
 
-// settingsBesideList is node, or nothing on a phone, where the grid of themes has light, dark and the system's choice as well and a workspace has no row of tabs.
+// settingsBesideList is node, or nothing on a phone, where the grid of themes has light, dark and the system's choice as well, a workspace has no row of tabs, and a conversation always folds its finished turns and has no outline.
 func settingsBesideList(cx *core.Scope, node core.Node) core.Node {
 	if motion.Look.Use(cx) != nil {
 		return nil
@@ -838,9 +838,15 @@ func settingsBesideList(cx *core.Scope, node core.Node) core.Node {
 	return node
 }
 
-// settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer.
+// settingsOnTouch reports whether the app runs on a phone or tablet (tracked).
+func settingsOnTouch(cx *core.Scope) bool {
+	idiom := cx.Env().Idiom()
+	return idiom == core.IdiomPhone || idiom == core.IdiomTablet
+}
+
+// settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer, Return on a touch keyboard always starts a new line, and the system sets the text size.
 func settingsAtComputer(cx *core.Scope, node core.Node) core.Node {
-	if idiom := cx.Env().Idiom(); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
+	if settingsOnTouch(cx) {
 		return nil
 	}
 	return node
@@ -1116,7 +1122,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 			cfg.Providers[pid] = uc
 		}, func(protocol.DaemonConfig) {
 			editingProv.Set("")
-			app.NotifyInfo(pid + ": saved")
+			app.NotifyInfo(locales.SettingsProviderPathSaved(cx, pid))
 			app.RefreshAll()
 		})
 	}
@@ -1324,7 +1330,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 									Children: []core.Node{
 										motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { editingProv.Set("") }},
-										motion.Action{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveBinaryOverride},
+										motion.Action{TestID: "provider-binary-save", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveBinaryOverride},
 									},
 								},
 							},

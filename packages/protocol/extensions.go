@@ -631,6 +631,8 @@ type PluginCommandResult struct {
 type SteerSessionRequest struct {
 	SessionID string `json:"sessionId"`
 	Text      string `json:"text"`
+	// ClientMessageID makes the steer idempotent, as SendSessionMessageRequest's does, on daemons with ServerFeatures.IdempotentSteer; a steer and a message with the same ID and text are one message.
+	ClientMessageID string `json:"clientMessageId,omitempty"`
 }
 
 // --- Orca ADE Extensions ---

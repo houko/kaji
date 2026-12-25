@@ -671,6 +671,20 @@ func (w *workCompose) page(cx *core.Scope) core.Node {
 		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: phone.TypeNavTitle.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), TextAlign: core.TextAlignCenter}), StyleFunc: theme.Colored(colors.Text)},
 		phone.IconButton{TestID: "compose-find", Icon: lucide.Search, Tint: colors.Text, Label: func() string { return locales.PhWorkFind(cx) }, OnPress: func() { w.finding.Set(true) }},
 	}}
+	// On a phone on its side the keyboard leaves room for the header, the text and the page's foot. The rest comes back when the keyboard goes.
+	env := cx.Env()
+	tight := core.NewMemo(cx, func() bool {
+		keyboard := env.KeyboardHeight()
+		return keyboard > 0 && env.Window().Height-env.SafeArea().Top-keyboard < 280+40*core.Points(env.FontScale())
+	}).Get
+	roomy := func(kids ...core.Node) core.Node {
+		return core.View{Style: core.Style{FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+			if tight() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		}, Children: kids}
+	}
 	return core.View{TestID: "home-dispatch", OnFileDrop: w.app.Home.DropFiles, Style: phone.Fill.Merge(core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), AlignSelf: core.AlignCenter}), Children: []core.Node{
 		core.Show{When: w.finding.Get, Then: w.find, Else: func(*core.Scope) core.Node { return header }},
 		// The text and its place stay while the search lies over them.
@@ -680,17 +694,17 @@ func (w *workCompose) page(cx *core.Scope) core.Node {
 			}
 			return core.Style{}
 		}, Children: []core.Node{
-			phone.Strip{TestID: "compose-to", Small: true, Items: func() []phone.StripItem { return w.strip(cx) }, Selected: func(id string) bool { return w.to.Get().Key == id }, OnPress: func(id string) { w.pick(cx, id) }},
-			phone.Hairline(cx, 0),
+			roomy(phone.Strip{TestID: "compose-to", Small: true, Items: func() []phone.StripItem { return w.strip(cx) }, Selected: func(id string) bool { return w.to.Get().Key == id }, OnPress: func(id string) { w.pick(cx, id) }},
+				phone.Hairline(cx, 0)),
 			workText(cx, w),
-			phoneAttachments(cx, w.app.Home),
-			core.Show{When: func() bool { return w.to.Get().Provider != "" && w.app.Home.HasUnassigned() }, Then: func(cx *core.Scope) core.Node {
+			roomy(phoneAttachments(cx, w.app.Home), core.Show{When: func() bool { return w.to.Get().Provider != "" && w.app.Home.HasUnassigned() }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{AlignItems: core.AlignStart, Padding: core.Edges{Left: 8}}, Children: []core.Node{phone.TextAction(cx, "home-carry", func() string { return locales.ComposerRestorePrompt(cx) }, w.app.Home.CarryUnassigned)}}
 			}},
-			core.Show{When: func() bool { return w.to.Get().order() && w.form.blocked() != "" }, Then: func(cx *core.Scope) core.Node {
-				return base.Button{TestID: "compose-blocked", LabelFunc: w.form.blocked, OnPress: func(core.PressEvent) { w.options.Set(true) }, Style: core.Style{MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, phone.Inset), FlexShrink: core.NoShrink}, Children: []core.Node{phone.Label(w.form.blocked, phone.TypeBody, colors.Waiting, 2)}}
-			}},
-			w.chips(cx), w.tools(cx),
+				core.Show{When: func() bool { return w.to.Get().order() && w.form.blocked() != "" }, Then: func(cx *core.Scope) core.Node {
+					return base.Button{TestID: "compose-blocked", LabelFunc: w.form.blocked, OnPress: func(core.PressEvent) { w.options.Set(true) }, Style: core.Style{MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, phone.Inset), FlexShrink: core.NoShrink}, Children: []core.Node{phone.Label(w.form.blocked, phone.TypeBody, colors.Waiting, 2)}}
+				}},
+				w.chips(cx)),
+			w.tools(cx, tight),
 		}},
 	}}
 }
@@ -802,7 +816,7 @@ func (w *workCompose) branch(cx *core.Scope) string {
 }
 
 // tools are the page's foot: what goes in by other means than the keyboard, and what sends it.
-func (w *workCompose) tools(cx *core.Scope) core.Node {
+func (w *workCompose) tools(cx *core.Scope, tight func() bool) core.Node {
 	colors, h := phone.ColorsOf(cx), w.app.Home
 	everyone := func() bool { return w.to.Get().Key == workAll }
 	offline := func() bool { return !phone.Online(w.app) }
@@ -849,6 +863,10 @@ func (w *workCompose) tools(cx *core.Scope) core.Node {
 			}}
 		}},
 		workMic(cx, w),
+		// An iPhone's keyboard has no key that puts it away, and what a tap beside the text would do that on is hidden with the rest.
+		core.Show{When: tight, Then: func(cx *core.Scope) core.Node {
+			return phone.IconButton{TestID: "compose-keyboard-hide", Icon: lucide.ChevronDown, Tint: colors.Text, Label: func() string { return locales.PhThreadKeyboard(cx) }, OnPress: cx.DismissKeyboard}
+		}},
 		core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}},
 		core.Show{When: everyone, Then: func(cx *core.Scope) core.Node {
 			return phone.Button{TestID: "compose-meet", Icon: lucide.Presentation, Text: func() string { return locales.PhWorkMeeting(cx) }, Disabled: func() bool {
