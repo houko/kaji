@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,7 +84,19 @@ func RemoteDesktopShowsDevice(t *testing.T) {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return shell.Root{App: app}
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
-	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
+	// The app's state belongs to its own goroutine on a target, so a condition asks there and gets the answer on a later look.
+	frame := func(cond func(core.Size) bool) func() bool {
+		var ok atomic.Bool
+		return func() bool {
+			ui.Post(func() { ok.Store(cond(app.RemoteDesktop.FrameSize.GetUntracked())) })
+			return ok.Load()
+		}
+	}
+	var supported atomic.Bool
+	ui.WaitUntil(5*time.Second, func() bool {
+		ui.Post(func() { supported.Store(app.RemoteDesktop.Supported()) })
+		return supported.Load()
+	})
 	ui.Post(app.RemoteDesktop.Show)
 	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
 	ui.WaitFor("id:remote-desktop-display", 5*time.Second)
@@ -92,11 +105,7 @@ func RemoteDesktopShowsDevice(t *testing.T) {
 	ui.Settle()
 	ui.Screenshot("device-screens/menu")
 	ui.Press("id:remote-desktop-display-1")
-	upright := func() bool {
-		s := app.RemoteDesktop.FrameSize.GetUntracked()
-		return s.Height > s.Width && s.Width > 0
-	}
-	ui.WaitUntil(10*time.Second, upright)
+	ui.WaitUntil(10*time.Second, frame(func(s core.Size) bool { return s.Height > s.Width && s.Width > 0 }))
 	ui.WaitFor("id:remote-desktop-frame", 5*time.Second)
 	ui.Settle()
 	ui.Screenshot("device-screens/phone")
@@ -116,8 +125,5 @@ func RemoteDesktopShowsDevice(t *testing.T) {
 	ui.Press("id:remote-desktop-close")
 	ui.WaitForGone("id:remote-desktop", 5*time.Second)
 	ui.Post(app.RemoteDesktop.Show)
-	ui.WaitUntil(10*time.Second, func() bool {
-		s := app.RemoteDesktop.FrameSize.GetUntracked()
-		return s.Width > s.Height
-	})
+	ui.WaitUntil(10*time.Second, frame(func(s core.Size) bool { return s.Width > s.Height }))
 }
