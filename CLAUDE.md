@@ -19,3 +19,8 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - Prefer a dependency that is already in the workspace module's `go.mod`, then a maintained, permissively licensed, pure Go module. Use NSGo's own API when the framework already provides the capability.
 - Brand logos for AI providers and agents come from `github.com/yldm-tech/ai-logo/nsgo`.
 - List every new module in the pull request with its version and what it is used for.
+
+## Release Notes
+
+- A pull request with a change that users can see adds one plain sentence about it to the newest section of `apps/kaji/internal/changelog/CHANGELOG.md`, which the app shows as "What's new".
+- A new section belongs to a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml`, and the app then opens "What's new" once by itself. Releases that only raise BUILD do not open it.

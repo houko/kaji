@@ -15,7 +15,7 @@ func TestChildWaitingForALockIsNotReportedFinished(t *testing.T) {
 	var waits atomic.Bool
 	waits.Store(true)
 	parent := createChild(t, mgr, "", "Lead")
-	mgr.SetLockWaits(func(string) bool { return waits.Load() })
+	mgr.SetLockWaits(func(string) (string, bool) { return "build", waits.Load() })
 	child, err := mgr.Create(protocol.CreateAgentRequest{CallerAgentID: parent.ID, NotifyOnFinish: true, Config: protocol.AgentConfig{Provider: "scripted", Title: "Worker"}, Prompt: "merge it"})
 	if err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -689,5 +690,74 @@ func TestForgeHelpers(t *testing.T) {
 	}
 	if _, err := normalizeMergeMethod("fast-forward"); err == nil {
 		t.Fatal("unsupported method accepted")
+	}
+}
+
+// TestDiffNamesBothVersionsOfAnImage checks that every comparison names the two versions of a changed image, and that each can be read as long as it exists.
+func TestDiffNamesBothVersionsOfAnImage(t *testing.T) {
+	r := newTestRepo(t)
+	const first, second, third = "\x89PNG\r\n\x00first", "\x89PNG\r\n\x00second", "\x89PNG\r\n\x00third"
+	r.write("logo.png", first)
+	r.write("old.png", first+"old")
+	r.write("data.bin", "\x00first")
+	r.commitAll("images")
+	r.write("logo.png", second)
+	r.git("add", "logo.png")
+	r.write("logo.png", third)
+	r.write("data.bin", "\x00second")
+	r.write("new.png", second+"new")
+	r.git("rm", "-q", "old.png")
+
+	version := func(f protocol.CheckoutDiffFile, blob string) string {
+		t.Helper()
+		if blob == "" {
+			return ""
+		}
+		b, err := r.svc.FileVersion(r.ctx, r.dir, f.Path, blob, 1<<20)
+		if err != nil {
+			t.Fatalf("read %s of %s: %v", blob, f.Path, err)
+		}
+		return string(b)
+	}
+	diff := func(opts DiffOptions) map[string][2]string {
+		t.Helper()
+		resp, err := r.svc.DiffWithOptions(r.ctx, r.dir, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string][2]string{}
+		for _, f := range resp.Files {
+			name := f.Path
+			if f.Staged {
+				name += " staged"
+			}
+			if !f.Binary {
+				t.Errorf("%s is not binary", name)
+			}
+			got[name] = [2]string{version(f, f.OldBlob), version(f, f.NewBlob)}
+		}
+		return got
+	}
+	for mode, want := range map[protocol.CheckoutDiffMode]map[string][2]string{
+		"":                   {"logo.png staged": {first, second}, "old.png staged": {first + "old", ""}, "logo.png": {second, third}, "data.bin": {}, "new.png": {"", second + "new"}},
+		protocol.DiffModeAll: {"logo.png": {first, third}, "old.png": {first + "old", ""}, "data.bin": {}, "new.png": {"", second + "new"}},
+	} {
+		if got := diff(DiffOptions{Mode: mode}); !maps.Equal(got, want) {
+			t.Errorf("mode %q: versions %q, want %q", mode, got, want)
+		}
+	}
+
+	stale := blobID([]byte(third))
+	r.write("logo.png", first)
+	if _, err := r.svc.FileVersion(r.ctx, r.dir, "logo.png", stale, 1<<20); err == nil {
+		t.Error("a version that is gone must not be answered with the file as it is now")
+	}
+	for name, blob := range map[string]string{"an option": "--batch", "a revision": "HEAD:logo.png"} {
+		if _, err := r.svc.FileVersion(r.ctx, r.dir, "logo.png", blob, 1<<20); err == nil {
+			t.Errorf("%s was taken for a blob id", name)
+		}
+	}
+	if _, err := r.svc.FileVersion(r.ctx, r.dir, "logo.png", blobID([]byte(first)), 4); err == nil {
+		t.Error("a version over the limit must be refused")
 	}
 }

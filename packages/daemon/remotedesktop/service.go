@@ -115,15 +115,29 @@ func New(opts Options) *Service {
 	return &Service{opts: opts, streams: map[streamKey]*stream{}, agents: map[string]*agentSession{}, blocked: map[string]bool{}}
 }
 
-// Status reports whether remote desktop can run, the grants, the displays and the sessions; prompt asks the OS for missing grants.
-func (s *Service) Status(prompt bool) protocol.RemoteDesktopStatus {
+// RequestGrant has the OS ask its user for a missing grant, or for every missing one when grant is empty.
+func (s *Service) RequestGrant(grant string) error {
+	switch grant {
+	case "", protocol.RemoteDesktopGrantScreen, protocol.RemoteDesktopGrantInput:
+	default:
+		return fmt.Errorf("unknown grant %q", grant)
+	}
+	// The status that follows says why there is nothing to ask for.
+	if ok, _ := s.opts.Backend.Supported(); !ok {
+		return nil
+	}
+	return s.opts.Backend.RequestGrant(grant)
+}
+
+// Status reports whether remote desktop can run, the grants, the displays and the sessions.
+func (s *Service) Status() protocol.RemoteDesktopStatus {
 	ok, reason := s.opts.Backend.Supported()
 	st := protocol.RemoteDesktopStatus{Supported: ok, Reason: reason, Enabled: s.opts.Enabled(), Sessions: s.Sessions()}
 	if !ok {
 		st.ScreenPermission, st.InputPermission = protocol.RemoteDesktopPermDenied, protocol.RemoteDesktopPermDenied
 		return st
 	}
-	st.ScreenPermission, st.InputPermission = s.opts.Backend.Permissions(prompt)
+	st.ScreenPermission, st.InputPermission = s.opts.Backend.Permissions()
 	st.Displays = s.opts.Backend.Displays()
 	return st
 }
@@ -151,7 +165,7 @@ func (s *Service) Admit() error {
 	if ok, reason := s.opts.Backend.Supported(); !ok {
 		return errUnsupported(reason)
 	}
-	if screen, _ := s.opts.Backend.Permissions(false); screen == protocol.RemoteDesktopPermDenied {
+	if screen, _ := s.opts.Backend.Permissions(); screen == protocol.RemoteDesktopPermDenied {
 		return ErrNoScreenGrant
 	}
 	return nil
@@ -345,7 +359,7 @@ func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput
 	defer s.inputMu.Unlock()
 	b := s.opts.Backend
 	if time.Since(s.grantedAt) > inputGrantTTL {
-		if _, input := b.Permissions(false); input == protocol.RemoteDesktopPermDenied {
+		if _, input := b.Permissions(); input == protocol.RemoteDesktopPermDenied {
 			return ErrNoInputGrant
 		}
 		s.grantedAt = time.Now()

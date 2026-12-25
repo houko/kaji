@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -51,34 +50,40 @@ func setWorkspaceEnv(app *state.AppState, key string, value *string, sync bool) 
 	app.SaveWorkspaceEnv(ws.ID, next, sync)
 }
 
-// startScript runs a script of the selected workspace.
-func startScript(app *state.AppState, scriptID string) {
-	cl, ws := app.Client(), app.SelectedWorkspace()
-	if cl == nil || ws == nil {
-		return
+// scriptsConfigError says, while shown, why the scripts in the workspace's kaji.yaml are not listed.
+func scriptsConfigError(cx *core.Scope, app *state.AppState, shown func() bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	danger := func() core.Color { return theme.StatusDanger(cx.Dark()) }
+	return core.Show{
+		When: func() bool { return shown() && app.ScriptsError.Get() != "" },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "scripts-config-error",
+				Style:  core.Style{CornerRadius: 10, BorderWidth: 1, Padding: core.Symmetric(10, 12), Gap: 6},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+				},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+						Children: []core.Node{
+							theme.Icon(lucide.CircleAlert, 14, danger),
+							core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+								theme.Textf(func() string { return locales.ScriptsConfigFailed(cx) }, 13.5, ui.Medium, colors.Text),
+							}},
+							motion.IconButton{TestID: "scripts-reload", Icon: lucide.RefreshCw, Size: 22, LabelFunc: func() string { return locales.FileReload(cx) }, OnPress: app.ReloadScripts},
+						},
+					},
+					core.Text{
+						ContentFunc: app.ScriptsError.Get,
+						Selectable:  core.SelectableOn,
+						Style:       core.Style{FontFamily: ui.Mono, FontSize: 11.5},
+						StyleFunc:   func() core.Style { return core.Style{Color: danger()} },
+					},
+				},
+			}
+		},
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := cl.StartScript(ctx, ws.ID, ws.Cwd, scriptID); err != nil {
-			app.Scope.Post(func() { app.NotifyError(err.Error()) })
-		}
-	}()
-}
-
-// stopScript stops the run st describes.
-func stopScript(app *state.AppState, st protocol.ScriptStatus) {
-	cl, ws := app.Client(), app.SelectedWorkspace()
-	if cl == nil || ws == nil || st.WorkspaceID != ws.ID {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := cl.StopScriptRun(ctx, st); err != nil {
-			app.Scope.Post(func() { app.NotifyError(err.Error()) })
-		}
-	}()
 }
 
 // scriptsPane lists discovered workspace scripts with start/stop controls, allocated ports, live logs,
@@ -144,14 +149,28 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 							choose("secrets", "lockbox", func() string { return locales.SecretsTitle(cx) }),
 						}}
 					}},
+					scriptsConfigError(cx, app, func() bool { return details() || page.Get() == "runbook" }),
 					entry("runbook", core.Show{
 						When: func() bool { return len(app.WorkspaceScripts.Get()) == 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{AlignItems: core.AlignCenter, Gap: 8},
-								Children: []core.Node{
-									motion.Dial(cx, "pane-scripts"),
-									theme.Textf(func() string { return locales.ScriptsEmpty(cx) }, 12.5, ui.Regular, colors.Muted),
+							return core.Show{
+								When: func() bool { return app.ScriptsError.Get() == "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{AlignItems: core.AlignCenter, Gap: 8},
+										Children: []core.Node{
+											motion.Dial(cx, "pane-scripts"),
+											theme.Textf(func() string { return locales.ScriptsEmpty(cx) }, 12.5, ui.Regular, colors.Muted),
+											motion.Action{
+												TestID:   "btn-scripts-configure",
+												TextFunc: func() string { return locales.ScriptsConfigure(cx) },
+												Icon:     lucide.Sparkles,
+												Variant:  ui.ButtonOutline,
+												Size:     ui.SizeSmall,
+												OnPress:  app.ConfigureScripts,
+											},
+										},
+									}
 								},
 							}
 						},
@@ -257,7 +276,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																				Icon:     lucide.Square,
 																				Variant:  ui.ButtonOutline,
 																				Size:     ui.SizeSmall,
-																				OnPress:  func() { stopScript(app, instance) },
+																				OnPress:  func() { app.StopScript(instance) },
 																			}
 																		},
 																		Else: func(cx *core.Scope) core.Node {
@@ -267,7 +286,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																				Icon:     lucide.Play,
 																				Variant:  ui.ButtonSecondary,
 																				Size:     ui.SizeSmall,
-																				OnPress:  func() { startScript(app, item().ScriptID) },
+																				OnPress:  func() { app.StartScript(item().ScriptID) },
 																			}
 																		},
 																	},
