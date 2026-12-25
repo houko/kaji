@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pet"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -152,7 +153,32 @@ func settingsList(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{TestID: "more-list", Style: phone.Fill, Children: []core.Node{list}}
 }
 
-// settingsNav is the row that opens a section. Keyboard shortcuts are only for a window with a keyboard.
+// settingsSectionShown reports whether the settings have the section id here (tracked): keyboard shortcuts are only for a window with a keyboard.
+func settingsSectionShown(cx *core.Scope, id string) bool {
+	idiom := cx.Env().Idiom()
+	return id != state.SettingsShortcuts || idiom == core.IdiomDesktop || idiom == core.IdiomMac
+}
+
+// settingShown reports whether the page of its section has the setting id of state.SettingsIndex in the phone's layout (tracked), so that the search leads to no page without it. Rows that wait for a computer or for something to choose count as shown.
+func settingShown(cx *core.Scope, app *state.AppState, id string) bool {
+	if !app.HasSetting(id) {
+		return false
+	}
+	switch id {
+	case "appearance.desktop-pet":
+		return pet.Available(cx)
+	case "appearance.theme", "appearance.workspace-tabs", "chat.display", "chat.outline":
+		// settingsBesideList leaves these out.
+		return false
+	case "general.enter-to-send", "appearance.interface-size", "hosts.pair", "hosts.directory-sync", "hub.directory-sync":
+		return !settingsOnTouch(cx)
+	case "daemon.cli", "daemon.service", "daemon.keep-running", "daemon.manage-built-in", "daemon.quit-guard", "daemon.keep-awake", "daemon.running-work", "daemon.update-restarts":
+		return settingsLocalDaemon(cx)
+	}
+	return !strings.HasPrefix(id, "terminal.") || !settingsOnTouch(cx)
+}
+
+// settingsNav is the row that opens a section.
 func settingsNav(cx *core.Scope, app *state.AppState, sec state.SettingsSectionDef) core.Node {
 	v := settingsSectionViews[sec.ID]
 	row := settingsLine{TestID: "settings-nav-" + sec.ID, Icon: v.icon, Title: func() string { return v.label(cx) }, Push: true, OnPress: func() { openSettingsPage(app, sec.ID) }}
@@ -160,10 +186,7 @@ func settingsNav(cx *core.Scope, app *state.AppState, sec state.SettingsSectionD
 	case state.SettingsAppearance:
 		row.Value = func() string { return appearanceName(cx, app.AppearancePref.Get()) }
 	case state.SettingsShortcuts:
-		return core.Show{When: func() bool {
-			idiom := cx.Env().Idiom()
-			return idiom == core.IdiomDesktop || idiom == core.IdiomMac
-		}, Then: func(*core.Scope) core.Node { return row }}
+		return core.Show{When: func() bool { return settingsSectionShown(cx, sec.ID) }, Then: func(*core.Scope) core.Node { return row }}
 	}
 	return row
 }
@@ -207,14 +230,14 @@ func settingsResults(cx *core.Scope, app *state.AppState, query func() string) c
 				group = ""
 			}
 			paths[sec.ID], icons[sec.ID] = path, icon
+			if !settingsSectionShown(cx, sec.ID) {
+				continue
+			}
 			out = append(out, base.CommandItem{ID: sec.ID, Label: label, Description: group})
 		}
 		words := locales.For(cx)
-		touch := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
-		// The sections open without these two, which settingsBesideList leaves out.
-		besideList := []string{"appearance.theme", "appearance.workspace-tabs"}
 		for _, e := range state.SettingsIndex {
-			if !app.HasSetting(e.ID) || slices.Contains(besideList, e.ID) || touch && slices.Contains([]string{"hosts.pair", "hosts.directory-sync", "hub.directory-sync"}, e.ID) {
+			if !settingShown(cx, app, e.ID) {
 				continue
 			}
 			icons[e.ID] = icons[e.Section]

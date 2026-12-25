@@ -78,6 +78,15 @@ func (c *slowCreationConn) Write(_ context.Context, _ websocket.MessageType, dat
 		c.send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake"})
 		return nil
 	}
+	// The daemon answers pings while it creates, which is how the client knows that it is still there.
+	if env.Type == protocol.EnvelopePing {
+		pong, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopePong, Timestamp: env.Timestamp})
+		select {
+		case c.toClient <- pong:
+		case <-c.done:
+		}
+		return nil
+	}
 	var sm protocol.SessionMessage
 	if env.Type != protocol.EnvelopeSession || json.Unmarshal(env.Payload, &sm) != nil || sm.Type != protocol.MsgCreateWorkspaceReq {
 		return nil
