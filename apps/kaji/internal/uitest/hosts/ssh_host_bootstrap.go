@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
@@ -89,7 +90,7 @@ Host *
 	// The bundled CLI streamed to hosts of this platform: it answers the version check, and `daemon start` opens the tunnel.
 	cli := filepath.Join(t.TempDir(), "kaji-cli")
 	writeTestFile(t, cli, fmt.Sprintf("#!/bin/sh\ncase \"$1\" in version) echo '{\"version\":%q}' ;; daemon) [ \"$2\" = start ] && touch \"$HOME/running\" ;; esac\n", server.Version))
-	t.Setenv("KAJI_CLI_PATH", cli)
+	selectTestCLI(t, "", cli, server.Version)
 
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:home-surface", 3*time.Second)
@@ -193,6 +194,19 @@ esac
 	app.ScrollIntoView("id:settings-daemon-service")
 	app.WaitFor("text:Run as a login service", 3*time.Second)
 	app.Screenshot("ssh-host-bootstrap/settings-daemon-service")
+}
+
+// selectTestCLI makes cli the kaji of the computer whose Kaji home is home, "" for the default one. $KAJI_CLI_PATH would name it without its version, which the setup of a host needs once the app is on that host.
+func selectTestCLI(t *testing.T, home, cli, version string) {
+	t.Helper()
+	t.Setenv("KAJI_CLI_PATH", "")
+	sum, err := devrelease.Digest(cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devrelease.SelectDaemon(home, devrelease.DaemonTarget{Binary: cli, SHA256: sum, Version: version}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func writeTestFile(t *testing.T, path, content string) {

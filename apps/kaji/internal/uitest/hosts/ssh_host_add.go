@@ -43,7 +43,7 @@ case "$1 $2" in
   "daemon start") touch "$HOME/running" ;;
 esac
 `, server.Version))
-	t.Setenv("KAJI_CLI_PATH", cli)
+	selectTestCLI(t, "", cli, server.Version)
 	remote, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
