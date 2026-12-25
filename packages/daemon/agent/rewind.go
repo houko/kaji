@@ -209,7 +209,7 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 		// A fork named after its original is the user's only if the original's title was.
 		title, titleSource = orig.Title+" (fork)", orig.TitleSource
 	}
-	forked, err := m.Create(protocol.CreateAgentRequest{
+	forked, err := m.create(protocol.CreateAgentRequest{
 		WorkspaceID: orig.WorkspaceID,
 		Cwd:         orig.Cwd,
 		Config: protocol.AgentConfig{
@@ -222,7 +222,7 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 			ParentAgentID:  orig.ID,
 			Rules:          orig.Rules,
 		},
-	})
+	}, "")
 	if err != nil {
 		return protocol.AgentSnapshot{}, err
 	}

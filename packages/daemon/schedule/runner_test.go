@@ -441,3 +441,43 @@ func TestScheduleNeedsAnExistingDirectory(t *testing.T) {
 		t.Fatalf("the corrected directory did not revive the schedule: %+v, %v", sc, err)
 	}
 }
+
+func TestScheduleStartsAgainOnceItsDirectoryIsBack(t *testing.T) {
+	f := newFixture(t)
+	dir := filepath.Join(t.TempDir(), "work")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := f.runner.Create(protocol.Schedule{EveryMs: time.Hour.Milliseconds(), Prompt: "hello", Provider: "demo", Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runner.RunOnce(sc.ID); err != nil {
+		t.Fatal(err)
+	}
+	sc = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.Completed })
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if sc, err = f.runner.Update(sc); err != nil || sc.Completed || sc.NextRunAt == nil {
+		t.Fatalf("the directory that is back did not revive the schedule: %+v, %v", sc, err)
+	}
+	if run, err := f.runner.RunOnce(sc.ID); err != nil || run.Status == protocol.ScheduleRunFailed {
+		t.Fatalf("a run in the directory = %+v, %v", run, err)
+	}
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 2 })
+
+	// A schedule that ended for another reason stays ended, although its directory exists.
+	sc, _ = f.runner.Get(sc.ID)
+	sc.Completed = true
+	if _, err := f.st.SaveSchedule(sc); err != nil {
+		t.Fatal(err)
+	}
+	sc.Name = "renamed"
+	if sc, err = f.runner.Update(sc); err != nil || !sc.Completed {
+		t.Fatalf("an unrelated change revived the schedule: %+v, %v", sc, err)
+	}
+}

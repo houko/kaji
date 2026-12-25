@@ -70,6 +70,9 @@ func checkRunConfig(ctx context.Context, cl *client.Client, cfg protocol.AgentCo
 	if err != nil {
 		return err
 	}
+	if err := cmdutil.CheckProviderReady(p); err != nil {
+		return err
+	}
 	if modeGiven {
 		if err := cmdutil.CheckProviderMode(p, cfg.Mode); err != nil {
 			return err

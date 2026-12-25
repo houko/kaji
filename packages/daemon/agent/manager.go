@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -330,8 +331,13 @@ func (m *Manager) getRegistry() *providers.Registry {
 	return m.registry
 }
 
-// Create registers a new managed agent and optionally launches its first turn asynchronously.
+// Create registers a new managed agent and optionally launches its first turn asynchronously. A directory that does not exist is refused, except for an imported session, whose conversation outlives its directory.
 func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+	if req.Cwd != "" && req.ResumeFrom == nil {
+		if info, err := os.Stat(req.Cwd); err != nil || !info.IsDir() {
+			return protocol.AgentSnapshot{}, fmt.Errorf("directory %q does not exist", req.Cwd)
+		}
+	}
 	return m.create(req, "")
 }
 

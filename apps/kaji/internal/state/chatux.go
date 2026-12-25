@@ -604,8 +604,13 @@ func (s *AppState) projectPrefKeys(dir string) []string {
 	return []string{root, dir}
 }
 
-// ProjectWorktreePreference reports whether the last workspace created for the project of folder dir got its own worktree; a project without one created yet starts without.
+// ProjectWorktreePreference reports whether the last workspace created for the project of folder dir got its own worktree; a project without one created yet starts without, and so does one outside Git, where the daemon refuses a worktree and some screens hide the switch.
 func (s *AppState) ProjectWorktreePreference(dir string) bool {
+	if slices.ContainsFunc(s.Projects.GetUntracked(), func(p protocol.Project) bool {
+		return !p.IsGitRepo && filepath.Clean(p.Path) == filepath.Clean(dir)
+	}) {
+		return false
+	}
 	stored := s.Chat.Preferences.GetUntracked().WorktreeByProject
 	for _, k := range s.projectPrefKeys(dir) {
 		if v, ok := stored[k]; ok {
