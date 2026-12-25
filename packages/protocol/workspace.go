@@ -120,6 +120,7 @@ type Workspace struct {
 type CheckoutStatus struct {
 	Cwd           string           `json:"cwd"`
 	IsGitRepo     bool             `json:"isGitRepo"`
+	Dir           string           `json:"dir,omitempty"` // where Cwd is below the repository root, "" at the root itself; diffs and ConflictFiles name files from the root
 	Branch        string           `json:"branch,omitempty"`
 	BaseBranch    string           `json:"baseBranch,omitempty"`
 	Upstream      string           `json:"upstream,omitempty"`

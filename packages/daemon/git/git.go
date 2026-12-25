@@ -31,6 +31,8 @@ import (
 type Service struct {
 	// Log receives what the service works around without failing the caller.
 	Log *slog.Logger
+	// Home is the daemon's Kaji home, whose files are not opened as content of a checkout around it (see ownFile).
+	Home string
 
 	fetches singleflight.Group
 	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
@@ -142,8 +144,8 @@ func (s *Service) BranchRemote(ctx context.Context, cwd, branch string) string {
 
 // DefaultBranch guesses the repository's default branch (origin/HEAD -> main -> master -> current).
 func (s *Service) DefaultBranch(ctx context.Context, cwd string) string {
-	if out, err := runGit(ctx, cwd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
-		branch := strings.TrimPrefix(strings.TrimSpace(out), "origin/")
+	if out, err := runGit(ctx, cwd, "symbolic-ref", "refs/remotes/origin/HEAD"); err == nil {
+		branch := strings.TrimPrefix(strings.TrimSpace(out), "refs/remotes/origin/")
 		if branch != "" {
 			return branch
 		}
@@ -153,8 +155,11 @@ func (s *Service) DefaultBranch(ctx context.Context, cwd string) string {
 			return candidate
 		}
 	}
-	if out, err := runGit(ctx, cwd, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-		return strings.TrimSpace(out)
+	if branch := s.CurrentBranch(ctx, cwd); branch != "" {
+		return branch
+	}
+	if headCommit(ctx, cwd) != "" {
+		return "HEAD"
 	}
 	return "main"
 }
@@ -183,10 +188,12 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 		Cwd:       cwd,
 		UpdatedAt: time.Now().UTC(),
 	}
-	if !s.IsGitRepo(ctx, cwd) {
+	where, err := runGit(ctx, cwd, "rev-parse", "--is-inside-work-tree", "--show-prefix")
+	inside, dir, _ := strings.Cut(where, "\n")
+	if err != nil || inside != "true" {
 		return st
 	}
-	st.IsGitRepo = true
+	st.IsGitRepo, st.Dir = true, strings.TrimSuffix(strings.TrimSuffix(dir, "\n"), "/")
 	if baseBranch == "" {
 		baseBranch = s.DefaultBranch(ctx, cwd)
 	}
@@ -254,7 +261,7 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 		st.Deletions += del
 	}
 	if st.Untracked > 0 {
-		st.Additions += untrackedLines(ctx, cwd)
+		st.Additions += s.untrackedLines(ctx, cwd)
 	}
 	return st
 }
@@ -266,7 +273,7 @@ const (
 )
 
 // untrackedLines counts the lines of the files git does not track and .gitignore does not exclude, by the rules of untrackedFiles: binary and too large ones have none. git diff HEAD leaves these files out.
-func untrackedLines(ctx context.Context, cwd string) int {
+func (s *Service) untrackedLines(ctx context.Context, cwd string) int {
 	out, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return 0
@@ -280,12 +287,12 @@ func untrackedLines(ctx context.Context, cwd string) int {
 			break
 		}
 		name := filepath.Join(cwd, rel)
-		info, err := os.Stat(name)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > perFileDiffMaxBytes || info.Size() > left {
+		info, err := os.Lstat(name)
+		if err != nil || info.Mode().Type()&^os.ModeSymlink != 0 || info.Size() > perFileDiffMaxBytes || info.Size() > left {
 			continue
 		}
 		left -= info.Size()
-		if raw, err := os.ReadFile(name); err == nil && !isBinaryContent(raw) {
+		if raw, err := s.readUntracked(cwd, rel); err == nil && !isBinaryContent(raw) {
 			lines += countLines(raw)
 		}
 	}
@@ -336,6 +343,36 @@ func readWorkingFile(absPath string) ([]byte, error) {
 	}
 	return os.ReadFile(absPath)
 }
+
+// ownFile reports whether path, in the checkout at root, is in the daemon's own home, which the checkout then holds. Closing any file of the process drops the locks SQLite has on it, so after reading kaji.db the next other process to close it, such as the CLI, deletes the write-ahead log still in use, and with it what was saved. A checkout inside the home, such as a bot's, is not affected.
+func (s *Service) ownFile(root, path string) bool {
+	home, err := os.Stat(s.Home)
+	if err != nil {
+		return false
+	}
+	root = filepath.Clean(root)
+	for dir := filepath.Dir(path); within(root, dir); dir = filepath.Dir(dir) {
+		// Not a comparison of names, which can differ in case or by a link.
+		if info, err := os.Stat(dir); err == nil && os.SameFile(info, home) {
+			return true
+		}
+		if dir == root {
+			break
+		}
+	}
+	return false
+}
+
+// readUntracked is readWorkingFile for the untracked file rel of the checkout at root, except that it leaves the daemon's own files alone.
+func (s *Service) readUntracked(root, rel string) ([]byte, error) {
+	path := filepath.Join(root, rel)
+	if s.ownFile(root, path) {
+		return nil, errOwnFile
+	}
+	return readWorkingFile(path)
+}
+
+var errOwnFile = errors.New("the file belongs to Kaji itself")
 
 func readWorktreeFile(absPath string) string {
 	b, err := readWorkingFile(absPath)
@@ -662,7 +699,7 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 	newBranch := branchMissing(ctx, repoRoot, branch)
 	args := []string{"-b", branch, targetDir}
 	if start != "" {
-		args = append(args, start)
+		args = append(args, s.branchRef(ctx, repoRoot, start))
 	}
 	if err := s.addWorktree(ctx, repoRoot, targetDir, branch, newBranch, args...); err != nil {
 		return "", err
@@ -896,7 +933,7 @@ func (s *Service) MergePR(ctx context.Context, cwd string, number int) error {
 	return s.MergePRWithMethod(ctx, cwd, number, protocol.MergeMethodSquash)
 }
 
-// MergeBranch merges branch into the currently checked-out branch of cwd (used by Arena Winner Adoption). It refuses while another operation is unfinished there or tracked files have uncommitted changes, and a failed merge leaves cwd as it was.
+// MergeBranch merges branch into the currently checked-out branch of cwd (used by Arena Winner Adoption). It refuses while no branch is checked out or another operation is unfinished there or tracked files have uncommitted changes, and a failed merge leaves cwd as it was.
 func (s *Service) MergeBranch(ctx context.Context, cwd, branch string) (string, error) {
 	if strings.TrimSpace(branch) == "" {
 		return "", errors.New("branch is required")
@@ -904,12 +941,15 @@ func (s *Service) MergeBranch(ctx context.Context, cwd, branch string) (string, 
 	if err := s.readyToMerge(ctx, cwd); err != nil {
 		return "", err
 	}
+	if s.CurrentBranch(ctx, cwd) == "" {
+		return "", fmt.Errorf("%s has no branch checked out, so no branch would get the work: check out the one to merge into first", cwd)
+	}
 	head := headCommit(ctx, cwd)
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	out, err := runGit(mctx, cwd, "merge", "--no-edit", branch)
+	out, err := runGit(mctx, cwd, "merge", "--no-edit", mergeName(mctx, cwd, "refs/heads/"+branch))
 	if err != nil {
-		err = undoMerge(ctx, cwd, head, true, err, "merge conflict")
+		err = s.undoMerge(ctx, cwd, head, true, err, "merge conflict")
 		var conflict *protocol.CheckoutError
 		if errors.As(err, &conflict) && len(conflict.ConflictFiles) > 0 {
 			conflict.Message += " in " + strings.Join(conflict.ConflictFiles, ", ")
