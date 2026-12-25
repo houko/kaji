@@ -33,8 +33,8 @@ jobs:
         with:
           go-version-file: go.work
           cache: false
+      # The NSGo command signs the standalone commands as well, and the workspace does not build it without this module.
       - uses: ./.github/actions/voice
-        if: env.DESKTOP_TARGETS != ''
         with:
           token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
       - name: Verify tag and build NSGo
