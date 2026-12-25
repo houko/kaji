@@ -10,18 +10,27 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/spf13/pflag"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// WorkspaceRequest converts the run/workspace isolation flags into a CreateWorkspaceRequest, validating Paseo's flag combinations.
-func WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch string, prNumber int) (protocol.CreateWorkspaceRequest, error) {
+// CheckPRNumber refuses a --pr-number that was given but names no pull request, which would otherwise count as not given.
+func CheckPRNumber(flags *pflag.FlagSet, number int) error {
+	if flags.Changed("pr-number") && number <= 0 {
+		return errors.New("--pr-number must be positive")
+	}
+	return nil
+}
+
+// WorkspaceRequest converts the run/workspace isolation flags into a CreateWorkspaceRequest, validating Paseo's flag combinations. isolationFlag and modeFlag are what the calling command names its flags for isolation and mode, for the errors.
+func WorkspaceRequest(isolationFlag, modeFlag, cwd, title, isolation, mode, slug, newBranch, base, branch string, prNumber int) (protocol.CreateWorkspaceRequest, error) {
 	req := protocol.CreateWorkspaceRequest{Cwd: cwd, Title: title}
 	hasWorktreeOpts := mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0
 	switch isolation {
 	case "", "local":
 		if hasWorktreeOpts {
-			return req, errors.New("worktree options require --new-workspace worktree")
+			return req, fmt.Errorf("worktree options require %s worktree", isolationFlag)
 		}
 		return req, nil
 	case "worktree":
@@ -43,25 +52,25 @@ func WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch
 	switch mode {
 	case "branch-off":
 		if branch != "" || prNumber > 0 {
-			return req, errors.New("--branch and --pr-number are not used with --worktree-mode branch-off")
+			return req, fmt.Errorf("--branch and --pr-number are not used with %s branch-off", modeFlag)
 		}
 		req.BranchName = newBranch
 		req.BaseBranch = base
 	case "checkout-branch":
 		if branch == "" {
-			return req, errors.New("--worktree-mode checkout-branch requires --branch")
+			return req, fmt.Errorf("%s checkout-branch requires --branch", modeFlag)
 		}
-		if newBranch != "" || prNumber > 0 {
-			return req, errors.New("--new-branch and --pr-number are not used with --worktree-mode checkout-branch")
+		if newBranch != "" || base != "" || prNumber > 0 {
+			return req, fmt.Errorf("--new-branch, --base and --pr-number are not used with %s checkout-branch", modeFlag)
 		}
 		req.BranchName = branch
 		req.WorktreeAction = protocol.WorktreeActionCheckout
 	case "checkout-pr":
 		if prNumber <= 0 {
-			return req, errors.New("--worktree-mode checkout-pr requires --pr-number")
+			return req, fmt.Errorf("%s checkout-pr requires --pr-number", modeFlag)
 		}
-		if branch != "" {
-			return req, errors.New("--branch is not used with --worktree-mode checkout-pr")
+		if branch != "" || base != "" {
+			return req, fmt.Errorf("--branch and --base are not used with %s checkout-pr", modeFlag)
 		}
 		req.PRNumber = prNumber
 		// A daemon that knows only the bare number as a branch to fetch takes the source, which holds a fork back until it is trusted.
@@ -69,7 +78,7 @@ func WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch
 		req.CheckoutSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: prNumber}
 		req.BranchName = newBranch
 	default:
-		return req, fmt.Errorf("unsupported --worktree-mode %q (use branch-off, checkout-branch or checkout-pr)", mode)
+		return req, fmt.Errorf("unsupported %s %q (use branch-off, checkout-branch or checkout-pr)", modeFlag, mode)
 	}
 	return req, nil
 }

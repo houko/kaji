@@ -496,7 +496,7 @@ type DirSyncManifestResponse struct {
 	Files []DirSyncFileMeta `json:"files,omitempty"`
 	// Found tells an empty directory from one that does not exist. Older daemons never set it.
 	Found bool `json:"found,omitempty"`
-	// LeftOut names the links, special files and excluded entries that are not in Files.
+	// LeftOut names the links, special files, excluded entries and files of the host's own Kaji database that are not in Files.
 	LeftOut []string `json:"leftOut,omitempty"`
 	// FoldsCase tells that the disk takes names that differ only in case for the same file.
 	FoldsCase bool `json:"foldsCase,omitempty"`

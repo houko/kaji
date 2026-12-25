@@ -100,6 +100,9 @@ func NewRunCmd() *cobra.Command {
 			if cmd.Flags().Changed("thinking") && strings.TrimSpace(o.thinking) == "" {
 				return errors.New("--thinking cannot be empty")
 			}
+			if err := cmdutil.CheckPRNumber(cmd.Flags(), o.prNumber); err != nil {
+				return err
+			}
 			isolation := o.newWorkspace
 			newBranch := o.newBranch
 			if o.legacyWorktree != "" {
@@ -120,7 +123,7 @@ func NewRunCmd() *cobra.Command {
 					return err
 				}
 			}
-			wsReq, err := cmdutil.WorkspaceRequest(cwd, "", isolation, o.worktreeMode, o.worktreeSlug, newBranch, o.base, o.branch, o.prNumber)
+			wsReq, err := cmdutil.WorkspaceRequest("--new-workspace", "--worktree-mode", cwd, "", isolation, o.worktreeMode, o.worktreeSlug, newBranch, o.base, o.branch, o.prNumber)
 			if err != nil {
 				return err
 			}
@@ -368,7 +371,7 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.legacyWorktree, "worktree", "", "Create a git worktree on this branch (alias for --new-workspace worktree --new-branch)")
 	f.StringVar(&o.worktreeMode, "worktree-mode", "", "Worktree mode: branch-off, checkout-branch or checkout-pr")
 	f.StringVar(&o.worktreeSlug, "worktree-slug", "", "Managed worktree directory slug")
-	f.StringVar(&o.newBranch, "new-branch", "", "New branch name (branch-off)")
+	f.StringVar(&o.newBranch, "new-branch", "", "New branch name (branch-off), or a name for the checked-out branch (checkout-pr)")
 	f.StringVar(&o.base, "base", "", "Base ref (branch-off)")
 	f.StringVar(&o.branch, "branch", "", "Existing branch (checkout-branch)")
 	f.IntVar(&o.prNumber, "pr-number", 0, "Pull request number (checkout-pr)")

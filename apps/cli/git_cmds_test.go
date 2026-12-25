@@ -962,11 +962,46 @@ esac
 	if res.Branch != "contrib/work-2" || res.UntrustedSource == nil || setUp(res.Path) {
 		t.Fatalf("worktree of the pull request = %+v", res)
 	}
+	c.run(&res, "worktree", "create", "--cwd", repo, "--mode", "checkout-pr", "--pr-number", "9", "--new-branch", "mine")
+	if res.Branch != "mine" || res.UntrustedSource == nil {
+		t.Fatalf("named worktree of the pull request = %+v", res)
+	}
 
 	var trusted protocol.Workspace
 	c.run(&trusted, "pr", "trust", again.ID)
 	if trusted.UntrustedSource != nil || !setUp(again.Cwd) {
 		t.Fatalf("trusted workspace = %+v", trusted)
+	}
+}
+
+// A flag that the mode has no use for, or a number that names no pull request, is refused in the command's own words before anything is created.
+func TestWorktreeFlagsThatDoNotFitCLI(t *testing.T) {
+	c := startGitCLI(t)
+	repo, _ := newGitRepo(t)
+	for _, n := range []string{"0", "-1"} {
+		c.refused("--pr-number must be positive", "workspace", "create", "--path", repo, "--pr-number", n)
+		c.refused("--pr-number must be positive", "worktree", "create", "--cwd", repo, "--branch", "x", "--pr-number", n)
+		c.refused("--pr-number must be positive", "run", "--provider", "demo", "--cwd", repo, "--pr-number", n, "hello")
+	}
+	c.refused("--mode checkout-pr requires --pr-number", "workspace", "create", "--path", repo, "--mode", "checkout-pr")
+	c.refused("require --isolation worktree", "workspace", "create", "--path", repo, "--isolation", "local", "--branch", "x")
+	c.refused("--worktree-mode checkout-pr requires --pr-number", "run", "--provider", "demo", "--cwd", repo, "--new-workspace", "worktree", "--worktree-mode", "checkout-pr", "hello")
+	c.refused("require --new-workspace worktree", "run", "--provider", "demo", "--cwd", repo, "--branch", "x", "hello")
+	for _, args := range [][]string{
+		{"--new-branch", "x"},
+		{"--branch", "x", "--pr-number", "7"},
+		{"--mode", "branch-off", "--new-branch", "x", "--branch", "main"},
+		{"--mode", "branch-off", "--new-branch", "x", "--base", "main", "--pr-number", "7"},
+		{"--mode", "checkout-branch", "--branch", "main", "--new-branch", "x"},
+		{"--mode", "checkout-branch", "--branch", "main", "--base", "main"},
+		{"--mode", "checkout-branch", "--branch", "main", "--pr-number", "7"},
+		{"--mode", "checkout-pr", "--pr-number", "7", "--branch", "x"},
+		{"--mode", "checkout-pr", "--pr-number", "7", "--base", "main"},
+	} {
+		c.refused(args[len(args)-2], append([]string{"worktree", "create", "--cwd", repo}, args...)...)
+	}
+	if branches, trees := testGit(t, repo, "branch", "--format", "%(refname:short)"), testGit(t, repo, "worktree", "list"); branches != "main" || strings.Contains(trees, "\n") {
+		t.Fatalf("refused commands left the branches %q and the worktrees %q", branches, trees)
 	}
 }
 

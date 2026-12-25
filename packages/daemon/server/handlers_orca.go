@@ -482,6 +482,9 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 			if winner.ArenaStart == "" || d.git.BranchCommit(ctx, targetCwd, branch) == winner.ArenaStart || !d.git.HasOwnWork(ctx, winner.Cwd) {
 				return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has nothing to merge: %s has no commit that %s lacks", winner.Title, branch, targetCwd)
 			}
+			if d.git.CurrentBranch(ctx, targetCwd) == "" {
+				return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has %s merged into a commit, but no branch checked out that would keep it: check out the one to merge into first", targetCwd, branch)
+			}
 			// Merged before, by an adoption that kept the other lanes or by hand: the rest of the adoption is still to do.
 			resp.Message = fmt.Sprintf("%s was already merged into %s", branch, filepath.Base(targetCwd))
 		} else {

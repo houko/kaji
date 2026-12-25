@@ -54,10 +54,13 @@ func NewWorktreeCmd() *cobra.Command {
 	createCmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a new git worktree (honoring .worktreeinclude)",
-		Long:  "Create a git worktree. Without --mode, --branch is created off --base (or reused when it exists). --mode branch-off creates --new-branch off --base (or off --pr-number's head); --mode checkout-branch checks out --branch, fetching it from its remote when it only exists there; --mode checkout-pr checks out pull request --pr-number, forks included.",
+		Long:  "Create a git worktree. Without --mode, --branch is created off --base (or reused when it exists). --mode branch-off creates --new-branch off --base (or off --pr-number's head); --mode checkout-branch checks out --branch, fetching it from its remote when it only exists there; --mode checkout-pr checks out pull request --pr-number, forks included, on a local branch that --new-branch can name.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cwd, err := checkoutDir(cwd)
 			if err != nil {
+				return err
+			}
+			if err := cmdutil.CheckPRNumber(cmd.Flags(), prNumber); err != nil {
 				return err
 			}
 			req, err := worktreeCreateRequest(cwd, mode, branch, newBranch, base, prNumber)
@@ -87,7 +90,7 @@ func NewWorktreeCmd() *cobra.Command {
 	createCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
 	createCmd.Flags().StringVar(&mode, "mode", "", "branch-off, checkout-branch, or checkout-pr")
 	createCmd.Flags().StringVar(&branch, "branch", "", "Branch to create (no --mode) or check out (checkout-branch)")
-	createCmd.Flags().StringVar(&newBranch, "new-branch", "", "Branch to create (branch-off)")
+	createCmd.Flags().StringVar(&newBranch, "new-branch", "", "Branch to create (branch-off), or a name for the checked-out branch (checkout-pr)")
 	createCmd.Flags().StringVar(&base, "base", "", "Base branch")
 	createCmd.Flags().IntVar(&prNumber, "pr-number", 0, "Pull request number (checkout-pr, or branch-off from its head)")
 

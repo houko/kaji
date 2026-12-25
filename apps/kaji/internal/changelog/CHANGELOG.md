@@ -52,6 +52,7 @@ What changed since the first release.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
 - Merging into the base branch refuses while that branch's folder has uncommitted changes or an unfinished operation, and a merge that fails is undone in full.
+- Creating a branch or stashing during an unfinished merge is refused instead of dropping the merge.
 - Discarding a file whose name has brackets, such as `[id].tsx`, no longer touches other files.
 - An arena keeps its other entries when the chosen one has nothing to merge, and starts only in a Git repository.
 - Pull says how many commits it brings, checked when the Git pane opens.
@@ -105,6 +106,7 @@ What changed since the first release.
 - A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
 - `kaji run`, `kaji workspace create`, `kaji worktree create`, `kaji pr checkout` and `kaji arena` wait as long as a large repository needs for its worktree, and `kaji pr checkout --prompt` checks its agent before it creates anything.
 - `kaji run` and `kaji workspace create` say so when a branch is in use elsewhere and the workspace gets a new one.
+- `kaji run`, `kaji workspace create` and `kaji worktree create` refuse options that do not fit together, and a pull request number that is none, instead of ignoring them.
 - A fork's pull request checked out with `--pr-number` or by a workflow gets no local files and runs no setup or scripts until you trust it, and a branch you already have is never overwritten.
 - Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer` and `tunnel expose --local-host`.
 - `kaji agent update` moves an agent to another provider or model, and `--option key=value` on `kaji run`, `kaji agent update` and `kaji profile` sets the options that `kaji provider models --options` lists.
@@ -125,6 +127,7 @@ What changed since the first release.
 - The workspace header runs the project and opens its page, and the workspace list marks each workspace with a running script.
 - A broken `kaji.yaml` is reported with the line or the script at fault, and its `servicePort` and `healthUrl` take effect.
 - A damaged record no longer keeps Kaji from starting, a damaged pairing key is reported instead of replaced, and an update keeps a copy of the database.
+- Searching, copying or watching a folder that holds Kaji's own data no longer makes Kaji lose what it saves afterwards.
 - Kaji Studio can be run from the command line and shows which computer it is connected to.
 - Buttons and status words are easier to read, in light and in every dark variant.
 - Crash reports can be sent to the developers. This is off until you turn it on.

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -373,5 +375,29 @@ func TestWorkspaceMirrorKeepsCommitsOnItsBranch(t *testing.T) {
 	live(snap.ID)
 	if got := gitT(t, f.checkout, "rev-parse", "HEAD"); got != head {
 		t.Fatalf("mirror at %s, want %s", got, head)
+	}
+}
+
+// The restore resets, cleans and switches the checkout, which must not stop in between when the client goes away.
+func TestRestoringAMirrorGoesOnWithoutItsClient(t *testing.T) {
+	repo := initRepo(t)
+	d := &Daemon{git: git.NewService()}
+	rec := store.MirrorRecord{Mirror: protocol.MirrorSnapshot{TargetDir: repo, OriginalBranch: "main"}}
+	runGitCmd(t, repo, "switch", "-q", "-c", "kaji-mirror/feat")
+	if err := os.WriteFile(filepath.Join(repo, "mirrored.txt"), []byte("applied\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	if rec.StatusHash, err = d.git.WorkingStateHash(t.Context(), repo); err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := d.restoreMirrorCheckout(gone, rec); err != nil {
+		t.Fatal(err)
+	}
+	head, branch, clean, err := d.git.MirrorTargetState(t.Context(), repo)
+	if err != nil || head == "" || branch != "main" || !clean {
+		t.Fatalf("restored to %q on %q, clean %v, %v", head, branch, clean, err)
 	}
 }

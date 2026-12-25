@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -633,7 +632,7 @@ func (r *Runner) sideContent(ctx context.Context, ws protocol.Workspace, run pro
 	if root, err := r.git.RepoRoot(ctx, cwd); err == nil {
 		cwd = root
 	}
-	b, err := os.ReadFile(filepath.Join(cwd, filepath.FromSlash(file)))
+	b, err := store.ReadFile(filepath.Join(cwd, filepath.FromSlash(file)))
 	if err != nil {
 		return "", fmt.Errorf("%s is not in the reviewed changes or the working tree", file)
 	}
@@ -787,7 +786,7 @@ func (r *Runner) newContents(run protocol.ReviewRun, notes []protocol.ReviewNote
 		if _, seen := out[n.File]; seen || n.OnOldSide() {
 			continue
 		}
-		if b, err := os.ReadFile(filepath.Join(cwd, filepath.FromSlash(n.File))); err == nil && len(b) <= maxQuotedFileBytes {
+		if b, err := store.ReadFile(filepath.Join(cwd, filepath.FromSlash(n.File))); err == nil && len(b) <= maxQuotedFileBytes {
 			out[n.File] = string(b)
 		}
 	}

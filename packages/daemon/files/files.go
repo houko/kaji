@@ -13,6 +13,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -41,8 +42,17 @@ func (s *Service) Close() {
 	}
 }
 
-// resolveSafe finds the entry rel names in root. An absolute path names itself, so it must lie in root.
+// resolveSafe is locate for an entry that is to be used, which a file of Kaji's own database must not be.
 func resolveSafe(root, rel string) (string, error) {
+	full, err := locate(root, rel)
+	if err == nil && store.OwnFile(full) {
+		return "", store.ErrOwnFile
+	}
+	return full, err
+}
+
+// locate finds the entry rel names in root. An absolute path names itself, so it must lie in root.
+func locate(root, rel string) (string, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return "", err
@@ -70,7 +80,7 @@ func resolveSafe(root, rel string) (string, error) {
 
 // InWorkspace is how the workspace at root names the entry name: relative to root, in slashes. An absolute name must lie in root.
 func InWorkspace(root, name string) (string, error) {
-	full, err := resolveSafe(root, name)
+	full, err := locate(root, name)
 	if err != nil {
 		return "", err
 	}

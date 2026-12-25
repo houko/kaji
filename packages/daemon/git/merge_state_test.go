@@ -96,6 +96,39 @@ func TestMergeRefusesDuringAnotherOperation(t *testing.T) {
 	}
 }
 
+// Git itself would go on and drop the merge or cherry-pick, so that main does not count as merged after the next commit.
+func TestCreatingABranchAndStashingKeepTheOperation(t *testing.T) {
+	for _, op := range []string{"merge", "cherry-pick", "rebase"} {
+		t.Run(op, func(t *testing.T) {
+			r := divergedRepo(t, "feat", true)
+			if _, err := runGit(r.ctx, r.dir, op, "main"); err == nil {
+				t.Fatal("expected a conflict")
+			}
+			for _, resolved := range []bool{false, true} {
+				if resolved {
+					r.write("app.txt", "both sides\n")
+					r.git("add", "app.txt")
+				}
+				before := checkoutState(t, r, r.dir)
+				if err := r.svc.SwitchBranch(r.ctx, r.dir, "new", true); err == nil || !strings.Contains(err.Error(), "cannot switch branch while") {
+					t.Fatalf("creating a branch, resolved %v = %v, want it refused", resolved, err)
+				}
+				if _, err := r.svc.Stash(r.ctx, r.dir, "push", ""); checkoutCode(err) != protocol.CheckoutErrNotAllowed || !strings.Contains(err.Error(), op) {
+					t.Fatalf("stash push, resolved %v = %v, want it refused because of the %s", resolved, err, op)
+				}
+				if after := checkoutState(t, r, r.dir); after != before {
+					t.Fatalf("the checkout changed from\n%s\nto\n%s", before, after)
+				}
+			}
+		})
+	}
+	r := newTestRepo(t)
+	r.write("app.txt", "edited\n")
+	if err := r.svc.SwitchBranch(r.ctx, r.dir, "new", true); err != nil || r.svc.CurrentBranch(r.ctx, r.dir) != "new" || r.git("status", "--porcelain") != "M app.txt" {
+		t.Fatalf("creating a branch = %v", err)
+	}
+}
+
 func TestMergeToBaseRefusesUncommittedChanges(t *testing.T) {
 	for _, strategy := range []string{protocol.MergeMethodMerge, protocol.MergeMethodSquash} {
 		t.Run(strategy, func(t *testing.T) {
