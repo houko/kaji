@@ -105,7 +105,10 @@ func ToolRowStatus(t *testing.T) {
 
 			const chat = "id:agent-conversation"
 			app.WaitFor(chat+" >> id:tool-status-running", 10*time.Second)
-			app.WaitFor(chat+" >> id:tool-status-text >> text:"+tc.canceled, 3*time.Second)
+			app.WaitUntil(3*time.Second, func() bool {
+				words := app.Query(chat + " >> id:tool-status-text")
+				return len(words) == 1 && words[0].Text == tc.canceled
+			})
 			for id, want := range map[string]string{"tool-status-running": tc.running, "tool-status-failed": tc.failed, "tool-status-completed": tc.completed} {
 				marks := app.Query(chat + " >> id:" + id)
 				if len(marks) != 1 || marks[0].Props.Label != want {
