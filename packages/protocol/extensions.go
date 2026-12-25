@@ -2,6 +2,9 @@ package protocol
 
 import "time"
 
+// GitCloneTimeout bounds a clone on the host. Whoever asks for one waits a little longer, to hear how it ended.
+const GitCloneTimeout = 30 * time.Minute
+
 // Extended session message types covering Search, Queue, Profiles, Skills,
 // GitHub Forge, Usage, Workflows, Tunnels, Hub, Directory Sync, Push, Speech/Voice,
 // Browser automation, and Plugin RPC/Settings.

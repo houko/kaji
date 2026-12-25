@@ -155,6 +155,7 @@ func TestKajiNoticesPopoverClosesWithBell(t *testing.T)    { hosts.NoticesPopove
 func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	hosts.LiveWorkspaceMirrorVisualAcceptance(t)
 }
+func TestAnyTLSHost(t *testing.T)               { hosts.AnyTLSHost(t) }
 func TestRemoteDesktopFromDesktop(t *testing.T) { hosts.RemoteDesktopFromDesktop(t) }
 func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 	hosts.RemoteDesktopFallsBackToFrames(t)
@@ -334,6 +335,8 @@ func TestNSGoBotSetup(t *testing.T)                    { settings.NSGoBotSetup(t
 func TestSettingsHidesTheSidebar(t *testing.T)         { settings.SettingsHidesTheSidebar(t) }
 
 func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLineage(t) }
+
+func TestKajiAddProjectReadyForATask(t *testing.T) { workspaces.AddProjectReadyForATask(t) }
 
 func TestKajiRuleReview(t *testing.T) { workspaces.RuleReview(t) }
 func TestKajiDesign(t *testing.T)     { workspaces.Design(t) }
