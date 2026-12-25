@@ -50,7 +50,7 @@ func SharedMcpServers(t *testing.T) {
 	app.WaitFor("text:Headers, one per line", 3*time.Second)
 	app.Type("id:settings-mcp-values", "Authorization Bearer")
 	app.Press("id:settings-mcp-save")
-	app.WaitFor("id:settings-mcp-problem >> text:Each line needs a name and a value", 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:settings-mcp-problem").Text == "Each line needs a name and a value" })
 	app.Clear("id:settings-mcp-values")
 	app.Type("id:settings-mcp-values", "Authorization: Bearer ${DOCS_TOKEN}")
 	app.Settle()
