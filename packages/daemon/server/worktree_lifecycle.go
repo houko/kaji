@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -31,12 +32,22 @@ type worktreeLifecycle struct {
 	setups    map[string]*lifecycleOp
 	snapshots map[string]protocol.WorkspaceSetupSnapshot
 	archives  map[string]*lifecycleOp
+	stopping  bool
 }
 
 type lifecycleOp struct {
 	cancel context.CancelFunc
-	done   chan struct{}
+	// abort cuts short what cancel lets finish: the deletion of a worktree, which it leaves half done. nil for a setup run.
+	abort context.CancelFunc
+	done  chan struct{}
 }
+
+const (
+	// worktreeRemovalTimeout is how long deleting a worktree may take. One with build output holds hundreds of thousands of files.
+	worktreeRemovalTimeout = 10 * time.Minute
+	// removalStopGrace is how long a daemon that stops waits for a worktree being deleted. The app kills a daemon that has not stopped after eight seconds, and nothing would say then that the worktree is half deleted.
+	removalStopGrace = 4 * time.Second
+)
 
 func (l *worktreeLifecycle) ensure() {
 	if l.setups == nil {
@@ -50,6 +61,7 @@ func (l *worktreeLifecycle) ensure() {
 func (l *worktreeLifecycle) stopAll() {
 	l.mu.Lock()
 	l.ensure()
+	l.stopping = true
 	var ops []*lifecycleOp
 	for _, op := range l.setups {
 		ops = append(ops, op)
@@ -60,6 +72,11 @@ func (l *worktreeLifecycle) stopAll() {
 	l.mu.Unlock()
 	for _, op := range ops {
 		op.cancel()
+		if op.abort != nil {
+			defer time.AfterFunc(removalStopGrace, op.abort).Stop()
+		}
+	}
+	for _, op := range ops {
 		<-op.done
 	}
 }
@@ -111,6 +128,18 @@ func (d *Daemon) worktreeRuntimeEnv(ws protocol.Workspace) map[string]string {
 		return nil
 	}
 	return worktree.RuntimeEnv(d.worktreeSourceCheckout(ws), ws.Cwd, ws.Branch, ws.WorktreePort)
+}
+
+// agentWorktreeEnv is the part of worktreeRuntimeEnv that agents get in their turns. The .env is not in it, as an API key there would move an agent's CLI from a subscription to paid use. Neither is the branch, which changes: a provider that keeps a process per agent replaces it when the environment does, and ends its background work with it.
+func (d *Daemon) agentWorktreeEnv(workspaceID string) map[string]string {
+	ws, ok, _ := d.store.GetWorkspace(workspaceID)
+	if !ok {
+		return nil
+	}
+	env := d.worktreeRuntimeEnv(ws)
+	delete(env, "KAJI_BRANCH_NAME")
+	delete(env, "PASEO_BRANCH_NAME")
+	return env
 }
 
 // workspaceProcessEnv is the environment for processes the daemon starts in a workspace (terminals, scripts, lifecycle commands): the worktree runtime env, overridden by the user's .env and workspace variables, and the workspace's secrets over all of them. The runtime env and secret values stay out of the workspace env editor.
@@ -523,14 +552,16 @@ func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree,
 	return saved, nil
 }
 
-// startWorktreeRemoval runs teardown then removes the worktree directory in the background, unless another active workspace still uses the directory.
+// startWorktreeRemoval runs teardown then removes the worktree directory in the background, unless another active workspace still uses the directory. The workspace records why when the directory stays (WorktreeRemovalError).
 func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 	proj, ok, err := d.store.GetProject(ws.ProjectID)
 	ok = ok && err == nil
 	if !ok {
+		d.recordWorktreeRemoval(ws, force, errors.New("the project of this workspace is no longer in Kaji"))
 		return
 	}
 	if d.worktreeUsedByOtherWorkspace(ws) {
+		d.recordWorktreeRemoval(ws, force, nil)
 		return
 	}
 	l := &d.lifecycle
@@ -541,7 +572,8 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	op := &lifecycleOp{cancel: cancel, done: make(chan struct{})}
+	rmCtx, rmCancel := context.WithCancel(context.Background())
+	op := &lifecycleOp{cancel: cancel, abort: rmCancel, done: make(chan struct{})}
 	l.archives[ws.ID] = op
 	l.mu.Unlock()
 	go func() {
@@ -552,22 +584,66 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 			}
 			l.mu.Unlock()
 			cancel()
+			rmCancel()
 			close(op.done)
 		}()
-		if !d.runWorktreeTeardown(ctx, ws, &proj) || ctx.Err() != nil {
-			return
-		}
-		// Removing the directory is the point of no return, as in Paseo: cancelling it midway would leave a half-deleted checkout that undo then treats as intact. Undo waits for it and recreates the worktree instead.
-		rmCtx, rmCancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer rmCancel()
-		if err := d.removeWorktreeWithPlugins(rmCtx, proj.Path, ws.Cwd, force); err != nil {
-			return
-		}
-		// Re-announce the workspace so clients re-inspect recovery now that the directory is gone.
+		// Before this removal was registered, an undo may have brought the workspace back, or the removal before it may have ended and left its reason.
 		if cur, ok, _ := d.store.GetWorkspace(ws.ID); ok {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, cur)
+			if !cur.Archived {
+				return
+			}
+			ws = cur
 		}
+		// The teardown of a worktree already half deleted has run, and would miss files now.
+		partial := ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial
+		if !partial {
+			err := d.runWorktreeTeardown(ctx, ws, &proj)
+			if ctx.Err() != nil {
+				l.mu.Lock()
+				stopping := l.stopping
+				l.mu.Unlock()
+				if !stopping {
+					return
+				}
+				err = errors.New("the daemon stopped before it deleted the worktree")
+			}
+			if err != nil {
+				d.recordWorktreeRemoval(ws, force, err)
+				return
+			}
+		}
+		// Removing the directory is the point of no return, as in Paseo: cancelling it midway would leave a half-deleted checkout. Undo waits for it and recreates the worktree instead.
+		rmCtx, timeoutCancel := context.WithTimeout(rmCtx, worktreeRemovalTimeout)
+		defer timeoutCancel()
+		if partial {
+			d.recordWorktreeRemoval(ws, force, d.git.FinishWorktreeRemoval(rmCtx, proj.Path, ws.Cwd, force))
+			return
+		}
+		d.recordWorktreeRemoval(ws, force, d.removeWorktreeWithPlugins(rmCtx, proj.Path, ws.Cwd, force))
 	}()
+}
+
+// recordWorktreeRemoval keeps err, why the worktree of the archived workspace ws was not deleted, on the workspace, or takes the last reason away when err is nil or nothing is left on disk. It announces the workspace either way, so clients inspect recovery again.
+func (d *Daemon) recordWorktreeRemoval(ws protocol.Workspace, force bool, err error) {
+	var failure *protocol.WorktreeRemovalError
+	if err != nil && isDir(ws.Cwd) {
+		var partial *git.PartialRemovalError
+		failure = &protocol.WorktreeRemovalError{Message: err.Error(), Partial: errors.As(err, &partial), Force: force, At: time.Now().UTC()}
+		d.logger().Warn("worktree of an archived workspace not deleted", "workspace", ws.ID, "path", ws.Cwd, "partial", failure.Partial, "err", err)
+	}
+	cur, _, storeErr := d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
+		if !cur.Archived || failure == nil && cur.WorktreeRemovalError == nil {
+			return false
+		}
+		cur.WorktreeRemovalError = failure
+		return true
+	})
+	if storeErr != nil {
+		d.logger().Warn("worktree removal not recorded", "workspace", ws.ID, "err", storeErr)
+	}
+	if cur.ID != "" {
+		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, cur)
+	}
 }
 
 // worktreeUsedByOtherWorkspace reports whether another active workspace still uses ws's directory, in which case archiving ws keeps the worktree on disk.
@@ -589,22 +665,25 @@ func (d *Daemon) worktreeUsedByOtherWorkspace(ws protocol.Workspace) bool {
 	return false
 }
 
-// runWorktreeTeardown runs worktree.teardown under one deadline (teardownTimeoutMs, default 1 minute). It returns false when teardown failed or timed out, which keeps the worktree on disk as in Paseo. Repository commands that were never allowed are skipped.
-func (d *Daemon) runWorktreeTeardown(ctx context.Context, ws protocol.Workspace, proj *protocol.Project) bool {
+// runWorktreeTeardown runs worktree.teardown under one deadline (teardownTimeoutMs, default 1 minute). An error, when teardown failed or timed out, keeps the worktree on disk as in Paseo. Repository commands that were never allowed are skipped.
+func (d *Daemon) runWorktreeTeardown(ctx context.Context, ws protocol.Workspace, proj *protocol.Project) error {
 	if _, err := os.Stat(ws.Cwd); err != nil {
-		return true
+		return nil
 	}
 	cfg, err := worktree.Load(ws.Cwd)
 	if err != nil {
-		return false
+		return err
 	}
 	if len(cfg.Teardown) == 0 || ws.SetupBlocked || !projectAllowsSetup(proj, cfg.Hash()) {
-		return true
+		return nil
 	}
 	tctx, cancel := context.WithTimeout(ctx, cfg.TeardownTimeout)
 	defer cancel()
 	_, err = worktree.Run(tctx, worktree.RunOptions{Commands: cfg.Teardown, Cwd: ws.Cwd, Env: d.workspaceProcessEnv(ws.ID, ws.Cwd)})
-	return err == nil
+	if err != nil {
+		return fmt.Errorf("teardown %w", err)
+	}
+	return nil
 }
 
 // cancelWorktreeRemoval stops an in-flight archive teardown/removal and waits for it, so undo never races the directory deletion.
@@ -724,6 +803,7 @@ func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Works
 	ws.ArchivedAt = nil
 	ws.ArchivedAgentIDs = nil
 	ws.SnoozedUntil = nil
+	ws.WorktreeRemovalError = nil
 	saved, err := d.store.SaveWorkspace(ws)
 	if err != nil {
 		return ws, err
