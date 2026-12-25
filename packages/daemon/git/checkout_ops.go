@@ -369,7 +369,7 @@ func (s *Service) ValidateBranch(ctx context.Context, cwd, name string) protocol
 }
 
 // CommitDiff returns the changes one commit introduced relative to its first parent (the root commit against the empty tree), optionally narrowed to one path, with a combined patch for rendering.
-func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path string) (protocol.CommitDiffResponse, error) {
+func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path, oldPath string) (protocol.CommitDiffResponse, error) {
 	resp := protocol.CommitDiffResponse{Cwd: cwd, Sha: sha}
 	if err := s.requireRepo(ctx, cwd); err != nil {
 		return resp, err
@@ -395,6 +395,10 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path string) (protoc
 	// A single file asked for by path loads in full, even a large generated one.
 	if path != "" {
 		spec.paths = []string{path}
+		if oldPath != "" {
+			// git finds a rename only with both of its paths.
+			spec.paths = append(spec.paths, oldPath)
+		}
 		spec.loadGenerated = true
 	}
 	budget := newDiffBudget(spec.paths, spec.loadGenerated)
