@@ -12,7 +12,10 @@ var composerShortcuts = []ShortcutAction{
 		return true
 	}},
 	{ID: "composer.send.alternate", Default: "mod+enter", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {
-		app.SendPromptAlternate(app.ComposerDraft.GetUntracked())
+		// Like Return and Send, the key denies a permission on show with the text as the reason.
+		if draft := app.ComposerDraft.GetUntracked(); !app.Slot.DenyWithReason(draft) {
+			app.SendPromptAlternate(draft)
+		}
 		return true
 	}},
 	{ID: "composer.paste.text", Default: "mod+shift+v", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {

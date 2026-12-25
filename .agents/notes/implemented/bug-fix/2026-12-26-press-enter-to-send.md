@@ -12,6 +12,7 @@ Settings > General has had a "Press Enter to send" switch that was saved and nev
 
 - **Off**: Return starts a line and `mod+enter` sends. The setting's own text names that key, since nothing else on the page would.
 - **`mod+enter` everywhere**: Home gets the shortcut action `dispatch.send`, which can be rebound like the others, and a side chat binds the key itself, as it has no shortcut scope. In a session the key keeps its meaning: it steers a running turn, and sends when nothing runs.
+- **Permission requests**: while one is open, the composer offers to deny it with the text as the reason. `mod+enter` does that like Return and Send, as it can be the only key that sends; before, it steered the waiting turn with the text and left the request open.
 - **Phones and tablets**: Return always starts a line, because a software keyboard has no second key to do it.
 
 ## Alternatives considered
