@@ -653,6 +653,17 @@ func formatSessionMessage(id string, src *protocol.SessionMessageSource, text st
 	return b.String()
 }
 
+// splitSessionMessage returns the body and the message-id of a text formatSessionMessage made. For any other text id is empty.
+func splitSessionMessage(text string) (body, id string) {
+	at := strings.LastIndex(text, "\n\n<kaji-message ")
+	if at < 0 {
+		return text, ""
+	}
+	_, id, _ = strings.Cut(text[at:], ` message-id="`)
+	id, _, _ = strings.Cut(id, `"`)
+	return text[:at], id
+}
+
 var xmlAttrReplacer = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
 
 func escapeXMLAttr(s string) string {

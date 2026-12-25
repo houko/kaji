@@ -227,6 +227,7 @@ func equalPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 		equalTime(a.CreatedAt, b.CreatedAt) &&
 		a.Resolved == b.Resolved &&
 		a.Decision == b.Decision &&
+		slices.Equal(a.AlwaysRules, b.AlwaysRules) &&
 		equalPtr(a.AutoReview, b.AutoReview)
 }
 
@@ -408,6 +409,7 @@ func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.SideChatOf == b.SideChatOf &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
 		equalPtr(a.AutoCompact, b.AutoCompact) &&
+		slices.Equal(a.PermissionRules, b.PermissionRules) &&
 		a.CompactionCount == b.CompactionCount &&
 		a.Muted == b.Muted &&
 		equalTimePtr(a.MutedUntil, b.MutedUntil) &&
@@ -787,6 +789,7 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 		a.ErrorCode == b.ErrorCode &&
 		equalTurnStallPtr(a.Stall, b.Stall) &&
 		equalPtr(a.Limit, b.Limit) &&
+		equalPtr(a.Retry, b.Retry) &&
 		a.Severity == b.Severity &&
 		a.FromProvider == b.FromProvider &&
 		a.ToProvider == b.ToProvider &&

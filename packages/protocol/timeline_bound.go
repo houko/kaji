@@ -33,7 +33,7 @@ func TimelineItemBudgetFor(t TimelineItemType) int {
 
 func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 	if len(item.Attachments) != 0 || len(item.Todos) != 0 || len(item.PluginData) != 0 ||
-		item.Stall != nil || item.Limit != nil || item.Goal != nil ||
+		item.Stall != nil || item.Limit != nil || item.Retry != nil || item.Goal != nil ||
 		item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil {
 		return false
 	}
@@ -344,6 +344,14 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addScalar(5, true) // "limit"
 		m.addScalar(4, true) // "used"
 		m.addStr(6, l.TurnID, false)
+	}
+	if r := item.Retry; r != nil {
+		m.hasComplex = true
+		m.nodeCost += 5 + boundNodeCost // "retry": {...}
+		m.addScalar(7, true)            // "attempt"
+		m.addScalar(3, true)            // "max"
+		m.addScalar(11, true)           // "waitSeconds"
+		m.addStr(5, r.Error, false)
 	}
 	m.addStr(8, item.Severity, false)
 	m.addStr(12, item.FromProvider, false)

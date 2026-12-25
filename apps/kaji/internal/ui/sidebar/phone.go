@@ -154,8 +154,14 @@ const (
 	spacesArchived = "archived"
 )
 
+type archivedSortKey struct {
+	idx  int
+	sec  int64
+	nsec int32
+}
+
 type phoneArchivedScratch struct {
-	indices   []int
+	keys      []archivedSortKey
 	projNames map[string]string
 	byProj    map[string]int
 	counts    []int
@@ -181,7 +187,7 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 
 	sc := phoneArchivedScratchPool.Get().(*phoneArchivedScratch)
 	defer func() {
-		sc.indices = sc.indices[:0]
+		sc.keys = sc.keys[:0]
 		clear(sc.projNames)
 		clear(sc.byProj)
 		sc.counts = sc.counts[:0]
@@ -191,7 +197,9 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 		phoneArchivedScratchPool.Put(sc)
 	}()
 
-	indices := sc.indices[:0]
+	matcher := state.NewSearchMatcher(query)
+	hasQuery := !matcher.Empty()
+	keys := sc.keys[:0]
 	for i := range all {
 		w := &all[i]
 		if !w.Archived {
@@ -200,19 +208,32 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 		if label != "" && !slices.Contains(w.LabelIDs, label) {
 			continue
 		}
-		if query != "" {
-			if !state.SearchMatches(query, w.Title, w.Branch, w.Comment) {
-				continue
-			}
+		if hasQuery && !matcher.Matches3(w.Title, w.Branch, w.Comment) {
+			continue
 		}
-		indices = append(indices, i)
+		t := w.UpdatedAt
+		keys = append(keys, archivedSortKey{idx: i, sec: t.Unix(), nsec: int32(t.Nanosecond())})
 	}
-	sc.indices = indices
-	if len(indices) == 0 {
+	sc.keys = keys
+	if len(keys) == 0 {
 		return nil
 	}
-	// Sort lightweight integer indices instead of swapping ~400B Workspace structs.
-	slices.SortStableFunc(indices, func(a, b int) int { return all[b].UpdatedAt.Compare(all[a].UpdatedAt) })
+	// Sort L1-resident timestamp keys instead of dereferencing ~480B Workspace structs during sort.
+	slices.SortStableFunc(keys, func(a, b archivedSortKey) int {
+		if a.sec != b.sec {
+			if b.sec < a.sec {
+				return -1
+			}
+			return 1
+		}
+		if a.nsec != b.nsec {
+			if b.nsec < a.nsec {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
 
 	projects := app.Projects.Get()
 	projNames := sc.projNames
@@ -222,14 +243,14 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 	byProj := sc.byProj
 	counts := sc.counts[:0]
 	projIDs := sc.projIDs[:0]
-	if cap(sc.projSlot) < len(indices) {
-		sc.projSlot = make([]int, len(indices))
+	if cap(sc.projSlot) < len(keys) {
+		sc.projSlot = make([]int, len(keys))
 	} else {
-		sc.projSlot = sc.projSlot[:len(indices)]
+		sc.projSlot = sc.projSlot[:len(keys)]
 	}
 	projSlot := sc.projSlot
-	for pos, wi := range indices {
-		pid := all[wi].ProjectID
+	for pos, k := range keys {
+		pid := all[k.idx].ProjectID
 		slot, ok := byProj[pid]
 		if !ok {
 			slot = len(counts)
@@ -260,7 +281,7 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 	keySlab := keyB.String()
 
 	// Allocate one flat workspace slab across all project sections instead of growing 50+ slices.
-	slab := make([]protocol.Workspace, len(indices))
+	slab := make([]protocol.Workspace, len(keys))
 	out := make([]state.SidebarSection, len(counts))
 	off := 0
 	for slot, n := range counts {
@@ -274,9 +295,9 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 		}
 		off += n
 	}
-	for pos, wi := range indices {
+	for pos, k := range keys {
 		slot := projSlot[pos]
-		out[slot].Workspaces = append(out[slot].Workspaces, all[wi])
+		out[slot].Workspaces = append(out[slot].Workspaces, all[k.idx])
 	}
 	return out
 }

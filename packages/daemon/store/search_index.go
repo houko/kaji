@@ -184,6 +184,89 @@ func (s *Store) sessionWorkspaceAndCwd(q sqlRunner, sessionID string) (workspace
 	return workspaceID, cwd, true, nil
 }
 
+// indexNewTimelineRowDirect indexes a freshly appended row inside an active direct write transaction
+// (s.mu held, BEGIN already executed on s.db), avoiding tx.Stmt/Close allocations.
+func (s *Store) indexNewTimelineRowDirect(sessionID string, seq int64, ts time.Time, item protocol.TimelineItem, kind, normText string, needsFile bool) (fileInserted bool, err error) {
+	if normText != "" {
+		if _, err = s.stmts.insertSearchText.Exec(sessionID, seq, kind, normText, ts.UnixNano()); err != nil {
+			return false, err
+		}
+	}
+	if !needsFile {
+		return false, nil
+	}
+	workspaceID, cwd, ok, err := s.sessionWorkspaceAndCwd(s.db, sessionID)
+	if err != nil || !ok {
+		return false, err
+	}
+	p := toolFilePath(item, cwd)
+	if p == "" {
+		return false, nil
+	}
+	_, err = s.stmts.insertAgentFile.Exec(sessionID, workspaceID, p, seq, ts.UnixNano(), protocol.SessionFileSourceTool)
+	return err == nil, err
+}
+
+// indexUpdatedTimelineRowWithCurDirect updates search & file index entries inside an active direct write
+// transaction (s.mu held, BEGIN already executed on s.db), avoiding tx.Stmt/Close allocations.
+func (s *Store) indexUpdatedTimelineRowWithCurDirect(
+	sessionID string,
+	seq int64,
+	ts time.Time,
+	retired bool,
+	item protocol.TimelineItem,
+	oldType string,
+	hasExisting bool,
+	curKind, curText string,
+	wantKind, wantText string,
+	knowNoToolFile bool,
+) (searchChanged, hasToolFileNow, fileTouched bool, err error) {
+	if (!hasExisting && wantText != "") || (hasExisting && (curKind != wantKind || curText != wantText)) {
+		searchChanged = true
+		if hasExisting && curKind == wantKind && wantText != "" {
+			if _, err = s.stmts.updateSearchText.Exec(wantText, ts.UnixNano(), sessionID, seq, wantKind); err != nil {
+				return false, false, false, err
+			}
+		} else {
+			if hasExisting {
+				if _, err = s.stmts.deleteSearchText.Exec(sessionID, seq, protocol.SearchKindTitle); err != nil {
+					return false, false, false, err
+				}
+			}
+			if wantText != "" {
+				if _, err = s.stmts.insertSearchText.Exec(sessionID, seq, wantKind, wantText, ts.UnixNano()); err != nil {
+					return false, false, false, err
+				}
+			}
+		}
+	}
+	wasTool := oldType == string(protocol.TimelineToolCall)
+	isTool := item.Type == protocol.TimelineToolCall
+	if !wasTool && !isTool {
+		return searchChanged, false, false, nil
+	}
+	mayHaveToolFile := !knowNoToolFile && (!isTool || item.Detail == nil || item.Detail.Type == protocol.ToolDetailEdit || item.Detail.Type == protocol.ToolDetailWrite)
+	if wasTool && mayHaveToolFile {
+		fileTouched = true
+		if _, err = s.stmts.deleteAgentFileTool.Exec(sessionID, seq, protocol.SessionFileSourceTool); err != nil {
+			return searchChanged, false, fileTouched, err
+		}
+	}
+	if retired || !isToolFileCandidate(item) {
+		return searchChanged, false, fileTouched, nil
+	}
+	workspaceID, cwd, ok, err := s.sessionWorkspaceAndCwd(s.db, sessionID)
+	if err != nil || !ok {
+		return searchChanged, false, fileTouched, err
+	}
+	p := toolFilePath(item, cwd)
+	if p == "" {
+		return searchChanged, false, fileTouched, nil
+	}
+	_, err = s.stmts.insertAgentFile.Exec(sessionID, workspaceID, p, seq, ts.UnixNano(), protocol.SessionFileSourceTool)
+	return searchChanged, err == nil, true, err
+}
+
 // indexNewTimelineRow indexes a freshly appended row (no prior entries can exist for seq, so DELETEs are skipped).
 func (s *Store) indexNewTimelineRow(tx *sql.Tx, sessionID string, seq int64, ts time.Time, item protocol.TimelineItem, kind, normText string, needsFile bool) (fileInserted bool, err error) {
 	if normText != "" {
@@ -654,12 +737,13 @@ func (s *Store) SearchText(q SearchTextQuery) ([]SearchHit, bool, error) {
 		limit = 50
 	}
 	var (
-		cacheHash uint64
-		cacheKey  string
-		cacheGen  uint64
+		cacheHash   uint64
+		cacheKeyBuf [512]byte
+		cacheKey    []byte
+		cacheGen    uint64
 	)
 	if s.cache != nil {
-		cacheHash, cacheKey = buildSearchCacheKey(q, limit)
+		cacheHash, cacheKey = appendSearchCacheKey(cacheKeyBuf[:0], q, limit)
 		if hits, hasMore, hit, gen := s.cache.getSearchResult(cacheHash, cacheKey); hit {
 			return hits, hasMore, nil
 		} else {
@@ -792,8 +876,11 @@ func (s *Store) searchTextFTSSingle(q SearchTextQuery, trigram string, limit int
 
 	var singleSession string
 	var allowedSessions map[string]struct{}
+	var smallSessions []string
 	if len(q.SessionIDs) == 1 {
 		singleSession = q.SessionIDs[0]
+	} else if len(q.SessionIDs) <= 8 {
+		smallSessions = q.SessionIDs
 	} else {
 		allowedSessions = make(map[string]struct{}, len(q.SessionIDs))
 		for _, id := range q.SessionIDs {
@@ -828,6 +915,10 @@ func (s *Store) searchTextFTSSingle(q SearchTextQuery, trigram string, limit int
 		}
 		if singleSession != "" {
 			if h.sessionID != singleSession {
+				continue
+			}
+		} else if smallSessions != nil {
+			if !slices.Contains(smallSessions, h.sessionID) {
 				continue
 			}
 		} else if _, ok := allowedSessions[h.sessionID]; !ok {
@@ -904,6 +995,7 @@ func (s *Store) searchTextFTSSingle(q SearchTextQuery, trigram string, limit int
 	}
 
 	out := make([]SearchHit, len(hits))
+	var slab detailSlab
 	for i, h := range hits {
 		out[i] = SearchHit{
 			SessionID: h.sessionID,
@@ -929,7 +1021,7 @@ func (s *Store) searchTextFTSSingle(q SearchTextQuery, trigram string, limit int
 		}
 		if len(itemJSON) > 0 {
 			var item protocol.TimelineItem
-			if err := unmarshalTimelineItemFast(itemJSON, &item, nil); err != nil {
+			if err := unmarshalTimelineItemFast(itemJSON, &item, &slab); err != nil {
 				return nil, false, err
 			}
 			out[i].ItemType = string(item.Type)
@@ -954,12 +1046,13 @@ func (s *Store) SessionFiles(q SessionFilesQuery) ([]protocol.SessionFileTouch, 
 		return nil, nil
 	}
 	var (
-		cacheHash uint64
-		cacheKey  string
-		cacheGen  uint64
+		cacheHash   uint64
+		cacheKeyBuf [512]byte
+		cacheKey    []byte
+		cacheGen    uint64
 	)
 	if s.cache != nil {
-		cacheHash, cacheKey = buildSessionFilesCacheKey(q)
+		cacheHash, cacheKey = appendSessionFilesCacheKey(cacheKeyBuf[:0], q)
 		if cached, hit, gen := s.cache.getSessionFilesResult(cacheHash, cacheKey); hit {
 			return cached, nil
 		} else {
