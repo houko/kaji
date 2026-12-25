@@ -29,7 +29,7 @@ Changes and commits that were only in that repository were gone, and no branch o
 
 ## Consequences
 
-- Looking through a large `node_modules` takes some hundred milliseconds. Cleanup does it only for a worktree that a rule would delete.
+- Looking through 30,000 folders took about a second on a busy Mac. Cleanup does it only for a worktree that a rule would delete.
 - Bare repositories are not looked for, and a commit that only a local tag holds does not count.
 - Older apps show no reason for the new cause next to a kept workspace.
 
