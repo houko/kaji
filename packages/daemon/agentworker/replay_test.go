@@ -120,7 +120,7 @@ func TestTurnBeingStartedIsLeftToItsWorker(t *testing.T) {
 	host := fakeWorker(t, func(_ *stdiorpc.Conn, r *stdiorpc.Request) {
 		switch r.Method {
 		case "attach":
-			_ = r.Reply(obj{"wire": wireVersion, "build": "old", "background": []obj{{"ID": "shell-1"}}}, nil)
+			_ = r.Reply(obj{"wire": 3, "build": "old", "background": []obj{{"ID": "shell-1"}}}, nil)
 		case "turn.start":
 			close(ctx.sent)
 		default:
