@@ -399,6 +399,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 	needUntracked := st.Untracked > 0
 
 	var trackedAdd, trackedDel, untrackedAdd int
+	var numstatErr error
 	var wg sync.WaitGroup
 	if needTrackedNumstat {
 		head := "HEAD"
@@ -410,6 +411,8 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 			defer wg.Done()
 			if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", head, "--numstat"); err == nil {
 				trackedAdd, trackedDel = parseNumstatTotals(statOut)
+			} else if errors.Is(err, context.DeadlineExceeded) {
+				numstatErr = err
 			}
 		}()
 	}
@@ -427,7 +430,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 	wg.Wait()
 	st.Additions += trackedAdd + untrackedAdd
 	st.Deletions += trackedDel
-	return st, cmp.Or(readErr, ctx.Err())
+	return st, cmp.Or(readErr, numstatErr, ctx.Err())
 }
 
 const (
