@@ -665,6 +665,7 @@ func TestCLIHubSyncPaths(t *testing.T) {
 
 func TestCLIBlankTargetsAreRefused(t *testing.T) {
 	addr := startCLIDaemon(t).Addr()
+	cliFails(t, addr, "workspace not found: nope", "terminal", "create", "--workspace", "nope", "--cwd", t.TempDir())
 	cliFails(t, addr, "--on", "machine", "status", "--on", "")
 	cliFails(t, addr, "--on", "machine", "end", "script", "web", "--on", " ")
 	cliFails(t, addr, "--workspace", "file", "delete", "x", "--workspace", "")
@@ -756,4 +757,21 @@ func TestCLIQuiet(t *testing.T) {
 		t.Fatal(err)
 	}
 	quiet(term.ID, "machine", "usage")
+
+	id := strings.TrimSpace(runCLICapture(t, addr, "schedule", "create", "tick", "--provider", "demo", "--every", "1d", "--cwd", dir, "-o", "table", "-q"))
+	if list, err := d.cl.ListSchedules(d.ctx); err != nil || len(list) != 1 || list[0].ID != id {
+		t.Errorf("schedule create -q printed %q for %+v %v", id, list, err)
+	}
+	quiet(id, "schedule", "update", id, "--name", "Tick")
+	bot := cliJSON[protocol.Bot](t, addr, "bot", "create", "Ann", "--provider", "demo")
+	group := cliJSON[protocol.BotGroup](t, addr, "bot", "group", "create", "Team", "--member", bot.ID)
+	quiet("notes.txt", "bot", "group", "file", "write", group.ID, "notes.txt", "hello")
+	plugin := t.TempDir()
+	writeTestFile(t, plugin, "kaji-plugin.yaml", "id: plg\nname: Plg\nversion: 1.0.0\n")
+	runCLICapture(t, addr, "plugin", "install", plugin)
+	quiet("plg", "plugin", "remove", "plg")
+	if _, err := d.cl.SetSecret(d.ctx, protocol.SecretSetRequest{Scope: protocol.SecretScopeDaemon, Name: "TOKEN", Value: "a long secret value"}); err != nil {
+		t.Fatal(err)
+	}
+	quiet("TOKEN", "secret", "rm", "TOKEN")
 }

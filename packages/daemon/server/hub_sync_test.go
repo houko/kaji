@@ -52,3 +52,65 @@ func TestHostSyncRefusesMissingSourceAndUnknownDirection(t *testing.T) {
 		t.Fatalf("--delete kept %v", entries)
 	}
 }
+
+func TestHostSyncMovesMoreThanAMessageHolds(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	here, there := startTestDaemon(t, t.TempDir()), startTestDaemon(t, t.TempDir())
+	cl := dialTestClient(t, ctx, client.Options{URL: here.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	host, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "Peer", URL: there.WSURL()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, direction := range []string{"push", "pull"} {
+		src, dst, outside := t.TempDir(), t.TempDir(), t.TempDir()
+		mine, theirs := src, dst
+		if direction == "pull" {
+			mine, theirs = dst, src
+		}
+		sync := func() (protocol.DirectorySyncResult, error) {
+			return cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{SourceDir: mine, TargetDir: theirs, TargetHostID: host.ID, Direction: direction, DeleteExtra: true})
+		}
+		big := strings.Repeat("0123456789abcdef", 7<<16)
+		largest := strings.Repeat("0123456789abcdef", 11<<16)
+		writeT(t, src, "one", big)
+		writeT(t, src, "two", big)
+		writeT(t, src, "three", largest)
+		writeT(t, src, "Readme", "r")
+		writeT(t, src, "file", "was a folder")
+		writeT(t, dst, "README", "r")
+		writeT(t, dst, "extra", "x")
+		if err := os.Mkdir(filepath.Join(dst, "file"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeT(t, filepath.Join(dst, "file"), "inner", "x")
+		if err := os.Mkdir(filepath.Join(src, "docs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeT(t, filepath.Join(src, "docs"), "a", "new")
+		writeT(t, outside, "a", "old")
+		links := os.Symlink(outside, filepath.Join(dst, "docs")) == nil
+
+		res, err := sync()
+		if err != nil {
+			t.Fatalf("%s: %v", direction, err)
+		}
+		if len(res.Deleted) != 3 || links && (len(res.LeftOut) != 1 || readT(t, outside, "a") != "old") {
+			t.Errorf("%s: %+v", direction, res)
+		}
+		for name, want := range map[string]string{"one": big, "two": big, "three": largest, "Readme": "r", "file": "was a folder"} {
+			if readT(t, dst, name) != want {
+				t.Errorf("%s: %s differs", direction, name)
+			}
+		}
+
+		writeT(t, src, "one", "changed")
+		writeT(t, src, "huge", largest+"x")
+		if _, err := sync(); err == nil || !strings.Contains(err.Error(), "huge") || !strings.Contains(err.Error(), "11 MiB") {
+			t.Errorf("%s of a file over the limit: %v", direction, err)
+		}
+		if readT(t, dst, "one") != big {
+			t.Errorf("%s: a refused sync changed a file", direction)
+		}
+	}
+}

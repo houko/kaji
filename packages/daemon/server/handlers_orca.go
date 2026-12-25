@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,7 +18,6 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/yldm-ai/kaji/packages/daemon/ports"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"mvdan.cc/sh/v3/syntax"
 )
 
 // handleOrcaSessionRPC implements Orca-inspired ADE backend RPCs:
@@ -117,13 +117,15 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 		if ws.Cwd != "" {
 			dotEnvPath = filepath.Join(ws.Cwd, ".env")
 			if req.SyncDotEnv {
-				// Rewriting a file that could not be read would lose what it holds.
-				if _, dotEnvErr = readDotEnvFile(dotEnvPath); dotEnvErr == nil {
+				var inFile map[string]string
+				if inFile, dotEnvErr = readDotEnvFile(dotEnvPath); dotEnvErr == nil {
 					dotEnvErr = writeDotEnvFile(dotEnvPath, clean)
 				}
+				// A second copy here would win over later edits of the file.
 				if dotEnvErr == nil {
-					// A second copy here would win over later edits of the file.
 					ws.Env = nil
+				} else {
+					maps.DeleteFunc(clean, func(k, v string) bool { cur, ok := inFile[k]; return ok && cur == v })
 				}
 			}
 		}
@@ -298,29 +300,6 @@ func readDotEnvFile(path string) (map[string]string, error) {
 	return env, nil
 }
 
-// writeDotEnvFile writes env as a .env file that parseDotEnvFile reads back, keeping it private to the owner. A value a POSIX shell reads literally (no spaces, quotes, `$`, `#` or escapes) is written bare, as .env files are often sourced by shells; any other value gets godotenv's escaped double-quoted form.
-func writeDotEnvFile(path string, env map[string]string) error {
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var b strings.Builder
-	for _, k := range keys {
-		v := env[k]
-		if q, err := syntax.Quote(v, syntax.LangPOSIX); err == nil && q == v {
-			fmt.Fprintf(&b, "%s=%s\n", k, v)
-			continue
-		}
-		line, err := godotenv.Marshal(map[string]string{k: v})
-		if err != nil {
-			return err
-		}
-		b.WriteString(line + "\n")
-	}
-	return os.WriteFile(path, []byte(b.String()), 0o600)
-}
-
 func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunchRequest) (protocol.ArenaLaunchResponse, error) {
 	prompt := strings.TrimSpace(req.Prompt)
 	if prompt == "" {
@@ -428,7 +407,8 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 			if !keyed {
 				return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d (%s): %w", i+1, label, err)
 			}
-			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: err.Error()})
+			final := laneResp.Creation != nil && laneResp.Creation.OutcomeUnknown
+			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: err.Error(), Final: final})
 			continue
 		}
 		// Replays must not roll back a rename, an archive or the agent's live state.
@@ -437,7 +417,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 			return protocol.ArenaLaunchResponse{}, lookupErr
 		}
 		if !ok {
-			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: "created workspace is no longer available"})
+			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: "created workspace is no longer available", Final: true})
 			continue
 		}
 		if laneResp.Agent != nil {

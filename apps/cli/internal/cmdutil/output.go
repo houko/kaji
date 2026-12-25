@@ -187,6 +187,12 @@ func quietIDs(v any) []string {
 		if id := pickNested(t); id != "" {
 			return []string{id}
 		}
+		// An action may report its thing by what was done to it, such as {"removed": "acme"}.
+		for _, key := range []string{"deleted", "removed"} {
+			if id, ok := t[key].(string); ok && id != "" {
+				return []string{id}
+			}
+		}
 	}
 	return nil
 }

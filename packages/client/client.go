@@ -783,8 +783,8 @@ func (c *Client) RenameProject(ctx context.Context, id, name string) (protocol.P
 	return out, c.Call(ctx, protocol.MsgProjectRenameReq, map[string]string{"projectId": id, "name": name}, &out)
 }
 
-func (c *Client) UpdateProject(ctx context.Context, proj protocol.Project) (protocol.Project, error) {
-	var out protocol.Project
+func (c *Client) UpdateProject(ctx context.Context, proj protocol.Project) (protocol.ProjectUpdateResponse, error) {
+	var out protocol.ProjectUpdateResponse
 	return out, c.Call(ctx, protocol.MsgProjectUpdateReq, proj, &out)
 }
 

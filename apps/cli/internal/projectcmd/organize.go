@@ -153,7 +153,7 @@ func newWorkspaceEnvCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "env",
 		Short: "Show and change the environment variables of a workspace's agents, terminals and scripts",
-		Long:  "A workspace's processes get the variables of its .env file, then the ones set here, then its secrets (kaji secret). Set and unset keep the variables in Kaji and leave .env alone. With --dotenv they rewrite .env instead and move the variables kept in Kaji into it.",
+		Long:  "A workspace's processes get the variables of its .env file, then the ones set here, then its secrets (kaji secret). Set and unset keep the variables in Kaji and leave .env alone. With --dotenv they change .env instead, leaving its other lines as they are, and move the variables kept in Kaji into it.",
 	}
 	cmd.AddCommand(
 		&cobra.Command{
@@ -208,7 +208,7 @@ func newWorkspaceEnvEditCmd(use, short string, edit func(env map[string]string, 
 				}
 				env := maps.Clone(ws.Env)
 				if dotenv {
-					// Writing .env replaces the file, so it starts from the variables already in it.
+					// The daemon makes .env hold exactly the given variables, so they start from those already in it.
 					cur, err := cl.GetWorkspaceEnv(ctx, ws.ID)
 					if err != nil {
 						return err
@@ -242,7 +242,7 @@ func newWorkspaceEnvEditCmd(use, short string, edit func(env map[string]string, 
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&dotenv, "dotenv", false, "Write the variables to the workspace's .env file, moving those kept in Kaji there too; the file's comments are lost")
+	cmd.Flags().BoolVar(&dotenv, "dotenv", false, "Write the variables to the workspace's .env file, moving those kept in Kaji there too")
 	return cmd
 }
 

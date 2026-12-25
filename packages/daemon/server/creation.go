@@ -496,7 +496,7 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 		return protocol.CreateWorkspaceResponse{}, err
 	}
 	if snap.Phase == protocol.CreationFailed {
-		return protocol.CreateWorkspaceResponse{}, errors.New(snap.Error)
+		return protocol.CreateWorkspaceResponse{Creation: &snap}, errors.New(snap.Error)
 	}
 	resp := protocol.CreateWorkspaceResponse{Agent: snap.Agent, Creation: &snap}
 	if snap.Workspace != nil {

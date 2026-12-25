@@ -5,6 +5,7 @@ package server_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -117,6 +118,53 @@ func TestArenaRerunStartsTheFailedLanes(t *testing.T) {
 	}
 	lifecycleGit(t, repo, "branch", "later")
 	launchArena(t, cl, req)
+}
+
+func TestArenaRerunAfterAFailingCheckoutHook(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell hook")
+	}
+	cl, repo := arenaDaemon(t)
+	hooks := t.TempDir()
+	lifecycleGit(t, repo, "config", "core.hooksPath", hooks)
+	hook := filepath.Join(hooks, "post-checkout")
+	writeHook := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	worktrees := func() int {
+		t.Helper()
+		list, err := cl.ListWorktrees(t.Context(), repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+
+	writeHook("echo hook says no >&2\nexit 1\n")
+	req := arenaRequest(repo, "demo", "demo")
+	res, err := cl.LaunchArena(t.Context(), req)
+	if err != nil || len(res.Failures) != 2 || !strings.Contains(res.Failures[0].Error, "hook says no") || res.Failures[0].Final {
+		t.Fatalf("launch with a failing hook: %v, %+v", err, res)
+	}
+	if n := worktrees(); n != 1 {
+		t.Fatalf("%d worktrees after a failed launch", n)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	launchArena(t, cl, req)
+
+	// Git does not remove a locked worktree, so what the first try left stays and the key is spent.
+	writeHook("git worktree lock \"$PWD\"\nexit 1\n")
+	req.IdempotencyKey = "locked"
+	for range 2 {
+		if res, err := cl.LaunchArena(t.Context(), req); err != nil || len(res.Failures) != 2 || !res.Failures[0].Final {
+			t.Fatalf("launch that leaves a worktree: %v, %+v", err, res)
+		}
+	}
 }
 
 func TestArenaAdoptMergesWhatIsCheckedOut(t *testing.T) {

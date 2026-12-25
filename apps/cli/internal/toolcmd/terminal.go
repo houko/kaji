@@ -115,6 +115,11 @@ func newTerminalCreateCmd() *cobra.Command {
 				cwd = abs
 			}
 			return withTerminalClient(func(ctx context.Context, cl *client.Client) error {
+				if workspaceID != "" {
+					if _, err := cmdutil.FindWorkspace(ctx, cl, workspaceID); err != nil {
+						return err
+					}
+				}
 				info, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{
 					WorkspaceID: workspaceID,
 					Cwd:         cwd,

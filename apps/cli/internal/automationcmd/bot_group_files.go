@@ -128,7 +128,7 @@ func newBotGroupFileWriteCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(f, func() { fmt.Printf("Wrote %s (%d bytes)\n", f.Name, f.SizeBytes) })
+				cmdutil.PrintOutputIDs(f, []string{f.Name}, func() { fmt.Printf("Wrote %s (%d bytes)\n", f.Name, f.SizeBytes) })
 				return nil
 			})
 		},

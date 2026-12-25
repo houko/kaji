@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -210,7 +211,7 @@ func NewHubCmd() *cobra.Command {
 	syncCmd := &cobra.Command{
 		Use:   "sync <source-dir> <target-dir>",
 		Short: "Synchronize workspace files locally or across connected remote hosts",
-		Long:  "Make the target directory hold the source's files, comparing them by content. With --peer the second directory is an absolute path on that host, and --direction pull copies from it into the first one. Sync leaves out .git, node_modules, .nsgo, folders behind a link and special files, and links to files too with --peer; --delete never removes what sync leaves out.",
+		Long:  "Make the target directory hold the source's files, comparing them by content. With --peer the second directory is an absolute path on that host, and --direction pull copies from it into the first one. Sync leaves out .git, node_modules, .nsgo, folders behind a link and special files, and links to files too with --peer. It never writes through a link in the target, and --delete never removes what sync leaves out. With --peer a file can have up to 11 MiB.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if args[0] == "" || args[1] == "" {
@@ -252,6 +253,9 @@ func NewHubCmd() *cobra.Command {
 				fmt.Printf("Sync complete (%s, dryRun=%v): copied=%d updated=%d deleted=%d skipped=%d (%d bytes)\n",
 					scope, res.DryRun, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes)
 			})
+			if len(res.LeftOut) > 0 {
+				fmt.Fprintf(os.Stderr, "Left out, because the target has a link, a special file or a file of the same name in another case in their place: %s\n", strings.Join(res.LeftOut, ", "))
+			}
 			return nil
 		},
 	}

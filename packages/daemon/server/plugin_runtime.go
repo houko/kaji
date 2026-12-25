@@ -274,10 +274,19 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 		}
 		d.recordWorktreeOwner(wtDir, ownerID)
 	} else {
+		taken, takenErr := d.worktreeAt(ctx, repoRoot, req.Path)
+		hadBranch := d.git.LocalBranchExists(ctx, repoRoot, req.Branch)
 		wtDir, err = d.git.AddWorktree(ctx, repoRoot, req.Branch, start, req.Path)
 		if err != nil {
-			// Git usually leaves nothing behind, but a failing checkout hook leaves the worktree.
-			if left, lerr := d.worktreeAt(ctx, repoRoot, req.Path); lerr == nil && !left {
+			left, leftErr := d.worktreeAt(ctx, repoRoot, req.Path)
+			// Git usually leaves nothing behind, but a failing checkout hook leaves the worktree. One that was there before is not ours.
+			if left && takenErr == nil && !taken && d.git.RemoveWorktree(ctx, repoRoot, req.Path, true) == nil {
+				left = false
+				if !hadBranch {
+					_ = d.git.DeleteMergedBranch(ctx, repoRoot, req.Branch)
+				}
+			}
+			if leftErr == nil && (!left || taken) {
 				err = creationRejectedError{err}
 			}
 			return "", "", err

@@ -72,6 +72,13 @@ type WorktreeSharedDirectory struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// ProjectUpdateResponse is the saved project.
+type ProjectUpdateResponse struct {
+	Project
+	// UnlinkedPaths are the shared paths that a worktree made now would get no link to.
+	UnlinkedPaths []WorktreeSharedDirectory `json:"unlinkedPaths,omitempty"`
+}
+
 // Reasons a shared directory entry is not linked into a worktree.
 const (
 	SharedDirSkipUnsafe       = "unsafe_path"

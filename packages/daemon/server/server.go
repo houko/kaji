@@ -1328,7 +1328,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 		}
-		d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, saved, err)
+		d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, protocol.ProjectUpdateResponse{Project: saved, UnlinkedPaths: d.unlinkedSharedPaths(ctx, saved)}, err)
 
 	case protocol.MsgProjectRemoveReq:
 		var req struct {
@@ -1877,10 +1877,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgTerminalCreateReq:
 		var req protocol.CreateTerminalRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		if req.Cwd == "" && req.WorkspaceID != "" {
-			if ws, ok, _ := d.store.GetWorkspace(req.WorkspaceID); ok {
-				req.Cwd = ws.Cwd
-			}
+		if err := d.setTerminalCwd(&req); err != nil {
+			d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, nil, err)
+			return
 		}
 		var profile *protocol.TerminalProfile
 		if req.ProfileID != "" {

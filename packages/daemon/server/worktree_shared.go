@@ -65,6 +65,22 @@ func (d *Daemon) checkNewSharedPaths(p protocol.Project) error {
 	return nil
 }
 
+// unlinkedSharedPaths names the shared paths of a project that a worktree made now would get no link to, with the reason.
+func (d *Daemon) unlinkedSharedPaths(ctx context.Context, p protocol.Project) []protocol.WorktreeSharedDirectory {
+	main, isRepo := d.git.MainRepoRoot(ctx, p.Path)
+	if !isRepo {
+		main = p.Path
+	}
+	var out []protocol.WorktreeSharedDirectory
+	for _, path := range p.SharedPaths {
+		// Outside a repository nothing is ignored, but it may become one.
+		if reason := d.git.SharedDirectorySkipReason(ctx, main, path); reason != "" && (isRepo || reason != protocol.SharedDirSkipFailed) {
+			out = append(out, protocol.WorktreeSharedDirectory{Path: path, Reason: reason})
+		}
+	}
+	return out
+}
+
 // removableWorktree returns the main checkout of ws when removing its worktree would delete files. Other kinds, worktrees already gone from disk, and worktrees another active workspace still uses (startWorktreeRemoval keeps those) have nothing to lose.
 func (d *Daemon) removableWorktree(ctx context.Context, ws protocol.Workspace) (main string, ok bool) {
 	if ws.Kind != protocol.WorkspaceKindWorktree {
