@@ -74,3 +74,23 @@ func TestExtractJSONEdgeCases(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSchemaCacheIsolation(t *testing.T) {
+	src := []byte(verdictSchema)
+	s1, err := ParseSchema(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Mutating caller buffer after ParseSchema must not corrupt the cached schema.
+	src[0] = 'X'
+	s2, err := ParseSchema([]byte(verdictSchema))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s1 != s2 {
+		t.Fatal("expected cache hit for identical schema bytes")
+	}
+	if _, err := ParseSchema(src); err == nil {
+		t.Fatal("expected mutated invalid schema to fail")
+	}
+}

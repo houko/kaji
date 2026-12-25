@@ -38,7 +38,7 @@ type toolAttachment struct {
 
 // toolRegistry maps attachment tokens to per-session MCP servers whose tool handlers forward to the plugin process.
 type toolRegistry struct {
-	mu      sync.Mutex
+	mu      sync.RWMutex
 	baseURL string
 	call    func(ctx context.Context, pluginID string, msg map[string]any) (json.RawMessage, error)
 	byToken map[string]*toolAttachment
@@ -67,9 +67,10 @@ func (m *Manager) SetToolsBaseURL(baseURL string) {
 func (m *Manager) ToolsHandler() http.Handler {
 	return sdkmcp.NewStreamableHTTPHandler(func(r *http.Request) *sdkmcp.Server {
 		token := strings.TrimPrefix(r.URL.Path, ToolsPathPrefix)
-		m.tools.mu.Lock()
-		defer m.tools.mu.Unlock()
-		if a := m.tools.byToken[token]; a != nil {
+		m.tools.mu.RLock()
+		a := m.tools.byToken[token]
+		m.tools.mu.RUnlock()
+		if a != nil {
 			return a.server
 		}
 		return nil
@@ -88,10 +89,10 @@ var pluginToolsSchemaCache = sdkmcp.NewSchemaCache()
 
 // attach replaces the session's attachment for pluginID and returns the MCP server config the session launches with.
 func (r *toolRegistry) attach(pluginID string, session toolSession, tools []ToolContribution) (protocol.McpServerConfig, error) {
-	r.mu.Lock()
+	r.mu.RLock()
 	base := r.baseURL
 	call := r.call
-	r.mu.Unlock()
+	r.mu.RUnlock()
 	if base == "" || call == nil {
 		return protocol.McpServerConfig{}, errors.New("plugin session tools are unavailable")
 	}

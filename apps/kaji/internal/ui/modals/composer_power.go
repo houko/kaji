@@ -87,7 +87,7 @@ func composerCommandItems(cx *core.Scope, app *state.AppState) []base.CommandIte
 		}
 	}
 	kbIcon := lucide.Keyboard()
-	for _, a := range state.ShortcutActions {
+	for i, a := range state.ShortcutActions {
 		if coveredCommandShortcuts[a.ID] || (a.Scope.Focused() && !focusedOffers(app, a)) {
 			continue
 		}
@@ -100,7 +100,7 @@ func composerCommandItems(cx *core.Scope, app *state.AppState) []base.CommandIte
 			key = app.Shell.ShortcutCombo(a.ID)
 		}
 		out = append(out, base.CommandItem{
-			ID:       "shortcut:" + a.ID,
+			ID:       shortcutItemIDs[i],
 			Disabled: a.Live != nil && !a.Live(app),
 			Label:    shortcuts.Label(cx, a.ID),
 			Group:    group,

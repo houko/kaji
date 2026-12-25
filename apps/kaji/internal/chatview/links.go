@@ -117,9 +117,19 @@ func parseLineFragment(frag string) (int, bool) {
 
 // parseColonLine parses `^(.+?):([0-9]+)(?::[0-9]+)?(?:-([0-9]+)(?::[0-9]+)?)?$`.
 func parseColonLine(p string) (string, int, bool) {
-	// Walk from the first valid colon from the left (matching lazy `.+?`).
-	for i := 1; i < len(p)-1; i++ {
-		if p[i] != ':' || !isASCIIDigit(p[i+1]) {
+	// Jump directly between ':' characters via SIMD IndexByte (matching lazy `.+?`).
+	if len(p) < 3 {
+		return "", 0, false
+	}
+	off := 1
+	for off < len(p)-1 {
+		rel := strings.IndexByte(p[off:len(p)-1], ':')
+		if rel < 0 {
+			return "", 0, false
+		}
+		i := off + rel
+		off = i + 1
+		if !isASCIIDigit(p[i+1]) {
 			continue
 		}
 		j := i + 1
@@ -175,6 +185,12 @@ func ClassifyLink(href, root string) Link {
 		return Link{}
 	}
 	if hasFileScheme(href) {
+		rest := href[7:]
+		if len(rest) > 0 && rest[0] == '/' && strings.IndexByte(rest, '%') < 0 && strings.IndexByte(rest, '?') < 0 {
+			p, frag, _ := strings.Cut(rest, "#")
+			line, _ := parseLineFragment(frag)
+			return Link{Kind: LinkFile, Path: relativeTo(p, root), Line: line}
+		}
 		u, err := url.Parse(href)
 		if err != nil {
 			return Link{}
@@ -226,6 +242,37 @@ func ClassifyDocumentLink(href, doc, root string) Link {
 	return l
 }
 
+func isAlreadyCleanPath(p string) bool {
+	n := len(p)
+	if n == 0 {
+		return false
+	}
+	if n > 1 && p[n-1] == '/' {
+		return false
+	}
+	if p == "." || p == ".." {
+		return false
+	}
+	for i := 0; i < n; i++ {
+		c := p[i]
+		if c == '/' {
+			if i+1 < n && p[i+1] == '/' {
+				return false
+			}
+		} else if c == '.' {
+			if i == 0 || p[i-1] == '/' {
+				if i+1 == n || p[i+1] == '/' {
+					return false
+				}
+				if p[i+1] == '.' && (i+2 == n || p[i+2] == '/') {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // relativeTo makes p relative to root when it is inside it, and cleans a relative path.
 func relativeTo(p, root string) string {
 	if strings.IndexByte(root, '\\') >= 0 {
@@ -236,7 +283,13 @@ func relativeTo(p, root string) string {
 		if root != "" && (p == root || (len(p) > len(root) && p[len(root)] == '/' && strings.HasPrefix(p, root))) {
 			return strings.TrimPrefix(strings.TrimPrefix(p, root), "/")
 		}
+		if isAlreadyCleanPath(p) {
+			return p
+		}
 		return path.Clean(p)
+	}
+	if isAlreadyCleanPath(p) {
+		return p
 	}
 	return strings.TrimPrefix(path.Clean(p), "./")
 }
