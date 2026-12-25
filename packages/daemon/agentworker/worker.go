@@ -504,6 +504,10 @@ func (w *worker) finish(turn *workerTurn, res providers.TurnResult, err error) {
 		return
 	}
 	turn.done = true
+	// The provider returned, so what is left waits for nobody.
+	for range len(turn.steer) {
+		res.Undelivered = append(res.Undelivered, <-turn.steer)
+	}
 	w.appendLocked(entry{Kind: kindDone, TurnID: turn.id, Result: &res, Err: errorToWire(err)})
 }
 

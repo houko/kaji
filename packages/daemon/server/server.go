@@ -269,7 +269,7 @@ func Start(opts Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := store.Open(cfgMgr.HomeDir())
+	st, err := store.OpenVersion(cfgMgr.HomeDir(), Version)
 	if err != nil {
 		lock.Release()
 		return nil, err
@@ -2174,7 +2174,9 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 	if err != nil || !info.IsDir() {
 		return protocol.Project{}, fmt.Errorf("directory %q does not exist", abs)
 	}
-	if existing, ok, _ := d.store.FindProjectByPath(abs); ok {
+	if existing, ok, err := d.store.FindProjectByPath(abs); err != nil {
+		return protocol.Project{}, fmt.Errorf("the record of the project at %s cannot be read: %w", abs, err)
+	} else if ok {
 		return existing, nil
 	}
 	name := strings.TrimSpace(req.Name)
@@ -2235,7 +2237,11 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	}
 	var proj *protocol.Project
 	if req.ProjectID != "" {
-		if p, ok, _ := d.store.GetProject(req.ProjectID); ok {
+		p, ok, err := d.store.GetProject(req.ProjectID)
+		if err != nil {
+			return protocol.Workspace{}, creationRejectedError{fmt.Errorf("the record of project %s cannot be read: %w", req.ProjectID, err)}
+		}
+		if ok {
 			proj = &p
 		}
 	}
@@ -2251,8 +2257,12 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		return protocol.Workspace{}, creationRejectedError{err}
 	}
 	if proj == nil {
-		if p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd}); err == nil {
+		p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd})
+		if err == nil {
 			proj = &p
+		} else if req.CreateWorktree {
+			// Without its project the workspace would open in the main checkout instead of a worktree.
+			return protocol.Workspace{}, creationRejectedError{err}
 		}
 	}
 	if req.ParentWorkspaceID != "" {

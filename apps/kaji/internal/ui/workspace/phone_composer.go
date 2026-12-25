@@ -117,6 +117,7 @@ func (c *phoneComposer) send(cx *core.Scope) {
 // follow wires the composer to what goes on around it: who hands it the keyboard, what takes it away, and what its lists need.
 func (c *phoneComposer) follow(cx *core.Scope) {
 	app := c.t.app
+	cx.Cleanup(app.EndDictation)
 	cx.Effect(func() {
 		if app.Shell.FocusComposer.Get() {
 			cx.Untrack(func() {

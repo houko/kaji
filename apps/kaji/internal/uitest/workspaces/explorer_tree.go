@@ -128,3 +128,84 @@ func PhoneFilesMergedFolders(t *testing.T) {
 	app.Back()
 	app.WaitFor("id:explorer-entry-README.md", 5*time.Second)
 }
+
+// ExplorerRenameKeepsTakenNames covers renaming a file to the name of another: both files stay as they were, the field keeps the name with the reason under it, and a corrected name goes through.
+func ExplorerRenameKeepsTakenNames(t *testing.T) {
+	app, _, ws := fixture.AcceptI18nApp(t, "en", 1280, 800, core.IdiomDesktop)
+	root := ws.Workspace.Cwd
+	writeTreeFile(t, root, "cart.go", "package cart\n")
+	writeTreeFile(t, root, "checkout.go", "package checkout\n")
+	fixture.RevealRow(app, ws.Workspace.ID)
+	app.Press("id:ws-row-" + ws.Workspace.ID)
+	app.WaitFor("id:atelier-files", 5*time.Second)
+	app.Press("id:atelier-files")
+	app.WaitFor("id:explorer-file-cart.go", 10*time.Second)
+	app.WaitFor("id:explorer-file-checkout.go", 10*time.Second)
+
+	app.Press("id:explorer-menu-cart.go")
+	app.Press("id:explorer-rename-cart.go")
+	app.WaitFor("id:explorer-rename-input", 3*time.Second)
+	app.Clear("id:explorer-rename-input")
+	app.Type("id:explorer-rename-input", "checkout.go")
+	app.Press("id:explorer-rename-bar >> label:Save")
+	app.WaitFor("id:explorer-rename-error >> text:/already exists/", 5*time.Second)
+	if got := app.Find("id:explorer-rename-input").Text; got != "checkout.go" {
+		t.Fatalf("the refused name became %q", got)
+	}
+	filesUnchanged(t, root)
+	app.Settle()
+	app.Screenshot("explorer-rename/taken")
+
+	app.Clear("id:explorer-rename-input")
+	app.Type("id:explorer-rename-input", "basket.go")
+	app.Press("id:explorer-rename-bar >> label:Save")
+	app.WaitForGone("id:explorer-rename-bar", 5*time.Second)
+	app.WaitFor("id:explorer-file-basket.go", 8*time.Second)
+}
+
+// PhoneRenameKeepsTakenNames is ExplorerRenameKeepsTakenNames in the phone's files, where a sheet asks for the name.
+func PhoneRenameKeepsTakenNames(t *testing.T) {
+	app, _, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
+	root := ws.Workspace.Cwd
+	writeTreeFile(t, root, "cart.go", "package cart\n")
+	writeTreeFile(t, root, "checkout.go", "package checkout\n")
+	fixture.PressMobileTab(app, "tab-spaces")
+	fixture.RevealRow(app, ws.Workspace.ID)
+	app.Press("id:ws-row-" + ws.Workspace.ID)
+	app.WaitFor("id:thread-contact", 5*time.Second)
+	app.Press("id:thread-contact")
+	app.WaitFor("id:contact-pane-editor", 3*time.Second)
+	app.ScrollIntoView("id:contact-pane-editor")
+	app.Press("id:contact-pane-editor")
+	app.WaitFor("id:explorer-menu-cart.go", 8*time.Second)
+
+	app.Press("id:explorer-menu-cart.go")
+	app.WaitFor("id:explorer-rename", 3*time.Second)
+	app.Press("id:explorer-rename")
+	app.WaitFor("id:explorer-name-input", 3*time.Second)
+	app.Clear("id:explorer-name-input")
+	app.Type("id:explorer-name-input", "checkout.go")
+	app.Press("id:explorer-name-submit")
+	app.WaitFor("id:explorer-name-error >> text:/already exists/", 5*time.Second)
+	if got := app.Find("id:explorer-name-input").Text; got != "checkout.go" {
+		t.Fatalf("the refused name became %q", got)
+	}
+	filesUnchanged(t, root)
+	app.Settle()
+	app.Screenshot("explorer-rename/taken-phone")
+
+	app.Clear("id:explorer-name-input")
+	app.Type("id:explorer-name-input", "basket.go")
+	app.Press("id:explorer-name-submit")
+	app.WaitForGone("id:explorer-name-input", 5*time.Second)
+	app.WaitFor("id:explorer-entry-basket.go", 8*time.Second)
+}
+
+func filesUnchanged(t *testing.T, root string) {
+	t.Helper()
+	for rel, want := range map[string]string{"cart.go": "package cart\n", "checkout.go": "package checkout\n"} {
+		if b, err := os.ReadFile(filepath.Join(root, rel)); err != nil || string(b) != want {
+			t.Fatalf("%s holds %q, %v", rel, b, err)
+		}
+	}
+}

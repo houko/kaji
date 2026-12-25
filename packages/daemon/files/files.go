@@ -4,6 +4,8 @@ package files
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -228,6 +230,7 @@ func (s *Service) Delete(root, rel string) error {
 	return os.RemoveAll(full)
 }
 
+// Rename moves oldRel to newRel. It never replaces an existing entry, not even another link to the same file; a change of case alone is allowed, though a case-insensitive disk already finds the new name.
 func (s *Service) Rename(root, oldRel, newRel string) error {
 	defer s.InvalidateGitStatus(root)
 	oldFull, err := resolveSafe(root, oldRel)
@@ -237,6 +240,21 @@ func (s *Service) Rename(root, oldRel, newRel string) error {
 	newFull, err := resolveSafe(root, newRel)
 	if err != nil {
 		return err
+	}
+	if oldFull != newFull {
+		// Lstat, so that a link counts as taken even when it leads nowhere.
+		target, err := os.Lstat(newFull)
+		if err == nil {
+			source, err := os.Lstat(oldFull)
+			if err != nil {
+				return err
+			}
+			if !os.SameFile(source, target) || !strings.EqualFold(oldFull, newFull) {
+				return fmt.Errorf("%q already exists", filepath.Base(newFull))
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	return os.Rename(oldFull, newFull)
 }

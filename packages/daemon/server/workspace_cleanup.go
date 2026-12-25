@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -90,21 +91,28 @@ type cleanupContext struct {
 	// arenaWinners holds the arena groups whose winner was adopted.
 	arenaWinners map[string]bool
 	active       []protocol.Workspace
+	// unreadableProjects and unreadableActive are the projects and active workspaces whose record cannot be read.
+	unreadableProjects map[string]bool
+	unreadableActive   []store.UnreadableRow
 }
 
 func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 	cc := cleanupContext{
-		cfg:          d.cfgMgr.Config(),
-		projects:     map[string]protocol.Project{},
-		scheduleRuns: map[string]string{},
-		arenaWinners: map[string]bool{},
+		cfg:                d.cfgMgr.Config(),
+		projects:           map[string]protocol.Project{},
+		scheduleRuns:       map[string]string{},
+		arenaWinners:       map[string]bool{},
+		unreadableProjects: map[string]bool{},
 	}
-	projects, err := d.store.ListProjects()
+	projects, unreadable, err := d.store.ScanProjects()
 	if err != nil {
 		return cc, err
 	}
 	for _, p := range projects {
 		cc.projects[p.ID] = p
+	}
+	for _, p := range unreadable {
+		cc.unreadableProjects[p.ID] = true
 	}
 	if schedules, err := d.store.ListSchedules(); err == nil {
 		for _, sc := range schedules {
@@ -119,7 +127,7 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 			}
 		}
 	}
-	if cc.active, err = d.store.ListWorkspaces(false); err != nil {
+	if cc.active, cc.unreadableActive, err = d.store.ScanWorkspaces(false); err != nil {
 		return cc, err
 	}
 	for _, ws := range cc.active {
@@ -130,8 +138,11 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 	return cc, nil
 }
 
-// rules resolves the cleanup rules of a workspace's project.
+// rules resolves the cleanup rules of a workspace's project. A project whose record cannot be read may have turned cleanup off, so its workspaces are left alone.
 func (cc cleanupContext) rules(ws protocol.Workspace) (protocol.WorkspaceCleanupRules, protocol.WorkspaceCleanupPolicySource) {
+	if cc.unreadableProjects[ws.ProjectID] {
+		return protocol.WorkspaceCleanupRules{}, protocol.CleanupPolicyProjectOff
+	}
 	var proj *protocol.Project
 	if p, ok := cc.projects[ws.ProjectID]; ok {
 		proj = &p
@@ -170,10 +181,12 @@ func (d *Daemon) mergedCleanupRuleOn() bool {
 	return false
 }
 
-// workspaceMergedRuleOn reports whether the merged rule applies to the workspace's project.
+// workspaceMergedRuleOn reports whether the merged rule applies to the workspace's project. It does not when the project's record cannot be read.
 func (d *Daemon) workspaceMergedRuleOn(ws protocol.Workspace) bool {
 	var proj *protocol.Project
-	if p, ok, _ := d.store.GetProject(ws.ProjectID); ok {
+	if p, ok, err := d.store.GetProject(ws.ProjectID); err != nil {
+		return false
+	} else if ok {
 		proj = &p
 	}
 	rules, _ := protocol.ResolveWorkspaceCleanupRules(d.cfgMgr.Config(), proj)
@@ -192,6 +205,8 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	if p, ok := cc.projects[ws.ProjectID]; ok && samePath(p.Path, ws.Cwd) {
 		in.mainCheckout = true
 	}
+	// Nothing says whether an agent whose record cannot be read has work here, so it counts as working.
+	in.agentRunning = d.agents.HasUnreadable(ws.ID)
 	for _, a := range d.agents.List(ws.ID, false) {
 		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || protocol.AgentNeedsInput(a) {
 			in.agentRunning = true
@@ -203,6 +218,11 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 		}
 	}
 	for _, other := range cc.active {
+		if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
+			in.shared = true
+		}
+	}
+	for _, other := range cc.unreadableActive {
 		if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
 			in.shared = true
 		}
@@ -522,9 +542,15 @@ func (d *Daemon) cleanupDeletableBranch(ws protocol.Workspace) string {
 	if branch == "" || branch == ws.BaseBranch || (ws.CheckoutStatus != nil && branch == ws.CheckoutStatus.BaseBranch) {
 		return ""
 	}
-	all, err := d.store.ListWorkspaces(true)
+	all, unreadable, err := d.store.ScanWorkspaces(true)
 	if err != nil {
 		return ""
+	}
+	for _, other := range unreadable {
+		// It may be on this branch.
+		if other.ID != ws.ID && other.ParentID == ws.ProjectID {
+			return ""
+		}
 	}
 	for _, other := range all {
 		if other.ID != ws.ID && other.Branch == branch && other.ProjectID == ws.ProjectID && (!other.Archived || isDir(other.Cwd)) {

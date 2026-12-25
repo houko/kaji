@@ -36,7 +36,7 @@ func TestAttachmentsAloneSendNoEmptyText(t *testing.T) {
 	for provider, blocks := range map[string][]map[string]any{
 		"acp":   buildACPPromptBlocks(req),
 		"codex": codexTurnInput(req),
-		"muse":  (&museTurn{}).turnInput(req.Prompt, req.Attachments, true),
+		"muse":  (&museTurn{}).turnInput(t.Context(), req.Prompt, req.Attachments, true),
 	} {
 		if len(blocks) != 1 || blocks[0]["type"] == "text" {
 			t.Errorf("%s sends %v, want the picture alone", provider, blocks)

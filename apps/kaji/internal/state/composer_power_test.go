@@ -72,7 +72,18 @@ func newComposerTestStateOn(backend mapBackend, post func(func())) *AppState {
 	}
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.Chat = newChatUXState(cx, s)
+	addDictationTestState(s)
 	return s
+}
+
+// addDictationTestState gives a test state what sending needs to end a recording.
+func addDictationTestState(s *AppState) {
+	s.Speech = newSpeechState(s.Scope)
+	s.VoiceRecording = core.NewSignal(s.Scope, false)
+	s.VoiceModeEnabled = core.NewSignal(s.Scope, false)
+	s.VoiceLiveTranscript = core.NewSignal(s.Scope, "")
+	s.VoiceLevel = core.NewSignal(s.Scope, float32(0))
+	s.VoiceMuted = core.NewSignal(s.Scope, false)
 }
 
 func TestQueueRecoveryDoesNotMergeDraftOrAttachments(t *testing.T) {

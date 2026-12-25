@@ -320,21 +320,31 @@ func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink,
 		return result, err
 	}
 
-	turnID, err := t.startTurn(req.Prompt, req.Attachments, !resumed, "queue")
+	turnID, err := t.startTurn(ctx, req.Prompt, req.Attachments, !resumed, "queue")
 	if err != nil {
 		return result, museActionableError(err)
 	}
-	if req.SteerCh != nil {
+	steerStop, steerDone := make(chan struct{}), make(chan struct{})
+	if req.SteerCh == nil {
+		close(steerDone)
+	} else {
 		go func() {
+			defer close(steerDone)
 			for {
 				select {
 				case text, ok := <-req.SteerCh:
 					if !ok {
 						return
 					}
-					if _, err := t.startTurn(text, nil, false, "steer"); err != nil {
+					sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+					_, err := t.startTurn(sctx, text, nil, false, "steer")
+					cancel()
+					if err != nil {
 						sink.OnNotice("warning", "Muse could not steer the turn: "+museActionableError(err).Error())
+						result.Undelivered = append(result.Undelivered, text)
 					}
+				case <-steerStop:
+					return
 				case <-ctx.Done():
 					return
 				case <-conn.Exited():
@@ -345,6 +355,8 @@ func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink,
 	}
 
 	runErr := t.wait(turnID)
+	close(steerStop)
+	<-steerDone
 
 	if runErr == nil {
 		var u msp.Usage
@@ -434,11 +446,11 @@ func (t *museTurn) restorePending(sess msp.SessionResult) {
 }
 
 // startTurn submits a prompt; a session-initial turn carries the system prompt first. A prompt naming a Muse skill ("/selector args") runs it as a skill part.
-func (t *museTurn) startTurn(prompt string, attachments []protocol.AgentAttachment, first bool, ifBusy string) (string, error) {
+func (t *museTurn) startTurn(ctx context.Context, prompt string, attachments []protocol.AgentAttachment, first bool, ifBusy string) (string, error) {
 	params := map[string]any{
 		"commandId":   msp.CommandID(),
 		"sessionId":   t.nativeID,
-		"input":       t.turnInput(prompt, attachments, first),
+		"input":       t.turnInput(ctx, prompt, attachments, first),
 		"displayText": prompt,
 		"ifBusy":      ifBusy,
 	}
@@ -449,19 +461,19 @@ func (t *museTurn) startTurn(prompt string, attachments []protocol.AgentAttachme
 		TurnID      string `json:"turnId"`
 		Disposition string `json:"disposition"`
 	}
-	if err := t.conn.Command(t.ctx, "turn/start", params, &res); err != nil {
+	if err := t.conn.Command(ctx, "turn/start", params, &res); err != nil {
 		return "", err
 	}
 	return res.TurnID, nil
 }
 
 // turnInput is the input of a turn: a skill part, or the prompt's pictures and its text. Pictures sent alone go without a text part, as models refuse an empty one.
-func (t *museTurn) turnInput(prompt string, attachments []protocol.AgentAttachment, first bool) []map[string]any {
+func (t *museTurn) turnInput(ctx context.Context, prompt string, attachments []protocol.AgentAttachment, first bool) []map[string]any {
 	var input []map[string]any
 	if first && t.req.SystemPrompt != "" {
 		input = append(input, map[string]any{"type": "text", "text": "<system_instructions>\n" + t.req.SystemPrompt + "\n</system_instructions>"})
 	}
-	if part, ok := t.skillPart(prompt); ok {
+	if part, ok := t.skillPart(ctx, prompt); ok {
 		input = append(input, part)
 	} else {
 		var other []protocol.AgentAttachment
@@ -481,7 +493,7 @@ func (t *museTurn) turnInput(prompt string, attachments []protocol.AgentAttachme
 	return input
 }
 
-func (t *museTurn) skillPart(prompt string) (map[string]any, bool) {
+func (t *museTurn) skillPart(ctx context.Context, prompt string) (map[string]any, bool) {
 	if !strings.HasPrefix(prompt, "/") {
 		return nil, false
 	}
@@ -491,7 +503,7 @@ func (t *museTurn) skillPart(prompt string) (map[string]any, bool) {
 			Selector string `json:"selector"`
 		} `json:"skills"`
 	}
-	if err := t.conn.Request(t.ctx, "skill/list", map[string]any{"sessionId": t.nativeID}, &list); err != nil {
+	if err := t.conn.Request(ctx, "skill/list", map[string]any{"sessionId": t.nativeID}, &list); err != nil {
 		return nil, false
 	}
 	for _, s := range list.Skills {
