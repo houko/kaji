@@ -504,9 +504,8 @@ func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force b
 		if files := d.workspaceLocalFilesAtRisk(context.Background(), ws); files.Risky() {
 			return ws, &protocol.AtRiskLocalFilesError{Path: ws.Cwd, Files: files}
 		}
-		// What a deletion that broke off left looks changed; the next attempt tells that apart itself.
-		partial := ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial
-		if !partial && d.workspaceUncommitted(context.Background(), ws) {
+		// The worktree of a workspace that is archived already goes on to the removal, where git refuses and the workspace keeps the reason.
+		if !ws.Archived && d.workspaceUncommitted(context.Background(), ws) {
 			return ws, fmt.Errorf("worktree %s has %w; commit them, or archive with force to delete them", filepath.Base(ws.Cwd), errUncommittedWorktree)
 		}
 	}
