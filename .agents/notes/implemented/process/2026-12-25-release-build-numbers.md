@@ -14,10 +14,13 @@ This order is what the releases of Kaji and of three other repositories show. It
 
 Tags keep their four numbers. Every published daemon and command reads the newest release from its tag and accepts only four numbers without leading zeros (`Version` in `packages/daemon/backendrelease/manifest.go`), so 100 is an ordinary BUILD to it.
 
+The title of a release adds the UTC day it was published, as in "v0.2.0.101 · 2026-12-25". Nothing reads the title; the version is only in the tag.
+
 ## Alternatives considered
 
 - **Tags of three numbers**: GitHub then orders them by number without a trick, and it is the usual form. Standalone daemons that are already installed would read no version from such a tag and never update by themselves again. It would also need another rule for what opens "What's new", which a new PATCH does today.
 - **Leading zeros, as in v0.2.0.02**: the numbers would start small. Installed versions refuse a number with a leading zero, with the same result.
+- **The date as the first number, as in v20261225.0.2.100**: the day is then in the version itself, and installed versions accept the form. The order within a day still depends on the last number, a number is lost for the versions that open "What's new" and that may shut out older ones, Windows keeps only 16 bits of each number, and no later version could go back to a number like 1.0.0. The title shows the day without any of this.
 - **Fewer releases a day**: it makes the wrong order rarer, but two releases on one day are enough for it, and a merge would reach users later.
 
 ## Consequences
