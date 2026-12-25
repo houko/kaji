@@ -251,12 +251,14 @@ func (s *StudioState) CommandSession(sessionID, text string, steer bool, done fu
 		var (
 			ag  protocol.SessionSnapshot
 			err error
+			// The message that follows a steer whose reply was lost is the same one.
+			id = newClientMessageID()
 		)
 		if steer {
-			ag, err = cl.SteerSession(ctx, sessionID, text)
+			ag, err = cl.SteerSession(ctx, protocol.SteerSessionRequest{SessionID: sessionID, Text: text, ClientMessageID: id})
 			if err != nil {
 				// Fall back to queued message if live steering is unavailable for the provider or turn already ended.
-				ag, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text, Queue: true})
+				ag, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text, Queue: true, ClientMessageID: id})
 			}
 		} else {
 			ag, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text})

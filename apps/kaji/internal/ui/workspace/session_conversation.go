@@ -520,6 +520,14 @@ func focusJoinedDraft(cx *core.Scope, app *state.AppState, pane string, editor *
 	})
 }
 
+// uploadChips are the files still on their way into a draft.
+func uploadChips(app *state.AppState, uploads func() []state.ComposerUpload) core.Node {
+	return core.Each(uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
+		up := core.Untracked(cx, item)
+		return ComposerAttachmentChip(cx, protocol.SessionAttachment{Name: up.Name + "…"}, func() { app.Chat.CancelUpload(up.ID) })
+	})
+}
+
 func queueRecovery(cx *core.Scope, app *state.AppState, id func() string) core.Node {
 	key := func() string { return app.ActiveHostID.Get() + "/session:" + id() }
 	return core.Show{When: func() bool { return id() != "" && len(app.Chat.Recovered(key())) > 0 }, Then: func(cx *core.Scope) core.Node {
