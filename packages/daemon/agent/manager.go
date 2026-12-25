@@ -89,6 +89,8 @@ type liveAgent struct {
 	turnStartedAt time.Time
 	// steered are the messages put into steerCh, which is nil while the running turn takes none.
 	steered []steeredMessage
+	// steerRowMu is held while a steered message is sent to the clients, so its row cannot be taken back before they have it. It is locked before mu.
+	steerRowMu sync.Mutex
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -680,14 +682,17 @@ func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) 
 	if !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
 	}
+	la.steerRowMu.Lock()
 	la.mu.Lock()
 	if la.snap.Status != protocol.AgentStatusRunning && la.snap.Status != protocol.AgentStatusInitializing {
 		la.mu.Unlock()
+		la.steerRowMu.Unlock()
 		return m.sendMessage(protocol.SendAgentMessageRequest{
 			AgentID: agentID,
 			Text:    text,
 		}, src)
 	}
+	defer la.steerRowMu.Unlock()
 
 	la.snap.MoveProposal = nil
 	msg := protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: text, CreatedAt: time.Now().UTC(), Source: src}
@@ -876,7 +881,12 @@ func (m *Manager) requeueSteersLocked(la *liveAgent, undelivered []string) (reti
 	return retired
 }
 
-func (m *Manager) broadcastRetired(rows []protocol.TimelineRow) {
+func (m *Manager) broadcastRetired(la *liveAgent, rows []protocol.TimelineRow) {
+	if len(rows) == 0 {
+		return
+	}
+	la.steerRowMu.Lock()
+	defer la.steerRowMu.Unlock()
 	for _, row := range rows {
 		m.broadcastStream(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, AgentID: row.AgentID, TurnID: row.Item.TurnID, Row: &row, Timestamp: time.Now().UTC()})
 	}
@@ -896,7 +906,7 @@ func (m *Manager) requeueLateSteers(la *liveAgent, undelivered []string) {
 	saved, _ := m.store.SaveAgent(la.snap)
 	la.snap = saved
 	la.mu.Unlock()
-	m.broadcastRetired(retired)
+	m.broadcastRetired(la, retired)
 	m.broadcastUpdate(saved)
 }
 
@@ -1346,7 +1356,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		m.cancelStalledTools(saved.ID, turnID)
 	}
 
-	m.broadcastRetired(retired)
+	m.broadcastRetired(la, retired)
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
 		red := m.redactorFor(saved.WorkspaceID)
 		errItem := turnErrorItem(turnID, turnErr)

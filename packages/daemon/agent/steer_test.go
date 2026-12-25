@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -196,5 +197,51 @@ func TestSteerWaitsBehindACompaction(t *testing.T) {
 	}
 	if got := queuedTexts(snap); len(got) != 3 || !isCompactionSource(snap.QueuedMessages[0].Source) || strings.Join(got[1:], " ") != "now later" {
 		t.Fatalf("queue after the steer: %q", got)
+	}
+}
+
+// The turn ends while the steered message is still on its way to the clients.
+func TestClientsGetASteeredRowBeforeItIsTakenBack(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
+	id := startGated(t, mgr, sp, "steerable")
+	var (
+		mu      sync.Mutex
+		retired []bool
+	)
+	takenBack := make(chan struct{})
+	ended := sync.OnceFunc(func() {
+		sp.release(id)
+		select {
+		case <-takenBack:
+		case <-time.After(200 * time.Millisecond):
+		}
+	})
+	t.Cleanup(mgr.Subscribe("steer-order", Listener{
+		OnAgentUpdate: func(a protocol.AgentSnapshot) {
+			if a.ID == id && a.Status == protocol.AgentStatusRunning && len(a.QueuedMessages) == 0 {
+				ended()
+			}
+		},
+		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
+			if ev.Row == nil || !isSteerRow(ev.Row.Item) {
+				return
+			}
+			mu.Lock()
+			retired = append(retired, ev.Row.Retired)
+			mu.Unlock()
+			if ev.Row.Retired {
+				close(takenBack)
+			}
+		},
+	}))
+	if _, err := mgr.Steer(id, "now"); err != nil {
+		t.Fatal(err)
+	}
+	waitSettled(t, mgr, id)
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(retired, []bool{false, true}) {
+		t.Fatalf("the steered row was sent as retired = %v", retired)
 	}
 }
