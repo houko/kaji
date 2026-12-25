@@ -63,16 +63,56 @@ type LiveState struct {
 
 	adopted bool
 	// known holds the IDs of the activities this run started, took over or ended.
-	known    map[string]bool
-	activity *widget.Activity
-	shown    widget.ActivityContent
+	known       map[string]bool
+	activity    *widget.Activity
+	shown       widget.ActivityContent
+	shownKey    liveActivityKey
+	hasShownKey bool
 	// dismissed is set once the user swiped the activity away: it stays away until nothing runs.
 	dismissed bool
 	// seen holds the conversations the activity followed, whose end it may tell.
 	seen map[string]bool
 
-	widgetShown []widget.Entry
-	widgetAt    time.Time
+	widgetShown  []widget.Entry
+	widgetKey    liveWidgetKey
+	hasWidgetKey bool
+	widgetAt     time.Time
+}
+
+// liveActivityKey is a comparable fingerprint of every field that determines widget.ActivityContent
+// (excluding Stale), allowing publishActivity to skip building widget view trees and reflect.DeepEqual on unchanged passes.
+type liveActivityKey struct {
+	serverID       string
+	id             string
+	title          string
+	kind           AttentionKind
+	answer         livePhase
+	others         int
+	confirmedClock int
+	timerUnixNano  int64
+	hasTimer       bool
+	op             string
+	allow          string
+	deny           string
+	lang           string
+	android        bool
+}
+
+type liveWidgetRowKey struct {
+	serverID      string
+	id            string
+	title         string
+	kind          AttentionKind
+	timerUnixNano int64
+	hasTimer      bool
+}
+
+// liveWidgetKey is a comparable fingerprint of the time-independent bare widget entry,
+// allowing publishWidget to skip rebuilding Small+Medium widget trees and reflect.DeepEqual on unchanged passes.
+type liveWidgetKey struct {
+	lang  string
+	count int
+	rows  [liveWidgetRows]liveWidgetRowKey
 }
 
 // liveMemory is what the next run of the app has to know of this one, as the activity and the widgets stay when the system ends the app.
@@ -222,8 +262,7 @@ func (l *LiveState) view() liveView {
 	l.syncHosts(now)
 	v.none = s.ActiveHostID.Get() == "" && len(s.RemoteHosts()) == 0
 	v.hosts = map[string]string{}
-	for _, server := range slices.Sorted(maps.Keys(l.hosts)) {
-		h := l.hosts[server]
+	visitHost := func(server string, h *liveHost) {
 		if h.online {
 			if !v.ready || h.confirmed.Before(v.confirmed) {
 				v.confirmed = h.confirmed
@@ -235,7 +274,7 @@ func (l *LiveState) view() liveView {
 			if a.active() {
 				v.hosts[server] = h.id
 			}
-			if len(a.Asker.PendingPermissions) > 0 {
+			if len(a.Asker.PendingPermissions) > 0 && len(answers) > 0 {
 				a.Answer = answers[livePermissionKey(server, a.Asker.ID, a.Asker.PendingPermissions[0].ID)]
 			}
 			// An answer keeps its session, however long the computer is gone: the activity has to show what became of it.
@@ -244,6 +283,15 @@ func (l *LiveState) view() liveView {
 				continue
 			}
 			v.sessions = append(v.sessions, a)
+		}
+	}
+	if len(l.hosts) == 1 {
+		for server, h := range l.hosts {
+			visitHost(server, h)
+		}
+	} else if len(l.hosts) > 1 {
+		for _, server := range slices.Sorted(maps.Keys(l.hosts)) {
+			visitHost(server, l.hosts[server])
 		}
 	}
 	sortLive(v.sessions)
@@ -365,19 +413,24 @@ func (l *LiveState) publishActivity(v liveView) {
 	if l.dismissed {
 		return
 	}
-	c := l.content(v, top, others)
+	key, op, allow, deny := l.activityKey(v, top, others)
+	if l.activity != nil && l.hasShownKey && key == l.shownKey {
+		return
+	}
+	c := l.contentWithApproval(v, top, others, op, allow, deny)
 	if l.activity != nil {
 		if sameActivity(c, l.shown) {
+			l.shownKey, l.hasShownKey = key, true
 			return
 		}
 		err := l.activity.Update(c)
 		if err == nil {
-			l.shown = c
+			l.shown, l.shownKey, l.hasShownKey = c, key, true
 		}
 		if !errors.Is(err, widget.ErrActivityEnded) {
 			return
 		}
-		l.activity, l.shown = nil, widget.ActivityContent{}
+		l.activity, l.shown, l.hasShownKey = nil, widget.ActivityContent{}, false
 		if !l.endedBySystem(v.now) {
 			l.dismissed = true
 			return
@@ -385,7 +438,7 @@ func (l *LiveState) publishActivity(v liveView) {
 	}
 	// The system refuses to start one in the background or while the user has them off; the next change tries again.
 	if a, err := widget.StartActivity(LiveActivityKind, c); err == nil {
-		l.activity, l.shown = a, c
+		l.activity, l.shown, l.shownKey, l.hasShownKey = a, c, key, true
 		l.known[a.ID()] = true
 		m := l.memory.GetUntracked()
 		m.Began = v.now
@@ -404,7 +457,7 @@ func (l *LiveState) end(final *widget.ActivityContent) {
 		d = widget.DismissAt(l.app.Scope.Now().Add(liveFinal))
 	}
 	_ = l.activity.End(final, d)
-	l.activity, l.shown = nil, widget.ActivityContent{}
+	l.activity, l.shown, l.hasShownKey = nil, widget.ActivityContent{}, false
 }
 
 // sameActivity compares contents but for their expiry, which moves with every pass; the time they show moves with each confirmation, and brings the expiry along.
@@ -465,9 +518,7 @@ func liveClock(words locales.Messages, confirmed time.Time) string {
 	return words.LiveAsOf(confirmed.Local().Format("15:04"))
 }
 
-// content is what the activity shows of a, with others more running.
-func (l *LiveState) content(v liveView, a liveSession, others int) widget.ActivityContent {
-	op, allow, deny := "", "", ""
+func (l *LiveState) activityKey(v liveView, a liveSession, others int) (key liveActivityKey, op, allow, deny string) {
 	if v.approvals && a.Answer == liveIdle && a.Kind == AttentionPermission {
 		if p, text, ok := glanceable(a.Asker); ok {
 			op = text
@@ -475,9 +526,39 @@ func (l *LiveState) content(v liveView, a liveSession, others int) widget.Activi
 			deny = encodeLivePress(press)
 			press.Allow = true
 			allow = encodeLivePress(press)
-			// The command and the buttons need most of the 4 KB, and the title has one line.
-			a.Title = liveColumns.Truncate(a.Title, liveCommandWidth, "…")
 		}
+	}
+	h, m, _ := a.Confirmed.Local().Clock()
+	since := a.timer(v.now)
+	key = liveActivityKey{
+		serverID:       a.ServerID,
+		id:             a.ID,
+		title:          a.Title,
+		kind:           a.Kind,
+		answer:         a.Answer,
+		others:         others,
+		confirmedClock: h*60 + m,
+		timerUnixNano:  since.UnixNano(),
+		hasTimer:       !since.IsZero(),
+		op:             op,
+		allow:          allow,
+		deny:           deny,
+		lang:           v.lang,
+		android:        l.android,
+	}
+	return key, op, allow, deny
+}
+
+// content is what the activity shows of a, with others more running.
+func (l *LiveState) content(v liveView, a liveSession, others int) widget.ActivityContent {
+	_, op, allow, deny := l.activityKey(v, a, others)
+	return l.contentWithApproval(v, a, others, op, allow, deny)
+}
+
+func (l *LiveState) contentWithApproval(v liveView, a liveSession, others int, op, allow, deny string) widget.ActivityContent {
+	if op != "" {
+		// The command and the buttons need most of the 4 KB, and the title has one line.
+		a.Title = liveColumns.Truncate(a.Title, liveCommandWidth, "…")
 	}
 	word := liveStateWord(v.words, a.Kind)
 	switch a.Answer {

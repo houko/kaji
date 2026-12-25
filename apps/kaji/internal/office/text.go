@@ -1,7 +1,7 @@
 package office
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -34,7 +34,18 @@ type Paragraph struct {
 
 // Text is the paragraph without its formatting.
 func (p *Paragraph) Text() string {
+	switch len(p.Runs) {
+	case 0:
+		return ""
+	case 1:
+		return p.Runs[0].Text
+	}
+	total := 0
+	for _, r := range p.Runs {
+		total += len(r.Text)
+	}
 	var b strings.Builder
+	b.Grow(total)
 	for _, r := range p.Runs {
 		b.WriteString(r.Text)
 	}
@@ -75,22 +86,32 @@ func (p piece) plain() bool { return p.el.Tag == "t" }
 
 // prose reads and changes the paragraphs of one part. Word (w:) and PowerPoint (a:) write runs alike: r elements with an rPr and a t.
 type prose struct {
-	doc   *Document
-	part  string
-	edits Edits
-	count int
-	word  bool
+	doc       *Document
+	part      string
+	keyPrefix string
+	edits     Edits
+	count     int
+	word      bool
+	pieceBuf  []piece
+	runBuf    strings.Builder
 }
 
 // runHolders are the elements in a Word paragraph whose runs are part of its text. Deleted and moved-away text (del, moveFrom) is not.
 var runHolders = map[string]bool{"hyperlink": true, "ins": true, "moveTo": true, "smartTag": true, "sdt": true, "sdtContent": true, "fldSimple": true, "customXml": true, "dir": true, "bdo": true}
 
-func (w *prose) pieces(p *etree.Element) []piece {
-	var out []piece
-	for _, c := range p.ChildElements() {
+func (w *prose) piecesInto(out []piece, p *etree.Element) []piece {
+	for _, tok := range p.Child {
+		c, ok := tok.(*etree.Element)
+		if !ok {
+			continue
+		}
 		switch {
 		case c.Tag == "r":
-			for _, t := range c.ChildElements() {
+			for _, ttok := range c.Child {
+				t, ok := ttok.(*etree.Element)
+				if !ok {
+					continue
+				}
 				switch {
 				case t.Tag == "t":
 					out = append(out, piece{t, c, t.Text()})
@@ -103,39 +124,79 @@ func (w *prose) pieces(p *etree.Element) []piece {
 		case !w.word && c.Tag == "br":
 			out = append(out, piece{c, c, "\n"})
 		case w.word && runHolders[c.Tag]:
-			out = append(out, w.pieces(c)...)
+			out = w.piecesInto(out, c)
 		}
 	}
 	return out
 }
 
+func (w *prose) pieces(p *etree.Element) []piece {
+	return w.piecesInto(nil, p)
+}
+
 // paragraph reads p after applying its edit. Paragraphs are numbered in the order they are read, which edits do not change.
 func (w *prose) paragraph(p *etree.Element) *Paragraph {
-	key := fmt.Sprintf("%s#%d", w.part, w.count)
+	if w.keyPrefix == "" {
+		w.keyPrefix = w.part + "#"
+	}
+	key := w.keyPrefix + strconv.Itoa(w.count)
 	w.count++
-	if text, ok := w.edits[key]; ok {
-		w.setText(p, text)
-		w.doc.pkg.changed[w.part] = true
+	if len(w.edits) > 0 {
+		if text, ok := w.edits[key]; ok {
+			w.setText(p, text)
+			w.doc.pkg.changed[w.part] = true
+		}
 	}
 	out := &Paragraph{Key: key}
-	for _, pc := range w.pieces(p) {
+	pcs := w.piecesInto(w.pieceBuf[:0], p)
+	w.pieceBuf = pcs
+	var curLook Run
+	var hasCur bool
+	var curFirst string
+	w.runBuf.Reset()
+	flush := func() {
+		if !hasCur {
+			return
+		}
+		if w.runBuf.Len() > 0 {
+			curLook.Text = w.runBuf.String()
+			w.runBuf.Reset()
+		} else {
+			curLook.Text = curFirst
+		}
+		out.Runs = append(out.Runs, curLook)
+		curFirst = ""
+		hasCur = false
+	}
+	for _, pc := range pcs {
 		if pc.text == "" {
 			continue
 		}
 		look := w.look(child(pc.run, "rPr"))
-		if n := len(out.Runs); n > 0 {
-			last := out.Runs[n-1]
-			last.Text = ""
-			if last == look {
-				out.Runs[n-1].Text += pc.text
-				continue
+		if hasCur && curLook == look {
+			if w.runBuf.Len() == 0 {
+				w.runBuf.WriteString(curFirst)
 			}
+			w.runBuf.WriteString(pc.text)
+			continue
 		}
-		look.Text = pc.text
-		out.Runs = append(out.Runs, look)
+		flush()
+		curLook = look
+		curFirst = pc.text
+		hasCur = true
 	}
+	flush()
+	clear(pcs)
 	w.doc.texts[key] = out
 	return out
+}
+
+func wordFlagOn(e *etree.Element) bool {
+	switch attr(e, "val") {
+	case "0", "false", "off", "none":
+		return false
+	}
+	return true
 }
 
 func (w *prose) look(pr *etree.Element) Run {
@@ -143,29 +204,56 @@ func (w *prose) look(pr *etree.Element) Run {
 		return Run{}
 	}
 	if !w.word {
-		on := func(name string) bool { v := attr(pr, name); return v == "1" || v == "true" }
-		strike := attr(pr, "strike")
-		underline := attr(pr, "u")
-		return Run{Bold: on("b"), Italic: on("i"), Underline: underline != "" && underline != "none", Strike: strike != "" && strike != "noStrike", Color: rgb(attr(child(pr, "solidFill", "srgbClr"), "val"))}
-	}
-	on := func(name string) bool {
-		e := child(pr, name)
-		if e == nil {
-			return false
+		var r Run
+		for _, a := range pr.Attr {
+			switch a.Key {
+			case "b":
+				r.Bold = a.Value == "1" || a.Value == "true"
+			case "i":
+				r.Italic = a.Value == "1" || a.Value == "true"
+			case "u":
+				r.Underline = a.Value != "" && a.Value != "none"
+			case "strike":
+				r.Strike = a.Value != "" && a.Value != "noStrike"
+			}
 		}
-		switch attr(e, "val") {
-		case "0", "false", "off", "none":
-			return false
+		if clr := child(pr, "solidFill", "srgbClr"); clr != nil {
+			r.Color = rgb(attr(clr, "val"))
 		}
-		return true
+		return r
 	}
-	return Run{Bold: on("b"), Italic: on("i"), Underline: on("u"), Strike: on("strike"), Color: rgb(attr(child(pr, "color"), "val"))}
+	var r Run
+	for _, tok := range pr.Child {
+		c, ok := tok.(*etree.Element)
+		if !ok {
+			continue
+		}
+		switch c.Tag {
+		case "b":
+			r.Bold = wordFlagOn(c)
+		case "i":
+			r.Italic = wordFlagOn(c)
+		case "u":
+			r.Underline = wordFlagOn(c)
+		case "strike":
+			r.Strike = wordFlagOn(c)
+		case "color":
+			r.Color = rgb(attr(c, "val"))
+		}
+	}
+	return r
 }
 
 // rgb returns v when it is a color as RRGGBB, else "".
 func rgb(v string) string {
-	if len(v) != 6 || strings.Trim(v, "0123456789abcdefABCDEF") != "" {
+	if len(v) != 6 {
 		return ""
+	}
+	for i := range 6 {
+		c := v[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return ""
+		}
 	}
 	return v
 }
@@ -359,8 +447,7 @@ func difference(old, next string) (from, to int, added string) {
 
 // size reads the width and height attributes of e, in EMU.
 func size(e *etree.Element, width, height string) (float64, float64) {
-	var w, h float64
-	_, _ = fmt.Sscan(attr(e, width), &w)
-	_, _ = fmt.Sscan(attr(e, height), &h)
+	w, _ := strconv.ParseFloat(attr(e, width), 64)
+	h, _ := strconv.ParseFloat(attr(e, height), 64)
 	return w / emuPerPoint, h / emuPerPoint
 }

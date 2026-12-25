@@ -68,11 +68,11 @@ type DeliveryReceipt struct {
 }
 
 type orchestration struct {
-	mu     sync.Mutex
-	secret []byte
-	tools  RuntimeTools
-	launch map[string]store.SessionLaunchConfig
-	subs   map[string]store.FinishSubscription
+	mu           sync.Mutex
+	secret       []byte
+	tools        RuntimeTools
+	launch       map[string]store.SessionLaunchConfig
+	subs         map[string]store.FinishSubscription
 	subsByChild  map[string]map[string]struct{}
 	subsByCaller map[string]map[string]struct{}
 	// following holds the subscriptions whose remote child is being followed (see swarm.go); remotePoll is the constant remotePollInterval, shorter in tests.

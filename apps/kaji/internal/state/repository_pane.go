@@ -48,14 +48,24 @@ func (s *AppState) RepositoryPaneShown() bool {
 
 // SessionsWorkingIn names the sessions at work in the checkout whose top directory is tops, in every spelling known, and in workspace wsID unless it is empty. A session in a folder of the checkout counts, one in another of the repository's worktrees that lies inside it does not.
 func (s *AppState) SessionsWorkingIn(wsID string, tops, worktrees []string) []string {
+	normTops := make([]string, 0, len(tops))
+	for _, top := range tops {
+		if top = checkoutPath(top); top != "" {
+			normTops = append(normTops, top)
+		}
+	}
+	normTrees := make([]string, 0, len(worktrees))
+	for _, tree := range worktrees {
+		if tree = checkoutPath(tree); tree != "" {
+			normTrees = append(normTrees, tree)
+		}
+	}
 	inside := func(cwd string) bool {
-		for _, top := range tops {
-			top = checkoutPath(top)
-			if top == "" || !pathWithin(cwd, top) {
+		for _, top := range normTops {
+			if !pathWithin(cwd, top) {
 				continue
 			}
-			if !slices.ContainsFunc(worktrees, func(tree string) bool {
-				tree = checkoutPath(tree)
+			if !slices.ContainsFunc(normTrees, func(tree string) bool {
 				return tree != top && pathWithin(tree, top) && pathWithin(cwd, tree)
 			}) {
 				return true

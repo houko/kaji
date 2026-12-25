@@ -152,7 +152,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 	app.Press("id:chat-more-search")
 	app.WaitFor("id:chat-search-dialog", 3*time.Second)
 	app.Type("id:chat-search-input", "Analysis")
-	time.Sleep(400 * time.Millisecond)
+	app.WaitFor("id:chat-search-dialog >> text:/Analysis for/", 3*time.Second)
 	app.Settle()
 	app.Screenshot("18-desktop-chat-search")
 	app.Press("id:chat-search-close")
@@ -361,7 +361,9 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	// 5. Explorer Live Listening Ports tab
 	app.Press("id:explorer-tab-ports")
 	app.WaitFor("id:explorer-ports-panel", 5*time.Second)
-	time.Sleep(500 * time.Millisecond)
+	if !fixture.Headless() {
+		time.Sleep(500 * time.Millisecond)
+	}
 	app.Settle()
 	app.Screenshot("41-desktop-explorer-ports")
 
@@ -380,7 +382,9 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Press("id:btn-terminal-split-right")
 	app.Advance(time.Second)
 	app.WaitFor("id:split-divider-", 8*time.Second)
-	time.Sleep(800 * time.Millisecond)
+	if !fixture.Headless() {
+		time.Sleep(800 * time.Millisecond)
+	}
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
 }

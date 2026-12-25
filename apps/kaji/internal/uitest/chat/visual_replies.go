@@ -106,7 +106,9 @@ func VisualRepliesVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:visual-webview-"+shown, 5*time.Second)
 	app.WaitFor("id:visual-unavailable-"+gone, 5*time.Second)
 	app.ScrollIntoView("id:timeline-visual-" + shown)
-	time.Sleep(800 * time.Millisecond)
+	if !fixture.Headless() {
+		time.Sleep(800 * time.Millisecond)
+	}
 	app.Settle()
 	app.Screenshot("visual-replies/chat-card")
 
@@ -114,7 +116,9 @@ func VisualRepliesVisualAcceptance(t *testing.T) {
 	app.Press("id:visual-expand-" + shown)
 	app.WaitFor("id:visual-expanded-"+shown, 3*time.Second)
 	app.WaitFor("id:visual-expanded-webview-"+shown, 3*time.Second)
-	time.Sleep(800 * time.Millisecond)
+	if !fixture.Headless() {
+		time.Sleep(800 * time.Millisecond)
+	}
 	app.Settle()
 	app.Screenshot("visual-replies/expanded")
 	app.Key("escape")
@@ -134,12 +138,10 @@ func VisualRepliesVisualAcceptance(t *testing.T) {
 	fixture.SelectSettingsSection(app, "session-tools")
 	app.WaitFor("id:settings-tool-group-visuals", 3*time.Second)
 	app.Press("id:settings-tool-group-visuals")
-	deadline := time.Now().Add(5 * time.Second)
-	for d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupVisuals) {
-		if time.Now().After(deadline) {
-			t.Fatal("visuals tool group was not disabled in the daemon config")
-		}
-		time.Sleep(20 * time.Millisecond)
+	if !fixture.Poll(5*time.Second, func() bool {
+		return !d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupVisuals)
+	}) {
+		t.Fatal("visuals tool group was not disabled in the daemon config")
 	}
 	app.ScrollIntoView("id:settings-tool-group-visuals")
 	app.Settle()

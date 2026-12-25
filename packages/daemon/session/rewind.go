@@ -201,17 +201,10 @@ func (m *Manager) Fork(req protocol.ForkSessionRequest) (protocol.SessionSnapsho
 	if !ok {
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", req.SessionID)
 	}
-	rows, err := m.activeTimeline(orig.ID)
-	if err != nil {
-		return protocol.SessionSnapshot{}, err
-	}
 	if req.AtSequence > 0 {
-		found := false
-		for _, r := range rows {
-			if r.Sequence == req.AtSequence {
-				found = true
-				break
-			}
+		found, err := m.store.HasActiveTimelineRow(orig.ID, req.AtSequence)
+		if err != nil {
+			return protocol.SessionSnapshot{}, err
 		}
 		if !found {
 			return protocol.SessionSnapshot{}, errors.New("selected timeline position is no longer available")
@@ -239,28 +232,33 @@ func (m *Manager) Fork(req protocol.ForkSessionRequest) (protocol.SessionSnapsho
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
-	toCopy := make([]protocol.TimelineItem, 0, len(rows))
-	for _, r := range rows {
-		if req.AtSequence > 0 && r.Sequence > req.AtSequence {
-			break
-		}
-		toCopy = append(toCopy, r.Item)
-	}
-	copied, err := m.store.AppendTimelineRows(forked.ID, forked.Epoch, toCopy)
+	clonedCount, err := m.store.CloneTimeline(orig.ID, forked.ID, req.AtSequence)
 	if err != nil {
 		return forked, err
 	}
-	pinForkedCheckpoints(forked.Cwd, forked.ID, copied)
+	if clonedCount > 0 && strings.TrimSpace(forked.Cwd) != "" {
+		if checkpoints, err := m.store.ListTimelineCheckpoints(forked.ID); err == nil && len(checkpoints) > 0 {
+			pinForkedCheckpointRefs(forked.Cwd, forked.ID, checkpoints)
+		}
+	}
 
-	budget := m.handoffBudgetTokens(forked.Provider, forked.Model)
+	hasHandoff := false
+	if clonedCount > 0 {
+		if ok, err := m.store.HasHandoffableTimelineRow(forked.ID); err == nil {
+			hasHandoff = ok
+		}
+	}
+
 	m.mu.RLock()
 	la := m.sessions[forked.ID]
 	m.mu.RUnlock()
 	la.mu.Lock()
-	if len(copied) > 0 {
-		la.snap.LastSequence = copied[len(copied)-1].Sequence
+	if clonedCount > 0 {
+		la.snap.LastSequence = int64(clonedCount)
 	}
-	m.setPendingHandoffLocked(la, chatHistoryHandoff(forked.ID, budget, copied, chatHistoryForked, 0, orig.Title, orig.Cwd))
+	if hasHandoff {
+		m.setLazyForkHandoffLocked(la, int64(clonedCount), orig.Title, orig.Cwd)
+	}
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved
@@ -357,6 +355,11 @@ func checkpointForRewind(rows []protocol.TimelineRow, toSeq int64) string {
 
 // activeTimeline returns every active timeline row of a session, paging past the store's per-call limit.
 func (m *Manager) activeTimeline(sessionID string) ([]protocol.TimelineRow, error) {
+	return m.activeTimelineUpTo(sessionID, 0)
+}
+
+// activeTimelineUpTo returns active timeline rows of sessionID with seq <= maxSeq (or all when maxSeq <= 0).
+func (m *Manager) activeTimelineUpTo(sessionID string, maxSeq int64) ([]protocol.TimelineRow, error) {
 	var out []protocol.TimelineRow
 	var after int64
 	for {
@@ -364,7 +367,16 @@ func (m *Manager) activeTimeline(sessionID string) ([]protocol.TimelineRow, erro
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, rows...)
+		if maxSeq > 0 {
+			for _, r := range rows {
+				if r.Sequence > maxSeq {
+					return out, nil
+				}
+				out = append(out, r)
+			}
+		} else {
+			out = append(out, rows...)
+		}
 		if !hasMore || len(rows) == 0 {
 			return out, nil
 		}
@@ -441,8 +453,32 @@ func (m *Manager) setResumedHandoffLocked(la *liveSession, text string, sinceSeq
 	m.setHandoffLocked(la, text, resumedHandoffPrefix+strconv.FormatInt(sinceSeq, 10))
 }
 
+// forkHandoffMeta holds the metadata needed to build a forked session's chat-history handoff lazily on its first turn.
+type forkHandoffMeta struct {
+	maxSeq      int64
+	sourceTitle string
+	sourceCwd   string
+}
+
+// setLazyForkHandoffLocked marks a newly forked session as having a pending handoff without eagerly decoding its timeline. The caller holds la.mu.
+func (m *Manager) setLazyForkHandoffLocked(la *liveSession, maxSeq int64, sourceTitle, sourceCwd string) {
+	la.pendingHandoff = ""
+	la.lazyForkHandoff = &forkHandoffMeta{
+		maxSeq:      maxSeq,
+		sourceTitle: sourceTitle,
+		sourceCwd:   sourceCwd,
+	}
+	labels := maps.Clone(la.snap.Labels)
+	if labels == nil {
+		labels = make(map[string]string)
+	}
+	labels[handoffPendingLabel] = "true"
+	la.snap.Labels = labels
+}
+
 func (m *Manager) setHandoffLocked(la *liveSession, text, labelValue string) {
 	la.pendingHandoff = text
+	la.lazyForkHandoff = nil
 	// Snapshots handed out earlier share the Labels map and may be encoded concurrently, so change a copy.
 	labels := maps.Clone(la.snap.Labels)
 	if text == "" {
@@ -461,6 +497,9 @@ func (m *Manager) setHandoffLocked(la *liveSession, text, labelValue string) {
 
 // restorePendingHandoff rebuilds the chat-history handoff of a session whose daemon restarted before its next turn ran; a side chat's unsent seed is rebuilt from its parent.
 func (m *Manager) restorePendingHandoff(la *liveSession) {
+	if la.lazyForkHandoff != nil {
+		return
+	}
 	value := la.snap.Labels[handoffPendingLabel]
 	if value == "" {
 		return

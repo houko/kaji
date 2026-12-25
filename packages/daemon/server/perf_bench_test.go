@@ -709,3 +709,129 @@ func TestMarshalSessionReplyWireParity(t *testing.T) {
 		})
 	}
 }
+
+func TestMarshalSessionAttentionFramesParity(t *testing.T) {
+	ts := time.Date(2026, 12, 25, 13, 20, 0, 123456000, time.UTC)
+	cases := []struct {
+		name string
+		ev   protocol.SessionAttentionEvent
+	}{
+		{
+			name: "standard_permission",
+			ev: protocol.SessionAttentionEvent{
+				SessionID:   "se-1",
+				WorkspaceID: "ws-1",
+				Reason:      protocol.AttentionPermission,
+				Timestamp:   ts,
+				Notification: protocol.AttentionNotification{
+					Title: "Session needs permission · Finish migration",
+					Body:  "Run go test ./...",
+					Data: map[string]any{
+						"serverId":       "srv-1",
+						"sessionId":      "se-1",
+						"reason":         "permission",
+						"notificationId": "session:se-1",
+						"workspaceId":    "ws-1",
+					},
+				},
+			},
+		},
+		{
+			name: "muted_with_action_and_special_chars",
+			ev: protocol.SessionAttentionEvent{
+				SessionID: "se-2",
+				Reason:    protocol.AttentionFinished,
+				Timestamp: ts,
+				Muted:     true,
+				Notification: protocol.AttentionNotification{
+					Title: `Done "quoted" <tag> & café`,
+					Body:  "line1\nline2",
+					Data: map[string]any{
+						"z": "last",
+						"a": `first <"&>`,
+					},
+					Action: &protocol.NotificationAction{
+						Kind:      protocol.NotificationActionQuestion,
+						RequestID: "q-1",
+						Options:   []string{"Yes", "No"},
+					},
+				},
+			},
+		},
+		{
+			name: "non_string_data_fallback",
+			ev: protocol.SessionAttentionEvent{
+				SessionID: "se-3",
+				Reason:    protocol.AttentionError,
+				Timestamp: ts,
+				Notification: protocol.AttentionNotification{
+					Title: "Error",
+					Body:  "boom",
+					Data: map[string]any{
+						"count": 42,
+						"k":     "v",
+					},
+				},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotNotify, gotSilent, err := marshalSessionAttentionFrames(&tc.ev, true, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			evNotify := tc.ev
+			evNotify.ShouldNotify = true
+			wantNotify, err := marshalSessionEvent(protocol.MsgSessionAttentionEvent, evNotify)
+			if err != nil {
+				t.Fatal(err)
+			}
+			evSilent := tc.ev
+			evSilent.ShouldNotify = false
+			wantSilent, err := marshalSessionEvent(protocol.MsgSessionAttentionEvent, evSilent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(gotNotify) != string(wantNotify) {
+				t.Fatalf("notify wire mismatch:\n got: %s\nwant: %s", gotNotify, wantNotify)
+			}
+			if string(gotSilent) != string(wantSilent) {
+				t.Fatalf("silent wire mismatch:\n got: %s\nwant: %s", gotSilent, wantSilent)
+			}
+		})
+	}
+}
+
+func TestDecodeRequestPathsParity(t *testing.T) {
+	cases := []struct {
+		name   string
+		raw    string
+		wantOK bool
+	}{
+		{"cwd_path", `{"cwd":"/tmp/ws","path":"main.go"}`, true},
+		{"case_insensitive", `{"CWD":"/tmp/ws","RepoRoot":"/tmp/repo","limit":10,"flag":true}`, true},
+		{"empty_obj", `{}`, true},
+		{"paths_array_fallback", `{"dir":"/tmp/ws","paths":["a.go","b.go"]}`, false},
+		{"escaped_fallback", `{"cwd":"/tmp/a\"b"}`, false},
+		{"nested_fallback", `{"cwd":"/tmp/ws","meta":{"x":1}}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := decodeRequestPaths([]byte(tc.raw))
+			if ok != tc.wantOK {
+				t.Fatalf("ok = %v, want %v", ok, tc.wantOK)
+			}
+			if !ok {
+				return
+			}
+			var want requestPaths
+			if err := json.Unmarshal([]byte(tc.raw), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("mismatch:\n got: %+v\nwant: %+v", got, want)
+			}
+		})
+	}
+}

@@ -390,20 +390,31 @@ func StudioDelivery(t *testing.T) {
 	req := protocol.StudioOrder{BotID: b.ID, Room: "engineering", Brief: "Tiny calendar", Seats: 2}
 	wait := func(id string) protocol.BotItem {
 		t.Helper()
-		for ctx.Err() == nil {
+		timeout := 30 * time.Second
+		if dl, ok := ctx.Deadline(); ok {
+			timeout = time.Until(dl)
+		}
+		var found protocol.BotItem
+		ok := fixture.Poll(timeout, func() bool {
+			if ctx.Err() != nil {
+				return false
+			}
 			items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, item := range items {
 				if item.ID == id && item.Status != protocol.BotItemInProgress {
-					return item
+					found = item
+					return true
 				}
 			}
-			time.Sleep(30 * time.Millisecond)
+			return false
+		})
+		if !ok {
+			t.Fatal("team did not settle")
 		}
-		t.Fatal("team did not settle")
-		return protocol.BotItem{}
+		return found
 	}
 	item, err := cl.StudioOrder(ctx, req)
 	if err != nil {
@@ -433,16 +444,7 @@ func StudioDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for ctx.Err() == nil {
-		a, err := cl.GetSession(ctx, item.SessionID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if a.Status == protocol.SessionStatusRunning {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	fixture.WaitSessionStatus(t, ctx, cl, item.SessionID, protocol.SessionStatusRunning)
 	second, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Other Lead", Provider: provider.ID()})
 	if err != nil {
 		t.Fatal(err)

@@ -155,17 +155,16 @@ func SessionTitlesVisualAcceptance(t *testing.T) {
 // waitSessionTitle waits until the daemon reports the session's title and title source.
 func waitSessionTitle(t *testing.T, cl *client.Client, sessionID, title string, source protocol.TitleSource) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
+	var (
+		lastAg  protocol.SessionSnapshot
+		lastErr error
+	)
+	if !fixture.Poll(20*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		ag, err := cl.GetSession(ctx, sessionID)
+		lastAg, lastErr = cl.GetSession(ctx, sessionID)
 		cancel()
-		if err == nil && ag.Title == title && ag.TitleSource == source {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("session title = %q (%s), %v; want %q (%s)", ag.Title, ag.TitleSource, err, title, source)
-		}
-		time.Sleep(50 * time.Millisecond)
+		return lastErr == nil && lastAg.Title == title && lastAg.TitleSource == source
+	}) {
+		t.Fatalf("session title = %q (%s), %v; want %q (%s)", lastAg.Title, lastAg.TitleSource, lastErr, title, source)
 	}
 }

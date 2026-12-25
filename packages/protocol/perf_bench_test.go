@@ -92,7 +92,7 @@ func BenchmarkBoundTimelineItem_OversizedTodos5000(b *testing.B) {
 func BenchmarkBoundTimelineItem_Batch5000Items(b *testing.B) {
 	items := make([]TimelineItem, 5000)
 	medOut := strings.Repeat("line of build output for benchmark testing\n", 450) // ~19 KiB
-	bigOut := strings.Repeat("verbose debug log line\n", 5000)                 // ~115 KiB
+	bigOut := strings.Repeat("verbose debug log line\n", 5000)                    // ~115 KiB
 	for i := range items {
 		switch i % 10 {
 		case 0:

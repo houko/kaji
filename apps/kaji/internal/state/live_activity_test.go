@@ -829,3 +829,113 @@ func TestSessionLinkGivesUp(t *testing.T) {
 		t.Fatal("the link waits for good")
 	}
 }
+
+func TestProviderIndexAndDesignDigestCacheInvalidation(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	t.Cleanup(cx.Dispose)
+	s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	s.Providers.Set([]protocol.ProviderSnapshotEntry{
+		{Provider: "claude", Label: "Claude", Enabled: true},
+		{Provider: "everyapi-claude", Label: "Claude (EveryAPI)", Extends: "claude", Enabled: true},
+	})
+	if got := s.ProviderExtends("everyapi-claude"); got != "claude" {
+		t.Fatalf("ProviderExtends = %q, want claude", got)
+	}
+	if p := s.ProviderByID("claude"); p == nil || p.Label != "Claude" {
+		t.Fatalf("ProviderByID = %+v", p)
+	}
+	// Replace Providers slice; index must immediately reflect updates.
+	s.Providers.Set([]protocol.ProviderSnapshotEntry{
+		{Provider: "claude", Label: "Claude v2", Enabled: true},
+		{Provider: "custom-codex", Label: "Custom Codex", Extends: "codex", Enabled: true},
+	})
+	if got := s.ProviderExtends("everyapi-claude"); got != "" {
+		t.Fatalf("stale ProviderExtends = %q", got)
+	}
+	if got := s.ProviderExtends("custom-codex"); got != "codex" {
+		t.Fatalf("new ProviderExtends = %q, want codex", got)
+	}
+
+	// Verify NewDelivery digest cache tracks content changes and matches exact Key format.
+	s.ActiveHostID.Set("local")
+	s.SelectedWorkspaceID.Set("ws-1")
+	d1 := s.NewDelivery("designs/a.html", "<html>v1</html>")
+	d1Again := s.NewDelivery("designs/a.html", "<html>v1</html>")
+	d2 := s.NewDelivery("designs/a.html", "<html>v2</html>")
+	if d1.Digest != d1Again.Digest || d1.Digest == d2.Digest {
+		t.Fatalf("digests d1=%q d1Again=%q d2=%q", d1.Digest, d1Again.Digest, d2.Digest)
+	}
+	wantKey := fmt.Sprintf("%q/%q/%q/%s", d1.Host, d1.Workspace, d1.Source, d1.Digest)
+	if d1.Key() != wantKey {
+		t.Fatalf("Key() = %q, want %q", d1.Key(), wantKey)
+	}
+}
+
+func BenchmarkProviderByIDAndExtends(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	provs := make([]protocol.ProviderSnapshotEntry, 16)
+	for i := range provs {
+		provs[i] = protocol.ProviderSnapshotEntry{
+			Provider: fmt.Sprintf("provider-%02d", i),
+			Label:    fmt.Sprintf("Provider %d", i),
+			Extends:  "claude",
+			Enabled:  true,
+		}
+	}
+	s.Providers.Set(provs)
+	ids := []string{"provider-00", "provider-07", "provider-15", "unknown"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		id := ids[i&3]
+		_ = s.ProviderByID(id)
+		_ = s.ProviderExtends(id)
+	}
+}
+
+func BenchmarkNewDelivery_CachedHTML64KB(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	s.ActiveHostID.Set("local")
+	s.SelectedWorkspaceID.Set("ws-1")
+	html := "<html><body>" + strings.Repeat("<div class=\"card\">Design preview payload content</div>\n", 1200) + "</body></html>"
+	// Warm once.
+	_ = s.NewDelivery("designs/app.html", html)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		d := s.NewDelivery("designs/app.html", html)
+		if d.Digest == "" {
+			b.Fatal("empty digest")
+		}
+	}
+}
+
+func BenchmarkLiveSessionsOf_200WS_500Sessions(b *testing.B) {
+	now := time.Now().UTC()
+	workspaces := make([]protocol.Workspace, 200)
+	for i := range workspaces {
+		workspaces[i] = protocol.Workspace{ID: fmt.Sprintf("ws-%03d", i)}
+	}
+	sessions := make([]protocol.SessionSnapshot, 500)
+	for i := range sessions {
+		status := protocol.SessionStatusIdle
+		if i%50 == 0 {
+			status = protocol.SessionStatusRunning
+		}
+		sessions[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("se-%03d", i),
+			WorkspaceID: fmt.Sprintf("ws-%03d", i%200),
+			Title:       fmt.Sprintf("Session %d", i),
+			Provider:    "claude",
+			Status:      status,
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		got := liveSessionsOf("srv-1", workspaces, sessions, now)
+		if len(got) != 10 {
+			b.Fatalf("len=%d", len(got))
+		}
+	}
+}

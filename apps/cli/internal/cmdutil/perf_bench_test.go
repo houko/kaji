@@ -17,16 +17,16 @@ func makeBenchmarkSessions(n int) []protocol.SessionSnapshot {
 	out := make([]protocol.SessionSnapshot, n)
 	for i := range out {
 		out[i] = protocol.SessionSnapshot{
-			ID:             fmt.Sprintf("se-%06d", i),
-			WorkspaceID:    fmt.Sprintf("ws-%04d", i%20),
-			Provider:       "claude",
-			Model:          "claude-sonnet-4-5",
-			Title:          fmt.Sprintf("Refactor service module %d and update integration tests", i),
-			Status:         protocol.SessionStatusIdle,
-			Activity:       protocol.ActivityIdle,
-			Cwd:            fmt.Sprintf("/Users/developer/workspace/project/worktree-%d", i%20),
-			CreatedAt:      now,
-			Labels:         map[string]string{"team": "platform", "env": "dev"},
+			ID:          fmt.Sprintf("se-%06d", i),
+			WorkspaceID: fmt.Sprintf("ws-%04d", i%20),
+			Provider:    "claude",
+			Model:       "claude-sonnet-4-5",
+			Title:       fmt.Sprintf("Refactor service module %d and update integration tests", i),
+			Status:      protocol.SessionStatusIdle,
+			Activity:    protocol.ActivityIdle,
+			Cwd:         fmt.Sprintf("/Users/developer/workspace/project/worktree-%d", i%20),
+			CreatedAt:   now,
+			Labels:      map[string]string{"team": "platform", "env": "dev"},
 		}
 	}
 	return out

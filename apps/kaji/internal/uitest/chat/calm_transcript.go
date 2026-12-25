@@ -86,16 +86,7 @@ func calmConversation(t *testing.T, cl *client.Client) string {
 	}
 	idle := func(id string) {
 		t.Helper()
-		for {
-			a, err := cl.GetSession(ctx, id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if a.Status == protocol.SessionStatusIdle {
-				return
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		fixture.WaitSessionIdle(t, ctx, cl, id)
 	}
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Release notes"}})
 	if err != nil || res.Session == nil {
@@ -118,7 +109,7 @@ func calmConversation(t *testing.T, cl *client.Client) string {
 	idle(start("Check the links", "Check the links"))
 	idle(lead)
 	stopped := start("Publish the draft", "Upload it, hang forever")
-	time.Sleep(500 * time.Millisecond)
+	fixture.WaitSessionStatus(t, ctx, cl, stopped, protocol.SessionStatusRunning)
 	if err := cl.AbortSession(ctx, stopped); err != nil {
 		t.Fatal(err)
 	}

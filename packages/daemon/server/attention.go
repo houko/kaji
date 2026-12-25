@@ -548,7 +548,11 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 		n.Body = preview
 	}
 	n = withNotificationAction(n, sig.Session, sig.Reason)
-	n = d.redactNotification(sig.Session.WorkspaceID, n)
+	redactWS := sig.Session.WorkspaceID
+	if !hasWS {
+		redactWS = ""
+	}
+	n = d.redactNotification(redactWS, n)
 
 	if plan.shouldPush {
 		d.attn.notePushed("session:"+sig.Session.ID, protocol.SessionNotificationID(sig.Session.ID))
@@ -571,15 +575,9 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 		Notification: n,
 		Muted:        muted,
 	}
-	var frameSilent, frameNotify []byte
-	if plan.inAppRecipient >= 0 && plan.inAppRecipient < len(aud) {
-		ev := base
-		ev.ShouldNotify = true
-		frameNotify, _ = marshalSessionEvent(protocol.MsgSessionAttentionEvent, ev)
-	}
-	if len(aud) > 1 || frameNotify == nil {
-		frameSilent, _ = marshalSessionEvent(protocol.MsgSessionAttentionEvent, base)
-	}
+	needNotify := plan.inAppRecipient >= 0 && plan.inAppRecipient < len(aud)
+	needSilent := len(aud) > 1 || !needNotify
+	frameNotify, frameSilent, _ := marshalSessionAttentionFrames(&base, needNotify, needSilent)
 	for i := range aud {
 		if plan.inAppRecipient == i && frameNotify != nil {
 			aud[i].client.enqueue(websocket.MessageText, frameNotify)
@@ -587,6 +585,135 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 			aud[i].client.enqueue(websocket.MessageText, frameSilent)
 		}
 	}
+}
+
+// marshalSessionAttentionFrames encodes SessionAttentionEvent session frames directly into a pooled buffer,
+// producing both the notify (shouldNotify:true) and silent (shouldNotify:false) wire frames in a single pass
+// without reflection or double marshaling.
+func marshalSessionAttentionFrames(base *protocol.SessionAttentionEvent, needNotify, needSilent bool) (frameNotify, frameSilent []byte, err error) {
+	if !needNotify && !needSilent {
+		return nil, nil, nil
+	}
+	pe := getSessionEncoder()
+	defer putSessionEncoder(pe)
+
+	pe.buf.WriteString(`{"type":"session","payload":{"type":"`)
+	pe.buf.WriteString(protocol.MsgSessionAttentionEvent)
+	pe.buf.WriteString(`","data":{"sessionId":`)
+	if err = pe.writeString(base.SessionID); err != nil {
+		return nil, nil, err
+	}
+	if base.WorkspaceID != "" {
+		pe.buf.WriteString(`,"workspaceId":`)
+		if err = pe.writeString(base.WorkspaceID); err != nil {
+			return nil, nil, err
+		}
+	}
+	pe.buf.WriteString(`,"reason":`)
+	if err = pe.writeString(base.Reason); err != nil {
+		return nil, nil, err
+	}
+	pe.buf.WriteString(`,"timestamp":`)
+	if y := base.Timestamp.Year(); y >= 0 && y <= 9999 {
+		var tsBuf [64]byte
+		ts := append(tsBuf[:0], '"')
+		ts = base.Timestamp.AppendFormat(ts, time.RFC3339Nano)
+		ts = append(ts, '"')
+		pe.buf.Write(ts)
+	} else {
+		if err = pe.writeValue(base.Timestamp); err != nil {
+			return nil, nil, err
+		}
+	}
+	pe.buf.WriteString(`,"shouldNotify":`)
+	splitPos := pe.buf.Len()
+
+	pe.buf.WriteString(`,"notification":{"title":`)
+	if err = pe.writeString(base.Notification.Title); err != nil {
+		return nil, nil, err
+	}
+	pe.buf.WriteString(`,"body":`)
+	if err = pe.writeString(base.Notification.Body); err != nil {
+		return nil, nil, err
+	}
+	if len(base.Notification.Data) > 0 {
+		pe.buf.WriteString(`,"data":`)
+		if !writeSimpleStringAnyMap(pe, base.Notification.Data) {
+			if err = pe.writeValue(base.Notification.Data); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	if base.Notification.Action != nil {
+		pe.buf.WriteString(`,"action":`)
+		if err = pe.writeValue(base.Notification.Action); err != nil {
+			return nil, nil, err
+		}
+	}
+	pe.buf.WriteByte('}')
+	if base.Muted {
+		pe.buf.WriteString(`,"muted":true`)
+	}
+	pe.buf.WriteString(`}}}`)
+
+	raw := pe.buf.Bytes()
+	prefix := raw[:splitPos]
+	suffix := raw[splitPos:]
+	if needNotify {
+		frameNotify = make([]byte, len(prefix)+4+len(suffix))
+		n := copy(frameNotify, prefix)
+		n += copy(frameNotify[n:], "true")
+		copy(frameNotify[n:], suffix)
+	}
+	if needSilent {
+		frameSilent = make([]byte, len(prefix)+5+len(suffix))
+		n := copy(frameSilent, prefix)
+		n += copy(frameSilent[n:], "false")
+		copy(frameSilent[n:], suffix)
+	}
+	return frameNotify, frameSilent, nil
+}
+
+// writeSimpleStringAnyMap encodes a small map[string]any whose values are all strings in sorted key order
+// using a stack array, avoiding reflect.New and map-key slice allocations. Returns false if fallback is needed.
+func writeSimpleStringAnyMap(pe *pooledSessionEncoder, m map[string]any) bool {
+	if len(m) > 8 {
+		return false
+	}
+	var keys [8]string
+	n := 0
+	for k, v := range m {
+		if _, ok := v.(string); !ok {
+			return false
+		}
+		keys[n] = k
+		n++
+	}
+	// Insertion sort for <= 8 keys.
+	for i := 1; i < n; i++ {
+		cur := keys[i]
+		j := i - 1
+		for j >= 0 && keys[j] > cur {
+			keys[j+1] = keys[j]
+			j--
+		}
+		keys[j+1] = cur
+	}
+	pe.buf.WriteByte('{')
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			pe.buf.WriteByte(',')
+		}
+		if err := pe.writeString(keys[i]); err != nil {
+			return false
+		}
+		pe.buf.WriteByte(':')
+		if err := pe.writeString(m[keys[i]].(string)); err != nil {
+			return false
+		}
+	}
+	pe.buf.WriteByte('}')
+	return true
 }
 
 // handleTerminalHookActivity turns an agent CLI's hook report into terminal attention when its activity changes to needs-input or finished.
@@ -642,7 +769,11 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 	if muted && !kind.NotificationUrgent() {
 		plan = notificationPlan{inAppRecipient: -1}
 	}
-	redacted := d.redactNotification(info.WorkspaceID, protocol.AttentionNotification{Title: protocol.TerminalAttentionTitle(reason), Body: info.Title})
+	redactWS := info.WorkspaceID
+	if !hasWS {
+		redactWS = ""
+	}
+	redacted := d.redactNotification(redactWS, protocol.AttentionNotification{Title: protocol.TerminalAttentionTitle(reason), Body: info.Title})
 	title, body := redacted.Title, redacted.Body
 	if plan.shouldPush {
 		notificationID := protocol.TerminalNotificationID(info.WorkspaceID, info.ID)
@@ -674,10 +805,10 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 	if plan.inAppRecipient >= 0 && plan.inAppRecipient < len(aud) {
 		ev := base
 		ev.ShouldNotify = true
-		frameNotify, _ = marshalSessionEvent(protocol.MsgTerminalAttentionEvent, ev)
+		frameNotify, _ = marshalSessionEvent(protocol.MsgTerminalAttentionEvent, &ev)
 	}
 	if len(aud) > 1 || frameNotify == nil {
-		frameSilent, _ = marshalSessionEvent(protocol.MsgTerminalAttentionEvent, base)
+		frameSilent, _ = marshalSessionEvent(protocol.MsgTerminalAttentionEvent, &base)
 	}
 	for i := range aud {
 		if plan.inAppRecipient == i && frameNotify != nil {

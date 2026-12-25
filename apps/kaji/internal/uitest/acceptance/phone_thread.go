@@ -168,12 +168,12 @@ func AcceptPhoneThread(t *testing.T) {
 // sessionIdle waits until the session's turn has started and ended.
 func sessionIdle(ctx context.Context, t *testing.T, get func(context.Context, string) (protocol.SessionSnapshot, error), id string) {
 	t.Helper()
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-		if a, err := get(ctx, id); err == nil && a.Status != protocol.SessionStatusRunning && a.Status != protocol.SessionStatusInitializing && len(a.QueuedMessages) == 0 {
-			return
-		}
+	if !fixture.Poll(20*time.Second, func() bool {
+		a, err := get(ctx, id)
+		return err == nil && a.Status != protocol.SessionStatusRunning && a.Status != protocol.SessionStatusInitializing && len(a.QueuedMessages) == 0
+	}) {
+		t.Fatal("the session kept running")
 	}
-	t.Fatal("the session kept running")
 }
 
 // AcceptPhoneTools opens every tool as a page of the narrowest phone, in each language with large text, and checks that nothing leaves the screen, that every target is big enough and that back returns to the conversation. The terminal must not bring the keyboard up by itself.

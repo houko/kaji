@@ -81,20 +81,15 @@ func GitFailureRecovery(t *testing.T) {
 	app.WaitForGone("id:git-recovery-card", 5*time.Second)
 	app.WaitFor("text:Fix the failed git commit in this worktree >> nth=0", 5*time.Second)
 
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	if !fixture.Poll(10*time.Second, func() bool {
 		resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: session.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
 		raw, _ := json.Marshal(resp.Rows)
-		if strings.Contains(string(raw), "Fix the failed git commit") && strings.Contains(string(raw), "Keep the greeting text unchanged") && strings.Contains(string(raw), "lint: 1 issue found") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("session %s did not receive the recovery prompt", session.ID)
-		}
-		time.Sleep(100 * time.Millisecond)
+		return strings.Contains(string(raw), "Fix the failed git commit") && strings.Contains(string(raw), "Keep the greeting text unchanged") && strings.Contains(string(raw), "lint: 1 issue found")
+	}) {
+		t.Fatalf("session %s did not receive the recovery prompt", session.ID)
 	}
 	if after, err := cl.ListSessions(ctx, list[0].ID, false); err != nil || len(after) != 1 {
 		t.Fatalf("the prompt should reach the chosen session, not a new one: %v (%d sessions)", err, len(after))

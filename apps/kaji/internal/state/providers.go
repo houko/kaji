@@ -6,11 +6,43 @@ import (
 	"net"
 	"net/url"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/shell"
 )
+
+// providerSliceIndex caches an O(1) provider-ID-to-index map for a []protocol.ProviderSnapshotEntry
+// snapshot. Retaining list prevents GC from reusing its backing array at the same address (ABA-safe).
+type providerSliceIndex struct {
+	ptr    uintptr
+	length int
+	list   []protocol.ProviderSnapshotEntry
+	byID   map[string]int
+}
+
+var cachedProviderSliceIndex atomic.Pointer[providerSliceIndex]
+
+func getProviderSliceIndex(list []protocol.ProviderSnapshotEntry) *providerSliceIndex {
+	n := len(list)
+	if n == 0 {
+		return nil
+	}
+	ptr := sliceDataPtr(list)
+	if ix := cachedProviderSliceIndex.Load(); ix != nil && ix.ptr == ptr && ix.length == n {
+		return ix
+	}
+	byID := make(map[string]int, n)
+	for i := range list {
+		if _, exists := byID[list[i].Provider]; !exists {
+			byID[list[i].Provider] = i
+		}
+	}
+	ix := &providerSliceIndex{ptr: ptr, length: n, list: list, byID: byID}
+	cachedProviderSliceIndex.Store(ix)
+	return ix
+}
 
 // LocalProviderHost excludes explicitly configured remote endpoints even when they occupy the default host slot.
 func (s *AppState) LocalProviderHost() bool {
@@ -26,11 +58,16 @@ func (s *AppState) LocalProviderHost() bool {
 
 // ProviderByID returns the provider snapshot with the given id.
 func (s *AppState) ProviderByID(id string) *protocol.ProviderSnapshotEntry {
-	for _, p := range s.Providers.Get() {
-		if p.Provider == id {
-			p := p
-			return &p
-		}
+	if id == "" {
+		return nil
+	}
+	list := s.Providers.Get()
+	ix := getProviderSliceIndex(list)
+	if ix == nil {
+		return nil
+	}
+	if idx, ok := ix.byID[id]; ok && idx < len(list) && list[idx].Provider == id {
+		return &list[idx]
 	}
 	return nil
 }
@@ -569,14 +606,18 @@ func (s *AppState) SaveSessionProfile(p protocol.SessionProfile, done func(error
 
 // ApplicableProfiles returns the session profiles whose provider is registered and enabled (Paseo agent-profiles/internal/applicable-profiles.ts).
 func (s *AppState) ApplicableProfiles() []protocol.SessionProfile {
-	enabled := make(map[string]bool)
-	for _, p := range s.Providers.Get() {
-		enabled[p.Provider] = p.Enabled
-	}
+	provs := s.Providers.Get()
+	ix := getProviderSliceIndex(provs)
 	var out []protocol.SessionProfile
 	for _, p := range s.Profiles.Get() {
-		if p.Provider == "" || enabled[p.Provider] {
+		if p.Provider == "" {
 			out = append(out, p)
+			continue
+		}
+		if ix != nil {
+			if idx, ok := ix.byID[p.Provider]; ok && idx < len(provs) && provs[idx].Enabled {
+				out = append(out, p)
+			}
 		}
 	}
 	return out

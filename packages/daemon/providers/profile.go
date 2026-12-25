@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -33,28 +34,35 @@ type profileProvider struct {
 	// launchErr is why the launch cannot work here at all.
 	launchErr error
 	// routed marks a built-in EveryAPI profile, which runs the adapter of the provider it extends.
-	routed bool
+	routed          bool
+	everyAPIToolStr string
+	everyAPIExtends string
 
 	// ctx is the owning registry's lifetime; probes stop when it is canceled.
-	ctx         context.Context
-	mu          sync.Mutex
-	catalog     *ProviderCatalog
-	catalogAt   time.Time
-	catalogErr  string
-	refreshing  bool
-	refreshDone chan struct{}
+	ctx            context.Context
+	mu             sync.Mutex
+	catalog        *ProviderCatalog
+	catalogAt      time.Time
+	catalogErr     string
+	refreshing     bool
+	refreshDone    chan struct{}
+	remapSrcPtr    uintptr
+	remapSrcLen    int
+	remappedModels []protocol.AgentModelDefinition
 }
 
 func newProfileProvider(id, kind string, base Provider, conf protocol.ProviderUserConf) *profileProvider {
 	label := conf.Label
+	cmd := append([]string(nil), conf.Command...)
 	return &profileProvider{
-		id:    id,
-		kind:  kind,
-		base:  base,
-		turns: base,
-		conf:  conf,
+		id:              id,
+		kind:            kind,
+		base:            base,
+		turns:           base,
+		conf:            conf,
+		everyAPIToolStr: everyAPITool(cmd),
 		launch: LaunchOverride{
-			Command:         append([]string(nil), conf.Command...),
+			Command:         cmd,
 			Env:             conf.Env,
 			DisallowedTools: conf.DisallowedTools,
 			ProfileID:       id,
@@ -191,12 +199,24 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 			}
 		}
 		if needCopy {
-			models := make([]protocol.AgentModelDefinition, len(snap.Models))
-			copy(models, snap.Models)
-			for i := range models {
-				models[i].Provider = p.id
+			srcPtr := uintptr(unsafe.Pointer(unsafe.SliceData(snap.Models)))
+			srcLen := len(snap.Models)
+			p.mu.Lock()
+			if p.remapSrcPtr == srcPtr && p.remapSrcLen == srcLen && p.remappedModels != nil {
+				snap.Models = p.remappedModels
+				p.mu.Unlock()
+			} else {
+				models := make([]protocol.AgentModelDefinition, srcLen)
+				copy(models, snap.Models)
+				for i := range models {
+					models[i].Provider = p.id
+				}
+				p.remapSrcPtr = srcPtr
+				p.remapSrcLen = srcLen
+				p.remappedModels = models
+				p.mu.Unlock()
+				snap.Models = models
 			}
-			snap.Models = models
 		}
 	}
 	if len(p.conf.ShownModels) > 0 {
@@ -368,6 +388,7 @@ func (p *profileProvider) startRefreshLocked() chan struct{} {
 		defer p.mu.Unlock()
 		p.refreshing = false
 		p.catalogAt = time.Now()
+		catalogCacheGen.Add(1)
 		if err != nil {
 			p.catalogErr = err.Error()
 			return

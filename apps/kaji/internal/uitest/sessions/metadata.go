@@ -78,16 +78,20 @@ func AIMetadataVisual(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cl.Close()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	var (
+		lastInstr string
+		lastErr   error
+	)
+	if !fixture.Poll(5*time.Second, func() bool {
 		cfg, err := cl.GetDaemonConfig(ctx)
-		if err == nil && cfg.MetadataGeneration.Instructions == "Use Conventional Commits." {
-			break
+		lastErr = err
+		if err != nil {
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("instructions were not saved: %+v, %v", cfg.MetadataGeneration, err)
-		}
-		time.Sleep(50 * time.Millisecond)
+		lastInstr = cfg.MetadataGeneration.Instructions
+		return lastInstr == "Use Conventional Commits."
+	}) {
+		t.Fatalf("instructions were not saved: %q, %v", lastInstr, lastErr)
 	}
 	app.ScrollIntoView("id:settings-metadata-instructions-save")
 	app.Settle()

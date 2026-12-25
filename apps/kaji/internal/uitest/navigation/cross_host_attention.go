@@ -83,20 +83,7 @@ func seedCrossHost(t *testing.T) crossHostSeed {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		hosts, err := cl.ListHubHosts(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(hosts) == 1 && hosts[0].Status == "online" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("host link never came online: %+v", hosts)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	fixture.WaitHostOnline(t, ctx, cl)
 	s.storage, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: laptop, Title: "Storage", InitialSession: crossHostDemo, InitialPrompt: "Ask a question about storage"})
 	if err != nil || s.storage.Session == nil {
 		t.Fatalf("create workspace: %v", err)

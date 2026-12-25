@@ -41,10 +41,7 @@ func seedSessionMove(t *testing.T, local, remote *server.Daemon) sessionMoveSeed
 	origin := filepath.Join(root, "billing-api.git")
 	laptop := filepath.Join(root, "laptop", "billing-api")
 	buildBox := filepath.Join(root, "build", "billing-api")
-	fixture.MoveGit(t, root, "init", "--quiet", "--bare", "-b", "main", origin)
-	fixture.MoveGit(t, root, "clone", "--quiet", origin, laptop)
-	fixture.MoveGit(t, laptop, "config", "user.email", "dev@example.com")
-	fixture.MoveGit(t, laptop, "config", "user.name", "Demo Dev")
+	fixture.InitRepoWithOrigin(t, origin, laptop, "Demo Dev", "dev@example.com")
 	for name, body := range map[string]string{"invoice.go": "package billing\n", ".gitignore": ".env\n"} {
 		if err := os.WriteFile(filepath.Join(laptop, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -80,20 +77,7 @@ func seedSessionMove(t *testing.T, local, remote *server.Daemon) sessionMoveSeed
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		hosts, err := cl.ListHubHosts(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(hosts) == 1 && hosts[0].Status == "online" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("host link never came online: %+v", hosts)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	fixture.WaitHostOnline(t, ctx, cl)
 
 	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: laptop, Name: "billing-api"})
 	if err != nil {

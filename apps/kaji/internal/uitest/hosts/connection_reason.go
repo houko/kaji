@@ -50,18 +50,7 @@ func ConnectionReason(t *testing.T) {
 		t.Fatalf("create workspace: %v", err)
 	}
 	// Its row moves to another group when the turn ends, away from under a press.
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		a, err := cl.GetSession(ctx, ws.Session.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if a.Status == protocol.SessionStatusIdle {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the turn is still %s", a.Status)
-		}
-	}
+	fixture.WaitSessionIdle(t, ctx, cl, ws.Session.ID)
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: host.WSURL(), SkipFirstRun: true})
