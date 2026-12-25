@@ -26,6 +26,8 @@ func runFakeOMPServer() {
 	}
 	var hostTools []string
 	var hostResult, formData string
+	// The stats count the session's earlier turns too.
+	input := 1000
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
@@ -47,8 +49,9 @@ func runFakeOMPServer() {
 			}
 			ok(id, "set_host_tools", hostTools)
 		case "get_session_stats":
-			ok(id, "get_session_stats", map[string]any{"tokens": map[string]any{"input": 10, "output": 5, "cacheRead": 2}, "cost": 0.01, "contextUsage": map[string]any{"contextWindow": 1000, "tokens": 300}})
+			ok(id, "get_session_stats", map[string]any{"tokens": map[string]any{"input": input, "output": 5, "cacheRead": 2}, "cost": 0.01, "contextUsage": map[string]any{"contextWindow": 1000, "tokens": 300}})
 		case "prompt":
+			input = 1010
 			ok(id, "prompt", nil)
 			emit(map[string]any{"type": "tool_execution_start", "toolCallId": "task-1", "toolName": "task", "args": map[string]any{"agent": "explore", "tasks": []any{map[string]any{"name": "explore", "task": "# Goal Map the repo\nthen report"}}}})
 			emit(map[string]any{"type": "subagent_progress", "payload": map[string]any{"index": 0, "agent": "explore", "task": "map", "parentToolCallId": "task-1", "sessionFile": "/tmp/child-1.jsonl", "progress": map[string]any{"id": "s1", "status": "running", "description": "Mapping the repo"}}})

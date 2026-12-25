@@ -131,8 +131,9 @@ type SessionPersistenceHandle struct {
 	Metadata          map[string]any `json:"metadata,omitempty"`
 }
 
-// SessionUsage captures token and cost metrics for a session or turn.
+// SessionUsage captures token and cost metrics of a turn. The tokens are those of all requests the turn made; TotalCostUSD is a running total that goes on over turns.
 type SessionUsage struct {
+	// InputTokens leaves out what the model read from its cache, which CachedInputTokens counts and which costs a fraction of it.
 	InputTokens            int     `json:"inputTokens,omitempty"`
 	CachedInputTokens      int     `json:"cachedInputTokens,omitempty"`
 	OutputTokens           int     `json:"outputTokens,omitempty"`
