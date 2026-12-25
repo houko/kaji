@@ -52,7 +52,7 @@ var defaultPadding = func() *padding {
 func parsePadding(text string) (*padding, error) {
 	bad := errors.New("invalid padding scheme")
 	sum := md5.Sum([]byte(text))
-	p := &padding{sum: hex.EncodeToString(sum[:]), stop: -1}
+	p := &padding{sum: hex.EncodeToString(sum[:]), stop: -1, packets: make([][]piece, 0, 8)}
 	for line := range strings.Lines(text) {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if !ok {
@@ -88,9 +88,13 @@ func parsePadding(text string) (*padding, error) {
 			steps = append(steps, piece{min: a, max: b})
 		}
 		if packet >= len(p.packets) {
-			grown := make([][]piece, packet+1)
-			copy(grown, p.packets)
-			p.packets = grown
+			if packet < cap(p.packets) {
+				p.packets = p.packets[:packet+1]
+			} else {
+				grown := make([][]piece, packet+1, max(packet+1, cap(p.packets)*2))
+				copy(grown, p.packets)
+				p.packets = grown
+			}
 		}
 		p.packets[packet] = steps
 	}
@@ -112,7 +116,58 @@ func (p *padding) authPadding() int {
 	return 0
 }
 
-// split cuts the frames of packet number n into the writes the scheme asks for.
+// writeSplit cuts the frames of packet number n according to the padding scheme and writes each
+// piece to w, reusing *scratch for any waste-padded piece to avoid per-write heap allocations.
+func (p *padding) writeSplit(n int, data []byte, scratch *[]byte, write func([]byte) error) error {
+	if n < p.stop && n >= 0 && n < len(p.packets) {
+		for _, s := range p.packets[n] {
+			if s.check {
+				if len(data) == 0 {
+					return nil
+				}
+				continue
+			}
+			size := s.size()
+			if len(data) >= size {
+				if size > 0 {
+					if err := write(data[:size:size]); err != nil {
+						return err
+					}
+					data = data[size:]
+				}
+				continue
+			}
+			if fill := size - len(data) - headerSize; fill >= 0 {
+				need := len(data) + headerSize + fill
+				buf := *scratch
+				if cap(buf) < need {
+					buf = make([]byte, need)
+					*scratch = buf
+				} else {
+					buf = buf[:need]
+					clear(buf[len(data)+headerSize:])
+				}
+				copy(buf, data)
+				hdr := buf[len(data):]
+				hdr[0] = cmdWaste
+				hdr[1], hdr[2], hdr[3], hdr[4] = 0, 0, 0, 0
+				binary.BigEndian.PutUint16(hdr[5:7], uint16(fill))
+				if err := write(buf); err != nil {
+					return err
+				}
+			} else if len(data) > 0 {
+				if err := write(data[:len(data):len(data)]); err != nil {
+					return err
+				}
+			}
+			data = nil
+		}
+	}
+	if len(data) > 0 {
+		return write(data)
+	}
+	return nil
+}
 func (p *padding) split(n int, data []byte) [][]byte {
 	return p.splitInto(n, data, nil)
 }

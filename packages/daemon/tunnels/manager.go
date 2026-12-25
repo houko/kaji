@@ -84,11 +84,23 @@ type cachedBin struct {
 
 const binCacheTTL = 5 * time.Second
 
+type providerSlot struct {
+	provider     Provider
+	binOverride  string
+	binPath      string
+	binOk        bool
+	binCheckedAt int64
+}
+
 // Manager runs tunnel exposures keyed by exposure id, so several ports (daemon, workspace scripts, previews) can be public at once through any registered provider.
 type Manager struct {
 	mu              sync.RWMutex
 	providers       map[string]Provider
 	sortedProviders []Provider
+	slots           []providerSlot
+	slotIndex       map[string]int
+	cloudflaredIdx  int
+	tailscaleIdx    int
 	exposures       map[string]*exposure
 	binPath         map[string]string
 	binCache        map[string]cachedBin
@@ -102,6 +114,9 @@ func NewManager() *Manager {
 	m := &Manager{
 		providers:       make(map[string]Provider, len(builtins)),
 		sortedProviders: make([]Provider, 0, len(builtins)),
+		slotIndex:       make(map[string]int, len(builtins)),
+		cloudflaredIdx:  -1,
+		tailscaleIdx:    -1,
 		exposures:       make(map[string]*exposure),
 		binPath:         make(map[string]string),
 		binCache:        make(map[string]cachedBin),
@@ -111,7 +126,35 @@ func NewManager() *Manager {
 		m.sortedProviders = append(m.sortedProviders, p)
 	}
 	sort.Slice(m.sortedProviders, func(i, j int) bool { return m.sortedProviders[i].ID < m.sortedProviders[j].ID })
+	m.rebuildSlotsLocked()
 	return m
+}
+
+func (m *Manager) rebuildSlotsLocked() {
+	oldByID := make(map[string]providerSlot, len(m.slots))
+	for _, sl := range m.slots {
+		oldByID[sl.provider.ID] = sl
+	}
+	m.slots = make([]providerSlot, len(m.sortedProviders))
+	clear(m.slotIndex)
+	m.cloudflaredIdx = -1
+	m.tailscaleIdx = -1
+	for i, p := range m.sortedProviders {
+		sl := providerSlot{provider: p, binOverride: m.binPath[p.ID]}
+		if prev, ok := oldByID[p.ID]; ok {
+			sl.binPath = prev.binPath
+			sl.binOk = prev.binOk
+			sl.binCheckedAt = prev.binCheckedAt
+		}
+		m.slots[i] = sl
+		m.slotIndex[p.ID] = i
+		switch p.ID {
+		case "cloudflared":
+			m.cloudflaredIdx = i
+		case "tailscale":
+			m.tailscaleIdx = i
+		}
+	}
 }
 
 // OnChange registers a callback for every exposure state change.
@@ -139,6 +182,7 @@ func (m *Manager) RegisterProvider(p Provider) error {
 	m.sortedProviders = append(m.sortedProviders, p)
 	sort.Slice(m.sortedProviders, func(i, j int) bool { return m.sortedProviders[i].ID < m.sortedProviders[j].ID })
 	delete(m.binCache, p.ID)
+	m.rebuildSlotsLocked()
 	return nil
 }
 
@@ -146,12 +190,17 @@ func (m *Manager) RegisterProvider(p Provider) error {
 func (m *Manager) SetBinaryPath(provider, path string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if strings.TrimSpace(path) == "" {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
 		delete(m.binPath, provider)
 	} else {
-		m.binPath[provider] = strings.TrimSpace(path)
+		m.binPath[provider] = trimmed
 	}
 	delete(m.binCache, provider)
+	if idx, ok := m.slotIndex[provider]; ok {
+		m.slots[idx].binOverride = trimmed
+		m.slots[idx].binCheckedAt = 0
+	}
 }
 
 func normalizeProvider(id string) string {
@@ -168,49 +217,61 @@ func (m *Manager) resolveBin(provider string) (string, bool) {
 
 func (m *Manager) resolveBinFresh(provider string, forceMiss bool) (string, bool) {
 	now := time.Now()
+	nowNano := now.UnixNano()
 	m.mu.RLock()
-	if entry, ok := m.binCache[provider]; ok && now.Sub(entry.checkedAt) < binCacheTTL {
-		if entry.ok || !forceMiss {
-			m.mu.RUnlock()
-			return entry.path, entry.ok
+	if idx, ok := m.slotIndex[provider]; ok {
+		sl := &m.slots[idx]
+		if sl.binCheckedAt != 0 && nowNano-sl.binCheckedAt < int64(binCacheTTL) {
+			if sl.binOk || !forceMiss {
+				path, ok := sl.binPath, sl.binOk
+				m.mu.RUnlock()
+				return path, ok
+			}
 		}
+		override := sl.binOverride
+		binary := sl.provider.Binary
+		m.mu.RUnlock()
+		var resolved string
+		var found bool
+		if override != "" {
+			if path, err := exec.LookPath(override); err == nil {
+				resolved, found = path, true
+			}
+		}
+		if !found {
+			if path, err := exec.LookPath(binary); err == nil {
+				resolved, found = path, true
+			}
+		}
+		m.mu.Lock()
+		m.binCache[provider] = cachedBin{path: resolved, ok: found, checkedAt: now}
+		if curIdx, ok := m.slotIndex[provider]; ok {
+			m.slots[curIdx].binPath = resolved
+			m.slots[curIdx].binOk = found
+			m.slots[curIdx].binCheckedAt = nowNano
+		}
+		m.mu.Unlock()
+		return resolved, found
 	}
-	override := m.binPath[provider]
-	p, ok := m.providers[provider]
 	m.mu.RUnlock()
-	if !ok {
-		return "", false
-	}
-	var resolved string
-	var found bool
-	if override != "" {
-		if path, err := exec.LookPath(override); err == nil {
-			resolved, found = path, true
-		}
-	}
-	if !found {
-		if path, err := exec.LookPath(p.Binary); err == nil {
-			resolved, found = path, true
-		}
-	}
-	m.mu.Lock()
-	m.binCache[provider] = cachedBin{path: resolved, ok: found, checkedAt: now}
-	m.mu.Unlock()
-	return resolved, found
+	return "", false
 }
 
 // Providers lists registered providers with their availability.
 func (m *Manager) Providers() []protocol.TunnelProviderInfo {
-	now := time.Now()
+	nowNano := time.Now().UnixNano()
 	m.mu.RLock()
-	n := len(m.sortedProviders)
+	n := len(m.slots)
 	out := make([]protocol.TunnelProviderInfo, n)
-	var stale []int
-	for i, p := range m.sortedProviders {
+	var staleBuf [4]int
+	stale := staleBuf[:0]
+	for i := range m.slots {
+		sl := &m.slots[i]
+		p := sl.provider
 		info := protocol.TunnelProviderInfo{ID: p.ID, Label: p.Label, Description: p.Description, DocsURL: p.DocsURL}
-		if entry, ok := m.binCache[p.ID]; ok && now.Sub(entry.checkedAt) < binCacheTTL {
-			info.Available = entry.ok
-			if !entry.ok {
+		if sl.binCheckedAt != 0 && nowNano-sl.binCheckedAt < int64(binCacheTTL) {
+			info.Available = sl.binOk
+			if !sl.binOk {
 				info.Reason = p.Binary + " not found on PATH"
 			}
 		} else {
@@ -225,7 +286,7 @@ func (m *Manager) Providers() []protocol.TunnelProviderInfo {
 	// Resolve only stale entries outside the lock.
 	staleProvs := make([]Provider, len(stale))
 	for j, idx := range stale {
-		staleProvs[j] = m.sortedProviders[idx]
+		staleProvs[j] = m.slots[idx].provider
 	}
 	m.mu.RUnlock()
 	for j, idx := range stale {
@@ -264,22 +325,45 @@ func (m *Manager) Get(id string) (protocol.TunnelExposure, bool) {
 	return snap, true
 }
 
-func isValidHostname(host string) bool {
-	if host == "" {
+func validTargetHost(host string) bool {
+	n := len(host)
+	if n == 0 || n > 253 {
 		return false
 	}
-	if host[len(host)-1] == '.' {
-		host = host[:len(host)-1]
-		if host == "" {
-			return false
+	if host[0] == '[' || host[n-1] == ']' {
+		for i := 0; i < n; i++ {
+			switch host[i] {
+			case ' ', '\t', '/', '\\', '?', '#', '@':
+				return false
+			}
 		}
+		a, err := netip.ParseAddr(strings.Trim(host, "[]"))
+		return err == nil && a.Is6()
 	}
+	// Single-pass scan validating disallowed chars, colon presence, and RFC hostname rules together.
+	end := n
+	if host[end-1] == '.' {
+		end--
+	}
+	validHost := end > 0
 	labelLen := 0
-	for i := 0; i < len(host); i++ {
+	hasColon := false
+	for i := 0; i < n; i++ {
 		c := host[i]
+		switch c {
+		case ' ', '\t', '/', '\\', '?', '#', '@':
+			return false
+		case ':':
+			hasColon = true
+			validHost = false
+			continue
+		}
+		if !validHost || i >= end {
+			continue
+		}
 		if c == '.' {
 			if labelLen == 0 || host[i-1] == '-' {
-				return false
+				validHost = false
 			}
 			labelLen = 0
 			continue
@@ -287,36 +371,20 @@ func isValidHostname(host string) bool {
 		isAlnum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 		if !isAlnum {
 			if c != '-' || labelLen == 0 {
-				return false
+				validHost = false
+				continue
 			}
 		}
 		labelLen++
 		if labelLen > 63 {
-			return false
+			validHost = false
 		}
 	}
-	return labelLen > 0 && host[len(host)-1] != '-'
-}
-
-func validTargetHost(host string) bool {
-	if host == "" || len(host) > 253 {
-		return false
-	}
-	for i := 0; i < len(host); i++ {
-		switch host[i] {
-		case ' ', '\t', '/', '\\', '?', '#', '@':
-			return false
-		}
-	}
-	if host[0] == '[' || host[len(host)-1] == ']' {
-		a, err := netip.ParseAddr(strings.Trim(host, "[]"))
-		return err == nil && a.Is6()
-	}
-	if strings.IndexByte(host, ':') >= 0 {
+	if hasColon {
 		_, err := netip.ParseAddr(host)
 		return err == nil
 	}
-	if isValidHostname(host) {
+	if validHost && labelLen > 0 && host[end-1] != '-' {
 		return true
 	}
 	_, err := netip.ParseAddr(host)
@@ -542,27 +610,37 @@ var builtinStatusProviders = [2]struct {
 
 // Status returns the daemon exposure status for both built-in providers.
 func (m *Manager) Status() []protocol.TunnelStatus {
-	now := time.Now()
+	nowNano := time.Now().UnixNano()
 	out := make([]protocol.TunnelStatus, 2)
 	var stale [2]bool
 	var anyStale bool
 	m.mu.RLock()
+	slotIndices := [2]int{m.cloudflaredIdx, m.tailscaleIdx}
+	hasExposures := len(m.exposures) > 0
 	for i, bp := range builtinStatusProviders {
 		st := protocol.TunnelStatus{Provider: bp.id}
-		if entry, ok := m.binCache[bp.id]; ok && now.Sub(entry.checkedAt) < binCacheTTL {
-			st.Installed = entry.ok
+		if idx := slotIndices[i]; idx >= 0 {
+			sl := &m.slots[idx]
+			if sl.binCheckedAt != 0 && nowNano-sl.binCheckedAt < int64(binCacheTTL) {
+				st.Installed = sl.binOk
+			} else {
+				stale[i] = true
+				anyStale = true
+			}
 		} else {
 			stale[i] = true
 			anyStale = true
 		}
-		if e, ok := m.exposures[bp.exposureID]; ok {
-			snap := e.snap
-			st.Running = snap.State == protocol.TunnelStateReady || snap.State == protocol.TunnelStateConnecting
-			st.PublicURL = snap.URL
-			st.LocalAddr = "http://" + net.JoinHostPort(snap.Target.Host, strconv.Itoa(snap.Target.Port))
-			st.Error = snap.Error
-			created := snap.CreatedAt
-			st.StartedAt = &created
+		if hasExposures {
+			if e, ok := m.exposures[bp.exposureID]; ok {
+				snap := e.snap
+				st.Running = snap.State == protocol.TunnelStateReady || snap.State == protocol.TunnelStateConnecting
+				st.PublicURL = snap.URL
+				st.LocalAddr = "http://" + net.JoinHostPort(snap.Target.Host, strconv.Itoa(snap.Target.Port))
+				st.Error = snap.Error
+				created := snap.CreatedAt
+				st.StartedAt = &created
+			}
 		}
 		out[i] = st
 	}

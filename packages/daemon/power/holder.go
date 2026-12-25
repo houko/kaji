@@ -99,17 +99,35 @@ func (h *Holder) Set(key string, active bool) {
 		h.mu.Unlock()
 		return
 	}
-	before := h.statusLocked()
+	// Fast path: when already holding an assertion in session mode and the lease count stays > 0,
+	// neither wanted state nor held status can change.
 	if active {
+		prevLen := len(h.leases)
 		h.leases[key] = struct{}{}
+		if prevLen > 0 && h.held != nil && h.mode == protocol.KeepAwakeSession && !h.closed && h.supported {
+			h.mu.Unlock()
+			return
+		}
 	} else {
 		delete(h.leases, key)
+		if len(h.leases) > 0 && h.held != nil && h.mode == protocol.KeepAwakeSession && !h.closed && h.supported {
+			h.mu.Unlock()
+			return
+		}
+	}
+	notify := h.onChange
+	var before protocol.KeepAwakeStatus
+	if notify != nil {
+		before = h.statusLocked()
 	}
 	h.reconcileLocked()
+	if notify == nil {
+		h.mu.Unlock()
+		return
+	}
 	after := h.statusLocked()
-	notify := h.onChange
 	h.mu.Unlock()
-	if notify != nil && before != after {
+	if before != after {
 		notify(after)
 	}
 }
