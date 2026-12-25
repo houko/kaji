@@ -19,6 +19,7 @@ What changed since the first release.
 - Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
 - A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
 - A message sent into a running turn that the agent did not read goes out with its next turn.
+- An agent that cannot decide can ask an advisor, a stronger model that reads its conversation and the code, or several at once to compare what Claude, GPT and Gemini say; the "Advisor", "GPT Advisor" and "Gemini Advisor" profiles set their models.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
@@ -33,6 +34,7 @@ What changed since the first release.
 - Codex keeps its own instructions beside Kaji's.
 - A conversation that is still loading no longer looks empty.
 - When Claude Code refuses full access because Kaji runs as root, the error says how to go on.
+- An agent program that quits early fails its turn with the reason it gave, `kaji ls` shows why an agent failed, and a compaction that hangs is stopped like any other stuck turn.
 - Claude models are offered as Opus, Fable, Sonnet and Haiku, and your installed Claude Code picks the version, so the list no longer goes out of date.
 - Claude Code, Codex and Antigravity can run through EveryAPI: with its command line tool installed and signed in, pick them like any other agent.
 
@@ -56,6 +58,7 @@ What changed since the first release.
 - A file on another computer can be saved to this one.
 - A workspace whose worktree could not be removed says why and tries again when you ask, and the worktree's uncommitted changes are never deleted unasked.
 - Variables written to `.env` live there alone, so later edits of the file count. Changing one leaves the other lines as they are, and a `.env` that cannot be read is not touched.
+- In a design preview, links to a section of the page work instead of loading Kaji in its place, and a long file name no longer covers the toolbar.
 
 ### Hosts
 
@@ -70,6 +73,7 @@ What changed since the first release.
 - `--home` reaches only the daemon of that Kaji home, and says so when none is running.
 - `kaji demo` starts a host with sample work, for a look around from a phone or this computer.
 - A phone says why a computer does not answer.
+- Settings > Hosts shows every computer live: its state, CPU, memory and load, and the sessions and workers it runs.
 
 ### Command line
 
@@ -88,6 +92,7 @@ What changed since the first release.
 - A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
 - Commands that create a worktree wait as long as a large repository needs, and `kaji pr checkout --prompt` checks its agent before it creates anything.
 - Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer`, `tunnel expose --local-host` and `push add --device-token`.
+- The daemon can post to a webhook when an agent starts, finishes, fails, needs an answer or turns idle and when the computer runs short of CPU, memory or disk; set it with `kaji daemon config set event_webhook.url`.
 
 ### Everything else
 
@@ -95,6 +100,7 @@ What changed since the first release.
 - Dictation keeps what you type meanwhile, and stops when you send or open another conversation.
 - The terminal splits into nested panes.
 - The terminal has its own font, colors and cursor under Settings > Appearance, and can take them from Ghostty, Kitty or Alacritty.
+- A setting opened from the command palette stands out for a moment, a switch that is on no longer looks like a chosen row, and checkboxes are square.
 - The workspace header runs the project and opens its page, and the workspace list marks each workspace with a running script.
 - A broken `kaji.yaml` is reported with the line or the script at fault, and its `servicePort` and `healthUrl` take effect.
 - A damaged record no longer keeps Kaji from starting, a damaged pairing key is reported instead of replaced, and an update keeps a copy of the database.
