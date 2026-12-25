@@ -209,6 +209,7 @@ type Daemon struct {
 
 	instanceLock    *config.InstanceLock
 	localCredential string
+	fleet           fleetState
 	// accessMu serializes principal-bound admission with grant updates and revocation.
 	accessMu sync.Mutex
 	// mcpAuthFailures throttles failed bearer attempts on /mcp/sessions per remote address.
@@ -561,6 +562,8 @@ func Start(opts Options) (*Daemon, error) {
 	d.startConnectedHosts()
 	d.startPlacement()
 	mux.HandleFunc("/health", d.handleHealth)
+	mux.HandleFunc("GET "+protocol.FleetPath, d.handleFleetPage)
+	mux.HandleFunc("GET "+protocol.FleetDataPath, d.handleFleetData)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
 	mux.HandleFunc(protocol.WebhookPathPrefix, d.handleScheduleWebhook)
 	mux.HandleFunc(botWebhookPathPrefix, d.handleBotWebhook)
@@ -841,7 +844,7 @@ func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/sessions</code></p></body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL())
+	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/sessions</code></p><p><a href="%s">Status of all daemons</a></p></body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL(), protocol.FleetPath)
 }
 
 func (d *Daemon) authMiddleware(next http.Handler) http.Handler {
