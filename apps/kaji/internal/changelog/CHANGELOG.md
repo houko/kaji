@@ -28,6 +28,7 @@ What changed since the first release.
 - The review shows every changed file, or says why it does not and offers to load it.
 - New worktrees start from the latest state of the base branch on origin.
 - The commit graph goes back to the first commit and can show all branches.
+- A commit lists its files as a tree, with the changes and the whole text of each.
 - Pull says how many commits it brings, checked when the Git pane opens.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - A file on another computer can be saved to this one.
