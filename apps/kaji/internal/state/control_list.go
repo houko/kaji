@@ -127,30 +127,48 @@ func BuildControlList(in ControlInput) []ControlRow {
 	if len(rows) <= 1 {
 		return rows
 	}
-	// Sort lightweight index permutation and apply in-place via cycle permutation to avoid copying ~1.8 KB ControlRow structs during sort or allocating a second []ControlRow.
-	var orderBuf [256]int
-	var order []int
+	// Sort lightweight L1-resident keys and apply in-place via cycle permutation to avoid touching 1.8 KB ControlRow cache lines during sort.
+	type rowOrderKey struct {
+		idx  int
+		sec  int64
+		nsec int32
+	}
+	var orderBuf [256]rowOrderKey
+	var order []rowOrderKey
 	if len(rows) <= len(orderBuf) {
 		order = orderBuf[:len(rows)]
 	} else {
-		order = make([]int, len(rows))
+		order = make([]rowOrderKey, len(rows))
 	}
-	for i := range order {
-		order[i] = i
+	for i := range rows {
+		at := rows[i].At
+		order[i] = rowOrderKey{idx: i, sec: at.Unix(), nsec: int32(at.Nanosecond())}
 	}
-	slices.SortStableFunc(order, func(a, b int) int {
-		return cmp.Or(rows[b].At.Compare(rows[a].At), cmp.Compare(rows[a].Key, rows[b].Key))
+	slices.SortStableFunc(order, func(a, b rowOrderKey) int {
+		if a.sec != b.sec {
+			if b.sec < a.sec {
+				return -1
+			}
+			return 1
+		}
+		if a.nsec != b.nsec {
+			if b.nsec < a.nsec {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(rows[a.idx].Key, rows[b.idx].Key)
 	})
 	for i := range order {
-		if order[i] < 0 || order[i] == i {
-			order[i] = -1
+		if order[i].idx < 0 || order[i].idx == i {
+			order[i].idx = -1
 			continue
 		}
 		tmp := rows[i]
 		dst := i
 		for {
-			src := order[dst]
-			order[dst] = -1
+			src := order[dst].idx
+			order[dst].idx = -1
 			if src == i {
 				rows[dst] = tmp
 				break
@@ -886,26 +904,43 @@ func CountControl(rows []ControlRow) map[ControlFilter]int {
 
 // ControlDeck is the queue of decisions: the oldest request of each row that is not snoozed and whose host answers, the oldest first. The next request of a row follows once this one is answered, so the deck is as long as the rows that wait.
 func ControlDeck(rows []ControlRow) []ControlRequest {
-	var stackIdx [256]int
+	type deckOrderKey struct {
+		rowIdx int
+		sec    int64
+		nsec   int32
+	}
+	var stackIdx [256]deckOrderKey
 	indices := stackIdx[:0]
 	for i := range rows {
 		r := &rows[i]
 		if len(r.Requests) > 0 && !r.Offline && r.Kind != AttentionSnoozed {
-			indices = append(indices, i)
+			since := r.Requests[0].Since
+			indices = append(indices, deckOrderKey{rowIdx: i, sec: since.Unix(), nsec: int32(since.Nanosecond())})
 		}
 	}
 	if len(indices) == 0 {
 		return nil
 	}
 	if len(indices) > 1 {
-		slices.SortStableFunc(indices, func(a, b int) int {
-			ra, rb := &rows[a].Requests[0], &rows[b].Requests[0]
-			return cmp.Or(ra.Since.Compare(rb.Since), cmp.Compare(ra.Key, rb.Key))
+		slices.SortStableFunc(indices, func(a, b deckOrderKey) int {
+			if a.sec != b.sec {
+				if a.sec < b.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if a.nsec < b.nsec {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(rows[a.rowIdx].Requests[0].Key, rows[b.rowIdx].Requests[0].Key)
 		})
 	}
 	out := make([]ControlRequest, len(indices))
-	for i, rowIdx := range indices {
-		out[i] = rows[rowIdx].Requests[0]
+	for i, k := range indices {
+		out[i] = rows[k.rowIdx].Requests[0]
 	}
 	return out
 }

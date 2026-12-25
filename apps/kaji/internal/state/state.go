@@ -562,13 +562,14 @@ type AppState struct {
 	keepAwakeChoices uint64
 	closed           bool
 	tsync            *timelineSync
-	sessionIdx       idIndex
-	wsIdx            idIndex
-	badgeWS          badgeWSIndex
-	wsSessionSummary *core.Memo[*wsSessionSummaryIndex]
-	timelineMeta     map[string]*timelineStreamMeta
+	sessionIdx        idIndex
+	wsIdx             idIndex
+	badgeWS           badgeWSIndex
+	lastSessionUpsert sessionUpsertDelta
+	wsSessionSummary  *core.Memo[*wsSessionSummaryIndex]
+	timelineMeta      map[string]*timelineStreamMeta
 	// subagentTimelines holds provider subagent transcripts keyed by parent session and subagent id; created lazily.
-	subagentTimelines map[string]*core.Signal[[]protocol.TimelineRow]
+	subagentTimelines map[SubagentRef]*core.Signal[[]protocol.TimelineRow]
 	subagentViewer    *core.Signal[SubagentRef]
 	dirMirror         *client.DirectoryMirror
 	dirMirrorID       string
@@ -3330,7 +3331,31 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 	}
 	list := s.Sessions.GetUntracked()
 	if idx := s.sessionIdx.findSession(list, a.ID); idx >= 0 {
+		prev := &list[idx]
+		prevBadge := !prev.Archived && sessionAttentionPtr(prev) <= AttentionUsageLimited
+		newBadge := !a.Archived && sessionAttentionPtr(&a) <= AttentionUsageLimited
+		var prevRetire, newRetire string
+		if prev.AttentionRequired && !prev.Archived {
+			prevRetire = cmp.Or(protocol.AttentionKind(prev.AttentionReason), prev.AttentionReason)
+		}
+		if a.AttentionRequired && !a.Archived {
+			newRetire = cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
+		}
+		prevWSID := prev.WorkspaceID
 		list[idx] = a
+		s.lastSessionUpsert = sessionUpsertDelta{
+			seq:            s.lastSessionUpsert.seq + 1,
+			listPtr:        sliceDataPtr(list),
+			listLen:        len(list),
+			idx:            idx,
+			id:             a.ID,
+			prevWSID:       prevWSID,
+			newWSID:        a.WorkspaceID,
+			prevBadge:      prevBadge,
+			newBadge:       newBadge,
+			prevRetireKind: prevRetire,
+			newRetireKind:  newRetire,
+		}
 		s.Sessions.Set(list)
 		return
 	}
