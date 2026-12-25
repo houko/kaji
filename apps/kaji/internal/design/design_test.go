@@ -1,6 +1,7 @@
 package design
 
 import (
+	"html"
 	"strings"
 	"testing"
 )
@@ -48,5 +49,25 @@ func TestPreviewIsolatesArtifact(t *testing.T) {
 	}
 	if ElementHint(strings.Repeat("x", 501)) != "" || ElementHint("header\n  Login") != "header Login" {
 		t.Fatal("invalid element hint handling")
+	}
+}
+
+func TestRevisionKeepsFormat(t *testing.T) {
+	deck := Brief{Kind: Slides, Text: "Quarterly update"}.Generate()
+	for source, want := range map[string]string{deck.Path: Slides, "designs/app-one.html": App, "landing.html": Web, "slideshow.html": Web} {
+		if next := (Brief{Kind: Web, Source: source, Text: "Shorter"}).Generate(); KindOf(next.Path) != want {
+			t.Errorf("a revision of %s became %s, want %s", source, next.Path, want)
+		}
+	}
+}
+
+// The policy forbids any base, so the frame's own has to come first; without it "#section" links load the page around the frame.
+func TestPreviewLinksStayInDesign(t *testing.T) {
+	for _, run := range []bool{false, true} {
+		page := html.UnescapeString(Preview("<a href='#walks'>Walks</a>", run))
+		base, policy := strings.Index(page, `<base href="about:srcdoc">`), strings.Index(page, "Content-Security-Policy")
+		if base < 0 || base > policy {
+			t.Errorf("interactive=%t: base at %d, policy at %d", run, base, policy)
+		}
 	}
 }

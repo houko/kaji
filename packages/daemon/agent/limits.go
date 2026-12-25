@@ -317,7 +317,7 @@ func (m *Manager) noteTurnUsage(la *liveAgent, turnID string, u protocol.AgentUs
 // stopTurnForLimit stops a turn that reached its time or cost limit; it settles as failed with the limit as its reason.
 func (m *Manager) stopTurnForLimit(la *liveAgent, r *turnLimitRun, lim protocol.TurnLimit, grace time.Duration) {
 	lim.StopID = newStopID()
-	m.stopTurn(la, r.agentID, r.turnID, r.settled, func() { m.settleTurnLimitsWatch(r.agentID, r.turnID) }, grace, &turnLimitError{limit: lim})
+	m.stopTurn(la, r.agentID, r.turnID, r.settled, func() { m.settleTurnLimitsWatch(r.agentID, r.turnID) }, func(cause error) { m.finishTurn(la, r.turnID, nil, cause) }, grace, &turnLimitError{limit: lim})
 }
 
 // stopTurnForCost stops a turn that reached its cost limit unless it ends on its own within the settle window; a turn that ended gets the limit as a warning instead, so a finished reply does not read as a stopped turn.

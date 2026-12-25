@@ -68,6 +68,9 @@ func FormatPercent(pct float64) string {
 	return strconv.FormatFloat(pct, 'f', 1, 64) + "%"
 }
 
+// FormatDuration writes a positive duration in its two largest units.
+func FormatDuration(cx *core.Scope, d time.Duration) string { return formatDuration(cx, d) }
+
 // formatDuration writes a positive duration in its two largest units.
 func formatDuration(cx *core.Scope, d time.Duration) string {
 	mins := int(math.Ceil(d.Minutes()))
