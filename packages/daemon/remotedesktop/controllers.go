@@ -156,14 +156,24 @@ func (s *Service) SessionScreenshot(a Controller, displayID int) (SessionShot, e
 		return SessionShot{}, err
 	}
 	w, h := sessionShotSize(d)
-	pic := image.NewRGBA(image.Rect(0, 0, w, h))
-	scaleInto(pic, capture)
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, pic, &jpeg.Options{Quality: sessionShotQuality}); err != nil {
+	pic := capture
+	if capture.Bounds().Dx() != w || capture.Bounds().Dy() != h {
+		pic = image.NewRGBA(image.Rect(0, 0, w, h))
+		scaleInto(pic, capture)
+	}
+	buf := jpegBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	err = jpeg.Encode(buf, pic, &jpeg.Options{Quality: sessionShotQuality})
+	var jpegBytes []byte
+	if err == nil {
+		jpegBytes = bytes.Clone(buf.Bytes())
+	}
+	putJPEGBuf(buf)
+	if err != nil {
 		return SessionShot{}, err
 	}
 	cx, cy := s.cursorIn(d, w, h)
-	return SessionShot{JPEG: buf.Bytes(), Width: w, Height: h, Display: d, CursorX: cx, CursorY: cy}, nil
+	return SessionShot{JPEG: jpegBytes, Width: w, Height: h, Display: d, CursorX: cx, CursorY: cy}, nil
 }
 
 // admitShot checks a and starts or extends its session for a screenshot of display displayID, as one step against StopAll.

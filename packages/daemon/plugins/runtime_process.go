@@ -110,12 +110,13 @@ func (m *Manager) running() []*pluginProcess {
 
 // StartAll starts the server process of every active plugin that declares one.
 func (m *Manager) StartAll() {
-	list, err := m.store.ListPlugins()
+	list, err := m.listPlugins()
 	if err != nil {
 		return
 	}
+	global := m.GlobalEnabled()
 	for _, p := range list {
-		if m.active(p) {
+		if activeWithGlobal(p, global) {
 			_ = m.startPlugin(p)
 		}
 	}
@@ -205,7 +206,7 @@ func (m *Manager) releasePlugin(id string) {
 }
 
 func (m *Manager) stopInstalled() {
-	list, err := m.store.ListPlugins()
+	list, err := m.listPlugins()
 	if err != nil {
 		return
 	}
@@ -260,6 +261,7 @@ func (m *Manager) Reload(id string) (protocol.PluginManifest, error) {
 	if err := m.store.SavePlugin(fresh); err != nil {
 		return p, err
 	}
+	m.invalidatePluginCache()
 	var startErr error
 	if m.active(fresh) {
 		startErr = m.startPlugin(fresh)
