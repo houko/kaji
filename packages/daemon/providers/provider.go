@@ -574,6 +574,7 @@ func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEnt
 		}
 		snap := p.Snapshot(ctx)
 		if pp, ok := p.(*profileProvider); ok {
+			markSteering(p, &snap)
 			decorateWithKind(pp.kind, &snap)
 		} else {
 			r.decorate(&snap)
