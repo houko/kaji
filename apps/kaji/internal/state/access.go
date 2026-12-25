@@ -19,8 +19,17 @@ func (h HostEntry) credentialAccount() string {
 	return fmt.Sprintf("host-%x", sha256.Sum256([]byte(h.ID+"\x00"+hostKey(h))))
 }
 
+// tunnelAccount is the keychain entry of the host's AnyTLS password, bound to the endpoint the same way.
+func (h HostEntry) tunnelAccount() string { return h.credentialAccount() + "-tunnel" }
+
 func (s *AppState) saveHostCredential(h *HostEntry) {
 	h.HasCredential = false
+	if h.TunnelPassword != "" {
+		if err := s.Scope.Secrets().Set(h.tunnelAccount(), h.TunnelPassword); err != nil {
+			s.NotifyError(err.Error())
+			return
+		}
+	}
 	if h.IsLocal || h.Token == "" {
 		return
 	}
@@ -32,6 +41,14 @@ func (s *AppState) saveHostCredential(h *HostEntry) {
 }
 
 func (s *AppState) restoreHostCredential(h *HostEntry) {
+	if h.Transport == HostTransportAnyTLS {
+		password, _, err := s.Scope.Secrets().Get(h.tunnelAccount())
+		if err != nil {
+			s.NotifyError(err.Error())
+			return
+		}
+		h.TunnelPassword = password
+	}
 	if !h.HasCredential {
 		return
 	}
@@ -56,6 +73,11 @@ func (s *AppState) forgetHostCredential(host HostEntry) {
 }
 
 func (s *AppState) deleteHostCredential(host HostEntry) {
+	if host.Transport == HostTransportAnyTLS {
+		if err := s.Scope.Secrets().Delete(host.tunnelAccount()); err != nil {
+			s.NotifyError(err.Error())
+		}
+	}
 	if host.HasCredential {
 		if err := s.Scope.Secrets().Delete(host.credentialAccount()); err != nil {
 			s.NotifyError(err.Error())

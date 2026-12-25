@@ -150,10 +150,8 @@ func (o daemonOps) ListTerminals(workspaceID string) []protocol.TerminalInfo {
 }
 
 func (o daemonOps) CreateTerminal(req protocol.CreateTerminalRequest) (protocol.TerminalInfo, error) {
-	if req.Cwd == "" && req.WorkspaceID != "" {
-		if ws, ok, _ := o.d.store.GetWorkspace(req.WorkspaceID); ok {
-			req.Cwd = ws.Cwd
-		}
+	if err := o.d.setTerminalCwd(&req); err != nil {
+		return protocol.TerminalInfo{}, err
 	}
 	var profile *protocol.TerminalProfile
 	if env := o.d.workspaceProcessEnv(req.WorkspaceID, req.Cwd); len(env) > 0 {
@@ -184,8 +182,8 @@ func (o daemonOps) StartScript(workspaceID, cwd, scriptID string) (protocol.Scri
 	return o.d.scripts.StartWithEnv(workspaceID, cwd, scriptID, o.d.workspaceProcessEnv(workspaceID, cwd))
 }
 
-func (o daemonOps) StopScript(workspaceID, scriptID string) error {
-	return o.d.scripts.Stop(workspaceID, scriptID)
+func (o daemonOps) StopScript(workspaceID, cwd, scriptID string) error {
+	return o.d.scripts.Stop(workspaceID, cwd, scriptID)
 }
 
 func (o daemonOps) ListSchedules() ([]protocol.Schedule, error) { return o.d.schedules.List() }

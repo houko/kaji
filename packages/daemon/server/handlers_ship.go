@@ -344,7 +344,7 @@ func (d *Daemon) settleShipLabel(agentID string) {
 	}
 }
 
-// settleRestacks verifies the pending restacks of agentID (all agents when empty) whose restack turn has ended: an unchanged tree records the "Restacked" card, a changed one the mismatch card with the reset and keep actions.
+// settleRestacks verifies the pending restacks of agentID (all agents when empty) whose restack turn has ended: an unchanged head drops the restack, an unchanged tree records the "Restacked" card, a changed one the mismatch card with the reset and keep actions.
 func (d *Daemon) settleRestacks(agentID string) {
 	d.ship.mu.Lock()
 	defer d.ship.mu.Unlock()
@@ -368,6 +368,13 @@ func (d *Daemon) settleRestacks(agentID string) {
 			// The checkout is gone or no longer a repository, so the rewrite cannot be checked; the backup ref keeps the old head.
 			log.Printf("verify restack %s: %v", r.ID, err)
 			_ = d.store.DeleteRestack(r.ID)
+			continue
+		}
+		if verified.NewHead == r.OldHead {
+			// The turn failed or left the branch alone, so there is no rewrite to report.
+			log.Printf("restack %s rewrote nothing", r.ID)
+			_ = d.store.DeleteRestack(r.ID)
+			d.git.DeleteRestackRef(context.Background(), r)
 			continue
 		}
 		verified.TurnID = turnID

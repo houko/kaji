@@ -400,7 +400,7 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := ops.StopScript(ws.ID, id); err != nil {
+		if err := ops.StopScript(ws.ID, ws.Cwd, id); err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"stopped": true, "scriptId": id}), nil, nil

@@ -99,6 +99,9 @@ type gitCmdError struct {
 func (e *gitCmdError) Error() string {
 	msg := strings.TrimSpace(e.stderr)
 	if msg == "" {
+		msg = strings.TrimSpace(e.stdout)
+	}
+	if msg == "" {
 		msg = e.err.Error()
 	}
 	return fmt.Sprintf("git %s: %s", strings.Join(e.args, " "), msg)
@@ -227,10 +230,11 @@ func (s *Service) localStatus(ctx context.Context, cwd string, baseBranch string
 	}
 	st.BaseBranch = baseBranch
 
-	out, statusErr := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch")
+	out, statusErr := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
 	if statusErr == nil {
-		for _, line := range strings.Split(out, "\n") {
-			line = strings.TrimRight(line, "\r")
+		lines := strings.Split(out, "\x00")
+		for i := 0; i < len(lines); i++ {
+			line := lines[i]
 			switch {
 			case strings.HasPrefix(line, "# branch.oid "):
 				if oid := strings.TrimSpace(strings.TrimPrefix(line, "# branch.oid ")); oid != "(initial)" {
@@ -257,6 +261,10 @@ func (s *Service) localStatus(ctx context.Context, cwd string, baseBranch string
 						st.ModifiedCount++
 					}
 				}
+				if line[0] == '2' {
+					// The old path of a rename is a record of its own.
+					i++
+				}
 			case strings.HasPrefix(line, "? "):
 				st.Untracked++
 			case strings.HasPrefix(line, "u "):
@@ -274,7 +282,11 @@ func (s *Service) localStatus(ctx context.Context, cwd string, baseBranch string
 	}
 
 	// Shortstat against HEAD for quick +add/-del indicator in sidebar.
-	if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", "HEAD", "--numstat"); err == nil {
+	head := "HEAD"
+	if st.HeadSHA == "" {
+		head = emptyTreeObjectID
+	}
+	if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", head, "--numstat"); err == nil {
 		add, del := parseNumstatTotals(statOut)
 		st.Additions += add
 		st.Deletions += del
@@ -371,15 +383,13 @@ func readWorktreeFile(absPath string) string {
 	return string(b)
 }
 
-// Commits returns a page of commit history with parent hashes and refs for the commit graph, 60 commits when the request names no limit up to 500.
+// Commits returns a page of commit history with parent hashes and refs for the commit graph, 60 commits when the request names no limit and 500 at most.
 func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsRequest) ([]protocol.GitCommit, error) {
 	cwd, limit := req.Cwd, req.Limit
 	if !s.IsGitRepo(ctx, cwd) {
 		return nil, nil
 	}
-	if limit <= 0 || limit > 500 {
-		limit = 60
-	}
+	limit = pageLimit(limit, 60, 500)
 	const sep = "\x1f"
 	const recSep = "\x1e"
 	format := "%H" + sep + "%h" + sep + "%P" + sep + "%s" + sep + "%an" + sep + "%ae" + sep + "%D" + sep + "%cI" + recSep
@@ -391,6 +401,10 @@ func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsReque
 	}
 	out, err := runGit(ctx, cwd, args...)
 	if err != nil {
+		if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
+			// Nothing has been committed yet.
+			return nil, nil
+		}
 		return nil, err
 	}
 	var commits []protocol.GitCommit
@@ -460,17 +474,25 @@ func parseDecoration(decoration string) (short []string, list []protocol.GitRef)
 	return short, list
 }
 
+// pageLimit is how many entries a list request gets: def when it names no number, and most when it asks for more.
+func pageLimit(asked, def, most int) int {
+	if asked <= 0 {
+		return def
+	}
+	return min(asked, most)
+}
+
 // Branches returns all local branch names.
 func (s *Service) Branches(ctx context.Context, cwd string) ([]string, error) {
-	out, err := runGit(ctx, cwd, "branch", "--format=%(refname:short)")
+	out, err := runGit(ctx, cwd, "branch", "--format=%(refname)")
 	if err != nil {
 		return nil, err
 	}
 	var branches []string
 	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if line != "" {
-			branches = append(branches, line)
+		// git lists a detached HEAD here too, as "(HEAD detached at v1)".
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "refs/heads/"); ok {
+			branches = append(branches, name)
 		}
 	}
 	return branches, nil
@@ -482,8 +504,21 @@ func (s *Service) SwitchBranch(ctx context.Context, cwd, branch string, create b
 		_, err := runGit(ctx, cwd, "checkout", "-b", branch)
 		return err
 	}
-	_, err := runGit(ctx, cwd, "checkout", branch)
+	if strings.HasPrefix(branch, "-") && branch != "-" {
+		return fmt.Errorf("invalid branch name %q", branch)
+	}
+	// Without the separator git takes a name that is no branch as a file and throws away its changes.
+	_, err := runGit(ctx, cwd, "checkout", branch, "--")
 	return err
+}
+
+// literalPaths are the pathspecs of files named by the user, relative to the working directory. A plain path is a pattern to git, so [id].tsx would also match i.tsx.
+func literalPaths(paths []string) []string {
+	specs := make([]string, len(paths))
+	for i, p := range paths {
+		specs[i] = ":(literal)" + p
+	}
+	return specs
 }
 
 func (s *Service) Stage(ctx context.Context, cwd string, paths []string) error {
@@ -491,39 +526,58 @@ func (s *Service) Stage(ctx context.Context, cwd string, paths []string) error {
 		_, err := runGit(ctx, cwd, "add", "-A")
 		return err
 	}
-	args := append([]string{"add", "--"}, paths...)
+	args := append([]string{"add", "--"}, literalPaths(paths)...)
 	_, err := runGit(ctx, cwd, args...)
 	return err
 }
 
 func (s *Service) Unstage(ctx context.Context, cwd string, paths []string) error {
 	if len(paths) == 0 {
-		_, err := runGit(ctx, cwd, "reset", "HEAD")
+		_, err := runGit(ctx, cwd, "reset")
 		return err
 	}
-	args := append([]string{"reset", "HEAD", "--"}, paths...)
+	// HEAD is left out because it does not resolve before the first commit.
+	args := append([]string{"reset", "--"}, literalPaths(paths)...)
 	_, err := runGit(ctx, cwd, args...)
 	return err
 }
 
+// Discard throws away the unstaged changes of the named files and folders and deletes the untracked ones, everything below cwd when none is named. A name that matches nothing fails before anything is touched.
 func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error {
-	if len(paths) == 0 {
-		if _, err := runGit(ctx, cwd, "checkout", "--", "."); err != nil {
+	all := len(paths) == 0
+	if all {
+		paths = []string{"."}
+	}
+	var tracked, untracked []string
+	for _, spec := range literalPaths(paths) {
+		known, err := runGit(ctx, cwd, "ls-files", "-z", "--", spec)
+		if err != nil {
 			return err
 		}
-		_, _ = runGit(ctx, cwd, "clean", "-fd")
-		return nil
-	}
-	var firstErr error
-	for _, p := range paths {
-		if _, err := runGit(ctx, cwd, "checkout", "--", p); err != nil {
-			// Untracked file: remove with git clean instead.
-			if _, cleanErr := runGit(ctx, cwd, "clean", "-fd", "--", p); cleanErr != nil && firstErr == nil {
-				firstErr = err
-			}
+		if known != "" {
+			tracked = append(tracked, spec)
+		}
+		would, err := runGit(ctx, cwd, "clean", "-nd", "--", spec)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(would, "Would remove ") {
+			untracked = append(untracked, spec)
+		} else if known == "" && !all {
+			return fmt.Errorf("%s matches no file git knows and no untracked file; nothing was discarded", strings.TrimPrefix(spec, ":(literal)"))
 		}
 	}
-	return firstErr
+	if len(tracked) > 0 {
+		if _, err := runGit(ctx, cwd, append([]string{"checkout", "--"}, tracked...)...); err != nil {
+			return err
+		}
+	}
+	if len(untracked) > 0 {
+		if _, err := runGit(ctx, cwd, append([]string{"clean", "-fd", "--"}, untracked...)...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Commit commits the staged changes. Hooks may run long, so it gets the mutation timeout; a failure is classified into COMMIT_HOOK_FAILED or MERGE_CONFLICT where it can be.
@@ -580,7 +634,12 @@ func (s *Service) PullRebase(ctx context.Context, cwd string) error {
 func (s *Service) Stash(ctx context.Context, cwd, action, message string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "pop":
-		return runGit(ctx, cwd, "stash", "pop")
+		before := unmergedFiles(ctx, cwd)
+		out, err := runGit(ctx, cwd, "stash", "pop")
+		if files := unmergedFiles(ctx, cwd); err != nil && len(before) == 0 && len(files) > 0 {
+			return out, &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: "The stash conflicts with the current files, which now hold conflict markers. The stash entry is kept", ConflictFiles: files}
+		}
+		return out, err
 	case "list":
 		return runGit(ctx, cwd, "stash", "list")
 	default:
@@ -879,13 +938,24 @@ func (s *Service) MergePR(ctx context.Context, cwd string, number int) error {
 	return s.MergePRWithMethod(ctx, cwd, number, protocol.MergeMethodSquash)
 }
 
-// MergeBranch merges branch into the currently checked-out branch of cwd (used by Arena Winner Adoption).
+// MergeBranch merges branch into the currently checked-out branch of cwd (used by Arena Winner Adoption). It refuses while another operation is unfinished there or tracked files have uncommitted changes, and a failed merge leaves cwd as it was.
 func (s *Service) MergeBranch(ctx context.Context, cwd, branch string) (string, error) {
 	if strings.TrimSpace(branch) == "" {
 		return "", errors.New("branch is required")
 	}
-	out, err := runGit(ctx, cwd, "merge", "--no-edit", branch)
+	if err := s.readyToMerge(ctx, cwd); err != nil {
+		return "", err
+	}
+	head := headCommit(ctx, cwd)
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	out, err := runGit(mctx, cwd, "merge", "--no-edit", branch)
 	if err != nil {
+		err = undoMerge(ctx, cwd, head, true, err, "merge conflict")
+		var conflict *protocol.CheckoutError
+		if errors.As(err, &conflict) && len(conflict.ConflictFiles) > 0 {
+			conflict.Message += " in " + strings.Join(conflict.ConflictFiles, ", ")
+		}
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
@@ -899,9 +969,7 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 	if state == "" {
 		state = "open"
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 30
-	}
+	limit = pageLimit(limit, 30, 100)
 	tctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, "gh", "issue", "list",
@@ -955,6 +1023,9 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 	return res, nil
 }
 
+// linearAPIURL is replaced by tests.
+var linearAPIURL = "https://api.linear.app/graphql"
+
 // ListLinearIssues reads the host's Linear task feed through the official GraphQL API.
 // The token is kept in the daemon environment so it never crosses the client RPC.
 func (s *Service) ListLinearIssues(ctx context.Context, state string, limit int) ([]protocol.ForgeIssue, error) {
@@ -962,19 +1033,18 @@ func (s *Service) ListLinearIssues(ctx context.Context, state string, limit int)
 	if token == "" {
 		return nil, errors.New("LINEAR_API_TOKEN is not configured")
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 30
-	}
+	limit = pageLimit(limit, 30, 100)
 	query := `query($first:Int!){issues(first:$first,orderBy:updatedAt){nodes{identifier,title,description,url,updatedAt,creator{name},state{name,type},labels{nodes{name}}}}}`
 	body, err := json.Marshal(map[string]any{"query": query, "variables": map[string]any{"first": limit}})
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.linear.app/graphql", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, linearAPIURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
-	if !strings.HasPrefix(strings.ToLower(token), "bearer ") {
+	// Linear takes OAuth tokens as bearer tokens and refuses its personal API keys written that way.
+	if !strings.HasPrefix(token, "lin_api_") && !strings.HasPrefix(strings.ToLower(token), "bearer ") {
 		token = "Bearer " + token
 	}
 	req.Header.Set("Authorization", token)
@@ -1058,11 +1128,13 @@ func (s *Service) ListJiraIssues(ctx context.Context, state string, limit int) (
 	if baseURL == "" || token == "" || user == "" {
 		return nil, errors.New("JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN are not configured")
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 30
-	}
+	limit = pageLimit(limit, 30, 100)
 	query := `project is not EMPTY ORDER BY updated DESC`
-	endpoint := baseURL + "/rest/api/3/search?jql=" + url.QueryEscape(query) + "&maxResults=" + strconv.Itoa(limit)
+	if state == "open" {
+		query = `project is not EMPTY AND statusCategory != Done ORDER BY updated DESC`
+	}
+	// Atlassian removed /rest/api/3/search; its replacement returns only issue IDs unless fields are named.
+	endpoint := baseURL + "/rest/api/3/search/jql?fields=summary,status,updated&jql=" + url.QueryEscape(query) + "&maxResults=" + strconv.Itoa(limit)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -1081,10 +1153,9 @@ func (s *Service) ListJiraIssues(ctx context.Context, state string, limit int) (
 		Issues []struct {
 			Key    string `json:"key"`
 			Fields struct {
-				Summary     string    `json:"summary"`
-				Description any       `json:"description"`
-				Updated     time.Time `json:"updated"`
-				Status      struct {
+				Summary string `json:"summary"`
+				Updated string `json:"updated"`
+				Status  struct {
 					Name string `json:"name"`
 				} `json:"status"`
 			} `json:"fields"`
@@ -1096,10 +1167,9 @@ func (s *Service) ListJiraIssues(ctx context.Context, state string, limit int) (
 	out := make([]protocol.ForgeIssue, 0, len(payload.Issues))
 	for _, issue := range payload.Issues {
 		status := strings.ToLower(issue.Fields.Status.Name)
-		if state == "open" && (strings.Contains(status, "done") || strings.Contains(status, "closed")) {
-			continue
-		}
-		out = append(out, protocol.ForgeIssue{Provider: "jira", Identifier: issue.Key, Title: issue.Fields.Summary, State: status, URL: baseURL + "/browse/" + issue.Key, UpdatedAt: issue.Fields.Updated})
+		// Jira writes the zone as +0900, which RFC 3339 does not allow.
+		updated, _ := time.Parse("2006-01-02T15:04:05.999-0700", issue.Fields.Updated)
+		out = append(out, protocol.ForgeIssue{Provider: "jira", Identifier: issue.Key, Title: issue.Fields.Summary, State: status, URL: baseURL + "/browse/" + issue.Key, UpdatedAt: updated})
 	}
 	return out, nil
 }

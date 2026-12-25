@@ -3074,6 +3074,10 @@ compactNeedsAgent:
   message: "Open an agent to compact its conversation"
 connRelayRemoved:
   message: "{host} was paired through a relay, which Kaji no longer supports. Pair it again over Tailscale."
+connAnyTLSRefused:
+  message: "The AnyTLS server hung up. Check the AnyTLS password."
+connAnyTLSCertificate:
+  message: "The AnyTLS server's certificate is not trusted. If it is your server's own, add the computer again with this fingerprint: {fingerprint}"
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAwaitingInput:
@@ -4054,6 +4058,18 @@ hostMethodPairing:
   message: "Pairing link"
 hostMethodSSH:
   message: "SSH"
+hostMethodAnyTLS:
+  message: "AnyTLS"
+hostAnyTLSServer:
+  message: "AnyTLS server or link"
+hostAnyTLSPassword:
+  message: "AnyTLS password"
+hostAnyTLSFingerprint:
+  message: "Certificate fingerprint (self-signed only)"
+hostAnyTLSDaemon:
+  message: "Computer's address on its network"
+hostAnyTLSCredential:
+  message: "Pairing link or daemon password"
 hostSSHTarget:
   message: "SSH host"
 hostSSHPort:
@@ -4690,7 +4706,7 @@ shellClone:
 shellCloneInto:
   message: "Clone into folder"
 shellCloneIntoPlaceholder:
-  message: "Parent folder on the host (optional)"
+  message: "Into the host's home folder (~)"
 shellCloning:
   message: "Cloning {repo}…"
 shellCloseLeft:
@@ -5388,6 +5404,20 @@ gitPRBodyLabel:
   message: PR body
 gitPRDraftLabel:
   message: Draft PR
+diffReadFailed:
+  message: "Couldn't read the changes: {reason}"
+diffLoading:
+  message: "Loading changes"
+gitCommitsReadFailed:
+  message: "Couldn't read the commits: {reason}"
+gitCommitsLoading:
+  message: "Loading commits"
+gitReadRetry:
+  message: "Retry"
+agentStopFailed:
+  message: "Couldn't stop the agent: {reason}"
+hostAnswerTimeout:
+  message: "no answer in time"
 gitNoCommits:
   message: No Git commits in this workspace
 headerOpenInEditor:
@@ -8037,3 +8067,39 @@ forgeAccountSignedOut:
   message: "Not signed in"
 forgeAccountUnknown:
   message: "Sign-in could not be checked"
+nodesTitle:
+  message: "Nodes"
+nodeActive:
+  message: "Active"
+nodeDraining:
+  message: "Draining"
+nodeUpdating:
+  message: "Updating"
+nodeFailed:
+  message: "Failed"
+nodeChecking:
+  message: "Checking…"
+nodeUptime:
+  message: "Up {duration}"
+nodeSessions:
+  message: "{count, plural, one {# session} other {# sessions}}"
+nodeWorkers:
+  message: "{count, plural, one {# worker} other {# workers}}"
+nodesActive:
+  message: "{active} of {total} active"
+nodeCPU:
+  message: "CPU"
+nodeMemory:
+  message: "Memory"
+nodeLoad:
+  message: "Load"
+nodeCores:
+  message: "{count, plural, one {# core} other {# cores}}"
+nodeMemoryOf:
+  message: "{used} of {total}"
+nodeRunning:
+  message: "{count} running"
+nodeTerminals:
+  message: "{count, plural, one {# terminal} other {# terminals}}"
+nodeLoadMinute:
+  message: "1 min avg"

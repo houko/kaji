@@ -92,9 +92,14 @@ func (h HostEntry) needsPairing() bool {
 	return h.URL == "" && !h.IsLocal && h.Transport != HostTransportSSH
 }
 
+// lacksTunnelPassword reports an AnyTLS host whose password the keychain no longer has.
+func (h HostEntry) lacksTunnelPassword() bool {
+	return h.Transport == HostTransportAnyTLS && h.TunnelPassword == ""
+}
+
 // canReconnect reports whether h can be dialed without the user: it has an address and the credential its pairing stored.
 func (h HostEntry) canReconnect() bool {
-	return !h.needsPairing() && (h.Token != "" || !h.HasCredential && h.Transport != protocol.SessionTransportTailscale)
+	return !h.needsPairing() && !h.lacksTunnelPassword() && (h.Token != "" || !h.HasCredential && h.Transport != protocol.SessionTransportTailscale)
 }
 
 // ActiveHostNeedsPairing reports whether only pairing the current host again brings it back: it has no address left to dial, its credential is gone, or it no longer takes it (tracked).
@@ -105,7 +110,7 @@ func (s *AppState) ActiveHostNeedsPairing() bool {
 	}
 	for _, h := range s.Hosts.Get() {
 		if h.ID == id {
-			return h.needsPairing() || h.HasCredential && h.Token == "" && h.Transport != HostTransportSSH
+			return h.needsPairing() || h.lacksTunnelPassword() || h.HasCredential && h.Token == "" && h.Transport != HostTransportSSH
 		}
 	}
 	return false
@@ -136,7 +141,7 @@ func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 		if host.needsPairing() {
 			return "", errHostNeedsPairing
 		}
-		return host.URL, nil
+		return host.dialURL()
 	}
 	s.hostExt.mu.Lock()
 	defer s.hostExt.mu.Unlock()
@@ -365,7 +370,7 @@ func (s *AppState) SyncBackgroundHosts() {
 	var stopped []string
 	for id, b := range s.hostExt.bg {
 		h, ok := want[id]
-		if !ok || hostKey(h) != hostKey(b.host) || h.Name != b.host.Name {
+		if !ok || hostKey(h) != hostKey(b.host) || h.TunnelPassword != b.host.TunnelPassword || h.Name != b.host.Name {
 			b.cancel()
 			delete(s.hostExt.bg, id)
 			stopped = append(stopped, id)
