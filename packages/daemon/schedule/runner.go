@@ -1132,7 +1132,7 @@ func (r *Runner) launchNewAgent(sc protocol.Schedule, run *protocol.ScheduleRun,
 	return ag.ID, nil
 }
 
-// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot.
+// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot. So does a turn someone stopped or interrupted, whose agent is kept because its work is not done.
 func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) {
 	waitRes, err := r.agents.WaitForFinish(r.ctx, run.AgentID)
 	for err == nil && waitRes.Agent.Status == protocol.AgentStatusError && r.agents.WaitForResume(r.ctx, run.AgentID) {
@@ -1147,6 +1147,8 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		status, summary, errText = protocol.ScheduleRunFailed, "", err.Error()
 	case waitRes.Agent.Status == protocol.AgentStatusError:
 		status, summary, errText = protocol.ScheduleRunFailed, "", waitRes.Agent.LastError
+	case waitRes.Canceled:
+		status, summary, errText = protocol.ScheduleRunFailed, "", "the agent was stopped before the run finished"
 	}
 	switch {
 	case sc.Silent:
@@ -1156,7 +1158,7 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		if archived && run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
 		}
-	case sc.ArchiveOnFinish && !sc.TargetsAgent():
+	case sc.ArchiveOnFinish && !sc.TargetsAgent() && !waitRes.Canceled:
 		_, _ = r.agents.Archive(run.AgentID, true)
 		if run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)

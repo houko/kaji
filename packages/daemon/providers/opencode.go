@@ -125,11 +125,15 @@ func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink Ev
 }
 
 func (o *OpenCodeProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (ProviderCatalog, error) {
+	return o.FetchCatalogIn(ctx, launch, probeDir())
+}
+
+func (o *OpenCodeProvider) FetchCatalogIn(ctx context.Context, launch LaunchOverride, dir string) (ProviderCatalog, error) {
 	launch, err := o.prepare(ctx, launch)
 	if err != nil {
 		return ProviderCatalog{}, err
 	}
-	return o.ACPProvider.FetchCatalog(ctx, launch)
+	return o.ACPProvider.FetchCatalogIn(ctx, launch, dir)
 }
 
 // Compact runs OpenCode's /compact command, which answers the prompt once the summary is stored.

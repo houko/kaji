@@ -541,7 +541,12 @@ func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error)
 			b.AvatarColor = strings.TrimSpace(*req.AvatarColor)
 		}
 		if req.Provider != nil && strings.TrimSpace(*req.Provider) != "" {
-			b.Provider = strings.TrimSpace(*req.Provider)
+			provider := strings.TrimSpace(*req.Provider)
+			if provider != b.Provider {
+				// Models belong to a provider.
+				b.Model = ""
+			}
+			b.Provider = provider
 		}
 		if req.Model != nil {
 			b.Model = strings.TrimSpace(*req.Model)

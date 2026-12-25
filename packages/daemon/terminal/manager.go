@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -163,6 +165,12 @@ func (m *Manager) applyPendingTitle(s *session) {
 }
 
 func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.TerminalProfile) (protocol.TerminalInfo, error) {
+	if req.Cwd != "" {
+		// Starting the shell there would fail as if the shell were missing.
+		if info, err := os.Stat(req.Cwd); errors.Is(err, os.ErrNotExist) || err == nil && !info.IsDir() {
+			return protocol.TerminalInfo{}, fmt.Errorf("the folder %s does not exist", req.Cwd)
+		}
+	}
 	rows := req.Rows
 	if rows <= 0 {
 		rows = 24

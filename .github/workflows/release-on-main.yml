@@ -1,9 +1,7 @@
 name: Release main
-# Tags a commit of main once CI has passed on it, with the version .github/scripts/next-version.sh gives, and starts the desktop release on the tag.
+# Tags the newest commit of every push to main, with the version .github/scripts/next-version.sh gives, and starts the desktop release on the tag.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
 
 permissions:
@@ -15,7 +13,7 @@ concurrency:
 
 jobs:
   tag:
-    if: github.repository == 'yldm-ai/kaji' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.repository == 'yldm-ai/kaji'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -46,19 +44,19 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         if: steps.secrets.outputs.ready == 'true'
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Tag the commit and start its release
         if: steps.secrets.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # The workflow token may not tag a commit whose workflow files differ from those on main (HTTP 403). A newer commit changed them then, and its own CI run releases both.
+          # The workflow token may not tag a commit whose workflow files differ from those on main (HTTP 403). A newer commit changed them then, and its own run releases both.
           if ! git diff --quiet "$SHA" origin/main -- .github/workflows; then
-            echo "Not released: main has newer workflow files than $SHA. The next commit that passes CI is released." >> "$GITHUB_STEP_SUMMARY"
+            echo "Not released: main has newer workflow files than $SHA. The next commit is released." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           version=$(.github/scripts/next-version.sh "$SHA")

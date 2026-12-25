@@ -80,9 +80,9 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		out := excluded.GetUntracked()
 		var sel state.CommitSelection
 		for _, f := range files.GetUntracked() {
-			paths := []string{f.Path}
+			paths := []string{app.WorkspacePath(f.Path)}
 			if f.OldPath != "" && f.OldPath != f.Path {
-				paths = append(paths, f.OldPath)
+				paths = append(paths, app.WorkspacePath(f.OldPath))
 			}
 			switch {
 			case !out[f.Path]:

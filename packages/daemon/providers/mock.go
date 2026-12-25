@@ -52,15 +52,16 @@ func (m *MockProvider) Capabilities() protocol.AgentCapabilityFlags {
 
 func (m *MockProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{
-		Provider:      "demo",
-		Label:         "Kaji Demo Agent",
-		Description:   "Built-in local coding agent for instant workspace previews and tests",
-		Source:        "builtin",
-		Status:        protocol.ProviderStatusReady,
-		Enabled:       true,
-		FetchedAt:     nowISO(),
-		DefaultModeID: "default",
-		Modes:         defaultModes(),
+		Provider:       "demo",
+		Label:          "Kaji Demo Agent",
+		Description:    "Built-in local coding agent for instant workspace previews and tests",
+		Source:         "builtin",
+		Status:         protocol.ProviderStatusReady,
+		Enabled:        true,
+		FetchedAt:      nowISO(),
+		DefaultModeID:  "default",
+		Modes:          defaultModes(),
+		ModelsComplete: true,
 		Models: []protocol.AgentModelDefinition{
 			{
 				Provider:               "demo",

@@ -36,10 +36,14 @@ const (
 	attemptCanceled    = "canceled"
 )
 
-var errStepTimeout = errors.New("step timed out")
+var (
+	errStepTimeout = errors.New("step timed out")
+	// errAgentStopped ends a step whose agent someone stopped, so nothing goes on with half an answer. It does not wrap context.Canceled, which would count the run as canceled.
+	errAgentStopped = errors.New("the agent was stopped before the step finished")
+)
 
-// WorktreeFunc creates or reuses a git worktree of repoRoot on branch (new branches start from base) and returns its directory.
-type WorktreeFunc func(ctx context.Context, repoRoot, branch, base string) (string, error)
+// WorktreeFunc creates the git worktree req asks for, sets it up unless its code comes from outside the repository, and returns its directory.
+type WorktreeFunc func(ctx context.Context, req protocol.WorktreeCreateRequest) (string, error)
 
 // SetWorktreeCreator lets agent states target a git worktree (`target.worktree`).
 func (e *Engine) SetWorktreeCreator(fn WorktreeFunc) {
@@ -875,6 +879,10 @@ func (e *Engine) execAgentState(ctx, sctx context.Context, run *protocol.Workflo
 	}
 	attempt.Output = strings.TrimSpace(res.LastMessage)
 	attempt.Outputs = extractJSONObject(attempt.Output)
+	if res.Canceled {
+		// The agent is kept, because its work is not done.
+		return protocol.WorkflowOutcomeError, errAgentStopped
+	}
 	if step.AutoArchive {
 		_, _ = e.agents.Archive(agentID, true)
 	}
@@ -982,21 +990,21 @@ func (e *Engine) prepareWorktree(ctx context.Context, repoRoot string, wt protoc
 	}
 	switch wt.Mode {
 	case "branch-off":
-		return create(ctx, repoRoot, renderTemplate(wt.NewBranch, ectx), wt.Base)
+		return create(ctx, protocol.WorktreeCreateRequest{RepoRoot: repoRoot, Branch: renderTemplate(wt.NewBranch, ectx), BaseBranch: wt.Base})
 	case "checkout-branch":
-		return create(ctx, repoRoot, renderTemplate(wt.Branch, ectx), "")
+		return create(ctx, protocol.WorktreeCreateRequest{RepoRoot: repoRoot, Branch: renderTemplate(wt.Branch, ectx)})
 	case "checkout-pr":
-		n := strings.TrimPrefix(strings.TrimSpace(renderTemplate(wt.PRNumber, ectx)), "#")
-		if _, err := strconv.Atoi(n); err != nil {
-			return "", fmt.Errorf("checkout-pr: invalid pull request number %q", n)
+		number := strings.TrimPrefix(strings.TrimSpace(renderTemplate(wt.PRNumber, ectx)), "#")
+		n, err := strconv.Atoi(number)
+		if err != nil || n <= 0 {
+			return "", fmt.Errorf("checkout-pr: invalid pull request number %q", number)
 		}
-		branch := "kaji-pr-" + n
-		fetch := exec.CommandContext(ctx, "git", "fetch", "origin", "pull/"+n+"/head:"+branch)
-		fetch.Dir = repoRoot
-		if out, err := fetch.CombinedOutput(); err != nil {
-			return "", fmt.Errorf("fetch pull request %s: %v: %s", n, err, strings.TrimSpace(string(out)))
-		}
-		return create(ctx, repoRoot, branch, "")
+		return create(ctx, protocol.WorktreeCreateRequest{
+			RepoRoot:       repoRoot,
+			Branch:         fmt.Sprintf("kaji-pr-%d", n),
+			Action:         protocol.WorktreeActionCheckout,
+			CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: n},
+		})
 	}
 	return "", fmt.Errorf("unknown worktree mode %q", wt.Mode)
 }

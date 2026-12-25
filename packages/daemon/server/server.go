@@ -308,7 +308,7 @@ func Start(opts Options) (*Daemon, error) {
 		instanceLock:     lock,
 	}
 	d.openLog()
-	d.git.Log = d.log
+	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
@@ -359,7 +359,14 @@ func Start(opts Options) (*Daemon, error) {
 		d.broadcastSessionEvent(protocol.MsgScriptUpdateEvent, st)
 		d.onScriptStatusForTunnels(st)
 	})
-	d.scripts.SetOutputRedactor(func(workspaceID, text string) string { return d.secretRedactor(workspaceID).Redact(text) })
+	d.scripts.SetOutputRedactor(d.secretRedactor)
+	d.scripts.SetWorkspaceDir(func(workspaceID string) string {
+		ws, _, err := d.store.GetWorkspace(workspaceID)
+		if err != nil {
+			return ""
+		}
+		return ws.Cwd
+	})
 	sched, err := schedule.NewRunner(st, am, func(sc protocol.Schedule) {
 		d.broadcastSessionEvent(protocol.MsgScheduleUpdateEvent, sc)
 	})
@@ -745,6 +752,12 @@ func (d *Daemon) handleNoiseWS(w http.ResponseWriter, r *http.Request, meta conn
 	d.serveTransport(r.Context(), st, meta)
 }
 
+// writeTimeout is how long a client may take to receive a message of size bytes. It grows with the message, so a slow connection gets a large one as well, such as the files of a pull.
+func writeTimeout(size int) time.Duration {
+	const slowestBytesPerSecond = 32 << 10
+	return 15*time.Second + time.Duration(size)*time.Second/slowestBytesPerSecond
+}
+
 func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Transport, meta connMeta) {
 	client := &wsClient{
 		id:          "sock-" + uuid.NewString()[:8],
@@ -792,7 +805,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				client.bufBytes = 0
 			}
 			client.mu.Unlock()
-			wctx, wcancel := context.WithTimeout(ctx, 15*time.Second)
+			wctx, wcancel := context.WithTimeout(ctx, writeTimeout(len(frame.data)))
 			err := transport.Write(wctx, frame.msgType, frame.data)
 			wcancel()
 			if err != nil {
@@ -972,6 +985,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
 			RunningScripts:          true,
+			ScriptOutput:            true,
 			ChildAgentModel:         true,
 			DispatchAttachments:     true,
 			TaskRules:               true,
@@ -1274,6 +1288,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, err)
 		return
 	}
+	if err := checkAbsoluteDir(sm); err != nil {
+		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, err)
+		return
+	}
 	if d.handleAccessSessionRPC(client, sm) {
 		return
 	}
@@ -1416,16 +1434,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Pinned      bool   `json:"pinned"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			d.sendSessionReply(client, protocol.MsgPinWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
-			return
-		}
-		ws.Pinned = req.Pinned
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.changeWorkspace(req.WorkspaceID, func(ws *protocol.Workspace) { ws.Pinned = req.Pinned })
 		d.sendSessionReply(client, protocol.MsgPinWorkspaceResp, sm.RequestID, saved, err)
 
 	case protocol.MsgArchiveWorkspaceReq:
@@ -1445,7 +1454,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			d.plugins.Notify(plugins.HookWorkspaceArchiveAfter, saved.Cwd, map[string]any{"workspace": hookWorkspace(saved)})
 			if req.RemoveWorktree && req.Wait {
-				if rmErr := d.waitWorktreeRemoval(saved.ID); rmErr != nil {
+				if rmErr := d.waitWorktreeRemoval(saved.ID); errors.Is(rmErr, errWorkspaceRestored) {
+					err = fmt.Errorf("workspace %s %w", saved.ID, rmErr)
+				} else if rmErr != nil {
 					err = fmt.Errorf("the workspace is archived, but its worktree is still at %s: %w", saved.Cwd, rmErr)
 				}
 			}
@@ -1488,16 +1499,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			LabelIDs    []string `json:"labelIds"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			d.sendSessionReply(client, protocol.MsgLabelAssignResp, sm.RequestID, nil, errors.New("workspace not found"))
-			return
-		}
-		ws.LabelIDs = req.LabelIDs
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.changeWorkspace(req.WorkspaceID, func(ws *protocol.Workspace) { ws.LabelIDs = req.LabelIDs })
 		d.sendSessionReply(client, protocol.MsgLabelAssignResp, sm.RequestID, saved, err)
 
 	case protocol.MsgLabelDeleteReq:
@@ -1618,7 +1620,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			timeout = time.Duration(req.TimeoutMs) * time.Millisecond
 		}
 		wctx, cancel := context.WithTimeout(ctx, timeout)
-		res, err := d.agents.WaitForFinish(wctx, req.AgentID)
+		res, err := d.agents.WaitForQueuedMessage(wctx, req.AgentID, req.QueuedMessageID)
 		cancel()
 		d.sendSessionReply(client, protocol.MsgWaitForFinishResp, sm.RequestID, res, err)
 
@@ -1912,6 +1914,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 					break
 				}
 			}
+			if profile == nil {
+				d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, nil, fmt.Errorf("terminal profile not found: %s", req.ProfileID))
+				return
+			}
 		}
 		if wsEnv := d.workspaceProcessEnv(req.WorkspaceID, req.Cwd); len(wsEnv) > 0 {
 			if profile == nil {
@@ -1994,6 +2000,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			running[i].OutputTail = ""
 		}
 		d.sendSessionReply(client, protocol.MsgScriptRunningResp, sm.RequestID, running, nil)
+
+	case protocol.MsgScriptOutputReq:
+		var req protocol.ScriptOutputRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		out, err := d.scripts.Output(req)
+		d.sendSessionReply(client, protocol.MsgScriptOutputResp, sm.RequestID, out, err)
 
 	case protocol.MsgScriptStartReq:
 		var req struct {
@@ -2203,10 +2215,19 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 }
 
 func requireDirectory(path string) error {
-	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+	info, err := os.Stat(path)
+	if err != nil {
 		return fmt.Errorf("directory %q does not exist", path)
 	}
+	if !info.IsDir() {
+		return fmt.Errorf("%q is not a directory", path)
+	}
 	return nil
+}
+
+// notARepository refuses a worktree of dir, which git knows nothing about.
+func notARepository(dir string) error {
+	return fmt.Errorf("%s is not a Git repository, which a worktree needs", dir)
 }
 
 func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRequest) (protocol.Project, error) {
@@ -2309,7 +2330,7 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	}
 	// Asked now, because a project may have become a repository after it was added. Whoever asked for a worktree must not get an agent that edits the directory itself.
 	if req.CreateWorktree && !d.git.IsGitRepo(ctx, source) {
-		return protocol.Workspace{}, creationRejectedError{fmt.Errorf("%s is not a Git repository, which a worktree needs", source)}
+		return protocol.Workspace{}, creationRejectedError{notARepository(source)}
 	}
 	if proj == nil {
 		p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd})
@@ -2388,6 +2409,7 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	if groupID != "" {
 		ws.ArenaGroupID = groupID
 		ws.ArenaPrompt = req.InitialPrompt
+		ws.ArenaStart = d.git.BranchCommit(ctx, absCwd, branch)
 	}
 	ws.UntrustedSource = untrusted
 	ws.ParentWorkspaceID = req.ParentWorkspaceID
@@ -2420,7 +2442,7 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 			autoName.placeholderTitle = savedWS.Title
 		}
 		// Only a branch createWorkspaceWorktree auto-named is a placeholder; checked-out branches and PRs keep their names.
-		if kind == protocol.WorkspaceKindWorktree && req.BranchName == "" && req.CheckoutSource == nil && req.WorktreeAction != protocol.WorktreeActionCheckout {
+		if kind == protocol.WorkspaceKindWorktree && req.BranchName == "" && req.CheckoutSource == nil && req.PRNumber <= 0 && req.WorktreeAction != protocol.WorktreeActionCheckout {
 			autoName.placeholderBranch = branch
 		}
 		d.scheduleWorkspaceAutoName(autoName)

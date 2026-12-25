@@ -61,3 +61,52 @@ func TestScriptListCarriesKajiYAMLErrorBesideRunningScripts(t *testing.T) {
 		t.Fatalf("start: %v, want %q", err, configErr)
 	}
 }
+
+func TestScriptOfAnotherDirectoryStaysThere(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	created, err := cl.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte("scripts:\n  - id: dev\n    command: echo up; sleep 30\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.StartScript(t.Context(), "", dir, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	// The command line up to 0.1.1 sends its working directory along with any workspace.
+	if _, _, err := cl.ListScripts(t.Context(), created.Workspace.ID, dir); err != nil {
+		t.Fatal(err)
+	}
+	if list, _, err := cl.ListScripts(t.Context(), "", dir); err != nil || len(list) != 1 || !list[0].Running {
+		t.Fatalf("scripts of the directory = %+v, %v", list, err)
+	}
+	// Once the directory is a workspace, they are that one's.
+	owner, err := cl.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, "the script's output", func() bool {
+		out, err := cl.ScriptOutput(t.Context(), protocol.ScriptOutputRequest{WorkspaceID: owner.Workspace.ID, Cwd: dir, ScriptID: "dev"})
+		return err == nil && out.Output == "up\n" && out.Status.WorkspaceID == owner.Workspace.ID
+	})
+	if err := cl.StopScript(t.Context(), owner.Workspace.ID, dir, "dev"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWriteTimeoutGrowsWithTheMessage(t *testing.T) {
+	if got := writeTimeout(200); got < 15*time.Second || got > 16*time.Second {
+		t.Errorf("a small message gets %s", got)
+	}
+	// The largest message of a pull at 64 KB/s, within the five minutes the pulling side waits.
+	if got := writeTimeout(7 << 20); got < 112*time.Second || got > 5*time.Minute {
+		t.Errorf("7 MiB get %s", got)
+	}
+}

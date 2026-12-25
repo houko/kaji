@@ -135,3 +135,55 @@ func TestWriteDotEnvFileKeepsModeAndLink(t *testing.T) {
 		t.Errorf("file = %q %v %v", b, info.Mode(), err)
 	}
 }
+
+func TestReadDotEnvFileRefusesALastLineWithoutAValue(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".env")
+	for _, body := range []string{"A=1\nfoo", "A=1\nexport FOO", "A=1\nfoo\n"} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if env, err := readDotEnvFile(path); err == nil || !strings.Contains(err.Error(), "not NAME=value") {
+			t.Errorf("%q gives %v, %v", body, env, err)
+		}
+	}
+	for _, body := range []string{"", "\n", "A=1\n# note", "A=1\n  "} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readDotEnvFile(path); err != nil {
+			t.Errorf("%q: %v", body, err)
+		}
+	}
+}
+
+func TestWriteDotEnvFileCreatesWhatALinkNames(t *testing.T) {
+	dir, shared := t.TempDir(), t.TempDir()
+	real, link := filepath.Join(shared, "none.env"), filepath.Join(dir, ".env")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	if err := writeDotEnvFile(link, map[string]string{"B": "2"}); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced: %v %v", info, err)
+	}
+	if b, err := os.ReadFile(real); err != nil || string(b) != "B=2\n" {
+		t.Errorf("the linked file = %q %v", b, err)
+	}
+
+	// No folder is made up for it.
+	missing := filepath.Join(shared, "nosuch", ".env")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(missing, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeDotEnvFile(link, map[string]string{"B": "2"}); err == nil {
+		t.Error("a link into a folder that does not exist was written")
+	}
+	if _, err := os.Stat(filepath.Dir(missing)); err == nil {
+		t.Error("the folder of the linked file was created")
+	}
+}

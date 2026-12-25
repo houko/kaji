@@ -83,6 +83,8 @@ type Workspace struct {
 	UpdatedAt       time.Time            `json:"updatedAt"`
 	ArchivedAt      *time.Time           `json:"archivedAt,omitempty"`
 	OriginalWorkDir string               `json:"originalWorkDir,omitempty"`
+	// ArenaStart is the commit the arena lane started from, which tells a lane without a commit of its own from one that is merged already.
+	ArenaStart string `json:"arenaStart,omitempty"`
 	// ArchivedAgentIDs records the agents archived together with the workspace so undo can restore them.
 	ArchivedAgentIDs []string `json:"archivedAgentIds,omitempty"`
 	// WorktreeRemovalError is why the worktree of this archived workspace is still on disk although it was to be deleted; nil once it is gone or the workspace is restored.
@@ -118,6 +120,7 @@ type Workspace struct {
 type CheckoutStatus struct {
 	Cwd           string           `json:"cwd"`
 	IsGitRepo     bool             `json:"isGitRepo"`
+	Dir           string           `json:"dir,omitempty"` // where Cwd is below the repository root, "" at the root itself; diffs and ConflictFiles name files from the root
 	Branch        string           `json:"branch,omitempty"`
 	BaseBranch    string           `json:"baseBranch,omitempty"`
 	Upstream      string           `json:"upstream,omitempty"`
@@ -333,6 +336,25 @@ type ScriptStatus struct {
 	Health string `json:"health,omitempty"`
 	// Service marks a long-running server rather than a script that ends by itself.
 	Service bool `json:"service,omitempty"`
+}
+
+// ScriptOutputRequest asks for what a script's current or last run wrote from Offset on: 0 at first, then Next of the last answer.
+type ScriptOutputRequest struct {
+	WorkspaceID string `json:"workspaceId"`
+	// Cwd names the directory of a run that belongs to no workspace.
+	Cwd      string `json:"cwd,omitempty"`
+	ScriptID string `json:"scriptId"`
+	Offset   int64  `json:"offset,omitempty"`
+}
+
+// ScriptOutputResponse is a piece of a script's output with its secrets masked. The end of a running script's output is held back while it could be the start of a secret.
+type ScriptOutputResponse struct {
+	// Status is the run's state, without its output. Another StartedAt than before means that Offset belongs to an earlier run.
+	Status ScriptStatus `json:"status"`
+	Output string       `json:"output,omitempty"`
+	// Skipped is how many bytes after Offset are missing, because the daemon keeps only the latest output.
+	Skipped int64 `json:"skipped,omitempty"`
+	Next    int64 `json:"next"`
 }
 
 // mainScriptNames are the scripts that run a project when none is a service and none has run yet, the most telling first.

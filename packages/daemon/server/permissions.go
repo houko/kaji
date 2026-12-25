@@ -383,6 +383,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgTerminalFocusReq:      reqWorkspaceRead,
 	protocol.MsgScriptListReq:         reqWorkspaceRead,
 	protocol.MsgScriptRunningReq:      reqWorkspaceRead,
+	protocol.MsgScriptOutputReq:       reqWorkspaceRead,
 	protocol.MsgScriptStartReq:        reqWorkspaceWrite,
 	protocol.MsgScriptStopReq:         reqWorkspaceWrite,
 
