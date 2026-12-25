@@ -1,0 +1,268 @@
+//go:build !js
+
+package server_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// removalFixture is a worktree workspace whose repository has teardown as its worktree.teardown command, approved for the project.
+type removalFixture struct {
+	t       *testing.T
+	ctx     context.Context
+	d       *server.Daemon
+	home    string
+	cl      *client.Client
+	repo    string
+	ws      protocol.Workspace
+	updates chan protocol.Workspace
+}
+
+func newRemovalFixture(t *testing.T, teardown string) *removalFixture {
+	t.Helper()
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	f := &removalFixture{t: t, d: d, home: home, repo: filepath.Join(t.TempDir(), "shop"), updates: make(chan protocol.Workspace, 256)}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(cancel)
+	f.ctx = ctx
+	f.cl = client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{OnWorkspaceUpdate: func(w protocol.Workspace) { f.updates <- w }})
+	if err := f.cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.cl.Close() })
+	if err := os.MkdirAll(filepath.Join(f.repo, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"paseo.json": fmt.Sprintf(`{"worktree": {"teardown": %q}}`, teardown), "README.md": "shop\n", "docs/guide.md": "guide\n"} {
+		if err := os.WriteFile(filepath.Join(f.repo, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lifecycleGit(t, f.repo, "init", "-b", "main")
+	lifecycleGit(t, f.repo, "add", ".")
+	lifecycleGit(t, f.repo, "commit", "-m", "initial")
+	proj, err := f.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: f.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := f.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, CreateWorktree: true, BranchName: "feat/cart"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ws = created.Workspace
+	if _, err := f.cl.RunWorkspaceSetup(ctx, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *removalFixture) archive(force bool) {
+	f.t.Helper()
+	if _, err := f.cl.ArchiveWorkspace(f.ctx, f.ws.ID, true, force); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// current is the workspace as the daemon keeps it.
+func (f *removalFixture) current() protocol.Workspace {
+	f.t.Helper()
+	list, err := f.cl.ListWorkspaces(f.ctx, true)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, w := range list {
+		if w.ID == f.ws.ID {
+			return w
+		}
+	}
+	f.t.Fatal("the workspace is gone")
+	return protocol.Workspace{}
+}
+
+// failure waits for the daemon to announce a removal that failed after since and checks that it is kept.
+func (f *removalFixture) failure(since time.Time) protocol.WorktreeRemovalError {
+	f.t.Helper()
+	timeout := time.After(15 * time.Second)
+	for {
+		select {
+		case w := <-f.updates:
+			if w.WorktreeRemovalError == nil || !w.WorktreeRemovalError.At.After(since) {
+				continue
+			}
+			if kept := f.current().WorktreeRemovalError; kept == nil || *kept != *w.WorktreeRemovalError {
+				f.t.Fatalf("announced %+v, kept %+v", w.WorktreeRemovalError, kept)
+			}
+			return *w.WorktreeRemovalError
+		case <-timeout:
+			f.t.Fatalf("no failure of the removal was announced; the workspace is %+v", f.current())
+		}
+	}
+}
+
+func (f *removalFixture) removed() {
+	f.t.Helper()
+	waitFor(f.t, "the worktree to be deleted and its failure to be forgotten", func() bool {
+		_, err := os.Stat(f.ws.Cwd)
+		return os.IsNotExist(err) && f.current().WorktreeRemovalError == nil
+	})
+}
+
+func TestWorktreeRemovalTeardownFailureIsKeptUntilARetryWorks(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "database-stopped")
+	f := newRemovalFixture(t, "test -f '"+marker+"' || { echo database still running; exit 3; }")
+	f.archive(true)
+	got := f.failure(time.Time{})
+	if got.Partial || !got.Force || !strings.Contains(got.Message, "teardown") || !strings.Contains(got.Message, "database still running") {
+		t.Fatalf("failure = %+v, want the teardown's output and nothing deleted", got)
+	}
+	if _, err := os.Stat(filepath.Join(f.ws.Cwd, "README.md")); err != nil {
+		t.Fatalf("a failed teardown lost files: %v", err)
+	}
+
+	// The same again is a new failure, and a teardown that works ends it.
+	f.archive(true)
+	f.failure(got.At)
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.archive(true)
+	f.removed()
+}
+
+func TestWorktreeRemovalGitRefusalDeletesNothing(t *testing.T) {
+	f := newRemovalFixture(t, "true")
+	if err := os.WriteFile(filepath.Join(f.ws.Cwd, "README.md"), []byte("edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.archive(false)
+	if got := f.failure(time.Time{}); got.Partial || got.Force || !strings.Contains(got.Message, "modified") {
+		t.Fatalf("failure = %+v, want git's refusal with nothing deleted", got)
+	}
+	if b, err := os.ReadFile(filepath.Join(f.ws.Cwd, "README.md")); err != nil || string(b) != "edited\n" {
+		t.Fatalf("a refused removal touched the worktree: %q %v", b, err)
+	}
+	restored, err := f.cl.UndoArchiveWorkspace(f.ctx, f.ws.ID)
+	if err != nil || restored.WorktreeRemovalError != nil {
+		t.Fatalf("restoring kept the failure: %+v %v", restored.WorktreeRemovalError, err)
+	}
+}
+
+func TestWorktreeRemovalThatStopsHalfwayIsFinishedByARetry(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a directory whose files cannot be deleted")
+	}
+	runs := filepath.Join(t.TempDir(), "runs")
+	f := newRemovalFixture(t, "echo run >> '"+runs+"'")
+	docs := filepath.Join(f.ws.Cwd, "docs")
+	if err := os.Chmod(docs, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(docs, 0o755) })
+	f.archive(true)
+	first := f.failure(time.Time{})
+	if !first.Partial {
+		t.Fatalf("failure = %+v, want it to say files may be gone", first)
+	}
+	f.archive(true)
+	if again := f.failure(first.At); !again.Partial {
+		t.Fatalf("second failure = %+v, want it to say files may be gone", again)
+	}
+	if err := os.Chmod(docs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.archive(true)
+	f.removed()
+	if b, err := os.ReadFile(runs); err != nil || string(b) != "run\n" {
+		t.Fatalf("teardown runs = %q %v, want one: it cannot run again without the files", b, err)
+	}
+	if _, err := f.cl.UndoArchiveWorkspace(f.ctx, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(docs, "guide.md")); err != nil {
+		t.Fatalf("the worktree was not checked out again: %v", err)
+	}
+}
+
+func TestWorktreeRemovalOfAWorktreeAlreadyGoneIsNoFailure(t *testing.T) {
+	f := newRemovalFixture(t, "exit 1")
+	f.archive(true)
+	f.failure(time.Time{})
+	if err := os.RemoveAll(f.ws.Cwd); err != nil {
+		t.Fatal(err)
+	}
+	f.archive(true)
+	f.removed()
+}
+
+func TestWorktreeRemovalKeepsAWorktreeAnotherWorkspaceUses(t *testing.T) {
+	f := newRemovalFixture(t, "exit 1")
+	if _, err := f.cl.CreateWorkspace(f.ctx, protocol.CreateWorkspaceRequest{ProjectID: f.ws.ProjectID, Cwd: f.ws.Cwd, Title: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	f.archive(true)
+	if got := f.current(); !got.Archived || got.WorktreeRemovalError != nil {
+		t.Fatalf("a worktree still in use counts as a failure: %+v", got.WorktreeRemovalError)
+	}
+	if _, err := os.Stat(f.ws.Cwd); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUndoWhileTheTeardownFailsLeavesNoFailure(t *testing.T) {
+	started := filepath.Join(t.TempDir(), "started")
+	f := newRemovalFixture(t, "touch '"+started+"'; sleep 0.3; exit 1")
+	for i := range 4 {
+		_ = os.Remove(started)
+		f.archive(true)
+		waitFor(t, "the teardown to start", func() bool { _, err := os.Stat(started); return err == nil })
+		// From well before the teardown fails to about when it does.
+		time.Sleep(time.Duration(i) * 100 * time.Millisecond)
+		if w, err := f.cl.UndoArchiveWorkspace(f.ctx, f.ws.ID); err != nil || w.Archived {
+			t.Fatalf("undo: %+v %v", w, err)
+		}
+		if got := f.current(); got.Archived || got.WorktreeRemovalError != nil {
+			t.Fatalf("after undo the workspace is archived=%v with %+v", got.Archived, got.WorktreeRemovalError)
+		}
+	}
+}
+
+func TestWorktreeRemovalADaemonStopCutsShortIsTold(t *testing.T) {
+	started := filepath.Join(t.TempDir(), "started")
+	f := newRemovalFixture(t, "touch '"+started+"'; sleep 50")
+	f.archive(true)
+	waitFor(t, "the teardown to start", func() bool { _, err := os.Stat(started); return err == nil })
+	begun := time.Now()
+	f.d.Close()
+	if took := time.Since(begun); took > 20*time.Second {
+		t.Fatalf("the daemon took %s to stop", took)
+	}
+	d, err := server.Start(server.Options{HomeDir: f.home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	f.cl = connectTestClient(t, f.ctx, d, client.EventHandlers{})
+	got := f.current().WorktreeRemovalError
+	if got == nil || got.Partial || !strings.Contains(got.Message, "stopped") {
+		t.Fatalf("failure = %+v, want the stop with nothing deleted", got)
+	}
+	if _, err := os.Stat(filepath.Join(f.ws.Cwd, "README.md")); err != nil {
+		t.Fatal(err)
+	}
+}

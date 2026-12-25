@@ -590,7 +590,12 @@ func buildPiPromptAndImages(prompt string, attachments []protocol.AgentAttachmen
 		}
 		textAttachments = append(textAttachments, a)
 	}
-	return appendAttachmentsToPrompt(prompt, textAttachments), images
+	text := appendAttachmentsToPrompt(prompt, textAttachments)
+	if text == "" {
+		// Pi always sends its message as text, so pictures sent alone are named in it.
+		text = appendAttachmentsToPrompt("", attachments)
+	}
+	return text, images
 }
 
 func (p *PiRPCProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
