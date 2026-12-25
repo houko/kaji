@@ -130,10 +130,10 @@ func newPluginSettingsCmd() *cobra.Command {
 					return err
 				}
 				changes := map[string]any{}
-				for _, raw := range args[1:] {
+				for i, raw := range args[1:] {
 					key, value, ok := strings.Cut(raw, "=")
 					if !ok || key == "" {
-						return fmt.Errorf("want key=value, not %q", raw)
+						return fmt.Errorf("setting %d is not key=value", i+1)
 					}
 					if changes[key], err = pluginSettingValue(p, key, value); err != nil {
 						return err
@@ -179,7 +179,7 @@ func newPluginSettingsCmd() *cobra.Command {
 		},
 	}
 	set.Flags().StringArrayVar(&unset, "unset", nil, "Go back to this setting's default (repeatable)")
-	set.Flags().StringVar(&secretKey, "secret", "", "Read this setting's value from standard input or a prompt that does not echo")
+	cmdutil.NamedVar(set.Flags(), &secretKey, "secret", "Read this setting's value from standard input or a prompt that does not echo")
 	cmd.AddCommand(show, set)
 	return cmd
 }
@@ -196,6 +196,8 @@ func pluginSettingField(p protocol.PluginManifest, key string) (protocol.PluginS
 		}
 		keys[i] = f.Key
 	}
+	// --unset and --secret take a key alone; what follows a = there may be the value.
+	key, _, _ = strings.Cut(key, "=")
 	return protocol.PluginSettingField{}, fmt.Errorf("plugin %s has no setting %q (it has %s)", p.ID, key, strings.Join(keys, ", "))
 }
 
@@ -283,10 +285,10 @@ func newPluginCallCmd() *cobra.Command {
 					return fmt.Errorf("--params must be a JSON object, not %s", cmdutil.OneLine(paramsJSON, 60))
 				}
 			}
-			for _, raw := range args[2:] {
+			for i, raw := range args[2:] {
 				key, value, ok := strings.Cut(raw, "=")
 				if !ok || key == "" {
-					return fmt.Errorf("want key=value, not %q", raw)
+					return fmt.Errorf("parameter %d is not key=value", i+1)
 				}
 				params[key] = value
 			}

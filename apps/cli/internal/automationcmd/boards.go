@@ -79,6 +79,7 @@ func NewBoardCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "board", Short: "Plan work as Kanban cards that start their own worktree and agent"}
 	cmd.AddCommand(newBoardLsCmd(), newBoardCardsCmd(), newBoardAddCmd(), newBoardStartCmd(), newBoardSendBackCmd(), newBoardAcceptCmd(), newBoardAutoRunCmd())
 	cmd.AddCommand(boardEditCmds()...)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 

@@ -33,11 +33,11 @@ func (s *issueStart) bind(f *pflag.FlagSet) {
 func (s *issueStart) check() error {
 	switch {
 	case s.ref == "" && (s.tracker != "" || s.provider != ""):
-		return errors.New("--tracker and --provider go with --issue; use kaji run to start an agent on something else")
+		return errors.New("--tracker and --provider go with --issue; use kaji run" + cmdutil.OnArg() + " to start an agent on something else")
 	case s.ref == "":
 		return nil
 	case s.provider == "":
-		return errors.New("--issue needs --provider, which agent works on it (see kaji provider ls)")
+		return errors.New("--issue needs --provider, which agent works on it (see kaji provider ls" + cmdutil.OnArg() + ")")
 	}
 	switch s.tracker {
 	case "":

@@ -134,6 +134,9 @@ var errNoCurrentWorkspace = errors.New("no workspace holds the current directory
 
 // CurrentProjectID is the project of the workspace this command runs in, for commands that take --project.
 func CurrentProjectID(ctx context.Context, cl *client.Client) (string, error) {
+	if FlagOn != "" {
+		return "", errors.New("pass --project to name the project on the host")
+	}
 	ws, err := ResolveCurrentWorkspace(ctx, cl, "")
 	if errors.Is(err, errNoCurrentWorkspace) {
 		return "", fmt.Errorf("%w; pass --project", errNoCurrentWorkspace)

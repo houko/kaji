@@ -4,7 +4,6 @@ package daemoncmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -27,8 +26,8 @@ func newDaemonServiceCmd() *cobra.Command {
 		Use:   "install",
 		Short: "Install and start the user service, taking over from a running daemon (its terminals keep running)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmdutil.FlagHost != "" {
-				return errors.New("the service runs the local daemon; --host does not apply")
+			if err := refuseRemoteHost("daemon service install"); err != nil {
+				return err
 			}
 			exe, err := os.Executable()
 			if err != nil {
@@ -64,6 +63,9 @@ func newDaemonServiceCmd() *cobra.Command {
 		Use:   "uninstall",
 		Short: "Stop the user service and remove it",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := refuseRemoteHost("daemon service uninstall"); err != nil {
+				return err
+			}
 			st, err := service.Uninstall()
 			if err != nil {
 				return err
@@ -88,6 +90,9 @@ func newDaemonServiceCmd() *cobra.Command {
 		Use:   "status",
 		Short: "Show whether the user service is installed and running",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := refuseRemoteHost("daemon service status"); err != nil {
+				return err
+			}
 			st := service.GetStatus()
 			cmdutil.PrintOutput(st, func() {
 				switch {

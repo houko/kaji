@@ -69,7 +69,7 @@ func mainScriptID(ctx context.Context, cl *client.Client, workspaceID, dir strin
 	if configErr != "" {
 		return "", errors.New(configErr)
 	}
-	return "", errors.New("no script runs this project; name one from kaji script ls")
+	return "", errors.New("no script runs this project; name one from kaji script ls" + cmdutil.OnArg())
 }
 
 // findScript reads one script's status. A broken kaji.yaml does not hide a script that still runs.

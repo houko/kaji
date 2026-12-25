@@ -33,7 +33,7 @@ func FindProvider(ctx context.Context, cl *client.Client, id string) (protocol.P
 			return p, nil
 		}
 	}
-	return protocol.ProviderSnapshotEntry{}, fmt.Errorf("unknown provider %q (see kaji provider ls)", id)
+	return protocol.ProviderSnapshotEntry{}, fmt.Errorf("unknown provider %q (see kaji provider ls%s)", id, OnArg())
 }
 
 // CheckProviderReady rejects a provider that is switched off, not installed or not set up, on which every turn fails.
@@ -47,7 +47,7 @@ func CheckProviderReady(p protocol.ProviderSnapshotEntry) error {
 	if p.Error != "" {
 		return fmt.Errorf("provider %q is not ready: %s", p.Provider, p.Error)
 	}
-	return fmt.Errorf("provider %q is not installed or not set up on the daemon's computer (see kaji provider ls)", p.Provider)
+	return fmt.Errorf("provider %q is not installed or not set up on the daemon's computer (see kaji provider ls%s)", p.Provider, OnArg())
 }
 
 // ProviderCheckTimeout bounds a command that checks a provider choice, which can have to wait for the provider to report its models first.
@@ -163,10 +163,10 @@ func (c ProviderChoice) check(p protocol.ProviderSnapshotEntry) (map[string]any,
 	}
 	m, listed := c.listedModel(p)
 	if !listed && c.Model != "" && c.Model != defaultModel && (p.ModelsComplete && len(p.Models) > 0 || p.CatalogPending) {
-		return nil, fmt.Errorf("%s has no model %q (see kaji provider models %s)", p.Provider, c.Model, p.Provider)
+		return nil, fmt.Errorf("%s has no model %q (see kaji provider models %s)", p.Provider, c.Model, p.Provider+OnArg())
 	}
 	if c.Thinking != "" && len(m.ThinkingOptions) > 0 && !slices.ContainsFunc(m.ThinkingOptions, func(o protocol.AgentSelectOption) bool { return o.ID == c.Thinking }) {
-		return nil, fmt.Errorf("model %s has no thinking option %q (see kaji provider models %s --thinking)", m.ID, c.Thinking, p.Provider)
+		return nil, fmt.Errorf("model %s has no thinking option %q (see kaji provider models %s --thinking)", m.ID, c.Thinking, p.Provider+OnArg())
 	}
 	return c.parseOptions(p)
 }
@@ -300,5 +300,9 @@ func FindProfile(ctx context.Context, cl *client.Client, ref string) (protocol.A
 	case 1:
 		return named[0], nil
 	}
-	return protocol.AgentProfile{}, fmt.Errorf("several agent profiles are named %q; name one by its ID (kaji profile ls)", ref)
+	ids := make([]string, len(named))
+	for i, p := range named {
+		ids[i] = p.ID
+	}
+	return protocol.AgentProfile{}, fmt.Errorf("several agent profiles are named %q; name one by its ID (%s)", ref, strings.Join(ids, ", "))
 }

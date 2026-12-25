@@ -161,8 +161,9 @@ func needKiln(cl *client.Client) error {
 
 // daemonPath makes a path absolute for the daemon. The working directory means nothing to a remote one.
 func daemonPath(path string) (string, error) {
-	if cmdutil.FlagHost != "" {
-		return path, nil
+	host, err := cmdutil.RemoteHost()
+	if err != nil || host != "" {
+		return path, err
 	}
 	return filepath.Abs(path)
 }

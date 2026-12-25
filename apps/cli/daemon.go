@@ -93,10 +93,30 @@ func newDaemonCmd() *cobra.Command {
 					return errors.New("no password was given")
 				}
 			}
+			// A running daemon may have saved its settings while the prompt waited.
+			if _, err := mgr.Reload(); err != nil {
+				return err
+			}
 			if err := mgr.SetPassword(password); err != nil {
 				return err
 			}
-			cmdutil.PrintDone("password_updated", "", "Daemon password updated.")
+			hash := mgr.Config().PasswordHash
+			applied, _, err := daemoncmd.ApplyConfig(mgr.HomeDir())
+			if err != nil {
+				return err
+			}
+			if cfg, err := mgr.Reload(); err != nil {
+				return err
+			} else if cfg.PasswordHash != hash {
+				return errors.New("the password was not kept, because the daemon saved its settings at the same moment; run the command again")
+			}
+			cmdutil.PrintOutput(map[string]any{"action": "password_updated", "applied": applied}, func() {
+				if applied {
+					fmt.Println("Daemon password updated.")
+				} else {
+					fmt.Println("Daemon password saved; no running daemon answers, so it applies when the daemon starts.")
+				}
+			})
 			return nil
 		},
 	}
