@@ -141,6 +141,7 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 func (s *Server) ResumeSwarms() {
 	s.agents.SetSwarmListener(func(swarmID, childID string) {
 		s.painterDone(childID)
+		s.swarms.ended(childID)
 		s.swarms.wake(s, swarmID)
 	})
 	for _, sw := range s.agents.Swarms() {

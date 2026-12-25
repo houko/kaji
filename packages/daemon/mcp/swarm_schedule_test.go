@@ -97,12 +97,16 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	}
 	// The machine has 10 cores; others use some of them and every worker one.
 	var mu sync.Mutex
-	others := 0.0
+	others, idle := 0.0, false // idle is a CPU reading that does not show the workers yet
 	setOthers := func(v float64) { mu.Lock(); others = v; mu.Unlock() }
 	status := func(context.Context) protocol.MachineStatus {
 		mu.Lock()
 		defer mu.Unlock()
-		return machine(10, (others+float64(g.at()))*10, 0, g.at(), 64)
+		busy := others
+		if !idle {
+			busy += float64(g.at())
+		}
+		return machine(10, busy*10, 0, g.at(), 64)
 	}
 	srv := NewServer(st, am, git.NewService(), ExtendedDeps{Ops: worktreeOps{&fakeOps{}, st, dir}, MachineStatus: status, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{SwarmMaxLoad: 80} }})
 	t.Cleanup(srv.Close)
@@ -198,4 +202,30 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	if res, err := srv.updateSwarm(lead.ID, swarmUpdateInput{}); err == nil {
 		t.Fatalf("the swarm is over, but %+v", res)
 	}
+
+	srv.swarms.mu.Lock()
+	for _, on := range srv.swarms.recent {
+		if len(on) > 0 {
+			t.Errorf("workers still count after their end: %v", on)
+		}
+	}
+	srv.swarms.mu.Unlock()
+
+	// Short tasks: workers that ended do not count as warming up, so the next ones take their place at once.
+	srv.swarms.mu.Lock()
+	srv.swarms.warmUp = swarmWarmUp
+	srv.swarms.mu.Unlock()
+	mu.Lock()
+	idle = true
+	mu.Unlock()
+	call(t, cs, "swarm", map[string]any{"tasks": tasks(30, 50)}, &res)
+	settle("a new swarm", 8)
+	g.finish(3)
+	settle("three of them replaced", 8)
+	g.finish(8)
+	settle("all of them replaced", 8)
+	g.finish(7)
+	settle("the last short tasks", 2)
+	g.finish(2)
+	settle("the short tasks are done", 0)
 }

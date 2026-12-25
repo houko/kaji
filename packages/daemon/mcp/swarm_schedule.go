@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -35,8 +36,8 @@ const (
 type swarmScheduler struct {
 	mu   sync.Mutex
 	runs map[string]*swarmFollower
-	// recent holds when workers were lately placed on a host, by serverId, over all swarms.
-	recent map[string][]time.Time
+	// recent holds when the workers at work were lately placed on a host, by serverId and agent, over all swarms.
+	recent map[string]map[string]time.Time
 	// recheck and warmUp are the constants swarmRecheck and swarmWarmUp, shorter in tests.
 	recheck, warmUp time.Duration
 }
@@ -49,7 +50,7 @@ type swarmFollower struct {
 }
 
 func newSwarmScheduler() *swarmScheduler {
-	return &swarmScheduler{runs: map[string]*swarmFollower{}, recent: map[string][]time.Time{}, recheck: swarmRecheck, warmUp: swarmWarmUp}
+	return &swarmScheduler{runs: map[string]*swarmFollower{}, recent: map[string]map[string]time.Time{}, recheck: swarmRecheck, warmUp: swarmWarmUp}
 }
 
 // follow schedules a swarm until its queue is empty, starting with the round r. The channel closes when that round is over; its failures are the caller's to report.
@@ -140,7 +141,8 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 	var starts []start
 	p.mu.Lock()
 	for _, h := range r.hosts {
-		h.placed = p.warming(h.id)
+		h.warming = p.warming(h.id)
+		h.placed = h.warming
 	}
 	for _, sub := range queued {
 		if len(running)+len(starts) >= limit {
@@ -177,7 +179,7 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 			continue // a later task may name a host with room
 		}
 		host.given++
-		p.recent[host.id] = append(p.recent[host.id], time.Now())
+		p.placed(host.id, sub.ChildAgentID)
 		starts = append(starts, start{sub, host})
 	}
 	p.mu.Unlock()
@@ -193,6 +195,7 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 			if out[i].Error == "" {
 				return
 			}
+			p.ended(st.sub.ChildAgentID)
 			if first {
 				s.agents.DropSwarmTask(st.sub.ID)
 			} else {
@@ -208,16 +211,27 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 	}
 }
 
+// placed notes that a host got a worker. The caller holds p.mu.
+func (p *swarmScheduler) placed(hostID, child string) {
+	if p.recent[hostID] == nil {
+		p.recent[hostID] = map[string]time.Time{}
+	}
+	p.recent[hostID][child] = time.Now()
+}
+
+// ended stops counting a worker that is done, so short tasks do not fill a host with workers that have left.
+func (p *swarmScheduler) ended(child string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, on := range p.recent {
+		delete(on, child)
+	}
+}
+
 // warming counts the workers placed on a host too recently to show in its load. The caller holds p.mu.
 func (p *swarmScheduler) warming(hostID string) int {
-	kept := p.recent[hostID][:0]
-	for _, at := range p.recent[hostID] {
-		if time.Since(at) < p.warmUp {
-			kept = append(kept, at)
-		}
-	}
-	p.recent[hostID] = kept
-	return len(kept)
+	maps.DeleteFunc(p.recent[hostID], func(_ string, at time.Time) bool { return time.Since(at) >= p.warmUp })
+	return len(p.recent[hostID])
 }
 
 // swarmRound is one look at the hosts and the workers started after it.
@@ -358,17 +372,18 @@ func (r *swarmRound) pinned(ref string) (*swarmHost, error) {
 }
 
 // replace takes a host that failed out of the swarm and places its worker again; nil when no other host has room now.
-func (r *swarmRound) replace(h *swarmHost, err error) *swarmHost {
+func (r *swarmRound) replace(child string, h *swarmHost, err error) *swarmHost {
 	r.p.mu.Lock()
 	defer r.p.mu.Unlock()
 	h.placed--
 	h.given--
 	h.skip = err.Error()
 	r.f.failed[h.id] = h.skip
+	delete(r.p.recent[h.id], child)
 	next := placeWithRoom(r.hosts, r.maxLoad)
 	if next != nil {
 		next.given++
-		r.p.recent[next.id] = append(r.p.recent[next.id], time.Now())
+		r.p.placed(next.id, child)
 	}
 	return next
 }
@@ -384,7 +399,7 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 			break
 		}
 		if ctx.Err() == nil && t.Host == "" {
-			if next := r.replace(host, err); next != nil {
+			if next := r.replace(sub.ChildAgentID, host, err); next != nil {
 				host = next
 				continue
 			}

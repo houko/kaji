@@ -17,7 +17,7 @@ The lead gives one task per part of the work, from 2 to 200. It never chooses a 
 
 The queue is stored, so a restarted daemon goes on with it. The lead gets one message when all tasks are done, queued ones included. A worker's provider process ends once the worker is done, which frees its memory for the next; a message to it starts it again.
 
-Two leads with swarms at the same time share the count of recent starts, so they do not fill a host twice.
+A new worker counts on top of the CPU and load readings for a minute, since those rise slowly, and stops counting as soon as it ends. Two leads with swarms at the same time share that count, so they do not fill a host twice.
 
 ## Canvas
 
@@ -52,7 +52,7 @@ The app draws natively in a workspace tab. It runs 120 ms behind and glides betw
 
 ## Try it without a model
 
-Start an agent with the Demo provider and send `Paint a sunset with a swarm`, then press **Canvas** above the chat. `Paint a small sunset with a swarm` takes a few seconds.
+Start an agent with the Demo provider and send `Paint a sunset with a swarm`, then press **Canvas** among the workspace tools. `Paint a small sunset with a swarm` takes a few seconds.
 
 ## Later: desktops instead of a canvas
 

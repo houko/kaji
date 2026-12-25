@@ -251,12 +251,12 @@ func (m *Manager) SetSwarmListener(fn func(swarmID, childID string)) {
 	m.orch.mu.Unlock()
 }
 
+// tellSwarm also tells of a group that is no swarm: of two workers that end together, the other may already have ended the swarm.
 func (m *Manager) tellSwarm(groupID, childID string) {
 	m.orch.mu.Lock()
-	_, ok := m.orch.swarms[groupID]
 	fn := m.orch.swarmChanged
 	m.orch.mu.Unlock()
-	if ok && fn != nil {
+	if groupID != "" && fn != nil {
 		fn(groupID, childID)
 	}
 }

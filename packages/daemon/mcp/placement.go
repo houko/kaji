@@ -24,8 +24,8 @@ type swarmHost struct {
 	id     string
 	name   string
 	status protocol.MachineStatus
-	// placed counts the workers placed there that its readings do not show yet.
-	placed int
+	// placed counts the workers placed there that its CPU and load readings may not show yet, and warming how many of them already are among its running agents.
+	placed, warming int
 	// given counts the workers of this swarm placed there in this round.
 	given int
 	// cost is the share of a core one worker counts for, 0 for a whole one, and painters how many of the running agents count for that little.
@@ -39,17 +39,18 @@ type swarmHost struct {
 	skip string
 }
 
-// load is the share of the host's cores that are taken: the busiest of its CPU reading, its load average and one core for every running agent, which may be waiting for its model now and compile a moment later, plus one core for every worker already placed there. Painters count less, see cost.
+// load is the share of the host's cores that are taken: the busiest of its CPU reading, its load average and one core for every running agent, which may be waiting for its model now and compile a moment later, plus one core for every worker already placed there that they do not show. Painters count less, see cost.
 func (h *swarmHost) load() float64 {
 	cores := float64(max(h.status.Cores, 1))
-	busy := float64(h.status.RunningAgents) - float64(min(h.painters, h.status.RunningAgents))*(1-h.share())
+	placed := float64(h.placed) * h.share()
+	busy := float64(h.status.RunningAgents) - float64(min(h.painters, h.status.RunningAgents))*(1-h.share()) + float64(h.placed-h.warming)*h.share()
 	if p := h.status.CPUBusyPercent; p != nil {
-		busy = max(busy, *p/100*cores)
+		busy = max(busy, *p/100*cores+placed)
 	}
 	if l := h.status.Load1; l != nil {
-		busy = max(busy, *l)
+		busy = max(busy, *l+placed)
 	}
-	return (busy + float64(h.placed)*h.share()) / cores
+	return busy / cores
 }
 
 func (h *swarmHost) share() float64 { return cmp.Or(h.cost, 1) }
