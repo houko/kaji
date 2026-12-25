@@ -542,6 +542,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSessionLimitsSetReq,
 		protocol.MsgSessionCompactReq,
 		protocol.MsgSessionAutoCompactSetReq,
+		protocol.MsgSessionPermissionRuleRemoveReq,
 		protocol.MsgSessionSideChatCreateReq,
 		protocol.MsgSessionGoalSetReq,
 		protocol.MsgSessionGoalUpdateReq,
@@ -566,6 +567,14 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgHostLoadReq,
 		protocol.MsgPlacementStatusReq,
 		protocol.MsgHostReserveReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleControlRPC(ctx, c, sm)
+	},
+		protocol.MsgControlWatchReq,
+		protocol.MsgControlStatusReq,
+		protocol.MsgControlTaskRegisterReq,
+		protocol.MsgControlDigestReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRemoteDesktopSessionRPC(c, sm)
@@ -864,6 +873,41 @@ func decodeInboundEnvelopeFast(b []byte) (env protocol.Envelope, sm protocol.Ses
 	return env, sm, false, true
 }
 
+func internSessionMsgType(b []byte) string {
+	switch string(b) {
+	case protocol.MsgClientHeartbeat:
+		return protocol.MsgClientHeartbeat
+	case protocol.MsgRemoteDesktopInput:
+		return protocol.MsgRemoteDesktopInput
+	case protocol.MsgHubRouteFrame:
+		return protocol.MsgHubRouteFrame
+	case protocol.MsgFetchTimelineReq:
+		return protocol.MsgFetchTimelineReq
+	case protocol.MsgTimelineSetSubscriptionReq:
+		return protocol.MsgTimelineSetSubscriptionReq
+	case protocol.MsgSessionEventsSetSubscriptionReq:
+		return protocol.MsgSessionEventsSetSubscriptionReq
+	case protocol.MsgUnsubscribeReq:
+		return protocol.MsgUnsubscribeReq
+	case protocol.MsgDirectoryChangesReq:
+		return protocol.MsgDirectoryChangesReq
+	case protocol.MsgFileReadReq:
+		return protocol.MsgFileReadReq
+	case protocol.MsgFileListReq:
+		return protocol.MsgFileListReq
+	case protocol.MsgCheckoutStatusReq:
+		return protocol.MsgCheckoutStatusReq
+	case protocol.MsgCheckoutDiffReq:
+		return protocol.MsgCheckoutDiffReq
+	case protocol.MsgTerminalInputReq:
+		return protocol.MsgTerminalInputReq
+	case protocol.MsgDaemonStatusReq:
+		return protocol.MsgDaemonStatusReq
+	default:
+		return string(b)
+	}
+}
+
 func decodeSessionPayloadFast(b []byte, i int) (sm protocol.SessionMessage, next int, ok bool) {
 	if i >= len(b) || b[i] != '{' {
 		return sm, i, false
@@ -893,7 +937,7 @@ func decodeSessionPayloadFast(b []byte, i int) (sm protocol.SessionMessage, next
 			if !vok {
 				return sm, i, false
 			}
-			sm.Type = string(b[vs:ve])
+			sm.Type = internSessionMsgType(b[vs:ve])
 			i = vnext
 		case "requestId":
 			vs, ve, vnext, vok := scanPlainJSONString(b, i)

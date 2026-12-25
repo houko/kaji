@@ -56,6 +56,10 @@ func (m *Manager) fetchTimelinePage(req protocol.FetchTimelineRequest) (protocol
 		if err == nil && len(resp.Rows) > 0 {
 			resp.HasOlder, err = m.store.HasTimelineRowsBefore(req.SessionID, resp.Rows[0].Sequence)
 		}
+		if err == nil {
+			// Read after the rows, so a row retired in between is named although the page still has it.
+			resp.RetiredSequences, err = m.store.RetiredTimelineSeqs(req.SessionID, snap.Epoch)
+		}
 	}
 	if err != nil {
 		return protocol.FetchTimelineResponse{}, err
@@ -78,7 +82,7 @@ func (m *Manager) fetchTimelinePage(req protocol.FetchTimelineRequest) (protocol
 	return resp, nil
 }
 
-// TimelineFreshness answers a subscription cursor check: current when the epoch matches and the cursor is at the head of the active rows. The snapshot is returned for current sessions, whose clients skip the fetch that would otherwise refresh it.
+// TimelineFreshness answers a subscription cursor check: current when the epoch matches, the cursor is at the head of the active rows and no row of the epoch was taken back, which the client may have missed and only a page tells it. The snapshot is returned for current sessions, whose clients skip the fetch that would otherwise refresh it.
 func (m *Manager) TimelineFreshness(sessionID string, cursor protocol.TimelineCursor) (protocol.TimelineFreshness, *protocol.SessionSnapshot) {
 	snap, ok := m.Get(sessionID)
 	if !ok || cursor.Epoch != snap.Epoch {
@@ -86,6 +90,9 @@ func (m *Manager) TimelineFreshness(sessionID string, cursor protocol.TimelineCu
 	}
 	head, err := m.store.TimelineHeadSeq(sessionID)
 	if err != nil || cursor.Seq < head {
+		return protocol.TimelineBehind, nil
+	}
+	if retired, err := m.store.RetiredTimelineSeqs(sessionID, snap.Epoch); err != nil || len(retired) > 0 {
 		return protocol.TimelineBehind, nil
 	}
 	return protocol.TimelineCurrent, &snap

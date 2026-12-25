@@ -42,6 +42,7 @@ func TestKajiSessionReferences(t *testing.T)              { sessions.SessionRefe
 func TestKajiSessionSearchQuery(t *testing.T)             { sessions.SessionSearchQuery(t) }
 func TestKajiSessionTitlesVisualAcceptance(t *testing.T)  { sessions.SessionTitlesVisualAcceptance(t) }
 func TestKajiAutoPermissionMode(t *testing.T)             { sessions.AutoPermissionMode(t) }
+func TestKajiPermissionRules(t *testing.T)                { sessions.PermissionRules(t) }
 func TestKajiSubagentModel(t *testing.T)                  { sessions.SubagentModel(t) }
 func TestKajiSessionBrief(t *testing.T)                   { sessions.SessionBrief(t) }
 func TestKajiSessionProfile(t *testing.T)                 { sessions.SessionProfile(t) }
@@ -75,6 +76,7 @@ func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
 }
 func TestKajiTurnLimitCard(t *testing.T)          { sessions.TurnLimitCard(t) }
 func TestKajiTurnStallWatchdog(t *testing.T)      { sessions.TurnStallWatchdog(t) }
+func TestKajiTurnRetry(t *testing.T)              { sessions.TurnRetry(t) }
 func TestKajiCompletionTriggers(t *testing.T)     { sessions.CompletionTriggers(t) }
 func TestKajiCompletionForgeTrigger(t *testing.T) { sessions.CompletionForgeTrigger(t) }
 func TestKajiNewSessionUnify(t *testing.T)        { sessions.NewSessionUnify(t) }
@@ -138,6 +140,7 @@ func TestKajiReviewCommentColumn(t *testing.T)            { gitops.ReviewComment
 func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreadsMovedToReview(t) }
 func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
 func TestKajiDiffImages(t *testing.T)                     { gitops.DiffImages(t) }
+func TestKajiChangesWithoutLines(t *testing.T)            { gitops.ChangesWithoutLines(t) }
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
 func TestKajiGitSurfaceBelongsToWorkspace(t *testing.T)   { gitops.GitSurfaceBelongsToWorkspace(t) }
 func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNumbers(t) }
@@ -174,6 +177,7 @@ func TestRemoteDesktopFromDesktop(t *testing.T) { hosts.RemoteDesktopFromDesktop
 func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 	hosts.RemoteDesktopFallsBackToFrames(t)
 }
+func TestRemoteDesktopShowsDevice(t *testing.T)    { hosts.RemoteDesktopShowsDevice(t) }
 func TestRemoteDesktopSettingsSwitch(t *testing.T) { hosts.RemoteDesktopSettingsSwitch(t) }
 func TestRemoteDesktopGrants(t *testing.T)         { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
@@ -296,6 +300,7 @@ func TestKajiSettingsStudio(t *testing.T)            { settings.SettingsStudio(t
 func TestKajiSettingsStudioFollowsHost(t *testing.T) { settings.SettingsStudioFollowsHost(t) }
 func TestKajiSettingsStudioReadOnly(t *testing.T)    { settings.SettingsStudioReadOnly(t) }
 func TestKajiShortcutScopes(t *testing.T)            { settings.ShortcutScopes(t) }
+func TestKajiReturnKey(t *testing.T)                 { settings.ReturnKey(t) }
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	settings.UsagePaceAndPinsVisualAcceptance(t)
 }
@@ -341,10 +346,14 @@ func TestKajiWorktreeRemovalTold(t *testing.T) { workspaces.WorktreeRemovalTold(
 
 func TestKajiOutsideAgentMCPAccess(t *testing.T) { sessions.OutsideAgentMCPAccess(t) }
 
+func TestKajiCommandOutputEnd(t *testing.T) { chat.CommandOutputEnd(t) }
+
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
 func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
 
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
+
+func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatReturnDoes(t) }
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }
 func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) { settings.SidebarShowsEachProjectsOwnIcon(t) }

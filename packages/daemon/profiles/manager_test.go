@@ -209,3 +209,36 @@ func TestDiscoverSkillsCacheInvalidation(t *testing.T) {
 		t.Fatal("deleted SKILL.md still returned from cache")
 	}
 }
+
+// The server saves profiles through a manager of its own, and sessions look them up through another one.
+func TestManagersOfOneStoreAgree(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	settings, sessions := NewManager(st), NewManager(st)
+	if _, err := sessions.Find("Planner"); err == nil {
+		t.Fatal("found a profile nobody saved")
+	}
+	saved, err := settings.SaveProfile(protocol.SessionProfile{Name: "Planner", Provider: "demo", Model: "small"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := sessions.Find("planner"); err != nil || p.Model != "small" {
+		t.Fatalf("a saved profile is %+v, %v for the other manager", p, err)
+	}
+	saved.Model = "large"
+	if _, err := settings.SaveProfile(saved); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := sessions.Find("planner"); err != nil || p.Model != "large" {
+		t.Fatalf("a changed profile is %+v, %v for the other manager", p, err)
+	}
+	if err := settings.DeleteProfile(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := sessions.Find("planner"); err == nil {
+		t.Fatalf("a deleted profile is still there for the other manager: %+v", p)
+	}
+}

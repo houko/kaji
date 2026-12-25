@@ -146,7 +146,7 @@ func (s *Store) SaveSessionLaunchConfig(sessionID string, cfg SessionLaunchConfi
 // GetSessionLaunchConfig loads the private launch config of a session.
 func (s *Store) GetSessionLaunchConfig(sessionID string) (SessionLaunchConfig, bool, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT data FROM session_launch_configs WHERE session_id = ?`, sessionID).Scan(&raw)
+	err := s.roDB().QueryRow(`SELECT data FROM session_launch_configs WHERE session_id = ?`, sessionID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SessionLaunchConfig{}, false, nil
 	}
@@ -182,7 +182,7 @@ func (s *Store) SaveFinishSubscription(sub FinishSubscription) error {
 
 // ListFinishSubscriptions returns every persisted finish subscription.
 func (s *Store) ListFinishSubscriptions() ([]FinishSubscription, error) {
-	rows, err := s.db.Query(`SELECT data FROM finish_subscriptions ORDER BY updated_at ASC`)
+	rows, err := s.roDB().Query(`SELECT data FROM finish_subscriptions ORDER BY updated_at ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +224,7 @@ func (s *Store) SaveSwarm(sw Swarm) error {
 
 // ListSwarms returns every swarm whose results are not out yet.
 func (s *Store) ListSwarms() ([]Swarm, error) {
-	rows, err := s.db.Query(`SELECT data FROM swarms ORDER BY rowid`)
+	rows, err := s.roDB().Query(`SELECT data FROM swarms ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +263,7 @@ func (s *Store) SaveCanvas(sessionID string, data []byte) error {
 // LoadCanvas returns the picture on a session's canvas, nil when it has none.
 func (s *Store) LoadCanvas(sessionID string) ([]byte, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT data FROM canvases WHERE session_id = ?`, sessionID).Scan(&raw)
+	err := s.roDB().QueryRow(`SELECT data FROM canvases WHERE session_id = ?`, sessionID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -295,7 +295,7 @@ func (s *Store) SaveParentQuestion(q ParentQuestion) error {
 
 // ListParentQuestions returns every open ask_parent question, oldest first.
 func (s *Store) ListParentQuestions() ([]ParentQuestion, error) {
-	rows, err := s.db.Query(`SELECT data FROM parent_questions ORDER BY updated_at ASC`)
+	rows, err := s.roDB().Query(`SELECT data FROM parent_questions ORDER BY updated_at ASC`)
 	if err != nil {
 		return nil, err
 	}

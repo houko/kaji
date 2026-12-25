@@ -130,24 +130,140 @@ func (q SearchQuery) HasText() bool {
 	return len(q.Terms) > 0 || len(q.Exclude) > 0
 }
 
+func isSearchField(field string) bool {
+	switch field {
+	case "in", "provider", "model", "status", "workspace", "project", "label",
+		"archived", "pinned", "parent", "file", "pr", "after", "before", "commit":
+		return true
+	}
+	return false
+}
+
 // ParseSearchQuery parses a session search query; now anchors relative dates (today, 3d) in its location. Unknown fields stay as literal terms and every token the parser could not use is reported as a warning.
 func ParseSearchQuery(q string, now time.Time) (SearchQuery, []SearchWarning) {
 	out := SearchQuery{Archived: SearchArchivedFalse}
 	var warns []SearchWarning
 	var tokBuf [16]searchToken
-	for _, tok := range scanSearchTokensInto(q, tokBuf[:0]) {
+	toks := scanSearchTokensInto(q, tokBuf[:0])
+	if len(toks) == 0 {
+		return out, nil
+	}
+
+	// Pre-count per-bucket upper bounds so all slice fields share a single backing []string allocation.
+	var (
+		nTerms, nExclude, nKinds, nProviders, nModels, nStatuses int
+		nWorkspaces, nProjects, nLabels, nParents, nFiles, nCommits int
+		fieldNames [16]string
+	)
+	var extraFields []string
+	if len(toks) > len(fieldNames) {
+		extraFields = make([]string, len(toks))
+	}
+	fields := fieldNames[:min(len(toks), len(fieldNames))]
+	if extraFields != nil {
+		fields = extraFields
+	}
+	for i := range toks {
+		tok := &toks[i]
 		if tok.field == "" {
-			out.addTerm(tok.value, tok.neg)
+			if tok.neg {
+				nExclude++
+			} else {
+				nTerms++
+			}
 			continue
 		}
-		field := lowerASCIIFast(tok.field)
+		f := lowerASCIIFast(tok.field)
+		fields[i] = f
+		if !isSearchField(f) {
+			if tok.neg {
+				nExclude++
+			} else {
+				nTerms++
+			}
+			continue
+		}
+		if tok.neg || strings.TrimSpace(tok.value) == "" {
+			continue
+		}
+		switch f {
+		case "in":
+			nKinds++
+		case "provider":
+			nProviders++
+		case "model":
+			nModels++
+		case "status":
+			nStatuses++
+		case "workspace":
+			nWorkspaces++
+		case "project":
+			nProjects++
+		case "label":
+			nLabels++
+		case "parent":
+			nParents++
+		case "file":
+			nFiles++
+		case "commit":
+			nCommits++
+		}
+	}
+	total := nTerms + nExclude + nKinds + nProviders + nModels + nStatuses +
+		nWorkspaces + nProjects + nLabels + nParents + nFiles + nCommits
+	var slab []string
+	off := 0
+	if total > 0 {
+		slab = make([]string, total)
+	}
+	carve := func(n int) []string {
+		if n == 0 {
+			return nil
+		}
+		s := slab[off : off : off+n]
+		off += n
+		return s
+	}
+	// Pre-sized slices remain nil when empty (exact parity with append(nil, ...)) unless populated.
+	termsBuf := carve(nTerms)
+	excludeBuf := carve(nExclude)
+	kindsBuf := carve(nKinds)
+	providersBuf := carve(nProviders)
+	modelsBuf := carve(nModels)
+	statusesBuf := carve(nStatuses)
+	workspacesBuf := carve(nWorkspaces)
+	projectsBuf := carve(nProjects)
+	labelsBuf := carve(nLabels)
+	parentsBuf := carve(nParents)
+	filesBuf := carve(nFiles)
+	commitsBuf := carve(nCommits)
+
+	addTermInto := func(text string, neg bool) {
+		t := NormalizeSearchText(text)
+		if t == "" {
+			return
+		}
+		if neg {
+			excludeBuf = append(excludeBuf, t)
+		} else {
+			termsBuf = append(termsBuf, t)
+		}
+	}
+
+	for i := range toks {
+		tok := &toks[i]
+		if tok.field == "" {
+			addTermInto(tok.value, tok.neg)
+			continue
+		}
+		field := fields[i]
 		v := strings.TrimSpace(tok.value)
-		if !searchFieldSet[field] {
+		if !isSearchField(field) {
 			// A bare "name:" is still being typed, so it is searched as text without a warning yet.
 			if v != "" {
 				warns = append(warns, SearchWarning{Code: SearchWarnUnknownField, Token: tok.raw})
 			}
-			out.addTerm(strings.TrimPrefix(tok.raw, "-"), tok.neg)
+			addTermInto(strings.TrimPrefix(tok.raw, "-"), tok.neg)
 			continue
 		}
 		if v == "" {
@@ -158,12 +274,122 @@ func ParseSearchQuery(q string, now time.Time) (SearchQuery, []SearchWarning) {
 			warns = append(warns, SearchWarning{Code: SearchWarnInvalidValue, Token: tok.raw})
 			continue
 		}
-		if !out.applyField(field, v, now) {
+		ok := true
+		switch field {
+		case "in":
+			switch lowerASCIIFast(v) {
+			case "title", "titles":
+				kindsBuf = appendUnique(kindsBuf, SearchKindTitle)
+			case "message", "messages":
+				kindsBuf = appendUnique(kindsBuf, SearchKindMessage)
+			case "tool", "tools":
+				kindsBuf = appendUnique(kindsBuf, SearchKindTool)
+			default:
+				ok = false
+			}
+		case "provider":
+			providersBuf = appendUnique(providersBuf, lowerASCIIFast(v))
+		case "model":
+			modelsBuf = appendUnique(modelsBuf, v)
+		case "status":
+			lv := lowerASCIIFast(v)
+			switch lv {
+			case SearchStatusRunning, SearchStatusIdle, SearchStatusError, SearchStatusAttention:
+				statusesBuf = appendUnique(statusesBuf, lv)
+			default:
+				ok = false
+			}
+		case "workspace":
+			workspacesBuf = appendUnique(workspacesBuf, v)
+		case "project":
+			projectsBuf = appendUnique(projectsBuf, v)
+		case "label":
+			labelsBuf = appendUnique(labelsBuf, v)
+		case "archived":
+			lv := lowerASCIIFast(v)
+			switch lv {
+			case SearchArchivedTrue, SearchArchivedFalse, SearchArchivedAny:
+				out.Archived = lv
+			default:
+				ok = false
+			}
+		case "pinned":
+			b, err := strconv.ParseBool(lowerASCIIFast(v))
+			if err != nil {
+				ok = false
+			} else {
+				out.Pinned = &b
+			}
+		case "parent":
+			parentsBuf = appendUnique(parentsBuf, v)
+		case "file":
+			filesBuf = appendUnique(filesBuf, v)
+		case "pr":
+			lv := lowerASCIIFast(v)
+			n := strings.TrimPrefix(lv, "#")
+			if lv != "true" && lv != "false" {
+				if num, err := strconv.Atoi(n); err != nil || num <= 0 {
+					ok = false
+				} else {
+					out.PR = n
+				}
+			} else {
+				out.PR = lv
+			}
+		case "after", "before":
+			t, valid := ParseSearchDate(v, now)
+			if !valid {
+				ok = false
+			} else if field == "after" {
+				out.After = t
+			} else {
+				out.Before = t
+			}
+		case "commit":
+			commitsBuf = appendUnique(commitsBuf, v)
+		}
+		if !ok {
 			warns = append(warns, SearchWarning{Code: SearchWarnInvalidValue, Token: tok.raw})
 		}
 		if field == "commit" {
 			warns = append(warns, SearchWarning{Code: SearchWarnCommitUnindexed, Token: tok.raw})
 		}
+	}
+	if len(termsBuf) > 0 {
+		out.Terms = termsBuf
+	}
+	if len(excludeBuf) > 0 {
+		out.Exclude = excludeBuf
+	}
+	if len(kindsBuf) > 0 {
+		out.Kinds = kindsBuf
+	}
+	if len(providersBuf) > 0 {
+		out.Providers = providersBuf
+	}
+	if len(modelsBuf) > 0 {
+		out.Models = modelsBuf
+	}
+	if len(statusesBuf) > 0 {
+		out.Statuses = statusesBuf
+	}
+	if len(workspacesBuf) > 0 {
+		out.Workspaces = workspacesBuf
+	}
+	if len(projectsBuf) > 0 {
+		out.Projects = projectsBuf
+	}
+	if len(labelsBuf) > 0 {
+		out.Labels = labelsBuf
+	}
+	if len(parentsBuf) > 0 {
+		out.Parents = parentsBuf
+	}
+	if len(filesBuf) > 0 {
+		out.Files = filesBuf
+	}
+	if len(commitsBuf) > 0 {
+		out.Commits = commitsBuf
 	}
 	return out, warns
 }

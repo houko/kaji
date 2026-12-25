@@ -57,7 +57,28 @@ func (v View) Render(cx *core.Scope) core.Node {
 		app.SelectedLabelID.Get()
 	})
 	sections := core.NewMemoFunc(cx, sh.SidebarSections, sidebarSectionsEqual)
-	order := core.NewMemoFunc(cx, sh.VisibleWorkspaceOrder, slices.Equal)
+	order := core.NewMemoFunc(cx, func() []string {
+		secs := sections.Get()
+		total := 0
+		for i := range secs {
+			if !sh.SectionCollapsed(secs[i].Key) {
+				total += len(secs[i].Workspaces)
+			}
+		}
+		if total == 0 {
+			return nil
+		}
+		ids := make([]string, 0, total)
+		for i := range secs {
+			if sh.SectionCollapsed(secs[i].Key) {
+				continue
+			}
+			for j := range secs[i].Workspaces {
+				ids = append(ids, secs[i].Workspaces[j].ID)
+			}
+		}
+		return ids
+	}, slices.Equal)
 	listFocused := core.NewSignal(cx, false)
 	filterShown := core.NewSignal(cx, false)
 	cursor := core.NewMemo(cx, func() string {

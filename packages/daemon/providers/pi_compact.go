@@ -65,3 +65,28 @@ func (c *piContextUsage) apply(u *protocol.SessionUsage) {
 		u.ContextWindowUsed = int(*c.Tokens)
 	}
 }
+
+// piSessionStats maps get_session_stats to usage. The counts cover the whole session; it reports false when the stats carry nothing.
+func piSessionStats(data json.RawMessage) (protocol.SessionUsage, bool) {
+	var st struct {
+		Tokens struct {
+			Input      float64 `json:"input"`
+			Output     float64 `json:"output"`
+			CacheRead  float64 `json:"cacheRead"`
+			CacheWrite float64 `json:"cacheWrite"`
+		} `json:"tokens"`
+		Cost         float64         `json:"cost"`
+		ContextUsage *piContextUsage `json:"contextUsage"`
+	}
+	if json.Unmarshal(data, &st) != nil {
+		return protocol.SessionUsage{}, false
+	}
+	u := protocol.SessionUsage{
+		InputTokens:       int(st.Tokens.Input + st.Tokens.CacheWrite),
+		CachedInputTokens: int(st.Tokens.CacheRead),
+		OutputTokens:      int(st.Tokens.Output),
+		TotalCostUSD:      st.Cost,
+	}
+	st.ContextUsage.apply(&u)
+	return u, u != protocol.SessionUsage{}
+}
