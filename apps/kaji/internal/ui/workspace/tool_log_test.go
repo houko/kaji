@@ -75,6 +75,17 @@ func TestToolLogFollowsARunningCommand(t *testing.T) {
 			t.Fatalf("the end of the command moved the reader from %v to %v", at, offset(app))
 		}
 	})
+	t.Run("scrolled up slowly", func(t *testing.T) {
+		app := start(t, logLines(0, 80), true)
+		for range 20 {
+			app.Scroll("id:tool-log", -0.8)
+		}
+		at := offset(app)
+		set(app, logLines(0, 120), true)
+		if offset(app) != at {
+			t.Fatalf("the reader was moved from %v to %v", at, offset(app))
+		}
+	})
 	t.Run("back at the end", func(t *testing.T) {
 		app := start(t, logLines(0, 80), true)
 		app.Scroll("id:tool-log", -400)

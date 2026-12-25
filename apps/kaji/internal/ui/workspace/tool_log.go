@@ -24,7 +24,10 @@ func selectableToolLog(cx *core.Scope, output func() string, running func() bool
 			switch {
 			case e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2:
 				following = true
-			case e.Offset.Y < lastY-1:
+			case e.Offset.Y >= lastY-1 && e.Offset.Y <= lastY:
+				// A trackpad moved slowly scrolls in steps of less than a point, which add up from where they began.
+				return
+			case e.Offset.Y < lastY:
 				following = false
 			}
 			lastY = e.Offset.Y
