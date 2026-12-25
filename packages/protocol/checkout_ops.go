@@ -152,6 +152,8 @@ type CommitDiffRequest struct {
 	Cwd  string `json:"cwd"`
 	Sha  string `json:"sha"`
 	Path string `json:"path,omitempty"`
+	// OldPath is the earlier path of a renamed Path; without it git shows the file as added.
+	OldPath string `json:"oldPath,omitempty"`
 }
 
 type CommitDiffResponse struct {

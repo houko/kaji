@@ -5,11 +5,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 
-	"github.com/nsgo-dev/nsgo-rich"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -335,6 +333,17 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// sentPicture is a picture a sent message carries, small enough to keep the conversation in view. Pressing it shows the whole picture.
+func sentPicture(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment) core.Node {
+	return motion.Button{
+		TestID:    "sent-picture",
+		LabelFunc: func() string { return nonEmpty(att.Name, filepath.Base(att.Path)) },
+		OnPress:   func(core.PressEvent) { app.LightboxAttachment.Set(&att) },
+		Style:     core.Style{CornerRadius: 8, Overflow: core.Hidden, FlexShrink: core.NoShrink},
+		Children:  []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pt(120), Height: core.Pt(80)}, core.Cover)},
+	}
+}
+
 func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := itemFn()
@@ -409,6 +418,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 														},
 													}
 												}
+												if IsPicture(att) {
+													return sentPicture(cx, app, att)
+												}
 												return motion.Action{
 													Text:    nonEmpty(att.Name, filepath.Base(att.Path)),
 													Icon:    lucide.Paperclip,
@@ -459,148 +471,13 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		}
 
 	case protocol.TimelineAssistantMessage:
-		speaker := func() string {
-			if a := app.Agent(agentID()); a != nil {
-				return nonEmpty(a.Title, a.Provider)
-			}
-			return agentID()
-		}
-		selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
-		return chat.Message{
-			Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
-					motion.Portrait("ken", 34), theme.Textf(speaker, 14, ui.Semibold, ui.ColorsOf(cx).Accent),
-					core.View{Style: core.Style{Height: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcca65e, .48)}},
-				}},
-				core.View{
-					Style: core.Style{Position: core.Relative},
-					Children: []core.Node{
-						ui.TextView{
-							TestID:          "assistant-message",
-							MarkdownFunc:    func() string { return itemFn().Item.Text },
-							Options:         textview.Options{Streaming: row.Item.Streaming},
-							FadeIn:          140 * time.Millisecond,
-							Selectable:      true,
-							OnTextSelection: selection.Set,
-							Plugins:         rich.Plugins(),
-							OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
-							RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
-							Extensions:      []textview.Extension{redactedExtension},
-							RenderCustom:    redactedChip,
-						},
-						quoteSelectionButton(cx, app, agentID, itemFn, selection),
-					},
-				},
-				// Clickable file-path chips extracted from assistant response (opens directly in Editor!)
-				core.Show{
-					When: func() bool { return len(extractFileLinkTokens(itemFn().Item.Text)) > 0 },
-					Then: func(cx *core.Scope) core.Node {
-						links := extractFileLinkTokens(itemFn().Item.Text)
-						chips := make([]core.Node, 0, len(links))
-						for _, lnk := range links {
-							path := lnk
-							chips = append(chips, motion.Action{
-								Text:    path,
-								Icon:    lucide.FileCode,
-								Variant: ui.ButtonOutline,
-								Size:    ui.SizeSmall,
-								OnPress: func() { app.OpenFileLink(path) },
-							})
-						}
-						return core.View{
-							Style:    core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
-							Children: chips,
-						}
-					},
-				},
-				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8, Margin: core.Edges{Top: 4}},
-					Children: []core.Node{
-						core.View{
-							Style: core.Style{Direction: core.Row, Gap: 4},
-							Children: []core.Node{
-								motion.IconButton{
-									Icon:      lucide.Copy,
-									Size:      24,
-									LabelFunc: func() string { return locales.AgentCopyMessage(cx) },
-									OnPress: func() {
-										cx.SetClipboard(itemFn().Item.Text)
-										app.NotifyInfo(locales.ChatCopiedResponse(cx))
-									},
-								},
-								ruleReviewButton(cx, app, agentID, itemFn),
-								motion.IconButton{
-									Icon:      lucide.Volume2,
-									Size:      24,
-									LabelFunc: func() string { return locales.ChatReadAloud(cx) },
-									OnPress: func() {
-										app.SpeakText(itemFn().Item.Text)
-									},
-								},
-								motion.IconButton{
-									Icon:      lucide.GitFork,
-									Size:      24,
-									LabelFunc: func() string { return locales.ChatForkFromHere(cx) },
-									OnPress: func() {
-										if id := core.Untracked(cx, agentID); id != "" {
-											app.ForkAgent(id, itemFn().Sequence)
-										}
-									},
-								},
-								// The rewind dialog acts on the agent in the main view, so the split's rows leave it out.
-								core.Show{
-									When: func() bool { return agentID() == app.SelectedAgentID.Get() },
-									Then: func(cx *core.Scope) core.Node {
-										return motion.IconButton{
-											Icon:      lucide.RotateCcw,
-											Size:      24,
-											LabelFunc: func() string { return locales.ChatRewindToHere(cx) },
-											OnPress: func() {
-												rCopy := itemFn()
-												app.RewindTargetRow.Set(&rCopy)
-											},
-										}
-									},
-								},
-							},
-						},
-						// Turn footer: the turn's change chip (shown once the turn's final reply carries its metrics) and its metrics (model · duration · tokens · cost)
-						core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
-							Children: []core.Node{
-								core.Show{
-									When: func() bool { return itemFn().Item.TurnDurationMs > 0 },
-									Then: func(cx *core.Scope) core.Node {
-										return turnDiffChip(cx, app, func() string { return itemFn().Item.TurnID })
-									},
-								},
-								theme.Textf(func() string {
-									it := itemFn().Item
-									var parts []string
-									if it.TurnModel != "" {
-										parts = append(parts, it.TurnModel)
-									}
-									if it.TurnDurationMs > 0 {
-										parts = append(parts, fmt.Sprintf("%.1fs", float64(it.TurnDurationMs)/1000.0))
-									}
-									if it.TurnUsage != nil {
-										if it.TurnUsage.InputTokens > 0 || it.TurnUsage.OutputTokens > 0 {
-											parts = append(parts, fmt.Sprintf("%d in / %d out", it.TurnUsage.InputTokens, it.TurnUsage.OutputTokens))
-										}
-										if it.TurnUsage.TotalCostUSD > 0 {
-											parts = append(parts, fmt.Sprintf("$%.4f", it.TurnUsage.TotalCostUSD))
-										}
-									}
-									return strings.Join(parts, " · ")
-								}, 11, ui.Regular, colors.Muted),
-							},
-						},
-					},
-				},
-			},
-		}
+		always := func() bool { return true }
+		return replyNode(cx, app, agentID, itemFn, always, always)
 
 	case protocol.TimelineToolCall:
+		if e, ok := chatview.EventOf(row); ok && eventText(cx, app, row, e) != "" {
+			return eventRow(cx, app, agentID, itemFn, conv)
+		}
 		key := func() string {
 			return app.ActiveHostID.Get() + "/" + agentID() + "/r:" + fmt.Sprint(itemFn().Sequence)
 		}
@@ -660,18 +537,6 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 							Children: []core.Node{
 								motion.Badge{
 									TextFunc: func() string { return string(itemFn().Item.ToolStatus) },
-								},
-								core.Show{
-									When: func() bool { return app.EventSource(itemFn()) != nil },
-									Then: func(cx *core.Scope) core.Node {
-										return motion.IconButton{TestID: "event-source-" + itemFn().Item.ID, Icon: lucide.ArrowUpRight, Size: 22, LabelFunc: func() string {
-											a := app.EventSource(itemFn())
-											if a == nil {
-												return locales.ShellOpen(cx)
-											}
-											return locales.ShellOpen(cx) + " · " + nonEmpty(a.Title, a.ID)
-										}, OnPress: func() { app.OpenEventSource(agentID(), itemFn()) }}
-									},
 								},
 								core.Show{
 									When: func() bool { return providerSubagentFor(app, itemFn()) != "" },

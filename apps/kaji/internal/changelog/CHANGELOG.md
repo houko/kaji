@@ -17,17 +17,21 @@ What changed since the first release.
 - A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
+- A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
 - A turn that ends while you read back stays unfolded until you are at the end again.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
+- An agent that waits for other agents or for a lock no longer counts as finished, so its notification comes when there is something to look at.
 - Codex keeps its own instructions beside Kaji's.
 
 ### Files, review and Git
 
 - The file list shows the right Git marks, for renames and new folders too, and joins folders that hold only one folder.
 - The review shows every changed file, or says why it does not and offers to load it.
+- The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
 - The commit graph goes back to the first commit and can show all branches.
+- A commit lists its files as a tree, with the changes and the whole text of each.
 - Pull says how many commits it brings, checked when the Git pane opens.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - A file on another computer can be saved to this one.
@@ -38,6 +42,8 @@ What changed since the first release.
 - An older Kaji no longer replaces a newer daemon.
 - The host menu marks each computer that waits for you, and Settings names the computer a switch changes.
 - Linux runs the daemon and the command line; the desktop app is for macOS and Windows.
+- Files sent to a remote computer show their progress, where they arrived, or why they failed.
+- Asking for screen recording or accessibility opens the right list in System Settings, and Kaji notices when you allow it.
 - `kaji demo` starts a host with sample work, for a look around from a phone or this computer.
 - A phone says why a computer does not answer.
 
@@ -46,6 +52,9 @@ What changed since the first release.
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.
 - Dictation keeps what you type meanwhile, and stops when you send or open another conversation.
 - The terminal splits into nested panes.
+- The terminal has its own font, colors and cursor under Settings > Appearance, and can take them from Ghostty, Kitty or Alacritty.
+- The workspace header runs the project and opens its page, and the workspace list marks each workspace with a running script.
+- A broken `kaji.yaml` is reported with the line or the script at fault, and its `servicePort` and `healthUrl` take effect.
 - Kaji Studio can be run from the command line and shows which computer it is connected to.
 - Crash reports can be sent to the developers. This is off until you turn it on.
 
