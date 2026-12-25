@@ -570,6 +570,8 @@ func ConfirmedArchiveUndo(t *testing.T) {
 	app.Press(row)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { st := current().CheckoutStatus; return st != nil && st.Dirty })
+	// The app asks by what it knows, which the row shows.
+	app.WaitFor(row+" >> text:/^\\\\+[1-9]/", 10*time.Second)
 
 	app.RightClick(row)
 	app.Press("id:ws-menu-archive-" + ws.ID)
