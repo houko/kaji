@@ -142,23 +142,27 @@ func (s *Service) resolveSTT(site string) sttPlan {
 		localModelEnv = "KAJI_VOICE_LOCAL_STT_MODEL"
 	}
 	provider := strings.ToLower(firstNonEmpty(firstEnv(providerEnv), eng.Provider))
-	whisperBin, _ := exec.LookPath("whisper-cli")
+	var whisperBin string
 
 	switch provider {
 	case "openai":
 		plan.Provider = providerOpenAI
 	case "local", "whisper-cli":
 		plan.Provider = providerWhisperCLI
+		whisperBin, _ = exec.LookPath("whisper-cli")
 	case "native":
 		plan.Provider = providerNative
 	default:
 		switch {
 		case plan.APIKey != "" || explicitEndpoint != "":
 			plan.Provider = providerOpenAI
-		case whisperBin != "":
-			plan.Provider = providerWhisperCLI
 		default:
-			plan.Provider = providerNative
+			whisperBin, _ = exec.LookPath("whisper-cli")
+			if whisperBin != "" {
+				plan.Provider = providerWhisperCLI
+			} else {
+				plan.Provider = providerNative
+			}
 		}
 	}
 

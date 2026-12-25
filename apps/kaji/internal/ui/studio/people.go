@@ -39,32 +39,57 @@ type personHit struct {
 	x0, y0, x1, y1            float32
 }
 
-func (p *personHit) id() string { return fmt.Sprintf("studio-person-%s-%d", p.room, p.seat) }
+var personIDCache = func() map[string][4]string {
+	m := make(map[string][4]string, len(officeRooms))
+	for _, room := range officeRooms {
+		var ids [4]string
+		for seat := range 4 {
+			ids[seat] = fmt.Sprintf("studio-person-%s-%d", room, seat)
+		}
+		m[room] = ids
+	}
+	return m
+}()
+
+func (p *personHit) id() string {
+	if p.seat >= 0 && p.seat < 4 {
+		if ids, ok := personIDCache[p.room]; ok {
+			return ids[p.seat]
+		}
+	}
+	return fmt.Sprintf("studio-person-%s-%d", p.room, p.seat)
+}
 
 func (p *personHit) holds(x, y float32) bool { return x > p.x0 && x < p.x1 && y >= p.y0 && y <= p.y1 }
 
 // people are the click areas of everyone on the floor in front of the camera, including those off screen.
 func (w *world) people(cam *scene3d.Camera, width, height float32, f Floor) []personHit {
 	out := w.personScratch[:0]
-	for _, c := range f.Crews {
-		r, ok := w.storey().room(c.Room)
+	sp := newScreenProjector(cam, width, height)
+	floorPlan := w.storey()
+	hires := f.ActiveHires()
+	for idx := range f.Crews {
+		c := f.Crews[idx]
+		r, ok := floorPlan.room(c.Room)
 		if !ok {
 			continue
 		}
 		if c.Room == f.Room {
 			c.Names = f.Names
 		}
-		f.vacateHidden(&c)
-		for _, p := range w.livePeople(r, c, c.Names) {
-			if f.FirstPerson && p.pos.Sub(w.player).Len() > 6 {
+		c.vacate(r.seatsFor(hires))
+		buf, n := w.livePeopleBuf(r, c, c.Names)
+		for pi := range n {
+			p := buf[pi]
+			if f.FirstPerson && p.pos.Sub(w.player).LenSq() > 36 {
 				continue
 			}
-			foot, depth, ok := cam.WorldToScreen(p.pos, width, height)
+			foot, depth, ok := sp.project(p.pos)
 			if !ok {
 				continue
 			}
 			top := p.pos.Add(vec{Y: tagHeight(p.standing)})
-			head, _, visible := cam.WorldToScreen(top, width, height)
+			head, _, visible := sp.project(top)
 			if !visible {
 				continue
 			}
@@ -184,6 +209,30 @@ func (w *world) namePeople(d *core.Drawing, width, height float32, f Floor) {
 	}
 }
 
+type statusLabelKey struct {
+	name, state string
+}
+
+func (w *world) personLabelCached(name, state string) string {
+	if state == "" {
+		return name
+	}
+	key := statusLabelKey{name: name, state: state}
+	if w.statusLabelCache != nil {
+		if got, ok := w.statusLabelCache[key]; ok {
+			return got
+		}
+	}
+	got := name + " · " + state
+	if w.statusLabelCache == nil {
+		w.statusLabelCache = make(map[statusLabelKey]string, 64)
+	} else if len(w.statusLabelCache) >= 256 {
+		clear(w.statusLabelCache)
+	}
+	w.statusLabelCache[key] = got
+	return got
+}
+
 func (w *world) personNodes(nodes []core.CanvasNode, width, height float32, f Floor) []core.CanvasNode {
 	if width <= 0 || height <= 0 || !w.peopleClickable(f) {
 		return nodes
@@ -196,12 +245,11 @@ func (w *world) personNodes(nodes []core.CanvasNode, width, height float32, f Fl
 			continue
 		}
 		// Whole points keep a person who only sways in their chair from changing the element.
-		round := func(v float32) core.Points { return core.Points(math.Round(float64(v))) }
-		x0, y0, x1, y1 := round(max(0, p.x0)), round(max(0, p.y0)), round(min(width, p.x1)), round(min(height, p.y1))
-		label := p.name
-		if state := f.SeatLabels.of(p.status); state != "" {
-			label += " · " + state
-		}
+		x0 := core.Points(math.Round(float64(max(0, p.x0))))
+		y0 := core.Points(math.Round(float64(max(0, p.y0))))
+		x1 := core.Points(math.Round(float64(min(width, p.x1))))
+		y1 := core.Points(math.Round(float64(min(height, p.y1))))
+		label := w.personLabelCached(p.name, f.SeatLabels.of(p.status))
 		nodes = append(nodes, core.CanvasNode{ID: p.id(), Role: core.RoleButton, Label: label, ValueText: p.title,
 			Bounds: core.Bounds{Origin: core.Point{X: x0, Y: y0}, Size: core.Size{Width: x1 - x0, Height: y1 - y0}}})
 	}

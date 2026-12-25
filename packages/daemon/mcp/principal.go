@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
+	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -186,61 +189,215 @@ func principalAllows(p *protocol.AccessPrincipal, tool string) bool {
 }
 
 // livePrincipal re-reads the session's principal at call time so a revocation, expiry or narrowed grant applies to sessions that are already open.
-func (c *catalog) livePrincipal() (*protocol.AccessPrincipal, error) {
+// Returning by value avoids heap-escaping the AccessPrincipal struct on every call.
+func (c *catalog) livePrincipal() (protocol.AccessPrincipal, bool, error) {
 	if c.principal == nil {
-		return nil, nil
+		return protocol.AccessPrincipal{}, false, nil
 	}
-	if c.resolvePrincipal == nil {
-		return c.principal, nil
+	resolve := c.resolvePrincipal
+	if c.owner != nil {
+		resolve = c.owner.deps.Principal
 	}
-	p, ok := c.resolvePrincipal(c.principal.ID)
+	if resolve == nil {
+		return *c.principal, true, nil
+	}
+	p, ok := resolve(c.principal.ID)
 	if !ok {
-		return nil, errors.New("access revoked or expired")
+		return protocol.AccessPrincipal{}, false, errors.New("access revoked or expired")
 	}
-	return &p, nil
+	return p, true, nil
 }
 
 // authorize gates a tool call by the session principal's current permissions.
 func (c *catalog) authorize(tool string) error {
-	p, err := c.livePrincipal()
-	if err != nil || p == nil {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
 		return err
 	}
-	if !principalAllows(p, tool) {
+	if !principalAllows(&p, tool) {
 		return fmt.Errorf("permission denied: %s requires %s", tool, toolPermissions[tool])
 	}
 	return nil
 }
 
-// checkReadDir keeps the cwd of a read tool inside the registered workspaces when the session principal has no workspace.write, as the daemon does for read-only sessions. An optional cwd left out is the tool's to resolve.
-func (c *catalog) checkReadDir(ctx context.Context, tool string, args any) error {
-	p, err := c.livePrincipal()
-	if err != nil || p == nil || toolPermissions[tool] != protocol.PermWorkspaceRead || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
+// authorizeAndCheckReadDir runs authorize and checkReadDir with a single livePrincipal lookup.
+func (c *catalog) authorizeAndCheckReadDir(ctx context.Context, tool string, args any) error {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
 		return err
+	}
+	if !principalAllows(&p, tool) {
+		return fmt.Errorf("permission denied: %s requires %s", tool, toolPermissions[tool])
+	}
+	return c.checkReadDirWithPrincipal(ctx, &p, tool, args)
+}
+
+type cwdFieldSpec struct {
+	found     bool
+	useJSON   bool
+	index     []int
+	isPtr     bool
+	omitEmpty bool
+}
+
+var (
+	cwdFieldCache     sync.Map // reflect.Type -> cwdFieldSpec
+	jsonMarshalerType = reflect.TypeFor[json.Marshaler]()
+)
+
+func lookupCwdFieldSpec(t reflect.Type) cwdFieldSpec {
+	if v, ok := cwdFieldCache.Load(t); ok {
+		return v.(cwdFieldSpec)
+	}
+	spec := computeCwdFieldSpec(t)
+	cwdFieldCache.Store(t, spec)
+	return spec
+}
+
+func computeCwdFieldSpec(t reflect.Type) cwdFieldSpec {
+	if t == nil {
+		return cwdFieldSpec{}
+	}
+	if t.Implements(jsonMarshalerType) || (t.Kind() != reflect.Pointer && reflect.PointerTo(t).Implements(jsonMarshalerType)) {
+		return cwdFieldSpec{useJSON: true}
+	}
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+		if t.Implements(jsonMarshalerType) {
+			return cwdFieldSpec{useJSON: true}
+		}
+	}
+	if t.Kind() != reflect.Struct {
+		return cwdFieldSpec{useJSON: true}
+	}
+	var find func(st reflect.Type, prefix []int) (cwdFieldSpec, bool)
+	find = func(st reflect.Type, prefix []int) (cwdFieldSpec, bool) {
+		for i := 0; i < st.NumField(); i++ {
+			f := st.Field(i)
+			if !f.IsExported() && !f.Anonymous {
+				continue
+			}
+			tag := f.Tag.Get("json")
+			if tag == "-" {
+				continue
+			}
+			name, opts, _ := strings.Cut(tag, ",")
+			if f.Anonymous && name == "" {
+				ft := f.Type
+				if ft.Kind() == reflect.Pointer {
+					// Embedded pointer struct: fall back to JSON to preserve exact nil-pointer semantics.
+					return cwdFieldSpec{useJSON: true}, true
+				}
+				if ft.Kind() == reflect.Struct {
+					idx := append(append([]int(nil), prefix...), i)
+					if sub, ok := find(ft, idx); ok {
+						return sub, true
+					}
+					continue
+				}
+			}
+			jsonName := name
+			if jsonName == "" {
+				jsonName = f.Name
+			}
+			if strings.EqualFold(jsonName, "cwd") {
+				idx := append(append([]int(nil), prefix...), i)
+				omitEmpty := strings.Contains(opts, "omitempty") || strings.Contains(opts, "omitzero")
+				switch {
+				case f.Type.Kind() == reflect.String:
+					return cwdFieldSpec{found: true, index: idx, omitEmpty: omitEmpty}, true
+				case f.Type.Kind() == reflect.Pointer && f.Type.Elem().Kind() == reflect.String:
+					return cwdFieldSpec{found: true, index: idx, isPtr: true, omitEmpty: omitEmpty}, true
+				default:
+					return cwdFieldSpec{useJSON: true}, true
+				}
+			}
+		}
+		return cwdFieldSpec{}, false
+	}
+	if spec, ok := find(t, nil); ok {
+		return spec
+	}
+	return cwdFieldSpec{}
+}
+
+func extractCwd(args any) (cwd string, present bool, err error) {
+	if args == nil {
+		return "", false, nil
+	}
+	t := reflect.TypeOf(args)
+	spec := lookupCwdFieldSpec(t)
+	if !spec.useJSON {
+		if !spec.found {
+			return "", false, nil
+		}
+		v := reflect.ValueOf(args)
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return "", false, nil
+			}
+			v = v.Elem()
+		}
+		fv := v.FieldByIndex(spec.index)
+		if spec.isPtr {
+			if fv.IsNil() {
+				return "", false, nil
+			}
+			return fv.Elem().String(), true, nil
+		}
+		s := fv.String()
+		if spec.omitEmpty && s == "" {
+			return "", false, nil
+		}
+		return s, true, nil
 	}
 	raw, err := json.Marshal(args)
 	if err != nil {
-		return err
+		return "", false, err
 	}
 	var in struct {
 		Cwd *string `json:"cwd"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return err
+		return "", false, err
 	}
 	if in.Cwd == nil {
+		return "", false, nil
+	}
+	return *in.Cwd, true, nil
+}
+
+// checkReadDir keeps the cwd of a read tool inside the registered workspaces when the session principal has no workspace.write, as the daemon does for read-only sessions. An optional cwd left out is the tool's to resolve.
+func (c *catalog) checkReadDir(ctx context.Context, tool string, args any) error {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
+		return err
+	}
+	return c.checkReadDirWithPrincipal(ctx, &p, tool, args)
+}
+
+func (c *catalog) checkReadDirWithPrincipal(ctx context.Context, p *protocol.AccessPrincipal, tool string, args any) error {
+	if toolPermissions[tool] != protocol.PermWorkspaceRead || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
 		return nil
 	}
-	if c.readDir == nil {
+	cwd, present, err := extractCwd(args)
+	if err != nil || !present {
+		return err
+	}
+	readDir := c.readDir
+	if c.owner != nil {
+		readDir = c.owner.deps.ReadDir
+	}
+	if readDir == nil {
 		return errors.New("permission denied: this client cannot read directories")
 	}
-	return c.readDir(ctx, *in.Cwd)
+	return readDir(ctx, cwd)
 }
 
 // clampMode limits a requested agent mode to the session principal's ceiling; sessions without a principal keep the mode unchanged.
 func (c *catalog) clampMode(mode string) (string, error) {
-	p, err := c.livePrincipal()
-	if err != nil || p == nil {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
 		return mode, err
 	}
 	return protocol.ClampAgentMode(mode, p.AgentModeCeiling()), nil
@@ -248,8 +405,8 @@ func (c *catalog) clampMode(mode string) (string, error) {
 
 // checkAgentMode refuses to drive an existing local agent whose mode is above the session principal's ceiling, so a supervised client cannot steer an approval-skipping agent someone else started.
 func (c *catalog) checkAgentMode(am *agent.Manager, agentID string) error {
-	p, err := c.livePrincipal()
-	if err != nil || p == nil {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
 		return err
 	}
 	snap, ok := am.Get(agentID)

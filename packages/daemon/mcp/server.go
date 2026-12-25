@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -95,6 +96,27 @@ type DaemonOps interface {
 	ProviderSnapshots(ctx context.Context) []protocol.ProviderSnapshotEntry
 }
 
+type sessionCacheKey struct {
+	principalID    string
+	hasPrincipal   bool
+	principalMode  string
+	principalPerms string
+	disabledGroups string
+	hasBrowser     bool
+	hasComputer    bool
+	hasOps         bool
+	profiles       *profiles.Manager
+	workflows      *workflows.Engine
+	changeRequests *prwatch.Watches
+	locks          *locks.Table
+	boards         *boards.Dispatcher
+	bots           *bots.Service
+	prompts        *prompts.Library
+	reviews        *review.Runner
+}
+
+const maxCachedSessionServers = 64
+
 // Server exposes Kaji's agent-to-agent orchestration, workspace, terminal, schedule and browser tools over MCP Streamable HTTP. Each MCP session gets its own tool catalog bound to the calling agent or outside client principal (if any), so tool policies and identity are fixed at session start; a principal's grants are also re-checked on every call.
 type Server struct {
 	st      *store.Store
@@ -107,6 +129,9 @@ type Server struct {
 	// done is closed when the daemon stops.
 	done     chan struct{}
 	stopOnce sync.Once
+
+	sessionMu    sync.RWMutex
+	sessionCache map[sessionCacheKey]*sdkmcp.Server
 }
 
 type callerKey struct{}
@@ -163,26 +188,39 @@ func (s *Server) config() protocol.DaemonConfig {
 	return s.deps.Config()
 }
 
+// sharedSchemaCache caches reflected & resolved JSON schemas across every per-session sdkmcp.Server.
+var sharedSchemaCache = sdkmcp.NewSchemaCache()
+
 // catalog registers tools for one MCP session after applying the tool group and provider policies.
 type catalog struct {
-	srv    *sdkmcp.Server
-	caller string
-	cfg    protocol.DaemonConfig
-	policy *protocol.KajiToolsPolicy
-	names  []string
-	// deferred holds the tools a deferred-mode policy withholds until tool_search loads their group (see tool_search.go).
-	deferred []deferredTool
-	mu       sync.Mutex
-	loaded   map[string]bool
+	owner          *Server
+	srv            *sdkmcp.Server
+	caller         string
+	cfg            protocol.DaemonConfig
+	policy         *protocol.KajiToolsPolicy
+	names          []string
+	hasDeferred    bool
+	deferred       []deferredTool
+	deferredByName map[string]int
+	deferredByGrp  map[string][]int
+	mu             sync.Mutex
+	loaded         map[string]bool
 	// principal is the outside client's access principal; nil for in-daemon agents and the owner.
 	principal        *protocol.AccessPrincipal
+	principalPerms   map[protocol.DaemonPermission]struct{}
 	resolvePrincipal func(id string) (protocol.AccessPrincipal, bool)
 	readDir          func(ctx context.Context, dir string) error
 }
 
 func (c *catalog) allows(group, name string) bool {
-	if c.principal != nil && !principalAllows(c.principal, name) {
-		return false
+	if c.principal != nil {
+		need, ok := toolPermissions[name]
+		if !ok {
+			return false
+		}
+		if _, has := c.principalPerms[need]; !has {
+			return false
+		}
 	}
 	return c.cfg.KajiToolGroupEnabled(group) && c.policy.ToolEnabled(name)
 }
@@ -191,19 +229,25 @@ func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHand
 	if !c.allows(group, t.Name) {
 		return
 	}
+	if c.srv == nil {
+		if c.defers(group) {
+			c.hasDeferred = true
+			return
+		}
+		c.names = append(c.names, t.Name)
+		return
+	}
 	if c.principal != nil {
 		name, inner := t.Name, h
 		h = func(ctx context.Context, req *sdkmcp.CallToolRequest, in In) (*sdkmcp.CallToolResult, any, error) {
-			if err := c.authorize(name); err != nil {
-				return nil, nil, err
-			}
-			if err := c.checkReadDir(ctx, name, in); err != nil {
+			if err := c.authorizeAndCheckReadDir(ctx, name, in); err != nil {
 				return nil, nil, err
 			}
 			return inner(ctx, req, in)
 		}
 	}
 	if c.defers(group) {
+		c.hasDeferred = true
 		c.deferred = append(c.deferred, deferTool(group, t, h))
 		return
 	}
@@ -211,42 +255,120 @@ func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHand
 	c.names = append(c.names, t.Name)
 }
 
+func (s *Server) staticSessionCacheKey(cfg protocol.DaemonConfig, principal *protocol.AccessPrincipal) sessionCacheKey {
+	k := sessionCacheKey{
+		hasBrowser:     s.deps.Browser != nil,
+		hasComputer:    s.deps.Computer != nil,
+		hasOps:         s.deps.Ops != nil,
+		profiles:       s.deps.Profiles,
+		workflows:      s.deps.Workflows,
+		changeRequests: s.deps.ChangeRequests,
+		locks:          s.deps.Locks,
+		boards:         s.deps.Boards,
+		bots:           s.deps.Bots,
+		prompts:        s.deps.Prompts,
+		reviews:        s.deps.Reviews,
+	}
+	if len(cfg.DisabledKajiToolGroups) > 0 {
+		k.disabledGroups = strings.Join(cfg.DisabledKajiToolGroups, "\x00")
+	}
+	if principal != nil {
+		k.hasPrincipal = true
+		k.principalID = principal.ID
+		k.principalMode = principal.MaxAgentMode
+		if len(principal.Permissions) > 0 {
+			var b strings.Builder
+			for i, p := range principal.Permissions {
+				if i > 0 {
+					b.WriteByte('\x00')
+				}
+				b.WriteString(string(p))
+			}
+			k.principalPerms = b.String()
+		}
+	}
+	return k
+}
+
+func (s *Server) cachedOrBuildSession(principal *protocol.AccessPrincipal) *sdkmcp.Server {
+	cfg := s.config()
+	key := s.staticSessionCacheKey(cfg, principal)
+	s.sessionMu.RLock()
+	if srv, ok := s.sessionCache[key]; ok {
+		s.sessionMu.RUnlock()
+		return srv
+	}
+	s.sessionMu.RUnlock()
+
+	srv, _ := s.buildSessionWithConfig("", principal, cfg, false)
+	s.sessionMu.Lock()
+	if s.sessionCache == nil || len(s.sessionCache) >= maxCachedSessionServers {
+		s.sessionCache = make(map[sessionCacheKey]*sdkmcp.Server, 8)
+	}
+	s.sessionCache[key] = srv
+	s.sessionMu.Unlock()
+	return srv
+}
+
 // SessionServer builds the MCP server for one session of callerID ("" for an external client with owner authority).
 func (s *Server) SessionServer(callerID string) *sdkmcp.Server {
-	srv, _ := s.buildSession(callerID, nil)
+	if callerID == "" {
+		return s.cachedOrBuildSession(nil)
+	}
+	srv, _ := s.buildSession(callerID, nil, false)
 	return srv
 }
 
 // PrincipalSessionServer builds the MCP server for an outside client that authenticated as p: it lists only the tools p's permissions allow.
 func (s *Server) PrincipalSessionServer(p protocol.AccessPrincipal) *sdkmcp.Server {
-	srv, _ := s.buildSession("", &p)
-	return srv
+	return s.cachedOrBuildSession(&p)
 }
 
 // ToolNames lists the tools a session of callerID lists at start; deferred groups are left out.
 func (s *Server) ToolNames(callerID string) []string {
-	_, names := s.buildSession(callerID, nil)
+	_, names := s.buildSession(callerID, nil, true)
 	return names
 }
 
 // PrincipalToolNames lists the tools an outside client authenticated as p receives.
 func (s *Server) PrincipalToolNames(p protocol.AccessPrincipal) []string {
-	_, names := s.buildSession("", &p)
+	_, names := s.buildSession("", &p, true)
 	return names
 }
 
-func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincipal) (*sdkmcp.Server, []string) {
+func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincipal, namesOnly bool) (*sdkmcp.Server, []string) {
+	return s.buildSessionWithConfig(callerID, principal, s.config(), namesOnly)
+}
+
+func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.AccessPrincipal, cfg protocol.DaemonConfig, namesOnly bool) (*sdkmcp.Server, []string) {
+	var principalCopy *protocol.AccessPrincipal
+	if principal != nil {
+		cp := *principal
+		cp.Permissions = append([]protocol.DaemonPermission(nil), principal.Permissions...)
+		principalCopy = &cp
+	}
 	c := &catalog{
-		srv: sdkmcp.NewServer(&sdkmcp.Implementation{
-			Name:    "kaji-orchestration",
-			Version: "0.2.0",
-		}, nil),
+		owner:            s,
 		caller:           callerID,
-		cfg:              s.config(),
-		loaded:           make(map[string]bool),
-		principal:        principal,
+		cfg:              cfg,
+		principal:        principalCopy,
 		resolvePrincipal: s.deps.Principal,
 		readDir:          s.deps.ReadDir,
+	}
+	if !namesOnly {
+		c.srv = sdkmcp.NewServer(&sdkmcp.Implementation{
+			Name:    "kaji-orchestration",
+			Version: "0.2.0",
+		}, &sdkmcp.ServerOptions{
+			SchemaCache: sharedSchemaCache,
+		})
+		c.loaded = make(map[string]bool)
+	}
+	if principal != nil {
+		c.principalPerms = make(map[protocol.DaemonPermission]struct{}, len(principal.Permissions))
+		for _, perm := range principal.Permissions {
+			c.principalPerms[perm] = struct{}{}
+		}
 	}
 	if callerID != "" {
 		if snap, ok := s.agents.Get(callerID); ok {

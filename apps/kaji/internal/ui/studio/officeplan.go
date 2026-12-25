@@ -352,20 +352,80 @@ func (w *world) officeView(dt float32, f Floor) {
 	p.focus = p.focus.Add(p.aim(w).Sub(p.focus).Scale(ease))
 }
 
+// officeEyeY computes the camera eye Y coordinate without allocating a full scene3d.Camera.
+func (w *world) officeEyeY(aspect float32) float32 {
+	if w.roofView {
+		return ceilingY + .8*w.framingDistance(zoomFar, aspect)*1.16
+	}
+	if v := w.objectView; v != nil {
+		return v.eye.Y
+	}
+	p := w.planner()
+	if p.floor.FirstPerson && !p.floor.ControlRoom && !p.floor.Closeup && w.closeup == 0 {
+		rise := smooth(w.height / jumpHeight)
+		eyeY := w.player.Y + standHead + .08*rise
+		if w.sitting() {
+			eyeY = w.seatPosition().Y + seatedHead
+		}
+		if w.strideMix > 0 {
+			wave := cos(w.gait)
+			eyeY += -.045 * wave * wave * .5 * smooth(w.strideMix) * (1 - rise)
+		}
+		return eyeY
+	}
+	dist, focus := p.dist, p.focus
+	if !p.ready {
+		dist, focus = w.targetDistance(), p.aim(w)
+	}
+	zoom := max(zoomNear, min(zoomFar, dist))
+	dist = w.framingDistance(dist, aspect)
+	pitch := p.pitch
+	if p.floor.ControlRoom {
+		pitch = max(overheadMin, pitch)
+	}
+	fov := float32(officeFOV)
+	if pitch < overheadMin && p.floor.Lift == 0 {
+		mix := smooth(min(1, (overheadMin-pitch)/(overheadMin-lowPitch)))
+		lowDist := 3.2 + 2.8*(zoom-zoomNear)/(zoomFar-zoomNear)
+		dist += (lowDist - dist) * mix
+		focus = focus.Add(w.player.Add(vec{Y: 1.2}).Sub(focus).Scale(mix))
+		fov += (1.18 - fov) * mix * (1 - w.closeup)
+	}
+	if pitch > 0 && pitch < overheadMin && p.floor.Lift == 0 {
+		exit := smooth(min(1, max(0, (pitch-fov*.5-.01)/.16)))
+		safe := max(1, (ceilingY-.42-focus.Y)/sin(pitch))
+		if dist > safe {
+			focus = focus.Add(w.player.Add(vec{Y: focus.Y}).Sub(focus).Scale((1 - safe/dist) * (1 - exit)))
+			dist = safe + (dist-safe)*exit
+		}
+	}
+	sinPitch := sin(pitch)
+	focus.Y = max(focus.Y, .45-sinPitch*dist)
+	eyeY := focus.Y + sinPitch*dist
+	if w.closeup > 0 {
+		at, _, head := w.cast(w.focus, p.floor)
+		mix := smooth(w.closeup)
+		eyeY = eyeY*(1-mix) + (at.Y+head+.77)*mix
+	}
+	if eyeY < ceilingY && w.closeup == 0 && p.floor.Lift == 0 && !p.floor.Portrait && !w.sitting() {
+		flat := cos(pitch) * dist
+		eye := focus.Add(vec{X: sin(w.orbit) * flat, Y: sinPitch * dist, Z: cos(w.orbit) * flat})
+		eye, _ = w.followSightline(eye, focus)
+		return eye.Y
+	}
+	return eyeY
+}
+
 // officeCamera starts at a 55° overhead angle and follows the player through horizontal into an upward view.
 func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 	if w.roofView {
 		at := vec{Y: ceilingY}
 		dir := vec{X: sin(w.orbit) * .6, Y: .8, Z: cos(w.orbit) * .6}
 		dist := w.framingDistance(zoomFar, aspect) * 1.16
-		cam := scene3d.NewPerspectiveCamera(at.Add(dir.Scale(dist)), .82, aspect, .1, dist+150)
-		cam.LookAt(at, vec{Y: 1})
-		return cam
+		return w.setPerspectiveCamera(at.Add(dir.Scale(dist)), .82, aspect, .1, dist+150, at)
 	}
 	if v := w.objectView; v != nil {
-		cam := scene3d.NewPerspectiveCamera(v.eye, .98, aspect, .025, 200)
-		cam.LookAt(v.center, vec{Y: 1})
-		return cam
+		return w.setPerspectiveCamera(v.eye, .98, aspect, .025, 200, v.center)
 	}
 	p := w.planner()
 	if p.floor.FirstPerson && !p.floor.ControlRoom && !p.floor.Closeup && w.closeup == 0 {
@@ -387,9 +447,7 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 			eye = eye.Add(frame{yaw: yaw}.turn(offset).Scale(gaitAmplitude * smooth(w.strideMix) * (1 - rise)))
 		}
 		forward := vec{X: -sin(yaw) * cos(pitch), Y: -sin(pitch), Z: -cos(yaw) * cos(pitch)}
-		cam := scene3d.NewPerspectiveCamera(eye, 1.18, aspect, .04, 200)
-		cam.LookAt(eye.Add(forward), vec{Y: 1})
-		return cam
+		return w.setPerspectiveCamera(eye, 1.18, aspect, .04, 200, eye.Add(forward))
 	}
 	dist, focus := p.dist, p.focus
 	if !p.ready {
@@ -440,9 +498,7 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 		eye, focus = w.followSightline(eye, focus)
 		near = .065
 	}
-	cam := scene3d.NewPerspectiveCamera(eye, fov, aspect, near, 200)
-	cam.LookAt(focus, vec{Y: 1})
-	return cam
+	return w.setPerspectiveCamera(eye, fov, aspect, near, 200, focus)
 }
 
 // Sweep from the player rather than the smoothed aim point, which can lag behind a corner.

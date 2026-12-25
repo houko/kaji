@@ -429,24 +429,43 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 	lastCX, lastCY := -2, -2
 	capture := first
 	next := time.Now()
+	timer := time.NewTimer(0)
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	defer timer.Stop()
+	resetTimer := func(d time.Duration) {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(d)
+	}
 	for {
 		// Wait for the client to take frames before sending more.
 		for seq-acked >= window {
+			resetTimer(stallTimeout)
 			select {
 			case <-ctx.Done():
 				return
 			case a := <-st.acks:
 				acked = max(acked, min(a, seq))
-			case <-time.After(stallTimeout):
+			case <-timer.C:
 				end("the viewer stopped answering")
 				return
 			}
 		}
 		if wait := time.Until(next); wait > 0 {
+			resetTimer(wait)
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(wait):
+			case <-timer.C:
 			}
 		}
 		for drained := false; !drained; {
@@ -466,13 +485,23 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 			}
 		}
 		fw, fh := frameSize(capture.Bounds().Dx(), capture.Bounds().Dy(), st.maxW, st.maxH)
-		if cur == nil || cur.Bounds().Dx() != fw || cur.Bounds().Dy() != fh {
-			cur, prev = image.NewRGBA(image.Rect(0, 0, fw, fh)), nil
+		var frame *image.RGBA
+		zeroCopy := capture.Bounds() == image.Rect(0, 0, fw, fh) && capture.Stride == fw*4
+		if zeroCopy {
+			if prev != nil && (prev.Bounds().Dx() != fw || prev.Bounds().Dy() != fh) {
+				prev = nil
+			}
+			frame = capture
+		} else {
+			if cur == nil || cur.Bounds().Dx() != fw || cur.Bounds().Dy() != fh {
+				cur, prev = image.NewRGBA(image.Rect(0, 0, fw, fh)), nil
+			}
+			scaleInto(cur, capture)
+			frame = cur
 		}
-		scaleInto(cur, capture)
 		capture = nil
 		cx, cy := s.cursorIn(st.display, fw, fh)
-		rects, key := changedRects(prev, cur)
+		rects, key := changedRects(prev, frame)
 		st.errMu.Lock()
 		inputErr := st.inputErr
 		st.inputErr = ""
@@ -483,7 +512,7 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 		header := protocol.RemoteDesktopFrameHeader{Seq: seq + 1, Width: fw, Height: fh, Key: key, CursorX: cx, CursorY: cy, InputError: inputErr}
 		var jpegs [][]byte
 		var err error
-		header.Rects, jpegs, err = encodeRects(cur, rects, st.quality)
+		header.Rects, jpegs, err = encodeRects(frame, rects, st.quality)
 		if err != nil {
 			end(err.Error())
 			return
@@ -500,9 +529,13 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 		}
 		seq++
 		lastCX, lastCY = cx, cy
-		prev, cur = cur, prev
-		if cur == nil {
-			cur = image.NewRGBA(prev.Bounds())
+		if zeroCopy {
+			prev = frame
+		} else {
+			prev, cur = cur, prev
+			if cur == nil {
+				cur = image.NewRGBA(prev.Bounds())
+			}
 		}
 	}
 }
