@@ -44,6 +44,9 @@ func McpTarget(c protocol.McpServerConfig) string {
 	if c.URL != "" {
 		return c.URL
 	}
+	if c.Command == "" {
+		return ""
+	}
 	words := make([]string, 0, len(c.Args)+1)
 	for _, w := range append([]string{c.Command}, c.Args...) {
 		// "${NAME}" names a secret and stays readable; the shell rules below leave it as it is.

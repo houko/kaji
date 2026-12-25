@@ -29,6 +29,12 @@ func TestMcpDraftRoundTrip(t *testing.T) {
 	}
 }
 
+func TestMcpDraftOfANewServerIsEmpty(t *testing.T) {
+	if d := McpDraftOf(protocol.McpServerConfig{}); d != (McpDraft{}) {
+		t.Fatalf("the form of a new server starts with %+v", d)
+	}
+}
+
 func TestMcpDraftRefusesWhatCannotRun(t *testing.T) {
 	for _, d := range []McpDraft{{}, {Target: "docs 'open"}, {Target: "https://"}} {
 		if _, err := d.Config(protocol.McpServerConfig{}); err == nil {
