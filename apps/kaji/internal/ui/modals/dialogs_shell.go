@@ -223,10 +223,22 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 
-	finish := func(err error) {
+	cx.Effect(func() {
+		if sh.AddProjectOpen.Get() {
+			cx.Untrack(func() { cloneDir.Set(sh.CloneParent()) })
+		}
+	})
+
+	// finish ends an addition, and shows the project with land. A clone may take until long after the user closed the dialog, and then does not take them away from where they are.
+	finish := func(err error, land func()) {
 		busy.Set(false)
+		open := sh.AddProjectOpen.GetUntracked()
 		if err != nil {
-			errText.Set(err.Error())
+			if open {
+				errText.Set(err.Error())
+			} else {
+				app.NotifyError(err.Error())
+			}
 			return
 		}
 		errText.Set("")
@@ -235,10 +247,12 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		cloneDir.Set("")
 		name.Set("")
 		sh.AddProjectOpen.Set(false)
-		if !sh.OnboardingOpen.GetUntracked() {
-			app.OpenProjects(state.ProjectsTabList)
+		if open && !sh.OnboardingOpen.GetUntracked() {
+			land()
 		}
 	}
+	listed := func() { app.OpenProjects(state.ProjectsTabList) }
+	made := func(err error) { finish(err, func() { app.Home.Show(true) }) }
 	submit := func() {
 		if busy.GetUntracked() {
 			return
@@ -253,10 +267,10 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			busy.Set(true)
 			app.NotifyInfo(locales.ShellCloning(cx, r))
-			sh.CloneProject(r, strings.TrimSpace(cloneDir.GetUntracked()), finish)
+			sh.CloneProject(r, strings.TrimSpace(cloneDir.GetUntracked()), made)
 		case state.AddProjectNewFolder:
 			busy.Set(true)
-			sh.CreateProjectFolder(strings.TrimSpace(parent.GetUntracked()), name.GetUntracked(), finish)
+			sh.CreateProjectFolder(strings.TrimSpace(parent.GetUntracked()), name.GetUntracked(), made)
 		default:
 			p := strings.TrimSpace(folder.GetUntracked())
 			if p == "" {
@@ -266,13 +280,13 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			busy.Set(true)
 			sh.AddProjects([]string{p}, func(failed map[string]string) {
 				if msg, bad := failed[p]; bad {
-					finish(errorString(msg))
+					finish(errorString(msg), listed)
 					return
 				}
 				if !sh.OnboardingOpen.GetUntracked() {
 					app.Home.PickProject(p)
 				}
-				finish(nil)
+				finish(nil, listed)
 			})
 		}
 	}
@@ -307,7 +321,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return addProjectSheet(cx, app, addProjectForm{
 			folder: folder, repo: repo, cloneDir: cloneDir, parent: parent, name: name,
 			err: errText.Get, busy: busy.Get, tabs: tabs, setTab: setTab, tab: tab,
-			submit: submit, submitLabel: submitLabel, close: func() { setOpen(false) }, added: func() { finish(nil) },
+			submit: submit, submitLabel: submitLabel, close: func() { setOpen(false) }, added: func() { finish(nil, listed) },
 		})
 	}
 	return motion.Dialog{
@@ -336,7 +350,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 								core.Scroll{TestID: "add-project-suggestions", StyleFunc: func() core.Style {
 									// Keep the centered dialog steady as provider history arrives.
 									return core.Style{Height: core.Pt(min(208, max(72, cx.Env().Window().Height-420))), MinHeight: core.Pt(0)}
-								}, Children: []core.Node{shellkit.SuggestionList(cx, app, func() { finish(nil) })}},
+								}, Children: []core.Node{shellkit.SuggestionList(cx, app, func() { finish(nil, listed) })}},
 							},
 						}
 					}),

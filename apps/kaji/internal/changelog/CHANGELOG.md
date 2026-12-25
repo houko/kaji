@@ -32,6 +32,7 @@ What changed since the first release.
 - New worktrees start from the latest state of the base branch on origin.
 - The commit graph goes back to the first commit and can show all branches.
 - Pull says how many commits it brings, checked when the Git pane opens.
+- Cloning a private GitHub repository uses the account of `gh`, a clone that fails says why and leaves nothing behind, and a cloned or new project is ready for its first task.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - A file on another computer can be saved to this one.
 

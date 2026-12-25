@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -186,6 +187,8 @@ type ShellUIState struct {
 	ProjectSuggestionsLoaded  *core.Signal[bool]
 	// AddProjectRepo prefills the clone tab's repository, as a prompt link for a repository not added yet does.
 	AddProjectRepo *core.Signal[string]
+	// cloneParents is the folder the last clone on each host went into, by host.
+	cloneParents *core.Persisted[map[string]string]
 
 	// CommandFilesOnly opens the command center on workspace file search alone (Paseo command-center.files).
 	CommandFilesOnly *core.Signal[bool]
@@ -270,6 +273,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		AddProjectOpen:            core.NewSignal(cx, false),
 		AddProjectTab:             core.NewSignal(cx, AddProjectFolder),
 		AddProjectRepo:            core.NewSignal(cx, ""),
+		cloneParents:              core.NewPersisted(cx, "kaji.cloneParents", map[string]string{}, core.PersistOptions{}),
 		ProjectSuggestions:        core.NewSignalFunc(cx, []protocol.ProjectSuggestion(nil), nil),
 		ProjectSuggestionsLoading: core.NewSignal(cx, false),
 		ProjectSuggestionsLoaded:  core.NewSignal(cx, false),
@@ -902,12 +906,31 @@ func (sh *ShellUIState) dropSuggestions(paths []string, failed map[string]string
 	sh.ProjectSuggestions.Set(next)
 }
 
+// selectCreatedProject picks the project that the add project dialog made. A clone may take until long after the user closed the dialog, and then leaves the task they are writing by now in its project.
 func (sh *ShellUIState) selectCreatedProject(p protocol.Project) {
 	sh.app.upsertProject(p)
-	if sh.OnboardingOpen.GetUntracked() {
+	onboarding := sh.OnboardingOpen.GetUntracked()
+	if onboarding || sh.AddProjectOpen.GetUntracked() {
 		sh.app.Home.SetProject(p.ID)
-	} else {
+	}
+	if !onboarding {
 		sh.app.SelectedProjID.Set(p.ID)
+	}
+}
+
+// CloneParent is the folder the last clone on the active host went into, "" for the host's default.
+func (sh *ShellUIState) CloneParent() string {
+	return sh.cloneParents.GetUntracked()[sh.app.ActiveHostID.GetUntracked()]
+}
+
+func (sh *ShellUIState) rememberCloneParent(host, dir string) {
+	book := maps.Clone(sh.cloneParents.GetUntracked())
+	if book == nil {
+		book = map[string]string{}
+	}
+	book[host] = dir
+	if err := sh.cloneParents.Set(book); err != nil {
+		sh.app.NotifyError(err.Error())
 	}
 }
 
@@ -940,7 +963,7 @@ func (sh *ShellUIState) CreateProjectFolder(parent, name string, done func(err e
 	}()
 }
 
-// CloneProject clones a GitHub repository on the host into a folder named after it inside parentDir (the host's default location when empty) and adds it as a project (Paseo add-project-flow clone-tab).
+// CloneProject clones a GitHub repository on the host into a folder named after it inside parentDir (the home folder on the host when empty) and adds it as a project (Paseo add-project-flow clone-tab).
 func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error)) {
 	app := sh.app
 	cl := app.Client()
@@ -954,8 +977,9 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error
 	if parentDir != "" {
 		targetDir = JoinHostPath(parentDir, RepoFolderName(repo))
 	}
+	host := app.ActiveHostID.GetUntracked()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), protocol.GitCloneTimeout+time.Minute)
 		defer cancel()
 		path, proj, err := cl.CloneRepo(ctx, repo, targetDir, "https")
 		app.Scope.Post(func() {
@@ -963,6 +987,7 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error
 				err = errors.New(locales.DaemonNotConnected(app.Scope))
 			}
 			if err == nil {
+				sh.rememberCloneParent(host, parentDir)
 				if proj != nil {
 					sh.selectCreatedProject(*proj)
 				}

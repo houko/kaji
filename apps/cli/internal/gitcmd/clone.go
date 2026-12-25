@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func NewCloneCmd() *cobra.Command {
@@ -19,7 +20,7 @@ func NewCloneCmd() *cobra.Command {
 		Short: "Clone a GitHub repository and register it as a Kaji project",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			ctx, cancel := context.WithTimeout(context.Background(), protocol.GitCloneTimeout+time.Minute)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if err != nil {
@@ -36,7 +37,7 @@ func NewCloneCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", "", "Target directory path")
+	cmd.Flags().StringVar(&dir, "dir", "", "Target directory path (default: a folder named after the repository in the host's home folder)")
 	cmd.Flags().StringVar(&proto, "protocol", "https", "Clone protocol (https or ssh)")
 	return cmd
 }
