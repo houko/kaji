@@ -72,7 +72,7 @@ func (s *phoneScripts) setup(cx *core.Scope) core.Node {
 				id := strconv.Itoa(core.Untracked(cx, c).Index)
 				return s.logged(cx, loggedRow{id: "setup-command-" + id, lead: setupStatusIcon(cx, func() protocol.WorkspaceSetupStatus { return commandStatus(c()) }, 18), name: func() string { return c().Command }, value: func() string {
 					return phoneSpan(cx, time.Duration(c().DurationMs)*time.Millisecond)
-				}, log: func() string { return renderSetupLog(c().Log) }, open: core.Untracked(cx, c).Status == protocol.SetupCommandFailed})
+				}, log: func() string { return renderSetupLog(c().Log) }, status: func() string { return setupStatusLabel(cx, commandStatus(c())) }, open: core.Untracked(cx, c).Status == protocol.SetupCommandFailed})
 			}),
 			core.Show{When: runnable, Then: func(cx *core.Scope) core.Node {
 				return phone.Pad(0, phone.Button{TestID: "btn-setup-run", Icon: lucide.Hammer, Text: func() string {
@@ -98,8 +98,10 @@ type loggedRow struct {
 	lead         core.Node
 	name, detail func() string
 	value, log   func() string
-	end          core.Node
-	open         bool
+	// status says to assistive technology what lead shows. It is nil when value does.
+	status func() string
+	end    core.Node
+	open   bool
 }
 
 func (s *phoneScripts) logged(cx *core.Scope, r loggedRow) core.Node {
@@ -113,6 +115,15 @@ func (s *phoneScripts) logged(cx *core.Scope, r loggedRow) core.Node {
 	if r.value != nil {
 		kids = append(kids, phone.Label(r.value, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1))
 	}
+	label := func() string {
+		parts := []string{r.name()}
+		for _, part := range []func() string{r.status, r.value} {
+			if part != nil {
+				parts = append(parts, part())
+			}
+		}
+		return phone.Spoken(parts...)
+	}
 	has := func() bool { return strings.TrimSpace(r.log()) != "" }
 	kids = append(kids, core.Show{When: has, Then: func(*core.Scope) core.Node {
 		return theme.Icon(func() *core.SVG {
@@ -124,7 +135,7 @@ func (s *phoneScripts) logged(cx *core.Scope, r loggedRow) core.Node {
 	}})
 	return core.View{TestID: r.id, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{
-			base.Button{TestID: nonEmpty(r.toggle, r.id+"-toggle"), LabelFunc: r.name, Expanded: open.Get, Disabled: func() bool { return !has() }, OnPress: func(core.PressEvent) { open.Set(!open.GetUntracked()) },
+			base.Button{TestID: nonEmpty(r.toggle, r.id+"-toggle"), LabelFunc: label, Expanded: open.Get, Disabled: func() bool { return !has() }, OnPress: func(core.PressEvent) { open.Set(!open.GetUntracked()) },
 				Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(56), Padding: core.Symmetric(8, phone.Inset)}), StyleFunc: phone.Pressed(cx), Children: kids},
 			r.end,
 		}},
