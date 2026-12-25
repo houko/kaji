@@ -143,6 +143,35 @@ func DotRunning(dark bool) core.Color {
 	return core.RGB(0x268ae0)
 }
 
+// The Text* colors are the status dots' hues as text and glyphs: in light deep enough to read on paper, in dark the dots' own.
+func TextSuccess(dark bool) core.Color {
+	if dark {
+		return DotSuccess(true)
+	}
+	return core.RGB(0x1b6b35)
+}
+
+func TextDanger(dark bool) core.Color {
+	if dark {
+		return DotDanger(true)
+	}
+	return core.RGB(0xb3231c)
+}
+
+func TextWarning(dark bool) core.Color {
+	if dark {
+		return DotWarning(true)
+	}
+	return core.RGB(0x8a4b00)
+}
+
+func TextRunning(dark bool) core.Color {
+	if dark {
+		return DotRunning(true)
+	}
+	return core.RGB(0x1257a0)
+}
+
 // SidebarSurface returns Paseo's quiet sidebar fill slightly recessed from the main surface.
 func SidebarSurface(cx *core.Scope) core.Color {
 	if c, ok := cx.Palette().Colors[sidebarRole]; ok {

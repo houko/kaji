@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -346,14 +347,92 @@ func TestClaudeCommandsSkillsAndSettingsModels(t *testing.T) {
 	if !ids["glm-5.1"] || !ids["glm-4.5-air"] || !ids["claude-opus-5-5"] {
 		t.Fatalf("settings models missing: %v", ids)
 	}
+	if pinned := findModel(cat.Models, "claude-opus-5-5"); !hasOption(pinned.ThinkingOptions, "xhigh") || pinned.IsDefault {
+		t.Fatalf("a full Claude name takes its family's thinking levels: %+v", pinned)
+	}
+	if glm := findModel(cat.Models, "glm-5.1"); hasOption(glm.ThinkingOptions, "xhigh") || glm.DefaultThinkingOptionID != "high" {
+		t.Fatalf("a gateway's model takes the standard thinking levels: %+v", glm)
+	}
+
+	// An alias in settings.json is the built-in choice, not a second one.
+	write(filepath.Join(configDir, "settings.json"), `{"model":"opus"}`)
+	cat, err = cl.FetchCatalog(context.Background(), launch)
+	if err != nil {
+		t.Fatal(err)
+	}
 	count := 0
 	for _, m := range cat.Models {
-		if m.ID == "claude-opus-5-5" {
+		if m.ID == "opus" {
 			count++
 		}
 	}
 	if count != 1 {
-		t.Fatalf("manifest model duplicated %d times", count)
+		t.Fatalf("the opus alias is listed %d times", count)
+	}
+}
+
+func hasOption(options []protocol.AgentSelectOption, id string) bool {
+	return slices.ContainsFunc(options, func(o protocol.AgentSelectOption) bool { return o.ID == id })
+}
+
+func TestClaudeCatalogOffersAliases(t *testing.T) {
+	cl := NewClaudeProvider(protocol.ProviderUserConf{})
+	cat, err := cl.FetchCatalog(context.Background(), LaunchOverride{Env: map[string]string{"CLAUDE_CONFIG_DIR": t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, m := range cat.Models {
+		ids = append(ids, m.ID)
+		if strings.ContainsAny(m.ID+m.Label+m.Description, "0123456789") {
+			t.Errorf("built-in model names a version: %+v", m)
+		}
+		if m.ContextWindowMaxTokens != 0 {
+			t.Errorf("%s claims a context window of %d", m.ID, m.ContextWindowMaxTokens)
+		}
+		if m.IsDefault != (m.ID == "opus") || !m.IsSelectable {
+			t.Errorf("%s: default %v, selectable %v", m.ID, m.IsDefault, m.IsSelectable)
+		}
+		if len(m.ThinkingOptions) != 5 || !hasOption(m.ThinkingOptions, m.DefaultThinkingOptionID) {
+			t.Errorf("%s thinking = %+v, default %q", m.ID, m.ThinkingOptions, m.DefaultThinkingOptionID)
+		}
+	}
+	if got := strings.Join(ids, ","); got != "opus,fable,sonnet,haiku" {
+		t.Fatalf("models = %s", got)
+	}
+	controls := map[string]string{}
+	for _, c := range cat.Controls {
+		controls[c.Key] = strings.Join(c.Models, ",")
+	}
+	if controls["fast_mode"] != "opus,fable" || controls["ultracode"] != "opus,fable,sonnet,haiku" {
+		t.Fatalf("controls = %v", controls)
+	}
+}
+
+func TestClaudeFastModeByFamily(t *testing.T) {
+	for model, want := range map[string]bool{
+		"": true, "opus": true, "opus[1m]": true, "fable": true, "claude-opus-5-5": true, "claude-opus-99[1m]": true, "claude-fable-99": true,
+		"sonnet": false, "haiku": false, "claude-sonnet-5-5": false, "opusplan": false, "glm-5.1": false,
+	} {
+		args := claudeOptionArgs(TurnRequest{Model: model, Options: map[string]any{"fast_mode": true}})
+		if got, want := strings.Join(args, " "), fmt.Sprintf(`--settings {"fastMode":%v}`, want); got != want {
+			t.Errorf("%q: args %s, want %s", model, got, want)
+		}
+	}
+}
+
+func TestClaudeProfileDefaultModelByFullName(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	conf := protocol.ProviderUserConf{BinaryPath: "/nonexistent", DefaultModel: "claude-sonnet-5-5"}
+	p := newProfileProvider("claude", "claude", NewClaudeProvider(conf), conf)
+	var defaults []string
+	for _, m := range p.Snapshot(context.Background()).Models {
+		if m.IsDefault {
+			defaults = append(defaults, m.ID)
+		}
+	}
+	if strings.Join(defaults, ",") != "claude-sonnet-5-5" {
+		t.Fatalf("default models = %v", defaults)
 	}
 }
 

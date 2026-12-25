@@ -283,7 +283,7 @@ func (c *agentConversation) entryNode(cx *core.Scope, item func() chatview.Entry
 	var node core.Node
 	switch item().Kind {
 	case chatview.EntryToolGroup:
-		node = toolGroupNode(cx, c.app, c.agentID, item, c.conv, c.promptRefs)
+		node = toolGroupNode(cx, c.app, c.agentID, item, c.conv, c.promptRefs, func(first, last int64) bool { return c.held.Get().holds(c.agentID(), first, last) })
 	case chatview.EntryTurnSummary:
 		node = turnSummaryNode(cx, item, c.toggleTurn)
 	default:

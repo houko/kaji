@@ -1,0 +1,43 @@
+//go:build !js
+
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"log"
+)
+
+// UnreadableRow is a project, workspace or agent whose record does not parse. The lists leave it out and the database keeps it as it is. Its columns still say what it belongs to, so that cleanup does not take it for one that does not exist.
+type UnreadableRow struct {
+	ID string
+	// ParentID is the project of a workspace or the workspace of an agent.
+	ParentID string
+	// Cwd is the directory of the project, workspace or agent.
+	Cwd string
+}
+
+// scanRecords reads rows of id, parent, directory and JSON record from table, setting aside those whose record does not parse.
+func scanRecords[T any](s *Store, table string, rows *sql.Rows) ([]T, []UnreadableRow, error) {
+	defer rows.Close()
+	var out []T
+	var unreadable []UnreadableRow
+	for rows.Next() {
+		var row UnreadableRow
+		var raw string
+		if err := rows.Scan(&row.ID, &row.ParentID, &row.Cwd, &raw); err != nil {
+			return nil, nil, err
+		}
+		var v T
+		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+			// The lists are read all the time; once per row is enough.
+			if _, told := s.toldUnreadable.LoadOrStore(table+"/"+row.ID, true); !told {
+				log.Printf("store: left out %s %s, whose record cannot be read: %v", table, row.ID, err)
+			}
+			unreadable = append(unreadable, row)
+			continue
+		}
+		out = append(out, v)
+	}
+	return out, unreadable, rows.Err()
+}

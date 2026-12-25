@@ -598,7 +598,7 @@ func (s *claudeSession) terminate(waitErr error) {
 			if msg == "" {
 				msg = "claude exited before the turn completed"
 			}
-			err = fmt.Errorf("claude exited with error: %s", msg)
+			err = claudeExitError(msg)
 		}
 		s.finishTurn(turn, err)
 	}

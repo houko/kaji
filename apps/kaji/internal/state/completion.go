@@ -117,11 +117,7 @@ func (sh *ShellUIState) DoneWorkspaces(ids []string) {
 	}
 	sh.ClearSelection()
 	if completed[cur] != "" && app.ActiveNav.GetUntracked() == NavWorkspace {
-		next := NextAfterDone(order, cur)
-		if next == "" && !slices.Contains(order, cur) && len(order) > 0 {
-			next = order[0]
-		}
-		if next != "" {
+		if next := nextNeeding(order, cur); next != "" {
 			app.SelectWorkspace(next)
 		}
 	}

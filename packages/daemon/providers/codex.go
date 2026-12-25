@@ -671,10 +671,22 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	// 3b. Forward mid-turn steer messages over JSON-RPC `turn/steer` while the turn is running.
-	steerStop := make(chan struct{})
-	defer close(steerStop)
-	if req.SteerCh != nil {
+	steerStop, steerDone := make(chan struct{}), make(chan struct{})
+	// endSteering returns once no message is on its way any more, so the result names every one that did not arrive.
+	endSteering := func() {
+		close(steerStop)
+		<-steerDone
+	}
+	undelivered := func(text string) {
+		resMu.Lock()
+		result.Undelivered = append(result.Undelivered, text)
+		resMu.Unlock()
+	}
+	if req.SteerCh == nil {
+		close(steerDone)
+	} else {
 		go func() {
+			defer close(steerDone)
 			for {
 				select {
 				case <-steerStop:
@@ -693,6 +705,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 					tidCopy, turnCopy := threadID, turnID
 					resMu.Unlock()
 					if tidCopy == "" {
+						undelivered(steerText)
 						continue
 					}
 					steerParams := map[string]any{
@@ -703,8 +716,11 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 						steerParams["expectedTurnId"] = turnCopy
 					}
 					sctx, scancel := context.WithTimeout(ctx, 5*time.Second)
-					_, _ = callRPC(sctx, "turn/steer", steerParams)
+					_, err := callRPC(sctx, "turn/steer", steerParams)
 					scancel()
+					if err != nil {
+						undelivered(steerText)
+					}
 				}
 			}
 		}()
@@ -713,6 +729,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	// 4. Wait for turn completion or context cancellation (sending turn/interrupt).
 	select {
 	case err := <-turnDone:
+		endSteering()
 		resMu.Lock()
 		out := result
 		resMu.Unlock()
@@ -728,6 +745,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 		return out, false, nil
 	case <-ctx.Done():
+		endSteering()
 		resMu.Lock()
 		tidCopy, turnCopy := threadID, turnID
 		out := result

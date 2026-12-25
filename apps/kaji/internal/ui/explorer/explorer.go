@@ -45,6 +45,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	newEntryName := core.NewSignal(cx, "")
 	renamingPath := core.NewSignal(cx, "")
 	renameDraft := core.NewSignal(cx, "")
+	renameError := core.NewSignal(cx, "")
+	renameBusy := false
 	openMenuPath := core.NewSignal(cx, "")
 	// deletingPath is the entry the delete confirmation asks about: the daemon removes it and everything under it for good.
 	deletingPath := core.NewSignal(cx, "")
@@ -122,6 +124,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			expanded.Set(map[string]bool{})
 			listings.Set(map[string][]protocol.FileEntry{})
 			filterQuery.Set("")
+			renamingPath.Set("")
 		})
 	})
 
@@ -293,26 +296,44 @@ func (v View) Render(cx *core.Scope) core.Node {
 		newRel := strings.TrimSpace(renameDraft.GetUntracked())
 		cl := app.Client()
 		ws := app.SelectedWorkspace()
-		renamingPath.Set("")
-		renameDraft.Set("")
-		if oldRel == "" || newRel == "" || oldRel == newRel || cl == nil || ws == nil {
+		if renameBusy {
 			return
 		}
+		if oldRel == "" || newRel == "" || oldRel == newRel || cl == nil || ws == nil {
+			renamingPath.Set("")
+			return
+		}
+		renameBusy = true
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			if err := cl.RenameFile(ctx, ws.Cwd, oldRel, newRel); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
-				return
-			}
+			err := cl.RenameFile(ctx, ws.Cwd, oldRel, newRel)
 			app.Scope.Post(func() {
-				if app.OpenFilePath.GetUntracked() == oldRel {
+				renameBusy = false
+				// Another workspace may be on screen by now, with a file of the same path.
+				here := app.SelectedWorkspaceID.GetUntracked() == ws.ID
+				asking := here && renamingPath.GetUntracked() == oldRel
+				if err != nil {
+					// The name stays to be corrected, unless the field is gone.
+					if asking {
+						renameError.Set(err.Error())
+					} else {
+						app.NotifyError(err.Error())
+					}
+					return
+				}
+				if asking {
+					renamingPath.Set("")
+				}
+				if here && app.OpenFilePath.GetUntracked() == oldRel {
 					app.OpenFile(newRel)
 				}
 				app.NotifyInfo(locales.ExplorerRenamed(cx, newRel))
 				refreshTree()
 			})
-			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			if err == nil {
+				app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			}
 		}()
 	}
 
@@ -590,7 +611,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 										core.Show{
 											When: func() bool { return renamingPath.Get() != "" },
 											Then: func(cx *core.Scope) core.Node {
-												return core.View{
+												bar := core.View{
 													TestID: "explorer-rename-bar",
 													Style:  core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter},
 													Children: []core.Node{
@@ -615,6 +636,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 														},
 													},
 												}
+												return core.Group{bar, core.Show{
+													When: func() bool { return renameError.Get() != "" },
+													Then: func(cx *core.Scope) core.Node {
+														return core.View{TestID: "explorer-rename-error", Style: core.Style{Padding: core.Symmetric(4, 0)}, Children: []core.Node{theme.Textf(renameError.Get, 12, ui.Regular, colors.Danger)}}
+													},
+												}}
 											},
 										},
 										core.Show{
@@ -638,6 +665,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 															onRename: func(e protocol.FileEntry) {
 																renamingPath.Set(e.Path)
 																renameDraft.Set(e.Path)
+																renameError.Set("")
 															},
 															onDelete: deletingPath.Set,
 														})
@@ -1148,6 +1176,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 						},
 					},
 					motion.MenuItem{
+						TestID:   "explorer-rename-" + e.Name,
 						TextFunc: func() string { return locales.ExplorerRename(cx) },
 						Icon:     lucide.Pencil,
 						OnSelect: func() {
