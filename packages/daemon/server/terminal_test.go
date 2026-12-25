@@ -147,3 +147,10 @@ func TestTerminalActivityRenameInputAndCapture(t *testing.T) {
 		t.Fatalf("CaptureTerminal still returns the output: %q, %v", out, err)
 	}
 }
+
+func TestTerminalOfAnUnknownWorkspace(t *testing.T) {
+	cl, _ := arenaDaemon(t)
+	if info, err := cl.CreateTerminal(t.Context(), protocol.CreateTerminalRequest{WorkspaceID: "nope"}); err == nil || !strings.Contains(err.Error(), "workspace not found: nope") {
+		t.Fatalf("terminal = %+v %v", info, err)
+	}
+}

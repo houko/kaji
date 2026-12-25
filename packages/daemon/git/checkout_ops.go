@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -32,8 +31,6 @@ const (
 
 var (
 	errDetachedHead       = errors.New("Cannot rename branch in detached HEAD state")
-	conflictStatusLineRe  = regexp.MustCompile(`^(UU|AA|DD|AU|UA|UD|DU)\s`)
-	conflictOutputRe      = regexp.MustCompile(`(?i)CONFLICT|Automatic merge failed`)
 	actionsRunURLRe       = regexp.MustCompile(`/actions/runs/(\d+)(?:/job(?:s)?/(\d+))?`)
 	branchSlugValidCharRe = regexp.MustCompile(`^[a-z0-9\-/]+$`)
 )
@@ -87,6 +84,44 @@ func (s *Service) isDirty(ctx context.Context, cwd string) (bool, error) {
 	return strings.TrimSpace(out) != "", nil
 }
 
+// trackedChanges reports whether tracked files of cwd differ from HEAD, staged or not.
+func trackedChanges(ctx context.Context, cwd string) (bool, error) {
+	out, err := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no")
+	return strings.TrimSpace(out) != "", err
+}
+
+// headCommit is the commit checked out in cwd, or "" before the first one.
+func headCommit(ctx context.Context, cwd string) string {
+	return strings.TrimSpace(runGitOut(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"))
+}
+
+// refuseUnfinished fails while another merge, rebase, cherry-pick or revert waits in cwd: it is the user's to finish, and undoing a failed merge would drop it.
+func refuseUnfinished(ctx context.Context, cwd string) error {
+	op, err := unfinishedOperation(ctx, cwd)
+	if err != nil {
+		return err
+	}
+	if op != "" {
+		return NewCheckoutError(protocol.CheckoutErrNotAllowed, fmt.Sprintf("Another %s is not finished in %s: finish or abort it first", op, cwd))
+	}
+	return nil
+}
+
+// readyToMerge fails unless a merge in cwd can be undone without a loss: no operation waits there and no tracked file has uncommitted changes. Untracked files do not matter, a merge never touches them.
+func (s *Service) readyToMerge(ctx context.Context, cwd string) error {
+	if err := refuseUnfinished(ctx, cwd); err != nil {
+		return err
+	}
+	dirty, err := trackedChanges(ctx, cwd)
+	if err != nil {
+		return err
+	}
+	if dirty {
+		return NewCheckoutError(protocol.CheckoutErrNotAllowed, cwd+" has uncommitted changes: commit or stash them first")
+	}
+	return nil
+}
+
 func (s *Service) refExists(ctx context.Context, cwd, ref string) bool {
 	_, err := runGit(ctx, cwd, "show-ref", "--verify", "--quiet", ref)
 	return err == nil
@@ -106,8 +141,8 @@ func (s *Service) worktreePathForBranch(ctx context.Context, cwd, branch string)
 	return ""
 }
 
-// resolveMergeTargetBranch strips refs/heads/ and origin/ from a base ref, refusing other remotes, as Paseo's resolveMergeTargetBranch does.
-func resolveMergeTargetBranch(baseRef string) (string, error) {
+// MergeTargetBranch names the local branch a merge into baseRef changes. It strips refs/heads/ and origin/ from a base ref, refusing other remotes, as Paseo's resolveMergeTargetBranch does.
+func MergeTargetBranch(baseRef string) (string, error) {
 	ref := strings.TrimSpace(baseRef)
 	if strings.HasPrefix(ref, "refs/remotes/") && !strings.HasPrefix(ref, "refs/remotes/origin/") {
 		return "", NewCheckoutError(protocol.CheckoutErrNotAllowed, "No local merge target is recorded for base ref "+ref)
@@ -118,7 +153,7 @@ func resolveMergeTargetBranch(baseRef string) (string, error) {
 	return ref, nil
 }
 
-// MergeToBase merges the current branch of cwd into its base branch, in the worktree that has the base checked out or, failing that, in cwd itself (restoring the original branch afterwards). Strategy "squash" commits a squash merge.
+// MergeToBase merges the current branch of cwd into its base branch, in the worktree that has the base checked out or, failing that, in cwd itself (restoring the original branch afterwards). Strategy "squash" commits a squash merge. The merge is refused while that worktree has an unfinished operation or uncommitted changes to tracked files, and leaves it as it was when it fails.
 func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseRequest) (string, error) {
 	cwd := req.Cwd
 	if err := s.requireRepo(ctx, cwd); err != nil {
@@ -132,7 +167,7 @@ func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseReque
 	if strings.TrimSpace(baseRef) == "" {
 		baseRef = s.DefaultBranch(ctx, cwd)
 	}
-	base, err := resolveMergeTargetBranch(baseRef)
+	base, err := MergeTargetBranch(baseRef)
 	if err != nil {
 		return "", err
 	}
@@ -142,6 +177,10 @@ func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseReque
 	if base == current {
 		return "", NewCheckoutError(protocol.CheckoutErrNotAllowed, "Cannot merge a branch into itself")
 	}
+	hasLocal := s.refExists(ctx, cwd, "refs/heads/"+base)
+	if !hasLocal && !s.refExists(ctx, cwd, "refs/remotes/origin/"+base) {
+		return "", NewCheckoutError(protocol.CheckoutErrNotAllowed, "branch not found: "+base)
+	}
 	if req.RequireCleanTarget {
 		if dirty, err := s.isDirty(ctx, cwd); err != nil {
 			return "", err
@@ -149,46 +188,61 @@ func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseReque
 			return "", NewCheckoutError(protocol.CheckoutErrNotAllowed, "Working directory has uncommitted changes.")
 		}
 	}
-	currentRoot, err := s.RepoRoot(ctx, cwd)
-	if err != nil {
+	operationCwd := s.worktreePathForBranch(ctx, cwd, base)
+	switching := operationCwd == ""
+	if switching {
+		if operationCwd, err = s.RepoRoot(ctx, cwd); err != nil {
+			return "", err
+		}
+	}
+	if err := s.readyToMerge(ctx, operationCwd); err != nil {
 		return "", err
 	}
-	operationCwd := s.worktreePathForBranch(ctx, cwd, base)
-	if operationCwd == "" {
-		operationCwd = currentRoot
-	}
-	sameCheckout := filepath.Clean(operationCwd) == filepath.Clean(currentRoot)
-	originalBranch := s.CurrentBranch(ctx, operationCwd)
 
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	if sameCheckout && originalBranch != "" && originalBranch != base {
-		defer func() {
-			_, _ = runGit(mctx, operationCwd, "checkout", originalBranch)
-		}()
+	if switching {
+		if _, err := runGit(mctx, operationCwd, "checkout", base, "--"); err != nil {
+			return "", err
+		}
 	}
+	head := headCommit(ctx, operationCwd)
 	mergeErr := func() error {
-		if _, err := runGit(mctx, operationCwd, "checkout", base); err != nil {
+		if req.Strategy != protocol.MergeMethodSquash {
+			_, err := runGit(mctx, operationCwd, "merge", "--no-edit", current)
 			return err
 		}
-		if req.Strategy == protocol.MergeMethodSquash {
-			if _, err := runGit(mctx, operationCwd, "merge", "--squash", current); err != nil {
-				return err
-			}
-			msg := strings.TrimSpace(req.CommitMessage)
-			if msg == "" {
-				msg = fmt.Sprintf("Squash merge %s into %s", current, base)
-			}
-			_, err := runGit(mctx, operationCwd, "commit", "-m", msg)
+		if _, err := runGit(mctx, operationCwd, "merge", "--squash", current); err != nil {
 			return err
 		}
-		_, err := runGit(mctx, operationCwd, "merge", "--no-edit", current)
+		if !s.HasStagedChanges(mctx, operationCwd) {
+			return NewCheckoutError(protocol.CheckoutErrNotAllowed, fmt.Sprintf("%s already has every change of %s", base, current))
+		}
+		msg := strings.TrimSpace(req.CommitMessage)
+		if msg == "" {
+			msg = fmt.Sprintf("Squash merge %s into %s", current, base)
+		}
+		_, err := runGit(mctx, operationCwd, "commit", "-m", msg)
 		return err
 	}()
 	if mergeErr != nil {
-		if conflict := s.detectMergeConflict(mctx, operationCwd, mergeErr, fmt.Sprintf("Merge conflict while merging %s into %s", current, base)); conflict != nil {
-			return "", conflict
+		mergeErr = undoMerge(ctx, operationCwd, head, true, mergeErr, fmt.Sprintf("Merge conflict while merging %s into %s", current, base))
+	}
+	if switching {
+		rctx, cancel := cleanupContext(ctx)
+		defer cancel()
+		if _, err := runGit(rctx, operationCwd, "checkout", current, "--"); err != nil {
+			if mergeErr == nil {
+				return "", fmt.Errorf("merged %s into %s, but %s is still on %s: %w", current, base, operationCwd, base, err)
+			}
+			return "", fmt.Errorf("%w; %s is still on %s: %w", mergeErr, operationCwd, base, err)
 		}
+		if mergeErr != nil && !hasLocal {
+			// The checkout made the local branch from origin's.
+			_, _ = runGit(rctx, operationCwd, "branch", "-D", "--", base)
+		}
+	}
+	if mergeErr != nil {
 		return "", mergeErr
 	}
 	return operationCwd, nil
@@ -219,6 +273,13 @@ func (s *Service) MergeFromBase(ctx context.Context, req protocol.MergeFromBaseR
 			return NewCheckoutError(protocol.CheckoutErrNotAllowed, "Working directory has uncommitted changes.")
 		}
 	}
+	if err := refuseUnfinished(ctx, cwd); err != nil {
+		return err
+	}
+	dirty, err := trackedChanges(ctx, cwd)
+	if err != nil {
+		return err
+	}
 	best, err := s.mostAheadBaseRef(ctx, cwd, baseRef)
 	if err != nil {
 		return err
@@ -228,11 +289,9 @@ func (s *Service) MergeFromBase(ctx context.Context, req protocol.MergeFromBaseR
 	}
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
+	head := headCommit(ctx, cwd)
 	if _, err := runGit(mctx, cwd, "merge", "--no-edit", best); err != nil {
-		if conflict := s.detectMergeConflict(mctx, cwd, err, fmt.Sprintf("Merge conflict while merging %s into %s. Please merge manually.", best, current)); conflict != nil {
-			return conflict
-		}
-		return err
+		return undoMerge(ctx, cwd, head, !dirty, err, fmt.Sprintf("Merge conflict while merging %s into %s. Please merge manually.", best, current))
 	}
 	return nil
 }
@@ -275,38 +334,43 @@ func (s *Service) mostAheadBaseRef(ctx context.Context, cwd, baseRef string) (st
 	return name, nil
 }
 
-// detectMergeConflict collects unmerged paths after a failed merge; when there are any (or git reported a conflict) it aborts the merge and returns a MERGE_CONFLICT error.
-func (s *Service) detectMergeConflict(ctx context.Context, cwd string, mergeErr error, message string) *protocol.CheckoutError {
-	seen := map[string]bool{}
-	var files []string
-	add := func(p string) {
-		p = strings.TrimSpace(p)
-		if p != "" && !seen[p] {
-			seen[p] = true
-			files = append(files, p)
-		}
-	}
-	if out, err := runGit(ctx, cwd, "diff", "--name-only", "--diff-filter=U"); err == nil {
-		for _, l := range strings.Split(out, "\n") {
-			add(l)
-		}
-	}
-	if out, err := runGit(ctx, cwd, "status", "--porcelain"); err == nil {
-		for _, l := range strings.Split(out, "\n") {
-			if conflictStatusLineRe.MatchString(l) && len(l) > 3 {
-				add(l[3:])
+// cleanupContext is for putting a checkout back after a command failed, which the end of ctx may have caused.
+func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return withMutationTimeout(context.WithoutCancel(ctx))
+}
+
+// undoMerge puts cwd back to how it was before the merge that failed with mergeErr, and returns the error to report: MERGE_CONFLICT with message when files conflicted, else mergeErr. The caller has checked that no other operation was in progress. head is the commit cwd was on, and clean says that its tracked files had no changes; otherwise only a merge that git did start is aborted, which keeps the changes.
+func undoMerge(ctx context.Context, cwd, head string, clean bool, mergeErr error, message string) error {
+	ctx, cancel := cleanupContext(ctx)
+	defer cancel()
+	files := unmergedFiles(ctx, cwd)
+	undoErr := func() error {
+		if _, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"); err == nil {
+			if _, err := runGit(ctx, cwd, "merge", "--abort"); err == nil || !clean {
+				return err
 			}
 		}
+		if !clean {
+			return nil
+		}
+		// A squash merge leaves no MERGE_HEAD to abort. A hard reset is for files that a hook changed before it failed.
+		if _, err := runGit(ctx, cwd, "reset", "--merge", head); err == nil {
+			return nil
+		}
+		_, err := runGit(ctx, cwd, "reset", "--hard", head)
+		return err
+	}()
+	left := ""
+	if undoErr != nil {
+		left = fmt.Sprintf("; the unfinished merge is still in %s: %v", cwd, undoErr)
 	}
-	if len(files) == 0 && !conflictOutputRe.MatchString(mergeErr.Error()) {
-		return nil
+	if len(files) > 0 {
+		return &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: message + left, ConflictFiles: files, Operation: protocol.GitOperationMerge}
 	}
-	// A squash merge leaves no MERGE_HEAD, so merge --abort fails there; reset --merge restores the same state.
-	if _, err := runGit(ctx, cwd, "merge", "--abort"); err != nil {
-		_, _ = runGit(ctx, cwd, "reset", "--merge")
+	if left != "" {
+		return errors.New(mergeErr.Error() + left)
 	}
-	sort.Strings(files)
-	return &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: message, ConflictFiles: files, Operation: protocol.GitOperationMerge}
+	return mergeErr
 }
 
 // ValidateBranchSlug ports Paseo's validateBranchSlug (protocol/src/branch-slug.ts).
@@ -345,6 +409,11 @@ func (s *Service) RenameBranch(ctx context.Context, cwd, newName string) (string
 	return s.CurrentBranch(ctx, cwd), nil
 }
 
+// BranchCommit is the commit local branch name points at, or "" when there is no such branch.
+func (s *Service) BranchCommit(ctx context.Context, cwd, name string) string {
+	return strings.TrimSpace(runGitOut(ctx, cwd, "rev-parse", "--verify", "--quiet", "refs/heads/"+name))
+}
+
 // ValidateBranch reports whether a branch exists locally or only on origin, after checking it is a well-formed ref name.
 func (s *Service) ValidateBranch(ctx context.Context, cwd, name string) protocol.ValidateBranchResponse {
 	name = strings.TrimSpace(name)
@@ -358,8 +427,8 @@ func (s *Service) ValidateBranch(ctx context.Context, cwd, name string) protocol
 		return protocol.ValidateBranchResponse{Error: "Invalid branch name: " + name}
 	}
 	short := strings.TrimPrefix(name, "refs/heads/")
-	if s.refExists(ctx, cwd, "refs/heads/"+short) {
-		return protocol.ValidateBranchResponse{Exists: true, ResolvedRef: short}
+	if commit := s.BranchCommit(ctx, cwd, short); commit != "" {
+		return protocol.ValidateBranchResponse{Exists: true, ResolvedRef: short, Commit: commit}
 	}
 	remote := strings.TrimPrefix(short, "origin/")
 	if s.refExists(ctx, cwd, "refs/remotes/origin/"+remote) {
@@ -412,6 +481,9 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path, oldPath string
 			if f.Path == path {
 				narrowed = append(narrowed, f)
 			}
+		}
+		if len(narrowed) == 0 {
+			return resp, NewCheckoutError(protocol.CheckoutErrUnknown, fmt.Sprintf("commit %s does not change %s", shortID(full), path))
 		}
 		files = narrowed
 	}
