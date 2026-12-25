@@ -109,6 +109,8 @@ type ServerFeatures struct {
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
 	SaveFileData bool `json:"saveFileData,omitempty"`
+	// FileRanges advertises downloads of a part of a file (FileBeginMeta.Length).
+	FileRanges bool `json:"fileRanges,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 }
