@@ -382,6 +382,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateRestartHold(); err != nil {
 		return err
 	}
+	if err := s.migrateControlTasks(); err != nil {
+		return err
+	}
 	return s.migrateMirrors()
 }
 
