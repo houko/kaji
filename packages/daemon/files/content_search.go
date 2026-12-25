@@ -5,6 +5,7 @@ package files
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"regexp"
 	"regexp/syntax"
@@ -19,7 +20,7 @@ import (
 )
 
 const (
-	contentReadBufDefaultCap = 32 * 1024
+	contentReadBufDefaultCap = 16 * 1024
 	contentReadBufMaxPoolCap = 256 * 1024
 )
 
@@ -194,8 +195,27 @@ func (m *lineMatcher) canUseFastForData(data []byte) bool {
 }
 
 func isPureASCII(b []byte) bool {
-	for _, c := range b {
-		if c >= 0x80 {
+	i := 0
+	n := len(b)
+	for i+32 <= n {
+		_ = b[i+31]
+		w0 := binary.LittleEndian.Uint64(b[i : i+8])
+		w1 := binary.LittleEndian.Uint64(b[i+8 : i+16])
+		w2 := binary.LittleEndian.Uint64(b[i+16 : i+24])
+		w3 := binary.LittleEndian.Uint64(b[i+24 : i+32])
+		if (w0|w1|w2|w3)&0x8080808080808080 != 0 {
+			return false
+		}
+		i += 32
+	}
+	for i+8 <= n {
+		if binary.LittleEndian.Uint64(b[i:i+8])&0x8080808080808080 != 0 {
+			return false
+		}
+		i += 8
+	}
+	for ; i < n; i++ {
+		if b[i] >= 0x80 {
 			return false
 		}
 	}
@@ -441,7 +461,8 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 	}
 
 	// Keep one persistent worker pool across all batches so each worker reuses a single read buffer
-	// and avoids spawning goroutines or channels per batch.
+	// and claims small chunks to minimize atomic contention.
+	const workerClaimChunk = 8
 	type batchTask struct {
 		batch     []cachedRegularFile
 		results   []fileResult
@@ -463,17 +484,20 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 			for task := range taskCh {
 				n := int64(len(task.batch))
 				for {
-					idx := int(task.nextIdx.Add(1) - 1)
-					if int64(idx) >= n {
+					start := int(task.nextIdx.Add(workerClaimChunk) - workerClaimChunk)
+					if int64(start) >= n {
 						break
 					}
 					if ctx.Err() != nil {
 						break
 					}
-					var ms []protocol.FileContentMatch
-					var trunc bool
-					ms, trunc, buf = searchOneFile(task.batch[idx], &matcher, task.remaining, buf)
-					task.results[idx] = fileResult{matches: ms, truncated: trunc}
+					end := min(start+workerClaimChunk, int(n))
+					for idx := start; idx < end; idx++ {
+						var ms []protocol.FileContentMatch
+						var trunc bool
+						ms, trunc, buf = searchOneFile(task.batch[idx], &matcher, task.remaining, buf)
+						task.results[idx] = fileResult{matches: ms, truncated: trunc}
+					}
 				}
 				task.done.Done()
 			}
@@ -482,7 +506,7 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 
 	batchSize := contentSearchBatchSize
 	if limit >= 100 {
-		batchSize = max(batchSize, numWorkers*32)
+		batchSize = max(batchSize, numWorkers*64)
 	}
 	batchSize = min(batchSize, len(files))
 	resultsBuf := make([]fileResult, batchSize)

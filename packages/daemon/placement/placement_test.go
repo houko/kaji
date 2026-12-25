@@ -358,3 +358,36 @@ func TestPlacerPrunesRemovedHosts(t *testing.T) {
 		t.Fatal("removed host reading was not pruned")
 	}
 }
+
+func TestGaugeReservationIDsUnique(t *testing.T) {
+	g := NewGauge()
+	cfg := protocol.PlacementConfig{MaxSessions: 2000}
+	const workers, perWorker = 8, 64
+	var mu sync.Mutex
+	seen := make(map[string]struct{}, workers*perWorker)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range perWorker {
+				id, _ := g.Reserve(idle(), cfg)
+				if id == "" {
+					t.Errorf("expected reservation ID")
+					return
+				}
+				mu.Lock()
+				if _, dup := seen[id]; dup {
+					t.Errorf("duplicate reservation ID %q", id)
+				}
+				seen[id] = struct{}{}
+				mu.Unlock()
+				g.Release(id)
+			}
+		}()
+	}
+	wg.Wait()
+	if len(seen) != workers*perWorker {
+		t.Fatalf("got %d unique IDs, want %d", len(seen), workers*perWorker)
+	}
+}

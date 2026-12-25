@@ -610,6 +610,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		m.recordLimitRow(la, limitStopItem(*stop))
 		return saved, nil
 	}
+	m.followMessage(req, src)
 	// A message withdraws a move the session proposed.
 	la.snap.MoveProposal = nil
 	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; so does one sent while a restart hold is in effect, or to a session held at its cost cap or budget until the limit is raised.
@@ -768,6 +769,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	}
 	defer la.steerRowMu.Unlock()
 
+	m.followMessage(req, src)
 	la.snap.MoveProposal = nil
 	msg := protocol.QueuedMessage{
 		ID:               "q-" + uuid.NewString()[:8],
@@ -1482,6 +1484,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	la.snap = saved
 	waiters := la.finishChans
 	la.finishChans = nil
+	followers := m.subsForChild(saved.ID)
 	handedOver := func() {}
 	if nextQueued != nil {
 		handedOver = la.beginHandoverLocked()
@@ -1551,7 +1554,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	for _, ch := range waiters {
 		close(ch)
 	}
-	m.notifyFinishSettled(saved, turnID, turnErr, continues)
+	m.notifyFinishSettled(saved, followers, turnID, turnErr, continues)
 	var turnUsage *protocol.SessionUsage
 	if res != nil && res.Usage != nil {
 		copy := *res.Usage

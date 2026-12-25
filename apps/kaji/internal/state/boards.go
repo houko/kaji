@@ -312,7 +312,7 @@ func (b *BoardsState) DeleteCard(cardID string) {
 
 // Start starts a To do card in its own worktree workspace and session.
 func (b *BoardsState) Start(cardID string) {
-	b.do(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+	b.do(protocol.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: cardID})
 		return err
 	})

@@ -120,25 +120,27 @@ type cachedAssetMeta struct {
 type assetServer struct {
 	assets fs.FS
 
-	index atomic.Pointer[cachedIndex]
+	index   atomic.Pointer[cachedIndex]
+	metaMap atomic.Pointer[map[string]*cachedAssetMeta]
 
-	mu       sync.RWMutex
-	metaByID map[string]cachedAssetMeta
+	mu sync.Mutex
 }
 
 // Handler serves a web build. index.html carries the same-origin connection hint and is never cached; content-hashed assets are cached for a year; precompressed .br and .gz siblings are served to clients that accept them. Paths without an extension fall back to index.html so app links load the app. Static files need no daemon authentication: the API and WebSocket still do.
 func Handler(assets fs.FS) http.Handler {
 	srv := &assetServer{
-		assets:   assets,
-		metaByID: make(map[string]cachedAssetMeta),
+		assets: assets,
 	}
+	empty := make(map[string]*cachedAssetMeta)
+	srv.metaMap.Store(&empty)
 	return srv
 }
 
-// cleanAssetPath normalizes r.URL.Path into a relative fs.FS name with zero allocations for clean paths.
-func cleanAssetPath(raw string) string {
+// cleanAssetPath normalizes r.URL.Path into a relative fs.FS name with zero allocations for clean paths,
+// and reports whether the resulting name is a valid fs.FS path.
+func cleanAssetPath(raw string) (string, bool) {
 	if raw == "" || raw == "/" {
-		return "index.html"
+		return "index.html", true
 	}
 	if raw[0] == '/' && raw[len(raw)-1] != '/' {
 		clean := true
@@ -156,14 +158,14 @@ func cleanAssetPath(raw string) string {
 			}
 		}
 		if clean {
-			return raw[1:]
+			return raw[1:], true
 		}
 	}
 	name := strings.TrimPrefix(path.Clean("/"+raw), "/")
 	if name == "" {
-		return "index.html"
+		return "index.html", true
 	}
-	return name
+	return name, fs.ValidPath(name)
 }
 
 func (s *assetServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -172,8 +174,8 @@ func (s *assetServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	name := cleanAssetPath(r.URL.Path)
-	if !fs.ValidPath(name) || strings.HasSuffix(name, ".br") || strings.HasSuffix(name, ".gz") {
+	name, valid := cleanAssetPath(r.URL.Path)
+	if !valid || strings.HasSuffix(name, ".br") || strings.HasSuffix(name, ".gz") {
 		http.NotFound(w, r)
 		return
 	}
@@ -193,7 +195,7 @@ func (s *assetServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header()["X-Content-Type-Options"] = hdrNoSniff
-	s.serveAsset(w, r, name, &meta)
+	s.serveAsset(w, r, name, meta)
 }
 
 func (s *assetServer) loadIndex() (*cachedIndex, error) {
@@ -308,23 +310,23 @@ func (s *assetServer) buildVariant(target string, info fs.FileInfo, suffix strin
 	return v
 }
 
-func (s *assetServer) lookupMeta(name string) cachedAssetMeta {
-	s.mu.RLock()
-	meta, ok := s.metaByID[name]
-	s.mu.RUnlock()
-	if ok {
-		return meta
+func (s *assetServer) lookupMeta(name string) *cachedAssetMeta {
+	if m := s.metaMap.Load(); m != nil {
+		if meta, ok := (*m)[name]; ok {
+			return meta
+		}
 	}
+	var meta *cachedAssetMeta
 	info, err := fs.Stat(s.assets, name)
 	if err != nil || info.IsDir() {
-		meta = cachedAssetMeta{exists: err == nil, isDir: err == nil && info.IsDir()}
+		meta = &cachedAssetMeta{exists: err == nil, isDir: err == nil && info.IsDir()}
 	} else {
 		hashed := isHashedAsset(path.Base(name))
 		ccVal := hdrNoCache
 		if hashed {
 			ccVal = hdrImmutable
 		}
-		meta = cachedAssetMeta{
+		meta = &cachedAssetMeta{
 			exists:          true,
 			contentTypeVal:  []string{contentType(name)},
 			cacheControlVal: ccVal,
@@ -340,9 +342,19 @@ func (s *assetServer) lookupMeta(name string) cachedAssetMeta {
 		}
 	}
 	s.mu.Lock()
+	cur := *s.metaMap.Load()
+	if existing, ok := cur[name]; ok {
+		s.mu.Unlock()
+		return existing
+	}
 	// Bound negative cache entries for arbitrary 404 paths.
-	if meta.exists || len(s.metaByID) < 512 {
-		s.metaByID[name] = meta
+	if meta.exists || len(cur) < 512 {
+		next := make(map[string]*cachedAssetMeta, len(cur)+1)
+		for k, v := range cur {
+			next[k] = v
+		}
+		next[name] = meta
+		s.metaMap.Store(&next)
 	}
 	s.mu.Unlock()
 	return meta
@@ -358,29 +370,42 @@ func (s *assetServer) serveAsset(w http.ResponseWriter, r *http.Request, name st
 		h.Add("Vary", "Accept-Encoding")
 	}
 
+	reqHdr := r.Header
+	hdrCount := len(reqHdr)
+	checked := 0
+
 	v := &meta.raw
-	if accept := headerFirst(r.Header, "Accept-Encoding"); accept != "" && (meta.hasBr || meta.hasGz) {
-		switch preferredEncoding(accept, meta.hasBr, meta.hasGz) {
-		case 1:
-			h["Content-Encoding"] = hdrEncBr
-			v = &meta.br
-		case 2:
-			h["Content-Encoding"] = hdrEncGzip
-			v = &meta.gz
+	if hdrCount > 0 && (meta.hasBr || meta.hasGz) {
+		if accept := headerFirst(reqHdr, "Accept-Encoding"); accept != "" {
+			checked++
+			switch preferredEncoding(accept, meta.hasBr, meta.hasGz) {
+			case 1:
+				h["Content-Encoding"] = hdrEncBr
+				v = &meta.br
+			case 2:
+				h["Content-Encoding"] = hdrEncGzip
+				v = &meta.gz
+			}
 		}
 	}
 	if v.etag != "" {
 		h["Etag"] = v.etagVal
-		if inm := headerFirst(r.Header, "If-None-Match"); inm != "" && etagMatch(inm, v.etag) {
-			w.WriteHeader(http.StatusNotModified)
-			return
+		if hdrCount > checked {
+			if inm := headerFirst(reqHdr, "If-None-Match"); inm != "" {
+				checked++
+				if etagMatch(inm, v.etag) {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+			}
 		}
 	}
 	// Fast path for ordinary GET/HEAD without Range or additional conditional headers.
-	if headerFirst(r.Header, "Range") == "" &&
-		headerFirst(r.Header, "If-Modified-Since") == "" &&
-		headerFirst(r.Header, "If-Unmodified-Since") == "" &&
-		headerFirst(r.Header, "If-Match") == "" {
+	noCond := hdrCount <= checked || (headerFirst(reqHdr, "Range") == "" &&
+		headerFirst(reqHdr, "If-Modified-Since") == "" &&
+		headerFirst(reqHdr, "If-Unmodified-Since") == "" &&
+		headerFirst(reqHdr, "If-Match") == "")
+	if noCond {
 		if v.lastModVal != nil {
 			h["Last-Modified"] = v.lastModVal
 		}
@@ -423,6 +448,26 @@ func (s *assetServer) serveAsset(w http.ResponseWriter, r *http.Request, name st
 
 // preferredEncoding returns 1 for br, 2 for gzip, or 0 for identity in a single scan of Accept-Encoding.
 func preferredEncoding(header string, hasBr, hasGz bool) int {
+	switch header {
+	case "gzip, deflate, br", "gzip, deflate, br, zstd":
+		if hasBr {
+			return 1
+		}
+		if hasGz {
+			return 2
+		}
+		return 0
+	case "br":
+		if hasBr {
+			return 1
+		}
+		return 0
+	case "gzip":
+		if hasGz {
+			return 2
+		}
+		return 0
+	}
 	wantGz := false
 	for rest := header; rest != ""; {
 		var part string

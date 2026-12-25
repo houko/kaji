@@ -4,11 +4,13 @@
 package placement
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"math"
+	"strconv"
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -51,10 +53,29 @@ type Gauge struct {
 	reserved     map[string]time.Time
 	// earliest is a lower bound on timestamps currently in reserved.
 	earliest time.Time
+	// resPrefix and resSeq generate unique reservation IDs without per-call CSPRNG reads.
+	resPrefix [17]byte
+	resInit   bool
+	resSeq    uint64
 }
 
 func NewGauge() *Gauge {
 	return &Gauge{now: time.Now}
+}
+
+func (g *Gauge) nextReservationIDLocked() string {
+	if !g.resInit {
+		var raw [8]byte
+		_, _ = rand.Read(raw[:])
+		hex.Encode(g.resPrefix[:16], raw[:])
+		g.resPrefix[16] = '-'
+		g.resInit = true
+	}
+	g.resSeq++
+	var buf [37]byte
+	copy(buf[:17], g.resPrefix[:])
+	out := strconv.AppendUint(buf[:17], g.resSeq, 10)
+	return string(out)
 }
 
 // Load is the machine's load for reading r under the caps cfg.
@@ -73,7 +94,7 @@ func (g *Gauge) Reserve(r Reading, cfg protocol.PlacementConfig) (id string, loa
 	if !load.Accepting {
 		return "", load
 	}
-	id = uuid.NewString()
+	id = g.nextReservationIDLocked()
 	if g.reserved == nil {
 		g.reserved = make(map[string]time.Time, 4)
 	}

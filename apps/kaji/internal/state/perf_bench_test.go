@@ -610,3 +610,149 @@ func TestPass3StateParity(t *testing.T) {
 		t.Fatal("expected expanded remote sub-row in HomeView")
 	}
 }
+
+func TestPass4StateParity(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	// 1. sessionNeedsInputPtr and sessionWorkingPtr parity vs protocol helpers.
+	samples := []protocol.SessionSnapshot{
+		{ID: "s0", Status: protocol.SessionStatusIdle},
+		{ID: "s1", Status: protocol.SessionStatusRunning},
+		{ID: "s2", Status: protocol.SessionStatusInitializing},
+		{ID: "s3", Status: protocol.SessionStatusIdle, WaitingOn: &protocol.SessionWaitingOn{Lock: "build"}},
+		{ID: "s4", Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "sub1", Status: protocol.ProviderSubagentRunning}}},
+		{ID: "s5", Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "sub2", Status: protocol.ProviderSubagentRunning, Dismissed: true}}},
+		{ID: "s6", Status: protocol.SessionStatusIdle, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1"}}},
+		{ID: "s7", Status: protocol.SessionStatusIdle, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q1"}}},
+		{ID: "s8", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionPermission},
+		{ID: "s9", Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError},
+		{ID: "s10", Status: protocol.SessionStatusRunning, Archived: true},
+	}
+	for i := range samples {
+		a := &samples[i]
+		if got, want := sessionNeedsInputPtr(a), protocol.SessionNeedsInput(*a); got != want {
+			t.Errorf("sessionNeedsInputPtr(%s) = %v, want %v", a.ID, got, want)
+		}
+		if got, want := sessionWorkingPtr(a), protocol.SessionWorking(*a); got != want {
+			t.Errorf("sessionWorkingPtr(%s) = %v, want %v", a.ID, got, want)
+		}
+		if got, want := sessionAttentionPtr(a), SessionAttention(*a); got != want {
+			t.Errorf("sessionAttentionPtr(%s) = %v, want %v", a.ID, got, want)
+		}
+		if got, want := sessionBucketPtr(a), protocol.SessionStateBucket(*a); got != want {
+			t.Errorf("sessionBucketPtr(%s) = %v, want %v", a.ID, got, want)
+		}
+	}
+
+	// 2. BadgeCount parity across >64 workspaces (multi-word bitset) + pooled scratch reuse.
+	_, workspaces, sessions := makeBenchFleet(10, 150, 400)
+	wantBadge := 0
+	for _, r := range RankWorkspaces(workspaces, sessions, t0) {
+		if !r.Workspace.Archived && r.Kind <= AttentionUsageLimited {
+			wantBadge++
+		}
+	}
+	for range 3 {
+		if got := BadgeCount(workspaces, sessions, t0); got != wantBadge {
+			t.Fatalf("BadgeCount = %d, want %d", got, wantBadge)
+		}
+	}
+
+	// 3. upsertSession O(1) incremental fast path for badgeWSIndex & initNotificationRetirement.
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	initialCount := s.Home.WaitingCount()
+	// Update non-attention field in place -> O(1) fast path keeps badge count exact.
+	s0 := sessions[3]
+	s0.Sequence++
+	s0.LastSequence++
+	s.upsertSession(s0)
+	if got := s.Home.WaitingCount(); got != initialCount {
+		t.Fatalf("WaitingCount after non-attention upsert = %d, want %d", got, initialCount)
+	}
+	// Flip an idle workspace's session to permission-waiting -> badge count increases by 1.
+	var idleIdx int = -1
+	for i := range workspaces {
+		if workspaces[i].Archived || workspaces[i].IsSnoozed(time.Now()) {
+			continue
+		}
+		wsHasWaiting := false
+		sessIdx := -1
+		for j := range sessions {
+			if sessions[j].WorkspaceID == workspaces[i].ID && !sessions[j].Archived {
+				if sessIdx < 0 {
+					sessIdx = j
+				}
+				if SessionAttention(sessions[j]) <= AttentionUsageLimited {
+					wsHasWaiting = true
+				}
+			}
+		}
+		if !wsHasWaiting && sessIdx >= 0 {
+			idleIdx = sessIdx
+			break
+		}
+	}
+	if idleIdx < 0 {
+		t.Fatal("expected an idle non-archived workspace")
+	}
+	flipped := s.Sessions.GetUntracked()[idleIdx]
+	flipped.AttentionRequired = true
+	flipped.AttentionReason = protocol.AttentionPermission
+	flipped.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "perm-new", CreatedAt: time.Now()}}
+	s.upsertSession(flipped)
+	if got := s.Home.WaitingCount(); got != initialCount+1 {
+		t.Fatalf("WaitingCount after permission upsert = %d, want %d", got, initialCount+1)
+	}
+	// Clear attention -> badge count returns to initialCount.
+	flipped.AttentionRequired = false
+	flipped.AttentionReason = ""
+	flipped.PendingPermissions = nil
+	s.upsertSession(flipped)
+	if got := s.Home.WaitingCount(); got != initialCount {
+		t.Fatalf("WaitingCount after clearing permission = %d, want %d", got, initialCount)
+	}
+
+	// 4. lowerQueryMatcher & hasNonASCIIByte SWAR parity.
+	longASCII := strings.Repeat("abcdef0123456789", 4)
+	longUnicode := longASCII + "日本語" + longASCII
+	if hasNonASCIIByte(longASCII) {
+		t.Fatal("hasNonASCIIByte(longASCII) = true, want false")
+	}
+	if !hasNonASCIIByte(longUnicode) {
+		t.Fatal("hasNonASCIIByte(longUnicode) = false, want true")
+	}
+	for _, hay := range []string{"", "Summary Output", longASCII + "Kelvin \u212a end", longASCII + "Long \u017f end", longUnicode} {
+		for _, q := range []string{"", "summary", "k", "s", "end", "f012345", "日本語", "missing"} {
+			got := newLowerQueryMatcher(q).matches(hay)
+			want := strings.Contains(strings.ToLower(hay), q)
+			if got != want {
+				t.Errorf("lowerQueryMatcher(%q).matches(%q) = %v, want %v", q, hay, got, want)
+			}
+		}
+	}
+
+	// 5. sameTurnDiffs pointer fast path and content diff.
+	turns := []TurnDiff{{TurnID: "t1", Number: 1, Prompt: "hi", FromRef: "a", ToRef: "b"}}
+	if !sameTurnDiffs(turns, turns) {
+		t.Fatal("sameTurnDiffs identical slice = false")
+	}
+	cloned := append([]TurnDiff(nil), turns...)
+	if !sameTurnDiffs(turns, cloned) {
+		t.Fatal("sameTurnDiffs cloned slice = false")
+	}
+	cloned[0].ToRef = "c"
+	if sameTurnDiffs(turns, cloned) {
+		t.Fatal("sameTurnDiffs mutated slice = true")
+	}
+
+	// 6. SubagentTimelineSignal struct key prevents delimiter collision.
+	sigA := s.SubagentTimelineSignal("a\x00b", "c")
+	sigB := s.SubagentTimelineSignal("a", "b\x00c")
+	if sigA == sigB {
+		t.Fatal("SubagentTimelineSignal collided on NUL-containing IDs")
+	}
+}

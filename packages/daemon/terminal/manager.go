@@ -56,6 +56,7 @@ type session struct {
 	proc       *ptyProcess
 	scrollback scrollbackRing
 	subs       map[string]*Subscriber
+	subList    []*Subscriber
 	closed     bool
 
 	// token authenticates the activity reports of the agent hooks running in this terminal.
@@ -74,7 +75,8 @@ type session struct {
 type Manager struct {
 	mu             sync.RWMutex
 	sessions       map[string]*session
-	slots          map[uint8]*session
+	slots          [256]*session
+	slotCount      int
 	nextSlot       uint8
 	onUpdate       func(protocol.TerminalInfo)
 	workerBin      string
@@ -89,7 +91,6 @@ type Manager struct {
 func NewManager(onUpdate func(protocol.TerminalInfo)) *Manager {
 	return &Manager{
 		sessions: make(map[string]*session),
-		slots:    make(map[uint8]*session),
 		nextSlot: 1,
 		onUpdate: onUpdate,
 	}
@@ -277,6 +278,9 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	s := m.newSession(info, proc, token)
 	m.mu.Lock()
 	m.sessions[id] = s
+	if m.slots[info.Slot] == nil {
+		m.slotCount++
+	}
 	m.slots[info.Slot] = s
 	m.mu.Unlock()
 
@@ -311,9 +315,14 @@ func (m *Manager) readLoop(s *session) {
 			}
 			slot := s.info.Slot
 			subs = subs[:0]
-			for _, sub := range s.subs {
-				if sub.OnOutput != nil {
-					subs = append(subs, *sub)
+			if len(s.subs) > 0 {
+				if len(s.subList) != len(s.subs) {
+					s.rebuildSubListLocked()
+				}
+				for _, sub := range s.subList {
+					if sub.OnOutput != nil {
+						subs = append(subs, *sub)
+					}
 				}
 			}
 			s.mu.Unlock()
@@ -380,13 +389,20 @@ func (m *Manager) List(workspaceID string) []protocol.TerminalInfo {
 	return out
 }
 
+func (s *session) rebuildSubListLocked() {
+	s.subList = s.subList[:0]
+	for _, sub := range s.subs {
+		s.subList = append(s.subList, sub)
+	}
+}
+
 func (m *Manager) lookupBySlot(slot uint8) (*session, bool) {
 	m.mu.RLock()
-	if s, ok := m.slots[slot]; ok {
+	if s := m.slots[slot]; s != nil {
 		m.mu.RUnlock()
 		return s, true
 	}
-	mismatch := len(m.slots) != len(m.sessions)
+	mismatch := m.slotCount != len(m.sessions)
 	m.mu.RUnlock()
 	if !mismatch {
 		return nil, false
@@ -394,17 +410,19 @@ func (m *Manager) lookupBySlot(slot uint8) (*session, bool) {
 	// Fallback for tests that populate m.sessions directly: rebuild slot index once.
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.slots == nil {
-		m.slots = make(map[uint8]*session, len(m.sessions))
-	}
+	m.slots = [256]*session{}
+	m.slotCount = 0
 	for _, s := range m.sessions {
 		s.mu.Lock()
 		sl := s.info.Slot
 		s.mu.Unlock()
+		if m.slots[sl] == nil {
+			m.slotCount++
+		}
 		m.slots[sl] = s
 	}
-	s, ok := m.slots[slot]
-	return s, ok
+	s := m.slots[slot]
+	return s, s != nil
 }
 
 func (m *Manager) GetBySlot(slot uint8) (protocol.TerminalInfo, bool) {
@@ -429,6 +447,7 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 	// Under the session lock no output passes between the snapshot and the subscription.
 	s.mu.Lock()
 	s.subs[subID] = &sub
+	s.rebuildSubListLocked()
 	info := s.info
 	var snap []byte
 	if s.emu != nil {
@@ -443,6 +462,7 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 		// The same client may have attached again since.
 		if s.subs[subID] == &sub {
 			delete(s.subs, subID)
+			s.rebuildSubListLocked()
 		}
 		s.mu.Unlock()
 	}
@@ -535,7 +555,8 @@ func (m *Manager) Kill(id string) error {
 	if ok {
 		delete(m.sessions, id)
 		if m.slots[s.info.Slot] == s {
-			delete(m.slots, s.info.Slot)
+			m.slots[s.info.Slot] = nil
+			m.slotCount--
 		}
 	}
 	m.mu.Unlock()
@@ -589,7 +610,8 @@ func (m *Manager) DetachAll() {
 		sessions = append(sessions, s)
 		delete(m.sessions, id)
 	}
-	clear(m.slots)
+	m.slots = [256]*session{}
+	m.slotCount = 0
 	m.mu.Unlock()
 	for _, s := range sessions {
 		s.mu.Lock()
