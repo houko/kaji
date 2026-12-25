@@ -14,6 +14,7 @@ type rankScratch struct {
 	liveIdx map[string]int
 	nextIdx []int
 	metas   []rankMeta
+	sorted  []rankMeta
 }
 
 var rankScratchPool = sync.Pool{
@@ -21,6 +22,18 @@ var rankScratchPool = sync.Pool{
 		return &rankScratch{
 			wsSpan:  make(map[string]idxSpan, 64),
 			liveIdx: make(map[string]int, 128),
+		}
+	},
+}
+
+type badgeCountScratch struct {
+	wsSlot map[string]int
+}
+
+var badgeCountScratchPool = sync.Pool{
+	New: func() any {
+		return &badgeCountScratch{
+			wsSlot: make(map[string]int, 128),
 		}
 	},
 }
@@ -112,20 +125,18 @@ func RankWorkspaces(workspaces []protocol.Workspace, sessions []protocol.Session
 	}()
 	metas := rankHostMetasScratch(sc, 0, workspaces, sessions, now, sc.metas[:0])
 	sc.metas = metas
-	sortRankMetas(metas)
+	metas = sortRankMetasBucketed(metas, &sc.sorted)
 	out := make([]RankedWorkspace, len(metas))
 	for i := range metas {
 		m := &metas[i]
-		r := RankedWorkspace{
-			Workspace: workspaces[m.wsIdx],
-			Kind:      m.kind,
-			Others:    m.others,
-			Since:     m.since,
-		}
+		dst := &out[i]
+		dst.Workspace = workspaces[m.wsIdx]
+		dst.Kind = m.kind
+		dst.Others = m.others
+		dst.Since = m.since
 		if m.topIdx >= 0 {
-			r.Top = sessions[m.topIdx]
+			dst.Top = sessions[m.topIdx]
 		}
-		out[i] = r
 	}
 	return out
 }
@@ -164,48 +175,45 @@ func RankAllWorkspaces(local bool, workspaces []protocol.Workspace, sessions []p
 		metas = rankHostMetasScratch(sc, i, remote[i].Workspaces, remote[i].Sessions, now, metas)
 	}
 	sc.metas = metas
-	sortRankMetas(metas)
+	metas = sortRankMetasBucketed(metas, &sc.sorted)
 	out := make([]RankedWorkspace, len(metas))
 	for i := range metas {
 		m := &metas[i]
+		dst := &out[i]
 		if m.hostIdx < 0 {
-			r := RankedWorkspace{
-				Workspace: workspaces[m.wsIdx],
-				Kind:      m.kind,
-				Others:    m.others,
-				Since:     m.since,
-			}
+			dst.Workspace = workspaces[m.wsIdx]
+			dst.Kind = m.kind
+			dst.Others = m.others
+			dst.Since = m.since
 			if m.topIdx >= 0 {
-				r.Top = sessions[m.topIdx]
+				dst.Top = sessions[m.topIdx]
 			}
-			out[i] = r
 		} else {
 			h := &remote[m.hostIdx]
-			r := RankedWorkspace{
-				HostID:    h.ID,
-				Workspace: h.Workspaces[m.wsIdx],
-				Kind:      m.kind,
-				Others:    m.others,
-				Since:     m.since,
-			}
+			dst.HostID = h.ID
+			dst.Workspace = h.Workspaces[m.wsIdx]
+			dst.Kind = m.kind
+			dst.Others = m.others
+			dst.Since = m.since
 			if m.topIdx >= 0 {
-				r.Top = h.Sessions[m.topIdx]
+				dst.Top = h.Sessions[m.topIdx]
 			}
-			out[i] = r
 		}
 	}
 	return out
 }
 
-// rankMeta holds the compact ~48-byte ranking key for a workspace so sorting runs in L1 cache without moving 1.1 KB RankedWorkspace structs.
+// rankMeta holds the compact ranking key for a workspace so sorting runs in L1 cache without moving 1.1 KB RankedWorkspace structs.
 type rankMeta struct {
-	hostIdx int
-	wsIdx   int
-	topIdx  int
-	others  int
-	kind    AttentionKind
-	started bool
-	since   time.Time
+	hostIdx   int
+	wsIdx     int
+	topIdx    int
+	others    int
+	kind      AttentionKind
+	started   bool
+	sinceSec  int64
+	sinceNsec int32
+	since     time.Time
 }
 
 func rankHostMetasScratch(sc *rankScratch, hostIdx int, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time, out []rankMeta) []rankMeta {
@@ -250,7 +258,26 @@ func rankHostMetasIndexed(hostIdx int, workspaces []protocol.Workspace, sessions
 	return out
 }
 
+func cmpRankMetaTime(a, b *rankMeta) int {
+	if a.sinceSec != b.sinceSec {
+		if a.sinceSec < b.sinceSec {
+			return -1
+		}
+		return 1
+	}
+	if a.sinceNsec != b.sinceNsec {
+		if a.sinceNsec < b.sinceNsec {
+			return -1
+		}
+		return 1
+	}
+	return 0
+}
+
 func sortRankMetas(out []rankMeta) {
+	if len(out) <= 1 {
+		return
+	}
 	slices.SortStableFunc(out, func(a, b rankMeta) int {
 		if a.kind != b.kind {
 			if a.kind < b.kind {
@@ -259,10 +286,60 @@ func sortRankMetas(out []rankMeta) {
 			return 1
 		}
 		if a.kind.NeedsUser() {
-			return a.since.Compare(b.since)
+			return cmpRankMetaTime(&a, &b)
 		}
-		return b.since.Compare(a.since)
+		return cmpRankMetaTime(&b, &a)
 	})
+}
+
+// sortRankMetasBucketed partitions out by AttentionKind (8 buckets) into *buf in O(N), then sorts only within each non-trivial bucket using integer timestamps.
+func sortRankMetasBucketed(in []rankMeta, buf *[]rankMeta) []rankMeta {
+	n := len(in)
+	if n <= 1 {
+		return in
+	}
+	const numKinds = int(AttentionIdle) + 1
+	var counts [numKinds]int
+	for i := range in {
+		k := int(in[i].kind)
+		if k < 0 || k >= numKinds {
+			sortRankMetas(in)
+			return in
+		}
+		counts[k]++
+	}
+	var offsets [numKinds]int
+	pos := 0
+	for k := 0; k < numKinds; k++ {
+		offsets[k] = pos
+		pos += counts[k]
+	}
+	dst := *buf
+	if cap(dst) < n {
+		dst = make([]rankMeta, n)
+	} else {
+		dst = dst[:n]
+	}
+	cur := offsets
+	for i := range in {
+		k := int(in[i].kind)
+		dst[cur[k]] = in[i]
+		cur[k]++
+	}
+	for k := 0; k < numKinds; k++ {
+		cnt := counts[k]
+		if cnt <= 1 {
+			continue
+		}
+		sub := dst[offsets[k] : offsets[k]+cnt]
+		if AttentionKind(k).NeedsUser() {
+			slices.SortStableFunc(sub, func(a, b rankMeta) int { return cmpRankMetaTime(&a, &b) })
+		} else {
+			slices.SortStableFunc(sub, func(a, b rankMeta) int { return cmpRankMetaTime(&b, &a) })
+		}
+	}
+	*buf = dst
+	return dst
 }
 
 func rankWorkspaceMeta(hostIdx, wsIdx int, ws *protocol.Workspace, sessions []protocol.SessionSnapshot, wsSpan map[string]idxSpan, nextIdx []int, liveIdx map[string]int, now time.Time, needTop bool) rankMeta {
@@ -272,6 +349,8 @@ func rankWorkspaceMeta(hostIdx, wsIdx int, ws *protocol.Workspace, sessions []pr
 		if !ws.Archived && ws.IsSnoozed(now) {
 			m.kind = AttentionSnoozed
 		}
+		m.sinceSec = m.since.Unix()
+		m.sinceNsec = int32(m.since.Nanosecond())
 		return m
 	}
 	m.started = true
@@ -281,6 +360,8 @@ func rankWorkspaceMeta(hostIdx, wsIdx int, ws *protocol.Workspace, sessions []pr
 				m.since = sessions[i].UpdatedAt
 			}
 		}
+		m.sinceSec = m.since.Unix()
+		m.sinceNsec = int32(m.since.Nanosecond())
 		return m
 	}
 	kind := AttentionIdle
@@ -360,6 +441,8 @@ func rankWorkspaceMeta(hostIdx, wsIdx int, ws *protocol.Workspace, sessions []pr
 	if ws.IsSnoozed(now) {
 		m.kind = AttentionSnoozed
 	}
+	m.sinceSec = m.since.Unix()
+	m.sinceNsec = int32(m.since.Nanosecond())
 	return m
 }
 
@@ -540,20 +623,34 @@ func BadgeCount(workspaces []protocol.Workspace, sessions []protocol.SessionSnap
 	if len(workspaces) == 0 || len(sessions) == 0 {
 		return 0
 	}
-	// A workspace counts iff it is neither archived nor snoozed and has at least one live session with SessionAttention <= AttentionUsageLimited.
-	var eligible map[string]struct{}
+	sc := badgeCountScratchPool.Get().(*badgeCountScratch)
+	wsSlot := sc.wsSlot
+	defer func() {
+		clear(wsSlot)
+		badgeCountScratchPool.Put(sc)
+	}()
+	// A workspace counts iff it is neither archived nor snoozed and has at least one live session with sessionAttentionPtr <= AttentionUsageLimited.
+	slots := 0
 	for i := range workspaces {
 		w := &workspaces[i]
 		if w.Archived || w.IsSnoozed(now) {
 			continue
 		}
-		if eligible == nil {
-			eligible = make(map[string]struct{}, len(workspaces))
+		if _, exists := wsSlot[w.ID]; !exists {
+			wsSlot[w.ID] = slots
+			slots++
 		}
-		eligible[w.ID] = struct{}{}
 	}
-	if len(eligible) == 0 {
+	if slots == 0 {
 		return 0
+	}
+	var stackBits [8]uint64
+	var bits []uint64
+	words := (slots + 63) / 64
+	if words <= len(stackBits) {
+		bits = stackBits[:words]
+	} else {
+		bits = make([]uint64, words)
 	}
 	n := 0
 	for i := range sessions {
@@ -561,13 +658,18 @@ func BadgeCount(workspaces []protocol.Workspace, sessions []protocol.SessionSnap
 		if a.Archived {
 			continue
 		}
-		if _, ok := eligible[a.WorkspaceID]; !ok {
+		slot, ok := wsSlot[a.WorkspaceID]
+		if !ok {
 			continue
 		}
-		if SessionAttention(*a) <= AttentionUsageLimited {
+		wIdx, mask := slot>>6, uint64(1)<<(uint(slot)&63)
+		if bits[wIdx]&mask != 0 {
+			continue
+		}
+		if sessionAttentionPtr(a) <= AttentionUsageLimited {
+			bits[wIdx] |= mask
 			n++
-			delete(eligible, a.WorkspaceID)
-			if len(eligible) == 0 {
+			if n == slots {
 				break
 			}
 		}

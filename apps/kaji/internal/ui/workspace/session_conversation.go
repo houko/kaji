@@ -114,13 +114,45 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		c.held.Set(held)
 	})
-	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow { return chatview.Prompts(c.Timeline.Get()) }, timelinePromptsEqual)
+	var prevPrompts []protocol.TimelineRow
+	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow {
+		rows := c.Timeline.Get()
+		// Zero-allocation fast path: streaming assistant/tool chunks leave all user prompts unchanged.
+		if prevPrompts != nil {
+			matched := 0
+			same := true
+			for i := range rows {
+				r := &rows[i]
+				if r.Item.Type == protocol.TimelineUserMessage && strings.TrimSpace(r.Item.Text) != "" {
+					if matched >= len(prevPrompts) || prevPrompts[matched].Sequence != r.Sequence || prevPrompts[matched].Item.Text != r.Item.Text {
+						same = false
+						break
+					}
+					matched++
+				}
+			}
+			if same && matched == len(prevPrompts) {
+				return prevPrompts
+			}
+		}
+		prevPrompts = chatview.Prompts(rows)
+		return prevPrompts
+	}, timelinePromptsEqual)
 	return c
+}
+
+type chatEntryKey struct {
+	host    string
+	session string
+	key     string
 }
 
 func timelinePromptsEqual(a, b []protocol.TimelineRow) bool {
 	if len(a) != len(b) {
 		return false
+	}
+	if len(a) == 0 || &a[0] == &b[0] {
+		return true
 	}
 	for i := range a {
 		if a[i].Sequence != b[i].Sequence || a[i].Item.Text != b[i].Item.Text {
@@ -234,7 +266,13 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 								Children: []core.Node{
 									timelineHistoryStart(cx, app, c.sessionID, c.View.Get),
 									ruleBasis(cx, app, c.sessionID),
-									core.EachFunc(c.projected.Get, func(e chatview.Entry) string { return app.ActiveHostID.Get() + "/" + c.sessionID() + "/" + e.Key }, equalChatEntry,
+									core.EachFunc(c.projected.Get, func(e chatview.Entry) chatEntryKey {
+										return chatEntryKey{
+											host:    app.ActiveHostID.GetUntracked(),
+											session: core.Untracked(cx, c.sessionID),
+											key:     e.Key,
+										}
+									}, equalChatEntry,
 										func(cx *core.Scope, item func() chatview.Entry, _ func() int) core.Node {
 											return c.entryNode(cx, item)
 										}),

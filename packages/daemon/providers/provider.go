@@ -703,6 +703,17 @@ var (
 	batchStampDirty atomic.Bool
 )
 
+// dirSettleTime is how long a folder must have gone unchanged before its modification time vouches for a cached look at it. File systems stamp changes with a clock that moves in steps of up to some milliseconds, so a second change right after the look can leave the same time.
+const dirSettleTime = 100 * time.Millisecond
+
+// settledModNano is modNano, or 0, which matches no folder, when the folder changed too recently to tell the next change by its time.
+func settledModNano(modNano int64) int64 {
+	if time.Since(time.Unix(0, modNano)) < dirSettleTime {
+		return 0
+	}
+	return modNano
+}
+
 func scanPathDirStamps(pathEnv string) []pathDirStamp {
 	rawDirs := filepath.SplitList(pathEnv)
 	stamps := make([]pathDirStamp, 0, len(rawDirs))
@@ -717,7 +728,7 @@ func scanPathDirStamps(pathEnv string) []pathDirStamp {
 		seen[d] = true
 		meta := fastStat(d)
 		if meta.exists && meta.isDir {
-			stamps = append(stamps, pathDirStamp{dir: d, exists: true, modNano: meta.modNano})
+			stamps = append(stamps, pathDirStamp{dir: d, exists: true, modNano: settledModNano(meta.modNano)})
 		} else {
 			stamps = append(stamps, pathDirStamp{dir: d, exists: false})
 		}

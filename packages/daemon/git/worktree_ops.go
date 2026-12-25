@@ -61,21 +61,16 @@ func (s *Service) WorktreeCleanupState(ctx context.Context, cwd, baseBranch stri
 		return s.worktreeCleanupStateUncached(ctx, cwd, baseBranch)
 	}
 	key := filepath.Clean(cwd) + "\x00" + baseBranch
-	runCtx := context.WithoutCancel(ctx)
-	ch := s.cleanupFlight.DoChan(key, func() (any, error) {
-		return s.worktreeCleanupStateUncached(runCtx, cwd, baseBranch), nil
+	val, err := s.cleanupFlight.do(ctx, key, func(ctx context.Context) (any, error) {
+		return s.worktreeCleanupStateUncached(ctx, cwd, baseBranch), nil
 	})
-	select {
-	case res := <-ch:
-		out := res.Val.(WorktreeCleanupState)
-		out.Status.Cwd = cwd
-		if len(out.Status.ConflictFiles) > 0 {
-			out.Status.ConflictFiles = slices.Clone(out.Status.ConflictFiles)
-		}
-		return out
-	case <-ctx.Done():
+	if err != nil {
 		return WorktreeCleanupState{Status: protocol.CheckoutStatus{Cwd: cwd, UpdatedAt: time.Now().UTC()}}
 	}
+	out := val.(WorktreeCleanupState)
+	out.Status.Cwd = cwd
+	out.Status.ConflictFiles = slices.Clone(out.Status.ConflictFiles)
+	return out
 }
 
 func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBranch string) WorktreeCleanupState {
@@ -100,9 +95,10 @@ func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBra
 		}
 	}
 
-	// Run LocalStatus and rev-list --count concurrently since resolvedBase is already known.
+	// Run localStatus and rev-list --count concurrently since resolvedBase is already known.
 	var (
 		st       protocol.CheckoutStatus
+		readErr  error
 		countOut string
 		countErr error
 		wg       sync.WaitGroup
@@ -110,7 +106,7 @@ func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBra
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		st = s.LocalStatus(ctx, cwd, resolvedBase)
+		st, readErr = s.localStatus(ctx, cwd, resolvedBase)
 	}()
 	go func() {
 		defer wg.Done()
@@ -119,7 +115,7 @@ func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBra
 	wg.Wait()
 
 	out := WorktreeCleanupState{Status: st}
-	if !st.IsGitRepo || countErr != nil {
+	if !st.IsGitRepo || readErr != nil || countErr != nil {
 		return out
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(countOut))

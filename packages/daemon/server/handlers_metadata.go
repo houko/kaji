@@ -144,9 +144,11 @@ func (d *Daemon) autoNameWorkspace(ctx context.Context, n workspaceAutoName) err
 	}
 
 	// Read the checkout status before re-reading the workspace so the read-modify-write window below stays as short as possible.
-	var renamedStatus protocol.CheckoutStatus
+	var renamedStatus *protocol.CheckoutStatus
 	if renamed != "" {
-		renamedStatus = d.git.Status(ctx, ws.Cwd, ws.BaseBranch)
+		if st, err := d.git.ReadStatus(ctx, ws.Cwd, ws.BaseBranch); err == nil {
+			renamedStatus = &st
+		}
 	}
 
 	// Re-read so concurrent edits made while the model ran are not clobbered.
@@ -161,7 +163,9 @@ func (d *Daemon) autoNameWorkspace(ctx context.Context, n workspaceAutoName) err
 	}
 	if renamed != "" {
 		ws.Branch = renamed
-		ws.CheckoutStatus = &renamedStatus
+		if renamedStatus != nil {
+			ws.CheckoutStatus = renamedStatus
+		}
 		changed = true
 	}
 	if !changed {

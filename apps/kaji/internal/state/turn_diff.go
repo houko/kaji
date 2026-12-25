@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -35,6 +36,9 @@ func (t TurnDiff) Running() bool { return t.ToRef == "" }
 func sameTurnDiffs(a, b []TurnDiff) bool {
 	if len(a) != len(b) {
 		return false
+	}
+	if len(a) == 0 || unsafe.SliceData(a) == unsafe.SliceData(b) {
+		return true
 	}
 	for i := range a {
 		x, y := a[i], b[i]
