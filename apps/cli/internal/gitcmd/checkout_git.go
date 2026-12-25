@@ -238,7 +238,7 @@ func newCheckoutSwitchCmd(cwd *string) *cobra.Command {
 						branch = st.Branch
 					}
 				}
-				cmdutil.PrintOutput(map[string]any{"action": "switched", "branch": branch, "created": create}, func() { fmt.Printf("Switched to %s\n", branch) })
+				cmdutil.PrintOutputIDs(map[string]any{"action": "switched", "branch": branch, "created": create}, []string{branch}, func() { fmt.Printf("Switched to %s\n", branch) })
 				return nil
 			})
 		},
@@ -369,7 +369,7 @@ func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 					cmdutil.PrintDone("committed", "", "Committed")
 					return nil
 				}
-				cmdutil.PrintOutput(commits[0], func() { fmt.Printf("Committed %s %s\n", commits[0].ShortHash, commits[0].Subject) })
+				cmdutil.PrintOutputIDs(commits[0], []string{commits[0].Hash}, func() { fmt.Printf("Committed %s %s\n", commits[0].ShortHash, commits[0].Subject) })
 				return nil
 			})
 		},

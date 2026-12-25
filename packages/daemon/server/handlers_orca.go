@@ -411,7 +411,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 		}
 		branch := fmt.Sprintf("arena/%s-%d", groupID[len("arena-"):], i+1)
 
-		laneResp, err := d.createGroupedWorkspace(ctx, nil, protocol.CreateWorkspaceRequest{
+		lane := protocol.CreateWorkspaceRequest{
 			IdempotencyKey: fmt.Sprintf("%s-%d", groupID, i+1),
 			ProjectID:      projectID,
 			Cwd:            baseCwd,
@@ -428,7 +428,14 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 				Title:          label,
 			},
 			InitialPrompt: prompt, InitialAttachments: req.Attachments,
-		}, groupID)
+		}
+		// What the base workspace adds may change before a rerun: it can be renamed, or opened only after a launch from its folder.
+		asked := lane
+		asked.ProjectID, asked.Title, asked.BaseBranch = "", strings.TrimSpace(req.Title), strings.TrimSpace(req.BaseBranch)
+		laneResp, err := d.createGroupedWorkspace(ctx, nil, lane, asked, groupID)
+		if conflict := (creationKeyConflictError{}); errors.As(err, &conflict) {
+			return protocol.ArenaLaunchResponse{}, fmt.Errorf("the idempotency key %s belongs to an arena that was launched with another prompt, folder or set of agents: use another key", key)
+		}
 		if err != nil {
 			if !keyed {
 				return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d (%s): %w", i+1, label, err)
@@ -487,6 +494,9 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 
 	// If this is a real git worktree with an original repository root, merge the winning branch back.
 	if winner.Kind == protocol.WorkspaceKindWorktree && targetCwd != "" && winner.Branch != "" {
+		if !isDir(winner.Cwd) {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has no folder any more, %s is gone: recreate it with kaji workspace restore %s first", winner.Title, winner.Cwd, winner.ID)
+		}
 		// Merging takes commits only, and archiving the other lanes leaves nothing to compare with.
 		dirty, err := d.git.WorktreeDirty(ctx, winner.Cwd, targetCwd)
 		if err != nil {

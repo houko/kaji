@@ -38,11 +38,16 @@ type worktreeLifecycle struct {
 // errUncommittedWorktree refuses an archive that would have to delete uncommitted work.
 var errUncommittedWorktree = errors.New("uncommitted changes")
 
+// errWorkspaceRestored ends an archive whose workspace came back during the teardown.
+var errWorkspaceRestored = errors.New("was restored while its worktree was being removed, so it is not archived")
+
 type lifecycleOp struct {
 	cancel context.CancelFunc
 	// abort cuts short what cancel lets finish: the deletion of a worktree, which it leaves half done. nil for a setup run.
 	abort context.CancelFunc
 	done  chan struct{}
+	// undone tells, once done is closed, that an undo ended the removal of a worktree.
+	undone bool
 }
 
 const (
@@ -593,6 +598,7 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 		// Before this removal was registered, an undo may have brought the workspace back, or the removal before it may have ended and left its reason.
 		if cur, ok, _ := d.store.GetWorkspace(ws.ID); ok {
 			if !cur.Archived {
+				op.undone = true
 				return
 			}
 			ws = cur
@@ -606,6 +612,7 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 				stopping := l.stopping
 				l.mu.Unlock()
 				if !stopping {
+					op.undone = true
 					return
 				}
 				err = errors.New("the daemon stopped before it deleted the worktree")

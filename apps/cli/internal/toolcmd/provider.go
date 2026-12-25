@@ -33,7 +33,11 @@ func NewProviderCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cmdutil.PrintOutput(list, func() {
+			ids := make([]string, len(list))
+			for i, p := range list {
+				ids[i] = p.Provider
+			}
+			cmdutil.PrintOutputIDs(list, ids, func() {
 				for _, p := range list {
 					fmt.Printf("%-12s %-12s %s\n", p.Provider, p.Status, p.Label)
 					if msg := cmdutil.FirstNonEmpty(p.Error, p.CatalogError); msg != "" {
