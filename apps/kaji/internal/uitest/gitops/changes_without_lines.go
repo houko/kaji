@@ -55,10 +55,10 @@ func ChangesWithoutLines(t *testing.T) {
 		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Update the chart"},
 		InitialPrompt:  "Summarize this workspace",
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, res.Session.ID, 20000); err != nil {
 		t.Fatal(err)
 	}
 	start := func(size core.Size, idiom core.Idiom) *nsgotest.App {
