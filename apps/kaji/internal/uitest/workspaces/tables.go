@@ -51,6 +51,7 @@ func TableFiles(t *testing.T) {
 		app.WaitFor("id:editor-table-preview >> text:"+text, 10*time.Second)
 	}
 	app.Settle()
+	wantTableOnScreen(t, app, "Chair; grey", 1440, 860)
 	app.Screenshot("table-file")
 
 	writeTreeFile(t, root, "orders.csv", tableOrders+"1045;Eklund;Bookshelf;1;179,00;\n")
@@ -79,6 +80,19 @@ func TableFiles(t *testing.T) {
 	app.Screenshot("table-file-match")
 }
 
+// wantTableOnScreen fails unless the table takes up a good part of the window of the given size and the cell with text is inside both. A cell can be in the tree of a table that has no room to show it.
+func wantTableOnScreen(t *testing.T, app *nsgotest.App, text string, width, height core.Points) {
+	t.Helper()
+	table := app.Find("id:editor-table-preview").WindowFrame()
+	if table.Size.Width < width/2 || table.Size.Height < height/3 || table.Origin.X < 0 || table.Origin.Y < 0 || table.Origin.X+table.Size.Width > width || table.Origin.Y+table.Size.Height > height {
+		t.Errorf("the table is at %v in a window of %v by %v", table, width, height)
+	}
+	cell := app.Find("id:editor-table-preview >> text:" + text).WindowFrame()
+	if cell.Size.Width <= 0 || cell.Size.Height <= 0 || cell.Origin.X < table.Origin.X || cell.Origin.Y < table.Origin.Y || cell.Origin.X+cell.Size.Width > table.Origin.X+table.Size.Width || cell.Origin.Y+cell.Size.Height > table.Origin.Y+table.Size.Height {
+		t.Errorf("the cell %q is at %v, outside the table at %v", text, cell, table)
+	}
+}
+
 // PhoneTableFile opens a CSV file on a phone, steps through the matches of a search in it and turns the table off.
 func PhoneTableFile(t *testing.T) {
 	app, _, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
@@ -95,6 +109,8 @@ func PhoneTableFile(t *testing.T) {
 	app.Press("id:explorer-entry-orders.csv")
 	app.WaitFor("id:editor-table-preview >> text:Customer", 10*time.Second)
 	app.Settle()
+	wantTableOnScreen(t, app, "Customer", 390, 844)
+	wantTableOnScreen(t, app, "Chen", 390, 844)
 	app.Screenshot("table-file-phone")
 	app.Press("id:editor-more")
 	app.WaitFor("id:editor-view-preview", 3*time.Second)
