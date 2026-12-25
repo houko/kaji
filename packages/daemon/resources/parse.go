@@ -19,15 +19,24 @@ func parsePmsetOnBattery(out string) (bool, bool) {
 
 // parseIoregIdleSeconds reads HIDIdleTime (nanoseconds since the last keyboard or mouse input) from `ioreg -c IOHIDSystem`.
 func parseIoregIdleSeconds(out string) (int64, bool) {
-	i := strings.Index(out, `"HIDIdleTime" = `)
+	const prefix = `"HIDIdleTime" = `
+	i := strings.Index(out, prefix)
 	if i < 0 {
 		return 0, false
 	}
-	f := strings.Fields(out[i+len(`"HIDIdleTime" = `):])
-	if len(f) == 0 {
+	s := out[i+len(prefix):]
+	start := 0
+	for start < len(s) && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n') {
+		start++
+	}
+	end := start
+	for end < len(s) && s[end] != ' ' && s[end] != '\t' && s[end] != '\r' && s[end] != '\n' {
+		end++
+	}
+	if start == end {
 		return 0, false
 	}
-	ns, err := strconv.ParseInt(f[0], 10, 64)
+	ns, err := strconv.ParseInt(s[start:end], 10, 64)
 	if err != nil || ns < 0 {
 		return 0, false
 	}

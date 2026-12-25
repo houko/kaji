@@ -3,14 +3,18 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -19,6 +23,112 @@ const agentRefKey = "agent_settings_ref"
 var errNoConfig = errors.New("config.yaml does not exist")
 
 var agentKeys = []string{"default_provider", "default_model", "providers", "custom_acp", "terminal_profiles"}
+
+type fileSig struct {
+	exists  bool
+	mode    fs.FileMode
+	size    int64
+	modNano int64
+}
+
+func statFile(path string) fileSig {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileSig{}
+	}
+	return fileSig{exists: true, mode: info.Mode(), size: info.Size(), modNano: info.ModTime().UnixNano()}
+}
+
+type agentStorageSigs struct {
+	keySig fileSig
+	dbSig  fileSig
+	walSig fileSig
+}
+
+func (m *Manager) statAgentStorage() agentStorageSigs {
+	keyPath := m.keyPath
+	dbPath := m.dbPath
+	walPath := m.walPath
+	if keyPath == "" {
+		keyPath = filepath.Join(m.homeDir, secrets.KeyFileName)
+		dbPath = filepath.Join(m.homeDir, "kaji.db")
+		walPath = filepath.Join(m.homeDir, "kaji.db-wal")
+	}
+	return agentStorageSigs{
+		keySig: statFile(keyPath),
+		dbSig:  statFile(dbPath),
+		walSig: statFile(walPath),
+	}
+}
+
+type cachedConfigTree struct {
+	configSig fileSig
+	hasRef    bool
+	agentSigs agentStorageSigs
+	tree      map[string]any
+}
+
+func (m *Manager) invalidateTreeCache() {
+	m.treeCacheMu.Lock()
+	m.treeCache = nil
+	m.treeCacheMu.Unlock()
+}
+
+// readConfigTree parses config.yaml and resolves any sealed agent settings reference directly into a map, avoiding an extra YAML marshal/unmarshal round-trip when callers need a map.
+func (m *Manager) readConfigTree() (map[string]any, string, string, agentStorageSigs, error) {
+	raw, err := os.ReadFile(m.configPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "", "", agentStorageSigs{}, errNoConfig
+	}
+	if err != nil {
+		return nil, "", "", agentStorageSigs{}, err
+	}
+	tree := map[string]any{}
+	if len(raw) > 0 {
+		if err = yaml.Unmarshal(raw, &tree); err != nil {
+			return nil, "", "", agentStorageSigs{}, fmt.Errorf("parse %s: %w", m.configPath(), err)
+		}
+	}
+	if _, ok := tree[agentRefKey]; !ok {
+		return tree, "", "", agentStorageSigs{}, nil
+	}
+	ref, ok := tree[agentRefKey].(string)
+	if !ok || uuid.Validate(ref) != nil {
+		return nil, "", "", agentStorageSigs{}, errors.New("invalid agent settings reference")
+	}
+	if _, err = os.Stat(filepath.Join(m.homeDir, secrets.KeyFileName)); err != nil {
+		return nil, "", "", agentStorageSigs{}, fmt.Errorf("agent settings require the original host key: %w", err)
+	}
+	if _, err = os.Stat(filepath.Join(m.homeDir, "kaji.db")); err != nil {
+		return nil, "", "", agentStorageSigs{}, fmt.Errorf("agent settings require the original database: %w", err)
+	}
+	st, err := store.OpenSecrets(m.homeDir)
+	if err != nil {
+		return nil, "", "", agentStorageSigs{}, err
+	}
+	data, found, err := secrets.NewService(st, m.homeDir).GetInternal("agents/" + ref)
+	_ = st.Close()
+	if err != nil {
+		return nil, "", "", agentStorageSigs{}, fmt.Errorf("open agent settings: %w", err)
+	}
+	if !found {
+		return nil, "", "", agentStorageSigs{}, errors.New("agent settings missing from kaji.db")
+	}
+	var settings map[string]any
+	if err = yaml.Unmarshal([]byte(data), &settings); err != nil {
+		return nil, "", "", agentStorageSigs{}, errors.New("invalid sealed agent settings")
+	}
+	delete(tree, agentRefKey)
+	for _, key := range agentKeys {
+		if _, ok := tree[key]; ok {
+			return nil, "", "", agentStorageSigs{}, fmt.Errorf("edit %s through daemon config, not config.yaml", key)
+		}
+		if value, ok := settings[key]; ok {
+			tree[key] = value
+		}
+	}
+	return tree, ref, data, m.statAgentStorage(), nil
+}
 
 // readConfig reconstructs the logical YAML for the daemon and the offline CLI. A broken reference must never become an empty provider list.
 func (m *Manager) readConfig() ([]byte, string, error) {
@@ -50,8 +160,8 @@ func (m *Manager) readConfig() ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	defer st.Close()
 	data, found, err := secrets.NewService(st, m.homeDir).GetInternal("agents/" + ref)
+	_ = st.Close()
 	if err != nil {
 		return nil, "", fmt.Errorf("open agent settings: %w", err)
 	}
@@ -71,8 +181,172 @@ func (m *Manager) readConfig() ([]byte, string, error) {
 			tree[key] = value
 		}
 	}
+	m.lastAgentYAML = data
+	m.lastAgentSigs = m.statAgentStorage()
 	out, err := yaml.Marshal(tree)
 	return out, ref, err
+}
+
+type daemonAgentSettings struct {
+	DefaultProvider  string                               `yaml:"default_provider,omitempty"`
+	DefaultModel     string                               `yaml:"default_model,omitempty"`
+	Providers        map[string]protocol.ProviderUserConf `yaml:"providers,omitempty"`
+	TerminalProfiles []protocol.TerminalProfile           `yaml:"terminal_profiles,omitempty"`
+	CustomACP        []protocol.CustomACPProviderConfig   `yaml:"custom_acp,omitempty"`
+}
+
+type storedDaemonConfig struct {
+	protocol.DaemonConfig `yaml:",inline"`
+	AgentSettingsRef      string `yaml:"agent_settings_ref,omitempty"`
+}
+
+func agentSettingsEqual(a, b protocol.DaemonConfig) bool {
+	return a.DefaultProvider == b.DefaultProvider &&
+		a.DefaultModel == b.DefaultModel &&
+		len(a.Providers) == len(b.Providers) &&
+		len(a.CustomACP) == len(b.CustomACP) &&
+		len(a.TerminalProfiles) == len(b.TerminalProfiles) &&
+		reflect.DeepEqual(a.Providers, b.Providers) &&
+		reflect.DeepEqual(a.CustomACP, b.CustomACP) &&
+		reflect.DeepEqual(a.TerminalProfiles, b.TerminalProfiles)
+}
+
+var defaultProviderEmptyLine = []byte("default_provider: \"\"\n")
+
+func marshalPublicDaemonConfig(cfg protocol.DaemonConfig, ref string) ([]byte, error) {
+	cfg.DefaultProvider = ""
+	cfg.DefaultModel = ""
+	cfg.Providers = nil
+	cfg.CustomACP = nil
+	cfg.TerminalProfiles = nil
+	b, err := yaml.Marshal(storedDaemonConfig{
+		DaemonConfig:     cfg,
+		AgentSettingsRef: ref,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// DaemonConfig.DefaultProvider has no omitempty tag, so strip the single top-level
+	// default_provider: "" line so agent settings remain strictly outside config.yaml.
+	if bytes.HasPrefix(b, defaultProviderEmptyLine) {
+		b = b[len(defaultProviderEmptyLine):]
+	} else {
+		const needle = "\ndefault_provider: \"\"\n"
+		if idx := bytes.Index(b, []byte(needle)); idx >= 0 {
+			out := make([]byte, 0, len(b)-len(needle)+1)
+			out = append(out, b[:idx+1]...)
+			out = append(out, b[idx+len(needle):]...)
+			b = out
+		}
+	}
+	return b, nil
+}
+
+// writeDaemonConfig persists cfg directly without the marshal -> unmarshal -> marshal -> marshal
+// round-trip through map[string]any, preserving identical sealed storage semantics.
+func (m *Manager) writeDaemonConfig(cfg protocol.DaemonConfig) error {
+	// Fast path: when agent settings are unchanged and storage files are untouched on disk,
+	// reuse m.agentRef and perform a single YAML marshal of the non-agent config fields.
+	if m.agentRef != "" && m.lastAgentYAML != "" && agentSettingsEqual(m.config, cfg) {
+		if curSigs := m.statAgentStorage(); curSigs.keySig.exists && curSigs == m.lastAgentSigs {
+			b, err := marshalPublicDaemonConfig(cfg, m.agentRef)
+			if err != nil {
+				return err
+			}
+			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+				return err
+			}
+			m.configSig = statFile(m.configPath())
+			m.invalidateTreeCache()
+			return nil
+		}
+	}
+	settings := daemonAgentSettings{
+		DefaultProvider:  cfg.DefaultProvider,
+		DefaultModel:     cfg.DefaultModel,
+		Providers:        cfg.Providers,
+		TerminalProfiles: cfg.TerminalProfiles,
+		CustomACP:        cfg.CustomACP,
+	}
+	data, err := yaml.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	dataStr := string(data)
+	if m.agentRef != "" && m.lastAgentYAML != "" && dataStr == m.lastAgentYAML {
+		if curSigs := m.statAgentStorage(); curSigs.keySig.exists && curSigs == m.lastAgentSigs {
+			b, err := marshalPublicDaemonConfig(cfg, m.agentRef)
+			if err != nil {
+				return err
+			}
+			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+				return err
+			}
+			m.configSig = statFile(m.configPath())
+			m.invalidateTreeCache()
+			return nil
+		}
+	}
+	st, err := store.OpenSecrets(m.homeDir)
+	if err != nil {
+		return err
+	}
+	vault := secrets.NewService(st, m.homeDir)
+	if m.agentRef != "" {
+		if _, err := os.Stat(filepath.Join(m.homeDir, secrets.KeyFileName)); err != nil {
+			_ = st.Close()
+			return err
+		}
+		old, ok, err := vault.GetInternal("agents/" + m.agentRef)
+		if err != nil {
+			_ = st.Close()
+			return err
+		}
+		if !ok {
+			_ = st.Close()
+			return errors.New("agent settings changed on disk, reload before saving")
+		}
+		if old == dataStr {
+			_ = st.Close()
+			b, err := marshalPublicDaemonConfig(cfg, m.agentRef)
+			if err != nil {
+				return err
+			}
+			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+				return err
+			}
+			m.configSig = statFile(m.configPath())
+			m.lastAgentYAML = dataStr
+			m.lastAgentSigs = m.statAgentStorage()
+			m.invalidateTreeCache()
+			return nil
+		}
+	}
+	ref := uuid.NewString()
+	b, err := marshalPublicDaemonConfig(cfg, ref)
+	if err != nil {
+		_ = st.Close()
+		return err
+	}
+	if err = vault.SetInternal("agents/"+ref, dataStr); err != nil {
+		_ = st.Close()
+		return err
+	}
+	if err = WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+		_ = vault.DeleteInternal("agents/" + ref)
+		_ = st.Close()
+		return err
+	}
+	if m.agentRef != "" {
+		_ = vault.DeleteInternal("agents/" + m.agentRef)
+	}
+	_ = st.Close()
+	m.agentRef = ref
+	m.configSig = statFile(m.configPath())
+	m.lastAgentYAML = dataStr
+	m.lastAgentSigs = m.statAgentStorage()
+	m.invalidateTreeCache()
+	return nil
 }
 
 // Publish a new sealed record before switching the YAML pointer. A failed file write leaves the previous record usable.
@@ -92,49 +366,86 @@ func (m *Manager) writeConfig(raw []byte) error {
 	if err != nil {
 		return err
 	}
-	st, err := store.OpenSecrets(m.homeDir)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	vault := secrets.NewService(st, m.homeDir)
-	if m.agentRef != "" {
-		if _, err := os.Stat(filepath.Join(m.homeDir, secrets.KeyFileName)); err != nil {
-			return err
-		}
-		old, ok, err := vault.GetInternal("agents/" + m.agentRef)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return errors.New("agent settings changed on disk, reload before saving")
-		}
-		if old == string(data) {
+	dataStr := string(data)
+	// Fast path: when the sealed agent settings are identical and neither the host key nor
+	// the secrets database has changed since our last verified read/write, reuse m.agentRef
+	// without reopening SQLite.
+	if m.agentRef != "" && m.lastAgentYAML != "" && dataStr == m.lastAgentYAML {
+		if curSigs := m.statAgentStorage(); curSigs.keySig.exists && curSigs == m.lastAgentSigs {
 			tree[agentRefKey] = m.agentRef
 			b, err := yaml.Marshal(tree)
 			if err != nil {
 				return err
 			}
-			return WriteFileAtomic(m.configPath(), b, 0o600)
+			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+				return err
+			}
+			m.configSig = statFile(m.configPath())
+			m.invalidateTreeCache()
+			return nil
+		}
+	}
+	st, err := store.OpenSecrets(m.homeDir)
+	if err != nil {
+		return err
+	}
+	vault := secrets.NewService(st, m.homeDir)
+	if m.agentRef != "" {
+		if _, err := os.Stat(filepath.Join(m.homeDir, secrets.KeyFileName)); err != nil {
+			_ = st.Close()
+			return err
+		}
+		old, ok, err := vault.GetInternal("agents/" + m.agentRef)
+		if err != nil {
+			_ = st.Close()
+			return err
+		}
+		if !ok {
+			_ = st.Close()
+			return errors.New("agent settings changed on disk, reload before saving")
+		}
+		if old == dataStr {
+			_ = st.Close()
+			tree[agentRefKey] = m.agentRef
+			b, err := yaml.Marshal(tree)
+			if err != nil {
+				return err
+			}
+			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+				return err
+			}
+			m.configSig = statFile(m.configPath())
+			m.lastAgentYAML = dataStr
+			m.lastAgentSigs = m.statAgentStorage()
+			m.invalidateTreeCache()
+			return nil
 		}
 	}
 	ref := uuid.NewString()
 	tree[agentRefKey] = ref
 	b, err := yaml.Marshal(tree)
 	if err != nil {
+		_ = st.Close()
 		return err
 	}
-	if err = vault.SetInternal("agents/"+ref, string(data)); err != nil {
+	if err = vault.SetInternal("agents/"+ref, dataStr); err != nil {
+		_ = st.Close()
 		return err
 	}
 	if err = WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
 		_ = vault.DeleteInternal("agents/" + ref)
+		_ = st.Close()
 		return err
 	}
 	if m.agentRef != "" {
 		_ = vault.DeleteInternal("agents/" + m.agentRef)
 	}
+	_ = st.Close()
 	m.agentRef = ref
+	m.configSig = statFile(m.configPath())
+	m.lastAgentYAML = dataStr
+	m.lastAgentSigs = m.statAgentStorage()
+	m.invalidateTreeCache()
 	return nil
 }
 
@@ -155,4 +466,31 @@ func maskEnvironment(value any) {
 			maskEnvironment(item)
 		}
 	}
+}
+
+func cloneAnyValue(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, item := range t {
+			out[k] = cloneAnyValue(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, item := range t {
+			out[i] = cloneAnyValue(item)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func cloneAnyMap(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = cloneAnyValue(v)
+	}
+	return out
 }
