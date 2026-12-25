@@ -4,9 +4,11 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +49,50 @@ func (metadataFakeProvider) RunTurn(_ context.Context, req providers.TurnRequest
 	}
 	sink.OnAssistantDelta(reply)
 	return providers.TurnResult{LastText: reply}, nil
+}
+
+// A renamed branch whose status git could not read keeps the status the workspace had, rather than one that says nothing changed.
+func TestAutoNameKeepsTheStatusGitCouldNotRead(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the failing git is a shell script")
+	}
+	repo := initRepo(t)
+	runGitCmd(t, repo, "checkout", "-q", "-b", "kaji/greeting")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *\"status --porcelain\"*) exit 128 ;; esac\nexec \"%s\" \"$@\"\n", real)
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	d.providers.Register(metadataFakeProvider{})
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+		c.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: "fakemeta"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.store.SaveWorkspace(protocol.Workspace{ID: "ws-named", Cwd: repo, Kind: protocol.WorkspaceKindWorktree, Branch: "kaji/greeting", CheckoutStatus: &protocol.CheckoutStatus{Cwd: repo, IsGitRepo: true, Dirty: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.autoNameWorkspace(context.Background(), workspaceAutoName{workspaceID: "ws-named", prompt: "Please add a greeting helper", placeholderBranch: "kaji/greeting"}); err != nil {
+		t.Fatal(err)
+	}
+	ws, _, err := d.store.GetWorkspace("ws-named")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws.Branch != "feat/greeting-helper" || ws.CheckoutStatus == nil || !ws.CheckoutStatus.Dirty {
+		t.Fatalf("branch %q, status %+v", ws.Branch, ws.CheckoutStatus)
+	}
 }
 
 func TestMetadataGenerationDaemonFlows(t *testing.T) {

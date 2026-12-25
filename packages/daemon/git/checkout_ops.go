@@ -666,21 +666,18 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path, oldPath string
 		return s.commitDiffUncached(ctx, cwd, layout, sha, normPath, normOldPath)
 	}
 	flightKey := layout.commonDir + "\x00" + layout.topLevel + "\x00" + sha + "\x00" + normPath + "\x00" + normOldPath
-	runCtx := context.WithoutCancel(ctx)
-	ch := s.commitDiffFlight.DoChan(flightKey, func() (any, error) {
-		return s.commitDiffUncached(runCtx, layout.topLevel, layout, sha, normPath, normOldPath)
+	val, err := s.commitDiffFlight.do(ctx, flightKey, func(ctx context.Context) (any, error) {
+		return s.commitDiffUncached(ctx, layout.topLevel, layout, sha, normPath, normOldPath)
 	})
-	select {
-	case res := <-ch:
-		if res.Err != nil {
-			out := res.Val.(protocol.CommitDiffResponse)
-			out.Cwd = cwd
-			return out, res.Err
-		}
-		return cloneCommitDiffResponse(res.Val.(protocol.CommitDiffResponse), cwd), nil
-	case <-ctx.Done():
-		return resp, ctx.Err()
+	out, ok := val.(protocol.CommitDiffResponse)
+	if !ok {
+		return resp, err
 	}
+	if err != nil {
+		out.Cwd = cwd
+		return out, err
+	}
+	return cloneCommitDiffResponse(out, cwd), nil
 }
 
 func (s *Service) commitDiffUncached(ctx context.Context, cwd string, layout repoLayout, sha, path, oldPath string) (protocol.CommitDiffResponse, error) {

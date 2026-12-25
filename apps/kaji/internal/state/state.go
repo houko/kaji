@@ -1957,7 +1957,6 @@ func (s *AppState) noteCheckoutStatus(cwd string, st protocol.CheckoutStatus) {
 				continue
 			}
 		}
-		s.workspaceWrites.mark(w.ID)
 		list[i].CheckoutStatus = &next
 		changed = true
 	}
@@ -3277,7 +3276,7 @@ func (s *AppState) upsertWorkspace(w protocol.Workspace) {
 	for i := range list {
 		if list[i].ID == w.ID {
 			prev := list[i]
-			list[i] = w
+			list[i] = withNewestStatus(w, prev)
 			s.Workspaces.Set(list)
 			s.noteWorktreeRemoval(&prev, w)
 			return
