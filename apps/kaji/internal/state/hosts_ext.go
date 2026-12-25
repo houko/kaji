@@ -319,6 +319,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &st) == nil {
 			s.Scope.Post(func() { s.RemoteDesktop.applySessionsEvent(st) })
 		}
+	case protocol.MsgCanvasFrameEvent:
+		s.applyCanvasFrame(sm)
 	case protocol.MsgHostPressureEvent:
 		var ev protocol.HostPressureEvent
 		if json.Unmarshal(sm.Data, &ev) == nil {

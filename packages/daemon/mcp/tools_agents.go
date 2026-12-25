@@ -93,7 +93,7 @@ type setModeInput struct {
 }
 
 type respondPermissionInput struct {
-	AgentID   string `json:"agentId" jsonschema:"Agent ID"`
+	AgentID   string `json:"agentId" jsonschema:"Agent ID, or serverId/agentId for a swarm worker on a connected host"`
 	RequestID string `json:"requestId" jsonschema:"Permission request ID"`
 	Decision  string `json:"decision" jsonschema:"allow_once, allow_always or deny"`
 }
@@ -490,6 +490,10 @@ func (s *Server) registerAgentTools(c *catalog) {
 		Name:        "stop_agent",
 		Description: "Abort the currently running turn of a coding agent (same as cancel_agent)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopAgentInput) (*sdkmcp.CallToolResult, any, error) {
+		if !s.remote.isLocal(in.ServerID) {
+			// As with an agent here, the caller needs no message about the end it causes.
+			am.UnsubscribeFinish(c.caller, protocol.AgentRef(in.ServerID, in.AgentID))
+		}
 		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgAbortAgentReq, map[string]string{"agentId": in.AgentID}); ok {
 			return res, nil, err
 		}
@@ -591,11 +595,13 @@ func (s *Server) registerAgentTools(c *catalog) {
 		default:
 			return nil, nil, fmt.Errorf("unknown decision %q (want allow_once, allow_always or deny)", in.Decision)
 		}
-		if err := am.ResolvePermission(protocol.PermissionResponseRequest{
-			AgentID:      in.AgentID,
-			PermissionID: in.RequestID,
-			Decision:     decision,
-		}); err != nil {
+		answer := protocol.PermissionResponseRequest{AgentID: in.AgentID, PermissionID: in.RequestID, Decision: decision}
+		if serverID, agentID, ok := protocol.ParseAgentRef(in.AgentID); ok && !s.remote.isLocal(serverID) {
+			answer.AgentID = agentID
+			res, _, err := s.remote.forward(ctx, serverID, protocol.MsgPermissionRespReq, answer)
+			return res, nil, err
+		}
+		if err := am.ResolvePermission(answer); err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"success": true}), nil, nil
