@@ -220,11 +220,17 @@ func (r *ReviewNotesState) UnresolvedThreads() int {
 
 // Comments are the selected workspace's notes, placed in the diff shown, and its pull request's threads, in MergeReviewComments' order (tracked).
 func (r *ReviewNotesState) Comments() []ReviewComment {
+	if r.comments != nil {
+		return r.comments.Get()
+	}
 	return MergeReviewComments(AnchorReviewNotes(r.Selected(), r.app.DiffFiles.Get()), r.Threads())
 }
 
 // Listed are the comments the column shows under its filter (tracked).
 func (r *ReviewNotesState) Listed() []ReviewComment {
+	if r.listed != nil {
+		return r.listed.Get()
+	}
 	return FilterReviewComments(r.Comments(), r.Filter.Get())
 }
 

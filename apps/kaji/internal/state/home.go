@@ -271,20 +271,57 @@ func WaitSummary(r RankedWorkspace, sessions []protocol.SessionSnapshot) string 
 
 // HomeView lays out Home's sections from the ranking they were placed from (HomeSections), with the active host's sessions and the remote hosts' entries: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a section shows its first HomeSectionRows workspaces until its HomeMoreKey is in expanded; a row in expanded shows its sub-rows.
 func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []protocol.SessionSnapshot, remote map[string]RemoteHost, expanded []string) []HomeSectionView {
-	ranked := map[string]RankedWorkspace{}
-	for _, r := range ranking {
-		key := r.Workspace.ID
-		if r.HostID != "" {
-			key = RemoteHostKey(r.HostID, key)
+	rankedIdx := make(map[string]int, len(ranking))
+	for i := range ranking {
+		key := ranking[i].Workspace.ID
+		if ranking[i].HostID != "" {
+			key = RemoteHostKey(ranking[i].HostID, key)
 		}
-		ranked[key] = r
+		rankedIdx[key] = i
 	}
+	var expandedSet map[string]struct{}
+	if len(expanded) > 0 {
+		expandedSet = make(map[string]struct{}, len(expanded))
+		for _, k := range expanded {
+			expandedSet[k] = struct{}{}
+		}
+	}
+	var localIdx *sessionTreeIndex
+	var remoteIdx map[string]*sessionTreeIndex
+	indexFor := func(hostID string) *sessionTreeIndex {
+		if hostID == "" {
+			if localIdx == nil {
+				localIdx = buildSessionTreeIndex(sessions)
+			}
+			return localIdx
+		}
+		if remoteIdx == nil {
+			remoteIdx = make(map[string]*sessionTreeIndex, len(remote))
+		}
+		if ix, ok := remoteIdx[hostID]; ok {
+			return ix
+		}
+		ix := buildSessionTreeIndex(remote[hostID].Sessions)
+		remoteIdx[hostID] = ix
+		return ix
+	}
+	var scratch []int
 	out := make([]HomeSectionView, 0, len(sections))
 	for _, sec := range sections {
-		v := HomeSectionView{Key: sec.Key, Count: len(sec.Workspaces), Collapsed: HomeSectionCollapsed(sec.Key, expanded)}
-		all := slices.Contains(expanded, HomeMoreKey(sec.Key))
+		_, toggledSec := expandedSet[sec.Key]
+		collapsed := (sec.Key == HomeWorking || sec.Key == HomeSnoozed) != toggledSec
+		v := HomeSectionView{Key: sec.Key, Count: len(sec.Workspaces), Collapsed: collapsed}
+		_, all := expandedSet[HomeMoreKey(sec.Key)]
+		if !collapsed {
+			capHint := len(sec.Workspaces)
+			if !all && capHint > HomeSectionRows {
+				capHint = HomeSectionRows
+			}
+			v.Rows = make([]HomeRow, 0, capHint)
+		}
 		shown := 0
-		for _, w := range sec.Workspaces {
+		for wi := range sec.Workspaces {
+			w := &sec.Workspaces[wi]
 			if sec.Key == HomeSnoozed && w.SnoozedUntil != nil && (v.NextWake == nil || w.SnoozedUntil.Before(*v.NextWake)) {
 				t := *w.SnoozedUntil
 				v.NextWake = &t
@@ -298,34 +335,22 @@ func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []p
 			}
 			shown++
 			key := w.ID
-			r, ok := ranked[key]
-			hostSessions := sessions
-			row := HomeRow{Key: key, Section: sec.Key, Workspace: w, Kind: r.Kind, Session: r.Top, Since: r.Since}
-			if ok && r.HostID != "" {
-				h := remote[r.HostID]
-				row.HostID, row.Offline, row.Workspace, hostSessions = r.HostID, h.Status == RemoteOffline, r.Workspace, h.Sessions
-			}
-			wsID := row.Workspace.ID
-			cards := decisionCards(wsID, hostSessions)
-			for i := range cards {
-				cards[i].HostID = row.HostID
-				if row.HostID != "" {
-					cards[i].ServerID = remote[row.HostID].ServerID
-					cards[i].Key = RemoteHostKey(row.HostID, cards[i].Key)
+			var row HomeRow
+			if rIdx, ok := rankedIdx[key]; ok {
+				r := &ranking[rIdx]
+				row = HomeRow{Key: key, Section: sec.Key, Workspace: *w, Kind: r.Kind, Session: r.Top, Since: r.Since}
+				if r.HostID != "" {
+					h := remote[r.HostID]
+					row.HostID, row.Offline, row.Workspace = r.HostID, h.Status == RemoteOffline, r.Workspace
 				}
+			} else {
+				row = HomeRow{Key: key, Section: sec.Key, Workspace: *w}
 			}
-			if len(cards) > 0 && sec.Key == HomeNeedsYou {
-				row.Card, row.HasCard, row.Session = cards[0], true, cards[0].Session
-				seen := map[string]bool{cards[0].Session.ID: true}
-				for _, c := range cards[1:] {
-					if !seen[c.Session.ID] {
-						seen[c.Session.ID] = true
-						row.Subs = append(row.Subs, c)
-					}
-				}
+			if sec.Key == HomeNeedsYou {
+				scratch = fillHomeRowDecisionCards(&row, indexFor(row.HostID), remote, scratch)
 			}
 			v.Rows = append(v.Rows, row)
-			if !slices.Contains(expanded, row.Key) {
+			if _, exp := expandedSet[row.Key]; !exp {
 				continue
 			}
 			for _, c := range row.Subs {
@@ -400,6 +425,8 @@ type HomeState struct {
 	// Worktree is whether a dispatched task gets its own worktree; it follows the project's last choice until the user flips it.
 	Worktree       *core.Signal[bool]
 	worktreeChosen bool
+	// Automatic lets the daemon choose the host of a task with its own worktree (Placed).
+	Automatic *core.Persisted[bool]
 	// Count is how many sessions a dispatched task starts: more than one launches an arena of that many lanes.
 	Count *core.Signal[int]
 	// Config is the new session's provider, model and mode; it follows the create-session preferences until the user picks.
@@ -450,6 +477,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
+		Automatic:      core.NewPersisted(cx, "kaji.home.automatic-host", true, core.PersistOptions{}),
 		Count:          core.NewSignal(cx, 1),
 		Config:         core.NewSignalFunc(cx, protocol.SessionConfig{}, nil),
 		selected:       core.NewSignal(cx, ""),
@@ -655,6 +683,25 @@ func (h *HomeState) Waiting() []RankedWorkspace {
 	}
 	return out
 }
+
+// waitingCount computes len(h.Waiting()) directly without allocating or sorting RankedWorkspace slices, so badge updates never force full Home ranking recomputation when Home is not shown.
+func (h *HomeState) waitingCount() int {
+	now := time.Now()
+	n := h.app.badgeWS.countBadge(h.app.Workspaces.Get(), h.app.Sessions.Get(), now)
+	for _, rh := range h.app.RemoteHosts() {
+		if rh.Status == RemoteOffline {
+			continue
+		}
+		n += BadgeCount(rh.Workspaces, rh.Sessions, now)
+	}
+	return n
+}
+
+// WaitingCount returns the number of workspaces waiting on the user across reachable hosts without materializing or sorting RankedWorkspace slices (tracked).
+func (h *HomeState) WaitingCount() int { return h.waitingCount() }
+
+// HasWaiting reports whether at least one workspace on any reachable host waits on the user (tracked).
+func (h *HomeState) HasWaiting() bool { return h.waitingCount() > 0 }
 
 // HostWaits is the most urgent kind of the workspaces that wait on the user on host id, the active host's or another's ID, and whether there is one (tracked).
 func (h *HomeState) HostWaits(id string) (AttentionKind, bool) {
@@ -1011,6 +1058,32 @@ func (h *HomeState) PickProject(path string) {
 func (h *HomeState) SetWorktree(on bool) {
 	h.worktreeChosen = true
 	h.Worktree.Set(on)
+}
+
+// CanPlace reports whether the active daemon can choose between several hosts (tracked).
+func (h *HomeState) CanPlace() bool {
+	if !h.app.ServerInfo.Get().Features.Placement {
+		return false
+	}
+	p := h.Project()
+	return p != nil && p.IsGitRepo && slices.ContainsFunc(h.app.HubHosts.Get(), func(c protocol.ConnectedHost) bool { return !c.Disabled })
+}
+
+// Placed reports whether the daemon chooses the host of the next task (tracked). A task that works in the project folder itself, or as an arena beside others, stays on the active host.
+func (h *HomeState) Placed() bool {
+	return h.CanPlace() && h.Automatic.Get() && h.Worktree.Get() && h.Count.Get() == 1
+}
+
+// SetAutomatic turns the choice by the daemon on or off. Turning it on gives the task its own worktree, without which it could not leave this host.
+func (h *HomeState) SetAutomatic(on bool) {
+	if err := h.Automatic.Set(on); err != nil {
+		h.app.NotifyError(err.Error())
+		return
+	}
+	if on {
+		h.SetWorktree(true)
+		h.Count.Set(1)
+	}
 }
 
 // SetDefaultProvider starts new tasks with this provider and its saved model preferences. Keep following availability as the host's inventory changes.

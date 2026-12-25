@@ -606,16 +606,21 @@ func (s *AppState) SaveFileHere(e protocol.FileEntry) {
 				s.NotifyError(locales.ExplorerSaveFailed(s.Scope, name, err.Error()))
 				return
 			}
-			s.Scope.SaveFile(core.SaveOptions{Name: name, Data: data}, func(saved bool, _ string, err error) {
-				switch {
-				case err != nil:
-					s.NotifyError(locales.ExplorerSaveFailed(s.Scope, name, err.Error()))
-				case saved:
-					s.NotifyInfo(locales.FileSaved(s.Scope, name))
-				}
-			})
+			s.SaveHere(name, data)
 		})
 	}()
+}
+
+// SaveHere writes data to a place the user chooses on the device the app runs on.
+func (s *AppState) SaveHere(name string, data []byte) {
+	s.Scope.SaveFile(core.SaveOptions{Name: name, Data: data}, func(saved bool, _ string, err error) {
+		switch {
+		case err != nil:
+			s.NotifyError(locales.ExplorerSaveFailed(s.Scope, name, err.Error()))
+		case saved:
+			s.NotifyInfo(locales.FileSaved(s.Scope, name))
+		}
+	})
 }
 
 // syncDirectory refreshes projects and sessions through cursor-based directory changes, so a reconnect transfers only what changed. The mirror is reset when the client talks to a different daemon.

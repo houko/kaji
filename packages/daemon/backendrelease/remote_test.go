@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,5 +87,28 @@ func TestFetchForAnotherPlatform(t *testing.T) {
 	}
 	if left, err := os.ReadDir(filepath.Dir(got.Path)); err != nil || len(left) != 0 {
 		t.Fatalf("a rejected download left %v, %v", left, err)
+	}
+}
+
+func TestLatest(t *testing.T) {
+	to := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if to != "" {
+			w.Header().Set("Location", to)
+			w.WriteHeader(http.StatusFound)
+		}
+	}))
+	defer srv.Close()
+	for location, want := range map[string]string{
+		"https://github.com/yldm-ai/kaji/releases/tag/v0.1.1.12": "0.1.1.12",
+		"https://github.com/yldm-ai/kaji/releases":               "",
+		"https://github.com/yldm-ai/kaji/releases/tag/nightly":   "",
+		"": "",
+	} {
+		to = location
+		got, err := latest(t.Context(), srv.URL)
+		if got != want || (err == nil) != (want != "") {
+			t.Errorf("redirect to %q: version %q, %v; want %q", location, got, err, want)
+		}
 	}
 }

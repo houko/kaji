@@ -92,10 +92,10 @@ func (s *AppState) Session(id string) *protocol.SessionSnapshot {
 	if id == "" {
 		return nil
 	}
-	for _, a := range s.Sessions.Get() {
-		if a.ID == id {
-			return &a
-		}
+	list := s.Sessions.Get()
+	if idx := s.sessionIdx.findSession(list, id); idx >= 0 {
+		cp := list[idx]
+		return &cp
 	}
 	return nil
 }

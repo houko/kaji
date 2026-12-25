@@ -24,6 +24,9 @@ import (
 const swapHelperEnv = "SWAP_TEST_HELPER_DAEMON"
 
 func TestMain(m *testing.M) {
+	if os.Getenv(clusterHelperEnv) == "1" && len(os.Args) > 2 {
+		os.Exit(runClusterHelper(os.Args[1:]))
+	}
 	if os.Getenv(swapHelperEnv) == "1" && len(os.Args) > 2 && os.Args[1] == "daemon" && os.Args[2] == "run" {
 		os.Exit(runSwapHelperDaemon(os.Args[3:]))
 	}

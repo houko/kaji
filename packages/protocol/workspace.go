@@ -575,6 +575,10 @@ type DaemonConfig struct {
 	Schedules SchedulesConfig `json:"schedules" yaml:"schedules"`
 	// UpdateRestartWindow caps how often the desktop app restarts its daemon to update it.
 	UpdateRestartWindow UpdateRestartWindowConfig `json:"updateRestartWindow" yaml:"update_restart_window,omitempty"`
+	// AutoUpdate lets a standalone daemon replace itself with newer releases; on by default. The desktop app updates its own daemon.
+	AutoUpdate AutoUpdateConfig `json:"autoUpdate" yaml:"auto_update"`
+	// Placement caps what automatic placement may start on this machine.
+	Placement PlacementConfig `json:"placement" yaml:"placement,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.

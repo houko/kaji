@@ -31,68 +31,68 @@ const (
 	MsgProjectUpdateEvent = "project_update"
 
 	// Workspaces & Labels
-	MsgFetchWorkspacesReq   = "fetch_workspaces_request"
-	MsgFetchWorkspacesResp  = "fetch_workspaces_response"
-	MsgCreateWorkspaceReq     = "workspace.create.request"
-	MsgCreateWorkspaceResp    = "workspace.create.response"
+	MsgFetchWorkspacesReq      = "fetch_workspaces_request"
+	MsgFetchWorkspacesResp     = "fetch_workspaces_response"
+	MsgCreateWorkspaceReq      = "workspace.create.request"
+	MsgCreateWorkspaceResp     = "workspace.create.response"
 	MsgCreateDemoWorkspaceReq  = "workspace.create_demo.request"
 	MsgCreateDemoWorkspaceResp = "workspace.create_demo.response"
-	MsgRenameWorkspaceReq   = "workspace.title.set.request"
-	MsgRenameWorkspaceResp  = "workspace.title.set.response"
-	MsgPinWorkspaceReq      = "workspace.pin.set.request"
-	MsgPinWorkspaceResp     = "workspace.pin.set.response"
-	MsgArchiveWorkspaceReq  = "workspace.archive.request"
-	MsgArchiveWorkspaceResp = "workspace.archive.response"
-	MsgUndoArchiveReq       = "workspace.archive.undo.request"
-	MsgUndoArchiveResp      = "workspace.archive.undo.response"
-	MsgWorkspaceUpdateEvent = "workspace_update"
-	MsgLabelListReq         = "workspace.label.list.request"
-	MsgLabelListResp        = "workspace.label.list.response"
-	MsgLabelAssignReq       = "workspace.label.assignment.set.request"
-	MsgLabelAssignResp      = "workspace.label.assignment.set.response"
-	MsgLabelUpdateReq       = "workspace.label.update.request"
-	MsgLabelUpdateResp      = "workspace.label.update.response"
-	MsgLabelDeleteReq       = "workspace.label.delete.request"
-	MsgLabelDeleteResp      = "workspace.label.delete.response"
-	MsgLabelUpdateEvent     = "workspace_label_update"
+	MsgRenameWorkspaceReq      = "workspace.title.set.request"
+	MsgRenameWorkspaceResp     = "workspace.title.set.response"
+	MsgPinWorkspaceReq         = "workspace.pin.set.request"
+	MsgPinWorkspaceResp        = "workspace.pin.set.response"
+	MsgArchiveWorkspaceReq     = "workspace.archive.request"
+	MsgArchiveWorkspaceResp    = "workspace.archive.response"
+	MsgUndoArchiveReq          = "workspace.archive.undo.request"
+	MsgUndoArchiveResp         = "workspace.archive.undo.response"
+	MsgWorkspaceUpdateEvent    = "workspace_update"
+	MsgLabelListReq            = "workspace.label.list.request"
+	MsgLabelListResp           = "workspace.label.list.response"
+	MsgLabelAssignReq          = "workspace.label.assignment.set.request"
+	MsgLabelAssignResp         = "workspace.label.assignment.set.response"
+	MsgLabelUpdateReq          = "workspace.label.update.request"
+	MsgLabelUpdateResp         = "workspace.label.update.response"
+	MsgLabelDeleteReq          = "workspace.label.delete.request"
+	MsgLabelDeleteResp         = "workspace.label.delete.response"
+	MsgLabelUpdateEvent        = "workspace_label_update"
 
 	// Sessions & Timeline
-	MsgFetchSessionsReq     = "fetch_sessions_request"
-	MsgFetchSessionsResp    = "fetch_sessions_response"
-	MsgFetchSessionReq      = "fetch_session_request"
-	MsgFetchSessionResp     = "fetch_session_response"
-	MsgCreateSessionReq     = "create_session_request"
-	MsgCreateSessionResp    = "create_session_response"
-	MsgSendSessionMsgReq    = "send_session_message_request"
-	MsgSendSessionMsgResp   = "send_session_message_response"
-	MsgAbortSessionReq      = "abort_request"
-	MsgAbortSessionResp     = "abort_response"
-	MsgUpdateSessionReq     = "update_session_request"
-	MsgUpdateSessionResp    = "update_session_response"
-	MsgArchiveSessionReq    = "archive_session_request"
-	MsgArchiveSessionResp   = "archive_session_response"
-	MsgDeleteSessionReq     = "delete_session_request"
-	MsgDeleteSessionResp    = "delete_session_response"
-	MsgRewindSessionReq     = "session.rewind.request"
-	MsgRewindSessionResp    = "session.rewind.response"
-	MsgForkSessionReq       = "session.fork.request"
-	MsgForkSessionResp      = "session.fork.response"
-	MsgWaitForFinishReq   = "wait_for_finish_request"
-	MsgWaitForFinishResp  = "wait_for_finish_response"
-	MsgFetchTimelineReq   = "fetch_session_timeline_request"
-	MsgFetchTimelineResp  = "fetch_session_timeline_response"
-	MsgPermissionRespReq  = "permission_response_request"
-	MsgPermissionRespResp = "permission_response_response"
-	MsgFetchProviderSessionsReq   = "fetch_recent_provider_sessions_request"
-	MsgFetchProviderSessionsResp  = "fetch_recent_provider_sessions_response"
-	MsgImportProviderSessionReq   = "provider_session.import.request"
-	MsgImportProviderSessionResp  = "provider_session.import.response"
-	MsgSessionUpdateEvent   = "session_update"
-	MsgSessionStreamEvent   = "session_stream"
-	MsgSessionDeletedEvent  = "session_deleted"
-	MsgSessionArchivedEvent = "session_archived"
-	MsgPermissionReqEvent = "session_permission_request"
-	MsgPermissionResEvent = "session_permission_resolved"
+	MsgFetchSessionsReq          = "fetch_sessions_request"
+	MsgFetchSessionsResp         = "fetch_sessions_response"
+	MsgFetchSessionReq           = "fetch_session_request"
+	MsgFetchSessionResp          = "fetch_session_response"
+	MsgCreateSessionReq          = "create_session_request"
+	MsgCreateSessionResp         = "create_session_response"
+	MsgSendSessionMsgReq         = "send_session_message_request"
+	MsgSendSessionMsgResp        = "send_session_message_response"
+	MsgAbortSessionReq           = "abort_request"
+	MsgAbortSessionResp          = "abort_response"
+	MsgUpdateSessionReq          = "update_session_request"
+	MsgUpdateSessionResp         = "update_session_response"
+	MsgArchiveSessionReq         = "archive_session_request"
+	MsgArchiveSessionResp        = "archive_session_response"
+	MsgDeleteSessionReq          = "delete_session_request"
+	MsgDeleteSessionResp         = "delete_session_response"
+	MsgRewindSessionReq          = "session.rewind.request"
+	MsgRewindSessionResp         = "session.rewind.response"
+	MsgForkSessionReq            = "session.fork.request"
+	MsgForkSessionResp           = "session.fork.response"
+	MsgWaitForFinishReq          = "wait_for_finish_request"
+	MsgWaitForFinishResp         = "wait_for_finish_response"
+	MsgFetchTimelineReq          = "fetch_session_timeline_request"
+	MsgFetchTimelineResp         = "fetch_session_timeline_response"
+	MsgPermissionRespReq         = "permission_response_request"
+	MsgPermissionRespResp        = "permission_response_response"
+	MsgFetchProviderSessionsReq  = "fetch_recent_provider_sessions_request"
+	MsgFetchProviderSessionsResp = "fetch_recent_provider_sessions_response"
+	MsgImportProviderSessionReq  = "provider_session.import.request"
+	MsgImportProviderSessionResp = "provider_session.import.response"
+	MsgSessionUpdateEvent        = "session_update"
+	MsgSessionStreamEvent        = "session_stream"
+	MsgSessionDeletedEvent       = "session_deleted"
+	MsgSessionArchivedEvent      = "session_archived"
+	MsgPermissionReqEvent        = "session_permission_request"
+	MsgPermissionResEvent        = "session_permission_resolved"
 
 	// Providers & Slash Commands
 	MsgProvidersListReq  = "provider.list.request"
@@ -126,13 +126,13 @@ const (
 	// MsgCheckoutFetchUpstreamReq brings what the checked-out branch pulls from up to date, unless that was done in the last minutes.
 	MsgCheckoutFetchUpstreamReq  = "checkout.fetch_upstream.request"
 	MsgCheckoutFetchUpstreamResp = "checkout.fetch_upstream.response"
-	MsgCheckoutStashReq     = "checkout.stash.request"
-	MsgCheckoutStashResp    = "checkout.stash.response"
-	MsgCheckoutPRCreateReq  = "checkout.forge.pr.create.request"
-	MsgCheckoutPRCreateResp = "checkout.forge.pr.create.response"
-	MsgCheckoutPRMergeReq   = "checkout.forge.pr.merge.request"
-	MsgCheckoutPRMergeResp  = "checkout.forge.pr.merge.response"
-	MsgCheckoutStatusEvent  = "checkout_status_update"
+	MsgCheckoutStashReq          = "checkout.stash.request"
+	MsgCheckoutStashResp         = "checkout.stash.response"
+	MsgCheckoutPRCreateReq       = "checkout.forge.pr.create.request"
+	MsgCheckoutPRCreateResp      = "checkout.forge.pr.create.response"
+	MsgCheckoutPRMergeReq        = "checkout.forge.pr.merge.request"
+	MsgCheckoutPRMergeResp       = "checkout.forge.pr.merge.response"
+	MsgCheckoutStatusEvent       = "checkout_status_update"
 
 	// Files
 	MsgFileListReq    = "file.list.request"
@@ -232,14 +232,14 @@ type CreateWorkspaceRequest struct {
 	Cwd       string `json:"cwd,omitempty"`
 	Title     string `json:"title,omitempty"`
 	// TitleSource overrides who Title counts as set by; empty means TitleSourceUser when Title is set and TitleSourceAuto otherwise.
-	TitleSource        TitleSource       `json:"titleSource,omitempty"`
-	CreateWorktree     bool              `json:"createWorktree,omitempty"`
-	BranchName         string            `json:"branchName,omitempty"`
-	BaseBranch         string            `json:"baseBranch,omitempty"`
-	InitialSession       *SessionConfig      `json:"initialSession,omitempty"`
+	TitleSource        TitleSource         `json:"titleSource,omitempty"`
+	CreateWorktree     bool                `json:"createWorktree,omitempty"`
+	BranchName         string              `json:"branchName,omitempty"`
+	BaseBranch         string              `json:"baseBranch,omitempty"`
+	InitialSession     *SessionConfig      `json:"initialSession,omitempty"`
 	InitialAttachments []SessionAttachment `json:"initialAttachments,omitempty"`
-	InitialPrompt      string            `json:"initialPrompt,omitempty"`
-	IdempotencyKey     string            `json:"idempotencyKey,omitempty"`
+	InitialPrompt      string              `json:"initialPrompt,omitempty"`
+	IdempotencyKey     string              `json:"idempotencyKey,omitempty"`
 	// Subscribe streams workspace.create.update events to the caller while a keyed creation runs.
 	Subscribe bool `json:"subscribe,omitempty"`
 	// WorktreeAction ("branch-off" | "checkout"), RefName and CheckoutSource select how CreateWorktree builds the worktree: branch off RefName or a PR head, check out an existing branch, or check out a PR.
@@ -258,23 +258,29 @@ type CreateWorkspaceRequest struct {
 	CreatedBy WorkspaceProvenance `json:"-"`
 	// Issue starts the workspace from a forge or tracker issue: the daemon renders the repository's issue prompt (the git-ignored .kaji/issue-prompt override, else worktree.issuePrompt, else the default) into an empty InitialPrompt and derives an empty BranchName and Title from the issue.
 	Issue *ForgeIssue `json:"issue,omitempty"`
+	// Placement lets the daemon create the workspace on the least loaded host instead of its own; nil creates it here. CreateWorkspaceResponse.Host names the host when it is another one.
+	Placement *PlacementRequest `json:"placement,omitempty"`
+	// Reservation is the HostReserveResponse.ID this workspace uses up.
+	Reservation string `json:"reservation,omitempty"`
 }
 
 type CreateWorkspaceResponse struct {
-	Workspace Workspace      `json:"workspace"`
-	Session     *SessionSnapshot `json:"session,omitempty"`
+	// Host is the connected host that has the workspace and the session; nil for the daemon that answers.
+	Host      *PlacedHost      `json:"host,omitempty"`
+	Workspace Workspace        `json:"workspace"`
+	Session   *SessionSnapshot `json:"session,omitempty"`
 	// Creation is set when the request carried an idempotencyKey.
 	Creation *CreationSnapshot `json:"creation,omitempty"`
 }
 
 type CreateSessionRequest struct {
-	WorkspaceID    string                  `json:"workspaceId,omitempty"`
-	Cwd            string                  `json:"cwd,omitempty"`
+	WorkspaceID    string                    `json:"workspaceId,omitempty"`
+	Cwd            string                    `json:"cwd,omitempty"`
 	Config         SessionConfig             `json:"config"`
-	Prompt         string                  `json:"prompt,omitempty"`
+	Prompt         string                    `json:"prompt,omitempty"`
 	Attachments    []SessionAttachment       `json:"attachments,omitempty"`
 	ResumeFrom     *SessionPersistenceHandle `json:"resumeFrom,omitempty"`
-	IdempotencyKey string                  `json:"idempotencyKey,omitempty"`
+	IdempotencyKey string                    `json:"idempotencyKey,omitempty"`
 	// SessionID lets the caller choose the new session's ID; the daemon rejects one already in use.
 	SessionID string `json:"sessionId,omitempty"`
 	// Subscribe streams session.create.update events to the caller while a keyed creation runs.
@@ -290,11 +296,11 @@ type CreateSessionRequest struct {
 }
 
 type SendSessionMessageRequest struct {
-	SessionID         string            `json:"sessionId"`
-	Text            string            `json:"text"`
+	SessionID       string              `json:"sessionId"`
+	Text            string              `json:"text"`
 	Attachments     []SessionAttachment `json:"attachments,omitempty"`
-	ClientMessageID string            `json:"clientMessageId,omitempty"`
-	Queue           bool              `json:"queue,omitempty"`
+	ClientMessageID string              `json:"clientMessageId,omitempty"`
+	Queue           bool                `json:"queue,omitempty"`
 	// SourceSessionID marks the message as sent by another session.
 	SourceSessionID string `json:"sourceSessionId,omitempty"`
 	// ActiveTurnBehavior is queue, steer or interrupt; empty queues.
@@ -306,7 +312,7 @@ type SendSessionMessageRequest struct {
 }
 
 type UpdateSessionRequest struct {
-	SessionID        string `json:"sessionId"`
+	SessionID      string `json:"sessionId"`
 	Title          string `json:"title,omitempty"`
 	Provider       string `json:"provider,omitempty"`
 	Model          string `json:"model,omitempty"`
@@ -321,7 +327,7 @@ type UpdateSessionRequest struct {
 }
 
 type PermissionResponseRequest struct {
-	SessionID      string             `json:"sessionId"`
+	SessionID    string             `json:"sessionId"`
 	PermissionID string             `json:"permissionId"`
 	Decision     PermissionDecision `json:"decision"`
 	// Message is the denial reason relayed to the provider when Decision is deny.
@@ -334,7 +340,7 @@ type PermissionResponseRequest struct {
 
 // FetchTimelineRequest reads one bounded page. Without Direction it is the original forward read after AfterSequence; with it, Cursor positions a tail, before or after page (see timeline_sync.go).
 type FetchTimelineRequest struct {
-	SessionID        string            `json:"sessionId"`
+	SessionID      string            `json:"sessionId"`
 	AfterSequence  int64             `json:"afterSequence,omitempty"`
 	Limit          int               `json:"limit,omitempty"`
 	IncludeRetired bool              `json:"includeRetired,omitempty"`
@@ -345,7 +351,7 @@ type FetchTimelineRequest struct {
 }
 
 type FetchTimelineResponse struct {
-	SessionID      string        `json:"sessionId"`
+	SessionID    string        `json:"sessionId"`
 	Epoch        int           `json:"epoch"`
 	Rows         []TimelineRow `json:"rows"`
 	HasMore      bool          `json:"hasMore"`
@@ -362,20 +368,20 @@ type FetchTimelineResponse struct {
 }
 
 type RewindSessionRequest struct {
-	SessionID     string `json:"sessionId"`
+	SessionID   string `json:"sessionId"`
 	ToSequence  int64  `json:"toSequence"`
 	RewindFiles bool   `json:"rewindFiles,omitempty"`
 	Mode        string `json:"mode,omitempty"` // "conversation" | "files" | "both"
 }
 
 type ForkSessionRequest struct {
-	SessionID    string `json:"sessionId"`
+	SessionID  string `json:"sessionId"`
 	AtSequence int64  `json:"atSequence,omitempty"`
 	Title      string `json:"title,omitempty"`
 }
 
 type WaitForFinishRequest struct {
-	SessionID   string `json:"sessionId"`
+	SessionID string `json:"sessionId"`
 	TimeoutMs int    `json:"timeoutMs,omitempty"`
 	// QueuedMessageID is the message in the session's queue whose sender waits. Once it is withdrawn the wait ends with Withdrawn, because no turn will answer it.
 	QueuedMessageID string `json:"queuedMessageId,omitempty"`

@@ -981,6 +981,15 @@ func (s *Service) WorktreeStart(ctx context.Context, repoRoot, branch, baseBranc
 	return commit
 }
 
+// WorktreeStartCommit is the commit of WorktreeStart for a new branch from baseBranch, empty when there is none.
+func (s *Service) WorktreeStartCommit(ctx context.Context, repoRoot, baseBranch string) string {
+	commit, err := revParse(ctx, repoRoot, s.WorktreeStart(ctx, repoRoot, "", baseBranch)+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	return commit
+}
+
 // AddWorktree creates a new git worktree on branch, which starts from the revision start (HEAD when empty) unless it exists already. flags are more options for git worktree add.
 func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targetDir string, flags ...string) (string, error) {
 	if branch == "" {

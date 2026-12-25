@@ -6,44 +6,34 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// A completion belongs to the settled session tree. Reading, pinning and renaming do not change its timeline.
-func completionStamp(id string, sessions []protocol.SessionSnapshot) (string, bool) {
-	type position struct {
-		Epoch    int
-		Sequence int64
-		Status   protocol.SessionStatus
-		Failure  string
+type completionPosition struct {
+	Epoch    int
+	Sequence int64
+	Status   protocol.SessionStatus
+	Failure  string
+}
+
+func completionStampFromIndices(sessions []protocol.SessionSnapshot, indices []int) (string, bool) {
+	if len(indices) == 0 {
+		return "", false
 	}
-	tree := map[string]position{}
-	inScope := map[string]bool{}
-	for _, a := range sessions {
-		if a.WorkspaceID == id {
-			inScope[a.ID] = true
-		}
-	}
-	for grew := true; grew; {
-		grew = false
-		for _, a := range sessions {
-			if a.ParentSessionID != "" && inScope[a.ParentSessionID] && !inScope[a.ID] {
-				inScope[a.ID] = true
-				grew = true
-			}
-		}
-	}
-	for _, a := range sessions {
-		if a.Archived || !inScope[a.ID] {
+	tree := make(map[string]completionPosition, len(indices))
+	for _, idx := range indices {
+		a := &sessions[idx]
+		if a.Archived {
 			continue
 		}
-		if protocol.SessionWorking(a) || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
+		if protocol.SessionWorking(*a) || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
 			return "", false
 		}
-		tree[a.ID] = position{a.Epoch, a.LastSequence, a.Status, a.LastError}
+		tree[a.ID] = completionPosition{a.Epoch, a.LastSequence, a.Status, a.LastError}
 	}
 	if len(tree) == 0 {
 		return "", false
@@ -52,7 +42,93 @@ func completionStamp(id string, sessions []protocol.SessionSnapshot) (string, bo
 	return fmt.Sprintf("%x", sha256.Sum256(data)), true
 }
 
+// A completion belongs to the settled session tree. Reading, pinning and renaming do not change its timeline.
+func completionStamp(id string, sessions []protocol.SessionSnapshot) (string, bool) {
+	var direct []int
+	hasParents := false
+	for i := range sessions {
+		if sessions[i].WorkspaceID == id {
+			direct = append(direct, i)
+		}
+		if sessions[i].ParentSessionID != "" {
+			hasParents = true
+		}
+	}
+	indices := direct
+	if hasParents && len(direct) > 0 {
+		children := make(map[string][]int)
+		for i := range sessions {
+			if p := sessions[i].ParentSessionID; p != "" {
+				children[p] = append(children[p], i)
+			}
+		}
+		hasKids := false
+		for _, idx := range direct {
+			if len(children[sessions[idx].ID]) > 0 {
+				hasKids = true
+				break
+			}
+		}
+		if hasKids {
+			seen := make(map[int]struct{}, len(direct)*2)
+			queue := make([]int, 0, len(direct)*2)
+			for _, idx := range direct {
+				seen[idx] = struct{}{}
+				queue = append(queue, idx)
+			}
+			for head := 0; head < len(queue); head++ {
+				for _, childIdx := range children[sessions[queue[head]].ID] {
+					if _, ok := seen[childIdx]; !ok {
+						seen[childIdx] = struct{}{}
+						queue = append(queue, childIdx)
+					}
+				}
+			}
+			indices = queue
+		}
+	}
+	return completionStampFromIndices(sessions, indices)
+}
+
+func (sh *ShellUIState) computeCompletedSet() map[string]bool {
+	marks := sh.completions.Get()
+	if len(marks) == 0 {
+		return nil
+	}
+	host := hostDraftKey(sh.app.ActiveHostID.Get(), "")
+	var candidates []string
+	for key, mark := range marks {
+		if mark == "" {
+			continue
+		}
+		if id, ok := strings.CutPrefix(key, host); ok {
+			candidates = append(candidates, id)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	sessions := sh.app.Sessions.Get()
+	if len(sessions) == 0 {
+		return nil
+	}
+	ix := buildSessionTreeIndex(sessions)
+	out := make(map[string]bool, len(candidates))
+	var scratch []int
+	for _, id := range candidates {
+		mark := marks[host+id]
+		scratch = ix.scopeIndices(id, scratch)
+		if stamp, ok := completionStampFromIndices(sessions, scratch); ok && stamp == mark {
+			out[id] = true
+		}
+	}
+	return out
+}
+
 func (sh *ShellUIState) IsCompleted(id string) bool {
+	if sh.completedSet != nil {
+		return sh.completedSet.Get()[id]
+	}
 	host := sh.app.ActiveHostID.Get()
 	key := hostDraftKey(host, id)
 	mark := sh.completions.Get()[key]

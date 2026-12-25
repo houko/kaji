@@ -81,26 +81,106 @@ type storeCache struct {
 
 	// Authenticated principal cache keyed by raw credential string (bounded).
 	credPrincipals map[string]protocol.AccessPrincipal
+
+	// Schedules cache (parsed, deep-cloned on read; invalidated on SaveSchedule/DeleteSchedule).
+	scheduleGen       uint64
+	schedulesParsed   map[string]protocol.Schedule
+	scheduleListValid bool
+	scheduleList      []protocol.Schedule
+
+	// Workflows cache (parsed when linear, raw JSON for state-machine specs; invalidated on SaveWorkflow/DeleteWorkflow).
+	workflowGen       uint64
+	workflowsByID     map[string]cachedWorkflow
+	workflowListValid bool
+	workflowList      []cachedWorkflow
+
+	// Boards & board cards parsed caches (invalidated on board/card writes and deletes).
+	boardGen            uint64
+	boardsByID          map[string]protocol.Board
+	boardLists          map[string][]protocol.Board
+	boardCardGen        uint64
+	boardCardsByID      map[string]protocol.BoardCard
+	boardCardsByBoard   map[string][]protocol.BoardCard
+	boardCardsBySession map[string][]protocol.BoardCard
+
+	// Bots, bot counts, bot items, and bot suggestions caches.
+	botGen        uint64
+	botCountGen   uint64
+	botsByID      map[string]protocol.Bot
+	botIDByHandle map[string]string
+	botCountsByID map[string]botCounts
+	botListValid  bool
+	botList       []protocol.Bot
+	botItemGen    uint64
+	botItemsByID  map[string]cachedBotItem
+	botItemLists  map[protocol.BotItemListRequest][]cachedBotItem
+	botSugGen     uint64
+	botSugByID    map[string]protocol.BotSuggestion
+	botSugLists   map[botSugListKey][]protocol.BotSuggestion
+
+	// Plugins raw JSON cache (invalidated on SavePlugin/DeletePlugin).
+	pluginGen       uint64
+	pluginsByID     map[string][]byte
+	pluginListValid bool
+	pluginListRaw   [][]byte
+}
+
+type cachedWorkflow struct {
+	wf     protocol.WorkflowSpec
+	raw    []byte // set for state-machine workflows so callers get fresh JSON-unmarshaled copies
+	hasRaw bool
+}
+
+type botCounts struct {
+	needsYou        int
+	openItems       int
+	openSuggestions int
+}
+
+type cachedBotItem struct {
+	item   protocol.BotItem
+	raw    []byte // set when Studio != nil so callers get fresh JSON-unmarshaled copies
+	hasRaw bool
+}
+
+type botSugListKey struct {
+	botID           string
+	includeResolved bool
 }
 
 func newStoreCache() *storeCache {
 	return &storeCache{
-		projectsByID:     make(map[string][]byte),
-		projectsByPath:   make(map[string][]byte),
-		workspacesByID:   make(map[string][]byte),
-		workspacesParsed: make(map[string]protocol.Workspace),
-		agentsByID:       make(map[string][]byte),
-		agentLists:       make(map[agentListKey]cachedAgentList),
-		wsMeta:           make(map[string]wsTitleMeta),
-		agentMeta:        make(map[string]agentIndexMeta),
-		timelineMaxSeq:   make(map[string]int64),
-		timelineHeadSeq:  make(map[string]int64),
-		timelineGen:      make(map[string]uint64),
-		timelinePages:    make(map[timelinePageKey]cachedTimelinePage),
-		searchCache:      make(map[uint64]cachedSearchResult),
-		subagentMaxSeq:   make(map[[2]string]int64),
-		botItemMaxNum:    make(map[string]int),
-		credPrincipals:   make(map[string]protocol.AccessPrincipal),
+		projectsByID:        make(map[string][]byte),
+		projectsByPath:      make(map[string][]byte),
+		workspacesByID:      make(map[string][]byte),
+		workspacesParsed:    make(map[string]protocol.Workspace),
+		agentsByID:          make(map[string][]byte),
+		agentLists:          make(map[agentListKey]cachedAgentList),
+		wsMeta:              make(map[string]wsTitleMeta),
+		agentMeta:           make(map[string]agentIndexMeta),
+		timelineMaxSeq:      make(map[string]int64),
+		timelineHeadSeq:     make(map[string]int64),
+		timelineGen:         make(map[string]uint64),
+		timelinePages:       make(map[timelinePageKey]cachedTimelinePage),
+		searchCache:         make(map[uint64]cachedSearchResult),
+		subagentMaxSeq:      make(map[[2]string]int64),
+		botItemMaxNum:       make(map[string]int),
+		credPrincipals:      make(map[string]protocol.AccessPrincipal),
+		schedulesParsed:     make(map[string]protocol.Schedule),
+		workflowsByID:       make(map[string]cachedWorkflow),
+		boardsByID:          make(map[string]protocol.Board),
+		boardLists:          make(map[string][]protocol.Board),
+		boardCardsByID:      make(map[string]protocol.BoardCard),
+		boardCardsByBoard:   make(map[string][]protocol.BoardCard),
+		boardCardsBySession: make(map[string][]protocol.BoardCard),
+		botsByID:            make(map[string]protocol.Bot),
+		botIDByHandle:       make(map[string]string),
+		botCountsByID:       make(map[string]botCounts),
+		botItemsByID:        make(map[string]cachedBotItem),
+		botItemLists:        make(map[protocol.BotItemListRequest][]cachedBotItem),
+		botSugByID:          make(map[string]protocol.BotSuggestion),
+		botSugLists:         make(map[botSugListKey][]protocol.BotSuggestion),
+		pluginsByID:         make(map[string][]byte),
 	}
 }
 
@@ -495,6 +575,38 @@ func (c *storeCache) clearAll() {
 	clear(c.subagentMaxSeq)
 	clear(c.botItemMaxNum)
 	clear(c.credPrincipals)
+	c.scheduleGen++
+	clear(c.schedulesParsed)
+	c.scheduleListValid = false
+	c.scheduleList = nil
+	c.workflowGen++
+	clear(c.workflowsByID)
+	c.workflowListValid = false
+	c.workflowList = nil
+	c.boardGen++
+	clear(c.boardsByID)
+	clear(c.boardLists)
+	c.boardCardGen++
+	clear(c.boardCardsByID)
+	clear(c.boardCardsByBoard)
+	clear(c.boardCardsBySession)
+	c.botGen++
+	c.botCountGen++
+	clear(c.botsByID)
+	clear(c.botIDByHandle)
+	clear(c.botCountsByID)
+	c.botListValid = false
+	c.botList = nil
+	c.botItemGen++
+	clear(c.botItemsByID)
+	clear(c.botItemLists)
+	c.botSugGen++
+	clear(c.botSugByID)
+	clear(c.botSugLists)
+	c.pluginGen++
+	clear(c.pluginsByID)
+	c.pluginListValid = false
+	c.pluginListRaw = nil
 }
 
 func (c *storeCache) getProject(id string) ([]byte, bool) {
@@ -893,6 +1005,832 @@ func (c *storeCache) clearCredPrincipals() {
 	c.mu.Unlock()
 }
 
+// --- Schedule cache ---
+
+func cloneSchedule(sc protocol.Schedule) protocol.Schedule {
+	if sc.LastRunAt != nil {
+		sc.LastRunAt = cloneTimePtr(sc.LastRunAt)
+	}
+	if sc.NextRunAt != nil {
+		sc.NextRunAt = cloneTimePtr(sc.NextRunAt)
+	}
+	if sc.ExpiresAt != nil {
+		sc.ExpiresAt = cloneTimePtr(sc.ExpiresAt)
+	}
+	if sc.PreRun != nil {
+		cp := *sc.PreRun
+		sc.PreRun = &cp
+	}
+	if sc.Deferred != nil {
+		cp := *sc.Deferred
+		sc.Deferred = &cp
+	}
+	if sc.Webhook != nil {
+		cp := *sc.Webhook
+		if cp.Events != nil {
+			cp.Events = slices.Clone(cp.Events)
+		}
+		sc.Webhook = &cp
+	}
+	if sc.PRTrigger != nil {
+		cp := *sc.PRTrigger
+		sc.PRTrigger = &cp
+	}
+	return sc
+}
+
+func cloneSchedules(src []protocol.Schedule) []protocol.Schedule {
+	if src == nil {
+		return nil
+	}
+	out := make([]protocol.Schedule, len(src))
+	for i := range src {
+		out[i] = cloneSchedule(src[i])
+	}
+	return out
+}
+
+func (c *storeCache) getSchedule(id string) (protocol.Schedule, bool, uint64) {
+	c.mu.RLock()
+	gen := c.scheduleGen
+	sc, ok := c.schedulesParsed[id]
+	c.mu.RUnlock()
+	if !ok {
+		return protocol.Schedule{}, false, gen
+	}
+	return cloneSchedule(sc), true, gen
+}
+
+func (c *storeCache) cacheScheduleRead(gen uint64, sc protocol.Schedule) {
+	cloned := cloneSchedule(sc)
+	c.mu.Lock()
+	if c.scheduleGen == gen {
+		c.schedulesParsed[sc.ID] = cloned
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getScheduleList() ([]protocol.Schedule, bool, uint64) {
+	c.mu.RLock()
+	gen := c.scheduleGen
+	if c.scheduleListValid {
+		out := cloneSchedules(c.scheduleList)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setScheduleList(gen uint64, list []protocol.Schedule) {
+	cloned := cloneSchedules(list)
+	c.mu.Lock()
+	if c.scheduleGen == gen {
+		c.scheduleList = cloned
+		c.scheduleListValid = true
+		for i := range cloned {
+			c.schedulesParsed[cloned[i].ID] = cloned[i]
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setSchedule(sc protocol.Schedule) {
+	cloned := cloneSchedule(sc)
+	c.mu.Lock()
+	c.scheduleGen++
+	c.schedulesParsed[sc.ID] = cloned
+	c.scheduleListValid = false
+	c.scheduleList = nil
+	c.mu.Unlock()
+}
+
+func (c *storeCache) deleteSchedule(id string) {
+	c.mu.Lock()
+	c.scheduleGen++
+	delete(c.schedulesParsed, id)
+	c.scheduleListValid = false
+	c.scheduleList = nil
+	c.mu.Unlock()
+}
+
+// --- Workflow cache (parsed for linear specs, raw JSON for state-machine specs) ---
+
+func workflowStepsCacheable(steps []protocol.WorkflowStep) bool {
+	for i := range steps {
+		st := &steps[i]
+		if len(st.On) > 0 || st.Target != nil {
+			return false
+		}
+		if len(st.Then) > 0 && !workflowStepsCacheable(st.Then) {
+			return false
+		}
+		if len(st.Else) > 0 && !workflowStepsCacheable(st.Else) {
+			return false
+		}
+		if len(st.Branches) > 0 && !workflowStepsCacheable(st.Branches) {
+			return false
+		}
+	}
+	return true
+}
+
+func workflowCacheable(wf protocol.WorkflowSpec) bool {
+	return len(wf.States) == 0 && len(wf.Inputs) == 0 && wf.Subject == nil && workflowStepsCacheable(wf.Steps)
+}
+
+func cloneWorkflowSteps(src []protocol.WorkflowStep) []protocol.WorkflowStep {
+	if src == nil {
+		return nil
+	}
+	out := make([]protocol.WorkflowStep, len(src))
+	copy(out, src)
+	for i := range out {
+		st := &out[i]
+		if st.Choices != nil {
+			st.Choices = slices.Clone(st.Choices)
+		}
+		if st.Then != nil {
+			st.Then = cloneWorkflowSteps(st.Then)
+		}
+		if st.Else != nil {
+			st.Else = cloneWorkflowSteps(st.Else)
+		}
+		if st.Branches != nil {
+			st.Branches = cloneWorkflowSteps(st.Branches)
+		}
+		if st.Env != nil {
+			st.Env = maps.Clone(st.Env)
+		}
+		if st.Outputs != nil {
+			st.Outputs = slices.Clone(st.Outputs)
+		}
+	}
+	return out
+}
+
+func cloneLinearWorkflow(wf protocol.WorkflowSpec) protocol.WorkflowSpec {
+	if wf.Variables != nil {
+		wf.Variables = maps.Clone(wf.Variables)
+	}
+	if wf.Values != nil {
+		wf.Values = maps.Clone(wf.Values)
+	}
+	if wf.Steps != nil {
+		wf.Steps = cloneWorkflowSteps(wf.Steps)
+	}
+	return wf
+}
+
+func makeCachedWorkflow(wf protocol.WorkflowSpec, raw []byte) cachedWorkflow {
+	if workflowCacheable(wf) {
+		return cachedWorkflow{wf: cloneLinearWorkflow(wf)}
+	}
+	return cachedWorkflow{raw: slices.Clone(raw), hasRaw: true}
+}
+
+func (c *storeCache) getWorkflow(id string) (cachedWorkflow, bool, uint64) {
+	c.mu.RLock()
+	gen := c.workflowGen
+	entry, ok := c.workflowsByID[id]
+	c.mu.RUnlock()
+	if !ok {
+		return cachedWorkflow{}, false, gen
+	}
+	if !entry.hasRaw {
+		entry.wf = cloneLinearWorkflow(entry.wf)
+	}
+	return entry, true, gen
+}
+
+func (c *storeCache) cacheWorkflowRead(gen uint64, wf protocol.WorkflowSpec, raw []byte) {
+	entry := makeCachedWorkflow(wf, raw)
+	c.mu.Lock()
+	if c.workflowGen == gen {
+		c.workflowsByID[wf.ID] = entry
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getWorkflowList() ([]protocol.WorkflowSpec, [][]byte, bool, uint64) {
+	c.mu.RLock()
+	gen := c.workflowGen
+	if !c.workflowListValid {
+		c.mu.RUnlock()
+		return nil, nil, false, gen
+	}
+	n := len(c.workflowList)
+	if n == 0 {
+		c.mu.RUnlock()
+		return nil, nil, true, gen
+	}
+	out := make([]protocol.WorkflowSpec, n)
+	var rawByIdx [][]byte
+	for i := range c.workflowList {
+		if c.workflowList[i].hasRaw {
+			if rawByIdx == nil {
+				rawByIdx = make([][]byte, n)
+			}
+			rawByIdx[i] = c.workflowList[i].raw
+		} else {
+			out[i] = cloneLinearWorkflow(c.workflowList[i].wf)
+		}
+	}
+	c.mu.RUnlock()
+	return out, rawByIdx, true, gen
+}
+
+func (c *storeCache) setWorkflowList(gen uint64, ids []string, entries []cachedWorkflow) {
+	c.mu.Lock()
+	if c.workflowGen == gen {
+		c.workflowList = entries
+		c.workflowListValid = true
+		for i := range ids {
+			if i < len(entries) && ids[i] != "" {
+				c.workflowsByID[ids[i]] = entries[i]
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setWorkflow(wf protocol.WorkflowSpec, raw []byte) {
+	entry := makeCachedWorkflow(wf, raw)
+	c.mu.Lock()
+	c.workflowGen++
+	c.workflowsByID[wf.ID] = entry
+	c.workflowListValid = false
+	c.workflowList = nil
+	c.mu.Unlock()
+}
+
+func (c *storeCache) deleteWorkflow(id string) {
+	c.mu.Lock()
+	c.workflowGen++
+	delete(c.workflowsByID, id)
+	c.workflowListValid = false
+	c.workflowList = nil
+	c.mu.Unlock()
+}
+
+// --- Boards & Board Cards cache ---
+
+func cloneBoardCard(c protocol.BoardCard) protocol.BoardCard {
+	if c.Attachments != nil {
+		c.Attachments = slices.Clone(c.Attachments)
+	}
+	if c.StartedAt != nil {
+		c.StartedAt = cloneTimePtr(c.StartedAt)
+	}
+	if c.FinishedAt != nil {
+		c.FinishedAt = cloneTimePtr(c.FinishedAt)
+	}
+	return c
+}
+
+func cloneBoardCards(src []protocol.BoardCard) []protocol.BoardCard {
+	if src == nil {
+		return nil
+	}
+	out := make([]protocol.BoardCard, len(src))
+	for i := range src {
+		out[i] = cloneBoardCard(src[i])
+	}
+	return out
+}
+
+func (c *storeCache) getBoard(id string) (protocol.Board, bool, uint64) {
+	c.mu.RLock()
+	gen := c.boardGen
+	b, ok := c.boardsByID[id]
+	c.mu.RUnlock()
+	return b, ok, gen
+}
+
+func (c *storeCache) cacheBoardRead(gen uint64, b protocol.Board) {
+	c.mu.Lock()
+	if c.boardGen == gen {
+		c.boardsByID[b.ID] = b
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBoardList(projectID string) ([]protocol.Board, bool, uint64) {
+	c.mu.RLock()
+	gen := c.boardGen
+	list, ok := c.boardLists[projectID]
+	if ok {
+		out := slices.Clone(list)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setBoardList(projectID string, gen uint64, list []protocol.Board) {
+	cp := slices.Clone(list)
+	c.mu.Lock()
+	if c.boardGen == gen {
+		if len(c.boardLists) >= 128 {
+			clear(c.boardLists)
+		}
+		c.boardLists[projectID] = cp
+		for _, b := range cp {
+			c.boardsByID[b.ID] = b
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setBoard(b protocol.Board) {
+	c.mu.Lock()
+	c.boardGen++
+	c.boardsByID[b.ID] = b
+	clear(c.boardLists)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) deleteBoard(id string) {
+	c.mu.Lock()
+	c.boardGen++
+	delete(c.boardsByID, id)
+	clear(c.boardLists)
+	c.boardCardGen++
+	clear(c.boardCardsByID)
+	clear(c.boardCardsByBoard)
+	clear(c.boardCardsBySession)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBoardCard(id string) (protocol.BoardCard, bool, uint64) {
+	c.mu.RLock()
+	gen := c.boardCardGen
+	card, ok := c.boardCardsByID[id]
+	c.mu.RUnlock()
+	if !ok {
+		return protocol.BoardCard{}, false, gen
+	}
+	return cloneBoardCard(card), true, gen
+}
+
+func (c *storeCache) cacheBoardCardRead(gen uint64, card protocol.BoardCard) {
+	cloned := cloneBoardCard(card)
+	c.mu.Lock()
+	if c.boardCardGen == gen {
+		c.boardCardsByID[card.ID] = cloned
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBoardCardsByBoard(boardID string) ([]protocol.BoardCard, bool, uint64) {
+	c.mu.RLock()
+	gen := c.boardCardGen
+	list, ok := c.boardCardsByBoard[boardID]
+	if ok {
+		out := cloneBoardCards(list)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setBoardCardsByBoard(boardID string, gen uint64, list []protocol.BoardCard) {
+	cloned := cloneBoardCards(list)
+	c.mu.Lock()
+	if c.boardCardGen == gen {
+		if len(c.boardCardsByBoard) >= 128 {
+			clear(c.boardCardsByBoard)
+		}
+		c.boardCardsByBoard[boardID] = cloned
+		for i := range cloned {
+			c.boardCardsByID[cloned[i].ID] = cloned[i]
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBoardCardsBySession(sessionID string) ([]protocol.BoardCard, bool, uint64) {
+	c.mu.RLock()
+	gen := c.boardCardGen
+	list, ok := c.boardCardsBySession[sessionID]
+	if ok {
+		out := cloneBoardCards(list)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setBoardCardsBySession(sessionID string, gen uint64, list []protocol.BoardCard) {
+	cloned := cloneBoardCards(list)
+	c.mu.Lock()
+	if c.boardCardGen == gen {
+		if len(c.boardCardsBySession) >= 128 {
+			clear(c.boardCardsBySession)
+		}
+		c.boardCardsBySession[sessionID] = cloned
+		for i := range cloned {
+			c.boardCardsByID[cloned[i].ID] = cloned[i]
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setBoardCard(card protocol.BoardCard) {
+	cloned := cloneBoardCard(card)
+	c.mu.Lock()
+	c.boardCardGen++
+	c.boardCardsByID[card.ID] = cloned
+	clear(c.boardCardsByBoard)
+	clear(c.boardCardsBySession)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) deleteBoardCard(id string) {
+	c.mu.Lock()
+	c.boardCardGen++
+	delete(c.boardCardsByID, id)
+	clear(c.boardCardsByBoard)
+	clear(c.boardCardsBySession)
+	c.mu.Unlock()
+}
+
+// --- Bots, BotItems, BotSuggestions caches ---
+
+func cloneBot(b protocol.Bot) protocol.Bot {
+	if b.LastLookAroundAt != nil {
+		b.LastLookAroundAt = cloneTimePtr(b.LastLookAroundAt)
+	}
+	if b.LastMemoryUpkeepAt != nil {
+		b.LastMemoryUpkeepAt = cloneTimePtr(b.LastMemoryUpkeepAt)
+	}
+	return b
+}
+
+func cloneBots(src []protocol.Bot) []protocol.Bot {
+	if src == nil {
+		return nil
+	}
+	out := make([]protocol.Bot, len(src))
+	for i := range src {
+		out[i] = cloneBot(src[i])
+	}
+	return out
+}
+
+func cloneBotItemFlat(it protocol.BotItem) protocol.BotItem {
+	if it.SuggestedReplies != nil {
+		it.SuggestedReplies = slices.Clone(it.SuggestedReplies)
+	}
+	if it.Links != nil {
+		it.Links = slices.Clone(it.Links)
+	}
+	if it.Comments != nil {
+		it.Comments = slices.Clone(it.Comments)
+	}
+	return it
+}
+
+func makeCachedBotItem(it protocol.BotItem, raw []byte) cachedBotItem {
+	if it.Studio == nil {
+		return cachedBotItem{item: cloneBotItemFlat(it)}
+	}
+	return cachedBotItem{raw: slices.Clone(raw), hasRaw: true}
+}
+
+func (c *storeCache) getBot(idOrHandle string) (b protocol.Bot, hasBot bool, hasCounts bool, botGen uint64, countGen uint64) {
+	q := strings.TrimSpace(idOrHandle)
+	c.mu.RLock()
+	botGen = c.botGen
+	countGen = c.botCountGen
+	found, ok := c.botsByID[q]
+	if !ok {
+		if norm := protocol.NormalizeBotHandle(q); norm != "" {
+			if id, okH := c.botIDByHandle[norm]; okH {
+				found, ok = c.botsByID[id]
+			}
+		}
+	}
+	if ok {
+		b = cloneBot(found)
+		hasBot = true
+		if cnt, okC := c.botCountsByID[found.ID]; okC {
+			b.NeedsYouCount = cnt.needsYou
+			b.OpenItemsCount = cnt.openItems
+			b.OpenSuggestions = cnt.openSuggestions
+			hasCounts = true
+		}
+	}
+	c.mu.RUnlock()
+	return b, hasBot, hasCounts, botGen, countGen
+}
+
+func (c *storeCache) cacheBotRead(botGen, countGen uint64, b protocol.Bot, counts botCounts) {
+	cloned := cloneBot(b)
+	norm := protocol.NormalizeBotHandle(b.Handle)
+	c.mu.Lock()
+	if c.botGen == botGen {
+		c.botsByID[b.ID] = cloned
+		if norm != "" {
+			c.botIDByHandle[norm] = b.ID
+		}
+	}
+	if c.botCountGen == countGen {
+		c.botCountsByID[b.ID] = counts
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) cacheBotCounts(countGen uint64, botID string, counts botCounts) {
+	c.mu.Lock()
+	if c.botCountGen == countGen {
+		c.botCountsByID[botID] = counts
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBotList() ([]protocol.Bot, bool, uint64, uint64) {
+	c.mu.RLock()
+	botGen := c.botGen
+	countGen := c.botCountGen
+	if c.botListValid {
+		out := cloneBots(c.botList)
+		c.mu.RUnlock()
+		return out, true, botGen, countGen
+	}
+	c.mu.RUnlock()
+	return nil, false, botGen, countGen
+}
+
+func (c *storeCache) setBotList(botGen, countGen uint64, list []protocol.Bot) {
+	cloned := cloneBots(list)
+	if cloned == nil {
+		cloned = []protocol.Bot{}
+	}
+	c.mu.Lock()
+	if c.botGen == botGen && c.botCountGen == countGen {
+		c.botList = cloned
+		c.botListValid = true
+		for i := range cloned {
+			b := cloned[i]
+			c.botsByID[b.ID] = b
+			if norm := protocol.NormalizeBotHandle(b.Handle); norm != "" {
+				c.botIDByHandle[norm] = b.ID
+			}
+			c.botCountsByID[b.ID] = botCounts{
+				needsYou:        b.NeedsYouCount,
+				openItems:       b.OpenItemsCount,
+				openSuggestions: b.OpenSuggestions,
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setBot(b protocol.Bot) {
+	cloned := cloneBot(b)
+	norm := protocol.NormalizeBotHandle(b.Handle)
+	c.mu.Lock()
+	c.botGen++
+	if prev, existed := c.botsByID[b.ID]; existed {
+		prevNorm := protocol.NormalizeBotHandle(prev.Handle)
+		if prevNorm != "" && prevNorm != norm {
+			delete(c.botIDByHandle, prevNorm)
+		}
+	}
+	c.botsByID[b.ID] = cloned
+	if norm != "" {
+		c.botIDByHandle[norm] = b.ID
+	}
+	c.botListValid = false
+	c.botList = nil
+	c.mu.Unlock()
+}
+
+func (c *storeCache) deleteBot(id string) {
+	c.mu.Lock()
+	c.botGen++
+	c.botCountGen++
+	if prev, ok := c.botsByID[id]; ok {
+		if norm := protocol.NormalizeBotHandle(prev.Handle); norm != "" {
+			delete(c.botIDByHandle, norm)
+		}
+		delete(c.botsByID, id)
+	} else {
+		clear(c.botIDByHandle)
+	}
+	delete(c.botCountsByID, id)
+	c.botListValid = false
+	c.botList = nil
+	delete(c.botItemMaxNum, id)
+	c.botItemGen++
+	clear(c.botItemsByID)
+	clear(c.botItemLists)
+	c.botSugGen++
+	clear(c.botSugByID)
+	clear(c.botSugLists)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBotItem(id string) (cachedBotItem, bool, uint64) {
+	c.mu.RLock()
+	gen := c.botItemGen
+	entry, ok := c.botItemsByID[id]
+	c.mu.RUnlock()
+	if !ok {
+		return cachedBotItem{}, false, gen
+	}
+	if !entry.hasRaw {
+		entry.item = cloneBotItemFlat(entry.item)
+	}
+	return entry, true, gen
+}
+
+func (c *storeCache) cacheBotItemRead(gen uint64, it protocol.BotItem, raw []byte) {
+	entry := makeCachedBotItem(it, raw)
+	c.mu.Lock()
+	if c.botItemGen == gen {
+		c.botItemsByID[it.ID] = entry
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBotItemList(req protocol.BotItemListRequest) ([]protocol.BotItem, [][]byte, bool, uint64) {
+	c.mu.RLock()
+	gen := c.botItemGen
+	entries, ok := c.botItemLists[req]
+	if !ok {
+		c.mu.RUnlock()
+		return nil, nil, false, gen
+	}
+	out := make([]protocol.BotItem, len(entries))
+	var rawByIdx [][]byte
+	for i := range entries {
+		if entries[i].hasRaw {
+			if rawByIdx == nil {
+				rawByIdx = make([][]byte, len(entries))
+			}
+			rawByIdx[i] = entries[i].raw
+		} else {
+			out[i] = cloneBotItemFlat(entries[i].item)
+		}
+	}
+	c.mu.RUnlock()
+	return out, rawByIdx, true, gen
+}
+
+func (c *storeCache) setBotItemList(req protocol.BotItemListRequest, gen uint64, entries []cachedBotItem) {
+	c.mu.Lock()
+	if c.botItemGen == gen {
+		if len(c.botItemLists) >= 128 {
+			clear(c.botItemLists)
+		}
+		c.botItemLists[req] = entries
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateBotItems() {
+	c.mu.Lock()
+	c.botItemGen++
+	clear(c.botItemsByID)
+	clear(c.botItemLists)
+	c.botCountGen++
+	clear(c.botCountsByID)
+	c.botGen++
+	c.botListValid = false
+	c.botList = nil
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBotSuggestion(id string) (protocol.BotSuggestion, bool, uint64) {
+	c.mu.RLock()
+	gen := c.botSugGen
+	sug, ok := c.botSugByID[id]
+	c.mu.RUnlock()
+	return sug, ok, gen
+}
+
+func (c *storeCache) cacheBotSuggestionRead(gen uint64, sug protocol.BotSuggestion) {
+	c.mu.Lock()
+	if c.botSugGen == gen {
+		c.botSugByID[sug.ID] = sug
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBotSuggestionList(botID string, includeResolved bool) ([]protocol.BotSuggestion, bool, uint64) {
+	key := botSugListKey{botID: botID, includeResolved: includeResolved}
+	c.mu.RLock()
+	gen := c.botSugGen
+	list, ok := c.botSugLists[key]
+	if ok {
+		out := make([]protocol.BotSuggestion, len(list))
+		copy(out, list)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setBotSuggestionList(botID string, includeResolved bool, gen uint64, list []protocol.BotSuggestion) {
+	key := botSugListKey{botID: botID, includeResolved: includeResolved}
+	cp := make([]protocol.BotSuggestion, len(list))
+	copy(cp, list)
+	c.mu.Lock()
+	if c.botSugGen == gen {
+		if len(c.botSugLists) >= 128 {
+			clear(c.botSugLists)
+		}
+		c.botSugLists[key] = cp
+		for _, sug := range cp {
+			c.botSugByID[sug.ID] = sug
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setBotSuggestion(sug protocol.BotSuggestion) {
+	c.mu.Lock()
+	c.botSugGen++
+	c.botSugByID[sug.ID] = sug
+	clear(c.botSugLists)
+	c.botCountGen++
+	clear(c.botCountsByID)
+	c.botGen++
+	c.botListValid = false
+	c.botList = nil
+	c.mu.Unlock()
+}
+
+// --- Plugins cache (raw JSON) ---
+
+func (c *storeCache) getPlugin(id string) ([]byte, bool, uint64) {
+	c.mu.RLock()
+	gen := c.pluginGen
+	raw, ok := c.pluginsByID[id]
+	c.mu.RUnlock()
+	return raw, ok, gen
+}
+
+func (c *storeCache) cachePluginRead(gen uint64, id string, raw []byte) {
+	cp := slices.Clone(raw)
+	c.mu.Lock()
+	if c.pluginGen == gen {
+		c.pluginsByID[id] = cp
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getPluginList() ([][]byte, bool, uint64) {
+	c.mu.RLock()
+	gen := c.pluginGen
+	if c.pluginListValid {
+		raws := c.pluginListRaw
+		c.mu.RUnlock()
+		return raws, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setPluginList(gen uint64, ids []string, raws [][]byte) {
+	c.mu.Lock()
+	if c.pluginGen == gen {
+		c.pluginListRaw = raws
+		c.pluginListValid = true
+		for i := range ids {
+			if i < len(raws) && ids[i] != "" {
+				c.pluginsByID[ids[i]] = raws[i]
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setPlugin(id string, raw []byte) {
+	cp := slices.Clone(raw)
+	c.mu.Lock()
+	c.pluginGen++
+	c.pluginsByID[id] = cp
+	c.pluginListValid = false
+	c.pluginListRaw = nil
+	c.mu.Unlock()
+}
+
+func (c *storeCache) deletePlugin(id string) {
+	c.mu.Lock()
+	c.pluginGen++
+	delete(c.pluginsByID, id)
+	c.pluginListValid = false
+	c.pluginListRaw = nil
+	c.mu.Unlock()
+}
+
 // preparedStmts caches compiled *sql.Stmt instances for hot read and write queries,
 // avoiding repeated SQLite SQL parsing and VDBE compilation in modernc.org/sqlite.
 type preparedStmts struct {
@@ -904,7 +1842,14 @@ type preparedStmts struct {
 	upsertAgent             *sql.Stmt
 	upsertWorkspace         *sql.Stmt
 	upsertProject           *sql.Stmt
+	upsertSchedule          *sql.Stmt
+	upsertWorkflow          *sql.Stmt
+	upsertBoard             *sql.Stmt
+	upsertBoardCard         *sql.Stmt
+	upsertBot               *sql.Stmt
 	upsertBotItem           *sql.Stmt
+	upsertBotSuggestion     *sql.Stmt
+	upsertPlugin            *sql.Stmt
 	maxBotItemNum           *sql.Stmt
 	selectSearchText        *sql.Stmt
 	updateSearchText        *sql.Stmt
@@ -946,6 +1891,27 @@ type preparedStmts struct {
 	listBotSuggestionCounts *sql.Stmt
 	searchTextFTSSingleTerm *sql.Stmt
 	selectTimelineItemJSON  *sql.Stmt
+	getSchedule             *sql.Stmt
+	listSchedules           *sql.Stmt
+	getWorkflow             *sql.Stmt
+	listWorkflows           *sql.Stmt
+	getBoard                *sql.Stmt
+	listBoardsAll           *sql.Stmt
+	listBoardsByProject     *sql.Stmt
+	getBoardCard            *sql.Stmt
+	listBoardCards          *sql.Stmt
+	boardCardsForSession    *sql.Stmt
+	getBot                  *sql.Stmt
+	listBots                *sql.Stmt
+	botItemCountsByBot      *sql.Stmt
+	botSugCountByBot        *sql.Stmt
+	getBotItem              *sql.Stmt
+	listBotItemsByBotOpen   *sql.Stmt
+	getBotSuggestion        *sql.Stmt
+	listBotSugsAll          *sql.Stmt
+	listBotSugsOpen         *sql.Stmt
+	getPlugin               *sql.Stmt
+	listPlugins             *sql.Stmt
 }
 
 func (s *Store) prepareHotStmts() error {
@@ -968,7 +1934,14 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.upsertAgent, `INSERT INTO sessions(id, workspace_id, cwd, archived, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertWorkspace, `INSERT INTO workspaces(id, project_id, cwd, archived, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertProject, `INSERT INTO projects(id, path, name, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET path=excluded.path, name=excluded.name, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertSchedule, `INSERT INTO schedules(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertWorkflow, `INSERT INTO workflows(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertBoard, `INSERT INTO boards(id, project_id, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, data=excluded.data`)
+	prep(w, &ps.upsertBoardCard, `INSERT INTO board_cards(id, board_id, session_id, data, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, session_id=excluded.session_id, data=excluded.data`)
+	prep(w, &ps.upsertBot, `INSERT INTO bots(id, handle, data, updated_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET handle=excluded.handle, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertBotItem, `INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertBotSuggestion, `INSERT INTO bot_suggestions(id, bot_id, status, data, updated_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertPlugin, `INSERT INTO plugins(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.maxBotItemNum, `SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`)
 	prep(w, &ps.selectSearchText, `SELECT kind, text FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`)
 	prep(w, &ps.updateSearchText, `UPDATE session_search_text SET text = ?, ts = ? WHERE session_id = ? AND seq = ? AND kind = ?`)
@@ -1009,6 +1982,27 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.listBotItemCounts, `SELECT bot_id, SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), COUNT(*) FROM bot_items WHERE status != 'closed' GROUP BY bot_id`)
 	prep(r, &ps.listBotSuggestionCounts, `SELECT bot_id, COUNT(*) FROM bot_suggestions WHERE status = 'open' GROUP BY bot_id`)
 	prep(r, &ps.selectTimelineItemJSON, `SELECT item_json FROM timeline_rows WHERE session_id = ? AND seq = ?`)
+	prep(r, &ps.getSchedule, `SELECT data FROM schedules WHERE id = ?`)
+	prep(r, &ps.listSchedules, `SELECT data FROM schedules ORDER BY updated_at DESC`)
+	prep(r, &ps.getWorkflow, `SELECT data FROM workflows WHERE id = ?`)
+	prep(r, &ps.listWorkflows, `SELECT id, data FROM workflows ORDER BY updated_at DESC`)
+	prep(r, &ps.getBoard, `SELECT data FROM boards WHERE id = ?`)
+	prep(r, &ps.listBoardsAll, `SELECT data FROM boards ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.listBoardsByProject, `SELECT data FROM boards WHERE project_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.getBoardCard, `SELECT data FROM board_cards WHERE id = ?`)
+	prep(r, &ps.listBoardCards, `SELECT data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.boardCardsForSession, `SELECT data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.getBot, `SELECT data FROM bots WHERE id = ? OR handle = ? LIMIT 1`)
+	prep(r, &ps.listBots, `SELECT data FROM bots ORDER BY updated_at DESC`)
+	prep(r, &ps.botItemCountsByBot, `SELECT COALESCE(SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), 0), COUNT(*) FROM bot_items WHERE bot_id = ? AND status != 'closed'`)
+	prep(r, &ps.botSugCountByBot, `SELECT COUNT(*) FROM bot_suggestions WHERE bot_id = ? AND status = 'open'`)
+	prep(r, &ps.getBotItem, `SELECT data FROM bot_items WHERE id = ?`)
+	prep(r, &ps.listBotItemsByBotOpen, `SELECT data FROM bot_items WHERE bot_id = ? AND status != 'closed' ORDER BY CASE status WHEN 'needs_you' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'waiting' THEN 2 WHEN 'planned' THEN 3 ELSE 4 END, updated_at DESC`)
+	prep(r, &ps.getBotSuggestion, `SELECT data FROM bot_suggestions WHERE id = ?`)
+	prep(r, &ps.listBotSugsAll, `SELECT data FROM bot_suggestions WHERE bot_id = ? ORDER BY updated_at DESC`)
+	prep(r, &ps.listBotSugsOpen, `SELECT data FROM bot_suggestions WHERE bot_id = ? AND status = 'open' ORDER BY updated_at DESC`)
+	prep(r, &ps.getPlugin, `SELECT data FROM plugins WHERE id = ?`)
+	prep(r, &ps.listPlugins, `SELECT id, data FROM plugins ORDER BY id ASC`)
 	if s.searchFTS {
 		prep(r, &ps.searchTextFTSSingleTerm, `
 			SELECT s.session_id, s.seq, s.kind, s.ts
@@ -1038,6 +2032,12 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.listAgentsByWSActive, ps.listAgentsByWSAll, ps.listAgentsActive, ps.listAgentsAll,
 		ps.listWorkspacesActive, ps.listWorkspacesAll, ps.principalForCredential,
 		ps.listBotItemCounts, ps.listBotSuggestionCounts, ps.searchTextFTSSingleTerm, ps.selectTimelineItemJSON,
+		ps.getSchedule, ps.listSchedules, ps.getWorkflow, ps.listWorkflows,
+		ps.getBoard, ps.listBoardsAll, ps.listBoardsByProject,
+		ps.getBoardCard, ps.listBoardCards, ps.boardCardsForSession,
+		ps.getBot, ps.listBots, ps.botItemCountsByBot, ps.botSugCountByBot,
+		ps.getBotItem, ps.listBotItemsByBotOpen, ps.getBotSuggestion, ps.listBotSugsAll, ps.listBotSugsOpen,
+		ps.getPlugin, ps.listPlugins,
 	} {
 		if st != nil {
 			_ = st.Close()
@@ -1052,7 +2052,8 @@ func (ps *preparedStmts) closeWriteStmts() {
 	for _, st := range []*sql.Stmt{
 		ps.insertTimeline, ps.insertTimelineBatch32, ps.updateTimelineStreaming, ps.selectTimelineMeta,
 		ps.upsertAgent, ps.upsertWorkspace, ps.upsertProject,
-		ps.upsertBotItem, ps.maxBotItemNum,
+		ps.upsertSchedule, ps.upsertWorkflow, ps.upsertBoard, ps.upsertBoardCard,
+		ps.upsertBot, ps.upsertBotItem, ps.upsertBotSuggestion, ps.upsertPlugin, ps.maxBotItemNum,
 		ps.selectSearchText, ps.updateSearchText, ps.deleteSearchText, ps.insertSearchText, ps.insertSearchTextBatch32,
 		ps.deleteAgentFileTool, ps.insertAgentFile, ps.insertAgentFileBatch32,
 	} {

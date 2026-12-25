@@ -99,10 +99,32 @@ func BuildControlList(in ControlInput) []ControlRow {
 	for _, h := range in.Remote {
 		rows = append(rows, controlHost(in, h)...)
 	}
-	slices.SortStableFunc(rows, func(a, b ControlRow) int {
-		return cmp.Or(b.At.Compare(a.At), cmp.Compare(a.Key, b.Key))
+	if len(rows) <= 1 {
+		return rows
+	}
+	// Sort lightweight index permutation instead of swapping ~1.8 KB ControlRow structs directly.
+	order := make([]int, len(rows))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		return cmp.Or(rows[b].At.Compare(rows[a].At), cmp.Compare(rows[a].Key, rows[b].Key))
 	})
-	return rows
+	alreadySorted := true
+	for i, idx := range order {
+		if idx != i {
+			alreadySorted = false
+			break
+		}
+	}
+	if alreadySorted {
+		return rows
+	}
+	sorted := make([]ControlRow, len(rows))
+	for i, idx := range order {
+		sorted[i] = rows[idx]
+	}
+	return sorted
 }
 
 // controlHost builds the rows of host h, the active one when it has no ID.
@@ -113,126 +135,308 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 		}
 		return kind + ":" + id
 	}
-	workspaces := map[string]protocol.Workspace{}
-	children := map[string][]string{}
-	for _, w := range h.Workspaces {
+	wsIdx := make(map[string]int, len(h.Workspaces))
+	var children map[string][]string
+	for i := range h.Workspaces {
+		w := &h.Workspaces[i]
 		if !w.Archived {
-			workspaces[w.ID] = w
-			children[w.ParentWorkspaceID] = append(children[w.ParentWorkspaceID], w.ID)
-		}
-	}
-	live := map[string]protocol.SessionSnapshot{}
-	for _, a := range h.Sessions {
-		if !a.Archived {
-			live[a.ID] = a
-		}
-	}
-	// top is the top-level session of a, whose row it folds into.
-	top := func(a protocol.SessionSnapshot) protocol.SessionSnapshot {
-		for seen := map[string]bool{a.ID: true}; ; seen[a.ID] = true {
-			parent, ok := live[a.ParentSessionID]
-			if !ok || seen[parent.ID] {
-				return a
-			}
-			a = parent
-		}
-	}
-	taken, seated := map[string]string{}, map[string]string{} // the workspaces and sessions a mission or a bot owns, by row key
-	var claim func(ws, row string)
-	claim = func(ws, row string) {
-		if _, ok := taken[ws]; ws == "" || ok {
-			return
-		}
-		taken[ws] = row
-		for _, child := range children[ws] {
-			claim(child, row)
-		}
-	}
-	var rows []ControlRow
-	for _, it := range controlMissions(in.Missions) {
-		row := ControlRow{Key: key("mission", it.ID), Owner: ControlMission, Mission: it, Workspace: workspaces[it.WorkspaceID], Staff: missionLead(it, in.Staff)}
-		if closed := it.Status == protocol.BotItemClosed; closed && (row.Workspace.ID == "" || taken[it.WorkspaceID] != "") {
-			continue // its workspace is gone, or later work took it over
-		}
-		claim(it.WorkspaceID, row.Key)
-		m := it.Studio
-		seats := []string{it.SessionID, m.ActiveID}
-		for _, hire := range m.Hires {
-			seats = append(seats, hire.SessionID)
-		}
-		for _, task := range m.Tasks {
-			seats = append(seats, task.SessionID)
-			claim(task.WorkspaceID, row.Key)
-		}
-		for _, id := range seats {
-			if _, ok := seated[id]; id != "" && !ok {
-				seated[id] = row.Key
+			wsIdx[w.ID] = i
+			if w.ParentWorkspaceID != "" {
+				if children == nil {
+					children = make(map[string][]string)
+				}
+				children[w.ParentWorkspaceID] = append(children[w.ParentWorkspaceID], w.ID)
 			}
 		}
-		rows = append(rows, row)
 	}
-	for _, b := range in.Bots {
-		a, ok := live[b.HomeSessionID]
-		if !ok || seated[a.ID] != "" || taken[a.WorkspaceID] != "" {
+	liveIdx := make(map[string]int, len(h.Sessions))
+	for i := range h.Sessions {
+		if !h.Sessions[i].Archived {
+			liveIdx[h.Sessions[i].ID] = i
+		}
+	}
+	// Precompute top-level session index for each live session once, using stack-allocated cycle detection.
+	topIdx := make([]int, len(h.Sessions))
+	for i := range h.Sessions {
+		if h.Sessions[i].Archived {
+			topIdx[i] = -1
 			continue
 		}
-		row := ControlRow{Key: key("bot", b.ID), Owner: ControlBot, Bot: b, Workspace: workspaces[a.WorkspaceID]}
-		if i := slices.IndexFunc(in.Staff, func(p protocol.StudioEmployee) bool { return p.ID == b.ID }); i >= 0 {
-			row.Staff = in.Staff[i]
+		if h.Sessions[i].ParentSessionID == "" {
+			topIdx[i] = i
+			continue
 		}
-		claim(a.WorkspaceID, row.Key)
-		seated[a.ID] = row.Key
-		rows = append(rows, row)
+		cur := i
+		var visited [8]int
+		visited[0] = i
+		nVis := 1
+		var overflow map[int]struct{}
+		for {
+			pid := h.Sessions[cur].ParentSessionID
+			if pid == "" {
+				break
+			}
+			pIdx, ok := liveIdx[pid]
+			if !ok {
+				break
+			}
+			seen := false
+			if overflow != nil {
+				_, seen = overflow[pIdx]
+				if !seen {
+					overflow[pIdx] = struct{}{}
+				}
+			} else {
+				for j := 0; j < nVis; j++ {
+					if visited[j] == pIdx {
+						seen = true
+						break
+					}
+				}
+				if !seen {
+					if nVis < len(visited) {
+						visited[nVis] = pIdx
+						nVis++
+					} else {
+						overflow = make(map[int]struct{}, 16)
+						for j := 0; j < nVis; j++ {
+							overflow[visited[j]] = struct{}{}
+						}
+						overflow[pIdx] = struct{}{}
+					}
+				}
+			}
+			if seen {
+				break
+			}
+			cur = pIdx
+		}
+		topIdx[i] = cur
 	}
-	// Every session is counted once, in the row that owns it, its top-level session or that one's workspace.
-	sessions := map[string][]protocol.SessionSnapshot{}
-	for _, a := range h.Sessions {
+	hasMissionsOrBots := len(in.Missions) > 0 || len(in.Bots) > 0
+	var staffByID map[string]protocol.StudioEmployee
+	if len(in.Staff) > 0 && hasMissionsOrBots {
+		staffByID = make(map[string]protocol.StudioEmployee, len(in.Staff))
+		for _, p := range in.Staff {
+			if _, ok := staffByID[p.ID]; !ok {
+				staffByID[p.ID] = p
+			}
+		}
+	}
+	// Each row gets an integer slot: [0 .. nSpecial-1] for missions/bots, [nSpecial + i] for h.Workspaces[i].
+	var takenSlot, seatedSlot map[string]int
+	var claim func(ws string, slot int)
+	var specialRows []ControlRow
+	if hasMissionsOrBots {
+		takenSlot = make(map[string]int)
+		seatedSlot = make(map[string]int)
+		claim = func(ws string, slot int) {
+			if _, ok := takenSlot[ws]; ws == "" || ok {
+				return
+			}
+			takenSlot[ws] = slot
+			for _, child := range children[ws] {
+				claim(child, slot)
+			}
+		}
+		for _, it := range controlMissions(in.Missions) {
+			var ws protocol.Workspace
+			if wi, ok := wsIdx[it.WorkspaceID]; ok {
+				ws = h.Workspaces[wi]
+			}
+			var lead protocol.StudioEmployee
+			if id := it.StudioEmployeeID(0); id != "" {
+				if emp, ok := staffByID[id]; ok {
+					lead = emp
+				} else {
+					lead = missionLead(it, nil)
+				}
+			} else {
+				lead = missionLead(it, nil)
+			}
+			row := ControlRow{Key: key("mission", it.ID), Owner: ControlMission, Mission: it, Workspace: ws, Staff: lead}
+			if closed := it.Status == protocol.BotItemClosed; closed && (row.Workspace.ID == "" || takenSlot[it.WorkspaceID] > 0) {
+				continue // its workspace is gone, or later work took it over
+			}
+			slot := len(specialRows) + 1 // 1-based in takenSlot/seatedSlot so 0 means unclaimed
+			claim(it.WorkspaceID, slot)
+			m := it.Studio
+			seats := []string{it.SessionID, m.ActiveID}
+			for _, hire := range m.Hires {
+				seats = append(seats, hire.SessionID)
+			}
+			for _, task := range m.Tasks {
+				seats = append(seats, task.SessionID)
+				claim(task.WorkspaceID, slot)
+			}
+			for _, id := range seats {
+				if _, ok := seatedSlot[id]; id != "" && !ok {
+					seatedSlot[id] = slot
+				}
+			}
+			specialRows = append(specialRows, row)
+		}
+		for _, b := range in.Bots {
+			ai, ok := liveIdx[b.HomeSessionID]
+			if !ok {
+				continue
+			}
+			a := &h.Sessions[ai]
+			if seatedSlot[a.ID] > 0 || takenSlot[a.WorkspaceID] > 0 {
+				continue
+			}
+			var ws protocol.Workspace
+			if wi, ok := wsIdx[a.WorkspaceID]; ok {
+				ws = h.Workspaces[wi]
+			}
+			row := ControlRow{Key: key("bot", b.ID), Owner: ControlBot, Bot: b, Workspace: ws, Staff: staffByID[b.ID]}
+			slot := len(specialRows) + 1
+			claim(a.WorkspaceID, slot)
+			seatedSlot[a.ID] = slot
+			specialRows = append(specialRows, row)
+		}
+	}
+
+	// Flat integer-indexed linked list of session indices per row slot (0..nSpecial-1 = specialRows, nSpecial+wi = workspace wi).
+	nSpecial := len(specialRows)
+	nSlots := nSpecial + len(h.Workspaces)
+	rowHead := make([]int, nSlots)
+	rowTail := make([]int, nSlots)
+	for i := range rowHead {
+		rowHead[i] = -1
+		rowTail[i] = -1
+	}
+	nextSession := make([]int, len(h.Sessions))
+	for i := range h.Sessions {
+		nextSession[i] = -1
+		a := &h.Sessions[i]
 		if a.Archived {
 			continue
 		}
-		t := top(a)
-		row := cmp.Or(seated[a.ID], seated[t.ID], taken[a.WorkspaceID], taken[t.WorkspaceID])
-		if row == "" {
-			row = key("workspace", t.WorkspaceID)
-			if _, ok := workspaces[t.WorkspaceID]; !ok {
+		t := &h.Sessions[topIdx[i]]
+		slot := -1
+		if hasMissionsOrBots {
+			if s1 := seatedSlot[a.ID]; s1 > 0 {
+				slot = s1 - 1
+			} else if s2 := seatedSlot[t.ID]; s2 > 0 {
+				slot = s2 - 1
+			} else if s3 := takenSlot[a.WorkspaceID]; s3 > 0 {
+				slot = s3 - 1
+			} else if s4 := takenSlot[t.WorkspaceID]; s4 > 0 {
+				slot = s4 - 1
+			}
+		}
+		if slot < 0 {
+			wi, ok := wsIdx[t.WorkspaceID]
+			if !ok {
 				continue
 			}
+			slot = nSpecial + wi
 		}
-		sessions[row] = append(sessions[row], a)
-	}
-	for _, w := range h.Workspaces {
-		k := key("workspace", w.ID)
-		if w.Archived || taken[w.ID] != "" || len(sessions[k]) == 0 || in.Completed[w.ID] {
-			continue
+		if prev := rowTail[slot]; prev >= 0 {
+			nextSession[prev] = i
+		} else {
+			rowHead[slot] = i
 		}
-		rows = append(rows, ControlRow{Key: k, Workspace: w})
+		rowTail[slot] = i
 	}
-	owned := map[string][]string{}
-	for _, w := range h.Workspaces {
-		row := cmp.Or(taken[w.ID], key("workspace", w.ID))
-		owned[row] = append(owned[row], w.ID)
+
+	// Build direct workspace ownership per slot in one flat string slab (avoiding 200+ 1-element slice allocs).
+	ownedCounts := make([]int, nSlots)
+	for i := range h.Workspaces {
+		w := &h.Workspaces[i]
+		slot := nSpecial + i
+		if hasMissionsOrBots {
+			if s := takenSlot[w.ID]; s > 0 {
+				slot = s - 1
+			}
+		}
+		ownedCounts[slot]++
 	}
-	for row, list := range sessions {
-		for _, a := range list {
-			// A worktree whose sessions all answer to one elsewhere is part of that one's row.
-			if taken[a.WorkspaceID] == "" && len(sessions[key("workspace", a.WorkspaceID)]) == 0 && !slices.Contains(owned[row], a.WorkspaceID) {
-				owned[row] = append(owned[row], a.WorkspaceID)
+	ownedSlab := make([]string, len(h.Workspaces))
+	owned := make([][]string, nSlots)
+	off := 0
+	for s, cnt := range ownedCounts {
+		if cnt > 0 {
+			owned[s] = ownedSlab[off : off : off+cnt]
+			off += cnt
+		}
+	}
+	for i := range h.Workspaces {
+		w := &h.Workspaces[i]
+		slot := nSpecial + i
+		if hasMissionsOrBots {
+			if s := takenSlot[w.ID]; s > 0 {
+				slot = s - 1
+			}
+		}
+		owned[slot] = append(owned[slot], w.ID)
+	}
+	// A worktree whose sessions all answer to one elsewhere is part of that one's row.
+	for slot, head := range rowHead {
+		for ai := head; ai >= 0; ai = nextSession[ai] {
+			wsID := h.Sessions[ai].WorkspaceID
+			if hasMissionsOrBots && takenSlot[wsID] > 0 {
+				continue
+			}
+			if wi, ok := wsIdx[wsID]; ok {
+				if rowHead[nSpecial+wi] >= 0 {
+					continue
+				}
+			}
+			if !slices.Contains(owned[slot], wsID) {
+				owned[slot] = append(owned[slot], wsID)
 			}
 		}
 	}
-	out := rows[:0]
-	for _, r := range rows {
-		r.workspaces = owned[r.Key]
-		r.HostID, r.Offline = h.ID, h.Status == RemoteOffline
-		if r.settle(in, h, sessions[r.Key], top) {
+
+	// Count surviving rows up front so out is allocated once with exact capacity.
+	wsRows := 0
+	for i := range h.Workspaces {
+		w := &h.Workspaces[i]
+		if w.Archived || (hasMissionsOrBots && takenSlot[w.ID] > 0) || in.Completed[w.ID] {
+			continue
+		}
+		if rowHead[nSpecial+i] >= 0 {
+			wsRows++
+		}
+	}
+	out := make([]ControlRow, 0, nSpecial+wsRows)
+	offline := h.Status == RemoteOffline
+	for slot := range specialRows {
+		r := specialRows[slot]
+		r.workspaces = owned[slot]
+		r.HostID, r.Offline = h.ID, offline
+		if r.settleIndexed(in, h, rowHead[slot], nextSession, topIdx) {
+			out = append(out, r)
+		}
+	}
+	for i := range h.Workspaces {
+		w := &h.Workspaces[i]
+		if w.Archived || (hasMissionsOrBots && takenSlot[w.ID] > 0) || in.Completed[w.ID] {
+			continue
+		}
+		slot := nSpecial + i
+		head := rowHead[slot]
+		if head < 0 {
+			continue
+		}
+		r := ControlRow{
+			Key:        key("workspace", w.ID),
+			Workspace:  *w,
+			HostID:     h.ID,
+			Offline:    offline,
+			workspaces: owned[slot],
+		}
+		if r.settleIndexed(in, h, head, nextSession, topIdx) {
 			out = append(out, r)
 		}
 	}
 	return out
 }
 
-// settle works out what row r is doing from its sessions and its mission, and reports whether it belongs in the list.
-func (r *ControlRow) settle(in ControlInput, h RemoteHost, sessions []protocol.SessionSnapshot, top func(protocol.SessionSnapshot) protocol.SessionSnapshot) bool {
+// settleIndexed works out what row r is doing from its sessions (linked via head/nextSession) and its mission, and reports whether it belongs in the list.
+func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, nextSession, topIdx []int) bool {
 	open := r.Owner == ControlMission && r.Mission.Status != protocol.BotItemClosed
 	if !open && in.Completed[r.Workspace.ID] {
 		return false
@@ -241,44 +445,61 @@ func (r *ControlRow) settle(in ControlInput, h RemoteHost, sessions []protocol.S
 	if r.Owner == ControlMission {
 		r.At = in.Clock.mission(r.Mission)
 	}
-	var carrier protocol.SessionSnapshot
-	for _, a := range sessions {
-		at := in.Clock.session(h.ID, a)
-		k := SessionAttention(a)
+	carrierIdx := -1
+	activeIdx := -1
+	activeID := ""
+	if open {
+		activeID = r.Mission.Studio.ActiveID
+	}
+	nReqs := 0
+	for ai := head; ai >= 0; ai = nextSession[ai] {
+		a := &h.Sessions[ai]
+		nReqs += len(a.PendingPermissions) + len(a.PendingQuestions)
+	}
+	if nReqs > 0 {
+		r.Requests = make([]ControlRequest, 0, nReqs)
+	}
+	for ai := head; ai >= 0; ai = nextSession[ai] {
+		a := &h.Sessions[ai]
+		if activeID != "" && activeIdx < 0 && a.ID == activeID {
+			activeIdx = ai
+		}
+		at := in.Clock.sessionPtr(h.ID, a)
+		k := sessionAttentionPtr(a)
 		if r.Owner == ControlMission && k > AttentionQuestion {
 			// The mission says how its own work goes. Once it is closed its sessions count again, from what they do after that.
 			if open || !at.After(r.Mission.UpdatedAt) {
 				k = AttentionIdle
 			}
 		}
-		if t := top(a); t.ID == a.ID || k <= AttentionQuestion {
+		if topIdx[ai] == ai || k <= AttentionQuestion {
 			if at.After(r.At) {
 				r.At = at
 			}
 		}
-		if k < r.Kind || carrier.ID == "" || k == r.Kind && a.UpdatedAt.After(carrier.UpdatedAt) {
-			r.Kind, carrier = k, a
+		if k < r.Kind || carrierIdx < 0 || (k == r.Kind && a.UpdatedAt.After(h.Sessions[carrierIdx].UpdatedAt)) {
+			r.Kind, carrierIdx = k, ai
 		}
 		r.Queued += len(a.QueuedMessages)
-		for _, p := range a.PendingPermissions {
-			r.Requests = append(r.Requests, ControlRequest{Kind: ControlPermission, Since: p.CreatedAt, Card: SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Session: a, Permission: p, Since: p.CreatedAt}})
+		for i := range a.PendingPermissions {
+			p := &a.PendingPermissions[i]
+			r.Requests = append(r.Requests, ControlRequest{Kind: ControlPermission, Since: p.CreatedAt, Card: SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Session: *a, Permission: *p, Since: p.CreatedAt}})
 		}
-		for _, q := range a.PendingQuestions {
+		for i := range a.PendingQuestions {
+			q := &a.PendingQuestions[i]
 			kind := ControlQuestion
 			if q.Kind == QuestionKindPlan {
 				kind = ControlPlan
 			}
-			r.Requests = append(r.Requests, ControlRequest{Kind: kind, Since: q.CreatedAt, Card: SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Session: a, Question: q, Since: q.CreatedAt}})
+			r.Requests = append(r.Requests, ControlRequest{Kind: kind, Since: q.CreatedAt, Card: SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Session: *a, Question: *q, Since: q.CreatedAt}})
 		}
 	}
-	if carrier.ID != "" {
-		r.Session = top(carrier)
+	if carrierIdx >= 0 {
+		r.Session = h.Sessions[topIdx[carrierIdx]]
 	}
-	if open && !r.Waits() {
+	if open && !r.Waits() && activeIdx >= 0 {
 		// The seat whose turn it is speaks for the mission.
-		if i := slices.IndexFunc(sessions, func(a protocol.SessionSnapshot) bool { return a.ID == r.Mission.Studio.ActiveID }); i >= 0 {
-			r.Session = sessions[i]
-		}
+		r.Session = h.Sessions[activeIdx]
 	}
 	for i := range r.Requests {
 		req := &r.Requests[i]
@@ -302,7 +523,9 @@ func (r *ControlRow) settle(in ControlInput, h RemoteHost, sessions []protocol.S
 			r.Kind = AttentionWorking
 		}
 	}
-	slices.SortStableFunc(r.Requests, func(a, b ControlRequest) int { return a.Since.Compare(b.Since) })
+	if len(r.Requests) > 1 {
+		slices.SortStableFunc(r.Requests, func(a, b ControlRequest) int { return a.Since.Compare(b.Since) })
+	}
 	if r.Workspace.IsSnoozed(in.Now) {
 		r.Kind = AttentionSnoozed
 	}
@@ -417,12 +640,25 @@ func (r ControlRow) In(f ControlFilter) bool {
 
 // CountControl is how many rows show under each filter.
 func CountControl(rows []ControlRow) map[ControlFilter]int {
-	out := map[ControlFilter]int{}
-	for _, r := range rows {
-		for _, f := range ControlFilters {
-			if r.In(f) {
-				out[f]++
-			}
+	out := make(map[ControlFilter]int, len(ControlFilters))
+	for i := range rows {
+		switch rows[i].Kind {
+		case AttentionPermission, AttentionQuestion:
+			out[ControlAll]++
+			out[ControlWaiting]++
+		case AttentionWorking:
+			out[ControlAll]++
+			out[ControlRunning]++
+		case AttentionReady:
+			out[ControlAll]++
+			out[ControlNew]++
+		case AttentionFailed, AttentionUsageLimited:
+			out[ControlAll]++
+			out[ControlFailed]++
+		case AttentionSnoozed:
+			out[ControlSnoozed]++
+		default:
+			out[ControlAll]++
 		}
 	}
 	return out
@@ -430,45 +666,88 @@ func CountControl(rows []ControlRow) map[ControlFilter]int {
 
 // ControlDeck is the queue of decisions: the oldest request of each row that is not snoozed and whose host answers, the oldest first. The next request of a row follows once this one is answered, so the deck is as long as the rows that wait.
 func ControlDeck(rows []ControlRow) []ControlRequest {
-	var out []ControlRequest
-	for _, r := range rows {
+	var indices []int
+	for i := range rows {
+		r := &rows[i]
 		if len(r.Requests) > 0 && !r.Offline && r.Kind != AttentionSnoozed {
-			out = append(out, r.Requests[0])
+			indices = append(indices, i)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b ControlRequest) int {
-		return cmp.Or(a.Since.Compare(b.Since), cmp.Compare(a.Key, b.Key))
-	})
+	if len(indices) == 0 {
+		return nil
+	}
+	if len(indices) > 1 {
+		slices.SortStableFunc(indices, func(a, b int) int {
+			ra, rb := &rows[a].Requests[0], &rows[b].Requests[0]
+			return cmp.Or(ra.Since.Compare(rb.Since), cmp.Compare(ra.Key, rb.Key))
+		})
+	}
+	out := make([]ControlRequest, len(indices))
+	for i, rowIdx := range indices {
+		out[i] = rows[rowIdx].Requests[0]
+	}
 	return out
 }
 
 // ControlThreads are the rows under filter f as they show below deck: those that wait without a card there first, the longest waiting first, then the pinned ones, then the others, each by their last turn event. A row whose request is a card is not repeated.
 func ControlThreads(rows []ControlRow, f ControlFilter, deck []ControlRequest) []ControlRow {
-	carded := map[string]bool{}
-	for _, req := range deck {
-		carded[req.Row] = true
-	}
-	var out []ControlRow
-	for _, r := range rows {
-		if r.In(f) && !carded[r.Key] {
-			out = append(out, r)
+	var carded map[string]struct{}
+	if len(deck) > 0 {
+		carded = make(map[string]struct{}, len(deck))
+		for i := range deck {
+			carded[deck[i].Row] = struct{}{}
 		}
 	}
-	rank := func(r ControlRow) int {
+	// Partition directly into the 3 rank buckets (0=waiting, 1=pinned, 2=other) without sorting ~1.8 KB structs across buckets.
+	var n0, n1, n2 int
+	for i := range rows {
+		r := &rows[i]
+		if !r.In(f) {
+			continue
+		}
+		if _, ok := carded[r.Key]; ok {
+			continue
+		}
 		switch {
 		case r.Waits():
-			return 0
+			n0++
 		case r.Workspace.Pinned:
-			return 1
+			n1++
+		default:
+			n2++
 		}
-		return 2
 	}
-	slices.SortStableFunc(out, func(a, b ControlRow) int {
-		if n := cmp.Compare(rank(a), rank(b)); n != 0 || rank(a) != 0 {
-			return n
+	total := n0 + n1 + n2
+	if total == 0 {
+		return nil
+	}
+	out := make([]ControlRow, total)
+	p0, p1, p2 := 0, n0, n0+n1
+	for i := range rows {
+		r := &rows[i]
+		if !r.In(f) {
+			continue
 		}
-		return a.At.Compare(b.At)
-	})
+		if _, ok := carded[r.Key]; ok {
+			continue
+		}
+		switch {
+		case r.Waits():
+			out[p0] = *r
+			p0++
+		case r.Workspace.Pinned:
+			out[p1] = *r
+			p1++
+		default:
+			out[p2] = *r
+			p2++
+		}
+	}
+	if n0 > 1 {
+		slices.SortStableFunc(out[:n0], func(a, b ControlRow) int {
+			return a.At.Compare(b.At)
+		})
+	}
 	return out
 }
 

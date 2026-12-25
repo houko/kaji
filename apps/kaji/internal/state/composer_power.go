@@ -236,6 +236,18 @@ func (s *AppState) steerPrompt(sessionID, text string, fail func(error)) {
 	s.Scope.Post(func() { s.upsertSession(ag) })
 }
 
+// notifyPlaced says which host a task was placed on, with an action that opens it there.
+func (s *AppState) notifyPlaced(host protocol.PlacedHost, workspaceID string) {
+	s.pollRemoteHost(host.ID)
+	s.Toasts.Show(ui.ToastContent{
+		ID:       "home-placed",
+		Type:     ui.ToastSuccess,
+		Title:    locales.HomeStartedOn(s.Scope, host.Name),
+		Action:   locales.ShellOpen(s.Scope),
+		OnAction: func() { s.openOnRemoteHost(host.ID, workspaceID, func(id string) { s.OpenAttention(id) }) },
+	})
+}
+
 // notifyBackgroundStart says a session started in the background, with an action that opens it. Each start replaces the last one's notice, so fanning out several tasks leaves one toast.
 func (s *AppState) notifyBackgroundStart(ag protocol.SessionSnapshot) {
 	host := s.ActiveHostID.GetUntracked()

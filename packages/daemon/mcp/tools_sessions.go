@@ -37,7 +37,7 @@ type createSessionInput struct {
 	SystemPrompt     string            `json:"systemPrompt,omitempty" jsonschema:"Extra system instructions for the session"`
 	NotifyOnFinish   *bool             `json:"notifyOnFinish,omitempty" jsonschema:"From a session: get a message when the new session finishes, errors, needs permission or is closed (default true)"`
 	Labels           map[string]string `json:"labels,omitempty" jsonschema:"Optional string labels"`
-	ServerID         string            `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); remote creation needs workspaceId and provider"`
+	ServerID         string            `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); remote creation needs workspaceId and provider. auto starts the session in a new worktree of your (or the cwd or workspaceId) project on the least loaded host that has the project and room"`
 	Budget           *budgetInput      `json:"budget,omitempty" jsonschema:"From a session: what the subagent may spend (turns, tokens, costUsd); it is told when it runs low and stops when it runs out. Omitted: the daemon's default child budget"`
 }
 
@@ -296,7 +296,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 		}
 		mode := in.ModeID
 		if strings.TrimSpace(in.Profile) != "" {
-			if !s.remote.isLocal(in.ServerID) {
+			if in.ServerID == serverAuto || !s.remote.isLocal(in.ServerID) {
 				return nil, nil, errors.New("profile names a profile of this host; pass the provider, model and systemPrompt for a session on another host")
 			}
 			if s.deps.Profiles == nil {
@@ -330,6 +330,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 			},
 			Prompt: prompt,
 			Budget: in.Budget.budget(),
+		}
+		if in.ServerID == serverAuto {
+			return s.placeSession(ctx, c, createReq)
 		}
 		if !s.remote.isLocal(in.ServerID) {
 			// The caller session lives on this daemon, so the remote session is created without parent notifications.
@@ -692,4 +695,52 @@ func (s *Server) registerSessionTools(c *catalog) {
 		}
 		return jsonTextResult(run), nil, nil
 	})
+}
+
+// placeSession starts the session of req in a new worktree on the least loaded host. It is not a child of the caller, which may be on another host.
+func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.CreateSessionRequest) (*sdkmcp.CallToolResult, any, error) {
+	place := s.remote.placer()
+	if place == nil {
+		return nil, nil, errors.New("this daemon cannot choose a host")
+	}
+	if req.Budget != nil {
+		return nil, nil, errors.New("budget needs a subagent on this host; omit server_id or budget")
+	}
+	if strings.TrimSpace(req.Prompt) == "" {
+		return nil, nil, errors.New("initialPrompt is required")
+	}
+	if me, ok := s.sessions.Get(c.caller); c.caller != "" && ok {
+		if req.WorkspaceID == "" && req.Cwd == "" {
+			req.WorkspaceID, req.Cwd = me.WorkspaceID, me.Cwd
+		}
+		if req.Config.Provider == "" {
+			req.Config.Provider, req.Config.Model, req.Config.ThinkingOption = me.Provider, me.Model, me.ThinkingOption
+		}
+	}
+	if req.Config.Provider == "" {
+		return nil, nil, errors.New("provider is required")
+	}
+	ws := protocol.CreateWorkspaceRequest{Cwd: req.Cwd, CreateWorktree: true, InitialSession: &req.Config, InitialPrompt: req.Prompt, Placement: &protocol.PlacementRequest{}}
+	if req.WorkspaceID != "" {
+		w, ok, err := s.st.GetWorkspace(req.WorkspaceID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !ok {
+			return nil, nil, errors.New("workspace not found")
+		}
+		ws.ProjectID, ws.Cwd = w.ProjectID, w.Cwd
+	}
+	resp, err := place(ctx, ws)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := map[string]any{"workspaceId": resp.Workspace.ID, "branch": resp.Workspace.Branch, "host": "this host"}
+	if resp.Session != nil {
+		out["sessionId"] = resp.Session.ID
+	}
+	if resp.Host != nil {
+		out["host"], out["server_id"] = resp.Host.Name, resp.Host.ServerID
+	}
+	return jsonTextResult(out), nil, nil
 }

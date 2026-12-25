@@ -32,6 +32,23 @@ type TurnDiff struct {
 // Running reports that the turn has no end checkpoint yet.
 func (t TurnDiff) Running() bool { return t.ToRef == "" }
 
+func sameTurnDiffs(a, b []TurnDiff) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := a[i], b[i]
+		if x.TurnID != y.TurnID || x.Number != y.Number || x.PromptSeq != y.PromptSeq ||
+			x.Prompt != y.Prompt || x.FromRef != y.FromRef || x.ToRef != y.ToRef {
+			return false
+		}
+		if (x.Stat == nil) != (y.Stat == nil) || (x.Stat != nil && *x.Stat != *y.Stat) {
+			return false
+		}
+	}
+	return true
+}
+
 // TurnDiffs lists the turns of a session's timeline that have a start checkpoint, newest first. A turn without an end checkpoint is listed only when it is the latest, since only the running turn can still be compared with the working tree.
 func TurnDiffs(rows []protocol.TimelineRow) []TurnDiff {
 	var out []TurnDiff
@@ -172,13 +189,38 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 			s.DiffMode.Set(mode)
 		})
 	})
+	var (
+		cachedSession       string
+		cachedApplySeq      uint64
+		cachedCheckpointSeq uint64
+		cachedTurns         []TurnDiff
+	)
 	d.Turns = core.NewMemoFunc(cx, func() []TurnDiff {
 		sessionID := s.SelectedSessionID.Get()
 		if sessionID == "" {
+			cachedSession = ""
+			cachedTurns = nil
 			return nil
 		}
-		return TurnDiffs(s.TimelineSignal(sessionID).Get())
-	}, nil)
+		rows := s.TimelineSignal(sessionID).Get()
+		if meta := s.timelineMeta[sessionID]; meta != nil && sessionID == cachedSession &&
+			meta.applySeq != cachedApplySeq && meta.checkpointSeq == cachedCheckpointSeq &&
+			meta.slicePtr == sliceDataPtr(rows) && meta.sliceLen == len(rows) {
+			cachedApplySeq = meta.applySeq
+			return cachedTurns
+		}
+		turns := TurnDiffs(rows)
+		cachedSession = sessionID
+		cachedTurns = turns
+		if meta := s.timelineMeta[sessionID]; meta != nil {
+			cachedApplySeq = meta.applySeq
+			cachedCheckpointSeq = meta.checkpointSeq
+		} else {
+			cachedApplySeq = 0
+			cachedCheckpointSeq = 0
+		}
+		return turns
+	}, sameTurnDiffs)
 	// A turn that disappears, by a rewind or a switch to another session, hands the scope back to the latest turn.
 	cx.Effect(func() {
 		turns := d.Turns.Get()

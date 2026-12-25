@@ -5,6 +5,7 @@ package terminal
 import (
 	"errors"
 
+	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -38,7 +39,7 @@ type workerMeta struct {
 // updateWorkerMeta is a no-op without detached workers.
 func updateWorkerMeta(string, func(*workerMeta)) {}
 
-func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir string, info protocol.TerminalInfo, args, env []string, state workerState) (*ptyProcess, error) {
+func spawnDetachedWorker(link workerlink.Dialer, workerBin string, workerBaseArgs []string, stateDir string, info protocol.TerminalInfo, args, env []string, state workerState) (*ptyProcess, error) {
 	return nil, errors.New("detached PTY worker is not supported on this platform")
 }
 

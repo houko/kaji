@@ -1,7 +1,6 @@
 package state
 
 import (
-	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -12,7 +11,9 @@ const hostClockSlack = 5 * time.Second
 
 // noteHostClock compares the active host's clock with this device's by snapshot a, which the host just pushed. Only a newer snapshot of a known session tells the time, as the host saved it a moment ago: one it sends again carries an old UpdatedAt.
 func (s *AppState) noteHostClock(a protocol.SessionSnapshot) {
-	if !slices.ContainsFunc(s.Sessions.GetUntracked(), func(known protocol.SessionSnapshot) bool { return known.ID == a.ID && known.Sequence < a.Sequence }) {
+	list := s.Sessions.GetUntracked()
+	idx := s.sessionIdx.findSession(list, a.ID)
+	if idx < 0 || !(list[idx].Sequence < a.Sequence) {
 		return
 	}
 	if ahead := a.UpdatedAt.Sub(s.Scope.WallTime()); (ahead - s.hostAhead.GetUntracked()).Abs() > hostClockSlack {

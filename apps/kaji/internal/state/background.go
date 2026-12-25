@@ -1,7 +1,9 @@
 package state
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -35,9 +37,28 @@ func (s *AppState) applySubagentStreamEvent(ev protocol.SessionStreamEvent) {
 		return
 	}
 	sig := s.SubagentTimelineSignal(ev.SessionID, ev.SubagentID)
-	rows := append([]protocol.TimelineRow(nil), sig.GetUntracked()...)
-	for i := range rows {
-		if rows[i].Sequence == ev.Row.Sequence {
+	rows := sig.GetUntracked()
+	seq := ev.Row.Sequence
+	n := len(rows)
+	if n > 0 && rows[n-1].Sequence == seq {
+		rows[n-1] = *ev.Row
+		sig.Set(rows)
+		return
+	}
+	if n == 0 || seq > rows[n-1].Sequence {
+		sig.Set(append(rows, *ev.Row))
+		return
+	}
+	if idx, found := slices.BinarySearchFunc(rows, seq, func(r protocol.TimelineRow, target int64) int {
+		return cmp.Compare(r.Sequence, target)
+	}); found {
+		rows[idx] = *ev.Row
+		sig.Set(rows)
+		return
+	}
+	// Fallback linear scan in case rows were not strictly monotonic.
+	for i := n - 1; i >= 0; i-- {
+		if rows[i].Sequence == seq {
 			rows[i] = *ev.Row
 			sig.Set(rows)
 			return

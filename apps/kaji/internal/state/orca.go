@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -41,21 +42,27 @@ func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.Workspac
 	if ws.BoardStatus != "" {
 		return ws.BoardStatus
 	}
-	hasRunning := false
-	hasAttention := false
-	hasCompleted := false
-	for _, a := range s.Sessions.GetUntracked() {
-		if a.WorkspaceID != ws.ID || a.Archived {
-			continue
+	var hasRunning, hasAttention, hasCompleted bool
+	if s.wsSessionSummary != nil && s.Scope != nil {
+		idx := core.Untracked(s.Scope, s.wsSessionSummary.Get)
+		if st, ok := idx.byWS[ws.ID]; ok {
+			hasAttention, hasRunning, hasCompleted = st.hasAttention, st.hasRunning, st.hasCompleted
 		}
-		if protocol.SessionNeedsInput(a) {
-			hasAttention = true
-		}
-		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
-			hasRunning = true
-		}
-		if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
-			hasCompleted = true
+	} else {
+		for i := range s.Sessions.GetUntracked() {
+			a := &s.Sessions.GetUntracked()[i]
+			if a.WorkspaceID != ws.ID || a.Archived {
+				continue
+			}
+			if protocol.SessionNeedsInput(*a) {
+				hasAttention = true
+			}
+			if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
+				hasRunning = true
+			}
+			if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
+				hasCompleted = true
+			}
 		}
 	}
 	if hasAttention {

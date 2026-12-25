@@ -8,7 +8,12 @@ import (
 )
 
 // TurnClock remembers when each session and mission last had a turn event: it asked, finished, failed or started, or the user wrote. A snapshot only says when it last changed, which every line of output moves, and forgets a finish once it is read.
-type TurnClock struct{ marks map[string]turnMark }
+type TurnClock struct{ marks map[turnMarkKey]turnMark }
+
+type turnMarkKey struct {
+	scope string
+	id    string
+}
 
 type turnMark struct {
 	at      time.Time
@@ -19,26 +24,61 @@ type turnMark struct {
 }
 
 // NewTurnClock returns a clock that has seen nothing.
-func NewTurnClock() *TurnClock { return &TurnClock{marks: map[string]turnMark{}} }
+func NewTurnClock() *TurnClock { return &TurnClock{marks: map[turnMarkKey]turnMark{}} }
 
 // session notes snapshot a of host hostID and returns the time of its last turn event.
 func (c *TurnClock) session(hostID string, a protocol.SessionSnapshot) time.Time {
-	key := RemoteHostKey(hostID, a.ID)
+	return c.sessionPtr(hostID, &a)
+}
+
+func (c *TurnClock) sessionPtr(hostID string, a *protocol.SessionSnapshot) time.Time {
+	key := turnMarkKey{scope: hostID, id: a.ID}
 	was, known := c.marks[key]
-	m := turnMark{at: was.at, running: a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing, turn: a.ActiveTurnID, wrote: a.LastUserText}
+	running := a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing
+	m := turnMark{at: was.at, running: running, turn: a.ActiveTurnID, wrote: a.LastUserText}
 	later := func(t time.Time) {
 		if t.After(m.at) {
 			m.at = t
 		}
 	}
-	for _, p := range a.PendingPermissions {
-		if m.asks = append(m.asks, p.ID); !slices.Contains(was.asks, p.ID) {
-			later(p.CreatedAt)
+	totalAsks := len(a.PendingPermissions) + len(a.PendingQuestions)
+	sameAsks := totalAsks == len(was.asks)
+	if sameAsks && totalAsks > 0 {
+		idx := 0
+		for i := range a.PendingPermissions {
+			if was.asks[idx] != a.PendingPermissions[i].ID {
+				sameAsks = false
+				break
+			}
+			idx++
+		}
+		if sameAsks {
+			for i := range a.PendingQuestions {
+				if was.asks[idx] != a.PendingQuestions[i].ID {
+					sameAsks = false
+					break
+				}
+				idx++
+			}
 		}
 	}
-	for _, q := range a.PendingQuestions {
-		if m.asks = append(m.asks, q.ID); !slices.Contains(was.asks, q.ID) {
-			later(q.CreatedAt)
+	if sameAsks {
+		m.asks = was.asks
+	} else if totalAsks > 0 {
+		m.asks = make([]string, 0, totalAsks)
+		for i := range a.PendingPermissions {
+			p := &a.PendingPermissions[i]
+			m.asks = append(m.asks, p.ID)
+			if !slices.Contains(was.asks, p.ID) {
+				later(p.CreatedAt)
+			}
+		}
+		for i := range a.PendingQuestions {
+			q := &a.PendingQuestions[i]
+			m.asks = append(m.asks, q.ID)
+			if !slices.Contains(was.asks, q.ID) {
+				later(q.CreatedAt)
+			}
 		}
 	}
 	if a.AttentionRequired && a.AttentionTimestamp != nil {
@@ -48,18 +88,22 @@ func (c *TurnClock) session(hostID string, a protocol.SessionSnapshot) time.Time
 	case !known && m.at.IsZero(), known && m.running != was.running, m.running && m.turn != was.turn && m.turn != "" && known, known && m.wrote != was.wrote:
 		later(a.UpdatedAt)
 	}
-	c.marks[key] = m
+	if !known || !sameAsks || !m.at.Equal(was.at) || m.running != was.running || m.turn != was.turn || m.wrote != was.wrote {
+		c.marks[key] = m
+	}
 	return m.at
 }
 
 // mission notes mission it and returns the time its phase or its status last changed.
 func (c *TurnClock) mission(it protocol.BotItem) time.Time {
-	key := "mission:" + it.ID
+	key := turnMarkKey{scope: "\x00mission", id: it.ID}
 	was, known := c.marks[key]
 	m := turnMark{at: was.at, turn: it.Studio.Phase, wrote: string(it.Status)}
 	if !known || m.turn != was.turn || m.wrote != was.wrote {
 		m.at = it.UpdatedAt
 	}
-	c.marks[key] = m
+	if !known || !m.at.Equal(was.at) || m.turn != was.turn || m.wrote != was.wrote {
+		c.marks[key] = m
+	}
 	return m.at
 }

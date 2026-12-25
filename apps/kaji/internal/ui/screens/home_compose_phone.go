@@ -271,6 +271,9 @@ func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 	}
 	return phone.Sheet{TestID: "home-branch-picker", Open: open.Get, OnClose: dismiss, Title: func() string { return locales.PhWorkBranch(cx) }, Children: []core.Node{
 		phone.OrderSwitch{TestID: "home-worktree", Icon: lucide.GitBranchPlus, Text: func() string { return locales.PhoneNewBranch(cx) }, On: own, OnChange: h.SetWorktree, Disabled: func() bool { return h.Count.Get() > 1 }},
+		core.Show{When: func() bool { return own() && h.CanPlace() }, Then: func(cx *core.Scope) core.Node {
+			return phone.OrderSwitch{TestID: "home-automatic", Icon: lucide.Route, Text: func() string { return locales.HomeAutomaticComputer(cx) }, On: h.Placed, OnChange: h.SetAutomatic, Disabled: func() bool { return h.Count.Get() > 1 }}
+		}},
 		core.Show{When: own, Then: bases},
 	}}
 }

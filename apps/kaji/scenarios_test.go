@@ -102,6 +102,7 @@ func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) 
 func TestKajiAttachmentsSentAlone(t *testing.T)    { chat.AttachmentsSentAlone(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
+func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
 func TestKajiUnreadHistoryIsNotEmpty(t *testing.T) { chat.UnreadHistoryIsNotEmpty(t) }
 func TestKajiTimelineHistoryWindow(t *testing.T)   { chat.TimelineHistoryWindow(t) }
@@ -151,10 +152,12 @@ func TestKajiSessionHostMigrationVisualAcceptance(t *testing.T) {
 func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	hosts.DaemonUpdateIdleGateVisualAcceptance(t)
 }
+func TestKajiDaemonCluster(t *testing.T)                 { hosts.DaemonCluster(t) }
 func TestKajiUpdateChannel(t *testing.T)                 { hosts.UpdateChannel(t) }
 func TestKajiUpdateChannelNeedsAnAppcast(t *testing.T)   { hosts.UpdateChannelNeedsAnAppcast(t) }
 func TestKajiNodesDesktop(t *testing.T)                  { hosts.NodesDesktop(t) }
 func TestKajiNodesPhone(t *testing.T)                    { hosts.NodesPhone(t) }
+func TestKajiAutomaticPlacement(t *testing.T)            { hosts.AutomaticPlacement(t) }
 func TestKajiHostResourcesVisualAcceptance(t *testing.T) { hosts.HostResourcesVisualAcceptance(t) }
 func TestKajiKeepSessionsAliveVisualAcceptance(t *testing.T) {
 	hosts.KeepSessionsAliveVisualAcceptance(t)
@@ -359,6 +362,8 @@ func TestKajiDesign(t *testing.T)     { workspaces.Design(t) }
 func TestKajiDesignLive(t *testing.T) { workspaces.DesignLive(t) }
 
 func TestKajiDesignCompact(t *testing.T) { workspaces.DesignCompact(t) }
+
+func TestKajiDesignLogo(t *testing.T) { workspaces.DesignLogo(t) }
 
 func TestKajiDesignPicker(t *testing.T) { workspaces.DesignPicker(t) }
 

@@ -100,6 +100,10 @@ func localWSURL() (string, error) {
 		return "", err
 	}
 	if rec, err := records.ReadPID(); err == nil && rec.ListenAddr != "" {
+		if rec.BalancerPID != 0 {
+			// One daemon may be taking over from another, and only the new one publishes the credential this command needs.
+			_, _, _ = control.Find(FlagHome)
+		}
 		return "ws://" + rec.ListenAddr + "/ws", nil
 	}
 	mgr, err := config.Open(FlagHome)

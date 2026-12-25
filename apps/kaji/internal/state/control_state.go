@@ -115,14 +115,10 @@ func holdDeck(deck []ControlRequest, held map[string]HeldAnswer) []ControlReques
 
 // completedWorkspaces are the active host's workspaces the user marked Done and that have not moved since (tracked).
 func (sh *ShellUIState) completedWorkspaces() map[string]bool {
-	out := map[string]bool{}
-	host := hostDraftKey(sh.app.ActiveHostID.Get(), "")
-	for key := range sh.completions.Get() {
-		if id, ok := strings.CutPrefix(key, host); ok && sh.IsCompleted(id) {
-			out[id] = true
-		}
+	if sh.completedSet != nil {
+		return sh.completedSet.Get()
 	}
-	return out
+	return sh.computeCompletedSet()
 }
 
 // Counts is how many rows each filter shows (tracked).

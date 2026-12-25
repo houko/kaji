@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // nodesRefresh is how often the daemons are asked while their cards are shown.
@@ -148,7 +149,71 @@ func nodeCard(cx *core.Scope, item func() state.Node, compact bool) core.Node {
 				}),
 			}}
 		}},
+		core.Show{When: func() bool { p := item().Placement; return p != nil && p.Load != nil }, Then: func(cx *core.Scope) core.Node {
+			return nodePlacement(cx, id+"-placement", item)
+		}},
 	}}
+}
+
+// nodePlacement says whether the daemon gets tasks that are placed automatically, or what holds them back, and how much of its limits is used.
+func nodePlacement(cx *core.Scope, id string, item func() state.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	place := func() protocol.PlacementHost {
+		if p := item().Placement; p != nil && p.Load != nil {
+			return *p
+		}
+		return protocol.PlacementHost{Load: &protocol.HostLoad{}}
+	}
+	tone := func() core.Color {
+		switch p := place(); {
+		case p.Reason != "":
+			return theme.StatusWarning(cx.Dark())
+		case p.Next:
+			return colors.Accent()
+		}
+		return colors.Muted()
+	}
+	return core.View{TestID: id, Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 14, RowGap: 4}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
+			theme.Icon(lucide.Route, 13, tone),
+			core.Text{TestID: id + "-state", ContentFunc: func() string { return placementWords(cx, place()) }, MaxLines: 2, Style: core.Style{FontSize: 12, LineHeight: 16, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(tone)},
+		}},
+		nodeCount(cx, lucide.Gauge, func() string { return locales.PlacementUsed(cx, nodePercent(100*place().Load.Score)) }),
+		nodeCount(cx, lucide.Bot, func() string {
+			l := place().Load
+			return locales.PlacementSessions(cx, strconv.Itoa(l.Running+l.Reserved), strconv.Itoa(l.Caps.MaxSessions))
+		}),
+		nodeCount(cx, lucide.ListOrdered, func() string {
+			if q := place().Load.Queued; q > 0 {
+				return locales.PlacementQueued(cx, strconv.Itoa(q))
+			}
+			return ""
+		}),
+	}}
+}
+
+func placementWords(cx *core.Scope, p protocol.PlacementHost) string {
+	caps := p.Load.Caps
+	switch p.Reason {
+	case "":
+		if p.Next {
+			return locales.PlacementNext(cx)
+		}
+		return locales.PlacementReady(cx)
+	case protocol.PlacementOff:
+		return locales.PlacementOff(cx)
+	case protocol.PlacementDraining:
+		return locales.PlacementRestarting(cx)
+	case protocol.PlacementSessions:
+		return locales.PlacementFull(cx, strconv.Itoa(caps.MaxSessions))
+	case protocol.PlacementCPU:
+		return locales.PlacementCPU(cx, nodePercent(float64(caps.MaxCPUPercent)))
+	case protocol.PlacementMemory:
+		return locales.PlacementMemory(cx, nodePercent(float64(caps.MaxMemoryPercent)))
+	case protocol.PlacementDisk:
+		return locales.PlacementDisk(cx, state.FormatBytes(uint64(caps.MinFreeDiskGB)<<30))
+	}
+	return locales.PlacementSilent(cx)
 }
 
 func nodeText(text func() string, color func() core.Color, lines int, height core.Points) core.Node {

@@ -68,12 +68,12 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		return nil
 	}, nil)
-	c.View = core.NewMemoFunc(cx, func() *state.TimelineView {
+	c.View = core.NewMemo(cx, func() *state.TimelineView {
 		if id := sessionID(); id != "" {
 			return app.TimelineView(id)
 		}
 		return nil
-	}, nil)
+	})
 	// A jump to a prompt reveals its row once the rows that reach back to it mount, and stops following the end so a streaming reply does not pull the transcript away from it.
 	cx.Effect(func() {
 		v := c.View.Get()
@@ -114,8 +114,20 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		c.held.Set(held)
 	})
-	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow { return chatview.Prompts(c.Timeline.Get()) }, nil)
+	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow { return chatview.Prompts(c.Timeline.Get()) }, timelinePromptsEqual)
 	return c
+}
+
+func timelinePromptsEqual(a, b []protocol.TimelineRow) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Sequence != b[i].Sequence || a[i].Item.Text != b[i].Item.Text {
+			return false
+		}
+	}
+	return true
 }
 
 func turnKey(sessionID string, seq int64) string { return sessionID + ":" + strconv.FormatInt(seq, 10) }
@@ -294,9 +306,30 @@ func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 	}
 	cx.Effect(func() {
 		e := item()
+		var same bool
+		switch e.Kind {
+		case chatview.EntryToolGroup:
+			if len(owned) == len(e.Calls) {
+				same = true
+				for i, r := range e.Calls {
+					if owned[i] != r.Sequence {
+						same = false
+						break
+					}
+				}
+			}
+		case chatview.EntryTurnSummary:
+			same = len(owned) == 0
+		default:
+			same = len(owned) == 1 && owned[0] == e.Row.Sequence
+		}
+		if same {
+			return
+		}
 		release()
 		switch e.Kind {
 		case chatview.EntryToolGroup:
+			owned = make([]int64, 0, len(e.Calls))
 			for _, r := range e.Calls {
 				owned = append(owned, r.Sequence)
 			}

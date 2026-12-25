@@ -255,11 +255,10 @@ func (s *AppState) onTerminalAttention(ev protocol.TerminalAttentionEvent) {
 }
 
 func (s *AppState) workspaceByID(id string) *protocol.Workspace {
-	for _, w := range s.Workspaces.GetUntracked() {
-		if w.ID == id {
-			cp := w
-			return &cp
-		}
+	list := s.Workspaces.GetUntracked()
+	if idx := s.wsIdx.findWorkspace(list, id); idx >= 0 {
+		cp := list[idx]
+		return &cp
 	}
 	return nil
 }

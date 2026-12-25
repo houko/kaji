@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -30,6 +31,11 @@ func (p *inDaemon) RunTurn(context.Context, providers.TurnRequest, providers.Eve
 
 // fakeWorker returns a host that took up session "a" from a worker whose requests handle answers.
 func fakeWorker(t *testing.T, handle func(conn *stdiorpc.Conn, r *stdiorpc.Request)) *agentworker.Host {
+	t.Helper()
+	return fakeWorkerVia(t, nil, handle)
+}
+
+func fakeWorkerVia(t *testing.T, link workerlink.Dialer, handle func(conn *stdiorpc.Conn, r *stdiorpc.Request)) *agentworker.Host {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "kaji-old-")
 	if err != nil {
@@ -59,7 +65,7 @@ func fakeWorker(t *testing.T, handle func(conn *stdiorpc.Conn, r *stdiorpc.Reque
 	if err := os.WriteFile(filepath.Join(dir, "a.json"), meta, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{"/usr/bin/false"}, Dir: dir})
+	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{"/usr/bin/false"}, Dir: dir, Link: link})
 	if err != nil {
 		t.Fatal(err)
 	}

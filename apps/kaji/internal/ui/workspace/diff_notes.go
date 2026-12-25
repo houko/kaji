@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -28,6 +29,50 @@ type diffNoteHooks struct {
 	start       func(path string, lines basediff.LineRange)
 	selectLines func(path string, lines *basediff.LineRange)
 	reveal      *core.Signal[string]
+	anchored    func() anchoredNotesIndex
+}
+
+// anchoredNotesIndex holds a workspace's review notes anchored once against the current diff files, indexed by file path and note ID for O(1) lookup across stacked file views.
+type anchoredNotesIndex struct {
+	byFile map[string][]protocol.ReviewNote
+	byID   map[string]protocol.ReviewNote
+}
+
+func newAnchoredNotesMemo(cx *core.Scope, app *state.AppState) *core.Memo[anchoredNotesIndex] {
+	return core.NewMemoFunc(cx, func() anchoredNotesIndex {
+		anchored := app.ReviewNotes.Anchored()
+		if len(anchored) == 0 {
+			return anchoredNotesIndex{}
+		}
+		idx := anchoredNotesIndex{
+			byFile: make(map[string][]protocol.ReviewNote, len(anchored)),
+			byID:   make(map[string]protocol.ReviewNote, len(anchored)),
+		}
+		for _, n := range anchored {
+			idx.byFile[n.File] = append(idx.byFile[n.File], n)
+			idx.byID[n.ID] = n
+		}
+		return idx
+	}, anchoredNotesIndexEqual)
+}
+
+func anchoredNotesIndexEqual(a, b anchoredNotesIndex) bool {
+	if len(a.byID) != len(b.byID) || len(a.byFile) != len(b.byFile) {
+		return false
+	}
+	for id, na := range a.byID {
+		nb, ok := b.byID[id]
+		if !ok || na != nb {
+			return false
+		}
+	}
+	for f, la := range a.byFile {
+		lb, ok := b.byFile[f]
+		if !ok || !slices.Equal(la, lb) {
+			return false
+		}
+	}
+	return true
 }
 
 // newReviewNote is a note on the draft's lines, anchored to their text in the files the pane shows, which carry the contents of generated files loaded on request.
@@ -65,38 +110,52 @@ func noteLines(start, end int) string {
 
 // fileReviewNotes are the selected workspace's notes on path, placed in the diff shown (tracked).
 func fileReviewNotes(app *state.AppState, path string) []protocol.ReviewNote {
-	var mine []protocol.ReviewNote
-	for _, n := range app.ReviewNotes.Selected() {
-		if n.File == path {
-			mine = append(mine, n)
-		}
-	}
-	if len(mine) == 0 {
+	return app.ReviewNotes.AnchoredForFile(path)
+}
+
+func notesToAnnotations(notes []protocol.ReviewNote) []basediff.Annotation {
+	if len(notes) == 0 {
 		return nil
 	}
-	return state.AnchorReviewNotes(mine, app.DiffFiles.Get())
+	out := make([]basediff.Annotation, 0, len(notes))
+	for _, n := range notes {
+		side := basediff.New
+		if n.OnOldSide() {
+			side = basediff.Old
+		}
+		out = append(out, basediff.Annotation{ID: n.ID, Side: side, Line: n.EndLine})
+	}
+	return out
 }
 
 // reviewNoteAnnotations are a file's notes as the diff view's annotations, each under the last of its lines.
 func reviewNoteAnnotations(app *state.AppState, path func() string) func() []basediff.Annotation {
 	return func() []basediff.Annotation {
-		notes := fileReviewNotes(app, path())
-		out := make([]basediff.Annotation, 0, len(notes))
-		for _, n := range notes {
-			side := basediff.New
-			if n.OnOldSide() {
-				side = basediff.Old
-			}
-			out = append(out, basediff.Annotation{ID: n.ID, Side: side, Line: n.EndLine})
-		}
-		return out
+		return notesToAnnotations(fileReviewNotes(app, path()))
 	}
+}
+
+// reviewNoteAnnotationsWith reads a file's annotations from the shared anchored index and deduplicates with slices.Equal so unchanged files skip diff view relayouts.
+func reviewNoteAnnotationsWith(cx *core.Scope, idx func() anchoredNotesIndex, path func() string) func() []basediff.Annotation {
+	return core.NewMemoFunc(cx, func() []basediff.Annotation {
+		return notesToAnnotations(idx().byFile[path()])
+	}, slices.Equal).Get
 }
 
 // reviewNoteCard is a note under its lines (Orca's DiffCommentCard): its lines and state over its body with Resolve and Delete; a resolved note collapses to one muted line with Reopen.
 func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id string) core.Node {
+	return reviewNoteCardWith(cx, app, nil, path, id)
+}
+
+func reviewNoteCardWith(cx *core.Scope, app *state.AppState, idx func() anchoredNotesIndex, path func() string, id string) core.Node {
 	colors := ui.ColorsOf(cx)
 	note := core.NewMemo(cx, func() protocol.ReviewNote {
+		if idx != nil {
+			if n, ok := idx().byID[id]; ok {
+				return n
+			}
+			return protocol.ReviewNote{ID: id}
+		}
 		for _, n := range fileReviewNotes(app, path()) {
 			if n.ID == id {
 				return n

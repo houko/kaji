@@ -26,21 +26,24 @@ func rowSession(app *state.AppState, item func() protocol.Workspace) (string, st
 }
 
 // sessionRefMenuItems are the row menu's Reference in prompt, which mentions the row's session in the composer on screen, and Copy session link.
-func sessionRefMenuItems(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
-	sessionID := func() string { id, _ := rowSession(app, item); return id }
+func sessionRefMenuItems(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, idx *sidebarIndex) core.Node {
+	wsID := core.Untracked(cx, item).ID
+	sessionID := core.NewMemo(cx, func() string {
+		return idx.summaryFor(wsID).rowSessionID
+	}).Get
 	return core.Show{
 		When: func() bool { return sessionID() != "" },
 		Then: func(cx *core.Scope) core.Node {
 			return core.Group([]core.Node{
 				motion.MenuItem{
-					TestID:   "ws-menu-reference-" + item().ID,
+					TestID:   "ws-menu-reference-" + wsID,
 					Icon:     lucide.AtSign,
 					TextFunc: func() string { return locales.ComposerReferenceSession(cx) },
 					Disabled: func() bool { return sessionID() == app.SelectedSessionID.Get() },
 					OnSelect: func() { app.MentionSession(core.Untracked(cx, sessionID)) },
 				},
 				motion.MenuItem{
-					TestID:   "ws-menu-copy-session-link-" + item().ID,
+					TestID:   "ws-menu-copy-session-link-" + wsID,
 					Icon:     lucide.Link,
 					TextFunc: func() string { return locales.ComposerCopySessionLink(cx) },
 					OnSelect: func() { app.CopySessionLink(core.Untracked(cx, sessionID)) },
@@ -51,17 +54,18 @@ func sessionRefMenuItems(cx *core.Scope, app *state.AppState, item func() protoc
 }
 
 // sessionDragSource lets a workspace row be dragged onto the composer, which mentions the row's session, or onto the chat's right edge, which opens the workspace in the session split. A short movement keeps the row's press.
-func sessionDragSource(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, row core.Node) core.Node {
+func sessionDragSource(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, idx *sidebarIndex, row core.Node) core.Node {
+	wsID := core.Untracked(cx, item).ID
 	return dragdrop.Source{
 		View: core.View{
-			TestID:    "ws-drag-" + item().ID,
+			TestID:    "ws-drag-" + wsID,
 			LabelFunc: func() string { return item().Title },
 			Style:     core.Style{MinWidth: core.Pt(0)},
 			Children:  []core.Node{row},
 		},
 		Data: func() any {
-			id, title := rowSession(app, item)
-			return state.SessionRefDrag{SessionID: id, Title: title, WorkspaceID: item().ID}
+			st := idx.summaryFor(wsID)
+			return state.SessionRefDrag{SessionID: st.rowSessionID, Title: st.rowSessionTitle, WorkspaceID: wsID}
 		},
 		Preview: func(data any) core.Node {
 			ref, _ := data.(state.SessionRefDrag)

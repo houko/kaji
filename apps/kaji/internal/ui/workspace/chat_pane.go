@@ -3,7 +3,6 @@ package workspace
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
@@ -360,6 +359,8 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 				delete(promptRefs, seq)
 			}
 		})
+		promptText := core.NewMemo(cx, func() string { return itemFn().Item.Text })
+		hasAttachments := core.NewMemo(cx, func() bool { return len(itemFn().Item.Attachments) > 0 }).Get
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
@@ -373,17 +374,17 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 					Children: []core.Node{
 						// A TextView, not a Text, so the transcript's find reaches prompts; the prompt shows as written.
 						core.Show{
-							When: func() bool { return itemFn().Item.Text != "" },
+							When: func() bool { return promptText.Get() != "" },
 							Then: func(cx *core.Scope) core.Node {
 								return ui.TextView{
-									DocumentFunc: func() textview.Document { return plainDocument(itemFn().Item.Text) },
+									DocumentFunc: func() textview.Document { return plainDocument(promptText.Get()) },
 									Selectable:   true,
 									Styles:       textview.Styles{textview.PartParagraph: core.Style{FontSize: 14}},
 								}
 							},
 						},
 						core.Show{
-							When: func() bool { return len(itemFn().Item.Attachments) > 0 },
+							When: hasAttachments,
 							Then: func(cx *core.Scope) core.Node {
 								return core.View{
 									Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
@@ -483,19 +484,24 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		if e, ok := chatview.EventOf(row); ok && eventText(cx, app, row, e) != "" {
 			return eventRow(cx, app, sessionID, itemFn, conv)
 		}
-		key := func() string {
+		key := core.NewMemo(cx, func() string {
 			return app.ActiveHostID.Get() + "/" + sessionID() + "/r:" + fmt.Sprint(itemFn().Sequence)
-		}
+		}).Get
+		hasOut := core.NewMemo(cx, func() bool { return hasToolOutput(itemFn().Item.Detail) }).Get
 		output := func() string { return toolOutput(itemFn().Item.Detail) }
-		expanded := func() bool { return app.Chat.Disclosure.Get()[key()] && output() != "" }
+		expanded := core.NewMemo(cx, func() bool { return app.Chat.Disclosure.Get()[key()] && hasOut() }).Get
+		toolName := core.NewMemo(cx, func() string { return itemFn().Item.ToolName }).Get
+		toolSum := core.NewMemo(cx, func() string { return toolSummary(itemFn().Item.Detail) }).Get
+		toolStatus := core.NewMemo(cx, func() string { return string(itemFn().Item.ToolStatus) }).Get
+		subagentID := core.NewMemo(cx, func() string { return providerSubagentFor(app, itemFn()) }).Get
 		toggle := func(core.PressEvent) {
-			if output() == "" {
+			if !core.Untracked(cx, hasOut) {
 				return
 			}
-			next := !expanded()
-			setDisclosure(app, key(), next)
+			next := !core.Untracked(cx, expanded)
+			setDisclosure(app, core.Untracked(cx, key), next)
 			if next {
-				pinTurn(app, sessionID(), itemFn().Sequence)
+				pinTurn(app, core.Untracked(cx, sessionID), core.Untracked(cx, itemFn).Sequence)
 				conv.StopFollowing()
 			}
 		}
@@ -510,7 +516,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 			},
 			Children: []core.Node{
 				motion.Button{
-					LabelFunc: func() string { return itemFn().Item.ToolName },
+					LabelFunc: toolName,
 					OnPress:   toggle,
 					Style: core.Style{
 						Direction:      core.Row,
@@ -525,12 +531,12 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 							Children: []core.Node{
 								theme.Icon(toolIcon(row.Item.Detail), 14, colors.Muted),
 								core.Text{
-									ContentFunc: func() string { return itemFn().Item.ToolName },
+									ContentFunc: toolName,
 									Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
 									StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 								},
 								core.Text{
-									ContentFunc: func() string { return toolSummary(itemFn().Item.Detail) },
+									ContentFunc: toolSum,
 									MaxLines:    1,
 									Style:       core.Style{FontSize: 12, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)},
 									StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
@@ -541,10 +547,10 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 							Children: []core.Node{
 								motion.Badge{
-									TextFunc: func() string { return string(itemFn().Item.ToolStatus) },
+									TextFunc: toolStatus,
 								},
 								core.Show{
-									When: func() bool { return providerSubagentFor(app, itemFn()) != "" },
+									When: func() bool { return subagentID() != "" },
 									Then: func(cx *core.Scope) core.Node {
 										return motion.IconButton{
 											TestID:    "tool-open-subagent",
@@ -810,6 +816,14 @@ func toolIcon(d *protocol.ToolCallDetail) func() *core.SVG {
 	}
 }
 
+// hasToolOutput reports whether toolOutput(d) would return a non-empty string without allocating or joining output buffers.
+func hasToolOutput(d *protocol.ToolCallDetail) bool {
+	if d == nil {
+		return false
+	}
+	return d.Command != "" || d.OldString != "" || d.NewString != "" || d.Output != "" || d.ExitCode != nil || d.Content != ""
+}
+
 // toolOutput is what a tool call was given and what came of it, "" when it left nothing.
 func toolOutput(d *protocol.ToolCallDetail) string {
 	if d == nil {
@@ -861,24 +875,92 @@ func toolSummary(d *protocol.ToolCallDetail) string {
 	return d.Description
 }
 
-var fileLinkRe = regexp.MustCompile("`([A-Za-z0-9_./-]+\\.(?:go|ts|tsx|js|jsx|py|rs|md|yaml|yml|json|toml|sh|css|html|sql)(?::\\d+(?::\\d+)?)?)`")
+func isFileLinkPathByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '.' || b == '/' || b == '-'
+}
+
+func isFileLinkExt(ext string) bool {
+	switch ext {
+	case "go", "ts", "tsx", "js", "jsx", "py", "rs", "md", "yaml", "yml", "json", "toml", "sh", "css", "html", "sql":
+		return true
+	}
+	return false
+}
+
+func isValidFileLinkToken(tok string) bool {
+	if len(tok) < 4 {
+		return false
+	}
+	end := len(tok)
+	// Strip up to two optional :<digits> suffixes.
+	for range 2 {
+		colon := strings.LastIndexByte(tok[:end], ':')
+		if colon < 0 {
+			break
+		}
+		if colon == end-1 {
+			return false
+		}
+		for i := colon + 1; i < end; i++ {
+			if tok[i] < '0' || tok[i] > '9' {
+				return false
+			}
+		}
+		end = colon
+	}
+	dot := strings.LastIndexByte(tok[:end], '.')
+	if dot <= 0 || !isFileLinkExt(tok[dot+1:end]) {
+		return false
+	}
+	for i := 0; i < dot; i++ {
+		if !isFileLinkPathByte(tok[i]) {
+			return false
+		}
+	}
+	return true
+}
 
 func extractFileLinkTokens(text string) []string {
-	matches := fileLinkRe.FindAllStringSubmatch(text, 8)
-	if len(matches) == 0 {
+	pos := strings.IndexByte(text, '`')
+	if pos < 0 {
 		return nil
 	}
-	seen := make(map[string]bool)
 	var out []string
-	for _, m := range matches {
-		if len(m) < 2 {
+	rawMatches := 0
+	for pos < len(text) && rawMatches < 8 {
+		next := strings.IndexByte(text[pos+1:], '`')
+		if next < 0 {
+			break
+		}
+		closeIdx := pos + 1 + next
+		tok := text[pos+1 : closeIdx]
+		if isValidFileLinkToken(tok) {
+			rawMatches++
+			if !strings.HasPrefix(tok, "http") {
+				dup := false
+				for _, prev := range out {
+					if prev == tok {
+						dup = true
+						break
+					}
+				}
+				if !dup {
+					if out == nil {
+						out = make([]string, 0, 4)
+					}
+					out = append(out, tok)
+				}
+			}
+			// Resume search after the closing backtick (matching FindAllStringSubmatch non-overlapping consumption).
+			rem := strings.IndexByte(text[closeIdx+1:], '`')
+			if rem < 0 {
+				break
+			}
+			pos = closeIdx + 1 + rem
 			continue
 		}
-		tok := m[1]
-		if !seen[tok] && !strings.HasPrefix(tok, "http") {
-			seen[tok] = true
-			out = append(out, tok)
-		}
+		// Closing backtick could be the opening backtick of the next span.
+		pos = closeIdx
 	}
 	return out
 }

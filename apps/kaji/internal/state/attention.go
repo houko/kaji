@@ -206,12 +206,9 @@ func (s *AppState) initAttention(cx *core.Scope) {
 		ready := s.ConnStatus.Get() == "connected"
 		var session *protocol.SessionSnapshot
 		if sessionID != "" {
-			for _, a := range s.Sessions.Get() {
-				if a.ID == sessionID {
-					cp := a
-					session = &cp
-					break
-				}
+			list := s.Sessions.Get()
+			if idx := s.sessionIdx.findSession(list, sessionID); idx >= 0 {
+				session = &list[idx]
 			}
 		}
 		if !visible {
@@ -333,11 +330,29 @@ func (s *AppState) clearSessionAttentionAsync(sessionID string) {
 
 // WorkspaceStateBucket returns the workspace's most urgent session state (protocol.Bucket*), tracked.
 func (s *AppState) WorkspaceStateBucket(workspaceID string) string {
+	if s.wsSessionSummary != nil {
+		if st, ok := s.wsSessionSummary.Get().byWS[workspaceID]; ok {
+			return st.bucket
+		}
+		return protocol.BucketDone
+	}
 	return protocol.WorkspaceStateBucket(s.Sessions.Get(), workspaceID)
 }
 
 // WorkspaceAttentionKind is the workspace's attention kind (WorkspaceAttention), tracked.
 func (s *AppState) WorkspaceAttentionKind(w protocol.Workspace) AttentionKind {
+	if s.wsSessionSummary != nil {
+		if w.Archived {
+			return AttentionIdle
+		}
+		if w.IsSnoozed(time.Now()) {
+			return AttentionSnoozed
+		}
+		if st, ok := s.wsSessionSummary.Get().byWS[w.ID]; ok {
+			return st.kind
+		}
+		return AttentionIdle
+	}
 	kind, _, _ := WorkspaceAttention(w, s.Sessions.Get(), time.Now())
 	return kind
 }
@@ -486,14 +501,14 @@ func (s *AppState) OpenNotificationTarget(id string) bool {
 
 // OpenSession selects the session's workspace, the session and the chat pane.
 func (s *AppState) OpenSession(sessionID string) bool {
-	for _, a := range s.Sessions.GetUntracked() {
-		if a.ID == sessionID {
-			s.SelectWorkspace(a.WorkspaceID)
-			s.SelectSession(a.ID)
-			s.ActivePane.Set(PaneChat)
-			s.RecordUserActivity()
-			return true
-		}
+	list := s.Sessions.GetUntracked()
+	if idx := s.sessionIdx.findSession(list, sessionID); idx >= 0 {
+		a := list[idx]
+		s.SelectWorkspace(a.WorkspaceID)
+		s.SelectSession(a.ID)
+		s.ActivePane.Set(PaneChat)
+		s.RecordUserActivity()
+		return true
 	}
 	return false
 }

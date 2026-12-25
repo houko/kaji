@@ -109,24 +109,52 @@ type wallStats struct {
 }
 
 func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.StudioProfile, total officeSummary, now time.Time) wallStats {
-	s := wallStats{officeSummary: total, recent: officeItems(items, ""), floors: max(1, min(p.Floors, protocol.StudioFloors)), kind: p.Kind}
-	for _, it := range s.recent {
+	recent := make([]protocol.BotItem, 0, len(items))
+	for _, it := range items {
+		if it.Studio != nil {
+			recent = append(recent, it)
+		}
+	}
+	s := wallStats{officeSummary: total, recent: recent, floors: max(1, min(p.Floors, protocol.StudioFloors)), kind: p.Kind}
+	loc := now.Location()
+	var weekDays [7][2]int
+	for i := range weekDays {
+		d := now.AddDate(0, 0, i-6)
+		weekDays[i] = [2]int{d.Year(), d.YearDay()}
+	}
+	replaced := make(map[string]bool)
+	for _, it := range recent {
 		s.accounts.record(it)
-	}
-	for _, it := range officeQueue(s.recent) {
-		s.floor[prefs.levelFor(it)][officePriority(it)]++
-	}
-	for i := range s.week {
-		day := now.AddDate(0, 0, i-6)
-		for _, it := range s.recent {
-			if acceptedToday(it, day) {
-				s.week[i]++
+		if it.Studio.Previous != "" && it.Studio.QueuedAt == nil {
+			replaced[it.Studio.Previous] = true
+		}
+		if it.Status == protocol.BotItemClosed && it.Studio.Phase == "review" {
+			at := it.UpdatedAt.In(loc)
+			y, yd := at.Year(), at.YearDay()
+			for i, wd := range weekDays {
+				if wd[0] == y && wd[1] == yd {
+					s.week[i]++
+					break
+				}
 			}
 		}
 	}
-	slices.SortStableFunc(s.recent, func(a, b protocol.BotItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	s.all = s.recent
-	s.recent = s.recent[:min(len(s.recent), len(s.levels))]
+	for _, it := range recent {
+		if prio := officePriority(it); prio > 0 && !(replaced[it.ID] && it.Studio.Phase == "stopped") {
+			s.floor[prefs.levelFor(it)][prio]++
+		}
+	}
+	slices.SortStableFunc(recent, func(a, b protocol.BotItem) int {
+		if n := b.UpdatedAt.Compare(a.UpdatedAt); n != 0 {
+			return n
+		}
+		if n := b.CreatedAt.Compare(a.CreatedAt); n != 0 {
+			return n
+		}
+		return strings.Compare(b.ID, a.ID)
+	})
+	s.all = recent
+	s.recent = recent[:min(len(recent), len(s.levels))]
 	for i, it := range s.recent {
 		s.levels[i] = prefs.levelFor(it)
 	}

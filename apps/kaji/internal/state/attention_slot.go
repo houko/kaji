@@ -64,16 +64,78 @@ const nextDuration = 3 * time.Second
 
 func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 	sl := &AttentionSlotState{app: s, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
+	type sessionStamp struct {
+		id       string
+		epoch    int
+		sequence int64
+		title    string
+		perms    int
+		quests   int
+		status   protocol.SessionStatus
+	}
+	var (
+		hasPrev    bool
+		prevWSID   string
+		prevSelID  string
+		prevHost   string
+		prevHand   string
+		prevFail   *GitFailure
+		prevStamps []sessionStamp
+		prevCards  []SlotCard
+	)
 	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard {
 		var failure *GitFailure
 		if s.GitRecovery != nil {
 			failure = s.GitRecovery.Active()
 		}
-		cards := slotCards(s.SelectedWorkspaceID.Get(), s.SelectedSessionID.Get(), s.Sessions.Get(), failure, s.Compaction.HandoffOffer.Get())
+		wsID := s.SelectedWorkspaceID.Get()
+		selectedID := s.SelectedSessionID.Get()
+		sessions := s.Sessions.Get()
+		handoff := s.Compaction.HandoffOffer.Get()
 		host := s.ActiveHostID.Get()
+
+		var idxBuf [16]int
+		indices := collectSlotIndices(wsID, sessions, idxBuf[:0])
+		if hasPrev && wsID == prevWSID && selectedID == prevSelID && host == prevHost && handoff == prevHand && failure == prevFail && len(indices) == len(prevStamps) {
+			same := true
+			for i, ai := range indices {
+				a := &sessions[ai]
+				st := &prevStamps[i]
+				if a.ID != st.id || a.Epoch != st.epoch || a.Sequence != st.sequence || a.Title != st.title ||
+					len(a.PendingPermissions) != st.perms || len(a.PendingQuestions) != st.quests || a.Status != st.status {
+					same = false
+					break
+				}
+			}
+			if same {
+				return prevCards
+			}
+		}
+
+		cards := slotCardsFromIndices(wsID, selectedID, sessions, indices, failure, handoff)
 		for i := range cards {
 			cards[i].Origin = host
 		}
+		hasPrev = true
+		prevWSID, prevSelID, prevHost, prevHand, prevFail = wsID, selectedID, host, handoff, failure
+		if cap(prevStamps) < len(indices) {
+			prevStamps = make([]sessionStamp, len(indices))
+		} else {
+			prevStamps = prevStamps[:len(indices)]
+		}
+		for i, ai := range indices {
+			a := &sessions[ai]
+			prevStamps[i] = sessionStamp{
+				id:       a.ID,
+				epoch:    a.Epoch,
+				sequence: a.Sequence,
+				title:    a.Title,
+				perms:    len(a.PendingPermissions),
+				quests:   len(a.PendingQuestions),
+				status:   a.Status,
+			}
+		}
+		prevCards = cards
 		return cards
 	}, func(a, b []SlotCard) bool {
 		return slices.EqualFunc(a, b, func(x, y SlotCard) bool {
@@ -104,63 +166,283 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 	return sl
 }
 
+func collectSlotIndices(wsID string, sessions []protocol.SessionSnapshot, buf []int) []int {
+	if wsID == "" {
+		return buf[:0]
+	}
+	direct := buf[:0]
+	hasParents := false
+	for i := range sessions {
+		if sessions[i].WorkspaceID == wsID {
+			direct = append(direct, i)
+		}
+		if sessions[i].ParentSessionID != "" {
+			hasParents = true
+		}
+	}
+	indices := direct
+	if hasParents && len(direct) > 0 {
+		var inScopeArr [16]string
+		inScopeIDs := inScopeArr[:0]
+		for _, idx := range direct {
+			inScopeIDs = append(inScopeIDs, sessions[idx].ID)
+		}
+		var inScopeSet map[string]struct{}
+		containsID := func(id string) bool {
+			if inScopeSet != nil {
+				_, ok := inScopeSet[id]
+				return ok
+			}
+			for _, s := range inScopeIDs {
+				if s == id {
+					return true
+				}
+			}
+			return false
+		}
+		addID := func(id string) {
+			if inScopeSet != nil {
+				inScopeSet[id] = struct{}{}
+				return
+			}
+			inScopeIDs = append(inScopeIDs, id)
+			if len(inScopeIDs) > 12 {
+				inScopeSet = make(map[string]struct{}, len(inScopeIDs)*2)
+				for _, s := range inScopeIDs {
+					inScopeSet[s] = struct{}{}
+				}
+			}
+		}
+		directLen := len(direct)
+		for grew := true; grew; {
+			grew = false
+			for i := range sessions {
+				p := sessions[i].ParentSessionID
+				if p == "" || !containsID(p) || containsID(sessions[i].ID) {
+					continue
+				}
+				addID(sessions[i].ID)
+				indices = append(indices, i)
+				grew = true
+			}
+		}
+		if len(indices) > directLen {
+			slices.Sort(indices)
+		}
+	}
+	return indices
+}
+
 // slotCards lists the waits of workspace wsID, most urgent first: its live sessions' permissions, questions, turn limit stops, usage limits, move proposals and the compact handoff offer to session handoff, the selected session's move away, and the checkout's git failure. Its sessions' child sessions and side chats count as its own, at any depth, even those a session placed in another workspace, so the parent unblocks its delegated tree without opening each child.
 func slotCards(wsID, selectedID string, sessions []protocol.SessionSnapshot, failure *GitFailure, handoff string) []SlotCard {
 	if wsID == "" {
 		return nil
 	}
-	inScope := map[string]bool{}
-	for _, a := range sessions {
-		if a.WorkspaceID == wsID {
-			inScope[a.ID] = true
+	var buf [16]int
+	indices := collectSlotIndices(wsID, sessions, buf[:0])
+	return slotCardsFromIndices(wsID, selectedID, sessions, indices, failure, handoff)
+}
+
+func slotCardsFromIndices(wsID, selectedID string, sessions []protocol.SessionSnapshot, indices []int, failure *GitFailure, handoff string) []SlotCard {
+	nCards := 0
+	for _, idx := range indices {
+		a := &sessions[idx]
+		if a.Archived {
+			continue
+		}
+		nCards += len(a.PendingPermissions) + len(a.PendingQuestions)
+		if a.Limits != nil && a.Limits.Stop != nil && a.Limits.Stop.StopID != "" {
+			nCards++
+		}
+		if a.UsageLimit != nil && a.Status == protocol.SessionStatusError {
+			nCards++
+		}
+		if a.ID == handoff {
+			nCards++
+		}
+		_, _, _, moved := protocol.SessionMovedTo(*a)
+		if (moved && a.ID == selectedID) || (!moved && a.MoveProposal != nil) {
+			nCards++
 		}
 	}
-	for grew := true; grew; {
-		grew = false
-		for _, a := range sessions {
-			if !inScope[a.ID] && a.ParentSessionID != "" && inScope[a.ParentSessionID] {
-				inScope[a.ID], grew = true, true
-			}
-		}
+	if failure != nil && failure.WorkspaceID == wsID {
+		nCards++
 	}
-	var out []SlotCard
-	for _, a := range sessions {
-		if !inScope[a.ID] || a.Archived {
+	if nCards == 0 {
+		return nil
+	}
+	out := make([]SlotCard, 0, nCards)
+	for _, idx := range indices {
+		a := &sessions[idx]
+		if a.Archived {
 			continue
 		}
 		for _, p := range a.PendingPermissions {
-			out = append(out, SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Session: a, Permission: p, Since: p.CreatedAt})
+			out = append(out, SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Session: *a, Permission: p, Since: p.CreatedAt})
 		}
 		for _, q := range a.PendingQuestions {
-			out = append(out, SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Session: a, Question: q, Since: q.CreatedAt})
+			out = append(out, SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Session: *a, Question: q, Since: q.CreatedAt})
 		}
 		if a.Limits != nil && a.Limits.Stop != nil && a.Limits.Stop.StopID != "" {
-			out = append(out, SlotCard{Key: "limit:" + a.Limits.Stop.StopID, Kind: SlotTurnLimit, Session: a, Since: a.UpdatedAt})
+			out = append(out, SlotCard{Key: "limit:" + a.Limits.Stop.StopID, Kind: SlotTurnLimit, Session: *a, Since: a.UpdatedAt})
 		}
 		if a.UsageLimit != nil && a.Status == protocol.SessionStatusError {
-			out = append(out, SlotCard{Key: "usage:" + a.ID, Kind: SlotUsageLimit, Session: a, Since: a.UpdatedAt})
+			out = append(out, SlotCard{Key: "usage:" + a.ID, Kind: SlotUsageLimit, Session: *a, Since: a.UpdatedAt})
 		}
 		if a.ID == handoff {
-			out = append(out, SlotCard{Key: "handoff:" + a.ID, Kind: SlotCompactHandoff, Session: a, Since: a.UpdatedAt})
+			out = append(out, SlotCard{Key: "handoff:" + a.ID, Kind: SlotCompactHandoff, Session: *a, Since: a.UpdatedAt})
 		}
-		_, _, _, moved := protocol.SessionMovedTo(a)
+		_, _, _, moved := protocol.SessionMovedTo(*a)
 		switch {
 		case moved && a.ID == selectedID:
-			out = append(out, SlotCard{Key: "moved:" + a.ID, Kind: SlotMoved, Session: a, Since: a.UpdatedAt})
+			out = append(out, SlotCard{Key: "moved:" + a.ID, Kind: SlotMoved, Session: *a, Since: a.UpdatedAt})
 		case !moved && a.MoveProposal != nil:
-			out = append(out, SlotCard{Key: "move:" + a.ID, Kind: SlotMoveProposal, Session: a, Since: a.UpdatedAt})
+			out = append(out, SlotCard{Key: "move:" + a.ID, Kind: SlotMoveProposal, Session: *a, Since: a.UpdatedAt})
 		}
 	}
 	if failure != nil && failure.WorkspaceID == wsID {
 		out = append(out, SlotCard{Key: "git:" + string(failure.Kind) + ":" + string(failure.Operation), Kind: SlotGitRecovery})
 	}
-	slices.SortStableFunc(out, func(a, b SlotCard) int {
-		if a.Kind != b.Kind {
-			return cmp.Compare(a.Kind, b.Kind)
-		}
-		return a.Since.Compare(b.Since)
-	})
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b SlotCard) int {
+			if a.Kind != b.Kind {
+				return cmp.Compare(a.Kind, b.Kind)
+			}
+			return a.Since.Compare(b.Since)
+		})
+	}
 	return out
+}
+
+// fillHomeRowDecisionCards populates row.Card/HasCard/Session/Subs directly from ix without allocating an intermediate []SlotCard slice for the common 0- or 1-card workspace.
+func fillHomeRowDecisionCards(row *HomeRow, ix *sessionTreeIndex, remote map[string]RemoteHost, scratch []int) []int {
+	indices := ix.scopeIndices(row.Workspace.ID, scratch)
+	if len(indices) == 0 {
+		return indices
+	}
+	// Count total decision cards across tree first to avoid slice growth and skip allocation on 0/1 cards.
+	total := 0
+	var singleSessionIdx, singleItemIdx int
+	var singleKind SlotCardKind
+	for _, idx := range indices {
+		a := &ix.sessions[idx]
+		if a.Archived {
+			continue
+		}
+		if n := len(a.PendingPermissions); n > 0 {
+			if total == 0 {
+				singleSessionIdx, singleItemIdx, singleKind = idx, 0, SlotPermission
+			}
+			total += n
+		}
+		if n := len(a.PendingQuestions); n > 0 {
+			if total == 0 {
+				singleSessionIdx, singleItemIdx, singleKind = idx, 0, SlotQuestion
+			}
+			total += n
+		}
+	}
+	if total == 0 {
+		return indices
+	}
+	hostID := row.HostID
+	serverID := ""
+	if hostID != "" {
+		serverID = remote[hostID].ServerID
+	}
+	makeCard := func(sessionIdx int, kind SlotCardKind, itemIdx int) SlotCard {
+		a := &ix.sessions[sessionIdx]
+		var c SlotCard
+		if kind == SlotPermission {
+			p := &a.PendingPermissions[itemIdx]
+			c = SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Session: *a, Permission: *p, Since: p.CreatedAt}
+		} else {
+			q := &a.PendingQuestions[itemIdx]
+			c = SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Session: *a, Question: *q, Since: q.CreatedAt}
+		}
+		c.HostID = hostID
+		if hostID != "" {
+			c.ServerID = serverID
+			c.Key = RemoteHostKey(hostID, c.Key)
+		}
+		return c
+	}
+	if total == 1 {
+		c := makeCard(singleSessionIdx, singleKind, singleItemIdx)
+		row.Card, row.HasCard, row.Session = c, true, c.Session
+		return indices
+	}
+	// Multi-card case: sort lightweight descriptors before materializing SlotCards, deduping Subs by session ID with a stack buffer.
+	type cardRef struct {
+		sessionIdx int
+		itemIdx    int
+		kind       SlotCardKind
+		since      time.Time
+	}
+	var stackRefs [8]cardRef
+	var refs []cardRef
+	if total <= len(stackRefs) {
+		refs = stackRefs[:0]
+	} else {
+		refs = make([]cardRef, 0, total)
+	}
+	for _, idx := range indices {
+		a := &ix.sessions[idx]
+		if a.Archived {
+			continue
+		}
+		for pi := range a.PendingPermissions {
+			refs = append(refs, cardRef{sessionIdx: idx, itemIdx: pi, kind: SlotPermission, since: a.PendingPermissions[pi].CreatedAt})
+		}
+		for qi := range a.PendingQuestions {
+			refs = append(refs, cardRef{sessionIdx: idx, itemIdx: qi, kind: SlotQuestion, since: a.PendingQuestions[qi].CreatedAt})
+		}
+	}
+	slices.SortStableFunc(refs, func(a, b cardRef) int {
+		if a.kind != b.kind {
+			return cmp.Compare(a.kind, b.kind)
+		}
+		return a.since.Compare(b.since)
+	})
+	first := makeCard(refs[0].sessionIdx, refs[0].kind, refs[0].itemIdx)
+	row.Card, row.HasCard, row.Session = first, true, first.Session
+	var seenArr [4]string
+	seenArr[0] = first.Session.ID
+	nSeen := 1
+	var seenMap map[string]struct{}
+	for _, r := range refs[1:] {
+		aid := ix.sessions[r.sessionIdx].ID
+		dup := false
+		if seenMap != nil {
+			_, dup = seenMap[aid]
+			if !dup {
+				seenMap[aid] = struct{}{}
+			}
+		} else {
+			for j := 0; j < nSeen; j++ {
+				if seenArr[j] == aid {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				if nSeen < len(seenArr) {
+					seenArr[nSeen] = aid
+					nSeen++
+				} else {
+					seenMap = make(map[string]struct{}, 8)
+					for j := 0; j < nSeen; j++ {
+						seenMap[seenArr[j]] = struct{}{}
+					}
+					seenMap[aid] = struct{}{}
+				}
+			}
+		}
+		if !dup {
+			row.Subs = append(row.Subs, makeCard(r.sessionIdx, r.kind, r.itemIdx))
+		}
+	}
+	return indices
 }
 
 // Current returns the card on show and its index, or false when the slot is empty (tracked).

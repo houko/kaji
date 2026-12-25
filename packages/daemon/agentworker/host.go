@@ -10,7 +10,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,10 +19,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 )
 
 const (
-	dialTimeout = 2 * time.Second
 	// attachTimeout is generous: giving up on a live worker loses its turn.
 	attachTimeout = 30 * time.Second
 	startTimeout  = 20 * time.Second
@@ -43,6 +42,8 @@ type HostOptions struct {
 	Version string
 	// AttachTimeout overrides how long Restore waits for a worker to answer; zero keeps the default.
 	AttachTimeout time.Duration
+	// Link connects to the workers.
+	Link workerlink.Dialer
 }
 
 // Host starts, tracks and reattaches the workers of one daemon. It implements providers.SessionHost.
@@ -56,6 +57,8 @@ type Host struct {
 	detached bool
 	// onHeld hears that a worker took a turn.
 	onHeld func()
+	// onChange hears that the status of an agent's worker changed (see OnChange).
+	onChange func(sessionID string)
 }
 
 var _ providers.SessionHost = (*Host)(nil)
@@ -113,6 +116,10 @@ func (h *Host) Restore() {
 		}
 		wg.Go(func() {
 			c, err := h.reattach(meta)
+			if err != nil && h.opts.Link.Down() {
+				log.Printf("agent %s: its worker (pid %d) is left to the next daemon: %v", meta.SessionID, meta.PID, err)
+				return
+			}
 			if err != nil {
 				if noAnswer(err) && endWorker(meta) {
 					log.Printf("session %s: ended its worker (pid %d), which did not answer: %v", meta.SessionID, meta.PID, err)
@@ -198,6 +205,7 @@ func (h *Host) forget(c *client) {
 		delete(h.clients, c.sessionID)
 	}
 	h.mu.Unlock()
+	h.changed(c.sessionID)
 }
 
 // acquire returns the agent's worker, starting one when there is none. An idle worker of another build is replaced; one that still has work keeps it.
@@ -235,6 +243,7 @@ func (h *Host) acquire(ctx context.Context, sessionID string) (*client, error) {
 	if detached {
 		c.detach()
 	}
+	h.changed(sessionID)
 	return c, nil
 }
 
@@ -263,7 +272,7 @@ func (h *Host) spawn(ctx context.Context, sessionID string) (*client, error) {
 	}
 	defer logFile.Close()
 	args := append(append([]string(nil), h.opts.Command[1:]...), "--session", sessionID, "--socket", socket, "--meta", meta, "--build", h.build)
-	cmd := exec.Command(h.opts.Command[0], args...)
+	cmd := lowPriority(h.opts.Command[0], args)
 	cmd.Dir = h.opts.Dir
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	detach(cmd)
@@ -305,7 +314,7 @@ func removeFiles(socket, meta string) {
 }
 
 func (h *Host) dial(sessionID, socket string) (*client, error) {
-	conn, err := net.DialTimeout("unix", socket, dialTimeout)
+	conn, err := h.opts.Link.Dial(socket)
 	if err != nil {
 		return nil, err
 	}
@@ -467,14 +476,15 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 		turn := c.register(ctx, req, sink)
 		if err := c.call(ctx, methodStart, params); err != nil {
 			c.unregister(turn)
+			if c.isDetached() || p.host.opts.Link.Down() {
+				// The worker may have taken the turn, so it must not run a second time.
+				return providers.TurnResult{}, true, providers.ErrTurnDetached
+			}
 			if (isShuttingDown(err) || c.isGone()) && attempt == 0 {
 				// It went idle between the lookup and the start; its session ends before another one resumes the conversation.
 				c.exit()
 				p.host.forget(c)
 				continue
-			}
-			if c.isDetached() {
-				err = providers.ErrTurnDetached
 			}
 			return providers.TurnResult{}, true, err
 		}

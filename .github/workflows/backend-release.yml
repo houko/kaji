@@ -162,7 +162,14 @@ jobs:
           for file in apps/kaji/dist/releases/*; do
             if [[ -f "$file" ]]; then assets+=("$file"); fi
           done
-          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --generate-notes "${assets[@]}"
+          # An older release that is started again must not take the place of a newer one, which daemons and apps already update to.
+          latest=true
+          current=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft or .prerelease | not) | .tag_name' | sort -V | tail -1)
+          if [[ "$(printf '%s\n%s\n' "$current" "$GITHUB_REF_NAME" | sort -V | tail -1)" != "$GITHUB_REF_NAME" ]]; then
+            echo "::warning::$current is newer, so $GITHUB_REF_NAME is not published as the latest release."
+            latest=false
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag "--latest=$latest" --generate-notes "${assets[@]}"
       - name: Remove the signing keychain and the notary key
         if: always() && steps.macos.outputs.keychain != ''
         env:

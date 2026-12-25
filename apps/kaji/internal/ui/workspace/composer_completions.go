@@ -69,6 +69,61 @@ const (
 	triggerForge   = "#"
 )
 
+// containsFold reports whether s contains lowerQuery (already lowercased) case-insensitively without allocating for ASCII queries.
+func containsFold(s, lowerQuery string) bool {
+	if lowerQuery == "" {
+		return true
+	}
+	if len(s) < len(lowerQuery) {
+		return false
+	}
+	if !isASCIIString(lowerQuery) {
+		return strings.Contains(strings.ToLower(s), lowerQuery)
+	}
+	firstLo := lowerQuery[0]
+	firstHi := firstLo
+	if firstLo >= 'a' && firstLo <= 'z' {
+		firstHi = firstLo - ('a' - 'A')
+	}
+	n := len(lowerQuery)
+	for i := 0; i <= len(s)-n; {
+		var idx int
+		if firstLo == firstHi {
+			idx = strings.IndexByte(s[i:len(s)-n+1], firstLo)
+		} else {
+			rem := s[i : len(s)-n+1]
+			iLo := strings.IndexByte(rem, firstLo)
+			iHi := strings.IndexByte(rem, firstHi)
+			switch {
+			case iLo < 0:
+				idx = iHi
+			case iHi < 0:
+				idx = iLo
+			case iLo < iHi:
+				idx = iLo
+			default:
+				idx = iHi
+			}
+		}
+		if idx < 0 {
+			return false
+		}
+		i += idx
+		matched := true
+		for j := 1; j < n; j++ {
+			if asciiLowerByte(s[i+j]) != lowerQuery[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
 // completions lists the rows the trigger offers for the query typed after it.
 func completions(trigger, query string, src completionSources) []completion {
 	q := strings.ToLower(query)
@@ -80,7 +135,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if n == completionFiles {
 				break
 			}
-			if q == "" || strings.Contains(strings.ToLower(f.Path), q) {
+			if q == "" || containsFold(f.Path, q) {
 				out = append(out, completion{Kind: completionFile, File: f})
 				n++
 			}
@@ -101,7 +156,7 @@ func completions(trigger, query string, src completionSources) []completion {
 				break
 			}
 			name := strings.TrimPrefix(cmd.Name, "/")
-			if seen[name] || q != "" && !strings.Contains(strings.ToLower(name), q) {
+			if seen[name] || q != "" && !containsFold(name, q) {
 				continue
 			}
 			seen[name] = true
@@ -137,7 +192,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if n == completionSlashKaji {
 				break
 			}
-			if strings.HasPrefix("board", q) || strings.Contains(strings.ToLower(c.Title), q) {
+			if strings.HasPrefix("board", q) || containsFold(c.Title, q) {
 				out = append(out, completion{Kind: completionBoardCard, Card: c})
 				n++
 			}
@@ -147,7 +202,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if len(out) == completionSkills {
 				break
 			}
-			if q == "" || strings.Contains(strings.ToLower(sk.Name), q) {
+			if q == "" || containsFold(sk.Name, q) {
 				out = append(out, completion{Kind: completionSkill, Skill: sk})
 			}
 		}
@@ -166,7 +221,7 @@ func completions(trigger, query string, src completionSources) []completion {
 
 // forgeItemMatches reports whether a forge item answers lowercase query q: "12" finds issue or change request 12 and the items whose number starts with it, words find titles.
 func forgeItemMatches(it protocol.ForgeItem, q string) bool {
-	return q == "" || strings.HasPrefix(strconv.Itoa(it.Number), q) || strings.Contains(strings.ToLower(it.Title), q)
+	return q == "" || strings.HasPrefix(strconv.Itoa(it.Number), q) || containsFold(it.Title, q)
 }
 
 // slashCommandText is a command as the composer sends it: the daemon lists its own commands without the slash, providers with it.

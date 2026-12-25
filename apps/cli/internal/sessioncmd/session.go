@@ -31,6 +31,8 @@ type RunResult struct {
 	Provider  string `json:"provider"`
 	Cwd       string `json:"cwd"`
 	Title     string `json:"title"`
+	// Host is the connected host the run went to, for --on of later commands; empty for the daemon itself.
+	Host string `json:"host,omitempty"`
 	// Error says why the run did not finish.
 	Error string `json:"error,omitempty"`
 }
@@ -42,7 +44,7 @@ func toRunResult(a protocol.SessionSnapshot, status string) RunResult {
 			status = "running"
 		}
 	}
-	return RunResult{SessionID: a.ID, Status: status, Provider: a.Provider, Cwd: a.Cwd, Title: a.Title}
+	return RunResult{SessionID: a.ID, Status: status, Provider: a.Provider, Cwd: a.Cwd, Title: a.Title, Host: cmdutil.FlagOn}
 }
 
 func printRunResult(r RunResult) {
@@ -50,6 +52,9 @@ func printRunResult(r RunResult) {
 		cmdutil.PrintTable([]string{"SESSION ID", "STATUS", "PROVIDER", "CWD", "TITLE"}, [][]string{{r.SessionID, r.Status, r.Provider, r.Cwd, cmdutil.OrDash(r.Title)}})
 	})
 }
+
+// onAuto is the --on of a run whose host the daemon chooses.
+const onAuto = "auto"
 
 type runOptions struct {
 	provider, model, mode, thinking, title, cwd string
@@ -70,7 +75,7 @@ func NewRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [prompt]",
 		Short: "Create a session with a task and wait for it to finish",
-		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. The prompt may be left out when --image or --file gives the session something to look at.",
+		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has the project and room for it, see kaji cluster load. The prompt may be left out when --image or --file gives the session something to look at.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prompt := strings.TrimSpace(strings.Join(args, " "))
 			files, err := o.attach.Read()
@@ -113,6 +118,17 @@ func NewRunCmd() *cobra.Command {
 				if newBranch == "" && o.branch == "" && o.prNumber == 0 {
 					newBranch = o.legacyWorktree
 				}
+			}
+			placed := cmdutil.FlagOn == onAuto
+			if placed {
+				if o.workspace != "" || o.profile != "" {
+					return errors.New("--on auto cannot be combined with --workspace or --profile, which belong to one host")
+				}
+				if isolation == "" {
+					isolation = "worktree"
+				}
+				// The directory is this daemon's until it has chosen a host.
+				cmdutil.FlagOn = ""
 			}
 			if o.workspace != "" && isolation != "" {
 				return errors.New("--workspace cannot be combined with --new-workspace or --worktree")
@@ -167,7 +183,7 @@ func NewRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer cl.Close()
+			defer func() { _ = cl.Close() }()
 
 			rctx, rcancel := context.WithTimeout(ctx, cmdutil.WorktreeTimeout)
 			defer rcancel()
@@ -220,16 +236,33 @@ func NewRunCmd() *cobra.Command {
 					ws.Cwd = cwd
 				}
 			} else {
+				if placed {
+					if !cl.ServerInfo().Features.Placement {
+						return fmt.Errorf("the daemon %s is too old for --on auto; update it first", cl.ServerInfo().Version)
+					}
+					wsReq.Placement = &protocol.PlacementRequest{Provider: provider}
+				}
 				resp, err := cl.CreateWorkspace(rctx, wsReq)
 				if err != nil {
 					return err
 				}
 				ws = resp.Workspace
+				where := ""
+				if resp.Host != nil {
+					// The rest of the run, and the commands it suggests, go to that host.
+					cmdutil.FlagOn, where = resp.Host.ID, " on "+resp.Host.Name
+					remote, err := cmdutil.DialClient(rctx, handlers)
+					if err != nil {
+						return fmt.Errorf("workspace %s was created%s, which cannot be reached now: %w", ws.ID, where, err)
+					}
+					_ = cl.Close()
+					cl = remote
+				}
 				label := ws.Title
 				if ws.Branch != "" && ws.Branch != ws.Title {
 					label += " (" + ws.Branch + ")"
 				}
-				fmt.Fprintf(os.Stderr, "Created workspace %s - %s\n", ws.ID, label)
+				fmt.Fprintf(os.Stderr, "Created workspace %s - %s%s\n", ws.ID, label, where)
 				cmdutil.NoteOtherBranch(wsReq, ws)
 				cmdutil.WarnUntrusted(ws)
 			}
@@ -1076,6 +1109,7 @@ type sessionInspect struct {
 	Goal               *protocol.SessionGoal               `json:"goal,omitempty"`
 	UsageLimit         *protocol.SessionUsageLimit         `json:"usageLimit,omitempty"`
 	BackgroundWork     []protocol.BackgroundWorkItem       `json:"backgroundWork,omitempty"`
+	Worker             *protocol.AgentWorker               `json:"worker,omitempty"`
 	Persistence        *protocol.SessionPersistenceHandle  `json:"persistence,omitempty"`
 	CreatedAt          time.Time                           `json:"createdAt"`
 	UpdatedAt          time.Time                           `json:"updatedAt"`
@@ -1118,6 +1152,38 @@ func usageLimitLabel(l *protocol.SessionUsageLimit) string {
 	return "reached, resets at " + l.ResetAt.Local().Format(time.RFC3339)
 }
 
+// workerRows describe the process that runs the session's sessions.
+func workerRows(w *protocol.AgentWorker, now time.Time) [][]string {
+	if w == nil {
+		return [][]string{{"Worker", "none; a turn starts one"}}
+	}
+	since := func(at *time.Time) string {
+		if at == nil {
+			return ""
+		}
+		return " for " + max(now.Sub(*at), 0).Round(time.Second).String()
+	}
+	process := fmt.Sprintf("PID %d", w.PID)
+	if w.StartedAt != nil {
+		process += ", started " + w.StartedAt.Format(time.RFC3339)
+	}
+	state := w.State
+	switch w.State {
+	case protocol.WorkerRunning:
+		state += since(w.TurnStartedAt)
+	case protocol.WorkerIdle:
+		state += since(w.IdleSince)
+	}
+	build := w.Build
+	if w.Outdated {
+		build += " (the next turn starts a worker of the daemon's build)"
+	}
+	return [][]string{
+		{"Worker", state}, {"Worker turn", cmdutil.OrDash(w.TurnID)}, {"Worker process", process}, {"Worker build", build},
+		{"Worker daemon", fmt.Sprintf("%s, PID %d", w.DaemonVersion, w.DaemonPID)},
+	}
+}
+
 func NewInspectCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "inspect <session-id>",
@@ -1154,6 +1220,13 @@ func NewInspectCmd() *cobra.Command {
 			}
 			if p, ok := providerEntry(ctx, cl, a.Provider); ok {
 				info.AvailableModes = p.Modes
+			}
+			if cl.ServerInfo().Features.AgentWorker {
+				st, err := cl.AgentWorker(ctx, a.ID)
+				if err != nil {
+					return err
+				}
+				info.Worker = st.Worker
 			}
 			cmdutil.PrintOutput(info, func() {
 				rows := [][]string{
@@ -1216,6 +1289,9 @@ func NewInspectCmd() *cobra.Command {
 				}
 				if info.Persistence != nil {
 					rows = append(rows, []string{"Session", info.Persistence.Provider + ":" + info.Persistence.ProviderSessionID})
+				}
+				if cl.ServerInfo().Features.AgentWorker {
+					rows = append(rows, workerRows(info.Worker, time.Now())...)
 				}
 				rows = append(rows,
 					[]string{"CreatedAt", info.CreatedAt.Format(time.RFC3339)},

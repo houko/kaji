@@ -36,6 +36,8 @@ type PIDRecord struct {
 	StartedAt      time.Time `json:"startedAt"`
 	// Executable is the binary the daemon process runs, so the desktop app can start it again when an update's daemon fails to come up.
 	Executable string `json:"executable,omitempty"`
+	// BalancerPID is the process that holds ListenAddr and passes connections on to this daemon; 0 when the daemon listens itself. The record is the balancer's then: it stays while one daemon takes over from another, and the balancer removes it.
+	BalancerPID int `json:"balancerPid,omitempty"`
 }
 
 // KeypairFile persists the daemon's static X25519 identity.
@@ -102,6 +104,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
 		KeepAwake:            protocol.KeepAwakeSession,
 		HostPressureWarnings: true,
+		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
 			StallMinutes:      protocol.DefaultScheduleStallMinutes,

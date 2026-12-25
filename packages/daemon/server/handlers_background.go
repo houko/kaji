@@ -9,8 +9,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleBackgroundWorkRPC serves session background work, provider subagent, and subagent management RPCs.
+// handleBackgroundWorkRPC serves agent worker, background work, provider subagent, and subagent management RPCs.
 func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	if d.handleAgentWorkerRPC(client, sm) {
+		return true
+	}
 	switch sm.Type {
 	case protocol.MsgBackgroundWorkListReq:
 		var req protocol.BackgroundWorkListRequest

@@ -216,40 +216,79 @@ func (c *controlPage) build() controlView {
 
 // frozen is v with every row and card where it is, each saying what it says now. One that has left keeps its last words.
 func (v controlView) frozen(rows []state.ControlRow, tasks []state.HomeDispatch) controlView {
-	v.Rows, v.Tasks = slices.Clone(v.Rows), slices.Clone(v.Tasks)
-	for i, r := range v.Rows {
-		if j := slices.IndexFunc(rows, func(n state.ControlRow) bool { return n.Key == r.Key }); j >= 0 {
-			v.Rows[i] = rows[j]
+	if len(v.Rows) > 0 {
+		outRows := make([]state.ControlRow, len(v.Rows))
+		if len(rows) > 0 {
+			byKey := make(map[string]int, len(rows))
+			for j := range rows {
+				if _, exists := byKey[rows[j].Key]; !exists {
+					byKey[rows[j].Key] = j
+				}
+			}
+			for i := range v.Rows {
+				if j, ok := byKey[v.Rows[i].Key]; ok {
+					outRows[i] = rows[j]
+				} else {
+					outRows[i] = v.Rows[i]
+				}
+			}
+		} else {
+			copy(outRows, v.Rows)
 		}
+		v.Rows = outRows
 	}
-	for i, t := range v.Tasks {
-		if j := slices.IndexFunc(tasks, func(n state.HomeDispatch) bool { return n.Key == t.Key }); j >= 0 {
-			v.Tasks[i] = tasks[j]
+	if len(v.Tasks) > 0 {
+		outTasks := make([]state.HomeDispatch, len(v.Tasks))
+		if len(tasks) > 0 {
+			byKey := make(map[string]int, len(tasks))
+			for j := range tasks {
+				if _, exists := byKey[tasks[j].Key]; !exists {
+					byKey[tasks[j].Key] = j
+				}
+			}
+			for i := range v.Tasks {
+				if j, ok := byKey[v.Tasks[i].Key]; ok {
+					outTasks[i] = tasks[j]
+				} else {
+					outTasks[i] = v.Tasks[i]
+				}
+			}
+		} else {
+			copy(outTasks, v.Tasks)
 		}
+		v.Tasks = outTasks
 	}
 	return v
 }
 
 // controlFront is the key of the card in front: the one the user went to, else the one that is there, else the one that stood behind it, else the oldest.
 func controlFront(last controlView, deck []state.ControlRequest, at string) string {
-	has := func(key string) bool {
-		return slices.ContainsFunc(deck, func(r state.ControlRequest) bool { return r.Key == key })
+	if len(deck) == 0 {
+		return ""
 	}
-	for _, key := range []string{at, last.Front} {
-		if has(key) {
-			return key
+	inDeck := make(map[string]struct{}, len(deck))
+	for i := range deck {
+		inDeck[deck[i].Key] = struct{}{}
+	}
+	if _, ok := inDeck[at]; ok {
+		return at
+	}
+	if _, ok := inDeck[last.Front]; ok {
+		return last.Front
+	}
+	was := -1
+	for i := range last.Deck {
+		if last.Deck[i].Key == last.Front {
+			was = i
+			break
 		}
 	}
-	was := slices.IndexFunc(last.Deck, func(r state.ControlRequest) bool { return r.Key == last.Front })
-	for _, r := range last.Deck[was+1:] {
-		if has(r.Key) {
-			return r.Key
+	for i := was + 1; i < len(last.Deck); i++ {
+		if _, ok := inDeck[last.Deck[i].Key]; ok {
+			return last.Deck[i].Key
 		}
 	}
-	if len(deck) > 0 {
-		return deck[0].Key
-	}
-	return ""
+	return deck[0].Key
 }
 
 // cards are the requests that show.

@@ -44,6 +44,66 @@ func taskEntry(a *protocol.SessionSnapshot) TaskEntry {
 // BuildTaskFamily follows the selection back to its main task, then includes
 // all reachable descendants, even when a child has a separate worktree.
 func BuildTaskFamily(sessions []protocol.SessionSnapshot, selected string) TaskFamily {
+	if selected == "" || len(sessions) == 0 {
+		return TaskFamily{}
+	}
+	// Fast path: locate selected session and check if any session participates in a parent/child relationship.
+	var sel *protocol.SessionSnapshot
+	hasChildOfSel := false
+	hasAnyParent := false
+	for i := range sessions {
+		a := &sessions[i]
+		if a.Archived || a.SideChatOf != "" || a.ID == "" {
+			continue
+		}
+		if a.ID == selected {
+			sel = a
+		}
+		if a.ParentSessionID != "" {
+			hasAnyParent = true
+			if a.ParentSessionID == selected {
+				hasChildOfSel = true
+			}
+		}
+	}
+	if sel == nil {
+		return TaskFamily{}
+	}
+	// Standalone root session with no children: zero map allocations.
+	if sel.ParentSessionID == "" && !hasChildOfSel {
+		family := TaskFamily{Main: taskEntry(sel)}
+		if len(sel.ProviderSubagents) == 0 {
+			return family
+		}
+		for _, sub := range sel.ProviderSubagents {
+			if sub.Dismissed || sub.ID == "" {
+				continue
+			}
+			e := TaskEntry{SessionID: sel.ID, TranscriptID: sub.ID, Updated: sub.UpdatedAt,
+				Title: cmp.Or(strings.TrimSpace(sub.Description), strings.TrimSpace(sub.Title), sub.Provider), Kind: AttentionWorking}
+			switch sub.Status {
+			case protocol.ProviderSubagentFailed:
+				e.Kind = AttentionFailed
+			case protocol.ProviderSubagentCompleted, protocol.ProviderSubagentCanceled:
+				e.Kind = AttentionIdle
+				e.Canceled = sub.Status == protocol.ProviderSubagentCanceled
+			}
+			if !e.Waiting && (e.Kind == AttentionIdle || e.Kind == AttentionReady) {
+				family.Completed = append(family.Completed, e)
+			} else {
+				family.Working = append(family.Working, e)
+			}
+		}
+		recent := func(a, b TaskEntry) int {
+			return cmp.Or(b.Updated.Compare(a.Updated), cmp.Compare(a.SessionID, b.SessionID), cmp.Compare(a.TranscriptID, b.TranscriptID))
+		}
+		slices.SortFunc(family.Working, recent)
+		slices.SortFunc(family.Completed, recent)
+		return family
+	}
+	if !hasAnyParent {
+		return TaskFamily{Main: taskEntry(sel)}
+	}
 	live := make(map[string]*protocol.SessionSnapshot, len(sessions))
 	children := make(map[string][]*protocol.SessionSnapshot)
 	for i := range sessions {
