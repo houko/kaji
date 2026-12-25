@@ -15,11 +15,16 @@ import (
 
 // matchesTimelineFilter mirrors Paseo's `logs --filter`: tools, text, errors, permissions, or a substring of the item type.
 func matchesTimelineFilter(item protocol.TimelineItem, filter string) bool {
-	f := strings.ToLower(strings.TrimSpace(filter))
+	if filter == "" {
+		return true
+	}
+	return matchesNormalizedTimelineFilter(item, strings.ToLower(strings.TrimSpace(filter)))
+}
+
+func matchesNormalizedTimelineFilter(item protocol.TimelineItem, f string) bool {
 	if f == "" {
 		return true
 	}
-	t := strings.ToLower(string(item.Type))
 	switch f {
 	case "tools":
 		return item.Type == protocol.TimelineToolCall
@@ -28,9 +33,9 @@ func matchesTimelineFilter(item protocol.TimelineItem, filter string) bool {
 	case "errors":
 		return item.Type == protocol.TimelineError || (item.Type == protocol.TimelineNotification && item.Severity == "error")
 	case "permissions":
-		return strings.Contains(t, "permission") || item.ToolStatus == protocol.ToolCallWaiting
+		return item.ToolStatus == protocol.ToolCallWaiting || strings.Contains(strings.ToLower(string(item.Type)), "permission")
 	default:
-		return strings.Contains(t, f)
+		return strings.Contains(strings.ToLower(string(item.Type)), f)
 	}
 }
 
@@ -127,7 +132,7 @@ type timelineWriter struct {
 func newTimelineWriter(w io.Writer, filter string, jsonLines, includeEvents bool) *timelineWriter {
 	return &timelineWriter{
 		w:             w,
-		filter:        filter,
+		filter:        strings.ToLower(strings.TrimSpace(filter)),
 		jsonLines:     jsonLines,
 		includeEvents: includeEvents,
 		streamed:      make(map[int64]bool),
@@ -140,7 +145,7 @@ func newTimelineWriter(w io.Writer, filter string, jsonLines, includeEvents bool
 func (t *timelineWriter) closeChain() {
 	if t.openSeq != 0 {
 		if !t.jsonLines {
-			fmt.Fprintln(t.w)
+			_, _ = io.WriteString(t.w, "\n")
 		}
 		t.openSeq = 0
 	}
@@ -156,29 +161,58 @@ func (t *timelineWriter) rendering(item protocol.TimelineItem) string {
 	return string(b)
 }
 
+func (t *timelineWriter) writeLine(s string) {
+	if s == "" {
+		return
+	}
+	_, _ = io.WriteString(t.w, s)
+	_, _ = io.WriteString(t.w, "\n")
+}
+
 func (t *timelineWriter) emitItem(item protocol.TimelineItem) {
 	if t.jsonLines {
 		b, _ := json.Marshal(item)
-		fmt.Fprintln(t.w, string(b))
+		_, _ = t.w.Write(b)
+		_, _ = io.WriteString(t.w, "\n")
 		return
 	}
-	if s := formatTimelineItem(item); s != "" {
-		fmt.Fprintln(t.w, s)
+	t.writeLine(formatTimelineItem(item))
+}
+
+func (t *timelineWriter) emitRendered(item protocol.TimelineItem, rendered string) {
+	if !t.jsonLines {
+		t.writeLine(rendered)
+		return
 	}
+	if item.CheckpointRef == "" && item.EndCheckpointRef == "" && item.TurnDiff == nil {
+		t.writeLine(rendered)
+		return
+	}
+	t.emitItem(item)
 }
 
 // writeHistory prints already persisted rows, remembering which ones were complete so later stream updates do not repeat them.
 func (t *timelineWriter) writeHistory(rows []protocol.TimelineRow) {
 	for _, r := range rows {
-		if r.Item.Type == protocol.TimelineAssistantMessage || r.Item.Type == protocol.TimelineReasoning {
+		isText := r.Item.Type == protocol.TimelineAssistantMessage || r.Item.Type == protocol.TimelineReasoning
+		if isText {
 			t.streamed[r.Sequence] = true
+			if matchesNormalizedTimelineFilter(r.Item, t.filter) {
+				t.emitItem(r.Item)
+			}
+			continue
 		}
 		if r.Item.Type == protocol.TimelineToolCall {
 			t.toolStatus[r.Sequence] = r.Item.ToolStatus
+			if matchesNormalizedTimelineFilter(r.Item, t.filter) {
+				t.emitItem(r.Item)
+			}
+			continue
 		}
-		t.printed[r.Sequence] = t.rendering(r.Item)
-		if matchesTimelineFilter(r.Item, t.filter) {
-			t.emitItem(r.Item)
+		rendered := t.rendering(r.Item)
+		t.printed[r.Sequence] = rendered
+		if matchesNormalizedTimelineFilter(r.Item, t.filter) {
+			t.emitRendered(r.Item, rendered)
 		}
 	}
 }
@@ -220,7 +254,7 @@ func (t *timelineWriter) handle(ev protocol.AgentStreamEvent) {
 
 func (t *timelineWriter) handleRow(row protocol.TimelineRow, delta string) {
 	item := row.Item
-	if !matchesTimelineFilter(item, t.filter) {
+	if !matchesNormalizedTimelineFilter(item, t.filter) {
 		t.closeChain()
 		return
 	}
@@ -230,7 +264,7 @@ func (t *timelineWriter) handleRow(row protocol.TimelineRow, delta string) {
 			t.closeChain()
 			t.openSeq = row.Sequence
 			if !t.jsonLines && item.Type == protocol.TimelineReasoning && !t.streamed[row.Sequence] {
-				fmt.Fprint(t.w, "[Thought] ")
+				_, _ = io.WriteString(t.w, "[Thought] ")
 			}
 		}
 		t.streamed[row.Sequence] = true
@@ -240,7 +274,7 @@ func (t *timelineWriter) handleRow(row protocol.TimelineRow, delta string) {
 			t.emitItem(frag)
 			return
 		}
-		fmt.Fprint(t.w, delta)
+		_, _ = io.WriteString(t.w, delta)
 		return
 	}
 	if isText && t.streamed[row.Sequence] {
@@ -256,15 +290,16 @@ func (t *timelineWriter) handleRow(row protocol.TimelineRow, delta string) {
 			return
 		}
 		t.toolStatus[row.Sequence] = item.ToolStatus
-	} else {
-		text := t.rendering(item)
-		if prev, seen := t.printed[row.Sequence]; seen && prev == text {
-			return
-		}
-		t.printed[row.Sequence] = text
+		t.emitItem(item)
+		return
 	}
+	text := t.rendering(item)
+	if prev, seen := t.printed[row.Sequence]; seen && prev == text {
+		return
+	}
+	t.printed[row.Sequence] = text
 	if isText {
 		t.streamed[row.Sequence] = true
 	}
-	t.emitItem(item)
+	t.emitRendered(item, text)
 }
