@@ -391,7 +391,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	stateWord := func() string {
 		if working() {
 			_, top, _ := state.WorkspaceAttention(item(), app.Agents.Get(), now.Get())
-			return cmp.Or(theme.WaitingLabel(cx, top), theme.AttentionLabel(cx, state.AttentionWorking))
+			return cmp.Or(theme.WorkingLabel(cx, app.Agents.Get(), id, top), theme.AttentionLabel(cx, state.AttentionWorking))
 		}
 		return rowStatusText(cx, app, item(), kind(), now.Get(), phoneAge(cx, now.Get()))
 	}
@@ -428,7 +428,11 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	row := base.Button{
 		TestID: "ws-row-" + id,
 		LabelFunc: func() string {
-			parts := []string{title(), theme.AttentionLabel(cx, kind())}
+			status := theme.AttentionLabel(cx, kind())
+			if working() {
+				status = stateWord()
+			}
+			parts := []string{title(), status}
 			for _, s := range []string{branch(), item().Comment} {
 				if s != "" {
 					parts = append(parts, s)

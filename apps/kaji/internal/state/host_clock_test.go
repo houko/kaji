@@ -56,3 +56,29 @@ func TestHostTimeFollowsAHostWhoseClockIsOff(t *testing.T) {
 		t.Fatalf("a host that set its clock is %v ahead", got)
 	}
 }
+
+func TestWorkspaceActivity(t *testing.T) {
+	agent := func(kind protocol.ActivityKind) protocol.AgentSnapshot {
+		return protocol.AgentSnapshot{WorkspaceID: "ws", Status: protocol.AgentStatusRunning, Activity: kind}
+	}
+	parent := protocol.AgentSnapshot{WorkspaceID: "ws", Status: protocol.AgentStatusIdle, WaitingOn: &protocol.AgentWaitingOn{AgentIDs: []string{"child"}}}
+	archived, elsewhere, asking := agent(protocol.ActivityTesting), agent(protocol.ActivityTesting), agent(protocol.ActivityTesting)
+	archived.Archived = true
+	elsewhere.WorkspaceID = "other"
+	asking.PendingPermissions = []protocol.AgentPermissionRequest{{ID: "p"}}
+	for name, tc := range map[string]struct {
+		agents []protocol.AgentSnapshot
+		want   protocol.ActivityKind
+	}{
+		"the most telling one":         {[]protocol.AgentSnapshot{agent(protocol.ActivityReading), agent(protocol.ActivityTesting), agent("")}, protocol.ActivityTesting},
+		"a parent waits for its child": {[]protocol.AgentSnapshot{parent, agent(protocol.ActivityReading)}, protocol.ActivityReading},
+		"its child only thinks":        {[]protocol.AgentSnapshot{parent, agent("")}, protocol.ActivityWorking},
+		"all wait":                     {[]protocol.AgentSnapshot{parent, agent(protocol.ActivityWaiting)}, protocol.ActivityWaiting},
+		"others do not count":          {[]protocol.AgentSnapshot{archived, elsewhere, asking}, protocol.ActivityIdle},
+		"nothing runs":                 {nil, protocol.ActivityIdle},
+	} {
+		if got := WorkspaceActivity(tc.agents, "ws"); got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+}

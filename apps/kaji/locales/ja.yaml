@@ -2719,6 +2719,18 @@ attentionWaitingAgents:
   message: "エージェント {count} 件を待機中"
 attentionWaitingLock:
   message: "ロック {name} を待機中"
+activityWriting:
+  message: "コードを編集中"
+activityTesting:
+  message: "テストを実行中"
+activityBuilding:
+  message: "コンパイル中"
+activityReading:
+  message: "読み取り中"
+activityCommand:
+  message: "コマンドを実行中"
+activityWaiting:
+  message: "待機中"
 attentionSnoozed:
   message: "スヌーズ中"
 attentionIdle:
