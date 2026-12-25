@@ -262,6 +262,7 @@ func (m *Manager) startCompactionLocked(la *liveAgent, text, trigger string) (pr
 		snap = m.noteCompactionRow(la, row)
 	}
 	m.broadcastUpdate(snap)
+	m.watchCompaction(la, snap.ID, turnID, row, time.Now())
 	go m.executeCompaction(ctx, la, turnID, row)
 	return snap, nil
 }
@@ -327,6 +328,8 @@ func (m *Manager) endCompaction(la *liveAgent, snap protocol.AgentSnapshot, sink
 
 // finishCompaction settles compaction turnID: it records the tokens before and after on its row, counts a success, and hands the agent to whatever waits next: the queued prompt (such as one resent after an overflow) or the goal's next turn.
 func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.TimelineRow, startedAt time.Time, res *providers.TurnResult, compactErr error) {
+	// A compaction the stall watchdog stopped failed; its provider only reports the interrupt.
+	compactErr = turnErrAfterStall(la, turnID, compactErr)
 	waits := m.turnWaits(la, compactErr)
 	la.mu.Lock()
 	if la.snap.ActiveTurnID != turnID {
@@ -371,11 +374,12 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 		}
 	case compactErr != nil:
 		la.snap.Status = protocol.AgentStatusError
-		la.snap.LastError = compactErr.Error()
+		reason := m.redactorFor(la.snap.WorkspaceID).Redact(compactErr.Error())
+		la.snap.LastError = reason
 		if detail.Trigger == protocol.CompactionOverflow {
-			la.snap.LastError = "The context window overflowed and compacting it failed: " + compactErr.Error()
+			la.snap.LastError = "The context window overflowed and compacting it failed: " + reason
 		}
-		detail.Error = compactErr.Error()
+		detail.Error = reason
 		dropCompactRetryLocked(la)
 	default:
 		la.snap.Status = protocol.AgentStatusIdle
@@ -413,6 +417,7 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 		handedOver = la.beginHandoverLocked()
 	}
 	la.mu.Unlock()
+	m.settleTurnWatch(saved.ID, turnID)
 
 	row.Item.Streaming = false
 	row.Item.Compaction = &detail

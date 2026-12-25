@@ -511,12 +511,14 @@ func NewListAgentsCmd(name string) *cobra.Command {
 					if o.all {
 						row = append(row, strconv.FormatBool(a.Archived))
 					}
+					row = append(row, cmdutil.OrDash(failureReason(a)))
 					rows = append(rows, row)
 				}
 				headers := []string{"AGENT ID", "STATUS", "PROVIDER", "MODEL", "TITLE", "TURN"}
 				if o.all {
 					headers = append(headers, "ARCHIVED")
 				}
+				headers = append(headers, "ERROR")
 				cmdutil.PrintTable(headers, rows)
 			})
 			return nil

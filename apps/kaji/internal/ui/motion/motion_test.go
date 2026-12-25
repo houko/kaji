@@ -203,6 +203,33 @@ func TestJournalChoices(t *testing.T) {
 	app.WaitForGone("id:equipped", time.Second)
 }
 
+// TestControlsSayWhatTheyAre: a checkbox is a box and not a radio's ring, and a row lights up for the choice that is made, not for a switch that is on.
+func TestControlsSayWhatTheyAre(t *testing.T) {
+	var on *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		on = core.NewSignal(cx, false)
+		return core.View{Children: []core.Node{
+			Checkbox{TestID: "check", Text: "Include", Checked: on.Get, OnChange: on.Set},
+			FormRow{TestID: "switch", Title: "Sounds", Control: Switch{Checked: on.Get, OnChange: on.Set}},
+			FormRow{TestID: "choice", Title: "Dark", Checked: on.Get, OnPress: func() {}},
+		}}
+	}, nsgotest.Size(1000, 800), nsgotest.Idiom(core.IdiomDesktop))
+	box := app.Find("id:check").Children[0]
+	if side := box.Frame.Size.Width; side <= 0 || side != box.Frame.Size.Height || box.Style.CornerRadius <= 0 || box.Style.CornerRadius >= side/2 {
+		t.Errorf("a checkbox of %v points has corners of %v", side, box.Style.CornerRadius)
+	}
+	sw, choice := app.Find("id:switch").Style, app.Find("id:choice").Style
+	app.Post(func() { on.Set(true) })
+	app.Settle()
+	app.Advance(time.Second)
+	if now := app.Find("id:switch").Style; now.Background != sw.Background || now.BorderColors != sw.BorderColors {
+		t.Error("a row looks chosen because its switch is on")
+	}
+	if now := app.Find("id:choice").Style; now.Background == choice.Background || now.BorderColors == choice.BorderColors {
+		t.Error("a chosen row looks like the others")
+	}
+}
+
 func TestJournalEquipment(t *testing.T) {
 	for _, name := range []string{"commission", "party-mira", "party-ken", "party-luna", "astrolabe", "flask", "lockbox", "pane-editor", "pane-scripts", "pane-diff", "pane-design", "pane-terminal", "pane-chat", "pane-git", "pane-browser"} {
 		data := miniatureData()[name]
