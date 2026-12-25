@@ -140,11 +140,14 @@ func newAllowance(ctx context.Context) (a *allowance, done func()) {
 	}
 	a = &allowance{since: time.Now()}
 	a.Context, a.end = context.WithCancelCause(context.WithoutCancel(ctx))
-	stop := context.AfterFunc(ctx, func() {
+	cancelled := func() {
 		if errors.Is(ctx.Err(), context.Canceled) {
 			a.end(context.Canceled)
 		}
-	})
+	}
+	// At once if it has happened already: no command may start any more then.
+	cancelled()
+	stop := context.AfterFunc(ctx, cancelled)
 	if deadline, ok := ctx.Deadline(); ok {
 		a.left = time.Until(deadline)
 		a.timer = time.AfterFunc(a.left, func() { a.end(context.DeadlineExceeded) })

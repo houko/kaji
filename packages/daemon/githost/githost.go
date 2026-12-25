@@ -326,9 +326,12 @@ func (s *Service) Run(ctx context.Context, clientID string, req protocol.GitHost
 
 	runCtx, cancel := context.WithTimeout(s.ctx, maxRunTime)
 	r := newRun(req.RunID, change, cancel)
-	if err := s.begin(c, r); err != nil {
+	if begun, err := s.begin(c, r); err != nil || begun != r {
 		cancel()
-		return none, err
+		if err != nil {
+			return none, err
+		}
+		return s.next(ctx, begun, 0)
 	}
 	if change != "" {
 		s.changed()
@@ -352,24 +355,24 @@ func (s *Service) Run(ctx context.Context, clientID string, req protocol.GitHost
 	return s.next(ctx, r, 0)
 }
 
-// begin takes r in as a command of c.
-func (s *Service) begin(c *clientState, r *run) error {
+// begin takes r in as a command of c. It returns the run to answer from, which is another one if the same request came twice at once.
+func (s *Service) begin(c *clientState, r *run) (*run, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
 	case s.closed || c.released:
-		return errClosed
+		return nil, errClosed
 	case s.runs[r.id] != nil:
-		return errors.New("the run needs an ID of its own")
+		return s.runs[r.id], nil
 	case slices.Contains(s.cancelled, r.id):
-		return errors.New("the command was cancelled")
+		return nil, errors.New("the command was cancelled")
 	case c.active >= maxRuns+maxWaiting:
-		return errors.New("too many Git commands are running")
+		return nil, errors.New("too many Git commands are running")
 	}
 	if r.change != "" {
 		if len(s.changing) == 0 && s.Refuse != nil {
 			if err := s.Refuse(); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		s.changing[r] = struct{}{}
@@ -377,7 +380,7 @@ func (s *Service) begin(c *clientState, r *run) error {
 	s.runs[r.id] = r
 	c.active++
 	s.running.Add(1)
-	return nil
+	return r, nil
 }
 
 // ended lets go of what r held of its client and keeps its answer for a while.
@@ -581,9 +584,12 @@ func replaceFile(root *os.Root, name string, data []byte, perm fs.FileMode) erro
 	}
 	temp := filepath.Join(filepath.Dir(name), ".kaji-"+uuid.NewString()[:8])
 	file, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
+	if errors.Is(err, fs.ErrPermission) {
 		// The folder may be closed to new files while the file itself is not.
 		return root.WriteFile(name, data, perm)
+	}
+	if err != nil {
+		return err
 	}
 	_, err = file.Write(data)
 	if err == nil && old != nil {
@@ -596,11 +602,13 @@ func replaceFile(root *os.Root, name string, data []byte, perm fs.FileMode) erro
 		err = closeErr
 	}
 	if err == nil {
-		err = root.Rename(temp, name)
+		if root.Rename(temp, name) == nil {
+			return nil
+		}
+		// Windows does not replace a file that another program has open, though it may let it be written. The disk has room, as the copy went through.
+		err = root.WriteFile(name, data, perm)
 	}
-	if err != nil {
-		_ = root.Remove(temp)
-	}
+	_ = root.Remove(temp)
 	return err
 }
 
@@ -619,10 +627,18 @@ func readPart(root *os.Root, name string, req protocol.GitHostFileRequest) (resp
 	}
 	defer file.Close()
 	resp.Size = info.Size()
-	if resp.Size > protocol.MaxGitHostInputBytes {
-		start := make([]byte, 512)
+	if resp.Size > protocol.MaxGitHostBinaryBytes {
+		// git looks for a zero byte in as much of a file to call it binary.
+		start := make([]byte, 8000)
 		n, _ := file.ReadAt(start, 0)
-		if resp.Size > protocol.MaxGitHostFileBytes || !strings.HasPrefix(http.DetectContentType(start[:n]), "image/") {
+		start = start[:n]
+		limit := int64(protocol.MaxGitHostInputBytes)
+		if strings.HasPrefix(http.DetectContentType(start), "image/") {
+			limit = protocol.MaxGitHostFileBytes
+		} else if bytes.IndexByte(start, 0) >= 0 {
+			limit = protocol.MaxGitHostBinaryBytes
+		}
+		if resp.Size > limit {
 			return protocol.GitHostFileResponse{}, fmt.Errorf("%s is too large", name)
 		}
 	}

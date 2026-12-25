@@ -26,8 +26,10 @@ const (
 	GitHostPartBytes = 256 << 10
 	// MaxGitHostInputBytes bounds a program's standard input and a written file, which travel in one request.
 	MaxGitHostInputBytes = 8 << 20
-	// MaxGitHostFileBytes bounds a picture read. Other files are bounded by MaxGitHostInputBytes, above which a Git view neither shows nor writes them.
+	// MaxGitHostFileBytes bounds a picture read. Text is bounded by MaxGitHostInputBytes, above which a Git view neither shows nor writes it.
 	MaxGitHostFileBytes = 32 << 20
+	// MaxGitHostBinaryBytes bounds a read of any other file, of which a Git view shows nothing but still reads the untracked ones on every reload.
+	MaxGitHostBinaryBytes = 1 << 20
 )
 
 // GitHostRunRequest runs Program in Dir, a path on the daemon's machine. The client picks RunID, so it can cancel a run whose first answer has not come.

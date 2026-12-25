@@ -88,4 +88,12 @@ func TestAgentsWorkingInCheckout(t *testing.T) {
 	if got := s.AgentsWorkingIn("", []string{"C:/src/none"}, trees); len(got) != 0 {
 		t.Fatalf("in an unused worktree: %v", got)
 	}
+	// An agent's own subagents can go on after its turn.
+	s.Agents.Set([]protocol.AgentSnapshot{
+		{ID: "1", Title: "Delegator", WorkspaceID: "ws", Status: protocol.AgentStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{Status: protocol.ProviderSubagentRunning}}},
+		{ID: "2", Title: "Dismissed", WorkspaceID: "ws", Status: protocol.AgentStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{Status: protocol.ProviderSubagentRunning, Dismissed: true}}},
+	})
+	if got := s.AgentsWorkingIn("ws", nil, nil); !slices.Equal(got, []string{"Delegator"}) {
+		t.Fatalf("with subagents: %v", got)
+	}
 }

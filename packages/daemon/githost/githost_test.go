@@ -164,6 +164,9 @@ func TestCommandPolicy(t *testing.T) {
 		"config --get user.name", "config --path --get commit.template", "show-ref --verify --quiet refs/heads/main", "diff --text", "config --local user.name Name", "config --file " + f.repo + "/.gitmodules --get-regexp x",
 		"diff --no-color -- a.txt", "diff HEAD~1 HEAD", "worktree add --quiet -b new " + filepath.Join(f.base, "repos", "app-new") + " HEAD",
 		"commit --quiet --amend -m -", "commit --quiet --amend --message=--output", "for-each-ref --no-merged=HEAD --format=%(refname) refs/heads", "log --date-order -z --regexp-ignore-case -Gx --all", "log -g --all -n 5 --since=2026-01-01 --no-merges HEAD --", "worktree list --porcelain -z", "commit-tree HEAD^{tree} -p HEAD -F -",
+		"switch --quiet --no-track --create new HEAD", "switch --quiet --discard-changes main", "checkout --ours -- a.txt", "checkout -b feature/x main", "branch --set-upstream-to=origin/main main", "restore --source=HEAD --staged --worktree -- a.txt", "rebase --quiet --autostash --update-refs main",
+		"pull --quiet --no-edit --rebase --autostash", "push --quiet --force-with-lease --set-upstream origin main", "push --quiet origin --delete refs/heads/x", "fetch --all --prune --quiet", "fetch origin +refs/pull/1/head:pr-1", "cherry-pick --quiet -x -m 1 HEAD", "revert --quiet --no-commit HEAD", "merge --no-ff -m note fix", "reset --merge ORIG_HEAD",
+		"stash push --staged --quiet --message note", "stash store --message note HEAD", "tag --annotate --cleanup=strip --file=- v1 HEAD", "tag -a v1 -m note", "format-patch --stdout --max-count=1 HEAD", "update-ref -m fast-forward refs/heads/main HEAD HEAD~1", "replay --ref-action=print --onto main main..fix", "submodule deinit -f -- lib", "clean --force -x --quiet -- a.txt", "update-index --add --cacheinfo 100644,0,a.txt", "lfs unlock --force a.bin",
 		"-C " + f.linked + " merge --ff-only main", "lfs ls-files", "submodule update --init", "stash push --include-untracked",
 	} {
 		if args == "apply --cached --whitespace=nowarn -" {
@@ -194,7 +197,7 @@ func TestCommandPolicy(t *testing.T) {
 		}
 	}
 	for args, want := range map[string]string{
-		"status": "", "log": "", "config --get x": "", "stash list": "", "worktree list": "", "submodule status": "", "symbolic-ref HEAD": "", "remote -v": "", "remote": "",
+		"status": "", "log": "", "config --get x": "", "stash list": "", "worktree list": "", "submodule status": "", "symbolic-ref HEAD": "", "remote -v": "", "remote": "", "remote -v update": "git remote", "stash show -p --include-untracked HEAD": "", "lfs lock -- a.bin": "git lfs", "lfs status --json": "",
 		"config --local user.name x": "git config", "stash push": "git stash", "stash": "git stash", "worktree prune": "git worktree", "symbolic-ref HEAD refs/heads/x": "git symbolic-ref", "remote prune origin": "git remote", "rebase --continue": "git rebase", "fetch --all": "git fetch",
 	} {
 		if _, change, err := checkRun(sc, "git", protocol.GitHostRunRequest{Args: strings.Fields(args)}); err != nil || change != want {
@@ -513,6 +516,22 @@ func TestRunOutlivesItsConnection(t *testing.T) {
 	})
 }
 
+// TestSameRequestRunsOnce has a request arrive again while the first is still being looked at.
+func TestSameRequestRunsOnce(t *testing.T) {
+	f := newFixture(t)
+	req := protocol.GitHostRunRequest{WorkspaceID: "ws", RunID: "tag", Program: "git", Args: []string{"tag", "v1"}}
+	var requests sync.WaitGroup
+	for range 8 {
+		requests.Go(func() {
+			// A second git tag would fail, as the tag is there.
+			if part, err := f.s.Run(f.ctx, "client", req); err != nil || !part.Done || part.ExitCode != 0 {
+				t.Errorf("the answer = %+v, %v", part, err)
+			}
+		})
+	}
+	requests.Wait()
+}
+
 func TestLostPartIsAnsweredAgain(t *testing.T) {
 	f := newFixture(t)
 	want := strings.Repeat("0123456789abcdef", 40<<10)
@@ -665,14 +684,22 @@ func TestReadSparesTheTransfer(t *testing.T) {
 	if resp, err := f.file(protocol.GitHostRead, path); err != nil || !resp.Packed || len(resp.Data) > len(text)/4 {
 		t.Fatalf("text travels as %d bytes, %v", len(resp.Data), err)
 	}
-	big := strings.Repeat("\x00", protocol.MaxGitHostInputBytes)
-	writeT(t, filepath.Join(f.repo, "build.bin"), big+"x")
-	if _, err := f.file(protocol.GitHostRead, filepath.Join(f.repo, "build.bin")); err == nil || !strings.Contains(err.Error(), "too large") {
-		t.Fatalf("a large build output: %v", err)
-	}
-	writeT(t, filepath.Join(f.repo, "photo.png"), "\x89PNG\x0d\x0a\x1a\x0a"+big)
-	if resp, err := f.file(protocol.GitHostRead, filepath.Join(f.repo, "photo.png")); err != nil || !resp.More {
-		t.Fatalf("a large picture: %v", err)
+	for name, c := range map[string]struct {
+		content string
+		read    bool
+	}{
+		"small.bin": {strings.Repeat("\x00", protocol.MaxGitHostBinaryBytes), true},
+		"build.bin": {strings.Repeat("\x00", protocol.MaxGitHostBinaryBytes+1), false},
+		"notes.txt": {strings.Repeat("x", protocol.MaxGitHostInputBytes), true},
+		"build.log": {strings.Repeat("x", protocol.MaxGitHostInputBytes+1), false},
+		"photo.png": {"\x89PNG\x0d\x0a\x1a\x0a" + strings.Repeat("\x00", protocol.MaxGitHostInputBytes), true},
+	} {
+		path := filepath.Join(f.repo, name)
+		writeT(t, path, c.content)
+		resp, err := f.file(protocol.GitHostRead, path)
+		if c.read && (err != nil || !resp.More) || !c.read && (err == nil || !strings.Contains(err.Error(), "too large")) {
+			t.Errorf("%s of %d bytes: more %v, %v", name, len(c.content), resp.More, err)
+		}
 	}
 }
 

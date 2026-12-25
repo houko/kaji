@@ -352,12 +352,10 @@ func RepositoryViewAsksBeforeWritingBesideAgent(t *testing.T) {
 	}
 }
 
-// RepositoryViewFinishesWriteAfterItsTabCloses closes the tab while a checkout has the user's changes in a stash. The write goes on: stopped there, it would leave them behind.
-func RepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
-	a := startRepositoryApp(t, &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
-	fixture.WaitState(t, a.App, 10*time.Second, func() bool {
-		return len(a.st.AgentsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
-	})
+// checkoutWithStash checks out another branch with an edit that is stashed and reapplied, and returns while git is making the stash. confirmed answers what the view asks before. finish lets git go on and waits for the edit to be back on the other branch.
+func (a *repositoryApp) checkoutWithStash(confirmed func()) (finish func()) {
+	t := a.t
+	t.Helper()
 	fixture.RunGitT(t, a.repo, "branch", "other")
 	a.write("greet.go", greeting("!"))
 	// Git runs this hook whenever it writes the index, so while the file is there the stash waits between being made and its changes leaving the worktree.
@@ -386,18 +384,46 @@ func RepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Remove(gate) })
 	a.Press("id:ref-action-dialog >> id:confirm")
-	a.WaitFor("id:repository-agent-confirm", 10*time.Second)
-	a.Press("id:repository-agent-confirm-run")
+	confirmed()
 	a.WaitUntil(20*time.Second, stashed)
+	return func() {
+		t.Helper()
+		if err := os.Remove(gate); err != nil {
+			t.Fatal(err)
+		}
+		a.WaitUntil(30*time.Second, func() bool { return a.git("branch", "--show-current") == "other" && !stashed() })
+		if got := a.read("greet.go"); got != greeting("!") {
+			t.Fatalf("the user's change is %q after the checkout", got)
+		}
+	}
+}
+
+// RepositoryViewFinishesWriteAfterItsTabCloses closes the tab while a checkout has the user's changes in a stash. The write goes on: stopped there, it would leave them behind.
+func RepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
+	a := startRepositoryApp(t, &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
+	fixture.WaitState(t, a.App, 10*time.Second, func() bool {
+		return len(a.st.AgentsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
+	})
+	finish := a.checkoutWithStash(func() {
+		a.WaitFor("id:repository-agent-confirm", 10*time.Second)
+		a.Press("id:repository-agent-confirm-run")
+	})
 	a.Press("id:tab-close-repository")
 	a.WaitForGone("id:tab-repository", 3*time.Second)
-	if err := os.Remove(gate); err != nil {
-		t.Fatal(err)
-	}
-	a.WaitUntil(30*time.Second, func() bool { return a.git("branch", "--show-current") == "other" && !stashed() })
-	if got := a.read("greet.go"); got != greeting("!") {
-		t.Fatalf("the user's change is %q after the checkout", got)
-	}
+	finish()
+}
+
+// RepositoryViewFinishesWriteAfterReconnect loses the connection while a checkout has the user's changes in a stash. Git goes on without it, and the rest of the checkout runs on the next connection.
+func RepositoryViewFinishesWriteAfterReconnect(t *testing.T) {
+	a := startRepositoryApp(t, nil, "")
+	finish := a.checkoutWithStash(func() {})
+	lost := a.st.Client()
+	a.Post(a.st.Reconnect)
+	a.WaitUntil(20*time.Second, func() bool {
+		cl := a.st.Client()
+		return cl != nil && cl != lost && !lost.Connected()
+	})
+	finish()
 }
 
 // mergeConflicts merges branch, which must stop at a conflict.

@@ -55,7 +55,7 @@ var gitCommands = map[string]gitCommand{
 	"pull":         {options: "--quiet --no-edit --rebase --no-rebase --autostash --no-autostash --ff-only --prune"},
 	"push":         {options: "--quiet --tags --force-with-lease --set-upstream -u --delete"},
 	"rebase":       {options: "--quiet --interactive --root --autostash --no-autostash --update-refs --continue --abort --skip"},
-	"remote":       {options: "-v", readActions: "-v"},
+	"remote":       {options: "-v"},
 	"replay":       {options: "--ref-action", values: "--onto"},
 	"reset":        {options: "--soft --mixed --hard --merge --keep --quiet"},
 	"restore":      {options: "--staged --worktree --source --quiet"},
@@ -177,7 +177,7 @@ func checkGit(args []string, dir, newWorktree pathCheck) (change string, err err
 			}
 		}
 	}
-	if command.reads || listed(command.readActions, first) || name == "remote" && first == "" || name == "symbolic-ref" && len(operands) == 1 {
+	if command.reads || listed(command.readActions, first) || name == "remote" && len(operands) == 0 || name == "symbolic-ref" && len(operands) == 1 {
 		change = ""
 	}
 	return change, nil

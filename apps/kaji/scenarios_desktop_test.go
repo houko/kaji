@@ -36,3 +36,7 @@ func TestKajiRepositoryViewAsksBeforeWritingBesideAgent(t *testing.T) {
 func TestKajiRepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
 	gitops.RepositoryViewFinishesWriteAfterItsTabCloses(t)
 }
+
+func TestKajiRepositoryViewFinishesWriteAfterReconnect(t *testing.T) {
+	gitops.RepositoryViewFinishesWriteAfterReconnect(t)
+}

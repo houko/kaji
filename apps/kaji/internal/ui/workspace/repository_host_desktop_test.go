@@ -3,8 +3,12 @@
 package workspace
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-onegit/gitview/host"
 
@@ -44,6 +48,84 @@ func TestChangesCheckout(t *testing.T) {
 	}
 	if _, changes := changesCheckout(host.Command{Name: "gh", Args: []string{"pr", "list"}}); changes {
 		t.Error("gh changes nothing in the checkout")
+	}
+}
+
+// TestQuestionTakesNoTime answers the agent question long after the time the view gives a command.
+func TestQuestionTakesNoTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &daemonHost{hold: func(ctx context.Context, _ string) (bool, error) {
+			time.Sleep(10 * time.Minute)
+			return true, ctx.Err()
+		}}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		a, done := newAllowance(ctx)
+		defer done()
+		time.Sleep(10 * time.Second)
+		if waited, err := h.ask(a, ""); !waited || err != nil {
+			t.Fatalf("the question = %v, %v", waited, err)
+		}
+		time.Sleep(49 * time.Second)
+		if a.Err() != nil {
+			t.Fatalf("the command lost time to the question: %v", context.Cause(a))
+		}
+		time.Sleep(2 * time.Second)
+		if err := a.failure(errors.New("stopped")); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("after its own time the command ended with %v", err)
+		}
+	})
+}
+
+func TestAllowanceEndsWhenCancelled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		a, done := newAllowance(ctx)
+		defer done()
+		a.pause()
+		cancel()
+		synctest.Wait()
+		if err := a.failure(errors.New("stopped")); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled during the question: %v", err)
+		}
+		a.resume()
+		late, doneLate := newAllowance(ctx)
+		defer doneLate()
+		if late.Err() == nil {
+			t.Fatal("a command may still start after the user cancelled")
+		}
+	})
+}
+
+// TestStashLeftByLostConnection names the stash once the connection stayed away in the middle of a checkout.
+func TestStashLeftByLostConnection(t *testing.T) {
+	h := &daemonHost{}
+	h.setLanguage("en")
+	git := func(args string) host.Command { return host.Command{Name: "git", Args: strings.Fields(args)} }
+	gone := errors.New("not connected")
+	begin := func() { h.write = repositoryWrite{running: true} }
+	begin()
+	if err := h.afterRun(git("stash push --quiet"), 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.afterRun(git("switch other"), 1, nil); err != nil {
+		t.Fatalf("a refused switch: %v", err)
+	}
+	h.write.lost = true
+	if err := h.afterRun(git("stash pop --quiet --index"), -1, gone); err == nil || !strings.Contains(err.Error(), "newest stash") {
+		t.Fatalf("the stash is not named: %v", err)
+	}
+	begin()
+	h.write.lost = true
+	if err := h.afterRun(git("switch other"), -1, gone); !errors.Is(err, gone) {
+		t.Fatalf("a stash is named that nobody made: %v", err)
+	}
+	begin()
+	_ = h.afterRun(git("stash push --quiet"), 0, nil)
+	_ = h.afterRun(git("stash pop --quiet --index"), 0, nil)
+	h.write.lost = true
+	if err := h.afterRun(git("submodule update"), -1, gone); !errors.Is(err, gone) {
+		t.Fatalf("a stash is named that was taken back: %v", err)
 	}
 }
 
