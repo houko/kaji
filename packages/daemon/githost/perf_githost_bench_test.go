@@ -148,10 +148,11 @@ func BenchmarkInScopeColdConcurrent(b *testing.B) {
 
 	b.ReportAllocs()
 	b.ResetTimer()
+	// Also synchronize scope clearing in BenchmarkInScopeColdConcurrent with scopeMu.
 	for range b.N {
-		svc.mu.Lock()
+		svc.scopeMu.Lock()
 		clear(svc.scopes)
-		svc.mu.Unlock()
+		svc.scopeMu.Unlock()
 		var wg sync.WaitGroup
 		for range 6 {
 			wg.Add(1)
@@ -163,5 +164,38 @@ func BenchmarkInScopeColdConcurrent(b *testing.B) {
 			}()
 		}
 		wg.Wait()
+	}
+}
+
+func TestPolicyAndEnvFastPathParity(t *testing.T) {
+	for _, k := range []string{"user.name", "user.email", "gitflow.branch.master", "gitflow.prefix.feature"} {
+		if !isWritableConfigKey(k) {
+			t.Fatalf("expected writable: %q", k)
+		}
+	}
+	for _, k := range []string{"core.fsmonitor", "user.signingkey", "gitflow.branch.", "gitflow.branch.A", "gitflow.other.x"} {
+		if isWritableConfigKey(k) {
+			t.Fatalf("expected non-writable: %q", k)
+		}
+	}
+	for _, p := range []string{"kaji-tmp-*", "abc_123", "a"} {
+		if !isValidTempPattern(p) {
+			t.Fatalf("expected valid temp pattern: %q", p)
+		}
+	}
+	for _, p := range []string{"", "*", "a/b", "a*b", strings.Repeat("a", 65)} {
+		if isValidTempPattern(p) {
+			t.Fatalf("expected invalid temp pattern: %q", p)
+		}
+	}
+	for _, path := range []string{"/repo/.git/HEAD", "/repo/.GIT/config", "/repo/git~1/index", ".git"} {
+		if !namesGit(path) {
+			t.Fatalf("expected namesGit(%q) = true", path)
+		}
+	}
+	for _, path := range []string{"/repo/src/main.go", "/repo/.github/workflows/ci.yml", "/repo/my.git.bak"} {
+		if namesGit(path) {
+			t.Fatalf("expected namesGit(%q) = false", path)
+		}
 	}
 }

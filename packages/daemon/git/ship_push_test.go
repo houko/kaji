@@ -187,7 +187,14 @@ func TestForcePushWithOldGit(t *testing.T) {
 }
 
 func TestPushOfBranchWithUpstreamOfAnotherName(t *testing.T) {
+	for _, pushDefault := range []string{"simple", "current", "upstream", "matching"} {
+		t.Run("push.default="+pushDefault, func(t *testing.T) { pushOfBranchWithUpstreamOfAnotherName(t, pushDefault) })
+	}
+}
+
+func pushOfBranchWithUpstreamOfAnotherName(t *testing.T, pushDefault string) {
 	r := newTestRepo(t)
+	r.git("config", "push.default", pushDefault)
 	other := withOrigin(r)
 	base := r.git("rev-parse", "main")
 	upstream := func(branch string) string {

@@ -57,19 +57,55 @@ var persistentHookTokens = []string{
 	"unterminated quoted string",
 }
 
+func containsFoldASCIILower(s, lowerNeedle string) bool {
+	m := len(lowerNeedle)
+	if m == 0 {
+		return true
+	}
+	n := len(s)
+	if n < m {
+		return false
+	}
+	first := lowerNeedle[0]
+	limit := n - m
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != first {
+			continue
+		}
+		match := true
+		for j := 1; j < m; j++ {
+			b := s[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != lowerNeedle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
 // isTransientHookFailure reports whether a blocked gate's stderr looks like a passing failure that a later run can get past on its own. Syntax and auth errors are not transient.
 func isTransientHookFailure(stderr string) bool {
-	lower := strings.ToLower(stderr)
-	if lower == "" {
+	if stderr == "" {
 		return false
 	}
 	for _, tok := range persistentHookTokens {
-		if strings.Contains(lower, tok) {
+		if containsFoldASCIILower(stderr, tok) {
 			return false
 		}
 	}
 	for _, tok := range transientHookTokens {
-		if strings.Contains(lower, tok) {
+		if containsFoldASCIILower(stderr, tok) {
 			return true
 		}
 	}

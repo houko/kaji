@@ -269,7 +269,7 @@ func (d *Dispatcher) Cards(boardID string) (protocol.Board, []protocol.BoardCard
 	}
 	SortCards(cards)
 	for i := range cards {
-		cards[i] = d.withNeedsYou(cards[i])
+		d.applyNeedsYou(&cards[i])
 	}
 	if cards == nil {
 		cards = []protocol.BoardCard{}
@@ -706,7 +706,7 @@ type cardSortKey struct {
 }
 
 const (
-	sortCardsStackCap = 64
+	sortCardsStackCap = 512
 	sortCardsPoolMax  = 16384
 )
 
@@ -1059,13 +1059,17 @@ func (d *Dispatcher) firstOrder(boardID string, status protocol.WorkspaceBoardSt
 	return protocol.BoardOrderBetween(nil, &best), nil
 }
 
-func (d *Dispatcher) withNeedsYou(c protocol.BoardCard) protocol.BoardCard {
+func (d *Dispatcher) applyNeedsYou(c *protocol.BoardCard) {
 	c.NeedsYou = false
 	if c.SessionID != "" {
 		if ag, ok := d.ops.Session(c.SessionID); ok {
 			c.NeedsYou = protocol.SessionNeedsInput(ag)
 		}
 	}
+}
+
+func (d *Dispatcher) withNeedsYou(c protocol.BoardCard) protocol.BoardCard {
+	d.applyNeedsYou(&c)
 	return c
 }
 
