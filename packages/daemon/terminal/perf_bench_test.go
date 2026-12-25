@@ -261,3 +261,61 @@ func TestOSCScannerChunkBoundariesAndCSIInterleaving(t *testing.T) {
 		}
 	}
 }
+
+func TestCaptureRawLinesFastPathEdgeCases(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+	pad := string(buildColorfulTerminalOutput(8192))
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{"ascii_with_trailing_ansi_blanks", pad + "\x1b[32m   \x1b[0m\r\n\x1b[0m\t\n"},
+		{"multiline_osc", pad + "\x1b]2;line1\nline2\x07after\nfinal\n"},
+		{"backspace_across_newline", pad + "abc\n\bdef\nlast\n"},
+		{"unclosed_csi_across_newline", pad + "\x1b[31\nstill_csi_m_end\nlast\n"},
+		{"eight_bit_c1_and_utf8", pad + "\x9b31mred\x9b0m ✛ 你好\nlast\n"},
+	}
+	for _, tc := range cases {
+		refLines := splitTerminalLines(stripANSI(tc.raw))
+		for _, start := range []*int{intPtr(-10), intPtr(-1), intPtr(5)} {
+			wantSelected := selectCaptureLines(refLines, start, nil)
+			wantOut := strings.Join(wantSelected, "\n")
+			gotOut, gotSelected, gotTotal := captureRawLines([]byte(tc.raw), false, start, nil)
+			if gotTotal != len(refLines) || gotOut != wantOut || len(gotSelected) != len(wantSelected) {
+				t.Fatalf("%s start=%d: got (total=%d, lines=%d, out=%q), want (total=%d, lines=%d, out=%q)",
+					tc.name, *start, gotTotal, len(gotSelected), gotOut, len(refLines), len(wantSelected), wantOut)
+			}
+		}
+	}
+}
+
+func TestManagerSlotArrayAndSubListConsistency(t *testing.T) {
+	m := NewManager(nil)
+	s1 := m.newSession(protocol.TerminalInfo{ID: "t1", Slot: 3, Rows: 24, Cols: 80}, &ptyProcess{}, "")
+	m.mu.Lock()
+	m.sessions[s1.info.ID] = s1
+	m.mu.Unlock()
+	// Lazy rebuild when sessions map was populated directly.
+	if info, ok := m.GetBySlot(3); !ok || info.ID != "t1" {
+		t.Fatalf("GetBySlot(3) = (%+v, %v)", info, ok)
+	}
+	var got []byte
+	_, _, detach, err := m.Attach("t1", "sub-a", Subscriber{
+		OnOutput: func(_ uint8, data []byte) { got = append(got, data...) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s1.proc.RW = &chunkReader{data: []byte("hello world"), chunkSize: 5}
+	m.readLoop(s1)
+	if string(got) != "hello world" {
+		t.Fatalf("subscriber output = %q", string(got))
+	}
+	detach()
+	if err := m.Kill("t1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.GetBySlot(3); ok {
+		t.Fatal("expected slot 3 cleared after Kill")
+	}
+}

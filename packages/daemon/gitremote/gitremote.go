@@ -73,8 +73,23 @@ func isGitTransportFold(scheme string) bool {
 	return false
 }
 
+func trimASCIISpace(s string) string {
+	start := 0
+	for start < len(s) && (s[start] == ' ' || s[start] == '\t' || s[start] == '\n' || s[start] == '\r') {
+		start++
+	}
+	end := len(s)
+	for end > start && (s[end-1] == ' ' || s[end-1] == '\t' || s[end-1] == '\n' || s[end-1] == '\r') {
+		end--
+	}
+	if start < end && (s[start] >= 0x80 || s[end-1] >= 0x80) {
+		return strings.TrimSpace(s[start:end])
+	}
+	return s[start:end]
+}
+
 func normalizeHostFast(host string) string {
-	host = strings.TrimSpace(host)
+	host = trimASCIISpace(host)
 	for len(host) > 0 && host[len(host)-1] == '.' {
 		host = host[:len(host)-1]
 	}
@@ -88,19 +103,30 @@ func normalizeHostFast(host string) string {
 }
 
 func trimRepoPath(p string) string {
-	p = strings.Trim(p, "/")
-	p = strings.TrimSuffix(p, ".git")
-	return strings.Trim(p, "/")
+	start := 0
+	for start < len(p) && p[start] == '/' {
+		start++
+	}
+	end := len(p)
+	for end > start && p[end-1] == '/' {
+		end--
+	}
+	p = p[start:end]
+	if len(p) >= 4 && p[len(p)-4:] == ".git" {
+		p = p[:len(p)-4]
+		end = len(p)
+		for end > 0 && p[end-1] == '/' {
+			end--
+		}
+		p = p[:end]
+	}
+	return p
 }
 
-// matchScp matches giturls.ParseScp without regexp allocations:
+// matchScpAt matches giturls.ParseScp without regexp allocations using a pre-located colon index:
 // ^([a-zA-Z0-9-._~]+@)?([a-zA-Z0-9._-]+):([a-zA-Z0-9./._-]+)
-func matchScp(raw string) (user, host, repoPath string, ok bool) {
-	if len(raw) == 0 || len(raw) > 2048 {
-		return "", "", "", false
-	}
-	colon := strings.IndexByte(raw, ':')
-	if colon <= 0 || colon+1 >= len(raw) {
+func matchScpAt(raw string, colon int) (user, host, repoPath string, ok bool) {
+	if len(raw) == 0 || len(raw) > 2048 || colon <= 0 || colon+1 >= len(raw) {
 		return "", "", "", false
 	}
 	left := raw[:colon]
@@ -146,32 +172,66 @@ func parseFastTransport(raw string, sep int) (Remote, bool, bool) {
 		return Remote{}, false, false
 	}
 	rest := raw[sep+3:]
+	slashIdx := -1
+	atIdx := -1
+	hostColonIdx := -1
+	hasUpperHost := false
 	for i := 0; i < len(rest); i++ {
 		c := rest[i]
 		if c <= 0x20 || c >= 0x7f || c == '%' || c == '[' || c == ']' || c == '?' || c == '#' || c == '\\' {
 			return Remote{}, false, false
 		}
+		if slashIdx < 0 {
+			if c == '/' {
+				slashIdx = i
+				continue
+			}
+			if c == '@' {
+				atIdx = i
+				hostColonIdx = -1
+				hasUpperHost = false
+				continue
+			}
+			if c == ':' && hostColonIdx < 0 {
+				hostColonIdx = i
+				continue
+			}
+			if hostColonIdx < 0 && c >= 'A' && c <= 'Z' {
+				hasUpperHost = true
+			}
+		}
 	}
-	authority, urlPath, _ := strings.Cut(rest, "/")
-	user := ""
-	hostport := authority
-	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
-		userinfo := authority[:at]
-		hostport = authority[at+1:]
+	authEnd := len(rest)
+	var urlPath string
+	if slashIdx >= 0 {
+		authEnd = slashIdx
+		urlPath = rest[slashIdx+1:]
+	}
+	var user string
+	hostStart := 0
+	if atIdx >= 0 {
+		userinfo := rest[:atIdx]
 		user, _, _ = strings.Cut(userinfo, ":")
+		hostStart = atIdx + 1
 	}
-	host := hostport
-	port := ""
-	if colon := strings.IndexByte(hostport, ':'); colon >= 0 {
-		host = hostport[:colon]
-		port = hostport[colon+1:]
+	hostEnd := authEnd
+	var port string
+	if hostColonIdx >= 0 {
+		hostEnd = hostColonIdx
+		port = rest[hostColonIdx+1 : authEnd]
 		for i := 0; i < len(port); i++ {
 			if port[i] < '0' || port[i] > '9' {
 				return Remote{}, false, false
 			}
 		}
 	}
-	host = normalizeHostFast(host)
+	host := rest[hostStart:hostEnd]
+	for len(host) > 0 && host[len(host)-1] == '.' {
+		host = host[:len(host)-1]
+	}
+	if hasUpperHost {
+		host = protocol.NormalizeForgeHost(host)
+	}
 	if host == "" {
 		return Remote{}, false, true
 	}
@@ -186,45 +246,58 @@ func parseFastTransport(raw string, sep int) (Remote, bool, bool) {
 
 // Parse parses raw as a git remote URL. It accepts every transport URL git understands, scp-like addresses with or without a user, file:// URLs and local paths; ok is false for an empty or unparseable remote and for a network URL without a host.
 func Parse(raw string) (Remote, bool) {
-	raw = strings.TrimSpace(raw)
+	raw = trimASCIISpace(raw)
 	if raw == "" {
 		return Remote{}, false
 	}
-	sep := strings.Index(raw, "://")
-	if sep >= 0 {
-		if r, ok, handled := parseFastTransport(raw, sep); handled {
-			return r, ok
+	colon := strings.IndexByte(raw, ':')
+	if colon >= 0 {
+		if colon+2 < len(raw) && raw[colon+1] == '/' && raw[colon+2] == '/' {
+			if r, ok, handled := parseFastTransport(raw, colon); handled {
+				return r, ok
+			}
+			u, err := giturls.ParseTransport(raw)
+			if err != nil {
+				return Remote{}, false
+			}
+			return remoteFromURL(u, false)
 		}
-		u, err := giturls.ParseTransport(raw)
-		if err != nil {
-			return Remote{}, false
+		// Could still have "://" later in the string (unlikely, e.g. user:pass in something strange).
+		if sep := strings.Index(raw[colon+1:], "://"); sep >= 0 {
+			sep += colon + 1
+			if r, ok, handled := parseFastTransport(raw, sep); handled {
+				return r, ok
+			}
+			u, err := giturls.ParseTransport(raw)
+			if err != nil {
+				return Remote{}, false
+			}
+			return remoteFromURL(u, false)
 		}
-		return remoteFromURL(u, false)
-	}
-	// No "://" — check whether raw begins with a known transport scheme followed by ":" (e.g. "git:acme/repo").
-	if colon := strings.IndexByte(raw, ':'); colon > 0 && isGitTransportFold(raw[:colon]) {
-		u, err := giturls.Parse(raw)
-		if err != nil {
-			return Remote{}, false
+		if colon > 0 && isGitTransportFold(raw[:colon]) {
+			u, err := giturls.Parse(raw)
+			if err != nil {
+				return Remote{}, false
+			}
+			return remoteFromURL(u, u.Scheme == "ssh")
 		}
-		return remoteFromURL(u, u.Scheme == "ssh")
-	}
-	if user, host, repoPath, ok := matchScp(raw); ok {
-		// A Windows drive path such as C:/src/repo matches the scp syntax with a one-letter host; git itself treats it as a local path.
-		if user == "" && len(host) == 1 {
-			return parseLocalPath(raw)
+		if user, host, repoPath, ok := matchScpAt(raw, colon); ok {
+			// A Windows drive path such as C:/src/repo matches the scp syntax with a one-letter host; git itself treats it as a local path.
+			if user == "" && len(host) == 1 {
+				return parseLocalPath(raw)
+			}
+			normHost := normalizeHostFast(host)
+			if normHost == "" {
+				return Remote{}, false
+			}
+			return Remote{
+				Scheme: "ssh",
+				User:   user,
+				Host:   normHost,
+				Path:   trimRepoPath(repoPath),
+				SCP:    true,
+			}, true
 		}
-		normHost := normalizeHostFast(host)
-		if normHost == "" {
-			return Remote{}, false
-		}
-		return Remote{
-			Scheme: "ssh",
-			User:   user,
-			Host:   normHost,
-			Path:   trimRepoPath(repoPath),
-			SCP:    true,
-		}, true
 	}
 	return parseLocalPath(raw)
 }
@@ -254,15 +327,27 @@ func remoteFromURL(u *url.URL, scp bool) (Remote, bool) {
 
 // IsURL reports whether s is unambiguously a git remote rather than a local path or shorthand: a URL with a git transport scheme, or an scp-like address with an explicit user (git@host:owner/name).
 func IsURL(s string) bool {
-	s = strings.TrimSpace(s)
-	if sep := strings.Index(s, "://"); sep >= 0 {
+	s = trimASCIISpace(s)
+	colon := strings.IndexByte(s, ':')
+	if colon < 0 {
+		return false
+	}
+	if colon+2 < len(s) && s[colon+1] == '/' && s[colon+2] == '/' {
+		if r, ok, handled := parseFastTransport(s, colon); handled {
+			return ok && r.Host != ""
+		}
+		u, err := giturls.ParseTransport(s)
+		return err == nil && (u.Host != "" || u.Scheme == "file")
+	}
+	if sep := strings.Index(s[colon+1:], "://"); sep >= 0 {
+		sep += colon + 1
 		if r, ok, handled := parseFastTransport(s, sep); handled {
 			return ok && r.Host != ""
 		}
 		u, err := giturls.ParseTransport(s)
 		return err == nil && (u.Host != "" || u.Scheme == "file")
 	}
-	user, _, _, ok := matchScp(s)
+	user, _, _, ok := matchScpAt(s, colon)
 	return ok && user != ""
 }
 

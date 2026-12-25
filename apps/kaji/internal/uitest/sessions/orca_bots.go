@@ -839,19 +839,11 @@ func BotsRealCodexLiveGUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = os.WriteFile(filepath.Join(repoDir, "main.go"), []byte("package main\n\n// TODO: fix nil pointer panic when config is empty\nfunc Load(cfg *string) string {\n\treturn *cfg\n}\n"), 0o644)
-	for _, args := range [][]string{
-		{"init", "-q"},
-		{"config", "user.email", "test@example.com"},
-		{"config", "user.name", "Test"},
-		{"add", "main.go"},
-		{"commit", "-q", "-m", "initial commit"},
-	} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = repoDir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v (%s)", args, err, string(out))
-		}
-	}
+	fixture.RunGitT(t, repoDir, "init", "-q", "-b", "main")
+	fixture.RunGitT(t, repoDir, "config", "user.email", "test@example.com")
+	fixture.RunGitT(t, repoDir, "config", "user.name", "Test")
+	fixture.RunGitT(t, repoDir, "add", "main.go")
+	fixture.RunGitT(t, repoDir, "commit", "-q", "-m", "initial commit")
 
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)

@@ -162,25 +162,29 @@ func AntigravityToolCall(call ACPToolCall, _ *ACPToolCall) (string, *protocol.To
 
 // antigravityMCPCall resolves "mcp_<server>_<tool>": the wire uses the same separator inside names and between server and tool, so a server is only named when exactly one configured server matches.
 func antigravityMCPCall(call ACPToolCall, wireName string) (string, *protocol.ToolCallDetail) {
-	qualified := strings.TrimPrefix(wireName, "mcp_")
+	qualified := wireName[len("mcp_"):]
 	var matched string
 	ambiguous := false
-	checkServer := func(s string) {
-		if ambiguous || s == "" || s == matched {
-			return
+	for _, s := range call.MCPServers {
+		if s == "" || s == matched {
+			continue
 		}
 		if len(qualified) > len(s) && qualified[len(s)] == '_' && strings.HasPrefix(qualified, s) {
 			if matched == "" {
 				matched = s
 			} else {
 				ambiguous = true
+				break
 			}
 		}
 	}
-	for _, s := range call.MCPServers {
-		checkServer(s)
+	if !ambiguous && matched != "kaji" && len(qualified) > len("kaji") && qualified[len("kaji")] == '_' && strings.HasPrefix(qualified, "kaji") {
+		if matched == "" {
+			matched = "kaji"
+		} else {
+			ambiguous = true
+		}
 	}
-	checkServer("kaji")
 
 	name := wireName
 	if matched != "" && !ambiguous {
@@ -189,13 +193,17 @@ func antigravityMCPCall(call ACPToolCall, wireName string) (string, *protocol.To
 	in := inputMap(call.Input)
 	if in != nil {
 		if _, hasSummary := in["toolSummary"]; hasSummary {
-			args := make(map[string]any, len(in)-1)
-			for k, v := range in {
-				if k != "toolSummary" {
-					args[k] = v
+			if len(in) == 1 {
+				in = nil
+			} else {
+				args := make(map[string]any, len(in)-1)
+				for k, v := range in {
+					if k != "toolSummary" {
+						args[k] = v
+					}
 				}
+				in = args
 			}
-			in = args
 		}
 	}
 	return name, &protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown, RawInput: in, Output: stringOf(call.Output)}

@@ -197,3 +197,50 @@ func TestSidebarIndexHelpers(t *testing.T) {
 		t.Fatalf("phoneArchived(cross-field query) = %+v", secs)
 	}
 }
+
+func TestPass4SidebarSummaryParity(t *testing.T) {
+	now := time.Now()
+	tStart := now.Add(-3 * time.Minute)
+	workspaces := []protocol.Workspace{
+		{ID: "ws-write", Title: "Writing", UpdatedAt: now},
+		{ID: "ws-lock", Title: "Locked", UpdatedAt: now},
+		{ID: "ws-wait-child", Title: "Child wait", UpdatedAt: now},
+		{ID: "ws-idle", Title: "Idle", UpdatedAt: now},
+	}
+	sessions := []protocol.SessionSnapshot{
+		{ID: "s1", WorkspaceID: "ws-write", Status: protocol.SessionStatusRunning, Activity: protocol.ActivityWriting, TurnStartedAt: &tStart, UpdatedAt: now},
+		{ID: "s2", WorkspaceID: "ws-lock", Status: protocol.SessionStatusIdle, WaitingOn: &protocol.SessionWaitingOn{Lock: "cargo"}, UpdatedAt: now},
+		{ID: "s3", WorkspaceID: "ws-wait-child", Status: protocol.SessionStatusIdle, WaitingOn: &protocol.SessionWaitingOn{SessionIDs: []string{"other"}, Subagents: 1}, UpdatedAt: now.Add(-time.Minute)},
+		{ID: "s3-child", WorkspaceID: "ws-wait-child", ParentSessionID: "s3", Status: protocol.SessionStatusRunning, Activity: protocol.ActivityWaiting, UpdatedAt: now},
+		{ID: "s4", WorkspaceID: "ws-idle", Status: protocol.SessionStatusIdle, UpdatedAt: now},
+	}
+	ix := buildSessionIndex(sessions)
+	for _, w := range workspaces {
+		var wsSess []protocol.SessionSnapshot
+		for _, a := range sessions {
+			if a.WorkspaceID == w.ID {
+				wsSess = append(wsSess, a)
+			}
+		}
+		var st wsSessionSummary
+		if i, ok := ix.byWS[w.ID]; ok {
+			st = ix.entries[i].summary
+		}
+		if got, want := st.activity, state.WorkspaceActivity(wsSess, w.ID); got != want {
+			t.Errorf("%s: summary.activity = %q, want %q", w.ID, got, want)
+		}
+		wantRank := state.RankWorkspace(w, wsSess, now)
+		if st.kind != wantRank.Kind {
+			t.Errorf("%s: summary.kind = %v, want %v", w.ID, st.kind, wantRank.Kind)
+		}
+		if w.ID == "ws-lock" && (!st.hasWaitingOn || st.waitingLock != "cargo") {
+			t.Errorf("ws-lock: waiting = (%v, %q), want (true, cargo)", st.hasWaitingOn, st.waitingLock)
+		}
+		if w.ID == "ws-wait-child" && (!st.hasWaitingOn || st.waitingCount != 2) {
+			t.Errorf("ws-wait-child: waiting = (%v, %d), want (true, 2)", st.hasWaitingOn, st.waitingCount)
+		}
+		if w.ID == "ws-idle" && !st.hasSettled {
+			t.Errorf("ws-idle: expected hasSettled=true")
+		}
+	}
+}

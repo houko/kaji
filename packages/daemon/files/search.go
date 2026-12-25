@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -252,6 +252,10 @@ func ancestorIgnoreStamps(absRoot string) []walkFileStamp {
 			addStamp(filepath.Join(gitPath, "info", "exclude"))
 		}
 		addStamp(filepath.Join(dir, ".gitignore"))
+		// Git stops looking for .git and .gitignore once it reaches the repository working-tree root.
+		if gitMeta.exists {
+			break
+		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			break
@@ -347,7 +351,13 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 		return nil, err
 	}
 
-	ranked := make([]rankedEntry, 0, min(limit, len(walk.entries)))
+	var rankedStack [64]rankedEntry
+	var ranked []rankedEntry
+	if limit <= len(rankedStack) {
+		ranked = rankedStack[:0]
+	} else {
+		ranked = make([]rankedEntry, 0, min(limit, len(walk.entries)))
+	}
 	heapBuilt := false
 	siftDownWorst := func(i int) {
 		n := len(ranked)
@@ -397,7 +407,15 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 			siftDownWorst(0)
 		}
 	}
-	sort.Slice(ranked, func(i, j int) bool { return lessRank(ranked[i], ranked[j]) })
+	slices.SortFunc(ranked, func(a, b rankedEntry) int {
+		if lessRank(a, b) {
+			return -1
+		}
+		if lessRank(b, a) {
+			return 1
+		}
+		return 0
+	})
 	out := make([]protocol.FileEntry, len(ranked))
 	for i := range ranked {
 		r := &ranked[i]

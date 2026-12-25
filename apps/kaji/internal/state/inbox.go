@@ -21,6 +21,7 @@ type inboxScratch struct {
 	nextIdx     []int
 	previewBest map[string]inboxPrevEntry
 	metas       []rankMeta
+	sortedMetas []rankMeta
 	bucketOf    []uint8
 	idxSlab     []int
 }
@@ -210,7 +211,7 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		metas = append(metas, rankWorkspaceMeta(0, wi, w, in.Sessions, wsSpan, nextIdx, nil, in.Now, false))
 	}
 	sc.metas = metas
-	sortRankMetas(metas)
+	metas = sortRankMetasBucketed(metas, &sc.sortedMetas)
 
 	// Map each ranked workspace to its inbox bucket index [0..7] without copying protocol.Workspace structs yet.
 	const (

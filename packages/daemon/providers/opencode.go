@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -292,8 +293,11 @@ type acpHistory struct {
 	lastType  protocol.TimelineItemType
 	lastMsgID string
 	lastBuf   strings.Builder
+	scratch   []byte
 	tools     map[string]int
 }
+
+var sysInstructionsPrefixBytes = []byte("<system-instructions>")
 
 func (h *acpHistory) flush() {
 	if h.lastType != "" && h.lastBuf.Len() > 0 && len(h.items) > 0 {
@@ -308,45 +312,46 @@ func (h *acpHistory) finish() []protocol.TimelineItem {
 }
 
 // fastExtractACPHistoryChunk parses replayed text/thought/user message chunks without reflection,
-// returning the raw messageId bytes when unescaped so callers can compare against lastMsgID without allocating.
-func fastExtractACPHistoryChunk(raw []byte) (typ protocol.TimelineItemType, midBytes []byte, midAllocated, text string, ok bool) {
+// returning zero-copy byte slices into raw (or *scratch when escaped) so replayed chunks avoid
+// per-chunk string allocations.
+func fastExtractACPHistoryChunk(raw []byte, scratch *[]byte) (typ protocol.TimelineItemType, midBytes []byte, midAllocated string, textBytes []byte, ok bool) {
 	i := skipJSONWS(raw, 0)
 	if i >= len(raw) || raw[i] != '{' {
-		return "", nil, "", "", false
+		return "", nil, "", nil, false
 	}
 	i = skipJSONWS(raw, i+1)
 	var seenUpd, hasText bool
 	for i < len(raw) && raw[i] != '}' {
 		kStart, kEnd, next, kok := scanSimpleJSONString(raw, i)
 		if !kok {
-			return "", nil, "", "", false
+			return "", nil, "", nil, false
 		}
 		i = skipJSONWS(raw, next)
 		if i >= len(raw) || raw[i] != ':' {
-			return "", nil, "", "", false
+			return "", nil, "", nil, false
 		}
 		i = skipJSONWS(raw, i+1)
 		if string(raw[kStart:kEnd]) == "update" {
 			if seenUpd || i >= len(raw) || raw[i] != '{' {
-				return "", nil, "", "", false
+				return "", nil, "", nil, false
 			}
 			seenUpd = true
 			i = skipJSONWS(raw, i+1)
 			for i < len(raw) && raw[i] != '}' {
 				ukStart, ukEnd, unext, uok := scanSimpleJSONString(raw, i)
 				if !uok {
-					return "", nil, "", "", false
+					return "", nil, "", nil, false
 				}
 				i = skipJSONWS(raw, unext)
 				if i >= len(raw) || raw[i] != ':' {
-					return "", nil, "", "", false
+					return "", nil, "", nil, false
 				}
 				i = skipJSONWS(raw, i+1)
 				switch string(raw[ukStart:ukEnd]) {
 				case "sessionUpdate":
 					vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
 					if !vok {
-						return "", nil, "", "", false
+						return "", nil, "", nil, false
 					}
 					switch string(raw[vStart:vEnd]) {
 					case "user_message_chunk":
@@ -356,7 +361,7 @@ func fastExtractACPHistoryChunk(raw []byte) (typ protocol.TimelineItemType, midB
 					case "agent_thought_chunk":
 						typ = protocol.TimelineReasoning
 					default:
-						return "", nil, "", "", false
+						return "", nil, "", nil, false
 					}
 					i = vnext
 				case "messageId":
@@ -367,7 +372,7 @@ func fastExtractACPHistoryChunk(raw []byte) (typ protocol.TimelineItemType, midB
 					} else {
 						s, vnext, vok := readFastJSONString(raw, i)
 						if !vok {
-							return "", nil, "", "", false
+							return "", nil, "", nil, false
 						}
 						midBytes = nil
 						midAllocated = s
@@ -375,90 +380,90 @@ func fastExtractACPHistoryChunk(raw []byte) (typ protocol.TimelineItemType, midB
 					}
 				case "content":
 					if i >= len(raw) || raw[i] != '{' {
-						return "", nil, "", "", false
+						return "", nil, "", nil, false
 					}
 					i = skipJSONWS(raw, i+1)
 					for i < len(raw) && raw[i] != '}' {
 						ckStart, ckEnd, cnext, cok := scanSimpleJSONString(raw, i)
 						if !cok {
-							return "", nil, "", "", false
+							return "", nil, "", nil, false
 						}
 						i = skipJSONWS(raw, cnext)
 						if i >= len(raw) || raw[i] != ':' {
-							return "", nil, "", "", false
+							return "", nil, "", nil, false
 						}
 						i = skipJSONWS(raw, i+1)
 						if string(raw[ckStart:ckEnd]) == "text" {
-							t, tnext, tok := readFastJSONString(raw, i)
+							tb, tnext, tok := readFastJSONBytes(raw, i, scratch)
 							if !tok {
-								return "", nil, "", "", false
+								return "", nil, "", nil, false
 							}
-							text = t
+							textBytes = tb
 							hasText = true
 							i = tnext
 						} else {
 							var sok bool
 							i, sok = skipJSONValue(raw, i, 0)
 							if !sok {
-								return "", nil, "", "", false
+								return "", nil, "", nil, false
 							}
 						}
 						i = skipJSONWS(raw, i)
 						if i < len(raw) && raw[i] == ',' {
 							i = skipJSONWS(raw, i+1)
 							if i >= len(raw) || raw[i] == '}' {
-								return "", nil, "", "", false
+								return "", nil, "", nil, false
 							}
 						} else if i >= len(raw) || raw[i] != '}' {
-							return "", nil, "", "", false
+							return "", nil, "", nil, false
 						}
 					}
 					if i >= len(raw) || raw[i] != '}' {
-						return "", nil, "", "", false
+						return "", nil, "", nil, false
 					}
 					i++
 				default:
 					var sok bool
 					i, sok = skipJSONValue(raw, i, 0)
 					if !sok {
-						return "", nil, "", "", false
+						return "", nil, "", nil, false
 					}
 				}
 				i = skipJSONWS(raw, i)
 				if i < len(raw) && raw[i] == ',' {
 					i = skipJSONWS(raw, i+1)
 					if i >= len(raw) || raw[i] == '}' {
-						return "", nil, "", "", false
+						return "", nil, "", nil, false
 					}
 				} else if i >= len(raw) || raw[i] != '}' {
-					return "", nil, "", "", false
+					return "", nil, "", nil, false
 				}
 			}
 			if i >= len(raw) || raw[i] != '}' {
-				return "", nil, "", "", false
+				return "", nil, "", nil, false
 			}
 			i++
 		} else {
 			var sok bool
 			i, sok = skipJSONValue(raw, i, 0)
 			if !sok {
-				return "", nil, "", "", false
+				return "", nil, "", nil, false
 			}
 		}
 		i = skipJSONWS(raw, i)
 		if i < len(raw) && raw[i] == ',' {
 			i = skipJSONWS(raw, i+1)
 			if i >= len(raw) || raw[i] == '}' {
-				return "", nil, "", "", false
+				return "", nil, "", nil, false
 			}
 		} else if i >= len(raw) || raw[i] != '}' {
-			return "", nil, "", "", false
+			return "", nil, "", nil, false
 		}
 	}
 	if i >= len(raw) || raw[i] != '}' || skipJSONWS(raw, i+1) != len(raw) || typ == "" || !hasText {
-		return "", nil, "", "", false
+		return "", nil, "", nil, false
 	}
-	return typ, midBytes, midAllocated, text, true
+	return typ, midBytes, midAllocated, textBytes, true
 }
 
 func (h *acpHistory) appendChunk(typ protocol.TimelineItemType, msgID, text string) {
@@ -467,30 +472,36 @@ func (h *acpHistory) appendChunk(typ protocol.TimelineItemType, msgID, text stri
 		return
 	}
 	if h.lastType == typ && h.lastMsgID == msgID {
-		h.lastBuf.WriteString(text)
+		writeBuilderString2x(&h.lastBuf, text)
 		return
 	}
 	h.flush()
 	h.lastType = typ
 	h.lastMsgID = msgID
-	h.lastBuf.WriteString(text)
-	h.items = append(h.items, protocol.TimelineItem{Type: typ, Text: text})
+	writeBuilderString2x(&h.lastBuf, text)
+	h.items = append(h.items, protocol.TimelineItem{Type: typ})
 }
 
 func (h *acpHistory) add(raw json.RawMessage) {
-	if typ, midBytes, midAlloc, text, ok := fastExtractACPHistoryChunk(raw); ok {
-		if text == "" || (typ == protocol.TimelineUserMessage && strings.HasPrefix(text, "<system-instructions>")) {
+	if typ, midBytes, midAlloc, textBytes, ok := fastExtractACPHistoryChunk(raw, &h.scratch); ok {
+		if len(textBytes) == 0 || (typ == protocol.TimelineUserMessage && bytes.HasPrefix(textBytes, sysInstructionsPrefixBytes)) {
 			return
 		}
-		if midBytes != nil && h.lastType == typ && string(midBytes) == h.lastMsgID {
-			h.lastBuf.WriteString(text)
-			return
-		}
-		msgID := midAlloc
 		if midBytes != nil {
-			msgID = string(midBytes)
+			if h.lastType == typ && string(midBytes) == h.lastMsgID {
+				writeBuilderBytes2x(&h.lastBuf, textBytes)
+				return
+			}
+			midAlloc = string(midBytes)
+		} else if h.lastType == typ && midAlloc == h.lastMsgID {
+			writeBuilderBytes2x(&h.lastBuf, textBytes)
+			return
 		}
-		h.appendChunk(typ, msgID, text)
+		h.flush()
+		h.lastType = typ
+		h.lastMsgID = midAlloc
+		writeBuilderBytes2x(&h.lastBuf, textBytes)
+		h.items = append(h.items, protocol.TimelineItem{Type: typ})
 		return
 	}
 	var p struct {

@@ -18,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -265,6 +266,28 @@ type errorReply struct {
 	Error string `json:"error"`
 }
 
+type pooledJSONEncoder struct {
+	buf bytes.Buffer
+	enc *json.Encoder
+}
+
+var replyEncoderPool = sync.Pool{
+	New: func() any {
+		p := &pooledJSONEncoder{}
+		p.buf.Grow(512)
+		p.enc = json.NewEncoder(&p.buf)
+		return p
+	},
+}
+
+var clientBufPool = sync.Pool{
+	New: func() any {
+		b := new(bytes.Buffer)
+		b.Grow(512)
+		return b
+	},
+}
+
 // reply writes a control response: busy daemons answer 409 with their reasons, other errors 500 with their text.
 func reply(w http.ResponseWriter, value any, err error) {
 	w.Header().Set("Content-Type", "application/json")
@@ -273,7 +296,14 @@ func reply(w http.ResponseWriter, value any, err error) {
 			_, _ = w.Write(emptyJSONReply)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(value)
+		p := replyEncoderPool.Get().(*pooledJSONEncoder)
+		p.buf.Reset()
+		if p.enc.Encode(value) == nil {
+			_, _ = w.Write(p.buf.Bytes())
+		}
+		if p.buf.Cap() <= 64*1024 {
+			replyEncoderPool.Put(p)
+		}
 		return
 	}
 	var busy *BusyError
@@ -284,17 +314,26 @@ func reply(w http.ResponseWriter, value any, err error) {
 		w.WriteHeader(http.StatusInternalServerError)
 		value = errorReply{Error: err.Error()}
 	}
-	_ = json.NewEncoder(w).Encode(value)
+	p := replyEncoderPool.Get().(*pooledJSONEncoder)
+	p.buf.Reset()
+	if p.enc.Encode(value) == nil {
+		_, _ = w.Write(p.buf.Bytes())
+	}
+	if p.buf.Cap() <= 64*1024 {
+		replyEncoderPool.Put(p)
+	}
 }
 
 // Client sends requests to a control socket.
 type Client struct{ http *http.Client }
 
 func NewClient(socket string) *Client {
+	var d net.Dialer
 	return &Client{&http.Client{Transport: &http.Transport{
-		DisableKeepAlives: true,
+		MaxIdleConns:        4,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     30 * time.Second,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
 			return d.DialContext(ctx, "unix", socket)
 		},
 	}}}
@@ -311,24 +350,34 @@ func (c *Client) do(ctx context.Context, timeout time.Duration, method, path str
 		}
 		reqBody = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://kaji"+path, reqBody)
+	req, err := http.NewRequestWithContext(ctx, method, "", reqBody)
 	if err != nil {
 		return err
 	}
+	// Pre-constructed URL avoids url.Parse and IDNA host normalization on every control request.
+	req.URL = &url.URL{Scheme: "http", Host: "127.0.0.1", Path: path}
+	req.Host = "127.0.0.1"
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	buf := clientBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= 64*1024 {
+			clientBufPool.Put(buf)
+		}
+	}()
+	if _, err := buf.ReadFrom(resp.Body); err != nil {
+		return err
+	}
+	data := buf.Bytes()
 	if resp.StatusCode == http.StatusOK {
 		if out == nil {
 			return nil
 		}
-		return json.NewDecoder(resp.Body).Decode(out)
-	}
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
+		return json.Unmarshal(data, out)
 	}
 	if resp.StatusCode == http.StatusConflict {
 		busy := &BusyError{}

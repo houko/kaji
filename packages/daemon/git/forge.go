@@ -31,19 +31,13 @@ func (s *Service) ListWorktrees(ctx context.Context, cwd string) ([]protocol.Wor
 	if entries, ok := readDirectWorktrees(layout); ok {
 		return entries, nil
 	}
-	runCtx := context.WithoutCancel(ctx)
-	ch := s.worktreeFlight.DoChan(layout.commonDir, func() (any, error) {
-		return s.listWorktreesUncached(runCtx, layout.topLevel, layout)
+	val, err := s.worktreeFlight.do(ctx, layout.commonDir, func(ctx context.Context) (any, error) {
+		return s.listWorktreesUncached(ctx, layout.topLevel, layout)
 	})
-	select {
-	case res := <-ch:
-		if res.Err != nil {
-			return nil, res.Err
-		}
-		return slices.Clone(res.Val.([]protocol.WorktreeEntry)), nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	if err != nil {
+		return nil, err
 	}
+	return slices.Clone(val.([]protocol.WorktreeEntry)), nil
 }
 
 func (s *Service) listWorktreesUncached(ctx context.Context, cwd string, layout repoLayout) ([]protocol.WorktreeEntry, error) {

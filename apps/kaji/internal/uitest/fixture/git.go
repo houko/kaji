@@ -33,7 +33,7 @@ var (
 
 const testGitConfigSuffix = "\n[gc]\n\tauto = 0\n\tautoDetach = false\n[maintenance]\n\tautoDetach = false\n[core]\n\tfsync = none\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n"
 
-// fastGitConfigArgs disables background gc/maintenance, fsync, and GPG signing for isolated test repositories.
+// FastGitConfigArgs disables background gc/maintenance, fsync, and GPG signing for isolated test repositories.
 var fastGitConfigArgs = []string{
 	"-c", "gc.auto=0",
 	"-c", "gc.autoDetach=false",
@@ -41,6 +41,17 @@ var fastGitConfigArgs = []string{
 	"-c", "core.fsync=none",
 	"-c", "commit.gpgsign=false",
 	"-c", "tag.gpgsign=false",
+}
+
+// FastGitCommand prepares an isolated git command with background maintenance, fsync, and GPG signing disabled.
+func FastGitCommand(dir string, withAuthor bool, args ...string) *exec.Cmd {
+	fullArgs := make([]string, 0, len(fastGitConfigArgs)+len(args))
+	fullArgs = append(fullArgs, fastGitConfigArgs...)
+	fullArgs = append(fullArgs, args...)
+	cmd := exec.Command("git", fullArgs...)
+	cmd.Dir = dir
+	cmd.Env = fastGitEnv(withAuthor)
+	return cmd
 }
 
 func fastGitEnv(withAuthor bool) []string {
@@ -152,8 +163,10 @@ func materializeGitTemplate(dst string, bare bool) error {
 	for _, e := range entries {
 		p := filepath.Join(gitDir, e.rel)
 		if e.isDir {
-			if err := os.MkdirAll(p, e.mode); err != nil {
-				return err
+			if err := os.Mkdir(p, e.mode); err != nil && !os.IsExist(err) {
+				if err := os.MkdirAll(p, e.mode); err != nil {
+					return err
+				}
 			}
 			continue
 		}
@@ -164,7 +177,87 @@ func materializeGitTemplate(dst string, bare bool) error {
 	return nil
 }
 
-// tryFastGitInit handles standard `git init [-q|--quiet] [--bare] -b main [target]` calls from an in-memory template without spawning git, falling back to real git when GIT_TEMPLATE_DIR or uncommon flags are used.
+func resolveGitConfigPath(dir string) (string, bool) {
+	dotGit := filepath.Join(dir, ".git")
+	info, err := os.Stat(dotGit)
+	if err == nil {
+		if info.IsDir() {
+			cfg := filepath.Join(dotGit, "config")
+			if _, err := os.Stat(cfg); err == nil {
+				return cfg, true
+			}
+			return "", false
+		}
+		// Worktree .git file: defer to git so commondir resolution stays exact.
+		return "", false
+	}
+	// Bare repository check (HEAD + config directly in dir).
+	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err == nil {
+		cfg := filepath.Join(dir, "config")
+		if _, err := os.Stat(cfg); err == nil {
+			return cfg, true
+		}
+	}
+	return "", false
+}
+
+func isSimpleGitToken(s string) bool {
+	if s == "" || s[0] == '-' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+func isSimpleConfigValue(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c == 0x7f || c == '"' || c == '\\' || c == '#' || c == ';' {
+			return false
+		}
+	}
+	if len(s) > 0 && (s[0] == ' ' || s[0] == '\t' || s[len(s)-1] == ' ' || s[len(s)-1] == '\t') {
+		return false
+	}
+	return true
+}
+
+func isSafeBranchName(branch string) bool {
+	if branch == "" || branch[0] == '-' || branch[0] == '/' || branch[len(branch)-1] == '/' || strings.Contains(branch, "..") || strings.Contains(branch, "//") {
+		return false
+	}
+	for i := 0; i < len(branch); i++ {
+		c := branch[i]
+		if c <= 0x20 || c >= 0x7f || c == '~' || c == '^' || c == ':' || c == '?' || c == '*' || c == '[' || c == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
+// tryFastGit handles common setup commands (init, local config set, remote add) in-process
+// without spawning git subprocesses, falling back to real git on uncommon flags or syntax.
+func tryFastGit(dir string, args []string) (handled bool, err error) {
+	if len(args) == 0 {
+		return false, nil
+	}
+	switch args[0] {
+	case "init":
+		return tryFastGitInit(dir, args)
+	case "config":
+		return tryFastGitConfig(dir, args)
+	case "remote":
+		return tryFastGitRemoteAdd(dir, args)
+	}
+	return false, nil
+}
+
+// tryFastGitInit handles standard `git init [-q|--quiet] [--bare] [-b <branch>] [target]` calls from an in-memory template without spawning git, falling back to real git when GIT_TEMPLATE_DIR or uncommon flags are used.
 func tryFastGitInit(dir string, args []string) (handled bool, err error) {
 	if len(args) == 0 || args[0] != "init" || os.Getenv("GIT_TEMPLATE_DIR") != "" {
 		return false, nil
@@ -190,7 +283,10 @@ func tryFastGitInit(dir string, args []string) (handled bool, err error) {
 			target = args[i]
 		}
 	}
-	if branch != "main" {
+	if branch == "" {
+		branch = "main"
+	}
+	if !isSafeBranchName(branch) {
 		return false, nil
 	}
 	dst := dir
@@ -203,6 +299,86 @@ func tryFastGitInit(dir string, args []string) (handled bool, err error) {
 	}
 	if err := materializeGitTemplate(dst, bare); err != nil {
 		return false, err
+	}
+	if branch != "main" {
+		headPath := filepath.Join(dst, ".git", "HEAD")
+		if bare {
+			headPath = filepath.Join(dst, "HEAD")
+		}
+		if err := os.WriteFile(headPath, []byte("ref: refs/heads/"+branch+"\n"), 0o644); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// tryFastGitConfig handles simple 2-argument local config writes (`git config section.key value`)
+// by appending directly to .git/config instead of spawning git.
+func tryFastGitConfig(dir string, args []string) (handled bool, err error) {
+	if len(args) != 3 || args[0] != "config" {
+		return false, nil
+	}
+	key, val := args[1], args[2]
+	if strings.HasPrefix(key, "-") || !isSimpleConfigValue(val) {
+		return false, nil
+	}
+	section, field, ok := strings.Cut(key, ".")
+	if !ok || strings.IndexByte(field, '.') >= 0 || !isSimpleGitToken(section) || !isSimpleGitToken(field) {
+		return false, nil
+	}
+	cfgPath, ok := resolveGitConfigPath(dir)
+	if !ok {
+		return false, nil
+	}
+	f, err := os.OpenFile(cfgPath, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return false, err
+	}
+	_, werr := fmt.Fprintf(f, "\n[%s]\n\t%s = %s\n", strings.ToLower(section), field, val)
+	cerr := f.Close()
+	if werr != nil {
+		return true, werr
+	}
+	if cerr != nil {
+		return true, cerr
+	}
+	return true, nil
+}
+
+// tryFastGitRemoteAdd handles `git remote add <name> <url>` by appending the remote section
+// directly to .git/config when the remote does not yet exist.
+func tryFastGitRemoteAdd(dir string, args []string) (handled bool, err error) {
+	if len(args) != 4 || args[0] != "remote" || args[1] != "add" {
+		return false, nil
+	}
+	name, url := args[2], args[3]
+	if !isSimpleGitToken(name) || url == "" || !isSimpleConfigValue(url) {
+		return false, nil
+	}
+	cfgPath, ok := resolveGitConfigPath(dir)
+	if !ok {
+		return false, nil
+	}
+	existing, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return false, nil
+	}
+	header := fmt.Sprintf("[remote %q]", name)
+	if strings.Contains(string(existing), header) {
+		// Let real git produce the exact duplicate-remote error if any test expects failure.
+		return false, nil
+	}
+	f, err := os.OpenFile(cfgPath, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return false, err
+	}
+	_, werr := fmt.Fprintf(f, "\n%s\n\turl = %s\n\tfetch = +refs/heads/*:refs/remotes/%s/*\n", header, url, name)
+	cerr := f.Close()
+	if werr != nil {
+		return true, werr
+	}
+	if cerr != nil {
+		return true, cerr
 	}
 	return true, nil
 }

@@ -38,7 +38,7 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 	}
 	rows := []phone.ActionRow{
 		action("message-copy", lucide.Copy, locales.ActionCopy, func() {
-			cx.SetClipboard(item.Text)
+			cx.SetClipboard(phoneMessageCopyText(item))
 			cx.PlayHaptic(core.HapticLight)
 		}),
 		action("message-select", lucide.TextCursorInput, locales.PhThreadSelectText, func() { t.selecting.show(row) }),

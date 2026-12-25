@@ -64,6 +64,7 @@ type session struct {
 	writeMu  sync.Mutex
 	packet   int
 	writeBuf []byte
+	padBuf   []byte
 
 	mu        sync.Mutex
 	err       error
@@ -108,12 +109,12 @@ func (s *session) writeLocked(frames []byte) error {
 		}
 		return nil
 	}
-	var piecesBuf [16][]byte
-	for _, b := range s.pad.splitInto(n, frames, piecesBuf[:0]) {
-		if _, err := s.conn.Write(b); err != nil {
-			s.fail(s.explain(err))
-			return s.failure()
-		}
+	if err := s.pad.writeSplit(n, frames, &s.padBuf, func(b []byte) error {
+		_, err := s.conn.Write(b)
+		return err
+	}); err != nil {
+		s.fail(s.explain(err))
+		return s.failure()
 	}
 	return nil
 }
@@ -382,21 +383,32 @@ func socksAddress(address string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var b []byte
 	if ip, err := netip.ParseAddr(host); err == nil {
 		ip = ip.Unmap().WithZone("")
-		b = append(b, 1)
-		if ip.Is6() {
-			b[0] = 4
+		if ip.Is4() {
+			a := ip.As4()
+			b := make([]byte, 7)
+			b[0] = 1
+			copy(b[1:5], a[:])
+			binary.BigEndian.PutUint16(b[5:7], uint16(port))
+			return b, nil
 		}
-		b = append(b, ip.AsSlice()...)
-	} else if len(host) == 0 || len(host) > 255 {
-		return nil, errors.New("invalid address")
-	} else {
-		b = append(b, 3, byte(len(host)))
-		b = append(b, host...)
+		a := ip.As16()
+		b := make([]byte, 19)
+		b[0] = 4
+		copy(b[1:17], a[:])
+		binary.BigEndian.PutUint16(b[17:19], uint16(port))
+		return b, nil
 	}
-	return binary.BigEndian.AppendUint16(b, uint16(port)), nil
+	if len(host) == 0 || len(host) > 255 {
+		return nil, errors.New("invalid address")
+	}
+	b := make([]byte, 4+len(host))
+	b[0] = 3
+	b[1] = byte(len(host))
+	copy(b[2:2+len(host)], host)
+	binary.BigEndian.PutUint16(b[2+len(host):], uint16(port))
+	return b, nil
 }
 
 // stream is the net.Conn handed out. Reads come from a pipe the session feeds, which gives them deadlines and makes a slow reader slow the server down.

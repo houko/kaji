@@ -4,8 +4,6 @@ package git
 
 import (
 	"context"
-	"errors"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -20,12 +18,8 @@ type githubForge struct {
 
 func (githubForge) ID() string { return "github" }
 
-// CurrentPR reports a missing gh as an error so callers such as ChangeRequestChecks surface it instead of "no pull request for the current branch".
 func (g githubForge) CurrentPR(ctx context.Context, cwd string) (*protocol.PullRequestInfo, error) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil, errors.New("gh CLI not found on PATH")
-	}
-	return g.svc.lookupGitHubPR(ctx, cwd), nil
+	return g.svc.lookupGitHubPR(ctx, cwd)
 }
 
 func (g githubForge) ListPRs(ctx context.Context, cwd, state string, _ int) ([]protocol.PullRequestInfo, error) {
