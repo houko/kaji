@@ -34,41 +34,132 @@ func IsSensitiveImportPath(relPath string) bool {
 	return skippedSecretFileRe.MatchString(filepath.ToSlash(relPath))
 }
 
-// mayMatchSecretToken is an exact necessary-condition pre-filter for secretLinePatterns[0]:
-// every branch begins with sk-, xox, ghp_, gho_, github_pat_, lin_api_, or akia (case-insensitive).
-func mayMatchSecretToken(line string) bool {
-	n := len(line)
+// mayMatchSecretToken is an exact necessary-condition SIMD pre-filter for secretLinePatterns[0]:
+// every branch contains sk- or xox[bpeoa]- (anchored on '-'), ghp_/gho_/github_pat_/lin_api_
+// (anchored on '_'), or case-insensitive AKIA (anchored on 'k'/'K').
+func mayMatchSecretToken(s string) bool {
+	n := len(s)
 	if n < 19 {
 		return false
 	}
-	for i := 0; i <= n-3; i++ {
-		c := line[i] | 0x20 // ASCII fold to lower
-		switch c {
-		case 's':
-			if (line[i+1]|0x20) == 'k' && line[i+2] == '-' {
+	// Check '-' anchored prefixes: sk-, sk-ant-, xox[bpeoa]-
+	for off := 0; off < n; {
+		idx := strings.IndexByte(s[off:], '-')
+		if idx < 0 {
+			break
+		}
+		i := off + idx
+		if i >= 2 && (s[i-2]|0x20) == 's' && (s[i-1]|0x20) == 'k' {
+			return true
+		}
+		if i >= 4 && (s[i-4]|0x20) == 'x' && (s[i-3]|0x20) == 'o' && (s[i-2]|0x20) == 'x' {
+			switch s[i-1] | 0x20 {
+			case 'b', 'p', 'e', 'o', 'a':
 				return true
 			}
-		case 'x':
-			if (line[i+1]|0x20) == 'o' && (line[i+2]|0x20) == 'x' {
+		}
+		off = i + 1
+	}
+	// Check '_' anchored prefixes: ghp_, gho_, github_pat_, lin_api_
+	for off := 0; off < n; {
+		idx := strings.IndexByte(s[off:], '_')
+		if idx < 0 {
+			break
+		}
+		i := off + idx
+		if i >= 3 && (s[i-3]|0x20) == 'g' && (s[i-2]|0x20) == 'h' {
+			c := s[i-1] | 0x20
+			if c == 'p' || c == 'o' {
 				return true
 			}
-		case 'g':
-			if (line[i+1] | 0x20) == 'h' {
-				c2 := line[i+2] | 0x20
-				if (c2 == 'p' || c2 == 'o') && i+3 < n && line[i+3] == '_' {
-					return true
+		}
+		if i >= 6 && strings.EqualFold(s[i-6:i], "github") {
+			return true
+		}
+		if i >= 3 && strings.EqualFold(s[i-3:i], "lin") {
+			return true
+		}
+		off = i + 1
+	}
+	// Check AKIA (case-insensitive) anchored on 'k'/'K'.
+	for _, ch := range [2]byte{'k', 'K'} {
+		for off := 1; off+2 < n; {
+			idx := strings.IndexByte(s[off:], ch)
+			if idx < 0 {
+				break
+			}
+			i := off + idx
+			if i+2 < n && (s[i-1]|0x20) == 'a' && (s[i+1]|0x20) == 'i' && (s[i+2]|0x20) == 'a' {
+				return true
+			}
+			off = i + 1
+		}
+	}
+	return false
+}
+
+func endsWithFoldASCII(s, lowerSuffix string) bool {
+	if len(s) < len(lowerSuffix) {
+		return false
+	}
+	start := len(s) - len(lowerSuffix)
+	for i := 0; i < len(lowerSuffix); i++ {
+		if (s[start+i] | 0x20) != lowerSuffix[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// mayMatchSecretAssignment is an exact necessary-condition SIMD pre-filter for secretLinePatterns[1]:
+// every match has ':' or '=' preceded (ignoring whitespace) by key, token, secret, password, or bearer.
+func mayMatchSecretAssignment(s string) bool {
+	n := len(s)
+	if n < 15 {
+		return false
+	}
+	for _, sep := range [2]byte{':', '='} {
+		for off := 0; off < n; {
+			idx := strings.IndexByte(s[off:], sep)
+			if idx < 0 {
+				break
+			}
+			i := off + idx
+			j := i
+			for j > 0 {
+				c := s[j-1]
+				if c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r' {
+					j--
+					continue
 				}
-			} else if (line[i+1]|0x20) == 'i' && (line[i+2]|0x20) == 't' && i+10 < n && strings.EqualFold(line[i:i+11], "github_pat_") {
-				return true
+				break
 			}
-		case 'l':
-			if (line[i+1]|0x20) == 'i' && (line[i+2]|0x20) == 'n' && i+7 < n && strings.EqualFold(line[i:i+8], "lin_api_") {
-				return true
+			if j >= 3 {
+				prefix := s[:j]
+				switch prefix[j-1] | 0x20 {
+				case 'y':
+					if endsWithFoldASCII(prefix, "key") {
+						return true
+					}
+				case 'n':
+					if endsWithFoldASCII(prefix, "token") {
+						return true
+					}
+				case 't':
+					if endsWithFoldASCII(prefix, "secret") {
+						return true
+					}
+				case 'd':
+					if endsWithFoldASCII(prefix, "password") {
+						return true
+					}
+				case 'r':
+					if endsWithFoldASCII(prefix, "bearer") {
+						return true
+					}
+				}
 			}
-		case 'a':
-			if (line[i+1]|0x20) == 'k' && (line[i+2]|0x20) == 'i' && i+3 < n && (line[i+3]|0x20) == 'a' {
-				return true
-			}
+			off = i + 1
 		}
 	}
 	return false
@@ -78,6 +169,10 @@ func mayMatchSecretToken(line string) bool {
 func RedactSecretLines(text string) (cleaned string, redacted int) {
 	if strings.IndexByte(text, '\r') >= 0 {
 		text = strings.ReplaceAll(text, "\r\n", "\n")
+	}
+	// Whole-text SIMD fast path: if no secret marker appears anywhere in text, skip line-by-line scanning.
+	if !strings.Contains(text, "-----BEGIN ") && !mayMatchSecretToken(text) && !mayMatchSecretAssignment(text) {
+		return strings.TrimSpace(text), 0
 	}
 	var out strings.Builder
 	inPrivateKey := false
@@ -107,7 +202,7 @@ func RedactSecretLines(text string) (cleaned string, redacted int) {
 		} else if len(line) >= 15 {
 			if mayMatchSecretToken(line) && secretLinePatterns[0].MatchString(line) {
 				drop = true
-			} else if (strings.IndexByte(line, ':') >= 0 || strings.IndexByte(line, '=') >= 0) && secretLinePatterns[1].MatchString(line) {
+			} else if mayMatchSecretAssignment(line) && secretLinePatterns[1].MatchString(line) {
 				drop = true
 			}
 		}

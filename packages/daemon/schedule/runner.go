@@ -51,8 +51,12 @@ type Runner struct {
 	store    *store.Store
 	sessions *session.Manager
 	cron     *cron.Cron
-	entries  map[string]cron.EntryID
-	expiry   map[string]*time.Timer
+	entries      map[string]cron.EntryID
+	nextByID     map[cron.EntryID]time.Time
+	nextEarliest time.Time
+	nextSnapWall time.Time
+	nextValid    bool
+	expiry       map[string]*time.Timer
 	// inflight holds the run of each schedule that has one; every in-flight run holds one of the run slots (see runner_slots.go).
 	inflight map[string]*inflightRun
 	// waiting lists the schedules whose due run waits for a free slot, in the order they came due.
@@ -98,6 +102,7 @@ func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Sche
 		sessions:  am,
 		cron:      cron.New(),
 		entries:   make(map[string]cron.EntryID),
+		nextByID:  make(map[cron.EntryID]time.Time),
 		expiry:    make(map[string]*time.Timer),
 		inflight:  make(map[string]*inflightRun),
 		userInput: make(map[string]time.Time),
@@ -263,6 +268,40 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 	return sc
 }
 
+func (r *Runner) ensureNextRunsLocked() {
+	if len(r.entries) == 0 {
+		return
+	}
+	if r.nextValid && !r.nextEarliest.IsZero() {
+		now := time.Now()
+		if now.Before(r.nextEarliest) && !now.Round(0).Before(r.nextSnapWall) {
+			return
+		}
+	}
+	all := r.cron.Entries()
+	if r.nextByID == nil {
+		r.nextByID = make(map[cron.EntryID]time.Time, len(all))
+	} else {
+		clear(r.nextByID)
+	}
+	var earliest time.Time
+	hasZero := false
+	for i := range all {
+		next := all[i].Next
+		if next.IsZero() {
+			hasZero = true
+			continue
+		}
+		r.nextByID[all[i].ID] = next
+		if earliest.IsZero() || next.Before(earliest) {
+			earliest = next
+		}
+	}
+	r.nextEarliest = earliest
+	r.nextSnapWall = time.Now().Round(0)
+	r.nextValid = !hasZero && !earliest.IsZero()
+}
+
 func (r *Runner) List() ([]protocol.Schedule, error) {
 	list, err := r.store.ListSchedules()
 	if err != nil {
@@ -276,20 +315,17 @@ func (r *Runner) List() ([]protocol.Schedule, error) {
 		}
 		return list, nil
 	}
-	// Snapshot cron entries once (O(N)) instead of calling r.cron.Entry(eid) per schedule (O(N^2)).
-	all := r.cron.Entries()
-	nextByID := make(map[cron.EntryID]time.Time, len(all))
-	for i := range all {
-		if !all[i].Next.IsZero() {
-			nextByID[all[i].ID] = all[i].Next
-		}
-	}
+	r.ensureNextRunsLocked()
+	var nextTimes []time.Time
 	for i := range list {
 		list[i].NextRunAt = nil
 		if eid, ok := r.entries[list[i].ID]; ok {
-			if next, hasNext := nextByID[eid]; hasNext {
-				t := next
-				list[i].NextRunAt = &t
+			if next, hasNext := r.nextByID[eid]; hasNext {
+				if nextTimes == nil {
+					nextTimes = make([]time.Time, len(list))
+				}
+				nextTimes[i] = next
+				list[i].NextRunAt = &nextTimes[i]
 			}
 		}
 	}
@@ -314,9 +350,10 @@ func (r *Runner) Get(id string) (protocol.Schedule, error) {
 func (r *Runner) fillNextRunLocked(sc *protocol.Schedule) {
 	sc.NextRunAt = nil
 	if eid, ok := r.entries[sc.ID]; ok {
-		next := r.cron.Entry(eid).Next
-		if !next.IsZero() {
-			sc.NextRunAt = &next
+		r.ensureNextRunsLocked()
+		if next, hasNext := r.nextByID[eid]; hasNext {
+			t := next
+			sc.NextRunAt = &t
 		}
 	}
 }
@@ -760,6 +797,9 @@ func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, b
 
 // fire is the cadence callback, also used for deferral retries, runs that waited for a slot and queued events: it skips paused/completed schedules and overlapping runs, completes schedules past their limits, defers runs whose session is busy and queues runs past the concurrency cap. A schedule with queued events runs the oldest one, whatever brought it due.
 func (r *Runner) fire(id string) {
+	r.mu.Lock()
+	r.nextValid = false
+	r.mu.Unlock()
 	sc, ok, err := r.load(id)
 	if err != nil || !ok || sc.Paused || sc.Completed {
 		return
@@ -820,6 +860,7 @@ func (r *Runner) registerLocked(sc protocol.Schedule) error {
 			return err
 		}
 		r.entries[id] = r.cron.Schedule(spec, cron.FuncJob(func() { r.fire(id) }))
+		r.nextValid = false
 	}
 	if sc.ExpiresAt != nil {
 		r.expiry[id] = time.AfterFunc(time.Until(*sc.ExpiresAt), func() {
@@ -848,6 +889,7 @@ func (r *Runner) unregisterCadenceLocked(id string) {
 	if eid, ok := r.entries[id]; ok {
 		r.cron.Remove(eid)
 		delete(r.entries, id)
+		r.nextValid = false
 	}
 	if t, ok := r.expiry[id]; ok {
 		t.Stop()

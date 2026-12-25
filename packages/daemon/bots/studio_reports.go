@@ -5,6 +5,7 @@ package bots
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -68,6 +69,14 @@ func studioReport(now time.Time, period string, items []protocol.BotItem) protoc
 		}
 	}
 	result.Jobs = make([]protocol.StudioProgress, 0, len(current))
+	var detailArena strings.Builder
+	var spanBuf [128][2]int
+	var spans [][2]int
+	if len(current) <= len(spanBuf) {
+		spans = spanBuf[:0]
+	} else {
+		spans = make([][2]int, 0, len(current))
+	}
 	for _, idx := range current {
 		it := &items[idx]
 		m := it.Studio
@@ -75,9 +84,29 @@ func studioReport(now time.Time, period string, items []protocol.BotItem) protoc
 		if m.Evidence != nil && m.Evidence.Failure != "" {
 			detail = m.Evidence.Failure
 		}
-		result.Jobs = append(result.Jobs, protocol.StudioProgress{
-			ItemID: it.ID, Title: excerptRunes(it.Title, 100), Stage: m.Stage, Lead: m.Lead, Status: it.Status, Phase: m.Phase, Detail: excerptRunes(detail, 200),
-		})
+		job := protocol.StudioProgress{
+			ItemID: it.ID, Title: excerptRunes(it.Title, 100), Stage: m.Stage, Lead: m.Lead, Status: it.Status, Phase: m.Phase,
+		}
+		if len(detail) <= 200 {
+			job.Detail = detail
+			spans = append(spans, [2]int{-1, -1})
+		} else {
+			if detailArena.Cap() == 0 {
+				detailArena.Grow(len(current) * 204)
+			}
+			start := detailArena.Len()
+			writeExcerptRunes(&detailArena, detail, 200)
+			spans = append(spans, [2]int{start, detailArena.Len()})
+		}
+		result.Jobs = append(result.Jobs, job)
+	}
+	if detailArena.Len() > 0 {
+		buf := detailArena.String()
+		for i, sp := range spans {
+			if sp[0] >= 0 {
+				result.Jobs[i].Detail = buf[sp[0]:sp[1]]
+			}
+		}
 	}
 	slices.SortFunc(result.Jobs, func(a, b protocol.StudioProgress) int {
 		if a.Status == protocol.BotItemNeedsYou && b.Status != a.Status {
