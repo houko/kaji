@@ -3,6 +3,7 @@ package state
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -120,6 +122,10 @@ type DiffReviewState struct {
 	TurnID *core.Signal[string]
 	// Error is the typed failure of the last diff, such as CHECKPOINT_MISSING; nil when it loaded.
 	Error *core.Signal[*protocol.CheckoutError]
+	// Loading is true from the selection of a workspace until its diff has been read.
+	Loading *core.Signal[bool]
+	// of is the request DiffFiles answers.
+	of protocol.CheckoutDiffRequest
 	// HideTests leaves test files out of the tree and the stacked diffs.
 	HideTests *core.Persisted[bool]
 	// Turns are the selected agent's turns with checkpoints, newest first.
@@ -146,6 +152,7 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 		app:       s,
 		TurnID:    core.NewSignal(cx, ""),
 		Error:     core.NewSignal[*protocol.CheckoutError](cx, nil),
+		Loading:   core.NewSignal(cx, false),
 		HideTests: core.NewPersisted(cx, "kaji.diffHideTests", false, core.PersistOptions{}),
 		collapsed: core.NewPersisted(cx, "kaji.diffCollapsed", map[string]DiffCollapsedScope{}, core.PersistOptions{}),
 		viewed:    core.NewPersisted(cx, "kaji.diffViewed", map[string]DiffViewedMark{}, core.PersistOptions{}),
@@ -234,6 +241,45 @@ func (d *DiffReviewState) Request(req protocol.CheckoutDiffRequest) (protocol.Ch
 	}
 	req.FromRef, req.ToRef = t.FromRef, t.ToRef
 	return req, true
+}
+
+// Show puts the answer to req on screen.
+func (d *DiffReviewState) Show(req protocol.CheckoutDiffRequest, resp protocol.CheckoutDiffResponse) {
+	d.of = req
+	d.Loading.Set(false)
+	d.app.DiffFiles.Set(resp.Files)
+	d.Error.Set(resp.Error)
+}
+
+// Shows reports whether the answer to req is on screen.
+func (d *DiffReviewState) Shows(req protocol.CheckoutDiffRequest) bool {
+	return reflect.DeepEqual(d.of, req)
+}
+
+// ReadFailed records that req could not be answered. Files it has shown before stay; without any, the pane says why instead of that nothing changed.
+func (d *DiffReviewState) ReadFailed(req protocol.CheckoutDiffRequest, err error) {
+	d.Loading.Set(false)
+	if d.Shows(req) && len(d.app.DiffFiles.GetUntracked()) > 0 {
+		return
+	}
+	d.app.DiffFiles.Set(nil)
+	d.Error.Set(&protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: locales.DiffReadFailed(d.app.Scope, d.app.failureReason(err))})
+}
+
+// Retry reads the diff again after it failed.
+func (d *DiffReviewState) Retry() {
+	d.clear()
+	if ws := core.Untracked(d.app.Scope, d.app.SelectedWorkspace); ws != nil {
+		d.app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+	}
+}
+
+// clear forgets the diff shown, which another one is about to replace.
+func (d *DiffReviewState) clear() {
+	d.of = protocol.CheckoutDiffRequest{}
+	d.app.DiffFiles.Set(nil)
+	d.Error.Set(nil)
+	d.Loading.Set(true)
 }
 
 // OpenTurn shows one turn's changes in the diff pane, as the chat's turn chip does; "" opens the latest turn.

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -17,6 +18,9 @@ type GitHistoryState struct {
 	app *AppState
 	// AllBranches lists the commits of every branch instead of only those of the checked-out one.
 	AllBranches *core.Signal[bool]
+	// Loading is true from the selection of a workspace until its history has been read, and Error says why that failed while no commit shows.
+	Loading *core.Signal[bool]
+	Error   *core.Signal[string]
 	// of is what GitCommits holds the history of, and ended whether that is all of it.
 	of      historyScope
 	ended   bool
@@ -30,7 +34,7 @@ type historyScope struct {
 }
 
 func newGitHistoryState(cx *core.Scope, s *AppState) *GitHistoryState {
-	return &GitHistoryState{app: s, AllBranches: core.NewSignal(cx, false)}
+	return &GitHistoryState{app: s, AllBranches: core.NewSignal(cx, false), Loading: core.NewSignal(cx, false), Error: core.NewSignal(cx, "")}
 }
 
 // scope is the history of checkout cwd the reader asks for now.
@@ -48,22 +52,44 @@ func (h *GitHistoryState) SetAllBranches(all bool) {
 	h.reread()
 }
 
+// Retry reads the history again after it failed.
+func (h *GitHistoryState) Retry() {
+	h.clear()
+	h.reread()
+}
+
+// clear forgets the history shown, which another one is about to replace.
+func (h *GitHistoryState) clear() {
+	h.app.GitCommits.Set(nil)
+	h.Error.Set("")
+	h.Loading.Set(true)
+}
+
 func (h *GitHistoryState) reread() {
 	if ws := h.app.SelectedWorkspace(); ws != nil {
 		h.app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 	}
 }
 
-// applyFirst shows the first page of history sc, keeping the pages below it that are still its continuation.
-func (h *GitHistoryState) applyFirst(sc historyScope, page []protocol.GitCommit) {
+// applyFirst shows the first page of history sc, keeping the pages below it that are still its continuation. A read that failed leaves the commits of sc shown, and says why when there are none.
+func (h *GitHistoryState) applyFirst(sc historyScope, page []protocol.GitCommit, err error) {
 	if sc != h.scope(sc.cwd) {
 		// Read for the other choice of branches; the read for this one is on its way.
 		return
 	}
+	h.Loading.Set(false)
 	var loaded []protocol.GitCommit
 	if sc == h.of {
 		loaded = h.app.GitCommits.GetUntracked()
 	}
+	if err != nil {
+		if len(loaded) == 0 {
+			h.app.GitCommits.Set(nil)
+			h.Error.Set(locales.GitCommitsReadFailed(h.app.Scope, h.app.failureReason(err)))
+		}
+		return
+	}
+	h.Error.Set("")
 	next := joinHistory(loaded, page)
 	if len(next) == len(page) {
 		h.ended = len(page) < historyPage

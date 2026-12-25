@@ -135,3 +135,27 @@ func TestStatusCountsNewFilesAsTheDiffDoes(t *testing.T) {
 		t.Fatalf("status counts +%d, its changes +%d, want +4", st.Additions, added)
 	}
 }
+
+// A repository nothing has been committed to has no history and no changes on its branch; asking for them is no failure.
+func TestRepositoryWithoutCommits(t *testing.T) {
+	ctx, repo, svc := context.Background(), t.TempDir(), NewService()
+	if _, err := runGit(ctx, repo, "init", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "notes.txt"), []byte("todo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, all := range []bool{false, true} {
+		if commits, err := svc.Commits(ctx, protocol.CheckoutCommitsRequest{Cwd: repo, AllBranches: all}); err != nil || len(commits) != 0 {
+			t.Errorf("commits (all branches %v): %v, %v", all, commits, err)
+		}
+	}
+	if branches, err := svc.Branches(ctx, repo); err != nil || len(branches) != 0 {
+		t.Errorf("branches: %v, %v", branches, err)
+	}
+	for mode, want := range map[protocol.CheckoutDiffMode]int{protocol.DiffModeAll: 1, protocol.DiffModeWorkingTree: 1, protocol.DiffModeStaged: 0, protocol.DiffModeBranchBase: 0} {
+		if files, err := svc.Diff(ctx, repo, mode, "main"); err != nil || len(files) != want {
+			t.Errorf("%s: %d files, %v; want %d", mode, len(files), err, want)
+		}
+	}
+}

@@ -5369,6 +5369,20 @@ gitPRBodyLabel:
   message: PR body
 gitPRDraftLabel:
   message: Draft PR
+diffReadFailed:
+  message: "Couldn't read the changes: {reason}"
+diffLoading:
+  message: "Loading changes"
+gitCommitsReadFailed:
+  message: "Couldn't read the commits: {reason}"
+gitCommitsLoading:
+  message: "Loading commits"
+gitReadRetry:
+  message: "Retry"
+agentStopFailed:
+  message: "Couldn't stop the agent: {reason}"
+hostAnswerTimeout:
+  message: "no answer in time"
 gitNoCommits:
   message: No Git commits in this workspace
 headerOpenInEditor:

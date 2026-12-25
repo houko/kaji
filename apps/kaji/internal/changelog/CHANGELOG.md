@@ -27,6 +27,7 @@ What changed since the first release.
 
 - The file list shows the right Git marks, for renames and new folders too, and joins folders that hold only one folder.
 - The review shows every changed file, or says why it does not and offers to load it.
+- Going to another workspace clears the changes and the branch of the one you left at once, and changes that could not be read say why instead of counting as none.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
 - The commit graph goes back to the first commit and can show all branches.
