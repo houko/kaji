@@ -93,6 +93,21 @@ func TestSettingsIndex(t *testing.T) {
 			t.Errorf("ResolveSetting(%q) = %q, %q; want %q and the setting", e.ID, section, setting, e.Section)
 		}
 	}
+	// A setting is found by the name its row shows, in every language.
+	for _, lang := range []string{"en", "ja", "zh-Hans"} {
+		msgs := locales.In(lang)
+		for id, want := range map[string]string{
+			"daemon.server-id":    msgs.DaemonServerId(),
+			"daemon.version":      msgs.DaemonVersionLabel(),
+			"daemon.host-machine": msgs.DaemonHostMachine(),
+			"voice.stt-endpoint":  msgs.VoiceSTTEndpoint(),
+			"voice.tts-endpoint":  msgs.VoiceTTSEndpoint(),
+		} {
+			if e, _ := SettingByID(id); e.Title(msgs) != want {
+				t.Errorf("setting %q is called %q in %s, where its row says %q", id, e.Title(msgs), lang, want)
+			}
+		}
+	}
 	// Settings that left their old section resolve to the one they live in now.
 	for id, want := range map[string]string{
 		"hosts.target-local":    SettingsHosts,

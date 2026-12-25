@@ -256,3 +256,55 @@ func TestControlNarrowDeckKeepsItsWords(t *testing.T) {
 		}
 	}
 }
+
+// The keyboard comes up with the page, and on a phone on its side it leaves room for the text and what sends it. The recipients and the choices make way until it is gone.
+func TestComposeSendsAboveTheKeyboard(t *testing.T) {
+	const keyboard = 200
+	for name, to := range map[string]state.ComposeTarget{"session": {Provider: "codex"}, "person": {Staff: "mia"}} {
+		t.Run(name, func(t *testing.T) {
+			env := func(keyboard core.Points) core.Environment {
+				return core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", KeyboardHeight: keyboard}
+			}
+			sessions, ready := phoneCompany()
+			r := startPhoneHost(t, sessions, ready, PhoneCompose, nsgotest.Size(844, 390), nsgotest.Environment(env(keyboard)))
+			r.s.Shell.OpenCompose(to)
+			r.Settle()
+			r.Advance(time.Second)
+			parts := []string{"home-dispatch-input", "home-dispatch-send"}
+			if to.Provider != "" {
+				parts = append(parts, "compose-attach")
+			}
+			above := func(what string, limit core.Points) {
+				t.Helper()
+				for _, id := range parts {
+					if f := r.Find("id:" + id).WindowFrame(); f.Size.Height < 44 || f.Origin.Y+f.Size.Height > limit {
+						t.Errorf("%s: %s is at %v, the keyboard at %v", what, id, f, limit)
+					}
+				}
+			}
+			parts = append(parts, "compose-keyboard-hide")
+			above("landscape", 390-keyboard)
+			r.Press("id:compose-keyboard-hide")
+			r.Settle()
+			if r.Find("id:home-dispatch-input").Focused {
+				t.Error("landscape: the keyboard stays up")
+			}
+			parts = parts[:len(parts)-1]
+
+			choices := []string{"compose-to", "compose-options"}
+			r.SetEnvironment(env(0))
+			above("landscape without the keyboard", 390)
+			if r.Exists("id:compose-keyboard-hide") {
+				t.Error("landscape: the key to put the keyboard away stays without one")
+			}
+			r.Resize(390, 844)
+			r.SetEnvironment(env(336))
+			above("portrait", 844-336)
+			for _, id := range choices {
+				if !r.Exists("id:" + id) {
+					t.Errorf("portrait: %s is missing", id)
+				}
+			}
+		})
+	}
+}
