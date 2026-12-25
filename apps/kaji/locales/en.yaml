@@ -5495,6 +5495,34 @@ chatForkFromHere:
   message: Fork from here
 chatRewindToHere:
   message: Rewind to here
+eventAgentFinished:
+  message: "{name} finished"
+eventAgentErrored:
+  message: "{name} did not finish"
+eventAgentNeedsPermission:
+  message: "{name} needs permission"
+eventAgentClosed:
+  message: "{name} was closed"
+eventAgentQuestion:
+  message: "{name} asks"
+eventAgentReply:
+  message: "{name} replied"
+eventAgentMessage:
+  message: "Message from {name}"
+eventPluginContinue:
+  message: "{name} continued the conversation"
+eventLockGranted:
+  message: "Got the lock {name}"
+eventLockLost:
+  message: "Lost the lock {name}"
+eventShowMessage:
+  message: "Show message"
+chatTurnTook:
+  message: "Time: {time}"
+chatTurnTokens:
+  message: "Tokens: {read} in, {written} out"
+chatTurnCost:
+  message: "Cost: {cost}"
 chatJumpToLatest:
   message: Jump to latest
 composerViewDiff:

@@ -5422,6 +5422,34 @@ chatForkFromHere:
   message: ここからフォーク
 chatRewindToHere:
   message: ここまで巻き戻す
+eventAgentFinished:
+  message: "{name}が完了しました"
+eventAgentErrored:
+  message: "{name}は完了しませんでした"
+eventAgentNeedsPermission:
+  message: "{name}が許可を待っています"
+eventAgentClosed:
+  message: "{name}が閉じられました"
+eventAgentQuestion:
+  message: "{name}からの質問"
+eventAgentReply:
+  message: "{name}からの返信"
+eventAgentMessage:
+  message: "{name}からのメッセージ"
+eventPluginContinue:
+  message: "{name}が会話を続けました"
+eventLockGranted:
+  message: "ロック {name} を取得しました"
+eventLockLost:
+  message: "ロック {name} を失いました"
+eventShowMessage:
+  message: "メッセージを表示"
+chatTurnTook:
+  message: "時間: {time}"
+chatTurnTokens:
+  message: "トークン: 入力 {read}、出力 {written}"
+chatTurnCost:
+  message: "費用: {cost}"
 chatJumpToLatest:
   message: 最新へ移動
 composerViewDiff:
