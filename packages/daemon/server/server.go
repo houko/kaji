@@ -354,7 +354,14 @@ func Start(opts Options) (*Daemon, error) {
 		d.broadcastSessionEvent(protocol.MsgScriptUpdateEvent, st)
 		d.onScriptStatusForTunnels(st)
 	})
-	d.scripts.SetOutputRedactor(func(workspaceID, text string) string { return d.secretRedactor(workspaceID).Redact(text) })
+	d.scripts.SetOutputRedactor(d.secretRedactor)
+	d.scripts.SetWorkspaceDir(func(workspaceID string) string {
+		ws, _, err := d.store.GetWorkspace(workspaceID)
+		if err != nil {
+			return ""
+		}
+		return ws.Cwd
+	})
 	sched, err := schedule.NewRunner(st, am, func(sc protocol.Schedule) {
 		d.broadcastSessionEvent(protocol.MsgScheduleUpdateEvent, sc)
 	})
@@ -731,6 +738,12 @@ func (d *Daemon) handleNoiseWS(w http.ResponseWriter, r *http.Request, meta conn
 	d.serveTransport(r.Context(), st, meta)
 }
 
+// writeTimeout is how long a client may take to receive a message of size bytes. It grows with the message, so a slow connection gets a large one as well, such as the files of a pull.
+func writeTimeout(size int) time.Duration {
+	const slowestBytesPerSecond = 32 << 10
+	return 15*time.Second + time.Duration(size)*time.Second/slowestBytesPerSecond
+}
+
 func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Transport, meta connMeta) {
 	client := &wsClient{
 		id:          "sock-" + uuid.NewString()[:8],
@@ -778,7 +791,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				client.bufBytes = 0
 			}
 			client.mu.Unlock()
-			wctx, wcancel := context.WithTimeout(ctx, 15*time.Second)
+			wctx, wcancel := context.WithTimeout(ctx, writeTimeout(len(frame.data)))
 			err := transport.Write(wctx, frame.msgType, frame.data)
 			wcancel()
 			if err != nil {
@@ -954,6 +967,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
 			RunningScripts:          true,
+			ScriptOutput:            true,
 			ChildAgentModel:         true,
 			DispatchAttachments:     true,
 			TaskRules:               true,
@@ -1977,6 +1991,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		d.sendSessionReply(client, protocol.MsgScriptRunningResp, sm.RequestID, running, nil)
 
+	case protocol.MsgScriptOutputReq:
+		var req protocol.ScriptOutputRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		out, err := d.scripts.Output(req)
+		d.sendSessionReply(client, protocol.MsgScriptOutputResp, sm.RequestID, out, err)
+
 	case protocol.MsgScriptStartReq:
 		var req struct {
 			WorkspaceID string `json:"workspaceId"`
@@ -2365,6 +2385,7 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	if groupID != "" {
 		ws.ArenaGroupID = groupID
 		ws.ArenaPrompt = req.InitialPrompt
+		ws.ArenaStart = d.git.BranchCommit(ctx, absCwd, branch)
 	}
 	ws.UntrustedSource = untrusted
 	ws.ParentWorkspaceID = req.ParentWorkspaceID

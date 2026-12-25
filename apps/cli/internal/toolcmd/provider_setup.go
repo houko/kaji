@@ -82,7 +82,7 @@ An NSGo Bot is added with "kaji provider acp add nsgo-bot" first. Its access cod
 					if accessCode {
 						name = "the access code"
 					}
-					if secret, err = readSecretValue(os.Stdin, os.Stderr, name); err != nil {
+					if secret, err = ReadSecretValue(os.Stdin, os.Stderr, name); err != nil {
 						return err
 					}
 					if secret = strings.TrimSpace(secret); secret == "" {

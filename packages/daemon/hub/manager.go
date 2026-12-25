@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -432,22 +433,56 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	return out, err
 }
 
-// foldsCase reports whether the disk that holds dir, or would, takes names that differ only in case for the same file. It looks up the nearest folder with a letter in its name in the other case.
+// foldsCase reports whether the disk that holds dir, or would, takes names that differ only in case for the same file. It asks the folder itself, whose parent may be on another disk, and goes up only while that is the same one.
 func foldsCase(dir string) bool {
-	for parent := filepath.Dir(dir); parent != dir; dir, parent = parent, filepath.Dir(parent) {
-		name := filepath.Base(dir)
-		other := strings.ToUpper(name)
-		if other == name {
-			other = strings.ToLower(name)
+	child := ""
+	for {
+		if folds, known := foldsNames(dir, child); known {
+			return folds
 		}
-		info, err := os.Stat(dir)
-		if err != nil || other == name {
+		parent := filepath.Dir(dir)
+		if parent == dir || !sameDisk(dir, parent) {
+			// An empty disk tells nothing, so what is usual on this system has to do.
+			return runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+		}
+		dir, child = parent, filepath.Base(dir)
+	}
+}
+
+// foldsNames looks up something that is in dir, child or else any entry, in the other case. known is false when nothing there has a letter in its name or can be looked up.
+func foldsNames(dir, child string) (folds, known bool) {
+	names := []string{child}
+	if f, err := os.Open(dir); err == nil {
+		more, _ := f.Readdirnames(256)
+		_ = f.Close()
+		names = append(names, more...)
+	}
+	for _, name := range names {
+		other := strings.Map(func(r rune) rune {
+			switch {
+			case 'a' <= r && r <= 'z':
+				return r - 'a' + 'A'
+			case 'A' <= r && r <= 'Z':
+				return r - 'A' + 'a'
+			}
+			return r
+		}, name)
+		if other == name {
 			continue
 		}
-		same, err := os.Stat(filepath.Join(parent, other))
-		return err == nil && os.SameFile(info, same)
+		info, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		same, err := os.Lstat(filepath.Join(dir, other))
+		if err == nil {
+			return os.SameFile(info, same), true
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			return false, true
+		}
 	}
-	return false
+	return false, false
 }
 
 // ReadSyncFiles reads a set of relative paths from req.Dir as base64 payloads for remote pull sync.
@@ -536,20 +571,21 @@ const (
 	maxPushFileBytes = 11 << 20
 	// maxPullFileBytes is the largest file a pull moves: the other daemon closes a connection for which it holds more than protocol.MaxOutboundBufferBytes.
 	maxPullFileBytes = 5 << 20
-	// syncBatchBytes limits the files sent in one message, unless a single one is larger.
-	syncBatchBytes = 4 << 20
+	// pushBatchBytes and pullBatchBytes limit the files sent in one message, unless a single one is larger. In a pull the other daemon sends them, and up to 0.1.1 it gives a message of any size only 15 seconds.
+	pushBatchBytes = 4 << 20
+	pullBatchBytes = 512 << 10
 	// syncBatchTimeout leaves a slow connection time for the largest message.
 	syncBatchTimeout = 5 * time.Minute
 )
 
-// transferSync moves files in batches from read to apply. The deletions go in a request of their own, as older versions of Kaji write a request's files before they delete.
-func transferSync(ctx context.Context, files []protocol.DirSyncFileMeta, deletes []string, read func(ctx context.Context, paths []string) ([]protocol.DirSyncFilePayload, error), apply func(ctx context.Context, files []protocol.DirSyncFilePayload, deletes []string) error) error {
+// transferSync moves files in batches of up to batchBytes from read to apply. The deletions go in a request of their own, as older versions of Kaji write a request's files before they delete.
+func transferSync(ctx context.Context, batchBytes int, files []protocol.DirSyncFileMeta, deletes []string, read func(ctx context.Context, paths []string) ([]protocol.DirSyncFilePayload, error), apply func(ctx context.Context, files []protocol.DirSyncFilePayload, deletes []string) error) error {
 	limited := func(fn func(ctx context.Context) error) error {
 		ctx, cancel := context.WithTimeout(ctx, syncBatchTimeout)
 		defer cancel()
 		return fn(ctx)
 	}
-	for _, paths := range syncBatches(files) {
+	for _, paths := range syncBatches(files, batchBytes) {
 		var payloads []protocol.DirSyncFilePayload
 		err := limited(func(ctx context.Context) (err error) {
 			payloads, err = read(ctx, paths)
@@ -574,13 +610,13 @@ func transferSync(ctx context.Context, files []protocol.DirSyncFileMeta, deletes
 	return limited(func(ctx context.Context) error { return apply(ctx, nil, deletes) })
 }
 
-// syncBatches splits files into groups that fit a message each.
-func syncBatches(files []protocol.DirSyncFileMeta) [][]string {
+// syncBatches splits files into groups of up to limit bytes, which fit a message each.
+func syncBatches(files []protocol.DirSyncFileMeta, limit int) [][]string {
 	var out [][]string
 	size := 0
 	for _, f := range files {
 		n := base64.StdEncoding.EncodedLen(int(f.Size)) + len(f.RelPath) + 100
-		if len(out) == 0 || size+n > syncBatchBytes {
+		if len(out) == 0 || size+n > limit {
 			out = append(out, nil)
 			size = 0
 		}
@@ -669,7 +705,7 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 		if err != nil || req.DryRun {
 			return res, err
 		}
-		return res, transferSync(ctx, toFetch, toDelete, func(ctx context.Context, paths []string) ([]protocol.DirSyncFilePayload, error) {
+		return res, transferSync(ctx, pullBatchBytes, toFetch, toDelete, func(ctx context.Context, paths []string) ([]protocol.DirSyncFilePayload, error) {
 			read, err := remoteCli.DirSyncRead(ctx, protocol.DirSyncReadRequest{Dir: req.TargetDir, Paths: paths})
 			if err != nil {
 				return nil, fmt.Errorf("remote read: %w", err)
@@ -694,7 +730,7 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 	if err != nil || req.DryRun {
 		return res, err
 	}
-	return res, transferSync(ctx, toSend, toDelete, func(_ context.Context, paths []string) ([]protocol.DirSyncFilePayload, error) {
+	return res, transferSync(ctx, pushBatchBytes, toSend, toDelete, func(_ context.Context, paths []string) ([]protocol.DirSyncFilePayload, error) {
 		return m.ReadSyncFiles(protocol.DirSyncReadRequest{Dir: req.SourceDir, Paths: paths})
 	}, func(ctx context.Context, files []protocol.DirSyncFilePayload, deletes []string) error {
 		_, err := remoteCli.DirSyncApply(ctx, protocol.DirSyncApplyRequest{Dir: req.TargetDir, Files: files, DeletePaths: deletes})

@@ -30,12 +30,16 @@ func newDaemonAwakeCmd() *cobra.Command {
 				}
 				mode = m
 			}
+			host, err := cmdutil.RemoteHost()
+			if err != nil {
+				return err
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if err != nil {
 				// With no daemon running, a local mode change is saved for the next start.
-				if mode == "" || cmdutil.FlagHost != "" {
+				if mode == "" || host != "" {
 					return fmt.Errorf("daemon unreachable (%w)", err)
 				}
 				mgr, oerr := config.Open(cmdutil.FlagHome)

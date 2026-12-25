@@ -478,13 +478,18 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has %s checked out, which lacks commits of its branch %s: merge one into the other first", winner.Title, branch, winner.Branch)
 		}
 		if d.git.IsAncestor(ctx, targetCwd, "refs/heads/"+branch, "HEAD") {
-			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has nothing to merge: %s has no commit that %s lacks", winner.Title, branch, targetCwd)
-		}
-		if _, err := d.git.MergeBranch(ctx, targetCwd, branch); err != nil {
-			return protocol.ArenaAdoptResponse{}, fmt.Errorf("merge winning branch %q into %s: %w", branch, targetCwd, err)
+			if winner.ArenaStart == "" || d.git.BranchCommit(ctx, targetCwd, branch) == winner.ArenaStart {
+				return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has nothing to merge: %s has no commit that %s lacks", winner.Title, branch, targetCwd)
+			}
+			// Merged before, by an adoption that kept the other lanes or by hand: the rest of the adoption is still to do.
+			resp.Message = fmt.Sprintf("%s was already merged into %s", branch, filepath.Base(targetCwd))
+		} else {
+			if _, err := d.git.MergeBranch(ctx, targetCwd, branch); err != nil {
+				return protocol.ArenaAdoptResponse{}, fmt.Errorf("merge winning branch %q into %s: %w", branch, targetCwd, err)
+			}
+			resp.Message = fmt.Sprintf("Merged %s into %s", branch, filepath.Base(targetCwd))
 		}
 		resp.MergedBranch = branch
-		resp.Message = fmt.Sprintf("Merged %s into %s", branch, filepath.Base(targetCwd))
 	} else {
 		resp.Message = fmt.Sprintf("Adopted %s as winner", winner.Title)
 	}

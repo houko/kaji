@@ -719,7 +719,7 @@ func (d *Daemon) inspectWorkspaceRecovery(workspaceID string) (protocol.Workspac
 		return unavailable("workspace_not_archived", "This workspace is not archived."), &ws
 	}
 	recoverable := func(action protocol.WorkspaceRecoveryAction) protocol.WorkspaceRecoveryState {
-		return protocol.WorkspaceRecoveryState{Kind: protocol.RecoveryKindRecoverable, WorkspaceID: ws.ID, WorkspaceName: ws.Title, Action: action, Branch: ws.Branch}
+		return protocol.WorkspaceRecoveryState{Kind: protocol.RecoveryKindRecoverable, WorkspaceID: ws.ID, WorkspaceName: ws.Title, Action: action, Branch: ws.Branch, WorktreeRemovalError: ws.WorktreeRemovalError}
 	}
 	if dirExists {
 		return recoverable(protocol.RecoveryUnarchive), &ws

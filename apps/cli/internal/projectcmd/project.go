@@ -166,7 +166,25 @@ func printWorkspaces(list []protocol.Workspace) {
 			rows[i] = []string{w.ID, w.Title, cmdutil.OrDash(w.Branch), w.Cwd}
 		}
 		cmdutil.PrintTable([]string{"WORKSPACE ID", "TITLE", "BRANCH", "CWD"}, rows)
+		for _, w := range list {
+			if w.WorktreeRemovalError != nil {
+				fmt.Fprintf(os.Stderr, "\n%s: %s\n", w.ID, worktreeRemovalNote(w.ID, *w.WorktreeRemovalError))
+			}
+		}
 	})
+}
+
+// worktreeRemovalNote says why the worktree of an archived workspace is still on disk and how to try again.
+func worktreeRemovalNote(workspaceID string, e protocol.WorktreeRemovalError) string {
+	what := "the worktree could not be deleted"
+	if e.Partial {
+		what = "the worktree could not be deleted completely, some of its files may be gone"
+	}
+	retry := "kaji workspace archive " + workspaceID + " --remove-worktree"
+	if e.Force {
+		retry += " --force"
+	}
+	return fmt.Sprintf("%s: %s\nTry again with: %s", what, strings.TrimSpace(e.Message), retry)
 }
 
 func NewWorkspaceCmd() *cobra.Command {

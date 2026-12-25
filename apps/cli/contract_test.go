@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -128,6 +129,62 @@ func TestDaemonConfigRefusesHost(t *testing.T) {
 	}
 	if files, err := os.ReadDir(home); err != nil || len(files) != 0 {
 		t.Fatalf("the local home was changed: %v %v", files, err)
+	}
+}
+
+// These commands change files of this computer's home, which is not the one $KAJI_HOST names.
+func TestLocalCommandsHeedKajiHost(t *testing.T) {
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("USERPROFILE", user)
+	t.Setenv("KAJI_HOME", "")
+	t.Setenv("PASEO_HOME", "")
+	t.Setenv("KAJI_HOST", "127.0.0.1:1")
+	for _, args := range [][]string{{"set-password", "s3cret"}, {"config", "set", "keep_awake", "off"}, {"awake", "off"}, {"logs"}, {"stop", "--force"}, {"stop", "--when-idle"}} {
+		if out, err := runCLI(t, append([]string{"daemon"}, args...)...); err == nil {
+			t.Errorf("daemon %v with $KAJI_HOST succeeded: %s", args, out)
+		}
+	}
+	if files, err := os.ReadDir(user); err != nil || len(files) != 0 {
+		t.Fatalf("the local home was changed: %v %v", files, err)
+	}
+	if err := runCLIError("127.0.0.1:1", "daemon", "set-password", "s3cret"); err == nil || !strings.Contains(err.Error(), "--home") {
+		t.Fatalf("daemon set-password --host: %v", err)
+	}
+}
+
+// withStdin gives the commands of fn text as their standard input.
+func withStdin(t *testing.T, text string, fn func()) {
+	t.Helper()
+	f, err := os.Open(writeTestFile(t, t.TempDir(), "stdin", text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	old := os.Stdin
+	os.Stdin = f
+	defer func() { os.Stdin = old }()
+	fn()
+}
+
+func TestSetPasswordFromStdin(t *testing.T) {
+	home := t.TempDir()
+	withStdin(t, "\n", func() {
+		if out, err := runCLI(t, "--home", home, "daemon", "set-password"); err == nil || !strings.Contains(err.Error(), "no password") {
+			t.Fatalf("an empty password: %v\n%s", err, out)
+		}
+	})
+	withStdin(t, "s3cret\n", func() {
+		if out, err := runCLI(t, "--home", home, "daemon", "set-password"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	})
+	mgr, err := config.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mgr.PasswordConfigured() || !mgr.VerifyPassword("s3cret") || mgr.VerifyPassword("other") {
+		t.Fatal("the password from standard input was not saved")
 	}
 }
 

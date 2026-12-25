@@ -149,7 +149,7 @@ func newPluginSettingsCmd() *cobra.Command {
 					if _, err := pluginSettingField(p, secretKey); err != nil {
 						return err
 					}
-					value, err := readSecretValue(os.Stdin, os.Stderr, secretKey)
+					value, err := ReadSecretValue(os.Stdin, os.Stderr, secretKey)
 					if err != nil {
 						return err
 					}
@@ -174,7 +174,7 @@ func newPluginSettingsCmd() *cobra.Command {
 				if err := cl.SavePluginSettings(ctx, p.ID, values); err != nil {
 					return err
 				}
-				printPluginSettings(p, values, false)
+				printPluginSettings(p, values, false, secretKey)
 				return nil
 			})
 		},
@@ -227,7 +227,8 @@ func pluginSettingValue(p protocol.PluginManifest, key, raw string) (any, error)
 	return raw, nil
 }
 
-func printPluginSettings(p protocol.PluginManifest, values map[string]any, showSecrets bool) {
+// printPluginSettings masks the settings declared as secret unless showSecrets is set, and always those named by hidden, which the plugin may not declare as such.
+func printPluginSettings(p protocol.PluginManifest, values map[string]any, showSecrets bool, hidden ...string) {
 	shown := maps.Clone(values)
 	if shown == nil {
 		shown = map[string]any{}
@@ -235,8 +236,13 @@ func printPluginSettings(p protocol.PluginManifest, values map[string]any, showS
 	keys := []string{}
 	for _, f := range p.Settings {
 		keys = append(keys, f.Key)
-		if v, ok := shown[f.Key]; ok && f.Type == "secret" && !showSecrets && v != "" {
-			shown[f.Key] = "********"
+		if f.Type == "secret" && !showSecrets {
+			hidden = append(hidden, f.Key)
+		}
+	}
+	for _, key := range hidden {
+		if v, ok := shown[key]; ok && v != "" {
+			shown[key] = "********"
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(shown)) {
