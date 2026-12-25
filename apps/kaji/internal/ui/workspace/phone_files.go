@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 
@@ -35,11 +36,14 @@ type phoneFiles struct {
 	// answered is the query found is for.
 	answered *core.Signal[string]
 	// at is the entry whose menu is open, and naming what the name asked for is of: "file" or "directory" to create, "rename" for at.
-	at       *core.Signal[protocol.FileEntry]
-	menu     *core.Signal[bool]
-	naming   *core.Signal[bool]
-	named    *core.Signal[string]
-	name     *core.Signal[string]
+	at     *core.Signal[protocol.FileEntry]
+	menu   *core.Signal[bool]
+	naming *core.Signal[bool]
+	named  *core.Signal[string]
+	name   *core.Signal[string]
+	// refused is why the last rename failed, shown under the name, and renaming that one is on its way.
+	refused  *core.Signal[string]
+	renaming atomic.Bool
 	deleting *core.Signal[bool]
 	// tools is the open file's menu.
 	tools *core.Signal[bool]
@@ -50,7 +54,7 @@ func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
 	text := func() *core.Signal[string] { return core.NewSignal(cx, "") }
 	f := &phoneFiles{app: app, colors: phone.ColorsOf(cx), listing: flag(app.OpenFilePath.GetUntracked() == ""), listed: flag(false), dir: text(),
 		entries: core.NewSignalFunc(cx, map[string][]protocol.FileEntry{}, nil), searching: flag(false), query: text(), found: core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil), answered: text(),
-		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), naming: flag(false), named: text(), name: text(), deleting: flag(false), tools: flag(false)}
+		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), naming: flag(false), named: text(), name: text(), refused: text(), deleting: flag(false), tools: flag(false)}
 	f.follow(cx)
 	open := func() bool { return app.OpenFilePath.Get() != "" }
 	list := func() bool { return f.listing.Get() || !open() }
@@ -294,6 +298,7 @@ func (f *phoneFiles) ask(what, name string) func() {
 	return func() {
 		f.named.Set(what)
 		f.name.Set(name)
+		f.refused.Set("")
 		f.naming.Set(true)
 	}
 }
@@ -302,30 +307,52 @@ func (f *phoneFiles) ask(what, name string) func() {
 func (f *phoneFiles) changed() { refreshCheckout(f.app) }
 
 func (f *phoneFiles) save(cx *core.Scope) {
-	app, e, what, name := f.app, f.at.GetUntracked(), f.named.GetUntracked(), strings.TrimSpace(f.name.GetUntracked())
-	f.naming.Set(false)
+	e, what, name := f.at.GetUntracked(), f.named.GetUntracked(), strings.TrimSpace(f.name.GetUntracked())
 	if what == "rename" {
-		if name == e.Path {
-			return
-		}
-		f.call(cx, func(ctx context.Context, cl *client.Client, cwd string) (func(), error) {
-			err := cl.RenameFile(ctx, cwd, e.Path, name)
-			return func() {
-				if app.OpenFilePath.GetUntracked() == e.Path {
-					app.OpenFile(name)
-				}
-				app.NotifyInfo(locales.ExplorerRenamed(cx, name))
-				f.changed()
-			}, err
-		})
+		f.rename(cx, e.Path, name)
 		return
 	}
+	f.naming.Set(false)
 	f.call(cx, func(ctx context.Context, cl *client.Client, cwd string) (func(), error) {
 		rel, err := cl.CreateFileEntry(ctx, cwd, e.Path, name, what)
 		return func() {
 			f.changed()
 			f.open(protocol.FileEntry{Path: rel, IsDir: what == "directory"})
 		}, err
+	})
+}
+
+// rename moves the entry at from to name. The sheet stays until that worked, so that a refused name can be corrected.
+func (f *phoneFiles) rename(cx *core.Scope, from, name string) {
+	if name == from {
+		f.naming.Set(false)
+		return
+	}
+	app := f.app
+	f.call(cx, func(ctx context.Context, cl *client.Client, cwd string) (func(), error) {
+		if !f.renaming.CompareAndSwap(false, true) {
+			return func() {}, nil
+		}
+		defer f.renaming.Store(false)
+		err := cl.RenameFile(ctx, cwd, from, name)
+		return func() {
+			asking := f.naming.GetUntracked() && f.named.GetUntracked() == "rename" && f.at.GetUntracked().Path == from
+			switch {
+			case err != nil && asking:
+				f.refused.Set(err.Error())
+				return
+			case err != nil:
+				app.NotifyError(err.Error())
+				return
+			case asking:
+				f.naming.Set(false)
+			}
+			if app.OpenFilePath.GetUntracked() == from {
+				app.OpenFile(name)
+			}
+			app.NotifyInfo(locales.ExplorerRenamed(cx, name))
+			f.changed()
+		}, nil
 	})
 }
 
@@ -402,7 +429,9 @@ func (f *phoneFiles) sheets(cx *core.Scope) core.Node {
 				return locales.ExplorerNewFolder(cx)
 			}
 			return locales.ExplorerNewFile(cx)
-		}, f.name, locales.ActionSave, func() { f.save(cx) }),
+		}, f.name, locales.ActionSave, func() { f.save(cx) }, core.Show{When: func() bool { return f.refused.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "explorer-name-error", Children: []core.Node{phone.Label(f.refused.Get, phone.TypeBody, f.colors.Danger, 0)}}
+		}}),
 		phoneConfirm(cx, "explorer-delete", f.deleting, func(cx *core.Scope) string { return locales.PhThreadDeleteAsk(cx, f.at.Get().Name) }, locales.ActionDelete, func() { f.remove(cx) }),
 		phone.Sheet{TestID: "editor-menu", Open: f.tools.Get, OnClose: func() { f.tools.Set(false) }, Title: func() string { return path.Base(f.app.OpenFilePath.Get()) }, NoTitle: true, Children: []core.Node{core.Func(f.fileRows)}},
 	}

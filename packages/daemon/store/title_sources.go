@@ -28,9 +28,9 @@ func (s *Store) migrateTitleSources() error {
 
 type untitledRow struct{ id, data string }
 
-// rowsWithoutTitleSource reads the rows of table whose JSON has no titleSource; they are read fully before any update because the store holds a single connection.
+// rowsWithoutTitleSource reads the rows of table whose JSON has no titleSource, without those that are no JSON; they are read fully before any update because the store holds a single connection.
 func rowsWithoutTitleSource(tx *sql.Tx, table string) ([]untitledRow, error) {
-	rows, err := tx.Query(`SELECT id, data FROM ` + table + ` WHERE json_extract(data, '$.titleSource') IS NULL`)
+	rows, err := tx.Query(`SELECT id, data FROM ` + table + ` WHERE CASE WHEN json_valid(data) THEN json_extract(data, '$.titleSource') IS NULL ELSE 0 END`)
 	if err != nil {
 		return nil, err
 	}

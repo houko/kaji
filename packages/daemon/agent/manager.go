@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -90,6 +91,12 @@ type liveAgent struct {
 	reattachHeld bool
 	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
 	turnStartedAt time.Time
+	// sink is the one of the latest turn; it can hold text that is not saved yet (see stream_text.go).
+	sink *managerSink
+	// steered are the messages put into steerCh, which is nil while the running turn takes none.
+	steered []steeredMessage
+	// steerRowMu is held while a steered message is sent to the clients, so its row cannot be taken back before they have it. It is locked before mu.
+	steerRowMu sync.Mutex
 }
 
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
@@ -130,6 +137,8 @@ type Manager struct {
 	autoCompactDefault func() protocol.AutoCompactConfig
 	// checkpoints are the turn checkpoints being taken (see turn_checkpoint.go).
 	checkpoints *checkpointWork
+	// unreadable maps each agent whose record could not be read when the manager was made to its workspace. Such an agent exists although nothing here lists it.
+	unreadable map[string]string
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -143,10 +152,14 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		profiles:  profiles.NewManager(st),
 
 		checkpoints: newCheckpointWork(),
+		unreadable:  make(map[string]string),
 	}
-	existing, err := st.ListAgents("", true)
+	existing, unreadable, err := st.ScanAgents("", true)
 	if err != nil {
 		return nil, err
+	}
+	for _, a := range unreadable {
+		m.unreadable[a.ID] = a.ParentID
 	}
 	for _, a := range existing {
 		live, resumes := m.survivingSession(&a)
@@ -192,6 +205,25 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 	m.rearmUsageResumes()
 	m.resumeWaits()
 	return m, nil
+}
+
+// Gone reports that agentID does not exist, neither among the agents nor as one whose record cannot be read, so what belongs to it can be cleaned up.
+func (m *Manager) Gone(agentID string) bool {
+	if _, ok := m.lookup(agentID); ok {
+		return false
+	}
+	_, unreadable := m.unreadable[agentID]
+	return !unreadable
+}
+
+// HasUnreadable reports whether a workspace has an agent whose record cannot be read.
+func (m *Manager) HasUnreadable(workspaceID string) bool {
+	for _, id := range m.unreadable {
+		if id == workspaceID {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) Subscribe(id string, l Listener) func() {
@@ -664,8 +696,7 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 	return snap, nil
 }
 
-// Steer sends a live mid-turn steering instruction to a running agent (e.g. Codex turn/steer).
-// If the agent is currently idle, it falls back cleanly to SendMessage.
+// Steer sends a live mid-turn steering instruction to a running agent (e.g. Codex turn/steer). A message the running turn cannot take waits first in the queue. If the agent is currently idle, it falls back cleanly to SendMessage.
 func (m *Manager) Steer(agentID, text string) (protocol.AgentSnapshot, error) {
 	return m.steer(agentID, text, nil)
 }
@@ -681,39 +712,52 @@ func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) 
 	if !ok {
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
 	}
+	la.steerRowMu.Lock()
 	la.mu.Lock()
-	running := la.snap.Status == protocol.AgentStatusRunning && la.steerCh != nil
-	ch := la.steerCh
-	snap := la.snap
-	la.mu.Unlock()
-
-	if !running {
+	if la.snap.Status != protocol.AgentStatusRunning && la.snap.Status != protocol.AgentStatusInitializing {
+		la.mu.Unlock()
+		la.steerRowMu.Unlock()
 		return m.sendMessage(protocol.SendAgentMessageRequest{
 			AgentID: agentID,
 			Text:    text,
 		}, src)
 	}
+	defer la.steerRowMu.Unlock()
 
-	// Record the mid-turn steering prompt in the agent timeline and deliver non-blockingly.
+	la.snap.MoveProposal = nil
+	msg := protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: text, CreatedAt: time.Now().UTC(), Source: src}
+	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) {
+		la.queueFirstLocked(msg)
+		saved, _ := m.store.SaveAgent(la.snap)
+		la.snap = saved
+		la.mu.Unlock()
+		m.broadcastUpdate(saved)
+		return saved, nil
+	}
+
+	// The lock is held until the message is in the channel, so the turn cannot end in between, and only this function writes to it, so there is room.
 	item := protocol.TimelineItem{
 		Type:   protocol.TimelineUserMessage,
 		ID:     "steer-" + uuid.NewString()[:8],
-		TurnID: snap.ActiveTurnID,
-		Text:   "[Steer] " + text,
+		TurnID: la.snap.ActiveTurnID,
+		Text:   steerRowPrefix + text,
 	}
 	if src != nil {
 		item.Text = text
 		item = sourcedMessageItem(item, src)
 		text = formatAgentMessage(item.ID, src, text)
 	}
-	if row, err := m.store.AppendTimelineRow(snap.ID, snap.Epoch, item); err == nil {
-		la.mu.Lock()
+	row, err := m.store.AppendTimelineRow(la.snap.ID, la.snap.Epoch, item)
+	if err == nil {
 		la.snap.LastSequence = row.Sequence
-		la.snap.MoveProposal = nil
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
-		snap = saved
-		la.mu.Unlock()
+	}
+	la.steered = append(la.steered, steeredMessage{sent: text, msg: msg, row: row})
+	la.steerCh <- text
+	snap := la.snap
+	la.mu.Unlock()
+	if err == nil {
 		m.broadcastUpdate(snap)
 		m.broadcastStream(protocol.AgentStreamEvent{
 			Type:      protocol.StreamTimeline,
@@ -722,10 +766,6 @@ func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) 
 			Row:       &row,
 			Timestamp: row.Timestamp,
 		})
-	}
-	select {
-	case ch <- text:
-	default:
 	}
 	return snap, nil
 }
@@ -766,7 +806,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 
 	sink := m.newSink(la, snap, turnID)
 
-	steerCh, stopSteering := la.openSteering()
+	steerCh, stopSteering := m.openSteering(la, snap.Provider, nil)
 	defer stopSteering()
 
 	turnReq := m.turnRequest(la, snap, sysPrompt, agentEnv, turnID, sink)
@@ -786,11 +826,21 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 	m.endTurn(la, snap, sink, startedAt, res, err, hooks)
 }
 
-// openSteering lets messages reach the running turn through the returned channel until stop is called.
-func (la *liveAgent) openSteering() (ch <-chan string, stop func()) {
+// openSteering lets messages reach the running turn of providerID through the returned channel until stop is called; the channel is nil when the provider takes none. rows are the ones a resumed turn already has.
+func (m *Manager) openSteering(la *liveAgent, providerID string, rows []protocol.TimelineRow) (ch <-chan string, stop func()) {
+	if !m.providerCanSteer(providerID) {
+		return nil, func() {}
+	}
+	var steered []steeredMessage
+	for _, r := range rows {
+		if text, ok := strings.CutPrefix(r.Item.Text, steerRowPrefix); ok && isSteerRow(r.Item) {
+			steered = append(steered, steeredMessage{sent: text, msg: protocol.QueuedMessage{Text: text, CreatedAt: r.Timestamp}, row: r})
+		}
+	}
 	steerCh := make(chan string, 8)
 	la.mu.Lock()
 	la.steerCh = steerCh
+	la.steered = steered
 	la.mu.Unlock()
 	return steerCh, func() {
 		la.mu.Lock()
@@ -801,9 +851,98 @@ func (la *liveAgent) openSteering() (ch <-chan string, stop func()) {
 	}
 }
 
+// steerRowPrefix starts the timeline text of a message the user sent into a running turn.
+const steerRowPrefix = "[Steer] "
+
+// steeredMessage is a message handed to the running turn: the text the provider got, the message to queue again when it did not take it, and the row that shows it.
+type steeredMessage struct {
+	sent string
+	msg  protocol.QueuedMessage
+	row  protocol.TimelineRow
+}
+
+// queueFirstLocked puts msgs ahead of the queued prompts, but behind a compaction with the prompt it sends again, and behind the message the turn was interrupted for. Caller holds la.mu.
+func (la *liveAgent) queueFirstLocked(msgs ...protocol.QueuedMessage) {
+	q := la.snap.QueuedMessages
+	at := 0
+	for at < len(q) && q[at].Source != nil && (q[at].Source.Kind == protocol.AgentMessageKindCompaction || q[at].Source.Kind == protocol.AgentMessageKindCompactRetry) {
+		at++
+	}
+	if at == 0 && len(q) > 0 && la.dispatchAfterCancel {
+		at = 1
+	}
+	la.snap.QueuedMessages = slices.Concat(q[:at], msgs, q[at:])
+}
+
+// closeSteeringLocked ends the steering of the running turn and returns the messages nobody read. Caller holds la.mu.
+func (la *liveAgent) closeSteeringLocked() (unread []string) {
+	ch := la.steerCh
+	la.steerCh = nil
+	for {
+		select {
+		case text := <-ch:
+			unread = append(unread, text)
+		default:
+			return unread
+		}
+	}
+}
+
+// requeueSteersLocked queues messages that did not reach their turn ahead of the other prompts and retires the rows that showed them as delivered. The caller holds la.mu, saves la.snap, and broadcasts the returned rows once it released the lock.
+func (m *Manager) requeueSteersLocked(la *liveAgent, undelivered []string) (retired []protocol.TimelineRow) {
+	var msgs []protocol.QueuedMessage
+	for _, text := range undelivered {
+		msg := protocol.QueuedMessage{Text: text, CreatedAt: time.Now().UTC()}
+		if i := slices.IndexFunc(la.steered, func(s steeredMessage) bool { return s.sent == text }); i >= 0 {
+			row := la.steered[i].row
+			msg = la.steered[i].msg
+			la.steered = slices.Delete(la.steered, i, i+1)
+			if row.Sequence > 0 && m.store.RetireTimelineRow(la.snap.ID, row.Sequence) == nil {
+				row.Retired = true
+				retired = append(retired, row)
+			}
+		}
+		msg.ID = "q-" + uuid.NewString()[:8]
+		msgs = append(msgs, msg)
+	}
+	if len(msgs) > 0 {
+		la.queueFirstLocked(msgs...)
+	}
+	return retired
+}
+
+func (m *Manager) broadcastRetired(la *liveAgent, rows []protocol.TimelineRow) {
+	if len(rows) == 0 {
+		return
+	}
+	la.steerRowMu.Lock()
+	defer la.steerRowMu.Unlock()
+	for _, row := range rows {
+		m.broadcastStream(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, AgentID: row.AgentID, TurnID: row.Item.TurnID, Row: &row, Timestamp: time.Now().UTC()})
+	}
+}
+
+// requeueLateSteers queues the messages in undelivered of a turn that does not settle here: it goes on without this daemon, or it was settled before its provider returned.
+func (m *Manager) requeueLateSteers(la *liveAgent, undelivered []string) {
+	if len(undelivered) == 0 {
+		return
+	}
+	la.mu.Lock()
+	if la.deleted {
+		la.mu.Unlock()
+		return
+	}
+	retired := m.requeueSteersLocked(la, undelivered)
+	saved, _ := m.store.SaveAgent(la.snap)
+	la.snap = saved
+	la.mu.Unlock()
+	m.broadcastRetired(la, retired)
+	m.broadcastUpdate(saved)
+}
+
 // newSink returns the sink that stores and streams the output of turn turnID.
 func (m *Manager) newSink(la *liveAgent, snap protocol.AgentSnapshot, turnID string) *managerSink {
-	return &managerSink{
+	s := &managerSink{
 		mgr:     m,
 		la:      la,
 		agentID: snap.ID,
@@ -812,12 +951,23 @@ func (m *Manager) newSink(la *liveAgent, snap protocol.AgentSnapshot, turnID str
 		tools:   make(map[string]*protocol.TimelineRow),
 		red:     m.redactorFor(snap.WorkspaceID),
 	}
+	if turnID != "" {
+		la.mu.Lock()
+		la.sink = s
+		la.mu.Unlock()
+	}
+	return s
 }
 
 // endTurn settles a turn its provider returned from.
 func (m *Manager) endTurn(la *liveAgent, snap protocol.AgentSnapshot, sink *managerSink, startedAt time.Time, res providers.TurnResult, err error, hooks LifecycleHooks) {
 	turnID := sink.turnID
 	if errors.Is(err, providers.ErrTurnDetached) {
+		sink.leave()
+		la.mu.Lock()
+		unread := la.closeSteeringLocked()
+		la.mu.Unlock()
+		m.requeueLateSteers(la, append(res.Undelivered, unread...))
 		m.leaveTurn(snap.ID, turnID)
 		return
 	}
@@ -868,6 +1018,7 @@ func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPro
 		return m.requestPermission(pctx, la, sink, permReq)
 	}
 	req.AskQuestion = func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		sink.passOnText(true)
 		return m.requestQuestion(qctx, la, qReq)
 	}
 	return req
@@ -986,6 +1137,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *ma
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = time.Now().UTC()
 	}
+	sink.passOnText(true)
 	// The provider keeps its own copy of the call; the card, the push, the stored snapshot and the auto reviewer get it with secrets masked.
 	req = sink.redactPermission(req)
 	la.mu.Lock()
@@ -1123,6 +1275,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	if la.snap.ActiveTurnID != turnID {
 		// The stall watchdog already settled this turn; the provider returned after its session was closed.
 		la.mu.Unlock()
+		if res != nil {
+			m.requeueLateSteers(la, res.Undelivered)
+		}
 		return
 	}
 	stalled := la.stalledTurnID == turnID
@@ -1154,6 +1309,11 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		}
 	}
 	m.settleHandoffLocked(la, res, turnErr)
+	var undelivered []string
+	if res != nil {
+		undelivered = res.Undelivered
+	}
+	retired := m.requeueSteersLocked(la, append(undelivered, la.closeSteeringLocked()...))
 	// A provider switch requested during the turn takes effect now that the turn is over.
 	switchFrom := takeStagedSwitchLocked(la)
 	switchResumed := false
@@ -1246,6 +1406,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		m.settleOpenRows(saved.ID, turnID)
 	}
 
+	m.broadcastRetired(la, retired)
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
 		red := m.redactorFor(saved.WorkspaceID)
 		errItem := turnErrorItem(turnID, turnErr)
@@ -1638,6 +1799,7 @@ func (m *Manager) LastReply(agentID string) string {
 }
 
 func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
+	m.saveText(req.AgentID)
 	if req.Direction != "" {
 		return m.fetchTimelinePage(req)
 	}
@@ -1661,15 +1823,18 @@ func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.Fet
 
 // managerSink persists and streams incremental provider output.
 type managerSink struct {
-	mu           sync.Mutex
-	mgr          *Manager
-	la           *liveAgent
-	agentID      string
-	epoch        int
-	turnID       string
-	reasoningRow *protocol.TimelineRow
-	assistantRow *protocol.TimelineRow
-	tools        map[string]*protocol.TimelineRow
+	mu            sync.Mutex
+	mgr           *Manager
+	la            *liveAgent
+	agentID       string
+	epoch         int
+	turnID        string
+	reasoningText streamedText
+	assistantText streamedText
+	// textTimer passes on the text that is held back (see stream_text.go), and over is set once the turn ended or was left to another daemon.
+	textTimer *time.Timer
+	over      bool
+	tools     map[string]*protocol.TimelineRow
 	// earlier holds the rows a turn taken up again after a daemon restart already has, in order (see reattach.go).
 	earlier []protocol.TimelineRow
 	// shown is the text those rows had, by sequence.
@@ -1696,35 +1861,7 @@ func (s *managerSink) OnReasoningDelta(text string) {
 
 // appendReasoningLocked adds redacted reasoning text to the turn's reasoning row.
 func (s *managerSink) appendReasoningLocked(text string) {
-	if text == "" {
-		return
-	}
-	if s.reasoningRow == nil {
-		row, err := s.addRowLocked(protocol.TimelineItem{
-			Type:      protocol.TimelineReasoning,
-			ID:        "rsn-" + uuid.NewString()[:8],
-			TurnID:    s.turnID,
-			Text:      text,
-			Streaming: true,
-		})
-		if err != nil {
-			return
-		}
-		s.reasoningRow = &row
-		s.updateLastSeq(row.Sequence)
-	} else {
-		s.reasoningRow.Item.Text += text
-		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)
-	}
-	rowCopy := *s.reasoningRow
-	s.mgr.broadcastStream(protocol.AgentStreamEvent{
-		Type:      protocol.StreamTimeline,
-		AgentID:   s.agentID,
-		TurnID:    s.turnID,
-		Row:       &rowCopy,
-		Delta:     s.newTextLocked(&rowCopy, text),
-		Timestamp: time.Now().UTC(),
-	})
+	s.appendTextLocked(&s.reasoningText, protocol.TimelineReasoning, "rsn-", text)
 }
 
 func (s *managerSink) OnAssistantDelta(text string) {
@@ -1736,35 +1873,7 @@ func (s *managerSink) OnAssistantDelta(text string) {
 
 // appendAssistantLocked adds redacted reply text to the current assistant row, opening one when there is none.
 func (s *managerSink) appendAssistantLocked(text string) {
-	if text == "" {
-		return
-	}
-	if s.assistantRow == nil {
-		row, err := s.addRowLocked(protocol.TimelineItem{
-			Type:      protocol.TimelineAssistantMessage,
-			ID:        "asst-" + uuid.NewString()[:8],
-			TurnID:    s.turnID,
-			Text:      text,
-			Streaming: true,
-		})
-		if err != nil {
-			return
-		}
-		s.assistantRow = &row
-		s.updateLastSeq(row.Sequence)
-	} else {
-		s.assistantRow.Item.Text += text
-		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
-	}
-	rowCopy := *s.assistantRow
-	s.mgr.broadcastStream(protocol.AgentStreamEvent{
-		Type:      protocol.StreamTimeline,
-		AgentID:   s.agentID,
-		TurnID:    s.turnID,
-		Row:       &rowCopy,
-		Delta:     s.newTextLocked(&rowCopy, text),
-		Timestamp: time.Now().UTC(),
-	})
+	s.appendTextLocked(&s.assistantText, protocol.TimelineAssistantMessage, "asst-", text)
 }
 
 func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.ToolCallDetail) {
@@ -1775,10 +1884,10 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	s.flushStreamsLocked()
 	detail = s.red.RedactDetail(detail)
 	// Reset assistant row so prose after a tool call begins a fresh message block.
-	if s.assistantRow != nil {
-		s.assistantRow.Item.Streaming = false
-		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
-		s.assistantRow = nil
+	if row := s.assistantText.row; row != nil {
+		row.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*row)
+		s.assistantText = streamedText{}
 	}
 	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:       protocol.TimelineToolCall,
@@ -1841,6 +1950,7 @@ func (s *managerSink) turnCut() bool {
 func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.passOnTextLocked(true)
 	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:   protocol.TimelineTodo,
 		TurnID: s.turnID,
@@ -1862,6 +1972,7 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 func (s *managerSink) OnNotice(severity, text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.passOnTextLocked(true)
 	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:     protocol.TimelineNotification,
 		TurnID:   s.turnID,
@@ -1886,20 +1997,34 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.A
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.flushStreamsLocked()
-	if s.reasoningRow != nil && s.reasoningRow.Item.Streaming {
-		s.reasoningRow.Item.Streaming = false
-		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)
+	s.over = true
+	if row := s.reasoningText.row; row != nil && row.Item.Streaming {
+		row.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*row)
+		rowCopy := *row
+		s.mgr.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTimeline,
+			AgentID:   s.agentID,
+			TurnID:    s.turnID,
+			Row:       &rowCopy,
+			Timestamp: time.Now().UTC(),
+		})
 	}
-	if s.assistantRow != nil {
-		s.assistantRow.Item.Streaming = false
-		s.assistantRow.Item.TurnDurationMs = durationMs
-		s.assistantRow.Item.TurnModel = model
+	s.la.mu.Lock()
+	if s.la.sink == s {
+		s.la.sink = nil
+	}
+	s.la.mu.Unlock()
+	if row := s.assistantText.row; row != nil {
+		row.Item.Streaming = false
+		row.Item.TurnDurationMs = durationMs
+		row.Item.TurnModel = model
 		if usage != nil {
 			uCopy := *usage
-			s.assistantRow.Item.TurnUsage = &uCopy
+			row.Item.TurnUsage = &uCopy
 		}
-		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
-		rowCopy := *s.assistantRow
+		_ = s.mgr.store.UpdateTimelineRow(*row)
+		rowCopy := *row
 		s.mgr.broadcastStream(protocol.AgentStreamEvent{
 			Type:      protocol.StreamTimeline,
 			AgentID:   s.agentID,

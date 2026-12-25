@@ -135,6 +135,31 @@ func (c *agentConversation) working() bool {
 	return c.Running() && len(ag.PendingPermissions) == 0 && len(ag.PendingQuestions) == 0
 }
 
+// unread reports whether the agent's history has not been read yet, so that a transcript without rows says nothing (tracked).
+func (c *agentConversation) unread() bool {
+	v := c.View.Get()
+	return v != nil && !v.Loaded.Get()
+}
+
+// historyLoading shows that an unread history is on its way, once that takes long enough to notice. A lost connection and a failed read have a notice of their own.
+func (c *agentConversation) historyLoading(cx *core.Scope, tint func() core.Color) core.Node {
+	slow := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		// The wait starts over when the chat turns to another agent.
+		c.View.Get()
+		slow.Set(false)
+		cx.AfterFunc(200*time.Millisecond, func() { slow.Set(true) })
+	})
+	return core.Show{When: func() bool {
+		v, conn := c.View.Get(), c.app.ConnStatus.Get()
+		return slow.Get() && v != nil && v.Status.Get() == state.TimelineSynced && (conn == "connected" || conn == "")
+	}, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "timeline-loading", Style: core.Style{Padding: core.Symmetric(48, 24), AlignItems: core.AlignCenter}, Children: []core.Node{
+			ui.Spinner{Size: 20, LineWidth: 2, Tint: tint, LabelFunc: func() string { return locales.TimelineLoading(cx) }},
+		}}
+	}}
+}
+
 func setDisclosure(app *state.AppState, key string, on bool) {
 	app.Chat.Disclosure.Update(func(m map[string]bool) map[string]bool { next := maps.Clone(m); next[key] = on; return next })
 }
@@ -186,7 +211,9 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 				Children: []core.Node{
 					core.Show{
 						When: func() bool { return len(c.Timeline.Get()) == 0 },
-						Then: empty,
+						Then: func(cx *core.Scope) core.Node {
+							return core.Show{When: c.unread, Then: func(cx *core.Scope) core.Node { return c.historyLoading(cx, colors.Muted) }, Else: empty}
+						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{Gap: 14, Padding: core.Symmetric(16, 16)},
@@ -283,7 +310,7 @@ func (c *agentConversation) entryNode(cx *core.Scope, item func() chatview.Entry
 	var node core.Node
 	switch item().Kind {
 	case chatview.EntryToolGroup:
-		node = toolGroupNode(cx, c.app, c.agentID, item, c.conv, c.promptRefs)
+		node = toolGroupNode(cx, c.app, c.agentID, item, c.conv, c.promptRefs, func(first, last int64) bool { return c.held.Get().holds(c.agentID(), first, last) })
 	case chatview.EntryTurnSummary:
 		node = turnSummaryNode(cx, item, c.toggleTurn)
 	default:

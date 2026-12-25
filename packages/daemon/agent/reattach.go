@@ -45,10 +45,7 @@ func (m *Manager) ReattachSessions() {
 		return
 	}
 	host := reg.Sessions()
-	host.Prune(func(agentID string) bool {
-		_, ok := m.lookup(agentID)
-		return ok
-	})
+	host.Prune(func(agentID string) bool { return !m.Gone(agentID) })
 	m.mu.RLock()
 	var live []*liveAgent
 	for _, la := range m.agents {
@@ -124,7 +121,7 @@ func (m *Manager) resumeTurn(la *liveAgent, snap protocol.AgentSnapshot, sysProm
 	}
 	m.watchTurn(la, snap.ID, turnID, nil)
 	m.watchTurnLimits(la, snap, turnID, "", m.limitConfig())
-	steerCh, stopSteering := la.openSteering()
+	steerCh, stopSteering := m.openSteering(la, snap.Provider, rows)
 	req.SteerCh = steerCh
 	go func() {
 		defer stopSteering()

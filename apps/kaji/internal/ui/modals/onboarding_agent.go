@@ -27,6 +27,8 @@ func agentLoginCommand(id string) (login, status []string) {
 		return []string{"claude", "auth", "login"}, []string{"claude", "auth", "status"}
 	case "codex":
 		return []string{"codex", "login"}, []string{"codex", "login", "status"}
+	case protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID:
+		return []string{"everyapi", "auth", "login"}, []string{"everyapi", "auth", "status"}
 	case "cursor":
 		return []string{"cursor-agent", "login"}, nil
 	case "opencode":
@@ -85,7 +87,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 		if app.Home.Config.GetUntracked().Provider != id {
 			app.Home.SetDefaultProvider(id)
 		}
-		if id == "codex" && !catalogRequested {
+		if (id == "codex" || id == protocol.EveryAPICodexProviderID) && !catalogRequested {
 			catalogRequested = true
 			app.RefreshProviderCatalog(id, nil)
 		}
@@ -287,7 +289,7 @@ func onboardingLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSna
 				busy.Set(false)
 				if err == nil {
 					info.Set(locales.ShellAgentSignedIn(cx))
-					if p.Provider == "codex" {
+					if p.Provider == "codex" || p.Provider == protocol.EveryAPICodexProviderID {
 						refresh()
 					}
 				} else {
