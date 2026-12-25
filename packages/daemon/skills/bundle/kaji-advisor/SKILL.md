@@ -11,6 +11,12 @@ One agent reads the situation and gives a judgment. You decide what to do; the a
 
 Use the user's request and the current conversation as input. Optional syntax: `[--profile <name>] <question or topic>`.
 
+## Default advisor
+
+Unless the user named a profile, a provider or another skill for the advisor to run, call `ask_advisor` with the question and end your turn. The advisor runs the `Advisor` profile, already gets your conversation, and its advice arrives as a message. Ask follow-up questions with `ask_advisor` too; archive the advisor with `archive_agent` when the topic changes and fresh eyes would serve better. Then give the user the advisor's verdict plus your recommendation.
+
+The rest of this skill is for an advisor of the user's choice, or when `ask_advisor` is not in your tools.
+
 ## Prerequisites
 
 Read the **kaji** skill. Call `list_profiles` before choosing the advisor.

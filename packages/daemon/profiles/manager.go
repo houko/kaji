@@ -26,6 +26,9 @@ func NewManager(st *store.Store) *Manager {
 	return &Manager{store: st}
 }
 
+// AdvisorID is the ID of the built-in profile an agent's advisor starts from (agent.Manager.AskAdvisor). The user's edited copy keeps the ID.
+const AdvisorID = "builtin-advisor"
+
 func builtinProfiles() []protocol.AgentProfile {
 	return []protocol.AgentProfile{
 		{
@@ -56,6 +59,17 @@ func builtinProfiles() []protocol.AgentProfile {
 			Mode:           "full-access",
 			ThinkingOption: "medium",
 			SystemPrompt:   "Reproduce the bug, implement the smallest clean fix, and run tests to verify.",
+			Builtin:        true,
+		},
+		{
+			ID:             AdvisorID,
+			Name:           "Advisor",
+			Description:    "Strong model that other agents ask for advice, plan reviews and help when stuck",
+			Provider:       "claude",
+			Model:          "fable",
+			Mode:           "plan",
+			ThinkingOption: "high",
+			SystemPrompt:   "You advise another agent that does the work. Read the code its question depends on before you answer, and say what you did not check. Give one recommendation with its reasons and the main risk. When you review a plan, name what is wrong or missing in it, or say that it holds. When the agent is stuck, question the assumption behind its attempts and give the next step that tells the possible causes apart. Do not do the work yourself and do not start or message other agents.",
 			Builtin:        true,
 		},
 		{
