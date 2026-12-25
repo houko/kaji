@@ -73,6 +73,8 @@ func galleryMenu(cx *core.Scope, d *state.DesignDraft, g gallery) core.Node {
 		Open:         open.Get,
 		OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		LabelFunc:    label,
+		// The toolkit wraps Face in the trigger's own view, which has to shrink too or a long file name runs over the toolbar.
+		Trigger: ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 		Face: motion.MenuFace{
 			TestID: "design-gallery",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 4), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},

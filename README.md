@@ -37,6 +37,14 @@ providers:
 
 `kaji-cli host install user@server` installs Kaji on a macOS or Linux computer you can reach with SSH and starts its daemon. In the app, add an SSH host and choose **Install / start Kaji**. When you connect to a computer set up this way and its Kaji is older than yours, the app updates it. Agents and terminals keep running meanwhile, and other work, such as a running script, finishes first. When that computer has a different system or processor, Kaji downloads the official release of the same version, checks its signature and copies it over, so the other computer needs no internet access. A version you built yourself has no official release, so it installs only on computers of the same system and processor. If the other computer already has a newer Kaji, update yours first; `kaji-cli host install --downgrade user@server` replaces it with your older version instead.
 
+### Another computer through an AnyTLS server
+
+If your home network already has an [AnyTLS](https://github.com/anytls/anytls-go) server, such as sing-box, Kaji reaches the computers behind it by itself, without a system VPN or another app on the phone. The daemon has to listen on an address that the server can reach (`kaji-cli onboard --listen 192.168.1.10:6767`).
+
+On that computer, `kaji-cli daemon pair --anytls -` reads the link of your server from standard input, `anytls://password@home.example.com:8443/?daemon=192.168.1.10:6767`, and prints a QR code. Scan it with the phone and the computer stays connected wherever you are. The code holds the AnyTLS password, so show it only to your own devices. You can also choose **AnyTLS** when you add a computer in the app and fill in the server, its password and the computer's address.
+
+A server with a self-signed certificate needs the certificate's SHA-256 fingerprint, as `&pinSHA256=` in the link or in the form; `openssl x509 -in cert.pem -noout -fingerprint -sha256` prints it. The app and the command line keep Kaji's own pairing: the AnyTLS password only opens the way to the daemon. The stretch from the AnyTLS server to the daemon is plain WebSocket on your network, as with a direct address.
+
 ### First run
 
 Open Kaji and choose **Try interactive demo workspace** to explore chat, files and diffs with the built-in Demo agent. In Skyport, choose **Use the festival demo** to rehearse a team project.
@@ -66,6 +74,28 @@ providers:
 `kaji demo` runs an isolated host with two sample projects and agents that wait for an answer, work or are done. Only the built-in demo provider runs, so no agent account is used. Its data is deleted when you press Ctrl+C, unless `--home` names a folder to keep it in.
 
 To open it on a phone, run `kaji demo --lan` and scan the QR code with Kaji in the same local network. The code pairs one device. The connection is not encrypted, so use it only in a network you trust.
+
+### Event webhook
+
+Instead of polling `kaji ls`, a script or service that manages agents can have the daemon tell it what happens. Set a URL, and the daemon posts each event there as JSON:
+
+```bash
+kaji-cli daemon config set event_webhook.url http://127.0.0.1:9000/kaji
+kaji-cli daemon config set event_webhook.secret "$SECRET"                       # optional: signs each delivery
+kaji-cli daemon config set event_webhook.events '[agent.idle, agent.failed]'    # optional: all events without it
+```
+
+| Event | Sent when |
+| --- | --- |
+| `agent.started` | a turn starts |
+| `agent.finished`, `agent.failed` | a turn ends; `turn.outcome` is `completed`, `canceled` or `failed`, and `turn.continues` says that another turn follows at once |
+| `agent.idle` | the agent has nothing left to do, with no queued message and nothing it waits for |
+| `agent.state` | the agent's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `idle`, `closed` or `archived` |
+| `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
+
+`agent.parentAgentId` names the agent that started a worker. Events carry titles, IDs and error messages, but no conversation text.
+
+Events arrive one at a time and in order. One that fails is tried up to five times, and `id` stays the same. `sequence` counts up from 1 at each start of the daemon, so a gap means that events were lost: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
 
 ### Updates
 
@@ -171,7 +201,7 @@ The Go workspace contains runnable apps (`apps/`) and shared libraries (`package
 - **`apps/cli/`** — Docker-style CLI & standalone daemon binary (`kaji run [--output-schema]`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs [-f]`, `kaji attach`, `kaji inspect`, `kaji import`, `kaji archive`, `kaji delete`, `kaji agent mode|update|reload|detach`, `kaji daemon run|status|pair|set-password`, `kaji project ls|create|rename|delete`, `kaji workspace ls|create|rename|archive`, `kaji terminal`, `kaji schedule create|ls|inspect|logs|pause|resume|run-once|update|delete|hooks`, `kaji heartbeat`, `kaji provider`, `kaji permit ls|allow|deny`, `kaji plugin`); global `-o table|json|yaml`, `-q`, `--no-headers`, and `--host`/`KAJI_HOST` accepting host:port, ws:// URLs or pairing links
 - **`packages/protocol/`** — Paseo-compatible WebSocket wire protocol (JSON text envelopes + binary terminal & file transfer frames) and shared diff ranking (`diffrank`)
 - **`packages/sshtunnel/`** — SSH transport (`ssh -W`) and remote host bootstrap helpers
-- **`packages/relay/`** — Tailscale pairing: the embedded node and end-to-end encryption (`Noise_NK_25519_ChaChaPoly_SHA256` + legacy NaCl `box` fallback + `kaji://pair` QR offer encoding)
+- **`packages/relay/`** — Tailscale pairing: the embedded node and end-to-end encryption (`Noise_NK_25519_ChaChaPoly_SHA256` + legacy NaCl `box` fallback + `kaji://pair` QR offer encoding), and `anytls`, a client for AnyTLS servers
 - **`packages/client/`** — Cross-platform Go SDK & WebSocket driver (including `TerminalConn` adapting binary terminal frames to `io.ReadWriteCloser`)
 - **`packages/daemon/`** — Pure-Go self-hosted daemon:
   - SQLite (`modernc.org/sqlite`) owned agent timelines, directory sync sequences, workspace labels, schedules, and plugins

@@ -18,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 func NewHostCmd() *cobra.Command {
@@ -48,7 +49,7 @@ func NewHostCmd() *cobra.Command {
 					if h.Disabled {
 						status = "disabled"
 					}
-					fmt.Printf("%-14s %-10s %-20s %s\n", h.ID, status, h.Name, h.URL)
+					fmt.Printf("%-14s %-10s %-20s %s\n", h.ID, status, h.Name, anytls.Redact(h.URL))
 					if h.Error != "" {
 						fmt.Printf("  %s\n", h.Error)
 					}
@@ -63,7 +64,7 @@ func NewHostCmd() *cobra.Command {
 	var bootstrap, asService bool
 	addCmd := &cobra.Command{
 		Use:   "add <url-or-pairing-link> | --ssh <ssh-host>",
-		Short: "Register a remote Kaji daemon host, directly or over SSH (optionally installing kaji there first with --bootstrap)",
+		Short: "Register a remote Kaji daemon host, directly, through an AnyTLS server (anytls://) or over SSH (optionally installing kaji there first with --bootstrap)",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if sshHost != "" {
 				return cobra.NoArgs(cmd, args)

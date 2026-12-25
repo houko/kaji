@@ -447,17 +447,28 @@ func settingItem(cx *core.Scope, app *state.AppState, id string, row core.Node) 
 			})
 		})
 	})
-	return core.View{
-		TestID: "settings-item-" + id,
-		Ref:    ref,
-		StyleFunc: func() core.Style {
+	item := core.View{TestID: "settings-item-" + id, Ref: ref, Children: []core.Node{row}}
+	if motion.Look.Use(cx) != nil {
+		item.StyleFunc = func() core.Style {
 			if highlighted() {
 				return core.Style{Background: ui.Alpha(colors.Accent(), 0.16)}
 			}
 			return core.Style{}
-		},
-		Children: []core.Node{row},
+		}
+		return item
 	}
+	// A wide window's rows have a background of their own, so the highlight lies over them.
+	item.Children = append(item.Children, core.Show{When: highlighted, Then: func(*core.Scope) core.Node {
+		return core.View{
+			TestID:        "settings-highlight",
+			PointerEvents: core.PointerEventsNone,
+			Style:         core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), CornerRadius: 10, BorderWidth: 2},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: ui.Alpha(colors.Accent(), 0.16), BorderColor: colors.Accent()}
+			},
+		}
+	}})
+	return item
 }
 
 // Keep a linked row visible after the temporary search highlight fades.
@@ -882,7 +893,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 						}
 						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), motion.FormRow{
 							Title:  h.Name,
-							Detail: h.URL,
+							Detail: h.Address(),
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{

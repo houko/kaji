@@ -8,17 +8,22 @@ import (
 	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
-// DialTransport opens a WebSocket to a daemon. An ssh:// URL (sshtunnel.ParseURI) reaches the daemon through the system ssh client.
+// DialTransport opens a WebSocket to a daemon. An ssh:// URL (sshtunnel.ParseURI) reaches the daemon through the system ssh client, an anytls:// URL (anytls.ParseURI) through an AnyTLS server.
 func DialTransport(ctx context.Context, rawURL string) (relay.Transport, error) {
 	dialURL := rawURL
 	var opts *websocket.DialOptions
-	if strings.HasPrefix(strings.TrimSpace(rawURL), "ssh://") {
-		var err error
-		if dialURL, opts, err = sshDialOptions(rawURL); err != nil {
-			return nil, err
-		}
+	var err error
+	switch {
+	case strings.HasPrefix(strings.TrimSpace(rawURL), "ssh://"):
+		dialURL, opts, err = sshDialOptions(rawURL)
+	case anytls.IsURI(rawURL):
+		dialURL, opts, err = anyTLSDialOptions(rawURL)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return dialWebSocket(ctx, dialURL, "", opts)
 }
