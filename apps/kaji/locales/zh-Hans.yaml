@@ -7973,3 +7973,39 @@ forgeAccountSignedOut:
   message: "未登录"
 forgeAccountUnknown:
   message: "无法确认登录状态"
+nodesTitle:
+  message: "节点"
+nodeActive:
+  message: "运行中"
+nodeDraining:
+  message: "排空中"
+nodeUpdating:
+  message: "更新中"
+nodeFailed:
+  message: "失败"
+nodeChecking:
+  message: "检查中…"
+nodeUptime:
+  message: "已运行 {duration}"
+nodeSessions:
+  message: "{count} 个会话"
+nodeWorkers:
+  message: "{count} 个工作进程"
+nodesActive:
+  message: "{active}/{total} 运行中"
+nodeCPU:
+  message: "CPU"
+nodeMemory:
+  message: "内存"
+nodeLoad:
+  message: "负载"
+nodeCores:
+  message: "{count} 核"
+nodeMemoryOf:
+  message: "{used} / {total}"
+nodeRunning:
+  message: "{count} 个运行中"
+nodeTerminals:
+  message: "{count} 个终端"
+nodeLoadMinute:
+  message: "1 分钟平均"

@@ -471,6 +471,8 @@ type AppState struct {
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
+	// Nodes is the status of every daemon the app knows, for the Hosts settings.
+	Nodes *NodesState
 
 	// Remote desktop: this device's view of the active host's screen, and who controls the active host
 	RemoteDesktop *RemoteDesktopState
@@ -834,6 +836,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
+	s.Nodes = newNodesState(cx, s)
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
