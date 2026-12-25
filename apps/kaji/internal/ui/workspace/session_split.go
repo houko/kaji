@@ -47,7 +47,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	send := func() { app.SendSplitPrompt(app.SplitDraft.GetUntracked()) }
 	placeholder := func() string {
 		if conversation.Running() {
-			return runningPlaceholder(cx, app, conversation.Agent().Provider)
+			return runningPlaceholder(cx, app, conversation.Session().Provider)
 		}
 		return locales.SessionSplitPlaceholder(cx)
 	}
