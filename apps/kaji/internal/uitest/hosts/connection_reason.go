@@ -44,9 +44,23 @@ func ConnectionReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	ws, err := fixture.DialTestDaemon(t, host).CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Release notes"}, InitialPrompt: "Say hello"})
+	cl := fixture.DialTestDaemon(t, host)
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Release notes"}, InitialPrompt: "Say hello"})
 	if err != nil || ws.Agent == nil {
 		t.Fatalf("create workspace: %v", err)
+	}
+	// Its row moves to another group when the turn ends, away from under a press.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		a, err := cl.GetAgent(ctx, ws.Agent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Status == protocol.AgentStatusIdle {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the turn is still %s", a.Status)
+		}
 	}
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
