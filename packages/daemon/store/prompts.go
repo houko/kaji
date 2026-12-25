@@ -57,7 +57,7 @@ func (s *Store) SaveSavedPrompt(p protocol.SavedPrompt) (protocol.SavedPrompt, e
 
 // ListSavedPrompts returns the daemon-scope prompts sorted by name.
 func (s *Store) ListSavedPrompts() ([]protocol.SavedPrompt, error) {
-	rows, err := s.db.Query(`SELECT data FROM saved_prompts ORDER BY name ASC`)
+	rows, err := s.roDB().Query(`SELECT data FROM saved_prompts ORDER BY name ASC`)
 	if err != nil {
 		return nil, err
 	}

@@ -486,6 +486,9 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 	}
 
+	if resp, err := call("get_session_stats", nil); err == nil {
+		extSession.base, _ = piSessionStats(resp.Data)
+	}
 	if ext != nil {
 		ext.start(extSession)
 	}
@@ -547,27 +550,11 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 
 	// 5. Fetch session stats (tokens & cost) if still healthy.
 	if runErr == nil && ctx.Err() == nil {
-		if statsResp, err := call("get_session_stats", nil); err == nil && len(statsResp.Data) > 0 {
-			var st struct {
-				Tokens struct {
-					Input  int `json:"input"`
-					Output int `json:"output"`
-				} `json:"tokens"`
-				Cost         float64         `json:"cost"`
-				ContextUsage *piContextUsage `json:"contextUsage"`
-			}
-			if json.Unmarshal(statsResp.Data, &st) == nil && (st.Tokens.Input > 0 || st.Tokens.Output > 0 || st.Cost > 0 || st.ContextUsage != nil) {
-				u := protocol.SessionUsage{
-					InputTokens:  st.Tokens.Input,
-					OutputTokens: st.Tokens.Output,
-					TotalCostUSD: st.Cost,
-				}
-				st.ContextUsage.apply(&u)
-				resMu.Lock()
-				result.Usage = &u
-				resMu.Unlock()
-				sink.OnUsage(u)
-			}
+		if u, ok := extSession.usage(); ok {
+			resMu.Lock()
+			result.Usage = &u
+			resMu.Unlock()
+			sink.OnUsage(u)
 		}
 	}
 
