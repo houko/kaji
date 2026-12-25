@@ -29,6 +29,20 @@ func BenchmarkProjectCollapseTurns_2000Rows_LiveTokenStream(b *testing.B) {
 	}
 }
 
+func BenchmarkPhoneTurns_2000Rows_LiveTokenStream(b *testing.B) {
+	rows := makeBenchChatRows(100, 20)
+	tokens := [2]string{"Streaming token A", "Streaming token B"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		rows[len(rows)-1].Item.Text = tokens[i&1]
+		entries := PhoneTurns(rows, true, true, nil)
+		if len(entries) == 0 {
+			b.Fatal("expected entries")
+		}
+	}
+}
+
 func TestProjectCacheInvalidationAndAccuracy(t *testing.T) {
 	rows := makeBenchChatRows(10, 20) // 200 rows (>= minCachedChatRows)
 	check := func(label string, r []protocol.TimelineRow, d Display, open bool, exp func(int64) bool, pin func(string) bool, held func(int64, int64) bool) {

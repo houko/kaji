@@ -361,6 +361,12 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 		w.answer(p)
 		_ = r.Reply(struct{}{}, err)
 	case methodAck:
+		w.mu.Lock()
+		if w.agentScopedCount == 0 {
+			w.mu.Unlock()
+			return
+		}
+		w.mu.Unlock()
 		p, _ := decode[ackParams](r.Params)
 		w.mu.Lock()
 		if w.agentScopedCount > 0 {
@@ -748,14 +754,10 @@ func (s *logSink) add(e entry) {
 func (s *logSink) OnReasoningDelta(text string) { s.add(entry{Kind: kindReasoning, Text: text}) }
 func (s *logSink) OnAssistantDelta(text string) { s.add(entry{Kind: kindAssistant, Text: text}) }
 func (s *logSink) OnToolCallStart(callID, name string, detail *protocol.ToolCallDetail) {
-	var extra *entryExtra
-	if detail != nil {
-		extra = &entryExtra{Detail: detail}
-	}
-	s.add(entry{Kind: kindToolStart, CallID: callID, Tool: name, extra: extra})
+	s.add(entry{Kind: kindToolStart, extra: &entryExtra{CallID: callID, Tool: name, Detail: detail}})
 }
 func (s *logSink) OnToolCallUpdate(callID string, status protocol.ToolCallStatus, detail *protocol.ToolCallDetail) {
-	s.add(entry{Kind: kindToolEnd, CallID: callID, extra: &entryExtra{Status: status, Detail: detail}})
+	s.add(entry{Kind: kindToolEnd, extra: &entryExtra{CallID: callID, Status: status, Detail: detail}})
 }
 func (s *logSink) OnTodos(todos []protocol.TodoItem) {
 	s.add(entry{Kind: kindTodos, extra: &entryExtra{Todos: todos}})

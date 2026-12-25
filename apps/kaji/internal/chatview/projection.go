@@ -58,7 +58,6 @@ const (
 
 // Entry is one row of the projected chat.
 type Entry struct {
-	Kind EntryKind
 	// Key is stable for the same row across projections: "r:<seq>" for a row, "g:<first seq>" for a group, "t:<host seq>" for a turn summary.
 	Key string
 	// Row is the row an EntryRow shows.
@@ -67,31 +66,38 @@ type Entry struct {
 	Calls []protocol.TimelineRow
 	// HostSeq is the sequence of the prompt a turn summary folds the work of.
 	HostSeq int64
+	// Summary counts the work of a group or a folded turn.
+	Summary Summary
+	Kind    EntryKind
 	// Expanded reports whether a turn summary shows its rows beneath it.
 	Expanded bool
 	// Nested marks a row shown inside an expanded turn.
 	Nested bool
-	// Summary counts the work of a group or a folded turn.
-	Summary Summary
 	// Live marks the group the agent works on now: the last entry of a turn that still runs, between two calls as well.
 	Live bool
 	// FirstReply and LastReply mark the replies that open and close what a turn shows of them: the first carries the speaker, the last the actions.
 	FirstReply, LastReply bool
 }
 
-// deliveredPromptTools are the tool calls the daemon projects from prompts it delivered, which start a turn as a user message does (Paseo protocol/timeline-turn.ts).
-var deliveredPromptTools = map[string]bool{
-	"heartbeat":              true,
-	"agent_message":          true,
-	"agent_finished":         true,
-	"agent_errored":          true,
-	"agent_needs_permission": true,
-	"agent_closed":           true,
-	"agent_question":         true,
-	"agent_reply":            true,
-	"plugin_continue":        true,
-	"lock_granted":           true,
-	"lock_lost":              true,
+// isDeliveredPromptTool reports tool calls the daemon projects from prompts it delivered, which start a turn as a user message does (Paseo protocol/timeline-turn.ts).
+func isDeliveredPromptTool(name string) bool {
+	if len(name) < 9 {
+		return false
+	}
+	switch name[0] {
+	case 'a':
+		switch name {
+		case "agent_message", "agent_finished", "agent_errored", "agent_needs_permission", "agent_closed", "agent_question", "agent_reply":
+			return true
+		}
+	case 'h':
+		return name == "heartbeat"
+	case 'l':
+		return name == "lock_granted" || name == "lock_lost"
+	case 'p':
+		return name == "plugin_continue"
+	}
+	return false
 }
 
 // IsTurnTrigger reports whether the row starts a turn when history has no turn IDs.
@@ -104,7 +110,7 @@ func isTurnTriggerPtr(r *protocol.TimelineRow) bool {
 	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
 		return true
 	case protocol.TimelineToolCall:
-		return deliveredPromptTools[r.Item.ToolName]
+		return isDeliveredPromptTool(r.Item.ToolName)
 	}
 	return false
 }

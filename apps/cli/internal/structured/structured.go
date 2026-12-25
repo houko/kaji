@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -71,17 +72,20 @@ func firstNonSpaceByte(b []byte) byte {
 
 // ParseSchema parses and resolves a JSON Schema document, which must be a JSON object.
 func ParseSchema(source []byte) (*Schema, error) {
-	if !json.Valid(source) {
-		var dummy any
-		if err := json.Unmarshal(source, &dummy); err != nil {
-			return nil, fmt.Errorf("parse output schema JSON: %w", err)
-		}
-	}
 	if firstNonSpaceByte(source) != '{' {
+		if !json.Valid(source) {
+			var dummy any
+			if err := json.Unmarshal(source, &dummy); err != nil {
+				return nil, fmt.Errorf("parse output schema JSON: %w", err)
+			}
+		}
 		return nil, errors.New("output schema must be a JSON object")
 	}
 	var js jsonschema.Schema
 	if err := json.Unmarshal(source, &js); err != nil {
+		if !json.Valid(source) {
+			return nil, fmt.Errorf("parse output schema JSON: %w", err)
+		}
 		return nil, fmt.Errorf("parse output schema: %w", err)
 	}
 	resolved, err := js.Resolve(nil)
@@ -315,7 +319,7 @@ func balancedJSON(source string, start int) (string, bool) {
 			depth--
 			if depth == 0 {
 				candidate := strings.TrimSpace(source[start : i+1])
-				if json.Valid([]byte(candidate)) {
+				if json.Valid(unsafe.Slice(unsafe.StringData(candidate), len(candidate))) {
 					return candidate, true
 				}
 				return "", false

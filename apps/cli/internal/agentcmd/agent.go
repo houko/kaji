@@ -976,16 +976,8 @@ func NewLogsCmd() *cobra.Command {
 			}
 			tw := newTimelineWriter(os.Stdout, filter, jsonMode, false)
 			tw.writeHistory(selectRows(rows, since, filter, tail))
-			for _, r := range rows {
-				// Remember every persisted row so live updates of older rows are not reprinted.
-				if r.Item.Type == protocol.TimelineAssistantMessage || r.Item.Type == protocol.TimelineReasoning {
-					tw.streamed[r.Sequence] = true
-				}
-				if r.Item.Type == protocol.TimelineToolCall {
-					tw.toolStatus[r.Sequence] = r.Item.ToolStatus
-				}
-				tw.printed[r.Sequence] = tw.rendering(r.Item)
-			}
+			// Remember every persisted row so live updates of older rows are not reprinted.
+			tw.rememberRows(rows)
 			notice := os.Stdout
 			if jsonMode {
 				notice = os.Stderr
