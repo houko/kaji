@@ -127,7 +127,7 @@ func newBotGroupSetCmd() *cobra.Command {
 					g.ReadOnly = readOnly
 				}
 				// Left out, the daemon keeps the sessions of the members and ends those of the bots that left.
-				g.MemberAgents = nil
+				g.MemberSessions = nil
 				saved, err := cl.UpsertBotGroup(ctx, g)
 				if err != nil {
 					return err

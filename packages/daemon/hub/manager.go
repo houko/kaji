@@ -23,6 +23,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -31,6 +32,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 	"golang.org/x/text/cases"
+	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -311,13 +313,182 @@ func (m *Manager) syncLocalDirectory(req protocol.DirectorySyncRequest) (protoco
 	return res, nil
 }
 
-func isASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
+type stringArena struct {
+	cur []byte
+}
+
+func (a *stringArena) intern(b []byte) string {
+	n := len(b)
+	if n == 0 {
+		return ""
+	}
+	if cap(a.cur)-len(a.cur) < n {
+		a.cur = make([]byte, 0, max(32*1024, n))
+	}
+	start := len(a.cur)
+	a.cur = append(a.cur, b...)
+	// Safe because chunks are strictly append-only and never overwritten after interning.
+	return unsafe.String(unsafe.SliceData(a.cur[start:]), n)
+}
+
+func foldPathCaseNFD(p string, fold cases.Caser, arena *stringArena, midCache map[string]string, buf1, buf2, buf3 *[]byte) string {
+	firstNonASCII := -1
+	hasUpper := false
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if c >= 0x80 {
+			firstNonASCII = i
+			break
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
 		}
 	}
-	return true
+	if firstNonASCII < 0 {
+		if !hasUpper {
+			return p
+		}
+		b := *buf1
+		if cap(b) < len(p) {
+			b = make([]byte, len(p))
+		} else {
+			b = b[:len(p)]
+		}
+		for i := 0; i < len(p); i++ {
+			c := p[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			b[i] = c
+		}
+		*buf1 = b
+		return arena.intern(b)
+	}
+
+	lastNonASCII := len(p) - 1
+	for lastNonASCII > firstNonASCII && p[lastNonASCII] < 0x80 {
+		lastNonASCII--
+	}
+	midStart := firstNonASCII
+	if midStart > 0 && p[midStart-1] != '/' {
+		midStart--
+	}
+	midEnd := lastNonASCII + 1
+	midRaw := p[midStart:midEnd]
+
+	midFolded, hit := midCache[midRaw]
+	if !hit {
+		b1 := norm.NFD.AppendString((*buf1)[:0], midRaw)
+		*buf1 = b1
+
+		b2 := *buf2
+		if cap(b2) < len(b1)*2+16 {
+			b2 = make([]byte, len(b1)*2+16)
+		} else {
+			b2 = b2[:cap(b2)]
+		}
+		var nDst int
+		for {
+			fold.Reset()
+			var err error
+			nDst, _, err = fold.Transform(b2, b1, true)
+			if err == transform.ErrShortDst {
+				b2 = make([]byte, len(b2)*2)
+				continue
+			}
+			break
+		}
+		*buf2 = b2
+		foldedBytes := b2[:nDst]
+		if !norm.NFD.IsNormal(foldedBytes) {
+			b3 := norm.NFD.Append((*buf3)[:0], foldedBytes...)
+			*buf3 = b3
+			foldedBytes = b3
+		}
+		midFolded = arena.intern(foldedBytes)
+		if len(midCache) < 1024 {
+			midCache[midRaw] = midFolded
+		}
+	}
+
+	totalLen := midStart + len(midFolded) + (len(p) - midEnd)
+	out := *buf1
+	if cap(out) < totalLen {
+		out = make([]byte, totalLen)
+	} else {
+		out = out[:totalLen]
+	}
+	for i := 0; i < midStart; i++ {
+		c := p[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		out[i] = c
+	}
+	copy(out[midStart:], midFolded)
+	tailOff := midStart + len(midFolded)
+	for i := midEnd; i < len(p); i++ {
+		c := p[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		out[tailOff+i-midEnd] = c
+	}
+	*buf1 = out
+	if string(out) == p {
+		return p
+	}
+	return arena.intern(out)
+}
+
+func foldPathNFD(p string, arena *stringArena, buf1 *[]byte) string {
+	firstNonASCII := -1
+	for i := 0; i < len(p); i++ {
+		if p[i] >= 0x80 {
+			firstNonASCII = i
+			break
+		}
+	}
+	if firstNonASCII < 0 {
+		return p
+	}
+	b := norm.NFD.AppendString((*buf1)[:0], p)
+	*buf1 = b
+	if string(b) == p {
+		return p
+	}
+	return arena.intern(b)
+}
+
+func foldPathCase(p string, arena *stringArena, buf1 *[]byte) string {
+	hasUpper := false
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if c >= 0x80 {
+			return strings.ToLower(p)
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
+		}
+	}
+	if !hasUpper {
+		return p
+	}
+	b := *buf1
+	if cap(b) < len(p) {
+		b = make([]byte, len(p))
+	} else {
+		b = b[:len(p)]
+	}
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		b[i] = c
+	}
+	*buf1 = b
+	return arena.intern(b)
 }
 
 // forEachFolderAbove visits each ancestor folder of a slash-separated relative path, innermost first, without allocating a slice.
@@ -334,40 +505,41 @@ func forEachFolderAbove(p string, fn func(dir string) bool) {
 func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *protocol.DirectorySyncResult) (toCopy []protocol.DirSyncFileMeta, toDelete []string, err error) {
 	res.TargetReadError = to.ReadError
 	// place is what tells one path from another on the target's disk.
-	var place func(string) string
+	var (
+		place func(string) string
+		arena stringArena
+		buf1  []byte
+		buf2  []byte
+		buf3  []byte
+	)
 	switch {
 	case to.FoldsForm && to.FoldsCase:
-		// The Mac's disks also take ß for ss. Pure ASCII paths skip NFD and full Unicode case folding.
+		// The Mac's disks also take ß for ss. Pure ASCII spans skip NFD and full Unicode case folding.
 		fold := cases.Fold()
-		cache := make(map[string]string, len(from.Files)+len(to.Files))
+		cache := make(map[string]string, max(len(from.Files), len(to.Files)))
+		midCache := make(map[string]string, 16)
 		place = func(p string) string {
 			if cached, ok := cache[p]; ok {
 				return cached
 			}
-			var out string
-			if isASCII(p) {
-				out = strings.ToLower(p)
-			} else {
-				out = norm.NFD.String(fold.String(norm.NFD.String(p)))
-			}
+			out := foldPathCaseNFD(p, fold, &arena, midCache, &buf1, &buf2, &buf3)
 			cache[p] = out
 			return out
 		}
 	case to.FoldsForm:
-		cache := make(map[string]string, len(from.Files)+len(to.Files))
+		cache := make(map[string]string, max(len(from.Files), len(to.Files)))
 		place = func(p string) string {
-			if isASCII(p) {
-				return p
-			}
 			if cached, ok := cache[p]; ok {
 				return cached
 			}
-			out := norm.NFD.String(p)
+			out := foldPathNFD(p, &arena, &buf1)
 			cache[p] = out
 			return out
 		}
 	case to.FoldsCase:
-		place = strings.ToLower
+		place = func(p string) string {
+			return foldPathCase(p, &arena, &buf1)
+		}
 	default:
 		place = func(p string) string { return p }
 	}
@@ -401,13 +573,13 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 	sourceLeftOut, targetLeftOut := places(from.LeftOut), places(to.LeftOut)
 
 	toPlaced := make([]string, len(to.Files))
-	target := make(map[string]protocol.DirSyncFileMeta, len(to.Files))
+	target := make(map[string]int, len(to.Files))
 	// folders tells which of the target's folders hold something that sync leaves out, and so cannot make way for a file.
-	folders := make(map[string]bool, len(to.Files)/2+len(to.LeftOut))
-	for i, f := range to.Files {
-		at := place(f.RelPath)
+	folders := make(map[string]bool, len(to.Files)/4+len(to.LeftOut)+8)
+	for i := range to.Files {
+		at := place(to.Files[i].RelPath)
 		toPlaced[i] = at
-		target[at] = f
+		target[at] = i
 		forEachFolderAbove(at, func(dir string) bool {
 			if _, exists := folders[dir]; exists {
 				return false
@@ -427,11 +599,13 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 	}
 
 	// kept gives the target's spelling of the folders that a sync leaves there, because something in them stays.
-	kept := map[string]string{}
+	var kept map[string]string
 	keepAbove := func(p string) {
 		forEachFolderAbove(p, func(dir string) bool {
 			k := place(dir)
-			if _, exists := kept[k]; exists {
+			if kept == nil {
+				kept = make(map[string]string, 8)
+			} else if _, exists := kept[k]; exists {
 				return false
 			}
 			kept[k] = dir
@@ -442,9 +616,9 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		keepAbove(p)
 	}
 	if len(sourceLeftOut) > 0 {
-		for i, f := range to.Files {
+		for i := range to.Files {
 			if withinPlaced(sourceLeftOut, toPlaced[i]) {
-				keepAbove(f.RelPath)
+				keepAbove(to.Files[i].RelPath)
 			}
 		}
 	}
@@ -466,31 +640,46 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 
 	// Of source files that would share a place, the one the target has already gets it.
 	fromPlaced := make([]string, len(from.Files))
-	fromInTarget := make([]string, len(from.Files))
-	source := make(map[string]bool, len(from.Files))
-	owner := make(map[string]string, len(from.Files))
-	for i, f := range from.Files {
-		it := inTarget(f.RelPath)
-		at := place(f.RelPath)
+	var fromInTarget []string
+	if len(kept) > 0 {
+		fromInTarget = make([]string, len(from.Files))
+	}
+	var source map[string]struct{}
+	if deleteExtra {
+		source = make(map[string]struct{}, len(from.Files))
+	}
+	owner := make(map[string]int, len(from.Files))
+	for i := range from.Files {
+		rel := from.Files[i].RelPath
+		it := rel
+		if len(kept) > 0 {
+			it = inTarget(rel)
+			fromInTarget[i] = it
+		}
+		at := place(rel)
 		fromPlaced[i] = at
-		fromInTarget[i] = it
-		source[it] = true
-		if owner[at] == "" || target[at].RelPath == it {
-			owner[at] = f.RelPath
+		if deleteExtra {
+			source[it] = struct{}{}
+		}
+		if _, hasOwner := owner[at]; !hasOwner {
+			owner[at] = i
+		} else if tidx, ok := target[at]; ok && to.Files[tidx].RelPath == it {
+			owner[at] = i
 		}
 	}
 
-	for i, f := range from.Files {
+	for i := range from.Files {
+		f := &from.Files[i]
 		at := fromPlaced[i]
 		parentIsOwner := false
 		forEachFolderAbove(at, func(dir string) bool {
-			if owner[dir] != "" {
+			if _, ok := owner[dir]; ok {
 				parentIsOwner = true
 				return false
 			}
 			return true
 		})
-		if owner[at] != f.RelPath || withinPlaced(targetLeftOut, at) || parentIsOwner {
+		if ownerIdx, ok := owner[at]; !ok || from.Files[ownerIdx].RelPath != f.RelPath || withinPlaced(targetLeftOut, at) || parentIsOwner {
 			res.LeftOut = append(res.LeftOut, f.RelPath)
 			continue
 		}
@@ -502,8 +691,8 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		if !deleteExtra {
 			var conflictPath string
 			forEachFolderAbove(at, func(dir string) bool {
-				if existing, isFile := target[dir]; isFile {
-					conflictPath = existing.RelPath
+				if tidx, isFile := target[dir]; isFile {
+					conflictPath = to.Files[tidx].RelPath
 					return false
 				}
 				return true
@@ -512,16 +701,22 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 				return nil, nil, fmt.Errorf("nothing was changed: %s is a folder in the source and a file in the target, which only a sync that deletes extra files can replace", conflictPath)
 			}
 		}
-		old, exists := target[at]
-		if deleteExtra && old.RelPath != fromInTarget[i] {
-			// The other spelling is deleted.
-			exists = false
+		tidx, exists := target[at]
+		if exists {
+			old := &to.Files[tidx]
+			it := f.RelPath
+			if len(fromInTarget) > 0 {
+				it = fromInTarget[i]
+			}
+			if deleteExtra && old.RelPath != it {
+				// The other spelling is deleted.
+				exists = false
+			} else if old.SHA256 == f.SHA256 {
+				res.Skipped++
+				continue
+			}
 		}
-		if exists && old.SHA256 == f.SHA256 {
-			res.Skipped++
-			continue
-		}
-		toCopy = append(toCopy, f)
+		toCopy = append(toCopy, *f)
 		res.Bytes += f.Size
 		if exists {
 			res.Updated = append(res.Updated, f.RelPath)
@@ -530,9 +725,9 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		}
 	}
 	if deleteExtra {
-		for i, f := range to.Files {
-			if !source[f.RelPath] && !withinPlaced(sourceLeftOut, toPlaced[i]) {
-				toDelete = append(toDelete, f.RelPath)
+		for i := range to.Files {
+			if _, ok := source[to.Files[i].RelPath]; !ok && !withinPlaced(sourceLeftOut, toPlaced[i]) {
+				toDelete = append(toDelete, to.Files[i].RelPath)
 			}
 		}
 		res.Deleted = toDelete
@@ -627,18 +822,30 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 		}
 	}
 	type pendingFile struct {
-		abs  string
-		meta protocol.DirSyncFileMeta
-		err  error
+		abs      string
+		meta     protocol.DirSyncFileMeta
+		needStat bool
+		leftOut  bool
+		err      error
 	}
-	var pending []pendingFile
+	rootPrefixLen := len(root)
+	if rootPrefixLen > 0 && root[rootPrefixLen-1] != filepath.Separator {
+		rootPrefixLen++
+	}
+	pending := make([]pendingFile, 0, 64)
 	err = filepath.WalkDir(root, func(p string, d os.DirEntry, werr error) error {
 		if p == root {
 			return werr
 		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
+		var rel string
+		if len(p) > rootPrefixLen {
+			rel = p[rootPrefixLen:]
+		} else {
+			var rerr error
+			rel, rerr = filepath.Rel(root, p)
+			if rerr != nil {
+				return rerr
+			}
 		}
 		if _, skip := excludeSet[d.Name()]; skip {
 			out.LeftOut = append(out.LeftOut, filepath.ToSlash(rel))
@@ -659,6 +866,23 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 			return nil
 		}
 		if d.IsDir() {
+			return nil
+		}
+		// Fast path on Unix: when WalkDir already knows this is a regular file from d_type,
+		// skip d.Info() (os.Lstat) and let the hashing worker capture size/mode/mtime via fstat(fd).
+		if runtime.GOOS != "windows" && d.Type().IsRegular() {
+			relSlash := filepath.ToSlash(rel)
+			if store.OwnFile(p) {
+				out.LeftOut = append(out.LeftOut, relSlash)
+				return nil
+			}
+			pending = append(pending, pendingFile{
+				abs:      p,
+				needStat: true,
+				meta: protocol.DirSyncFileMeta{
+					RelPath: relSlash,
+				},
+			})
 			return nil
 		}
 		info, err := d.Info()
@@ -690,6 +914,30 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	if err != nil {
 		return out, err
 	}
+	processOne := func(pf *pendingFile, h hash.Hash, buf []byte) {
+		if pf.needStat {
+			size, mode, modTime, sum, isReg, usedFast, herr := hashRegularFileFast(pf.abs, h, buf)
+			if usedFast {
+				if herr != nil {
+					pf.err = herr
+				} else if !isReg {
+					pf.leftOut = true
+				} else {
+					pf.meta.Size = size
+					pf.meta.Mode = mode
+					pf.meta.ModTime = modTime
+					pf.meta.SHA256 = sum
+				}
+				return
+			}
+		}
+		sum, herr := fileSHA256With(pf.abs, h, buf)
+		if herr != nil {
+			pf.err = herr
+		} else {
+			pf.meta.SHA256 = sum
+		}
+	}
 	if len(pending) >= 4 {
 		workers := min(runtime.GOMAXPROCS(0), 8, len(pending))
 		var next atomic.Int64
@@ -707,28 +955,26 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 					if idx >= len(pending) {
 						return
 					}
-					sum, herr := fileSHA256With(pending[idx].abs, h, *buf)
-					if herr != nil {
-						pending[idx].err = herr
-					} else {
-						pending[idx].meta.SHA256 = sum
-					}
+					processOne(&pending[idx], h, *buf)
 				}
 			}()
 		}
 		wg.Wait()
-	} else {
+	} else if len(pending) > 0 {
+		h := sha256Pool.Get().(hash.Hash)
+		buf := copyBufPool.Get().(*[]byte)
 		for i := range pending {
-			sum, herr := fileSHA256(pending[i].abs)
-			if herr != nil {
-				pending[i].err = herr
-			} else {
-				pending[i].meta.SHA256 = sum
-			}
+			processOne(&pending[i], h, *buf)
 		}
+		sha256Pool.Put(h)
+		copyBufPool.Put(buf)
 	}
 	out.Files = make([]protocol.DirSyncFileMeta, 0, len(pending))
 	for i := range pending {
+		if pending[i].leftOut {
+			out.LeftOut = append(out.LeftOut, pending[i].meta.RelPath)
+			continue
+		}
 		if pending[i].err != nil {
 			unreadable(pending[i].err)
 			continue
@@ -1242,7 +1488,9 @@ func fileSHA256With(path string, h hash.Hash, buf []byte) (string, error) {
 	}
 	var sum [sha256.Size]byte
 	h.Sum(sum[:0])
-	return hex.EncodeToString(sum[:]), nil
+	var hexBuf [sha256.Size * 2]byte
+	hex.Encode(hexBuf[:], sum[:])
+	return string(hexBuf[:]), nil
 }
 
 func copySyncFile(src, root, rel string, mode os.FileMode) error {

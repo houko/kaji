@@ -61,13 +61,13 @@ func ComposerSaysWhatReturnDoes(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Watch the build", InitialAgent: &protocol.AgentConfig{Provider: "harbor", Model: "kaji-fast", Mode: "default", ThinkingOption: "medium", Title: "Watch the build"}})
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Watch the build", InitialSession: &protocol.SessionConfig{Provider: "harbor", Model: "kaji-fast", Mode: "default", ThinkingOption: "medium", Title: "Watch the build"}})
 	if err != nil || res.Agent == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
-	app.WaitFor("id:agent-composer", 5*time.Second)
+	app.WaitFor("id:session-composer", 5*time.Second)
 
 	const queues, steers = `^\S+ queues a message for after this turn$`, `^\S+ queues a message, (\S+) steers the running turn$`
 	says := func(composer, want string) string {
@@ -83,7 +83,7 @@ func ComposerSaysWhatReturnDoes(t *testing.T) {
 	}
 
 	// 1. Idle, with a model that has several thinking efforts, then with one that has none, and back.
-	says("agent-composer", `^Ask an agent`)
+	says("session-composer", `^Ask a session`)
 	chip("^Harbor · Kaji Demo Fast · Medium · ")
 	app.Screenshot("composer-return/01-idle")
 	choose := func(model string) {
@@ -102,9 +102,9 @@ func ComposerSaysWhatReturnDoes(t *testing.T) {
 	chip("^Harbor · Kaji Demo Fast · Medium · ")
 
 	// 2. The agent runs, and can be steered: the text names the key, follows a change of it, and leaves it out once it has none.
-	app.Type("id:agent-composer", "Follow the build log, hang forever")
+	app.Type("id:session-composer", "Follow the build log, hang forever")
 	app.Key("enter")
-	before := says("agent-composer", steers)
+	before := says("session-composer", steers)
 	app.Screenshot("composer-return/02-running")
 	bind := func(combo string) {
 		t.Helper()
@@ -112,30 +112,30 @@ func ComposerSaysWhatReturnDoes(t *testing.T) {
 		app.Settle()
 	}
 	bind("mod+shift+j")
-	if after := says("agent-composer", steers); after == before {
+	if after := says("session-composer", steers); after == before {
 		t.Fatalf("with another key the composer still says %q", after)
 	}
 	bind("")
-	says("agent-composer", queues)
+	says("session-composer", queues)
 	bind("mod+enter")
-	if after := says("agent-composer", steers); after != before {
+	if after := says("session-composer", steers); after != before {
 		t.Fatalf("with the key it had the composer says %q, not %q", after, before)
 	}
 
 	// 3. An agent whose provider takes nothing into a turn, beside the first: the split composer says that Return queues and no more.
-	other, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: res.Workspace.ID, Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Title: "Review the build"}, Prompt: "Read the build log, hang forever"})
+	other, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: res.Workspace.ID, Cwd: dir, Config: protocol.SessionConfig{Provider: "demo", Title: "Review the build"}, Prompt: "Read the build log, hang forever"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:agent-tab-"+other.ID, 5*time.Second)
-	app.Press("id:agent-tab-" + res.Agent.ID)
-	app.Post(func() { st.OpenAgentSplit(other.ID) })
-	app.WaitFor("id:pane-agent-split", 5*time.Second)
-	says("agent-split-composer", queues)
-	says("agent-composer", steers)
+	app.WaitFor("id:session-tab-"+other.ID, 5*time.Second)
+	app.Press("id:session-tab-" + res.Agent.ID)
+	app.Post(func() { st.OpenSessionSplit(other.ID) })
+	app.WaitFor("id:pane-session-split", 5*time.Second)
+	says("session-split-composer", queues)
+	says("session-composer", steers)
 	app.Screenshot("composer-return/03-split")
-	app.Press("id:agent-split-ungroup")
-	app.WaitForGone("id:pane-agent-split", 3*time.Second)
+	app.Press("id:session-split-ungroup")
+	app.WaitForGone("id:pane-session-split", 3*time.Second)
 
 	// 4. In a narrow window the chip still starts with the model.
 	app.Resize(900, 700)
@@ -145,13 +145,13 @@ func ComposerSaysWhatReturnDoes(t *testing.T) {
 	app.Resize(1280, 820)
 
 	// 5. A permission that waits goes before what Return does otherwise.
-	asks, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: res.Workspace.ID, Cwd: dir, Config: protocol.AgentConfig{Provider: "harbor", Title: "Check the build"}, Prompt: "Run shell verification with permission"})
+	asks, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: res.Workspace.ID, Cwd: dir, Config: protocol.SessionConfig{Provider: "harbor", Title: "Check the build"}, Prompt: "Run shell verification with permission"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:agent-tab-"+asks.ID, 5*time.Second)
-	app.Press("id:agent-tab-" + asks.ID)
+	app.WaitFor("id:session-tab-"+asks.ID, 5*time.Second)
+	app.Press("id:session-tab-" + asks.ID)
 	app.WaitFor("id:attention-slot >> id:permission-card", 8*time.Second)
-	says("agent-composer", `^Type a reason and send to deny$`)
+	says("session-composer", `^Type a reason and send to deny$`)
 	app.Screenshot("composer-return/05-permission")
 }

@@ -31,11 +31,11 @@ func startNodes(t *testing.T, w, h core.Points, idiom core.Idiom, appearance str
 		t.Cleanup(func() { d.Close() })
 		return d
 	}
-	// The second daemon can run agents in workers and has none, as no agent runs there.
+	// The second daemon can run sessions in workers and has none, as no session runs there.
 	local, remote := start(""), start("/usr/bin/false")
 	cl := fixture.DialTestDaemon(t, local)
 	for _, title := range []string{"Fix the login", "Write the changelog"} {
-		ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: title, InitialAgent: &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: "Run shell verification with permission"})
+		ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: title, InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: "Run shell verification with permission"})
 		if err != nil {
 			t.Fatal(err)
 		}

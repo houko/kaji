@@ -4,6 +4,7 @@ package resources
 
 import (
 	"context"
+	"os"
 	"sync"
 	"time"
 	"unsafe"
@@ -176,16 +177,25 @@ func fillDarwinTaskInfo(p *procInfo, sc *darwinProcScratch) {
 	p.CPUTime = time.Duration(float64(sc.ti.TotalUser+sc.ti.TotalSystem) * machTimeScale)
 }
 
-func kinfoElapsed(kp *unix.KinfoProc, now time.Time) time.Duration {
-	started := time.Unix(kp.Proc.P_starttime.Sec, int64(kp.Proc.P_starttime.Usec)*1000)
-	if d := now.Sub(started); d > 0 {
-		return d
+var darwinEUID = uint32(os.Geteuid())
+
+func canInspectDarwinTask(kp *unix.KinfoProc) bool {
+	if darwinEUID == 0 {
+		return true
+	}
+	return kp.Eproc.Ucred.Uid == darwinEUID || kp.Eproc.Pcred.P_ruid == darwinEUID || kp.Eproc.Pcred.P_svuid == darwinEUID
+}
+
+func kinfoElapsedNano(kp *unix.KinfoProc, nowUnixNano int64) time.Duration {
+	startNano := kp.Proc.P_starttime.Sec*1e9 + int64(kp.Proc.P_starttime.Usec)*1000
+	if d := nowUnixNano - startNano; d > 0 {
+		return time.Duration(d)
 	}
 	return 0
 }
 
 // listProcesses reads every process from the kernel in one kern.proc.all sysctl plus
-// one proc_pidinfo(PROC_PIDTASKINFO) call per PID (which returns both CPU time and RSS).
+// proc_pidinfo(PROC_PIDTASKINFO) for inspectable PIDs (skipping cross-UID PIDs that always fail EPERM for non-root).
 func listProcesses(ctx context.Context) ([]procInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -198,7 +208,7 @@ func listProcesses(ctx context.Context) ([]procInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	nowUnixNano := time.Now().UnixNano()
 	procs := make([]procInfo, 0, len(kprocs))
 	for i := range kprocs {
 		kp := &kprocs[i]
@@ -209,9 +219,11 @@ func listProcesses(ctx context.Context) ([]procInfo, error) {
 		info := procInfo{
 			PID:     pid,
 			PPID:    int(kp.Eproc.Ppid),
-			Elapsed: kinfoElapsed(kp, now),
+			Elapsed: kinfoElapsedNano(kp, nowUnixNano),
 		}
-		fillDarwinTaskInfo(&info, sc)
+		if canInspectDarwinTask(kp) {
+			fillDarwinTaskInfo(&info, sc)
+		}
 		procs = append(procs, info)
 	}
 	return procs, nil
@@ -236,6 +248,7 @@ func listProcessesForOwners(ctx context.Context, owners []Owner) ([]procInfo, er
 		return nil, err
 	}
 	now := time.Now()
+	nowUnixNano := now.UnixNano()
 	n := len(kprocs)
 	sc.pidTable.reset(n)
 	for i := range kprocs {
@@ -300,7 +313,7 @@ func listProcessesForOwners(ctx context.Context, owners []Owner) ([]procInfo, er
 		}
 		visited[rIdx>>6] |= 1 << (uint(rIdx) & 63)
 		kp := &kprocs[rIdx]
-		rootElapsed := kinfoElapsed(kp, now)
+		rootElapsed := kinfoElapsedNano(kp, nowUnixNano)
 		rootInfo := procInfo{
 			PID:     int(kp.Proc.P_pid),
 			PPID:    int(kp.Eproc.Ppid),
@@ -320,14 +333,14 @@ func listProcessesForOwners(ctx context.Context, owners []Owner) ([]procInfo, er
 		for len(stack) > 0 {
 			cur := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			pElapsed := kinfoElapsed(&kprocs[cur], now)
+			pElapsed := kinfoElapsedNano(&kprocs[cur], nowUnixNano)
 			for c1 := firstChild[cur]; c1 != 0; c1 = nextSibling[c1-1] {
 				cIdx := c1 - 1
 				if (visited[cIdx>>6] & (1 << (uint(cIdx) & 63))) != 0 {
 					continue
 				}
 				ckp := &kprocs[cIdx]
-				cElapsed := kinfoElapsed(ckp, now)
+				cElapsed := kinfoElapsedNano(ckp, nowUnixNano)
 				if pElapsed > 0 && cElapsed > pElapsed+startSlack {
 					continue
 				}

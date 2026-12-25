@@ -18,15 +18,15 @@ import (
 
 type queuedDrag struct{ key, id string }
 
-func queueRow(cx *core.Scope, app *state.AppState, agentID func() string, queued func() []protocol.QueuedMessage, item func() protocol.QueuedMessage, index func() int) core.Node {
-	owner := agentID()
-	key := app.Chat.AgentDraftKey(owner)
+func queueRow(cx *core.Scope, app *state.AppState, sessionID func() string, queued func() []protocol.QueuedMessage, item func() protocol.QueuedMessage, index func() int) core.Node {
+	owner := sessionID()
+	key := app.Chat.SessionDraftKey(owner)
 	disabled := func() bool {
-		a := app.Agent(owner)
-		if a == nil || owner != agentID() || key != app.Chat.AgentDraftKey(owner) {
+		a := app.Session(owner)
+		if a == nil || owner != sessionID() || key != app.Chat.SessionDraftKey(owner) {
 			return true
 		}
-		_, _, _, moved := protocol.AgentMovedTo(*a)
+		_, _, _, moved := protocol.SessionMovedTo(*a)
 		return moved || app.QueueMoving(owner)
 	}
 	colors := ui.ColorsOf(cx)
@@ -146,7 +146,7 @@ func queueActions(cx *core.Scope, app *state.AppState, owner string, item func()
 			motion.Action{
 				TestID: "queue-promote", Disabled: disabled,
 				TextFunc: func() string {
-					if a := app.Agent(owner); a != nil && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || a.ActiveTurnID != "") {
+					if a := app.Session(owner); a != nil && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || a.ActiveTurnID != "") {
 						return locales.QueueStopAndSend(cx)
 					}
 					return locales.QueueSendNow(cx)

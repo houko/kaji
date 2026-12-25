@@ -11,18 +11,18 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// AgentLaunchConfig is the daemon-private part of an agent's creation config. It never travels to clients because MCP server entries can carry credentials in env or headers.
-type AgentLaunchConfig struct {
+// SessionLaunchConfig is the daemon-private part of a session's creation config. It never travels to clients because MCP server entries can carry credentials in env or headers.
+type SessionLaunchConfig struct {
 	SystemPrompt    string                              `json:"systemPrompt,omitempty"`
 	McpServers      map[string]protocol.McpServerConfig `json:"mcpServers,omitempty"`
 	InjectKajiTools bool                                `json:"injectKajiTools,omitempty"`
 }
 
-// FinishSubscription records that a caller agent wants to hear when a child agent finishes, errors, needs permission or is closed.
+// FinishSubscription records that a caller session wants to hear when a child session finishes, errors, needs permission or is closed.
 type FinishSubscription struct {
-	ID            string `json:"id"`
-	CallerAgentID string `json:"callerAgentId"`
-	ChildAgentID  string `json:"childAgentId"`
+	ID              string `json:"id"`
+	CallerSessionID string `json:"callerSessionId"`
+	ChildSessionID  string `json:"childSessionId"`
 	// FollowingSince is set once the child ended a turn with queued work; the subscription then follows it until it settles or the follow limit passes.
 	FollowingSince *time.Time `json:"followingSince,omitempty"`
 	// ReportedTurnID is the child's turn that already messaged the caller directly, so its end needs no notice.
@@ -34,9 +34,9 @@ type FinishSubscription struct {
 	CreatedAt time.Time `json:"createdAt"`
 	// Branch is the branch a swarm worker commits its work to; the report about its end names it.
 	Branch string `json:"branch,omitempty"`
-	// Remote is set for a child on a connected host, whose ChildAgentID is then the reference <serverId>/<agentId>. The daemon asks that host how the child is doing.
+	// Remote is set for a child on a connected host, whose ChildSessionID is then the reference <serverId>/<sessionId>. The daemon asks that host how the child is doing.
 	Remote *RemoteChild `json:"remote,omitempty"`
-	// Queued is set while a swarm task waits for room on a host. ChildAgentID is then the ID its worker will get.
+	// Queued is set while a swarm task waits for room on a host. ChildSessionID is then the ID its worker will get.
 	Queued *SwarmTask `json:"queued,omitempty"`
 }
 
@@ -53,15 +53,15 @@ type SwarmTask struct {
 // Swarm is what the workers of one swarm have in common. It lives until the message about all of them is out, so a restarted daemon can start the workers that are still queued.
 type Swarm struct {
 	// ID is the GroupID of the swarm's finish subscriptions.
-	ID            string `json:"id"`
-	CallerAgentID string `json:"callerAgentId"`
+	ID              string `json:"id"`
+	CallerSessionID string `json:"callerSessionId"`
 	// RepoDir is the caller's checkout, and BaseSHA, RemoteURL and Pushed the commit its workers start from.
-	RepoDir   string                `json:"repoDir"`
-	BaseSHA   string                `json:"baseSha,omitempty"`
-	RemoteURL string                `json:"remoteUrl,omitempty"`
-	Pushed    bool                  `json:"pushed,omitempty"`
-	Config    protocol.AgentConfig  `json:"config"`
-	Budget    *protocol.ChildBudget `json:"budget,omitempty"`
+	RepoDir   string                 `json:"repoDir"`
+	BaseSHA   string                 `json:"baseSha,omitempty"`
+	RemoteURL string                 `json:"remoteUrl,omitempty"`
+	Pushed    bool                   `json:"pushed,omitempty"`
+	Config    protocol.SessionConfig `json:"config"`
+	Budget    *protocol.ChildBudget  `json:"budget,omitempty"`
 	// MaxWorkers caps the workers that run at once; 0 leaves it to the load of the hosts.
 	MaxWorkers int `json:"maxWorkers,omitempty"`
 	// Canvas means the workers paint on the caller's canvas instead of changing code.
@@ -72,7 +72,7 @@ type Swarm struct {
 type RemoteChild struct {
 	ServerID    string `json:"serverId"`
 	HostName    string `json:"hostName"`
-	AgentID     string `json:"agentId"`
+	SessionID   string `json:"sessionId"`
 	WorkspaceID string `json:"workspaceId"`
 	Title       string `json:"title,omitempty"`
 	// RepoDir is the caller's checkout and BaseSHA the commit the worker started from.
@@ -80,12 +80,12 @@ type RemoteChild struct {
 	BaseSHA string `json:"baseSha"`
 }
 
-// ParentQuestion is a child agent's open ask_parent question; the child awaits the parent's reply until the question is answered, times out or either agent goes away.
+// ParentQuestion is a child session's open ask_parent question; the child awaits the parent's reply until the question is answered, times out or either session goes away.
 type ParentQuestion struct {
-	ID            string `json:"id"`
-	AskerAgentID  string `json:"askerAgentId"`
-	ParentAgentID string `json:"parentAgentId"`
-	Question      string `json:"question"`
+	ID              string `json:"id"`
+	AskerSessionID  string `json:"askerSessionId"`
+	ParentSessionID string `json:"parentSessionId"`
+	Question        string `json:"question"`
 	// Deadline is when the asker stops waiting and is told to continue on its own; nil waits indefinitely.
 	Deadline  *time.Time `json:"deadline,omitempty"`
 	CreatedAt time.Time  `json:"createdAt"`
@@ -93,16 +93,16 @@ type ParentQuestion struct {
 
 func (s *Store) migrateOrchestration() error {
 	_, err := s.db.Exec(`
-CREATE TABLE IF NOT EXISTS agent_launch_configs (
-	agent_id TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS session_launch_configs (
+	session_id TEXT PRIMARY KEY,
 	data TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS finish_subscriptions (
 	id TEXT PRIMARY KEY,
-	caller_agent_id TEXT NOT NULL,
-	child_agent_id TEXT NOT NULL,
+	caller_session_id TEXT NOT NULL,
+	child_session_id TEXT NOT NULL,
 	data TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
 );
@@ -113,14 +113,14 @@ CREATE TABLE IF NOT EXISTS swarms (
 );
 
 CREATE TABLE IF NOT EXISTS canvases (
-	agent_id TEXT PRIMARY KEY,
+	session_id TEXT PRIMARY KEY,
 	data TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS parent_questions (
 	id TEXT PRIMARY KEY,
-	asker_agent_id TEXT NOT NULL,
-	parent_agent_id TEXT NOT NULL,
+	asker_session_id TEXT NOT NULL,
+	parent_session_id TEXT NOT NULL,
 	data TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
 );
@@ -128,8 +128,8 @@ CREATE TABLE IF NOT EXISTS parent_questions (
 	return err
 }
 
-// SaveAgentLaunchConfig persists the private launch config of an agent.
-func (s *Store) SaveAgentLaunchConfig(agentID string, cfg AgentLaunchConfig) error {
+// SaveSessionLaunchConfig persists the private launch config of a session.
+func (s *Store) SaveSessionLaunchConfig(sessionID string, cfg SessionLaunchConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := json.Marshal(cfg)
@@ -137,31 +137,31 @@ func (s *Store) SaveAgentLaunchConfig(agentID string, cfg AgentLaunchConfig) err
 		return err
 	}
 	_, err = s.db.Exec(`
-		INSERT INTO agent_launch_configs(agent_id, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(agent_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, agentID, string(b), time.Now().UTC().UnixNano())
+		INSERT INTO session_launch_configs(session_id, data, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT(session_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+	`, sessionID, string(b), time.Now().UTC().UnixNano())
 	return err
 }
 
-// GetAgentLaunchConfig loads the private launch config of an agent.
-func (s *Store) GetAgentLaunchConfig(agentID string) (AgentLaunchConfig, bool, error) {
+// GetSessionLaunchConfig loads the private launch config of a session.
+func (s *Store) GetSessionLaunchConfig(sessionID string) (SessionLaunchConfig, bool, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT data FROM agent_launch_configs WHERE agent_id = ?`, agentID).Scan(&raw)
+	err := s.db.QueryRow(`SELECT data FROM session_launch_configs WHERE session_id = ?`, sessionID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return AgentLaunchConfig{}, false, nil
+		return SessionLaunchConfig{}, false, nil
 	}
 	if err != nil {
-		return AgentLaunchConfig{}, false, err
+		return SessionLaunchConfig{}, false, err
 	}
-	var cfg AgentLaunchConfig
+	var cfg SessionLaunchConfig
 	return cfg, true, json.Unmarshal([]byte(raw), &cfg)
 }
 
-// DeleteAgentLaunchConfig removes the private launch config of a deleted agent.
-func (s *Store) DeleteAgentLaunchConfig(agentID string) error {
+// DeleteSessionLaunchConfig removes the private launch config of a deleted session.
+func (s *Store) DeleteSessionLaunchConfig(sessionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM agent_launch_configs WHERE agent_id = ?`, agentID)
+	_, err := s.db.Exec(`DELETE FROM session_launch_configs WHERE session_id = ?`, sessionID)
 	return err
 }
 
@@ -174,9 +174,9 @@ func (s *Store) SaveFinishSubscription(sub FinishSubscription) error {
 		return err
 	}
 	_, err = s.db.Exec(`
-		INSERT INTO finish_subscriptions(id, caller_agent_id, child_agent_id, data, updated_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET caller_agent_id=excluded.caller_agent_id, child_agent_id=excluded.child_agent_id, data=excluded.data, updated_at=excluded.updated_at
-	`, sub.ID, sub.CallerAgentID, sub.ChildAgentID, string(b), time.Now().UTC().UnixNano())
+		INSERT INTO finish_subscriptions(id, caller_session_id, child_session_id, data, updated_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET caller_session_id=excluded.caller_session_id, child_session_id=excluded.child_session_id, data=excluded.data, updated_at=excluded.updated_at
+	`, sub.ID, sub.CallerSessionID, sub.ChildSessionID, string(b), time.Now().UTC().UnixNano())
 	return err
 }
 
@@ -252,29 +252,29 @@ func (s *Store) DeleteSwarm(id string) error {
 	return err
 }
 
-// SaveCanvas inserts or replaces the picture on an agent's canvas.
-func (s *Store) SaveCanvas(agentID string, data []byte) error {
+// SaveCanvas inserts or replaces the picture on a session's canvas.
+func (s *Store) SaveCanvas(sessionID string, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`INSERT INTO canvases(agent_id, data) VALUES (?, ?) ON CONFLICT(agent_id) DO UPDATE SET data=excluded.data`, agentID, string(data))
+	_, err := s.db.Exec(`INSERT INTO canvases(session_id, data) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET data=excluded.data`, sessionID, string(data))
 	return err
 }
 
-// LoadCanvas returns the picture on an agent's canvas, nil when it has none.
-func (s *Store) LoadCanvas(agentID string) ([]byte, error) {
+// LoadCanvas returns the picture on a session's canvas, nil when it has none.
+func (s *Store) LoadCanvas(sessionID string) ([]byte, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT data FROM canvases WHERE agent_id = ?`, agentID).Scan(&raw)
+	err := s.db.QueryRow(`SELECT data FROM canvases WHERE session_id = ?`, sessionID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	return []byte(raw), err
 }
 
-// DeleteCanvas removes the canvas of a deleted agent.
-func (s *Store) DeleteCanvas(agentID string) error {
+// DeleteCanvas removes the canvas of a deleted session.
+func (s *Store) DeleteCanvas(sessionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM canvases WHERE agent_id = ?`, agentID)
+	_, err := s.db.Exec(`DELETE FROM canvases WHERE session_id = ?`, sessionID)
 	return err
 }
 
@@ -287,9 +287,9 @@ func (s *Store) SaveParentQuestion(q ParentQuestion) error {
 		return err
 	}
 	_, err = s.db.Exec(`
-		INSERT INTO parent_questions(id, asker_agent_id, parent_agent_id, data, updated_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET asker_agent_id=excluded.asker_agent_id, parent_agent_id=excluded.parent_agent_id, data=excluded.data, updated_at=excluded.updated_at
-	`, q.ID, q.AskerAgentID, q.ParentAgentID, string(b), time.Now().UTC().UnixNano())
+		INSERT INTO parent_questions(id, asker_session_id, parent_session_id, data, updated_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET asker_session_id=excluded.asker_session_id, parent_session_id=excluded.parent_session_id, data=excluded.data, updated_at=excluded.updated_at
+	`, q.ID, q.AskerSessionID, q.ParentSessionID, string(b), time.Now().UTC().UnixNano())
 	return err
 }
 

@@ -20,21 +20,21 @@ import (
 
 // TurnRequest holds all inputs for running one turn on an agent provider.
 type TurnRequest struct {
-	AgentID        string
+	SessionID      string
 	TurnID         string
 	Cwd            string
 	Prompt         string
-	Attachments    []protocol.AgentAttachment
+	Attachments    []protocol.SessionAttachment
 	Model          string
 	Mode           string
 	ThinkingOption string
 	SystemPrompt   string
 	McpServers     map[string]protocol.McpServerConfig
-	Env            map[string]string // extra environment for the provider process (KAJI_AGENT_ID, KAJI_AGENT_CWD, KAJI_WORKSPACE_ID)
-	Resume         *protocol.AgentPersistenceHandle
+	Env            map[string]string // extra environment for the provider process (KAJI_SESSION_ID, KAJI_SESSION_CWD, KAJI_WORKSPACE_ID)
+	Resume         *protocol.SessionPersistenceHandle
 	SteerCh        <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
-	AskPermission  func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error)
-	AskQuestion    func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error)
+	AskPermission  func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionDecision, error)
+	AskQuestion    func(ctx context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error)
 	// Options are the agent's provider options (feature toggles and provider-specific keys), already deep-merged over the provider profile defaults.
 	Options map[string]any
 	// Launch carries a provider profile's command and environment overrides.
@@ -43,8 +43,8 @@ type TurnRequest struct {
 	// Detachable marks a turn whose caller can take it up again after a daemon restart, so it may run in a worker process. Such a caller calls TurnResult.Settle once the outcome is stored.
 	Detachable bool
 	// AskPermissionResponse is the optional detailed variant of AskPermission; see AskPermissionDetailed.
-	AskPermissionResponse func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error)
-	// LaunchEnv and Wrap are plugin launch-only contributions (agent.open.before) applied to the harness process.
+	AskPermissionResponse func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error)
+	// LaunchEnv and Wrap are plugin launch-only contributions (session.open.before) applied to the harness process.
 	LaunchEnv map[string]string
 	Wrap      []string
 }
@@ -57,13 +57,13 @@ type EventSink interface {
 	OnToolCallUpdate(callID string, status protocol.ToolCallStatus, detail *protocol.ToolCallDetail)
 	OnTodos(todos []protocol.TodoItem)
 	OnNotice(severity, text string)
-	OnUsage(usage protocol.AgentUsage)
+	OnUsage(usage protocol.SessionUsage)
 }
 
 // TurnResult returns final turn metadata and updated persistence handle.
 type TurnResult struct {
-	Persistence *protocol.AgentPersistenceHandle
-	Usage       *protocol.AgentUsage
+	Persistence *protocol.SessionPersistenceHandle
+	Usage       *protocol.SessionUsage
 	LastText    string
 	// Model names the model that answered, for a provider whose model is not chosen in Kaji. It is empty when the agent's own model did.
 	Model string
@@ -88,7 +88,7 @@ type Provider interface {
 	Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry
 	Capabilities() protocol.AgentCapabilityFlags
 	RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error)
-	ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error)
+	ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error)
 }
 
 // Registry manages built-in, plugin, and custom ACP coding agent providers.
@@ -102,7 +102,7 @@ type Registry struct {
 	versionCache map[string]string
 	invalid      []string
 	// sessions runs provider sessions outside the daemon; nil keeps them in it.
-	sessions SessionHost
+	sessionHost SessionHost
 	// shimDir holds the EveryAPI launch shims; shimErr is why there are none.
 	shimDir string
 	shimErr error
@@ -285,7 +285,7 @@ func NewRegistry(cfg protocol.DaemonConfig) *Registry {
 // NewRegistryWithSessions is NewRegistry for the daemon whose data directory is home, with the sessions of the providers that support it running on host.
 func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host SessionHost) *Registry {
 	r := &Registry{
-		sessions:     host,
+		sessionHost:  host,
 		providers:    make(map[string]Provider),
 		versionCache: make(map[string]string),
 	}
@@ -369,14 +369,14 @@ func (r *Registry) newProfile(id, kind string, base Provider, conf protocol.Prov
 
 // hosted returns p with its turns running on the registry's session host, or p itself where there is no host or p has to run in the daemon.
 func (r *Registry) hosted(p Provider) Provider {
-	if r.sessions == nil {
+	if r.sessionHost == nil {
 		return p
 	}
 	adapter, ok := adapterOf(p)
 	if !ok {
 		return p
 	}
-	return r.sessions.Wrap(p, adapter)
+	return r.sessionHost.Wrap(p, adapter)
 }
 
 // helperStopper is implemented by providers that keep helper processes alive beyond a single call (Claude's per-agent sessions). With force every helper stops now; without it helpers still in use stop once released.
@@ -438,7 +438,7 @@ func (r *Registry) shutdown(force bool) {
 }
 
 // Sessions returns the host that runs provider sessions outside the daemon, or nil.
-func (r *Registry) Sessions() SessionHost { return r.sessions }
+func (r *Registry) SessionHost() SessionHost { return r.sessionHost }
 
 // InvalidProfiles lists providers.<id> entries that could not be registered and why.
 func (r *Registry) InvalidProfiles() []string {
@@ -668,7 +668,7 @@ func (r *Registry) ListAllSessions(ctx context.Context, cwd string) []protocol.P
 
 	var out []protocol.ProviderSessionSummary
 	for _, p := range provs {
-		list, err := p.ListSessions(ctx, cwd)
+		list, err := p.ListProviderSessions(ctx, cwd)
 		if err == nil && len(list) > 0 {
 			out = append(out, list...)
 		}
@@ -955,15 +955,15 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 	return ""
 }
 
-var defaultAgentModes = []protocol.AgentMode{
+var defaultSessionModes = []protocol.SessionMode{
 	{ID: "default", Label: "Default", Description: "Ask before running risky tools"},
 	{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
 	autoMode,
 	{ID: "full-access", Label: "Full access", Description: "Auto-approve edits and commands"},
 }
 
-func defaultModes() []protocol.AgentMode {
-	return defaultAgentModes
+func defaultModes() []protocol.SessionMode {
+	return defaultSessionModes
 }
 
 type cachedISOSecond struct {
@@ -984,14 +984,14 @@ func nowISO() string {
 	return s
 }
 
-func appendAttachmentsToPrompt(prompt string, attachments []protocol.AgentAttachment) string {
+func appendAttachmentsToPrompt(prompt string, attachments []protocol.SessionAttachment) string {
 	if len(attachments) == 0 {
 		return prompt
 	}
 	var b strings.Builder
 	b.WriteString(prompt)
-	// Forge issues and change requests carry their content inline, and quoted responses and agent references are reference blocks, so they render as text instead of file references.
-	var files []protocol.AgentAttachment
+	// Forge issues and change requests carry their content inline, and quoted responses and session references are reference blocks, so they render as text instead of file references.
+	var files []protocol.SessionAttachment
 	for _, a := range attachments {
 		if protocol.IsForgeAttachment(a) {
 			b.WriteString("\n\n")

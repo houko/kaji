@@ -16,21 +16,21 @@ func TestTitleSourceBackfill(t *testing.T) {
 	}
 	defer st.Close()
 
-	agents := []struct {
-		snap   protocol.AgentSnapshot
+	sessions := []struct {
+		snap   protocol.SessionSnapshot
 		prompt string
 		want   protocol.TitleSource
 	}{
-		{protocol.AgentSnapshot{ID: "derived", Title: "Fix the retry test"}, "Fix the retry test\nwith backoff", protocol.TitleSourceAuto},
-		{protocol.AgentSnapshot{ID: "cut", Title: protocol.DeriveAgentTitle(strings.Repeat("a", 60))}, strings.Repeat("a", 60), protocol.TitleSourceAuto},
-		{protocol.AgentSnapshot{ID: "unprompted", Title: protocol.DefaultAgentTitle}, "", protocol.TitleSourceAuto},
-		{protocol.AgentSnapshot{ID: "renamed", Title: "Billing work"}, "Fix the retry test", protocol.TitleSourceUser},
-		{protocol.AgentSnapshot{ID: "named-unprompted", Title: "Release helper"}, "", protocol.TitleSourceUser},
-		{protocol.AgentSnapshot{ID: "side", Title: "Side chat", SideChatOf: "derived"}, "", protocol.TitleSourceAuto},
-		{protocol.AgentSnapshot{ID: "kept", Title: "Billing work", TitleSource: protocol.TitleSourceAuto}, "Fix the retry test", protocol.TitleSourceAuto},
+		{protocol.SessionSnapshot{ID: "derived", Title: "Fix the retry test"}, "Fix the retry test\nwith backoff", protocol.TitleSourceAuto},
+		{protocol.SessionSnapshot{ID: "cut", Title: protocol.DeriveSessionTitle(strings.Repeat("a", 60))}, strings.Repeat("a", 60), protocol.TitleSourceAuto},
+		{protocol.SessionSnapshot{ID: "unprompted", Title: protocol.DefaultSessionTitle}, "", protocol.TitleSourceAuto},
+		{protocol.SessionSnapshot{ID: "renamed", Title: "Billing work"}, "Fix the retry test", protocol.TitleSourceUser},
+		{protocol.SessionSnapshot{ID: "named-unprompted", Title: "Release helper"}, "", protocol.TitleSourceUser},
+		{protocol.SessionSnapshot{ID: "side", Title: "Side chat", SideChatOf: "derived"}, "", protocol.TitleSourceAuto},
+		{protocol.SessionSnapshot{ID: "kept", Title: "Billing work", TitleSource: protocol.TitleSourceAuto}, "Fix the retry test", protocol.TitleSourceAuto},
 	}
-	for _, a := range agents {
-		if _, err := st.SaveAgent(a.snap); err != nil {
+	for _, a := range sessions {
+		if _, err := st.SaveSession(a.snap); err != nil {
 			t.Fatal(err)
 		}
 		if a.prompt != "" {
@@ -60,13 +60,13 @@ func TestTitleSourceBackfill(t *testing.T) {
 	if err := st.migrateTitleSources(); err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range agents {
-		got, _, err := st.GetAgent(a.snap.ID)
+	for _, a := range sessions {
+		got, _, err := st.GetSession(a.snap.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got.TitleSource != a.want {
-			t.Errorf("agent %s: title source %q, want %q", a.snap.ID, got.TitleSource, a.want)
+			t.Errorf("session %s: title source %q, want %q", a.snap.ID, got.TitleSource, a.want)
 		}
 	}
 	for _, w := range workspaces {
@@ -80,13 +80,13 @@ func TestTitleSourceBackfill(t *testing.T) {
 	}
 
 	// A second run leaves recorded sources alone.
-	if _, err := st.db.Exec(`UPDATE agents SET data = json_set(data, '$.title', 'Changed') WHERE id = 'derived'`); err != nil {
+	if _, err := st.db.Exec(`UPDATE sessions SET data = json_set(data, '$.title', 'Changed') WHERE id = 'derived'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.migrateTitleSources(); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := st.GetAgent("derived"); got.TitleSource != protocol.TitleSourceAuto {
+	if got, _, _ := st.GetSession("derived"); got.TitleSource != protocol.TitleSourceAuto {
 		t.Fatalf("second backfill changed a recorded source to %q", got.TitleSource)
 	}
 }
@@ -98,7 +98,7 @@ func TestFirstExchange(t *testing.T) {
 	}
 	defer st.Close()
 	if p, r, err := st.FirstExchange("none"); p != "" || r != "" || err != nil {
-		t.Fatalf("FirstExchange of an unprompted agent = %q, %q, %v", p, r, err)
+		t.Fatalf("FirstExchange of an unprompted session = %q, %q, %v", p, r, err)
 	}
 	for _, it := range []protocol.TimelineItem{
 		{Type: protocol.TimelineUserMessage, TurnID: "t1", Text: "Fix the parser"},

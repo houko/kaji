@@ -518,3 +518,179 @@ func TestSingleflightConcurrentCoalescing(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestDirectWorktreesParityAndCoherence(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	testGit := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	testGit("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testGit("add", "-A")
+	testGit("commit", "-m", "init")
+
+	wtParent := t.TempDir()
+	wt1 := filepath.Join(wtParent, "wt-1")
+	wt2 := filepath.Join(wtParent, "wt-2")
+	testGit("worktree", "add", "-b", "feat/one", wt1)
+	testGit("worktree", "add", "--detach", wt2)
+
+	svc := NewService()
+	layout, ok := svc.repoLayout(ctx, dir)
+	if !ok {
+		t.Fatal("expected repoLayout")
+	}
+	direct, ok := readDirectWorktrees(layout)
+	if !ok {
+		t.Fatal("expected readDirectWorktrees to succeed")
+	}
+	// Compare against raw git worktree list --porcelain.
+	out, err := runGit(ctx, layout.topLevel, "--no-optional-locks", "worktree", "list", "--porcelain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var viaGit []protocol.WorktreeEntry
+	var cur *protocol.WorktreeEntry
+	flush := func() {
+		if cur != nil && cur.Path != "" {
+			if len(viaGit) == 0 {
+				cur.Main = true
+			}
+			viaGit = append(viaGit, *cur)
+		}
+		cur = nil
+	}
+	for _, raw := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			flush()
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			flush()
+			cur = &protocol.WorktreeEntry{Path: strings.TrimPrefix(line, "worktree ")}
+		case cur != nil && strings.HasPrefix(line, "HEAD "):
+			cur.Head = strings.TrimPrefix(line, "HEAD ")
+		case cur != nil && strings.HasPrefix(line, "branch "):
+			cur.Branch = strings.TrimPrefix(strings.TrimPrefix(line, "branch "), "refs/heads/")
+		case cur != nil && line == "bare":
+			cur.Bare = true
+		}
+	}
+	flush()
+	if len(direct) != len(viaGit) {
+		t.Fatalf("worktrees count = %d, want %d\ndirect=%+v\ngit=%+v", len(direct), len(viaGit), direct, viaGit)
+	}
+	for i := range direct {
+		if direct[i] != viaGit[i] {
+			t.Fatalf("worktree[%d] = %+v, want %+v", i, direct[i], viaGit[i])
+		}
+	}
+	// Removing a worktree must immediately reflect in ListWorktrees.
+	testGit("worktree", "remove", "--force", wt2)
+	after, err := svc.ListWorktrees(ctx, dir)
+	if err != nil || len(after) != 2 {
+		t.Fatalf("ListWorktrees after remove = %+v, err=%v", after, err)
+	}
+}
+
+func TestMergeBaseCacheAndGitAttributesCoherence(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	testGit := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	testGit("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testGit("add", "-A")
+	testGit("commit", "-m", "c1")
+	c1 := testGit("rev-parse", "HEAD")
+
+	testGit("checkout", "-b", "feat/x")
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n// edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testGit("add", "-A")
+	testGit("commit", "-m", "c2")
+
+	svc := NewService()
+	pc1 := svc.PromptContext(ctx, dir, "main")
+	if pc1.MergeBase != c1 {
+		t.Fatalf("MergeBase = %q, want %q", pc1.MergeBase, c1)
+	}
+	// Advance main to a new commit and merge it into feat/x -> MergeBase must update immediately.
+	testGit("checkout", "main")
+	if err := os.WriteFile(filepath.Join(dir, "m.go"), []byte("package m\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testGit("add", "-A")
+	testGit("commit", "-m", "m1")
+	m1 := testGit("rev-parse", "HEAD")
+	testGit("checkout", "feat/x")
+	testGit("merge", "--no-edit", "main")
+
+	pc2 := svc.PromptContext(ctx, dir, "main")
+	if pc2.MergeBase != m1 {
+		t.Fatalf("MergeBase after advancing main = %q, want %q", pc2.MergeBase, m1)
+	}
+
+	// Verify DiffWithOptionsWorkingTree immediately picks up a newly added .gitattributes.
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n// working tree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d1, err := svc.DiffWithOptions(ctx, dir, DiffOptions{Mode: protocol.DiffModeWorkingTree})
+	if err != nil || len(d1.Files) != 1 || d1.Files[0].Generated {
+		t.Fatalf("before .gitattributes: %+v err=%v", d1.Files, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("a.go linguist-generated\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d2, err := svc.DiffWithOptions(ctx, dir, DiffOptions{Mode: protocol.DiffModeWorkingTree})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var foundA bool
+	for _, f := range d2.Files {
+		if f.Path == "a.go" {
+			foundA = true
+			if !f.Generated {
+				t.Fatalf("expected a.go marked generated after adding .gitattributes: %+v", f)
+			}
+		}
+	}
+	if !foundA {
+		t.Fatalf("missing a.go in diff: %+v", d2.Files)
+	}
+}

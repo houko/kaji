@@ -544,6 +544,10 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 var nlByte = []byte{'\n'}
 
 func searchOneFile(file cachedRegularFile, matcher *lineMatcher, maxMatches int, buf []byte) ([]protocol.FileContentMatch, bool, []byte) {
+	// Before the file is opened, not once it matches: closing it is what drops the locks of the database.
+	if store.OwnFile(file.absPath) {
+		return nil, false, buf
+	}
 	data, buf, ok := readRegularFileForSearch(file.absPath, buf, contentSearchMaxFileSize)
 	if !ok {
 		return nil, false, buf
@@ -595,11 +599,6 @@ func searchOneFile(file cachedRegularFile, matcher *lineMatcher, maxMatches int,
 				}
 			}
 		}
-	}
-
-	// Defer OwnFile check until a file actually matches to skip stat overhead on non-matching files.
-	if store.OwnFile(file.absPath) {
-		return nil, false, buf
 	}
 
 	var matches []protocol.FileContentMatch

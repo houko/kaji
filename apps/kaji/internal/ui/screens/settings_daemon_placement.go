@@ -68,7 +68,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 						LabelFunc: func() string { return locales.SettingsPlacementAccept(cx) },
 					},
 				}),
-				limit("agents", locales.SettingsPlacementAgents, func(c *protocol.PlacementConfig) *int { return &c.MaxSessions }, func() string { return locales.SettingsPlacementDefault(cx) }, strconv.Itoa, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32),
+				limit("sessions", locales.SettingsPlacementSessions, func(c *protocol.PlacementConfig) *int { return &c.MaxSessions }, func() string { return locales.SettingsPlacementDefault(cx) }, strconv.Itoa, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32),
 				limit("cpu", locales.SettingsPlacementCPU, func(c *protocol.PlacementConfig) *int { return &c.MaxCPUPercent }, or(percent(protocol.DefaultPlacementMaxCPUPercent)), percent, 30, 40, 50, 60, 70, 90, 100),
 				limit("memory", locales.SettingsPlacementMemory, func(c *protocol.PlacementConfig) *int { return &c.MaxMemoryPercent }, or(percent(protocol.DefaultPlacementMaxMemoryPercent)), percent, 40, 50, 60, 70, 80, 90),
 				limit("disk", locales.SettingsPlacementDisk, func(c *protocol.PlacementConfig) *int { return &c.MinFreeDiskGB }, or(space(protocol.DefaultPlacementMinFreeDiskGB)), space, 2, 5, 20, 50, 100),

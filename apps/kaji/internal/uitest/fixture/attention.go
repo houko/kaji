@@ -11,16 +11,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 )
 
-// ReadWorkspaceFinish lets the workspace's agents finish, marks their finish read and waits until its sidebar row no longer offers Mark as read, so a row press that follows restores the workspace's layout instead of opening the agent (AppState.OpenAttention).
+// ReadWorkspaceFinish lets the workspace's sessions finish, marks their finish read and waits until its sidebar row no longer offers Mark as read, so a row press that follows restores the workspace's layout instead of opening the session (AppState.OpenAttention).
 func ReadWorkspaceFinish(t *testing.T, app *nsgotest.App, cl *client.Client, wsID string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	agents, err := cl.ListAgents(ctx, wsID, false)
+	sessions, err := cl.ListSessions(ctx, wsID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range agents {
+	for _, a := range sessions {
 		if _, err := cl.WaitForFinish(ctx, a.ID, 10000); err != nil {
 			t.Fatal(err)
 		}

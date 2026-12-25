@@ -23,11 +23,11 @@ func stoppedInventory(home string) ([]string, error) {
 		return nil, err
 	}
 	defer lock.Release()
-	agents, err := store.ReadStoppedAgents(home)
+	sessions, err := store.ReadStoppedSessions(home)
 	if err != nil {
 		return nil, err
 	}
-	return devrelease.IdleAgents(agents)
+	return devrelease.IdleSessions(sessions)
 }
 
 func (l *Lab) prepare(ctx context.Context, name string) error {
@@ -35,7 +35,7 @@ func (l *Lab) prepare(ctx context.Context, name string) error {
 }
 func (l *Lab) prepareMove(ctx context.Context, name string, automatic bool) error {
 	g := l.Groups[name]
-	if g == nil || g.Agent == "" {
+	if g == nil || g.Session == "" {
 		return errors.New("unknown or incomplete group")
 	}
 	if g.Move != nil || g.Owner == l.Active {
@@ -53,14 +53,14 @@ func (l *Lab) prepareMove(ctx context.Context, name string, automatic bool) erro
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(ids, g.Agent) || (g.Child != nil && !g.Child.Delivered && !slices.Contains(ids, g.Child.ID)) {
+		if !slices.Contains(ids, g.Session) || (g.Child != nil && !g.Child.Delivered && !slices.Contains(ids, g.Child.ID)) {
 			return errors.New("stopped inventory lacks a task")
 		}
-		if len(g.StoppedAgents) > 0 && !slices.Equal(g.StoppedAgents, ids) {
+		if len(g.StoppedSessions) > 0 && !slices.Equal(g.StoppedSessions, ids) {
 			return errors.New("group changed since stop")
 		}
-		g.StoppedAgents = ids
-		g.Move = &Transfer{From: g.Owner, To: l.Active, Phase: "prepared", Agents: ids, Automatic: automatic, Stopped: true}
+		g.StoppedSessions = ids
+		g.Move = &Transfer{From: g.Owner, To: l.Active, Phase: "prepared", Sessions: ids, Automatic: automatic, Stopped: true}
 		if err = l.save(); err != nil {
 			g.Move = nil
 		}
@@ -87,11 +87,11 @@ func (l *Lab) prepareMove(ctx context.Context, name string, automatic bool) erro
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(ids, g.Agent) {
+	if !slices.Contains(ids, g.Session) {
 		_, _ = cl.CancelPrepareRestart(ctx)
-		return errors.New("parent agent missing")
+		return errors.New("parent session missing")
 	}
-	g.Move = &Transfer{From: g.Owner, To: l.Active, Phase: "prepared", Agents: ids, Automatic: automatic}
+	g.Move = &Transfer{From: g.Owner, To: l.Active, Phase: "prepared", Sessions: ids, Automatic: automatic}
 	if err = l.save(); err != nil {
 		_, _ = cl.CancelPrepareRestart(ctx)
 		g.Move = nil
@@ -130,7 +130,7 @@ func (l *Lab) moveWriter(ctx context.Context, name, target string) error {
 			return err
 		}
 		ids, err := devrelease.Freeze(ctx, cl)
-		if err == nil && !slices.Equal(m.Agents, ids) {
+		if err == nil && !slices.Equal(m.Sessions, ids) {
 			_, _ = cl.CancelPrepareRestart(ctx)
 			err = errors.New("group changed since prepare")
 		}
@@ -147,8 +147,8 @@ func (l *Lab) moveWriter(ctx context.Context, name, target string) error {
 		return err
 	}
 	defer cl.Close()
-	for _, id := range m.Agents {
-		a, err := cl.GetAgent(ctx, id)
+	for _, id := range m.Sessions {
+		a, err := cl.GetSession(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -174,7 +174,7 @@ func (l *Lab) transfer(ctx context.Context, name, step string) error {
 		if n := len(g.History); n > 0 {
 			last := g.History[n-1]
 			if step == "abort" && last.Phase == "aborted" || step != "abort" && last.Phase == "committed" && last.To == g.Owner {
-				if len(g.StoppedAgents) > 0 {
+				if len(g.StoppedSessions) > 0 {
 					return nil
 				}
 				return l.deliverChild(ctx, name)
@@ -246,14 +246,14 @@ func (l *Lab) child(ctx context.Context, name, provider, prompt string) error {
 	}
 	defer cl.Close()
 	g := l.Groups[name]
-	if prompt == "" || provider == "" || g.Agent == "" {
+	if prompt == "" || provider == "" || g.Session == "" {
 		return errors.New("missing child request")
 	}
-	parent, err := cl.GetAgent(ctx, g.Agent)
+	parent, err := cl.GetSession(ctx, g.Session)
 	if err != nil {
 		return err
 	}
-	key := devrelease.Hash([]byte(g.Agent + "\x00" + provider + "\x00" + prompt))
+	key := devrelease.Hash([]byte(g.Session + "\x00" + provider + "\x00" + prompt))
 	if g.Child != nil {
 		if key == g.Child.Key {
 			return nil
@@ -262,7 +262,7 @@ func (l *Lab) child(ctx context.Context, name, provider, prompt string) error {
 			return errors.New("a child result is still outstanding")
 		}
 	}
-	a, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: parent.WorkspaceID, Cwd: g.Cwd, Prompt: prompt, Config: protocol.AgentConfig{Provider: provider, ParentAgentID: g.Agent}, IdempotencyKey: "child-" + key})
+	a, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: parent.WorkspaceID, Cwd: g.Cwd, Prompt: prompt, Config: protocol.SessionConfig{Provider: provider, ParentSessionID: g.Session}, IdempotencyKey: "child-" + key})
 	if err != nil {
 		return err
 	}
@@ -286,14 +286,14 @@ func (l *Lab) deliverChild(ctx context.Context, name string) error {
 	}
 	defer cl.Close()
 	if c.Result == "" {
-		a, err := cl.GetAgent(ctx, c.ID)
+		a, err := cl.GetSession(ctx, c.ID)
 		if err != nil {
 			return err
 		}
-		if a.Status != protocol.AgentStatusIdle && a.Status != protocol.AgentStatusError {
+		if a.Status != protocol.SessionStatusIdle && a.Status != protocol.SessionStatusError {
 			return fmt.Errorf("%w: child still running", devrelease.ErrBusy)
 		}
-		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: c.ID, Limit: 100, Direction: protocol.TimelineDirectionTail})
+		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: c.ID, Limit: 100, Direction: protocol.TimelineDirectionTail})
 		if err != nil {
 			return err
 		}
@@ -312,7 +312,7 @@ func (l *Lab) deliverChild(ctx context.Context, name string) error {
 			return err
 		}
 	}
-	_, err = cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: g.Agent, SourceAgentID: c.ID, ClientMessageID: "result-" + c.Key, Text: c.Result})
+	_, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: g.Session, SourceSessionID: c.ID, ClientMessageID: "result-" + c.Key, Text: c.Result})
 	if err != nil {
 		return err
 	}
@@ -348,6 +348,6 @@ func (l *Lab) stop(ctx context.Context, name string) error {
 	if err = devrelease.Shutdown(l.home(name), true); err != nil {
 		return err
 	}
-	g.StoppedAgents = ids
+	g.StoppedSessions = ids
 	return l.save()
 }

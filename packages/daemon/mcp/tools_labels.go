@@ -26,7 +26,7 @@ type workspaceMuteInput struct {
 	Until       string `json:"until,omitempty" jsonschema:"End of the mute as an RFC 3339 timestamp within a year; omit to mute until unmuted"`
 }
 
-// registerLabelTools registers label and notification mute tools: agents organize workspaces with labels the user filters the sidebar by, and quiet a workspace that would otherwise notify on every round.
+// registerLabelTools registers label and notification mute tools: sessions organize workspaces with labels the user filters the sidebar by, and quiet a workspace that would otherwise notify on every round.
 func (s *Server) registerLabelTools(c *catalog) {
 	const g = protocol.KajiToolGroupWorkspace
 

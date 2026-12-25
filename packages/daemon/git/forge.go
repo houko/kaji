@@ -26,11 +26,14 @@ func (s *Service) ListWorktrees(ctx context.Context, cwd string) ([]protocol.Wor
 		return nil, errors.New("not a git repository")
 	}
 	if ctx.Err() != nil {
-		return s.listWorktreesUncached(ctx, cwd)
+		return s.listWorktreesUncached(ctx, cwd, layout)
+	}
+	if entries, ok := readDirectWorktrees(layout); ok {
+		return entries, nil
 	}
 	runCtx := context.WithoutCancel(ctx)
 	ch := s.worktreeFlight.DoChan(layout.commonDir, func() (any, error) {
-		return s.listWorktreesUncached(runCtx, layout.topLevel)
+		return s.listWorktreesUncached(runCtx, layout.topLevel, layout)
 	})
 	select {
 	case res := <-ch:
@@ -43,7 +46,10 @@ func (s *Service) ListWorktrees(ctx context.Context, cwd string) ([]protocol.Wor
 	}
 }
 
-func (s *Service) listWorktreesUncached(ctx context.Context, cwd string) ([]protocol.WorktreeEntry, error) {
+func (s *Service) listWorktreesUncached(ctx context.Context, cwd string, layout repoLayout) ([]protocol.WorktreeEntry, error) {
+	if entries, ok := readDirectWorktrees(layout); ok {
+		return entries, nil
+	}
 	out, err := runGit(ctx, cwd, "--no-optional-locks", "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err

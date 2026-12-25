@@ -51,14 +51,14 @@ func (c *Client) MoveBoardCard(ctx context.Context, req protocol.BoardCardMoveRe
 	return out, err
 }
 
-// StartBoardCard starts a To do card in its own workspace and agent, or in an existing agent's chat.
+// StartBoardCard starts a To do card in its own workspace and session, or in an existing session's chat.
 func (c *Client) StartBoardCard(ctx context.Context, req protocol.BoardCardStartRequest) (protocol.BoardCard, error) {
 	var out protocol.BoardCard
 	err := c.Call(ctx, protocol.MsgBoardCardStartReq, req, &out)
 	return out, err
 }
 
-// SendBackBoardCard sends a card's agent a message and returns the card to in progress.
+// SendBackBoardCard sends a card's session a message and returns the card to in progress.
 func (c *Client) SendBackBoardCard(ctx context.Context, cardID, message string) (protocol.BoardCard, error) {
 	var out protocol.BoardCard
 	err := c.Call(ctx, protocol.MsgBoardCardSendBackReq, protocol.BoardCardSendBackRequest{CardID: cardID, Message: message}, &out)

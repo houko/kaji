@@ -20,7 +20,7 @@ type Service struct {
 	st      *store.Store
 	keyPath string
 
-	mu     sync.Mutex
+	mu     sync.RWMutex
 	sealer *sealer
 	// redactors caches each workspace's redactor until a secret changes; gen counts the changes, so a redactor built from rows read before one is not cached after it.
 	redactors map[string]*Redactor
@@ -37,6 +37,13 @@ func NewService(st *store.Store, homeDir string) *Service {
 }
 
 func (s *Service) getSealer() (sealer, error) {
+	s.mu.RLock()
+	if s.sealer != nil {
+		sl := *s.sealer
+		s.mu.RUnlock()
+		return sl, nil
+	}
+	s.mu.RUnlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sealer != nil {
@@ -234,10 +241,10 @@ func (s *Service) Redactor(workspaceID string) *Redactor {
 			key = ws.ProjectID + "/" + workspaceID
 		}
 	}
-	s.mu.Lock()
+	s.mu.RLock()
 	r, ok := s.redactors[key]
 	gen := s.gen
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if ok {
 		return r
 	}

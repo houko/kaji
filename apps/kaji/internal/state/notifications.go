@@ -21,12 +21,12 @@ const testNotificationID = "kaji:test-notification"
 
 // --- Retirement (Cindy's notification reconciliation) ---
 
-// retireNotifications compares the attention each notification may still show (live, by notification ID: the agent's attention kind or the terminal's attention reason, "" for none) with the current agents and terminals, and returns the IDs whose attention has gone or changed, read or answered on any client, with the next live map. A change of kind counts, as an answered permission whose agent then finishes may never be seen without attention in between; a new notification of the new kind replaces the retired one. With reconcile, the first full list of agents also retires every settled agent's notification, so one an earlier run left behind goes once the app learns its agent is settled; later new agents never do, as one may notify in the same frame it first shows. Terminals are listed per workspace, so one missing from the list keeps its entry until it shows again.
-func retireNotifications(live map[string]string, agents []protocol.AgentSnapshot, terminals []protocol.TerminalInfo, reconcile bool) ([]string, map[string]string) {
-	next := make(map[string]string, len(agents)+len(terminals))
+// retireNotifications compares the attention each notification may still show (live, by notification ID: the session's attention kind or the terminal's attention reason, "" for none) with the current sessions and terminals, and returns the IDs whose attention has gone or changed, read or answered on any client, with the next live map. A change of kind counts, as an answered permission whose session then finishes may never be seen without attention in between; a new notification of the new kind replaces the retired one. With reconcile, the first full list of sessions also retires every settled session's notification, so one an earlier run left behind goes once the app learns its session is settled; later new sessions never do, as one may notify in the same frame it first shows. Terminals are listed per workspace, so one missing from the list keeps its entry until it shows again.
+func retireNotifications(live map[string]string, sessions []protocol.SessionSnapshot, terminals []protocol.TerminalInfo, reconcile bool) ([]string, map[string]string) {
+	next := make(map[string]string, len(sessions)+len(terminals))
 	var retired []string
-	for _, a := range agents {
-		id := protocol.AgentNotificationID(a.ID)
+	for _, a := range sessions {
+		id := protocol.SessionNotificationID(a.ID)
 		kind := ""
 		if a.AttentionRequired && !a.Archived {
 			kind = cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
@@ -54,8 +54,8 @@ func retireNotifications(live map[string]string, agents []protocol.AgentSnapshot
 			continue
 		}
 		switch {
-		case strings.HasPrefix(id, "agent:"):
-			// The agent was deleted or archived out of the list.
+		case strings.HasPrefix(id, "session:"):
+			// The session was deleted or archived out of the list.
 			if was != "" {
 				retired = append(retired, id)
 			}
@@ -67,48 +67,48 @@ func retireNotifications(live map[string]string, agents []protocol.AgentSnapshot
 	return retired, next
 }
 
-// initNotificationRetirement closes the OS notification and the in-app toast of every agent and terminal whose attention clears, wherever it was answered or read.
+// initNotificationRetirement closes the OS notification and the in-app toast of every session and terminal whose attention clears, wherever it was answered or read.
 func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 	type liveEntry struct {
 		kind string
 		gen  uint64
 	}
-	liveAgents := make(map[string]liveEntry)
+	liveSessions := make(map[string]liveEntry)
 	liveTerms := make(map[string]string)
 	var gen uint64
 	reconciled := false
 	cx.Effect(func() {
-		agents, terminals := s.Agents.Get(), s.Terminals.Get()
+		sessions, terminals := s.Sessions.Get(), s.Terminals.Get()
 		cx.Untrack(func() {
-			reconcile := !reconciled && len(agents) > 0
+			reconcile := !reconciled && len(sessions) > 0
 			reconciled = reconciled || reconcile
 			gen++
 			var retired []string
 			matched := 0
-			for i := range agents {
-				a := &agents[i]
+			for i := range sessions {
+				a := &sessions[i]
 				kind := ""
 				if a.AttentionRequired && !a.Archived {
 					kind = cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
 				}
-				prev, seen := liveAgents[a.ID]
+				prev, seen := liveSessions[a.ID]
 				if seen {
 					matched++
 				}
 				if (prev.kind != "" && prev.kind != kind) || (reconcile && !seen && kind == "") {
-					retired = append(retired, protocol.AgentNotificationID(a.ID))
+					retired = append(retired, protocol.SessionNotificationID(a.ID))
 				}
-				liveAgents[a.ID] = liveEntry{kind: kind, gen: gen}
+				liveSessions[a.ID] = liveEntry{kind: kind, gen: gen}
 			}
-			if matched < len(liveAgents) {
-				for id, prev := range liveAgents {
+			if matched < len(liveSessions) {
+				for id, prev := range liveSessions {
 					if prev.gen == gen {
 						continue
 					}
 					if prev.kind != "" {
-						retired = append(retired, protocol.AgentNotificationID(id))
+						retired = append(retired, protocol.SessionNotificationID(id))
 					}
-					delete(liveAgents, id)
+					delete(liveSessions, id)
 				}
 			}
 			if len(terminals) > 0 {
@@ -196,7 +196,7 @@ func (s *AppState) showNotification(n core.Notification, done func(shown bool)) 
 	})
 }
 
-// SendTestNotification shows a sample notification the way agent notifications show, with the chosen sound, and answers done with whether the system showed it.
+// SendTestNotification shows a sample notification the way session notifications show, with the chosen sound, and answers done with whether the system showed it.
 func (s *AppState) SendTestNotification(done func(shown bool)) {
 	cx := s.Scope
 	s.showNotification(core.Notification{
@@ -308,12 +308,12 @@ func builtinNotificationSound(id string) []byte {
 
 // permissionAction is the permission request a notification's buttons answer.
 type permissionAction struct {
-	agentID string
-	action  protocol.NotificationAction
+	sessionID string
+	action    protocol.NotificationAction
 }
 
-// offerPermissionActions offers Allow once and Deny for an agent's one permission request that n is about: as n's buttons where the platform shows them, else on an in-app toast that stays until the attention retires.
-func (s *AppState) offerPermissionActions(ev protocol.AgentAttentionEvent, n *core.Notification) {
+// offerPermissionActions offers Allow once and Deny for a session's one permission request that n is about: as n's buttons where the platform shows them, else on an in-app toast that stays until the attention retires.
+func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *core.Notification) {
 	act := ev.Notification.Action
 	if act == nil || act.Kind != protocol.NotificationActionPermission || act.RequestID == "" {
 		return
@@ -322,7 +322,7 @@ func (s *AppState) offerPermissionActions(ev protocol.AgentAttentionEvent, n *co
 	if s.permissionActions == nil {
 		s.permissionActions = map[string]permissionAction{}
 	}
-	s.permissionActions[n.ID] = permissionAction{agentID: ev.AgentID, action: *act}
+	s.permissionActions[n.ID] = permissionAction{sessionID: ev.SessionID, action: *act}
 	if core.Untracked(cx, cx.Env().CanNotificationActions) {
 		n.Actions = []core.NotificationAction{
 			{ID: string(protocol.PermissionAllowOnce), Title: locales.PermissionAllowOnce(cx)},
@@ -334,7 +334,7 @@ func (s *AppState) offerPermissionActions(ev protocol.AgentAttentionEvent, n *co
 		// 手机的控制室和首页本来就把等待授权的员工排在最前面，标签栏上也有圆点，再弹一条只会挡住它们。
 		return
 	}
-	id, agentID := n.ID, ev.AgentID
+	id, sessionID := n.ID, ev.SessionID
 	decide := func(dec protocol.PermissionDecision) func() {
 		return func() {
 			s.Toasts.Dismiss(id)
@@ -367,7 +367,7 @@ func (s *AppState) offerPermissionActions(ev protocol.AgentAttentionEvent, n *co
 				},
 			},
 		},
-		OnPress: func() { s.OpenAgent(agentID) },
+		OnPress: func() { s.OpenSession(sessionID) },
 	})
 }
 
@@ -379,11 +379,11 @@ func (s *AppState) AnswerNotificationAction(r core.NotificationResponse) {
 		return
 	}
 	delete(s.permissionActions, r.NotificationID)
-	s.AnswerNotificationPermission(pa.agentID, pa.action, dec)
+	s.AnswerNotificationPermission(pa.sessionID, pa.action, dec)
 }
 
-// notificationPermissionStillMatches reports whether a notification's permission decision may still go through: the request it names still waits on the agent, and for an allow it is the agent's only pending request and shows exactly the operation the notification showed, so a stale or tampered notification never allows something the user did not read.
-func notificationPermissionStillMatches(a protocol.AgentSnapshot, act protocol.NotificationAction, dec protocol.PermissionDecision) bool {
+// notificationPermissionStillMatches reports whether a notification's permission decision may still go through: the request it names still waits on the session, and for an allow it is the session's only pending request and shows exactly the operation the notification showed, so a stale or tampered notification never allows something the user did not read.
+func notificationPermissionStillMatches(a protocol.SessionSnapshot, act protocol.NotificationAction, dec protocol.PermissionDecision) bool {
 	for _, p := range a.PendingPermissions {
 		if p.ID != act.RequestID {
 			continue
@@ -396,8 +396,8 @@ func notificationPermissionStillMatches(a protocol.AgentSnapshot, act protocol.N
 	return false
 }
 
-// AnswerNotificationPermission answers a permission from its notification: it re-reads the agent from the daemon and decides only when the request still matches what the notification showed, sending the request ID so a request already answered elsewhere is not affected (the first decision wins).
-func (s *AppState) AnswerNotificationPermission(agentID string, act protocol.NotificationAction, dec protocol.PermissionDecision) {
+// AnswerNotificationPermission answers a permission from its notification: it re-reads the session from the daemon and decides only when the request still matches what the notification showed, sending the request ID so a request already answered elsewhere is not affected (the first decision wins).
+func (s *AppState) AnswerNotificationPermission(sessionID string, act protocol.NotificationAction, dec protocol.PermissionDecision) {
 	cl := s.Client()
 	if cl == nil {
 		s.NotifyError(locales.NotifyActionNotDelivered(s.Scope))
@@ -406,7 +406,7 @@ func (s *AppState) AnswerNotificationPermission(agentID string, act protocol.Not
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		a, err := cl.GetAgent(ctx, agentID)
+		a, err := cl.GetSession(ctx, sessionID)
 		s.Scope.Post(func() {
 			switch {
 			case err != nil:
@@ -414,7 +414,7 @@ func (s *AppState) AnswerNotificationPermission(agentID string, act protocol.Not
 			case !notificationPermissionStillMatches(a, act, dec):
 				s.NotifyError(locales.NotifyActionStale(s.Scope))
 			default:
-				s.ResolvePermission(agentID, act.RequestID, dec)
+				s.ResolvePermission(sessionID, act.RequestID, dec)
 			}
 		})
 	}()

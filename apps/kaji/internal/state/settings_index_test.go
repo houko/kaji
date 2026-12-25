@@ -49,7 +49,7 @@ func TestSettingsSectionsGrouped(t *testing.T) {
 			last = s.Group
 		}
 	}
-	for _, g := range []SettingsGroup{SettingsGroupGeneral, SettingsGroupAgents, SettingsGroupCode, SettingsGroupConnections} {
+	for _, g := range []SettingsGroup{SettingsGroupGeneral, SettingsGroupSessions, SettingsGroupCode, SettingsGroupConnections} {
 		if !groups[g] {
 			t.Errorf("group %q has no section", g)
 		}
@@ -95,18 +95,18 @@ func TestSettingsIndex(t *testing.T) {
 	}
 	// Settings that left their old section resolve to the one they live in now.
 	for id, want := range map[string]string{
-		"hosts.target-local":   SettingsHosts,
-		"tunnels.target-build": SettingsTunnels,
-		"auto-review.model":    SettingsModels,
-		"limits.turn-time":     SettingsModels,
-		"auto-compact.enabled": SettingsModels,
-		"metadata.selection":   SettingsModels,
-		"agent-tools.enabled":  SettingsAgentTools,
-		"cleanup.merged":       SettingsWorktrees,
-		"daemon.keep-awake":    SettingsDaemon,
-		"daemon.quit-guard":    SettingsDaemon,
-		"daemon.cli":           SettingsDaemon,
-		"plugins.enabled":      SettingsPlugins,
+		"hosts.target-local":    SettingsHosts,
+		"tunnels.target-build":  SettingsTunnels,
+		"auto-review.model":     SettingsModels,
+		"limits.turn-time":      SettingsModels,
+		"auto-compact.enabled":  SettingsModels,
+		"metadata.selection":    SettingsModels,
+		"session-tools.enabled": SettingsSessionTools,
+		"cleanup.merged":        SettingsWorktrees,
+		"daemon.keep-awake":     SettingsDaemon,
+		"daemon.quit-guard":     SettingsDaemon,
+		"daemon.cli":            SettingsDaemon,
+		"plugins.enabled":       SettingsPlugins,
 		// Tunnels & Hub and Integrations, which search used to find nothing in.
 		"tunnels.cloudflared":        SettingsTunnels,
 		"tunnels.tailscale":          SettingsTunnels,

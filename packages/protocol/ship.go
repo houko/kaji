@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Ship and Restack (Amp's Ship button and Restack): Ship hands delivery of a workspace's work to its agent under the delivery policy its project chose, and Restack asks the agent to rewrite the branch's commits into a clean series while the daemon proves the final tree did not change.
+// Ship and Restack (Amp's Ship button and Restack): Ship hands delivery of a workspace's work to its session under the delivery policy its project chose, and Restack asks the session to rewrite the branch's commits into a clean series while the daemon proves the final tree did not change.
 const (
 	MsgWorkspaceShipReq            = "workspace.ship.request"
 	MsgWorkspaceShipResp           = "workspace.ship.response"
@@ -41,7 +41,7 @@ const (
 	ShipTestCommandField = "test_command"
 )
 
-// LabelShip marks an agent whose ship prompt is queued or running; its value is the user message ID of that prompt, and the daemon removes it when the turn the prompt started ends.
+// LabelShip marks a session whose ship prompt is queued or running; its value is the user message ID of that prompt, and the daemon removes it when the turn the prompt started ends.
 const LabelShip = "kaji.ship"
 
 // Message ID prefixes of the prompts Ship and Restack send, so their user rows can be found again.
@@ -132,20 +132,20 @@ func (t ShipTarget) Describe() string {
 	return fmt.Sprintf("Run the saved prompt %s on %s", t.Prompt, t.Branch)
 }
 
-// WorkspaceShipRequest ships a workspace: it renders the policy's prompt and sends it to AgentID, or to the workspace's running agent, its most recent one, or a new agent when it has none. Fields add or override prompt field values. DryRun only resolves the target and the agent for the confirmation.
+// WorkspaceShipRequest ships a workspace: it renders the policy's prompt and sends it to SessionID, or to the workspace's running session, its most recent one, or a new session when it has none. Fields add or override prompt field values. DryRun only resolves the target and the session for the confirmation.
 type WorkspaceShipRequest struct {
 	WorkspaceID string            `json:"workspaceId"`
-	AgentID     string            `json:"agentId,omitempty"`
+	SessionID   string            `json:"sessionId,omitempty"`
 	Fields      map[string]string `json:"fields,omitempty"`
 	DryRun      bool              `json:"dryRun,omitempty"`
 }
 
-// WorkspaceShipResponse is the resolved target and the agent that receives (or, for a dry run, would receive) the ship prompt. A dry run without an agent in the workspace leaves Agent nil: shipping starts a new one.
+// WorkspaceShipResponse is the resolved target and the session that receives (or, for a dry run, would receive) the ship prompt. A dry run without a session in the workspace leaves Session nil: shipping starts a new one.
 type WorkspaceShipResponse struct {
-	Target  ShipTarget     `json:"target"`
-	Confirm bool           `json:"confirm"`
-	Agent   *AgentSnapshot `json:"agent,omitempty"`
-	// Created is set when the ship started a new agent.
+	Target  ShipTarget       `json:"target"`
+	Confirm bool             `json:"confirm"`
+	Session *SessionSnapshot `json:"session,omitempty"`
+	// Created is set when the ship started a new session.
 	Created bool `json:"created,omitempty"`
 	// Text is the rendered prompt that was sent; empty for a dry run.
 	Text string `json:"text,omitempty"`
@@ -155,7 +155,7 @@ type WorkspaceShipResponse struct {
 type RestackStatus string
 
 const (
-	// RestackPending waits for the agent's restack turn to end.
+	// RestackPending waits for the session's restack turn to end.
 	RestackPending RestackStatus = "pending"
 	// RestackEqual is a rewrite whose final tree matches the old head's.
 	RestackEqual RestackStatus = "equal"
@@ -174,11 +174,11 @@ type RestackFileStat struct {
 	Deletions int    `json:"deletions"`
 }
 
-// Restack is one restack request and its verification. The daemon records the branch's head, tree and merge base before the agent starts, saves the head as BackupRef, and compares the trees when the agent's restack turn ends.
+// Restack is one restack request and its verification. The daemon records the branch's head, tree and merge base before the session starts, saves the head as BackupRef, and compares the trees when the session's restack turn ends.
 type Restack struct {
 	ID          string `json:"id"`
 	WorkspaceID string `json:"workspaceId"`
-	AgentID     string `json:"agentId,omitempty"`
+	SessionID   string `json:"sessionId,omitempty"`
 	// MessageID is the user row ID of the restack prompt, which ties the turn it starts to this restack.
 	MessageID string `json:"messageId"`
 	Cwd       string `json:"cwd"`
@@ -197,7 +197,7 @@ type Restack struct {
 	Status RestackStatus `json:"status"`
 	// Files is the difference between the old and the new head of a mismatch.
 	Files []RestackFileStat `json:"files,omitempty"`
-	// TurnID and RowSequence locate the restack card in the agent's timeline.
+	// TurnID and RowSequence locate the restack card in the session's timeline.
 	TurnID      string    `json:"turnId,omitempty"`
 	RowSequence int64     `json:"rowSequence,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
@@ -207,17 +207,17 @@ type Restack struct {
 // RestackBackupRef is the ref a restack saves the old head under.
 func RestackBackupRef(unix int64) string { return fmt.Sprintf("refs/kaji/restack/%d", unix) }
 
-// WorkspaceRestackRequest asks the agent AgentID, or the workspace's running, most recent or a new agent, to restack the workspace's branch.
+// WorkspaceRestackRequest asks the session SessionID, or the workspace's running, most recent or a new session, to restack the workspace's branch.
 type WorkspaceRestackRequest struct {
 	WorkspaceID string `json:"workspaceId"`
-	AgentID     string `json:"agentId,omitempty"`
+	SessionID   string `json:"sessionId,omitempty"`
 }
 
-// WorkspaceRestackResponse is the recorded restack and the agent that received the prompt.
+// WorkspaceRestackResponse is the recorded restack and the session that received the prompt.
 type WorkspaceRestackResponse struct {
-	Restack Restack       `json:"restack"`
-	Agent   AgentSnapshot `json:"agent"`
-	Created bool          `json:"created,omitempty"`
+	Restack Restack         `json:"restack"`
+	Session SessionSnapshot `json:"session"`
+	Created bool            `json:"created,omitempty"`
 }
 
 // Actions on a restack whose tree changed.

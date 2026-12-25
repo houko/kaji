@@ -1,10 +1,10 @@
 package protocol
 
-// Agent labels that link a scheduled run to the agent it dispatched.
+// Session labels that link a scheduled run to the session it dispatched.
 const (
 	LabelScheduleID  = "kaji.schedule-id"
 	LabelScheduleRun = "kaji.schedule-run"
-	// LabelScheduleSilent names the silent run an agent's current turn belongs to; while it is set, a successful finish raises no attention.
+	// LabelScheduleSilent names the silent run a session's current turn belongs to; while it is set, a successful finish raises no attention.
 	LabelScheduleSilent = "kaji.schedule-silent"
 )
 
@@ -32,7 +32,7 @@ type ScheduleHookInput struct {
 	RunID      string `json:"runId"`
 	FiredAt    string `json:"firedAt"`
 	WorkingDir string `json:"workingDir,omitempty"`
-	// Trigger is the event that started the run, so the gate can check it before an agent starts.
+	// Trigger is the event that started the run, so the gate can check it before a session starts.
 	Trigger *ScheduleRunTrigger `json:"trigger,omitempty"`
 }
 

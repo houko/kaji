@@ -68,18 +68,18 @@ func testSender(t *testing.T, cfg protocol.EventWebhookConfig, log io.Writer, si
 
 func TestSenderSignsAndFilters(t *testing.T) {
 	url, got := receiver(t, func(int) int { return 204 })
-	s := testSender(t, protocol.EventWebhookConfig{URL: url, Secret: "s3cret", Events: []string{protocol.HookAgentIdle}}, io.Discard, 10)
-	s.Emit(protocol.HookEvent{Type: protocol.HookAgentStarted})
-	s.Emit(protocol.HookEvent{Type: protocol.HookAgentIdle, State: protocol.HookStateIdle})
+	s := testSender(t, protocol.EventWebhookConfig{URL: url, Secret: "s3cret", Events: []string{protocol.HookSessionIdle}}, io.Discard, 10)
+	s.Emit(protocol.HookEvent{Type: protocol.HookSessionStarted})
+	s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle, State: protocol.HookStateIdle})
 	r := next(t, got)
-	if r.ev.Type != protocol.HookAgentIdle || r.ev.Sequence != 1 || r.ev.ServerID != "srv" || r.ev.ID == "" || r.ev.Time.IsZero() {
+	if r.ev.Type != protocol.HookSessionIdle || r.ev.Sequence != 1 || r.ev.ServerID != "srv" || r.ev.ID == "" || r.ev.Time.IsZero() {
 		t.Fatalf("event = %+v", r.ev)
 	}
 	if err := schedule.VerifyWebhook(protocol.WebhookPresetGenericHMAC, "s3cret", r.header, r.body, time.Now()); err != nil {
 		t.Fatalf("a Kaji webhook endpoint would refuse the delivery: %v", err)
 	}
 	// Another daemon's webhook trigger reads the event type and the delivery ID.
-	if in := schedule.ExtractWebhookEvent(protocol.WebhookPresetGenericHMAC, r.header, r.body, time.Now()); in.Event != protocol.HookAgentIdle || in.DeliveryID != r.ev.ID {
+	if in := schedule.ExtractWebhookEvent(protocol.WebhookPresetGenericHMAC, r.header, r.body, time.Now()); in.Event != protocol.HookSessionIdle || in.DeliveryID != r.ev.ID {
 		t.Fatalf("received as %+v", in)
 	}
 }
@@ -92,15 +92,15 @@ func TestSenderRetriesInOrder(t *testing.T) {
 		return 200
 	})
 	s := testSender(t, protocol.EventWebhookConfig{URL: url}, io.Discard, 10)
-	s.Emit(protocol.HookEvent{Type: protocol.HookAgentStarted})
-	s.Emit(protocol.HookEvent{Type: protocol.HookAgentFinished})
+	s.Emit(protocol.HookEvent{Type: protocol.HookSessionStarted})
+	s.Emit(protocol.HookEvent{Type: protocol.HookSessionFinished})
 	first := next(t, got)
 	for range 2 {
 		if r := next(t, got); r.ev.ID != first.ev.ID {
 			t.Fatalf("got %+v before the retry of %+v", r.ev, first.ev)
 		}
 	}
-	if r := next(t, got); r.ev.Type != protocol.HookAgentFinished || r.ev.Sequence != 2 {
+	if r := next(t, got); r.ev.Type != protocol.HookSessionFinished || r.ev.Sequence != 2 {
 		t.Fatalf("event after the retries = %+v", r.ev)
 	}
 }
@@ -115,7 +115,7 @@ func TestSenderGivesUp(t *testing.T) {
 			url, got := receiver(t, func(int) int { return tc.status })
 			var log bytes.Buffer
 			s := testSender(t, protocol.EventWebhookConfig{URL: url + "/?token=hunter2"}, &log, 10)
-			s.Emit(protocol.HookEvent{Type: protocol.HookAgentIdle})
+			s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle})
 			s.Close(10 * time.Second)
 			if len(got) != tc.tries {
 				t.Fatalf("%d attempts, want %d", len(got), tc.tries)
@@ -130,7 +130,7 @@ func TestSenderGivesUp(t *testing.T) {
 func TestSenderUnreachableLogsNoURL(t *testing.T) {
 	var log bytes.Buffer
 	s := testSender(t, protocol.EventWebhookConfig{URL: "http://127.0.0.1:1/?token=hunter2"}, &log, 10)
-	s.Emit(protocol.HookEvent{Type: protocol.HookAgentIdle})
+	s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle})
 	s.Close(10 * time.Second)
 	if !strings.Contains(log.String(), "not delivered") || strings.Contains(log.String(), "hunter2") {
 		t.Fatalf("log = %q", log.String())
@@ -149,11 +149,11 @@ func TestSenderHangingReceiver(t *testing.T) {
 	defer close(release)
 	var log bytes.Buffer
 	s := testSender(t, protocol.EventWebhookConfig{URL: srv.URL}, &log, 1)
-	s.Emit(protocol.HookEvent{Type: protocol.HookAgentIdle})
+	s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle})
 	<-reached
 	start := time.Now()
 	for range 3 {
-		s.Emit(protocol.HookEvent{Type: protocol.HookAgentIdle})
+		s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle})
 	}
 	s.Close(50 * time.Millisecond)
 	if took := time.Since(start); took > 5*time.Second {
@@ -162,5 +162,5 @@ func TestSenderHangingReceiver(t *testing.T) {
 	if n := strings.Count(log.String(), "event dropped"); n != 2 {
 		t.Fatalf("%d dropped events logged, want 2:\n%s", n, log.String())
 	}
-	s.Emit(protocol.HookEvent{Type: protocol.HookAgentIdle}) // after Close: ignored, no panic
+	s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle}) // after Close: ignored, no panic
 }

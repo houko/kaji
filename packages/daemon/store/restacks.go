@@ -62,7 +62,7 @@ func (s *Store) GetRestack(id string) (protocol.Restack, bool, error) {
 	return r, true, json.Unmarshal(raw, &r)
 }
 
-// ListPendingRestacks returns the restacks still waiting for their agent's turn to end, oldest first.
+// ListPendingRestacks returns the restacks still waiting for their session's turn to end, oldest first.
 func (s *Store) ListPendingRestacks() ([]protocol.Restack, error) {
 	rows, err := s.roDB().Query(`SELECT data FROM restacks WHERE status = ? ORDER BY created_at ASC, rowid ASC`, string(protocol.RestackPending))
 	if err != nil {
@@ -92,8 +92,8 @@ func (s *Store) DeleteRestack(id string) error {
 	return err
 }
 
-// FindTimelineRowByItemID returns the active timeline row of agentID whose item has itemID, such as the user row of a prompt sent with a client message ID.
-func (s *Store) FindTimelineRowByItemID(agentID, itemID string) (protocol.TimelineRow, bool, error) {
+// FindTimelineRowByItemID returns the active timeline row of sessionID whose item has itemID, such as the user row of a prompt sent with a client message ID.
+func (s *Store) FindTimelineRowByItemID(sessionID, itemID string) (protocol.TimelineRow, bool, error) {
 	if itemID == "" {
 		return protocol.TimelineRow{}, false, nil
 	}
@@ -102,14 +102,14 @@ func (s *Store) FindTimelineRowByItemID(agentID, itemID string) (protocol.Timeli
 		err error
 	)
 	if s.stmts != nil && s.stmts.findTimelineByItemID != nil {
-		q, err = s.stmts.findTimelineByItemID.Query(agentID, itemID)
+		q, err = s.stmts.findTimelineByItemID.Query(sessionID, itemID)
 	} else {
-		q, err = s.roDB().Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND item_id != '' AND item_id = ? AND retired = 0 ORDER BY seq DESC LIMIT 1`, agentID, itemID)
+		q, err = s.roDB().Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND item_id != '' AND item_id = ? AND retired = 0 ORDER BY seq DESC LIMIT 1`, sessionID, itemID)
 	}
 	if err != nil {
 		return protocol.TimelineRow{}, false, err
 	}
-	rows, err := scanTimelineRows(agentID, q, 1)
+	rows, err := scanTimelineRows(sessionID, q, 1)
 	if err != nil || len(rows) == 0 {
 		return protocol.TimelineRow{}, false, err
 	}

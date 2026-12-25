@@ -4,6 +4,7 @@ package git
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"errors"
 	"io/fs"
@@ -11,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // repoLayout holds the static path layout of a git work tree resolved from a single `git rev-parse` call.
@@ -360,7 +363,14 @@ func readDirectHeadOrEmptyTree(layout repoLayout) (string, bool) {
 
 // readDirectRefOID resolves ref (e.g. "refs/heads/main") to its lowercase hex OID in the files backend.
 func readDirectRefOID(layout repoLayout, ref string) (string, bool) {
-	if !isFilesRefBackend(layout) || !strings.HasPrefix(ref, "refs/") {
+	if !isFilesRefBackend(layout) {
+		return "", false
+	}
+	return readDirectRefOIDUnchecked(layout, ref)
+}
+
+func readDirectRefOIDUnchecked(layout repoLayout, ref string) (string, bool) {
+	if !strings.HasPrefix(ref, "refs/") {
 		return "", false
 	}
 	cur := ref
@@ -446,4 +456,316 @@ func readDirectCommitOID(layout repoLayout, ref string) (string, bool) {
 		return "", false
 	}
 	return readDirectRefOID(layout, "refs/heads/"+ref)
+}
+
+func readDirectHeadAndBranch(layout repoLayout, headFile string) (headOID, branch string, ok bool) {
+	b, err := os.ReadFile(headFile)
+	if err != nil {
+		return "", "", false
+	}
+	s := strings.TrimSpace(string(b))
+	if target, cut := strings.CutPrefix(s, "ref: "); cut {
+		target = strings.TrimSpace(target)
+		oid, resolved := readDirectRefOIDUnchecked(layout, target)
+		if !resolved {
+			return "", "", false
+		}
+		if bname, isHead := strings.CutPrefix(target, "refs/heads/"); isHead {
+			return oid, bname, true
+		}
+		return oid, "", true
+	}
+	if isHexOID(s) {
+		return strings.ToLower(s), "", true
+	}
+	return "", "", false
+}
+
+// isBareConfig reports whether commonDir/config explicitly sets bare = true.
+func isBareConfig(commonDir string) (bare bool, ok bool) {
+	b, err := os.ReadFile(filepath.Join(commonDir, "config"))
+	if err != nil {
+		return false, false
+	}
+	for len(b) > 0 {
+		line := b
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			line, b = b[:i], b[i+1:]
+		} else {
+			b = nil
+		}
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) == 0 || trimmed[0] == '#' || trimmed[0] == ';' || trimmed[0] == '[' {
+			continue
+		}
+		k, v, hasEq := bytes.Cut(trimmed, []byte("="))
+		if !hasEq {
+			continue
+		}
+		if bytes.EqualFold(bytes.TrimSpace(k), []byte("bare")) && bytes.EqualFold(bytes.TrimSpace(v), []byte("true")) {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// readDirectWorktrees reads the worktree list directly from .git metadata when using the
+// files ref backend and standard non-bare layout, avoiding spawning `git worktree list`.
+// Any unusual layout (bare repo, reftable, unborn HEAD, relative gitdir) returns ok=false
+// so the caller falls back to git.
+func readDirectWorktrees(layout repoLayout) ([]protocol.WorktreeEntry, bool) {
+	if !isFilesRefBackend(layout) || layout.mainRoot == "" || filepath.Base(layout.commonDir) != ".git" {
+		return nil, false
+	}
+	if filepath.Clean(layout.commonDir) != filepath.Clean(filepath.Join(layout.mainRoot, ".git")) {
+		return nil, false
+	}
+	bare, ok := isBareConfig(layout.commonDir)
+	if !ok || bare {
+		return nil, false
+	}
+	mainHead, mainBranch, ok := readDirectHeadAndBranch(layout, filepath.Join(layout.commonDir, "HEAD"))
+	if !ok {
+		return nil, false
+	}
+	entries := []protocol.WorktreeEntry{{
+		Path:   layout.mainRoot,
+		Head:   mainHead,
+		Branch: mainBranch,
+		Main:   true,
+	}}
+	wtRoot := filepath.Join(layout.commonDir, "worktrees")
+	dirs, err := os.ReadDir(wtRoot)
+	if errors.Is(err, fs.ErrNotExist) {
+		return entries, true
+	}
+	if err != nil {
+		return nil, false
+	}
+	for _, d := range dirs {
+		if !d.IsDir() {
+			return nil, false
+		}
+		metaDir := filepath.Join(wtRoot, d.Name())
+		gdBytes, err := os.ReadFile(filepath.Join(metaDir, "gitdir"))
+		if err != nil {
+			return nil, false
+		}
+		gd := strings.TrimSpace(string(gdBytes))
+		if !filepath.IsAbs(gd) || filepath.Base(gd) != ".git" {
+			return nil, false
+		}
+		wtPath := filepath.Clean(filepath.Dir(gd))
+		wtHead, wtBranch, ok := readDirectHeadAndBranch(layout, filepath.Join(metaDir, "HEAD"))
+		if !ok {
+			return nil, false
+		}
+		entries = append(entries, protocol.WorktreeEntry{
+			Path:   wtPath,
+			Head:   wtHead,
+			Branch: wtBranch,
+		})
+	}
+	return entries, true
+}
+
+const (
+	maxOIDPairCacheEntries = 512
+	maxBlobCacheEntries    = 256
+	maxBlobCacheBytes      = 16 << 20
+)
+
+type oidPairKey struct {
+	commonDir string
+	a         string
+	b         string
+}
+
+type oidPairEntry struct {
+	key oidPairKey
+	val string
+	ok  bool
+}
+
+// oidPairCache is a bounded LRU cache for immutable functions of two commit OIDs (merge-base).
+type oidPairCache struct {
+	mu      sync.Mutex
+	entries map[oidPairKey]*list.Element
+	lru     *list.List
+}
+
+func (c *oidPairCache) get(commonDir, a, b string) (string, bool, bool) {
+	if a > b {
+		a, b = b, a
+	}
+	key := oidPairKey{commonDir: commonDir, a: a, b: b}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		return "", false, false
+	}
+	elem := c.entries[key]
+	if elem == nil {
+		return "", false, false
+	}
+	c.lru.MoveToFront(elem)
+	e := elem.Value.(*oidPairEntry)
+	return e.val, e.ok, true
+}
+
+func (c *oidPairCache) set(commonDir, a, b, val string, ok bool) {
+	if a > b {
+		a, b = b, a
+	}
+	key := oidPairKey{commonDir: commonDir, a: a, b: b}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[oidPairKey]*list.Element, 32)
+		c.lru = list.New()
+	}
+	if elem, exists := c.entries[key]; exists {
+		e := elem.Value.(*oidPairEntry)
+		e.val, e.ok = val, ok
+		c.lru.MoveToFront(elem)
+		return
+	}
+	elem := c.lru.PushFront(&oidPairEntry{key: key, val: val, ok: ok})
+	c.entries[key] = elem
+	for len(c.entries) > maxOIDPairCacheEntries {
+		oldest := c.lru.Back()
+		if oldest == nil {
+			break
+		}
+		c.lru.Remove(oldest)
+		delete(c.entries, oldest.Value.(*oidPairEntry).key)
+	}
+}
+
+type ancestorEntry struct {
+	key oidPairKey
+	val bool
+}
+
+// ancestorCache is a bounded LRU cache for immutable IsAncestor(a, b) on full commit OIDs.
+type ancestorCache struct {
+	mu      sync.Mutex
+	entries map[oidPairKey]*list.Element
+	lru     *list.List
+}
+
+func (c *ancestorCache) get(commonDir, anc, desc string) (bool, bool) {
+	key := oidPairKey{commonDir: commonDir, a: anc, b: desc}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		return false, false
+	}
+	elem := c.entries[key]
+	if elem == nil {
+		return false, false
+	}
+	c.lru.MoveToFront(elem)
+	return elem.Value.(*ancestorEntry).val, true
+}
+
+func (c *ancestorCache) set(commonDir, anc, desc string, val bool) {
+	key := oidPairKey{commonDir: commonDir, a: anc, b: desc}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[oidPairKey]*list.Element, 32)
+		c.lru = list.New()
+	}
+	if elem, exists := c.entries[key]; exists {
+		elem.Value.(*ancestorEntry).val = val
+		c.lru.MoveToFront(elem)
+		return
+	}
+	elem := c.lru.PushFront(&ancestorEntry{key: key, val: val})
+	c.entries[key] = elem
+	for len(c.entries) > maxOIDPairCacheEntries {
+		oldest := c.lru.Back()
+		if oldest == nil {
+			break
+		}
+		c.lru.Remove(oldest)
+		delete(c.entries, oldest.Value.(*ancestorEntry).key)
+	}
+}
+
+type blobCacheKey struct {
+	commonDir string
+	oid       string
+}
+
+type blobCacheEntry struct {
+	key   blobCacheKey
+	blob  batchedBlob
+	bytes int
+}
+
+// blobObjectCache is a bounded LRU cache for immutable content-addressed git blobs keyed by (commonDir, hexOID).
+type blobObjectCache struct {
+	mu         sync.Mutex
+	entries    map[blobCacheKey]*list.Element
+	lru        *list.List
+	totalBytes int
+}
+
+func (c *blobObjectCache) get(commonDir, oid string) (batchedBlob, bool) {
+	if commonDir == "" || !isHexOID(oid) {
+		return batchedBlob{}, false
+	}
+	key := blobCacheKey{commonDir: commonDir, oid: oid}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		return batchedBlob{}, false
+	}
+	elem := c.entries[key]
+	if elem == nil {
+		return batchedBlob{}, false
+	}
+	c.lru.MoveToFront(elem)
+	return elem.Value.(*blobCacheEntry).blob, true
+}
+
+func (c *blobObjectCache) set(commonDir, oid string, blob batchedBlob) {
+	if commonDir == "" || !isHexOID(oid) || !blob.found {
+		return
+	}
+	sz := len(blob.content) + len(blob.headerSample) + 64
+	if sz > maxBlobCacheBytes/4 {
+		return
+	}
+	key := blobCacheKey{commonDir: commonDir, oid: oid}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[blobCacheKey]*list.Element, 64)
+		c.lru = list.New()
+	}
+	if elem, exists := c.entries[key]; exists {
+		e := elem.Value.(*blobCacheEntry)
+		c.totalBytes -= e.bytes
+		e.blob = blob
+		e.bytes = sz
+		c.totalBytes += sz
+		c.lru.MoveToFront(elem)
+	} else {
+		elem := c.lru.PushFront(&blobCacheEntry{key: key, blob: blob, bytes: sz})
+		c.entries[key] = elem
+		c.totalBytes += sz
+	}
+	for len(c.entries) > maxBlobCacheEntries || (c.totalBytes > maxBlobCacheBytes && len(c.entries) > 1) {
+		oldest := c.lru.Back()
+		if oldest == nil {
+			break
+		}
+		c.lru.Remove(oldest)
+		evicted := oldest.Value.(*blobCacheEntry)
+		delete(c.entries, evicted.key)
+		c.totalBytes -= evicted.bytes
+	}
 }

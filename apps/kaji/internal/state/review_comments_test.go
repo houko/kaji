@@ -77,7 +77,7 @@ func TestFilterReviewComments(t *testing.T) {
 
 func TestReviewCommentAttachment(t *testing.T) {
 	note := ReviewComment{Note: &protocol.ReviewNote{ID: "n1", File: "beta.go", StartLine: 0, EndLine: 0, Body: "Name the factor.\nIt doubles."}}
-	want := protocol.AgentAttachment{Type: protocol.AttachmentReviewComment, Name: "beta.go:1", Path: "n1", MimeType: "application/kaji-review-comment", Data: "Name the factor.\nIt doubles."}
+	want := protocol.SessionAttachment{Type: protocol.AttachmentReviewComment, Name: "beta.go:1", Path: "n1", MimeType: "application/kaji-review-comment", Data: "Name the factor.\nIt doubles."}
 	if got := note.Attachment(); got != want {
 		t.Errorf("note attachment\n got %+v\nwant %+v", got, want)
 	}

@@ -21,7 +21,7 @@ import (
 // ProviderCatalog is what a provider reports about itself at runtime: its models, modes, option controls and the slash commands seen while probing.
 type ProviderCatalog struct {
 	Models   []protocol.AgentModelDefinition
-	Modes    []protocol.AgentMode
+	Modes    []protocol.SessionMode
 	Controls []protocol.AgentOptionControl
 	Commands []protocol.SlashCommand
 	// ModelsComplete says that a session ignores or refuses every model that is not in Models.

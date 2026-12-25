@@ -14,10 +14,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// goalChip is the strip above the composer for an agent with a goal: its status and objective, the turns, tokens and running time against the goal's limits, why it stopped, and the pause, resume and clear actions (Cindy's GoalIndicator).
-func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.Node {
-	goal := func() *protocol.AgentGoal {
-		if ag := app.Agent(agentID()); ag != nil {
+// goalChip is the strip above the composer for a session with a goal: its status and objective, the turns, tokens and running time against the goal's limits, why it stopped, and the pause, resume and clear actions (Cindy's GoalIndicator).
+func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
+	goal := func() *protocol.SessionGoal {
+		if ag := app.Session(sessionID()); ag != nil {
 			return ag.Goal
 		}
 		return nil
@@ -43,11 +43,11 @@ func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 				ticker.Stop()
 				close(done)
 			})
-			current := func() protocol.AgentGoal {
+			current := func() protocol.SessionGoal {
 				if g := goal(); g != nil {
 					return *g
 				}
-				return protocol.AgentGoal{}
+				return protocol.SessionGoal{}
 			}
 			tone := func() core.Color {
 				switch current().Status {
@@ -129,7 +129,7 @@ func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 										Icon:     lucide.Pause,
 										Variant:  ui.ButtonGhost,
 										Size:     ui.SizeSmall,
-										OnPress:  func() { app.SetAgentGoalPaused(agentID(), true) },
+										OnPress:  func() { app.SetSessionGoalPaused(sessionID(), true) },
 									}
 								},
 								Else: func(cx *core.Scope) core.Node {
@@ -139,7 +139,7 @@ func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 										Icon:     lucide.Play,
 										Variant:  ui.ButtonGhost,
 										Size:     ui.SizeSmall,
-										OnPress:  func() { app.SetAgentGoalPaused(agentID(), false) },
+										OnPress:  func() { app.SetSessionGoalPaused(sessionID(), false) },
 									}
 								},
 							},
@@ -148,7 +148,7 @@ func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 								Icon:      lucide.X,
 								Size:      24,
 								LabelFunc: func() string { return locales.GoalClear(cx) },
-								OnPress:   func() { app.ClearAgentGoal(agentID()) },
+								OnPress:   func() { app.ClearSessionGoal(sessionID()) },
 							},
 						},
 					},
@@ -174,7 +174,7 @@ func goalStatusLabel(cx *core.Scope, status string) string {
 }
 
 // goalProgress is the chip's turns, tokens and running time, each against its limit when the goal has one.
-func goalProgress(cx *core.Scope, g protocol.AgentGoal, now time.Time) string {
+func goalProgress(cx *core.Scope, g protocol.SessionGoal, now time.Time) string {
 	turns := locales.GoalTurns(cx, strconv.Itoa(g.Turns))
 	if g.MaxTurns > 0 {
 		turns = locales.GoalTurnsOf(cx, strconv.Itoa(g.Turns), strconv.Itoa(g.MaxTurns))
@@ -189,8 +189,8 @@ func goalProgress(cx *core.Scope, g protocol.AgentGoal, now time.Time) string {
 	return parts + " · " + formatElapsed(now.Sub(g.StartedAt))
 }
 
-// goalNote explains why a goal stopped: the agent's reason or the failure for a blocked goal, the limit it reached, or when the usage limit resets.
-func goalNote(cx *core.Scope, g protocol.AgentGoal) string {
+// goalNote explains why a goal stopped: the session's reason or the failure for a blocked goal, the limit it reached, or when the usage limit resets.
+func goalNote(cx *core.Scope, g protocol.SessionGoal) string {
 	switch g.Status {
 	case protocol.GoalBlocked:
 		return g.LastReason
@@ -222,7 +222,7 @@ func compactCount(n int) string {
 	return strconv.Itoa(n)
 }
 
-// goalTurnRow is the activity row of a goal turn the daemon started; it shows the objective on the first turn and the turn number after, not the directive the agent received.
+// goalTurnRow is the activity row of a goal turn the daemon started; it shows the objective on the first turn and the turn number after, not the directive the session received.
 func goalTurnRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
@@ -253,7 +253,7 @@ func goalTurnText(cx *core.Scope, g *protocol.TimelineGoal) string {
 	return locales.GoalTurnRow(cx, strconv.Itoa(g.Turn))
 }
 
-// goalAchievedDivider is the persistent divider recorded when the agent completed its goal: how many goal turns it took and how long.
+// goalAchievedDivider is the persistent divider recorded when the session completed its goal: how many goal turns it took and how long.
 func goalAchievedDivider(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	success := func() core.Color { return theme.StatusSuccess(cx.Dark()) }

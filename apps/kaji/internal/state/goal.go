@@ -10,13 +10,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleGoalCommand runs the /goal composer command on the selected agent: an objective sets the goal, pause and resume control it, and clear (or stop, off, cancel, reset, none) removes it, following Cindy's /goal. A command with attachments is refused and its draft kept.
+// handleGoalCommand runs the /goal composer command on the selected session: an objective sets the goal, pause and resume control it, and clear (or stop, off, cancel, reset, none) removes it, following Cindy's /goal. A command with attachments is refused and its draft kept.
 func (s *AppState) handleGoalCommand(text, args string) {
-	agentID := s.SelectedAgentID.GetUntracked()
+	sessionID := s.SelectedSessionID.GetUntracked()
 	switch {
-	case agentID == "":
+	case sessionID == "":
 		s.ComposerDraft.Set(text)
-		s.NotifyError(locales.GoalNeedsAgent(s.Scope))
+		s.NotifyError(locales.GoalNeedsSession(s.Scope))
 		return
 	case len(s.PendingAttachments.GetUntracked()) > 0:
 		s.ComposerDraft.Set(text)
@@ -29,34 +29,34 @@ func (s *AppState) handleGoalCommand(text, args string) {
 	}
 	switch strings.ToLower(args) {
 	case "pause":
-		s.SetAgentGoalPaused(agentID, true)
+		s.SetSessionGoalPaused(sessionID, true)
 	case "resume", "continue":
-		s.SetAgentGoalPaused(agentID, false)
+		s.SetSessionGoalPaused(sessionID, false)
 	case "clear", "stop", "off", "cancel", "reset", "none":
-		s.ClearAgentGoal(agentID)
+		s.ClearSessionGoal(sessionID)
 	default:
-		s.agentGoalCall(func(ctx context.Context, cl *client.Client) (protocol.AgentSnapshot, error) {
-			return cl.SetAgentGoal(ctx, protocol.AgentGoalSetRequest{AgentID: agentID, Objective: args})
+		s.sessionGoalCall(func(ctx context.Context, cl *client.Client) (protocol.SessionSnapshot, error) {
+			return cl.SetSessionGoal(ctx, protocol.SessionGoalSetRequest{SessionID: sessionID, Objective: args})
 		})
 	}
 }
 
-// SetAgentGoalPaused pauses (true) or resumes (false) an agent's goal.
-func (s *AppState) SetAgentGoalPaused(agentID string, paused bool) {
-	s.agentGoalCall(func(ctx context.Context, cl *client.Client) (protocol.AgentSnapshot, error) {
-		return cl.UpdateAgentGoal(ctx, protocol.AgentGoalUpdateRequest{AgentID: agentID, Paused: &paused})
+// SetSessionGoalPaused pauses (true) or resumes (false) a session's goal.
+func (s *AppState) SetSessionGoalPaused(sessionID string, paused bool) {
+	s.sessionGoalCall(func(ctx context.Context, cl *client.Client) (protocol.SessionSnapshot, error) {
+		return cl.UpdateSessionGoal(ctx, protocol.SessionGoalUpdateRequest{SessionID: sessionID, Paused: &paused})
 	})
 }
 
-// ClearAgentGoal removes an agent's goal.
-func (s *AppState) ClearAgentGoal(agentID string) {
-	s.agentGoalCall(func(ctx context.Context, cl *client.Client) (protocol.AgentSnapshot, error) {
-		return cl.ClearAgentGoal(ctx, agentID)
+// ClearSessionGoal removes a session's goal.
+func (s *AppState) ClearSessionGoal(sessionID string) {
+	s.sessionGoalCall(func(ctx context.Context, cl *client.Client) (protocol.SessionSnapshot, error) {
+		return cl.ClearSessionGoal(ctx, sessionID)
 	})
 }
 
-// agentGoalCall runs one goal request off the UI thread and shows the agent it returns, or the error.
-func (s *AppState) agentGoalCall(call func(ctx context.Context, cl *client.Client) (protocol.AgentSnapshot, error)) {
+// sessionGoalCall runs one goal request off the UI thread and shows the session it returns, or the error.
+func (s *AppState) sessionGoalCall(call func(ctx context.Context, cl *client.Client) (protocol.SessionSnapshot, error)) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -70,7 +70,7 @@ func (s *AppState) agentGoalCall(call func(ctx context.Context, cl *client.Clien
 				s.NotifyError(err.Error())
 				return
 			}
-			s.upsertAgent(ag)
+			s.upsertSession(ag)
 		})
 	}()
 }

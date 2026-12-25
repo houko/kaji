@@ -41,7 +41,7 @@ func TestHelloOfAnotherProtocolVersion(t *testing.T) {
 	}{
 		{name: "next version, still speaks ours", min: cur, max: cur + 1, wantSession: cur},
 		{name: "without a range", max: cur, wantSession: cur},
-		{name: "before versions were sent", wantSession: 1},
+		{name: "before versions were sent"},
 		{name: "dropped ours", min: cur + 1, max: cur + 2, token: inv.Offer.AuthToken},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

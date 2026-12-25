@@ -97,32 +97,34 @@ func Fields(content []byte) (map[string]string, []byte, error) {
 // comments inside values, colons followed by space, null keywords, duplicates)
 // falls back to yaml.Unmarshal for exact YAML semantics.
 func parseSimpleFields(front []byte) (map[string]string, bool) {
-	// Count lines for map pre-sizing without allocating.
-	approx := bytes.Count(front, []byte{'\n'}) + 1
-	out := make(map[string]string, approx)
-	rest := front
-	for len(rest) > 0 {
-		var line []byte
-		if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
-			line = rest[:nl]
-			rest = rest[nl+1:]
+	type span struct{ ks, ke, vs, ve int }
+	var spanBuf [16]span
+	spans := spanBuf[:0]
+	n := len(front)
+	for off := 0; off < n; {
+		lineStart := off
+		lineEnd := n
+		if nl := bytes.IndexByte(front[off:], '\n'); nl >= 0 {
+			lineEnd = off + nl
+			off = lineEnd + 1
 		} else {
-			line = rest
-			rest = nil
+			off = n
 		}
-		if len(line) > 0 && line[len(line)-1] == '\r' {
-			line = line[:len(line)-1]
+		if lineEnd > lineStart && front[lineEnd-1] == '\r' {
+			lineEnd--
 		}
-		if len(line) == 0 {
+		if lineStart == lineEnd {
 			continue
 		}
 		// Any leading whitespace may be an indented nested key or multiline scalar.
-		if line[0] == ' ' || line[0] == '\t' {
+		first := front[lineStart]
+		if first == ' ' || first == '\t' {
 			return nil, false
 		}
-		if line[0] == '#' {
+		if first == '#' {
 			continue
 		}
+		line := front[lineStart:lineEnd]
 		if isCloseDelim(line) {
 			return nil, false
 		}
@@ -130,58 +132,71 @@ func parseSimpleFields(front []byte) (map[string]string, bool) {
 		if colon <= 0 {
 			return nil, false
 		}
-		keyBytes := line[:colon]
-		for _, c := range keyBytes {
+		for i := 0; i < colon; i++ {
+			c := line[i]
 			if c == ' ' || c == '\t' || c == '\'' || c == '"' || c == '[' || c == '{' || c == '#' || c == '&' || c == '*' || c == '!' || c == '?' {
 				return nil, false
 			}
 		}
-		valBytes := line[colon+1:]
-		if len(valBytes) > 0 && valBytes[0] != ' ' && valBytes[0] != '\t' {
+		valStart := colon + 1
+		valEnd := len(line)
+		if valStart < valEnd && line[valStart] != ' ' && line[valStart] != '\t' {
 			// Without whitespace after ':', YAML may treat this as a plain scalar key or URL.
 			return nil, false
 		}
-		// Trim surrounding spaces/tabs.
-		vs, ve := 0, len(valBytes)
-		for vs < ve && (valBytes[vs] == ' ' || valBytes[vs] == '\t') {
-			vs++
+		for valStart < valEnd && (line[valStart] == ' ' || line[valStart] == '\t') {
+			valStart++
 		}
-		for ve > vs && (valBytes[ve-1] == ' ' || valBytes[ve-1] == '\t') {
-			ve--
+		for valEnd > valStart && (line[valEnd-1] == ' ' || line[valEnd-1] == '\t') {
+			valEnd--
 		}
-		valBytes = valBytes[vs:ve]
-		if len(valBytes) == 0 {
+		if valStart == valEnd {
 			// Empty value could be a nested mapping/sequence on following lines.
 			return nil, false
 		}
 		// Reject YAML indicator starts.
-		switch valBytes[0] {
+		switch line[valStart] {
 		case '\'', '"', '|', '>', '[', '{', '&', '*', '!', '%', '@', '`', '?', '-', ':', '#', ',':
 			return nil, false
 		}
 		// Reject trailing colon, inline comments (" #" / "\t#"), or mapping separators (": " / ":\t").
-		if valBytes[len(valBytes)-1] == ':' {
+		if line[valEnd-1] == ':' {
 			return nil, false
 		}
-		for i := 0; i < len(valBytes); i++ {
-			c := valBytes[i]
-			if c == '#' && i > 0 && (valBytes[i-1] == ' ' || valBytes[i-1] == '\t') {
+		for i := valStart; i < valEnd; i++ {
+			c := line[i]
+			if c == '#' && i > valStart && (line[i-1] == ' ' || line[i-1] == '\t') {
 				return nil, false
 			}
-			if c == ':' && i+1 < len(valBytes) && (valBytes[i+1] == ' ' || valBytes[i+1] == '\t') {
+			if c == ':' && i+1 < valEnd && (line[i+1] == ' ' || line[i+1] == '\t') {
 				return nil, false
 			}
 		}
+		vlen := valEnd - valStart
 		// Reject YAML null/tilde literals which nodeText maps to "".
-		if (len(valBytes) == 1 && valBytes[0] == '~') ||
-			(len(valBytes) == 4 && bytes.EqualFold(valBytes, []byte("null"))) {
+		if (vlen == 1 && line[valStart] == '~') ||
+			(vlen == 4 && bytes.EqualFold(line[valStart:valEnd], []byte("null"))) {
 			return nil, false
 		}
-		key := string(keyBytes)
+		spans = append(spans, span{
+			ks: lineStart,
+			ke: lineStart + colon,
+			vs: lineStart + valStart,
+			ve: lineStart + valEnd,
+		})
+	}
+	if len(spans) == 0 {
+		return map[string]string{}, true
+	}
+	// Single string conversion for all keys and values.
+	frontStr := string(front)
+	out := make(map[string]string, len(spans))
+	for _, sp := range spans {
+		key := frontStr[sp.ks:sp.ke]
 		if _, dup := out[key]; dup {
 			return nil, false
 		}
-		out[key] = string(valBytes)
+		out[key] = frontStr[sp.vs:sp.ve]
 	}
 	return out, true
 }

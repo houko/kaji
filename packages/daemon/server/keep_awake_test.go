@@ -43,12 +43,12 @@ func TestKeepAwakeRPCsPersistAndBroadcast(t *testing.T) {
 	}
 	defer cl.Close()
 
-	// Agent mode is the default and holds nothing while no agent works.
+	// Session mode is the default and holds nothing while no session works.
 	st, err := cl.KeepAwake(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Mode != protocol.KeepAwakeAgent || st.Active {
+	if st.Mode != protocol.KeepAwakeSession || st.Active {
 		t.Fatalf("default status = %+v", st)
 	}
 
@@ -91,7 +91,7 @@ func TestKeepAwakeRPCsPersistAndBroadcast(t *testing.T) {
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := cl.KeepAwake(ctx); st.Mode != protocol.KeepAwakeAgent {
+	if st, _ := cl.KeepAwake(ctx); st.Mode != protocol.KeepAwakeSession {
 		t.Fatalf("status after a config write without keepAwake = %+v", st)
 	}
 
@@ -99,14 +99,14 @@ func TestKeepAwakeRPCsPersistAndBroadcast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ka, ok := status["keepAwake"].(map[string]any); !ok || ka["mode"] != string(protocol.KeepAwakeAgent) {
+	if ka, ok := status["keepAwake"].(map[string]any); !ok || ka["mode"] != string(protocol.KeepAwakeSession) {
 		t.Fatalf("daemon status keepAwake = %#v", status["keepAwake"])
 	}
 	report, err := cl.Diagnostics(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(report, "Keep awake\n  Mode: agent") {
+	if !strings.Contains(report, "Keep awake\n  Mode: session") {
 		t.Fatalf("diagnostics lack the keep-awake section:\n%s", report)
 	}
 }

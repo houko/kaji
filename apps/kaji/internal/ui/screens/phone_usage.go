@@ -22,7 +22,7 @@ import (
 // settingsUsageHigh is the share of a quota from which on its bar is in the color of what waits for the user.
 const settingsUsageHigh = 80
 
-// PhoneUsage is the page of what the agents use: quotas, tokens and spend, and the memory and CPU of what runs.
+// PhoneUsage is the page of what the sessions use: quotas, tokens and spend, and the memory and CPU of what runs.
 func PhoneUsage(cx *core.Scope, app *state.AppState) core.Node {
 	tab := app.Resources.UsageTab
 	return phone.ListPage(cx, func(cx *core.Scope) core.Node {

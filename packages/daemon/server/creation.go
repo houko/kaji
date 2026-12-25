@@ -17,7 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -40,20 +40,20 @@ type creationObserver func(protocol.CreationSnapshot)
 
 // creationInput describes one keyed creation. The service owns idempotency and milestones; the callbacks perform the work.
 type creationInput struct {
-	kind      protocol.CreationKind
-	key       string
-	request   any // fingerprinted to detect a key reused for a different request
-	agentID   string
-	hasAgent  bool
-	hasPrompt bool
+	kind       protocol.CreationKind
+	key        string
+	request    any // fingerprinted to detect a key reused for a different request
+	sessionID  string
+	hasSession bool
+	hasPrompt  bool
 
-	// workspaceExists / agentExists report whether a resource with the claimed ID was registered.
+	// workspaceExists / sessionExists report whether a resource with the claimed ID was registered.
 	workspaceExists func(id string) bool
-	agentExists     func(id string) bool
+	sessionExists   func(id string) bool
 
-	provision   func(ctx context.Context, workspaceID string) (protocol.Workspace, error)
-	createAgent func(agentID string, ws *protocol.Workspace) (protocol.AgentSnapshot, error)
-	sendPrompt  func(ag protocol.AgentSnapshot, messageID string) (protocol.AgentSnapshot, error)
+	provision     func(ctx context.Context, workspaceID string) (protocol.Workspace, error)
+	createSession func(sessionID string, ws *protocol.Workspace) (protocol.SessionSnapshot, error)
+	sendPrompt    func(ag protocol.SessionSnapshot, messageID string) (protocol.SessionSnapshot, error)
 }
 
 type creationRun struct {
@@ -61,7 +61,7 @@ type creationRun struct {
 	result protocol.CreationSnapshot
 }
 
-// creationService makes workspace/agent creation idempotent across socket drops and daemon restarts (port of Paseo server/creation CreationService). Receipts live in SQLite and record each milestone with a revision.
+// creationService makes workspace/session creation idempotent across socket drops and daemon restarts (port of Paseo server/creation CreationService). Receipts live in SQLite and record each milestone with a revision.
 type creationService struct {
 	store *store.Store
 
@@ -138,7 +138,7 @@ func (c *creationService) create(ctx context.Context, in creationInput, observer
 	}
 	if ok && rec.InFlight != "" {
 		// The daemon stopped mid-stage; settle the receipt before deciding whether to resume.
-		if err := c.settleInterrupted(identity, &rec, in.workspaceExists, in.agentExists); err != nil {
+		if err := c.settleInterrupted(identity, &rec, in.workspaceExists, in.sessionExists); err != nil {
 			c.mu.Unlock()
 			return protocol.CreationSnapshot{}, err
 		}
@@ -148,10 +148,10 @@ func (c *creationService) create(ctx context.Context, in creationInput, observer
 			return rec.Snapshot, nil
 		}
 	}
-	if !ok && in.agentID != "" && in.agentExists(in.agentID) {
-		// A caller-chosen ID already taken by another agent is rejected before any receipt exists, so the key stays free.
+	if !ok && in.sessionID != "" && in.sessionExists(in.sessionID) {
+		// A caller-chosen ID already taken by another session is rejected before any receipt exists, so the key stays free.
 		c.mu.Unlock()
-		return protocol.CreationSnapshot{}, agent.ErrAgentIDConflict
+		return protocol.CreationSnapshot{}, session.ErrSessionIDConflict
 	}
 	if !ok {
 		rec = store.CreationReceipt{Fingerprint: fp, Snapshot: initialCreationSnapshot(in)}
@@ -166,8 +166,8 @@ func (c *creationService) create(ctx context.Context, in creationInput, observer
 		if rec.Snapshot.Workspace != nil {
 			phase = protocol.CreationWorkspaceReady
 		}
-		if rec.Snapshot.Agent != nil {
-			phase = protocol.CreationAgentReady
+		if rec.Snapshot.Session != nil {
+			phase = protocol.CreationSessionReady
 		}
 		if err := c.publish(identity, &rec, func(s *protocol.CreationSnapshot) {
 			s.Phase = phase
@@ -223,7 +223,7 @@ func (c *creationService) untilStopped(ctx context.Context) (_ context.Context, 
 }
 
 // subscribe returns the snapshot for a key (nil when unknown) and installs an observer for further milestones.
-func (c *creationService) subscribe(kind protocol.CreationKind, key string, observer creationObserver, workspaceExists, agentExists func(string) bool) (*protocol.CreationSnapshot, func(), error) {
+func (c *creationService) subscribe(kind protocol.CreationKind, key string, observer creationObserver, workspaceExists, sessionExists func(string) bool) (*protocol.CreationSnapshot, func(), error) {
 	identity := creationIdentity(kind, key)
 	unsubscribe := c.observe(identity, observer)
 	c.mu.Lock()
@@ -238,7 +238,7 @@ func (c *creationService) subscribe(kind protocol.CreationKind, key string, obse
 	}
 	// A non-terminal receipt with no live run was cut off by a daemon stop (mid-stage or between stages); settle it so followers do not wait forever.
 	if !rec.Snapshot.Phase.Terminal() && c.active[identity] == nil {
-		if err := c.settleInterrupted(identity, &rec, workspaceExists, agentExists); err != nil {
+		if err := c.settleInterrupted(identity, &rec, workspaceExists, sessionExists); err != nil {
 			unsubscribe()
 			return nil, nil, err
 		}
@@ -248,14 +248,14 @@ func (c *creationService) subscribe(kind protocol.CreationKind, key string, obse
 }
 
 // settleInterrupted marks a receipt whose stage was cut off by a daemon stop as failed. The outcome is unknown when the stage may have left a resource behind; a prompt stage is always resumable because its message receipt dedupes the send.
-func (c *creationService) settleInterrupted(identity string, rec *store.CreationReceipt, workspaceExists, agentExists func(string) bool) error {
+func (c *creationService) settleInterrupted(identity string, rec *store.CreationReceipt, workspaceExists, sessionExists func(string) bool) error {
 	stage := rec.InFlight
 	unknown := false
 	switch stage {
 	case protocol.CreationStageWorkspace:
 		unknown = true
-	case protocol.CreationStageAgent:
-		unknown = rec.Snapshot.AgentID != "" && agentExists(rec.Snapshot.AgentID)
+	case protocol.CreationStageSession:
+		unknown = rec.Snapshot.SessionID != "" && sessionExists(rec.Snapshot.SessionID)
 	}
 	if !unknown {
 		rec.InFlight = ""
@@ -278,18 +278,18 @@ func (c *creationService) run(ctx context.Context, identity string, rec *store.C
 	}
 	stage := rec.InFlight
 	if stage == "" {
-		stage = protocol.CreationStageAgent
+		stage = protocol.CreationStageSession
 	}
 	var rejected creationRejectedError
 	unknown := false
 	switch stage {
 	case protocol.CreationStageWorkspace:
 		unknown = !errors.As(err, &rejected) || (rec.Snapshot.WorkspaceID != "" && in.workspaceExists(rec.Snapshot.WorkspaceID))
-	case protocol.CreationStageAgent:
-		// An ID conflict means the existing agent belongs to someone else, so nothing of ours was left behind.
-		unknown = !errors.Is(err, agent.ErrAgentIDConflict) && rec.Snapshot.AgentID != "" && in.agentExists(rec.Snapshot.AgentID)
+	case protocol.CreationStageSession:
+		// An ID conflict means the existing session belongs to someone else, so nothing of ours was left behind.
+		unknown = !errors.Is(err, session.ErrSessionIDConflict) && rec.Snapshot.SessionID != "" && in.sessionExists(rec.Snapshot.SessionID)
 	case protocol.CreationStagePrompt:
-		unknown = errors.Is(err, agent.ErrRequestOutcomeUnknown)
+		unknown = errors.Is(err, session.ErrRequestOutcomeUnknown)
 	}
 	// A rejected stage left nothing behind and may be retried under the same IDs; anything else needs reconciliation.
 	if !unknown {
@@ -322,18 +322,18 @@ func (c *creationService) runStages(ctx context.Context, identity string, rec *s
 			return err
 		}
 	}
-	if in.hasAgent && rec.Snapshot.Agent == nil {
-		if err := c.enter(identity, rec, protocol.CreationStageAgent); err != nil {
+	if in.hasSession && rec.Snapshot.Session == nil {
+		if err := c.enter(identity, rec, protocol.CreationStageSession); err != nil {
 			return err
 		}
-		ag, err := in.createAgent(rec.Snapshot.AgentID, rec.Snapshot.Workspace)
+		ag, err := in.createSession(rec.Snapshot.SessionID, rec.Snapshot.Workspace)
 		if err != nil {
 			return err
 		}
 		rec.InFlight = ""
 		if err := c.publish(identity, rec, func(s *protocol.CreationSnapshot) {
-			s.Phase = protocol.CreationAgentReady
-			s.Agent = &ag
+			s.Phase = protocol.CreationSessionReady
+			s.Session = &ag
 			if ag.WorkspaceID != "" {
 				s.WorkspaceID = ag.WorkspaceID
 			}
@@ -341,18 +341,18 @@ func (c *creationService) runStages(ctx context.Context, identity string, rec *s
 			return err
 		}
 	}
-	if in.hasPrompt && rec.Snapshot.Agent != nil && rec.Snapshot.Phase != protocol.CreationPromptStarted {
+	if in.hasPrompt && rec.Snapshot.Session != nil && rec.Snapshot.Phase != protocol.CreationPromptStarted {
 		if err := c.enter(identity, rec, protocol.CreationStagePrompt); err != nil {
 			return err
 		}
-		ag, err := in.sendPrompt(*rec.Snapshot.Agent, promptMessageID(identity))
+		ag, err := in.sendPrompt(*rec.Snapshot.Session, promptMessageID(identity))
 		if err != nil {
 			return err
 		}
 		rec.InFlight = ""
 		if err := c.publish(identity, rec, func(s *protocol.CreationSnapshot) {
 			s.Phase = protocol.CreationPromptStarted
-			s.Agent = &ag
+			s.Session = &ag
 		}); err != nil {
 			return err
 		}
@@ -423,10 +423,10 @@ func initialCreationSnapshot(in creationInput) protocol.CreationSnapshot {
 	if in.kind == protocol.CreationKindWorkspace {
 		snap.WorkspaceID = "ws-" + uuid.NewString()[:8]
 	}
-	if in.hasAgent {
-		snap.AgentID = in.agentID
-		if snap.AgentID == "" {
-			snap.AgentID = "ag-" + uuid.NewString()[:8]
+	if in.hasSession {
+		snap.SessionID = in.sessionID
+		if snap.SessionID == "" {
+			snap.SessionID = "se-" + uuid.NewString()[:8]
 		}
 	}
 	return snap
@@ -444,8 +444,8 @@ func (d *Daemon) workspaceExists(id string) bool {
 	return ok
 }
 
-func (d *Daemon) agentExists(id string) bool {
-	_, ok := d.agents.Get(id)
+func (d *Daemon) sessionExists(id string) bool {
+	_, ok := d.sessions.Get(id)
 	return ok
 }
 
@@ -458,7 +458,7 @@ func (d *Daemon) creationProgress(client *wsClient, subscribe bool) creationObse
 }
 
 func (d *Daemon) sendCreationUpdate(client *wsClient, snap protocol.CreationSnapshot) {
-	eventType := protocol.MsgAgentCreateUpdate
+	eventType := protocol.MsgSessionCreateUpdate
 	if snap.Kind == protocol.CreationKindWorkspace {
 		eventType = protocol.MsgWorkspaceCreateUpdate
 	}
@@ -477,7 +477,7 @@ func (d *Daemon) sendCreationUpdate(client *wsClient, snap protocol.CreationSnap
 	client.enqueue(websocket.MessageText, envBytes)
 }
 
-// createWorkspaceKeyed runs workspace.create.request through the creation service: workspace, then the optional initial agent, then its prompt.
+// createWorkspaceKeyed runs workspace.create.request through the creation service: workspace, then the optional initial session, then its prompt.
 func (d *Daemon) createWorkspaceKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 	return d.createGroupedWorkspace(ctx, client, req, req, "")
 }
@@ -493,15 +493,15 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 	intent.Subscribe = false
 	intent.Reservation = ""
 	prompt := strings.TrimSpace(req.InitialPrompt)
-	hasAgent := req.InitialAgent != nil || prompt != ""
+	hasSession := req.InitialSession != nil || prompt != ""
 	in := creationInput{
 		kind:            protocol.CreationKindWorkspace,
 		key:             key,
 		request:         intent,
-		hasAgent:        hasAgent,
+		hasSession:      hasSession,
 		hasPrompt:       prompt != "",
 		workspaceExists: d.workspaceExists,
-		agentExists:     d.agentExists,
+		sessionExists:   d.sessionExists,
 		provision: func(ctx context.Context, workspaceID string) (protocol.Workspace, error) {
 			if groupID != "" && req.CreateWorktree {
 				entries, err := d.git.ListWorktrees(ctx, req.Cwd)
@@ -516,25 +516,25 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 			}
 			return d.provisionWorkspaceInGroup(ctx, req, workspaceID, groupID)
 		},
-		createAgent: func(agentID string, ws *protocol.Workspace) (protocol.AgentSnapshot, error) {
+		createSession: func(sessionID string, ws *protocol.Workspace) (protocol.SessionSnapshot, error) {
 			if ws == nil {
-				return protocol.AgentSnapshot{}, errors.New("created workspace is missing")
+				return protocol.SessionSnapshot{}, errors.New("created workspace is missing")
 			}
-			cfg := protocol.AgentConfig{Provider: "demo"}
-			if req.InitialAgent != nil {
-				cfg = *req.InitialAgent
+			cfg := protocol.SessionConfig{Provider: "demo"}
+			if req.InitialSession != nil {
+				cfg = *req.InitialSession
 			}
-			return d.agents.Create(protocol.CreateAgentRequest{
-				AgentID:     agentID,
+			return d.sessions.Create(protocol.CreateSessionRequest{
+				SessionID:   sessionID,
 				WorkspaceID: ws.ID,
 				Cwd:         ws.Cwd,
 				Config:      cfg,
 			})
 		},
-		sendPrompt: func(ag protocol.AgentSnapshot, messageID string) (protocol.AgentSnapshot, error) {
-			return d.agents.SendMessage(protocol.SendAgentMessageRequest{
-				AgentID: ag.ID,
-				Text:    req.InitialPrompt, Attachments: req.InitialAttachments,
+		sendPrompt: func(ag protocol.SessionSnapshot, messageID string) (protocol.SessionSnapshot, error) {
+			return d.sessions.SendMessage(protocol.SendSessionMessageRequest{
+				SessionID: ag.ID,
+				Text:      req.InitialPrompt, Attachments: req.InitialAttachments,
 				ClientMessageID: messageID,
 			})
 		},
@@ -546,42 +546,42 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 	if snap.Phase == protocol.CreationFailed {
 		return protocol.CreateWorkspaceResponse{Creation: &snap}, errors.New(snap.Error)
 	}
-	resp := protocol.CreateWorkspaceResponse{Agent: snap.Agent, Creation: &snap}
+	resp := protocol.CreateWorkspaceResponse{Session: snap.Session, Creation: &snap}
 	if snap.Workspace != nil {
 		resp.Workspace = *snap.Workspace
 	}
 	return resp, nil
 }
 
-// createAgentKeyed runs create_agent_request through the creation service: the agent, then its initial prompt.
-func (d *Daemon) createAgentKeyed(ctx context.Context, client *wsClient, req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+// createSessionKeyed runs create_session_request through the creation service: the session, then its initial prompt.
+func (d *Daemon) createSessionKeyed(ctx context.Context, client *wsClient, req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
 	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
 	if err != nil {
-		return protocol.AgentSnapshot{}, err
+		return protocol.SessionSnapshot{}, err
 	}
 	intent := req
 	intent.IdempotencyKey = ""
 	intent.Subscribe = false
 	prompt := strings.TrimSpace(req.Prompt)
 	in := creationInput{
-		kind:            protocol.CreationKindAgent,
+		kind:            protocol.CreationKindSession,
 		key:             key,
 		request:         intent,
-		agentID:         strings.TrimSpace(req.AgentID),
-		hasAgent:        true,
+		sessionID:       strings.TrimSpace(req.SessionID),
+		hasSession:      true,
 		hasPrompt:       prompt != "",
 		workspaceExists: d.workspaceExists,
-		agentExists:     d.agentExists,
-		createAgent: func(agentID string, _ *protocol.Workspace) (protocol.AgentSnapshot, error) {
+		sessionExists:   d.sessionExists,
+		createSession: func(sessionID string, _ *protocol.Workspace) (protocol.SessionSnapshot, error) {
 			create := req
-			create.AgentID = agentID
+			create.SessionID = sessionID
 			create.Prompt = ""
 			create.Attachments = nil
-			return d.agents.Create(create)
+			return d.sessions.Create(create)
 		},
-		sendPrompt: func(ag protocol.AgentSnapshot, messageID string) (protocol.AgentSnapshot, error) {
-			return d.agents.SendMessage(protocol.SendAgentMessageRequest{
-				AgentID:         ag.ID,
+		sendPrompt: func(ag protocol.SessionSnapshot, messageID string) (protocol.SessionSnapshot, error) {
+			return d.sessions.SendMessage(protocol.SendSessionMessageRequest{
+				SessionID:       ag.ID,
 				Text:            req.Prompt,
 				Attachments:     req.Attachments,
 				ClientMessageID: messageID,
@@ -590,16 +590,16 @@ func (d *Daemon) createAgentKeyed(ctx context.Context, client *wsClient, req pro
 	}
 	snap, err := d.creationService().create(ctx, in, d.creationProgress(client, req.Subscribe))
 	if err != nil {
-		return protocol.AgentSnapshot{}, err
+		return protocol.SessionSnapshot{}, err
 	}
-	if snap.Phase == protocol.CreationFailed || snap.Agent == nil {
+	if snap.Phase == protocol.CreationFailed || snap.Session == nil {
 		msg := snap.Error
 		if msg == "" {
-			msg = "agent_request_failed"
+			msg = "session_request_failed"
 		}
-		return protocol.AgentSnapshot{}, errors.New(msg)
+		return protocol.SessionSnapshot{}, errors.New(msg)
 	}
-	return *snap.Agent, nil
+	return *snap.Session, nil
 }
 
 // handleCreationSubscribe answers creation.subscribe.request and, unless subscribe is false, streams updates until the creation settles or the socket closes.
@@ -613,7 +613,7 @@ func (d *Daemon) handleCreationSubscribe(ctx context.Context, client *wsClient, 
 	if err == nil && key == "" {
 		err = errors.New("idempotencyKey is required")
 	}
-	if err == nil && req.Kind != protocol.CreationKindWorkspace && req.Kind != protocol.CreationKindAgent {
+	if err == nil && req.Kind != protocol.CreationKindWorkspace && req.Kind != protocol.CreationKindSession {
 		err = fmt.Errorf("unknown creation kind %q", req.Kind)
 	}
 	if err != nil {
@@ -632,7 +632,7 @@ func (d *Daemon) handleCreationSubscribe(ctx context.Context, client *wsClient, 
 			settleOnce.Do(func() { close(settled) })
 		}
 	}
-	snap, unsubscribe, err := d.creationService().subscribe(req.Kind, key, observer, d.workspaceExists, d.agentExists)
+	snap, unsubscribe, err := d.creationService().subscribe(req.Kind, key, observer, d.workspaceExists, d.sessionExists)
 	if err != nil {
 		d.sendSessionReply(client, protocol.MsgCreationSubscribeResp, sm.RequestID, nil, err)
 		return

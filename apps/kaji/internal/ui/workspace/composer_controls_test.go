@@ -20,7 +20,7 @@ func TestComposerSaysWhatReturnDoes(t *testing.T) {
 		return dragdrop.Area{Children: []core.Node{ComposerDock(cx, s, nil, always, always)}}
 	}, nsgotest.Size(900, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	levels := []protocol.AgentSelectOption{{ID: "low", Label: "Low"}, {ID: "high", Label: "High"}}
-	modes := []protocol.AgentMode{{ID: "default", Label: "Ask first"}}
+	modes := []protocol.SessionMode{{ID: "default", Label: "Ask first"}}
 	app.Post(func() {
 		s.Providers.Set([]protocol.ProviderSnapshotEntry{
 			{Provider: "steers", Label: "Harbor", Enabled: true, Steers: true, Modes: modes, Models: []protocol.AgentModelDefinition{
@@ -37,31 +37,31 @@ func TestComposerSaysWhatReturnDoes(t *testing.T) {
 	says := func(want string) {
 		t.Helper()
 		app.Settle()
-		if got := app.Find("id:agent-composer-input").Input.Placeholder; got != want {
+		if got := app.Find("id:session-composer-input").Input.Placeholder; got != want {
 			t.Errorf("the composer says %q, want %q", got, want)
 		}
 	}
-	agent := func(provider string, status protocol.AgentStatus, asks ...protocol.AgentPermissionRequest) {
+	agent := func(provider string, status protocol.SessionStatus, asks ...protocol.SessionPermissionRequest) {
 		app.Post(func() {
-			s.Agents.Set([]protocol.AgentSnapshot{{ID: "a", WorkspaceID: "w", Provider: provider, Status: status, PendingPermissions: asks}})
+			s.Agents.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Provider: provider, Status: status, PendingPermissions: asks}})
 		})
 	}
 
-	const idle, queues = "Ask an agent to work on this workspace...", "↩ queues a message for after this turn"
+	const idle, queues = "Ask a session to work on this workspace...", "↩ queues a message for after this turn"
 	says(idle)
-	app.Post(func() { s.SelectedAgentID.Set("a") })
-	agent("steers", protocol.AgentStatusIdle)
+	app.Post(func() { s.SelectedSessionID.Set("a") })
+	agent("steers", protocol.SessionStatusIdle)
 	says(idle)
-	agent("steers", protocol.AgentStatusRunning)
+	agent("steers", protocol.SessionStatusRunning)
 	says("↩ queues a message, ⌘↩ steers the running turn")
 	app.Post(func() { s.Shell.SetShortcut("composer.send.alternate", "mod+shift+j") })
 	says("↩ queues a message, ⇧⌘J steers the running turn")
 	app.Post(func() { s.Shell.SetShortcut("composer.send.alternate", "") })
 	says(queues)
 	app.Post(func() { s.Shell.ResetShortcut("composer.send.alternate") })
-	agent("queues", protocol.AgentStatusRunning)
+	agent("queues", protocol.SessionStatusRunning)
 	says(queues)
-	agent("steers", protocol.AgentStatusRunning, protocol.AgentPermissionRequest{ID: "p", AgentID: "a", ToolName: "Bash"})
+	agent("steers", protocol.SessionStatusRunning, protocol.SessionPermissionRequest{ID: "p", SessionID: "a", ToolName: "Bash"})
 	says("Type a reason and send to deny")
 
 	for _, tc := range []struct{ model, thinking, want string }{

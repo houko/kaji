@@ -71,8 +71,8 @@ type RemoteDesktopSession struct {
 	ClientName string    `json:"clientName,omitempty"`
 	DisplayID  int       `json:"displayId"`
 	StartedAt  time.Time `json:"startedAt"`
-	// AgentID is set for an agent operating the computer through the computer_* tools, which has no stream: ClientName is then the agent's or its bot's name.
-	AgentID string `json:"agentId,omitempty"`
+	// SessionID is set for a session operating the computer through the computer_* tools, which has no stream: ClientName is then the session's or its bot's name.
+	SessionID string `json:"sessionId,omitempty"`
 }
 
 // RemoteDesktopStatus says whether remote desktop can run on the daemon's machine and who uses it.

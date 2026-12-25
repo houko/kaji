@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ReviewNotesState holds the Review pane's comments: the diff review notes the daemon keeps per workspace (Orca's durable diff comments), which every client shows, survive restarts and stay pinned after going to an agent until they are resolved, and the review threads of the checkout's pull request (review_comments.go).
+// ReviewNotesState holds the Review pane's comments: the diff review notes the daemon keeps per workspace (Orca's durable diff comments), which every client shows, survive restarts and stay pinned after going to a session until they are resolved, and the review threads of the checkout's pull request (review_comments.go).
 type ReviewNotesState struct {
 	app *AppState
 	// byWorkspace maps workspace ID to its notes as the daemon last listed or pushed them.
@@ -256,28 +256,28 @@ func (r *ReviewNotesState) SetResolved(id string, resolved bool) {
 	})
 }
 
-// TargetAgents lists the selected workspace's top-level agents a review can go to (tracked).
-func (r *ReviewNotesState) TargetAgents() []protocol.AgentSnapshot {
+// TargetSessions lists the selected workspace's top-level sessions a review can go to (tracked).
+func (r *ReviewNotesState) TargetSessions() []protocol.SessionSnapshot {
 	wsID := r.app.SelectedWorkspaceID.Get()
-	var out []protocol.AgentSnapshot
-	for _, a := range r.app.Agents.Get() {
-		if a.WorkspaceID == wsID && wsID != "" && !a.Archived && a.ParentAgentID == "" {
+	var out []protocol.SessionSnapshot
+	for _, a := range r.app.Sessions.Get() {
+		if a.WorkspaceID == wsID && wsID != "" && !a.Archived && a.ParentSessionID == "" {
 			out = append(out, a)
 		}
 	}
 	return out
 }
 
-// SendTo sends the open comments the column lists, notes and pull request threads, as one prompt to agentID, or to a new agent in the workspace when agentID is empty, and reports whether there was any. The notes are marked sent and stay pinned, so the user can check the revision and resolve them; the next send includes the ones still open (Orca's "Send notes to" menu).
-func (r *ReviewNotesState) SendTo(agentID string) bool {
+// SendTo sends the open comments the column lists, notes and pull request threads, as one prompt to sessionID, or to a new session in the workspace when sessionID is empty, and reports whether there was any. The notes are marked sent and stay pinned, so the user can check the revision and resolve them; the next send includes the ones still open (Orca's "Send notes to" menu).
+func (r *ReviewNotesState) SendTo(sessionID string) bool {
 	if r.app.SelectedWorkspaceID.GetUntracked() == "" {
 		return false
 	}
-	return r.send(agentID, core.Untracked(r.app.Scope, r.Sendable))
+	return r.send(sessionID, core.Untracked(r.app.Scope, r.Sendable))
 }
 
-// send sends comments as one prompt to agentID, a new agent when "", and opens the chat on it.
-func (r *ReviewNotesState) send(agentID string, comments []ReviewComment) bool {
+// send sends comments as one prompt to sessionID, a new session when "", and opens the chat on it.
+func (r *ReviewNotesState) send(sessionID string, comments []ReviewComment) bool {
 	app := r.app
 	var notes []protocol.ReviewNote
 	var threads []protocol.PRThread
@@ -308,10 +308,10 @@ func (r *ReviewNotesState) send(agentID string, comments []ReviewComment) bool {
 	}
 	r.SendMenuOpen.Set(false)
 	app.ActivePane.Set(PaneChat)
-	if agentID == "" {
-		app.SelectedAgentID.Set("")
-	} else if agentID != app.SelectedAgentID.GetUntracked() {
-		app.SelectAgent(agentID)
+	if sessionID == "" {
+		app.SelectedSessionID.Set("")
+	} else if sessionID != app.SelectedSessionID.GetUntracked() {
+		app.SelectSession(sessionID)
 	}
 	// The review goes on its own, leaving the composer's draft and attachments for the user's next message.
 	app.dispatchPrompt(strings.Join(parts, "\n\n"), nil, false, sendForeground)

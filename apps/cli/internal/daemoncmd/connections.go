@@ -25,7 +25,7 @@ import (
 
 func NewDaemonDisconnectCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "disconnect <session-id>",
+		Use:   "disconnect <connection-id>",
 		Short: "Disconnect a connected app or device",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

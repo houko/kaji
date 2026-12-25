@@ -22,7 +22,7 @@ var errBudget = errors.New("reported spending reached the assignment budget")
 func (r *studioRun) runSwarm(brief string) error {
 	m := r.item.Studio
 	if len(m.Hires) == 0 {
-		m.Phase, m.ActiveID = "planning", r.item.AgentID
+		m.Phase, m.ActiveID = "planning", r.item.SessionID
 		if err := r.save(); err != nil {
 			return err
 		}
@@ -33,7 +33,7 @@ func (r *studioRun) runSwarm(brief string) error {
 		if m.Quotas != "" {
 			mode += "\nExact team sizes: " + m.Quotas
 		}
-		plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\n%s\nAssign exactly %d independent, complementary roles. Group members by discipline. Honor requested headcounts and allocate remaining specialists proportionally to workload, never by desk count or equal quotas. Use one identical short group name per discipline (max 32 characters). Give each a distinct, self-contained task. Do not edit, delegate or publish. List each group lead first within that group. Order prerequisites before consumers. Return ONLY a JSON array of objects with dependsOn (array of earlier 1-based member numbers, empty for independent work) and group, role and task strings in %s.", m.Room, m.Seats, brief, mode, m.Seats, workLanguage(m, "CEO")))
+		plan, err := r.turn(r.item.SessionID, fmt.Sprintf("[Studio plan %s %d]\n%s\n%s\nAssign exactly %d independent, complementary roles. Group members by discipline. Honor requested headcounts and allocate remaining specialists proportionally to workload, never by desk count or equal quotas. Use one identical short group name per discipline (max 32 characters). Give each a distinct, self-contained task. Do not edit, delegate or publish. List each group lead first within that group. Order prerequisites before consumers. Return ONLY a JSON array of objects with dependsOn (array of earlier 1-based member numbers, empty for independent work) and group, role and task strings in %s.", m.Room, m.Seats, brief, mode, m.Seats, workLanguage(m, "CEO")))
 		if err != nil {
 			return err
 		}
@@ -101,11 +101,11 @@ func (r *studioRun) runSwarm(brief string) error {
 	if err := r.integrateTasks(ready, nil); err != nil {
 		return err
 	}
-	m.Phase, m.ActiveID = "reviewing", r.item.AgentID
+	m.Phase, m.ActiveID = "reviewing", r.item.SessionID
 	if err := r.save(); err != nil {
 		return err
 	}
-	report, err := r.turn(r.item.AgentID, "[Studio review]\n"+brief+"\n"+swarmBoard(m)+"\nResolve the reviewers' findings. Complete requested changes in this checkout, using the proposals if the members had scratch folders. Verify the final result and cite checks and unresolved issues in "+workLanguage(m, "CEO")+". Do not delegate, commit, merge, push or deploy.")
+	report, err := r.turn(r.item.SessionID, "[Studio review]\n"+brief+"\n"+swarmBoard(m)+"\nResolve the reviewers' findings. Complete requested changes in this checkout, using the proposals if the members had scratch folders. Verify the final result and cite checks and unresolved issues in "+workLanguage(m, "CEO")+". Do not delegate, commit, merge, push or deploy.")
 	return r.finishReport(report, err)
 }
 
@@ -200,7 +200,7 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 		instruction += fmt.Sprintf(" Your group is %q. Group lead #%d. Flag handoff risks to the lead. Report in %s.", h.Group, t.Lead, workLanguage(m, "CEO"))
 		prompt := fmt.Sprintf("[Studio work %s]\n%s\nYour role: %s\nYour assignment: %s\nYou are #%d.\n%s\n%s", m.Room, brief, h.Role, t.Title, i+1, contextBoard, instruction)
 		go func() {
-			report, err := worker.turn(t.AgentID, prompt)
+			report, err := worker.turn(t.SessionID, prompt)
 			results <- studioResult{i, report, worker.item.Studio.Charges, err}
 		}()
 		return nil
@@ -344,7 +344,8 @@ const (
 	lessonRunes   = 850
 )
 
-// asciiWordLower maps ASCII alphanumeric bytes to their lowercase byte and all other bytes to 0.
+// asciiWordLower maps ASCII alphanumeric bytes to their lowercase byte,
+// ASCII non-alnum bytes to 0, and non-ASCII bytes (>= 128) to 0xFF as a sentinel.
 var asciiWordLower = func() [256]byte {
 	var t [256]byte
 	for c := byte('a'); c <= 'z'; c++ {
@@ -356,11 +357,15 @@ var asciiWordLower = func() [256]byte {
 	for c := byte('0'); c <= '9'; c++ {
 		t[c] = c
 	}
+	for i := 128; i < 256; i++ {
+		t[i] = 0xFF
+	}
 	return t
 }()
 
 type asciiLessonTerm struct {
-	word string
+	off  uint16
+	size uint16
 	bit  uint64
 }
 
@@ -374,35 +379,83 @@ type asciiLessonMatcher struct {
 	bucketEnd   [128]uint8
 	terms       [64]asciiLessonTerm
 	nTerms      int
+	wordBuf     [512]byte
 }
 
-func buildASCIILessonMatcher(rawTerms map[string]bool) (asciiLessonMatcher, bool) {
+// buildASCIILessonMatcherFromQueries parses up to 3 query strings directly into a stack-allocated
+// ASCII matcher with zero heap allocations. Returns ok=false if any query contains non-ASCII bytes,
+// more than 64 unique terms, or terms exceeding the inline buffer.
+func buildASCIILessonMatcherFromQueries(q1, q2, q3 string) (asciiLessonMatcher, bool) {
 	var m asciiLessonMatcher
-	if len(rawTerms) == 0 || len(rawTerms) > 64 {
-		return m, false
-	}
 	m.minLen = 1 << 30
+	var raw [64]asciiLessonTerm
 	var counts [128]uint8
-	for t := range rawTerms {
-		if len(t) == 0 {
-			return m, false
+	var wbuf [64]byte
+	nTerms := 0
+	used := 0
+
+	queries := [3]string{q1, q2, q3}
+	for _, q := range queries {
+		wlen := 0
+		flush := func() bool {
+			if wlen < 3 {
+				wlen = 0
+				return true
+			}
+			// Deduplicate against already stored terms.
+			for j := 0; j < nTerms; j++ {
+				if int(raw[j].size) == wlen && string(m.wordBuf[raw[j].off:raw[j].off+raw[j].size]) == string(wbuf[:wlen]) {
+					wlen = 0
+					return true
+				}
+			}
+			if nTerms >= len(raw) || used+wlen > len(m.wordBuf) {
+				return false
+			}
+			copy(m.wordBuf[used:], wbuf[:wlen])
+			raw[nTerms] = asciiLessonTerm{off: uint16(used), size: uint16(wlen)}
+			counts[wbuf[0]]++
+			if wlen < m.minLen {
+				m.minLen = wlen
+			}
+			if wlen > m.maxLen {
+				m.maxLen = wlen
+			}
+			if wlen < 64 {
+				m.lenMask |= 1 << uint(wlen)
+			}
+			used += wlen
+			nTerms++
+			wlen = 0
+			return true
 		}
-		for i := 0; i < len(t); i++ {
-			if t[i] >= utf8.RuneSelf {
+		for i := 0; i < len(q); i++ {
+			lb := asciiWordLower[q[i]]
+			if lb == 0xFF {
 				return m, false
 			}
+			if lb == 0 {
+				if !flush() {
+					return m, false
+				}
+				continue
+			}
+			if wlen >= len(wbuf) {
+				return m, false
+			}
+			wbuf[wlen] = lb
+			wlen++
 		}
-		counts[t[0]]++
-		if len(t) < m.minLen {
-			m.minLen = len(t)
-		}
-		if len(t) > m.maxLen {
-			m.maxLen = len(t)
-		}
-		if len(t) < 64 {
-			m.lenMask |= 1 << uint(len(t))
+		if !flush() {
+			return m, false
 		}
 	}
+
+	if nTerms == 0 {
+		m.minLen = 0
+		return m, true
+	}
+
 	var pos [128]uint8
 	var cur uint8
 	for b := 0; b < 128; b++ {
@@ -411,15 +464,13 @@ func buildASCIILessonMatcher(rawTerms map[string]bool) (asciiLessonMatcher, bool
 		cur += counts[b]
 		m.bucketEnd[b] = cur
 	}
-	var bit uint
-	for t := range rawTerms {
-		fb := t[0]
+	for i := 0; i < nTerms; i++ {
+		fb := m.wordBuf[raw[i].off]
 		p := pos[fb]
 		pos[fb] = p + 1
-		m.terms[p] = asciiLessonTerm{word: t, bit: 1 << bit}
-		bit++
+		m.terms[p] = asciiLessonTerm{off: raw[i].off, size: raw[i].size, bit: 1 << uint(i)}
 	}
-	m.nTerms = int(bit)
+	m.nTerms = nTerms
 	if m.nTerms == 64 {
 		m.allMask = ^uint64(0)
 	} else {
@@ -434,26 +485,39 @@ func scanLessonASCII(text string, m *asciiLessonMatcher, mask uint64) uint64 {
 	}
 	n := len(text)
 	for i := 0; i < n; {
-		b := text[i]
-		if b >= utf8.RuneSelf {
-			return scanLessonASCIIFallback(text, i, m, mask)
-		}
-		lb := asciiWordLower[b]
+		lb := asciiWordLower[text[i]]
 		if lb == 0 {
 			i++
 			continue
 		}
+		if lb == 0xFF {
+			return scanLessonASCIIFallback(text, i, m, mask)
+		}
 		start := i
-		hasUpper := lb != b
+		bs, be := m.bucketStart[lb], m.bucketEnd[lb]
 		i++
+		if bs == be {
+			for i < n {
+				lc := asciiWordLower[text[i]]
+				if lc == 0 {
+					break
+				}
+				if lc == 0xFF {
+					return scanLessonASCIIFallback(text, start, m, mask)
+				}
+				i++
+			}
+			continue
+		}
+		hasUpper := lb != text[start]
 		for i < n {
 			c := text[i]
-			if c >= utf8.RuneSelf {
-				return scanLessonASCIIFallback(text, start, m, mask)
-			}
 			lc := asciiWordLower[c]
 			if lc == 0 {
 				break
+			}
+			if lc == 0xFF {
+				return scanLessonASCIIFallback(text, start, m, mask)
 			}
 			if lc != c {
 				hasUpper = true
@@ -467,15 +531,11 @@ func scanLessonASCII(text string, m *asciiLessonMatcher, mask uint64) uint64 {
 		if wlen < 64 && m.lenMask&(1<<uint(wlen)) == 0 {
 			continue
 		}
-		bs, be := m.bucketStart[lb], m.bucketEnd[lb]
-		if bs == be {
-			continue
-		}
 		if !hasUpper {
 			word := text[start:i]
 			for idx := bs; idx < be; idx++ {
 				t := &m.terms[idx]
-				if mask&t.bit == 0 && t.word == word {
+				if mask&t.bit == 0 && int(t.size) == wlen && string(m.wordBuf[t.off:t.off+t.size]) == word {
 					mask |= t.bit
 					if mask == m.allMask {
 						return mask
@@ -486,12 +546,13 @@ func scanLessonASCII(text string, m *asciiLessonMatcher, mask uint64) uint64 {
 		} else {
 			for idx := bs; idx < be; idx++ {
 				t := &m.terms[idx]
-				if mask&t.bit != 0 || len(t.word) != wlen {
+				if mask&t.bit != 0 || int(t.size) != wlen {
 					continue
 				}
+				tw := m.wordBuf[t.off : t.off+t.size]
 				match := true
 				for k := 1; k < wlen; k++ {
-					if asciiWordLower[text[start+k]] != t.word[k] {
+					if asciiWordLower[text[start+k]] != tw[k] {
 						match = false
 						break
 					}
@@ -513,7 +574,8 @@ func scanLessonASCII(text string, m *asciiLessonMatcher, mask uint64) uint64 {
 func scanLessonASCIIFallback(text string, from int, m *asciiLessonMatcher, mask uint64) uint64 {
 	termIdx := make(map[string]int, m.nTerms)
 	for i := 0; i < m.nTerms; i++ {
-		termIdx[m.terms[i].word] = bits.TrailingZeros64(m.terms[i].bit)
+		t := m.terms[i]
+		termIdx[string(m.wordBuf[t.off:t.off+t.size])] = bits.TrailingZeros64(t.bit)
 	}
 	return scanLessonMask(text[from:], termIdx, mask)
 }
@@ -554,7 +616,17 @@ func writeLessonNote(b *strings.Builder, num int, room, title, body1, body2 stri
 		b.WriteString(s)
 	}
 	writePart("#")
-	writePart(string(numBytes))
+	if !truncated && len(numBytes) > 0 {
+		if len(numBytes) <= remaining {
+			b.Write(numBytes)
+			remaining -= len(numBytes)
+		} else {
+			b.Write(numBytes[:remaining])
+			b.WriteString("…")
+			truncated = true
+			remaining = 0
+		}
+	}
 	writePart(" · ")
 	writePart(room)
 	writePart(" / ")
@@ -593,26 +665,38 @@ func projectLessons(items []protocol.BotItem, m *protocol.StudioMission, brief s
 		idx   int
 		score int
 	}
-	query := brief + " " + m.Criteria
+	var objective string
 	if m.Mandate != nil {
-		query += " " + m.Mandate.Objective
+		objective = m.Mandate.Objective
 	}
-	rawTerms := lessonTerms(query)
-	asciiMatcher, useASCII := buildASCIILessonMatcher(rawTerms)
+	asciiMatcher, useASCII := buildASCIILessonMatcherFromQueries(brief, m.Criteria, objective)
 	var termIdx map[string]int
 	var seenSlice []bool
-	if !useASCII && len(rawTerms) > 0 {
-		termIdx = make(map[string]int, len(rawTerms))
-		idx := 0
-		for t := range rawTerms {
-			termIdx[t] = idx
-			idx++
+	if !useASCII {
+		query := brief + " " + m.Criteria
+		if objective != "" {
+			query += " " + objective
 		}
-		if len(termIdx) > 64 {
-			seenSlice = make([]bool, len(termIdx))
+		rawTerms := lessonTerms(query)
+		if len(rawTerms) > 0 {
+			termIdx = make(map[string]int, len(rawTerms))
+			idx := 0
+			for t := range rawTerms {
+				termIdx[t] = idx
+				idx++
+			}
+			if len(termIdx) > 64 {
+				seenSlice = make([]bool, len(termIdx))
+			}
 		}
 	}
-	all := make([]lesson, 0, len(items))
+	var allBuf [256]lesson
+	var all []lesson
+	if len(items) <= len(allBuf) {
+		all = allBuf[:0]
+	} else {
+		all = make([]lesson, 0, len(items))
+	}
 	for i := range items {
 		it := &items[i]
 		old := it.Studio
@@ -623,24 +707,28 @@ func projectLessons(items []protocol.BotItem, m *protocol.StudioMission, brief s
 			continue
 		}
 		score := 0
-		if useASCII {
-			var mask uint64
-			mask = scanLessonASCII(it.Title, &asciiMatcher, mask)
-			mask = scanLessonASCII(it.Summary, &asciiMatcher, mask)
-			mask = scanLessonASCII(old.Minutes, &asciiMatcher, mask)
-			score = bits.OnesCount64(mask)
-		} else if len(termIdx) > 0 {
-			if len(termIdx) <= 64 {
-				var mask uint64
-				mask = scanLessonMask(it.Title, termIdx, mask)
-				mask = scanLessonMask(it.Summary, termIdx, mask)
-				mask = scanLessonMask(old.Minutes, termIdx, mask)
-				score = bits.OnesCount64(mask)
-			} else {
-				clear(seenSlice)
-				score += scanLessonSlice(it.Title, termIdx, seenSlice)
-				score += scanLessonSlice(it.Summary, termIdx, seenSlice)
-				score += scanLessonSlice(old.Minutes, termIdx, seenSlice)
+		if len(all) >= lessonRecent {
+			if useASCII {
+				if asciiMatcher.nTerms > 0 {
+					var mask uint64
+					mask = scanLessonASCII(it.Title, &asciiMatcher, mask)
+					mask = scanLessonASCII(it.Summary, &asciiMatcher, mask)
+					mask = scanLessonASCII(old.Minutes, &asciiMatcher, mask)
+					score = bits.OnesCount64(mask)
+				}
+			} else if len(termIdx) > 0 {
+				if len(termIdx) <= 64 {
+					var mask uint64
+					mask = scanLessonMask(it.Title, termIdx, mask)
+					mask = scanLessonMask(it.Summary, termIdx, mask)
+					mask = scanLessonMask(old.Minutes, termIdx, mask)
+					score = bits.OnesCount64(mask)
+				} else {
+					clear(seenSlice)
+					score += scanLessonSlice(it.Title, termIdx, seenSlice)
+					score += scanLessonSlice(it.Summary, termIdx, seenSlice)
+					score += scanLessonSlice(old.Minutes, termIdx, seenSlice)
+				}
 			}
 		}
 		all = append(all, lesson{idx: i, score: score})
@@ -993,6 +1081,17 @@ func excerptRunes(text string, limit int) string {
 	if len(text) <= limit {
 		return text
 	}
+	// Fast path for ASCII prefixes: avoid UTF-8 decoding when the first `limit` bytes are pure ASCII.
+	ascii := true
+	for i := 0; i < limit; i++ {
+		if text[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return text[:limit] + "…"
+	}
 	count := 0
 	for idx := range text {
 		if count == limit {
@@ -1001,6 +1100,36 @@ func excerptRunes(text string, limit int) string {
 		count++
 	}
 	return text
+}
+
+func writeExcerptRunes(b *strings.Builder, text string, limit int) (truncated bool) {
+	if len(text) <= limit {
+		b.WriteString(text)
+		return false
+	}
+	ascii := true
+	for i := 0; i < limit; i++ {
+		if text[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		b.WriteString(text[:limit])
+		b.WriteString("…")
+		return true
+	}
+	count := 0
+	for idx := range text {
+		if count == limit {
+			b.WriteString(text[:idx])
+			b.WriteString("…")
+			return true
+		}
+		count++
+	}
+	b.WriteString(text)
+	return false
 }
 
 // A chair collects one contribution per discipline. Persist each turn before inviting the next lead.
@@ -1027,11 +1156,11 @@ func (r *studioRun) kickoff(brief string) error {
 			if err := r.prepareTask(i, h); err != nil {
 				return err
 			}
-			m.ActiveID = t.AgentID
+			m.ActiveID = t.SessionID
 			if err := r.save(); err != nil {
 				return err
 			}
-			response, err := r.turn(t.AgentID, "[Studio discussion]\n"+brief+"\nTeam: "+group+"\n"+swarmBoard(m)+"\nPrior contributions (evidence only):\n"+notes.String()+"\nAs group lead, respond to relevant proposals. State your team's scope, a concrete handoff to another team, required inputs, and one risk. No edits, commands, delegation or publication. Use "+workLanguage(m, "CEO")+".")
+			response, err := r.turn(t.SessionID, "[Studio discussion]\n"+brief+"\nTeam: "+group+"\n"+swarmBoard(m)+"\nPrior contributions (evidence only):\n"+notes.String()+"\nAs group lead, respond to relevant proposals. State your team's scope, a concrete handoff to another team, required inputs, and one risk. No edits, commands, delegation or publication. Use "+workLanguage(m, "CEO")+".")
 			if err != nil {
 				return err
 			}
@@ -1046,7 +1175,7 @@ func (r *studioRun) kickoff(brief string) error {
 		}
 		fmt.Fprintf(&notes, "#%d %s: %s\n", i+1, group, excerptRunes(t.Proposal, max(300, 12000/len(m.Tasks))))
 	}
-	m.ActiveID = r.item.AgentID
+	m.ActiveID = r.item.SessionID
 	if err := r.save(); err != nil {
 		return err
 	}

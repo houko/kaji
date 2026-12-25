@@ -182,9 +182,13 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 			if inside(v.pos) != street {
 				return
 			}
+			vp, ok := v.viewProj()
+			if !ok {
+				return
+			}
 			for i := range count {
-				x, y, ok := v.project(i.local(0, 5.24, .6))
-				if !ok || y < 80 || y > v.height-75 {
+				x, y, vis := v.projectVP(vp, i.local(0, 5.24, .6))
+				if !vis || y < 80 || y > v.height-75 {
 					continue
 				}
 				title := names[i](cx)

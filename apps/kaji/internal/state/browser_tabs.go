@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// BrowserTab is one workspace browser tab, opened by the user or by an agent's browser_new_tab.
+// BrowserTab is one workspace browser tab, opened by the user or by a session's browser_new_tab.
 type BrowserTab struct {
 	ID          string
 	WorkspaceID string
@@ -36,7 +36,7 @@ type BrowserTab struct {
 	// ViewportW and ViewportH pin the web view's size after browser_resize; zero fills the pane.
 	ViewportW int
 	ViewportH int
-	ByAgent   bool
+	BySession bool
 }
 
 // Label is the tab's strip label: its title, else its host.
@@ -62,14 +62,14 @@ func BrowserURLLabel(rawURL string) string {
 	return rawURL
 }
 
-// BrowserState holds the app's browser tabs and runs browser_* agent commands on them as this client's browser host.
+// BrowserState holds the app's browser tabs and runs browser_* session commands on them as this client's browser host.
 type BrowserState struct {
 	app *AppState
 
 	Tabs *core.Signal[[]BrowserTab]
 	// Active maps a workspace ID to its shown tab.
 	Active *core.Signal[map[string]string]
-	// HostLabel is the name agents see for this window in browser_list_hosts.
+	// HostLabel is the name sessions see for this window in browser_list_hosts.
 	HostLabel  string
 	instanceID string
 
@@ -150,7 +150,7 @@ func (b *BrowserState) Tab(id string) (BrowserTab, bool) {
 }
 
 // OpenTab adds a tab to a workspace and returns it; activate also shows it.
-func (b *BrowserState) OpenTab(workspaceID, rawURL string, activate, byAgent bool) BrowserTab {
+func (b *BrowserState) OpenTab(workspaceID, rawURL string, activate, bySession bool) BrowserTab {
 	b.seq++
 	t := BrowserTab{
 		ID:          uuid.NewString(),
@@ -158,7 +158,7 @@ func (b *BrowserState) OpenTab(workspaceID, rawURL string, activate, byAgent boo
 		Seq:         b.seq,
 		SourceURL:   rawURL,
 		URL:         rawURL,
-		ByAgent:     byAgent,
+		BySession:   bySession,
 		Loading:     rawURL != "",
 	}
 	if t.URL == "" {
@@ -361,7 +361,7 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 			ws = b.app.SelectedWorkspaceID.GetUntracked()
 		}
 		if ws == "" {
-			fail(protocol.BrowserErrDenied, "This browser tool needs a workspace. Open a workspace in Kaji, or start the agent from one, before calling browser_new_tab.", false)
+			fail(protocol.BrowserErrDenied, "This browser tool needs a workspace. Open a workspace in Kaji, or start the session from one, before calling browser_new_tab.", false)
 			return
 		}
 		t := b.OpenTab(ws, cmd.URL, false, true)

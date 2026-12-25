@@ -93,21 +93,27 @@ func targetFromHost(host, token string) (client.Options, error) {
 	return base, nil
 }
 
-// localWSURL discovers the local daemon from $KAJI_HOME (PID record, then config), falling back to the default port.
-func localWSURL() string {
-	if cfgMgr, err := config.Open(FlagHome); err == nil {
-		if rec, err := cfgMgr.ReadPID(); err == nil && rec.ListenAddr != "" {
-			if rec.BalancerPID != 0 {
-				// One daemon may be taking over from another, and only the new one publishes the credential this command needs.
-				_, _, _ = control.Find(FlagHome)
-			}
-			return "ws://" + rec.ListenAddr + "/ws"
-		}
-		if addr := cfgMgr.Config().ListenAddr; addr != "" {
-			return "ws://" + addr + "/ws"
-		}
+// localWSURL discovers the local daemon from $KAJI_HOME (PID record, then config), falling back to the default port. A config that cannot be read is an error, because the daemon of another home may answer on the default port.
+func localWSURL() (string, error) {
+	records, err := config.OpenRecords(FlagHome)
+	if err != nil {
+		return "", err
 	}
-	return "ws://127.0.0.1:6767/ws"
+	if rec, err := records.ReadPID(); err == nil && rec.ListenAddr != "" {
+		if rec.BalancerPID != 0 {
+			// One daemon may be taking over from another, and only the new one publishes the credential this command needs.
+			_, _, _ = control.Find(FlagHome)
+		}
+		return "ws://" + rec.ListenAddr + "/ws", nil
+	}
+	mgr, err := config.Open(FlagHome)
+	if err != nil {
+		return "", err
+	}
+	if addr := mgr.Config().ListenAddr; addr != "" {
+		return "ws://" + addr + "/ws", nil
+	}
+	return "ws://127.0.0.1:6767/ws", nil
 }
 
 // slowDaemonTimeout is how long a daemon that is there may take to say that it is the one of the chosen home.
@@ -147,7 +153,11 @@ func resolveDaemonTarget() (client.Options, error) {
 		}
 		return client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 	}
-	return client.Options{URL: localWSURL(), ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
+	url, err := localWSURL()
+	if err != nil {
+		return client.Options{}, err
+	}
+	return client.Options{URL: url, ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 }
 
 // chosenHome returns the Kaji home named by --home, $KAJI_HOME or $PASEO_HOME, as config.ResolveHomeDir reads them, or "" when the CLI uses the default one.

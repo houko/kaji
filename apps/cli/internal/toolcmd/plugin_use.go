@@ -338,7 +338,7 @@ func newPluginRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run <command> [args...]",
 		Short: "Run a slash command an enabled plugin adds and print its output",
-		Long:  "Run a slash command an enabled plugin adds. It prints what the command wrote, or the prompt it would put in the chat; nothing is sent to an agent. A script that is still running after " + plugins.ScriptTimeout.String() + " is stopped.",
+		Long:  "Run a slash command an enabled plugin adds. It prints what the command wrote, or the prompt it would put in the chat; nothing is sent to a session. A script that is still running after " + plugins.ScriptTimeout.String() + " is stopped.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, err := cmdutil.WorkingDir(cwd)

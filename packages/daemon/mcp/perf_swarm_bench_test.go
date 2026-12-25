@@ -26,7 +26,7 @@ func BenchmarkPlaceWithRoom(b *testing.B) {
 				name: fmt.Sprintf("node-%d", i),
 				status: protocol.MachineStatus{
 					Cores:           12,
-					RunningAgents:   i % 4,
+					RunningSessions: i % 4,
 					CPUBusyPercent:  &cpu,
 					Load1:           &load,
 					MemoryAvailable: &mem,

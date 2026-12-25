@@ -94,12 +94,12 @@ func (d *Daemon) startConnectedHosts() {
 	d.startMirrors()
 	d.conn.links.Sync()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
-	d.agents.SetBranchFetcher(d.fetchSwarmBranch)
+	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
-		req.CreatedBy = protocol.ProvenanceMCPAgent
+		req.CreatedBy = protocol.ProvenanceMCPSession
 		return d.placeWorkspace(ctx, nil, req)
 	})
-	d.agents.SetRemoteAgents(mcpRemoteHosts{d: d})
+	d.sessions.SetRemoteSessions(mcpRemoteHosts{d: d})
 	d.mcp.ResumeSwarms()
 	d.tunnels.OnChange(func(e protocol.TunnelExposure) {
 		d.broadcastSessionEvent(protocol.MsgTunnelExposureChanged, e)

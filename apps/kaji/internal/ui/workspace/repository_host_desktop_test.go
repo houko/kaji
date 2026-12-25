@@ -51,7 +51,7 @@ func TestChangesCheckout(t *testing.T) {
 	}
 }
 
-// TestQuestionTakesNoTime answers the agent question long after the time the view gives a command.
+// TestQuestionTakesNoTime answers the session question long after the time the view gives a command.
 func TestQuestionTakesNoTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &daemonHost{hold: func(ctx context.Context, _ string) (bool, error) {

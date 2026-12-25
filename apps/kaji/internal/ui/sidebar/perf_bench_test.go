@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func seedSidebarBenchData(nWorkspaces, agentsPerWS int) ([]protocol.Project, []protocol.Workspace, []protocol.AgentSnapshot) {
+func seedSidebarBenchData(nWorkspaces, sessionsPerWS int) ([]protocol.Project, []protocol.Workspace, []protocol.SessionSnapshot) {
 	now := time.Now()
 	projects := make([]protocol.Project, 20)
 	for i := range projects {
@@ -25,7 +25,7 @@ func seedSidebarBenchData(nWorkspaces, agentsPerWS int) ([]protocol.Project, []p
 		}
 	}
 	workspaces := make([]protocol.Workspace, nWorkspaces)
-	agents := make([]protocol.AgentSnapshot, 0, nWorkspaces*agentsPerWS)
+	sessions := make([]protocol.SessionSnapshot, 0, nWorkspaces*sessionsPerWS)
 	for i := range nWorkspaces {
 		wsID := fmt.Sprintf("ws-%04d", i)
 		projID := projects[i%len(projects)].ID
@@ -45,18 +45,18 @@ func seedSidebarBenchData(nWorkspaces, agentsPerWS int) ([]protocol.Project, []p
 				Deletions: i % 20,
 			},
 		}
-		for j := range agentsPerWS {
-			st := protocol.AgentStatusIdle
+		for j := range sessionsPerWS {
+			st := protocol.SessionStatusIdle
 			var turnStart *time.Time
 			if i%5 == 0 && j == 0 {
-				st = protocol.AgentStatusRunning
+				st = protocol.SessionStatusRunning
 				t0 := now.Add(-2 * time.Minute)
 				turnStart = &t0
 			}
-			agents = append(agents, protocol.AgentSnapshot{
-				ID:            fmt.Sprintf("ag-%04d-%d", i, j),
+			sessions = append(sessions, protocol.SessionSnapshot{
+				ID:            fmt.Sprintf("se-%04d-%d", i, j),
 				WorkspaceID:   wsID,
-				Title:         fmt.Sprintf("Agent %d", j),
+				Title:         fmt.Sprintf("Session %d", j),
 				Provider:      "claude",
 				Status:        st,
 				TurnStartedAt: turnStart,
@@ -65,37 +65,37 @@ func seedSidebarBenchData(nWorkspaces, agentsPerWS int) ([]protocol.Project, []p
 			})
 		}
 	}
-	return projects, workspaces, agents
+	return projects, workspaces, sessions
 }
 
-func startSidebarBench(b *testing.B, nWorkspaces, agentsPerWS int) (*nsgotest.App, *state.AppState, []protocol.AgentSnapshot) {
+func startSidebarBench(b *testing.B, nWorkspaces, sessionsPerWS int) (*nsgotest.App, *state.AppState, []protocol.SessionSnapshot) {
 	b.Helper()
-	projects, workspaces, agents := seedSidebarBenchData(nWorkspaces, agentsPerWS)
+	projects, workspaces, sessions := seedSidebarBenchData(nWorkspaces, sessionsPerWS)
 	var s *state.AppState
 	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.Projects.Set(projects)
 		s.Workspaces.Set(workspaces)
-		s.Agents.Set(agents)
+		s.Sessions.Set(sessions)
 		s.SelectedWorkspaceID.Set(workspaces[0].ID)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
 	}, nsgotest.Size(320, 900), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
-	return app, s, agents
+	return app, s, sessions
 }
 
-// BenchmarkSidebarAgentsUpdate300 measures reactive update cost of a mounted 300-workspace / 900-agent sidebar when agents update.
-func BenchmarkSidebarAgentsUpdate300(b *testing.B) {
-	app, s, agents := startSidebarBench(b, 300, 3)
+// BenchmarkSidebarSessionsUpdate300 measures reactive update cost of a mounted 300-workspace / 900-session sidebar when sessions update.
+func BenchmarkSidebarSessionsUpdate300(b *testing.B) {
+	app, s, sessions := startSidebarBench(b, 300, 3)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range b.N {
-		next := make([]protocol.AgentSnapshot, len(agents))
-		copy(next, agents)
+		next := make([]protocol.SessionSnapshot, len(sessions))
+		copy(next, sessions)
 		next[0].LastSequence = int64(100 + i)
 		next[0].UpdatedAt = next[0].UpdatedAt.Add(time.Second)
-		app.Post(func() { s.Agents.Set(next) })
+		app.Post(func() { s.Sessions.Set(next) })
 		app.Settle()
 	}
 }
@@ -156,17 +156,17 @@ func BenchmarkSidebarPhoneArchived1000(b *testing.B) {
 
 func TestSidebarIndexHelpers(t *testing.T) {
 	now := time.Now()
-	agents := []protocol.AgentSnapshot{
-		{ID: "child", WorkspaceID: "ws-1", ParentAgentID: "root", Title: "Child", UpdatedAt: now.Add(time.Minute)},
+	sessions := []protocol.SessionSnapshot{
+		{ID: "child", WorkspaceID: "ws-1", ParentSessionID: "root", Title: "Child", UpdatedAt: now.Add(time.Minute)},
 		{ID: "archived", WorkspaceID: "ws-1", Archived: true, Title: "Old", UpdatedAt: now.Add(2 * time.Minute)},
 		{ID: "root-old", WorkspaceID: "ws-1", Title: "Root Old", UpdatedAt: now.Add(-time.Minute)},
 		{ID: "root-new", WorkspaceID: "ws-1", Title: "Root New", UpdatedAt: now},
 	}
-	if id, title := rowAgentFrom(agents); id != "root-new" || title != "Root New" {
-		t.Fatalf("rowAgentFrom = (%q, %q), want (root-new, Root New)", id, title)
+	if id, title := rowSessionFrom(sessions); id != "root-new" || title != "Root New" {
+		t.Fatalf("rowSessionFrom = (%q, %q), want (root-new, Root New)", id, title)
 	}
-	if id, title := rowAgentFrom(nil); id != "" || title != "" {
-		t.Fatalf("rowAgentFrom(nil) = (%q, %q), want empty", id, title)
+	if id, title := rowSessionFrom(nil); id != "" || title != "" {
+		t.Fatalf("rowSessionFrom(nil) = (%q, %q), want empty", id, title)
 	}
 
 	var s *state.AppState

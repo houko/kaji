@@ -8,7 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// BackgroundWorkInput is one provider-reported background item; the agent manager assigns start times and stop tokens.
+// BackgroundWorkInput is one provider-reported background item; the session manager assigns start times and stop tokens.
 type BackgroundWorkInput struct {
 	ID          string
 	Kind        string
@@ -51,12 +51,12 @@ type BackgroundReporter interface {
 
 // BackgroundWorkStopper is implemented by providers that can stop an individual background work item.
 type BackgroundWorkStopper interface {
-	StopBackgroundWork(ctx context.Context, agentID, itemID string) error
+	StopBackgroundWork(ctx context.Context, sessionID, itemID string) error
 }
 
-// SessionCloser is implemented by providers that keep a long-lived harness session per agent. CloseSession releases the session and everything still running inside it.
+// SessionCloser is implemented by providers that keep a long-lived harness session per Kaji session. CloseSession releases the session and everything still running inside it.
 type SessionCloser interface {
-	CloseSession(agentID string)
+	CloseSession(sessionID string)
 }
 
 // AutonomousTurnStarter is implemented by reporters that accept turns a long-lived harness starts on its own, for example when Claude wakes up to report a finished background task. The returned context is canceled when the user aborts the turn; done must be called exactly once with the turn's outcome. ok is false when the agent cannot take a turn right now.

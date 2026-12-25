@@ -19,13 +19,13 @@ func TestEventWebhookSetByDottedPath(t *testing.T) {
 	for path, raw := range map[string]string{
 		"event_webhook.url":    "http://127.0.0.1:9000/kaji",
 		"event_webhook.secret": "s3cret",
-		"event_webhook.events": "[agent.idle, agent.failed]",
+		"event_webhook.events": "[session.idle, session.failed]",
 	} {
 		if _, err := mgr.SetConfigValue(path, ParseConfigScalar(raw)); err != nil {
 			t.Fatalf("set %s: %v", path, err)
 		}
 	}
-	if _, err := mgr.SetConfigValue("event_webhook.events", ParseConfigScalar("[agent.done]")); err == nil {
+	if _, err := mgr.SetConfigValue("event_webhook.events", ParseConfigScalar("[session.done]")); err == nil {
 		t.Fatal("an unknown event was accepted")
 	}
 	reopened, err := Open(home)
@@ -33,7 +33,7 @@ func TestEventWebhookSetByDottedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := reopened.Config().EventWebhook
-	if got.URL != "http://127.0.0.1:9000/kaji" || got.Secret != "s3cret" || !slices.Equal(got.Events, []string{protocol.HookAgentIdle, protocol.HookAgentFailed}) {
+	if got.URL != "http://127.0.0.1:9000/kaji" || got.Secret != "s3cret" || !slices.Equal(got.Events, []string{protocol.HookSessionIdle, protocol.HookSessionFailed}) {
 		t.Fatalf("webhook = %+v", got)
 	}
 	if !IsSensitiveKey("event_webhook.secret") {

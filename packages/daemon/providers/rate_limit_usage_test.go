@@ -94,10 +94,10 @@ func TestProvidersForwardObservedRateLimits(t *testing.T) {
 	_, err := cx.RunTurn(context.Background(), TurnRequest{
 		Cwd:    cwd,
 		Prompt: "hi",
-		AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 			return protocol.PermissionAllowOnce, nil
 		},
-		AskQuestion: func(_ context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		AskQuestion: func(_ context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			return protocol.QuestionAnswerRequest{QuestionID: req.ID, Approved: true}, nil
 		},
 	}, cxSink)

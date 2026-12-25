@@ -16,9 +16,9 @@ import (
 
 type DesignCheck struct{ State, Change, Target, Step, Result, Evidence string }
 type DesignDelivery struct {
-	Host, Workspace, Agent, Source, Digest, Parent, Task, Stop string
-	Checks                                                     []DesignCheck
-	Submitted                                                  bool
+	Host, Workspace, Session, Source, Digest, Parent, Task, Stop string
+	Checks                                                       []DesignCheck
+	Submitted                                                    bool
 }
 
 const (
@@ -32,10 +32,10 @@ type designDigestEntry struct {
 }
 
 var (
-	lastDesignDigest  atomic.Pointer[designDigestEntry]
-	designDigestMu    sync.Mutex
-	designDigestRing  [designDigestCacheSlots]designDigestEntry
-	designDigestNext  int
+	lastDesignDigest atomic.Pointer[designDigestEntry]
+	designDigestMu   sync.Mutex
+	designDigestRing [designDigestCacheSlots]designDigestEntry
+	designDigestNext int
 )
 
 func designHTMLDigest(html string) string {
@@ -114,7 +114,7 @@ func (s *AppState) SaveDelivery(d DesignDelivery) bool {
 	}
 	all := maps.Clone(s.Deliveries.GetUntracked())
 	if prior := all[d.Key()]; prior.Submitted {
-		if !d.Submitted || d.Task != prior.Task || d.Stop != prior.Stop || d.Parent != prior.Parent || d.Agent != prior.Agent || len(d.Checks) != len(prior.Checks) {
+		if !d.Submitted || d.Task != prior.Task || d.Stop != prior.Stop || d.Parent != prior.Parent || d.Session != prior.Session || len(d.Checks) != len(prior.Checks) {
 			return false
 		}
 		for i, check := range d.Checks {
@@ -175,7 +175,7 @@ func (s *AppState) SubmitDelivery(d DesignDelivery, html string) bool {
 		return false
 	}
 	d.Submitted = true
-	d.Agent = s.SelectedAgentID.GetUntracked()
+	d.Session = s.SelectedSessionID.GetUntracked()
 	if !s.SaveDelivery(d) {
 		return false
 	}

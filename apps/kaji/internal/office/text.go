@@ -84,6 +84,14 @@ type piece struct {
 
 func (p piece) plain() bool { return p.el.Tag == "t" }
 
+// proseShared holds reusable scratch buffers and slabs shared across all parts of a single Load.
+type proseShared struct {
+	runBuf     []byte
+	rawScratch []byte
+	paraSlab   []Paragraph
+	runSlab    []Run
+}
+
 // prose reads and changes the paragraphs of one part. Word (w:) and PowerPoint (a:) write runs alike: r elements with an rPr and a t.
 type prose struct {
 	doc       *Document
@@ -93,7 +101,120 @@ type prose struct {
 	count     int
 	word      bool
 	pieceBuf  []piece
-	runBuf    strings.Builder
+	shared    *proseShared
+}
+
+func (w *prose) pool() *proseShared {
+	if w.shared == nil {
+		w.shared = &proseShared{}
+	}
+	return w.shared
+}
+
+func (w *prose) allocParagraph(key string) *Paragraph {
+	sh := w.pool()
+	if len(sh.paraSlab) == 0 {
+		sh.paraSlab = make([]Paragraph, 64)
+	}
+	p := &sh.paraSlab[0]
+	sh.paraSlab = sh.paraSlab[1:]
+	p.Key = key
+	return p
+}
+
+func (w *prose) copyRuns(src []Run) []Run {
+	n := len(src)
+	if n == 0 {
+		return nil
+	}
+	sh := w.pool()
+	if len(sh.runSlab) < n {
+		sh.runSlab = make([]Run, max(128, n))
+	}
+	out := sh.runSlab[:n:n]
+	sh.runSlab = sh.runSlab[n:]
+	copy(out, src)
+	return out
+}
+
+func (w *prose) nextKey() string {
+	if w.keyPrefix == "" {
+		w.keyPrefix = w.part + "#"
+	}
+	var buf [96]byte
+	out := append(buf[:0], w.keyPrefix...)
+	out = strconv.AppendInt(out, int64(w.count), 10)
+	w.count++
+	return string(out)
+}
+
+// runAcc merges adjacent text fragments with identical formatting into Run slices
+// using a reusable byte buffer to avoid per-run strings.Builder reallocations.
+type runAcc struct {
+	w      *prose
+	sh     *proseShared
+	runs   []Run
+	cur    Run
+	hasCur bool
+	inline [8]Run
+}
+
+func (w *prose) newRunAcc() runAcc {
+	sh := w.pool()
+	sh.runBuf = sh.runBuf[:0]
+	var a runAcc
+	a.w = w
+	a.sh = sh
+	a.runs = a.inline[:0]
+	return a
+}
+
+func (a *runAcc) add(look Run, text string) {
+	if text == "" {
+		return
+	}
+	if a.hasCur && a.cur == look {
+		a.sh.runBuf = append(a.sh.runBuf, text...)
+		return
+	}
+	a.flush()
+	a.cur = look
+	a.hasCur = true
+	a.sh.runBuf = append(a.sh.runBuf[:0], text...)
+}
+
+func (a *runAcc) addRaw(look Run, raw []byte, isCData bool) {
+	if len(raw) == 0 {
+		return
+	}
+	if !a.hasCur || a.cur != look {
+		a.flush()
+		a.cur = look
+		a.hasCur = true
+		a.sh.runBuf = a.sh.runBuf[:0]
+	}
+	if isCData {
+		a.sh.runBuf = append(a.sh.runBuf, raw...)
+	} else {
+		a.sh.runBuf = xmlAppendUnescaped(a.sh.runBuf, raw)
+	}
+}
+
+func (a *runAcc) flush() {
+	if !a.hasCur {
+		return
+	}
+	if len(a.sh.runBuf) > 0 {
+		a.cur.Text = string(a.sh.runBuf)
+		a.runs = append(a.runs, a.cur)
+		a.sh.runBuf = a.sh.runBuf[:0]
+	}
+	a.hasCur = false
+}
+
+func (a *runAcc) finish() []Run {
+	a.flush()
+	return a.w.copyRuns(a.runs)
 }
 
 // runHolders are the elements in a Word paragraph whose runs are part of its text. Deleted and moved-away text (del, moveFrom) is not.
@@ -136,56 +257,24 @@ func (w *prose) pieces(p *etree.Element) []piece {
 
 // paragraph reads p after applying its edit. Paragraphs are numbered in the order they are read, which edits do not change.
 func (w *prose) paragraph(p *etree.Element) *Paragraph {
-	if w.keyPrefix == "" {
-		w.keyPrefix = w.part + "#"
-	}
-	key := w.keyPrefix + strconv.Itoa(w.count)
-	w.count++
+	key := w.nextKey()
 	if len(w.edits) > 0 {
 		if text, ok := w.edits[key]; ok {
 			w.setText(p, text)
 			w.doc.pkg.changed[w.part] = true
 		}
 	}
-	out := &Paragraph{Key: key}
+	out := w.allocParagraph(key)
 	pcs := w.piecesInto(w.pieceBuf[:0], p)
 	w.pieceBuf = pcs
-	var curLook Run
-	var hasCur bool
-	var curFirst string
-	w.runBuf.Reset()
-	flush := func() {
-		if !hasCur {
-			return
-		}
-		if w.runBuf.Len() > 0 {
-			curLook.Text = w.runBuf.String()
-			w.runBuf.Reset()
-		} else {
-			curLook.Text = curFirst
-		}
-		out.Runs = append(out.Runs, curLook)
-		curFirst = ""
-		hasCur = false
-	}
+	acc := w.newRunAcc()
 	for _, pc := range pcs {
 		if pc.text == "" {
 			continue
 		}
-		look := w.look(child(pc.run, "rPr"))
-		if hasCur && curLook == look {
-			if w.runBuf.Len() == 0 {
-				w.runBuf.WriteString(curFirst)
-			}
-			w.runBuf.WriteString(pc.text)
-			continue
-		}
-		flush()
-		curLook = look
-		curFirst = pc.text
-		hasCur = true
+		acc.add(w.look(child(pc.run, "rPr")), pc.text)
 	}
-	flush()
+	out.Runs = acc.finish()
 	clear(pcs)
 	w.doc.texts[key] = out
 	return out

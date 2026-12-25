@@ -105,9 +105,9 @@ type controlPage struct {
 	swipes *ui.SwipeActionsGroup
 	// later is the workspace whose menu of times to come back is open, and task the dispatch whose actions are.
 	later, task *core.Signal[string]
-	// retrying are the agents whose last message is on its way to them again.
+	// retrying are the sessions whose last message is on its way to them again.
 	retrying *core.Signal[map[string]bool]
-	// followed are the agents whose timeline the page has asked for.
+	// followed are the sessions whose timeline the page has asked for.
 	followed map[string]bool
 }
 
@@ -487,10 +487,10 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		// Anchored content stays where it is when something comes above it. At the top that is this line, so that a card which comes there shows. A Scroll should not anchor while it rests at the top: https://github.com/nsgo-dev/nsgo/issues/5468
 		core.View{Style: core.Style{Height: core.Pt(1)}},
 		core.Show{When: func() bool { return len(c.view().Near) > 0 }, Then: c.strip},
-		core.Each(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, c.card),
-		core.Each(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, c.taskRow),
+		core.EachFunc(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, equalControlRequest, c.card),
+		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, equalHomeDispatch, c.taskRow),
 		core.View{TestID: "control-threads", Children: []core.Node{
-			core.Each(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, c.thread),
+			core.EachFunc(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, equalControlRow, c.thread),
 		}},
 		core.Show{When: nothing, Then: c.empty},
 	)
@@ -542,9 +542,9 @@ func (c *controlPage) empty(cx *core.Scope) core.Node {
 	})
 }
 
-// near is whom to write to while nothing waits: the staff with the least to do, then the agents, then the others.
+// near is whom to write to while nothing waits: the staff with the least to do, then the sessions, then the others.
 func (c *controlPage) near() []phone.StripItem {
-	const first = 3 // the staff who stand before the agents
+	const first = 3 // the staff who stand before the sessions
 	app := c.app
 	var out []phone.StripItem
 	if studio := app.Shell.Studio.Get(); studio != nil {
@@ -560,13 +560,13 @@ func (c *controlPage) near() []phone.StripItem {
 			out = append(out, phone.StripItem{ID: "staff-" + p.ID, Name: cmp.Or(p.Name, p.ID), Face: phone.Face(p)})
 		}
 	}
-	var agents []phone.StripItem
+	var sessions []phone.StripItem
 	for _, p := range app.Providers.Get() {
 		if p.Enabled && p.Status == protocol.ProviderStatusReady {
-			agents = append(agents, phone.StripItem{ID: "provider-" + p.Provider, Name: cmp.Or(p.Label, p.Provider), Provider: p.Provider, Extends: p.Extends})
+			sessions = append(sessions, phone.StripItem{ID: "provider-" + p.Provider, Name: cmp.Or(p.Label, p.Provider), Provider: p.Provider, Extends: p.Extends})
 		}
 	}
-	return slices.Insert(out, min(first, len(out)), agents...)
+	return slices.Insert(out, min(first, len(out)), sessions...)
 }
 
 func (c *controlPage) strip(cx *core.Scope) core.Node {

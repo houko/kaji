@@ -174,8 +174,8 @@ func TestDaemonChangeRequestCheckoutGatePollerAndWatches(t *testing.T) {
 		t.Fatalf("trusted fork worktree still blocked: %v", err)
 	}
 
-	// 3. Agents can watch the PR over the session API.
-	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.AgentConfig{Provider: "demo"}})
+	// 3. Sessions can watch the PR over the session API.
+	ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}

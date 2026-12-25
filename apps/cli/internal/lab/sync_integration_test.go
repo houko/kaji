@@ -81,15 +81,15 @@ func TestFollowAdoptAndRetest(t *testing.T) {
 		defer c.Close()
 		end := time.Now().Add(35 * time.Second)
 		for time.Now().Before(end) {
-			a, err := c.GetAgent(ctx, l.Groups[name].Agent)
+			a, err := c.GetSession(ctx, l.Groups[name].Session)
 			require(err)
 			if len(a.PendingPermissions) > 0 {
 				if !expectRequest || a.Provider != "demo" {
 					t.Fatal("unexpected permission")
 				}
-				require(c.ResolvePermission(ctx, protocol.PermissionResponseRequest{AgentID: a.ID, PermissionID: a.PendingPermissions[0].ID, Decision: protocol.PermissionDeny}))
+				require(c.ResolvePermission(ctx, protocol.PermissionResponseRequest{SessionID: a.ID, PermissionID: a.PendingPermissions[0].ID, Decision: protocol.PermissionDeny}))
 				expectRequest = false
-			} else if a.Status == protocol.AgentStatusIdle && len(a.QueuedMessages) == 0 && !expectRequest {
+			} else if a.Status == protocol.SessionStatusIdle && len(a.QueuedMessages) == 0 && !expectRequest {
 				return
 			}
 			time.Sleep(150 * time.Millisecond)
@@ -121,7 +121,7 @@ func TestFollowAdoptAndRetest(t *testing.T) {
 	require(err)
 	deadline := time.Now().Add(25 * time.Second)
 	for {
-		a, err := cl.GetAgent(ctx, original)
+		a, err := cl.GetSession(ctx, original)
 		require(err)
 		if len(a.PendingPermissions) > 0 {
 			break
@@ -146,7 +146,7 @@ func TestFollowAdoptAndRetest(t *testing.T) {
 	require(l.retest(ctx, "live", second, "install the expected server"))
 	reload()
 	g := l.Groups["live"]
-	if g.Agent != original || g.Owner != second || len(g.Rounds) != 2 || g.Rounds[1].Result != "pass" || !g.Rounds[1].Delivered {
+	if g.Session != original || g.Owner != second || len(g.Rounds) != 2 || g.Rounds[1].Result != "pass" || !g.Rounds[1].Delivered {
 		t.Fatalf("verification lost %+v", g)
 	}
 	require(l.rollback(ctx))
@@ -158,7 +158,7 @@ func TestFollowAdoptAndRetest(t *testing.T) {
 	settle("live", false)
 	require(l.stop(ctx, "live"))
 	// A previous CLI did not save a stop inventory. Recover it from the closed group without its binary.
-	l.Groups["live"].StoppedAgents = nil
+	l.Groups["live"].StoppedSessions = nil
 	require(l.save())
 	reload()
 	// Both groups have closed their daemons. Take them back without access to the previous executable.
@@ -170,7 +170,7 @@ func TestFollowAdoptAndRetest(t *testing.T) {
 			t.Fatalf("stopped adoption %+v", r)
 		}
 	}
-	if l.Groups["stopped"].Agent != dormant {
+	if l.Groups["stopped"].Session != dormant {
 		t.Fatal("task identity changed")
 	}
 	settle("stopped", false)

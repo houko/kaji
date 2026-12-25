@@ -18,7 +18,7 @@ func TestComposerTakesTheSettingsOfTheOpenAgent(t *testing.T) {
 		}
 	}
 	_, s, _ := startArchiveApp(t, "a", "b")
-	s.Agents.Set([]protocol.AgentSnapshot{
+	s.Agents.Set([]protocol.SessionSnapshot{
 		{ID: "ag-a", WorkspaceID: "a", Provider: "claude", Model: "opus", Mode: "plan", ThinkingOption: "high"},
 		{ID: "ag-b", WorkspaceID: "b", Provider: "codex", Model: "gpt-6-luna", Mode: "full-access", ThinkingOption: "low"},
 		{ID: "ag-plain", WorkspaceID: "b", Provider: "pi"},
@@ -29,6 +29,6 @@ func TestComposerTakesTheSettingsOfTheOpenAgent(t *testing.T) {
 	shows(t, s, "codex", "gpt-6-luna", "full-access", "low")
 
 	// An agent that runs its provider's defaults takes nothing from the one shown before.
-	s.SelectAgent("ag-plain")
+	s.SelectSession("ag-plain")
 	shows(t, s, "pi", "", "default", "medium")
 }
