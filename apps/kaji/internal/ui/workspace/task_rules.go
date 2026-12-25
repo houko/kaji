@@ -9,7 +9,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
@@ -126,18 +125,15 @@ func briefParts(cx *core.Scope, app *state.AppState, id string) (parts func() []
 	return parts, note
 }
 
-func ruleReviewButton(cx *core.Scope, app *state.AppState, id func() string, row func() protocol.TimelineRow) core.Node {
-	open := core.NewSignal(cx, false)
-	return core.Group([]core.Node{
-		motion.IconButton{TestID: "rule-review", Size: 24, Icon: lucide.BookOpen, LabelFunc: func() string { return locales.TaskRuleReview(cx) }, OnPress: func() { open.Set(true) }},
-		core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
-			p, ok := suggestionFor(app, id(), row())
-			if !ok {
-				return core.Group(nil)
-			}
-			return RuleDialog(cx, app, p, func() { open.Set(false) })
-		}},
-	})
+// ruleReview is the dialog that turns row, a reply of agent id, into a rule while open holds.
+func ruleReview(cx *core.Scope, app *state.AppState, id func() string, row func() protocol.TimelineRow, open *core.Signal[bool]) core.Node {
+	return core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+		p, ok := suggestionFor(app, id(), row())
+		if !ok {
+			return core.Group(nil)
+		}
+		return RuleDialog(cx, app, p, func() { open.Set(false) })
+	}}
 }
 
 // suggestionFor is the rule under review that row of agent id gave rise to, or a new one with row's text as its reason. It is false for an agent that is gone.
