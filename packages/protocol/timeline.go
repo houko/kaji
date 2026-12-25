@@ -28,6 +28,14 @@ const (
 	TimelinePromptCanceled TimelineItemType = "prompt_canceled"
 	// TimelineRestack records the verification of a restack when the agent's restack turn ends; Restack holds it.
 	TimelineRestack TimelineItemType = "restack"
+	// TimelineTurnInterrupted closes a turn that ended before it was done, without an error of its own: Interrupted says why, TurnDurationMs how long it ran, and Text the same in English.
+	TimelineTurnInterrupted TimelineItemType = "turn_interrupted"
+)
+
+// Reasons of a TimelineTurnInterrupted row.
+const (
+	TurnInterruptedStopped    = "stopped"     // someone stopped it
+	TurnInterruptedDaemonExit = "daemon_exit" // the daemon went away in the middle of it
 )
 
 // ToolCallStatus tracks the lifecycle of an individual tool invocation.
@@ -132,6 +140,8 @@ type TimelineItem struct {
 	Cancel *PromptCancel `json:"cancel,omitempty"`
 	// Restack details a TimelineRestack row.
 	Restack *Restack `json:"restack,omitempty"`
+	// Interrupted is the reason of a TimelineTurnInterrupted row.
+	Interrupted string `json:"interrupted,omitempty"`
 }
 
 // TurnDiffStat summarizes what one agent turn changed in its checkout, between its start and end checkpoints.

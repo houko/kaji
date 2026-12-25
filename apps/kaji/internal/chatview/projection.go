@@ -255,13 +255,13 @@ func isReply(e Entry) bool {
 	return e.Kind == EntryRow && e.Row.Item.Type == protocol.TimelineAssistantMessage
 }
 
-// staysVisibleWhenCollapsed keeps turn triggers, context markers, goal completion dividers, restack verifications and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
+// staysVisibleWhenCollapsed keeps turn triggers, context markers, goal completion dividers, restack verifications, the note that a turn was cut short and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
 func staysVisibleWhenCollapsed(e Entry) bool {
 	if e.Kind != EntryRow {
 		return false
 	}
 	switch e.Row.Item.Type {
-	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual, protocol.TimelineGoalAchieved, protocol.TimelineRestack:
+	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual, protocol.TimelineGoalAchieved, protocol.TimelineRestack, protocol.TimelineTurnInterrupted:
 		return true
 	}
 	return IsTurnTrigger(e.Row)

@@ -77,6 +77,8 @@ type liveAgent struct {
 	continueGuard pluginContinueGuard
 	// lastTurnCanceled is set when lastTurnID was stopped.
 	lastTurnCanceled bool
+	// stoppedTurnID is the turn Abort was called on, and cutTurnID the latest turn that ended before it was done (see turn_end.go).
+	stoppedTurnID, cutTurnID string
 	// subagentsDone reports the agent's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
 	subagentsDone *time.Timer
 	// waitCheck looks again at what the agent waits for (see waiting.go).
@@ -154,10 +156,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a.PendingQuestions = nil
 			a, _ = st.SaveAgent(a)
 		} else if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
-			a.Status = protocol.AgentStatusIdle
-			a.ActiveTurnID = ""
-			a.TurnStartedAt = nil
-			a.PendingPermissions = nil
+			m.settleCutTurn(&a)
 			a, _ = st.SaveAgent(a)
 		}
 		if settleRecoveredRuntime(&a, live) {
@@ -1130,6 +1129,12 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	if stalled {
 		turnErr = la.stallErr
 	}
+	cut := turnErr != nil
+	if cut {
+		la.cutTurnID = turnID
+	}
+	stopped := errors.Is(turnErr, context.Canceled) && la.stoppedTurnID == turnID && !la.dispatchAfterCancel && !la.deleted
+	startedAt := la.snap.TurnStartedAt
 	la.cancelTurn = nil
 	la.lastTurnID = turnID
 	la.lastTurnCanceled = errors.Is(turnErr, context.Canceled)
@@ -1237,8 +1242,8 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	}
 	la.mu.Unlock()
 	m.settleTurnWatch(saved.ID, turnID)
-	if stalled {
-		m.cancelStalledTools(saved.ID, turnID)
+	if cut {
+		m.settleOpenRows(saved.ID, turnID)
 	}
 
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
@@ -1263,6 +1268,9 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			Timestamp: time.Now().UTC(),
 		})
 	} else if errors.Is(turnErr, context.Canceled) {
+		if stopped {
+			m.recordStopped(saved, turnID, startedAt)
+		}
 		m.broadcastStream(protocol.AgentStreamEvent{
 			Type:      protocol.StreamTurnCanceled,
 			AgentID:   saved.ID,
@@ -1349,6 +1357,9 @@ func (m *Manager) Abort(agentID string) error {
 	}
 	la.mu.Lock()
 	cancel := la.cancelTurn
+	if cancel != nil {
+		la.stoppedTurnID = la.snap.ActiveTurnID
+	}
 	la.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -1775,7 +1786,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 		TurnID:     s.turnID,
 		CallID:     callID,
 		ToolName:   name,
-		ToolStatus: protocol.ToolCallRunning,
+		ToolStatus: s.startedStatus(),
 		Detail:     detail,
 	})
 	if err != nil {
@@ -1797,7 +1808,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	row, ok := s.tools[callID]
-	if !ok {
+	if !ok || unfinishedTool(status) && s.turnCut() {
 		return
 	}
 	row.Item.ToolStatus = status
@@ -1818,6 +1829,20 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		Row:       &rowCopy,
 		Timestamp: time.Now().UTC(),
 	})
+}
+
+// turnCut reports whether the sink's turn was stopped or failed, after which a provider can still pass on what its harness sent late.
+func (s *managerSink) turnCut() bool {
+	s.la.mu.Lock()
+	defer s.la.mu.Unlock()
+	return s.turnID != "" && s.la.cutTurnID == s.turnID
+}
+
+func (s *managerSink) startedStatus() protocol.ToolCallStatus {
+	if s.turnCut() {
+		return protocol.ToolCallCanceled
+	}
+	return protocol.ToolCallRunning
 }
 
 func (s *managerSink) OnTodos(todos []protocol.TodoItem) {

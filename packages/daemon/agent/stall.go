@@ -259,7 +259,7 @@ func (m *Manager) inFlightToolRows(agentID, turnID string) []protocol.TimelineRo
 		if it.Type != protocol.TimelineToolCall || it.TurnID != turnID {
 			continue
 		}
-		if it.ToolStatus == protocol.ToolCallRunning || it.ToolStatus == protocol.ToolCallWaiting {
+		if unfinishedTool(it.ToolStatus) {
 			out = append(out, r)
 		}
 	}
@@ -282,24 +282,6 @@ func (m *Manager) inFlightToolNames(agentID, turnID string) []string {
 		}
 	}
 	return names
-}
-
-// cancelStalledTools marks the tool calls a stalled turn left running as canceled, so the transcript stops showing them as in progress after the turn was stopped.
-func (m *Manager) cancelStalledTools(agentID, turnID string) {
-	for _, r := range m.inFlightToolRows(agentID, turnID) {
-		r.Item.ToolStatus = protocol.ToolCallCanceled
-		if err := m.store.UpdateTimelineRow(r); err != nil {
-			continue
-		}
-		row := r
-		m.broadcastStream(protocol.AgentStreamEvent{
-			Type:      protocol.StreamTimeline,
-			AgentID:   agentID,
-			TurnID:    turnID,
-			Row:       &row,
-			Timestamp: time.Now().UTC(),
-		})
-	}
 }
 
 // turnErrAfterStall returns the stall error of a turn the watchdog stopped, else err.

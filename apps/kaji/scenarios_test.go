@@ -306,6 +306,8 @@ func TestKajiOutsideAgentMCPAccess(t *testing.T) { agents.OutsideAgentMCPAccess(
 
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
 
+func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
+
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }

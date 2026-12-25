@@ -4493,6 +4493,10 @@ toolGroupOtherTools:
   message: "使用了 {count} 个其他工具"
 toolGroupAnd:
   message: 并
+turnStoppedAfter:
+  message: "在 {time} 时停止"
+turnCutByExit:
+  message: "Kaji 意外退出，这一轮没有做完"
 turnSummaryDetails:
   message: 查看轮次详情
 usageResetsIn:
