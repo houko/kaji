@@ -3749,6 +3749,14 @@ autoReviewModelInherit:
   message: "自動"
 autoReviewSaveError:
   message: "自動レビューの設定を更新できません"
+backupModelsTitle:
+  message: "予備のモデル"
+backupModelsHint:
+  message: "利用枠の使い切り、ログインの拒否、長引く障害などでモデルが止まると、ここで最初に使えるモデルがそのターンを続けます。別のエージェントのモデルにはチャット履歴が渡されます。"
+backupModelsAdd:
+  message: "モデルを追加"
+modelHandover:
+  message: "{from} が止まったため、{to} が続けます。"
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:

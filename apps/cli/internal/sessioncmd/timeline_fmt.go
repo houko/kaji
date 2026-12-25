@@ -102,6 +102,9 @@ func appendTimelineItem(dst []byte, item *protocol.TimelineItem) []byte {
 	case protocol.TimelineProviderSwitch:
 		dst = append(dst, "[Provider] "...)
 		return append(dst, text...)
+	case protocol.TimelineModelBackup:
+		dst = append(dst, "[Backup model] "...)
+		return append(dst, text...)
 	case protocol.TimelineUsageResumed:
 		dst = append(dst, "[Usage restored] "...)
 		return append(dst, text...)

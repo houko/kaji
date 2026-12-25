@@ -20,8 +20,8 @@ var (
 		`|network is unreachable|no route to host|no such host|could not resolve host|\b(?:econnreset|etimedout|enetdown|enetunreach|ehostunreach|eai_again|enotfound)\b`)
 	passingStatus = []int{408, 429, 500, 502, 503, 504, 529}
 	// refusedErrorText matches an account that is not signed in or may not use the model, and a model the service does not have.
-	refusedErrorText = regexp.MustCompile(`(?i)invalid (?:x-)?api[- ]?key|incorrect api key|not logged in|please run /login|log ?in again|sign in again|authentication[_ ](?:error|failed)|\bunauthorized\b|permission_error` +
-		`|model[^\n]{0,80}(?:not found|not exist|not supported|not available)|issue with the selected model`)
+	refusedErrorText = regexp.MustCompile(`(?i)invalid (?:x-)?api[- ]?key|incorrect api key|not logged in|please run /login|log ?in again|sign in again|failed to authenticate|authentication[_ ](?:error|failed)|\bunauthorized\b|permission_error` +
+		`|model[^\n]{0,80}(?:not found|not exist|not supported|not available)|unknown model|issue with the selected model`)
 	refusedStatus = []int{401, 402, 403, 404}
 )
 

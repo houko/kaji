@@ -1191,6 +1191,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			ChildSessionModel:        true,
+			BackupModels:             true,
 			DispatchAttachments:      true,
 			TaskRules:                true,
 			IdempotentArena:          true,

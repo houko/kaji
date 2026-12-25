@@ -109,7 +109,7 @@ func IsTurnTrigger(r protocol.TimelineRow) bool {
 
 func isTurnTriggerPtr(r *protocol.TimelineRow) bool {
 	switch r.Item.Type {
-	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
+	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed, protocol.TimelineModelBackup, protocol.TimelineGoalTurn:
 		return true
 	case protocol.TimelineToolCall:
 		return isDeliveredPromptTool(r.Item.ToolName)
