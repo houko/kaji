@@ -29,6 +29,124 @@ func writeTree(t *testing.T, files map[string]string) string {
 	return dir
 }
 
+func TestSyncDeleteReplacesRenamedAndRetypedFiles(t *testing.T) {
+	for name, tc := range map[string]struct{ src, dst map[string]string }{
+		"case of a file":     {map[string]string{"Readme.md": "r"}, map[string]string{"README.md": "r"}},
+		"case of a folder":   {map[string]string{"docs/a": "a"}, map[string]string{"Docs/a": "a"}},
+		"file to folder":     {map[string]string{"a": "a", "lib/x": "x"}, map[string]string{"lib": "l", "zextra": "z"}},
+		"folder to file":     {map[string]string{"x": "x"}, map[string]string{"x/y/z": "z"}},
+		"case and file type": {map[string]string{"Lib": "l"}, map[string]string{"lib/x": "x"}},
+	} {
+		src, dst := writeTree(t, tc.src), writeTree(t, tc.dst)
+		if res, err := syncLocal(t, src, dst); err != nil || len(res.Copied) != len(tc.src) || len(res.Deleted) != len(tc.dst) {
+			t.Errorf("%s: %+v %v", name, res, err)
+		}
+		if got := readTree(t, dst); !maps.Equal(got, tc.src) {
+			t.Errorf("%s: target = %v, want %v", name, got, tc.src)
+		}
+		if res, err := syncLocal(t, src, dst); err != nil || res.Skipped != len(tc.src) {
+			t.Errorf("%s: a second sync found changes: %+v %v", name, res, err)
+		}
+	}
+}
+
+func TestSyncRefusesToReplaceAFolderInUse(t *testing.T) {
+	src, files := writeTree(t, map[string]string{"a": "new", "x": "x"}), map[string]string{"a": "old", "x/y": "y", "x/.git": "g"}
+	dst := writeTree(t, files)
+	if _, err := syncLocal(t, src, dst); err == nil || !strings.Contains(err.Error(), "x is a file in the source") {
+		t.Errorf("folder with .git: %v", err)
+	}
+	for _, dirs := range [][2]string{{src, dst}, {dst, src}} {
+		if _, err := NewManager(nil).SyncDirectory(protocol.DirectorySyncRequest{SourceDir: dirs[0], TargetDir: dirs[1]}); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+			t.Errorf("without deletions: %v", err)
+		}
+	}
+	if got := readTree(t, dst); !maps.Equal(got, files) {
+		t.Errorf("a refused sync changed the target: %v", got)
+	}
+}
+
+func TestSyncNeverWritesThroughLinksOfTheTarget(t *testing.T) {
+	src := writeTree(t, map[string]string{"docs/a": "new", "f": "new", "g": "g"})
+	outside := writeTree(t, map[string]string{"a": "old", "f": "old"})
+	dst := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dst, "docs")); err != nil {
+		t.Skip(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "f"), filepath.Join(dst, "f")); err != nil {
+		t.Fatal(err)
+	}
+	res, err := syncLocal(t, src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Copied, []string{"g"}) || !slices.Equal(res.LeftOut, []string{"docs/a", "f"}) || len(res.Deleted)+len(res.Updated) != 0 {
+		t.Errorf("result = %+v", res)
+	}
+	// Another Kaji may ask for it all the same.
+	for _, rel := range []string{"docs/a", "f"} {
+		if _, err := NewManager(nil).ApplySyncBatch(protocol.DirSyncApplyRequest{Dir: dst, Files: []protocol.DirSyncFilePayload{{RelPath: "early"}, {RelPath: rel}}}); err == nil {
+			t.Errorf("%s was written through a link", rel)
+		}
+		if _, err := NewManager(nil).ApplySyncBatch(protocol.DirSyncApplyRequest{Dir: dst, DeletePaths: []string{rel}}); err == nil {
+			t.Errorf("%s was deleted through a link", rel)
+		}
+	}
+	if got, want := readTree(t, outside), map[string]string{"a": "old", "f": "old"}; !maps.Equal(got, want) {
+		t.Errorf("files outside the target = %v", got)
+	}
+	if _, err := os.Lstat(filepath.Join(dst, "early")); !os.IsNotExist(err) {
+		t.Errorf("a refused batch wrote a file: %v", err)
+	}
+}
+
+func TestPlanSyncOnADiskThatIgnoresCase(t *testing.T) {
+	files := func(names ...string) (out []protocol.DirSyncFileMeta) {
+		for _, n := range names {
+			path, hash, _ := strings.Cut(n, "=")
+			out = append(out, protocol.DirSyncFileMeta{RelPath: path, SHA256: hash})
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		from, to                          protocol.DirSyncManifestResponse
+		keep                              bool
+		copied, updated, deleted, leftOut []string
+	}{
+		"two source files in one place": {
+			from:    protocol.DirSyncManifestResponse{Files: files("A=1", "a=2", "Lib=1", "lib/x=1")},
+			to:      protocol.DirSyncManifestResponse{Files: files("a=2", "old=1")},
+			copied:  []string{"Lib"},
+			deleted: []string{"old"},
+			leftOut: []string{"A", "lib/x"},
+		},
+		"a link under another spelling": {
+			from:    protocol.DirSyncManifestResponse{Files: files("docs/a=1")},
+			to:      protocol.DirSyncManifestResponse{LeftOut: []string{"Docs"}},
+			leftOut: []string{"docs/a"},
+		},
+		"below a link of the source": {
+			from: protocol.DirSyncManifestResponse{LeftOut: []string{"Dir"}},
+			to:   protocol.DirSyncManifestResponse{Files: files("dir/mine=1")},
+		},
+		"without deletions": {
+			from:    protocol.DirSyncManifestResponse{Files: files("Readme=1", "Same=1")},
+			to:      protocol.DirSyncManifestResponse{Files: files("README=2", "SAME=1")},
+			keep:    true,
+			updated: []string{"Readme"},
+		},
+	} {
+		tc.to.FoldsCase = true
+		var res protocol.DirectorySyncResult
+		if _, _, err := planSync(tc.from, tc.to, !tc.keep, &res); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !slices.Equal(res.Copied, tc.copied) || !slices.Equal(res.Updated, tc.updated) || !slices.Equal(res.Deleted, tc.deleted) || !slices.Equal(res.LeftOut, tc.leftOut) {
+			t.Errorf("%s: %+v", name, res)
+		}
+	}
+}
+
 func readTree(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}

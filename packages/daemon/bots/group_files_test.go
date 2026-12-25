@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -54,5 +55,38 @@ func TestGroupFileOfTheExactName(t *testing.T) {
 	}
 	if _, err := svc.DeleteGroupFile(protocol.BotGroupFileDeleteRequest{GroupID: g.ID, Name: "data.d"}); err == nil {
 		t.Fatal("a file that was not deleted was reported as deleted")
+	}
+}
+
+func TestGroupFileOfAnotherCase(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	ann, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Ann"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := svc.UpsertGroup(protocol.BotGroup{Name: "Team", MemberBotIDs: []string{ann.Handle}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := svc.GetGroupMemory(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upper := filepath.Join(snap.Dir, "Case.md")
+	if err := os.WriteFile(upper, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, statErr := os.Stat(filepath.Join(snap.Dir, "case.md"))
+	for _, name := range []string{"case.md", "case"} {
+		// Where case counts these are files of their own.
+		if _, err := svc.WriteGroupFile(protocol.BotGroupFileWriteRequest{GroupID: g.ID, Name: name, Content: "lower"}); statErr == nil && (err == nil || !strings.Contains(err.Error(), `"Case.md"`)) || statErr != nil && err != nil {
+			t.Errorf("write %s: %v", name, err)
+		}
+	}
+	if b, err := os.ReadFile(upper); err != nil || string(b) != "old" {
+		t.Errorf("Case.md = %q %v", b, err)
+	}
+	if _, err := svc.WriteGroupFile(protocol.BotGroupFileWriteRequest{GroupID: g.ID, Name: "Case", Content: "new"}); err != nil {
+		t.Error(err)
 	}
 }

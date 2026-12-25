@@ -120,11 +120,7 @@ func newArenaLaunchCmd() *cobra.Command {
 				if len(res.Failures) == 0 {
 					return nil
 				}
-				msgs := make([]string, len(res.Failures))
-				for i, f := range res.Failures {
-					msgs[i] = f.Label + ": " + f.Error
-				}
-				return fmt.Errorf("%d of %d agents did not start (%s); rerun the same command with --idempotency-key %s to start only those", len(res.Failures), len(req.Slots), strings.Join(msgs, "; "), req.IdempotencyKey)
+				return arenaFailure(res.Failures, len(req.Slots), req.IdempotencyKey)
 			})
 		},
 	}
@@ -137,6 +133,28 @@ func newArenaLaunchCmd() *cobra.Command {
 	refVar(f, &req.IdempotencyKey, "idempotency-key", "Make the launch safe to retry: rerunning the same command with the same key keeps the agents already started")
 	cmd.MarkFlagsMutuallyExclusive("workspace", "cwd")
 	return cmd
+}
+
+// arenaFailure says which agents did not start and which of them a rerun with the same key starts.
+func arenaFailure(failures []protocol.ArenaLaneFailure, slots int, key string) error {
+	msgs := make([]string, len(failures))
+	var again, final []string
+	for i, f := range failures {
+		msgs[i] = f.Label + ": " + f.Error
+		if f.Final {
+			final = append(final, f.Label)
+		} else {
+			again = append(again, f.Label)
+		}
+	}
+	msg := fmt.Sprintf("%d of %d agents did not start (%s)", len(failures), slots, strings.Join(msgs, "; "))
+	if len(again) > 0 {
+		msg += fmt.Sprintf("; rerun the same command with --idempotency-key %s to start only %s", key, strings.Join(again, ", "))
+	}
+	if len(final) > 0 {
+		msg += fmt.Sprintf("; this key cannot start %s any more: look for an arena/ worktree it left with git worktree list, and launch again with another key", strings.Join(final, ", "))
+	}
+	return errors.New(msg)
 }
 
 func printArenaLanes(lanes []protocol.ArenaLane) {

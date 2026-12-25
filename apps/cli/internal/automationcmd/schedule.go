@@ -263,12 +263,11 @@ func newScheduleCreateCmd() *cobra.Command {
 						return err
 					}
 				}
-				if cmdutil.StructuredOutput() {
-					cmdutil.PrintOutput(saved, nil)
-					return nil
-				}
-				fmt.Printf("Created schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
-				return printNewWebhook(ctx, cl, saved)
+				cmdutil.PrintOutput(saved, func() {
+					fmt.Printf("Created schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
+					err = printNewWebhook(ctx, cl, saved)
+				})
+				return err
 			})
 		},
 	}
@@ -617,12 +616,13 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if cmdutil.StructuredOutput() || hadWebhook {
-					cmdutil.PrintOutput(saved, func() { fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel()) })
-					return nil
-				}
-				fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
-				return printNewWebhook(ctx, cl, saved)
+				cmdutil.PrintOutput(saved, func() {
+					fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
+					if !hadWebhook {
+						err = printNewWebhook(ctx, cl, saved)
+					}
+				})
+				return err
 			})
 		},
 	}

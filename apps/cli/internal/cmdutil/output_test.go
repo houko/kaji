@@ -61,6 +61,8 @@ func TestQuietIDs(t *testing.T) {
 		{"plugin settings", map[string]any{"pluginId": "acme", "values": map[string]any{"name": "x"}}, "acme"},
 		{"tracker issues", []protocol.ForgeIssue{{Identifier: "KAJI-7"}}, "KAJI-7"},
 		{"forge issues", []protocol.ForgeIssue{{Number: 42}}, "42"},
+		{"removed", map[string]any{"removed": "acme"}, "acme"},
+		{"a count", map[string]any{"removed": 3, "deleted": true}, ""},
 		// What was asked for is the text itself.
 		{"a file", protocol.FileReadResponse{Path: "a.txt", Content: "hello"}, ""},
 		{"terminal output", map[string]any{"terminalId": "t-1", "lines": []string{"$ ls"}}, ""},

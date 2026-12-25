@@ -91,22 +91,45 @@ func (s *Service) LinkSharedDirectories(ctx context.Context, mainCheckout, workt
 	return out
 }
 
+// SharedDirectorySkipReason says why a new worktree of mainCheckout would get no link to the shared path raw, or "" when it would.
+func (s *Service) SharedDirectorySkipReason(ctx context.Context, mainCheckout, raw string) string {
+	rel, ok := safeRelativePath(raw)
+	if !ok {
+		return protocol.SharedDirSkipUnsafe
+	}
+	if reason := sharedSourceSkipReason(realPath(mainCheckout), filepath.Join(mainCheckout, filepath.FromSlash(rel))); reason != "" {
+		return reason
+	}
+	ignored, err := checkIgnored(ctx, mainCheckout, rel)
+	switch {
+	case err != nil:
+		return protocol.SharedDirSkipFailed
+	case !ignored:
+		return protocol.SharedDirSkipNotIgnored
+	}
+	return ""
+}
+
+func sharedSourceSkipReason(realMain, src string) string {
+	info, err := os.Stat(src)
+	if err != nil {
+		return protocol.SharedDirSkipMissing
+	}
+	if !info.IsDir() {
+		return protocol.SharedDirSkipNotDirectory
+	}
+	// Never link to anything a symlink in the main checkout points at outside the repository.
+	if !within(realMain, realPath(src)) {
+		return protocol.SharedDirSkipUnsafe
+	}
+	return ""
+}
+
 func (s *Service) linkSharedDirectory(ctx context.Context, mainCheckout, worktreeDir, realMain, realWT, rel string) protocol.WorktreeSharedDirectory {
 	res := protocol.WorktreeSharedDirectory{Path: rel}
 	src := filepath.Join(mainCheckout, filepath.FromSlash(rel))
 	dst := filepath.Join(worktreeDir, filepath.FromSlash(rel))
-	info, err := os.Stat(src)
-	if err != nil {
-		res.Reason = protocol.SharedDirSkipMissing
-		return res
-	}
-	if !info.IsDir() {
-		res.Reason = protocol.SharedDirSkipNotDirectory
-		return res
-	}
-	// Never link to anything a symlink in the main checkout points at outside the repository.
-	if !within(realMain, realPath(src)) {
-		res.Reason = protocol.SharedDirSkipUnsafe
+	if res.Reason = sharedSourceSkipReason(realMain, src); res.Reason != "" {
 		return res
 	}
 	if _, err := os.Lstat(dst); err == nil {

@@ -131,12 +131,17 @@ func newProjectUpdateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				printProjectSettings(saved)
+				printProjectSettings(saved.Project)
 				if f.Changed("shared-path") {
-					for _, path := range saved.SharedPaths {
-						if _, err := cl.ListFiles(ctx, saved.Path, strings.TrimLeft(path, `/\`)); err != nil {
-							fmt.Fprintf(os.Stderr, "%s is no folder of %s now, so new worktrees get no link to it.\n", path, saved.Path)
+					for _, skip := range saved.UnlinkedPaths {
+						why := "is no folder of " + saved.Path + " now"
+						switch skip.Reason {
+						case protocol.SharedDirSkipNotIgnored:
+							why = "is not ignored by git"
+						case protocol.SharedDirSkipFailed:
+							why = "could not be checked with git"
 						}
+						fmt.Fprintf(os.Stderr, "%s %s, so new worktrees get no link to it.\n", skip.Path, why)
 					}
 				}
 				return nil

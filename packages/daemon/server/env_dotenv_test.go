@@ -84,3 +84,46 @@ func TestWorkspaceEnvKeepsDotEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceEnvEditsOnlyTheNamedVariable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	d := startTestDaemon(t, t.TempDir())
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	dir := t.TempDir()
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "env"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.Workspace.ID
+	edit := func(name, value string) error {
+		t.Helper()
+		cur, err := cl.GetWorkspaceEnv(ctx, id)
+		if err != nil || cur.DotEnvError != "" {
+			t.Fatalf("env = %+v %v", cur, err)
+		}
+		cur.Env[name] = value
+		_, err = cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{WorkspaceID: id, Env: cur.Env, SyncDotEnv: true})
+		return err
+	}
+	const file = "PW='ab\"'\nDIR=C:\\tools\\\nHOMEP=$HOME/bin # mine\n"
+	writeT(t, dir, ".env", file)
+	if err := edit("X", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readT(t, dir, ".env"); got != file+"X=1\n" {
+		t.Fatalf(".env = %q", got)
+	}
+
+	// Only what the file lacks is kept in Kaji when it cannot be written, so the file's own variables still follow it.
+	if err := edit("BAD", `"it's"`); err == nil || !strings.Contains(err.Error(), "BAD") {
+		t.Fatalf("a value .env cannot hold: %v", err)
+	}
+	if got := readT(t, dir, ".env"); got != file+"X=1\n" {
+		t.Fatalf(".env after a refused edit = %q", got)
+	}
+	writeT(t, dir, ".env", "X=2\n")
+	if env, err := cl.GetWorkspaceEnv(ctx, id); err != nil || env.Env["X"] != "2" || env.Env["BAD"] != `"it's"` {
+		t.Fatalf("env = %+v %v", env, err)
+	}
+}

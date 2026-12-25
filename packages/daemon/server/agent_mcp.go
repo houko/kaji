@@ -140,10 +140,8 @@ func (o daemonOps) ListTerminals(workspaceID string) []protocol.TerminalInfo {
 }
 
 func (o daemonOps) CreateTerminal(req protocol.CreateTerminalRequest) (protocol.TerminalInfo, error) {
-	if req.Cwd == "" && req.WorkspaceID != "" {
-		if ws, ok, _ := o.d.store.GetWorkspace(req.WorkspaceID); ok {
-			req.Cwd = ws.Cwd
-		}
+	if err := o.d.setTerminalCwd(&req); err != nil {
+		return protocol.TerminalInfo{}, err
 	}
 	var profile *protocol.TerminalProfile
 	if env := o.d.withWorkspaceSecrets(req.WorkspaceID, o.d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd)); len(env) > 0 {

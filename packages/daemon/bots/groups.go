@@ -305,6 +305,25 @@ func groupFileName(dir, raw string) (string, error) {
 	if strings.EqualFold(name, groupMetaFileName) || strings.EqualFold(name, groupMemoryFileName) {
 		return "", fmt.Errorf("%q is reserved for group metadata/memory", name)
 	}
+	// On a disk that ignores case this name would reach a file of another spelling.
+	if exists(name) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return "", err
+		}
+		other := ""
+		for _, e := range entries {
+			if e.Name() == name {
+				return name, nil
+			}
+			if strings.EqualFold(e.Name(), name) {
+				other = e.Name()
+			}
+		}
+		if other != "" {
+			return "", fmt.Errorf("the group already has this file as %q: use that name", other)
+		}
+	}
 	return name, nil
 }
 
