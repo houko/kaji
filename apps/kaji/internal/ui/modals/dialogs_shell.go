@@ -223,40 +223,54 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 
+	// closed counts how often the dialog was closed. Closing it leaves what it started, such as a long clone, to run on its own, so the dialog is free for the next addition.
+	closed := 0
 	cx.Effect(func() {
-		if sh.AddProjectOpen.Get() {
-			cx.Untrack(func() { cloneDir.Set(sh.CloneParent()) })
-		}
+		open := sh.AddProjectOpen.Get()
+		cx.Untrack(func() {
+			if open {
+				cloneDir.Set(sh.CloneParent())
+				return
+			}
+			closed++
+			busy.Set(false)
+		})
 	})
 
-	// finish ends an addition, and shows the project with land. A clone may take until long after the user closed the dialog, and then does not take them away from where they are.
-	finish := func(err error, land func()) {
-		busy.Set(false)
-		open := sh.AddProjectOpen.GetUntracked()
+	// finish ends an addition, and shows the project with land. One the user no longer waits for neither takes them away from where they are nor touches a dialog they opened since.
+	finish := func(waiting bool, err error, land func()) {
 		if err != nil {
-			if open {
+			if waiting {
+				busy.Set(false)
 				errText.Set(err.Error())
 			} else {
 				app.NotifyError(err.Error())
 			}
 			return
 		}
+		if !waiting && sh.AddProjectOpen.GetUntracked() {
+			return
+		}
+		busy.Set(false)
 		errText.Set("")
 		folder.Set("")
 		repo.Set("")
 		cloneDir.Set("")
 		name.Set("")
 		sh.AddProjectOpen.Set(false)
-		if open && !sh.OnboardingOpen.GetUntracked() {
+		if waiting && !sh.OnboardingOpen.GetUntracked() {
 			land()
 		}
 	}
 	listed := func() { app.OpenProjects(state.ProjectsTabList) }
-	made := func(err error) { finish(err, func() { app.Home.Show(true) }) }
+	added := func() { finish(sh.AddProjectOpen.GetUntracked(), nil, listed) }
 	submit := func() {
 		if busy.GetUntracked() {
 			return
 		}
+		since := closed
+		waiting := func() bool { return closed == since }
+		made := func(err error) { finish(waiting(), err, func() { app.Home.Show(true) }) }
 		errText.Set("")
 		switch sh.AddProjectTab.GetUntracked() {
 		case state.AddProjectClone:
@@ -267,10 +281,10 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			busy.Set(true)
 			app.NotifyInfo(locales.ShellCloning(cx, r))
-			sh.CloneProject(r, strings.TrimSpace(cloneDir.GetUntracked()), made)
+			sh.CloneProject(r, strings.TrimSpace(cloneDir.GetUntracked()), waiting, made)
 		case state.AddProjectNewFolder:
 			busy.Set(true)
-			sh.CreateProjectFolder(strings.TrimSpace(parent.GetUntracked()), name.GetUntracked(), made)
+			sh.CreateProjectFolder(strings.TrimSpace(parent.GetUntracked()), name.GetUntracked(), waiting, made)
 		default:
 			p := strings.TrimSpace(folder.GetUntracked())
 			if p == "" {
@@ -280,13 +294,13 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			busy.Set(true)
 			sh.AddProjects([]string{p}, func(failed map[string]string) {
 				if msg, bad := failed[p]; bad {
-					finish(errorString(msg), listed)
+					finish(waiting(), errorString(msg), listed)
 					return
 				}
 				if !sh.OnboardingOpen.GetUntracked() {
 					app.Home.PickProject(p)
 				}
-				finish(nil, listed)
+				finish(waiting(), nil, listed)
 			})
 		}
 	}
@@ -321,7 +335,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return addProjectSheet(cx, app, addProjectForm{
 			folder: folder, repo: repo, cloneDir: cloneDir, parent: parent, name: name,
 			err: errText.Get, busy: busy.Get, tabs: tabs, setTab: setTab, tab: tab,
-			submit: submit, submitLabel: submitLabel, close: func() { setOpen(false) }, added: func() { finish(nil, listed) },
+			submit: submit, submitLabel: submitLabel, close: func() { setOpen(false) }, added: added,
 		})
 	}
 	return motion.Dialog{
@@ -350,7 +364,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 								core.Scroll{TestID: "add-project-suggestions", StyleFunc: func() core.Style {
 									// Keep the centered dialog steady as provider history arrives.
 									return core.Style{Height: core.Pt(min(208, max(72, cx.Env().Window().Height-420))), MinHeight: core.Pt(0)}
-								}, Children: []core.Node{shellkit.SuggestionList(cx, app, func() { finish(nil, listed) })}},
+								}, Children: []core.Node{shellkit.SuggestionList(cx, app, added)}},
 							},
 						}
 					}),

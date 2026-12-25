@@ -953,11 +953,11 @@ func (sh *ShellUIState) dropSuggestions(paths []string, failed map[string]string
 	sh.ProjectSuggestions.Set(next)
 }
 
-// selectCreatedProject picks the project that the add project dialog made. A clone may take until long after the user closed the dialog, and then leaves the task they are writing by now in its project.
-func (sh *ShellUIState) selectCreatedProject(p protocol.Project) {
+// selectCreatedProject picks the project that the add project dialog made. A clone may take until long after the user stopped waiting for it, and then leaves the task they are writing by now in its project.
+func (sh *ShellUIState) selectCreatedProject(p protocol.Project, waiting bool) {
 	sh.app.upsertProject(p)
 	onboarding := sh.OnboardingOpen.GetUntracked()
-	if onboarding || sh.AddProjectOpen.GetUntracked() {
+	if onboarding || waiting {
 		sh.app.Home.SetProject(p.ID)
 	}
 	if !onboarding {
@@ -981,8 +981,8 @@ func (sh *ShellUIState) rememberCloneParent(host, dir string) {
 	}
 }
 
-// CreateProjectFolder creates name inside parent on the host and adds it as a project (Paseo add-project-flow new-folder-tab).
-func (sh *ShellUIState) CreateProjectFolder(parent, name string, done func(err error)) {
+// CreateProjectFolder creates name inside parent on the host and adds it as a project (Paseo add-project-flow new-folder-tab). waiting reports whether the user still waits for it.
+func (sh *ShellUIState) CreateProjectFolder(parent, name string, waiting func() bool, done func(err error)) {
 	app := sh.app
 	cl := app.Client()
 	if cl == nil {
@@ -1000,7 +1000,7 @@ func (sh *ShellUIState) CreateProjectFolder(parent, name string, done func(err e
 				err = errors.New(locales.DaemonNotConnected(app.Scope))
 			}
 			if err == nil && resp.Project != nil {
-				sh.selectCreatedProject(*resp.Project)
+				sh.selectCreatedProject(*resp.Project, waiting())
 				app.NotifyInfo(locales.ShellFolderCreated(app.Scope, resp.DirectoryPath))
 			}
 			if done != nil {
@@ -1010,8 +1010,8 @@ func (sh *ShellUIState) CreateProjectFolder(parent, name string, done func(err e
 	}()
 }
 
-// CloneProject clones a GitHub repository on the host into a folder named after it inside parentDir (the home folder on the host when empty) and adds it as a project (Paseo add-project-flow clone-tab).
-func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error)) {
+// CloneProject clones a GitHub repository on the host into a folder named after it inside parentDir (the home folder on the host when empty) and adds it as a project (Paseo add-project-flow clone-tab). waiting reports whether the user still waits for it.
+func (sh *ShellUIState) CloneProject(repo, parentDir string, waiting func() bool, done func(err error)) {
 	app := sh.app
 	cl := app.Client()
 	if cl == nil {
@@ -1036,7 +1036,7 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error
 			if err == nil {
 				sh.rememberCloneParent(host, parentDir)
 				if proj != nil {
-					sh.selectCreatedProject(*proj)
+					sh.selectCreatedProject(*proj, waiting())
 				}
 				app.NotifyInfo(locales.ShellClonedInto(app.Scope, path))
 			}

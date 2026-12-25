@@ -118,9 +118,9 @@ func TestMadeProjectStaysInOnboarding(t *testing.T) {
 	}
 }
 
-// TestCloneInTheBackground closes the dialog before the clone is done.
-func TestCloneInTheBackground(t *testing.T) {
-	app, st, rocket := startAddProject(t)
+// holdClones keeps the clones asked for from now on from starting until the function it returns is called.
+func holdClones(t *testing.T) (release func()) {
+	t.Helper()
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
@@ -131,19 +131,67 @@ func TestCloneInTheBackground(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() {
+		if err := os.WriteFile(gate, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
+// TestCloneInTheBackground closes the dialog before the clone is done.
+func TestCloneInTheBackground(t *testing.T) {
+	app, st, rocket := startAddProject(t)
+	release := holdClones(t)
 	openAddProject(app, st, state.AddProjectClone)
 	app.Type("id:add-project-repo", rocket)
 	app.Type("id:add-project-clone-dir", t.TempDir())
 	app.Press("id:add-project-submit")
 	app.Post(func() { st.Shell.AddProjectOpen.Set(false) })
 	app.WaitForGone("id:add-project-submit", 5*time.Second)
-	if err := os.WriteFile(gate, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	release()
 	app.WaitUntil(20*time.Second, func() bool { return len(st.Projects.GetUntracked()) == 2 })
 	app.Settle()
 	if nav := st.ActiveNav.GetUntracked(); nav != state.NavProjects || picked(st) != "first" {
 		t.Fatalf("after the clone: %s with project %q", nav, picked(st))
 	}
+}
+
+// TestCloneLeavesTheNextAdditionAlone opens the dialog again while an earlier clone still runs: it takes the next project at once, and the end of the clone does not close it.
+func TestCloneLeavesTheNextAdditionAlone(t *testing.T) {
+	app, st, rocket := startAddProject(t)
+	release := holdClones(t)
+	openAddProject(app, st, state.AddProjectClone)
+	app.Type("id:add-project-repo", rocket)
+	app.Type("id:add-project-clone-dir", t.TempDir())
+	app.Press("id:add-project-submit")
+	app.Post(func() { st.Shell.AddProjectOpen.Set(false) })
+	app.WaitForGone("id:add-project-submit", 5*time.Second)
+
+	openAddProject(app, st, state.AddProjectNewFolder)
+	app.Type("id:add-project-parent", t.TempDir())
+	app.Type("id:add-project-name", "ledger")
+	release()
+	app.WaitUntil(20*time.Second, func() bool { return len(st.Projects.GetUntracked()) == 2 })
+	app.Settle()
+	if !app.Exists("id:add-project-submit") || app.Find("id:add-project-name").Text != "ledger" || picked(st) != "first" {
+		t.Fatalf("the clone interfered with the folder being added, and Home has project %q", picked(st))
+	}
+
+	release = holdClones(t)
+	app.Post(func() { st.Shell.AddProjectTab.Set(state.AddProjectClone) })
+	app.WaitFor("id:add-project-repo", 3*time.Second)
+	app.Clear("id:add-project-repo")
+	app.Type("id:add-project-repo", rocket)
+	app.Type("id:add-project-clone-dir", t.TempDir())
+	app.Press("id:add-project-submit")
+	app.Post(func() { st.Shell.AddProjectOpen.Set(false) })
+	app.WaitForGone("id:add-project-submit", 5*time.Second)
+	openAddProject(app, st, state.AddProjectNewFolder)
+	app.Press("id:add-project-submit")
+	app.WaitForGone("id:add-project-submit", 20*time.Second)
+	if nav := st.ActiveNav.GetUntracked(); nav != state.NavHome || picked(st) != "ledger" {
+		t.Fatalf("while a clone runs, the new folder led to %s with project %q", nav, picked(st))
+	}
+	release()
+	app.WaitUntil(20*time.Second, func() bool { return len(st.Projects.GetUntracked()) == 4 })
 }
