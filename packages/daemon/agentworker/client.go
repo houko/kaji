@@ -610,7 +610,8 @@ func (c *client) apply(e *entry, turn *clientTurn, session *providers.TurnReques
 		}
 		turn.err = e.wireErr().error()
 		turnID := e.TurnID
-		turn.result.Settle = func() { c.tell(methodSettle, turnParams{TurnID: turnID}) }
+		// Sent in order and not beside other requests: a turn that is tried again starts under the same ID right after, and a late message would stop that one.
+		turn.result.Settle = func() { _ = c.conn.Notify(methodSettle, turnParams{TurnID: turnID}) }
 		turn.cancel()
 		close(turn.done)
 	default:
