@@ -21,7 +21,7 @@ import (
 )
 
 // Store is the daemon's SQLite-backed persistence engine for projects, workspaces,
-// workspace labels, managed agents, append-only agent timelines, schedules, and plugins.
+// workspace labels, managed sessions, append-only session timelines, schedules, and plugins.
 type Store struct {
 	mu         sync.Mutex
 	db         *sql.DB
@@ -31,9 +31,9 @@ type Store struct {
 	generation int64
 	projSeq    int64
 	wsSeq      int64
-	agentSeq   int64
+	sessionSeq int64
 	labelSeq   int64
-	// searchFTS is set when SQLite offers the FTS5 trigram index the agent search uses (see search_index.go).
+	// searchFTS is set when SQLite offers the FTS5 trigram index the session search uses (see search_index.go).
 	searchFTS bool
 	// toldUnreadable holds the rows already logged as unreadable (see damage.go).
 	toldUnreadable sync.Map
@@ -53,6 +53,10 @@ func Open(homeDir string) (*Store, error) { return open(homeDir, "") }
 func open(homeDir, version string) (*Store, error) {
 	s, err := openDatabase(homeDir)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.refuseAgentDatabase(homeDir); err != nil {
+		_ = s.Close()
 		return nil, err
 	}
 	if version != "" {
@@ -90,6 +94,20 @@ func open(homeDir, version string) (*Store, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// ErrAgentDatabase reports a database from a Kaji that still stored sessions as agents. This version cannot read it and leaves it unchanged.
+var ErrAgentDatabase = errors.New("the database is from an earlier Kaji that stored sessions as agents, and this version cannot read it")
+
+func (s *Store) refuseAgentDatabase(homeDir string) error {
+	var old bool
+	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agents')`).Scan(&old); err != nil {
+		return err
+	}
+	if old {
+		return fmt.Errorf("%w: nothing was changed. Go back to the earlier version, or move %s away to start fresh", ErrAgentDatabase, homeDir)
+	}
+	return nil
 }
 
 // OpenSecrets opens just the sealed records for the offline config CLI, without running unrelated daemon migrations.
@@ -213,7 +231,7 @@ CREATE TABLE IF NOT EXISTS workspace_labels (
 	seq INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS agents (
+CREATE TABLE IF NOT EXISTS sessions (
 	id TEXT PRIMARY KEY,
 	workspace_id TEXT NOT NULL DEFAULT '',
 	cwd TEXT NOT NULL,
@@ -222,12 +240,12 @@ CREATE TABLE IF NOT EXISTS agents (
 	seq INTEGER NOT NULL DEFAULT 0,
 	updated_at INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_agents_ws_archived_updated ON agents(workspace_id, archived, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_agents_archived_updated ON agents(archived, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_agents_updated ON agents(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_ws_archived_updated ON sessions(workspace_id, archived, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_archived_updated ON sessions(archived, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS timeline_rows (
-	agent_id TEXT NOT NULL,
+	session_id TEXT NOT NULL,
 	epoch INTEGER NOT NULL,
 	seq INTEGER NOT NULL,
 	retired INTEGER NOT NULL DEFAULT 0,
@@ -236,9 +254,9 @@ CREATE TABLE IF NOT EXISTS timeline_rows (
 	item_type TEXT NOT NULL DEFAULT '',
 	turn_id TEXT NOT NULL DEFAULT '',
 	item_id TEXT NOT NULL DEFAULT '',
-	PRIMARY KEY (agent_id, seq)
+	PRIMARY KEY (session_id, seq)
 );
-CREATE INDEX IF NOT EXISTS idx_timeline_agent_active ON timeline_rows(agent_id, retired, seq);
+CREATE INDEX IF NOT EXISTS idx_timeline_session_active ON timeline_rows(session_id, retired, seq);
 
 CREATE TABLE IF NOT EXISTS schedules (
 	id TEXT PRIMARY KEY,
@@ -266,7 +284,7 @@ CREATE TABLE IF NOT EXISTS plugin_settings (
 	updated_at INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS agent_profiles (
+CREATE TABLE IF NOT EXISTS session_profiles (
 	id TEXT PRIMARY KEY,
 	data TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
@@ -317,7 +335,7 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateTimelineColumns(); err != nil {
 		return err
 	}
-	if err := s.migrateAgentPRRefs(); err != nil {
+	if err := s.migrateSessionPRRefs(); err != nil {
 		return err
 	}
 	if err := s.migrateReviewNotes(); err != nil {
@@ -344,10 +362,10 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateOrchestration(); err != nil {
 		return err
 	}
-	if err := s.migrateAgentLocks(); err != nil {
+	if err := s.migrateSessionLocks(); err != nil {
 		return err
 	}
-	if err := s.migrateAgentMoves(); err != nil {
+	if err := s.migrateSessionMoves(); err != nil {
 		return err
 	}
 	if err := s.migrateTitleSources(); err != nil {
@@ -411,10 +429,10 @@ func (s *Store) migrateTimelineColumns() error {
 		}
 	}
 	_, err = s.db.Exec(`
-CREATE INDEX IF NOT EXISTS idx_timeline_user_msg ON timeline_rows(agent_id, retired, seq) WHERE item_type = 'user_message';
-CREATE INDEX IF NOT EXISTS idx_timeline_first_user ON timeline_rows(agent_id, seq) WHERE item_type = 'user_message';
-CREATE INDEX IF NOT EXISTS idx_timeline_turn ON timeline_rows(agent_id, turn_id, seq, retired) WHERE turn_id != '';
-CREATE INDEX IF NOT EXISTS idx_timeline_item_id ON timeline_rows(agent_id, item_id, retired, seq DESC) WHERE item_id != '';
+CREATE INDEX IF NOT EXISTS idx_timeline_user_msg ON timeline_rows(session_id, retired, seq) WHERE item_type = 'user_message';
+CREATE INDEX IF NOT EXISTS idx_timeline_first_user ON timeline_rows(session_id, seq) WHERE item_type = 'user_message';
+CREATE INDEX IF NOT EXISTS idx_timeline_turn ON timeline_rows(session_id, turn_id, seq, retired) WHERE turn_id != '';
+CREATE INDEX IF NOT EXISTS idx_timeline_item_id ON timeline_rows(session_id, item_id, retired, seq DESC) WHERE item_id != '';
 `)
 	return err
 }
@@ -422,7 +440,7 @@ CREATE INDEX IF NOT EXISTS idx_timeline_item_id ON timeline_rows(agent_id, item_
 func (s *Store) loadSequences() {
 	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM projects`).Scan(&s.projSeq)
 	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM workspaces`).Scan(&s.wsSeq)
-	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM agents`).Scan(&s.agentSeq)
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM sessions`).Scan(&s.sessionSeq)
 	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM workspace_labels`).Scan(&s.labelSeq)
 }
 
@@ -610,7 +628,7 @@ func (s *Store) saveWorkspace(w protocol.Workspace) (protocol.Workspace, error) 
 	if !metaChanged {
 		return w, nil
 	}
-	return w, s.writeAgentSearchTitlesForWorkspace(w.ID, w.Title, w.Branch)
+	return w, s.writeSessionSearchTitlesForWorkspace(w.ID, w.Title, w.Branch)
 }
 
 func (s *Store) GetWorkspace(id string) (protocol.Workspace, bool, error) {
@@ -828,9 +846,9 @@ func (s *Store) DeleteLabel(id string) error {
 	return nil
 }
 
-// --- Agents ---
+// --- Sessions ---
 
-func (s *Store) SaveAgent(a protocol.AgentSnapshot) (protocol.AgentSnapshot, error) {
+func (s *Store) SaveSession(a protocol.SessionSnapshot) (protocol.SessionSnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
@@ -838,8 +856,8 @@ func (s *Store) SaveAgent(a protocol.AgentSnapshot) (protocol.AgentSnapshot, err
 		a.CreatedAt = now
 	}
 	a.UpdatedAt = now
-	s.agentSeq++
-	a.Sequence = s.agentSeq
+	s.sessionSeq++
+	a.Sequence = s.sessionSeq
 	b, err := json.Marshal(a)
 	if err != nil {
 		return a, err
@@ -852,7 +870,7 @@ func (s *Store) SaveAgent(a protocol.AgentSnapshot) (protocol.AgentSnapshot, err
 		_, err = s.stmts.upsertAgent.Exec(a.ID, a.WorkspaceID, a.Cwd, arch, string(b), a.Sequence, now.UnixNano())
 	} else {
 		_, err = s.db.Exec(`
-			INSERT INTO agents(id, workspace_id, cwd, archived, data, seq, updated_at)
+			INSERT INTO sessions(id, workspace_id, cwd, archived, data, seq, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at
 		`, a.ID, a.WorkspaceID, a.Cwd, arch, string(b), a.Sequence, now.UnixNano())
@@ -866,10 +884,10 @@ func (s *Store) SaveAgent(a protocol.AgentSnapshot) (protocol.AgentSnapshot, err
 	return a, s.writeSearchTitleCached(a.ID, a.Title, a.WorkspaceID, a.Cwd, a.CreatedAt)
 }
 
-func (s *Store) GetAgent(id string) (protocol.AgentSnapshot, bool, error) {
+func (s *Store) GetSession(id string) (protocol.SessionSnapshot, bool, error) {
 	if s.cache != nil {
 		if raw, ok := s.cache.getAgent(id); ok {
-			var a protocol.AgentSnapshot
+			var a protocol.SessionSnapshot
 			return a, true, json.Unmarshal(raw, &a)
 		}
 	}
@@ -878,15 +896,15 @@ func (s *Store) GetAgent(id string) (protocol.AgentSnapshot, bool, error) {
 	if s.stmts != nil && s.stmts.getAgent != nil {
 		err = s.stmts.getAgent.QueryRow(id).Scan(&raw)
 	} else {
-		err = s.roDB().QueryRow(`SELECT data FROM agents WHERE id = ?`, id).Scan(&raw)
+		err = s.roDB().QueryRow(`SELECT data FROM sessions WHERE id = ?`, id).Scan(&raw)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		return protocol.AgentSnapshot{}, false, nil
+		return protocol.SessionSnapshot{}, false, nil
 	}
 	if err != nil {
-		return protocol.AgentSnapshot{}, false, err
+		return protocol.SessionSnapshot{}, false, err
 	}
-	var a protocol.AgentSnapshot
+	var a protocol.SessionSnapshot
 	if err := json.Unmarshal(stringBytes(raw), &a); err != nil {
 		return a, true, err
 	}
@@ -896,8 +914,8 @@ func (s *Store) GetAgent(id string) (protocol.AgentSnapshot, bool, error) {
 	return a, true, nil
 }
 
-// ReadStoppedAgents lists an existing daemon's snapshots without initializing or migrating its database. It fails when one cannot be read, as the caller needs to know that every agent is idle. The caller holds the instance lock.
-func ReadStoppedAgents(homeDir string) ([]protocol.AgentSnapshot, error) {
+// ReadStoppedSessions lists an existing daemon's snapshots without initializing or migrating its database. It fails when one cannot be read, as the caller needs to know that every session is idle. The caller holds the instance lock.
+func ReadStoppedSessions(homeDir string) ([]protocol.SessionSnapshot, error) {
 	path, err := filepath.Abs(filepath.Join(homeDir, "kaji.db"))
 	if err != nil {
 		return nil, err
@@ -912,27 +930,27 @@ func ReadStoppedAgents(homeDir string) ([]protocol.AgentSnapshot, error) {
 		return nil, err
 	}
 	defer db.Close()
-	agents, unreadable, err := (&Store{db: db}).ScanAgents("", true)
+	sessions, unreadable, err := (&Store{db: db}).ScanSessions("", true)
 	if err == nil && len(unreadable) > 0 {
-		err = fmt.Errorf("the record of agent %s cannot be read", unreadable[0].ID)
+		err = fmt.Errorf("the record of session %s cannot be read", unreadable[0].ID)
 	}
-	return agents, err
+	return sessions, err
 }
 
-// ListAgents lists the agents, without those whose record cannot be read.
-func (s *Store) ListAgents(workspaceID string, includeArchived bool) ([]protocol.AgentSnapshot, error) {
-	list, _, err := s.ScanAgents(workspaceID, includeArchived)
+// ListSessions lists the sessions, without those whose record cannot be read.
+func (s *Store) ListSessions(workspaceID string, includeArchived bool) ([]protocol.SessionSnapshot, error) {
+	list, _, err := s.ScanSessions(workspaceID, includeArchived)
 	return list, err
 }
 
-// ScanAgents is ListAgents that also returns the agents it leaves out.
-func (s *Store) ScanAgents(workspaceID string, includeArchived bool) ([]protocol.AgentSnapshot, []UnreadableRow, error) {
+// ScanSessions is ListSessions that also returns the sessions it leaves out.
+func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protocol.SessionSnapshot, []UnreadableRow, error) {
 	var gen uint64
 	if s.cache != nil {
 		if entry, hit, g := s.cache.getAgentList(workspaceID, includeArchived); hit {
-			var out []protocol.AgentSnapshot
+			var out []protocol.SessionSnapshot
 			if len(entry.raws) > 0 {
-				out = make([]protocol.AgentSnapshot, len(entry.raws))
+				out = make([]protocol.SessionSnapshot, len(entry.raws))
 				for i, raw := range entry.raws {
 					if err := json.Unmarshal(raw, &out[i]); err != nil {
 						return nil, nil, err
@@ -974,7 +992,7 @@ func (s *Store) ScanAgents(workspaceID string, includeArchived bool) ([]protocol
 		if !includeArchived {
 			where = append(where, "archived = 0")
 		}
-		q := `SELECT id, workspace_id, cwd, data FROM agents`
+		q := `SELECT id, workspace_id, cwd, data FROM sessions`
 		if len(where) > 0 {
 			q += ` WHERE ` + strings.Join(where, " AND ")
 		}
@@ -985,7 +1003,7 @@ func (s *Store) ScanAgents(workspaceID string, includeArchived bool) ([]protocol
 		return nil, nil, err
 	}
 	defer rows.Close()
-	var out []protocol.AgentSnapshot
+	var out []protocol.SessionSnapshot
 	var unreadable []UnreadableRow
 	var raws [][]byte
 	var raw string
@@ -994,11 +1012,11 @@ func (s *Store) ScanAgents(workspaceID string, includeArchived bool) ([]protocol
 		if err := rows.Scan(&row.ID, &row.ParentID, &row.Cwd, &raw); err != nil {
 			return nil, nil, err
 		}
-		out = append(out, protocol.AgentSnapshot{})
+		out = append(out, protocol.SessionSnapshot{})
 		if err := json.Unmarshal(stringBytes(raw), &out[len(out)-1]); err != nil {
 			out = out[:len(out)-1]
-			if _, told := s.toldUnreadable.LoadOrStore("agents/"+row.ID, true); !told {
-				log.Printf("store: left out agents %s, whose record cannot be read: %v", row.ID, err)
+			if _, told := s.toldUnreadable.LoadOrStore("sessions/"+row.ID, true); !told {
+				log.Printf("store: left out sessions %s, whose record cannot be read: %v", row.ID, err)
 			}
 			unreadable = append(unreadable, row)
 			continue
@@ -1016,7 +1034,7 @@ func (s *Store) ScanAgents(workspaceID string, includeArchived bool) ([]protocol
 	return out, unreadable, nil
 }
 
-func (s *Store) DeleteAgent(id string) error {
+func (s *Store) DeleteSession(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -1024,19 +1042,19 @@ func (s *Store) DeleteAgent(id string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`DELETE FROM timeline_rows WHERE agent_id = ?`, id); err != nil {
+	if _, err := tx.Exec(`DELETE FROM timeline_rows WHERE session_id = ?`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM agent_parked_sessions WHERE agent_id = ?`, id); err != nil {
+	if _, err := tx.Exec(`DELETE FROM session_parked_sessions WHERE session_id = ?`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM agent_search_text WHERE agent_id = ?`, id); err != nil {
+	if _, err := tx.Exec(`DELETE FROM session_search_text WHERE session_id = ?`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM agent_files WHERE agent_id = ?`, id); err != nil {
+	if _, err := tx.Exec(`DELETE FROM session_files WHERE session_id = ?`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM agents WHERE id = ?`, id); err != nil {
+	if _, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1050,30 +1068,30 @@ func (s *Store) DeleteAgent(id string) error {
 
 // --- Append-only Timeline ---
 
-func (s *Store) timelineMaxSeqFor(agentID string) int64 {
+func (s *Store) timelineMaxSeqFor(sessionID string) int64 {
 	if s.cache != nil {
-		if maxSeq, ok := s.cache.getTimelineMaxSeq(agentID); ok {
+		if maxSeq, ok := s.cache.getTimelineMaxSeq(sessionID); ok {
 			return maxSeq
 		}
 	}
 	var maxSeq int64
 	if s.stmts != nil && s.stmts.timelineMaxSeq != nil {
-		_ = s.stmts.timelineMaxSeq.QueryRow(agentID).Scan(&maxSeq)
+		_ = s.stmts.timelineMaxSeq.QueryRow(sessionID).Scan(&maxSeq)
 	} else {
-		_ = s.roDB().QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`, agentID).Scan(&maxSeq)
+		_ = s.roDB().QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, sessionID).Scan(&maxSeq)
 	}
 	if s.cache != nil {
-		s.cache.setTimelineMaxSeq(agentID, maxSeq)
+		s.cache.setTimelineMaxSeq(sessionID, maxSeq)
 	}
 	return maxSeq
 }
 
-// AppendTimelineRow allocates the next monotonic sequence for agentID and inserts the row, indexing it for search in the same transaction.
-func (s *Store) AppendTimelineRow(agentID string, epoch int, item protocol.TimelineItem) (protocol.TimelineRow, error) {
+// AppendTimelineRow allocates the next monotonic sequence for sessionID and inserts the row, indexing it for search in the same transaction.
+func (s *Store) AppendTimelineRow(sessionID string, epoch int, item protocol.TimelineItem) (protocol.TimelineRow, error) {
 	item = protocol.BoundTimelineItem(item)
 	b, err := json.Marshal(item)
 	if err != nil {
-		return protocol.TimelineRow{AgentID: agentID, Epoch: epoch, Item: item}, err
+		return protocol.TimelineRow{SessionID: sessionID, Epoch: epoch, Item: item}, err
 	}
 	kind, rawText := searchEntry(item)
 	var normText string
@@ -1086,18 +1104,18 @@ func (s *Store) AppendTimelineRow(agentID string, epoch int, item protocol.Timel
 	defer s.mu.Unlock()
 	var maxSeq int64
 	if s.cache != nil {
-		if cached, ok := s.cache.getTimelineMaxSeq(agentID); ok {
+		if cached, ok := s.cache.getTimelineMaxSeq(sessionID); ok {
 			maxSeq = cached
 		} else {
-			_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`, agentID).Scan(&maxSeq)
+			_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, sessionID).Scan(&maxSeq)
 		}
 	} else {
-		_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`, agentID).Scan(&maxSeq)
+		_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, sessionID).Scan(&maxSeq)
 	}
 	seq := maxSeq + 1
 	now := time.Now().UTC()
 	row := protocol.TimelineRow{
-		AgentID:   agentID,
+		SessionID: sessionID,
 		Epoch:     epoch,
 		Sequence:  seq,
 		Timestamp: now,
@@ -1108,20 +1126,20 @@ func (s *Store) AppendTimelineRow(agentID string, epoch int, item protocol.Timel
 	// need only a single prepared INSERT with no explicit transaction or index deletes.
 	if normText == "" && !needsFile {
 		if s.stmts != nil && s.stmts.insertTimeline != nil {
-			_, err = s.stmts.insertTimeline.Exec(agentID, epoch, seq, now.UnixNano(), string(b), string(item.Type), item.TurnID, item.ID)
+			_, err = s.stmts.insertTimeline.Exec(sessionID, epoch, seq, now.UnixNano(), string(b), string(item.Type), item.TurnID, item.ID)
 		} else {
 			_, err = s.db.Exec(`
-				INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
+				INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
 				VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)
-			`, agentID, epoch, seq, now.UnixNano(), string(b), string(item.Type), item.TurnID, item.ID)
+			`, sessionID, epoch, seq, now.UnixNano(), string(b), string(item.Type), item.TurnID, item.ID)
 		}
 		if err != nil {
 			return row, err
 		}
 		if s.cache != nil {
-			s.cache.setTimelineMaxSeq(agentID, seq)
-			s.cache.setTimelineHeadSeq(agentID, seq)
-			s.cache.invalidateTimeline(agentID)
+			s.cache.setTimelineMaxSeq(sessionID, seq)
+			s.cache.setTimelineHeadSeq(sessionID, seq)
+			s.cache.invalidateTimeline(sessionID)
 		}
 		return row, nil
 	}
@@ -1133,27 +1151,27 @@ func (s *Store) AppendTimelineRow(agentID string, epoch int, item protocol.Timel
 	defer tx.Rollback()
 	if s.stmts != nil && s.stmts.insertTimeline != nil {
 		ins := tx.Stmt(s.stmts.insertTimeline)
-		_, err = ins.Exec(agentID, epoch, seq, now.UnixNano(), string(b), string(item.Type), item.TurnID, item.ID)
+		_, err = ins.Exec(sessionID, epoch, seq, now.UnixNano(), string(b), string(item.Type), item.TurnID, item.ID)
 		_ = ins.Close()
 	} else {
 		_, err = tx.Exec(`
-			INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
+			INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
 			VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)
-		`, agentID, epoch, seq, now.UnixNano(), string(b), string(item.Type), item.TurnID, item.ID)
+		`, sessionID, epoch, seq, now.UnixNano(), string(b), string(item.Type), item.TurnID, item.ID)
 	}
 	if err != nil {
 		return row, err
 	}
-	if err := s.indexNewTimelineRow(tx, agentID, seq, now, item, kind, normText, needsFile); err != nil {
+	if err := s.indexNewTimelineRow(tx, sessionID, seq, now, item, kind, normText, needsFile); err != nil {
 		return row, err
 	}
 	if err := tx.Commit(); err != nil {
 		return row, err
 	}
 	if s.cache != nil {
-		s.cache.setTimelineMaxSeq(agentID, seq)
-		s.cache.setTimelineHeadSeq(agentID, seq)
-		s.cache.invalidateTimeline(agentID)
+		s.cache.setTimelineMaxSeq(sessionID, seq)
+		s.cache.setTimelineHeadSeq(sessionID, seq)
+		s.cache.invalidateTimeline(sessionID)
 		if normText != "" {
 			s.cache.invalidateSearch()
 		}
@@ -1163,12 +1181,12 @@ func (s *Store) AppendTimelineRow(agentID string, epoch int, item protocol.Timel
 
 // AppendTimelineRows allocates monotonic sequences for all items in a single SQLite transaction,
 // inserting the timeline rows and updating the search and file indexes with prepared multi-row statements.
-func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.TimelineItem) ([]protocol.TimelineRow, error) {
+func (s *Store) AppendTimelineRows(sessionID string, epoch int, items []protocol.TimelineItem) ([]protocol.TimelineRow, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}
 	if len(items) == 1 {
-		row, err := s.AppendTimelineRow(agentID, epoch, items[0])
+		row, err := s.AppendTimelineRow(sessionID, epoch, items[0])
 		if err != nil {
 			return nil, err
 		}
@@ -1216,13 +1234,13 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 	defer s.mu.Unlock()
 	var maxSeq int64
 	if s.cache != nil {
-		if cached, ok := s.cache.getTimelineMaxSeq(agentID); ok {
+		if cached, ok := s.cache.getTimelineMaxSeq(sessionID); ok {
 			maxSeq = cached
 		} else {
-			_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`, agentID).Scan(&maxSeq)
+			_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, sessionID).Scan(&maxSeq)
 		}
 	} else {
-		_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`, agentID).Scan(&maxSeq)
+		_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, sessionID).Scan(&maxSeq)
 	}
 
 	tx, err := s.db.Begin()
@@ -1232,9 +1250,9 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 	defer tx.Rollback()
 
 	var workspaceID, cwd string
-	var hasAgent bool
+	var hasSession bool
 	if hasFile {
-		workspaceID, cwd, hasAgent, err = s.agentWorkspaceAndCwd(tx, agentID)
+		workspaceID, cwd, hasSession, err = s.sessionWorkspaceAndCwd(tx, sessionID)
 		if err != nil {
 			return nil, err
 		}
@@ -1244,7 +1262,7 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 	if s.stmts != nil && s.stmts.insertTimeline != nil {
 		insRow = tx.Stmt(s.stmts.insertTimeline)
 	} else {
-		insRow, err = tx.Prepare(`INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`)
+		insRow, err = tx.Prepare(`INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return nil, err
 		}
@@ -1259,7 +1277,7 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 		if s.stmts != nil && s.stmts.insertSearchText != nil {
 			insSearch = tx.Stmt(s.stmts.insertSearchText)
 		} else {
-			insSearch, err = tx.Prepare(`INSERT INTO agent_search_text(agent_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`)
+			insSearch, err = tx.Prepare(`INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`)
 			if err != nil {
 				return nil, err
 			}
@@ -1271,11 +1289,11 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 		}
 	}
 
-	if hasFile && hasAgent {
+	if hasFile && hasSession {
 		if s.stmts != nil && s.stmts.insertAgentFile != nil {
 			insFile = tx.Stmt(s.stmts.insertAgentFile)
 		} else {
-			insFile, err = tx.Prepare(`INSERT INTO agent_files(agent_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(agent_id, path, turn_seq) DO NOTHING`)
+			insFile, err = tx.Prepare(`INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
 			if err != nil {
 				return nil, err
 			}
@@ -1302,7 +1320,7 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 				idx := i + j
 				p := &prep[idx]
 				seq := maxSeq + int64(idx+1)
-				rowArgs[off] = agentID
+				rowArgs[off] = sessionID
 				rowArgs[off+1] = epoch
 				rowArgs[off+2] = seq
 				rowArgs[off+3] = tsNano
@@ -1312,7 +1330,7 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 				rowArgs[off+7] = p.item.ID
 				off += 8
 				out[idx] = protocol.TimelineRow{
-					AgentID:   agentID,
+					SessionID: sessionID,
 					Epoch:     epoch,
 					Sequence:  seq,
 					Timestamp: now,
@@ -1327,11 +1345,11 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 	for ; i < len(prep); i++ {
 		p := &prep[i]
 		seq := maxSeq + int64(i+1)
-		if _, err := insRow.Exec(agentID, epoch, seq, tsNano, p.jsonStr, string(p.item.Type), p.item.TurnID, p.item.ID); err != nil {
+		if _, err := insRow.Exec(sessionID, epoch, seq, tsNano, p.jsonStr, string(p.item.Type), p.item.TurnID, p.item.ID); err != nil {
 			return nil, err
 		}
 		out[i] = protocol.TimelineRow{
-			AgentID:   agentID,
+			SessionID: sessionID,
 			Epoch:     epoch,
 			Sequence:  seq,
 			Timestamp: now,
@@ -1339,7 +1357,7 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 		}
 	}
 
-	// 2. Batch-insert agent_search_text (32 rows per statement when available).
+	// 2. Batch-insert session_search_text (32 rows per statement when available).
 	if searchCount > 0 {
 		var sArgs [batchN * 5]any
 		sCount := 0
@@ -1351,7 +1369,7 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 			seq := maxSeq + int64(idx+1)
 			if insSearchBatch != nil {
 				off := sCount * 5
-				sArgs[off] = agentID
+				sArgs[off] = sessionID
 				sArgs[off+1] = seq
 				sArgs[off+2] = p.kind
 				sArgs[off+3] = p.normText
@@ -1364,7 +1382,7 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 					sCount = 0
 				}
 			} else {
-				if _, err := insSearch.Exec(agentID, seq, p.kind, p.normText, tsNano); err != nil {
+				if _, err := insSearch.Exec(sessionID, seq, p.kind, p.normText, tsNano); err != nil {
 					return nil, err
 				}
 			}
@@ -1377,7 +1395,7 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 		}
 	}
 
-	// 3. Batch-insert agent_files entries for edit/write tool calls.
+	// 3. Batch-insert session_files entries for edit/write tool calls.
 	if insFile != nil {
 		var fArgs [batchN * 6]any
 		fCount := 0
@@ -1393,12 +1411,12 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 			seq := maxSeq + int64(idx+1)
 			if insFileBatch != nil {
 				off := fCount * 6
-				fArgs[off] = agentID
+				fArgs[off] = sessionID
 				fArgs[off+1] = workspaceID
 				fArgs[off+2] = fp
 				fArgs[off+3] = seq
 				fArgs[off+4] = tsNano
-				fArgs[off+5] = protocol.AgentFileSourceTool
+				fArgs[off+5] = protocol.SessionFileSourceTool
 				fCount++
 				if fCount == batchN {
 					if _, err := insFileBatch.Exec(fArgs[:]...); err != nil {
@@ -1407,7 +1425,7 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 					fCount = 0
 				}
 			} else {
-				if _, err := insFile.Exec(agentID, workspaceID, fp, seq, tsNano, protocol.AgentFileSourceTool); err != nil {
+				if _, err := insFile.Exec(sessionID, workspaceID, fp, seq, tsNano, protocol.SessionFileSourceTool); err != nil {
 					return nil, err
 				}
 			}
@@ -1441,9 +1459,9 @@ func (s *Store) AppendTimelineRows(agentID string, epoch int, items []protocol.T
 	}
 	lastSeq := maxSeq + int64(len(prep))
 	if s.cache != nil {
-		s.cache.setTimelineMaxSeq(agentID, lastSeq)
-		s.cache.setTimelineHeadSeq(agentID, lastSeq)
-		s.cache.invalidateTimeline(agentID)
+		s.cache.setTimelineMaxSeq(sessionID, lastSeq)
+		s.cache.setTimelineHeadSeq(sessionID, lastSeq)
+		s.cache.invalidateTimeline(sessionID)
 		if searchCount > 0 {
 			s.cache.invalidateSearch()
 		}
@@ -1463,12 +1481,12 @@ func (s *Store) UpdateTimelineRow(row protocol.TimelineRow) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.stmts != nil && s.stmts.updateTimelineStreaming != nil {
-			_, err = s.stmts.updateTimelineStreaming.Exec(string(b), row.AgentID, row.Sequence)
+			_, err = s.stmts.updateTimelineStreaming.Exec(string(b), row.SessionID, row.Sequence)
 		} else {
-			_, err = s.db.Exec(`UPDATE timeline_rows SET item_json = ? WHERE agent_id = ? AND seq = ?`, string(b), row.AgentID, row.Sequence)
+			_, err = s.db.Exec(`UPDATE timeline_rows SET item_json = ? WHERE session_id = ? AND seq = ?`, string(b), row.SessionID, row.Sequence)
 		}
 		if err == nil && s.cache != nil {
-			s.cache.invalidateTimeline(row.AgentID)
+			s.cache.invalidateTimeline(row.SessionID)
 		}
 		return err
 	}
@@ -1485,10 +1503,10 @@ func (s *Store) UpdateTimelineRow(row protocol.TimelineRow) error {
 	var oldType, oldTurnID, oldItemID string
 	if s.stmts != nil && s.stmts.selectTimelineMeta != nil {
 		sel := tx.Stmt(s.stmts.selectTimelineMeta)
-		err = sel.QueryRow(row.AgentID, row.Sequence).Scan(&ts, &retired, &oldType, &oldTurnID, &oldItemID)
+		err = sel.QueryRow(row.SessionID, row.Sequence).Scan(&ts, &retired, &oldType, &oldTurnID, &oldItemID)
 		_ = sel.Close()
 	} else {
-		err = tx.QueryRow(`SELECT ts, retired, item_type, turn_id, item_id FROM timeline_rows WHERE agent_id = ? AND seq = ?`, row.AgentID, row.Sequence).Scan(&ts, &retired, &oldType, &oldTurnID, &oldItemID)
+		err = tx.QueryRow(`SELECT ts, retired, item_type, turn_id, item_id FROM timeline_rows WHERE session_id = ? AND seq = ?`, row.SessionID, row.Sequence).Scan(&ts, &retired, &oldType, &oldTurnID, &oldItemID)
 	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1499,33 +1517,33 @@ func (s *Store) UpdateTimelineRow(row protocol.TimelineRow) error {
 	if oldType == string(item.Type) && oldTurnID == item.TurnID && oldItemID == item.ID {
 		if s.stmts != nil && s.stmts.updateTimelineStreaming != nil {
 			upd := tx.Stmt(s.stmts.updateTimelineStreaming)
-			_, err = upd.Exec(string(b), row.AgentID, row.Sequence)
+			_, err = upd.Exec(string(b), row.SessionID, row.Sequence)
 			_ = upd.Close()
 		} else {
-			_, err = tx.Exec(`UPDATE timeline_rows SET item_json = ? WHERE agent_id = ? AND seq = ?`, string(b), row.AgentID, row.Sequence)
+			_, err = tx.Exec(`UPDATE timeline_rows SET item_json = ? WHERE session_id = ? AND seq = ?`, string(b), row.SessionID, row.Sequence)
 		}
 	} else {
-		_, err = tx.Exec(`UPDATE timeline_rows SET item_json = ?, item_type = ?, turn_id = ?, item_id = ? WHERE agent_id = ? AND seq = ?`,
-			string(b), string(item.Type), item.TurnID, item.ID, row.AgentID, row.Sequence)
+		_, err = tx.Exec(`UPDATE timeline_rows SET item_json = ?, item_type = ?, turn_id = ?, item_id = ? WHERE session_id = ? AND seq = ?`,
+			string(b), string(item.Type), item.TurnID, item.ID, row.SessionID, row.Sequence)
 	}
 	if err != nil {
 		return err
 	}
-	if err := s.indexUpdatedTimelineRow(tx, row.AgentID, row.Sequence, time.Unix(0, ts).UTC(), retired != 0, item, oldType); err != nil {
+	if err := s.indexUpdatedTimelineRow(tx, row.SessionID, row.Sequence, time.Unix(0, ts).UTC(), retired != 0, item, oldType); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	if s.cache != nil {
-		s.cache.invalidateTimeline(row.AgentID)
+		s.cache.invalidateTimeline(row.SessionID)
 		s.cache.invalidateSearch()
 	}
 	return nil
 }
 
 // FetchTimeline returns paged timeline rows after afterSeq (default limit 200 per Paseo spec).
-func (s *Store) FetchTimeline(agentID string, afterSeq int64, limit int, includeRetired bool) ([]protocol.TimelineRow, bool, int64, error) {
+func (s *Store) FetchTimeline(sessionID string, afterSeq int64, limit int, includeRetired bool) ([]protocol.TimelineRow, bool, int64, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
@@ -1535,13 +1553,13 @@ func (s *Store) FetchTimeline(agentID string, afterSeq int64, limit int, include
 	)
 	if s.cache != nil {
 		cacheKey = timelinePageKey{
-			agentID: agentID,
+			agentID: sessionID,
 			cursor:  afterSeq,
 			limit:   limit,
 			flag:    includeRetired,
 		}
 		if cached, hasMore, hit, gen := s.cache.getTimelinePage(cacheKey); hit {
-			return cached, hasMore, s.timelineMaxSeqFor(agentID), nil
+			return cached, hasMore, s.timelineMaxSeqFor(sessionID), nil
 		} else {
 			cacheGen = gen
 		}
@@ -1552,18 +1570,18 @@ func (s *Store) FetchTimeline(agentID string, afterSeq int64, limit int, include
 	)
 	if s.stmts != nil {
 		if includeRetired && s.stmts.fetchTimelineAll != nil {
-			rows, err = s.stmts.fetchTimelineAll.Query(agentID, afterSeq, limit+1)
+			rows, err = s.stmts.fetchTimelineAll.Query(sessionID, afterSeq, limit+1)
 		} else if !includeRetired && s.stmts.fetchTimelineActive != nil {
-			rows, err = s.stmts.fetchTimelineActive.Query(agentID, afterSeq, limit+1)
+			rows, err = s.stmts.fetchTimelineActive.Query(sessionID, afterSeq, limit+1)
 		}
 	}
 	if rows == nil && err == nil {
-		query := `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND seq > ?`
+		query := `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND seq > ?`
 		if !includeRetired {
 			query += ` AND retired = 0`
 		}
 		query += ` ORDER BY seq ASC LIMIT ?`
-		rows, err = s.roDB().Query(query, agentID, afterSeq, limit+1)
+		rows, err = s.roDB().Query(query, sessionID, afterSeq, limit+1)
 	}
 	if err != nil {
 		return nil, false, 0, err
@@ -1572,7 +1590,7 @@ func (s *Store) FetchTimeline(agentID string, afterSeq int64, limit int, include
 	out := make([]protocol.TimelineRow, 0, min(limit+1, 256))
 	var itemJSON string
 	for rows.Next() {
-		out = append(out, protocol.TimelineRow{AgentID: agentID})
+		out = append(out, protocol.TimelineRow{SessionID: sessionID})
 		r := &out[len(out)-1]
 		var retired int
 		var tsNano int64
@@ -1596,12 +1614,12 @@ func (s *Store) FetchTimeline(agentID string, afterSeq int64, limit int, include
 	if s.cache != nil {
 		s.cache.setTimelinePage(cacheKey, cacheGen, out, hasMore)
 	}
-	lastSeq := s.timelineMaxSeqFor(agentID)
+	lastSeq := s.timelineMaxSeqFor(sessionID)
 	return out, hasMore, lastSeq, nil
 }
 
 // RetireTimelineRow marks one timeline row as retired and drops it from the search index.
-func (s *Store) RetireTimelineRow(agentID string, seq int64) error {
+func (s *Store) RetireTimelineRow(sessionID string, seq int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -1609,25 +1627,25 @@ func (s *Store) RetireTimelineRow(agentID string, seq int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE timeline_rows SET retired = 1 WHERE agent_id = ? AND seq = ?`, agentID, seq); err != nil {
+	if _, err := tx.Exec(`UPDATE timeline_rows SET retired = 1 WHERE session_id = ? AND seq = ?`, sessionID, seq); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM agent_search_text WHERE agent_id = ? AND seq = ? AND kind != ?`, agentID, seq, protocol.SearchKindTitle); err != nil {
+	if _, err := tx.Exec(`DELETE FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`, sessionID, seq, protocol.SearchKindTitle); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	if s.cache != nil {
-		s.cache.invalidateTimelineHeadSeq(agentID)
-		s.cache.invalidateTimeline(agentID)
+		s.cache.invalidateTimelineHeadSeq(sessionID)
+		s.cache.invalidateTimeline(sessionID)
 		s.cache.invalidateSearch()
 	}
 	return nil
 }
 
 // RetireTimelineAfter marks all timeline rows with seq > toSeq as retired (used by rewind) and drops them from the search and files indexes.
-func (s *Store) RetireTimelineAfter(agentID string, toSeq int64) error {
+func (s *Store) RetireTimelineAfter(sessionID string, toSeq int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -1635,21 +1653,21 @@ func (s *Store) RetireTimelineAfter(agentID string, toSeq int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE timeline_rows SET retired = 1 WHERE agent_id = ? AND seq > ?`, agentID, toSeq); err != nil {
+	if _, err := tx.Exec(`UPDATE timeline_rows SET retired = 1 WHERE session_id = ? AND seq > ?`, sessionID, toSeq); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM agent_search_text WHERE agent_id = ? AND seq > ? AND kind != ?`, agentID, toSeq, protocol.SearchKindTitle); err != nil {
+	if _, err := tx.Exec(`DELETE FROM session_search_text WHERE session_id = ? AND seq > ? AND kind != ?`, sessionID, toSeq, protocol.SearchKindTitle); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM agent_files WHERE agent_id = ? AND turn_seq > ?`, agentID, toSeq); err != nil {
+	if _, err := tx.Exec(`DELETE FROM session_files WHERE session_id = ? AND turn_seq > ?`, sessionID, toSeq); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	if s.cache != nil {
-		s.cache.invalidateTimelineHeadSeq(agentID)
-		s.cache.invalidateTimeline(agentID)
+		s.cache.invalidateTimelineHeadSeq(sessionID)
+		s.cache.invalidateTimeline(sessionID)
 		s.cache.invalidateSearch()
 	}
 	return nil

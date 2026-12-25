@@ -17,7 +17,7 @@ import (
 )
 
 // StartApprovalsTestApp starts the demo workspace in English, so selectors and screenshots stay stable, and returns a client of its daemon and the demo agent.
-func StartApprovalsTestApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *client.Client, protocol.AgentSnapshot) {
+func StartApprovalsTestApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *client.Client, protocol.SessionSnapshot) {
 	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -35,11 +35,11 @@ func StartApprovalsTestApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App
 	cl := DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	agents, err := cl.ListAgents(ctx, "", false)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("demo agent: %v %+v", err, agents)
+	sessions, err := cl.ListSessions(ctx, "", false)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("demo agent: %v %+v", err, sessions)
 	}
-	return app, cl, agents[0]
+	return app, cl, sessions[0]
 }
 
 // FocusingViews starts a headless app on macOS, whose views other than text fields take the keyboard focus, as the attention slot does; under -target the platform's focus holds.

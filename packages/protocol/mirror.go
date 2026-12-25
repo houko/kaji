@@ -2,7 +2,7 @@ package protocol
 
 import "time"
 
-// Mirroring a workspace of a connected host into a clean checkout on this host, once or live while its agent works (Amp's `amp sync`). The source daemon packs the workspace's code state with the agent-move packer (a bundle of the commits the mirror lacks, a binary diff of tracked changes and a tar of untracked files that are not ignored) and pushes workspace.mirror.changed to subscribed hosts when it changes; the target daemon downloads the parts over the host link with the binary file transfer frames and recreates them on a kaji-mirror/<branch> branch of the local checkout, pausing as soon as the user edits that checkout. Local edits never flow back.
+// Mirroring a workspace of a connected host into a clean checkout on this host, once or live while its session works (Amp's `amp sync`). The source daemon packs the workspace's code state with the session-move packer (a bundle of the commits the mirror lacks, a binary diff of tracked changes and a tar of untracked files that are not ignored) and pushes workspace.mirror.changed to subscribed hosts when it changes; the target daemon downloads the parts over the host link with the binary file transfer frames and recreates them on a kaji-mirror/<branch> branch of the local checkout, pausing as soon as the user edits that checkout. Local edits never flow back.
 const (
 	// The source host serves these to the target daemon over the host link.
 	MsgWorkspaceMirrorPackageReq      = "workspace.mirror.package.request"
@@ -57,10 +57,10 @@ const (
 // MirrorBranchPrefix names the local branch a mirror checks out, so the user's own branches are never touched.
 const MirrorBranchPrefix = "kaji-mirror/"
 
-// WorkspaceMirrorPackageRequest asks the source host for a workspace's code state, by WorkspaceID or by the AgentID working in it.
+// WorkspaceMirrorPackageRequest asks the source host for a workspace's code state, by WorkspaceID or by the SessionID working in it.
 type WorkspaceMirrorPackageRequest struct {
 	WorkspaceID string `json:"workspaceId,omitempty"`
-	AgentID     string `json:"agentId,omitempty"`
+	SessionID   string `json:"sessionId,omitempty"`
 	// SinceFingerprint answers Unchanged without packing when the workspace still has this fingerprint.
 	SinceFingerprint string `json:"sinceFingerprint,omitempty"`
 	// Have is a commit the mirror already has; the bundle leaves it and its history out.
@@ -76,16 +76,16 @@ type WorkspaceMirrorPackage struct {
 	WorkspaceID    string `json:"workspaceId"`
 	WorkspaceTitle string `json:"workspaceTitle,omitempty"`
 	// Fingerprint hashes HEAD, the index, the tracked changes and the untracked listing.
-	Fingerprint string          `json:"fingerprint,omitempty"`
-	Unchanged   bool            `json:"unchanged,omitempty"`
-	PackageID   string          `json:"packageId,omitempty"`
-	Git         AgentMoveGit    `json:"git"`
-	Parts       []AgentMovePart `json:"parts,omitempty"`
-	Files       int             `json:"files,omitempty"`
-	Bytes       int64           `json:"bytes,omitempty"`
+	Fingerprint string            `json:"fingerprint,omitempty"`
+	Unchanged   bool              `json:"unchanged,omitempty"`
+	PackageID   string            `json:"packageId,omitempty"`
+	Git         SessionMoveGit    `json:"git"`
+	Parts       []SessionMovePart `json:"parts,omitempty"`
+	Files       int               `json:"files,omitempty"`
+	Bytes       int64             `json:"bytes,omitempty"`
 	// Blockers explain why nothing was packed (too large, LFS, conflicts).
-	Blockers []AgentMoveBlocker `json:"blockers,omitempty"`
-	Skipped  []AgentMoveSkipped `json:"skipped,omitempty"`
+	Blockers []SessionMoveBlocker `json:"blockers,omitempty"`
+	Skipped  []SessionMoveSkipped `json:"skipped,omitempty"`
 }
 
 // WorkspaceMirrorUnsubscribeRequest ends the calling session's subscription to a workspace's changes.
@@ -99,11 +99,11 @@ type WorkspaceMirrorChangedEvent struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
-// MirrorStartRequest mirrors a workspace of a connected host (by WorkspaceID, or the AgentID working in it) into TargetDir on this host. SourceHostID is the connected host's ID, serverId or name and may be empty when exactly one host is online; an empty TargetDir picks the local project with the same remote. DryRun checks everything and returns the mirror it would start without touching the checkout.
+// MirrorStartRequest mirrors a workspace of a connected host (by WorkspaceID, or the SessionID working in it) into TargetDir on this host. SourceHostID is the connected host's ID, serverId or name and may be empty when exactly one host is online; an empty TargetDir picks the local project with the same remote. DryRun checks everything and returns the mirror it would start without touching the checkout.
 type MirrorStartRequest struct {
 	SourceHostID string `json:"sourceHostId,omitempty"`
 	WorkspaceID  string `json:"workspaceId,omitempty"`
-	AgentID      string `json:"agentId,omitempty"`
+	SessionID    string `json:"sessionId,omitempty"`
 	TargetDir    string `json:"targetDir,omitempty"`
 	Mode         string `json:"mode,omitempty"`
 	DryRun       bool   `json:"dryRun,omitempty"`
@@ -141,10 +141,10 @@ type MirrorSnapshot struct {
 	HeadSHA      string `json:"headSha,omitempty"`
 	Fingerprint  string `json:"fingerprint,omitempty"`
 	// OriginalBranch and OriginalHead are where the checkout was before the mirror started; stopping with restore returns there.
-	OriginalBranch string             `json:"originalBranch,omitempty"`
-	OriginalHead   string             `json:"originalHead,omitempty"`
-	Skipped        []AgentMoveSkipped `json:"skipped,omitempty"`
-	CreatedAt      time.Time          `json:"createdAt"`
-	AppliedAt      *time.Time         `json:"appliedAt,omitempty"`
-	UpdatedAt      time.Time          `json:"updatedAt"`
+	OriginalBranch string               `json:"originalBranch,omitempty"`
+	OriginalHead   string               `json:"originalHead,omitempty"`
+	Skipped        []SessionMoveSkipped `json:"skipped,omitempty"`
+	CreatedAt      time.Time            `json:"createdAt"`
+	AppliedAt      *time.Time           `json:"appliedAt,omitempty"`
+	UpdatedAt      time.Time            `json:"updatedAt"`
 }

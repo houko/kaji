@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -30,12 +30,12 @@ func setProfile(t *testing.T, s *Service, edit func(*protocol.StudioProfile)) pr
 	return saved
 }
 
-// orderService accepts queued orders. Enqueuing never starts an agent or a checkout, so the dependencies only need to exist.
+// orderService accepts queued orders. Enqueuing never starts a session or a checkout, so the dependencies only need to exist.
 func orderService(t *testing.T) (*Service, protocol.Bot) {
 	t.Helper()
 	s, _ := newTestBotsService(t)
 	t.Cleanup(s.studio.Wait)
-	s.deps.Agents = &agent.Manager{}
+	s.deps.Sessions = &session.Manager{}
 	s.deps.CreateWorkspace = func(context.Context, protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 		return protocol.CreateWorkspaceResponse{}, errors.New("no checkouts in this test")
 	}

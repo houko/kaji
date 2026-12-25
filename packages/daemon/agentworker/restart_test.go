@@ -36,7 +36,7 @@ func TestMain(m *testing.M) {
 	case len(os.Args) > 1 && os.Args[1] == "_agent-worker":
 		var opts agentworker.Options
 		fs := flag.NewFlagSet("_agent-worker", flag.ExitOnError)
-		fs.StringVar(&opts.AgentID, "agent", "", "")
+		fs.StringVar(&opts.SessionID, "session", "", "")
 		fs.StringVar(&opts.SocketPath, "socket", "", "")
 		fs.StringVar(&opts.MetaPath, "meta", "", "")
 		fs.StringVar(&opts.Build, "build", "", "")
@@ -254,32 +254,32 @@ func (f *fixture) release(name string) {
 	}
 }
 
-func (f *fixture) agent(prompt string) string {
+func (f *fixture) session(prompt string) string {
 	f.t.Helper()
-	return f.agentOf("claude", prompt)
+	return f.sessionOf("claude", prompt)
 }
 
 func (f *fixture) send(id, text string) {
 	f.t.Helper()
-	if _, err := f.cl.SendMessage(f.ctx, protocol.SendAgentMessageRequest{AgentID: id, Text: text}); err != nil {
+	if _, err := f.cl.SendMessage(f.ctx, protocol.SendSessionMessageRequest{SessionID: id, Text: text}); err != nil {
 		f.t.Fatal(err)
 	}
 }
 
-func (f *fixture) agentOf(provider, prompt string) string {
+func (f *fixture) sessionOf(provider, prompt string) string {
 	f.t.Helper()
-	a, err := f.cl.CreateAgent(f.ctx, protocol.CreateAgentRequest{Cwd: f.cwd, Config: protocol.AgentConfig{Provider: provider}, Prompt: prompt})
+	a, err := f.cl.CreateSession(f.ctx, protocol.CreateSessionRequest{Cwd: f.cwd, Config: protocol.SessionConfig{Provider: provider}, Prompt: prompt})
 	if err != nil {
-		f.t.Fatalf("create agent: %v", err)
+		f.t.Fatalf("create session: %v", err)
 	}
 	return a.ID
 }
 
-func (f *fixture) await(id, what string, ok func(protocol.AgentSnapshot) bool) protocol.AgentSnapshot {
+func (f *fixture) await(id, what string, ok func(protocol.SessionSnapshot) bool) protocol.SessionSnapshot {
 	f.t.Helper()
-	var last protocol.AgentSnapshot
+	var last protocol.SessionSnapshot
 	for range 1000 {
-		a, err := f.cl.GetAgent(f.ctx, id)
+		a, err := f.cl.GetSession(f.ctx, id)
 		if err == nil {
 			if last = a; ok(a) {
 				return a
@@ -287,16 +287,16 @@ func (f *fixture) await(id, what string, ok func(protocol.AgentSnapshot) bool) p
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	f.t.Fatalf("timed out waiting for %s; agent is %s (%s), timeline %v", what, last.Status, last.LastError, f.lines(id))
+	f.t.Fatalf("timed out waiting for %s; session is %s (%s), timeline %v", what, last.Status, last.LastError, f.lines(id))
 	return last
 }
 
-func idle(a protocol.AgentSnapshot) bool { return a.Status == protocol.AgentStatusIdle }
+func idle(a protocol.SessionSnapshot) bool { return a.Status == protocol.SessionStatusIdle }
 
 // lines renders the timeline without process IDs.
 func (f *fixture) lines(id string) []string {
 	f.t.Helper()
-	page, err := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{AgentID: id})
+	page, err := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{SessionID: id})
 	if err != nil {
 		f.t.Fatalf("timeline: %v", err)
 	}
@@ -332,20 +332,20 @@ func (f *fixture) expect(id string, want ...string) {
 
 func (f *fixture) awaitLines(id string, n int) {
 	f.t.Helper()
-	f.await(id, fmt.Sprintf("%d rows", n), func(protocol.AgentSnapshot) bool { return len(f.lines(id)) >= n })
+	f.await(id, fmt.Sprintf("%d rows", n), func(protocol.SessionSnapshot) bool { return len(f.lines(id)) >= n })
 }
 
 var stepsDone = []string{"user_message: steps", "assistant_message: before ", "tool tool-1 completed", "assistant_message: after"}
 
 func TestTurnGoesOnAcrossARestart(t *testing.T) {
 	f := newFixture(t)
-	id := f.agent("steps")
+	id := f.session("steps")
 	f.awaitLines(id, 3)
 	before := f.workers()
 	f.restart()
-	a, err := f.cl.GetAgent(f.ctx, id)
-	if err != nil || a.Status != protocol.AgentStatusRunning {
-		t.Fatalf("the agent must still be running after the restart: %s %v", a.Status, err)
+	a, err := f.cl.GetSession(f.ctx, id)
+	if err != nil || a.Status != protocol.SessionStatusRunning {
+		t.Fatalf("the session must still be running after the restart: %s %v", a.Status, err)
 	}
 	f.expect(id, "user_message: steps", "assistant_message: before ", "tool tool-1 running")
 	f.release("go-steps")
@@ -356,19 +356,19 @@ func TestTurnGoesOnAcrossARestart(t *testing.T) {
 	}
 
 	// The next turn continues in the same Claude process.
-	page, _ := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{AgentID: id})
+	page, _ := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{SessionID: id})
 	_, pid, _ := strings.Cut(page.Rows[len(page.Rows)-1].Item.Text, " pid ")
-	if _, err := f.cl.SendMessage(f.ctx, protocol.SendAgentMessageRequest{AgentID: id, Text: "next"}); err != nil {
+	if _, err := f.cl.SendMessage(f.ctx, protocol.SendSessionMessageRequest{SessionID: id, Text: "next"}); err != nil {
 		t.Fatal(err)
 	}
-	f.await(id, "the next turn", func(a protocol.AgentSnapshot) bool { return idle(a) && a.LastAssistantText == "next pid "+pid })
+	f.await(id, "the next turn", func(a protocol.SessionSnapshot) bool { return idle(a) && a.LastAssistantText == "next pid "+pid })
 }
 
 func TestTurnThatEndedWithoutADaemonIsSettledOnce(t *testing.T) {
 	f := newFixture(t)
-	id := f.agent("steps")
+	id := f.session("steps")
 	f.awaitLines(id, 3)
-	if _, err := f.cl.SendMessage(f.ctx, protocol.SendAgentMessageRequest{AgentID: id, Text: "queued"}); err != nil {
+	if _, err := f.cl.SendMessage(f.ctx, protocol.SendSessionMessageRequest{SessionID: id, Text: "queued"}); err != nil {
 		t.Fatal(err)
 	}
 	f.stop()
@@ -376,7 +376,7 @@ func TestTurnThatEndedWithoutADaemonIsSettledOnce(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	f.start()
 	want := append(append([]string(nil), stepsDone...), "user_message: queued", "assistant_message: queued")
-	f.await(id, "the queued prompt", func(a protocol.AgentSnapshot) bool { return idle(a) && len(f.lines(id)) >= len(want) })
+	f.await(id, "the queued prompt", func(a protocol.SessionSnapshot) bool { return idle(a) && len(f.lines(id)) >= len(want) })
 	f.expect(id, want...)
 	f.restart()
 	f.await(id, "the agent to load", idle)
@@ -385,15 +385,15 @@ func TestTurnThatEndedWithoutADaemonIsSettledOnce(t *testing.T) {
 
 func TestPermissionRequestSurvivesARestart(t *testing.T) {
 	f := newFixture(t)
-	id := f.agent("ask")
-	pending := func(a protocol.AgentSnapshot) bool { return len(a.PendingPermissions) == 1 }
+	id := f.session("ask")
+	pending := func(a protocol.SessionSnapshot) bool { return len(a.PendingPermissions) == 1 }
 	first := f.await(id, "the permission request", pending).PendingPermissions[0]
 	f.restart()
 	again := f.await(id, "the permission request after the restart", pending).PendingPermissions[0]
 	if again.ID != first.ID || again.Command != "make" {
 		t.Fatalf("the same request must be shown again: %+v then %+v", first, again)
 	}
-	if err := f.cl.ResolvePermission(f.ctx, protocol.PermissionResponseRequest{AgentID: id, PermissionID: again.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
+	if err := f.cl.ResolvePermission(f.ctx, protocol.PermissionResponseRequest{SessionID: id, PermissionID: again.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
 		t.Fatal(err)
 	}
 	f.await(id, "the turn to end", idle)
@@ -402,10 +402,10 @@ func TestPermissionRequestSurvivesARestart(t *testing.T) {
 
 func TestCancelAfterARestart(t *testing.T) {
 	f := newFixture(t)
-	id := f.agent("steps")
+	id := f.session("steps")
 	f.awaitLines(id, 3)
 	f.restart()
-	if err := f.cl.AbortAgent(f.ctx, id); err != nil {
+	if err := f.cl.AbortSession(f.ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	f.await(id, "the turn to stop", idle)
@@ -413,24 +413,24 @@ func TestCancelAfterARestart(t *testing.T) {
 
 func TestTurnClaudeStartedWithoutADaemonIsDelivered(t *testing.T) {
 	f := newFixture(t)
-	id := f.agent("background")
-	f.await(id, "the first turn", func(a protocol.AgentSnapshot) bool { return idle(a) && len(f.lines(id)) == 2 })
+	id := f.session("background")
+	f.await(id, "the first turn", func(a protocol.SessionSnapshot) bool { return idle(a) && len(f.lines(id)) == 2 })
 	f.stop()
 	f.release("go-wake")
 	time.Sleep(500 * time.Millisecond)
 	f.start()
-	f.await(id, "the autonomous turn", func(a protocol.AgentSnapshot) bool { return idle(a) && len(f.lines(id)) >= 3 })
+	f.await(id, "the autonomous turn", func(a protocol.SessionSnapshot) bool { return idle(a) && len(f.lines(id)) >= 3 })
 	f.expect(id, "user_message: background", "assistant_message: started", "assistant_message: woke up")
 }
 
-func TestWorkerEndsWithItsAgent(t *testing.T) {
+func TestWorkerEndsWithItsSession(t *testing.T) {
 	f := newFixture(t)
-	id := f.agent("hello")
+	id := f.session("hello")
 	f.await(id, "the turn", idle)
 	if len(f.workers()) != 1 {
 		t.Fatalf("want one worker, got %v", f.workers())
 	}
-	if err := f.cl.DeleteAgent(f.ctx, id); err != nil {
+	if err := f.cl.DeleteSession(f.ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	for range 500 {
@@ -444,7 +444,7 @@ func TestWorkerEndsWithItsAgent(t *testing.T) {
 
 func TestNextTurnRunsOnTheNewBuild(t *testing.T) {
 	f := newFixture(t)
-	id := f.agent("steps")
+	id := f.session("steps")
 	f.awaitLines(id, 3)
 	old := f.workers()[0]
 	f.stop()
@@ -459,10 +459,10 @@ func TestNextTurnRunsOnTheNewBuild(t *testing.T) {
 	if got := f.workers(); len(got) != 1 || got[0] != old {
 		t.Fatalf("the running turn must end in the worker it started in, %d: %v", old, got)
 	}
-	if _, err := f.cl.SendMessage(f.ctx, protocol.SendAgentMessageRequest{AgentID: id, Text: "next"}); err != nil {
+	if _, err := f.cl.SendMessage(f.ctx, protocol.SendSessionMessageRequest{SessionID: id, Text: "next"}); err != nil {
 		t.Fatal(err)
 	}
-	f.await(id, "the next turn", func(a protocol.AgentSnapshot) bool { return idle(a) && len(f.lines(id)) == len(stepsDone)+2 })
+	f.await(id, "the next turn", func(a protocol.SessionSnapshot) bool { return idle(a) && len(f.lines(id)) == len(stepsDone)+2 })
 	if got := f.workers(); len(got) != 1 || got[0] == old {
 		t.Fatalf("the next turn must run in a worker of the new build: %v", got)
 	}
@@ -470,16 +470,16 @@ func TestNextTurnRunsOnTheNewBuild(t *testing.T) {
 
 func TestTurnFailsWhenItsWorkerDies(t *testing.T) {
 	f := newFixture(t)
-	id := f.agent("steps")
+	id := f.session("steps")
 	f.awaitLines(id, 3)
 	if err := syscall.Kill(f.workers()[0], syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
-	a := f.await(id, "the turn to fail", func(a protocol.AgentSnapshot) bool { return a.Status == protocol.AgentStatusError })
+	a := f.await(id, "the turn to fail", func(a protocol.SessionSnapshot) bool { return a.Status == protocol.SessionStatusError })
 	if !strings.Contains(a.LastError, "worker process ended unexpectedly") {
 		t.Fatalf("error: %s", a.LastError)
 	}
-	if _, err := f.cl.SendMessage(f.ctx, protocol.SendAgentMessageRequest{AgentID: id, Text: "next"}); err != nil {
+	if _, err := f.cl.SendMessage(f.ctx, protocol.SendSessionMessageRequest{SessionID: id, Text: "next"}); err != nil {
 		t.Fatal(err)
 	}
 	f.await(id, "the next turn", idle)

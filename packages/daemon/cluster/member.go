@@ -1,10 +1,10 @@
 //go:build !js && !ios && !android
 
-// Package cluster runs the daemons of one home behind a balancer, so a newer daemon can take over from an older one without interrupting agents, terminals or scripts.
+// Package cluster runs the daemons of one home behind a balancer, so a newer daemon can take over from an older one without interrupting sessions, terminals or scripts.
 //
 // Versions roll in one after the other, as in a Kubernetes rolling update: the new daemon starts beside the old one, proves that it is ready, gets all new connections once the old one has let go of the home, and the old one drains and is removed.
 //
-// The Balancer is a small process that everything else talks to: it holds the daemon's public address, and the daemons (its members) reach workers and each other's scripts only through it. It alone decides which member gets what. Exactly one member is active, the newest healthy one. It owns the home's database, and the balancer passes every connection of a client on to it and connects it with the workers, the processes in which agent turns and terminals run and which outlive any daemon. A script ends with the member that started it, so that member drains: it gets no work, the active one shows its scripts, and it leaves the cluster when the last one ends.
+// The Balancer is a small process that everything else talks to: it holds the daemon's public address, and the daemons (its members) reach workers and each other's scripts only through it. It alone decides which member gets what. Exactly one member is active, the newest healthy one. It owns the home's database, and the balancer passes every connection of a client on to it and connects it with the workers, the processes in which session turns and terminals run and which outlive any daemon. A script ends with the member that started it, so that member drains: it gets no work, the active one shows its scripts, and it leaves the cluster when the last one ends.
 //
 // The balancer keeps running while its members change, so members of later versions must keep understanding it: the hidden --cluster-* flags of `kaji daemon run`, the sockets and the requests in this file and in route.go only ever grow.
 package cluster

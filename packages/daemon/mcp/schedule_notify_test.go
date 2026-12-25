@@ -12,7 +12,7 @@ import (
 
 func TestScheduleNotifyTool(t *testing.T) {
 	srv, am, ops := newTestServer(t, protocol.DaemonConfig{})
-	ag, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+	ag, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,13 +30,13 @@ func TestScheduleNotifyTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !res.IsError {
-		t.Fatal("schedule_notify without a calling agent should fail")
+		t.Fatal("schedule_notify without a calling session should fail")
 	}
 }
 
 func TestScheduleToolsPreRunAndSilent(t *testing.T) {
 	srv, am, ops := newTestServer(t, protocol.DaemonConfig{})
-	ag, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+	ag, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestScheduleToolsPreRunAndSilent(t *testing.T) {
 	}
 	var beat protocol.Schedule
 	call(t, cs, "create_heartbeat", map[string]any{"every": "15m", "prompt": "Review new comments", "preRun": "./has-comments.sh"}, &beat)
-	if beat.TargetAgentID != ag.ID || beat.PreRun == nil || beat.PreRun.Command != "./has-comments.sh" || !beat.Silent {
+	if beat.TargetSessionID != ag.ID || beat.PreRun == nil || beat.PreRun.Command != "./has-comments.sh" || !beat.Silent {
 		t.Fatalf("a gated heartbeat should default to silent: %+v %+v", beat, beat.PreRun)
 	}
 	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "create_schedule", Arguments: map[string]any{"every": "1h", "prompt": "x", "preRunTimeout": "2m"}})

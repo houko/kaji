@@ -10,7 +10,7 @@ import (
 
 // A row of the Control list shows the same way wherever it is named: in the list, on a card, in the conversation's header and on the next one's button.
 
-// RowName is who works: a person or a bot by name, and an agent by its task.
+// RowName is who works: a person or a bot by name, and a session by its task.
 func RowName(r state.ControlRow) string {
 	if r.Staff.Name != "" {
 		return r.Staff.Name
@@ -18,7 +18,7 @@ func RowName(r state.ControlRow) string {
 	return cmp.Or(r.Bot.Name, taskOf(r))
 }
 
-// RowWork is what a person or a bot works on, "" for an agent, whose name says it.
+// RowWork is what a person or a bot works on, "" for a session, whose name says it.
 func RowWork(r state.ControlRow) string {
 	if r.Staff.Name == "" && r.Bot.Name == "" {
 		return ""
@@ -27,12 +27,12 @@ func RowWork(r state.ControlRow) string {
 }
 
 func taskOf(r state.ControlRow) string {
-	return cmp.Or(r.Mission.Title, SpaceWork(r.Workspace, r.Agent), r.Workspace.ID, r.Mission.ID)
+	return cmp.Or(r.Mission.Title, SpaceWork(r.Workspace, r.Session), r.Workspace.ID, r.Mission.ID)
 }
 
-// SpaceWork names what is worked on in w: its title, or its agent's while w still has the branch or folder it opened with as its title, which every conversation on that branch shares.
-func SpaceWork(w protocol.Workspace, a protocol.AgentSnapshot) string {
-	if !w.UserTitled() && w.Title == protocol.WorkspacePlaceholderTitle(w.Branch, w.Cwd) && a.Title != protocol.DefaultAgentTitle {
+// SpaceWork names what is worked on in w: its title, or its session's while w still has the branch or folder it opened with as its title, which every conversation on that branch shares.
+func SpaceWork(w protocol.Workspace, a protocol.SessionSnapshot) string {
+	if !w.UserTitled() && w.Title == protocol.WorkspacePlaceholderTitle(w.Branch, w.Cwd) && !protocol.IsDefaultSessionTitle(a.Title) {
 		return cmp.Or(a.Title, w.Title)
 	}
 	return cmp.Or(w.Title, a.Title)
@@ -42,7 +42,7 @@ func SpaceWork(w protocol.Workspace, a protocol.AgentSnapshot) string {
 func SpaceName(app *state.AppState, w protocol.Workspace) string {
 	for _, r := range app.Control.Rows.Get() {
 		if r.HostID == "" && r.Workspace.ID == w.ID {
-			return cmp.Or(SpaceWork(w, r.Agent), w.ID)
+			return cmp.Or(SpaceWork(w, r.Session), w.ID)
 		}
 	}
 	return w.Title
@@ -98,7 +98,7 @@ func BotFace(app *state.AppState, b protocol.Bot) string {
 	return LeadFace("lounge", b.Name)
 }
 
-// RowAvatar is the portrait of a person or a bot, or an agent's tile, with r's badge.
+// RowAvatar is the portrait of a person or a bot, or a session's tile, with r's badge.
 func RowAvatar(cx *core.Scope, app *state.AppState, row func() state.ControlRow, size core.Points, behind func() core.Color) core.Node {
 	someone := core.NewMemo(cx, func() bool { r := row(); return r.Staff.Name != "" || r.Bot.Name != "" }).Get
 	badge := func() Badge { return RowBadge(row()) }
@@ -110,7 +110,7 @@ func RowAvatar(cx *core.Scope, app *state.AppState, row func() state.ControlRow,
 			return Face(row().Staff)
 		}, Size: size, Badge: badge, Behind: behind}
 	}, Else: func(*core.Scope) core.Node {
-		provider := func() string { return row().Agent.Provider }
+		provider := func() string { return row().Session.Provider }
 		return TileAvatar{Project: func() string { r := row(); return cmp.Or(r.Workspace.ProjectID, RowPlace(app, r)) }, Provider: provider, Extends: func() string { return app.ProviderExtends(provider()) }, Size: size, Badge: badge, Behind: behind}
 	}}
 }

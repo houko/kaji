@@ -98,7 +98,7 @@ func TestACPTurnReadsMessageOverOldLineCap(t *testing.T) {
 	if len(res.LastText) != acpLargeChunk {
 		t.Fatalf("last text has %d bytes, want %d", len(res.LastText), acpLargeChunk)
 	}
-	if res.Persistence == nil || res.Persistence.SessionID != "large-1" {
+	if res.Persistence == nil || res.Persistence.ProviderSessionID != "large-1" {
 		t.Fatalf("persistence = %+v", res.Persistence)
 	}
 }

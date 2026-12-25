@@ -1,4 +1,4 @@
-// Package browsertools brokers agent browser_* tool commands to the UI clients that host browser tabs, ported from Paseo's server/browser-tools broker.
+// Package browsertools brokers session browser_* tool commands to the UI clients that host browser tabs, ported from Paseo's server/browser-tools broker.
 package browsertools
 
 import (
@@ -30,10 +30,10 @@ type HostClient struct {
 	Send              func(protocol.BrowserAutomationRequest) error
 }
 
-// ExecuteInput is one browser command from an agent tool call.
+// ExecuteInput is one browser command from a session tool call.
 type ExecuteInput struct {
 	Command       protocol.BrowserAutomationCommand
-	AgentID       string
+	SessionID     string
 	Cwd           string
 	WorkspaceID   string
 	RequestID     string
@@ -180,7 +180,7 @@ func (b *Broker) Execute(ctx context.Context, in ExecuteInput) protocol.BrowserA
 	if err := protocol.ValidateBrowserCommand(&cmd); err != nil {
 		return protocol.BrowserFailure(reqID, protocol.BrowserErrUnknown, "Browser automation request is invalid: "+err.Error()+".", false)
 	}
-	req := protocol.BrowserAutomationRequest{RequestID: reqID, AgentID: in.AgentID, Cwd: in.Cwd, WorkspaceID: in.WorkspaceID, Command: cmd}
+	req := protocol.BrowserAutomationRequest{RequestID: reqID, SessionID: in.SessionID, Cwd: in.Cwd, WorkspaceID: in.WorkspaceID, Command: cmd}
 	timeout := in.Timeout
 	if timeout <= 0 {
 		timeout = b.defaultTimeout

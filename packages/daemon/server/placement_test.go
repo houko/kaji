@@ -83,7 +83,7 @@ func newPlacedHosts(t *testing.T, ctx context.Context, maxSessions int) (here, t
 }
 
 func (h *placedHost) request(prompt string) protocol.CreateWorkspaceRequest {
-	return protocol.CreateWorkspaceRequest{ProjectID: h.project.ID, Cwd: h.repo, CreateWorktree: true, InitialAgent: &protocol.AgentConfig{Provider: "demo", Mode: "default"}, InitialPrompt: prompt, Placement: &protocol.PlacementRequest{}}
+	return protocol.CreateWorkspaceRequest{ProjectID: h.project.ID, Cwd: h.repo, CreateWorktree: true, InitialSession: &protocol.SessionConfig{Provider: "demo", Mode: "default"}, InitialPrompt: prompt, Placement: &protocol.PlacementRequest{}}
 }
 
 // waitsForever keeps the demo agent running, as it waits for a permission.
@@ -112,8 +112,8 @@ func TestPlacementGoesToTheLeastLoadedHost(t *testing.T) {
 	if list, _ := here.store.ListWorkspaces(true); len(list) != 0 {
 		t.Errorf("this host has %d workspaces too", len(list))
 	}
-	if resp.Agent == nil {
-		t.Fatal("no agent")
+	if resp.Session == nil {
+		t.Fatal("no session")
 	}
 	if l := there.hostLoad(ctx); l.Running != 1 || l.Reserved != 0 {
 		t.Errorf("the reservation did not turn into the session: %+v", l)
@@ -154,7 +154,7 @@ func TestPlacementKeepsWorkHereThatOthersCannotDo(t *testing.T) {
 	req.CreateWorktree = false
 	local("the checkout itself", req)
 	req = here.request("Look")
-	req.InitialAttachments = []protocol.AgentAttachment{{Type: "uploaded_file", Path: filepath.Join(here.repo, "a.png")}}
+	req.InitialAttachments = []protocol.SessionAttachment{{Type: "uploaded_file", Path: filepath.Join(here.repo, "a.png")}}
 	local("an uploaded file", req)
 	gitT(t, here.repo, "commit", "--quiet", "--allow-empty", "-m", "not pushed")
 	local("commits that were not pushed", here.request("Hello"))
@@ -198,7 +198,7 @@ func TestPlacementFillsHostsToTheirCaps(t *testing.T) {
 		t.Errorf("running %d and %d, reserved %d and %d, refused %d; want 2 and 2 and 2 refused (%v)", a.Running, b.Running, a.Reserved, b.Reserved, failed.Load(), reason.Load())
 	}
 	msg, _ := reason.Load().(string)
-	if !strings.Contains(msg, "Build Server: runs 2 agents, its cap") {
+	if !strings.Contains(msg, "Build Server: runs 2 sessions, its cap") {
 		t.Errorf("the refusal does not say why: %q", msg)
 	}
 	// The caps are for automatic placement. Who chooses a host gets it.

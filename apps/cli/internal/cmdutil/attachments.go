@@ -90,16 +90,16 @@ func UploadTimeout(files []LocalFile) time.Duration { return time.Duration(len(f
 // inlineImageBytes bounds the images that also travel inside the prompt, for the preview in the chat. It is what the app uses.
 const inlineImageBytes = 512 * 1024
 
-// Upload puts the files into cwd, a directory on the daemon's computer, and describes them as attachments. Agents read an attachment from its path, which is absolute because an agent may work in another directory. The name holds a digest of the content, so files of one name do not replace each other and a repeated command sends the same request.
-func Upload(ctx context.Context, cl *client.Client, cwd string, files []LocalFile) ([]protocol.AgentAttachment, error) {
-	var out []protocol.AgentAttachment
+// Upload puts the files into cwd, a directory on the daemon's computer, and describes them as attachments. Sessions read an attachment from its path, which is absolute because a session may work in another directory. The name holds a digest of the content, so files of one name do not replace each other and a repeated command sends the same request.
+func Upload(ctx context.Context, cl *client.Client, cwd string, files []LocalFile) ([]protocol.SessionAttachment, error) {
+	var out []protocol.SessionAttachment
 	for _, f := range files {
 		sum := sha256.Sum256(f.data)
 		rel := protocol.AttachmentUploadPath(fmt.Sprintf("%x-%s", sum[:6], f.name))
 		if err := cl.UploadFile(ctx, cwd, rel, f.mimeType, f.data); err != nil {
 			return nil, fmt.Errorf("attach %s: %w", f.name, err)
 		}
-		att := protocol.AgentAttachment{Type: "uploaded_file", Name: f.name, MimeType: f.mimeType, Path: strings.TrimRight(cwd, `/\`) + "/" + rel}
+		att := protocol.SessionAttachment{Type: "uploaded_file", Name: f.name, MimeType: f.mimeType, Path: strings.TrimRight(cwd, `/\`) + "/" + rel}
 		if f.image() {
 			att.Type = "image"
 			if len(f.data) <= inlineImageBytes {

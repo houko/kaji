@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/projectcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -51,7 +51,7 @@ func runCLI(t *testing.T, args ...string) (string, error) {
 	return <-done, runErr
 }
 
-func TestCLIAgentOpsEndToEnd(t *testing.T) {
+func TestCLISessionOpsEndToEnd(t *testing.T) {
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
@@ -66,47 +66,47 @@ func TestCLIAgentOpsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	var res agentcmd.RunResult
+	var res sessioncmd.RunResult
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("run output %q: %v", out, err)
 	}
 	if res.Status != "completed" || res.Title != "CLI demo" {
 		t.Fatalf("run result = %+v", res)
 	}
-	agentID := res.AgentID
+	sessionID := res.SessionID
 
 	out, err = runCLI(t, "--host", host, "-q", "ls", "--label", "team=core")
-	if err != nil || strings.TrimSpace(out) != agentID {
+	if err != nil || strings.TrimSpace(out) != sessionID {
 		t.Fatalf("ls -q = %q %v", out, err)
 	}
 
-	out, err = runCLI(t, "--host", host, "-o", "yaml", "inspect", strings.TrimPrefix(agentID, "ag-")[:4])
-	if err != nil || !strings.Contains(out, "id: "+agentID) || !strings.Contains(out, "team: core") {
+	out, err = runCLI(t, "--host", host, "-o", "yaml", "inspect", strings.TrimPrefix(sessionID, "se-")[:4])
+	if err != nil || !strings.Contains(out, "id: "+sessionID) || !strings.Contains(out, "team: core") {
 		t.Fatalf("inspect yaml = %q %v", out, err)
 	}
 
-	out, err = runCLI(t, "--host", host, "logs", agentID, "--filter", "text", "--tail", "1")
+	out, err = runCLI(t, "--host", host, "logs", sessionID, "--filter", "text", "--tail", "1")
 	if err != nil || !strings.Contains(out, "Analysis for") {
 		t.Fatalf("logs = %q %v", out, err)
 	}
 
-	out, err = runCLI(t, "--host", host, "-o", "json", "agent", "update", agentID, "--name", "Renamed", "--label", "team=,owner=ops")
+	out, err = runCLI(t, "--host", host, "-o", "json", "session", "update", sessionID, "--name", "Renamed", "--label", "team=,owner=ops")
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	var upd protocol.AgentSnapshot
+	var upd protocol.SessionSnapshot
 	_ = json.Unmarshal([]byte(out), &upd)
 	if upd.Title != "Renamed" || upd.Labels["owner"] != "ops" || upd.Labels["team"] != "" {
 		t.Fatalf("update result = %+v", upd)
 	}
 
-	if out, err = runCLI(t, "--host", host, "agent", "mode", agentID, "plan"); err != nil || !strings.Contains(out, "plan") {
+	if out, err = runCLI(t, "--host", host, "session", "mode", sessionID, "plan"); err != nil || !strings.Contains(out, "plan") {
 		t.Fatalf("mode = %q %v", out, err)
 	}
-	if out, err = runCLI(t, "--host", host, "-o", "json", "agent", "reload", agentID); err != nil || !strings.Contains(out, `"reloaded"`) {
+	if out, err = runCLI(t, "--host", host, "-o", "json", "session", "reload", sessionID); err != nil || !strings.Contains(out, `"reloaded"`) {
 		t.Fatalf("reload = %q %v", out, err)
 	}
-	if out, err = runCLI(t, "--host", host, "agent", "detach", agentID); err != nil || !strings.Contains(out, "has no parent") {
+	if out, err = runCLI(t, "--host", host, "session", "detach", sessionID); err != nil || !strings.Contains(out, "has no parent") {
 		t.Fatalf("detach = %q %v", out, err)
 	}
 	if out, err = runCLI(t, "--host", host, "permit", "ls"); err != nil || !strings.Contains(out, "No pending permissions") {
@@ -119,13 +119,13 @@ func TestCLIAgentOpsEndToEnd(t *testing.T) {
 		t.Fatalf("expected schema failure, got %v", err)
 	}
 
-	if out, err = runCLI(t, "--host", host, "archive", agentID); err != nil || !strings.Contains(out, "Archived") {
+	if out, err = runCLI(t, "--host", host, "archive", sessionID); err != nil || !strings.Contains(out, "Archived") {
 		t.Fatalf("archive = %q %v", out, err)
 	}
-	if out, err = runCLI(t, "--host", host, "-q", "ls"); err != nil || strings.Contains(out, agentID) {
-		t.Fatalf("archived agent still listed: %q %v", out, err)
+	if out, err = runCLI(t, "--host", host, "-q", "ls"); err != nil || strings.Contains(out, sessionID) {
+		t.Fatalf("archived session still listed: %q %v", out, err)
 	}
-	if out, err = runCLI(t, "--host", host, "delete", agentID); err != nil || !strings.Contains(out, "Deleted") {
+	if out, err = runCLI(t, "--host", host, "delete", sessionID); err != nil || !strings.Contains(out, "Deleted") {
 		t.Fatalf("delete = %q %v", out, err)
 	}
 
@@ -171,7 +171,7 @@ func TestCLIPermitFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	var res agentcmd.RunResult
+	var res sessioncmd.RunResult
 	_ = json.Unmarshal([]byte(out), &res)
 	if res.Status != "permission" {
 		t.Fatalf("expected run to stop on a permission request, got %+v", res)
@@ -182,29 +182,29 @@ func TestCLIPermitFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pending []projectcmd.PendingPermission
-	if err := json.Unmarshal([]byte(out), &pending); err != nil || len(pending) != 1 || pending[0].AgentID != res.AgentID {
+	if err := json.Unmarshal([]byte(out), &pending); err != nil || len(pending) != 1 || pending[0].SessionID != res.SessionID {
 		t.Fatalf("permit ls = %q %v", out, err)
 	}
 
-	if out, err = runCLI(t, "--host", host, "permit", "deny", res.AgentID, "--all", "--message", "read-only please"); err != nil || !strings.Contains(out, "denied") {
+	if out, err = runCLI(t, "--host", host, "permit", "deny", res.SessionID, "--all", "--message", "read-only please"); err != nil || !strings.Contains(out, "denied") {
 		t.Fatalf("permit deny = %q %v", out, err)
 	}
-	out, err = runCLI(t, "--host", host, "-o", "json", "wait", res.AgentID, "--timeout", "20s")
+	out, err = runCLI(t, "--host", host, "-o", "json", "wait", res.SessionID, "--timeout", "20s")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var wr agentcmd.WaitResult
+	var wr sessioncmd.WaitResult
 	_ = json.Unmarshal([]byte(out), &wr)
 	if wr.Status != "idle" || !strings.Contains(wr.Message, "denied") {
 		t.Fatalf("wait after deny = %+v", wr)
 	}
-	out, err = runCLI(t, "--host", host, "logs", res.AgentID, "--filter", "tools")
+	out, err = runCLI(t, "--host", host, "logs", res.SessionID, "--filter", "tools")
 	if err != nil || !strings.Contains(out, "Denied by user: read-only please") && !strings.Contains(out, "[Tool: Bash] canceled") {
 		t.Fatalf("logs tools = %q %v", out, err)
 	}
 }
 
-func TestCLISendToBusyAgentWaitsForItsOwnTurn(t *testing.T) {
+func TestCLISendToBusySessionWaitsForItsOwnTurn(t *testing.T) {
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
@@ -218,17 +218,17 @@ func TestCLISendToBusyAgentWaitsForItsOwnTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	var res agentcmd.RunResult
+	var res sessioncmd.RunResult
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("run output %q: %v", out, err)
 	}
 
 	// The first turn is still running, so this message is queued behind it; send must report the reply to this message, not the first turn's.
-	out, err = runCLI(t, "--host", host, "-o", "json", "send", res.AgentID, "second task", "--timeout", "30s")
+	out, err = runCLI(t, "--host", host, "-o", "json", "send", res.SessionID, "second task", "--timeout", "30s")
 	if err != nil {
 		t.Fatalf("send: %v", err)
 	}
-	var wr agentcmd.WaitResult
+	var wr sessioncmd.WaitResult
 	if err := json.Unmarshal([]byte(out), &wr); err != nil {
 		t.Fatalf("send output %q: %v", out, err)
 	}
@@ -250,7 +250,7 @@ func TestRunWaitFlagFalseMeansNoWait(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	var res agentcmd.RunResult
+	var res sessioncmd.RunResult
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("run output %q: %v", out, err)
 	}

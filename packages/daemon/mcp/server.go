@@ -11,9 +11,6 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
-	"github.com/yldm-ai/kaji/packages/daemon/agent/locks"
-	"github.com/yldm-ai/kaji/packages/daemon/agent/prwatch"
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/canvas"
@@ -21,6 +18,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
 	"github.com/yldm-ai/kaji/packages/daemon/review"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/session/locks"
+	"github.com/yldm-ai/kaji/packages/daemon/session/prwatch"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/daemon/workflows"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -31,7 +31,7 @@ type ExtendedDeps struct {
 	Profiles  *profiles.Manager
 	Workflows *workflows.Engine
 	Browser   BrowserTools
-	// Computer backs the computer_* tools, with which an agent operates this computer; nil makes them report computer use as off.
+	// Computer backs the computer_* tools, with which a session operates this computer; nil makes them report computer use as off.
 	Computer ComputerTools
 	// Ops runs workspace, terminal, script, schedule and provider operations; nil leaves those tools out.
 	Ops DaemonOps
@@ -59,7 +59,7 @@ type ExtendedDeps struct {
 	ReadDir func(ctx context.Context, dir string) error
 }
 
-// DaemonOps is the daemon-level surface the agent tools need beyond the agent manager.
+// DaemonOps is the daemon-level surface the session tools need beyond the session manager.
 type DaemonOps interface {
 	CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
 	RenameWorkspace(workspaceID, title string) (protocol.Workspace, error)
@@ -88,8 +88,8 @@ type DaemonOps interface {
 	DeleteSchedule(id string) error
 	ScheduleLogs(id string, limit int) ([]protocol.ScheduleRun, error)
 	RunScheduleOnce(id string) (protocol.ScheduleRun, error)
-	// NotifyScheduleRun flags the agent's running scheduled run as alerted and raises attention with message.
-	NotifyScheduleRun(agentID, message string) (protocol.ScheduleRun, error)
+	// NotifyScheduleRun flags the session's running scheduled run as alerted and raises attention with message.
+	NotifyScheduleRun(sessionID, message string) (protocol.ScheduleRun, error)
 	// ScheduleWebhookEndpoint returns the inbound webhook endpoint of a schedule with a webhook trigger.
 	ScheduleWebhookEndpoint(scheduleID string) (protocol.WebhookEndpoint, bool, error)
 
@@ -117,15 +117,15 @@ type sessionCacheKey struct {
 
 const maxCachedSessionServers = 64
 
-// Server exposes Kaji's agent-to-agent orchestration, workspace, terminal, schedule and browser tools over MCP Streamable HTTP. Each MCP session gets its own tool catalog bound to the calling agent or outside client principal (if any), so tool policies and identity are fixed at session start; a principal's grants are also re-checked on every call.
+// Server exposes Kaji's session-to-session orchestration, workspace, terminal, schedule and browser tools over MCP Streamable HTTP. Each MCP session gets its own tool catalog bound to the calling session or outside client principal (if any), so tool policies and identity are fixed at session start; a principal's grants are also re-checked on every call.
 type Server struct {
-	st      *store.Store
-	agents  *agent.Manager
-	git     *git.Service
-	deps    ExtendedDeps
-	handler http.Handler
-	remote  *remoteHostsRef
-	swarms  *swarmScheduler
+	st       *store.Store
+	sessions *session.Manager
+	git      *git.Service
+	deps     ExtendedDeps
+	handler  http.Handler
+	remote   *remoteHostsRef
+	swarms   *swarmScheduler
 	// done is closed when the daemon stops.
 	done     chan struct{}
 	stopOnce sync.Once
@@ -136,20 +136,20 @@ type Server struct {
 
 type callerKey struct{}
 
-// WithCaller attaches an authenticated calling agent ID to a request context.
-func WithCaller(ctx context.Context, agentID string) context.Context {
-	return context.WithValue(ctx, callerKey{}, agentID)
+// WithCaller attaches an authenticated calling session ID to a request context.
+func WithCaller(ctx context.Context, sessionID string) context.Context {
+	return context.WithValue(ctx, callerKey{}, sessionID)
 }
 
-// CallerFrom returns the authenticated calling agent ID, or "" for an external MCP client.
+// CallerFrom returns the authenticated calling session ID, or "" for an external MCP client.
 func CallerFrom(ctx context.Context) string {
 	id, _ := ctx.Value(callerKey{}).(string)
 	return id
 }
 
-// NewServer builds the agent MCP endpoint.
-func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...ExtendedDeps) *Server {
-	s := &Server{st: st, agents: am, git: gitSvc, remote: &remoteHostsRef{}, swarms: newSwarmScheduler(), done: make(chan struct{})}
+// NewServer builds the session MCP endpoint.
+func NewServer(st *store.Store, am *session.Manager, gitSvc *git.Service, ext ...ExtendedDeps) *Server {
+	s := &Server{st: st, sessions: am, git: gitSvc, remote: &remoteHostsRef{}, swarms: newSwarmScheduler(), done: make(chan struct{})}
 	if len(ext) > 0 {
 		s.deps = ext[0]
 	}
@@ -164,12 +164,12 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 
 // ResumeSwarms goes on with the swarms of the previous daemon. It runs once the host links are there.
 func (s *Server) ResumeSwarms() {
-	s.agents.SetSwarmListener(func(swarmID, childID string) {
+	s.sessions.SetSwarmListener(func(swarmID, childID string) {
 		s.painterDone(childID)
 		s.swarms.ended(childID)
 		s.swarms.wake(s, swarmID)
 	})
-	for _, sw := range s.agents.Swarms() {
+	for _, sw := range s.sessions.Swarms() {
 		s.swarms.wake(s, sw.ID)
 	}
 }
@@ -200,12 +200,13 @@ type catalog struct {
 	policy         *protocol.KajiToolsPolicy
 	names          []string
 	hasDeferred    bool
+	// deferred holds the tools a deferred-mode policy withholds until tool_search loads their group (see tool_search.go).
 	deferred       []deferredTool
 	deferredByName map[string]int
 	deferredByGrp  map[string][]int
 	mu             sync.Mutex
 	loaded         map[string]bool
-	// principal is the outside client's access principal; nil for in-daemon agents and the owner.
+	// principal is the outside client's access principal; nil for in-daemon sessions and the owner.
 	principal        *protocol.AccessPrincipal
 	principalPerms   map[protocol.DaemonPermission]struct{}
 	resolvePrincipal func(id string) (protocol.AccessPrincipal, bool)
@@ -275,7 +276,7 @@ func (s *Server) staticSessionCacheKey(cfg protocol.DaemonConfig, principal *pro
 	if principal != nil {
 		k.hasPrincipal = true
 		k.principalID = principal.ID
-		k.principalMode = principal.MaxAgentMode
+		k.principalMode = principal.MaxSessionMode
 		if len(principal.Permissions) > 0 {
 			var b strings.Builder
 			for i, p := range principal.Permissions {
@@ -371,12 +372,12 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 		}
 	}
 	if callerID != "" {
-		if snap, ok := s.agents.Get(callerID); ok {
+		if snap, ok := s.sessions.Get(callerID); ok {
 			c.policy = c.cfg.KajiToolsPolicyFor(snap.Provider)
 		}
 	}
-	s.registerAgentTools(c)
-	s.registerAgentReadTools(c)
+	s.registerSessionTools(c)
+	s.registerSessionReadTools(c)
 	s.registerGoalTools(c)
 	s.registerLimitTools(c)
 	s.registerCompactionTools(c)
@@ -397,7 +398,7 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 	s.registerScheduleTools(c)
 	s.registerBoardTools(c)
 	s.registerBotTools(c)
-	registerBrowserTools(c, s.agents, s.deps.Browser)
+	registerBrowserTools(c, s.sessions, s.deps.Browser)
 	s.registerComputerTools(c)
 	s.registerVisualTools(c)
 	if s.deps.ChangeRequests != nil {

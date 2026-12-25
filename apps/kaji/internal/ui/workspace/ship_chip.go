@@ -10,16 +10,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// agentShipping reports whether the agent is shipping: the daemon labels it with protocol.LabelShip from the Ship request until the turn the ship prompt started ends (tracked).
-func agentShipping(app *state.AppState, agentID string) bool {
-	ag := app.Agent(agentID)
+// sessionShipping reports whether the session is shipping: the daemon labels it with protocol.LabelShip from the Ship request until the turn the ship prompt started ends (tracked).
+func sessionShipping(app *state.AppState, sessionID string) bool {
+	ag := app.Session(sessionID)
 	return ag != nil && ag.Labels[protocol.LabelShip] != ""
 }
 
-// shipChip marks an agent that is shipping on a row of its own above a composer.
-func shipChip(cx *core.Scope, app *state.AppState, agentID func() string) core.Node {
+// shipChip marks a session that is shipping on a row of its own above a composer.
+func shipChip(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
 	return core.Show{
-		When: func() bool { return agentShipping(app, agentID()) },
+		When: func() bool { return sessionShipping(app, sessionID()) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Direction: core.Row},
@@ -29,7 +29,7 @@ func shipChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 	}
 }
 
-// shipPill is the pill that marks a shipping agent.
+// shipPill is the pill that marks a shipping session.
 func shipPill(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{

@@ -12,14 +12,14 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Outside MCP clients authenticate as an access principal. Its permissions decide which tools a session lists and may call, and its agent mode ceiling caps the modes of the agents it starts, following T3 Code's outside-agent access levels.
+// Outside MCP clients authenticate as an access principal. Its permissions decide which tools a session lists and may call, and its session mode ceiling caps the modes of the sessions it starts, following T3 Code's outside-agent access levels.
 
-// errCallerOnly is returned by tools that act as the calling agent when an outside client calls them without naming a target.
-var errCallerOnly = errors.New("this default is only available to agents running inside Kaji; pass the target agent ID explicitly")
+// errCallerOnly is returned by tools that act as the calling session when an outside client calls them without naming a target.
+var errCallerOnly = errors.New("this default is only available to sessions running inside Kaji; pass the target session ID explicitly")
 
 type principalKey struct{}
 
@@ -28,7 +28,7 @@ func WithPrincipal(ctx context.Context, p protocol.AccessPrincipal) context.Cont
 	return context.WithValue(ctx, principalKey{}, p)
 }
 
-// PrincipalFrom returns the access principal of an outside MCP client, or nil for an in-daemon agent or the owner.
+// PrincipalFrom returns the access principal of an outside MCP client, or nil for an in-daemon session or the owner.
 func PrincipalFrom(ctx context.Context) *protocol.AccessPrincipal {
 	p, ok := ctx.Value(principalKey{}).(protocol.AccessPrincipal)
 	if !ok {
@@ -37,33 +37,33 @@ func PrincipalFrom(ctx context.Context) *protocol.AccessPrincipal {
 	return &p
 }
 
-// toolPermissions maps every tool to the permission a principal needs to see and call it. Reads need workspace.read; starting, messaging and steering agents and writing to pull requests and issues needs workspace.write; workspaces, terminals, merges and destructive agent operations need workspace.manage; schedules, heartbeats and workflows need automation.manage. A tool missing from this table is hidden from principals.
+// toolPermissions maps every tool to the permission a principal needs to see and call it. Reads need workspace.read; starting, messaging and steering sessions and writing to pull requests and issues needs workspace.write; workspaces, terminals, merges and destructive session operations need workspace.manage; schedules, heartbeats and workflows need automation.manage. A tool missing from this table is hidden from principals.
 var toolPermissions = map[string]protocol.DaemonPermission{
-	// Agents
-	"list_agents":              protocol.PermWorkspaceRead,
-	"get_agent_status":         protocol.PermWorkspaceRead,
-	"get_agent_activity":       protocol.PermWorkspaceRead,
-	"read_agent":               protocol.PermWorkspaceRead,
+	// Sessions
+	"list_sessions":            protocol.PermWorkspaceRead,
+	"get_session_status":       protocol.PermWorkspaceRead,
+	"get_session_activity":     protocol.PermWorkspaceRead,
+	"read_session":             protocol.PermWorkspaceRead,
 	"list_pending_permissions": protocol.PermWorkspaceRead,
 	"git_status":               protocol.PermWorkspaceRead,
 	"search_chats":             protocol.PermWorkspaceRead,
-	"find_agents":              protocol.PermWorkspaceRead,
+	"find_sessions":            protocol.PermWorkspaceRead,
 	"list_profiles":            protocol.PermWorkspaceRead,
-	"create_agent":             protocol.PermWorkspaceWrite,
-	"send_agent_prompt":        protocol.PermWorkspaceWrite,
-	"send_agent_message":       protocol.PermWorkspaceWrite,
-	"wait_for_agent":           protocol.PermWorkspaceWrite,
-	"stop_agent":               protocol.PermWorkspaceWrite,
-	"cancel_agent":             protocol.PermWorkspaceWrite,
+	"create_session":           protocol.PermWorkspaceWrite,
+	"send_session_prompt":      protocol.PermWorkspaceWrite,
+	"send_session_message":     protocol.PermWorkspaceWrite,
+	"wait_for_session":         protocol.PermWorkspaceWrite,
+	"stop_session":             protocol.PermWorkspaceWrite,
+	"cancel_session":           protocol.PermWorkspaceWrite,
 	"respond_to_permission":    protocol.PermWorkspaceWrite,
-	"update_agent":             protocol.PermWorkspaceWrite,
-	"set_agent_mode":           protocol.PermWorkspaceWrite,
-	"set_agent_goal":           protocol.PermWorkspaceWrite,
-	"set_agent_limits":         protocol.PermWorkspaceWrite,
-	"compact_agent":            protocol.PermWorkspaceWrite,
-	"archive_agent":            protocol.PermWorkspaceWrite,
-	"kill_agent":               protocol.PermWorkspaceManage,
-	"list_agent_queue":         protocol.PermWorkspaceRead,
+	"update_session":           protocol.PermWorkspaceWrite,
+	"set_session_mode":         protocol.PermWorkspaceWrite,
+	"set_session_goal":         protocol.PermWorkspaceWrite,
+	"set_session_limits":       protocol.PermWorkspaceWrite,
+	"compact_session":          protocol.PermWorkspaceWrite,
+	"archive_session":          protocol.PermWorkspaceWrite,
+	"kill_session":             protocol.PermWorkspaceManage,
+	"list_session_queue":       protocol.PermWorkspaceRead,
 	"update_queued_message":    protocol.PermWorkspaceWrite,
 	"remove_queued_message":    protocol.PermWorkspaceWrite,
 	"move_queued_message":      protocol.PermWorkspaceWrite,
@@ -72,23 +72,23 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"reply":                    protocol.PermWorkspaceWrite,
 	"list_locks":               protocol.PermWorkspaceRead,
 	"run_workflow":             protocol.PermAutomationManage,
-	// Saved prompts: listing them reads, running one messages or starts an agent.
+	// Saved prompts: listing them reads, running one messages or starts a session.
 	"list_prompts": protocol.PermWorkspaceRead,
 	"run_prompt":   protocol.PermWorkspaceWrite,
-	// Review agent: requesting a review starts a reviewer agent, and a reviewer's findings and verdict write review notes.
+	// Review session: requesting a review starts a reviewer session, and a reviewer's findings and verdict write review notes.
 	"run_review":      protocol.PermWorkspaceWrite,
 	"add_review_note": protocol.PermWorkspaceWrite,
 	"finish_review":   protocol.PermWorkspaceWrite,
 
 	// Hosts and providers
 	"list_hosts": protocol.PermWorkspaceRead,
-	// Asking to move an agent only raises a confirmation card for the user.
-	"request_agent_move": protocol.PermWorkspaceWrite,
-	"list_providers":     protocol.PermWorkspaceRead,
-	"list_models":        protocol.PermWorkspaceRead,
-	"inspect_provider":   protocol.PermWorkspaceRead,
+	// Asking to move a session only raises a confirmation card for the user.
+	"request_session_move": protocol.PermWorkspaceWrite,
+	"list_providers":       protocol.PermWorkspaceRead,
+	"list_models":          protocol.PermWorkspaceRead,
+	"inspect_provider":     protocol.PermWorkspaceRead,
 
-	// Workspaces, scripts and terminals. Terminal input runs arbitrary shell commands outside any agent's approvals, so it needs workspace.manage.
+	// Workspaces, scripts and terminals. Terminal input runs arbitrary shell commands outside any session's approvals, so it needs workspace.manage.
 	"list_workspaces":        protocol.PermWorkspaceRead,
 	"get_current_workspace":  protocol.PermWorkspaceRead,
 	"list_labels":            protocol.PermWorkspaceRead,
@@ -103,7 +103,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"set_workspace_labels":   protocol.PermWorkspaceWrite,
 	"regenerate_title":       protocol.PermWorkspaceWrite,
 	"create_workspace":       protocol.PermWorkspaceManage,
-	// Board cards plan work: reading them needs workspace.read, writing and moving them workspace.write, and starting one creates a workspace and agent, so it needs workspace.manage like create_workspace.
+	// Board cards plan work: reading them needs workspace.read, writing and moving them workspace.write, and starting one creates a workspace and session, so it needs workspace.manage like create_workspace.
 	"list_board_cards":   protocol.PermWorkspaceRead,
 	"create_board_card":  protocol.PermWorkspaceWrite,
 	"update_board_card":  protocol.PermWorkspaceWrite,
@@ -178,7 +178,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"browser_reload":      protocol.PermWorkspaceWrite,
 	"browser_evaluate":    protocol.PermWorkspaceWrite,
 
-	// Visuals. render_visual is only registered for Kaji agents, so outside principals never see it.
+	// Visuals. render_visual is only registered for Kaji sessions, so outside principals never see it.
 	"render_visual": protocol.PermWorkspaceWrite,
 }
 
@@ -394,28 +394,28 @@ func (c *catalog) checkReadDirWithPrincipal(ctx context.Context, p *protocol.Acc
 	return readDir(ctx, cwd)
 }
 
-// clampMode limits a requested agent mode to the session principal's ceiling; sessions without a principal keep the mode unchanged.
+// clampMode limits a requested session mode to the session principal's ceiling; sessions without a principal keep the mode unchanged.
 func (c *catalog) clampMode(mode string) (string, error) {
 	p, has, err := c.livePrincipal()
 	if err != nil || !has {
 		return mode, err
 	}
-	return protocol.ClampAgentMode(mode, p.AgentModeCeiling()), nil
+	return protocol.ClampSessionMode(mode, p.SessionModeCeiling()), nil
 }
 
-// checkAgentMode refuses to drive an existing local agent whose mode is above the session principal's ceiling, so a supervised client cannot steer an approval-skipping agent someone else started.
-func (c *catalog) checkAgentMode(am *agent.Manager, agentID string) error {
+// checkSessionMode refuses to drive an existing local session whose mode is above the session principal's ceiling, so a supervised client cannot steer an approval-skipping session someone else started.
+func (c *catalog) checkSessionMode(am *session.Manager, sessionID string) error {
 	p, has, err := c.livePrincipal()
 	if err != nil || !has {
 		return err
 	}
-	snap, ok := am.Get(agentID)
+	snap, ok := am.Get(sessionID)
 	if !ok {
 		return nil
 	}
-	ceiling := p.AgentModeCeiling()
-	if protocol.ClampAgentMode(snap.Mode, ceiling) != snap.Mode {
-		return fmt.Errorf("agent %s runs in %s mode, above this client's maximum (%s)", agentID, snap.Mode, ceiling)
+	ceiling := p.SessionModeCeiling()
+	if protocol.ClampSessionMode(snap.Mode, ceiling) != snap.Mode {
+		return fmt.Errorf("session %s runs in %s mode, above this client's maximum (%s)", sessionID, snap.Mode, ceiling)
 	}
 	return nil
 }

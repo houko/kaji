@@ -77,7 +77,7 @@ type officeScene struct {
 	reportKeyValid bool
 	lastReportKey  reportSyncKey
 	displays       map[string][]*scenemodel.Material
-	displayList []roomDisplayGroup
+	displayList    []roomDisplayGroup
 	// office are the floor, room sets and office lights, shown only in office mode.
 	office       []*scene3d.Node
 	rigid        []*scene3d.Node

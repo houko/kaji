@@ -53,15 +53,15 @@ func startHookedDaemon(t *testing.T, opts server.Options) (*server.Daemon, *clie
 	return d, cl, events
 }
 
-// until collects the agent's events up to the first one that stop accepts.
-func until(t *testing.T, events <-chan protocol.HookEvent, agentID string, stop func(protocol.HookEvent) bool) []protocol.HookEvent {
+// until collects the session's events up to the first one that stop accepts.
+func until(t *testing.T, events <-chan protocol.HookEvent, sessionID string, stop func(protocol.HookEvent) bool) []protocol.HookEvent {
 	t.Helper()
 	var got []protocol.HookEvent
 	timeout := time.After(60 * time.Second)
 	for {
 		select {
 		case ev := <-events:
-			if ev.Agent == nil || ev.Agent.ID != agentID {
+			if ev.Session == nil || ev.Session.ID != sessionID {
 				continue
 			}
 			got = append(got, ev)
@@ -81,7 +81,7 @@ func describe(evs []protocol.HookEvent) []string {
 		switch {
 		case ev.Turn != nil && ev.Turn.Outcome != "":
 			s += ":" + ev.Turn.Outcome
-		case ev.Type == protocol.HookAgentState:
+		case ev.Type == protocol.HookSessionState:
 			s += ":" + ev.State
 		}
 		out = append(out, s)
@@ -89,47 +89,47 @@ func describe(evs []protocol.HookEvent) []string {
 	return out
 }
 
-func isIdle(ev protocol.HookEvent) bool { return ev.Type == protocol.HookAgentIdle }
+func isIdle(ev protocol.HookEvent) bool { return ev.Type == protocol.HookSessionIdle }
 
-func TestEventWebhookReportsAgents(t *testing.T) {
+func TestEventWebhookReportsSessions(t *testing.T) {
 	mock := providers.NewMockProvider()
 	mock.StepDelay = 20 * time.Millisecond
 	_, cl, events := startHookedDaemon(t, server.Options{Providers: []providers.Provider{mock}})
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
-	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Config: protocol.AgentConfig{Provider: "demo"}, Cwd: t.TempDir(), Prompt: "ask me a question"})
+	ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Config: protocol.SessionConfig{Provider: "demo"}, Cwd: t.TempDir(), Prompt: "ask me a question"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	asked := until(t, events, ag.ID, func(ev protocol.HookEvent) bool { return ev.State == protocol.HookStateNeedsInput })
-	if !slices.Contains(describe(asked), "agent.started") {
-		t.Fatalf("events before the question = %v, want agent.started", describe(asked))
+	if !slices.Contains(describe(asked), "session.started") {
+		t.Fatalf("events before the question = %v, want session.started", describe(asked))
 	}
-	// A queued message follows the first turn at once, so the agent is idle only after the second.
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "hello again"}); err != nil {
+	// A queued message follows the first turn at once, so the session is idle only after the second.
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hello again"}); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := cl.GetAgent(ctx, ag.ID)
+	snap, err := cl.GetSession(ctx, ag.ID)
 	if err != nil || len(snap.PendingQuestions) != 1 {
-		t.Fatalf("agent = %+v, %v; want one question", snap, err)
+		t.Fatalf("session = %+v, %v; want one question", snap, err)
 	}
-	if err := cl.AnswerQuestion(ctx, protocol.QuestionAnswerRequest{AgentID: ag.ID, QuestionID: snap.PendingQuestions[0].ID}); err != nil {
+	if err := cl.AnswerQuestion(ctx, protocol.QuestionAnswerRequest{SessionID: ag.ID, QuestionID: snap.PendingQuestions[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	rest := until(t, events, ag.ID, isIdle)
-	want := []string{"agent.finished:completed", "agent.started", "agent.finished:completed", "agent.state:idle", "agent.idle"}
-	got := slices.DeleteFunc(describe(rest), func(s string) bool { return s == "agent.state:running" || s == "agent.state:needs_input" })
+	want := []string{"session.finished:completed", "session.started", "session.finished:completed", "session.state:idle", "session.idle"}
+	got := slices.DeleteFunc(describe(rest), func(s string) bool { return s == "session.state:running" || s == "session.state:needs_input" })
 	if !slices.Equal(got, want) {
 		t.Fatalf("events after the answer = %v, want %v", got, want)
 	}
 
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "hit the usage limit"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hit the usage limit"}); err != nil {
 		t.Fatal(err)
 	}
-	failed := until(t, events, ag.ID, func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookAgentFailed })
+	failed := until(t, events, ag.ID, func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookSessionFailed })
 	if last := failed[len(failed)-1]; last.Turn == nil || last.Turn.Error == "" {
-		t.Fatalf("agent.failed = %+v, want the error", last)
+		t.Fatalf("session.failed = %+v, want the error", last)
 	}
 }
 
@@ -173,14 +173,14 @@ func TestEventWebhookSilentOnClose(t *testing.T) {
 	mock := providers.NewMockProvider()
 	mock.StepDelay = time.Millisecond
 	d, cl, events := startHookedDaemon(t, server.Options{Providers: []providers.Provider{mock}})
-	ag, err := cl.CreateAgent(t.Context(), protocol.CreateAgentRequest{Config: protocol.AgentConfig{Provider: "demo"}, Cwd: t.TempDir(), Prompt: "hang forever"})
+	ag, err := cl.CreateSession(t.Context(), protocol.CreateSessionRequest{Config: protocol.SessionConfig{Provider: "demo"}, Cwd: t.TempDir(), Prompt: "hang forever"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	until(t, events, ag.ID, func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookAgentStarted })
+	until(t, events, ag.ID, func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookSessionStarted })
 	d.Close()
 	for len(events) > 0 {
-		if ev := <-events; ev.Type != protocol.HookAgentState || ev.State != protocol.HookStateRunning {
+		if ev := <-events; ev.Type != protocol.HookSessionState || ev.State != protocol.HookStateRunning {
 			t.Fatalf("event after close = %+v", ev)
 		}
 	}

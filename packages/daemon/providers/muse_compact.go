@@ -12,8 +12,8 @@ import (
 
 // Compact compacts the agent's Muse session with session/compact. Muse's acknowledgement only admits the command, so Compact waits for the compaction item it produces to settle; Muse takes no summary instructions.
 func (p *MuseProvider) Compact(ctx context.Context, req CompactRequest, sink EventSink) (TurnResult, error) {
-	if req.Resume == nil || req.Resume.SessionID == "" {
-		return TurnResult{}, errors.New("this agent has no Muse session to compact yet")
+	if req.Resume == nil || req.Resume.ProviderSessionID == "" {
+		return TurnResult{}, errors.New("this session has no Muse session to compact yet")
 	}
 	return p.run(ctx, req.TurnRequest, sink, true)
 }

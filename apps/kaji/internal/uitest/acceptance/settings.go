@@ -129,15 +129,15 @@ func AcceptSettings(t *testing.T) {
 	}
 	app.Press("id:settings-notify-enabled")
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.NotificationPreferences().Enabled })
-	if app.Enabled("id:settings-notify-agent-finished") || app.Enabled("id:settings-notify-test") {
+	if app.Enabled("id:settings-notify-session-finished") || app.Enabled("id:settings-notify-test") {
 		t.Fatal("event switches and the test button stay enabled while notifications are paused")
 	}
 	shot("06-notifications-paused")
 	app.Press("id:settings-notify-enabled")
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.NotificationPreferences().Enabled })
-	finished := fixture.ReadState(app, st.NotificationPreferences).Events.AgentFinished
-	app.Press("id:settings-notify-agent-finished")
-	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.NotificationPreferences().Events.AgentFinished != finished })
+	finished := fixture.ReadState(app, st.NotificationPreferences).Events.SessionFinished
+	app.Press("id:settings-notify-session-finished")
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.NotificationPreferences().Events.SessionFinished != finished })
 	app.Press("id:settings-notify-sound-picker")
 	app.Press("id:settings-notify-sound-picker-1")
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.NotificationPreferences().Sound == protocol.NotificationSoundChime })
@@ -283,9 +283,9 @@ func AcceptSettings(t *testing.T) {
 	app.Press("id:prompt-delete-confirm")
 	app.WaitForGone("id:settings-prompt-accept-check", 5*time.Second)
 
-	// Agent tools: groups follow the master switch.
-	section(state.SettingsAgentTools)
-	shot("22-agent-tools")
+	// Session tools: groups follow the master switch.
+	section(state.SettingsSessionTools)
+	shot("22-session-tools")
 	app.Press("id:settings-tool-group-" + protocol.KajiToolGroupVisuals)
 	waitCfg("tool group off", func(c protocol.DaemonConfig) bool {
 		return slices.Contains(c.DisabledKajiToolGroups, protocol.KajiToolGroupVisuals)
@@ -296,7 +296,7 @@ func AcceptSettings(t *testing.T) {
 	if tools {
 		app.WaitUntil(3*time.Second, func() bool { return !app.Enabled("id:settings-tool-group-" + protocol.KajiToolGroupWorkspace) })
 	}
-	shot("23-agent-tools-off")
+	shot("23-session-tools-off")
 	app.Press("id:settings-kaji-tools-switch")
 	waitCfg("kaji tools back", func(c protocol.DaemonConfig) bool { return c.InjectKajiTools == tools })
 

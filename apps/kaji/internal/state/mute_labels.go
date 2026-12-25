@@ -52,22 +52,22 @@ func (s *AppState) SetWorkspaceMute(workspaceID string, muted bool, until *time.
 	}()
 }
 
-// SetAgentMute mutes one agent's notifications until until (nil: until unmuted), or unmutes it when muted is false.
-func (s *AppState) SetAgentMute(agentID string, muted bool, until *time.Time) {
+// SetSessionMute mutes one session's notifications until until (nil: until unmuted), or unmutes it when muted is false.
+func (s *AppState) SetSessionMute(sessionID string, muted bool, until *time.Time) {
 	cl := s.Client()
-	if cl == nil || agentID == "" {
+	if cl == nil || sessionID == "" {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		a, err := cl.SetAgentMute(ctx, protocol.AgentMuteRequest{AgentID: agentID, Muted: muted, Until: until})
+		a, err := cl.SetSessionMute(ctx, protocol.SessionMuteRequest{SessionID: sessionID, Muted: muted, Until: until})
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.upsertAgent(a)
+			s.upsertSession(a)
 		})
 	}()
 }

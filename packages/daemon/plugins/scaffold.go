@@ -54,7 +54,7 @@ const methods = {
 };
 
 const hooks = {
-  "agent.open.before": ({ request }) => ({ ...request, env: { ...request.env, KAJI_PLUGIN_DEMO: "1" } }),
+  "session.open.before": ({ request }) => ({ ...request, env: { ...request.env, KAJI_PLUGIN_DEMO: "1" } }),
 };
 
 const lines = createInterface({ input: process.stdin });

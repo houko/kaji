@@ -3,6 +3,8 @@
 package settings
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,7 +56,23 @@ func DarkModeVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:terminal-active", 5*time.Second)
 	app.Type("id:terminal-active", "git status -s && echo KAJI_TERM_OK")
 	app.Key("enter")
-	time.Sleep(2500 * time.Millisecond)
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if !fixture.Poll(10*time.Second, func() bool {
+		ws, err := cl.ListWorkspaces(ctx, false)
+		if err != nil || len(ws) == 0 {
+			return false
+		}
+		terms, err := cl.ListTerminals(ctx, ws[0].ID)
+		if err != nil || len(terms) == 0 {
+			return false
+		}
+		res, err := cl.CaptureTerminalLines(ctx, protocol.TerminalCaptureRequest{TerminalID: terms[0].ID})
+		return err == nil && strings.Contains(res.Output, "KAJI_TERM_OK")
+	}) {
+		t.Fatal("terminal did not print KAJI_TERM_OK")
+	}
 	app.Settle()
 	app.Screenshot("17-desktop-dark-terminal")
 }
@@ -69,7 +87,7 @@ func ProviderCatalogVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	// The agent configuration's mode and thinking submenus come from the provider snapshot.
+	// The session configuration's mode and thinking submenus come from the provider snapshot.
 	app.Press("id:composer-config")
 	app.Press("id:composer-mode")
 	app.WaitFor("id:composer-mode-plan", 3*time.Second)
@@ -159,11 +177,11 @@ func VoiceDictationVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-voice")
 	app.WaitFor("id:settings-voice-mode-switch", 3*time.Second)
-	app.WaitFor("id:settings-voice-agent-switch", 3*time.Second)
+	app.WaitFor("id:settings-voice-session-switch", 3*time.Second)
 	app.WaitFor("id:settings-voice-language", 3*time.Second)
 	app.WaitFor("id:local-model-row-whisper-base-en", 5*time.Second)
 	app.WaitFor("id:local-model-download-whisper-base-en", 3*time.Second)
-	app.Press("id:settings-voice-agent-switch")
+	app.Press("id:settings-voice-session-switch")
 	if state.LocalVoiceSupported {
 		app.Press("id:settings-dictation-engine")
 		app.Press("id:dictation-x-asr")

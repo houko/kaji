@@ -25,7 +25,7 @@ const (
 // StudioKinds lists the company types in the order they are offered.
 var StudioKinds = [...]string{StudioKindGame, StudioKindSoftware, StudioKindAgency, StudioKindContent}
 
-// StudioLanguages lists the work languages a company can require of its agents. Empty follows the owner's language.
+// StudioLanguages lists the work languages a company can require of its sessions. Empty follows the owner's language.
 var StudioLanguages = [...]string{"", "en", "zh-Hans", "ja"}
 
 const (
@@ -46,7 +46,7 @@ type StudioProfile struct {
 	Floors int `json:"floors"`
 	// Hires is the number of specialist desks per room, 1 to MaxStudioHires.
 	Hires int `json:"hires"`
-	// Language is the language agents write in. Empty follows the owner's language.
+	// Language is the language sessions write in. Empty follows the owner's language.
 	Language string `json:"language,omitempty"`
 	// Defaults for new commissions.
 	Seats         int `json:"seats"`
@@ -166,7 +166,7 @@ func StudioKindNoun(kind string) string {
 	return StudioKindSpecs[StudioKindGame].Noun
 }
 
-// StudioLanguageName returns the English name of a work language, or "" when agents follow the owner.
+// StudioLanguageName returns the English name of a work language, or "" when sessions follow the owner.
 func StudioLanguageName(code string) string {
 	switch code {
 	case "en":

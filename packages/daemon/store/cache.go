@@ -95,13 +95,13 @@ type storeCache struct {
 	workflowList      []cachedWorkflow
 
 	// Boards & board cards parsed caches (invalidated on board/card writes and deletes).
-	boardGen          uint64
-	boardsByID        map[string]protocol.Board
-	boardLists        map[string][]protocol.Board
-	boardCardGen      uint64
-	boardCardsByID    map[string]protocol.BoardCard
-	boardCardsByBoard map[string][]protocol.BoardCard
-	boardCardsByAgent map[string][]protocol.BoardCard
+	boardGen            uint64
+	boardsByID          map[string]protocol.Board
+	boardLists          map[string][]protocol.Board
+	boardCardGen        uint64
+	boardCardsByID      map[string]protocol.BoardCard
+	boardCardsByBoard   map[string][]protocol.BoardCard
+	boardCardsBySession map[string][]protocol.BoardCard
 
 	// Bots, bot counts, bot items, and bot suggestions caches.
 	botGen        uint64
@@ -150,37 +150,37 @@ type botSugListKey struct {
 
 func newStoreCache() *storeCache {
 	return &storeCache{
-		projectsByID:      make(map[string][]byte),
-		projectsByPath:    make(map[string][]byte),
-		workspacesByID:    make(map[string][]byte),
-		workspacesParsed:  make(map[string]protocol.Workspace),
-		agentsByID:        make(map[string][]byte),
-		agentLists:        make(map[agentListKey]cachedAgentList),
-		wsMeta:            make(map[string]wsTitleMeta),
-		agentMeta:         make(map[string]agentIndexMeta),
-		timelineMaxSeq:    make(map[string]int64),
-		timelineHeadSeq:   make(map[string]int64),
-		timelineGen:       make(map[string]uint64),
-		timelinePages:     make(map[timelinePageKey]cachedTimelinePage),
-		searchCache:       make(map[uint64]cachedSearchResult),
-		subagentMaxSeq:    make(map[[2]string]int64),
-		botItemMaxNum:     make(map[string]int),
-		credPrincipals:    make(map[string]protocol.AccessPrincipal),
-		schedulesParsed:   make(map[string]protocol.Schedule),
-		workflowsByID:     make(map[string]cachedWorkflow),
-		boardsByID:        make(map[string]protocol.Board),
-		boardLists:        make(map[string][]protocol.Board),
-		boardCardsByID:    make(map[string]protocol.BoardCard),
-		boardCardsByBoard: make(map[string][]protocol.BoardCard),
-		boardCardsByAgent: make(map[string][]protocol.BoardCard),
-		botsByID:          make(map[string]protocol.Bot),
-		botIDByHandle:     make(map[string]string),
-		botCountsByID:     make(map[string]botCounts),
-		botItemsByID:      make(map[string]cachedBotItem),
-		botItemLists:      make(map[protocol.BotItemListRequest][]cachedBotItem),
-		botSugByID:        make(map[string]protocol.BotSuggestion),
-		botSugLists:       make(map[botSugListKey][]protocol.BotSuggestion),
-		pluginsByID:       make(map[string][]byte),
+		projectsByID:        make(map[string][]byte),
+		projectsByPath:      make(map[string][]byte),
+		workspacesByID:      make(map[string][]byte),
+		workspacesParsed:    make(map[string]protocol.Workspace),
+		agentsByID:          make(map[string][]byte),
+		agentLists:          make(map[agentListKey]cachedAgentList),
+		wsMeta:              make(map[string]wsTitleMeta),
+		agentMeta:           make(map[string]agentIndexMeta),
+		timelineMaxSeq:      make(map[string]int64),
+		timelineHeadSeq:     make(map[string]int64),
+		timelineGen:         make(map[string]uint64),
+		timelinePages:       make(map[timelinePageKey]cachedTimelinePage),
+		searchCache:         make(map[uint64]cachedSearchResult),
+		subagentMaxSeq:      make(map[[2]string]int64),
+		botItemMaxNum:       make(map[string]int),
+		credPrincipals:      make(map[string]protocol.AccessPrincipal),
+		schedulesParsed:     make(map[string]protocol.Schedule),
+		workflowsByID:       make(map[string]cachedWorkflow),
+		boardsByID:          make(map[string]protocol.Board),
+		boardLists:          make(map[string][]protocol.Board),
+		boardCardsByID:      make(map[string]protocol.BoardCard),
+		boardCardsByBoard:   make(map[string][]protocol.BoardCard),
+		boardCardsBySession: make(map[string][]protocol.BoardCard),
+		botsByID:            make(map[string]protocol.Bot),
+		botIDByHandle:       make(map[string]string),
+		botCountsByID:       make(map[string]botCounts),
+		botItemsByID:        make(map[string]cachedBotItem),
+		botItemLists:        make(map[protocol.BotItemListRequest][]cachedBotItem),
+		botSugByID:          make(map[string]protocol.BotSuggestion),
+		botSugLists:         make(map[botSugListKey][]protocol.BotSuggestion),
+		pluginsByID:         make(map[string][]byte),
 	}
 }
 
@@ -371,7 +371,7 @@ func (c *storeCache) invalidateTimeline(agentID string) {
 
 func buildSearchCacheKey(q SearchTextQuery, limit int) (uint64, string) {
 	var b strings.Builder
-	b.Grow(64 + len(q.AgentIDs)*10 + len(q.Terms)*12)
+	b.Grow(64 + len(q.SessionIDs)*10 + len(q.Terms)*12)
 	b.WriteString(strconv.Itoa(limit))
 	b.WriteByte('|')
 	b.WriteString(strconv.Itoa(max(q.Offset, 0)))
@@ -384,7 +384,7 @@ func buildSearchCacheKey(q SearchTextQuery, limit int) (uint64, string) {
 		b.WriteString(strconv.FormatInt(q.Before.UnixNano(), 10))
 	}
 	b.WriteByte('|')
-	for _, id := range q.AgentIDs {
+	for _, id := range q.SessionIDs {
 		b.WriteString(id)
 		b.WriteByte(0)
 	}
@@ -479,11 +479,11 @@ func cloneWorkspace(w protocol.Workspace) protocol.Workspace {
 	if w.Env != nil {
 		w.Env = maps.Clone(w.Env)
 	}
-	if w.ActiveAgentIDs != nil {
-		w.ActiveAgentIDs = slices.Clone(w.ActiveAgentIDs)
+	if w.ActiveSessionIDs != nil {
+		w.ActiveSessionIDs = slices.Clone(w.ActiveSessionIDs)
 	}
-	if w.ArchivedAgentIDs != nil {
-		w.ArchivedAgentIDs = slices.Clone(w.ArchivedAgentIDs)
+	if w.ArchivedSessionIDs != nil {
+		w.ArchivedSessionIDs = slices.Clone(w.ArchivedSessionIDs)
 	}
 	if w.ArchivedAt != nil {
 		w.ArchivedAt = cloneTimePtr(w.ArchivedAt)
@@ -589,7 +589,7 @@ func (c *storeCache) clearAll() {
 	c.boardCardGen++
 	clear(c.boardCardsByID)
 	clear(c.boardCardsByBoard)
-	clear(c.boardCardsByAgent)
+	clear(c.boardCardsBySession)
 	c.botGen++
 	c.botCountGen++
 	clear(c.botsByID)
@@ -1359,7 +1359,7 @@ func (c *storeCache) deleteBoard(id string) {
 	c.boardCardGen++
 	clear(c.boardCardsByID)
 	clear(c.boardCardsByBoard)
-	clear(c.boardCardsByAgent)
+	clear(c.boardCardsBySession)
 	c.mu.Unlock()
 }
 
@@ -1411,10 +1411,10 @@ func (c *storeCache) setBoardCardsByBoard(boardID string, gen uint64, list []pro
 	c.mu.Unlock()
 }
 
-func (c *storeCache) getBoardCardsByAgent(agentID string) ([]protocol.BoardCard, bool, uint64) {
+func (c *storeCache) getBoardCardsBySession(sessionID string) ([]protocol.BoardCard, bool, uint64) {
 	c.mu.RLock()
 	gen := c.boardCardGen
-	list, ok := c.boardCardsByAgent[agentID]
+	list, ok := c.boardCardsBySession[sessionID]
 	if ok {
 		out := cloneBoardCards(list)
 		c.mu.RUnlock()
@@ -1424,14 +1424,14 @@ func (c *storeCache) getBoardCardsByAgent(agentID string) ([]protocol.BoardCard,
 	return nil, false, gen
 }
 
-func (c *storeCache) setBoardCardsByAgent(agentID string, gen uint64, list []protocol.BoardCard) {
+func (c *storeCache) setBoardCardsBySession(sessionID string, gen uint64, list []protocol.BoardCard) {
 	cloned := cloneBoardCards(list)
 	c.mu.Lock()
 	if c.boardCardGen == gen {
-		if len(c.boardCardsByAgent) >= 128 {
-			clear(c.boardCardsByAgent)
+		if len(c.boardCardsBySession) >= 128 {
+			clear(c.boardCardsBySession)
 		}
-		c.boardCardsByAgent[agentID] = cloned
+		c.boardCardsBySession[sessionID] = cloned
 		for i := range cloned {
 			c.boardCardsByID[cloned[i].ID] = cloned[i]
 		}
@@ -1445,7 +1445,7 @@ func (c *storeCache) setBoardCard(card protocol.BoardCard) {
 	c.boardCardGen++
 	c.boardCardsByID[card.ID] = cloned
 	clear(c.boardCardsByBoard)
-	clear(c.boardCardsByAgent)
+	clear(c.boardCardsBySession)
 	c.mu.Unlock()
 }
 
@@ -1454,7 +1454,7 @@ func (c *storeCache) deleteBoardCard(id string) {
 	c.boardCardGen++
 	delete(c.boardCardsByID, id)
 	clear(c.boardCardsByBoard)
-	clear(c.boardCardsByAgent)
+	clear(c.boardCardsBySession)
 	c.mu.Unlock()
 }
 
@@ -1900,7 +1900,7 @@ type preparedStmts struct {
 	listBoardsByProject     *sql.Stmt
 	getBoardCard            *sql.Stmt
 	listBoardCards          *sql.Stmt
-	boardCardsForAgent      *sql.Stmt
+	boardCardsForSession    *sql.Stmt
 	getBot                  *sql.Stmt
 	listBots                *sql.Stmt
 	botItemCountsByBot      *sql.Stmt
@@ -1927,61 +1927,61 @@ func (s *Store) prepareHotStmts() error {
 	}
 
 	// Writer statements
-	prep(w, &ps.insertTimeline, `INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`)
-	prep(w, &ps.insertTimelineBatch32, `INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, 0, ?, ?, ?, ?, ?),`, 32), `,`))
-	prep(w, &ps.updateTimelineStreaming, `UPDATE timeline_rows SET item_json = ? WHERE agent_id = ? AND seq = ?`)
-	prep(w, &ps.selectTimelineMeta, `SELECT ts, retired, item_type, turn_id, item_id FROM timeline_rows WHERE agent_id = ? AND seq = ?`)
-	prep(w, &ps.upsertAgent, `INSERT INTO agents(id, workspace_id, cwd, archived, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
+	prep(w, &ps.insertTimeline, `INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`)
+	prep(w, &ps.insertTimelineBatch32, `INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, 0, ?, ?, ?, ?, ?),`, 32), `,`))
+	prep(w, &ps.updateTimelineStreaming, `UPDATE timeline_rows SET item_json = ? WHERE session_id = ? AND seq = ?`)
+	prep(w, &ps.selectTimelineMeta, `SELECT ts, retired, item_type, turn_id, item_id FROM timeline_rows WHERE session_id = ? AND seq = ?`)
+	prep(w, &ps.upsertAgent, `INSERT INTO sessions(id, workspace_id, cwd, archived, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertWorkspace, `INSERT INTO workspaces(id, project_id, cwd, archived, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertProject, `INSERT INTO projects(id, path, name, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET path=excluded.path, name=excluded.name, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertSchedule, `INSERT INTO schedules(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertWorkflow, `INSERT INTO workflows(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertBoard, `INSERT INTO boards(id, project_id, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, data=excluded.data`)
-	prep(w, &ps.upsertBoardCard, `INSERT INTO board_cards(id, board_id, agent_id, data, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, agent_id=excluded.agent_id, data=excluded.data`)
+	prep(w, &ps.upsertBoardCard, `INSERT INTO board_cards(id, board_id, session_id, data, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, session_id=excluded.session_id, data=excluded.data`)
 	prep(w, &ps.upsertBot, `INSERT INTO bots(id, handle, data, updated_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET handle=excluded.handle, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertBotItem, `INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertBotSuggestion, `INSERT INTO bot_suggestions(id, bot_id, status, data, updated_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertPlugin, `INSERT INTO plugins(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.maxBotItemNum, `SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`)
-	prep(w, &ps.selectSearchText, `SELECT kind, text FROM agent_search_text WHERE agent_id = ? AND seq = ? AND kind != ?`)
-	prep(w, &ps.updateSearchText, `UPDATE agent_search_text SET text = ?, ts = ? WHERE agent_id = ? AND seq = ? AND kind = ?`)
-	prep(w, &ps.deleteSearchText, `DELETE FROM agent_search_text WHERE agent_id = ? AND seq = ? AND kind != ?`)
-	prep(w, &ps.insertSearchText, `INSERT INTO agent_search_text(agent_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`)
-	prep(w, &ps.insertSearchTextBatch32, `INSERT INTO agent_search_text(agent_id, seq, kind, text, ts) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, ?, ?),`, 32), `,`))
-	prep(w, &ps.deleteAgentFileTool, `DELETE FROM agent_files WHERE agent_id = ? AND turn_seq = ? AND source = ?`)
-	prep(w, &ps.insertAgentFile, `INSERT INTO agent_files(agent_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(agent_id, path, turn_seq) DO NOTHING`)
-	prep(w, &ps.insertAgentFileBatch32, `INSERT INTO agent_files(agent_id, workspace_id, path, turn_seq, ts, source) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, ?, ?, ?),`, 32), `,`)+` ON CONFLICT(agent_id, path, turn_seq) DO NOTHING`)
+	prep(w, &ps.selectSearchText, `SELECT kind, text FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`)
+	prep(w, &ps.updateSearchText, `UPDATE session_search_text SET text = ?, ts = ? WHERE session_id = ? AND seq = ? AND kind = ?`)
+	prep(w, &ps.deleteSearchText, `DELETE FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`)
+	prep(w, &ps.insertSearchText, `INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`)
+	prep(w, &ps.insertSearchTextBatch32, `INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, ?, ?),`, 32), `,`))
+	prep(w, &ps.deleteAgentFileTool, `DELETE FROM session_files WHERE session_id = ? AND turn_seq = ? AND source = ?`)
+	prep(w, &ps.insertAgentFile, `INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
+	prep(w, &ps.insertAgentFileBatch32, `INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, ?, ?, ?),`, 32), `,`)+` ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
 
 	// Reader statements
 	prep(r, &ps.getProject, `SELECT data FROM projects WHERE id = ?`)
 	prep(r, &ps.findProjectByPath, `SELECT data FROM projects WHERE path = ?`)
 	prep(r, &ps.getWorkspace, `SELECT data FROM workspaces WHERE id = ?`)
-	prep(r, &ps.getAgent, `SELECT data FROM agents WHERE id = ?`)
-	prep(r, &ps.fetchTimelineActive, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq > ? ORDER BY seq ASC LIMIT ?`)
-	prep(r, &ps.fetchTimelineAll, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?`)
-	prep(r, &ps.timelineMaxSeq, `SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`)
-	prep(r, &ps.timelineHeadSeq, `SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ? AND retired = 0`)
-	prep(r, &ps.hasTimelineRowsAfter, `SELECT EXISTS(SELECT 1 FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq > ?)`)
-	prep(r, &ps.hasTimelineRowsBefore, `SELECT EXISTS(SELECT 1 FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq < ?)`)
-	prep(r, &ps.activeRowsBefore, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq < ? ORDER BY seq DESC LIMIT ?`)
-	prep(r, &ps.activeRowsRange, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq > ? AND seq < ? ORDER BY seq ASC`)
-	prep(r, &ps.prevDiffTurnSeq, `SELECT seq FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq < ? AND turn_id != ? ORDER BY seq DESC LIMIT 1`)
-	prep(r, &ps.prevLegacyTurnStop, `SELECT seq, turn_id, item_type FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq < ? AND (turn_id != '' OR item_type = 'user_message') ORDER BY seq DESC LIMIT 1`)
-	prep(r, &ps.listTimelinePrompts, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND item_type = 'user_message' ORDER BY seq ASC`)
-	prep(r, &ps.turnRows, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND turn_id != '' AND turn_id = ? AND +retired = 0 ORDER BY seq ASC`)
-	prep(r, &ps.findTimelineByItemID, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND item_id != '' AND item_id = ? AND retired = 0 ORDER BY seq DESC LIMIT 1`)
-	prep(r, &ps.firstUserItem, `SELECT item_json FROM timeline_rows WHERE agent_id = ? AND item_type = 'user_message' ORDER BY seq ASC LIMIT 1`)
-	prep(r, &ps.firstExchangeReplies, `SELECT item_json FROM timeline_rows WHERE agent_id = ? AND turn_id != '' AND turn_id = ? AND item_type = 'assistant_message' ORDER BY seq ASC`)
-	prep(r, &ps.listAgentsByWSActive, `SELECT id, workspace_id, cwd, data FROM agents WHERE workspace_id = ? AND archived = 0 ORDER BY updated_at DESC`)
-	prep(r, &ps.listAgentsByWSAll, `SELECT id, workspace_id, cwd, data FROM agents WHERE workspace_id = ? ORDER BY updated_at DESC`)
-	prep(r, &ps.listAgentsActive, `SELECT id, workspace_id, cwd, data FROM agents WHERE archived = 0 ORDER BY updated_at DESC`)
-	prep(r, &ps.listAgentsAll, `SELECT id, workspace_id, cwd, data FROM agents ORDER BY updated_at DESC`)
+	prep(r, &ps.getAgent, `SELECT data FROM sessions WHERE id = ?`)
+	prep(r, &ps.fetchTimelineActive, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq > ? ORDER BY seq ASC LIMIT ?`)
+	prep(r, &ps.fetchTimelineAll, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?`)
+	prep(r, &ps.timelineMaxSeq, `SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`)
+	prep(r, &ps.timelineHeadSeq, `SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ? AND retired = 0`)
+	prep(r, &ps.hasTimelineRowsAfter, `SELECT EXISTS(SELECT 1 FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq > ?)`)
+	prep(r, &ps.hasTimelineRowsBefore, `SELECT EXISTS(SELECT 1 FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq < ?)`)
+	prep(r, &ps.activeRowsBefore, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq < ? ORDER BY seq DESC LIMIT ?`)
+	prep(r, &ps.activeRowsRange, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq > ? AND seq < ? ORDER BY seq ASC`)
+	prep(r, &ps.prevDiffTurnSeq, `SELECT seq FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq < ? AND turn_id != ? ORDER BY seq DESC LIMIT 1`)
+	prep(r, &ps.prevLegacyTurnStop, `SELECT seq, turn_id, item_type FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq < ? AND (turn_id != '' OR item_type = 'user_message') ORDER BY seq DESC LIMIT 1`)
+	prep(r, &ps.listTimelinePrompts, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND item_type = 'user_message' ORDER BY seq ASC`)
+	prep(r, &ps.turnRows, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND turn_id != '' AND turn_id = ? AND +retired = 0 ORDER BY seq ASC`)
+	prep(r, &ps.findTimelineByItemID, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND item_id != '' AND item_id = ? AND retired = 0 ORDER BY seq DESC LIMIT 1`)
+	prep(r, &ps.firstUserItem, `SELECT item_json FROM timeline_rows WHERE session_id = ? AND item_type = 'user_message' ORDER BY seq ASC LIMIT 1`)
+	prep(r, &ps.firstExchangeReplies, `SELECT item_json FROM timeline_rows WHERE session_id = ? AND turn_id != '' AND turn_id = ? AND item_type = 'assistant_message' ORDER BY seq ASC`)
+	prep(r, &ps.listAgentsByWSActive, `SELECT id, workspace_id, cwd, data FROM sessions WHERE workspace_id = ? AND archived = 0 ORDER BY updated_at DESC`)
+	prep(r, &ps.listAgentsByWSAll, `SELECT id, workspace_id, cwd, data FROM sessions WHERE workspace_id = ? ORDER BY updated_at DESC`)
+	prep(r, &ps.listAgentsActive, `SELECT id, workspace_id, cwd, data FROM sessions WHERE archived = 0 ORDER BY updated_at DESC`)
+	prep(r, &ps.listAgentsAll, `SELECT id, workspace_id, cwd, data FROM sessions ORDER BY updated_at DESC`)
 	prep(r, &ps.listWorkspacesActive, `SELECT id, project_id, cwd, data FROM workspaces WHERE archived = 0 ORDER BY updated_at DESC`)
 	prep(r, &ps.listWorkspacesAll, `SELECT id, project_id, cwd, data FROM workspaces ORDER BY updated_at DESC`)
 	prep(r, &ps.principalForCredential, `SELECT p.data FROM access_credentials c JOIN access_principals p ON p.id = c.principal_id WHERE c.token_hash = ?`)
 	prep(r, &ps.listBotItemCounts, `SELECT bot_id, SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), COUNT(*) FROM bot_items WHERE status != 'closed' GROUP BY bot_id`)
 	prep(r, &ps.listBotSuggestionCounts, `SELECT bot_id, COUNT(*) FROM bot_suggestions WHERE status = 'open' GROUP BY bot_id`)
-	prep(r, &ps.selectTimelineItemJSON, `SELECT item_json FROM timeline_rows WHERE agent_id = ? AND seq = ?`)
+	prep(r, &ps.selectTimelineItemJSON, `SELECT item_json FROM timeline_rows WHERE session_id = ? AND seq = ?`)
 	prep(r, &ps.getSchedule, `SELECT data FROM schedules WHERE id = ?`)
 	prep(r, &ps.listSchedules, `SELECT data FROM schedules ORDER BY updated_at DESC`)
 	prep(r, &ps.getWorkflow, `SELECT data FROM workflows WHERE id = ?`)
@@ -1991,7 +1991,7 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.listBoardsByProject, `SELECT data FROM boards WHERE project_id = ? ORDER BY created_at ASC, rowid ASC`)
 	prep(r, &ps.getBoardCard, `SELECT data FROM board_cards WHERE id = ?`)
 	prep(r, &ps.listBoardCards, `SELECT data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`)
-	prep(r, &ps.boardCardsForAgent, `SELECT data FROM board_cards WHERE agent_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.boardCardsForSession, `SELECT data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`)
 	prep(r, &ps.getBot, `SELECT data FROM bots WHERE id = ? OR handle = ? LIMIT 1`)
 	prep(r, &ps.listBots, `SELECT data FROM bots ORDER BY updated_at DESC`)
 	prep(r, &ps.botItemCountsByBot, `SELECT COALESCE(SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), 0), COUNT(*) FROM bot_items WHERE bot_id = ? AND status != 'closed'`)
@@ -2005,9 +2005,9 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.listPlugins, `SELECT id, data FROM plugins ORDER BY id ASC`)
 	if s.searchFTS {
 		prep(r, &ps.searchTextFTSSingleTerm, `
-			SELECT s.agent_id, s.seq, s.kind, s.ts
-			FROM agent_search_fts f CROSS JOIN agent_search_text s ON s.rowid = f.rowid
-			WHERE agent_search_fts MATCH ? AND instr(s.text, ?) > 0
+			SELECT s.session_id, s.seq, s.kind, s.ts
+			FROM session_search_fts f CROSS JOIN session_search_text s ON s.rowid = f.rowid
+			WHERE session_search_fts MATCH ? AND instr(s.text, ?) > 0
 		`)
 	}
 
@@ -2034,7 +2034,7 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.listBotItemCounts, ps.listBotSuggestionCounts, ps.searchTextFTSSingleTerm, ps.selectTimelineItemJSON,
 		ps.getSchedule, ps.listSchedules, ps.getWorkflow, ps.listWorkflows,
 		ps.getBoard, ps.listBoardsAll, ps.listBoardsByProject,
-		ps.getBoardCard, ps.listBoardCards, ps.boardCardsForAgent,
+		ps.getBoardCard, ps.listBoardCards, ps.boardCardsForSession,
 		ps.getBot, ps.listBots, ps.botItemCountsByBot, ps.botSugCountByBot,
 		ps.getBotItem, ps.listBotItemsByBotOpen, ps.getBotSuggestion, ps.listBotSugsAll, ps.listBotSugsOpen,
 		ps.getPlugin, ps.listPlugins,

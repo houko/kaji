@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Review agent runs (Amp's code review): a separate reviewer agent reads an agent's changes against the repository's checks and leaves line-anchored review notes, which go back to the agent that made the changes.
+// Review session runs (Amp's code review): a separate reviewer session reads a session's changes against the repository's checks and leaves line-anchored review notes, which go back to the session that made the changes.
 const (
 	MsgReviewRunReq     = "review.run.request"
 	MsgReviewRunResp    = "review.run.response"
@@ -23,11 +23,11 @@ const (
 	MsgReviewUpdatedEvent = "review.updated"
 )
 
-// ReviewAgentLabel marks a reviewer agent (value "1"); it is a child of the agent whose changes it reviews.
-const ReviewAgentLabel = "kaji.review"
+// ReviewSessionLabel marks a reviewer session (value "1"); it is a child of the session whose changes it reviews.
+const ReviewSessionLabel = "kaji.review"
 
-// IsReviewAgent reports whether a is a reviewer agent of a review run.
-func IsReviewAgent(a AgentSnapshot) bool { return a.Labels[ReviewAgentLabel] != "" }
+// IsReviewSession reports whether a is a reviewer session of a review run.
+func IsReviewSession(a SessionSnapshot) bool { return a.Labels[ReviewSessionLabel] != "" }
 
 // Caps on the checks a repository declares.
 const (
@@ -79,7 +79,7 @@ const (
 	ReviewStatusStopped ReviewStatus = "stopped"
 )
 
-// ReviewScope is the changes a review reads: ReviewScopeWorkingTree (uncommitted changes), ReviewScopeBranch (everything since the merge base with the base branch, uncommitted changes included) or "turn:<id>" (what one turn of the reviewed agent changed).
+// ReviewScope is the changes a review reads: ReviewScopeWorkingTree (uncommitted changes), ReviewScopeBranch (everything since the merge base with the base branch, uncommitted changes included) or "turn:<id>" (what one turn of the reviewed session changed).
 type ReviewScope string
 
 const (
@@ -134,7 +134,7 @@ func ValidateReviewCheckName(name string) error {
 	return nil
 }
 
-// ReviewProfile picks the reviewer agent's provider, model and mode; empty fields fall back to the reviewed agent's provider and model and the provider's read-only mode.
+// ReviewProfile picks the reviewer session's provider, model and mode; empty fields fall back to the reviewed session's provider and model and the provider's read-only mode.
 type ReviewProfile struct {
 	Provider string `json:"provider,omitempty" yaml:"provider,omitempty"`
 	Model    string `json:"model,omitempty" yaml:"model,omitempty"`
@@ -143,7 +143,7 @@ type ReviewProfile struct {
 
 // ReviewConfig is the daemon's review agent settings (DaemonConfig.Review); a repository's kaji.yaml `review` section overrides them per checkout.
 type ReviewConfig struct {
-	// AutoSend sends a finished review's findings to the reviewed agent once it is idle, without waiting for the user.
+	// AutoSend sends a finished review's findings to the reviewed session once it is idle, without waiting for the user.
 	AutoSend bool          `json:"autoSend,omitempty" yaml:"auto_send,omitempty"`
 	Profile  ReviewProfile `json:"profile" yaml:"profile,omitempty"`
 }
@@ -169,13 +169,13 @@ func (f *ReviewFindings) Add(s ReviewSeverity) {
 	}
 }
 
-// ReviewRun is one review of AgentID's changes by the reviewer agent ReviewerAgentID.
+// ReviewRun is one review of SessionID's changes by the reviewer session ReviewerSessionID.
 type ReviewRun struct {
-	ID              string      `json:"id"`
-	WorkspaceID     string      `json:"workspaceId"`
-	AgentID         string      `json:"agentId"`
-	ReviewerAgentID string      `json:"reviewerAgentId"`
-	Scope           ReviewScope `json:"scope"`
+	ID                string      `json:"id"`
+	WorkspaceID       string      `json:"workspaceId"`
+	SessionID         string      `json:"sessionId"`
+	ReviewerSessionID string      `json:"reviewerSessionId"`
+	Scope             ReviewScope `json:"scope"`
 	// Checks names the checks the reviewer applies.
 	Checks []string `json:"checks,omitempty"`
 	Focus  string   `json:"focus,omitempty"`
@@ -185,10 +185,10 @@ type ReviewRun struct {
 	Verdict  ReviewVerdict  `json:"verdict,omitempty"`
 	Summary  string         `json:"summary,omitempty"`
 	Findings ReviewFindings `json:"findings"`
-	// AutoSend sends the findings to the reviewed agent once the run is done and that agent is idle; SendPending marks a done run waiting for it.
+	// AutoSend sends the findings to the reviewed session once the run is done and that session is idle; SendPending marks a done run waiting for it.
 	AutoSend    bool `json:"autoSend,omitempty"`
 	SendPending bool `json:"sendPending,omitempty"`
-	// SentAt is when the findings last went to the reviewed agent.
+	// SentAt is when the findings last went to the reviewed session.
 	SentAt time.Time `json:"sentAt,omitzero"`
 	// Acknowledged is set once the user dismissed the run's card; its reviewer is archived then.
 	Acknowledged bool      `json:"acknowledged,omitempty"`
@@ -202,10 +202,10 @@ func (r ReviewRun) Finished() bool {
 	return r.Status == ReviewStatusDone || r.Status == ReviewStatusStopped
 }
 
-// ReviewRunRequest asks for a review of AgentID's changes in Scope (branch when empty) against Checks (every applicable check when empty), with Focus as extra guidance. A request for an agent whose review is still running is attached to that run instead of starting a second reviewer.
+// ReviewRunRequest asks for a review of SessionID's changes in Scope (branch when empty) against Checks (every applicable check when empty), with Focus as extra guidance. A request for a session whose review is still running is attached to that run instead of starting a second reviewer.
 type ReviewRunRequest struct {
 	WorkspaceID string      `json:"workspaceId,omitempty"`
-	AgentID     string      `json:"agentId"`
+	SessionID   string      `json:"sessionId"`
 	Scope       ReviewScope `json:"scope,omitempty"`
 	Checks      []string    `json:"checks,omitempty"`
 	Focus       string      `json:"focus,omitempty"`

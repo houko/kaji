@@ -87,7 +87,7 @@ func printHostLoads(st protocol.PlacementStatus) {
 		}
 		rows = append(rows, row)
 	}
-	cmdutil.PrintTable([]string{"HOST", "ID", "NEW WORK", "LOAD", "CPU / CAP", "MEMORY / CAP", "AGENTS / CAP", "WORKERS", "QUEUED", "DISK FREE / MIN"}, rows)
+	cmdutil.PrintTable([]string{"HOST", "ID", "NEW WORK", "LOAD", "CPU / CAP", "MEMORY / CAP", "SESSIONS / CAP", "WORKERS", "QUEUED", "DISK FREE / MIN"}, rows)
 }
 
 func percent(v float64) string { return strconv.Itoa(int(v+.5)) + "%" }

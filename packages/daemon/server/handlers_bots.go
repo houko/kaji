@@ -23,7 +23,7 @@ func (d *Daemon) newBotsService() *bots.Service {
 		StudioPractice: d.opts.StudioPractice,
 		HomeDir:        d.cfgMgr.HomeDir(),
 		Store:          d.store,
-		Agents:         d.agents,
+		Sessions:       d.sessions,
 		Config:         d.cfgMgr.Config,
 		SetPrimaryBotID: func(botID string) error {
 			_, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {

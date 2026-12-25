@@ -22,8 +22,8 @@ type Host interface {
 	PluginNotification(n protocol.PluginNotification)
 	PluginRPCEvent(owner string, ev protocol.PluginRPCEventPayload)
 	PluginRPCClosed(owner string, ev protocol.PluginRPCClosedPayload)
-	PluginTimelineAppend(req protocol.AgentTimelineAppendRequest) error
-	// PluginSetWorkspaceLabels adds and removes a workspace's labels by name for a plugin, as the set_workspace_labels MCP tool does for an agent.
+	PluginTimelineAppend(req protocol.SessionTimelineAppendRequest) error
+	// PluginSetWorkspaceLabels adds and removes a workspace's labels by name for a plugin, as the set_workspace_labels MCP tool does for a session.
 	PluginSetWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (protocol.WorkspaceLabelsEditResponse, error)
 	// PluginContributionsChanged fires after a plugin starts, stops, reloads, or re-sends ready, so providers, usage sources and tunnel providers re-sync.
 	PluginContributionsChanged()
@@ -414,7 +414,7 @@ func (m *Manager) subscriptionClosed(subID, errMsg string) {
 	}
 }
 
-func (m *Manager) timelineAppend(req protocol.AgentTimelineAppendRequest) error {
+func (m *Manager) timelineAppend(req protocol.SessionTimelineAppendRequest) error {
 	h := m.getHost()
 	if h == nil {
 		return errors.New("timeline append is unavailable")

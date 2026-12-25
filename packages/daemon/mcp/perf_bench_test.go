@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -25,7 +25,7 @@ func newBenchServer(b *testing.B, cfg protocol.DaemonConfig) *Server {
 	b.Cleanup(func() { st.Close() })
 	reg := providers.NewPracticeRegistry()
 	b.Cleanup(func() { reg.Close() })
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func benchPresetPrincipal(b *testing.B, preset protocol.MCPClientPreset) protoco
 		Name:         string(preset),
 		Permissions:  perms,
 		Kind:         protocol.PrincipalKindMCPClient,
-		MaxAgentMode: maxMode,
+		MaxSessionMode: maxMode,
 	}
 }
 
@@ -111,12 +111,12 @@ func BenchmarkDeferredToolSearch(b *testing.B) {
 		},
 	}
 	srv := newBenchServer(b, cfg)
-	// Create a dummy demo agent so callerID resolves to the deferred policy.
-	a, err := srv.agents.Create(protocol.CreateAgentRequest{
+	// Create a dummy demo session so callerID resolves to the deferred policy.
+	a, err := srv.sessions.Create(protocol.CreateSessionRequest{
 		WorkspaceID: "ws-bench",
 		Cwd:         b.TempDir(),
 		Prompt:      "hi",
-		Config:      protocol.AgentConfig{Provider: "demo", Title: "Bench"},
+		Config:      protocol.SessionConfig{Provider: "demo", Title: "Bench"},
 	})
 	if err != nil {
 		b.Fatal(err)
@@ -181,10 +181,10 @@ func BenchmarkPrincipalAuthorizeAndCheckReadDir(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			if err := c.authorize("list_agents"); err != nil {
+			if err := c.authorize("list_sessions"); err != nil {
 				b.Fatal(err)
 			}
-			if err := c.checkReadDir(ctx, "list_agents", withoutCwd); err != nil {
+			if err := c.checkReadDir(ctx, "list_sessions", withoutCwd); err != nil {
 				b.Fatal(err)
 			}
 		}

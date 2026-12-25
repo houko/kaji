@@ -168,7 +168,7 @@ func BenchmarkSendPushNotification(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		sent, err := m.SendPushNotification(ctx, "Agent finished", "Completed task", map[string]any{"agentId": "ag-1"})
+		sent, err := m.SendPushNotification(ctx, "Session finished", "Completed task", map[string]any{"sessionId": "se-1"})
 		if err != nil {
 			b.Fatal(err)
 		}

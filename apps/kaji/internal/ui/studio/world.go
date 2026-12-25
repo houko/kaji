@@ -120,17 +120,17 @@ type Crew struct {
 	Working      [4]bool
 	SeatStatuses [4]string // "" | "idle" | "working" | "thinking" | "attention" | "error" | "celebrating"
 	Reporting    bool      // The lead presenting the oldest outstanding sign-off at the executive desk.
-	Job         string
-	Report      ScreenReport
-	Workload    Workload
-	Looks       [4]int    // One-based wardrobe number. Zero uses the legacy identity.
-	Employees   [4]string // Stable roster identity, independent of per-assignment conversation IDs.
-	Room, Title string    // Title = rooms[i].title(cx), localized
-	Names       [4]string // 0 lead/receptionist, 1..3 hires; lounge: up to 4 resting bots
-	Keys        [4]string // bot ID (lead, lounge bots) or agent ID (hires); "" = empty seat
-	Active      int       // -1 none, 0 lead, 1..3 hire
-	Phase       string    // planning|building|reviewing|review|"" ; "rest" lounge; "reception" lobby
-	NeedsYou    bool
+	Job          string
+	Report       ScreenReport
+	Workload     Workload
+	Looks        [4]int    // One-based wardrobe number. Zero uses the legacy identity.
+	Employees    [4]string // Stable roster identity, independent of per-assignment conversation IDs.
+	Room, Title  string    // Title = rooms[i].title(cx), localized
+	Names        [4]string // 0 lead/receptionist, 1..3 hires; lounge: up to 4 resting bots
+	Keys         [4]string // bot ID (lead, lounge bots) or session ID (hires); "" = empty seat
+	Active       int       // -1 none, 0 lead, 1..3 hire
+	Phase        string    // planning|building|reviewing|review|"" ; "rest" lounge; "reception" lobby
+	NeedsYou     bool
 }
 
 type vec = math3d.Vec3
@@ -1381,8 +1381,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
 			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
-				OnResize:     func(int, int) { painted.Set(false) },
-				OnSuspend:    func() { painted.Set(false) },
+				OnResize:  func(int, int) { painted.Set(false) },
+				OnSuspend: func() { painted.Set(false) },
 				OnDeviceLost: func(gpu.DeviceLostEvent) {
 					generation++
 					painted.Set(false)

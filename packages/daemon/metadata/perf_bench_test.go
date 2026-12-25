@@ -140,12 +140,12 @@ func BenchmarkExtractJSON_Noisy(b *testing.B) {
 	}
 }
 
-func BenchmarkAgentTitlePrompt(b *testing.B) {
+func BenchmarkSessionTitlePrompt(b *testing.B) {
 	reply := strings.Repeat("Investigated the hot paths in packages/daemon and found several bottlenecks. ", 200)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		out := AgentTitlePrompt("Optimize daemon performance", reply, "Keep it concise.", nil)
+		out := SessionTitlePrompt("Optimize daemon performance", reply, "Keep it concise.", nil)
 		if len(out) == 0 {
 			b.Fatal("empty")
 		}

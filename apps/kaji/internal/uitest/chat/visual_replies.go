@@ -53,26 +53,26 @@ func seedVisualReplies(t *testing.T, d *server.Daemon, prompts ...string) (proto
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           dir,
-		Title:         "Test timing",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Test timing review"},
-		InitialPrompt: prompts[0],
+		Cwd:            dir,
+		Title:          "Test timing",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Test timing review"},
+		InitialPrompt:  prompts[0],
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, res.Session.ID, 20000); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range prompts[1:] {
-		if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: res.Agent.ID, Text: p}); err != nil {
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: res.Session.ID, Text: p}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
+		if _, err := cl.WaitForFinish(ctx, res.Session.ID, 20000); err != nil {
 			t.Fatal(err)
 		}
 	}
-	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: res.Agent.ID, Direction: protocol.TimelineDirectionTail, Limit: 200})
+	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: res.Session.ID, Direction: protocol.TimelineDirectionTail, Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,12 +101,14 @@ func VisualRepliesVisualAcceptance(t *testing.T) {
 
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
 	app.Press("id:ws-row-" + res.Workspace.ID)
-	app.WaitFor("id:agent-conversation", 5*time.Second)
+	app.WaitFor("id:session-conversation", 5*time.Second)
 	app.WaitFor("id:timeline-visual-"+shown, 5*time.Second)
 	app.WaitFor("id:visual-webview-"+shown, 5*time.Second)
 	app.WaitFor("id:visual-unavailable-"+gone, 5*time.Second)
 	app.ScrollIntoView("id:timeline-visual-" + shown)
-	time.Sleep(800 * time.Millisecond)
+	if !fixture.Headless() {
+		time.Sleep(800 * time.Millisecond)
+	}
 	app.Settle()
 	app.Screenshot("visual-replies/chat-card")
 
@@ -114,7 +116,9 @@ func VisualRepliesVisualAcceptance(t *testing.T) {
 	app.Press("id:visual-expand-" + shown)
 	app.WaitFor("id:visual-expanded-"+shown, 3*time.Second)
 	app.WaitFor("id:visual-expanded-webview-"+shown, 3*time.Second)
-	time.Sleep(800 * time.Millisecond)
+	if !fixture.Headless() {
+		time.Sleep(800 * time.Millisecond)
+	}
 	app.Settle()
 	app.Screenshot("visual-replies/expanded")
 	app.Key("escape")
@@ -128,18 +132,16 @@ func VisualRepliesVisualAcceptance(t *testing.T) {
 	// The copy's toast sits in the bottom-right corner over the visuals switch, so let it time out before pressing the switch.
 	fixture.ExpireToasts(app)
 
-	// The visuals tool group can be switched off for every agent.
+	// The visuals tool group can be switched off for every session.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	fixture.SelectSettingsSection(app, "agent-tools")
+	fixture.SelectSettingsSection(app, "session-tools")
 	app.WaitFor("id:settings-tool-group-visuals", 3*time.Second)
 	app.Press("id:settings-tool-group-visuals")
-	deadline := time.Now().Add(5 * time.Second)
-	for d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupVisuals) {
-		if time.Now().After(deadline) {
-			t.Fatal("visuals tool group was not disabled in the daemon config")
-		}
-		time.Sleep(20 * time.Millisecond)
+	if !fixture.Poll(5*time.Second, func() bool {
+		return !d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupVisuals)
+	}) {
+		t.Fatal("visuals tool group was not disabled in the daemon config")
 	}
 	app.ScrollIntoView("id:settings-tool-group-visuals")
 	app.Settle()
