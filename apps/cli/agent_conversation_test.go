@@ -591,12 +591,26 @@ func TestCLIAgentMoves(t *testing.T) {
 	var released sync.Once
 	reopen := func() { released.Do(func() { close(release) }) }
 	defer reopen()
-	if _, err = f.cl.AddHubHost(f.ctx, protocol.ConnectedHost{Name: "Second Server", URL: strings.Replace(other.WSURL(), other.Addr(), proxy, 1)}); err != nil {
+	second, err := f.cl.AddHubHost(f.ctx, protocol.ConnectedHost{Name: "Second Server", URL: strings.Replace(other.WSURL(), other.Addr(), proxy, 1)})
+	if err != nil {
 		t.Fatal(err)
 	}
+	// A copy to a host whose link is not up yet is refused.
+	f.until("the second host to come online", func() bool {
+		hosts, err := f.cl.ListHubHosts(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ID == second.ID && h.Status == "online" })
+	})
 	copied := make(chan error, 1)
 	go func() { copied <- runCLIError(f.d.Addr(), "agent", "copy", id, "--to", "Second Server") }()
 	f.until("the second copy to send", func() bool {
+		select {
+		case err := <-copied:
+			t.Fatalf("the second copy ended before it sent: %v", err)
+		default:
+		}
 		list, err := f.cl.ListAgentMoves(f.ctx)
 		if err != nil {
 			t.Fatal(err)
