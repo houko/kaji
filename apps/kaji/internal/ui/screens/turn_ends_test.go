@@ -77,10 +77,15 @@ func TestCutTurnIsExplainedInTheUsersLanguage(t *testing.T) {
 			if got := controlWaitText(cx, lastError); got != want {
 				t.Errorf("the Studio control room says %q, want %q", got, want)
 			}
-			return homeLastTurn(cx, func() state.HomeRow { return home })
+			contact := workContact{workTeam: workTeam{app: s}, row: func() state.ControlRow {
+				return state.ControlRow{Workspace: home.Workspace, Kind: state.AttentionFailed, Agent: a}
+			}}
+			return core.View{Children: []core.Node{homeLastTurn(cx, func() state.HomeRow { return home }), contact.current(cx)}}
 		}, nsgotest.Environment(core.Environment{Locale: "ja"}))
-		if !app.Exists("id:home-last-turn >> text:" + want) {
-			t.Errorf("the opened row on Home does not say %q", want)
+		for _, id := range []string{"home-last-turn", "phone-contact-chat"} {
+			if !app.Exists("id:" + id + " >> text:" + want) {
+				t.Errorf("%s does not say %q", id, want)
+			}
 		}
 	}
 }
