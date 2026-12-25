@@ -390,12 +390,12 @@ func BenchmarkWatcherForgetDir_RegularFile(b *testing.B) {
 	b.Cleanup(w.Close)
 
 	root := "/tmp/bench-repo"
-	wr := &watchedRoot{root: root, dirs: make(map[string]struct{}, 1000)}
+	wr := &watchedRoot{root: root, dirs: make(map[string]int, 1000)}
 	w.mu.Lock()
 	w.roots[root] = wr
 	for i := 0; i < 1000; i++ {
 		dir := fmt.Sprintf("%s/pkg-%02d/sub-%02d", root, i/20, i%20)
-		wr.dirs[dir] = struct{}{}
+		wr.dirs[dir] = 1
 		w.dirRoots[dir] = map[string]struct{}{root: {}}
 		w.indexDirLocked(wr, dir)
 	}
@@ -540,11 +540,11 @@ func TestWatcherForgetDirRemovesDescendants(t *testing.T) {
 
 	root := "/tmp/repo"
 	gitDir := "/tmp/repo/.git"
-	wr := &watchedRoot{root: root, gitDir: gitDir, commonDir: gitDir, dirs: map[string]struct{}{}}
+	wr := &watchedRoot{root: root, gitDir: gitDir, commonDir: gitDir, dirs: map[string]int{}}
 	w.mu.Lock()
 	w.roots[root] = wr
 	for _, dir := range []string{root, root + "/a", root + "/a/b", root + "/c", gitDir, gitDir + "/refs/heads"} {
-		wr.dirs[dir] = struct{}{}
+		wr.dirs[dir] = 1
 		w.dirRoots[dir] = map[string]struct{}{root: {}}
 		w.indexDirLocked(wr, dir)
 	}
