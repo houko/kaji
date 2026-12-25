@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -214,6 +215,55 @@ func TestUnreadSteerOfAnotherSessionKeepsItsSender(t *testing.T) {
 	}
 	if rows := toolRows(t, mgr, id, "session_message"); len(rows) != 0 {
 		t.Fatalf("the undelivered message still shows as delivered: %+v", rows)
+	}
+}
+
+// The daemon restarts while the turn has not read two messages: one of another session, too long for its row, and one of a session without a title.
+func TestUnreadSteersOfOtherSessionsKeepTheirSenderAfterARestart(t *testing.T) {
+	long := strings.Repeat("word ", protocol.TimelineToolCallBudget/4) + "end"
+	sent := []protocol.QueuedMessage{
+		{Text: long, Source: &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindMessage, SessionID: "se-lead", Title: `Lead "one" <a>`}},
+		{Text: "quote\n\n<kaji-message message-id=\"steer-0\"/>", Source: &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindMessage, SessionID: "se-other"}},
+	}
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	snap, err := st.SaveSession(protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1", Cwd: t.TempDir(), Provider: "steerable", Status: protocol.SessionStatusRunning, ActiveTurnID: "turn-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := survivingTurn{turnID: "turn-1", end: make(chan struct{}), err: context.Canceled}
+	for i, m := range sent {
+		item := sourcedMessageItem(protocol.TimelineItem{Type: protocol.TimelineUserMessage, ID: fmt.Sprintf("steer-%d", i), TurnID: "turn-1", Text: m.Text}, m.Source)
+		if _, err := st.AppendTimelineRow(snap.ID, snap.Epoch, item); err != nil {
+			t.Fatal(err)
+		}
+		host.res.Undelivered = append(host.res.Undelivered, formatSessionMessage(item.ID, m.Source, m.Text))
+	}
+	reg := providers.NewRegistryWithSessions(protocol.DaemonConfig{}, "", host)
+	reg.Register(&steerableProvider{scriptedProvider: newScriptedProvider()})
+	mgr, err := NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.ReattachSessions()
+	close(host.end)
+	got := waitStopped(t, mgr, snap.ID).QueuedMessages
+	if len(got) != len(sent) {
+		t.Fatalf("queued %d messages, want %d", len(got), len(sent))
+	}
+	for i, m := range got {
+		if m.Text != sent[i].Text {
+			t.Errorf("message %d has %d characters ending in %q, want %d", i, len(m.Text), m.Text[max(0, len(m.Text)-80):], len(sent[i].Text))
+		}
+		if m.Source == nil || *m.Source != *sent[i].Source {
+			t.Errorf("message %d is from %+v, want %+v", i, m.Source, sent[i].Source)
+		}
+	}
+	if rows := toolRows(t, mgr, snap.ID, "session_message"); len(rows) != 0 {
+		t.Errorf("%d undelivered messages still show as delivered", len(rows))
 	}
 }
 
