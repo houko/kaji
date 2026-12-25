@@ -153,7 +153,7 @@ func helloRefused(err error) bool {
 	return slices.ContainsFunc([]string{"authentication", "password required", "device credential", "invitation"}, func(s string) bool { return strings.Contains(text, s) })
 }
 
-// dialNeedsUser reports whether dialing host again cannot help before the user does something: the computer does not take the credential, or ssh, whose words cause carries, cannot sign in or found another host key. The credential of this computer's own daemon is read again for each dial, so a refusal there can pass by itself.
+// dialNeedsUser reports whether dialing host again cannot help before the user does something: the computer does not take the credential, or ssh, whose words cause carries, cannot sign in or verify the host's key. The credential of this computer's own daemon is read again for each dial, so a refusal there can pass by itself.
 func dialNeedsUser(host HostEntry, err, cause error) bool {
 	var mismatch *protocol.ProtocolMismatchError
 	if host.IsLocal || errors.As(err, &mismatch) {
@@ -166,7 +166,7 @@ func dialNeedsUser(host HostEntry, err, cause error) bool {
 		return false
 	}
 	code, _ := sshtunnel.ClassifySSHFailure(cause.Error())
-	return code == sshtunnel.ErrAuthFailed || code == sshtunnel.ErrHostKeyChanged
+	return code == sshtunnel.ErrAuthFailed || code == sshtunnel.ErrHostKeyChanged || code == sshtunnel.ErrHostKeyUnverified
 }
 
 // sshHelp says what brings an SSH host back when ssh itself failed for a reason the user can fix, or "".
@@ -179,6 +179,8 @@ func (s *AppState) sshHelp(host HostEntry, cause error) string {
 		return locales.HostSetupErrAuth(s.Scope)
 	case sshtunnel.ErrHostKeyChanged:
 		return locales.HostSetupErrHostKey(s.Scope)
+	case sshtunnel.ErrHostKeyUnverified:
+		return locales.HostSetupErrHostKeyUnverified(s.Scope)
 	}
 	return ""
 }

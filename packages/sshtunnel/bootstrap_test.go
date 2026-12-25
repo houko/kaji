@@ -249,9 +249,28 @@ func TestBootstrapSSHArgsTrustOnFirstUse(t *testing.T) {
 	}
 }
 
+// changedHostKey is all ssh says of a host whose key is not the one it recorded.
+const changedHostKey = `@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU.
+Please contact your system administrator.
+Add correct host key in /home/dev/.ssh/known_hosts to get rid of this message.
+Offending ED25519 key in /home/dev/.ssh/known_hosts:3
+Host key for box has changed and you have requested strict checking.
+Host key verification failed.`
+
 func TestClassifySSHFailure(t *testing.T) {
 	cases := map[string]BootstrapErrorCode{
-		"@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@":                ErrHostKeyChanged,
+		"@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@": ErrHostKeyChanged,
+		changedHostKey:                  ErrHostKeyChanged,
+		"Host key verification failed.": ErrHostKeyUnverified,
+		"No ED25519 host key is known for jump and you have requested strict checking.\r\nHost key verification failed.\r\n":                                                                                                ErrHostKeyUnverified,
+		"Could not create directory '/home/dev/.ssh' (Permission denied).\r\nFailed to add the host to the list of known hosts (/home/dev/.ssh/known_hosts).\r\nchannel 0: open failed: connect failed: Connection refused": ErrDaemonNotRunning,
 		"dev@box: Permission denied (publickey).":                                 ErrAuthFailed,
 		"channel 0: open failed: administratively prohibited: open failed":        ErrForwardingDisabled,
 		"channel 0: open failed: connect failed: Connection refused":              ErrDaemonNotRunning,
@@ -263,7 +282,13 @@ func TestClassifySSHFailure(t *testing.T) {
 			t.Fatalf("%q: got %q", in, got)
 		}
 	}
-	if _, ok := ClassifySSHFailure("kex_exchange_identification: read: Connection reset"); ok {
-		t.Fatal("unknown failure must not be classified")
+	for _, unknown := range []string{
+		"kex_exchange_identification: read: Connection reset",
+		"Warning: Permanently added 'box' (ED25519) to the list of known hosts.",
+		"Could not create directory '/home/dev/.ssh' (Permission denied).\r\nFailed to add the host to the list of known hosts (/home/dev/.ssh/known_hosts).",
+	} {
+		if code, ok := ClassifySSHFailure(unknown); ok {
+			t.Fatalf("%q is classified as %q", unknown, code)
+		}
 	}
 }
