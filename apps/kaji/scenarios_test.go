@@ -292,6 +292,7 @@ func TestKajiExplorerRenameKeepsTakenNames(t *testing.T) { workspaces.ExplorerRe
 func TestKajiPhoneRenameKeepsTakenNames(t *testing.T)    { workspaces.PhoneRenameKeepsTakenNames(t) }
 func TestKajiProjectContentSearch(t *testing.T)          { workspaces.ProjectContentSearch(t) }
 func TestKajiNewWorkspaceCreationProgress(t *testing.T)  { workspaces.NewWorkspaceCreationProgress(t) }
+func TestKajiWorktreeCreationFailed(t *testing.T)        { workspaces.WorktreeCreationFailed(t) }
 func TestKajiFileObservationVisualAcceptance(t *testing.T) {
 	workspaces.FileObservationVisualAcceptance(t)
 }

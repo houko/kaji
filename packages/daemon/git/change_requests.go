@@ -388,10 +388,11 @@ func (s *Service) checkoutBranchWorktree(ctx context.Context, req protocol.Workt
 	if err := validateBranchName(ctx, req.RepoRoot, branch); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
+	newBranch := branchMissing(ctx, req.RepoRoot, branch)
 	if err := ensureLocalBranch(ctx, req.RepoRoot, branch); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
-	args := []string{"worktree", "add"}
+	var args []string
 	local := branch
 	if isBranchCheckedOut(ctx, s, req.RepoRoot, branch) {
 		// A branch can be checked out in one worktree only: start a uniquely named branch at the same commit instead.
@@ -399,7 +400,7 @@ func (s *Service) checkoutBranchWorktree(ctx context.Context, req protocol.Workt
 		if err != nil {
 			return protocol.WorktreeCreateResult{}, err
 		}
-		local = unique
+		local, newBranch = unique, true
 	}
 	dir := req.TargetDir
 	if dir == "" {
@@ -413,7 +414,7 @@ func (s *Service) checkoutBranchWorktree(ctx context.Context, req protocol.Workt
 	} else {
 		args = append(args, dir, branch)
 	}
-	if _, err := runGit(ctx, req.RepoRoot, args...); err != nil {
+	if err := s.addWorktree(ctx, req.RepoRoot, dir, local, newBranch, args...); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
 	return protocol.WorktreeCreateResult{Path: dir, Branch: local, BaseBranch: req.BaseBranch}, nil
@@ -524,7 +525,7 @@ func (s *Service) checkoutPullRequestTarget(ctx context.Context, req protocol.Wo
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
-	if _, err := runGit(ctx, req.RepoRoot, "worktree", "add", dir, local); err != nil {
+	if err := s.addWorktree(ctx, req.RepoRoot, dir, local, true, dir, local); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
 	untrusted := untrustedSourceFor(target)
@@ -625,7 +626,7 @@ func (s *Service) branchOffPullRequestWorktree(ctx context.Context, req protocol
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
-	if _, err := runGit(ctx, req.RepoRoot, "worktree", "add", "-b", branch, dir, startPoint); err != nil {
+	if err := s.addWorktree(ctx, req.RepoRoot, dir, branch, branchMissing(ctx, req.RepoRoot, branch), "-b", branch, dir, startPoint); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
 	untrusted := untrustedSourceFor(target)
