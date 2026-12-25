@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -37,13 +38,24 @@ func (m *Manager) activeHooksWithGlobal(p protocol.PluginManifest, global bool) 
 		return nil
 	}
 	proc := m.process(p.ID)
+	hooksDir := ""
+	if p.Source != "builtin" && strings.TrimSpace(p.Path) != "" {
+		hooksDir = filepath.Join(p.Path, "hooks")
+	}
+	return activeHooksResolved(p, hooksDir, proc)
+}
+
+func activeHooksResolved(p protocol.PluginManifest, hooksDir string, proc *pluginProcess) []protocol.PluginHook {
 	var contrib Contributions
 	if proc != nil {
 		contrib = proc.contributions()
 	}
 	var dirScripts map[string]string
-	if p.Source != "builtin" {
-		dirScripts = hookDirScripts(p.Path)
+	if p.Source != "builtin" && hooksDir != "" {
+		dirScripts = hookDirScriptsAt(hooksDir)
+	}
+	if proc == nil && len(p.Hooks) == 0 && len(dirScripts) == 0 {
+		return nil
 	}
 	var out []protocol.PluginHook
 	for _, name := range lifecycleHookNames {

@@ -61,6 +61,12 @@ var (
 			return &q
 		},
 	}
+	coalesceWritePool = sync.Pool{
+		New: func() any {
+			b := make([]byte, 32*1024)
+			return &b
+		},
+	}
 )
 
 func getInboundBuf(n int) pooledBuf {
@@ -127,15 +133,21 @@ type session struct {
 	cancel context.CancelFunc
 
 	writeMu         sync.Mutex
+	winBuf          [protocol.NetTunnelHeaderBytes + 4]byte
 	writeCancelMu   sync.Mutex
 	writeCtx        context.Context
 	writeCancel     context.CancelFunc
 	writeTimer      *time.Timer
 	writeTimerArmed atomic.Bool
 	writeGen        atomic.Uint64 // odd while a transport.Write is in flight
-	writeStart      atomic.Int64  // UnixNano when current write started
+	writeWatchGen   uint64
+	writeStuckTicks int
 
-	lastActivity atomic.Int64 // UnixNano
+	activitySeq atomic.Uint64
+
+	// Single-goroutine reader cache for handle() in run().
+	lastStreamID uint32
+	lastStream   *stream
 
 	mu                sync.Mutex
 	cond              *sync.Cond
@@ -162,7 +174,7 @@ func newSession(parent context.Context, opts Options, transport relay.Transport,
 		connCredit:    protocol.NetTunnelInitialConnWindow,
 		connRecvAvail: protocol.NetTunnelInitialConnWindow,
 	}
-	s.lastActivity.Store(time.Now().UnixNano())
+	s.activitySeq.Store(1)
 	s.cond = sync.NewCond(&s.mu)
 	return s
 }
@@ -170,6 +182,8 @@ func newSession(parent context.Context, opts Options, transport relay.Transport,
 func (s *session) armWriteWatchdog(d time.Duration) {
 	s.writeCancelMu.Lock()
 	if s.ctx.Err() == nil && s.writeTimer == nil {
+		s.writeWatchGen = s.writeGen.Load()
+		s.writeStuckTicks = 0
 		s.writeTimer = time.AfterFunc(d, s.onWriteWatchdog)
 		s.writeTimerArmed.Store(true)
 	}
@@ -181,25 +195,34 @@ func (s *session) onWriteWatchdog() {
 	if gen&1 == 0 {
 		s.writeCancelMu.Lock()
 		s.writeTimer = nil
+		s.writeStuckTicks = 0
 		s.writeTimerArmed.Store(false)
 		s.writeCancelMu.Unlock()
 		return
 	}
-	elapsed := time.Since(time.Unix(0, s.writeStart.Load()))
-	if elapsed < writeTimeout {
-		rem := writeTimeout - elapsed
-		s.writeCancelMu.Lock()
+	s.writeCancelMu.Lock()
+	if gen != s.writeWatchGen {
+		s.writeWatchGen = gen
+		s.writeStuckTicks = 1
 		if s.ctx.Err() == nil && s.writeTimer != nil {
-			s.writeTimer.Reset(rem)
+			s.writeTimer.Reset(writeTimeout / 2)
 		}
 		s.writeCancelMu.Unlock()
 		return
 	}
-	s.writeCancelMu.Lock()
+	s.writeStuckTicks++
+	if s.writeStuckTicks < 2 {
+		if s.ctx.Err() == nil && s.writeTimer != nil {
+			s.writeTimer.Reset(writeTimeout / 2)
+		}
+		s.writeCancelMu.Unlock()
+		return
+	}
 	if s.writeGen.Load() == gen && s.writeCancel != nil {
 		s.writeCancel()
 	}
 	s.writeTimer = nil
+	s.writeStuckTicks = 0
 	s.writeTimerArmed.Store(false)
 	s.writeCancelMu.Unlock()
 }
@@ -207,7 +230,10 @@ func (s *session) onWriteWatchdog() {
 func (s *session) writeRaw(b []byte) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	return s.writeRawLocked(b)
+}
 
+func (s *session) writeRawLocked(b []byte) error {
 	wctx := s.writeCtx
 	if wctx == nil || wctx.Err() != nil {
 		if s.ctx.Err() != nil {
@@ -219,10 +245,9 @@ func (s *session) writeRaw(b []byte) error {
 		s.writeCancelMu.Unlock()
 	}
 
-	s.writeStart.Store(time.Now().UnixNano())
 	s.writeGen.Add(1) // odd: write in flight
 	if !s.writeTimerArmed.Load() {
-		s.armWriteWatchdog(writeTimeout)
+		s.armWriteWatchdog(writeTimeout / 2)
 	}
 	err := s.transport.Write(wctx, websocket.MessageBinary, b)
 	s.writeGen.Add(1) // even: write finished
@@ -244,13 +269,21 @@ func (s *session) send(f protocol.NetTunnelFrame) error {
 }
 
 func (s *session) sendWindowUpdate(streamID, window uint32) error {
-	var raw [protocol.NetTunnelHeaderBytes + 4]byte
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	raw := &s.winBuf
 	raw[0] = protocol.NetTunnelVersion
 	raw[1] = byte(protocol.NetTunnelWindowUpdate)
+	raw[2] = 0
+	raw[3] = 0
 	binary.BigEndian.PutUint32(raw[4:8], streamID)
 	binary.BigEndian.PutUint32(raw[8:12], 4)
+	raw[12] = 0
+	raw[13] = 0
+	raw[14] = 0
+	raw[15] = 0
 	binary.BigEndian.PutUint32(raw[16:20], window)
-	return s.writeRaw(raw[:])
+	return s.writeRawLocked(raw[:])
 }
 
 func (s *session) run() {
@@ -269,7 +302,7 @@ func (s *session) run() {
 			_ = s.transport.Close(websocket.StatusPolicyViolation, "invalid tunnel frame")
 			return
 		}
-		s.lastActivity.Store(time.Now().UnixNano())
+		s.activitySeq.Add(1)
 		s.handle(f)
 	}
 }
@@ -277,14 +310,19 @@ func (s *session) run() {
 func (s *session) idleWatch() {
 	tick := time.NewTicker(s.opts.IdleTimeout / 4)
 	defer tick.Stop()
+	lastSeq := s.activitySeq.Load()
+	lastActive := time.Now()
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
 		case <-tick.C:
-			last := time.Unix(0, s.lastActivity.Load())
+			if cur := s.activitySeq.Load(); cur != lastSeq {
+				lastSeq = cur
+				lastActive = time.Now()
+			}
 			s.mu.Lock()
-			idle := len(s.streams) == 0 && time.Since(last) > s.opts.IdleTimeout
+			idle := len(s.streams) == 0 && time.Since(lastActive) > s.opts.IdleTimeout
 			s.mu.Unlock()
 			if idle {
 				_ = s.transport.Close(websocket.StatusNormalClosure, "tunnel idle")
@@ -370,43 +408,59 @@ func (s *session) handle(f protocol.NetTunnelFrame) {
 	case protocol.NetTunnelOpen:
 		s.open(f)
 	case protocol.NetTunnelData:
+		// Copy payload into a pooled buffer before taking s.mu so large copies never block pumpOut/pumpIn.
+		pb := getInboundBuf(len(f.Data))
+		copy(pb.data, f.Data)
+
 		s.mu.Lock()
-		st := s.streams[f.StreamID]
+		st := s.lastStream
+		if st == nil || s.lastStreamID != f.StreamID {
+			st = s.streams[f.StreamID]
+			if st != nil {
+				s.lastStreamID = f.StreamID
+				s.lastStream = st
+			}
+		}
 		if st == nil || st.done {
+			if st == s.lastStream {
+				s.lastStream = nil
+			}
 			s.mu.Unlock()
+			pb.release()
 			return
 		}
 		n := int64(len(f.Data))
 		st.recvAvail -= n
 		s.connRecvAvail -= n
 		overflow := st.recvAvail < 0 || s.connRecvAvail < 0
-		if !overflow {
-			st.inMu.Lock()
-			if st.inClosed {
-				st.inMu.Unlock()
-				s.mu.Unlock()
-				return
-			}
-			if len(st.inQueue) >= maxQueuedFrames {
-				overflow = true
-			} else {
-				pb := getInboundBuf(len(f.Data))
-				copy(pb.data, f.Data)
-				wasEmpty := len(st.inQueue) == 0
-				st.inQueue = append(st.inQueue, pb)
-				if wasEmpty {
-					select {
-					case st.inWake <- struct{}{}:
-					default:
-					}
-				}
-			}
-			st.inMu.Unlock()
-		}
 		s.mu.Unlock()
+
 		if overflow {
+			pb.release()
 			s.finish(st, protocol.NetTunnelCloseFlowControlError, "receive window exceeded", true)
+			return
 		}
+		st.inMu.Lock()
+		if st.inClosed {
+			st.inMu.Unlock()
+			pb.release()
+			return
+		}
+		if len(st.inQueue) >= maxQueuedFrames {
+			st.inMu.Unlock()
+			pb.release()
+			s.finish(st, protocol.NetTunnelCloseFlowControlError, "receive window exceeded", true)
+			return
+		}
+		wasEmpty := len(st.inQueue) == 0
+		st.inQueue = append(st.inQueue, pb)
+		if wasEmpty {
+			select {
+			case st.inWake <- struct{}{}:
+			default:
+			}
+		}
+		st.inMu.Unlock()
 	case protocol.NetTunnelWindowUpdate:
 		s.mu.Lock()
 		if f.StreamID == 0 {
@@ -524,10 +578,15 @@ func (s *session) pumpIn(st *stream) {
 	const maxBatch = 64
 	var (
 		iovStorage    [maxBatch][]byte
+		iov           net.Buffers
 		pendingStream uint32
+		pendingConn   uint32
 	)
+	coalesceP := coalesceWritePool.Get().(*[]byte)
+	coalesceBuf := *coalesceP
 	batch, batchP := getInboundQueue()
 	defer func() {
+		coalesceWritePool.Put(coalesceP)
 		putInboundQueue(batchP, batch)
 		st.inMu.Lock()
 		for i := range st.inQueue {
@@ -537,6 +596,20 @@ func (s *session) pumpIn(st *stream) {
 		st.inQueue = nil
 		st.inQueueP = nil
 		st.inMu.Unlock()
+		if pendingConn > 0 {
+			var sendConn uint32
+			s.mu.Lock()
+			s.pendingConnWindow += pendingConn
+			if s.pendingConnWindow >= connWindowUpdateThreshold {
+				sendConn = s.pendingConnWindow
+				s.pendingConnWindow = 0
+				s.connRecvAvail += int64(sendConn)
+			}
+			s.mu.Unlock()
+			if sendConn > 0 {
+				_ = s.sendWindowUpdate(0, sendConn)
+			}
+		}
 	}()
 
 	for {
@@ -570,18 +643,30 @@ func (s *session) pumpIn(st *stream) {
 					total += uint32(len(d))
 				}
 			} else {
-				iovN := 0
+				chunkTotal := 0
 				for i := range chunk {
-					if d := chunk[i].data; len(d) > 0 {
-						iovStorage[iovN] = d
-						iovN++
-						total += uint32(len(d))
-					}
+					chunkTotal += len(chunk[i].data)
 				}
-				if iovN > 0 {
-					iov := net.Buffers(iovStorage[:iovN])
-					_, werr = iov.WriteTo(st.conn)
-					clear(iovStorage[:iovN])
+				if chunkTotal > 0 {
+					total += uint32(chunkTotal)
+					if chunkTotal <= len(coalesceBuf) {
+						pos := 0
+						for i := range chunk {
+							pos += copy(coalesceBuf[pos:], chunk[i].data)
+						}
+						_, werr = st.conn.Write(coalesceBuf[:pos])
+					} else {
+						iovN := 0
+						for i := range chunk {
+							if d := chunk[i].data; len(d) > 0 {
+								iovStorage[iovN] = d
+								iovN++
+							}
+						}
+						iov = net.Buffers(iovStorage[:iovN])
+						_, werr = iov.WriteTo(st.conn)
+						clear(iovStorage[:iovN])
+					}
 				}
 			}
 			for i := range chunk {
@@ -604,22 +689,27 @@ func (s *session) pumpIn(st *stream) {
 		}
 
 		pendingStream += total
+		pendingConn += total
 		var sendStream, sendConn uint32
 		if pendingStream >= streamWindowUpdateThreshold {
 			sendStream = pendingStream
 			pendingStream = 0
 		}
-		s.mu.Lock()
-		if sendStream > 0 {
-			st.recvAvail += int64(sendStream)
+		if sendStream > 0 || pendingConn >= 32*1024 {
+			addConn := pendingConn
+			pendingConn = 0
+			s.mu.Lock()
+			if sendStream > 0 {
+				st.recvAvail += int64(sendStream)
+			}
+			s.pendingConnWindow += addConn
+			if s.pendingConnWindow >= connWindowUpdateThreshold {
+				sendConn = s.pendingConnWindow
+				s.pendingConnWindow = 0
+				s.connRecvAvail += int64(sendConn)
+			}
+			s.mu.Unlock()
 		}
-		s.pendingConnWindow += total
-		if s.pendingConnWindow >= connWindowUpdateThreshold {
-			sendConn = s.pendingConnWindow
-			s.pendingConnWindow = 0
-			s.connRecvAvail += int64(sendConn)
-		}
-		s.mu.Unlock()
 
 		if sendStream > 0 {
 			_ = s.sendWindowUpdate(st.id, sendStream)

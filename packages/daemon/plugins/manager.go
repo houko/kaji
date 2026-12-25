@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,9 +42,12 @@ type Manager struct {
 	stopGen  map[string]int
 
 	// pluginsLoaded caches store.ListPlugins() in memory; invalidated on every Manager mutation.
-	pluginsLoaded bool
-	pluginsCache  []protocol.PluginManifest
-	pluginsByID   map[string]protocol.PluginManifest
+	pluginsLoaded   bool
+	pluginsCache    []protocol.PluginManifest
+	pluginsHooksDir []string
+	pluginsByID     map[string]protocol.PluginManifest
+	slashCmdsGlobal []protocol.SlashCommand
+	slashCmdsLocal  []protocol.SlashCommand
 }
 
 func NewManager(st *store.Store) *Manager {
@@ -109,34 +113,61 @@ func (m *Manager) invalidatePluginCache() {
 	m.mu.Lock()
 	m.pluginsLoaded = false
 	m.pluginsCache = nil
+	m.pluginsHooksDir = nil
 	m.pluginsByID = nil
+	m.slashCmdsGlobal = nil
+	m.slashCmdsLocal = nil
 	m.mu.Unlock()
 }
 
-// listPlugins returns a read-only snapshot of installed plugin manifests from the in-memory cache, loading from store on first access or after any mutation.
-func (m *Manager) listPlugins() ([]protocol.PluginManifest, error) {
+// listPluginsCached returns read-only cached slices of manifests and precomputed hooks/ paths.
+func (m *Manager) listPluginsCached() ([]protocol.PluginManifest, []string, error) {
 	m.mu.Lock()
 	if m.pluginsLoaded {
 		cached := m.pluginsCache
+		hooksDirs := m.pluginsHooksDir
 		m.mu.Unlock()
-		return cached, nil
+		return cached, hooksDirs, nil
 	}
 	m.mu.Unlock()
 
 	list, err := m.store.ListPlugins()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	byID := make(map[string]protocol.PluginManifest, len(list))
-	for _, p := range list {
+	hooksDirs := make([]string, len(list))
+	var slashGlobal, slashLocal []protocol.SlashCommand
+	for i, p := range list {
 		byID[p.ID] = p
+		if p.Source != "builtin" && strings.TrimSpace(p.Path) != "" {
+			hooksDirs[i] = filepath.Join(p.Path, "hooks")
+		}
+		if p.Enabled && len(p.Commands) > 0 {
+			for _, cmd := range p.Commands {
+				cmd.Source = "plugin"
+				slashGlobal = append(slashGlobal, cmd)
+				if p.Source == "builtin" {
+					slashLocal = append(slashLocal, cmd)
+				}
+			}
+		}
 	}
 	m.mu.Lock()
 	m.pluginsCache = list
+	m.pluginsHooksDir = hooksDirs
 	m.pluginsByID = byID
+	m.slashCmdsGlobal = slashGlobal
+	m.slashCmdsLocal = slashLocal
 	m.pluginsLoaded = true
 	m.mu.Unlock()
-	return list, nil
+	return list, hooksDirs, nil
+}
+
+// listPlugins returns a read-only snapshot of installed plugin manifests from the in-memory cache, loading from store on first access or after any mutation.
+func (m *Manager) listPlugins() ([]protocol.PluginManifest, error) {
+	list, _, err := m.listPluginsCached()
+	return list, err
 }
 
 // active reports whether a plugin's contributions should run: built-ins follow their own toggle, installed plugins also need the global switch.
@@ -161,16 +192,45 @@ func activeWithGlobal(p protocol.PluginManifest, global bool) bool {
 }
 
 func (m *Manager) List() ([]protocol.PluginManifest, error) {
-	cached, err := m.listPlugins()
+	cached, hooksDirs, err := m.listPluginsCached()
 	if err != nil {
 		return nil, err
 	}
-	global := m.GlobalEnabled()
+	m.mu.Lock()
+	global := m.global
+	hasProcs := len(m.procs) > 0
+	var procsCopy map[string]*pluginProcess
+	if hasProcs {
+		procsCopy = make(map[string]*pluginProcess, len(m.procs))
+		for id, proc := range m.procs {
+			procsCopy[id] = proc
+		}
+	}
+	m.mu.Unlock()
+
 	list := make([]protocol.PluginManifest, len(cached))
 	copy(list, cached)
 	for i := range list {
-		list[i].Status, list[i].StatusError = m.statusWithGlobal(list[i], global)
-		list[i].ActiveHooks = m.activeHooksWithGlobal(list[i], global)
+		p := &list[i]
+		var proc *pluginProcess
+		if hasProcs {
+			proc = procsCopy[p.ID]
+		}
+		if !activeWithGlobal(*p, global) {
+			p.Status, p.StatusError = protocol.PluginStatusDisabled, ""
+			continue
+		}
+		if p.Server != nil && len(p.Server.Command) > 0 {
+			if proc == nil {
+				p.Status, p.StatusError = protocol.PluginStatusStopped, ""
+			} else {
+				p.Status, p.StatusError = proc.currentStatus()
+			}
+		}
+		if proc != nil && !proc.alive() {
+			proc = nil
+		}
+		p.ActiveHooks = activeHooksResolved(*p, hooksDirs[i], proc)
 	}
 	return list, nil
 }
@@ -395,22 +455,21 @@ func (m *Manager) Remove(id string) error {
 
 // SlashCommands aggregates all slash commands contributed by enabled plugins.
 func (m *Manager) SlashCommands() []protocol.SlashCommand {
-	list, err := m.listPlugins()
-	if err != nil {
+	if _, _, err := m.listPluginsCached(); err != nil {
 		return nil
 	}
-	global := m.GlobalEnabled()
-	var out []protocol.SlashCommand
-	for _, p := range list {
-		if !activeWithGlobal(p, global) {
-			continue
-		}
-		for _, cmd := range p.Commands {
-			cmd.Source = "plugin"
-			out = append(out, cmd)
-		}
+	m.mu.Lock()
+	var src []protocol.SlashCommand
+	if m.global {
+		src = m.slashCmdsGlobal
+	} else {
+		src = m.slashCmdsLocal
 	}
-	return out
+	m.mu.Unlock()
+	if len(src) == 0 {
+		return nil
+	}
+	return slices.Clone(src)
 }
 
 // HookResult records the outcome of running one plugin's lifecycle hook script.
@@ -473,9 +532,15 @@ func hookDirScripts(pluginPath string) map[string]string {
 	if strings.TrimSpace(pluginPath) == "" {
 		return nil
 	}
-	hooksDir := filepath.Join(pluginPath, "hooks")
-	info, err := os.Stat(hooksDir)
-	if err != nil || !info.IsDir() {
+	return hookDirScriptsAt(filepath.Join(pluginPath, "hooks"))
+}
+
+func hookDirScriptsAt(hooksDir string) map[string]string {
+	if hooksDir == "" {
+		return nil
+	}
+	mt, isDir := statDirModTime(hooksDir)
+	if !isDir {
 		hookDirCacheMu.RLock()
 		_, existed := hookDirCache[hooksDir]
 		hookDirCacheMu.RUnlock()
@@ -486,7 +551,6 @@ func hookDirScripts(pluginPath string) map[string]string {
 		}
 		return nil
 	}
-	mt := info.ModTime().UnixNano()
 	hookDirCacheMu.RLock()
 	cached, ok := hookDirCache[hooksDir]
 	hookDirCacheMu.RUnlock()
@@ -536,6 +600,20 @@ func scriptHookPath(p protocol.PluginManifest, hookName string) string {
 	}
 	if scripts := hookDirScripts(p.Path); scripts != nil {
 		return scripts[hookName]
+	}
+	return ""
+}
+
+func scriptHookPathAt(p protocol.PluginManifest, hooksDir, hookName string) string {
+	if p.Hooks != nil {
+		if rel := strings.TrimSpace(p.Hooks[hookName]); rel != "" {
+			return rel
+		}
+	}
+	if hooksDir != "" {
+		if scripts := hookDirScriptsAt(hooksDir); scripts != nil {
+			return scripts[hookName]
+		}
 	}
 	return ""
 }

@@ -5,6 +5,8 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"reflect"
+	"slices"
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -191,6 +193,100 @@ func BenchmarkPrincipalAuthorizeAndCheckReadDir(b *testing.B) {
 	})
 	// Keep json import used if needed
 	_ = json.RawMessage{}
+}
+
+func BenchmarkPrincipalAuthorizeAndCheckReadDirTyped(b *testing.B) {
+	read := benchPresetPrincipal(b, protocol.MCPClientRead)
+	c := &catalog{
+		principal: &read,
+		resolvePrincipal: func(id string) (protocol.AccessPrincipal, bool) {
+			return read, true
+		},
+		readDir: func(context.Context, string) error { return nil },
+	}
+	type gitStatusIn struct {
+		Cwd string `json:"cwd"`
+	}
+	type listAgentsIn struct {
+		WorkspaceID string `json:"workspace_id,omitempty"`
+	}
+	ctx := context.Background()
+	withCwd := gitStatusIn{Cwd: "/tmp/repo"}
+	withoutCwd := listAgentsIn{WorkspaceID: "ws-1"}
+	withSpec := lookupCwdFieldSpec(reflect.TypeFor[gitStatusIn]())
+	withoutSpec := lookupCwdFieldSpec(reflect.TypeFor[listAgentsIn]())
+
+	b.Run("with_cwd", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			if err := authorizeAndCheckReadDirTyped(c, ctx, "git_status", protocol.PermWorkspaceRead, true, true, &withCwd, withSpec); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("without_cwd", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			if err := authorizeAndCheckReadDirTyped(c, ctx, "list_sessions", protocol.PermWorkspaceRead, true, false, &withoutCwd, withoutSpec); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+func TestToolNamesCacheIsolationAndInvalidation(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	reg := providers.NewPracticeRegistry()
+	defer reg.Close()
+	am, err := session.NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := protocol.DaemonConfig{}
+	srv := NewServer(st, am, git.NewService(), ExtendedDeps{
+		Ops:    &fakeOps{},
+		Config: func() protocol.DaemonConfig { return cfg },
+	})
+
+	owner1 := srv.ToolNames("")
+	if len(owner1) == 0 {
+		t.Fatal("expected owner tools")
+	}
+	savedFirst := owner1[0]
+	owner1[0] = "mutated_tool_name"
+	owner2 := srv.ToolNames("")
+	if owner2[0] != savedFirst {
+		t.Fatalf("cache was mutated through returned slice: got %q want %q", owner2[0], savedFirst)
+	}
+
+	cfg.DisabledKajiToolGroups = []string{protocol.KajiToolGroupSchedules}
+	owner3 := srv.ToolNames("")
+	if slices.Contains(owner3, "create_schedule") {
+		t.Fatal("disabled schedule group still present in cached ToolNames")
+	}
+
+	readPerms, readMode, err := protocol.MCPClientPresetGrant(protocol.MCPClientRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePerms, writeMode, err := protocol.MCPClientPresetGrant(protocol.MCPClientSupervised)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pRead := protocol.AccessPrincipal{ID: "p1", Permissions: readPerms, MaxSessionMode: readMode}
+	pWrite := protocol.AccessPrincipal{ID: "p1", Permissions: writePerms, MaxSessionMode: writeMode}
+	if slices.Contains(srv.PrincipalToolNames(pRead), "create_session") {
+		t.Fatal("read principal should not see create_session")
+	}
+	if !slices.Contains(srv.PrincipalToolNames(pWrite), "create_session") {
+		t.Fatal("write principal should see create_session")
+	}
 }
 
 func TestExtractCwdEquivalence(t *testing.T) {
