@@ -583,6 +583,8 @@ type DaemonConfig struct {
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
 	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
+	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
+	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`
 }
 
 // ChildSessionModel is a provider with one of its models and thinking levels, each its own default when empty.

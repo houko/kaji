@@ -1,6 +1,6 @@
 //go:build !js && !ios && !android
 
-// Package rollout follows a branch and rolls the daemon of every new commit out to all nodes: it waits until the merges pause, builds the CLI on this computer, brings it to one node after the other and lets the load balancer there (package cluster) replace the daemon. It needs git and Go, but no CI and no published release.
+// Package rollout follows a branch and rolls the daemon of every new commit out to all nodes: it waits until the merges pause, builds the CLI on this computer, uploads it when a Target is set, brings it to one node after the other and lets the load balancer there (package cluster) replace the daemon. It needs git and Go, but no CI and no published release.
 package rollout
 
 import (
@@ -18,11 +18,12 @@ import (
 
 // Phases of a Rollout.
 const (
-	PhaseBuilding = "building"
-	PhaseRolling  = "rolling"
-	PhaseWaiting  = "waiting" // some nodes are busy or out of reach; they are tried again
-	PhaseDone     = "done"
-	PhaseFailed   = "failed" // the remaining nodes keep their version until the next commit
+	PhaseBuilding  = "building"
+	PhaseUploading = "uploading"
+	PhaseRolling   = "rolling"
+	PhaseWaiting   = "waiting" // some nodes are busy or out of reach; they are tried again
+	PhaseDone      = "done"
+	PhaseFailed    = "failed" // the remaining nodes keep their version until the next commit
 )
 
 // State is what a watch knows. It is kept in state.json so that a restart goes on where the last one stopped.
@@ -73,13 +74,17 @@ type Runner struct {
 	Fetch func(ctx context.Context) error
 	Build func(ctx context.Context, commit string) (Build, error)
 	Nodes func(ctx context.Context) ([]Node, error)
-	Log   func(format string, args ...any)
+	// Target gets each build before the first node does. It is nil when the nodes receive builds over SSH.
+	Target Target
+	Log    func(format string, args ...any)
 	// Poll is how often the branch is looked at. Quiet and Limit are the debounce (see Pending). Retry is how soon waiting nodes are tried again, and Check how often all nodes are checked after a rollout.
 	Poll, Quiet, Limit, Retry, Check time.Duration
 
 	state State
 	// next is when the nodes are looked at again.
 	next time.Time
+	// uploadAt is when an upload that failed is tried again.
+	uploadAt time.Time
 }
 
 func statePath(dir string) string   { return filepath.Join(dir, "state.json") }
@@ -163,7 +168,7 @@ func (r *Runner) step(ctx context.Context) error {
 		err = fmt.Errorf("look at the branch: %w", err)
 	}
 	if p := r.state.Pending; p != nil {
-		if p.due(time.Now(), r.Quiet, r.Limit) {
+		if p.due(time.Now(), r.Quiet, r.Limit) && !time.Now().Before(r.uploadAt) {
 			err = errors.Join(err, r.start(ctx))
 		}
 		// Nodes that still wait for the last build skip it.
@@ -182,6 +187,7 @@ func (r *Runner) observe(head string) error {
 	switch {
 	case requested:
 		r.state.Pending = &Pending{Commit: head, Since: now.Add(-r.Limit), Changed: now}
+		r.uploadAt = time.Time{}
 	case r.state.Head == head:
 		return nil
 	case r.state.Head == "":
@@ -200,7 +206,7 @@ func (r *Runner) observe(head string) error {
 	return r.save()
 }
 
-// start builds the pending commit and rolls it out. The commit stays pending until it is built, so that a restart does not lose it.
+// start builds the pending commit and rolls it out. The commit stays pending until it is built and uploaded, so that a restart does not lose it.
 func (r *Runner) start(ctx context.Context) error {
 	commit := r.state.Pending.Commit
 	if err := r.Fetch(ctx); err != nil {
@@ -216,13 +222,44 @@ func (r *Runner) start(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	r.state.Pending = nil
 	if err != nil {
+		r.state.Pending = nil
 		return r.fail(ro, "build: "+err.Error())
 	}
-	ro.Version, ro.Phase = build.Version, PhaseRolling
+	ro.Version = build.Version
+	if r.Target != nil {
+		if err := r.upload(ctx, build); err != nil {
+			return err
+		}
+	}
+	r.state.Pending = nil
+	ro.Phase = PhaseRolling
 	r.Log("rolling out %s (%s)", build.Version, short(commit))
 	return r.roll(ctx, build)
+}
+
+// upload brings the build to the target. A failure says nothing about the build, so it is tried again.
+func (r *Runner) upload(ctx context.Context, build Build) error {
+	ro := r.state.Rollout
+	ro.Phase = PhaseUploading
+	if err := r.save(); err != nil {
+		return err
+	}
+	r.Log("uploading %s to %s", build.Version, r.Target)
+	uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	if err := r.Target.Upload(uctx, build); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r.uploadAt = time.Now().Add(r.Retry)
+		ro.Error = fmt.Sprintf("upload to %s: %v", r.Target, err)
+		return errors.Join(errors.New(ro.Error), r.save())
+	}
+	if err := r.Target.Prune(uctx, build); err != nil && ctx.Err() == nil {
+		r.Log("old builds could not be removed from %s: %v", r.Target, err)
+	}
+	return nil
 }
 
 // resume goes on with the last rollout: nodes that were busy or out of reach get it, and nodes that lost it, for example by a restart of the computer, get it again.

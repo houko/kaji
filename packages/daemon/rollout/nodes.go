@@ -19,7 +19,7 @@ const (
 	hostPlatform = runtime.GOOS + "/" + runtime.GOARCH
 	// resultPrefix marks the result line of `kaji rollout apply`, which a login shell may surround with text of its own.
 	resultPrefix = "KAJI-ROLLOUT "
-	// nodeTimeout covers sending the build over a slow connection and rolling it in.
+	// nodeTimeout covers bringing the build there over a slow connection and rolling it in.
 	nodeTimeout  = 20 * time.Minute
 	probeTimeout = time.Minute
 )
@@ -38,6 +38,8 @@ type NodeOptions struct {
 	Home          string
 	Soak          time.Duration
 	ReplacePinned bool
+	// Target is where the SSH hosts download the build. When it is nil they receive it over SSH.
+	Target Target
 }
 
 // Nodes returns the local daemon, which proves a build first, and then a node for each saved host.
@@ -122,7 +124,11 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry bool) Result {
 	if retry {
 		args = append(args, "--retry")
 	}
-	out, err := sshtunnel.RunDelivered(ctx, n.target, sshtunnel.LocalBinary{Path: bin.Path, Platform: probe.Platform, Version: b.Version, SHA256: bin.SHA256, Size: bin.Size}, b.name(platform), args...)
+	var link sshtunnel.Link
+	if n.opts.Target != nil {
+		link = func(ctx context.Context) (string, error) { return n.opts.Target.Link(ctx, b, platform) }
+	}
+	out, err := sshtunnel.RunDelivered(ctx, n.target, sshtunnel.LocalBinary{Path: bin.Path, Platform: probe.Platform, Version: b.Version, SHA256: bin.SHA256, Size: bin.Size}, b.name(platform), link, args...)
 	if err != nil {
 		return undelivered(err)
 	}

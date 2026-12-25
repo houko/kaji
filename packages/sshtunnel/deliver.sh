@@ -1,6 +1,7 @@
 # Installs a kaji build beside the others of a host's Kaji home and runs it, streamed over `ssh <host> bash -s -- <args>`. The running daemon is left to that build.
 # Arguments: <name> <size> <sha256> <source> <kaji arguments...>
 #   source "stdin":     the binary follows this script on stdin.
+#   source "url":       a line with the address to download the binary from follows this script on stdin. It is a line and not an argument because it may be signed, and other users of the host can see arguments.
 #   source "installed": it was delivered before; prints MISSING when it is not there or differs.
 # Prints "ERROR <code> <detail>" when it cannot install the build, and otherwise what the build prints.
 # Everything runs inside main, which bash parses in full before it reads the streamed binary.
@@ -17,11 +18,16 @@ main() {
 	dir="$builds/versions/$name"
 	bin="$dir/kaji-cli"
 
-	if [ "$source" = "stdin" ]; then
+	if [ "$source" != "installed" ]; then
 		mkdir -p "$dir" || fail install_failed "cannot create $dir"
 		tmp="$builds/.receiving.$$"
 		trap 'rm -f "$tmp"' EXIT
-		head -c "$size" >"$tmp" || fail install_failed "cannot write $tmp"
+		if [ "$source" = "url" ]; then
+			IFS= read -r url || fail download_failed "no address"
+			download
+		else
+			head -c "$size" >"$tmp" || fail install_failed "cannot write $tmp"
+		fi
 		have=$(sha256 "$tmp")
 		[ "$have" = "$want" ] || fail checksum_mismatch "got $have, want $want"
 		chmod 700 "$tmp" && mv -f "$tmp" "$bin" || fail install_failed "cannot move $tmp"
@@ -34,6 +40,17 @@ main() {
 	# A lost connection must not end the build while the load balancer changes daemons.
 	trap : HUP PIPE TERM
 	"$bin" --home "$home" "$@" </dev/null
+}
+
+# download fetches $url to $tmp. Its messages leave the address out.
+download() {
+	if command -v curl >/dev/null 2>&1; then
+		err=$(printf 'url = "%s"\n' "$url" | curl -fsSL --globoff --retry 2 --connect-timeout 15 --speed-limit 1000 --speed-time 30 --max-filesize "$size" -o "$tmp" --config - 2>&1) || fail download_failed "$(printf '%s' "$err" | tr '\n' ' ')"
+	elif command -v wget >/dev/null 2>&1; then
+		wget -q -T 30 -O "$tmp" "$url" 2>/dev/null || fail download_failed "wget ended with status $?"
+	else
+		fail no_downloader "neither curl nor wget is installed"
+	fi
 }
 
 fail() {
