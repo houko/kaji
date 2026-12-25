@@ -90,9 +90,11 @@ func (d *Daemon) startConnectedHosts() {
 	d.conn.links = hub.NewLinkManager(d.store, d.cfgMgr.ServerID(), func() {
 		d.broadcastHostsChanged()
 		d.mirrorHostsChanged()
+		d.control.hostsChanged()
 	})
 	d.startMirrors()
 	d.conn.links.Sync()
+	d.control.start()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {

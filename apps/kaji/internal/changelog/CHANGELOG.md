@@ -17,6 +17,7 @@ Agents you manage are now called sessions.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - On phones, the message field of a conversation shows again while you are not writing in it.
+- One daemon can be the control center of your computers: it reports sessions that finish, fail or need an answer to a webhook, sends a regular digest, and `kaji control` gives each task to one session only.
 
 ## 0.1.1 - 2026-12-25
 

@@ -99,6 +99,41 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 
 Events arrive one at a time and in order. One that fails is tried up to five times, and `id` stays the same. `sequence` counts up from 1 at each start of the daemon, so a gap means that events were lost: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
 
+### Control center
+
+Whoever gives out work to several computers, a person or a manager agent, can follow all of it in one place. Any daemon can be the control center: it follows its connected hosts (`kaji-cli hub`) over the links it already has, so the hosts need no configuration, only a Kaji that knows the feature. Where work runs does not change.
+
+```bash
+kaji-cli daemon config set control_center.enabled true
+kaji-cli daemon config set control_center.webhook_url http://127.0.0.1:9000/manager
+kaji-cli daemon config set control_center.secret "$SECRET"            # optional: signs each delivery
+kaji-cli daemon config set control_center.digest_interval 30m         # optional: 1h without it, off for none
+kaji-cli daemon config set control_center.events '[session.question]' # optional: the events below without it
+```
+
+The webhook works as the [event webhook](#event-webhook) does, which stays separate and reports on its own daemon only. Each event also has `serverId` and `hostName` of the daemon it is from, and `taskKey` when its session works on a registered task. These are sent at once:
+
+| Event | Sent when |
+| --- | --- |
+| `session.idle`, `session.failed` | a session is done, or a turn failed |
+| `session.question` | a session waits for a permission or an answer |
+| `host.offline`, `host.online` | a host has been away for 15 seconds, or is back |
+
+`control_center.events` can also name every event of the event webhook. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, and `digest.hosts` counts the sessions of each host by state. What happens on a host during a short loss of the link is sent when it is back. Events are not kept while the control center itself is down; the next digest shows the current state.
+
+A task is registered under a key of your choice, such as an issue ID, and starts one session however often it is given out:
+
+```bash
+kaji-cli control register PROJ-42 "Fix the login redirect" --provider claude --eta 2h --on auto   # on the least loaded host
+kaji-cli control register PROJ-42 "Fix the login redirect"                                        # answers with the same session
+kaji-cli control register PROJ-42 "Fix the login redirect" --provider claude --override           # starts another; the first goes on
+kaji-cli control register PROJ-43 --session <session-id>                                          # a session that exists
+kaji-cli control status                                                                           # hosts, tasks and the next digest
+kaji-cli control digest --send                                                                    # the digest now
+```
+
+The key is free again once its session is archived. A task follows its session when that moves to another host.
+
 ### Updates
 
 In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
