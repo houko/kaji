@@ -101,7 +101,7 @@ What changed since the first release.
 - `kaji secret` refuses an empty `--project` or `--workspace` instead of acting on the whole daemon.
 - `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read.
 - `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
-- `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
+- `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time. `kaji send` also ends with an error, not with the answer to another message, when its message was withdrawn from the queue.
 - A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
 - `kaji run`, `kaji workspace create`, `kaji worktree create`, `kaji pr checkout` and `kaji arena` wait as long as a large repository needs for its worktree, and `kaji pr checkout --prompt` checks its agent before it creates anything.
 - `kaji run` and `kaji workspace create` say so when a branch is in use elsewhere and the workspace gets a new one.
@@ -109,8 +109,9 @@ What changed since the first release.
 - Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer` and `tunnel expose --local-host`.
 - `kaji agent update` moves an agent to another provider or model, and `--option key=value` on `kaji run`, `kaji agent update` and `kaji profile` sets the options that `kaji provider models --options` lists.
 - `kaji agent goal show` and `kaji agent inspect` show an agent's goal, and `inspect` also its usage limit and background work.
-- `kaji run`, `kaji schedule` and `kaji board` accept a model the provider runs without listing it, and refuse one it does not have before anything is created.
+- `kaji run`, `kaji schedule`, `kaji board` and `kaji arena` accept a model the provider runs without listing it, and refuse one it does not have before anything is created.
 - `kaji bot`, `kaji board` and `kaji studio` refuse a provider or model that does not exist, and a bot that moves to another provider no longer keeps the old model.
+- A relative path given to a `kaji` command means the folder in the current directory, also when that does not exist, and is refused for a daemon on another computer.
 - The daemon can post to a webhook when an agent starts, finishes, fails, needs an answer or turns idle and when the computer runs short of CPU, memory or disk; set it with `kaji daemon config set event_webhook.url`.
 
 ### Everything else
