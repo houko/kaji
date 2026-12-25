@@ -43,7 +43,7 @@ func TestComposerSaysWhatReturnDoes(t *testing.T) {
 	}
 	agent := func(provider string, status protocol.SessionStatus, asks ...protocol.SessionPermissionRequest) {
 		app.Post(func() {
-			s.Agents.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Provider: provider, Status: status, PendingPermissions: asks}})
+			s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Provider: provider, Status: status, PendingPermissions: asks}})
 		})
 	}
 

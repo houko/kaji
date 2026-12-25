@@ -62,7 +62,7 @@ func ComposerSaysWhatReturnDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Watch the build", InitialSession: &protocol.SessionConfig{Provider: "harbor", Model: "kaji-fast", Mode: "default", ThinkingOption: "medium", Title: "Watch the build"}})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	fixture.RevealRow(app, res.Workspace.ID)
@@ -128,7 +128,7 @@ func ComposerSaysWhatReturnDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:session-tab-"+other.ID, 5*time.Second)
-	app.Press("id:session-tab-" + res.Agent.ID)
+	app.Press("id:session-tab-" + res.Session.ID)
 	app.Post(func() { st.OpenSessionSplit(other.ID) })
 	app.WaitFor("id:pane-session-split", 5*time.Second)
 	says("session-split-composer", queues)

@@ -18,7 +18,7 @@ func TestComposerTakesTheSettingsOfTheOpenAgent(t *testing.T) {
 		}
 	}
 	_, s, _ := startArchiveApp(t, "a", "b")
-	s.Agents.Set([]protocol.SessionSnapshot{
+	s.Sessions.Set([]protocol.SessionSnapshot{
 		{ID: "ag-a", WorkspaceID: "a", Provider: "claude", Model: "opus", Mode: "plan", ThinkingOption: "high"},
 		{ID: "ag-b", WorkspaceID: "b", Provider: "codex", Model: "gpt-6-luna", Mode: "full-access", ThinkingOption: "low"},
 		{ID: "ag-plain", WorkspaceID: "b", Provider: "pi"},
