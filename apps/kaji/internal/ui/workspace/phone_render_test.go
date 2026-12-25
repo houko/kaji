@@ -86,6 +86,9 @@ func TestPhoneThreadFitsANarrowPhone(t *testing.T) {
 					t.Errorf("%s is missing", id)
 				}
 			}
+			if w := app.FindMounted("id:session-composer-input").WindowFrame().Size.Width; w < 120 {
+				t.Errorf("the closed composer leaves %.0f points to write in", w)
+			}
 			for _, role := range []string{"button", "tab", "switch"} {
 				for _, v := range app.Query("role:" + role) {
 					f, slop := v.WindowFrame(), v.Props.HitSlop

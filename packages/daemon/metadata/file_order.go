@@ -4,14 +4,19 @@ package metadata
 
 import (
 	"context"
-	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/protocol/diffrank"
 )
+
+const fileOrderContract = "Order the changed files of a code change for a reviewer reading it top to bottom.\n" +
+	"Put first the files that explain the change: entry points and the core of the change, then the interfaces, protocols and schemas it touches, then the remaining sources. Place each test right after the source it covers, and documentation last.\n" +
+	"Return every path from the list exactly once, spelled exactly as given. Do not add, drop or rename paths.\n" +
+	"Do not read files, write files, run tools, or execute commands."
 
 // fileOrderTimeout bounds the model's ordering of a diff, which the diff pane waits on in the background; past it the heuristic order stands.
 const fileOrderTimeout = 90 * time.Second
@@ -35,25 +40,35 @@ type fileOrderReply struct {
 
 // FileOrderPrompt renders the prompt that asks for a reading order of the hand-written files of a diff, the heuristic order offered as the starting point.
 func FileOrderPrompt(files []protocol.CheckoutDiffRankFile, heuristic []string) string {
-	byPath := make(map[string]protocol.CheckoutDiffRankFile, len(files))
-	for _, f := range files {
-		byPath[f.Path] = f
+	byPath := make(map[string]int, len(files))
+	listEst := len("Changed files (status, path, lines added and deleted), in a suggested order:")
+	for i := range files {
+		byPath[files[i].Path] = i
+		listEst += 16 + len(files[i].Status) + len(files[i].Path)
 	}
-	var list strings.Builder
-	list.WriteString("Changed files (status, path, lines added and deleted), in a suggested order:")
+	var b strings.Builder
+	writeMetadataPromptHeader(&b, PromptOptions{
+		Contract: fileOrderContract,
+		After:    "Return JSON only with a single field 'paths'.",
+	}, listEst)
+	b.WriteString("\n\nChanged files (status, path, lines added and deleted), in a suggested order:")
+	var numBuf [24]byte
 	for _, p := range heuristic {
-		f := byPath[p]
-		fmt.Fprintf(&list, "\n%s\t%s\t(+%d -%d)", f.Status, f.Path, f.Additions, f.Deletions)
+		var f protocol.CheckoutDiffRankFile
+		if idx, ok := byPath[p]; ok {
+			f = files[idx]
+		}
+		b.WriteByte('\n')
+		b.WriteString(f.Status)
+		b.WriteByte('\t')
+		b.WriteString(f.Path)
+		b.WriteString("\t(+")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(f.Additions), 10))
+		b.WriteString(" -")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(f.Deletions), 10))
+		b.WriteByte(')')
 	}
-	return BuildMetadataPrompt(PromptOptions{
-		Contract: strings.Join([]string{
-			"Order the changed files of a code change for a reviewer reading it top to bottom.",
-			"Put first the files that explain the change: entry points and the core of the change, then the interfaces, protocols and schemas it touches, then the remaining sources. Place each test right after the source it covers, and documentation last.",
-			"Return every path from the list exactly once, spelled exactly as given. Do not add, drop or rename paths.",
-			"Do not read files, write files, run tools, or execute commands.",
-		}, "\n"),
-		After: "Return JSON only with a single field 'paths'.\n\n" + list.String(),
-	})
+	return b.String()
 }
 
 // RankDiffFiles orders a diff's files for reading. A diff outside protocol.DiffRankMinFiles..DiffRankMaxFiles files is skipped. Otherwise the metadata model orders the hand-written files when metadata generation is configured with models, its answer accepted only as a permutation of them, and the heuristic order stands in whenever it is not; generated files always come last, in heuristic order.

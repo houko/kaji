@@ -164,8 +164,8 @@ func BenchmarkMachineContext_100Steps(b *testing.B) {
 	b.ResetTimer()
 	for b.Loop() {
 		c := e.machineContext(run)
-		if len(c.outputs) != 100 {
-			b.Fatalf("outputs=%d", len(c.outputs))
+		if c.resolve("steps.step_99.output") != "ok" {
+			b.Fatalf("unexpected resolve")
 		}
 	}
 }
@@ -270,5 +270,55 @@ func TestExtractJSONObjectFlatParity(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMachineContextLazyLookupAndExprLitParity(t *testing.T) {
+	now := time.Now().UTC()
+	run := &protocol.WorkflowRun{
+		ID:        "wfrun-parity",
+		Variables: map[string]string{"env": "prod", "num": "0"},
+		Steps:     make([]protocol.WorkflowStepRun, 25),
+	}
+	for i := range 25 {
+		run.Steps[i] = protocol.WorkflowStepRun{
+			StepID:     fmt.Sprintf("step_%d", i),
+			Output:     fmt.Sprintf("out-%d", i),
+			ExitCode:   i % 2,
+			FinishedAt: &now,
+			WorkflowAttemptFields: protocol.WorkflowAttemptFields{
+				Outcome: "ok",
+				Outputs: map[string]any{"v": i},
+			},
+		}
+	}
+	e := &Engine{}
+	c := e.machineContext(run)
+	// Exercise single lookup, cached repeat lookup, 2nd distinct lookup, and 3rd lookup (builds stepIdx).
+	for _, idx := range []int{24, 24, 10, 0, 15, 24} {
+		want := fmt.Sprintf("out-%d", idx)
+		if got := c.resolve(fmt.Sprintf("steps.step_%d.output", idx)); got != want {
+			t.Fatalf("step_%d output = %v, want %q", idx, got, want)
+		}
+	}
+	if got := c.resolve("steps.missing.output"); got != nil {
+		t.Fatalf("missing output = %v, want nil", got)
+	}
+	// Verify specialized literal comparison nodes.
+	for _, tc := range []struct {
+		expr string
+		want bool
+	}{
+		{`inputs.env == 'prod'`, true},
+		{`inputs.env != 'staging'`, true},
+		{`inputs.num == 0`, true},
+		{`steps.step_0.exitCode == 0`, true},
+		{`steps.step_1.exitCode == 0`, false},
+		{`steps.missing.outcome ?? 'fallback' == 'fallback'`, true},
+	} {
+		ok, err := evalCondition(tc.expr, c)
+		if err != nil || ok != tc.want {
+			t.Fatalf("evalCondition(%q) = (%v, %v), want (%v, nil)", tc.expr, ok, err, tc.want)
+		}
 	}
 }
