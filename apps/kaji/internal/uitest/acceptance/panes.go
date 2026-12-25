@@ -257,7 +257,9 @@ func AcceptPanes(t *testing.T) {
 	app.Press("id:btn-terminal-find")
 	app.WaitFor("id:find-input", 3*time.Second)
 	app.Type("id:find-input", "accept")
-	time.Sleep(500 * time.Millisecond)
+	app.WaitUntil(3*time.Second, func() bool {
+		return app.Exists("id:find-count") && strings.Contains(app.Find("id:find-count").Text, "/")
+	})
 	app.Settle()
 	app.Screenshot("accept-panes-09-terminal-find")
 	app.Press("id:find-close")
