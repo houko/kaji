@@ -122,7 +122,7 @@ func ComposerPowerTools(t *testing.T) {
 	app.WaitFor("text:/^pasted-[0-9a-f]+\\.txt$/", 5*time.Second)
 }
 
-// AttachmentsSentAlone covers a prompt that is only a file: Send takes it from an existing agent's composer and from a new agent's, which is named after the file.
+// AttachmentsSentAlone covers a prompt that is only a file: Send takes it from an existing agent's composer and from a new agent's, which is named after the file, and Send's ▾ starts one in the background.
 func AttachmentsSentAlone(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 
@@ -130,10 +130,14 @@ func AttachmentsSentAlone(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	paste := func(name string) {
+	attach := func(name string) {
 		t.Helper()
 		app.Paste("id:agent-composer-input", core.PasteEvent{Files: []core.PastedFile{{Name: name, MIME: "text/plain", Data: []byte("exit status 1\n")}}})
 		app.WaitFor("id:agent-composer >> text:"+name, 5*time.Second)
+	}
+	paste := func(name string) {
+		t.Helper()
+		attach(name)
 		app.Focus("id:agent-composer-input")
 		app.Key("enter")
 		app.WaitFor("id:user-message >> text:"+name, 8*time.Second)
@@ -159,6 +163,15 @@ func AttachmentsSentAlone(t *testing.T) {
 	app.WaitFor("id:agent-tab-"+agents[i].ID, 5*time.Second)
 	app.Settle()
 	app.Screenshot("attachments-alone/02-new-agent")
+
+	// Send's ▾ takes a file alone too.
+	fixture.NewAgentDraft(app)
+	attach("trace.txt")
+	app.Press("id:composer-send-options")
+	app.WaitFor("id:composer-send-background", 3*time.Second)
+	app.Press("id:composer-send-background")
+	app.WaitForGone("id:agent-composer >> text:trace.txt", 3*time.Second)
+	app.WaitFor("id:composer-background-start", 5*time.Second)
 }
 
 // ComposerPromptLinks covers prompt links, Paste as text and copying a prompt link from a sent message. It runs headless: nsgotest delivers links and its own clipboard only there on desktop.

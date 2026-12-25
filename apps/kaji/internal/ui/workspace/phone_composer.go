@@ -613,7 +613,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 		)}},
 		phone.Sheet{TestID: "composer-more-sheet", Open: c.more.Get, OnClose: func() { c.more.Set(false) }, Title: words(locales.ComposerSendOptions), NoTitle: true, Children: []core.Node{
 			phone.Actions(cx,
-				phone.ActionRow{TestID: "composer-send-and-new", Icon: lucide.SquarePen, Text: words(locales.PhThreadSendNew), Disabled: func() bool { return strings.TrimSpace(app.ComposerDraft.Get()) == "" }, OnPress: leave(c.more, func() { app.SendPromptAndNew(app.ComposerDraft.GetUntracked()) })},
+				phone.ActionRow{TestID: "composer-send-and-new", Icon: lucide.SquarePen, Text: words(locales.PhThreadSendNew), Disabled: empty, OnPress: leave(c.more, func() { app.SendPromptAndNew(app.ComposerDraft.GetUntracked()) })},
 				phone.ActionRow{TestID: "composer-stash-prompt", Icon: lucide.Archive, Text: words(locales.PhThreadStash), Disabled: empty, OnPress: leave(c.more, func() { app.Chat.StashComposer() })},
 				phone.ActionRow{TestID: "composer-send-more", Icon: lucide.Ellipsis, Text: words(locales.ComposerSendMore), OnPress: leave(c.more, app.Shell.OpenComposerCommands)},
 			),
