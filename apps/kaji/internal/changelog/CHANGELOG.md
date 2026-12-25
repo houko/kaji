@@ -82,6 +82,7 @@ Agents you manage are now called sessions.
 - One daemon can be the control center of your computers: it reports sessions that finish, fail or need an answer to a webhook, sends a regular digest, and `kaji control` gives each task to one session only.
 - Icon buttons ease into their hover and pressed colors like the other buttons again.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
+- On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
 
 ## 0.1.1 - 2026-12-25
 

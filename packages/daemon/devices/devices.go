@@ -4,6 +4,7 @@
 package devices
 
 import (
+	"runtime"
 	"sync"
 	"time"
 
@@ -35,8 +36,19 @@ type Attached struct {
 	listed time.Time
 }
 
-// New returns the Android devices and emulators adb knows.
-func New() *Attached { return newAttached(newADB().devices) }
+// New returns the Android devices and emulators adb knows and, on a Mac, the booted iOS simulators, which kaji, the command line program, operates.
+func New(kaji string) *Attached {
+	android := newADB()
+	if runtime.GOOS != "darwin" {
+		return newAttached(android.devices)
+	}
+	ios := newSimctl(kaji)
+	return newAttached(func() []device {
+		sims := make(chan []device, 1)
+		go func() { sims <- ios.devices() }()
+		return append(android.devices(), <-sims...)
+	})
+}
 
 func newAttached(list func() []device) *Attached {
 	return &Attached{list: list, ids: map[string]int{}, byID: map[int]device{}}

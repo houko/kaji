@@ -40,6 +40,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		toolcmd.NewAgentWorkerCmd(),
 		toolcmd.NewEveryAPIShimCmd(),
 		toolcmd.NewRemoteVideoCmd(),
+		toolcmd.NewIOSSimulatorCmd(),
 		gitcmd.NewCheckoutCmd(),
 		gitcmd.NewPRCmd(),
 		automationcmd.NewArenaCmd(),
