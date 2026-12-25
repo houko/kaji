@@ -208,7 +208,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 										TestID:    "plugin-remove-" + item().ID,
 										Icon:      lucide.Trash,
 										Size:      26,
-										LabelFunc: func() string { return locales.AgentDelete(cx) },
+										LabelFunc: func() string { return locales.SessionDelete(cx) },
 										OnPress: func() {
 											cl := app.Client()
 											if cl == nil {

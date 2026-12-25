@@ -18,17 +18,17 @@ import (
 // DefaultMaxRetries matches Paseo's structured run: the first attempt plus two corrective re-prompts.
 const DefaultMaxRetries = 2
 
-// Caller sends one prompt to the agent and returns its final assistant message.
+// Caller sends one prompt to the session and returns its final assistant message.
 type Caller func(ctx context.Context, prompt string) (string, error)
 
-// ResponseError reports that the agent never produced JSON matching the schema.
+// ResponseError reports that the session never produced JSON matching the schema.
 type ResponseError struct {
 	LastResponse     string
 	ValidationErrors []string
 }
 
 func (e *ResponseError) Error() string {
-	return "agent response did not match the required JSON schema"
+	return "session response did not match the required JSON schema"
 }
 
 // Schema is a parsed JSON Schema ready for validation.
@@ -212,7 +212,7 @@ func extractFencedJSON(text string) (string, bool) {
 	return "", false
 }
 
-// ExtractJSON pulls the JSON payload out of an agent reply: a fenced code block if present, otherwise the first balanced object or array that parses, otherwise the trimmed text.
+// ExtractJSON pulls the JSON payload out of a session reply: a fenced code block if present, otherwise the first balanced object or array that parses, otherwise the trimmed text.
 func ExtractJSON(text string) string {
 	if fenced, ok := extractFencedJSON(text); ok {
 		return fenced

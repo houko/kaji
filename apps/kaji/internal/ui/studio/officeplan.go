@@ -196,7 +196,7 @@ func (w *world) rotate(e core.GestureEvent) {
 
 func (w *world) turn(by float32) {
 	if !w.office {
-		w.orbit = wrapAngle(w.orbit+by)
+		w.orbit = wrapAngle(w.orbit + by)
 		return
 	}
 	if !w.planner().menu || w.planner().floor.ControlRoom {

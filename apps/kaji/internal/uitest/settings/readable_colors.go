@@ -36,12 +36,12 @@ func ReadableColors(t *testing.T) {
 		t.Fatal(err)
 	}
 	waiting, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           t.TempDir(),
-		Title:         "Release checklist",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Title: "Publish the release"},
-		InitialPrompt: "Run shell verification with permission",
+		Cwd:            t.TempDir(),
+		Title:          "Release checklist",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Publish the release"},
+		InitialPrompt:  "Run shell verification with permission",
 	})
-	if err != nil || waiting.Agent == nil {
+	if err != nil || waiting.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 

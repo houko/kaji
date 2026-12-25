@@ -45,7 +45,7 @@ func (s *Server) openCanvas(c *catalog, in canvasInput) error {
 	if err := s.deps.Canvases.Open(c.caller, in.Width, in.Height, in.Clear); err != nil {
 		return err
 	}
-	if _, err := s.agents.Update(protocol.UpdateAgentRequest{AgentID: c.caller, Labels: map[string]string{protocol.LabelCanvas: c.caller}}); err != nil {
+	if _, err := s.sessions.Update(protocol.UpdateSessionRequest{SessionID: c.caller, Labels: map[string]string{protocol.LabelCanvas: c.caller}}); err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -136,8 +136,8 @@ func (s *Server) registerCanvasLook(c *catalog, lead string) {
 }
 
 // painterDone takes the pointer of a painter that is done off its canvas.
-func (s *Server) painterDone(agentID string) {
-	if snap, ok := s.agents.Get(agentID); ok && s.deps.Canvases != nil && snap.Labels[protocol.LabelCanvas] != "" {
-		s.deps.Canvases.Leave(snap.Labels[protocol.LabelCanvas], agentID)
+func (s *Server) painterDone(sessionID string) {
+	if snap, ok := s.sessions.Get(sessionID); ok && s.deps.Canvases != nil && snap.Labels[protocol.LabelCanvas] != "" {
+		s.deps.Canvases.Leave(snap.Labels[protocol.LabelCanvas], sessionID)
 	}
 }

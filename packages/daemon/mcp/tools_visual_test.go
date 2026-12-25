@@ -142,7 +142,7 @@ func TestRenderVisualTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(dir, "chart.png"), pngHeader)
-	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-vis", Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Title: "Lead"}})
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-vis", Cwd: dir, Config: protocol.SessionConfig{Provider: "demo", Title: "Lead"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestRenderVisualTool(t *testing.T) {
 	}
 
 	if !slices.Contains(srv.ToolNames(lead.ID), "render_visual") {
-		t.Fatal("render_visual missing for an agent")
+		t.Fatal("render_visual missing for a session")
 	}
 	srv.deps.Config = func() protocol.DaemonConfig {
 		return protocol.DaemonConfig{DisabledKajiToolGroups: []string{protocol.KajiToolGroupVisuals}}

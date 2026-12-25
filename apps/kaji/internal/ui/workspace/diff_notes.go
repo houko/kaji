@@ -236,7 +236,7 @@ func reviewNoteCardWith(cx *core.Scope, app *state.AppState, idx func() anchored
 	}
 }
 
-// reviewNoteBadges mark a note outdated, when its lines are gone, and sent, once it went to an agent.
+// reviewNoteBadges mark a note outdated, when its lines are gone, and sent, once it went to a session.
 func reviewNoteBadges(cx *core.Scope, note func() protocol.ReviewNote) core.Node {
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
@@ -263,7 +263,7 @@ const (
 	reviewCommentColumnMinPane = 880
 )
 
-// reviewCommentColumn is the Review pane's comment column (wireframe §6): the workspace's Kaji notes (●) and its pull request's review threads (◆) in one list by file and line, filtered to all, the local notes or the PR's. Each comment opens its file and can be quoted into the composer; a thread can be replied to, resolved and handed to the agent. The footer sends the open comments to the agent on screen, or through "Send to…" to another agent, a new one, or the pull request as a review.
+// reviewCommentColumn is the Review pane's comment column (wireframe §6): the workspace's Kaji notes (●) and its pull request's review threads (◆) in one list by file and line, filtered to all, the local notes or the PR's. Each comment opens its file and can be quoted into the composer; a thread can be replied to, resolved and handed to the session. The footer sends the open comments to the session on screen, or through "Send to…" to another session, a new one, or the pull request as a review.
 func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	notes := app.ReviewNotes
@@ -285,7 +285,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 		}
 	}
 	targetName := func() string {
-		if a := app.SelectedAgent(); a != nil {
+		if a := app.SelectedSession(); a != nil {
 			if a.Title != "" {
 				return a.Title
 			}
@@ -388,14 +388,14 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				sendKey, sendToKey := app.Shell.ShortcutCombo("review.sendNotes"), app.Shell.ShortcutCombo("review.sendNotesTo")
 				return core.Group{
-					// The agent's title can be a whole prompt: the button takes the room Send to… leaves and cuts its label there.
+					// The session's title can be a whole prompt: the button takes the room Send to… leaves and cuts its label there.
 					motion.Action{
 						TestID:    "btn-send-review",
 						Flex:      1,
 						Style:     core.Style{MinWidth: core.Pt(0)},
 						TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						TextFunc: func() string {
-							label := locales.DiffSendToNewAgent(cx)
+							label := locales.DiffSendToNewSession(cx)
 							if name := targetName(); name != "" {
 								label = locales.DiffSendTo(cx, name)
 							}
@@ -406,7 +406,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
 						Disabled: func() bool { return len(notes.Sendable()) == 0 },
-						OnPress:  func() { notes.SendTo(app.SelectedAgentID.GetUntracked()) },
+						OnPress:  func() { notes.SendTo(app.SelectedSessionID.GetUntracked()) },
 					},
 					motion.Menu{
 						TestID:       "btn-send-review-to",
@@ -423,11 +423,11 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 						},
 						Children: []core.Node{
 							ui.MenuLabel{Text: locales.DiffSendNotesTo(cx)},
-							core.Each(notes.TargetAgents, func(a protocol.AgentSnapshot) string { return a.ID },
-								func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+							core.Each(notes.TargetSessions, func(a protocol.SessionSnapshot) string { return a.ID },
+								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := core.Untracked(cx, item).ID
 									return motion.MenuItem{
-										TestID: "review-send-agent-" + id,
+										TestID: "review-send-session-" + id,
 										TextFunc: func() string {
 											if a := item(); a.Title != "" {
 												return a.Title
@@ -435,15 +435,15 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 											return item().Provider
 										},
 										Icon:     theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)),
-										Checked:  func() bool { return app.SelectedAgentID.Get() == id },
+										Checked:  func() bool { return app.SelectedSessionID.Get() == id },
 										Disabled: func() bool { return len(notes.Sendable()) == 0 },
 										OnSelect: func() { notes.SendTo(id) },
 									}
 								}),
 							ui.MenuSeparator{},
 							motion.MenuItem{
-								TestID:   "review-send-new-agent",
-								TextFunc: func() string { return locales.DiffSendNotesNewAgent(cx) },
+								TestID:   "review-send-new-session",
+								TextFunc: func() string { return locales.DiffSendNotesNewSession(cx) },
 								Icon:     lucide.Plus,
 								Disabled: func() bool { return len(notes.Sendable()) == 0 },
 								OnSelect: func() { notes.SendTo("") },
@@ -670,7 +670,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 						return action("btn-pr-thread-resolve-"+id, func() string { return locales.GitPRThreadResolve(cx) }, lucide.CircleCheck, func() { notes.SetThreadResolved(id, true) })
 					},
 				},
-				action("btn-pr-thread-agent-"+id, func() string { return locales.DiffThreadToAgent(cx) }, lucide.Bot, func() { notes.SendThread(id) }),
+				action("btn-pr-thread-session-"+id, func() string { return locales.DiffThreadToSession(cx) }, lucide.Bot, func() { notes.SendThread(id) }),
 				toComposer,
 			},
 		}
@@ -731,7 +731,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 	children := []core.Node{head}
 	if !isThread {
 		children = append(children, core.Show{
-			When: func() bool { n := item().Note; return n != nil && n.AuthorAgentID != "" },
+			When: func() bool { n := item().Note; return n != nil && n.AuthorSessionID != "" },
 			Then: func(cx *core.Scope) core.Node {
 				return reviewNoteAuthor(cx, app, func() protocol.ReviewNote {
 					if n := item().Note; n != nil {

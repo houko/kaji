@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ShipRestackVisualAcceptance covers Amp's Ship and Restack: Ship's confirmation names the target and the agent before the ship prompt reaches the agent; Restack folds the branch's commits and the card shows the commit count change; a restack whose final tree changed shows the files and offers the reset to the previous HEAD.
+// ShipRestackVisualAcceptance covers Amp's Ship and Restack: Ship's confirmation names the target and the session before the ship prompt reaches the session; Restack folds the branch's commits and the card shows the commit count change; a restack whose final tree changed shows the files and offers the reset to the previous HEAD.
 func ShipRestackVisualAcceptance(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -30,14 +30,14 @@ func ShipRestackVisualAcceptance(t *testing.T) {
 	if err != nil || len(list) == 0 {
 		t.Fatalf("list workspaces: %v", err)
 	}
-	agents, err := cl.ListAgents(ctx, list[0].ID, false)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("list agents: %v (%d)", err, len(agents))
+	sessions, err := cl.ListSessions(ctx, list[0].ID, false)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("list sessions: %v (%d)", err, len(sessions))
 	}
-	agent := agents[0]
+	session := sessions[0]
 	idle := func() bool {
-		a, err := cl.GetAgent(ctx, agent.ID)
-		return err == nil && a.Status == protocol.AgentStatusIdle
+		a, err := cl.GetSession(ctx, session.ID)
+		return err == nil && a.Status == protocol.SessionStatusIdle
 	}
 	app.WaitUntil(10*time.Second, idle)
 
@@ -63,21 +63,21 @@ func ShipRestackVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.WaitFor("id:git-branch-select >> text:feat/greeting", 10*time.Second)
 
-	// 1. Ship asks first, naming the target and the agent.
+	// 1. Ship asks first, naming the target and the session.
 	app.Press("id:git-ship-btn")
 	app.WaitFor("id:git-ship-dialog", 20*time.Second)
 	if got := app.Find("id:git-ship-target").Text; got != "Push branch feat/greeting and open a PR into main" {
 		t.Fatalf("ship target = %q", got)
 	}
-	if got := app.Find("id:git-ship-agent").Text; got != "Agent: "+agent.Title {
-		t.Fatalf("ship agent = %q", got)
+	if got := app.Find("id:git-ship-session").Text; got != "Session: "+session.Title {
+		t.Fatalf("ship session = %q", got)
 	}
 	app.Settle()
 	app.Screenshot("ship-restack/01-ship-confirmation")
 	app.Press("id:git-ship-confirm")
 	app.WaitForGone("id:git-ship-dialog", 3*time.Second)
 	app.WaitUntil(10*time.Second, func() bool {
-		resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agent.ID})
+		resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: session.ID})
 		if err != nil {
 			return false
 		}
@@ -89,8 +89,8 @@ func ShipRestackVisualAcceptance(t *testing.T) {
 		return false
 	})
 	app.WaitUntil(15*time.Second, func() bool {
-		a, err := cl.GetAgent(ctx, agent.ID)
-		return err == nil && a.Status == protocol.AgentStatusIdle && a.Labels[protocol.LabelShip] == ""
+		a, err := cl.GetSession(ctx, session.ID)
+		return err == nil && a.Status == protocol.SessionStatusIdle && a.Labels[protocol.LabelShip] == ""
 	})
 
 	// 2. Restack folds the three commits into one; the card shows the change and links to the commits.
@@ -124,7 +124,7 @@ func ShipRestackVisualAcceptance(t *testing.T) {
 	fixture.ShowDocument(app, "chat")
 	app.WaitFor("text:Restack changed the code", 15*time.Second)
 	app.WaitFor("id:restack-reset", 3*time.Second)
-	resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agent.ID})
+	resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: session.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

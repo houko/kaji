@@ -81,7 +81,7 @@ func (s *AppState) cancelRecording() {
 	}
 }
 
-// watchDictation ends a recording once another composer is on screen. A hands-free conversation only drops the utterance under way, as its first message moves it from the new agent's composer to the agent's own.
+// watchDictation ends a recording once another composer is on screen. A hands-free conversation only drops the utterance under way, as its first message moves it from the new session's composer to the session's own.
 func (s *AppState) watchDictation(cx *core.Scope) {
 	key := ""
 	cx.Effect(func() {

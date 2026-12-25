@@ -23,7 +23,7 @@ func DaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	cl := fixture.DialTestDaemon(t, d)
 	showDemoHostname(ui, app)
 
-	// A running agent (the demo provider waits at its permission prompt) keeps the daemon busy.
+	// A running session (the demo provider waits at its permission prompt) keeps the daemon busy.
 	dir, err := os.MkdirTemp("/tmp", "update-gate-")
 	if err != nil {
 		t.Fatal(err)
@@ -32,12 +32,12 @@ func DaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           dir,
-		Title:         "Overnight refactor",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Title: "Migrate storage layer"},
-		InitialPrompt: "Run shell verification with permission",
+		Cwd:            dir,
+		Title:          "Overnight refactor",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Migrate storage layer"},
+		InitialPrompt:  "Run shell verification with permission",
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	var busy atomic.Bool
@@ -46,20 +46,20 @@ func DaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 		return busy.Load()
 	})
 
-	// The permission toast would cover the notice and the settings rows in the screenshots; the agent keeps waiting at its prompt.
-	ui.Post(func() { app.Toasts.Dismiss(protocol.AgentNotificationID(res.Agent.ID)) })
+	// The permission toast would cover the notice and the settings rows in the screenshots; the session keeps waiting at its prompt.
+	ui.Post(func() { app.Toasts.Dismiss(protocol.SessionNotificationID(res.Session.ID)) })
 
-	// The app found its managed daemon at an older version: the update waits for the running agent.
+	// The app found its managed daemon at an older version: the update waits for the running session.
 	ui.Post(func() {
 		app.Lifecycle.Updates.Current.Set(state.DaemonUpdate{From: "1.2.0", To: "1.3.0", Phase: state.UpdateWaiting})
 	})
 	fixture.OpenNotices(ui, "daemon-update-notice")
 	ui.WaitFor("text:Daemon update ready (v1.2.0 → v1.3.0)", 3*time.Second)
-	ui.WaitFor("text:Waiting for 1 running agent", 5*time.Second)
+	ui.WaitFor("text:Waiting for 1 running session", 5*time.Second)
 	ui.Settle()
 	ui.Screenshot("daemon-update-waiting")
 
-	// Restart now names the work it would stop and asks first; cancel keeps the agent running.
+	// Restart now names the work it would stop and asks first; cancel keeps the session running.
 	ui.Press("id:daemon-update-restart-now")
 	ui.WaitFor("id:daemon-update-confirm", 3*time.Second)
 	ui.WaitFor("text:Restart the daemon now?", 3*time.Second)
@@ -83,8 +83,8 @@ func DaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	}
 	getCtx, getCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer getCancel()
-	if ag, err := cl.GetAgent(getCtx, res.Agent.ID); err != nil || ag.Status != protocol.AgentStatusRunning {
-		t.Fatalf("agent after cancel: %s, %v", ag.Status, err)
+	if ag, err := cl.GetSession(getCtx, res.Session.ID); err != nil || ag.Status != protocol.SessionStatusRunning {
+		t.Fatalf("session after cancel: %s, %v", ag.Status, err)
 	}
 
 	// Settings > General names the work that holds the restart and offers the daily cap.

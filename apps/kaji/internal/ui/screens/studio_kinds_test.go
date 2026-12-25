@@ -74,7 +74,7 @@ func TestStudioKindFallsBackToGame(t *testing.T) {
 	}
 }
 
-// The English room names of a non-game company type are the disciplines its agents are told they lead, so the scene and the prompts name a room alike.
+// The English room names of a non-game company type are the disciplines its sessions are told they lead, so the scene and the prompts name a room alike.
 func TestStudioKindRoomsMatchDisciplines(t *testing.T) {
 	cx := core.NewRoot(core.RootOptions{})
 	cx.SetLocale("en")

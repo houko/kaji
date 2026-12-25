@@ -127,7 +127,7 @@ func (s *AppState) RunWorkspaceSetup(workspaceID string) {
 	}()
 }
 
-// RestoreWorkspace recreates a missing worktree when needed and unarchives the workspace with its agents.
+// RestoreWorkspace recreates a missing worktree when needed and unarchives the workspace with its sessions.
 func (s *AppState) RestoreWorkspace(workspaceID string) {
 	cl := s.Client()
 	if cl == nil || workspaceID == "" {

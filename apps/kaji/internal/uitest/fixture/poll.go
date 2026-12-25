@@ -101,29 +101,29 @@ func WaitHostOnline(t testing.TB, ctx context.Context, cl *client.Client) {
 	}
 }
 
-// WaitAgentIdle waits until agentID reaches protocol.AgentStatusIdle.
-func WaitAgentIdle(t testing.TB, ctx context.Context, cl *client.Client, agentID string) {
+// WaitSessionIdle waits until sessionID reaches protocol.SessionStatusIdle.
+func WaitSessionIdle(t testing.TB, ctx context.Context, cl *client.Client, sessionID string) {
 	t.Helper()
-	var lastStatus protocol.AgentStatus
+	var lastStatus protocol.SessionStatus
 	ok := Poll(20*time.Second, func() bool {
-		a, err := cl.GetAgent(ctx, agentID)
+		a, err := cl.GetSession(ctx, sessionID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		lastStatus = a.Status
-		return a.Status == protocol.AgentStatusIdle
+		return a.Status == protocol.SessionStatusIdle
 	})
 	if !ok {
-		t.Fatalf("agent %s stayed %s", agentID, lastStatus)
+		t.Fatalf("session %s stayed %s", sessionID, lastStatus)
 	}
 }
 
-// WaitAgentStatus waits until agentID reports want status.
-func WaitAgentStatus(t testing.TB, ctx context.Context, cl *client.Client, agentID string, want protocol.AgentStatus) {
+// WaitSessionStatus waits until sessionID reports want status.
+func WaitSessionStatus(t testing.TB, ctx context.Context, cl *client.Client, sessionID string, want protocol.SessionStatus) {
 	t.Helper()
-	var lastStatus protocol.AgentStatus
+	var lastStatus protocol.SessionStatus
 	ok := Poll(20*time.Second, func() bool {
-		a, err := cl.GetAgent(ctx, agentID)
+		a, err := cl.GetSession(ctx, sessionID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,6 +131,6 @@ func WaitAgentStatus(t testing.TB, ctx context.Context, cl *client.Client, agent
 		return a.Status == want
 	})
 	if !ok {
-		t.Fatalf("agent %s status = %s, want %s", agentID, lastStatus, want)
+		t.Fatalf("session %s status = %s, want %s", sessionID, lastStatus, want)
 	}
 }

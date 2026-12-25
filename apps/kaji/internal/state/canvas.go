@@ -12,14 +12,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// CanvasAgent is the agent whose canvas the open workspace shows: the selected agent's, or its lead's, else the one of the agent in the workspace that was last at work on its own (tracked). It is "" when there is none.
-func (s *AppState) CanvasAgent() string {
-	if ag := s.SelectedAgent(); ag != nil && ag.Labels[protocol.LabelCanvas] != "" {
+// CanvasSession is the session whose canvas the open workspace shows: the selected session's, or its lead's, else the one of the session in the workspace that was last at work on its own (tracked). It is "" when there is none.
+func (s *AppState) CanvasSession() string {
+	if ag := s.SelectedSession(); ag != nil && ag.Labels[protocol.LabelCanvas] != "" {
 		return ag.Labels[protocol.LabelCanvas]
 	}
 	ws := s.SelectedWorkspaceID.Get()
-	var best protocol.AgentSnapshot
-	for _, a := range s.Agents.Get() {
+	var best protocol.SessionSnapshot
+	for _, a := range s.Sessions.Get() {
 		if a.WorkspaceID == ws && !a.Archived && a.Labels[protocol.LabelCanvas] == a.ID && (best.ID == "" || a.UpdatedAt.After(best.UpdatedAt)) {
 			best = a
 		}
@@ -40,10 +40,10 @@ type CanvasView struct {
 	// Wake is told that a frame arrived.
 	Wake func()
 
-	agentID string
+	sessionID string
 }
 
-// NewCanvasView follows the canvas CanvasAgent names for as long as cx lives, again after a reconnect.
+// NewCanvasView follows the canvas CanvasSession names for as long as cx lives, again after a reconnect.
 func (s *AppState) NewCanvasView(cx *core.Scope) *CanvasView {
 	v := &CanvasView{
 		Inked:    core.NewSignal(cx, 0),
@@ -55,7 +55,7 @@ func (s *AppState) NewCanvasView(cx *core.Scope) *CanvasView {
 		Wake:     func() {},
 	}
 	s.canvasView = v
-	agent := core.NewMemo(cx, s.CanvasAgent)
+	session := core.NewMemo(cx, s.CanvasSession)
 	var stop func()
 	leave := func() {
 		if stop != nil {
@@ -64,11 +64,11 @@ func (s *AppState) NewCanvasView(cx *core.Scope) *CanvasView {
 		}
 	}
 	cx.Effect(func() {
-		id, up := agent.Get(), s.ConnStatus.Get() == "connected"
+		id, up := session.Get(), s.ConnStatus.Get() == "connected"
 		cx.Untrack(func() {
 			leave()
-			if id != v.agentID {
-				v.agentID, v.Picture = id, CanvasPicture{}
+			if id != v.sessionID {
+				v.sessionID, v.Picture = id, CanvasPicture{}
 				v.Ready.Set(false)
 			}
 			if cl := s.Client(); cl != nil && up && id != "" {
@@ -92,22 +92,22 @@ type canvasWatches struct {
 	views sync.Map
 }
 
-func (w *canvasWatches) count(agentID string) *atomic.Int32 {
-	n, _ := w.views.LoadOrStore(agentID, new(atomic.Int32))
+func (w *canvasWatches) count(sessionID string) *atomic.Int32 {
+	n, _ := w.views.LoadOrStore(sessionID, new(atomic.Int32))
 	return n.(*atomic.Int32)
 }
 
-func (v *CanvasView) watch(cx *core.Scope, w *canvasWatches, cl *client.Client, agentID string) (stop func()) {
+func (v *CanvasView) watch(cx *core.Scope, w *canvasWatches, cl *client.Client, sessionID string) (stop func()) {
 	v.Failed.Set(false)
-	n := w.count(agentID)
+	n := w.count(sessionID)
 	n.Add(1)
 	go func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		ctx, end := context.WithTimeout(context.Background(), 15*time.Second)
 		defer end()
-		if err := cl.WatchCanvas(ctx, agentID); err != nil {
-			cx.Post(func() { v.Failed.Set(v.agentID == agentID && !v.Ready.GetUntracked()) })
+		if err := cl.WatchCanvas(ctx, sessionID); err != nil {
+			cx.Post(func() { v.Failed.Set(v.sessionID == sessionID && !v.Ready.GetUntracked()) })
 		}
 	}()
 	return func() {
@@ -120,7 +120,7 @@ func (v *CanvasView) watch(cx *core.Scope, w *canvasWatches, cl *client.Client, 
 			}
 			ctx, end := context.WithTimeout(context.Background(), 5*time.Second)
 			defer end()
-			_ = cl.UnwatchCanvas(ctx, agentID)
+			_ = cl.UnwatchCanvas(ctx, sessionID)
 		}()
 	}
 }
@@ -134,7 +134,7 @@ func (s *AppState) applyCanvasFrame(sm protocol.SessionMessage) {
 	now := time.Now()
 	s.Scope.Post(func() {
 		v := s.canvasView
-		if v == nil || v.agentID != ev.AgentID {
+		if v == nil || v.sessionID != ev.SessionID {
 			return
 		}
 		v.Picture.Push(ev.Frame, now)

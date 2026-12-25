@@ -55,7 +55,7 @@ func (d *fakeConfigDaemon) Write(_ context.Context, _ websocket.MessageType, dat
 	}
 	switch env.Type {
 	case protocol.EnvelopeHello:
-		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "fake"})
+		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake"})
 		d.send(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
 	case protocol.EnvelopeSession:
 		var sm protocol.SessionMessage
@@ -192,10 +192,10 @@ func (h *configSaveHarness) runPost(t *testing.T) {
 func TestDaemonConfigQuickEditsAreBothSavedAndShown(t *testing.T) {
 	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
 	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.TurnMaxMinutes = 5 })
-	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.AgentMaxCostUSD = 2 })
+	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.SessionMaxCostUSD = 2 })
 
-	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 5 || got.AgentMaxCostUSD != 2 {
-		t.Fatalf("local config right after the edits = turn %d min, cost %v; want both edits shown", got.TurnMaxMinutes, got.AgentMaxCostUSD)
+	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 5 || got.SessionMaxCostUSD != 2 {
+		t.Fatalf("local config right after the edits = turn %d min, cost %v; want both edits shown", got.TurnMaxMinutes, got.SessionMaxCostUSD)
 	}
 
 	first := h.daemon.nextSave(t)
@@ -205,18 +205,18 @@ func TestDaemonConfigQuickEditsAreBothSavedAndShown(t *testing.T) {
 	h.daemon.noSave(t)
 	h.daemon.reply(first, first.cfg, "")
 	h.runPost(t)
-	if got := h.s.DaemonConfig.GetUntracked(); got.AgentMaxCostUSD != 2 {
-		t.Fatalf("the first save's reply overwrote the newer edit: cost %v, want 2", got.AgentMaxCostUSD)
+	if got := h.s.DaemonConfig.GetUntracked(); got.SessionMaxCostUSD != 2 {
+		t.Fatalf("the first save's reply overwrote the newer edit: cost %v, want 2", got.SessionMaxCostUSD)
 	}
 
 	second := h.daemon.nextSave(t)
-	if second.cfg.TurnMaxMinutes != 5 || second.cfg.AgentMaxCostUSD != 2 {
-		t.Fatalf("second save = turn %d min, cost %v; want it to carry both edits", second.cfg.TurnMaxMinutes, second.cfg.AgentMaxCostUSD)
+	if second.cfg.TurnMaxMinutes != 5 || second.cfg.SessionMaxCostUSD != 2 {
+		t.Fatalf("second save = turn %d min, cost %v; want it to carry both edits", second.cfg.TurnMaxMinutes, second.cfg.SessionMaxCostUSD)
 	}
 	h.daemon.reply(second, second.cfg, "")
 	h.runPost(t)
-	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 5 || got.AgentMaxCostUSD != 2 {
-		t.Fatalf("local config after both saves = turn %d min, cost %v; want both edits", got.TurnMaxMinutes, got.AgentMaxCostUSD)
+	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 5 || got.SessionMaxCostUSD != 2 {
+		t.Fatalf("local config after both saves = turn %d min, cost %v; want both edits", got.TurnMaxMinutes, got.SessionMaxCostUSD)
 	}
 }
 
@@ -259,26 +259,26 @@ func TestDaemonConfigFailedSaveRestoresConfirmedUnlessNewerEdit(t *testing.T) {
 
 	// A failed save with a newer edit pending keeps the edits shown and saves them next.
 	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.TurnMaxMinutes = 7 })
-	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.AgentMaxCostUSD = 3 })
+	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.SessionMaxCostUSD = 3 })
 	req = h.daemon.nextSave(t)
 	h.daemon.reply(req, protocol.DaemonConfig{}, "timeout")
 	h.runPost(t)
-	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 7 || got.AgentMaxCostUSD != 3 {
-		t.Fatalf("a failed save dropped a newer pending edit: turn %d min, cost %v", got.TurnMaxMinutes, got.AgentMaxCostUSD)
+	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 7 || got.SessionMaxCostUSD != 3 {
+		t.Fatalf("a failed save dropped a newer pending edit: turn %d min, cost %v", got.TurnMaxMinutes, got.SessionMaxCostUSD)
 	}
 	req = h.daemon.nextSave(t)
-	if req.cfg.TurnMaxMinutes != 7 || req.cfg.AgentMaxCostUSD != 3 {
-		t.Fatalf("retry save = turn %d min, cost %v; want both pending edits", req.cfg.TurnMaxMinutes, req.cfg.AgentMaxCostUSD)
+	if req.cfg.TurnMaxMinutes != 7 || req.cfg.SessionMaxCostUSD != 3 {
+		t.Fatalf("retry save = turn %d min, cost %v; want both pending edits", req.cfg.TurnMaxMinutes, req.cfg.SessionMaxCostUSD)
 	}
 	h.daemon.reply(req, req.cfg, "")
 	h.runPost(t)
-	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 7 || got.AgentMaxCostUSD != 3 {
-		t.Fatalf("local config after the retry = turn %d min, cost %v", got.TurnMaxMinutes, got.AgentMaxCostUSD)
+	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 7 || got.SessionMaxCostUSD != 3 {
+		t.Fatalf("local config after the retry = turn %d min, cost %v", got.TurnMaxMinutes, got.SessionMaxCostUSD)
 	}
 }
 
 func TestDaemonConfigReplyKeepsKeepAwakePushedMeanwhile(t *testing.T) {
-	h := newConfigSaveHarness(t, protocol.DaemonConfig{KeepAwake: protocol.KeepAwakeAgent})
+	h := newConfigSaveHarness(t, protocol.DaemonConfig{KeepAwake: protocol.KeepAwakeSession})
 	h.s.SetHostPressureWarnings(true)
 	req := h.daemon.nextSave(t)
 
@@ -300,21 +300,21 @@ func TestDaemonConfigReplyAfterHostSwitchIsDropped(t *testing.T) {
 	// The user switches hosts while the save is out, and edits the new host's config before the old reply arrives.
 	h.s.ActiveHostID.Set("remote")
 	h.s.applyDaemonConfigRead(protocol.DaemonConfig{TurnMaxMinutes: 30})
-	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.AgentMaxCostUSD = 4 })
+	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.SessionMaxCostUSD = 4 })
 	next := h.daemon.nextSave(t)
-	if next.cfg.TurnMaxMinutes != 30 || next.cfg.AgentMaxCostUSD != 4 {
-		t.Fatalf("the new host's save = turn %d min, cost %v; want its own config with the edit", next.cfg.TurnMaxMinutes, next.cfg.AgentMaxCostUSD)
+	if next.cfg.TurnMaxMinutes != 30 || next.cfg.SessionMaxCostUSD != 4 {
+		t.Fatalf("the new host's save = turn %d min, cost %v; want its own config with the edit", next.cfg.TurnMaxMinutes, next.cfg.SessionMaxCostUSD)
 	}
 
 	h.daemon.reply(old, old.cfg, "")
 	h.runPost(t)
-	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 30 || got.AgentMaxCostUSD != 4 {
-		t.Fatalf("the old host's reply landed on the new host's config: turn %d min, cost %v", got.TurnMaxMinutes, got.AgentMaxCostUSD)
+	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 30 || got.SessionMaxCostUSD != 4 {
+		t.Fatalf("the old host's reply landed on the new host's config: turn %d min, cost %v", got.TurnMaxMinutes, got.SessionMaxCostUSD)
 	}
 	h.daemon.reply(next, next.cfg, "")
 	h.runPost(t)
-	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 30 || got.AgentMaxCostUSD != 4 {
-		t.Fatalf("the new host's reply was not applied: turn %d min, cost %v", got.TurnMaxMinutes, got.AgentMaxCostUSD)
+	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 30 || got.SessionMaxCostUSD != 4 {
+		t.Fatalf("the new host's reply was not applied: turn %d min, cost %v", got.TurnMaxMinutes, got.SessionMaxCostUSD)
 	}
 }
 
@@ -326,11 +326,11 @@ func TestDaemonConfigEditBeforeTheFirstReadAppliesOverTheDaemonsConfig(t *testin
 	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.TurnMaxMinutes = 5 })
 	h.daemon.noSave(t)
 
-	h.daemon.replyRead(t, protocol.DaemonConfig{InjectKajiTools: true, HostPressureWarnings: true, AgentMaxCostUSD: 3})
+	h.daemon.replyRead(t, protocol.DaemonConfig{InjectKajiTools: true, HostPressureWarnings: true, SessionMaxCostUSD: 3})
 	h.runPost(t)
 	first := h.daemon.nextSave(t)
-	if !first.cfg.InjectKajiTools || first.cfg.AgentMaxCostUSD != 3 || first.cfg.HostPressureWarnings {
-		t.Fatalf("first save = inject %v, cost %v, pressure %v; want the edit over the daemon's other settings", first.cfg.InjectKajiTools, first.cfg.AgentMaxCostUSD, first.cfg.HostPressureWarnings)
+	if !first.cfg.InjectKajiTools || first.cfg.SessionMaxCostUSD != 3 || first.cfg.HostPressureWarnings {
+		t.Fatalf("first save = inject %v, cost %v, pressure %v; want the edit over the daemon's other settings", first.cfg.InjectKajiTools, first.cfg.SessionMaxCostUSD, first.cfg.HostPressureWarnings)
 	}
 	h.daemon.reply(first, first.cfg, "")
 	h.runPost(t)
@@ -343,13 +343,13 @@ func TestDaemonConfigEditBeforeTheFirstReadAppliesOverTheDaemonsConfig(t *testin
 func TestDaemonConfigEditAfterHostSwitchWaitsForThatHostsConfig(t *testing.T) {
 	h := newConfigSaveHarness(t, protocol.DaemonConfig{InjectKajiTools: true, TurnMaxMinutes: 9})
 	h.s.ActiveHostID.Set("remote")
-	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.AgentMaxCostUSD = 4 })
+	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.SessionMaxCostUSD = 4 })
 	h.daemon.noSave(t)
 
 	h.daemon.replyRead(t, protocol.DaemonConfig{TurnMaxMinutes: 30})
 	h.runPost(t)
 	save := h.daemon.nextSave(t)
-	if save.cfg.TurnMaxMinutes != 30 || save.cfg.InjectKajiTools || save.cfg.AgentMaxCostUSD != 4 {
-		t.Fatalf("remote save = turn %d min, inject %v, cost %v; want the remote config with the edit, not the local host's", save.cfg.TurnMaxMinutes, save.cfg.InjectKajiTools, save.cfg.AgentMaxCostUSD)
+	if save.cfg.TurnMaxMinutes != 30 || save.cfg.InjectKajiTools || save.cfg.SessionMaxCostUSD != 4 {
+		t.Fatalf("remote save = turn %d min, inject %v, cost %v; want the remote config with the edit, not the local host's", save.cfg.TurnMaxMinutes, save.cfg.InjectKajiTools, save.cfg.SessionMaxCostUSD)
 	}
 }

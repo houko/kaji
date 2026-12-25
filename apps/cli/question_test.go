@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -33,26 +33,26 @@ func TestCLIQuestionFlow(t *testing.T) {
 		{"write a plan", "plan", "", "Plan approved"},
 	} {
 		// A question ends the wait of run instead of blocking it for good.
-		var run agentcmd.RunResult
+		var run sessioncmd.RunResult
 		_ = json.Unmarshal([]byte(cli("run", "--provider", "demo", "--cwd", t.TempDir(), c.prompt)), &run)
 		if run.Status != "question" {
 			t.Fatalf("%s: run = %+v", c.prompt, run)
 		}
-		var res agentcmd.WaitResult
-		_ = json.Unmarshal([]byte(cli("wait", run.AgentID, "--timeout", "20s")), &res)
+		var res sessioncmd.WaitResult
+		_ = json.Unmarshal([]byte(cli("wait", run.SessionID, "--timeout", "20s")), &res)
 		if res.Status != "question" || !strings.Contains(res.Message, "kaji question") {
 			t.Fatalf("%s: wait = %+v", c.prompt, res)
 		}
-		var pending []protocol.AgentQuestionRequest
-		if err := json.Unmarshal([]byte(cli("question", "ls")), &pending); err != nil || len(pending) != 1 || pending[0].AgentID != run.AgentID || pending[0].Kind != c.kind {
+		var pending []protocol.SessionQuestionRequest
+		if err := json.Unmarshal([]byte(cli("question", "ls")), &pending); err != nil || len(pending) != 1 || pending[0].SessionID != run.SessionID || pending[0].Kind != c.kind {
 			t.Fatalf("%s: question ls = %+v %v", c.prompt, pending, err)
 		}
 		if c.kind == "plan" {
-			cli("question", "approve", run.AgentID)
+			cli("question", "approve", run.SessionID)
 		} else {
-			cli("question", "answer", run.AgentID, c.reply)
+			cli("question", "answer", run.SessionID, c.reply)
 		}
-		_ = json.Unmarshal([]byte(cli("wait", run.AgentID, "--timeout", "20s")), &res)
+		_ = json.Unmarshal([]byte(cli("wait", run.SessionID, "--timeout", "20s")), &res)
 		if res.Status != "idle" || !strings.Contains(res.Message, c.want) {
 			t.Fatalf("%s: result = %+v", c.prompt, res)
 		}

@@ -20,7 +20,7 @@ import (
 )
 
 const starterWorkflowYAML = `name: Review & Test Pipeline
-description: Run tests in shell, then ask an agent to summarize any issues.
+description: Run tests in shell, then ask a session to summarize any issues.
 variables:
   branch: main
 steps:
@@ -29,8 +29,8 @@ steps:
     kind: shell
     command: echo "Checking workspace on {{branch}}"
   - id: summarize
-    name: Agent Summary
-    kind: agent
+    name: Session Summary
+    kind: session
     provider: demo
     prompt: "Summarize this build output: {{steps.test.output}}"
 `
@@ -551,7 +551,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																						if st.Outcome != "" {
 																							name += " → " + st.Outcome
 																						}
-																						// One line per step: a multi-line output (an agent's Markdown reply) would otherwise wrap the row around its status dot.
+																						// One line per step: a multi-line output (a session's Markdown reply) would otherwise wrap the row around its status dot.
 																						out := strings.Join(strings.Fields(st.Output), " ")
 																						if r := []rune(out); len(r) > 80 {
 																							out = string(r[:80]) + "…"

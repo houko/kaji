@@ -5,33 +5,33 @@ import (
 	"time"
 )
 
-func TestAgentActivity(t *testing.T) {
-	running := func(edit func(*AgentSnapshot)) AgentSnapshot {
-		a := AgentSnapshot{Status: AgentStatusRunning, Activity: ActivityTesting}
+func TestSessionActivity(t *testing.T) {
+	running := func(edit func(*SessionSnapshot)) SessionSnapshot {
+		a := SessionSnapshot{Status: SessionStatusRunning, Activity: ActivityTesting}
 		if edit != nil {
 			edit(&a)
 		}
 		return a
 	}
 	for name, tc := range map[string]struct {
-		agent AgentSnapshot
-		want  ActivityKind
+		session SessionSnapshot
+		want    ActivityKind
 	}{
 		"the turn says what it does":           {running(nil), ActivityTesting},
-		"an older daemon says nothing":         {running(func(a *AgentSnapshot) { a.Activity = "" }), ActivityWorking},
-		"a newer daemon says something new":    {running(func(a *AgentSnapshot) { a.Activity = "deploying" }), ActivityWorking},
-		"a permission holds the command":       {running(func(a *AgentSnapshot) { a.PendingPermissions = []AgentPermissionRequest{{ID: "p"}} }), ActivityWaiting},
-		"a question holds the turn":            {running(func(a *AgentSnapshot) { a.PendingQuestions = []AgentQuestionRequest{{ID: "q"}} }), ActivityWaiting},
-		"starting":                             {AgentSnapshot{Status: AgentStatusInitializing}, ActivityWorking},
-		"between turns, waits for a lock":      {AgentSnapshot{Status: AgentStatusIdle, WaitingOn: &AgentWaitingOn{Lock: "build"}}, ActivityWaiting},
-		"between turns, a subagent runs":       {AgentSnapshot{Status: AgentStatusIdle, ProviderSubagents: []ProviderSubagent{{Status: ProviderSubagentRunning}}}, ActivityWaiting},
-		"a usage limit resets":                 {AgentSnapshot{Status: AgentStatusError, UsageLimit: &AgentUsageLimit{AutoResume: true, ResetAt: &time.Time{}}}, ActivityWaiting},
-		"done":                                 {AgentSnapshot{Status: AgentStatusIdle}, ActivityIdle},
-		"done, but the last kind was left":     {AgentSnapshot{Status: AgentStatusIdle, Activity: ActivityTesting}, ActivityIdle},
-		"failed":                               {AgentSnapshot{Status: AgentStatusError}, ActivityIdle},
-		"archived while something was pending": {running(func(a *AgentSnapshot) { a.Archived = true }), ActivityIdle},
+		"an older daemon says nothing":         {running(func(a *SessionSnapshot) { a.Activity = "" }), ActivityWorking},
+		"a newer daemon says something new":    {running(func(a *SessionSnapshot) { a.Activity = "deploying" }), ActivityWorking},
+		"a permission holds the command":       {running(func(a *SessionSnapshot) { a.PendingPermissions = []SessionPermissionRequest{{ID: "p"}} }), ActivityWaiting},
+		"a question holds the turn":            {running(func(a *SessionSnapshot) { a.PendingQuestions = []SessionQuestionRequest{{ID: "q"}} }), ActivityWaiting},
+		"starting":                             {SessionSnapshot{Status: SessionStatusInitializing}, ActivityWorking},
+		"between turns, waits for a lock":      {SessionSnapshot{Status: SessionStatusIdle, WaitingOn: &SessionWaitingOn{Lock: "build"}}, ActivityWaiting},
+		"between turns, a subagent runs":       {SessionSnapshot{Status: SessionStatusIdle, ProviderSubagents: []ProviderSubagent{{Status: ProviderSubagentRunning}}}, ActivityWaiting},
+		"a usage limit resets":                 {SessionSnapshot{Status: SessionStatusError, UsageLimit: &SessionUsageLimit{AutoResume: true, ResetAt: &time.Time{}}}, ActivityWaiting},
+		"done":                                 {SessionSnapshot{Status: SessionStatusIdle}, ActivityIdle},
+		"done, but the last kind was left":     {SessionSnapshot{Status: SessionStatusIdle, Activity: ActivityTesting}, ActivityIdle},
+		"failed":                               {SessionSnapshot{Status: SessionStatusError}, ActivityIdle},
+		"archived while something was pending": {running(func(a *SessionSnapshot) { a.Archived = true }), ActivityIdle},
 	} {
-		if got := AgentActivity(tc.agent); got != tc.want {
+		if got := SessionActivity(tc.session); got != tc.want {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
 		}
 	}

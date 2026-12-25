@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Change request write-back and agent PR follow-up messages: replying to and resolving review threads, submitting reviews, and the pull/merge requests linked to agents from their output.
+// Change request write-back and session PR follow-up messages: replying to and resolving review threads, submitting reviews, and the pull/merge requests linked to sessions from their output.
 const (
 	MsgForgePRThreadReplyReq    = "checkout.forge.pr.thread.reply.request"
 	MsgForgePRThreadReplyResp   = "checkout.forge.pr.thread.reply.response"
@@ -15,9 +15,9 @@ const (
 	MsgForgePRThreadResolveResp = "checkout.forge.pr.thread.resolve.response"
 	MsgForgePRReviewSubmitReq   = "checkout.forge.pr.review.submit.request"
 	MsgForgePRReviewSubmitResp  = "checkout.forge.pr.review.submit.response"
-	MsgAgentPRRefListReq        = "agent.pr_refs.list.request"
-	MsgAgentPRRefListResp       = "agent.pr_refs.list.response"
-	MsgAgentPRRefsEvent         = "agent.pr_refs.update"
+	MsgSessionPRRefListReq      = "session.pr_refs.list.request"
+	MsgSessionPRRefListResp     = "session.pr_refs.list.response"
+	MsgSessionPRRefsEvent       = "session.pr_refs.update"
 )
 
 // Review events accepted by ForgePRReviewRequest, named as GitHub's PullRequestReviewEvent.
@@ -145,7 +145,7 @@ func changeRequestFamily(forge string) string {
 	return forge
 }
 
-// ExtractChangeRequestRefs finds change request URLs anywhere in text (agent prose, command output, Markdown links), in order of first appearance and without duplicates.
+// ExtractChangeRequestRefs finds change request URLs anywhere in text (session prose, command output, Markdown links), in order of first appearance and without duplicates.
 func ExtractChangeRequestRefs(text string) []ChangeRequestRef {
 	var refs []ChangeRequestRef
 	seen := map[string]bool{}
@@ -174,10 +174,10 @@ func ExtractChangeRequestRefs(text string) []ChangeRequestRef {
 	return refs
 }
 
-// Origins of an agent's change request link.
+// Origins of a session's change request link.
 const (
-	AgentPRRefMentioned = "mentioned" // the URL appeared in the agent's prose or tool output
-	AgentPRRefCreated   = "created"   // the agent's own create command (gh pr create, glab mr create, tea pr create) printed it
+	SessionPRRefMentioned = "mentioned" // the URL appeared in the session's prose or tool output
+	SessionPRRefCreated   = "created"   // the session's own create command (gh pr create, glab mr create, tea pr create) printed it
 )
 
 // Typed reasons a linked change request could not be read, so the badge can say how to fix access.
@@ -189,10 +189,10 @@ const (
 	ForgeFailureError            = "error"
 )
 
-// AgentPRRef is a change request linked to an agent because its URL appeared in the agent's output, with the last status the daemon read for it.
-type AgentPRRef struct {
-	AgentID     string    `json:"agentId"`
-	Origin      string    `json:"origin"` // AgentPRRefMentioned | AgentPRRefCreated
+// SessionPRRef is a change request linked to a session because its URL appeared in the session's output, with the last status the daemon read for it.
+type SessionPRRef struct {
+	SessionID   string    `json:"sessionId"`
+	Origin      string    `json:"origin"` // SessionPRRefMentioned | SessionPRRefCreated
 	FirstSeenAt time.Time `json:"firstSeenAt"`
 	ChangeRequestRef
 	Status    *ChangeRequestStatus `json:"status,omitempty"`
@@ -203,15 +203,15 @@ type AgentPRRef struct {
 }
 
 // NeedsAttention reports an open change request with failed checks, unresolved review threads or a merge conflict, as Cindy's shouldShowPrAttentionDot does.
-func (r AgentPRRef) NeedsAttention() bool {
+func (r SessionPRRef) NeedsAttention() bool {
 	st := r.Status
 	return st != nil && st.State == "open" && (st.ChecksState == "failed" || st.UnresolvedThreads > 0 || st.HasConflict())
 }
 
-// AgentPRRefsUpdate is the payload of MsgAgentPRRefsEvent: the complete list of one agent's linked change requests.
-type AgentPRRefsUpdate struct {
-	AgentID string       `json:"agentId"`
-	Refs    []AgentPRRef `json:"refs"`
+// SessionPRRefsUpdate is the payload of MsgSessionPRRefsEvent: the complete list of one session's linked change requests.
+type SessionPRRefsUpdate struct {
+	SessionID string         `json:"sessionId"`
+	Refs      []SessionPRRef `json:"refs"`
 }
 
 // HasConflict reports a merge conflict with the base branch. A Mergeable the forge has not computed yet (nil) is not a conflict.

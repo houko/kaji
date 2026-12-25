@@ -18,13 +18,13 @@ func TestRetiredRowLeavesTheConversation(t *testing.T) {
 		return core.View{}
 	}, nsgotest.Idiom(core.IdiomDesktop))
 	send := func(seq int64, retired bool) {
-		s.applyStreamEvent(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, AgentID: "ag-1", Row: &protocol.TimelineRow{AgentID: "ag-1", Epoch: 1, Sequence: seq, Retired: retired, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "[Steer] now"}}})
+		s.applyStreamEvent(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: "se-1", Row: &protocol.TimelineRow{SessionID: "se-1", Epoch: 1, Sequence: seq, Retired: retired, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "[Steer] now"}}})
 	}
 	send(1, false)
 	send(2, false)
 	send(2, true)
 	send(3, true)
-	if rows := s.TimelineSignal("ag-1").GetUntracked(); len(rows) != 1 || rows[0].Sequence != 1 {
+	if rows := s.TimelineSignal("se-1").GetUntracked(); len(rows) != 1 || rows[0].Sequence != 1 {
 		t.Fatalf("rows = %+v", rows)
 	}
 }

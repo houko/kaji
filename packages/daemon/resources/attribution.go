@@ -18,7 +18,7 @@ type procInfo struct {
 	Elapsed time.Duration
 }
 
-// Owner is a process tree root Kaji started on behalf of an agent, terminal or script. An agent may own several roots (a long-lived harness plus a one-off helper); their trees are summed.
+// Owner is a process tree root Kaji started on behalf of a session, terminal or script. A session may own several roots (a long-lived harness plus a one-off helper); their trees are summed.
 type Owner struct {
 	Kind        string
 	ID          string

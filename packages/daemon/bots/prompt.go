@@ -12,7 +12,7 @@ import (
 )
 
 // BuildBotSystemPrompt composes the persistent system instructions for a bot's
-// backing agent (SOUL.md, MEMORY.md, abilities, and enforced guardrails).
+// backing session (SOUL.md, MEMORY.md, abilities, and enforced guardrails).
 func BuildBotSystemPrompt(bot protocol.Bot, snap protocol.BotMemorySnapshot) string {
 	soul := strings.TrimSpace(snap.Soul)
 	mem := strings.TrimSpace(snap.Memory)

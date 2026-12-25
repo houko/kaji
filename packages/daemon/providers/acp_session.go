@@ -65,7 +65,7 @@ func (o *acpConfigOption) UnmarshalJSON(b []byte) error {
 
 // acpSessionState is what an ACP agent reports about a session in session/new, session/load and later updates.
 type acpSessionState struct {
-	Modes          []protocol.AgentMode
+	Modes          []protocol.SessionMode
 	CurrentModeID  string
 	Models         []protocol.AgentModelDefinition
 	CurrentModelID string
@@ -103,12 +103,12 @@ func parseACPSessionState(providerID string, raw json.RawMessage) acpSessionStat
 	if resp.Modes != nil && len(resp.Modes.AvailableModes) > 0 {
 		st.CurrentModeID = resp.Modes.CurrentModeID
 		for _, m := range resp.Modes.AvailableModes {
-			st.Modes = append(st.Modes, protocol.AgentMode{ID: m.ID, Label: m.Name, Description: m.Description})
+			st.Modes = append(st.Modes, protocol.SessionMode{ID: m.ID, Label: m.Name, Description: m.Description})
 		}
 	} else if opt := st.selectOption("mode"); opt != nil {
 		st.CurrentModeID = opt.CurrentValue
 		for _, c := range opt.Options {
-			st.Modes = append(st.Modes, protocol.AgentMode{ID: c.Value, Label: c.Name, Description: c.Description})
+			st.Modes = append(st.Modes, protocol.SessionMode{ID: c.Value, Label: c.Name, Description: c.Description})
 		}
 	}
 	thinking, thinkingDefault := st.sessionThinking()
@@ -254,13 +254,13 @@ func (opt *acpConfigOption) hasValue(v string) bool {
 
 // acpModeAlias maps Kaji's generic mode ids onto an agent's own mode ids when the agent does not offer the generic id (e.g. "full-access" -> "bypassPermissions" / "yolo").
 func acpModeAlias(st *acpSessionState, mode string) string {
-	if mode == "" || (mode != protocol.AgentModeAuto && st.hasMode(mode)) {
+	if mode == "" || (mode != protocol.SessionModeAuto && st.hasMode(mode)) {
 		return mode
 	}
-	candidates := protocol.AgentModeAliases(mode)
-	if mode == protocol.AgentModeAuto {
+	candidates := protocol.SessionModeAliases(mode)
+	if mode == protocol.SessionModeAuto {
 		// Auto runs on the agent's ask-before-acting mode, never on a native "auto" that may approve tools itself, so every permission request reaches Kaji's review. Only an agent without a default-like mode keeps its native auto, which withAutoMode then offers in place of Kaji's.
-		candidates = append(candidates, protocol.AgentModeAuto)
+		candidates = append(candidates, protocol.SessionModeAuto)
 	}
 	for _, c := range candidates {
 		for _, m := range st.Modes {
@@ -321,7 +321,7 @@ type acpCall struct {
 }
 
 // acpSelectionCalls returns the requests that put the session on the requested mode, model and thinking level, using session/set_mode and session/set_model when the agent lists modes and models, and session/set_config_option for config-option based agents.
-func acpSelectionCalls(st *acpSessionState, sessionID string, req TurnRequest) []acpCall {
+func acpSelectionCalls(st *acpSessionState, providerSessionID string, req TurnRequest) []acpCall {
 	var calls []acpCall
 	if req.Mode != "" {
 		target := acpModeAlias(st, req.Mode)
@@ -329,33 +329,33 @@ func acpSelectionCalls(st *acpSessionState, sessionID string, req TurnRequest) [
 		switch {
 		case target != "" && target == st.CurrentModeID:
 		case target != "" && modeOpt != nil && modeOpt.hasValue(target):
-			calls = append(calls, acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": sessionID, "configId": modeOpt.ID, "value": target}})
+			calls = append(calls, acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": providerSessionID, "configId": modeOpt.ID, "value": target}})
 		case target != "" && st.hasMode(target):
-			calls = append(calls, acpCall{method: "session/set_mode", params: map[string]any{"sessionId": sessionID, "modeId": target}})
-		case len(st.Modes) == 0 && req.Mode != "default" && req.Mode != protocol.AgentModeAuto:
-			calls = append(calls, acpCall{method: "session/set_mode", params: map[string]any{"sessionId": sessionID, "modeId": req.Mode}, bestEffort: true})
+			calls = append(calls, acpCall{method: "session/set_mode", params: map[string]any{"sessionId": providerSessionID, "modeId": target}})
+		case len(st.Modes) == 0 && req.Mode != "default" && req.Mode != protocol.SessionModeAuto:
+			calls = append(calls, acpCall{method: "session/set_mode", params: map[string]any{"sessionId": providerSessionID, "modeId": req.Mode}, bestEffort: true})
 		}
 	}
 	if req.Model != "" && req.Model != "default" && req.Model != st.CurrentModelID {
 		modelOpt := st.selectOption("model")
 		switch {
 		case st.ModelsFromSession && st.hasModel(req.Model):
-			calls = append(calls, acpCall{method: "session/set_model", params: map[string]any{"sessionId": sessionID, "modelId": req.Model}})
+			calls = append(calls, acpCall{method: "session/set_model", params: map[string]any{"sessionId": providerSessionID, "modelId": req.Model}})
 		case modelOpt != nil && modelOpt.hasValue(req.Model):
-			calls = append(calls, acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": sessionID, "configId": modelOpt.ID, "value": req.Model}})
+			calls = append(calls, acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": providerSessionID, "configId": modelOpt.ID, "value": req.Model}})
 		case len(st.Models) == 0:
-			calls = append(calls, acpCall{method: "session/set_model", params: map[string]any{"sessionId": sessionID, "modelId": req.Model}, bestEffort: true})
+			calls = append(calls, acpCall{method: "session/set_model", params: map[string]any{"sessionId": providerSessionID, "modelId": req.Model}, bestEffort: true})
 		}
 	}
 	if req.ThinkingOption != "" {
 		if opt := st.selectOption("thought_level"); opt != nil && opt.hasValue(req.ThinkingOption) && opt.CurrentValue != req.ThinkingOption {
-			calls = append(calls, acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": sessionID, "configId": opt.ID, "value": req.ThinkingOption}})
+			calls = append(calls, acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": providerSessionID, "configId": opt.ID, "value": req.ThinkingOption}})
 		}
 	}
 	return calls
 }
 
-func parseACPPromptUsage(raw json.RawMessage) *protocol.AgentUsage {
+func parseACPPromptUsage(raw json.RawMessage) *protocol.SessionUsage {
 	var resp struct {
 		Usage *struct {
 			InputTokens      int `json:"inputTokens"`
@@ -366,11 +366,11 @@ func parseACPPromptUsage(raw json.RawMessage) *protocol.AgentUsage {
 	if json.Unmarshal(raw, &resp) != nil || resp.Usage == nil {
 		return nil
 	}
-	return &protocol.AgentUsage{InputTokens: resp.Usage.InputTokens, OutputTokens: resp.Usage.OutputTokens, CachedInputTokens: resp.Usage.CachedReadTokens}
+	return &protocol.SessionUsage{InputTokens: resp.Usage.InputTokens, OutputTokens: resp.Usage.OutputTokens, CachedInputTokens: resp.Usage.CachedReadTokens}
 }
 
 // handleACPSessionUpdate handles the session-level updates: available commands, current mode, config options, context usage and session info.
-func (p *ACPProvider) handleACPSessionUpdate(raw json.RawMessage, sink EventSink, mu *sync.Mutex, st *acpSessionState, usage *protocol.AgentUsage) {
+func (p *ACPProvider) handleACPSessionUpdate(raw json.RawMessage, sink EventSink, mu *sync.Mutex, st *acpSessionState, usage *protocol.SessionUsage) {
 	var params struct {
 		Update json.RawMessage `json:"update"`
 	}

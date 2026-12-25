@@ -37,12 +37,12 @@ const (
 )
 
 var (
-	utf8BOMBytes    = []byte("\uFEFF")
-	crlfBytes       = []byte("\r\n")
-	lfBytes         = []byte("\n")
-	fmOpenPrefix    = []byte("---\n")
-	fmCloseMid      = []byte("\n---\n")
-	fmCloseSuffix   = []byte("\n---")
+	utf8BOMBytes  = []byte("\uFEFF")
+	crlfBytes     = []byte("\r\n")
+	lfBytes       = []byte("\n")
+	fmOpenPrefix  = []byte("---\n")
+	fmCloseMid    = []byte("\n---\n")
+	fmCloseSuffix = []byte("\n---")
 
 	builtinsOnce sync.Once
 	builtinsData []protocol.SavedPrompt

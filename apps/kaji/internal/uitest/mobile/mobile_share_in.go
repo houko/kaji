@@ -85,7 +85,7 @@ func demoScreenshot(t *testing.T) string {
 	return p
 }
 
-// ShareInVisualAcceptance shares a link, text and a screenshot into Kaji and sends them to an existing agent from the share sheet, then loses the host: a file viewed earlier opens from the offline cache with its banner, and a message written meanwhile waits in the outbox with Cancel.
+// ShareInVisualAcceptance shares a link, text and a screenshot into Kaji and sends them to an existing session from the share sheet, then loses the host: a file viewed earlier opens from the offline cache with its banner, and a message written meanwhile waits in the outbox with Cancel.
 func ShareInVisualAcceptance(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -96,14 +96,14 @@ func ShareInVisualAcceptance(t *testing.T) {
 	fixture.StartPhoneDemo(ui)
 	ui.WaitFor("id:workspace-surface", fixture.DemoStart)
 	ui.WaitFor("text:Analysis for", 5*time.Second)
-	agent := readApp(ui, func() protocol.AgentSnapshot {
-		if a := app.SelectedAgent(); a != nil {
+	session := readApp(ui, func() protocol.SessionSnapshot {
+		if a := app.SelectedSession(); a != nil {
 			return *a
 		}
-		return protocol.AgentSnapshot{}
+		return protocol.SessionSnapshot{}
 	})
-	if agent.ID == "" {
-		t.Fatal("the demo workspace opened without an agent")
+	if session.ID == "" {
+		t.Fatal("the demo workspace opened without a session")
 	}
 
 	// 1. Another app shares a note, a link and a screenshot: the share sheet opens with them and sends nothing on its own.
@@ -123,18 +123,18 @@ func ShareInVisualAcceptance(t *testing.T) {
 	if got := ui.Find("id:share-text").Text; got != "The login page crashes after the latest update\n\nhttps://example.com/issues/42" {
 		t.Fatalf("share text = %q", got)
 	}
-	ui.Press("id:share-agent-" + agent.ID)
+	ui.Press("id:share-session-" + session.ID)
 	ui.Settle()
 	ui.Screenshot("mobile-share-in/01-share-sheet")
 
-	// 2. Send: the message reaches the existing agent with the screenshot attached, queued behind its turn when it is busy.
+	// 2. Send: the message reaches the existing session with the screenshot attached, queued behind its turn when it is busy.
 	ui.Press("id:share-send")
 	ui.WaitForGone("id:share-target-dialog", 3*time.Second)
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	delivered := func() bool {
-		ag, err := cl.GetAgent(ctx, agent.ID)
+		ag, err := cl.GetSession(ctx, session.ID)
 		if err == nil {
 			for _, q := range ag.QueuedMessages {
 				if strings.Contains(q.Text, "login page crashes") && len(q.Attachments) == 1 && q.Attachments[0].Name == "login-crash.png" {
@@ -142,7 +142,7 @@ func ShareInVisualAcceptance(t *testing.T) {
 				}
 			}
 		}
-		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agent.ID, Direction: protocol.TimelineDirectionTail, Limit: 100})
+		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: session.ID, Direction: protocol.TimelineDirectionTail, Limit: 100})
 		if err != nil {
 			return false
 		}
@@ -155,13 +155,13 @@ func ShareInVisualAcceptance(t *testing.T) {
 	}
 	ui.WaitUntil(10*time.Second, delivered)
 	if !delivered() {
-		t.Fatal("the shared message did not reach the agent")
+		t.Fatal("the shared message did not reach the session")
 	}
 	if n := readApp(ui, func() int { return len(app.Outbox.Entries()) }); n != 0 {
 		t.Fatalf("%d messages still wait in the outbox", n)
 	}
 	ui.Settle()
-	ui.Screenshot("mobile-share-in/02-sent-to-agent")
+	ui.Screenshot("mobile-share-in/02-sent-to-session")
 
 	// 3. A file opened while connected is kept; once the host is gone it opens from that copy under the offline banner.
 	ui.Post(func() { app.OpenFile("main.go") })
@@ -183,10 +183,10 @@ func ShareInVisualAcceptance(t *testing.T) {
 
 	// 4. A message written while the host is away waits in the chat's outbox; Cancel puts it back into the composer.
 	ui.Post(func() { app.ActivePane.Set(state.PaneChat) })
-	ui.WaitFor("id:agent-composer", 3*time.Second)
-	ui.Type("id:agent-composer", "Run the login tests again after the fix")
+	ui.WaitFor("id:session-composer", 3*time.Second)
+	ui.Type("id:session-composer", "Run the login tests again after the fix")
 	// Return adds a line on phones; the Send button sends.
-	ui.Press("id:agent-composer >> label:Send")
+	ui.Press("id:session-composer >> label:Send")
 	ui.WaitFor("id:tray-outbox", 3*time.Second)
 	ui.Press("id:tray-outbox")
 	ui.WaitFor("id:outbox-drawer", 3*time.Second)
@@ -196,7 +196,7 @@ func ShareInVisualAcceptance(t *testing.T) {
 	ui.Screenshot("mobile-share-in/04-outbox-waiting")
 	ui.Press("id:outbox-cancel")
 	ui.WaitForGone("id:outbox-drawer", 3*time.Second)
-	if got := ui.Find("id:agent-composer-input").Text; got != "Run the login tests again after the fix" {
+	if got := ui.Find("id:session-composer-input").Text; got != "Run the login tests again after the fix" {
 		t.Fatalf("composer after cancel = %q", got)
 	}
 }
@@ -217,25 +217,25 @@ func OutboxSendsInOrderOnReconnect(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:          dir,
-		Title:        "Login fixes",
-		InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Fix the login flow"},
+		Cwd:            dir,
+		Title:          "Login fixes",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Fix the login flow"},
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	agentID := res.Agent.ID
+	sessionID := res.Session.ID
 
 	// The first message reached the daemon before the earlier run lost its connection, so it is still in that run's outbox.
-	first := protocol.SendAgentMessageRequest{AgentID: agentID, Text: "First: reproduce the crash", ClientMessageID: "cm-outbox-first"}
+	first := protocol.SendSessionMessageRequest{SessionID: sessionID, Text: "First: reproduce the crash", ClientMessageID: "cm-outbox-first"}
 	if _, err := cl.SendMessage(ctx, first); err != nil {
 		t.Fatal(err)
 	}
 	created := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	outbox := map[string][]state.OutboxEntry{"local": {
-		{ID: first.ClientMessageID, AgentID: agentID, Text: first.Text, CreatedAt: created},
-		{ID: "cm-outbox-second", AgentID: agentID, Text: "Second: add a regression test", CreatedAt: created.Add(time.Minute)},
-		{ID: "cm-outbox-third", AgentID: agentID, Text: "Third: open a pull request", CreatedAt: created.Add(2 * time.Minute)},
+		{ID: first.ClientMessageID, SessionID: sessionID, Text: first.Text, CreatedAt: created},
+		{ID: "cm-outbox-second", SessionID: sessionID, Text: "Second: add a regression test", CreatedAt: created.Add(time.Minute)},
+		{ID: "cm-outbox-third", SessionID: sessionID, Text: "Third: open a pull request", CreatedAt: created.Add(2 * time.Minute)},
 	}}
 	raw, err := json.Marshal(map[string]any{"version": 0, "value": outbox})
 	if err != nil {
@@ -245,11 +245,11 @@ func OutboxSendsInOrderOnReconnect(t *testing.T) {
 
 	userRows := func() []string {
 		// The queue comes first: a message that leaves it for the timeline between the two reads is then in both, never in neither.
-		ag, err := cl.GetAgent(ctx, agentID)
+		ag, err := cl.GetSession(ctx, sessionID)
 		if err != nil {
 			return nil
 		}
-		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Direction: protocol.TimelineDirectionTail, Limit: 200})
+		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessionID, Direction: protocol.TimelineDirectionTail, Limit: 200})
 		if err != nil {
 			return nil
 		}
@@ -277,7 +277,7 @@ func OutboxSendsInOrderOnReconnect(t *testing.T) {
 	waitApp(t, ui, 5*time.Second, "the outbox to empty", func() bool { return len(app.Outbox.Entries()) == 0 })
 }
 
-// ShareSheetWaitsForSwitchedHost picks another host in the share sheet: until that host connects the sheet still holds the last host's agents and workspaces, so it offers no target and cannot send; back on a connected host the targets return.
+// ShareSheetWaitsForSwitchedHost picks another host in the share sheet: until that host connects the sheet still holds the last host's sessions and workspaces, so it offers no target and cannot send; back on a connected host the targets return.
 func ShareSheetWaitsForSwitchedHost(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -299,18 +299,18 @@ func ShareSheetWaitsForSwitchedHost(t *testing.T) {
 		ui.Post(func() { app.Shares.Receive(items) })
 	}
 	ui.WaitFor("id:share-target-dialog", 3*time.Second)
-	ui.WaitFor("id:share-agent-search", 3*time.Second)
+	ui.WaitFor("id:share-session-search", 3*time.Second)
 
 	ui.Post(func() { app.Shares.SelectHost("host-studio") })
 	ui.WaitFor("text:Connecting...", 3*time.Second)
-	ui.WaitForGone("id:share-agent-search", 3*time.Second)
+	ui.WaitForGone("id:share-session-search", 3*time.Second)
 	if ui.Enabled("id:share-send") {
-		t.Fatal("Send is enabled while the sheet lists the last host's agents")
+		t.Fatal("Send is enabled while the sheet lists the last host's sessions")
 	}
 	ui.Settle()
 	ui.Screenshot("mobile-share-in/05-switching-host")
 
 	ui.Post(func() { app.Shares.SelectHost(local) })
-	ui.WaitFor("id:share-agent-search", 10*time.Second)
+	ui.WaitFor("id:share-session-search", 10*time.Second)
 	ui.WaitForGone("text:Connecting...", 3*time.Second)
 }

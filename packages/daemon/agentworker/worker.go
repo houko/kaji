@@ -40,7 +40,7 @@ const (
 
 // Options configures a worker process.
 type Options struct {
-	AgentID    string
+	SessionID  string
 	SocketPath string
 	MetaPath   string
 	// Build identifies the Kaji build the worker runs.
@@ -51,7 +51,7 @@ type Options struct {
 
 // workerMeta is the file that lets a later daemon find the worker.
 type workerMeta struct {
-	AgentID    string `json:"agentId"`
+	SessionID  string `json:"sessionId"`
 	SocketPath string `json:"socketPath"`
 	Build      string `json:"build"`
 	PID        int    `json:"pid"`
@@ -63,23 +63,23 @@ var errClosing = &jsonrpc2.Error{Code: codeShuttingDown, Message: "the agent wor
 type worker struct {
 	opts Options
 
-	mu               sync.Mutex
-	cond             *sync.Cond // signals new log entries and connection changes
-	log              []entry
-	agentScopedCount int
-	askEntryCount    int
-	seq              uint64
-	turns    map[string]*workerTurn
-	order    []string // turn IDs, oldest first
-	asks     map[string]chan answerParams
-	prov     providers.Provider
-	adapter  providers.Adapter
-	running  sync.WaitGroup // turns whose provider has not returned
-	conn     *stdiorpc.Conn
-	lost     chan struct{} // closed when conn is replaced or ends
-	closing  bool
-	exit     chan struct{}
-	exitOnce sync.Once
+	mu                 sync.Mutex
+	cond               *sync.Cond // signals new log entries and connection changes
+	log                []entry
+	sessionScopedCount int
+	askEntryCount      int
+	seq                uint64
+	turns              map[string]*workerTurn
+	order              []string // turn IDs, oldest first
+	asks               map[string]chan answerParams
+	prov               providers.Provider
+	adapter            providers.Adapter
+	running            sync.WaitGroup // turns whose provider has not returned
+	conn               *stdiorpc.Conn
+	lost               chan struct{} // closed when conn is replaced or ends
+	closing            bool
+	exit               chan struct{}
+	exitOnce           sync.Once
 
 	background []providers.BackgroundWorkInput
 	subagents  map[string]bool // running
@@ -97,10 +97,10 @@ type workerTurn struct {
 	done       bool
 }
 
-// Run hosts one agent's provider session until it has nothing left to do.
+// Run hosts one session's provider session until it has nothing left to do.
 func Run(opts Options) error {
-	if opts.AgentID == "" || opts.SocketPath == "" || opts.MetaPath == "" {
-		return errors.New("agent, socket and meta are required")
+	if opts.SessionID == "" || opts.SocketPath == "" || opts.MetaPath == "" {
+		return errors.New("session, socket and meta are required")
 	}
 	if opts.IdleExit <= 0 {
 		opts.IdleExit = idleExit
@@ -115,7 +115,7 @@ func Run(opts Options) error {
 	if err := os.Chmod(opts.SocketPath, 0o600); err != nil {
 		return err
 	}
-	meta, err := json.Marshal(workerMeta{AgentID: opts.AgentID, SocketPath: opts.SocketPath, Build: opts.Build, PID: os.Getpid()})
+	meta, err := json.Marshal(workerMeta{SessionID: opts.SessionID, SocketPath: opts.SocketPath, Build: opts.Build, PID: os.Getpid()})
 	if err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ func Run(opts Options) error {
 		}
 	}
 	w.mu.Unlock()
-	closeSession(prov, opts.AgentID)
+	closeSession(prov, opts.SessionID)
 	// Most providers end their harness when the turn returns.
 	ended := make(chan struct{})
 	go func() {
@@ -175,9 +175,9 @@ func Run(opts Options) error {
 }
 
 // closeSession ends the harness session prov keeps between turns, if it keeps one.
-func closeSession(prov providers.Provider, agentID string) {
+func closeSession(prov providers.Provider, sessionID string) {
 	if c, ok := prov.(providers.SessionCloser); ok {
-		c.CloseSession(agentID)
+		c.CloseSession(sessionID)
 	}
 }
 
@@ -242,8 +242,8 @@ func pids(procs []providers.HarnessProcess) []int {
 func (w *worker) appendLocked(e entry) {
 	w.seq++
 	e.Seq = w.seq
-	if e.agentScoped() {
-		w.agentScopedCount++
+	if e.sessionScoped() {
+		w.sessionScopedCount++
 	}
 	if e.Kind == kindPermission || e.Kind == kindQuestion {
 		w.askEntryCount++
@@ -252,14 +252,14 @@ func (w *worker) appendLocked(e entry) {
 	w.cond.Broadcast()
 }
 
-// deleteLogLocked removes every entry matching drop and keeps w.agentScopedCount and w.askEntryCount accurate. Caller holds w.mu.
+// deleteLogLocked removes every entry matching drop and keeps w.sessionScopedCount and w.askEntryCount accurate. Caller holds w.mu.
 func (w *worker) deleteLogLocked(drop func(e entry) bool) {
 	w.log = slices.DeleteFunc(w.log, func(e entry) bool {
 		if !drop(e) {
 			return false
 		}
-		if e.agentScoped() {
-			w.agentScopedCount--
+		if e.sessionScoped() {
+			w.sessionScopedCount--
 		}
 		if e.Kind == kindPermission || e.Kind == kindQuestion {
 			w.askEntryCount--
@@ -313,7 +313,7 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 		}
 		w.conn, w.lost = conn, lost
 		w.compactLocked()
-		if w.agentScopedCount > 0 {
+		if w.sessionScopedCount > 0 {
 			w.deleteLogLocked(func(e entry) bool { return e.Kind == kindReplayed })
 		}
 		w.appendLocked(entry{Kind: kindReplayed})
@@ -363,8 +363,8 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 	case methodAck:
 		p, _ := decode[ackParams](r.Params)
 		w.mu.Lock()
-		if w.agentScopedCount > 0 {
-			w.deleteLogLocked(func(e entry) bool { return e.agentScoped() && e.Seq <= p.Seq })
+		if w.sessionScopedCount > 0 {
+			w.deleteLogLocked(func(e entry) bool { return e.sessionScoped() && e.Seq <= p.Seq })
 		}
 		w.mu.Unlock()
 	case methodStop:
@@ -382,14 +382,14 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 				_ = r.Reply(nil, errors.New("background work is no longer available"))
 				return
 			}
-			_ = r.Reply(struct{}{}, stopper.StopBackgroundWork(context.Background(), w.opts.AgentID, p.ItemID))
+			_ = r.Reply(struct{}{}, stopper.StopBackgroundWork(context.Background(), w.opts.SessionID, p.ItemID))
 		}()
 	case methodClose:
 		go func() {
 			w.mu.Lock()
 			prov := w.prov
 			w.mu.Unlock()
-			closeSession(prov, w.opts.AgentID)
+			closeSession(prov, w.opts.SessionID)
 			_ = r.Reply(struct{}{}, nil)
 		}()
 	case methodExit:
@@ -508,23 +508,23 @@ func (w *worker) start(p startParams) error {
 	if turn.steer != nil {
 		req.SteerCh = turn.steer
 	}
-	req.AskPermissionResponse = func(ctx context.Context, r protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+	req.AskPermissionResponse = func(ctx context.Context, r protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 		if r.ID == "" {
 			// The request keeps its ID across daemons.
 			r.ID = "perm-" + uuid.NewString()[:8]
 		}
 		a, err := w.ask(ctx, turn, entry{Kind: kindPermission, extra: &entryExtra{Permission: &r}})
 		if err != nil || a.Permission == nil {
-			return protocol.PermissionResponseRequest{AgentID: r.AgentID, PermissionID: r.ID, Decision: protocol.PermissionDeny}, err
+			return protocol.PermissionResponseRequest{SessionID: r.SessionID, PermissionID: r.ID, Decision: protocol.PermissionDeny}, err
 		}
 		return *a.Permission, nil
 	}
-	req.AskPermission = func(ctx context.Context, r protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+	req.AskPermission = func(ctx context.Context, r protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 		resp, err := req.AskPermissionResponse(ctx, r)
 		return resp.Decision, err
 	}
 	if !p.Request.NoQuestions {
-		req.AskQuestion = func(ctx context.Context, r protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		req.AskQuestion = func(ctx context.Context, r protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			if r.ID == "" {
 				r.ID = "qst-" + uuid.NewString()[:8]
 			}
@@ -540,7 +540,7 @@ func (w *worker) start(p startParams) error {
 		defer cancel()
 		if old != nil {
 			// The provider settings changed; the session of the previous ones ends before a new one resumes the conversation.
-			closeSession(old, w.opts.AgentID)
+			closeSession(old, w.opts.SessionID)
 		}
 		sink := &logSink{w: w, turnID: id}
 		var res providers.TurnResult
@@ -763,7 +763,7 @@ func (s *logSink) OnTodos(todos []protocol.TodoItem) {
 func (s *logSink) OnNotice(severity, text string) {
 	s.add(entry{Kind: kindNotice, Text: text, extra: &entryExtra{Severity: severity}})
 }
-func (s *logSink) OnUsage(u protocol.AgentUsage) {
+func (s *logSink) OnUsage(u protocol.SessionUsage) {
 	s.add(entry{Kind: kindUsage, extra: &entryExtra{Usage: &u}})
 }
 func (s *logSink) OnUsageObserved(obs usage.Observation) {

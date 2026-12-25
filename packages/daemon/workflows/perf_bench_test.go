@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -175,7 +175,7 @@ func BenchmarkDispatchHookMiss_50Workflows(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	am, err := agent.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	am, err := session.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -203,12 +203,12 @@ func BenchmarkDispatchHookMiss_50Workflows(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	payload := map[string]string{"agent_id": "ag-1", "status": "idle"}
+	payload := map[string]string{"session_id": "se-1", "status": "idle"}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		runs := e.DispatchHook("agent.idle", "", payload)
+		runs := e.DispatchHook("session.idle", "", payload)
 		if len(runs) != 0 {
 			b.Fatalf("unexpected runs=%d", len(runs))
 		}

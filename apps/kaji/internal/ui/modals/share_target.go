@@ -14,16 +14,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Share sheet targets: a new agent, or an existing agent's chat.
+// Share sheet targets: a new session, or an existing session's chat.
 const (
 	shareTargetNew      = "new"
 	shareTargetExisting = "existing"
 )
 
-// shareAgentRows is how many matching agents the share sheet lists.
-const shareAgentRows = 8
+// shareSessionRows is how many matching sessions the share sheet lists.
+const shareSessionRows = 8
 
-// shareTargetDialog sends what another app shared to a Kaji agent (Alma's share extension, Amp's share to Puck): it picks the host, a new agent in a workspace or an existing agent, lets the user edit the shared text and drop shared files, and sends only when the user confirms, since shared content is untrusted.
+// shareTargetDialog sends what another app shared to a Kaji session (Alma's share extension, Amp's share to Puck): it picks the host, a new session in a workspace or an existing session, lets the user edit the shared text and drop shared files, and sends only when the user confirms, since shared content is untrusted.
 func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shares
@@ -31,7 +31,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 	files := core.NewSignalFunc(cx, []state.OutboxFile(nil), nil)
 	target := core.NewSignal(cx, shareTargetExisting)
 	query := core.NewSignal(cx, "")
-	agentID := core.NewSignal(cx, "")
+	sessionID := core.NewSignal(cx, "")
 	workspaceID := core.NewSignal(cx, "")
 	provider := core.NewSignal(cx, "")
 	shown := ""
@@ -49,20 +49,20 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 			text.Set(d.Text)
 			files.Set(append([]state.OutboxFile(nil), d.Files...))
 			query.Set("")
-			agentID.Set(app.SelectedAgentID.GetUntracked())
+			sessionID.Set(app.SelectedSessionID.GetUntracked())
 			workspaceID.Set(app.SelectedWorkspaceID.GetUntracked())
 			provider.Set(app.Chat.Preferences.Get().Provider)
 			if hosts := sh.HostsByRecent(); len(hosts) > 0 && hosts[0].ID != app.ActiveHostID.GetUntracked() && hosts[0].ID == sh.LastHost.Get() {
 				sh.SelectHost(hosts[0].ID)
 			}
-			if len(sh.ShareAgents("")) == 0 {
+			if len(sh.ShareSessions("")) == 0 {
 				target.Set(shareTargetNew)
 			} else {
 				target.Set(shareTargetExisting)
 			}
 		})
 	})
-	// Picking another host lists its agents and workspaces once it connects; a choice made on the last host does not carry over. Until then the lists still hold the last host's agents and workspaces, so the sheet offers no target.
+	// Picking another host lists its sessions and workspaces once it connects; a choice made on the last host does not carry over. Until then the lists still hold the last host's sessions and workspaces, so the sheet offers no target.
 	lastHost := app.ActiveHostID.GetUntracked()
 	switching := core.NewSignal(cx, false)
 	cx.Effect(func() {
@@ -73,7 +73,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 		lastHost = host
 		cx.Untrack(func() {
 			switching.Set(true)
-			agentID.Set("")
+			sessionID.Set("")
 			workspaceID.Set(app.SelectedWorkspaceID.GetUntracked())
 		})
 	})
@@ -103,7 +103,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if target.Get() == shareTargetNew {
 			return effectiveWorkspace() != ""
 		}
-		return agentID.Get() != ""
+		return sessionID.Get() != ""
 	}
 	send := func() {
 		d := sh.Current()
@@ -115,7 +115,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 			t.WorkspaceID = core.Untracked(cx, effectiveWorkspace)
 			t.Provider = provider.GetUntracked()
 		} else {
-			t.AgentID = agentID.GetUntracked()
+			t.SessionID = sessionID.GetUntracked()
 		}
 		sh.Send(d.ID, t, text.GetUntracked(), files.GetUntracked())
 	}
@@ -146,7 +146,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	if cx.Env().Idiom() == core.IdiomPhone {
 		return shareTargetSheet(cx, app, shareForm{
-			text: text, target: target, query: query, agent: agentID, workspace: workspaceID, provider: provider,
+			text: text, target: target, query: query, session: sessionID, workspace: workspaceID, provider: provider,
 			files: files.Get, removeFile: removeFile, hosts: hosts, switching: switching.Get, effectiveWorkspace: effectiveWorkspace,
 			canSend: canSend, send: send, discard: discard,
 		})
@@ -181,8 +181,8 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Value:     target.Get,
 						OnChange:  target.Set,
 						Options: []ui.Option[string]{
-							{Value: shareTargetExisting, LabelFunc: func() string { return locales.ShareExistingAgent(cx) }, TestID: "share-target-existing"},
-							{Value: shareTargetNew, LabelFunc: func() string { return locales.ShareNewAgent(cx) }, TestID: "share-target-new"},
+							{Value: shareTargetExisting, LabelFunc: func() string { return locales.ShareExistingSession(cx) }, TestID: "share-target-existing"},
+							{Value: shareTargetNew, LabelFunc: func() string { return locales.ShareNewSession(cx) }, TestID: "share-target-new"},
 						},
 					},
 					core.Show{
@@ -194,9 +194,9 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 							return motion.Reveal{
 								When: func() bool { return target.Get() == shareTargetNew },
 								Then: func(cx *core.Scope) core.Node {
-									return shareNewAgentFields(cx, app, workspaceID, effectiveWorkspace, provider)
+									return shareNewSessionFields(cx, app, workspaceID, effectiveWorkspace, provider)
 								},
-								Else: func(cx *core.Scope) core.Node { return shareAgentPicker(cx, app, query, agentID) },
+								Else: func(cx *core.Scope) core.Node { return shareSessionPicker(cx, app, query, sessionID) },
 							}
 						},
 					},
@@ -258,7 +258,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// shareWorkspaces are where the agent a share starts can work.
+// shareWorkspaces are where the session a share starts can work.
 func shareWorkspaces(app *state.AppState) []ui.Option[string] {
 	var opts []ui.Option[string]
 	for _, w := range app.Workspaces.Get() {
@@ -269,7 +269,7 @@ func shareWorkspaces(app *state.AppState) []ui.Option[string] {
 	return opts
 }
 
-// shareProviders are what the agent a share starts can run on.
+// shareProviders are what the session a share starts can run on.
 func shareProviders(app *state.AppState) []ui.Option[string] {
 	var opts []ui.Option[string]
 	for _, p := range app.Providers.Get() {
@@ -282,7 +282,7 @@ func shareProviders(app *state.AppState) []ui.Option[string] {
 	return opts
 }
 
-// shareProvider is the provider picked for the agent a share starts, the composer's until one was.
+// shareProvider is the provider picked for the session a share starts, the composer's until one was.
 func shareProvider(app *state.AppState, provider *core.Signal[string]) string {
 	if p := provider.Get(); p != "" {
 		return p
@@ -300,8 +300,8 @@ func shareWorkspaceTitle(app *state.AppState, id string) string {
 	return ""
 }
 
-// shareNewAgentFields picks the workspace and provider of the agent a share starts.
-func shareNewAgentFields(cx *core.Scope, app *state.AppState, workspaceID *core.Signal[string], effectiveWorkspace func() string, provider *core.Signal[string]) core.Node {
+// shareNewSessionFields picks the workspace and provider of the session a share starts.
+func shareNewSessionFields(cx *core.Scope, app *state.AppState, workspaceID *core.Signal[string], effectiveWorkspace func() string, provider *core.Signal[string]) core.Node {
 	return core.View{
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
@@ -323,13 +323,13 @@ func shareNewAgentFields(cx *core.Scope, app *state.AppState, workspaceID *core.
 	}
 }
 
-// shareAgentPicker lists the agents a share can go to, those that need attention first, with a search over their titles and workspaces.
-func shareAgentPicker(cx *core.Scope, app *state.AppState, query, agentID *core.Signal[string]) core.Node {
+// shareSessionPicker lists the sessions a share can go to, those that need attention first, with a search over their titles and workspaces.
+func shareSessionPicker(cx *core.Scope, app *state.AppState, query, sessionID *core.Signal[string]) core.Node {
 	colors := ui.ColorsOf(cx)
-	rows := func() []protocol.AgentSnapshot {
-		list := app.Shares.ShareAgents(query.Get())
-		if len(list) > shareAgentRows {
-			list = list[:shareAgentRows]
+	rows := func() []protocol.SessionSnapshot {
+		list := app.Shares.ShareSessions(query.Get())
+		if len(list) > shareSessionRows {
+			list = list[:shareSessionRows]
 		}
 		return list
 	}
@@ -337,25 +337,25 @@ func shareAgentPicker(cx *core.Scope, app *state.AppState, query, agentID *core.
 		Style: core.Style{Gap: 6},
 		Children: []core.Node{
 			motion.Input{
-				TestID:          "share-agent-search",
+				TestID:          "share-session-search",
 				Value:           query.Get,
 				OnChange:        query.Set,
-				PlaceholderFunc: func() string { return locales.ShareSearchAgents(cx) },
-				LabelFunc:       func() string { return locales.ShareSearchAgents(cx) },
+				PlaceholderFunc: func() string { return locales.ShareSearchSessions(cx) },
+				LabelFunc:       func() string { return locales.ShareSearchSessions(cx) },
 			},
 			core.Show{
 				When: func() bool { return len(rows()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return theme.Textf(func() string { return locales.ShareNoAgents(cx) }, 12.5, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.ShareNoSessions(cx) }, 12.5, ui.Regular, colors.Muted)
 				},
 			},
-			core.Each(rows, func(a protocol.AgentSnapshot) string { return a.ID },
-				func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
-					selected := func() bool { return agentID.Get() == item().ID }
+			core.Each(rows, func(a protocol.SessionSnapshot) string { return a.ID },
+				func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
+					selected := func() bool { return sessionID.Get() == item().ID }
 					return motion.Button{
-						TestID:  "share-agent-" + item().ID,
+						TestID:  "share-session-" + item().ID,
 						Label:   item().Title,
-						OnPress: func(core.PressEvent) { agentID.Set(item().ID) },
+						OnPress: func(core.PressEvent) { sessionID.Set(item().ID) },
 						Style: core.Style{
 							Direction:    core.Row,
 							AlignItems:   core.AlignCenter,

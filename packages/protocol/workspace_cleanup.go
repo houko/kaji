@@ -24,7 +24,7 @@ const (
 // MaxWorkspaceCleanupDays bounds the inactivity rule (Orca WORKSPACE_CLEANUP_POLICY_MAX_DAYS).
 const MaxWorkspaceCleanupDays = 3650
 
-// WorkspaceCleanupAction is what cleanup does with a workspace: keep it, archive it (hide it and stop its agents, leaving the worktree on disk) or delete it (archive it, remove its worktree and delete its branch when git considers it merged).
+// WorkspaceCleanupAction is what cleanup does with a workspace: keep it, archive it (hide it and stop its sessions, leaving the worktree on disk) or delete it (archive it, remove its worktree and delete its branch when git considers it merged).
 type WorkspaceCleanupAction string
 
 const (
@@ -45,7 +45,7 @@ const (
 	KeepWhenAnyLocalFiles WorkspaceCleanupKeepWhen = "any_local_files"
 )
 
-// WorkspaceCleanupInactiveRule cleans up workspaces with no agent or terminal activity for Days days; 0 turns the rule off.
+// WorkspaceCleanupInactiveRule cleans up workspaces with no session or terminal activity for Days days; 0 turns the rule off.
 type WorkspaceCleanupInactiveRule struct {
 	Days int `json:"days,omitempty" yaml:"days,omitempty"`
 	// Action is archive (the default) or delete.
@@ -200,7 +200,7 @@ const (
 	KeepNoRule           WorkspaceCleanupKeepCause = "no_rule"
 	KeepWaiting          WorkspaceCleanupKeepCause = "waiting"
 	KeepRecentlyActive   WorkspaceCleanupKeepCause = "recently_active"
-	KeepAgentRunning     WorkspaceCleanupKeepCause = "agent_running"
+	KeepSessionRunning   WorkspaceCleanupKeepCause = "session_running"
 	KeepTerminalRunning  WorkspaceCleanupKeepCause = "terminal_running"
 	KeepSetupRunning     WorkspaceCleanupKeepCause = "setup_running"
 	KeepScheduleRunning  WorkspaceCleanupKeepCause = "schedule_running"
@@ -274,7 +274,7 @@ type WorkspaceCleanupPreview struct {
 	Candidates  []WorkspaceCleanupCandidate `json:"candidates"`
 }
 
-// WorkspaceCleanupRunRequest runs the rules over every workspace, or cleans up the listed workspaces. Force applies only to listed workspaces and deletes them despite uncommitted, unpushed or local-only work; running agents, terminals and setup still keep them.
+// WorkspaceCleanupRunRequest runs the rules over every workspace, or cleans up the listed workspaces. Force applies only to listed workspaces and deletes them despite uncommitted, unpushed or local-only work; running sessions, terminals and setup still keep them.
 type WorkspaceCleanupRunRequest struct {
 	WorkspaceIDs []string `json:"workspaceIds,omitempty"`
 	Force        bool     `json:"force,omitempty"`

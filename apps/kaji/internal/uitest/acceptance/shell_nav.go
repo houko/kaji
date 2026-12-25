@@ -332,7 +332,7 @@ func AcceptShellNavigation(t *testing.T) {
 	app.Press("id:ws-row-" + demoID)
 	app.WaitFor("id:workspace-surface", 3*time.Second)
 
-	// 9. Escape with nothing open and no agent running neither navigates nor errors.
+	// 9. Escape with nothing open and no session running neither navigates nor errors.
 	nav := fixture.ReadState(app, st.ActiveNav.GetUntracked)
 	ws := fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
 	app.Key("escape")
@@ -343,7 +343,7 @@ func AcceptShellNavigation(t *testing.T) {
 
 	// 10. The notices bell shows while the host has something to say, and lists it.
 	app.Post(func() {
-		st.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeAgent, Supported: true, Active: true})
+		st.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeSession, Supported: true, Active: true})
 	})
 	fixture.OpenNotices(app, "sidebar-keep-awake")
 	app.Settle()
@@ -351,10 +351,10 @@ func AcceptShellNavigation(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
 
-	// 11. Quit with no agents running goes through at once.
+	// 11. Quit with no sessions running goes through at once.
 	app.RequestQuit(false)
 	if app.Quits != 1 {
-		t.Fatalf("quit with no running agents was held (%d quits)", app.Quits)
+		t.Fatalf("quit with no running sessions was held (%d quits)", app.Quits)
 	}
 
 	// 12. Compact layout: tab bar, Spaces, More and back.
@@ -403,7 +403,7 @@ func MotionIsolation(t *testing.T) {
 	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
 	app.Press("id:sidebar-empty-demo")
 	app.WaitFor("text:Analysis for", fixture.DemoStart)
-	fixture.NewAgentDraft(app)
+	fixture.NewSessionDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	app.Advance(350 * time.Millisecond)
 	if fixture.Headless() {
@@ -476,8 +476,8 @@ func PaneNavigation(t *testing.T) {
 	app.Type("id:new-ws-title", "Studio")
 	app.Press("id:new-ws-submit")
 	app.WaitFor("id:design-brief", 10*time.Second)
-	if fixture.Headless() && len(get().Agents.GetUntracked()) != 0 {
-		t.Fatal("creating a design launched an agent with the hidden prompt")
+	if fixture.Headless() && len(get().Sessions.GetUntracked()) != 0 {
+		t.Fatal("creating a design launched a session with the hidden prompt")
 	}
 	fixture.ShowDocument(app, "chat")
 	app.Press("id:nav-home")
@@ -556,7 +556,7 @@ func DesktopNavigation(t *testing.T) {
 	capture("ide-home")
 	app.Press("id:sidebar-empty-demo")
 	app.WaitFor("text:Analysis for", fixture.DemoStart)
-	fixture.NewAgentDraft(app)
+	fixture.NewSessionDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	fixture.ShowDocument(app, "design")
 	app.WaitFor("id:design-brief", 5*time.Second)
@@ -586,8 +586,8 @@ func DesktopNavigation(t *testing.T) {
 	app.Key("mod+alt+left")
 	app.WaitFor("id:design-brief", 3*time.Second)
 	app.Press("id:rail-search")
-	app.WaitFor("id:scope-agents", 3*time.Second)
-	app.Press("id:scope-agents")
+	app.WaitFor("id:scope-sessions", 3*time.Second)
+	app.Press("id:scope-sessions")
 	app.WaitFor("id:command-center-palette >> role:option >> nth=0", 3*time.Second)
 	app.Key("enter")
 	app.WaitFor("text:Analysis for", 5*time.Second)

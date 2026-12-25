@@ -106,8 +106,8 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	if req.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", req.SystemPrompt)
 	}
-	if req.Resume != nil && req.Resume.SessionID != "" {
-		args = append(args, "--resume", req.Resume.SessionID)
+	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		args = append(args, "--resume", req.Resume.ProviderSessionID)
 	}
 	if len(req.McpServers) > 0 {
 		if tmpFile, err := writeTempMCPConfig(req.McpServers); err == nil {
@@ -143,7 +143,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start claude: %w", err)
 	}
-	trackHarness(cmd, req.AgentID)
+	trackHarness(cmd, req.SessionID)
 	defer untrackHarness(cmd)
 
 	var result TurnResult
@@ -160,7 +160,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 			continue
 		}
 		if sid, _ := ev["session_id"].(string); sid != "" {
-			result.Persistence = &protocol.AgentPersistenceHandle{Provider: "claude", SessionID: sid}
+			result.Persistence = &protocol.SessionPersistenceHandle{Provider: "claude", ProviderSessionID: sid}
 		}
 		typ, _ := ev["type"].(string)
 		switch typ {
@@ -211,7 +211,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 			}
 		case "result":
 			if cost, ok := ev["total_cost_usd"].(float64); ok {
-				u := protocol.AgentUsage{TotalCostUSD: cost}
+				u := protocol.SessionUsage{TotalCostUSD: cost}
 				if usageMap, ok := ev["usage"].(map[string]any); ok {
 					if v, ok := usageMap["input_tokens"].(float64); ok {
 						u.InputTokens = int(v)
@@ -238,7 +238,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 }
 
 // claudeRootHint names the ways past Claude Code's refusal to skip permissions as root. Kaji does not set IS_SANDBOX itself: only the user knows whether the machine is disposable.
-const claudeRootHint = "Run the daemon as a non-root user or, in a disposable VM only, set IS_SANDBOX=1: `kaji run --env IS_SANDBOX=1` for one agent, or `env` under `providers.claude` in config.yaml and `kaji daemon reload` for all."
+const claudeRootHint = "Run the daemon as a non-root user or, in a disposable VM only, set IS_SANDBOX=1: `kaji run --env IS_SANDBOX=1` for one session, or `env` under `providers.claude` in config.yaml and `kaji daemon reload` for all."
 
 // claudeExitError reports a Claude process that ended with msg, adding what to do when it refused full access because it runs as root.
 func claudeExitError(msg string) error {
@@ -293,11 +293,11 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 
 	// Structured AskUserQuestion -> QuestionFormCard
 	if toolName == "AskUserQuestion" && req.AskQuestion != nil {
-		var items []protocol.AgentQuestionItem
+		var items []protocol.SessionQuestionItem
 		if rawQs, ok := input["questions"].([]any); ok {
 			for _, rq := range rawQs {
 				m, _ := rq.(map[string]any)
-				qi := protocol.AgentQuestionItem{
+				qi := protocol.SessionQuestionItem{
 					Header:      firstString(m, "header"),
 					Question:    firstString(m, "question"),
 					MultiSelect: boolField(m, "multiSelect"),
@@ -305,7 +305,7 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 				if opts, ok := m["options"].([]any); ok {
 					for _, ro := range opts {
 						om, _ := ro.(map[string]any)
-						qi.Options = append(qi.Options, protocol.AgentQuestionOption{
+						qi.Options = append(qi.Options, protocol.SessionQuestionOption{
 							Label:       firstString(om, "label"),
 							Description: firstString(om, "description"),
 						})
@@ -314,8 +314,8 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 				items = append(items, qi)
 			}
 		}
-		ans, err := req.AskQuestion(ctx, protocol.AgentQuestionRequest{
-			AgentID:   req.AgentID,
+		ans, err := req.AskQuestion(ctx, protocol.SessionQuestionRequest{
+			SessionID: req.SessionID,
 			Kind:      "question",
 			Title:     "Claude needs your input",
 			Questions: items,
@@ -336,11 +336,11 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 	// ExitPlanMode -> PlanApprovalCard
 	if toolName == "ExitPlanMode" && req.AskQuestion != nil {
 		planText := firstString(input, "plan", "summary")
-		ans, err := req.AskQuestion(ctx, protocol.AgentQuestionRequest{
-			AgentID:  req.AgentID,
-			Kind:     "plan",
-			Title:    "Review & Approve Plan",
-			PlanText: planText,
+		ans, err := req.AskQuestion(ctx, protocol.SessionQuestionRequest{
+			SessionID: req.SessionID,
+			Kind:      "plan",
+			Title:     "Review & Approve Plan",
+			PlanText:  planText,
 		})
 		if err != nil || !ans.Approved {
 			fb := strings.TrimSpace(ans.Feedback)
@@ -356,9 +356,9 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 
 	// Standard tool permission check
 	if req.AskPermission != nil || req.AskPermissionResponse != nil {
-		resp, err := req.AskPermissionDetailed(ctx, protocol.AgentPermissionRequest{
+		resp, err := req.AskPermissionDetailed(ctx, protocol.SessionPermissionRequest{
 			ID:          reqID,
-			AgentID:     req.AgentID,
+			SessionID:   req.SessionID,
 			ToolName:    toolName,
 			Title:       toolName,
 			Command:     firstString(input, "command"),
@@ -387,7 +387,7 @@ func boolField(m map[string]any, key string) bool {
 	return v
 }
 
-func (c *ClaudeProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (c *ClaudeProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -427,11 +427,11 @@ func (c *ClaudeProvider) ListSessions(ctx context.Context, cwd string) ([]protoc
 				title = "Claude session " + sid[:min(8, len(sid))]
 			}
 			out = append(out, protocol.ProviderSessionSummary{
-				Provider:  "claude",
-				SessionID: sid,
-				Cwd:       sessionCwd,
-				Title:     title,
-				UpdatedAt: info.ModTime().UTC(),
+				Provider:          "claude",
+				ProviderSessionID: sid,
+				Cwd:               sessionCwd,
+				Title:             title,
+				UpdatedAt:         info.ModTime().UTC(),
 			})
 		}
 	}

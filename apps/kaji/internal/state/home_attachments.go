@@ -44,7 +44,7 @@ func (h *HomeState) carryUnassigned(merge bool) {
 	h.save(b)
 }
 
-func (h *HomeState) Attachments() []protocol.AgentAttachment {
+func (h *HomeState) Attachments() []protocol.SessionAttachment {
 	return h.dispatches.Get().Attachments[homeKey(h.app.ActiveHostID.Get(), h.Project())]
 }
 
@@ -52,16 +52,16 @@ func (h *HomeState) Uploading() bool {
 	return h.uploading.Get()[homeKey(h.app.ActiveHostID.Get(), h.Project())] > 0
 }
 
-func (h *HomeState) addAttachment(key string, att protocol.AgentAttachment) {
+func (h *HomeState) addAttachment(key string, att protocol.SessionAttachment) {
 	b := h.dispatches.GetUntracked().copy()
 	b.Attachments[key] = append(slices.Clone(b.Attachments[key]), att)
 	h.save(b)
 }
 
-func (h *HomeState) RemoveAttachment(att protocol.AgentAttachment) {
+func (h *HomeState) RemoveAttachment(att protocol.SessionAttachment) {
 	key := homeKey(h.app.ActiveHostID.Get(), h.Project())
 	b := h.dispatches.GetUntracked().copy()
-	b.Attachments[key] = slices.DeleteFunc(slices.Clone(b.Attachments[key]), func(a protocol.AgentAttachment) bool { return a == att })
+	b.Attachments[key] = slices.DeleteFunc(slices.Clone(b.Attachments[key]), func(a protocol.SessionAttachment) bool { return a == att })
 	h.save(b)
 }
 

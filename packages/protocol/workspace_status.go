@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// Workspace status comment and lineage (Orca worktree checkpoints, parent workspaces and provenance): an agent or the user keeps a short live status note on a workspace, a workspace can nest under a parent of the same project, and every workspace records who created it.
+// Workspace status comment and lineage (Orca worktree checkpoints, parent workspaces and provenance): a session or the user keeps a short live status note on a workspace, a workspace can nest under a parent of the same project, and every workspace records who created it.
 const (
 	MsgWorkspaceStatusSetReq  = "workspace.status.set.request"
 	MsgWorkspaceStatusSetResp = "workspace.status.set.response"
@@ -40,7 +40,7 @@ func ValidBoardStatus(st WorkspaceBoardStatus) bool {
 	return false
 }
 
-// WorkspaceProvenance says how a workspace came to exist. The daemon records the creating surface in Workspace.CreatedBy (user, cli, mcp_agent or other_client); arena and schedule are derived from ArenaGroupID and the kaji.schedule-run label of the workspace's agents (see Workspace.Provenance).
+// WorkspaceProvenance says how a workspace came to exist. The daemon records the creating surface in Workspace.CreatedBy (user, cli, mcp_session or other_client); arena and schedule are derived from ArenaGroupID and the kaji.schedule-run label of the workspace's sessions (see Workspace.Provenance).
 type WorkspaceProvenance string
 
 const (
@@ -48,8 +48,8 @@ const (
 	ProvenanceUser WorkspaceProvenance = "user"
 	// ProvenanceCLI is a workspace created with the kaji command line.
 	ProvenanceCLI WorkspaceProvenance = "cli"
-	// ProvenanceMCPAgent is a workspace created by an agent through Kaji's MCP tools, a Kaji agent (CreatorAgentID) or an outside MCP client.
-	ProvenanceMCPAgent WorkspaceProvenance = "mcp_agent"
+	// ProvenanceMCPSession is a workspace created by a session through Kaji's MCP tools, a Kaji session (CreatorSessionID) or an outside MCP client.
+	ProvenanceMCPSession WorkspaceProvenance = "mcp_session"
 	// ProvenanceOtherClient is a workspace created from another paired client: the mobile app or a browser.
 	ProvenanceOtherClient WorkspaceProvenance = "other_client"
 	// ProvenanceArena is a workspace launched as one lane of an arena run.
@@ -64,7 +64,7 @@ func WorkspaceCreatorFor(clientType ClientType, platform string) WorkspaceProven
 	case ClientCLI:
 		return ProvenanceCLI
 	case ClientMCP:
-		return ProvenanceMCPAgent
+		return ProvenanceMCPSession
 	case ClientMobile, ClientBrowser:
 		return ProvenanceOtherClient
 	}
@@ -75,8 +75,8 @@ func WorkspaceCreatorFor(clientType ClientType, platform string) WorkspaceProven
 	return ProvenanceUser
 }
 
-// Provenance resolves how the workspace came to exist: an arena lane by its ArenaGroupID, a schedule's per-run workspace when the daemon created it and every one of its agents carries the kaji.schedule-run label, otherwise the recorded CreatedBy. Workspaces recorded before provenance existed read as user.
-func (w Workspace) Provenance(agents []AgentSnapshot) WorkspaceProvenance {
+// Provenance resolves how the workspace came to exist: an arena lane by its ArenaGroupID, a schedule's per-run workspace when the daemon created it and every one of its sessions carries the kaji.schedule-run label, otherwise the recorded CreatedBy. Workspaces recorded before provenance existed read as user.
+func (w Workspace) Provenance(sessions []SessionSnapshot) WorkspaceProvenance {
 	if w.ArenaGroupID != "" {
 		return ProvenanceArena
 	}
@@ -84,7 +84,7 @@ func (w Workspace) Provenance(agents []AgentSnapshot) WorkspaceProvenance {
 		return w.CreatedBy
 	}
 	scheduled := false
-	for _, a := range agents {
+	for _, a := range sessions {
 		if a.WorkspaceID != w.ID {
 			continue
 		}

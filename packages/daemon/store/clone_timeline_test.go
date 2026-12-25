@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func seedCloneTestAgents(t *testing.T, st *Store) (src, dst, ref protocol.AgentSnapshot) {
+func seedCloneTestSessions(t *testing.T, st *Store) (src, dst, ref protocol.SessionSnapshot) {
 	t.Helper()
 	ws, err := st.SaveWorkspace(protocol.Workspace{
 		ID:     "ws-clone",
@@ -21,8 +21,8 @@ func seedCloneTestAgents(t *testing.T, st *Store) (src, dst, ref protocol.AgentS
 	if err != nil {
 		t.Fatal(err)
 	}
-	mk := func(id, title string, epoch int) protocol.AgentSnapshot {
-		a, err := st.SaveAgent(protocol.AgentSnapshot{
+	mk := func(id, title string, epoch int) protocol.SessionSnapshot {
+		a, err := st.SaveSession(protocol.SessionSnapshot{
 			ID:          id,
 			WorkspaceID: ws.ID,
 			Cwd:         ws.Cwd,
@@ -35,7 +35,7 @@ func seedCloneTestAgents(t *testing.T, st *Store) (src, dst, ref protocol.AgentS
 		}
 		return a
 	}
-	return mk("ag-src", "Source Agent", 2), mk("ag-dst", "Cloned Agent", 1), mk("ag-ref", "Reference Agent", 1)
+	return mk("se-src", "Source Session", 2), mk("se-dst", "Cloned Session", 1), mk("se-ref", "Reference Session", 1)
 }
 
 func TestCloneTimelineParityWithAppendTimelineRows(t *testing.T) {
@@ -45,7 +45,7 @@ func TestCloneTimelineParityWithAppendTimelineRows(t *testing.T) {
 	}
 	defer st.Close()
 
-	src, dst, ref := seedCloneTestAgents(t, st)
+	src, dst, ref := seedCloneTestSessions(t, st)
 	items := []protocol.TimelineItem{
 		{
 			Type:             protocol.TimelineUserMessage,
@@ -122,7 +122,7 @@ func TestCloneTimelineParityWithAppendTimelineRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Record a diff-sourced file on src; CloneTimeline should match AppendTimelineRows (tool-sourced only).
-	if err := st.RecordAgentFiles(src.ID, 1, time.Now().UTC(), []string{"pkg/auth/diff_only.go"}, protocol.AgentFileSourceDiff); err != nil {
+	if err := st.RecordSessionFiles(src.ID, 1, time.Now().UTC(), []string{"pkg/auth/diff_only.go"}, protocol.SessionFileSourceDiff); err != nil {
 		t.Fatal(err)
 	}
 
@@ -130,7 +130,7 @@ func TestCloneTimelineParityWithAppendTimelineRows(t *testing.T) {
 	if rows, _, _, err := st.FetchTimeline(dst.ID, 0, 100, false); err != nil || len(rows) != 0 {
 		t.Fatalf("pre-clone dst rows = %d, %v", len(rows), err)
 	}
-	if hits, _, err := st.SearchText(SearchTextQuery{AgentIDs: []string{dst.ID}, Terms: []string{"middleware"}}); err != nil || len(hits) != 0 {
+	if hits, _, err := st.SearchText(SearchTextQuery{SessionIDs: []string{dst.ID}, Terms: []string{"middleware"}}); err != nil || len(hits) != 0 {
 		t.Fatalf("pre-clone search = %d, %v", len(hits), err)
 	}
 
@@ -168,11 +168,11 @@ func TestCloneTimelineParityWithAppendTimelineRows(t *testing.T) {
 
 	// Verify FTS5 SearchText parity on dst vs ref.
 	for _, term := range []string{"middleware", "caching", "verification"} {
-		dstHits, _, err := st.SearchText(SearchTextQuery{AgentIDs: []string{dst.ID}, Terms: []string{term}})
+		dstHits, _, err := st.SearchText(SearchTextQuery{SessionIDs: []string{dst.ID}, Terms: []string{term}})
 		if err != nil {
 			t.Fatalf("SearchText dst %q: %v", term, err)
 		}
-		refHits, _, err := st.SearchText(SearchTextQuery{AgentIDs: []string{ref.ID}, Terms: []string{term}})
+		refHits, _, err := st.SearchText(SearchTextQuery{SessionIDs: []string{ref.ID}, Terms: []string{term}})
 		if err != nil {
 			t.Fatalf("SearchText ref %q: %v", term, err)
 		}
@@ -186,21 +186,21 @@ func TestCloneTimelineParityWithAppendTimelineRows(t *testing.T) {
 		}
 	}
 
-	// Verify agent_files parity on dst vs ref.
-	dstFiles, err := st.AgentFiles(AgentFilesQuery{AgentIDs: []string{dst.ID}, Patterns: []string{"**/*.go", "*.go"}})
+	// Verify session_files parity on dst vs ref.
+	dstFiles, err := st.SessionFiles(SessionFilesQuery{SessionIDs: []string{dst.ID}, Patterns: []string{"**/*.go", "*.go"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	refFiles, err := st.AgentFiles(AgentFilesQuery{AgentIDs: []string{ref.ID}, Patterns: []string{"**/*.go", "*.go"}})
+	refFiles, err := st.SessionFiles(SessionFilesQuery{SessionIDs: []string{ref.ID}, Patterns: []string{"**/*.go", "*.go"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(dstFiles) != 2 || len(dstFiles) != len(refFiles) {
-		t.Fatalf("agent_files len: dst=%+v ref=%+v", dstFiles, refFiles)
+		t.Fatalf("session_files len: dst=%+v ref=%+v", dstFiles, refFiles)
 	}
 	for i := range dstFiles {
 		if dstFiles[i].Path != refFiles[i].Path || dstFiles[i].TurnSeq != refFiles[i].TurnSeq || dstFiles[i].Source != refFiles[i].Source || dstFiles[i].WorkspaceID != refFiles[i].WorkspaceID {
-			t.Fatalf("agent_files[%d] mismatch: dst=%+v ref=%+v", i, dstFiles[i], refFiles[i])
+			t.Fatalf("session_files[%d] mismatch: dst=%+v ref=%+v", i, dstFiles[i], refFiles[i])
 		}
 	}
 
@@ -228,7 +228,7 @@ func TestCloneTimelineWithRetiredGapsAndMaxSeq(t *testing.T) {
 	}
 	defer st.Close()
 
-	src, dst, _ := seedCloneTestAgents(t, st)
+	src, dst, _ := seedCloneTestSessions(t, st)
 	initial := []protocol.TimelineItem{
 		{Type: protocol.TimelineUserMessage, ID: "u1", TurnID: "t1", Text: "first prompt zebra"},
 		{Type: protocol.TimelineAssistantMessage, ID: "a1", TurnID: "t1", Text: "first reply"},
@@ -282,7 +282,7 @@ func TestCloneTimelineWithRetiredGapsAndMaxSeq(t *testing.T) {
 	}
 
 	// FTS search on dst should find "nebula" at remapped seq 3, and NOT find "quantum" or "excluded".
-	hits, _, err := st.SearchText(SearchTextQuery{AgentIDs: []string{dst.ID}, Terms: []string{"nebula"}})
+	hits, _, err := st.SearchText(SearchTextQuery{SessionIDs: []string{dst.ID}, Terms: []string{"nebula"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestCloneTimelineWithRetiredGapsAndMaxSeq(t *testing.T) {
 		t.Fatalf("SearchText nebula = %+v, want single hit at seq 3", hits)
 	}
 	for _, absent := range []string{"quantum", "excluded"} {
-		hits, _, err := st.SearchText(SearchTextQuery{AgentIDs: []string{dst.ID}, Terms: []string{absent}})
+		hits, _, err := st.SearchText(SearchTextQuery{SessionIDs: []string{dst.ID}, Terms: []string{absent}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -299,13 +299,13 @@ func TestCloneTimelineWithRetiredGapsAndMaxSeq(t *testing.T) {
 		}
 	}
 
-	// agent_files on dst should have active.go at remapped turn_seq 4, and NOT retired.go.
-	files, err := st.AgentFiles(AgentFilesQuery{AgentIDs: []string{dst.ID}, Patterns: []string{"**/*.go", "*.go"}})
+	// session_files on dst should have active.go at remapped turn_seq 4, and NOT retired.go.
+	files, err := st.SessionFiles(SessionFilesQuery{SessionIDs: []string{dst.ID}, Patterns: []string{"**/*.go", "*.go"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(files) != 1 || files[0].Path != "active.go" || files[0].TurnSeq != 4 {
-		t.Fatalf("AgentFiles = %+v, want active.go at turn_seq 4", files)
+		t.Fatalf("SessionFiles = %+v, want active.go at turn_seq 4", files)
 	}
 }
 
@@ -316,7 +316,7 @@ func TestCloneTimelineEmptyAndNonHandoffable(t *testing.T) {
 	}
 	defer st.Close()
 
-	src, dst, _ := seedCloneTestAgents(t, st)
+	src, dst, _ := seedCloneTestSessions(t, st)
 	if n, err := st.CloneTimeline(src.ID, dst.ID, 0); err != nil || n != 0 {
 		t.Fatalf("empty CloneTimeline = %d, %v", n, err)
 	}

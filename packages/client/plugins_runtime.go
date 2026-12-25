@@ -85,10 +85,10 @@ func (c *Client) SetPluginsEnabled(ctx context.Context, enabled bool) error {
 	return c.Call(ctx, protocol.MsgPluginGlobalSetReq, protocol.PluginGlobalSetRequest{Enabled: enabled}, nil)
 }
 
-// AppendPluginTimeline appends a plugin card to an agent timeline.
-func (c *Client) AppendPluginTimeline(ctx context.Context, req protocol.AgentTimelineAppendRequest) (protocol.TimelineRow, error) {
+// AppendPluginTimeline appends a plugin card to a session timeline.
+func (c *Client) AppendPluginTimeline(ctx context.Context, req protocol.SessionTimelineAppendRequest) (protocol.TimelineRow, error) {
 	var out protocol.TimelineRow
-	err := c.Call(ctx, protocol.MsgAgentTimelineAppendReq, req, &out)
+	err := c.Call(ctx, protocol.MsgSessionTimelineAppendReq, req, &out)
 	return out, err
 }
 

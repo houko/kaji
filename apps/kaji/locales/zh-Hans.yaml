@@ -3,7 +3,7 @@ appName:
 NSCameraUsageDescription:
   message: 扫描电脑上显示的二维码来配对。
 NSMicrophoneUsageDescription:
-  message: 用于语音输入消息，以及和智能体对话。
+  message: 用于语音输入消息，以及在会话中对话。
 NSSpeechRecognitionUsageDescription:
   message: 把你说的话转成文字。
 NSLocalNetworkUsageDescription:
@@ -35,9 +35,9 @@ openProject:
 commandCenter:
   message: 命令中心
 commandSearchPlaceholder:
-  message: 搜索工作区、智能体、项目或操作...
+  message: 搜索工作区、会话、项目或操作...
 commandSearchPrefixes:
-  message: "搜索…  >动作  @智能体  #PR  ,设置  label: host: is:archived"
+  message: "搜索…  >动作  @会话  #PR  ,设置  label: host: is:archived"
 commandNoResults:
   message: 没有匹配的命令
 sidebarFilterPlaceholder:
@@ -94,8 +94,8 @@ machineOnBattery:
   message: "使用电池"
 machineIdle:
   message: "空闲 {duration}"
-machineAgentsRunning:
-  message: "{count} 个智能体运行中"
+machineSessionsRunning:
+  message: "{count} 个会话运行中"
 machineNeedsUpdate:
   message: "需要更新"
 hostRestartDaemon:
@@ -124,14 +124,14 @@ paneRepository:
   message: "仓库"
 repositoryUnavailable:
   message: "此工作区没有仓库视图"
-repositoryAgentTitle:
-  message: "有智能体正在这里工作"
-repositoryAgentDesc:
-  message: "{agents} 正在此检出中运行，这个操作会改动它的文件或历史。"
-repositoryAgentContinue:
+repositorySessionTitle:
+  message: "有会话正在这里工作"
+repositorySessionDesc:
+  message: "{sessions} 正在此检出中运行，这个操作会改动它的文件或历史。"
+repositorySessionContinue:
   message: "仍然继续"
-repositoryAgentHeld:
-  message: "智能体正在工作，操作未执行"
+repositorySessionHeld:
+  message: "会话正在工作，操作未执行"
 repositoryFileChanged:
   message: "文件在此期间有改动，未写入"
 repositoryStashLeft:
@@ -152,33 +152,33 @@ paneSplitReview:
   message: "并排审阅"
 paneSplitClose:
   message: "关闭分屏"
-agentStatusInitializing:
+sessionStatusInitializing:
   message: 启动中
-agentStatusIdle:
+sessionStatusIdle:
   message: 空闲
-agentStatusRunning:
+sessionStatusRunning:
   message: 运行中
-agentStatusError:
+sessionStatusError:
   message: 错误
-agentStatusClosed:
+sessionStatusClosed:
   message: 已关闭
-agentStatusAttention:
+sessionStatusAttention:
   message: 需要确认
-agentNew:
-  message: 新建智能体
-agentStop:
+sessionNew:
+  message: 新建会话
+sessionStop:
   message: 停止
-agentSend:
+sessionSend:
   message: 发送
-agentQueue:
+sessionQueue:
   message: 排队
-agentRewind:
+sessionRewind:
   message: 回退
-agentFork:
+sessionFork:
   message: 分叉
-agentForked:
-  message: "已分叉智能体：{title}"
-agentArchive:
+sessionForked:
+  message: "已分叉会话：{title}"
+sessionArchive:
   message: 归档
 titleRegenerate:
   message: "重新生成标题"
@@ -188,95 +188,95 @@ titleRegenerateConfirmDescription:
   message: "这个标题是你设置的。Kaji 会根据第一条提示重新生成标题，不会保留你的标题。"
 titleRegenerateConfirm:
   message: "替换标题"
-agentMoveAction:
+sessionMoveAction:
   message: "在其他主机上继续…"
-agentMoveTitle:
+sessionMoveTitle:
   message: "在其他主机上继续"
-agentMoveHost:
+sessionMoveHost:
   message: "主机"
-agentMoveNoHosts:
+sessionMoveNoHosts:
   message: "没有已连接的主机。请在“设置 → 主机”中添加。"
-agentMoveHostOffline:
+sessionMoveHostOffline:
   message: "{name}（离线）"
-agentMoveModeMove:
+sessionMoveModeMove:
   message: "移动"
-agentMoveModeCopy:
+sessionMoveModeCopy:
   message: "复制"
-agentMoveModeMoveHint:
-  message: "此处的代理将变为只读，并链接到新的代理。"
-agentMoveModeCopyHint:
-  message: "此处的代理保持不变。"
-agentMoveEstimating:
+sessionMoveModeMoveHint:
+  message: "此处的会话将变为只读，并链接到新的会话。"
+sessionMoveModeCopyHint:
+  message: "此处的会话保持不变。"
+sessionMoveEstimating:
   message: "正在统计改动…"
-agentMoveFiles:
+sessionMoveFiles:
   message: "{count, plural, other {# 个文件}}"
-agentMoveCommits:
+sessionMoveCommits:
   message: "{count, plural, other {# 个未推送的提交}}"
-agentMoveProject:
+sessionMoveProject:
   message: "进入 {name}"
-agentMoveSkipped:
+sessionMoveSkipped:
   message: "{count, plural, other {# 个未跟踪条目会留在此处}}"
-agentMoveAddProject:
+sessionMoveAddProject:
   message: "在 {host} 上克隆该仓库"
-agentMoveStartMove:
+sessionMoveStartMove:
   message: "移动到 {host}"
-agentMoveStartCopy:
+sessionMoveStartCopy:
   message: "复制到 {host}"
-agentMovePreparing:
+sessionMovePreparing:
   message: "正在打包改动"
-agentMoveSending:
+sessionMoveSending:
   message: "正在发送到 {host}"
-agentMoveImporting:
+sessionMoveImporting:
   message: "正在 {host} 上准备"
-agentMoveProgress:
+sessionMoveProgress:
   message: "{sent} / {total} · 平均 {rate}/秒"
-agentMoveDone:
+sessionMoveDone:
   message: "已在 {host} 上继续"
-agentMoveDoneBranch:
+sessionMoveDoneBranch:
   message: "分支 {branch}"
-agentMoveFailed:
+sessionMoveFailed:
   message: "移动失败"
-agentMoveCanceled:
+sessionMoveCanceled:
   message: "移动已取消"
-agentMoveCancel:
+sessionMoveCancel:
   message: "取消移动"
-agentMoveOpen:
+sessionMoveOpen:
   message: "在 {host} 上打开"
-agentMoveRetry:
+sessionMoveRetry:
   message: "重试"
-agentMoveBlockBusy:
-  message: "代理必须空闲，且没有排队或等待回复的内容。"
-agentMoveBlockMoved:
-  message: "此代理已移动到 {host}。"
-agentMoveBlockNotRepo:
-  message: "代理所在的文件夹不是包含提交的 git 仓库。"
-agentMoveBlockNoRemote:
+sessionMoveBlockBusy:
+  message: "会话必须空闲，且没有排队或等待回复的内容。"
+sessionMoveBlockMoved:
+  message: "此会话已移动到 {host}。"
+sessionMoveBlockNotRepo:
+  message: "会话所在的文件夹不是包含提交的 git 仓库。"
+sessionMoveBlockNoRemote:
   message: "该仓库没有 origin 远程。"
-agentMoveBlockLFS:
+sessionMoveBlockLFS:
   message: "包含 Git LFS 文件的仓库只能留在本机。"
-agentMoveBlockSubmodules:
+sessionMoveBlockSubmodules:
   message: "包含 git 子模块的仓库无法移动。"
-agentMoveBlockConflicts:
+sessionMoveBlockConflicts:
   message: "请先解决合并冲突。"
-agentMoveBlockTooLarge:
+sessionMoveBlockTooLarge:
   message: "改动共 {size}，超过 {limit} 的上限。请先推送分支。"
-agentMoveBlockTooManyFiles:
+sessionMoveBlockTooManyFiles:
   message: "{files}，超过 {limit} 的上限。"
-agentMoveBlockHostOffline:
+sessionMoveBlockHostOffline:
   message: "{host} 处于离线状态。"
-agentMoveBlockProviderMissing:
+sessionMoveBlockProviderMissing:
   message: "{host} 上没有 {provider}。"
-agentMoveBlockProjectMissing:
+sessionMoveBlockProjectMissing:
   message: "{host} 上没有包含此仓库的项目。"
-agentMoveBlockBranchDiverged:
-  message: "{host} 上的 {branch} 含有此代理没有的提交。"
-agentMovedBanner:
+sessionMoveBlockBranchDiverged:
+  message: "{host} 上的 {branch} 含有此会话没有的提交。"
+sessionMovedBanner:
   message: "已移动到 {host}。此处的对话为只读。"
-agentMoveProposalMove:
-  message: "代理请求在 {host} 上继续。"
-agentMoveProposalCopy:
-  message: "代理请求将自身复制到 {host}。"
-agentMoveProposalReview:
+sessionMoveProposalMove:
+  message: "会话请求在 {host} 上继续。"
+sessionMoveProposalCopy:
+  message: "会话请求将自身复制到 {host}。"
+sessionMoveProposalReview:
   message: "查看"
 workspaceMirrorAction:
   message: "镜像到本地检出…"
@@ -299,7 +299,7 @@ workspaceMirrorModeLive:
 workspaceMirrorModeOnce:
   message: "一次"
 workspaceMirrorModeLiveHint:
-  message: "持续跟随智能体的提交和改动，直到你停止。修改本地检出会暂停镜像。"
+  message: "持续跟随会话的提交和改动，直到你停止。修改本地检出会暂停镜像。"
 workspaceMirrorModeOnceHint:
   message: "复制工作区当前的状态。"
 workspaceMirrorStart:
@@ -350,39 +350,39 @@ workspaceAutomations:
   message: "{count, plural, other {# 个自动化}}"
 workspaceAutomationsOpen:
   message: 在自动化中打开
-agentMoveProposalDismiss:
+sessionMoveProposalDismiss:
   message: "拒绝"
-agentPRChecksFailed:
+sessionPRChecksFailed:
   message: 检查未通过
-agentPRUnresolvedThreads:
+sessionPRUnresolvedThreads:
   message: "{count, plural, other {# 个未解决的讨论}}"
-agentPRConflict:
+sessionPRConflict:
   message: 存在合并冲突
-agentPRBehind:
+sessionPRBehind:
   message: 落后于基础分支
-agentPRCreated:
-  message: 由此智能体创建
-agentPRFailureCLIMissing:
+sessionPRCreated:
+  message: 由此会话创建
+sessionPRFailureCLIMissing:
   message: "安装 {cli} 以跟进此变更请求"
-agentPRFailureNotAuthenticated:
+sessionPRFailureNotAuthenticated:
   message: "运行 {command} 登录以跟进此变更请求"
-agentPRFailureNotFound:
+sessionPRFailureNotFound:
   message: 未找到，或当前登录账号无权访问
-agentPRFailureRateLimited:
+sessionPRFailureRateLimited:
   message: 已被限流，稍后重试
-agentPRFailureError:
+sessionPRFailureError:
   message: 无法读取状态
-agentDelete:
+sessionDelete:
   message: 删除
-agentCopyMessage:
+sessionCopyMessage:
   message: 复制
-agentWorkingFor:
+sessionWorkingFor:
   message: "已工作 {duration}"
-agentWorkedFor:
+sessionWorkedFor:
   message: "共耗时 {duration}"
-agentTurnStalled:
+sessionTurnStalled:
   message: "{minutes} 分钟没有进展，已停止本轮"
-agentTurnStalledTools:
+sessionTurnStalledTools:
   message: "仍在运行：{tools}"
 turnLimitTimeNotice:
   message: "单轮时长上限：还剩 {left} 分钟（共 {limit} 分钟）"
@@ -414,16 +414,16 @@ turnLimitUnitTurns:
   message: 轮
 turnLimitUnitTokens:
   message: tokens
-agentReasoning:
+sessionReasoning:
   message: 思考过程
-agentToolOutput:
+sessionToolOutput:
   message: 输出
-agentNoMessages:
+sessionNoMessages:
   message: 开始对话
-agentNoMessagesHint:
+sessionNoMessagesHint:
   message: 描述任务、使用 @ 引用文件或输入斜杠命令。
 composerPlaceholder:
-  message: 让智能体在这个工作区中执行任务...
+  message: 让会话在这个工作区中执行任务...
 composerProvider:
   message: 提供商
 composerModel:
@@ -440,8 +440,8 @@ composerVoiceStop:
   message: 停止语音
 composerMicHint:
   message: "听写 · 长按进入语音对话"
-composerAgentConfig:
-  message: "Agent 配置"
+composerSessionConfig:
+  message: "会话配置"
 composerCommands:
   message: 斜杠命令
 composerQueuedCount:
@@ -546,10 +546,10 @@ diffNoteSent:
   message: 已发送
 diffSendNotesTo:
   message: 发送意见给
-diffSendNotesNewAgent:
-  message: 新智能体
+diffSendNotesNewSession:
+  message: 新会话
 diffSendNotesShortcut:
-  message: 发送审阅意见给智能体
+  message: 发送审阅意见给会话
 diffNotesClearAll:
   message: 全部清除
 diffNotesClearTitle:
@@ -574,12 +574,12 @@ diffCommentToComposerLabel:
   message: 引用到输入框
 diffCommentQuoted:
   message: 已引用到输入框
-diffThreadToAgent:
-  message: 交给智能体
+diffThreadToSession:
+  message: 交给会话
 diffSendTo:
-  message: "发给 {agent}"
-diffSendToNewAgent:
-  message: 发给新智能体
+  message: "发给 {session}"
+diffSendToNewSession:
+  message: 发给新会话
 diffSendToChoose:
   message: 发给…
 reviewNextFile:
@@ -592,18 +592,18 @@ reviewPrevHunk:
   message: 上一处改动
 gitPRThreadsUnresolved:
   message: "{count, plural, other {# 个未解决 → Review}}"
-diffReviewAgent:
+diffReviewSession:
   message: 审查
-diffReviewAgentChecks:
+diffReviewSessionChecks:
   message: 检查项
-diffReviewAgentAllChecks:
+diffReviewSessionAllChecks:
   message: 所有适用的检查项
-diffReviewAgentRun:
+diffReviewSessionRun:
   message: 开始审查
-diffReviewAgentChecksSkipped:
+diffReviewSessionChecksSkipped:
   message: 部分仓库检查项无法读取
-reviewNeedsAgent:
-  message: 请选择要审查其改动的智能体
+reviewNeedsSession:
+  message: 请选择要审查其改动的会话
 reviewAttached:
   message: 已并入正在进行的审查
 reviewRunning:
@@ -619,17 +619,17 @@ reviewVerdictPass:
 reviewVerdictChanges:
   message: 需要修改
 reviewStopped:
-  message: 审查智能体未给出结论就停止了
-reviewSendToAgent:
-  message: 发送给智能体
+  message: 审查会话未给出结论就停止了
+reviewSendToSession:
+  message: 发送给会话
 reviewOpenInDiff:
   message: 在差异中查看
 reviewOpenReviewer:
-  message: 打开审查智能体
+  message: 打开审查会话
 reviewDismiss:
   message: 关闭
 reviewSendPending:
-  message: 智能体空闲时发送
+  message: 会话空闲时发送
 reviewNoteReviewer:
   message: 审查者
 reviewSeverityInfo:
@@ -723,7 +723,7 @@ scriptsOpenBrowser:
 sidebarScriptsRunning:
   message: "正在运行：{names}"
 scriptsConfigure:
-  message: 让智能体配置
+  message: 让会话配置
 scriptsConfigFailed:
   message: 无法加载 kaji.yaml 中的脚本
 projectsTitle:
@@ -972,16 +972,16 @@ settingsPrompts:
   message: 提示词
 settingsTunnelsHub:
   message: 隧道与多机互联
-settingsAgentAutomation:
-  message: "智能体自动化"
+settingsSessionAutomation:
+  message: "会话自动化"
 settingsComputerAccess:
   message: "浏览器与电脑控制"
 settingsAllOff:
   message: "均未开启"
 settingsEnabledCount:
   message: "已开启 {count} 项"
-settingsGroupAgents:
-  message: 智能体
+settingsGroupSessions:
+  message: 会话
 settingsGroupCode:
   message: 代码
 settingsGroupConnections:
@@ -1063,7 +1063,7 @@ usageTabQuotas:
 usageTabResources:
   message: "资源"
 resourcesEmpty:
-  message: "没有正在运行的智能体、终端或脚本。"
+  message: "没有正在运行的会话、终端或脚本。"
 resourcesSortMemory:
   message: "内存"
 resourcesSortCPU:
@@ -1072,8 +1072,8 @@ resourcesSortName:
   message: "名称"
 resourcesOther:
   message: "其他"
-resourcesKindAgent:
-  message: "智能体"
+resourcesKindSession:
+  message: "会话"
 resourcesKindTerminal:
   message: "终端"
 resourcesKindScript:
@@ -1084,14 +1084,14 @@ resourcesEnd:
   message: "结束"
 resourcesEndTitle:
   message: "结束 {name}？"
-resourcesEndAgent:
-  message: "停止该智能体当前的回合及其启动的所有进程。对话会保留。"
+resourcesEndSession:
+  message: "停止该会话当前的回合及其启动的所有进程。对话会保留。"
 resourcesEndTerminal:
   message: "关闭该终端及其中运行的所有进程。"
 resourcesEndScript:
   message: "停止该脚本及其进程组。"
 pressureMemoryTitle:
-  message: "内存不足，智能体变慢"
+  message: "内存不足，会话变慢"
 pressureDiskTitle:
   message: "磁盘空间即将耗尽"
 pressureCPUTitle:
@@ -1131,7 +1131,7 @@ workflowsCancel:
 workflowsGateWaiting:
   message: 等待人工审批
 profilesTitle:
-  message: 智能体配置方案
+  message: 会话配置方案
 profilesSubtitle:
   message: 保存可复用的提供商、模型、模式、思考强度与系统提示词预设。
 profilesNewTitle:
@@ -1144,8 +1144,8 @@ profilesApply:
   message: 应用
 profileApplied:
   message: "已应用配置 {name}"
-profileAppliedToAgent:
-  message: "已应用配置 {name} 的模型和模式，其提示词和 MCP 服务器只对新智能体生效。"
+profileAppliedToSession:
+  message: "已应用配置 {name} 的模型和模式，其提示词和 MCP 服务器只对新会话生效。"
 skillsTitle:
   message: 已发现技能
 skillsSubtitle:
@@ -1325,7 +1325,7 @@ toolOutputLabel:
 toolDiffLabel:
   message: 文件变更差异
 rewindModalTitle:
-  message: 回退智能体状态
+  message: 回退会话状态
 rewindModeConversation:
   message: 仅回退对话记录
 rewindModeFiles:
@@ -1387,7 +1387,7 @@ voiceAudioInvalid:
 voicePlaybackFailed:
   message: "无法播放音频：{error}"
 voiceStateThinking:
-  message: 智能体思考中…
+  message: 思考中…
 voiceStateSpeaking:
   message: 正在播报回复…
 voiceEndSession:
@@ -1410,10 +1410,10 @@ workspaceCreatedByUser:
   message: "在应用中创建"
 workspaceCreatedByCLI:
   message: "通过命令行创建"
-workspaceCreatedByAgent:
-  message: "由智能体创建"
-workspaceCreatedByNamedAgent:
-  message: "由 {agent} 创建"
+workspaceCreatedBySession:
+  message: "由会话创建"
+workspaceCreatedByNamedSession:
+  message: "由 {session} 创建"
 workspaceCreatedByOtherClient:
   message: "在其他设备上创建"
 workspaceCreatedBySchedule:
@@ -1521,9 +1521,9 @@ workerBackground:
 workerIdle:
   message: "空闲"
 workerDetail:
-  message: "运行此智能体的进程，由 Kaji 自动启动和结束。"
+  message: "运行此会话的进程，由 Kaji 自动启动和结束。"
 workerNoneDetail:
-  message: "此智能体当前没有工作进程，需要时会在下一轮启动。"
+  message: "此会话当前没有工作进程，需要时会在下一轮启动。"
 workerState:
   message: "状态"
 workerTurn:
@@ -1621,7 +1621,7 @@ chatDropFilesTitle:
 chatFilesAttached:
   message: "{count, plural, other {已添加 # 个附件}}"
 chatDropFilesHint:
-  message: 图片与源码文件将自动上传并附加到当前智能体对话
+  message: 图片与源码文件将自动上传并附加到当前会话
 navStudio:
   message: "CEO 工作室"
 studioEndShift:
@@ -2177,7 +2177,7 @@ studioWaiting:
 studioEmpty:
   message: "委派第一个任务，开启公司的第一段历程。"
 navFleet:
-  message: 智能体调度
+  message: 会话调度
 navHome:
   message: "主页"
 navMore:
@@ -2186,7 +2186,7 @@ navSpaces:
   message: "空间"
   description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
-  message: 智能体调度大盘与看板
+  message: 会话调度大盘与看板
 fleetSubtitle:
   message: 统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。
 fleetViewLanes:
@@ -2303,8 +2303,8 @@ cleanupKeepWaiting:
   message: "{days, plural, other {# 天后触发不活跃规则}}"
 cleanupKeepRecentlyActive:
   message: 最近一小时内有活动
-cleanupKeepAgentRunning:
-  message: 智能体运行中
+cleanupKeepSessionRunning:
+  message: 会话运行中
 cleanupKeepTerminalRunning:
   message: 终端正在执行命令
 cleanupKeepSetupRunning:
@@ -2456,7 +2456,7 @@ arenaSubtitle:
 arenaBaseRepo:
   message: 基准工作区 / 仓库
 arenaPromptPlaceholder:
-  message: 输入要让多个并行智能体同时攻关的需求或修复任务…
+  message: 输入要让多个并行会话同时攻关的需求或修复任务…
 arenaAddSlot:
   message: 添加赛道
 arenaLaunchBtn:
@@ -2468,13 +2468,13 @@ workspaceEnvSaved:
 browserDesignMode:
   message: 设计模式
 browserDesignHint:
-  message: 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给智能体。
+  message: 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
 browserDesignCaptureSample:
   message: 捕获当前元素
 browserDesignInstruction:
-  message: 输入希望智能体修改的视觉或交互细节…
+  message: 输入希望会话修改的视觉或交互细节…
 browserDesignSend:
-  message: 发送给智能体
+  message: 发送给会话
 explorerPorts:
   message: 端口
 explorerPortsEmpty:
@@ -2496,9 +2496,9 @@ wsEnvSyncDisk:
 secretsTitle:
   message: 密钥
 secretsSubtitle:
-  message: 以环境变量注入智能体、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。
+  message: 以环境变量注入会话、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。
 secretsModelNote:
-  message: 遮盖发生在 Kaji 内。智能体打印出的值仍会被模型看到，因为提供方会先收到输出。
+  message: 遮盖发生在 Kaji 内。会话打印出的值仍会被模型看到，因为提供方会先收到输出。
 secretsEmpty:
   message: 暂无密钥
 secretsAdd:
@@ -2561,8 +2561,8 @@ gitIssuesEmpty:
   message: 暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）
 gitIssueStartWorktree:
   message: 创建 Worktree
-gitChecksSendAgent:
-  message: 将失败检查交给智能体修复
+gitChecksSendSession:
+  message: 将失败检查交给会话修复
 settingsAccess:
   message: 访问控制
 accessClientsTitle:
@@ -2588,11 +2588,11 @@ accessPresetOwnerDesc:
 accessPresetOperator:
   message: 操作者
 accessPresetOperatorDesc:
-  message: 运行智能体、编辑文件和终端、管理工作区与自动化
+  message: 运行会话、编辑文件和终端、管理工作区与自动化
 accessPresetViewer:
   message: 只读
 accessPresetViewerDesc:
-  message: 查看工作区、智能体和守护进程状态
+  message: 查看工作区、会话和守护进程状态
 accessPresetCustom:
   message: 自定义
 accessCreateInvite:
@@ -2636,15 +2636,15 @@ accessMCPNamePlaceholder:
 accessMCPPresetRead:
   message: 只读
 accessMCPPresetReadDesc:
-  message: 查看工作区、智能体、定时任务和对话
+  message: 查看工作区、会话、定时任务和对话
 accessMCPPresetSupervised:
   message: 受监督
 accessMCPPresetSupervisedDesc:
-  message: 还可启动、发消息和停止在执行危险工具前请求批准的智能体
+  message: 还可启动、发消息和停止在执行危险工具前请求批准的会话
 accessMCPPresetFull:
   message: 完全访问
 accessMCPPresetFullDesc:
-  message: 还可管理工作区、终端、定时任务和跳过批准的智能体
+  message: 还可管理工作区、终端、定时任务和跳过批准的会话
 accessMCPExpiry:
   message: 登录有效期
 accessMCPDays:
@@ -2677,8 +2677,8 @@ accessMCPExpired:
   message: 已过期
 creatingWorkspace:
   message: 正在创建工作区…
-startingAgent:
-  message: 正在启动智能体…
+startingSession:
+  message: 正在启动会话…
 sendingPrompt:
   message: 正在发送提示词…
 timelineLoadOlder:
@@ -2690,7 +2690,7 @@ timelineUpdating:
 timelineReconnecting:
   message: 正在重新连接
 timelineSyncFailed:
-  message: 无法刷新智能体历史记录。
+  message: 无法刷新会话历史记录。
 timelineSyncRetry:
   message: 重试
 timelineJumpToPrompt:
@@ -2761,8 +2761,8 @@ attentionReady:
   message: "待审阅"
 attentionWorking:
   message: "运行中"
-attentionWaitingAgents:
-  message: "等 {count} 个智能体"
+attentionWaitingSessions:
+  message: "等 {count} 个会话"
 attentionWaitingLock:
   message: "等锁 {name}"
 activityWriting:
@@ -2830,7 +2830,7 @@ settingsNotifications:
 notifyEnabled:
   message: 启用通知
 notifyEnabledDetail:
-  message: 在此设备上接收来自智能体和终端的通知
+  message: 在此设备上接收来自会话和终端的通知
 notifyPausedDetail:
   message: 此设备上的所有通知均已暂停
 notifyPlaySound:
@@ -2866,23 +2866,23 @@ notifyTestNotShown:
 notifyTestTitle:
   message: "Kaji 通知已开启"
 notifyTestBody:
-  message: "智能体和终端会像这样通知你。"
+  message: "会话和终端会像这样通知你。"
 notifyEvents:
   message: 事件
-notifyTitleAgentPermission:
-  message: 智能体需要权限
-notifyAgentPermissionDetail:
+notifyTitleSessionPermission:
+  message: 会话需要权限
+notifySessionPermissionDetail:
   message: 审批、计划与提问
-notifyAgentErrorLabel:
-  message: 智能体出错
-notifyAgentErrorDetail:
-  message: 当智能体因错误停止时
-notifyTitleAgentError:
-  message: 智能体需要处理
-notifyTitleAgentFinished:
-  message: 智能体已完成
-notifyAgentFinishedDetail:
-  message: 当智能体完成一轮回复时
+notifySessionErrorLabel:
+  message: 会话出错
+notifySessionErrorDetail:
+  message: 当会话因错误停止时
+notifyTitleSessionError:
+  message: 会话需要处理
+notifyTitleSessionFinished:
+  message: 会话已完成
+notifySessionFinishedDetail:
+  message: 当会话完成一轮回复时
 notifyTitleTerminalNeedsInput:
   message: 终端等待输入
 notifyTerminalNeedsInputDetail:
@@ -2894,7 +2894,7 @@ notifyTerminalFinishedDetail:
 notifyMutedUrgent:
   message: "静音工作区的请求"
 notifyMutedUrgentDetail:
-  message: "工作区或智能体静音时，权限请求和提问仍会通知"
+  message: "工作区或会话静音时，权限请求和提问仍会通知"
 notifyPermission:
   message: 系统权限
 notifyPermissionGranted:
@@ -2908,17 +2908,17 @@ notifyPermissionUnavailable:
 notifyPermissionAllow:
   message: 允许
 notifyActionNotDelivered:
-  message: "无法连接守护进程，请打开智能体处理。"
+  message: "无法连接守护进程，请打开会话处理。"
 notifyActionStale:
   message: "该请求已被处理或已变更。"
-widgetAgentsName:
+widgetSessionsName:
   message: "智能体"
-widgetAgentsDescription:
-  message: "显示运行中或等待你处理的智能体。"
+widgetSessionsDescription:
+  message: "显示运行中或等待你处理的会话。"
 liveActivity:
   message: "实时活动"
 liveActivityDetail:
-  message: "在锁屏上显示运行中智能体的标题"
+  message: "在锁屏上显示运行中会话的标题"
 liveApprovals:
   message: "在锁屏上批准"
 liveApprovalsDetail:
@@ -2942,17 +2942,17 @@ liveAsOf:
 liveWhileRunning:
   message: "Kaji 运行时有效"
 liveNone:
-  message: "没有运行中的智能体"
-settingsAgentTools:
-  message: 智能体工具
+  message: "没有运行中的会话"
+settingsSessionTools:
+  message: 会话工具
 settingsKajiTools:
-  message: 为智能体提供 Kaji 工具
+  message: 为会话提供 Kaji 工具
 settingsKajiToolsDesc:
-  message: 由 Kaji 启动的智能体可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
+  message: 由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
 settingsToolGroupOrchestration:
   message: 编排
 settingsToolGroupOrchestrationDesc:
-  message: 智能体、消息队列和提供商
+  message: 会话、消息队列和提供商
 settingsToolGroupWorkspace:
   message: 工作区
 settingsToolGroupWorkspaceDesc:
@@ -2968,11 +2968,11 @@ settingsToolGroupBrowser:
 settingsToolGroupVisuals:
   message: "可视化回复"
 settingsToolGroupVisualsDesc:
-  message: "智能体在对话中展示的图表、表格和示意图"
+  message: "会话在对话中展示的图表、表格和示意图"
 composerSubagents:
   message: "子智能体：{model}"
 composerSubagentsFollow:
-  message: "跟随主智能体"
+  message: "跟随主会话"
 composerSubagentsScope:
   message: "对 {host} 上的所有对话生效"
 composerModelDefault:
@@ -3068,9 +3068,9 @@ subagentDetach:
 subagentDetachTitle:
   message: "分离子智能体？"
 subagentDetachMessage:
-  message: "{title} 将离开此列表，作为独立智能体继续运行。"
+  message: "{title} 将离开此列表，作为独立会话继续运行。"
 subagentParent:
-  message: "父智能体"
+  message: "父会话"
 subagentStatusRunning:
   message: "运行中"
 subagentStatusIdle:
@@ -3104,13 +3104,13 @@ sideChatOpenMain:
 sideChatPlaceholder:
   message: "就这段对话提问"
 sideChatEmpty:
-  message: "快速提个问题，智能体会继续工作。"
+  message: "快速提个问题，会话会继续工作。"
 sideChatNoAnswer:
   message: "旁聊还没有回答"
-sideChatNeedsAgent:
-  message: "先打开一个智能体，再开始旁聊"
-compactNeedsAgent:
-  message: "先打开一个智能体，再压缩对话"
+sideChatNeedsSession:
+  message: "先打开一个会话，再开始旁聊"
+compactNeedsSession:
+  message: "先打开一个会话，再压缩对话"
 connRelayRemoved:
   message: "“{host}”是通过中继配对的，Kaji 已不再支持中继。请用 Tailscale 重新配对。"
 connAnyTLSRefused:
@@ -3121,22 +3121,22 @@ connLocalNetworkDenied:
   message: "没有本地网络权限，无法连接 {host}。请在“设置 > 隐私与安全性 > 本地网络”中为 Kaji 打开。"
 sideChatAwaitingInput:
   message: "旁聊正在等待你的回答"
-agentSplitOpen:
+sessionSplitOpen:
   message: "在分屏中打开"
-agentSplitToggle:
-  message: "切换智能体分屏"
-agentSplitSwap:
+sessionSplitToggle:
+  message: "切换会话分屏"
+sessionSplitSwap:
   message: "交换"
-agentSplitOpenMain:
+sessionSplitOpenMain:
   message: "在主视图中打开"
-agentSplitUngroup:
+sessionSplitUngroup:
   message: "取消分屏"
-agentSplitEmpty:
+sessionSplitEmpty:
   message: "还没有消息。"
-agentSplitPlaceholder:
-  message: "给这个智能体发消息"
-agentSplitNoOther:
-  message: "没有可以并排打开的其他智能体"
+sessionSplitPlaceholder:
+  message: "给这个会话发消息"
+sessionSplitNoOther:
+  message: "没有可以并排打开的其他会话"
 setupTitle:
   message: Worktree 初始化
 setupStatusRunning:
@@ -3238,7 +3238,7 @@ gitRecoveryInstruction:
 gitRecoveryTarget:
   message: 发送给
 gitRecoveryFix:
-  message: 交给智能体修复
+  message: 交给会话修复
 gitRenameBranch:
   message: 重命名分支
 gitBranchRenamed:
@@ -3259,12 +3259,12 @@ gitShipTargetBranchUpdate:
   message: "推送分支 {branch} 并更新它已打开的 PR"
 gitShipTargetCustom:
   message: "在 {branch} 上运行已保存的提示词 {prompt}"
-gitShipAgent:
-  message: "代理：{agent}"
-gitShipNewAgent:
-  message: "代理：新代理"
+gitShipSession:
+  message: "会话：{session}"
+gitShipNewSession:
+  message: "会话：新会话"
 gitShipSent:
-  message: "正在由 {agent} 交付"
+  message: "正在由 {session} 交付"
 gitShipping:
   message: 交付中
 shipApprove:
@@ -3274,7 +3274,7 @@ shipAnswer:
 shipStop:
   message: 停止
 shipResolve:
-  message: 让 agent 解决
+  message: 让会话解决
 shipRebase:
   message: "rebase 到 {upstream}"
 shipReview:
@@ -3294,7 +3294,7 @@ shipCreatePR:
 shipCreatePRForm:
   message: "创建 {cr}…"
 shipFixChecks:
-  message: 把失败的 check 交给 agent
+  message: 把失败的 check 交给会话
 shipMerge:
   message: 合并
 shipArchive:
@@ -3380,7 +3380,7 @@ shipCommitFileToggle:
 gitRestack:
   message: 重整提交
 gitRestackSent:
-  message: "正在由 {agent} 重整 {count, plural, other {# 个提交}}"
+  message: "正在由 {session} 重整 {count, plural, other {# 个提交}}"
 gitRestackDone:
   message: "已重整：{from} → {count, plural, other {# 个提交}}"
 gitRestackViewCommits:
@@ -3417,8 +3417,8 @@ gitCheckNoFailedJobs:
   message: 此检查没有可用的失败任务日志
 gitOpenInBrowser:
   message: 在浏览器中打开
-gitSendLogsToAgent:
-  message: 将日志交给智能体
+gitSendLogsToSession:
+  message: 将日志交给会话
 gitReviews:
   message: 评审
 gitReviewsEmpty:
@@ -3444,11 +3444,11 @@ diffTurnInProgress:
 diffTurnStat:
   message: "+{additions} −{deletions} · {files, plural, other {# 个文件}}"
 diffNoTurns:
-  message: 还没有带检查点的代理轮次
+  message: 还没有带检查点的会话轮次
 diffCheckpointMissing:
   message: 该轮次的检查点已不在仓库中
 diffSharedWorktree:
-  message: 共享工作树：本轮期间其他代理也在此运行，其改动也包含在内
+  message: 共享工作树：本轮期间其他会话也在此运行，其改动也包含在内
 diffHideTests:
   message: 隐藏测试
 diffFileOrder:
@@ -3600,7 +3600,7 @@ metadataSaveError:
 autoReviewTitle:
   message: "自动审查"
 autoReviewDescription:
-  message: "当 Kaji 的安全规则无法自行批准时，用于审查自动模式下智能体工具请求的模型。自动时使用元数据生成的模型"
+  message: "当 Kaji 的安全规则无法自行批准时，用于审查自动模式下会话工具请求的模型。自动时使用元数据生成的模型"
 autoReviewModel:
   message: "审查模型"
 autoReviewModelHint:
@@ -3612,7 +3612,7 @@ autoReviewSaveError:
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
-  message: 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji agent limits 为单个代理单独设置。
+  message: 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji session limits 为单个会话单独设置。
 settingsLimitsTurnTime:
   message: 单轮时长上限
 settingsLimitsTurnTimeDetail:
@@ -3621,14 +3621,14 @@ settingsLimitsTurnCost:
   message: 单轮费用上限
 settingsLimitsCostDetail:
   message: 超过后停止本轮
-settingsLimitsAgentCost:
-  message: 每个代理的费用上限
-settingsLimitsAgentCostDetail:
-  message: 达到后暂停该代理的下一轮，直到你调高上限
+settingsLimitsSessionCost:
+  message: 每个会话的费用上限
+settingsLimitsSessionCostDetail:
+  message: 达到后暂停该会话的下一轮，直到你调高上限
 settingsLimitsChildTurns:
   message: 子代理轮数预算
 settingsLimitsChildDetail:
-  message: 用于其他代理创建且未指定预算的代理，用到 80% 时会提醒它
+  message: 用于其他会话创建且未指定预算的会话，用到 80% 时会提醒它
 settingsLimitsChildTokens:
   message: 子代理 token 预算
 settingsLimitsChildCost:
@@ -3718,7 +3718,7 @@ terminalNewFromProfile:
 newWsLaunch:
   message: 启动
 newWsLaunchChat:
-  message: 对话智能体
+  message: 聊天会话
 newWsLaunchTerminal:
   message: 空白终端
 settingsTerminalHooks:
@@ -3787,14 +3787,14 @@ schedulesTimezone:
   message: "时区"
 schedulesTarget:
   message: "目标"
-schedulesTargetNewAgent:
-  message: "每次新建智能体"
-schedulesTargetExistingAgent:
-  message: "已有智能体（心跳）"
-schedulesAgent:
-  message: "智能体"
-schedulesAgentRequired:
-  message: "请选择接收提示词的智能体"
+schedulesTargetNewSession:
+  message: "每次新建会话"
+schedulesTargetExistingSession:
+  message: "已有会话（心跳）"
+schedulesSession:
+  message: "会话"
+schedulesSessionRequired:
+  message: "请选择接收提示词的会话"
 schedulesProvider:
   message: "提供方"
 schedulesModel:
@@ -3818,13 +3818,13 @@ schedulesArchiveOnFinish:
 schedulesPreRun:
   message: "运行前检查"
 schedulesPreRunDetail:
-  message: "退出码 0 运行智能体，2 跳过本次运行"
+  message: "退出码 0 运行会话，2 跳过本次运行"
 schedulesPreRunTimeout:
   message: "检查超时"
 schedulesSilent:
   message: "静默运行"
 schedulesSilentDetail:
-  message: "仅在智能体请求时通知你"
+  message: "仅在会话请求时通知你"
 schedulesWebhook:
   message: "Webhook"
 schedulesWebhookOff:
@@ -3901,10 +3901,10 @@ schedulesRuntimeDeferred:
   message: "{count} 个已推迟"
 schedulesDeferredBadge:
   message: "已推迟 ×{count}"
-schedulesDeferredAgentRunning:
-  message: "智能体忙碌，{time} 重试"
+schedulesDeferredSessionRunning:
+  message: "会话忙碌，{time} 重试"
 schedulesDeferredUserActive:
-  message: "智能体正在对话，{time} 重试"
+  message: "会话正在对话，{time} 重试"
 schedulesDeferredUsageLimit:
   message: "已达用量上限，{time} 重试"
 schedulesDeferredDaemonRestart:
@@ -3942,7 +3942,7 @@ daemonStart:
 daemonKeepRunning:
   message: "退出后保持运行"
 daemonKeepRunningDetail:
-  message: "关闭 Kaji 后智能体继续工作"
+  message: "关闭 Kaji 后会话继续工作"
 settingsHostPressure:
   message: "资源警告"
 settingsHostPressureDetail:
@@ -3952,17 +3952,17 @@ daemonManageBuiltIn:
 daemonManageBuiltInDetail:
   message: "下次启动时生效"
 daemonQuitGuard:
-  message: "智能体运行时确认退出"
+  message: "会话运行时确认退出"
 daemonQuitGuardDetail:
-  message: "退出会停止运行中的智能体时需再按一次"
+  message: "退出会停止运行中的会话时需再按一次"
 daemonKeepAwake:
   message: "保持电脑唤醒"
 daemonKeepAwakeOff:
   message: "关闭"
 daemonKeepAwakeOn:
   message: "开启"
-daemonKeepAwakeAgent:
-  message: "智能体运行时"
+daemonKeepAwakeSession:
+  message: "会话运行时"
 daemonKeepAwakeActive:
   message: "正在保持电脑唤醒"
 daemonKeepAwakeFailed:
@@ -3974,13 +3974,13 @@ daemonRunningWorkDetail:
 daemonBusyIdle:
   message: "空闲"
 daemonBusyTurns:
-  message: "{count} 个运行中的智能体"
+  message: "{count} 个运行中的会话"
 daemonBusySchedules:
   message: "{count} 个定时任务运行"
 daemonBusyWorkflows:
   message: "{count} 个工作流运行"
 daemonBusyMoves:
-  message: "{count} 个智能体迁移"
+  message: "{count} 个会话迁移"
 daemonBusyKilnJobs:
   message: "{count} 个 Kiln 任务"
 daemonBusyOAuthFlows:
@@ -4035,8 +4035,8 @@ daemonUpdateConfirmTitle:
   message: "立即重启守护进程？"
 daemonUpdateConfirmStops:
   message: "立即重启会停止以下工作："
-quitGuardAgentsRunning:
-  message: "{count} 个智能体正在运行"
+quitGuardSessionsRunning:
+  message: "{count} 个会话正在运行"
 quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:
@@ -4122,13 +4122,13 @@ clusterStopScripts:
 clusterDrainTitle:
   message: "要排空此守护进程吗？"
 clusterDrainActiveText:
-  message: "负载均衡器会把所有工作转到同版本的新守护进程。智能体、终端和脚本继续运行，已有连接会重新连接。"
+  message: "负载均衡器会把所有工作转到同版本的新守护进程。会话、终端和脚本继续运行，已有连接会重新连接。"
 clusterDrainScriptsText:
   message: "这会停止它仍在运行的 {count} 个脚本，然后守护进程退出。"
 clusterRollBackTitle:
   message: "要回退到 v{version} 吗？"
 clusterRollBackText:
-  message: "负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。智能体、终端和脚本继续运行，但数据库保持新版本修改后的状态。"
+  message: "负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。"
 daemonLogs:
   message: "日志"
 daemonViewLogs:
@@ -4252,7 +4252,7 @@ hostSetupErrFailed:
 hostUpgradeRunning:
   message: "正在将 {host} 上的 Kaji 更新到 {version}"
 hostUpgradeKeepsWork:
-  message: "代理和终端会继续运行"
+  message: "会话和终端会继续运行"
 hostUpgradeDone:
   message: "{host} 上的 Kaji 已更新到 {version}"
 hostUpgradeFailed:
@@ -4314,11 +4314,11 @@ pluginsHooks:
 pluginsHookPriority:
   message: "优先级 {priority}"
 pluginsHookTurnBefore:
-  message: "可在智能体收到前改写或取消每条提示。"
+  message: "可在会话收到前改写或取消每条提示。"
 pluginsHookPermissionBefore:
-  message: "可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的智能体不会请求权限。"
+  message: "可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的会话不会请求权限。"
 pluginsHookTurnAfter:
-  message: "可让空闲的智能体继续工作，最多连续 3 轮。"
+  message: "可让空闲的会话继续工作，最多连续 3 轮。"
 pluginsCheckUpdates:
   message: "检查更新"
 pluginsApplyUpdate:
@@ -4337,16 +4337,16 @@ pluginsColorThemeDefault:
   message: "默认"
 pluginsActions:
   message: "操作"
-browserAgentTab:
-  message: 由智能体打开
+browserSessionTab:
+  message: 由会话打开
 browserViewportReset:
   message: 重置视口
 browserCopyHostName:
   message: 复制浏览器主机名
 settingsBrowserTools:
-  message: 智能体浏览器工具
+  message: 会话浏览器工具
 settingsBrowserToolsDetail:
-  message: 允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页
+  message: 允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页
 settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
@@ -4354,11 +4354,11 @@ settingsUsageLimitAutoResumeDetail:
 settingsReviewAutoSend:
   message: 自动发送审查结果
 settingsReviewAutoSendDetail:
-  message: 审查智能体发现问题并结束后，在被审查的智能体空闲时自动把结果发给它。仓库 kaji.yaml 中的 review.auto_send 优先
+  message: 审查会话发现问题并结束后，在被审查的会话空闲时自动把结果发给它。仓库 kaji.yaml 中的 review.auto_send 优先
 settingsAutoCompact:
   message: 自动压缩上下文
 settingsAutoCompactDetail:
-  message: 回合结束后若代理的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作
+  message: 回合结束后若会话的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作
 settingsAutoCompactThreshold:
   message: 自动压缩阈值
 settingsAutoCompactInstructions:
@@ -4374,7 +4374,7 @@ voiceStateMuted:
 voiceStateTranscribing:
   message: 正在转写…
 voiceAssistantToggle:
-  message: 语音模式交给语音助手智能体
+  message: 语音模式交给语音助手会话
 voiceAssistantProvider:
   message: 语音助手提供商
 voiceLanguage:
@@ -4423,10 +4423,10 @@ skillsBundleKeep:
   message: 保留
 skillsBundleFolders:
   message: "安装位置：{folders}"
-agentArchivedToast:
+sessionArchivedToast:
   message: "已归档 {title}"
-agentNothingToArchive:
-  message: 没有可归档的智能体
+sessionNothingToArchive:
+  message: 没有可归档的会话
 queueOrder:
   message: 调整消息顺序
 queueFirst:
@@ -4463,18 +4463,18 @@ shareTitle:
   message: 分享到 Kaji
 shareHost:
   message: 主机
-shareExistingAgent:
-  message: 现有智能体
-shareNewAgent:
-  message: 新智能体
+shareExistingSession:
+  message: 现有会话
+shareNewSession:
+  message: 新会话
 shareWorkspace:
   message: 工作区
 shareMessage:
   message: 消息
-shareSearchAgents:
-  message: 搜索智能体
-shareNoAgents:
-  message: 没有匹配的智能体
+shareSearchSessions:
+  message: 搜索会话
+shareNoSessions:
+  message: 没有匹配的会话
 shareHostOffline:
   message: 主机离线。消息会先等待，连接后自动发送。
 shareDiscard:
@@ -4514,10 +4514,10 @@ chatMoreActions:
 composerSendBackground:
   message: 在后台启动
 composerSendAndNew:
-  message: 发送并新建智能体
+  message: 发送并新建会话
 composerSendSteer:
   message: 引导进行中的回合
-agentSteered:
+sessionSteered:
   message: "消息已发送"
 composerSteerQueued:
   message: 附件无法加入进行中的回合，消息已排队
@@ -4533,7 +4533,7 @@ composerQuote:
   message: 引用
 composerQuoteClipped:
   message: "引用已截短至 {limit} 个字符"
-composerReferenceAgent:
+composerReferenceSession:
   message: 在提示词中引用
 composerCopyPromptLink:
   message: 复制提示词链接
@@ -4600,9 +4600,9 @@ savedPromptTypeBool:
 savedPromptTypeNumber:
   message: 数字
 savedPromptRunSettings:
-  message: 新智能体设置
+  message: 新会话设置
 savedPromptRunSettingsDetail:
-  message: 提示词启动智能体时使用；留空则沿用输入框的选择
+  message: 提示词启动会话时使用；留空则沿用输入框的选择
 savedPromptProviderAny:
   message: 沿用输入框的选择
 savedPromptSaved:
@@ -4678,7 +4678,7 @@ chatDetailLevelTitle:
 chatDisplayLabel:
   message: 聊天显示
 chatDisplayDescription:
-  message: 聊天中显示多少智能体的工作
+  message: 聊天中显示多少会话的工作
 chatDisplayFull:
   message: 完整
 chatDisplayCollapseToolCalls:
@@ -4773,8 +4773,8 @@ goalTurnRowOf:
   message: "目标第 {turn}/{max} 轮"
 goalAchieved:
   message: "目标已达成 · {count, plural, other {# 轮}} · {duration}"
-goalNeedsAgent:
-  message: 先选择一个智能体再设置目标
+goalNeedsSession:
+  message: 先选择一个会话再设置目标
 goalNoAttachments:
   message: /goal 不能带附件
 goalCommandUsage:
@@ -4807,8 +4807,8 @@ shellAddProject:
   message: "添加项目"
 shellAddSelected:
   message: "{count, plural, other {添加 # 个项目}}"
-shellAgent:
-  message: "智能体"
+shellSession:
+  message: "会话"
 shellArchiveCountTitle:
   message: "{count, plural, other {归档 # 个工作区？}}"
 shellArchiveProject:
@@ -4863,8 +4863,8 @@ shellFolderRequired:
   message: "请选择文件夹"
 shellGroupActions:
   message: "操作"
-shellGroupAgent:
-  message: "智能体"
+shellGroupSession:
+  message: "会话"
 shellGroupArchived:
   message: "已归档的工作区"
 shellGroupByProject:
@@ -4883,8 +4883,8 @@ shellSidebarView:
   message: "分组与筛选"
 shellGroupTabs:
   message: "标签页"
-shellInterruptAgent:
-  message: "中断智能体"
+shellInterruptSession:
+  message: "中断会话"
 shellLinesAdded:
   message: "{count, plural, other {新增 # 行}}"
 shellLinesDeleted:
@@ -4929,20 +4929,20 @@ homeHostOffline:
   message: "离线"
 homeShowMore:
   message: "{count, plural, other {再显示 # 个}}"
-homeAgentConfig:
+homeSessionConfig:
   message: "智能体"
 homeWorktree:
   message: "工作树"
-homeAgentCount:
-  message: "{count, plural, other {# 个智能体}}"
+homeSessionCount:
+  message: "{count, plural, other {# 个会话}}"
 homeOtherLocation:
   message: "其他位置…"
 homeManageProjects:
   message: "管理项目…"
 homeReady:
   message: "待查看"
-homeMoreAgents:
-  message: "{count, plural, other {+# 个智能体}}"
+homeMoreSessions:
+  message: "{count, plural, other {+# 个会话}}"
 homeMoreActions:
   message: "更多操作"
 homeTryDemo:
@@ -4952,7 +4952,7 @@ homeLastTurn:
 homeReply:
   message: "回复"
 homeReplyPlaceholder:
-  message: "回复智能体"
+  message: "回复会话"
 homeDenyPlaceholder:
   message: "填写理由并拒绝"
 homeWakes:
@@ -4980,7 +4980,7 @@ shellNextWorkspace:
 shellNoProject:
   message: "无项目"
 shellNoSuggestions:
-  message: "项目之外没有最近的智能体会话"
+  message: "项目之外没有最近的会话"
 shellOnboardAppearance:
   message: "选择主题"
 shellOnboardPhone:
@@ -5010,7 +5010,7 @@ shellOnboardExample:
 shellOnboardCharges:
   message: "此任务会使用你的服务商账号，可能产生费用。"
 shellOnboardReviewDraft:
-  message: "请先完成设置，在首页确认附件或智能体数量后再发送。"
+  message: "请先完成设置，在首页确认附件或会话数量后再发送。"
 shellOnboardDefaultAgent:
   message: "默认智能体"
 shellOnboardWelcome:
@@ -5024,7 +5024,7 @@ shellPanes:
 shellParentFolder:
   message: "父文件夹"
 shellPhoneHint:
-  message: "用手机上的 Kaji 或 Paseo 扫描配对码，离开电脑也能跟进智能体。"
+  message: "用手机上的 Kaji 或 Paseo 扫描配对码，离开电脑也能跟进会话。"
 shellPinned:
   message: "已置顶"
 shellPinWorkspace:
@@ -5044,11 +5044,11 @@ shellProviderReady:
 shellProviderSettings:
   message: "提供方设置"
 shellReadingHistory:
-  message: "正在读取智能体历史…"
+  message: "正在读取会话历史…"
 shellRecordShortcut:
   message: "录制快捷键"
-shellReloadAgent:
-  message: "重新加载智能体"
+shellReloadSession:
+  message: "重新加载会话"
 shellRename:
   message: "重命名"
 shellRepoPlaceholder:
@@ -5062,7 +5062,7 @@ shellResetAll:
 shellResetShortcut:
   message: "恢复默认"
 shellResumeUnavailable:
-  message: "该智能体没有可用的恢复命令"
+  message: "该会话没有可用的恢复命令"
 shellRevealInFiles:
   message: "在文件中显示"
 shellSearchFiles:
@@ -5090,7 +5090,7 @@ shellSkip:
 shellStepOf:
   message: "第 {step} 步，共 {total} 步"
 shellSuggested:
-  message: "根据智能体历史推荐"
+  message: "根据会话历史推荐"
 shellSwitchMode:
   message: "模式：{name}"
 shellSwitchModel:
@@ -5142,13 +5142,13 @@ shellWhatsNewKeysHome:
 shellKeepLegacyKeys:
   message: "保留旧快捷键"
 
-composerAgentLinkCopied:
-  message: 已复制智能体链接
+composerSessionLinkCopied:
+  message: 已复制会话链接
 
-composerCopyAgentLink:
-  message: 复制智能体链接
+composerCopySessionLink:
+  message: 复制会话链接
 
-composerAgentRefArchived:
+composerSessionRefArchived:
   message: 已归档
 
 composerSuggestMentions:
@@ -5358,7 +5358,7 @@ botsAccessPrincipalPlaceholder:
   message: "U12345 或 @用户名"
 botsAccessNamePlaceholder:
   message: 显示名称
-botsHomeAgentTitle:
+botsHomeSessionTitle:
   message: 机器人实时对话
 botsNewChat:
   message: 新对话
@@ -5423,13 +5423,13 @@ newWsTitlePlaceholder:
 newWsWorktreeTitle:
   message: 创建隔离 Git Worktree
 newWsWorktreeDetail:
-  message: 在独立分支上运行此智能体，不影响主工作目录
+  message: 在独立分支上运行此会话，不影响主工作目录
 newWsBranchPlaceholder:
   message: feat/my-task（留空则自动生成）
 newWsInitialPrompt:
   message: 初始提示词（可选）
 newWsInitialPromptPlaceholder:
-  message: 描述此工作区智能体的首个任务...
+  message: 描述此工作区会话的首个任务...
 settingsAcpProviderId:
   message: 提供商 ID
 settingsAcpCommand:
@@ -5467,11 +5467,11 @@ integrationsJiraRefresh:
 projectsCloneGitHub:
   message: 克隆 GitHub
 fleetLaneApprovalSummary:
-  message: "{total} 个智能体 · {attn} 个待确认"
+  message: "{total} 个会话 · {attn} 个待确认"
 fleetLaneRunningSummary:
-  message: "{total} 个智能体 · {running} 个运行中"
+  message: "{total} 个会话 · {running} 个运行中"
 fleetLaneIdleSummary:
-  message: "{total} 个智能体 · 空闲"
+  message: "{total} 个会话 · 空闲"
 workspaceKindDirectory:
   message: 目录
 workspaceKindWorktree:
@@ -5516,8 +5516,8 @@ gitCommitsLoading:
   message: "正在读取提交"
 gitReadRetry:
   message: "重试"
-agentStopFailed:
-  message: "无法停止智能体：{reason}"
+sessionStopFailed:
+  message: "无法停止会话：{reason}"
 hostAnswerTimeout:
   message: "没有及时响应"
 gitNoCommits:
@@ -5642,19 +5642,19 @@ chatForkFromHere:
   message: 从此处分叉
 chatRewindToHere:
   message: 回退到此处
-eventAgentFinished:
+eventSessionFinished:
   message: "{name} 已完成"
-eventAgentErrored:
+eventSessionErrored:
   message: "{name} 没有完成"
-eventAgentNeedsPermission:
+eventSessionNeedsPermission:
   message: "{name} 需要授权"
-eventAgentClosed:
+eventSessionClosed:
   message: "{name} 已关闭"
-eventAgentQuestion:
+eventSessionQuestion:
   message: "{name} 提问"
-eventAgentReply:
+eventSessionReply:
   message: "{name} 回复"
-eventAgentMessage:
+eventSessionMessage:
   message: "来自 {name} 的消息"
 eventPluginContinue:
   message: "{name} 继续了对话"
@@ -5711,7 +5711,7 @@ usageErrorNotInstalled:
 usageErrorNoQuota:
   message: "未报告用量配额"
 usageErrorExpired:
-  message: "登录已过期，请打开智能体或重新登录。"
+  message: "登录已过期，请打开会话或重新登录。"
 usageErrorRateLimited:
   message: "提供商限制了读取用量的频率"
 usageErrorUnreachable:
@@ -5784,10 +5784,10 @@ settingsRemoteDesktop:
   message: "允许远程控制"
 settingsRemoteDesktopDetail:
   message: "已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘"
-settingsAgentComputerUse:
-  message: "允许 Agent 操作这台电脑"
-settingsAgentComputerUseDetail:
-  message: "Agent 和 Bot 可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
+settingsSessionComputerUse:
+  message: "允许会话操作这台电脑"
+settingsSessionComputerUseDetail:
+  message: "会话和 Bot 可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
 settingsRemoteDesktopScreen:
   message: "屏幕录制"
 settingsRemoteDesktopInput:
@@ -5829,7 +5829,7 @@ designRevise:
 designImplement:
   message: "在项目中实现"
 designConfirm:
-  message: "让智能体修改项目代码？"
+  message: "让会话修改项目代码？"
 designPhone:
   message: "手机宽度"
 designDesktop:
@@ -5843,11 +5843,11 @@ designReload:
 designSource:
   message: "编辑 HTML"
 designWaiting:
-  message: "等待智能体生成文件"
+  message: "等待会话生成文件"
 designInvalid:
   message: "无法预览该 HTML 文件。"
 designStopped:
-  message: "智能体已停止，未生成该文件"
+  message: "会话已停止，未生成该文件"
 designRetry:
   message: "重试"
 designMissing:
@@ -7537,7 +7537,7 @@ studioControlReassign:
 studioControlAutoRoom:
   message: "自动分配"
 studioControlStandalone:
-  message: "独立智能体"
+  message: "独立会话"
 studioControlReplyPlaceholder:
   message: "输入回复…"
 studioControlReply:
@@ -7742,7 +7742,7 @@ phoneAlwaysAllow:
 phoneAlwaysAllowAsk:
   message: "始终允许 {tool}？"
 phoneAlwaysAllowScope:
-  message: "此后这个智能体使用 {tool} 前不再询问，无论用它执行什么。"
+  message: "此后这个会话使用 {tool} 前不再询问，无论用它执行什么。"
 phoneAlwaysAllowed:
   message: "已始终允许"
 phoneApproved:
@@ -7892,7 +7892,7 @@ phThreadPermissions:
 phThreadStash:
   message: "暂存草稿"
 phThreadSendNew:
-  message: "发给新智能体"
+  message: "发给新会话"
 phThreadScopeTurn:
   message: "本轮改动"
 phThreadScopeUncommitted:
@@ -7992,7 +7992,7 @@ phThreadCommit:
 phOpsMonthSpend:
   message: "本月花费"
 phThreadBrief:
-  message: "给智能体的指令"
+  message: "给会话的指令"
 phThreadShowAll:
   message: "显示全部"
 phThreadScope:
@@ -8023,7 +8023,7 @@ phWorkPickProject:
 phWorkOptions:
   message: "选项"
 phWorkFind:
-  message: "查找人或智能体"
+  message: "查找人或会话"
 phWorkNewTask:
   message: "新任务"
 phWorkFindIn:
@@ -8058,10 +8058,10 @@ phWorkNewGroup:
   message: "新群聊"
 phWorkFree:
   message: "空闲"
-phWorkAgents:
-  message: "智能体"
-phWorkNewAgent:
-  message: "新智能体"
+phWorkSessions:
+  message: "会话"
+phWorkNewSession:
+  message: "新会话"
 phWorkImport:
   message: "导入会话"
 phWorkCleanup:
@@ -8115,8 +8115,8 @@ phSpaceYesterday:
   message: "昨天"
 phSettingsCode:
   message: "代码"
-phSettingsAgents:
-  message: "智能体"
+phSettingsSessions:
+  message: "会话"
 phSettingsConnection:
   message: "连接"
 phSettingsResets:
@@ -8260,7 +8260,7 @@ placementOff:
 placementRestarting:
   message: "不接收自动任务：正在重启"
 placementFull:
-  message: "不接收自动任务：已有 {max} 个智能体在运行"
+  message: "不接收自动任务：已有 {max} 个会话在运行"
 placementCPU:
   message: "不接收自动任务：CPU 超过 {limit}"
 placementMemory:
@@ -8271,8 +8271,8 @@ placementSilent:
   message: "不接收自动任务：没有响应"
 placementUsed:
   message: "已用上限的 {percent}"
-placementAgents:
-  message: "智能体 {running}/{max}"
+placementSessions:
+  message: "会话 {running}/{max}"
 placementQueued:
   message: "{count} 个排队中"
 settingsPlacement:
@@ -8281,8 +8281,8 @@ settingsPlacementAccept:
   message: "接收自动任务"
 settingsPlacementAcceptDetail:
   message: "Kaji 会在最空闲的电脑上开始任务。这些上限为本机的其他工作保留余量。"
-settingsPlacementAgents:
-  message: "同时运行的智能体"
+settingsPlacementSessions:
+  message: "同时运行的会话"
 settingsPlacementCPU:
   message: "CPU 上限"
 settingsPlacementMemory:

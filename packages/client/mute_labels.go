@@ -13,10 +13,10 @@ func (c *Client) SetWorkspaceMute(ctx context.Context, req protocol.WorkspaceMut
 	return out, err
 }
 
-// SetAgentMute mutes one agent's notifications until a time or indefinitely, or unmutes it, and returns the saved agent.
-func (c *Client) SetAgentMute(ctx context.Context, req protocol.AgentMuteRequest) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	err := c.Call(ctx, protocol.MsgAgentMuteSetReq, req, &out)
+// SetSessionMute mutes one session's notifications until a time or indefinitely, or unmutes it, and returns the saved session.
+func (c *Client) SetSessionMute(ctx context.Context, req protocol.SessionMuteRequest) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	err := c.Call(ctx, protocol.MsgSessionMuteSetReq, req, &out)
 	return out, err
 }
 

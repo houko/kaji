@@ -165,9 +165,9 @@ type AccessPrincipal struct {
 	Online      bool               `json:"online,omitempty"`
 	// Kind is PrincipalKindMCPClient for an outside MCP client, empty for a paired device.
 	Kind string `json:"kind,omitempty"`
-	// MaxAgentMode caps the generic mode (plan, default or full-access) of agents the principal starts over MCP; see AgentModeCeiling.
-	MaxAgentMode string     `json:"maxAgentMode,omitempty"`
-	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	// MaxSessionMode caps the generic mode (plan, default or full-access) of sessions the principal starts over MCP; see SessionModeCeiling.
+	MaxSessionMode string     `json:"maxSessionMode,omitempty"`
+	ExpiresAt      *time.Time `json:"expiresAt,omitempty"`
 }
 
 // PairingInvitation is an expiring, single-use exchange that creates a principal and credential with the permissions chosen by its issuer.

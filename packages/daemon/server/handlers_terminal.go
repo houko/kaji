@@ -51,7 +51,7 @@ func resolveKajiHookCLI() string {
 	return ""
 }
 
-// applyTerminalAgentHooks installs Kaji's hooks into the agents' configs when enabled and removes them when disabled. Installing edits the user's real agent configs, so it is opt-in (EnableTerminalAgentHooks); a failure leaves terminals working without activity.
+// applyTerminalAgentHooks installs Kaji's hooks into the sessions' configs when enabled and removes them when disabled. Installing edits the user's real session configs, so it is opt-in (EnableTerminalAgentHooks); a failure leaves terminals working without activity.
 func applyTerminalAgentHooks(enabled bool) {
 	var err error
 	if enabled {
@@ -64,7 +64,7 @@ func applyTerminalAgentHooks(enabled bool) {
 	}
 }
 
-// onTerminalActivity raises terminal attention when a terminal's agent finishes a turn or waits for input, through the same audience and push plan as hook-reported attention.
+// onTerminalActivity raises terminal attention when a terminal's session finishes a turn or waits for input, through the same audience and push plan as hook-reported attention.
 func (d *Daemon) onTerminalActivity(info protocol.TerminalInfo, previous *protocol.TerminalActivity) {
 	if info.Activity == nil || info.Activity.AttentionReason == "" {
 		if previous != nil && previous.AttentionReason != "" {

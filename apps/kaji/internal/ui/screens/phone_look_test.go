@@ -38,7 +38,7 @@ func (r *phoneHostRig) wantLine(what string, want ...string) {
 
 func TestComposeLinesUpPeopleBeforeProviders(t *testing.T) {
 	r := startCompose(t, state.ComposeTarget{Staff: "mia"})
-	r.wantLine("Mia was asked", "staff-mia", "staff-ken", "agent-codex", "agent-claude", workAll)
+	r.wantLine("Mia was asked", "staff-mia", "staff-ken", "session-codex", "session-claude", workAll)
 	if f := r.Find("id:compose-to-staff-mia").WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > 390 {
 		t.Fatalf("the chosen one is out of sight: %v", f)
 	}
@@ -50,31 +50,31 @@ func TestComposeTakesInWhoComesLate(t *testing.T) {
 	staff := r.s.Shell.Studio.GetUntracked().Staff
 	r.s.Providers.Set(phoneHostProviders[:1])
 	r.s.Shell.OpenCompose(state.ComposeTarget{Provider: "codex"})
-	r.wantLine("before the host has said much", "agent-codex", workAll)
+	r.wantLine("before the host has said much", "session-codex", workAll)
 	r.s.Providers.Set(phoneHostProviders)
-	r.wantLine("after the providers", "agent-codex", "agent-claude", workAll)
+	r.wantLine("after the providers", "session-codex", "session-claude", workAll)
 	ken := protocol.StudioEmployee{ID: "ken", Name: "Ken", Room: "engineering"}
 	staff.Set([]protocol.StudioEmployee{ken})
-	r.wantLine("after the staff", "agent-codex", "agent-claude", "staff-ken", workAll)
+	r.wantLine("after the staff", "session-codex", "session-claude", "staff-ken", workAll)
 
 	// The page waits for the person it was opened for.
 	r.s.Shell.ComposeOpen.Set(false)
 	staff.Set(nil)
 	r.Settle()
 	r.s.Shell.OpenCompose(state.ComposeTarget{Staff: "ken"})
-	r.wantLine("before Ken is known", "agent-codex", "agent-claude", workAll)
+	r.wantLine("before Ken is known", "session-codex", "session-claude", workAll)
 	if r.Enabled("id:home-dispatch-send") {
 		t.Fatal("a text for nobody can be sent")
 	}
 	staff.Set([]protocol.StudioEmployee{ken})
-	r.wantLine("once Ken is known", "staff-ken", "agent-codex", "agent-claude", workAll)
+	r.wantLine("once Ken is known", "staff-ken", "session-codex", "session-claude", workAll)
 	if !r.Find("id:compose-to-staff-ken").Props.Selected {
 		t.Fatal("Ken was asked and is not chosen")
 	}
 }
 
 // Without a provider yet there is nobody to choose, and the default one is chosen as it comes.
-func TestComposeWaitsForTheDefaultAgent(t *testing.T) {
+func TestComposeWaitsForTheDefaultSession(t *testing.T) {
 	r := startPhoneHost(t, nil, nil, PhoneCompose)
 	r.s.Providers.Set(nil)
 	r.Settle()
@@ -83,7 +83,7 @@ func TestComposeWaitsForTheDefaultAgent(t *testing.T) {
 	r.s.Providers.Set(phoneHostProviders)
 	r.Settle()
 	got := r.s.Home.Config.Get().Provider
-	if line := r.composeLine(); got == "" || line[0] != "agent-"+got || !r.Find("id:compose-to-agent-"+got).Props.Selected {
+	if line := r.composeLine(); got == "" || line[0] != "session-"+got || !r.Find("id:compose-to-session-"+got).Props.Selected {
 		t.Fatalf("the default agent %q should be chosen and lead: %v", got, line)
 	}
 }
@@ -118,7 +118,7 @@ func TestComposeKeepsWhatWasTypedBeforeTheHostAnswered(t *testing.T) {
 	})
 	t.Run("staff", func(t *testing.T) {
 		r := startPhoneHost(t, nil, nil, PhoneCompose)
-		r.s.Home.SetDraft("For an agent")
+		r.s.Home.SetDraft("For a session")
 		r.s.Shell.OpenCompose(state.ComposeTarget{Staff: "ken"})
 		r.Settle()
 		r.s.Shell.Studio.GetUntracked().Staff.Set([]protocol.StudioEmployee{{ID: "ken", Name: "Ken", Room: "engineering"}})
@@ -146,8 +146,8 @@ func (r *phoneHostRig) inside(what, id string, width float32) {
 
 func TestComposeLeadsModelIsARow(t *testing.T) {
 	for _, tag := range phoneLanguages {
-		agents, ready := phoneCompany()
-		r := startPhoneHost(t, agents, ready, PhoneCompose, nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{Locale: tag}))
+		sessions, ready := phoneCompany()
+		r := startPhoneHost(t, sessions, ready, PhoneCompose, nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{Locale: tag}))
 		r.s.Shell.OpenCompose(state.ComposeTarget{Staff: "mia"})
 		r.Settle()
 		r.Advance(time.Second)
@@ -179,23 +179,23 @@ func TestComposeLeadsModelIsARow(t *testing.T) {
 
 func TestBotPageLooksLikeAConversation(t *testing.T) {
 	call := func(seq int64, tool string, d protocol.ToolCallDetail) protocol.TimelineRow {
-		return protocol.TimelineRow{AgentID: "agent-a", Sequence: seq, Item: protocol.TimelineItem{ID: tool, Type: protocol.TimelineToolCall, ToolName: tool, ToolStatus: protocol.ToolCallCompleted, Detail: &d}}
+		return protocol.TimelineRow{SessionID: "session-a", Sequence: seq, Item: protocol.TimelineItem{ID: tool, Type: protocol.TimelineToolCall, ToolName: tool, ToolStatus: protocol.ToolCallCompleted, Detail: &d}}
 	}
 	rows := []protocol.TimelineRow{
-		{AgentID: "agent-a", Sequence: 1, Item: protocol.TimelineItem{ID: "u", Type: protocol.TimelineUserMessage, Text: "Tidy up"}},
+		{SessionID: "session-a", Sequence: 1, Item: protocol.TimelineItem{ID: "u", Type: protocol.TimelineUserMessage, Text: "Tidy up"}},
 		call(2, "Search", protocol.ToolCallDetail{Type: protocol.ToolDetailSearch, Query: "x"}),
 		call(3, "Edit", protocol.ToolCallDetail{Type: protocol.ToolDetailEdit, FilePath: "a.go"}),
-		{AgentID: "agent-a", Sequence: 4, Item: protocol.TimelineItem{ID: "m", Type: protocol.TimelineAssistantMessage, Text: "Done."}},
+		{SessionID: "session-a", Sequence: 4, Item: protocol.TimelineItem{ID: "m", Type: protocol.TimelineAssistantMessage, Text: "Done."}},
 	}
 	for _, tag := range phoneLanguages {
-		r := startPhoneHost(t, []protocol.AgentSnapshot{controlTalk("a", 10)}, func(h *phoneHost) {
-			h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "luna", Name: "Luna", Provider: "codex", HomeAgentID: "agent-a"}}})
+		r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10)}, func(h *phoneHost) {
+			h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "luna", Name: "Luna", Provider: "codex", HomeSessionID: "session-a"}}})
 			h.answer(protocol.MsgFetchTimelineReq, func(json.RawMessage) (any, string) {
 				return protocol.FetchTimelineResponse{Rows: rows, LastSequence: 4}, ""
 			})
 		}, func(cx *core.Scope, s *state.AppState, _ *PhoneStudio) core.Node { return PhoneBot(cx, s, "luna") }, nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{Locale: tag}))
 		r.WaitFor("id:bot-chat-input", 5*time.Second)
-		r.s.TimelineSignal("agent-a").Set(rows)
+		r.s.TimelineSignal("session-a").Set(rows)
 		r.Settle()
 		if n := len(r.Query("id:bot-home-work")); n != 1 {
 			t.Fatalf("%s: %d rows of work, want one", tag, n)
@@ -232,8 +232,8 @@ func TestBotPageLooksLikeAConversation(t *testing.T) {
 func TestControlNarrowDeckKeepsItsWords(t *testing.T) {
 	for _, tag := range phoneLanguages {
 		// head is the room of the card's words, at width and with others waiting behind it.
-		head := func(width core.Points, others ...protocol.AgentSnapshot) (float32, *controlRig) {
-			r := startControl(t, append([]protocol.AgentSnapshot{controlTalk("a", 30, controlAsks("ls"))}, others...), nsgotest.Size(width, 640), nsgotest.Environment(core.Environment{Locale: tag}))
+		head := func(width core.Points, others ...protocol.SessionSnapshot) (float32, *controlRig) {
+			r := startControl(t, append([]protocol.SessionSnapshot{controlTalk("a", 30, controlAsks("ls"))}, others...), nsgotest.Size(width, 640), nsgotest.Environment(core.Environment{Locale: tag}))
 			words := r.Find("id:request-head").Children[1]
 			return float32(words.WindowFrame().Size.Width), r
 		}

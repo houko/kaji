@@ -11,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleBoardsRPC serves the Kanban boards that dispatch work: boards and their cards, starting a card in its own workspace and agent, sending it back, accepting it and auto-run. Every change reaches all clients as a board.changed event.
+// handleBoardsRPC serves the Kanban boards that dispatch work: boards and their cards, starting a card in its own workspace and session, sending it back, accepting it and auto-run. Every change reaches all clients as a board.changed event.
 func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	var respType string
 	var run func() (any, error)
@@ -145,7 +145,7 @@ func (o boardOps) ProjectExists(projectID string) bool {
 	return err == nil && ok
 }
 
-// StartWorkspace creates the card's workspace the way workspace.create does, as a worktree of the board's project when it is a git repository, then its agent with the card's prompt and attachments. A workspace whose agent cannot start is archived again, keeping its worktree.
+// StartWorkspace creates the card's workspace the way workspace.create does, as a worktree of the board's project when it is a git repository, then its session with the card's prompt and attachments. A workspace whose session cannot start is archived again, keeping its worktree.
 func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protocol.BoardCard) error {
 	proj, ok, err := o.d.store.GetProject(b.ProjectID)
 	if err != nil {
@@ -169,9 +169,9 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 		ws = saved
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}
-	cfg := protocol.BoardCardAgentConfig(b, c, o.DefaultProvider())
-	if _, err := o.d.agents.Create(protocol.CreateAgentRequest{
-		AgentID:     c.AgentID,
+	cfg := protocol.BoardCardSessionConfig(b, c, o.DefaultProvider())
+	if _, err := o.d.sessions.Create(protocol.CreateSessionRequest{
+		SessionID:   c.SessionID,
 		WorkspaceID: ws.ID,
 		Cwd:         ws.Cwd,
 		Config:      cfg,
@@ -186,17 +186,17 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 	return nil
 }
 
-func (o boardOps) Agent(agentID string) (protocol.AgentSnapshot, bool) {
-	return o.d.agents.Get(agentID)
+func (o boardOps) Session(sessionID string) (protocol.SessionSnapshot, bool) {
+	return o.d.sessions.Get(sessionID)
 }
 
-func (o boardOps) SendMessage(agentID, text string, attachments []protocol.AgentAttachment) error {
-	_, err := o.d.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: agentID, Text: text, Attachments: attachments})
+func (o boardOps) SendMessage(sessionID, text string, attachments []protocol.SessionAttachment) error {
+	_, err := o.d.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text, Attachments: attachments})
 	return err
 }
 
-func (o boardOps) LastReply(agentID string) string {
-	return o.d.agents.LastReply(agentID)
+func (o boardOps) LastReply(sessionID string) string {
+	return o.d.sessions.LastReply(sessionID)
 }
 
 func (o boardOps) ArchiveWorkspace(workspaceID string) error {
@@ -226,7 +226,7 @@ func (o boardOps) MirrorWorkspaceStatus(workspaceID, cardID string, status proto
 
 func (o boardOps) DefaultProvider() string { return o.d.cfgMgr.Config().DefaultProvider }
 
-func (o boardOps) ProviderModes(providerID string) []protocol.AgentMode {
+func (o boardOps) ProviderModes(providerID string) []protocol.SessionMode {
 	p, ok := o.d.providers.Get(providerID)
 	if !ok {
 		return nil

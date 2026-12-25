@@ -65,7 +65,7 @@ type ProviderChoice struct {
 	RemoveOptions bool
 	// CurrentModel is the model that Thinking and Options are for when Model is empty, itself empty for the provider's default. It is in use already, so it is not checked.
 	CurrentModel string
-	// Dir is where the agent will work, whose configuration can add models and modes to the listed ones; empty when that is not known.
+	// Dir is where the session will work, whose configuration can add models and modes to the listed ones; empty when that is not known.
 	Dir string
 	// CatalogAsked says that the provider was asked for its models just now (see WithCatalog), so one that still cannot tell is not asked again.
 	CatalogAsked bool
@@ -110,7 +110,7 @@ func CheckProviderChoice(ctx context.Context, cl *client.Client, p protocol.Prov
 	return c.check(here)
 }
 
-// CheckProviderAndModel refuses a provider the daemon does not have and a model the provider does not offer, for a setting that is only kept, of which a later agent would be the first to show the mistake. Without a provider the model is for the daemon's default one. dir is as in ProviderChoice.
+// CheckProviderAndModel refuses a provider the daemon does not have and a model the provider does not offer, for a setting that is only kept, of which a later session would be the first to show the mistake. Without a provider the model is for the daemon's default one. dir is as in ProviderChoice.
 func CheckProviderAndModel(ctx context.Context, cl *client.Client, provider, model, dir string) error {
 	if provider == "" && model == "" {
 		return nil
@@ -154,7 +154,7 @@ func WithCatalog(ctx context.Context, cl *client.Client, p protocol.ProviderSnap
 }
 
 func (c ProviderChoice) check(p protocol.ProviderSnapshotEntry) (map[string]any, error) {
-	if c.Mode != "" && len(p.Modes) > 0 && protocol.ResolveAgentMode(p.Modes, c.Mode) == "" {
+	if c.Mode != "" && len(p.Modes) > 0 && protocol.ResolveSessionMode(p.Modes, c.Mode) == "" {
 		ids := make([]string, len(p.Modes))
 		for i, m := range p.Modes {
 			ids[i] = m.ID
@@ -268,14 +268,14 @@ func optionValue(control protocol.AgentOptionControl, value string) (any, error)
 	return value, nil
 }
 
-// FindProfile looks a profile up as the daemon does for a new agent: by ID, else by name ignoring case, the user's own before a built-in one.
-func FindProfile(ctx context.Context, cl *client.Client, ref string) (protocol.AgentProfile, error) {
+// FindProfile looks a profile up as the daemon does for a new session: by ID, else by name ignoring case, the user's own before a built-in one.
+func FindProfile(ctx context.Context, cl *client.Client, ref string) (protocol.SessionProfile, error) {
 	list, err := cl.ListProfiles(ctx)
 	if err != nil {
-		return protocol.AgentProfile{}, err
+		return protocol.SessionProfile{}, err
 	}
 	ref = strings.TrimSpace(ref)
-	var own, builtin []protocol.AgentProfile
+	var own, builtin []protocol.SessionProfile
 	names := make([]string, 0, len(list))
 	for _, p := range list {
 		if p.ID == ref {
@@ -296,7 +296,7 @@ func FindProfile(ctx context.Context, cl *client.Client, ref string) (protocol.A
 	}
 	switch len(named) {
 	case 0:
-		return protocol.AgentProfile{}, fmt.Errorf("unknown agent profile %q (available: %s)", ref, strings.Join(names, ", "))
+		return protocol.SessionProfile{}, fmt.Errorf("unknown session profile %q (available: %s)", ref, strings.Join(names, ", "))
 	case 1:
 		return named[0], nil
 	}
@@ -304,5 +304,5 @@ func FindProfile(ctx context.Context, cl *client.Client, ref string) (protocol.A
 	for i, p := range named {
 		ids[i] = p.ID
 	}
-	return protocol.AgentProfile{}, fmt.Errorf("several agent profiles are named %q; name one by its ID (%s)", ref, strings.Join(ids, ", "))
+	return protocol.SessionProfile{}, fmt.Errorf("several session profiles are named %q; name one by its ID (%s)", ref, strings.Join(ids, ", "))
 }

@@ -20,9 +20,9 @@ type eventCounter struct {
 
 func (c *eventCounter) handlers() client.EventHandlers {
 	return client.EventHandlers{
-		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
+		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
 			c.mu.Lock()
-			c.streams[ev.AgentID]++
+			c.streams[ev.SessionID]++
 			c.mu.Unlock()
 		},
 		OnProjectUpdate: func(protocol.Project) {
@@ -33,10 +33,10 @@ func (c *eventCounter) handlers() client.EventHandlers {
 	}
 }
 
-func (c *eventCounter) counts(agentID string) (int, int) {
+func (c *eventCounter) counts(sessionID string) (int, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.streams[agentID], c.projects
+	return c.streams[sessionID], c.projects
 }
 
 func waitUntil(t *testing.T, what string, cond func() bool) {
@@ -73,64 +73,64 @@ func TestOwnedSubscriptionsScopeDelivery(t *testing.T) {
 	defer legacy.Close()
 
 	info := owned.ServerInfo()
-	if !info.Features.SelectiveAgentTimeline || !info.Features.TimelineFreshnessCheck || !info.Features.WholeTurnTimeline {
+	if !info.Features.SelectiveSessionTimeline || !info.Features.TimelineFreshnessCheck || !info.Features.WholeTurnTimeline {
 		t.Fatalf("timeline sync features not advertised: %+v", info.Features)
 	}
 
 	// Connecting creates no timeline demand.
 	res, err := owned.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           t.TempDir(),
-		Title:         "Subs",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo"},
-		InitialPrompt: "Summarize",
+		Cwd:            t.TempDir(),
+		Title:          "Subs",
+		InitialSession: &protocol.SessionConfig{Provider: "demo"},
+		InitialPrompt:  "Summarize",
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	agentID := res.Agent.ID
-	if _, err := owned.WaitForFinish(ctx, agentID, 10000); err != nil {
+	sessionID := res.Session.ID
+	if _, err := owned.WaitForFinish(ctx, sessionID, 10000); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "legacy stream events", func() bool { n, _ := legacyEvents.counts(agentID); return n > 0 })
-	if n, _ := ownedEvents.counts(agentID); n != 0 {
-		t.Fatalf("unsubscribed owned socket received %d agent_stream events", n)
+	waitUntil(t, "legacy stream events", func() bool { n, _ := legacyEvents.counts(sessionID); return n > 0 })
+	if n, _ := ownedEvents.counts(sessionID); n != 0 {
+		t.Fatalf("unsubscribed owned socket received %d session_stream events", n)
 	}
 
-	// A subscription with a head cursor answers current and carries the agent row.
-	tail, err := owned.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Direction: protocol.TimelineDirectionTail, WholeTurns: true})
+	// A subscription with a head cursor answers current and carries the session row.
+	tail, err := owned.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessionID, Direction: protocol.TimelineDirectionTail, WholeTurns: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sub, resp, err := owned.SubscribeTimelines(ctx, []string{agentID}, map[string]protocol.TimelineCursor{agentID: *tail.EndCursor})
+	sub, resp, err := owned.SubscribeTimelines(ctx, []string{sessionID}, map[string]protocol.TimelineCursor{sessionID: *tail.EndCursor})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Timelines[agentID] != protocol.TimelineCurrent || resp.Agents[agentID].ID != agentID || sub.ID() == "" {
+	if resp.Timelines[sessionID] != protocol.TimelineCurrent || resp.Sessions[sessionID].ID != sessionID || sub.ID() == "" {
 		t.Fatalf("freshness answer: %+v", resp)
 	}
 
-	if _, err := owned.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: "Again"}); err != nil {
+	if _, err := owned.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: "Again"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := owned.WaitForFinish(ctx, agentID, 10000); err != nil {
+	if _, err := owned.WaitForFinish(ctx, sessionID, 10000); err != nil {
 		t.Fatal(err)
 	}
-	subscribed, _ := ownedEvents.counts(agentID)
+	subscribed, _ := ownedEvents.counts(sessionID)
 	if subscribed == 0 {
-		t.Fatal("subscribed owned socket received no agent_stream events")
+		t.Fatal("subscribed owned socket received no session_stream events")
 	}
 
 	// Releasing ends delivery.
 	if err := sub.Release(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := owned.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: "Once more"}); err != nil {
+	if _, err := owned.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: "Once more"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := owned.WaitForFinish(ctx, agentID, 10000); err != nil {
+	if _, err := owned.WaitForFinish(ctx, sessionID, 10000); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := ownedEvents.counts(agentID); n != subscribed {
+	if n, _ := ownedEvents.counts(sessionID); n != subscribed {
 		t.Fatalf("released subscription still delivered %d events", n-subscribed)
 	}
 

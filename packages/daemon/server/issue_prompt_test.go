@@ -13,17 +13,17 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startIssueWorkspace starts a worktree workspace from issue in repo, the way the issue list's start button does, and returns it with the first prompt its agent received.
+// startIssueWorkspace starts a worktree workspace from issue in repo, the way the issue list's start button does, and returns it with the first prompt its session received.
 func startIssueWorkspace(t *testing.T, ctx context.Context, cl *client.Client, repo string, issue protocol.ForgeIssue) (protocol.Workspace, string) {
 	t.Helper()
-	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, CreateWorktree: true, BaseBranch: "main", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, Issue: &issue})
+	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, CreateWorktree: true, BaseBranch: "main", InitialSession: &protocol.SessionConfig{Provider: "demo"}, Issue: &issue})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Agent == nil {
-		t.Fatal("starting from an issue must create the briefed agent")
+	if resp.Session == nil {
+		t.Fatal("starting from an issue must create the briefed session")
 	}
-	tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: resp.Agent.ID, Limit: 50})
+	tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: resp.Session.ID, Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func startIssueWorkspace(t *testing.T, ctx context.Context, cl *client.Client, r
 			return resp.Workspace, row.Item.Text
 		}
 	}
-	t.Fatal("the agent received no prompt")
+	t.Fatal("the session received no prompt")
 	return resp.Workspace, ""
 }
 

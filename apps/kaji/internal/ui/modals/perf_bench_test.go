@@ -162,16 +162,16 @@ func benchPaletteSetup(b *testing.B, nActiveWS, nArchivedWS, nAgents int) (*nsgo
 			Archived:  true,
 		})
 	}
-	agents := make([]protocol.AgentSnapshot, nAgents)
+	sessions := make([]protocol.SessionSnapshot, nAgents)
 	for i := range nAgents {
 		wsID := workspaces[i%len(workspaces)].ID
 		prov := providers[i%len(providers)].Provider
-		agents[i] = protocol.AgentSnapshot{
-			ID:          fmt.Sprintf("agent-%d", i),
+		sessions[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("session-%d", i),
 			WorkspaceID: wsID,
 			Title:       fmt.Sprintf("Investigate auth regression %d", i),
 			Provider:    prov,
-			Status:      protocol.AgentStatusIdle,
+			Status:      protocol.SessionStatusIdle,
 			UpdatedAt:   now.Add(-time.Duration(i) * time.Minute),
 		}
 	}
@@ -181,10 +181,10 @@ func benchPaletteSetup(b *testing.B, nActiveWS, nArchivedWS, nAgents int) (*nsgo
 		app.Labels.Set(labels)
 		app.Projects.Set(projects)
 		app.Workspaces.Set(workspaces)
-		app.Agents.Set(agents)
+		app.Sessions.Set(sessions)
 		app.SelectedWorkspaceID.Set("ws-0")
 		app.ActiveNav.Set(state.NavWorkspace)
-		app.SelectedAgentID.Set("agent-0")
+		app.SelectedSessionID.Set("session-0")
 		app.ComposerDraft.Set("draft prompt")
 	})
 	ui.Settle()
@@ -206,14 +206,14 @@ func BenchmarkCommandCenterWorkspaceItems600(b *testing.B) {
 	}
 }
 
-func BenchmarkCommandCenterAgentItems600(b *testing.B) {
+func BenchmarkCommandCenterSessionItems600(b *testing.B) {
 	_, app, cx := benchPaletteSetup(b, 400, 200, 600)
 	b.ReportAllocs()
 	b.ResetTimer()
 	var sink []base.CommandItem
 	for range b.N {
 		sink = core.Untracked(cx, func() []base.CommandItem {
-			return agentItems(cx, app)
+			return sessionItems(cx, app)
 		})
 	}
 	if len(sink) == 0 {
@@ -350,23 +350,23 @@ func BenchmarkCommandCenterKeystrokes1200(b *testing.B) {
 			Archived: true,
 		})
 	}
-	agents := make([]protocol.AgentSnapshot, 600)
+	sessions := make([]protocol.SessionSnapshot, 600)
 	for i := range 600 {
-		agents[i] = protocol.AgentSnapshot{
-			ID:          fmt.Sprintf("agent-%d", i),
+		sessions[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("session-%d", i),
 			WorkspaceID: workspaces[i%len(workspaces)].ID,
 			Title:       fmt.Sprintf("Investigate auth regression %d", i),
 			Provider:    "claude",
-			Status:      protocol.AgentStatusIdle,
+			Status:      protocol.SessionStatusIdle,
 			UpdatedAt:   now.Add(-time.Duration(i) * time.Minute),
 		}
 	}
 	ui.Post(func() {
 		app.Workspaces.Set(workspaces)
-		app.Agents.Set(agents)
+		app.Sessions.Set(sessions)
 		app.SelectedWorkspaceID.Set("ws-0")
 		app.ActiveNav.Set(state.NavWorkspace)
-		app.SelectedAgentID.Set("agent-0")
+		app.SelectedSessionID.Set("session-0")
 		app.CommandOpen.Set(true)
 	})
 	ui.Settle()
@@ -442,13 +442,13 @@ func BenchmarkImportableSessions1000(b *testing.B) {
 	sessions := make([]protocol.ProviderSessionSummary, 1000)
 	for i := range sessions {
 		sessions[i] = protocol.ProviderSessionSummary{
-			Provider:  "claude",
-			SessionID: "sess-" + strconv.Itoa(i),
-			Title:     fmt.Sprintf("Refactor authentication middleware %d", i),
-			Cwd:       fmt.Sprintf("/Users/dev/workspace/project-%d", i%20),
+			Provider:          "claude",
+			ProviderSessionID: "sess-" + strconv.Itoa(i),
+			Title:             fmt.Sprintf("Refactor authentication middleware %d", i),
+			Cwd:               fmt.Sprintf("/Users/dev/workspace/project-%d", i%20),
 		}
 	}
-	ui.Post(func() { app.Sessions.Set(sessions) })
+	ui.Post(func() { app.ProviderSessions.Set(sessions) })
 	ui.Settle()
 
 	b.ReportAllocs()

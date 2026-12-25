@@ -27,7 +27,7 @@ func newBenchConfigManager(b *testing.B) *Manager {
 			"gemini": {BinaryPath: "/usr/local/bin/gemini", DefaultModel: "gemini-3", Env: map[string]string{"GEMINI_API_KEY": "sk-test-3"}},
 		}
 		c.CustomACP = []protocol.CustomACPProviderConfig{
-			{ID: "custom-1", Command: "/opt/agent", Env: map[string]string{"SECRET_TOKEN": "tok-1"}},
+			{ID: "custom-1", Command: "/opt/session", Env: map[string]string{"SECRET_TOKEN": "tok-1"}},
 		}
 	})
 	if err != nil {
