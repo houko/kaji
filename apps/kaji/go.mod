@@ -18,17 +18,17 @@ require (
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261224152648-200020d0f185
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261224004045-a37452a7a07e
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
-	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261224162051-e89690c5fc1b
+	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261224230832-2b76ef751694
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261219080528-e5c1d4fc79a6
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+	github.com/yldm-ai/ai-logo/nsgo v1.24.0
 	github.com/yldm-ai/kaji-assets/runtime v0.1.2
 	github.com/yldm-ai/kaji/packages/client v0.0.0
 	github.com/yldm-ai/kaji/packages/daemon v0.0.0
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
-	github.com/yldm-tech/ai-logo/nsgo v1.22.1-0.20261224222209-da0f0417bcfa
 	golang.org/x/image v0.49.0
 	mvdan.cc/sh/v3 v3.15.0
 	tailscale.com v1.106.7

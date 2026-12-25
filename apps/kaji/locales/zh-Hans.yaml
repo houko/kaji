@@ -814,6 +814,38 @@ settingsInterfaceSize:
   message: 界面字号
 settingsCodeSize:
   message: 代码字号
+terminalFont:
+  message: "终端字体"
+terminalFontSystem:
+  message: "系统等宽字体"
+terminalFontSize:
+  message: "终端字号"
+terminalFontSizeCode:
+  message: "与代码字号相同"
+terminalDarkTheme:
+  message: "深色配色"
+terminalLightTheme:
+  message: "浅色配色"
+terminalThemeKaji:
+  message: "Kaji"
+terminalCursor:
+  message: "光标"
+terminalCursorBlock:
+  message: "方块"
+terminalCursorBar:
+  message: "竖线"
+terminalCursorUnderline:
+  message: "下划线"
+terminalCursorBlink:
+  message: "光标闪烁"
+terminalImport:
+  message: "从其他终端导入"
+terminalImportDetail:
+  message: "导入字体和光标；Ghostty 还会导入配色"
+terminalImported:
+  message: "已导入 {app} 的外观"
+terminalImportFailed:
+  message: "无法从 {app} 导入：{error}"
 settingsShowWorkspaceTabs:
   message: "工作区标签行"
 settingsEnterToSend:
@@ -2613,6 +2645,8 @@ sendingPrompt:
   message: 正在发送提示词…
 timelineLoadOlder:
   message: 加载更早的消息
+timelineLoading:
+  message: 正在载入消息
 timelineUpdating:
   message: 正在更新消息
 timelineReconnecting:
@@ -3361,6 +3395,10 @@ diffCopyPath:
   message: 复制路径
 diffOpenInEditor:
   message: 在编辑器中打开
+diffViewVersion:
+  message: 查看此版本
+diffVersionReadOnly:
+  message: 只读，这次改动之后的内容
 diffViewed:
   message: 已查看
 diffFileChanged:
@@ -4294,7 +4332,7 @@ composerSendAndNew:
 composerSendSteer:
   message: 引导进行中的回合
 agentSteered:
-  message: "已引导进行中的回合"
+  message: "消息已发送"
 composerSteerQueued:
   message: 附件无法加入进行中的回合，消息已排队
 composerBackgroundStarted:
@@ -5404,6 +5442,34 @@ chatForkFromHere:
   message: 从此处分叉
 chatRewindToHere:
   message: 回退到此处
+eventAgentFinished:
+  message: "{name} 已完成"
+eventAgentErrored:
+  message: "{name} 没有完成"
+eventAgentNeedsPermission:
+  message: "{name} 需要授权"
+eventAgentClosed:
+  message: "{name} 已关闭"
+eventAgentQuestion:
+  message: "{name} 提问"
+eventAgentReply:
+  message: "{name} 回复"
+eventAgentMessage:
+  message: "来自 {name} 的消息"
+eventPluginContinue:
+  message: "{name} 继续了对话"
+eventLockGranted:
+  message: "已获得锁 {name}"
+eventLockLost:
+  message: "已失去锁 {name}"
+eventShowMessage:
+  message: "显示消息"
+chatTurnTook:
+  message: "用时：{time}"
+chatTurnTokens:
+  message: "Token：输入 {read}，输出 {written}"
+chatTurnCost:
+  message: "费用：{cost}"
 chatJumpToLatest:
   message: 跳到最新
 composerViewDiff:

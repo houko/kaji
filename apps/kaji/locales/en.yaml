@@ -835,6 +835,38 @@ settingsInterfaceSize:
   message: Interface size
 settingsCodeSize:
   message: Code size
+terminalFont:
+  message: "Terminal font"
+terminalFontSystem:
+  message: "System monospaced"
+terminalFontSize:
+  message: "Terminal font size"
+terminalFontSizeCode:
+  message: "Same as code size"
+terminalDarkTheme:
+  message: "Dark colors"
+terminalLightTheme:
+  message: "Light colors"
+terminalThemeKaji:
+  message: "Kaji"
+terminalCursor:
+  message: "Cursor"
+terminalCursorBlock:
+  message: "Block"
+terminalCursorBar:
+  message: "Bar"
+terminalCursorUnderline:
+  message: "Underline"
+terminalCursorBlink:
+  message: "Blinking cursor"
+terminalImport:
+  message: "Import from another terminal"
+terminalImportDetail:
+  message: "Takes its font, cursor and, from Ghostty, its theme"
+terminalImported:
+  message: "Imported the look of {app}"
+terminalImportFailed:
+  message: "Could not import from {app}: {error}"
 settingsShowWorkspaceTabs:
   message: "Workspace tabs"
 settingsEnterToSend:
@@ -2643,6 +2675,9 @@ sendingPrompt:
 timelineLoadOlder:
   message: Load earlier messages
   description: Button at the top of a chat that loads the previous page of its history.
+timelineLoading:
+  message: Loading messages
+  description: Read out for the spinner of a chat whose history has not arrived yet.
 timelineUpdating:
   message: Updating messages
   description: Status shown while a chat catches up with the host after reconnecting.
@@ -3411,6 +3446,10 @@ diffCopyPath:
   message: Copy path
 diffOpenInEditor:
   message: Open in editor
+diffViewVersion:
+  message: View this version
+diffVersionReadOnly:
+  message: Read only, as it was after this change
 diffViewed:
   message: Viewed
 diffFileChanged:
@@ -4345,7 +4384,7 @@ composerSendAndNew:
 composerSendSteer:
   message: Steer running turn
 agentSteered:
-  message: "Steered the running turn"
+  message: "Message sent"
 composerSteerQueued:
   message: Attachments cannot join a running turn, so the message was queued
 composerBackgroundStarted:
@@ -5477,6 +5516,34 @@ chatForkFromHere:
   message: Fork from here
 chatRewindToHere:
   message: Rewind to here
+eventAgentFinished:
+  message: "{name} finished"
+eventAgentErrored:
+  message: "{name} did not finish"
+eventAgentNeedsPermission:
+  message: "{name} needs permission"
+eventAgentClosed:
+  message: "{name} was closed"
+eventAgentQuestion:
+  message: "{name} asks"
+eventAgentReply:
+  message: "{name} replied"
+eventAgentMessage:
+  message: "Message from {name}"
+eventPluginContinue:
+  message: "{name} continued the conversation"
+eventLockGranted:
+  message: "Got the lock {name}"
+eventLockLost:
+  message: "Lost the lock {name}"
+eventShowMessage:
+  message: "Show message"
+chatTurnTook:
+  message: "Time: {time}"
+chatTurnTokens:
+  message: "Tokens: {read} in, {written} out"
+chatTurnCost:
+  message: "Cost: {cost}"
 chatJumpToLatest:
   message: Jump to latest
 composerViewDiff:

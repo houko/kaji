@@ -13,15 +13,9 @@ func localVoiceTestState(t *testing.T) (*AppState, *localDictation) {
 	s := newComposerTestState(mapBackend{})
 	cx := s.Scope
 	t.Cleanup(cx.Dispose)
-	s.Speech = newSpeechState(cx)
-	s.VoiceRecording = core.NewSignal(cx, false)
-	s.VoiceModeEnabled = core.NewSignal(cx, false)
-	s.VoiceLiveTranscript = core.NewSignal(cx, "")
-	s.VoiceLevel = core.NewSignal(cx, float32(0))
-	s.VoiceMuted = core.NewSignal(cx, false)
 	s.DictationEngine = core.NewPersisted(cx, "kaji.dictation-engine", DictationSystem, core.PersistOptions{})
 	s.ComposerDraft.Set("draft")
-	return s, &localDictation{target: s.Chat.ActiveDraftKey(), base: "draft", preview: "draft"}
+	return s, &localDictation{draft: s.newDictationDraft()}
 }
 
 func TestVoiceLocalSelection(t *testing.T) {
@@ -60,24 +54,25 @@ func TestVoiceLocalCancellation(t *testing.T) {
 		name   string
 		change func(*AppState)
 		want   string
+		goesOn bool
 	}{
-		{"mute", func(s *AppState) { s.VoiceMuted.Set(true) }, "draft"},
-		{"edit", func(s *AppState) { s.ComposerDraft.Set("manual") }, "manual"},
-		{"send", func(s *AppState) { s.ComposerDraft.Set("") }, ""},
-		{"agent", func(s *AppState) { s.SelectedAgentID.Set("other") }, ""},
-		{"workspace", func(s *AppState) { s.SelectedWorkspaceID.Set("other") }, ""},
-		{"host", func(s *AppState) { s.ActiveHostID.Set("other") }, ""},
+		{name: "mute", change: func(s *AppState) { s.VoiceMuted.Set(true) }, want: "draft"},
+		{name: "edit", change: func(s *AppState) { s.ComposerDraft.Set("manual") }, want: "manual", goesOn: true},
+		{name: "send", change: func(s *AppState) { s.EndDictation(); s.ComposerDraft.Set("") }},
+		{name: "agent", change: func(s *AppState) { s.SelectedAgentID.Set("other") }},
+		{name: "workspace", change: func(s *AppState) { s.SelectedWorkspaceID.Set("other") }},
+		{name: "host", change: func(s *AppState) { s.ActiveHostID.Set("other") }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s, r := localVoiceTestState(t)
 			r.partial(s, "preview", 0.5)
 			tt.change(s)
-			if r.current(s) {
-				t.Fatal("stale session still owns the draft")
+			if r.current(s) != tt.goesOn {
+				t.Fatalf("the recording goes on: %v, want %v", !tt.goesOn, tt.goesOn)
 			}
-			r.rollback(s)
-			if s.Chat.ActiveDraftKey() != r.target && s.Chat.Draft(r.target).Text != r.base {
-				t.Fatal("the original conversation retained an interim preview")
+			r.draft.undo()
+			if s.Chat.ActiveDraftKey() != r.draft.key && s.Chat.Draft(r.draft.key).Text != "draft preview" {
+				t.Fatal("the original conversation lost what was dictated into it")
 			}
 			if got := s.ComposerDraft.Get(); got != tt.want {
 				t.Fatalf("draft = %q, want %q", got, tt.want)
@@ -93,7 +88,7 @@ func TestVoiceLocalEmptyResultAndVoiceMode(t *testing.T) {
 	if s.ComposerDraft.Get() != "draft" {
 		t.Fatal("empty result left a partial transcript")
 	}
-	r.voiceMode = true
+	r.draft.voice = true
 	r.partial(s, "spoken", 0.3)
 	if s.ComposerDraft.Get() != "draft" || s.VoiceLiveTranscript.Get() != "spoken" {
 		t.Fatal("voice mode leaked interim text into the composer")

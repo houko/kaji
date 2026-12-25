@@ -170,6 +170,8 @@ type AppState struct {
 	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
 	InterfaceSize  *core.Persisted[int]
 	CodeSize       *core.Persisted[int]
+	// TerminalLook is how terminals look on this device.
+	TerminalLook *core.Persisted[TerminalLook]
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
 	ShowWorkspaceTabs *core.Persisted[bool]
 	EnterToSend       *core.Persisted[bool]
@@ -519,6 +521,10 @@ type AppState struct {
 	clientHostID         string
 	localDaemon          *localdaemon.Handle
 	reconnectSeq         uint64
+	launchMu             sync.Mutex // held while this computer's daemon starts
+	launchedURL          string     // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
+	shownDial            uint64     // the dial the connection's status is about (UI goroutine)
+	connStopped          bool       // the last dial failed and is not tried again by itself (UI goroutine)
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -571,6 +577,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
+		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
@@ -816,6 +823,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	}
 	s.initAttention(cx)
 	s.watchLost(cx)
+	s.retryStopped(cx)
 
 	s.Shell = newShellUIState(cx, s)
 	s.watchTerminalDesk(cx)
@@ -829,6 +837,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initAgentSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initLocalVoice(cx)
+	s.watchDictation(cx)
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -912,33 +921,35 @@ func (s *AppState) shutdown() {
 }
 
 func (s *AppState) bootstrap() {
-	url := s.opts.DaemonURL
-	if url == "" && s.opts.AutoStartLocal && localdaemon.Supported() {
-		launched, err := s.launchLocalDaemon(true)
-		if err != nil {
-			errtrack.Failure("local daemon did not start", err)
-			s.Scope.Post(func() {
-				s.ConnStatus.Set("error")
-				s.ConnError.Set(err.Error())
-			})
-			return
+	s.ConnectHost(HostEntry{ID: "local", Name: "Local", IsLocal: true})
+}
+
+// localDaemonURL is the address of this computer's daemon, which it starts first when the app runs its own; a start that failed runs again for the next dial. Dials that overlap start one daemon, and one that is no longer wanted starts none and gets "".
+func (s *AppState) localDaemonURL(seq uint64) (string, error) {
+	if s.opts.DaemonURL != "" {
+		return s.opts.DaemonURL, nil
+	}
+	if s.opts.AutoStartLocal && localdaemon.Supported() {
+		s.launchMu.Lock()
+		defer s.launchMu.Unlock()
+		if s.launchedURL == "" && s.dialing(seq) {
+			launched, err := s.launchLocalDaemon(true)
+			if err != nil {
+				errtrack.Failure("local daemon did not start", err)
+				return "", err
+			}
+			s.launchedURL = launched
 		}
-		url = launched
+		return s.launchedURL, nil
 	}
-	if url == "" {
-		url = sameOriginDaemonURL()
-	}
-	if url == "" {
-		url = "ws://127.0.0.1:6767/ws"
-	}
-	s.Scope.Post(func() {
-		hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
-		if len(hosts) > 0 && hosts[0].ID == "local" {
-			hosts[0].URL = url
-			s.Hosts.Set(hosts)
-		}
-	})
-	s.ConnectHost(HostEntry{ID: "local", Name: "Local", URL: url, IsLocal: true})
+	return nonEmptyString(sameOriginDaemonURL(), "ws://127.0.0.1:6767/ws"), nil
+}
+
+// dialing reports whether dial seq is still the last one asked for.
+func (s *AppState) dialing(seq uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.closed && s.reconnectSeq == seq
 }
 
 func (s *AppState) Client() *client.Client {
@@ -1021,7 +1032,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	}
 
 	// Pick up a changed local listen address after an out-of-band CLI swap/restart.
-	if host.IsLocal && s.opts.DaemonURL == "" && attempt > 0 {
+	if host.IsLocal && host.URL != "" && s.opts.DaemonURL == "" && attempt > 0 {
 		if fresh := localdaemon.Running(s.opts.LocalHomeDir); fresh != "" && fresh != host.URL {
 			host.URL = fresh
 			s.Scope.Post(func() {
@@ -1035,9 +1046,14 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	}
 
 	s.Scope.Post(func() {
+		// Dials run on their own goroutines, so an older one can get here after the one that replaced it.
+		if seq < s.shownDial {
+			return
+		}
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 		if s.ActiveHostID.GetUntracked() != host.ID {
 			s.ConnHelp.Set("")
+			s.ConnError.Set("")
 			s.RefusedHostID.Set("")
 			s.Home.directoryReady = false
 			s.Bots.StudioItems.Set(nil)
@@ -1050,30 +1066,52 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.PairingLink.Set("")
 		s.ActiveHostID.Set(host.ID)
 		s.dialed.Set(host)
-		s.ConnStatus.Set("connecting")
-		s.ConnError.Set("")
+		s.shownDial = seq
+		s.connStopped = false
+		// While the app keeps trying by itself, a failure stays on screen with its reason until the host answers.
+		if attempt == 0 || s.ConnStatus.GetUntracked() != "error" {
+			s.ConnStatus.Set("connecting")
+		}
 	})
+
+	if host.IsLocal && host.URL == "" {
+		url, err := s.localDaemonURL(seq)
+		if err != nil {
+			s.Scope.Post(func() { s.connFailed(seq, "", err.Error(), attempt, false) })
+			return
+		}
+		if url != "" {
+			s.Scope.Post(func() {
+				hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
+				if len(hosts) > 0 && hosts[0].ID == "local" {
+					hosts[0].URL = url
+					s.Hosts.Set(hosts)
+				}
+			})
+		}
+		if !s.dialing(seq) {
+			return
+		}
+		host.URL = url
+	}
 
 	dialURL, dialErr := s.resolveDialURL(host)
 	if dialErr != nil {
 		s.Scope.Post(func() {
-			s.ConnStatus.Set("error")
 			if errors.Is(dialErr, errHostNeedsPairing) {
-				s.ConnHelp.Set(locales.ConnRelayRemoved(s.Scope, host.Name))
-				s.ConnError.Set(s.ConnHelp.GetUntracked())
+				help := locales.ConnRelayRemoved(s.Scope, host.Name)
+				s.connFailed(seq, help, help, attempt, false)
 				return
 			}
-			s.ConnHelp.Set("")
-			s.ConnError.Set(dialErr.Error())
+			s.connFailed(seq, "", dialReason(dialErr), attempt, false)
 		})
 		return
 	}
 	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && !s.localNetworkAllowed() {
 		s.Scope.Post(func() {
-			s.ConnStatus.Set("error")
 			s.RefusedHostID.Set("")
-			s.ConnHelp.Set(locales.ConnLocalNetworkDenied(s.Scope, lan))
-			s.ConnError.Set(s.ConnHelp.GetUntracked())
+			help := locales.ConnLocalNetworkDenied(s.Scope, lan)
+			s.connFailed(seq, help, help, attempt, true)
 		})
 		s.scheduleReconnect(host, seq, attempt+1)
 		return
@@ -1160,6 +1198,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnCheckoutStatus: func(cwd string, status protocol.CheckoutStatus) {
 			s.Scope.Post(func() {
+				s.noteCheckoutStatus(cwd, status)
 				ws := s.SelectedWorkspace()
 				if ws != nil && filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
 					s.setCheckoutStatus(status)
@@ -1237,6 +1276,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnDisconnect: func(err error) {
 			s.Scope.Post(func() {
+				// The host the app leaves hangs up after the next one is dialed.
+				if s.shownDial != seq {
+					return
+				}
 				s.ConnStatus.Set("disconnected")
 				if err != nil {
 					s.ConnError.Set(err.Error())
@@ -1258,18 +1301,23 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		}
 		// The computer keeps the pairing it had when it does not take the new code.
 		restore := refusedID != "" && s.abandonPairing(host, seq)
-		err = s.sshFailure(host, err)
+		cause := s.sshFailure(host, err)
+		stop := dialNeedsUser(host, err, cause)
 		s.Scope.Post(func() {
-			s.ConnStatus.Set("error")
-			s.ConnHelp.Set(help)
-			s.ConnError.Set(err.Error())
+			if s.shownDial != seq {
+				return
+			}
+			if help == "" {
+				help = s.sshHelp(host, cause)
+			}
+			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
 			s.offerSSHSetup(host)
 			if saved, ok := s.savedHost(host.ID); restore && ok {
 				go s.ConnectHost(saved)
 			}
 		})
-		if !restore {
+		if !restore && !stop {
 			s.scheduleReconnect(host, seq, attempt+1)
 		}
 		return
@@ -1730,6 +1778,37 @@ func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 	s.CheckoutStatus.Set(&st)
 }
 
+// noteCheckoutStatus gives every workspace in cwd the status the daemon read there, so that its row and the question before an archive go by what is on disk now. The daemon reads it against the default branch, so a workspace keeps the base it has.
+func (s *AppState) noteCheckoutStatus(cwd string, st protocol.CheckoutStatus) {
+	list := slices.Clone(s.Workspaces.GetUntracked())
+	changed := false
+	for i, w := range list {
+		if filepath.Clean(w.Cwd) != filepath.Clean(cwd) {
+			continue
+		}
+		next := st
+		if w.BaseBranch != "" {
+			next.BaseBranch = w.BaseBranch
+		}
+		if cur := w.CheckoutStatus; cur != nil {
+			if next.UpdatedAt.Before(cur.UpdatedAt) {
+				continue
+			}
+			same := next
+			same.UpdatedAt = cur.UpdatedAt
+			if reflect.DeepEqual(same, *cur) {
+				continue
+			}
+		}
+		s.workspaceWrites.mark(w.ID)
+		list[i].CheckoutStatus = &next
+		changed = true
+	}
+	if changed {
+		s.Workspaces.Set(list)
+	}
+}
+
 // SendPrompt sends the current composer draft (or creates a new agent if none is selected). A send that fails puts the message and its attachments back into the composer.
 func (s *AppState) SendPrompt(text string) { s.sendComposerPrompt(text, sendForeground) }
 
@@ -1739,6 +1818,7 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	if text == "" {
 		return
 	}
+	s.EndDictation()
 
 	// Built-in client slash commands
 	if strings.HasPrefix(text, "/") {
@@ -2327,11 +2407,11 @@ func (s *AppState) StartDemoWorkspace(done func(error)) {
 
 // CreateWorkspace creates a new workspace (optionally worktree) and selects it. The request is keyed, so it is resent safely if the connection drops, and its milestones drive WorkspaceCreation.
 func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
-	s.CreateWorkspaceInPane(req, "")
+	s.CreateWorkspaceInPane(req, "", nil)
 }
 
-// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies.
-func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind) {
+// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed.
+func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func()) {
 	s.applyCreationRules(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
@@ -2342,14 +2422,9 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 		s.WorkspaceCreation.Set(&protocol.CreationSnapshot{Kind: protocol.CreationKindWorkspace, IdempotencyKey: key, Phase: protocol.CreationAccepted})
 	})
 	go func() {
-		var resp protocol.CreateWorkspaceResponse
-		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
-			var err error
-			resp, err = cl.CreateWorkspace(ctx, req)
-			return err
-		})
+		resp, err := s.requestWorkspace(req)
 		if err != nil {
-			s.dropPendingTerminalLaunch()
+			s.dropPendingTerminalLaunch(key)
 			s.Scope.Post(func() {
 				s.finishWorkspaceCreation(key)
 				s.NotifyError(err.Error())
@@ -2363,11 +2438,15 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 				s.upsertAgent(*resp.Agent)
 			}
 			s.NewWorkspaceOpen.Set(false)
+			if onCreated != nil {
+				onCreated()
+			}
+			terminal := s.readyTerminalLaunch(key)
 			s.SelectWorkspace(resp.Workspace.ID)
 			if resp.Agent != nil {
 				s.SelectAgent(resp.Agent.ID)
 			}
-			if s.hasPendingTerminalLaunch() {
+			if terminal {
 				s.ActivePane.Set(PaneTerminal)
 			} else if pane != "" {
 				s.ActivePane.Set(pane)
@@ -2385,12 +2464,7 @@ func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceReque
 	}
 	req.Subscribe = true
 	go func() {
-		var resp protocol.CreateWorkspaceResponse
-		err := s.callAcrossReconnect(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
-			var err error
-			resp, err = cl.CreateWorkspace(ctx, req)
-			return err
-		})
+		resp, err := s.requestWorkspace(req)
 		s.Scope.Post(func() {
 			if err != nil {
 				t := ui.ToastContent{Type: ui.ToastError, Title: err.Error()}
@@ -3085,7 +3159,10 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 				break
 			}
 		}
-		if !replaced {
+		switch {
+		case ev.Row.Retired:
+			rows = slices.DeleteFunc(rows, func(r protocol.TimelineRow) bool { return r.Sequence == ev.Row.Sequence })
+		case !replaced:
 			rows = s.placeLiveTimelineRow(rows, *ev.Row)
 			s.restoreCanceledPrompt(ev.AgentID, *ev.Row)
 		}

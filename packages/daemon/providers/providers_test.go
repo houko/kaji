@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -111,6 +113,8 @@ func TestHelperProcess(t *testing.T) {
 		runFakeCodexCLI()
 	case "acp-rich":
 		runFakeRichACPServer()
+	case "acp-auth":
+		runFakeAuthACPServer()
 	case "acp-large":
 		runFakeLargeACPServer()
 	case "codex-catalog":
@@ -514,7 +518,11 @@ func runFakeCodexAppServer(awaitSteer bool) {
 					steeredText, _ = m["text"].(string)
 				}
 			}
-			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"status": "accepted"}})
+			if strings.HasPrefix(steeredText, "refuse") {
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "error": map[string]any{"code": -32600, "message": "no active turn to steer"}})
+			} else {
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": idVal, "result": map[string]any{"status": "accepted"}})
+			}
 			if awaitSteer && answered {
 				completeTurn()
 			}
@@ -724,6 +732,29 @@ func TestCodexAppServerInteractiveApprovalAndQuestion(t *testing.T) {
 	}
 	if res.Usage == nil || res.Usage.InputTokens != 410 || res.Usage.OutputTokens != 115 {
 		t.Fatalf("unexpected codex usage: %+v", res.Usage)
+	}
+}
+
+func TestCodexHandsBackASteerTheAppServerRefused(t *testing.T) {
+	p := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "codex-app-server-steer")})
+	steerCh := make(chan string, 1)
+	steerCh <- "refuse this"
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	res, err := p.RunTurn(ctx, TurnRequest{
+		Cwd: t.TempDir(), Prompt: "Start", SteerCh: steerCh,
+		AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			return protocol.PermissionAllowOnce, nil
+		},
+		AskQuestion: func(context.Context, protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			return protocol.QuestionAnswerRequest{}, nil
+		},
+	}, newRecordingSink())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Undelivered, []string{"refuse this"}) {
+		t.Fatalf("undelivered = %q", res.Undelivered)
 	}
 }
 
