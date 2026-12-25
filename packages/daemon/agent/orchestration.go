@@ -552,9 +552,6 @@ var sourcedKindToolNames = map[string]string{
 	protocol.AgentMessageKindPlugin:   "plugin_continue",
 }
 
-// agentMessageCallPrefix starts the call ID of every row sourcedMessageItem makes.
-const agentMessageCallPrefix = "kaji-agent-message:"
-
 // sourcedMessageItem turns a prompt row into the completed tool-call row clients show for a message from another agent or the daemon.
 func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSource) protocol.TimelineItem {
 	name := "agent_message"
@@ -577,7 +574,7 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSo
 		Type:          protocol.TimelineToolCall,
 		ID:            item.ID,
 		TurnID:        item.TurnID,
-		CallID:        agentMessageCallPrefix + item.ID,
+		CallID:        "kaji-agent-message:" + item.ID,
 		ToolName:      name,
 		ToolStatus:    protocol.ToolCallCompleted,
 		Attachments:   item.Attachments,
@@ -980,7 +977,7 @@ func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.Age
 		m.dropSubscription(sub.ID)
 		return
 	}
-	body := formatFinishNotificationBody(child, n, m.lastTurnReply(child.ID, n.turnID))
+	body := formatFinishNotificationBody(child, n, m.lastAssistantText(child.ID))
 	src := &protocol.AgentMessageSource{
 		Kind:    protocol.AgentMessageKindNotification,
 		AgentID: child.ID,

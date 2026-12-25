@@ -65,7 +65,7 @@ Call `list_profiles` first and pick the profile whose `description` and `instruc
 
 ```bash
 kaji ls                                  # agents
-kaji run --provider claude --cwd . "Task" # start an agent and wait until its turn ends; --no-wait returns at once
+kaji run --provider claude --cwd . "Task" # start an agent; --wait streams until the turn ends
 kaji run --profile "Code Reviewer" "Task" # start an agent from a profile
 kaji send <agent-id> "Follow-up"
 kaji wait <agent-id>
@@ -84,7 +84,7 @@ kaji workflow ls | apply <file.yaml> | run <id> | runs | cancel <run-id> | appro
 kaji skill status | install | uninstall
 ```
 
-`kaji run`, `kaji send` and `kaji wait` exit with an error when the turn failed, was stopped or timed out, so `&&` after them stops there. Add `--json` to any command for machine-readable output. `kaji run --worktree <branch>` creates an isolated git worktree for the agent.
+Add `--json` to any command for machine-readable output. `kaji run --worktree <branch>` creates an isolated git worktree for the agent.
 
 ## Run commands
 

@@ -55,7 +55,6 @@ func WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch
 			return req, errors.New("--new-branch and --pr-number are not used with --worktree-mode checkout-branch")
 		}
 		req.BranchName = branch
-		req.WorktreeAction = protocol.WorktreeActionCheckout
 	case "checkout-pr":
 		if prNumber <= 0 {
 			return req, errors.New("--worktree-mode checkout-pr requires --pr-number")

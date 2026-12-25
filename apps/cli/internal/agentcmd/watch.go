@@ -192,8 +192,6 @@ func classifyWait(res protocol.WaitForFinishResponse) waitOutcome {
 		out.Status = "timeout"
 	case res.Agent.Status == protocol.AgentStatusError:
 		out.Status = "error"
-	case res.Canceled:
-		out.Status = "canceled"
 	default:
 		out.Status = "completed"
 	}
@@ -303,4 +301,16 @@ func selectRows(rows []protocol.TimelineRow, since time.Time, filter string, tai
 		out = out[len(out)-tail:]
 	}
 	return out
+}
+
+// lastAssistantMessage returns the newest non-empty assistant message in a timeline.
+func lastAssistantMessage(rows []protocol.TimelineRow) string {
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Item.Type == protocol.TimelineAssistantMessage {
+			if t := strings.TrimSpace(rows[i].Item.Text); t != "" {
+				return t
+			}
+		}
+	}
+	return ""
 }

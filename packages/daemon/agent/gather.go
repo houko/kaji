@@ -101,7 +101,7 @@ func (m *Manager) GatherFinish(callerID string, agentIDs []string) ([]string, er
 
 // endSubscription reports that a child is done and ends the subscription. turnID is the turn that ended, which needs no message when the child reported it itself. The report of a gathered child waits for the others of its group, except that an error is also told at once.
 func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.AgentSnapshot, n finishNotice, turnID string) {
-	report := formatFinishNotificationBody(child, n, m.lastTurnReply(child.ID, turnID))
+	report := formatFinishNotificationBody(child, n, m.lastAssistantText(child.ID))
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
 	if !ok || cur.Done {

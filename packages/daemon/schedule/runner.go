@@ -307,8 +307,8 @@ func (r *Runner) load(id string) (protocol.Schedule, bool, error) {
 	return protocol.Schedule{}, false, nil
 }
 
-// validate normalizes user-editable fields and rejects invalid cadence, timezone, limits or targets. kept is the stored schedule, or the zero one for a new schedule: its target agent and directory are not re-checked, so a schedule whose agent was archived or whose directory is gone can still be paused, renamed or deleted.
-func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
+// validate normalizes user-editable fields and rejects invalid cadence, timezone, limits or targets. keptTarget is the target already stored for the schedule: it is not re-checked, so a schedule whose agent was archived can still be paused, renamed or deleted.
+func (r *Runner) validate(sc *protocol.Schedule, keptTarget string) error {
 	sc.Prompt = strings.TrimSpace(sc.Prompt)
 	sc.Name = strings.TrimSpace(sc.Name)
 	sc.Cron = strings.TrimSpace(sc.Cron)
@@ -347,7 +347,7 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	}
 	if sc.TargetsAgent() {
 		snap, ok := r.agents.Get(sc.TargetAgentID)
-		if sc.TargetAgentID != kept.TargetAgentID {
+		if sc.TargetAgentID != keptTarget {
 			if !ok {
 				return fmt.Errorf("agent %q not found", sc.TargetAgentID)
 			}
@@ -361,10 +361,6 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 		}
 		if ok && sc.Cwd == "" {
 			sc.Cwd = snap.Cwd
-		}
-	} else if sc.Cwd != kept.Cwd || kept.TargetsAgent() {
-		if err := checkRunCwd(sc.Cwd); err != nil {
-			return fmt.Errorf("%s does not exist or is not a directory", sc.Cwd)
 		}
 	}
 	return nil
@@ -425,7 +421,7 @@ func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
 	if sc.ID == "" {
 		sc.ID = "sched-" + uuid.NewString()[:8]
 	}
-	if err := r.validate(&sc, protocol.Schedule{}); err != nil {
+	if err := r.validate(&sc, ""); err != nil {
 		return sc, err
 	}
 	if sc.ExpiresAt != nil && !sc.ExpiresAt.After(r.now()) {
@@ -456,7 +452,7 @@ func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
 	return saved, nil
 }
 
-// Update replaces the user-editable fields of a schedule; run bookkeeping (RunCount, LastRun*, Completed, Deferred) stays daemon-owned. A schedule that ended because its agent or directory was gone starts again when it gets another one, unless it also reached its limits. Pausing drops a deferred or waiting run.
+// Update replaces the user-editable fields of a schedule; run bookkeeping (RunCount, LastRun*, Completed, Deferred) stays daemon-owned. Pausing drops a deferred or waiting run.
 func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 	r.mu.Lock()
 	cur, ok, err := r.load(sc.ID)
@@ -467,20 +463,19 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 		}
 		return sc, err
 	}
-	if err := r.validate(&sc, cur); err != nil {
+	if err := r.validate(&sc, cur.TargetAgentID); err != nil {
 		r.mu.Unlock()
 		return sc, err
+	}
+	if cur.Completed && cur.Paused != sc.Paused {
+		r.mu.Unlock()
+		return cur, ErrScheduleCompleted
 	}
 	sc.CreatedAt = cur.CreatedAt
 	sc.RunCount = cur.RunCount
 	sc.LastRunAt = cur.LastRunAt
 	sc.LastStatus = cur.LastStatus
-	retargeted := sc.TargetAgentID != cur.TargetAgentID || !sc.TargetsAgent() && sc.Cwd != cur.Cwd
-	sc.Completed = cur.Completed && (!retargeted || r.shouldComplete(sc))
-	if sc.Completed && cur.Paused != sc.Paused {
-		r.mu.Unlock()
-		return cur, ErrScheduleCompleted
-	}
+	sc.Completed = cur.Completed
 	sc.Deferred = cur.Deferred
 	idle := sc.Paused || sc.Completed
 	if idle {

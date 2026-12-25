@@ -91,9 +91,6 @@ func newAgentMoveCmd(mode string) *cobra.Command {
 			if snap.Phase == protocol.AgentMoveFailed {
 				return errors.New(snap.Error)
 			}
-			if snap.Phase == protocol.AgentMoveCanceled {
-				return fmt.Errorf("the %s of %s to %s was canceled", mode, a.ID, snap.HostName)
-			}
 			out := map[string]any{"moveId": snap.ID, "agentId": a.ID, "host": snap.HostName, "mode": mode, "status": snap.Phase}
 			if r := snap.Result; r != nil {
 				out["targetAgentId"], out["workspaceId"], out["branch"], out["cwd"] = r.AgentID, r.WorkspaceID, r.Branch, r.Cwd

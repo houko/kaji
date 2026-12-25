@@ -62,8 +62,8 @@ func newAgentPreferencesCmd() *cobra.Command {
 					if err := cmdutil.CheckProviderChoice(p, forModel, thinking); err != nil {
 						return err
 					}
-					if err := cmdutil.CheckProviderMode(p, mode); err != nil {
-						return err
+					if mode != "" && len(p.Modes) > 0 && !slices.ContainsFunc(p.Modes, func(m protocol.AgentMode) bool { return m.ID == mode }) {
+						return fmt.Errorf("%s has no mode %q", p.Provider, mode)
 					}
 					changes = append(changes, change)
 				}

@@ -207,10 +207,6 @@ func (m *Manager) SetGoal(req protocol.AgentGoalSetRequest) (protocol.AgentSnaps
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q is archived or closed", req.AgentID)
 	}
-	if err := movePromptErrLocked(la); err != nil {
-		la.mu.Unlock()
-		return protocol.AgentSnapshot{}, err
-	}
 	la.snap.Goal = &protocol.AgentGoal{
 		Objective:       objective,
 		Status:          protocol.GoalActive,

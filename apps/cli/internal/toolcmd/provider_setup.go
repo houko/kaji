@@ -127,7 +127,7 @@ An NSGo Bot is added with "kaji provider acp add nsgo-bot" first. Its access cod
 				if cfg, err = cl.SetDaemonConfig(ctx, cfg); err != nil {
 					return err
 				}
-				if movedService && !key && !removeKey && conf.HasSecret {
+				if movedService && !key && !removeKey {
 					fmt.Fprintln(os.Stderr, "The service changed, so a saved API key was removed; pass --key if the new one needs a key.")
 				}
 				if p.IsKajiAgent() && secret == "" && (removeKey || movedService) && providerOption(conf.Options, protocol.KajiAgentOptionBaseURL) == "" {
@@ -217,9 +217,6 @@ func newProviderVerifyCmd() *cobra.Command {
 			return cmdutil.WithClient(75*time.Second, func(ctx context.Context, cl *client.Client) error {
 				if _, err := cmdutil.FindProvider(ctx, cl, provider); err != nil {
 					return err
-				}
-				if provider == "demo" {
-					return errors.New("demo is Kaji's built-in demo agent, which has no service to check")
 				}
 				res, err := cl.VerifyProvider(ctx, provider, model)
 				if err != nil {
