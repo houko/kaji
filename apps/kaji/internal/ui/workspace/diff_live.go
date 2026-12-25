@@ -54,9 +54,9 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 		if k.cwd == "" || !k.connected || cl == nil {
 			return
 		}
+		req := protocol.CheckoutDiffRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace, FromRef: k.fromRef, ToRef: k.toRef}
 		if k.noTurn {
-			app.DiffFiles.Set(nil)
-			app.DiffReview.Error.Set(nil)
+			app.DiffReview.Show(req, protocol.CheckoutDiffResponse{})
 			return
 		}
 		var mu sync.Mutex
@@ -73,12 +73,20 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 				mu.Unlock()
 				app.Scope.Post(func() {
 					if liveDiffCurrent(app, k) {
-						app.DiffFiles.Set(d.Files)
-						app.DiffReview.Error.Set(d.Error)
+						app.DiffReview.Show(req, d)
 					}
 				})
 			})
 			if err != nil {
+				app.Scope.Post(func() {
+					mu.Lock()
+					stale := cancelled
+					mu.Unlock()
+					// The refresh of the workspace may have read the same diff meanwhile, which then only gets no live updates.
+					if !stale && app.Client() == cl && !app.DiffReview.Shows(req) {
+						app.DiffReview.ReadFailed(req, err)
+					}
+				})
 				return
 			}
 			mu.Lock()
@@ -96,8 +104,7 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 			if !superseded {
 				app.Scope.Post(func() {
 					if liveDiffCurrent(app, k) {
-						app.DiffFiles.Set(resp.Diff.Files)
-						app.DiffReview.Error.Set(resp.Diff.Error)
+						app.DiffReview.Show(req, resp.Diff)
 					}
 				})
 			}
