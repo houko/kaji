@@ -70,7 +70,10 @@ func QuickTask(t *testing.T) {
 	app.WaitFor("id:shortcut-key-task.quick >> text:Press keys…", 3*time.Second)
 	app.Key("mod+alt+shift+k")
 	app.WaitForGone("id:shortcut-key-task.quick >> text:Press keys…", 3*time.Second)
+	// The refusal's toast covers the row. It does not time out while the window is in the background, as on a Mac nobody uses, so it is closed.
+	app.Press("role:alert >> role:button")
 	fixture.ExpireToasts(app)
+	app.WaitForGone("text:/^F5 needs/", 3*time.Second)
 	app.Screenshot("quick-task/after-settings")
 
 	press()
