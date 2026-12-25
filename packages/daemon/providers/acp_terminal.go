@@ -34,23 +34,73 @@ func (t *acpTerminal) outputString() string {
 }
 
 func (t *acpTerminal) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.buf = append(t.buf, p...)
-	if t.limit > 0 && len(t.buf)-t.head > t.limit {
-		start := len(t.buf) - t.limit
-		for start < len(t.buf) && !utf8.RuneStart(t.buf[start]) {
-			start++
+	if t.limit > 0 {
+		if len(p) >= t.limit {
+			start := len(p) - t.limit
+			for start < len(p) && !utf8.RuneStart(p[start]) {
+				start++
+			}
+			keep := len(p) - start
+			if cap(t.buf) < keep {
+				t.buf = make([]byte, keep, min(t.limit*2, max(keep, t.limit)))
+			} else {
+				t.buf = t.buf[:keep]
+			}
+			copy(t.buf, p[start:])
+			t.head = 0
+			t.truncated = true
+			return len(p), nil
 		}
-		t.head = start
-		t.truncated = true
-		if t.head >= t.limit {
+		// Compact before append would force a reallocation past 2*limit.
+		if t.head > 0 && len(t.buf)+len(p) > cap(t.buf) {
 			remaining := len(t.buf) - t.head
 			copy(t.buf, t.buf[t.head:])
 			t.buf = t.buf[:remaining]
 			t.head = 0
 		}
+		if cap(t.buf) < len(t.buf)+len(p) {
+			need := len(t.buf) + len(p)
+			newCap := cap(t.buf) * 2
+			if newCap < 4096 {
+				newCap = 4096
+			}
+			maxCap := t.limit * 2
+			if newCap > maxCap {
+				newCap = max(maxCap, need)
+			}
+			if newCap < need {
+				newCap = need
+			}
+			nb := make([]byte, len(t.buf), newCap)
+			copy(nb, t.buf)
+			t.buf = nb
+		}
+		t.buf = append(t.buf, p...)
+		if len(t.buf)-t.head > t.limit {
+			start := len(t.buf) - t.limit
+			for start < len(t.buf) && !utf8.RuneStart(t.buf[start]) {
+				start++
+			}
+			t.head = start
+			t.truncated = true
+			if t.head >= t.limit {
+				remaining := len(t.buf) - t.head
+				copy(t.buf, t.buf[t.head:])
+				t.buf = t.buf[:remaining]
+				t.head = 0
+			}
+		}
+		return len(p), nil
 	}
+	if t.buf == nil && len(p) < 4096 {
+		t.buf = make([]byte, 0, 4096)
+	}
+	t.buf = append(t.buf, p...)
 	return len(p), nil
 }
 

@@ -73,10 +73,12 @@ func ResolveUploadFiles(cwd string, filePaths []string) ([]protocol.BrowserUploa
 	return out, nil
 }
 
+const dotDotSep = ".." + string(filepath.Separator)
+
 func isInside(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	if err != nil {
 		return false
 	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel))
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, dotDotSep) && !filepath.IsAbs(rel))
 }

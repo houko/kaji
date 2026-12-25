@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -30,10 +29,16 @@ CREATE INDEX IF NOT EXISTS idx_provider_subagent_rows_item ON provider_subagent_
 
 // UpsertProviderSubagentRow appends an entry to a provider subagent's timeline, or replaces the earlier entry with the same non-empty item ID in place (keeping its sequence).
 func (s *Store) UpsertProviderSubagentRow(parentSessionID, subagentID string, item protocol.TimelineItem) (protocol.TimelineRow, error) {
-	b, err := json.Marshal(item)
+	bp := getTimelineJSONBuf()
+	b, err := marshalTimelineItemBuf((*bp)[:0], &item)
 	if err != nil {
+		putTimelineJSONBuf(bp)
 		return protocol.TimelineRow{}, err
 	}
+	*bp = b
+	defer putTimelineJSONBuf(bp)
+	jsonStr := bytesToString(b)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
@@ -41,7 +46,7 @@ func (s *Store) UpsertProviderSubagentRow(parentSessionID, subagentID string, it
 		var seq, ts int64
 		err := s.db.QueryRow(`SELECT seq, ts FROM provider_subagent_rows WHERE parent_session_id = ? AND subagent_id = ? AND item_id = ?`, parentSessionID, subagentID, item.ID).Scan(&seq, &ts)
 		if err == nil {
-			if _, err := s.db.Exec(`UPDATE provider_subagent_rows SET item_json = ? WHERE parent_session_id = ? AND subagent_id = ? AND seq = ?`, string(b), parentSessionID, subagentID, seq); err != nil {
+			if _, err := s.db.Exec(`UPDATE provider_subagent_rows SET item_json = ? WHERE parent_session_id = ? AND subagent_id = ? AND seq = ?`, jsonStr, parentSessionID, subagentID, seq); err != nil {
 				return protocol.TimelineRow{}, err
 			}
 			return protocol.TimelineRow{SessionID: parentSessionID, Epoch: 1, Sequence: seq, Timestamp: time.Unix(0, ts).UTC(), Item: item}, nil
@@ -62,7 +67,7 @@ func (s *Store) UpsertProviderSubagentRow(parentSessionID, subagentID string, it
 	}
 	row := protocol.TimelineRow{SessionID: parentSessionID, Epoch: 1, Sequence: maxSeq + 1, Timestamp: now, Item: item}
 	_, err = s.db.Exec(`INSERT INTO provider_subagent_rows(parent_session_id, subagent_id, seq, item_id, ts, item_json) VALUES (?, ?, ?, ?, ?, ?)`,
-		parentSessionID, subagentID, row.Sequence, item.ID, now.UnixNano(), string(b))
+		parentSessionID, subagentID, row.Sequence, item.ID, now.UnixNano(), jsonStr)
 	if err == nil && s.cache != nil {
 		s.cache.setSubagentMaxSeq(parentSessionID, subagentID, row.Sequence)
 	}
@@ -81,18 +86,19 @@ func (s *Store) FetchProviderSubagentTimeline(parentSessionID, subagentID string
 	}
 	defer rows.Close()
 	out := make([]protocol.TimelineRow, 0, min(limit+1, 64))
+	var itemJSON string
+	var slab detailSlab
 	for rows.Next() {
-		r := protocol.TimelineRow{SessionID: parentSessionID, Epoch: 1}
+		out = append(out, protocol.TimelineRow{SessionID: parentSessionID, Epoch: 1})
+		r := &out[len(out)-1]
 		var tsNano int64
-		var itemJSON []byte
 		if err := rows.Scan(&r.Sequence, &tsNano, &itemJSON); err != nil {
 			return nil, false, 0, err
 		}
 		r.Timestamp = time.Unix(0, tsNano).UTC()
-		if err := json.Unmarshal(itemJSON, &r.Item); err != nil {
+		if err := unmarshalTimelineItemFast(itemJSON, &r.Item, &slab); err != nil {
 			return nil, false, 0, err
 		}
-		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, false, 0, err
