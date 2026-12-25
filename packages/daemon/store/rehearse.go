@@ -51,5 +51,5 @@ func copyDatabase(from, to string) error {
 		return err
 	}
 	defer s.Close()
-	return s.writeCopy(to, "kaji.db")
+	return writeCopy(s.db, to, "kaji.db", copyTimeout)
 }

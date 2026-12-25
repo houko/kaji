@@ -57,7 +57,28 @@ func (v View) Render(cx *core.Scope) core.Node {
 		app.SelectedLabelID.Get()
 	})
 	sections := core.NewMemoFunc(cx, sh.SidebarSections, sidebarSectionsEqual)
-	order := core.NewMemoFunc(cx, sh.VisibleWorkspaceOrder, slices.Equal)
+	order := core.NewMemoFunc(cx, func() []string {
+		secs := sections.Get()
+		total := 0
+		for i := range secs {
+			if !sh.SectionCollapsed(secs[i].Key) {
+				total += len(secs[i].Workspaces)
+			}
+		}
+		if total == 0 {
+			return nil
+		}
+		ids := make([]string, 0, total)
+		for i := range secs {
+			if sh.SectionCollapsed(secs[i].Key) {
+				continue
+			}
+			for j := range secs[i].Workspaces {
+				ids = append(ids, secs[i].Workspaces[j].ID)
+			}
+		}
+		return ids
+	}, slices.Equal)
 	listFocused := core.NewSignal(cx, false)
 	filterShown := core.NewSignal(cx, false)
 	cursor := core.NewMemo(cx, func() string {
@@ -852,19 +873,18 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			Disabled: func() bool { return app.Titles.WorkspaceRunning(item().ID) },
 			OnSelect: func() { app.Titles.RegenerateWorkspace(item().ID) },
 		},
-		motion.MenuItem{
-			TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
-			Icon:     lucide.AppWindow,
-			Disabled: func() bool { return sh.OpenWindowWithWS == nil },
-			OnSelect: func() {
-				if sh.OpenWindowWithWS != nil {
-					sh.OpenWindowWithWS(item().ID)
-				}
-			},
-		},
-		// The workspace tab row's menu items, for a workspace open as a tab, as the row itself is hidden unless Settings → Appearance shows it.
+		// A platform without windows, such as a phone, leaves the item out rather than showing it disabled.
+		core.Show{When: func() bool { return sh.OpenWindowWithWS != nil }, Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{
+				TestID:   "ws-menu-new-window-" + item().ID,
+				TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
+				Icon:     lucide.AppWindow,
+				OnSelect: func() { sh.OpenWindowWithWS(item().ID) },
+			}
+		}},
+		// The workspace tab row's menu items, for a workspace open as a tab, as the row itself is hidden unless Settings → Appearance shows it. The compact layout has no tabs.
 		core.Show{
-			When: func() bool { return idx.isOpenTab(wsID) },
+			When: func() bool { return !app.CompactLayout.Get() && idx.isOpenTab(wsID) },
 			Then: func(cx *core.Scope) core.Node {
 				id := item().ID
 				return motion.Submenu{

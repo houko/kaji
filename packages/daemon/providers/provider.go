@@ -4,11 +4,13 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -47,6 +49,16 @@ type TurnRequest struct {
 	// LaunchEnv and Wrap are plugin launch-only contributions (session.open.before) applied to the harness process.
 	LaunchEnv map[string]string
 	Wrap      []string
+}
+
+// questionNote is the text typed beside questions, for a provider that knows only answers to its questions. The provider gives it as the answer to those left without one, else adds it to the last answer.
+func questionNote(questions []protocol.SessionQuestionItem, answers map[string]string) string {
+	if slices.ContainsFunc(questions, func(q protocol.SessionQuestionItem) bool {
+		return cmp.Or(q.Header, q.Question) == protocol.QuestionNotes
+	}) {
+		return ""
+	}
+	return strings.TrimSpace(answers[protocol.QuestionNotes])
 }
 
 // EventSink receives real-time normalized events from a provider during a turn.
@@ -574,6 +586,7 @@ func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEnt
 		}
 		snap := p.Snapshot(ctx)
 		if pp, ok := p.(*profileProvider); ok {
+			markSteering(p, &snap)
 			decorateWithKind(pp.kind, &snap)
 		} else {
 			r.decorate(&snap)

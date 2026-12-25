@@ -151,6 +151,9 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		if app.Slot.DeniesOnSend() {
 			return locales.AttentionDenyPlaceholder(cx)
 		}
+		if isRunning() {
+			return runningPlaceholder(cx, app, app.SelectedSession().Provider)
+		}
 		return locales.ComposerPlaceholder(cx)
 	}
 	return core.View{
@@ -184,27 +187,28 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						},
 					},
 					chat.Composer{
-						TestID:          "session-composer",
-						Ref:             editor,
-						OnFocus:         func() { composerFocused.Set(true) },
-						OnBlur:          func() { composerFocused.Set(false) },
-						OnPaste:         app.AttachPasted,
-						State:           conv,
-						Draft:           app.ComposerDraft.Get,
-						OnDraftChange:   app.UpdateComposerDraft,
-						Label:           locales.ComposerPlaceholder(cx),
-						PlaceholderFunc: placeholder,
-						SendLabel:       locales.SessionSend(cx),
-						StopLabel:       locales.SessionStop(cx),
-						Running:         isRunning,
-						SendDisabled:    app.SelectedSessionMoved,
+						TestID:             "session-composer",
+						Ref:                editor,
+						OnFocus:            func() { composerFocused.Set(true) },
+						OnBlur:             func() { composerFocused.Set(false) },
+						OnPaste:            app.AttachPasted,
+						State:              conv,
+						Draft:              app.ComposerDraft.Get,
+						OnDraftChange:      app.UpdateComposerDraft,
+						SubmitBehaviorFunc: ReturnKey(cx, app),
+						Label:              locales.ComposerPlaceholder(cx),
+						PlaceholderFunc:    placeholder,
+						SendLabel:          locales.SessionSend(cx),
+						StopLabel:          locales.SessionStop(cx),
+						Running:            isRunning,
+						SendDisabled:       func() bool { return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0 },
 						OnSend: func() {
 							if draft := app.ComposerDraft.GetUntracked(); !app.Slot.DenyWithReason(draft) {
 								app.SendPrompt(draft)
 							}
 						},
 						OnStop:         app.StopActiveSession,
-						HasAttachments: func() bool { return len(app.PendingAttachments.Get()) > 0 },
+						HasAttachments: func() bool { return len(app.PendingAttachments.Get()) > 0 || len(app.Chat.Uploads()) > 0 },
 						Attachments: func(cx *core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
@@ -213,6 +217,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 										func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 											return ComposerAttachmentChip(cx, item(), func() { app.RemovePendingAttachment(item()) })
 										}),
+									uploadChips(app, app.Chat.Uploads),
 								},
 							}
 						},
@@ -901,21 +906,25 @@ func isValidFileLinkToken(tok string) bool {
 		return false
 	}
 	end := len(tok)
-	// Strip up to two optional :<digits> suffixes.
-	for range 2 {
-		colon := strings.LastIndexByte(tok[:end], ':')
-		if colon < 0 {
-			break
-		}
-		if colon == end-1 {
-			return false
-		}
-		for i := colon + 1; i < end; i++ {
-			if tok[i] < '0' || tok[i] > '9' {
+	// Strip up to two optional :<digits> suffixes; skip scanning if the trailing byte is not a digit.
+	if last := tok[end-1]; last >= '0' && last <= '9' {
+		for range 2 {
+			colon := strings.LastIndexByte(tok[:end], ':')
+			if colon < 0 {
+				break
+			}
+			if colon == end-1 {
 				return false
 			}
+			for i := colon + 1; i < end; i++ {
+				if tok[i] < '0' || tok[i] > '9' {
+					return false
+				}
+			}
+			end = colon
 		}
-		end = colon
+	} else if last == ':' {
+		return false
 	}
 	dot := strings.LastIndexByte(tok[:end], '.')
 	if dot <= 0 || !isFileLinkExt(tok[dot+1:end]) {
@@ -930,6 +939,9 @@ func isValidFileLinkToken(tok string) bool {
 }
 
 func extractFileLinkTokens(text string) []string {
+	if len(text) < 6 {
+		return nil
+	}
 	pos := strings.IndexByte(text, '`')
 	if pos < 0 {
 		return nil

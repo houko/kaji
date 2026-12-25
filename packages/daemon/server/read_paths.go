@@ -138,7 +138,7 @@ func (d *Daemon) resolveRootRealPath(dir string) (string, bool) {
 	if d.rootRealCache == nil || len(d.rootRealCache) >= rootRealCacheMaxSize {
 		d.rootRealCache = make(map[string]cachedRealPath, 64)
 	}
-	d.rootRealCache[dir] = cachedRealPath{real: real, ok: ok, expiresAt: now.Add(rootRealCacheTTL)}
+	d.rootRealCache[strings.Clone(dir)] = cachedRealPath{real: real, ok: ok, expiresAt: now.Add(rootRealCacheTTL)}
 	d.rootRealMu.Unlock()
 	return real, ok
 }
@@ -431,10 +431,42 @@ func (d *Daemon) checkReadableInWorkspaces(dir string, rels []string, workspaces
 	return true
 }
 
+// checkReadableInActiveDir is the zero-clone fast path when dir exactly matches an active registered
+// workspace directory and every rel is either empty or a plain single-component non-symlink entry inside it.
+func (d *Daemon) checkReadableInActiveDir(dir string, rels []string) (bool, error) {
+	exact, err := d.store.IsActiveWorkspaceDir(dir)
+	if err != nil || !exact {
+		return false, err
+	}
+	realDir, ok := d.resolveRootRealPath(dir)
+	if !ok {
+		return false, nil
+	}
+	for _, rel := range rels {
+		if rel == "" {
+			continue
+		}
+		if strings.ContainsAny(rel, `/\`) || rel == "." || rel == ".." {
+			return false, nil
+		}
+		candidate := realDir + string(filepath.Separator) + rel
+		info, lerr := os.Lstat(candidate)
+		if lerr != nil || info.Mode()&os.ModeSymlink != 0 {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // checkReadable requires dir, and each of rels inside it, to lie in a registered workspace or project, or in another checkout of the same repository, once symbolic links are resolved.
 func (d *Daemon) checkReadable(ctx context.Context, dir string, rels ...string) error {
 	if !plainAbsPath(dir) {
 		return errReadOutside
+	}
+	if ok, err := d.checkReadableInActiveDir(dir, rels); err != nil {
+		return err
+	} else if ok {
+		return nil
 	}
 	workspaces, err := d.store.ListWorkspaces(false)
 	if err != nil {

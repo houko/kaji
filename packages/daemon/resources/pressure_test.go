@@ -111,3 +111,22 @@ func TestPressurePicksOneNotice(t *testing.T) {
 		t.Fatalf("a sample without readings clears every kind: %+v", p)
 	}
 }
+
+func TestPressureObserveReturnsIndependentSnapshots(t *testing.T) {
+	tr := newPressureTracker(DefaultThresholds())
+	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	usage := []protocol.ResourceUsage{
+		{Kind: protocol.ResourceKindSession, ID: "big", MemoryBytes: 6 * gib},
+		{Kind: protocol.ResourceKindTerminal, ID: "mid", MemoryBytes: 2 * gib},
+	}
+	p1 := tr.observe(t0, machineWith(0.02, 100*gib, 1), usage)
+	if p1 == nil || len(p1.Heaviest) != 2 || p1.SevereSince == nil {
+		t.Fatalf("p1 = %+v", p1)
+	}
+	p1.Heaviest[0].ID = "MUTATED"
+	*p1.SevereSince = t0.Add(time.Hour)
+	p2 := tr.observe(t0.Add(15*time.Second), machineWith(0.02, 100*gib, 1), usage)
+	if p2 == nil || p2.Heaviest[0].ID != "big" || !p2.SevereSince.Equal(t0) {
+		t.Fatalf("p2 affected by p1 mutation: %+v", p2)
+	}
+}

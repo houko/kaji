@@ -147,9 +147,13 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 		}
 	case protocol.MsgBotTemplatesReq:
 		respType = protocol.MsgBotTemplatesResp
-		out = struct {
-			Templates []protocol.BotTemplate `json:"templates"`
-		}{Templates: d.bots.Templates()}
+		d.botTemplatesOnce.Do(func() {
+			b, _ := json.Marshal(struct {
+				Templates []protocol.BotTemplate `json:"templates"`
+			}{Templates: d.bots.Templates()})
+			d.botTemplatesRaw = json.RawMessage(b)
+		})
+		out = d.botTemplatesRaw
 	case protocol.MsgBotChatReq:
 		respType = protocol.MsgBotChatResp
 		var req protocol.BotChatRequest

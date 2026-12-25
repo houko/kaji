@@ -271,17 +271,7 @@ func (b *BotsState) BotHomeSession(bot protocol.Bot) *protocol.SessionSnapshot {
 }
 
 // StopSession aborts a running bot home or worker session turn.
-func (b *BotsState) StopSession(sessionID string) {
-	cl := b.app.Client()
-	if cl == nil || sessionID == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = cl.AbortSession(ctx, sessionID)
-	}()
-}
+func (b *BotsState) StopSession(sessionID string) { b.app.abortSession(sessionID) }
 
 // BotWorkers returns all worker sessions linked to botID via the kaji.bot_id label (tracked).
 func (b *BotsState) BotWorkers(botID string) []protocol.SessionSnapshot {
