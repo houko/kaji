@@ -4,14 +4,15 @@
 
 Agents you manage are now called sessions.
 
+- Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.
 - Sidebar and inbox search now accepts multiple words, accents and agent identity fields consistently across desktop, phone and remote-host workspaces.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
-- A workspace keeps its pull request while GitHub does not answer.
-- The automatic cleanup keeps a worktree with unsolved conflicts, and one whose changes git cannot read.
+- The "Orbit arcade" model can be built with newer versions of Kiln too.
+- Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
 
 ## 0.1.1 - 2026-12-25
 

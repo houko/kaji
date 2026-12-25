@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -153,12 +154,44 @@ const (
 	spacesArchived = "archived"
 )
 
+type phoneArchivedScratch struct {
+	indices   []int
+	projNames map[string]string
+	byProj    map[string]int
+	counts    []int
+	projIDs   []string
+	projSlot  []int
+	keySpans  []int
+}
+
+var phoneArchivedScratchPool = sync.Pool{
+	New: func() any {
+		return &phoneArchivedScratch{
+			projNames: make(map[string]string, 64),
+			byProj:    make(map[string]int, 64),
+		}
+	},
+}
+
 // phoneArchived are the archived workspaces by project, the ones archived last first (tracked). The status list has no place for them.
 func phoneArchived(app *state.AppState) []state.SidebarSection {
 	query := app.SidebarFilter.Get()
 	label := app.SelectedLabelID.Get()
 	all := app.Workspaces.Get()
-	indices := make([]int, 0, len(all))
+
+	sc := phoneArchivedScratchPool.Get().(*phoneArchivedScratch)
+	defer func() {
+		sc.indices = sc.indices[:0]
+		clear(sc.projNames)
+		clear(sc.byProj)
+		sc.counts = sc.counts[:0]
+		sc.projIDs = sc.projIDs[:0]
+		sc.projSlot = sc.projSlot[:0]
+		sc.keySpans = sc.keySpans[:0]
+		phoneArchivedScratchPool.Put(sc)
+	}()
+
+	indices := sc.indices[:0]
 	for i := range all {
 		w := &all[i]
 		if !w.Archived {
@@ -174,6 +207,7 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 		}
 		indices = append(indices, i)
 	}
+	sc.indices = indices
 	if len(indices) == 0 {
 		return nil
 	}
@@ -181,14 +215,19 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 	slices.SortStableFunc(indices, func(a, b int) int { return all[b].UpdatedAt.Compare(all[a].UpdatedAt) })
 
 	projects := app.Projects.Get()
-	projNames := make(map[string]string, len(projects))
+	projNames := sc.projNames
 	for i := range projects {
 		projNames[projects[i].ID] = projects[i].Name
 	}
-	byProj := make(map[string]int, len(projects)+1)
-	counts := make([]int, 0, len(projects)+1)
-	projIDs := make([]string, 0, len(projects)+1)
-	projSlot := make([]int, len(indices))
+	byProj := sc.byProj
+	counts := sc.counts[:0]
+	projIDs := sc.projIDs[:0]
+	if cap(sc.projSlot) < len(indices) {
+		sc.projSlot = make([]int, len(indices))
+	} else {
+		sc.projSlot = sc.projSlot[:len(indices)]
+	}
+	projSlot := sc.projSlot
 	for pos, wi := range indices {
 		pid := all[wi].ProjectID
 		slot, ok := byProj[pid]
@@ -201,6 +240,25 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 		counts[slot]++
 		projSlot[pos] = slot
 	}
+	sc.counts = counts
+	sc.projIDs = projIDs
+	// Build all "project:<pid>" section keys into one flat string slab to avoid N per-section string allocations.
+	keyBytes := 0
+	for _, pid := range projIDs {
+		keyBytes += len("project:") + len(pid)
+	}
+	var keyB strings.Builder
+	keyB.Grow(keyBytes)
+	keySpans := sc.keySpans[:0]
+	for _, pid := range projIDs {
+		start := keyB.Len()
+		keyB.WriteString("project:")
+		keyB.WriteString(pid)
+		keySpans = append(keySpans, start, keyB.Len())
+	}
+	sc.keySpans = keySpans
+	keySlab := keyB.String()
+
 	// Allocate one flat workspace slab across all project sections instead of growing 50+ slices.
 	slab := make([]protocol.Workspace, len(indices))
 	out := make([]state.SidebarSection, len(counts))
@@ -209,7 +267,7 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 		pid := projIDs[slot]
 		out[slot] = state.SidebarSection{
 			Kind:       "project",
-			Key:        "project:" + pid,
+			Key:        keySlab[keySpans[slot*2]:keySpans[slot*2+1]],
 			Name:       projNames[pid],
 			ProjectID:  pid,
 			Workspaces: slab[off : off : off+n],
@@ -492,11 +550,9 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	}
 	stateWord := core.NewMemo(cx, func() string {
 		if working() {
-			wsSessions := l.idx.sessionsFor(id)
-			_, top, _ := state.WorkspaceAttention(item(), wsSessions, now.Get())
-			return cmp.Or(theme.WorkingLabel(cx, wsSessions, id, top), theme.AttentionLabel(cx, state.AttentionWorking))
+			return cmp.Or(workingLabelFromSummary(cx, summary()), theme.AttentionLabel(cx, state.AttentionWorking))
 		}
-		return rowStatusTextFromSummary(cx, app, item(), summary(), l.idx, kind(), now.Get(), phoneAge(cx, now.Get()))
+		return rowStatusTextFromSummary(cx, app, item(), summary(), kind(), now.Get(), phoneAge(cx, now.Get()))
 	}).Get
 	title := core.NewMemo(cx, func() string { return phone.SpaceName(app, item()) }).Get
 	branch := func() string {
@@ -588,7 +644,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	return ui.ContextMenu{
 		Open: menuOpen.Get, OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
 		Trigger:  phoneSwipe(cx, app, item, l.swipes, choosing, body),
-		Children: rowMenu(cx, app, item, bucket, l.idx),
+		Children: rowMenu(cx, app, item, bucket, summary, l.idx),
 	}
 }
 

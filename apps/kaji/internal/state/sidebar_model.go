@@ -192,23 +192,23 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 
 	var pinned, regular []protocol.Workspace
 	for i := range all {
-		w := all[i]
+		w := &all[i]
 		if w.Archived != showArch {
 			continue
 		}
 		if labelID != "" && !containsID(w.LabelIDs, labelID) {
 			continue
 		}
-		if query != "" && !workspaceMatchesProjectQuery(w, query, projName[w.ProjectID], sessions) {
+		if query != "" && !workspaceMatchesProjectQuery(*w, query, projName[w.ProjectID], sessions) {
 			continue
 		}
-		if prov.hiddenWorkspace(w) {
+		if prov.hiddenWorkspace(*w) {
 			continue
 		}
 		if w.Pinned {
-			pinned = append(pinned, w)
+			pinned = append(pinned, *w)
 		} else {
-			regular = append(regular, w)
+			regular = append(regular, *w)
 		}
 	}
 	if activeFirst && len(regular) > 1 {
@@ -225,7 +225,7 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 			if ok && cur == 0 {
 				continue
 			}
-			if protocol.SessionNeedsInput(*a) {
+			if sessionNeedsInputPtr(a) {
 				urgencyByWS[wsID] = 0
 				continue
 			}
