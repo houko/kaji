@@ -23,8 +23,8 @@ A session leaves a PDF, a recording or a build archive in the workspace, and Fil
 
 ## Consequences
 
-- Android's web view shows no PDFs and a browser cannot reach the local address, so there the file can only be saved.
-- Which videos and sounds play depends on the platform: macOS does not play WebM, and Linux needs the GStreamer plug-ins.
+- Android's web view shows no PDFs and a browser cannot reach the local address, so there the file can only be saved, up to 16 MiB.
+- Which videos and sounds play depends on the platform's own decoders, on Linux the GStreamer plug-ins.
 - `.tar.gz` archives are not listed, as they have no directory: listing one means reading all of it.
 
 ## Verification
