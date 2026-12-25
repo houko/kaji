@@ -21,7 +21,7 @@ In a long conversation the prompts are the landmarks, but only the pointer could
 ## Consequences
 
 - A reopened tab loads its address again. Its history, form contents and scroll position are gone.
-- Typing without a focus does not reach the composer. NSGo has no key event for a window in which nothing has the focus, and shortcuts for all letters would break the input of Japanese and Chinese.
+- Typing without a focus does not reach the composer. NSGo has no key event for a window in which nothing has the focus (nsgo-dev/nsgo#6252), and shortcuts for all letters would break the input of Japanese and Chinese.
 
 ## Verification
 
