@@ -1,6 +1,7 @@
 package state
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -62,5 +63,22 @@ func TestAClosedBrowserTabOpensAgainInItsPlace(t *testing.T) {
 	b.handleAutomation(protocol.BrowserAutomationRequest{RequestID: "r", Command: protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdCloseTab, BrowserID: b.Active.GetUntracked()["ws-1"]}})
 	if can() {
 		t.Fatal("a tab a session closed opens again")
+	}
+}
+
+func TestOnlyTheLastClosedBrowserTabsAreKept(t *testing.T) {
+	s := newPaneTestState(t)
+	b := newBrowserState(s)
+	s.Browser = b
+	s.SelectedWorkspaceID.Set("ws-1")
+	for i := range closedTabsMax + 3 {
+		b.CloseTab(b.OpenTab("ws-1", fmt.Sprintf("http://%d.test", i), true, false).ID)
+	}
+	n := 0
+	for b.ReopenTab() {
+		n++
+	}
+	if n != closedTabsMax {
+		t.Fatalf("%d tabs open again, want %d", n, closedTabsMax)
 	}
 }
