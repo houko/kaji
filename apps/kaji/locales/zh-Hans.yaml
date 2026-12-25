@@ -5870,6 +5870,46 @@ workspaceTools:
   message: "工具"
 designNoFiles:
   message: "暂无 HTML 设计文件"
+designLogo:
+  message: "Logo"
+designLogoBrief:
+  message: "产品名称、用途和风格。参考图片请写出它在工作区中的路径。"
+designLogoPage:
+  message: "显示页面"
+designLogoIcons:
+  message: "显示图标"
+designLogoExport:
+  message: "导出图标"
+designLogoNone:
+  message: "这个页面里没有可以制作成图标的 Logo。"
+logoDock:
+  message: "程序坞"
+logoTaskbar:
+  message: "任务栏"
+logoSkipped:
+  message: "不会导出：{formats}"
+logoBadCanvas:
+  message: "绘图区域必须是 0 0 1024 1024。"
+logoNoBackground:
+  message: "背景层缺失或为空。"
+logoNoForeground:
+  message: "图形层缺失或为空。"
+logoLoose:
+  message: "{part} 不在背景层或图形层中。"
+logoUnsupported:
+  message: "图标文件不支持 {part}。"
+logoExternal:
+  message: "{part} 引用了图形以外的内容。"
+logoBroken:
+  message: "无法读取图形：{reason}"
+logoSeeThrough:
+  message: "背景没有铺满整个正方形。"
+logoCut:
+  message: "图形碰到了边缘或圆角。"
+logoOutsideSafe:
+  message: "图形超出了所有 Android 手机都会显示的范围。"
+logoFaint:
+  message: "16 px 时图形与背景几乎无法区分。"
 navigationBack:
   message: "后退"
 navigationForward:
