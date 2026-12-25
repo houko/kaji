@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// workspaceMirrorDialog is the Mirror to local checkout sheet (Amp `amp sync`): it names the connected host's workspace, picks the clean local checkout (by default the local project with the same remote) and whether to follow the agent live or copy once.
+// workspaceMirrorDialog is the Mirror to local checkout sheet (Amp `amp sync`): it names the connected host's workspace, picks the clean local checkout (by default the local project with the same remote) and whether to follow the session live or copy once.
 func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	mr := app.Mirror

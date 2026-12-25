@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// keepAwakeRow picks whether the connected daemon keeps its computer awake: off, on, or while agents run (Orca's Keep computer awake setting).
+// keepAwakeRow picks whether the connected daemon keeps its computer awake: off, on, or while sessions run (Orca's Keep computer awake setting).
 func keepAwakeRow(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
 	unavailable := func() bool {
@@ -45,13 +45,13 @@ func keepAwakeRow(cx *core.Scope, app *state.AppState) core.Node {
 			Options: []ui.Option[protocol.KeepAwakeMode]{
 				{Value: protocol.KeepAwakeOff, Label: locales.DaemonKeepAwakeOff(cx)},
 				{Value: protocol.KeepAwakeOn, Label: locales.DaemonKeepAwakeOn(cx)},
-				{Value: protocol.KeepAwakeAgent, Label: locales.DaemonKeepAwakeAgent(cx)},
+				{Value: protocol.KeepAwakeSession, Label: locales.DaemonKeepAwakeSession(cx)},
 			},
 		},
 	})
 }
 
-// quitGuardRow toggles the second quit request asked for while quitting would stop running agents.
+// quitGuardRow toggles the second quit request asked for while quitting would stop running sessions.
 func quitGuardRow(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
 	return settingItem(cx, app, "daemon.quit-guard", motion.FormRow{

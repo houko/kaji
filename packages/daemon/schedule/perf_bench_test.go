@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -39,7 +39,7 @@ func newBenchRunner(b *testing.B, count int) *Runner {
 	if err != nil {
 		b.Fatal(err)
 	}
-	am, err := agent.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	am, err := session.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func newBenchRunner(b *testing.B, count int) *Runner {
 		if i%10 == 0 {
 			sc.Deferred = &protocol.ScheduleDeferral{
 				Count:      1,
-				LastReason: protocol.ScheduleDeferAgentRunning,
+				LastReason: protocol.ScheduleDeferSessionRunning,
 				Since:      time.Now().UTC(),
 				RetryAt:    time.Now().UTC().Add(time.Hour),
 			}
@@ -83,6 +83,36 @@ func BenchmarkRunnerList_200(b *testing.B) {
 		list, err := r.List()
 		if err != nil || len(list) != 200 {
 			b.Fatalf("list=%d err=%v", len(list), err)
+		}
+	}
+}
+
+func BenchmarkScheduleRunnerLoad_200(b *testing.B) {
+	r := newBenchRunner(b, 200)
+	b.ReportAllocs()
+	b.ResetTimer()
+	i := 0
+	for b.Loop() {
+		id := fmt.Sprintf("sched-%03d", i%200)
+		i++
+		sc, ok, err := r.load(id)
+		if err != nil || !ok || sc.ID != id {
+			b.Fatalf("load(%s): ok=%v err=%v", id, ok, err)
+		}
+	}
+}
+
+func BenchmarkScheduleRunnerGet_200(b *testing.B) {
+	r := newBenchRunner(b, 200)
+	b.ReportAllocs()
+	b.ResetTimer()
+	i := 0
+	for b.Loop() {
+		id := fmt.Sprintf("sched-%03d", i%200)
+		i++
+		sc, err := r.Get(id)
+		if err != nil || sc.ID != id {
+			b.Fatalf("Get(%s): err=%v", id, err)
 		}
 	}
 }

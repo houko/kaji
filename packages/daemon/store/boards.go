@@ -23,12 +23,12 @@ CREATE INDEX IF NOT EXISTS idx_boards_project ON boards(project_id, created_at);
 CREATE TABLE IF NOT EXISTS board_cards (
 	id TEXT PRIMARY KEY,
 	board_id TEXT NOT NULL,
-	agent_id TEXT NOT NULL DEFAULT '',
+	session_id TEXT NOT NULL DEFAULT '',
 	data TEXT NOT NULL,
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_board_cards_board ON board_cards(board_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_board_cards_agent ON board_cards(agent_id);
+CREATE INDEX IF NOT EXISTS idx_board_cards_session ON board_cards(session_id);
 `
 
 func (s *Store) migrateBoards() error {
@@ -47,17 +47,39 @@ func (s *Store) SaveBoard(b protocol.Board) (protocol.Board, error) {
 	if err != nil {
 		return b, err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO boards(id, project_id, data, created_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, data=excluded.data
-	`, b.ID, b.ProjectID, string(raw), b.CreatedAt.UnixNano())
+	if s.stmts != nil && s.stmts.upsertBoard != nil {
+		_, err = s.stmts.upsertBoard.Exec(b.ID, b.ProjectID, string(raw), b.CreatedAt.UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO boards(id, project_id, data, created_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, data=excluded.data
+		`, b.ID, b.ProjectID, string(raw), b.CreatedAt.UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setBoard(b)
+	}
 	return b, err
 }
 
 // GetBoard returns one board by ID.
 func (s *Store) GetBoard(id string) (protocol.Board, bool, error) {
-	var raw []byte
-	err := s.roDB().QueryRow(`SELECT data FROM boards WHERE id = ?`, id).Scan(&raw)
+	var gen uint64
+	if s.cache != nil {
+		if b, ok, g := s.cache.getBoard(id); ok {
+			return b, true, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if s.stmts != nil && s.stmts.getBoard != nil {
+		err = s.stmts.getBoard.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM boards WHERE id = ?`, id).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.Board{}, false, nil
 	}
@@ -65,16 +87,50 @@ func (s *Store) GetBoard(id string) (protocol.Board, bool, error) {
 		return protocol.Board{}, false, err
 	}
 	var b protocol.Board
-	return b, true, json.Unmarshal(raw, &b)
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return b, true, err
+	}
+	if s.cache != nil {
+		s.cache.cacheBoardRead(gen, b)
+	}
+	return b, true, nil
 }
 
 // ListBoards returns a project's boards, or every board when projectID is empty, oldest first.
 func (s *Store) ListBoards(projectID string) ([]protocol.Board, error) {
-	q, args := `SELECT data FROM boards ORDER BY created_at ASC, rowid ASC`, []any(nil)
-	if projectID != "" {
-		q, args = `SELECT data FROM boards WHERE project_id = ? ORDER BY created_at ASC, rowid ASC`, []any{projectID}
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getBoardList(projectID); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
 	}
-	return queryJSON[protocol.Board](s, q, args...)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if projectID != "" {
+		if s.stmts != nil && s.stmts.listBoardsByProject != nil {
+			rows, err = s.stmts.listBoardsByProject.Query(projectID)
+		} else {
+			rows, err = s.roDB().Query(`SELECT data FROM boards WHERE project_id = ? ORDER BY created_at ASC, rowid ASC`, projectID)
+		}
+	} else {
+		if s.stmts != nil && s.stmts.listBoardsAll != nil {
+			rows, err = s.stmts.listBoardsAll.Query()
+		} else {
+			rows, err = s.roDB().Query(`SELECT data FROM boards ORDER BY created_at ASC, rowid ASC`)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	list, err := scanJSONRows[protocol.Board](rows)
+	if err == nil && s.cache != nil {
+		s.cache.setBoardList(projectID, gen, list)
+	}
+	return list, err
 }
 
 // DeleteBoard deletes a board and its cards.
@@ -92,7 +148,13 @@ func (s *Store) DeleteBoard(id string) error {
 	if _, err := tx.Exec(`DELETE FROM boards WHERE id = ?`, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		s.cache.deleteBoard(id)
+	}
+	return nil
 }
 
 // SaveBoardCard inserts or replaces a card; a new card gets CreatedAt, and every save sets UpdatedAt.
@@ -104,23 +166,45 @@ func (s *Store) SaveBoardCard(c protocol.BoardCard) (protocol.BoardCard, error) 
 		c.CreatedAt = now
 	}
 	c.UpdatedAt = now
-	// NeedsYou is derived from the card's agent on every read, never stored.
+	// NeedsYou is derived from the card's session on every read, never stored.
 	c.NeedsYou = false
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return c, err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO board_cards(id, board_id, agent_id, data, created_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, agent_id=excluded.agent_id, data=excluded.data
-	`, c.ID, c.BoardID, c.AgentID, string(raw), c.CreatedAt.UnixNano())
+	if s.stmts != nil && s.stmts.upsertBoardCard != nil {
+		_, err = s.stmts.upsertBoardCard.Exec(c.ID, c.BoardID, c.SessionID, string(raw), c.CreatedAt.UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO board_cards(id, board_id, session_id, data, created_at) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, session_id=excluded.session_id, data=excluded.data
+		`, c.ID, c.BoardID, c.SessionID, string(raw), c.CreatedAt.UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setBoardCard(c)
+	}
 	return c, err
 }
 
 // GetBoardCard returns one card by ID.
 func (s *Store) GetBoardCard(id string) (protocol.BoardCard, bool, error) {
-	var raw []byte
-	err := s.roDB().QueryRow(`SELECT data FROM board_cards WHERE id = ?`, id).Scan(&raw)
+	var gen uint64
+	if s.cache != nil {
+		if c, ok, g := s.cache.getBoardCard(id); ok {
+			return c, true, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if s.stmts != nil && s.stmts.getBoardCard != nil {
+		err = s.stmts.getBoardCard.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM board_cards WHERE id = ?`, id).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.BoardCard{}, false, nil
 	}
@@ -128,20 +212,74 @@ func (s *Store) GetBoardCard(id string) (protocol.BoardCard, bool, error) {
 		return protocol.BoardCard{}, false, err
 	}
 	var c protocol.BoardCard
-	return c, true, json.Unmarshal(raw, &c)
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return c, true, err
+	}
+	if s.cache != nil {
+		s.cache.cacheBoardCardRead(gen, c)
+	}
+	return c, true, nil
 }
 
 // ListBoardCards returns a board's cards in the order they were added.
 func (s *Store) ListBoardCards(boardID string) ([]protocol.BoardCard, error) {
-	return queryJSON[protocol.BoardCard](s, `SELECT data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`, boardID)
+	var gen uint64
+	if s.cache != nil {
+		if cards, ok, g := s.cache.getBoardCardsByBoard(boardID); ok {
+			return cards, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listBoardCards != nil {
+		rows, err = s.stmts.listBoardCards.Query(boardID)
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`, boardID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	cards, err := scanJSONRows[protocol.BoardCard](rows)
+	if err == nil && s.cache != nil {
+		s.cache.setBoardCardsByBoard(boardID, gen, cards)
+	}
+	return cards, err
 }
 
-// BoardCardsForAgent returns the cards an agent runs.
-func (s *Store) BoardCardsForAgent(agentID string) ([]protocol.BoardCard, error) {
-	if agentID == "" {
+// BoardCardsForSession returns the cards a session runs.
+func (s *Store) BoardCardsForSession(sessionID string) ([]protocol.BoardCard, error) {
+	if sessionID == "" {
 		return nil, nil
 	}
-	return queryJSON[protocol.BoardCard](s, `SELECT data FROM board_cards WHERE agent_id = ? ORDER BY created_at ASC, rowid ASC`, agentID)
+	var gen uint64
+	if s.cache != nil {
+		if cards, ok, g := s.cache.getBoardCardsBySession(sessionID); ok {
+			return cards, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.boardCardsForSession != nil {
+		rows, err = s.stmts.boardCardsForSession.Query(sessionID)
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`, sessionID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	cards, err := scanJSONRows[protocol.BoardCard](rows)
+	if err == nil && s.cache != nil {
+		s.cache.setBoardCardsBySession(sessionID, gen, cards)
+	}
+	return cards, err
 }
 
 // DeleteBoardCard deletes one card.
@@ -149,15 +287,14 @@ func (s *Store) DeleteBoardCard(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM board_cards WHERE id = ?`, id)
+	if err == nil && s.cache != nil {
+		s.cache.deleteBoardCard(id)
+	}
 	return err
 }
 
-// queryJSON decodes the JSON data column of every row q returns.
-func queryJSON[T any](s *Store, q string, args ...any) ([]T, error) {
-	rows, err := s.roDB().Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
+// scanJSONRows decodes the JSON data column of every row in rows and closes rows.
+func scanJSONRows[T any](rows *sql.Rows) ([]T, error) {
 	defer rows.Close()
 	var out []T
 	var raw sql.RawBytes
@@ -172,4 +309,13 @@ func queryJSON[T any](s *Store, q string, args ...any) ([]T, error) {
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+// queryJSON decodes the JSON data column of every row q returns.
+func queryJSON[T any](s *Store, q string, args ...any) ([]T, error) {
+	rows, err := s.roDB().Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanJSONRows[T](rows)
 }

@@ -178,11 +178,11 @@ func FirstRunAgent(t *testing.T) {
 	// Read through a second connected client, then push its model selection into the open first-task form.
 	other := fixture.DialTestDaemon(t, d)
 	app.WaitUntil(5*time.Second, func() bool {
-		prefs, err := other.AgentPreferences(t.Context())
+		prefs, err := other.SessionPreferences(t.Context())
 		return err == nil && prefs.Provider == "codex" && prefs.ProviderPreferences["codex"].Model == "gpt-6-luna"
 	})
 	model := "gpt-6.3-astra"
-	if _, err := other.UpdateAgentPreferences(t.Context(), protocol.AgentPreferenceChange{Provider: "codex", Model: &model}); err != nil {
+	if _, err := other.UpdateSessionPreferences(t.Context(), protocol.SessionPreferenceChange{Provider: "codex", Model: &model}); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-6.3-Astra/", 5*time.Second)
@@ -237,7 +237,7 @@ func FirstRunTools(t *testing.T) {
 	app.WaitFor("id:home-config-face >> text:/Demo/", 3*time.Second)
 }
 
-// FirstRunTask exercises the whole journey against a fresh host, including the response in the selected agent's timeline.
+// FirstRunTask exercises the whole journey against a fresh host, including the response in the selected session's timeline.
 func FirstRunTask(t *testing.T, sample bool) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TMPDIR", t.TempDir())
@@ -311,16 +311,16 @@ func FirstRunTask(t *testing.T, sample bool) {
 			t.Fatalf("task directory = %q, want %q, err = %v", got, want, err)
 		}
 	}
-	var agentID string
+	var sessionID string
 	app.WaitUntil(8*time.Second, func() bool {
-		agents, err := cl.ListAgents(ctx, spaces[0].ID, false)
-		if err != nil || len(agents) != 1 || agents[0].Provider != "demo" {
-			t.Fatalf("expected one demo agent, got %d, err = %v", len(agents), err)
+		sessions, err := cl.ListSessions(ctx, spaces[0].ID, false)
+		if err != nil || len(sessions) != 1 || sessions[0].Provider != "demo" {
+			t.Fatalf("expected one demo agent, got %d, err = %v", len(sessions), err)
 		}
-		agentID = agents[0].ID
-		return agents[0].Status == protocol.AgentStatusIdle
+		sessionID = sessions[0].ID
+		return sessions[0].Status == protocol.SessionStatusIdle
 	})
-	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Limit: 50})
+	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessionID, Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}

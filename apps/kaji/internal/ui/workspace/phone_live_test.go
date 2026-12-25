@@ -49,7 +49,7 @@ func newRecordingHost(t *testing.T) *recordingHost {
 			switch env.Type {
 			case protocol.EnvelopeHello:
 				out.Type = protocol.EnvelopeStatus
-				out.Payload, _ = json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "host"})
+				out.Payload, _ = json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "host"})
 			case protocol.EnvelopeSession:
 				var sm protocol.SessionMessage
 				if json.Unmarshal(env.Payload, &sm) != nil || sm.RequestID == "" {
@@ -355,24 +355,24 @@ func TestPhoneChangesOfferOneCommit(t *testing.T) {
 
 func threadPage(cx *core.Scope, app *state.AppState) core.Node { return PhoneView(cx, app) }
 
-// TestPhoneSendDeniesTheRequestOnScreen has a question on screen with a permission of the same agent behind it.
+// TestPhoneSendDeniesTheRequestOnScreen has a question on screen with a permission of the same session behind it.
 func TestPhoneSendDeniesTheRequestOnScreen(t *testing.T) {
 	s, host := startLive(t, loginTurn(), threadPage)
 	at := time.Now().Add(-time.Hour)
-	ask := func(permission string, questions ...protocol.AgentQuestionRequest) {
-		s.state.Agents.Update(func(all []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+	ask := func(permission string, questions ...protocol.SessionQuestionRequest) {
+		s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
 			a := all[0]
 			a.PendingQuestions = questions
-			a.PendingPermissions = []protocol.AgentPermissionRequest{{ID: permission, AgentID: "a", ToolName: "Bash", CreatedAt: at.Add(time.Minute)}}
-			return append([]protocol.AgentSnapshot{a}, all[1:]...)
+			a.PendingPermissions = []protocol.SessionPermissionRequest{{ID: permission, SessionID: "a", ToolName: "Bash", CreatedAt: at.Add(time.Minute)}}
+			return append([]protocol.SessionSnapshot{a}, all[1:]...)
 		})
 		s.Settle()
 	}
 	ask("p1")
-	if got := s.Find("id:agent-composer-input").Input.Placeholder; got != "Deny and say why" {
+	if got := s.Find("id:session-composer-input").Input.Placeholder; got != "Deny and say why" {
 		t.Errorf("the composer offers %q while a permission shows", got)
 	}
-	s.Type("id:agent-composer-input", "Not on main")
+	s.Type("id:session-composer-input", "Not on main")
 	s.Press("id:composer-send")
 	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgPermissionRespReq) == 1 })
 	var req protocol.PermissionResponseRequest
@@ -380,17 +380,17 @@ func TestPhoneSendDeniesTheRequestOnScreen(t *testing.T) {
 	if req.PermissionID != "p1" || req.Decision != protocol.PermissionDeny || req.Message != "Not on main" {
 		t.Fatalf("answered %+v", req)
 	}
-	if draft := s.state.ComposerDraft.GetUntracked(); draft != "" || host.count(protocol.MsgSendAgentMsgReq) != 0 {
+	if draft := s.state.ComposerDraft.GetUntracked(); draft != "" || host.count(protocol.MsgSendSessionMsgReq) != 0 {
 		t.Fatalf("the reason stayed as %q or went out as a message", draft)
 	}
 
-	ask("p2", protocol.AgentQuestionRequest{ID: "q", AgentID: "a", CreatedAt: at, Questions: []protocol.AgentQuestionItem{{Question: "Which one?"}}})
-	if got := s.Find("id:agent-composer-input").Input.Placeholder; got != "Message" {
+	ask("p2", protocol.SessionQuestionRequest{ID: "q", SessionID: "a", CreatedAt: at, Questions: []protocol.SessionQuestionItem{{Question: "Which one?"}}})
+	if got := s.Find("id:session-composer-input").Input.Placeholder; got != "Message" {
 		t.Errorf("the composer offers %q while a question shows", got)
 	}
-	s.Type("id:agent-composer-input", "The second one")
+	s.Type("id:session-composer-input", "The second one")
 	s.Press("id:composer-send")
-	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgSendAgentMsgReq) == 1 })
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgSendSessionMsgReq) == 1 })
 	if host.count(protocol.MsgPermissionRespReq) != 1 {
 		t.Fatal("a permission that is not on screen was denied")
 	}
@@ -406,8 +406,8 @@ func TestPhoneThreadSheetsStayWithTheirConversation(t *testing.T) {
 	s.state.Workspaces.Update(func(all []protocol.Workspace) []protocol.Workspace {
 		return append(all[:len(all):len(all)], protocol.Workspace{ID: "w2", Title: "Other", Cwd: "/other"})
 	})
-	s.state.Agents.Update(func(all []protocol.AgentSnapshot) []protocol.AgentSnapshot {
-		return append(all[:len(all):len(all)], protocol.AgentSnapshot{ID: "b", WorkspaceID: "w2", Cwd: "/other", Provider: "claude", Status: protocol.AgentStatusRunning})
+	s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
+		return append(all[:len(all):len(all)], protocol.SessionSnapshot{ID: "b", WorkspaceID: "w2", Cwd: "/other", Provider: "claude", Status: protocol.SessionStatusRunning})
 	})
 	rows := s.state.TimelineSignal("a").GetUntracked()
 	answer := rows[len(rows)-1]
@@ -416,18 +416,18 @@ func TestPhoneThreadSheetsStayWithTheirConversation(t *testing.T) {
 	s.Settle()
 
 	for id, sheet := range map[string]threadSheet{"thread-rewind-both": thread.rewinding, "thread-fork-confirm": thread.forking, "message-copy": thread.menu} {
-		s.state.OpenAgent("a")
+		s.state.OpenSession("a")
 		s.Settle()
 		sheet.show(answer)
 		s.WaitFor("id:"+id, 3*time.Second)
-		s.state.OpenAgent("b")
+		s.state.OpenSession("b")
 		s.WaitForGone("id:"+id, 3*time.Second)
 	}
 
-	s.state.OpenAgent("a")
+	s.state.OpenSession("a")
 	thread.composer.steer.Set(true)
 	s.Settle()
-	s.state.OpenAgent("b")
+	s.state.OpenSession("b")
 	s.Settle()
 	if thread.composer.steer.GetUntracked() {
 		t.Error("the next conversation steers because this one did")
@@ -437,10 +437,10 @@ func TestPhoneThreadSheetsStayWithTheirConversation(t *testing.T) {
 	thread.rewinding.show(answer)
 	s.WaitFor("id:thread-rewind-both", 3*time.Second)
 	s.Press("id:thread-rewind-both")
-	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgRewindAgentReq) == 1 })
-	var req protocol.RewindAgentRequest
-	host.last(t, protocol.MsgRewindAgentReq, &req)
-	if req.AgentID != "a" || req.ToSequence != answer.Sequence {
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgRewindSessionReq) == 1 })
+	var req protocol.RewindSessionRequest
+	host.last(t, protocol.MsgRewindSessionReq, &req)
+	if req.SessionID != "a" || req.ToSequence != answer.Sequence {
 		t.Fatalf("rewound %+v", req)
 	}
 }
@@ -465,7 +465,7 @@ func TestPhoneMergeStaysWithItsWorkspace(t *testing.T) {
 // TestPhoneRecoveredMessageWaitsForAnEmptyComposer checks that the line of a withdrawn message shows when it can be taken back.
 func TestPhoneRecoveredMessageWaitsForAnEmptyComposer(t *testing.T) {
 	s, host := startLive(t, loginTurn(), threadPage)
-	host.answer(protocol.MsgAgentQueueRemoveReq, nil)
+	host.answer(protocol.MsgSessionQueueRemoveReq, nil)
 	s.state.ComposerDraft.Set("a draft")
 	s.state.EditQueuedMessage("a", protocol.QueuedMessage{ID: "m", Text: "withdrawn"})
 	s.WaitFor("id:queue-recovered", 3*time.Second)
@@ -481,26 +481,26 @@ func TestPhoneRecoveredMessageWaitsForAnEmptyComposer(t *testing.T) {
 	}
 }
 
-// TestPhoneDetachKeepsToItsAgent follows a notification to another sub-agent while the app asks whether to detach the first.
-func TestPhoneDetachKeepsToItsAgent(t *testing.T) {
+// TestPhoneDetachKeepsToItsSession follows a notification to another sub-agent while the app asks whether to detach the first.
+func TestPhoneDetachKeepsToItsSession(t *testing.T) {
 	s, host := startLive(t, loginTurn(), threadPage)
-	s.state.Agents.Update(func(all []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+	s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
 		child, other := all[0], all[0]
-		child.ParentAgentID = "lead"
-		other.ID, other.ParentAgentID = "b", "lead"
-		return []protocol.AgentSnapshot{child, other}
+		child.ParentSessionID = "lead"
+		other.ID, other.ParentSessionID = "b", "lead"
+		return []protocol.SessionSnapshot{child, other}
 	})
 	s.Settle()
 	s.Press("id:subagent-parent-detach")
 	s.WaitFor("id:subagent-parent-detach-confirm", 3*time.Second)
-	s.state.SelectedAgentID.Set("b")
+	s.state.SelectedSessionID.Set("b")
 	s.Settle()
 	s.Press("id:subagent-parent-detach-confirm")
-	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgAgentDetachReq) == 1 })
-	var req protocol.DetachAgentRequest
-	host.last(t, protocol.MsgAgentDetachReq, &req)
-	if req.AgentID != "a" {
-		t.Fatalf("detached %q, want the agent the question was about", req.AgentID)
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgSessionDetachReq) == 1 })
+	var req protocol.DetachSessionRequest
+	host.last(t, protocol.MsgSessionDetachReq, &req)
+	if req.SessionID != "a" {
+		t.Fatalf("detached %q, want the session the question was about", req.SessionID)
 	}
 }
 

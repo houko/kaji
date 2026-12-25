@@ -6,17 +6,17 @@ import (
 	"time"
 )
 
-// Native context compaction: /compact asks the agent's provider to shrink its own session context (Claude Code /compact, Codex thread/compact/start, OpenCode summarize, Pi compact, Muse session/compact) instead of adding a summary request to it, and auto-compact does the same once a finished turn filled the context window past a threshold (Alma and Amp context compaction).
+// Native context compaction: /compact asks the session's provider to shrink its own session context (Claude Code /compact, Codex thread/compact/start, OpenCode summarize, Pi compact, Muse session/compact) instead of adding a summary request to it, and auto-compact does the same once a finished turn filled the context window past a threshold (Alma and Amp context compaction).
 const (
-	MsgAgentCompactReq         = "agent.compact.request"
-	MsgAgentCompactResp        = "agent.compact.response"
-	MsgAgentAutoCompactSetReq  = "agent.auto_compact.set.request"
-	MsgAgentAutoCompactSetResp = "agent.auto_compact.set.response"
+	MsgSessionCompactReq         = "session.compact.request"
+	MsgSessionCompactResp        = "session.compact.response"
+	MsgSessionAutoCompactSetReq  = "session.auto_compact.set.request"
+	MsgSessionAutoCompactSetResp = "session.auto_compact.set.response"
 )
 
 // What started a compaction, recorded on its timeline row.
 const (
-	// CompactionManual is a /compact the user, the CLI or another agent asked for.
+	// CompactionManual is a /compact the user, the CLI or another session asked for.
 	CompactionManual = "manual"
 	// CompactionAuto is the daemon compacting after a turn filled the context window past the auto-compact threshold.
 	CompactionAuto = "auto"
@@ -33,9 +33,9 @@ const (
 	MaxAutoCompactThreshold     = 95
 )
 
-// AutoCompactConfig is the daemon-wide auto-compact default (DaemonConfig.AutoCompact); each agent can override whether and when it compacts with AgentSnapshot.AutoCompact.
+// AutoCompactConfig is the daemon-wide auto-compact default (DaemonConfig.AutoCompact); each session can override whether and when it compacts with SessionSnapshot.AutoCompact.
 type AutoCompactConfig struct {
-	// Enabled compacts agents whose provider can compact natively once a finished turn used ThresholdPercent of the context window; off by default.
+	// Enabled compacts sessions whose provider can compact natively once a finished turn used ThresholdPercent of the context window; off by default.
 	Enabled bool `json:"enabled" yaml:"enabled"`
 	// ThresholdPercent is the context window share, 50 to 95, that triggers a compaction; 0 uses DefaultAutoCompactThreshold.
 	ThresholdPercent int `json:"thresholdPercent,omitempty" yaml:"threshold_percent,omitempty"`
@@ -43,10 +43,10 @@ type AutoCompactConfig struct {
 	Instructions string `json:"instructions,omitempty" yaml:"instructions,omitempty"`
 }
 
-// AutoCompactSetting is one agent's auto-compact override of the daemon default.
+// AutoCompactSetting is one session's auto-compact override of the daemon default.
 type AutoCompactSetting struct {
 	Enabled bool `json:"enabled"`
-	// ThresholdPercent is the agent's threshold, 50 to 95; 0 follows the daemon's threshold.
+	// ThresholdPercent is the session's threshold, 50 to 95; 0 follows the daemon's threshold.
 	ThresholdPercent int `json:"thresholdPercent,omitempty"`
 }
 
@@ -71,7 +71,7 @@ func (c AutoCompactConfig) Threshold() int {
 	return c.ThresholdPercent
 }
 
-// ResolveAutoCompact returns whether an agent compacts automatically and at which threshold, from the daemon default and the agent's override.
+// ResolveAutoCompact returns whether a session compacts automatically and at which threshold, from the daemon default and the session's override.
 func ResolveAutoCompact(def AutoCompactConfig, override *AutoCompactSetting) (bool, int) {
 	if override == nil {
 		return def.Enabled, def.Threshold()
@@ -83,7 +83,7 @@ func ResolveAutoCompact(def AutoCompactConfig, override *AutoCompactSetting) (bo
 }
 
 // ContextFraction is the share of the context window the usage reports as used, or -1 when the window is unknown.
-func (u *AgentUsage) ContextFraction() float64 {
+func (u *SessionUsage) ContextFraction() float64 {
 	if u == nil || u.ContextWindowMaxTokens <= 0 {
 		return -1
 	}
@@ -104,31 +104,31 @@ type CompactionDetail struct {
 	Canceled bool   `json:"canceled,omitempty"`
 }
 
-// AgentCompactRequest compacts an agent's provider context with optional instructions. A running agent compacts once its turn ends. Handoff instead starts a fresh provider session seeded with the conversation's chat history, for providers that cannot compact natively.
-type AgentCompactRequest struct {
-	AgentID      string `json:"agentId"`
+// SessionCompactRequest compacts a session's provider context with optional instructions. A running session compacts once its turn ends. Handoff instead starts a fresh provider session seeded with the conversation's chat history, for providers that cannot compact natively.
+type SessionCompactRequest struct {
+	SessionID    string `json:"sessionId"`
 	Instructions string `json:"instructions,omitempty"`
 	Handoff      bool   `json:"handoff,omitempty"`
 }
 
-// AgentCompactResponse returns the agent after the request. Unsupported reports a provider that cannot compact natively; nothing changed and the client may offer a handoff instead.
-type AgentCompactResponse struct {
-	Agent       AgentSnapshot `json:"agent"`
-	Unsupported bool          `json:"unsupported,omitempty"`
+// SessionCompactResponse returns the session after the request. Unsupported reports a provider that cannot compact natively; nothing changed and the client may offer a handoff instead.
+type SessionCompactResponse struct {
+	Session     SessionSnapshot `json:"session"`
+	Unsupported bool            `json:"unsupported,omitempty"`
 }
 
-// AgentAutoCompactSetRequest sets an agent's auto-compact override; a nil Setting follows the daemon default again.
-type AgentAutoCompactSetRequest struct {
-	AgentID string              `json:"agentId"`
-	Setting *AutoCompactSetting `json:"setting,omitempty"`
+// SessionAutoCompactSetRequest sets a session's auto-compact override; a nil Setting follows the daemon default again.
+type SessionAutoCompactSetRequest struct {
+	SessionID string              `json:"sessionId"`
+	Setting   *AutoCompactSetting `json:"setting,omitempty"`
 }
 
-// AgentAutoCompactSetResponse returns the agent after the change.
-type AgentAutoCompactSetResponse struct {
-	Agent AgentSnapshot `json:"agent"`
+// SessionAutoCompactSetResponse returns the session after the change.
+type SessionAutoCompactSetResponse struct {
+	Session SessionSnapshot `json:"session"`
 }
 
-// Summary describes a compaction row in one line for text views such as the CLI log and agent activity, e.g. "Compacted · 182k → 31k tokens · 12s".
+// Summary describes a compaction row in one line for text views such as the CLI log and session activity, e.g. "Compacted · 182k → 31k tokens · 12s".
 func (d CompactionDetail) Summary(streaming bool) string {
 	switch {
 	case d.Trigger == CompactionHandoff:

@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// pausingSteps is an agent whose turn runs commands one after another without a word: a value of run is a command to start, the next one finishes it, and an empty one in place of a command lets it answer.
+// pausingSteps is a session whose turn runs commands one after another without a word: a value of run is a command to start, the next one finishes it, and an empty one in place of a command lets it answer.
 type pausingSteps struct {
 	*providers.MockProvider
 	run chan string
@@ -96,15 +96,15 @@ func StepGroupStaysOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release 1.4", InitialAgent: &protocol.AgentConfig{Provider: "pausing-steps", Title: "Prepare 1.4"}, InitialPrompt: pausingPrompt})
-	if err != nil || res.Agent == nil {
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release 1.4", InitialSession: &protocol.SessionConfig{Provider: "pausing-steps", Title: "Prepare 1.4"}, InitialPrompt: pausingPrompt})
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	agent := res.Agent.ID
+	session := res.Session.ID
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 
-	const chat = "id:agent-conversation"
+	const chat = "id:session-conversation"
 	const group = chat + " >> id:tool-group"
 	app.WaitFor(chat, 5*time.Second)
 	signal := func(cmd string) {
@@ -112,14 +112,14 @@ func StepGroupStaysOpen(t *testing.T) {
 		select {
 		case run <- cmd:
 		case <-time.After(10 * time.Second):
-			t.Fatal("the agent does not wait for its next command")
+			t.Fatal("the session does not wait for its next command")
 		}
 	}
 	// reached waits until the app has n commands, the last with status.
 	reached := func(n int, status protocol.ToolCallStatus) {
 		t.Helper()
 		fixture.WaitState(t, app, 8*time.Second, func() bool {
-			calls := slices.DeleteFunc(slices.Clone(st.TimelineSignal(agent).GetUntracked()), func(r protocol.TimelineRow) bool { return r.Item.Type != protocol.TimelineToolCall })
+			calls := slices.DeleteFunc(slices.Clone(st.TimelineSignal(session).GetUntracked()), func(r protocol.TimelineRow) bool { return r.Item.Type != protocol.TimelineToolCall })
 			return len(calls) == n && calls[n-1].Item.ToolStatus == status
 		})
 	}
@@ -175,8 +175,8 @@ func StepGroupStaysOpen(t *testing.T) {
 	signal("")
 	app.WaitFor(chat+" >> text:The release is ready.", 8*time.Second)
 	fixture.WaitState(t, app, 8*time.Second, func() bool {
-		return slices.ContainsFunc(st.Agents.GetUntracked(), func(a protocol.AgentSnapshot) bool {
-			return a.ID == agent && a.Status == protocol.AgentStatusIdle
+		return slices.ContainsFunc(st.Sessions.GetUntracked(), func(a protocol.SessionSnapshot) bool {
+			return a.ID == session && a.Status == protocol.SessionStatusIdle
 		})
 	})
 	rows(first, true, "after the turn, with the reader above the end,")
@@ -186,7 +186,7 @@ func StepGroupStaysOpen(t *testing.T) {
 	app.WaitForGone(chat+" >> text:"+first, 3*time.Second)
 
 	// 3. Closed by the reader, the group of the next turn stays closed as commands come and go.
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agent, Text: pausingPrompt}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: session, Text: pausingPrompt}); err != nil {
 		t.Fatal(err)
 	}
 	again := start()

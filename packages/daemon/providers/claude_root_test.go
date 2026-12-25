@@ -21,16 +21,16 @@ func TestClaudeRootRefusalSaysWhatToDo(t *testing.T) {
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	allow := func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+	allow := func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 		return protocol.PermissionAllowOnce, nil
 	}
 	for name, req := range map[string]TurnRequest{
-		"one-shot":    {AgentID: "ag-root-once", Prompt: "hi", Mode: "full-access"},
-		"interactive": {AgentID: "ag-root-live", Prompt: "hi", Mode: "full-access", AskPermission: allow},
+		"one-shot":    {SessionID: "se-root-once", Prompt: "hi", Mode: "full-access"},
+		"interactive": {SessionID: "se-root-live", Prompt: "hi", Mode: "full-access", AskPermission: allow},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: script})
-			t.Cleanup(func() { cl.CloseSession(req.AgentID) })
+			t.Cleanup(func() { cl.CloseSession(req.SessionID) })
 			req.Cwd = t.TempDir()
 			_, err := cl.RunTurn(context.Background(), req, newRecordingSink())
 			if err == nil {

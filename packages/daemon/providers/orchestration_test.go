@@ -13,12 +13,12 @@ import (
 
 func TestCodexMcpConfig(t *testing.T) {
 	servers := map[string]protocol.McpServerConfig{
-		"kaji": {Type: "http", URL: "http://127.0.0.1:6767/mcp/agents?callerAgentId=ag-1", Headers: map[string]string{"Authorization": "Bearer tok"}},
+		"kaji": {Type: "http", URL: "http://127.0.0.1:6767/mcp/sessions?callerSessionId=se-1", Headers: map[string]string{"Authorization": "Bearer tok"}},
 		"docs": {Type: "stdio", Command: "docs-mcp", Args: []string{"--stdio"}, Env: map[string]string{"A": "1"}},
 	}
 	cfg := codexMcpConfig(servers)
 	want := map[string]any{
-		"mcp_servers.kaji": map[string]any{"url": "http://127.0.0.1:6767/mcp/agents?callerAgentId=ag-1", "http_headers": map[string]string{"Authorization": "Bearer tok"}},
+		"mcp_servers.kaji": map[string]any{"url": "http://127.0.0.1:6767/mcp/sessions?callerSessionId=se-1", "http_headers": map[string]string{"Authorization": "Bearer tok"}},
 		"mcp_servers.docs": map[string]any{"command": "docs-mcp", "args": []string{"--stdio"}, "env": map[string]string{"A": "1"}},
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -36,7 +36,7 @@ func TestCodexMcpConfig(t *testing.T) {
 	args := codexMcpConfigArgs(servers)
 	wantArgs := []string{
 		"-c", `mcp_servers.docs={args = ['--stdio'], command = 'docs-mcp', env = {A = '1'}}`,
-		"-c", `mcp_servers.kaji={http_headers = {Authorization = 'Bearer tok'}, url = 'http://127.0.0.1:6767/mcp/agents?callerAgentId=ag-1'}`,
+		"-c", `mcp_servers.kaji={http_headers = {Authorization = 'Bearer tok'}, url = 'http://127.0.0.1:6767/mcp/sessions?callerSessionId=se-1'}`,
 	}
 	if !slices.Equal(args, wantArgs) {
 		t.Fatalf("args mismatch:\n got %q\nwant %q", args, wantArgs)
@@ -46,16 +46,16 @@ func TestCodexMcpConfig(t *testing.T) {
 func TestApplyTurnEnvKeepsExistingEnv(t *testing.T) {
 	cmd := exec.Command("true")
 	cmd.Env = []string{"BASE=1"}
-	applyTurnEnv(cmd, map[string]string{"KAJI_AGENT_ID": "ag-1", "KAJI_AGENT_CWD": "/w"})
-	want := []string{"BASE=1", "KAJI_AGENT_CWD=/w", "KAJI_AGENT_ID=ag-1"}
+	applyTurnEnv(cmd, map[string]string{"KAJI_SESSION_ID": "se-1", "KAJI_SESSION_CWD": "/w"})
+	want := []string{"BASE=1", "KAJI_SESSION_CWD=/w", "KAJI_SESSION_ID=se-1"}
 	if !slices.Equal(cmd.Env, want) {
 		t.Fatalf("env: %q", cmd.Env)
 	}
 
 	inherit := exec.Command("true")
-	applyTurnEnv(inherit, map[string]string{"KAJI_AGENT_ID": "ag-2"})
-	if len(inherit.Env) == 0 || inherit.Env[len(inherit.Env)-1] != "KAJI_AGENT_ID=ag-2" {
-		t.Fatalf("inherited env should gain the agent id: %d entries", len(inherit.Env))
+	applyTurnEnv(inherit, map[string]string{"KAJI_SESSION_ID": "se-2"})
+	if len(inherit.Env) == 0 || inherit.Env[len(inherit.Env)-1] != "KAJI_SESSION_ID=se-2" {
+		t.Fatalf("inherited env should gain the session id: %d entries", len(inherit.Env))
 	}
 
 	untouched := exec.Command("true")

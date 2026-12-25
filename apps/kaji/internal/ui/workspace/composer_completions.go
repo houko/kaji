@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// How many rows of each kind a composer list offers, each kind up to its own cap so that no kind crowds out another; agents follow agentRefSuggestions.
+// How many rows of each kind a composer list offers, each kind up to its own cap so that no kind crowds out another; sessions follow sessionRefSuggestions.
 const (
 	completionFiles = 12
 	// completionCommands leaves room after the daemon's ten built-in commands for the provider's and plugins' own on a bare "/".
@@ -30,7 +30,7 @@ type completionKind uint8
 
 const (
 	completionFile completionKind = iota
-	completionAgent
+	completionSession
 	completionCommand
 	completionPrompt
 	completionSkill
@@ -42,7 +42,7 @@ const (
 type completion struct {
 	Kind    completionKind
 	File    protocol.FileEntry
-	Agent   state.AgentRefCandidate
+	Session state.SessionRefCandidate
 	Command protocol.SlashCommand
 	Prompt  protocol.SavedPrompt
 	Skill   protocol.AgentSkill
@@ -50,10 +50,10 @@ type completion struct {
 	Card    protocol.BoardCard
 }
 
-// completionSources is what the composer completes from. Prompts and Agents match the query themselves, as the state does for its other pickers.
+// completionSources is what the composer completes from. Prompts and Sessions match the query themselves, as the state does for its other pickers.
 type completionSources struct {
 	Files    []protocol.FileEntry
-	Agents   func(query string) []state.AgentRefCandidate
+	Sessions func(query string) []state.SessionRefCandidate
 	Commands []protocol.SlashCommand
 	Prompts  func(query string) []protocol.SavedPrompt
 	Skills   []protocol.AgentSkill
@@ -61,7 +61,7 @@ type completionSources struct {
 	Cards    []protocol.BoardCard
 }
 
-// Each trigger lists one family of rows: "@" files and agents, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
+// Each trigger lists one family of rows: "@" files and sessions, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
 const (
 	triggerMention = "@"
 	triggerSlash   = "/"
@@ -140,12 +140,12 @@ func completions(trigger, query string, src completionSources) []completion {
 				n++
 			}
 		}
-		if src.Agents != nil {
-			for i, a := range src.Agents(query) {
-				if i == agentRefSuggestions {
+		if src.Sessions != nil {
+			for i, a := range src.Sessions(query) {
+				if i == sessionRefSuggestions {
 					break
 				}
-				out = append(out, completion{Kind: completionAgent, Agent: a})
+				out = append(out, completion{Kind: completionSession, Session: a})
 			}
 		}
 	case triggerSlash:
@@ -232,8 +232,8 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	switch c.Kind {
 	case completionFile:
 		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: c.File.Path, Label: c.File.Name, Detail: c.File.Path, Insert: "@" + c.File.Path + " "}, Icon: lucide.FileText}
-	case completionAgent:
-		return agentRefSuggestion(cx, c.Agent)
+	case completionSession:
+		return sessionRefSuggestion(cx, c.Session)
 	case completionCommand:
 		name := slashCommandText(c.Command.Name)
 		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "cmd:" + name, Label: name, Detail: c.Command.Description, Insert: name + " "}, Icon: lucide.Terminal}
@@ -254,7 +254,7 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	return chat.Suggestion{}
 }
 
-// composerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while an agent is on screen, one of which runs in its chat.
+// composerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while a session is on screen, one of which runs in its chat.
 func composerTriggers(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
 	// shown is what each trigger last listed, so that an accepted row's index finds its item.
 	shown := map[string][]completion{}
@@ -262,7 +262,7 @@ func composerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 		return func(query string) []chat.Suggestion {
 			src := completionSources{
 				Files:    app.WorkspaceFiles.GetUntracked(),
-				Agents:   app.AgentRefCandidates,
+				Sessions: app.SessionRefCandidates,
 				Commands: app.Commands.GetUntracked(),
 				Prompts:  app.Prompts.Candidates,
 				Skills:   app.Skills.GetUntracked(),
@@ -270,7 +270,7 @@ func composerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 			if (trigger == triggerForge || trigger == triggerSlash) && app.CurrentForge() != nil {
 				src.Forge = app.ForgeComposer.Items.Get()
 			}
-			if trigger == triggerSlash && app.SelectedAgentID.Get() != "" {
+			if trigger == triggerSlash && app.SelectedSessionID.Get() != "" {
 				src.Cards = app.Boards.TodoCardsForComposer()
 			}
 			list := completions(trigger, query, src)

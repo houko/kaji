@@ -242,7 +242,7 @@ func forEachHarness(t *testing.T, test func(t *testing.T, f *fixture, provider s
 
 func TestEveryProvidersTurnGoesOnAcrossARestart(t *testing.T) {
 	forEachHarness(t, func(t *testing.T, f *fixture, provider string) {
-		id := f.agentOf(provider, "steps")
+		id := f.sessionOf(provider, "steps")
 		f.awaitLines(id, 3)
 		before := f.workers()
 		f.restart()
@@ -253,25 +253,25 @@ func TestEveryProvidersTurnGoesOnAcrossARestart(t *testing.T) {
 		if after := f.workers(); len(before) != 1 || !slices.Equal(before, after) {
 			t.Fatalf("the turn must stay in its worker: %v then %v", before, after)
 		}
-		if a.Persistence == nil || a.Persistence.Provider != provider || a.Persistence.SessionID != "sess-1" {
+		if a.Persistence == nil || a.Persistence.Provider != provider || a.Persistence.ProviderSessionID != "sess-1" {
 			t.Fatalf("the session to resume: %+v", a.Persistence)
 		}
 		f.send(id, "next")
-		f.await(id, "the next turn", func(a protocol.AgentSnapshot) bool { return idle(a) && a.LastAssistantText == "next in sess-1" })
+		f.await(id, "the next turn", func(a protocol.SessionSnapshot) bool { return idle(a) && a.LastAssistantText == "next in sess-1" })
 	})
 }
 
 func TestEveryProvidersPermissionRequestSurvivesARestart(t *testing.T) {
 	forEachHarness(t, func(t *testing.T, f *fixture, provider string) {
-		id := f.agentOf(provider, "ask")
-		pending := func(a protocol.AgentSnapshot) bool { return len(a.PendingPermissions) == 1 }
+		id := f.sessionOf(provider, "ask")
+		pending := func(a protocol.SessionSnapshot) bool { return len(a.PendingPermissions) == 1 }
 		first := f.await(id, "the permission request", pending).PendingPermissions[0]
 		f.restart()
 		again := f.await(id, "the permission request after the restart", pending).PendingPermissions[0]
 		if again.ID != first.ID {
 			t.Fatalf("the same request must be shown again: %+v then %+v", first, again)
 		}
-		if err := f.cl.ResolvePermission(f.ctx, protocol.PermissionResponseRequest{AgentID: id, PermissionID: first.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
+		if err := f.cl.ResolvePermission(f.ctx, protocol.PermissionResponseRequest{SessionID: id, PermissionID: first.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
 			t.Fatal(err)
 		}
 		f.await(id, "the turn to end", idle)
@@ -281,10 +281,10 @@ func TestEveryProvidersPermissionRequestSurvivesARestart(t *testing.T) {
 
 func TestEveryProvidersTurnStopsAfterARestart(t *testing.T) {
 	forEachHarness(t, func(t *testing.T, f *fixture, provider string) {
-		id := f.agentOf(provider, "steps")
+		id := f.sessionOf(provider, "steps")
 		f.awaitLines(id, 3)
 		f.restart()
-		if err := f.cl.AbortAgent(f.ctx, id); err != nil {
+		if err := f.cl.AbortSession(f.ctx, id); err != nil {
 			t.Fatal(err)
 		}
 		f.await(id, "the turn to stop", idle)
@@ -295,12 +295,12 @@ func TestSteeringReachesTheWorker(t *testing.T) {
 	for _, restart := range []bool{false, true} {
 		t.Run(fmt.Sprintf("restart=%v", restart), func(t *testing.T) {
 			f := newFixture(t)
-			id := f.agentOf("codex", "steer")
+			id := f.sessionOf("codex", "steer")
 			f.awaitLines(id, 2)
 			if restart {
 				f.restart()
 			}
-			if _, err := f.cl.SteerAgent(f.ctx, id, "left"); err != nil {
+			if _, err := f.cl.SteerSession(f.ctx, id, "left"); err != nil {
 				t.Fatal(err)
 			}
 			a := f.await(id, "the turn to end", idle)
@@ -315,15 +315,15 @@ func TestCompactionRunsInTheWorker(t *testing.T) {
 	for _, provider := range []string{"codex", "pi"} {
 		t.Run(provider, func(t *testing.T) {
 			f := newFixture(t)
-			id := f.agentOf(provider, "hello")
+			id := f.sessionOf(provider, "hello")
 			f.await(id, "the turn", idle)
 			before := f.workers()
-			if _, err := f.cl.CompactAgent(f.ctx, protocol.AgentCompactRequest{AgentID: id}); err != nil {
+			if _, err := f.cl.CompactSession(f.ctx, protocol.SessionCompactRequest{SessionID: id}); err != nil {
 				t.Fatal(err)
 			}
 			var detail *protocol.CompactionDetail
-			f.await(id, "the compaction", func(a protocol.AgentSnapshot) bool {
-				page, err := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{AgentID: id})
+			f.await(id, "the compaction", func(a protocol.SessionSnapshot) bool {
+				page, err := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{SessionID: id})
 				if err != nil || !idle(a) {
 					return false
 				}
@@ -342,27 +342,27 @@ func TestCompactionRunsInTheWorker(t *testing.T) {
 
 func TestRewindAfterATurnInTheWorker(t *testing.T) {
 	f := newFixture(t)
-	id := f.agentOf("codex", "one")
+	id := f.sessionOf("codex", "one")
 	f.await(id, "the first turn", idle)
 	f.send(id, "two")
-	f.await(id, "the second turn", func(a protocol.AgentSnapshot) bool { return idle(a) && a.LastAssistantText == "two in sess-1" })
-	page, err := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{AgentID: id})
+	f.await(id, "the second turn", func(a protocol.SessionSnapshot) bool { return idle(a) && a.LastAssistantText == "two in sess-1" })
+	page, err := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{SessionID: id})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.cl.RewindAgent(f.ctx, protocol.RewindAgentRequest{AgentID: id, ToSequence: page.Rows[2].Sequence, Mode: "conversation"}); err != nil {
+	if _, err := f.cl.RewindSession(f.ctx, protocol.RewindSessionRequest{SessionID: id, ToSequence: page.Rows[2].Sequence, Mode: "conversation"}); err != nil {
 		t.Fatal(err)
 	}
 	f.expect(id, "user_message: one", "assistant_message: one in sess-1")
 	f.send(id, "three")
-	f.await(id, "the turn after the rewind", func(a protocol.AgentSnapshot) bool {
+	f.await(id, "the turn after the rewind", func(a protocol.SessionSnapshot) bool {
 		return idle(a) && a.LastAssistantText == "three in sess-rewound"
 	})
 }
 
 func TestCommandsOfAWorkersSessionAreListed(t *testing.T) {
 	f := newFixture(t)
-	id := f.agentOf("cursor", "hello")
+	id := f.sessionOf("cursor", "hello")
 	f.await(id, "the turn", idle)
 	cmds, err := f.cl.ListProviderCommands(f.ctx, "cursor", f.cwd)
 	if err != nil {

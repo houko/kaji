@@ -75,14 +75,14 @@ func provenanceBadge(cx *core.Scope, app *state.AppState, item func() protocol.W
 	colors := ui.ColorsOf(cx)
 	wsID := core.Untracked(cx, item).ID
 	provenance := core.NewMemo(cx, func() protocol.WorkspaceProvenance {
-		return idx.agents.Get().provenanceOf(item())
+		return idx.sessions.Get().provenanceOf(item())
 	}).Get
 	return core.Show{
 		When: func() bool { return provenance() != protocol.ProvenanceUser },
 		Then: func(cx *core.Scope) core.Node {
 			return ui.Tooltip{
 				TestID:   "ws-provenance-" + wsID,
-				TextFunc: func() string { return provenanceTextFrom(cx, item(), idx.agents.Get()) },
+				TextFunc: func() string { return provenanceTextFrom(cx, item(), idx.sessions.Get()) },
 				Style:    core.Style{FlexShrink: core.NoShrink},
 				Trigger: core.Dynamic(func(cx *core.Scope) core.Node {
 					return theme.Icon(provenanceIcon(provenance()), 11, colors.Faint)
@@ -96,7 +96,7 @@ func provenanceIcon(p protocol.WorkspaceProvenance) func() *core.SVG {
 	switch p {
 	case protocol.ProvenanceCLI:
 		return lucide.SquareTerminal
-	case protocol.ProvenanceMCPAgent:
+	case protocol.ProvenanceMCPSession:
 		return lucide.Bot
 	case protocol.ProvenanceOtherClient:
 		return lucide.Smartphone

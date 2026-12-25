@@ -18,22 +18,22 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// issueStart is the issue a new workspace starts from and the agent that works on it. The daemon briefs the agent and names the branch and the workspace after the issue, as it does for the app.
+// issueStart is the issue a new workspace starts from and the session that works on it. The daemon briefs the session and names the branch and the workspace after the issue, as it does for the app.
 type issueStart struct {
 	ref, tracker, provider string
 	number                 int
 }
 
 func (s *issueStart) bind(f *pflag.FlagSet) {
-	cmdutil.NamedVar(f, &s.ref, "issue", "Start an agent on this issue, in a new worktree: its number on the repository's forge, or its key with --tracker")
+	cmdutil.NamedVar(f, &s.ref, "issue", "Start a session on this issue, in a new worktree: its number on the repository's forge, or its key with --tracker")
 	cmdutil.NamedVar(f, &s.tracker, "tracker", "linear or jira: --issue is a key such as ENG-42 of the account the daemon is configured with")
-	cmdutil.NamedVar(f, &s.provider, "provider", "Provider or provider/model of the agent that works on --issue (e.g. claude/opus, codex)")
+	cmdutil.NamedVar(f, &s.provider, "provider", "Provider or provider/model of the session that works on --issue (e.g. claude/opus, codex)")
 }
 
 func (s *issueStart) check() error {
 	switch {
 	case s.ref == "" && (s.tracker != "" || s.provider != ""):
-		return errors.New("--tracker and --provider go with --issue; use kaji run" + cmdutil.OnArg() + " to start an agent on something else")
+		return errors.New("--tracker and --provider go with --issue; use kaji run" + cmdutil.OnArg() + " to start a session on something else")
 	case s.ref == "":
 		return nil
 	case s.provider == "":
@@ -53,7 +53,7 @@ func (s *issueStart) check() error {
 	return nil
 }
 
-// apply reads the issue and adds it to req together with its agent, both checked before anything is created.
+// apply reads the issue and adds it to req together with its session, both checked before anything is created.
 func (s *issueStart) apply(ctx context.Context, cl *client.Client, req *protocol.CreateWorkspaceRequest) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -76,7 +76,7 @@ func (s *issueStart) apply(ctx context.Context, cl *client.Client, req *protocol
 	if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: model, Dir: dir}); err != nil {
 		return err
 	}
-	req.InitialAgent = &protocol.AgentConfig{Provider: p.Provider, Model: model, Mode: "default"}
+	req.InitialSession = &protocol.SessionConfig{Provider: p.Provider, Model: model, Mode: "default"}
 	if s.tracker != "" {
 		req.Issue, err = s.trackerIssue(ctx, cl)
 		return err
@@ -109,14 +109,14 @@ func (s *issueStart) trackerIssue(ctx context.Context, cl *client.Client) (*prot
 	return &issues[i], nil
 }
 
-// report says which agent took the issue, beside the workspace the command prints.
+// report says which session took the issue, beside the workspace the command prints.
 func (s *issueStart) report(resp protocol.CreateWorkspaceResponse) error {
 	if s.ref == "" {
 		return nil
 	}
-	if resp.Agent == nil {
-		return fmt.Errorf("workspace %s was created, but the agent for issue %s could not be started; try kaji run --workspace %s", resp.Workspace.ID, s.ref, resp.Workspace.ID+cmdutil.OnArg())
+	if resp.Session == nil {
+		return fmt.Errorf("workspace %s was created, but the session for issue %s could not be started; try kaji run --workspace %s", resp.Workspace.ID, s.ref, resp.Workspace.ID+cmdutil.OnArg())
 	}
-	fmt.Fprintf(os.Stderr, "Started agent %s on issue %s\n", resp.Agent.ID, s.ref)
+	fmt.Fprintf(os.Stderr, "Started session %s on issue %s\n", resp.Session.ID, s.ref)
 	return nil
 }

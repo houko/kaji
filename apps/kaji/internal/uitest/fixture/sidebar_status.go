@@ -60,6 +60,7 @@ func RevealRow(app *nsgotest.App, wsID string) {
 	LeaveSettings(app)
 	row := "id:ws-row-" + wsID
 	deadline := time.Now().Add(5 * time.Second)
+	delay := defaultPollInitial
 	for seen := 0; seen < 3; {
 		if time.Now().After(deadline) {
 			app.WaitFor(row, time.Millisecond)
@@ -67,17 +68,22 @@ func RevealRow(app *nsgotest.App, wsID string) {
 		}
 		for _, g := range []string{state.InboxWorking, state.InboxSnoozed, state.InboxDone} {
 			// A collapsed group holds its header alone.
-			if grp := "id:sidebar-group-inbox:" + g; app.Exists(grp) && len(app.Find(grp).Children) == 1 {
+			if nodes := app.Query("id:sidebar-group-inbox:" + g); len(nodes) > 0 && len(nodes[0].Children) == 1 {
 				app.Press("id:sidebar-section-inbox:" + g)
 			}
 		}
 		app.Settle()
 		if app.Exists(row) {
 			seen++
+			if seen >= 3 {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
 		} else {
 			seen = 0
+			time.Sleep(delay)
+			delay = NextPollDelay(delay, defaultPollMax)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 }
 

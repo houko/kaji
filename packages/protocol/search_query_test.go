@@ -28,7 +28,7 @@ func TestParseSearchQuery(t *testing.T) {
 		{name: "accents and width fold", query: "Café ＡＢＣ", want: SearchQuery{Terms: []string{"cafe", "abc"}}},
 		{name: "kana voicing marks stay", query: "が", want: SearchQuery{Terms: []string{"が"}}},
 		{name: "in", query: "in:title in:messages in:tools foo", want: SearchQuery{Terms: []string{"foo"}, Kinds: []string{SearchKindTitle, SearchKindMessage, SearchKindTool}}},
-		{name: "agent fields", query: "provider:Claude model:opus status:running status:attention parent:ag-1", want: SearchQuery{Providers: []string{"claude"}, Models: []string{"opus"}, Statuses: []string{"running", "attention"}, Parents: []string{"ag-1"}}},
+		{name: "session fields", query: "provider:Claude model:opus status:running status:attention parent:se-1", want: SearchQuery{Providers: []string{"claude"}, Models: []string{"opus"}, Statuses: []string{"running", "attention"}, Parents: []string{"se-1"}}},
 		{name: "workspace fields", query: `workspace:"Payments API" project:kaji label:urgent pinned:true`, want: SearchQuery{Workspaces: []string{"Payments API"}, Projects: []string{"kaji"}, Labels: []string{"urgent"}, Pinned: &yes}},
 		{name: "pinned false", query: "pinned:false", want: SearchQuery{Pinned: &no}},
 		{name: "archived", query: "archived:any", want: SearchQuery{Archived: SearchArchivedAny}},

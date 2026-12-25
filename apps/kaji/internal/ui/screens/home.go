@@ -23,8 +23,8 @@ import (
 // Desktop task details open below the list in the same journal.
 const homeDetailMinWidth = 1100
 
-// homeMaxAgents is the largest ×N the dispatch bar offers: more than one agent runs the task in an arena of that many lanes.
-const homeMaxAgents = 4
+// homeMaxSessions is the largest ×N the dispatch bar offers: more than one session runs the task in an arena of that many lanes.
+const homeMaxSessions = 4
 
 // HomeScreen offers the first project or the host's task journal.
 func HomeScreen(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node {
@@ -197,7 +197,7 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 
 // --- Dispatch bar ---
 
-// DispatchBar is Home's dispatch bar, which the phone's ＋ also opens in a sheet: the host, project and optional base branch over a composer whose bottom row picks the agent, the worktree and how many agents run the task. Return dispatches and opens the workspace, dispatch.send.stay dispatches and stays for the next task. autoFocus gives its composer the keyboard focus as it shows.
+// DispatchBar is Home's dispatch bar, which the phone's ＋ also opens in a sheet: the host, project and optional base branch over a composer whose bottom row picks the session, the worktree and how many sessions run the task. Return dispatches and opens the workspace, dispatch.send.stay dispatches and stays for the next task. autoFocus gives its composer the keyboard focus as it shows.
 func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
@@ -264,7 +264,7 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 						HasAttachments: func() bool { return len(h.Attachments()) > 0 || h.Uploading() },
 						Attachments: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
-								core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+								core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 									return workspace.ComposerAttachmentChip(cx, item(), func() { h.RemoveAttachment(item()) })
 								}),
 								core.Show{When: h.Uploading, Then: func(cx *core.Scope) core.Node { return theme.Text("…", 13, ui.Regular, colors.Muted) }},
@@ -372,7 +372,7 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// FirstTask uses the project draft and the same durable dispatch as Home. Only Home shows the full attachment and multi-agent controls.
+// FirstTask uses the project draft and the same durable dispatch as Home. Only Home shows the full attachment and multi-session controls.
 func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, finish func()) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
@@ -442,15 +442,15 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 	}
 }
 
-// homeConfigMenu picks the new agent's provider, and in submenus its model and mode.
+// homeConfigMenu picks the new session's provider, and in submenus its model and mode.
 func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
-	return homeConfigPicker(cx, app, func(icon func() *core.SVG, agent, model func() string) core.Node {
-		return homeChip(cx, "home-config-face", icon, func() string { return agent() + " · " + model() })
+	return homeConfigPicker(cx, app, func(icon func() *core.SVG, session, model func() string) core.Node {
+		return homeChip(cx, "home-config-face", icon, func() string { return session() + " · " + model() })
 	})
 }
 
-// homeConfigPicker is homeConfigMenu behind the face its layout draws from the agent's mark, name and model.
-func homeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func() *core.SVG, agent, model func() string) core.Node) core.Node {
+// homeConfigPicker is homeConfigMenu behind the face its layout draws from the session's mark, name and model.
+func homeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func() *core.SVG, session, model func() string) core.Node) core.Node {
 	h := app.Home
 	open := core.NewSignal(cx, false)
 	provider := func() *protocol.ProviderSnapshotEntry {
@@ -478,7 +478,7 @@ func homeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func()
 	}
 	return motion.Menu{
 		TestID:       "home-config",
-		LabelFunc:    func() string { return locales.HomeAgentConfig(cx) },
+		LabelFunc:    func() string { return locales.HomeSessionConfig(cx) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
@@ -570,7 +570,7 @@ func homeWorktreeSwitch(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// homeCountMenu picks how many agents run the task; more than one starts an arena of that many lanes.
+// homeCountMenu picks how many sessions run the task; more than one starts an arena of that many lanes.
 func homeCountMenu(cx *core.Scope, app *state.AppState) core.Node {
 	return homeCountPicker(cx, app, homeChip(cx, "home-count-face", lucide.Users, func() string { return "×" + strconv.Itoa(app.Home.Count.Get()) }))
 }
@@ -579,18 +579,18 @@ func homeCountMenu(cx *core.Scope, app *state.AppState) core.Node {
 func homeCountPicker(cx *core.Scope, app *state.AppState, face core.Node) core.Node {
 	h := app.Home
 	open := core.NewSignal(cx, false)
-	items := make([]core.Node, 0, homeMaxAgents)
-	for n := 1; n <= homeMaxAgents; n++ {
+	items := make([]core.Node, 0, homeMaxSessions)
+	for n := 1; n <= homeMaxSessions; n++ {
 		items = append(items, motion.MenuItem{
 			TestID:   "home-count-" + strconv.Itoa(n),
-			TextFunc: func() string { return locales.HomeAgentCount(cx, n) },
+			TextFunc: func() string { return locales.HomeSessionCount(cx, n) },
 			Checked:  func() bool { return h.Count.Get() == n },
 			OnSelect: func() { h.Count.Set(n) },
 		})
 	}
 	return motion.Menu{
 		TestID:       "home-count",
-		LabelFunc:    func() string { return locales.HomeAgentCount(cx, h.Count.Get()) },
+		LabelFunc:    func() string { return locales.HomeSessionCount(cx, h.Count.Get()) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Face:         face,
@@ -902,7 +902,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 	}
 }
 
-// homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other agents' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane; in a compact window, which has no detail pane, and on a phone at any width, it opens the row, and a phone's rows never show as selected. A long press, or a secondary click, opens its menu.
+// homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other sessions' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane; in a compact window, which has no detail pane, and on a phone at any width, it opens the row, and a phone's rows never show as selected. A long press, or a secondary click, opens its menu.
 func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, projectNames func() map[string]string, isSelected func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
@@ -915,7 +915,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 	title := func() string {
 		r := row()
 		if r.Sub {
-			return nonEmptyStr(r.Agent.Title, r.Agent.Provider, r.Agent.ID)
+			return nonEmptyStr(r.Session.Title, r.Session.Provider, r.Session.ID)
 		}
 		return nonEmptyStr(r.Workspace.Title, r.Workspace.ID)
 	}
@@ -1027,13 +1027,13 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 				Then: func(cx *core.Scope) core.Node {
 					return motion.Button{
 						TestID:    "home-expand-" + key,
-						LabelFunc: func() string { return locales.HomeMoreAgents(cx, len(row().Subs)) },
+						LabelFunc: func() string { return locales.HomeMoreSessions(cx, len(row().Subs)) },
 						Expanded:  func() bool { return h.Expanded(key) },
 						OnPress:   func(core.PressEvent) { h.Toggle(key) },
 						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Symmetric(2, 6), CornerRadius: 6, FlexShrink: core.NoShrink},
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Raised()}} },
 						Children: []core.Node{
-							theme.Textf(func() string { return locales.HomeMoreAgents(cx, len(row().Subs)) }, 12, ui.Medium, colors.Muted),
+							theme.Textf(func() string { return locales.HomeMoreSessions(cx, len(row().Subs)) }, 12, ui.Medium, colors.Muted),
 							core.Icon{
 								SVGFunc: func() *core.SVG {
 									if h.Expanded(key) {
@@ -1253,7 +1253,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 
 // --- Detail pane ---
 
-// homeDetail shows the selected row: the full card it waits on, the agent's last turn, and a reply box that denies a permission with the reply as the reason or sends the agent the reply.
+// homeDetail shows the selected row: the full card it waits on, the session's last turn, and a reply box that denies a permission with the reply as the reason or sends the session the reply.
 func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
@@ -1339,12 +1339,12 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// homeLastTurn is the agent's last turn: the prompt and the reply it finished with, or the error it stopped on.
+// homeLastTurn is the session's last turn: the prompt and the reply it finished with, or the error it stopped on.
 func homeLastTurn(cx *core.Scope, row func() state.HomeRow) core.Node {
 	colors := ui.ColorsOf(cx)
-	prompt := func() string { return row().Agent.LastUserText }
+	prompt := func() string { return row().Session.LastUserText }
 	reply := func() string {
-		a := row().Agent
+		a := row().Session
 		if row().Kind == state.AttentionFailed && a.LastError != "" {
 			return a.LastError
 		}

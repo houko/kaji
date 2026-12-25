@@ -23,7 +23,7 @@ type arenaGroup struct {
 	Lanes   []protocol.ArenaLane `json:"lanes"`
 }
 
-// NewArenaCmd gives one prompt to several agents, each in its own worktree, and keeps the best result.
+// NewArenaCmd gives one prompt to several sessions, each in its own worktree, and keeps the best result.
 func NewArenaCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "arena", Short: "Give several agents the same prompt in their own worktrees and keep the best result"}
 	cmd.AddCommand(newArenaLaunchCmd(), newArenaLsCmd(), newArenaAdoptCmd())
@@ -63,8 +63,8 @@ func newArenaLaunchCmd() *cobra.Command {
 	var req protocol.ArenaLaunchRequest
 	cmd := &cobra.Command{
 		Use:     "launch <prompt>",
-		Short:   "Start one agent per --agent on the same prompt, each on its own branch and worktree",
-		Long:    "Start one agent per --agent on the same prompt, each on its own branch and worktree. It branches off --workspace, else --cwd, else the workspace this command runs in, else the current directory, which must be a Git repository.",
+		Short:   "Start one session per --agent on the same prompt, each on its own branch and worktree",
+		Long:    "Start one session per --agent on the same prompt, each on its own branch and worktree. It branches off --workspace, else --cwd, else the workspace this command runs in, else the current directory, which must be a Git repository.",
 		Example: "  kaji arena launch \"Fix the flaky login test\" --agent claude/claude-opus-4-8 --agent codex,label=Codex\n  kaji arena ls\n  kaji arena adopt <workspace-id>",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -148,12 +148,12 @@ func newArenaLaunchCmd() *cobra.Command {
 	refVar(f, &req.Cwd, "cwd", "Repository to work in")
 	f.StringVar(&req.BaseBranch, "base", "", "Branch the worktrees start from (default: the workspace's base branch or the repository's default branch)")
 	f.StringVar(&req.Title, "title", "", "Title of the workspaces (default: the base workspace's or the directory's name)")
-	refVar(f, &req.IdempotencyKey, "idempotency-key", "Make the launch safe to retry: rerunning the same command with the same key keeps the agents already started")
+	refVar(f, &req.IdempotencyKey, "idempotency-key", "Make the launch safe to retry: rerunning the same command with the same key keeps the sessions already started")
 	cmd.MarkFlagsMutuallyExclusive("workspace", "cwd")
 	return cmd
 }
 
-// arenaFailure says which agents did not start and which of them a rerun with the same key starts.
+// arenaFailure says which sessions did not start and which of them a rerun with the same key starts.
 func arenaFailure(failures []protocol.ArenaLaneFailure, slots int, key string) error {
 	msgs := make([]string, len(failures))
 	var again, final []string
@@ -165,7 +165,7 @@ func arenaFailure(failures []protocol.ArenaLaneFailure, slots int, key string) e
 			again = append(again, f.Label)
 		}
 	}
-	msg := fmt.Sprintf("%d of %d agents did not start (%s)", len(failures), slots, strings.Join(msgs, "; "))
+	msg := fmt.Sprintf("%d of %d sessions did not start (%s)", len(failures), slots, strings.Join(msgs, "; "))
 	if len(again) > 0 {
 		msg += fmt.Sprintf("; rerun the same command with --idempotency-key %s to start only %s", key, strings.Join(again, ", "))
 	}
@@ -178,20 +178,20 @@ func arenaFailure(failures []protocol.ArenaLaneFailure, slots int, key string) e
 func printArenaLanes(lanes []protocol.ArenaLane) {
 	rows := make([][]string, len(lanes))
 	for i, l := range lanes {
-		agentID, status := "", ""
-		if l.Agent != nil {
-			agentID, status = l.Agent.ID, string(l.Agent.Status)
+		sessionID, status := "", ""
+		if l.Session != nil {
+			sessionID, status = l.Session.ID, string(l.Session.Status)
 		}
-		rows[i] = []string{l.Workspace.ID, l.Workspace.Title, cmdutil.OrDash(l.Workspace.Branch), cmdutil.OrDash(agentID), cmdutil.OrDash(status), cmdutil.OrDash(string(l.Workspace.BoardStatus))}
+		rows[i] = []string{l.Workspace.ID, l.Workspace.Title, cmdutil.OrDash(l.Workspace.Branch), cmdutil.OrDash(sessionID), cmdutil.OrDash(status), cmdutil.OrDash(string(l.Workspace.BoardStatus))}
 	}
-	cmdutil.PrintTable([]string{"WORKSPACE", "TITLE", "BRANCH", "AGENT", "STATUS", "COLUMN"}, rows)
+	cmdutil.PrintTable([]string{"WORKSPACE", "TITLE", "BRANCH", "SESSION", "STATUS", "COLUMN"}, rows)
 }
 
 func newArenaLsCmd() *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
 		Use:   "ls",
-		Short: "List arenas with the workspace, branch and agent of each entry",
+		Short: "List arenas with the workspace, branch and session of each entry",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -199,11 +199,11 @@ func newArenaLsCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				agents, err := cl.ListAgents(ctx, "", all)
+				sessions, err := cl.ListSessions(ctx, "", all)
 				if err != nil {
 					return err
 				}
-				groups := arenaGroups(list, agents)
+				groups := arenaGroups(list, sessions)
 				cmdutil.PrintOutput(groups, func() {
 					for i, g := range groups {
 						if i > 0 {
@@ -221,11 +221,11 @@ func newArenaLsCmd() *cobra.Command {
 	return cmd
 }
 
-// arenaGroups collects the workspaces of each arena, in the order the daemon lists them, with the agent the arena started in each.
-func arenaGroups(list []protocol.Workspace, agents []protocol.AgentSnapshot) []arenaGroup {
-	first := map[string]protocol.AgentSnapshot{}
-	for _, ag := range agents {
-		if cur, ok := first[ag.WorkspaceID]; ag.ParentAgentID == "" && (!ok || ag.CreatedAt.Before(cur.CreatedAt)) {
+// arenaGroups collects the workspaces of each arena, in the order the daemon lists them, with the session the arena started in each.
+func arenaGroups(list []protocol.Workspace, sessions []protocol.SessionSnapshot) []arenaGroup {
+	first := map[string]protocol.SessionSnapshot{}
+	for _, ag := range sessions {
+		if cur, ok := first[ag.WorkspaceID]; ag.ParentSessionID == "" && (!ok || ag.CreatedAt.Before(cur.CreatedAt)) {
 			first[ag.WorkspaceID] = ag
 		}
 	}
@@ -243,7 +243,7 @@ func arenaGroups(list []protocol.Workspace, agents []protocol.AgentSnapshot) []a
 		}
 		lane := protocol.ArenaLane{Workspace: ws}
 		if ag, ok := first[ws.ID]; ok {
-			lane.Agent = &ag
+			lane.Session = &ag
 		}
 		groups[i].Lanes = append(groups[i].Lanes, lane)
 	}

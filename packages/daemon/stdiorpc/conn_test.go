@@ -336,3 +336,41 @@ func BenchmarkStdioRPCReadStream(b *testing.B) {
 		_ = c.Close()
 	}
 }
+
+func TestCallContextCancelNullResultAndInvalidEnvelope(t *testing.T) {
+	var invalid int
+	c, peer := newPair(t, Options{
+		OnInvalidLine: func([]byte, error) { invalid++ },
+	})
+	go func() {
+		req1 := peer.next(t)
+		// Both method and result present -> invalid envelope; followed by valid null result.
+		peer.write(t,
+			`{"jsonrpc":"2.0","id":1,"method":"x","result":true}`,
+			`{"jsonrpc":"2.0","id":`+string(mustJSON(t, req1["id"]))+`,"result":null}`,
+		)
+		// Second call will be canceled before any response arrives.
+		_ = peer.next(t)
+	}()
+	raw, err := c.Call(testCtx(t), "ping", nil)
+	if err != nil || string(raw) != "null" {
+		t.Fatalf("null result: raw=%q err=%v", raw, err)
+	}
+	if invalid != 1 {
+		t.Fatalf("expected 1 invalid envelope, got %d", invalid)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := c.Call(ctx, "slow", nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("canceled call err = %v, want DeadlineExceeded", err)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

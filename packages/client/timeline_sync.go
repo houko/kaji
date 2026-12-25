@@ -9,16 +9,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Subscription is a client-owned delivery subscription: agent timelines or opt-in session events. The client restores it with the same membership when Connect runs again after a disconnect, so callers keep one handle across reconnects.
+// Subscription is a client-owned delivery subscription: session timelines or opt-in session events. The client restores it with the same membership when Connect runs again after a disconnect, so callers keep one handle across reconnects.
 type Subscription struct {
 	c       *Client
 	localID string
 }
 
 type ownedSubscription struct {
-	agentIDs []string // timeline membership; nil for event subscriptions
-	events   []string // event kinds; nil for timeline subscriptions
-	serverID string
+	sessionIDs []string // timeline membership; nil for event subscriptions
+	events     []string // event kinds; nil for timeline subscriptions
+	serverID   string
 }
 
 var nextLocalSubscription atomic.Uint64
@@ -46,17 +46,17 @@ func (s *Subscription) Release(ctx context.Context) error {
 	return s.c.ReleaseSubscription(ctx, o.serverID)
 }
 
-// SubscribeTimelines attaches live agent_stream delivery for agentIDs. Cursors carry the caller's position per agent; the response answers current or behind for each one, and current agents come with their snapshot.
-func (c *Client) SubscribeTimelines(ctx context.Context, agentIDs []string, cursors map[string]protocol.TimelineCursor) (*Subscription, protocol.SetTimelineSubscriptionResponse, error) {
+// SubscribeTimelines attaches live session_stream delivery for sessionIDs. Cursors carry the caller's position per session; the response answers current or behind for each one, and current sessions come with their snapshot.
+func (c *Client) SubscribeTimelines(ctx context.Context, sessionIDs []string, cursors map[string]protocol.TimelineCursor) (*Subscription, protocol.SetTimelineSubscriptionResponse, error) {
 	var resp protocol.SetTimelineSubscriptionResponse
-	ids := slices.Clone(agentIDs)
+	ids := slices.Clone(sessionIDs)
 	if ids == nil {
 		ids = []string{}
 	}
-	if err := c.Call(ctx, protocol.MsgTimelineSetSubscriptionReq, protocol.SetTimelineSubscriptionRequest{AgentIDs: ids, Cursors: cursors}, &resp); err != nil {
+	if err := c.Call(ctx, protocol.MsgTimelineSetSubscriptionReq, protocol.SetTimelineSubscriptionRequest{SessionIDs: ids, Cursors: cursors}, &resp); err != nil {
 		return nil, resp, err
 	}
-	return c.own(&ownedSubscription{agentIDs: ids, serverID: resp.SubscriptionID}), resp, nil
+	return c.own(&ownedSubscription{sessionIDs: ids, serverID: resp.SubscriptionID}), resp, nil
 }
 
 // SubscribeSessionEvents opts the connection into the listed protocol.SubscribableSessionEvents.
@@ -77,10 +77,10 @@ func (c *Client) ReleaseSubscription(ctx context.Context, subscriptionID string)
 	return c.Call(ctx, protocol.MsgUnsubscribeReq, protocol.SubscriptionReleaseRequest{SubscriptionID: subscriptionID}, nil)
 }
 
-// ListTimelinePrompts lists an agent's human prompts, oldest first.
-func (c *Client) ListTimelinePrompts(ctx context.Context, agentID string) (protocol.ListTimelinePromptsResponse, error) {
+// ListTimelinePrompts lists a session's human prompts, oldest first.
+func (c *Client) ListTimelinePrompts(ctx context.Context, sessionID string) (protocol.ListTimelinePromptsResponse, error) {
 	var out protocol.ListTimelinePromptsResponse
-	return out, c.Call(ctx, protocol.MsgTimelineListPromptsReq, protocol.ListTimelinePromptsRequest{AgentID: agentID}, &out)
+	return out, c.Call(ctx, protocol.MsgTimelineListPromptsReq, protocol.ListTimelinePromptsRequest{SessionID: sessionID}, &out)
 }
 
 func (c *Client) own(o *ownedSubscription) *Subscription {
@@ -112,7 +112,7 @@ func (c *Client) restoreSubscriptions(ctx context.Context) error {
 			serverID = resp.SubscriptionID
 		} else {
 			var resp protocol.SetTimelineSubscriptionResponse
-			if err := c.Call(ctx, protocol.MsgTimelineSetSubscriptionReq, protocol.SetTimelineSubscriptionRequest{AgentIDs: o.agentIDs}, &resp); err != nil {
+			if err := c.Call(ctx, protocol.MsgTimelineSetSubscriptionReq, protocol.SetTimelineSubscriptionRequest{SessionIDs: o.sessionIDs}, &resp); err != nil {
 				return err
 			}
 			serverID = resp.SubscriptionID

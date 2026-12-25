@@ -13,8 +13,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -31,7 +31,7 @@ type WorkspaceOps interface {
 // ErrScheduleCompleted is returned when pausing, resuming or running a schedule that reached its end.
 var ErrScheduleCompleted = errors.New("schedule is already completed")
 
-// errTargetGone marks a run that can never succeed again (target agent deleted/archived or cwd removed); the schedule is completed instead of retried.
+// errTargetGone marks a run that can never succeed again (target session deleted/archived or cwd removed); the schedule is completed instead of retried.
 type errTargetGone struct{ msg string }
 
 func (e errTargetGone) Error() string { return e.msg }
@@ -45,19 +45,19 @@ type PRTriggers interface {
 // ErrTriggerQueueFull is returned when a schedule already holds the most events that may wait for its run.
 var ErrTriggerQueueFull = errors.New("too many events are waiting for this schedule")
 
-// Runner executes cron or interval scheduled agents (new agents or heartbeats into an existing agent) and records run history.
+// Runner executes cron or interval scheduled sessions (new sessions or heartbeats into an existing session) and records run history.
 type Runner struct {
-	mu      sync.Mutex
-	store   *store.Store
-	agents  *agent.Manager
-	cron    *cron.Cron
-	entries map[string]cron.EntryID
-	expiry  map[string]*time.Timer
+	mu       sync.Mutex
+	store    *store.Store
+	sessions *session.Manager
+	cron     *cron.Cron
+	entries  map[string]cron.EntryID
+	expiry   map[string]*time.Timer
 	// inflight holds the run of each schedule that has one; every in-flight run holds one of the run slots (see runner_slots.go).
 	inflight map[string]*inflightRun
 	// waiting lists the schedules whose due run waits for a free slot, in the order they came due.
 	waiting []string
-	// userInput records when someone last sent each agent a message, so a heartbeat does not cut into a conversation.
+	// userInput records when someone last sent each session a message, so a heartbeat does not cut into a conversation.
 	userInput          map[string]time.Time
 	lastUserInputPrune time.Time
 	// deferred tracks active schedules with a non-nil Deferred state so Runtime() avoids scanning SQLite.
@@ -68,8 +68,8 @@ type Runner struct {
 	onRuntime func(protocol.ScheduleRuntimeSnapshot)
 	onUpdate  func(protocol.Schedule)
 	ws        WorkspaceOps
-	// notifiable reports whether an agent of providerID (agentID "" for one about to be created) can call schedule_notify; nil assumes it can.
-	notifiable func(providerID, agentID string) bool
+	// notifiable reports whether a session of providerID (sessionID "" for one about to be created) can call schedule_notify; nil assumes it can.
+	notifiable func(providerID, sessionID string) bool
 	// onRunActivity hears a run start (true) and settle (false), so the daemon can keep its host awake meanwhile.
 	onRunActivity func(runID string, active bool)
 	// prTriggers polls the change requests of schedules with a PR trigger; nil until SetPRTriggers.
@@ -78,7 +78,7 @@ type Runner struct {
 	botChat func(ctx context.Context, botID, prompt, source string) (string, error)
 	// restartHold defers due runs and refuses manual ones while the daemon settles for a restart.
 	restartHold bool
-	// resumed holds the runs of the previous daemon whose agent's turn goes on, until ResumeRuns waits for them.
+	// resumed holds the runs of the previous daemon whose session's turn goes on, until ResumeRuns waits for them.
 	resumed []resumedRun
 
 	ctx    context.Context
@@ -91,11 +91,11 @@ type resumedRun struct {
 	run protocol.ScheduleRun
 }
 
-func NewRunner(st *store.Store, am *agent.Manager, onUpdate func(protocol.Schedule)) (*Runner, error) {
+func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Schedule)) (*Runner, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runner{
 		store:     st,
-		agents:    am,
+		sessions:  am,
 		cron:      cron.New(),
 		entries:   make(map[string]cron.EntryID),
 		expiry:    make(map[string]*time.Timer),
@@ -172,8 +172,8 @@ func (r *Runner) SetWorkspaceOps(ops WorkspaceOps) {
 	r.mu.Unlock()
 }
 
-// SetNotifyAvailable wires the check that a run's agent receives the schedule_notify tool. A silent schedule whose agent cannot call it runs as a normal, notifying round, because a silent run with no way to alert would hide every result from the user.
-func (r *Runner) SetNotifyAvailable(fn func(providerID, agentID string) bool) {
+// SetNotifyAvailable wires the check that a run's session receives the schedule_notify tool. A silent schedule whose session cannot call it runs as a normal, notifying round, because a silent run with no way to alert would hide every result from the user.
+func (r *Runner) SetNotifyAvailable(fn func(providerID, sessionID string) bool) {
 	r.mu.Lock()
 	r.notifiable = fn
 	r.mu.Unlock()
@@ -187,21 +187,21 @@ func (r *Runner) SetBotChat(fn func(ctx context.Context, botID, prompt, source s
 	r.mu.Unlock()
 }
 
-// silentIfNotifiable clears sc.Silent for this run when its agent cannot call schedule_notify, so the run neither carries the silent instruction nor suppresses its finish notification.
-func silentIfNotifiable(sc protocol.Schedule, notifiable func(providerID, agentID string) bool, agents *agent.Manager) protocol.Schedule {
+// silentIfNotifiable clears sc.Silent for this run when its session cannot call schedule_notify, so the run neither carries the silent instruction nor suppresses its finish notification.
+func silentIfNotifiable(sc protocol.Schedule, notifiable func(providerID, sessionID string) bool, sessions *session.Manager) protocol.Schedule {
 	if !sc.Silent || notifiable == nil {
 		return sc
 	}
-	providerID, agentID := sc.Provider, ""
-	if sc.TargetsAgent() {
-		snap, ok := agents.Get(sc.TargetAgentID)
+	providerID, sessionID := sc.Provider, ""
+	if sc.TargetsSession() {
+		snap, ok := sessions.Get(sc.TargetSessionID)
 		if !ok {
 			// Dispatch fails the run as target-gone; nothing is suppressed.
 			return sc
 		}
-		providerID, agentID = snap.Provider, snap.ID
+		providerID, sessionID = snap.Provider, snap.ID
 	}
-	if !notifiable(providerID, agentID) {
+	if !notifiable(providerID, sessionID) {
 		sc.Silent = false
 	}
 	return sc
@@ -219,16 +219,16 @@ func (r *Runner) Close() {
 	r.mu.Unlock()
 }
 
-// recoverLocked keeps the runs whose agent's turn outlived the previous daemon (see ResumeRuns), marks the others it left running as interrupted and completes schedules whose target or limits are gone.
+// recoverLocked keeps the runs whose session's turn outlived the previous daemon (see ResumeRuns), marks the others it left running as interrupted and completes schedules whose target or limits are gone.
 func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 	if runs, err := r.store.ListScheduleRuns(sc.ID, 20); err == nil {
 		for _, run := range runs {
 			if run.Status != protocol.ScheduleRunRunning {
 				continue
 			}
-			// The agent manager settled every turn that ended with the previous daemon, so a running agent is still at this run's turn.
-			if ag, ok := r.agents.Get(run.AgentID); ok && ag.Status == protocol.AgentStatusRunning && r.inflight[sc.ID] == nil {
-				r.inflight[sc.ID] = &inflightRun{runID: run.ID, agentID: run.AgentID, phase: protocol.ScheduleRunPhaseRunning, startedAt: run.StartedAt}
+			// The session manager settled every turn that ended with the previous daemon, so a running session is still at this run's turn.
+			if ag, ok := r.sessions.Get(run.SessionID); ok && ag.Status == protocol.SessionStatusRunning && r.inflight[sc.ID] == nil {
+				r.inflight[sc.ID] = &inflightRun{runID: run.ID, sessionID: run.SessionID, phase: protocol.ScheduleRunPhaseRunning, startedAt: run.StartedAt}
 				resumed := sc
 				resumed.Silent = run.Silent
 				r.resumed = append(r.resumed, resumedRun{sc: resumed, run: run})
@@ -239,8 +239,8 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 			run.Error = "The daemon stopped before the scheduled run finished"
 			run.FinishedAt = &fin
 			_ = r.store.SaveScheduleRun(run)
-			if run.Silent && run.AgentID != "" {
-				_, _ = r.agents.EndSilentRun(run.AgentID, run.ID, false)
+			if run.Silent && run.SessionID != "" {
+				_, _ = r.sessions.EndSilentRun(run.SessionID, run.ID, false)
 			}
 		}
 	}
@@ -248,8 +248,8 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 		return sc
 	}
 	complete := r.shouldComplete(sc)
-	if sc.TargetsAgent() {
-		if snap, ok := r.agents.Get(sc.TargetAgentID); ok && snap.Archived || r.agents.Gone(sc.TargetAgentID) {
+	if sc.TargetsSession() {
+		if snap, ok := r.sessions.Get(sc.TargetSessionID); ok && snap.Archived || r.sessions.Gone(sc.TargetSessionID) {
 			complete = true
 		}
 	}
@@ -322,25 +322,16 @@ func (r *Runner) fillNextRunLocked(sc *protocol.Schedule) {
 }
 
 func (r *Runner) load(id string) (protocol.Schedule, bool, error) {
-	list, err := r.store.ListSchedules()
-	if err != nil {
-		return protocol.Schedule{}, false, err
-	}
-	for _, sc := range list {
-		if sc.ID == id {
-			return sc, true, nil
-		}
-	}
-	return protocol.Schedule{}, false, nil
+	return r.store.GetSchedule(id)
 }
 
-// validate normalizes user-editable fields and rejects invalid cadence, timezone, limits or targets. kept is the stored schedule, or the zero one for a new schedule: its target agent and directory are not re-checked, so a schedule whose agent was archived or whose directory is gone can still be paused, renamed or deleted.
+// validate normalizes user-editable fields and rejects invalid cadence, timezone, limits or targets. kept is the stored schedule, or the zero one for a new schedule: its target session and directory are not re-checked, so a schedule whose session was archived or whose directory is gone can still be paused, renamed or deleted.
 func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	sc.Prompt = strings.TrimSpace(sc.Prompt)
 	sc.Name = strings.TrimSpace(sc.Name)
 	sc.Cron = strings.TrimSpace(sc.Cron)
 	sc.Timezone = strings.TrimSpace(sc.Timezone)
-	sc.TargetAgentID = strings.TrimSpace(sc.TargetAgentID)
+	sc.TargetSessionID = strings.TrimSpace(sc.TargetSessionID)
 	if sc.Prompt == "" {
 		return errors.New("schedule prompt is required")
 	}
@@ -372,14 +363,14 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	default:
 		return fmt.Errorf("invalid isolation %q (expected local or worktree)", sc.Isolation)
 	}
-	if sc.TargetsAgent() {
-		snap, ok := r.agents.Get(sc.TargetAgentID)
-		if sc.TargetAgentID != kept.TargetAgentID {
+	if sc.TargetsSession() {
+		snap, ok := r.sessions.Get(sc.TargetSessionID)
+		if sc.TargetSessionID != kept.TargetSessionID {
 			if !ok {
-				return fmt.Errorf("agent %q not found", sc.TargetAgentID)
+				return fmt.Errorf("session %q not found", sc.TargetSessionID)
 			}
 			if snap.Archived {
-				return fmt.Errorf("agent %q is archived", sc.TargetAgentID)
+				return fmt.Errorf("session %q is archived", sc.TargetSessionID)
 			}
 		}
 		sc.IsHeartbeat = true
@@ -389,7 +380,7 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 		if ok && sc.Cwd == "" {
 			sc.Cwd = snap.Cwd
 		}
-	} else if sc.Cwd != kept.Cwd || kept.TargetsAgent() {
+	} else if sc.Cwd != kept.Cwd || kept.TargetsSession() {
 		if err := checkRunCwd(sc.Cwd); err != nil {
 			return fmt.Errorf("%s does not exist or is not a directory", sc.Cwd)
 		}
@@ -525,7 +516,7 @@ func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
 	return saved, nil
 }
 
-// Update replaces the user-editable fields of a schedule; run bookkeeping (RunCount, LastRun*, Completed, Deferred) stays daemon-owned. A schedule that ended because its agent or directory was gone starts again when it gets another one, or once the directory is back, unless it also reached its limits. Pausing drops a deferred or waiting run.
+// Update replaces the user-editable fields of a schedule; run bookkeeping (RunCount, LastRun*, Completed, Deferred) stays daemon-owned. A schedule that ended because its session or directory was gone starts again when it gets another one, or once the directory is back, unless it also reached its limits. Pausing drops a deferred or waiting run.
 func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 	r.mu.Lock()
 	cur, ok, err := r.load(sc.ID)
@@ -544,7 +535,7 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 	sc.RunCount = cur.RunCount
 	sc.LastRunAt = cur.LastRunAt
 	sc.LastStatus = cur.LastStatus
-	retargeted := sc.TargetAgentID != cur.TargetAgentID || !sc.TargetsAgent() && sc.Cwd != cur.Cwd
+	retargeted := sc.TargetSessionID != cur.TargetSessionID || !sc.TargetsSession() && sc.Cwd != cur.Cwd
 	sc.Completed = cur.Completed && (!retargeted && !r.directoryBack(cur) || r.shouldComplete(sc))
 	if sc.Completed && cur.Paused != sc.Paused {
 		r.mu.Unlock()
@@ -650,7 +641,7 @@ func (r *Runner) Logs(scheduleID string, limit int) ([]protocol.ScheduleRun, err
 	return r.store.ListScheduleRuns(scheduleID, limit)
 }
 
-// RunOnce triggers an immediate manual run; it does not move the cadence or complete the schedule. A manual run is not deferred or queued: it fails at once when its agent is busy or every run slot is taken.
+// RunOnce triggers an immediate manual run; it does not move the cadence or complete the schedule. A manual run is not deferred or queued: it fails at once when its session is busy or every run slot is taken.
 func (r *Runner) RunOnce(scheduleID string) (protocol.ScheduleRun, error) {
 	sc, ok, err := r.load(scheduleID)
 	if err != nil {
@@ -703,7 +694,7 @@ func (r *Runner) Trigger(scheduleID string, ev protocol.ScheduleRunTrigger) (boo
 	if !queued {
 		return false, ErrTriggerQueueFull
 	}
-	// Starting the agent (a worktree, setup scripts) can outlast a sender's delivery timeout, so the run starts in the background and the caller answers at once.
+	// Starting the session (a worktree, setup scripts) can outlast a sender's delivery timeout, so the run starts in the background and the caller answers at once.
 	go r.drain(scheduleID)
 	return true, nil
 }
@@ -719,7 +710,7 @@ func (r *Runner) ResumeQueuedTriggers() {
 	}
 }
 
-// drain starts the run of the schedule's oldest queued event unless a run is in flight; finish calls it again for the next one. The run goes through fire, so it takes a run slot (waiting for one past the concurrency cap) and is deferred while its heartbeat agent is busy; the event stays queued until its run holds a slot.
+// drain starts the run of the schedule's oldest queued event unless a run is in flight; finish calls it again for the next one. The run goes through fire, so it takes a run slot (waiting for one past the concurrency cap) and is deferred while its heartbeat session is busy; the event stays queued until its run holds a slot.
 func (r *Runner) drain(scheduleID string) {
 	if r.ctx.Err() != nil {
 		return
@@ -767,7 +758,7 @@ func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, b
 	return &ev, true
 }
 
-// fire is the cadence callback, also used for deferral retries, runs that waited for a slot and queued events: it skips paused/completed schedules and overlapping runs, completes schedules past their limits, defers runs whose agent is busy and queues runs past the concurrency cap. A schedule with queued events runs the oldest one, whatever brought it due.
+// fire is the cadence callback, also used for deferral retries, runs that waited for a slot and queued events: it skips paused/completed schedules and overlapping runs, completes schedules past their limits, defers runs whose session is busy and queues runs past the concurrency cap. A schedule with queued events runs the oldest one, whatever brought it due.
 func (r *Runner) fire(id string) {
 	sc, ok, err := r.load(id)
 	if err != nil || !ok || sc.Paused || sc.Completed {
@@ -790,7 +781,7 @@ func (r *Runner) shouldComplete(sc protocol.Schedule) bool {
 // directoryBack reports whether a completed schedule ended because its directory was gone, which exists again.
 func (r *Runner) directoryBack(sc protocol.Schedule) bool {
 	runs, err := r.store.ListScheduleRuns(sc.ID, 1)
-	return err == nil && len(runs) == 1 && !sc.TargetsAgent() && runs[0].Error == errCwdGone(sc.Cwd).Error() && checkRunCwd(sc.Cwd) == nil
+	return err == nil && len(runs) == 1 && !sc.TargetsSession() && runs[0].Error == errCwdGone(sc.Cwd).Error() && checkRunCwd(sc.Cwd) == nil
 }
 
 // complete marks a schedule terminal and removes it from the cadence.
@@ -873,7 +864,7 @@ func buildFireBody(sc protocol.Schedule, run protocol.ScheduleRun) string {
 	return heading + "\n" + runPrompt(sc, run)
 }
 
-// runPrompt is the prompt a run's agent receives: the schedule's prompt, the framed event that started the run (if a trigger did), and the silent-run instruction.
+// runPrompt is the prompt a run's session receives: the schedule's prompt, the framed event that started the run (if a trigger did), and the silent-run instruction.
 func runPrompt(sc protocol.Schedule, run protocol.ScheduleRun) string {
 	prompt := sc.Prompt
 	if run.Trigger != nil {
@@ -882,7 +873,7 @@ func runPrompt(sc protocol.Schedule, run protocol.ScheduleRun) string {
 	return withSilentInstruction(sc, prompt)
 }
 
-// silentRunInstruction is the per-run suffix of a silent schedule's prompt (Cindy's buildSilentRunInstruction): the agent learns that a successful run stays quiet and how to ask for the user.
+// silentRunInstruction is the per-run suffix of a silent schedule's prompt (Cindy's buildSilentRunInstruction): the session learns that a successful run stays quiet and how to ask for the user.
 const silentRunInstruction = "\n\n---\n[Silent scheduled run]\nSuccessful runs do not notify the user. Your progress and results stay visible in this chat. If this run needs the user's attention, call the Kaji `schedule_notify` tool with a short message saying what they should look at."
 
 func withSilentInstruction(sc protocol.Schedule, prompt string) string {
@@ -907,9 +898,9 @@ func errCwdGone(cwd string) errTargetGone {
 	return errTargetGone{fmt.Sprintf("working directory %s no longer exists", cwd)}
 }
 
-// start takes a run slot, records a running run and launches it; the turn is awaited in the background and finish() settles the schedule. A scheduled run whose heartbeat agent is busy is deferred, and one past the concurrency cap waits for a slot; both return a zero run and no error. With takeEvent the run takes the schedule's oldest queued event once it holds its slot, so a deferred or waiting run leaves the event queued; an event-only schedule with no queued event starts nothing.
+// start takes a run slot, records a running run and launches it; the turn is awaited in the background and finish() settles the schedule. A scheduled run whose heartbeat session is busy is deferred, and one past the concurrency cap waits for a slot; both return a zero run and no error. With takeEvent the run takes the schedule's oldest queued event once it holds its slot, so a deferred or waiting run leaves the event queued; an event-only schedule with no queued event starts nothing.
 func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.ScheduleRun, error) {
-	// A schedule whose own run is in flight skips the overlapping fire: its agent is busy with that run, which is no reason to defer another one.
+	// A schedule whose own run is in flight skips the overlapping fire: its session is busy with that run, which is no reason to defer another one.
 	r.mu.Lock()
 	overlapping := r.inflight[sc.ID] != nil
 	r.mu.Unlock()
@@ -935,7 +926,7 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 	}
 	if reason := r.busyReason(sc, manual); reason != "" {
 		if manual {
-			return protocol.ScheduleRun{}, errBusy{agentID: sc.TargetAgentID, reason: reason}
+			return protocol.ScheduleRun{}, errBusy{sessionID: sc.TargetSessionID, reason: reason}
 		}
 		r.deferRun(sc.ID, reason)
 		return protocol.ScheduleRun{}, nil
@@ -969,7 +960,7 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 		// A schedule saved without a provider runs the demo agent.
 		sc.Provider = "demo"
 	}
-	sc = silentIfNotifiable(sc, notifiable, r.agents)
+	sc = silentIfNotifiable(sc, notifiable, r.sessions)
 	run.Silent = sc.Silent
 	_ = r.store.SaveScheduleRun(run)
 	r.reportRunActivity(run.ID, true)
@@ -982,19 +973,19 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 	return r.dispatch(sc, run, ops), nil
 }
 
-// dispatch starts the run's agent (or prompts the heartbeat target) and awaits its turn in the background.
+// dispatch starts the run's session (or prompts the heartbeat target) and awaits its turn in the background.
 func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) protocol.ScheduleRun {
 	r.mu.Lock()
 	botChat := r.botChat
 	r.mu.Unlock()
-	var agentID string
+	var sessionID string
 	var err error
 	if sc.BotID != "" && botChat != nil {
-		agentID, err = botChat(r.ctx, sc.BotID, runPrompt(sc, run), "schedule:"+sc.ID)
-	} else if sc.TargetsAgent() {
-		agentID, err = r.promptTargetAgent(sc, run)
+		sessionID, err = botChat(r.ctx, sc.BotID, runPrompt(sc, run), "schedule:"+sc.ID)
+	} else if sc.TargetsSession() {
+		sessionID, err = r.promptTargetSession(sc, run)
 	} else {
-		agentID, err = r.launchNewAgent(sc, &run, ops)
+		sessionID, err = r.launchNewSession(sc, &run, ops)
 	}
 	if err != nil {
 		if busy, ok := err.(errBusy); ok && !run.Manual {
@@ -1004,18 +995,18 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 		_, gone := err.(errTargetGone)
 		return r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", err.Error(), gone)
 	}
-	run.AgentID = agentID
+	run.SessionID = sessionID
 	_ = r.store.SaveScheduleRun(run)
-	r.setWorking(sc.ID, agentID)
+	r.setWorking(sc.ID, sessionID)
 	r.clearDeferral(sc.ID)
 
 	go r.await(sc, run, ops)
 	return run
 }
 
-// gate runs the schedule's pre-run command before any agent starts, then dispatches, skips or fails the run on its decision. A skipped run starts nothing and notifies nobody. A failed gate alerts the user unless it looks transient, in which case it stays quiet until the outage has lasted a day, then alerts at most once a day.
+// gate runs the schedule's pre-run command before any session starts, then dispatches, skips or fails the run on its decision. A skipped run starts nothing and notifies nobody. A failed gate alerts the user unless it looks transient, in which case it stays quiet until the outage has lasted a day, then alerts at most once a day.
 func (r *Runner) gate(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) {
-	if !sc.TargetsAgent() {
+	if !sc.TargetsSession() {
 		if err := checkRunCwd(sc.Cwd); err != nil {
 			r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", err.Error(), true)
 			return
@@ -1054,9 +1045,9 @@ func (r *Runner) gate(sc protocol.Schedule, run protocol.ScheduleRun, ops Worksp
 	default:
 		run.Notified = r.gateFailureAlerts(sc.ID, res.Transient)
 		r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", reason, false)
-		if run.Notified && sc.TargetsAgent() {
-			// A run without an agent has nothing to raise attention on; a heartbeat's agent carries the alert.
-			_, _ = r.agents.RaiseAttention(sc.TargetAgentID, protocol.AttentionError, reason)
+		if run.Notified && sc.TargetsSession() {
+			// A run without a session has nothing to raise attention on; a heartbeat's session carries the alert.
+			_, _ = r.sessions.RaiseAttention(sc.TargetSessionID, protocol.AttentionError, reason)
 		}
 	}
 }
@@ -1084,15 +1075,15 @@ func (r *Runner) gateFailureAlerts(scheduleID string, transient bool) bool {
 	return true
 }
 
-// Notify is the schedule_notify tool: it flags the agent's running scheduled run as alerted and raises attention on the agent with message, so a silent round reaches the user.
-func (r *Runner) Notify(agentID, message string) (protocol.ScheduleRun, error) {
-	snap, ok := r.agents.Get(agentID)
+// Notify is the schedule_notify tool: it flags the session's running scheduled run as alerted and raises attention on the session with message, so a silent round reaches the user.
+func (r *Runner) Notify(sessionID, message string) (protocol.ScheduleRun, error) {
+	snap, ok := r.sessions.Get(sessionID)
 	if !ok {
-		return protocol.ScheduleRun{}, fmt.Errorf("agent %q not found", agentID)
+		return protocol.ScheduleRun{}, fmt.Errorf("session %q not found", sessionID)
 	}
 	runID := snap.Labels[protocol.LabelScheduleRun]
 	if runID == "" {
-		return protocol.ScheduleRun{}, errors.New("this agent was not started by a schedule")
+		return protocol.ScheduleRun{}, errors.New("this session was not started by a schedule")
 	}
 	r.mu.Lock()
 	run, ok, err := r.store.GetScheduleRun(runID)
@@ -1107,13 +1098,13 @@ func (r *Runner) Notify(agentID, message string) (protocol.ScheduleRun, error) {
 	if err != nil {
 		return protocol.ScheduleRun{}, err
 	}
-	if _, err := r.agents.RaiseAttention(agentID, protocol.AttentionFinished, strings.TrimSpace(message)); err != nil {
+	if _, err := r.sessions.RaiseAttention(sessionID, protocol.AttentionFinished, strings.TrimSpace(message)); err != nil {
 		return run, err
 	}
 	return run, nil
 }
 
-// runLabels link an agent to the run it serves; the silent label is set only while a silent round is in flight.
+// runLabels link a session to the run it serves; the silent label is set only while a silent round is in flight.
 func runLabels(sc protocol.Schedule, runID string) map[string]string {
 	labels := map[string]string{protocol.LabelScheduleID: sc.ID, protocol.LabelScheduleRun: runID}
 	if sc.Silent {
@@ -1122,50 +1113,50 @@ func runLabels(sc protocol.Schedule, runID string) map[string]string {
 	return labels
 }
 
-func (r *Runner) promptTargetAgent(sc protocol.Schedule, run protocol.ScheduleRun) (string, error) {
+func (r *Runner) promptTargetSession(sc protocol.Schedule, run protocol.ScheduleRun) (string, error) {
 	runID := run.ID
-	snap, ok := r.agents.Get(sc.TargetAgentID)
-	if !ok && !r.agents.Gone(sc.TargetAgentID) {
-		return "", fmt.Errorf("the record of agent %s cannot be read", sc.TargetAgentID)
+	snap, ok := r.sessions.Get(sc.TargetSessionID)
+	if !ok && !r.sessions.Gone(sc.TargetSessionID) {
+		return "", fmt.Errorf("the record of session %s cannot be read", sc.TargetSessionID)
 	}
 	if !ok {
-		return "", errTargetGone{fmt.Sprintf("agent %s no longer exists", sc.TargetAgentID)}
+		return "", errTargetGone{fmt.Sprintf("session %s no longer exists", sc.TargetSessionID)}
 	}
-	if snap.Archived || snap.Status == protocol.AgentStatusClosed {
-		return "", errTargetGone{fmt.Sprintf("agent %s is archived", sc.TargetAgentID)}
+	if snap.Archived || snap.Status == protocol.SessionStatusClosed {
+		return "", errTargetGone{fmt.Sprintf("session %s is archived", sc.TargetSessionID)}
 	}
-	if reason := r.agentBusy(snap); reason != "" {
-		return "", errBusy{agentID: snap.ID, reason: reason}
+	if reason := r.sessionBusy(snap); reason != "" {
+		return "", errBusy{sessionID: snap.ID, reason: reason}
 	}
 	labels := runLabels(sc, runID)
 	if !sc.Silent {
-		// An empty value removes a silent label an earlier round of this agent may have left.
+		// An empty value removes a silent label an earlier round of this session may have left.
 		labels[protocol.LabelScheduleSilent] = ""
 	}
-	if _, err := r.agents.Update(protocol.UpdateAgentRequest{AgentID: snap.ID, Labels: labels}); err != nil {
+	if _, err := r.sessions.Update(protocol.UpdateSessionRequest{SessionID: snap.ID, Labels: labels}); err != nil {
 		return "", err
 	}
 	body := buildFireBody(sc, run)
-	ag, err := r.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: snap.ID, Text: body, TurnStallMinutes: r.stallOverride()})
+	ag, err := r.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: snap.ID, Text: body, TurnStallMinutes: r.stallOverride()})
 	if err == nil {
 		if queuedID := queuedPrompt(ag, body); queuedID != "" {
-			// The agent started a turn between the busy check and the send. A run never waits in an agent's queue, where it would hold its slot doing nothing, so the prompt is withdrawn and the run deferred.
-			// When the removal fails the agent already took the prompt off its queue, so the run went through.
-			if _, rmErr := r.agents.RemoveQueuedMessage(snap.ID, queuedID); rmErr == nil {
-				err = errBusy{agentID: snap.ID, reason: protocol.ScheduleDeferAgentRunning}
+			// The session started a turn between the busy check and the send. A run never waits in a session's queue, where it would hold its slot doing nothing, so the prompt is withdrawn and the run deferred.
+			// When the removal fails the session already took the prompt off its queue, so the run went through.
+			if _, rmErr := r.sessions.RemoveQueuedMessage(snap.ID, queuedID); rmErr == nil {
+				err = errBusy{sessionID: snap.ID, reason: protocol.ScheduleDeferSessionRunning}
 			}
 		}
 	}
 	if err != nil {
 		if sc.Silent {
-			_, _ = r.agents.EndSilentRun(snap.ID, runID, false)
+			_, _ = r.sessions.EndSilentRun(snap.ID, runID, false)
 		}
 		return "", err
 	}
 	return snap.ID, nil
 }
 
-func (r *Runner) launchNewAgent(sc protocol.Schedule, run *protocol.ScheduleRun, ops WorkspaceOps) (string, error) {
+func (r *Runner) launchNewSession(sc protocol.Schedule, run *protocol.ScheduleRun, ops WorkspaceOps) (string, error) {
 	cwd, wsID := sc.Cwd, sc.WorkspaceID
 	if err := checkRunCwd(cwd); err != nil {
 		return "", err
@@ -1186,10 +1177,10 @@ func (r *Runner) launchNewAgent(sc protocol.Schedule, run *protocol.ScheduleRun,
 	if sc.Name == "" {
 		title = "[Schedule] " + sc.ID
 	}
-	ag, err := r.agents.Create(protocol.CreateAgentRequest{
+	ag, err := r.sessions.Create(protocol.CreateSessionRequest{
 		WorkspaceID: wsID,
 		Cwd:         cwd,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider:       sc.Provider,
 			Model:          sc.Model,
 			Mode:           sc.Mode,
@@ -1201,7 +1192,7 @@ func (r *Runner) launchNewAgent(sc protocol.Schedule, run *protocol.ScheduleRun,
 		TurnStallMinutes: r.stallOverride(),
 	})
 	if err != nil {
-		// Without an agent the per-run workspace is empty, so it is always archived.
+		// Without a session the per-run workspace is empty, so it is always archived.
 		if run.WorkspaceID != "" {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
 		}
@@ -1210,11 +1201,11 @@ func (r *Runner) launchNewAgent(sc protocol.Schedule, run *protocol.ScheduleRun,
 	return ag.ID, nil
 }
 
-// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot. So does a turn someone stopped or interrupted, whose agent is kept because its work is not done.
+// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot. So does a turn someone stopped or interrupted, whose session is kept because its work is not done.
 func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) {
-	waitRes, err := r.agents.WaitForFinish(r.ctx, run.AgentID)
-	for err == nil && waitRes.Agent.Status == protocol.AgentStatusError && r.agents.WaitForResume(r.ctx, run.AgentID) {
-		waitRes, err = r.agents.WaitForFinish(r.ctx, run.AgentID)
+	waitRes, err := r.sessions.WaitForFinish(r.ctx, run.SessionID)
+	for err == nil && waitRes.Session.Status == protocol.SessionStatusError && r.sessions.WaitForResume(r.ctx, run.SessionID) {
+		waitRes, err = r.sessions.WaitForFinish(r.ctx, run.SessionID)
 	}
 	if r.ctx.Err() != nil {
 		return
@@ -1223,21 +1214,21 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 	switch {
 	case err != nil:
 		status, summary, errText = protocol.ScheduleRunFailed, "", err.Error()
-	case waitRes.Agent.Status == protocol.AgentStatusError:
-		status, summary, errText = protocol.ScheduleRunFailed, "", waitRes.Agent.LastError
+	case waitRes.Session.Status == protocol.SessionStatusError:
+		status, summary, errText = protocol.ScheduleRunFailed, "", waitRes.Session.LastError
 	case waitRes.Canceled:
-		status, summary, errText = protocol.ScheduleRunFailed, "", "the agent was stopped before the run finished"
+		status, summary, errText = protocol.ScheduleRunFailed, "", "the session was stopped before the run finished"
 	}
 	switch {
 	case sc.Silent:
-		// A quiet round of a new-agent schedule is archived with its workspace unless someone engaged with it meanwhile; an alerted or failed round stays visible whatever ArchiveOnFinish says.
+		// A quiet round of a new-session schedule is archived with its workspace unless someone engaged with it meanwhile; an alerted or failed round stays visible whatever ArchiveOnFinish says.
 		quiet := status == protocol.ScheduleRunCompleted && !r.runNotified(run.ID)
-		archived, _ := r.agents.EndSilentRun(run.AgentID, run.ID, quiet && !sc.TargetsAgent())
+		archived, _ := r.sessions.EndSilentRun(run.SessionID, run.ID, quiet && !sc.TargetsSession())
 		if archived && run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
 		}
-	case sc.ArchiveOnFinish && !sc.TargetsAgent() && !waitRes.Canceled:
-		_, _ = r.agents.Archive(run.AgentID, true)
+	case sc.ArchiveOnFinish && !sc.TargetsSession() && !waitRes.Canceled:
+		_, _ = r.sessions.Archive(run.SessionID, true)
 		if run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
 		}

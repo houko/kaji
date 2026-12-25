@@ -42,7 +42,10 @@ func NewHooksCmd() *cobra.Command {
 			}
 			// Terminals without an activity token (started before activity endpoints existed) and hooks outside Kaji terminals report through the daemon's authenticated /hooks/activity route.
 			if url == "" || token == "" {
-				ws := cmdutil.ResolveWSURL()
+				ws, err := cmdutil.ResolveWSURL()
+				if err != nil {
+					return nil
+				}
 				url = strings.Replace(strings.Replace(ws, "wss://", "https://", 1), "ws://", "http://", 1)
 				url = strings.TrimSuffix(url, "/ws") + "/hooks/activity"
 			}

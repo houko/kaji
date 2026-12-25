@@ -203,7 +203,7 @@ func TestPromptSheets(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { _, ok := st.Prompts.Find("triage"); return !ok })
 }
 
-// TestShareSheetSends sends what another app shared to a new agent. A swipe leaves the sheet open, so that the share is not lost.
+// TestShareSheetSends sends what another app shared to a new session. A swipe leaves the sheet open, so that the share is not lost.
 func TestShareSheetSends(t *testing.T) {
 	app, st, cl := startPhone(t, core.Size{Width: 390, Height: 844}, 1)
 	if _, err := cl.CreateWorkspace(context.Background(), protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "intake"}); err != nil {
@@ -223,7 +223,7 @@ func TestShareSheetSends(t *testing.T) {
 	}
 	app.Press("id:share-send")
 	app.WaitForGone("id:share-send", 5*time.Second)
-	app.WaitUntil(10*time.Second, func() bool { return len(st.Agents.GetUntracked()) == 1 })
+	app.WaitUntil(10*time.Second, func() bool { return len(st.Sessions.GetUntracked()) == 1 })
 }
 
 // TestStartSheetsFitNarrowPhone opens each sheet on the narrowest phone in large text, where every control keeps a finger's height and none leaves the screen.

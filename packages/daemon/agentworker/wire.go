@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package agentworker runs an agent's provider session in a detached process, so a turn outlives the daemon that started it.
+// Package agentworker runs a session's provider session in a detached process, so a turn outlives the daemon that started it.
 //
 // The worker (Run) hosts the provider adapter itself and records what it reports as a log of events. The daemon side (Host) starts workers, applies their events to the agent and tells them once a turn's outcome is stored. Everything a worker has not been told to forget stays in its log, so a daemon that connects later receives it from the start.
 package agentworker
@@ -16,12 +16,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// wireVersion is the version of the messages between a daemon and its workers. A daemon must keep reading the versions of the workers an older release may have left running.
-const (
-	wireVersion = 2
-	// wireClaudeOnly workers run Claude and nothing else.
-	wireClaudeOnly = 1
-)
+// wireVersion is the version of the messages between a daemon and its workers. A worker of another version is told to exit.
+const wireVersion = 3
 
 // Requests the daemon sends.
 const (
@@ -85,14 +81,14 @@ type entryExtra struct {
 	Status     protocol.ToolCallStatus
 	Detail     *protocol.ToolCallDetail
 	Todos      []protocol.TodoItem
-	Usage      *protocol.AgentUsage
+	Usage      *protocol.SessionUsage
 	Observed   *usage.Observation
 	Info       *providers.SessionInfo
 	Commands   []protocol.SlashCommand
 	Result     *providers.TurnResult
 	Err        *wireError
-	Permission *protocol.AgentPermissionRequest
-	Question   *protocol.AgentQuestionRequest
+	Permission *protocol.SessionPermissionRequest
+	Question   *protocol.SessionQuestionRequest
 	Background []providers.BackgroundWorkInput
 	Subagent   *providers.SubagentEvent
 	Harness    []providers.HarnessProcess
@@ -108,28 +104,28 @@ type entryHotWire struct {
 }
 
 type entryFullWire struct {
-	Seq        uint64                           `json:"seq"`
-	Kind       entryKind                        `json:"kind"`
-	TurnID     string                           `json:"turnId,omitempty"`
-	AskID      string                           `json:"askId,omitempty"`
-	Text       string                           `json:"text,omitempty"`
-	Severity   string                           `json:"severity,omitempty"`
-	CallID     string                           `json:"callId,omitempty"`
-	Tool       string                           `json:"tool,omitempty"`
-	Status     protocol.ToolCallStatus          `json:"status,omitempty"`
-	Detail     *protocol.ToolCallDetail         `json:"detail,omitempty"`
-	Todos      []protocol.TodoItem              `json:"todos,omitempty"`
-	Usage      *protocol.AgentUsage             `json:"usage,omitempty"`
-	Observed   *usage.Observation               `json:"observed,omitempty"`
-	Info       *providers.SessionInfo           `json:"info,omitempty"`
-	Commands   []protocol.SlashCommand          `json:"commands,omitempty"`
-	Result     *providers.TurnResult            `json:"result,omitempty"`
-	Err        *wireError                       `json:"err,omitempty"`
-	Permission *protocol.AgentPermissionRequest `json:"permission,omitempty"`
-	Question   *protocol.AgentQuestionRequest   `json:"question,omitempty"`
-	Background []providers.BackgroundWorkInput  `json:"background,omitempty"`
-	Subagent   *providers.SubagentEvent         `json:"subagent,omitempty"`
-	Harness    []providers.HarnessProcess       `json:"harness,omitempty"`
+	Seq        uint64                             `json:"seq"`
+	Kind       entryKind                          `json:"kind"`
+	TurnID     string                             `json:"turnId,omitempty"`
+	AskID      string                             `json:"askId,omitempty"`
+	Text       string                             `json:"text,omitempty"`
+	Severity   string                             `json:"severity,omitempty"`
+	CallID     string                             `json:"callId,omitempty"`
+	Tool       string                             `json:"tool,omitempty"`
+	Status     protocol.ToolCallStatus            `json:"status,omitempty"`
+	Detail     *protocol.ToolCallDetail           `json:"detail,omitempty"`
+	Todos      []protocol.TodoItem                `json:"todos,omitempty"`
+	Usage      *protocol.SessionUsage             `json:"usage,omitempty"`
+	Observed   *usage.Observation                 `json:"observed,omitempty"`
+	Info       *providers.SessionInfo             `json:"info,omitempty"`
+	Commands   []protocol.SlashCommand            `json:"commands,omitempty"`
+	Result     *providers.TurnResult              `json:"result,omitempty"`
+	Err        *wireError                         `json:"err,omitempty"`
+	Permission *protocol.SessionPermissionRequest `json:"permission,omitempty"`
+	Question   *protocol.SessionQuestionRequest   `json:"question,omitempty"`
+	Background []providers.BackgroundWorkInput    `json:"background,omitempty"`
+	Subagent   *providers.SubagentEvent           `json:"subagent,omitempty"`
+	Harness    []providers.HarnessProcess         `json:"harness,omitempty"`
 }
 
 func (e entry) MarshalJSON() ([]byte, error) {
@@ -244,7 +240,7 @@ func (e *entry) todos() []protocol.TodoItem {
 	return e.extra.Todos
 }
 
-func (e *entry) usageVal() *protocol.AgentUsage {
+func (e *entry) usageVal() *protocol.SessionUsage {
 	if e.extra == nil {
 		return nil
 	}
@@ -286,14 +282,14 @@ func (e *entry) wireErr() *wireError {
 	return e.extra.Err
 }
 
-func (e *entry) permission() *protocol.AgentPermissionRequest {
+func (e *entry) permission() *protocol.SessionPermissionRequest {
 	if e.extra == nil {
 		return nil
 	}
 	return e.extra.Permission
 }
 
-func (e *entry) question() *protocol.AgentQuestionRequest {
+func (e *entry) question() *protocol.SessionQuestionRequest {
 	if e.extra == nil {
 		return nil
 	}
@@ -321,8 +317,8 @@ func (e *entry) harness() []providers.HarnessProcess {
 	return e.extra.Harness
 }
 
-// agentScoped reports whether the entry leaves the log on acknowledgment rather than with a turn or an answer.
-func (e entry) agentScoped() bool {
+// sessionScoped reports whether the entry leaves the log on acknowledgment rather than with a turn or an answer.
+func (e entry) sessionScoped() bool {
 	switch e.Kind {
 	case kindBackground, kindSubagent, kindHarness, kindReplayed:
 		return true
@@ -387,18 +383,18 @@ type answerParams struct {
 
 // wireRequest is the part of a providers.TurnRequest that is data; the callbacks become log entries.
 type wireRequest struct {
-	AgentID        string                              `json:"agentId"`
+	SessionID      string                              `json:"sessionId"`
 	TurnID         string                              `json:"turnId"`
 	Cwd            string                              `json:"cwd"`
 	Prompt         string                              `json:"prompt"`
-	Attachments    []protocol.AgentAttachment          `json:"attachments,omitempty"`
+	Attachments    []protocol.SessionAttachment        `json:"attachments,omitempty"`
 	Model          string                              `json:"model,omitempty"`
 	Mode           string                              `json:"mode,omitempty"`
 	ThinkingOption string                              `json:"thinkingOption,omitempty"`
 	SystemPrompt   string                              `json:"systemPrompt,omitempty"`
 	McpServers     map[string]protocol.McpServerConfig `json:"mcpServers,omitempty"`
 	Env            map[string]string                   `json:"env,omitempty"`
-	Resume         *protocol.AgentPersistenceHandle    `json:"resume,omitempty"`
+	Resume         *protocol.SessionPersistenceHandle  `json:"resume,omitempty"`
 	Options        map[string]any                      `json:"options,omitempty"`
 	Launch         providers.LaunchOverride            `json:"launch"`
 	LaunchEnv      map[string]string                   `json:"launchEnv,omitempty"`
@@ -411,7 +407,7 @@ type wireRequest struct {
 
 func requestToWire(r providers.TurnRequest) wireRequest {
 	return wireRequest{
-		AgentID: r.AgentID, TurnID: r.TurnID, Cwd: r.Cwd, Prompt: r.Prompt, Attachments: r.Attachments,
+		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
 		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Steer: r.SteerCh != nil, NoQuestions: r.AskQuestion == nil,
@@ -420,14 +416,14 @@ func requestToWire(r providers.TurnRequest) wireRequest {
 
 func (r wireRequest) request() providers.TurnRequest {
 	return providers.TurnRequest{
-		AgentID: r.AgentID, TurnID: r.TurnID, Cwd: r.Cwd, Prompt: r.Prompt, Attachments: r.Attachments,
+		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
 		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap,
 	}
 }
 
-// wireError keeps the kinds of error the agent manager tells apart.
+// wireError keeps the kinds of error the session manager tells apart.
 type wireError struct {
 	Kind    string    `json:"kind,omitempty"`
 	Message string    `json:"message"`

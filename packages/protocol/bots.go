@@ -120,7 +120,7 @@ const (
 	MsgBotSuggestionChangedEvent = "bot.suggestion.changed"
 )
 
-// BotPermissionMode governs what actions a bot's agent conversations may run without asking.
+// BotPermissionMode governs what actions a bot's session conversations may run without asking.
 type BotPermissionMode string
 
 const (
@@ -236,7 +236,7 @@ type Bot struct {
 	IsPrimary          bool                     `json:"isPrimary,omitempty"`
 	TemplateID         string                   `json:"templateId,omitempty"`
 	Dir                string                   `json:"dir,omitempty"`
-	HomeAgentID        string                   `json:"homeAgentId,omitempty"`
+	HomeSessionID      string                   `json:"homeSessionId,omitempty"`
 	LookAroundEnabled  bool                     `json:"lookAroundEnabled"`
 	LookAroundHours    int                      `json:"lookAroundHours"`
 	MemoryUpkeep       BotMemoryUpkeepFrequency `json:"memoryUpkeep"`
@@ -332,14 +332,14 @@ type BotChatRequest struct {
 	UntrustedInput bool   `json:"untrustedInput,omitempty"`
 }
 
-// BotChatResponse returns the agent session handling the bot chat turn.
+// BotChatResponse returns the session handling the bot chat turn.
 type BotChatResponse struct {
-	Bot    Bot           `json:"bot"`
-	Agent  AgentSnapshot `json:"agent"`
-	ItemID string        `json:"itemId,omitempty"`
+	Bot     Bot             `json:"bot"`
+	Session SessionSnapshot `json:"session"`
+	ItemID  string          `json:"itemId,omitempty"`
 }
 
-// BotWorkerSpawnRequest delegates code work from a bot to an isolated git worktree worker agent.
+// BotWorkerSpawnRequest delegates code work from a bot to an isolated git worktree worker session.
 type BotWorkerSpawnRequest struct {
 	BotID     string `json:"botId"`
 	ProjectID string `json:"projectId,omitempty"`
@@ -352,12 +352,12 @@ type BotWorkerSpawnRequest struct {
 	Model     string `json:"model,omitempty"`
 }
 
-// BotWorkerSpawnResponse links the newly spawned worktree workspace and worker agent back to the bot.
+// BotWorkerSpawnResponse links the newly spawned worktree workspace and worker session back to the bot.
 type BotWorkerSpawnResponse struct {
-	Bot       Bot           `json:"bot"`
-	Workspace Workspace     `json:"workspace"`
-	Agent     AgentSnapshot `json:"agent"`
-	Item      *BotItem      `json:"item,omitempty"`
+	Bot       Bot             `json:"bot"`
+	Workspace Workspace       `json:"workspace"`
+	Session   SessionSnapshot `json:"session"`
+	Item      *BotItem        `json:"item,omitempty"`
 }
 
 // BotMemoryTopic represents one Markdown file inside a bot's memory/ subfolder.
@@ -431,7 +431,7 @@ type BotItem struct {
 	WaitReason       string           `json:"waitReason,omitempty"`
 	AssigneeType     string           `json:"assigneeType"` // "bot" | "owner"
 	AssigneeID       string           `json:"assigneeId,omitempty"`
-	AgentID          string           `json:"agentId,omitempty"`
+	SessionID        string           `json:"sessionId,omitempty"`
 	WorkspaceID      string           `json:"workspaceId,omitempty"`
 	SuggestedReplies []string         `json:"suggestedReplies,omitempty"`
 	Links            []BotItemLink    `json:"links,omitempty"`
@@ -480,9 +480,9 @@ type BotSuggestion struct {
 
 // BotLookAroundResult returns newly discovered read-only suggestions from a Look Around run.
 type BotLookAroundResult struct {
-	BotID   string `json:"botId"`
-	AgentID string `json:"agentId,omitempty"`
-	Summary string `json:"summary"`
+	BotID     string `json:"botId"`
+	SessionID string `json:"sessionId,omitempty"`
+	Summary   string `json:"summary"`
 	// NewSuggestions counts the suggestions this run added; Suggestions lists every open one.
 	NewSuggestions int             `json:"newSuggestions"`
 	Suggestions    []BotSuggestion `json:"suggestions"`
@@ -515,10 +515,10 @@ type BotGroup struct {
 	DisableAutoHandoff bool                `json:"disableAutoHandoff,omitempty"`
 	ReadOnly           bool                `json:"readOnly,omitempty"`
 	Dir                string              `json:"dir,omitempty"`
-	// MemberAgents maps member bot ID -> dedicated group-scoped agent ID so group threads stay isolated from 1-on-1 chats.
-	MemberAgents map[string]string `json:"memberAgents,omitempty"`
-	CreatedAt    time.Time         `json:"createdAt"`
-	UpdatedAt    time.Time         `json:"updatedAt"`
+	// MemberSessions maps member bot ID -> dedicated group-scoped session ID so group threads stay isolated from 1-on-1 chats.
+	MemberSessions map[string]string `json:"memberSessions,omitempty"`
+	CreatedAt      time.Time         `json:"createdAt"`
+	UpdatedAt      time.Time         `json:"updatedAt"`
 }
 
 // EffectiveRoutingMode returns the group's routing mode, defaulting to lead/coordinator routing.
@@ -557,7 +557,7 @@ type BotGroupMessage struct {
 	Model          string    `json:"model,omitempty"`
 	Content        string    `json:"content"`
 	Mentions       []string  `json:"mentions,omitempty"`
-	AgentID        string    `json:"agentId,omitempty"`
+	SessionID      string    `json:"sessionId,omitempty"`
 	ItemID         string    `json:"itemId,omitempty"`
 	ReplyToID      string    `json:"replyToId,omitempty"`
 	ReplyToSender  string    `json:"replyToSender,omitempty"`
@@ -631,9 +631,9 @@ type BotGroupSendRequest struct {
 
 // BotGroupSendResponse returns the posted message and the member bots woken by routing or @mentions.
 type BotGroupSendResponse struct {
-	Message   BotGroupMessage `json:"message"`
-	WokenBots []string        `json:"wokenBots,omitempty"`
-	AgentIDs  []string        `json:"agentIds,omitempty"`
+	Message    BotGroupMessage `json:"message"`
+	WokenBots  []string        `json:"wokenBots,omitempty"`
+	SessionIDs []string        `json:"sessionIds,omitempty"`
 }
 
 // BotGroupChangedEvent is broadcast whenever a bot group is created, updated, cleared, or deleted.
@@ -653,8 +653,8 @@ type BotGroupContinueRequest struct {
 
 // BotGroupContinueResponse returns the resulting 1-on-1 bot chat response.
 type BotGroupContinueResponse struct {
-	Bot   Bot           `json:"bot"`
-	Agent AgentSnapshot `json:"agent"`
+	Bot     Bot             `json:"bot"`
+	Session SessionSnapshot `json:"session"`
 }
 
 // BotAccessRule allows one external teammate or identity to ask a bot on a specific connector.

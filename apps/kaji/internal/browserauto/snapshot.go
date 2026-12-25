@@ -1,4 +1,4 @@
-// Package browserauto holds the page-side scripts and pure helpers a Kaji browser host uses to run browser_* agent commands in a web view: the ARIA snapshot with element refs, actionability waits, synthetic input, dialog and console capture, and full-page screenshot stitching. It is a port of Paseo's desktop browser-automation feature.
+// Package browserauto holds the page-side scripts and pure helpers a Kaji browser host uses to run browser_* session commands in a web view: the ARIA snapshot with element refs, actionability waits, synthetic input, dialog and console capture, and full-page screenshot stitching. It is a port of Paseo's desktop browser-automation feature.
 package browserauto
 
 import (

@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package review runs the review agent (Amp's code review): a reviewer agent separate from the one that made the changes reads them against the repository's checks, writes its findings as durable diff review notes through the add_review_note tool and ends with a verdict through finish_review; the findings then go back to the reviewed agent.
+// Package review runs the review session (Amp's code review): a reviewer session separate from the one that made the changes reads them against the repository's checks, writes its findings as durable diff review notes through the add_review_note tool and ends with a verdict through finish_review; the findings then go back to the reviewed session.
 package review
 
 import (
@@ -23,8 +23,8 @@ import (
 
 // Check directories relative to the checkout root, in precedence order: Amp's, then Kaji's own.
 const (
-	AgentsChecksDir = ".agents/checks"
-	KajiChecksDir   = ".kaji/checks"
+	SessionsChecksDir = ".agents/checks"
+	KajiChecksDir     = ".kaji/checks"
 )
 
 // maxCheckFileBytes caps one check file read from a checkout.
@@ -191,7 +191,7 @@ func LoadChecks(dir string, cfg RepoConfig) ([]protocol.ReviewCheck, error) {
 	byName := map[string]protocol.ReviewCheck{protocol.ReviewDefaultCheck: DefaultCheck()}
 	var errs []error
 	if dir != "" {
-		for _, sub := range []string{AgentsChecksDir, KajiChecksDir} {
+		for _, sub := range []string{SessionsChecksDir, KajiChecksDir} {
 			checks, err := readCheckDir(dir, sub)
 			if err != nil {
 				errs = append(errs, err)
@@ -404,6 +404,184 @@ func (cg compiledGlob) match(file, base string) bool {
 	}
 }
 
+// smallStringSet is a zero-allocation inline string set for small cardinalities (e.g. unique file extensions or top-level directories in a diff) that spills to a map only when exceeding its inline capacity.
+type smallStringSet struct {
+	inline [16]string
+	n      int
+	more   map[string]struct{}
+}
+
+func (s *smallStringSet) add(v string) {
+	if s.more != nil {
+		s.more[v] = struct{}{}
+		return
+	}
+	for i := 0; i < s.n; i++ {
+		if s.inline[i] == v {
+			return
+		}
+	}
+	if s.n < len(s.inline) {
+		s.inline[s.n] = v
+		s.n++
+		return
+	}
+	s.more = make(map[string]struct{}, 32)
+	for i := 0; i < s.n; i++ {
+		s.more[s.inline[i]] = struct{}{}
+	}
+	s.more[v] = struct{}{}
+}
+
+func (s *smallStringSet) has(v string) bool {
+	if s.more != nil {
+		_, ok := s.more[v]
+		return ok
+	}
+	for i := 0; i < s.n; i++ {
+		if s.inline[i] == v {
+			return true
+		}
+	}
+	return false
+}
+
+// selectFilesIndex summarizes a diff's file list in one O(F) pass so Select can decide or reject
+// most glob patterns (extensions, top-level dirs, basename prefixes) in O(1) without rescanning files.
+type selectFilesIndex struct {
+	files         []string
+	exts          smallStringSet
+	topDirs       smallStringSet
+	baseFirstMask [2]uint64
+	hasNonASCII   bool
+}
+
+func buildSelectFilesIndex(files []string) selectFilesIndex {
+	idx := selectFilesIndex{files: files}
+	for _, f := range files {
+		if slash := strings.IndexByte(f, '/'); slash >= 0 {
+			idx.topDirs.add(f[:slash])
+		} else if f != "" {
+			idx.topDirs.add(f)
+		}
+		base := fastBase(f)
+		if len(base) > 0 {
+			c := base[0]
+			if c < 128 {
+				idx.baseFirstMask[c>>6] |= 1 << (c & 63)
+			} else {
+				idx.hasNonASCII = true
+			}
+		}
+		if dot := strings.LastIndexByte(base, '.'); dot >= 0 {
+			idx.exts.add(base[dot:])
+		}
+	}
+	return idx
+}
+
+func (idx *selectFilesIndex) hasBaseFirst(c byte) bool {
+	if c >= 128 {
+		return idx.hasNonASCII
+	}
+	return idx.baseFirstMask[c>>6]&(1<<(c&63)) != 0
+}
+
+func firstPathSeg(p string) string {
+	if i := strings.IndexByte(p, '/'); i >= 0 {
+		return p[:i]
+	}
+	return p
+}
+
+func (idx *selectFilesIndex) applies(c protocol.ReviewCheck) bool {
+	if len(c.Globs) == 0 {
+		return true
+	}
+	if len(idx.files) == 0 {
+		return false
+	}
+	var stackBuf [8]compiledGlob
+	globs := stackBuf[:0]
+	if len(c.Globs) > len(stackBuf) {
+		globs = make([]compiledGlob, 0, len(c.Globs))
+	}
+	needBase := false
+	for _, g := range c.Globs {
+		cg := compileGlob(g)
+		switch cg.kind {
+		case globAny:
+			return true
+		case globBaseSuffix:
+			if len(cg.affix) > 0 && cg.affix[0] == '.' && strings.IndexByte(cg.affix[1:], '.') < 0 {
+				if idx.exts.has(cg.affix) {
+					return true
+				}
+				continue
+			}
+			if dot := strings.LastIndexByte(cg.affix, '.'); dot >= 0 && !idx.exts.has(cg.affix[dot:]) {
+				continue
+			}
+			needBase = true
+		case globBasePrefix:
+			if len(cg.affix) > 0 && !idx.hasBaseFirst(cg.affix[0]) {
+				continue
+			}
+			needBase = true
+		case globDirPrefix:
+			if !idx.topDirs.has(firstPathSeg(cg.prefix)) {
+				continue
+			}
+		case globDirSuffix:
+			if !idx.topDirs.has(firstPathSeg(cg.prefix)) {
+				continue
+			}
+			if dot := strings.LastIndexByte(cg.affix, '.'); dot >= 0 && !idx.exts.has(cg.affix[dot:]) {
+				continue
+			}
+			needBase = true
+		case globExact:
+			if cg.hasSlash {
+				if !idx.topDirs.has(firstPathSeg(cg.affix)) {
+					continue
+				}
+			} else {
+				if len(cg.affix) > 0 && !idx.hasBaseFirst(cg.affix[0]) {
+					continue
+				}
+				needBase = true
+			}
+		default:
+			if !cg.hasSlash {
+				needBase = true
+			}
+		}
+		globs = append(globs, cg)
+	}
+	if len(globs) == 0 {
+		return false
+	}
+	if !needBase {
+		for _, f := range idx.files {
+			for _, cg := range globs {
+				if cg.match(f, "") {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, f := range idx.files {
+		base := fastBase(f)
+		for _, cg := range globs {
+			if cg.match(f, base) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Applies reports whether c covers any of the changed files: a check without globs covers every file, and a pattern without a slash also matches a file's base name, so "*.go" covers Go files in every directory.
 func Applies(c protocol.ReviewCheck, files []string) bool {
 	if len(c.Globs) == 0 {
@@ -417,12 +595,26 @@ func Applies(c protocol.ReviewCheck, files []string) bool {
 	if len(c.Globs) > len(stackBuf) {
 		globs = make([]compiledGlob, 0, len(c.Globs))
 	}
+	needBase := false
 	for _, g := range c.Globs {
 		cg := compileGlob(g)
 		if cg.kind == globAny {
 			return true
 		}
+		if !cg.hasSlash || cg.kind == globDirSuffix {
+			needBase = true
+		}
 		globs = append(globs, cg)
+	}
+	if !needBase {
+		for _, f := range files {
+			for _, cg := range globs {
+				if cg.match(f, "") {
+					return true
+				}
+			}
+		}
+		return false
 	}
 	for _, f := range files {
 		base := fastBase(f)
@@ -438,7 +630,19 @@ func Applies(c protocol.ReviewCheck, files []string) bool {
 // Select picks the checks of a review: the named ones (an unknown name is an error), or without names every check that applies to the changed files.
 func Select(all []protocol.ReviewCheck, names []string, files []string) ([]protocol.ReviewCheck, error) {
 	if len(names) == 0 {
+		if len(all) == 0 {
+			return nil, nil
+		}
 		var out []protocol.ReviewCheck
+		if len(all) > 1 && len(files) > 0 {
+			idx := buildSelectFilesIndex(files)
+			for _, c := range all {
+				if idx.applies(c) {
+					out = append(out, c)
+				}
+			}
+			return out, nil
+		}
 		for _, c := range all {
 			if Applies(c, files) {
 				out = append(out, c)

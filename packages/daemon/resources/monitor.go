@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package resources reports the daemon machine's status (Cindy machineStatus), attributes memory and CPU to the process trees Kaji started for agents, terminals and scripts (Orca resource manager), and detects host pressure with hysteresis (T3 Code resourceTelemetry).
+// Package resources reports the daemon machine's status (Cindy machineStatus), attributes memory and CPU to the process trees Kaji started for sessions, terminals and scripts (Orca resource manager), and detects host pressure with hysteresis (T3 Code resourceTelemetry).
 package resources
 
 import (
@@ -31,8 +31,8 @@ type Sources struct {
 	// WorkspaceDirs lists active workspace directories, whose volumes are reported beside the home volume.
 	WorkspaceDirs func() []string
 	// Owners lists the process tree roots to attribute.
-	Owners        func() []Owner
-	RunningAgents func() int
+	Owners          func() []Owner
+	RunningSessions func() int
 	// Forget is told about owners whose root process is gone or was replaced; nil ignores them.
 	Forget func(Owner)
 }
@@ -137,8 +137,8 @@ func (m *Monitor) readMachine(ctx context.Context) protocol.MachineStatus {
 		st.MemoryTotal, st.MemoryAvailable = &total, &avail
 	}
 	st.Disks = m.readDisks()
-	if m.src.RunningAgents != nil {
-		st.RunningAgents = m.src.RunningAgents()
+	if m.src.RunningSessions != nil {
+		st.RunningSessions = m.src.RunningSessions()
 	}
 	return st
 }

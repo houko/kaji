@@ -22,12 +22,12 @@ import (
 var codexThreadRollbackRemoved = [3]int{0, 156, 0}
 
 // RewindConversation rewinds a Codex thread over `codex app-server`, as Paseo's providers/codex/rewind.ts does. Legacy threads on servers that still have thread/rollback are forked and the fork rolled back, so the old thread stays recoverable with `codex resume <old id>`. Paginated threads, and servers without rollback, fork the thread before the first removed turn. Codex rewinds are chat only: Kaji restores files from its own git checkpoint.
-func (c *CodexProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.AgentPersistenceHandle, error) {
-	if req.Session == nil || strings.TrimSpace(req.Session.SessionID) == "" {
+func (c *CodexProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.SessionPersistenceHandle, error) {
+	if req.ProviderSession == nil || strings.TrimSpace(req.ProviderSession.ProviderSessionID) == "" {
 		return nil, ErrRewindUnsupported
 	}
 	if req.DropTurns <= 0 {
-		return req.Session, nil
+		return req.ProviderSession, nil
 	}
 	bin, prefix, ok := req.Launch.resolve(c.conf.BinaryPath, "codex")
 	if !ok {
@@ -69,7 +69,7 @@ func (c *CodexProvider) RewindConversation(ctx context.Context, req RewindReques
 	_ = json.Unmarshal(initRaw, &initResp)
 
 	threadID, err := rewindCodexThread(ctx, client, codexRewindInput{
-		ThreadID:          req.Session.SessionID,
+		ThreadID:          req.ProviderSession.ProviderSessionID,
 		Cwd:               req.Cwd,
 		Model:             req.Model,
 		DropTurns:         req.DropTurns,
@@ -78,7 +78,7 @@ func (c *CodexProvider) RewindConversation(ctx context.Context, req RewindReques
 	if err != nil {
 		return nil, err
 	}
-	return &protocol.AgentPersistenceHandle{Provider: "codex", SessionID: threadID}, nil
+	return &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: threadID}, nil
 }
 
 type codexCaller interface {

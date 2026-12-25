@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -34,7 +34,7 @@ func (h *storeHost) ListReviewNotes(workspaceID string) ([]protocol.ReviewNote, 
 	return h.st.ListReviewNotes(workspaceID)
 }
 
-func (h *storeHost) SaveAgentReviewNotes(workspaceID string, notes []protocol.ReviewNote) error {
+func (h *storeHost) SaveSessionReviewNotes(workspaceID string, notes []protocol.ReviewNote) error {
 	for _, n := range notes {
 		if _, err := h.st.SaveReviewNote(n); err != nil {
 			return err
@@ -62,7 +62,7 @@ func (h *storeHost) MarkReviewNotesSent(workspaceID string, ids []string) error 
 	return nil
 }
 
-func (h *storeHost) ProviderModes(ctx context.Context, provider string) []protocol.AgentMode {
+func (h *storeHost) ProviderModes(ctx context.Context, provider string) []protocol.SessionMode {
 	p, ok := h.reg.Get(provider)
 	if !ok {
 		return nil
@@ -85,13 +85,13 @@ func gitCmd(t *testing.T, dir string, args ...string) {
 type reviewFixture struct {
 	runner *Runner
 	st     *store.Store
-	am     *agent.Manager
+	am     *session.Manager
 	host   *storeHost
 	ws     protocol.Workspace
-	target protocol.AgentSnapshot
+	target protocol.SessionSnapshot
 }
 
-// newReviewFixture starts a runner over a repository whose branch changed a.go, with an idle agent to review; autoSend is the daemon's review.auto_send.
+// newReviewFixture starts a runner over a repository whose branch changed a.go, with an idle session to review; autoSend is the daemon's review.auto_send.
 func newReviewFixture(t *testing.T, autoSend bool) *reviewFixture {
 	t.Helper()
 	st, err := store.Open(":memory:")
@@ -103,7 +103,7 @@ func newReviewFixture(t *testing.T, autoSend bool) *reviewFixture {
 	mock.StepDelay = 0
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
 	reg.Register(mock)
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func newReviewFixture(t *testing.T, autoSend bool) *reviewFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: ws.ID, Cwd: repo, Config: protocol.AgentConfig{Provider: mock.ID(), Model: "kaji-fast", Title: "Totals"}})
+	target, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: repo, Config: protocol.SessionConfig{Provider: mock.ID(), Model: "kaji-fast", Title: "Totals"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,28 +154,28 @@ func (f *reviewFixture) waitRun(t *testing.T, id string, cond func(protocol.Revi
 	return protocol.ReviewRun{}
 }
 
-func firstPrompt(t *testing.T, st *store.Store, agentID string) string {
+func firstPrompt(t *testing.T, st *store.Store, sessionID string) string {
 	t.Helper()
-	rows, err := st.ListTimelinePrompts(agentID)
+	rows, err := st.ListTimelinePrompts(sessionID)
 	if err != nil || len(rows) == 0 {
-		t.Fatalf("prompts of %s: %v (%d rows)", agentID, err, len(rows))
+		t.Fatalf("prompts of %s: %v (%d rows)", sessionID, err, len(rows))
 	}
 	return rows[0].Item.Text
 }
 
-// agentMessage returns the text of the newest message another agent sent to agentID, which its timeline keeps as an agent_message row.
-func agentMessage(t *testing.T, st *store.Store, agentID string) string {
+// sessionMessage returns the text of the newest message another session sent to sessionID, which its timeline keeps as a session_message row.
+func sessionMessage(t *testing.T, st *store.Store, sessionID string) string {
 	t.Helper()
-	rows, _, err := st.FetchTimelineTail(agentID, 200, false)
+	rows, _, err := st.FetchTimelineTail(sessionID, 200, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := len(rows) - 1; i >= 0; i-- {
-		if d := rows[i].Item.Detail; rows[i].Item.ToolName == "agent_message" && d != nil {
+		if d := rows[i].Item.Detail; rows[i].Item.ToolName == "session_message" && d != nil {
 			return d.Output
 		}
 	}
-	t.Fatalf("%s got no message from another agent", agentID)
+	t.Fatalf("%s got no message from another session", sessionID)
 	return ""
 }
 
@@ -192,7 +192,7 @@ func TestNoteOnFileTooLargeForTheDiff(t *testing.T) {
 	gitCmd(t, f.ws.Cwd, "merge", "-q", "--ff-only", "main")
 	writeFile(t, f.ws.Cwd, "rows.txt", rows+"last, edited\n")
 
-	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestReviewRunLifecycle(t *testing.T) {
 	ctx := context.Background()
 
 	// The mock reviewer keeps working while its prompt says to hang, so the run stays running until it is stopped.
-	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,8 +217,8 @@ func TestReviewRunLifecycle(t *testing.T) {
 	if res.Attached || run.Status != protocol.ReviewStatusRunning || run.Scope != protocol.ReviewScopeBranch || !slices.Equal(run.Checks, []string{protocol.ReviewDefaultCheck}) {
 		t.Fatalf("run = %+v", res)
 	}
-	reviewer, ok := f.am.Get(run.ReviewerAgentID)
-	if !ok || reviewer.ParentAgentID != f.target.ID || !protocol.IsReviewAgent(reviewer) || reviewer.Mode != "plan" || reviewer.Provider != f.target.Provider {
+	reviewer, ok := f.am.Get(run.ReviewerSessionID)
+	if !ok || reviewer.ParentSessionID != f.target.ID || !protocol.IsReviewSession(reviewer) || reviewer.Mode != "plan" || reviewer.Provider != f.target.Provider {
 		t.Fatalf("reviewer = %+v", reviewer)
 	}
 	prompt := firstPrompt(t, f.st, reviewer.ID)
@@ -232,14 +232,14 @@ func TestReviewRunLifecycle(t *testing.T) {
 	}
 
 	// A second request while the review runs joins it.
-	res2, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "overflow"}, RequestOptions{})
+	res2, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: f.target.ID, Focus: "overflow"}, RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !res2.Attached || res2.Run.ID != run.ID || res2.Run.Requests != 2 || res2.Run.Focus != "hang forever; overflow" {
 		t.Fatalf("attached = %+v", res2)
 	}
-	if _, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: reviewer.ID}, RequestOptions{}); err == nil {
+	if _, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: reviewer.ID}, RequestOptions{}); err == nil {
 		t.Fatal("a reviewer's own work was put under review")
 	}
 
@@ -248,7 +248,7 @@ func TestReviewRunLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if note.StartLine != 2 || note.EndLine != 2 || note.AnchorText != "func Total(xs []int) int {" || note.AuthorAgentID != reviewer.ID || note.AgentID != f.target.ID || note.Severity != protocol.ReviewSeverityError || run.Findings != (protocol.ReviewFindings{Total: 1, Errors: 1}) {
+	if note.StartLine != 2 || note.EndLine != 2 || note.AnchorText != "func Total(xs []int) int {" || note.AuthorSessionID != reviewer.ID || note.SessionID != f.target.ID || note.Severity != protocol.ReviewSeverityError || run.Findings != (protocol.ReviewFindings{Total: 1, Errors: 1}) {
 		t.Fatalf("note = %+v, findings %+v", note, run.Findings)
 	}
 	// The reviewer may leave the review out; the check gives the severity.
@@ -291,12 +291,12 @@ func TestReviewRunLifecycle(t *testing.T) {
 		t.Fatalf("done run = %+v", run)
 	}
 
-	// Sending delivers the open findings to the reviewed agent from the reviewer and marks them sent; dismissing archives the reviewer.
+	// Sending delivers the open findings to the reviewed session from the reviewer and marks them sent; dismissing archives the reviewer.
 	run, err = f.runner.Send(ctx, run.ID)
 	if err != nil || run.SentAt.IsZero() {
 		t.Fatalf("send = %+v, %v", run, err)
 	}
-	msg := agentMessage(t, f.st, f.target.ID)
+	msg := sessionMessage(t, f.st, f.target.ID)
 	if !strings.Contains(msg, "Please address these review findings:") || !strings.Contains(msg, "a.go:3 (error, check general)") || !strings.Contains(msg, "Total ignores its input.") {
 		t.Fatalf("findings message:\n%s", msg)
 	}
@@ -320,7 +320,7 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 	ctx := context.Background()
 
 	// A reviewer that stops without finish_review leaves a stopped run, whose findings are not sent by themselves.
-	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Scope: protocol.ReviewScopeWorkingTree, Focus: "hang forever"}, RequestOptions{})
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: f.target.ID, Scope: protocol.ReviewScopeWorkingTree, Focus: "hang forever"}, RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 	if _, _, err := f.runner.AddNote(ctx, NoteInput{ReviewID: res.Run.ID, Path: "a.go", StartLine: 3, Body: "Unfinished."}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.am.Abort(res.Run.ReviewerAgentID); err != nil {
+	if err := f.am.Abort(res.Run.ReviewerSessionID); err != nil {
 		t.Fatal(err)
 	}
 	stopped := f.waitRun(t, res.Run.ID, nil)
@@ -338,8 +338,8 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 		t.Fatalf("stopped run = %+v", stopped)
 	}
 
-	// A new review replaces the stopped one's card; once done, its findings go to the idle agent by themselves.
-	res, err = f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
+	// A new review replaces the stopped one's card; once done, its findings go to the idle session by themselves.
+	res, err = f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: f.target.ID, Focus: "hang forever"}, RequestOptions{})
 	if err != nil || res.Attached {
 		t.Fatalf("second review = %+v, %v", res, err)
 	}
@@ -352,14 +352,14 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 	if _, err := f.runner.Finish(res.Run.ID, "", "One finding.", protocol.ReviewVerdictChangesRequested); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.am.Abort(res.Run.ReviewerAgentID); err != nil {
+	if err := f.am.Abort(res.Run.ReviewerSessionID); err != nil {
 		t.Fatal(err)
 	}
 	done := f.waitRun(t, res.Run.ID, func(r protocol.ReviewRun) bool { return !r.SentAt.IsZero() })
 	if done.Status != protocol.ReviewStatusDone || done.SentAt.IsZero() || done.SendPending {
 		t.Fatalf("auto-sent run = %+v", done)
 	}
-	msg := agentMessage(t, f.st, f.target.ID)
+	msg := sessionMessage(t, f.st, f.target.ID)
 	if !strings.Contains(msg, "Return the sum of xs.") || strings.Contains(msg, "Unfinished.") {
 		t.Fatalf("auto-sent findings:\n%s", msg)
 	}
@@ -367,10 +367,10 @@ func TestReviewStoppedThenAutoSend(t *testing.T) {
 
 func TestReviewTurnScope(t *testing.T) {
 	f := newReviewFixture(t, false)
-	if _, err := f.runner.Request(context.Background(), protocol.ReviewRunRequest{AgentID: f.target.ID, Scope: protocol.ReviewTurnScope("turn-missing")}, RequestOptions{}); err == nil || !strings.Contains(err.Error(), "no checkpoint") {
+	if _, err := f.runner.Request(context.Background(), protocol.ReviewRunRequest{SessionID: f.target.ID, Scope: protocol.ReviewTurnScope("turn-missing")}, RequestOptions{}); err == nil || !strings.Contains(err.Error(), "no checkpoint") {
 		t.Fatalf("missing turn: %v", err)
 	}
-	if _, err := f.runner.Request(context.Background(), protocol.ReviewRunRequest{AgentID: f.target.ID, Scope: "everything"}, RequestOptions{}); err == nil {
+	if _, err := f.runner.Request(context.Background(), protocol.ReviewRunRequest{SessionID: f.target.ID, Scope: "everything"}, RequestOptions{}); err == nil {
 		t.Fatal("an unknown scope was accepted")
 	}
 }
@@ -381,11 +381,11 @@ func TestReviewLateVerdictAndModeClamp(t *testing.T) {
 
 	// A caller's mode ceiling clamps the reviewer's read-only mode, and the reviewer is then told not to edit.
 	clamp := func(string) (string, error) { return "default", nil }
-	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: f.target.ID, Focus: "hang forever"}, RequestOptions{ClampMode: clamp})
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: f.target.ID, Focus: "hang forever"}, RequestOptions{ClampMode: clamp})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewer, _ := f.am.Get(res.Run.ReviewerAgentID)
+	reviewer, _ := f.am.Get(res.Run.ReviewerSessionID)
 	if reviewer.Mode != "default" || !strings.Contains(firstPrompt(t, f.st, reviewer.ID), "Only read:") {
 		t.Fatalf("clamped reviewer = %+v", reviewer)
 	}
@@ -423,11 +423,11 @@ func TestNoteBelowRepositoryRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := f.am.Create(protocol.CreateAgentRequest{WorkspaceID: ws.ID, Cwd: sub, Config: protocol.AgentConfig{Provider: f.target.Provider, Model: "kaji-fast", Title: "Sub"}})
+	target, err := f.am.Create(protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: sub, Config: protocol.SessionConfig{Provider: f.target.Provider, Model: "kaji-fast", Title: "Sub"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{AgentID: target.ID, Focus: "hang forever"}, RequestOptions{})
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: target.ID, Focus: "hang forever"}, RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

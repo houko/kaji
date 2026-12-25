@@ -22,7 +22,7 @@ func (d *Daemon) clusterStatus() protocol.ClusterStatus {
 			continue
 		}
 		m.StartedAt = d.startedAt
-		m.RunningAgents = d.runningAgentCount()
+		m.RunningSessions = d.runningSessionCount()
 		m.Terminals = len(d.terminals.List(""))
 		// A balancer counts the workers it routes to this daemon.
 		if d.opts.ClusterStatus == nil && d.agentWorkers != nil {

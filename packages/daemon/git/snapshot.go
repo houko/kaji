@@ -118,13 +118,13 @@ func RestoreSnapshot(ctx context.Context, cwd, ref string) error {
 	return err
 }
 
-// PinRef points ref at an existing commit, such as a forked agent's copy of another agent's checkpoint, so git gc keeps the commit while ref exists.
+// PinRef points ref at an existing commit, such as a forked session's copy of another session's checkpoint, so git gc keeps the commit while ref exists.
 func PinRef(ctx context.Context, cwd, ref, sha string) error {
 	_, err := runGit(ctx, cwd, "update-ref", ref, sha)
 	return err
 }
 
-// DeleteRefs removes every ref under prefix, such as an agent's pinned checkpoints.
+// DeleteRefs removes every ref under prefix, such as a session's pinned checkpoints.
 func DeleteRefs(ctx context.Context, cwd, prefix string) error {
 	out, err := runGit(ctx, cwd, "for-each-ref", "--format=%(refname)", prefix)
 	if err != nil {

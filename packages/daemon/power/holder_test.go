@@ -101,18 +101,18 @@ func newTestHolder(mode protocol.KeepAwakeMode) (*Holder, *fakeSpawner, *fakeTim
 	return h, sp, tm, &changes
 }
 
-func TestHolderAgentModeRefCountsLeases(t *testing.T) {
-	h, sp, tm, _ := newTestHolder(protocol.KeepAwakeAgent)
+func TestHolderSessionModeRefCountsLeases(t *testing.T) {
+	h, sp, tm, _ := newTestHolder(protocol.KeepAwakeSession)
 	if h.Status().Active || len(sp.taken) != 0 {
-		t.Fatal("agent mode held an assertion with no leases")
+		t.Fatal("session mode held an assertion with no leases")
 	}
-	h.Set("agent:a", true)
-	h.Set("agent:a", true) // repeated updates for one agent count once
+	h.Set("session:a", true)
+	h.Set("session:a", true) // repeated updates for one session count once
 	h.Set("schedule-run:r", true)
 	if !h.Status().Active || len(sp.taken) != 1 || h.Leases() != 2 {
 		t.Fatalf("want one assertion for two leases, got %d assertions, %d leases", len(sp.taken), h.Leases())
 	}
-	h.Set("agent:a", false)
+	h.Set("session:a", false)
 	if len(tm.pending) != 0 || sp.held() != 1 {
 		t.Fatal("releasing one of two leases scheduled a release")
 	}
@@ -129,15 +129,15 @@ func TestHolderAgentModeRefCountsLeases(t *testing.T) {
 }
 
 func TestHolderDebounceKeepsAssertionAcrossTurns(t *testing.T) {
-	h, sp, tm, _ := newTestHolder(protocol.KeepAwakeAgent)
-	h.Set("agent:a", true)
-	h.Set("agent:a", false)
-	h.Set("agent:b", true) // a new turn inside the window cancels the release
+	h, sp, tm, _ := newTestHolder(protocol.KeepAwakeSession)
+	h.Set("session:a", true)
+	h.Set("session:a", false)
+	h.Set("session:b", true) // a new turn inside the window cancels the release
 	tm.fire()
 	if !h.Status().Active || len(sp.taken) != 1 || sp.held() != 1 {
 		t.Fatalf("a lease inside the debounce respawned or dropped the assertion: taken %d, held %d", len(sp.taken), sp.held())
 	}
-	h.Set("agent:b", false)
+	h.Set("session:b", false)
 	tm.fire()
 	if sp.held() != 0 {
 		t.Fatal("the assertion was not released after the last lease")
@@ -146,12 +146,12 @@ func TestHolderDebounceKeepsAssertionAcrossTurns(t *testing.T) {
 
 func TestHolderModes(t *testing.T) {
 	h, sp, _, changes := newTestHolder(protocol.KeepAwakeOff)
-	h.Set("agent:a", true)
+	h.Set("session:a", true)
 	if h.Status().Active {
 		t.Fatal("off mode held an assertion")
 	}
 	h.SetMode(protocol.KeepAwakeOn)
-	h.Set("agent:a", false)
+	h.Set("session:a", false)
 	if !h.Status().Active || sp.held() != 1 {
 		t.Fatal("on mode does not hold without leases")
 	}
@@ -169,13 +169,13 @@ func TestHolderModes(t *testing.T) {
 }
 
 func TestHolderCloseReleases(t *testing.T) {
-	h, sp, tm, _ := newTestHolder(protocol.KeepAwakeAgent)
-	h.Set("agent:a", true)
+	h, sp, tm, _ := newTestHolder(protocol.KeepAwakeSession)
+	h.Set("session:a", true)
 	h.Close()
 	if sp.held() != 0 || len(tm.pending) != 0 {
 		t.Fatal("Close did not release at once")
 	}
-	h.Set("agent:b", true)
+	h.Set("session:b", true)
 	if len(sp.taken) != 1 {
 		t.Fatal("a closed holder took a new assertion")
 	}
@@ -184,7 +184,7 @@ func TestHolderCloseReleases(t *testing.T) {
 func TestHolderRetriesAfterFailureAndLoss(t *testing.T) {
 	h, sp, tm, _ := newTestHolder(protocol.KeepAwakeOn)
 	sp.fail = errors.New("caffeinate not found")
-	h.SetMode(protocol.KeepAwakeAgent)
+	h.SetMode(protocol.KeepAwakeSession)
 	h.SetMode(protocol.KeepAwakeOn)
 	if len(sp.taken) != 1 {
 		t.Fatalf("taken = %d, want the first assertion only", len(sp.taken))
@@ -245,7 +245,7 @@ func TestHolderOnAnUnsupportedPlatformNeverTries(t *testing.T) {
 	sp := &fakeSpawner{}
 	tm := &fakeTimers{}
 	h := newHolder(protocol.KeepAwakeOn, sp.acquire, tm.after, ReleaseDelay, false, func(protocol.KeepAwakeStatus) {})
-	h.Set("agent:a", true)
+	h.Set("session:a", true)
 	if len(sp.taken) != 0 {
 		t.Fatalf("an unsupported platform tried %d assertions", len(sp.taken))
 	}

@@ -20,11 +20,11 @@ func (d *Daemon) handleCreateDemoWorkspace(ctx context.Context, client *wsClient
 	}
 	seedDemoGitRepo(ctx, dir)
 	resp, err := d.createWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           dir,
-		Title:         "kaji-demo",
-		CreatedBy:     workspaceCreator(client),
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"},
-		InitialPrompt: "Inspect the demo workspace and summarize the files.",
+		Cwd:            dir,
+		Title:          "kaji-demo",
+		CreatedBy:      workspaceCreator(client),
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"},
+		InitialPrompt:  "Inspect the demo workspace and summarize the files.",
 	})
 	d.sendSessionReply(client, protocol.MsgCreateDemoWorkspaceResp, sm.RequestID, resp, err)
 }

@@ -76,7 +76,7 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 
 	// The sidebar notice, among the sidebar's notices, names the heaviest process trees, each with a Stop.
 	fixture.OpenNotices(app, "host-pressure-notice")
-	app.WaitFor("text:Memory is slowing agents down", 3*time.Second)
+	app.WaitFor("text:Memory is slowing sessions down", 3*time.Second)
 	app.WaitFor("id:host-pressure-row-"+devServer.ID, 10*time.Second)
 	app.WaitFor("id:host-pressure-row-"+testWatch.ID, 10*time.Second)
 	app.Settle()
@@ -154,16 +154,12 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 	fixture.SelectSettingsSection(app, "daemon")
 	app.WaitFor("id:settings-host-pressure", 3*time.Second)
 	app.Press("id:settings-host-pressure")
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	var lastErr error
+	if !fixture.PollSettle(app, 5*time.Second, func() bool {
 		cfg, err := cl.GetDaemonConfig(ctx)
-		if err == nil && !cfg.HostPressureWarnings {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("host pressure warnings still on: %v", err)
-		}
-		app.Settle()
-		time.Sleep(50 * time.Millisecond)
+		lastErr = err
+		return err == nil && !cfg.HostPressureWarnings
+	}) {
+		t.Fatalf("host pressure warnings still on: %v", lastErr)
 	}
 }

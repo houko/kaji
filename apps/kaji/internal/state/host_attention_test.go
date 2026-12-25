@@ -12,8 +12,8 @@ import (
 
 // Every host's waits count whatever host Home's list is narrowed to, each host knows its own, and a host out of reach waits on nobody.
 func TestHostAttention(t *testing.T) {
-	waiting := func(ws string) ([]protocol.Workspace, []protocol.AgentSnapshot) {
-		return []protocol.Workspace{{ID: ws, Title: ws}}, []protocol.AgentSnapshot{{ID: "agent-" + ws, WorkspaceID: ws, Status: protocol.AgentStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError}}
+	waiting := func(ws string) ([]protocol.Workspace, []protocol.SessionSnapshot) {
+		return []protocol.Workspace{{ID: ws, Title: ws}}, []protocol.SessionSnapshot{{ID: "session-" + ws, WorkspaceID: ws, Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError}}
 	}
 	var s *AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -21,10 +21,10 @@ func TestHostAttention(t *testing.T) {
 		return core.View{}
 	}, nsgotest.Idiom(core.IdiomDesktop))
 	active := s.ActiveHostID.GetUntracked()
-	remoteWS, remoteAgents := waiting("deploy")
+	remoteWS, remoteSessions := waiting("deploy")
 	set := func(status RemoteHostStatus) {
-		s.RemoteAgents.Set(map[string]RemoteHost{
-			"build": {ID: "build", Name: "Build", Status: status, Workspaces: remoteWS, Agents: remoteAgents},
+		s.RemoteSessions.Set(map[string]RemoteHost{
+			"build": {ID: "build", Name: "Build", Status: status, Workspaces: remoteWS, Sessions: remoteSessions},
 			"quiet": {ID: "quiet", Name: "Quiet", Status: RemoteOnline},
 		})
 		app.Settle()

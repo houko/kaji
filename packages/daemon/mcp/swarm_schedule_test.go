@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -29,7 +29,7 @@ func (g *gated) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{Provider: "gated", Status: protocol.ProviderStatusReady, Enabled: true}
 }
 func (g *gated) Capabilities() protocol.AgentCapabilityFlags { return protocol.AgentCapabilityFlags{} }
-func (g *gated) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (g *gated) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
 func (g *gated) RunTurn(ctx context.Context, r providers.TurnRequest, _ providers.EventSink) (providers.TurnResult, error) {
@@ -64,7 +64,7 @@ func (g *gated) finish(n int) {
 	}
 }
 
-// worktreeOps creates workspaces the agent manager can use.
+// worktreeOps creates workspaces the session manager can use.
 type worktreeOps struct {
 	*fakeOps
 	st  *store.Store
@@ -85,7 +85,7 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	g := &gated{running: map[string]chan struct{}{}}
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
 	reg.Register(g)
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	if _, err := st.SaveWorkspace(protocol.Workspace{ID: "ws-lead", ProjectID: "proj", Cwd: dir}); err != nil {
 		t.Fatal(err)
 	}
-	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-lead", Cwd: dir, Config: protocol.AgentConfig{Provider: "gated", Title: "Lead"}})
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-lead", Cwd: dir, Config: protocol.SessionConfig{Provider: "gated", Title: "Lead"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,12 +184,12 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	settle("the queue is empty", 0)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		tl, err := am.FetchTimeline(protocol.FetchTimelineRequest{AgentID: lead.ID, Limit: 50})
+		tl, err := am.FetchTimeline(protocol.FetchTimelineRequest{SessionID: lead.ID, Limit: 50})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(tl.Rows) > 0 {
-			if got := tl.Rows[0].Item.Detail.Output; !strings.Contains(got, "All 20 agents") || !strings.Contains(got, "(Part 22) finished") || strings.Contains(got, "(Part 19)") {
+			if got := tl.Rows[0].Item.Detail.Output; !strings.Contains(got, "All 20 sessions") || !strings.Contains(got, "(Part 22) finished") || strings.Contains(got, "(Part 19)") {
 				t.Fatalf("the lead heard %q", got)
 			}
 			break

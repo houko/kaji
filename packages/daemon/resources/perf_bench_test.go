@@ -35,9 +35,9 @@ func makeSyntheticProcs(n, numOwners int) ([]procInfo, []Owner, time.Time) {
 	for i := range numOwners {
 		pid := 2 + i
 		owners = append(owners, Owner{
-			Kind:        protocol.ResourceKindAgent,
-			ID:          fmt.Sprintf("agent-%d", i),
-			Name:        fmt.Sprintf("Agent %d", i),
+			Kind:        protocol.ResourceKindSession,
+			ID:          fmt.Sprintf("session-%d", i),
+			Name:        fmt.Sprintf("Session %d", i),
 			WorkspaceID: fmt.Sprintf("ws-%d", i%5),
 			PID:         pid,
 			StartedAt:   now.Add(-procs[pid-1].Elapsed),
@@ -87,7 +87,7 @@ func BenchmarkHostListProcesses(b *testing.B) {
 func BenchmarkMonitorUsage_HostWithOwners(b *testing.B) {
 	ctx := context.Background()
 	owners := []Owner{
-		{Kind: protocol.ResourceKindAgent, ID: "self", Name: "test", PID: os.Getpid()},
+		{Kind: protocol.ResourceKindSession, ID: "self", Name: "test", PID: os.Getpid()},
 		{Kind: protocol.ResourceKindTerminal, ID: "parent", Name: "parent", PID: os.Getppid()},
 	}
 	m := New(Sources{Owners: func() []Owner { return owners }}, Options{})
@@ -159,7 +159,7 @@ func BenchmarkPressureObserve(b *testing.B) {
 	usage := make([]protocol.ResourceUsage, 50)
 	for i := range usage {
 		usage[i] = protocol.ResourceUsage{
-			Kind:        protocol.ResourceKindAgent,
+			Kind:        protocol.ResourceKindSession,
 			ID:          fmt.Sprintf("a-%d", i),
 			MemoryBytes: uint64((50-i)*100) << 20,
 			CPUPercent:  float64(i * 3),
@@ -179,7 +179,7 @@ func BenchmarkPressureObserve(b *testing.B) {
 func TestListProcessesForOwnersMatchesFull(t *testing.T) {
 	ctx := context.Background()
 	owners := []Owner{
-		{Kind: protocol.ResourceKindAgent, ID: "self", PID: os.Getpid()},
+		{Kind: protocol.ResourceKindSession, ID: "self", PID: os.Getpid()},
 		{Kind: protocol.ResourceKindScript, ID: "gone", PID: 99999999},
 	}
 	targeted, err := hostProvider{}.processesForOwners(ctx, owners)

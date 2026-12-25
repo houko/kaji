@@ -47,10 +47,10 @@ func (m *MockProvider) runDemoBackgroundWork(ctx context.Context, req TurnReques
 	if m.bg == nil {
 		m.bg = make(map[string]*mockBackground)
 	}
-	state := m.bg[req.AgentID]
+	state := m.bg[req.SessionID]
 	if state == nil {
 		state = &mockBackground{}
-		m.bg[req.AgentID] = state
+		m.bg[req.SessionID] = state
 	}
 	state.reporter = reporter
 	state.items = []BackgroundWorkInput{{
@@ -67,9 +67,9 @@ func (m *MockProvider) runDemoBackgroundWork(ctx context.Context, req TurnReques
 }
 
 // StopBackgroundWork stops a demo background item.
-func (m *MockProvider) StopBackgroundWork(_ context.Context, agentID, itemID string) error {
+func (m *MockProvider) StopBackgroundWork(_ context.Context, sessionID, itemID string) error {
 	m.bgMu.Lock()
-	state := m.bg[agentID]
+	state := m.bg[sessionID]
 	if state == nil {
 		m.bgMu.Unlock()
 		return errors.New("background work is no longer available")
@@ -94,11 +94,11 @@ func (m *MockProvider) StopBackgroundWork(_ context.Context, agentID, itemID str
 	return nil
 }
 
-// CloseSession ends every demo background item of an agent.
-func (m *MockProvider) CloseSession(agentID string) {
+// CloseSession ends every demo background item of a session.
+func (m *MockProvider) CloseSession(sessionID string) {
 	m.bgMu.Lock()
-	state := m.bg[agentID]
-	delete(m.bg, agentID)
+	state := m.bg[sessionID]
+	delete(m.bg, sessionID)
 	m.bgMu.Unlock()
 	if state != nil && len(state.items) > 0 {
 		state.reporter.OnBackgroundWork(nil)

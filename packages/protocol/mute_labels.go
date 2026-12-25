@@ -11,12 +11,12 @@ import (
 	"github.com/clipperhouse/uax29/v2/sentences"
 )
 
-// Notification mute, workspace tint and name-based label edits (Amp thread mute, colour and labels; Alma tab mute): a muted workspace or agent stays listed but stops notifying, a workspace carries a palette colour, and agents, plugins and the CLI add or remove labels by name.
+// Notification mute, workspace tint and name-based label edits (Amp thread mute, colour and labels; Alma tab mute): a muted workspace or session stays listed but stops notifying, a workspace carries a palette colour, and sessions, plugins and the CLI add or remove labels by name.
 const (
 	MsgWorkspaceMuteSetReq     = "workspace.mute.set.request"
 	MsgWorkspaceMuteSetResp    = "workspace.mute.set.response"
-	MsgAgentMuteSetReq         = "agent.mute.set.request"
-	MsgAgentMuteSetResp        = "agent.mute.set.response"
+	MsgSessionMuteSetReq       = "session.mute.set.request"
+	MsgSessionMuteSetResp      = "session.mute.set.response"
 	MsgWorkspaceColorSetReq    = "workspace.color.set.request"
 	MsgWorkspaceColorSetResp   = "workspace.color.set.response"
 	MsgWorkspaceLabelsEditReq  = "workspace.labels.edit.request"
@@ -33,11 +33,11 @@ type WorkspaceMuteRequest struct {
 	Until       *time.Time `json:"until,omitempty"`
 }
 
-// AgentMuteRequest mutes one agent's notifications until Until (indefinitely when nil), or unmutes it when Muted is false.
-type AgentMuteRequest struct {
-	AgentID string     `json:"agentId"`
-	Muted   bool       `json:"muted"`
-	Until   *time.Time `json:"until,omitempty"`
+// SessionMuteRequest mutes one session's notifications until Until (indefinitely when nil), or unmutes it when Muted is false.
+type SessionMuteRequest struct {
+	SessionID string     `json:"sessionId"`
+	Muted     bool       `json:"muted"`
+	Until     *time.Time `json:"until,omitempty"`
 }
 
 // MuteUntil validates a mute request at now and returns the end time to store: nil for an indefinite mute or an unmute.
@@ -65,16 +65,16 @@ func (w Workspace) IsMuted(now time.Time) bool { return mutedAt(w.Muted, w.Muted
 // MuteExpired reports whether the workspace still carries a mute whose end has passed, which the daemon clears on its next check.
 func (w Workspace) MuteExpired(now time.Time) bool { return w.Muted && !w.IsMuted(now) }
 
-// IsMuted reports whether the agent's notifications are muted at now; a mute whose end has passed no longer counts.
-func (a AgentSnapshot) IsMuted(now time.Time) bool { return mutedAt(a.Muted, a.MutedUntil, now) }
+// IsMuted reports whether the session's notifications are muted at now; a mute whose end has passed no longer counts.
+func (a SessionSnapshot) IsMuted(now time.Time) bool { return mutedAt(a.Muted, a.MutedUntil, now) }
 
-// MuteExpired reports whether the agent still carries a mute whose end has passed.
-func (a AgentSnapshot) MuteExpired(now time.Time) bool { return a.Muted && !a.IsMuted(now) }
+// MuteExpired reports whether the session still carries a mute whose end has passed.
+func (a SessionSnapshot) MuteExpired(now time.Time) bool { return a.Muted && !a.IsMuted(now) }
 
-// NotificationUrgent reports whether an attention event waits on the user (a permission or question prompt, a terminal asking for input), which a muted workspace or agent still notifies about while NotificationPreferences.MutedAllowUrgent is on.
+// NotificationUrgent reports whether an attention event waits on the user (a permission or question prompt, a terminal asking for input), which a muted workspace or session still notifies about while NotificationPreferences.MutedAllowUrgent is on.
 func (k NotificationKind) NotificationUrgent() bool {
 	switch k.Kind {
-	case "agent":
+	case "session":
 		return k.Reason == AttentionPermission
 	case "terminal":
 		return k.Reason == TerminalAttentionNeedsInput
@@ -111,7 +111,7 @@ func WorkspaceTint(w Workspace, projects []Project) string {
 
 // --- Name-based label edits ---
 
-// MaxLabelNameRunes bounds a label name an agent, plugin or the CLI creates.
+// MaxLabelNameRunes bounds a label name a session, plugin or the CLI creates.
 const MaxLabelNameRunes = 40
 
 // WorkspaceLabelsEditRequest adds and removes a workspace's labels by name. Names are trimmed and lowercased; an added name no label has yet creates one with a palette colour.
@@ -171,12 +171,12 @@ func NextLabelColor(existing []WorkspaceLabel) string {
 
 // --- Finished notification text ---
 
-// FinishedNotificationBodyRunes bounds the sentence a finished notification shows from the agent's last reply.
+// FinishedNotificationBodyRunes bounds the sentence a finished notification shows from the session's last reply.
 const FinishedNotificationBodyRunes = 140
 
-// WorkspaceAgentTitle is a finished notification's title: "<workspace> · <agent>", either part alone when the other is empty.
-func WorkspaceAgentTitle(workspaceTitle, agentTitle string) string {
-	w, a := strings.TrimSpace(workspaceTitle), strings.TrimSpace(agentTitle)
+// WorkspaceSessionTitle is a finished notification's title: "<workspace> · <session>", either part alone when the other is empty.
+func WorkspaceSessionTitle(workspaceTitle, sessionTitle string) string {
+	w, a := strings.TrimSpace(workspaceTitle), strings.TrimSpace(sessionTitle)
 	switch {
 	case w == "":
 		return a
@@ -186,7 +186,7 @@ func WorkspaceAgentTitle(workspaceTitle, agentTitle string) string {
 	return w + " · " + a
 }
 
-// FinishedNotificationBody is what a finished notification says: the workspace's agent-written status when it changed during the turn that just ended (turnStartedAt; zero when unknown), else the first sentence of the agent's last reply, cut to FinishedNotificationBodyRunes. It returns "" when neither has text.
+// FinishedNotificationBody is what a finished notification says: the workspace's session-written status when it changed during the turn that just ended (turnStartedAt; zero when unknown), else the first sentence of the session's last reply, cut to FinishedNotificationBodyRunes. It returns "" when neither has text.
 func FinishedNotificationBody(ws *Workspace, turnStartedAt time.Time, assistantMessage string) string {
 	if ws != nil && ws.Comment != "" && ws.CommentUpdatedAt != nil && !turnStartedAt.IsZero() && !ws.CommentUpdatedAt.Before(turnStartedAt) {
 		return clipRunes(strings.Join(strings.Fields(ws.Comment), " "), FinishedNotificationBodyRunes)

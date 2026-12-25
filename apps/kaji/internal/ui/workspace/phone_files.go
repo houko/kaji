@@ -87,7 +87,7 @@ func (f *phoneFiles) follow(cx *core.Scope) {
 			f.endSearch()
 		})
 	})
-	// The workspace's list changes with every refresh of the checkout, so the folder stays live while an agent works.
+	// The workspace's list changes with every refresh of the checkout, so the folder stays live while a session works.
 	cx.Effect(func() {
 		app.WorkspaceFiles.Get()
 		dir := f.dir.Get()
@@ -387,8 +387,8 @@ func (f *phoneFiles) attach(cx *core.Scope, e protocol.FileEntry) {
 	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
 		full = filepath.Join(ws.Cwd, filepath.FromSlash(e.Path))
 	}
-	app.PendingAttachments.Update(func(prev []protocol.AgentAttachment) []protocol.AgentAttachment {
-		return append(slices.Clone(prev), protocol.AgentAttachment{Type: "file", Name: path.Base(e.Path), Path: full})
+	app.PendingAttachments.Update(func(prev []protocol.SessionAttachment) []protocol.SessionAttachment {
+		return append(slices.Clone(prev), protocol.SessionAttachment{Type: "file", Name: path.Base(e.Path), Path: full})
 	})
 	app.ActivePane.Set(state.PaneChat)
 }

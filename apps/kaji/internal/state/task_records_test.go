@@ -49,8 +49,8 @@ func TestTaskRuleSnapshotsAndRetries(t *testing.T) {
 	}
 	req := protocol.CreateWorkspaceRequest{ProjectID: "a", InitialPrompt: "hi"}
 	s.applyCreationRules(&req)
-	if req.InitialAgent == nil || req.InitialAgent.Provider != "demo" || len(req.InitialAgent.Rules) != 1 {
-		t.Fatalf("rules of a workspace started with a prompt alone: %+v", req.InitialAgent)
+	if req.InitialSession == nil || req.InitialSession.Provider != "demo" || len(req.InitialSession.Rules) != 1 {
+		t.Fatalf("rules of a workspace started with a prompt alone: %+v", req.InitialSession)
 	}
 	if len(s.taskRules("b")) != 0 {
 		t.Fatal("project rules leaked")

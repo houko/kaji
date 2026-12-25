@@ -63,27 +63,27 @@ func ClaudeLiveReply(t *testing.T) {
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Fix the login", InitialAgent: &protocol.AgentConfig{Provider: "claude", Title: "Fix the login"}, InitialPrompt: "Why does the login fail?"})
-	if err != nil || res.Agent == nil {
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Fix the login", InitialSession: &protocol.SessionConfig{Provider: "claude", Title: "Fix the login"}, InitialPrompt: "Why does the login fail?"})
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
-	app.WaitFor("id:agent-conversation >> text:/before the redirect/ >> nth=0", 10*time.Second)
-	app.WaitFor("id:agent-conversation >> id:turn-elapsed", 3*time.Second)
+	app.WaitFor("id:session-conversation >> text:/before the redirect/ >> nth=0", 10*time.Second)
+	app.WaitFor("id:session-conversation >> id:turn-elapsed", 3*time.Second)
 	app.Screenshot("claude-live-reply/01-writing")
 
 	if err := os.WriteFile(finish, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:agent-conversation >> text:/a minute early/ >> nth=0", 10*time.Second)
+	app.WaitFor("id:session-conversation >> text:/a minute early/ >> nth=0", 10*time.Second)
 	app.WaitForGone("id:turn-elapsed", 8*time.Second)
 	app.Settle()
 	app.Screenshot("claude-live-reply/02-written")
-	if app.Exists("id:agent-conversation >> text:/before the redirect/ >> nth=1") {
+	if app.Exists("id:session-conversation >> text:/before the redirect/ >> nth=1") {
 		t.Fatal("the finished reply shows its text twice")
 	}
-	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: res.Agent.ID})
+	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: res.Session.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -59,7 +59,7 @@ func TestVoiceLocalCancellation(t *testing.T) {
 		{name: "mute", change: func(s *AppState) { s.VoiceMuted.Set(true) }, want: "draft"},
 		{name: "edit", change: func(s *AppState) { s.ComposerDraft.Set("manual") }, want: "manual", goesOn: true},
 		{name: "send", change: func(s *AppState) { s.EndDictation(); s.ComposerDraft.Set("") }},
-		{name: "agent", change: func(s *AppState) { s.SelectedAgentID.Set("other") }},
+		{name: "session", change: func(s *AppState) { s.SelectedSessionID.Set("other") }},
 		{name: "workspace", change: func(s *AppState) { s.SelectedWorkspaceID.Set("other") }},
 		{name: "host", change: func(s *AppState) { s.ActiveHostID.Set("other") }},
 	} {

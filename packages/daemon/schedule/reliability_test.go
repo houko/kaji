@@ -38,24 +38,24 @@ func (f *fixture) useClock(t *testing.T) *fakeClock {
 	return clk
 }
 
-// busyAgent returns an agent whose demo turn never finishes until it is aborted.
-func (f *fixture) busyAgent(t *testing.T) protocol.AgentSnapshot {
+// busySession returns a session whose demo turn never finishes until it is aborted.
+func (f *fixture) busySession(t *testing.T) protocol.SessionSnapshot {
 	t.Helper()
-	ag := f.idleAgent(t)
-	if _, err := f.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "hang forever"}); err != nil {
+	ag := f.idleSession(t)
+	if _, err := f.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hang forever"}); err != nil {
 		t.Fatal(err)
 	}
 	return ag
 }
 
-func (f *fixture) abortAndWait(t *testing.T, agentID string) {
+func (f *fixture) abortAndWait(t *testing.T, sessionID string) {
 	t.Helper()
-	if err := f.agents.Abort(agentID); err != nil {
+	if err := f.sessions.Abort(sessionID); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if _, err := f.agents.WaitForFinish(ctx, agentID); err != nil {
+	if _, err := f.sessions.WaitForFinish(ctx, sessionID); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -84,12 +84,12 @@ func (f *fixture) waitRuntime(t *testing.T, cond func(protocol.ScheduleRuntimeSn
 	}
 }
 
-// A heartbeat due while its agent works is deferred with growing backoff instead of failing, leaves no run record, and runs once the agent is free.
-func TestHeartbeatDefersWhileAgentBusy(t *testing.T) {
+// A heartbeat due while its session works is deferred with growing backoff instead of failing, leaves no run record, and runs once the session is free.
+func TestHeartbeatDefersWhileSessionBusy(t *testing.T) {
 	f := newFixture(t)
 	clk := f.useClock(t)
-	ag := f.busyAgent(t)
-	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetAgentID: ag.ID})
+	ag := f.busySession(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetSessionID: ag.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestHeartbeatDefersWhileAgentBusy(t *testing.T) {
 	start := clk.Now()
 	f.runner.fire(sc.ID)
 	got, _ := f.runner.Get(sc.ID)
-	if d := got.Deferred; d == nil || d.Count != 1 || d.LastReason != protocol.ScheduleDeferAgentRunning || !d.Since.Equal(start) || !d.RetryAt.Equal(start.Add(time.Minute)) {
+	if d := got.Deferred; d == nil || d.Count != 1 || d.LastReason != protocol.ScheduleDeferSessionRunning || !d.Since.Equal(start) || !d.RetryAt.Equal(start.Add(time.Minute)) {
 		t.Fatalf("first deferral: %+v", got.Deferred)
 	}
 	if got.RunCount != 0 || got.LastStatus != "" || len(f.runs(t, sc.ID)) != 0 {
@@ -122,13 +122,13 @@ func TestHeartbeatDefersWhileAgentBusy(t *testing.T) {
 
 	// A manual run is not deferred: it fails at once without a record.
 	if _, err := f.runner.RunOnce(sc.ID); err == nil {
-		t.Fatal("a manual run into a busy agent succeeded")
+		t.Fatal("a manual run into a busy session succeeded")
 	}
 	if n := len(f.runs(t, sc.ID)); n != 0 {
 		t.Fatalf("a refused manual run left %d records", n)
 	}
 
-	// The agent is free and the retry is due: the run reaches it and the deferral ends.
+	// The session is free and the retry is due: the run reaches it and the deferral ends.
 	f.abortAndWait(t, ag.ID)
 	f.runner.reconcile(clk.Advance(2*time.Minute), false)
 	got = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
@@ -140,12 +140,12 @@ func TestHeartbeatDefersWhileAgentBusy(t *testing.T) {
 	}
 }
 
-// Someone who just messaged the agent keeps its heartbeats away for a minute; a manual run is the user's own request and goes through.
+// Someone who just messaged the session keeps its heartbeats away for a minute; a manual run is the user's own request and goes through.
 func TestHeartbeatYieldsToRecentUserInput(t *testing.T) {
 	f := newFixture(t)
 	clk := f.useClock(t)
-	ag := f.idleAgent(t)
-	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetAgentID: ag.ID})
+	ag := f.idleSession(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetSessionID: ag.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestHeartbeatYieldsToRecentUserInput(t *testing.T) {
 	}
 	got = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
 	if got.Deferred != nil {
-		t.Fatalf("a run that reached the agent keeps the deferral: %+v", got.Deferred)
+		t.Fatalf("a run that reached the session keeps the deferral: %+v", got.Deferred)
 	}
 
 	// A minute later the conversation no longer holds the heartbeat back.
@@ -175,8 +175,8 @@ func TestHeartbeatYieldsToRecentUserInput(t *testing.T) {
 // Pausing a deferred schedule drops its deferral.
 func TestPauseClearsDeferral(t *testing.T) {
 	f := newFixture(t)
-	ag := f.busyAgent(t)
-	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetAgentID: ag.ID})
+	ag := f.busySession(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetSessionID: ag.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestRunSlotsCapAndWaitInOrder(t *testing.T) {
 	mu.Unlock()
 
 	// The long run ends (as when the stall watchdog stops its turn): its slot goes to b, then to c.
-	f.abortAndWait(t, run.AgentID)
+	f.abortAndWait(t, run.SessionID)
 	f.waitSchedule(t, c.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
 	bRuns, cRuns := f.runs(t, b.ID), f.runs(t, c.ID)
 	if len(bRuns) != 1 || len(cRuns) != 1 || bRuns[0].FinishedAt == nil || cRuns[0].StartedAt.Before(*bRuns[0].FinishedAt) {
@@ -298,9 +298,9 @@ func TestStallOverrideFollowsSchedulesConfig(t *testing.T) {
 func TestSettledRunEndsDeferral(t *testing.T) {
 	f := newFixture(t)
 	clk := f.useClock(t)
-	ag := f.busyAgent(t)
+	ag := f.busySession(t)
 	sc, err := f.runner.Create(protocol.Schedule{
-		Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetAgentID: ag.ID,
+		Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetSessionID: ag.ID,
 		PreRun: &protocol.ScheduleHook{Command: "exit 2"},
 	})
 	if err != nil {
@@ -308,7 +308,7 @@ func TestSettledRunEndsDeferral(t *testing.T) {
 	}
 	f.runner.fire(sc.ID)
 	if got, _ := f.runner.Get(sc.ID); got.Deferred == nil {
-		t.Fatal("the run into a busy agent was not deferred")
+		t.Fatal("the run into a busy session was not deferred")
 	}
 	f.abortAndWait(t, ag.ID)
 	f.runner.reconcile(clk.Advance(time.Minute), false)
@@ -324,11 +324,11 @@ func TestSettledRunEndsDeferral(t *testing.T) {
 	}
 }
 
-// A fire that overlaps the schedule's own run in flight is skipped, not deferred: the agent is busy with that very run.
+// A fire that overlaps the schedule's own run in flight is skipped, not deferred: the session is busy with that very run.
 func TestOverlappingFireIsNotDeferred(t *testing.T) {
 	f := newFixture(t)
-	ag := f.idleAgent(t)
-	sc, err := f.runner.Create(protocol.Schedule{Name: "Long round", Cron: "0 0 1 1 *", Prompt: "hang forever", TargetAgentID: ag.ID})
+	ag := f.idleSession(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "Long round", Cron: "0 0 1 1 *", Prompt: "hang forever", TargetSessionID: ag.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

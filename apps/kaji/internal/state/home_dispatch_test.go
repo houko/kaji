@@ -58,7 +58,7 @@ func TestHomeUnassignedAndAttachmentRecovery(t *testing.T) {
 	if h.Draft() != "first" {
 		t.Fatal("lost unassigned draft")
 	}
-	att := protocol.AgentAttachment{Type: "uploaded_file", Name: "spec.md", Path: "/a/.kaji/uploads/one-spec.md"}
+	att := protocol.SessionAttachment{Type: "uploaded_file", Name: "spec.md", Path: "/a/.kaji/uploads/one-spec.md"}
 	h.addAttachment(homeKey("local", h.Project()), att)
 	h.SetProject("b")
 	h.SetDraft("other")

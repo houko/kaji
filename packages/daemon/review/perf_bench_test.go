@@ -117,3 +117,47 @@ func TestLoadChecksCacheInvalidatesOnEdit(t *testing.T) {
 		t.Fatalf("after update got %+v", c)
 	}
 }
+
+func TestSelectIndexParity(t *testing.T) {
+	checks := []protocol.ReviewCheck{
+		DefaultCheck(),
+		{Name: "ext-go", Globs: []string{"*.go"}, Body: "b"},
+		{Name: "suffix-test", Globs: []string{"*_test.go"}, Body: "b"},
+		{Name: "double-ext", Globs: []string{"*.tar.gz"}, Body: "b"},
+		{Name: "prefix-docker", Globs: []string{"Dockerfile*"}, Body: "b"},
+		{Name: "dir-prefix", Globs: []string{"api/**"}, Body: "b"},
+		{Name: "dir-exact-file", Globs: []string{"README.md"}, Body: "b"},
+		{Name: "path-exact", Globs: []string{"pkg/sub/file.go"}, Body: "b"},
+		{Name: "dir-suffix", Globs: []string{"pkg/**/*.tsx"}, Body: "b"},
+		{Name: "doublestar-complex", Globs: []string{"[a-z]?.go"}, Body: "b"},
+		{Name: "non-ascii", Globs: []string{"日本語*"}, Body: "b"},
+		{Name: "any", Globs: []string{"**"}, Body: "b"},
+		{Name: "miss", Globs: []string{"*.rs", "crates/**/*.rs"}, Body: "b"},
+	}
+	fileSets := [][]string{
+		{"pkg/sub/file.go", "README.md", "Dockerfile.prod", "archive.tar.gz"},
+		{"api", "a1.go", "日本語file.txt"},
+		{"pkg/web/Button.tsx", "pkg/web/foo_test.go"},
+		{"unrelated/data.bin"},
+	}
+	for _, files := range fileSets {
+		got, err := Select(checks, nil, files)
+		if err != nil {
+			t.Fatalf("Select(%v): %v", files, err)
+		}
+		var want []protocol.ReviewCheck
+		for _, c := range checks {
+			if Applies(c, files) {
+				want = append(want, c)
+			}
+		}
+		if len(got) != len(want) {
+			t.Fatalf("files=%v: got %d checks, want %d", files, len(got), len(want))
+		}
+		for i := range want {
+			if got[i].Name != want[i].Name {
+				t.Fatalf("files=%v: got[%d]=%q want %q", files, i, got[i].Name, want[i].Name)
+			}
+		}
+	}
+}

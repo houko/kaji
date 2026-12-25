@@ -60,7 +60,7 @@ func TestEvaluateCleanupRules(t *testing.T) {
 		{name: "pinned", in: base(func(in *cleanupInput) { in.ws.Pinned = true; in.git = merged }), rules: all, action: protocol.CleanupKeep, keep: protocol.KeepPinned},
 		{name: "merged and clean", in: base(func(in *cleanupInput) { in.git = merged }), rules: all, action: protocol.CleanupDelete, reason: protocol.CleanupReasonMerged},
 		{name: "merged but touched within the grace hour", in: base(func(in *cleanupInput) { in.git = merged; in.lastActivity = now.Add(-10 * time.Minute) }), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonMerged, keep: protocol.KeepRecentlyActive},
-		{name: "merged with a running agent", in: base(func(in *cleanupInput) { in.git = merged; in.agentRunning = true }), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonMerged, keep: protocol.KeepAgentRunning},
+		{name: "merged with a running session", in: base(func(in *cleanupInput) { in.git = merged; in.sessionRunning = true }), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonMerged, keep: protocol.KeepSessionRunning},
 		{name: "merged with a busy terminal", in: base(func(in *cleanupInput) { in.git = merged; in.terminalRunning = true }), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonMerged, keep: protocol.KeepTerminalRunning},
 		{name: "merged while setup runs", in: base(func(in *cleanupInput) { in.git = merged; in.setupRunning = true }), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonMerged, keep: protocol.KeepSetupRunning},
 		{name: "merged with uncommitted changes", in: base(func(in *cleanupInput) { in.git = merged; in.git.Dirty = true }), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonMerged, keep: protocol.KeepUncommitted},
@@ -83,7 +83,7 @@ func TestEvaluateCleanupRules(t *testing.T) {
 		{name: "hand-picked without a rule", in: base(func(in *cleanupInput) { in.lastActivity = now }), mode: cleanupMode{manual: true}, action: protocol.CleanupDelete, reason: protocol.CleanupReasonManual},
 		{name: "hand-picked dirty worktree", in: base(func(in *cleanupInput) { in.git.Dirty = true }), mode: cleanupMode{manual: true}, action: protocol.CleanupKeep, reason: protocol.CleanupReasonManual, keep: protocol.KeepUncommitted},
 		{name: "hand-picked dirty worktree deleted anyway", in: base(func(in *cleanupInput) { in.git.Dirty = true; in.localFiles = risky }), mode: cleanupMode{manual: true, force: true}, action: protocol.CleanupDelete, reason: protocol.CleanupReasonManual},
-		{name: "force never overrides a running agent", in: base(func(in *cleanupInput) { in.agentRunning = true }), mode: cleanupMode{manual: true, force: true}, action: protocol.CleanupKeep, reason: protocol.CleanupReasonManual, keep: protocol.KeepAgentRunning},
+		{name: "force never overrides a running session", in: base(func(in *cleanupInput) { in.sessionRunning = true }), mode: cleanupMode{manual: true, force: true}, action: protocol.CleanupKeep, reason: protocol.CleanupReasonManual, keep: protocol.KeepSessionRunning},
 		{name: "force never overrides a running schedule run", in: base(func(in *cleanupInput) { in.scheduleRun = protocol.ScheduleRunRunning }), mode: cleanupMode{manual: true, force: true}, action: protocol.CleanupKeep, reason: protocol.CleanupReasonManual, keep: protocol.KeepScheduleRunning},
 	}
 	for _, tc := range cases {
