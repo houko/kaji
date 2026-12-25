@@ -5,7 +5,6 @@ package gitcmd
 import (
 	"context"
 	"fmt"
-	"os"
 	"strconv"
 	"time"
 
@@ -22,10 +21,7 @@ func NewForgeCmd() *cobra.Command {
 	cmd.PersistentFlags().StringVar(&cwd, "cwd", "", "Repository path (default: current directory)")
 
 	withClient := func(timeout time.Duration, fn func(ctx context.Context, cl *client.Client, dir string) error) error {
-		dir := cwd
-		if dir == "" {
-			dir, _ = os.Getwd()
-		}
+		dir := checkoutDir(cwd)
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -173,7 +169,14 @@ func NewForgeCmd() *cobra.Command {
 				return err
 			}
 			return withClient(60*time.Second, func(ctx context.Context, cl *client.Client, dir string) error {
-				return cl.MergeChangeRequest(ctx, dir, n, method)
+				if err := forgeReady(ctx, cl, dir); err != nil {
+					return err
+				}
+				if err := cl.MergeChangeRequest(ctx, dir, n, method); err != nil {
+					return err
+				}
+				cmdutil.PrintDone("merged", "", fmt.Sprintf("Merged #%d", n))
+				return nil
 			})
 		},
 	}
@@ -190,7 +193,14 @@ func NewForgeCmd() *cobra.Command {
 				return err
 			}
 			return withClient(60*time.Second, func(ctx context.Context, cl *client.Client, dir string) error {
-				return cl.SetChangeRequestAutoMerge(ctx, protocol.ForgeAutoMergeRequest{Cwd: dir, Number: n, Method: method, Enabled: !disable})
+				if err := forgeReady(ctx, cl, dir); err != nil {
+					return err
+				}
+				if err := cl.SetChangeRequestAutoMerge(ctx, protocol.ForgeAutoMergeRequest{Cwd: dir, Number: n, Method: method, Enabled: !disable}); err != nil {
+					return err
+				}
+				printAutoMerge(!disable)
+				return nil
 			})
 		},
 	}
@@ -198,6 +208,7 @@ func NewForgeCmd() *cobra.Command {
 	autoMergeCmd.Flags().BoolVar(&disable, "disable", false, "Disable auto-merge instead of enabling it")
 
 	cmd.AddCommand(infoCmd, prsCmd, issuesCmd, searchCmd, checksCmd, mergeCmd, autoMergeCmd)
+	cmd.AddCommand(newForgeShowCmd(&cwd), newForgeAccountsCmd(), newForgeReposCmd())
 	return cmd
 }
 

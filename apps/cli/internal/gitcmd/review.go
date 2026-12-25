@@ -84,7 +84,7 @@ func NewReviewCmd() *cobra.Command {
 	f.StringVar(&focus, "focus", "", "Extra guidance for the reviewer")
 	f.BoolVar(&wait, "wait", false, "Wait for the reviewer's verdict and print its findings")
 	f.StringVar(&waitTimeout, "wait-timeout", "", "Maximum time to wait (e.g. 10m). Default: no limit")
-	cmd.AddCommand(newReviewChecksCmd())
+	cmd.AddCommand(newReviewChecksCmd(), newReviewListCmd(), newReviewSendCmd(), newReviewAckCmd(), newReviewNoteCmd())
 	return cmd
 }
 
@@ -186,13 +186,7 @@ func printReview(out reviewResult, waited bool) {
 		fmt.Println(run.Summary)
 	}
 	for _, n := range out.Findings {
-		loc := fmt.Sprintf("%s:%d", n.File, n.StartLine+1)
-		if n.EndLine > n.StartLine {
-			loc = fmt.Sprintf("%s:%d-%d", n.File, n.StartLine+1, n.EndLine+1)
-		}
-		if n.OnOldSide() {
-			loc += " (removed)"
-		}
+		loc := noteLocation(n)
 		check := ""
 		if n.Check != "" {
 			check = " " + n.Check

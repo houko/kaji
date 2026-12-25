@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -17,13 +18,7 @@ import (
 
 // withCheckoutClient dials the daemon for one checkout command, resolving --cwd to the working directory when empty.
 func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
-	if *cwd == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			return err
-		}
-		*cwd = wd
-	}
+	*cwd = checkoutDir(*cwd)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -34,11 +29,28 @@ func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.
 	return fn(ctx, cl)
 }
 
-// describeCheckoutError adds the conflicting files of a MERGE_CONFLICT to its message.
+// checkoutDir is the --cwd of a command as the daemon needs it: the working directory when empty, and a relative path made absolute, since the daemon runs elsewhere. A path that does not exist here names a directory on the daemon's computer and stays as given.
+func checkoutDir(dir string) string {
+	if dir == "" {
+		wd, _ := os.Getwd()
+		return wd
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		if _, err := os.Stat(abs); err == nil {
+			return abs
+		}
+	}
+	return dir
+}
+
+// describeCheckoutError adds the conflicting files of a MERGE_CONFLICT, or what a hook or the remote printed, to its message.
 func describeCheckoutError(err error) error {
 	var ce *protocol.CheckoutError
 	if errors.As(err, &ce) && len(ce.ConflictFiles) > 0 {
 		return fmt.Errorf("%s (%s): %s", ce.Message, ce.Code, strings.Join(ce.ConflictFiles, ", "))
+	}
+	if ce != nil && ce.Output != "" {
+		return fmt.Errorf("%s (%s)\n%s", ce.Message, ce.Code, ce.Output)
 	}
 	return err
 }
@@ -108,20 +120,27 @@ func NewCheckoutCmd() *cobra.Command {
 	}
 
 	var mode, diffBase, diffFrom, diffTo string
-	var ignoreWS bool
+	var ignoreWS, loadAll, patches bool
+	var diffPaths []string
 	diffCmd := &cobra.Command{
 		Use:   "diff",
 		Short: "Show changed files (modes: working_tree, staged, branch_base, all, turn)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withCheckoutClient(&cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
-				resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: protocol.CheckoutDiffMode(mode), BaseRef: diffBase, IgnoreWhitespace: ignoreWS, FromRef: diffFrom, ToRef: diffTo})
+				resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: protocol.CheckoutDiffMode(mode), BaseRef: diffBase, IgnoreWhitespace: ignoreWS, FromRef: diffFrom, ToRef: diffTo, Paths: diffPaths, LoadGenerated: loadAll})
 				if err != nil {
 					return err
 				}
 				if resp.Error != nil {
 					return resp.Error
 				}
-				cmdutil.PrintOutput(resp, func() { printDiffFiles(resp.Files, resp.Truncated) })
+				cmdutil.PrintOutput(resp, func() {
+					if patches {
+						printDiffPatches(resp.Files)
+						return
+					}
+					printDiffFiles(resp.Files, resp.Truncated)
+				})
 				return nil
 			})
 		},
@@ -131,6 +150,10 @@ func NewCheckoutCmd() *cobra.Command {
 	diffCmd.Flags().BoolVarP(&ignoreWS, "ignore-whitespace", "w", false, "Ignore whitespace-only changes")
 	diffCmd.Flags().StringVar(&diffFrom, "from", "", "Start checkpoint of a turn diff")
 	diffCmd.Flags().StringVar(&diffTo, "to", "", "End checkpoint of a turn diff (the working tree when empty)")
+
+	diffCmd.Flags().StringArrayVar(&diffPaths, "path", nil, "Only this file, relative to the repository root (repeatable)")
+	diffCmd.Flags().BoolVar(&loadAll, "load", false, "With --path, load files the diff leaves out as generated or past its size cap")
+	diffCmd.Flags().BoolVar(&patches, "patch", false, "Print the patches instead of the list of files")
 
 	var commitPath string
 	showCmd := &cobra.Command{
@@ -167,6 +190,9 @@ func NewCheckoutCmd() *cobra.Command {
 				return err
 			}
 			return withCheckoutClient(&cwd, 2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				if err := forgeReady(ctx, cl, cwd); err != nil {
+					return err
+				}
 				if err := cl.MergePRWithMethod(ctx, cwd, n, method); err != nil {
 					return err
 				}
@@ -196,7 +222,14 @@ func NewCheckoutCmd() *cobra.Command {
 				m = ""
 			}
 			return withCheckoutClient(&cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
-				return cl.SetPRAutoMerge(ctx, cwd, n, enabled, m)
+				if err := forgeReady(ctx, cl, cwd); err != nil {
+					return err
+				}
+				if err := cl.SetPRAutoMerge(ctx, cwd, n, enabled, m); err != nil {
+					return err
+				}
+				printAutoMerge(enabled)
+				return nil
 			})
 		},
 	}
@@ -248,6 +281,7 @@ func NewCheckoutCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(mergeCmd, mergeFromBaseCmd, renameCmd, diffCmd, showCmd, prMergeCmd, autoMergeCmd, checkCmd, timelineCmd)
+	addCheckoutGitCommands(cmd, &cwd)
 	return cmd
 }
 
@@ -264,22 +298,53 @@ func optionalPRNumber(args []string) (int, error) {
 
 func printDiffFiles(files []protocol.CheckoutDiffFile, truncated bool) {
 	for _, f := range files {
-		note := ""
-		switch {
-		case f.Binary:
-			note = " (binary)"
-		case f.TooLarge:
-			note = " (too large)"
-		case f.Deferred && f.Generated:
-			note = " (generated, not loaded)"
-		case f.Deferred:
-			note = " (not loaded)"
-		case f.Generated:
-			note = " (generated)"
+		path := f.Path
+		if f.OldPath != "" && f.OldPath != f.Path {
+			path = f.OldPath + " -> " + f.Path
 		}
-		fmt.Printf("%-10s +%-5d -%-5d %s%s\n", f.Status, f.Additions, f.Deletions, f.Path, note)
+		fmt.Printf("%-10s +%-5d -%-5d %s%s\n", f.Status, f.Additions, f.Deletions, path, diffFileNote(f))
 	}
 	if truncated {
 		fmt.Println("(diff size cap reached; later files list stats only)")
+	}
+}
+
+// diffFileNote says why a file's contents are missing or matter less, or is empty.
+func diffFileNote(f protocol.CheckoutDiffFile) string {
+	generated := "generated"
+	if f.GeneratedReason != "" {
+		generated += ": " + f.GeneratedReason
+	}
+	switch {
+	case f.Binary:
+		return " (binary)"
+	case f.TooLarge:
+		return " (too large)"
+	case f.Deferred && f.Generated:
+		return " (" + generated + ", not loaded)"
+	case f.Deferred:
+		return " (not loaded)"
+	case f.Generated:
+		return " (" + generated + ")"
+	}
+	return ""
+}
+
+func printDiffPatches(files []protocol.CheckoutDiffFile) {
+	for _, f := range files {
+		switch {
+		case f.Patch != "":
+			fmt.Print(f.Patch)
+			if !strings.HasSuffix(f.Patch, "\n") {
+				fmt.Println()
+			}
+		case f.Status == "untracked" && f.NewContent != "":
+			fmt.Printf("untracked file %s\n", f.Path)
+			for _, line := range strings.Split(strings.TrimSuffix(f.NewContent, "\n"), "\n") {
+				fmt.Println("+" + line)
+			}
+		default:
+			fmt.Printf("%s file %s%s\n", f.Status, f.Path, diffFileNote(f))
+		}
 	}
 }

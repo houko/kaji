@@ -74,7 +74,7 @@ require (
 	github.com/mdlayher/netlink v1.11.2 // indirect
 	github.com/mdlayher/socket v0.7.0 // indirect
 	github.com/mitchellh/go-ps v1.0.0 // indirect
-	github.com/modelcontextprotocol/go-sdk v1.9.1 // indirect
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224214541-e6336c2589c6 // indirect
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 // indirect

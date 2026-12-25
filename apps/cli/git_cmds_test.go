@@ -1,0 +1,733 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// scriptedAgent runs a function of the test as its turn.
+type scriptedAgent struct {
+	mu      sync.Mutex
+	turn    func(context.Context, providers.TurnRequest) error
+	prompts []string
+}
+
+func (*scriptedAgent) ID() string { return "gitscript" }
+func (*scriptedAgent) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
+	return protocol.ProviderSnapshotEntry{Provider: "gitscript", Label: "Scripted", Status: protocol.ProviderStatusReady, Enabled: true,
+		Models: []protocol.AgentModelDefinition{{Provider: "gitscript", ID: "script", Label: "Script", IsDefault: true}}}
+}
+func (*scriptedAgent) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{SupportsMcpServers: true}
+}
+func (*scriptedAgent) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+	return nil, nil
+}
+func (a *scriptedAgent) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	if strings.HasPrefix(r.AgentID, "metadata-") {
+		return providers.TurnResult{}, errors.New("metadata turns are not scripted")
+	}
+	a.mu.Lock()
+	a.prompts = append(a.prompts, r.Prompt)
+	turn := a.turn
+	a.mu.Unlock()
+	if turn != nil {
+		if err := turn(ctx, r); err != nil {
+			return providers.TurnResult{}, err
+		}
+	}
+	sink.OnAssistantDelta("Done.")
+	return providers.TurnResult{LastText: "Done."}, nil
+}
+
+func (a *scriptedAgent) script(turn func(context.Context, providers.TurnRequest) error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.turn = turn
+}
+
+func (a *scriptedAgent) got(text string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return strings.Contains(strings.Join(a.prompts, "\n"), text)
+}
+
+func startGitCLI(t *testing.T, provs ...providers.Provider) shipCLI {
+	t.Helper()
+	for _, who := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+who+"_NAME", "Test")
+		t.Setenv("GIT_"+who+"_EMAIL", "test@example.com")
+	}
+	d, err := server.Start(server.Options{HomeDir: filepath.Join(t.TempDir(), "home"), ListenAddr: "127.0.0.1:0", Providers: append(provs, providers.NewMockProvider())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	return shipCLI{t, d.Addr()}
+}
+
+func writeRepoFile(t *testing.T, repo, name, text string) {
+	t.Helper()
+	path := filepath.Join(repo, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newGitRepo returns a checkout of a local bare remote with one pushed commit on main.
+func newGitRepo(t *testing.T) (repo, remote string) {
+	t.Helper()
+	remote = filepath.Join(t.TempDir(), "remote.git")
+	repo = filepath.Join(t.TempDir(), "repo")
+	testGit(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", remote)
+	testGit(t, t.TempDir(), "init", "-q", "-b", "main", repo)
+	testGit(t, repo, "config", "core.autocrlf", "false")
+	writeRepoFile(t, repo, "main.go", "package main\n\nfunc main() {}\n")
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "commit", "-q", "-m", "Start")
+	testGit(t, repo, "remote", "add", "origin", remote)
+	testGit(t, repo, "push", "-q", "-u", "origin", "main")
+	return repo, remote
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+func TestCheckoutGitCLI(t *testing.T) {
+	c := startGitCLI(t)
+	repo, remote := newGitRepo(t)
+	at := func(args ...string) []string { return append([]string{"checkout", "--cwd", repo}, args...) }
+	var out map[string]any
+	var st protocol.CheckoutStatus
+
+	c.refused("not a git repository", "checkout", "--cwd", t.TempDir(), "status")
+	c.refused("not a git repository", "checkout", "--cwd", t.TempDir(), "log")
+	// The daemon runs in another directory, so a relative path has to reach it as an absolute one.
+	t.Chdir(filepath.Dir(repo))
+	c.run(&st, "checkout", "--cwd", filepath.Base(repo), "status")
+	if st.Branch != "main" || st.Upstream != "origin/main" || st.Dirty {
+		t.Fatalf("status = %+v", st)
+	}
+
+	c.run(&out, at("switch", "-c", "feat/x")...)
+	if got := testGit(t, repo, "branch", "--show-current"); got != "feat/x" {
+		t.Fatalf("on %q", got)
+	}
+	var branches []string
+	c.run(&branches, at("branches")...)
+	if strings.Join(branches, ",") != "feat/x,main" {
+		t.Fatalf("branches = %v", branches)
+	}
+	var check protocol.ValidateBranchResponse
+	if c.run(&check, at("check-branch", "main")...); !check.Exists {
+		t.Fatalf("check-branch main = %+v", check)
+	}
+	check = protocol.ValidateBranchResponse{}
+	if c.run(&check, at("check-branch", "free")...); check.Exists {
+		t.Fatalf("check-branch free = %+v", check)
+	}
+	c.refused("Invalid branch name", at("check-branch", "a..b")...)
+
+	writeRepoFile(t, repo, "main.go", "package main\n\nfunc main() { println() }\n")
+	writeRepoFile(t, repo, "new.txt", "new\n")
+	c.refused("--all", at("stage")...)
+	c.refused("--all", at("stage", "--all", "new.txt")...)
+	c.refused("nosuch", at("stage", "nosuch")...)
+	c.run(&out, at("stage", "new.txt")...)
+	if got := testGit(t, repo, "diff", "--cached", "--name-only"); got != "new.txt" || out["staged"] != 1.0 || out["modified"] != 1.0 {
+		t.Fatalf("staged %q, reported %v", got, out)
+	}
+	c.run(&out, at("unstage", "--all")...)
+	if got := testGit(t, repo, "diff", "--cached", "--name-only"); got != "" {
+		t.Fatalf("still staged: %q", got)
+	}
+
+	// Without an answer nothing is discarded.
+	c.refused("discard canceled", at("discard", "--all")...)
+	c.refused("nosuch", at("discard", "--yes", "nosuch")...)
+	c.run(&out, at("discard", "--yes", "new.txt")...)
+	if got := testGit(t, repo, "status", "--porcelain"); got != "M main.go" {
+		t.Fatalf("status after discarding new.txt: %q", got)
+	}
+
+	c.run(&out, at("stash", "push", "-m", "aside")...)
+	if got := testGit(t, repo, "status", "--porcelain"); got != "" {
+		t.Fatalf("not stashed: %q", got)
+	}
+	c.run(&out, at("stash", "list")...)
+	if !strings.Contains(out["output"].(string), "aside") {
+		t.Fatalf("stash list = %v", out)
+	}
+	c.run(&out, at("stash", "pop")...)
+	if testGit(t, repo, "stash", "list") != "" || testGit(t, repo, "status", "--porcelain") != "M main.go" {
+		t.Fatal("the stash was not applied and dropped")
+	}
+
+	c.refused("--message", at("commit")...)
+	c.refused("--message", at("commit", "--generate", "-m", "x")...)
+	c.refused("no changes added to commit", at("commit", "-m", "nothing staged")...)
+	var commit protocol.GitCommit
+	c.run(&commit, at("commit", "-a", "-m", "Print a line")...)
+	if commit.Hash != testGit(t, repo, "rev-parse", "HEAD") || commit.Subject != "Print a line" {
+		t.Fatalf("commit = %+v", commit)
+	}
+	c.run(&out, at("push")...)
+	if got := testGit(t, remote, "rev-parse", "feat/x"); got != commit.Hash {
+		t.Fatalf("remote has %s, want %s", got, commit.Hash)
+	}
+	testGit(t, repo, "commit", "-q", "--amend", "-m", "Print one line")
+	c.refused("PUSH_REJECTED", at("push")...)
+	c.run(&out, at("push", "--force-with-lease")...)
+	if got := testGit(t, remote, "rev-parse", "feat/x"); got != testGit(t, repo, "rev-parse", "HEAD") {
+		t.Fatalf("remote still has %s", got)
+	}
+
+	// Somebody else moves main on the remote.
+	other := filepath.Join(t.TempDir(), "other")
+	testGit(t, t.TempDir(), "clone", "-q", remote, other)
+	testGit(t, other, "commit", "-q", "--allow-empty", "-m", "Theirs")
+	testGit(t, other, "push", "-q", "origin", "main")
+	c.run(&out, at("switch", "main")...)
+	var back struct {
+		Branch string `json:"branch"`
+	}
+	if c.run(&back, at("switch", "-")...); back.Branch != "feat/x" {
+		t.Fatalf("switch - went to %q", back.Branch)
+	}
+	c.run(&out, at("switch", "main")...)
+	var log []protocol.GitCommit
+	c.run(&log, at("log")...)
+	if len(log) != 1 {
+		t.Fatalf("log of main = %+v", log)
+	}
+	var fetched protocol.CheckoutFetchUpstreamResponse
+	if c.run(&fetched, at("fetch")...); !fetched.Moved {
+		t.Fatal("the fetch saw nothing new")
+	}
+	st = protocol.CheckoutStatus{}
+	if c.run(&st, at("status", "--fetch")...); st.Behind != 1 || st.Ahead != 0 {
+		t.Fatalf("status = %+v", st)
+	}
+	c.run(&log, at("log", "--all")...)
+	if len(log) != 3 {
+		t.Fatalf("log --all = %+v", log)
+	}
+	whole := log
+	log = nil
+	c.run(&log, at("log", "--all", "--skip", "1", "--limit", "1")...)
+	if len(log) != 1 || log[0].Hash != whole[1].Hash {
+		t.Fatalf("second page = %+v", log)
+	}
+	c.refused("between 1 and 500", at("log", "--limit", "501")...)
+	c.refused("negative", at("log", "--skip", "-1")...)
+	c.run(&out, at("pull")...)
+	if got := testGit(t, repo, "log", "-1", "--format=%s"); got != "Theirs" {
+		t.Fatalf("after pull HEAD is %q", got)
+	}
+	testGit(t, repo, "commit", "-q", "--allow-empty", "-m", "Mine")
+	testGit(t, other, "commit", "-q", "--allow-empty", "-m", "Theirs again")
+	testGit(t, other, "push", "-q", "origin", "main")
+	c.refused("", at("pull")...)
+	c.run(&out, at("pull", "--rebase")...)
+	if got := testGit(t, repo, "log", "-2", "--format=%s"); got != "Mine\nTheirs again" {
+		t.Fatalf("after pull --rebase: %q", got)
+	}
+
+	text, err := runCLI(t, "--host", c.addr, "-o", "table", "checkout", "--cwd", repo, "status")
+	if err != nil || !strings.Contains(text, "origin/main, 1 ahead, 0 behind") {
+		t.Fatalf("status prints %q %v", text, err)
+	}
+	text, err = runCLI(t, "--host", c.addr, "-o", "table", "checkout", "--cwd", repo, "log", "--all")
+	if err != nil || !strings.Contains(text, "HEAD -> main") || !strings.Contains(text, "remote: origin/feat/x") {
+		t.Fatalf("log prints %q %v", text, err)
+	}
+
+	writeRepoFile(t, repo, "go.sum", "example.com v1 h1:x\n")
+	text, err = runCLI(t, "--host", c.addr, "-o", "table", "checkout", "--cwd", repo, "diff")
+	if err != nil || !strings.Contains(text, "go.sum (generated: lockfile)") {
+		t.Fatalf("diff prints %q %v", text, err)
+	}
+	text, err = runCLI(t, "--host", c.addr, "-o", "table", "checkout", "--cwd", repo, "diff", "--patch", "--path", "go.sum")
+	if err != nil || !strings.Contains(text, "+example.com v1 h1:x") {
+		t.Fatalf("diff --patch prints %q %v", text, err)
+	}
+}
+
+// installReviewGH puts a gh first on PATH that records arguments and standard input, and knows pull request 7 and issue 3 of acme/rocket. A "signedout" file in the returned directory signs it out.
+func installReviewGH(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake gh is a shell script")
+	}
+	dir := t.TempDir()
+	t.Setenv("GH_CONFIG_DIR", t.TempDir())
+	script := `#!/bin/sh
+dir="` + dir + `"
+printf '%s\n' "$*" >> "$dir/calls"
+pr='{"number":7,"title":"Rocket","body":"Flies","state":"OPEN","url":"https://github.com/acme/rocket/pull/7","headRefName":"work","baseRefName":"main"}'
+case "$1 $2" in
+"auth token")
+	[ -e "$dir/signedout" ] && { echo "no oauth token found for github.com" >&2; exit 1; }
+	echo token ;;
+"api graphql")
+	case "$*" in
+	*"--input -"*)
+		in=$(cat)
+		printf '%s\n' "$in" >> "$dir/calls"
+		case "$in" in
+		*addPullRequestReview*) echo '{"data":{}}' ;;
+		*pullRequest*) echo '{"data":{"repository":{"pullRequest":{"id":"PR_7"}}}}' ;;
+		*) echo '{"data":{}}' ;;
+		esac ;;
+	*) echo '{"data":{"repository":{"pullRequest":{"number":7,"comments":{"nodes":[]},"reviews":{"nodes":[]},"reviewThreads":{"nodes":[{"id":"PRRT_1","isOutdated":true,"path":"a.go","line":4,"comments":{"nodes":[{"id":"C1","url":"u","body":"fix","createdAt":"2026-11-30T12:00:00Z","author":{"login":"ann"}}]}}]}}}}}' ;;
+	esac ;;
+"pr create") echo "https://github.com/acme/rocket/pull/7" ;;
+"pr merge") ;;
+"pr view")
+	case "$3" in 8) echo "Could not resolve to a PullRequest" >&2; exit 1 ;; esac
+	echo "$pr" ;;
+"issue view") echo '{"number":3,"title":"Leak","body":"Fuel","state":"OPEN","url":"https://github.com/acme/rocket/issues/3","labels":[{"name":"bug"}]}' ;;
+"repo view") echo '{"name":"rocket","owner":{"login":"acme"}}' ;;
+"search repos") echo '[{"fullName":"acme/rocket","description":"Flies","url":"https://github.com/acme/rocket","stargazersCount":5}]' ;;
+*) echo "[]" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+func TestPullRequestCLI(t *testing.T) {
+	gh := installReviewGH(t)
+	repo, _ := newShipRepo(t)
+	c := startGitCLI(t)
+	calls := func() string {
+		b, _ := os.ReadFile(filepath.Join(gh, "calls"))
+		return string(b)
+	}
+	sent := func(want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(calls(), w) {
+				t.Fatalf("gh was not asked for %q:\n%s", w, calls())
+			}
+		}
+	}
+	pr := func(args ...string) []string { return append(append([]string{"pr"}, args...), "--cwd", repo) }
+	signedOut := filepath.Join(gh, "signedout")
+	if err := os.WriteFile(signedOut, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		pr("create", "--title", "T", "--body", "B"),
+		pr("reply", "7", "PRRT_1", "--body", "ok"),
+		pr("resolve", "7", "PRRT_1"),
+		pr("review", "7", "--approve"),
+		{"checkout", "pr-merge", "7", "--cwd", repo},
+		{"checkout", "auto-merge", "on", "7", "--cwd", repo},
+		{"forge", "merge", "7", "--cwd", repo},
+		{"forge", "auto-merge", "7", "--cwd", repo},
+	} {
+		c.refused("gh is not signed in to github.com; sign in with: gh auth login", args...)
+	}
+	if strings.Contains(calls(), "pr create") || strings.Contains(calls(), "pr merge") {
+		t.Fatalf("a signed-out gh was asked to write:\n%s", calls())
+	}
+	var acc protocol.ForgeAccounts
+	c.run(&acc, "forge", "accounts")
+	if !acc.CLIInstalled || len(acc.Accounts) != 1 || acc.Accounts[0].SignedIn == nil || *acc.Accounts[0].SignedIn {
+		t.Fatalf("accounts = %+v", acc)
+	}
+	if err := os.Remove(signedOut); err != nil {
+		t.Fatal(err)
+	}
+	// The daemon trusts a missing sign-in for five seconds.
+	eventually(t, "the sign-in", func() bool {
+		var info protocol.ForgeInfo
+		c.run(&info, "forge", "info", "--cwd", repo)
+		return !info.NeedsSignIn()
+	})
+
+	c.refused("--generate", pr("create", "--title", "T")...)
+	var created protocol.PullRequestInfo
+	body := filepath.Join(t.TempDir(), "body.md")
+	if err := os.WriteFile(body, []byte("From a file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.run(&created, pr("create", "--title", "Rocket", "--body-file", body, "--base", "main", "--draft")...)
+	if created.Number != 7 {
+		t.Fatalf("created = %+v", created)
+	}
+	sent("pr create --title Rocket --body From a file --base main --draft")
+
+	text, err := runCLI(t, "--host", c.addr, "-o", "table", "pr", "timeline", "7", "--cwd", repo)
+	if err != nil || !strings.Contains(text, "a.go:4 [unresolved, outdated] thread PRRT_1") {
+		t.Fatalf("timeline prints %q %v", text, err)
+	}
+	var done map[string]any
+	c.refused("empty", pr("reply", "7", "PRRT_1")...)
+	c.refused("invalid pull request number", pr("reply", "x", "PRRT_1", "--body", "ok")...)
+	c.run(&done, pr("reply", "7", "PRRT_1", "--body", "Fixed now")...)
+	sent("addPullRequestReviewThreadReply", "Fixed now")
+	c.run(&done, pr("resolve", "7", "PRRT_1")...)
+	sent(" resolveReviewThread(")
+	c.run(&done, pr("resolve", "7", "PRRT_1", "--reopen")...)
+	sent("unresolveReviewThread(")
+
+	c.refused("approve", pr("review", "7")...)
+	c.refused("path:line", pr("review", "7", "--comment", "--inline", "a.go=x")...)
+	c.refused("path:line=text", pr("review", "7", "--comment", "--inline", "a.go:3")...)
+	c.refused("needs a summary", pr("review", "7", "--request-changes")...)
+	c.run(&done, pr("review", "7", "--request-changes", "--body", "See below", "--inline", "a.go:4=Close = it", "--inline", "b.go:2-5=Split")...)
+	sent("REQUEST_CHANGES", "See below", "Close = it", `"startLine":2`)
+	if done["comments"] != 2.0 {
+		t.Fatalf("review = %v", done)
+	}
+	c.run(&done, "checkout", "pr-merge", "7", "--cwd", repo, "--method", "rebase")
+	sent("pr merge 7 --rebase")
+	c.run(&done, "checkout", "auto-merge", "off", "7", "--cwd", repo)
+	sent("pr merge 7 --disable-auto")
+	c.run(&done, "forge", "auto-merge", "7", "--cwd", repo)
+	sent("pr merge 7 --auto --squash")
+	c.run(&done, "forge", "merge", "7", "--cwd", repo)
+	sent("pr merge 7 --squash")
+
+	var item protocol.ForgeItem
+	c.run(&item, "forge", "show", "7", "--cwd", repo)
+	if item.Kind != protocol.ForgeItemChangeRequest || item.Title != "Rocket" || item.HeadBranch != "work" {
+		t.Fatalf("show 7 = %+v", item)
+	}
+	item = protocol.ForgeItem{}
+	c.run(&item, "forge", "show", "--issue", "#3", "--cwd", repo)
+	if item.Kind != protocol.ForgeItemIssue || len(item.Labels) != 1 {
+		t.Fatalf("show --issue 3 = %+v", item)
+	}
+	c.refused("Could not resolve", "forge", "show", "8", "--cwd", repo)
+	var repos []protocol.ForgeRepoSummary
+	c.run(&repos, "forge", "repos", "rocket")
+	if len(repos) != 1 || repos[0].FullName != "acme/rocket" {
+		t.Fatalf("repos = %+v", repos)
+	}
+	c.refused("between 1 and 30", "forge", "repos", "rocket", "--limit", "31")
+
+	// The practice agent repeats its prompt, so it refers to the pull request named there.
+	var refs []protocol.AgentPRRef
+	if out := strings.TrimSpace(runCLICapture(t, c.addr, "pr", "refs")); out != "[]" {
+		t.Fatalf("refs before any agent = %s", out)
+	}
+	var run struct {
+		AgentID string `json:"agentId"`
+	}
+	c.run(&run, "run", "--provider", "demo", "--cwd", repo, "look at https://github.com/acme/rocket/pull/7 please")
+	eventually(t, "the pull request reference", func() bool {
+		c.run(&refs, "pr", "refs", "--agent", run.AgentID)
+		return len(refs) == 1
+	})
+	if refs[0].Number != 7 || refs[0].AgentID != run.AgentID {
+		t.Fatalf("refs = %+v", refs)
+	}
+	c.refused("agent not found", "pr", "refs", "--agent", "nosuch")
+}
+
+type bearerTransport map[string]string
+
+func (h bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	for k, v := range h {
+		r.Header.Set(k, v)
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// reviewAsAgent leaves one finding and a verdict through the tools the daemon hands its reviewer.
+func reviewAsAgent(ctx context.Context, r providers.TurnRequest) error {
+	for _, srv := range r.McpServers {
+		if !strings.Contains(srv.URL, "/mcp/agents") {
+			continue
+		}
+		tr := &sdkmcp.StreamableClientTransport{Endpoint: srv.URL, HTTPClient: &http.Client{Transport: bearerTransport(srv.Headers)}}
+		session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "reviewer", Version: "1"}, nil).Connect(ctx, tr, nil)
+		if err != nil {
+			return err
+		}
+		defer session.Close()
+		for _, call := range []*sdkmcp.CallToolParams{
+			{Name: "add_review_note", Arguments: map[string]any{"path": "main.go", "startLine": 3, "body": "Prints nothing", "severity": "warning"}},
+			{Name: "finish_review", Arguments: map[string]any{"summary": "One finding", "verdict": "changes_requested"}},
+		} {
+			res, err := session.CallTool(ctx, call)
+			if err != nil {
+				return err
+			}
+			if res.IsError {
+				b, _ := json.Marshal(res.Content)
+				return errors.New(string(b))
+			}
+		}
+		return nil
+	}
+	return errors.New("the reviewer got no Kaji tools")
+}
+
+func TestReviewNotesCLI(t *testing.T) {
+	agent := &scriptedAgent{}
+	c := startGitCLI(t, agent)
+	repo, _ := newGitRepo(t)
+	var created []protocol.Workspace
+	var ws protocol.Workspace
+	out := runCLICapture(t, c.addr, "workspace", "create", "--path", repo)
+	if json.Unmarshal([]byte(out), &ws) != nil || ws.ID == "" {
+		c.run(&created, "workspace", "ls")
+		ws = created[0]
+	}
+	testGit(t, repo, "switch", "-q", "-c", "work")
+	writeRepoFile(t, repo, "main.go", "package main\n\nfunc main() { println() }\n")
+	note := func(args ...string) []string {
+		return append(append([]string{"review", "note"}, args...), "--workspace", ws.ID)
+	}
+	var n, old protocol.ReviewNote
+	c.run(&n, note("add", "main.go:3", "--body", "Say something")...)
+	if n.StartLine != 2 || n.EndLine != 2 || n.AnchorText != "func main() { println() }" {
+		t.Fatalf("note = %+v", n)
+	}
+	c.run(&old, note("add", "main.go:3", "--old", "--body", "Why remove this?")...)
+	if !old.OnOldSide() || old.AnchorText != "func main() {}" {
+		t.Fatalf("old note = %+v", old)
+	}
+	c.refused("only 3 lines", note("add", "main.go:9", "--body", "x")...)
+	c.refused("path:line", note("add", "main.go", "--body", "x")...)
+	c.refused("empty", note("add", "main.go:1")...)
+	c.refused("", note("add", "nosuch.go:1", "--body", "x")...)
+	c.run(&n, note("edit", n.ID, "--body", "Say hello")...)
+	if n.Body != "Say hello" {
+		t.Fatalf("edited note = %+v", n)
+	}
+	// A note follows its line.
+	writeRepoFile(t, repo, "main.go", "package main\n\n// main starts here.\nfunc main() { println() }\n")
+	var notes []protocol.ReviewNote
+	list := func(args ...string) []protocol.ReviewNote {
+		t.Helper()
+		notes = nil
+		c.run(&notes, note(append([]string{"ls"}, args...)...)...)
+		return notes
+	}
+	if l := list(); len(l) != 2 || l[0].StartLine != 3 || l[0].Outdated {
+		t.Fatalf("notes = %+v", l)
+	}
+	var done map[string]any
+	c.refused("note not found: nosuch", note("resolve", "nosuch")...)
+	c.run(&done, note("resolve", strings.TrimPrefix(old.ID, "rn-"))...)
+	if l := list(); len(l) != 1 || l[0].ID != n.ID {
+		t.Fatalf("open notes = %+v", l)
+	}
+	if l := list("--all"); len(l) != 2 || !l[1].Resolved {
+		t.Fatalf("all notes = %+v", l)
+	}
+	c.run(&done, note("reopen", old.ID)...)
+	if len(list()) != 2 {
+		t.Fatal("the note was not reopened")
+	}
+
+	var run struct {
+		AgentID string `json:"agentId"`
+	}
+	c.run(&run, "run", "--provider", "gitscript", "--workspace", ws.ID, "hello")
+	c.refused("--agent", note("send")...)
+	c.run(&done, note("send", n.ID, "--agent", run.AgentID)...)
+	if l := list(); l[0].SentAt.IsZero() || !l[1].SentAt.IsZero() {
+		t.Fatalf("sent state = %+v", l)
+	}
+	eventually(t, "the notes to reach the agent", func() bool { return agent.got("`main.go:4`: Say hello") })
+	c.run(&done, "wait", run.AgentID, "--timeout", "30s")
+	c.run(&done, note("rm", old.ID)...)
+	c.refused("delete canceled", note("rm", "--all")...)
+	c.run(&done, note("rm", "--all", "--yes")...)
+	if l := list("--all"); len(l) != 0 {
+		t.Fatalf("notes left = %+v", l)
+	}
+	c.refused("no open notes", note("send", "--agent", run.AgentID)...)
+
+	agent.script(func(ctx context.Context, r providers.TurnRequest) error {
+		err := reviewAsAgent(ctx, r)
+		if err != nil {
+			t.Errorf("reviewer: %v", err)
+		}
+		return err
+	})
+	var res struct {
+		Run      protocol.ReviewRun    `json:"run"`
+		Findings []protocol.ReviewNote `json:"findings"`
+	}
+	c.run(&res, "review", "--agent", run.AgentID, "--scope", "working_tree", "--wait", "--wait-timeout", "60s")
+	agent.script(nil)
+	if res.Run.Verdict != protocol.ReviewVerdictChangesRequested || len(res.Findings) != 1 {
+		t.Fatalf("review = %+v", res)
+	}
+	id := res.Run.ID
+	c.refused("nosuch", "review", "send", "nosuch")
+	c.refused("nosuch", "review", "ack", "nosuch")
+	var sent protocol.ReviewRun
+	c.run(&sent, "review", "send", id)
+	eventually(t, "the finding to reach the agent", func() bool { return agent.got("Prints nothing") })
+	c.run(&sent, "review", "ack", id)
+	var runs []protocol.ReviewRun
+	c.run(&runs, "review", "ls", "--workspace", ws.ID)
+	if len(runs) != 1 || runs[0].ID != id || !runs[0].Acknowledged || runs[0].SentAt.IsZero() {
+		t.Fatalf("reviews = %+v", runs)
+	}
+}
+
+func TestWorkspaceGitCLI(t *testing.T) {
+	agent := &scriptedAgent{}
+	c := startGitCLI(t, agent)
+	repo, _ := newGitRepo(t)
+	writeRepoFile(t, repo, ".gitignore", ".env\n")
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "commit", "-q", "-m", "Ignore .env")
+	testGit(t, repo, "branch", "develop")
+	var projects []protocol.Project
+	c.run(&projects, "project", "create", repo)
+	runCLICapture(t, c.addr, "workspace", "create", "--project", projects[0].ID, "--isolation", "worktree", "--new-branch", "feat/x")
+	find := func() protocol.Workspace {
+		t.Helper()
+		var list []protocol.Workspace
+		c.run(&list, "workspace", "ls", "--all")
+		for _, w := range list {
+			if w.Branch == "feat/x" {
+				return w
+			}
+		}
+		t.Fatalf("no workspace on feat/x: %+v", list)
+		return protocol.Workspace{}
+	}
+	ws := find()
+
+	c.refused("branch not found", "workspace", "base", ws.ID, "nosuch")
+	c.refused("workspace not found", "workspace", "base", "nosuch", "main")
+	c.run(&ws, "workspace", "base", ws.ID, "develop")
+	if got := find().BaseBranch; got != "develop" {
+		t.Fatalf("base = %q", got)
+	}
+
+	var insp protocol.WorkspaceArchiveInspection
+	if c.run(&insp, "workspace", "archive-check", ws.ID); insp.LocalFiles.Risky() {
+		t.Fatalf("archive-check = %+v", insp)
+	}
+	writeRepoFile(t, ws.Cwd, ".env", "PORT=1\n")
+	if c.run(&insp, "workspace", "archive-check", ws.ID); insp.LocalFiles.Total != 1 || insp.LocalFiles.Unsaved[0] != ".env" {
+		t.Fatalf("archive-check = %+v", insp)
+	}
+	c.refused("nosuch", "workspace", "archive-check", "nosuch")
+	if err := os.Remove(filepath.Join(ws.Cwd, ".env")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, text := range []string{"one\n", "two\n"} {
+		writeRepoFile(t, ws.Cwd, "a.txt", text)
+		testGit(t, ws.Cwd, "add", "-A")
+		testGit(t, ws.Cwd, "commit", "-q", "-m", strings.TrimSpace(text))
+	}
+	head := testGit(t, ws.Cwd, "rev-parse", "HEAD")
+	var run struct {
+		AgentID string `json:"agentId"`
+	}
+	c.run(&run, "run", "--provider", "gitscript", "--workspace", ws.ID, "hello")
+	var restacks []protocol.Restack
+	c.run(&restacks, "workspace", "restacks", ws.ID)
+	if len(restacks) != 0 {
+		t.Fatalf("restacks = %+v", restacks)
+	}
+	c.refused("workspace not found", "workspace", "restacks", "nosuch")
+	agent.script(func(_ context.Context, r providers.TurnRequest) error {
+		if err := os.WriteFile(filepath.Join(r.Cwd, "a.txt"), []byte("other\n"), 0o644); err != nil {
+			return err
+		}
+		return exec.Command("git", "-C", r.Cwd, "commit", "-q", "-am", "Rewrite").Run()
+	})
+	for i, flag := range []string{"--reset", "--keep"} {
+		var resp protocol.WorkspaceRestackResponse
+		c.run(&resp, "workspace", "restack", ws.ID)
+		eventually(t, "the restack to end", func() bool {
+			c.run(&restacks, "workspace", "restacks", ws.ID)
+			return len(restacks) == i+1
+		})
+		id := resp.Restack.ID
+		if r := restacks[i]; r.ID != id || r.Status != protocol.RestackMismatch || len(r.Files) != 1 || r.Files[0].Path != "a.txt" {
+			t.Fatalf("restack = %+v", r)
+		}
+		rewritten := testGit(t, ws.Cwd, "rev-parse", "HEAD")
+		c.refused("reset", "workspace", "restack-resolve", id)
+		c.refused("reset canceled", "workspace", "restack-resolve", id, "--reset")
+		var r protocol.Restack
+		c.run(&r, "workspace", "restack-resolve", id, flag, "--yes")
+		want := head
+		if flag == "--keep" {
+			want = rewritten
+		}
+		if got := testGit(t, ws.Cwd, "rev-parse", "HEAD"); got != want {
+			t.Fatalf("%s left HEAD at %s, want %s", flag, got, want)
+		}
+		c.refused("only a restack", "workspace", "restack-resolve", id, flag, "--yes")
+	}
+	agent.script(nil)
+
+	if out := strings.TrimSpace(runCLICapture(t, c.addr, "workspace", "cleanup", "kept-branches")); out != "[]" {
+		t.Fatalf("kept branches before a cleanup = %s", out)
+	}
+	c.refused("no cleanup kept", "workspace", "cleanup", "delete-branches", ws.ID, "--yes")
+	c.run(&map[string]any{}, "workspace", "cleanup", "run", "--force", ws.ID)
+	var kept []struct{ WorkspaceID, Branch, Reason string }
+	c.run(&kept, "workspace", "cleanup", "kept-branches")
+	if len(kept) != 1 || kept[0].Branch != "feat/x" || kept[0].WorkspaceID != ws.ID || kept[0].Reason == "" {
+		t.Fatalf("kept branches = %+v", kept)
+	}
+	c.refused("delete canceled", "workspace", "cleanup", "delete-branches", ws.ID)
+	var results []protocol.WorkspaceCleanupBranchResult
+	c.run(&results, "workspace", "cleanup", "delete-branches", ws.ID, "--yes")
+	if len(results) != 1 || !results[0].Deleted || testGit(t, repo, "branch", "--list", "feat/x") != "" {
+		t.Fatalf("delete-branches = %+v", results)
+	}
+	if out := strings.TrimSpace(runCLICapture(t, c.addr, "workspace", "cleanup", "kept-branches")); out != "[]" {
+		t.Fatalf("kept branches after deleting = %s", out)
+	}
+}
+
+// A worktree command given a relative repository path must reach the daemon, which runs in another directory, as an absolute one.
+func TestWorktreeRelativeCwd(t *testing.T) {
+	c := startGitCLI(t)
+	repo, _ := newGitRepo(t)
+	t.Chdir(repo)
+	var res protocol.WorktreeCreateResult
+	c.run(&res, "worktree", "create", "--cwd", ".", "--branch", "feat/rel")
+	if !filepath.IsAbs(res.Path) || testGit(t, res.Path, "branch", "--show-current") != "feat/rel" {
+		t.Fatalf("worktree = %+v", res)
+	}
+}
