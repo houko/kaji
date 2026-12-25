@@ -852,19 +852,18 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			Disabled: func() bool { return app.Titles.WorkspaceRunning(item().ID) },
 			OnSelect: func() { app.Titles.RegenerateWorkspace(item().ID) },
 		},
-		motion.MenuItem{
-			TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
-			Icon:     lucide.AppWindow,
-			Disabled: func() bool { return sh.OpenWindowWithWS == nil },
-			OnSelect: func() {
-				if sh.OpenWindowWithWS != nil {
-					sh.OpenWindowWithWS(item().ID)
-				}
-			},
-		},
-		// The workspace tab row's menu items, for a workspace open as a tab, as the row itself is hidden unless Settings → Appearance shows it.
+		// A platform without windows, such as a phone, leaves the item out rather than showing it disabled.
+		core.Show{When: func() bool { return sh.OpenWindowWithWS != nil }, Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{
+				TestID:   "ws-menu-new-window-" + item().ID,
+				TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
+				Icon:     lucide.AppWindow,
+				OnSelect: func() { sh.OpenWindowWithWS(item().ID) },
+			}
+		}},
+		// The workspace tab row's menu items, for a workspace open as a tab, as the row itself is hidden unless Settings → Appearance shows it. The compact layout has no tabs.
 		core.Show{
-			When: func() bool { return idx.isOpenTab(wsID) },
+			When: func() bool { return !app.CompactLayout.Get() && idx.isOpenTab(wsID) },
 			Then: func(cx *core.Scope) core.Node {
 				id := item().ID
 				return motion.Submenu{
