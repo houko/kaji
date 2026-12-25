@@ -153,20 +153,6 @@ func TestLocalCommandsHeedKajiHost(t *testing.T) {
 	}
 }
 
-// withStdin gives the commands of fn text as their standard input.
-func withStdin(t *testing.T, text string, fn func()) {
-	t.Helper()
-	f, err := os.Open(writeTestFile(t, t.TempDir(), "stdin", text))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	old := os.Stdin
-	os.Stdin = f
-	defer func() { os.Stdin = old }()
-	fn()
-}
-
 func TestSetPasswordFromStdin(t *testing.T) {
 	home := t.TempDir()
 	withStdin(t, "\n", func() {
