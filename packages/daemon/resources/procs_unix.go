@@ -1,4 +1,4 @@
-//go:build !windows && !js && !ios
+//go:build !windows && !js && !ios && !darwin && !linux
 
 package resources
 
