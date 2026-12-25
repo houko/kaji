@@ -12,7 +12,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/service"
@@ -114,8 +113,8 @@ func newDaemonServiceCmd() *cobra.Command {
 
 // installDaemonService installs the service for home, stopping a running daemon over its shutdown RPC first with its terminals kept when it supports that.
 func installDaemonService(home, exe, listen string) (service.Status, error) {
-	return service.Takeover(home, service.Spec{Binary: exe, Listen: listen, PathEnv: os.Getenv("PATH")}, func(ctx context.Context, _ control.Instance) error {
-		cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+	return service.Takeover(home, service.Spec{Binary: exe, Listen: listen, PathEnv: os.Getenv("PATH")}, func(ctx context.Context, inst control.Instance) error {
+		cl, err := dialInstance(ctx, inst)
 		if err != nil {
 			return err
 		}

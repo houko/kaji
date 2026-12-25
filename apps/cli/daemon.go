@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -11,8 +12,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -72,15 +73,27 @@ func newDaemonCmd() *cobra.Command {
 	}
 
 	setPassCmd := &cobra.Command{
-		Use:   "set-password <password>",
+		Use:   "set-password [password]",
 		Short: "Configure daemon password authentication",
-		Args:  cobra.ExactArgs(1),
+		Long:  "Set the password clients of this computer's daemon have to give. Without an argument it is read from standard input or a prompt that does not echo, so it stays out of the process list and the shell history.",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := config.Open(cmdutil.FlagHome)
+			mgr, err := daemoncmd.OpenLocalConfig("daemon set-password")
 			if err != nil {
 				return err
 			}
-			if err := mgr.SetPassword(args[0]); err != nil {
+			var password string
+			if len(args) == 1 {
+				password = args[0]
+			} else {
+				if password, err = toolcmd.ReadSecretValue(os.Stdin, os.Stderr, "the daemon password"); err != nil {
+					return err
+				}
+				if password == "" {
+					return errors.New("no password was given")
+				}
+			}
+			if err := mgr.SetPassword(password); err != nil {
 				return err
 			}
 			cmdutil.PrintDone("password_updated", "", "Daemon password updated.")

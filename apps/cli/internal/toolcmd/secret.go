@@ -30,7 +30,7 @@ func NewSecretCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			value, err := readSecretValue(os.Stdin, os.Stderr, args[0])
+			value, err := ReadSecretValue(os.Stdin, os.Stderr, args[0])
 			if err != nil {
 				return err
 			}
@@ -112,8 +112,8 @@ func NewSecretCmd() *cobra.Command {
 type secretScopeFlags struct{ project, workspace string }
 
 func (f *secretScopeFlags) register(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&f.project, "project", "", "Project ID: the secret applies to the project's workspaces")
-	cmd.Flags().StringVar(&f.workspace, "workspace", "", "Workspace ID: the secret applies to that workspace only")
+	cmdutil.NamedVar(cmd.Flags(), &f.project, "project", "Project ID: the secret applies to the project's workspaces")
+	cmdutil.NamedVar(cmd.Flags(), &f.workspace, "workspace", "Workspace ID: the secret applies to that workspace only")
 }
 
 func (f secretScopeFlags) resolve() (protocol.SecretScope, string, error) {
@@ -128,8 +128,8 @@ func (f secretScopeFlags) resolve() (protocol.SecretScope, string, error) {
 	return protocol.SecretScopeDaemon, "", nil
 }
 
-// readSecretValue reads a value from a prompt that does not echo when stdin is a terminal, else all of stdin without its final line break.
-func readSecretValue(in *os.File, prompt io.Writer, name string) (string, error) {
+// ReadSecretValue reads a value from a prompt that does not echo when stdin is a terminal, else all of stdin without its final line break.
+func ReadSecretValue(in *os.File, prompt io.Writer, name string) (string, error) {
 	if term.IsTerminal(int(in.Fd())) {
 		fmt.Fprintf(prompt, "Value for %s: ", name)
 		b, err := term.ReadPassword(int(in.Fd()))

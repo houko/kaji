@@ -3,6 +3,7 @@
 package cmdutil
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,6 +43,11 @@ func effectiveHost(homeFlagSet, hostFlagSet bool) (string, error) {
 		return "", errors.New("KAJI_HOME and KAJI_HOST are both set; choose --home or --host explicitly")
 	}
 	return envHost, nil
+}
+
+// RemoteHost returns the daemon that --host names, or else $KAJI_HOST, and "" when a command acts on the home of this computer. A command that reads or changes that home itself has to ask this rather than FlagHost.
+func RemoteHost() (string, error) {
+	return effectiveHost(globalFlagChanged("home"), globalFlagChanged("host"))
 }
 
 // isPairingLink reports whether a --host value is a pairing offer (link or raw JSON offer) rather than an address.
@@ -99,7 +105,7 @@ func localWSURL() string {
 }
 
 func resolveDaemonTarget() (client.Options, error) {
-	host, err := effectiveHost(globalFlagChanged("home"), globalFlagChanged("host"))
+	host, err := RemoteHost()
 	if err != nil {
 		return client.Options{}, err
 	}
@@ -126,17 +132,21 @@ func resolveDaemonTarget() (client.Options, error) {
 		if !ok {
 			return client.Options{}, fmt.Errorf("no daemon is running for the Kaji home %s; start one with kaji daemon start, or choose a daemon with --host", home)
 		}
+		if !inst.Healthy {
+			// The record outlives a crash, after which the process may be any other one and the port another daemon's.
+			return client.Options{}, fmt.Errorf("the daemon recorded for the Kaji home %s (PID %d, %s) does not answer; start it with kaji daemon start, or choose a daemon with --host", home, inst.PID, inst.ListenAddr)
+		}
 		return client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 	}
 	return client.Options{URL: localWSURL(), ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 }
 
-// chosenHome returns the Kaji home named by --home or $KAJI_HOME, or "" when the CLI uses the default one.
+// chosenHome returns the Kaji home named by --home, $KAJI_HOME or $PASEO_HOME, as config.ResolveHomeDir reads them, or "" when the CLI uses the default one.
 func chosenHome() string {
 	if globalFlagChanged("home") {
 		return FlagHome
 	}
-	return strings.TrimSpace(os.Getenv("KAJI_HOME"))
+	return cmp.Or(strings.TrimSpace(os.Getenv("KAJI_HOME")), strings.TrimSpace(os.Getenv("PASEO_HOME")))
 }
 
 // DaemonChosen reports whether a flag or the environment names the daemon, rather than leaving it to the default home.

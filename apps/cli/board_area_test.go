@@ -339,6 +339,16 @@ settings:
 	if shown.Values["token"] != "hush" {
 		t.Fatalf("--show-secrets = %v", shown.Values)
 	}
+	// A value given with --secret stays hidden though the plugin does not declare the setting as a secret.
+	withStdin(t, "hush-hush\n", func() {
+		c.run(&shown, "plugin", "settings", "set", "helper", "--secret", "greeting")
+	})
+	if shown.Values["greeting"] != "********" {
+		t.Fatalf("--secret printed %v", shown.Values["greeting"])
+	}
+	if got, err := cl.GetPluginSettings(t.Context(), "helper"); err != nil || got["greeting"] != "hush-hush" {
+		t.Fatalf("stored settings = %v, %v", got, err)
+	}
 	// The tests' standard input is empty.
 	c.refused("no value was given for token", "plugin", "settings", "set", "helper", "--secret", "token")
 	c.refused("nothing to change", "plugin", "settings", "set", "helper")
