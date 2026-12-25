@@ -54,7 +54,8 @@ func (c *phoneComposer) promptRecall(cx *core.Scope, app *state.AppState, timeli
 	}
 }
 
-func (c *phoneComposer) historyInput(cx *core.Scope, app *state.AppState, input core.Node) core.Node {
+// historyInput wraps input to take the swipes. While the composer is closed they share a row with its buttons, and the wrapper takes what is left of it.
+func (c *phoneComposer) historyInput(app *state.AppState, open func() bool, input core.Node) core.Node {
 	var start time.Duration
 	var tracking, claimed, multi bool
 	var up bool
@@ -102,5 +103,10 @@ func (c *phoneComposer) historyInput(cx *core.Scope, app *state.AppState, input 
 		},
 		OnTerminate: func(core.ResponderEvent) { reset() },
 	}
-	return core.View{OnTouch: onTouch, Responder: responder, Children: []core.Node{input}}
+	return core.View{OnTouch: onTouch, Responder: responder, Style: core.Style{MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
+		if open() {
+			return core.Style{}
+		}
+		return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0)}
+	}, Children: []core.Node{input}}
 }

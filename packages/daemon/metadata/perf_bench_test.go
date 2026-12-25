@@ -3,6 +3,7 @@
 package metadata
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -202,6 +203,30 @@ func TestSessionTitlePromptParity(t *testing.T) {
 		})
 		if got != want {
 			t.Fatalf("case %d mismatch:\ngot:\n%s\nwant:\n%s", i, got, want)
+		}
+	}
+}
+
+func TestIsValidJSONStringParity(t *testing.T) {
+	samples := []string{
+		`{}`,
+		`[]`,
+		`{"a":1,"b":"hello\n\"world\"","c":[true,false,null,-3.14e+2]}`,
+		`{"unicode":"\u0041\u4e2d"}`,
+		`{bad}`,
+		`{"trailing":1,}`,
+		`{"leadzero":01}`,
+		`{"unterminated":"abc`,
+		`{"ctrl":"a` + "\x01" + `b"}`,
+		`{"extra":1} junk`,
+		`""`,
+		`123`,
+	}
+	for _, s := range samples {
+		got := isValidJSONString(s)
+		want := json.Valid([]byte(s))
+		if got != want {
+			t.Fatalf("isValidJSONString(%q) = %v, want %v", s, got, want)
 		}
 	}
 }

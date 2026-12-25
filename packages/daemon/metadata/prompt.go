@@ -170,13 +170,24 @@ const (
 
 // BuildMetadataPrompt renders the contract, the style sections (project overrides replacing defaults), host-wide instructions, the repository's pull request template, and the trailing material.
 func BuildMetadataPrompt(o PromptOptions) string {
-	return buildMetadataPrompt(o, len(o.Trailing), func(b *strings.Builder) {
+	var b strings.Builder
+	writeMetadataPromptHeader(&b, o, len(o.Trailing))
+	if len(o.Trailing) > 0 {
+		b.WriteString("\n\n")
 		b.WriteString(o.Trailing)
-	})
+	}
+	return b.String()
 }
 
-func buildMetadataPrompt(o PromptOptions, trailingLen int, writeTrailing func(*strings.Builder)) string {
+func writeMetadataPromptHeader(b *strings.Builder, o PromptOptions, extraTrailingLen int) {
 	total := len(o.Contract) + 2 + len(o.After)
+	var bodyBuf [8]string
+	var bodies []string
+	if len(o.Styles) <= len(bodyBuf) {
+		bodies = bodyBuf[:len(o.Styles)]
+	} else {
+		bodies = make([]string, len(o.Styles))
+	}
 	hasProjectOverride := false
 	for i := range o.Styles {
 		s := &o.Styles[i]
@@ -187,6 +198,7 @@ func buildMetadataPrompt(o PromptOptions, trailingLen int, writeTrailing func(*s
 				hasProjectOverride = true
 			}
 		}
+		bodies[i] = body
 		total += 2 + len(body)
 		if s.Label != "" {
 			total += len(s.Label) + 2
@@ -205,27 +217,20 @@ func buildMetadataPrompt(o PromptOptions, trailingLen int, writeTrailing func(*s
 	if tmpl != "" {
 		total += 2 + len(prTemplatePrefix) + len(tmpl) + len(prTemplateSuffix)
 	}
-	if trailingLen > 0 {
-		total += 2 + trailingLen
+	if extraTrailingLen > 0 {
+		total += 2 + extraTrailingLen
 	}
 
-	var b strings.Builder
 	b.Grow(total)
 	b.WriteString(o.Contract)
 	for i := range o.Styles {
 		s := &o.Styles[i]
-		body := s.Default
-		if len(o.Project) > 0 {
-			if override := strings.TrimSpace(o.Project[s.Key]); override != "" {
-				body = override
-			}
-		}
 		b.WriteString("\n\n")
 		if s.Label != "" {
 			b.WriteString(s.Label)
 			b.WriteString(":\n")
 		}
-		b.WriteString(body)
+		b.WriteString(bodies[i])
 	}
 	if host != "" {
 		b.WriteString("\n\n")
@@ -241,9 +246,4 @@ func buildMetadataPrompt(o PromptOptions, trailingLen int, writeTrailing func(*s
 	}
 	b.WriteString("\n\n")
 	b.WriteString(o.After)
-	if trailingLen > 0 {
-		b.WriteString("\n\n")
-		writeTrailing(&b)
-	}
-	return b.String()
 }
