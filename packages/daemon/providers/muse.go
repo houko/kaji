@@ -479,8 +479,8 @@ func (t *museTurn) turnInput(ctx context.Context, prompt string, attachments []p
 		var other []protocol.SessionAttachment
 		images := false
 		for _, a := range attachments {
-			if a.Type == "image" && a.Data != "" {
-				input = append(input, map[string]any{"type": "image", "base64Data": a.Data, "mediaType": a.MimeType})
+			if pic, ok := openPicture(t.req.Cwd, a); ok {
+				input = append(input, map[string]any{"type": "image", "base64Data": pic.base64(), "mediaType": pic.MimeType})
 				images = true
 				continue
 			}
