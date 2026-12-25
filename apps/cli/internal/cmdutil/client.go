@@ -13,6 +13,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // LocalAuthToken returns the explicit --token, or the local credential published by the daemon that owns the target address in this KAJI_HOME.
@@ -59,6 +60,20 @@ func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 		return nil, fmt.Errorf("%w\nUse --app to reach the daemon of the running Kaji desktop app, or --home / --host to choose another one", err)
 	}
 	return cl, err
+}
+
+// WithWorktreeClient is WithClient for a command whose request may check out a worktree. A daemon that cannot be reached is still reported soon.
+func WithWorktreeClient(fn func(ctx context.Context, cl *client.Client) error) error {
+	dctx, dcancel := context.WithTimeout(context.Background(), RequestTimeout)
+	cl, err := DialClient(dctx, client.EventHandlers{})
+	dcancel()
+	if err != nil {
+		return err
+	}
+	defer cl.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), protocol.WorktreeTimeout)
+	defer cancel()
+	return fn(ctx, cl)
 }
 
 // WithClient dials the daemon for a short request/response command.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -21,6 +22,8 @@ type recordingOps struct {
 	archived  []string
 	failStart error
 	capFull   bool
+	limits    []time.Duration // how long each StartWorkspace was given
+	hang      chan struct{}   // when set, StartWorkspace closes it and waits for its context
 	agents    map[string]protocol.AgentSnapshot
 	replies   map[string]string
 	st        *store.Store
@@ -28,9 +31,17 @@ type recordingOps struct {
 
 func (o *recordingOps) ProjectExists(string) bool { return true }
 
-func (o *recordingOps) StartWorkspace(_ context.Context, _ protocol.Board, c protocol.BoardCard) error {
+func (o *recordingOps) StartWorkspace(ctx context.Context, _ protocol.Board, c protocol.BoardCard) error {
+	if o.hang != nil {
+		close(o.hang)
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if until, ok := ctx.Deadline(); ok {
+		o.limits = append(o.limits, time.Until(until))
+	}
 	if o.failStart != nil {
 		return o.failStart
 	}
@@ -232,6 +243,10 @@ func TestDispatcherAutoRunKeepsConcurrency(t *testing.T) {
 	if len(ops.started) != 2 || ops.started[0] != ids[0] || ops.started[1] != ids[1] {
 		t.Fatalf("auto-run starts the top cards: %v", ops.started)
 	}
+	// The host gives git thirty minutes to check out a worktree.
+	if len(ops.limits) != 2 || ops.limits[0] < 30*time.Minute {
+		t.Fatalf("auto-run waits %v for a card's worktree", ops.limits)
+	}
 	d.autoRun()
 	if len(ops.started) != 2 {
 		t.Fatalf("auto-run went past its concurrency: %v", ops.started)
@@ -283,5 +298,30 @@ func TestLateMirrorKeepsTheCardsColumn(t *testing.T) {
 	d.mirror(review)
 	if ws, _, _ := ops.st.GetWorkspace(started.WorkspaceID); ws.BoardStatus != protocol.BoardDone {
 		t.Fatalf("the workspace of an accepted card shows %q", ws.BoardStatus)
+	}
+}
+
+// A worktree may take longer than a closing daemon waits for it. Its start ends then, so that git stops and takes back what it had checked out.
+func TestCloseEndsAStartItNoLongerWaitsFor(t *testing.T) {
+	d, ops, b := newTestDispatcher(t)
+	d.closeTimeout = 50 * time.Millisecond
+	ops.hang = make(chan struct{})
+	card, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "Large repository"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SetAutoRun(protocol.BoardAutoRunSetRequest{BoardID: b.ID, Enabled: true, Concurrency: 1}); err != nil {
+		t.Fatal(err)
+	}
+	d.Start()
+	<-ops.hang
+	d.Close()
+	select {
+	case <-d.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the start went on after Close")
+	}
+	if c, _ := d.Card(card.ID); c.Status != protocol.BoardTodo || c.Error == "" {
+		t.Fatalf("the card after its start was ended: %+v", c)
 	}
 }

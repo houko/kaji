@@ -60,24 +60,19 @@ func NewWorktreeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-			defer cancel()
-			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
-			if err != nil {
-				return err
-			}
-			defer cl.Close()
-			res, err := cl.CreateWorktreeWithOptions(ctx, req)
-			if err != nil {
-				return err
-			}
-			cmdutil.PrintOutput(res, func() {
-				fmt.Println(res.Path)
-				if res.UntrustedSource != nil {
-					fmt.Printf("Setup hooks skipped: PR #%d comes from %s\n", res.UntrustedSource.Number, res.UntrustedSource.HeadRepository)
+			return cmdutil.WithWorktreeClient(func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.CreateWorktreeWithOptions(ctx, req)
+				if err != nil {
+					return err
 				}
+				cmdutil.PrintOutput(res, func() {
+					fmt.Println(res.Path)
+					if res.UntrustedSource != nil {
+						fmt.Printf("Setup hooks skipped: PR #%d comes from %s\n", res.UntrustedSource.Number, res.UntrustedSource.HeadRepository)
+					}
+				})
+				return nil
 			})
-			return nil
 		},
 	}
 	createCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")

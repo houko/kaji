@@ -122,7 +122,7 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 		Short: "Unarchive a workspace, recreating its worktree on its branch when the directory is gone",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withLifecycleClient(func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithWorktreeClient(func(ctx context.Context, cl *client.Client) error {
 				resp, err := cl.RestoreWorkspace(ctx, args[0])
 				if err != nil {
 					return err

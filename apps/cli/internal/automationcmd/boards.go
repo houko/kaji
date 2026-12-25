@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -178,8 +177,7 @@ func newBoardStartCmd() *cobra.Command {
 		Short: "Start a To do card in its own worktree workspace and agent",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// Starting creates a worktree, which may take longer than a plain request.
-			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithWorktreeClient(func(ctx context.Context, cl *client.Client) error {
 				saved, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: args[0]})
 				if err != nil {
 					return err

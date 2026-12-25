@@ -154,7 +154,7 @@ func (s *AppState) RestoreWorkspace(workspaceID string) {
 }
 
 // restoreTimeout is how long restoring an archived workspace may take: the host first lets a deletion of its worktree that has begun come to its end, then checks the worktree out again.
-const restoreTimeout = 45 * time.Minute
+const restoreTimeout = protocol.WorktreeTimeout
 
 // sayRestoring tells that workspace id is being restored when that takes more than a moment, until the func it returns is called.
 func (s *AppState) sayRestoring(id string) (done func()) {

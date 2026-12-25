@@ -181,7 +181,9 @@ func NewRunCmd() *cobra.Command {
 					ws.Cwd = cwd
 				}
 			} else {
-				resp, err := cl.CreateWorkspace(rctx, wsReq)
+				wctx, wcancel := context.WithTimeout(ctx, protocol.WorktreeTimeout)
+				resp, err := cl.CreateWorkspace(wctx, wsReq)
+				wcancel()
 				if err != nil {
 					return err
 				}
@@ -208,7 +210,10 @@ func NewRunCmd() *cobra.Command {
 				Env:            env,
 			}
 			createAgent := func(p string) (protocol.AgentSnapshot, error) {
-				return cl.CreateAgent(rctx, protocol.CreateAgentRequest{
+				// A context of its own: creating the workspace may have outlasted rctx.
+				actx, acancel := context.WithTimeout(ctx, 2*time.Minute)
+				defer acancel()
+				return cl.CreateAgent(actx, protocol.CreateAgentRequest{
 					WorkspaceID:    ws.ID,
 					Cwd:            ws.Cwd,
 					Config:         cfg,

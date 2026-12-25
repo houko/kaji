@@ -215,7 +215,7 @@ func NewWorkspaceCmd() *cobra.Command {
 			}
 			req.ProjectID = project
 			req.ParentWorkspaceID = strings.TrimSpace(parent)
-			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithWorktreeClient(func(ctx context.Context, cl *client.Client) error {
 				req.CallerAgentID = cmdutil.ResolveCallerAgentID(ctx, cl)
 				resp, err := cl.CreateWorkspace(ctx, req)
 				if err != nil {

@@ -22,8 +22,8 @@ import (
 // autoRunTick is how often auto-run looks for room without a card or agent change, so a cap that frees up elsewhere (the schedule runner's) is noticed.
 const autoRunTick = time.Minute
 
-// startTimeout bounds creating one card's worktree workspace and agent.
-const startTimeout = 2 * time.Minute
+// closeTimeout is how long Close waits for the card auto-run is starting.
+const closeTimeout = 2 * time.Minute
 
 // Ops is the daemon surface the dispatcher drives.
 type Ops interface {
@@ -59,18 +59,26 @@ type Dispatcher struct {
 	stop     chan struct{}
 	done     chan struct{}
 	once     sync.Once
-	now      func() time.Time
+	// starts is the context of auto-run's starts. Close cancels it when it no longer waits.
+	starts       context.Context
+	cancelStarts context.CancelFunc
+	closeTimeout time.Duration
+	now          func() time.Time
 }
 
 // New returns a dispatcher; Start runs auto-run.
 func New(st *store.Store, ops Ops) *Dispatcher {
+	starts, cancelStarts := context.WithCancel(context.Background())
 	return &Dispatcher{
-		store: st,
-		ops:   ops,
-		kick:  make(chan struct{}, 1),
-		stop:  make(chan struct{}),
-		done:  make(chan struct{}),
-		now:   func() time.Time { return time.Now().UTC() },
+		store:        st,
+		ops:          ops,
+		kick:         make(chan struct{}, 1),
+		stop:         make(chan struct{}),
+		done:         make(chan struct{}),
+		now:          func() time.Time { return time.Now().UTC() },
+		starts:       starts,
+		cancelStarts: cancelStarts,
+		closeTimeout: closeTimeout,
 	}
 }
 
@@ -98,8 +106,9 @@ func (d *Dispatcher) Close() {
 	d.once.Do(func() { close(d.stop) })
 	select {
 	case <-d.done:
-	case <-time.After(startTimeout):
+	case <-time.After(d.closeTimeout):
 	}
+	d.cancelStarts()
 }
 
 // Kick asks auto-run to look for room now.
@@ -577,7 +586,7 @@ func (d *Dispatcher) autoRun() {
 				break
 			}
 			tried[next.ID] = true
-			ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+			ctx, cancel := context.WithTimeout(d.starts, protocol.WorktreeTimeout)
 			_, _ = d.StartCard(ctx, protocol.BoardCardStartRequest{CardID: next.ID})
 			cancel()
 		}

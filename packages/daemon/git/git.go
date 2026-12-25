@@ -661,6 +661,16 @@ func worktreeRecord(worktreeDir string) string {
 	return record
 }
 
+// WorktreeForgotten reports whether git no longer knows worktreeDir as a worktree, as after a removal that failed on a file: git drops its record at the end, and cannot tell the files left there apart any more.
+func WorktreeForgotten(worktreeDir string) bool {
+	record := worktreeRecord(worktreeDir)
+	if record == "" {
+		record = filepath.Join(worktreeDir, ".git")
+	}
+	_, err := os.Stat(record)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
 // FinishWorktreeRemoval deletes what a removal that failed with a *PartialRemovalError left at worktreeDir. A link to a shared directory goes, what it leads to stays. Without force it refuses while git still finds changed or new files.
 func (s *Service) FinishWorktreeRemoval(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
 	// Only a checkout of its own has a directory there. git refuses to remove one, but a removal that ran out of time does not tell why it ended.

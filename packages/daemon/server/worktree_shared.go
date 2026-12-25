@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -48,7 +49,7 @@ func (d *Daemon) projectForCheckout(paths ...string) (protocol.Project, bool) {
 	return protocol.Project{}, false
 }
 
-// workspaceLocalFilesAtRisk checks a worktree workspace for gitignored files that removing its directory would lose. Other kinds, worktrees already gone from disk, and worktrees another active workspace still uses (startWorktreeRemoval keeps those) have nothing at risk.
+// workspaceLocalFilesAtRisk checks a worktree workspace for gitignored files that removing its directory would lose. Other kinds, worktrees already gone from disk, worktrees another active workspace still uses (startWorktreeRemoval keeps those), and what git left of one it has already given up have nothing at risk.
 func (d *Daemon) workspaceLocalFilesAtRisk(ctx context.Context, ws protocol.Workspace) protocol.AtRiskLocalFiles {
 	if ws.Kind != protocol.WorkspaceKindWorktree {
 		return protocol.AtRiskLocalFiles{}
@@ -57,6 +58,9 @@ func (d *Daemon) workspaceLocalFilesAtRisk(ctx context.Context, ws protocol.Work
 		return protocol.AtRiskLocalFiles{}
 	}
 	if d.worktreeUsedByOtherWorkspace(ws) {
+		return protocol.AtRiskLocalFiles{}
+	}
+	if ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial && git.WorktreeForgotten(ws.Cwd) {
 		return protocol.AtRiskLocalFiles{}
 	}
 	main, ok := d.git.MainRepoRoot(ctx, ws.Cwd)
