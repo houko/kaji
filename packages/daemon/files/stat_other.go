@@ -5,6 +5,9 @@ package files
 import (
 	"io"
 	"os"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 type fastFileMeta struct {
@@ -38,6 +41,54 @@ func fastLstat(path string) fastFileMeta {
 		size:    info.Size(),
 		modNano: info.ModTime().UnixNano(),
 	}
+}
+
+func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]protocol.FileEntry, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if hiddenEntries[name] {
+			continue
+		}
+		full := joinChildPath(dir, name)
+		childRel := name
+		if dirRel != "" {
+			childRel = dirRel + "/" + name
+		}
+		isDir := e.IsDir()
+		state := states.of(childRel, isDir)
+		if isDir {
+			for {
+				innerName, hasOnly := onlyFolderDir(full)
+				if !hasOnly {
+					break
+				}
+				name += "/" + innerName
+				if childRel == "" {
+					childRel = innerName
+				} else {
+					childRel += "/" + innerName
+				}
+				full = joinChildPath(full, innerName)
+			}
+		}
+		fe := protocol.FileEntry{
+			Name:     name,
+			Path:     childRel,
+			IsDir:    isDir,
+			GitState: state,
+		}
+		if meta := fastLstat(full); meta.exists {
+			fe.Size = meta.size
+			fe.ModTime = time.Unix(0, meta.modNano).UTC()
+		}
+		out = append(out, fe)
+	}
+	return out, nil
 }
 
 func readRegularFileForSearch(path string, buf []byte, maxSize int) (data []byte, outBuf []byte, ok bool) {

@@ -26,6 +26,7 @@ type recordingOps struct {
 	archived  []string
 	failStart error
 	capFull   bool
+	limits    []time.Duration // how long each StartWorkspace was given
 	sessions  map[string]protocol.SessionSnapshot
 	replies   map[string]string
 	st        *store.Store
@@ -33,9 +34,12 @@ type recordingOps struct {
 
 func (o *recordingOps) ProjectExists(string) bool { return true }
 
-func (o *recordingOps) StartWorkspace(_ context.Context, _ protocol.Board, c protocol.BoardCard) error {
+func (o *recordingOps) StartWorkspace(ctx context.Context, _ protocol.Board, c protocol.BoardCard) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if until, ok := ctx.Deadline(); ok {
+		o.limits = append(o.limits, time.Until(until))
+	}
 	if o.failStart != nil {
 		return o.failStart
 	}
@@ -284,6 +288,10 @@ func TestDispatcherAutoRunKeepsConcurrency(t *testing.T) {
 	}
 	if len(ops.started) != 2 || ops.started[0] != ids[0] || ops.started[1] != ids[1] {
 		t.Fatalf("auto-run starts the top cards: %v", ops.started)
+	}
+	// The host gives git thirty minutes to check out a worktree.
+	if len(ops.limits) != 2 || ops.limits[0] < 30*time.Minute {
+		t.Fatalf("auto-run waits %v for a card's worktree", ops.limits)
 	}
 	d.autoRun()
 	if len(ops.started) != 2 {

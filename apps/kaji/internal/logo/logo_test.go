@@ -442,3 +442,92 @@ func TestRGBAToNRGBAInPlaceParity(t *testing.T) {
 		}
 	}
 }
+
+func TestEncodeFastPNGParity(t *testing.T) {
+	opaqueImg := image.NewRGBA(image.Rect(0, 0, 37, 29))
+	alphaImg := image.NewNRGBA(image.Rect(0, 0, 37, 29))
+	for y := range 29 {
+		for x := range 37 {
+			opaqueImg.SetRGBA(x, y, color.RGBA{R: uint8(x * 7), G: uint8(y * 9), B: uint8((x + y) * 3), A: 0xff})
+			a := uint8((x * y * 5) & 0xff)
+			alphaImg.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 6), G: uint8(y * 8), B: uint8(x ^ y), A: a})
+		}
+	}
+
+	rawOpaque, err := encodeFastPNG(opaqueImg.Pix, opaqueImg.Stride, 37, 29, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rawOpaque[25] != 2 {
+		t.Fatalf("opaque PNG color type = %d, want 2", rawOpaque[25])
+	}
+	decOpaque, err := png.Decode(bytes.NewReader(rawOpaque))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for y := range 29 {
+		for x := range 37 {
+			if decOpaque.At(x, y) != opaqueImg.At(x, y) {
+				t.Fatalf("opaque pixel (%d,%d) mismatch: got %v want %v", x, y, decOpaque.At(x, y), opaqueImg.At(x, y))
+			}
+		}
+	}
+
+	rawAlpha, err := encodeFastPNG(alphaImg.Pix, alphaImg.Stride, 37, 29, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rawAlpha[25] != 6 {
+		t.Fatalf("alpha PNG color type = %d, want 6", rawAlpha[25])
+	}
+	decAlpha, err := png.Decode(bytes.NewReader(rawAlpha))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for y := range 29 {
+		for x := range 37 {
+			if decAlpha.At(x, y) != alphaImg.At(x, y) {
+				t.Fatalf("alpha pixel (%d,%d) mismatch: got %v want %v", x, y, decAlpha.At(x, y), alphaImg.At(x, y))
+			}
+		}
+	}
+}
+
+func TestExportZipStoreAndReuseSafety(t *testing.T) {
+	c := one(t, drawing("Harbour", ground+mark))
+	first, err := c.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(first), int64(len(first)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range r.File {
+		wantMethod := zip.Deflate
+		if strings.HasSuffix(f.Name, ".png") || strings.HasSuffix(f.Name, ".icns") {
+			wantMethod = zip.Store
+		}
+		if f.Method != wantMethod {
+			t.Errorf("%s: zip method = %d, want %d", f.Name, f.Method, wantMethod)
+		}
+	}
+
+	// Repeated exports reuse pooled arenas and buffers; decoded payloads must stay valid and identical.
+	second, err := c.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := zip.NewReader(bytes.NewReader(second), int64(len(second)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r2.File) != len(r.File) {
+		t.Fatalf("file count mismatch: %d vs %d", len(r2.File), len(r.File))
+	}
+	for i := range r.File {
+		if r.File[i].Name != r2.File[i].Name || r.File[i].CRC32 != r2.File[i].CRC32 {
+			t.Fatalf("entry %s differed across repeated Export calls", r.File[i].Name)
+		}
+	}
+}

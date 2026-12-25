@@ -1,0 +1,5 @@
+# Machines of Depot, which actionlint does not know.
+self-hosted-runner:
+  labels:
+    - depot-macos-latest
+    - depot-ubuntu-24.04

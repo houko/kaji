@@ -206,6 +206,42 @@ func TestWorktreeRemovalThatStopsHalfwayIsFinishedByARetry(t *testing.T) {
 	}
 }
 
+// A worktree without work of its own is archived without force, and Retry asks the same way. By then git has dropped its record of the worktree and can say nothing about the files left.
+func TestWorktreeRemovalThatStopsHalfwayIsFinishedWithoutForce(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a directory whose files cannot be deleted")
+	}
+	f := newRemovalFixture(t, "true")
+	if err := os.WriteFile(filepath.Join(f.repo, ".git", "info", "exclude"), []byte("target/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(f.ws.Cwd, "target")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "out"), []byte("built\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(target, 0o755) })
+	f.archive(false)
+	first := f.failure(time.Time{})
+	if !first.Partial || first.Force {
+		t.Fatalf("failure = %+v, want it to say files may be gone", first)
+	}
+	f.archive(false)
+	if again := f.failure(first.At); !again.Partial {
+		t.Fatalf("the retry failed with %+v", again)
+	}
+	if err := os.Chmod(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.archive(false)
+	f.removed()
+}
+
 func TestRestoreCompletesAWorktreeWhoseRemovalBrokeOff(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		t.Skip("needs a directory whose files cannot be deleted")

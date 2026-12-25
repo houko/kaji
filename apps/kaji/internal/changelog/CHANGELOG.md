@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.
 - Sidebar and inbox search now accepts multiple words, accents and agent identity fields consistently across desktop, phone and remote-host workspaces.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
@@ -11,6 +12,9 @@ Agents you manage are now called sessions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - The open workspace keeps its state in the sidebar, selected workspaces carry a check, and a project is titled as you named it.
+- The "Orbit arcade" model can be built with newer versions of Kiln too.
+- Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
+- "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 
 ## 0.1.1 - 2026-12-25
 

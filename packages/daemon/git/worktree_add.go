@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -64,6 +65,18 @@ func (s *Service) addWorktree(ctx context.Context, repoRoot, dir, branch string,
 	actx, cancel := context.WithTimeout(ctx, worktreeAddTimeout)
 	defer cancel()
 	gitErr := runWorktreeAdd(actx, repoRoot, args...)
+	// Sessions that start together add their worktrees at the same time, and git gives up when it meets the unfinished record of another one.
+	for attempt := 1; gitErr != nil && gitErr.halfWrittenWorktree() && waitForOtherGit(actx, attempt); attempt++ {
+		if err := s.discardWorktree(ctx, repoRoot, dir, before); err != nil {
+			break
+		}
+		if newBranch && slices.Contains(args, "-b") && localBranchExists(ctx, repoRoot, branch) {
+			if _, err := runGit(ctx, repoRoot, "branch", "-D", "--", branch); err != nil {
+				break
+			}
+		}
+		gitErr = runWorktreeAdd(actx, repoRoot, args...)
+	}
 	if gitErr == nil {
 		return nil
 	}
@@ -140,7 +153,7 @@ func (s *Service) discardWorktree(ctx context.Context, repoRoot, dir string, bef
 	return nil
 }
 
-// runWorktreeAdd is runGit for git worktree add. It runs git once, because by the time a hook meets a taken index.lock the worktree exists and git would refuse to add it again. Nobody is there to answer a prompt of an LFS download or a hook.
+// runWorktreeAdd is runGit for git worktree add. It runs git once, because by the time a hook meets a taken index.lock the worktree exists and git would refuse to add it again; addWorktree cleans up before it tries again. Nobody is there to answer a prompt of an LFS download or a hook.
 func runWorktreeAdd(ctx context.Context, repoRoot string, args ...string) *gitCmdError {
 	_, err := execGit(ctx, repoRoot, unattendedGitEnv(ctx, repoRoot), append([]string{"worktree", "add"}, args...)...)
 	return err
