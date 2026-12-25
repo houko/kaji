@@ -4,6 +4,7 @@ package providers
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"sort"
 	"strings"
@@ -485,6 +486,8 @@ type ompFieldQuestion struct {
 	question protocol.SessionQuestionItem
 	// value maps the answer (nil for none) to the form value: a string, a []string, or nil to omit the field.
 	value func(answer *string) any
+	// add puts typed text beside a given answer; it is nil for a field that takes its options only.
+	add func(answer, text string) string
 }
 
 const ompDefaultTag = "Default"
@@ -573,7 +576,7 @@ func ompChoiceQuestion(f *ompFormField) ompFieldQuestion {
 		}
 		return ompFieldQuestion{
 			name:     f.name,
-			question: protocol.SessionQuestionItem{Header: f.name, Question: prompt, Options: []protocol.SessionQuestionOption{ompCardOption("Yes", opt.checked), ompCardOption("No", false)}},
+			question: protocol.SessionQuestionItem{Header: f.name, Question: prompt, Options: []protocol.SessionQuestionOption{ompCardOption("Yes", opt.checked), ompCardOption("No", false)}, OptionsOnly: true},
 			value: func(a *string) any {
 				checked := opt.checked
 				if a != nil {
@@ -608,7 +611,7 @@ func ompChoiceQuestion(f *ompFormField) ompFieldQuestion {
 		}
 		labels = append(labels, none)
 	}
-	q := protocol.SessionQuestionItem{Header: f.name, Question: f.prompt, MultiSelect: array}
+	q := protocol.SessionQuestionItem{Header: f.name, Question: f.prompt, MultiSelect: array, OptionsOnly: !f.other}
 	if q.Question == "" {
 		q.Question = f.name
 	}
@@ -624,9 +627,18 @@ func ompChoiceQuestion(f *ompFormField) ompFieldQuestion {
 		}
 		return nil
 	}
+	var add func(answer, text string) string
+	if f.other {
+		sep := "\n"
+		if array {
+			sep = ", "
+		}
+		add = func(answer, text string) string { return answer + sep + text }
+	}
 	return ompFieldQuestion{
 		name:     f.name,
 		question: q,
+		add:      add,
 		value: func(a *string) any {
 			typed := ""
 			if a != nil {
@@ -685,6 +697,11 @@ func ompFieldQuestionFor(f *ompFormField) ompFieldQuestion {
 			return *a
 		}
 		return f.value
+	}, add: func(answer, text string) string {
+		if answer == f.value {
+			return text
+		}
+		return answer + "\n" + text
 	}}
 }
 
@@ -719,7 +736,7 @@ func newOMPFormQuestion(src string) (ompFormQuestion, error) {
 			text = "Continue?"
 		}
 		fields = append(fields, ompFieldQuestion{
-			question: protocol.SessionQuestionItem{Header: "Response", Question: text, Options: []protocol.SessionQuestionOption{{Label: "Continue"}}},
+			question: protocol.SessionQuestionItem{Header: "Response", Question: text, Options: []protocol.SessionQuestionOption{{Label: "Continue"}}, OptionsOnly: true},
 			value:    func(*string) any { return nil },
 		})
 	} else if form.notes != "" {
@@ -740,6 +757,7 @@ func (q ompFormQuestion) questions() []protocol.SessionQuestionItem {
 // data is the form data OMP validates against its own parse of the same HTML.
 func (q ompFormQuestion) data(answers map[string]string) map[string]any {
 	data := map[string]any{}
+	answers = q.withNote(answers)
 	for _, f := range q.fields {
 		var a *string
 		if v, ok := answers[f.question.Header]; ok {
@@ -750,4 +768,28 @@ func (q ompFormQuestion) data(answers map[string]string) map[string]any {
 		}
 	}
 	return data
+}
+
+// withNote is answers with their note as the answer to each field that takes typed text and has none, else beside the last answer that takes it.
+func (q ompFormQuestion) withNote(answers map[string]string) map[string]string {
+	note := questionNote(q.questions(), answers)
+	if note == "" {
+		return answers
+	}
+	answers = maps.Clone(answers)
+	noted, last := false, -1
+	for i, f := range q.fields {
+		if f.add == nil {
+			continue
+		}
+		last = i
+		if strings.TrimSpace(answers[f.question.Header]) == "" {
+			answers[f.question.Header], noted = note, true
+		}
+	}
+	if last >= 0 && !noted {
+		f := q.fields[last]
+		answers[f.question.Header] = f.add(answers[f.question.Header], note)
+	}
+	return answers
 }

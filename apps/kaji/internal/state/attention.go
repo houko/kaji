@@ -465,19 +465,18 @@ func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
 	}, nil)
 }
 
-// OpenNotificationTarget routes Studio notices, session IDs and terminal links to their destination.
-func (s *AppState) OpenNotificationTarget(id string) bool {
+// OpenNotificationTarget routes Studio notices, session IDs and terminal links to their destination, and runs opened once the session or the terminal shows, which may take until the host has listed it.
+func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 	switch {
 	case strings.HasPrefix(id, "studio:"):
 		// A phone answers a mission on its orders page.
 		s.Shell.OpenStudioOrders()
-		return true
 	case strings.HasPrefix(id, "session:"):
-		return s.OpenSession(strings.TrimPrefix(id, "session:"))
+		s.openPressed(&pressedTarget{session: strings.TrimPrefix(id, "session:"), opened: opened})
 	case strings.HasPrefix(id, "terminal:"):
 		wsID, termID, ok := strings.Cut(strings.TrimPrefix(id, "terminal:"), ":")
 		if !ok || termID == "" {
-			return false
+			return
 		}
 		if wsID == "" {
 			for _, t := range s.Terminals.GetUntracked() {
@@ -488,15 +487,10 @@ func (s *AppState) OpenNotificationTarget(id string) bool {
 			}
 		}
 		if wsID == "" {
-			return false
+			return
 		}
-		s.SelectWorkspace(wsID)
-		s.ActivePane.Set(PaneTerminal)
-		s.ActiveTerminalID.Set(termID)
-		s.RecordUserActivity()
-		return true
+		s.openPressed(&pressedTarget{workspace: wsID, terminal: termID, opened: opened})
 	}
-	return false
 }
 
 // OpenSession selects the session's workspace, the session and the chat pane.

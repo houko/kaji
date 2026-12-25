@@ -117,3 +117,43 @@ func TestTimelineLoadedOnceRead(t *testing.T) {
 		t.Fatal("still loaded after the session was deleted")
 	}
 }
+
+// A read that the lost connection failed is made up for once the daemon says that the chat is current.
+func TestReconnectClearsAFailedCatchUp(t *testing.T) {
+	s, d, q := newPromptTestState(t)
+	s.tsync = newTimelineSync()
+	s.tsync.opened["se-1"] = true
+	s.tsync.windows["se-1"] = &timelineWindow{epoch: 1, endSeq: 5}
+	status := func() TimelineSyncStatus {
+		q.drain()
+		return s.TimelineView("se-1").Status.GetUntracked()
+	}
+	live, lost := s.client, client.New(client.Options{URL: "ws://127.0.0.1:1"}, client.EventHandlers{})
+	s.client = lost
+	s.scheduleTimelineRetry(lost, "se-1")
+	if got := status(); got != TimelineSyncFailed {
+		t.Fatalf("the failed read shows as %q", got)
+	}
+
+	s.client = live
+	restored := make(chan struct{})
+	go func() {
+		defer close(restored)
+		s.restoreTimelineSync(live)
+	}()
+	var asked protocol.SetTimelineSubscriptionRequest
+	req := d.next(t, &asked)
+	if asked.Cursors["se-1"].Seq != 5 {
+		t.Fatalf("asked with %+v", asked)
+	}
+	d.answerWith(req, protocol.SetTimelineSubscriptionResponse{SubscriptionID: "sub", SessionIDs: asked.SessionIDs, Timelines: map[string]protocol.TimelineFreshness{"se-1": protocol.TimelineCurrent}})
+	<-restored
+	if got := status(); got != TimelineSynced {
+		t.Fatalf("a current chat still shows %q", got)
+	}
+	// What the lost connection still had to say comes too late.
+	s.scheduleTimelineRetry(lost, "se-1")
+	if got := status(); got != TimelineSynced {
+		t.Fatalf("the connection that was replaced shows %q", got)
+	}
+}
