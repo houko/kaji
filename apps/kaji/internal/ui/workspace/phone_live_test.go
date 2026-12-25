@@ -462,12 +462,17 @@ func TestPhoneMergeStaysWithItsWorkspace(t *testing.T) {
 	s.WaitForGone("id:ship-confirm-run", 3*time.Second)
 }
 
-// TestPhoneRecoveredMessageWaitsForAnEmptyComposer checks that the line of a withdrawn message shows when it can be taken back.
+// TestPhoneRecoveredMessageWaitsForAnEmptyComposer checks that the line of a message withdrawn while another conversation was on screen shows when it can be taken back.
 func TestPhoneRecoveredMessageWaitsForAnEmptyComposer(t *testing.T) {
 	s, host := startLive(t, loginTurn(), threadPage)
 	host.answer(protocol.MsgSessionQueueRemoveReq, nil)
-	s.state.ComposerDraft.Set("a draft")
+	s.state.SelectedSessionID.Set("")
+	s.Settle()
 	s.state.EditQueuedMessage("a", protocol.QueuedMessage{ID: "m", Text: "withdrawn"})
+	s.WaitUntil(3*time.Second, func() bool { return len(s.state.Chat.Recovered(s.state.Chat.SessionDraftKey("a"))) == 1 })
+	s.state.SelectedSessionID.Set("a")
+	s.Settle()
+	s.state.ComposerDraft.Set("a draft")
 	s.WaitFor("id:queue-recovered", 3*time.Second)
 	if !s.Find("id:queue-recovered").Props.Disabled {
 		t.Error("the message looks as if it could be taken back over a draft")
@@ -478,6 +483,19 @@ func TestPhoneRecoveredMessageWaitsForAnEmptyComposer(t *testing.T) {
 	s.WaitForGone("id:queue-recovered", 3*time.Second)
 	if got := s.state.ComposerDraft.GetUntracked(); got != "withdrawn" {
 		t.Fatalf("the composer holds %q", got)
+	}
+}
+
+// TestPhoneEditedMessageJoinsTheDraft edits a queued message while a draft waits in the composer.
+func TestPhoneEditedMessageJoinsTheDraft(t *testing.T) {
+	s, host := startLive(t, loginTurn(), threadPage)
+	host.answer(protocol.MsgSessionQueueRemoveReq, nil)
+	s.state.ComposerDraft.Set("a draft")
+	s.state.EditQueuedMessage("a", protocol.QueuedMessage{ID: "m", Text: "withdrawn"})
+	s.WaitUntil(3*time.Second, func() bool { return s.state.ComposerDraft.GetUntracked() == "withdrawn\n\na draft" })
+	s.WaitUntil(3*time.Second, func() bool { return s.Find("id:session-composer-input").Focused })
+	if s.Exists("id:queue-recovered") {
+		t.Error("the message was put aside as well")
 	}
 }
 

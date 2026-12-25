@@ -41,6 +41,8 @@ type ComposerPreferences = protocol.SessionPreferences
 type ChatUXState struct {
 	queueMoving *core.Signal[map[string]bool]
 	recovered   *core.Persisted[map[string][]ComposerDraftEntry]
+	// QueueJoined is the chat pane (ChatPaneMain or ChatPaneSplit) whose draft a queued message was just taken into for editing; its composer takes the focus and clears it.
+	QueueJoined *core.Signal[string]
 	Disclosure  *core.Signal[map[string]bool]
 	app         *AppState
 
@@ -86,6 +88,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		Preferences:        core.NewSignalFunc(cx, ComposerPreferences{}, nil),
 		queueMoving:        core.NewSignalFunc(cx, map[string]bool{}, nil),
 		recovered:          core.NewPersisted(cx, "kaji.queue.recovered", map[string][]ComposerDraftEntry{}, core.PersistOptions{}),
+		QueueJoined:        core.NewSignal(cx, ""),
 		Disclosure:         core.NewSignalFunc(cx, map[string]bool{}, nil),
 		store:              core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
 		Stash:              core.NewPersisted(cx, "kaji.promptStash", []PromptStashEntry(nil), core.PersistOptions{}),
@@ -249,7 +252,7 @@ func (u *ChatUXState) NewSessionDraftKey(workspaceID string) string {
 	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "new:"+workspaceID)
 }
 
-// RestoreDraft puts a message that did not reach its session back into the composer it was sent from, ahead of anything typed there since, so a failed send loses nothing.
+// RestoreDraft puts a message that did not reach its session, or was withdrawn to be edited, back into the composer it was sent from, ahead of anything typed there since, so nothing is lost.
 func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.SessionAttachment) {
 	cur := u.Draft(key)
 	next := ComposerDraftEntry{Text: text}

@@ -133,7 +133,7 @@ func (s *AppState) MoveQueuedMessage(sessionID, source, target string) {
 	}()
 }
 
-// EditQueuedMessage returns the prompt to its composer only after the daemon withdraws it.
+// EditQueuedMessage puts the prompt ahead of the draft in its composer once the daemon has withdrawn it.
 func (s *AppState) EditQueuedMessage(sessionID string, msg protocol.QueuedMessage) {
 	s.withdrawQueuedMessage(sessionID, msg, true)
 }
@@ -151,8 +151,13 @@ func (s *AppState) withdrawQueuedMessage(sessionID string, msg protocol.QueuedMe
 	key := s.Chat.SessionDraftKey(sessionID)
 	restored := false
 	restore := func() {
-		if !restored {
-			restored = true
+		if restored {
+			return
+		}
+		restored = true
+		if edit {
+			s.Chat.editQueued(key, msg)
+		} else {
 			s.Chat.recoverQueued(key, msg)
 		}
 	}
