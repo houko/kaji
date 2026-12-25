@@ -125,6 +125,13 @@ var SettingsIndex = []SettingEntry{
 	{"appearance.desktop-pet", SettingsAppearance, locales.Messages.PetTitle, []string{"companion", "character", "mascot", "floating"}},
 	{"appearance.workspace-tabs", SettingsAppearance, locales.Messages.SettingsShowWorkspaceTabs, []string{"tab row", "workspace"}},
 	{"appearance.color-theme", SettingsAppearance, locales.Messages.ShellThemes, []string{"color", "palette", "theme"}},
+	{"terminal.font", SettingsAppearance, locales.Messages.TerminalFont, []string{"terminal", "font", "family"}},
+	{"terminal.font-size", SettingsAppearance, locales.Messages.TerminalFontSize, []string{"terminal", "font", "size"}},
+	{"terminal.dark-theme", SettingsAppearance, locales.Messages.TerminalDarkTheme, []string{"terminal", "color", "ghostty", "theme"}},
+	{"terminal.light-theme", SettingsAppearance, locales.Messages.TerminalLightTheme, []string{"terminal", "color", "ghostty", "theme"}},
+	{"terminal.cursor", SettingsAppearance, locales.Messages.TerminalCursor, []string{"terminal", "caret", "cursor"}},
+	{"terminal.cursor-blink", SettingsAppearance, locales.Messages.TerminalCursorBlink, []string{"terminal", "caret", "cursor"}},
+	{"terminal.import", SettingsAppearance, locales.Messages.TerminalImport, []string{"terminal", "ghostty", "kitty", "alacritty"}},
 	{"chat.display", SettingsAppearance, locales.Messages.ChatDisplayLabel, []string{"chat", "tool calls", "collapse"}},
 	{"chat.outline", SettingsAppearance, locales.Messages.ChatOutlineTitle, []string{"chat", "outline", "prompts"}},
 

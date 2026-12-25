@@ -64,7 +64,7 @@ func (c *ClaudeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshot
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
-		Models:         claudeManifestModels(),
+		Models:         claudeAliasModels(),
 		Controls:       claudeControls(),
 	}
 }
@@ -121,6 +121,11 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 		args = append(args, "--permission-mode", "plan")
 	case "full-access":
 		args = append(args, "--permission-mode", "bypassPermissions")
+	default:
+		// EveryAPI's saved dangerous mode adds --dangerously-skip-permissions to a launch that names no permission mode.
+		if everyAPITool(req.Launch.Command) == "claude" {
+			args = append(args, "--permission-mode", "default")
+		}
 	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -225,9 +230,20 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 		if msg == "" {
 			msg = err.Error()
 		}
-		return result, fmt.Errorf("claude exited with error: %s", msg)
+		return result, claudeExitError(msg)
 	}
 	return result, nil
+}
+
+// claudeRootHint names the ways past Claude Code's refusal to skip permissions as root. Kaji does not set IS_SANDBOX itself: only the user knows whether the machine is disposable.
+const claudeRootHint = "Run the daemon as a non-root user or, in a disposable VM only, set IS_SANDBOX=1: `kaji run --env IS_SANDBOX=1` for one agent, or `env` under `providers.claude` in config.yaml and `kaji daemon reload` for all."
+
+// claudeExitError reports a Claude process that ended with msg, adding what to do when it refused full access because it runs as root.
+func claudeExitError(msg string) error {
+	if strings.Contains(msg, "--dangerously-skip-permissions") && strings.Contains(msg, "root") {
+		return fmt.Errorf("claude exited with error: %s. %s", strings.TrimRight(msg, "."), claudeRootHint)
+	}
+	return fmt.Errorf("claude exited with error: %s", msg)
 }
 
 // handleClaudeControlTool answers Claude Code's bidirectional stream-json control protocol (--permission-prompt-tool stdio): live permission approval, AskUserQuestion forms, and ExitPlanMode plan approval cards.

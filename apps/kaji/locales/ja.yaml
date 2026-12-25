@@ -796,6 +796,38 @@ settingsInterfaceSize:
   message: インターフェースサイズ
 settingsCodeSize:
   message: コードサイズ
+terminalFont:
+  message: "ターミナルのフォント"
+terminalFontSystem:
+  message: "システムの等幅フォント"
+terminalFontSize:
+  message: "ターミナルの文字サイズ"
+terminalFontSizeCode:
+  message: "コードサイズと同じ"
+terminalDarkTheme:
+  message: "ダーク時の配色"
+terminalLightTheme:
+  message: "ライト時の配色"
+terminalThemeKaji:
+  message: "Kaji"
+terminalCursor:
+  message: "カーソル"
+terminalCursorBlock:
+  message: "ブロック"
+terminalCursorBar:
+  message: "縦棒"
+terminalCursorUnderline:
+  message: "下線"
+terminalCursorBlink:
+  message: "カーソルを点滅"
+terminalImport:
+  message: "ほかのターミナルから読み込む"
+terminalImportDetail:
+  message: "フォントとカーソル、Ghostty ではテーマも読み込みます"
+terminalImported:
+  message: "{app} の見た目を読み込みました"
+terminalImportFailed:
+  message: "{app} から読み込めませんでした: {error}"
 settingsShowWorkspaceTabs:
   message: "ワークスペースのタブ"
 settingsEnterToSend:
@@ -2595,6 +2627,8 @@ sendingPrompt:
   message: プロンプトを送信中…
 timelineLoadOlder:
   message: 以前のメッセージを読み込む
+timelineLoading:
+  message: メッセージを読み込み中
 timelineUpdating:
   message: メッセージを更新中
 timelineReconnecting:
@@ -3373,6 +3407,10 @@ diffCopyPath:
   message: パスをコピー
 diffOpenInEditor:
   message: エディタで開く
+diffViewVersion:
+  message: この版を表示
+diffVersionReadOnly:
+  message: 読み取り専用。この変更の直後の内容
 diffViewed:
   message: 閲覧済み
 diffFileChanged:
@@ -4306,7 +4344,7 @@ composerSendAndNew:
 composerSendSteer:
   message: 実行中のターンに指示
 agentSteered:
-  message: "実行中のターンに指示しました"
+  message: "メッセージを送信しました"
 composerSteerQueued:
   message: 添付は実行中のターンに加えられないため、メッセージをキューに追加しました
 composerBackgroundStarted:
@@ -5416,6 +5454,34 @@ chatForkFromHere:
   message: ここからフォーク
 chatRewindToHere:
   message: ここまで巻き戻す
+eventAgentFinished:
+  message: "{name}が完了しました"
+eventAgentErrored:
+  message: "{name}は完了しませんでした"
+eventAgentNeedsPermission:
+  message: "{name}が許可を待っています"
+eventAgentClosed:
+  message: "{name}が閉じられました"
+eventAgentQuestion:
+  message: "{name}からの質問"
+eventAgentReply:
+  message: "{name}からの返信"
+eventAgentMessage:
+  message: "{name}からのメッセージ"
+eventPluginContinue:
+  message: "{name}が会話を続けました"
+eventLockGranted:
+  message: "ロック {name} を取得しました"
+eventLockLost:
+  message: "ロック {name} を失いました"
+eventShowMessage:
+  message: "メッセージを表示"
+chatTurnTook:
+  message: "時間: {time}"
+chatTurnTokens:
+  message: "トークン: 入力 {read}、出力 {written}"
+chatTurnCost:
+  message: "費用: {cost}"
 chatJumpToLatest:
   message: 最新へ移動
 composerViewDiff:

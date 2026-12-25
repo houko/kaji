@@ -263,3 +263,92 @@ func TestDirectoryChangesCursor(t *testing.T) {
 		t.Fatalf("checkout status counted as a change: %+v", r)
 	}
 }
+
+// Git has nothing new to say about a folder without a repository, an ignored file or a change that was undone, and the file tree still has to follow them.
+func TestWorkspaceWatcherReportsEntriesGitDoesNot(t *testing.T) {
+	plain := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(plain); err == nil {
+		plain = resolved
+	}
+	repo := initRepo(t)
+	if err := os.WriteFile(filepath.Join(repo, ".git", "info", "exclude"), []byte("*.log\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, root := range map[string]string{"no repository": plain, "ignored file": repo} {
+		t.Run(name, func(t *testing.T) {
+			reports := make(chan struct{}, 64)
+			w, err := newWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) { reports <- struct{}{} })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer w.Close()
+			w.Watch(root)
+			waitForCanary(t, w, root)
+			file := filepath.Join(root, "build.log")
+			next := func(what string) {
+				t.Helper()
+				select {
+				case <-reports:
+				case <-time.After(8 * time.Second):
+					t.Fatalf("%s was not reported", what)
+				}
+			}
+			// Once the watches are installed the status is read, whatever happened meanwhile.
+			next("the status at the start")
+			if err := os.WriteFile(file, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			next("a new file")
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+			next("a removed file")
+
+			// Git's own files coming and going is nothing to report.
+			if root == repo {
+				if err := os.WriteFile(filepath.Join(repo, ".git", "note"), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case <-reports:
+					t.Fatal("a file of Git was reported as an entry of the workspace")
+				case <-time.After(2 * time.Second):
+				}
+			}
+		})
+	}
+}
+
+func TestWorkspaceWatcherReadsAgainWhatChangedMeanwhile(t *testing.T) {
+	repo := initRepo(t)
+	entered, release := make(chan protocol.CheckoutStatus, 8), make(chan struct{})
+	w, err := newWorkspaceWatcher(git.NewService(), func(_ string, st protocol.CheckoutStatus) {
+		entered <- st
+		<-release
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(repo)
+	waitForCanary(t, w, repo)
+	select {
+	case <-entered:
+	case <-time.After(8 * time.Second):
+		t.Fatal("the status at the start was not reported")
+	}
+	// The edit settles while that report is still being handled.
+	if err := os.WriteFile(filepath.Join(repo, "src", "deep", "a.go"), []byte("package deep\n\nvar X = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(4 * watchDebounce)
+	close(release)
+	select {
+	case st := <-entered:
+		if !st.Dirty {
+			t.Fatal("the edit is not in the second report")
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("the edit made during the first report was lost")
+	}
+}

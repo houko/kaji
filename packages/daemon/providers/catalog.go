@@ -31,6 +31,11 @@ type CatalogProvider interface {
 	FetchCatalog(ctx context.Context, launch LaunchOverride) (ProviderCatalog, error)
 }
 
+// ModelDescriber describes a model its catalog does not list, for one that a profile or the default model names in full.
+type ModelDescriber interface {
+	DescribeModel(id string) (protocol.AgentModelDefinition, bool)
+}
+
 // CommandLister lists provider-native slash commands and skills for a working directory.
 type CommandLister interface {
 	ListCommands(ctx context.Context, cwd string, launch LaunchOverride) ([]protocol.SlashCommand, error)

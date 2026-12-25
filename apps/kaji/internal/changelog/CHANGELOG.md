@@ -1,5 +1,77 @@
 # Changelog
 
+## 0.1.1 - 2026-12-25
+
+What changed since the first release.
+
+- Running turns go on through a restart or an upgrade of the daemon.
+- Kaji has an agent of its own that needs no other program, only a model service.
+- The phone app is rebuilt around conversations.
+- Remote desktops are shown as video, on iPhone and iPad too.
+- An optional desktop pet shows what your agents are doing.
+
+### Agents
+
+- Kaji's own agent works with any service that speaks the OpenAI or Anthropic API, such as a gateway or a local server.
+- Claude Code's replies appear while they are written.
+- An agent profile takes effect in full: its instructions, model, mode and tools reach every new agent started with it, from the app, the command line or another agent.
+- A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
+- A message sent into a running turn that the agent did not read goes out with its next turn.
+- The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
+- The sidebar and the conversation show how long an agent's turn has run.
+- A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
+- A turn that ends while you read back stays unfolded until you are at the end again.
+- The steps an agent works on stay open until its turn ends.
+- Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
+- An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
+- An agent that waits for other agents or for a lock no longer counts as finished, so its notification comes when there is something to look at.
+- Codex keeps its own instructions beside Kaji's.
+- A conversation that is still loading no longer looks empty.
+- When Claude Code refuses full access because Kaji runs as root, the error says how to go on.
+- Claude models are offered as Opus, Fable, Sonnet and Haiku, and your installed Claude Code picks the version, so the list no longer goes out of date.
+- Claude Code, Codex and Antigravity can run through EveryAPI: with its command line tool installed and signed in, pick them like any other agent.
+
+### Files, review and Git
+
+- The file list shows the right Git marks, for renames and new folders too, and joins folders that hold only one folder.
+- Renaming a file no longer replaces another file of that name.
+- The review shows every changed file, or says why it does not and offers to load it.
+- The file list follows every file that comes and goes, in folders without Git and for ignored files too.
+- The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
+- New worktrees start from the latest state of the base branch on origin.
+- A worktree of a large repository has the time it needs, and one that cannot be created says why.
+- The commit graph goes back to the first commit and can show all branches.
+- A commit lists its files as a tree, with the changes and the whole text of each.
+- Pull says how many commits it brings, checked when the Git pane opens.
+- Kaji says that `gh` is missing or signed out before a pull request fails.
+- The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
+- A file on another computer can be saved to this one.
+
+### Hosts
+
+- Kaji installs itself over SSH on computers of another platform, and updates them when it connects.
+- An older Kaji no longer replaces a newer daemon.
+- The host menu marks each computer that waits for you, and Settings names the computer a switch changes.
+- The desktop says why a computer does not answer and offers to try again.
+- Linux runs the daemon and the command line; the desktop app is for macOS and Windows.
+- Files sent to a remote computer show their progress, where they arrived, or why they failed.
+- Asking for screen recording or accessibility opens the right list in System Settings, and Kaji notices when you allow it.
+- `kaji demo` starts a host with sample work, for a look around from a phone or this computer.
+- A phone says why a computer does not answer.
+
+### Everything else
+
+- Usage limits stay on show when a reading fails, with the reason and the time of the last one.
+- Dictation keeps what you type meanwhile, and stops when you send or open another conversation.
+- The terminal splits into nested panes.
+- The terminal has its own font, colors and cursor under Settings > Appearance, and can take them from Ghostty, Kitty or Alacritty.
+- The workspace header runs the project and opens its page, and the workspace list marks each workspace with a running script.
+- A broken `kaji.yaml` is reported with the line or the script at fault, and its `servicePort` and `healthUrl` take effect.
+- A damaged record no longer keeps Kaji from starting, a damaged pairing key is reported instead of replaced, and an update keeps a copy of the database.
+- Kaji Studio can be run from the command line and shows which computer it is connected to.
+- Buttons and status words are easier to read, in light and in every dark variant.
+- Crash reports can be sent to the developers. This is off until you turn it on.
+
 ## 0.1.0 - 2026-12-02
 
 The first release of Kaji, a native Go and NSGo port of Paseo for running and supervising coding agents on your own machines.

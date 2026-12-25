@@ -207,6 +207,7 @@ func (p *NSGoBotProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 		Usage:       &t.usage,
 		LastText:    t.lastText,
 		Model:       model.Name,
+		Undelivered: t.undelivered,
 	}, err
 }
 
@@ -218,6 +219,8 @@ type nsgoBotTurn struct {
 
 	// waiting are the messages sent that no turn shows yet, oldest first.
 	waiting []string
+	// undelivered are the messages sent during the turn that the bot did not take.
+	undelivered []string
 	// own are the turns the messages became, oldest first, and others the ones that are not this Kaji turn's.
 	own    []string
 	others map[string]bool
@@ -255,12 +258,13 @@ func (t *nsgoBotTurn) run(ctx context.Context, prompt string, steer <-chan strin
 			}
 		case <-t.link.changed:
 		case <-dropped:
-			lost := strings.Join(t.waiting, "\n\n")
+			lost := t.waiting
 			t.waiting = nil
 			if len(t.own) == 0 {
 				return errNSGoBotDropped
 			}
-			t.sink.OnNotice("warning", "NSGo Bot finished without taking up this message: "+lost)
+			t.undelivered = append(t.undelivered, lost...)
+			t.sink.OnNotice("warning", "NSGo Bot finished without taking up this message: "+strings.Join(lost, "\n\n"))
 		case text, ok := <-steer:
 			if !ok {
 				steer = nil
@@ -271,8 +275,14 @@ func (t *nsgoBotTurn) run(ctx context.Context, prompt string, steer <-chan strin
 			}
 			if err := t.send(text); err != nil {
 				t.sink.OnNotice("warning", err.Error())
+				t.undelivered = append(t.undelivered, text)
 			}
 		case <-ctx.Done():
+			// The bot drops the messages that wait for a run when it is stopped. The first is the prompt itself until a turn shows it.
+			if len(t.own) == 0 {
+				t.waiting = t.waiting[1:]
+			}
+			t.undelivered = append(t.undelivered, t.waiting...)
 			t.stop()
 			return ctx.Err()
 		}

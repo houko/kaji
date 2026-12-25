@@ -323,6 +323,14 @@ func NextAfterDone(needs []string, wsID string) string {
 	return ""
 }
 
+// nextNeeding is NextAfterDone, or the first of needs when wsID was not among them.
+func nextNeeding(needs []string, wsID string) string {
+	if len(needs) > 0 && !slices.Contains(needs, wsID) {
+		return needs[0]
+	}
+	return NextAfterDone(needs, wsID)
+}
+
 // NextAttention picks the next Needs you workspace after current in visible order, wrapping around; "" when nothing needs the user.
 func NextAttention(needs []string, current string) string {
 	if len(needs) == 0 {
