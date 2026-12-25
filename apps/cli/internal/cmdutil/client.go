@@ -54,6 +54,9 @@ func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 	}
 	// A command that prints live deltas follows an agent it is about to create, before any subscription could name it.
 	t.BroadcastDelivery = handlers.OnStreamEvent != nil
+	if FlagOn != "" {
+		return dialOnHost(ctx, t, handlers)
+	}
 	cl, err := dialTarget(ctx, t, handlers)
 	if err != nil && runtime.GOOS == "darwin" && !globalFlagChanged("host") && !globalFlagChanged("home") {
 		return nil, fmt.Errorf("%w\nUse --app to reach the daemon of the running Kaji desktop app, or --home / --host to choose another one", err)
