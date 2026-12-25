@@ -2,6 +2,7 @@ package city
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -237,14 +238,37 @@ func (g round) orbits(cam cameraView) core.Node {
 		if !ok {
 			return
 		}
+		d.Ops = slices.Grow(d.Ops, 220)
+		// Pre-project ring center and X/Y basis into clip space so each sample avoids a full Mat4*Vec4.
+		center := sky.local(0, 2.41, -5.87)
+		side := sky.side()
+		c0x := vp[0]*center.X + vp[4]*center.Y + vp[8]*center.Z + vp[12]
+		c0y := vp[1]*center.X + vp[5]*center.Y + vp[9]*center.Z + vp[13]
+		c0z := vp[2]*center.X + vp[6]*center.Y + vp[10]*center.Z + vp[14]
+		c0w := vp[3]*center.X + vp[7]*center.Y + vp[11]*center.Z + vp[15]
+		bxX, bxY, bxZ, bxW := vp[0]*side, vp[1]*side, vp[2]*side, vp[3]*side
+		byX, byY, byZ, byW := vp[4], vp[5], vp[6], vp[7]
+		halfW, halfH := cam.width*0.5, cam.height*0.5
 		for i, k := range g.angles {
 			r := float32(i)*.26 + .29
+			rxX, rxY, rxZ, rxW := r*bxX, r*bxY, r*bxZ, r*bxW
+			ryX, ryY, ryZ, ryW := r*byX, r*byY, r*byZ, r*byW
 			d.SetStrokeColor(orbitColors[i]).SetLineWidth(2).BeginPath()
 			for j, sc := range orbitRingSinCos {
-				x, y, vis := cam.projectVP(vp, sky.local(r*sc[0], 2.41+r*sc[1], -5.87))
-				if !vis {
+				s, c := sc[0], sc[1]
+				cw := c0w + s*rxW + c*ryW
+				if cw <= 1e-6 {
 					return
 				}
+				invW := 1 / cw
+				ndcX := (c0x + s*rxX + c*ryX) * invW
+				ndcY := (c0y + s*rxY + c*ryY) * invW
+				ndcZ := (c0z + s*rxZ + c*ryZ) * invW
+				if ndcX < -1 || ndcX > 1 || ndcY < -1 || ndcY > 1 || ndcZ < 0 || ndcZ > 1 {
+					return
+				}
+				x := (ndcX + 1) * halfW
+				y := (1 - ndcY) * halfH
 				if j == 0 {
 					d.MoveTo(x, y)
 				} else {
@@ -253,7 +277,13 @@ func (g round) orbits(cam cameraView) core.Node {
 			}
 			d.Stroke()
 			sc := orbitRingSinCos[(k*10)%60]
-			x, y, _ := cam.projectVP(vp, sky.local(r*sc[0], 2.41+r*sc[1], -5.87))
+			s, c := sc[0], sc[1]
+			var x, y float32
+			if cw := c0w + s*rxW + c*ryW; cw > 1e-6 {
+				invW := 1 / cw
+				x = ((c0x+s*rxX+c*ryX)*invW + 1) * halfW
+				y = (1 - (c0y+s*rxY+c*ryY)*invW) * halfH
+			}
 			d.SetFillColor(orbitColors[i]).BeginPath().Ellipse(x, y, 8, 8).Fill()
 		}
 	}}

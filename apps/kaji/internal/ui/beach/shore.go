@@ -25,6 +25,10 @@ var (
 	sandPebbleZ     [360]float32
 	seaRippleQ      [155]float32
 	seaRippleU      [155]float32
+	cloudYFactor    [8]float32
+	cloudSizeFactor [8]float32
+	birdSin3        [5]float32
+	birdCos2        [5]float32
 	palmLeafSinPi   [13]float32
 	palmLeafSin268  [13]float32
 	palmNotchSinPi  [13]float32
@@ -48,6 +52,16 @@ func init() {
 	for i := range seaRippleQ {
 		seaRippleQ[i] = float32((i*97)%157) / 157
 		seaRippleU[i] = float32((i*43)%151) / 151
+	}
+	for i := range 8 {
+		u := float32(i)
+		cloudYFactor[i] = .067 + .132*(.5+.5*sin(u*2.88))
+		cloudSizeFactor[i] = .038 + .024*cos(u*2.7)
+	}
+	for i := range 5 {
+		f := float32(i)
+		birdSin3[i] = sin(3 * f)
+		birdCos2[i] = cos(2 * f)
 	}
 	for j := 0; j <= 12; j++ {
 		u := float32(j) / 12
@@ -87,10 +101,29 @@ func (s shore) color(day, dusk uint32) core.Color {
 }
 
 func (s shore) project(x, y, z float32) xy {
-	p := s.matrix.MulVec4(math3d.Vec4{X: x, Y: y, Z: z, W: 1})
+	m := &s.matrix
+	px := m[0]*x + m[4]*y + m[8]*z + m[12]
+	py := m[1]*x + m[5]*y + m[9]*z + m[13]
+	pw := m[3]*x + m[7]*y + m[11]*z + m[15]
 	// Geometry outside the camera stays on its own side of the image plane.
-	inv := 1 / max(.1, p.W)
-	return xy{X: (1 + p.X*inv) * s.w * .5, Y: (1 - p.Y*inv) * s.h * .5}
+	inv := 1 / max(.1, pw)
+	return xy{X: (1 + px*inv) * s.w * .5, Y: (1 - py*inv) * s.h * .5}
+}
+
+func (s shore) projectGround(x, z float32) xy {
+	m := &s.matrix
+	px := m[0]*x + m[8]*z + m[12]
+	py := m[1]*x + m[9]*z + m[13]
+	pw := m[3]*x + m[11]*z + m[15]
+	inv := 1 / max(.1, pw)
+	return xy{X: (1 + px*inv) * s.w * .5, Y: (1 - py*inv) * s.h * .5}
+}
+
+func (s shore) projectGroundY(x, z float32) float32 {
+	m := &s.matrix
+	py := m[1]*x + m[9]*z + m[13]
+	pw := m[3]*x + m[11]*z + m[15]
+	return (1 - py/max(.1, pw)) * s.h * .5
 }
 
 // fillRect fills a rectangle directly without triggering Drawing.FillRect's path-preservation tracker.
@@ -135,13 +168,13 @@ func gradient(top, bottom float32, a, b, c core.Color) *core.CanvasGradient {
 }
 
 // estimatedBeachOps is the steady-state DrawOp count for a full frame; pre-growing avoids slice doubling on cold frames and is a no-op on pooled drawings.
-const estimatedBeachOps = 5800
+const estimatedBeachOps = 4400
 
 func draw(d *core.Drawing, w, h float32, visitor walk, t float32, dusk bool) {
 	d.Ops = slices.Grow(d.Ops, estimatedBeachOps)
-	cam := visitor.camera(w, h)
 	sy, cy := sin(visitor.yaw), cos(visitor.yaw)
-	s := shore{Drawing: d, matrix: cam.ViewProj(), pos: cam.Pos, yaw: visitor.yaw, sinYaw: sy, cosYaw: cy, w: w, h: h, t: t, dusk: dusk}
+	vp, pos := visitor.viewProj(w, h, sy, cy)
+	s := shore{Drawing: d, matrix: vp, pos: pos, yaw: visitor.yaw, sinYaw: sy, cosYaw: cy, w: w, h: h, t: t, dusk: dusk}
 	s.horizon = s.project(s.pos.X+sy*100, s.pos.Y, s.pos.Z-cy*100).Y
 	sun := s.sky()
 	s.sea(sun)
@@ -176,8 +209,11 @@ func (s shore) sky() float32 {
 	for i := range 8 {
 		u := float32(i)
 		cx := w*(u*.193-.13) + h*(.03*sin(.048*s.t+u)-s.pos.X*.008-s.sinYaw)
-		cy := sea - h*(.067+.132*(.5+.5*sin(u*2.88)))
-		sz := minHW * (.038 + .024*cos(u*2.7))
+		sz := minHW * cloudSizeFactor[i]
+		if cx+2.15*sz < 0 || cx-2.05*sz > w {
+			continue
+		}
+		cy := sea - h*cloudYFactor[i]
 		s.SetFillColor(cloudLight).BeginPath().
 			MoveTo(cx-2*sz, cy).
 			QuadTo(cx-1.9*sz, cy-.3*sz, cx-1.25*sz, cy-.26*sz).
@@ -199,8 +235,8 @@ func (s shore) sky() float32 {
 	for i := range 5 {
 		f := float32(i)
 		bx := w*.4 + h*(.061*f-.1+drift)
-		by := h * (.16 + .027*sin(3*f) + .013*sin(.6*s.t+f))
-		k := h * (.009 + .005*cos(2*f))
+		by := h * (.16 + .027*birdSin3[i] + .013*sin(.6*s.t+f))
+		k := h * (.009 + .005*birdCos2[i])
 		flap := (.42 + .26*sin(s.t*3+2*f)) * k
 		s.MoveTo(bx-k, by-flap).
 			QuadTo(bx-.34*k, by-flap, bx, by-.1*k).
@@ -240,7 +276,8 @@ func (s shore) sea(sun float32) {
 		}
 		s.Restore()
 	}
-	// Group sea ripples by exact RGBA color (alpha quantized to uint8) into one path per distinct alpha.
+	// Group visible sea ripples by exact RGBA color (alpha quantized to uint8) into one path per distinct alpha.
+	// Head stores index+1 so zero-initialization means empty.
 	var (
 		ripHead [64]int16
 		ripCol  [64]core.Color
@@ -250,42 +287,83 @@ func (s shore) sea(sun float32) {
 		ripRX   [155]float32
 		ripRY   [155]float32
 	)
-	for b := range ripHead {
-		ripHead[b] = -1
-	}
 	for i := 154; i >= 0; i-- {
 		f := float32(i)
 		q := seaRippleQ[i]
 		qq := q * q
-		ripX[i] = w*seaRippleU[i] + h*.016*sin(.87*s.t+f) - s.pos.X*q*h*.025
-		ripY[i] = y + h*qq*.31
-		ripRX[i] = h * (.004 + .05*qq)
-		ripRY[i] = h * (.0006 + .001*q)
+		rx := h * (.004 + .05*qq)
+		cx := w*seaRippleU[i] + h*.016*sin(.87*s.t+f) - s.pos.X*q*h*.025
+		if cx+rx < 0 || cx-rx > w {
+			continue
+		}
+		ry := h * (.0006 + .001*q)
+		cy := y + h*qq*.31
+		if cy-ry > h || cy+ry < 0 {
+			continue
+		}
+		ripX[i], ripY[i], ripRX[i], ripRY[i] = cx, cy, rx, ry
 		col := core.RGBA(0xffffff, .14+.1*sin(2*s.t+f))
 		// Alpha for 0.04..0.24 is in [10, 62]; mask keeps indexing bounds-safe.
 		bucket := int(uint8(col)) & 63
 		ripCol[bucket] = col
 		ripNext[i] = ripHead[bucket]
-		ripHead[bucket] = int16(i)
+		ripHead[bucket] = int16(i + 1)
 	}
 	for b := range ripHead {
-		idx := ripHead[b]
-		if idx < 0 {
+		head := ripHead[b]
+		if head == 0 {
 			continue
 		}
 		s.SetFillColor(ripCol[b]).BeginPath()
-		for idx >= 0 {
+		for head != 0 {
+			idx := head - 1
 			s.Ellipse(ripX[idx], ripY[idx], ripRX[idx], ripRY[idx])
-			idx = ripNext[idx]
+			head = ripNext[idx]
 		}
 		s.Fill()
 	}
-	for i := range 74 {
+	// Group visible sun sparkles by exact RGBA color (alpha quantized to uint8) into one path per distinct alpha.
+	var (
+		spkHead [256]int16
+		spkCol  [256]core.Color
+		spkNext [74]int16
+		spkX    [74]float32
+		spkY    [74]float32
+		spkRX   [74]float32
+		spkRY   [74]float32
+	)
+	for i := 73; i >= 0; i-- {
 		f := float32(i)
 		q := f / 74
+		rx := h * (.008 + .006*sin(5*f+s.t) + q*.019)
 		cx := sun + h*(.04+.1*q)*sin(16*f+.63*s.t)
+		if cx+rx < 0 || cx-rx > w {
+			continue
+		}
+		ry := h * (.0008 + .001*q)
 		cy := y + h*(q*q*.34+.001*sin(1.8*s.t+f))
-		s.oval(core.RGBA(0xfffada, .59+.37*cos(f+s.t*2)), cx, cy, h*(.008+.006*sin(5*f+s.t)+q*.019), h*(.0008+.001*q))
+		if cy-ry > h || cy+ry < 0 {
+			continue
+		}
+		spkX[i], spkY[i], spkRX[i], spkRY[i] = cx, cy, rx, ry
+		col := core.RGBA(0xfffada, .59+.37*cos(f+s.t*2))
+		bucket := int(uint8(col))
+		spkCol[bucket] = col
+		spkNext[i] = spkHead[bucket]
+		spkHead[bucket] = int16(i + 1)
+	}
+	for b := range spkHead {
+		head := spkHead[b]
+		if head == 0 {
+			continue
+		}
+		s.SetFillColor(spkCol[b]).BeginPath()
+		for head != 0 {
+			idx := head - 1
+			s.Ellipse(spkX[idx], spkY[idx], spkRX[idx], spkRY[idx])
+			head = spkNext[idx]
+		}
+		s.Fill()
 	}
 	// A sloop pitches around its waterline, with the hull and both sails on one mast.
 	x := -3.3*min(1, w/h) + 1.5*sin(s.t*.11)
@@ -306,7 +384,7 @@ func (s shore) sea(sun float32) {
 
 func (s shore) sand() {
 	h, w := s.h, s.w
-	beach := s.project(s.pos.X, 0, -1).Y
+	beach := s.projectGroundY(s.pos.X, -1)
 	// Precompute the 129 strand samples once on the stack and reuse across all 4 nested crests.
 	var xs, baseZ, waveZ [129]float32
 	aspect := w / h
@@ -335,7 +413,7 @@ func (s shore) sand() {
 			if i < 3 {
 				z += waveZ[k]
 			}
-			y := s.project(xs[k], 0, z).Y
+			y := s.projectGroundY(xs[k], z)
 			if k == 0 {
 				s.MoveTo(0, y)
 			} else {
@@ -353,7 +431,7 @@ func (s shore) sand() {
 		if z > maxZ {
 			continue
 		}
-		p := s.project(sandPebbleX[i], 0, z)
+		p := s.projectGround(sandPebbleX[i], z)
 		if p.X < 0 || p.X > w || p.Y > h {
 			continue
 		}
@@ -373,7 +451,7 @@ func (s shore) tideline() {
 	for i := range 16 {
 		x := float32(i)*1.77 - 13.75
 		z := float32(1.36) + .97*sin(float32(i)*2.1)
-		p := s.project(x, 0, z)
+		p := s.projectGround(x, z)
 		if p.X < -50 || p.X > s.w+50 || p.Y > s.h+50 {
 			continue
 		}
