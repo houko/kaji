@@ -1,6 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Footer } from "../components/layout/Footer";
 import { Navbar } from "../components/layout/Navbar";
 import { NotFoundPage } from "../components/layout/NotFoundPage";
@@ -55,16 +54,13 @@ function RootLayout() {
 
 function RootDocument({ children }: { children: ReactNode }) {
   const { locale } = useSite();
-  const [queryClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } }),
-  );
   return (
     <html lang={locale.code}>
       <head>
         <HeadContent />
       </head>
       <body className="antialiased">
-        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        {children}
         <Scripts />
       </body>
     </html>

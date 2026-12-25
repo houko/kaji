@@ -4,16 +4,31 @@ package backendrelease
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
+)
+
+var (
+	parsePublicKey = sync.OnceValues(func() (updatekey.PublicKey, error) {
+		return updatekey.ParsePublic(PublicKey)
+	})
+	downloadBufPool = sync.Pool{
+		New: func() any {
+			buf := make([]byte, 128<<10)
+			return &buf
+		},
+	}
 )
 
 // ForHost returns the release source of SSH host setup: it fetches the signed CLI of version for the host's platform into home's cache. It is nil for a development version, which has no release.
@@ -22,7 +37,7 @@ func ForHost(home, version string) func(context.Context, sshtunnel.Platform) (*s
 		return nil
 	}
 	return func(ctx context.Context, p sshtunnel.Platform) (*sshtunnel.LocalBinary, error) {
-		key, err := updatekey.ParsePublic(PublicKey)
+		key, err := parsePublicKey()
 		if err != nil {
 			return nil, err
 		}
@@ -53,46 +68,68 @@ func (r Release) fetch(ctx context.Context, home string, p sshtunnel.Platform) (
 		return nil, err
 	}
 	defer os.Remove(f.Name())
-	err = r.write(ctx, f, p)
-	if err = errors.Join(err, f.Close()); err != nil {
+	h := sha256.New()
+	n, writeErr := r.write(ctx, io.MultiWriter(f, h), p)
+	if err = errors.Join(writeErr, f.Close()); err != nil {
 		return nil, err
 	}
-	if _, err = r.local(f.Name(), p); err != nil {
-		return nil, err
+	var sumBuf [sha256.Size]byte
+	sum := hex.EncodeToString(h.Sum(sumBuf[:0]))
+	if n != r.Size || sum != r.SHA256 {
+		return nil, errors.New("the kaji release does not match its signed hash")
 	}
 	if err = os.Rename(f.Name(), bin); err != nil {
 		return nil, err
 	}
-	return r.local(bin, p)
+	return &sshtunnel.LocalBinary{
+		Path:     bin,
+		Platform: p,
+		Version:  r.Version(),
+		SHA256:   sum,
+		Size:     n,
+	}, nil
 }
 
 // write copies the published file for p to w. NSGo's downloader has no HTTP client outside a running app, so the CLI cannot use it: https://github.com/nsgo-dev/nsgo/issues/5315
-func (r Release) write(ctx context.Context, w io.Writer, p sshtunnel.Platform) error {
+func (r Release) write(ctx context.Context, w io.Writer, p sshtunnel.Platform) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, download+r.Tag+"/kaji-cli-"+p.OS+"-"+p.Arch, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	resp, err := releaseHTTP.Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("kaji release: %s", resp.Status)
+		return 0, fmt.Errorf("kaji release: %s", resp.Status)
 	}
-	_, err = io.Copy(w, io.LimitReader(resp.Body, r.Size+1))
-	return err
+	bufPtr := downloadBufPool.Get().(*[]byte)
+	defer downloadBufPool.Put(bufPtr)
+	return io.CopyBuffer(w, io.LimitReader(resp.Body, r.Size+1), *bufPtr)
 }
 
 // local describes the file at path when it is the signed CLI for p.
 func (r Release) local(path string, p sshtunnel.Platform) (*sshtunnel.LocalBinary, error) {
-	local, err := sshtunnel.LocalCLI(path, r.Version())
+	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
-	if local.SHA256 != r.SHA256 || local.Size != r.Size {
+	if !info.Mode().IsRegular() || info.Size() != r.Size {
 		return nil, errors.New("the kaji release does not match its signed hash")
 	}
-	local.Platform = p
-	return local, nil
+	sum, err := devrelease.Digest(path)
+	if err != nil {
+		return nil, err
+	}
+	if sum != r.SHA256 {
+		return nil, errors.New("the kaji release does not match its signed hash")
+	}
+	return &sshtunnel.LocalBinary{
+		Path:     path,
+		Platform: p,
+		Version:  r.Version(),
+		SHA256:   sum,
+		Size:     info.Size(),
+	}, nil
 }
