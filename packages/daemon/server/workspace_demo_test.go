@@ -39,8 +39,8 @@ func TestCreateDemoWorkspaceRPC(t *testing.T) {
 	if resp.Workspace.Title != "kaji-demo" {
 		t.Fatalf("workspace title = %q, want kaji-demo", resp.Workspace.Title)
 	}
-	if resp.Agent == nil || resp.Agent.Provider != "demo" {
-		t.Fatalf("expected demo agent, got %+v", resp.Agent)
+	if resp.Session == nil || resp.Session.Provider != "demo" {
+		t.Fatalf("expected demo agent, got %+v", resp.Session)
 	}
 	for _, name := range []string{"go.mod", "main.go", "README.md", "notes.md"} {
 		if _, err := os.Stat(filepath.Join(resp.Workspace.Cwd, name)); err != nil {

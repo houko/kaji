@@ -4,10 +4,10 @@ package daemoncmd
 
 import "os"
 
-// sessionEnv names the variables that say which agent or terminal session a process belongs to.
+// sessionEnv names the variables that say which session or terminal session a process belongs to.
 var sessionEnv = []string{
-	// Kaji's own agents and terminals.
-	"KAJI_AGENT_ID", "KAJI_AGENT_CWD", "KAJI_WORKSPACE_ID",
+	// Kaji's own sessions and terminals.
+	"KAJI_SESSION_ID", "KAJI_SESSION_CWD", "KAJI_WORKSPACE_ID",
 	"KAJI_TERMINAL_ID", "KAJI_ACTIVITY_TOKEN", "KAJI_TERMINAL_ACTIVITY_URL", "KAJI_HOOK_CLI",
 	// Claude Code sets these for the commands it runs.
 	"CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT",
@@ -16,7 +16,7 @@ var sessionEnv = []string{
 	"CODEX_THREAD_ID", "CODEX_SESSION_ID",
 }
 
-// leaveCallerSession drops the variables of the agent or terminal session the daemon was started from. The daemon outlives that session and passes its environment on to every terminal, script and agent it starts, which would then take themselves for that session. Everything else, such as API keys, proxies and SSH_AUTH_SOCK, stays.
+// leaveCallerSession drops the variables of the session or terminal session the daemon was started from. The daemon outlives that session and passes its environment on to every terminal, script and session it starts, which would then take themselves for that session. Everything else, such as API keys, proxies and SSH_AUTH_SOCK, stays.
 func leaveCallerSession() {
 	for _, name := range sessionEnv {
 		_ = os.Unsetenv(name)

@@ -15,7 +15,7 @@ import (
 // The sample work shows every state the control room lists, and a home that is kept gets it only once.
 func TestDemoSampleWork(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "demo")
-	open := func(check func(sample []protocol.AgentSnapshot) bool) {
+	open := func(check func(sample []protocol.SessionSnapshot) bool) {
 		t.Helper()
 		ctx, stop := context.WithTimeout(context.Background(), 90*time.Second)
 		defer stop()
@@ -28,16 +28,16 @@ func TestDemoSampleWork(t *testing.T) {
 			}
 			defer cl.Close()
 			for {
-				agents, err := cl.ListAgents(ctx, "", false)
+				sessions, err := cl.ListSessions(ctx, "", false)
 				if err != nil {
 					t.Error("the sample work is not there: ", err)
 					return
 				}
 				// The rehearsal's own staff work outside the sample projects.
-				agents = slices.DeleteFunc(agents, func(a protocol.AgentSnapshot) bool {
+				sessions = slices.DeleteFunc(sessions, func(a protocol.SessionSnapshot) bool {
 					return a.Cwd != filepath.Join(home, "projects", filepath.Base(a.Cwd))
 				})
-				if check(agents) {
+				if check(sessions) {
 					return
 				}
 				time.Sleep(100 * time.Millisecond)
@@ -50,7 +50,7 @@ func TestDemoSampleWork(t *testing.T) {
 			t.FailNow()
 		}
 	}
-	open(func(sample []protocol.AgentSnapshot) bool {
+	open(func(sample []protocol.SessionSnapshot) bool {
 		states := map[string]int{}
 		for _, a := range sample {
 			switch {
@@ -62,11 +62,11 @@ func TestDemoSampleWork(t *testing.T) {
 				states[string(a.Status)]++
 			}
 		}
-		return states["permission"] == 1 && states["question"] == 1 && states[string(protocol.AgentStatusRunning)] == 2 && states[string(protocol.AgentStatusIdle)] == 1
+		return states["permission"] == 1 && states["question"] == 1 && states[string(protocol.SessionStatusRunning)] == 2 && states[string(protocol.SessionStatusIdle)] == 1
 	})
-	open(func(sample []protocol.AgentSnapshot) bool {
+	open(func(sample []protocol.SessionSnapshot) bool {
 		if len(sample) != len(demoTasks) {
-			t.Errorf("a second start has %d sample agents, want %d", len(sample), len(demoTasks))
+			t.Errorf("a second start has %d sample sessions, want %d", len(sample), len(demoTasks))
 		}
 		return true
 	})

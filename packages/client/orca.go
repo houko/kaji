@@ -42,7 +42,7 @@ func (c *Client) ListListeningPorts(ctx context.Context, workspaceID, cwd string
 	return out, err
 }
 
-// LaunchArena spins up N isolated Git worktrees + concurrent agents for one prompt.
+// LaunchArena spins up N isolated Git worktrees + concurrent sessions for one prompt.
 func (c *Client) LaunchArena(ctx context.Context, req protocol.ArenaLaunchRequest) (protocol.ArenaLaunchResponse, error) {
 	var out protocol.ArenaLaunchResponse
 	if len(req.Rules) > 0 && !c.ServerInfo().Features.TaskRules {

@@ -13,6 +13,8 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 // writeTree writes files, given by slash-separated path, below a new directory.
@@ -486,5 +488,38 @@ func TestTransferChangesNothingAfterAFailedCheck(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "nothing was changed: read-only disk") {
 		t.Fatalf("transfer = %v", err)
+	}
+}
+
+func TestFoldPathCaseNFDParity(t *testing.T) {
+	inputs := []string{
+		"",
+		"packages/app/index.ts",
+		"Packages/APP/README.MD",
+		"packages/module-01/sub-02/caf\u00e9-file-001.ts",
+		"packages/module-01/sub-02/cafe\u0301-file-001.ts",
+		"PACKAGES/CAFE\u0301/File.TS",
+		"stra\u00dfe/STRASSE.txt",
+		"\u0130stanbul/\u00c5ngstr\u00f6m/\u212b",
+		"\u039f\u03a3/\u03bf\u03c2/\u038c\u03a3",
+		"\ud55c\uae00/test/\u1112\u1161\u11ab\u1100\u1173\u11af",
+		"dir/\u00e9/sub/\u00c9/end",
+	}
+	refFold := cases.Fold()
+	fold := cases.Fold()
+	var arena stringArena
+	midCache := make(map[string]string, 16)
+	var b1, b2, b3 []byte
+	for _, s := range inputs {
+		want := norm.NFD.String(refFold.String(norm.NFD.String(s)))
+		got := foldPathCaseNFD(s, fold, &arena, midCache, &b1, &b2, &b3)
+		if got != want {
+			t.Errorf("foldPathCaseNFD(%q) = %q, want %q", s, got, want)
+		}
+		// Run a second time to exercise midCache hit path.
+		got2 := foldPathCaseNFD(s, fold, &arena, midCache, &b1, &b2, &b3)
+		if got2 != want {
+			t.Errorf("foldPathCaseNFD cached(%q) = %q, want %q", s, got2, want)
+		}
 	}
 }

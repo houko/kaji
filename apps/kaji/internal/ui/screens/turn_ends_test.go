@@ -28,7 +28,7 @@ func TestBotPageSaysThatItsTurnWasCutShort(t *testing.T) {
 		{"cut off on the phone", "ja", true, cut, "Kaji が予期せず終了したため、このターンは完了していません"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			bot := protocol.Bot{ID: "luna", Name: "Luna", Provider: "codex", HomeAgentID: "agent-a"}
+			bot := protocol.Bot{ID: "luna", Name: "Luna", Provider: "codex", HomeSessionID: "agent-a"}
 			c.end.ID = "end"
 			items := []protocol.TimelineItem{
 				{ID: "u", Type: protocol.TimelineUserMessage, Text: "Tidy up"},
@@ -37,13 +37,13 @@ func TestBotPageSaysThatItsTurnWasCutShort(t *testing.T) {
 			}
 			rows := make([]protocol.TimelineRow, len(items))
 			for i, it := range items {
-				rows[i] = protocol.TimelineRow{AgentID: "agent-a", Sequence: int64(i + 1), Item: it}
+				rows[i] = protocol.TimelineRow{SessionID: "agent-a", Sequence: int64(i + 1), Item: it}
 			}
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 				s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 				s.Bots.Bots.Set([]protocol.Bot{bot})
 				s.Bots.SelectedBotID.Set(bot.ID)
-				s.Agents.Set([]protocol.AgentSnapshot{controlTalk("a", 10)})
+				s.Agents.Set([]protocol.SessionSnapshot{controlTalk("a", 10)})
 				s.TimelineSignal("agent-a").Set(rows)
 				if !c.phone {
 					return botHomeTab(cx, s)

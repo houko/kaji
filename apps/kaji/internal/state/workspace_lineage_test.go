@@ -73,15 +73,15 @@ func TestWorkspaceHiddenByProvenance(t *testing.T) {
 	cli := protocol.Workspace{ID: "c", CreatedBy: protocol.ProvenanceCLI}
 	phone := protocol.Workspace{ID: "p", CreatedBy: protocol.ProvenanceOtherClient}
 	run := protocol.Workspace{ID: "r"}
-	agents := []protocol.AgentSnapshot{{WorkspaceID: "r", Labels: map[string]string{protocol.LabelScheduleRun: "run-1"}}}
+	sessions := []protocol.SessionSnapshot{{WorkspaceID: "r", Labels: map[string]string{protocol.LabelScheduleRun: "run-1"}}}
 	hidden := []string{SidebarHideCLI, SidebarHideAutomation}
-	if !workspaceHiddenByProvenance(cli, agents, hidden) || !workspaceHiddenByProvenance(run, agents, hidden) {
+	if !workspaceHiddenByProvenance(cli, sessions, hidden) || !workspaceHiddenByProvenance(run, sessions, hidden) {
 		t.Fatal("CLI and schedule workspaces should be hidden")
 	}
-	if workspaceHiddenByProvenance(phone, agents, hidden) || workspaceHiddenByProvenance(protocol.Workspace{ID: "u"}, agents, hidden) {
+	if workspaceHiddenByProvenance(phone, sessions, hidden) || workspaceHiddenByProvenance(protocol.Workspace{ID: "u"}, sessions, hidden) {
 		t.Fatal("other-device and user workspaces should stay")
 	}
-	if workspaceHiddenByProvenance(cli, agents, nil) {
+	if workspaceHiddenByProvenance(cli, sessions, nil) {
 		t.Fatal("no filter hides nothing")
 	}
 }

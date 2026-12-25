@@ -16,33 +16,33 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ToolsPathPrefix is where the daemon serves plugin agent tools over MCP Streamable HTTP. Each attachment gets an unguessable token path, so agents reach only the tools a hook attached to them.
+// ToolsPathPrefix is where the daemon serves plugin session tools over MCP Streamable HTTP. Each attachment gets an unguessable token path, so sessions reach only the tools a hook attached to them.
 const ToolsPathPrefix = "/mcp/plugin-tools/"
 
-// toolAgent is the agent identity a tool call receives.
-type toolAgent struct {
-	ID            string `json:"id"`
-	WorkspaceID   string `json:"workspaceId,omitempty"`
-	ParentAgentID string `json:"parentAgentId,omitempty"`
-	Provider      string `json:"provider"`
-	Cwd           string `json:"cwd"`
-	Title         string `json:"title,omitempty"`
+// toolSession is the session identity a tool call receives.
+type toolSession struct {
+	ID              string `json:"id"`
+	WorkspaceID     string `json:"workspaceId,omitempty"`
+	ParentSessionID string `json:"parentSessionId,omitempty"`
+	Provider        string `json:"provider"`
+	Cwd             string `json:"cwd"`
+	Title           string `json:"title,omitempty"`
 }
 
 type toolAttachment struct {
 	pluginID string
-	agent    toolAgent
+	session  toolSession
 	tools    []ToolContribution
 	server   *sdkmcp.Server
 }
 
-// toolRegistry maps attachment tokens to per-agent MCP servers whose tool handlers forward to the plugin process.
+// toolRegistry maps attachment tokens to per-session MCP servers whose tool handlers forward to the plugin process.
 type toolRegistry struct {
 	mu      sync.Mutex
 	baseURL string
 	call    func(ctx context.Context, pluginID string, msg map[string]any) (json.RawMessage, error)
 	byToken map[string]*toolAttachment
-	byKey   map[string]string // agentID + "\x00" + pluginID -> token
+	byKey   map[string]string // sessionID + "\x00" + pluginID -> token
 }
 
 func newToolRegistry() *toolRegistry {
@@ -84,14 +84,14 @@ func newToken() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// attach replaces the agent's attachment for pluginID and returns the MCP server config the agent launches with.
-func (r *toolRegistry) attach(pluginID string, agent toolAgent, tools []ToolContribution) (protocol.McpServerConfig, error) {
+// attach replaces the session's attachment for pluginID and returns the MCP server config the session launches with.
+func (r *toolRegistry) attach(pluginID string, session toolSession, tools []ToolContribution) (protocol.McpServerConfig, error) {
 	r.mu.Lock()
 	base := r.baseURL
 	call := r.call
 	r.mu.Unlock()
 	if base == "" || call == nil {
-		return protocol.McpServerConfig{}, errors.New("plugin agent tools are unavailable")
+		return protocol.McpServerConfig{}, errors.New("plugin session tools are unavailable")
 	}
 	token, err := newToken()
 	if err != nil {
@@ -113,20 +113,20 @@ func (r *toolRegistry) attach(pluginID string, agent toolAgent, tools []ToolCont
 			if req.Params != nil && len(req.Params.Arguments) > 0 {
 				input = req.Params.Arguments
 			}
-			out, err := call(ctx, pluginID, map[string]any{"type": "tool.call", "agent": agent, "name": name, "input": input})
+			out, err := call(ctx, pluginID, map[string]any{"type": "tool.call", "session": session, "name": name, "input": input})
 			if err != nil {
 				return &sdkmcp.CallToolResult{IsError: true, Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: err.Error()}}}, nil
 			}
 			return toolResult(out), nil
 		})
 	}
-	key := agent.ID + "\x00" + pluginID
+	key := session.ID + "\x00" + pluginID
 	r.mu.Lock()
 	if old := r.byKey[key]; old != "" {
 		delete(r.byToken, old)
 	}
 	r.byKey[key] = token
-	r.byToken[token] = &toolAttachment{pluginID: pluginID, agent: agent, tools: tools, server: srv}
+	r.byToken[token] = &toolAttachment{pluginID: pluginID, session: session, tools: tools, server: srv}
 	r.mu.Unlock()
 	return protocol.McpServerConfig{Type: "http", URL: base + ToolsPathPrefix + token}, nil
 }

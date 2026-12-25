@@ -16,21 +16,21 @@ import (
 type completionPosition struct {
 	Epoch    int
 	Sequence int64
-	Status   protocol.AgentStatus
+	Status   protocol.SessionStatus
 	Failure  string
 }
 
-func completionStampFromIndices(agents []protocol.AgentSnapshot, indices []int) (string, bool) {
+func completionStampFromIndices(sessions []protocol.SessionSnapshot, indices []int) (string, bool) {
 	if len(indices) == 0 {
 		return "", false
 	}
 	tree := make(map[string]completionPosition, len(indices))
 	for _, idx := range indices {
-		a := &agents[idx]
+		a := &sessions[idx]
 		if a.Archived {
 			continue
 		}
-		if protocol.AgentWorking(*a) || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
+		if protocol.SessionWorking(*a) || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
 			return "", false
 		}
 		tree[a.ID] = completionPosition{a.Epoch, a.LastSequence, a.Status, a.LastError}
@@ -42,29 +42,29 @@ func completionStampFromIndices(agents []protocol.AgentSnapshot, indices []int) 
 	return fmt.Sprintf("%x", sha256.Sum256(data)), true
 }
 
-// A completion belongs to the settled agent tree. Reading, pinning and renaming do not change its timeline.
-func completionStamp(id string, agents []protocol.AgentSnapshot) (string, bool) {
+// A completion belongs to the settled session tree. Reading, pinning and renaming do not change its timeline.
+func completionStamp(id string, sessions []protocol.SessionSnapshot) (string, bool) {
 	var direct []int
 	hasParents := false
-	for i := range agents {
-		if agents[i].WorkspaceID == id {
+	for i := range sessions {
+		if sessions[i].WorkspaceID == id {
 			direct = append(direct, i)
 		}
-		if agents[i].ParentAgentID != "" {
+		if sessions[i].ParentSessionID != "" {
 			hasParents = true
 		}
 	}
 	indices := direct
 	if hasParents && len(direct) > 0 {
 		children := make(map[string][]int)
-		for i := range agents {
-			if p := agents[i].ParentAgentID; p != "" {
+		for i := range sessions {
+			if p := sessions[i].ParentSessionID; p != "" {
 				children[p] = append(children[p], i)
 			}
 		}
 		hasKids := false
 		for _, idx := range direct {
-			if len(children[agents[idx].ID]) > 0 {
+			if len(children[sessions[idx].ID]) > 0 {
 				hasKids = true
 				break
 			}
@@ -77,7 +77,7 @@ func completionStamp(id string, agents []protocol.AgentSnapshot) (string, bool) 
 				queue = append(queue, idx)
 			}
 			for head := 0; head < len(queue); head++ {
-				for _, childIdx := range children[agents[queue[head]].ID] {
+				for _, childIdx := range children[sessions[queue[head]].ID] {
 					if _, ok := seen[childIdx]; !ok {
 						seen[childIdx] = struct{}{}
 						queue = append(queue, childIdx)
@@ -87,7 +87,7 @@ func completionStamp(id string, agents []protocol.AgentSnapshot) (string, bool) 
 			indices = queue
 		}
 	}
-	return completionStampFromIndices(agents, indices)
+	return completionStampFromIndices(sessions, indices)
 }
 
 func (sh *ShellUIState) computeCompletedSet() map[string]bool {
@@ -108,17 +108,17 @@ func (sh *ShellUIState) computeCompletedSet() map[string]bool {
 	if len(candidates) == 0 {
 		return nil
 	}
-	agents := sh.app.Agents.Get()
-	if len(agents) == 0 {
+	sessions := sh.app.Sessions.Get()
+	if len(sessions) == 0 {
 		return nil
 	}
-	ix := buildAgentTreeIndex(agents)
+	ix := buildSessionTreeIndex(sessions)
 	out := make(map[string]bool, len(candidates))
 	var scratch []int
 	for _, id := range candidates {
 		mark := marks[host+id]
 		scratch = ix.scopeIndices(id, scratch)
-		if stamp, ok := completionStampFromIndices(agents, scratch); ok && stamp == mark {
+		if stamp, ok := completionStampFromIndices(sessions, scratch); ok && stamp == mark {
 			out[id] = true
 		}
 	}
@@ -135,12 +135,12 @@ func (sh *ShellUIState) IsCompleted(id string) bool {
 	if mark == "" {
 		return false
 	}
-	stamp, ok := completionStamp(id, sh.app.Agents.Get())
+	stamp, ok := completionStamp(id, sh.app.Sessions.Get())
 	return ok && stamp == mark
 }
 
 func (sh *ShellUIState) CanComplete(id string) bool {
-	_, ok := completionStamp(id, sh.app.Agents.Get())
+	_, ok := completionStamp(id, sh.app.Sessions.Get())
 	return ok && !sh.IsCompleted(id)
 }
 
@@ -163,19 +163,19 @@ func (sh *ShellUIState) DoneWorkspaces(ids []string) {
 	}
 	completed := map[string]string{}
 	unread := map[string]bool{}
-	agents := app.Agents.GetUntracked()
+	sessions := app.Sessions.GetUntracked()
 	for _, w := range app.Workspaces.GetUntracked() {
 		if w.Archived || !slices.Contains(ids, w.ID) {
 			continue
 		}
-		stamp, ok := completionStamp(w.ID, agents)
+		stamp, ok := completionStamp(w.ID, sessions)
 		key := hostDraftKey(host, w.ID)
 		if !ok || marks[key] == stamp {
 			continue
 		}
 		completed[w.ID] = stamp
 		marks[key] = stamp
-		for _, a := range agents {
+		for _, a := range sessions {
 			if a.WorkspaceID == w.ID && !a.Archived && a.AttentionRequired {
 				unread[w.ID] = true
 			}

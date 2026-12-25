@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// workerMenuItem shows in the chat's ⋯ menu what the open agent's worker does, and opens its details. It is absent on hosts whose agents run in the daemon.
+// workerMenuItem shows in the chat's ⋯ menu what the open agent's worker does, and opens its details. It is absent on hosts whose sessions run in the daemon.
 func workerMenuItem(cx *core.Scope, app *state.AppState, open func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
@@ -57,7 +57,7 @@ func workerStateName(cx *core.Scope, st string) string {
 // workerDialog describes the open agent's worker and follows it: which build it runs, what it does since when, and the daemon it is attached to.
 func workerDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) core.Node {
 	return motion.Dialog{
-		TestID:       "agent-worker-dialog",
+		TestID:       "session-worker-dialog",
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		TitleFunc:    func() string { return locales.WorkerTitle(cx) },

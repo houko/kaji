@@ -31,12 +31,12 @@ const (
 
 const celebrationWindow = 3 * time.Minute
 
-// controlEmployee unifies Studio permanent staff, active Studio missions, resting bots, and standalone running agents.
+// controlEmployee unifies Studio permanent staff, active Studio missions, resting bots, and standalone running sessions.
 type controlEmployee struct {
 	ID            string
 	EmployeeID    string
 	BotID         string
-	AgentID       string
+	SessionID     string
 	MissionID     string
 	Name          string
 	Role          string
@@ -52,8 +52,8 @@ type controlEmployee struct {
 	MissionPhase  string
 	MissionStatus protocol.BotItemStatus
 	MissionCheck  string
-	Permissions   []protocol.AgentPermissionRequest
-	Questions     []protocol.AgentQuestionRequest
+	Permissions   []protocol.SessionPermissionRequest
+	Questions     []protocol.SessionQuestionRequest
 	StaffRecord   *protocol.StudioEmployee
 	// SpokenFor marks one whose order waits on the row of a teammate (speakForOrders).
 	SpokenFor bool
@@ -103,7 +103,7 @@ func controlStatusLabel(cx *core.Scope, st controlStatus) string {
 	}
 }
 
-// controlWaitText is why the employee waits. An agent's snapshot carries a code such as "finished" rather than a sentence, which is named in the app's language.
+// controlWaitText is why the employee waits. A session's snapshot carries a code such as "finished" rather than a sentence, which is named in the app's language.
 func controlWaitText(cx *core.Scope, reason string) string {
 	switch protocol.AttentionKind(reason) {
 	case protocol.AttentionFinished:
@@ -150,7 +150,7 @@ func controlStatusRank(st controlStatus) int {
 	}
 }
 
-func classifyAgentStatus(ag *protocol.AgentSnapshot) (controlStatus, string) {
+func classifySessionStatus(ag *protocol.SessionSnapshot) (controlStatus, string) {
 	if ag == nil {
 		return ctrlIdle, ""
 	}
@@ -167,25 +167,25 @@ func classifyAgentStatus(ag *protocol.AgentSnapshot) (controlStatus, string) {
 		}
 		return ctrlAttention, detail
 	}
-	if ag.Status == protocol.AgentStatusError || ag.LastError != "" {
+	if ag.Status == protocol.SessionStatusError || ag.LastError != "" {
 		return ctrlError, ag.LastError
 	}
 	if ag.AttentionRequired {
 		return ctrlAttention, ag.AttentionReason
 	}
 	switch ag.Status {
-	case protocol.AgentStatusRunning:
+	case protocol.SessionStatusRunning:
 		return ctrlWorking, ""
-	case protocol.AgentStatusInitializing:
+	case protocol.SessionStatusInitializing:
 		return ctrlThinking, ""
 	default:
 		return ctrlIdle, ""
 	}
 }
 
-func classifyMissionSeatStatus(it *protocol.BotItem, seat int, empID string, ag *protocol.AgentSnapshot, now time.Time) (controlStatus, string) {
+func classifyMissionSeatStatus(it *protocol.BotItem, seat int, empID string, ag *protocol.SessionSnapshot, now time.Time) (controlStatus, string) {
 	if ag != nil {
-		st, reason := classifyAgentStatus(ag)
+		st, reason := classifySessionStatus(ag)
 		if st == ctrlAttention || st == ctrlError || st == ctrlWorking || st == ctrlThinking {
 			return st, reason
 		}
@@ -202,7 +202,7 @@ func classifyMissionSeatStatus(it *protocol.BotItem, seat int, empID string, ag 
 	}
 	// Check task-level status for this employee first.
 	for _, task := range m.Tasks {
-		if (empID != "" && task.EmployeeID == empID) || (ag != nil && task.AgentID == ag.ID) {
+		if (empID != "" && task.EmployeeID == empID) || (ag != nil && task.SessionID == ag.ID) {
 			switch task.Status {
 			case "blocked":
 				return ctrlError, nonEmptyStr(task.Title, it.WaitReason)
@@ -237,13 +237,13 @@ func classifyMissionSeatStatus(it *protocol.BotItem, seat int, empID string, ag 
 }
 
 // enrichFloorStatuses populates Crew.SeatStatuses and Crew.Working for every occupied seat across all 12 rooms.
-func enrichFloorStatuses(floor *[12]studio.Crew, items []protocol.BotItem, agents []protocol.AgentSnapshot, now time.Time) {
+func enrichFloorStatuses(floor *[12]studio.Crew, items []protocol.BotItem, sessions []protocol.SessionSnapshot, now time.Time) {
 	if floor == nil {
 		return
 	}
-	agentByID := make(map[string]*protocol.AgentSnapshot, len(agents))
-	for i := range agents {
-		agentByID[agents[i].ID] = &agents[i]
+	sessionByID := make(map[string]*protocol.SessionSnapshot, len(sessions))
+	for i := range sessions {
+		sessionByID[sessions[i].ID] = &sessions[i]
 	}
 	itemByID := make(map[string]*protocol.BotItem, len(items))
 	for i := range items {
@@ -261,17 +261,17 @@ func enrichFloorStatuses(floor *[12]studio.Crew, items []protocol.BotItem, agent
 			if c.Job != "" {
 				it = itemByID[c.Job]
 			}
-			var ag *protocol.AgentSnapshot
+			var ag *protocol.SessionSnapshot
 			if key := c.Keys[n]; key != "" {
-				ag = agentByID[key]
+				ag = sessionByID[key]
 			}
-			if ag == nil && it != nil && n == 0 && it.AgentID != "" {
-				ag = agentByID[it.AgentID]
+			if ag == nil && it != nil && n == 0 && it.SessionID != "" {
+				ag = sessionByID[it.SessionID]
 			}
 			if ag == nil && it != nil && it.Studio != nil && c.Employees[n] != "" {
 				for _, task := range it.Studio.Tasks {
-					if task.EmployeeID == c.Employees[n] && task.AgentID != "" {
-						if found := agentByID[task.AgentID]; found != nil {
+					if task.EmployeeID == c.Employees[n] && task.SessionID != "" {
+						if found := sessionByID[task.SessionID]; found != nil {
 							ag = found
 							break
 						}
@@ -297,12 +297,12 @@ func enrichFloorStatuses(floor *[12]studio.Crew, items []protocol.BotItem, agent
 	}
 }
 
-// buildControlRoster unifies Studio permanent staff, active Studio missions, resting bots, and standalone agents across all floors.
+// buildControlRoster unifies Studio permanent staff, active Studio missions, resting bots, and standalone sessions across all floors.
 func buildControlRoster(
 	staff []protocol.StudioEmployee,
 	items []protocol.BotItem,
 	bots []protocol.Bot,
-	agents []protocol.AgentSnapshot,
+	sessions []protocol.SessionSnapshot,
 	prefs officeFloors,
 	activeFloors int,
 	now time.Time,
@@ -314,9 +314,9 @@ func buildControlRoster(
 		activeFloors = protocol.StudioFloors
 	}
 
-	agentByID := make(map[string]protocol.AgentSnapshot, len(agents))
-	for _, a := range agents {
-		agentByID[a.ID] = a
+	sessionByID := make(map[string]protocol.SessionSnapshot, len(sessions))
+	for _, a := range sessions {
+		sessionByID[a.ID] = a
 	}
 	botByID := make(map[string]protocol.Bot, len(bots))
 	for _, b := range bots {
@@ -341,7 +341,7 @@ func buildControlRoster(
 		}
 		prio := activePrio[it.ID]
 		for seat := 0; seat <= len(it.Studio.Hires); seat++ {
-			if seat > 0 && it.Studio.Hires[seat-1].AgentID == "" && len(it.Studio.Tasks) == 0 {
+			if seat > 0 && it.Studio.Hires[seat-1].SessionID == "" && len(it.Studio.Tasks) == 0 {
 				continue
 			}
 			empID := it.StudioEmployeeID(seat)
@@ -357,38 +357,38 @@ func buildControlRoster(
 
 	claimedEmp := map[string]bool{}
 	claimedBot := map[string]bool{}
-	claimedAgent := map[string]bool{}
+	claimedSession := map[string]bool{}
 
-	resolveAgent := func(empID, botID string, link *missionLink) *protocol.AgentSnapshot {
+	resolveSession := func(empID, botID string, link *missionLink) *protocol.SessionSnapshot {
 		if link != nil && link.item.Studio != nil {
 			m := link.item.Studio
-			// Prefer live task agent for this employee.
+			// Prefer live task session for this employee.
 			for _, task := range m.Tasks {
-				if task.EmployeeID == empID && task.AgentID != "" {
-					if ag, ok := agentByID[task.AgentID]; ok {
+				if task.EmployeeID == empID && task.SessionID != "" {
+					if ag, ok := sessionByID[task.SessionID]; ok {
 						return &ag
 					}
 				}
 			}
-			if link.seat == 0 && link.item.AgentID != "" {
-				if ag, ok := agentByID[link.item.AgentID]; ok {
+			if link.seat == 0 && link.item.SessionID != "" {
+				if ag, ok := sessionByID[link.item.SessionID]; ok {
 					return &ag
 				}
 			}
-			if link.seat > 0 && link.seat <= len(m.Hires) && m.Hires[link.seat-1].AgentID != "" {
-				if ag, ok := agentByID[m.Hires[link.seat-1].AgentID]; ok {
+			if link.seat > 0 && link.seat <= len(m.Hires) && m.Hires[link.seat-1].SessionID != "" {
+				if ag, ok := sessionByID[m.Hires[link.seat-1].SessionID]; ok {
 					return &ag
 				}
 			}
-			if m.ActiveID != "" && (link.seat == 0 || m.ActiveID == link.item.AgentID) {
-				if ag, ok := agentByID[m.ActiveID]; ok {
+			if m.ActiveID != "" && (link.seat == 0 || m.ActiveID == link.item.SessionID) {
+				if ag, ok := sessionByID[m.ActiveID]; ok {
 					return &ag
 				}
 			}
 		}
 		if botID != "" {
-			if b, ok := botByID[botID]; ok && b.HomeAgentID != "" {
-				if ag, ok := agentByID[b.HomeAgentID]; ok {
+			if b, ok := botByID[botID]; ok && b.HomeSessionID != "" {
+				if ag, ok := sessionByID[b.HomeSessionID]; ok {
 					return &ag
 				}
 			}
@@ -415,9 +415,9 @@ func buildControlRoster(
 		if link, ok := bestMission[p.ID]; ok {
 			linkPtr = &link
 		}
-		ag := resolveAgent(p.ID, botID, linkPtr)
+		ag := resolveSession(p.ID, botID, linkPtr)
 		if ag != nil {
-			claimedAgent[ag.ID] = true
+			claimedSession[ag.ID] = true
 		}
 		var itPtr *protocol.BotItem
 		seat := p.Seat
@@ -470,7 +470,7 @@ func buildControlRoster(
 			StaffRecord:   &rec,
 		}
 		if ag != nil {
-			entry.AgentID = ag.ID
+			entry.SessionID = ag.ID
 			entry.Permissions = ag.PendingPermissions
 			entry.Questions = ag.PendingQuestions
 		}
@@ -502,9 +502,9 @@ func buildControlRoster(
 			name = nonEmptyStr(h.Name, h.Role)
 			role = nonEmptyStr(h.Role, h.Group)
 		}
-		ag := resolveAgent(empID, botID, &link)
+		ag := resolveSession(empID, botID, &link)
 		if ag != nil {
-			claimedAgent[ag.ID] = true
+			claimedSession[ag.ID] = true
 		}
 		st, waitReason := classifyMissionSeatStatus(&it, link.seat, empID, ag, now)
 		claimedEmp[empID] = true
@@ -527,7 +527,7 @@ func buildControlRoster(
 			MissionCheck:  m.Check,
 		}
 		if ag != nil {
-			entry.AgentID = ag.ID
+			entry.SessionID = ag.ID
 			entry.Permissions = ag.PendingPermissions
 			entry.Questions = ag.PendingQuestions
 		}
@@ -540,14 +540,14 @@ func buildControlRoster(
 			continue
 		}
 		claimedBot[b.ID] = true
-		var ag *protocol.AgentSnapshot
-		if b.HomeAgentID != "" {
-			if found, ok := agentByID[b.HomeAgentID]; ok {
+		var ag *protocol.SessionSnapshot
+		if b.HomeSessionID != "" {
+			if found, ok := sessionByID[b.HomeSessionID]; ok {
 				ag = &found
-				claimedAgent[found.ID] = true
+				claimedSession[found.ID] = true
 			}
 		}
-		st, waitReason := classifyAgentStatus(ag)
+		st, waitReason := classifySessionStatus(ag)
 		entry := controlEmployee{
 			ID:         b.ID,
 			BotID:      b.ID,
@@ -560,7 +560,7 @@ func buildControlRoster(
 			WaitReason: waitReason,
 		}
 		if ag != nil {
-			entry.AgentID = ag.ID
+			entry.SessionID = ag.ID
 			entry.TaskLabel = ag.Title
 			entry.Permissions = ag.PendingPermissions
 			entry.Questions = ag.PendingQuestions
@@ -568,17 +568,17 @@ func buildControlRoster(
 		out = append(out, entry)
 	}
 
-	// 4. Standalone live agents from app.Agents not claimed by Studio staff/missions/bots.
-	for _, a := range agents {
-		if a.ID == "" || claimedAgent[a.ID] || a.Archived || a.SideChatOf != "" {
+	// 4. Standalone live sessions from app.Sessions not claimed by Studio staff/missions/bots.
+	for _, a := range sessions {
+		if a.ID == "" || claimedSession[a.ID] || a.Archived || a.SideChatOf != "" {
 			continue
 		}
 		ag := a
-		st, waitReason := classifyAgentStatus(&ag)
-		if a.Status == protocol.AgentStatusClosed && st == ctrlIdle {
+		st, waitReason := classifySessionStatus(&ag)
+		if a.Status == protocol.SessionStatusClosed && st == ctrlIdle {
 			continue
 		}
-		// Keep active, errored, attention-needing, or recently active idle standalone agents visible.
+		// Keep active, errored, attention-needing, or recently active idle standalone sessions visible.
 		if st == ctrlIdle && !a.UpdatedAt.IsZero() && now.Sub(a.UpdatedAt) > 24*time.Hour {
 			continue
 		}
@@ -587,8 +587,8 @@ func buildControlRoster(
 			role = a.Provider + " · " + a.Model
 		}
 		out = append(out, controlEmployee{
-			ID:          "agent:" + a.ID,
-			AgentID:     a.ID,
+			ID:          "session:" + a.ID,
+			SessionID:   a.ID,
 			Name:        nonEmptyStr(a.Title, a.Provider, a.ID),
 			Role:        role,
 			Level:       0,
@@ -677,14 +677,14 @@ type controlCommandRoute string
 
 const (
 	routeSteer       controlCommandRoute = "steer"
-	routeAgent       controlCommandRoute = "agent"
+	routeSession     controlCommandRoute = "session"
 	routeMissionNote controlCommandRoute = "mission_note"
 	routeDispatch    controlCommandRoute = "dispatch"
 )
 
 type controlCommandPlan struct {
 	Route     controlCommandRoute
-	AgentID   string
+	SessionID string
 	MissionID string
 	BotID     string
 	Room      string
@@ -700,11 +700,11 @@ func planControlCommand(emp controlEmployee, text string) controlCommandPlan {
 	if room == "" || room == "lobby" || room == "lounge" {
 		room = "product"
 	}
-	if emp.AgentID != "" {
+	if emp.SessionID != "" {
 		if emp.Status == ctrlWorking || emp.Status == ctrlThinking {
-			return controlCommandPlan{Route: routeSteer, AgentID: emp.AgentID, Room: emp.Room, Level: emp.Level, Text: text, BeamKind: "command"}
+			return controlCommandPlan{Route: routeSteer, SessionID: emp.SessionID, Room: emp.Room, Level: emp.Level, Text: text, BeamKind: "command"}
 		}
-		return controlCommandPlan{Route: routeAgent, AgentID: emp.AgentID, Room: emp.Room, Level: emp.Level, Text: text, BeamKind: "command"}
+		return controlCommandPlan{Route: routeSession, SessionID: emp.SessionID, Room: emp.Room, Level: emp.Level, Text: text, BeamKind: "command"}
 	}
 	if emp.HasMission && emp.MissionID != "" && emp.MissionStatus != protocol.BotItemClosed {
 		return controlCommandPlan{Route: routeMissionNote, MissionID: emp.MissionID, Room: emp.Room, Level: emp.Level, Text: text, BeamKind: "command"}

@@ -12,24 +12,24 @@ import (
 )
 
 type regenerateTitleInput struct {
-	AgentID     string `json:"agentId,omitempty" jsonschema:"Agent whose title to regenerate; from an agent, omitting both IDs means yourself"`
+	SessionID   string `json:"sessionId,omitempty" jsonschema:"Session whose title to regenerate; from a session, omitting both IDs means yourself"`
 	WorkspaceID string `json:"workspaceId,omitempty" jsonschema:"Workspace whose title to regenerate (its branch keeps its name)"`
 	Force       bool   `json:"force,omitempty" jsonschema:"Also replace a title the user chose"`
 }
 
-// registerTitleTools adds regenerate_title, which rewrites an agent or workspace title with the metadata model.
+// registerTitleTools adds regenerate_title, which rewrites a session or workspace title with the metadata model.
 func (s *Server) registerTitleTools(c *catalog) {
-	am, ops := s.agents, s.deps.Ops
+	am, ops := s.sessions, s.deps.Ops
 	addTool(c, protocol.KajiToolGroupWorkspace, &sdkmcp.Tool{
 		Name:        "regenerate_title",
-		Description: "Regenerate the title of an agent (from its first prompt and reply) or a workspace (from its first prompt) with the metadata model. A title the user chose is kept unless force is set; use update_agent or rename_workspace to set a title yourself",
+		Description: "Regenerate the title of a session (from its first prompt and reply) or a workspace (from its first prompt) with the metadata model. A title the user chose is kept unless force is set; use update_session or rename_workspace to set a title yourself",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in regenerateTitleInput) (*sdkmcp.CallToolResult, any, error) {
-		agentID, workspaceID := strings.TrimSpace(in.AgentID), strings.TrimSpace(in.WorkspaceID)
+		sessionID, workspaceID := strings.TrimSpace(in.SessionID), strings.TrimSpace(in.WorkspaceID)
 		switch {
-		case agentID != "" && workspaceID != "":
-			return nil, nil, errors.New("pass agentId or workspaceId, not both")
+		case sessionID != "" && workspaceID != "":
+			return nil, nil, errors.New("pass sessionId or workspaceId, not both")
 		case workspaceID != "":
-			// Renaming a workspace needs workspace.manage (rename_workspace), so a workspace.write principal may only regenerate agent titles.
+			// Renaming a workspace needs workspace.manage (rename_workspace), so a workspace.write principal may only regenerate session titles.
 			if err := c.authorize("rename_workspace"); err != nil {
 				return nil, nil, err
 			}
@@ -41,16 +41,16 @@ func (s *Server) registerTitleTools(c *catalog) {
 				return nil, nil, err
 			}
 			return jsonTextResult(map[string]any{"workspaceId": ws.ID, "title": ws.Title, "titleSource": ws.TitleSource}), nil, nil
-		case agentID == "":
+		case sessionID == "":
 			if c.caller == "" {
-				return nil, nil, errors.New("agentId or workspaceId is required")
+				return nil, nil, errors.New("sessionId or workspaceId is required")
 			}
-			agentID = c.caller
+			sessionID = c.caller
 		}
-		ag, err := am.RegenerateTitle(ctx, agentID, in.Force)
+		ag, err := am.RegenerateTitle(ctx, sessionID, in.Force)
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonTextResult(map[string]any{"agentId": ag.ID, "title": ag.Title, "titleSource": ag.TitleSource}), nil, nil
+		return jsonTextResult(map[string]any{"sessionId": ag.ID, "title": ag.Title, "titleSource": ag.TitleSource}), nil, nil
 	})
 }

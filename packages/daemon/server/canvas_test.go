@@ -37,7 +37,7 @@ func TestDemoSwarmPaintsWhileAClientWatches(t *testing.T) {
 			points, lines = 0, 0
 		}
 		for _, w := range ev.Frame.Workers {
-			here[w.ID], named[w.AgentID] = !w.Gone, true
+			here[w.ID], named[w.SessionID] = !w.Gone, true
 			if w.Gone {
 				delete(here, w.ID)
 			}
@@ -52,19 +52,19 @@ func TestDemoSwarmPaintsWhileAClientWatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lead, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.Workspace.ID, Cwd: home, Config: protocol.AgentConfig{Provider: "demo", Title: "Lead"}})
+	lead, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.Workspace.ID, Cwd: home, Config: protocol.SessionConfig{Provider: "demo", Title: "Lead"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch := protocol.CanvasRequest{AgentID: lead.ID}
+	watch := protocol.CanvasRequest{SessionID: lead.ID}
 	if err := cl.Call(ctx, protocol.MsgCanvasWatchReq, watch, nil); err == nil {
-		t.Fatal("watching an agent without a canvas works")
+		t.Fatal("watching a session without a canvas works")
 	}
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: lead.ID, Text: "Paint a small sunset with a swarm"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: lead.ID, Text: "Paint a small sunset with a swarm"}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 30*time.Second, "the canvas", func() bool {
-		snap, _ := d.agents.Get(lead.ID)
+		snap, _ := d.sessions.Get(lead.ID)
 		return snap.Labels[protocol.LabelCanvas] == lead.ID
 	})
 	if err := cl.Call(ctx, protocol.MsgCanvasWatchReq, watch, nil); err != nil {
@@ -93,7 +93,7 @@ func TestDemoSwarmPaintsWhileAClientWatches(t *testing.T) {
 	mu.Unlock()
 
 	// Painters get the brush, the lead only looks.
-	for id, draws := range map[string]bool{lead.ID: false, whole.Workers[0].AgentID: true} {
+	for id, draws := range map[string]bool{lead.ID: false, whole.Workers[0].SessionID: true} {
 		names := strings.Join(d.mcp.ToolNames(id), " ")
 		if !strings.Contains(names, "canvas_look") || strings.Contains(names, "canvas_draw") != draws {
 			t.Errorf("tools of %s: %s", id, names)

@@ -11,7 +11,7 @@ func buildPopulatedBoard(tb testing.TB, workers, strokesPerWorker, ptsPerStroke 
 	tb.Helper()
 	b := NewBoard(1000, 800)
 	for i := range workers {
-		w, err := b.Join(fmt.Sprintf("ag-%d", i), fmt.Sprintf("Painter-%d", i))
+		w, err := b.Join(fmt.Sprintf("se-%d", i), fmt.Sprintf("Painter-%d", i))
 		if err != nil {
 			tb.Fatal(err)
 		}
@@ -20,8 +20,8 @@ func buildPopulatedBoard(tb testing.TB, workers, strokesPerWorker, ptsPerStroke 
 			pts := make([]Point, ptsPerStroke)
 			for p := range pts {
 				pts[p] = Point{
-					float64((i*37 + s*53 + p*23) % 980 + 10),
-					float64((i*29 + s*41 + p*19) % 780 + 10),
+					float64((i*37+s*53+p*23)%980 + 10),
+					float64((i*29+s*41+p*19)%780 + 10),
 				}
 			}
 			strokes = append(strokes, Stroke{

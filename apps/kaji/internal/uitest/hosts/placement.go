@@ -108,15 +108,15 @@ func AutomaticPlacement(t *testing.T) {
 	}
 	says("settings-node-"+link.ID+"-placement-state", "Next task goes here")
 	app.WaitFor("text:No automatic tasks: CPU is over 80%", 10*time.Second)
-	app.WaitFor("id:settings-node-"+link.ID+"-placement >> text:0 of 8 agents", 5*time.Second)
+	app.WaitFor("id:settings-node-"+link.ID+"-placement >> text:0 of 8 sessions", 5*time.Second)
 	app.Settle()
 	app.Screenshot("placement/hosts")
 
 	fixture.SelectSettingsSection(app, "daemon")
-	app.WaitFor("id:settings-placement-agents", 5*time.Second)
+	app.WaitFor("id:settings-placement-sessions", 5*time.Second)
 	app.ScrollIntoView("id:settings-placement-disk")
-	app.Press("id:settings-placement-agents")
-	app.Press("id:settings-placement-agents-2")
+	app.Press("id:settings-placement-sessions")
+	app.Press("id:settings-placement-sessions-2")
 	app.WaitUntil(5*time.Second, func() bool {
 		cfg, err := cl.GetDaemonConfig(ctx)
 		return err == nil && cfg.Placement.MaxSessions == 2 && !cfg.Placement.Disabled
@@ -126,6 +126,6 @@ func AutomaticPlacement(t *testing.T) {
 	app.Press("id:settings-placement-accept")
 	app.WaitUntil(5*time.Second, func() bool {
 		cfg, err := cl.GetDaemonConfig(ctx)
-		return err == nil && cfg.Placement.Disabled && !app.Enabled("id:settings-placement-agents")
+		return err == nil && cfg.Placement.Disabled && !app.Enabled("id:settings-placement-sessions")
 	})
 }

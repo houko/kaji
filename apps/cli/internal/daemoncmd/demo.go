@@ -21,7 +21,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// demoTasks leave an agent in each state the control room lists: two that wait for an answer, two at work and one that is done. The words the built-in demo provider reacts to are "permission", "question" and "hang forever".
+// demoTasks leave a session in each state the control room lists: two that wait for an answer, two at work and one that is done. The words the built-in demo provider reacts to are "permission", "question" and "hang forever".
 var demoTasks = []struct{ project, title, prompt string }{
 	{"calendar", "Fix login 401", "Fix the expired session, then ask permission to verify it"},
 	{"calendar", "Choose the storage", "Ask me a question about where the calendar keeps its events"},
@@ -30,13 +30,13 @@ var demoTasks = []struct{ project, title, prompt string }{
 	{"storefront", "Checkout page", "Summarize the checkout page"},
 }
 
-// NewDemoCmd returns `kaji demo`, a host with sample work that runs no real agent and is gone when the command ends.
+// NewDemoCmd returns `kaji demo`, a host with sample work that runs no real session and is gone when the command ends.
 func NewDemoCmd() *cobra.Command {
 	var lan bool
 	cmd := &cobra.Command{
 		Use:   "demo",
 		Short: "Run a demo host with sample work, for trying Kaji on this computer or a phone",
-		Long:  "Run an isolated demo host with sample projects and agents until Ctrl+C. Only the built-in demo provider runs, so no agent account is used, and none of your projects or settings are read. Its data is deleted when the command ends, unless --home names a folder to keep it in.",
+		Long:  "Run an isolated demo host with sample projects and sessions until Ctrl+C. Only the built-in demo provider runs, so no agent account is used, and none of your projects or settings are read. Its data is deleted when the command ends, unless --home names a folder to keep it in.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
@@ -128,7 +128,7 @@ func lanAddress() (string, error) {
 	return ip.String(), nil
 }
 
-// seedDemo creates the sample projects and their agents, once per home.
+// seedDemo creates the sample projects and their sessions, once per home.
 func seedDemo(ctx context.Context, d *server.Daemon, home string) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -156,7 +156,7 @@ func seedDemo(ctx context.Context, d *server.Daemon, home string) error {
 			}
 			created[t.project] = true
 		}
-		if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: t.title, InitialAgent: &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: t.prompt}); err != nil {
+		if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: t.title, InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: t.prompt}); err != nil {
 			return err
 		}
 	}

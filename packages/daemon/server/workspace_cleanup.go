@@ -193,7 +193,7 @@ func (d *Daemon) workspaceMergedRuleOn(ws protocol.Workspace) bool {
 	return rules.Merged
 }
 
-// cleanupEvidence gathers a workspace's cleanup input: fresh local git state, the PR state the PR poller stored, live agents, terminals and setup, and the schedule run or arena group it belongs to.
+// cleanupEvidence gathers a workspace's cleanup input: fresh local git state, the PR state the PR poller stored, live sessions, terminals and setup, and the schedule run or arena group it belongs to.
 func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws protocol.Workspace) cleanupInput {
 	in := cleanupInput{
 		ws:            ws,
@@ -205,11 +205,11 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	if p, ok := cc.projects[ws.ProjectID]; ok && samePath(p.Path, ws.Cwd) {
 		in.mainCheckout = true
 	}
-	// Nothing says whether an agent whose record cannot be read has work here, so it counts as working.
-	in.agentRunning = d.agents.HasUnreadable(ws.ID)
-	for _, a := range d.agents.List(ws.ID, false) {
-		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || protocol.AgentNeedsInput(a) {
-			in.agentRunning = true
+	// Nothing says whether a session whose record cannot be read has work here, so it counts as working.
+	in.sessionRunning = d.sessions.HasUnreadable(ws.ID)
+	for _, a := range d.sessions.List(ws.ID, false) {
+		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || protocol.SessionNeedsInput(a) {
+			in.sessionRunning = true
 		}
 	}
 	for _, t := range d.terminals.List(ws.ID) {
@@ -255,13 +255,13 @@ func cleanupStoredPR(ws protocol.Workspace) *protocol.PullRequestInfo {
 	return ws.CheckoutStatus.PullRequest
 }
 
-// workspaceLastActivity is the latest of the workspace's creation, archive, agent updates and terminal launches.
+// workspaceLastActivity is the latest of the workspace's creation, archive, session updates and terminal launches.
 func (d *Daemon) workspaceLastActivity(ws protocol.Workspace) time.Time {
 	last := ws.CreatedAt
 	if ws.ArchivedAt != nil && ws.ArchivedAt.After(last) {
 		last = *ws.ArchivedAt
 	}
-	for _, a := range d.agents.List(ws.ID, true) {
+	for _, a := range d.sessions.List(ws.ID, true) {
 		if a.UpdatedAt.After(last) {
 			last = a.UpdatedAt
 		}

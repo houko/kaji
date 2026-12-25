@@ -30,7 +30,7 @@ func (t *phoneThread) openSteps(turn int64) {
 	t.stepsOpen.Set(true)
 }
 
-// stepsSheet lists what the agent did in a turn, flat and in order. It gives way to the page of an output and is back after it.
+// stepsSheet lists what the session did in a turn, flat and in order. It gives way to the page of an output and is back after it.
 func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 	app, colors := t.app, t.colors
 	entry := core.NewMemoFunc(cx, func() chatview.PhoneEntry {
@@ -325,24 +325,24 @@ func openStep(app *state.AppState, s chatview.Step) {
 		app.OpenFileLink(d.FilePath)
 		return
 	case core.Untracked(app.Scope, func() bool { return providerSubagentFor(app, r) != "" }):
-		app.OpenSubagentTranscript(r.AgentID, core.Untracked(app.Scope, func() string { return providerSubagentFor(app, r) }))
+		app.OpenSubagentTranscript(r.SessionID, core.Untracked(app.Scope, func() string { return providerSubagentFor(app, r) }))
 		return
 	}
 	seqs := make([]string, len(s.Rows))
 	for i, r := range s.Rows {
 		seqs[i] = strconv.FormatInt(r.Sequence, 10)
 	}
-	app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "output:"+r.AgentID+":"+strings.Join(seqs, ","))
+	app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "output:"+r.SessionID+":"+strings.Join(seqs, ","))
 }
 
-// outputPage is a step in full. id names the agent and the rows of the step.
+// outputPage is a step in full. id names the session and the rows of the step.
 func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 	colors := phone.ColorsOf(cx)
 	at := strings.LastIndexByte(id, ':')
-	agent, seqs := id[:max(0, at)], strings.Split(id[at+1:], ",")
+	session, seqs := id[:max(0, at)], strings.Split(id[at+1:], ",")
 	step := core.NewMemoFunc(cx, func() chatview.Step {
 		var s chatview.Step
-		for _, r := range app.TimelineSignal(agent).Get() {
+		for _, r := range app.TimelineSignal(session).Get() {
 			for _, seq := range seqs {
 				if strconv.FormatInt(r.Sequence, 10) == seq {
 					s.Rows = append(s.Rows, r)
@@ -391,7 +391,7 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 		return core.View{TestID: "thread-output", Style: phone.Fill, Children: []core.Node{
 			header(cx, core.Group{
 				core.Show{When: func() bool { return app.EventSource(row()) != nil }, Then: func(cx *core.Scope) core.Node {
-					return phone.IconButton{TestID: "event-source", Icon: lucide.ArrowUpRight, Label: func() string { return locales.ShellOpen(cx) }, OnPress: func() { app.OpenEventSource(agent, core.Untracked(cx, row)) }}
+					return phone.IconButton{TestID: "event-source", Icon: lucide.ArrowUpRight, Label: func() string { return locales.ShellOpen(cx) }, OnPress: func() { app.OpenEventSource(session, core.Untracked(cx, row)) }}
 				}},
 				phone.IconButton{TestID: "thread-output-copy", Icon: lucide.Copy, Label: func() string { return locales.ActionCopy(cx) }, OnPress: func() {
 					cx.SetClipboard(core.Untracked(cx, text))

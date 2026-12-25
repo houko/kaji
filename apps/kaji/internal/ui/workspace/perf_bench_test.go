@@ -167,12 +167,12 @@ func BenchmarkChatStreamingUpdate200Rows(b *testing.B) {
 		switch i % 4 {
 		case 0:
 			rows = append(rows, protocol.TimelineRow{
-				AgentID: "ag-1", Sequence: seq, Timestamp: now,
+				SessionID: "se-1", Sequence: seq, Timestamp: now,
 				Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: fmt.Sprintf("User prompt %d\nLine 2 of prompt\nLine 3 of prompt", i)},
 			})
 		case 1, 2:
 			rows = append(rows, protocol.TimelineRow{
-				AgentID: "ag-1", Sequence: seq, Timestamp: now,
+				SessionID: "se-1", Sequence: seq, Timestamp: now,
 				Item: protocol.TimelineItem{
 					Type:       protocol.TimelineToolCall,
 					ToolName:   "shell",
@@ -182,7 +182,7 @@ func BenchmarkChatStreamingUpdate200Rows(b *testing.B) {
 			})
 		case 3:
 			rows = append(rows, protocol.TimelineRow{
-				AgentID: "ag-1", Sequence: seq, Timestamp: now,
+				SessionID: "se-1", Sequence: seq, Timestamp: now,
 				Item: protocol.TimelineItem{
 					Type: protocol.TimelineAssistantMessage,
 					Text: fmt.Sprintf("Finished step %d. Checked `apps/kaji/internal/ui/workspace/chat_pane.go:10` and verified tests.", i),
@@ -191,7 +191,7 @@ func BenchmarkChatStreamingUpdate200Rows(b *testing.B) {
 		}
 	}
 	rows = append(rows, protocol.TimelineRow{
-		AgentID: "ag-1", Sequence: 200, Timestamp: now,
+		SessionID: "se-1", Sequence: 200, Timestamp: now,
 		Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "Streaming reply: ", Streaming: true},
 	})
 
@@ -199,12 +199,12 @@ func BenchmarkChatStreamingUpdate200Rows(b *testing.B) {
 	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Main"}})
-		s.Agents.Set([]protocol.AgentSnapshot{{ID: "ag-1", WorkspaceID: "ws-1", Provider: "claude", Status: protocol.AgentStatusRunning}})
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", WorkspaceID: "ws-1", Provider: "claude", Status: protocol.SessionStatusRunning}})
 		s.SelectedWorkspaceID.Set("ws-1")
-		s.SelectedAgentID.Set("ag-1")
-		s.TimelineSignal("ag-1").Set(rows)
+		s.SelectedSessionID.Set("se-1")
+		s.TimelineSignal("se-1").Set(rows)
 		conv := chat.NewConversationState(cx)
-		ac := newAgentConversation(cx, s, s.SelectedAgentID.Get, conv)
+		ac := newSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
 		return chatPane(cx, s, ac)
 	}, nsgotest.Size(900, 800), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
@@ -215,7 +215,7 @@ func BenchmarkChatStreamingUpdate200Rows(b *testing.B) {
 		next := make([]protocol.TimelineRow, len(rows))
 		copy(next, rows)
 		next[len(next)-1].Item.Text = fmt.Sprintf("Streaming reply chunk %d with details.", i)
-		app.Post(func() { s.TimelineSignal("ag-1").Set(next) })
+		app.Post(func() { s.TimelineSignal("se-1").Set(next) })
 		app.Settle()
 	}
 }

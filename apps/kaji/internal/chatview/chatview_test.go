@@ -73,8 +73,8 @@ func TestProjectGroupsConsecutiveToolCalls(t *testing.T) {
 	}
 }
 
-// The group an agent works on is live from its first call to the reply or the end of the turn, whatever its calls say in between.
-func TestProjectMarksTheGroupTheAgentWorksOn(t *testing.T) {
+// The group a session works on is live from its first call to the reply or the end of the turn, whatever its calls say in between.
+func TestProjectMarksTheGroupTheSessionWorksOn(t *testing.T) {
 	stale := tool(2, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallRunning)
 	thinking := thought(3)
 	thinking.Item.Streaming = true
@@ -330,7 +330,7 @@ func replyMarks(entries []Entry) map[int64]string {
 func TestProjectMarksTheEndsOfATurnsReplies(t *testing.T) {
 	rows := []protocol.TimelineRow{
 		user(1, "go"), reply(2, "looking"), tool(3, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted), reply(4, "still"), reply(5, "done"),
-		tool(6, "agent_finished", protocol.ToolDetailSubAgent, "", protocol.ToolCallCompleted), reply(7, "thanks"),
+		tool(6, "session_finished", protocol.ToolDetailSubAgent, "", protocol.ToolCallCompleted), reply(7, "thanks"),
 	}
 	want := map[int64]string{2: "first", 4: "", 5: "last", 7: "firstlast"}
 	for _, display := range []Display{DisplayFull, DisplayCollapseToolCalls} {
@@ -347,23 +347,23 @@ func TestProjectMarksTheEndsOfATurnsReplies(t *testing.T) {
 
 func TestEventOf(t *testing.T) {
 	row := func(name, text string) protocol.TimelineRow {
-		return protocol.TimelineRow{Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "kaji-agent-message:1", ToolName: name, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailSubAgent, SubAgentID: "a1", Description: "Check links", Output: text}}}
+		return protocol.TimelineRow{Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "kaji-session-message:1", ToolName: name, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailSubAgent, SubAgentID: "a1", Description: "Check links", Output: text}}}
 	}
 	for _, c := range []struct{ name, text, preview string }{
-		{"agent_finished", "Agent a1 (Check links) finished.\n\n<agent-response>\nAll good\n</agent-response>", ""},
-		{"agent_errored", "Agent a1 (Check links) errored.\n\nError: no network", "no network"},
-		{"agent_errored", "Agent a1 (Check links) was canceled.\n\n<agent-response>\nHalf way\n</agent-response>", "Half way"},
-		{"agent_errored", "Agent a1 (Check links) errored.", ""},
-		{"agent_question", "Agent a1 (Check links) asks you:\n\nWhich branch?\n\nIt has ended its turn", "Which branch?"},
-		{"agent_message", "Agent smith is here", "Agent smith is here"},
+		{"session_finished", "Session a1 (Check links) finished.\n\n<session-response>\nAll good\n</session-response>", ""},
+		{"session_errored", "Session a1 (Check links) errored.\n\nError: no network", "no network"},
+		{"session_errored", "Session a1 (Check links) was canceled.\n\n<session-response>\nHalf way\n</session-response>", "Half way"},
+		{"session_errored", "Session a1 (Check links) errored.", ""},
+		{"session_question", "Session a1 (Check links) asks you:\n\nWhich branch?\n\nIt has ended its turn", "Which branch?"},
+		{"session_message", "Session smith is here", "Session smith is here"},
 	} {
 		e, ok := EventOf(row(c.name, c.text))
 		if !ok || e.Source != "Check links" || e.Preview != c.preview {
 			t.Errorf("%s %q: %+v, %v, want the preview %q", c.name, c.text, e, ok, c.preview)
 		}
 	}
-	if _, ok := EventOf(tool(1, "agent_message", protocol.ToolDetailSubAgent, "", protocol.ToolCallCompleted)); ok {
-		t.Error("a tool call of the agent's own is an event")
+	if _, ok := EventOf(tool(1, "session_message", protocol.ToolDetailSubAgent, "", protocol.ToolCallCompleted)); ok {
+		t.Error("a tool call of the session's own is an event")
 	}
 }
 

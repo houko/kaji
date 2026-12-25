@@ -164,7 +164,7 @@ func (d *Daemon) anchoredReviewNotesLocked(workspaceID string) (protocol.ReviewN
 	return protocol.ReviewNotesUpdate{WorkspaceID: workspaceID, Notes: notes}, nil
 }
 
-// saveReviewNotes adds or rewrites notes of one workspace. A rewrite replaces the location, body and anchor and keeps the note's resolved state, send time and creation time, which only their own requests change, and the review agent authorship it was written with. Only the review runner writes notes as a reviewer (fromReviewer); a client's note never claims a reviewer's authorship.
+// saveReviewNotes adds or rewrites notes of one workspace. A rewrite replaces the location, body and anchor and keeps the note's resolved state, send time and creation time, which only their own requests change, and the review session authorship it was written with. Only the review runner writes notes as a reviewer (fromReviewer); a client's note never claims a reviewer's authorship.
 func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromReviewer bool) (protocol.ReviewNotesUpdate, error) {
 	if len(req.Notes) == 0 {
 		return protocol.ReviewNotesUpdate{}, errors.New("no notes to save")
@@ -204,7 +204,7 @@ func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromRevie
 		}
 		n.Resolved, n.SentAt, n.CreatedAt = false, time.Time{}, time.Time{}
 		if !fromReviewer {
-			n.ReviewID, n.AuthorAgentID, n.AgentID, n.Severity, n.Check = "", "", "", "", ""
+			n.ReviewID, n.AuthorSessionID, n.SessionID, n.Severity, n.Check = "", "", "", "", ""
 		}
 		if n.ID == "" {
 			n.ID = "rn-" + uuid.NewString()[:12]
@@ -216,7 +216,7 @@ func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromRevie
 			}
 			n.Resolved, n.SentAt, n.CreatedAt = cur.Resolved, cur.SentAt, cur.CreatedAt
 			if !fromReviewer {
-				n.ReviewID, n.AuthorAgentID, n.AgentID, n.Severity, n.Check = cur.ReviewID, cur.AuthorAgentID, cur.AgentID, cur.Severity, cur.Check
+				n.ReviewID, n.AuthorSessionID, n.SessionID, n.Severity, n.Check = cur.ReviewID, cur.AuthorSessionID, cur.SessionID, cur.Severity, cur.Check
 			}
 		}
 		if _, err := d.store.SaveReviewNote(n); err != nil {
@@ -242,7 +242,7 @@ func (d *Daemon) deleteReviewNotes(req protocol.ReviewNoteDeleteRequest) (protoc
 	return d.anchoredReviewNotesLocked(req.WorkspaceID)
 }
 
-// markReviewNotesSent records that the workspace's notes with ids went to an agent now.
+// markReviewNotesSent records that the workspace's notes with ids went to a session now.
 func (d *Daemon) markReviewNotesSent(workspaceID string, ids []string) (protocol.ReviewNotesUpdate, error) {
 	now := time.Now().UTC()
 	return d.updateReviewNotes(workspaceID, ids, func(n *protocol.ReviewNote) { n.SentAt = now })

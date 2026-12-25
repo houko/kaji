@@ -25,7 +25,7 @@ func TurnEnds(t *testing.T) {
 		cl := fixture.DialTestDaemon(t, d)
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: harborDir(t), Title: "Watch the build", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Watch the build"}, InitialPrompt: "Follow the build log, hang forever"})
+		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: harborDir(t), Title: "Watch the build", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Watch the build"}, InitialPrompt: "Follow the build log, hang forever"})
 		if err != nil || res.Agent == nil {
 			t.Fatalf("create workspace: %v", err)
 		}
@@ -58,7 +58,7 @@ func TurnEnds(t *testing.T) {
 		app, cl, _ := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: harborDir(t), Title: "Watch the build", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Watch the build"}, InitialPrompt: "Follow the build log, hang forever"})
+		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: harborDir(t), Title: "Watch the build", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Watch the build"}, InitialPrompt: "Follow the build log, hang forever"})
 		if err != nil || res.Agent == nil {
 			t.Fatalf("create workspace: %v", err)
 		}
@@ -66,7 +66,7 @@ func TurnEnds(t *testing.T) {
 		fixture.RevealRow(app, res.Workspace.ID)
 		app.Press("id:ws-row-" + res.Workspace.ID)
 		app.WaitFor("text:Follow the build log, hang forever", 10*time.Second)
-		if err := cl.AbortAgent(ctx, res.Agent.ID); err != nil {
+		if err := cl.AbortSession(ctx, res.Agent.ID); err != nil {
 			t.Fatal(err)
 		}
 		app.WaitFor("text:/^Stopped after /", 8*time.Second)
@@ -110,7 +110,7 @@ func cutOffHome(t *testing.T) string {
 	must(err)
 	_, err = st.SaveWorkspace(protocol.Workspace{ID: "ws-harbor", ProjectID: "proj-harbor", Title: "Run the tests", Cwd: dir})
 	must(err)
-	a, err := st.SaveAgent(protocol.AgentSnapshot{ID: "ag-harbor", ProjectID: "proj-harbor", WorkspaceID: "ws-harbor", Cwd: dir, Title: "Run the tests", Provider: "demo", Status: protocol.AgentStatusRunning, ActiveTurnID: "turn-1", TurnStartedAt: &started})
+	a, err := st.SaveSession(protocol.SessionSnapshot{ID: "ag-harbor", ProjectID: "proj-harbor", WorkspaceID: "ws-harbor", Cwd: dir, Title: "Run the tests", Provider: "demo", Status: protocol.SessionStatusRunning, ActiveTurnID: "turn-1", TurnStartedAt: &started})
 	must(err)
 	for _, it := range []protocol.TimelineItem{
 		{Type: protocol.TimelineUserMessage, Text: "Run the tests and fix what fails"},

@@ -10,10 +10,10 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -27,14 +27,14 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 	defer st.Close()
 
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	bs := bots.NewService(bots.Deps{
-		HomeDir: home,
-		Store:   st,
-		Agents:  am,
+		HomeDir:  home,
+		Store:    st,
+		Sessions: am,
 	})
 
 	b1, err := bs.CreateBot(protocol.BotCreateRequest{
@@ -63,9 +63,9 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 
 	srv := NewServer(st, am, git.NewService(), ExtendedDeps{Bots: bs})
 
-	homeAgent, err := am.Create(protocol.CreateAgentRequest{
+	homeSession, err := am.Create(protocol.CreateSessionRequest{
 		Cwd: b1.Dir,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider: "demo",
 			Labels: map[string]string{
 				"kaji.bot_id":     b1.ID,
@@ -80,7 +80,7 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 
 	ctx := context.Background()
 	stT, ctT := sdkmcp.NewInMemoryTransports()
-	ss, err := srv.SessionServer(homeAgent.ID).Connect(ctx, stT, nil)
+	ss, err := srv.SessionServer(homeSession.ID).Connect(ctx, stT, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 		t.Fatalf("bot_list failed: isErr=%v text=%s", r.IsError, textOf(r))
 	}
 
-	// 2. bot_read_memory (defaults botId to calling agent's kaji.bot_id)
+	// 2. bot_read_memory (defaults botId to calling session's kaji.bot_id)
 	if r := call("bot_read_memory", map[string]any{}); r.IsError || !strings.Contains(textOf(r), b1.ID) {
 		t.Fatalf("bot_read_memory failed: isErr=%v text=%s", r.IsError, textOf(r))
 	}
@@ -202,7 +202,7 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 	}
 
 	// 5. bot_spawn_worker
-	if r := call("bot_spawn_worker", map[string]any{"title": "Fix release script", "prompt": "Check release.sh flags"}); r.IsError || !strings.Contains(textOf(r), "agent") {
+	if r := call("bot_spawn_worker", map[string]any{"title": "Fix release script", "prompt": "Check release.sh flags"}); r.IsError || !strings.Contains(textOf(r), "session") {
 		t.Fatalf("bot_spawn_worker failed: %s", textOf(r))
 	}
 
@@ -212,9 +212,9 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 	}
 
 	// 7. Read-only look_around role cannot see mutating bot tools
-	laAgent, err := am.Create(protocol.CreateAgentRequest{
+	laSession, err := am.Create(protocol.CreateSessionRequest{
 		Cwd: b1.Dir,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider: "demo",
 			Labels: map[string]string{
 				"kaji.bot_id":     b1.ID,
@@ -226,7 +226,7 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	laNames := srv.ToolNames(laAgent.ID)
+	laNames := srv.ToolNames(laSession.ID)
 	hasSuggest := false
 	for _, got := range laNames {
 		if got == "bot_suggest" {
@@ -261,15 +261,15 @@ func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
 	defer st.Close()
 
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var primaryID string
 	bs := bots.NewService(bots.Deps{
-		HomeDir: home,
-		Store:   st,
-		Agents:  am,
+		HomeDir:  home,
+		Store:    st,
+		Sessions: am,
 		Config: func() protocol.DaemonConfig {
 			return protocol.DaemonConfig{
 				Bots: protocol.BotsConfig{PrimaryBotID: primaryID},
@@ -295,9 +295,9 @@ func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
 
 	srv := NewServer(st, am, git.NewService(), ExtendedDeps{Bots: bs})
 
-	chiefAgent, err := am.Create(protocol.CreateAgentRequest{
+	chiefSession, err := am.Create(protocol.CreateSessionRequest{
 		Cwd: chief.Dir,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider: "demo",
 			Labels: map[string]string{
 				"kaji.bot_id":         chief.ID,
@@ -314,7 +314,7 @@ func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	stT, ctT := sdkmcp.NewInMemoryTransports()
-	ss, err := srv.SessionServer(chiefAgent.ID).Connect(ctx, stT, nil)
+	ss, err := srv.SessionServer(chiefSession.ID).Connect(ctx, stT, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,9 +452,9 @@ func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
 	}
 
 	// 4. Read-only look_around role receives bot_group_list but NOT mutating orchestration tools.
-	laAgent, err := am.Create(protocol.CreateAgentRequest{
+	laSession, err := am.Create(protocol.CreateSessionRequest{
 		Cwd: chief.Dir,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider: "demo",
 			Labels: map[string]string{
 				"kaji.bot_id":     chief.ID,
@@ -466,7 +466,7 @@ func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	laNames := srv.ToolNames(laAgent.ID)
+	laNames := srv.ToolNames(laSession.ID)
 	hasGroupList := false
 	for _, got := range laNames {
 		if got == "bot_group_list" {

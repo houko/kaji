@@ -324,7 +324,7 @@ func (b *Balancer) Status() protocol.ClusterStatus {
 	if active != nil && b.opts.Previous != nil {
 		st.Previous = b.opts.Previous(active.version)
 	}
-	// The active daemon counts its agents, terminals and scripts (see server.Options.ClusterStatus).
+	// The active daemon counts its sessions, terminals and scripts (see server.Options.ClusterStatus).
 	var wg sync.WaitGroup
 	for i, m := range members {
 		if st.Members[i].State == StateDraining {

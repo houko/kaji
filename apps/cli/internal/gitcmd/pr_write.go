@@ -297,21 +297,21 @@ func parseLocation(s string) (path string, start, end int, err error) {
 }
 
 func newPRRefsCmd() *cobra.Command {
-	var agentID string
+	var sessionID string
 	cmd := &cobra.Command{
 		Use:   "refs",
-		Short: "List the pull requests agents created or mentioned, with their state, checks and what needs attention",
+		Short: "List the pull requests sessions created or mentioned, with their state, checks and what needs attention",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
 				id := ""
-				if agentID != "" {
-					ag, err := cmdutil.ResolveAgent(ctx, cl, agentID)
+				if sessionID != "" {
+					ag, err := cmdutil.ResolveSession(ctx, cl, sessionID)
 					if err != nil {
 						return err
 					}
 					id = ag.ID
 				}
-				refs, err := cl.ListAgentPRRefs(ctx, id)
+				refs, err := cl.ListSessionPRRefs(ctx, id)
 				if err != nil {
 					return err
 				}
@@ -322,20 +322,20 @@ func newPRRefsCmd() *cobra.Command {
 						if r.Status != nil {
 							state, checks = cmdutil.OrDash(r.Status.State), cmdutil.OrDash(r.Status.ChecksState)
 						}
-						rows[i] = []string{r.AgentID, r.Origin, r.Label(), state, checks, cmdutil.OrDash(prRefNote(r)), r.URL}
+						rows[i] = []string{r.SessionID, r.Origin, r.Label(), state, checks, cmdutil.OrDash(prRefNote(r)), r.URL}
 					}
-					cmdutil.PrintTable([]string{"AGENT", "ORIGIN", "PULL REQUEST", "STATE", "CHECKS", "NOTE", "URL"}, rows)
+					cmdutil.PrintTable([]string{"SESSION", "ORIGIN", "PULL REQUEST", "STATE", "CHECKS", "NOTE", "URL"}, rows)
 				})
 				return nil
 			})
 		},
 	}
-	cmd.Flags().StringVar(&agentID, "agent", "", "Only this agent's pull requests")
+	cmd.Flags().StringVar(&sessionID, "session", "", "Only this session's pull requests")
 	return cmd
 }
 
-// prRefNote says what an agent's pull request needs, or why its state could not be read.
-func prRefNote(r protocol.AgentPRRef) string {
+// prRefNote says what a session's pull request needs, or why its state could not be read.
+func prRefNote(r protocol.SessionPRRef) string {
 	if r.Failure != "" {
 		note := strings.ReplaceAll(r.Failure, "_", " ")
 		if r.FailureDetail != "" {

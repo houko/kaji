@@ -26,7 +26,7 @@ const (
 type PlacementConfig struct {
 	// Disabled keeps automatically placed work off this machine.
 	Disabled bool `json:"disabled,omitempty" yaml:"disabled,omitempty"`
-	// MaxSessions is how many agents may run at once; 0 allows one per core, and at most one per 2 GB of memory.
+	// MaxSessions is how many sessions may run at once; 0 allows one per core, and at most one per 2 GB of memory.
 	MaxSessions int `json:"maxSessions,omitempty" yaml:"max_sessions,omitempty"`
 	// MaxCPUPercent and MaxMemoryPercent are how busy the whole machine may be, whatever keeps it busy.
 	MaxCPUPercent    int `json:"maxCpuPercent,omitempty" yaml:"max_cpu_percent,omitempty"`
@@ -82,10 +82,10 @@ type HostLoad struct {
 	MemoryPercent *float64 `json:"memoryPercent"`
 	// DiskFree is the free space of the fullest volume with workspaces.
 	DiskFree *uint64 `json:"diskFree"`
-	// Running counts the agents at work and Reserved the ones that are about to start.
+	// Running counts the sessions at work and Reserved the ones that are about to start.
 	Running  int `json:"running"`
 	Reserved int `json:"reserved"`
-	// Workers counts the processes that hold agent sessions, idle ones included.
+	// Workers counts the processes that hold session sessions, idle ones included.
 	Workers int `json:"workers"`
 	// Queued counts the messages and schedule runs that wait for their turn.
 	Queued int `json:"queued"`
@@ -106,7 +106,7 @@ type HostReserveRequest struct {
 	// BaseBranch and BaseCommit are where the new worktree starts. A host whose worktree would start elsewhere refuses, so that work never starts without commits that were not pushed.
 	BaseBranch string `json:"baseBranch,omitempty"`
 	BaseCommit string `json:"baseCommit,omitempty"`
-	// Provider is the provider the agent needs, or empty.
+	// Provider is the provider the session needs, or empty.
 	Provider string `json:"provider,omitempty"`
 }
 
@@ -121,7 +121,7 @@ type HostReserveResponse struct {
 
 // PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin can leave the daemon's own host.
 type PlacementRequest struct {
-	// Provider is the provider the workspace is for, when the request has no InitialAgent that names it.
+	// Provider is the provider the workspace is for, when the request has no InitialSession that names it.
 	Provider string `json:"provider,omitempty"`
 }
 

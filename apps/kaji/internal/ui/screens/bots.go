@@ -106,18 +106,18 @@ func stripBotInternalContext(text string) string {
 	return s
 }
 
-func botAgentStatusLabel(cx *core.Scope, st protocol.AgentStatus) string {
+func botSessionStatusLabel(cx *core.Scope, st protocol.SessionStatus) string {
 	switch st {
-	case protocol.AgentStatusInitializing:
-		return locales.AgentStatusInitializing(cx)
-	case protocol.AgentStatusRunning:
-		return locales.AgentStatusRunning(cx)
-	case protocol.AgentStatusIdle:
-		return locales.AgentStatusIdle(cx)
-	case protocol.AgentStatusError:
-		return locales.AgentStatusError(cx)
-	case protocol.AgentStatusClosed:
-		return locales.AgentStatusClosed(cx)
+	case protocol.SessionStatusInitializing:
+		return locales.SessionStatusInitializing(cx)
+	case protocol.SessionStatusRunning:
+		return locales.SessionStatusRunning(cx)
+	case protocol.SessionStatusIdle:
+		return locales.SessionStatusIdle(cx)
+	case protocol.SessionStatusError:
+		return locales.SessionStatusError(cx)
+	case protocol.SessionStatusClosed:
+		return locales.SessionStatusClosed(cx)
 	default:
 		return string(st)
 	}
@@ -658,11 +658,11 @@ func lastOf[T any](list []T, n int) []T { return list[max(0, len(list)-n):] }
 
 // botRows is the whole conversation, of which botMessages is the end (tracked).
 func botRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
-	if b.HomeAgentID == "" {
+	if b.HomeSessionID == "" {
 		return nil
 	}
 	var msgs []protocol.TimelineRow
-	for _, r := range app.TimelineSignal(b.HomeAgentID).Get() {
+	for _, r := range app.TimelineSignal(b.HomeSessionID).Get() {
 		if r.Retired {
 			continue
 		}
@@ -723,18 +723,18 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 
 	homeMessages := core.NewMemoFunc(cx, func() []protocol.TimelineRow { return botHomeMessages(app) }, nil)
 
-	homePendingPerms := core.NewMemoFunc(cx, func() []protocol.AgentPermissionRequest {
+	homePendingPerms := core.NewMemoFunc(cx, func() []protocol.SessionPermissionRequest {
 		b := app.Bots.SelectedBot()
 		if b == nil {
 			return nil
 		}
-		if ag := app.Bots.BotHomeAgent(*b); ag != nil {
+		if ag := app.Bots.BotHomeSession(*b); ag != nil {
 			return ag.PendingPermissions
 		}
 		return nil
 	}, nil)
 
-	workers := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
+	workers := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
 		b := app.Bots.SelectedBot()
 		if b == nil {
 			return nil
@@ -767,7 +767,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool {
 									b := app.Bots.SelectedBot()
-									return b != nil && b.HomeAgentID != "" && !pendingNewChat.Get()
+									return b != nil && b.HomeSessionID != "" && !pendingNewChat.Get()
 								},
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
@@ -781,7 +781,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 														Children: []core.Node{
 															core.Text{
-																ContentFunc: func() string { return locales.BotsHomeAgentTitle(cx) },
+																ContentFunc: func() string { return locales.BotsHomeSessionTitle(cx) },
 																Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold},
 																StyleFunc:   theme.Colored(colors.Text),
 															},
@@ -791,8 +791,8 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																	if b == nil {
 																		return false
 																	}
-																	ag := app.Bots.BotHomeAgent(*b)
-																	return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
+																	ag := app.Bots.BotHomeSession(*b)
+																	return ag != nil && (ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing)
 																},
 																Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 12} },
 															},
@@ -802,8 +802,8 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																	if b == nil {
 																		return ""
 																	}
-																	if ag := app.Bots.BotHomeAgent(*b); ag != nil {
-																		return botAgentStatusLabel(cx, ag.Status)
+																	if ag := app.Bots.BotHomeSession(*b); ag != nil {
+																		return botSessionStatusLabel(cx, ag.Status)
 																	}
 																	return ""
 																},
@@ -818,18 +818,18 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 															if b == nil {
 																return false
 															}
-															ag := app.Bots.BotHomeAgent(*b)
-															return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
+															ag := app.Bots.BotHomeSession(*b)
+															return ag != nil && (ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing)
 														},
 														Then: func(cx *core.Scope) core.Node {
 															return motion.Action{
 																TestID:   "bot-home-stop-btn",
-																TextFunc: func() string { return locales.AgentStop(cx) },
+																TextFunc: func() string { return locales.SessionStop(cx) },
 																Variant:  ui.ButtonSecondary,
 																Size:     ui.SizeSmall,
 																OnPress: func() {
-																	if b := app.Bots.SelectedBot(); b != nil && b.HomeAgentID != "" {
-																		app.Bots.StopAgent(b.HomeAgentID)
+																	if b := app.Bots.SelectedBot(); b != nil && b.HomeSessionID != "" {
+																		app.Bots.StopSession(b.HomeSessionID)
 																	}
 																},
 															}
@@ -844,8 +844,8 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 														TestID: "bot-home-permissions",
 														Style:  core.Style{Gap: 6},
 														Children: []core.Node{
-															core.Each(homePendingPerms.Get, func(p protocol.AgentPermissionRequest) string { return p.ID },
-																func(cx *core.Scope, item func() protocol.AgentPermissionRequest, _ func() int) core.Node {
+															core.Each(homePendingPerms.Get, func(p protocol.SessionPermissionRequest) string { return p.ID },
+																func(cx *core.Scope, item func() protocol.SessionPermissionRequest, _ func() int) core.Node {
 																	p0 := item()
 																	return core.View{
 																		TestID: "bot-home-perm-" + p0.ID,
@@ -877,8 +877,8 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																						Variant:  ui.ButtonPrimary,
 																						Size:     ui.SizeSmall,
 																						OnPress: func() {
-																							if b := app.Bots.SelectedBot(); b != nil && b.HomeAgentID != "" {
-																								app.ResolvePermission(b.HomeAgentID, item().ID, protocol.PermissionAllowOnce)
+																							if b := app.Bots.SelectedBot(); b != nil && b.HomeSessionID != "" {
+																								app.ResolvePermission(b.HomeSessionID, item().ID, protocol.PermissionAllowOnce)
 																							}
 																						},
 																					},
@@ -888,8 +888,8 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																						Variant:  ui.ButtonSecondary,
 																						Size:     ui.SizeSmall,
 																						OnPress: func() {
-																							if b := app.Bots.SelectedBot(); b != nil && b.HomeAgentID != "" {
-																								app.ResolvePermission(b.HomeAgentID, item().ID, protocol.PermissionAllowAlways)
+																							if b := app.Bots.SelectedBot(); b != nil && b.HomeSessionID != "" {
+																								app.ResolvePermission(b.HomeSessionID, item().ID, protocol.PermissionAllowAlways)
 																							}
 																						},
 																					},
@@ -899,8 +899,8 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																						Variant:  ui.ButtonGhost,
 																						Size:     ui.SizeSmall,
 																						OnPress: func() {
-																							if b := app.Bots.SelectedBot(); b != nil && b.HomeAgentID != "" {
-																								app.DenyPermission(b.HomeAgentID, item().ID, "")
+																							if b := app.Bots.SelectedBot(); b != nil && b.HomeSessionID != "" {
+																								app.DenyPermission(b.HomeSessionID, item().ID, "")
 																							}
 																						},
 																					},
@@ -1004,7 +1004,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool {
 									b := app.Bots.SelectedBot()
-									return b != nil && b.HomeAgentID != "" && !pendingNewChat.Get()
+									return b != nil && b.HomeSessionID != "" && !pendingNewChat.Get()
 								},
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} }}
@@ -1037,7 +1037,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 													core.Show{
 														When: func() bool {
 															b := app.Bots.SelectedBot()
-															return b != nil && b.HomeAgentID != ""
+															return b != nil && b.HomeSessionID != ""
 														},
 														Then: func(cx *core.Scope) core.Node {
 															return motion.Action{
@@ -1150,8 +1150,8 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   theme.Colored(colors.Muted),
 									},
-									core.Each(workers.Get, func(a protocol.AgentSnapshot) string { return a.ID },
-										func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+									core.Each(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID },
+										func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 											ag0 := item()
 											return motion.Button{
 												TestID:    "bot-worker-row-" + ag0.ID,
@@ -1160,7 +1160,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 													ag := item()
 													if ag.WorkspaceID != "" {
 														app.SelectWorkspace(ag.WorkspaceID)
-														app.SelectAgent(ag.ID)
+														app.SelectSession(ag.ID)
 													}
 												},
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
@@ -1169,7 +1169,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 												},
 												Children: []core.Node{
 													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)}},
-													core.Text{ContentFunc: func() string { return botAgentStatusLabel(cx, item().Status) }, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Faint)},
+													core.Text{ContentFunc: func() string { return botSessionStatusLabel(cx, item().Status) }, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Faint)},
 												},
 											}
 										}),
@@ -1995,7 +1995,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// botProfileSection is the open bot's settings: its name and purpose, agent and model, permissions, Look Around and memory upkeep.
+// botProfileSection is the open bot's settings: its name and purpose, session and model, permissions, Look Around and memory upkeep.
 func botProfileSection(cx *core.Scope, app *state.AppState) core.Node {
 	nameDraft := core.NewSignal(cx, "")
 	purposeDraft := core.NewSignal(cx, "")

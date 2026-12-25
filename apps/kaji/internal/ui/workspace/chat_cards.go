@@ -154,7 +154,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				return colors.Text()
 			}
 		}
-		attachments := func() []protocol.AgentAttachment { return app.QuestionAttachments(q.ID, key) }
+		attachments := func() []protocol.SessionAttachment { return app.QuestionAttachments(q.ID, key) }
 		qNodes = append(qNodes, core.View{
 			Style: core.Style{Gap: 6},
 			Children: []core.Node{
@@ -177,7 +177,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 							OnPress: func() {
 								cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.QuestionAttach(cx)}, func(files []core.File, err error) {
 									if err == nil {
-										app.AttachQuestionFiles(q.AgentID, q.ID, key, files)
+										app.AttachQuestionFiles(q.SessionID, q.ID, key, files)
 									}
 								})
 							},
@@ -195,7 +195,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 							TestID: "question-attachments-" + strconv.Itoa(qIndex),
 							Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 							Children: []core.Node{
-								core.Each(attachments, state.AttachmentKey, func(cx *core.Scope, att func() protocol.AgentAttachment, _ func() int) core.Node {
+								core.Each(attachments, state.AttachmentKey, func(cx *core.Scope, att func() protocol.SessionAttachment, _ func() int) core.Node {
 									return questionAttachmentChip(cx, att(), func() { app.RemoveQuestionAttachment(q.ID, key, att().Path) })
 								}),
 							},
@@ -224,7 +224,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				OnChange: func(v string) { app.SetQuestionNotes(q, v) },
 				OnPaste: func(p core.PasteEvent) {
 					if c.HostID == "" {
-						app.AttachQuestionPasted(q.AgentID, q.ID, activeKey(), p)
+						app.AttachQuestionPasted(q.SessionID, q.ID, activeKey(), p)
 					}
 				},
 				PlaceholderFunc: func() string { return locales.QuestionOtherPlaceholder(cx) },
@@ -248,7 +248,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 }
 
 // questionAttachmentChip is one file attached to a question's answer, with its remove button.
-func questionAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, remove func()) core.Node {
+func questionAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, remove func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	icon := lucide.Paperclip
 	if att.Type == "image" {

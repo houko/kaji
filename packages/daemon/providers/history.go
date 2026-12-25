@@ -17,13 +17,13 @@ import (
 // full conversation transcripts on disk and can hydrate them into Kaji's timeline
 // when importing or resuming a historical session.
 type HistoryReader interface {
-	ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error)
+	ReadSessionHistory(ctx context.Context, providerSessionID, cwd string) ([]protocol.TimelineItem, error)
 }
 
 // ReadSessionHistory parses Claude Code's ~/.claude/projects/*/<sessionID>.jsonl transcript
 // into normalized Kaji timeline items (user, reasoning, tool calls paired with results, assistant).
-func (c *ClaudeProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error) {
-	if strings.TrimSpace(sessionID) == "" {
+func (c *ClaudeProvider) ReadSessionHistory(ctx context.Context, providerSessionID, cwd string) ([]protocol.TimelineItem, error) {
+	if strings.TrimSpace(providerSessionID) == "" {
 		return nil, nil
 	}
 	home, err := os.UserHomeDir()
@@ -31,7 +31,7 @@ func (c *ClaudeProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd 
 		return nil, err
 	}
 	root := filepath.Join(home, ".claude", "projects")
-	targetPath := findFileByName(root, sessionID+".jsonl")
+	targetPath := findFileByName(root, providerSessionID+".jsonl")
 	if targetPath == "" {
 		return nil, nil
 	}
@@ -173,8 +173,8 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 
 // ReadSessionHistory parses Codex's ~/.codex/sessions/**/<sessionID>.jsonl transcript
 // into normalized Kaji timeline items.
-func (c *CodexProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error) {
-	if strings.TrimSpace(sessionID) == "" {
+func (c *CodexProvider) ReadSessionHistory(ctx context.Context, providerSessionID, cwd string) ([]protocol.TimelineItem, error) {
+	if strings.TrimSpace(providerSessionID) == "" {
 		return nil, nil
 	}
 	home, err := os.UserHomeDir()
@@ -182,7 +182,7 @@ func (c *CodexProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd s
 		return nil, err
 	}
 	root := filepath.Join(home, ".codex", "sessions")
-	targetPath := findFileByName(root, sessionID+".jsonl")
+	targetPath := findFileByName(root, providerSessionID+".jsonl")
 	if targetPath == "" {
 		return nil, nil
 	}
@@ -317,11 +317,11 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 }
 
 // ReadSessionHistory reads a Pi / OMP JSONL session file into Kaji timeline items.
-func (p *PiRPCProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error) {
-	if strings.TrimSpace(sessionID) == "" {
+func (p *PiRPCProvider) ReadSessionHistory(ctx context.Context, providerSessionID, cwd string) ([]protocol.TimelineItem, error) {
+	if strings.TrimSpace(providerSessionID) == "" {
 		return nil, nil
 	}
-	path := sessionID
+	path := providerSessionID
 	if _, err := os.Stat(path); err != nil {
 		home, herr := os.UserHomeDir()
 		if herr != nil {
@@ -331,7 +331,7 @@ func (p *PiRPCProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd s
 		if dirName == "" {
 			dirName = ".pi"
 		}
-		path = findFileByName(filepath.Join(home, dirName), sessionID+".jsonl")
+		path = findFileByName(filepath.Join(home, dirName), providerSessionID+".jsonl")
 		if path == "" {
 			return nil, nil
 		}

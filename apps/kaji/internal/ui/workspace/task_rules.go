@@ -32,7 +32,7 @@ func scopeName(cx *core.Scope, scope string) string {
 func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node {
 	open := core.NewSignal(cx, false)
 	rules := func() []protocol.AppliedRule {
-		if a := app.Agent(id()); a != nil {
+		if a := app.Session(id()); a != nil {
 			return a.Rules
 		}
 		return nil
@@ -64,7 +64,7 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 	}}
 }
 
-// briefPart is one titled text of what an agent was told at its start.
+// briefPart is one titled text of what a session was told at its start.
 type briefPart struct{ Key, Title, Body string }
 
 func ruleParts(cx *core.Scope, rules []protocol.AppliedRule) []briefPart {
@@ -75,20 +75,20 @@ func ruleParts(cx *core.Scope, rules []protocol.AppliedRule) []briefPart {
 	return parts
 }
 
-// hasBrief reports whether agent id may have been told more than its task rules, which its host can say: another agent or a profile started it.
+// hasBrief reports whether session id may have been told more than its task rules, which its host can say: another session or a profile started it.
 func hasBrief(app *state.AppState, id string) bool {
-	a := app.Agent(id)
-	return a != nil && (a.ParentAgentID != "" || a.ProfileID != "") && app.ServerInfo.Get().Features.AgentBrief
+	a := app.Session(id)
+	return a != nil && (a.ParentSessionID != "" || a.ProfileID != "") && app.ServerInfo.Get().Features.SessionBrief
 }
 
-// briefParts asks agent id's host what the agent was told besides its task rules. note is a line under them: why they are missing, or that the provider reads files of its own.
+// briefParts asks session id's host what the session was told besides its task rules. note is a line under them: why they are missing, or that the provider reads files of its own.
 func briefParts(cx *core.Scope, app *state.AppState, id string) (parts func() []briefPart, note func() string) {
-	brief, failed := core.NewSignal(cx, (*protocol.AgentBrief)(nil)), core.NewSignal(cx, "")
-	if cl := app.Client(); cl != nil && core.Untracked(cx, func() bool { return app.ServerInfo.Get().Features.AgentBrief }) {
+	brief, failed := core.NewSignal(cx, (*protocol.SessionBrief)(nil)), core.NewSignal(cx, "")
+	if cl := app.Client(); cl != nil && core.Untracked(cx, func() bool { return app.ServerInfo.Get().Features.SessionBrief }) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			b, err := cl.AgentBrief(ctx, id)
+			b, err := cl.SessionBrief(ctx, id)
 			cx.Post(func() {
 				if err != nil {
 					failed.Set(err.Error())
@@ -106,7 +106,7 @@ func briefParts(cx *core.Scope, app *state.AppState, id string) (parts func() []
 		var out []briefPart
 		if b.Instructions != "" {
 			title := locales.TaskBriefInstructions(cx)
-			if a := app.Agent(id); a != nil && a.ProfileName != "" {
+			if a := app.Session(id); a != nil && a.ProfileName != "" {
 				title += " · " + a.ProfileName
 			}
 			out = append(out, briefPart{Key: "instructions", Title: title, Body: b.Instructions})
@@ -125,7 +125,7 @@ func briefParts(cx *core.Scope, app *state.AppState, id string) (parts func() []
 	return parts, note
 }
 
-// ruleReview is the dialog that turns row, a reply of agent id, into a rule while open holds.
+// ruleReview is the dialog that turns row, a reply of session id, into a rule while open holds.
 func ruleReview(cx *core.Scope, app *state.AppState, id func() string, row func() protocol.TimelineRow, open *core.Signal[bool]) core.Node {
 	return core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
 		p, ok := suggestionFor(app, id(), row())
@@ -136,14 +136,14 @@ func ruleReview(cx *core.Scope, app *state.AppState, id func() string, row func(
 	}}
 }
 
-// suggestionFor is the rule under review that row of agent id gave rise to, or a new one with row's text as its reason. It is false for an agent that is gone.
+// suggestionFor is the rule under review that row of session id gave rise to, or a new one with row's text as its reason. It is false for a session that is gone.
 func suggestionFor(app *state.AppState, id string, row protocol.TimelineRow) (state.RuleSuggestion, bool) {
 	key := app.RuleOrigin(id, row.Sequence)
 	p, ok := app.Instructions.GetUntracked().Suggestions[key]
 	if ok {
 		return p, true
 	}
-	a := app.Agent(id)
+	a := app.Session(id)
 	if a == nil {
 		return p, false
 	}

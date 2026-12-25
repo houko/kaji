@@ -23,7 +23,7 @@ import (
 // workEarlier is how many of somebody's earlier orders their page lists.
 const workEarlier = 5
 
-// workContact is the page of who does the work: an employee or a bot, or the agents of a workspace that belong to nobody of the company.
+// workContact is the page of who does the work: an employee or a bot, or the sessions of a workspace that belong to nobody of the company.
 type workContact struct {
 	workTeam
 	// emp is the zero one on a workspace's page.
@@ -32,7 +32,7 @@ type workContact struct {
 	row func() state.ControlRow
 }
 
-// PhoneContact is the page of who does the work: employee id, or the agent of the workspace id stands for (state.ContactWorkspace).
+// PhoneContact is the page of who does the work: employee id, or the session of the workspace id stands for (state.ContactWorkspace).
 func PhoneContact(cx *core.Scope, app *state.AppState, s *PhoneStudio, id string) core.Node {
 	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		c := workContact{workTeam: workTeam{app: app, desk: s.control, orders: s.orders}}
@@ -62,12 +62,12 @@ func (c workContact) find(ws string, e controlEmployee) (state.ControlRow, bool)
 		if r, ok := c.workTeam.row(e); ok {
 			return r, true
 		}
-		for _, a := range c.app.Agents.Get() {
-			if a.ID == e.AgentID && a.ID != "" {
+		for _, a := range c.app.Sessions.Get() {
+			if a.ID == e.SessionID && a.ID != "" {
 				ws = a.WorkspaceID
 			}
 		}
-		r := state.ControlRow{Workspace: c.workspaceOf(ws), Agent: c.agent(e.AgentID), Kind: state.AttentionIdle}
+		r := state.ControlRow{Workspace: c.workspaceOf(ws), Session: c.session(e.SessionID), Kind: state.AttentionIdle}
 		if e.HasMission {
 			r.Mission = c.desk.deps.find(e.MissionID)
 		}
@@ -80,8 +80,8 @@ func (c workContact) find(ws string, e controlEmployee) (state.ControlRow, bool)
 	}
 	w := c.workspaceOf(ws)
 	r := state.ControlRow{Workspace: w, Kind: state.AttentionIdle}
-	if list := c.agents(ws); len(list) > 0 {
-		r.Agent = list[0]
+	if list := c.sessions(ws); len(list) > 0 {
+		r.Session = list[0]
 	}
 	return r, w.ID != ""
 }
@@ -95,35 +95,35 @@ func (c workContact) workspaceOf(id string) protocol.Workspace {
 	return protocol.Workspace{}
 }
 
-func (c workContact) agent(id string) protocol.AgentSnapshot {
-	for _, a := range c.app.Agents.Get() {
+func (c workContact) session(id string) protocol.SessionSnapshot {
+	for _, a := range c.app.Sessions.Get() {
 		if a.ID == id && id != "" {
 			return a
 		}
 	}
-	return protocol.AgentSnapshot{}
+	return protocol.SessionSnapshot{}
 }
 
-// agents are the ones the user can talk to in workspace ws, the latest first (tracked).
-func (c workContact) agents(ws string) []protocol.AgentSnapshot {
-	var out []protocol.AgentSnapshot
-	for _, a := range c.app.Agents.Get() {
-		if a.WorkspaceID == ws && ws != "" && !a.Archived && a.ParentAgentID == "" {
+// sessions are the ones the user can talk to in workspace ws, the latest first (tracked).
+func (c workContact) sessions(ws string) []protocol.SessionSnapshot {
+	var out []protocol.SessionSnapshot
+	for _, a := range c.app.Sessions.Get() {
+		if a.WorkspaceID == ws && ws != "" && !a.Archived && a.ParentSessionID == "" {
 			out = append(out, a)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b protocol.AgentSnapshot) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	slices.SortStableFunc(out, func(a, b protocol.SessionSnapshot) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	return out
 }
 
 func (c workContact) person() bool { return c.emp().ID != "" }
 
-// own is the agent of whom the page is about (tracked). The row of a mission that somebody leads has the agent whose turn it is, which may be another person's.
-func (c workContact) own() protocol.AgentSnapshot {
+// own is the session of whom the page is about (tracked). The row of a mission that somebody leads has the session whose turn it is, which may be another person's.
+func (c workContact) own() protocol.SessionSnapshot {
 	if c.person() {
-		return c.agent(c.emp().AgentID)
+		return c.session(c.emp().SessionID)
 	}
-	return c.row().Agent
+	return c.row().Session
 }
 
 // workspace is where the work is, read outside of a tracked place by what a press does.
@@ -131,7 +131,7 @@ func (c workContact) workspace(cx *core.Scope) protocol.Workspace {
 	return core.Untracked(cx, c.row).Workspace
 }
 
-// bot is the one they are, the zero one for a person or an agent (tracked).
+// bot is the one they are, the zero one for a person or a session (tracked).
 func (c workContact) bot() protocol.Bot {
 	if b := botNamed(c.app, cmp.Or(c.row().Bot.ID, c.emp().BotID)); b.Name != "" {
 		return b
@@ -213,7 +213,7 @@ func (c workContact) place(cx *core.Scope) string {
 		return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " · ")
 	}
 	r := c.row()
-	provider := r.Agent.Provider
+	provider := r.Session.Provider
 	if p := c.app.ProviderByID(provider); p != nil {
 		provider = cmp.Or(p.Label, provider)
 	}
@@ -223,9 +223,9 @@ func (c workContact) place(cx *core.Scope) string {
 // running reports whether there is something to stop (tracked).
 func (c workContact) running() bool {
 	if e := c.emp(); e.ID != "" {
-		return controlSectionOf(e) == sectionWorking || c.row().Kind == state.AttentionWorking && c.own().ID != "" && c.own().ID == c.row().Agent.ID
+		return controlSectionOf(e) == sectionWorking || c.row().Kind == state.AttentionWorking && c.own().ID != "" && c.own().ID == c.row().Session.ID
 	}
-	return botAgentBusy(ref(c.row().Agent))
+	return botSessionBusy(ref(c.row().Session))
 }
 
 func ref[T any](v T) *T { return &v }
@@ -265,14 +265,14 @@ func (c workContact) actions(cx *core.Scope) core.Node {
 			cx.Untrack(func() {
 				to := state.ComposeTarget{Staff: c.emp().ID, Project: c.row().Workspace.ProjectID}
 				if to.Staff == "" {
-					to.Provider = c.row().Agent.Provider
+					to.Provider = c.row().Session.Provider
 				}
 				app.Shell.OpenCompose(to)
 			})
 		}),
 		core.Show{When: func() bool { return c.own().ID != "" }, Then: func(cx *core.Scope) core.Node {
 			return button("contact-find", lucide.Search, locales.PhWorkFindIn, colors.Text, away, func() {
-				if app.OpenAgent(core.Untracked(cx, c.own).ID) {
+				if app.OpenSession(core.Untracked(cx, c.own).ID) {
 					app.Shell.FindInThread.Set(true)
 				}
 			})
@@ -288,13 +288,13 @@ func (c workContact) actions(cx *core.Scope) core.Node {
 				Face: face(lucide.AlarmClock, text, colors.Text), Children: []core.Node{shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return c.row().Workspace }, nil, func() { later.Set(false) })}}
 		}},
 		core.Show{When: c.running, Then: func(cx *core.Scope) core.Node {
-			return button("studio-ctrl-stop", nil, locales.AgentStop, colors.Danger, away, func() {
+			return button("studio-ctrl-stop", nil, locales.SessionStop, colors.Danger, away, func() {
 				cx.Untrack(func() {
 					if e := c.emp(); controlSectionOf(e) == sectionWorking {
 						c.desk.stop(e)
 					} else {
 						cx.PlayHaptic(core.HapticLight)
-						app.Bots.StopAgent(c.own().ID)
+						app.Bots.StopSession(c.own().ID)
 					}
 				})
 			})
@@ -327,7 +327,7 @@ func (c workContact) current(cx *core.Scope) core.Node {
 			return mission().Title
 		}
 		r := c.row()
-		return cmp.Or(phone.SpaceWork(r.Workspace, r.Agent), r.Workspace.ID)
+		return cmp.Or(phone.SpaceWork(r.Workspace, r.Session), r.Workspace.ID)
 	}
 	progress := func() string {
 		if n, of := done(); of > 0 {
@@ -349,7 +349,7 @@ func (c workContact) current(cx *core.Scope) core.Node {
 	}
 	reason := func() string {
 		if r := c.row(); r.Kind == state.AttentionFailed {
-			return strings.TrimSpace(cmp.Or(state.ErrorText(cx, r.Agent.LastError), r.Mission.WaitReason))
+			return strings.TrimSpace(cmp.Or(state.ErrorText(cx, r.Session.LastError), r.Mission.WaitReason))
 		}
 		return ""
 	}
@@ -400,20 +400,20 @@ func (c workContact) current(cx *core.Scope) core.Node {
 	}}
 }
 
-// team are the agents of a workspace, and a new one.
+// team are the sessions of a workspace, and a new one.
 func (c workContact) team(cx *core.Scope) core.Node {
 	app, colors := c.app, phone.ColorsOf(cx)
-	list := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot { return c.agents(c.row().Workspace.ID) }, nil).Get
-	return phone.Card(cx, "contact-agents",
-		core.Each(list, func(a protocol.AgentSnapshot) string { return a.ID }, func(cx *core.Scope, a func() protocol.AgentSnapshot, _ func() int) core.Node {
+	list := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot { return c.sessions(c.row().Workspace.ID) }, nil).Get
+	return phone.Card(cx, "contact-sessions",
+		core.Each(list, func(a protocol.SessionSnapshot) string { return a.ID }, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
 			id := a().ID
-			return phone.ActionRow{TestID: "contact-agent-" + id, Leading: core.Dynamic(func(cx *core.Scope) core.Node {
+			return phone.ActionRow{TestID: "contact-session-" + id, Leading: core.Dynamic(func(cx *core.Scope) core.Node {
 				return theme.Icon(theme.ProviderIcon(cx, a().Provider, app.ProviderExtends(a().Provider)), 21, colors.Text)
-			}), Text: func() string { return cmp.Or(a().Title, a().Provider) }, Value: func() string { return botAgentStatusLabel(cx, a().Status) }, Push: true, OnPress: func() { app.OpenAgent(id) }}
+			}), Text: func() string { return cmp.Or(a().Title, a().Provider) }, Value: func() string { return botSessionStatusLabel(cx, a().Status) }, Push: true, OnPress: func() { app.OpenSession(id) }}
 		}),
-		phone.ActionRow{TestID: "contact-new-agent", Icon: lucide.Plus, Text: func() string { return locales.PhWorkNewAgent(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() {
+		phone.ActionRow{TestID: "contact-new-session", Icon: lucide.Plus, Text: func() string { return locales.PhWorkNewSession(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() {
 			app.SelectWorkspace(c.workspace(cx).ID)
-			app.StartNewAgentDraft()
+			app.StartNewSessionDraft()
 		}},
 	)
 }
@@ -483,7 +483,7 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 // settings are how they work: the model, what it may do, how full its memory is, what they remember and where they sit.
 func (c workContact) settings(cx *core.Scope, moving, model, mode *core.Signal[bool]) core.Node {
 	app := c.app
-	agent := c.own
+	session := c.own
 	away := func() bool { return !phone.Online(app) }
 	text := func(label func(*core.Scope) string) func() string { return func() string { return label(cx) } }
 	tab := func(t state.BotTab) func() {
@@ -494,29 +494,29 @@ func (c workContact) settings(cx *core.Scope, moving, model, mode *core.Signal[b
 			})
 		}
 	}
-	return core.Show{When: func() bool { return agent().ID != "" || c.bot().ID != "" || c.emp().StaffRecord != nil }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return session().ID != "" || c.bot().ID != "" || c.emp().StaffRecord != nil }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Margin: core.Edges{Top: 10}}, Children: []core.Node{phone.Card(cx, "contact-settings",
-			core.Show{When: func() bool { return agent().ID != "" }, Then: func(cx *core.Scope) core.Node {
-				return phone.ActionRow{TestID: "contact-model", Icon: lucide.Cpu, Text: text(locales.PhWorkModel), Value: func() string { return modelLine(cx, app, agent()) }, Push: true, Disabled: away, OnPress: func() { model.Set(true) }}
+			core.Show{When: func() bool { return session().ID != "" }, Then: func(cx *core.Scope) core.Node {
+				return phone.ActionRow{TestID: "contact-model", Icon: lucide.Cpu, Text: text(locales.PhWorkModel), Value: func() string { return modelLine(cx, app, session()) }, Push: true, Disabled: away, OnPress: func() { model.Set(true) }}
 			}},
-			core.Show{When: func() bool { return len(modesOf(app, agent())) > 0 }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return len(modesOf(app, session())) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return phone.ActionRow{TestID: "contact-permissions", Icon: lucide.ShieldCheck, Text: text(locales.PhWorkPermissions), Value: func() string {
-					for _, m := range modesOf(app, agent()) {
-						if m.ID == agent().Mode {
+					for _, m := range modesOf(app, session()) {
+						if m.ID == session().Mode {
 							return m.Label
 						}
 					}
-					return agent().Mode
+					return session().Mode
 				}, Push: true, Disabled: away, OnPress: func() { mode.Set(true) }}
 			}},
-			core.Show{When: func() bool { u := agent().Usage; return u != nil && u.ContextWindowMaxTokens > 0 }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { u := session().Usage; return u != nil && u.ContextWindowMaxTokens > 0 }, Then: func(cx *core.Scope) core.Node {
 				return phone.ActionRow{TestID: "contact-context", Icon: lucide.Gauge, Text: text(locales.PhWorkContext), Value: func() string {
-					if u := agent().Usage; u != nil && u.ContextWindowMaxTokens > 0 {
+					if u := session().Usage; u != nil && u.ContextWindowMaxTokens > 0 {
 						return strconv.Itoa(int(100*int64(u.ContextWindowUsed)/int64(u.ContextWindowMaxTokens))) + "%"
 					}
 					return ""
 				}, Push: true, OnPress: func() {
-					app.SelectAgent(core.Untracked(cx, agent).ID)
+					app.SelectSession(core.Untracked(cx, session).ID)
 					app.ContextWindowOpen.Set(true)
 				}}
 			}},
@@ -578,7 +578,7 @@ func (c workContact) earlier(cx *core.Scope) core.Node {
 }
 
 // modelLine names a's model and how hard it thinks (tracked).
-func modelLine(cx *core.Scope, app *state.AppState, a protocol.AgentSnapshot) string {
+func modelLine(cx *core.Scope, app *state.AppState, a protocol.SessionSnapshot) string {
 	m := modelOf(app, a)
 	name := cmp.Or(m.Label, a.Model, locales.ComposerModelDefault(cx))
 	for _, o := range m.ThinkingOptions {
@@ -589,14 +589,14 @@ func modelLine(cx *core.Scope, app *state.AppState, a protocol.AgentSnapshot) st
 	return name
 }
 
-func modelsOf(app *state.AppState, a protocol.AgentSnapshot) []protocol.AgentModelDefinition {
+func modelsOf(app *state.AppState, a protocol.SessionSnapshot) []protocol.AgentModelDefinition {
 	if p := app.ProviderByID(a.Provider); p != nil {
 		return p.Models
 	}
 	return nil
 }
 
-func modelOf(app *state.AppState, a protocol.AgentSnapshot) protocol.AgentModelDefinition {
+func modelOf(app *state.AppState, a protocol.SessionSnapshot) protocol.AgentModelDefinition {
 	for _, m := range modelsOf(app, a) {
 		if m.ID == a.Model || a.Model == "" && m.IsDefault || slices.Contains(m.Aliases, a.Model) {
 			return m
@@ -605,42 +605,42 @@ func modelOf(app *state.AppState, a protocol.AgentSnapshot) protocol.AgentModelD
 	return protocol.AgentModelDefinition{}
 }
 
-func modesOf(app *state.AppState, a protocol.AgentSnapshot) []protocol.AgentMode {
+func modesOf(app *state.AppState, a protocol.SessionSnapshot) []protocol.SessionMode {
 	if p := app.ProviderByID(a.Provider); p != nil && a.ID != "" {
 		return p.Modes
 	}
 	return nil
 }
 
-// change sends what of the agent changes, through the composer when it shows the same agent, so that both agree.
-func (c workContact) change(cx *core.Scope, req protocol.UpdateAgentRequest, composer func()) {
+// change sends what of the session changes, through the composer when it shows the same session, so that both agree.
+func (c workContact) change(cx *core.Scope, req protocol.UpdateSessionRequest, composer func()) {
 	cx.PlayHaptic(core.HapticSelection)
-	if req.AgentID = core.Untracked(cx, c.own).ID; req.AgentID == c.app.SelectedAgentID.GetUntracked() {
+	if req.SessionID = core.Untracked(cx, c.own).ID; req.SessionID == c.app.SelectedSessionID.GetUntracked() {
 		composer()
 		return
 	}
-	c.app.UpdateActiveAgent(req)
+	c.app.UpdateActiveSession(req)
 }
 
 func (c workContact) modelSheet(cx *core.Scope, open *core.Signal[bool]) core.Node {
 	app := c.app
-	agent := c.own
+	session := c.own
 	shut := func() { open.Set(false) }
 	return phone.Sheet{TestID: "contact-model-sheet", Open: open.Get, OnClose: shut, Title: func() string { return locales.PhWorkModel(cx) }, Children: []core.Node{
-		core.Each(func() []protocol.AgentModelDefinition { return modelsOf(app, agent()) }, func(m protocol.AgentModelDefinition) string { return m.ID }, func(cx *core.Scope, m func() protocol.AgentModelDefinition, i func() int) core.Node {
+		core.Each(func() []protocol.AgentModelDefinition { return modelsOf(app, session()) }, func(m protocol.AgentModelDefinition) string { return m.ID }, func(cx *core.Scope, m func() protocol.AgentModelDefinition, i func() int) core.Node {
 			id := m().ID
-			return phone.ActionRow{TestID: "contact-model-" + strconv.Itoa(i()), Text: func() string { return cmp.Or(m().Label, id) }, Checked: func() bool { return modelOf(app, agent()).ID == id }, OnPress: func() {
-				c.change(cx, protocol.UpdateAgentRequest{Model: id}, func() { app.SelectComposerModel(id) })
+			return phone.ActionRow{TestID: "contact-model-" + strconv.Itoa(i()), Text: func() string { return cmp.Or(m().Label, id) }, Checked: func() bool { return modelOf(app, session()).ID == id }, OnPress: func() {
+				c.change(cx, protocol.UpdateSessionRequest{Model: id}, func() { app.SelectComposerModel(id) })
 				shut()
 			}}
 		}),
-		core.Show{When: func() bool { return len(modelOf(app, agent()).ThinkingOptions) > 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return len(modelOf(app, session()).ThinkingOptions) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.Group{
 				phone.SectionHeader(cx, func() string { return locales.ComposerThinking(cx) }, nil),
-				core.Each(func() []protocol.AgentSelectOption { return modelOf(app, agent()).ThinkingOptions }, func(o protocol.AgentSelectOption) string { return o.ID }, func(cx *core.Scope, o func() protocol.AgentSelectOption, i func() int) core.Node {
+				core.Each(func() []protocol.AgentSelectOption { return modelOf(app, session()).ThinkingOptions }, func(o protocol.AgentSelectOption) string { return o.ID }, func(cx *core.Scope, o func() protocol.AgentSelectOption, i func() int) core.Node {
 					id := o().ID
-					return phone.ActionRow{TestID: "contact-thinking-" + strconv.Itoa(i()), Text: func() string { return cmp.Or(o().Label, id) }, Checked: func() bool { return agent().ThinkingOption == id }, OnPress: func() {
-						c.change(cx, protocol.UpdateAgentRequest{ThinkingOption: id}, func() { app.SelectComposerThinking(id) })
+					return phone.ActionRow{TestID: "contact-thinking-" + strconv.Itoa(i()), Text: func() string { return cmp.Or(o().Label, id) }, Checked: func() bool { return session().ThinkingOption == id }, OnPress: func() {
+						c.change(cx, protocol.UpdateSessionRequest{ThinkingOption: id}, func() { app.SelectComposerThinking(id) })
 						shut()
 					}}
 				}),
@@ -651,13 +651,13 @@ func (c workContact) modelSheet(cx *core.Scope, open *core.Signal[bool]) core.No
 
 func (c workContact) modeSheet(cx *core.Scope, open *core.Signal[bool]) core.Node {
 	app := c.app
-	agent := c.own
+	session := c.own
 	shut := func() { open.Set(false) }
 	return phone.Sheet{TestID: "contact-mode-sheet", Open: open.Get, OnClose: shut, Title: func() string { return locales.PhWorkPermissions(cx) }, Children: []core.Node{
-		core.Each(func() []protocol.AgentMode { return modesOf(app, agent()) }, func(m protocol.AgentMode) string { return m.ID }, func(cx *core.Scope, m func() protocol.AgentMode, i func() int) core.Node {
+		core.Each(func() []protocol.SessionMode { return modesOf(app, session()) }, func(m protocol.SessionMode) string { return m.ID }, func(cx *core.Scope, m func() protocol.SessionMode, i func() int) core.Node {
 			id := m().ID
-			return phone.ActionRow{TestID: "contact-mode-" + strconv.Itoa(i()), Text: func() string { return cmp.Or(m().Label, id) }, Checked: func() bool { return agent().Mode == id }, OnPress: func() {
-				c.change(cx, protocol.UpdateAgentRequest{Mode: id}, func() { app.SelectComposerMode(id) })
+			return phone.ActionRow{TestID: "contact-mode-" + strconv.Itoa(i()), Text: func() string { return cmp.Or(m().Label, id) }, Checked: func() bool { return session().Mode == id }, OnPress: func() {
+				c.change(cx, protocol.UpdateSessionRequest{Mode: id}, func() { app.SelectComposerMode(id) })
 				shut()
 			}}
 		}),
@@ -678,7 +678,7 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 		// These act on the conversation the app has open.
 		talk := func(run func()) func(protocol.Workspace) {
 			return func(protocol.Workspace) {
-				if app.OpenAgent(core.Untracked(cx, c.own).ID) {
+				if app.OpenSession(core.Untracked(cx, c.own).ID) {
 					run()
 				}
 			}
@@ -713,7 +713,7 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 				return core.Group{
 					item("search-chats", lucide.TextSearch, say(locales.SearchChatsTitle), func(protocol.Workspace) { app.ChatSearchOpen.Set(true) }),
 					item("export", lucide.Download, say(locales.ChatExportMarkdown), talk(app.CopyActiveConversation)),
-					item("copy-link", lucide.Link, say(locales.ComposerCopyAgentLink), func(protocol.Workspace) { app.CopyAgentLink(core.Untracked(cx, c.own).ID) }),
+					item("copy-link", lucide.Link, say(locales.ComposerCopySessionLink), func(protocol.Workspace) { app.CopySessionLink(core.Untracked(cx, c.own).ID) }),
 				}
 			}},
 			core.Show{When: open, Then: func(cx *core.Scope) core.Node {

@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// RemoteHosts lets orchestration tools delegate to connected hosts over the daemon's persistent host links (Paseo agent MCP list_hosts + serverId).
+// RemoteHosts lets orchestration tools delegate to connected hosts over the daemon's persistent host links (Paseo session MCP list_hosts + serverId).
 type RemoteHosts interface {
 	// ListHosts returns saved hosts with live link status.
 	ListHosts() ([]protocol.ConnectedHost, error)
@@ -22,7 +22,7 @@ type RemoteHosts interface {
 	Call(ctx context.Context, serverID, msgType string, req, out any) error
 }
 
-// Placer creates a workspace with its agent on the least loaded host.
+// Placer creates a workspace with its session on the least loaded host.
 type Placer func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
 
 // serverAuto is the server_id that lets the daemon choose the host.
@@ -47,7 +47,7 @@ func (s *Server) SetRemoteHosts(h RemoteHosts) {
 	s.remote.mu.Unlock()
 }
 
-// SetPlacer wires server_id "auto" of create_agent.
+// SetPlacer wires server_id "auto" of create_session.
 func (s *Server) SetPlacer(p Placer) {
 	s.remote.mu.Lock()
 	s.remote.place = p
@@ -123,7 +123,7 @@ func fillMachineStatus(ctx context.Context, h RemoteHosts, out []hostSummary) {
 func registerRemoteHostTools(c *catalog, remote *remoteHostsRef) {
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "list_hosts",
-		Description: "List connected Kaji hosts this daemon can delegate to, with each online host's machine status (cores, CPU busy percent, load, available memory, free disk, battery, seconds since the last keyboard or mouse input, running agents) to help pick an idle host; create_agent with server_id \"auto\" picks the least loaded one by itself. Pass a host's serverId as server_id to list_workspaces, list_agents, create_agent, send_agent_message, wait_for_agent or stop_agent to act on that host.",
+		Description: "List connected Kaji hosts this daemon can delegate to, with each online host's machine status (cores, CPU busy percent, load, available memory, free disk, battery, seconds since the last keyboard or mouse input, running sessions) to help pick an idle host; create_session with server_id \"auto\" picks the least loaded one by itself. Pass a host's serverId as server_id to list_workspaces, list_sessions, create_session, send_session_message, wait_for_session or stop_session to act on that host.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listHostsInput) (*sdkmcp.CallToolResult, any, error) {
 		h := remote.get()
 		out := []hostSummary{}

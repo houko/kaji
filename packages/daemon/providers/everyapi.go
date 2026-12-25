@@ -39,7 +39,7 @@ var (
 	}
 )
 
-// everyAPIProfile is a built-in provider that runs an agent through EveryAPI.
+// everyAPIProfile is a built-in provider that runs a session through EveryAPI.
 type everyAPIProfile struct {
 	id      string
 	extends string
@@ -162,7 +162,7 @@ func everyAPITool(command []string) string {
 }
 
 // everyAPINeedsShim reports whether tool has to be started through a shim. EveryAPI puts its own flags before the tool's arguments:
-//   - with its dangerous mode on, a flag that turns off the tool's approvals and sandbox, whatever mode the Kaji agent is in;
+//   - with its dangerous mode on, a flag that turns off the tool's approvals and sandbox, whatever mode the Kaji session is in;
 //   - for Codex, --profile, which `codex app-server` refuses.
 //
 // Claude needs none: EveryAPI leaves its permissions alone when --permission-mode is given.
@@ -176,7 +176,7 @@ func SetEveryAPIShimLauncher(exe string) { everyAPIShimLauncher = []string{exe, 
 // everyAPIShims writes one shim per tool that needs it into the daemon's data directory and returns their folder. Put first on EveryAPI's PATH, they are what it starts instead of the tool.
 func everyAPIShims(home string) (string, error) {
 	if len(everyAPIShimLauncher) == 0 || home == "" {
-		return "", errors.New("running this agent through EveryAPI needs the daemon of the kaji CLI")
+		return "", errors.New("running this session through EveryAPI needs the daemon of the kaji CLI")
 	}
 	dir, err := filepath.Abs(filepath.Join(home, "everyapi-shims"))
 	if err != nil {
@@ -222,7 +222,7 @@ func RunEveryAPIShim(args []string) error {
 		return errors.New("usage: " + EveryAPIShimCommand + " <shim folder> <program> [args...]")
 	}
 	dir, program := args[0], args[1]
-	// Without the shim folder on PATH the program is found, and what the agent runs later finds it too.
+	// Without the shim folder on PATH the program is found, and what the session runs later finds it too.
 	if err := os.Setenv("PATH", withoutPath(os.Getenv("PATH"), dir)); err != nil {
 		return err
 	}

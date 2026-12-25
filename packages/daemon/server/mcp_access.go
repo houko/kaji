@@ -13,15 +13,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Outside agent access to /mcp/agents (T3 Code docs/user/outside-agents.md): Claude Code, Codex CLI or any MCP client signs in with a bearer credential bound to an access principal, which scopes its tools and agent modes and can be revoked in Settings.
+// Outside agent access to /mcp/sessions (T3 Code docs/user/outside-agents.md): Claude Code, Codex CLI or any MCP client signs in with a bearer credential bound to an access principal, which scopes its tools and session modes and can be revoked in Settings.
 
-// mcpTokenPrefix marks bearer credentials minted for outside MCP clients. They authenticate only on /mcp/agents, never a socket hello.
+// mcpTokenPrefix marks bearer credentials minted for outside MCP clients. They authenticate only on /mcp/sessions, never a socket hello.
 const mcpTokenPrefix = "kji_mcp_"
 
 const (
@@ -115,7 +115,7 @@ func bearerToken(r *http.Request) string {
 	return ""
 }
 
-// serveExternalMCP authenticates an outside MCP request (no calling agent). A principal credential (MCP client or paired device) yields that principal's scoped session; the local credential or daemon password yields the owner. Without a daemon password, only requests from this machine get owner access without a credential. Failed attempts are throttled per address and tokens are never logged.
+// serveExternalMCP authenticates an outside MCP request (no calling session). A principal credential (MCP client or paired device) yields that principal's scoped session; the local credential or daemon password yields the owner. Without a daemon password, only requests from this machine get owner access without a credential. Failed attempts are throttled per address and tokens are never logged.
 func (d *Daemon) serveExternalMCP(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	host := remoteHost(r)
@@ -140,8 +140,8 @@ func (d *Daemon) serveExternalMCP(w http.ResponseWriter, r *http.Request) {
 			reject()
 			return
 		}
-		// The agent ID header is how in-daemon agents behind a proxy identify themselves; an outside client must not borrow an agent's identity.
-		r.Header.Del(mcp.AgentIDHeader)
+		// The session ID header is how in-daemon sessions behind a proxy identify themselves; an outside client must not borrow a session's identity.
+		r.Header.Del(mcp.SessionIDHeader)
 		d.mcp.ServeHTTP(w, r.WithContext(mcp.WithPrincipal(r.Context(), p)))
 		return
 	case token != "" && (config.MatchesLocalCredential(d.localCredential, token) || (d.cfgMgr.PasswordConfigured() && d.cfgMgr.VerifyPassword(token))):
@@ -230,15 +230,15 @@ func (d *Daemon) issueMCPClient(issuerPerms sessionPermissions, issuer string, r
 	now := time.Now().UTC()
 	expires := now.AddDate(0, 0, days)
 	p := protocol.AccessPrincipal{
-		ID:           "pr-" + uuid.NewString()[:8],
-		Name:         name,
-		Permissions:  protocol.NormalizePermissions(perms),
-		CreatedAt:    now,
-		InvitedBy:    issuer,
-		ClientType:   protocol.ClientMCP,
-		Kind:         protocol.PrincipalKindMCPClient,
-		MaxAgentMode: maxMode,
-		ExpiresAt:    &expires,
+		ID:             "pr-" + uuid.NewString()[:8],
+		Name:           name,
+		Permissions:    protocol.NormalizePermissions(perms),
+		CreatedAt:      now,
+		InvitedBy:      issuer,
+		ClientType:     protocol.ClientMCP,
+		Kind:           protocol.PrincipalKindMCPClient,
+		MaxSessionMode: maxMode,
+		ExpiresAt:      &expires,
 	}
 	if err := d.store.CreatePrincipal(p, token); err != nil {
 		return protocol.CreateMCPClientResponse{}, err
@@ -260,11 +260,11 @@ func (d *Daemon) mcpEndpointURL() (string, string) {
 	if d.tunnels != nil {
 		for _, st := range d.tunnels.Status() {
 			if st.Running && st.PublicURL != "" && d.forwardsToDaemon(st.LocalAddr) {
-				return strings.TrimRight(st.PublicURL, "/") + agent.KajiMCPPath, protocol.MCPURLSourceTunnel
+				return strings.TrimRight(st.PublicURL, "/") + session.KajiMCPPath, protocol.MCPURLSourceTunnel
 			}
 		}
 	}
-	return "http://" + loopbackAddr(d.listenAddr) + agent.KajiMCPPath, protocol.MCPURLSourceListen
+	return "http://" + loopbackAddr(d.listenAddr) + session.KajiMCPPath, protocol.MCPURLSourceListen
 }
 
 // insecureEndpoint reports a plain-http URL whose host is not loopback, where the bearer token would cross the network unencrypted.

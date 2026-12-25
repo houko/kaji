@@ -33,7 +33,7 @@ metadata:
   kind: command
 ```
 
-- `commands` become slash commands in the composer. `template` expands `{{args}}` into the prompt sent to the agent. `exec` runs a script; its stdout becomes the prompt when there is no template.
+- `commands` become slash commands in the composer. `template` expands `{{args}}` into the prompt sent to the session. `exec` runs a script; its stdout becomes the prompt when there is no template.
 - `hooks` maps a lifecycle hook to a script. A script at `hooks/<hookName>.sh` (or `.js`, `.mjs`, `.py`) is discovered without a manifest entry. The daemon runs `onWorktreeCreate` after it creates a worktree.
 
 ## Script contract
@@ -46,7 +46,7 @@ metadata:
 
 ## Workflows on hooks
 
-A saved workflow with `trigger: hook:<event>` runs when Kaji dispatches that event: `worktree.created`, `agent.finished`, `agent.error`, or a provider hook event forwarded by `kaji hooks <provider> <event>`. Event fields are available as `${{ event.<field> }}`.
+A saved workflow with `trigger: hook:<event>` runs when Kaji dispatches that event: `worktree.created`, `session.finished`, `session.error`, or a provider hook event forwarded by `kaji hooks <provider> <event>`. Event fields are available as `${{ event.<field> }}`.
 
 ## Developing
 

@@ -137,7 +137,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, true, err
 	}
-	trackHarness(cmd, req.AgentID)
+	trackHarness(cmd, req.SessionID)
 	defer untrackHarness(cmd)
 	defer func() {
 		_ = stdin.Close()
@@ -194,9 +194,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if cmdStr != "" {
 				title = "Run command: " + cmdStr
 			}
-			permReq := protocol.AgentPermissionRequest{
+			permReq := protocol.SessionPermissionRequest{
 				ID:          "permission-" + itemID,
-				AgentID:     req.AgentID,
+				SessionID:   req.SessionID,
 				ToolName:    "CodexBash",
 				Title:       title,
 				Description: reason,
@@ -219,9 +219,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if itemID == "" {
 				itemID = fmt.Sprintf("codex-file-%d", nextID.Add(1))
 			}
-			permReq := protocol.AgentPermissionRequest{
+			permReq := protocol.SessionPermissionRequest{
 				ID:          "permission-" + itemID,
-				AgentID:     req.AgentID,
+				SessionID:   req.SessionID,
 				ToolName:    "CodexFileChange",
 				Title:       "Apply file changes",
 				Description: firstString(params, "reason"),
@@ -244,9 +244,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if itemID == "" {
 				itemID = fmt.Sprintf("codex-q-%d", nextID.Add(1))
 			}
-			qReq := protocol.AgentQuestionRequest{
+			qReq := protocol.SessionQuestionRequest{
 				ID:        "question-" + itemID,
-				AgentID:   req.AgentID,
+				SessionID: req.SessionID,
 				Kind:      "question",
 				Title:     "Question from Codex",
 				CreatedAt: time.Now().UTC(),
@@ -263,7 +263,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 						qid = fmt.Sprintf("q-%d", idx+1)
 					}
 					qIDs = append(qIDs, qid)
-					field := protocol.AgentQuestionItem{
+					field := protocol.SessionQuestionItem{
 						Header:   firstString(qm, "header"),
 						Question: firstString(qm, "question"),
 					}
@@ -273,7 +273,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 					if opts, ok := qm["options"].([]any); ok {
 						for _, rawOpt := range opts {
 							if om, ok := rawOpt.(map[string]any); ok {
-								field.Options = append(field.Options, protocol.AgentQuestionOption{
+								field.Options = append(field.Options, protocol.SessionQuestionOption{
 									Label:       firstString(om, "label"),
 									Description: firstString(om, "description"),
 								})
@@ -319,9 +319,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				reply(map[string]any{"action": "accept", "content": map[string]any{}, "_meta": nil})
 				return
 			}
-			permReq := protocol.AgentPermissionRequest{
+			permReq := protocol.SessionPermissionRequest{
 				ID:          fmt.Sprintf("codex-mcp-%d", nextID.Add(1)),
-				AgentID:     req.AgentID,
+				SessionID:   req.SessionID,
 				ToolName:    "CodexMcpElicitation",
 				Title:       "MCP request: " + serverName,
 				Description: firstString(params, "message"),
@@ -356,7 +356,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				if tid := firstString(th, "id"); tid != "" {
 					resMu.Lock()
 					threadID = tid
-					result.Persistence = &protocol.AgentPersistenceHandle{Provider: "codex", SessionID: tid}
+					result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
 					resMu.Unlock()
 				}
 			}
@@ -469,7 +469,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				signalDone(nil)
 			}
 		case "thread/tokenUsage/updated":
-			u := protocol.AgentUsage{}
+			u := protocol.SessionUsage{}
 			if tu, ok := params["tokenUsage"].(map[string]any); ok {
 				// The last request's total is what the thread holds in the model's context window.
 				if window, ok := tu["modelContextWindow"].(float64); ok && window > 0 {
@@ -580,9 +580,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 	instructions := codexDeveloperInstructions(ctx, callRPC, req)
 	var threadRaw json.RawMessage
-	if req.Resume != nil && req.Resume.SessionID != "" {
+	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
 		resumeParams := map[string]any{
-			"threadId":       req.Resume.SessionID,
+			"threadId":       req.Resume.ProviderSessionID,
 			"cwd":            req.Cwd,
 			"approvalPolicy": approvalPolicy,
 			"sandbox":        sandbox,
@@ -631,7 +631,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	if tid != "" {
 		resMu.Lock()
 		threadID = tid
-		result.Persistence = &protocol.AgentPersistenceHandle{Provider: "codex", SessionID: tid}
+		result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
 		resMu.Unlock()
 	}
 
@@ -761,7 +761,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 
 // codexTurnInput is the input of a turn: the prompt with the files it names, then its pictures. Pictures sent alone go without a text item, as models refuse an empty one.
 func codexTurnInput(req TurnRequest) []map[string]any {
-	var nonImage []protocol.AgentAttachment
+	var nonImage []protocol.SessionAttachment
 	var images []map[string]any
 	for _, a := range req.Attachments {
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
@@ -821,7 +821,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	case "full-access":
 		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	}
-	var nonImageAttachments []protocol.AgentAttachment
+	var nonImageAttachments []protocol.SessionAttachment
 	for _, a := range req.Attachments {
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
 			args = append(args, "-i", a.Path)
@@ -837,8 +837,8 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	if req.SystemPrompt != "" {
 		prompt = "<system-instructions>\n" + req.SystemPrompt + "\n</system-instructions>\n\n" + prompt
 	}
-	if req.Resume != nil && req.Resume.SessionID != "" {
-		args = append(args, "resume", req.Resume.SessionID, prompt)
+	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		args = append(args, "resume", req.Resume.ProviderSessionID, prompt)
 	} else {
 		args = append(args, prompt)
 	}
@@ -857,7 +857,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start codex: %w", err)
 	}
-	trackHarness(cmd, req.AgentID)
+	trackHarness(cmd, req.SessionID)
 	defer untrackHarness(cmd)
 
 	var result TurnResult
@@ -884,7 +884,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 			continue
 		}
 		if tid, _ := ev["thread_id"].(string); tid != "" {
-			result.Persistence = &protocol.AgentPersistenceHandle{Provider: "codex", SessionID: tid}
+			result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
 		}
 		typ, _ := ev["type"].(string)
 		switch typ {
@@ -985,7 +985,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 			}
 		case "turn.completed":
 			if u, ok := ev["usage"].(map[string]any); ok {
-				usage := protocol.AgentUsage{}
+				usage := protocol.SessionUsage{}
 				if v, ok := u["input_tokens"].(float64); ok {
 					usage.InputTokens = int(v)
 				}
@@ -1013,7 +1013,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	return result, nil
 }
 
-func (c *CodexProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -1034,11 +1034,11 @@ func (c *CodexProvider) ListSessions(ctx context.Context, cwd string) ([]protoco
 			return nil
 		}
 		out = append(out, protocol.ProviderSessionSummary{
-			Provider:  "codex",
-			SessionID: sid,
-			Cwd:       sessCwd,
-			Title:     "Codex " + sid[:min(14, len(sid))],
-			UpdatedAt: info.ModTime().UTC(),
+			Provider:          "codex",
+			ProviderSessionID: sid,
+			Cwd:               sessCwd,
+			Title:             "Codex " + sid[:min(14, len(sid))],
+			UpdatedAt:         info.ModTime().UTC(),
 		})
 		return nil
 	})

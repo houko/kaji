@@ -194,7 +194,7 @@ func (m Manager) Prepare(sel Selection, t Target) (Switch, error) {
 }
 
 // Start is called only while the local daemon holds its restart gate. The child waits for the old process to release its window and daemon.
-func (m Manager) Start(plan Switch, server, agent string) error {
+func (m Manager) Start(plan Switch, server, session string) error {
 	lock, err := m.PublicationLock()
 	if err != nil {
 		return err
@@ -211,7 +211,7 @@ func (m Manager) Start(plan Switch, server, agent string) error {
 		return err
 	}
 	cmd := exec.Command(plan.executable)
-	cmd.Env = append(os.Environ(), "KAJI_RESTART_PARENT="+strconv.Itoa(os.Getpid()), "KAJI_RESTART_SERVER="+server, "KAJI_RESTART_AGENT="+agent)
+	cmd.Env = append(os.Environ(), "KAJI_RESTART_PARENT="+strconv.Itoa(os.Getpid()), "KAJI_RESTART_SERVER="+server, "KAJI_RESTART_SESSION="+session)
 	if err = cmd.Start(); err != nil {
 		return errors.Join(err, devrelease.WriteJSON(m.path(), sel))
 	}

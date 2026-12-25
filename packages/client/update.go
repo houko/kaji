@@ -13,7 +13,7 @@ func (c *Client) DaemonBusy(ctx context.Context) (protocol.DaemonBusy, error) {
 	return out, c.Call(ctx, protocol.MsgDaemonBusyReq, nil, &out)
 }
 
-// PrepareRestart asks the daemon to hold new turns, schedule runs and agent moves and answers once the work in flight settled (Ready) or the deadline passed. ctx must outlive the deadline.
+// PrepareRestart asks the daemon to hold new turns, schedule runs and session moves and answers once the work in flight settled (Ready) or the deadline passed. ctx must outlive the deadline.
 func (c *Client) PrepareRestart(ctx context.Context, deadline time.Time) (protocol.DaemonPrepareRestartResponse, error) {
 	var out protocol.DaemonPrepareRestartResponse
 	return out, c.Call(ctx, protocol.MsgDaemonPrepareRestartReq, protocol.DaemonPrepareRestartRequest{Deadline: deadline}, &out)

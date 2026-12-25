@@ -1,4 +1,4 @@
-// Package chatview holds the presentation logic of the agent chat that does not depend on the UI toolkit: folding tool calls and finished turns into summary rows, and walking the prompts already sent from an empty composer.
+// Package chatview holds the presentation logic of the session chat that does not depend on the UI toolkit: folding tool calls and finished turns into summary rows, and walking the prompts already sent from an empty composer.
 package chatview
 
 import (
@@ -8,7 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Display says how much of an agent's work the chat shows, as Paseo's chatDisplay setting.
+// Display says how much of a session's work the chat shows, as Paseo's chatDisplay setting.
 type Display string
 
 const (
@@ -29,7 +29,7 @@ func ParseDisplay(v string) Display {
 	return DisplayCollapseTurns
 }
 
-// Summary counts what a stretch of agent work did, as Paseo's OverviewSummary.
+// Summary counts what a stretch of session work did, as Paseo's OverviewSummary.
 type Summary struct {
 	Thoughts    int
 	EditedFiles int
@@ -73,7 +73,7 @@ type Entry struct {
 	Nested bool
 	// Summary counts the work of a group or a folded turn.
 	Summary Summary
-	// Live marks the group the agent works on now: the last entry of a turn that still runs, between two calls as well.
+	// Live marks the group the session works on now: the last entry of a turn that still runs, between two calls as well.
 	Live bool
 	// FirstReply and LastReply mark the replies that open and close what a turn shows of them: the first carries the speaker, the last the actions.
 	FirstReply, LastReply bool
@@ -81,17 +81,17 @@ type Entry struct {
 
 // deliveredPromptTools are the tool calls the daemon projects from prompts it delivered, which start a turn as a user message does (Paseo protocol/timeline-turn.ts).
 var deliveredPromptTools = map[string]bool{
-	"heartbeat":              true,
-	"agent_message":          true,
-	"agent_finished":         true,
-	"agent_errored":          true,
-	"agent_needs_permission": true,
-	"agent_closed":           true,
-	"agent_question":         true,
-	"agent_reply":            true,
-	"plugin_continue":        true,
-	"lock_granted":           true,
-	"lock_lost":              true,
+	"heartbeat":                true,
+	"session_message":          true,
+	"session_finished":         true,
+	"session_errored":          true,
+	"session_needs_permission": true,
+	"session_closed":           true,
+	"session_question":         true,
+	"session_reply":            true,
+	"plugin_continue":          true,
+	"lock_granted":             true,
+	"lock_lost":                true,
 }
 
 // IsTurnTrigger reports whether the row starts a turn when history has no turn IDs.
@@ -257,7 +257,7 @@ func accumulateSummary(c *protocol.TimelineRow, s *Summary, edited, read *smallS
 	}
 }
 
-// Summarize counts tool calls by what they did, for any summary of a stretch of agent work.
+// Summarize counts tool calls by what they did, for any summary of a stretch of session work.
 func Summarize(calls []protocol.TimelineRow) Summary {
 	var s Summary
 	var edited, read smallStringSet
@@ -678,7 +678,7 @@ func projectCollapseTurnsInto(out []Entry, visible []protocol.TimelineRow, lates
 	return out
 }
 
-// Project turns an agent's timeline into the rows the chat shows under display. latestTurnOpen says the agent is still working on its latest turn, which stays unfolded; expanded reports the turns the reader opened, by their prompt's sequence.
+// Project turns a session's timeline into the rows the chat shows under display. latestTurnOpen says the session is still working on its latest turn, which stays unfolded; expanded reports the turns the reader opened, by their prompt's sequence.
 func Project(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(hostSeq int64) bool) []Entry {
 	return ProjectReading(rows, display, latestTurnOpen, expanded, nil, nil)
 }

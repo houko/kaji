@@ -82,9 +82,9 @@ func (s *noopSink) OnAssistantDelta(string) {
 func (s *noopSink) OnToolCallStart(string, string, *protocol.ToolCallDetail) {}
 func (s *noopSink) OnToolCallUpdate(string, protocol.ToolCallStatus, *protocol.ToolCallDetail) {
 }
-func (s *noopSink) OnTodos([]protocol.TodoItem) {}
-func (s *noopSink) OnNotice(string, string)     {}
-func (s *noopSink) OnUsage(protocol.AgentUsage) {}
+func (s *noopSink) OnTodos([]protocol.TodoItem)   {}
+func (s *noopSink) OnNotice(string, string)       {}
+func (s *noopSink) OnUsage(protocol.SessionUsage) {}
 
 // BenchmarkClientQueueThroughput measures client.run() draining 10,000 events delivered in 64-event batches.
 func BenchmarkClientQueueThroughput(b *testing.B) {
@@ -111,7 +111,7 @@ func BenchmarkClientQueueThroughput(b *testing.B) {
 		done := make(chan struct{})
 		sink := &noopSink{done: done, want: total}
 		c := &client{
-			agentID:   "ag-1",
+			sessionID: "se-1",
 			turns:     map[string]*clientTurn{"turn-1": {id: "turn-1", sink: sink}},
 			discarded: make(map[string]bool),
 			asks:      make(map[string]context.CancelFunc),
