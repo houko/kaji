@@ -18,6 +18,7 @@ What changed since the first release.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
 - A turn that ends while you read back stays unfolded until you are at the end again.
+- The steps an agent works on stay open until its turn ends.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
 - Codex keeps its own instructions beside Kaji's.
