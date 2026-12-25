@@ -346,8 +346,11 @@ func (l *liveTest) press(p widget.ActivityPress) {
 // The activity follows a real daemon's agents: one activity for all, with titles alone until the user opts in, and Allow once answers the request it shows, once.
 func TestLiveActivityApproves(t *testing.T) {
 	l := startLiveTest(t, nil)
-	first, second := l.ask("Check the build"), l.ask("Tidy the changelog")
-	l.app.WaitUntil(20*time.Second, func() bool { return l.pending(first.ID) == 1 && l.pending(second.ID) == 1 })
+	// The one that has waited longest shows, so the first asks before the second starts.
+	first := l.ask("Check the build")
+	l.app.WaitUntil(20*time.Second, func() bool { return l.pending(first.ID) == 1 })
+	second := l.ask("Tidy the changelog")
+	l.app.WaitUntil(20*time.Second, func() bool { return l.pending(second.ID) == 1 })
 	l.app.WaitUntil(20*time.Second, func() bool {
 		_, c := l.last()
 		return strings.HasPrefix(c.Body, "Waiting for approval · 1 more running · as of ") && c.Title == "Check the build"
