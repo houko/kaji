@@ -782,7 +782,7 @@ func TestCLIRunIsRefusedBeforeItCreatesAnything(t *testing.T) {
 		"has no model":                            "demo/none",
 		"has no mode":                             "demo,mode=bogus",
 	} {
-		f.fails(want, "arena", "launch", "hello", "--cwd", repo, "--session", "demo", "--session", session)
+		f.fails(want, "arena", "launch", "hello", "--cwd", repo, "--agent", "demo", "--agent", session)
 	}
 	plain := t.TempDir()
 	missing := filepath.Join(plain, "nosuch")

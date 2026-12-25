@@ -31,13 +31,13 @@ const (
 func SessionModeAliases(mode string) []string {
 	switch mode {
 	case SessionModeFullAccess:
-		return []string{"bypassPermissions", "yolo", SessionModeFullAccess, "allowAll", SessionModeAuto, "session"}
+		return []string{"bypassPermissions", "yolo", SessionModeFullAccess, "allowAll", SessionModeAuto, "agent"}
 	case SessionModePlan:
 		return []string{SessionModePlan, "read-only", "readonly", "denyUnmatched"}
 	case SessionModeDefault:
-		return []string{SessionModeDefault, "code", "session", "build", "onRequest"}
+		return []string{SessionModeDefault, "code", "agent", "build", "onRequest"}
 	case SessionModeAuto:
-		return []string{SessionModeDefault, "code", "session", "build"}
+		return []string{SessionModeDefault, "code", "agent", "build"}
 	}
 	return nil
 }

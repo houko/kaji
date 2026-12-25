@@ -401,7 +401,7 @@ func TestArenaCLI(t *testing.T) {
 	}
 
 	winner, loser := res.Lanes[0].Workspace, res.Lanes[1].Workspace
-	ids := runCLICapture(t, c.addr, "arena", "launch", "Write it", "--cwd", repo, "--session", "demo", "--session", "demo", "-o", "table", "-q")
+	ids := runCLICapture(t, c.addr, "arena", "launch", "Write it", "--cwd", repo, "--agent", "demo", "--agent", "demo", "-o", "table", "-q")
 	if got := strings.Fields(ids); len(got) != 2 || !strings.HasPrefix(got[0], "ws-") {
 		t.Errorf("arena launch -q printed %q", ids)
 	}

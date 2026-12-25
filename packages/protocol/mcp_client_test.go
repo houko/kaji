@@ -128,7 +128,7 @@ func TestResolveSessionMode(t *testing.T) {
 		{opencode, "default", "build"},
 		// The auto beside build is Kaji's reviewed mode, which is not full access.
 		{opencode, "full-access", ""},
-		{modes("session", "auto", "ask"), "full-access", "session"},
+		{modes("agent", "auto", "ask"), "full-access", "agent"},
 		{modes("read-only", "auto"), "full-access", "auto"},
 		{modes("read-only", "auto"), "plan", "read-only"},
 		{modes("Default", "YOLO"), "full-access", "YOLO"},
