@@ -1309,9 +1309,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	cancel()
 	s.upgradeHost(host, cl, err)
 	if err != nil {
-		help := s.protocolHelp(host, err)
+		var mismatch *protocol.ProtocolMismatchError
 		refusedID := ""
-		if !host.IsLocal && host.Transport != HostTransportSSH && help == "" && helloRefused(err) {
+		if !host.IsLocal && host.Transport != HostTransportSSH && !errors.As(err, &mismatch) && helloRefused(err) {
 			refusedID = host.ID
 		}
 		// The computer keeps the pairing it had when it does not take the new code.
@@ -1322,9 +1322,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			if s.shownDial != seq {
 				return
 			}
-			if help == "" {
-				help = cmp.Or(s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
-			}
+			help := cmp.Or(s.protocolHelp(host, err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
 			s.offerSSHSetup(host)
