@@ -3,9 +3,12 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -44,10 +47,18 @@ func newDaemonCmd() *cobra.Command {
 	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the bundled web UI at the daemon's HTTP origin ($KAJI_WEB_UI_ENABLED)")
 	runCmd.Flags().StringVar(&webUIDir, "web-ui-dir", "", "Serve the web UI from this `nsgo build -target web` directory ($KAJI_WEB_UI_DIR)")
 
+	var anyTLSLink string
 	pairCmd := &cobra.Command{
 		Use:   "pair",
 		Short: "Print a pairing link for mobile or remote clients",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if anyTLSLink == "-" {
+				line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+				if err != nil && (err != io.EOF || line == "") {
+					return err
+				}
+				anyTLSLink = strings.TrimSpace(line)
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -60,6 +71,11 @@ func newDaemonCmd() *cobra.Command {
 				return err
 			}
 			offer, link := inv.Offer, inv.Link
+			if anyTLSLink != "" {
+				if offer, link, err = daemoncmd.OfferThroughAnyTLS(offer, anyTLSLink); err != nil {
+					return err
+				}
+			}
 			cmdutil.PrintOutput(map[string]any{"offer": offer, "url": link}, func() {
 				if qr, err := cmdutil.TerminalQR(link); err == nil {
 					fmt.Print(qr)
@@ -70,6 +86,8 @@ func newDaemonCmd() *cobra.Command {
 			return nil
 		},
 	}
+
+	pairCmd.Flags().StringVar(&anyTLSLink, "anytls", "", "Lead the paired device through an AnyTLS server: anytls://password@server:port/?daemon=<this computer's LAN address>, or - to read the link from standard input. The pairing link then holds the AnyTLS password")
 
 	setPassCmd := &cobra.Command{
 		Use:   "set-password <password>",

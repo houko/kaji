@@ -53,6 +53,7 @@ What changed since the first release.
 - Discarding a file whose name has brackets, such as `[id].tsx`, no longer touches other files.
 - An arena keeps its other entries when the chosen one has nothing to merge, and starts only in a Git repository.
 - Pull says how many commits it brings, checked when the Git pane opens.
+- Cloning a private GitHub repository uses the account of `gh`, a clone that fails says why and leaves nothing behind, and a cloned or new project is ready for its first task.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
 - A file on another computer can be saved to this one.
@@ -63,6 +64,7 @@ What changed since the first release.
 ### Hosts
 
 - Kaji installs itself over SSH on computers of another platform, and updates them when it connects.
+- The app reaches a computer at home through your own AnyTLS server, without a VPN or another app.
 - An older Kaji no longer replaces a newer daemon.
 - An SSH host you connect to for the first time is no longer reported as having changed its key.
 - The host menu marks each computer that waits for you, and Settings names the computer a switch changes.
