@@ -221,9 +221,9 @@ func TestKajiAgentAsksBeforeItRuns(t *testing.T) {
 			p, _ := kajiTestProvider(t, srv)
 			cwd := t.TempDir()
 			req := TurnRequest{Cwd: cwd, Prompt: "go", Mode: tc.mode, Background: noBackground{}}
-			var asked []protocol.AgentPermissionRequest
+			var asked []protocol.SessionPermissionRequest
 			if tc.answer != nil {
-				req.AskPermissionResponse = func(_ context.Context, r protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+				req.AskPermissionResponse = func(_ context.Context, r protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 					asked = append(asked, r)
 					return *tc.answer, nil
 				}
@@ -272,7 +272,7 @@ func TestKajiAgentRunsTheChangedInputOnce(t *testing.T) {
 	p, _ := kajiTestProvider(t, srv)
 	cwd, asked := t.TempDir(), 0
 	_, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: cwd, Prompt: "go", Background: noBackground{},
-		AskPermissionResponse: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+		AskPermissionResponse: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 			if asked++; asked > 1 {
 				return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny}, nil
 			}
@@ -298,12 +298,12 @@ func TestKajiAgentKeepsSecretsFromCommands(t *testing.T) {
 	})
 	p, _ := kajiTestProvider(t, srv)
 	_, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: t.TempDir(), Prompt: "go", Mode: "full-access", Background: noBackground{},
-		Env: map[string]string{"KAJI_AGENT_ID": "agent-7", "WORKSPACE_TOKEN": "given-on-purpose"}}, newRecordingSink())
+		Env: map[string]string{"KAJI_SESSION_ID": "agent-7", "WORKSPACE_TOKEN": "given-on-purpose"}}, newRecordingSink())
 	if err != nil {
 		t.Fatal(err)
 	}
 	env := srv.request(t, 1).text("tool")
-	for _, want := range []string{"KAJI_AGENT_ID=agent-7", "WORKSPACE_TOKEN=given-on-purpose", "PATH="} {
+	for _, want := range []string{"KAJI_SESSION_ID=agent-7", "WORKSPACE_TOKEN=given-on-purpose", "PATH="} {
 		if !strings.Contains(env, want) {
 			t.Errorf("commands do not see %s", want)
 		}
@@ -323,7 +323,7 @@ func TestKajiAgentResumesItsConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Persistence.Provider != "kaji" || first.Persistence.SessionID == "" {
+	if first.Persistence.Provider != "kaji" || first.Persistence.ProviderSessionID == "" {
 		t.Fatalf("persistence = %+v", first.Persistence)
 	}
 	if runtime.GOOS != "windows" {
@@ -340,13 +340,13 @@ func TestKajiAgentResumesItsConversation(t *testing.T) {
 	}
 
 	sink := newRecordingSink()
-	if _, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: cwd, Prompt: "hello", Resume: &protocol.AgentPersistenceHandle{SessionID: "gone"}, Background: noBackground{}}, sink); err != nil {
+	if _, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: cwd, Prompt: "hello", Resume: &protocol.SessionPersistenceHandle{ProviderSessionID: "gone"}, Background: noBackground{}}, sink); err != nil {
 		t.Fatal(err)
 	}
 	if len(sink.notices) != 1 {
 		t.Fatalf("notices = %v, want one about the missing conversation", sink.notices)
 	}
-	if _, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: cwd, Prompt: "hello", Resume: &protocol.AgentPersistenceHandle{SessionID: "../escape"}}, sink); err == nil {
+	if _, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: cwd, Prompt: "hello", Resume: &protocol.SessionPersistenceHandle{ProviderSessionID: "../escape"}}, sink); err == nil {
 		t.Fatal("a session outside the folder was accepted")
 	}
 }
@@ -382,7 +382,7 @@ func TestKajiAgentStopsACommandWithItsTurn(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || time.Since(start) > 20*time.Second {
 		t.Fatalf("err = %v after %v", err, time.Since(start))
 	}
-	if res.Persistence == nil || res.Persistence.SessionID == "" {
+	if res.Persistence == nil || res.Persistence.ProviderSessionID == "" {
 		t.Fatal("a stopped turn lost its conversation")
 	}
 }
@@ -392,7 +392,7 @@ func TestKajiAgentInterruptOnDenial(t *testing.T) {
 	srv := newKajiModelServer(t, func(int, kajiModelRequest) []string { return kajiRuns("true") })
 	p, _ := kajiTestProvider(t, srv)
 	_, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: t.TempDir(), Prompt: "go", Background: noBackground{},
-		AskPermissionResponse: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+		AskPermissionResponse: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 			return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny, Interrupt: true}, nil
 		}}, newRecordingSink())
 	if !errors.Is(err, context.Canceled) {

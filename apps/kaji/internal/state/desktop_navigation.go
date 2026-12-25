@@ -10,11 +10,11 @@ import (
 
 // Each window remembers locations on its current host. Only navigation signals belong here, never transcript updates, drafts or running operations.
 type desktopLocation struct {
-	nav                                NavSection
-	workspace, agent, file, tab, split string
-	revealAgent                        string
-	revealSeq                          int64
-	pane                               PaneKind
+	nav                                  NavSection
+	workspace, session, file, tab, split string
+	revealSession                        string
+	revealSeq                            int64
+	pane                                 PaneKind
 }
 
 type desktopHistory struct {
@@ -29,7 +29,7 @@ func (h *desktopHistory) visit(host string, loc desktopLocation) {
 	}
 	if len(h.entries) > 0 {
 		cur := h.entries[h.index]
-		cur.revealAgent, cur.revealSeq = "", 0
+		cur.revealSession, cur.revealSeq = "", 0
 		if cur == loc {
 			return
 		}
@@ -59,9 +59,9 @@ func (sh *ShellUIState) watchDesktopNavigation(cx *core.Scope) {
 				break
 			}
 			loc.pane = app.ActivePane.Get()
-			loc.agent = app.SelectedAgentID.Get()
-			if app.SplitPane.Get() == PaneAgentChat {
-				loc.split = app.SplitAgentID.Get()
+			loc.session = app.SelectedSessionID.Get()
+			if app.SplitPane.Get() == PaneSessionChat {
+				loc.split = app.SplitSessionID.Get()
 			}
 			if loc.pane == PaneEditor {
 				loc.file = app.OpenFilePath.Get()
@@ -87,7 +87,7 @@ func (sh *ShellUIState) updateHistoryButtons() {
 	sh.CanGoForward.Set(sh.history.index+1 < len(sh.history.entries))
 }
 
-// Navigate skips workspaces and agents that have disappeared. Revisiting an editor only selects a buffer that is still open.
+// Navigate skips workspaces and sessions that have disappeared. Revisiting an editor only selects a buffer that is still open.
 func (sh *ShellUIState) Navigate(delta int) bool {
 	app, h := sh.app, &sh.history
 	if (delta != -1 && delta != 1) || app.CompactLayout.GetUntracked() || h.host != app.ActiveHostID.GetUntracked() {
@@ -103,16 +103,16 @@ func (sh *ShellUIState) Navigate(delta int) bool {
 			switch loc.nav {
 			case NavWorkspace:
 				app.OpenWorkspacePane(loc.workspace, loc.pane)
-				if loc.agent != app.SelectedAgentID.GetUntracked() {
-					app.SelectAgent(loc.agent)
+				if loc.session != app.SelectedSessionID.GetUntracked() {
+					app.SelectSession(loc.session)
 				}
 				if loc.split != "" {
-					app.OpenAgentSplit(loc.split)
-				} else if app.SplitPane.GetUntracked() == PaneAgentChat {
-					app.CloseAgentSplit()
+					app.OpenSessionSplit(loc.split)
+				} else if app.SplitPane.GetUntracked() == PaneSessionChat {
+					app.CloseSessionSplit()
 				}
-				if loc.revealAgent != "" {
-					app.JumpToTimelinePrompt(loc.revealAgent, loc.revealSeq)
+				if loc.revealSession != "" {
+					app.JumpToTimelinePrompt(loc.revealSession, loc.revealSeq)
 				}
 				if loc.file != "" {
 					app.SwitchOpenFile(loc.file)
@@ -154,11 +154,11 @@ func (loc desktopLocation) available(app *AppState) bool {
 		if ws.ID != loc.workspace || ws.Archived {
 			continue
 		}
-		if loc.agent == "" {
+		if loc.session == "" {
 			return true
 		}
-		for _, a := range app.Agents.GetUntracked() {
-			if a.ID == loc.agent && a.WorkspaceID == ws.ID && !a.Archived {
+		for _, a := range app.Sessions.GetUntracked() {
+			if a.ID == loc.session && a.WorkspaceID == ws.ID && !a.Archived {
 				return true
 			}
 		}
@@ -192,12 +192,12 @@ func (sh *ShellUIState) ToggleTerminalDock() bool {
 }
 
 // EventSource resolves only daemon-attributed deliveries. Provider subagent handles are scoped to their parent.
-func (s *AppState) EventSource(row protocol.TimelineRow) *protocol.AgentSnapshot {
+func (s *AppState) EventSource(row protocol.TimelineRow) *protocol.SessionSnapshot {
 	d := row.Item.Detail
-	if row.Retired || d == nil || d.Type != protocol.ToolDetailSubAgent || d.SubAgentID == "" || !strings.HasPrefix(row.Item.CallID, "kaji-agent-message:") {
+	if row.Retired || d == nil || d.Type != protocol.ToolDetailSubAgent || d.SubAgentID == "" || !strings.HasPrefix(row.Item.CallID, "kaji-session-message:") {
 		return nil
 	}
-	a := s.Agent(d.SubAgentID)
+	a := s.Session(d.SubAgentID)
 	if !splitCandidate(a) {
 		return nil
 	}
@@ -206,20 +206,20 @@ func (s *AppState) EventSource(row protocol.TimelineRow) *protocol.AgentSnapshot
 
 func (s *AppState) OpenEventSource(reader string, row protocol.TimelineRow) {
 	a := s.EventSource(row)
-	if a == nil || (row.AgentID != "" && row.AgentID != reader) || a.ID == reader {
+	if a == nil || (row.SessionID != "" && row.SessionID != reader) || a.ID == reader {
 		return
 	}
 	h := &s.Shell.history
 	if len(h.entries) > 0 && h.host == s.ActiveHostID.GetUntracked() {
 		loc := &h.entries[h.index]
-		loc.revealAgent, loc.revealSeq = reader, row.Sequence
+		loc.revealSession, loc.revealSeq = reader, row.Sequence
 	}
-	if a.ID == s.SelectedAgentID.GetUntracked() {
+	if a.ID == s.SelectedSessionID.GetUntracked() {
 		s.FocusedChatPane.Set(ChatPaneMain)
 		return
 	}
-	s.OpenAgentSplit(a.ID)
-	if s.AgentSplitVisible() {
+	s.OpenSessionSplit(a.ID)
+	if s.SessionSplitVisible() {
 		s.FocusedChatPane.Set(ChatPaneSplit)
 	}
 }

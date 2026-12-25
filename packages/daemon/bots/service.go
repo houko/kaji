@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -28,7 +28,7 @@ type Deps struct {
 	StudioPractice  bool
 	HomeDir         string
 	Store           *store.Store
-	Agents          *agent.Manager
+	Sessions        *session.Manager
 	Config          func() protocol.DaemonConfig
 	SetPrimaryBotID func(botID string) error
 	BaseURL         func() string
@@ -68,10 +68,10 @@ type Service struct {
 	primaryFallback string // used only when deps.SetPrimaryBotID is nil (unit tests)
 
 	groupMu           sync.Mutex
-	groupTurns        map[string]*groupTurnTracker // agentID -> active group turn
-	pendingGroupTurns map[string]*groupTurnTracker // "groupID:botID" -> turn created before agentID is known
+	groupTurns        map[string]*groupTurnTracker // sessionID -> active group turn
+	pendingGroupTurns map[string]*groupTurnTracker // "groupID:botID" -> turn created before sessionID is known
 	groupRunGen       map[string]uint64            // groupID -> generation incremented on Stop/Clear/Delete
-	unsubAgents       func()
+	unsubSessions     func()
 }
 
 // NewService constructs a Bots service.
@@ -88,15 +88,15 @@ func NewService(deps Deps) *Service {
 		pendingGroupTurns: make(map[string]*groupTurnTracker),
 		groupRunGen:       make(map[string]uint64),
 	}
-	if deps.Agents != nil {
-		s.unsubAgents = deps.Agents.Subscribe("bots-groups", agent.Listener{
-			OnTurnSettled: func(ev agent.TurnSettled) {
+	if deps.Sessions != nil {
+		s.unsubSessions = deps.Sessions.Subscribe("bots-groups", session.Listener{
+			OnTurnSettled: func(ev session.TurnSettled) {
 				s.handleGroupTurnSettled(ev)
 				s.handleWorkerTurnSettled(ev)
 			},
-			OnAgentUpdate: func(a protocol.AgentSnapshot) {
+			OnSessionUpdate: func(a protocol.SessionSnapshot) {
 				if a.Archived && a.Labels["kaji.bot_role"] == "worker" {
-					s.handleWorkerTurnSettled(agent.TurnSettled{Agent: a})
+					s.handleWorkerTurnSettled(session.TurnSettled{Session: a})
 				}
 			},
 			OnDeleted: s.workerDeleted,
@@ -124,8 +124,8 @@ func (s *Service) Close() {
 	default:
 		close(s.stopCh)
 	}
-	unsub := s.unsubAgents
-	s.unsubAgents = nil
+	unsub := s.unsubSessions
+	s.unsubSessions = nil
 	s.mu.Unlock()
 	if unsub != nil {
 		unsub()
@@ -305,10 +305,10 @@ func (s *Service) ListBots() ([]protocol.Bot, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.deps.Agents != nil {
-		agents := s.deps.Agents.List("", false)
+	if s.deps.Sessions != nil {
+		sessions := s.deps.Sessions.List("", false)
 		workersByBot := make(map[string]int)
-		for _, ag := range agents {
+		for _, ag := range sessions {
 			if bid := ag.Labels["kaji.bot_id"]; bid != "" && ag.Labels["kaji.bot_role"] == "worker" && workerBusy(ag) {
 				workersByBot[bid]++
 			}
@@ -494,7 +494,7 @@ func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error)
 				Cwd:      saved.Dir,
 				Provider: saved.Provider,
 				Model:    saved.Model,
-				Mode:     mapBotPermToAgentMode(saved.PermissionMode),
+				Mode:     mapBotPermToSessionMode(saved.PermissionMode),
 				Prompt:   sc.Prompt,
 				Paused:   true,
 			})
@@ -767,7 +767,7 @@ func (s *Service) UndoMemory(idOrHandle string) (protocol.BotMemorySnapshot, err
 
 // --- Bot Chat & Worker Handoff ---
 
-// Chat sends a prompt to a bot, reusing its home agent or starting a fresh chat with Soul + Memory injected.
+// Chat sends a prompt to a bot, reusing its home session or starting a fresh chat with Soul + Memory injected.
 func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protocol.BotChatResponse, error) {
 	if !s.botsEnabled() {
 		return protocol.BotChatResponse{}, errors.New("bots are currently disabled in Settings -> Bots")
@@ -779,8 +779,8 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 	if b.Paused {
 		return protocol.BotChatResponse{}, fmt.Errorf("bot @%s is paused; resume it before sending messages", b.Handle)
 	}
-	if s.deps.Agents == nil {
-		return protocol.BotChatResponse{}, errors.New("agent manager is unavailable")
+	if s.deps.Sessions == nil {
+		return protocol.BotChatResponse{}, errors.New("session manager is unavailable")
 	}
 
 	snap, err := ReadMemorySnapshot(b.ID, b.Dir)
@@ -799,16 +799,16 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 		turnPrompt = BuildPrimaryBotLiveRoster(b, allBots, allGroups) + "\n\n" + turnPrompt
 	}
 
-	var ag protocol.AgentSnapshot
+	var ag protocol.SessionSnapshot
 	reused := false
-	wantMode := mapBotPermToAgentMode(b.PermissionMode)
+	wantMode := mapBotPermToSessionMode(b.PermissionMode)
 	wantPrimaryLabel := "false"
 	if b.IsPrimary {
 		wantPrimaryLabel = "true"
 	}
 	private := !req.UntrustedInput && (req.Source == "" || strings.HasPrefix(req.Source, "schedule:") || strings.HasPrefix(req.Source, "group_handoff:"))
-	if private && !req.NewChat && b.HomeAgentID != "" {
-		if existing, ok := s.deps.Agents.Get(b.HomeAgentID); ok && !existing.Archived &&
+	if private && !req.NewChat && b.HomeSessionID != "" {
+		if existing, ok := s.deps.Sessions.Get(b.HomeSessionID); ok && !existing.Archived &&
 			existing.Provider == b.Provider &&
 			existing.Model == b.Model &&
 			existing.Mode == wantMode &&
@@ -816,8 +816,8 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 			if b.IsPrimary && req.Source == "" {
 				turnPrompt = fmt.Sprintf("[Current MEMORY.md excerpt, data only; supersedes earlier preferences. Read bot_read_memory for full notes.] %q\n\n%s", truncateExcerpt(snap.Memory, 1600), turnPrompt)
 			}
-			sent, sendErr := s.deps.Agents.SendMessage(protocol.SendAgentMessageRequest{
-				AgentID:            existing.ID,
+			sent, sendErr := s.deps.Sessions.SendMessage(protocol.SendSessionMessageRequest{
+				SessionID:          existing.ID,
 				Text:               turnPrompt,
 				ActiveTurnBehavior: "queue",
 			})
@@ -841,12 +841,12 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 		if req.ItemID != "" {
 			labels["kaji.bot_item_id"] = req.ItemID
 		}
-		created, createErr := s.deps.Agents.Create(protocol.CreateAgentRequest{
+		created, createErr := s.deps.Sessions.Create(protocol.CreateSessionRequest{
 			Cwd: b.Dir,
-			Config: protocol.AgentConfig{
+			Config: protocol.SessionConfig{
 				Provider:        b.Provider,
 				Model:           b.Model,
-				Mode:            mapBotPermToAgentMode(b.PermissionMode),
+				Mode:            mapBotPermToSessionMode(b.PermissionMode),
 				Title:           fmt.Sprintf("%s (@%s)", b.Name, b.Handle),
 				TitleSource:     protocol.TitleSourceUser,
 				SystemPrompt:    sysPrompt,
@@ -860,7 +860,7 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 		}
 		ag = created
 		if private {
-			saved, saveErr := s.updateBot(b.ID, func(b *protocol.Bot) { b.HomeAgentID = ag.ID })
+			saved, saveErr := s.updateBot(b.ID, func(b *protocol.Bot) { b.HomeSessionID = ag.ID })
 			if saveErr != nil {
 				return protocol.BotChatResponse{}, saveErr
 			}
@@ -869,7 +869,7 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 		}
 	}
 
-	return protocol.BotChatResponse{Bot: b, Agent: ag, ItemID: req.ItemID}, nil
+	return protocol.BotChatResponse{Bot: b, Session: ag, ItemID: req.ItemID}, nil
 }
 
 // MessageBot lets one bot (typically the Primary Bot) delegate a task or ask another bot directly,
@@ -900,19 +900,19 @@ func (s *Service) MessageBot(ctx context.Context, callerBotID, targetIDOrHandle,
 	if err != nil {
 		return protocol.BotChatResponse{}, "", err
 	}
-	if !wait || s.deps.Agents == nil {
+	if !wait || s.deps.Sessions == nil {
 		return res, "", nil
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	waitRes, waitErr := s.deps.Agents.WaitForFinish(waitCtx, res.Agent.ID)
+	waitRes, waitErr := s.deps.Sessions.WaitForFinish(waitCtx, res.Session.ID)
 	if waitErr != nil {
 		return res, "", nil
 	}
 	return res, strings.TrimSpace(waitRes.LastMessage), nil
 }
 
-// SpawnWorker delegates code changes from a bot into an isolated git worktree workspace and worker agent.
+// SpawnWorker delegates code changes from a bot into an isolated git worktree workspace and worker session.
 func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRequest) (protocol.BotWorkerSpawnResponse, error) {
 	if !s.botsEnabled() {
 		return protocol.BotWorkerSpawnResponse{}, errors.New("bots are currently disabled")
@@ -921,8 +921,8 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	if err != nil {
 		return protocol.BotWorkerSpawnResponse{}, err
 	}
-	if s.deps.Agents == nil {
-		return protocol.BotWorkerSpawnResponse{}, errors.New("agent manager is unavailable")
+	if s.deps.Sessions == nil {
+		return protocol.BotWorkerSpawnResponse{}, errors.New("session manager is unavailable")
 	}
 
 	if strings.TrimSpace(req.Prompt) == "" {
@@ -979,7 +979,7 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	}
 
 	// Link before Create starts execution so even a synchronous result has a durable destination.
-	workerID := "ag-" + uuid.NewString()[:8]
+	workerID := "se-" + uuid.NewString()[:8]
 	item, err := s.linkWorker(b, req, title, ws.ID, workerID)
 	if err != nil {
 		return protocol.BotWorkerSpawnResponse{}, err
@@ -991,23 +991,23 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 		"kaji.bot_item_id": item.ID,
 	}
 
-	ag, err := s.deps.Agents.Create(protocol.CreateAgentRequest{
-		AgentID:     workerID,
+	ag, err := s.deps.Sessions.Create(protocol.CreateSessionRequest{
+		SessionID:   workerID,
 		WorkspaceID: ws.ID,
 		Cwd:         cwd,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider:        provider,
 			Model:           model,
-			Mode:            mapBotPermToAgentMode(b.PermissionMode),
+			Mode:            mapBotPermToSessionMode(b.PermissionMode),
 			Title:           title,
 			TitleSource:     protocol.TitleSourceUser,
-			ParentAgentID:   b.HomeAgentID,
+			ParentSessionID: b.HomeSessionID,
 			InjectKajiTools: true,
 			Labels:          labels,
 		},
-		Prompt:         req.Prompt,
-		CallerAgentID:  b.HomeAgentID,
-		NotifyOnFinish: b.HomeAgentID != "",
+		Prompt:          req.Prompt,
+		CallerSessionID: b.HomeSessionID,
+		NotifyOnFinish:  b.HomeSessionID != "",
 	})
 	if err != nil {
 		s.finishWorker(item.ID, b.ID, workerID, "Worker could not start", s.workerText(ws.ID, err.Error()))
@@ -1022,7 +1022,7 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	return protocol.BotWorkerSpawnResponse{
 		Bot:       b,
 		Workspace: ws,
-		Agent:     ag,
+		Session:   ag,
 		Item:      linkedItem,
 	}, nil
 }
@@ -1171,7 +1171,7 @@ func (s *Service) ReplyItem(ctx context.Context, req protocol.BotItemReplyReques
 	if refreshed, err := s.GetBot(saved.BotID); err == nil {
 		s.emitBot(&refreshed, refreshed.ID, false)
 	}
-	if wake && saved.AssigneeType == "bot" && saved.Status != protocol.BotItemClosed && s.deps.Agents != nil {
+	if wake && saved.AssigneeType == "bot" && saved.Status != protocol.BotItemClosed && s.deps.Sessions != nil {
 		prompt := fmt.Sprintf("Owner reply on item #%d. Continue within the approved scope, verify the result and update this same item using bot_update_item. Owner reply: %s", saved.Number, reply)
 		return s.resumeItem(ctx, saved, prompt)
 	}
@@ -1202,7 +1202,7 @@ func (s *Service) ReassignItem(ctx context.Context, req protocol.BotItemReassign
 		return protocol.BotItem{}, errors.New("use studio controls to change assignments")
 	}
 	prevBotID := item.BotID
-	item.AgentID = ""
+	item.SessionID = ""
 
 	switch req.AssigneeType {
 	case "owner":
@@ -1240,7 +1240,7 @@ func (s *Service) ReassignItem(ctx context.Context, req protocol.BotItemReassign
 	}
 
 	// Reassigning to a bot wakes it with the handoff; assigning to yourself does not wake a bot.
-	if saved.AssigneeType == "bot" && s.deps.Agents != nil {
+	if saved.AssigneeType == "bot" && s.deps.Sessions != nil {
 		handoff := fmt.Sprintf("Handoff: item #%d (%s) was assigned to you. Summary: %s. %s", saved.Number, saved.Title, saved.Summary, strings.TrimSpace(req.Note))
 		_, _ = s.Chat(ctx, protocol.BotChatRequest{
 			BotID:  saved.BotID,
@@ -1392,10 +1392,10 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 	}
 	addedLocal := false
 
-	// 1. Fast read-only scan of agents waiting for attention.
-	if s.deps.Agents != nil {
-		agents := s.deps.Agents.List("", false)
-		for _, ag := range agents {
+	// 1. Fast read-only scan of sessions waiting for attention.
+	if s.deps.Sessions != nil {
+		sessions := s.deps.Sessions.List("", false)
+		for _, ag := range sessions {
 			if ag.Archived || ag.Labels["kaji.bot_id"] == b.ID {
 				continue
 			}
@@ -1404,8 +1404,8 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 				if saved, added, err := s.addSuggestionDedup(b.ID, protocol.BotSuggestion{
 					BotID:        b.ID,
 					Title:        title,
-					Reason:       firstNonEmpty(ag.AttentionReason, "Agent is waiting on owner attention"),
-					ActionPrompt: fmt.Sprintf("Review agent %s (%s) and prepare a concise recommendation.", ag.ID, ag.Title),
+					Reason:       firstNonEmpty(ag.AttentionReason, "Session is waiting on owner attention"),
+					ActionPrompt: fmt.Sprintf("Review session %s (%s) and prepare a concise recommendation.", ag.ID, ag.Title),
 					CreatedAt:    now,
 				}, seenTitles, now); err == nil && added {
 					openSugs = append(openSugs, saved)
@@ -1421,7 +1421,7 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 		return protocol.BotLookAroundResult{}, err
 	}
 	for _, item := range open {
-		if item.AssigneeType != "bot" || item.Studio != nil || item.GroupID != "" || item.AgentID != "" {
+		if item.AssigneeType != "bot" || item.Studio != nil || item.GroupID != "" || item.SessionID != "" {
 			continue
 		}
 		if item.Status == protocol.BotItemWaiting && b.IsPrimary && now.Sub(item.UpdatedAt) >= time.Duration(max(1, b.LookAroundHours))*time.Hour {
@@ -1453,11 +1453,11 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 		}
 	}
 
-	// The read-only plan agent is archived automatically once its inspection turn finishes.
-	var scanAgentID string
+	// The read-only plan session is archived automatically once its inspection turn finishes.
+	var scanSessionID string
 	ranLLM := false
-	if s.deps.Agents != nil && !b.Paused {
-		scanAgentID = s.runLLMLookAround(ctx, b)
+	if s.deps.Sessions != nil && !b.Paused {
+		scanSessionID = s.runLLMLookAround(ctx, b)
 		ranLLM = true
 	}
 
@@ -1480,7 +1480,7 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 	summary := fmt.Sprintf("Look Around checked repositories, workspaces, and items in read-only mode (%d new suggestions, %d open).", newCount, len(allOpen))
 	return protocol.BotLookAroundResult{
 		BotID:          b.ID,
-		AgentID:        scanAgentID,
+		SessionID:      scanSessionID,
 		Summary:        summary,
 		NewSuggestions: newCount,
 		Suggestions:    allOpen,
@@ -1570,9 +1570,9 @@ func (s *Service) runLLMLookAround(ctx context.Context, b protocol.Bot) string {
 		pb.WriteString("\n")
 	}
 
-	ag, err := s.deps.Agents.Create(protocol.CreateAgentRequest{
+	ag, err := s.deps.Sessions.Create(protocol.CreateSessionRequest{
 		Cwd: cwd,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider:        b.Provider,
 			Model:           b.Model,
 			Mode:            "plan",
@@ -1592,12 +1592,12 @@ func (s *Service) runLLMLookAround(ctx context.Context, b protocol.Bot) string {
 		return ""
 	}
 	defer func() {
-		_, _ = s.deps.Agents.Archive(ag.ID, true)
+		_, _ = s.deps.Sessions.Archive(ag.ID, true)
 	}()
 
 	scanCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	waitRes, waitErr := s.deps.Agents.WaitForFinish(scanCtx, ag.ID)
+	waitRes, waitErr := s.deps.Sessions.WaitForFinish(scanCtx, ag.ID)
 	if waitErr != nil {
 		return ag.ID
 	}
@@ -1609,7 +1609,7 @@ func (s *Service) runLLMLookAround(ctx context.Context, b protocol.Bot) string {
 }
 
 // parseLookAroundJSON extracts optional JSON suggestion proposals from a Look Around
-// agent's reply when the provider did not invoke bot_suggest directly.
+// session's reply when the provider did not invoke bot_suggest directly.
 func parseLookAroundJSON(text string) []protocol.BotSuggestion {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -1676,7 +1676,7 @@ func (s *Service) AcceptSuggestion(ctx context.Context, suggestionID string) (pr
 		if err != nil {
 			return protocol.BotItem{}, err
 		}
-		if item.UpdatedAt.After(sug.CreatedAt) || item.Status == protocol.BotItemClosed || item.Status == protocol.BotItemNeedsYou || item.AssigneeType != "bot" || item.GroupID != "" || item.AgentID != "" {
+		if item.UpdatedAt.After(sug.CreatedAt) || item.Status == protocol.BotItemClosed || item.Status == protocol.BotItemNeedsYou || item.AssigneeType != "bot" || item.GroupID != "" || item.SessionID != "" {
 			return protocol.BotItem{}, errors.New("suggestion no longer applies to this item")
 		}
 		if item.WaitReason != "" {
@@ -1699,7 +1699,7 @@ func (s *Service) AcceptSuggestion(ctx context.Context, suggestionID string) (pr
 	if s.deps.OnSuggestion != nil {
 		s.deps.OnSuggestion(sug)
 	}
-	if s.deps.Agents != nil {
+	if s.deps.Sessions != nil {
 		return s.resumeItem(ctx, item, sug.ActionPrompt)
 	}
 	return item, nil
@@ -1965,7 +1965,7 @@ func (s *Service) ApplyImport(req protocol.BotImportApplyRequest) (protocol.BotI
 					Cwd:      bot.Dir,
 					Provider: bot.Provider,
 					Model:    bot.Model,
-					Mode:     mapBotPermToAgentMode(bot.PermissionMode),
+					Mode:     mapBotPermToSessionMode(bot.PermissionMode),
 					Prompt:   entry.Content,
 					Paused:   true, // Imported schedules always start paused.
 				})
@@ -2005,7 +2005,7 @@ func (s *Service) webhookURL(botID, connectorID string) string {
 	return fmt.Sprintf("%s/hooks/bots/%s/%s", base, botID, connectorID)
 }
 
-func mapBotPermToAgentMode(perm protocol.BotPermissionMode) string {
+func mapBotPermToSessionMode(perm protocol.BotPermissionMode) string {
 	switch perm {
 	case protocol.BotPermAsk, protocol.BotPermAcceptEdits:
 		return "default"

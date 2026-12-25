@@ -58,9 +58,9 @@ func TestGroupResourceUsage(t *testing.T) {
 	}
 	usage := []protocol.ResourceUsage{
 		{Kind: protocol.ResourceKindTerminal, ID: "t1", Name: "zsh", WorkspaceID: "ws-a", MemoryBytes: 10, CPUPercent: 90},
-		{Kind: protocol.ResourceKindAgent, ID: "a1", Name: "Fix cart", WorkspaceID: "ws-a", MemoryBytes: 300, CPUPercent: 5},
+		{Kind: protocol.ResourceKindSession, ID: "a1", Name: "Fix cart", WorkspaceID: "ws-a", MemoryBytes: 300, CPUPercent: 5},
 		{Kind: protocol.ResourceKindScript, ID: "web", Name: "web", WorkspaceID: "ws-b", MemoryBytes: 500, CPUPercent: 1},
-		{Kind: protocol.ResourceKindAgent, ID: "a2", Name: "Orphan", WorkspaceID: "gone", MemoryBytes: 900},
+		{Kind: protocol.ResourceKindSession, ID: "a2", Name: "Orphan", WorkspaceID: "gone", MemoryBytes: 900},
 	}
 	groups := GroupResourceUsage(usage, workspaces, projects, ResourceSortMemory)
 	if len(groups) != 3 || groups[0].Key != "ws-b" || groups[1].Key != "ws-a" || groups[2].Key != "" {

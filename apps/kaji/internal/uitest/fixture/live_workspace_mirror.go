@@ -36,10 +36,7 @@ func SeedWorkspaceMirror(t *testing.T, local, remote *server.Daemon) MirrorSeed 
 	origin := filepath.Join(root, "billing-api.git")
 	s.Source = filepath.Join(root, "build", "billing-api")
 	s.Checkout = filepath.Join(root, "laptop", "billing-api")
-	MoveGit(t, root, "init", "--quiet", "--bare", "-b", "main", origin)
-	MoveGit(t, root, "clone", "--quiet", origin, s.Source)
-	MoveGit(t, s.Source, "config", "user.email", "dev@example.com")
-	MoveGit(t, s.Source, "config", "user.name", "Demo Dev")
+	InitRepoWithOrigin(t, origin, s.Source, "Demo Dev", "dev@example.com")
 	for name, body := range map[string]string{"invoice.go": "package billing\n", ".gitignore": ".env\n"} {
 		if err := os.WriteFile(filepath.Join(s.Source, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -82,20 +79,7 @@ func SeedWorkspaceMirror(t *testing.T, local, remote *server.Daemon) MirrorSeed 
 	if _, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "Build Server", URL: remote.WSURL()}); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		hosts, err := cl.ListHubHosts(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(hosts) == 1 && hosts[0].Status == "online" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("host link never came online: %+v", hosts)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	WaitHostOnline(t, ctx, cl)
 	lproj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: s.Checkout, Name: "billing-api"})
 	if err != nil {
 		t.Fatal(err)

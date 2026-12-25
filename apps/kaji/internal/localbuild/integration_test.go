@@ -33,7 +33,7 @@ func TestDesktopTrial(t *testing.T) {
 	if err := os.Rename(plan.executable, filepath.Join(m.Root, "unavailable")); err != nil {
 		t.Fatal(err)
 	}
-	if err = m.Start(plan, "server", "agent"); err == nil {
+	if err = m.Start(plan, "server", "session"); err == nil {
 		t.Fatal("missing executable started")
 	}
 	if got, err := m.Load(); err != nil || got != (Selection{}) {

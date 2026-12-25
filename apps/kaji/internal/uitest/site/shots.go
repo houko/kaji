@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package site captures the product images of the website (apps/site) from the running app, with scripted agents and a sample project. It contacts no account.
+// Package site captures the product images of the website (apps/site) from the running app, with scripted sessions and a sample project. It contacts no account.
 package site
 
 import (
@@ -28,7 +28,7 @@ const (
 	askMeasure = "Measure how much the limiter slows a request down."
 )
 
-// scripted plays a coding agent from a fixed script, under that agent's provider ID so the app shows its name and logo.
+// scripted plays a coding agent from a fixed script, under that session's provider ID so the app shows its name and logo.
 type scripted struct {
 	*providers.MockProvider
 	id, label string
@@ -76,7 +76,7 @@ func (p scripted) RunTurn(ctx context.Context, r providers.TurnRequest, sink pro
 		tool("Write", protocol.ToolCallDetail{Type: protocol.ToolDetailWrite, FilePath: "docs/upgrade.md", Content: "# Upgrade note\n"})
 		text = "The note is in `docs/upgrade.md`."
 	case askMeasure:
-		req := protocol.AgentPermissionRequest{ID: "perm-" + r.TurnID, AgentID: r.AgentID, ToolName: "Bash", Title: "Run the benchmark", Description: "Compare response times with and without the limiter", Command: "go test -bench=Router -count=5 ./internal/api", CreatedAt: time.Now().UTC()}
+		req := protocol.SessionPermissionRequest{ID: "perm-" + r.TurnID, SessionID: r.SessionID, ToolName: "Bash", Title: "Run the benchmark", Description: "Compare response times with and without the limiter", Command: "go test -bench=Router -count=5 ./internal/api", CreatedAt: time.Now().UTC()}
 		if _, err := r.AskPermissionDetailed(ctx, req); err != nil {
 			return providers.TurnResult{}, err
 		}
@@ -94,11 +94,11 @@ func Shots(t *testing.T) {
 	if os.Getenv("KAJI_SITE_SHOTS") == "" {
 		t.Skip("set KAJI_SITE_SHOTS=1 to capture the website's images")
 	}
-	agent := func(id, label string) providers.Provider {
+	session := func(id, label string) providers.Provider {
 		return scripted{providers.NewMockProvider(), id, label}
 	}
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{
-		agent("claude", "Claude Code"), agent("codex", "Codex"), agent("gemini", "Gemini CLI"), agent("opencode", "OpenCode"),
+		session("claude", "Claude Code"), session("codex", "Codex"), session("gemini", "Gemini CLI"), session("opencode", "OpenCode"),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func Shots(t *testing.T) {
 	}
 	start := func(provider, title, prompt, parent string) string {
 		t.Helper()
-		a, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.Workspace.ID, Cwd: repo, Prompt: prompt, Config: protocol.AgentConfig{Provider: provider, ParentAgentID: parent, Title: title}})
+		a, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.Workspace.ID, Cwd: repo, Prompt: prompt, Config: protocol.SessionConfig{Provider: provider, ParentSessionID: parent, Title: title}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +175,7 @@ func Shots(t *testing.T) {
 	app.Settle()
 	app.Screenshot("site/hero")
 
-	timeline, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: main, Limit: 200})
+	timeline, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: main, Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,17 +196,17 @@ func Shots(t *testing.T) {
 	app.Press("id:task-row-main")
 	app.WaitFor("text:/Retry-After/ >> nth=0", wait)
 	measure := start("opencode", "Measure the cost", askMeasure, main)
-	app.WaitFor("id:task-row-agent-"+measure, wait)
-	app.WaitFor("id:task-split-agent-"+review, wait)
-	app.Press("id:task-split-agent-" + review)
-	app.WaitFor("id:agent-split-title", wait)
+	app.WaitFor("id:task-row-session-"+measure, wait)
+	app.WaitFor("id:task-split-session-"+review, wait)
+	app.Press("id:task-split-session-" + review)
+	app.WaitFor("id:session-split-title", wait)
 	app.WaitFor("text:/Old keys are never removed/ >> nth=0", wait)
 	app.Settle()
 	app.Screenshot("site/crew")
-	app.Press("id:agent-split-ungroup")
-	app.WaitForGone("id:pane-agent-split", wait)
+	app.Press("id:session-split-ungroup")
+	app.WaitForGone("id:pane-session-split", wait)
 
-	app.Press("id:task-row-agent-" + measure)
+	app.Press("id:task-row-session-" + measure)
 	app.WaitFor("id:perm-allow-once", wait)
 	app.Settle()
 	app.Screenshot("site/control")

@@ -44,81 +44,81 @@ func startEscapeBackApp(t *testing.T, idiom core.Idiom, w, h core.Points) (*nsgo
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           dir,
-		Title:         "Nightly build",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Build watcher"},
-		InitialPrompt: "Tail the build log and hang forever",
+		Cwd:            dir,
+		Title:          "Nightly build",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Build watcher"},
+		InitialPrompt:  "Tail the build log and hang forever",
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	return app, cl, res
 }
 
-// agentStops fails the test unless the agent's turn ends.
-func agentStops(t *testing.T, cl *client.Client, agentID, after string) {
+// sessionStops fails the test unless the session's turn ends.
+func sessionStops(t *testing.T, cl *client.Client, sessionID, after string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	wait, err := cl.WaitForFinish(ctx, agentID, 10000)
+	wait, err := cl.WaitForFinish(ctx, sessionID, 10000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wait.TimedOut || wait.Agent.Status == protocol.AgentStatusRunning {
-		t.Fatalf("after %s the agent kept running: timedOut=%v status=%s", after, wait.TimedOut, wait.Agent.Status)
+	if wait.TimedOut || wait.Session.Status == protocol.SessionStatusRunning {
+		t.Fatalf("after %s the session kept running: timedOut=%v status=%s", after, wait.TimedOut, wait.Session.Status)
 	}
 }
 
-func BackGestureKeepsAgentRunningOnPhone(t *testing.T) {
+func BackGestureKeepsSessionRunningOnPhone(t *testing.T) {
 	app, cl, res := startEscapeBackApp(t, core.IdiomPhone, 390, 844)
-	wsID, agentID := res.Workspace.ID, res.Agent.ID
+	wsID, sessionID := res.Workspace.ID, res.Session.ID
 
-	// The workspace list is the Spaces tab; choosing a row opens the running agent's chat, which covers the tab bar.
+	// The workspace list is the Spaces tab; choosing a row opens the running session's chat, which covers the tab bar.
 	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	fixture.RevealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
 	app.WaitForGone("id:spaces-surface", 3*time.Second)
-	app.WaitFor("id:agent-conversation", 5*time.Second)
+	app.WaitFor("id:session-conversation", 5*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
-	// The composer's Stop is the phone's way to interrupt, so it shows while the agent runs.
-	app.WaitFor("id:agent-composer >> label:Stop", 5*time.Second)
+	// The composer's Stop is the phone's way to interrupt, so it shows while the session runs.
+	app.WaitFor("id:session-composer >> label:Stop", 5*time.Second)
 
 	// Back only goes up to the list.
 	app.Back()
 	app.WaitFor("id:spaces-surface", 3*time.Second)
-	fixture.AgentKeepsRunning(t, cl, agentID, "back")
+	fixture.SessionKeepsRunning(t, cl, sessionID, "back")
 
-	// Back again goes on to the control room, still without stopping the agent; the workspace's Stop interrupts it.
+	// Back again goes on to the control room, still without stopping the session; the workspace's Stop interrupts it.
 	app.Back()
 	app.WaitFor("id:control-room-surface", 3*time.Second)
 	if !app.Find(fixture.MobileTabSelector("tab-control")).Props.Selected {
 		t.Fatal("back from Spaces did not land on the control room")
 	}
-	fixture.AgentKeepsRunning(t, cl, agentID, "back to the control room")
+	fixture.SessionKeepsRunning(t, cl, sessionID, "back to the control room")
 	fixture.PressMobileTab(app, "tab-spaces")
 	fixture.RevealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
-	app.Press("id:agent-composer >> label:Stop")
-	agentStops(t, cl, agentID, "Stop")
+	app.Press("id:session-composer >> label:Stop")
+	sessionStops(t, cl, sessionID, "Stop")
 }
 
-func EscapeInterruptsAgentOnDesktop(t *testing.T) {
+func EscapeInterruptsSessionOnDesktop(t *testing.T) {
 	app, cl, res := startEscapeBackApp(t, core.IdiomDesktop, 1280, 820)
-	wsID, agentID := res.Workspace.ID, res.Agent.ID
+	wsID, sessionID := res.Workspace.ID, res.Session.ID
 	fixture.RevealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
-	app.WaitFor("id:agent-conversation", 5*time.Second)
-	app.WaitFor("id:agent-composer >> text:Stop", 5*time.Second)
+	app.WaitFor("id:session-conversation", 5*time.Second)
+	app.WaitFor("id:session-composer >> text:Stop", 5*time.Second)
 
-	// With a menu open, Escape closes the menu and leaves the agent running.
+	// With a menu open, Escape closes the menu and leaves the session running.
 	app.RightClick("id:ws-row-" + wsID)
 	app.WaitFor("id:ws-menu-rename-"+wsID, 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:ws-menu-rename-"+wsID, 3*time.Second)
-	fixture.AgentKeepsRunning(t, cl, agentID, "escape over the menu")
+	fixture.SessionKeepsRunning(t, cl, sessionID, "escape over the menu")
 
-	// With nothing open, Escape interrupts the agent.
+	// With nothing open, Escape interrupts the session.
 	app.Key("escape")
-	agentStops(t, cl, agentID, "escape")
+	sessionStops(t, cl, sessionID, "escape")
 }

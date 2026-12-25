@@ -24,7 +24,7 @@ type idIndex struct {
 	byID   map[string]int
 }
 
-func (ix *idIndex) findAgent(list []protocol.AgentSnapshot, id string) int {
+func (ix *idIndex) findSession(list []protocol.SessionSnapshot, id string) int {
 	if len(list) == 0 || id == "" {
 		return -1
 	}
@@ -96,21 +96,21 @@ type idxSpan struct {
 	tail int
 }
 
-// agentAttentionPtr is AgentAttention taking a pointer to avoid copying 600-byte AgentSnapshot structs in tight loops.
-func agentAttentionPtr(a *protocol.AgentSnapshot) AttentionKind {
+// sessionAttentionPtr is SessionAttention taking a pointer to avoid copying 600-byte SessionSnapshot structs in tight loops.
+func sessionAttentionPtr(a *protocol.SessionSnapshot) AttentionKind {
 	switch {
 	case a.Archived:
 		return AttentionIdle
-	case protocol.AgentNeedsInput(*a):
+	case protocol.SessionNeedsInput(*a):
 		if len(a.PendingPermissions) == 0 && (len(a.PendingQuestions) > 0 || strings.HasPrefix(a.AttentionReason, "question:")) {
 			return AttentionQuestion
 		}
 		return AttentionPermission
-	case a.UsageLimit.WaitingForReset() && a.Status == protocol.AgentStatusError:
+	case a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError:
 		return AttentionUsageLimited
 	case a.AttentionRequired && a.AttentionReason == protocol.AttentionError:
 		return AttentionFailed
-	case protocol.AgentWorking(*a):
+	case protocol.SessionWorking(*a):
 		return AttentionWorking
 	case a.AttentionRequired:
 		return AttentionReady
@@ -135,15 +135,15 @@ func wsBucketRank(b string) int {
 	}
 }
 
-func agentBucketPtr(a *protocol.AgentSnapshot) string {
+func sessionBucketPtr(a *protocol.SessionSnapshot) string {
 	switch {
-	case protocol.AgentNeedsInput(*a):
+	case protocol.SessionNeedsInput(*a):
 		return protocol.BucketNeedsInput
-	case a.UsageLimit.WaitingForReset() && a.Status == protocol.AgentStatusError:
+	case a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError:
 		return protocol.BucketWaitingReset
 	case a.AttentionRequired && a.AttentionReason == protocol.AttentionError:
 		return protocol.BucketFailed
-	case protocol.AgentWorking(*a):
+	case protocol.SessionWorking(*a):
 		return protocol.BucketRunning
 	case a.AttentionRequired:
 		return protocol.BucketAttention
@@ -151,58 +151,58 @@ func agentBucketPtr(a *protocol.AgentSnapshot) string {
 	return protocol.BucketDone
 }
 
-// wsAgentSummary holds pre-aggregated per-workspace agent metrics computed in one O(A) pass.
-type wsAgentSummary struct {
+// wsSessionSummary holds pre-aggregated per-workspace session metrics computed in one O(A) pass.
+type wsSessionSummary struct {
 	bucket       string
 	bucketRank   int
 	kind         AttentionKind // non-snoozed kind (AttentionIdle when none)
 	hasAttention bool
 	hasRunning   bool
 	hasCompleted bool
-	firstLiveIdx int // index into Agents of first non-archived agent, -1 if none
+	firstLiveIdx int // index into Sessions of first non-archived session, -1 if none
 }
 
-// wsAgentSummaryIndex caches per-workspace agent summaries behind a lazy core.Memo so UI callers (EffectiveBoardStatus, WorkspaceStateBucket, WorkspaceAttentionKind, SelectWorkspace) run in O(1) per lookup.
-type wsAgentSummaryIndex struct {
-	agents []protocol.AgentSnapshot
-	byWS   map[string]wsAgentSummary
+// wsSessionSummaryIndex caches per-workspace session summaries behind a lazy core.Memo so UI callers (EffectiveBoardStatus, WorkspaceStateBucket, WorkspaceAttentionKind, SelectWorkspace) run in O(1) per lookup.
+type wsSessionSummaryIndex struct {
+	sessions []protocol.SessionSnapshot
+	byWS     map[string]wsSessionSummary
 }
 
-func buildWSAgentSummaryIndex(agents []protocol.AgentSnapshot) *wsAgentSummaryIndex {
-	byWS := make(map[string]wsAgentSummary, len(agents)/2+1)
-	for i := range agents {
-		a := &agents[i]
+func buildWSAgentSummaryIndex(sessions []protocol.SessionSnapshot) *wsSessionSummaryIndex {
+	byWS := make(map[string]wsSessionSummary, len(sessions)/2+1)
+	for i := range sessions {
+		a := &sessions[i]
 		if a.Archived || a.WorkspaceID == "" {
 			continue
 		}
 		st, ok := byWS[a.WorkspaceID]
 		if !ok {
-			st = wsAgentSummary{
+			st = wsSessionSummary{
 				bucket:       protocol.BucketDone,
 				bucketRank:   5,
 				kind:         AttentionIdle,
 				firstLiveIdx: i,
 			}
 		}
-		b := agentBucketPtr(a)
+		b := sessionBucketPtr(a)
 		if r := wsBucketRank(b); r < st.bucketRank {
 			st.bucket = b
 			st.bucketRank = r
 		}
-		if k := agentAttentionPtr(a); k < st.kind {
+		if k := sessionAttentionPtr(a); k < st.kind {
 			st.kind = k
 		}
-		if protocol.AgentNeedsInput(*a) {
+		if protocol.SessionNeedsInput(*a) {
 			st.hasAttention = true
 		}
-		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
 			st.hasRunning = true
-		} else if a.LastSequence > 0 && a.Status == protocol.AgentStatusIdle {
+		} else if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
 			st.hasCompleted = true
 		}
 		byWS[a.WorkspaceID] = st
 	}
-	return &wsAgentSummaryIndex{agents: agents, byWS: byWS}
+	return &wsSessionSummaryIndex{sessions: sessions, byWS: byWS}
 }
 
 // badgeWSIndex caches non-archived, non-snoozed workspace indices for O(A) zero-alloc badge counting while Workspaces does not change and no snooze wakes. UI goroutine only.
@@ -215,8 +215,8 @@ type badgeWSIndex struct {
 	count    int
 }
 
-func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) int {
-	if len(workspaces) == 0 || len(agents) == 0 {
+func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) int {
+	if len(workspaces) == 0 || len(sessions) == 0 {
 		return 0
 	}
 	ptr := sliceDataPtr(workspaces)
@@ -263,8 +263,8 @@ func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, agents []pro
 		bits = make([]uint64, words)
 	}
 	n := 0
-	for i := range agents {
-		a := &agents[i]
+	for i := range sessions {
+		a := &sessions[i]
 		if a.Archived {
 			continue
 		}
@@ -276,7 +276,7 @@ func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, agents []pro
 		if bits[wIdx]&mask != 0 {
 			continue
 		}
-		if agentAttentionPtr(a) <= AttentionUsageLimited {
+		if sessionAttentionPtr(a) <= AttentionUsageLimited {
 			bits[wIdx] |= mask
 			n++
 			if n == bx.count {
@@ -287,25 +287,25 @@ func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, agents []pro
 	return n
 }
 
-// agentTreeIndex pre-indexes agents by workspace and parent ID in O(A) using flat linked lists so per-workspace tree traversals (slotCards, HomeView, completionStamp) run in O(tree size).
-type agentTreeIndex struct {
-	agents    []protocol.AgentSnapshot
+// sessionTreeIndex pre-indexes sessions by workspace and parent ID in O(A) using flat linked lists so per-workspace tree traversals (slotCards, HomeView, completionStamp) run in O(tree size).
+type sessionTreeIndex struct {
+	sessions  []protocol.SessionSnapshot
 	wsSpan    map[string]idxSpan
 	wsNext    []int
 	childSpan map[string]idxSpan
 	childNext []int
 }
 
-func buildAgentTreeIndex(agents []protocol.AgentSnapshot) *agentTreeIndex {
-	n := len(agents)
-	ix := &agentTreeIndex{
-		agents: agents,
-		wsSpan: make(map[string]idxSpan, n/2+1),
-		wsNext: make([]int, n),
+func buildSessionTreeIndex(sessions []protocol.SessionSnapshot) *sessionTreeIndex {
+	n := len(sessions)
+	ix := &sessionTreeIndex{
+		sessions: sessions,
+		wsSpan:   make(map[string]idxSpan, n/2+1),
+		wsNext:   make([]int, n),
 	}
-	for i := range agents {
+	for i := range sessions {
 		ix.wsNext[i] = -1
-		a := &agents[i]
+		a := &sessions[i]
 		if wsID := a.WorkspaceID; wsID != "" {
 			if sp, ok := ix.wsSpan[wsID]; ok {
 				ix.wsNext[sp.tail] = i
@@ -315,7 +315,7 @@ func buildAgentTreeIndex(agents []protocol.AgentSnapshot) *agentTreeIndex {
 				ix.wsSpan[wsID] = idxSpan{head: i, tail: i}
 			}
 		}
-		if p := a.ParentAgentID; p != "" {
+		if p := a.ParentSessionID; p != "" {
 			if ix.childSpan == nil {
 				ix.childSpan = make(map[string]idxSpan, n/2+1)
 				ix.childNext = make([]int, n)
@@ -335,8 +335,8 @@ func buildAgentTreeIndex(agents []protocol.AgentSnapshot) *agentTreeIndex {
 	return ix
 }
 
-// scopeIndices appends to buf the indices in ix.agents belonging to wsID or reachable via ParentAgentID from any agent in wsID, in original slice order.
-func (ix *agentTreeIndex) scopeIndices(wsID string, buf []int) []int {
+// scopeIndices appends to buf the indices in ix.agents belonging to wsID or reachable via ParentSessionID from any session in wsID, in original slice order.
+func (ix *sessionTreeIndex) scopeIndices(wsID string, buf []int) []int {
 	sp, ok := ix.wsSpan[wsID]
 	if !ok {
 		return buf[:0]
@@ -351,7 +351,7 @@ func (ix *agentTreeIndex) scopeIndices(wsID string, buf []int) []int {
 	directLen := len(queue)
 	hasKids := false
 	for i := 0; i < directLen; i++ {
-		if _, ok := ix.childSpan[ix.agents[queue[i]].ID]; ok {
+		if _, ok := ix.childSpan[ix.sessions[queue[i]].ID]; ok {
 			hasKids = true
 			break
 		}
@@ -362,7 +362,7 @@ func (ix *agentTreeIndex) scopeIndices(wsID string, buf []int) []int {
 	// BFS using stack-friendly linear check for small trees, upgrading to a map only when > 16 nodes.
 	var seen map[int]struct{}
 	for pos := 0; pos < len(queue); pos++ {
-		ch, ok := ix.childSpan[ix.agents[queue[pos]].ID]
+		ch, ok := ix.childSpan[ix.sessions[queue[pos]].ID]
 		if !ok {
 			continue
 		}
@@ -404,11 +404,11 @@ func (ix *agentTreeIndex) scopeIndices(wsID string, buf []int) []int {
 type provenanceIndex struct {
 	hidden       []string
 	hideSchedule bool
-	// wsSchedState maps workspaceID -> 1 if every agent seen so far has LabelScheduleRun, 2 if any agent lacks it.
+	// wsSchedState maps workspaceID -> 1 if every session seen so far has LabelScheduleRun, 2 if any session lacks it.
 	wsSchedState map[string]uint8
 }
 
-func newProvenanceIndex(agents []protocol.AgentSnapshot, hidden []string) provenanceIndex {
+func newProvenanceIndex(sessions []protocol.SessionSnapshot, hidden []string) provenanceIndex {
 	px := provenanceIndex{hidden: hidden}
 	if len(hidden) == 0 {
 		return px
@@ -417,9 +417,9 @@ func newProvenanceIndex(agents []protocol.AgentSnapshot, hidden []string) proven
 	if !px.hideSchedule {
 		return px
 	}
-	px.wsSchedState = make(map[string]uint8, len(agents))
-	for i := range agents {
-		a := &agents[i]
+	px.wsSchedState = make(map[string]uint8, len(sessions))
+	for i := range sessions {
+		a := &sessions[i]
 		wsID := a.WorkspaceID
 		if wsID == "" || px.wsSchedState[wsID] == 2 {
 			continue

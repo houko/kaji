@@ -40,11 +40,11 @@ func PluginRuntimeVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cl.Close()
-	agents, err := cl.ListAgents(ctx, "", false)
-	if err != nil || len(agents) == 0 {
-		t.Fatalf("list agents: %v", err)
+	sessions, err := cl.ListSessions(ctx, "", false)
+	if err != nil || len(sessions) == 0 {
+		t.Fatalf("list sessions: %v", err)
 	}
-	if _, err := cl.AppendPluginTimeline(ctx, protocol.AgentTimelineAppendRequest{AgentID: agents[0].ID, PluginID: "deploy-helper", Title: "Preview deployed", Text: "https://preview.example.test is serving this branch."}); err != nil {
+	if _, err := cl.AppendPluginTimeline(ctx, protocol.SessionTimelineAppendRequest{SessionID: sessions[0].ID, PluginID: "deploy-helper", Title: "Preview deployed", Text: "https://preview.example.test is serving this branch."}); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("text:Preview deployed", 5*time.Second)

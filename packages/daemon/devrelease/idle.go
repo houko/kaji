@@ -17,11 +17,11 @@ import (
 
 var ErrBusy = errors.New("busy")
 
-func IdleAgents(agents []protocol.AgentSnapshot) ([]string, error) {
-	ids := make([]string, 0, len(agents))
-	for _, a := range agents {
-		if a.Status == protocol.AgentStatusInitializing || a.Status == protocol.AgentStatusRunning || len(a.PendingQuestions)+len(a.PendingPermissions)+len(a.QueuedMessages) > 0 {
-			return nil, fmt.Errorf("%w: agent %s", ErrBusy, a.ID)
+func IdleSessions(sessions []protocol.SessionSnapshot) ([]string, error) {
+	ids := make([]string, 0, len(sessions))
+	for _, a := range sessions {
+		if a.Status == protocol.SessionStatusInitializing || a.Status == protocol.SessionStatusRunning || len(a.PendingQuestions)+len(a.PendingPermissions)+len(a.QueuedMessages) > 0 {
+			return nil, fmt.Errorf("%w: session %s", ErrBusy, a.ID)
 		}
 		ids = append(ids, a.ID)
 	}
@@ -30,11 +30,11 @@ func IdleAgents(agents []protocol.AgentSnapshot) ([]string, error) {
 }
 
 func Idle(ctx context.Context, cl *client.Client) ([]string, error) {
-	agents, err := cl.ListAgents(ctx, "", true)
+	sessions, err := cl.ListSessions(ctx, "", true)
 	if err != nil {
 		return nil, err
 	}
-	ids, err := IdleAgents(agents)
+	ids, err := IdleSessions(sessions)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func Settle(ctx context.Context, cl *client.Client) error {
 	return nil
 }
 
-// Freeze is Settle for moving agents between daemons: no agent may be working at all. It returns the agents' IDs.
+// Freeze is Settle for moving sessions between daemons: no session may be working at all. It returns the sessions' IDs.
 func Freeze(ctx context.Context, cl *client.Client) ([]string, error) {
 	if err := prepare(ctx, cl); err != nil {
 		return nil, err

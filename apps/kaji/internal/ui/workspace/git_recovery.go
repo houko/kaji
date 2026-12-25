@@ -34,7 +34,7 @@ func gitRecoveryTitle(cx *core.Scope, f *state.GitFailure) string {
 	return locales.GitRecoveryConflicts(cx)
 }
 
-// gitRecoveryCard is the attention slot's card of the selected workspace's failed commit hook, rejected push or conflicted merge, rebase or cherry-pick, which it offers to an agent with an optional extra instruction and the agent to send it to (Orca's "Fix with agent").
+// gitRecoveryCard is the attention slot's card of the selected workspace's failed commit hook, rejected push or conflicted merge, rebase or cherry-pick, which it offers to a session with an optional extra instruction and the session to send it to (Orca's "Fix with session").
 func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	rec := app.GitRecovery
@@ -122,16 +122,16 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 						Value:     rec.EffectiveTarget,
 						OnChange:  rec.Target.Set,
 						OptionsFunc: func() []ui.Option[string] {
-							agents := rec.TargetAgents()
-							out := make([]ui.Option[string], 0, len(agents)+1)
-							for _, a := range agents {
+							sessions := rec.TargetSessions()
+							out := make([]ui.Option[string], 0, len(sessions)+1)
+							for _, a := range sessions {
 								label := a.Title
 								if strings.TrimSpace(label) == "" {
 									label = a.Provider
 								}
 								out = append(out, ui.Option[string]{Value: a.ID, Label: label, Leading: theme.ProviderMark{Provider: a.Provider, Extends: app.ProviderExtends(a.Provider), Size: 14}})
 							}
-							return append(out, ui.Option[string]{Value: state.GitRecoveryNewAgent, Label: locales.AgentNew(cx)})
+							return append(out, ui.Option[string]{Value: state.GitRecoveryNewSession, Label: locales.SessionNew(cx)})
 						},
 					},
 					motion.Action{

@@ -17,7 +17,7 @@ type cleanupInput struct {
 	// mainCheckout is true when the workspace directory is its project's own checkout.
 	mainCheckout    bool
 	lastActivity    time.Time
-	agentRunning    bool
+	sessionRunning  bool
 	terminalRunning bool
 	setupRunning    bool
 	// shared is true when another active workspace uses the same directory.
@@ -72,8 +72,8 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 		return keep(protocol.KeepRecentlyActive)
 	}
 	switch {
-	case in.agentRunning:
-		return keep(protocol.KeepAgentRunning)
+	case in.sessionRunning:
+		return keep(protocol.KeepSessionRunning)
 	case in.terminalRunning:
 		return keep(protocol.KeepTerminalRunning)
 	case in.setupRunning:

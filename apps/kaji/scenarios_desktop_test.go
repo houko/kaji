@@ -15,22 +15,22 @@ func TestDesktopPet(t *testing.T)      { settings.DesktopPet(t) }
 func TestDesktopPetMoves(t *testing.T) { settings.DesktopPetMoves(t) }
 func TestDesktopPetRests(t *testing.T) { settings.DesktopPetRests(t) }
 func TestDesktopPetLooks(t *testing.T) { settings.DesktopPetLooks(t) }
-func TestDesktopPetOpensRemoteAgent(t *testing.T) {
-	navigation.DesktopPetOpensRemoteAgent(t)
+func TestDesktopPetOpensRemoteSession(t *testing.T) {
+	navigation.DesktopPetOpensRemoteSession(t)
 }
 
 func TestSSHHostUpgradeVisualAcceptance(t *testing.T) { hosts.SSHHostUpgradeVisualAcceptance(t) }
 
 func TestKajiRepositoryViewVisualAcceptance(t *testing.T) { gitops.RepositoryViewVisualAcceptance(t) }
 
-func TestKajiRepositoryViewHoldsBackBesideAgent(t *testing.T) {
-	gitops.RepositoryViewHoldsBackBesideAgent(t)
+func TestKajiRepositoryViewHoldsBackBesideSession(t *testing.T) {
+	gitops.RepositoryViewHoldsBackBesideSession(t)
 }
 
 func TestKajiRepositoryViewKeepsUpWithEdits(t *testing.T) { gitops.RepositoryViewKeepsUpWithEdits(t) }
 
-func TestKajiRepositoryViewAsksBeforeWritingBesideAgent(t *testing.T) {
-	gitops.RepositoryViewAsksBeforeWritingBesideAgent(t)
+func TestKajiRepositoryViewAsksBeforeWritingBesideSession(t *testing.T) {
+	gitops.RepositoryViewAsksBeforeWritingBesideSession(t)
 }
 
 func TestKajiRepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {

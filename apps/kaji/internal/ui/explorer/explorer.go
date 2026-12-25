@@ -148,7 +148,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// The tree reloads whenever the workspace file list refreshes, on checkout status changes, so it stays live while agents edit. That list only fills an empty root: it was read when its refresh started, and refreshes finish out of order, so it can predate entries the explorer itself has listed.
+	// The tree reloads whenever the workspace file list refreshes, on checkout status changes, so it stays live while sessions edit. That list only fills an empty root: it was read when its refresh started, and refreshes finish out of order, so it can predate entries the explorer itself has listed.
 	cx.Effect(func() {
 		files := app.WorkspaceFiles.Get()
 		cx.Untrack(func() {
@@ -389,8 +389,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 		if ws != nil {
 			fullPath = filepath.Join(ws.Cwd, filepath.FromSlash(e.Path))
 		}
-		app.PendingAttachments.Update(func(prev []protocol.AgentAttachment) []protocol.AgentAttachment {
-			return append(append([]protocol.AgentAttachment(nil), prev...), protocol.AgentAttachment{
+		app.PendingAttachments.Update(func(prev []protocol.SessionAttachment) []protocol.SessionAttachment {
+			return append(append([]protocol.SessionAttachment(nil), prev...), protocol.SessionAttachment{
 				Type: "file",
 				Name: e.Name,
 				Path: fullPath,

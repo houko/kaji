@@ -83,15 +83,15 @@ func DiffImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           repo,
-		Title:         "Update the charts",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Update the charts"},
-		InitialPrompt: "Summarize this workspace",
+		Cwd:            repo,
+		Title:          "Update the charts",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Update the charts"},
+		InitialPrompt:  "Summarize this workspace",
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, res.Session.ID, 20000); err != nil {
 		t.Fatal(err)
 	}
 	wsID := res.Workspace.ID

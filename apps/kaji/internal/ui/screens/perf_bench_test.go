@@ -13,10 +13,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func seedFleetBenchData(nWorkspaces, agentsPerWS int) ([]protocol.Workspace, []protocol.AgentSnapshot) {
+func seedFleetBenchData(nWorkspaces, sessionsPerWS int) ([]protocol.Workspace, []protocol.SessionSnapshot) {
 	now := time.Now()
 	workspaces := make([]protocol.Workspace, nWorkspaces)
-	agents := make([]protocol.AgentSnapshot, 0, nWorkspaces*agentsPerWS)
+	sessions := make([]protocol.SessionSnapshot, 0, nWorkspaces*sessionsPerWS)
 	for i := range nWorkspaces {
 		wsID := fmt.Sprintf("ws-%04d", i)
 		workspaces[i] = protocol.Workspace{
@@ -26,16 +26,16 @@ func seedFleetBenchData(nWorkspaces, agentsPerWS int) ([]protocol.Workspace, []p
 			Branch:    fmt.Sprintf("feat/ws-%04d", i),
 			UpdatedAt: now.Add(-time.Duration(i) * time.Minute),
 		}
-		for j := range agentsPerWS {
-			st := protocol.AgentStatusIdle
-			var perms []protocol.AgentPermissionRequest
+		for j := range sessionsPerWS {
+			st := protocol.SessionStatusIdle
+			var perms []protocol.SessionPermissionRequest
 			if i%7 == 0 && j == 0 {
-				st = protocol.AgentStatusRunning
+				st = protocol.SessionStatusRunning
 			} else if i%11 == 0 && j == 0 {
-				perms = []protocol.AgentPermissionRequest{{ID: fmt.Sprintf("perm-%d", i)}}
+				perms = []protocol.SessionPermissionRequest{{ID: fmt.Sprintf("perm-%d", i)}}
 			}
-			agents = append(agents, protocol.AgentSnapshot{
-				ID:                 fmt.Sprintf("ag-%04d-%d", i, j),
+			sessions = append(sessions, protocol.SessionSnapshot{
+				ID:                 fmt.Sprintf("se-%04d-%d", i, j),
 				WorkspaceID:        wsID,
 				Provider:           "claude",
 				Status:             st,
@@ -45,17 +45,17 @@ func seedFleetBenchData(nWorkspaces, agentsPerWS int) ([]protocol.Workspace, []p
 			})
 		}
 	}
-	return workspaces, agents
+	return workspaces, sessions
 }
 
-// BenchmarkFleetLanesUpdate400 measures FleetScreen reactive updates (sorting + KPIs + rows) for 400 workspaces & 1,200 agents.
+// BenchmarkFleetLanesUpdate400 measures FleetScreen reactive updates (sorting + KPIs + rows) for 400 workspaces & 1,200 sessions.
 func BenchmarkFleetLanesUpdate400(b *testing.B) {
-	workspaces, agents := seedFleetBenchData(400, 3)
+	workspaces, sessions := seedFleetBenchData(400, 3)
 	var s *state.AppState
 	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.Workspaces.Set(workspaces)
-		s.Agents.Set(agents)
+		s.Sessions.Set(sessions)
 		s.ActiveNav.Set(state.NavFleet)
 		s.FleetViewMode.Set("lanes")
 		return FleetScreen(cx, s)
@@ -65,22 +65,22 @@ func BenchmarkFleetLanesUpdate400(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range b.N {
-		next := make([]protocol.AgentSnapshot, len(agents))
-		copy(next, agents)
+		next := make([]protocol.SessionSnapshot, len(sessions))
+		copy(next, sessions)
 		next[0].LastSequence = int64(50 + i)
-		app.Post(func() { s.Agents.Set(next) })
+		app.Post(func() { s.Sessions.Set(next) })
 		app.Settle()
 	}
 }
 
-// BenchmarkFleetKanbanUpdate400 measures FleetScreen Kanban mode reactive updates for 400 workspaces & 1,200 agents.
+// BenchmarkFleetKanbanUpdate400 measures FleetScreen Kanban mode reactive updates for 400 workspaces & 1,200 sessions.
 func BenchmarkFleetKanbanUpdate400(b *testing.B) {
-	workspaces, agents := seedFleetBenchData(400, 3)
+	workspaces, sessions := seedFleetBenchData(400, 3)
 	var s *state.AppState
 	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.Workspaces.Set(workspaces)
-		s.Agents.Set(agents)
+		s.Sessions.Set(sessions)
 		s.ActiveNav.Set(state.NavFleet)
 		s.FleetViewMode.Set("kanban")
 		return FleetScreen(cx, s)
@@ -90,10 +90,10 @@ func BenchmarkFleetKanbanUpdate400(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range b.N {
-		next := make([]protocol.AgentSnapshot, len(agents))
-		copy(next, agents)
+		next := make([]protocol.SessionSnapshot, len(sessions))
+		copy(next, sessions)
 		next[0].LastSequence = int64(50 + i)
-		app.Post(func() { s.Agents.Set(next) })
+		app.Post(func() { s.Sessions.Set(next) })
 		app.Settle()
 	}
 }
@@ -168,20 +168,20 @@ func BenchmarkStudioWallSnapshot1000(b *testing.B) {
 	}
 }
 
-func TestFleetAgentStatsAndBoardStatus(t *testing.T) {
-	workspaces, agents := seedFleetBenchData(40, 3)
+func TestFleetSessionStatsAndBoardStatus(t *testing.T) {
+	workspaces, sessions := seedFleetBenchData(40, 3)
 	workspaces[5].BoardStatus = protocol.BoardDone
 	workspaces[6].CheckoutStatus = &protocol.CheckoutStatus{Dirty: true}
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.Workspaces.Set(workspaces)
-		s.Agents.Set(agents)
+		s.Sessions.Set(sessions)
 		return core.View{}
 	}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
 
-	stats := buildFleetAgentStats(agents)
+	stats := buildFleetSessionStats(sessions)
 	app.Post(func() {
 		for _, w := range workspaces {
 			got := effectiveBoardStatusWith(s, w, stats)

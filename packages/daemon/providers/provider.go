@@ -20,21 +20,21 @@ import (
 
 // TurnRequest holds all inputs for running one turn on an agent provider.
 type TurnRequest struct {
-	AgentID        string
+	SessionID      string
 	TurnID         string
 	Cwd            string
 	Prompt         string
-	Attachments    []protocol.AgentAttachment
+	Attachments    []protocol.SessionAttachment
 	Model          string
 	Mode           string
 	ThinkingOption string
 	SystemPrompt   string
 	McpServers     map[string]protocol.McpServerConfig
-	Env            map[string]string // extra environment for the provider process (KAJI_AGENT_ID, KAJI_AGENT_CWD, KAJI_WORKSPACE_ID)
-	Resume         *protocol.AgentPersistenceHandle
+	Env            map[string]string // extra environment for the provider process (KAJI_SESSION_ID, KAJI_SESSION_CWD, KAJI_WORKSPACE_ID)
+	Resume         *protocol.SessionPersistenceHandle
 	SteerCh        <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
-	AskPermission  func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error)
-	AskQuestion    func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error)
+	AskPermission  func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionDecision, error)
+	AskQuestion    func(ctx context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error)
 	// Options are the agent's provider options (feature toggles and provider-specific keys), already deep-merged over the provider profile defaults.
 	Options map[string]any
 	// Launch carries a provider profile's command and environment overrides.
@@ -43,8 +43,8 @@ type TurnRequest struct {
 	// Detachable marks a turn whose caller can take it up again after a daemon restart, so it may run in a worker process. Such a caller calls TurnResult.Settle once the outcome is stored.
 	Detachable bool
 	// AskPermissionResponse is the optional detailed variant of AskPermission; see AskPermissionDetailed.
-	AskPermissionResponse func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error)
-	// LaunchEnv and Wrap are plugin launch-only contributions (agent.open.before) applied to the harness process.
+	AskPermissionResponse func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error)
+	// LaunchEnv and Wrap are plugin launch-only contributions (session.open.before) applied to the harness process.
 	LaunchEnv map[string]string
 	Wrap      []string
 }
@@ -57,13 +57,13 @@ type EventSink interface {
 	OnToolCallUpdate(callID string, status protocol.ToolCallStatus, detail *protocol.ToolCallDetail)
 	OnTodos(todos []protocol.TodoItem)
 	OnNotice(severity, text string)
-	OnUsage(usage protocol.AgentUsage)
+	OnUsage(usage protocol.SessionUsage)
 }
 
 // TurnResult returns final turn metadata and updated persistence handle.
 type TurnResult struct {
-	Persistence *protocol.AgentPersistenceHandle
-	Usage       *protocol.AgentUsage
+	Persistence *protocol.SessionPersistenceHandle
+	Usage       *protocol.SessionUsage
 	LastText    string
 	// Model names the model that answered, for a provider whose model is not chosen in Kaji. It is empty when the agent's own model did.
 	Model string
@@ -88,7 +88,7 @@ type Provider interface {
 	Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry
 	Capabilities() protocol.AgentCapabilityFlags
 	RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error)
-	ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error)
+	ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error)
 }
 
 // Registry manages built-in, plugin, and custom ACP coding agent providers.
@@ -97,16 +97,40 @@ type Registry struct {
 	mu           sync.RWMutex
 	providers    map[string]Provider
 	order        []string
+	provsCache   []Provider
+	regGen       uint64
 	versionCache map[string]string
 	invalid      []string
 	// sessions runs provider sessions outside the daemon; nil keeps them in it.
-	sessions SessionHost
+	sessionHost SessionHost
 	// shimDir holds the EveryAPI launch shims; shimErr is why there are none.
 	shimDir string
 	shimErr error
 	// ctx bounds background catalog probes; Close cancels it when the registry is replaced or the daemon stops.
 	ctx    context.Context
 	cancel context.CancelFunc
+
+	snapCacheMu sync.RWMutex
+	snapCache   *registrySnapCache
+}
+
+type snapBinStamp struct {
+	bin     string
+	dev     uint64
+	ino     uint64
+	size    int64
+	modNano int64
+}
+
+type registrySnapCache struct {
+	regGen    uint64
+	pathGen   uint64
+	verGen    uint64
+	updGen    uint64
+	catGen    uint64
+	fetchedAt string
+	bins      []snapBinStamp
+	entries   []protocol.ProviderSnapshotEntry
 }
 
 // builtinKinds lists the built-in provider adapters in display order.
@@ -249,7 +273,8 @@ func derivedProvider(id string, conf protocol.ProviderUserConf, home string) (Pr
 // NewPracticeRegistry keeps only the bundled rehearsal provider, including after plugin updates.
 func NewPracticeRegistry() *Registry {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Registry{practiceOnly: true, ctx: ctx, cancel: cancel, providers: map[string]Provider{"demo": NewMockProvider()}, order: []string{"demo"}, versionCache: make(map[string]string)}
+	mock := NewMockProvider()
+	return &Registry{practiceOnly: true, ctx: ctx, cancel: cancel, providers: map[string]Provider{"demo": mock}, order: []string{"demo"}, provsCache: []Provider{mock}, versionCache: make(map[string]string)}
 }
 
 // NewRegistry creates the provider registry: built-in providers (Claude, Codex, OpenCode, Cursor, Kimi, Pi, OMP, Gemini, Kaji) with their providers.<id> overrides, legacy custom ACP entries, provider profiles declared with `extends`, and the Demo provider.
@@ -260,7 +285,7 @@ func NewRegistry(cfg protocol.DaemonConfig) *Registry {
 // NewRegistryWithSessions is NewRegistry for the daemon whose data directory is home, with the sessions of the providers that support it running on host.
 func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host SessionHost) *Registry {
 	r := &Registry{
-		sessions:     host,
+		sessionHost:  host,
 		providers:    make(map[string]Provider),
 		versionCache: make(map[string]string),
 	}
@@ -344,14 +369,14 @@ func (r *Registry) newProfile(id, kind string, base Provider, conf protocol.Prov
 
 // hosted returns p with its turns running on the registry's session host, or p itself where there is no host or p has to run in the daemon.
 func (r *Registry) hosted(p Provider) Provider {
-	if r.sessions == nil {
+	if r.sessionHost == nil {
 		return p
 	}
 	adapter, ok := adapterOf(p)
 	if !ok {
 		return p
 	}
-	return r.sessions.Wrap(p, adapter)
+	return r.sessionHost.Wrap(p, adapter)
 }
 
 // helperStopper is implemented by providers that keep helper processes alive beyond a single call (Claude's per-agent sessions). With force every helper stops now; without it helpers still in use stop once released.
@@ -413,13 +438,22 @@ func (r *Registry) shutdown(force bool) {
 }
 
 // Sessions returns the host that runs provider sessions outside the daemon, or nil.
-func (r *Registry) Sessions() SessionHost { return r.sessions }
+func (r *Registry) SessionHost() SessionHost { return r.sessionHost }
 
 // InvalidProfiles lists providers.<id> entries that could not be registered and why.
 func (r *Registry) InvalidProfiles() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return append([]string(nil), r.invalid...)
+}
+
+func (r *Registry) rebuildProvsLocked() {
+	provs := make([]Provider, len(r.order))
+	for i, id := range r.order {
+		provs[i] = r.providers[id]
+	}
+	r.provsCache = provs
+	r.regGen++
 }
 
 func (r *Registry) Register(p Provider) {
@@ -436,6 +470,7 @@ func (r *Registry) Register(p Provider) {
 		r.order = append(r.order, id)
 	}
 	r.providers[id] = p
+	r.rebuildProvsLocked()
 }
 
 func (r *Registry) Unregister(id string) {
@@ -455,6 +490,7 @@ func (r *Registry) Unregister(id string) {
 		}
 	}
 	r.order = next
+	r.rebuildProvsLocked()
 }
 
 func (r *Registry) Get(id string) (Provider, bool) {
@@ -464,19 +500,78 @@ func (r *Registry) Get(id string) (Provider, bool) {
 	return p, ok
 }
 
+func providerIsSnapshotCacheable(p Provider) bool {
+	pp, ok := p.(*profileProvider)
+	if !ok {
+		return false
+	}
+	switch pp.base.(type) {
+	case *ClaudeProvider, *CodexProvider, *OpenCodeProvider, *ACPProvider, *PiRPCProvider, *KajiProvider, *MockProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+func snapBinsUnchanged(bins []snapBinStamp) bool {
+	for i := range bins {
+		b := &bins[i]
+		meta := fastStat(b.bin)
+		if !meta.exists || meta.dev != b.dev || meta.ino != b.ino || meta.size != b.size || meta.modNano != b.modNano {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEntry {
-	endBatch := beginPathLookupBatch()
+	pathGen, endBatch := beginPathLookupBatch()
 	defer endBatch()
 
 	r.mu.RLock()
-	provs := make([]Provider, 0, len(r.order))
-	for _, id := range r.order {
-		provs = append(provs, r.providers[id])
+	provs := r.provsCache
+	regGen := r.regGen
+	if len(provs) != len(r.order) {
+		provs = make([]Provider, len(r.order))
+		for i, id := range r.order {
+			provs[i] = r.providers[id]
+		}
 	}
 	r.mu.RUnlock()
 
+	autoRefresh := autoRefreshEnabled()
+	verGen := verCacheGen.Load()
+	updGen := updateCacheGen.Load()
+	catGen := catalogCacheGen.Load()
+
+	if !autoRefresh {
+		r.snapCacheMu.RLock()
+		sc := r.snapCache
+		r.snapCacheMu.RUnlock()
+		if sc != nil &&
+			sc.regGen == regGen &&
+			sc.pathGen == pathGen &&
+			sc.verGen == verGen &&
+			sc.updGen == updGen &&
+			sc.catGen == catGen &&
+			snapBinsUnchanged(sc.bins) {
+			out := make([]protocol.ProviderSnapshotEntry, len(sc.entries))
+			copy(out, sc.entries)
+			if now := nowISO(); now != sc.fetchedAt {
+				for i := range out {
+					out[i].FetchedAt = now
+				}
+			}
+			return out
+		}
+	}
+
 	out := make([]protocol.ProviderSnapshotEntry, len(provs))
+	cacheable := !autoRefresh
 	for i, p := range provs {
+		if cacheable && !providerIsSnapshotCacheable(p) {
+			cacheable = false
+		}
 		snap := p.Snapshot(ctx)
 		if pp, ok := p.(*profileProvider); ok {
 			decorateWithKind(pp.kind, &snap)
@@ -484,6 +579,60 @@ func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEnt
 			r.decorate(&snap)
 		}
 		out[i] = snap
+	}
+
+	if cacheable {
+		var seenBins [16]string
+		seenCount := 0
+		var bins []snapBinStamp
+		for i := range out {
+			bin := out[i].BinaryPath
+			if bin == "" {
+				continue
+			}
+			dup := false
+			for j := 0; j < seenCount; j++ {
+				if seenBins[j] == bin {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				continue
+			}
+			if seenCount < len(seenBins) {
+				seenBins[seenCount] = bin
+				seenCount++
+			}
+			meta := fastStat(bin)
+			if meta.exists {
+				bins = append(bins, snapBinStamp{
+					bin:     bin,
+					dev:     meta.dev,
+					ino:     meta.ino,
+					size:    meta.size,
+					modNano: meta.modNano,
+				})
+			}
+		}
+		cached := make([]protocol.ProviderSnapshotEntry, len(out))
+		copy(cached, out)
+		fetchedAt := ""
+		if len(out) > 0 {
+			fetchedAt = out[0].FetchedAt
+		}
+		r.snapCacheMu.Lock()
+		r.snapCache = &registrySnapCache{
+			regGen:    regGen,
+			pathGen:   pathGen,
+			verGen:    verGen,
+			updGen:    updGen,
+			catGen:    catGen,
+			fetchedAt: fetchedAt,
+			bins:      bins,
+			entries:   cached,
+		}
+		r.snapCacheMu.Unlock()
 	}
 	return out
 }
@@ -518,7 +667,7 @@ func (r *Registry) ListAllSessions(ctx context.Context, cwd string) []protocol.P
 
 	var out []protocol.ProviderSessionSummary
 	for _, p := range provs {
-		list, err := p.ListSessions(ctx, cwd)
+		list, err := p.ListProviderSessions(ctx, cwd)
 		if err == nil && len(list) > 0 {
 			out = append(out, list...)
 		}
@@ -543,6 +692,13 @@ var (
 	pathCacheDirs   []pathDirStamp
 	pathCacheByName = make(map[string]lookPathEntry)
 	pathBatchDepth  atomic.Int32
+	pathCacheGen    atomic.Uint64
+	verCacheGen     atomic.Uint64
+	updateCacheGen  atomic.Uint64
+	catalogCacheGen atomic.Uint64
+
+	batchStampMu  sync.RWMutex
+	batchStampMap = make(map[string]string)
 )
 
 func scanPathDirStamps(pathEnv string) []pathDirStamp {
@@ -582,29 +738,40 @@ func pathDirsUnchanged(dirs []pathDirStamp) bool {
 }
 
 // validatePathCache ensures pathCacheByName matches the current PATH and every PATH directory's modification time.
-func validatePathCache(pathEnv string) {
+func validatePathCache(pathEnv string) uint64 {
 	pathCacheMu.RLock()
 	sameEnv := pathCacheEnv == pathEnv && pathCacheDirs != nil
 	dirs := pathCacheDirs
+	gen := pathCacheGen.Load()
 	pathCacheMu.RUnlock()
 
 	if sameEnv && pathDirsUnchanged(dirs) {
-		return
+		return gen
 	}
 	freshDirs := scanPathDirStamps(pathEnv)
 	pathCacheMu.Lock()
 	pathCacheEnv = pathEnv
 	pathCacheDirs = freshDirs
 	clear(pathCacheByName)
+	gen = pathCacheGen.Add(1)
 	pathCacheMu.Unlock()
+	return gen
 }
 
 // beginPathLookupBatch validates PATH directory timestamps once for a batch of provider lookups (such as Registry.Snapshots).
-func beginPathLookupBatch() func() {
-	validatePathCache(os.Getenv("PATH"))
-	pathBatchDepth.Add(1)
-	return func() {
-		pathBatchDepth.Add(-1)
+func beginPathLookupBatch() (uint64, func()) {
+	gen := validatePathCache(os.Getenv("PATH"))
+	if pathBatchDepth.Add(1) == 1 {
+		batchStampMu.Lock()
+		clear(batchStampMap)
+		batchStampMu.Unlock()
+	}
+	return gen, func() {
+		if pathBatchDepth.Add(-1) == 0 {
+			batchStampMu.Lock()
+			clear(batchStampMap)
+			batchStampMu.Unlock()
+		}
 	}
 }
 
@@ -692,6 +859,15 @@ var (
 
 // binaryStamp identifies the installed file behind bin by its resolved path and modification time, so a version cached under it does not outlive an upgrade made outside Kaji.
 func binaryStamp(bin string) string {
+	inBatch := pathBatchDepth.Load() > 0
+	if inBatch {
+		batchStampMu.RLock()
+		if s, ok := batchStampMap[bin]; ok {
+			batchStampMu.RUnlock()
+			return s
+		}
+		batchStampMu.RUnlock()
+	}
 	meta := fastStat(bin)
 	if !meta.exists {
 		return bin
@@ -700,6 +876,11 @@ func binaryStamp(bin string) string {
 	cached, ok := binaryStampMap[bin]
 	binaryStampMu.RUnlock()
 	if ok && cached.dev == meta.dev && cached.ino == meta.ino && cached.size == meta.size && cached.modNano == meta.modNano {
+		if inBatch {
+			batchStampMu.Lock()
+			batchStampMap[bin] = cached.stamp
+			batchStampMu.Unlock()
+		}
 		return cached.stamp
 	}
 	real, err := filepath.EvalSymlinks(bin)
@@ -720,6 +901,11 @@ func binaryStamp(bin string) string {
 		stamp:   stamp,
 	}
 	binaryStampMu.Unlock()
+	if inBatch {
+		batchStampMu.Lock()
+		batchStampMap[bin] = stamp
+		batchStampMu.Unlock()
+	}
 	return stamp
 }
 
@@ -759,6 +945,7 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 				verCacheMu.Lock()
 				verCache[key] = ver
 				delete(verProbing, key)
+				verCacheGen.Add(1)
 				verCacheMu.Unlock()
 			}(bin)
 		}
@@ -767,15 +954,15 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 	return ""
 }
 
-var defaultAgentModes = []protocol.AgentMode{
+var defaultSessionModes = []protocol.SessionMode{
 	{ID: "default", Label: "Default", Description: "Ask before running risky tools"},
 	{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
 	autoMode,
 	{ID: "full-access", Label: "Full access", Description: "Auto-approve edits and commands"},
 }
 
-func defaultModes() []protocol.AgentMode {
-	return defaultAgentModes
+func defaultModes() []protocol.SessionMode {
+	return defaultSessionModes
 }
 
 type cachedISOSecond struct {
@@ -796,14 +983,14 @@ func nowISO() string {
 	return s
 }
 
-func appendAttachmentsToPrompt(prompt string, attachments []protocol.AgentAttachment) string {
+func appendAttachmentsToPrompt(prompt string, attachments []protocol.SessionAttachment) string {
 	if len(attachments) == 0 {
 		return prompt
 	}
 	var b strings.Builder
 	b.WriteString(prompt)
-	// Forge issues and change requests carry their content inline, and quoted responses and agent references are reference blocks, so they render as text instead of file references.
-	var files []protocol.AgentAttachment
+	// Forge issues and change requests carry their content inline, and quoted responses and session references are reference blocks, so they render as text instead of file references.
+	var files []protocol.SessionAttachment
 	for _, a := range attachments {
 		if protocol.IsForgeAttachment(a) {
 			b.WriteString("\n\n")

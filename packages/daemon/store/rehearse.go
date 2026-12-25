@@ -38,8 +38,8 @@ func Rehearse(homeDir string) error {
 	defer s.Close()
 	_, _, projects := s.ScanProjects()
 	_, _, workspaces := s.ScanWorkspaces(true)
-	_, _, agents := s.ScanAgents("", true)
-	if err := errors.Join(projects, workspaces, agents); err != nil {
+	_, _, sessions := s.ScanSessions("", true)
+	if err := errors.Join(projects, workspaces, sessions); err != nil {
 		return fmt.Errorf("read a copy of the database: %w", err)
 	}
 	return nil

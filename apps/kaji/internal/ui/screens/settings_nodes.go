@@ -122,10 +122,10 @@ func nodeCard(cx *core.Scope, item func() state.Node, compact bool) core.Node {
 					if st == nil {
 						return ""
 					}
-					if st.RunningAgents > 0 {
-						return locales.NodeSessions(cx, st.Agents) + " · " + locales.NodeRunning(cx, strconv.Itoa(st.RunningAgents))
+					if st.RunningSessions > 0 {
+						return locales.NodeSessions(cx, st.Sessions) + " · " + locales.NodeRunning(cx, strconv.Itoa(st.RunningSessions))
 					}
-					return locales.NodeSessions(cx, st.Agents)
+					return locales.NodeSessions(cx, st.Sessions)
 				}),
 				nodeCount(cx, lucide.Cpu, func() string {
 					if st := item().Status; st != nil && st.Workers != nil {
@@ -181,7 +181,7 @@ func nodePlacement(cx *core.Scope, id string, item func() state.Node) core.Node 
 		nodeCount(cx, lucide.Gauge, func() string { return locales.PlacementUsed(cx, nodePercent(100*place().Load.Score)) }),
 		nodeCount(cx, lucide.Bot, func() string {
 			l := place().Load
-			return locales.PlacementAgents(cx, strconv.Itoa(l.Running+l.Reserved), strconv.Itoa(l.Caps.MaxSessions))
+			return locales.PlacementSessions(cx, strconv.Itoa(l.Running+l.Reserved), strconv.Itoa(l.Caps.MaxSessions))
 		}),
 		nodeCount(cx, lucide.ListOrdered, func() string {
 			if q := place().Load.Queued; q > 0 {

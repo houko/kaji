@@ -6,7 +6,7 @@ import (
 )
 
 var (
-	benchSimpleDoc = []byte("---\nname: kaji-review\ndescription: Review workspace diffs for correctness, performance bottlenecks, and missing tests.\nlicense: MIT\nversion: 1.2.0\n---\n# Kaji Review\n\n" + strings.Repeat("Review every changed file carefully and note concrete findings.\n", 120))
+	benchSimpleDoc  = []byte("---\nname: kaji-review\ndescription: Review workspace diffs for correctness, performance bottlenecks, and missing tests.\nlicense: MIT\nversion: 1.2.0\n---\n# Kaji Review\n\n" + strings.Repeat("Review every changed file carefully and note concrete findings.\n", 120))
 	benchInvalidDoc = []byte("---\nname: triage\ndescription: Fix an issue: triage then patch\nargument-hint: [pr-number] [priority]\nallowed-tools: [Bash, Read, Edit]\n---\n# Triage\n\nInspect the issue.\n")
 	benchNoFrontDoc = []byte("# Heading\n\n" + strings.Repeat("Markdown paragraph content without any front matter.\n", 150))
 	benchLeadBody   = []byte("\n\n# Main Title\n## Subtitle\n\nFirst real paragraph summarizing the skill and its purpose.\n" + strings.Repeat("More body text describing detailed instructions and examples.\n", 250))

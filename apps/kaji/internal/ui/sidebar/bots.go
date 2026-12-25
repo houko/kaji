@@ -239,7 +239,7 @@ func botGroupSidebarRow(cx *core.Scope, app *state.AppState, item func() protoco
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					core.Show{
-						When: func() bool { return len(app.Bots.GroupActiveAgents(item().ID)) > 0 },
+						When: func() bool { return len(app.Bots.GroupActiveSessions(item().ID)) > 0 },
 						Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 10} },
 					},
 					core.Text{

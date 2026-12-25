@@ -19,9 +19,9 @@ func (d *Daemon) startRemoteDesktop(workerBin string) {
 		backend = remotedesktop.NewBackend()
 	}
 	d.remoteDesktop = remotedesktop.New(remotedesktop.Options{
-		Backend:       backend,
-		Enabled:       func() bool { return d.cfgMgr.Config().RemoteDesktop },
-		AgentsEnabled: func() bool { return d.cfgMgr.Config().AgentComputerUse },
+		Backend:         backend,
+		Enabled:         func() bool { return d.cfgMgr.Config().RemoteDesktop },
+		SessionsEnabled: func() bool { return d.cfgMgr.Config().SessionComputerUse },
 		SessionsChanged: func(sessions []protocol.RemoteDesktopSession) {
 			d.broadcastSessionEvent(protocol.MsgRemoteDesktopSessionsEvent, protocol.RemoteDesktopStatus{Enabled: d.cfgMgr.Config().RemoteDesktop, Sessions: sessions})
 		},
@@ -29,29 +29,29 @@ func (d *Daemon) startRemoteDesktop(workerBin string) {
 	d.startRemoteVideo(workerBin)
 }
 
-// remoteDesktopConfigChanged ends every stream once the host turns remote desktop off, and every agent's control once it turns computer use off, which also lets back in the agents its user stopped.
+// remoteDesktopConfigChanged ends every stream once the host turns remote desktop off, and every session's control once it turns computer use off, which also lets back in the sessions its user stopped.
 func (d *Daemon) remoteDesktopConfigChanged(cfg protocol.DaemonConfig) {
 	if !cfg.RemoteDesktop {
 		go d.remoteDesktop.StopStreams("remote desktop was turned off on this computer")
 	}
-	if !cfg.AgentComputerUse {
-		d.remoteDesktop.AgentsTurnedOff()
+	if !cfg.SessionComputerUse {
+		d.remoteDesktop.SessionsTurnedOff()
 	}
 }
 
 // daemonComputerTools serves the computer_* MCP tools from the remote desktop service, which starts after the MCP server is built.
 type daemonComputerTools struct{ d *Daemon }
 
-func (c daemonComputerTools) Displays(a remotedesktop.Agent) ([]protocol.RemoteDisplay, error) {
-	return c.d.remoteDesktop.AgentDisplays(a)
+func (c daemonComputerTools) Displays(a remotedesktop.Controller) ([]protocol.RemoteDisplay, error) {
+	return c.d.remoteDesktop.SessionDisplays(a)
 }
 
-func (c daemonComputerTools) Screenshot(a remotedesktop.Agent, displayID int) (remotedesktop.AgentShot, error) {
-	return c.d.remoteDesktop.AgentScreenshot(a, displayID)
+func (c daemonComputerTools) Screenshot(a remotedesktop.Controller, displayID int) (remotedesktop.SessionShot, error) {
+	return c.d.remoteDesktop.SessionScreenshot(a, displayID)
 }
 
-func (c daemonComputerTools) Input(a remotedesktop.Agent, displayID int, in protocol.RemoteDesktopInput) error {
-	return c.d.remoteDesktop.AgentInput(a, displayID, in)
+func (c daemonComputerTools) Input(a remotedesktop.Controller, displayID int, in protocol.RemoteDesktopInput) error {
+	return c.d.remoteDesktop.SessionInput(a, displayID, in)
 }
 
 // handleRemoteDesktopSessionRPC serves the remote_desktop.* requests.

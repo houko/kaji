@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// daemonUpdateNotice shows the local daemon's pending update among the sidebar's notices (Alma's idle-gated update): what it waits for, a Restart now that asks first while work runs, and how a failed update ended. It shows only while the local host is active: the busy report and the agents it names are the active host's, and Restart now acts on the local daemon.
+// daemonUpdateNotice shows the local daemon's pending update among the sidebar's notices (Alma's idle-gated update): what it waits for, a Restart now that asks first while work runs, and how a failed update ended. It shows only while the local host is active: the busy report and the sessions it names are the active host's, and Restart now acts on the local daemon.
 func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 	u := app.Lifecycle.Updates
 	dismiss := func() {

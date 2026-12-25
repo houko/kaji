@@ -118,35 +118,36 @@ func TurnDiffFileTree(t *testing.T) {
 	app.Screenshot("turn-diff-file-tree/diff-hide-tests-collapsed")
 }
 
-// finishedTurnID waits for the only agent's turn to get its end checkpoint and checks the turn's diff stat.
+// finishedTurnID waits for the only session's turn to get its end checkpoint and checks the turn's diff stat.
 func finishedTurnID(t *testing.T, d *server.Daemon, files, additions, deletions int) string {
 	t.Helper()
 	cl := fixture.DialTestDaemon(t, d)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	var (
+		turn    *protocol.TimelineItem
+		lastErr error
+	)
+	if !fixture.Poll(10*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		agents, err := cl.ListAgents(ctx, "", false)
-		var turn *protocol.TimelineItem
-		if err == nil && len(agents) == 1 {
-			resp, ferr := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agents[0].ID, Limit: 200})
-			err = ferr
-			for i := range resp.Rows {
-				if it := resp.Rows[i].Item; it.CheckpointRef != "" && it.EndCheckpointRef != "" {
-					turn = &it
-				}
+		defer cancel()
+		sessions, err := cl.ListSessions(ctx, "", false)
+		lastErr = err
+		if err != nil || len(sessions) != 1 {
+			return false
+		}
+		resp, ferr := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessions[0].ID, Limit: 200})
+		lastErr = ferr
+		for i := range resp.Rows {
+			if it := resp.Rows[i].Item; it.CheckpointRef != "" && it.EndCheckpointRef != "" {
+				turn = &it
 			}
 		}
-		cancel()
-		if turn != nil {
-			st := turn.TurnDiff
-			if st == nil || st.Files != files || st.Additions != additions || st.Deletions != deletions || st.SharedWorktree {
-				t.Fatalf("turn stat = %+v, want %d files +%d -%d", st, files, additions, deletions)
-			}
-			return turn.TurnID
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no finished turn with checkpoints (err %v)", err)
-		}
-		time.Sleep(100 * time.Millisecond)
+		return turn != nil
+	}) {
+		t.Fatalf("no finished turn with checkpoints (err %v)", lastErr)
 	}
+	st := turn.TurnDiff
+	if st == nil || st.Files != files || st.Additions != additions || st.Deletions != deletions || st.SharedWorktree {
+		t.Fatalf("turn stat = %+v, want %d files +%d -%d", st, files, additions, deletions)
+	}
+	return turn.TurnID
 }

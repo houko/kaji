@@ -27,7 +27,7 @@ type renderVisualResult struct {
 	Images   int    `json:"images,omitempty"`
 }
 
-// registerVisualTools adds render_visual, which publishes an agent-authored HTML visual into the calling agent's chat.
+// registerVisualTools adds render_visual, which publishes a session-authored HTML visual into the calling session's chat.
 func (s *Server) registerVisualTools(c *catalog) {
 	if c.caller == "" {
 		return
@@ -38,7 +38,7 @@ func (s *Server) registerVisualTools(c *catalog) {
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in renderVisualInput) (*sdkmcp.CallToolResult, any, error) {
 		snap, ok := s.callerSnapshot(c)
 		if !ok {
-			return nil, nil, errors.New("render_visual is only available to Kaji agents")
+			return nil, nil, errors.New("render_visual is only available to Kaji sessions")
 		}
 		title := strings.TrimSpace(in.Title)
 		if title == "" {
@@ -56,7 +56,7 @@ func (s *Server) registerVisualTools(c *catalog) {
 		if err := writeVisualPage(ws.Cwd, id, page.HTML); err != nil {
 			return nil, nil, err
 		}
-		if _, err := s.agents.AppendVisualTimeline(snap.ID, id, title, in.Height); err != nil {
+		if _, err := s.sessions.AppendVisualTimeline(snap.ID, id, title, in.Height); err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(renderVisualResult{VisualID: id, Path: protocol.VisualPath(id), Bytes: len(page.HTML), Images: page.Images}), nil, nil

@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -24,7 +24,7 @@ func TestRunPromptQueuesBehindOwnTurn(t *testing.T) {
 	mock.StepDelay = 400 * time.Millisecond
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
 	reg.Register(mock)
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,18 +39,18 @@ func TestRunPromptQueuesBehindOwnTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ag, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "long task"})
+	ag, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "long task"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		snap, _ := am.Get(ag.ID)
-		if snap.Status == protocol.AgentStatusRunning {
+		if snap.Status == protocol.SessionStatusRunning {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("agent never started: %s", snap.Status)
+			t.Fatalf("session never started: %s", snap.Status)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -69,11 +69,11 @@ func TestRunPromptQueuesBehindOwnTurn(t *testing.T) {
 	}
 
 	var res struct {
-		Agent agentSummary `json:"agent"`
-		Text  string       `json:"text"`
+		Session sessionSummary `json:"session"`
+		Text    string         `json:"text"`
 	}
 	call(t, cs, "run_prompt", map[string]any{"name": "follow-up", "fields": map[string]string{"target": "the logs"}}, &res)
-	if res.Text != "Now check the logs" || res.Agent.AgentID != ag.ID || res.Agent.Status != protocol.AgentStatusRunning || res.Agent.QueuedMessages != 1 {
+	if res.Text != "Now check the logs" || res.Session.SessionID != ag.ID || res.Session.Status != protocol.SessionStatusRunning || res.Session.QueuedMessages != 1 {
 		t.Fatalf("run_prompt on itself = %+v", res)
 	}
 	waitSettled(t, am, ag.ID)

@@ -47,15 +47,19 @@ func replaceDraftDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // composerItems are the command center's composer commands while a workspace is open: stash the prompt, copy a prompt link for it, restore a stashed prompt, and run a saved prompt.
 func composerItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	return appendComposerItems(cx, app, nil)
+}
+
+func appendComposerItems(cx *core.Scope, app *state.AppState, out []base.CommandItem) []base.CommandItem {
 	if app.ActiveNav.Get() != state.NavWorkspace || app.SelectedWorkspaceID.Get() == "" {
-		return nil
+		return out
 	}
 	group := locales.ShortcutGroupComposer(cx)
-	var out []base.CommandItem
-	if strings.TrimSpace(app.ComposerDraft.Get()) != "" || len(app.PendingAttachments.Get()) > 0 {
+	draft := strings.TrimSpace(app.ComposerDraft.Get())
+	if draft != "" || len(app.PendingAttachments.Get()) > 0 {
 		out = append(out, base.CommandItem{ID: "composer:stash", Label: locales.ComposerStash(cx), Group: group, Icon: lucide.Archive()})
 	}
-	if strings.TrimSpace(app.ComposerDraft.Get()) != "" {
+	if draft != "" {
 		out = append(out, base.CommandItem{ID: "composer:copy-prompt-link", Label: locales.ComposerCopyPromptLink(cx), Group: group, Icon: lucide.Link()})
 	}
 	for _, e := range app.Chat.StashEntries() {
@@ -65,7 +69,7 @@ func composerItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 		}
 		out = append(out, base.CommandItem{ID: "stash:" + e.ID, Label: label, Description: locales.ComposerStashList(cx), Keywords: []string{e.Text}, Group: group, Icon: lucide.ArchiveRestore()})
 	}
-	// Saved prompts run in the agent on screen, or start an agent from a new-agent draft.
+	// Saved prompts run in the session on screen, or start a session from a new-session draft.
 	prompts := locales.SavedPromptsSection(cx)
 	for _, sp := range app.Prompts.List.Get() {
 		out = append(out, base.CommandItem{ID: "prompt:" + sp.Name, Label: sp.DisplayTitle(), Description: "/" + sp.Name + " · " + state.SavedPromptScopeLabel(cx, sp), Keywords: []string{sp.Name, sp.Description}, Group: prompts, Icon: lucide.ScrollText()})

@@ -90,7 +90,7 @@ func (d *Daemon) sendSessionEvent(client *wsClient, eventType string, data any) 
 	return nil
 }
 
-// ExecuteBrowserTool runs one browser_* command through the broker as an agent tool call would, regardless of the browserTools setting.
+// ExecuteBrowserTool runs one browser_* command through the broker as a session tool call would, regardless of the browserTools setting.
 func (d *Daemon) ExecuteBrowserTool(ctx context.Context, in browsertools.ExecuteInput) protocol.BrowserAutomationResponse {
 	return d.browserTools.Execute(ctx, in)
 }

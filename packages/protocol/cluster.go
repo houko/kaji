@@ -42,10 +42,10 @@ type ClusterMember struct {
 	Version   string    `json:"version"`
 	State     string    `json:"state"`
 	StartedAt time.Time `json:"startedAt"`
-	// Workers counts the processes that run agents and terminals and that the balancer connects to this daemon. They outlive it.
-	Workers       int `json:"workers"`
-	RunningAgents int `json:"runningAgents"`
-	Terminals     int `json:"terminals"`
+	// Workers counts the processes that run sessions and terminals and that the balancer connects to this daemon. They outlive it.
+	Workers         int `json:"workers"`
+	RunningSessions int `json:"runningSessions"`
+	Terminals       int `json:"terminals"`
 	// Scripts counts the running scripts this daemon started, which end with it.
 	Scripts int `json:"scripts"`
 }

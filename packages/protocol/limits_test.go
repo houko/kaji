@@ -2,14 +2,14 @@ package protocol
 
 import "testing"
 
-func TestAgentLimitsHeldAndEffective(t *testing.T) {
-	cfg := DaemonConfig{TurnMaxMinutes: 30, TurnMaxCostUSD: 2, AgentMaxCostUSD: 10}
-	var none *AgentLimits
+func TestSessionLimitsHeldAndEffective(t *testing.T) {
+	cfg := DaemonConfig{TurnMaxMinutes: 30, TurnMaxCostUSD: 2, SessionMaxCostUSD: 10}
+	var none *SessionLimits
 	if none.TurnMinutes(cfg) != 30 || none.TurnCost(cfg) != 2 || none.MaxCost(cfg) != 10 || none.Held(cfg) != nil {
-		t.Fatal("an agent without limits does not follow the daemon")
+		t.Fatal("a session without limits does not follow the daemon")
 	}
 	zero, five := 0, 5.0
-	l := &AgentLimits{TurnMaxMinutes: &zero, MaxCostUSD: &five, CostUsedUSD: 5, Budget: &ChildBudget{Turns: 2, TurnsUsed: 2}}
+	l := &SessionLimits{TurnMaxMinutes: &zero, MaxCostUSD: &five, CostUsedUSD: 5, Budget: &ChildBudget{Turns: 2, TurnsUsed: 2}}
 	if l.TurnMinutes(cfg) != 0 || l.TurnCost(cfg) != 2 || l.MaxCost(cfg) != 5 {
 		t.Fatalf("overrides: %d %v %v", l.TurnMinutes(cfg), l.TurnCost(cfg), l.MaxCost(cfg))
 	}
@@ -45,9 +45,9 @@ func TestTurnLimitText(t *testing.T) {
 	}
 }
 
-func TestAgentLimitsSetRequestValidate(t *testing.T) {
+func TestSessionLimitsSetRequestValidate(t *testing.T) {
 	big, neg := MaxTurnMaxMinutes+1, -0.5
-	for _, req := range []AgentLimitsSetRequest{{TurnMaxMinutes: &big}, {MaxCostUSD: &neg}, {Budget: &ChildBudget{Turns: -1}}} {
+	for _, req := range []SessionLimitsSetRequest{{TurnMaxMinutes: &big}, {MaxCostUSD: &neg}, {Budget: &ChildBudget{Turns: -1}}} {
 		if req.Validate() == nil {
 			t.Errorf("accepted %+v", req)
 		}

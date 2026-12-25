@@ -45,7 +45,7 @@ var ChangedDefaults = []ChangedDefault{
 	{ActionID: "workspace.done_next", New: "mod+e", Family: "workspace.done_next"},
 	{ActionID: "workspace.archive.undo", New: "mod+z", Family: "workspace.archive.undo"},
 	{ActionID: "attention.focus", New: "mod+shift+a", Family: "attention.focus"},
-	{ActionID: "agent.config", New: "mod+shift+m", Family: "agent.config"},
+	{ActionID: "session.config", New: "mod+shift+m", Family: "session.config"},
 	{ActionID: "split.review", New: "mod+\\", Family: "split.review"},
 	{ActionID: "split.close", New: "mod+w", Family: "split.close"},
 }

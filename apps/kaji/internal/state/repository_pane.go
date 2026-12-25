@@ -46,16 +46,26 @@ func (s *AppState) RepositoryPaneShown() bool {
 	return s.ActivePane.Get() == PaneRepository || s.SplitPane.Get() == PaneRepository
 }
 
-// AgentsWorkingIn names the agents at work in the checkout whose top directory is tops, in every spelling known, and in workspace wsID unless it is empty. An agent in a folder of the checkout counts, one in another of the repository's worktrees that lies inside it does not.
-func (s *AppState) AgentsWorkingIn(wsID string, tops, worktrees []string) []string {
+// SessionsWorkingIn names the sessions at work in the checkout whose top directory is tops, in every spelling known, and in workspace wsID unless it is empty. A session in a folder of the checkout counts, one in another of the repository's worktrees that lies inside it does not.
+func (s *AppState) SessionsWorkingIn(wsID string, tops, worktrees []string) []string {
+	normTops := make([]string, 0, len(tops))
+	for _, top := range tops {
+		if top = checkoutPath(top); top != "" {
+			normTops = append(normTops, top)
+		}
+	}
+	normTrees := make([]string, 0, len(worktrees))
+	for _, tree := range worktrees {
+		if tree = checkoutPath(tree); tree != "" {
+			normTrees = append(normTrees, tree)
+		}
+	}
 	inside := func(cwd string) bool {
-		for _, top := range tops {
-			top = checkoutPath(top)
-			if top == "" || !pathWithin(cwd, top) {
+		for _, top := range normTops {
+			if !pathWithin(cwd, top) {
 				continue
 			}
-			if !slices.ContainsFunc(worktrees, func(tree string) bool {
-				tree = checkoutPath(tree)
+			if !slices.ContainsFunc(normTrees, func(tree string) bool {
 				return tree != top && pathWithin(tree, top) && pathWithin(cwd, tree)
 			}) {
 				return true
@@ -64,8 +74,8 @@ func (s *AppState) AgentsWorkingIn(wsID string, tops, worktrees []string) []stri
 		return false
 	}
 	var names []string
-	for _, a := range s.Agents.GetUntracked() {
-		if a.Archived || !protocol.AgentWorking(a) {
+	for _, a := range s.Sessions.GetUntracked() {
+		if a.Archived || !protocol.SessionWorking(a) {
 			continue
 		}
 		if wsID != "" && a.WorkspaceID == wsID || inside(checkoutPath(a.Cwd)) {

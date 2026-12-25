@@ -34,21 +34,21 @@ func (s *AppState) OpenProjects(tab string) {
 	s.ActiveNav.Set(NavProjects)
 }
 
-// WorkspaceSchedules are the schedules still to run that are bound to workspace wsID, by their own workspace or the agent they prompt, soonest next run first and those without one last.
-func WorkspaceSchedules(schedules []protocol.Schedule, agents []protocol.AgentSnapshot, wsID string) []protocol.Schedule {
+// WorkspaceSchedules are the schedules still to run that are bound to workspace wsID, by their own workspace or the session they prompt, soonest next run first and those without one last.
+func WorkspaceSchedules(schedules []protocol.Schedule, sessions []protocol.SessionSnapshot, wsID string) []protocol.Schedule {
 	if wsID == "" {
 		return nil
 	}
-	agentWS := map[string]string{}
-	for _, a := range agents {
-		agentWS[a.ID] = a.WorkspaceID
+	sessionWS := map[string]string{}
+	for _, a := range sessions {
+		sessionWS[a.ID] = a.WorkspaceID
 	}
 	var out []protocol.Schedule
 	for _, sc := range schedules {
 		if sc.Completed {
 			continue
 		}
-		if sc.WorkspaceID == wsID || sc.TargetAgentID != "" && agentWS[sc.TargetAgentID] == wsID {
+		if sc.WorkspaceID == wsID || sc.TargetSessionID != "" && sessionWS[sc.TargetSessionID] == wsID {
 			out = append(out, sc)
 		}
 	}

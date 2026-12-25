@@ -19,19 +19,19 @@ const (
 	trayGoal   = "goal"
 )
 
-// composerTray is the one row of chips above the composer for what goes on without waiting on the user: the messages waiting for their host, the agent's queue, its goal, its tracks, its shipping and the checkout's changes. A chip counts its items and opens its drawer above the row, one at a time; the diff chip opens the Diff pane.
+// composerTray is the one row of chips above the composer for what goes on without waiting on the user: the messages waiting for their host, the session's queue, its goal, its tracks, its shipping and the checkout's changes. A chip counts its items and opens its drawer above the row, one at a time; the diff chip opens the Diff pane.
 func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow) core.Node {
-	agentID := app.SelectedAgentID.Get
+	sessionID := app.SelectedSessionID.Get
 	tracks := newComposerTracks(cx, app, timeline)
 	open := core.NewSignal(cx, "")
 	queued := func() int {
-		if ag := app.Agent(agentID()); ag != nil {
+		if ag := app.Session(sessionID()); ag != nil {
 			return len(ag.QueuedMessages)
 		}
 		return 0
 	}
-	goal := func() *protocol.AgentGoal {
-		if ag := app.Agent(agentID()); ag != nil {
+	goal := func() *protocol.SessionGoal {
+		if ag := app.Session(sessionID()); ag != nil {
 			return ag.Goal
 		}
 		return nil
@@ -57,7 +57,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 				return true
 			}
 		}
-		return changes() || agentShipping(app, agentID())
+		return changes() || sessionShipping(app, sessionID())
 	}
 	active := func(item string) bool { return open.Get() == item }
 	toggle := func(item string) {
@@ -68,14 +68,14 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 			return item
 		})
 	}
-	// A drawer whose content goes closes, and so does any drawer as another agent comes up.
+	// A drawer whose content goes closes, and so does any drawer as another session comes up.
 	cx.Effect(func() {
 		if cur := open.Get(); cur != "" && !has(cur) {
 			cx.Untrack(func() { open.Set("") })
 		}
 	})
 	cx.Effect(func() {
-		agentID()
+		sessionID()
 		cx.Untrack(func() { open.Set("") })
 	})
 
@@ -100,7 +100,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 	row = append(row, tracks.pills(cx, active, toggle)...)
 	row = append(row,
 		core.Show{
-			When: func() bool { return agentShipping(app, agentID()) },
+			When: func() bool { return sessionShipping(app, sessionID()) },
 			Then: func(cx *core.Scope) core.Node { return shipPill(cx) },
 		},
 		core.Show{When: changes, Then: func(cx *core.Scope) core.Node { return diffPill(cx, app) }},
@@ -114,8 +114,8 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 					Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 6},
 					Children: []core.Node{
 						motion.Reveal{When: func() bool { return active(trayOutbox) }, Then: func(cx *core.Scope) core.Node { return outboxDrawer(cx, app) }},
-						motion.Reveal{When: func() bool { return active(trayQueue) }, Then: func(cx *core.Scope) core.Node { return agentQueueDrawer(cx, app, agentID) }},
-						motion.Reveal{When: func() bool { return active(trayGoal) }, Then: func(cx *core.Scope) core.Node { return goalChip(cx, app, agentID) }},
+						motion.Reveal{When: func() bool { return active(trayQueue) }, Then: func(cx *core.Scope) core.Node { return sessionQueueDrawer(cx, app, sessionID) }},
+						motion.Reveal{When: func() bool { return active(trayGoal) }, Then: func(cx *core.Scope) core.Node { return goalChip(cx, app, sessionID) }},
 						tracks.panel(cx, open.Get),
 						core.View{
 							Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},

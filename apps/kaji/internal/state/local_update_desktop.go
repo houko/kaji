@@ -314,11 +314,11 @@ func (s *AppState) RestartLocalBuild() {
 	if cl == nil || ld == nil || ld.Mode() == localdaemon.ModeExternal {
 		return
 	}
-	server, agent := s.ServerInfo.GetUntracked().ServerID, s.SelectedAgentID.GetUntracked()
+	server, session := s.ServerInfo.GetUntracked().ServerID, s.SelectedSessionID.GetUntracked()
 	u.stop()
 	token := u.generation
 	valid := func() bool {
-		return s.ActiveNav.GetUntracked() == NavSettings && s.SettingsSection.GetUntracked() == SettingsAbout && s.Client() == cl && s.localHandle() == ld && s.ServerInfo.GetUntracked().ServerID == server && s.SelectedAgentID.GetUntracked() == agent && core.Untracked(s.Scope, s.LocalManaged)
+		return s.ActiveNav.GetUntracked() == NavSettings && s.SettingsSection.GetUntracked() == SettingsAbout && s.Client() == cl && s.localHandle() == ld && s.ServerInfo.GetUntracked().ServerID == server && s.SelectedSessionID.GetUntracked() == session && core.Untracked(s.Scope, s.LocalManaged)
 	}
 	var attempt func()
 	attempt = func() {
@@ -356,7 +356,7 @@ func (s *AppState) RestartLocalBuild() {
 					return
 				}
 				if err == nil {
-					err = u.manager.Start(plan, server, agent)
+					err = u.manager.Start(plan, server, session)
 					if err == nil {
 						// Keep the running backend alive for the restarted UI to adopt immediately, and release the restart hold so it stays responsive.
 						_ = devrelease.ReleaseGate(cl)

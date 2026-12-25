@@ -448,7 +448,7 @@ func cutTimelineItemDirect(item *TimelineItem, budget int, m *directMeasure) Tim
 	// "attachments" is first alphabetically among present fields here.
 	if len(out.Attachments) > 0 {
 		remaining -= 11 + boundNodeCost // "attachments": [...]
-		kept := make([]AgentAttachment, 0, len(out.Attachments))
+		kept := make([]SessionAttachment, 0, len(out.Attachments))
 		for i := range out.Attachments {
 			before := remaining
 			a := out.Attachments[i]

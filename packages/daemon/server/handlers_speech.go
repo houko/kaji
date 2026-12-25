@@ -9,20 +9,20 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// voiceAgentRole is the VoiceAgentLabel value of the voice-mode orchestration agent.
-const voiceAgentRole = "orchestrator"
+// voiceSessionRole is the VoiceSessionLabel value of the voice-mode orchestration session.
+const voiceSessionRole = "orchestrator"
 
-// voiceAgentSystemPrompt adapts Paseo's voice-mode instructions (voice-config.ts) to Kaji, where the client speaks the agent's final reply aloud instead of exposing a speak tool.
-const voiceAgentSystemPrompt = "Kaji voice mode is on. You are the Kaji voice assistant. The user talks to you through speech and hears your final reply read aloud; they cannot see tool calls. Treat user input as transcribed speech. If the intent is clear, proceed without extra confirmation. If the transcription seems incomplete, cut off, ambiguous, or may contain a non-obvious mistake or misspelling, ask a short clarifying question before acting. When the Kaji agent tools are available, use them to launch, message, and inspect coding agents on the user's behalf. Reply in concise plain language suitable for speech: no markdown, code blocks, tables, or long lists."
+// voiceSessionSystemPrompt adapts Paseo's voice-mode instructions (voice-config.ts) to Kaji, where the client speaks the session's final reply aloud instead of exposing a speak tool.
+const voiceSessionSystemPrompt = "Kaji voice mode is on. You are the Kaji voice assistant. The user talks to you through speech and hears your final reply read aloud; they cannot see tool calls. Treat user input as transcribed speech. If the intent is clear, proceed without extra confirmation. If the transcription seems incomplete, cut off, ambiguous, or may contain a non-obvious mistake or misspelling, ask a short clarifying question before acting. When the Kaji session tools are available, use them to launch, message, and inspect coding agents on the user's behalf. Reply in concise plain language suitable for speech: no markdown, code blocks, tables, or long lists."
 
-// voiceAgentMu serializes voice agent creation so concurrent ensure calls never create two agents.
-var voiceAgentMu sync.Mutex
+// voiceSessionMu serializes voice session creation so concurrent ensure calls never create two sessions.
+var voiceSessionMu sync.Mutex
 
-// handleSpeechStreamRPC serves streaming dictation, local speech model management, and the voice-mode orchestration agent.
+// handleSpeechStreamRPC serves streaming dictation, local speech model management, and the voice-mode orchestration session.
 func (d *Daemon) handleSpeechStreamRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgDictationStartReq:
@@ -83,11 +83,11 @@ func (d *Daemon) handleSpeechStreamRPC(ctx context.Context, client *wsClient, sm
 		d.sendSessionReply(client, protocol.MsgSpeechLocalModelsDeleteResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
 		return true
 
-	case protocol.MsgVoiceAgentEnsureReq:
-		var req protocol.VoiceAgentEnsureRequest
+	case protocol.MsgVoiceSessionEnsureReq:
+		var req protocol.VoiceSessionEnsureRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.ensureVoiceAgent(req)
-		d.sendSessionReply(client, protocol.MsgVoiceAgentEnsureResp, sm.RequestID, ag, err)
+		ag, err := d.ensureVoiceSession(req)
+		d.sendSessionReply(client, protocol.MsgVoiceSessionEnsureResp, sm.RequestID, ag, err)
 		return true
 	}
 	return false
@@ -112,27 +112,27 @@ func (d *Daemon) trackDictationOwner(client *wsClient) {
 	client.mu.Unlock()
 }
 
-// ensureVoiceAgent returns the workspace's voice-mode orchestration agent, creating it on the configured voice LLM provider when missing.
-func (d *Daemon) ensureVoiceAgent(req protocol.VoiceAgentEnsureRequest) (protocol.AgentSnapshot, error) {
+// ensureVoiceSession returns the workspace's voice-mode orchestration session, creating it on the configured voice LLM provider when missing.
+func (d *Daemon) ensureVoiceSession(req protocol.VoiceSessionEnsureRequest) (protocol.SessionSnapshot, error) {
 	cwd := strings.TrimSpace(req.Cwd)
 	if req.WorkspaceID != "" {
 		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
 		if err != nil {
-			return protocol.AgentSnapshot{}, err
+			return protocol.SessionSnapshot{}, err
 		}
 		if !ok {
-			return protocol.AgentSnapshot{}, errors.New("workspace not found")
+			return protocol.SessionSnapshot{}, errors.New("workspace not found")
 		}
 		cwd = ws.Cwd
 	}
 	if cwd == "" {
-		return protocol.AgentSnapshot{}, errors.New("workspaceId or cwd is required")
+		return protocol.SessionSnapshot{}, errors.New("workspaceId or cwd is required")
 	}
 
-	voiceAgentMu.Lock()
-	defer voiceAgentMu.Unlock()
-	for _, a := range d.agents.List(req.WorkspaceID, false) {
-		if a.Labels[protocol.VoiceAgentLabel] == voiceAgentRole && a.Cwd == cwd {
+	voiceSessionMu.Lock()
+	defer voiceSessionMu.Unlock()
+	for _, a := range d.sessions.List(req.WorkspaceID, false) {
+		if a.Labels[protocol.VoiceSessionLabel] == voiceSessionRole && a.Cwd == cwd {
 			return a, nil
 		}
 	}
@@ -143,19 +143,19 @@ func (d *Daemon) ensureVoiceAgent(req protocol.VoiceAgentEnsureRequest) (protoco
 		provider, model = strings.TrimSpace(vm.LLM.Provider), strings.TrimSpace(vm.LLM.Model)
 	}
 	mcpServers := map[string]protocol.McpServerConfig{
-		"kaji": {Type: "http", URL: "http://" + loopbackAddr(d.listenAddr) + agent.KajiMCPPath},
+		"kaji": {Type: "http", URL: "http://" + loopbackAddr(d.listenAddr) + session.KajiMCPPath},
 	}
-	return d.agents.Create(protocol.CreateAgentRequest{
+	return d.sessions.Create(protocol.CreateSessionRequest{
 		WorkspaceID: req.WorkspaceID,
 		Cwd:         cwd,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider:        provider,
 			Model:           model,
 			Title:           "Voice assistant",
-			SystemPrompt:    voiceAgentSystemPrompt,
+			SystemPrompt:    voiceSessionSystemPrompt,
 			McpServers:      mcpServers,
 			InjectKajiTools: true,
-			Labels:          map[string]string{protocol.VoiceAgentLabel: voiceAgentRole},
+			Labels:          map[string]string{protocol.VoiceSessionLabel: voiceSessionRole},
 		},
 	})
 }

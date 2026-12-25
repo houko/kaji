@@ -21,7 +21,7 @@ import (
 )
 
 // chatPane renders the transcript. On desktop the workspace keeps its conversation and tabs mounted while switching documents.
-func chatPane(cx *core.Scope, app *state.AppState, conversation *agentConversation) core.Node {
+func chatPane(cx *core.Scope, app *state.AppState, conversation *sessionConversation) core.Node {
 	colors := ui.ColorsOf(cx)
 	dropActive := core.NewSignal(cx, false)
 
@@ -83,29 +83,29 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *agentConversati
 					}
 				},
 			},
-			// Child agents link back to their parent and can detach; the parent's subagents live in the composer track.
+			// Child sessions link back to their parent and can detach; the parent's subagents live in the composer track.
 			subagentParentCallout(cx, app),
 
 			// Conversation viewport
-			conversation.Viewport(cx, "agent-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
+			conversation.Viewport(cx, "session-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
 
-			// Review findings of an agent under review
+			// Review findings of a session under review
 			reviewRunBar(cx, app),
 		},
 	}
 }
 
-// ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, and the selected agent's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
+// ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, and the selected session's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
 func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown func() bool) core.Node {
 	timeline := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
-		if id := app.SelectedAgentID.Get(); id != "" {
+		if id := app.SelectedSessionID.Get(); id != "" {
 			return app.TimelineSignal(id).Get()
 		}
 		return nil
 	}, nil)
 	isRunning := func() bool {
-		ag := app.SelectedAgent()
-		return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
+		ag := app.SelectedSession()
+		return ag != nil && (ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing)
 	}
 	composerFocused := core.NewSignal(cx, false)
 	editor := &core.Ref{}
@@ -136,9 +136,9 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			app.EnsureForgeItems()
 		}
 	})
-	// "/" also lists the board cards to run while an agent is on screen: the project's boards load the first time the composer takes the focus, as loading them creates the default board, and board.changed events keep them current after that.
+	// "/" also lists the board cards to run while a session is on screen: the project's boards load the first time the composer takes the focus, as loading them creates the default board, and board.changed events keep them current after that.
 	cx.Effect(func() {
-		if !composerFocused.Get() || app.SelectedAgentID.Get() == "" || app.SelectedWorkspaceID.Get() == "" {
+		if !composerFocused.Get() || app.SelectedSessionID.Get() == "" || app.SelectedWorkspaceID.Get() == "" {
 			return
 		}
 		cx.Untrack(func() {
@@ -174,8 +174,8 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 				// Focus anywhere in the composer, its accessories included, makes this the focused chat pane; the composer's own keys, Up and Down recall over an empty or recalled draft among them, follow its editor's focus.
 				OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 				Children: []core.Node{
-					queueRecovery(cx, app, app.SelectedAgentID.Get),
-					chatRecipient(cx, app, app.SelectedAgentID.Get, "main"),
+					queueRecovery(cx, app, app.SelectedSessionID.Get),
+					chatRecipient(cx, app, app.SelectedSessionID.Get, "main"),
 					promptRecall(cx, app, timeline.GetUntracked, composerFocused.Get),
 					core.Show{
 						When: composerFocused.Get,
@@ -184,7 +184,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						},
 					},
 					chat.Composer{
-						TestID:          "agent-composer",
+						TestID:          "session-composer",
 						Ref:             editor,
 						OnFocus:         func() { composerFocused.Set(true) },
 						OnBlur:          func() { composerFocused.Set(false) },
@@ -194,23 +194,23 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						OnDraftChange:   app.UpdateComposerDraft,
 						Label:           locales.ComposerPlaceholder(cx),
 						PlaceholderFunc: placeholder,
-						SendLabel:       locales.AgentSend(cx),
-						StopLabel:       locales.AgentStop(cx),
+						SendLabel:       locales.SessionSend(cx),
+						StopLabel:       locales.SessionStop(cx),
 						Running:         isRunning,
-						SendDisabled:    app.SelectedAgentMoved,
+						SendDisabled:    app.SelectedSessionMoved,
 						OnSend: func() {
 							if draft := app.ComposerDraft.GetUntracked(); !app.Slot.DenyWithReason(draft) {
 								app.SendPrompt(draft)
 							}
 						},
-						OnStop:         app.StopActiveAgent,
+						OnStop:         app.StopActiveSession,
 						HasAttachments: func() bool { return len(app.PendingAttachments.Get()) > 0 },
 						Attachments: func(cx *core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
 								Children: []core.Node{
 									core.Each(app.PendingAttachments.Get, state.AttachmentKey,
-										func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+										func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 											return ComposerAttachmentChip(cx, item(), func() { app.RemovePendingAttachment(item()) })
 										}),
 								},
@@ -243,7 +243,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 func promptRecall(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow, focused func() bool) core.Node {
 	var recall chatview.Recall
 	cx.Effect(func() {
-		app.SelectedAgentID.Get()
+		app.SelectedSessionID.Get()
 		recall.Reset()
 	})
 	key := func(up bool) {
@@ -278,9 +278,9 @@ func demoPrompts(cx *core.Scope) []demoPrompt {
 
 func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	// The example prompts drive the demo provider's scripted turns, so only a demo agent offers them; any other agent offers the latest saved prompts.
+	// The example prompts drive the demo provider's scripted turns, so only a demo agent offers them; any other session offers the latest saved prompts.
 	demo := func() bool {
-		if a := app.SelectedAgent(); a != nil {
+		if a := app.SelectedSession(); a != nil {
 			return a.Provider == "demo"
 		}
 		return app.ComposerProvider.Get() == "demo"
@@ -307,8 +307,8 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			motion.Miniature("commission", 140, 108),
-			theme.Textf(func() string { return locales.AgentNoMessages(cx) }, 16, ui.Medium, colors.Text),
-			theme.Textf(func() string { return locales.AgentNoMessagesHint(cx) }, 13, ui.Regular, colors.Muted),
+			theme.Textf(func() string { return locales.SessionNoMessages(cx) }, 16, ui.Medium, colors.Text),
+			theme.Textf(func() string { return locales.SessionNoMessagesHint(cx) }, 13, ui.Regular, colors.Muted),
 			core.Show{
 				When: demo,
 				Then: func(cx *core.Scope) core.Node { return core.View{Style: chipRow, Children: exampleChips} },
@@ -333,7 +333,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // sentPicture is a picture a sent message carries, small enough to keep the conversation in view. Pressing it shows the whole picture.
-func sentPicture(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment) core.Node {
+func sentPicture(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment) core.Node {
 	return motion.Button{
 		TestID:    "sent-picture",
 		LabelFunc: func() string { return nonEmpty(att.Name, filepath.Base(att.Path)) },
@@ -343,7 +343,7 @@ func sentPicture(cx *core.Scope, app *state.AppState, att protocol.AgentAttachme
 	}
 }
 
-func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
+func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := itemFn()
 	if row.Item.Limit != nil {
@@ -389,18 +389,18 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 								return core.View{
 									Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
 									Children: []core.Node{
-										core.Each(func() []protocol.AgentAttachment { return itemFn().Item.Attachments },
-											func(a protocol.AgentAttachment) string { return state.AttachmentKey(a) + a.Name },
-											func(cx *core.Scope, aFn func() protocol.AgentAttachment, _ func() int) core.Node {
+										core.Each(func() []protocol.SessionAttachment { return itemFn().Item.Attachments },
+											func(a protocol.SessionAttachment) string { return state.AttachmentKey(a) + a.Name },
+											func(cx *core.Scope, aFn func() protocol.SessionAttachment, _ func() int) core.Node {
 												att := aFn()
-												if att.Type == protocol.AttachmentAgentRef {
+												if att.Type == protocol.AttachmentSessionRef {
 													return motion.Action{
 														Text:    state.ContextAttachmentLabel(att),
 														Icon:    contextAttachmentIcon(att),
 														Variant: ui.ButtonOutline,
 														Size:    ui.SizeSmall,
 														OnPress: func() {
-															app.OpenAgentDeepLink(app.AgentRefChipLink(att.Path))
+															app.OpenSessionDeepLink(app.SessionRefChipLink(att.Path))
 														},
 													}
 												}
@@ -455,7 +455,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 					Icon:     lucide.Link,
 					TextFunc: func() string { return locales.ComposerCopyPromptLink(cx) },
 					OnSelect: func() {
-						cx.SetClipboard(app.MessagePromptLink(core.Untracked(cx, agentID), itemFn().Item.Text))
+						cx.SetClipboard(app.MessagePromptLink(core.Untracked(cx, sessionID), itemFn().Item.Text))
 						app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
 					},
 				},
@@ -472,20 +472,20 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 				}
 				return chat.Completed
 			},
-			Label:   func() string { return locales.AgentReasoning(cx) },
-			Summary: func() string { return locales.AgentReasoning(cx) },
+			Label:   func() string { return locales.SessionReasoning(cx) },
+			Summary: func() string { return locales.SessionReasoning(cx) },
 		}
 
 	case protocol.TimelineAssistantMessage:
 		always := func() bool { return true }
-		return replyNode(cx, app, agentID, itemFn, always, always)
+		return replyNode(cx, app, sessionID, itemFn, always, always)
 
 	case protocol.TimelineToolCall:
 		if e, ok := chatview.EventOf(row); ok && eventText(cx, app, row, e) != "" {
-			return eventRow(cx, app, agentID, itemFn, conv)
+			return eventRow(cx, app, sessionID, itemFn, conv)
 		}
 		key := core.NewMemo(cx, func() string {
-			return app.ActiveHostID.Get() + "/" + agentID() + "/r:" + fmt.Sprint(itemFn().Sequence)
+			return app.ActiveHostID.Get() + "/" + sessionID() + "/r:" + fmt.Sprint(itemFn().Sequence)
 		}).Get
 		hasOut := core.NewMemo(cx, func() bool { return hasToolOutput(itemFn().Item.Detail) }).Get
 		output := func() string { return toolOutput(itemFn().Item.Detail) }
@@ -501,7 +501,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 			next := !core.Untracked(cx, expanded)
 			setDisclosure(app, core.Untracked(cx, key), next)
 			if next {
-				pinTurn(app, core.Untracked(cx, agentID), core.Untracked(cx, itemFn).Sequence)
+				pinTurn(app, core.Untracked(cx, sessionID), core.Untracked(cx, itemFn).Sequence)
 				conv.StopFollowing()
 			}
 		}
@@ -560,7 +560,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 											OnPress: func() {
 												r := itemFn()
 												if id := providerSubagentFor(app, r); id != "" {
-													app.OpenSubagentTranscript(r.AgentID, id)
+													app.OpenSubagentTranscript(r.SessionID, id)
 												}
 											},
 										}
@@ -708,7 +708,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 	}
 }
 
-// composerAccessories are the composer's left controls: attach files, and the agent configuration chip.
+// composerAccessories are the composer's left controls: attach files, and the session configuration chip.
 func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},

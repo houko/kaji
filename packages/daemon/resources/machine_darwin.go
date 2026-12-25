@@ -29,15 +29,15 @@ var (
 	fnIORegistryEntryCreateCFProperty func(entry uint32, key, allocator uintptr, options uint32) uintptr
 	fnIOObjectRelease                 func(object uint32) int32
 
-	fnCFRelease                func(cf uintptr)
-	fnCFGetTypeID              func(cf uintptr) uint64
-	fnCFNumberGetTypeID        func() uint64
-	fnCFDataGetTypeID          func() uint64
-	fnCFNumberGetValue         func(num uintptr, theType int64, valuePtr unsafe.Pointer) bool
-	fnCFDataGetLength          func(theData uintptr) int64
-	fnCFDataGetBytePtr         func(theData uintptr) unsafe.Pointer
+	fnCFRelease                 func(cf uintptr)
+	fnCFGetTypeID               func(cf uintptr) uint64
+	fnCFNumberGetTypeID         func() uint64
+	fnCFDataGetTypeID           func() uint64
+	fnCFNumberGetValue          func(num uintptr, theType int64, valuePtr unsafe.Pointer) bool
+	fnCFDataGetLength           func(theData uintptr) int64
+	fnCFDataGetBytePtr          func(theData uintptr) unsafe.Pointer
 	fnCFStringCreateWithCString func(alloc uintptr, cStr string, encoding uint32) uintptr
-	fnCFStringGetCString       func(theString uintptr, buffer *byte, bufferSize int64, encoding uint32) bool
+	fnCFStringGetCString        func(theString uintptr, buffer *byte, bufferSize int64, encoding uint32) bool
 
 	cfNumberTypeID uint64
 	cfDataTypeID   uint64

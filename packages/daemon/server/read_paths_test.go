@@ -304,7 +304,7 @@ func TestReadOnlyMCPClientStaysInRegisteredWorkspaces(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cs, err := connectAgentMCP(ctx, res.URL, res.Token)
+		cs, err := connectSessionMCP(ctx, res.URL, res.Token)
 		if err != nil {
 			t.Fatal(err)
 		}

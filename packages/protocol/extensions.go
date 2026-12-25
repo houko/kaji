@@ -9,21 +9,21 @@ const GitCloneTimeout = 30 * time.Minute
 // GitHub Forge, Usage, Workflows, Tunnels, Hub, Directory Sync, Push, Speech/Voice,
 // Browser automation, and Plugin RPC/Settings.
 const (
-	// Agent Search & Queue
-	MsgAgentSearchReq          = "agent.search.request"
-	MsgAgentSearchResp         = "agent.search.response"
-	MsgAgentFindByFileReq      = "agent.find_by_file.request"
-	MsgAgentFindByFileResp     = "agent.find_by_file.response"
-	MsgAgentQueueRemoveReq     = "agent.queue.remove.request"
-	MsgAgentQueueRemoveResp    = "agent.queue.remove.response"
-	MsgAgentQueueReorderReq    = "agent.queue.reorder.request"
-	MsgAgentQueueReorderResp   = "agent.queue.reorder.response"
-	MsgAgentQueueSendNowReq    = "agent.queue.send_now.request"
-	MsgAgentQueueSendNowResp   = "agent.queue.send_now.response"
-	MsgAgentQuestionAnswerReq  = "agent.question.answer.request"
-	MsgAgentQuestionAnswerResp = "agent.question.answer.response"
+	// Session Search & Queue
+	MsgSessionSearchReq          = "session.search.request"
+	MsgSessionSearchResp         = "session.search.response"
+	MsgSessionFindByFileReq      = "session.find_by_file.request"
+	MsgSessionFindByFileResp     = "session.find_by_file.response"
+	MsgSessionQueueRemoveReq     = "session.queue.remove.request"
+	MsgSessionQueueRemoveResp    = "session.queue.remove.response"
+	MsgSessionQueueReorderReq    = "session.queue.reorder.request"
+	MsgSessionQueueReorderResp   = "session.queue.reorder.response"
+	MsgSessionQueueSendNowReq    = "session.queue.send_now.request"
+	MsgSessionQueueSendNowResp   = "session.queue.send_now.response"
+	MsgSessionQuestionAnswerReq  = "session.question.answer.request"
+	MsgSessionQuestionAnswerResp = "session.question.answer.response"
 
-	// Agent Profiles & Skills
+	// Session Profiles & Skills
 	MsgProfileListReq    = "profile.list.request"
 	MsgProfileListResp   = "profile.list.response"
 	MsgProfileSaveReq    = "profile.save.request"
@@ -137,9 +137,9 @@ const (
 	MsgPluginExecCommandReq  = "plugins.exec_command.request"
 	MsgPluginExecCommandResp = "plugins.exec_command.response"
 
-	// Mid-Turn Agent Steer (e.g. Codex turn/steer)
-	MsgAgentSteerReq  = "agent.steer.request"
-	MsgAgentSteerResp = "agent.steer.response"
+	// Mid-Turn Session Steer (e.g. Codex turn/steer)
+	MsgSessionSteerReq  = "session.steer.request"
+	MsgSessionSteerResp = "session.steer.response"
 
 	// Orca ADE Extensions: Board Status, Per-Workspace Env, Live Ports, Parallel Worktree Arena, GitHub Issues
 	MsgWorkspaceBoardStatusReq  = "workspace.board_status.set.request"
@@ -162,10 +162,10 @@ const (
 	MsgJiraIssueListResp        = "checkout.jira.issues.list.response"
 )
 
-// --- Agent Search & Queue ---
+// --- Session Search & Queue ---
 
-// SearchAgentsRequest searches agent titles, messages, tool calls and touched files with the query language in search_query.go. WorkspaceID scopes the search; query fields only narrow inside it.
-type SearchAgentsRequest struct {
+// SearchSessionsRequest searches session titles, messages, tool calls and touched files with the query language in search_query.go. WorkspaceID scopes the search; query fields only narrow inside it.
+type SearchSessionsRequest struct {
 	Query       string `json:"query"`
 	WorkspaceID string `json:"workspaceId,omitempty"`
 	Limit       int    `json:"limit,omitempty"`
@@ -173,12 +173,12 @@ type SearchAgentsRequest struct {
 }
 
 type ChatSearchMatch struct {
-	AgentID     string `json:"agentId"`
-	AgentTitle  string `json:"agentTitle"`
-	WorkspaceID string `json:"workspaceId"`
-	Provider    string `json:"provider"`
-	Sequence    int64  `json:"sequence"`
-	ItemType    string `json:"itemType"`
+	SessionID    string `json:"sessionId"`
+	SessionTitle string `json:"sessionTitle"`
+	WorkspaceID  string `json:"workspaceId"`
+	Provider     string `json:"provider"`
+	Sequence     int64  `json:"sequence"`
+	ItemType     string `json:"itemType"`
 	// MatchKind is what matched: SearchKindTitle, SearchKindMessage, SearchKindTool or SearchKindFile; Path is the touched file of a file match.
 	MatchKind string    `json:"matchKind"`
 	Path      string    `json:"path,omitempty"`
@@ -186,7 +186,7 @@ type ChatSearchMatch struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
-type SearchAgentsResponse struct {
+type SearchSessionsResponse struct {
 	Query   string            `json:"query"`
 	Matches []ChatSearchMatch `json:"matches"`
 	// Warnings word the query tokens that were not used as written (SearchWarning.String).
@@ -195,8 +195,8 @@ type SearchAgentsResponse struct {
 	HasMore bool `json:"hasMore,omitempty"`
 }
 
-// FindAgentsRequest asks which agents touched files matching Path (an exact path, a directory or a glob), as git blame does for lines. Since and Until take the after:/before: forms (ISO dates, today, 3d).
-type FindAgentsRequest struct {
+// FindSessionsRequest asks which sessions touched files matching Path (an exact path, a directory or a glob), as git blame does for lines. Since and Until take the after:/before: forms (ISO dates, today, 3d).
+type FindSessionsRequest struct {
 	Path            string `json:"path"`
 	Since           string `json:"since,omitempty"`
 	Until           string `json:"until,omitempty"`
@@ -206,49 +206,49 @@ type FindAgentsRequest struct {
 	Limit           int    `json:"limit,omitempty"`
 }
 
-// Sources of an AgentFileTouch.
+// Sources of a SessionFileTouch.
 const (
-	AgentFileSourceTool = "tool"
-	AgentFileSourceDiff = "diff"
+	SessionFileSourceTool = "tool"
+	SessionFileSourceDiff = "diff"
 )
 
-// AgentFileTouch is one agent's latest recorded change to a file: from an edit or write tool call (AgentFileSourceTool) or from the diff of a finished turn (AgentFileSourceDiff). TurnSeq is the timeline row the change is recorded on.
-type AgentFileTouch struct {
-	AgentID     string    `json:"agentId"`
-	AgentTitle  string    `json:"agentTitle"`
-	WorkspaceID string    `json:"workspaceId"`
-	Path        string    `json:"path"`
-	TurnSeq     int64     `json:"turnSeq"`
-	Timestamp   time.Time `json:"timestamp"`
-	Source      string    `json:"source"`
+// SessionFileTouch is one session's latest recorded change to a file: from an edit or write tool call (SessionFileSourceTool) or from the diff of a finished turn (SessionFileSourceDiff). TurnSeq is the timeline row the change is recorded on.
+type SessionFileTouch struct {
+	SessionID    string    `json:"sessionId"`
+	SessionTitle string    `json:"sessionTitle"`
+	WorkspaceID  string    `json:"workspaceId"`
+	Path         string    `json:"path"`
+	TurnSeq      int64     `json:"turnSeq"`
+	Timestamp    time.Time `json:"timestamp"`
+	Source       string    `json:"source"`
 }
 
-// FindAgentsResponse lists the agents that touched matching files, newest first.
-type FindAgentsResponse struct {
-	Path string           `json:"path"`
-	Rows []AgentFileTouch `json:"rows"`
+// FindSessionsResponse lists the sessions that touched matching files, newest first.
+type FindSessionsResponse struct {
+	Path string             `json:"path"`
+	Rows []SessionFileTouch `json:"rows"`
 }
 
 type QueueRemoveRequest struct {
-	AgentID   string `json:"agentId"`
+	SessionID string `json:"sessionId"`
 	MessageID string `json:"messageId"`
 }
 
 type QueueReorderRequest struct {
 	// ExpectedIDs rejects stale edits when supplied. Older clients may still submit a partial order.
 	ExpectedIDs []string `json:"expectedIds,omitempty"`
-	AgentID     string   `json:"agentId"`
+	SessionID   string   `json:"sessionId"`
 	MessageIDs  []string `json:"messageIds"`
 }
 
 type QueueSendNowRequest struct {
-	AgentID   string `json:"agentId"`
+	SessionID string `json:"sessionId"`
 	MessageID string `json:"messageId"`
 }
 
-// --- Agent Profiles & Skills ---
+// --- Session Profiles & Skills ---
 
-type AgentProfile struct {
+type SessionProfile struct {
 	ID             string                     `json:"id"`
 	Name           string                     `json:"name"`
 	Description    string                     `json:"description,omitempty"`
@@ -353,7 +353,7 @@ const UsagePlanLocalHistory = "Local history"
 type WorkflowStep struct {
 	ID        string            `json:"id" yaml:"id"`
 	Name      string            `json:"name,omitempty" yaml:"name,omitempty"`
-	Kind      string            `json:"kind" yaml:"kind"` // "agent" | "shell" | "condition" | "parallel" | "delay" | "gate"
+	Kind      string            `json:"kind" yaml:"kind"` // "session" | "shell" | "condition" | "parallel" | "delay" | "gate"
 	Provider  string            `json:"provider,omitempty" yaml:"provider,omitempty"`
 	Model     string            `json:"model,omitempty" yaml:"model,omitempty"`
 	Mode      string            `json:"mode,omitempty" yaml:"mode,omitempty"`
@@ -399,7 +399,7 @@ type WorkflowStepRun struct {
 	Name       string     `json:"name"`
 	Kind       string     `json:"kind"`
 	Status     string     `json:"status"` // "pending" | "running" | "completed" | "failed" | "skipped"
-	AgentID    string     `json:"agentId,omitempty"`
+	SessionID  string     `json:"sessionId,omitempty"`
 	Output     string     `json:"output,omitempty"`
 	ExitCode   int        `json:"exitCode,omitempty"`
 	Error      string     `json:"error,omitempty"`
@@ -440,19 +440,19 @@ type TunnelStatus struct {
 // --- Hub & Connected Hosts & Directory Sync ---
 
 type ConnectedHost struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	URL         string     `json:"url"`
-	AuthToken   string     `json:"authToken,omitempty"`
-	Status      string     `json:"status"` // "online" | "offline" | "unknown"
-	ServerID    string     `json:"serverId,omitempty"`
-	Version     string     `json:"version,omitempty"`
-	AgentsCount int        `json:"agentsCount,omitempty"`
-	LatencyMs   int64      `json:"latencyMs,omitempty"`
-	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	Disabled    bool       `json:"disabled,omitempty"` // opt out of the persistent daemon link
-	Error       string     `json:"error,omitempty"`    // last link error (identity mismatch, auth, unreachable)
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	URL           string     `json:"url"`
+	AuthToken     string     `json:"authToken,omitempty"`
+	Status        string     `json:"status"` // "online" | "offline" | "unknown"
+	ServerID      string     `json:"serverId,omitempty"`
+	Version       string     `json:"version,omitempty"`
+	SessionsCount int        `json:"sessionsCount,omitempty"`
+	LatencyMs     int64      `json:"latencyMs,omitempty"`
+	LastSeenAt    *time.Time `json:"lastSeenAt,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	Disabled      bool       `json:"disabled,omitempty"` // opt out of the persistent daemon link
+	Error         string     `json:"error,omitempty"`    // last link error (identity mismatch, auth, unreachable)
 }
 
 type DirectorySyncRequest struct {
@@ -628,9 +628,9 @@ type PluginCommandResult struct {
 	ExitCode int    `json:"exitCode"`
 }
 
-type SteerAgentRequest struct {
-	AgentID string `json:"agentId"`
-	Text    string `json:"text"`
+type SteerSessionRequest struct {
+	SessionID string `json:"sessionId"`
+	Text      string `json:"text"`
 }
 
 // --- Orca ADE Extensions ---
@@ -682,20 +682,20 @@ type ArenaSlot struct {
 }
 
 type ArenaLaunchRequest struct {
-	Rules           []AppliedRule     `json:"rules,omitempty"`
-	Attachments     []AgentAttachment `json:"attachments,omitempty"`
-	IdempotencyKey  string            `json:"idempotencyKey,omitempty"`
-	BaseWorkspaceID string            `json:"baseWorkspaceId,omitempty"`
-	Cwd             string            `json:"cwd,omitempty"`
-	Title           string            `json:"title,omitempty"`
-	Prompt          string            `json:"prompt"`
-	BaseBranch      string            `json:"baseBranch,omitempty"`
-	Slots           []ArenaSlot       `json:"slots"`
+	Rules           []AppliedRule       `json:"rules,omitempty"`
+	Attachments     []SessionAttachment `json:"attachments,omitempty"`
+	IdempotencyKey  string              `json:"idempotencyKey,omitempty"`
+	BaseWorkspaceID string              `json:"baseWorkspaceId,omitempty"`
+	Cwd             string              `json:"cwd,omitempty"`
+	Title           string              `json:"title,omitempty"`
+	Prompt          string              `json:"prompt"`
+	BaseBranch      string              `json:"baseBranch,omitempty"`
+	Slots           []ArenaSlot         `json:"slots"`
 }
 
 type ArenaLane struct {
-	Workspace Workspace      `json:"workspace"`
-	Agent     *AgentSnapshot `json:"agent,omitempty"`
+	Workspace Workspace        `json:"workspace"`
+	Session   *SessionSnapshot `json:"session,omitempty"`
 }
 
 type ArenaLaneFailure struct {

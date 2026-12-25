@@ -1,13 +1,12 @@
 //go:build !js
 
-// Package canvas is a picture that many agents paint at once, each with a pointer of its own. The operating system has one pointer; a board has one per worker, moves them all on one clock and streams them to viewers. See docs/design/swarm.md.
+// Package canvas is a picture that many sessions paint at once, each with a pointer of its own. The operating system has one pointer; a board has one per worker, moves them all on one clock and streams them to viewers. See docs/design/swarm.md.
 package canvas
 
 import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"sync"
 	"time"
@@ -110,8 +109,8 @@ func (b *Board) Clear(width, height int) {
 	b.send(b.whole())
 }
 
-// Join puts a pointer on the board, for the agent agentID.
-func (b *Board) Join(agentID, name string) (*Worker, error) {
+// Join puts a pointer on the board, for the session sessionID.
+func (b *Board) Join(sessionID, name string) (*Worker, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	here := 0
@@ -126,7 +125,7 @@ func (b *Board) Join(agentID, name string) (*Worker, error) {
 	id := len(b.workers)
 	// Pointers start along the bottom. The golden ratio spreads any number of them evenly, over the edge as over the color wheel.
 	_, at := math.Modf(float64(id)*math.Phi + .5)
-	w := &Worker{b: b, info: WorkerInfo{ID: id, AgentID: agentID, Name: name, Color: hue(at)}, pos: Point{round(float64(b.width) * at), float64(b.height) - 20}}
+	w := &Worker{b: b, info: WorkerInfo{ID: id, SessionID: sessionID, Name: name, Color: hue(at)}, pos: Point{round(float64(b.width) * at), float64(b.height) - 20}}
 	b.workers = append(b.workers, w)
 	b.joined = append(b.joined, w.info)
 	return w, nil
@@ -141,7 +140,24 @@ func hue(t float64) string {
 	return fmt.Sprintf("#%02x%02x%02x", c(0), c(8), c(4))
 }
 
-var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+var closedCh = func() chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}()
+
+func isHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for i := 1; i < 7; i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
 
 func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 	width, height := b.Size()
@@ -150,10 +166,11 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 	}
 	total := 0
 	out := make([]Stroke, len(strokes))
+	fw, fh := float64(width), float64(height)
 	for i, s := range strokes {
 		total += len(s.Points)
 		switch {
-		case !colorPattern.MatchString(s.Color):
+		case !isHexColor(s.Color):
 			return nil, fmt.Errorf("stroke %d: color %q is not #rrggbb", i+1, s.Color)
 		case !(s.Width > 0 && s.Width <= maxWidth):
 			return nil, fmt.Errorf("stroke %d: width must be above 0 and at most %d", i+1, maxWidth)
@@ -164,13 +181,14 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 		case total > maxPoints:
 			return nil, fmt.Errorf("draw at most %d points at a time", maxPoints)
 		}
-		s.Points = slices.Clone(s.Points)
+		pts := make([]Point, len(s.Points))
 		for j, p := range s.Points {
 			if math.IsNaN(p[0]+p[1]) || math.IsInf(p[0]+p[1], 0) {
 				return nil, fmt.Errorf("stroke %d: point %d is not a number", i+1, j+1)
 			}
-			s.Points[j] = Point{min(max(p[0], 0), float64(width)), min(max(p[1], 0), float64(height))}
+			pts[j] = Point{min(max(p[0], 0), fw), min(max(p[1], 0), fh)}
 		}
+		s.Points = pts
 		out[i] = s
 	}
 	return out, nil
@@ -195,9 +213,7 @@ func (w *Worker) Pending() <-chan struct{} {
 	if n := len(w.jobs); n > 0 {
 		return w.jobs[n-1].done
 	}
-	done := make(chan struct{})
-	close(done)
-	return done
+	return closedCh
 }
 
 func (w *Worker) do(j *job) (<-chan struct{}, error) {
@@ -326,7 +342,11 @@ func (w *Worker) advance(left float64, f *Frame) {
 		}
 		if w.stroke >= len(j.strokes) {
 			close(j.done)
+			w.jobs[0] = nil
 			w.jobs = w.jobs[1:]
+			if len(w.jobs) == 0 {
+				w.jobs = nil
+			}
 			w.stroke, w.point = 0, 0
 			continue
 		}
@@ -337,10 +357,11 @@ func (w *Worker) advance(left float64, f *Frame) {
 			speed, w.state = hoverSpeed, stateHover
 		}
 		to := s.Points[w.point]
-		dist := math.Hypot(to[0]-w.pos[0], to[1]-w.pos[1])
+		dx, dy := to[0]-w.pos[0], to[1]-w.pos[1]
+		dist := math.Sqrt(dx*dx + dy*dy)
 		if dist > speed*left {
 			k := speed * left / dist
-			w.pos = Point{w.pos[0] + (to[0]-w.pos[0])*k, w.pos[1] + (to[1]-w.pos[1])*k}
+			w.pos = Point{w.pos[0] + dx*k, w.pos[1] + dy*k}
 			if w.pen != nil {
 				add(w.pos)
 			}
@@ -388,19 +409,26 @@ func (b *Board) Whole() Frame {
 
 func (b *Board) whole() Frame {
 	f := Frame{T: b.clock.Milliseconds(), Width: b.width, Height: b.height}
-	for _, w := range b.workers {
-		f.Workers = append(f.Workers, w.info)
-		if !w.info.Gone {
-			f.Cursors = append(f.Cursors, w.cursor())
+	if len(b.workers) > 0 {
+		f.Workers = make([]WorkerInfo, len(b.workers))
+		for i, w := range b.workers {
+			f.Workers[i] = w.info
+			if !w.info.Gone {
+				f.Cursors = append(f.Cursors, w.cursor())
+			}
 		}
 	}
-	for _, l := range b.lines {
-		f.Lines = append(f.Lines, l.Line)
-		pts := make([]float64, 0, 2*len(l.points))
-		for _, p := range l.points {
-			pts = append(pts, p[0], p[1])
+	if len(b.lines) > 0 {
+		f.Lines = make([]Line, len(b.lines))
+		f.Ink = make([]Ink, len(b.lines))
+		for i, l := range b.lines {
+			f.Lines[i] = l.Line
+			pts := make([]float64, 2*len(l.points))
+			for j, p := range l.points {
+				pts[2*j], pts[2*j+1] = p[0], p[1]
+			}
+			f.Ink[i] = Ink{Line: l.ID, Points: pts}
 		}
-		f.Ink = append(f.Ink, Ink{Line: l.ID, Points: pts})
 	}
 	return f
 }

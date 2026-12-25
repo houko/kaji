@@ -1,14 +1,14 @@
 package protocol
 
-// AgentModeAuto is the cross-provider permission mode between Default and Full access: the daemon approves tool requests with clear safety evidence itself, has a small model review the rest, and only shows a permission card when that review answers ask or cannot run.
-const AgentModeAuto = "auto"
+// SessionModeAuto is the cross-provider permission mode between Default and Full access: the daemon approves tool requests with clear safety evidence itself, has a small model review the rest, and only shows a permission card when that review answers ask or cannot run.
+const SessionModeAuto = "auto"
 
 // AutoReviewDecision is the outcome of reviewing one tool request in auto mode.
 type AutoReviewDecision string
 
 const (
 	AutoReviewAllow AutoReviewDecision = "allow"
-	// AutoReviewBlock denies the request without asking the user; its reason is returned to the agent so it can try a safer approach.
+	// AutoReviewBlock denies the request without asking the user; its reason is returned to the session so it can try a safer approach.
 	AutoReviewBlock AutoReviewDecision = "block"
 	// AutoReviewAsk turns the request into a normal pending permission.
 	AutoReviewAsk AutoReviewDecision = "ask"
@@ -49,7 +49,7 @@ type AutoReview struct {
 	PluginID string `json:"pluginId,omitempty"`
 }
 
-// AutoReviewConfig selects the models that review tool requests in auto mode. An empty Providers list uses the metadata generation selection: its Manual list when set, otherwise the built-in small-model defaults followed by the agent's own model.
+// AutoReviewConfig selects the models that review tool requests in auto mode. An empty Providers list uses the metadata generation selection: its Manual list when set, otherwise the built-in small-model defaults followed by the session's own model.
 type AutoReviewConfig struct {
 	Providers []MetadataGenerationProvider `json:"providers,omitempty" yaml:"providers,omitempty"`
 }
