@@ -612,8 +612,8 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 		return m.startCompactionLocked(la, req.Text, src.Event)
 	}
 
-	if src == nil && la.snap.Title == protocol.DefaultAgentTitle && !la.snap.UserTitled() && strings.TrimSpace(req.Text) != "" {
-		la.snap.Title = protocol.DeriveAgentTitle(req.Text)
+	if src == nil && la.snap.Title == protocol.DefaultAgentTitle && !la.snap.UserTitled() {
+		la.snap.Title = promptTitle(req.Text, req.Attachments)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
 	if la.compact.resendPending {
