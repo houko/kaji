@@ -6,6 +6,7 @@ What changed since the first release.
 
 - Running turns go on through a restart or an upgrade of the daemon.
 - Kaji has an agent of its own that needs no other program, only a model service.
+- The models of a service you just saved for that agent stay listed.
 - The phone app is rebuilt around conversations.
 - Remote desktops are shown as video, on iPhone and iPad too.
 - An optional desktop pet shows what your agents are doing.
@@ -127,6 +128,7 @@ What changed since the first release.
 - Kaji Studio can be run from the command line and shows which computer it is connected to.
 - Buttons and status words are easier to read, in light and in every dark variant.
 - Crash reports can be sent to the developers. This is off until you turn it on.
+- A dialog that opens right after you add an item no longer stays invisible while it blocks the window.
 
 ## 0.1.0 - 2026-12-02
 
