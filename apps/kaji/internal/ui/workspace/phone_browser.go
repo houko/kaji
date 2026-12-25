@@ -150,8 +150,9 @@ func (b *phoneBrowser) picked(cx *core.Scope) core.Node {
 	}
 	return core.Show{When: func() bool { return app.BrowserDesignMode.Get() && app.BrowserPickedElement.Get() != nil }, Then: func(cx *core.Scope) core.Node {
 		send := func() {
-			app.SendDesignPickToSession(core.Untracked(cx, pick), b.instruction.GetUntracked())
-			b.instruction.Set("")
+			if app.SendDesignPickToSession(core.Untracked(cx, pick), b.instruction.GetUntracked()) {
+				b.instruction.Set("")
+			}
 		}
 		return core.View{TestID: "browser-design-card", Children: []core.Node{phoneDock(cx,
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Right: -12}}, Children: []core.Node{

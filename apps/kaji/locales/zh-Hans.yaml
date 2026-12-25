@@ -906,6 +906,8 @@ settingsProviderCustom:
   message: 添加自定义 ACP 提供商
 settingsProviderCustomInvalid:
   message: "命令无效：{error}"
+settingsProviderPathSaved:
+  message: "已保存 {name} 的可执行文件路径"
 settingsPluginInstall:
   message: 安装插件
 settingsPluginEmpty:
@@ -2887,6 +2889,8 @@ notifyTitleTerminalNeedsInput:
   message: 终端等待输入
 notifyTerminalNeedsInputDetail:
   message: 当终端中的智能体等待输入时
+notifyTargetNotFound:
+  message: "在 {host} 上找不到"
 notifyTitleTerminalFinished:
   message: 终端命令完成
 notifyTerminalFinishedDetail:
@@ -3693,6 +3697,16 @@ explorerFilterFiles:
   message: 筛选文件...
 explorerNoMatches:
   message: 没有匹配的文件
+explorerGitAdded:
+  message: 已新增
+explorerGitModified:
+  message: 已修改
+explorerGitDeleted:
+  message: 已删除
+explorerGitRenamed:
+  message: 已重命名
+explorerGitUntracked:
+  message: 未跟踪
 terminalAttentionFinished:
   message: 终端已完成
 terminalAttentionNeedsInput:
@@ -4493,6 +4507,10 @@ shareFilesUnsupported:
   message: 此版本的 Kaji 无法接收分享的文件
 composerAttachmentTooLarge:
   message: "{name} 超过 {limit}"
+composerAttachmentUploading:
+  message: 附件还在上传，完成后再发送
+composerAttachmentFailed:
+  message: "{name} 未能添加：{error}"
 composerStash:
   message: 暂存提示词
 composerStashFull:
@@ -5538,6 +5556,10 @@ rewindGitCheckpoint:
   message: "Git 检查点：{ref}"
 browserWebViewUnavailable:
   message: 当前平台不支持内置 WebView
+browserForwardDenied:
+  message: "此设备无权打开在 {host} 上运行的页面。要允许，请在 {host} 上以“{role}”权限重新配对。"
+browserForwardFailed:
+  message: "无法打开 {host} 的端口 {port}：{error}"
 voiceSTTEndpoint:
   message: STT 接口地址
 voiceTTSEndpoint:

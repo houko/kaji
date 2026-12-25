@@ -56,8 +56,10 @@ type timelineWindow struct {
 
 // timelineSync owns which chats this session opened, their history windows, the daemon subscription that streams them, and catch-up scheduling (Paseo viewed-timeline-sync.ts). Chats enter the opened set the first time they are shown and leave when their session is deleted; reconnects keep the demand.
 type timelineSync struct {
-	mu         sync.Mutex
-	opened     map[string]bool
+	mu     sync.Mutex
+	opened map[string]bool
+	// elsewhere are the chats opened on the other hosts, by host ID, for when the app returns to them.
+	elsewhere  map[string]map[string]bool
 	windows    map[string]*timelineWindow
 	views      map[string]*TimelineView
 	busy       map[string]bool
@@ -72,6 +74,7 @@ type timelineSync struct {
 func newTimelineSync() *timelineSync {
 	return &timelineSync{
 		opened:     make(map[string]bool),
+		elsewhere:  make(map[string]map[string]bool),
 		windows:    make(map[string]*timelineWindow),
 		views:      make(map[string]*TimelineView),
 		busy:       make(map[string]bool),
@@ -204,9 +207,18 @@ func (s *AppState) restoreTimelineSync(cl *client.Client) {
 	}
 	for _, id := range ids {
 		if resp.Timelines[id] == protocol.TimelineCurrent {
-			if snap, ok := resp.Sessions[id]; ok {
-				s.Scope.Post(func() { s.upsertSession(snap) })
-			}
+			t.resetRetry(id)
+			snap, known := resp.Sessions[id]
+			s.Scope.Post(func() {
+				if s.Client() != cl {
+					return
+				}
+				if known {
+					s.upsertSession(snap)
+				}
+				// A catch-up that the drop cut off has nothing left to read.
+				s.TimelineView(id).Status.Set(TimelineSynced)
+			})
 			continue
 		}
 		if _, ok := cursors[id]; ok {
@@ -323,7 +335,12 @@ func (s *AppState) scheduleTimelineRetry(cl *client.Client, sessionID string) {
 	}
 	t.retryDelay[sessionID] = min(delay*2, timelineRetryMax)
 	t.mu.Unlock()
-	s.Scope.Post(func() { s.TimelineView(sessionID).Status.Set(TimelineSyncFailed) })
+	s.Scope.Post(func() {
+		// A failure of a connection that was replaced says nothing about the chat, which the new one brings up to date.
+		if s.Client() == cl {
+			s.TimelineView(sessionID).Status.Set(TimelineSyncFailed)
+		}
+	})
 	time.AfterFunc(delay, func() {
 		t.mu.Lock()
 		opened := t.opened[sessionID]
@@ -645,6 +662,18 @@ func (s *AppState) LoadTimelinePrompts(sessionID string) {
 		}
 		s.Scope.Post(func() { view.Prompts.Set(resp.Prompts) })
 	}()
+}
+
+// switchHost puts the chats opened on host from aside and takes up those opened on host to.
+func (t *timelineSync) switchHost(from, to string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.elsewhere[from] = t.opened
+	t.opened = t.elsewhere[to]
+	delete(t.elsewhere, to)
+	if t.opened == nil {
+		t.opened = make(map[string]bool)
+	}
 }
 
 func (t *timelineSync) openedIDs() []string {
