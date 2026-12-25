@@ -517,6 +517,23 @@ func TestCLIScripts(t *testing.T) {
 	waitUntil(t, "web to stop again", func() bool { return !status("web").Running })
 }
 
+// Git checks a branch out only once, so a workspace for a branch in use gets a new branch, which the command says.
+func TestCLIWorkspaceOfABranchInUse(t *testing.T) {
+	c, _ := startAreaDaemon(t, "")
+	repo := areaRepo(t)
+	testGit(t, repo, "branch", "free")
+	for _, step := range []struct{ asked, branch, note string }{
+		{"free", "free", ""},
+		{"main", "main-1", "Branch main is checked out elsewhere, so the workspace is on main-1"},
+	} {
+		var list []protocol.Workspace
+		notes := captureStderr(t, func() { c.run(&list, "workspace", "create", "--path", repo, "--branch", step.asked) })
+		if len(list) != 1 || list[0].Branch != step.branch || !strings.Contains(notes, step.note) || step.note == "" && strings.Contains(notes, "elsewhere") {
+			t.Fatalf("--branch %s gave %+v and said %q", step.asked, list, notes)
+		}
+	}
+}
+
 func TestCLIScriptLogsFollow(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("needs a shell")
@@ -527,6 +544,9 @@ func TestCLIScriptLogsFollow(t *testing.T) {
 	// The lines are all alike and more than the 4000 bytes that logs prints.
 	writeTestFile(t, dir, "kaji.yaml", "scripts:\n  - id: ticks\n    command: for i in $(seq 1 2000); do echo tick; done; while [ ! -f go ]; do sleep 0.05; done; echo all done; exit 3\n")
 	cliFails(t, addr, "not been started", "script", "logs", "ticks", "--follow", "--workspace", ws.ID)
+	for _, args := range [][]string{{"script", "logs", "ticks", "--follow", "--workspace", ws.ID}, {"logs", "nosuch", "--follow"}, {"attach", "nosuch"}} {
+		cliFails(t, addr, "but not yaml", append(args, "-o", "yaml")...)
+	}
 	runCLICapture(t, addr, "script", "start", "ticks", "--workspace", ws.ID)
 
 	// The script goes on only once its first output has been printed.

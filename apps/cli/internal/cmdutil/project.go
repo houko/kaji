@@ -81,6 +81,13 @@ func WarnUntrusted(ws protocol.Workspace) {
 	}
 }
 
+// NoteOtherBranch says that the new workspace ws is on a branch of its own rather than on the one asked for, which another checkout has.
+func NoteOtherBranch(req protocol.CreateWorkspaceRequest, ws protocol.Workspace) {
+	if req.WorktreeAction == protocol.WorktreeActionCheckout && req.CheckoutSource == nil && ws.Branch != "" && ws.Branch != req.BranchName {
+		fmt.Fprintf(os.Stderr, "Branch %s is checked out elsewhere, so the workspace is on %s, a new branch at the same commit\n", req.BranchName, ws.Branch)
+	}
+}
+
 func FindWorkspace(ctx context.Context, cl *client.Client, id string) (protocol.Workspace, error) {
 	list, err := cl.ListWorkspaces(ctx, true)
 	if err != nil {

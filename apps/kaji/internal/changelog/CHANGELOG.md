@@ -27,6 +27,7 @@ What changed since the first release.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - A picture or a file can be sent without a message.
 - Files you send to an agent stay out of Git, so they are not committed with its changes and do not keep a worktree from being archived.
+- Files with very long names can be sent to an agent.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
 - An agent whose subagents still run in the background keeps the computer awake, holds back an update that waits for idle, and counts when you quit.
 - An agent that waits for other agents or for a lock no longer counts as finished, so its notification comes when there is something to look at.
@@ -89,6 +90,7 @@ What changed since the first release.
 - `kaji bot group set` changes a group's members, lead and rules, and `kaji bot set` changes how often a bot looks around and tidies its memory.
 - `kaji script logs --follow` keeps printing a script's output until it ends, and `kaji workspace setup-status` shows the output of a setup command that failed.
 - `kaji workspace recovery` and `kaji workspace ls --all` say why an archived workspace's worktree is still there and how to try again.
+- Restoring a workspace whose worktree was only partly deleted brings the missing files back and keeps the ones still there.
 - `kaji daemon stop`, `logs`, `awake`, `config` and `set-password` heed `$KAJI_HOST`, and the last two refuse to change this computer for it. `set-password` can read the password from a prompt.
 - `kaji secret` refuses an empty `--project` or `--workspace` instead of acting on the whole daemon.
 - `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read.
@@ -96,11 +98,13 @@ What changed since the first release.
 - `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
 - A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
 - `kaji run`, `kaji workspace create`, `kaji worktree create`, `kaji pr checkout` and `kaji arena` wait as long as a large repository needs for its worktree, and `kaji pr checkout --prompt` checks its agent before it creates anything.
+- `kaji run` and `kaji workspace create` say so when a branch is in use elsewhere and the workspace gets a new one.
 - A fork's pull request checked out with `--pr-number` or by a workflow gets no local files and runs no setup or scripts until you trust it, and a branch you already have is never overwritten.
 - Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer` and `tunnel expose --local-host`.
 - `kaji agent update` moves an agent to another provider or model, and `--option key=value` on `kaji run`, `kaji agent update` and `kaji profile` sets the options that `kaji provider models --options` lists.
 - `kaji agent goal show` and `kaji agent inspect` show an agent's goal, and `inspect` also its usage limit and background work.
 - `kaji run`, `kaji schedule` and `kaji board` accept a model the provider runs without listing it, and refuse one it does not have before anything is created.
+- `kaji bot`, `kaji board` and `kaji studio` refuse a provider or model that does not exist, and a bot that moves to another provider no longer keeps the old model.
 - The daemon can post to a webhook when an agent starts, finishes, fails, needs an answer or turns idle and when the computer runs short of CPU, memory or disk; set it with `kaji daemon config set event_webhook.url`.
 
 ### Everything else

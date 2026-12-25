@@ -227,6 +227,7 @@ func NewRunCmd() *cobra.Command {
 					label += " (" + ws.Branch + ")"
 				}
 				fmt.Fprintf(os.Stderr, "Created workspace %s - %s\n", ws.ID, label)
+				cmdutil.NoteOtherBranch(wsReq, ws)
 				cmdutil.WarnUntrusted(ws)
 			}
 
@@ -873,6 +874,9 @@ func NewLogsCmd() *cobra.Command {
 			watch := newAgentWatch()
 			handlers := client.EventHandlers{}
 			if follow {
+				if err := cmdutil.ValidateStreamFormat("logs --follow"); err != nil {
+					return err
+				}
 				handlers = watch.handlers()
 			}
 			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
@@ -975,6 +979,9 @@ func NewAttachCmd() *cobra.Command {
 		Short: "Attach to an agent's live output stream",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := cmdutil.ValidateStreamFormat("attach"); err != nil {
+				return err
+			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
 			watch := newAgentWatch()

@@ -269,6 +269,9 @@ func newScriptLogsCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if follow {
+				if err := cmdutil.ValidateStreamFormat("logs --follow"); err != nil {
+					return err
+				}
 				return followScript(wsID, cwd, args[0])
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {

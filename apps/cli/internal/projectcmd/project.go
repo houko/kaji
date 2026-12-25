@@ -248,6 +248,7 @@ func NewWorkspaceCmd() *cobra.Command {
 					return err
 				}
 				printWorkspaces([]protocol.Workspace{resp.Workspace})
+				cmdutil.NoteOtherBranch(req, resp.Workspace)
 				cmdutil.WarnUntrusted(resp.Workspace)
 				return issue.report(resp)
 			})
