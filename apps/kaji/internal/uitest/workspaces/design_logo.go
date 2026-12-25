@@ -104,14 +104,21 @@ func designLogo(t *testing.T, appearance string) {
 	app.Press("id:design-page")
 	app.WaitFor("id:logo-concept-Horizon", 3*time.Second)
 
+	// The phone layout builds the pane anew and finds the chosen concept again.
 	app.Resize(420, 900)
+	app.WaitFor("text:Not exported: Android", 10*time.Second)
 	app.Settle()
-	checkPaneBounds(t, app)
+	for _, id := range []string{"logo-concept-Horizon", "logo-issues", "logo-place-sizes", "logo-place-dock", "logo-place-taskbar", "logo-place-android", "design-export", "design-implement"} {
+		if f := app.Find("id:" + id).WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > 420 || f.Size.Width <= 0 {
+			t.Errorf("%s leaves a phone's width: %+v", id, f)
+		}
+	}
 	app.Screenshot(shot + "compact")
 	app.ScrollIntoView("id:logo-place-android")
 	app.Settle()
 	app.Screenshot(shot + "compact-places")
 	app.Resize(1280, 900)
+	app.WaitFor("id:logo-concept-Horizon", 10*time.Second)
 	app.ScrollIntoView("id:logo-concept-Horizon")
 
 	// The chosen concept goes along with the next request, and the new version shows by itself.
