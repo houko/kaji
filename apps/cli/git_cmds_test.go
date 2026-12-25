@@ -17,13 +17,15 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// scriptedAgent runs a function of the test as its turn.
+// scriptedAgent runs a function of the test as its turn. It answers a request for a commit message or other metadata with meta, and fails it when that is empty.
 type scriptedAgent struct {
+	meta    string
 	mu      sync.Mutex
 	turn    func(context.Context, providers.TurnRequest) error
 	prompts []string
@@ -42,6 +44,13 @@ func (*scriptedAgent) ListSessions(context.Context, string) ([]protocol.Provider
 }
 func (a *scriptedAgent) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	if strings.HasPrefix(r.AgentID, "metadata-") {
+		a.mu.Lock()
+		meta := a.meta
+		a.mu.Unlock()
+		if meta != "" {
+			sink.OnAssistantDelta(meta)
+			return providers.TurnResult{LastText: meta}, nil
+		}
 		return providers.TurnResult{}, errors.New("metadata turns are not scripted")
 	}
 	a.mu.Lock()
@@ -81,6 +90,37 @@ func startGitCLI(t *testing.T, provs ...providers.Provider) shipCLI {
 	}
 	t.Cleanup(d.Close)
 	return shipCLI{t, d.Addr()}
+}
+
+// answerMetadata makes agent the only model that writes commit messages and pull request text, with meta as its answer.
+func answerMetadata(t *testing.T, c shipCLI, agent *scriptedAgent, meta string) {
+	t.Helper()
+	agent.mu.Lock()
+	agent.meta = meta
+	agent.mu.Unlock()
+	cl := client.New(client.Options{URL: "ws://" + c.addr + "/ws"}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: agent.ID()}}
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// table is what a command prints for people.
+func (c shipCLI) table(args ...string) string {
+	c.t.Helper()
+	out, err := runCLI(c.t, append([]string{"--host", c.addr, "-o", "table"}, args...)...)
+	if err != nil {
+		c.t.Fatalf("kaji %v: %v", args, err)
+	}
+	return out
 }
 
 func writeRepoFile(t *testing.T, repo, name, text string) {
@@ -230,6 +270,13 @@ func TestCheckoutGitCLI(t *testing.T) {
 	if c.run(&fetched, at("fetch")...); !fetched.Moved {
 		t.Fatal("the fetch saw nothing new")
 	}
+	fetched = protocol.CheckoutFetchUpstreamResponse{}
+	if c.run(&fetched, at("fetch")...); fetched.Moved || fetched.Skipped != protocol.FetchSkippedRecent {
+		t.Fatalf("a second fetch = %+v", fetched)
+	}
+	if text := c.table(at("fetch")...); !strings.Contains(text, "Not fetched") {
+		t.Fatalf("a second fetch prints %q", text)
+	}
 	st = protocol.CheckoutStatus{}
 	if c.run(&st, at("status", "--fetch")...); st.Behind != 1 || st.Ahead != 0 {
 		t.Fatalf("status = %+v", st)
@@ -276,6 +323,82 @@ func TestCheckoutGitCLI(t *testing.T) {
 	text, err = runCLI(t, "--host", c.addr, "-o", "table", "checkout", "--cwd", repo, "diff", "--patch", "--path", "go.sum")
 	if err != nil || !strings.Contains(text, "+example.com v1 h1:x") {
 		t.Fatalf("diff --patch prints %q %v", text, err)
+	}
+	c.run(&out, at("stage", "go.sum")...)
+	if text := c.table(at("diff")...); !strings.Contains(text, "go.sum (staged)") {
+		t.Fatalf("diff of a staged file prints %q", text)
+	}
+	c.refused("branch_base", at("diff", "--mode", "bogus")...)
+	c.refused("base branch not found: nope", at("diff", "--mode", "branch_base", "--base", "nope")...)
+	c.refused("no such file: nope", at("diff", "--path", "nope")...)
+	c.refused("not a git repository", "checkout", "--cwd", t.TempDir(), "diff")
+	c.refused("not a git repository", "checkout", "--cwd", t.TempDir(), "fetch")
+}
+
+// TestCheckoutMergeCLI merges into the base of the workspace and names it, as status does.
+func TestCheckoutMergeCLI(t *testing.T) {
+	c := startGitCLI(t)
+	repo, _ := newGitRepo(t)
+	testGit(t, repo, "branch", "develop")
+	testGit(t, repo, "switch", "-q", "-c", "feat/x")
+	writeRepoFile(t, repo, "x.txt", "x\n")
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "commit", "-q", "-m", "x")
+	runCLICapture(t, c.addr, "workspace", "create", "--path", repo)
+	var all []protocol.Workspace
+	c.run(&all, "workspace", "ls")
+	c.run(&map[string]any{}, "workspace", "base", all[0].ID, "develop")
+	var st protocol.CheckoutStatus
+	if c.run(&st, "checkout", "--cwd", repo, "status"); st.BaseBranch != "develop" {
+		t.Fatalf("status = %+v", st)
+	}
+	writeRepoFile(t, repo, "x.txt", "edited\n")
+	c.refused("uncommitted changes", "checkout", "--cwd", repo, "merge")
+	testGit(t, repo, "restore", "x.txt")
+	if text := c.table("checkout", "--cwd", repo, "merge"); !strings.Contains(text, "Merged into develop in ") {
+		t.Fatalf("merge prints %q", text)
+	}
+	if testGit(t, repo, "rev-parse", "develop") != testGit(t, repo, "rev-parse", "feat/x") {
+		t.Fatal("develop did not get the work")
+	}
+}
+
+// TestGenerateNeedsAModel checks that --generate commits and opens nothing when no model answers, where the desktop app's one-tap ship falls back to stock text.
+func TestGenerateNeedsAModel(t *testing.T) {
+	gh := installReviewGH(t)
+	repo, _ := newShipRepo(t)
+	agent := &scriptedAgent{}
+	c := startGitCLI(t, agent)
+	answerMetadata(t, c, agent, "")
+	eventually(t, "the sign-in", func() bool {
+		var info protocol.ForgeInfo
+		c.run(&info, "forge", "info", "--cwd", repo)
+		return !info.NeedsSignIn()
+	})
+	head := testGit(t, repo, "rev-parse", "HEAD")
+	commit := []string{"checkout", "--cwd", repo, "commit", "--generate"}
+	pr := []string{"pr", "create", "--generate", "--cwd", repo}
+	c.refused("nothing staged", commit...)
+	writeRepoFile(t, repo, "new.txt", "new\n")
+	testGit(t, repo, "add", "new.txt")
+	c.refused("nothing committed", commit...)
+	if testGit(t, repo, "rev-parse", "HEAD") != head || testGit(t, repo, "diff", "--cached", "--name-only") != "new.txt" {
+		t.Fatal("a commit was made without a message")
+	}
+	c.refused("no pull request opened", pr...)
+	if calls, _ := os.ReadFile(filepath.Join(gh, "calls")); strings.Contains(string(calls), "pr create") {
+		t.Fatalf("a pull request was opened:\n%s", calls)
+	}
+
+	answerMetadata(t, c, agent, `{"message":"Add new.txt"}`)
+	c.run(&map[string]any{}, commit...)
+	if got := testGit(t, repo, "log", "-1", "--format=%s"); got != "Add new.txt" {
+		t.Fatalf("committed %q", got)
+	}
+	answerMetadata(t, c, agent, `{"title":"Generated","body":"By a model."}`)
+	c.run(&map[string]any{}, append(pr, "--title", "Mine")...)
+	if calls, _ := os.ReadFile(filepath.Join(gh, "calls")); !strings.Contains(string(calls), "pr create --title Mine --body By a model.") {
+		t.Fatalf("the pull request was not opened with the texts:\n%s", calls)
 	}
 }
 
@@ -514,8 +637,8 @@ func TestReviewNotesCLI(t *testing.T) {
 		return append(append([]string{"review", "note"}, args...), "--workspace", ws.ID)
 	}
 	var n, old protocol.ReviewNote
-	c.run(&n, note("add", "main.go:3", "--body", "Say something")...)
-	if n.StartLine != 2 || n.EndLine != 2 || n.AnchorText != "func main() { println() }" {
+	c.run(&n, note("add", "./main.go:3", "--body", "Say something")...)
+	if n.File != "main.go" || n.StartLine != 2 || n.EndLine != 2 || n.AnchorText != "func main() { println() }" {
 		t.Fatalf("note = %+v", n)
 	}
 	c.run(&old, note("add", "main.go:3", "--old", "--body", "Why remove this?")...)
@@ -544,7 +667,10 @@ func TestReviewNotesCLI(t *testing.T) {
 	}
 	var done map[string]any
 	c.refused("note not found: nosuch", note("resolve", "nosuch")...)
-	c.run(&done, note("resolve", strings.TrimPrefix(old.ID, "rn-"))...)
+	c.run(&done, note("resolve", strings.TrimPrefix(old.ID, "rn-"), old.ID)...)
+	if ids, _ := done["notes"].([]any); len(ids) != 1 {
+		t.Fatalf("a note named twice was resolved as %v", done)
+	}
 	if l := list(); len(l) != 1 || l[0].ID != n.ID {
 		t.Fatalf("open notes = %+v", l)
 	}
@@ -698,21 +824,39 @@ func TestWorkspaceGitCLI(t *testing.T) {
 		c.refused("only a restack", "workspace", "restack-resolve", id, flag, "--yes")
 	}
 	agent.script(nil)
+	head = testGit(t, ws.Cwd, "rev-parse", "HEAD")
 
 	if out := strings.TrimSpace(runCLICapture(t, c.addr, "workspace", "cleanup", "kept-branches")); out != "[]" {
 		t.Fatalf("kept branches before a cleanup = %s", out)
 	}
 	c.refused("no cleanup kept", "workspace", "cleanup", "delete-branches", ws.ID, "--yes")
 	c.run(&map[string]any{}, "workspace", "cleanup", "run", "--force", ws.ID)
-	var kept []struct{ WorkspaceID, Branch, Reason string }
+	var kept []struct{ WorkspaceID, Branch, Reason, Commit string }
 	c.run(&kept, "workspace", "cleanup", "kept-branches")
-	if len(kept) != 1 || kept[0].Branch != "feat/x" || kept[0].WorkspaceID != ws.ID || kept[0].Reason == "" {
+	if len(kept) != 1 || kept[0].Branch != "feat/x" || kept[0].WorkspaceID != ws.ID || kept[0].Reason == "" || kept[0].Commit != head {
 		t.Fatalf("kept branches = %+v", kept)
 	}
 	c.refused("delete canceled", "workspace", "cleanup", "delete-branches", ws.ID)
+
+	// A branch that got other work, or whose workspace is back, is no longer one the cleanup left over.
+	testGit(t, repo, "branch", "-f", "feat/x", "main")
+	if out := strings.TrimSpace(runCLICapture(t, c.addr, "workspace", "cleanup", "kept-branches")); out != "[]" {
+		t.Fatalf("kept branches after feat/x moved = %s", out)
+	}
+	c.refused("no cleanup kept", "workspace", "cleanup", "delete-branches", ws.ID, "--yes")
+	testGit(t, repo, "branch", "-f", "feat/x", head)
+	runCLICapture(t, c.addr, "workspace", "restore", ws.ID)
+	if out := strings.TrimSpace(runCLICapture(t, c.addr, "workspace", "cleanup", "kept-branches")); out != "[]" {
+		t.Fatalf("kept branches with the workspace restored = %s", out)
+	}
+	c.refused("no cleanup kept", "workspace", "cleanup", "delete-branches", ws.ID, "--yes")
+	c.run(&map[string]any{}, "workspace", "cleanup", "run", "--force", ws.ID)
+	if text := c.table("workspace", "cleanup", "kept-branches"); !strings.Contains(text, head[:7]) {
+		t.Fatalf("kept-branches prints %q", text)
+	}
 	var results []protocol.WorkspaceCleanupBranchResult
-	c.run(&results, "workspace", "cleanup", "delete-branches", ws.ID, "--yes")
-	if len(results) != 1 || !results[0].Deleted || testGit(t, repo, "branch", "--list", "feat/x") != "" {
+	c.run(&results, "workspace", "cleanup", "delete-branches", ws.ID, ws.ID, "--yes")
+	if len(results) != 1 || !results[0].Deleted || results[0].Commit != head || testGit(t, repo, "branch", "--list", "feat/x") != "" {
 		t.Fatalf("delete-branches = %+v", results)
 	}
 	if out := strings.TrimSpace(runCLICapture(t, c.addr, "workspace", "cleanup", "kept-branches")); out != "[]" {
