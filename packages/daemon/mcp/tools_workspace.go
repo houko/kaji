@@ -68,7 +68,12 @@ type workspaceTitleInput struct {
 
 type archiveWorkspaceInput struct {
 	WorkspaceID    string `json:"workspaceId" jsonschema:"Workspace ID"`
-	RemoveWorktree bool   `json:"removeWorktree,omitempty" jsonschema:"Also remove the git worktree directory"`
+	RemoveWorktree bool   `json:"removeWorktree,omitempty" jsonschema:"Also remove the git worktree directory; refused while it holds work that would be lost"`
+}
+
+type archiveWorkspaceResult struct {
+	protocol.Workspace
+	Note string `json:"note,omitempty"`
 }
 
 type workspaceSnoozeInput struct {
@@ -293,7 +298,7 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "archive_workspace",
-		Description: "Archive a workspace, optionally removing its git worktree",
+		Description: "Archive a workspace, which stops its agents, terminals and scripts, optionally removing its git worktree. The branch stays, and the user can undo it",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in archiveWorkspaceInput) (*sdkmcp.CallToolResult, any, error) {
 		if in.WorkspaceID == "" {
 			return nil, nil, errors.New("workspaceId is required")
@@ -305,7 +310,11 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonTextResult(saved), nil, nil
+		res := archiveWorkspaceResult{Workspace: saved}
+		if in.RemoveWorktree && saved.Kind == protocol.WorkspaceKindWorktree {
+			res.Note = "The worktree is deleted in the background once its teardown commands ran, unless another workspace uses it. If that fails the workspace says why in worktreeRemovalError."
+		}
+		return jsonTextResult(res), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{

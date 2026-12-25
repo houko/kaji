@@ -130,6 +130,18 @@ func (d *Daemon) worktreeRuntimeEnv(ws protocol.Workspace) map[string]string {
 	return worktree.RuntimeEnv(d.worktreeSourceCheckout(ws), ws.Cwd, ws.Branch, ws.WorktreePort)
 }
 
+// agentWorktreeEnv is the part of worktreeRuntimeEnv that agents get in their turns. The .env is not in it, as an API key there would move an agent's CLI from a subscription to paid use. Neither is the branch, which changes: a provider that keeps a process per agent replaces it when the environment does, and ends its background work with it.
+func (d *Daemon) agentWorktreeEnv(workspaceID string) map[string]string {
+	ws, ok, _ := d.store.GetWorkspace(workspaceID)
+	if !ok {
+		return nil
+	}
+	env := d.worktreeRuntimeEnv(ws)
+	delete(env, "KAJI_BRANCH_NAME")
+	delete(env, "PASEO_BRANCH_NAME")
+	return env
+}
+
 // workspaceProcessEnv is the environment for processes the daemon starts in a workspace (terminals, scripts, lifecycle commands): the worktree runtime env, overridden by the user's .env and workspace variables, and the workspace's secrets over all of them. The runtime env and secret values stay out of the workspace env editor.
 func (d *Daemon) workspaceProcessEnv(workspaceID, cwd string) map[string]string {
 	env := make(map[string]string)
