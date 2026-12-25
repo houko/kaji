@@ -245,3 +245,54 @@ func TestSyncWithLinks(t *testing.T) {
 		t.Errorf("manifest for another host = %+v", man)
 	}
 }
+
+// The folder's own disk answers, not that of its parent, which is another one for a mounted volume. Links stand in for a disk of the other kind.
+func TestFoldsCaseAsksTheFolderItself(t *testing.T) {
+	parent := t.TempDir()
+	exact := filepath.Join(parent, "Volume")
+	if err := os.MkdirAll(filepath.Join(exact, "2024"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(exact, filepath.Join(parent, "vOLUME")); err != nil {
+		t.Skip("the temporary directory is on a disk that ignores case")
+	}
+	if err := os.Symlink(exact, filepath.Join(parent, "VOLUME")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(exact, "a.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{exact, filepath.Join(exact, "2024"), filepath.Join(exact, "2024", "new")} {
+		if foldsCase(dir) {
+			t.Errorf("%s is said to ignore case as its parent does", dir)
+		}
+	}
+	folding := filepath.Join(parent, "folding")
+	if err := os.Mkdir(folding, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folding, "a.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(folding, "a.txt"), filepath.Join(folding, "A.TXT")); err != nil {
+		t.Skip(err)
+	}
+	if !foldsCase(folding) || !foldsCase(filepath.Join(folding, "new", "folder")) {
+		t.Error("a folder that ignores case is said to tell it apart")
+	}
+}
+
+func TestPullsAskForLittleAtATime(t *testing.T) {
+	var files []protocol.DirSyncFileMeta
+	for _, size := range []int64{300 << 10, 300 << 10, 1 << 10, 5 << 20, 1 << 10} {
+		files = append(files, protocol.DirSyncFileMeta{RelPath: "f", Size: size})
+	}
+	var asked []int
+	err := transferSync(t.Context(), pullBatchBytes, files, nil, func(_ context.Context, paths []string) ([]protocol.DirSyncFilePayload, error) {
+		asked = append(asked, len(paths))
+		return nil, nil
+	}, func(context.Context, []protocol.DirSyncFilePayload, []string) error { return nil })
+	if err != nil || !slices.Equal(asked, []int{1, 2, 1, 1}) {
+		t.Fatalf("files asked for at once = %v, %v", asked, err)
+	}
+}
