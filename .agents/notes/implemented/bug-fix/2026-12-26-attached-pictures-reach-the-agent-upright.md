@@ -22,7 +22,7 @@ Pictures that did arrive were sent as they are stored. A phone writes a photo on
 - **Make the paths absolute when the message is sent**: one line, but the conversation would show and store paths of this computer, and photos would still lie on their side.
 - **Turn the picture when it is uploaded**: the file in the workspace would no longer be the one the user attached, and pictures attached by path would be left out.
 - **`disintegration/imaging`**: smaller, but without a release since 2019. `kovidgoyal/imaging` is its maintained successor. Its fallback to an installed ImageMagick is switched off.
-- **Read EXIF and turn the pixels ourselves**: alma does that in 170 lines. A library does it too, and also converts wide-gamut colours to sRGB.
+- **Read EXIF and turn the pixels ourselves**: alma does that in 124 lines. A library does it too, and also converts wide-gamut colours to sRGB.
 
 ## Consequences
 
