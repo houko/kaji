@@ -69,6 +69,7 @@ What changed since the first release.
 - `--home` reaches only the daemon of that Kaji home, and says so when none is running.
 - `kaji demo` starts a host with sample work, for a look around from a phone or this computer.
 - A phone says why a computer does not answer.
+- Settings > Hosts shows every computer live: its state, CPU, memory and load, and the sessions and workers it runs.
 
 ### Command line
 
