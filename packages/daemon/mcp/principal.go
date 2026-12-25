@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -220,24 +221,82 @@ func (c *catalog) authorize(tool string) error {
 	return nil
 }
 
-// authorizeAndCheckReadDir runs authorize and checkReadDir with a single livePrincipal lookup.
+// authorizeAndCheckReadDir runs authorize and checkReadDir with a single livePrincipal and toolPermissions lookup.
 func (c *catalog) authorizeAndCheckReadDir(ctx context.Context, tool string, args any) error {
 	p, has, err := c.livePrincipal()
 	if err != nil || !has {
 		return err
 	}
-	if !principalAllows(&p, tool) {
-		return fmt.Errorf("permission denied: %s requires %s", tool, toolPermissions[tool])
+	need, ok := toolPermissions[tool]
+	if !ok || !slices.Contains(p.Permissions, need) {
+		return fmt.Errorf("permission denied: %s requires %s", tool, need)
 	}
-	return c.checkReadDirWithPrincipal(ctx, &p, tool, args)
+	if need != protocol.PermWorkspaceRead || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
+		return nil
+	}
+	return c.checkReadDirArgs(ctx, args)
+}
+
+// authorizeAndCheckReadDirTyped avoids reflection and interface boxing for typed tool inputs.
+func authorizeAndCheckReadDirTyped[In any](c *catalog, ctx context.Context, tool string, need protocol.DaemonPermission, permKnown, needsCwd bool, in *In, spec cwdFieldSpec) error {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
+		return err
+	}
+	if !permKnown || !slices.Contains(p.Permissions, need) {
+		return fmt.Errorf("permission denied: %s requires %s", tool, need)
+	}
+	if !needsCwd || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
+		return nil
+	}
+	var (
+		cwd     string
+		present bool
+	)
+	if spec.directOffset {
+		base := unsafe.Pointer(in)
+		if spec.derefRoot {
+			ptr := *(*unsafe.Pointer)(base)
+			if ptr == nil {
+				return nil
+			}
+			base = ptr
+		}
+		if spec.isPtr {
+			sp := *(**string)(unsafe.Add(base, spec.offset))
+			if sp == nil {
+				return nil
+			}
+			cwd, present = *sp, true
+		} else {
+			s := *(*string)(unsafe.Add(base, spec.offset))
+			if spec.omitEmpty && s == "" {
+				return nil
+			}
+			cwd, present = s, true
+		}
+	} else {
+		cwd, present, err = extractCwd(*in)
+		if err != nil || !present {
+			return err
+		}
+	}
+	if !present {
+		return nil
+	}
+	return c.callReadDir(ctx, cwd)
 }
 
 type cwdFieldSpec struct {
-	found     bool
-	useJSON   bool
-	index     []int
-	isPtr     bool
-	omitEmpty bool
+	found        bool
+	useJSON      bool
+	index        []int
+	singleIdx    int
+	offset       uintptr
+	directOffset bool
+	derefRoot    bool
+	isPtr        bool
+	omitEmpty    bool
 }
 
 var (
@@ -256,22 +315,24 @@ func lookupCwdFieldSpec(t reflect.Type) cwdFieldSpec {
 
 func computeCwdFieldSpec(t reflect.Type) cwdFieldSpec {
 	if t == nil {
-		return cwdFieldSpec{}
+		return cwdFieldSpec{singleIdx: -1}
 	}
 	if t.Implements(jsonMarshalerType) || (t.Kind() != reflect.Pointer && reflect.PointerTo(t).Implements(jsonMarshalerType)) {
-		return cwdFieldSpec{useJSON: true}
+		return cwdFieldSpec{useJSON: true, singleIdx: -1}
 	}
+	derefRoot := false
 	if t.Kind() == reflect.Pointer {
+		derefRoot = true
 		t = t.Elem()
 		if t.Implements(jsonMarshalerType) {
-			return cwdFieldSpec{useJSON: true}
+			return cwdFieldSpec{useJSON: true, singleIdx: -1}
 		}
 	}
 	if t.Kind() != reflect.Struct {
-		return cwdFieldSpec{useJSON: true}
+		return cwdFieldSpec{useJSON: true, singleIdx: -1}
 	}
-	var find func(st reflect.Type, prefix []int) (cwdFieldSpec, bool)
-	find = func(st reflect.Type, prefix []int) (cwdFieldSpec, bool) {
+	var find func(st reflect.Type, prefix []int, baseOff uintptr) (cwdFieldSpec, bool)
+	find = func(st reflect.Type, prefix []int, baseOff uintptr) (cwdFieldSpec, bool) {
 		for i := 0; i < st.NumField(); i++ {
 			f := st.Field(i)
 			if !f.IsExported() && !f.Anonymous {
@@ -286,11 +347,11 @@ func computeCwdFieldSpec(t reflect.Type) cwdFieldSpec {
 				ft := f.Type
 				if ft.Kind() == reflect.Pointer {
 					// Embedded pointer struct: fall back to JSON to preserve exact nil-pointer semantics.
-					return cwdFieldSpec{useJSON: true}, true
+					return cwdFieldSpec{useJSON: true, singleIdx: -1}, true
 				}
 				if ft.Kind() == reflect.Struct {
 					idx := append(append([]int(nil), prefix...), i)
-					if sub, ok := find(ft, idx); ok {
+					if sub, ok := find(ft, idx, baseOff+f.Offset); ok {
 						return sub, true
 					}
 					continue
@@ -302,23 +363,27 @@ func computeCwdFieldSpec(t reflect.Type) cwdFieldSpec {
 			}
 			if strings.EqualFold(jsonName, "cwd") {
 				idx := append(append([]int(nil), prefix...), i)
+				singleIdx := -1
+				if len(idx) == 1 {
+					singleIdx = idx[0]
+				}
 				omitEmpty := strings.Contains(opts, "omitempty") || strings.Contains(opts, "omitzero")
 				switch {
 				case f.Type.Kind() == reflect.String:
-					return cwdFieldSpec{found: true, index: idx, omitEmpty: omitEmpty}, true
+					return cwdFieldSpec{found: true, index: idx, singleIdx: singleIdx, offset: baseOff + f.Offset, directOffset: true, derefRoot: derefRoot, omitEmpty: omitEmpty}, true
 				case f.Type.Kind() == reflect.Pointer && f.Type.Elem().Kind() == reflect.String:
-					return cwdFieldSpec{found: true, index: idx, isPtr: true, omitEmpty: omitEmpty}, true
+					return cwdFieldSpec{found: true, index: idx, singleIdx: singleIdx, offset: baseOff + f.Offset, directOffset: true, derefRoot: derefRoot, isPtr: true, omitEmpty: omitEmpty}, true
 				default:
-					return cwdFieldSpec{useJSON: true}, true
+					return cwdFieldSpec{useJSON: true, singleIdx: -1}, true
 				}
 			}
 		}
-		return cwdFieldSpec{}, false
+		return cwdFieldSpec{singleIdx: -1}, false
 	}
-	if spec, ok := find(t, nil); ok {
+	if spec, ok := find(t, nil, 0); ok {
 		return spec
 	}
-	return cwdFieldSpec{}
+	return cwdFieldSpec{singleIdx: -1}
 }
 
 func extractCwd(args any) (cwd string, present bool, err error) {
@@ -338,7 +403,12 @@ func extractCwd(args any) (cwd string, present bool, err error) {
 			}
 			v = v.Elem()
 		}
-		fv := v.FieldByIndex(spec.index)
+		var fv reflect.Value
+		if spec.singleIdx >= 0 {
+			fv = v.Field(spec.singleIdx)
+		} else {
+			fv = v.FieldByIndex(spec.index)
+		}
 		if spec.isPtr {
 			if fv.IsNil() {
 				return "", false, nil
@@ -380,10 +450,18 @@ func (c *catalog) checkReadDirWithPrincipal(ctx context.Context, p *protocol.Acc
 	if toolPermissions[tool] != protocol.PermWorkspaceRead || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
 		return nil
 	}
+	return c.checkReadDirArgs(ctx, args)
+}
+
+func (c *catalog) checkReadDirArgs(ctx context.Context, args any) error {
 	cwd, present, err := extractCwd(args)
 	if err != nil || !present {
 		return err
 	}
+	return c.callReadDir(ctx, cwd)
+}
+
+func (c *catalog) callReadDir(ctx context.Context, cwd string) error {
 	readDir := c.readDir
 	if c.owner != nil {
 		readDir = c.owner.deps.ReadDir

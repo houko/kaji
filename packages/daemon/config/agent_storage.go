@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
@@ -190,15 +192,109 @@ type storedDaemonConfig struct {
 	AgentSettingsRef      string `yaml:"agent_settings_ref,omitempty"`
 }
 
+func kajiToolsPolicyEqual(a, b *protocol.KajiToolsPolicy) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if (a.Enabled == nil) != (b.Enabled == nil) {
+		return false
+	}
+	if a.Enabled != nil && *a.Enabled != *b.Enabled {
+		return false
+	}
+	return a.Mode == b.Mode && slices.Equal(a.DisabledTools, b.DisabledTools)
+}
+
+func providerProfileModelEqual(a, b protocol.ProviderProfileModel) bool {
+	return a.ID == b.ID &&
+		a.Label == b.Label &&
+		a.Description == b.Description &&
+		a.IsDefault == b.IsDefault &&
+		slices.Equal(a.ThinkingOptions, b.ThinkingOptions)
+}
+
+func providerConfEqual(a, b protocol.ProviderUserConf) bool {
+	if a.Enabled != b.Enabled ||
+		a.BinaryPath != b.BinaryPath ||
+		a.DefaultModel != b.DefaultModel ||
+		a.DefaultModeID != b.DefaultModeID ||
+		a.Disabled != b.Disabled ||
+		a.Extends != b.Extends ||
+		a.Label != b.Label ||
+		a.Description != b.Description ||
+		a.HasSecret != b.HasSecret ||
+		a.Order != b.Order ||
+		len(a.Options) != len(b.Options) ||
+		(a.Options == nil) != (b.Options == nil) ||
+		!slices.Equal(a.ShownModels, b.ShownModels) ||
+		!slices.Equal(a.Command, b.Command) ||
+		!slices.Equal(a.DisallowedTools, b.DisallowedTools) ||
+		!slices.EqualFunc(a.Models, b.Models, providerProfileModelEqual) ||
+		!slices.EqualFunc(a.AdditionalModels, b.AdditionalModels, providerProfileModelEqual) ||
+		!maps.Equal(a.Env, b.Env) ||
+		!kajiToolsPolicyEqual(a.KajiTools, b.KajiTools) {
+		return false
+	}
+	if len(a.Options) > 0 && !reflect.DeepEqual(a.Options, b.Options) {
+		return false
+	}
+	return true
+}
+
+func customACPEqual(a, b protocol.CustomACPProviderConfig) bool {
+	return a.ID == b.ID &&
+		a.Label == b.Label &&
+		a.Command == b.Command &&
+		slices.Equal(a.Args, b.Args) &&
+		maps.Equal(a.Env, b.Env)
+}
+
+func terminalProfileEqual(a, b protocol.TerminalProfile) bool {
+	return a.ID == b.ID &&
+		a.Name == b.Name &&
+		a.Shell == b.Shell &&
+		a.Default == b.Default &&
+		slices.Equal(a.Args, b.Args) &&
+		maps.Equal(a.Env, b.Env)
+}
+
 func agentSettingsEqual(a, b protocol.DaemonConfig) bool {
-	return a.DefaultProvider == b.DefaultProvider &&
-		a.DefaultModel == b.DefaultModel &&
-		len(a.Providers) == len(b.Providers) &&
-		len(a.CustomACP) == len(b.CustomACP) &&
-		len(a.TerminalProfiles) == len(b.TerminalProfiles) &&
-		reflect.DeepEqual(a.Providers, b.Providers) &&
-		reflect.DeepEqual(a.CustomACP, b.CustomACP) &&
-		reflect.DeepEqual(a.TerminalProfiles, b.TerminalProfiles)
+	if a.DefaultProvider != b.DefaultProvider ||
+		a.DefaultModel != b.DefaultModel ||
+		len(a.Providers) != len(b.Providers) ||
+		len(a.CustomACP) != len(b.CustomACP) ||
+		len(a.TerminalProfiles) != len(b.TerminalProfiles) {
+		return false
+	}
+	if (a.Providers == nil) != (b.Providers == nil) {
+		return false
+	}
+	for k, va := range a.Providers {
+		vb, ok := b.Providers[k]
+		if !ok || !providerConfEqual(va, vb) {
+			return false
+		}
+	}
+	if (a.CustomACP == nil) != (b.CustomACP == nil) {
+		return false
+	}
+	for i := range a.CustomACP {
+		if !customACPEqual(a.CustomACP[i], b.CustomACP[i]) {
+			return false
+		}
+	}
+	if (a.TerminalProfiles == nil) != (b.TerminalProfiles == nil) {
+		return false
+	}
+	for i := range a.TerminalProfiles {
+		if !terminalProfileEqual(a.TerminalProfiles[i], b.TerminalProfiles[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 var defaultProviderEmptyLine = []byte("default_provider: \"\"\n")

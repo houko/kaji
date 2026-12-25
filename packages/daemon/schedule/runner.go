@@ -50,9 +50,10 @@ type Runner struct {
 	mu       sync.Mutex
 	store    *store.Store
 	sessions *session.Manager
-	cron     *cron.Cron
+	cron         *cron.Cron
 	entries      map[string]cron.EntryID
 	nextByID     map[cron.EntryID]time.Time
+	nextBySched  map[string]time.Time
 	nextEarliest time.Time
 	nextSnapWall time.Time
 	nextValid    bool
@@ -98,12 +99,13 @@ type resumedRun struct {
 func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Schedule)) (*Runner, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runner{
-		store:     st,
-		sessions:  am,
-		cron:      cron.New(),
-		entries:   make(map[string]cron.EntryID),
-		nextByID:  make(map[cron.EntryID]time.Time),
-		expiry:    make(map[string]*time.Timer),
+		store:       st,
+		sessions:    am,
+		cron:        cron.New(),
+		entries:     make(map[string]cron.EntryID),
+		nextByID:    make(map[cron.EntryID]time.Time),
+		nextBySched: make(map[string]time.Time),
+		expiry:      make(map[string]*time.Timer),
 		inflight:  make(map[string]*inflightRun),
 		userInput: make(map[string]time.Time),
 		deferred:  make(map[string]struct{}),
@@ -297,6 +299,16 @@ func (r *Runner) ensureNextRunsLocked() {
 			earliest = next
 		}
 	}
+	if r.nextBySched == nil {
+		r.nextBySched = make(map[string]time.Time, len(r.entries))
+	} else {
+		clear(r.nextBySched)
+	}
+	for id, eid := range r.entries {
+		if next, ok := r.nextByID[eid]; ok {
+			r.nextBySched[id] = next
+		}
+	}
 	r.nextEarliest = earliest
 	r.nextSnapWall = time.Now().Round(0)
 	r.nextValid = !hasZero && !earliest.IsZero()
@@ -319,14 +331,12 @@ func (r *Runner) List() ([]protocol.Schedule, error) {
 	var nextTimes []time.Time
 	for i := range list {
 		list[i].NextRunAt = nil
-		if eid, ok := r.entries[list[i].ID]; ok {
-			if next, hasNext := r.nextByID[eid]; hasNext {
-				if nextTimes == nil {
-					nextTimes = make([]time.Time, len(list))
-				}
-				nextTimes[i] = next
-				list[i].NextRunAt = &nextTimes[i]
+		if next, hasNext := r.nextBySched[list[i].ID]; hasNext {
+			if nextTimes == nil {
+				nextTimes = make([]time.Time, len(list))
 			}
+			nextTimes[i] = next
+			list[i].NextRunAt = &nextTimes[i]
 		}
 	}
 	return list, nil

@@ -125,25 +125,25 @@ func timeSig(t *time.Time) uint64 {
 
 func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 	it := &r.Item
-	x := uint64(r.Sequence) ^ uint64(r.Epoch)<<48 ^ timeSig(&r.Timestamp)
+	x := uint64(r.Sequence) ^ (uint64(r.Epoch) << 48) ^ timeSig(&r.Timestamp)
 	if r.Retired {
 		x ^= 0x100000001
 	}
 	x ^= strSig(string(it.Type))
-	x ^= bits.RotateLeft64(strSig(it.TurnID), 7)
-	x ^= bits.RotateLeft64(strSig(it.Text), 19)
+	x = (x * 0x9e3779b97f4a7c15) ^ strSig(it.TurnID)
+	x = (x * 0xbf58476d1ce4e5b9) ^ strSig(it.Text)
 
 	var y uint64
 	switch it.Type {
 	case protocol.TimelineToolCall:
-		y = strSig(it.ToolName) ^ bits.RotateLeft64(strSig(string(it.ToolStatus)), 11)
+		y = strSig(it.ToolName) ^ (strSig(string(it.ToolStatus)) * 0x94d049bb133111eb)
 		if d := it.Detail; d != nil {
-			y ^= uint64(uintptr(unsafe.Pointer(d))) ^ bits.RotateLeft64(strSig(string(d.Type)), 13) ^ bits.RotateLeft64(strSig(d.FilePath), 29)
+			y ^= uint64(uintptr(unsafe.Pointer(d))) ^ (strSig(string(d.Type)) * 0x517cc1b727220a95) ^ strSig(d.FilePath)
 		}
 		if it.TurnDurationMs != 0 || it.TurnDiff != nil {
 			y ^= uint64(it.TurnDurationMs)
 			if td := it.TurnDiff; td != nil {
-				y ^= uint64(uintptr(unsafe.Pointer(td))) ^ uint64(td.Files)<<16
+				y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
 			}
 		}
 	case protocol.TimelineReasoning:
@@ -153,17 +153,28 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 		if it.TurnDurationMs != 0 || it.TurnDiff != nil {
 			y ^= uint64(it.TurnDurationMs)
 			if td := it.TurnDiff; td != nil {
-				y ^= uint64(uintptr(unsafe.Pointer(td))) ^ uint64(td.Files)<<16
+				y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
 			}
 		}
-	default:
-		y = uint64(it.TurnDurationMs) ^ uint64(len(it.Attachments))<<32 ^ uint64(len(it.Todos))<<48
+	case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage:
+		y = uint64(it.TurnDurationMs) ^ (uint64(len(it.Attachments)) << 32)
 		if it.Streaming {
 			y ^= 1
 		}
-		y ^= bits.RotateLeft64(strSig(it.ProviderMessageID), 23)
+		if it.ProviderMessageID != "" {
+			y ^= strSig(it.ProviderMessageID) * 0x9e3779b97f4a7c15
+		}
 		if td := it.TurnDiff; td != nil {
-			y ^= uint64(uintptr(unsafe.Pointer(td))) ^ uint64(td.Files)<<16
+			y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
+		}
+	default:
+		y = uint64(it.TurnDurationMs) ^ (uint64(len(it.Attachments)) << 32) ^ (uint64(len(it.Todos)) << 48)
+		if it.Streaming {
+			y ^= 1
+		}
+		y ^= strSig(it.ProviderMessageID) * 0x9e3779b97f4a7c15
+		if td := it.TurnDiff; td != nil {
+			y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
 		}
 		rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) |
 			uint64(uintptr(unsafe.Pointer(it.Goal))) | uint64(uintptr(unsafe.Pointer(it.Compaction))) | uint64(uintptr(unsafe.Pointer(it.Restack)))
@@ -176,7 +187,7 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 }
 
 // hashRowsSlice computes a fast 128-bit digest over all fields of rows (and dereferenced
-// Detail / TurnDiff fields) using 2x unrolled independent lanes to hide cache latency.
+// Detail / TurnDiff fields) using 4x unrolled independent lanes to hide cache latency.
 func hashRowsSlice(rows []protocol.TimelineRow) (uint64, uint64) {
 	n := len(rows)
 	if n == 0 {
@@ -190,22 +201,34 @@ func hashRowsSlice(rows []protocol.TimelineRow) (uint64, uint64) {
 	h2a := uint64(0x9e3779b97f4a7c15) ^ (uint64(n) << 32)
 	h1b := uint64(0xa0761d6478bd642f) ^ uint64(n)
 	h2b := uint64(0xe7037ed1a0b428db) ^ (uint64(n) << 32)
+	h1c := uint64(0x8ebc6af09c88c6e3) ^ uint64(n)
+	h2c := uint64(0x589965cc75374cc3) ^ (uint64(n) << 32)
+	h1d := uint64(0x1d8e4e27c47d124f) ^ uint64(n)
+	h2d := uint64(0xeb44accab455d165) ^ (uint64(n) << 32)
 
 	i := 0
-	for ; i+1 < n; i += 2 {
+	for ; i+3 < n; i += 4 {
 		xa, ya := hashRowLanes(&rows[i])
 		xb, yb := hashRowLanes(&rows[i+1])
+		xc, yc := hashRowLanes(&rows[i+2])
+		xd, yd := hashRowLanes(&rows[i+3])
 		h1a = (h1a ^ xa) * c1
 		h2a = (h2a ^ ya) * c2
 		h1b = (h1b ^ xb) * c1
 		h2b = (h2b ^ yb) * c2
+		h1c = (h1c ^ xc) * c1
+		h2c = (h2c ^ yc) * c2
+		h1d = (h1d ^ xd) * c1
+		h2d = (h2d ^ yd) * c2
 	}
-	if i < n {
+	for ; i < n; i++ {
 		xa, ya := hashRowLanes(&rows[i])
 		h1a = (h1a ^ xa) * c1
 		h2a = (h2a ^ ya) * c2
 	}
-	return h1a ^ bits.RotateLeft64(h1b, 17), h2a ^ bits.RotateLeft64(h2b, 31)
+	h1 := h1a ^ bits.RotateLeft64(h1b, 17) ^ bits.RotateLeft64(h1c, 33) ^ bits.RotateLeft64(h1d, 49)
+	h2 := h2a ^ bits.RotateLeft64(h2b, 31) ^ bits.RotateLeft64(h2c, 47) ^ bits.RotateLeft64(h2d, 13)
+	return h1, h2
 }
 
 func findLastTurnStart(rows []protocol.TimelineRow) int {

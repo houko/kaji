@@ -175,8 +175,7 @@ var phoneArchivedScratchPool = sync.Pool{
 
 // phoneArchived are the archived workspaces by project, the ones archived last first (tracked). The status list has no place for them.
 func phoneArchived(app *state.AppState) []state.SidebarSection {
-	query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
-	queryHasSpace := strings.IndexByte(query, ' ') >= 0
+	query := app.SidebarFilter.Get()
 	label := app.SelectedLabelID.Get()
 	all := app.Workspaces.Get()
 
@@ -202,11 +201,7 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 			continue
 		}
 		if query != "" {
-			matched := containsFoldASCII(w.Title, query) || containsFoldASCII(w.Branch, query) || containsFoldASCII(w.Comment, query)
-			if !matched && queryHasSpace {
-				matched = strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Comment), query)
-			}
-			if !matched {
+			if !state.SearchMatches(query, w.Title, w.Branch, w.Comment) {
 				continue
 			}
 		}

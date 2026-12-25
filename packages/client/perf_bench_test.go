@@ -681,3 +681,185 @@ func TestNetTunnelChunkRingWrapAndPartialRead(t *testing.T) {
 		t.Fatalf("mismatch: got %d bytes, want %d bytes", len(got), len(want))
 	}
 }
+
+func TestParseFastStreamEventParity(t *testing.T) {
+	cases := []struct {
+		name   string
+		raw    string
+		expect bool
+	}{
+		{
+			name:   "timeline delta with UTC fractional timestamp",
+			raw:    `{"type":"timeline","sessionId":"se-1","turnId":"turn-9","delta":"hello world","timestamp":"2026-12-25T10:20:30.123456Z","row":{"sessionId":"se-1","epoch":2,"sequence":42,"retired":false,"timestamp":"2026-12-25T10:20:30Z","item":{"type":"assistant_message","id":"m-1","text":"hi there"}}}`,
+			expect: true,
+		},
+		{
+			name:   "turn completed no row",
+			raw:    `{"type":"turn_completed","sessionId":"se-2","turnId":"t-2","reason":"done","timestamp":"2026-12-25T10:20:30Z"}`,
+			expect: true,
+		},
+		{
+			name:   "null row",
+			raw:    `{"type":"turn_started","sessionId":"se-3","row":null}`,
+			expect: true,
+		},
+		{
+			name:   "escaped string falls back",
+			raw:    `{"type":"timeline","sessionId":"se-1","delta":"line1\nline2"}`,
+			expect: false,
+		},
+		{
+			name:   "nested permission falls back",
+			raw:    `{"type":"permission_request","sessionId":"se-1","permission":{"requestId":"p1"}}`,
+			expect: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got protocol.SessionStreamEvent
+			ok := parseFastStreamEvent([]byte(tc.raw), &got)
+			if ok != tc.expect {
+				t.Fatalf("parseFastStreamEvent ok=%v, want %v", ok, tc.expect)
+			}
+			if !ok {
+				if got != (protocol.SessionStreamEvent{}) {
+					t.Fatalf("failed parse left dirty event: %+v", got)
+				}
+				return
+			}
+			var want protocol.SessionStreamEvent
+			if err := json.Unmarshal([]byte(tc.raw), &want); err != nil {
+				t.Fatal(err)
+			}
+			gotJSON, _ := json.Marshal(got)
+			wantJSON, _ := json.Marshal(want)
+			if string(gotJSON) != string(wantJSON) {
+				t.Fatalf("mismatch:\n got: %s\nwant: %s", gotJSON, wantJSON)
+			}
+		})
+	}
+}
+
+func TestDirectoryMirrorOrderAndMutations(t *testing.T) {
+	m := NewDirectoryMirror()
+	m.Apply(protocol.DirectoryChangesResponse{
+		Mode: protocol.DirectoryModeSnapshot,
+		Sessions: []protocol.SessionSnapshot{
+			{ID: "s1", Title: "one"},
+			{ID: "s2", Title: "two"},
+			{ID: "s3", Title: "three"},
+		},
+	})
+	// Update s2 in-place (order preserved), remove s1, add s4, then re-add s1 (goes to end).
+	m.Apply(protocol.DirectoryChangesResponse{
+		Mode: protocol.DirectoryModeChanges,
+		Sessions: []protocol.SessionSnapshot{
+			{ID: "s2", Title: "two-v2"},
+			{ID: "s4", Title: "four"},
+		},
+		RemovedSessions: []string{"s1"},
+	})
+	m.Apply(protocol.DirectoryChangesResponse{
+		Mode:     protocol.DirectoryModeChanges,
+		Sessions: []protocol.SessionSnapshot{{ID: "s1", Title: "one-new"}},
+	})
+	got := m.Sessions()
+	wantIDs := []string{"s2", "s3", "s4", "s1"}
+	if len(got) != len(wantIDs) {
+		t.Fatalf("len=%d, want %d", len(got), len(wantIDs))
+	}
+	for i, id := range wantIDs {
+		if got[i].ID != id {
+			t.Fatalf("idx %d: got %q, want %q", i, got[i].ID, id)
+		}
+	}
+	if got[0].Title != "two-v2" || got[3].Title != "one-new" {
+		t.Fatalf("unexpected titles: %+v", got)
+	}
+	// Mutating returned slice must not mutate mirror.
+	got[0].Title = "mutated"
+	if m.Sessions()[0].Title != "two-v2" {
+		t.Fatal("returned slice aliased internal state")
+	}
+}
+
+func TestEncodeRouteFrameAndCompactValueParity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		typ  websocket.MessageType
+		data []byte
+	}{
+		{"text", websocket.MessageText, []byte(`{"type":"ping","timestamp":123}`)},
+		{"binary", websocket.MessageBinary, []byte{0x01, 0x02, 0xff, 0x00, 0x7f}},
+		{"empty text", websocket.MessageText, nil},
+		{"empty binary", websocket.MessageBinary, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := encodeRouteFrame("route-42", tc.typ, tc.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := protocol.HostRouteFrame{RouteID: "route-42"}
+			if tc.typ == websocket.MessageBinary {
+				f.IsBin = true
+				f.Binary = tc.data
+			} else {
+				f.Text = string(tc.data)
+			}
+			want, err := encodeSessionFrame(protocol.MsgHubRouteFrame, "", f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != string(want) {
+				t.Fatalf("mismatch:\n got: %s\nwant: %s", got, want)
+			}
+		})
+	}
+
+	// Verify fast struct/map encoders match encoding/json byte-for-byte.
+	values := []any{
+		protocol.RemoteDesktopInput{StreamID: 7, Kind: protocol.RemoteInputMove, X: 0.5, Y: 0.25, Modifiers: []string{"shift", "cmd"}},
+		protocol.FetchTimelineRequest{SessionID: "se-1", AfterSequence: 12, Limit: 50, WholeTurns: true},
+		map[string]string{"b": "2", "a": "1"},
+		map[string]bool{"includeArchived": true, "all": false},
+		map[string]any{"z": 1, "a": "ok", "b": true, "n": nil},
+	}
+	for i, v := range values {
+		got, err := encodeSessionFrame("test_msg", "rpc-1", v)
+		if err != nil {
+			t.Fatalf("case %d: %v", i, err)
+		}
+		raw, err := protocol.MarshalSessionPayload(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		smBytes, _ := json.Marshal(protocol.SessionMessage{Type: "test_msg", RequestID: "rpc-1", Data: raw})
+		want, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: smBytes})
+		if string(got) != string(want) {
+			t.Fatalf("case %d mismatch:\n got: %s\nwant: %s", i, got, want)
+		}
+	}
+}
+
+func BenchmarkEncodeRouteFrame_Text(b *testing.B) {
+	payload := []byte(`{"type":"session","payload":{"type":"session_stream","data":{"sessionId":"se-1","delta":"token"}}}`)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := encodeRouteFrame("route-1", websocket.MessageText, payload); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeRouteFrame_Binary4KB(b *testing.B) {
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 256)
+	b.SetBytes(int64(len(payload)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := encodeRouteFrame("route-1", websocket.MessageBinary, payload); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

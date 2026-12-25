@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -137,6 +138,18 @@ type generatedIndex struct {
 	load bool
 }
 
+type statBoolEntry struct {
+	meta fastFileMeta
+	val  bool
+}
+
+var (
+	attrFileCacheMu sync.RWMutex
+	attrFileCache   = make(map[string]statBoolEntry, 16)
+	cfgAttrCacheMu  sync.RWMutex
+	cfgAttrCache    = make(map[string]statBoolEntry, 16)
+)
+
 // fileHasActiveAttrLines reports whether path exists and contains at least one non-empty, non-comment line.
 func fileHasActiveAttrLines(p string) bool {
 	meta := fastStat(p)
@@ -146,10 +159,17 @@ func fileHasActiveAttrLines(p string) bool {
 	if meta.size > 64*1024 {
 		return true
 	}
+	attrFileCacheMu.RLock()
+	cached, hit := attrFileCache[p]
+	attrFileCacheMu.RUnlock()
+	if hit && cached.meta == meta {
+		return cached.val
+	}
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return true
 	}
+	hasActive := false
 	for len(b) > 0 {
 		line := b
 		if i := bytes.IndexByte(b, '\n'); i >= 0 {
@@ -159,10 +179,17 @@ func fileHasActiveAttrLines(p string) bool {
 		}
 		line = bytes.TrimSpace(line)
 		if len(line) > 0 && line[0] != '#' {
-			return true
+			hasActive = true
+			break
 		}
 	}
-	return false
+	attrFileCacheMu.Lock()
+	if len(attrFileCache) >= 128 {
+		clear(attrFileCache)
+	}
+	attrFileCache[p] = statBoolEntry{meta: meta, val: hasActive}
+	attrFileCacheMu.Unlock()
+	return hasActive
 }
 
 // configMentionsAttributesFile reports whether git config file p exists and mentions attributesfile.
@@ -174,11 +201,24 @@ func configMentionsAttributesFile(p string) bool {
 	if meta.size > 256*1024 {
 		return true
 	}
+	cfgAttrCacheMu.RLock()
+	cached, hit := cfgAttrCache[p]
+	cfgAttrCacheMu.RUnlock()
+	if hit && cached.meta == meta {
+		return cached.val
+	}
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return true
 	}
-	return bytes.Contains(bytes.ToLower(b), []byte("attributesfile"))
+	mentions := bytes.Contains(bytes.ToLower(b), []byte("attributesfile"))
+	cfgAttrCacheMu.Lock()
+	if len(cfgAttrCache) >= 128 {
+		clear(cfgAttrCache)
+	}
+	cfgAttrCache[p] = statBoolEntry{meta: meta, val: mentions}
+	cfgAttrCacheMu.Unlock()
+	return mentions
 }
 
 // mayHaveGitAttributes checks whether any .gitattributes, info/attributes, or global/system

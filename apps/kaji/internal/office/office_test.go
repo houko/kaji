@@ -355,8 +355,8 @@ func TestWorkbookInputRoundTrip(t *testing.T) {
 			t.Errorf("row %d was %q and is %q", r, d.Sheets[0].Rows[r], again.Sheets[0].Rows[r])
 		}
 		cell, _ := excelize.CoordinatesToCellName(1, r+1)
-		was, _ := d.book.file.GetCellType("Sheet1", cell)
-		if is, _ := again.book.file.GetCellType("Sheet1", cell); is != was {
+		was, _ := d.book.excelizeFile().GetCellType("Sheet1", cell)
+		if is, _ := again.book.excelizeFile().GetCellType("Sheet1", cell); is != was {
 			t.Errorf("%s was of type %v and is of %v", cell, was, is)
 		}
 	}

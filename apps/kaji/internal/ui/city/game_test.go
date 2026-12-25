@@ -266,6 +266,38 @@ func TestBuildCity(t *testing.T) {
 	}
 }
 
+func TestDayNightMaterialIsolation(t *testing.T) {
+	day, err := build(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	night, err := build(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day2, err := build(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasEmissive := func(s *district) int {
+		n := 0
+		for _, d := range s.Drawables {
+			for _, p := range d.Parts {
+				if p.Material.Emissive != (vec{}) {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if n := hasEmissive(night); n == 0 {
+		t.Fatal("night scene missing emissive lit/lamp materials")
+	}
+	if hasEmissive(day) != hasEmissive(day2) {
+		t.Fatalf("day emissive count drifted across night build: %d vs %d", hasEmissive(day), hasEmissive(day2))
+	}
+}
+
 func TestStreetClearance(t *testing.T) {
 	for _, p := range []vec{{X: 6.5, Z: -4.4}, {X: -16, Z: 4.02}, {X: -6.5, Z: 6.9}, {X: 2, Z: -9.4}} {
 		if accessible(p) {

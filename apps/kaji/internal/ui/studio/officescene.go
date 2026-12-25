@@ -58,15 +58,23 @@ type pickablePart struct {
 	hasTex     bool
 }
 
+type pickableGroup struct {
+	room       string
+	box        math3d.AABB
+	start, end int
+}
+
 type pickableEntry struct {
-	drawable *scenemodel.Drawable
-	room     string
-	station  bool
-	dynamic  bool
-	bounds   math3d.AABB
-	invWorld math3d.Mat4
-	invOK    bool
-	parts    []pickablePart
+	drawable   *scenemodel.Drawable
+	room       string
+	station    bool
+	dynamic    bool
+	bounds     math3d.AABB
+	invWorld   math3d.Mat4
+	invOK      bool
+	invReady   bool
+	parts      []pickablePart
+	partsReady bool
 }
 
 // officeScene holds the office floor's scene nodes and lighting state.
@@ -93,7 +101,10 @@ type officeScene struct {
 	horizon, sunlight, bounce  *scene3d.Node
 	petals                     [24]*scene3d.Node
 	shades                     [5]*scene3d.Node
+	ceoNode                    *scene3d.Node
+	ceoRig                     *rig
 	castNodes                  [len(staffModels)]*scene3d.Node
+	castRigs                   [len(staffModels)]*rig
 	leaderRooms                []leaderRoomNode
 	// staff are the staff pool and their blob shadows; pose.go shows them in office mode, campus mode keeps them hidden.
 	staff [len(staffModels)][]staffActor
@@ -105,19 +116,24 @@ type officeScene struct {
 	dark  map[string]bool
 	// strips are each desk's status strips by room and seat; the active typist's pulses (typingStrip).
 	strips        map[string]*[4][]roomPaint
+	stripActive   map[string]*uint8
 	terraceLeaves [2]*scene3d.Node
 	liftLeaves    [2][2]*scene3d.Node
 	liftDigits    [2][2]*scene3d.Node
 	liftOpen      [2]float32
 	liftBounds    math3d.AABB
 	liftSurfaces  []*scenemodel.Material
+	liftInit      bool
+	liftFaded     bool
 	walls         []cutWall
 	doorAt        float32
 	booth         [2]*scene3d.Node
 	reserve       []reserveChair
 	// pickables caches filtered office drawables for pickObject.
-	pickables      []pickableEntry
-	pickablesReady bool
+	pickables       []pickableEntry
+	pickableGroups  []pickableGroup
+	pickableDynamic []int
+	pickablesReady  bool
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
 	ambient        float32
 	wood           []roomPaint
@@ -306,11 +322,34 @@ func (w *world) officeNodes() *officeScene {
 		s.lampList = append(s.lampList, roomLamp{room: r.ID, node: lamp})
 	}
 
+	s.strips = map[string]*[4][]roomPaint{}
+	s.stripActive = map[string]*uint8{}
+	floorPlan := w.storey()
 	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
 		mat := &d.Parts[i].Material
+		room, hasRoom := officeRoom(d.Object)
 		if tex := mat.BaseColorTexture; tex != nil && strings.HasPrefix(tex.Name, "studio-") && !strings.HasPrefix(tex.Name, "studio-print-") {
-			room, _ := officeRoom(d.Object)
 			s.displays[room] = append(s.displays[room], mat)
+		}
+		if hasRoom && name == "screen" {
+			if r, found := floorPlan.room(room); found && r.Kind == "desk" {
+				at := d.Node.WorldMatrix().TransformPoint(vec{})
+				if at.Y <= stripTop {
+					seat, best := -1, float32(math.MaxFloat32)
+					for n, st := range r.Seats {
+						if dist := (vec{X: at.X - r.Center[0] - st.Pos[0], Z: at.Z - r.Center[1] - st.Pos[1]}).Len(); dist < best {
+							seat, best = n, dist
+						}
+					}
+					if seat >= 0 {
+						if s.strips[room] == nil {
+							s.strips[room] = &[4][]roomPaint{}
+							s.stripActive[room] = new(uint8)
+						}
+						s.strips[room][seat] = append(s.strips[room][seat], roomPaint{m: mat, lit: mat.BaseColor, emissive: mat.Emissive})
+					}
+				}
+			}
 		}
 		for node := d.Node; node != nil; node = node.Parent() {
 			if wall := wallNodes[node]; wall != nil {
@@ -408,15 +447,6 @@ func (w *world) officeNodes() *officeScene {
 		s.rigidCull = append(s.rigidCull, it.entry)
 		s.rigidDynamic = append(s.rigidDynamic, idx)
 	}
-	s.strips = map[string]*[4][]roomPaint{}
-	for id, seats := range statusStrips(w.built, w.storey()) {
-		s.strips[id] = &[4][]roomPaint{}
-		for n, ms := range seats {
-			for _, m := range ms {
-				s.strips[id][n] = append(s.strips[id][n], roomPaint{m: m, lit: m.BaseColor, emissive: m.Emissive})
-			}
-		}
-	}
 	s.star = nodes["star"]
 	s.spirit = nodes["spirit"]
 	if s.spirit != nil {
@@ -433,8 +463,15 @@ func (w *world) officeNodes() *officeScene {
 	for i := range s.shades {
 		s.shades[i] = nodes[fmt.Sprint("shade", i)]
 	}
+	if ceo := nodes["ceo"]; ceo != nil {
+		s.ceoNode = ceo
+		s.ceoRig = newRig(ceo)
+	}
 	for k, m := range staffModels {
-		s.castNodes[k] = nodes[castModels[m]]
+		if n := nodes[castModels[m]]; n != nil {
+			s.castNodes[k] = n
+			s.castRigs[k] = newRig(n)
+		}
 	}
 	for _, id := range []string{"horizon", "bay", "garden", "hall", "sunlight", "bounce"} {
 		s.campus = append(s.campus, nodes[id])
@@ -621,30 +658,33 @@ func (w *world) sceneMode(f Floor) {
 		}
 	}
 	crews := officeCrews(f, &s.crewScratch)
-	var opsCrew Crew
+	var opsCrew *Crew
 	for i := range crews {
 		if crews[i].Room == "ops" {
-			opsCrew = crews[i]
+			opsCrew = &crews[i]
 			break
 		}
 	}
-	for _, group := range s.displayList {
-		var crew Crew
+	var zeroCrew Crew
+	for gi := range s.displayList {
+		group := &s.displayList[gi]
+		crew := &zeroCrew
 		for i := range crews {
 			if crews[i].Room == group.room {
-				crew = crews[i]
+				crew = &crews[i]
 				break
 			}
-		}
-		if group.room == f.Room {
-			crew.Names = f.Names
 		}
 		for i, dp := range group.panels {
 			source := crew
 			if dp.isBuild {
-				source = opsCrew
+				if opsCrew != nil {
+					source = opsCrew
+				} else {
+					source = &zeroCrew
+				}
 			}
-			row := displayRowKind(dp.kind, source, accepted)
+			row := displayRowKind(dp.kind, *source, accepted)
 			elapsed := w.elapsed
 			if dp.isDevice {
 				elapsed += float32(i) * .8
@@ -847,12 +887,21 @@ func (s *officeScene) controlRoomWalls(eye, focus vec) {
 
 // Keep the bank rigid. Only the sightline from the camera to the player can make it translucent.
 func (s *officeScene) liftSightline(eye, player vec, follow bool) {
-	alpha, mode := float32(1), render3d.AlphaOpaque
+	faded := false
 	if follow {
 		ray := math3d.Ray{Origin: eye, Dir: player.Add(vec{Y: .85}).Sub(eye)}
 		if entry, _, hit := ray.IntersectAABB(s.liftBounds); hit && entry < 1 {
-			alpha, mode = .18, render3d.AlphaBlend
+			faded = true
 		}
+	}
+	if s.liftInit && s.liftFaded == faded {
+		return
+	}
+	s.liftInit = true
+	s.liftFaded = faded
+	alpha, mode := float32(1), render3d.AlphaOpaque
+	if faded {
+		alpha, mode = .18, render3d.AlphaBlend
 	}
 	for _, surface := range s.liftSurfaces {
 		surface.BaseColor.W, surface.AlphaMode = alpha, mode
@@ -909,20 +958,39 @@ func stripStyle(c Crew, n int) (vec, float32, bool) {
 
 // pulseStrips pulses each active employee's desk strip colour-coded by live state. Idle strips retain the room's lighting.
 func (s *officeScene) pulseStrips(crews []Crew, t float32) {
-	for _, c := range crews {
+	for ci := range crews {
+		c := &crews[ci]
 		seats := s.strips[c.Room]
 		if seats == nil || s.dark[c.Room] {
 			continue
 		}
+		var activeMask *uint8
+		if s.stripActive != nil {
+			activeMask = s.stripActive[c.Room]
+		}
 		for n, strip := range seats {
-			pulseColor, freq, active := stripStyle(c, n)
+			if len(strip) == 0 {
+				continue
+			}
+			pulseColor, freq, active := stripStyle(*c, n)
+			bit := uint8(1 << n)
+			if !active {
+				if activeMask == nil || (*activeMask)&bit != 0 {
+					for _, p := range strip {
+						p.m.BaseColor, p.m.Emissive = p.lit, p.emissive
+					}
+					if activeMask != nil {
+						*activeMask &^= bit
+					}
+				}
+				continue
+			}
+			if activeMask != nil {
+				*activeMask |= bit
+			}
 			// A near-square blink reads better than a slow fade from 18 m.
 			k := math3d.Clamp(.5+1.5*sin(2*math.Pi*freq*t), 0, 1)
 			for _, p := range strip {
-				if !active {
-					p.m.BaseColor, p.m.Emissive = p.lit, p.emissive
-					continue
-				}
 				rest := p.lit.XYZ().Scale(stripRest)
 				col := rest.Add(pulseColor.Sub(rest).Scale(k))
 				p.m.BaseColor = math3d.Vec4{X: col.X, Y: col.Y, Z: col.Z, W: p.lit.W}
@@ -938,6 +1006,11 @@ func (s *officeScene) shadeRoom(id string, dark bool) {
 		return
 	}
 	s.dark[id] = dark
+	if s.stripActive != nil {
+		if m := s.stripActive[id]; m != nil {
+			*m = 0
+		}
+	}
 	for _, p := range s.paint[id] {
 		k := float32(1)
 		if dark {
@@ -956,7 +1029,8 @@ func lampLit(room string, crews *[12]Crew) bool {
 	if room == "lobby" || room == "lounge" || crews == nil {
 		return true
 	}
-	for _, c := range crews {
+	for i := range crews {
+		c := &crews[i]
 		if c.Room != room {
 			continue
 		}

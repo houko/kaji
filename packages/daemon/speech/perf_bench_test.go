@@ -101,3 +101,47 @@ func BenchmarkDictationStream48kChunks(b *testing.B) {
 		<-done
 	}
 }
+
+func BenchmarkResampler44kTo16k(b *testing.B) {
+	chunks := make([][]int16, 50)
+	for i := range chunks {
+		chunks[i] = tone(882, 0.4)
+	}
+	b.SetBytes(int64(50 * 882 * 2))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		r := newPCM16Resampler(44100, 16000)
+		var out []int16
+		for _, ch := range chunks {
+			out, _ = r.appendWithPeak(out, ch)
+		}
+	}
+}
+
+func TestAppendWithPeakParity(t *testing.T) {
+	for _, rate := range []int{48000, 44100, 32000} {
+		chunks := [][]int16{tone(960, 0.35), tone(960, 0.8), tone(960, 0.1)}
+		rRef := newPCM16Resampler(rate, 16000)
+		rFast := newPCM16Resampler(rate, 16000)
+		var fastAll []int16
+		for ci, ch := range chunks {
+			ref := rRef.process(ch)
+			prevLen := len(fastAll)
+			var gotPeak int
+			fastAll, gotPeak = rFast.appendWithPeak(fastAll, ch)
+			got := fastAll[prevLen:]
+			if len(got) != len(ref) {
+				t.Fatalf("rate=%d chunk=%d: len=%d want=%d", rate, ci, len(got), len(ref))
+			}
+			for i := range ref {
+				if got[i] != ref[i] {
+					t.Fatalf("rate=%d chunk=%d idx=%d: got=%d want=%d", rate, ci, i, got[i], ref[i])
+				}
+			}
+			if wantPeak := peakAbs(ref); gotPeak != wantPeak {
+				t.Fatalf("rate=%d chunk=%d peak: got=%d want=%d", rate, ci, gotPeak, wantPeak)
+			}
+		}
+	}
+}
