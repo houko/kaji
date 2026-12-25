@@ -3027,6 +3027,10 @@ compactNeedsAgent:
   message: "会話を圧縮するにはエージェントを開いてください"
 connRelayRemoved:
   message: "「{host}」はリレー経由でペアリングされていますが、Kaji はリレーに対応しなくなりました。Tailscale でペアリングし直してください。"
+connAnyTLSRefused:
+  message: "AnyTLS サーバーが接続を切断しました。AnyTLS パスワードを確認してください。"
+connAnyTLSCertificate:
+  message: "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：{fingerprint}"
 connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
 sideChatAwaitingInput:
@@ -4007,6 +4011,18 @@ hostMethodPairing:
   message: "ペアリングリンク"
 hostMethodSSH:
   message: "SSH"
+hostMethodAnyTLS:
+  message: "AnyTLS"
+hostAnyTLSServer:
+  message: "AnyTLS サーバーまたはリンク"
+hostAnyTLSPassword:
+  message: "AnyTLS パスワード"
+hostAnyTLSFingerprint:
+  message: "証明書のフィンガープリント（自己署名のみ）"
+hostAnyTLSDaemon:
+  message: "パソコンの LAN 内アドレス"
+hostAnyTLSCredential:
+  message: "ペアリングリンクまたはデーモンパスワード"
 hostSSHTarget:
   message: "SSH ホスト"
 hostSSHPort:
@@ -4640,7 +4656,7 @@ shellClone:
 shellCloneInto:
   message: "クローン先のフォルダ"
 shellCloneIntoPlaceholder:
-  message: "ホスト上の親フォルダ（任意）"
+  message: "ホストのホームフォルダ（~）にクローン"
 shellCloning:
   message: "{repo} をクローン中…"
 shellCloseLeft:
