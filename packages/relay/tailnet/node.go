@@ -99,11 +99,24 @@ func validControl(raw string) bool {
 		return true
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return false
 	}
-	addr, _ := netip.ParseAddr(u.Hostname())
-	return u.Scheme == "https" || u.Scheme == "http" && (addr.IsLoopback() || u.Hostname() == "localhost")
+	host := u.Hostname()
+	if host == "" {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	if u.Scheme != "http" {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.IsLoopback()
 }
 
 func (n *Node) startLocked() error {
@@ -254,21 +267,27 @@ func (n *Node) Manage(ctx context.Context, req protocol.TailnetRequest) (protoco
 
 // ValidEndpoint accepts only a canonical, IP-literal Kaji listener. A pairing code cannot select a proxy, DNS name, subnet route or another service.
 func ValidEndpoint(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "ws" || raw != "ws://"+u.Host+"/relay/ws" {
+	const prefix = "ws://"
+	const suffix = "/relay/ws"
+	if len(raw) <= len(prefix)+len(suffix) || !strings.HasPrefix(raw, prefix) || !strings.HasSuffix(raw, suffix) {
 		return false
 	}
-	return validAddress(u.Host)
+	_, ok := parseValidAddress(raw[len(prefix) : len(raw)-len(suffix)])
+	return ok
 }
 
-func validAddress(address string) bool {
+func parseValidAddress(address string) (netip.AddrPort, bool) {
 	ap, err := netip.ParseAddrPort(address)
-	return err == nil && ap.Port() == 6767 && ap.Addr().Zone() == "" && tsaddr.IsTailscaleIP(ap.Addr())
+	if err != nil || ap.Port() != 6767 || ap.Addr().Zone() != "" || !tsaddr.IsTailscaleIP(ap.Addr()) {
+		return netip.AddrPort{}, false
+	}
+	return ap, true
 }
 
 // Dial is never allowed to escape to an ordinary system connection.
 func (n *Node) Dial(ctx context.Context, network, address string) (net.Conn, error) {
-	if network != "tcp" || !validAddress(address) {
+	target, ok := parseValidAddress(address)
+	if network != "tcp" || !ok {
 		return nil, errors.New("invalid Kaji Tailscale destination")
 	}
 	n.mu.Lock()
@@ -286,7 +305,6 @@ func (n *Node) Dial(ctx context.Context, network, address string) (net.Conn, err
 	if err != nil {
 		return nil, fmt.Errorf("resolve Kaji peer on this tailnet: %w", err)
 	}
-	target, _ := netip.ParseAddrPort(address)
 	if who != nil && who.Node != nil {
 		for _, p := range who.Node.Addresses {
 			if p.Addr() == target.Addr() && p.IsSingleIP() {

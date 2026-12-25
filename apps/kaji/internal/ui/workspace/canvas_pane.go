@@ -17,7 +17,7 @@ import (
 // canvasButton opens the canvas of a painting swarm from the document strip.
 func canvasButton(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
-		When: func() bool { return app.CanvasAgent() != "" && app.ActivePane.Get() != state.PaneCanvas },
+		When: func() bool { return app.CanvasSession() != "" && app.ActivePane.Get() != state.PaneCanvas },
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			label := func() string { return locales.PaneCanvas(cx) }
@@ -41,6 +41,7 @@ func canvasPane(cx *core.Scope, app *state.AppState) core.Node {
 	v.Wake = loop.MarkDirty
 	loop.Run(cx)
 
+	nameWidths := map[string]float32{}
 	cover := core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0)}
 	above := cover
 	above.PointerEvents = core.PointerEventsNone
@@ -53,13 +54,13 @@ func canvasPane(cx *core.Scope, app *state.AppState) core.Node {
 		}},
 		core.Canvas{TestID: "canvas-pointers", ElementsHidden: true, Style: above, Draw: func(d *core.Drawing, size core.Size) {
 			v.Moved.Get()
-			drawPointers(d, size, &v.Picture, names.Get())
+			drawPointers(d, size, &v.Picture, names.Get(), nameWidths)
 		}},
 	}}
 
 	message := func() string {
 		switch {
-		case app.CanvasAgent() == "":
+		case app.CanvasSession() == "":
 			return locales.CanvasNone(cx)
 		case v.Failed.Get():
 			return locales.CanvasFailed(cx)
@@ -100,9 +101,9 @@ func painterList(cx *core.Scope, app *state.AppState, v *state.CanvasView) core.
 	return core.Scroll{TestID: "canvas-painters", Style: core.Style{Width: core.Pt(170), FlexShrink: core.NoShrink, Margin: core.Edges{Top: 6, Right: 6}}, Children: []core.Node{
 		core.Each(v.Painters.Get, func(p protocol.CanvasWorker) int { return p.ID }, func(cx *core.Scope, item func() protocol.CanvasWorker, _ func() int) core.Node {
 			return motion.Button{
-				TestID:    "canvas-painter-" + item().AgentID,
+				TestID:    "canvas-painter-" + item().SessionID,
 				LabelFunc: func() string { return item().Name },
-				OnPress:   func(core.PressEvent) { app.SelectAgent(item().AgentID); app.OpenPane(state.PaneChat) },
+				OnPress:   func(core.PressEvent) { app.SelectSession(item().SessionID); app.OpenPane(state.PaneChat) },
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Symmetric(4, 8)},
 				Children: []core.Node{
 					core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 4.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: state.CanvasColor(item().Color)} }},
@@ -159,7 +160,7 @@ func drawLine(d *core.Drawing, l *state.CanvasLine) {
 // canvasArrow is a pointer with its tip at the origin.
 var canvasArrow = [][2]float32{{0, 0}, {0, 16.5}, {4.2, 12.8}, {7, 19}, {10, 17.6}, {7.2, 11.6}, {12.4, 11.4}}
 
-func drawPointers(d *core.Drawing, size core.Size, p *state.CanvasPicture, names bool) {
+func drawPointers(d *core.Drawing, size core.Size, p *state.CanvasPicture, names bool, nameWidths map[string]float32) {
 	x, y, scale := canvasFit(size, p)
 	if scale == 0 {
 		return
@@ -177,6 +178,7 @@ func drawPointers(d *core.Drawing, size core.Size, p *state.CanvasPicture, names
 
 	font := core.Font{Size: 11, Weight: core.FontWeightSemibold}
 	white := core.RGB(0xffffff)
+	d.SetStrokeColor(white).SetLineWidth(1.4).SetLineJoin(core.JoinRound)
 	for _, w := range p.Pointers {
 		if w.Gone {
 			continue
@@ -184,7 +186,13 @@ func drawPointers(d *core.Drawing, size core.Size, p *state.CanvasPicture, names
 		px, py := x+w.X*scale, y+w.Y*scale
 		if names {
 			// Beside the arrow, and on its other side at the right edge.
-			width := d.TextMetrics(w.Name, font).Width
+			width, ok := nameWidths[w.Name]
+			if !ok {
+				width = d.TextMetrics(w.Name, font).Width
+				if len(nameWidths) < 256 {
+					nameWidths[w.Name] = width
+				}
+			}
 			left := px + 13
 			if left+width+12 > float32(size.Width) {
 				left = px - width - 14
@@ -197,6 +205,6 @@ func drawPointers(d *core.Drawing, size core.Size, p *state.CanvasPicture, names
 		for _, pt := range canvasArrow[1:] {
 			d.LineTo(px+pt[0], py+pt[1])
 		}
-		d.ClosePath().SetFillColor(w.Tint).Fill().SetStrokeColor(white).SetLineWidth(1.4).SetLineJoin(core.JoinRound).Stroke()
+		d.ClosePath().SetFillColor(w.Tint).Fill().Stroke()
 	}
 }

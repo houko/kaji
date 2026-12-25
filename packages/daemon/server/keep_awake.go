@@ -7,14 +7,14 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/power"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Lease key prefixes of the work that keeps the host awake in agent mode.
+// Lease key prefixes of the work that keeps the host awake in session mode.
 const (
-	awakeLeaseAgent       = "agent:"
+	awakeLeaseSession     = "session:"
 	awakeLeaseScheduleRun = "schedule-run:"
 	awakeLeaseWorkflowRun = "workflow-run:"
 )
@@ -27,22 +27,22 @@ func (d *Daemon) newKeepAwake() *power.Holder {
 	})
 }
 
-// wireKeepAwake feeds the holder the agents that are working and the schedule runs in flight, then applies the configured mode; workflow runs report through the workflow update callback.
+// wireKeepAwake feeds the holder the sessions that are working and the schedule runs in flight, then applies the configured mode; workflow runs report through the workflow update callback.
 func (d *Daemon) wireKeepAwake() {
 	var mu sync.Mutex
-	setAgent := func(snap protocol.AgentSnapshot) {
-		// An older snapshot can arrive last, as in wireUpdateGate; the agent's current one decides.
+	setSession := func(snap protocol.SessionSnapshot) {
+		// An older snapshot can arrive last, as in wireUpdateGate; the session's current one decides.
 		mu.Lock()
 		defer mu.Unlock()
-		now, _ := d.agents.Get(snap.ID)
-		d.awake.Set(awakeLeaseAgent+snap.ID, protocol.AgentHasOwnWork(now))
+		now, _ := d.sessions.Get(snap.ID)
+		d.awake.Set(awakeLeaseSession+snap.ID, protocol.SessionHasOwnWork(now))
 	}
-	d.unsubAwake = d.agents.Subscribe("keep-awake", agent.Listener{
-		OnAgentUpdate: setAgent,
-		OnDeleted:     func(agentID string) { d.awake.Set(awakeLeaseAgent+agentID, false) },
+	d.unsubAwake = d.sessions.Subscribe("keep-awake", session.Listener{
+		OnSessionUpdate: setSession,
+		OnDeleted:       func(sessionID string) { d.awake.Set(awakeLeaseSession+sessionID, false) },
 	})
-	for _, snap := range d.agents.List("", false) {
-		setAgent(snap)
+	for _, snap := range d.sessions.List("", false) {
+		setSession(snap)
 	}
 	d.schedules.SetRunActivity(func(runID string, active bool) {
 		d.awake.Set(awakeLeaseScheduleRun+runID, active)
@@ -67,7 +67,7 @@ func (d *Daemon) handleKeepAwakeRPC(client *wsClient, sm protocol.SessionMessage
 		_ = json.Unmarshal(sm.Data, &req)
 		mode, ok := protocol.ParseKeepAwakeMode(string(req.Mode))
 		if !ok {
-			d.sendSessionReply(client, protocol.MsgKeepAwakeSetResp, sm.RequestID, nil, fmt.Errorf("unknown keep-awake mode %q (want off, on or agent)", req.Mode))
+			d.sendSessionReply(client, protocol.MsgKeepAwakeSetResp, sm.RequestID, nil, fmt.Errorf("unknown keep-awake mode %q (want off, on or session)", req.Mode))
 			return true
 		}
 		_, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.KeepAwake = mode })

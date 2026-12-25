@@ -139,7 +139,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
-									core.Each(func() []state.TerminalTab { return terminalTabs(app) }, terminalTabKey,
+									core.EachFunc(func() []state.TerminalTab { return terminalTabs(app) }, terminalTabKey, equalTerminalTab,
 										func(cx *core.Scope, item func() state.TerminalTab, _ func() int) core.Node {
 											return motion.Button{
 												TestID:    "terminal-tab-" + terminalTabKey(core.Untracked(cx, item)),
@@ -164,7 +164,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 													return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
 												},
 												Children: []core.Node{
-													core.Each(func() []protocol.TerminalInfo { return item().Terminals }, func(t protocol.TerminalInfo) string { return t.ID },
+													core.EachFunc(func() []protocol.TerminalInfo { return item().Terminals }, func(t protocol.TerminalInfo) string { return t.ID }, equalTerminalInfo,
 														func(cx *core.Scope, t func() protocol.TerminalInfo, _ func() int) core.Node {
 															return terminalActivityDot(cx, t)
 														}),

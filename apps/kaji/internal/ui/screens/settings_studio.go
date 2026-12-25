@@ -22,7 +22,7 @@ var (
 	studioSwarmChoices       = []int{2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64}
 )
 
-// studioWorkLanguages are the languages agents can write in, after following the owner's language.
+// studioWorkLanguages are the languages sessions can write in, after following the owner's language.
 func studioWorkLanguages(cx *core.Scope) []ui.Option[string] {
 	return []ui.Option[string]{
 		{Value: "", LabelFunc: func() string { return locales.ShellOnboardWorkLanguageOwner(cx) }, TestID: "settings-studio-language-owner"},

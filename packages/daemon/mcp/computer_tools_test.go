@@ -12,10 +12,10 @@ import (
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -77,7 +77,7 @@ func itoa(v int) string {
 
 type computerRig struct {
 	srv     *Server
-	am      *agent.Manager
+	am      *session.Manager
 	screen  *fakeScreen
 	svc     *remotedesktop.Service
 	enabled *atomic.Bool
@@ -94,12 +94,12 @@ func newComputerRig(t *testing.T) *computerRig {
 	mock.StepDelay = 0
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
 	reg.Register(mock)
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := &computerRig{am: am, screen: &fakeScreen{}, enabled: &atomic.Bool{}}
-	r.svc = remotedesktop.New(remotedesktop.Options{Backend: r.screen, AgentsEnabled: r.enabled.Load})
+	r.svc = remotedesktop.New(remotedesktop.Options{Backend: r.screen, SessionsEnabled: r.enabled.Load})
 	r.srv = NewServer(st, am, git.NewService(), ExtendedDeps{Ops: &fakeOps{}, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{} }, Computer: computerService{r.svc}})
 	return r
 }
@@ -107,14 +107,14 @@ func newComputerRig(t *testing.T) *computerRig {
 // computerService serves the tools from a remote desktop service, as the daemon does.
 type computerService struct{ s *remotedesktop.Service }
 
-func (c computerService) Displays(a remotedesktop.Agent) ([]protocol.RemoteDisplay, error) {
-	return c.s.AgentDisplays(a)
+func (c computerService) Displays(a remotedesktop.Controller) ([]protocol.RemoteDisplay, error) {
+	return c.s.SessionDisplays(a)
 }
-func (c computerService) Screenshot(a remotedesktop.Agent, id int) (remotedesktop.AgentShot, error) {
-	return c.s.AgentScreenshot(a, id)
+func (c computerService) Screenshot(a remotedesktop.Controller, id int) (remotedesktop.SessionShot, error) {
+	return c.s.SessionScreenshot(a, id)
 }
-func (c computerService) Input(a remotedesktop.Agent, id int, in protocol.RemoteDesktopInput) error {
-	return c.s.AgentInput(a, id, in)
+func (c computerService) Input(a remotedesktop.Controller, id int, in protocol.RemoteDesktopInput) error {
+	return c.s.SessionInput(a, id, in)
 }
 
 func callTool(t *testing.T, cs *sdkmcp.ClientSession, name string, args map[string]any) *sdkmcp.CallToolResult {
@@ -138,7 +138,7 @@ func resultText(res *sdkmcp.CallToolResult) string {
 
 func TestComputerToolsRefuseWhileComputerUseIsOff(t *testing.T) {
 	r := newComputerRig(t)
-	caller, err := r.am.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+	caller, err := r.am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestComputerToolsRefuseWhileComputerUseIsOff(t *testing.T) {
 func TestComputerToolsScreenshotAndClickInScreenshotPixels(t *testing.T) {
 	r := newComputerRig(t)
 	r.enabled.Store(true)
-	caller, err := r.am.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo", Title: "Release helper"}})
+	caller, err := r.am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Title: "Release helper"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestComputerToolsScreenshotAndClickInScreenshotPixels(t *testing.T) {
 	if text := resultText(res); !strings.Contains(text, "1280x720 pixels") || !strings.Contains(text, "pixels of the latest computer_screenshot") {
 		t.Fatalf("screenshot text %q", text)
 	}
-	if ss := r.svc.Sessions(); len(ss) != 1 || ss[0].AgentID != caller.ID || ss[0].ClientName != "Release helper" {
+	if ss := r.svc.Sessions(); len(ss) != 1 || ss[0].SessionID != caller.ID || ss[0].ClientName != "Release helper" {
 		t.Fatalf("sessions %+v", ss)
 	}
 
@@ -210,10 +210,10 @@ func TestComputerToolsScreenshotAndClickInScreenshotPixels(t *testing.T) {
 	}
 }
 
-func TestComputerToolsShutOutAnAgentTheUserStopped(t *testing.T) {
+func TestComputerToolsShutOutAnSessionTheUserStopped(t *testing.T) {
 	r := newComputerRig(t)
 	r.enabled.Store(true)
-	caller, err := r.am.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+	caller, err := r.am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,11 +223,11 @@ func TestComputerToolsShutOutAnAgentTheUserStopped(t *testing.T) {
 	}
 	r.svc.StopAll("remote control was ended on this computer")
 	res := callTool(t, cs, "computer_screenshot", nil)
-	if !res.IsError || !strings.Contains(resultText(res), "the user ended this agent's control of the computer") {
+	if !res.IsError || !strings.Contains(resultText(res), "the user ended this session's control of the computer") {
 		t.Fatalf("after Disconnect: %v %q", res.IsError, resultText(res))
 	}
 	r.enabled.Store(false)
-	r.svc.AgentsTurnedOff()
+	r.svc.SessionsTurnedOff()
 	r.enabled.Store(true)
 	if res := callTool(t, cs, "computer_screenshot", nil); res.IsError {
 		t.Fatalf("after turning computer use off and on: %q", resultText(res))

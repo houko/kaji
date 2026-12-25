@@ -38,7 +38,7 @@ func (d *promptDaemon) Write(_ context.Context, _ websocket.MessageType, data []
 	}
 	switch env.Type {
 	case protocol.EnvelopeHello:
-		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "fake"})
+		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake"})
 		d.send(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
 	case protocol.EnvelopeSession:
 		var sm protocol.SessionMessage
@@ -79,7 +79,7 @@ func (d *promptDaemon) next(t *testing.T, out any) protocol.SessionMessage {
 }
 
 // answer replies to req with ag, or refuses it when refusal is not empty.
-func (d *promptDaemon) answer(req protocol.SessionMessage, ag protocol.AgentSnapshot, refusal string) {
+func (d *promptDaemon) answer(req protocol.SessionMessage, ag protocol.SessionSnapshot, refusal string) {
 	sm := protocol.SessionMessage{Type: req.Type, RequestID: req.RequestID}
 	if refusal != "" {
 		sm.Type, sm.Error = protocol.MsgRPCError, refusal
@@ -90,15 +90,15 @@ func (d *promptDaemon) answer(req protocol.SessionMessage, ag protocol.AgentSnap
 	d.send(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
 }
 
-// newPromptTestState is the composer's state connected to a promptDaemon, with the agent ag-1 on screen.
+// newPromptTestState is the composer's state connected to a promptDaemon, with the session se-1 on screen.
 func newPromptTestState(t *testing.T) (*AppState, *promptDaemon, *postQueue) {
 	t.Helper()
 	d := &promptDaemon{toClient: make(chan []byte, 16), requests: make(chan protocol.SessionMessage, 16), done: make(chan struct{})}
 	q := &postQueue{}
 	s := newComposerTestStateOn(mapBackend{}, q.post)
 	s.Outbox = newOutboxState(s.Scope, s)
-	s.Agents.Set([]protocol.AgentSnapshot{{ID: "ag-1", WorkspaceID: "ws-1"}, {ID: "ag-2", WorkspaceID: "ws-1"}})
-	s.SelectedAgentID.Set("ag-1")
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", WorkspaceID: "ws-1"}, {ID: "se-2", WorkspaceID: "ws-1"}})
+	s.SelectedSessionID.Set("se-1")
 	cl := client.New(client.Options{Dialer: func(context.Context) (relay.Transport, error) { return d, nil }}, client.EventHandlers{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -124,10 +124,10 @@ func (q *postQueue) drainUntil(t *testing.T, what string, ok func() bool) {
 }
 
 func TestAttachmentsAreSentAlone(t *testing.T) {
-	shot := []protocol.AgentAttachment{{Type: "image", Name: "error.png", Path: "error.png", MimeType: "image/png"}}
-	sent := func(t *testing.T, got protocol.SendAgentMessageRequest, agent string) {
+	shot := []protocol.SessionAttachment{{Type: "image", Name: "error.png", Path: "error.png", MimeType: "image/png"}}
+	sent := func(t *testing.T, got protocol.SendSessionMessageRequest, session string) {
 		t.Helper()
-		if got.AgentID != agent || got.Text != "" || len(got.Attachments) != 1 || got.Attachments[0].Name != "error.png" || got.ClientMessageID == "" {
+		if got.SessionID != session || got.Text != "" || len(got.Attachments) != 1 || got.Attachments[0].Name != "error.png" || got.ClientMessageID == "" {
 			t.Fatalf("sent %+v", got)
 		}
 	}
@@ -139,51 +139,51 @@ func TestAttachmentsAreSentAlone(t *testing.T) {
 		if n := len(s.PendingAttachments.GetUntracked()); n != 0 {
 			t.Fatalf("%d attachments stayed in the composer", n)
 		}
-		var req protocol.SendAgentMessageRequest
+		var req protocol.SendSessionMessageRequest
 		sm := d.next(t, &req)
-		sent(t, req, "ag-1")
-		d.answer(sm, protocol.AgentSnapshot{}, "the agent is closed")
+		sent(t, req, "se-1")
+		d.answer(sm, protocol.SessionSnapshot{}, "the session is closed")
 		q.drainUntil(t, "the attachment to come back", func() bool { return len(s.PendingAttachments.GetUntracked()) == 1 })
 	})
 
 	t.Run("split composer", func(t *testing.T) {
 		s, d, q := newPromptTestState(t)
-		s.SplitAgentID.Set("ag-2")
-		s.SplitPane.Set(PaneAgentChat)
+		s.SplitSessionID.Set("se-2")
+		s.SplitPane.Set(PaneSessionChat)
 		s.SplitAttachments.Set(shot)
 		s.SendSplitPrompt("")
 		if n := len(s.SplitAttachments.GetUntracked()); n != 0 {
 			t.Fatalf("%d attachments stayed in the split composer", n)
 		}
-		var req protocol.SendAgentMessageRequest
+		var req protocol.SendSessionMessageRequest
 		sm := d.next(t, &req)
-		sent(t, req, "ag-2")
-		d.answer(sm, protocol.AgentSnapshot{}, "the agent is closed")
+		sent(t, req, "se-2")
+		d.answer(sm, protocol.SessionSnapshot{}, "the session is closed")
 		q.drainUntil(t, "the attachment to come back", func() bool { return len(s.SplitAttachments.GetUntracked()) == 1 })
 	})
 
-	t.Run("new agent", func(t *testing.T) {
+	t.Run("new session", func(t *testing.T) {
 		s, d, q := newPromptTestState(t)
-		s.SelectedAgentID.Set("")
+		s.SelectedSessionID.Set("")
 		s.PendingAttachments.Set(shot)
 		s.SendPrompt("")
-		var create protocol.CreateAgentRequest
+		var create protocol.CreateSessionRequest
 		sm := d.next(t, &create)
-		if sm.Type != protocol.MsgCreateAgentReq || create.IdempotencyKey == "" {
+		if sm.Type != protocol.MsgCreateSessionReq || create.IdempotencyKey == "" {
 			t.Fatalf("sent %s %+v", sm.Type, create)
 		}
-		d.answer(sm, protocol.AgentSnapshot{ID: "ag-3", WorkspaceID: "ws-1"}, "")
-		var req protocol.SendAgentMessageRequest
+		d.answer(sm, protocol.SessionSnapshot{ID: "se-3", WorkspaceID: "ws-1"}, "")
+		var req protocol.SendSessionMessageRequest
 		sm = d.next(t, &req)
-		sent(t, req, "ag-3")
-		d.answer(sm, protocol.AgentSnapshot{}, "the agent is closed")
+		sent(t, req, "se-3")
+		d.answer(sm, protocol.SessionSnapshot{}, "the session is closed")
 		q.drainUntil(t, "the attachment to come back", func() bool { return len(s.PendingAttachments.GetUntracked()) == 1 })
 	})
 
 	t.Run("nothing to send", func(t *testing.T) {
 		s, d, _ := newPromptTestState(t)
-		s.SplitAgentID.Set("ag-2")
-		s.SplitPane.Set(PaneAgentChat)
+		s.SplitSessionID.Set("se-2")
+		s.SplitPane.Set(PaneSessionChat)
 		s.SendPrompt(" ")
 		s.SendSplitPrompt(" ")
 		select {

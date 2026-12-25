@@ -15,7 +15,7 @@ import (
 )
 
 // Clients see an agent's worker, follow what it does, and find it again behind the next daemon.
-func TestClientsFollowTheWorkerOfAnAgent(t *testing.T) {
+func TestClientsFollowTheWorkerOfAnSession(t *testing.T) {
 	f := newFixture(t)
 	updates := make(chan protocol.AgentWorkerStatus, 64)
 	watch := func() {
@@ -48,18 +48,18 @@ func TestClientsFollowTheWorkerOfAnAgent(t *testing.T) {
 	get := func(id string) *protocol.AgentWorker {
 		t.Helper()
 		st, err := f.cl.AgentWorker(f.ctx, id)
-		if err != nil || st.AgentID != id || st.Worker == nil {
+		if err != nil || st.SessionID != id || st.Worker == nil {
 			t.Fatalf("worker %+v, %v", st, err)
 		}
 		return st.Worker
 	}
 
 	watch()
-	id := f.agent("steps")
+	id := f.session("steps")
 	f.awaitLines(id, 3)
 	heard("the turn", running)
 	w := get(id)
-	turn := f.await(id, "the turn", func(a protocol.AgentSnapshot) bool { return a.ActiveTurnID != "" }).ActiveTurnID
+	turn := f.await(id, "the turn", func(a protocol.SessionSnapshot) bool { return a.ActiveTurnID != "" }).ActiveTurnID
 	if w.PID != f.workers()[0] || w.Version != server.Version || w.Build == w.Version || w.Outdated || w.TurnID != turn || w.TurnStartedAt == nil || w.IdleSince != nil || w.DaemonPID != os.Getpid() || w.DaemonVersion != server.Version {
 		t.Fatalf("worker %+v", w)
 	}

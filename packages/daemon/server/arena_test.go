@@ -53,8 +53,8 @@ func launchArena(t *testing.T, cl *client.Client, req protocol.ArenaLaunchReques
 	}
 	var lanes []protocol.Workspace
 	for _, l := range res.Lanes {
-		if l.Workspace.Kind != protocol.WorkspaceKindWorktree || l.Agent == nil {
-			t.Fatalf("lane %+v has no worktree or agent", l)
+		if l.Workspace.Kind != protocol.WorkspaceKindWorktree || l.Session == nil {
+			t.Fatalf("lane %+v has no worktree or session", l)
 		}
 		lanes = append(lanes, l.Workspace)
 	}

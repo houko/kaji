@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// AgentWorker checks that an agent's chat shows the worker that runs it and follows it. The demo agent runs in the daemon, so the worker here is made up; package agentworker tests what a daemon reports about real ones.
+// AgentWorker checks that a session's chat shows the worker that runs it and follows it. The demo agent runs in the daemon, so the worker here is made up; package agentworker tests what a daemon reports about real ones.
 func AgentWorker(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -41,7 +41,7 @@ func AgentWorker(t *testing.T) {
 	app.WaitFor("id:chat-more-worker >> text:None", 5*time.Second)
 	apply := func(w *protocol.AgentWorker) {
 		app.Post(func() {
-			st.ApplyAgentWorker(protocol.AgentWorkerStatus{AgentID: st.SelectedAgentID.GetUntracked(), Worker: w})
+			st.ApplyAgentWorker(protocol.AgentWorkerStatus{SessionID: st.SelectedSessionID.GetUntracked(), Worker: w})
 		})
 	}
 	started, turn := time.Now().Add(-2*time.Hour), time.Now().Add(-3*time.Minute)
@@ -49,7 +49,7 @@ func AgentWorker(t *testing.T) {
 	apply(&w)
 	app.WaitFor("id:chat-more-worker >> text:Working · v0.1.1.4", 3*time.Second)
 	app.Press("id:chat-more-worker")
-	app.WaitFor("id:agent-worker-dialog", 3*time.Second)
+	app.WaitFor("id:session-worker-dialog", 3*time.Second)
 	app.WaitFor("id:worker-state >> text:Working", 3*time.Second)
 	app.WaitFor("id:worker-turn >> text:/^turn-7 · 3m/", 3*time.Second)
 	app.WaitFor("id:worker-version >> text:v0.1.1.4", 3*time.Second)
@@ -57,7 +57,7 @@ func AgentWorker(t *testing.T) {
 	app.WaitFor("id:worker-daemon >> text:v0.1.1.5 · PID 42", 3*time.Second)
 	app.WaitFor("text:The daemon runs another build.", 3*time.Second)
 	app.Settle()
-	app.Screenshot("agent-worker")
+	app.Screenshot("session-worker")
 
 	// The open dialog follows the worker.
 	idle := time.Now().Add(-5 * time.Second)
@@ -67,6 +67,6 @@ func AgentWorker(t *testing.T) {
 	app.WaitFor("id:worker-state >> text:/^Idle · /", 3*time.Second)
 	app.WaitFor("id:worker-turn >> text:—", 3*time.Second)
 	apply(nil)
-	app.WaitFor("text:No worker runs for this agent.", 3*time.Second)
+	app.WaitFor("text:No worker runs for this session.", 3*time.Second)
 	app.WaitForGone("id:worker-state", 3*time.Second)
 }

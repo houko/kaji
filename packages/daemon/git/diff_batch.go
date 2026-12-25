@@ -4,12 +4,17 @@ package git
 
 import (
 	"bufio"
+	"bytes"
+	"compress/zlib"
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -26,15 +31,134 @@ const (
 	diffBatchChunkSize     = 32
 	diffBatchMaxLineChange = 8000
 	generatedHeaderSniff   = 4096
+	maxCombinedDiffBytes   = 4 << 20
 )
+
+// runGitBounded runs git and captures stdout up to maxBytes. If stdout exceeds maxBytes,
+// the subprocess is stopped immediately and truncated=true is returned so callers can fall back.
+func runGitBounded(ctx context.Context, cwd string, maxBytes int, args ...string) (out string, truncated bool, err error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, gitTimeout)
+		defer cancel()
+	}
+	for attempt := 1; ; attempt++ {
+		out, truncated, gerr := execGitBounded(ctx, cwd, gitEnv(), maxBytes, args...)
+		if gerr == nil || truncated {
+			return out, truncated, nil
+		}
+		if attempt < indexLockAttempts && strings.Contains(gerr.stderr, "index.lock") && ctx.Err() == nil {
+			select {
+			case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
+				continue
+			case <-ctx.Done():
+			}
+		}
+		return out, false, gerr
+	}
+}
+
+func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int, args ...string) (string, bool, *gitCmdError) {
+	cmdCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(cmdCtx, "git", args...)
+	cmd.Dir = cwd
+	cmd.Env = env
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = gitGrace
+	stopWithChildren(cmd)
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", false, &gitCmdError{args: args, err: err}
+	}
+	if err := cmd.Start(); err != nil {
+		return "", false, &gitCmdError{args: args, err: err}
+	}
+	var buf bytes.Buffer
+	limited := io.LimitReader(stdoutPipe, int64(maxBytes)+1)
+	_, readErr := buf.ReadFrom(limited)
+	if buf.Len() > maxBytes {
+		cancel()
+		killChildren(cmd)
+		_ = stdoutPipe.Close()
+		_ = cmd.Wait()
+		return "", true, nil
+	}
+	waitErr := cmd.Wait()
+	if readErr == nil && (waitErr == nil || errors.Is(waitErr, exec.ErrWaitDelay)) {
+		return buf.String(), false, nil
+	}
+	if waitErr == nil {
+		waitErr = readErr
+	}
+	if ctx.Err() != nil {
+		killChildren(cmd)
+		waitErr = ctx.Err()
+	}
+	return buf.String(), false, &gitCmdError{args: args, stdout: buf.String(), stderr: stderr.String(), err: waitErr}
+}
+
+// readLooseBlob reads an uncompressed git blob directly from <commonDir>/objects/xx/yyyy...
+// avoiding a `git cat-file --batch` subprocess when the object is stored loose.
+func readLooseBlob(commonDir, oid string, headerOnly bool) (batchedBlob, bool) {
+	if commonDir == "" || !isHexOID(oid) {
+		return batchedBlob{}, false
+	}
+	oid = strings.ToLower(oid)
+	f, err := os.Open(filepath.Join(commonDir, "objects", oid[:2], oid[2:]))
+	if err != nil {
+		return batchedBlob{}, false
+	}
+	defer f.Close()
+	zr, err := zlib.NewReader(f)
+	if err != nil {
+		return batchedBlob{}, false
+	}
+	defer zr.Close()
+	br := bufio.NewReaderSize(zr, 8*1024)
+	hdr, err := br.ReadBytes(0)
+	if err != nil || len(hdr) < 7 || !bytes.HasPrefix(hdr, []byte("blob ")) {
+		return batchedBlob{}, false
+	}
+	size, perr := strconv.ParseInt(string(hdr[5:len(hdr)-1]), 10, 64)
+	if perr != nil || size < 0 {
+		return batchedBlob{}, false
+	}
+	if size <= fileContentMaxBytes && !headerOnly {
+		buf := make([]byte, size)
+		if _, err := io.ReadFull(br, buf); err != nil {
+			return batchedBlob{}, false
+		}
+		return batchedBlob{found: true, content: string(buf), size: size}, true
+	}
+	sampleLen := min(size, int64(generatedHeaderSniff))
+	buf := make([]byte, sampleLen)
+	if sampleLen > 0 {
+		if _, err := io.ReadFull(br, buf); err != nil {
+			return batchedBlob{}, false
+		}
+	}
+	return batchedBlob{
+		found:        true,
+		headerSample: string(buf),
+		size:         size,
+		tooLarge:     size > fileContentMaxBytes,
+	}, true
+}
 
 // batchReadBlobs reads multiple git blobs in a single `git cat-file --batch` subprocess.
 // Blobs larger than fileContentMaxBytes are streamed and discarded after sniffing their leading
 // bytes (for generated-header detection) so memory stays bounded.
 func batchReadBlobs(ctx context.Context, cwd string, specs []string, headerOnly map[string]bool) map[string]batchedBlob {
+	return batchReadBlobsWithCache(ctx, cwd, "", nil, specs, headerOnly)
+}
+
+func batchReadBlobsWithCache(ctx context.Context, cwd, commonDir string, cache *blobObjectCache, specs []string, headerOnly map[string]bool) map[string]batchedBlob {
 	if len(specs) == 0 {
 		return nil
 	}
+	res := make(map[string]batchedBlob, len(specs))
 	unique := make([]string, 0, len(specs))
 	seen := make(map[string]struct{}, len(specs))
 	for _, sp := range specs {
@@ -45,10 +169,26 @@ func batchReadBlobs(ctx context.Context, cwd string, specs []string, headerOnly 
 			continue
 		}
 		seen[sp] = struct{}{}
+		wantHeaderOnly := headerOnly[sp]
+		if cache != nil && !wantHeaderOnly && isHexOID(sp) {
+			if b, ok := cache.get(commonDir, sp); ok {
+				res[sp] = b
+				continue
+			}
+		}
+		if commonDir != "" && isHexOID(sp) {
+			if b, ok := readLooseBlob(commonDir, sp, wantHeaderOnly); ok {
+				res[sp] = b
+				if cache != nil && !wantHeaderOnly {
+					cache.set(commonDir, sp, b)
+				}
+				continue
+			}
+		}
 		unique = append(unique, sp)
 	}
 	if len(unique) == 0 {
-		return nil
+		return res
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -85,7 +225,6 @@ func batchReadBlobs(ctx context.Context, cwd string, specs []string, headerOnly 
 		_ = stdin.Close()
 	}()
 
-	res := make(map[string]batchedBlob, len(unique))
 	br := bufio.NewReaderSize(stdout, 64*1024)
 	readOK := true
 	for _, sp := range unique {
@@ -135,7 +274,11 @@ func batchReadBlobs(ctx context.Context, cwd string, specs []string, headerOnly 
 				readOK = false
 				break
 			}
-			res[sp] = batchedBlob{found: true, content: string(buf), size: size}
+			b := batchedBlob{found: true, content: string(buf), size: size}
+			res[sp] = b
+			if cache != nil && isHexOID(sp) {
+				cache.set(commonDir, sp, b)
+			}
 		} else {
 			sampleLen := min(size, int64(generatedHeaderSniff))
 			buf := make([]byte, sampleLen)
@@ -149,11 +292,15 @@ func batchReadBlobs(ctx context.Context, cwd string, specs []string, headerOnly 
 				readOK = false
 				break
 			}
-			res[sp] = batchedBlob{
+			b := batchedBlob{
 				found:        true,
 				headerSample: string(buf),
 				size:         size,
 				tooLarge:     size > fileContentMaxBytes,
+			}
+			res[sp] = b
+			if cache != nil && !headerOnly[sp] && isHexOID(sp) {
+				cache.set(commonDir, sp, b)
 			}
 		}
 	}

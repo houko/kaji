@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// fetchSwarmBranch brings the commits of a finished swarm worker from its host into the repository of the agent that started it, over the host link and without a push. It uses the package a workspace mirror downloads and takes only its commits.
+// fetchSwarmBranch brings the commits of a finished swarm worker from its host into the repository of the session that started it, over the host link and without a push. It uses the package a workspace mirror downloads and takes only its commits.
 func (d *Daemon) fetchSwarmBranch(ctx context.Context, child store.RemoteChild, branch string) (string, error) {
 	cli, _, err := d.conn.links.Client(child.ServerID)
 	if err != nil {
@@ -34,13 +34,13 @@ func (d *Daemon) fetchSwarmBranch(ctx context.Context, child store.RemoteChild, 
 		return "It made no commits." + left, nil
 	}
 	bundle := ""
-	if i := slices.IndexFunc(pkg.Parts, func(p protocol.AgentMovePart) bool { return p.Name == protocol.AgentMovePartBundle }); i >= 0 {
+	if i := slices.IndexFunc(pkg.Parts, func(p protocol.SessionMovePart) bool { return p.Name == protocol.SessionMovePartBundle }); i >= 0 {
 		dir, err := os.MkdirTemp("", "kaji-swarm-")
 		if err != nil {
 			return "", err
 		}
 		defer os.RemoveAll(dir)
-		bundle = filepath.Join(dir, protocol.AgentMovePartBundle)
+		bundle = filepath.Join(dir, protocol.SessionMovePartBundle)
 		if err := downloadMirrorPart(ctx, cli, pkg.PackageID, pkg.Parts[i], bundle); err != nil {
 			return "", err
 		}

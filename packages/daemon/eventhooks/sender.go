@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cenkalti/backoff/v5"
@@ -43,10 +44,28 @@ type Sender struct {
 	closed bool
 	queue  chan delivery
 
+	reqTmpl atomic.Pointer[cachedReqTemplate]
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
 }
+
+type cachedReqTemplate struct {
+	rawURL string
+	req    *http.Request
+}
+
+type bytesReadCloser struct {
+	bytes.Reader
+}
+
+func (*bytesReadCloser) Close() error { return nil }
+
+var (
+	hdrContentTypeJSON = []string{"application/json"}
+	hdrUserAgentKaji   = []string{"Kaji"}
+)
 
 type delivery struct {
 	id, eventType string
@@ -114,14 +133,20 @@ func (s *Sender) Close(grace time.Duration) {
 
 func (s *Sender) run() {
 	defer close(s.done)
+	var encBuf bytes.Buffer
+	enc := json.NewEncoder(&encBuf)
 	for d := range s.queue {
 		if d.body == nil && d.hasEvent {
-			body, err := json.Marshal(&d.ev)
-			if err != nil {
+			encBuf.Reset()
+			if err := enc.Encode(&d.ev); err != nil {
 				s.log.Error("event webhook: encode event", "event", d.eventType, "error", err)
 				continue
 			}
-			d.body = body
+			raw := encBuf.Bytes()
+			if len(raw) > 0 && raw[len(raw)-1] == '\n' {
+				raw = raw[:len(raw)-1]
+			}
+			d.body = raw
 			d.hasEvent = false
 		}
 		if err := s.deliver(d); err != nil {
@@ -159,6 +184,18 @@ func (s *Sender) deliver(d delivery) error {
 	return err
 }
 
+func (s *Sender) requestTemplate(rawURL string) (*http.Request, error) {
+	if tmpl := s.reqTmpl.Load(); tmpl != nil && tmpl.rawURL == rawURL {
+		return tmpl.req, nil
+	}
+	req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	s.reqTmpl.Store(&cachedReqTemplate{rawURL: rawURL, req: req})
+	return req, nil
+}
+
 // post makes one attempt. Its errors leave the URL out, which may hold a credential.
 func (s *Sender) post(d delivery) error {
 	cfg := s.config()
@@ -166,20 +203,35 @@ func (s *Sender) post(d delivery) error {
 		// Switched off while the event waited.
 		return nil
 	}
-	req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, cfg.URL, bytes.NewReader(d.body))
+	tmpl, err := s.requestTemplate(cfg.URL)
 	if err != nil {
 		return backoff.Permanent(errors.New("invalid URL"))
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Kaji")
+	req := *tmpl
+	var body bytesReadCloser
+	body.Reset(d.body)
+	req.Body = &body
+	req.ContentLength = int64(len(d.body))
+
+	hdrCap := 2
+	if cfg.Secret != "" {
+		hdrCap = 4
+	}
+	hdr := make(http.Header, hdrCap)
+	hdr["Content-Type"] = hdrContentTypeJSON
+	hdr["User-Agent"] = hdrUserAgentKaji
 	if cfg.Secret != "" {
 		const preset = protocol.WebhookPresetGenericHMAC
 		ts := time.Now().Unix()
 		name, sig := schedule.SignWebhook(preset, cfg.Secret, d.body, ts)
-		req.Header.Set(name, sig)
-		req.Header.Set(schedule.WebhookTimestampHeader(preset), strconv.FormatInt(ts, 10))
+		var sigVals [2]string
+		sigVals[0] = sig
+		sigVals[1] = strconv.FormatInt(ts, 10)
+		hdr[name] = sigVals[0:1:1]
+		hdr[schedule.WebhookTimestampHeader(preset)] = sigVals[1:2:2]
 	}
-	resp, err := s.client.Do(req)
+	req.Header = hdr
+	resp, err := s.client.Do(&req)
 	if err != nil {
 		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
@@ -188,7 +240,9 @@ func (s *Sender) post(d delivery) error {
 	}
 	defer resp.Body.Close()
 	// Read a short answer to its end, so the connection is used again.
-	_, _ = io.CopyN(io.Discard, resp.Body, 64<<10)
+	if resp.Body != http.NoBody && resp.ContentLength != 0 {
+		_, _ = io.CopyN(io.Discard, resp.Body, 64<<10)
+	}
 	switch code := resp.StatusCode; {
 	case code >= 200 && code < 300:
 		return nil

@@ -26,7 +26,7 @@ func BrowserToolsVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	// Agent browser tools are off by default and switched on in General settings.
+	// Session browser tools are off by default and switched on in General settings.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-general")
@@ -42,7 +42,7 @@ func BrowserToolsVisualAcceptance(t *testing.T) {
 	app.Press("id:browser-new-tab-btn")
 	app.WaitFor("id:browser-tab-2", 3*time.Second)
 
-	// An agent opens a background tab and sizes it like a phone through the daemon's browser tool broker.
+	// A session opens a background tab and sizes it like a phone through the daemon's browser tool broker.
 	results := make(chan protocol.BrowserAutomationResponse, 2)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -107,13 +107,15 @@ func BrowserAutomationLivePage(t *testing.T) {
 			ch <- d.ExecuteBrowserTool(ctx, browsertools.ExecuteInput{Command: cmd, Timeout: 25 * time.Second})
 		}()
 		deadline := time.Now().Add(30 * time.Second)
+		delay := 2 * time.Millisecond
 		for time.Now().Before(deadline) {
 			select {
 			case res := <-ch:
 				return res
 			default:
 				app.Settle()
-				time.Sleep(20 * time.Millisecond)
+				time.Sleep(delay)
+				delay = fixture.NextPollDelay(delay, 20*time.Millisecond)
 			}
 		}
 		t.Fatalf("%s did not answer", cmd.Command)

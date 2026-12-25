@@ -23,7 +23,7 @@ type claudeModelFamily struct {
 	fastMode    bool
 }
 
-// claudeDefaultAlias is the model new agents start with.
+// claudeDefaultAlias is the model new sessions start with.
 const claudeDefaultAlias = "opus"
 
 // claudeDefaultEffort is preselected for every Claude model family.

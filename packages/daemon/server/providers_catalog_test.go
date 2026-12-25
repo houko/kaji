@@ -13,7 +13,7 @@ import (
 )
 
 func TestProviderCatalogRPCs(t *testing.T) {
-	// Presets launch through npx; keep discovery to explicit refreshes so the test never downloads agents.
+	// Presets launch through npx; keep discovery to explicit refreshes so the test never downloads sessions.
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -91,22 +91,22 @@ func TestProviderCatalogRPCs(t *testing.T) {
 		t.Fatalf("commands = %+v err=%v", cmds, err)
 	}
 
-	// Provider options travel with the agent and merge as patches.
+	// Provider options travel with the session and merge as patches.
 	wsResp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "opts"})
 	if err != nil {
 		t.Fatalf("workspace: %v", err)
 	}
 	ws := wsResp.Workspace
-	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.AgentConfig{Provider: "demo", ProviderOptions: map[string]any{"fast_mode": true, "service_tier": "flex"}}})
+	ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.SessionConfig{Provider: "demo", ProviderOptions: map[string]any{"fast_mode": true, "service_tier": "flex"}}})
 	if err != nil {
-		t.Fatalf("create agent: %v", err)
+		t.Fatalf("create session: %v", err)
 	}
 	if ag.ProviderOptions["fast_mode"] != true {
 		t.Fatalf("provider options not stored: %+v", ag.ProviderOptions)
 	}
-	updated, err := cl.UpdateAgent(ctx, protocol.UpdateAgentRequest{AgentID: ag.ID, ProviderOptions: map[string]any{"fast_mode": nil, "plan_mode": true}})
+	updated, err := cl.UpdateSession(ctx, protocol.UpdateSessionRequest{SessionID: ag.ID, ProviderOptions: map[string]any{"fast_mode": nil, "plan_mode": true}})
 	if err != nil {
-		t.Fatalf("update agent: %v", err)
+		t.Fatalf("update session: %v", err)
 	}
 	if _, ok := updated.ProviderOptions["fast_mode"]; ok || updated.ProviderOptions["plan_mode"] != true || updated.ProviderOptions["service_tier"] != "flex" {
 		t.Fatalf("patched options = %+v", updated.ProviderOptions)

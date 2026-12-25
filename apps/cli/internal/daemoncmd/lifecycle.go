@@ -192,7 +192,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 				return err
 			}
 			cli := cliBuild()
-			out := map[string]any{"endpoint": cmdutil.ResolveWSURL(), "cli": cli}
+			out := map[string]any{"endpoint": cmdutil.ShownWSURL(), "cli": cli}
 			var local control.Instance
 			if host == "" {
 				inst, running, err := control.Find(cmdutil.FlagHome)
@@ -247,7 +247,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 				printCluster(out["rpc"])
 				fmt.Printf("Endpoint: %s%s\n", out["endpoint"], endpointNote)
 				if st, ok := out["rpc"].(map[string]any); ok {
-					fmt.Printf("RPC:      online · %s · serverId=%v · agents=%v · terminals=%v · uptime=%vs\n", DaemonBuild(st), st["serverId"], st["agents"], st["terminals"], st["uptimeSec"])
+					fmt.Printf("RPC:      online · %s · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", DaemonBuild(st), st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
 				}
@@ -352,7 +352,7 @@ func newDaemonStopCmd() *cobra.Command {
 	cmd.Flags().IntVar(&timeoutSec, "timeout", 15, "Graceful exit deadline in seconds")
 	cmd.Flags().BoolVar(&force, "force", false, "Kill the daemon process if it does not exit in time")
 	cmd.Flags().IntVar(&killTimeoutSec, "kill-timeout", 3, "Forced exit deadline in seconds")
-	cmd.Flags().BoolVar(&whenIdle, "when-idle", false, "Stop only when that interrupts no agent work; turns in worker processes go on and do not count")
+	cmd.Flags().BoolVar(&whenIdle, "when-idle", false, "Stop only when that interrupts no session work; turns in worker processes go on and do not count")
 	cmd.Flags().BoolVar(&keepTerminals, "keep-terminals", false, "Leave terminals running; the next daemon for this home takes them back")
 	return cmd
 }
@@ -444,7 +444,7 @@ func newDaemonRestartCmd() *cobra.Command {
 				}
 				if st["startedAt"] != before["startedAt"] || st["pid"] != before["pid"] {
 					cmdutil.PrintOutput(map[string]any{"action": "restarted", "previousPid": ack.PID, "pid": st["pid"], "startedAt": st["startedAt"]}, func() {
-						fmt.Printf("Restarted daemon at %s (PID %d → %.0f).\n", cmdutil.ResolveWSURL(), ack.PID, st["pid"])
+						fmt.Printf("Restarted daemon at %s (PID %d → %.0f).\n", cmdutil.ShownWSURL(), ack.PID, st["pid"])
 					})
 					return nil
 				}

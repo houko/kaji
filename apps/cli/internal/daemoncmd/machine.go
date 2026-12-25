@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// NewMachineCmd shows the daemon's computer: its load, what Kaji's agents, terminals and scripts use of it, and its listening ports.
+// NewMachineCmd shows the daemon's computer: its load, what Kaji's sessions, terminals and scripts use of it, and its listening ports.
 func NewMachineCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "machine", Short: "Show the daemon's computer, what Kaji's work uses of it, and end what uses too much"}
 	cmd.AddCommand(newMachineStatusCmd(), newMachineUsageCmd(), newMachineEndCmd(), newMachinePortsCmd())
@@ -47,13 +47,13 @@ func printMachine(m protocol.MachineStatus) {
 	if m.IdleSeconds != nil {
 		fmt.Printf("last use: %s ago\n", time.Duration(*m.IdleSeconds)*time.Second)
 	}
-	fmt.Printf("agents:   %d running\n", m.RunningAgents)
+	fmt.Printf("sessions:   %d running\n", m.RunningSessions)
 }
 
 func newMachineStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Show processor, memory, disks, power and running agents",
+		Short: "Show processor, memory, disks, power and running sessions",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -71,7 +71,7 @@ func newMachineStatusCmd() *cobra.Command {
 func newMachineUsageCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "usage",
-		Short: "List the memory and CPU of each agent, terminal and script, and warn when the computer runs short",
+		Short: "List the memory and CPU of each session, terminal and script, and warn when the computer runs short",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -110,16 +110,16 @@ func resourcePlace(u protocol.ResourceUsage) string {
 func newMachineEndCmd() *cobra.Command {
 	var workspaceID string
 	cmd := &cobra.Command{
-		Use:   "end <agent|terminal|script> <id>",
-		Short: "End the processes of an agent, terminal or script listed by kaji machine usage",
-		Long:  "End the processes of an agent, terminal or script. An agent stays and starts its processes again with its next message; a terminal is closed and a script is stopped.",
+		Use:   "end <session|terminal|script> <id>",
+		Short: "End the processes of a session, terminal or script listed by kaji machine usage",
+		Long:  "End the processes of a session, terminal or script. A session stays and starts its processes again with its next message; a terminal is closed and a script is stopped.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kind, id := args[0], args[1]
 			switch kind {
-			case protocol.ResourceKindAgent, protocol.ResourceKindTerminal, protocol.ResourceKindScript:
+			case protocol.ResourceKindSession, protocol.ResourceKindTerminal, protocol.ResourceKindScript:
 			default:
-				return fmt.Errorf("cannot end a %q, only an agent, terminal or script", kind)
+				return fmt.Errorf("cannot end a %q, only a session, terminal or script", kind)
 			}
 			return cmdutil.WithClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
 				snap, err := cl.ResourcesSnapshot(ctx)

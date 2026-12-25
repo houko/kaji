@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -175,7 +175,7 @@ func BenchmarkDispatchHookMiss_50Workflows(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	am, err := agent.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	am, err := session.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -203,14 +203,72 @@ func BenchmarkDispatchHookMiss_50Workflows(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	payload := map[string]string{"agent_id": "ag-1", "status": "idle"}
+	payload := map[string]string{"session_id": "se-1", "status": "idle"}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		runs := e.DispatchHook("agent.idle", "", payload)
+		runs := e.DispatchHook("session.idle", "", payload)
 		if len(runs) != 0 {
 			b.Fatalf("unexpected runs=%d", len(runs))
 		}
+	}
+}
+
+func TestExtractJSONObjectFlatParity(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want map[string]any
+	}{
+		{
+			name: "flat_all_primitives",
+			in:   `{"outcome":"ok","count":42,"neg":-3.5,"exp":1e2,"flag":true,"off":false,"empty":null}`,
+			want: map[string]any{"outcome": "ok", "count": float64(42), "neg": float64(-3.5), "exp": float64(100), "flag": true, "off": false, "empty": nil},
+		},
+		{
+			name: "empty_object",
+			in:   `{}`,
+			want: map[string]any{},
+		},
+		{
+			name: "escaped_string_fallback",
+			in:   `{"msg":"line1\n\"quoted\""}`,
+			want: map[string]any{"msg": "line1\n\"quoted\""},
+		},
+		{
+			name: "nested_fallback",
+			in:   `{"outcome":"ok","nested":{"a":[1,2]}}`,
+			want: map[string]any{"outcome": "ok"},
+		},
+		{
+			name: "invalid_leading_zero_rejected",
+			in:   `{"bad":01}`,
+			want: nil,
+		},
+		{
+			name: "fence_at_head_of_long_text",
+			in:   "```json\n{\"outcome\":\"ok\"}\n```\n" + strings.Repeat("trailing log line\n", 400),
+			want: map[string]any{"outcome": "ok"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := extractJSONObject(tc.in)
+			if tc.want == nil {
+				if got != nil {
+					t.Fatalf("expected nil, got %#v", got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatalf("expected non-nil for %s", tc.name)
+			}
+			for k, wv := range tc.want {
+				if got[k] != wv {
+					t.Fatalf("key %q = %#v (%T), want %#v (%T)", k, got[k], got[k], wv, wv)
+				}
+			}
+		})
 	}
 }

@@ -52,9 +52,9 @@ func newReviewListCmd() *cobra.Command {
 					rows := make([][]string, len(runs))
 					for i, r := range runs {
 						findings := fmt.Sprintf("%dE %dW %dI", r.Findings.Errors, r.Findings.Warnings, r.Findings.Infos)
-						rows[i] = []string{r.ID, string(r.Status), cmdutil.OrDash(string(r.Verdict)), findings, cmdutil.OrDash(reviewHandled(r)), r.AgentID, string(r.Scope), r.CreatedAt.Local().Format("2006-01-02 15:04")}
+						rows[i] = []string{r.ID, string(r.Status), cmdutil.OrDash(string(r.Verdict)), findings, cmdutil.OrDash(reviewHandled(r)), r.SessionID, string(r.Scope), r.CreatedAt.Local().Format("2006-01-02 15:04")}
 					}
-					cmdutil.PrintTable([]string{"REVIEW", "STATUS", "VERDICT", "FINDINGS", "HANDLED", "AGENT", "SCOPE", "CREATED"}, rows)
+					cmdutil.PrintTable([]string{"REVIEW", "STATUS", "VERDICT", "FINDINGS", "HANDLED", "SESSION", "SCOPE", "CREATED"}, rows)
 				})
 				return nil
 			})
@@ -82,7 +82,7 @@ func reviewHandled(r protocol.ReviewRun) string {
 func newReviewSendCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "send <review-id>",
-		Short: "Send a finished review's open findings to the agent it reviewed",
+		Short: "Send a finished review's open findings to the session it reviewed",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
@@ -92,10 +92,10 @@ func newReviewSendCmd() *cobra.Command {
 				}
 				cmdutil.PrintOutput(run, func() {
 					if run.SendPending {
-						fmt.Printf("The findings of %s go to %s once it is idle\n", run.ID, run.AgentID)
+						fmt.Printf("The findings of %s go to %s once it is idle\n", run.ID, run.SessionID)
 						return
 					}
-					fmt.Printf("Sent the findings of %s to %s\n", run.ID, run.AgentID)
+					fmt.Printf("Sent the findings of %s to %s\n", run.ID, run.SessionID)
 				})
 				return nil
 			})
@@ -306,21 +306,21 @@ func newReviewNoteCmd() *cobra.Command {
 	rmCmd.Flags().BoolVar(&rmAll, "all", false, "Delete every note of the workspace")
 	rmCmd.Flags().BoolVarP(&yes, "yes", "y", false, "Delete without asking for confirmation")
 
-	var agentID string
+	var sessionID string
 	sendCmd := &cobra.Command{
 		Use:   "send [note-id...]",
-		Short: "Send notes to an agent as one message, every open note when none is named, without waiting for its reply",
+		Short: "Send notes to a session as one message, every open note when none is named, without waiting for its reply",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if agentID == "" {
-				return errors.New("--agent is required")
+			if sessionID == "" {
+				return errors.New("--session is required")
 			}
 			return withNotes(func(ctx context.Context, cl *client.Client, ws protocol.Workspace, notes []protocol.ReviewNote) error {
-				ag, err := cmdutil.ResolveAgent(ctx, cl, agentID)
+				ag, err := cmdutil.ResolveSession(ctx, cl, sessionID)
 				if err != nil {
 					return err
 				}
 				if ag.WorkspaceID != ws.ID {
-					return fmt.Errorf("agent %s is not in workspace %s", ag.ID, ws.ID)
+					return fmt.Errorf("session %s is not in workspace %s", ag.ID, ws.ID)
 				}
 				var found []protocol.ReviewNote
 				if len(args) > 0 {
@@ -356,18 +356,18 @@ func newReviewNoteCmd() *cobra.Command {
 					}
 				}
 				prompt := protocol.ReviewCommentsPrompt("Please address these inline code review comments:", found, contents)
-				if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: prompt, SourceAgentID: cmdutil.ResolveCallerAgentID(ctx, cl)}); err != nil {
+				if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: prompt, SourceSessionID: cmdutil.ResolveCallerSessionID(ctx, cl)}); err != nil {
 					return err
 				}
 				if _, err := cl.MarkReviewNotesSent(ctx, ws.ID, noteIDs(found)); err != nil {
 					return fmt.Errorf("sent to %s, but the notes could not be marked as sent: %w", ag.ID, err)
 				}
-				cmdutil.PrintOutput(map[string]any{"action": "sent", "agentId": ag.ID, "notes": noteIDs(found)}, func() { fmt.Printf("Sent %d notes to %s\n", len(found), ag.ID) })
+				cmdutil.PrintOutput(map[string]any{"action": "sent", "sessionId": ag.ID, "notes": noteIDs(found)}, func() { fmt.Printf("Sent %d notes to %s\n", len(found), ag.ID) })
 				return nil
 			})
 		},
 	}
-	sendCmd.Flags().StringVar(&agentID, "agent", "", "Agent of the workspace that gets the notes")
+	sendCmd.Flags().StringVar(&sessionID, "session", "", "Session of the workspace that gets the notes")
 
 	cmd.AddCommand(lsCmd, addCmd, editCmd,
 		resolve("resolve", "Mark notes as resolved", "resolved", true),

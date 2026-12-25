@@ -8,21 +8,21 @@ import (
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestRegenerateTitleTool(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
-	am.SetTitleGenerator(func(context.Context, agent.TitleRequest) (string, error) { return "Generated agent title", nil })
-	caller, err := am.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo", Title: "Named by the user"}, Prompt: "Summarize the logs"})
+	am.SetTitleGenerator(func(context.Context, session.TitleRequest) (string, error) { return "Generated session title", nil })
+	caller, err := am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Title: "Named by the user"}, Prompt: "Summarize the logs"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitSettled(t, am, caller.ID)
 	cs := connect(t, srv, caller.ID)
 
-	// Without IDs an agent regenerates its own title; a user title needs force.
+	// Without IDs a session regenerates its own title; a user title needs force.
 	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "regenerate_title", Arguments: map[string]any{}})
 	if err != nil {
 		t.Fatal(err)
@@ -31,13 +31,13 @@ func TestRegenerateTitleTool(t *testing.T) {
 		t.Fatalf("regenerate a user title without force: %+v", res.Content)
 	}
 	var out struct {
-		AgentID     string               `json:"agentId"`
+		SessionID   string               `json:"sessionId"`
 		WorkspaceID string               `json:"workspaceId"`
 		Title       string               `json:"title"`
 		TitleSource protocol.TitleSource `json:"titleSource"`
 	}
 	call(t, cs, "regenerate_title", map[string]any{"force": true}, &out)
-	if out.AgentID != caller.ID || out.Title != "Generated agent title" || out.TitleSource != protocol.TitleSourceAuto {
+	if out.SessionID != caller.ID || out.Title != "Generated session title" || out.TitleSource != protocol.TitleSourceAuto {
 		t.Fatalf("regenerate own title = %+v", out)
 	}
 
@@ -47,25 +47,25 @@ func TestRegenerateTitleTool(t *testing.T) {
 	}
 }
 
-// update_agent names the agent for the user, so generation no longer replaces the title.
-func TestUpdateAgentToolSetsUserTitle(t *testing.T) {
+// update_session names the session for the user, so generation no longer replaces the title.
+func TestUpdateSessionToolSetsUserTitle(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
-	target, err := am.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+	target, err := am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cs := connect(t, srv, "")
-	call(t, cs, "update_agent", map[string]any{"agentId": target.ID, "title": "Log summarizer"}, nil)
+	call(t, cs, "update_session", map[string]any{"sessionId": target.ID, "title": "Log summarizer"}, nil)
 	if snap, _ := am.Get(target.ID); snap.Title != "Log summarizer" || snap.TitleSource != protocol.TitleSourceUser {
-		t.Fatalf("update_agent title = %q (%s)", snap.Title, snap.TitleSource)
+		t.Fatalf("update_session title = %q (%s)", snap.Title, snap.TitleSource)
 	}
 }
 
-// A supervised client may regenerate agent titles but not workspace titles, which need workspace.manage like rename_workspace.
+// A supervised client may regenerate session titles but not workspace titles, which need workspace.manage like rename_workspace.
 func TestRegenerateTitleWorkspaceNeedsManage(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
-	am.SetTitleGenerator(func(context.Context, agent.TitleRequest) (string, error) { return "Generated agent title", nil })
-	target, err := am.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "Summarize the logs"})
+	am.SetTitleGenerator(func(context.Context, session.TitleRequest) (string, error) { return "Generated session title", nil })
+	target, err := am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "Summarize the logs"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,9 +77,9 @@ func TestRegenerateTitleWorkspaceNeedsManage(t *testing.T) {
 	var out struct {
 		Title string `json:"title"`
 	}
-	call(t, supervised, "regenerate_title", map[string]any{"agentId": target.ID}, &out)
-	if out.Title != "Generated agent title" {
-		t.Fatalf("supervised agent regenerate = %+v", out)
+	call(t, supervised, "regenerate_title", map[string]any{"sessionId": target.ID}, &out)
+	if out.Title != "Generated session title" {
+		t.Fatalf("supervised session regenerate = %+v", out)
 	}
 	full := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientFull))
 	call(t, full, "regenerate_title", map[string]any{"workspaceId": "ws-1"}, &out)

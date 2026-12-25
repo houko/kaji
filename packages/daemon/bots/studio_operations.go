@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -25,32 +26,10 @@ func (s *Service) StudioOperations() (protocol.StudioOperations, error) {
 	return op, nil
 }
 
-// excerptJoinedRunes joins non-empty parts with spaces, trims whitespace, and excerpts to limit runes without allocating the full concatenation when truncated.
-func excerptJoinedRunes(limit int, a, b, c string) string {
-	// Fast path: if only one part is non-empty, avoid builder completely.
-	ta := strings.TrimSpace(a)
-	tb := strings.TrimSpace(b)
-	tc := strings.TrimSpace(c)
-	if tb == "" && tc == "" {
-		return excerptRunes(ta, limit)
-	}
-	if ta == "" && tc == "" {
-		return excerptRunes(tb, limit)
-	}
-	if ta == "" && tb == "" {
-		return excerptRunes(tc, limit)
-	}
-	// Preserve exact spacing semantics of strings.TrimSpace(a + " " + b + " " + c):
-	// note when a is non-empty and b is empty and c is non-empty, original produced "a  c".
-	var sb strings.Builder
-	est := len(a) + len(b) + len(c) + 2
-	if est > limit+16 {
-		est = limit + 16
-	}
-	sb.Grow(est)
-	// Trim leading whitespace from the virtual stream and trailing whitespace via trimmed end.
+// writeExcerptJoinedRunes appends the trimmed, rune-excerped join of (a, b, c) into sb.
+// It returns true if any non-empty content was written.
+func writeExcerptJoinedRunes(sb *strings.Builder, limit int, a, b, c string) bool {
 	parts := [5]string{a, " ", b, " ", c}
-	// Trim trailing whitespace across the parts.
 	endPart := 4
 	for endPart >= 0 {
 		trimmed := strings.TrimRight(parts[endPart], " \t\n\r\v\f")
@@ -61,9 +40,8 @@ func excerptJoinedRunes(limit int, a, b, c string) string {
 		endPart--
 	}
 	if endPart < 0 {
-		return ""
+		return false
 	}
-	// Trim leading whitespace across the parts.
 	startPart := 0
 	for startPart <= endPart {
 		trimmed := strings.TrimLeft(parts[startPart], " \t\n\r\v\f")
@@ -76,16 +54,66 @@ func excerptJoinedRunes(limit int, a, b, c string) string {
 	remaining := limit
 	for p := startPart; p <= endPart; p++ {
 		s := parts[p]
+		if len(s) == 0 {
+			continue
+		}
+		if remaining == 0 {
+			sb.WriteString("…")
+			return true
+		}
+		// Fast ASCII path.
+		checkLen := min(len(s), remaining)
+		ascii := true
+		for i := 0; i < checkLen; i++ {
+			if s[i] >= utf8.RuneSelf {
+				ascii = false
+				break
+			}
+		}
+		if ascii {
+			if len(s) > remaining {
+				sb.WriteString(s[:remaining])
+				sb.WriteString("…")
+				return true
+			}
+			sb.WriteString(s)
+			remaining -= len(s)
+			continue
+		}
 		for idx := range s {
 			if remaining == 0 {
 				sb.WriteString(s[:idx])
 				sb.WriteString("…")
-				return sb.String()
+				return true
 			}
 			remaining--
 		}
 		sb.WriteString(s)
 	}
+	return true
+}
+
+// excerptJoinedRunes joins non-empty parts with spaces, trims whitespace, and excerpts to limit runes without allocating the full concatenation when truncated.
+func excerptJoinedRunes(limit int, a, b, c string) string {
+	ta := strings.TrimSpace(a)
+	tb := strings.TrimSpace(b)
+	tc := strings.TrimSpace(c)
+	if tb == "" && tc == "" {
+		return excerptRunes(ta, limit)
+	}
+	if ta == "" && tc == "" {
+		return excerptRunes(tb, limit)
+	}
+	if ta == "" && tb == "" {
+		return excerptRunes(tc, limit)
+	}
+	var sb strings.Builder
+	est := len(a) + len(b) + len(c) + 2
+	if est > limit+16 {
+		est = limit + 16
+	}
+	sb.Grow(est)
+	writeExcerptJoinedRunes(&sb, limit, a, b, c)
 	return sb.String()
 }
 
@@ -94,6 +122,11 @@ func studioFindings(op *protocol.StudioOperations, all []protocol.BotItem) {
 	active := make(map[string]int, min(len(all), 64))
 	var busy map[string]string
 	var feedback map[string]bool
+	var knowledgeArena strings.Builder
+	var knowledgeSpans [100][2]int
+	knowledgeStartIdx := len(op.Knowledge)
+	knowledgeCount := 0
+
 	for i := range all {
 		it := &all[i]
 		m := it.Studio
@@ -119,16 +152,25 @@ func studioFindings(op *protocol.StudioOperations, all []protocol.BotItem) {
 		}
 		if it.Status == protocol.BotItemClosed {
 			if m.Phase == "review" && len(op.Knowledge) < 100 {
-				entry := makeEntry()
-				entry.Kind = "accepted"
-				entry.Detail = excerptJoinedRunes(600, it.Summary, m.Minutes, m.Feedback)
-				if m.Stage == protocol.StudioReleaseStage && m.Cycle != "" && m.QualityApproved() && m.Evidence.Passed() && m.Evidence.Checkpoint != "" {
-					entry.Kind = "release"
+				isRelease := m.Stage == protocol.StudioReleaseStage && m.Cycle != "" && m.QualityApproved() && m.Evidence.Passed() && m.Evidence.Checkpoint != ""
+				if knowledgeCount == 0 && knowledgeArena.Cap() == 0 {
+					knowledgeArena.Grow(min(len(all), 100) * 604)
 				}
-				if entry.Detail != "" || entry.Kind == "release" {
+				start := knowledgeArena.Len()
+				hasDetail := writeExcerptJoinedRunes(&knowledgeArena, 600, it.Summary, m.Minutes, m.Feedback)
+				end := knowledgeArena.Len()
+				if hasDetail || isRelease {
+					entry := makeEntry()
+					if isRelease {
+						entry.Kind = "release"
+					} else {
+						entry.Kind = "accepted"
+					}
 					if op.Knowledge == nil {
 						op.Knowledge = make([]protocol.StudioFinding, 0, min(len(all), 100))
 					}
+					knowledgeSpans[knowledgeCount] = [2]int{start, end}
+					knowledgeCount++
 					op.Knowledge = append(op.Knowledge, entry)
 				}
 			}
@@ -177,10 +219,26 @@ func studioFindings(op *protocol.StudioOperations, all []protocol.BotItem) {
 			}
 		}
 	}
-	if len(active) > 0 && cap(op.Minutes) < len(op.Minutes)+len(active) {
-		grown := make([]protocol.StudioFinding, len(op.Minutes), len(op.Minutes)+len(active))
-		copy(grown, op.Minutes)
-		op.Minutes = grown
+	if knowledgeCount > 0 {
+		buf := knowledgeArena.String()
+		for k := 0; k < knowledgeCount; k++ {
+			sp := knowledgeSpans[k]
+			if sp[1] > sp[0] {
+				op.Knowledge[knowledgeStartIdx+k].Detail = buf[sp[0]:sp[1]]
+			}
+		}
+	}
+	if len(active) > 0 {
+		if cap(op.Minutes) < len(op.Minutes)+len(active) {
+			grown := make([]protocol.StudioFinding, len(op.Minutes), len(op.Minutes)+len(active))
+			copy(grown, op.Minutes)
+			op.Minutes = grown
+		}
+		if cap(op.Attention) < len(op.Attention)+len(active) {
+			grown := make([]protocol.StudioFinding, len(op.Attention), len(op.Attention)+len(active))
+			copy(grown, op.Attention)
+			op.Attention = grown
+		}
 	}
 	for _, idx := range active {
 		it := &all[idx]

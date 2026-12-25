@@ -12,8 +12,8 @@ import (
 )
 
 func studioItem(id, room string, status protocol.BotItemStatus, phase, active string, age int) protocol.BotItem {
-	return protocol.BotItem{ID: id, BotID: "bot-" + id, AgentID: "lead-" + id, WorkspaceID: "ws", Status: status, CreatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(age) * time.Minute),
-		Studio: &protocol.StudioMission{Room: room, Lead: "Lead " + id, Phase: phase, ActiveID: active, Hires: []protocol.StudioHire{{Role: "Frontend", AgentID: "h1-" + id}, {Role: "Backend", AgentID: "h2-" + id}, {Role: "Pending"}, {Role: "Extra", AgentID: "h4-" + id}}}}
+	return protocol.BotItem{ID: id, BotID: "bot-" + id, SessionID: "lead-" + id, WorkspaceID: "ws", Status: status, CreatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(age) * time.Minute),
+		Studio: &protocol.StudioMission{Room: room, Lead: "Lead " + id, Phase: phase, ActiveID: active, Hires: []protocol.StudioHire{{Role: "Frontend", SessionID: "h1-" + id}, {Role: "Backend", SessionID: "h2-" + id}, {Role: "Pending"}, {Role: "Extra", SessionID: "h4-" + id}}}}
 }
 
 func roomTitle(r studioRoom) string { return r.id }
@@ -290,8 +290,8 @@ func TestOfficeScopeAndInbox(t *testing.T) {
 	if got := officeDesks(officeItems(list, "ws"))["design"]; got.ID != "b" {
 		t.Fatalf("completed retry left stale alert: %v", got)
 	}
-	agents := []protocol.AgentSnapshot{{ID: c.Studio.ActiveID, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "ask"}}}}
-	shown := officeAttention(list, agents, "approval")
+	sessions := []protocol.SessionSnapshot{{ID: c.Studio.ActiveID, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "ask"}}}}
+	shown := officeAttention(list, sessions, "approval")
 	if shown[1].Status != protocol.BotItemNeedsYou || shown[1].WaitReason != "approval" || list[1].Status != protocol.BotItemInProgress {
 		t.Fatal("approval must be a derived status")
 	}
@@ -308,7 +308,7 @@ func TestOfficeEmployeeHandoff(t *testing.T) {
 	b := studioItem("b", "engineering", protocol.BotItemInProgress, "planning", "lead-b", 2)
 	b.BotID = a.BotID
 	b.Studio.Hires[0].Role = " FRONTEND "
-	if a.StudioEmployeeID(1) != b.StudioEmployeeID(1) || a.Studio.Hires[0].AgentID == b.Studio.Hires[0].AgentID {
+	if a.StudioEmployeeID(1) != b.StudioEmployeeID(1) || a.Studio.Hires[0].SessionID == b.Studio.Hires[0].SessionID {
 		t.Fatal("handoff lost identity or reused a conversation")
 	}
 	b.Studio.Hires[1].Role = "Frontend"
@@ -388,7 +388,7 @@ func TestStudioDepartmentAttendance(t *testing.T) {
 	it := studioItem("a", "product", protocol.BotItemInProgress, "building", "h1-a", 1)
 	m := it.Studio
 	m.Delivery = true
-	m.Steps = []protocol.StudioStep{{Room: "meeting", AgentID: "h1-a"}}
+	m.Steps = []protocol.StudioStep{{Room: "meeting", SessionID: "h1-a"}}
 	m.Hires = m.Hires[:1]
 	m.Hires[0].EmployeeID, m.Hires[0].Department = "ada", "design"
 	staff := []protocol.StudioEmployee{{ID: it.BotID, Name: "Ken", Room: "product"}, {ID: "ada", Name: "Ada", Room: "design", Seat: 2, Look: 7}}
@@ -463,10 +463,10 @@ func TestOfficeParallelPermission(t *testing.T) {
 	m.Delivery = true
 	m.Steps = []protocol.StudioStep{{Room: "design", Report: "done"}}
 	m.Hires[1].EmployeeID = "worker"
-	m.Tasks = []protocol.StudioTask{{Status: "running", AgentID: "other"}, {EmployeeID: "worker", AgentID: "task", Status: "running"}}
+	m.Tasks = []protocol.StudioTask{{Status: "running", SessionID: "other"}, {EmployeeID: "worker", SessionID: "task", Status: "running"}}
 	items := []protocol.BotItem{it}
 	staff := []protocol.StudioEmployee{{ID: "worker", Name: "Ada", Room: "engineering", Seat: 2}}
-	flagged := officeAttention(items, []protocol.AgentSnapshot{{ID: "task", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "pending"}}}}, "review")
+	flagged := officeAttention(items, []protocol.SessionSnapshot{{ID: "task", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "pending"}}}}, "review")
 	if flagged[0].Status != protocol.BotItemNeedsYou || flagged[0].Studio.ActiveID != "task" || m.ActiveID != "" {
 		t.Fatal("approval lost or source item changed")
 	}
@@ -509,7 +509,7 @@ func TestStudioStoreyBindings(t *testing.T) {
 }
 
 func TestScopedWorkstation(t *testing.T) {
-	it := studioItem("work", "engineering", protocol.BotItemInProgress, "building", "agent", 1)
+	it := studioItem("work", "engineering", protocol.BotItemInProgress, "building", "session", 1)
 	it.Number = 41
 	it.Studio.Tasks = []protocol.StudioTask{{Status: "running"}, {Status: "integrated"}, {Status: "blocked"}}
 	code := 1
@@ -520,9 +520,9 @@ func TestScopedWorkstation(t *testing.T) {
 	if r.Number != 41 || r.Running != 1 || r.Integrated != 1 || r.Blocked != 1 || r.Check != "EXIT 1" || r.Files != 2 || r.Added != 3 || r.Removed != 1 || r.Revision != "12345678" || r.Output[3] != "failed" {
 		t.Fatal(r)
 	}
-	row := protocol.TimelineRow{Timestamp: it.CreatedAt, AgentID: "agent", Item: protocol.TimelineItem{Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Output: "one\ntwo\nthree\nfour\nfive"}}}
+	row := protocol.TimelineRow{Timestamp: it.CreatedAt, SessionID: "session", Item: protocol.TimelineItem{Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Output: "one\ntwo\nthree\nfour\nfive"}}}
 	other, old, retired := row, row, row
-	other.AgentID = "different"
+	other.SessionID = "different"
 	old.Timestamp = it.CreatedAt.Add(-time.Minute)
 	retired.Retired = true
 	applyScreenActivity(&r, it, []protocol.TimelineRow{other, old, retired})

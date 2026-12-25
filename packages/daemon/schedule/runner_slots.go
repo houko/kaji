@@ -12,33 +12,33 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Run slots, busy deferral and wake-up reconciliation, as Cindy's maker-scheduler (maxConcurrentRuns, consecutiveDeferrals, SUSPEND_GAP_MS). Every in-flight run holds a slot: a heartbeat never waits in its agent's prompt queue (it is deferred instead), so no run sits on a slot without working, and a run the stall watchdog stops gives its slot back when its turn settles.
+// Run slots, busy deferral and wake-up reconciliation, as Cindy's maker-scheduler (maxConcurrentRuns, consecutiveDeferrals, SUSPEND_GAP_MS). Every in-flight run holds a slot: a heartbeat never waits in its session's prompt queue (it is deferred instead), so no run sits on a slot without working, and a run the stall watchdog stops gives its slot back when its turn settles.
 
-// userActiveWindow is how long after someone messages an agent its heartbeats are deferred, so a scheduled prompt does not cut into a conversation.
+// userActiveWindow is how long after someone messages a session its heartbeats are deferred, so a scheduled prompt does not cut into a conversation.
 const userActiveWindow = time.Minute
 
 // inflightRun is the run a schedule has in flight.
 type inflightRun struct {
 	runID     string
-	agentID   string
+	sessionID string
 	phase     string
 	startedAt time.Time
 }
 
 // errBusy is a heartbeat target that cannot take a prompt now; reason is a protocol.ScheduleDefer* value.
 type errBusy struct {
-	agentID string
-	reason  string
+	sessionID string
+	reason    string
 }
 
 func (e errBusy) Error() string {
 	switch e.reason {
 	case protocol.ScheduleDeferUsageLimit:
-		return fmt.Sprintf("agent %s is waiting for its usage limit to reset", e.agentID)
+		return fmt.Sprintf("session %s is waiting for its usage limit to reset", e.sessionID)
 	case protocol.ScheduleDeferUserActive:
-		return fmt.Sprintf("agent %s was messaged within the last minute", e.agentID)
+		return fmt.Sprintf("session %s was messaged within the last minute", e.sessionID)
 	}
-	return fmt.Sprintf("agent %s is busy with another turn", e.agentID)
+	return fmt.Sprintf("session %s is busy with another turn", e.sessionID)
 }
 
 // SetLimits registers the source of the daemon's schedules settings; it is read whenever a run asks for a slot or starts a turn.
@@ -60,8 +60,8 @@ func (r *Runner) SetRuntimeListener(fn func(protocol.ScheduleRuntimeSnapshot)) {
 	r.mu.Unlock()
 }
 
-// NoteUserInput records that someone sent the agent a message now; its heartbeats are deferred for userActiveWindow.
-func (r *Runner) NoteUserInput(agentID string) {
+// NoteUserInput records that someone sent the session a message now; its heartbeats are deferred for userActiveWindow.
+func (r *Runner) NoteUserInput(sessionID string) {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -73,7 +73,7 @@ func (r *Runner) NoteUserInput(agentID string) {
 		}
 		r.lastUserInputPrune = now
 	}
-	r.userInput[agentID] = now
+	r.userInput[sessionID] = now
 }
 
 func (r *Runner) config() protocol.SchedulesConfig {
@@ -101,27 +101,27 @@ func (r *Runner) stallOverride() *int {
 	return nil
 }
 
-// agentBusy reports why the agent cannot take a prompt now: it is working on a turn, or it waits for its usage limit to reset (a new prompt would hit the same limit and cancel the continuation it waits for).
-func (r *Runner) agentBusy(snap protocol.AgentSnapshot) string {
-	if snap.Status == protocol.AgentStatusRunning || snap.Status == protocol.AgentStatusInitializing {
-		return protocol.ScheduleDeferAgentRunning
+// sessionBusy reports why the session cannot take a prompt now: it is working on a turn, or it waits for its usage limit to reset (a new prompt would hit the same limit and cancel the continuation it waits for).
+func (r *Runner) sessionBusy(snap protocol.SessionSnapshot) string {
+	if snap.Status == protocol.SessionStatusRunning || snap.Status == protocol.SessionStatusInitializing {
+		return protocol.ScheduleDeferSessionRunning
 	}
-	if _, waiting := r.agents.PendingResume(snap.ID); waiting {
+	if _, waiting := r.sessions.PendingResume(snap.ID); waiting {
 		return protocol.ScheduleDeferUsageLimit
 	}
 	return ""
 }
 
-// busyReason reports why a heartbeat run should not prompt its agent now. A scheduled run also yields to someone who just messaged the agent; a manual run is the user's own request and does not. A missing or archived target is not busy: dispatch completes the schedule.
+// busyReason reports why a heartbeat run should not prompt its session now. A scheduled run also yields to someone who just messaged the session; a manual run is the user's own request and does not. A missing or archived target is not busy: dispatch completes the schedule.
 func (r *Runner) busyReason(sc protocol.Schedule, manual bool) string {
-	if !sc.TargetsAgent() {
+	if !sc.TargetsSession() {
 		return ""
 	}
-	snap, ok := r.agents.Get(sc.TargetAgentID)
-	if !ok || snap.Archived || snap.Status == protocol.AgentStatusClosed {
+	snap, ok := r.sessions.Get(sc.TargetSessionID)
+	if !ok || snap.Archived || snap.Status == protocol.SessionStatusClosed {
 		return ""
 	}
-	if reason := r.agentBusy(snap); reason != "" || manual {
+	if reason := r.sessionBusy(snap); reason != "" || manual {
 		return reason
 	}
 	r.mu.Lock()
@@ -134,7 +134,7 @@ func (r *Runner) busyReason(sc protocol.Schedule, manual bool) string {
 }
 
 // queuedPrompt returns the ID of the queued message carrying body, or "" when the prompt started a turn.
-func queuedPrompt(ag protocol.AgentSnapshot, body string) string {
+func queuedPrompt(ag protocol.SessionSnapshot, body string) string {
 	for _, q := range ag.QueuedMessages {
 		if q.Text == body {
 			return q.ID
@@ -172,13 +172,13 @@ func (r *Runner) takeSlot(sc protocol.Schedule, run protocol.ScheduleRun, manual
 	return true, nil
 }
 
-// setWorking moves the schedule's run to its agent's turn.
-func (r *Runner) setWorking(scheduleID, agentID string) {
+// setWorking moves the schedule's run to its session's turn.
+func (r *Runner) setWorking(scheduleID, sessionID string) {
 	r.mu.Lock()
 	f := r.inflight[scheduleID]
-	changed := f != nil && (f.phase != protocol.ScheduleRunPhaseRunning || f.agentID != agentID)
+	changed := f != nil && (f.phase != protocol.ScheduleRunPhaseRunning || f.sessionID != sessionID)
 	if changed {
-		f.phase, f.agentID = protocol.ScheduleRunPhaseRunning, agentID
+		f.phase, f.sessionID = protocol.ScheduleRunPhaseRunning, sessionID
 	}
 	r.mu.Unlock()
 	if changed {
@@ -242,7 +242,7 @@ func (r *Runner) deferRun(scheduleID, reason string) {
 	r.pushRuntime()
 }
 
-// deferStarted defers a run that took a slot but found its agent busy only at dispatch: its record is dropped and its slot released. The event that started it, if any, goes back to the queue (behind events that arrived meanwhile), since the run never reached its agent.
+// deferStarted defers a run that took a slot but found its session busy only at dispatch: its record is dropped and its slot released. The event that started it, if any, goes back to the queue (behind events that arrived meanwhile), since the run never reached its session.
 func (r *Runner) deferStarted(scheduleID string, run protocol.ScheduleRun, reason string) {
 	_ = r.store.DeleteScheduleRun(run.ID)
 	if run.Trigger != nil {
@@ -256,7 +256,7 @@ func (r *Runner) deferStarted(scheduleID string, run protocol.ScheduleRun, reaso
 	r.releaseSlot()
 }
 
-// clearDeferral ends a schedule's deferral once a run reached its agent.
+// clearDeferral ends a schedule's deferral once a run reached its session.
 func (r *Runner) clearDeferral(scheduleID string) {
 	r.mu.Lock()
 	sc, ok, err := r.load(scheduleID)
@@ -288,7 +288,7 @@ func (r *Runner) Runtime() protocol.ScheduleRuntimeSnapshot {
 	if len(r.inflight) > 0 {
 		snap.InFlight = make([]protocol.ScheduleInFlightRun, 0, len(r.inflight))
 		for id, f := range r.inflight {
-			snap.InFlight = append(snap.InFlight, protocol.ScheduleInFlightRun{ScheduleID: id, RunID: f.runID, AgentID: f.agentID, Phase: f.phase, StartedAt: f.startedAt})
+			snap.InFlight = append(snap.InFlight, protocol.ScheduleInFlightRun{ScheduleID: id, RunID: f.runID, SessionID: f.sessionID, Phase: f.phase, StartedAt: f.startedAt})
 		}
 	}
 	if len(r.deferred) > 0 {
@@ -328,6 +328,7 @@ func (r *Runner) reconcile(now time.Time, slept bool) {
 	}
 	r.mu.Lock()
 	missed := cronwake.Reconcile(r.cron, r.entries, now, slept)
+	r.nextValid = false
 	r.mu.Unlock()
 	for _, job := range missed {
 		job.Run()

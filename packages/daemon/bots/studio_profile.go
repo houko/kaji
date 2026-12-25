@@ -110,7 +110,7 @@ func studioKind(m *protocol.StudioMission) string {
 	return protocol.StudioKindGame
 }
 
-// workLanguage names the language a prompt asks agents to write in: the company's work language when the mission has one, otherwise the language of the named reader, such as "the CEO's language".
+// workLanguage names the language a prompt asks sessions to write in: the company's work language when the mission has one, otherwise the language of the named reader, such as "the CEO's language".
 func workLanguage(m *protocol.StudioMission, reader string) string {
 	if name := protocol.StudioLanguageName(m.Language); name != "" {
 		return name

@@ -56,7 +56,7 @@ func (t *phoneThread) rulingSheet(cx *core.Scope) core.Node {
 		var p state.RuleSuggestion
 		ok := false
 		if row.Item.Type != "" {
-			cx.Untrack(func() { p, ok = suggestionFor(t.app, t.agentID(), row) })
+			cx.Untrack(func() { p, ok = suggestionFor(t.app, t.sessionID(), row) })
 		}
 		if !ok {
 			return core.Group(nil)

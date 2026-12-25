@@ -22,7 +22,7 @@ import (
 
 const (
 	// LiveActivityKind names the one Live Activity Kaji keeps.
-	LiveActivityKind = "agents"
+	LiveActivityKind = "sessions"
 	// liveRefresh is how often a running app confirms the activity is still true, and so moves the time it shows.
 	liveRefresh = time.Minute
 	// liveStale is how long content counts as current without a refresh. Nothing updates the activity or a widget once the system suspends the app.
@@ -35,7 +35,7 @@ const (
 	liveLimit = 8 * time.Hour
 )
 
-// LiveState mirrors the agents that run on the connected computers to the system: one Live Activity (an ongoing notification on Android) for the most urgent, and the Home Screen widgets. The UI goroutine owns it.
+// LiveState mirrors the sessions that run on the connected computers to the system: one Live Activity (an ongoing notification on Android) for the most urgent, and the Home Screen widgets. The UI goroutine owns it.
 type LiveState struct {
 	app *AppState
 	// Enabled is the user's switch for the activity.
@@ -52,7 +52,7 @@ type LiveState struct {
 	// hosts holds the computers by server ID.
 	hosts  map[string]*liveHost
 	memory *core.Persisted[liveMemory]
-	// unheard holds the computers that had agents at work when an earlier run of the app ended and have not answered in this one, as liveMemory.Hosts.
+	// unheard holds the computers that had sessions at work when an earlier run of the app ended and have not answered in this one, as liveMemory.Hosts.
 	unheard map[string]string
 	// readyAt is when the first computer answered in this run.
 	readyAt time.Time
@@ -63,21 +63,61 @@ type LiveState struct {
 
 	adopted bool
 	// known holds the IDs of the activities this run started, took over or ended.
-	known    map[string]bool
-	activity *widget.Activity
-	shown    widget.ActivityContent
+	known       map[string]bool
+	activity    *widget.Activity
+	shown       widget.ActivityContent
+	shownKey    liveActivityKey
+	hasShownKey bool
 	// dismissed is set once the user swiped the activity away: it stays away until nothing runs.
 	dismissed bool
 	// seen holds the conversations the activity followed, whose end it may tell.
 	seen map[string]bool
 
-	widgetShown []widget.Entry
-	widgetAt    time.Time
+	widgetShown  []widget.Entry
+	widgetKey    liveWidgetKey
+	hasWidgetKey bool
+	widgetAt     time.Time
+}
+
+// liveActivityKey is a comparable fingerprint of every field that determines widget.ActivityContent
+// (excluding Stale), allowing publishActivity to skip building widget view trees and reflect.DeepEqual on unchanged passes.
+type liveActivityKey struct {
+	serverID       string
+	id             string
+	title          string
+	kind           AttentionKind
+	answer         livePhase
+	others         int
+	confirmedClock int
+	timerUnixNano  int64
+	hasTimer       bool
+	op             string
+	allow          string
+	deny           string
+	lang           string
+	android        bool
+}
+
+type liveWidgetRowKey struct {
+	serverID      string
+	id            string
+	title         string
+	kind          AttentionKind
+	timerUnixNano int64
+	hasTimer      bool
+}
+
+// liveWidgetKey is a comparable fingerprint of the time-independent bare widget entry,
+// allowing publishWidget to skip rebuilding Small+Medium widget trees and reflect.DeepEqual on unchanged passes.
+type liveWidgetKey struct {
+	lang  string
+	count int
+	rows  [liveWidgetRows]liveWidgetRowKey
 }
 
 // liveMemory is what the next run of the app has to know of this one, as the activity and the widgets stay when the system ends the app.
 type liveMemory struct {
-	// Hosts holds the computers that had agents at work when the app last heard from them: the ID of their host, by server ID.
+	// Hosts holds the computers that had sessions at work when the app last heard from them: the ID of their host, by server ID.
 	Hosts map[string]string `json:"hosts,omitempty"`
 	// Began is when the last activity was started.
 	Began time.Time `json:"began,omitzero"`
@@ -85,12 +125,12 @@ type liveMemory struct {
 
 // liveView is what one pass publishes from.
 type liveView struct {
-	agents []liveAgent
+	sessions []liveSession
 	// ready is false while no computer is online, none true when the app has no computer to follow.
 	ready, none bool
-	// unsure is set when agents were running on a computer that has been gone too long to list them.
+	// unsure is set when sessions were running on a computer that has been gone too long to list them.
 	unsure bool
-	// waiting is set while a computer that had agents at work in an earlier run has time left to answer in this one.
+	// waiting is set while a computer that had sessions at work in an earlier run has time left to answer in this one.
 	waiting bool
 	// hosts is what liveMemory.Hosts has to hold.
 	hosts map[string]string
@@ -156,7 +196,7 @@ func (l *LiveState) schedule() {
 			}, func() bool { return s.Client() == cl })
 		}
 		// The active daemon's connected hosts are polled more often than this.
-		for _, h := range s.RemoteAgents.GetUntracked() {
+		for _, h := range s.RemoteSessions.GetUntracked() {
 			if !h.Hub && h.Status == RemoteOnline {
 				l.probe(h.ServerID, func(ctx context.Context) error {
 					return s.callRemoteHost(ctx, h, protocol.MsgLabelListReq, nil, nil)
@@ -222,31 +262,39 @@ func (l *LiveState) view() liveView {
 	l.syncHosts(now)
 	v.none = s.ActiveHostID.Get() == "" && len(s.RemoteHosts()) == 0
 	v.hosts = map[string]string{}
-	for _, server := range slices.Sorted(maps.Keys(l.hosts)) {
-		h := l.hosts[server]
+	visitHost := func(server string, h *liveHost) {
 		if h.online {
 			if !v.ready || h.confirmed.Before(v.confirmed) {
 				v.confirmed = h.confirmed
 			}
 			v.ready = true
 		}
-		for _, a := range liveAgentsOf(server, h.workspaces, h.agents, now) {
+		for _, a := range liveSessionsOf(server, h.workspaces, h.sessions, now) {
 			a.Confirmed = h.confirmed
 			if a.active() {
 				v.hosts[server] = h.id
 			}
-			if len(a.Asker.PendingPermissions) > 0 {
+			if len(a.Asker.PendingPermissions) > 0 && len(answers) > 0 {
 				a.Answer = answers[livePermissionKey(server, a.Asker.ID, a.Asker.PendingPermissions[0].ID)]
 			}
-			// An answer keeps its agent, however long the computer is gone: the activity has to show what became of it.
+			// An answer keeps its session, however long the computer is gone: the activity has to show what became of it.
 			if h.lost(now) && a.Answer == liveIdle {
 				v.unsure = v.unsure || a.active()
 				continue
 			}
-			v.agents = append(v.agents, a)
+			v.sessions = append(v.sessions, a)
 		}
 	}
-	sortLive(v.agents)
+	if len(l.hosts) == 1 {
+		for server, h := range l.hosts {
+			visitHost(server, h)
+		}
+	} else if len(l.hosts) > 1 {
+		for _, server := range slices.Sorted(maps.Keys(l.hosts)) {
+			visitHost(server, l.hosts[server])
+		}
+	}
+	sortLive(v.sessions)
 	if len(l.unheard) > 0 {
 		if v.ready && l.readyAt.IsZero() {
 			l.readyAt = now
@@ -315,17 +363,17 @@ func (l *LiveState) publishActivity(v liveView) {
 	if v.ready {
 		l.lostAt = time.Time{}
 	} else {
-		// While the app starts or switches computers it may know of no agents yet, and the activity stays as it is for a while instead of leaving and coming back.
+		// While the app starts or switches computers it may know of no sessions yet, and the activity stays as it is for a while instead of leaving and coming back.
 		if l.lostAt.IsZero() {
 			l.lostAt = v.now
 		}
-		if !l.lost(v.now) && len(v.agents) == 0 {
+		if !l.lost(v.now) && len(v.sessions) == 0 {
 			return
 		}
 	}
 
-	var active, shown []liveAgent
-	for _, a := range v.agents {
+	var active, shown []liveSession
+	for _, a := range v.sessions {
 		waits := a.Kind == AttentionPermission || a.Kind == AttentionQuestion
 		if a.Muted && !(waits && v.prefs.MutedAllowUrgent) {
 			continue
@@ -365,19 +413,24 @@ func (l *LiveState) publishActivity(v liveView) {
 	if l.dismissed {
 		return
 	}
-	c := l.content(v, top, others)
+	key, op, allow, deny := l.activityKey(v, top, others)
+	if l.activity != nil && l.hasShownKey && key == l.shownKey {
+		return
+	}
+	c := l.contentWithApproval(v, top, others, op, allow, deny)
 	if l.activity != nil {
 		if sameActivity(c, l.shown) {
+			l.shownKey, l.hasShownKey = key, true
 			return
 		}
 		err := l.activity.Update(c)
 		if err == nil {
-			l.shown = c
+			l.shown, l.shownKey, l.hasShownKey = c, key, true
 		}
 		if !errors.Is(err, widget.ErrActivityEnded) {
 			return
 		}
-		l.activity, l.shown = nil, widget.ActivityContent{}
+		l.activity, l.shown, l.hasShownKey = nil, widget.ActivityContent{}, false
 		if !l.endedBySystem(v.now) {
 			l.dismissed = true
 			return
@@ -385,7 +438,7 @@ func (l *LiveState) publishActivity(v liveView) {
 	}
 	// The system refuses to start one in the background or while the user has them off; the next change tries again.
 	if a, err := widget.StartActivity(LiveActivityKind, c); err == nil {
-		l.activity, l.shown = a, c
+		l.activity, l.shown, l.shownKey, l.hasShownKey = a, c, key, true
 		l.known[a.ID()] = true
 		m := l.memory.GetUntracked()
 		m.Began = v.now
@@ -404,7 +457,7 @@ func (l *LiveState) end(final *widget.ActivityContent) {
 		d = widget.DismissAt(l.app.Scope.Now().Add(liveFinal))
 	}
 	_ = l.activity.End(final, d)
-	l.activity, l.shown = nil, widget.ActivityContent{}
+	l.activity, l.shown, l.hasShownKey = nil, widget.ActivityContent{}, false
 }
 
 // sameActivity compares contents but for their expiry, which moves with every pass; the time they show moves with each confirmation, and brings the expiry along.
@@ -465,19 +518,47 @@ func liveClock(words locales.Messages, confirmed time.Time) string {
 	return words.LiveAsOf(confirmed.Local().Format("15:04"))
 }
 
-// content is what the activity shows of a, with others more running.
-func (l *LiveState) content(v liveView, a liveAgent, others int) widget.ActivityContent {
-	op, allow, deny := "", "", ""
+func (l *LiveState) activityKey(v liveView, a liveSession, others int) (key liveActivityKey, op, allow, deny string) {
 	if v.approvals && a.Answer == liveIdle && a.Kind == AttentionPermission {
 		if p, text, ok := glanceable(a.Asker); ok {
 			op = text
-			press := livePress{Server: a.ServerID, Agent: a.Asker.ID, Permission: p.ID, Asked: p.CreatedAt.UnixNano(), Operation: liveDigest(protocol.PermissionOperationText(p)), Lang: v.lang}
+			press := livePress{Server: a.ServerID, Session: a.Asker.ID, Permission: p.ID, Asked: p.CreatedAt.UnixNano(), Operation: liveDigest(protocol.PermissionOperationText(p)), Lang: v.lang}
 			deny = encodeLivePress(press)
 			press.Allow = true
 			allow = encodeLivePress(press)
-			// The command and the buttons need most of the 4 KB, and the title has one line.
-			a.Title = liveColumns.Truncate(a.Title, liveCommandWidth, "…")
 		}
+	}
+	h, m, _ := a.Confirmed.Local().Clock()
+	since := a.timer(v.now)
+	key = liveActivityKey{
+		serverID:       a.ServerID,
+		id:             a.ID,
+		title:          a.Title,
+		kind:           a.Kind,
+		answer:         a.Answer,
+		others:         others,
+		confirmedClock: h*60 + m,
+		timerUnixNano:  since.UnixNano(),
+		hasTimer:       !since.IsZero(),
+		op:             op,
+		allow:          allow,
+		deny:           deny,
+		lang:           v.lang,
+		android:        l.android,
+	}
+	return key, op, allow, deny
+}
+
+// content is what the activity shows of a, with others more running.
+func (l *LiveState) content(v liveView, a liveSession, others int) widget.ActivityContent {
+	_, op, allow, deny := l.activityKey(v, a, others)
+	return l.contentWithApproval(v, a, others, op, allow, deny)
+}
+
+func (l *LiveState) contentWithApproval(v liveView, a liveSession, others int, op, allow, deny string) widget.ActivityContent {
+	if op != "" {
+		// The command and the buttons need most of the 4 KB, and the title has one line.
+		a.Title = liveColumns.Truncate(a.Title, liveCommandWidth, "…")
 	}
 	word := liveStateWord(v.words, a.Kind)
 	switch a.Answer {
@@ -493,7 +574,7 @@ func (l *LiveState) content(v liveView, a liveAgent, others int) widget.Activity
 	asOf := liveClock(v.words, a.Confirmed)
 	c := widget.ActivityContent{
 		Title: a.Title, Body: line + " · " + asOf, Status: word, Symbol: liveSymbol(a.Kind), Tint: liveColor(a.Kind),
-		URL: BuildAgentDeepLink(a.ServerID, a.ID), Stale: a.Confirmed.Add(liveStale),
+		URL: BuildSessionDeepLink(a.ServerID, a.ID), Stale: a.Confirmed.Add(liveStale),
 	}
 	since := a.timer(v.now)
 	c.Timer = since
@@ -570,7 +651,7 @@ const liveCommandWidth = 40
 var liveColumns = &runewidth.Condition{EastAsianWidth: true}
 
 // glanceable is protocol.GlanceablePermission within what the activity can show whole, the tool and its operation: plain characters that fit its one line. Only a shell's command says all there is to a request: a path leaves out what is done to the file, and another tool's command argument means what that tool makes of it.
-func glanceable(a protocol.AgentSnapshot) (protocol.AgentPermissionRequest, string, bool) {
+func glanceable(a protocol.SessionSnapshot) (protocol.SessionPermissionRequest, string, bool) {
 	p, op, ok := protocol.GlanceablePermission(a)
 	if !ok || strings.TrimSpace(p.Command) == "" || p.ToolName != "Bash" && p.ToolName != "CodexBash" {
 		return p, "", false

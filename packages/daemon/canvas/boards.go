@@ -16,17 +16,17 @@ const (
 	saveEvery = 5 * time.Second
 )
 
-// Store keeps pictures by the agent they belong to.
+// Store keeps pictures by the session they belong to.
 type Store interface {
-	SaveCanvas(agentID string, data []byte) error
-	// LoadCanvas returns nil without an error for an agent that has none.
-	LoadCanvas(agentID string) ([]byte, error)
+	SaveCanvas(sessionID string, data []byte) error
+	// LoadCanvas returns nil without an error for a session that has none.
+	LoadCanvas(sessionID string) ([]byte, error)
 }
 
-// ErrNone means an agent has no canvas.
-var ErrNone = errors.New("this agent has no canvas")
+// ErrNone means a session has no canvas.
+var ErrNone = errors.New("this session has no canvas")
 
-// Boards holds the canvases of a daemon, one per lead agent. A board's clock runs only while there are pointers on it.
+// Boards holds the canvases of a daemon, one per lead session. A board's clock runs only while there are pointers on it.
 type Boards struct {
 	store Store
 	mu    sync.Mutex
@@ -35,17 +35,17 @@ type Boards struct {
 
 type hosted struct {
 	*Board
-	painters map[string]*Worker // by agent
+	painters map[string]*Worker // by session
 	running  bool
 }
 
 func NewBoards(st Store) *Boards { return &Boards{store: st, open: map[string]*hosted{}} }
 
-// Open gives agentID a canvas, or returns the one it has. An existing picture is kept unless clear is set or the size changes; 0 keeps the size.
-func (b *Boards) Open(agentID string, width, height int, clear bool) error {
+// Open gives sessionID a canvas, or returns the one it has. An existing picture is kept unless clear is set or the size changes; 0 keeps the size.
+func (b *Boards) Open(sessionID string, width, height int, clear bool) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	h, err := b.get(agentID)
+	h, err := b.get(sessionID)
 	if err != nil && !errors.Is(err, ErrNone) {
 		return err
 	}
@@ -63,30 +63,30 @@ func (b *Boards) Open(agentID string, width, height int, clear bool) error {
 		return fmt.Errorf("a canvas is %d to %d pixels wide and high", minSize, maxSize)
 	}
 	if h == nil {
-		b.open[agentID] = &hosted{Board: NewBoard(width, height), painters: map[string]*Worker{}}
-		h = b.open[agentID]
+		b.open[sessionID] = &hosted{Board: NewBoard(width, height), painters: map[string]*Worker{}}
+		h = b.open[sessionID]
 	} else if clear || width != w0 || height != h0 {
 		h.Clear(width, height)
 	}
-	return b.save(agentID, h)
+	return b.save(sessionID, h)
 }
 
-// Get returns the canvas of agentID, loading a saved one.
-func (b *Boards) Get(agentID string) (*Board, error) {
+// Get returns the canvas of sessionID, loading a saved one.
+func (b *Boards) Get(sessionID string) (*Board, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	h, err := b.get(agentID)
+	h, err := b.get(sessionID)
 	if err != nil {
 		return nil, err
 	}
 	return h.Board, nil
 }
 
-func (b *Boards) get(agentID string) (*hosted, error) {
-	if h := b.open[agentID]; h != nil {
+func (b *Boards) get(sessionID string) (*hosted, error) {
+	if h := b.open[sessionID]; h != nil {
 		return h, nil
 	}
-	data, err := b.store.LoadCanvas(agentID)
+	data, err := b.store.LoadCanvas(sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -98,23 +98,23 @@ func (b *Boards) get(agentID string) (*hosted, error) {
 		return nil, fmt.Errorf("the saved canvas cannot be read: %w", err)
 	}
 	h := &hosted{Board: restore(f), painters: map[string]*Worker{}}
-	b.open[agentID] = h
+	b.open[sessionID] = h
 	return h, nil
 }
 
-func (b *Boards) save(agentID string, h *hosted) error {
+func (b *Boards) save(sessionID string, h *hosted) error {
 	data, err := json.Marshal(h.Whole())
 	if err != nil {
 		return err
 	}
-	return b.store.SaveCanvas(agentID, data)
+	return b.store.SaveCanvas(sessionID, data)
 }
 
-// Painter returns the pointer of painterID on the canvas of agentID, putting it there first when needed.
-func (b *Boards) Painter(agentID, painterID, name string) (*Worker, error) {
+// Painter returns the pointer of painterID on the canvas of sessionID, putting it there first when needed.
+func (b *Boards) Painter(sessionID, painterID, name string) (*Worker, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	h, err := b.get(agentID)
+	h, err := b.get(sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,49 +128,53 @@ func (b *Boards) Painter(agentID, painterID, name string) (*Worker, error) {
 	h.painters[painterID] = w
 	if !h.running {
 		h.running = true
-		go b.run(agentID, h)
+		go b.run(sessionID, h)
 	}
 	return w, nil
 }
 
 // Leave takes a painter's pointer off the canvas once it has drawn everything.
-func (b *Boards) Leave(agentID, painterID string) {
+func (b *Boards) Leave(sessionID, painterID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if h := b.open[agentID]; h != nil && h.painters[painterID] != nil {
+	if h := b.open[sessionID]; h != nil && h.painters[painterID] != nil {
 		h.painters[painterID].Leave()
 		delete(h.painters, painterID)
 	}
 }
 
-// Forget drops the canvas of a deleted agent from memory.
-func (b *Boards) Forget(agentID string) {
+// Forget drops the canvas of a deleted session from memory.
+func (b *Boards) Forget(sessionID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if h := b.open[agentID]; h != nil {
+	if h := b.open[sessionID]; h != nil {
 		for _, w := range h.painters {
 			w.Leave()
 		}
-		delete(b.open, agentID)
+		delete(b.open, sessionID)
 	}
 }
 
 // run is the clock of a board, until the last pointer has left.
-func (b *Boards) run(agentID string, h *hosted) {
+func (b *Boards) run(sessionID string, h *hosted) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()
 	saved := time.Now()
+	dirty := false
 	for range t.C {
-		h.Step(Tick)
+		if f := h.Step(Tick); !f.Empty() {
+			dirty = true
+		}
 		_, here := h.Waiting()
-		if here > 0 && time.Since(saved) < saveEvery {
+		if here > 0 && (!dirty || time.Since(saved) < saveEvery) {
 			continue
 		}
 		b.mu.Lock()
 		// Nobody joins while b.mu is held.
 		_, here = h.Waiting()
-		if b.open[agentID] == h {
-			_ = b.save(agentID, h) // the next save has it all
+		if b.open[sessionID] == h && (dirty || here == 0) {
+			_ = b.save(sessionID, h) // the next save has it all
+			dirty = false
 		}
 		saved = time.Now()
 		if here == 0 {

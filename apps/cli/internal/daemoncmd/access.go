@@ -243,7 +243,7 @@ func newMCPClientCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(res, func() {
-					fmt.Printf("MCP client %s (%s, agents up to %s), expires %s\n", res.PrincipalID, preset, res.Principal.AgentModeCeiling(), res.Principal.ExpiresAt.Local().Format(time.RFC3339))
+					fmt.Printf("MCP client %s (%s, sessions up to %s), expires %s\n", res.PrincipalID, preset, res.Principal.SessionModeCeiling(), res.Principal.ExpiresAt.Local().Format(time.RFC3339))
 					fmt.Printf("Endpoint (%s): %s\n", res.URLSource, res.URL)
 					if res.Insecure {
 						fmt.Println("Warning: plain http on a non-loopback address sends the token unencrypted.")

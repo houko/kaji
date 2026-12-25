@@ -36,6 +36,12 @@ type Manager struct {
 	stateDir string
 	bundle   fs.FS
 	roots    func() ([]string, error)
+
+	selCached  bool
+	selExists  bool
+	selSize    int64
+	selModNano int64
+	selValue   protocol.AgentSkillSelection
 }
 
 // NewManager stores the selection and transaction backups under stateDir (the daemon home) and resolves the provider skill roots from the user's home directory on each operation.
@@ -301,15 +307,42 @@ type selectionFile struct {
 }
 
 func (m *Manager) loadSelection() protocol.AgentSkillSelection {
-	b, err := os.ReadFile(filepath.Join(m.stateDir, selectionFileName))
+	p := filepath.Join(m.stateDir, selectionFileName)
+	info, err := os.Stat(p)
+	if err != nil {
+		m.selCached = true
+		m.selExists = false
+		m.selValue = protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
+		return m.selValue
+	}
+	sz := info.Size()
+	mt := info.ModTime().UnixNano()
+	if m.selCached && m.selExists && m.selSize == sz && m.selModNano == mt {
+		out := m.selValue
+		if len(out.Skills) > 0 {
+			out.Skills = append([]string(nil), out.Skills...)
+		}
+		return out
+	}
+	b, err := os.ReadFile(p)
 	if err != nil {
 		return protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
 	}
 	var f selectionFile
-	if json.Unmarshal(b, &f) != nil || f.Selection == nil {
-		return protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
+	sel := protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
+	if json.Unmarshal(b, &f) == nil && f.Selection != nil {
+		sel = normalizeSelection(*f.Selection)
 	}
-	return normalizeSelection(*f.Selection)
+	m.selCached = true
+	m.selExists = true
+	m.selSize = sz
+	m.selModNano = mt
+	m.selValue = sel
+	out := sel
+	if len(out.Skills) > 0 {
+		out.Skills = append([]string(nil), out.Skills...)
+	}
+	return out
 }
 
 func (m *Manager) storeSelection(sel protocol.AgentSkillSelection) error {
@@ -324,7 +357,12 @@ func (m *Manager) storeSelection(sel protocol.AgentSkillSelection) error {
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(m.stateDir, selectionFileName))
+	dst := filepath.Join(m.stateDir, selectionFileName)
+	if err := os.Rename(tmp, dst); err != nil {
+		return err
+	}
+	m.selCached = false
+	return nil
 }
 
 // normalizeSelection coerces anything other than an explicit custom list to "all" and dedupes and sorts custom names.

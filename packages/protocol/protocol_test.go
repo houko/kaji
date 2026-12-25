@@ -8,9 +8,9 @@ import (
 )
 
 func TestEnvelopeAndSessionRoundTrip(t *testing.T) {
-	reqPayload, err := MarshalSessionPayload(CreateAgentRequest{
+	reqPayload, err := MarshalSessionPayload(CreateSessionRequest{
 		WorkspaceID: "ws-1",
-		Config: AgentConfig{
+		Config: SessionConfig{
 			Provider: "claude",
 			Model:    "claude-sonnet-4-6",
 			Mode:     "default",
@@ -21,7 +21,7 @@ func TestEnvelopeAndSessionRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := SessionMessage{
-		Type:      MsgCreateAgentReq,
+		Type:      MsgCreateSessionReq,
 		RequestID: "req-42",
 		Data:      reqPayload,
 	}
@@ -49,15 +49,15 @@ func TestEnvelopeAndSessionRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(decoded.Payload, &decodedSess); err != nil {
 		t.Fatal(err)
 	}
-	if decodedSess.RequestID != "req-42" || decodedSess.Type != MsgCreateAgentReq {
+	if decodedSess.RequestID != "req-42" || decodedSess.Type != MsgCreateSessionReq {
 		t.Fatalf("unexpected session message: %+v", decodedSess)
 	}
-	var decodedReq CreateAgentRequest
+	var decodedReq CreateSessionRequest
 	if err := json.Unmarshal(decodedSess.Data, &decodedReq); err != nil {
 		t.Fatal(err)
 	}
 	if decodedReq.Config.Provider != "claude" || decodedReq.Prompt != "Fix the failing unit test" {
-		t.Fatalf("unexpected create agent request: %+v", decodedReq)
+		t.Fatalf("unexpected create session request: %+v", decodedReq)
 	}
 }
 
@@ -102,7 +102,7 @@ func TestFileTransferBinaryFrames(t *testing.T) {
 func TestTimelineRowSerialization(t *testing.T) {
 	code := 0
 	row := TimelineRow{
-		AgentID:   "ag-1",
+		SessionID: "se-1",
 		Epoch:     1,
 		Sequence:  5,
 		Timestamp: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),

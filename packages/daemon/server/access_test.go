@@ -68,16 +68,16 @@ func TestEveryRequestIsClassified(t *testing.T) {
 func TestSessionPermissionChecks(t *testing.T) {
 	viewerPerms, _ := protocol.PresetPermissions(protocol.PresetViewer)
 	viewer := newSessionPermissions(viewerPerms)
-	if viewer.allowsInbound(protocol.MsgAgentPreferencesUpdateReq) {
+	if viewer.allowsInbound(protocol.MsgSessionPreferencesUpdateReq) {
 		t.Fatal("viewer must not change shared defaults")
 	}
 	if viewer.allowsInbound(protocol.MsgProviderVerifyReq) {
 		t.Fatal("a viewer cannot send a billable test prompt")
 	}
-	if !viewer.allowsInbound(protocol.MsgFetchAgentsReq) || !viewer.allowsInbound(protocol.MsgFileReadReq) {
+	if !viewer.allowsInbound(protocol.MsgFetchSessionsReq) || !viewer.allowsInbound(protocol.MsgFileReadReq) {
 		t.Fatal("viewer must read workspaces and files")
 	}
-	if viewer.allowsInbound(protocol.MsgCreateAgentReq) || viewer.allowsInbound(protocol.MsgFileWriteReq) || viewer.allowsInbound(protocol.MsgDaemonConfigSetReq) {
+	if viewer.allowsInbound(protocol.MsgCreateSessionReq) || viewer.allowsInbound(protocol.MsgFileWriteReq) || viewer.allowsInbound(protocol.MsgDaemonConfigSetReq) {
 		t.Fatal("viewer must not write or manage")
 	}
 	if viewer.allowsInbound("future.unclassified.request") {
@@ -86,7 +86,7 @@ func TestSessionPermissionChecks(t *testing.T) {
 	if !viewer.allowsInbound(protocol.MsgUnsubscribeReq) {
 		t.Fatal("subscription release needs no permission")
 	}
-	if viewer.allowsOutbound(protocol.MsgScheduleUpdateEvent) || !viewer.allowsOutbound(protocol.MsgAgentUpdateEvent) {
+	if viewer.allowsOutbound(protocol.MsgScheduleUpdateEvent) || !viewer.allowsOutbound(protocol.MsgSessionUpdateEvent) {
 		t.Fatal("outbound filtering is wrong for viewer")
 	}
 	owner := newSessionPermissions(protocol.AllDaemonPermissions)
@@ -94,19 +94,19 @@ func TestSessionPermissionChecks(t *testing.T) {
 		t.Fatal("owner must be allowed unclassified requests")
 	}
 	var none sessionPermissions
-	if none.allowsOutbound(protocol.MsgAgentUpdateEvent) {
+	if none.allowsOutbound(protocol.MsgSessionUpdateEvent) {
 		t.Fatal("unauthenticated sockets must not receive broadcasts")
 	}
 	if binaryFrameAllowed(viewer, protocol.EncodeTerminalFrame(protocol.TerminalOpInput, 1, []byte("ls\n"))) {
 		t.Fatal("viewer must not type into terminals")
 	}
-	moveBegin, _ := json.Marshal(protocol.FileBeginMeta{Path: protocol.AgentMovePartPatch, Size: 1, Direction: "download", MoveID: "mv-1234", SHA256: "x"})
+	moveBegin, _ := json.Marshal(protocol.FileBeginMeta{Path: protocol.SessionMovePartPatch, Size: 1, Direction: "download", MoveID: "mv-1234", SHA256: "x"})
 	writer := newSessionPermissions([]protocol.DaemonPermission{protocol.PermWorkspaceRead, protocol.PermWorkspaceWrite})
 	if binaryFrameAllowed(writer, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, 1, moveBegin)) {
-		t.Fatal("agent move parts must need workspace.manage, like agent.import")
+		t.Fatal("session move parts must need workspace.manage, like session.import")
 	}
 	if !binaryFrameAllowed(owner, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, 1, moveBegin)) {
-		t.Fatal("owner must upload agent move parts")
+		t.Fatal("owner must upload session move parts")
 	}
 	if binaryFrameAllowed(writer, protocol.EncodeRemoteDesktopAck(1, 1)) || !binaryFrameAllowed(owner, protocol.EncodeRemoteDesktopAck(1, 1)) {
 		t.Fatal("remote desktop frames must need daemon.manage, like starting the stream")

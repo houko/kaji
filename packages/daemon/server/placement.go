@@ -92,8 +92,8 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 	if disk, ok := m.LowestDiskFree(); ok {
 		r.DiskFree = &disk.Free
 	}
-	for _, a := range d.agents.List("", false) {
-		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+	for _, a := range d.sessions.List("", false) {
+		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
 			r.Running++
 		}
 		r.Queued += len(a.QueuedMessages)
@@ -199,8 +199,8 @@ func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req proto
 
 func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest, key string, links bool) (resp protocol.CreateWorkspaceResponse, err error) {
 	want := protocol.HostReserveRequest{Provider: req.Placement.Provider}
-	if req.InitialAgent != nil {
-		want.Provider = cmp.Or(want.Provider, req.InitialAgent.Provider)
+	if req.InitialSession != nil {
+		want.Provider = cmp.Or(want.Provider, req.InitialSession.Provider)
 	}
 	req.Placement, req.Reservation = nil, ""
 	if key != "" {
@@ -275,7 +275,7 @@ func (d *Daemon) describeMove(ctx context.Context, req *protocol.CreateWorkspace
 		return false
 	}
 	// Profiles, environment references and uploaded files are this host's.
-	if a := req.InitialAgent; a != nil && (a.ProfileID != "" || len(a.Env) > 0) {
+	if a := req.InitialSession; a != nil && (a.ProfileID != "" || len(a.Env) > 0) {
 		return false
 	}
 	for _, a := range req.InitialAttachments {
@@ -309,7 +309,7 @@ func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorksp
 		req.IdempotencyKey = "placed-" + uuid.NewString()
 	}
 	req.ProjectID, req.Cwd, req.BaseBranch, req.Reservation = r.ProjectID, "", r.BaseBranch, reservation
-	req.Subscribe, req.CallerAgentID, req.Issue = false, "", nil
+	req.Subscribe, req.CallerSessionID, req.Issue = false, "", nil
 	ctx, cancel := context.WithTimeout(ctx, forwardTimeout)
 	defer cancel()
 	if err := d.conn.links.Call(ctx, r.HostID, protocol.MsgCreateWorkspaceReq, req, &resp); err != nil {
@@ -352,7 +352,7 @@ func placementReason(reason string, load *protocol.HostLoad) string {
 	case protocol.PlacementDraining:
 		return "its daemon is being replaced"
 	case protocol.PlacementSessions:
-		return fmt.Sprintf("runs %d agents, its cap", caps.MaxSessions)
+		return fmt.Sprintf("runs %d sessions, its cap", caps.MaxSessions)
 	case protocol.PlacementCPU:
 		return fmt.Sprintf("CPU is over its cap of %d%%", caps.MaxCPUPercent)
 	case protocol.PlacementMemory:

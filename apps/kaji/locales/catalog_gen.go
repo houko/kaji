@@ -66,36 +66,36 @@ var Parameters = map[string][]string{
 	"MachineMemory":                     {"available", "total"},
 	"MachineDisk":                       {"free"},
 	"MachineIdle":                       {"duration"},
-	"MachineAgentsRunning":              {"count"},
-	"RepositoryAgentDesc":               {"agents"},
+	"MachineSessionsRunning":            {"count"},
+	"RepositorySessionDesc":             {"sessions"},
 	"RepositoryOutsideWorkspace":        {"path"},
 	"RepositoryNoWorkspace":             {"path"},
-	"AgentForked":                       {"title"},
+	"SessionForked":                     {"title"},
 	"TitleRegenerateConfirmTitle":       {"title"},
-	"AgentMoveHostOffline":              {"name"},
-	"AgentMoveFiles":                    {"count"},
-	"AgentMoveCommits":                  {"count"},
-	"AgentMoveProject":                  {"name"},
-	"AgentMoveSkipped":                  {"count"},
-	"AgentMoveAddProject":               {"host"},
-	"AgentMoveStartMove":                {"host"},
-	"AgentMoveStartCopy":                {"host"},
-	"AgentMoveSending":                  {"host"},
-	"AgentMoveImporting":                {"host"},
-	"AgentMoveProgress":                 {"sent", "total", "rate"},
-	"AgentMoveDone":                     {"host"},
-	"AgentMoveDoneBranch":               {"branch"},
-	"AgentMoveOpen":                     {"host"},
-	"AgentMoveBlockMoved":               {"host"},
-	"AgentMoveBlockTooLarge":            {"size", "limit"},
-	"AgentMoveBlockTooManyFiles":        {"files", "limit"},
-	"AgentMoveBlockHostOffline":         {"host"},
-	"AgentMoveBlockProviderMissing":     {"provider", "host"},
-	"AgentMoveBlockProjectMissing":      {"host"},
-	"AgentMoveBlockBranchDiverged":      {"branch", "host"},
-	"AgentMovedBanner":                  {"host"},
-	"AgentMoveProposalMove":             {"host"},
-	"AgentMoveProposalCopy":             {"host"},
+	"SessionMoveHostOffline":            {"name"},
+	"SessionMoveFiles":                  {"count"},
+	"SessionMoveCommits":                {"count"},
+	"SessionMoveProject":                {"name"},
+	"SessionMoveSkipped":                {"count"},
+	"SessionMoveAddProject":             {"host"},
+	"SessionMoveStartMove":              {"host"},
+	"SessionMoveStartCopy":              {"host"},
+	"SessionMoveSending":                {"host"},
+	"SessionMoveImporting":              {"host"},
+	"SessionMoveProgress":               {"sent", "total", "rate"},
+	"SessionMoveDone":                   {"host"},
+	"SessionMoveDoneBranch":             {"branch"},
+	"SessionMoveOpen":                   {"host"},
+	"SessionMoveBlockMoved":             {"host"},
+	"SessionMoveBlockTooLarge":          {"size", "limit"},
+	"SessionMoveBlockTooManyFiles":      {"files", "limit"},
+	"SessionMoveBlockHostOffline":       {"host"},
+	"SessionMoveBlockProviderMissing":   {"provider", "host"},
+	"SessionMoveBlockProjectMissing":    {"host"},
+	"SessionMoveBlockBranchDiverged":    {"branch", "host"},
+	"SessionMovedBanner":                {"host"},
+	"SessionMoveProposalMove":           {"host"},
+	"SessionMoveProposalCopy":           {"host"},
 	"WorkspaceMirrorSource":             {"workspace", "host"},
 	"WorkspaceMirrorBranch":             {"branch"},
 	"WorkspaceMirrorTo":                 {"dir"},
@@ -105,13 +105,13 @@ var Parameters = map[string][]string{
 	"WorkspaceBoardStatus":              {"status"},
 	"WorkspaceStatusMore":               {"count"},
 	"WorkspaceAutomations":              {"count"},
-	"AgentPRUnresolvedThreads":          {"count"},
-	"AgentPRFailureCLIMissing":          {"cli"},
-	"AgentPRFailureNotAuthenticated":    {"command"},
-	"AgentWorkingFor":                   {"duration"},
-	"AgentWorkedFor":                    {"duration"},
-	"AgentTurnStalled":                  {"minutes"},
-	"AgentTurnStalledTools":             {"tools"},
+	"SessionPRUnresolvedThreads":        {"count"},
+	"SessionPRFailureCLIMissing":        {"cli"},
+	"SessionPRFailureNotAuthenticated":  {"command"},
+	"SessionWorkingFor":                 {"duration"},
+	"SessionWorkedFor":                  {"duration"},
+	"SessionTurnStalled":                {"minutes"},
+	"SessionTurnStalledTools":           {"tools"},
 	"TurnLimitTimeNotice":               {"left", "limit"},
 	"TurnLimitCostNotice":               {"left", "limit"},
 	"TurnLimitTimeStopped":              {"minutes"},
@@ -131,7 +131,7 @@ var Parameters = map[string][]string{
 	"PromptCanceledByPluginNoReason":    {"plugin"},
 	"DiffNotesClearDescription":         {"count"},
 	"DiffComments":                      {"count"},
-	"DiffSendTo":                        {"agent"},
+	"DiffSendTo":                        {"session"},
 	"GitPRThreadsUnresolved":            {"count"},
 	"ReviewProgress":                    {"count"},
 	"ReviewSummary":                     {"count"},
@@ -154,7 +154,7 @@ var Parameters = map[string][]string{
 	"ResourcesProcesses":                {"count"},
 	"ResourcesEndTitle":                 {"name"},
 	"ProfileApplied":                    {"name"},
-	"ProfileAppliedToAgent":             {"name"},
+	"ProfileAppliedToSession":           {"name"},
 	"PushTestSent":                      {"count"},
 	"SearchChatsWarnUnknownField":       {"token"},
 	"SearchChatsWarnInvalid":            {"token"},
@@ -168,7 +168,7 @@ var Parameters = map[string][]string{
 	"VoiceAudioInvalid":                 {"error_"},
 	"VoicePlaybackFailed":               {"error_"},
 	"WorkspaceNestedUnder":              {"title"},
-	"WorkspaceCreatedByNamedAgent":      {"agent"},
+	"WorkspaceCreatedByNamedSession":    {"session"},
 	"ProviderCustomAdded":               {"provider"},
 	"ProviderInstallRunning":            {"command"},
 	"ProviderInstalled":                 {"provider"},
@@ -217,7 +217,7 @@ var Parameters = map[string][]string{
 	"InboxSnoozedCount":                 {"count"},
 	"InboxWakeTomorrow":                 {"time_"},
 	"InboxWakeDate":                     {"month", "day", "time_"},
-	"AttentionWaitingAgents":            {"count"},
+	"AttentionWaitingSessions":          {"count"},
 	"AttentionWaitingLock":              {"name"},
 	"SidebarNewWhileFrozen":             {"count"},
 	"HomeNewWhileFrozen":                {"count"},
@@ -250,8 +250,8 @@ var Parameters = map[string][]string{
 	"GitShipTargetBranch":               {"branch", "base"},
 	"GitShipTargetBranchUpdate":         {"branch"},
 	"GitShipTargetCustom":               {"prompt", "branch"},
-	"GitShipAgent":                      {"agent"},
-	"GitShipSent":                       {"agent"},
+	"GitShipSession":                    {"session"},
+	"GitShipSent":                       {"session"},
 	"ShipRebase":                        {"upstream"},
 	"ShipCommitPushPR":                  {"cr"},
 	"ShipPushPR":                        {"cr"},
@@ -263,7 +263,7 @@ var Parameters = map[string][]string{
 	"ShipResultMerged":                  {"ref"},
 	"ShipFailed":                        {"step"},
 	"ShipCommitFileToggle":              {"path"},
-	"GitRestackSent":                    {"count", "agent"},
+	"GitRestackSent":                    {"count", "session"},
 	"GitRestackDone":                    {"from", "count"},
 	"GitRestackPushed":                  {"branch"},
 	"GitRestackMismatchDetail":          {"head"},
@@ -299,7 +299,7 @@ var Parameters = map[string][]string{
 	"SchedulesRuntimeWaiting":           {"count"},
 	"SchedulesRuntimeDeferred":          {"count"},
 	"SchedulesDeferredBadge":            {"count"},
-	"SchedulesDeferredAgentRunning":     {"time_"},
+	"SchedulesDeferredSessionRunning":   {"time_"},
 	"SchedulesDeferredUserActive":       {"time_"},
 	"SchedulesDeferredUsageLimit":       {"time_"},
 	"SchedulesDeferredDaemonRestart":    {"time_"},
@@ -324,7 +324,7 @@ var Parameters = map[string][]string{
 	"DaemonUpdateFailed":                {"to"},
 	"DaemonUpdateRolledBack":            {"version"},
 	"DaemonUpdateLog":                   {"path"},
-	"QuitGuardAgentsRunning":            {"count"},
+	"QuitGuardSessionsRunning":          {"count"},
 	"QuitGuardPressAgain":               {"key"},
 	"ClusterUptime":                     {"time_"},
 	"ClusterWorkers":                    {"count"},
@@ -357,7 +357,7 @@ var Parameters = map[string][]string{
 	"WorkflowsStatesCount":              {"count"},
 	"SkillsBundleConfirmRemove":         {"skills"},
 	"SkillsBundleFolders":               {"folders"},
-	"AgentArchivedToast":                {"title"},
+	"SessionArchivedToast":              {"title"},
 	"TrayOutboxCount":                   {"count"},
 	"OutboxAttachmentCount":             {"count"},
 	"OutboxSendFailed":                  {"error_"},
@@ -420,8 +420,8 @@ var Parameters = map[string][]string{
 	"ShellLinesAdded":                   {"count"},
 	"ShellLinesDeleted":                 {"count"},
 	"HomeShowMore":                      {"count"},
-	"HomeAgentCount":                    {"count"},
-	"HomeMoreAgents":                    {"count"},
+	"HomeSessionCount":                  {"count"},
+	"HomeMoreSessions":                  {"count"},
 	"HomeWakes":                         {"time_"},
 	"ShellSelectedCount":                {"count"},
 	"ShellSessionCount":                 {"count"},
@@ -445,16 +445,16 @@ var Parameters = map[string][]string{
 	"ArenaLanesHeading":                 {"count", "max_"},
 	"DiffReadFailed":                    {"reason"},
 	"GitCommitsReadFailed":              {"reason"},
-	"AgentStopFailed":                   {"reason"},
+	"SessionStopFailed":                 {"reason"},
 	"HeaderOpenInEditor":                {"editor"},
 	"RewindGitCheckpoint":               {"ref"},
-	"EventAgentFinished":                {"name"},
-	"EventAgentErrored":                 {"name"},
-	"EventAgentNeedsPermission":         {"name"},
-	"EventAgentClosed":                  {"name"},
-	"EventAgentQuestion":                {"name"},
-	"EventAgentReply":                   {"name"},
-	"EventAgentMessage":                 {"name"},
+	"EventSessionFinished":              {"name"},
+	"EventSessionErrored":               {"name"},
+	"EventSessionNeedsPermission":       {"name"},
+	"EventSessionClosed":                {"name"},
+	"EventSessionQuestion":              {"name"},
+	"EventSessionReply":                 {"name"},
+	"EventSessionMessage":               {"name"},
 	"EventPluginContinue":               {"name"},
 	"EventLockGranted":                  {"name"},
 	"EventLockLost":                     {"name"},
@@ -471,6 +471,11 @@ var Parameters = map[string][]string{
 	"RemoteDesktopBeingControlledBy":    {"name"},
 	"SettingsRemoteDesktopAsksOnHost":   {"host"},
 	"DesignTooLarge":                    {"limit"},
+	"LogoSkipped":                       {"formats"},
+	"LogoLoose":                         {"part"},
+	"LogoUnsupported":                   {"part"},
+	"LogoExternal":                      {"part"},
+	"LogoBroken":                        {"reason"},
 	"StudioDeskDailyPractice":           {"time_"},
 	"StudioRepairsHint":                 {"max_", "repairs"},
 	"StudioTurnMinutesHint":             {"minutes"},
@@ -575,8 +580,12 @@ var Parameters = map[string][]string{
 	"PlacementMemory":                   {"limit"},
 	"PlacementDisk":                     {"size"},
 	"PlacementUsed":                     {"percent"},
-	"PlacementAgents":                   {"running", "max_"},
+	"PlacementSessions":                 {"running", "max_"},
 	"PlacementQueued":                   {"count"},
+	"PlacementLimits":                   {"cpu", "memory", "disk"},
+	"NodeDrainTitle":                    {"pid", "host"},
+	"NodeRollBackTitle":                 {"host", "version"},
+	"NodeUpdateTitle":                   {"host"},
 	"OfficeTooLarge":                    {"limit"},
 	"OfficeOpenFailed":                  {"error_"},
 	"OfficeSlide":                       {"number"},
@@ -595,36 +604,36 @@ type Translation struct {
 	MachineMemory                     func(available string, total string) string
 	MachineDisk                       func(free string) string
 	MachineIdle                       func(duration string) string
-	MachineAgentsRunning              func(count int) string
-	RepositoryAgentDesc               func(agents string) string
+	MachineSessionsRunning            func(count int) string
+	RepositorySessionDesc             func(sessions string) string
 	RepositoryOutsideWorkspace        func(path string) string
 	RepositoryNoWorkspace             func(path string) string
-	AgentForked                       func(title string) string
+	SessionForked                     func(title string) string
 	TitleRegenerateConfirmTitle       func(title string) string
-	AgentMoveHostOffline              func(name string) string
-	AgentMoveFiles                    func(count int) string
-	AgentMoveCommits                  func(count int) string
-	AgentMoveProject                  func(name string) string
-	AgentMoveSkipped                  func(count int) string
-	AgentMoveAddProject               func(host string) string
-	AgentMoveStartMove                func(host string) string
-	AgentMoveStartCopy                func(host string) string
-	AgentMoveSending                  func(host string) string
-	AgentMoveImporting                func(host string) string
-	AgentMoveProgress                 func(sent string, total string, rate string) string
-	AgentMoveDone                     func(host string) string
-	AgentMoveDoneBranch               func(branch string) string
-	AgentMoveOpen                     func(host string) string
-	AgentMoveBlockMoved               func(host string) string
-	AgentMoveBlockTooLarge            func(size string, limit string) string
-	AgentMoveBlockTooManyFiles        func(files string, limit string) string
-	AgentMoveBlockHostOffline         func(host string) string
-	AgentMoveBlockProviderMissing     func(provider string, host string) string
-	AgentMoveBlockProjectMissing      func(host string) string
-	AgentMoveBlockBranchDiverged      func(branch string, host string) string
-	AgentMovedBanner                  func(host string) string
-	AgentMoveProposalMove             func(host string) string
-	AgentMoveProposalCopy             func(host string) string
+	SessionMoveHostOffline            func(name string) string
+	SessionMoveFiles                  func(count int) string
+	SessionMoveCommits                func(count int) string
+	SessionMoveProject                func(name string) string
+	SessionMoveSkipped                func(count int) string
+	SessionMoveAddProject             func(host string) string
+	SessionMoveStartMove              func(host string) string
+	SessionMoveStartCopy              func(host string) string
+	SessionMoveSending                func(host string) string
+	SessionMoveImporting              func(host string) string
+	SessionMoveProgress               func(sent string, total string, rate string) string
+	SessionMoveDone                   func(host string) string
+	SessionMoveDoneBranch             func(branch string) string
+	SessionMoveOpen                   func(host string) string
+	SessionMoveBlockMoved             func(host string) string
+	SessionMoveBlockTooLarge          func(size string, limit string) string
+	SessionMoveBlockTooManyFiles      func(files string, limit string) string
+	SessionMoveBlockHostOffline       func(host string) string
+	SessionMoveBlockProviderMissing   func(provider string, host string) string
+	SessionMoveBlockProjectMissing    func(host string) string
+	SessionMoveBlockBranchDiverged    func(branch string, host string) string
+	SessionMovedBanner                func(host string) string
+	SessionMoveProposalMove           func(host string) string
+	SessionMoveProposalCopy           func(host string) string
 	WorkspaceMirrorSource             func(workspace string, host string) string
 	WorkspaceMirrorBranch             func(branch string) string
 	WorkspaceMirrorTo                 func(dir string) string
@@ -634,13 +643,13 @@ type Translation struct {
 	WorkspaceBoardStatus              func(status string) string
 	WorkspaceStatusMore               func(count int) string
 	WorkspaceAutomations              func(count int) string
-	AgentPRUnresolvedThreads          func(count int) string
-	AgentPRFailureCLIMissing          func(cli string) string
-	AgentPRFailureNotAuthenticated    func(command string) string
-	AgentWorkingFor                   func(duration string) string
-	AgentWorkedFor                    func(duration string) string
-	AgentTurnStalled                  func(minutes string) string
-	AgentTurnStalledTools             func(tools string) string
+	SessionPRUnresolvedThreads        func(count int) string
+	SessionPRFailureCLIMissing        func(cli string) string
+	SessionPRFailureNotAuthenticated  func(command string) string
+	SessionWorkingFor                 func(duration string) string
+	SessionWorkedFor                  func(duration string) string
+	SessionTurnStalled                func(minutes string) string
+	SessionTurnStalledTools           func(tools string) string
 	TurnLimitTimeNotice               func(left string, limit string) string
 	TurnLimitCostNotice               func(left string, limit string) string
 	TurnLimitTimeStopped              func(minutes string) string
@@ -660,7 +669,7 @@ type Translation struct {
 	PromptCanceledByPluginNoReason    func(plugin string) string
 	DiffNotesClearDescription         func(count int) string
 	DiffComments                      func(count int) string
-	DiffSendTo                        func(agent string) string
+	DiffSendTo                        func(session string) string
 	GitPRThreadsUnresolved            func(count int) string
 	ReviewProgress                    func(count int) string
 	ReviewSummary                     func(count int) string
@@ -683,7 +692,7 @@ type Translation struct {
 	ResourcesProcesses                func(count int) string
 	ResourcesEndTitle                 func(name string) string
 	ProfileApplied                    func(name string) string
-	ProfileAppliedToAgent             func(name string) string
+	ProfileAppliedToSession           func(name string) string
 	PushTestSent                      func(count int) string
 	SearchChatsWarnUnknownField       func(token string) string
 	SearchChatsWarnInvalid            func(token string) string
@@ -697,7 +706,7 @@ type Translation struct {
 	VoiceAudioInvalid                 func(error_ string) string
 	VoicePlaybackFailed               func(error_ string) string
 	WorkspaceNestedUnder              func(title string) string
-	WorkspaceCreatedByNamedAgent      func(agent string) string
+	WorkspaceCreatedByNamedSession    func(session string) string
 	ProviderCustomAdded               func(provider string) string
 	ProviderInstallRunning            func(command string) string
 	ProviderInstalled                 func(provider string) string
@@ -746,7 +755,7 @@ type Translation struct {
 	InboxSnoozedCount                 func(count int) string
 	InboxWakeTomorrow                 func(time_ string) string
 	InboxWakeDate                     func(month string, day string, time_ string) string
-	AttentionWaitingAgents            func(count int) string
+	AttentionWaitingSessions          func(count int) string
 	AttentionWaitingLock              func(name string) string
 	SidebarNewWhileFrozen             func(count string) string
 	HomeNewWhileFrozen                func(count int) string
@@ -779,8 +788,8 @@ type Translation struct {
 	GitShipTargetBranch               func(branch string, base string) string
 	GitShipTargetBranchUpdate         func(branch string) string
 	GitShipTargetCustom               func(prompt string, branch string) string
-	GitShipAgent                      func(agent string) string
-	GitShipSent                       func(agent string) string
+	GitShipSession                    func(session string) string
+	GitShipSent                       func(session string) string
 	ShipRebase                        func(upstream string) string
 	ShipCommitPushPR                  func(cr string) string
 	ShipPushPR                        func(cr string) string
@@ -792,7 +801,7 @@ type Translation struct {
 	ShipResultMerged                  func(ref string) string
 	ShipFailed                        func(step string) string
 	ShipCommitFileToggle              func(path string) string
-	GitRestackSent                    func(count int, agent string) string
+	GitRestackSent                    func(count int, session string) string
 	GitRestackDone                    func(from string, count int) string
 	GitRestackPushed                  func(branch string) string
 	GitRestackMismatchDetail          func(head string) string
@@ -828,7 +837,7 @@ type Translation struct {
 	SchedulesRuntimeWaiting           func(count string) string
 	SchedulesRuntimeDeferred          func(count string) string
 	SchedulesDeferredBadge            func(count string) string
-	SchedulesDeferredAgentRunning     func(time_ string) string
+	SchedulesDeferredSessionRunning   func(time_ string) string
 	SchedulesDeferredUserActive       func(time_ string) string
 	SchedulesDeferredUsageLimit       func(time_ string) string
 	SchedulesDeferredDaemonRestart    func(time_ string) string
@@ -853,7 +862,7 @@ type Translation struct {
 	DaemonUpdateFailed                func(to string) string
 	DaemonUpdateRolledBack            func(version string) string
 	DaemonUpdateLog                   func(path string) string
-	QuitGuardAgentsRunning            func(count int) string
+	QuitGuardSessionsRunning          func(count int) string
 	QuitGuardPressAgain               func(key string) string
 	ClusterUptime                     func(time_ string) string
 	ClusterWorkers                    func(count int) string
@@ -886,7 +895,7 @@ type Translation struct {
 	WorkflowsStatesCount              func(count int) string
 	SkillsBundleConfirmRemove         func(skills string) string
 	SkillsBundleFolders               func(folders string) string
-	AgentArchivedToast                func(title string) string
+	SessionArchivedToast              func(title string) string
 	TrayOutboxCount                   func(count int) string
 	OutboxAttachmentCount             func(count int) string
 	OutboxSendFailed                  func(error_ string) string
@@ -949,8 +958,8 @@ type Translation struct {
 	ShellLinesAdded                   func(count int) string
 	ShellLinesDeleted                 func(count int) string
 	HomeShowMore                      func(count int) string
-	HomeAgentCount                    func(count int) string
-	HomeMoreAgents                    func(count int) string
+	HomeSessionCount                  func(count int) string
+	HomeMoreSessions                  func(count int) string
 	HomeWakes                         func(time_ string) string
 	ShellSelectedCount                func(count int) string
 	ShellSessionCount                 func(count int) string
@@ -974,16 +983,16 @@ type Translation struct {
 	ArenaLanesHeading                 func(count string, max_ string) string
 	DiffReadFailed                    func(reason string) string
 	GitCommitsReadFailed              func(reason string) string
-	AgentStopFailed                   func(reason string) string
+	SessionStopFailed                 func(reason string) string
 	HeaderOpenInEditor                func(editor string) string
 	RewindGitCheckpoint               func(ref string) string
-	EventAgentFinished                func(name string) string
-	EventAgentErrored                 func(name string) string
-	EventAgentNeedsPermission         func(name string) string
-	EventAgentClosed                  func(name string) string
-	EventAgentQuestion                func(name string) string
-	EventAgentReply                   func(name string) string
-	EventAgentMessage                 func(name string) string
+	EventSessionFinished              func(name string) string
+	EventSessionErrored               func(name string) string
+	EventSessionNeedsPermission       func(name string) string
+	EventSessionClosed                func(name string) string
+	EventSessionQuestion              func(name string) string
+	EventSessionReply                 func(name string) string
+	EventSessionMessage               func(name string) string
 	EventPluginContinue               func(name string) string
 	EventLockGranted                  func(name string) string
 	EventLockLost                     func(name string) string
@@ -1000,6 +1009,11 @@ type Translation struct {
 	RemoteDesktopBeingControlledBy    func(name string) string
 	SettingsRemoteDesktopAsksOnHost   func(host string) string
 	DesignTooLarge                    func(limit string) string
+	LogoSkipped                       func(formats string) string
+	LogoLoose                         func(part string) string
+	LogoUnsupported                   func(part string) string
+	LogoExternal                      func(part string) string
+	LogoBroken                        func(reason string) string
 	StudioDeskDailyPractice           func(time_ string) string
 	StudioRepairsHint                 func(max_ string, repairs string) string
 	StudioTurnMinutesHint             func(minutes string) string
@@ -1104,8 +1118,12 @@ type Translation struct {
 	PlacementMemory                   func(limit string) string
 	PlacementDisk                     func(size string) string
 	PlacementUsed                     func(percent string) string
-	PlacementAgents                   func(running string, max_ string) string
+	PlacementSessions                 func(running string, max_ string) string
 	PlacementQueued                   func(count string) string
+	PlacementLimits                   func(cpu string, memory string, disk string) string
+	NodeDrainTitle                    func(pid string, host string) string
+	NodeRollBackTitle                 func(host string, version string) string
+	NodeUpdateTitle                   func(host string) string
 	OfficeTooLarge                    func(limit string) string
 	OfficeOpenFailed                  func(error_ string) string
 	OfficeSlide                       func(number string) string
@@ -1174,9 +1192,9 @@ const (
 	textPaneScripts
 	textPaneRepository
 	textRepositoryUnavailable
-	textRepositoryAgentTitle
-	textRepositoryAgentContinue
-	textRepositoryAgentHeld
+	textRepositorySessionTitle
+	textRepositorySessionContinue
+	textRepositorySessionHeld
 	textRepositoryFileChanged
 	textRepositoryStashLeft
 	textPaneFiles
@@ -1185,43 +1203,43 @@ const (
 	textPaneSplitDown
 	textPaneSplitReview
 	textPaneSplitClose
-	textAgentStatusInitializing
-	textAgentStatusIdle
-	textAgentStatusRunning
-	textAgentStatusError
-	textAgentStatusClosed
-	textAgentStatusAttention
-	textAgentNew
-	textAgentStop
-	textAgentSend
-	textAgentQueue
-	textAgentRewind
-	textAgentFork
-	textAgentArchive
+	textSessionStatusInitializing
+	textSessionStatusIdle
+	textSessionStatusRunning
+	textSessionStatusError
+	textSessionStatusClosed
+	textSessionStatusAttention
+	textSessionNew
+	textSessionStop
+	textSessionSend
+	textSessionQueue
+	textSessionRewind
+	textSessionFork
+	textSessionArchive
 	textTitleRegenerate
 	textTitleRegenerateConfirmDescription
 	textTitleRegenerateConfirm
-	textAgentMoveAction
-	textAgentMoveTitle
-	textAgentMoveHost
-	textAgentMoveNoHosts
-	textAgentMoveModeMove
-	textAgentMoveModeCopy
-	textAgentMoveModeMoveHint
-	textAgentMoveModeCopyHint
-	textAgentMoveEstimating
-	textAgentMovePreparing
-	textAgentMoveFailed
-	textAgentMoveCanceled
-	textAgentMoveCancel
-	textAgentMoveRetry
-	textAgentMoveBlockBusy
-	textAgentMoveBlockNotRepo
-	textAgentMoveBlockNoRemote
-	textAgentMoveBlockLFS
-	textAgentMoveBlockSubmodules
-	textAgentMoveBlockConflicts
-	textAgentMoveProposalReview
+	textSessionMoveAction
+	textSessionMoveTitle
+	textSessionMoveHost
+	textSessionMoveNoHosts
+	textSessionMoveModeMove
+	textSessionMoveModeCopy
+	textSessionMoveModeMoveHint
+	textSessionMoveModeCopyHint
+	textSessionMoveEstimating
+	textSessionMovePreparing
+	textSessionMoveFailed
+	textSessionMoveCanceled
+	textSessionMoveCancel
+	textSessionMoveRetry
+	textSessionMoveBlockBusy
+	textSessionMoveBlockNotRepo
+	textSessionMoveBlockNoRemote
+	textSessionMoveBlockLFS
+	textSessionMoveBlockSubmodules
+	textSessionMoveBlockConflicts
+	textSessionMoveProposalReview
 	textWorkspaceMirrorAction
 	textWorkspaceMirrorTitle
 	textWorkspaceMirrorCheckout
@@ -1249,16 +1267,16 @@ const (
 	textWorkspaceLabelsMenu
 	textWorkspaceTasks
 	textWorkspaceAutomationsOpen
-	textAgentMoveProposalDismiss
-	textAgentPRChecksFailed
-	textAgentPRConflict
-	textAgentPRBehind
-	textAgentPRCreated
-	textAgentPRFailureNotFound
-	textAgentPRFailureRateLimited
-	textAgentPRFailureError
-	textAgentDelete
-	textAgentCopyMessage
+	textSessionMoveProposalDismiss
+	textSessionPRChecksFailed
+	textSessionPRConflict
+	textSessionPRBehind
+	textSessionPRCreated
+	textSessionPRFailureNotFound
+	textSessionPRFailureRateLimited
+	textSessionPRFailureError
+	textSessionDelete
+	textSessionCopyMessage
 	textTurnLimitHeldDetail
 	textTurnLimitRaise
 	textTurnLimitContinueOnce
@@ -1266,10 +1284,10 @@ const (
 	textTurnLimitUnitMinutes
 	textTurnLimitUnitTurns
 	textTurnLimitUnitTokens
-	textAgentReasoning
-	textAgentToolOutput
-	textAgentNoMessages
-	textAgentNoMessagesHint
+	textSessionReasoning
+	textSessionToolOutput
+	textSessionNoMessages
+	textSessionNoMessagesHint
 	textComposerPlaceholder
 	textComposerProvider
 	textComposerModel
@@ -1279,7 +1297,7 @@ const (
 	textComposerVoice
 	textComposerVoiceStop
 	textComposerMicHint
-	textComposerAgentConfig
+	textComposerSessionConfig
 	textComposerCommands
 	textPermissionTitle
 	textPermissionAllowOnce
@@ -1323,7 +1341,7 @@ const (
 	textDiffNoteOutdated
 	textDiffNoteSent
 	textDiffSendNotesTo
-	textDiffSendNotesNewAgent
+	textDiffSendNotesNewSession
 	textDiffSendNotesShortcut
 	textDiffNotesClearAll
 	textDiffNotesClearTitle
@@ -1335,25 +1353,25 @@ const (
 	textDiffCommentToComposer
 	textDiffCommentToComposerLabel
 	textDiffCommentQuoted
-	textDiffThreadToAgent
-	textDiffSendToNewAgent
+	textDiffThreadToSession
+	textDiffSendToNewSession
 	textDiffSendToChoose
 	textReviewNextFile
 	textReviewPrevFile
 	textReviewNextHunk
 	textReviewPrevHunk
-	textDiffReviewAgent
-	textDiffReviewAgentChecks
-	textDiffReviewAgentAllChecks
-	textDiffReviewAgentRun
-	textDiffReviewAgentChecksSkipped
-	textReviewNeedsAgent
+	textDiffReviewSession
+	textDiffReviewSessionChecks
+	textDiffReviewSessionAllChecks
+	textDiffReviewSessionRun
+	textDiffReviewSessionChecksSkipped
+	textReviewNeedsSession
 	textReviewAttached
 	textReviewRunning
 	textReviewVerdictPass
 	textReviewVerdictChanges
 	textReviewStopped
-	textReviewSendToAgent
+	textReviewSendToSession
 	textReviewOpenInDiff
 	textReviewOpenReviewer
 	textReviewDismiss
@@ -1517,10 +1535,10 @@ const (
 	textSettingsProfiles
 	textSettingsPrompts
 	textSettingsTunnelsHub
-	textSettingsAgentAutomation
+	textSettingsSessionAutomation
 	textSettingsComputerAccess
 	textSettingsAllOff
-	textSettingsGroupAgents
+	textSettingsGroupSessions
 	textSettingsGroupCode
 	textSettingsGroupConnections
 	textSettingsModels
@@ -1564,11 +1582,11 @@ const (
 	textResourcesSortCPU
 	textResourcesSortName
 	textResourcesOther
-	textResourcesKindAgent
+	textResourcesKindSession
 	textResourcesKindTerminal
 	textResourcesKindScript
 	textResourcesEnd
-	textResourcesEndAgent
+	textResourcesEndSession
 	textResourcesEndTerminal
 	textResourcesEndScript
 	textPressureMemoryTitle
@@ -1716,7 +1734,7 @@ const (
 	textWorkspaceStatusCommentPlaceholder
 	textWorkspaceCreatedByUser
 	textWorkspaceCreatedByCLI
-	textWorkspaceCreatedByAgent
+	textWorkspaceCreatedBySession
 	textWorkspaceCreatedByOtherClient
 	textWorkspaceCreatedBySchedule
 	textWorkspaceCreatedByArena
@@ -2130,7 +2148,7 @@ const (
 	textCleanupKeepPinned
 	textCleanupKeepNoRule
 	textCleanupKeepRecentlyActive
-	textCleanupKeepAgentRunning
+	textCleanupKeepSessionRunning
 	textCleanupKeepTerminalRunning
 	textCleanupKeepSetupRunning
 	textCleanupKeepScheduleRunning
@@ -2249,7 +2267,7 @@ const (
 	textGitIssuesTitle
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
-	textGitChecksSendAgent
+	textGitChecksSendSession
 	textSettingsAccess
 	textAccessClientsTitle
 	textAccessThisSession
@@ -2304,7 +2322,7 @@ const (
 	textAccessMCPCopied
 	textAccessMCPExpired
 	textCreatingWorkspace
-	textStartingAgent
+	textStartingSession
 	textSendingPrompt
 	textTimelineLoadOlder
 	textTimelineLoading
@@ -2391,13 +2409,13 @@ const (
 	textNotifyTestTitle
 	textNotifyTestBody
 	textNotifyEvents
-	textNotifyTitleAgentPermission
-	textNotifyAgentPermissionDetail
-	textNotifyAgentErrorLabel
-	textNotifyAgentErrorDetail
-	textNotifyTitleAgentError
-	textNotifyTitleAgentFinished
-	textNotifyAgentFinishedDetail
+	textNotifyTitleSessionPermission
+	textNotifySessionPermissionDetail
+	textNotifySessionErrorLabel
+	textNotifySessionErrorDetail
+	textNotifyTitleSessionError
+	textNotifyTitleSessionFinished
+	textNotifySessionFinishedDetail
 	textNotifyTitleTerminalNeedsInput
 	textNotifyTerminalNeedsInputDetail
 	textNotifyTitleTerminalFinished
@@ -2412,8 +2430,8 @@ const (
 	textNotifyPermissionAllow
 	textNotifyActionNotDelivered
 	textNotifyActionStale
-	textWidgetAgentsName
-	textWidgetAgentsDescription
+	textWidgetSessionsName
+	textWidgetSessionsDescription
 	textLiveActivity
 	textLiveActivityDetail
 	textLiveApprovals
@@ -2426,7 +2444,7 @@ const (
 	textLiveUnconfirmed
 	textLiveWhileRunning
 	textLiveNone
-	textSettingsAgentTools
+	textSettingsSessionTools
 	textSettingsKajiTools
 	textSettingsKajiToolsDesc
 	textSettingsToolGroupOrchestration
@@ -2499,18 +2517,18 @@ const (
 	textSideChatPlaceholder
 	textSideChatEmpty
 	textSideChatNoAnswer
-	textSideChatNeedsAgent
-	textCompactNeedsAgent
+	textSideChatNeedsSession
+	textCompactNeedsSession
 	textConnAnyTLSRefused
 	textSideChatAwaitingInput
-	textAgentSplitOpen
-	textAgentSplitToggle
-	textAgentSplitSwap
-	textAgentSplitOpenMain
-	textAgentSplitUngroup
-	textAgentSplitEmpty
-	textAgentSplitPlaceholder
-	textAgentSplitNoOther
+	textSessionSplitOpen
+	textSessionSplitToggle
+	textSessionSplitSwap
+	textSessionSplitOpenMain
+	textSessionSplitUngroup
+	textSessionSplitEmpty
+	textSessionSplitPlaceholder
+	textSessionSplitNoOther
 	textSetupTitle
 	textSetupStatusRunning
 	textSetupStatusCompleted
@@ -2558,7 +2576,7 @@ const (
 	textGitArchiveWorkspace
 	textGitShip
 	textGitShipTitle
-	textGitShipNewAgent
+	textGitShipNewSession
 	textGitShipping
 	textShipApprove
 	textShipAnswer
@@ -2616,7 +2634,7 @@ const (
 	textGitCheckFailedJobs
 	textGitCheckNoFailedJobs
 	textGitOpenInBrowser
-	textGitSendLogsToAgent
+	textGitSendLogsToSession
 	textGitReviews
 	textGitReviewsEmpty
 	textDiffAllChanges
@@ -2711,8 +2729,8 @@ const (
 	textSettingsLimitsTurnTimeDetail
 	textSettingsLimitsTurnCost
 	textSettingsLimitsCostDetail
-	textSettingsLimitsAgentCost
-	textSettingsLimitsAgentCostDetail
+	textSettingsLimitsSessionCost
+	textSettingsLimitsSessionCostDetail
 	textSettingsLimitsChildTurns
 	textSettingsLimitsChildDetail
 	textSettingsLimitsChildTokens
@@ -2781,10 +2799,10 @@ const (
 	textSchedulesInterval
 	textSchedulesTimezone
 	textSchedulesTarget
-	textSchedulesTargetNewAgent
-	textSchedulesTargetExistingAgent
-	textSchedulesAgent
-	textSchedulesAgentRequired
+	textSchedulesTargetNewSession
+	textSchedulesTargetExistingSession
+	textSchedulesSession
+	textSchedulesSessionRequired
 	textSchedulesProvider
 	textSchedulesModel
 	textSchedulesMode
@@ -2854,7 +2872,7 @@ const (
 	textDaemonKeepAwake
 	textDaemonKeepAwakeOff
 	textDaemonKeepAwakeOn
-	textDaemonKeepAwakeAgent
+	textDaemonKeepAwakeSession
 	textDaemonKeepAwakeActive
 	textDaemonRunningWork
 	textDaemonRunningWorkDetail
@@ -2995,7 +3013,7 @@ const (
 	textPluginsColorTheme
 	textPluginsColorThemeDefault
 	textPluginsActions
-	textBrowserAgentTab
+	textBrowserSessionTab
 	textBrowserViewportReset
 	textBrowserCopyHostName
 	textSettingsBrowserTools
@@ -3033,7 +3051,7 @@ const (
 	textSkillsBundleUninstall
 	textSkillsBundleRemove
 	textSkillsBundleKeep
-	textAgentNothingToArchive
+	textSessionNothingToArchive
 	textQueueOrder
 	textQueueFirst
 	textQueueUp
@@ -3049,12 +3067,12 @@ const (
 	textOutboxWaiting
 	textShareTitle
 	textShareHost
-	textShareExistingAgent
-	textShareNewAgent
+	textShareExistingSession
+	textShareNewSession
 	textShareWorkspace
 	textShareMessage
-	textShareSearchAgents
-	textShareNoAgents
+	textShareSearchSessions
+	textShareNoSessions
 	textShareHostOffline
 	textShareDiscard
 	textShareSend
@@ -3072,12 +3090,12 @@ const (
 	textComposerSendBackground
 	textComposerSendAndNew
 	textComposerSendSteer
-	textAgentSteered
+	textSessionSteered
 	textComposerSteerQueued
 	textComposerRestorePrompt
 	textComposerPasteAsText
 	textComposerQuote
-	textComposerReferenceAgent
+	textComposerReferenceSession
 	textComposerCopyPromptLink
 	textComposerPromptLinkCopied
 	textSavedPromptsSection
@@ -3163,13 +3181,13 @@ const (
 	textGoalPause
 	textGoalResume
 	textGoalClear
-	textGoalNeedsAgent
+	textGoalNeedsSession
 	textGoalNoAttachments
 	textGoalCommandUsage
 	textShellUndo
 	textShellAboutKaji
 	textShellAddProject
-	textShellAgent
+	textShellSession
 	textShellArchiveProject
 	textShellArchiveWithDescendants
 	textShellArchiveWorkspace
@@ -3193,7 +3211,7 @@ const (
 	textShellFolderPlaceholder
 	textShellFolderRequired
 	textShellGroupActions
-	textShellGroupAgent
+	textShellGroupSession
 	textShellGroupArchived
 	textShellGroupByProject
 	textShellGroupByStatus
@@ -3203,7 +3221,7 @@ const (
 	textShellGroupSidebar
 	textShellSidebarView
 	textShellGroupTabs
-	textShellInterruptAgent
+	textShellInterruptSession
 	textHomeDispatchLead
 	textHomeDispatchTrail
 	textHomeDispatchPlaceholder
@@ -3223,7 +3241,7 @@ const (
 	textHomeHostFilter
 	textHomeAllHosts
 	textHomeHostOffline
-	textHomeAgentConfig
+	textHomeSessionConfig
 	textHomeWorktree
 	textHomeOtherLocation
 	textHomeManageProjects
@@ -3279,7 +3297,7 @@ const (
 	textShellProviderSettings
 	textShellReadingHistory
 	textShellRecordShortcut
-	textShellReloadAgent
+	textShellReloadSession
 	textShellRename
 	textShellRepoPlaceholder
 	textShellRepoRequired
@@ -3314,9 +3332,9 @@ const (
 	textShellWhatsNewKeys
 	textShellWhatsNewKeysHome
 	textShellKeepLegacyKeys
-	textComposerAgentLinkCopied
-	textComposerCopyAgentLink
-	textComposerAgentRefArchived
+	textComposerSessionLinkCopied
+	textComposerCopySessionLink
+	textComposerSessionRefArchived
 	textComposerSuggestMentions
 	textComposerSuggestCommands
 	textComposerSuggestSkills
@@ -3417,7 +3435,7 @@ const (
 	textBotsConnectorTargetPlaceholder
 	textBotsAccessPrincipalPlaceholder
 	textBotsAccessNamePlaceholder
-	textBotsHomeAgentTitle
+	textBotsHomeSessionTitle
 	textBotsNewChat
 	textBotsSpawnWorker
 	textBotsWorkerStart
@@ -3597,8 +3615,8 @@ const (
 	textRemoteDesktopBeingControlled
 	textSettingsRemoteDesktop
 	textSettingsRemoteDesktopDetail
-	textSettingsAgentComputerUse
-	textSettingsAgentComputerUseDetail
+	textSettingsSessionComputerUse
+	textSettingsSessionComputerUseDetail
 	textSettingsRemoteDesktopScreen
 	textSettingsRemoteDesktopInput
 	textSettingsRemoteDesktopGranted
@@ -3638,6 +3656,21 @@ const (
 	textDesignTitle
 	textWorkspaceTools
 	textDesignNoFiles
+	textDesignLogo
+	textDesignLogoBrief
+	textDesignLogoPage
+	textDesignLogoIcons
+	textDesignLogoExport
+	textDesignLogoNone
+	textLogoDock
+	textLogoTaskbar
+	textLogoBadCanvas
+	textLogoNoBackground
+	textLogoNoForeground
+	textLogoSeeThrough
+	textLogoCut
+	textLogoOutsideSafe
+	textLogoFaint
 	textNavigationBack
 	textNavigationForward
 	textTerminalToolWindow
@@ -4646,8 +4679,8 @@ const (
 	textPhWorkNewBot
 	textPhWorkNewGroup
 	textPhWorkFree
-	textPhWorkAgents
-	textPhWorkNewAgent
+	textPhWorkSessions
+	textPhWorkNewSession
 	textPhWorkImport
 	textPhWorkCleanup
 	textPhWorkCopies
@@ -4665,7 +4698,7 @@ const (
 	textPhSpaceKeep
 	textPhSpaceYesterday
 	textPhSettingsCode
-	textPhSettingsAgents
+	textPhSettingsSessions
 	textPhSettingsConnection
 	textPhSettingsConnecting
 	textPhSettingsLan
@@ -4712,10 +4745,13 @@ const (
 	textPlacementOff
 	textPlacementRestarting
 	textPlacementSilent
+	textPlacementOutdated
+	textPlacementNotLinked
+	textNodeUpdateText
 	textSettingsPlacement
 	textSettingsPlacementAccept
 	textSettingsPlacementAcceptDetail
-	textSettingsPlacementAgents
+	textSettingsPlacementSessions
 	textSettingsPlacementCPU
 	textSettingsPlacementMemory
 	textSettingsPlacementDisk
@@ -4795,9 +4831,9 @@ var keyOfText = [numTexts]string{
 	"paneScripts",
 	"paneRepository",
 	"repositoryUnavailable",
-	"repositoryAgentTitle",
-	"repositoryAgentContinue",
-	"repositoryAgentHeld",
+	"repositorySessionTitle",
+	"repositorySessionContinue",
+	"repositorySessionHeld",
 	"repositoryFileChanged",
 	"repositoryStashLeft",
 	"paneFiles",
@@ -4806,43 +4842,43 @@ var keyOfText = [numTexts]string{
 	"paneSplitDown",
 	"paneSplitReview",
 	"paneSplitClose",
-	"agentStatusInitializing",
-	"agentStatusIdle",
-	"agentStatusRunning",
-	"agentStatusError",
-	"agentStatusClosed",
-	"agentStatusAttention",
-	"agentNew",
-	"agentStop",
-	"agentSend",
-	"agentQueue",
-	"agentRewind",
-	"agentFork",
-	"agentArchive",
+	"sessionStatusInitializing",
+	"sessionStatusIdle",
+	"sessionStatusRunning",
+	"sessionStatusError",
+	"sessionStatusClosed",
+	"sessionStatusAttention",
+	"sessionNew",
+	"sessionStop",
+	"sessionSend",
+	"sessionQueue",
+	"sessionRewind",
+	"sessionFork",
+	"sessionArchive",
 	"titleRegenerate",
 	"titleRegenerateConfirmDescription",
 	"titleRegenerateConfirm",
-	"agentMoveAction",
-	"agentMoveTitle",
-	"agentMoveHost",
-	"agentMoveNoHosts",
-	"agentMoveModeMove",
-	"agentMoveModeCopy",
-	"agentMoveModeMoveHint",
-	"agentMoveModeCopyHint",
-	"agentMoveEstimating",
-	"agentMovePreparing",
-	"agentMoveFailed",
-	"agentMoveCanceled",
-	"agentMoveCancel",
-	"agentMoveRetry",
-	"agentMoveBlockBusy",
-	"agentMoveBlockNotRepo",
-	"agentMoveBlockNoRemote",
-	"agentMoveBlockLFS",
-	"agentMoveBlockSubmodules",
-	"agentMoveBlockConflicts",
-	"agentMoveProposalReview",
+	"sessionMoveAction",
+	"sessionMoveTitle",
+	"sessionMoveHost",
+	"sessionMoveNoHosts",
+	"sessionMoveModeMove",
+	"sessionMoveModeCopy",
+	"sessionMoveModeMoveHint",
+	"sessionMoveModeCopyHint",
+	"sessionMoveEstimating",
+	"sessionMovePreparing",
+	"sessionMoveFailed",
+	"sessionMoveCanceled",
+	"sessionMoveCancel",
+	"sessionMoveRetry",
+	"sessionMoveBlockBusy",
+	"sessionMoveBlockNotRepo",
+	"sessionMoveBlockNoRemote",
+	"sessionMoveBlockLFS",
+	"sessionMoveBlockSubmodules",
+	"sessionMoveBlockConflicts",
+	"sessionMoveProposalReview",
 	"workspaceMirrorAction",
 	"workspaceMirrorTitle",
 	"workspaceMirrorCheckout",
@@ -4870,16 +4906,16 @@ var keyOfText = [numTexts]string{
 	"workspaceLabelsMenu",
 	"workspaceTasks",
 	"workspaceAutomationsOpen",
-	"agentMoveProposalDismiss",
-	"agentPRChecksFailed",
-	"agentPRConflict",
-	"agentPRBehind",
-	"agentPRCreated",
-	"agentPRFailureNotFound",
-	"agentPRFailureRateLimited",
-	"agentPRFailureError",
-	"agentDelete",
-	"agentCopyMessage",
+	"sessionMoveProposalDismiss",
+	"sessionPRChecksFailed",
+	"sessionPRConflict",
+	"sessionPRBehind",
+	"sessionPRCreated",
+	"sessionPRFailureNotFound",
+	"sessionPRFailureRateLimited",
+	"sessionPRFailureError",
+	"sessionDelete",
+	"sessionCopyMessage",
 	"turnLimitHeldDetail",
 	"turnLimitRaise",
 	"turnLimitContinueOnce",
@@ -4887,10 +4923,10 @@ var keyOfText = [numTexts]string{
 	"turnLimitUnitMinutes",
 	"turnLimitUnitTurns",
 	"turnLimitUnitTokens",
-	"agentReasoning",
-	"agentToolOutput",
-	"agentNoMessages",
-	"agentNoMessagesHint",
+	"sessionReasoning",
+	"sessionToolOutput",
+	"sessionNoMessages",
+	"sessionNoMessagesHint",
 	"composerPlaceholder",
 	"composerProvider",
 	"composerModel",
@@ -4900,7 +4936,7 @@ var keyOfText = [numTexts]string{
 	"composerVoice",
 	"composerVoiceStop",
 	"composerMicHint",
-	"composerAgentConfig",
+	"composerSessionConfig",
 	"composerCommands",
 	"permissionTitle",
 	"permissionAllowOnce",
@@ -4944,7 +4980,7 @@ var keyOfText = [numTexts]string{
 	"diffNoteOutdated",
 	"diffNoteSent",
 	"diffSendNotesTo",
-	"diffSendNotesNewAgent",
+	"diffSendNotesNewSession",
 	"diffSendNotesShortcut",
 	"diffNotesClearAll",
 	"diffNotesClearTitle",
@@ -4956,25 +4992,25 @@ var keyOfText = [numTexts]string{
 	"diffCommentToComposer",
 	"diffCommentToComposerLabel",
 	"diffCommentQuoted",
-	"diffThreadToAgent",
-	"diffSendToNewAgent",
+	"diffThreadToSession",
+	"diffSendToNewSession",
 	"diffSendToChoose",
 	"reviewNextFile",
 	"reviewPrevFile",
 	"reviewNextHunk",
 	"reviewPrevHunk",
-	"diffReviewAgent",
-	"diffReviewAgentChecks",
-	"diffReviewAgentAllChecks",
-	"diffReviewAgentRun",
-	"diffReviewAgentChecksSkipped",
-	"reviewNeedsAgent",
+	"diffReviewSession",
+	"diffReviewSessionChecks",
+	"diffReviewSessionAllChecks",
+	"diffReviewSessionRun",
+	"diffReviewSessionChecksSkipped",
+	"reviewNeedsSession",
 	"reviewAttached",
 	"reviewRunning",
 	"reviewVerdictPass",
 	"reviewVerdictChanges",
 	"reviewStopped",
-	"reviewSendToAgent",
+	"reviewSendToSession",
 	"reviewOpenInDiff",
 	"reviewOpenReviewer",
 	"reviewDismiss",
@@ -5138,10 +5174,10 @@ var keyOfText = [numTexts]string{
 	"settingsProfiles",
 	"settingsPrompts",
 	"settingsTunnelsHub",
-	"settingsAgentAutomation",
+	"settingsSessionAutomation",
 	"settingsComputerAccess",
 	"settingsAllOff",
-	"settingsGroupAgents",
+	"settingsGroupSessions",
 	"settingsGroupCode",
 	"settingsGroupConnections",
 	"settingsModels",
@@ -5185,11 +5221,11 @@ var keyOfText = [numTexts]string{
 	"resourcesSortCPU",
 	"resourcesSortName",
 	"resourcesOther",
-	"resourcesKindAgent",
+	"resourcesKindSession",
 	"resourcesKindTerminal",
 	"resourcesKindScript",
 	"resourcesEnd",
-	"resourcesEndAgent",
+	"resourcesEndSession",
 	"resourcesEndTerminal",
 	"resourcesEndScript",
 	"pressureMemoryTitle",
@@ -5337,7 +5373,7 @@ var keyOfText = [numTexts]string{
 	"workspaceStatusCommentPlaceholder",
 	"workspaceCreatedByUser",
 	"workspaceCreatedByCLI",
-	"workspaceCreatedByAgent",
+	"workspaceCreatedBySession",
 	"workspaceCreatedByOtherClient",
 	"workspaceCreatedBySchedule",
 	"workspaceCreatedByArena",
@@ -5751,7 +5787,7 @@ var keyOfText = [numTexts]string{
 	"cleanupKeepPinned",
 	"cleanupKeepNoRule",
 	"cleanupKeepRecentlyActive",
-	"cleanupKeepAgentRunning",
+	"cleanupKeepSessionRunning",
 	"cleanupKeepTerminalRunning",
 	"cleanupKeepSetupRunning",
 	"cleanupKeepScheduleRunning",
@@ -5870,7 +5906,7 @@ var keyOfText = [numTexts]string{
 	"gitIssuesTitle",
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
-	"gitChecksSendAgent",
+	"gitChecksSendSession",
 	"settingsAccess",
 	"accessClientsTitle",
 	"accessThisSession",
@@ -5925,7 +5961,7 @@ var keyOfText = [numTexts]string{
 	"accessMCPCopied",
 	"accessMCPExpired",
 	"creatingWorkspace",
-	"startingAgent",
+	"startingSession",
 	"sendingPrompt",
 	"timelineLoadOlder",
 	"timelineLoading",
@@ -6012,13 +6048,13 @@ var keyOfText = [numTexts]string{
 	"notifyTestTitle",
 	"notifyTestBody",
 	"notifyEvents",
-	"notifyTitleAgentPermission",
-	"notifyAgentPermissionDetail",
-	"notifyAgentErrorLabel",
-	"notifyAgentErrorDetail",
-	"notifyTitleAgentError",
-	"notifyTitleAgentFinished",
-	"notifyAgentFinishedDetail",
+	"notifyTitleSessionPermission",
+	"notifySessionPermissionDetail",
+	"notifySessionErrorLabel",
+	"notifySessionErrorDetail",
+	"notifyTitleSessionError",
+	"notifyTitleSessionFinished",
+	"notifySessionFinishedDetail",
 	"notifyTitleTerminalNeedsInput",
 	"notifyTerminalNeedsInputDetail",
 	"notifyTitleTerminalFinished",
@@ -6033,8 +6069,8 @@ var keyOfText = [numTexts]string{
 	"notifyPermissionAllow",
 	"notifyActionNotDelivered",
 	"notifyActionStale",
-	"widgetAgentsName",
-	"widgetAgentsDescription",
+	"widgetSessionsName",
+	"widgetSessionsDescription",
 	"liveActivity",
 	"liveActivityDetail",
 	"liveApprovals",
@@ -6047,7 +6083,7 @@ var keyOfText = [numTexts]string{
 	"liveUnconfirmed",
 	"liveWhileRunning",
 	"liveNone",
-	"settingsAgentTools",
+	"settingsSessionTools",
 	"settingsKajiTools",
 	"settingsKajiToolsDesc",
 	"settingsToolGroupOrchestration",
@@ -6120,18 +6156,18 @@ var keyOfText = [numTexts]string{
 	"sideChatPlaceholder",
 	"sideChatEmpty",
 	"sideChatNoAnswer",
-	"sideChatNeedsAgent",
-	"compactNeedsAgent",
+	"sideChatNeedsSession",
+	"compactNeedsSession",
 	"connAnyTLSRefused",
 	"sideChatAwaitingInput",
-	"agentSplitOpen",
-	"agentSplitToggle",
-	"agentSplitSwap",
-	"agentSplitOpenMain",
-	"agentSplitUngroup",
-	"agentSplitEmpty",
-	"agentSplitPlaceholder",
-	"agentSplitNoOther",
+	"sessionSplitOpen",
+	"sessionSplitToggle",
+	"sessionSplitSwap",
+	"sessionSplitOpenMain",
+	"sessionSplitUngroup",
+	"sessionSplitEmpty",
+	"sessionSplitPlaceholder",
+	"sessionSplitNoOther",
 	"setupTitle",
 	"setupStatusRunning",
 	"setupStatusCompleted",
@@ -6179,7 +6215,7 @@ var keyOfText = [numTexts]string{
 	"gitArchiveWorkspace",
 	"gitShip",
 	"gitShipTitle",
-	"gitShipNewAgent",
+	"gitShipNewSession",
 	"gitShipping",
 	"shipApprove",
 	"shipAnswer",
@@ -6237,7 +6273,7 @@ var keyOfText = [numTexts]string{
 	"gitCheckFailedJobs",
 	"gitCheckNoFailedJobs",
 	"gitOpenInBrowser",
-	"gitSendLogsToAgent",
+	"gitSendLogsToSession",
 	"gitReviews",
 	"gitReviewsEmpty",
 	"diffAllChanges",
@@ -6332,8 +6368,8 @@ var keyOfText = [numTexts]string{
 	"settingsLimitsTurnTimeDetail",
 	"settingsLimitsTurnCost",
 	"settingsLimitsCostDetail",
-	"settingsLimitsAgentCost",
-	"settingsLimitsAgentCostDetail",
+	"settingsLimitsSessionCost",
+	"settingsLimitsSessionCostDetail",
 	"settingsLimitsChildTurns",
 	"settingsLimitsChildDetail",
 	"settingsLimitsChildTokens",
@@ -6402,10 +6438,10 @@ var keyOfText = [numTexts]string{
 	"schedulesInterval",
 	"schedulesTimezone",
 	"schedulesTarget",
-	"schedulesTargetNewAgent",
-	"schedulesTargetExistingAgent",
-	"schedulesAgent",
-	"schedulesAgentRequired",
+	"schedulesTargetNewSession",
+	"schedulesTargetExistingSession",
+	"schedulesSession",
+	"schedulesSessionRequired",
 	"schedulesProvider",
 	"schedulesModel",
 	"schedulesMode",
@@ -6475,7 +6511,7 @@ var keyOfText = [numTexts]string{
 	"daemonKeepAwake",
 	"daemonKeepAwakeOff",
 	"daemonKeepAwakeOn",
-	"daemonKeepAwakeAgent",
+	"daemonKeepAwakeSession",
 	"daemonKeepAwakeActive",
 	"daemonRunningWork",
 	"daemonRunningWorkDetail",
@@ -6616,7 +6652,7 @@ var keyOfText = [numTexts]string{
 	"pluginsColorTheme",
 	"pluginsColorThemeDefault",
 	"pluginsActions",
-	"browserAgentTab",
+	"browserSessionTab",
 	"browserViewportReset",
 	"browserCopyHostName",
 	"settingsBrowserTools",
@@ -6654,7 +6690,7 @@ var keyOfText = [numTexts]string{
 	"skillsBundleUninstall",
 	"skillsBundleRemove",
 	"skillsBundleKeep",
-	"agentNothingToArchive",
+	"sessionNothingToArchive",
 	"queueOrder",
 	"queueFirst",
 	"queueUp",
@@ -6670,12 +6706,12 @@ var keyOfText = [numTexts]string{
 	"outboxWaiting",
 	"shareTitle",
 	"shareHost",
-	"shareExistingAgent",
-	"shareNewAgent",
+	"shareExistingSession",
+	"shareNewSession",
 	"shareWorkspace",
 	"shareMessage",
-	"shareSearchAgents",
-	"shareNoAgents",
+	"shareSearchSessions",
+	"shareNoSessions",
 	"shareHostOffline",
 	"shareDiscard",
 	"shareSend",
@@ -6693,12 +6729,12 @@ var keyOfText = [numTexts]string{
 	"composerSendBackground",
 	"composerSendAndNew",
 	"composerSendSteer",
-	"agentSteered",
+	"sessionSteered",
 	"composerSteerQueued",
 	"composerRestorePrompt",
 	"composerPasteAsText",
 	"composerQuote",
-	"composerReferenceAgent",
+	"composerReferenceSession",
 	"composerCopyPromptLink",
 	"composerPromptLinkCopied",
 	"savedPromptsSection",
@@ -6784,13 +6820,13 @@ var keyOfText = [numTexts]string{
 	"goalPause",
 	"goalResume",
 	"goalClear",
-	"goalNeedsAgent",
+	"goalNeedsSession",
 	"goalNoAttachments",
 	"goalCommandUsage",
 	"shellUndo",
 	"shellAboutKaji",
 	"shellAddProject",
-	"shellAgent",
+	"shellSession",
 	"shellArchiveProject",
 	"shellArchiveWithDescendants",
 	"shellArchiveWorkspace",
@@ -6814,7 +6850,7 @@ var keyOfText = [numTexts]string{
 	"shellFolderPlaceholder",
 	"shellFolderRequired",
 	"shellGroupActions",
-	"shellGroupAgent",
+	"shellGroupSession",
 	"shellGroupArchived",
 	"shellGroupByProject",
 	"shellGroupByStatus",
@@ -6824,7 +6860,7 @@ var keyOfText = [numTexts]string{
 	"shellGroupSidebar",
 	"shellSidebarView",
 	"shellGroupTabs",
-	"shellInterruptAgent",
+	"shellInterruptSession",
 	"homeDispatchLead",
 	"homeDispatchTrail",
 	"homeDispatchPlaceholder",
@@ -6844,7 +6880,7 @@ var keyOfText = [numTexts]string{
 	"homeHostFilter",
 	"homeAllHosts",
 	"homeHostOffline",
-	"homeAgentConfig",
+	"homeSessionConfig",
 	"homeWorktree",
 	"homeOtherLocation",
 	"homeManageProjects",
@@ -6900,7 +6936,7 @@ var keyOfText = [numTexts]string{
 	"shellProviderSettings",
 	"shellReadingHistory",
 	"shellRecordShortcut",
-	"shellReloadAgent",
+	"shellReloadSession",
 	"shellRename",
 	"shellRepoPlaceholder",
 	"shellRepoRequired",
@@ -6935,9 +6971,9 @@ var keyOfText = [numTexts]string{
 	"shellWhatsNewKeys",
 	"shellWhatsNewKeysHome",
 	"shellKeepLegacyKeys",
-	"composerAgentLinkCopied",
-	"composerCopyAgentLink",
-	"composerAgentRefArchived",
+	"composerSessionLinkCopied",
+	"composerCopySessionLink",
+	"composerSessionRefArchived",
 	"composerSuggestMentions",
 	"composerSuggestCommands",
 	"composerSuggestSkills",
@@ -7038,7 +7074,7 @@ var keyOfText = [numTexts]string{
 	"botsConnectorTargetPlaceholder",
 	"botsAccessPrincipalPlaceholder",
 	"botsAccessNamePlaceholder",
-	"botsHomeAgentTitle",
+	"botsHomeSessionTitle",
 	"botsNewChat",
 	"botsSpawnWorker",
 	"botsWorkerStart",
@@ -7218,8 +7254,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopBeingControlled",
 	"settingsRemoteDesktop",
 	"settingsRemoteDesktopDetail",
-	"settingsAgentComputerUse",
-	"settingsAgentComputerUseDetail",
+	"settingsSessionComputerUse",
+	"settingsSessionComputerUseDetail",
 	"settingsRemoteDesktopScreen",
 	"settingsRemoteDesktopInput",
 	"settingsRemoteDesktopGranted",
@@ -7259,6 +7295,21 @@ var keyOfText = [numTexts]string{
 	"designTitle",
 	"workspaceTools",
 	"designNoFiles",
+	"designLogo",
+	"designLogoBrief",
+	"designLogoPage",
+	"designLogoIcons",
+	"designLogoExport",
+	"designLogoNone",
+	"logoDock",
+	"logoTaskbar",
+	"logoBadCanvas",
+	"logoNoBackground",
+	"logoNoForeground",
+	"logoSeeThrough",
+	"logoCut",
+	"logoOutsideSafe",
+	"logoFaint",
 	"navigationBack",
 	"navigationForward",
 	"terminalToolWindow",
@@ -8267,8 +8318,8 @@ var keyOfText = [numTexts]string{
 	"phWorkNewBot",
 	"phWorkNewGroup",
 	"phWorkFree",
-	"phWorkAgents",
-	"phWorkNewAgent",
+	"phWorkSessions",
+	"phWorkNewSession",
 	"phWorkImport",
 	"phWorkCleanup",
 	"phWorkCopies",
@@ -8286,7 +8337,7 @@ var keyOfText = [numTexts]string{
 	"phSpaceKeep",
 	"phSpaceYesterday",
 	"phSettingsCode",
-	"phSettingsAgents",
+	"phSettingsSessions",
 	"phSettingsConnection",
 	"phSettingsConnecting",
 	"phSettingsLan",
@@ -8333,10 +8384,13 @@ var keyOfText = [numTexts]string{
 	"placementOff",
 	"placementRestarting",
 	"placementSilent",
+	"placementOutdated",
+	"placementNotLinked",
+	"nodeUpdateText",
 	"settingsPlacement",
 	"settingsPlacementAccept",
 	"settingsPlacementAcceptDetail",
-	"settingsPlacementAgents",
+	"settingsPlacementSessions",
 	"settingsPlacementCPU",
 	"settingsPlacementMemory",
 	"settingsPlacementDisk",
@@ -8357,51 +8411,51 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("KajiScan the code your computer shows to pair with it.Dictate messages and talk to your agents.Turn what you say into text.Connect to your computer on the same network.EnglishLanguageFollow systemWorkspacesProjectsSessionsSchedulesAutomationsPluginsSettingsNew workspaceOpen projectCommand CenterSearch workspaces, agents, projects, or actions...Search…  >actions  @agents  #PRs  ,settings  label: host: is:archivedNo matching commandsFilter workspaces...No workspaces yetOpen a project or create a worktree to start working with coding agents.All labelsClear label filterPinnedActiveArchivedToggle sidebarToggle explorerLocalConnectedConnecting...DisconnectedNot connected to a daemonPaired a new host from the linkConnection errorAdd hostPair deviceRemove hostOn batteryNeeds updateRestart daemonStop daemonStart daemonSwitch hostChatTerminalEditorReviewPRBrowserScriptsRepositoryNo repository view for this workspaceAn agent is working hereContinue anywayHeld back while an agent is workingThe file changed meanwhile, so it was left aloneThe connection was lost. If your changes are missing, look in the newest stash.FilesNew tabClose tabSplit downReview side by sideClose splitStartingIdleRunningErrorClosedNeeds attentionNew agentStopSendQueueRewindForkArchiveRegenerate titleYou chose this title. Kaji will write a new one from the first prompt, and won't keep your title.Replace titleContinue on host…Continue on another hostHostNo connected hosts. Add one under Settings → Hosts.MoveCopyThis agent becomes read-only here and links to the new one.This agent stays here unchanged.Measuring changes…Packing changesMove failedMove canceledCancel moveTry againThe agent must be idle with nothing queued or waiting for an answer.The agent's folder is not a git repository with commits.The repository has no origin remote.Repositories with Git LFS files stay on this host.Repositories with git submodules cannot move.Resolve the merge conflicts first.ReviewMirror to local checkout…Mirror to local checkoutLocal checkoutFolder of a clean checkout of this repositoryChoose…Checking the checkout…LiveOnceFollows the agent's commits and edits until you stop it. Editing the checkout pauses it.Copies the workspace as it is now.Start mirrorlivesyncingapplied onceMirror pausedLocal changes detectedToo large to mirror; push the branchSync failedPauseResumeStop mirrorMore workspace actionsSplit viewOpen in external editorLabelsTasksOpen in AutomationsDeclineChecks failedMerge conflictBehind the base branchOpened by this agentNot found, or no access with the signed-in accountRate limited; retrying laterStatus could not be readDeleteCopyNew messages wait in the queue until the limit is raised.Raise limitContinue onceNew limitminturnstokensThinkingOutputStart a conversationDescribe a task, reference files with @, or run a slash command.Ask an agent to work on this workspace...ProviderModelModeThinkingAttach fileDictateStop dictationDictate · hold for a voice conversationAgent configurationSlash commandsPermission requestedAllow onceAllow alwaysDenyFocus the attention slotApprove, or open the next workspaceApproveNext cardPrevious cardBack to the composerOpenType a reason and send to denyAuto review could not run, so this action needs your confirmation.Auto review never approves access to credential or key files.Auto review never approves writes to system directories.Auto review never approves commands run with elevated privileges.Auto review is unavailable, so the actions it checks need your confirmation. Choose a reviewer model in Settings, or switch to Full access to avoid interruptions at higher risk.Ask before risky toolsRead-only exploration and planningApprove safe actions, review the rest, ask only when riskyApprove every edit and commandUnifiedSplitUncommittedStagedCommitsStage allUnstage allStageUnstageDiscardCommitCommit message...Working tree cleanAdd review commentPost as PR reviewResolveReopenResolvedOutdatedSentSend comments toNew agentSend comments to agentClear allClear all notes?Show commentsAllLocalPRNo commentsComposerQuote in the composerQuoted in the composerTo agentSend to new agentSend to…Next filePrevious fileNext changePrevious changeReviewChecksAll applicable checksRun reviewSome repository checks could not be readSelect an agent whose changes to reviewAdded to the review already runningReviewing changes…passedchanges requestedReviewer stopped without a verdictSend to agentOpen in diffOpen reviewerDismissSends when the agent is idleReviewerInfoWarningErrorBranchPushPullFetchAll branchesCommitsPull requestNo open pull request for this branchCreate pull requestChecksCreated pull requestFilesChangesNew fileRefreshSaveRevertUnsavedSelect a file from the explorer to editNew terminalClearKill terminalProfileBackForwardReloadMobile viewEnter URL (e.g. http://localhost:3000)GoRunStopRestartNo scripts configured for this workspaceRun or stop the projectLet an agent set them upThe scripts in kaji.yaml could not be loadedProjectsNo projects yetNo archived workspacesAdd projectSelect a projectDirectory pathNameWorktree setup commandShared directoriesWorkspace cleanupUse global rulesOffCustom rulesShipBranch and pull requestPush to trunkCustom promptShip promptRemove projectProject savedNo schedules yetNew scheduleCron expressionPromptPauseResumeRun nowDeleteNo sessions yetImportGeneralAppearanceHostsProvidersChat and panesTerminalVoicePluginsKeyboard shortcutsAppearanceSystemLightDarkInterface sizeCode sizeTerminal fontSystem monospacedTerminal font sizeSame as code sizeDark colorsLight colorsKajiCursorBlockBarUnderlineBlinking cursorImport from another terminalTakes its font, cursor and, from Ghostty, its themeWorkspace tabsPress Enter to sendSend messages on Return; use Shift+Return for a newlinePrivacySend crash reportsReports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.Sign in to TailscaleSign outConnecting to Tailscale…Approve this device in the Tailscale admin consoleSign in to the same tailnet as your computer first.Use HeadscaleUse TailscaleHeadscale server URLContinue in browserSign in to connect your phone over Tailscale.Tailscale is offlineHost networkThis deviceThis pairing link has no address Kaji can reach. Create a new one on the host after signing in to Tailscale.This is not a Kaji pairing link.Scan a Kaji pairing QR code.Scan QR codePairing linkCopy linkReadyNot installedAdd custom ACP providerInstall pluginNo plugins installedSaveCancelCreateConfirmCloseRenamePinUnpinOpen in new windowUndoArchive workspace?This workspace has uncommitted changes or unpushed commits. Archiving removes its worktree.This workspace has uncommitted changes. Archiving keeps its folder and files as they are.Waiting for the daemon's pairing offer…Pairing link copiedDelete item?This action cannot be undone.Welcome to KajiOne native workspace for Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, and ACP coding agents.Open a projectTry interactive demo workspaceConnectShow QR code and E2EE pairing link for mobile clientsNew branchDeleteWorkflowsUsageProfiles & SkillsPromptsTunnels & HubAgent automationBrowser & computer accessAll offAgentsCodeConnectionsModels & permissionsWorktrees & cleanupIntegrationsDevicesDaemonAboutLocal updateChoose Kaji source…Build and verifyUpdate Backend (no restart)Update App (restart UI)Swap backend nowRoll back backendBuilding and verifying…Restart and useRoll backOriginal versionWaiting for tasks to finish…Checking…Only build source you trust.Requires the local daemon managed by Kaji.VerifiedCommitted versionVersionOpen-source licensesSoftware UpdatesCheck for updatesUsage & QuotasReal-time rate-limit windows, billing pools, and local daemon token/cost totals across enabled usage sources.RefreshTotal SessionsTotal TokensRecorded SpendNo usage sources enabled. Enable usage plugins in Plugins.QuotasResourcesNo agents, terminals or scripts are running.MemoryCPUNameOtherAgentTerminalScriptEndStops the agent's running turn and every process it started. The conversation stays.Closes the terminal and every process running in it.Stops the script and its process group.Memory is slowing agents downAlmost out of disk spaceMachine overloadedStopHideUntil it clearsFor 1 hourUntil tomorrowAuthor and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers.Saved WorkflowsNo workflows saved yet. Load a sample or write your own YAML.Sample YAMLGate SampleYAML Workflow EditorSave YAMLExecution HistoryNo workflow runs yet.RunCancelApproval RequiredAgent ProfilesSave reusable provider, model, mode, reasoning effort, and system prompt presets.New ProfileProfile name (e.g. Go Reviewer)System prompt instructions…ApplyDiscovered SkillsSKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.No skills discovered for this workspace.Voice, Dictation & Two-Way SpeechVoice settings savedDictate prompts and hear replies aloud.Speech recognitionSystem defaultServer (Whisper)On device (X-ASR)Chinese and English. First use downloads the model and runtime.Preparing X-ASR…X-ASR is ready. Press the microphone to dictate.On-device recognition is unavailable on this platform.Two-way voice mode (auto-send dictation & speak replies)Prefer microphone + server Whisper STTTest TTSStop AudioNetwork TunnelsExpose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.Start TunnelStop TunnelHub Connected Hosts & Directory SyncRegister remote Kaji daemons to monitor health/latency and sync directories.Add HostProbe AllHost name (e.g. Mac Studio)Daemon URL (e.g. http://100.64.0.2:6767)No connected hosts registered yet.Push NotificationsManage registered mobile Expo/webhook push devices and send test alerts.Send Test PushKaji testPush notifications are working.Push device registeredNo push devices registered yet.Plugin SettingsCustom binary path (optional)Global Chat SearchSearch chats, or narrow with provider:, file:, in:title, after:3d…Type to search conversation timelines.No matching chats.TitleMessageToolFilecommit: needs commit trailers, so it filters nothing yetSearch in FilesSearch file contents…Match caseMatch whole wordUse regular expressionType to search across the workspace.No results found.Open a workspace to search its files.Searching…Invalid regular expression, searching as textWorkspace LabelsNew label name…Assign to Current WorkspaceOpen Pull RequestsNo open pull requests found.Load PRsNew TabFind in file…Replace with…ReplaceReplace AllShow KajiQuit KajiProfileSubmit AnswerCustom answer (optional)…Attach filesApprove Plan & ExecuteRequest ChangesFeedback or requested changes…Tool Call DetailsCopy OutputInputOutputFile ChangesRewind AgentConversation onlyFiles only (Git checkpoint)Both conversation and filesRewind NowRewound the conversationRewound the filesRewound the conversation and filesSubagentsModel BrowserSearch models across all providers…Import Historical SessionResume sessionRecentPRs & issuesArena…Start demoSnooze…No prompt to rewind toNo conversation to exportStarted a fresh conversationFilter sessions by title, provider, or path…Realtime Voice SessionListening…Listening… speak into your microphoneVoice dictation is on, but native speech recognition isn't available hereAgent thinking…Speaking…End VoiceMute / UnmuteSwitch HostWorkspace DetailsNameStatusWhat is happening in this workspaceCreated in the appCreated from the CLICreated by an agentCreated from another deviceCreated by a scheduleCreated by an arena runEdit ProjectKeyboard ShortcutsArchive (keep files)Archive & delete worktreeArchive anywayBinary path overrideInstall / UpdateInstallation OutputAttachment PreviewDevTools ConsoleInspect DOMList LinksClearEvalRun JavaScript expressions against the active WebView or click Inspect DOM.Cross-Host Directory Sync/local/workspace/remote/workspaceRemote host ID or name (blank = local)Push →← PullSyncing…This workspace is archived. Restore it to resume active work.Restore workspaceSome of its files may already be gone.Find in conversation…Export conversation as MarkdownConversation Markdown copied to clipboardExpandCopy HTMLVisual HTML copied to clipboardSave as…This visual is no longer availableOpen link in your browser?OpenWorkerNoneWorkingBackground workIdleThe process that runs this agent. Kaji starts and ends it by itself.No worker runs for this agent. Its next turn starts one if it needs it.StateCurrent turnVersionProcessAttached to daemonThe daemon runs another build. Once this worker has no work left, the next turn starts a new one.Context Window BreakdownInput tokensCached input tokensOutput tokensEstimated costCompact contextCompacting context…CompactedAuto-compactedContext window full, compactedCompaction failedCompaction canceledStarted a fresh session with the chat historyThis provider cannot compact nativelyStart a fresh session seeded with this conversation's chat history instead? The conversation stays as it is.Start fresh with a handoffAuto-compact offAuto-compactDefault (off)OffSystem DiagnosticsCopy diagnostics JSONDiagnostics report copied to clipboardAttach to chatCopy relative pathRename…Reveal in file managerSave to this computer…Save to this device…Drop files to attachImages and source files will be uploaded to the active agentCEO StudioEnd shiftReturn to deskOff dutyAcceptance criteriaWhat will you check at sign-off?Request changesReturnedRevision notesWhat should change, and how?Send to original teamPrevious deliveryOperationsAssign workAccepted todayTo reviewCurrent stageChoose a live lead for this projectAll workDemoDeliverablesFull reportCollapseIn progressCompanyMembers · 2–64Budget · USDTeam sizes · Dev=5,QA=3LeadInvalid budget or team sizesPauses on reported cost. In-flight turns may cost more.Raise budget and resumeManageAdd memberTransferReplaceWithdrawReworkGroupRoleAssignmentSet concurrencyConfirm changePrerequisite IDs · comma separatedRestore baselineRestore deliveryRestore in new workspaceOpen restored versionCompanyProjectsTeamsSystemsPreviousNextTurnsAvg timeFailure rateMilestonesProduct planningProject hubGame designPrototype designTechnical directionVersion planningUser researchNarrative designProduction supportSchedulingQuality planningReview roomPrototype loungeEngineeringEngineering hubEngineTechnical artGame clientServers and infrastructureProfiling labToolsPlatform supportBuild operationsNetworkingIntegration roomMultiplayer labArt productionGalleryStoryboardsCharacter artEnvironment modelsVisual effectsRender labMotion captureUI designAsset librarySound effectsRecording studioScreening roomQA & publishingLaunch controlAcceptance QAStore designTest automationReleaseAnalytics controlMarketingSupport and device labLive operationsComplianceLaunch reviewPlayer labMeet leads before dispatchMinutesProject experienceplus one turn per lead and one for minutesProject libraryContinuous checksRelease workflowsMeeting agendaParallel turnsEstimated agent turnsEnter 2–64 members and a parallel limit from 1 to the team size.Swarm officeKaji swarmParallel work and peer reviewMultiple model calls · Higher quota useShared boardReviewDelegate to AGYParallel work and review · High quota useEnable the Antigravity plugin and install agyRun swarmLive boardAccepted · 7 daysLatest updatesWork by floorGo heapNo model usage reportedAssigned desksOffice overviewCurrent locationFrame rate · 30 sNo assignments yetFloor capacityLiveSyncingClosedFloor mapProject boardCEO officeHire a specialistEmployee nameExpertiseAppearanceEmployee fileSave employeeManagerHome seatDeliver across teamsMeeting → Design → Engineering → Testing → Review · Up to 3 parallel engineers on Git projectsHandoffsFloor finishOakSlateSea glassPlantersAtriumExhibitionLibraryCoffee barSave for laterBacklogOpen briefConfirm deletionSave the open brief in this department first.The original project or workspace is unavailable.Verification commandRunning checksNo checks runRun in the checkout after delivery, e.g. go test ./...Checks passedCheck failedRecheckfilesResume taskProvider · blank inherits leadModel · optionalImplementationWaitingIntegratingIntegratedBlockedAfterReview & commitPull request & CIHiredActivityNext open seatAll seats filledAll employeesStaffRunningDecisionsBlockedEmployeeDepartmentMilestones acceptedReported today (USD)AvailableInboxNo pending decisionsAll productsRevise briefDepartment historyTeamFurnishingsDaylightAfter hoursGame R&DHeadquartersProductEngineeringLaunchDesignMeeting roomLoungeReceptionDataMarketingSupportOperationsSecurityWelcome back. Here is what every department is working on.How will we know it works? I’ll define the metrics, check the tracking and read the numbers.Who should hear about it? I’ll write the positioning, launch copy and an announcement draft. Nothing gets published.What will users ask? I’ll write the FAQ, troubleshooting steps and reply templates.What keeps it running? I’ll tighten the build, CI, configuration and monitoring. Nothing gets deployed.What could go wrong? I’ll review the risks, fix what is safe to fix and rank the rest.No assignment yetGoWho is it for and how should it feel? I’ll sketch the flow, screens and visual details.What do we need to decide? I’ll gather the team, weigh the options and record decisions and owners.Take a break. Everyone off duty is here. Pick someone to chat with.RestingAt workNo one is hired yet. Hire a lead in any department.Who are we building for? Give me an idea and I’ll find the right team.What should we build? I’ll split the work and check the result.What must work before release? I’ll organize testing and prepare release notes.CEO ConsoleFirst person · VOverhead · VTap to walk or meet a teammate  ·  Drag to look around  ·  WASD move  ·  F talkHiring limitDescribe a product or request a revisionCommission teamPractice folderDemo team · simulated work onlyLive agents use the lead’s permissions and may incur provider charges.Hire on dispatchContinue in this workspaceNew productRecruitingIn productionLead reviewCEO reviewStoppedAcceptedAccept milestoneTalk to employeeStop assignmentMilestonesProduct complete · All four departments acceptedTeam deskWorks in the selected folderNew isolated worktreeWaiting for handoffYour first commission starts the company timeline.Agent FleetHomeMoreSpacesAgent Fleet & KanbanSupervise parallel worktree lanes, review blocked approvals, and adopt winning implementations.Active LanesKanban BoardCleanupParallel ArenaRunningNeeds InputIn ReviewDoneActive PortsParallel Worktree ArenasAdopt WinnerOpen LaneMergedInactiveLocal workLargeVerdictSizeActivityNameMeasure disk usageRun rules nowSelect allWorkspaceVerdictLast activeSizeReclaimableGitReasonNo worktrees to clean upArchivedDeleteArchiveKeepTodayCleanPR mergedInactiveFinished schedule runFinished arena lanePicked by handMain checkoutCleanup is off for this projectNo cleanup rule is onPinnedNo rule matchesActive in the last hourAgent runningTerminal running a commandSetup runningSchedule run in progressAnother workspace uses this folderPull request openUnpushed commitsLocal files not in the main checkoutGit state unknownAlready archivedWorkspace no longer existsRetryKept branchesGit kept these branches because they are not merged. Deleting one discards the commits only it holds.TodoIn ProgressIn ReviewDoneAdd cardTitlePromptAttach filesStartOpen chatSend backWhat should change?AcceptEditMore actionsNeeds youRunningIdleStartingMove leftMove rightProjectBoardNew boardAuto-runCards in progress at onceBoard settingsNameProviderModelBase branchArchive the workspace when a card is acceptedActive-first sortHide automation-createdHide CLI-createdHide other-device workspacesCollapse nested workspacesExpand nested workspacesGroup by projectSearchDisplayBranchSourceFilter by titleManage labels…Nest child workspacesGroup by project?ApprovalQuestionLimitNoticesParallel Worktree ArenaEnter a prompt to launch the arena lanesCreate or select a base workspace firstBroadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result.Base workspace / repositoryDescribe the feature or fix to race across parallel worktree agents…Add laneLaunch Parallel LanesSaved workspace environmentDesign ModeClick any element in the page to capture its selector, HTML, and computed CSS for your agent.Pick active elementDescribe the visual tweak you want…Send to AgentPortsNo listening TCP ports detectedPreviewWorkspace Environment (.env)Automatically injected into this workspace's terminals and scripts.Add variableKEY_NAMEvalueSync .env fileSecretsInjected into agents, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back.Masking happens in Kaji. A model still sees a value its agent prints, because the provider receives the output first.No secretsAdd secretReplaceSECRET_NAMEValueShow value while typingUpper-case letters, digits and underscoresShort values are masked wherever they appear, including normal words.All workspacesProjectWorkspaceSplit rightSplit downClose paneSwap with next paneBalance splitsZoom paneZoomedReset terminalCopy all outputCopiedDrop to insert the pathExitedRestartConnection lostIssuesNo open issues loaded (requires gh, glab, or tea signed in to this repository's forge)Start WorktreeSend Failing Checks to AgentAccessConnected clientsThis sessionPaired devicesNo paired devicesOnlineOfflineRevoke accessInvite a deviceOwnerFull control, including access and daemon settingsOperatorRun agents, edit files and terminals, manage workspaces and automationsViewerRead workspaces, agents, and daemon statusCustomCreate invitationCopy linkInvitation link copiedPending invitationsCancel invitationThis session can't manage accessLocalDirectDesktop appMobile appBrowserCommand lineMCP clientExternal agents (MCP)No external agents connectedConnect an external agent (MCP)…NameClaude Code on laptopRead onlyInspect workspaces, agents, schedules, and chatsSupervisedAlso start, message, and stop agents that ask before risky toolsFull accessAlso manage workspaces, terminals, schedules, and approval-skipping agentsSign-in lastsCreate sign-inListen addressTunnelPlain http on a network address sends the token unencrypted. Use a tunnel or a loopback address.Copy a command now: the token is shown only once.Claude CodeCodex CLIKeep KAJI_MCP_TOKEN exported in the shell that runs CodexOther MCP clientsCopyCommand copiedExpiredCreating workspace…Starting agent…Sending prompt…Load earlier messagesLoading messagesUpdating messagesReconnectingCouldn't refresh agent history.RetryJump to promptNo prompts yetMark as readMark as unreadNeeds youDraftsWorkingSnoozedDoneDoneAll clearNothing needs you right now.SnoozeIn 1 hourIn 3 hoursTonightTomorrowNext weekIndefinitelyCustom…Wake nowSnooze untilTimePick a time within the next year.Needs permissionHas a questionFailedWaiting for usage limit resetReady for reviewWorkingWriting codeRunning testsCompilingReadingRunning commandWaitingSnoozedIdleMute notificationsUnmute notificationsStays in the list, without notificationsFor 1 hourUntil tomorrowAlwaysNotifications mutedColorNoneVioletSkyEmeraldOrangePinkIndigoTealRedAmberBlueNotificationsEnable notificationsReceive notifications from agents and terminals on this deviceAll notifications are paused on this devicePlay soundPlay a sound when a notification arrivesSoundSystem defaultChimeBellPopChoose file…Preview soundCould not play the soundVolumeTest notificationSendSentNot shownKaji notifications workAgents and terminals will notify you like this.EventsAgent needs permissionApprovals, plans, and questionsAgent erroredWhen an agent stops with an errorAgent needs attentionAgent finishedWhen an agent completes a turnTerminal needs inputWhen an agent in a terminal is waiting for inputTerminal finishedWhen an agent in a terminal finishesPrompts from muted workspacesPermission requests and questions still notify when a workspace or agent is mutedSystem permissionAllowedDenied in system settingsTurn on notifications for Kaji in System Settings › Notifications.Unavailable on this platformAllowCould not reach the daemon. Open the agent to answer.This request was already handled or has changed.AgentsAgents that are running or waiting for you.Live ActivityShows running agents by title on the Lock ScreenApprove from the Lock ScreenShows short commands there, with Allow once and DenyShows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runsWaiting for approvalWaiting for an answerFinishedSending…Not confirmed. Open Kaji to answer.while Kaji runsNo agents runningAgent toolsKaji tools for agentsAgents launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.OrchestrationAgents, queues and providersWorkspacesWorkspaces, scripts and terminalsSchedulesPull requestsComputerBrowserVisual repliesCharts, tables and diagrams agents show in the chatSame as the main agentDefaultProvider detailsEnabledDisabledUpdateUp to dateUpdate status unknownUpdateRefresh modelsCheck for updatesDiagnosticsRemoveModels shown in pickersCopyACP agentsFilter agentsAddAddedEnter a profile nameMCP servers must be a JSON objectEdit profileEdit ProfileDescriptionModelModeThinkingMCP servers (JSON)TasksBackground workShellMonitorHeartbeatBackgroundStopStopping…Archive finishedOpenArchiveDismissDetachDetach subagent?Parent agentRunningIdleWaiting for resetCompletedFailedCanceledAwaiting approvalNo activity yetOpen subagent transcriptSide chatSide chatsAsk in side chatAdd to chatOpen in main viewAsk about this conversationAsk a quick question while the agent keeps working.The side chat has no answer yetOpen an agent to start a side chatOpen an agent to compact its conversationThe AnyTLS server hung up. Check the AnyTLS password.The side chat is waiting for your answerOpen in splitToggle agent splitSwapOpen in main viewUngroupNo messages yet.Message this agentNo other agent to open beside this oneWorktree setupRunningCompletedFailedNeeds approvalSetting up this worktree…Worktree setup failed.This repository's setup commands run only after you approve them.DetailsRun setupLinkedSkipped: outside the repositorySkipped: not in the main checkoutSkipped: not a directorySkipped: not ignored by gitSkipped: already in the worktreeSkipped: could not linkRun againCommands to approveThe worktree folder for this workspace is missing.This workspace is archived and its worktree was removed.Restore worktreeThe workspace folder no longer exists.The project for this workspace no longer exists.The source repository is missing, so the worktree cannot be restored.MergeSquash and mergeRebase and mergeAuto-merge with squashAuto-merge with merge commitAuto-merge with rebaseDisable auto-mergeAuto-merge enabledAuto-merge disabledCommit hook failedPush rejectedMerge stopped on conflictsRebase stopped on conflictsCherry-pick stopped on conflictsUnresolved conflictsExtra instruction (optional)Send toFix with agentRename branchArchive workspaceShipShip this work?Agent: a new agentShippingApproveAnswerStopResolve with agentReview changesCommit & pushCommit…PublishSend failed checks to agentMergeArchiveMerge methodSquashMerge commitRebaseStashForce pushMore delivery actionsNot a git repositoryDetached HEADRebase firstDraftNot mergeableUp to dateNo changesNo remoteNot pushed yetOn the default branchAlready openCommitting…Pushing…Merging…Pulling…Rebasing…Stashing…PushedCommittedPulledRebasedStashedRun the Ship actionShow outputOutputCommit changesRestack commitsView commitsRestack changed the codeReset to previous HEADKeepReset to the previous HEAD?Kept the rewritten commitsBase branchClose commit diffFailed jobsNo failed job logs are available for this checkOpen in browserSend logs to agentReviewsNo reviews or comments yetBranch vs baseHide whitespaceBinary file not shownFile too large to displayDiff size limit reached; some files show stats onlyLatest turnTurnsIn progressNo agent turn with a checkpoint yetThis turn's checkpoint is no longer in the repositoryShared worktree: other agents ran here during this turn, so their edits are includedHide testsFile orderOrder: treeOrder: importanceApply updated file orderLarge generated change not loadedBeforeAfterToo many changes; this file was not loadedLoad diffOnly test files changedChanged filesCopy pathOpen in editorView this versionRead only, as it was after this changeViewedChangedCollapse fileExpand fileExpand or collapse folderView this turn's changesActivityNo reviews or comments yetLoading activity…ChecksAdd to chatCheck outOutdatedApprovedChanges requestedCommentedReplyWrite a reply (Markdown)Send replyResolveUnresolveReviewReview summary (Markdown)CommentApproveRequest changesSubmit reviewReview submittedAllow scriptsOpen Merge RequestsNo open merge requests found.Create merge requestRun a board card in this chatGenerateGenerating…Generate commit messageCommit message, or leave blank to generatePull request title, or leave blank to generateDescribe your changes, or leave blank to generateMetadata generationThe model and instructions used for workspace titles, branch names, commit messages, and pull request draftsModel selectionAutomaticManualKaji picks a fast available modelChoose the model Kaji usesModelOnly this model is used. If it fails, Kaji does not try another modelChoose a modelInstructionsApplied to all generated metadata on this hostExample: Write in Simplified Chinese. Keep phrasing consistent across titles and commits.Unable to update metadata generationAuto reviewThe model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation modelReviewer modelA small, fast model keeps reviews within their 10 second limitAutomaticUnable to update auto reviewLimitsTime spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one agent with kaji agent limits.Turn time limitStops a turn that runs longerTurn cost limitStops a turn that costs moreCost cap per agentHolds an agent's next turn until you raise its capSubagent turn budgetFor agents another agent creates without a budget; they are warned at 80%Subagent token budgetSubagent cost budgetOffChanged on diskFile deleted on diskThe local buffer was preserved. Choose which version to keep.The open copy is preserved.OverwriteReloadPreviewSourceReveal in filesThis file is binary and cannot be shown.Web preview is not available on this device.New folderDuplicateFilter files...No matching filesTerminal finishedTerminal needs inputAgent workingAgent finishedAgent needs inputRename terminalTerminal nameFind in terminalFindNo matchesNext matchPrevious matchNew terminal from profileLaunchChat agentBlank terminalTerminal agent hooksStatus and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.Workspace cleanupMerged pull requestsDelete a worktree as soon as its pull request mergesInactive workspacesOffWhen inactiveArchiveDelete worktreeFinished schedule runsFinished arena lanesKeep worktrees withAny local filesUncommitted or unpushed workUncommitted changesEdit scheduleName and prompt are requiredCadenceEvery minuteEvery hourDaily 9:00Weekdays 9:00Mondays 9:00Monthly on the 1st 9:00Last day of each month 9:00Custom cronFixed intervalOnly on eventsIntervalTime zoneTargetNew agent each runExisting agent (heartbeat)AgentChoose the agent to send the prompt toProviderModelModeThinkingMax runsRun inCurrent workspaceNew workspace per runNew worktree per runArchive when finishedPre-run checkExit 0 runs the agent, exit 2 skips the runCheck timeoutSilent runsNotify only when the agent asks for youWebhookOffEventsWebhook run limitPauses the schedule once reachedURLAppears once the schedule is savedLocal only; open a daemon tunnel for outside sendersSecretShow onceRotateCopy it now; it is not shown againAlready shown; rotating replaces itCopiedPull requestRun when itChangesIs mergedGets reviews or commentsHas new CI resultsChoose a webhook or a pull request to run on eventsOn eventsCompletedPausedRunningFailedSkippedQuietAlertedInterruptedStartingHealthyUnreachableStatusStoppedManaged by the appStarted outside the appUser serviceRemote hostRestartRestarting…StopStartKeep running after quitAgents keep working when Kaji is closedResource warningsWarn in the sidebar when memory, disk or CPU runs short.Manage built-in daemonApplies at next launchConfirm quit while agents runQuitting asks twice when it would stop running agentsKeep computer awakeOffOnWhile agents runKeeping the computer awakeRunning workAn update restarts the daemon only after this work ends. Terminals stay open across the restart.Idle, This feature requires a newer backend daemon. Update or restart the daemon to continue.Update restarts per dayUpdates past this many daemon restarts in a day wait until the next day.Restarts as soon as the daemon is idleThis app needs the daemon restart to work fullyLetting running work finish…Restarting the daemon…It did not start last time; Restart now tries againRestart nowDismissRestart the daemon now?Restarting now stops this work:Keep daemon & quitRun as a login serviceStarts the daemon at login with launchd or systemd and restarts it after a crash, without the appRunning daemonsLoad balancerClients and workers connect only to it, and it picks the daemon for each of themDoes all work, without a load balancerActiveDrainingUpdatingWaitingFailedThe load balancer sends all work hereThe load balancer sends no work here; leaves when its scripts endStarting; the load balancer sends work here once it is readyLast changeDaemon updatesThis daemon is updated by the app that started itThis is not an official release, so it does not update itselfLooking for a newer releaseThis is the newest releaseAutomatic updates are offA local build is selected and staysThe first check runs soonUpdate nowDrainRoll backStop scriptsDrain this daemon?The load balancer moves all work to a fresh daemon of the same version. Agents, terminals and scripts go on, and open connections reconnect.The load balancer moves all work to the previous version, and automatic updates skip the current one. Agents, terminals and scripts go on, but your database stays as the newer version left it.LogsView logsDaemon logsNo log lines yetRefreshCopyLogs copiedOpenCopy daemon reportDaemon report copiedCommand-line toolNot installedNot included in this buildInstallUninstallkaji command installedUpdate modeAutomaticNotify onlyOffRelease channelStableBetaPairing linkSSHAnyTLSAnyTLS server or linkAnyTLS passwordCertificate fingerprint (self-signed only)Computer's address on its networkPairing link or daemon passwordSSH hostSSH portDaemon portDaemon passwordShow passwordHide passwordSSH config hostInstall / start KajiSetting up…Run as a serviceDoneSet upThe host's OS or CPU is not supportedNo Kaji build for the host's platform: set remote_install.url_template in config.yamlCould not get the official Kaji release for this host. Check your connection, or set remote_install.url_template in config.yamlThe host could not download KajiThe host's sshd forbids TCP forwarding (AllowTcpForwarding)The host key changed: remove the old key from known_hosts if this is expectedSSH could not verify the host's key: connect once with ssh in a terminal to see whySSH authentication failed: add your key to ssh-agent or the SSH configThe host is unreachableThe host runs work that an update would interrupt, so its daemon was not updatedThe host has a newer Kaji. Update Kaji on this computer firstSetting up Kaji failedIts agents and terminals keep runningThis editor cannot open folders over SSHWorkspaces on this host are not reachable over SSHOther hostsConnected devicesThis deviceDisconnectDirectory, git:owner/repo, Git URL, or npm:packagePlugin sourceRun installed pluginsInstalled plugins are trusted, unsandboxed code that runs on the daemon host.InstalledBuilt-inRunningStartingFailedStoppedOffDetailsReloadPlugin reloadedPlugin installedRecent outputNo output yetHooksCan rewrite or cancel each prompt before the agent receives it.Can approve or deny tool requests before auto review or you see them. Agents in Full access never ask.Can ask an idle agent to continue, at most 3 turns in a row.Check for updatesUpdateUp to dateUpdate availablePlugin updatedOnly Git and npm sources can updateColor themeDefaultActionsOpened by agentReset viewportCopy browser host nameAgent browser toolsLet agents open, read and control browser tabs through the browser_* MCP toolsContinue after usage limits resetWhen a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resetsSend review findings automaticallyWhen a review agent finishes with findings, send them to the reviewed agent once it is idle. A repository's kaji.yaml review.auto_send overrides thisAuto-compact contextOnce a finished turn fills an agent's context window to the threshold, compact it with the provider's native /compact before the agent continuesAuto-compact thresholdAuto-compact instructionsWhat the summary must keepMuteUnmuteMutedTranscribing…Send voice mode to a voice assistant agentVoice assistant providerLanguageLocal speech modelsDownloadRetryDeleteInstalledIn useState Machine SampleNoteOrchestration SkillsNot installedUp to dateUpdate availableInstallUpdateUninstallRemoveKeepNo agent to archiveReorder messageMove to frontMove upMove downMove to endThe queue changed. Check the order and try again.Removed from queueRestore to draftsShow full messageCollapse messageEditThe message is already being sentWaiting to sendShare to KajiHostExisting agentNew agentWorkspaceMessageSearch agentsNo agents matchThe host is offline. The message waits and sends when it connects.DiscardSendRemove filefiles cannot be shared into this version of KajiStash promptStashed promptsDelete stashed promptReplace your draft?The composer already holds a draft. Replacing it discards that text.ReplaceSend optionsMore…More chat actionsStart in backgroundSend and start new agentSteer running turnMessage sentAttachments cannot join a running turn, so the message was queuedRestore promptPaste as textQuoteReference in promptCopy prompt linkPrompt link copiedSaved promptsNew promptEditReset to defaultBuilt-inThis hostRepositoryEditedNameLowercase letters, digits and dashesTitleDescriptionTemplateVariablesFieldsAdd fieldRemove fieldLabelTypeChoices, comma-separatedDefaultRequiredTextLong textChoiceYes or noNumberNew agent settingsUsed when the prompt starts an agent; empty ones keep the composer's choiceComposer's choiceInsertRunOpen a workspace to run a promptSave as prompt…The prompt is removed from this host for every client.Your edits to this built-in prompt are discarded.This link's prompt holds only hidden charactersThis link names a repository Kaji cannot readOpen a project to use this prompt linkComposerEverywhereOutside text fieldsListsAttention slotsReviewDispatch barNext rowPrevious rowOpen rowSelect rowMute or unmute rowGo to the dispatch barDone and nextDetail levelChat displayHow much of an agent's work the chat showsFullCollapse tool callsCollapse turnsChat outlineShow an outline for jumping between promptsThoughtandView turn detailsResetMay have run outLimit reachedAccount usage limit reachedCancelResume at resetResume nowDetailsUsage restored, continued automaticallyGoalGoal pausedGoal blockedGoal limit reachedGoal waiting for usage resetTurn limit reached. Raise it to resume.Token budget reached. Raise it to resume.PauseResumeClear goalSelect an agent to give it a goal/goal does not take attachments/goal <objective> sets a goal; /goal pause, resume or clear controls itUndoAbout KajiAdd projectAgentArchive project workspacesArchive with nested workspacesArchive workspaceBackCloneClone into folderInto the host's home folder (~)Close tabs to the leftClose other tabsClose tabs to the rightClose tabCopy file pathCopy resume commandCustomizeCycle themeDiscardDiscard unsaved changes?Find in paneFinishFocus mode/path/to/folder or ~/projectsChoose a folderActionsAgentArchived workspacesGroup by projectGroup by statusFilesNavigateWorkspace panesSidebar groupingGroup and filterTabsInterrupt agentInwhat should the agent do?Describe a taskDispatchDispatch and staySearch projects, owners, paths or branchesGroup by repository ownerOther projectsNo matching projectsDraftSearch local branchesDefault branchNo matching local branchesProject toolsProjectHostHostsAll hostsOfflineAgentWorktreeOther location…Manage projects…ReadyMore actionsTry demoLast turnReplyReply to the agentDeny with a reasonShow all sectionsNew terminalToggle ReviewToggle TerminalWorkspace tabNew windowNextNext tabNext workspace that needs youNext workspaceNo projectNo recent agent sessions outside your projectsChoose a themeReview your setupChoose a projectChoose a default agentNo agents availablePairing code unavailableAdd your project or try a sample on the next step.First taskRun sample taskKaji Demo Agent will summarize a temporary project on this host. No account or API key required.Run taskUse an exampleSummarize this project and explain how to run it. Do not edit any files.This task uses your provider account and may incur charges.Finish setup to review attachments or multiple agents on Home before sending.Default agentWelcome to KajiOpenOpen in new windowPanesParent folderScan the pairing code with Kaji or Paseo on your phone to follow your agents away from your desk.PinnedPin workspacePress keys…Previous tabPrevious workspaceDisabledNot installedReadyProvider settingsReading agent history…Record shortcutReload agentRenameSearch repositories or owner/repoEnter a repositoryGitHub repositoryReset allReset to defaultThis agent has no resume commandReveal in filesSearch filesSearching files…Search shortcutsSelectSelect allShow moreSkipSuggested from agent historyCloneFolderNew folderClaudeGhosttyMidnightPure blackThemesZincUnassignUnassignedUncommitted changesUndo Done, Snooze or ArchiveSome local files could not be checkedWhat's newKeyboard shortcutsHome (was Bots)Keep previous shortcutsAgent link copiedCopy agent linkArchivedMentionsCommands and promptsSkillsIssues and pull requestsBotsNew botNew bot groupPersistent AI teammatesCreate a bot with its own soul, memory, work items, Look Around suggestions, and connectors.HomeItemsMemory & SoulAccessMemoryConnectors & AccessPauseResumePausedLook aroundSuggestions from Look AroundNo open suggestions yet. Run Look Around to scan read-only for next steps.AcceptDismissNeeds youNothing waiting on you right now.In progressWaitingPlannedClosedReply to wake this bot...Send replyAssign to meHand offCloseAsk this bot anything...SendNew work itemWork item title...Add itemSoul (SOUL.md)Memory (MEMORY.md)Run memory upkeepMemory tidiedMemory is already tidyUndo last memory editMemory topicsAbilities (skills)Permission modeAsk before actingAccept editsAutoFull autonomyConnectorsAdd connectorRotate keyNew webhook signing secret (shown once)Who can askOnly you can ask this bot.Allow requesterKeep only meMembersMessage group, or type @ for bots / @all...Send a message to start collaborating, or type @ to route to a specific bot or @all.From scratch24 TemplatesImport folderAllCodingReleasesSupportPlanningOpsUse templateNameHandlePurposeSource folder pathScan folderImport bot (schedules paused)Comes overStays behind (never imported)Create bot groupBotsEnable botsShow Bots in the sidebar and run proactive Look Around and memory upkeep. Disabling keeps bot folders on disk.Default permission modeDefault Look Around intervalDefault memory upkeepDailyWeeklyOffauto-generated if emptyOptional pasted reply from another bot tool...topic-slugMarkdown note...skill-slugSkill instructions (SKILL.md)...#channel or org/repoU12345 or @usernameDisplay nameLive bot sessionNew chatDelegate workerStartLooking around…Its items, suggestions, connectors and access rules are deleted. Its folder stays on disk.The group's chat history is deleted. Its member bots are kept.Clear chat history?Task for isolated git worktree worker...Active workersBot folderHand off to bot...CopyDismissOpen full chatAll botsskipped secretsredacted linesSaved SOUL.mdSaved MEMORY.mdRestored previous MEMORY.mdCopy URLEdit membersCreate a bot first to add members.Bot settingsLook Around intervalMemory upkeepGroupsOptional workspace titleCreate isolated Git worktreeRun this agent on a separate branch without touching your main checkoutfeat/my-task (auto-generated if blank)Initial prompt (optional)Describe the first task for this workspace's agent...Provider IDCommandServer IDDaemon versionHost machineSourceTargetSyncSwitch ProviderRemove laneTask integrationsLoaded from the active repository through gh CLI.Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues.Refresh Linear tasksSet JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks.Refresh Jira tasksClone GitHubDirectoryWorktreeInspect project structureReview git diffTest permission flowStop and sendNo longer queuedCopy as new draftRecovered draftNew outputSend nowRemove queued messageRemove attachmentPR titlePR bodyDraft PRLoading changesLoading commitsRetryno answer in timeNo Git commits in this workspaceReasoningBuilt-in WebView is unavailable on this targetSTT EndpointTTS EndpointTokenWebhook URLFileClose WindowEditRedoCutPasteViewToggle Full ScreenGroup settingsReply modeSmart leadAll bots@mention onlyLead botAutoBot handoff limitOff@allWake every active bot in this groupReplyReplying toContinue 1-on-1Clear chatReplying...LeadShared folderSmart autoChatWorkShared memorySettingsSettingsRead-only archiveKeep history, shared files, and 1-on-1 handoffs without posting new messages.This group is archived (read-only). Re-enable chat in Settings or continue 1-on-1 with any bot.Shared memory (SHARED_MEMORY.md)Shared filesNo shared files yet. Save specs, checklists, or notes here for all member bots.notes.mdShared note or Markdown content...HandoffNo group work items yet. Items created by bots during group runs appear here.MainMainPrimary botCoordinate all other bots, create specialist bots, and start group chats on your behalf.Primary botNoneCopied responseRead aloudFork from hereRewind to hereShow messageJump to latestView diffResize workspace panesCopy URLInteractive TerminalClear captureShow or hide valuesDelete labelDaily security reviewRun tests and report regressions# Shared Group Memory\n\n- Record shared decisions, conventions, and context for all bots in this group.e.g. npm installOKUnavailableErrorLocal historyNot signed in on this computerNot installedNo quota reportedSign-in expired. Open the agent or sign in again.The provider is limiting how often usage can be readCould not read usage from the providerRemote desktopClose remote desktopDrag mode: dragging holds the mouse buttonScroll mode: dragging scrollsScrollDragKeyboardDismissConnecting…Cancel transferThe files are on the other computer's desktopThe files are in your downloads folderControllingDisconnectedTurn on remote controlAsk for access on the computerReconnectKaji on this computer needs an update for remote controlThis computer cannot be controlled remotelyRemote control is off on this computerThe computer has not allowed screen recording or control yetType text to sendBeing controlled remotelyDisconnectThis computer is being controlled remotelyAllow remote controlPaired devices with manage access can see this computer's screen and use its mouse and keyboardLet agents control this computerAgents and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one doesScreen recordingAccessibility: mouse and keyboardAllowedNot allowedNot neededRequestStop remote controlDesignNew designWebpageApp prototypeSlidesProject styleKeep styleDescribe what to design, who it’s for, and what they should be able to do.Describe the changes to make in a new version…GenerateNew versionImplement in projectAsk the agent to change project code?Phone widthFull widthSelect elementRun prototype scriptsRefresh designsEdit HTMLWaiting for the agent’s fileCannot preview this HTML file.The agent stopped without this fileTry againThis file is no longer in the workspace.Clear selectionStyleFormatDesign filesOpenDesign stylesWhat will you design?ToolsNo HTML designs yetBackForwardTerminal tool windowHide terminalAllSearch everywhereReview as ruleTask instructionsInstructionsMCP serversThe provider also reads files of its own, such as CLAUDE.md.Apply to new tasks in…All hostsThis projectThis hostNew ruleCurrent ruleProposed ruleReasonApply to future tasksRejectReview laterThis rule changed. Select it again to compare.Task rulesDisableEnableOpen related settingsMain taskStop conditionExpected changeDestinationVerification stepDefaultRunningErrorRead-onlyObserved result or test recordPassedFailedUnverifiedVerify deliveryOriginalAdd stateEarlier revisionsSave resultsThe design or recipient changed. Reopen to verify.SkyportMission journalExploreStar GateArchiveGuild gardenObservatoryClock towerSignal houseAtelierWelcome back, CEO. Pick a project or visit the studio to put a team to work.Choose a repository for your next mission. I can also bring a new project into the archive.Meet your employees, recruit a specialist or assemble a group.Find the teams waiting for your decision and inspect their work before signing off.Open a conversation, inspect a change or work directly in your project.Plan the next shift or build a workflow for recurring missions.Connect a computer, equip your team with models or customize the controls.Return to the mapPlaces visitedSkyport explorerOrdersChoose a destinationTalkHostClick a character or press F to talk. Move with WASD and turn with Q/E.TravelInspectProduct studioRecovered reportsResource ledgerEquipmentSquadRoutesRadioThe seven lost starsWalk to the gold star in each district to hatch a flying companion.Star recoveredPip joined your partyJumpHost toolsWASD · Move     Q/E · Look     Space · Jump     M · MapA commission for the guildI can put together a crew. Choose where we’ll work, then meet Luna at the guild.Choose a baseChoose a captainMeet Ken at the atelierPrepare a commissionRead the team’s reportSeal the commissionDemo · Practice only. A team and a workspace will be created. No files will change.Start in host toolsStart in SkyportNextPreviousMoonlit festivalMorning bellsAnother commissionMeet Mira at the Star GatePlan a moonlight festival for Skyport. Split the work and bring me the team’s plan.Use the festival demoBeachSunsetDaylightWest pierSaltwind CoveBeach hutsWalk westWalk eastOpen star chartFestival lights unlockedShowroomPlan a demo route, highlights and goals.IP GalleryCurate character art, worldbuilding and exhibits.Interactive demosBuild a playable demo and check the core experience.PublishingBusiness meetingsCaféReceptionProduction hubReview milestones and pending approvals.Level designDesign mechanics, level layouts and playtest criteria.Concept artDevelop silhouettes, colors and concept sheets.Game clientImplement and verify controls, gameplay and rendering.Game serverBuild server logic and verify contracts locally.QA labReproduce issues and run regression checks.3D & animationModel, rig and animate assets, then check exports.Device labCheck input, visuals and performance across devices.Build systemsPackage QAInspect local packages, versions and integrity.Recording studioPlan voice lines, sound effects and mixing.Playtest loungePlay the current build and share feedback with your team.Import desktop OAuth JSONChoose the desktop client JSON downloaded from Google Cloud.Authorize with GoogleDisconnect on this deviceManage Google permissionsDrive · Docs · Sheets · SlidesList file metadata and create new filesRead headers, manage drafts and send after confirmationRead and create events on calendars you ownComplete authorization in your browserSelect a valid Google desktop OAuth client JSON.Authorization incomplete or expired. Reconnect and grant the selected permissions.Cannot access the system secure store.Check the form, recipient and start time.Request failed. Check Google before retrying a write.Check API enablement and account permissions in Google Cloud.Draft changed or unavailable. Review it in Gmail.Working…No recent itemsTitleNew folderStart · YYYY-MM-DD HH:mmMinutesRecipient emailSubjectMessageSave to Gmail draftsReview before sendingConfirm and sendEmail sentSaved in Gmail draftsCreated · Open in GoogleOnly remove the local connection? Existing Google files and drafts will be kept.A Meet link may take a moment to appear in Calendar.Kiln + Stage · 3D workshopExport MP4 with StageShow MP4 in folderNSGo Stage · Video coverVideo coverInstall the desktop edition with kaji-stage to render videos.Start from a templateOrbit arcadeCharacterSceneOpen GLBView in 3DLoading model…Can’t display this GLB. Use a valid model with embedded resources.Couldn’t read the model file.Workspace previews are limited to 16 MiB. Open a local copy in the design department.GLB files must be 128 MiB or smaller.3D rendering is unavailable.Zoom inZoom outReset viewBuild or inspect a local fileKiln YAML · GLB · glTF · OBJ · STLInstall Kiln locally and reopen this panel.Choose a Kiln scene, CAD, sculpt, assembly or a supported model file.Model briefFill design assignmentUse Kiln for this asset. Read kiln spec scene, author editable source and materials in a new assets/kiln subfolder, check the source, export a GLB, then check and inspect the GLB and render kiln views. Report paths, triangles, materials and draw calls. Keep existing assets intact.Editable Kiln sources, validated GLB, six-view sheet and geometry reportReveal sourceReveal outputSave GLB as…RebuildTrianglesMaterialsDraw callsBuild exceeded five minutes.Build cancelledSix-view reviewGLB savedBuild on this Mac or PCPractice mode cannot run a real design assignment.Company project1F Kickoff → 2F Planning → 4F Art → 3F Development → 5F QA, release, operations, support, analytics → 1F FinanceConfirm and queueLong-term objectiveOptional goal · one planning turn at settlementUse up to 500 characters for the objective.One planning turn uses this budget. You approve release, settlement and each new round.Settle onlyManager recommendationRoundObjective metHoldNext projectTotal reported spendNext project approvedNew budget in USD (required)Queue on the same checkout with the current team and checks. Release and settlement still require your approval.Settle and approve next projectLoad open issuesDaily rehearsal pausedCompany operationsStand-upNeeds attentionKnowledgeLimitsCompany · USD / monthDepartment · USD / monthDaily turnsTurns todayUnpriced turnsBlank removes a limit. USD totals update after each turn.Save limitsLimits savedSearch recent decisionsExport source ZIPAdd to backlogAdded to backlogA project needs your decisionProject review completeNothing pendingNo matching recordsBudget stopLead busyBlockedIn progressApprovalProposalQueuedDelegate to managerInternal reviews and repairs per stage. You approve release and finance unless you pre-approve them. No publishing.Choose a Git project, set a check command and a USD budget or turn ceiling.Manager reviewTake back controlStop current work and keep existing files. You will review each remaining stage of this project.You review each remaining stageOwner approvalRepair requestedOperating reportsNo managed projects yetMorning planDaily reviewWeekly reviewCurrent workProject budget in USD (or set a turn ceiling)Select an individual lead before delegating.Checks passedUnpriced turnsCancel this and later stagesThe general manager opens the project. Matching department heads take priority. Approve each handoff. No automatic publishing.Queue taskQueuedHoldOn holdReleaseExpediteDeferCancel orderHandoff noteDispatch errorWorkflowFinanceUnpricedGeneral managerResume safe checkpoints on restartStaff vacant leads (up to 7)Project / FromDestinationOwnerStatus / CostProject budget in USD (optional)FinancialsAvg. deliveryRevisionsFinancePeopleAdministrationReconcile project costs, variance and missing receiptsReview staffing and plan hiring and trainingPlan facilities, purchasing and office servicesSet owners, budget and acceptance criteria at kickoffTrack milestones and review decisionsDefine mechanics, levels and acceptance criteriaPrototype interactions, states and feedbackEstimate technical risks and effortScope releases and milestonesAnalyze interviews and playtest evidenceWrite branching stories and dialogueTrack production requests and dependenciesPlan sprints and staffingDefine quality gates and test casesReview proposals and record actionsPlay prototypes and gather feedbackTrack builds and integrationOptimize engine memory and renderingValidate materials, shaders and art toolsImplement client features and regression testsBuild server APIs and verify capacityProfile frame time and memoryBuild editors and automation toolsCheck platform and input compatibilityVerify pipelines and buildsReproduce latency, disconnects and desyncIntegrate client and server APIsTest multiplayer sessionsBrowse artwork and production statusPlan shots and timingCreate character concepts and turnaroundsModel environments and verify topology and texturesCreate particle and ability effectsCheck render jobs, samples and outputCapture motion and refine keyframesDesign UI components and statesAudit asset versions and referencesProduce sound effects and balance the mixRecord dialogue and check noise and levelsReview animation timing and cutsTrack QA and release readinessTest requirements and document blockersPrepare store images and campaign assetsAutomate tests and investigate failuresPrepare release candidates, notes and rollback plansCompare usage metrics with targetsPlan campaigns and channel assetsReproduce device issues and draft support repliesReview service health and recovery plansCheck compliance and release risksReview launch gates and blockersCollect player feedback and usability issuesDesktop petHide for nowDesktop pet settings…ScoutMakerPilotFounderDock iconIceMintSunsetIrisMidnightClassicTurn ceilingTurns per round, failed turns included (optional)Design checkOptional command before engineering, e.g. kiln check assets/ship.glbArt directorGame producerIndependent QAApprovedReviseNeeds reviewPlaytest reviewOptional playtest command · all 3 scores must reach 8/10Project signalsRead-only command, e.g. gh issue list --limit 20Manager signs off checked releasesPre-approved roundsFollow-up rounds on the same budget, 0–10Repairs per stageHand off to projectProject branchCovered stageTurns usedHead modelse.g. engineering=codex/gpt-6.3-astra, design=claudeTurn timeoutMinutes, no limit by defaultCheck timeoutWatch signalsWatch signals every N hours, 0–168Open draft pull requestPush the branch and open the draft?Opening draft pull request…Retry draft pull requestView pull requestExternal actions for youProposedRunningDoneFailedDismissedRunRun exactly this command?DismissActionGame studioDesign, build, illustrate and publish games.Software companyPlan, build, design and ship software products.Design agencyTurn client briefs into brands, websites and campaigns.Content studioProduce and publish videos, articles and podcasts.Demo centerPlan a demo route, key features and goals.Case studiesCollect customer stories, screenshots and results.SandboxBuild a working demo and check the core experience.Product planningProduct hubTrack roadmap progress and review decisionsProduct managementWrite requirements, user stories and acceptance criteriaPrototypingPrototype flows, states and feedbackTechnical directionAssess technical risks, effort and system designRoadmap planningScope releases and milestonesUser researchAnalyze interviews, feedback and usage evidenceRequirements writingWrite specs, edge cases and acceptance notesProgram supportTrack requests and cross-team dependenciesSprint planningPlan sprints and staffingQuality planningDefine quality gates and test casesReview roomReview proposals and record actionsIdeas loungeShare rough ideas and gather feedbackEngineeringEngineering hubTrack builds and integrationPlatform architectureDesign shared modules, data models and APIsDesign systemsBuild shared components, tokens and themesFrontendImplement screens, features and regression testsBackend servicesBuild APIs and verify capacityPerformance labProfile latency, memory and queriesDeveloper toolsBuild internal tools and automationPlatform supportCheck OS, browser and device compatibilityBuild and CIVerify pipelines and buildsSecurity engineeringReview authentication, secrets and dependenciesIntegration roomIntegrate frontend and backend APIsPairing labPair on tricky changes and review codeDesignDesign galleryBrowse designs and production statusProduct designMap journeys, screens and flowsInterface designDesign layouts, color and typographyIllustration and iconsDraw illustrations, icons and empty statesMotion designDesign transitions and micro-interactionsDesign researchTest designs, contrast and accessibilityVideo productionProduce demos, tutorials and walkthroughsUX writingWrite interface copy, help text and error messagesAsset libraryAudit asset versions and referencesSound and hapticsDesign sounds and haptic feedbackRecording studioRecord voiceovers and check noise and levelsDemo roomReview demos and gather design feedbackQA & releaseRelease controlTrack QA and release readinessAcceptance testingTest requirements and document blockersApp store listingPrepare screenshots, descriptions and previewsTest automationAutomate tests and investigate failuresRelease managementPrepare release candidates, notes and rollback plansProduct analyticsCompare usage metrics with targetsProduct marketingPlan launch messaging and channel assetsCustomer support and device labReproduce customer and device issues and draft repliesSite reliabilityReview service health and recovery plansComplianceCheck privacy, licensing and release risksRelease reviewReview launch gates and blockersBeta labCollect beta feedback and usability issuesPitch theaterPlan the pitch flow, highlights and goals.Award galleryCurate past campaigns, case films and awards.Concept labBuild a quick mockup and test the core idea.StrategyClient hubTrack client projects and review decisionsClient strategyTurn briefs into goals, audiences and success criteriaConcept designSketch ideas and moodboardsCreative directionSet the creative direction, effort and risksAccount planningPlan phases, deliverables and milestonesAudience researchAnalyze audience, market and competitor evidenceBrand narrativeWrite the brand story, voice and taglinesProject supportTrack client requests and approvalsResourcingAssign people across projects and deadlinesQuality planningDefine quality gates and review checklistsPitch roomRehearse pitches and record feedbackWorkshop loungeRun workshops and gather client inputProductionBuild hubTrack builds and deliverablesWeb developmentBuild sites, landing pages and micrositesDesign technologyPrototype interactive and immersive piecesFront-end buildBuild pages and components and run regression checksCMS and integrationsSet up the CMS, forms and third-party toolsPerformance labMeasure load times and page performanceProduction toolsBuild templates and automationPlatform supportCheck browsers, devices and email clientsBuild operationsVerify pipelines and buildsHosting and accessibilityCheck hosting, privacy and accessibilityIntegration roomIntegrate content, code and trackingPrototype labTry interactive prototypesCreative studioStudio galleryBrowse work and production statusBrand identityDesign logos, color and brand guidelinesIllustrationDraw illustrations, key visuals and icons3D and packagingModel products and design packagingMotion graphicsAnimate logos, titles and social clipsProduction labCheck renders, proofs and print outputPhotographyPlan shoots and retouch photosLayout and typographySet grids, type and page layoutsAsset libraryAudit asset versions, licenses and referencesSound designProduce music beds, effects and mixesRecording studioRecord voiceovers and check noise and levelsScreening roomWatch cuts and review timingReview & deliveryDelivery deskTrack approvals and delivery readinessProofingCheck deliverables against the brief and log blockersPortfolio and case studiesWrite case studies and portfolio pagesAutomated QATest links, devices and tracking automaticallyDeliveryPackage final files, handover notes and rollback plansCampaign analyticsCompare campaign results with targetsAgency marketingPromote the agency’s work and win new businessClient support and device labReproduce client issues on devices and draft repliesAccount operationsMonitor live work, retainers and fixesBrand complianceCheck brand rules, rights and disclosuresClient reviewReview deliverables and record client sign-offFeedback labCollect user reactions and usability issuesPremiere roomPlan the premiere lineup, highlights and goals.Back catalogCurate past series, clips and top performers.Pilot studioMake a short pilot and check the core format.EditorialEditorial hubTrack the slate and review decisionsEditorial planningDefine the angle, audience and success criteriaFormat designShape formats, segments and series structureShowrunningSet the series direction, crews and risksRelease calendarSchedule episodes and release datesAudience researchAnalyze audience interests and past performanceScriptwritingWrite scripts, outlines and interview questionsProduction supportTrack requests, sources and referencesSchedulingPlan shoots, crews and deadlinesQuality planningDefine style, accuracy and review checksWriters’ roomBreak stories and record actionsIdeas loungePitch rough ideas and gather feedbackProductionProduction hubTrack drafts, shoots and deliverablesProduction pipelinePlan ingest, edit and delivery stepsGraphics templatesBuild title, chart and thumbnail templatesEditingEdit the main piece and check it against the briefStreaming and hostingSet up feeds, players and hostingEncoding labCheck bitrates, formats and playbackProduction toolsBuild templates and automationPlatform supportCheck each platform’s specs and limitsRender operationsVerify render queues, files and exportsRights managementClear music, footage and image rightsEdit review roomReview cuts and record changesLive labRehearse live streams and check the setupPost-productionGalleryBrowse cuts and post statusStoryboardsPlan shots and timingIllustrationDraw illustrations, covers and key artSet and scene designDesign sets, backdrops and scenesVisual effectsComposite effects, titles and transitionsColor gradingGrade footage and match shotsFilmingShoot footage, interviews and b-rollTitles and captionsWrite titles, captions and translationsMedia libraryAudit file versions and referencesSound designClean dialogue, add effects and balance the mixRecording studioRecord narration and check noise and levelsScreening roomWatch cuts and review timingReview & publishingPublishing deskTrack review and publishing readinessFact checkingVerify claims, quotes and figures and log blockersChannel designDesign thumbnails, banners and social cardsAutomated checksCheck loudness, captions and metadata automaticallyPublishingSchedule releases and plan correctionsAudience analyticsCompare views and engagement with targetsPromotionPlan channels, newsletters and promotionCommunity and device labCheck playback on devices and draft replies to viewersChannel operationsMonitor feeds, uploads and channel healthStandards and complianceCheck defamation, privacy and disclosure risksPremiere reviewReview release gates and blockersViewer labCollect viewer reactions and confusion pointsChoose your languageSet up your companyCompany typeFloorsSpecialists per roomAgents write inYour languageNo limitStudioCompanyNew commissionsOfficeDefault team sizeManaged turn timeoutUnmanaged turns have no limitSwarm membersSwarm parallel turnsPractice office opensStage headsNames a company cycle gives the heads it recruitsOnly a device allowed to manage this host can change its company.This host's daemon has no company settings. Update it to change them.BackStand upLive boardView sculptureView artworkProject boardSeatView departmentCompany overviewLook closerControl RoomControlOverviewAll floorsThis floorAllThinkingAttentionErrorDoneSend command or steer…Task brief to dispatch…Directive to all active teams…DispatchBroadcastAll-HandsMoveAuto-assignAgentType reply…ReplyApproveRecheckNo matching employeesClick any employee in 3D or rosterCommand sentBroadcast sentReassignedChatInstalledEnable agentInstallation failed. Check the package manager and permissions, or run the command on the host and refresh.CLI still not found. Check the host’s PATH or set the executable in provider settings.Sign inCheck sign-inSigned inSign-in could not be confirmed. Sign in again or test the connection.Sign-in command completed. Test the connection to check model access.Run on the agent hostUse the agent’s own sign-in flow on its host, then test the connection.Test connectionSends a short test prompt to the selected model. Charges may apply.Connected · Model repliedNo response. Check sign-in, model access and the network, then retry.Request timed out. Check the network and retry.Unexpected reply. Check sign-in and model access before retrying.Model unavailable. Refresh models and choose again.Could not refresh models. Check sign-in or choose an existing model.CityCloud CaféBloom ParkPixel ArcadeNight MarketVinyl ClubObservatoryTram stopsDayNightEnterBack to streetLayer the drink in the order shown.Water a bed to flip it and its neighbors. Bloom all nine.Flip two tiles at a time. Find all three pairs.Spend exactly the coins in your purse.Play back the melody from left to right.Turn each orbit to line up three stars at the top.Stamp collectedPlay againTry againStart overEspressoMilkIceCherriesBreadPizzaStampsCouldn’t save this stamp on the device.Sound unavailableOrdersOrderAcceptAnswer requestAllowed onceDeniedAnsweredEveryoneDepartmentsCall a meetingNew branchReconnectPairPaste a pairing linkComputersAdd computerNowJust disconnectedContinueView allAnswerWants to run a commandWants to change filesAsks you a questionPlan waits for youWaits for acceptanceFailedAlways allowedApprovedAcceptedNext requestTeamNew conversationAllNeeds youRunningNewFailedSnoozedDoneLaterWorkingPin to topNothing hereTo sendWas workingYesterdayMonTueWedThuFriSatSunDiscard this task?MessageDeny and say whyWaits for your approvalView changesCommit and pushMergeHave it fixedChecks runningInterrupt nowQueueSelect textSave as a ruleFork from hereFork from this message?Go back to hereGo back to this message?PhotoCameraFileProject fileCommandPermissionsStash draftSend to a new agentThis turnUncommittedStagedHide testsIgnore whitespaceMark as viewedWrite the messageCommit onlyThoughtSearchedOpened a web pageRan a commandStarted an agentAccepted todayAccepted yesterdayPrevious matchNext matchModelDurationTokensCostDetailsSend nowWithdrawEditWaiting to be sentSearch stepsAlso runningKeyboardCommentCommitSpent this monthInstructions for the agentShow allChanges to showNo terminalsWhat needs doing?StartSend to allMeetSends once connectedPick a projectOptionsFind a person or an agentNew taskFindLaterBranchContextMemoryDepartmentChangesCommits and PREarlierOrdersGroupsOperationsHireNew botNew groupFreeAgentsNew agentImport a sessionClean upCopiesNot pushedNot committedModelPermissionsAllBoardCompareArchivedGroup and filterSelectNothing to compareKeepYesterdayCodeAgentsConnectionConnectingLANTry againScan againAddressRemove computerNot set upModel serviceAPI typeMatch the modelService URLAPI keyLeave empty to keep the saved keyEnter the key for this serviceSet up a model service in Provider settings, then refresh.ConnectionAddressAccess codeLeave empty to keep the saved codeSet up the connection to your NSGo Bot in Provider settings, then refresh.Sign in in a terminalSigned inNot signed inSign-in could not be checkedCanvasShow namesNo swarm is painting in this workspace.The canvas could not be loaded.NodesActiveDrainingUpdatingFailedChecking…CPUMemoryLoad1 min avgAutomaticChoose the computer automaticallyNext task goes hereHas room for tasksNo automatic tasks: turned offNo automatic tasks: restartingNo automatic tasks: no answerAutomatic tasksAccept automatic tasksKaji starts tasks on the least busy computer. These limits keep room for the other work on this one.Agents at onceCPU limitMemory limitFree disk space to keepDefaultOpening document…This document is password-protected or in an older Office format, so it can’t be shown.This document has no offline copy.Update Kaji on this host to save Office documents.Speaker notesChart (not shown)Picture (not shown)Object (not shown)This slide can’t be shown.This sheet can’t be shown.SheetsValue or =formulaEdit text",
+var textsEn = i18n.NewTexts("KajiScan the code your computer shows to pair with it.Dictate messages and talk in your sessions.Turn what you say into text.Connect to your computer on the same network.EnglishLanguageFollow systemWorkspacesProjectsSessionsSchedulesAutomationsPluginsSettingsNew workspaceOpen projectCommand CenterSearch workspaces, sessions, projects, or actions...Search…  >actions  @sessions  #PRs  ,settings  label: host: is:archivedNo matching commandsFilter workspaces...No workspaces yetOpen a project or create a worktree to start working with coding agents.All labelsClear label filterPinnedActiveArchivedToggle sidebarToggle explorerLocalConnectedConnecting...DisconnectedNot connected to a daemonPaired a new host from the linkConnection errorAdd hostPair deviceRemove hostOn batteryNeeds updateRestart daemonStop daemonStart daemonSwitch hostChatTerminalEditorReviewPRBrowserScriptsRepositoryNo repository view for this workspaceA session is working hereContinue anywayHeld back while a session is workingThe file changed meanwhile, so it was left aloneThe connection was lost. If your changes are missing, look in the newest stash.FilesNew tabClose tabSplit downReview side by sideClose splitStartingIdleRunningErrorClosedNeeds attentionNew sessionStopSendQueueRewindForkArchiveRegenerate titleYou chose this title. Kaji will write a new one from the first prompt, and won't keep your title.Replace titleContinue on host…Continue on another hostHostNo connected hosts. Add one under Settings → Hosts.MoveCopyThis session becomes read-only here and links to the new one.This session stays here unchanged.Measuring changes…Packing changesMove failedMove canceledCancel moveTry againThe session must be idle with nothing queued or waiting for an answer.The session's folder is not a git repository with commits.The repository has no origin remote.Repositories with Git LFS files stay on this host.Repositories with git submodules cannot move.Resolve the merge conflicts first.ReviewMirror to local checkout…Mirror to local checkoutLocal checkoutFolder of a clean checkout of this repositoryChoose…Checking the checkout…LiveOnceFollows the session's commits and edits until you stop it. Editing the checkout pauses it.Copies the workspace as it is now.Start mirrorlivesyncingapplied onceMirror pausedLocal changes detectedToo large to mirror; push the branchSync failedPauseResumeStop mirrorMore workspace actionsSplit viewOpen in external editorLabelsTasksOpen in AutomationsDeclineChecks failedMerge conflictBehind the base branchOpened by this sessionNot found, or no access with the signed-in accountRate limited; retrying laterStatus could not be readDeleteCopyNew messages wait in the queue until the limit is raised.Raise limitContinue onceNew limitminturnstokensThinkingOutputStart a conversationDescribe a task, reference files with @, or run a slash command.Ask a session to work on this workspace...ProviderModelModeThinkingAttach fileDictateStop dictationDictate · hold for a voice conversationSession configurationSlash commandsPermission requestedAllow onceAllow alwaysDenyFocus the attention slotApprove, or open the next workspaceApproveNext cardPrevious cardBack to the composerOpenType a reason and send to denyAuto review could not run, so this action needs your confirmation.Auto review never approves access to credential or key files.Auto review never approves writes to system directories.Auto review never approves commands run with elevated privileges.Auto review is unavailable, so the actions it checks need your confirmation. Choose a reviewer model in Settings, or switch to Full access to avoid interruptions at higher risk.Ask before risky toolsRead-only exploration and planningApprove safe actions, review the rest, ask only when riskyApprove every edit and commandUnifiedSplitUncommittedStagedCommitsStage allUnstage allStageUnstageDiscardCommitCommit message...Working tree cleanAdd review commentPost as PR reviewResolveReopenResolvedOutdatedSentSend comments toNew sessionSend comments to sessionClear allClear all notes?Show commentsAllLocalPRNo commentsComposerQuote in the composerQuoted in the composerTo sessionSend to new sessionSend to…Next filePrevious fileNext changePrevious changeReviewChecksAll applicable checksRun reviewSome repository checks could not be readSelect a session whose changes to reviewAdded to the review already runningReviewing changes…passedchanges requestedReviewer stopped without a verdictSend to sessionOpen in diffOpen reviewerDismissSends when the session is idleReviewerInfoWarningErrorBranchPushPullFetchAll branchesCommitsPull requestNo open pull request for this branchCreate pull requestChecksCreated pull requestFilesChangesNew fileRefreshSaveRevertUnsavedSelect a file from the explorer to editNew terminalClearKill terminalProfileBackForwardReloadMobile viewEnter URL (e.g. http://localhost:3000)GoRunStopRestartNo scripts configured for this workspaceRun or stop the projectLet a session set them upThe scripts in kaji.yaml could not be loadedProjectsNo projects yetNo archived workspacesAdd projectSelect a projectDirectory pathNameWorktree setup commandShared directoriesWorkspace cleanupUse global rulesOffCustom rulesShipBranch and pull requestPush to trunkCustom promptShip promptRemove projectProject savedNo schedules yetNew scheduleCron expressionPromptPauseResumeRun nowDeleteNo sessions yetImportGeneralAppearanceHostsProvidersChat and panesTerminalVoicePluginsKeyboard shortcutsAppearanceSystemLightDarkInterface sizeCode sizeTerminal fontSystem monospacedTerminal font sizeSame as code sizeDark colorsLight colorsKajiCursorBlockBarUnderlineBlinking cursorImport from another terminalTakes its font, cursor and, from Ghostty, its themeWorkspace tabsPress Enter to sendSend messages on Return; use Shift+Return for a newlinePrivacySend crash reportsReports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.Sign in to TailscaleSign outConnecting to Tailscale…Approve this device in the Tailscale admin consoleSign in to the same tailnet as your computer first.Use HeadscaleUse TailscaleHeadscale server URLContinue in browserSign in to connect your phone over Tailscale.Tailscale is offlineHost networkThis deviceThis pairing link has no address Kaji can reach. Create a new one on the host after signing in to Tailscale.This is not a Kaji pairing link.Scan a Kaji pairing QR code.Scan QR codePairing linkCopy linkReadyNot installedAdd custom ACP providerInstall pluginNo plugins installedSaveCancelCreateConfirmCloseRenamePinUnpinOpen in new windowUndoArchive workspace?This workspace has uncommitted changes or unpushed commits. Archiving removes its worktree.This workspace has uncommitted changes. Archiving keeps its folder and files as they are.Waiting for the daemon's pairing offer…Pairing link copiedDelete item?This action cannot be undone.Welcome to KajiOne native workspace for Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, and ACP coding agents.Open a projectTry interactive demo workspaceConnectShow QR code and E2EE pairing link for mobile clientsNew branchDeleteWorkflowsUsageProfiles & SkillsPromptsTunnels & HubSession automationBrowser & computer accessAll offSessionsCodeConnectionsModels & permissionsWorktrees & cleanupIntegrationsDevicesDaemonAboutLocal updateChoose Kaji source…Build and verifyUpdate Backend (no restart)Update App (restart UI)Swap backend nowRoll back backendBuilding and verifying…Restart and useRoll backOriginal versionWaiting for tasks to finish…Checking…Only build source you trust.Requires the local daemon managed by Kaji.VerifiedCommitted versionVersionOpen-source licensesSoftware UpdatesCheck for updatesUsage & QuotasReal-time rate-limit windows, billing pools, and local daemon token/cost totals across enabled usage sources.RefreshTotal SessionsTotal TokensRecorded SpendNo usage sources enabled. Enable usage plugins in Plugins.QuotasResourcesNo sessions, terminals or scripts are running.MemoryCPUNameOtherSessionTerminalScriptEndStops the session's running turn and every process it started. The conversation stays.Closes the terminal and every process running in it.Stops the script and its process group.Memory is slowing sessions downAlmost out of disk spaceMachine overloadedStopHideUntil it clearsFor 1 hourUntil tomorrowAuthor and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers.Saved WorkflowsNo workflows saved yet. Load a sample or write your own YAML.Sample YAMLGate SampleYAML Workflow EditorSave YAMLExecution HistoryNo workflow runs yet.RunCancelApproval RequiredSession ProfilesSave reusable provider, model, mode, reasoning effort, and system prompt presets.New ProfileProfile name (e.g. Go Reviewer)System prompt instructions…ApplyDiscovered SkillsSKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.No skills discovered for this workspace.Voice, Dictation & Two-Way SpeechVoice settings savedDictate prompts and hear replies aloud.Speech recognitionSystem defaultServer (Whisper)On device (X-ASR)Chinese and English. First use downloads the model and runtime.Preparing X-ASR…X-ASR is ready. Press the microphone to dictate.On-device recognition is unavailable on this platform.Two-way voice mode (auto-send dictation & speak replies)Prefer microphone + server Whisper STTTest TTSStop AudioNetwork TunnelsExpose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.Start TunnelStop TunnelHub Connected Hosts & Directory SyncRegister remote Kaji daemons to monitor health/latency and sync directories.Add HostProbe AllHost name (e.g. Mac Studio)Daemon URL (e.g. http://100.64.0.2:6767)No connected hosts registered yet.Push NotificationsManage registered mobile Expo/webhook push devices and send test alerts.Send Test PushKaji testPush notifications are working.Push device registeredNo push devices registered yet.Plugin SettingsCustom binary path (optional)Global Chat SearchSearch chats, or narrow with provider:, file:, in:title, after:3d…Type to search conversation timelines.No matching chats.TitleMessageToolFilecommit: needs commit trailers, so it filters nothing yetSearch in FilesSearch file contents…Match caseMatch whole wordUse regular expressionType to search across the workspace.No results found.Open a workspace to search its files.Searching…Invalid regular expression, searching as textWorkspace LabelsNew label name…Assign to Current WorkspaceOpen Pull RequestsNo open pull requests found.Load PRsNew TabFind in file…Replace with…ReplaceReplace AllShow KajiQuit KajiProfileSubmit AnswerCustom answer (optional)…Attach filesApprove Plan & ExecuteRequest ChangesFeedback or requested changes…Tool Call DetailsCopy OutputInputOutputFile ChangesRewind SessionConversation onlyFiles only (Git checkpoint)Both conversation and filesRewind NowRewound the conversationRewound the filesRewound the conversation and filesSubagentsModel BrowserSearch models across all providers…Import Historical SessionResume sessionRecentPRs & issuesArena…Start demoSnooze…No prompt to rewind toNo conversation to exportStarted a fresh conversationFilter sessions by title, provider, or path…Realtime Voice SessionListening…Listening… speak into your microphoneVoice dictation is on, but native speech recognition isn't available hereThinking…Speaking…End VoiceMute / UnmuteSwitch HostWorkspace DetailsNameStatusWhat is happening in this workspaceCreated in the appCreated from the CLICreated by a sessionCreated from another deviceCreated by a scheduleCreated by an arena runEdit ProjectKeyboard ShortcutsArchive (keep files)Archive & delete worktreeArchive anywayBinary path overrideInstall / UpdateInstallation OutputAttachment PreviewDevTools ConsoleInspect DOMList LinksClearEvalRun JavaScript expressions against the active WebView or click Inspect DOM.Cross-Host Directory Sync/local/workspace/remote/workspaceRemote host ID or name (blank = local)Push →← PullSyncing…This workspace is archived. Restore it to resume active work.Restore workspaceSome of its files may already be gone.Find in conversation…Export conversation as MarkdownConversation Markdown copied to clipboardExpandCopy HTMLVisual HTML copied to clipboardSave as…This visual is no longer availableOpen link in your browser?OpenWorkerNoneWorkingBackground workIdleThe process that runs this session. Kaji starts and ends it by itself.No worker runs for this session. Its next turn starts one if it needs it.StateCurrent turnVersionProcessAttached to daemonThe daemon runs another build. Once this worker has no work left, the next turn starts a new one.Context Window BreakdownInput tokensCached input tokensOutput tokensEstimated costCompact contextCompacting context…CompactedAuto-compactedContext window full, compactedCompaction failedCompaction canceledStarted a fresh session with the chat historyThis provider cannot compact nativelyStart a fresh session seeded with this conversation's chat history instead? The conversation stays as it is.Start fresh with a handoffAuto-compact offAuto-compactDefault (off)OffSystem DiagnosticsCopy diagnostics JSONDiagnostics report copied to clipboardAttach to chatCopy relative pathRename…Reveal in file managerSave to this computer…Save to this device…Drop files to attachImages and source files will be uploaded to the active sessionCEO StudioEnd shiftReturn to deskOff dutyAcceptance criteriaWhat will you check at sign-off?Request changesReturnedRevision notesWhat should change, and how?Send to original teamPrevious deliveryOperationsAssign workAccepted todayTo reviewCurrent stageChoose a live lead for this projectAll workDemoDeliverablesFull reportCollapseIn progressCompanyMembers · 2–64Budget · USDTeam sizes · Dev=5,QA=3LeadInvalid budget or team sizesPauses on reported cost. In-flight turns may cost more.Raise budget and resumeManageAdd memberTransferReplaceWithdrawReworkGroupRoleAssignmentSet concurrencyConfirm changePrerequisite IDs · comma separatedRestore baselineRestore deliveryRestore in new workspaceOpen restored versionCompanyProjectsTeamsSystemsPreviousNextTurnsAvg timeFailure rateMilestonesProduct planningProject hubGame designPrototype designTechnical directionVersion planningUser researchNarrative designProduction supportSchedulingQuality planningReview roomPrototype loungeEngineeringEngineering hubEngineTechnical artGame clientServers and infrastructureProfiling labToolsPlatform supportBuild operationsNetworkingIntegration roomMultiplayer labArt productionGalleryStoryboardsCharacter artEnvironment modelsVisual effectsRender labMotion captureUI designAsset librarySound effectsRecording studioScreening roomQA & publishingLaunch controlAcceptance QAStore designTest automationReleaseAnalytics controlMarketingSupport and device labLive operationsComplianceLaunch reviewPlayer labMeet leads before dispatchMinutesProject experienceplus one turn per lead and one for minutesProject libraryContinuous checksRelease workflowsMeeting agendaParallel turnsEstimated session turnsEnter 2–64 members and a parallel limit from 1 to the team size.Swarm officeKaji swarmParallel work and peer reviewMultiple model calls · Higher quota useShared boardReviewDelegate to AGYParallel work and review · High quota useEnable the Antigravity plugin and install agyRun swarmLive boardAccepted · 7 daysLatest updatesWork by floorGo heapNo model usage reportedAssigned desksOffice overviewCurrent locationFrame rate · 30 sNo assignments yetFloor capacityLiveSyncingClosedFloor mapProject boardCEO officeHire a specialistEmployee nameExpertiseAppearanceEmployee fileSave employeeManagerHome seatDeliver across teamsMeeting → Design → Engineering → Testing → Review · Up to 3 parallel engineers on Git projectsHandoffsFloor finishOakSlateSea glassPlantersAtriumExhibitionLibraryCoffee barSave for laterBacklogOpen briefConfirm deletionSave the open brief in this department first.The original project or workspace is unavailable.Verification commandRunning checksNo checks runRun in the checkout after delivery, e.g. go test ./...Checks passedCheck failedRecheckfilesResume taskProvider · blank inherits leadModel · optionalImplementationWaitingIntegratingIntegratedBlockedAfterReview & commitPull request & CIHiredActivityNext open seatAll seats filledAll employeesStaffRunningDecisionsBlockedEmployeeDepartmentMilestones acceptedReported today (USD)AvailableInboxNo pending decisionsAll productsRevise briefDepartment historyTeamFurnishingsDaylightAfter hoursGame R&DHeadquartersProductEngineeringLaunchDesignMeeting roomLoungeReceptionDataMarketingSupportOperationsSecurityWelcome back. Here is what every department is working on.How will we know it works? I’ll define the metrics, check the tracking and read the numbers.Who should hear about it? I’ll write the positioning, launch copy and an announcement draft. Nothing gets published.What will users ask? I’ll write the FAQ, troubleshooting steps and reply templates.What keeps it running? I’ll tighten the build, CI, configuration and monitoring. Nothing gets deployed.What could go wrong? I’ll review the risks, fix what is safe to fix and rank the rest.No assignment yetGoWho is it for and how should it feel? I’ll sketch the flow, screens and visual details.What do we need to decide? I’ll gather the team, weigh the options and record decisions and owners.Take a break. Everyone off duty is here. Pick someone to chat with.RestingAt workNo one is hired yet. Hire a lead in any department.Who are we building for? Give me an idea and I’ll find the right team.What should we build? I’ll split the work and check the result.What must work before release? I’ll organize testing and prepare release notes.CEO ConsoleFirst person · VOverhead · VTap to walk or meet a teammate  ·  Drag to look around  ·  WASD move  ·  F talkHiring limitDescribe a product or request a revisionCommission teamPractice folderDemo team · simulated work onlyLive sessions use the lead’s permissions and may incur provider charges.Hire on dispatchContinue in this workspaceNew productRecruitingIn productionLead reviewCEO reviewStoppedAcceptedAccept milestoneTalk to employeeStop assignmentMilestonesProduct complete · All four departments acceptedTeam deskWorks in the selected folderNew isolated worktreeWaiting for handoffYour first commission starts the company timeline.Session FleetHomeMoreSpacesSession Fleet & KanbanSupervise parallel worktree lanes, review blocked approvals, and adopt winning implementations.Active LanesKanban BoardCleanupParallel ArenaRunningNeeds InputIn ReviewDoneActive PortsParallel Worktree ArenasAdopt WinnerOpen LaneMergedInactiveLocal workLargeVerdictSizeActivityNameMeasure disk usageRun rules nowSelect allWorkspaceVerdictLast activeSizeReclaimableGitReasonNo worktrees to clean upArchivedDeleteArchiveKeepTodayCleanPR mergedInactiveFinished schedule runFinished arena lanePicked by handMain checkoutCleanup is off for this projectNo cleanup rule is onPinnedNo rule matchesActive in the last hourSession runningTerminal running a commandSetup runningSchedule run in progressAnother workspace uses this folderPull request openUnpushed commitsLocal files not in the main checkoutGit state unknownAlready archivedWorkspace no longer existsRetryKept branchesGit kept these branches because they are not merged. Deleting one discards the commits only it holds.TodoIn ProgressIn ReviewDoneAdd cardTitlePromptAttach filesStartOpen chatSend backWhat should change?AcceptEditMore actionsNeeds youRunningIdleStartingMove leftMove rightProjectBoardNew boardAuto-runCards in progress at onceBoard settingsNameProviderModelBase branchArchive the workspace when a card is acceptedActive-first sortHide automation-createdHide CLI-createdHide other-device workspacesCollapse nested workspacesExpand nested workspacesGroup by projectSearchDisplayBranchSourceFilter by titleManage labels…Nest child workspacesGroup by project?ApprovalQuestionLimitNoticesParallel Worktree ArenaEnter a prompt to launch the arena lanesCreate or select a base workspace firstBroadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result.Base workspace / repositoryDescribe the feature or fix to race across parallel worktree sessions…Add laneLaunch Parallel LanesSaved workspace environmentDesign ModeClick any element in the page to capture its selector, HTML, and computed CSS for your session.Pick active elementDescribe the visual tweak you want…Send to SessionPortsNo listening TCP ports detectedPreviewWorkspace Environment (.env)Automatically injected into this workspace's terminals and scripts.Add variableKEY_NAMEvalueSync .env fileSecretsInjected into sessions, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back.Masking happens in Kaji. A model still sees a value its session prints, because the provider receives the output first.No secretsAdd secretReplaceSECRET_NAMEValueShow value while typingUpper-case letters, digits and underscoresShort values are masked wherever they appear, including normal words.All workspacesProjectWorkspaceSplit rightSplit downClose paneSwap with next paneBalance splitsZoom paneZoomedReset terminalCopy all outputCopiedDrop to insert the pathExitedRestartConnection lostIssuesNo open issues loaded (requires gh, glab, or tea signed in to this repository's forge)Start WorktreeSend Failing Checks to SessionAccessConnected clientsThis sessionPaired devicesNo paired devicesOnlineOfflineRevoke accessInvite a deviceOwnerFull control, including access and daemon settingsOperatorRun sessions, edit files and terminals, manage workspaces and automationsViewerRead workspaces, sessions, and daemon statusCustomCreate invitationCopy linkInvitation link copiedPending invitationsCancel invitationThis session can't manage accessLocalDirectDesktop appMobile appBrowserCommand lineMCP clientExternal agents (MCP)No external agents connectedConnect an external agent (MCP)…NameClaude Code on laptopRead onlyInspect workspaces, sessions, schedules, and chatsSupervisedAlso start, message, and stop sessions that ask before risky toolsFull accessAlso manage workspaces, terminals, schedules, and approval-skipping sessionsSign-in lastsCreate sign-inListen addressTunnelPlain http on a network address sends the token unencrypted. Use a tunnel or a loopback address.Copy a command now: the token is shown only once.Claude CodeCodex CLIKeep KAJI_MCP_TOKEN exported in the shell that runs CodexOther MCP clientsCopyCommand copiedExpiredCreating workspace…Starting session…Sending prompt…Load earlier messagesLoading messagesUpdating messagesReconnectingCouldn't refresh session history.RetryJump to promptNo prompts yetMark as readMark as unreadNeeds youDraftsWorkingSnoozedDoneDoneAll clearNothing needs you right now.SnoozeIn 1 hourIn 3 hoursTonightTomorrowNext weekIndefinitelyCustom…Wake nowSnooze untilTimePick a time within the next year.Needs permissionHas a questionFailedWaiting for usage limit resetReady for reviewWorkingWriting codeRunning testsCompilingReadingRunning commandWaitingSnoozedIdleMute notificationsUnmute notificationsStays in the list, without notificationsFor 1 hourUntil tomorrowAlwaysNotifications mutedColorNoneVioletSkyEmeraldOrangePinkIndigoTealRedAmberBlueNotificationsEnable notificationsReceive notifications from sessions and terminals on this deviceAll notifications are paused on this devicePlay soundPlay a sound when a notification arrivesSoundSystem defaultChimeBellPopChoose file…Preview soundCould not play the soundVolumeTest notificationSendSentNot shownKaji notifications workSessions and terminals will notify you like this.EventsSession needs permissionApprovals, plans, and questionsSession erroredWhen a session stops with an errorSession needs attentionSession finishedWhen a session completes a turnTerminal needs inputWhen an agent in a terminal is waiting for inputTerminal finishedWhen an agent in a terminal finishesPrompts from muted workspacesPermission requests and questions still notify when a workspace or session is mutedSystem permissionAllowedDenied in system settingsTurn on notifications for Kaji in System Settings › Notifications.Unavailable on this platformAllowCould not reach the daemon. Open the session to answer.This request was already handled or has changed.SessionsSessions that are running or waiting for you.Live ActivityShows running sessions by title on the Lock ScreenApprove from the Lock ScreenShows short commands there, with Allow once and DenyShows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runsWaiting for approvalWaiting for an answerFinishedSending…Not confirmed. Open Kaji to answer.while Kaji runsNo sessions runningSession toolsKaji tools for sessionsSessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.OrchestrationSessions, queues and providersWorkspacesWorkspaces, scripts and terminalsSchedulesPull requestsComputerBrowserVisual repliesCharts, tables and diagrams sessions show in the chatSame as the main sessionDefaultProvider detailsEnabledDisabledUpdateUp to dateUpdate status unknownUpdateRefresh modelsCheck for updatesDiagnosticsRemoveModels shown in pickersCopyACP agentsFilter agentsAddAddedEnter a profile nameMCP servers must be a JSON objectEdit profileEdit ProfileDescriptionModelModeThinkingMCP servers (JSON)TasksBackground workShellMonitorHeartbeatBackgroundStopStopping…Archive finishedOpenArchiveDismissDetachDetach subagent?Parent sessionRunningIdleWaiting for resetCompletedFailedCanceledAwaiting approvalNo activity yetOpen subagent transcriptSide chatSide chatsAsk in side chatAdd to chatOpen in main viewAsk about this conversationAsk a quick question while the session keeps working.The side chat has no answer yetOpen a session to start a side chatOpen a session to compact its conversationThe AnyTLS server hung up. Check the AnyTLS password.The side chat is waiting for your answerOpen in splitToggle session splitSwapOpen in main viewUngroupNo messages yet.Message this sessionNo other session to open beside this oneWorktree setupRunningCompletedFailedNeeds approvalSetting up this worktree…Worktree setup failed.This repository's setup commands run only after you approve them.DetailsRun setupLinkedSkipped: outside the repositorySkipped: not in the main checkoutSkipped: not a directorySkipped: not ignored by gitSkipped: already in the worktreeSkipped: could not linkRun againCommands to approveThe worktree folder for this workspace is missing.This workspace is archived and its worktree was removed.Restore worktreeThe workspace folder no longer exists.The project for this workspace no longer exists.The source repository is missing, so the worktree cannot be restored.MergeSquash and mergeRebase and mergeAuto-merge with squashAuto-merge with merge commitAuto-merge with rebaseDisable auto-mergeAuto-merge enabledAuto-merge disabledCommit hook failedPush rejectedMerge stopped on conflictsRebase stopped on conflictsCherry-pick stopped on conflictsUnresolved conflictsExtra instruction (optional)Send toFix with sessionRename branchArchive workspaceShipShip this work?Session: a new sessionShippingApproveAnswerStopResolve with sessionReview changesCommit & pushCommit…PublishSend failed checks to sessionMergeArchiveMerge methodSquashMerge commitRebaseStashForce pushMore delivery actionsNot a git repositoryDetached HEADRebase firstDraftNot mergeableUp to dateNo changesNo remoteNot pushed yetOn the default branchAlready openCommitting…Pushing…Merging…Pulling…Rebasing…Stashing…PushedCommittedPulledRebasedStashedRun the Ship actionShow outputOutputCommit changesRestack commitsView commitsRestack changed the codeReset to previous HEADKeepReset to the previous HEAD?Kept the rewritten commitsBase branchClose commit diffFailed jobsNo failed job logs are available for this checkOpen in browserSend logs to sessionReviewsNo reviews or comments yetBranch vs baseHide whitespaceBinary file not shownFile too large to displayDiff size limit reached; some files show stats onlyLatest turnTurnsIn progressNo session turn with a checkpoint yetThis turn's checkpoint is no longer in the repositoryShared worktree: other sessions ran here during this turn, so their edits are includedHide testsFile orderOrder: treeOrder: importanceApply updated file orderLarge generated change not loadedBeforeAfterToo many changes; this file was not loadedLoad diffOnly test files changedChanged filesCopy pathOpen in editorView this versionRead only, as it was after this changeViewedChangedCollapse fileExpand fileExpand or collapse folderView this turn's changesActivityNo reviews or comments yetLoading activity…ChecksAdd to chatCheck outOutdatedApprovedChanges requestedCommentedReplyWrite a reply (Markdown)Send replyResolveUnresolveReviewReview summary (Markdown)CommentApproveRequest changesSubmit reviewReview submittedAllow scriptsOpen Merge RequestsNo open merge requests found.Create merge requestRun a board card in this chatGenerateGenerating…Generate commit messageCommit message, or leave blank to generatePull request title, or leave blank to generateDescribe your changes, or leave blank to generateMetadata generationThe model and instructions used for workspace titles, branch names, commit messages, and pull request draftsModel selectionAutomaticManualKaji picks a fast available modelChoose the model Kaji usesModelOnly this model is used. If it fails, Kaji does not try another modelChoose a modelInstructionsApplied to all generated metadata on this hostExample: Write in Simplified Chinese. Keep phrasing consistent across titles and commits.Unable to update metadata generationAuto reviewThe model that reviews tool requests of sessions in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation modelReviewer modelA small, fast model keeps reviews within their 10 second limitAutomaticUnable to update auto reviewLimitsTime spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one session with kaji session limits.Turn time limitStops a turn that runs longerTurn cost limitStops a turn that costs moreCost cap per sessionHolds a session's next turn until you raise its capSubagent turn budgetFor sessions another session creates without a budget; they are warned at 80%Subagent token budgetSubagent cost budgetOffChanged on diskFile deleted on diskThe local buffer was preserved. Choose which version to keep.The open copy is preserved.OverwriteReloadPreviewSourceReveal in filesThis file is binary and cannot be shown.Web preview is not available on this device.New folderDuplicateFilter files...No matching filesTerminal finishedTerminal needs inputAgent workingAgent finishedAgent needs inputRename terminalTerminal nameFind in terminalFindNo matchesNext matchPrevious matchNew terminal from profileLaunchChat sessionBlank terminalTerminal agent hooksStatus and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.Workspace cleanupMerged pull requestsDelete a worktree as soon as its pull request mergesInactive workspacesOffWhen inactiveArchiveDelete worktreeFinished schedule runsFinished arena lanesKeep worktrees withAny local filesUncommitted or unpushed workUncommitted changesEdit scheduleName and prompt are requiredCadenceEvery minuteEvery hourDaily 9:00Weekdays 9:00Mondays 9:00Monthly on the 1st 9:00Last day of each month 9:00Custom cronFixed intervalOnly on eventsIntervalTime zoneTargetNew session each runExisting session (heartbeat)SessionChoose the session to send the prompt toProviderModelModeThinkingMax runsRun inCurrent workspaceNew workspace per runNew worktree per runArchive when finishedPre-run checkExit 0 runs the session, exit 2 skips the runCheck timeoutSilent runsNotify only when the session asks for youWebhookOffEventsWebhook run limitPauses the schedule once reachedURLAppears once the schedule is savedLocal only; open a daemon tunnel for outside sendersSecretShow onceRotateCopy it now; it is not shown againAlready shown; rotating replaces itCopiedPull requestRun when itChangesIs mergedGets reviews or commentsHas new CI resultsChoose a webhook or a pull request to run on eventsOn eventsCompletedPausedRunningFailedSkippedQuietAlertedInterruptedStartingHealthyUnreachableStatusStoppedManaged by the appStarted outside the appUser serviceRemote hostRestartRestarting…StopStartKeep running after quitSessions keep working when Kaji is closedResource warningsWarn in the sidebar when memory, disk or CPU runs short.Manage built-in daemonApplies at next launchConfirm quit while sessions runQuitting asks twice when it would stop running sessionsKeep computer awakeOffOnWhile sessions runKeeping the computer awakeRunning workAn update restarts the daemon only after this work ends. Terminals stay open across the restart.Idle, This feature requires a newer backend daemon. Update or restart the daemon to continue.Update restarts per dayUpdates past this many daemon restarts in a day wait until the next day.Restarts as soon as the daemon is idleThis app needs the daemon restart to work fullyLetting running work finish…Restarting the daemon…It did not start last time; Restart now tries againRestart nowDismissRestart the daemon now?Restarting now stops this work:Keep daemon & quitRun as a login serviceStarts the daemon at login with launchd or systemd and restarts it after a crash, without the appRunning daemonsLoad balancerClients and workers connect only to it, and it picks the daemon for each of themDoes all work, without a load balancerActiveDrainingUpdatingWaitingFailedThe load balancer sends all work hereThe load balancer sends no work here; leaves when its scripts endStarting; the load balancer sends work here once it is readyLast changeDaemon updatesThis daemon is updated by the app that started itThis is not an official release, so it does not update itselfLooking for a newer releaseThis is the newest releaseAutomatic updates are offA local build is selected and staysThe first check runs soonUpdate nowDrainRoll backStop scriptsDrain this daemon?The load balancer moves all work to a fresh daemon of the same version. Sessions, terminals and scripts go on, and open connections reconnect.The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it.LogsView logsDaemon logsNo log lines yetRefreshCopyLogs copiedOpenCopy daemon reportDaemon report copiedCommand-line toolNot installedNot included in this buildInstallUninstallkaji command installedUpdate modeAutomaticNotify onlyOffRelease channelStableBetaPairing linkSSHAnyTLSAnyTLS server or linkAnyTLS passwordCertificate fingerprint (self-signed only)Computer's address on its networkPairing link or daemon passwordSSH hostSSH portDaemon portDaemon passwordShow passwordHide passwordSSH config hostInstall / start KajiSetting up…Run as a serviceDoneSet upThe host's OS or CPU is not supportedNo Kaji build for the host's platform: set remote_install.url_template in config.yamlCould not get the official Kaji release for this host. Check your connection, or set remote_install.url_template in config.yamlThe host could not download KajiThe host's sshd forbids TCP forwarding (AllowTcpForwarding)The host key changed: remove the old key from known_hosts if this is expectedSSH could not verify the host's key: connect once with ssh in a terminal to see whySSH authentication failed: add your key to ssh-agent or the SSH configThe host is unreachableThe host runs work that an update would interrupt, so its daemon was not updatedThe host has a newer Kaji. Update Kaji on this computer firstSetting up Kaji failedIts sessions and terminals keep runningThis editor cannot open folders over SSHWorkspaces on this host are not reachable over SSHOther hostsConnected devicesThis deviceDisconnectDirectory, git:owner/repo, Git URL, or npm:packagePlugin sourceRun installed pluginsInstalled plugins are trusted, unsandboxed code that runs on the daemon host.InstalledBuilt-inRunningStartingFailedStoppedOffDetailsReloadPlugin reloadedPlugin installedRecent outputNo output yetHooksCan rewrite or cancel each prompt before the session receives it.Can approve or deny tool requests before auto review or you see them. Sessions in Full access never ask.Can ask an idle session to continue, at most 3 turns in a row.Check for updatesUpdateUp to dateUpdate availablePlugin updatedOnly Git and npm sources can updateColor themeDefaultActionsOpened by sessionReset viewportCopy browser host nameSession browser toolsLet sessions open, read and control browser tabs through the browser_* MCP toolsContinue after usage limits resetWhen a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resetsSend review findings automaticallyWhen a review session finishes with findings, send them to the reviewed session once it is idle. A repository's kaji.yaml review.auto_send overrides thisAuto-compact contextOnce a finished turn fills a session's context window to the threshold, compact it with the provider's native /compact before the session continuesAuto-compact thresholdAuto-compact instructionsWhat the summary must keepMuteUnmuteMutedTranscribing…Send voice mode to a voice assistant sessionVoice assistant providerLanguageLocal speech modelsDownloadRetryDeleteInstalledIn useState Machine SampleNoteOrchestration SkillsNot installedUp to dateUpdate availableInstallUpdateUninstallRemoveKeepNo session to archiveReorder messageMove to frontMove upMove downMove to endThe queue changed. Check the order and try again.Removed from queueRestore to draftsShow full messageCollapse messageEditThe message is already being sentWaiting to sendShare to KajiHostExisting sessionNew sessionWorkspaceMessageSearch sessionsNo sessions matchThe host is offline. The message waits and sends when it connects.DiscardSendRemove filefiles cannot be shared into this version of KajiStash promptStashed promptsDelete stashed promptReplace your draft?The composer already holds a draft. Replacing it discards that text.ReplaceSend optionsMore…More chat actionsStart in backgroundSend and start new sessionSteer running turnMessage sentAttachments cannot join a running turn, so the message was queuedRestore promptPaste as textQuoteReference in promptCopy prompt linkPrompt link copiedSaved promptsNew promptEditReset to defaultBuilt-inThis hostRepositoryEditedNameLowercase letters, digits and dashesTitleDescriptionTemplateVariablesFieldsAdd fieldRemove fieldLabelTypeChoices, comma-separatedDefaultRequiredTextLong textChoiceYes or noNumberNew session settingsUsed when the prompt starts a session; empty ones keep the composer's choiceComposer's choiceInsertRunOpen a workspace to run a promptSave as prompt…The prompt is removed from this host for every client.Your edits to this built-in prompt are discarded.This link's prompt holds only hidden charactersThis link names a repository Kaji cannot readOpen a project to use this prompt linkComposerEverywhereOutside text fieldsListsAttention slotsReviewDispatch barNext rowPrevious rowOpen rowSelect rowMute or unmute rowGo to the dispatch barDone and nextDetail levelChat displayHow much of a session's work the chat showsFullCollapse tool callsCollapse turnsChat outlineShow an outline for jumping between promptsThoughtandView turn detailsResetMay have run outLimit reachedAccount usage limit reachedCancelResume at resetResume nowDetailsUsage restored, continued automaticallyGoalGoal pausedGoal blockedGoal limit reachedGoal waiting for usage resetTurn limit reached. Raise it to resume.Token budget reached. Raise it to resume.PauseResumeClear goalSelect a session to give it a goal/goal does not take attachments/goal <objective> sets a goal; /goal pause, resume or clear controls itUndoAbout KajiAdd projectSessionArchive project workspacesArchive with nested workspacesArchive workspaceBackCloneClone into folderInto the host's home folder (~)Close tabs to the leftClose other tabsClose tabs to the rightClose tabCopy file pathCopy resume commandCustomizeCycle themeDiscardDiscard unsaved changes?Find in paneFinishFocus mode/path/to/folder or ~/projectsChoose a folderActionsSessionArchived workspacesGroup by projectGroup by statusFilesNavigateWorkspace panesSidebar groupingGroup and filterTabsInterrupt sessionInwhat should the session do?Describe a taskDispatchDispatch and staySearch projects, owners, paths or branchesGroup by repository ownerOther projectsNo matching projectsDraftSearch local branchesDefault branchNo matching local branchesProject toolsProjectHostHostsAll hostsOfflineAgentWorktreeOther location…Manage projects…ReadyMore actionsTry demoLast turnReplyReply to the sessionDeny with a reasonShow all sectionsNew terminalToggle ReviewToggle TerminalWorkspace tabNew windowNextNext tabNext workspace that needs youNext workspaceNo projectNo recent sessions outside your projectsChoose a themeReview your setupChoose a projectChoose a default agentNo agents availablePairing code unavailableAdd your project or try a sample on the next step.First taskRun sample taskKaji Demo Agent will summarize a temporary project on this host. No account or API key required.Run taskUse an exampleSummarize this project and explain how to run it. Do not edit any files.This task uses your provider account and may incur charges.Finish setup to review attachments or multiple sessions on Home before sending.Default agentWelcome to KajiOpenOpen in new windowPanesParent folderScan the pairing code with Kaji or Paseo on your phone to follow your sessions away from your desk.PinnedPin workspacePress keys…Previous tabPrevious workspaceDisabledNot installedReadyProvider settingsReading session history…Record shortcutReload sessionRenameSearch repositories or owner/repoEnter a repositoryGitHub repositoryReset allReset to defaultThis session has no resume commandReveal in filesSearch filesSearching files…Search shortcutsSelectSelect allShow moreSkipSuggested from session historyCloneFolderNew folderClaudeGhosttyMidnightPure blackThemesZincUnassignUnassignedUncommitted changesUndo Done, Snooze or ArchiveSome local files could not be checkedWhat's newKeyboard shortcutsHome (was Bots)Keep previous shortcutsSession link copiedCopy session linkArchivedMentionsCommands and promptsSkillsIssues and pull requestsBotsNew botNew bot groupPersistent AI teammatesCreate a bot with its own soul, memory, work items, Look Around suggestions, and connectors.HomeItemsMemory & SoulAccessMemoryConnectors & AccessPauseResumePausedLook aroundSuggestions from Look AroundNo open suggestions yet. Run Look Around to scan read-only for next steps.AcceptDismissNeeds youNothing waiting on you right now.In progressWaitingPlannedClosedReply to wake this bot...Send replyAssign to meHand offCloseAsk this bot anything...SendNew work itemWork item title...Add itemSoul (SOUL.md)Memory (MEMORY.md)Run memory upkeepMemory tidiedMemory is already tidyUndo last memory editMemory topicsAbilities (skills)Permission modeAsk before actingAccept editsAutoFull autonomyConnectorsAdd connectorRotate keyNew webhook signing secret (shown once)Who can askOnly you can ask this bot.Allow requesterKeep only meMembersMessage group, or type @ for bots / @all...Send a message to start collaborating, or type @ to route to a specific bot or @all.From scratch24 TemplatesImport folderAllCodingReleasesSupportPlanningOpsUse templateNameHandlePurposeSource folder pathScan folderImport bot (schedules paused)Comes overStays behind (never imported)Create bot groupBotsEnable botsShow Bots in the sidebar and run proactive Look Around and memory upkeep. Disabling keeps bot folders on disk.Default permission modeDefault Look Around intervalDefault memory upkeepDailyWeeklyOffauto-generated if emptyOptional pasted reply from another bot tool...topic-slugMarkdown note...skill-slugSkill instructions (SKILL.md)...#channel or org/repoU12345 or @usernameDisplay nameLive bot sessionNew chatDelegate workerStartLooking around…Its items, suggestions, connectors and access rules are deleted. Its folder stays on disk.The group's chat history is deleted. Its member bots are kept.Clear chat history?Task for isolated git worktree worker...Active workersBot folderHand off to bot...CopyDismissOpen full chatAll botsskipped secretsredacted linesSaved SOUL.mdSaved MEMORY.mdRestored previous MEMORY.mdCopy URLEdit membersCreate a bot first to add members.Bot settingsLook Around intervalMemory upkeepGroupsOptional workspace titleCreate isolated Git worktreeRun this session on a separate branch without touching your main checkoutfeat/my-task (auto-generated if blank)Initial prompt (optional)Describe the first task for this workspace's session...Provider IDCommandServer IDDaemon versionHost machineSourceTargetSyncSwitch ProviderRemove laneTask integrationsLoaded from the active repository through gh CLI.Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues.Refresh Linear tasksSet JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks.Refresh Jira tasksClone GitHubDirectoryWorktreeInspect project structureReview git diffTest permission flowStop and sendNo longer queuedCopy as new draftRecovered draftNew outputSend nowRemove queued messageRemove attachmentPR titlePR bodyDraft PRLoading changesLoading commitsRetryno answer in timeNo Git commits in this workspaceReasoningBuilt-in WebView is unavailable on this targetSTT EndpointTTS EndpointTokenWebhook URLFileClose WindowEditRedoCutPasteViewToggle Full ScreenGroup settingsReply modeSmart leadAll bots@mention onlyLead botAutoBot handoff limitOff@allWake every active bot in this groupReplyReplying toContinue 1-on-1Clear chatReplying...LeadShared folderSmart autoChatWorkShared memorySettingsSettingsRead-only archiveKeep history, shared files, and 1-on-1 handoffs without posting new messages.This group is archived (read-only). Re-enable chat in Settings or continue 1-on-1 with any bot.Shared memory (SHARED_MEMORY.md)Shared filesNo shared files yet. Save specs, checklists, or notes here for all member bots.notes.mdShared note or Markdown content...HandoffNo group work items yet. Items created by bots during group runs appear here.MainMainPrimary botCoordinate all other bots, create specialist bots, and start group chats on your behalf.Primary botNoneCopied responseRead aloudFork from hereRewind to hereShow messageJump to latestView diffResize workspace panesCopy URLInteractive TerminalClear captureShow or hide valuesDelete labelDaily security reviewRun tests and report regressions# Shared Group Memory\n\n- Record shared decisions, conventions, and context for all bots in this group.e.g. npm installOKUnavailableErrorLocal historyNot signed in on this computerNot installedNo quota reportedSign-in expired. Open the session or sign in again.The provider is limiting how often usage can be readCould not read usage from the providerRemote desktopClose remote desktopDrag mode: dragging holds the mouse buttonScroll mode: dragging scrollsScrollDragKeyboardDismissConnecting…Cancel transferThe files are on the other computer's desktopThe files are in your downloads folderControllingDisconnectedTurn on remote controlAsk for access on the computerReconnectKaji on this computer needs an update for remote controlThis computer cannot be controlled remotelyRemote control is off on this computerThe computer has not allowed screen recording or control yetType text to sendBeing controlled remotelyDisconnectThis computer is being controlled remotelyAllow remote controlPaired devices with manage access can see this computer's screen and use its mouse and keyboardLet sessions control this computerSessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one doesScreen recordingAccessibility: mouse and keyboardAllowedNot allowedNot neededRequestStop remote controlDesignNew designWebpageApp prototypeSlidesProject styleKeep styleDescribe what to design, who it’s for, and what they should be able to do.Describe the changes to make in a new version…GenerateNew versionImplement in projectAsk the session to change project code?Phone widthFull widthSelect elementRun prototype scriptsRefresh designsEdit HTMLWaiting for the session’s fileCannot preview this HTML file.The session stopped without this fileTry againThis file is no longer in the workspace.Clear selectionStyleFormatDesign filesOpenDesign stylesWhat will you design?ToolsNo HTML designs yetLogoProduct name, purpose and style. Name reference pictures by their path in the workspace.Show pageShow iconsExport iconsThis page has no logo that icons can be made from.DockTaskbarThe drawing area must be 0 0 1024 1024.The background layer is missing or empty.The mark’s layer is missing or empty.The background does not fill the square.The mark reaches the edge or the rounded corners.The mark leaves the area that every Android phone shows.At 16 px the mark hardly stands out from the background.BackForwardTerminal tool windowHide terminalAllSearch everywhereReview as ruleTask instructionsInstructionsMCP serversThe provider also reads files of its own, such as CLAUDE.md.Apply to new tasks in…All hostsThis projectThis hostNew ruleCurrent ruleProposed ruleReasonApply to future tasksRejectReview laterThis rule changed. Select it again to compare.Task rulesDisableEnableOpen related settingsMain taskStop conditionExpected changeDestinationVerification stepDefaultRunningErrorRead-onlyObserved result or test recordPassedFailedUnverifiedVerify deliveryOriginalAdd stateEarlier revisionsSave resultsThe design or recipient changed. Reopen to verify.SkyportMission journalExploreStar GateArchiveGuild gardenObservatoryClock towerSignal houseAtelierWelcome back, CEO. Pick a project or visit the studio to put a team to work.Choose a repository for your next mission. I can also bring a new project into the archive.Meet your employees, recruit a specialist or assemble a group.Find the teams waiting for your decision and inspect their work before signing off.Open a conversation, inspect a change or work directly in your project.Plan the next shift or build a workflow for recurring missions.Connect a computer, equip your team with models or customize the controls.Return to the mapPlaces visitedSkyport explorerOrdersChoose a destinationTalkHostClick a character or press F to talk. Move with WASD and turn with Q/E.TravelInspectProduct studioRecovered reportsResource ledgerEquipmentSquadRoutesRadioThe seven lost starsWalk to the gold star in each district to hatch a flying companion.Star recoveredPip joined your partyJumpHost toolsWASD · Move     Q/E · Look     Space · Jump     M · MapA commission for the guildI can put together a crew. Choose where we’ll work, then meet Luna at the guild.Choose a baseChoose a captainMeet Ken at the atelierPrepare a commissionRead the team’s reportSeal the commissionDemo · Practice only. A team and a workspace will be created. No files will change.Start in host toolsStart in SkyportNextPreviousMoonlit festivalMorning bellsAnother commissionMeet Mira at the Star GatePlan a moonlight festival for Skyport. Split the work and bring me the team’s plan.Use the festival demoBeachSunsetDaylightWest pierSaltwind CoveBeach hutsWalk westWalk eastOpen star chartFestival lights unlockedShowroomPlan a demo route, highlights and goals.IP GalleryCurate character art, worldbuilding and exhibits.Interactive demosBuild a playable demo and check the core experience.PublishingBusiness meetingsCaféReceptionProduction hubReview milestones and pending approvals.Level designDesign mechanics, level layouts and playtest criteria.Concept artDevelop silhouettes, colors and concept sheets.Game clientImplement and verify controls, gameplay and rendering.Game serverBuild server logic and verify contracts locally.QA labReproduce issues and run regression checks.3D & animationModel, rig and animate assets, then check exports.Device labCheck input, visuals and performance across devices.Build systemsPackage QAInspect local packages, versions and integrity.Recording studioPlan voice lines, sound effects and mixing.Playtest loungePlay the current build and share feedback with your team.Import desktop OAuth JSONChoose the desktop client JSON downloaded from Google Cloud.Authorize with GoogleDisconnect on this deviceManage Google permissionsDrive · Docs · Sheets · SlidesList file metadata and create new filesRead headers, manage drafts and send after confirmationRead and create events on calendars you ownComplete authorization in your browserSelect a valid Google desktop OAuth client JSON.Authorization incomplete or expired. Reconnect and grant the selected permissions.Cannot access the system secure store.Check the form, recipient and start time.Request failed. Check Google before retrying a write.Check API enablement and account permissions in Google Cloud.Draft changed or unavailable. Review it in Gmail.Working…No recent itemsTitleNew folderStart · YYYY-MM-DD HH:mmMinutesRecipient emailSubjectMessageSave to Gmail draftsReview before sendingConfirm and sendEmail sentSaved in Gmail draftsCreated · Open in GoogleOnly remove the local connection? Existing Google files and drafts will be kept.A Meet link may take a moment to appear in Calendar.Kiln + Stage · 3D workshopExport MP4 with StageShow MP4 in folderNSGo Stage · Video coverVideo coverInstall the desktop edition with kaji-stage to render videos.Start from a templateOrbit arcadeCharacterSceneOpen GLBView in 3DLoading model…Can’t display this GLB. Use a valid model with embedded resources.Couldn’t read the model file.Workspace previews are limited to 16 MiB. Open a local copy in the design department.GLB files must be 128 MiB or smaller.3D rendering is unavailable.Zoom inZoom outReset viewBuild or inspect a local fileKiln YAML · GLB · glTF · OBJ · STLInstall Kiln locally and reopen this panel.Choose a Kiln scene, CAD, sculpt, assembly or a supported model file.Model briefFill design assignmentUse Kiln for this asset. Read kiln spec scene, author editable source and materials in a new assets/kiln subfolder, check the source, export a GLB, then check and inspect the GLB and render kiln views. Report paths, triangles, materials and draw calls. Keep existing assets intact.Editable Kiln sources, validated GLB, six-view sheet and geometry reportReveal sourceReveal outputSave GLB as…RebuildTrianglesMaterialsDraw callsBuild exceeded five minutes.Build cancelledSix-view reviewGLB savedBuild on this Mac or PCPractice mode cannot run a real design assignment.Company project1F Kickoff → 2F Planning → 4F Art → 3F Development → 5F QA, release, operations, support, analytics → 1F FinanceConfirm and queueLong-term objectiveOptional goal · one planning turn at settlementUse up to 500 characters for the objective.One planning turn uses this budget. You approve release, settlement and each new round.Settle onlyManager recommendationRoundObjective metHoldNext projectTotal reported spendNext project approvedNew budget in USD (required)Queue on the same checkout with the current team and checks. Release and settlement still require your approval.Settle and approve next projectLoad open issuesDaily rehearsal pausedCompany operationsStand-upNeeds attentionKnowledgeLimitsCompany · USD / monthDepartment · USD / monthDaily turnsTurns todayUnpriced turnsBlank removes a limit. USD totals update after each turn.Save limitsLimits savedSearch recent decisionsExport source ZIPAdd to backlogAdded to backlogA project needs your decisionProject review completeNothing pendingNo matching recordsBudget stopLead busyBlockedIn progressApprovalProposalQueuedDelegate to managerInternal reviews and repairs per stage. You approve release and finance unless you pre-approve them. No publishing.Choose a Git project, set a check command and a USD budget or turn ceiling.Manager reviewTake back controlStop current work and keep existing files. You will review each remaining stage of this project.You review each remaining stageOwner approvalRepair requestedOperating reportsNo managed projects yetMorning planDaily reviewWeekly reviewCurrent workProject budget in USD (or set a turn ceiling)Select an individual lead before delegating.Checks passedUnpriced turnsCancel this and later stagesThe general manager opens the project. Matching department heads take priority. Approve each handoff. No automatic publishing.Queue taskQueuedHoldOn holdReleaseExpediteDeferCancel orderHandoff noteDispatch errorWorkflowFinanceUnpricedGeneral managerResume safe checkpoints on restartStaff vacant leads (up to 7)Project / FromDestinationOwnerStatus / CostProject budget in USD (optional)FinancialsAvg. deliveryRevisionsFinancePeopleAdministrationReconcile project costs, variance and missing receiptsReview staffing and plan hiring and trainingPlan facilities, purchasing and office servicesSet owners, budget and acceptance criteria at kickoffTrack milestones and review decisionsDefine mechanics, levels and acceptance criteriaPrototype interactions, states and feedbackEstimate technical risks and effortScope releases and milestonesAnalyze interviews and playtest evidenceWrite branching stories and dialogueTrack production requests and dependenciesPlan sprints and staffingDefine quality gates and test casesReview proposals and record actionsPlay prototypes and gather feedbackTrack builds and integrationOptimize engine memory and renderingValidate materials, shaders and art toolsImplement client features and regression testsBuild server APIs and verify capacityProfile frame time and memoryBuild editors and automation toolsCheck platform and input compatibilityVerify pipelines and buildsReproduce latency, disconnects and desyncIntegrate client and server APIsTest multiplayer sessionsBrowse artwork and production statusPlan shots and timingCreate character concepts and turnaroundsModel environments and verify topology and texturesCreate particle and ability effectsCheck render jobs, samples and outputCapture motion and refine keyframesDesign UI components and statesAudit asset versions and referencesProduce sound effects and balance the mixRecord dialogue and check noise and levelsReview animation timing and cutsTrack QA and release readinessTest requirements and document blockersPrepare store images and campaign assetsAutomate tests and investigate failuresPrepare release candidates, notes and rollback plansCompare usage metrics with targetsPlan campaigns and channel assetsReproduce device issues and draft support repliesReview service health and recovery plansCheck compliance and release risksReview launch gates and blockersCollect player feedback and usability issuesDesktop petHide for nowDesktop pet settings…ScoutMakerPilotFounderDock iconIceMintSunsetIrisMidnightClassicTurn ceilingTurns per round, failed turns included (optional)Design checkOptional command before engineering, e.g. kiln check assets/ship.glbArt directorGame producerIndependent QAApprovedReviseNeeds reviewPlaytest reviewOptional playtest command · all 3 scores must reach 8/10Project signalsRead-only command, e.g. gh issue list --limit 20Manager signs off checked releasesPre-approved roundsFollow-up rounds on the same budget, 0–10Repairs per stageHand off to projectProject branchCovered stageTurns usedHead modelse.g. engineering=codex/gpt-6.3-astra, design=claudeTurn timeoutMinutes, no limit by defaultCheck timeoutWatch signalsWatch signals every N hours, 0–168Open draft pull requestPush the branch and open the draft?Opening draft pull request…Retry draft pull requestView pull requestExternal actions for youProposedRunningDoneFailedDismissedRunRun exactly this command?DismissActionGame studioDesign, build, illustrate and publish games.Software companyPlan, build, design and ship software products.Design agencyTurn client briefs into brands, websites and campaigns.Content studioProduce and publish videos, articles and podcasts.Demo centerPlan a demo route, key features and goals.Case studiesCollect customer stories, screenshots and results.SandboxBuild a working demo and check the core experience.Product planningProduct hubTrack roadmap progress and review decisionsProduct managementWrite requirements, user stories and acceptance criteriaPrototypingPrototype flows, states and feedbackTechnical directionAssess technical risks, effort and system designRoadmap planningScope releases and milestonesUser researchAnalyze interviews, feedback and usage evidenceRequirements writingWrite specs, edge cases and acceptance notesProgram supportTrack requests and cross-team dependenciesSprint planningPlan sprints and staffingQuality planningDefine quality gates and test casesReview roomReview proposals and record actionsIdeas loungeShare rough ideas and gather feedbackEngineeringEngineering hubTrack builds and integrationPlatform architectureDesign shared modules, data models and APIsDesign systemsBuild shared components, tokens and themesFrontendImplement screens, features and regression testsBackend servicesBuild APIs and verify capacityPerformance labProfile latency, memory and queriesDeveloper toolsBuild internal tools and automationPlatform supportCheck OS, browser and device compatibilityBuild and CIVerify pipelines and buildsSecurity engineeringReview authentication, secrets and dependenciesIntegration roomIntegrate frontend and backend APIsPairing labPair on tricky changes and review codeDesignDesign galleryBrowse designs and production statusProduct designMap journeys, screens and flowsInterface designDesign layouts, color and typographyIllustration and iconsDraw illustrations, icons and empty statesMotion designDesign transitions and micro-interactionsDesign researchTest designs, contrast and accessibilityVideo productionProduce demos, tutorials and walkthroughsUX writingWrite interface copy, help text and error messagesAsset libraryAudit asset versions and referencesSound and hapticsDesign sounds and haptic feedbackRecording studioRecord voiceovers and check noise and levelsDemo roomReview demos and gather design feedbackQA & releaseRelease controlTrack QA and release readinessAcceptance testingTest requirements and document blockersApp store listingPrepare screenshots, descriptions and previewsTest automationAutomate tests and investigate failuresRelease managementPrepare release candidates, notes and rollback plansProduct analyticsCompare usage metrics with targetsProduct marketingPlan launch messaging and channel assetsCustomer support and device labReproduce customer and device issues and draft repliesSite reliabilityReview service health and recovery plansComplianceCheck privacy, licensing and release risksRelease reviewReview launch gates and blockersBeta labCollect beta feedback and usability issuesPitch theaterPlan the pitch flow, highlights and goals.Award galleryCurate past campaigns, case films and awards.Concept labBuild a quick mockup and test the core idea.StrategyClient hubTrack client projects and review decisionsClient strategyTurn briefs into goals, audiences and success criteriaConcept designSketch ideas and moodboardsCreative directionSet the creative direction, effort and risksAccount planningPlan phases, deliverables and milestonesAudience researchAnalyze audience, market and competitor evidenceBrand narrativeWrite the brand story, voice and taglinesProject supportTrack client requests and approvalsResourcingAssign people across projects and deadlinesQuality planningDefine quality gates and review checklistsPitch roomRehearse pitches and record feedbackWorkshop loungeRun workshops and gather client inputProductionBuild hubTrack builds and deliverablesWeb developmentBuild sites, landing pages and micrositesDesign technologyPrototype interactive and immersive piecesFront-end buildBuild pages and components and run regression checksCMS and integrationsSet up the CMS, forms and third-party toolsPerformance labMeasure load times and page performanceProduction toolsBuild templates and automationPlatform supportCheck browsers, devices and email clientsBuild operationsVerify pipelines and buildsHosting and accessibilityCheck hosting, privacy and accessibilityIntegration roomIntegrate content, code and trackingPrototype labTry interactive prototypesCreative studioStudio galleryBrowse work and production statusBrand identityDesign logos, color and brand guidelinesIllustrationDraw illustrations, key visuals and icons3D and packagingModel products and design packagingMotion graphicsAnimate logos, titles and social clipsProduction labCheck renders, proofs and print outputPhotographyPlan shoots and retouch photosLayout and typographySet grids, type and page layoutsAsset libraryAudit asset versions, licenses and referencesSound designProduce music beds, effects and mixesRecording studioRecord voiceovers and check noise and levelsScreening roomWatch cuts and review timingReview & deliveryDelivery deskTrack approvals and delivery readinessProofingCheck deliverables against the brief and log blockersPortfolio and case studiesWrite case studies and portfolio pagesAutomated QATest links, devices and tracking automaticallyDeliveryPackage final files, handover notes and rollback plansCampaign analyticsCompare campaign results with targetsAgency marketingPromote the agency’s work and win new businessClient support and device labReproduce client issues on devices and draft repliesAccount operationsMonitor live work, retainers and fixesBrand complianceCheck brand rules, rights and disclosuresClient reviewReview deliverables and record client sign-offFeedback labCollect user reactions and usability issuesPremiere roomPlan the premiere lineup, highlights and goals.Back catalogCurate past series, clips and top performers.Pilot studioMake a short pilot and check the core format.EditorialEditorial hubTrack the slate and review decisionsEditorial planningDefine the angle, audience and success criteriaFormat designShape formats, segments and series structureShowrunningSet the series direction, crews and risksRelease calendarSchedule episodes and release datesAudience researchAnalyze audience interests and past performanceScriptwritingWrite scripts, outlines and interview questionsProduction supportTrack requests, sources and referencesSchedulingPlan shoots, crews and deadlinesQuality planningDefine style, accuracy and review checksWriters’ roomBreak stories and record actionsIdeas loungePitch rough ideas and gather feedbackProductionProduction hubTrack drafts, shoots and deliverablesProduction pipelinePlan ingest, edit and delivery stepsGraphics templatesBuild title, chart and thumbnail templatesEditingEdit the main piece and check it against the briefStreaming and hostingSet up feeds, players and hostingEncoding labCheck bitrates, formats and playbackProduction toolsBuild templates and automationPlatform supportCheck each platform’s specs and limitsRender operationsVerify render queues, files and exportsRights managementClear music, footage and image rightsEdit review roomReview cuts and record changesLive labRehearse live streams and check the setupPost-productionGalleryBrowse cuts and post statusStoryboardsPlan shots and timingIllustrationDraw illustrations, covers and key artSet and scene designDesign sets, backdrops and scenesVisual effectsComposite effects, titles and transitionsColor gradingGrade footage and match shotsFilmingShoot footage, interviews and b-rollTitles and captionsWrite titles, captions and translationsMedia libraryAudit file versions and referencesSound designClean dialogue, add effects and balance the mixRecording studioRecord narration and check noise and levelsScreening roomWatch cuts and review timingReview & publishingPublishing deskTrack review and publishing readinessFact checkingVerify claims, quotes and figures and log blockersChannel designDesign thumbnails, banners and social cardsAutomated checksCheck loudness, captions and metadata automaticallyPublishingSchedule releases and plan correctionsAudience analyticsCompare views and engagement with targetsPromotionPlan channels, newsletters and promotionCommunity and device labCheck playback on devices and draft replies to viewersChannel operationsMonitor feeds, uploads and channel healthStandards and complianceCheck defamation, privacy and disclosure risksPremiere reviewReview release gates and blockersViewer labCollect viewer reactions and confusion pointsChoose your languageSet up your companyCompany typeFloorsSpecialists per roomSessions write inYour languageNo limitStudioCompanyNew commissionsOfficeDefault team sizeManaged turn timeoutUnmanaged turns have no limitSwarm membersSwarm parallel turnsPractice office opensStage headsNames a company cycle gives the heads it recruitsOnly a device allowed to manage this host can change its company.This host's daemon has no company settings. Update it to change them.BackStand upLive boardView sculptureView artworkProject boardSeatView departmentCompany overviewLook closerControl RoomControlOverviewAll floorsThis floorAllThinkingAttentionErrorDoneSend command or steer…Task brief to dispatch…Directive to all active teams…DispatchBroadcastAll-HandsMoveAuto-assignSessionType reply…ReplyApproveRecheckNo matching employeesClick any employee in 3D or rosterCommand sentBroadcast sentReassignedChatInstalledEnable agentInstallation failed. Check the package manager and permissions, or run the command on the host and refresh.CLI still not found. Check the host’s PATH or set the executable in provider settings.Sign inCheck sign-inSigned inSign-in could not be confirmed. Sign in again or test the connection.Sign-in command completed. Test the connection to check model access.Run on the agent hostUse the agent’s own sign-in flow on its host, then test the connection.Test connectionSends a short test prompt to the selected model. Charges may apply.Connected · Model repliedNo response. Check sign-in, model access and the network, then retry.Request timed out. Check the network and retry.Unexpected reply. Check sign-in and model access before retrying.Model unavailable. Refresh models and choose again.Could not refresh models. Check sign-in or choose an existing model.CityCloud CaféBloom ParkPixel ArcadeNight MarketVinyl ClubObservatoryTram stopsDayNightEnterBack to streetLayer the drink in the order shown.Water a bed to flip it and its neighbors. Bloom all nine.Flip two tiles at a time. Find all three pairs.Spend exactly the coins in your purse.Play back the melody from left to right.Turn each orbit to line up three stars at the top.Stamp collectedPlay againTry againStart overEspressoMilkIceCherriesBreadPizzaStampsCouldn’t save this stamp on the device.Sound unavailableOrdersOrderAcceptAnswer requestAllowed onceDeniedAnsweredEveryoneDepartmentsCall a meetingNew branchReconnectPairPaste a pairing linkComputersAdd computerNowJust disconnectedContinueView allAnswerWants to run a commandWants to change filesAsks you a questionPlan waits for youWaits for acceptanceFailedAlways allowedApprovedAcceptedNext requestTeamNew conversationAllNeeds youRunningNewFailedSnoozedDoneLaterWorkingPin to topNothing hereTo sendWas workingYesterdayMonTueWedThuFriSatSunDiscard this task?MessageDeny and say whyWaits for your approvalView changesCommit and pushMergeHave it fixedChecks runningInterrupt nowQueueSelect textSave as a ruleFork from hereFork from this message?Go back to hereGo back to this message?PhotoCameraFileProject fileCommandPermissionsStash draftSend to a new sessionThis turnUncommittedStagedHide testsIgnore whitespaceMark as viewedWrite the messageCommit onlyThoughtSearchedOpened a web pageRan a commandStarted a sessionAccepted todayAccepted yesterdayPrevious matchNext matchModelDurationTokensCostDetailsSend nowWithdrawEditWaiting to be sentSearch stepsAlso runningKeyboardCommentCommitSpent this monthInstructions for the sessionShow allChanges to showNo terminalsWhat needs doing?StartSend to allMeetSends once connectedPick a projectOptionsFind a person or a sessionNew taskFindLaterBranchContextMemoryDepartmentChangesCommits and PREarlierOrdersGroupsOperationsHireNew botNew groupFreeSessionsNew sessionImport a sessionClean upCopiesNot pushedNot committedModelPermissionsAllBoardCompareArchivedGroup and filterSelectNothing to compareKeepYesterdayCodeSessionsConnectionConnectingLANTry againScan againAddressRemove computerNot set upModel serviceAPI typeMatch the modelService URLAPI keyLeave empty to keep the saved keyEnter the key for this serviceSet up a model service in Provider settings, then refresh.ConnectionAddressAccess codeLeave empty to keep the saved codeSet up the connection to your NSGo Bot in Provider settings, then refresh.Sign in in a terminalSigned inNot signed inSign-in could not be checkedCanvasShow namesNo swarm is painting in this workspace.The canvas could not be loaded.NodesActiveDrainingUpdatingFailedChecking…CPUMemoryLoad1 min avgAutomaticChoose the computer automaticallyNext task goes hereHas room for tasksNo automatic tasks: turned offNo automatic tasks: restartingNo automatic tasks: no answerNo automatic tasks: its daemon needs an updateNo automatic tasks: not linked to the current computerKaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect.Automatic tasksAccept automatic tasksKaji starts tasks on the least busy computer. These limits keep room for the other work on this one.Sessions at onceCPU limitMemory limitFree disk space to keepDefaultOpening document…This document is password-protected or in an older Office format, so it can’t be shown.This document has no offline copy.Update Kaji on this host to save Office documents.Speaker notesChart (not shown)Picture (not shown)Object (not shown)This slide can’t be shown.This sheet can’t be shown.SheetsValue or =formulaEdit text",
 	[]uint16{
-		4, 50, 41, 28, 45, 7, 8, 13, 10, 8, 8, 9, 11, 7, 8, 13,
-		12, 14, 50, 71, 20, 20, 17, 72, 10, 18, 6, 6, 8, 14, 15, 5,
+		4, 50, 43, 28, 45, 7, 8, 13, 10, 8, 8, 9, 11, 7, 8, 13,
+		12, 14, 52, 73, 20, 20, 17, 72, 10, 18, 6, 6, 8, 14, 15, 5,
 		9, 13, 12, 25, 31, 16, 8, 11, 11, 10, 12, 14, 11, 12, 11, 4,
-		8, 6, 6, 2, 7, 7, 10, 37, 24, 15, 35, 48, 79, 5, 7, 9,
-		10, 19, 11, 8, 4, 7, 5, 6, 15, 9, 4, 4, 5, 6, 4, 7,
-		16, 97, 13, 19, 24, 4, 53, 4, 4, 59, 32, 20, 15, 11, 13, 11,
-		9, 68, 56, 36, 50, 45, 34, 6, 27, 24, 14, 45, 9, 24, 4, 4,
-		88, 34, 12, 4, 7, 12, 13, 22, 36, 11, 5, 6, 11, 22, 10, 23,
-		6, 5, 19, 7, 13, 14, 22, 20, 50, 28, 24, 6, 4, 57, 11, 13,
-		9, 3, 5, 6, 8, 6, 20, 64, 41, 8, 5, 4, 8, 11, 7, 14,
-		40, 19, 14, 20, 10, 12, 4, 24, 35, 7, 9, 13, 20, 4, 30, 66,
+		8, 6, 6, 2, 7, 7, 10, 37, 25, 15, 36, 48, 79, 5, 7, 9,
+		10, 19, 11, 8, 4, 7, 5, 6, 15, 11, 4, 4, 5, 6, 4, 7,
+		16, 97, 13, 19, 24, 4, 53, 4, 4, 61, 34, 20, 15, 11, 13, 11,
+		9, 70, 58, 36, 50, 45, 34, 6, 27, 24, 14, 45, 9, 24, 4, 4,
+		90, 34, 12, 4, 7, 12, 13, 22, 36, 11, 5, 6, 11, 22, 10, 23,
+		6, 5, 19, 7, 13, 14, 22, 22, 50, 28, 24, 6, 4, 57, 11, 13,
+		9, 3, 5, 6, 8, 6, 20, 64, 42, 8, 5, 4, 8, 11, 7, 14,
+		40, 21, 14, 20, 10, 12, 4, 24, 35, 7, 9, 13, 20, 4, 30, 66,
 		61, 56, 65, 177, 22, 34, 58, 30, 7, 5, 11, 6, 7, 9, 11, 5,
-		7, 7, 6, 17, 18, 18, 17, 7, 6, 8, 8, 4, 16, 9, 22, 9,
-		16, 13, 3, 5, 2, 11, 8, 21, 22, 8, 17, 10, 9, 13, 11, 15,
-		6, 6, 21, 10, 40, 39, 35, 20, 6, 17, 34, 13, 12, 13, 7, 28,
+		7, 7, 6, 17, 18, 18, 17, 7, 6, 8, 8, 4, 16, 11, 24, 9,
+		16, 13, 3, 5, 2, 11, 8, 21, 22, 10, 19, 10, 9, 13, 11, 15,
+		6, 6, 21, 10, 40, 40, 35, 20, 6, 17, 34, 15, 12, 13, 7, 30,
 		8, 4, 7, 5, 6, 4, 4, 5, 12, 7, 12, 36, 19, 6, 20, 5,
 		7, 8, 7, 4, 6, 7, 39, 12, 5, 13, 7, 4, 7, 6, 11, 38,
-		2, 3, 4, 7, 40, 23, 24, 44, 8, 15, 22, 11, 16, 14, 4, 22,
+		2, 3, 4, 7, 40, 23, 25, 44, 8, 15, 22, 11, 16, 14, 4, 22,
 		18, 17, 16, 3, 12, 4, 23, 13, 13, 11, 14, 13, 16, 12, 15, 6,
 		5, 6, 7, 6, 15, 6, 7, 10, 5, 9, 14, 8, 5, 7, 18, 10,
 		6, 5, 4, 14, 9, 13, 17, 18, 17, 11, 12, 4, 6, 5, 3, 9,
 		15, 28, 51, 14, 19, 55, 7, 18, 169, 20, 8, 26, 50, 51, 13, 13,
 		20, 19, 45, 20, 12, 11, 108, 32, 28, 12, 12, 9, 5, 13, 23, 14,
 		20, 4, 6, 6, 7, 5, 6, 3, 5, 18, 4, 18, 91, 89, 41, 19,
-		12, 29, 15, 95, 14, 30, 7, 53, 10, 6, 9, 5, 17, 7, 13, 16,
-		25, 7, 6, 4, 11, 20, 19, 12, 7, 6, 5, 12, 21, 16, 27, 23,
+		12, 29, 15, 95, 14, 30, 7, 53, 10, 6, 9, 5, 17, 7, 13, 18,
+		25, 7, 8, 4, 11, 20, 19, 12, 7, 6, 5, 12, 21, 16, 27, 23,
 		16, 17, 25, 15, 9, 16, 30, 11, 28, 42, 8, 17, 7, 20, 16, 17,
-		14, 109, 7, 14, 12, 14, 58, 6, 9, 44, 6, 3, 4, 5, 5, 8,
-		6, 3, 84, 52, 39, 29, 24, 18, 4, 4, 15, 10, 14, 127, 15, 61,
-		11, 11, 20, 9, 17, 21, 3, 6, 17, 14, 81, 11, 31, 29, 5, 17,
+		14, 109, 7, 14, 12, 14, 58, 6, 9, 46, 6, 3, 4, 5, 7, 8,
+		6, 3, 86, 52, 39, 31, 24, 18, 4, 4, 15, 10, 14, 127, 15, 61,
+		11, 11, 20, 9, 17, 21, 3, 6, 17, 16, 81, 11, 31, 29, 5, 17,
 		88, 40, 33, 20, 39, 18, 14, 16, 17, 63, 18, 48, 54, 56, 38, 8,
 		10, 15, 84, 12, 11, 36, 76, 8, 9, 27, 40, 34, 18, 72, 14, 9,
 		31, 22, 31, 15, 29, 18, 68, 38, 18, 5, 7, 4, 4, 56, 15, 23,
 		10, 16, 22, 36, 17, 37, 12, 45, 16, 17, 27, 18, 28, 8, 7, 15,
 		15, 7, 11, 9, 9, 7, 13, 27, 12, 22, 15, 32, 17, 11, 5, 6,
-		12, 12, 17, 27, 27, 10, 24, 17, 34, 9, 13, 37, 25, 14, 6, 12,
-		8, 10, 9, 22, 25, 28, 46, 22, 12, 39, 73, 17, 11, 9, 13, 11,
-		17, 4, 6, 35, 18, 20, 19, 27, 21, 23, 12, 18, 20, 25, 14, 20,
+		12, 14, 17, 27, 27, 10, 24, 17, 34, 9, 13, 37, 25, 14, 6, 12,
+		8, 10, 9, 22, 25, 28, 46, 22, 12, 39, 73, 11, 11, 9, 13, 11,
+		17, 4, 6, 35, 18, 20, 20, 27, 21, 23, 12, 18, 20, 25, 14, 20,
 		16, 19, 18, 16, 11, 10, 5, 4, 75, 25, 16, 17, 38, 8, 8, 10,
 		61, 17, 38, 23, 31, 41, 6, 9, 31, 10, 34, 26, 4, 6, 4, 7,
-		15, 4, 68, 71, 5, 12, 7, 7, 18, 97, 24, 12, 19, 13, 14, 15,
+		15, 4, 70, 73, 5, 12, 7, 7, 18, 97, 24, 12, 19, 13, 14, 15,
 		21, 9, 14, 30, 17, 19, 45, 37, 108, 26, 16, 12, 13, 3, 18, 21,
-		38, 14, 18, 9, 22, 24, 22, 20, 60, 10, 9, 14, 8, 19, 32, 15,
+		38, 14, 18, 9, 22, 24, 22, 20, 62, 10, 9, 14, 8, 19, 32, 15,
 		8, 14, 28, 21, 17, 10, 11, 14, 9, 13, 35, 8, 4, 12, 11, 8,
 		11, 7, 17, 13, 24, 4, 28, 55, 23, 6, 10, 8, 7, 8, 6, 5,
 		4, 10, 15, 14, 35, 16, 16, 24, 21, 7, 8, 5, 7, 8, 4, 5,
@@ -8409,7 +8463,7 @@ var textsEn = i18n.NewTexts("KajiScan the code your computer shows to pair with 
 		11, 15, 6, 13, 11, 26, 13, 5, 16, 16, 10, 16, 15, 14, 7, 11,
 		13, 18, 14, 10, 14, 9, 13, 13, 16, 14, 15, 14, 13, 12, 15, 7,
 		17, 9, 22, 15, 10, 13, 10, 26, 7, 18, 42, 15, 17, 17, 14, 14,
-		21, 66, 12, 10, 29, 40, 12, 6, 15, 42, 45, 9, 10, 18, 14, 13,
+		23, 66, 12, 10, 29, 40, 12, 6, 15, 42, 45, 9, 10, 18, 14, 13,
 		7, 23, 14, 15, 16, 18, 18, 14, 4, 7, 6, 9, 13, 10, 17, 13,
 		9, 10, 13, 13, 7, 9, 20, 103, 8, 12, 3, 5, 9, 8, 6, 10,
 		7, 10, 14, 7, 10, 16, 45, 49, 20, 14, 13, 54, 13, 12, 7, 5,
@@ -8417,86 +8471,86 @@ var textsEn = i18n.NewTexts("KajiScan the code your computer shows to pair with 
 		5, 7, 9, 7, 8, 10, 19, 20, 9, 5, 20, 12, 12, 18, 4, 11,
 		8, 11, 8, 12, 7, 11, 6, 6, 12, 6, 9, 4, 9, 7, 10, 8,
 		58, 94, 118, 85, 105, 88, 17, 2, 89, 101, 67, 7, 7, 51, 72, 65,
-		81, 11, 17, 13, 82, 12, 40, 15, 15, 32, 72, 16, 26, 11, 10, 13,
-		11, 10, 7, 8, 16, 16, 15, 10, 49, 9, 28, 21, 19, 50, 11, 4,
-		4, 6, 20, 95, 12, 12, 7, 14, 7, 11, 9, 4, 12, 24, 12, 9,
+		81, 11, 17, 13, 82, 12, 40, 15, 15, 32, 74, 16, 26, 11, 10, 13,
+		11, 10, 7, 8, 16, 16, 15, 10, 49, 9, 28, 21, 19, 50, 13, 4,
+		4, 6, 22, 95, 12, 12, 7, 14, 7, 11, 9, 4, 12, 24, 12, 9,
 		6, 8, 10, 5, 7, 4, 8, 4, 18, 13, 10, 9, 7, 11, 4, 11,
 		3, 6, 24, 8, 6, 7, 4, 5, 5, 9, 8, 21, 19, 14, 13, 31,
-		21, 6, 15, 23, 13, 26, 13, 24, 34, 17, 16, 36, 17, 16, 26, 5,
+		21, 6, 15, 23, 15, 26, 13, 24, 34, 17, 16, 36, 17, 16, 26, 5,
 		13, 101, 4, 11, 9, 4, 8, 5, 6, 12, 5, 9, 9, 19, 6, 4,
 		12, 9, 7, 4, 8, 9, 10, 7, 5, 9, 8, 25, 14, 4, 8, 5,
 		11, 45, 17, 23, 16, 28, 26, 24, 16, 6, 7, 6, 6, 15, 16, 21,
-		17, 8, 8, 5, 7, 23, 40, 39, 117, 27, 70, 8, 21, 27, 11, 93,
-		19, 37, 13, 5, 31, 7, 28, 67, 12, 8, 5, 14, 7, 178, 117, 10,
+		17, 8, 8, 5, 7, 23, 40, 39, 117, 27, 72, 8, 21, 27, 11, 95,
+		19, 37, 15, 5, 31, 7, 28, 67, 12, 8, 5, 14, 7, 180, 119, 10,
 		10, 7, 11, 5, 23, 42, 69, 14, 7, 9, 11, 10, 10, 19, 14, 9,
-		6, 14, 15, 6, 23, 6, 7, 15, 6, 86, 14, 28, 6, 17, 12, 14,
-		17, 6, 7, 13, 15, 5, 50, 8, 71, 6, 42, 6, 17, 9, 22, 19,
-		17, 32, 5, 6, 11, 10, 7, 12, 10, 21, 28, 34, 4, 21, 9, 48,
-		10, 64, 11, 74, 13, 14, 14, 6, 96, 49, 11, 9, 57, 17, 4, 14,
-		7, 21, 17, 17, 21, 16, 17, 12, 31, 5, 14, 14, 12, 14, 9, 6,
+		6, 14, 15, 6, 23, 6, 7, 15, 6, 86, 14, 30, 6, 17, 12, 14,
+		17, 6, 7, 13, 15, 5, 50, 8, 73, 6, 44, 6, 17, 9, 22, 19,
+		17, 32, 5, 6, 11, 10, 7, 12, 10, 21, 28, 34, 4, 21, 9, 50,
+		10, 66, 11, 76, 13, 14, 14, 6, 96, 49, 11, 9, 57, 17, 4, 14,
+		7, 21, 19, 17, 21, 16, 17, 12, 33, 5, 14, 14, 12, 14, 9, 6,
 		7, 7, 4, 4, 9, 28, 6, 9, 10, 7, 8, 9, 12, 9, 8, 12,
 		4, 33, 16, 14, 6, 29, 16, 7, 12, 13, 9, 7, 15, 7, 7, 4,
 		18, 20, 40, 10, 14, 6, 19, 5, 4, 6, 3, 7, 6, 4, 6, 4,
-		3, 5, 4, 13, 20, 62, 43, 10, 40, 5, 14, 5, 4, 3, 14, 13,
-		24, 6, 17, 4, 4, 9, 23, 47, 6, 22, 31, 13, 33, 21, 14, 30,
-		20, 48, 17, 36, 29, 81, 17, 7, 25, 68, 28, 5, 53, 48, 6, 43,
-		13, 48, 28, 52, 117, 20, 21, 8, 10, 35, 15, 17, 11, 21, 123, 13,
-		28, 10, 33, 9, 13, 8, 7, 14, 51, 22, 7, 16, 7, 8, 6, 10,
+		3, 5, 4, 13, 20, 64, 43, 10, 40, 5, 14, 5, 4, 3, 14, 13,
+		24, 6, 17, 4, 4, 9, 23, 49, 6, 24, 31, 15, 34, 23, 16, 31,
+		20, 48, 17, 36, 29, 83, 17, 7, 25, 68, 28, 5, 55, 48, 8, 45,
+		13, 50, 28, 52, 117, 20, 21, 8, 10, 35, 15, 19, 13, 23, 125, 13,
+		30, 10, 33, 9, 13, 8, 7, 14, 53, 24, 7, 16, 7, 8, 6, 10,
 		21, 6, 14, 17, 11, 6, 23, 4, 10, 13, 3, 5, 20, 33, 12, 12,
 		11, 5, 4, 8, 18, 5, 15, 5, 7, 9, 10, 4, 11, 16, 4, 7,
-		7, 6, 16, 12, 7, 4, 17, 9, 6, 8, 17, 15, 24, 9, 10, 16,
-		11, 17, 27, 51, 31, 34, 41, 53, 40, 13, 18, 4, 17, 7, 16, 18,
-		38, 14, 7, 9, 6, 14, 27, 22, 65, 7, 9, 6, 31, 33, 24, 27,
+		7, 6, 16, 14, 7, 4, 17, 9, 6, 8, 17, 15, 24, 9, 10, 16,
+		11, 17, 27, 53, 31, 35, 42, 53, 40, 13, 20, 4, 17, 7, 16, 20,
+		40, 14, 7, 9, 6, 14, 27, 22, 65, 7, 9, 6, 31, 33, 24, 27,
 		32, 23, 9, 19, 50, 56, 16, 38, 48, 69, 5, 16, 16, 22, 28, 22,
-		18, 18, 19, 18, 13, 26, 27, 32, 20, 28, 7, 14, 13, 17, 4, 15,
-		18, 8, 7, 6, 4, 18, 14, 13, 9, 7, 27, 5, 7, 12, 6, 12,
+		18, 18, 19, 18, 13, 26, 27, 32, 20, 28, 7, 16, 13, 17, 4, 15,
+		22, 8, 7, 6, 4, 20, 14, 13, 9, 7, 29, 5, 7, 12, 6, 12,
 		6, 5, 10, 21, 20, 13, 12, 5, 13, 10, 10, 9, 14, 21, 12, 13,
 		10, 10, 10, 11, 11, 6, 9, 6, 7, 7, 19, 11, 6, 14, 15, 12,
-		24, 22, 4, 27, 26, 11, 17, 11, 47, 15, 18, 7, 26, 14, 15, 21,
-		25, 51, 11, 5, 11, 35, 53, 84, 10, 10, 11, 17, 24, 33, 6, 5,
+		24, 22, 4, 27, 26, 11, 17, 11, 47, 15, 20, 7, 26, 14, 15, 21,
+		25, 51, 11, 5, 11, 37, 53, 86, 10, 10, 11, 17, 24, 33, 6, 5,
 		42, 9, 23, 13, 9, 14, 17, 38, 6, 7, 13, 11, 25, 24, 8, 26,
 		19, 6, 11, 9, 8, 8, 17, 9, 5, 24, 10, 7, 9, 6, 25, 7,
 		7, 15, 13, 16, 13, 19, 29, 20, 29, 8, 13, 23, 42, 46, 49, 19,
-		108, 15, 9, 6, 33, 26, 5, 69, 14, 12, 46, 89, 36, 11, 163, 14,
-		62, 9, 28, 6, 336, 15, 29, 15, 28, 18, 50, 20, 73, 21, 20, 3,
+		108, 15, 9, 6, 33, 26, 5, 69, 14, 12, 46, 89, 36, 11, 165, 14,
+		62, 9, 28, 6, 340, 15, 29, 15, 28, 20, 51, 20, 77, 21, 20, 3,
 		15, 20, 61, 27, 9, 6, 7, 6, 15, 40, 44, 10, 9, 15, 17, 17,
-		20, 13, 14, 17, 15, 13, 16, 4, 10, 10, 14, 25, 6, 10, 14, 20,
+		20, 13, 14, 17, 15, 13, 16, 4, 10, 10, 14, 25, 6, 12, 14, 20,
 		121, 17, 20, 52, 19, 3, 13, 7, 15, 22, 20, 19, 15, 28, 19, 13,
-		28, 7, 12, 10, 10, 13, 12, 23, 27, 11, 14, 14, 8, 9, 6, 18,
-		26, 5, 38, 8, 5, 4, 8, 8, 6, 17, 21, 20, 21, 13, 43, 13,
-		11, 39, 7, 3, 6, 17, 32, 3, 34, 52, 6, 9, 6, 34, 35, 6,
+		28, 7, 12, 10, 10, 13, 12, 23, 27, 11, 14, 14, 8, 9, 6, 20,
+		28, 7, 40, 8, 5, 4, 8, 8, 6, 17, 21, 20, 21, 13, 45, 13,
+		11, 41, 7, 3, 6, 17, 32, 3, 34, 52, 6, 9, 6, 34, 35, 6,
 		12, 11, 7, 9, 24, 18, 51, 9, 9, 6, 7, 6, 7, 5, 7, 11,
-		8, 7, 11, 6, 7, 18, 23, 12, 11, 7, 13, 4, 5, 23, 39, 17,
-		56, 22, 22, 29, 53, 19, 3, 2, 16, 26, 12, 96, 4, 2, 87, 23,
+		8, 7, 11, 6, 7, 18, 23, 12, 11, 7, 13, 4, 5, 23, 41, 17,
+		56, 22, 22, 31, 55, 19, 3, 2, 18, 26, 12, 96, 4, 2, 87, 23,
 		72, 38, 47, 30, 24, 51, 11, 7, 23, 31, 18, 22, 97, 15, 13, 80,
 		38, 6, 8, 8, 7, 6, 37, 65, 60, 11, 14, 49, 61, 27, 26, 25,
-		35, 25, 10, 5, 9, 12, 18, 140, 192, 4, 9, 11, 16, 7, 4, 11,
+		35, 25, 10, 5, 9, 12, 18, 142, 194, 4, 9, 11, 16, 7, 4, 11,
 		4, 18, 20, 17, 13, 26, 7, 9, 22, 11, 9, 11, 3, 15, 6, 4,
 		12, 3, 6, 21, 15, 42, 33, 31, 8, 8, 11, 15, 13, 13, 15, 20,
 		13, 16, 4, 6, 37, 85, 127, 32, 59, 77, 83, 70, 23, 80, 61, 22,
-		37, 40, 50, 11, 17, 11, 10, 50, 13, 21, 77, 9, 8, 7, 8, 6,
-		7, 3, 7, 6, 15, 16, 13, 13, 5, 63, 102, 60, 17, 6, 10, 16,
-		14, 35, 11, 7, 7, 15, 14, 22, 19, 78, 33, 114, 34, 149, 20, 144,
-		22, 25, 26, 4, 6, 5, 15, 42, 24, 8, 19, 8, 5, 6, 9, 6,
-		20, 4, 20, 13, 10, 16, 7, 6, 9, 6, 4, 19, 15, 13, 7, 9,
-		11, 49, 18, 17, 17, 16, 4, 33, 15, 13, 4, 14, 9, 9, 7, 13,
-		15, 66, 7, 4, 11, 48, 12, 15, 21, 19, 68, 7, 12, 7, 17, 19,
-		24, 18, 12, 65, 14, 13, 5, 19, 16, 18, 13, 10, 4, 16, 8, 9,
+		39, 40, 50, 11, 17, 11, 10, 50, 13, 21, 77, 9, 8, 7, 8, 6,
+		7, 3, 7, 6, 15, 16, 13, 13, 5, 65, 104, 62, 17, 6, 10, 16,
+		14, 35, 11, 7, 7, 17, 14, 22, 21, 80, 33, 114, 34, 153, 20, 147,
+		22, 25, 26, 4, 6, 5, 15, 44, 24, 8, 19, 8, 5, 6, 9, 6,
+		20, 4, 20, 13, 10, 16, 7, 6, 9, 6, 4, 21, 15, 13, 7, 9,
+		11, 49, 18, 17, 17, 16, 4, 33, 15, 13, 4, 16, 11, 9, 7, 15,
+		17, 66, 7, 4, 11, 48, 12, 15, 21, 19, 68, 7, 12, 7, 17, 19,
+		26, 18, 12, 65, 14, 13, 5, 19, 16, 18, 13, 10, 4, 16, 8, 9,
 		10, 6, 4, 36, 5, 11, 8, 9, 6, 9, 12, 5, 4, 24, 7, 8,
-		4, 9, 6, 9, 6, 18, 75, 17, 6, 3, 32, 17, 54, 49, 47, 45,
+		4, 9, 6, 9, 6, 20, 76, 17, 6, 3, 32, 17, 54, 49, 47, 45,
 		38, 8, 10, 19, 5, 15, 6, 12, 8, 12, 8, 10, 18, 22, 13, 12,
-		12, 42, 4, 19, 14, 12, 43, 7, 3, 17, 5, 16, 13, 27, 6, 15,
-		10, 7, 39, 4, 11, 12, 18, 28, 39, 41, 5, 6, 10, 33, 31, 71,
-		4, 10, 11, 5, 26, 30, 17, 4, 5, 17, 31, 22, 16, 23, 9, 14,
-		19, 9, 11, 7, 24, 12, 6, 10, 29, 15, 7, 5, 19, 16, 15, 5,
-		8, 15, 16, 16, 4, 15, 2, 25, 15, 8, 17, 42, 25, 14, 20, 5,
+		12, 43, 4, 19, 14, 12, 43, 7, 3, 17, 5, 16, 13, 27, 6, 15,
+		10, 7, 39, 4, 11, 12, 18, 28, 39, 41, 5, 6, 10, 34, 31, 71,
+		4, 10, 11, 7, 26, 30, 17, 4, 5, 17, 31, 22, 16, 23, 9, 14,
+		19, 9, 11, 7, 24, 12, 6, 10, 29, 15, 7, 7, 19, 16, 15, 5,
+		8, 15, 16, 16, 4, 17, 2, 27, 15, 8, 17, 42, 25, 14, 20, 5,
 		21, 14, 26, 13, 7, 4, 5, 9, 7, 5, 8, 17, 18, 5, 12, 8,
-		9, 5, 18, 18, 17, 12, 13, 15, 13, 10, 4, 8, 29, 14, 10, 46,
-		14, 17, 16, 22, 19, 24, 50, 10, 15, 96, 8, 14, 72, 59, 77, 13,
-		15, 4, 18, 5, 13, 97, 6, 13, 13, 12, 18, 8, 13, 5, 17, 24,
-		15, 12, 6, 33, 18, 17, 9, 16, 32, 15, 12, 18, 16, 6, 10, 9,
-		4, 28, 5, 6, 10, 6, 7, 8, 10, 6, 4, 8, 10, 19, 28, 37,
-		10, 18, 15, 23, 17, 15, 8, 8, 20, 6, 24, 4, 7, 13, 23, 92,
+		9, 5, 20, 18, 17, 12, 13, 15, 13, 10, 4, 8, 29, 14, 10, 40,
+		14, 17, 16, 22, 19, 24, 50, 10, 15, 96, 8, 14, 72, 59, 79, 13,
+		15, 4, 18, 5, 13, 99, 6, 13, 13, 12, 18, 8, 13, 5, 17, 26,
+		15, 14, 6, 33, 18, 17, 9, 16, 34, 15, 12, 18, 16, 6, 10, 9,
+		4, 30, 5, 6, 10, 6, 7, 8, 10, 6, 4, 8, 10, 19, 28, 37,
+		10, 18, 15, 23, 19, 17, 8, 8, 20, 6, 24, 4, 7, 13, 23, 92,
 		4, 5, 13, 6, 6, 19, 5, 6, 6, 11, 28, 74, 6, 7, 9, 33,
 		11, 7, 7, 6, 25, 10, 12, 8, 5, 24, 4, 13, 18, 8, 14, 18,
 		17, 13, 22, 21, 13, 18, 15, 17, 12, 4, 13, 10, 13, 10, 39, 11,
@@ -8504,7 +8558,7 @@ var textsEn = i18n.NewTexts("KajiScan the code your computer shows to pair with 
 		4, 6, 7, 18, 11, 29, 10, 29, 16, 4, 11, 110, 23, 28, 21, 5,
 		6, 3, 23, 46, 10, 16, 10, 32, 20, 19, 12, 16, 8, 15, 5, 17,
 		90, 62, 19, 40, 14, 10, 18, 4, 7, 14, 8, 15, 14, 13, 15, 27,
-		8, 12, 34, 12, 20, 13, 6, 24, 28, 71, 38, 25, 53, 11, 7, 9,
+		8, 12, 34, 12, 20, 13, 6, 24, 28, 73, 38, 25, 55, 11, 7, 9,
 		14, 12, 6, 6, 4, 15, 11, 17, 49, 87, 20, 87, 18, 12, 9, 8,
 		25, 15, 20, 13, 16, 17, 15, 10, 8, 21, 17, 8, 7, 8, 15, 15,
 		5, 17, 32, 9, 46, 12, 12, 5, 11, 4, 12, 4, 4, 3, 5, 4,
@@ -8512,127 +8566,129 @@ var textsEn = i18n.NewTexts("KajiScan the code your computer shows to pair with 
 		11, 4, 13, 10, 4, 4, 13, 8, 8, 17, 77, 95, 32, 12, 79, 8,
 		34, 7, 77, 4, 4, 11, 88, 11, 4, 15, 10, 14, 14, 12, 14, 9,
 		22, 8, 20, 13, 19, 12, 21, 32, 102, 16, 2, 11, 5, 13, 30, 13,
-		17, 49, 52, 38, 14, 20, 42, 29, 6, 4, 8, 7, 13, 15, 45, 38,
-		11, 12, 22, 30, 9, 56, 43, 38, 60, 17, 25, 10, 42, 20, 95, 32,
-		118, 16, 33, 7, 11, 10, 7, 19, 6, 10, 7, 13, 6, 13, 10, 76,
-		48, 8, 11, 20, 37, 11, 10, 14, 21, 15, 9, 30, 30, 35, 9, 40,
-		15, 5, 6, 12, 17, 21, 5, 19, 4, 7, 20, 13, 3, 17, 14, 17,
-		12, 11, 60, 24, 9, 12, 9, 8, 12, 13, 6, 21, 6, 12, 46, 10,
-		7, 6, 21, 9, 14, 15, 11, 17, 7, 7, 5, 9, 30, 6, 6, 10,
-		15, 8, 9, 17, 12, 50, 7, 15, 7, 9, 7, 12, 11, 11, 12, 7,
-		76, 91, 62, 83, 71, 63, 74, 17, 14, 16, 6, 20, 4, 4, 71, 6,
-		7, 14, 17, 15, 9, 5, 6, 5, 20, 67, 14, 21, 4, 10, 59, 26,
-		82, 13, 16, 23, 20, 24, 19, 84, 19, 16, 4, 8, 16, 13, 18, 26,
-		85, 21, 5, 6, 8, 9, 13, 10, 9, 9, 15, 24, 8, 40, 10, 49,
-		17, 52, 10, 17, 5, 9, 14, 40, 12, 54, 11, 47, 11, 54, 11, 48,
-		6, 43, 14, 50, 10, 52, 13, 10, 47, 16, 43, 15, 57, 25, 60, 21,
-		25, 25, 33, 39, 55, 43, 38, 48, 82, 38, 41, 53, 61, 49, 10, 15,
-		5, 10, 25, 7, 15, 7, 7, 20, 21, 16, 10, 21, 25, 80, 52, 27,
-		21, 18, 25, 11, 61, 21, 12, 9, 5, 8, 10, 16, 68, 31, 85, 37,
-		28, 7, 8, 10, 29, 38, 43, 69, 11, 22, 281, 72, 13, 13, 14, 7,
-		9, 9, 10, 28, 15, 15, 9, 23, 50, 15, 122, 17, 19, 48, 43, 87,
-		11, 22, 5, 13, 4, 12, 20, 21, 28, 112, 31, 16, 22, 18, 8, 15,
-		9, 6, 22, 25, 11, 11, 14, 57, 11, 12, 23, 17, 14, 16, 29, 23,
-		15, 19, 11, 9, 7, 11, 8, 8, 6, 19, 115, 75, 14, 17, 96, 31,
-		14, 16, 17, 23, 12, 12, 13, 12, 45, 44, 13, 14, 28, 126, 10, 6,
-		4, 7, 7, 8, 5, 12, 12, 14, 8, 7, 8, 15, 34, 28, 14, 11,
-		5, 13, 32, 10, 13, 9, 7, 6, 14, 54, 44, 47, 53, 37, 48, 43,
-		35, 29, 40, 36, 42, 25, 35, 35, 35, 28, 36, 41, 46, 37, 29, 34,
-		38, 27, 41, 32, 25, 36, 21, 41, 51, 35, 37, 35, 31, 35, 41, 42,
-		32, 30, 39, 40, 39, 52, 34, 33, 49, 40, 34, 32, 44, 11, 12, 23,
-		5, 5, 5, 7, 9, 3, 4, 6, 4, 8, 7, 12, 49, 12, 68, 12,
-		13, 14, 8, 6, 12, 15, 57, 15, 48, 34, 19, 43, 17, 19, 14, 13,
-		10, 11, 51, 12, 28, 13, 13, 36, 23, 35, 29, 24, 17, 24, 8, 7,
-		4, 6, 9, 3, 25, 7, 6, 11, 44, 16, 47, 13, 55, 14, 50, 11,
-		42, 12, 50, 7, 51, 16, 11, 43, 18, 56, 11, 36, 19, 48, 16, 29,
-		13, 47, 20, 44, 15, 42, 15, 25, 16, 35, 11, 35, 12, 37, 11, 15,
-		28, 21, 43, 14, 42, 8, 48, 16, 30, 15, 35, 15, 35, 16, 42, 12,
-		27, 20, 47, 16, 35, 11, 38, 6, 14, 36, 14, 31, 16, 36, 22, 42,
-		13, 41, 15, 40, 16, 41, 10, 50, 13, 35, 17, 33, 16, 44, 9, 39,
-		12, 15, 30, 18, 39, 17, 46, 15, 39, 18, 52, 17, 34, 17, 40, 31,
-		54, 16, 40, 10, 42, 14, 32, 8, 42, 13, 42, 13, 45, 11, 44, 8,
-		10, 42, 15, 54, 14, 27, 18, 44, 16, 40, 17, 48, 15, 41, 15, 35,
-		10, 43, 16, 42, 10, 36, 15, 37, 10, 9, 29, 15, 41, 17, 42, 15,
-		52, 20, 43, 15, 39, 16, 30, 16, 41, 16, 27, 25, 40, 16, 36, 13,
-		26, 15, 14, 33, 14, 40, 12, 41, 16, 35, 15, 38, 14, 38, 11, 30,
-		21, 32, 13, 45, 12, 37, 16, 44, 14, 28, 17, 13, 38, 8, 53, 26,
-		38, 12, 46, 8, 54, 18, 37, 16, 48, 29, 52, 18, 38, 16, 41, 13,
-		46, 12, 43, 13, 47, 12, 45, 12, 45, 9, 13, 36, 18, 47, 13, 44,
-		11, 41, 16, 35, 17, 47, 13, 47, 18, 38, 10, 32, 16, 40, 15, 32,
-		12, 37, 10, 14, 37, 19, 36, 18, 42, 7, 50, 21, 33, 12, 36, 16,
-		30, 16, 40, 17, 39, 17, 37, 16, 30, 8, 41, 15, 7, 27, 11, 21,
-		12, 38, 20, 33, 14, 41, 13, 29, 7, 36, 19, 39, 13, 34, 12, 47,
-		16, 43, 14, 28, 19, 15, 37, 13, 50, 14, 43, 16, 51, 10, 38, 18,
-		41, 9, 40, 24, 54, 18, 41, 24, 46, 15, 33, 10, 45, 20, 19, 12,
-		6, 20, 15, 13, 8, 6, 7, 15, 6, 17, 20, 29, 13, 20, 21, 11,
-		49, 65, 69, 4, 8, 10, 14, 12, 13, 4, 15, 16, 11, 12, 7, 8,
-		10, 10, 3, 8, 9, 5, 4, 24, 25, 32, 8, 9, 9, 4, 11, 5,
-		13, 5, 7, 7, 21, 34, 12, 14, 10, 4, 9, 12, 107, 88, 7, 13,
-		9, 69, 69, 21, 73, 15, 67, 26, 69, 47, 65, 51, 68, 4, 11, 10,
-		12, 12, 10, 11, 10, 3, 5, 5, 14, 35, 57, 47, 38, 40, 50, 15,
-		10, 9, 10, 8, 4, 3, 8, 5, 5, 6, 41, 17, 6, 5, 6, 14,
-		12, 6, 8, 8, 11, 14, 10, 9, 4, 20, 9, 12, 3, 17, 8, 8,
-		6, 22, 21, 19, 18, 20, 6, 14, 8, 8, 12, 4, 16, 3, 9, 7,
-		3, 6, 7, 4, 5, 7, 10, 12, 7, 11, 9, 3, 3, 3, 3, 3,
-		3, 3, 18, 7, 16, 23, 12, 15, 5, 13, 14, 13, 5, 11, 14, 14,
-		23, 15, 24, 5, 6, 4, 12, 7, 11, 11, 19, 9, 11, 6, 10, 17,
-		14, 17, 11, 7, 8, 17, 13, 16, 14, 18, 14, 10, 5, 8, 6, 4,
-		7, 8, 8, 4, 18, 12, 12, 8, 7, 6, 16, 26, 8, 15, 12, 17,
-		5, 11, 4, 20, 14, 7, 25, 8, 4, 5, 6, 7, 6, 10, 7, 14,
-		7, 6, 6, 10, 4, 7, 9, 4, 6, 9, 16, 8, 6, 10, 13, 5,
-		11, 3, 5, 7, 8, 16, 6, 18, 4, 9, 4, 6, 10, 10, 3, 9,
-		10, 7, 15, 10, 13, 8, 15, 11, 7, 33, 30, 58, 10, 7, 11, 34,
-		74, 21, 9, 13, 28, 6, 10, 39, 31, 5, 6, 8, 8, 6, 11, 3,
-		6, 4, 9, 9, 33, 19, 18, 30, 30, 29, 15, 22, 100, 14, 9, 12,
-		23, 7, 19, 89, 34, 50, 13, 17, 19, 18, 28, 28, 6, 17, 9,
+		17, 51, 52, 38, 14, 20, 42, 29, 6, 4, 8, 7, 13, 15, 45, 38,
+		11, 12, 22, 30, 9, 56, 43, 38, 60, 17, 25, 10, 42, 20, 95, 34,
+		120, 16, 33, 7, 11, 10, 7, 19, 6, 10, 7, 13, 6, 13, 10, 76,
+		48, 8, 11, 20, 39, 11, 10, 14, 21, 15, 9, 32, 30, 37, 9, 40,
+		15, 5, 6, 12, 17, 21, 5, 19, 4, 88, 9, 10, 12, 50, 4, 7,
+		39, 41, 39, 40, 49, 56, 56, 4, 7, 20, 13, 3, 17, 14, 17, 12,
+		11, 60, 24, 9, 12, 9, 8, 12, 13, 6, 21, 6, 12, 46, 10, 7,
+		6, 21, 9, 14, 15, 11, 17, 7, 7, 5, 9, 30, 6, 6, 10, 15,
+		8, 9, 17, 12, 50, 7, 15, 7, 9, 7, 12, 11, 11, 12, 7, 76,
+		91, 62, 83, 71, 63, 74, 17, 14, 16, 6, 20, 4, 4, 71, 6, 7,
+		14, 17, 15, 9, 5, 6, 5, 20, 67, 14, 21, 4, 10, 59, 26, 82,
+		13, 16, 23, 20, 24, 19, 84, 19, 16, 4, 8, 16, 13, 18, 26, 85,
+		21, 5, 6, 8, 9, 13, 10, 9, 9, 15, 24, 8, 40, 10, 49, 17,
+		52, 10, 17, 5, 9, 14, 40, 12, 54, 11, 47, 11, 54, 11, 48, 6,
+		43, 14, 50, 10, 52, 13, 10, 47, 16, 43, 15, 57, 25, 60, 21, 25,
+		25, 33, 39, 55, 43, 38, 48, 82, 38, 41, 53, 61, 49, 10, 15, 5,
+		10, 25, 7, 15, 7, 7, 20, 21, 16, 10, 21, 25, 80, 52, 27, 21,
+		18, 25, 11, 61, 21, 12, 9, 5, 8, 10, 16, 68, 31, 85, 37, 28,
+		7, 8, 10, 29, 38, 43, 69, 11, 22, 281, 72, 13, 13, 14, 7, 9,
+		9, 10, 28, 15, 15, 9, 23, 50, 15, 122, 17, 19, 48, 43, 87, 11,
+		22, 5, 13, 4, 12, 20, 21, 28, 112, 31, 16, 22, 18, 8, 15, 9,
+		6, 22, 25, 11, 11, 14, 57, 11, 12, 23, 17, 14, 16, 29, 23, 15,
+		19, 11, 9, 7, 11, 8, 8, 6, 19, 115, 75, 14, 17, 96, 31, 14,
+		16, 17, 23, 12, 12, 13, 12, 45, 44, 13, 14, 28, 126, 10, 6, 4,
+		7, 7, 8, 5, 12, 12, 14, 8, 7, 8, 15, 34, 28, 14, 11, 5,
+		13, 32, 10, 13, 9, 7, 6, 14, 54, 44, 47, 53, 37, 48, 43, 35,
+		29, 40, 36, 42, 25, 35, 35, 35, 28, 36, 41, 46, 37, 29, 34, 38,
+		27, 41, 32, 25, 36, 21, 41, 51, 35, 37, 35, 31, 35, 41, 42, 32,
+		30, 39, 40, 39, 52, 34, 33, 49, 40, 34, 32, 44, 11, 12, 23, 5,
+		5, 5, 7, 9, 3, 4, 6, 4, 8, 7, 12, 49, 12, 68, 12, 13,
+		14, 8, 6, 12, 15, 57, 15, 48, 34, 19, 43, 17, 19, 14, 13, 10,
+		11, 51, 12, 28, 13, 13, 36, 23, 35, 29, 24, 17, 24, 8, 7, 4,
+		6, 9, 3, 25, 7, 6, 11, 44, 16, 47, 13, 55, 14, 50, 11, 42,
+		12, 50, 7, 51, 16, 11, 43, 18, 56, 11, 36, 19, 48, 16, 29, 13,
+		47, 20, 44, 15, 42, 15, 25, 16, 35, 11, 35, 12, 37, 11, 15, 28,
+		21, 43, 14, 42, 8, 48, 16, 30, 15, 35, 15, 35, 16, 42, 12, 27,
+		20, 47, 16, 35, 11, 38, 6, 14, 36, 14, 31, 16, 36, 22, 42, 13,
+		41, 15, 40, 16, 41, 10, 50, 13, 35, 17, 33, 16, 44, 9, 39, 12,
+		15, 30, 18, 39, 17, 46, 15, 39, 18, 52, 17, 34, 17, 40, 31, 54,
+		16, 40, 10, 42, 14, 32, 8, 42, 13, 42, 13, 45, 11, 44, 8, 10,
+		42, 15, 54, 14, 27, 18, 44, 16, 40, 17, 48, 15, 41, 15, 35, 10,
+		43, 16, 42, 10, 36, 15, 37, 10, 9, 29, 15, 41, 17, 42, 15, 52,
+		20, 43, 15, 39, 16, 30, 16, 41, 16, 27, 25, 40, 16, 36, 13, 26,
+		15, 14, 33, 14, 40, 12, 41, 16, 35, 15, 38, 14, 38, 11, 30, 21,
+		32, 13, 45, 12, 37, 16, 44, 14, 28, 17, 13, 38, 8, 53, 26, 38,
+		12, 46, 8, 54, 18, 37, 16, 48, 29, 52, 18, 38, 16, 41, 13, 46,
+		12, 43, 13, 47, 12, 45, 12, 45, 9, 13, 36, 18, 47, 13, 44, 11,
+		41, 16, 35, 17, 47, 13, 47, 18, 38, 10, 32, 16, 40, 15, 32, 12,
+		37, 10, 14, 37, 19, 36, 18, 42, 7, 50, 21, 33, 12, 36, 16, 30,
+		16, 40, 17, 39, 17, 37, 16, 30, 8, 41, 15, 7, 27, 11, 21, 12,
+		38, 20, 33, 14, 41, 13, 29, 7, 36, 19, 39, 13, 34, 12, 47, 16,
+		43, 14, 28, 19, 15, 37, 13, 50, 14, 43, 16, 51, 10, 38, 18, 41,
+		9, 40, 24, 54, 18, 41, 24, 46, 15, 33, 10, 45, 20, 19, 12, 6,
+		20, 17, 13, 8, 6, 7, 15, 6, 17, 20, 29, 13, 20, 21, 11, 49,
+		65, 69, 4, 8, 10, 14, 12, 13, 4, 15, 16, 11, 12, 7, 8, 10,
+		10, 3, 8, 9, 5, 4, 24, 25, 32, 8, 9, 9, 4, 11, 7, 13,
+		5, 7, 7, 21, 34, 12, 14, 10, 4, 9, 12, 107, 88, 7, 13, 9,
+		69, 69, 21, 73, 15, 67, 26, 69, 47, 65, 51, 68, 4, 11, 10, 12,
+		12, 10, 11, 10, 3, 5, 5, 14, 35, 57, 47, 38, 40, 50, 15, 10,
+		9, 10, 8, 4, 3, 8, 5, 5, 6, 41, 17, 6, 5, 6, 14, 12,
+		6, 8, 8, 11, 14, 10, 9, 4, 20, 9, 12, 3, 17, 8, 8, 6,
+		22, 21, 19, 18, 20, 6, 14, 8, 8, 12, 4, 16, 3, 9, 7, 3,
+		6, 7, 4, 5, 7, 10, 12, 7, 11, 9, 3, 3, 3, 3, 3, 3,
+		3, 18, 7, 16, 23, 12, 15, 5, 13, 14, 13, 5, 11, 14, 14, 23,
+		15, 24, 5, 6, 4, 12, 7, 11, 11, 21, 9, 11, 6, 10, 17, 14,
+		17, 11, 7, 8, 17, 13, 17, 14, 18, 14, 10, 5, 8, 6, 4, 7,
+		8, 8, 4, 18, 12, 12, 8, 7, 6, 16, 28, 8, 15, 12, 17, 5,
+		11, 4, 20, 14, 7, 26, 8, 4, 5, 6, 7, 6, 10, 7, 14, 7,
+		6, 6, 10, 4, 7, 9, 4, 8, 11, 16, 8, 6, 10, 13, 5, 11,
+		3, 5, 7, 8, 16, 6, 18, 4, 9, 4, 8, 10, 10, 3, 9, 10,
+		7, 15, 10, 13, 8, 15, 11, 7, 33, 30, 58, 10, 7, 11, 34, 74,
+		21, 9, 13, 28, 6, 10, 39, 31, 5, 6, 8, 8, 6, 11, 3, 6,
+		4, 9, 9, 33, 19, 18, 30, 30, 29, 46, 54, 149, 15, 22, 100, 16,
+		9, 12, 23, 7, 19, 89, 34, 50, 13, 17, 19, 18, 28, 28, 6, 17,
+		9,
 	})
 
 // textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("Kajiパソコンに表示されたコードを読み取ってペアリングします。メッセージの音声入力とエージェントとの会話に使います。話した内容を文字にします。同じネットワーク上のパソコンに接続します。日本語言語システムに従うワークスペースプロジェクトセッションスケジュールオートメーションプラグイン設定新規ワークスペースプロジェクトを開くコマンドセンターワークスペース、エージェント、プロジェクト、操作を検索...検索…  >操作  @エージェント  #PR  ,設定  label: host: is:archived一致するコマンドがありませんワークスペースを絞り込み...ワークスペースがありませんプロジェクトを開くか worktree を作成してエージェントと作業を始めましょう。すべてのラベルラベルの絞り込みを解除ピン留めアクティブアーカイブ済みサイドバー切替エクスプローラー切替ローカル接続済み接続中...切断済みデーモンに接続されていませんリンクから新しいホストをペアリングしました接続エラーホストを追加デバイスをペアリングホストを削除バッテリー駆動要アップデートデーモンを再起動デーモンを停止デーモンを起動ホストを切替チャットターミナルエディターレビューPRブラウザスクリプトリポジトリこのワークスペースにはリポジトリビューがありませんエージェントが作業中です続行するエージェントが作業中のため実行しませんでしたその間にファイルが変更されたため、書き込みませんでした接続が切れました。未コミットの変更が見当たらない場合は、最新のスタッシュを確認してくださいファイル新しいタブタブを閉じる下に分割レビューを横に表示分割を閉じる起動中待機中実行中エラー終了確認待ち新規エージェント停止送信キュー追加巻き戻しフォークアーカイブタイトルを再生成このタイトルはあなたが設定したものです。Kaji は最初のプロンプトから新しいタイトルを作成し、あなたのタイトルは残りません。タイトルを置き換える別のホストで続ける…別のホストで続けるホスト接続済みのホストがありません。「設定 → ホスト」で追加してください。移動コピーこのエージェントはここで読み取り専用になり、新しいエージェントへのリンクが付きます。このエージェントはここにそのまま残ります。変更を計測中…変更をまとめています移動に失敗しました移動をキャンセルしました移動をキャンセル再試行エージェントがアイドル状態で、キューや回答待ちがない必要があります。エージェントのフォルダはコミットのある git リポジトリではありません。リポジトリに origin リモートがありません。Git LFS ファイルを含むリポジトリはこのホストに残ります。git サブモジュールを含むリポジトリは移動できません。先にマージの競合を解消してください。確認ローカルのチェックアウトにミラー…ローカルのチェックアウトにミラーローカルのチェックアウトこのリポジトリのクリーンなチェックアウトのフォルダ選択…チェックアウトを確認しています…ライブ1 回停止するまでエージェントのコミットと編集に追従します。チェックアウトを編集すると一時停止します。現在のワークスペースをコピーします。ミラーを開始ライブ同期中1 回適用済みミラー一時停止中ローカルの変更を検出大きすぎるためミラーできません。ブランチをプッシュしてください同期に失敗しました一時停止再開ミラーを停止ワークスペースのその他の操作分割表示外部エディタで開くラベルタスクオートメーションで開く断るチェック失敗マージコンフリクトありベースブランチより遅れていますこのエージェントが作成見つからないか、サインイン中のアカウントにアクセス権がありませんレート制限中です。後で再試行します状態を読み取れませんでした削除コピー上限が引き上げられるまで、新しいメッセージはキューで待機します。上限を引き上げる一度だけ続行新しい上限分ターントークン思考プロセス出力会話を始めるタスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。このワークスペースでエージェントに依頼する...プロバイダーモデルモード思考レベルファイルを添付音声入力音声停止音声入力 · 長押しで音声会話エージェント設定スラッシュコマンド権限のリクエスト今回のみ許可常に許可拒否対応スロットにフォーカス承認、または次のワークスペースを開く承認次のカード前のカード入力欄に戻る開く理由を入力して送信すると拒否します自動レビューを実行できなかったため、この操作には確認が必要です。自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。自動レビューはシステムディレクトリへの書き込みを承認しません。自動レビューは昇格した権限で実行するコマンドを承認しません。自動レビューを利用できないため、レビュー対象の操作には確認が必要です。設定でレビュー用モデルを選ぶか、中断を避けたい場合はフルアクセスに切り替えてください（リスクが高くなります）。リスクのあるツールの前に確認読み取り専用の調査と計画安全な操作は承認し、残りはレビューし、リスクがあるときだけ確認すべての編集とコマンドを承認統合分割未コミットステージ済みコミットすべてステージすべてアンステージステージアンステージ変更を破棄コミットコミットメッセージ...作業ツリーはクリーンですレビューコメントを追加PR レビューとして投稿解決再開解決済み古い送信済みコメントの送信先新しいエージェントコメントをエージェントに送信すべてクリアすべてのメモをクリアしますか？表示するコメントすべてローカルPRコメントはありませんコンポーザーコンポーザーに引用コンポーザーに引用しましたエージェントへ新しいエージェントに送信送信先…次のファイル前のファイル次の変更前の変更レビューチェック該当するすべてのチェックレビューを実行読み込めないリポジトリのチェックがあります変更をレビューするエージェントを選択してください実行中のレビューに追加しました変更をレビュー中…合格修正が必要レビュアーが結論を出さずに停止しましたエージェントに送信差分で開くレビュアーを開く閉じるエージェントが待機中になったら送信レビュアー情報警告エラーブランチプッシュプルフェッチすべてのブランチコミット履歴プルリクエストこのブランチに開いているプルリクエストはありませんプルリクエストを作成チェックプルリクエストを作成しましたファイル変更新規ファイル更新保存元に戻す未保存エクスプローラーからファイルを選択してください新規ターミナルクリアターミナルを終了プロファイル戻る進む再読み込みモバイル表示URL を入力 (例 http://localhost:3000)移動実行停止再起動このワークスペースにスクリプトはありませんプロジェクトを実行または停止エージェントに設定してもらうkaji.yaml のスクリプトを読み込めませんでしたプロジェクトプロジェクトがありませんアーカイブされたワークスペースはありませんプロジェクトを追加プロジェクトを選択ディレクトリパス名前Worktree セットアップコマンド共有ディレクトリワークスペースのクリーンアップ全体のルールを使用オフカスタムルールシップ方法ブランチとプルリクエストトランクへ直接プッシュカスタムプロンプトシッププロンプトプロジェクトを削除プロジェクトを保存しましたスケジュールがありません新規スケジュールCron 式プロンプト一時停止再開今すぐ実行削除セッションがありませんインポート一般外観ホストプロバイダーチャットとペインターミナル音声プラグインキーボードショートカット外観モードシステムライトダークインターフェースサイズコードサイズターミナルのフォントシステムの等幅フォントターミナルの文字サイズコードサイズと同じダーク時の配色ライト時の配色Kajiカーソルブロック縦棒下線カーソルを点滅ほかのターミナルから読み込むフォントとカーソル、Ghostty ではテーマも読み込みますワークスペースのタブEnter で送信Return で送信、Shift+Return で改行しますプライバシークラッシュレポートを送信アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。Tailscale にログインログアウトTailscale に接続中…Tailscale 管理画面でこのデバイスを承認してください先にパソコンと同じ Tailscale ネットワークにログインしてください。Headscale を使用Tailscale を使用Headscale サーバーの URLブラウザで続行ログインすると Tailscale 経由でスマートフォンを接続できます。Tailscale はオフラインですホストのネットワークこのデバイスのネットワークこのペアリングリンクには Kaji が接続できるアドレスがありません。ホストで Tailscale にサインインしてから作り直してください。Kaji のペアリングリンクではありません。Kaji のペアリング用 QR コードを読み取ってください。QR コードをスキャンペアリングリンクリンクをコピー利用可能未インストールカスタム ACP プロバイダーを追加プラグインをインストールプラグインは未インストールです保存キャンセル作成確認閉じる名前変更ピン留めピン解除新しいウィンドウで開く元に戻すワークスペースをアーカイブしますか？未コミットの変更または未プッシュのコミットがあります。アーカイブすると worktree が削除されます。未コミットの変更があります。アーカイブしてもフォルダとファイルはそのまま残ります。デーモンのペアリング情報を待っています…ペアリングリンクをコピーしました削除しますか？この操作は取り消せません。Kaji へようこそClaude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントをひとつのネイティブ環境で。プロジェクトを開くインタラクティブデモを試す接続モバイル端末用の QR コードと E2EE ペアリングリンクを表示新しいブランチ削除ワークフロー使用量プロファイルとスキルプロンプトトンネルとハブエージェントの自動化ブラウザとコンピュータの操作すべてオフエージェントコード接続モデルと権限ワークツリーと整理連携デバイスデーモン情報ローカル更新Kaji のソースを選択…ビルドして検証バックエンドのみ更新（再起動なし）アプリを更新（UI を再起動）バックエンドを切り替えバックエンドを戻すビルドと検証中…再起動して適用前のバージョンに戻す元のバージョンタスクの完了を待機中…確認中…信頼できるソースのみビルドしてください。Kaji が管理するローカルサービスが必要です。検証済みコミット済みのバージョンバージョンオープンソースライセンスソフトウェアアップデートアップデートを確認使用量とクォータ有効なソースのレート制限ウィンドウ、課金プール、ローカルデーモンのトークン・費用合計を表示します。更新総セッション数総トークン数記録済み費用使用量ソースが有効になっていません。プラグイン画面で有効にしてください。クォータリソース実行中のエージェント、ターミナル、スクリプトはありません。メモリCPU名前その他エージェントターミナルスクリプト終了エージェントの実行中のターンと、起動したすべてのプロセスを停止します。会話は残ります。ターミナルと、その中で実行中のすべてのプロセスを閉じます。スクリプトとそのプロセスグループを停止します。メモリ不足でエージェントが遅くなっていますディスク容量がほぼありませんマシンが過負荷です停止非表示解消するまで1 時間明日までYAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。保存済みワークフロー保存済みのワークフローがありません。サンプルを読み込むか YAML を入力してください。サンプル YAML承認ゲート例YAML ワークフローエディターYAML を保存実行履歴実行履歴はまだありません。実行キャンセル承認待ちエージェントプロファイルプロバイダー・モデル・モード・推論強度・システムプロンプトのプリセットを保存します。新規プロファイルプロファイル名（例 Go レビュアー）システムプロンプト指示…適用検出済みスキルワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。このワークスペースでスキルが見つかりませんでした。音声・ディクテーション・双方向会話音声設定を保存しました音声で入力し、返信を読み上げます。音声認識システム標準サーバー（Whisper）端末内（X-ASR）中国語と英語に対応。初回はモデルとランタイムをダウンロードします。X-ASR を準備中…X-ASR の準備ができました。マイクを押して音声入力を開始してください。この環境では端末内の音声認識は利用できません。双方向音声モード（自動送信と応答の読み上げ）マイク＋サーバー Whisper STT を優先読み上げテスト再生を停止ネットワークトンネルCloudflare Tunnel または Tailscale Funnel でローカル Kaji デーモンを HTTPS 公開します。トンネル開始トンネル停止ハブ接続ホストとディレクトリ同期リモート Kaji デーモンを登録して状態・レイテンシ監視とディレクトリ同期を行います。ホスト追加すべて確認ホスト名（例 Mac Studio）デーモン URL（例 http://100.64.0.2:6767）登録済みの接続ホストはありません。プッシュ通知登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。テスト通知を送信Kaji テストプッシュ通知は正常に動作しています。プッシュデバイスを登録しました登録済みのプッシュデバイスはありません。プラグイン設定カスタム実行ファイルパス（任意）グローバルチャット検索チャットを検索、provider:・file:・in:title・after:3d で絞り込み…キーワードを入力して検索します。一致するチャットはありません。タイトルメッセージツールファイルcommit: にはコミットトレーラーが必要なため、まだ何も絞り込みませんファイル内を検索ファイルの内容を検索…大文字と小文字を区別単語単位で検索正規表現を使用入力するとワークスペース全体を検索します。結果が見つかりません。ワークスペースを開くとファイルを検索できます。検索中…正規表現が無効なため、テキストとして検索していますワークスペースラベル新しいラベル名…現在のワークスペースに割り当てオープンなプルリクエストオープンなプルリクエストはありません。PR を更新新しいタブファイル内を検索…置換後の文字列…置換すべて置換Kaji を表示Kaji を終了プロファイル回答を送信カスタム回答（任意）…ファイルを添付計画を承認して実行修正を依頼フィードバックや修正内容…ツール呼び出し詳細出力をコピー入力パラメータ実行出力ファイル変更差分エージェントを巻き戻す会話履歴のみファイルのみ（Git チェックポイント）会話とファイルの両方巻き戻しを実行会話を巻き戻しましたファイルを巻き戻しました会話とファイルを巻き戻しましたサブエージェントモデルブラウザー全プロバイダーからモデルを検索…過去のセッションをインポートセッションを再開最近PR と issueArena…デモを開始スヌーズ…巻き戻せるプロンプトがありません書き出せる会話がありません新しい会話を始めましたタイトル・プロバイダー・パスで絞り込み…リアルタイム音声セッション聞き取り中…聞き取り中…マイクに向かって話してください音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません思考中…読み上げ中…音声を終了ミュート切替ホストを切り替えワークスペースの詳細名前ステータスこのワークスペースで進めていることアプリで作成CLI で作成エージェントが作成別のデバイスで作成スケジュールが作成アリーナ実行で作成プロジェクトを編集キーボードショートカットアーカイブ（ファイル保持）アーカイブして Worktree を削除それでもアーカイブバイナリパス上書きインストール / 更新インストールログ添付ファイルプレビューDevTools コンソールDOM を検査リンク一覧クリア実行アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。ホスト間ディレクトリ同期/ローカルワークスペース/リモートワークスペースリモートホスト ID または名前（空欄=ローカル）プッシュ →← プル同期中…このワークスペースはアーカイブ済みです。復元すると作業を再開できます。ワークスペースを復元一部のファイルはすでに削除されている可能性があります。会話内を検索…会話を Markdown でエクスポート会話の Markdown をクリップボードにコピーしました拡大HTML をコピービジュアルの HTML をコピーしました名前を付けて保存…このビジュアルは利用できなくなりましたブラウザーでリンクを開きますか？開くワーカーなし作業中バックグラウンド作業待機中このエージェントを実行するプロセスです。Kaji が自動で起動し、終了します。このエージェントのワーカーは動いていません。必要なら次のターンで起動します。状態現在のターンバージョンプロセス接続先のデーモンデーモンは別のビルドです。このワーカーの作業が終わると、次のターンで新しいワーカーが起動します。コンテキストウィンドウ詳細入力トークンキャッシュ入力トークン出力トークン推定コストコンテキストを圧縮コンテキストを圧縮中…圧縮しました自動で圧縮しましたコンテキストウィンドウが満杯のため圧縮しました圧縮に失敗しました圧縮をキャンセルしました会話履歴で新しいセッションを開始しましたこのプロバイダーはネイティブの圧縮に対応していません代わりに、この会話の履歴を引き継いだ新しいセッションを開始しますか？会話はそのまま残ります。引き継いで新しく開始自動圧縮はオフ自動圧縮デフォルト（オフ）オフシステム診断診断 JSON をコピー診断レポートをクリップボードにコピーしましたチャットに添付相対パスをコピー名前を変更…ファイルマネージャーで表示このコンピュータに保存…このデバイスに保存…ファイルをドロップして添付画像やソースファイルがアクティブなエージェントに添付されますCEO スタジオ退勤席に戻る勤務外受け入れ条件完了と判断する条件を入力修正を依頼差し戻し済み修正内容変更点と期待する結果を入力元のチームに再依頼前回の納品業務状況業務を依頼本日検収済み検収待ち現在の工程このプロジェクトの担当者を選択すべての業務デモ成果物報告を展開折りたたむ進行中会社概要メンバー · 2–64予算 · USD人数 · 開発=5,テスト=3リーダー予算または人数が無効です報告済み料金で停止。実行中の料金は別途発生します。予算を増やして再開調整増員異動交代撤回再作業グループ職種担当内容並列数変更変更を確定先行タスク番号 · カンマ区切り開始前に戻す検収版を復元新しい作業領域に復元復元した版を開く会社案件部門技術前へ次へ実行回数平均時間失敗率マイルストーン企画制作本部ゲーム企画試作設計技術監修バージョン管理ユーザー調査シナリオ企画制作補助進行管理品質管理審査室試作体験技術開発開発本部エンジン技術美術クライアントサーバー室性能検証ツール機種対応ビルド運用通信結合試験室通信テストアート制作ギャラリー絵コンテキャラクター背景モデルエフェクトレンダリングモーション収録UI 設計素材管理効果音録音室上映室検証・配信配信本部受け入れ検査ストア素材自動テストリリースデータ指令室宣伝サポート・端末検証運用監視審査対応配信審査プレイテストリーダー会議後に自動配分議事録プロジェクト履歴各リーダーと議事録に各1回追加資料庫継続チェックリリース手順議題同時実行数予想ターン数メンバー数は 2～64、同時実行数は 1 以上で人数以内にしてください。スウォームオフィスKaji スウォーム並列作業と相互レビュー複数回の呼び出しで使用量が増えます共有ボード相互レビューAGY に委任並列作業と相互検証 · 使用量が増えますAntigravity プラグインを有効にし、agy をインストールしてくださいスウォームを開始ライブボード過去7日の承認最近の更新フロア別タスクGo ヒープモデル利用報告なし使用中の席フロア一覧現在地フレームレート · 30 秒未割り当て座席数同期中読み込み中完了フロアマッププロジェクトボード社長室専門職を採用氏名得意分野外見社員情報社員情報を保存責任者固定席部門をまたいで制作会議 → デザイン → 開発 → テスト → 確認 · Git プロジェクトでは最大3名が並行開発引き継ぎ床の仕上げオークスレートシーグラス観葉植物アトリウム展示図書室カフェ後で割り当てる未割り当て依頼を開く削除を確定この部署で編集中の依頼を先に保存してください。元のプロジェクトまたは作業場所を開けません。検証コマンド検証中検証未実行納品時に作業場所で実行（例 go test ./...）検証成功検証失敗再検証ファイル中断箇所から再開プロバイダー · 空欄でリーダーと同じモデル · 任意開発タスク待機中統合待ち統合済み停止中依存確認してコミットプルリクエストと CI入社日アクティビティ空席に配置満席社員一覧社員作業中要確認停止中社員情報部門管理承認済み工程本日の報告額（米ドル）待機中受信箱確認事項はありませんすべての製品依頼を修正部門履歴チーム内装昼光夜間ゲーム開発センター本社企画部開発部リリース部デザイン部会議室休憩室受付データ部マーケティング部サポート部運用部セキュリティ部おかえりなさい。各部門の取り組みをここで確認できます。うまくいったかをどう判断しますか？指標を決め、計測を確認し、数字を読み解きます。誰に届けますか？ポジショニング、ローンチ文案、告知の下書きを用意します。公開はしません。ユーザーは何を尋ねそうですか？FAQ、トラブルシューティング、返信テンプレートを書きます。安定して動かすには？ビルド、CI、設定、監視を整えます。デプロイはしません。何が起こりえますか？リスクを洗い出し、安全に直せるものは直し、残りを重大度順に並べます。まだ依頼はありません移動誰のための、どんな体験にしますか？フローと画面、ビジュアルの細部を描きます。何を決めますか？チームを集めて選択肢を比べ、決定事項と担当者を記録します。ひと休みしましょう。手が空いているメンバーはここにいます。話しかけてみてください。休憩中作業中まだ誰も採用していません。どの部門でもリーダーを採用できます。誰のどんな課題を解決しますか？アイデアに合うチームを集めます。何を作りますか？仕事を分け、仲間を集めて成果を確認します。リリース前に何を確認しますか？テストとリリースノートを担当します。CEO コンソール一人称 · V俯瞰 · Vタップで移動・会話  ·  ドラッグで視点  ·  WASD 移動  ·  F 会話採用枠プロダクトの目標や修正依頼を入力チームに依頼練習フォルダデモチーム・模擬作業のみ担当者の権限で実行します。モデルの料金が発生する場合があります。依頼時に採用このワークスペースで続行新規プロダクト採用中制作中担当者の確認中CEO の確認待ち停止承認済みマイルストーンを承認社員と話す依頼を停止マイルストーン製品完成 · 4 部門の成果を承認済みチームデスク選択したフォルダで作業独立した作業ツリーを作成引き継ぎ待ち最初の依頼で会社の歩みが始まります。フリートホームその他スペースエージェントフリート・カンバン並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。アクティブ一覧カンバンボードクリーンアップ並列アリーナ実行中確認待ちレビュー中完了稼働ポート並列 Worktree アリーナ勝者を採用・マージレーンを開くマージ済み非アクティブローカルの作業大きい判定サイズアクティビティ名前ディスク使用量を計測今すぐルールを実行すべて選択ワークスペース判定最終アクティビティサイズ回収可能Git理由クリーンアップできる worktree はありませんアーカイブ済み削除アーカイブ保持今日変更なしPR がマージ済み非アクティブ完了したスケジュール実行完了したアリーナのレーン手動で選択メインのチェックアウトこのプロジェクトはクリーンアップがオフですクリーンアップのルールがオフですピン留め済み一致するルールはありません直近 1 時間以内にアクティビティありエージェントが実行中ターミナルでコマンドを実行中セットアップを実行中スケジュール実行中別のワークスペースがこのフォルダを使用中プルリクエストがオープン未プッシュのコミットありメインのチェックアウトにないローカルファイルありGit の状態が不明アーカイブ済みワークスペースはもう存在しません再試行保持されたブランチこれらのブランチはマージされていないため Git が保持しました。削除すると、そのブランチにしかないコミットは失われます。未着手進行中レビュー中完了カードを追加タイトルプロンプトファイルを添付開始チャットを開く差し戻す何を直しますか？承認編集その他の操作対応が必要実行中待機中開始中左へ移動右へ移動プロジェクトボード新しいボード自動実行同時に進めるカード数ボード設定名前プロバイダーモデルベースブランチカードの承認時にワークスペースをアーカイブアクティブ優先自動化で作成されたものを隠すCLI で作成されたものを隠す他のデバイスで作成されたものを隠すネストしたワークスペースを折りたたむネストしたワークスペースを展開プロジェクト別表示検索表示ブランチ作成元タイトルで絞り込むラベルを管理…子ワークスペースを入れ子にするプロジェクト別に表示しますか？承認待ち質問上限お知らせ並列 Worktree アリーナアリーナを開始するにはプロンプトを入力してください先にベースとなるワークスペースを作成または選択してください1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。ベースワークスペース / リポジトリ複数のエージェントで並列検証したいタスクを入力…レーンを追加並列レーンを起動ワークスペースの環境変数を保存しましたデザインモードページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してエージェントに送れます。要素を取得修正したいUIの詳細を入力…エージェントに送信ポートリッスン中の TCP ポートはありませんプレビューワークスペース環境変数 (.env)このワークスペースのターミナルとスクリプトに自動注入されます。変数を追加KEY_NAME値.env ファイルに同期シークレット環境変数としてエージェント、ターミナル、スクリプトに渡され、タイムライン、通知、ツール結果では [REDACTED:NAME] と表示されます。保存した値は読み出せません。マスクは Kaji 内で行われます。エージェントが出力した値はプロバイダーが先に受け取るため、モデルには見えます。シークレットはありませんシークレットを追加置き換えSECRET_NAME値入力中に値を表示英大文字、数字、アンダースコアのみ短い値は、通常の単語を含め、現れるすべての場所でマスクされます。すべてのワークスペースプロジェクトワークスペース右に分割下に分割ペインを閉じる次のペインと入れ替え分割を均等にするペインを拡大拡大中ターミナルをリセットすべての出力をコピーコピーしましたドロップしてパスを挿入終了しました再起動接続が切れましたIssueIssue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）Worktree 作成失敗チェックをエージェントに送信アクセス接続中のクライアントこのセッションペアリング済みデバイスペアリング済みデバイスはありませんオンラインオフラインアクセスを取り消すデバイスを招待オーナーアクセスとデーモン設定を含むすべての操作オペレーターエージェントの実行、ファイルと端末の編集、ワークスペースと自動化の管理閲覧者ワークスペース、エージェント、デーモン状態の閲覧カスタム招待を作成リンクをコピー招待リンクをコピーしました保留中の招待招待を取り消すこのセッションはアクセスを管理できませんローカル直接デスクトップアプリモバイルアプリブラウザコマンドラインMCP クライアント外部エージェント（MCP）接続中の外部エージェントはありません外部エージェントを接続（MCP）…名前ノート PC の Claude Code読み取り専用ワークスペース、エージェント、スケジュール、チャットの閲覧監督付き危険なツールの前に承認を求めるエージェントの起動・メッセージ送信・停止も可能フルアクセスワークスペース、ターミナル、スケジュール、承認を省略するエージェントの管理も可能サインインの有効期間サインインを作成待ち受けアドレストンネルネットワークアドレス上の平文 http ではトークンが暗号化されずに送信されます。トンネルかループバックアドレスを使ってください。今すぐコマンドをコピーしてください。トークンは一度しか表示されません。Claude CodeCodex CLICodex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたままにしてくださいその他の MCP クライアントコピーコマンドをコピーしました期限切れワークスペースを作成中…エージェントを起動中…プロンプトを送信中…以前のメッセージを読み込むメッセージを読み込み中メッセージを更新中再接続中エージェントの履歴を更新できませんでした。再試行プロンプトへ移動プロンプトはまだありません既読にする未読にする対応待ち下書き作業中スヌーズ中完了済み完了すべて片付きました今対応が必要なものはありません。スヌーズ1 時間後3 時間後今夜明日来週無期限カスタム…今すぐ戻すスヌーズの終了時刻時刻1 年以内の未来の時刻を選んでください。許可が必要質問あり失敗使用量制限のリセット待ちレビュー待ち実行中コードを編集中テストを実行中コンパイル中読み取り中コマンドを実行中待機中スヌーズ中待機中通知をミュートミュートを解除一覧には残し、通知だけを止めます1 時間明日まで常に通知はミュート中カラーなしバイオレットスカイエメラルドオレンジピンクインディゴティールレッドアンバーブルー通知通知を有効にするこのデバイスでエージェントとターミナルからの通知を受け取りますこのデバイスのすべての通知が一時停止されていますサウンドを再生通知が届いたときにサウンドを再生しますサウンドシステム標準チャイムベルポップファイルを選択…試聴サウンドを再生できません音量テスト通知送信送信しました表示されませんでしたKaji の通知は有効ですエージェントとターミナルはこのように通知します。イベントエージェントが権限を要求承認、プラン、質問エージェントのエラーエージェントがエラーで停止したときエージェントの対応が必要エージェントが完了エージェントがターンを完了したときターミナルが入力を待機ターミナル内のエージェントが入力を待っているときターミナルが完了ターミナル内のエージェントが完了したときミュート中のワークスペースからの確認ワークスペースやエージェントをミュートしても、権限の確認と質問は通知しますシステムの許可許可済みシステム設定で拒否されていますシステム設定 › 通知 で Kaji の通知をオンにしてください。このプラットフォームでは利用できません許可するデーモンに接続できません。エージェントを開いて対応してください。このリクエストはすでに処理されたか、変更されています。エージェント実行中または対応待ちのエージェントを表示します。ライブアクティビティ実行中のエージェントのタイトルをロック画面に表示しますロック画面で承認短いコマンドを「今回のみ許可」と「拒否」付きで表示します短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります承認待ち回答待ち完了送信中…確認できませんでした。Kaji を開いて対応してください。Kaji 実行中のみ実行中のエージェントはありませんエージェントツールエージェントに Kaji ツールを提供Kaji が起動したエージェントがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。オーケストレーションエージェント、キュー、プロバイダーワークスペースワークスペース、スクリプト、ターミナルスケジュールプルリクエストコンピュータ操作ブラウザービジュアル返信エージェントがチャットに表示するグラフ・表・図メインエージェントと同じデフォルトプロバイダーの詳細有効無効更新あり最新です更新状況を確認できませんアップデートモデルを再取得アップデートを確認診断削除ピッカーに表示するモデルコピーACP エージェントエージェントを絞り込む追加追加済みプロファイル名を入力してくださいMCP サーバーは JSON オブジェクトで指定してくださいプロファイルを編集プロファイルを編集説明モデルモード思考レベルMCP サーバー（JSON）タスクバックグラウンド処理シェルモニターハートビートバックグラウンド停止停止中…完了分をアーカイブ開くアーカイブ非表示切り離すサブエージェントを切り離しますか？親エージェント実行中待機中リセット待ち完了失敗キャンセル承認待ちまだアクティビティはありませんサブエージェントの記録を開くサイドチャットサイドチャットサイドチャットで質問チャットに追加メインビューで開くこの会話について質問エージェントの作業を止めずに、さっと質問できます。サイドチャットにはまだ回答がありませんサイドチャットを始めるにはエージェントを開いてください会話を圧縮するにはエージェントを開いてくださいAnyTLS サーバーが接続を切断しました。AnyTLS パスワードを確認してください。サイドチャットがあなたの回答を待っています分割ビューで開くエージェント分割を切り替え入れ替えメインビューで開く分割を解除まだメッセージはありません。このエージェントにメッセージ横に開ける他のエージェントがありませんWorktree セットアップ実行中完了失敗承認待ちこの Worktree をセットアップしています…Worktree のセットアップに失敗しました。このリポジトリのセットアップコマンドは承認後にのみ実行されます。詳細セットアップを実行リンク済みスキップ：リポジトリの外ですスキップ：メインのチェックアウトにありませんスキップ：ディレクトリではありませんスキップ：git で無視されていませんスキップ：Worktree に既にありますスキップ：リンクできませんでした再実行承認するコマンドこのワークスペースの Worktree フォルダが見つかりません。このワークスペースはアーカイブ済みで、Worktree は削除されています。Worktree を復元ワークスペースのフォルダが存在しません。このワークスペースのプロジェクトは存在しません。元のリポジトリが見つからないため、Worktree を復元できません。マージスカッシュしてマージリベースしてマージ自動マージ（スカッシュ）自動マージ（マージコミット）自動マージ（リベース）自動マージを無効化自動マージを有効にしました自動マージを無効にしましたコミットフックが失敗しましたプッシュが拒否されましたマージがコンフリクトで停止しましたリベースがコンフリクトで停止しましたチェリーピックがコンフリクトで停止しました未解決のコンフリクトがあります追加の指示（任意）送信先エージェントで修正ブランチ名を変更ワークスペースをアーカイブシップこの作業をシップしますか？エージェント：新しいエージェントシップ中承認回答停止エージェントに解決させる変更をレビューコミットしてプッシュコミット…公開失敗したチェックをエージェントに渡すマージアーカイブマージ方法スカッシュマージコミットリベーススタッシュ強制プッシュその他の配信操作Git リポジトリではありませんHEAD がデタッチされています先にリベースが必要です下書きマージできません最新です変更なしリモートなし未プッシュデフォルトブランチ上です作成済みコミット中…プッシュ中…マージ中…プル中…リベース中…スタッシュ中…プッシュ済みコミット済みプル済みリベース済みスタッシュ済みShip のメイン操作を実行出力を表示出力変更をコミットコミットを整理コミットを表示整理でコードが変わりました以前の HEAD にリセット維持以前の HEAD にリセットしますか？書き換えたコミットを維持しましたベースブランチコミット差分を閉じる失敗したジョブこのチェックで取得できる失敗ジョブのログはありませんブラウザで開くログをエージェントに送信レビューレビューやコメントはまだありませんブランチ vs ベース空白の変更を隠すバイナリファイルは表示されませんファイルが大きすぎるため表示できません差分がサイズ上限に達したため、一部のファイルは統計のみ表示します最新のターンターン進行中チェックポイント付きのエージェントのターンはまだありませんこのターンのチェックポイントはリポジトリにもうありません共有ワークツリー: このターン中に他のエージェントもここで実行されたため、その変更も含まれますテストを隠すファイルの順序順序: ツリー順序: 重要度更新されたファイル順を適用大きな生成ファイルの変更は読み込まれていません変更前変更後変更が多すぎるため、このファイルは読み込まれていません差分を読み込む変更されたのはテストファイルのみです変更されたファイルパスをコピーエディタで開くこの版を表示読み取り専用。この変更の直後の内容閲覧済み変更ありファイルを折りたたむファイルを展開フォルダを展開または折りたたむこのターンの変更を表示アクティビティレビューやコメントはまだありませんアクティビティを読み込み中…チェックチャットに追加チェックアウト古い差分承認変更を要求コメント返信返信を入力（Markdown）返信を送信解決済みにする未解決に戻すレビューレビューの概要（Markdown）コメント承認変更を依頼レビューを送信レビューを送信しましたスクリプトを許可オープンなマージリクエストオープンなマージリクエストはありません。マージリクエストを作成このチャットでボードのカードを実行生成生成中…コミットメッセージを生成コミットメッセージ（空欄なら自動生成）プルリクエストのタイトル（空欄なら自動生成）変更内容（空欄なら自動生成）メタデータ生成ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書きに使うモデルと指示モデルの選択自動手動Kaji が利用可能な高速モデルを選びますKaji が使うモデルを選びますモデルこのモデルだけを使います。失敗しても Kaji は他のモデルを試しませんモデルを選択指示このホストで生成されるすべてのメタデータに適用されます例：日本語で書く。タイトルとコミットの表現をそろえる。メタデータ生成の設定を更新できません自動レビューKaji の安全ルールだけでは承認できないとき、自動モードのエージェントのツール要求をレビューするモデル。自動ではメタデータ生成のモデルを使いますレビュー用モデル小さく高速なモデルなら 10 秒の制限内にレビューが終わります自動自動レビューの設定を更新できません上限返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のエージェントは kaji agent limits で上書きできます。ターンの時間上限超えたターンを停止しますターンの費用上限超えたターンを停止しますエージェントごとの費用上限上限を引き上げるまで次のターンを保留しますサブエージェントのターン予算予算なしで他のエージェントが作成したエージェントに適用し、80% で警告しますサブエージェントのトークン予算サブエージェントの費用予算オフディスク上で変更されましたファイルはディスク上から削除されましたローカルの内容は保持されています。残すバージョンを選択してください。開いているコピーは保持されています。上書き再読み込みプレビューソースファイルで表示バイナリファイルのため表示できません。このデバイスでは Web プレビューを利用できません。新規フォルダ複製ファイルを絞り込み...一致するファイルはありませんターミナルが完了しましたターミナルが入力を待っていますエージェント実行中エージェント完了エージェントが入力待ちターミナル名を変更ターミナル名ターミナル内を検索検索一致なし次の一致前の一致プロファイルから新規ターミナル起動チャットエージェント空のターミナルターミナルエージェントフックターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。ワークスペースのクリーンアップマージ済みのプルリクエストプルリクエストがマージされたらすぐに worktree を削除非アクティブなワークスペースオフ非アクティブになったらアーカイブworktree を削除完了したスケジュール実行完了したアリーナのレーン次を含む worktree を保持すべてのローカルファイル未コミットまたは未プッシュの作業未コミットの変更スケジュールを編集名前とプロンプトは必須です頻度毎分毎時毎日 9:00平日 9:00毎週月曜 9:00毎月1日 9:00毎月末日 9:00カスタム cron一定間隔イベント時のみ間隔タイムゾーン対象毎回新しいエージェント既存のエージェント（ハートビート）エージェントプロンプトを送るエージェントを選択してくださいプロバイダーモデルモード思考最大実行回数実行場所現在のワークスペース実行ごとに新しいワークスペース実行ごとに新しいワークツリー完了後にアーカイブ実行前チェック終了コード 0 でエージェントを実行、2 で今回をスキップチェックのタイムアウトサイレント実行エージェントが求めたときだけ通知WebhookオフイベントWebhook 実行上限達するとスケジュールを一時停止URLスケジュールの保存後に表示されますローカルのみ。外部から送るにはデーモンのトンネルを開いてくださいシークレット一度だけ表示再生成今すぐコピーしてください。再表示されません表示済み。再生成すると置き換わりますコピーしましたプルリクエスト実行する条件変更があったときマージされたときレビューやコメントがあったとき新しい CI 結果が出たときイベントで実行するには Webhook かプルリクエストを選んでくださいイベント完了一時停止中実行中失敗スキップサイレント通知済み中断起動中正常応答なし状態停止中アプリが管理アプリ外で起動ユーザーサービスリモートホスト再起動再起動中…停止起動終了後も実行を続けるKaji を閉じてもエージェントが動き続けますリソース警告メモリ、ディスク、CPU が不足したときにサイドバーで警告します。内蔵デーモンを管理次回起動時に適用エージェント実行中は終了を確認実行中のエージェントが止まる場合は 2 回で終了コンピュータをスリープさせないオフオンエージェント実行中のみスリープを防止しています実行中の作業更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。アイドル、この機能には新しいバックエンドデーモンが必要です。続行するにはデーモンを更新または再起動してください。1 日の更新再起動回数1 日にこの回数を超えるデーモンの再起動は翌日まで待ちます。デーモンがアイドルになり次第再起動しますこのアプリを完全に使うにはデーモンの再起動が必要です実行中の作業の完了を待っています…デーモンを再起動しています…前回は起動しませんでした。「今すぐ再起動」で再試行します今すぐ再起動閉じる今すぐデーモンを再起動しますか？今すぐ再起動すると次の作業が止まります:デーモンを残して終了ログインサービスとして実行launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です稼働中のデーモンロードバランサークライアントとワーカーはロードバランサーだけに接続し、どのデーモンにつなぐかはロードバランサーが決めますロードバランサーなしで、すべての作業を行います稼働中終了待ち更新中待機中失敗ロードバランサーがすべての作業をここへ送りますロードバランサーは作業を送りません。スクリプトが終わると停止します起動中。準備ができるとロードバランサーが作業を送ります直近の切り替えデーモンの更新このデーモンは、起動したアプリが更新します公式リリースではないため、自動では更新されません新しいリリースを確認しています最新のリリースです自動更新はオフですローカルビルドが選択されているため、そのまま使いますまもなく最初の確認を行います今すぐ更新入れ替える元に戻すスクリプトを停止このデーモンを入れ替えますか？ロードバランサーがすべての作業を同じバージョンの新しいデーモンへ移します。エージェント、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。エージェント、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。ログログを表示デーモンログログはまだありません更新コピーログをコピーしました開くデーモンレポートをコピーデーモンレポートをコピーしましたコマンドラインツール未インストールこのビルドには含まれていませんインストールアンインストールkaji コマンドをインストールしました更新モード自動通知のみオフリリースチャネル安定版ベータ版ペアリングリンクSSHAnyTLSAnyTLS サーバーまたはリンクAnyTLS パスワード証明書のフィンガープリント（自己署名のみ）パソコンの LAN 内アドレスペアリングリンクまたはデーモンパスワードSSH ホストSSH ポートデーモンポートデーモンパスワードパスワードを表示パスワードを隠すSSH 設定のホストKaji をインストール / 起動セットアップ中…サービスとして実行完了セットアップホストの OS または CPU はサポートされていませんホストのプラットフォーム向けの Kaji がありません。config.yaml で remote_install.url_template を設定してくださいこのホスト向けの Kaji 正式版を取得できませんでした。接続を確認するか、config.yaml で remote_install.url_template を設定してくださいホストが Kaji をダウンロードできませんでしたホストの sshd が TCP 転送を禁止しています（AllowTcpForwarding）ホスト鍵が変わりました。想定どおりなら known_hosts から古い鍵を削除してくださいSSH がホスト鍵を確認できませんでした。ターミナルで一度 ssh 接続して原因を確認してくださいSSH 認証に失敗しました。鍵を ssh-agent または SSH 設定に追加してくださいホストに接続できません更新すると中断される作業がホストで動作中のため、デーモンを更新しませんでしたホストの Kaji のほうが新しいバージョンです。先にこのコンピュータの Kaji を更新してくださいKaji のセットアップに失敗しましたエージェントとターミナルは動作を続けますこのエディタは SSH 経由でフォルダを開けませんこのホストのワークスペースには SSH でアクセスできませんほかのホスト接続中のデバイスこのデバイス切断ディレクトリ、git:owner/repo、Git URL、または npm:パッケージプラグインのソースインストール済みプラグインを実行インストール済みプラグインは信頼済みでサンドボックス化されていないコードとして、デーモンのホスト上で実行されます。インストール済み組み込み実行中起動中失敗停止オフ詳細再読み込みプラグインを再読み込みしましたプラグインをインストールしました最近の出力まだ出力はありませんフックエージェントに届く前に各プロンプトを書き換えたりキャンセルしたりできます。自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのエージェントは確認を求めません。待機中のエージェントに続行を依頼できます（連続 3 ターンまで）。アップデートを確認アップデート最新ですアップデートがありますプラグインを更新しましたアップデートできるのは Git と npm のソースのみですカラーテーマデフォルトアクションエージェントが開いたタブビューポートをリセットブラウザーホスト名をコピーエージェント用ブラウザーツールbrowser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします使用量上限のリセット後に自動で再開Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開しますレビューの指摘を自動で送信レビュアーが指摘を残して終了したら、レビュー対象のエージェントが待機中になった時点で送信します。リポジトリの kaji.yaml の review.auto_send が優先されますコンテキストを自動圧縮ターン終了時にエージェントのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します自動圧縮のしきい値自動圧縮の指示要約に必ず残す内容ミュートミュート解除ミュート中文字起こし中…音声モードを音声アシスタントエージェントに送る音声アシスタントのプロバイダー言語ローカル音声モデルダウンロード再試行削除インストール済み使用中ステートマシンのサンプルメモオーケストレーションスキル未インストール最新更新ありインストール更新アンインストール削除残すアーカイブするエージェントがありませんメッセージを並べ替える先頭に移動上に移動下に移動末尾に移動キューが更新されました。順番を確認して再試行してください。キューから削除しました下書きに戻す全文を表示メッセージを折りたたむ編集このメッセージはすでに送信中です送信待ちKaji に共有ホスト既存のエージェント新しいエージェントワークスペースメッセージエージェントを検索一致するエージェントはありませんホストはオフラインです。メッセージは接続時に送信されます。破棄送信ファイルを削除このバージョンの Kaji ではファイルを共有できませんプロンプトを退避退避したプロンプト退避したプロンプトを削除下書きを置き換えますか？入力欄にはすでに下書きがあります。置き換えるとその内容は破棄されます。置き換える送信オプションその他…その他のチャット操作バックグラウンドで開始送信して新しいエージェントを開始実行中のターンに指示メッセージを送信しました添付は実行中のターンに加えられないため、メッセージをキューに追加しましたプロンプトを戻すテキストとして貼り付け引用プロンプトで参照プロンプトリンクをコピープロンプトリンクをコピーしました保存済みプロンプト新しいプロンプト編集既定に戻す組み込みこのホストリポジトリ編集済み名前小文字・数字・ハイフンタイトル説明テンプレート変数フィールドフィールドを追加フィールドを削除ラベル種類選択肢（カンマ区切り）既定値必須テキスト複数行テキスト選択はい/いいえ数値新しいエージェントの設定プロンプトがエージェントを開始するときに使います。空欄はコンポーザーの選択に従いますコンポーザーの選択挿入実行プロンプトを実行するにはワークスペースを開いてくださいプロンプトとして保存…このプロンプトはこのホストから削除され、すべてのクライアントで使えなくなります。この組み込みプロンプトへの編集は破棄されます。このリンクのプロンプトには不可視文字しか含まれていませんこのリンクのリポジトリを読み取れませんこのプロンプトリンクを使うにはプロジェクトを開いてください入力欄どこでもテキスト入力以外リストアテンションスロットレビューディスパッチバー次の行前の行行を開く行を選択ミュートを切り替えディスパッチバーへ移動完了して次へ詳細レベルチャットの表示チャットに表示するエージェントの作業量すべてツール呼び出しを折りたたむターンを折りたたむチャットのアウトラインプロンプト間を移動するためのアウトラインを表示します思考およびターンの詳細を表示リセット済み上限に達した可能性があります上限に達しましたアカウントの使用量上限に達しましたキャンセルリセット後に再開今すぐ再開詳細使用量が回復したため自動で再開しましたゴールゴール一時停止中ゴールが停止していますゴールの上限に到達ゴールは使用量の回復待ちターン数の上限に達しました。上限を上げると再開できます。トークン予算に達しました。予算を上げると再開できます。一時停止再開ゴールを解除ゴールを設定するエージェントを選択してください/goal には添付ファイルを付けられません/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します元に戻すKaji についてプロジェクトを追加エージェントプロジェクトのワークスペースをアーカイブネストしたワークスペースごとアーカイブワークスペースをアーカイブ戻るクローンクローン先のフォルダホストのホームフォルダ（~）にクローン左側のタブを閉じる他のタブを閉じる右側のタブを閉じるタブを閉じるファイルパスをコピー再開コマンドをコピーカスタマイズテーマを切り替え破棄保存していない変更を破棄しますか？ペイン内を検索完了フォーカスモード/path/to/folder または ~/projectsフォルダを選択してください操作エージェントアーカイブ済みのワークスペースプロジェクトでグループ化状態でグループ化ファイル移動ワークスペースのペインサイドバーのグループ化グループと絞り込みタブエージェントを中断で何をしますか？タスクを入力ディスパッチディスパッチしてホームに留まるプロジェクト、所有者、パス、ブランチを検索リポジトリの所有者別にグループ化その他のプロジェクト該当するプロジェクトはありません下書きローカルブランチを検索デフォルトブランチ該当するローカルブランチはありませんプロジェクトツールプロジェクトホストホストすべてのホストオフラインエージェントワークツリー他の場所…プロジェクトを管理…確認待ちその他の操作デモを試す前回のターン返信エージェントに返信理由を添えて拒否すべてのセクションを表示新しいターミナルレビューを切り替えターミナルを切り替えワークスペースのタブ新しいウインドウ次へ次のタブ次の対応待ちワークスペース次のワークスペースプロジェクトなしプロジェクト外に最近のエージェントセッションはありませんテーマを選ぶ設定を確認プロジェクトを選ぶ既定のエージェントを選ぶ利用できるエージェントがありませんペアリングコードを取得できませんプロジェクトを追加するか、次のステップでサンプルを試せます。最初のタスクサンプルを実行Kaji Demo Agent がこのホストに一時プロジェクトを作成し、内容を要約します。アカウントや API キーは不要です。タスクを実行例文を使うファイルを変更せずに、このプロジェクトの概要と実行方法を教えてください。プロバイダーのアカウントを使用します。料金が発生する場合があります。設定を完了し、ホームで添付ファイルやエージェント数を確認してから送信してください。既定のエージェントKaji へようこそ開く新しいウインドウで開くペイン親フォルダスマートフォンの Kaji または Paseo でペアリングコードを読み取ると、席を離れてもエージェントを確認できます。ピン留めワークスペースをピン留めキーを押してください…前のタブ前のワークスペース無効未インストール準備完了プロバイダ設定エージェント履歴を読み込み中…ショートカットを記録エージェントを再読み込み名前を変更リポジトリを検索、または owner/repoリポジトリを入力してくださいGitHub リポジトリすべてリセット既定に戻すこのエージェントには再開コマンドがありませんファイルで表示ファイルを検索ファイルを検索中…ショートカットを検索選択すべて選択さらに表示スキップエージェント履歴からの候補クローンフォルダ新しいフォルダClaudeGhosttyミッドナイトピュアブラックテーマジンク割り当て解除未割り当てコミットしていない変更があります完了・スヌーズ・アーカイブを元に戻す一部のローカルファイルを確認できませんでした新機能キーボードショートカットホーム（旧 Bots）以前のショートカットを使うエージェントのリンクをコピーしましたエージェントのリンクをコピーアーカイブ済みメンションコマンドとプロンプトスキルIssue とプルリクエストボット新規ボット新規ボットグループ常駐 AI チームメイト独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。ホームアイテムメモリと Soulアクセスメモリコネクターと権限一時停止再開停止中Look AroundLook Around の提案提案はまだありません。Look Around を実行して次のアクションをスキャンできます。採用却下確認待ち現在あなたの返信を待っている項目はありません。進行中待機中予定完了返信してボットを起動...返信を送信自分に割り当て別ボットへ引き継ぎ閉じるボットにメッセージを送る...送信新規作業アイテムアイテムのタイトル...追加Soul (SOUL.md)メモリ (MEMORY.md)メモリ整理を実行メモリを整理しましたメモリはすでに整理されています直前のメモリ変更を元に戻すメモリトピックスキル (skills)権限モード実行前に確認編集を許可自動完全自律コネクターコネクターを追加キーをローテーション新しい Webhook 署名シークレット（1回のみ表示）質問できるユーザーあなただけがこのボットに質問できます。許可を追加自分のみに制限メンバー送信、@ でボットや @all を指定...メッセージを送信して協働を開始するか、@ でボットまたは @all を指定してください。新規作成24 テンプレートフォルダからインポートすべてコーディングリリースサポートプランニング運用テンプレートを使う名前ハンドル役割インポート元フォルダフォルダをスキャンインポート（スケジュール一時停止）インポートされる内容除外される内容（認証情報は読み込みません）ボットグループを作成ボットボットを有効化サイドバーにボットを表示し、Look Around とメモリ整理を実行します。無効化してもボットフォルダは削除されません。デフォルト権限モードLook Around 間隔メモリ整理の頻度毎日毎週オフ空欄の場合は自動生成任意：他のボットツールの出力を貼り付け...トピック名Markdown メモ...スキル名スキル手順 (SKILL.md)...#チャンネル または org/repoU12345 または @ユーザー名表示名ボット実行セッション新しいチャットワーカーを起動開始Look Around 実行中…アイテム、提案、コネクタ、アクセスルールが削除されます。フォルダはディスクに残ります。グループのチャット履歴が削除されます。メンバーのボットは残ります。チャット履歴を消去しますか？独立 git worktree ワーカーへの作業内容...実行中のワーカーボットフォルダ別ボットへ引き継ぎ...コピー閉じるチャットを開くすべてのボット除外シークレットマスク済み行数SOUL.md を保存しましたMEMORY.md を保存しました前回の MEMORY.md に戻しましたURL をコピーメンバー編集メンバーを追加するには先にボットを作成してください。ボット設定巡回間隔メモリ整理グループワークスペース名（任意）独立した Git ワークツリーを作成メインチェックアウトに影響せず別ブランチでエージェントを実行しますfeat/my-task（空欄で自動生成）最初のプロンプト（任意）このワークスペースで最初に実行するタスクを入力...プロバイダー IDコマンドサーバー IDデーモンバージョンホストマシン同期元同期先同期プロバイダー切替レーンを削除タスク連携gh CLI 経由で現在のリポジトリから自動読み込みされます。Kaji デーモンホストに LINEAR_API_TOKEN を設定すると、GitHub Issues と並べて Linear タスクを表示します。Linear タスクを更新デーモンホストに JIRA_BASE_URL・JIRA_USER・JIRA_API_TOKEN を設定すると Jira タスクを表示します。Jira タスクを更新GitHub からクローンディレクトリWorktreeプロジェクト構成を確認Git 差分をレビュー権限承認フローをテスト停止して送信キューから外れました新規下書きにコピー復元した下書き新しい出力今すぐ送信キューのメッセージを削除添付ファイルを削除PR タイトルPR 説明ドラフト PR変更を読み込み中コミットを読み込み中再試行時間内に応答がありませんでしたこのワークスペースに Git コミットはありません推論このターゲットでは内蔵 WebView を利用できませんSTT エンドポイントTTS エンドポイントトークンWebhook URLファイルウィンドウを閉じる編集やり直す切り取りペースト表示フルスクリーン切替グループ設定返信モードリード協調全員返信@メンションのみリードボット自動ボット間引き継ぎ上限オフ@allグループ内の稼働中ボット全員に送信返信返信先1対1で続ける会話をクリア応答中...リード共有フォルダスマート自動チャット作業共有メモリ設定とメンバー設定読み取り専用アーカイブ履歴・共有ファイル・1対1引き継ぎを残し、新規投稿を停止します。このグループは読み取り専用です。設定で再開するか、任意のボットと1対1で続けられます。グループ共有メモリ (SHARED_MEMORY.md)共有ファイル共有ファイルはまだありません。仕様書やメモをここに保存できます。notes.md共有メモや Markdown を入力...引き継ぎグループ作業はまだありません。グループ内でボットが作成したタスクが表示されます。メイン主メインボットに設定他のボットを統括し、専門ボットの作成やグループチャットの立ち上げを行えます。メインボット未設定応答をコピーしました読み上げここからフォークここまで巻き戻すメッセージを表示最新へ移動差分を表示ワークスペースのペインのサイズを変更URL をコピー対話型ターミナルキャプチャをクリア値の表示・非表示ラベルを削除毎日のセキュリティレビューテストを実行して回帰を報告する# グループ共有メモリ\n\n- このグループのすべてのボットが共有する決定事項、規約、コンテキストを記録します。例: npm install正常利用不可エラーローカル履歴このコンピューターでサインインしていません未インストール使用量の上限が報告されていませんサインインの期限が切れました。エージェントを開くか、もう一度サインインしてください。プロバイダーが使用量の読み取り回数を制限していますプロバイダーから使用量を読み取れませんでしたリモートデスクトップリモートデスクトップを閉じるドラッグモード：ドラッグでボタンを押したまま動かしますスクロールモード：ドラッグでスクロールしますスクロールドラッグキーボード閉じる接続中…転送をキャンセルファイルを相手のコンピュータのデスクトップに送りましたファイルを「ダウンロード」フォルダに保存しました操作中切断されましたリモート操作をオンにするコンピュータでアクセスを求める再接続リモート操作にはこのコンピュータの Kaji の更新が必要ですこのコンピュータはリモート操作に対応していませんこのコンピュータのリモート操作はオフですこのコンピュータは画面収録または操作をまだ許可していません送信するテキストを入力リモート操作中切断このコンピュータはリモート操作されていますリモート操作を許可管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できますエージェントにこのコンピュータの操作を許可エージェントとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます画面収録アクセシビリティ：マウスとキーボード許可済み未許可不要要求リモート操作を終了デザイン新規デザインウェブページアプリの試作スライドプロジェクトスタイルを維持作りたいもの、対象ユーザー、主な操作を入力してください。新しいバージョンで変更する点を入力…生成新版を生成プロジェクトに実装エージェントにプロジェクトのコード変更を依頼しますか？スマホ幅全幅要素を選択スクリプトを実行再読み込みHTML を編集ファイルを待機中この HTML はプレビューできません。エージェントはこのファイルを作らずに停止しましたやり直すこのファイルはワークスペースにありません。選択を解除スタイル形式デザインファイルOpenDesign スタイル何をデザインしますか？ツールHTML デザインはありません戻る進むターミナルツールウィンドウターミナルを隠すすべてどこでも検索ルールとして確認適用した指示追加の指示MCP サーバーCLAUDE.md などプロバイダーが自分で読むファイルは、ここには含まれません。新しいタスクへの適用範囲すべてのホストこのプロジェクトこのホスト新規ルール現在のルールルール案理由今後のタスクに適用却下後で確認ルールが変更されました。選び直して比較してください。タスクルール無効にする有効にする関連設定を開く主なタスク中断条件期待する変更遷移先確認手順通常実行中エラー読み取り専用実測結果またはテスト記録合格不合格未確認納品を確認原稿状態を追加以前のバージョン結果を保存デザインまたは宛先が変わりました。開き直してください。星港マップ任務手帳探索星の広場資料館ギルド庭園観測所時計工房通信局アトリエおかえりなさい、CEO。プロジェクトを選ぶか、スタジオでチームを組みましょう。次の任務のリポジトリを選びましょう。新しいプロジェクトも登録できます。社員と話したり、専門家を雇ったり、チームを組んだりできます。判断を待つチームを探し、成果を確認しましょう。社員との対話、変更の確認、プロジェクトの編集ができます。次のシフトを計画するか、定期任務の流れを作りましょう。パソコンを接続し、モデルや操作方法を設定しましょう。マップに戻る訪問済み星港の探検家指令目的地を選ぶ話すホストキャラをクリックまたは F で会話、WASD で移動、Q/E で視点移動。移動詳細製品スタジオ会話記録資源台帳装備チームルート通信失われた七つの星各地の金色の星に近づこう。七つ集めると空の仲間が目を覚ます。星を手に入れたピピが仲間になったジャンプホストのツールWASD 移動    Q/E 視点    Space ジャンプ    M 地図ギルドへの依頼仕事場を選んで、ギルドのルナと仲間を集めよう。拠点を選ぶ隊長を選ぶアトリエのケンに会う依頼を準備チームの報告を聞く依頼を確定練習用のチームと作業場所を作成します。ファイルは変更しません。起動時にツールを開く起動時に星港を開く次へ前へ月夜の祭り朝の鐘次の依頼星の広場でミラに会う星港の月夜の祭りを企画し、分担とチームの案を報告してください。月夜の祭りを練習ビーチ夕暮れ昼間西の桟橋潮風の入り江ビーチハウス西へ歩く東へ歩く星図を開く祭りの灯りを獲得ゲーム展示展示内容と体験の流れを決めます。キャラクター展示キャラクターと世界観の展示を企画します。体験デモ操作できるデモで体験を確認します。パブリッシング商談室カフェ総合受付制作進捗制作の進捗と承認待ちの作業を確認します。ゲーム企画遊び方、レベル構成、検証基準を設計します。原画キャラクターの造形と配色を決めます。クライアント操作とゲーム表現を実装して検証します。サーバーサーバー機能を実装し、ローカルで検証します。テスト室問題を再現し、回帰テストの結果を記録します。3D・アニメモデル、リグ、動きを作成し、出力を確認します。実機検証各端末の入力、表示、性能を検証します。ビルド室パッケージ検証ローカルのパッケージと整合性を確認します。録音スタジオ台本、効果音、ミックスを準備します。試遊エリア現在のビルドを試遊して、チームに感想を共有します。デスクトップ OAuth JSON を読み込むGoogle Cloud から取得したデスクトップ用の JSON を選択してください。Google で認証この端末の接続を解除Google の権限を管理ドライブ・ドキュメント・スプレッドシート・スライドファイル情報の表示と新規作成ヘッダーの表示、下書きの管理、確認後に送信自分のカレンダーの予定を表示・作成ブラウザで認証を完了してくださいGoogle デスクトップ OAuth クライアントの JSON を選択してください。認証が未完了または期限切れです。再接続して選択した権限を許可してください。システムの安全なストレージを利用できません。入力内容、宛先、開始時刻を確認してください。リクエスト失敗。再実行の前に Google で結果を確認してください。Google Cloud の API 設定とアカウント権限を確認してください。下書きが変更されたか利用できません。Gmail で確認してください。処理中…履歴がありませんタイトルフォルダを作成開始 · YYYY-MM-DD HH:mm所要時間（分）宛先件名本文Gmail に下書き保存送信内容を確認確認して送信送信しましたGmail に下書きを保存しました作成済み・Google で開くこの端末の接続のみ解除しますか？ファイルと下書きは残ります。Meet リンクの反映には時間がかかる場合があります。Kiln + Stage · 3D 工房Stage で MP4 書き出しMP4 をフォルダで表示NSGo Stage · カバーカバーkaji-stage を含むデスクトップ版をインストールしてください。テンプレートから作成Orbit アーケードキャラクターシーンGLB を開く3D で表示モデルを読み込み中…GLB を表示できません。リソースを埋め込んだ有効なモデルを使用してください。モデルファイルを読み込めませんでした。ワークスペースのプレビュー上限は 16 MiB です。デザイン部でローカルのコピーを開いてください。GLB ファイルの上限は 128 MiB です。3D レンダリングを利用できません。拡大縮小視点をリセットローカルファイルを作成・検査Kiln YAML · GLB · glTF · OBJ · STLKiln をインストールしてから開き直してください。Kiln のシーン、CAD、スカルプト、アセンブリ、または対応モデルを選択してください。制作依頼デザイン依頼に反映Kiln で制作。kiln spec scene を読み、assets/kiln の新しいサブフォルダに編集可能なソースと材質を作成。検査後 GLB を出力し、check、inspect、views を実行。成果物のパス、三角形、材質、描画回数を報告し、既存資産を保護。編集可能な Kiln ソース、検査済み GLB、六面図、モデル統計ソースを表示出力先を表示GLB を別名で保存再作成三角形材質描画回数制限時間の 5 分を超えました。作成を中止しました六面図を確認GLB を保存しましたローカルで作成練習モードでは実際の制作依頼は実行されません。全社プロジェクト1F 立案 → 2F 企画 → 4F アート → 3F 開発 → 5F 検証・配信・運用・サポート・分析 → 1F 経理承認して登録長期目標長期目標（任意、決算時に分析を1回追加）長期目標は500文字以内で入力してください。決算時の分析1回分は今回の予算に含まれます。リリース、決算、次の計画には承認が必要です。今回のみ決算総支配人の提案ラウンド目標達成保留次の計画累計報告費用次の計画を登録済み次回の予算 USD（必須）同じプロジェクトとチーム、検証コマンドで開始します。リリースと決算には承認が必要です。決算して次の計画を承認未解決の課題を取得毎日のリハーサルを一時停止中会社運営朝会要対応ナレッジ上限会社 · USD / 月部門 · USD / 月1 日のターン数本日のターン料金不明空欄で上限を解除。料金は各ターンの終了後に更新。上限を保存上限を保存しました最近の決定を検索ソース ZIP を出力候補に追加候補に追加しました承認待ちの案件がありますプロジェクトの審査が完了しました保留中の項目はありません該当する記録なし予算停止担当者が作業中進行不可進行中承認提案待機中総責任者に委任内部承認と各工程での修正。事前承認しない限り、リリース候補と決算は手動承認。自動公開はしません。Git プロジェクト、検証コマンド、予算 USD またはターン上限が必要です。総責任者の審査委任を解除現在の作業を止めて成果を残します。以後は各段階であなたの承認が必要です。各段階であなたが承認オーナーの承認修正依頼済み業務報告委任されたプロジェクトはありません朝の計画日報週報現在の進捗予算 USD（またはターン上限を設定）委任するには責任者を一人選んでください。チェック合格費用未確定のターンこの工程以降を中止総責任者が起案し、同じ設定の部門長を優先。各段階で承認が必要です。自動公開なし。予約実行待ち保留保留中保留解除優先後回し取り消す引き継ぎメモ割当エラー連携図財務価格未定総責任者再起動時に安全な地点から再開空席の部門長を補充（最大7名）案件・引継元引継先担当者状態・費用案件予算 USD（任意）経営分析平均納期差戻し経理部人事部総務部プロジェクトの支出と予算差額、証憑の不足を確認人員構成を確認し採用と研修を計画設備調達と社内サービスを計画案件の責任者、予算と検収条件を決定進捗とレビュー結果を確認ゲームルールとステージ、検収条件を設計操作と状態遷移を試作技術リスクと工数を見積もるバージョンの範囲と節目を設定ヒアリングと試遊結果を分析分岐シナリオと台詞を作成制作依頼と依存関係を管理開発日程と人員を調整品質基準と検収項目を策定企画を審査し対応事項を記録試作品を遊んで意見を集めるビルドと結合状況を確認エンジンのメモリと描画を最適化マテリアルとシェーダーを検証クライアント機能を実装し回帰試験を実行サーバーAPIと処理能力を検証フレーム時間とメモリを測定エディターと自動化ツールを開発プラットフォームと入力互換性を検証パイプラインと成果物を確認遅延や切断、同期ずれを再現クライアントとサーバーを結合マルチプレイを検証作品と制作状況を確認カット割りと演出を設計キャラクター原画と三面図を制作背景モデルとテクスチャを制作パーティクルとスキル演出を制作レンダー待ち行列と出力を確認モーションとキーフレームを調整UI部品と状態を設計素材の版と参照を確認効果音を制作しミックスを調整台詞収録とノイズ・音量を確認アニメーションとカットを確認検収と配信準備を確認要件を検証し重大な不具合を記録ストア画像と広告素材を制作試験を自動化し失敗を調査配信候補と更新内容、復旧手順を準備利用指標と目標の差を分析施策とチャネル素材を企画端末の問題を再現し回答案を作成稼働状況と復旧手順を確認適合要件と配信リスクを確認配信条件と阻害要因を審査プレイヤーの意見と操作性の問題を収集デスクトップペットいまは隠すデスクトップペットの設定…スカウトメイカーパイロットファウンダーDock アイコンアイスミント夕焼け藤色夜空従来ターン上限1ラウンドのターン数、失敗を含む（任意）デザイン検証開発前に実行（任意） 例 kiln check assets/ship.glbアートディレクターゲームプロデューサー独立 QA合格修正要確認プレイテスト審査任意のテストコマンド・全員 8 点以上で合格プロジェクトのシグナル読み取り専用コマンド（例: gh issue list --limit 20）検証済みリリースはマネージャーが承認事前承認ラウンド同じ予算で続けるラウンド数、0〜10ステージごとの修正回数プロジェクトへ引き渡すプロジェクトのブランチ代行中のステージ使用ターン部門長のモデル例: engineering=codex/gpt-6.3-astra, design=claude1 ターンのタイムアウト分、既定は無制限チェックのタイムアウトシグナルを監視シグナルを読み直す間隔（時間）、0–168ドラフト PR を作成ブランチをプッシュしてドラフトを作成しますか？ドラフト PR を作成中…ドラフト PR を再試行PR を表示あなたが実行する外部操作提案実行中完了失敗却下実行このコマンドをそのまま実行しますか？却下外部操作ゲームスタジオゲームの企画から開発、アート、配信まで。ソフトウェア会社製品の企画から開発、デザイン、リリースまで。デザイン会社依頼をブランドやサイト、キャンペーンに仕上げます。コンテンツスタジオ動画や記事、ポッドキャストを制作して公開します。デモセンターデモの流れと見どころ、目標を決めます。導入事例導入事例と画面、成果をまとめます。体験環境動くデモで中心となる体験を確認します。プロダクト企画プロダクト本部ロードマップの進捗とレビュー結果を確認プロダクト管理要件とユーザーストーリー、検収条件を作成プロトタイプ画面遷移と状態、フィードバックを試作技術監修技術リスクと工数、システム構成を検討ロードマップリリース範囲と節目を設定ユーザー調査インタビューと利用状況を分析仕様書作成仕様と例外ケース、検収メモを作成進行支援依頼とチーム間の依存関係を管理スプリント計画スプリントと人員を調整品質計画品質基準とテストケースを策定レビュー室提案を審査し対応事項を記録アイデアラウンジアイデアを出し合い意見を集める開発開発本部ビルドと結合状況を確認基盤設計共通モジュールとデータモデル、API を設計デザインシステム共通部品とトークン、テーマを実装フロントエンド画面と機能を実装し回帰テストを実行バックエンドAPI を実装し処理能力を検証性能検証遅延とメモリ、クエリを測定開発ツール社内ツールと自動化を開発プラットフォーム対応OS とブラウザ、端末の互換性を検証ビルドと CIパイプラインと成果物を確認セキュリティ認証と秘密情報、依存関係を点検結合試験室フロントとバックエンドを結合ペアプロ室難しい変更をペアで進めコードを確認デザインデザインギャラリーデザインと制作状況を確認プロダクトデザイン利用の流れと画面、遷移を設計UI デザインレイアウトと配色、書体を設計イラスト・アイコンイラストとアイコン、空状態を制作モーションデザイン画面切替と細かな動きを設計デザインリサーチデザインとコントラスト、アクセシビリティを検証映像制作デモとチュートリアル動画を制作UX ライティング画面の文言とヘルプ、エラー文を作成素材管理素材の版と参照を確認サウンド・触覚効果音と触覚フィードバックを設計録音室ナレーションを収録しノイズと音量を確認デモ室デモを確認しデザインへの意見を集める検証・リリースリリース本部検収とリリース準備を確認受け入れテスト要件を検証し重大な不具合を記録ストア掲載スクリーンショットと説明文、プレビューを準備自動テスト試験を自動化し失敗を調査リリース管理リリース候補と更新内容、切り戻し手順を準備製品分析利用指標と目標の差を分析製品マーケティング告知内容とチャネル素材を企画サポート・端末検証顧客と端末の問題を再現し回答案を作成稼働管理稼働状況と復旧手順を確認コンプライアンス個人情報とライセンス、リリースリスクを確認リリース審査リリース条件と阻害要因を審査ベータ検証ベータ利用者の意見と問題を収集プレゼン室提案の流れと見どころ、目標を決めます。受賞作ギャラリー過去の施策と事例映像、受賞作を展示します。試作ラボ簡単な試作で中心となる案を確かめます。戦略クライアント本部案件の進捗とレビュー結果を確認戦略立案依頼を目標と対象、成功基準に整理コンセプト設計案とムードボードを作成クリエイティブディレクション表現の方針と工数、リスクを決めるアカウントプランニング期間と納品物、節目を計画生活者調査生活者と市場、競合を分析ブランドストーリーブランドの物語と語り口、コピーを作成進行支援クライアントの依頼と承認を管理人員配置案件と締め切りに合わせて人員を配置品質計画品質基準とチェック項目を策定提案室提案を練習し意見を記録ワークショップワークショップで意見を集める制作制作本部制作物と進捗を確認Web 開発サイトと LP、特設ページを開発デザインテクノロジーインタラクティブ作品を試作フロントエンド実装ページと部品を実装し回帰確認を実行CMS・外部連携CMS とフォーム、外部ツールを設定性能検証読み込み時間と表示性能を測定制作ツールテンプレートと自動化を整備プラットフォーム対応ブラウザと端末、メールソフトの表示を検証ビルド運用パイプラインと成果物を確認ホスティング・アクセシビリティホスティングとプライバシー、アクセシビリティを点検結合試験室コンテンツとコード、計測を結合試作ラボ試作品を触って確認クリエイティブスタジオギャラリー作品と制作状況を確認ブランドアイデンティティロゴと配色、ブランド規定を設計イラストイラストとキービジュアル、アイコンを制作3D・パッケージ製品の 3D モデルとパッケージを制作モーショングラフィックスロゴとタイトル、SNS 動画を動かす制作ラボレンダーと色校正、印刷出力を確認写真撮影を計画し写真を補正レイアウト・タイポグラフィグリッドと書体、ページ構成を設計素材管理素材の版と権利、参照を確認サウンドBGM と効果音、ミックスを制作録音室ナレーションを収録しノイズと音量を確認試写室映像を試写し間合いを確認検収・納品納品本部承認と納品準備を確認校正依頼内容と照合し阻害要因を記録作品集・事例事例紹介と作品ページを作成自動検証リンクと端末、計測を自動で検証納品最終データと引き継ぎ資料、切り戻し手順を準備効果測定施策結果と目標の差を分析自社マーケティング自社の実績を発信し新規案件を獲得顧客対応・端末検証顧客の問題を端末で再現し回答案を作成案件運用公開中の制作物と保守契約を管理ブランド審査ブランド規定と権利、表記を確認クライアント審査納品物を審査し承認を記録フィードバック室利用者の反応と操作性の問題を収集試写会場公開作品の見どころと目標を決めます。作品アーカイブ過去のシリーズと反響の大きい作品を展示します。パイロット制作短いパイロット版で形式を確かめます。編集編集本部企画一覧とレビュー結果を確認編集企画切り口と対象、成功基準を決める構成設計形式と構成、シリーズ設計を決める総合演出シリーズの方針と体制、リスクを決める公開計画配信回と公開日を計画視聴者調査視聴者の関心と過去の実績を分析脚本台本と構成案、質問案を作成制作補助依頼と資料、情報源を管理進行管理撮影と人員、締め切りを調整品質計画表記と正確性、確認項目を策定脚本会議室構成を練り対応事項を記録アイデアラウンジアイデアを出し合い意見を集める制作制作本部原稿と撮影、制作物を確認制作工程取り込みから編集、納品までの工程を設計図版テンプレートタイトルと図表、サムネイルの型を作成編集本編を編集し企画と照合配信・ホスティングフィードとプレーヤー、ホスティングを準備エンコード検証ビットレートと形式、再生を確認制作ツールテンプレートと自動化を整備プラットフォーム対応各プラットフォームの仕様と制限を確認レンダー運用レンダー待ち行列と書き出しを確認権利処理音楽と映像、画像の権利を確認編集審査室編集版を審査し修正点を記録ライブ検証生配信をリハーサルし機材を確認ポストプロダクションギャラリー編集版と仕上げ状況を確認絵コンテカット割りと演出を設計イラストイラストと表紙、キービジュアルを制作美術・セットセットと背景、場面を設計視覚効果エフェクトとタイトル、転換を合成カラーグレーディング映像の色を整えカットをそろえる撮影本編とインタビュー、インサートを撮影タイトル・字幕タイトルと字幕、翻訳を作成素材ライブラリファイルの版と参照を確認サウンドデザイン台詞を整え効果音とミックスを調整録音室ナレーションを収録しノイズと音量を確認試写室編集版を試写し間合いを確認検証・公開公開本部校閲と公開準備を確認ファクトチェック主張と引用、数字を検証し問題を記録チャンネルデザインサムネイルとバナー、SNS 画像を制作自動チェック音量と字幕、メタ情報を自動で確認配信公開を予約し訂正手順を準備視聴分析視聴数と反応を目標と比較宣伝チャネルとメルマガ、告知を計画コミュニティ・端末検証端末で再生を確認し視聴者への返信案を作成チャンネル運用配信フィードと投稿状況を監視基準・コンプライアンス名誉毀損とプライバシー、表記のリスクを確認公開前審査公開条件と阻害要因を審査視聴者モニター視聴者の反応と分かりにくい点を収集言語を選ぶ会社を設立会社の種類フロア数部屋ごとの専門スタッフエージェントの使用言語あなたの言語上限なしスタジオ会社新しい依頼オフィス既定のチーム人数管理下の 1 ターンのタイムアウト管理されていないターンは無制限スウォームの人数スウォームの同時ターン練習オフィスの開始時刻各段階の責任者会社サイクルが採用する責任者の名前このホストを管理できるデバイスだけが会社の設定を変更できます。このホストのデーモンは会社の設定に対応していません。更新すると変更できます。戻る立ち上がるライブボード彫刻を見る立ち絵を見るプロジェクトボード座席部署を見る会社の概要近くで見る中央コントロールルーム管制室フロア全景全フロアこのフロアすべて思考中要対応エラー完了指示やステアを入力…割り当てるタスク概要…稼働中チームへ一斉指示…タスク配賦一斉送信全体会議異動自動割当単独エージェント返信を入力…返信承認再検証該当するメンバーがいません3Dキャラまたは一覧から選択指示を送信しました一斉指示を送信しました異動しましたチャットインストール済みエージェントを有効化インストールに失敗しました。パッケージ管理ツールと権限を確認するか、ホストで上のコマンドを実行して更新してください。CLI が見つかりません。ホストの PATH を確認するか、プロバイダー設定で実行ファイルを指定してください。ログインログイン状態を確認ログイン済みログインを確認できません。再ログインするか接続をテストしてください。ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。エージェントのホストで実行ホスト上でエージェントにログインし、接続をテストしてください。接続テスト選択したモデルに短いテストを送信します。料金が発生する場合があります。接続成功・モデルから応答がありました応答がありません。ログイン、モデルの権限、ネットワークを確認して再試行してください。タイムアウトしました。ネットワークを確認して再試行してください。期待した応答ではありません。ログインとモデルの権限を確認して再試行してください。モデルを利用できません。リストを更新して選び直してください。モデルを更新できません。ログインを確認するか、既存のモデルを選択してください。街雲のカフェ花咲く公園ピクセル遊技場夜市レコードクラブ天文台トラムの駅昼夜入る通りに戻る注文の順にドリンクを作ろう水をやると上下左右も切り替わる。九つとも咲かせよう2 枚ずつめくって 3 組そろえよう手持ちのコインをぴったり使い切ろう左から順にメロディーを弾こう軌道を回して星を三つとも真上に合わせようスタンプ獲得もう一度やり直す最初からエスプレッソミルク氷さくらんぼパンピザスタンプスタンプを端末に保存できませんでしたサウンドを再生できませんタスクタスク承認リクエストに対応今回のみ許可しました拒否しました回答しました全員部門会議を招集新しいブランチ再接続再ペアリングペアリングリンクを貼り付けコンピューターコンピューターを追加今たった今切断続ける全文を見る回答するコマンドの実行許可待ちファイルの変更許可待ち質問があります計画の確認待ち検収待ち失敗しました常に許可しました承認しました検収しました次のリクエストチーム新しい会話すべてあなた待ち実行中新着失敗延期中完了あとで作業中一番上に固定該当なし送信待ち最後は作業中昨日月曜火曜水曜木曜金曜土曜日曜このタスクを破棄しますか？メッセージ理由を添えて拒否承認待ち変更を見るコミットしてプッシュマージ修正させるチェック中今すぐ割り込むキューに追加テキストを選択ルールとして保存ここから分岐このメッセージから分岐しますか？ここまで戻すこのメッセージまで戻しますか？写真カメラファイルプロジェクトのファイルコマンド権限下書きを退避新しいエージェントに送信このターン未コミットステージ済みテストを隠す空白を無視確認済みにするメッセージを書くコミットのみ考えた検索ウェブページを開いたコマンドを実行サブエージェントを起動今日検収昨日検収前の一致次の一致モデル所要時間トークン費用詳細今すぐ送信取り消す編集送信待ちステップを検索ほかの作業キーボードコメントコミット今月の費用エージェントへの指示すべて表示表示する変更ターミナルはありません何をしますか？開始全員に送信会議接続後に送信プロジェクトを選択オプション人やエージェントを検索新しいタスク検索あとでブランチコンテキストメモリー部署変更コミットと PR以前タスクグループ運営採用新しいボット新しいグループ待機中エージェント新しいエージェントセッションを読み込むクリーンアップコピー数未プッシュ未コミットモデル権限すべてボード比較アーカイブグループと絞り込み選択比較中のものはありません採用昨日コードエージェント接続接続中LAN再試行もう一度スキャンアドレスコンピューターを削除未設定モデルサービスAPI の種類モデルに合わせて選択サービス URLAPI キー空欄なら保存済みのキーを使いますこのサービスのキーを入力してくださいプロバイダー設定でモデルサービスを設定してから更新してください。接続アドレスアクセスコード空欄なら保存済みのコードを使いますプロバイダー設定で NSGo Bot への接続を設定してから更新してください。ターミナルでサインインサインイン済み未サインインサインインの状態を確認できませんキャンバス名前を表示このワークスペースで描いているスウォームはありません。キャンバスを読み込めませんでした。ノード稼働中停止準備中アップデート中失敗確認中…CPUメモリ負荷1 分平均自動コンピュータを自動で選ぶ次のタスクはここで実行タスクの空きあり自動タスクなし：オフ自動タスクなし：再起動中自動タスクなし：応答なし自動タスク自動タスクを受け入れるKaji は最も空いているコンピュータでタスクを開始します。この上限で、このコンピュータのほかの作業の余裕を確保します。同時に実行するエージェントCPU の上限メモリの上限残しておくディスクの空き既定文書を開いています…この文書はパスワードで保護されているか、古い Office 形式のため表示できません。この文書のオフラインコピーはありません。Office 文書を保存するには、このホストの Kaji を更新してください。発表者ノートグラフ（表示できません）画像（表示できません）オブジェクト（表示できません）このスライドは表示できません。このシートは表示できません。シート値または =数式テキストを編集",
+var textsJa = i18n.NewTexts("Kajiパソコンに表示されたコードを読み取ってペアリングします。メッセージの音声入力とセッションとの会話に使います。話した内容を文字にします。同じネットワーク上のパソコンに接続します。日本語言語システムに従うワークスペースプロジェクトセッションスケジュールオートメーションプラグイン設定新規ワークスペースプロジェクトを開くコマンドセンターワークスペース、セッション、プロジェクト、操作を検索...検索…  >操作  @セッション  #PR  ,設定  label: host: is:archived一致するコマンドがありませんワークスペースを絞り込み...ワークスペースがありませんプロジェクトを開くか worktree を作成してエージェントと作業を始めましょう。すべてのラベルラベルの絞り込みを解除ピン留めアクティブアーカイブ済みサイドバー切替エクスプローラー切替ローカル接続済み接続中...切断済みデーモンに接続されていませんリンクから新しいホストをペアリングしました接続エラーホストを追加デバイスをペアリングホストを削除バッテリー駆動要アップデートデーモンを再起動デーモンを停止デーモンを起動ホストを切替チャットターミナルエディターレビューPRブラウザスクリプトリポジトリこのワークスペースにはリポジトリビューがありませんセッションが作業中です続行するセッションが作業中のため実行しませんでしたその間にファイルが変更されたため、書き込みませんでした接続が切れました。未コミットの変更が見当たらない場合は、最新のスタッシュを確認してくださいファイル新しいタブタブを閉じる下に分割レビューを横に表示分割を閉じる起動中待機中実行中エラー終了確認待ち新規セッション停止送信キュー追加巻き戻しフォークアーカイブタイトルを再生成このタイトルはあなたが設定したものです。Kaji は最初のプロンプトから新しいタイトルを作成し、あなたのタイトルは残りません。タイトルを置き換える別のホストで続ける…別のホストで続けるホスト接続済みのホストがありません。「設定 → ホスト」で追加してください。移動コピーこのセッションはここで読み取り専用になり、新しいセッションへのリンクが付きます。このセッションはここにそのまま残ります。変更を計測中…変更をまとめています移動に失敗しました移動をキャンセルしました移動をキャンセル再試行セッションがアイドル状態で、キューや回答待ちがない必要があります。セッションのフォルダはコミットのある git リポジトリではありません。リポジトリに origin リモートがありません。Git LFS ファイルを含むリポジトリはこのホストに残ります。git サブモジュールを含むリポジトリは移動できません。先にマージの競合を解消してください。確認ローカルのチェックアウトにミラー…ローカルのチェックアウトにミラーローカルのチェックアウトこのリポジトリのクリーンなチェックアウトのフォルダ選択…チェックアウトを確認しています…ライブ1 回停止するまでセッションのコミットと編集に追従します。チェックアウトを編集すると一時停止します。現在のワークスペースをコピーします。ミラーを開始ライブ同期中1 回適用済みミラー一時停止中ローカルの変更を検出大きすぎるためミラーできません。ブランチをプッシュしてください同期に失敗しました一時停止再開ミラーを停止ワークスペースのその他の操作分割表示外部エディタで開くラベルタスクオートメーションで開く断るチェック失敗マージコンフリクトありベースブランチより遅れていますこのセッションが作成見つからないか、サインイン中のアカウントにアクセス権がありませんレート制限中です。後で再試行します状態を読み取れませんでした削除コピー上限が引き上げられるまで、新しいメッセージはキューで待機します。上限を引き上げる一度だけ続行新しい上限分ターントークン思考プロセス出力会話を始めるタスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。このワークスペースでセッションに依頼する...プロバイダーモデルモード思考レベルファイルを添付音声入力音声停止音声入力 · 長押しで音声会話セッション設定スラッシュコマンド権限のリクエスト今回のみ許可常に許可拒否対応スロットにフォーカス承認、または次のワークスペースを開く承認次のカード前のカード入力欄に戻る開く理由を入力して送信すると拒否します自動レビューを実行できなかったため、この操作には確認が必要です。自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。自動レビューはシステムディレクトリへの書き込みを承認しません。自動レビューは昇格した権限で実行するコマンドを承認しません。自動レビューを利用できないため、レビュー対象の操作には確認が必要です。設定でレビュー用モデルを選ぶか、中断を避けたい場合はフルアクセスに切り替えてください（リスクが高くなります）。リスクのあるツールの前に確認読み取り専用の調査と計画安全な操作は承認し、残りはレビューし、リスクがあるときだけ確認すべての編集とコマンドを承認統合分割未コミットステージ済みコミットすべてステージすべてアンステージステージアンステージ変更を破棄コミットコミットメッセージ...作業ツリーはクリーンですレビューコメントを追加PR レビューとして投稿解決再開解決済み古い送信済みコメントの送信先新しいセッションコメントをセッションに送信すべてクリアすべてのメモをクリアしますか？表示するコメントすべてローカルPRコメントはありませんコンポーザーコンポーザーに引用コンポーザーに引用しましたセッションへ新しいセッションに送信送信先…次のファイル前のファイル次の変更前の変更レビューチェック該当するすべてのチェックレビューを実行読み込めないリポジトリのチェックがあります変更をレビューするセッションを選択してください実行中のレビューに追加しました変更をレビュー中…合格修正が必要レビュアーが結論を出さずに停止しましたセッションに送信差分で開くレビュアーを開く閉じるセッションが待機中になったら送信レビュアー情報警告エラーブランチプッシュプルフェッチすべてのブランチコミット履歴プルリクエストこのブランチに開いているプルリクエストはありませんプルリクエストを作成チェックプルリクエストを作成しましたファイル変更新規ファイル更新保存元に戻す未保存エクスプローラーからファイルを選択してください新規ターミナルクリアターミナルを終了プロファイル戻る進む再読み込みモバイル表示URL を入力 (例 http://localhost:3000)移動実行停止再起動このワークスペースにスクリプトはありませんプロジェクトを実行または停止セッションに設定してもらうkaji.yaml のスクリプトを読み込めませんでしたプロジェクトプロジェクトがありませんアーカイブされたワークスペースはありませんプロジェクトを追加プロジェクトを選択ディレクトリパス名前Worktree セットアップコマンド共有ディレクトリワークスペースのクリーンアップ全体のルールを使用オフカスタムルールシップ方法ブランチとプルリクエストトランクへ直接プッシュカスタムプロンプトシッププロンプトプロジェクトを削除プロジェクトを保存しましたスケジュールがありません新規スケジュールCron 式プロンプト一時停止再開今すぐ実行削除セッションがありませんインポート一般外観ホストプロバイダーチャットとペインターミナル音声プラグインキーボードショートカット外観モードシステムライトダークインターフェースサイズコードサイズターミナルのフォントシステムの等幅フォントターミナルの文字サイズコードサイズと同じダーク時の配色ライト時の配色Kajiカーソルブロック縦棒下線カーソルを点滅ほかのターミナルから読み込むフォントとカーソル、Ghostty ではテーマも読み込みますワークスペースのタブEnter で送信Return で送信、Shift+Return で改行しますプライバシークラッシュレポートを送信アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。Tailscale にログインログアウトTailscale に接続中…Tailscale 管理画面でこのデバイスを承認してください先にパソコンと同じ Tailscale ネットワークにログインしてください。Headscale を使用Tailscale を使用Headscale サーバーの URLブラウザで続行ログインすると Tailscale 経由でスマートフォンを接続できます。Tailscale はオフラインですホストのネットワークこのデバイスのネットワークこのペアリングリンクには Kaji が接続できるアドレスがありません。ホストで Tailscale にサインインしてから作り直してください。Kaji のペアリングリンクではありません。Kaji のペアリング用 QR コードを読み取ってください。QR コードをスキャンペアリングリンクリンクをコピー利用可能未インストールカスタム ACP プロバイダーを追加プラグインをインストールプラグインは未インストールです保存キャンセル作成確認閉じる名前変更ピン留めピン解除新しいウィンドウで開く元に戻すワークスペースをアーカイブしますか？未コミットの変更または未プッシュのコミットがあります。アーカイブすると worktree が削除されます。未コミットの変更があります。アーカイブしてもフォルダとファイルはそのまま残ります。デーモンのペアリング情報を待っています…ペアリングリンクをコピーしました削除しますか？この操作は取り消せません。Kaji へようこそClaude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントをひとつのネイティブ環境で。プロジェクトを開くインタラクティブデモを試す接続モバイル端末用の QR コードと E2EE ペアリングリンクを表示新しいブランチ削除ワークフロー使用量プロファイルとスキルプロンプトトンネルとハブセッションの自動化ブラウザとコンピュータの操作すべてオフセッションコード接続モデルと権限ワークツリーと整理連携デバイスデーモン情報ローカル更新Kaji のソースを選択…ビルドして検証バックエンドのみ更新（再起動なし）アプリを更新（UI を再起動）バックエンドを切り替えバックエンドを戻すビルドと検証中…再起動して適用前のバージョンに戻す元のバージョンタスクの完了を待機中…確認中…信頼できるソースのみビルドしてください。Kaji が管理するローカルサービスが必要です。検証済みコミット済みのバージョンバージョンオープンソースライセンスソフトウェアアップデートアップデートを確認使用量とクォータ有効なソースのレート制限ウィンドウ、課金プール、ローカルデーモンのトークン・費用合計を表示します。更新総セッション数総トークン数記録済み費用使用量ソースが有効になっていません。プラグイン画面で有効にしてください。クォータリソース実行中のセッション、ターミナル、スクリプトはありません。メモリCPU名前その他セッションターミナルスクリプト終了セッションの実行中のターンと、起動したすべてのプロセスを停止します。会話は残ります。ターミナルと、その中で実行中のすべてのプロセスを閉じます。スクリプトとそのプロセスグループを停止します。メモリ不足でセッションが遅くなっていますディスク容量がほぼありませんマシンが過負荷です停止非表示解消するまで1 時間明日までYAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。保存済みワークフロー保存済みのワークフローがありません。サンプルを読み込むか YAML を入力してください。サンプル YAML承認ゲート例YAML ワークフローエディターYAML を保存実行履歴実行履歴はまだありません。実行キャンセル承認待ちセッションプロファイルプロバイダー・モデル・モード・推論強度・システムプロンプトのプリセットを保存します。新規プロファイルプロファイル名（例 Go レビュアー）システムプロンプト指示…適用検出済みスキルワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。このワークスペースでスキルが見つかりませんでした。音声・ディクテーション・双方向会話音声設定を保存しました音声で入力し、返信を読み上げます。音声認識システム標準サーバー（Whisper）端末内（X-ASR）中国語と英語に対応。初回はモデルとランタイムをダウンロードします。X-ASR を準備中…X-ASR の準備ができました。マイクを押して音声入力を開始してください。この環境では端末内の音声認識は利用できません。双方向音声モード（自動送信と応答の読み上げ）マイク＋サーバー Whisper STT を優先読み上げテスト再生を停止ネットワークトンネルCloudflare Tunnel または Tailscale Funnel でローカル Kaji デーモンを HTTPS 公開します。トンネル開始トンネル停止ハブ接続ホストとディレクトリ同期リモート Kaji デーモンを登録して状態・レイテンシ監視とディレクトリ同期を行います。ホスト追加すべて確認ホスト名（例 Mac Studio）デーモン URL（例 http://100.64.0.2:6767）登録済みの接続ホストはありません。プッシュ通知登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。テスト通知を送信Kaji テストプッシュ通知は正常に動作しています。プッシュデバイスを登録しました登録済みのプッシュデバイスはありません。プラグイン設定カスタム実行ファイルパス（任意）グローバルチャット検索チャットを検索、provider:・file:・in:title・after:3d で絞り込み…キーワードを入力して検索します。一致するチャットはありません。タイトルメッセージツールファイルcommit: にはコミットトレーラーが必要なため、まだ何も絞り込みませんファイル内を検索ファイルの内容を検索…大文字と小文字を区別単語単位で検索正規表現を使用入力するとワークスペース全体を検索します。結果が見つかりません。ワークスペースを開くとファイルを検索できます。検索中…正規表現が無効なため、テキストとして検索していますワークスペースラベル新しいラベル名…現在のワークスペースに割り当てオープンなプルリクエストオープンなプルリクエストはありません。PR を更新新しいタブファイル内を検索…置換後の文字列…置換すべて置換Kaji を表示Kaji を終了プロファイル回答を送信カスタム回答（任意）…ファイルを添付計画を承認して実行修正を依頼フィードバックや修正内容…ツール呼び出し詳細出力をコピー入力パラメータ実行出力ファイル変更差分セッションを巻き戻す会話履歴のみファイルのみ（Git チェックポイント）会話とファイルの両方巻き戻しを実行会話を巻き戻しましたファイルを巻き戻しました会話とファイルを巻き戻しましたサブエージェントモデルブラウザー全プロバイダーからモデルを検索…過去のセッションをインポートセッションを再開最近PR と issueArena…デモを開始スヌーズ…巻き戻せるプロンプトがありません書き出せる会話がありません新しい会話を始めましたタイトル・プロバイダー・パスで絞り込み…リアルタイム音声セッション聞き取り中…聞き取り中…マイクに向かって話してください音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません思考中…読み上げ中…音声を終了ミュート切替ホストを切り替えワークスペースの詳細名前ステータスこのワークスペースで進めていることアプリで作成CLI で作成セッションが作成別のデバイスで作成スケジュールが作成アリーナ実行で作成プロジェクトを編集キーボードショートカットアーカイブ（ファイル保持）アーカイブして Worktree を削除それでもアーカイブバイナリパス上書きインストール / 更新インストールログ添付ファイルプレビューDevTools コンソールDOM を検査リンク一覧クリア実行アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。ホスト間ディレクトリ同期/ローカルワークスペース/リモートワークスペースリモートホスト ID または名前（空欄=ローカル）プッシュ →← プル同期中…このワークスペースはアーカイブ済みです。復元すると作業を再開できます。ワークスペースを復元一部のファイルはすでに削除されている可能性があります。会話内を検索…会話を Markdown でエクスポート会話の Markdown をクリップボードにコピーしました拡大HTML をコピービジュアルの HTML をコピーしました名前を付けて保存…このビジュアルは利用できなくなりましたブラウザーでリンクを開きますか？開くワーカーなし作業中バックグラウンド作業待機中このセッションを実行するプロセスです。Kaji が自動で起動し、終了します。このセッションのワーカーは動いていません。必要なら次のターンで起動します。状態現在のターンバージョンプロセス接続先のデーモンデーモンは別のビルドです。このワーカーの作業が終わると、次のターンで新しいワーカーが起動します。コンテキストウィンドウ詳細入力トークンキャッシュ入力トークン出力トークン推定コストコンテキストを圧縮コンテキストを圧縮中…圧縮しました自動で圧縮しましたコンテキストウィンドウが満杯のため圧縮しました圧縮に失敗しました圧縮をキャンセルしました会話履歴で新しいセッションを開始しましたこのプロバイダーはネイティブの圧縮に対応していません代わりに、この会話の履歴を引き継いだ新しいセッションを開始しますか？会話はそのまま残ります。引き継いで新しく開始自動圧縮はオフ自動圧縮デフォルト（オフ）オフシステム診断診断 JSON をコピー診断レポートをクリップボードにコピーしましたチャットに添付相対パスをコピー名前を変更…ファイルマネージャーで表示このコンピュータに保存…このデバイスに保存…ファイルをドロップして添付画像やソースファイルがアクティブなセッションに添付されますCEO スタジオ退勤席に戻る勤務外受け入れ条件完了と判断する条件を入力修正を依頼差し戻し済み修正内容変更点と期待する結果を入力元のチームに再依頼前回の納品業務状況業務を依頼本日検収済み検収待ち現在の工程このプロジェクトの担当者を選択すべての業務デモ成果物報告を展開折りたたむ進行中会社概要メンバー · 2–64予算 · USD人数 · 開発=5,テスト=3リーダー予算または人数が無効です報告済み料金で停止。実行中の料金は別途発生します。予算を増やして再開調整増員異動交代撤回再作業グループ職種担当内容並列数変更変更を確定先行タスク番号 · カンマ区切り開始前に戻す検収版を復元新しい作業領域に復元復元した版を開く会社案件部門技術前へ次へ実行回数平均時間失敗率マイルストーン企画制作本部ゲーム企画試作設計技術監修バージョン管理ユーザー調査シナリオ企画制作補助進行管理品質管理審査室試作体験技術開発開発本部エンジン技術美術クライアントサーバー室性能検証ツール機種対応ビルド運用通信結合試験室通信テストアート制作ギャラリー絵コンテキャラクター背景モデルエフェクトレンダリングモーション収録UI 設計素材管理効果音録音室上映室検証・配信配信本部受け入れ検査ストア素材自動テストリリースデータ指令室宣伝サポート・端末検証運用監視審査対応配信審査プレイテストリーダー会議後に自動配分議事録プロジェクト履歴各リーダーと議事録に各1回追加資料庫継続チェックリリース手順議題同時実行数予想ターン数メンバー数は 2～64、同時実行数は 1 以上で人数以内にしてください。スウォームオフィスKaji スウォーム並列作業と相互レビュー複数回の呼び出しで使用量が増えます共有ボード相互レビューAGY に委任並列作業と相互検証 · 使用量が増えますAntigravity プラグインを有効にし、agy をインストールしてくださいスウォームを開始ライブボード過去7日の承認最近の更新フロア別タスクGo ヒープモデル利用報告なし使用中の席フロア一覧現在地フレームレート · 30 秒未割り当て座席数同期中読み込み中完了フロアマッププロジェクトボード社長室専門職を採用氏名得意分野外見社員情報社員情報を保存責任者固定席部門をまたいで制作会議 → デザイン → 開発 → テスト → 確認 · Git プロジェクトでは最大3名が並行開発引き継ぎ床の仕上げオークスレートシーグラス観葉植物アトリウム展示図書室カフェ後で割り当てる未割り当て依頼を開く削除を確定この部署で編集中の依頼を先に保存してください。元のプロジェクトまたは作業場所を開けません。検証コマンド検証中検証未実行納品時に作業場所で実行（例 go test ./...）検証成功検証失敗再検証ファイル中断箇所から再開プロバイダー · 空欄でリーダーと同じモデル · 任意開発タスク待機中統合待ち統合済み停止中依存確認してコミットプルリクエストと CI入社日アクティビティ空席に配置満席社員一覧社員作業中要確認停止中社員情報部門管理承認済み工程本日の報告額（米ドル）待機中受信箱確認事項はありませんすべての製品依頼を修正部門履歴チーム内装昼光夜間ゲーム開発センター本社企画部開発部リリース部デザイン部会議室休憩室受付データ部マーケティング部サポート部運用部セキュリティ部おかえりなさい。各部門の取り組みをここで確認できます。うまくいったかをどう判断しますか？指標を決め、計測を確認し、数字を読み解きます。誰に届けますか？ポジショニング、ローンチ文案、告知の下書きを用意します。公開はしません。ユーザーは何を尋ねそうですか？FAQ、トラブルシューティング、返信テンプレートを書きます。安定して動かすには？ビルド、CI、設定、監視を整えます。デプロイはしません。何が起こりえますか？リスクを洗い出し、安全に直せるものは直し、残りを重大度順に並べます。まだ依頼はありません移動誰のための、どんな体験にしますか？フローと画面、ビジュアルの細部を描きます。何を決めますか？チームを集めて選択肢を比べ、決定事項と担当者を記録します。ひと休みしましょう。手が空いているメンバーはここにいます。話しかけてみてください。休憩中作業中まだ誰も採用していません。どの部門でもリーダーを採用できます。誰のどんな課題を解決しますか？アイデアに合うチームを集めます。何を作りますか？仕事を分け、仲間を集めて成果を確認します。リリース前に何を確認しますか？テストとリリースノートを担当します。CEO コンソール一人称 · V俯瞰 · Vタップで移動・会話  ·  ドラッグで視点  ·  WASD 移動  ·  F 会話採用枠プロダクトの目標や修正依頼を入力チームに依頼練習フォルダデモチーム・模擬作業のみ担当者の権限で実行します。モデルの料金が発生する場合があります。依頼時に採用このワークスペースで続行新規プロダクト採用中制作中担当者の確認中CEO の確認待ち停止承認済みマイルストーンを承認社員と話す依頼を停止マイルストーン製品完成 · 4 部門の成果を承認済みチームデスク選択したフォルダで作業独立した作業ツリーを作成引き継ぎ待ち最初の依頼で会社の歩みが始まります。フリートホームその他スペースセッションフリート・カンバン並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。アクティブ一覧カンバンボードクリーンアップ並列アリーナ実行中確認待ちレビュー中完了稼働ポート並列 Worktree アリーナ勝者を採用・マージレーンを開くマージ済み非アクティブローカルの作業大きい判定サイズアクティビティ名前ディスク使用量を計測今すぐルールを実行すべて選択ワークスペース判定最終アクティビティサイズ回収可能Git理由クリーンアップできる worktree はありませんアーカイブ済み削除アーカイブ保持今日変更なしPR がマージ済み非アクティブ完了したスケジュール実行完了したアリーナのレーン手動で選択メインのチェックアウトこのプロジェクトはクリーンアップがオフですクリーンアップのルールがオフですピン留め済み一致するルールはありません直近 1 時間以内にアクティビティありセッションが実行中ターミナルでコマンドを実行中セットアップを実行中スケジュール実行中別のワークスペースがこのフォルダを使用中プルリクエストがオープン未プッシュのコミットありメインのチェックアウトにないローカルファイルありGit の状態が不明アーカイブ済みワークスペースはもう存在しません再試行保持されたブランチこれらのブランチはマージされていないため Git が保持しました。削除すると、そのブランチにしかないコミットは失われます。未着手進行中レビュー中完了カードを追加タイトルプロンプトファイルを添付開始チャットを開く差し戻す何を直しますか？承認編集その他の操作対応が必要実行中待機中開始中左へ移動右へ移動プロジェクトボード新しいボード自動実行同時に進めるカード数ボード設定名前プロバイダーモデルベースブランチカードの承認時にワークスペースをアーカイブアクティブ優先自動化で作成されたものを隠すCLI で作成されたものを隠す他のデバイスで作成されたものを隠すネストしたワークスペースを折りたたむネストしたワークスペースを展開プロジェクト別表示検索表示ブランチ作成元タイトルで絞り込むラベルを管理…子ワークスペースを入れ子にするプロジェクト別に表示しますか？承認待ち質問上限お知らせ並列 Worktree アリーナアリーナを開始するにはプロンプトを入力してください先にベースとなるワークスペースを作成または選択してください1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。ベースワークスペース / リポジトリ複数のセッションで並列検証したいタスクを入力…レーンを追加並列レーンを起動ワークスペースの環境変数を保存しましたデザインモードページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。要素を取得修正したいUIの詳細を入力…セッションに送信ポートリッスン中の TCP ポートはありませんプレビューワークスペース環境変数 (.env)このワークスペースのターミナルとスクリプトに自動注入されます。変数を追加KEY_NAME値.env ファイルに同期シークレット環境変数としてセッション、ターミナル、スクリプトに渡され、タイムライン、通知、ツール結果では [REDACTED:NAME] と表示されます。保存した値は読み出せません。マスクは Kaji 内で行われます。セッションが出力した値はプロバイダーが先に受け取るため、モデルには見えます。シークレットはありませんシークレットを追加置き換えSECRET_NAME値入力中に値を表示英大文字、数字、アンダースコアのみ短い値は、通常の単語を含め、現れるすべての場所でマスクされます。すべてのワークスペースプロジェクトワークスペース右に分割下に分割ペインを閉じる次のペインと入れ替え分割を均等にするペインを拡大拡大中ターミナルをリセットすべての出力をコピーコピーしましたドロップしてパスを挿入終了しました再起動接続が切れましたIssueIssue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）Worktree 作成失敗チェックをセッションに送信アクセス接続中のクライアントこのセッションペアリング済みデバイスペアリング済みデバイスはありませんオンラインオフラインアクセスを取り消すデバイスを招待オーナーアクセスとデーモン設定を含むすべての操作オペレーターセッションの実行、ファイルと端末の編集、ワークスペースと自動化の管理閲覧者ワークスペース、セッション、デーモン状態の閲覧カスタム招待を作成リンクをコピー招待リンクをコピーしました保留中の招待招待を取り消すこのセッションはアクセスを管理できませんローカル直接デスクトップアプリモバイルアプリブラウザコマンドラインMCP クライアント外部エージェント（MCP）接続中の外部エージェントはありません外部エージェントを接続（MCP）…名前ノート PC の Claude Code読み取り専用ワークスペース、セッション、スケジュール、チャットの閲覧監督付き危険なツールの前に承認を求めるセッションの起動・メッセージ送信・停止も可能フルアクセスワークスペース、ターミナル、スケジュール、承認を省略するセッションの管理も可能サインインの有効期間サインインを作成待ち受けアドレストンネルネットワークアドレス上の平文 http ではトークンが暗号化されずに送信されます。トンネルかループバックアドレスを使ってください。今すぐコマンドをコピーしてください。トークンは一度しか表示されません。Claude CodeCodex CLICodex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたままにしてくださいその他の MCP クライアントコピーコマンドをコピーしました期限切れワークスペースを作成中…セッションを起動中…プロンプトを送信中…以前のメッセージを読み込むメッセージを読み込み中メッセージを更新中再接続中セッションの履歴を更新できませんでした。再試行プロンプトへ移動プロンプトはまだありません既読にする未読にする対応待ち下書き作業中スヌーズ中完了済み完了すべて片付きました今対応が必要なものはありません。スヌーズ1 時間後3 時間後今夜明日来週無期限カスタム…今すぐ戻すスヌーズの終了時刻時刻1 年以内の未来の時刻を選んでください。許可が必要質問あり失敗使用量制限のリセット待ちレビュー待ち実行中コードを編集中テストを実行中コンパイル中読み取り中コマンドを実行中待機中スヌーズ中待機中通知をミュートミュートを解除一覧には残し、通知だけを止めます1 時間明日まで常に通知はミュート中カラーなしバイオレットスカイエメラルドオレンジピンクインディゴティールレッドアンバーブルー通知通知を有効にするこのデバイスでセッションとターミナルからの通知を受け取りますこのデバイスのすべての通知が一時停止されていますサウンドを再生通知が届いたときにサウンドを再生しますサウンドシステム標準チャイムベルポップファイルを選択…試聴サウンドを再生できません音量テスト通知送信送信しました表示されませんでしたKaji の通知は有効ですセッションとターミナルはこのように通知します。イベントセッションが権限を要求承認、プラン、質問セッションのエラーセッションがエラーで停止したときセッションの対応が必要セッションが完了セッションがターンを完了したときターミナルが入力を待機ターミナル内のエージェントが入力を待っているときターミナルが完了ターミナル内のエージェントが完了したときミュート中のワークスペースからの確認ワークスペースやセッションをミュートしても、権限の確認と質問は通知しますシステムの許可許可済みシステム設定で拒否されていますシステム設定 › 通知 で Kaji の通知をオンにしてください。このプラットフォームでは利用できません許可するデーモンに接続できません。セッションを開いて対応してください。このリクエストはすでに処理されたか、変更されています。エージェント実行中または対応待ちのセッションを表示します。ライブアクティビティ実行中のセッションのタイトルをロック画面に表示しますロック画面で承認短いコマンドを「今回のみ許可」と「拒否」付きで表示します短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります承認待ち回答待ち完了送信中…確認できませんでした。Kaji を開いて対応してください。Kaji 実行中のみ実行中のセッションはありませんセッションツールセッションに Kaji ツールを提供Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。オーケストレーションセッション、キュー、プロバイダーワークスペースワークスペース、スクリプト、ターミナルスケジュールプルリクエストコンピュータ操作ブラウザービジュアル返信セッションがチャットに表示するグラフ・表・図メインセッションと同じデフォルトプロバイダーの詳細有効無効更新あり最新です更新状況を確認できませんアップデートモデルを再取得アップデートを確認診断削除ピッカーに表示するモデルコピーACP エージェントエージェントを絞り込む追加追加済みプロファイル名を入力してくださいMCP サーバーは JSON オブジェクトで指定してくださいプロファイルを編集プロファイルを編集説明モデルモード思考レベルMCP サーバー（JSON）タスクバックグラウンド処理シェルモニターハートビートバックグラウンド停止停止中…完了分をアーカイブ開くアーカイブ非表示切り離すサブエージェントを切り離しますか？親セッション実行中待機中リセット待ち完了失敗キャンセル承認待ちまだアクティビティはありませんサブエージェントの記録を開くサイドチャットサイドチャットサイドチャットで質問チャットに追加メインビューで開くこの会話について質問セッションの作業を止めずに、さっと質問できます。サイドチャットにはまだ回答がありませんサイドチャットを始めるにはセッションを開いてください会話を圧縮するにはセッションを開いてくださいAnyTLS サーバーが接続を切断しました。AnyTLS パスワードを確認してください。サイドチャットがあなたの回答を待っています分割ビューで開くセッション分割を切り替え入れ替えメインビューで開く分割を解除まだメッセージはありません。このセッションにメッセージ横に開ける他のセッションがありませんWorktree セットアップ実行中完了失敗承認待ちこの Worktree をセットアップしています…Worktree のセットアップに失敗しました。このリポジトリのセットアップコマンドは承認後にのみ実行されます。詳細セットアップを実行リンク済みスキップ：リポジトリの外ですスキップ：メインのチェックアウトにありませんスキップ：ディレクトリではありませんスキップ：git で無視されていませんスキップ：Worktree に既にありますスキップ：リンクできませんでした再実行承認するコマンドこのワークスペースの Worktree フォルダが見つかりません。このワークスペースはアーカイブ済みで、Worktree は削除されています。Worktree を復元ワークスペースのフォルダが存在しません。このワークスペースのプロジェクトは存在しません。元のリポジトリが見つからないため、Worktree を復元できません。マージスカッシュしてマージリベースしてマージ自動マージ（スカッシュ）自動マージ（マージコミット）自動マージ（リベース）自動マージを無効化自動マージを有効にしました自動マージを無効にしましたコミットフックが失敗しましたプッシュが拒否されましたマージがコンフリクトで停止しましたリベースがコンフリクトで停止しましたチェリーピックがコンフリクトで停止しました未解決のコンフリクトがあります追加の指示（任意）送信先セッションで修正ブランチ名を変更ワークスペースをアーカイブシップこの作業をシップしますか？セッション：新しいセッションシップ中承認回答停止セッションに解決させる変更をレビューコミットしてプッシュコミット…公開失敗したチェックをセッションに渡すマージアーカイブマージ方法スカッシュマージコミットリベーススタッシュ強制プッシュその他の配信操作Git リポジトリではありませんHEAD がデタッチされています先にリベースが必要です下書きマージできません最新です変更なしリモートなし未プッシュデフォルトブランチ上です作成済みコミット中…プッシュ中…マージ中…プル中…リベース中…スタッシュ中…プッシュ済みコミット済みプル済みリベース済みスタッシュ済みShip のメイン操作を実行出力を表示出力変更をコミットコミットを整理コミットを表示整理でコードが変わりました以前の HEAD にリセット維持以前の HEAD にリセットしますか？書き換えたコミットを維持しましたベースブランチコミット差分を閉じる失敗したジョブこのチェックで取得できる失敗ジョブのログはありませんブラウザで開くログをセッションに送信レビューレビューやコメントはまだありませんブランチ vs ベース空白の変更を隠すバイナリファイルは表示されませんファイルが大きすぎるため表示できません差分がサイズ上限に達したため、一部のファイルは統計のみ表示します最新のターンターン進行中チェックポイント付きのセッションのターンはまだありませんこのターンのチェックポイントはリポジトリにもうありません共有ワークツリー: このターン中に他のセッションもここで実行されたため、その変更も含まれますテストを隠すファイルの順序順序: ツリー順序: 重要度更新されたファイル順を適用大きな生成ファイルの変更は読み込まれていません変更前変更後変更が多すぎるため、このファイルは読み込まれていません差分を読み込む変更されたのはテストファイルのみです変更されたファイルパスをコピーエディタで開くこの版を表示読み取り専用。この変更の直後の内容閲覧済み変更ありファイルを折りたたむファイルを展開フォルダを展開または折りたたむこのターンの変更を表示アクティビティレビューやコメントはまだありませんアクティビティを読み込み中…チェックチャットに追加チェックアウト古い差分承認変更を要求コメント返信返信を入力（Markdown）返信を送信解決済みにする未解決に戻すレビューレビューの概要（Markdown）コメント承認変更を依頼レビューを送信レビューを送信しましたスクリプトを許可オープンなマージリクエストオープンなマージリクエストはありません。マージリクエストを作成このチャットでボードのカードを実行生成生成中…コミットメッセージを生成コミットメッセージ（空欄なら自動生成）プルリクエストのタイトル（空欄なら自動生成）変更内容（空欄なら自動生成）メタデータ生成ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書きに使うモデルと指示モデルの選択自動手動Kaji が利用可能な高速モデルを選びますKaji が使うモデルを選びますモデルこのモデルだけを使います。失敗しても Kaji は他のモデルを試しませんモデルを選択指示このホストで生成されるすべてのメタデータに適用されます例：日本語で書く。タイトルとコミットの表現をそろえる。メタデータ生成の設定を更新できません自動レビューKaji の安全ルールだけでは承認できないとき、自動モードのセッションのツール要求をレビューするモデル。自動ではメタデータ生成のモデルを使いますレビュー用モデル小さく高速なモデルなら 10 秒の制限内にレビューが終わります自動自動レビューの設定を更新できません上限返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のセッションは kaji session limits で上書きできます。ターンの時間上限超えたターンを停止しますターンの費用上限超えたターンを停止しますセッションごとの費用上限上限を引き上げるまで次のターンを保留しますサブエージェントのターン予算予算なしで他のセッションが作成したセッションに適用し、80% で警告しますサブエージェントのトークン予算サブエージェントの費用予算オフディスク上で変更されましたファイルはディスク上から削除されましたローカルの内容は保持されています。残すバージョンを選択してください。開いているコピーは保持されています。上書き再読み込みプレビューソースファイルで表示バイナリファイルのため表示できません。このデバイスでは Web プレビューを利用できません。新規フォルダ複製ファイルを絞り込み...一致するファイルはありませんターミナルが完了しましたターミナルが入力を待っていますエージェント実行中エージェント完了エージェントが入力待ちターミナル名を変更ターミナル名ターミナル内を検索検索一致なし次の一致前の一致プロファイルから新規ターミナル起動チャットセッション空のターミナルターミナルエージェントフックターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。ワークスペースのクリーンアップマージ済みのプルリクエストプルリクエストがマージされたらすぐに worktree を削除非アクティブなワークスペースオフ非アクティブになったらアーカイブworktree を削除完了したスケジュール実行完了したアリーナのレーン次を含む worktree を保持すべてのローカルファイル未コミットまたは未プッシュの作業未コミットの変更スケジュールを編集名前とプロンプトは必須です頻度毎分毎時毎日 9:00平日 9:00毎週月曜 9:00毎月1日 9:00毎月末日 9:00カスタム cron一定間隔イベント時のみ間隔タイムゾーン対象毎回新しいセッション既存のセッション（ハートビート）セッションプロンプトを送るセッションを選択してくださいプロバイダーモデルモード思考最大実行回数実行場所現在のワークスペース実行ごとに新しいワークスペース実行ごとに新しいワークツリー完了後にアーカイブ実行前チェック終了コード 0 でセッションを実行、2 で今回をスキップチェックのタイムアウトサイレント実行セッションが求めたときだけ通知WebhookオフイベントWebhook 実行上限達するとスケジュールを一時停止URLスケジュールの保存後に表示されますローカルのみ。外部から送るにはデーモンのトンネルを開いてくださいシークレット一度だけ表示再生成今すぐコピーしてください。再表示されません表示済み。再生成すると置き換わりますコピーしましたプルリクエスト実行する条件変更があったときマージされたときレビューやコメントがあったとき新しい CI 結果が出たときイベントで実行するには Webhook かプルリクエストを選んでくださいイベント完了一時停止中実行中失敗スキップサイレント通知済み中断起動中正常応答なし状態停止中アプリが管理アプリ外で起動ユーザーサービスリモートホスト再起動再起動中…停止起動終了後も実行を続けるKaji を閉じてもセッションが動き続けますリソース警告メモリ、ディスク、CPU が不足したときにサイドバーで警告します。内蔵デーモンを管理次回起動時に適用セッション実行中は終了を確認実行中のセッションが止まる場合は 2 回で終了コンピュータをスリープさせないオフオンセッション実行中のみスリープを防止しています実行中の作業更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。アイドル、この機能には新しいバックエンドデーモンが必要です。続行するにはデーモンを更新または再起動してください。1 日の更新再起動回数1 日にこの回数を超えるデーモンの再起動は翌日まで待ちます。デーモンがアイドルになり次第再起動しますこのアプリを完全に使うにはデーモンの再起動が必要です実行中の作業の完了を待っています…デーモンを再起動しています…前回は起動しませんでした。「今すぐ再起動」で再試行します今すぐ再起動閉じる今すぐデーモンを再起動しますか？今すぐ再起動すると次の作業が止まります:デーモンを残して終了ログインサービスとして実行launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です稼働中のデーモンロードバランサークライアントとワーカーはロードバランサーだけに接続し、どのデーモンにつなぐかはロードバランサーが決めますロードバランサーなしで、すべての作業を行います稼働中終了待ち更新中待機中失敗ロードバランサーがすべての作業をここへ送りますロードバランサーは作業を送りません。スクリプトが終わると停止します起動中。準備ができるとロードバランサーが作業を送ります直近の切り替えデーモンの更新このデーモンは、起動したアプリが更新します公式リリースではないため、自動では更新されません新しいリリースを確認しています最新のリリースです自動更新はオフですローカルビルドが選択されているため、そのまま使いますまもなく最初の確認を行います今すぐ更新入れ替える元に戻すスクリプトを停止このデーモンを入れ替えますか？ロードバランサーがすべての作業を同じバージョンの新しいデーモンへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。ログログを表示デーモンログログはまだありません更新コピーログをコピーしました開くデーモンレポートをコピーデーモンレポートをコピーしましたコマンドラインツール未インストールこのビルドには含まれていませんインストールアンインストールkaji コマンドをインストールしました更新モード自動通知のみオフリリースチャネル安定版ベータ版ペアリングリンクSSHAnyTLSAnyTLS サーバーまたはリンクAnyTLS パスワード証明書のフィンガープリント（自己署名のみ）パソコンの LAN 内アドレスペアリングリンクまたはデーモンパスワードSSH ホストSSH ポートデーモンポートデーモンパスワードパスワードを表示パスワードを隠すSSH 設定のホストKaji をインストール / 起動セットアップ中…サービスとして実行完了セットアップホストの OS または CPU はサポートされていませんホストのプラットフォーム向けの Kaji がありません。config.yaml で remote_install.url_template を設定してくださいこのホスト向けの Kaji 正式版を取得できませんでした。接続を確認するか、config.yaml で remote_install.url_template を設定してくださいホストが Kaji をダウンロードできませんでしたホストの sshd が TCP 転送を禁止しています（AllowTcpForwarding）ホスト鍵が変わりました。想定どおりなら known_hosts から古い鍵を削除してくださいSSH がホスト鍵を確認できませんでした。ターミナルで一度 ssh 接続して原因を確認してくださいSSH 認証に失敗しました。鍵を ssh-agent または SSH 設定に追加してくださいホストに接続できません更新すると中断される作業がホストで動作中のため、デーモンを更新しませんでしたホストの Kaji のほうが新しいバージョンです。先にこのコンピュータの Kaji を更新してくださいKaji のセットアップに失敗しましたセッションとターミナルは動作を続けますこのエディタは SSH 経由でフォルダを開けませんこのホストのワークスペースには SSH でアクセスできませんほかのホスト接続中のデバイスこのデバイス切断ディレクトリ、git:owner/repo、Git URL、または npm:パッケージプラグインのソースインストール済みプラグインを実行インストール済みプラグインは信頼済みでサンドボックス化されていないコードとして、デーモンのホスト上で実行されます。インストール済み組み込み実行中起動中失敗停止オフ詳細再読み込みプラグインを再読み込みしましたプラグインをインストールしました最近の出力まだ出力はありませんフックセッションに届く前に各プロンプトを書き換えたりキャンセルしたりできます。自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのセッションは確認を求めません。待機中のセッションに続行を依頼できます（連続 3 ターンまで）。アップデートを確認アップデート最新ですアップデートがありますプラグインを更新しましたアップデートできるのは Git と npm のソースのみですカラーテーマデフォルトアクションセッションが開いたタブビューポートをリセットブラウザーホスト名をコピーセッション用ブラウザーツールbrowser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします使用量上限のリセット後に自動で再開Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開しますレビューの指摘を自動で送信レビュアーが指摘を残して終了したら、レビュー対象のセッションが待機中になった時点で送信します。リポジトリの kaji.yaml の review.auto_send が優先されますコンテキストを自動圧縮ターン終了時にセッションのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します自動圧縮のしきい値自動圧縮の指示要約に必ず残す内容ミュートミュート解除ミュート中文字起こし中…音声モードを音声アシスタントセッションに送る音声アシスタントのプロバイダー言語ローカル音声モデルダウンロード再試行削除インストール済み使用中ステートマシンのサンプルメモオーケストレーションスキル未インストール最新更新ありインストール更新アンインストール削除残すアーカイブするセッションがありませんメッセージを並べ替える先頭に移動上に移動下に移動末尾に移動キューが更新されました。順番を確認して再試行してください。キューから削除しました下書きに戻す全文を表示メッセージを折りたたむ編集このメッセージはすでに送信中です送信待ちKaji に共有ホスト既存のセッション新しいセッションワークスペースメッセージセッションを検索一致するセッションはありませんホストはオフラインです。メッセージは接続時に送信されます。破棄送信ファイルを削除このバージョンの Kaji ではファイルを共有できませんプロンプトを退避退避したプロンプト退避したプロンプトを削除下書きを置き換えますか？入力欄にはすでに下書きがあります。置き換えるとその内容は破棄されます。置き換える送信オプションその他…その他のチャット操作バックグラウンドで開始送信して新しいセッションを開始実行中のターンに指示メッセージを送信しました添付は実行中のターンに加えられないため、メッセージをキューに追加しましたプロンプトを戻すテキストとして貼り付け引用プロンプトで参照プロンプトリンクをコピープロンプトリンクをコピーしました保存済みプロンプト新しいプロンプト編集既定に戻す組み込みこのホストリポジトリ編集済み名前小文字・数字・ハイフンタイトル説明テンプレート変数フィールドフィールドを追加フィールドを削除ラベル種類選択肢（カンマ区切り）既定値必須テキスト複数行テキスト選択はい/いいえ数値新しいセッションの設定プロンプトがセッションを開始するときに使います。空欄はコンポーザーの選択に従いますコンポーザーの選択挿入実行プロンプトを実行するにはワークスペースを開いてくださいプロンプトとして保存…このプロンプトはこのホストから削除され、すべてのクライアントで使えなくなります。この組み込みプロンプトへの編集は破棄されます。このリンクのプロンプトには不可視文字しか含まれていませんこのリンクのリポジトリを読み取れませんこのプロンプトリンクを使うにはプロジェクトを開いてください入力欄どこでもテキスト入力以外リストアテンションスロットレビューディスパッチバー次の行前の行行を開く行を選択ミュートを切り替えディスパッチバーへ移動完了して次へ詳細レベルチャットの表示チャットに表示するセッションの作業量すべてツール呼び出しを折りたたむターンを折りたたむチャットのアウトラインプロンプト間を移動するためのアウトラインを表示します思考およびターンの詳細を表示リセット済み上限に達した可能性があります上限に達しましたアカウントの使用量上限に達しましたキャンセルリセット後に再開今すぐ再開詳細使用量が回復したため自動で再開しましたゴールゴール一時停止中ゴールが停止していますゴールの上限に到達ゴールは使用量の回復待ちターン数の上限に達しました。上限を上げると再開できます。トークン予算に達しました。予算を上げると再開できます。一時停止再開ゴールを解除ゴールを設定するセッションを選択してください/goal には添付ファイルを付けられません/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します元に戻すKaji についてプロジェクトを追加セッションプロジェクトのワークスペースをアーカイブネストしたワークスペースごとアーカイブワークスペースをアーカイブ戻るクローンクローン先のフォルダホストのホームフォルダ（~）にクローン左側のタブを閉じる他のタブを閉じる右側のタブを閉じるタブを閉じるファイルパスをコピー再開コマンドをコピーカスタマイズテーマを切り替え破棄保存していない変更を破棄しますか？ペイン内を検索完了フォーカスモード/path/to/folder または ~/projectsフォルダを選択してください操作セッションアーカイブ済みのワークスペースプロジェクトでグループ化状態でグループ化ファイル移動ワークスペースのペインサイドバーのグループ化グループと絞り込みタブセッションを中断で何をしますか？タスクを入力ディスパッチディスパッチしてホームに留まるプロジェクト、所有者、パス、ブランチを検索リポジトリの所有者別にグループ化その他のプロジェクト該当するプロジェクトはありません下書きローカルブランチを検索デフォルトブランチ該当するローカルブランチはありませんプロジェクトツールプロジェクトホストホストすべてのホストオフラインエージェントワークツリー他の場所…プロジェクトを管理…確認待ちその他の操作デモを試す前回のターン返信セッションに返信理由を添えて拒否すべてのセクションを表示新しいターミナルレビューを切り替えターミナルを切り替えワークスペースのタブ新しいウインドウ次へ次のタブ次の対応待ちワークスペース次のワークスペースプロジェクトなしプロジェクト外に最近のセッションはありませんテーマを選ぶ設定を確認プロジェクトを選ぶ既定のエージェントを選ぶ利用できるエージェントがありませんペアリングコードを取得できませんプロジェクトを追加するか、次のステップでサンプルを試せます。最初のタスクサンプルを実行Kaji Demo Agent がこのホストに一時プロジェクトを作成し、内容を要約します。アカウントや API キーは不要です。タスクを実行例文を使うファイルを変更せずに、このプロジェクトの概要と実行方法を教えてください。プロバイダーのアカウントを使用します。料金が発生する場合があります。設定を完了し、ホームで添付ファイルやセッション数を確認してから送信してください。既定のエージェントKaji へようこそ開く新しいウインドウで開くペイン親フォルダスマートフォンの Kaji または Paseo でペアリングコードを読み取ると、席を離れてもセッションを確認できます。ピン留めワークスペースをピン留めキーを押してください…前のタブ前のワークスペース無効未インストール準備完了プロバイダ設定セッション履歴を読み込み中…ショートカットを記録セッションを再読み込み名前を変更リポジトリを検索、または owner/repoリポジトリを入力してくださいGitHub リポジトリすべてリセット既定に戻すこのセッションには再開コマンドがありませんファイルで表示ファイルを検索ファイルを検索中…ショートカットを検索選択すべて選択さらに表示スキップセッション履歴からの候補クローンフォルダ新しいフォルダClaudeGhosttyミッドナイトピュアブラックテーマジンク割り当て解除未割り当てコミットしていない変更があります完了・スヌーズ・アーカイブを元に戻す一部のローカルファイルを確認できませんでした新機能キーボードショートカットホーム（旧 Bots）以前のショートカットを使うセッションのリンクをコピーしましたセッションのリンクをコピーアーカイブ済みメンションコマンドとプロンプトスキルIssue とプルリクエストボット新規ボット新規ボットグループ常駐 AI チームメイト独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。ホームアイテムメモリと Soulアクセスメモリコネクターと権限一時停止再開停止中Look AroundLook Around の提案提案はまだありません。Look Around を実行して次のアクションをスキャンできます。採用却下確認待ち現在あなたの返信を待っている項目はありません。進行中待機中予定完了返信してボットを起動...返信を送信自分に割り当て別ボットへ引き継ぎ閉じるボットにメッセージを送る...送信新規作業アイテムアイテムのタイトル...追加Soul (SOUL.md)メモリ (MEMORY.md)メモリ整理を実行メモリを整理しましたメモリはすでに整理されています直前のメモリ変更を元に戻すメモリトピックスキル (skills)権限モード実行前に確認編集を許可自動完全自律コネクターコネクターを追加キーをローテーション新しい Webhook 署名シークレット（1回のみ表示）質問できるユーザーあなただけがこのボットに質問できます。許可を追加自分のみに制限メンバー送信、@ でボットや @all を指定...メッセージを送信して協働を開始するか、@ でボットまたは @all を指定してください。新規作成24 テンプレートフォルダからインポートすべてコーディングリリースサポートプランニング運用テンプレートを使う名前ハンドル役割インポート元フォルダフォルダをスキャンインポート（スケジュール一時停止）インポートされる内容除外される内容（認証情報は読み込みません）ボットグループを作成ボットボットを有効化サイドバーにボットを表示し、Look Around とメモリ整理を実行します。無効化してもボットフォルダは削除されません。デフォルト権限モードLook Around 間隔メモリ整理の頻度毎日毎週オフ空欄の場合は自動生成任意：他のボットツールの出力を貼り付け...トピック名Markdown メモ...スキル名スキル手順 (SKILL.md)...#チャンネル または org/repoU12345 または @ユーザー名表示名ボット実行セッション新しいチャットワーカーを起動開始Look Around 実行中…アイテム、提案、コネクタ、アクセスルールが削除されます。フォルダはディスクに残ります。グループのチャット履歴が削除されます。メンバーのボットは残ります。チャット履歴を消去しますか？独立 git worktree ワーカーへの作業内容...実行中のワーカーボットフォルダ別ボットへ引き継ぎ...コピー閉じるチャットを開くすべてのボット除外シークレットマスク済み行数SOUL.md を保存しましたMEMORY.md を保存しました前回の MEMORY.md に戻しましたURL をコピーメンバー編集メンバーを追加するには先にボットを作成してください。ボット設定巡回間隔メモリ整理グループワークスペース名（任意）独立した Git ワークツリーを作成メインチェックアウトに影響せず別ブランチでセッションを実行しますfeat/my-task（空欄で自動生成）最初のプロンプト（任意）このワークスペースで最初に実行するタスクを入力...プロバイダー IDコマンドサーバー IDデーモンバージョンホストマシン同期元同期先同期プロバイダー切替レーンを削除タスク連携gh CLI 経由で現在のリポジトリから自動読み込みされます。Kaji デーモンホストに LINEAR_API_TOKEN を設定すると、GitHub Issues と並べて Linear タスクを表示します。Linear タスクを更新デーモンホストに JIRA_BASE_URL・JIRA_USER・JIRA_API_TOKEN を設定すると Jira タスクを表示します。Jira タスクを更新GitHub からクローンディレクトリWorktreeプロジェクト構成を確認Git 差分をレビュー権限承認フローをテスト停止して送信キューから外れました新規下書きにコピー復元した下書き新しい出力今すぐ送信キューのメッセージを削除添付ファイルを削除PR タイトルPR 説明ドラフト PR変更を読み込み中コミットを読み込み中再試行時間内に応答がありませんでしたこのワークスペースに Git コミットはありません推論このターゲットでは内蔵 WebView を利用できませんSTT エンドポイントTTS エンドポイントトークンWebhook URLファイルウィンドウを閉じる編集やり直す切り取りペースト表示フルスクリーン切替グループ設定返信モードリード協調全員返信@メンションのみリードボット自動ボット間引き継ぎ上限オフ@allグループ内の稼働中ボット全員に送信返信返信先1対1で続ける会話をクリア応答中...リード共有フォルダスマート自動チャット作業共有メモリ設定とメンバー設定読み取り専用アーカイブ履歴・共有ファイル・1対1引き継ぎを残し、新規投稿を停止します。このグループは読み取り専用です。設定で再開するか、任意のボットと1対1で続けられます。グループ共有メモリ (SHARED_MEMORY.md)共有ファイル共有ファイルはまだありません。仕様書やメモをここに保存できます。notes.md共有メモや Markdown を入力...引き継ぎグループ作業はまだありません。グループ内でボットが作成したタスクが表示されます。メイン主メインボットに設定他のボットを統括し、専門ボットの作成やグループチャットの立ち上げを行えます。メインボット未設定応答をコピーしました読み上げここからフォークここまで巻き戻すメッセージを表示最新へ移動差分を表示ワークスペースのペインのサイズを変更URL をコピー対話型ターミナルキャプチャをクリア値の表示・非表示ラベルを削除毎日のセキュリティレビューテストを実行して回帰を報告する# グループ共有メモリ\n\n- このグループのすべてのボットが共有する決定事項、規約、コンテキストを記録します。例: npm install正常利用不可エラーローカル履歴このコンピューターでサインインしていません未インストール使用量の上限が報告されていませんサインインの期限が切れました。セッションを開くか、もう一度サインインしてください。プロバイダーが使用量の読み取り回数を制限していますプロバイダーから使用量を読み取れませんでしたリモートデスクトップリモートデスクトップを閉じるドラッグモード：ドラッグでボタンを押したまま動かしますスクロールモード：ドラッグでスクロールしますスクロールドラッグキーボード閉じる接続中…転送をキャンセルファイルを相手のコンピュータのデスクトップに送りましたファイルを「ダウンロード」フォルダに保存しました操作中切断されましたリモート操作をオンにするコンピュータでアクセスを求める再接続リモート操作にはこのコンピュータの Kaji の更新が必要ですこのコンピュータはリモート操作に対応していませんこのコンピュータのリモート操作はオフですこのコンピュータは画面収録または操作をまだ許可していません送信するテキストを入力リモート操作中切断このコンピュータはリモート操作されていますリモート操作を許可管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できますセッションにこのコンピュータの操作を許可セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます画面収録アクセシビリティ：マウスとキーボード許可済み未許可不要要求リモート操作を終了デザイン新規デザインウェブページアプリの試作スライドプロジェクトスタイルを維持作りたいもの、対象ユーザー、主な操作を入力してください。新しいバージョンで変更する点を入力…生成新版を生成プロジェクトに実装セッションにプロジェクトのコード変更を依頼しますか？スマホ幅全幅要素を選択スクリプトを実行再読み込みHTML を編集ファイルを待機中この HTML はプレビューできません。セッションはこのファイルを作らずに停止しましたやり直すこのファイルはワークスペースにありません。選択を解除スタイル形式デザインファイルOpenDesign スタイル何をデザインしますか？ツールHTML デザインはありませんロゴ製品名、用途、スタイル。参考画像はワークスペース内のパスで指定します。ページを表示アイコンを表示アイコンを書き出すこのページにはアイコンにできるロゴがありません。Dockタスクバー描画領域は 0 0 1024 1024 である必要があります。背景レイヤーがないか、空です。マークのレイヤーがないか、空です。背景が正方形全体を覆っていません。マークが端か角丸にかかっています。マークが、すべての Android 端末で表示される範囲からはみ出しています。16 px ではマークが背景とほとんど見分けられません。戻る進むターミナルツールウィンドウターミナルを隠すすべてどこでも検索ルールとして確認適用した指示追加の指示MCP サーバーCLAUDE.md などプロバイダーが自分で読むファイルは、ここには含まれません。新しいタスクへの適用範囲すべてのホストこのプロジェクトこのホスト新規ルール現在のルールルール案理由今後のタスクに適用却下後で確認ルールが変更されました。選び直して比較してください。タスクルール無効にする有効にする関連設定を開く主なタスク中断条件期待する変更遷移先確認手順通常実行中エラー読み取り専用実測結果またはテスト記録合格不合格未確認納品を確認原稿状態を追加以前のバージョン結果を保存デザインまたは宛先が変わりました。開き直してください。星港マップ任務手帳探索星の広場資料館ギルド庭園観測所時計工房通信局アトリエおかえりなさい、CEO。プロジェクトを選ぶか、スタジオでチームを組みましょう。次の任務のリポジトリを選びましょう。新しいプロジェクトも登録できます。社員と話したり、専門家を雇ったり、チームを組んだりできます。判断を待つチームを探し、成果を確認しましょう。社員との対話、変更の確認、プロジェクトの編集ができます。次のシフトを計画するか、定期任務の流れを作りましょう。パソコンを接続し、モデルや操作方法を設定しましょう。マップに戻る訪問済み星港の探検家指令目的地を選ぶ話すホストキャラをクリックまたは F で会話、WASD で移動、Q/E で視点移動。移動詳細製品スタジオ会話記録資源台帳装備チームルート通信失われた七つの星各地の金色の星に近づこう。七つ集めると空の仲間が目を覚ます。星を手に入れたピピが仲間になったジャンプホストのツールWASD 移動    Q/E 視点    Space ジャンプ    M 地図ギルドへの依頼仕事場を選んで、ギルドのルナと仲間を集めよう。拠点を選ぶ隊長を選ぶアトリエのケンに会う依頼を準備チームの報告を聞く依頼を確定練習用のチームと作業場所を作成します。ファイルは変更しません。起動時にツールを開く起動時に星港を開く次へ前へ月夜の祭り朝の鐘次の依頼星の広場でミラに会う星港の月夜の祭りを企画し、分担とチームの案を報告してください。月夜の祭りを練習ビーチ夕暮れ昼間西の桟橋潮風の入り江ビーチハウス西へ歩く東へ歩く星図を開く祭りの灯りを獲得ゲーム展示展示内容と体験の流れを決めます。キャラクター展示キャラクターと世界観の展示を企画します。体験デモ操作できるデモで体験を確認します。パブリッシング商談室カフェ総合受付制作進捗制作の進捗と承認待ちの作業を確認します。ゲーム企画遊び方、レベル構成、検証基準を設計します。原画キャラクターの造形と配色を決めます。クライアント操作とゲーム表現を実装して検証します。サーバーサーバー機能を実装し、ローカルで検証します。テスト室問題を再現し、回帰テストの結果を記録します。3D・アニメモデル、リグ、動きを作成し、出力を確認します。実機検証各端末の入力、表示、性能を検証します。ビルド室パッケージ検証ローカルのパッケージと整合性を確認します。録音スタジオ台本、効果音、ミックスを準備します。試遊エリア現在のビルドを試遊して、チームに感想を共有します。デスクトップ OAuth JSON を読み込むGoogle Cloud から取得したデスクトップ用の JSON を選択してください。Google で認証この端末の接続を解除Google の権限を管理ドライブ・ドキュメント・スプレッドシート・スライドファイル情報の表示と新規作成ヘッダーの表示、下書きの管理、確認後に送信自分のカレンダーの予定を表示・作成ブラウザで認証を完了してくださいGoogle デスクトップ OAuth クライアントの JSON を選択してください。認証が未完了または期限切れです。再接続して選択した権限を許可してください。システムの安全なストレージを利用できません。入力内容、宛先、開始時刻を確認してください。リクエスト失敗。再実行の前に Google で結果を確認してください。Google Cloud の API 設定とアカウント権限を確認してください。下書きが変更されたか利用できません。Gmail で確認してください。処理中…履歴がありませんタイトルフォルダを作成開始 · YYYY-MM-DD HH:mm所要時間（分）宛先件名本文Gmail に下書き保存送信内容を確認確認して送信送信しましたGmail に下書きを保存しました作成済み・Google で開くこの端末の接続のみ解除しますか？ファイルと下書きは残ります。Meet リンクの反映には時間がかかる場合があります。Kiln + Stage · 3D 工房Stage で MP4 書き出しMP4 をフォルダで表示NSGo Stage · カバーカバーkaji-stage を含むデスクトップ版をインストールしてください。テンプレートから作成Orbit アーケードキャラクターシーンGLB を開く3D で表示モデルを読み込み中…GLB を表示できません。リソースを埋め込んだ有効なモデルを使用してください。モデルファイルを読み込めませんでした。ワークスペースのプレビュー上限は 16 MiB です。デザイン部でローカルのコピーを開いてください。GLB ファイルの上限は 128 MiB です。3D レンダリングを利用できません。拡大縮小視点をリセットローカルファイルを作成・検査Kiln YAML · GLB · glTF · OBJ · STLKiln をインストールしてから開き直してください。Kiln のシーン、CAD、スカルプト、アセンブリ、または対応モデルを選択してください。制作依頼デザイン依頼に反映Kiln で制作。kiln spec scene を読み、assets/kiln の新しいサブフォルダに編集可能なソースと材質を作成。検査後 GLB を出力し、check、inspect、views を実行。成果物のパス、三角形、材質、描画回数を報告し、既存資産を保護。編集可能な Kiln ソース、検査済み GLB、六面図、モデル統計ソースを表示出力先を表示GLB を別名で保存再作成三角形材質描画回数制限時間の 5 分を超えました。作成を中止しました六面図を確認GLB を保存しましたローカルで作成練習モードでは実際の制作依頼は実行されません。全社プロジェクト1F 立案 → 2F 企画 → 4F アート → 3F 開発 → 5F 検証・配信・運用・サポート・分析 → 1F 経理承認して登録長期目標長期目標（任意、決算時に分析を1回追加）長期目標は500文字以内で入力してください。決算時の分析1回分は今回の予算に含まれます。リリース、決算、次の計画には承認が必要です。今回のみ決算総支配人の提案ラウンド目標達成保留次の計画累計報告費用次の計画を登録済み次回の予算 USD（必須）同じプロジェクトとチーム、検証コマンドで開始します。リリースと決算には承認が必要です。決算して次の計画を承認未解決の課題を取得毎日のリハーサルを一時停止中会社運営朝会要対応ナレッジ上限会社 · USD / 月部門 · USD / 月1 日のターン数本日のターン料金不明空欄で上限を解除。料金は各ターンの終了後に更新。上限を保存上限を保存しました最近の決定を検索ソース ZIP を出力候補に追加候補に追加しました承認待ちの案件がありますプロジェクトの審査が完了しました保留中の項目はありません該当する記録なし予算停止担当者が作業中進行不可進行中承認提案待機中総責任者に委任内部承認と各工程での修正。事前承認しない限り、リリース候補と決算は手動承認。自動公開はしません。Git プロジェクト、検証コマンド、予算 USD またはターン上限が必要です。総責任者の審査委任を解除現在の作業を止めて成果を残します。以後は各段階であなたの承認が必要です。各段階であなたが承認オーナーの承認修正依頼済み業務報告委任されたプロジェクトはありません朝の計画日報週報現在の進捗予算 USD（またはターン上限を設定）委任するには責任者を一人選んでください。チェック合格費用未確定のターンこの工程以降を中止総責任者が起案し、同じ設定の部門長を優先。各段階で承認が必要です。自動公開なし。予約実行待ち保留保留中保留解除優先後回し取り消す引き継ぎメモ割当エラー連携図財務価格未定総責任者再起動時に安全な地点から再開空席の部門長を補充（最大7名）案件・引継元引継先担当者状態・費用案件予算 USD（任意）経営分析平均納期差戻し経理部人事部総務部プロジェクトの支出と予算差額、証憑の不足を確認人員構成を確認し採用と研修を計画設備調達と社内サービスを計画案件の責任者、予算と検収条件を決定進捗とレビュー結果を確認ゲームルールとステージ、検収条件を設計操作と状態遷移を試作技術リスクと工数を見積もるバージョンの範囲と節目を設定ヒアリングと試遊結果を分析分岐シナリオと台詞を作成制作依頼と依存関係を管理開発日程と人員を調整品質基準と検収項目を策定企画を審査し対応事項を記録試作品を遊んで意見を集めるビルドと結合状況を確認エンジンのメモリと描画を最適化マテリアルとシェーダーを検証クライアント機能を実装し回帰試験を実行サーバーAPIと処理能力を検証フレーム時間とメモリを測定エディターと自動化ツールを開発プラットフォームと入力互換性を検証パイプラインと成果物を確認遅延や切断、同期ずれを再現クライアントとサーバーを結合マルチプレイを検証作品と制作状況を確認カット割りと演出を設計キャラクター原画と三面図を制作背景モデルとテクスチャを制作パーティクルとスキル演出を制作レンダー待ち行列と出力を確認モーションとキーフレームを調整UI部品と状態を設計素材の版と参照を確認効果音を制作しミックスを調整台詞収録とノイズ・音量を確認アニメーションとカットを確認検収と配信準備を確認要件を検証し重大な不具合を記録ストア画像と広告素材を制作試験を自動化し失敗を調査配信候補と更新内容、復旧手順を準備利用指標と目標の差を分析施策とチャネル素材を企画端末の問題を再現し回答案を作成稼働状況と復旧手順を確認適合要件と配信リスクを確認配信条件と阻害要因を審査プレイヤーの意見と操作性の問題を収集デスクトップペットいまは隠すデスクトップペットの設定…スカウトメイカーパイロットファウンダーDock アイコンアイスミント夕焼け藤色夜空従来ターン上限1ラウンドのターン数、失敗を含む（任意）デザイン検証開発前に実行（任意） 例 kiln check assets/ship.glbアートディレクターゲームプロデューサー独立 QA合格修正要確認プレイテスト審査任意のテストコマンド・全員 8 点以上で合格プロジェクトのシグナル読み取り専用コマンド（例: gh issue list --limit 20）検証済みリリースはマネージャーが承認事前承認ラウンド同じ予算で続けるラウンド数、0〜10ステージごとの修正回数プロジェクトへ引き渡すプロジェクトのブランチ代行中のステージ使用ターン部門長のモデル例: engineering=codex/gpt-6.3-astra, design=claude1 ターンのタイムアウト分、既定は無制限チェックのタイムアウトシグナルを監視シグナルを読み直す間隔（時間）、0–168ドラフト PR を作成ブランチをプッシュしてドラフトを作成しますか？ドラフト PR を作成中…ドラフト PR を再試行PR を表示あなたが実行する外部操作提案実行中完了失敗却下実行このコマンドをそのまま実行しますか？却下外部操作ゲームスタジオゲームの企画から開発、アート、配信まで。ソフトウェア会社製品の企画から開発、デザイン、リリースまで。デザイン会社依頼をブランドやサイト、キャンペーンに仕上げます。コンテンツスタジオ動画や記事、ポッドキャストを制作して公開します。デモセンターデモの流れと見どころ、目標を決めます。導入事例導入事例と画面、成果をまとめます。体験環境動くデモで中心となる体験を確認します。プロダクト企画プロダクト本部ロードマップの進捗とレビュー結果を確認プロダクト管理要件とユーザーストーリー、検収条件を作成プロトタイプ画面遷移と状態、フィードバックを試作技術監修技術リスクと工数、システム構成を検討ロードマップリリース範囲と節目を設定ユーザー調査インタビューと利用状況を分析仕様書作成仕様と例外ケース、検収メモを作成進行支援依頼とチーム間の依存関係を管理スプリント計画スプリントと人員を調整品質計画品質基準とテストケースを策定レビュー室提案を審査し対応事項を記録アイデアラウンジアイデアを出し合い意見を集める開発開発本部ビルドと結合状況を確認基盤設計共通モジュールとデータモデル、API を設計デザインシステム共通部品とトークン、テーマを実装フロントエンド画面と機能を実装し回帰テストを実行バックエンドAPI を実装し処理能力を検証性能検証遅延とメモリ、クエリを測定開発ツール社内ツールと自動化を開発プラットフォーム対応OS とブラウザ、端末の互換性を検証ビルドと CIパイプラインと成果物を確認セキュリティ認証と秘密情報、依存関係を点検結合試験室フロントとバックエンドを結合ペアプロ室難しい変更をペアで進めコードを確認デザインデザインギャラリーデザインと制作状況を確認プロダクトデザイン利用の流れと画面、遷移を設計UI デザインレイアウトと配色、書体を設計イラスト・アイコンイラストとアイコン、空状態を制作モーションデザイン画面切替と細かな動きを設計デザインリサーチデザインとコントラスト、アクセシビリティを検証映像制作デモとチュートリアル動画を制作UX ライティング画面の文言とヘルプ、エラー文を作成素材管理素材の版と参照を確認サウンド・触覚効果音と触覚フィードバックを設計録音室ナレーションを収録しノイズと音量を確認デモ室デモを確認しデザインへの意見を集める検証・リリースリリース本部検収とリリース準備を確認受け入れテスト要件を検証し重大な不具合を記録ストア掲載スクリーンショットと説明文、プレビューを準備自動テスト試験を自動化し失敗を調査リリース管理リリース候補と更新内容、切り戻し手順を準備製品分析利用指標と目標の差を分析製品マーケティング告知内容とチャネル素材を企画サポート・端末検証顧客と端末の問題を再現し回答案を作成稼働管理稼働状況と復旧手順を確認コンプライアンス個人情報とライセンス、リリースリスクを確認リリース審査リリース条件と阻害要因を審査ベータ検証ベータ利用者の意見と問題を収集プレゼン室提案の流れと見どころ、目標を決めます。受賞作ギャラリー過去の施策と事例映像、受賞作を展示します。試作ラボ簡単な試作で中心となる案を確かめます。戦略クライアント本部案件の進捗とレビュー結果を確認戦略立案依頼を目標と対象、成功基準に整理コンセプト設計案とムードボードを作成クリエイティブディレクション表現の方針と工数、リスクを決めるアカウントプランニング期間と納品物、節目を計画生活者調査生活者と市場、競合を分析ブランドストーリーブランドの物語と語り口、コピーを作成進行支援クライアントの依頼と承認を管理人員配置案件と締め切りに合わせて人員を配置品質計画品質基準とチェック項目を策定提案室提案を練習し意見を記録ワークショップワークショップで意見を集める制作制作本部制作物と進捗を確認Web 開発サイトと LP、特設ページを開発デザインテクノロジーインタラクティブ作品を試作フロントエンド実装ページと部品を実装し回帰確認を実行CMS・外部連携CMS とフォーム、外部ツールを設定性能検証読み込み時間と表示性能を測定制作ツールテンプレートと自動化を整備プラットフォーム対応ブラウザと端末、メールソフトの表示を検証ビルド運用パイプラインと成果物を確認ホスティング・アクセシビリティホスティングとプライバシー、アクセシビリティを点検結合試験室コンテンツとコード、計測を結合試作ラボ試作品を触って確認クリエイティブスタジオギャラリー作品と制作状況を確認ブランドアイデンティティロゴと配色、ブランド規定を設計イラストイラストとキービジュアル、アイコンを制作3D・パッケージ製品の 3D モデルとパッケージを制作モーショングラフィックスロゴとタイトル、SNS 動画を動かす制作ラボレンダーと色校正、印刷出力を確認写真撮影を計画し写真を補正レイアウト・タイポグラフィグリッドと書体、ページ構成を設計素材管理素材の版と権利、参照を確認サウンドBGM と効果音、ミックスを制作録音室ナレーションを収録しノイズと音量を確認試写室映像を試写し間合いを確認検収・納品納品本部承認と納品準備を確認校正依頼内容と照合し阻害要因を記録作品集・事例事例紹介と作品ページを作成自動検証リンクと端末、計測を自動で検証納品最終データと引き継ぎ資料、切り戻し手順を準備効果測定施策結果と目標の差を分析自社マーケティング自社の実績を発信し新規案件を獲得顧客対応・端末検証顧客の問題を端末で再現し回答案を作成案件運用公開中の制作物と保守契約を管理ブランド審査ブランド規定と権利、表記を確認クライアント審査納品物を審査し承認を記録フィードバック室利用者の反応と操作性の問題を収集試写会場公開作品の見どころと目標を決めます。作品アーカイブ過去のシリーズと反響の大きい作品を展示します。パイロット制作短いパイロット版で形式を確かめます。編集編集本部企画一覧とレビュー結果を確認編集企画切り口と対象、成功基準を決める構成設計形式と構成、シリーズ設計を決める総合演出シリーズの方針と体制、リスクを決める公開計画配信回と公開日を計画視聴者調査視聴者の関心と過去の実績を分析脚本台本と構成案、質問案を作成制作補助依頼と資料、情報源を管理進行管理撮影と人員、締め切りを調整品質計画表記と正確性、確認項目を策定脚本会議室構成を練り対応事項を記録アイデアラウンジアイデアを出し合い意見を集める制作制作本部原稿と撮影、制作物を確認制作工程取り込みから編集、納品までの工程を設計図版テンプレートタイトルと図表、サムネイルの型を作成編集本編を編集し企画と照合配信・ホスティングフィードとプレーヤー、ホスティングを準備エンコード検証ビットレートと形式、再生を確認制作ツールテンプレートと自動化を整備プラットフォーム対応各プラットフォームの仕様と制限を確認レンダー運用レンダー待ち行列と書き出しを確認権利処理音楽と映像、画像の権利を確認編集審査室編集版を審査し修正点を記録ライブ検証生配信をリハーサルし機材を確認ポストプロダクションギャラリー編集版と仕上げ状況を確認絵コンテカット割りと演出を設計イラストイラストと表紙、キービジュアルを制作美術・セットセットと背景、場面を設計視覚効果エフェクトとタイトル、転換を合成カラーグレーディング映像の色を整えカットをそろえる撮影本編とインタビュー、インサートを撮影タイトル・字幕タイトルと字幕、翻訳を作成素材ライブラリファイルの版と参照を確認サウンドデザイン台詞を整え効果音とミックスを調整録音室ナレーションを収録しノイズと音量を確認試写室編集版を試写し間合いを確認検証・公開公開本部校閲と公開準備を確認ファクトチェック主張と引用、数字を検証し問題を記録チャンネルデザインサムネイルとバナー、SNS 画像を制作自動チェック音量と字幕、メタ情報を自動で確認配信公開を予約し訂正手順を準備視聴分析視聴数と反応を目標と比較宣伝チャネルとメルマガ、告知を計画コミュニティ・端末検証端末で再生を確認し視聴者への返信案を作成チャンネル運用配信フィードと投稿状況を監視基準・コンプライアンス名誉毀損とプライバシー、表記のリスクを確認公開前審査公開条件と阻害要因を審査視聴者モニター視聴者の反応と分かりにくい点を収集言語を選ぶ会社を設立会社の種類フロア数部屋ごとの専門スタッフセッションの使用言語あなたの言語上限なしスタジオ会社新しい依頼オフィス既定のチーム人数管理下の 1 ターンのタイムアウト管理されていないターンは無制限スウォームの人数スウォームの同時ターン練習オフィスの開始時刻各段階の責任者会社サイクルが採用する責任者の名前このホストを管理できるデバイスだけが会社の設定を変更できます。このホストのデーモンは会社の設定に対応していません。更新すると変更できます。戻る立ち上がるライブボード彫刻を見る立ち絵を見るプロジェクトボード座席部署を見る会社の概要近くで見る中央コントロールルーム管制室フロア全景全フロアこのフロアすべて思考中要対応エラー完了指示やステアを入力…割り当てるタスク概要…稼働中チームへ一斉指示…タスク配賦一斉送信全体会議異動自動割当単独セッション返信を入力…返信承認再検証該当するメンバーがいません3Dキャラまたは一覧から選択指示を送信しました一斉指示を送信しました異動しましたチャットインストール済みエージェントを有効化インストールに失敗しました。パッケージ管理ツールと権限を確認するか、ホストで上のコマンドを実行して更新してください。CLI が見つかりません。ホストの PATH を確認するか、プロバイダー設定で実行ファイルを指定してください。ログインログイン状態を確認ログイン済みログインを確認できません。再ログインするか接続をテストしてください。ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。エージェントのホストで実行ホスト上でエージェントにログインし、接続をテストしてください。接続テスト選択したモデルに短いテストを送信します。料金が発生する場合があります。接続成功・モデルから応答がありました応答がありません。ログイン、モデルの権限、ネットワークを確認して再試行してください。タイムアウトしました。ネットワークを確認して再試行してください。期待した応答ではありません。ログインとモデルの権限を確認して再試行してください。モデルを利用できません。リストを更新して選び直してください。モデルを更新できません。ログインを確認するか、既存のモデルを選択してください。街雲のカフェ花咲く公園ピクセル遊技場夜市レコードクラブ天文台トラムの駅昼夜入る通りに戻る注文の順にドリンクを作ろう水をやると上下左右も切り替わる。九つとも咲かせよう2 枚ずつめくって 3 組そろえよう手持ちのコインをぴったり使い切ろう左から順にメロディーを弾こう軌道を回して星を三つとも真上に合わせようスタンプ獲得もう一度やり直す最初からエスプレッソミルク氷さくらんぼパンピザスタンプスタンプを端末に保存できませんでしたサウンドを再生できませんタスクタスク承認リクエストに対応今回のみ許可しました拒否しました回答しました全員部門会議を招集新しいブランチ再接続再ペアリングペアリングリンクを貼り付けコンピューターコンピューターを追加今たった今切断続ける全文を見る回答するコマンドの実行許可待ちファイルの変更許可待ち質問があります計画の確認待ち検収待ち失敗しました常に許可しました承認しました検収しました次のリクエストチーム新しい会話すべてあなた待ち実行中新着失敗延期中完了あとで作業中一番上に固定該当なし送信待ち最後は作業中昨日月曜火曜水曜木曜金曜土曜日曜このタスクを破棄しますか？メッセージ理由を添えて拒否承認待ち変更を見るコミットしてプッシュマージ修正させるチェック中今すぐ割り込むキューに追加テキストを選択ルールとして保存ここから分岐このメッセージから分岐しますか？ここまで戻すこのメッセージまで戻しますか？写真カメラファイルプロジェクトのファイルコマンド権限下書きを退避新しいセッションに送信このターン未コミットステージ済みテストを隠す空白を無視確認済みにするメッセージを書くコミットのみ考えた検索ウェブページを開いたコマンドを実行サブエージェントを起動今日検収昨日検収前の一致次の一致モデル所要時間トークン費用詳細今すぐ送信取り消す編集送信待ちステップを検索ほかの作業キーボードコメントコミット今月の費用セッションへの指示すべて表示表示する変更ターミナルはありません何をしますか？開始全員に送信会議接続後に送信プロジェクトを選択オプション人やセッションを検索新しいタスク検索あとでブランチコンテキストメモリー部署変更コミットと PR以前タスクグループ運営採用新しいボット新しいグループ待機中セッション新しいセッションセッションを読み込むクリーンアップコピー数未プッシュ未コミットモデル権限すべてボード比較アーカイブグループと絞り込み選択比較中のものはありません採用昨日コードセッション接続接続中LAN再試行もう一度スキャンアドレスコンピューターを削除未設定モデルサービスAPI の種類モデルに合わせて選択サービス URLAPI キー空欄なら保存済みのキーを使いますこのサービスのキーを入力してくださいプロバイダー設定でモデルサービスを設定してから更新してください。接続アドレスアクセスコード空欄なら保存済みのコードを使いますプロバイダー設定で NSGo Bot への接続を設定してから更新してください。ターミナルでサインインサインイン済み未サインインサインインの状態を確認できませんキャンバス名前を表示このワークスペースで描いているスウォームはありません。キャンバスを読み込めませんでした。ノード稼働中停止準備中アップデート中失敗確認中…CPUメモリ負荷1 分平均自動コンピュータを自動で選ぶ次のタスクはここで実行タスクの空きあり自動タスクなし：オフ自動タスクなし：再起動中自動タスクなし：応答なし自動タスクなし：デーモンの更新が必要自動タスクなし：現在のコンピュータと未接続Kaji が最新のリリースを確認し、ロードバランサーがすべての作業をそこへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。自動タスク自動タスクを受け入れるKaji は最も空いているコンピュータでタスクを開始します。この上限で、このコンピュータのほかの作業の余裕を確保します。同時に実行するセッションCPU の上限メモリの上限残しておくディスクの空き既定文書を開いています…この文書はパスワードで保護されているか、古い Office 形式のため表示できません。この文書のオフラインコピーはありません。Office 文書を保存するには、このホストの Kaji を更新してください。発表者ノートグラフ（表示できません）画像（表示できません）オブジェクト（表示できません）このスライドは表示できません。このシートは表示できません。シート値または =数式テキストを編集",
 	[]uint16{
-		4, 84, 81, 39, 63, 9, 6, 21, 21, 18, 15, 18, 24, 15, 6, 27,
-		27, 24, 84, 79, 42, 39, 39, 106, 21, 33, 12, 15, 21, 21, 30, 12,
+		4, 84, 78, 39, 63, 9, 6, 21, 21, 18, 15, 18, 24, 15, 6, 27,
+		27, 24, 81, 76, 42, 39, 39, 106, 21, 33, 12, 15, 21, 21, 30, 12,
 		12, 12, 12, 42, 63, 15, 18, 30, 18, 21, 21, 24, 21, 21, 18, 12,
-		15, 15, 12, 2, 12, 15, 15, 75, 36, 12, 66, 81, 135, 12, 15, 18,
-		12, 27, 18, 9, 9, 9, 9, 6, 12, 24, 6, 6, 15, 12, 12, 15,
-		24, 179, 30, 30, 27, 9, 101, 6, 9, 126, 63, 21, 30, 27, 36, 24,
-		9, 102, 101, 59, 80, 76, 54, 6, 51, 48, 36, 75, 9, 48, 9, 5,
-		144, 54, 18, 9, 9, 17, 24, 30, 93, 27, 12, 6, 18, 42, 12, 27,
-		9, 9, 33, 6, 18, 33, 45, 33, 96, 51, 39, 6, 9, 96, 24, 18,
-		15, 3, 9, 12, 18, 6, 18, 112, 66, 18, 9, 9, 15, 21, 12, 12,
-		40, 24, 27, 24, 18, 12, 6, 36, 54, 6, 15, 15, 18, 6, 51, 96,
+		15, 15, 12, 2, 12, 15, 15, 75, 33, 12, 63, 81, 135, 12, 15, 18,
+		12, 27, 18, 9, 9, 9, 9, 6, 12, 21, 6, 6, 15, 12, 12, 15,
+		24, 179, 30, 30, 27, 9, 101, 6, 9, 120, 60, 21, 30, 27, 36, 24,
+		9, 99, 98, 59, 80, 76, 54, 6, 51, 48, 36, 75, 9, 48, 9, 5,
+		141, 54, 18, 9, 9, 17, 24, 30, 93, 27, 12, 6, 18, 42, 12, 27,
+		9, 9, 33, 6, 18, 33, 45, 30, 96, 51, 39, 6, 9, 96, 24, 18,
+		15, 3, 9, 12, 18, 6, 18, 112, 63, 18, 9, 9, 15, 21, 12, 12,
+		40, 21, 27, 24, 18, 12, 6, 36, 54, 6, 15, 15, 18, 6, 51, 96,
 		93, 93, 90, 270, 42, 36, 93, 42, 6, 6, 15, 18, 12, 21, 27, 12,
-		18, 15, 12, 30, 36, 33, 30, 6, 6, 12, 6, 12, 24, 27, 42, 18,
-		45, 24, 9, 12, 2, 30, 18, 27, 39, 21, 36, 12, 18, 18, 12, 12,
-		12, 12, 36, 21, 63, 72, 45, 27, 6, 15, 57, 27, 15, 24, 9, 51,
+		18, 15, 12, 30, 36, 33, 30, 6, 6, 12, 6, 12, 24, 24, 39, 18,
+		45, 24, 9, 12, 2, 30, 18, 27, 39, 18, 33, 12, 18, 18, 12, 12,
+		12, 12, 36, 21, 63, 69, 45, 27, 6, 15, 57, 24, 15, 24, 9, 48,
 		15, 6, 6, 9, 12, 12, 6, 12, 24, 18, 21, 75, 30, 12, 42, 12,
 		6, 18, 6, 6, 12, 9, 69, 21, 9, 24, 18, 6, 6, 15, 18, 41,
-		6, 6, 6, 9, 63, 42, 42, 61, 18, 36, 63, 27, 27, 24, 6, 39,
+		6, 6, 6, 9, 63, 42, 39, 61, 18, 36, 63, 27, 27, 24, 6, 39,
 		24, 45, 27, 6, 21, 15, 36, 33, 27, 24, 27, 39, 36, 24, 8, 15,
 		12, 6, 15, 6, 33, 15, 6, 6, 9, 18, 24, 15, 6, 15, 36, 15,
 		12, 9, 9, 33, 18, 30, 33, 33, 27, 21, 21, 4, 12, 12, 6, 6,
 		21, 42, 74, 30, 15, 50, 18, 36, 247, 25, 15, 25, 70, 92, 19, 19,
 		29, 21, 86, 34, 30, 39, 176, 56, 72, 27, 24, 21, 12, 21, 44, 36,
 		45, 6, 15, 6, 6, 9, 12, 12, 12, 33, 12, 54, 139, 123, 60, 48,
-		21, 39, 20, 118, 27, 39, 6, 79, 21, 6, 18, 9, 30, 15, 21, 30,
-		42, 15, 18, 9, 6, 18, 27, 6, 12, 12, 6, 18, 29, 21, 51, 39,
+		21, 39, 20, 118, 27, 39, 6, 79, 21, 6, 18, 9, 30, 15, 21, 27,
+		42, 15, 15, 9, 6, 18, 27, 6, 12, 12, 6, 18, 29, 21, 51, 39,
 		33, 27, 24, 21, 30, 21, 33, 12, 60, 62, 12, 36, 15, 36, 36, 27,
-		24, 147, 6, 21, 18, 18, 108, 12, 12, 87, 9, 3, 6, 9, 18, 15,
-		15, 6, 129, 87, 69, 63, 42, 27, 6, 9, 18, 8, 12, 201, 30, 120,
-		17, 18, 38, 14, 12, 39, 6, 15, 12, 36, 126, 24, 49, 36, 6, 21,
+		24, 147, 6, 21, 18, 18, 108, 12, 12, 84, 9, 3, 6, 9, 15, 15,
+		15, 6, 126, 87, 69, 60, 42, 27, 6, 9, 18, 8, 12, 201, 30, 120,
+		17, 18, 38, 14, 12, 39, 6, 15, 12, 33, 126, 24, 49, 36, 6, 21,
 		109, 75, 51, 33, 51, 12, 18, 25, 20, 99, 21, 99, 69, 66, 46, 21,
 		15, 30, 106, 18, 18, 48, 120, 15, 15, 32, 48, 51, 18, 110, 24, 14,
 		54, 45, 60, 21, 48, 33, 82, 48, 45, 12, 15, 9, 12, 95, 24, 33,
 		30, 21, 21, 63, 33, 69, 12, 75, 30, 24, 45, 36, 57, 12, 15, 27,
 		24, 6, 15, 14, 14, 18, 15, 33, 21, 27, 15, 39, 27, 18, 21, 12,
-		24, 33, 18, 52, 30, 21, 30, 36, 45, 24, 24, 48, 42, 24, 6, 12,
+		24, 30, 18, 52, 30, 21, 30, 36, 45, 24, 24, 48, 42, 24, 6, 12,
 		8, 15, 15, 48, 39, 33, 60, 39, 18, 63, 108, 12, 18, 15, 18, 24,
-		30, 6, 15, 51, 18, 13, 27, 27, 27, 27, 27, 36, 39, 40, 27, 27,
+		30, 6, 15, 51, 18, 13, 24, 27, 27, 27, 27, 36, 39, 40, 27, 27,
 		27, 24, 33, 24, 13, 15, 9, 6, 115, 36, 34, 34, 65, 16, 10, 12,
 		105, 30, 81, 21, 40, 67, 6, 17, 48, 27, 57, 48, 6, 12, 6, 9,
-		30, 9, 107, 114, 6, 18, 15, 12, 24, 144, 39, 18, 33, 18, 15, 27,
+		30, 9, 104, 111, 6, 18, 15, 12, 24, 144, 39, 18, 33, 18, 15, 27,
 		33, 18, 27, 69, 27, 36, 60, 78, 138, 30, 21, 12, 27, 6, 18, 24,
-		66, 21, 24, 18, 39, 36, 30, 39, 90, 16, 6, 12, 9, 18, 36, 15,
+		66, 21, 24, 18, 39, 36, 30, 39, 87, 16, 6, 12, 9, 18, 36, 15,
 		18, 12, 39, 27, 15, 12, 15, 18, 12, 15, 45, 18, 6, 9, 15, 15,
 		9, 12, 22, 13, 30, 12, 36, 75, 27, 6, 6, 6, 6, 6, 9, 12,
 		6, 12, 15, 15, 43, 18, 18, 30, 24, 6, 6, 6, 6, 6, 6, 12,
@@ -8650,84 +8706,84 @@ var textsJa = i18n.NewTexts("Kajiパソコンに表示されたコードを読�
 		81, 120, 132, 129, 110, 132, 30, 6, 114, 111, 123, 9, 9, 93, 93, 87,
 		99, 19, 14, 11, 85, 9, 48, 18, 18, 36, 96, 18, 36, 21, 9, 9,
 		21, 19, 6, 12, 30, 15, 15, 21, 48, 18, 33, 36, 18, 54, 12, 9,
-		9, 12, 45, 103, 21, 21, 21, 18, 9, 12, 15, 6, 15, 28, 27, 18,
+		9, 12, 42, 103, 21, 21, 21, 18, 9, 12, 15, 6, 15, 28, 27, 18,
 		15, 18, 21, 9, 6, 9, 21, 6, 30, 27, 15, 21, 6, 27, 9, 12,
 		3, 6, 58, 21, 6, 15, 6, 6, 12, 21, 18, 36, 36, 15, 33, 63,
-		48, 18, 39, 51, 30, 42, 30, 27, 60, 36, 36, 72, 22, 21, 48, 9,
+		48, 18, 39, 51, 27, 42, 30, 27, 60, 36, 36, 72, 22, 21, 48, 9,
 		27, 173, 9, 9, 15, 6, 18, 12, 15, 21, 6, 21, 12, 24, 6, 6,
 		18, 15, 9, 9, 9, 12, 12, 18, 9, 18, 12, 30, 15, 6, 18, 9,
 		21, 63, 21, 42, 37, 51, 54, 45, 27, 6, 6, 12, 9, 27, 21, 45,
-		45, 12, 6, 6, 12, 28, 75, 87, 141, 48, 72, 18, 24, 57, 21, 130,
-		15, 38, 27, 9, 50, 15, 40, 93, 15, 8, 3, 26, 18, 224, 159, 36,
+		45, 12, 6, 6, 12, 28, 75, 87, 141, 48, 69, 18, 24, 57, 21, 127,
+		15, 38, 24, 9, 50, 15, 40, 93, 15, 8, 3, 26, 18, 221, 156, 36,
 		27, 12, 11, 3, 24, 51, 96, 33, 18, 21, 12, 12, 21, 30, 24, 18,
-		9, 30, 30, 21, 33, 18, 9, 24, 5, 143, 15, 48, 12, 30, 21, 33,
-		51, 15, 15, 27, 21, 12, 60, 18, 105, 9, 72, 12, 15, 21, 39, 18,
-		21, 60, 12, 6, 27, 21, 12, 21, 22, 33, 54, 45, 6, 28, 18, 87,
-		12, 114, 18, 120, 30, 24, 24, 12, 183, 105, 11, 9, 103, 35, 9, 36,
-		12, 36, 33, 30, 39, 33, 27, 12, 63, 9, 24, 39, 15, 15, 12, 9,
+		9, 30, 30, 21, 33, 18, 9, 24, 5, 143, 15, 45, 12, 30, 21, 33,
+		51, 15, 15, 27, 21, 12, 60, 18, 102, 9, 69, 12, 15, 21, 39, 18,
+		21, 60, 12, 6, 27, 21, 12, 21, 22, 33, 54, 45, 6, 28, 18, 84,
+		12, 111, 18, 117, 30, 24, 24, 12, 183, 105, 11, 9, 103, 35, 9, 36,
+		12, 36, 30, 30, 39, 33, 27, 12, 60, 9, 24, 39, 15, 15, 12, 9,
 		9, 15, 12, 6, 27, 48, 12, 11, 11, 6, 6, 6, 9, 15, 15, 27,
 		6, 56, 15, 12, 6, 36, 18, 9, 21, 21, 18, 15, 24, 9, 15, 9,
 		21, 21, 48, 8, 12, 6, 24, 9, 6, 18, 9, 15, 12, 9, 15, 12,
-		9, 12, 9, 6, 24, 93, 72, 21, 57, 12, 18, 12, 6, 9, 24, 6,
-		36, 6, 15, 6, 18, 30, 29, 72, 12, 36, 27, 30, 51, 36, 27, 51,
-		33, 72, 24, 60, 54, 111, 21, 12, 45, 81, 57, 12, 96, 81, 18, 72,
-		30, 81, 24, 84, 170, 12, 12, 6, 12, 77, 20, 48, 27, 45, 206, 30,
-		51, 21, 57, 18, 21, 24, 15, 21, 69, 36, 15, 27, 6, 6, 12, 12,
+		9, 12, 9, 6, 24, 90, 72, 21, 57, 12, 18, 12, 6, 9, 24, 6,
+		36, 6, 15, 6, 18, 30, 29, 69, 12, 33, 27, 27, 48, 33, 24, 48,
+		33, 72, 24, 60, 54, 108, 21, 12, 45, 81, 57, 12, 93, 81, 18, 69,
+		30, 78, 24, 84, 170, 12, 12, 6, 12, 77, 20, 45, 24, 42, 203, 30,
+		48, 21, 57, 18, 21, 24, 15, 21, 66, 33, 15, 27, 6, 6, 12, 12,
 		36, 18, 21, 27, 6, 6, 36, 9, 22, 33, 6, 12, 48, 70, 27, 27,
 		6, 9, 9, 15, 26, 9, 30, 9, 12, 18, 24, 6, 12, 27, 6, 15,
-		9, 12, 51, 21, 9, 9, 18, 6, 6, 15, 12, 45, 42, 21, 21, 30,
-		21, 27, 30, 75, 57, 81, 69, 104, 63, 24, 39, 12, 27, 15, 42, 42,
-		57, 27, 9, 6, 6, 12, 55, 54, 96, 6, 27, 15, 42, 66, 54, 49,
+		9, 12, 51, 18, 9, 9, 18, 6, 6, 15, 12, 45, 42, 21, 21, 30,
+		21, 27, 30, 72, 57, 78, 66, 104, 63, 24, 36, 12, 27, 15, 42, 39,
+		54, 27, 9, 6, 6, 12, 55, 54, 96, 6, 27, 15, 42, 66, 54, 49,
 		45, 48, 9, 24, 79, 96, 18, 60, 72, 87, 9, 30, 27, 36, 42, 33,
-		27, 39, 39, 42, 36, 51, 54, 63, 45, 27, 9, 27, 24, 39, 9, 39,
-		48, 12, 6, 6, 6, 36, 21, 30, 15, 6, 54, 9, 15, 15, 15, 21,
+		27, 39, 39, 42, 36, 51, 54, 63, 45, 27, 9, 24, 24, 39, 9, 39,
+		42, 12, 6, 6, 6, 33, 21, 30, 15, 6, 51, 9, 15, 15, 15, 21,
 		12, 15, 18, 24, 40, 38, 33, 9, 24, 12, 12, 18, 15, 36, 12, 18,
 		18, 15, 12, 18, 21, 18, 18, 12, 18, 21, 32, 15, 6, 21, 21, 21,
-		39, 30, 6, 45, 48, 21, 30, 21, 78, 21, 36, 12, 51, 25, 24, 48,
-		57, 96, 18, 9, 9, 87, 84, 137, 18, 21, 17, 17, 39, 69, 9, 9,
+		39, 30, 6, 45, 48, 21, 30, 21, 78, 21, 33, 12, 51, 25, 24, 48,
+		57, 96, 18, 9, 9, 84, 84, 134, 18, 21, 17, 17, 39, 69, 9, 9,
 		81, 21, 54, 27, 18, 21, 18, 51, 12, 12, 30, 21, 45, 33, 21, 51,
 		42, 12, 21, 21, 12, 6, 15, 12, 6, 29, 15, 21, 18, 12, 35, 12,
 		6, 15, 21, 33, 24, 39, 60, 33, 51, 6, 12, 36, 57, 66, 42, 21,
-		147, 18, 6, 6, 53, 38, 9, 96, 18, 6, 81, 81, 54, 18, 209, 24,
-		85, 6, 51, 6, 446, 24, 36, 24, 36, 39, 63, 42, 109, 45, 39, 6,
+		147, 18, 6, 6, 53, 38, 9, 96, 18, 6, 81, 81, 54, 18, 206, 24,
+		85, 6, 51, 6, 445, 24, 36, 24, 36, 36, 63, 42, 103, 45, 39, 6,
 		39, 57, 102, 54, 9, 15, 15, 9, 21, 57, 71, 18, 6, 30, 42, 36,
-		45, 27, 24, 33, 27, 18, 27, 6, 12, 12, 12, 45, 6, 30, 21, 42,
+		45, 27, 24, 33, 27, 18, 27, 6, 12, 12, 12, 45, 6, 27, 21, 42,
 		161, 45, 39, 73, 42, 6, 33, 15, 18, 36, 36, 31, 36, 48, 24, 27,
-		39, 6, 6, 6, 11, 11, 17, 15, 17, 17, 12, 21, 6, 18, 6, 33,
-		51, 18, 69, 18, 9, 9, 6, 18, 12, 30, 45, 42, 27, 21, 77, 33,
-		21, 48, 7, 6, 12, 20, 45, 3, 51, 96, 18, 18, 9, 63, 54, 21,
+		39, 6, 6, 6, 11, 11, 17, 15, 17, 17, 12, 21, 6, 18, 6, 30,
+		48, 15, 66, 18, 9, 9, 6, 18, 12, 30, 45, 42, 27, 21, 74, 33,
+		21, 45, 7, 6, 12, 20, 45, 3, 51, 96, 18, 18, 9, 63, 54, 21,
 		21, 18, 24, 24, 45, 34, 90, 12, 6, 15, 9, 6, 12, 15, 12, 6,
-		9, 6, 12, 6, 9, 18, 21, 24, 21, 9, 15, 6, 6, 30, 59, 18,
-		91, 27, 24, 45, 66, 45, 6, 6, 33, 36, 18, 147, 12, 3, 153, 29,
+		9, 6, 12, 6, 9, 18, 21, 24, 21, 9, 15, 6, 6, 30, 56, 18,
+		91, 27, 24, 42, 63, 45, 6, 6, 30, 36, 18, 147, 12, 3, 153, 29,
 		86, 60, 78, 51, 42, 84, 18, 9, 48, 58, 30, 39, 140, 24, 24, 156,
 		69, 9, 12, 9, 9, 6, 69, 99, 81, 21, 21, 63, 72, 45, 27, 27,
-		78, 42, 15, 15, 12, 24, 45, 219, 312, 6, 15, 18, 30, 6, 9, 30,
+		78, 42, 15, 15, 12, 24, 45, 216, 309, 6, 15, 18, 30, 6, 9, 30,
 		6, 36, 48, 30, 21, 45, 18, 24, 50, 15, 6, 12, 6, 24, 9, 12,
 		24, 3, 6, 37, 22, 63, 35, 60, 13, 13, 21, 27, 24, 24, 22, 35,
 		24, 27, 6, 18, 66, 143, 173, 63, 80, 112, 129, 98, 33, 114, 129, 47,
-		60, 65, 80, 18, 24, 18, 6, 77, 27, 48, 171, 24, 12, 9, 9, 6,
-		6, 6, 6, 15, 45, 48, 15, 30, 9, 111, 171, 93, 27, 18, 12, 33,
-		36, 70, 18, 15, 15, 36, 33, 39, 45, 131, 51, 151, 39, 215, 33, 196,
-		27, 21, 27, 12, 18, 15, 21, 69, 45, 6, 27, 18, 9, 6, 24, 9,
-		36, 6, 39, 21, 6, 12, 18, 6, 24, 6, 6, 57, 33, 15, 12, 12,
-		15, 87, 33, 18, 15, 33, 6, 48, 12, 14, 9, 27, 27, 21, 15, 27,
-		48, 87, 6, 6, 21, 72, 24, 27, 36, 36, 105, 15, 21, 12, 30, 33,
-		48, 30, 36, 108, 24, 33, 6, 24, 36, 48, 27, 24, 6, 15, 12, 15,
+		57, 65, 80, 18, 24, 18, 6, 77, 27, 48, 171, 24, 12, 9, 9, 6,
+		6, 6, 6, 15, 45, 48, 15, 30, 9, 108, 168, 90, 27, 18, 12, 33,
+		36, 70, 18, 15, 15, 33, 33, 39, 42, 128, 51, 151, 39, 212, 33, 193,
+		27, 21, 27, 12, 18, 15, 21, 66, 45, 6, 27, 18, 9, 6, 24, 9,
+		36, 6, 39, 21, 6, 12, 18, 6, 24, 6, 6, 54, 33, 15, 12, 12,
+		15, 87, 33, 18, 15, 33, 6, 48, 12, 14, 9, 24, 24, 21, 15, 24,
+		45, 87, 6, 6, 21, 72, 24, 27, 36, 36, 105, 15, 21, 12, 30, 33,
+		45, 30, 36, 108, 24, 33, 6, 24, 36, 48, 27, 24, 6, 15, 12, 15,
 		15, 12, 6, 33, 12, 6, 18, 6, 15, 24, 24, 9, 6, 33, 9, 6,
-		12, 21, 6, 16, 6, 36, 126, 27, 6, 6, 81, 33, 120, 69, 84, 57,
+		12, 21, 6, 16, 6, 33, 123, 27, 6, 6, 81, 33, 120, 69, 84, 57,
 		87, 9, 12, 24, 9, 30, 12, 24, 9, 9, 12, 12, 27, 33, 18, 15,
-		21, 57, 9, 39, 27, 33, 78, 6, 9, 27, 18, 42, 24, 51, 15, 24,
-		15, 6, 57, 9, 24, 33, 27, 36, 84, 81, 12, 6, 18, 69, 54, 89,
-		12, 17, 27, 18, 60, 57, 39, 6, 12, 30, 55, 27, 24, 27, 18, 30,
-		30, 18, 24, 6, 51, 21, 6, 24, 36, 39, 6, 18, 45, 36, 24, 12,
-		6, 33, 33, 27, 6, 27, 0, 24, 18, 18, 45, 63, 48, 30, 48, 9,
+		21, 54, 9, 39, 27, 33, 78, 6, 9, 27, 18, 42, 24, 51, 15, 24,
+		15, 6, 57, 9, 24, 33, 27, 36, 84, 81, 12, 6, 18, 66, 54, 89,
+		12, 17, 27, 15, 60, 57, 39, 6, 12, 30, 55, 27, 24, 27, 18, 30,
+		30, 18, 24, 6, 51, 21, 6, 24, 36, 39, 6, 15, 45, 36, 24, 12,
+		6, 33, 33, 27, 6, 24, 0, 24, 18, 18, 45, 63, 48, 30, 48, 9,
 		33, 27, 54, 27, 18, 9, 9, 21, 15, 18, 18, 15, 30, 12, 18, 15,
-		18, 6, 27, 24, 36, 24, 27, 30, 30, 24, 6, 12, 39, 27, 24, 84,
-		18, 15, 27, 36, 51, 48, 90, 18, 21, 150, 18, 15, 108, 102, 123, 27,
-		20, 6, 33, 9, 15, 154, 12, 36, 33, 12, 27, 6, 21, 12, 21, 45,
-		30, 36, 15, 47, 42, 22, 21, 15, 66, 21, 21, 27, 30, 6, 15, 15,
-		12, 39, 12, 12, 21, 6, 7, 18, 21, 9, 9, 18, 15, 48, 54, 66,
-		9, 36, 23, 39, 54, 42, 21, 15, 30, 9, 30, 9, 15, 27, 28, 125,
+		18, 6, 24, 24, 36, 24, 27, 30, 30, 24, 6, 12, 39, 27, 24, 66,
+		18, 15, 27, 36, 51, 48, 90, 18, 21, 150, 18, 15, 108, 102, 120, 27,
+		20, 6, 33, 9, 15, 151, 12, 36, 33, 12, 27, 6, 21, 12, 21, 42,
+		30, 33, 15, 47, 42, 22, 21, 15, 63, 21, 21, 27, 30, 6, 15, 15,
+		12, 36, 12, 12, 21, 6, 7, 18, 21, 9, 9, 18, 15, 48, 54, 66,
+		9, 36, 23, 39, 51, 39, 21, 15, 30, 9, 30, 9, 15, 27, 28, 125,
 		9, 12, 17, 12, 9, 24, 12, 6, 9, 11, 21, 111, 6, 6, 12, 69,
 		9, 9, 6, 6, 33, 15, 21, 27, 9, 39, 6, 24, 30, 6, 14, 21,
 		24, 30, 45, 39, 21, 18, 15, 18, 15, 6, 12, 15, 24, 30, 64, 27,
@@ -8735,7 +8791,7 @@ var textsJa = i18n.NewTexts("Kajiパソコンに表示されたコードを読�
 		6, 12, 6, 30, 27, 51, 30, 63, 30, 9, 21, 159, 30, 18, 24, 6,
 		6, 6, 30, 60, 15, 18, 12, 29, 35, 33, 9, 30, 21, 21, 6, 24,
 		129, 99, 42, 53, 24, 21, 30, 9, 9, 21, 21, 24, 21, 29, 31, 38,
-		16, 18, 78, 15, 12, 15, 12, 36, 44, 99, 39, 36, 72, 21, 12, 15,
+		16, 18, 78, 15, 12, 15, 12, 36, 44, 96, 39, 36, 72, 21, 12, 15,
 		27, 18, 9, 9, 6, 24, 18, 15, 79, 132, 25, 122, 23, 25, 18, 8,
 		33, 25, 33, 18, 30, 27, 21, 15, 15, 36, 27, 15, 9, 15, 24, 30,
 		9, 45, 65, 6, 66, 25, 25, 12, 11, 12, 27, 6, 12, 12, 12, 6,
@@ -8743,127 +8799,129 @@ var textsJa = i18n.NewTexts("Kajiパソコンに表示されたコードを読�
 		12, 9, 18, 18, 12, 6, 15, 21, 6, 33, 92, 125, 46, 18, 96, 8,
 		37, 12, 120, 9, 3, 27, 114, 18, 9, 30, 12, 24, 24, 24, 15, 15,
 		54, 16, 24, 27, 24, 18, 39, 45, 153, 16, 6, 12, 9, 18, 63, 21,
-		48, 126, 75, 66, 30, 42, 81, 66, 15, 12, 15, 9, 12, 24, 81, 72,
-		9, 21, 36, 45, 9, 81, 72, 60, 87, 33, 21, 6, 63, 27, 153, 63,
-		156, 12, 54, 12, 9, 6, 6, 27, 12, 18, 18, 18, 12, 18, 21, 84,
-		54, 6, 15, 27, 81, 12, 6, 15, 24, 15, 14, 24, 48, 72, 12, 63,
-		15, 12, 6, 24, 23, 33, 9, 35, 6, 6, 39, 24, 9, 18, 24, 18,
-		15, 16, 103, 36, 21, 24, 15, 15, 18, 12, 6, 27, 6, 12, 78, 18,
-		15, 15, 21, 15, 12, 18, 9, 12, 6, 9, 9, 18, 36, 6, 9, 9,
-		15, 6, 15, 24, 15, 81, 15, 12, 6, 12, 9, 15, 9, 12, 9, 12,
-		111, 105, 90, 69, 84, 81, 78, 18, 12, 18, 6, 18, 6, 9, 87, 6,
-		6, 18, 12, 12, 6, 9, 9, 6, 24, 90, 21, 27, 12, 21, 59, 21,
-		69, 15, 15, 30, 15, 27, 15, 93, 30, 27, 6, 6, 15, 9, 12, 30,
-		93, 24, 9, 9, 6, 12, 18, 18, 12, 12, 15, 24, 15, 48, 24, 60,
-		12, 51, 21, 9, 9, 12, 12, 60, 15, 63, 6, 54, 18, 57, 12, 66,
-		12, 66, 14, 69, 12, 57, 12, 21, 63, 18, 54, 15, 75, 45, 91, 16,
-		30, 25, 75, 42, 63, 51, 48, 89, 111, 66, 66, 89, 81, 90, 12, 24,
-		12, 21, 26, 21, 6, 6, 6, 24, 21, 18, 18, 39, 31, 90, 71, 25,
-		26, 28, 23, 9, 83, 30, 21, 18, 9, 13, 12, 30, 109, 57, 134, 46,
-		48, 6, 6, 21, 42, 38, 68, 116, 12, 27, 293, 79, 18, 18, 22, 9,
-		9, 6, 12, 42, 27, 18, 25, 21, 69, 24, 124, 18, 12, 58, 60, 130,
-		18, 21, 12, 12, 6, 12, 18, 27, 31, 129, 33, 27, 42, 12, 6, 9,
-		12, 6, 19, 19, 20, 18, 12, 72, 15, 27, 24, 23, 15, 27, 36, 48,
-		36, 24, 12, 21, 12, 9, 6, 6, 9, 21, 144, 99, 21, 15, 108, 30,
-		21, 18, 12, 51, 12, 6, 6, 15, 49, 60, 18, 27, 27, 120, 6, 12,
-		6, 9, 12, 6, 9, 12, 18, 15, 9, 6, 12, 12, 42, 43, 18, 9,
-		9, 15, 28, 12, 12, 9, 9, 9, 9, 69, 48, 42, 51, 36, 57, 30,
-		39, 42, 39, 36, 36, 30, 36, 39, 39, 33, 45, 42, 57, 39, 39, 45,
-		51, 39, 39, 42, 27, 30, 33, 45, 42, 45, 42, 45, 26, 30, 42, 42,
-		42, 30, 45, 39, 36, 51, 36, 36, 45, 36, 39, 36, 54, 27, 15, 39,
-		12, 12, 15, 18, 17, 9, 9, 9, 6, 6, 6, 15, 58, 18, 61, 27,
-		30, 9, 6, 6, 9, 24, 60, 33, 65, 54, 24, 48, 33, 33, 33, 24,
-		15, 21, 51, 32, 24, 33, 21, 55, 25, 69, 31, 28, 12, 36, 6, 9,
-		6, 6, 6, 6, 54, 6, 12, 21, 60, 24, 66, 18, 75, 27, 72, 18,
-		57, 12, 51, 12, 57, 21, 21, 57, 21, 60, 18, 54, 12, 54, 18, 36,
-		18, 42, 15, 48, 12, 45, 21, 33, 12, 42, 15, 39, 24, 45, 6, 12,
-		33, 12, 58, 24, 48, 21, 51, 18, 37, 12, 39, 15, 36, 30, 48, 15,
-		39, 18, 45, 15, 42, 15, 51, 12, 27, 36, 27, 42, 15, 42, 27, 48,
-		27, 39, 24, 69, 12, 45, 21, 51, 12, 30, 21, 48, 9, 57, 9, 54,
-		21, 18, 36, 21, 45, 15, 66, 15, 36, 18, 63, 12, 36, 27, 42, 27,
-		54, 12, 36, 24, 63, 18, 42, 15, 45, 15, 57, 24, 63, 12, 57, 6,
-		24, 45, 12, 48, 21, 33, 42, 48, 33, 36, 15, 36, 27, 54, 12, 45,
-		12, 51, 12, 42, 9, 33, 21, 42, 6, 12, 27, 10, 42, 30, 39, 27,
-		51, 18, 46, 12, 42, 15, 39, 30, 60, 15, 39, 45, 75, 15, 45, 12,
-		27, 21, 27, 30, 36, 45, 12, 60, 20, 49, 36, 46, 12, 48, 6, 33,
-		39, 48, 12, 39, 12, 40, 9, 57, 9, 36, 15, 12, 30, 6, 45, 18,
-		39, 12, 45, 6, 66, 12, 36, 27, 48, 27, 54, 12, 45, 18, 45, 24,
-		36, 24, 48, 12, 54, 21, 69, 21, 54, 6, 12, 42, 12, 45, 12, 48,
-		12, 54, 12, 30, 15, 45, 6, 39, 12, 36, 12, 39, 12, 42, 15, 36,
-		24, 45, 6, 12, 36, 12, 57, 24, 54, 6, 33, 27, 60, 21, 45, 15,
-		39, 30, 54, 18, 48, 12, 42, 15, 39, 15, 45, 30, 15, 36, 12, 33,
-		12, 54, 18, 36, 12, 48, 30, 45, 6, 54, 21, 39, 21, 36, 24, 48,
-		9, 57, 9, 39, 15, 12, 30, 24, 51, 27, 49, 18, 48, 6, 39, 12,
-		36, 6, 45, 33, 60, 21, 42, 33, 63, 15, 36, 21, 51, 15, 15, 15,
-		12, 33, 33, 18, 12, 12, 6, 15, 12, 24, 45, 45, 24, 33, 33, 21,
-		51, 93, 114, 6, 15, 18, 15, 18, 27, 6, 15, 15, 15, 33, 9, 15,
-		12, 15, 9, 9, 9, 9, 6, 30, 33, 36, 15, 12, 12, 6, 12, 24,
-		18, 6, 6, 9, 39, 38, 27, 33, 18, 12, 24, 30, 174, 145, 12, 27,
-		18, 102, 120, 39, 93, 15, 105, 54, 126, 96, 120, 90, 117, 3, 15, 15,
-		21, 6, 21, 9, 15, 3, 3, 6, 15, 39, 75, 44, 51, 42, 60, 18,
-		12, 12, 12, 18, 9, 3, 15, 6, 6, 12, 54, 36, 9, 9, 6, 24,
-		30, 18, 18, 6, 6, 15, 21, 9, 18, 39, 21, 30, 3, 18, 9, 15,
-		12, 33, 33, 21, 21, 12, 18, 24, 18, 18, 21, 9, 15, 9, 15, 9,
-		6, 6, 9, 6, 9, 9, 18, 12, 12, 18, 6, 6, 6, 6, 6, 6,
-		6, 6, 39, 15, 24, 12, 15, 30, 9, 15, 15, 21, 18, 21, 24, 18,
-		48, 18, 45, 6, 9, 12, 33, 12, 6, 18, 36, 15, 15, 18, 18, 15,
-		21, 24, 18, 9, 6, 30, 21, 33, 12, 12, 12, 12, 9, 12, 12, 6,
-		6, 15, 12, 6, 12, 21, 15, 15, 12, 12, 15, 30, 15, 18, 33, 21,
-		6, 15, 6, 18, 27, 15, 33, 18, 6, 9, 12, 18, 12, 6, 6, 18,
-		6, 9, 12, 6, 6, 18, 21, 9, 18, 27, 30, 21, 12, 15, 15, 9,
-		6, 9, 9, 6, 15, 27, 6, 36, 6, 6, 9, 18, 6, 9, 3, 9,
-		24, 12, 30, 9, 21, 13, 30, 16, 10, 48, 54, 96, 6, 12, 21, 51,
-		97, 33, 21, 18, 48, 15, 15, 81, 51, 9, 9, 15, 21, 6, 12, 3,
-		9, 6, 11, 6, 36, 33, 24, 30, 36, 36, 15, 33, 170, 39, 13, 18,
-		36, 6, 30, 113, 60, 91, 18, 36, 33, 45, 45, 42, 9, 20, 21,
+		48, 123, 75, 66, 30, 42, 81, 66, 15, 12, 15, 9, 12, 24, 81, 72,
+		9, 21, 36, 45, 9, 81, 72, 60, 87, 33, 21, 6, 63, 27, 153, 60,
+		153, 12, 54, 12, 9, 6, 6, 27, 12, 18, 18, 18, 12, 18, 21, 84,
+		54, 6, 15, 27, 78, 12, 6, 15, 24, 15, 14, 24, 48, 69, 12, 63,
+		15, 12, 6, 24, 23, 33, 9, 35, 6, 105, 18, 21, 27, 72, 4, 15,
+		63, 45, 51, 51, 51, 99, 72, 6, 6, 39, 24, 9, 18, 24, 18, 15,
+		16, 103, 36, 21, 24, 15, 15, 18, 12, 6, 27, 6, 12, 78, 18, 15,
+		15, 21, 15, 12, 18, 9, 12, 6, 9, 9, 18, 36, 6, 9, 9, 15,
+		6, 15, 24, 15, 81, 15, 12, 6, 12, 9, 15, 9, 12, 9, 12, 111,
+		105, 90, 69, 84, 81, 78, 18, 12, 18, 6, 18, 6, 9, 87, 6, 6,
+		18, 12, 12, 6, 9, 9, 6, 24, 90, 21, 27, 12, 21, 59, 21, 69,
+		15, 15, 30, 15, 27, 15, 93, 30, 27, 6, 6, 15, 9, 12, 30, 93,
+		24, 9, 9, 6, 12, 18, 18, 12, 12, 15, 24, 15, 48, 24, 60, 12,
+		51, 21, 9, 9, 12, 12, 60, 15, 63, 6, 54, 18, 57, 12, 66, 12,
+		66, 14, 69, 12, 57, 12, 21, 63, 18, 54, 15, 75, 45, 91, 16, 30,
+		25, 75, 42, 63, 51, 48, 89, 111, 66, 66, 89, 81, 90, 12, 24, 12,
+		21, 26, 21, 6, 6, 6, 24, 21, 18, 18, 39, 31, 90, 71, 25, 26,
+		28, 23, 9, 83, 30, 21, 18, 9, 13, 12, 30, 109, 57, 134, 46, 48,
+		6, 6, 21, 42, 38, 68, 116, 12, 27, 293, 79, 18, 18, 22, 9, 9,
+		6, 12, 42, 27, 18, 25, 21, 69, 24, 124, 18, 12, 58, 60, 130, 18,
+		21, 12, 12, 6, 12, 18, 27, 31, 129, 33, 27, 42, 12, 6, 9, 12,
+		6, 19, 19, 20, 18, 12, 72, 15, 27, 24, 23, 15, 27, 36, 48, 36,
+		24, 12, 21, 12, 9, 6, 6, 9, 21, 144, 99, 21, 15, 108, 30, 21,
+		18, 12, 51, 12, 6, 6, 15, 49, 60, 18, 27, 27, 120, 6, 12, 6,
+		9, 12, 6, 9, 12, 18, 15, 9, 6, 12, 12, 42, 43, 18, 9, 9,
+		15, 28, 12, 12, 9, 9, 9, 9, 69, 48, 42, 51, 36, 57, 30, 39,
+		42, 39, 36, 36, 30, 36, 39, 39, 33, 45, 42, 57, 39, 39, 45, 51,
+		39, 39, 42, 27, 30, 33, 45, 42, 45, 42, 45, 26, 30, 42, 42, 42,
+		30, 45, 39, 36, 51, 36, 36, 45, 36, 39, 36, 54, 27, 15, 39, 12,
+		12, 15, 18, 17, 9, 9, 9, 6, 6, 6, 15, 58, 18, 61, 27, 30,
+		9, 6, 6, 9, 24, 60, 33, 65, 54, 24, 48, 33, 33, 33, 24, 15,
+		21, 51, 32, 24, 33, 21, 55, 25, 69, 31, 28, 12, 36, 6, 9, 6,
+		6, 6, 6, 54, 6, 12, 21, 60, 24, 66, 18, 75, 27, 72, 18, 57,
+		12, 51, 12, 57, 21, 21, 57, 21, 60, 18, 54, 12, 54, 18, 36, 18,
+		42, 15, 48, 12, 45, 21, 33, 12, 42, 15, 39, 24, 45, 6, 12, 33,
+		12, 58, 24, 48, 21, 51, 18, 37, 12, 39, 15, 36, 30, 48, 15, 39,
+		18, 45, 15, 42, 15, 51, 12, 27, 36, 27, 42, 15, 42, 27, 48, 27,
+		39, 24, 69, 12, 45, 21, 51, 12, 30, 21, 48, 9, 57, 9, 54, 21,
+		18, 36, 21, 45, 15, 66, 15, 36, 18, 63, 12, 36, 27, 42, 27, 54,
+		12, 36, 24, 63, 18, 42, 15, 45, 15, 57, 24, 63, 12, 57, 6, 24,
+		45, 12, 48, 21, 33, 42, 48, 33, 36, 15, 36, 27, 54, 12, 45, 12,
+		51, 12, 42, 9, 33, 21, 42, 6, 12, 27, 10, 42, 30, 39, 27, 51,
+		18, 46, 12, 42, 15, 39, 30, 60, 15, 39, 45, 75, 15, 45, 12, 27,
+		21, 27, 30, 36, 45, 12, 60, 20, 49, 36, 46, 12, 48, 6, 33, 39,
+		48, 12, 39, 12, 40, 9, 57, 9, 36, 15, 12, 30, 6, 45, 18, 39,
+		12, 45, 6, 66, 12, 36, 27, 48, 27, 54, 12, 45, 18, 45, 24, 36,
+		24, 48, 12, 54, 21, 69, 21, 54, 6, 12, 42, 12, 45, 12, 48, 12,
+		54, 12, 30, 15, 45, 6, 39, 12, 36, 12, 39, 12, 42, 15, 36, 24,
+		45, 6, 12, 36, 12, 57, 24, 54, 6, 33, 27, 60, 21, 45, 15, 39,
+		30, 54, 18, 48, 12, 42, 15, 39, 15, 45, 30, 15, 36, 12, 33, 12,
+		54, 18, 36, 12, 48, 30, 45, 6, 54, 21, 39, 21, 36, 24, 48, 9,
+		57, 9, 39, 15, 12, 30, 24, 51, 27, 49, 18, 48, 6, 39, 12, 36,
+		6, 45, 33, 60, 21, 42, 33, 63, 15, 36, 21, 51, 15, 15, 15, 12,
+		33, 30, 18, 12, 12, 6, 15, 12, 24, 45, 45, 24, 33, 33, 21, 51,
+		93, 114, 6, 15, 18, 15, 18, 27, 6, 15, 15, 15, 33, 9, 15, 12,
+		15, 9, 9, 9, 9, 6, 30, 33, 36, 15, 12, 12, 6, 12, 21, 18,
+		6, 6, 9, 39, 38, 27, 33, 18, 12, 24, 30, 174, 145, 12, 27, 18,
+		102, 120, 39, 93, 15, 105, 54, 126, 96, 120, 90, 117, 3, 15, 15, 21,
+		6, 21, 9, 15, 3, 3, 6, 15, 39, 75, 44, 51, 42, 60, 18, 12,
+		12, 12, 18, 9, 3, 15, 6, 6, 12, 54, 36, 9, 9, 6, 24, 30,
+		18, 18, 6, 6, 15, 21, 9, 18, 39, 21, 30, 3, 18, 9, 15, 12,
+		33, 33, 21, 21, 12, 18, 24, 18, 18, 21, 9, 15, 9, 15, 9, 6,
+		6, 9, 6, 9, 9, 18, 12, 12, 18, 6, 6, 6, 6, 6, 6, 6,
+		6, 39, 15, 24, 12, 15, 30, 9, 15, 15, 21, 18, 21, 24, 18, 48,
+		18, 45, 6, 9, 12, 33, 12, 6, 18, 33, 15, 15, 18, 18, 15, 21,
+		24, 18, 9, 6, 30, 21, 33, 12, 12, 12, 12, 9, 12, 12, 6, 6,
+		15, 12, 6, 12, 21, 15, 15, 12, 12, 15, 27, 15, 18, 33, 21, 6,
+		15, 6, 18, 27, 15, 30, 18, 6, 9, 12, 18, 12, 6, 6, 18, 6,
+		9, 12, 6, 6, 18, 21, 9, 15, 24, 30, 21, 12, 15, 15, 9, 6,
+		9, 9, 6, 15, 27, 6, 36, 6, 6, 9, 15, 6, 9, 3, 9, 24,
+		12, 30, 9, 21, 13, 30, 16, 10, 48, 54, 96, 6, 12, 21, 51, 97,
+		33, 21, 18, 48, 15, 15, 81, 51, 9, 9, 15, 21, 6, 12, 3, 9,
+		6, 11, 6, 36, 33, 24, 30, 36, 36, 54, 63, 221, 15, 33, 170, 36,
+		13, 18, 36, 6, 30, 113, 60, 91, 18, 36, 33, 45, 45, 42, 9, 20,
+		21,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("Kaji扫描电脑上显示的二维码来配对。用于语音输入消息，以及和智能体对话。把你说的话转成文字。连接同一网络中的电脑。简体中文语言跟随系统工作区项目会话历史定时任务自动化插件设置新建工作区打开项目命令中心搜索工作区、智能体、项目或操作...搜索…  >动作  @智能体  #PR  ,设置  label: host: is:archived没有匹配的命令筛选工作区...暂无工作区打开项目或创建 worktree 以开始使用编程智能体。全部标签清除标签筛选已固定进行中已归档切换侧边栏切换资源管理器本机已连接连接中...已断开尚未连接到守护进程已通过链接配对新主机连接出错添加主机配对设备移除主机使用电池需要更新重启守护进程停止守护进程启动守护进程切换主机对话终端编辑器审阅PR浏览器脚本仓库此工作区没有仓库视图有智能体正在这里工作仍然继续智能体正在工作，操作未执行文件在此期间有改动，未写入连接已断开。如果未提交的改动不见了，请查看最新的贮藏文件新建标签页关闭标签页向下分屏并排审阅关闭分屏启动中空闲运行中错误已关闭需要确认新建智能体停止发送排队回退分叉归档重新生成标题这个标题是你设置的。Kaji 会根据第一条提示重新生成标题，不会保留你的标题。替换标题在其他主机上继续…在其他主机上继续主机没有已连接的主机。请在“设置 → 主机”中添加。移动复制此处的代理将变为只读，并链接到新的代理。此处的代理保持不变。正在统计改动…正在打包改动移动失败移动已取消取消移动重试代理必须空闲，且没有排队或等待回复的内容。代理所在的文件夹不是包含提交的 git 仓库。该仓库没有 origin 远程。包含 Git LFS 文件的仓库只能留在本机。包含 git 子模块的仓库无法移动。请先解决合并冲突。查看镜像到本地检出…镜像到本地检出本地检出此仓库的一个干净检出所在的文件夹选择…正在检查本地检出…实时一次持续跟随智能体的提交和改动，直到你停止。修改本地检出会暂停镜像。复制工作区当前的状态。开始镜像实时同步中已应用一次镜像已暂停检测到本地修改改动过大，请先推送分支同步失败暂停继续停止镜像更多工作区操作分屏在外部编辑器中打开标签任务在自动化中打开拒绝检查未通过存在合并冲突落后于基础分支由此智能体创建未找到，或当前登录账号无权访问已被限流，稍后重试无法读取状态删除复制新消息会留在队列中，直到上限被调高。调高上限继续一次新上限分钟轮tokens思考过程输出开始对话描述任务、使用 @ 引用文件或输入斜杠命令。让智能体在这个工作区中执行任务...提供商模型模式思考深度添加附件语音输入停止语音听写 · 长按进入语音对话Agent 配置斜杠命令请求权限仅允许一次始终允许拒绝聚焦注意力槽批准，或打开下一个工作区批准下一张上一张回到输入框打开输入理由并发送 = 拒绝并附上理由自动审查未能运行，此操作需要你确认。自动审查从不批准访问凭据或密钥文件。自动审查从不批准写入系统目录。自动审查从不批准以提升权限运行的命令。自动审查不可用，需要审查的操作将请你确认。可在设置中选择审查模型，或切换到完全访问以免被打断（风险更高）。运行有风险的工具前询问只读探索与规划自动批准安全操作，审查其余操作，仅在有风险时询问批准所有编辑和命令统一视图分栏视图未提交已暂存提交全部暂存取消全部暂存暂存取消暂存放弃更改提交输入提交说明...工作区干净添加评审意见作为 PR 评审发布解决重新打开已解决已过时已发送发送意见给新智能体发送审阅意见给智能体全部清除清除全部批注？显示意见全部本地PR暂无意见输入框引用到输入框已引用到输入框交给智能体发给新智能体发给…下一个文件上一个文件下一处改动上一处改动审查检查项所有适用的检查项开始审查部分仓库检查项无法读取请选择要审查其改动的智能体已并入正在进行的审查正在审查改动…通过需要修改审查智能体未给出结论就停止了发送给智能体在差异中查看打开审查智能体关闭智能体空闲时发送审查者提示警告错误分支推送拉取获取全部分支提交历史Pull Request当前分支没有打开的 Pull Request创建 Pull Request检查项已创建 Pull Request文件更改新建文件刷新保存还原未保存从右侧资源管理器选择文件以编辑新建终端清空关闭终端配置方案后退前进刷新移动端视图输入网址（例如 http://localhost:3000）前往运行停止重启当前工作区未配置脚本运行或停止项目让智能体配置无法加载 kaji.yaml 中的脚本项目暂无项目没有已归档的工作区添加项目选择一个项目目录路径名称Worktree 初始化命令共享目录工作区清理使用全局规则关闭自定义规则交付方式分支与拉取请求直接推送到主干自定义提示词交付提示词移除项目项目已保存暂无定时任务新建定时任务Cron 表达式提示词暂停恢复立即运行删除暂无会话记录导入通用外观主机提供商对话与分屏终端语音插件快捷键主题模式跟随系统浅色深色界面字号代码字号终端字体系统等宽字体终端字号与代码字号相同深色配色浅色配色Kaji光标方块竖线下划线光标闪烁从其他终端导入导入字体和光标；Ghostty 还会导入配色工作区标签行按 Enter 发送按回车发送消息，Shift+回车换行隐私发送崩溃报告报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。登录 Tailscale退出登录正在连接 Tailscale…在 Tailscale 管理后台批准此设备请先登录电脑所在的 Tailscale 网络。使用 Headscale使用 TailscaleHeadscale 服务器地址在浏览器中继续登录后即可通过 Tailscale 连接手机。Tailscale 未连接主机网络本机网络这个配对链接里没有 Kaji 能连接的地址。请在主机上登录 Tailscale 后重新生成。这不是 Kaji 的配对链接。请扫描 Kaji 的设备配对二维码。扫描二维码配对链接复制链接就绪未安装添加自定义 ACP 提供商安装插件尚未安装插件保存取消创建确认关闭重命名固定取消固定在新窗口打开撤销归档工作区？此工作区有未提交的更改或未推送的提交，归档会移除其 worktree。此工作区有未提交的更改，归档会保留其文件夹和文件不变。正在等待守护进程的配对信息…已复制配对链接确认删除？此操作无法撤销。欢迎使用 Kaji统一原生界面，驾驭 Claude Code、Codex、OpenCode、Cursor、Kimi、Pi 及 ACP 编程智能体。打开项目体验交互式演示工作区连接显示二维码与端到端加密配对链接，供移动端扫码连接新建分支删除工作流用量配置与技能提示词隧道与多机互联智能体自动化浏览器与电脑控制均未开启智能体代码连接模型与权限工作树与清理集成设备守护进程关于本地更新选择 Kaji 源码…构建并验证仅更新后端（不重启界面）更新应用（重启界面）立即切换后端回退后端正在构建并验证…重启并使用回退原始版本等待任务空闲…正在检查…仅构建可信源码。需要连接由 Kaji 管理的本地服务。已验证已提交版本版本开源许可软件更新检查更新用量与配额实时查看各已启用用量源的限额窗口、计费池与本地守护进程 Token/费用汇总。刷新总会话数总 Token 数已记录费用尚未启用用量源，请在“插件”中开启用量源插件。配额资源没有正在运行的智能体、终端或脚本。内存CPU名称其他智能体终端脚本结束停止该智能体当前的回合及其启动的所有进程。对话会保留。关闭该终端及其中运行的所有进程。停止该脚本及其进程组。内存不足，智能体变慢磁盘空间即将耗尽机器负载过高停止隐藏直到恢复1 小时直到明天编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。已保存工作流暂无已保存工作流，请加载示例或自行编写 YAML。示例 YAML审批门控示例YAML 工作流编辑器保存 YAML运行历史暂无运行记录。运行取消等待人工审批智能体配置方案保存可复用的提供商、模型、模式、思考强度与系统提示词预设。新建配置方案配置名称（如 Go 代码审查员）系统提示词指令…应用已发现技能从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。当前工作区未发现技能。语音、听写与双工对话语音设置已保存听写提示词并朗读回复。语音识别系统默认服务端（Whisper）本机（X-ASR）支持中文和英文，首次使用会下载模型和运行库。正在准备 X-ASR…X-ASR 已就绪，点击麦克风开始听写。当前平台不支持本机语音识别。双工语音模式（听写自动发送并朗读回复）优先使用麦克风 + 服务端 Whisper STT测试朗读停止播放网络隧道通过 Cloudflare Tunnel 或 Tailscale Funnel 将本地 Kaji 守护进程暴露为 HTTPS。启动隧道停止隧道多机互联与目录同步注册远程 Kaji 守护进程，监控在线状态与延迟并同步工作目录。添加主机全部探测主机名称（如 Mac Studio）守护进程地址（如 http://100.64.0.2:6767）暂未注册远程主机。推送通知管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。发送测试推送Kaji 测试推送通知工作正常。推送设备已注册暂未注册推送设备。插件设置自定义可执行文件路径（可选）全局对话搜索搜索对话，或用 provider:、file:、in:title、after:3d 筛选…输入关键词以搜索历史对话。没有匹配的对话。标题消息工具文件commit: 需要提交尾注（commit trailers），目前不会筛选任何内容在文件中搜索搜索文件内容…区分大小写全字匹配使用正则表达式输入关键词以搜索整个工作区。未找到结果。打开一个工作区以搜索其中的文件。正在搜索…正则表达式无效，已按文本搜索工作区标签新标签名称…为当前工作区分配标签打开的 Pull Requests暂无打开的 Pull Request。刷新 PR新标签页在文件中查找…替换为…替换全部替换显示 Kaji 主窗口退出 Kaji配置提交回答自定义补充说明（可选）…添加附件批准计划并执行提出修改意见输入修改意见…工具调用详情复制输出调用参数执行输出文件变更差异回退智能体状态仅回退对话记录仅还原文件（Git 检查点）同时回退对话与文件立即回退已回退对话已回退文件已回退对话与文件子智能体模型浏览器跨提供商搜索模型名称或 ID…导入历史会话恢复会话最近PR 和 issueArena…开始演示稍后…没有可回退到的提示没有可导出的对话已开始新对话按标题、提供商或路径筛选历史会话…实时语音对话正在聆听…正在聆听…请对着麦克风说话语音听写已开启，但此设备不支持系统语音识别智能体思考中…正在播报回复…结束语音静音 / 取消静音切换守护进程主机工作区详情名称状态这个工作区正在进行什么在应用中创建通过命令行创建由智能体创建在其他设备上创建由定时任务创建由竞技场运行创建编辑项目快捷键一览仅归档（保留文件）归档并删除 Worktree仍然归档自定义可执行文件路径安装 / 更新安装日志输出附件预览开发者控制台检视 DOM列出链接清空执行在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。跨主机目录同步/本地工作区路径/目标工作区路径远程主机 ID 或名称（留空则本机同步）推送 →← 拉取正在同步…此工作区已归档，恢复后可继续开发。恢复工作区部分文件可能已被删除。在当前对话中查找…导出对话为 Markdown已复制对话 Markdown 到剪贴板展开复制 HTML已复制可视化内容的 HTML另存为…此可视化内容已不可用在浏览器中打开链接？打开工作进程无工作中后台工作空闲运行此智能体的进程，由 Kaji 自动启动和结束。此智能体当前没有工作进程，需要时会在下一轮启动。状态当前轮次版本进程所连守护进程守护进程是另一个构建。此工作进程完成手头工作后，下一轮会启动新的工作进程。上下文窗口明细输入 Token缓存命中 Token输出 Token预估费用立即压缩上下文正在压缩上下文…已压缩已自动压缩上下文窗口已满，已压缩压缩失败已取消压缩已用对话记录开始新会话此提供方不支持原生压缩改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。用交接开始新会话自动压缩已关闭自动压缩默认（关闭）关闭系统诊断信息复制诊断 JSON已复制诊断报告到剪贴板附加到对话复制相对路径重命名…在访达 / 文件管理器中显示存到这台电脑…存到此设备…松开即可附加文件图片与源码文件将自动上传并附加到当前智能体对话CEO 工作室下班返回工位已下班验收标准怎样判断任务完成？退回修改已退回修改意见写明哪里不符合预期和期望结果交回原团队上次交付工作概况派发任务今日验收待验收当前环节为这个项目选择一名真实负责人全部任务演示交付文件展开报告收起执行中公司总览蜂群成员 · 2–64预算上限 · 美元分组人数 · 如 研发=5,测试=3组长预算或分组人数无效按已上报费用暂停新派单，执行中费用另计提高预算并继续调度增员调组换人撤回返工组名职能任务内容调整并发确认调整前置任务编号 · 逗号分隔恢复派单前版本恢复验收版本在新工作区恢复打开已恢复版本公司项目部门技术上页下页模型轮次平均用时失败率里程碑产品策划项目中心玩法策划原型设计技术统筹版本管理用户研究剧情策划制作助理排期管理质量管理评审室原型体验技术研发研发中枢引擎组技术美术客户端服务端与机房性能实验室工具组平台适配构建运维网络组联调室联机测试美术制作作品展廊分镜设计角色原画场景建模特效组渲染室动作捕捉界面设计资产管理音效组录音棚动画放映测试发行发行中枢验收测试商店素材自动化测试版本发布数据指挥中心市场推广客服与设备实验室在线运维合规审核发布评审玩家体验组长会后自动派单会议纪要项目经验再加组长人数和 1 轮纪要项目资料库持续检查发布工作流会议议题并发数预计模型调用轮次成员数为 2–64，并发数须在 1 到成员数之间。蜂群办公室Kaji 蜂群并行分工与交叉复核多次调用模型，额度消耗较高蜂群消息板交叉复核委托给 AGY并行分工与交叉验证 · 额度消耗较高请启用 Antigravity 插件并安装 agy启动蜂群实时大屏近七日验收最近更新楼层任务Go 堆内存暂无模型用量上报在岗工位楼层总览当前位置渲染帧率 · 近 30 秒尚未派发任务工位容量实时同步同步中已关闭楼层地图项目看板总裁办公室招聘员工员工姓名专业技能形象员工档案保存档案负责人固定工位跨部门交付会议 → 设计 → 研发 → 测试 → 验收 · Git 项目最多 3 名研发并行交接记录地面材质橡木岩板海玻璃绿植中庭布置展览区阅读区咖啡吧存入待办待办任务继续编辑确认删除请先保存这个部门正在编辑的任务。原项目或工作区不可用。验收命令执行检查中未运行检查交付后在工作区执行，例如 go test ./...检查通过检查未通过重新检查个文件从中断处继续服务商 · 留空跟随主管模型 · 可选开发任务待执行待汇总已汇总受阻依赖审查并提交拉取请求与 CI入职日期办公动态自动分配工位工位已满全体员工员工执行中待处理异常员工档案部门管理已验收阶段今日已上报费用（美元）待命待办暂无待处理事项全部产品修改委托部门历史团队装修日光夜间游戏研发中心公司总部产品部研发部发布部设计部会议室休息室前台数据部市场部客服部运维部安全部欢迎回来。各部门正在忙的事都在这里。怎么判断它有没有用？我来定指标、核对埋点并解读数据。要让谁知道它？我来写定位、上线文案和公告草稿，不会对外发布。用户会问什么？我来写常见问题、排障步骤和回复模板。怎么让它稳定运行？我来完善构建、CI、配置和监控，不会部署。哪里可能出问题？我来排查风险，能安全修的直接修，其余按严重程度列出。暂无任务前往这是给谁用的、要什么感觉？我来画流程、界面和视觉细节。今天要定什么？我来召集大家、权衡方案，并记下结论和负责人。歇一会儿。手头没活的同事都在这里，挑一位聊聊。休息中工作中还没有员工。去任意部门招一位负责人吧。我们要为谁解决什么问题？给我一个想法，我来组队。这次要做什么？我来拆任务、招人并检查成果。上线前必须保证什么？我来组织测试和准备发布说明。CEO 指挥台第一视角 · V俯视 · V点击移动或找员工交谈  ·  拖动调整视角  ·  WASD 行走  ·  F 互动招聘上限描述产品目标或提出修改要求委派团队练习目录演示团队 · 仅模拟工作真实员工沿用负责人的权限，可能产生模型费用。委派时聘用沿用当前工作区新产品正在招聘制作中负责人复核中等待 CEO 验收已停止已验收验收里程碑与员工交谈停止任务里程碑产品达成 · 四个部门的里程碑均已验收团队工位直接在选中目录工作新建独立工作树等待交接委派第一个任务，开启公司的第一段历程。智能体调度主页更多空间智能体调度大盘与看板统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。活跃任务流看板视图清理并行竞技场运行中待确认待评审已完成活跃端口并行 Worktree 对比组采纳胜出分支进入工作区已合并不活跃本地改动占用大结论大小活动名称统计磁盘占用立即执行规则全选工作区结论最近活动大小可回收Git原因没有可清理的 worktree已归档删除归档保留今天无改动PR 已合并长期不活跃已结束的定时任务已结束的竞技场分支手动选择主检出目录此项目已关闭清理未开启任何清理规则已置顶没有匹配的规则最近一小时内有活动智能体运行中终端正在执行命令初始化运行中定时任务进行中另一个工作区正在使用此目录PR 尚未合并有未推送的提交有主检出目录中没有的本地文件Git 状态未知已归档工作区已不存在重试保留的分支Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于该分支上的提交将会丢失。待办进行中待评审已完成添加卡片标题提示词附加文件开始打开对话退回需要修改什么？通过编辑更多操作需要你处理运行中空闲启动中左移右移项目看板新建看板自动运行同时进行的卡片数看板设置名称提供方模型基准分支卡片通过时归档其工作区活跃优先排序隐藏自动化创建的工作区隐藏命令行创建的工作区隐藏其他设备创建的工作区折叠嵌套工作区展开嵌套工作区按项目分组搜索显示分支来源按标题筛选管理标签…嵌套子工作区按项目分组？待批准有提问额度通知并行 Worktree 竞技场请输入提示词以启动竞技场请先创建或选择一个基础工作区将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。基准工作区 / 仓库输入要让多个并行智能体同时攻关的需求或修复任务…添加赛道并发启动所有赛道已保存工作区环境变量设计模式点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给智能体。捕获当前元素输入希望智能体修改的视觉或交互细节…发送给智能体端口未检测到正在监听的 TCP 端口预览工作区环境变量 (.env)自动注入到当前工作区的终端与脚本进程中。添加变量变量名变量值同步写入 .env 文件密钥以环境变量注入智能体、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。遮盖发生在 Kaji 内。智能体打印出的值仍会被模型看到，因为提供方会先收到输出。暂无密钥添加密钥替换SECRET_NAME值输入时显示值仅限大写字母、数字和下划线过短的值会在任何出现之处被遮盖，包括普通单词。所有工作区项目工作区向右拆分向下拆分关闭窗格与下一个窗格互换均分窗格放大窗格已放大重置终端复制全部输出已复制松开以插入路径已退出重新启动连接已断开Issues暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）创建 Worktree将失败检查交给智能体修复访问控制已连接的客户端当前会话已配对设备暂无已配对设备在线离线撤销访问邀请设备所有者完全控制，包括访问权限与守护进程设置操作者运行智能体、编辑文件和终端、管理工作区与自动化只读查看工作区、智能体和守护进程状态自定义创建邀请复制链接已复制邀请链接待使用的邀请取消邀请当前会话无权管理访问本机直连桌面应用移动应用浏览器命令行MCP 客户端外部智能体（MCP）没有已连接的外部智能体连接外部智能体（MCP）…名称笔记本上的 Claude Code只读查看工作区、智能体、定时任务和对话受监督还可启动、发消息和停止在执行危险工具前请求批准的智能体完全访问还可管理工作区、终端、定时任务和跳过批准的智能体登录有效期创建登录监听地址隧道网络地址上的明文 http 会以未加密方式发送令牌。请使用隧道或回环地址。请立即复制命令：令牌只显示一次。Claude CodeCodex CLI在运行 Codex 的 shell 中保持导出 KAJI_MCP_TOKEN其他 MCP 客户端复制命令已复制已过期正在创建工作区…正在启动智能体…正在发送提示词…加载更早的消息正在载入消息正在更新消息正在重新连接无法刷新智能体历史记录。重试跳转到提示词还没有提示词标记为已读标记为未读待处理草稿进行中稍后处理已处理完成都处理完了现在没有需要你处理的事。稍后处理1 小时后3 小时后今晚明天下周无限期自定义…立即取回稍后处理至时间请选择一年内的未来时间。需要权限有问题待回答失败等待用量限制重置待审阅运行中正在写代码正在跑测试正在编译正在阅读正在执行命令等待中已推迟空闲静音通知取消静音保留在列表中，但不发通知1 小时直到明天始终通知已静音颜色无紫罗兰天蓝翠绿橙色粉色靛蓝青色红色琥珀蓝色通知启用通知在此设备上接收来自智能体和终端的通知此设备上的所有通知均已暂停播放声音收到通知时播放声音提示音系统默认风铃铃声轻响选择文件…试听无法播放该提示音音量测试通知发送已发送未显示Kaji 通知已开启智能体和终端会像这样通知你。事件智能体需要权限审批、计划与提问智能体出错当智能体因错误停止时智能体需要处理智能体已完成当智能体完成一轮回复时终端等待输入当终端中的智能体等待输入时终端命令完成当终端中的智能体完成时静音工作区的请求工作区或智能体静音时，权限请求和提问仍会通知系统权限已允许已在系统设置中拒绝请在“系统设置 › 通知”中为 Kaji 打开通知。此平台不支持允许无法连接守护进程，请打开智能体处理。该请求已被处理或已变更。智能体显示运行中或等待你处理的智能体。实时活动在锁屏上显示运行中智能体的标题在锁屏上批准显示较短的命令，并提供“仅允许一次”和“拒绝”显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效等待批准等待回答已完成正在发送…未确认，请打开 Kaji 处理。Kaji 运行时有效没有运行中的智能体智能体工具为智能体提供 Kaji 工具由 Kaji 启动的智能体可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。编排智能体、消息队列和提供商工作区工作区、脚本和终端定时任务拉取请求电脑操作浏览器可视化回复智能体在对话中展示的图表、表格和示意图跟随主智能体默认提供商详情启用已停用可更新已是最新版本无法确定更新状态更新刷新模型检查更新诊断移除在选择器中显示的模型复制ACP 智能体筛选智能体添加已添加请输入配置方案名称MCP 服务器必须是 JSON 对象编辑配置方案编辑配置方案描述模型模式思考强度MCP 服务器（JSON）任务后台任务Shell监视心跳后台停止正在停止…归档已完成打开归档移除分离分离子智能体？父智能体运行中空闲等待重置已完成失败已取消等待审批暂无活动打开子智能体记录旁聊旁聊在旁聊中提问添加到对话在主视图中打开就这段对话提问快速提个问题，智能体会继续工作。旁聊还没有回答先打开一个智能体，再开始旁聊先打开一个智能体，再压缩对话AnyTLS 服务器断开了连接，请检查 AnyTLS 密码。旁聊正在等待你的回答在分屏中打开切换智能体分屏交换在主视图中打开取消分屏还没有消息。给这个智能体发消息没有可以并排打开的其他智能体Worktree 初始化运行中已完成失败待批准正在初始化此 worktree…Worktree 初始化失败。此仓库的初始化命令需经你批准后才会运行。详情运行初始化已链接已跳过：位于仓库之外已跳过：主检出中不存在已跳过：不是目录已跳过：未被 git 忽略已跳过：Worktree 中已存在已跳过：无法创建链接重新运行待批准的命令此工作区的 worktree 文件夹已不存在。此工作区已归档，其 worktree 已被移除。恢复 worktree工作区文件夹已不存在。此工作区所属的项目已不存在。源仓库已不存在，无法恢复 worktree。合并压缩合并变基合并自动压缩合并自动合并（合并提交）自动变基合并关闭自动合并已开启自动合并已关闭自动合并提交钩子失败推送被拒绝合并因冲突而暂停变基因冲突而暂停拣选因冲突而暂停存在未解决的冲突补充说明（可选）发送给交给智能体修复重命名分支归档工作区交付交付这些工作？代理：新代理交付中批准作答停止让 agent 解决审阅改动提交并推送提交…发布把失败的 check 交给 agent合并归档合并方式压缩合并合并提交变基合并Stash强制推送更多交付操作不是 git 仓库HEAD 处于分离状态需要先 rebase草稿无法合并已是最新没有改动没有 remote尚未推送在默认分支上已经打开正在提交…正在推送…正在合并…正在拉取…正在 rebase…正在 stash…已推送已提交已拉取已 rebase已 stash执行 Ship 主操作查看完整输出输出提交改动重整提交查看提交重整改动了代码重置到之前的 HEAD保留重置到之前的 HEAD？已保留重写后的提交基准分支关闭提交差异失败的任务此检查没有可用的失败任务日志在浏览器中打开将日志交给智能体评审暂无评审或评论分支 vs base隐藏空白更改二进制文件不显示文件过大，无法显示差异超出大小上限，部分文件仅显示统计最近一轮轮次进行中还没有带检查点的代理轮次该轮次的检查点已不在仓库中共享工作树：本轮期间其他代理也在此运行，其改动也包含在内隐藏测试文件顺序顺序：目录树顺序：重要性应用更新后的文件顺序较大的生成文件改动未加载改动前改动后改动太多，此文件未加载加载差异只有测试文件有改动已更改的文件复制路径在编辑器中打开查看此版本只读，这次改动之后的内容已查看已变更折叠文件展开文件展开或折叠文件夹查看本轮改动动态还没有评审或评论正在加载动态…检查项添加到对话检出已过时已批准要求修改已评论回复输入回复（Markdown）发送回复标记为已解决重新打开评审评审总结（Markdown）评论批准请求修改提交评审评审已提交允许运行脚本打开的 Merge Requests暂无打开的 Merge Request。创建 Merge Request在此对话中运行看板卡片生成正在生成…生成提交说明提交说明（留空则自动生成）Pull Request 标题（留空则自动生成）描述你的改动（留空则自动生成）元数据生成用于生成工作区标题、分支名、提交说明和 Pull Request 草稿的模型与指令模型选择自动手动Kaji 会选择一个可用的快速模型选择 Kaji 使用的模型模型只使用这个模型。失败时 Kaji 不会改用其他模型选择模型指令应用于此主机上生成的所有元数据示例：使用简体中文。标题和提交说明的措辞保持一致。无法更新元数据生成设置自动审查当 Kaji 的安全规则无法自行批准时，用于审查自动模式下智能体工具请求的模型。自动时使用元数据生成的模型审查模型小而快的模型能让审查在 10 秒限制内完成自动无法更新自动审查设置上限等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji agent limits 为单个代理单独设置。单轮时长上限超过后停止本轮单轮费用上限超过后停止本轮每个代理的费用上限达到后暂停该代理的下一轮，直到你调高上限子代理轮数预算用于其他代理创建且未指定预算的代理，用到 80% 时会提醒它子代理 token 预算子代理费用预算关闭磁盘上的文件已更改文件已从磁盘删除本地内容已保留。请选择要保留的版本。打开的副本已保留。覆盖重新加载预览源码在文件中显示这是二进制文件，无法显示。此设备不支持网页预览。新建文件夹创建副本筛选文件...没有匹配的文件终端已完成终端等待输入智能体运行中智能体已完成智能体等待输入重命名终端终端名称在终端中查找查找无匹配下一个匹配上一个匹配从配置新建终端启动对话智能体空白终端终端智能体钩子显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。工作区清理已合并的 PRPR 合并后立即删除对应的 worktree不活跃的工作区关闭不活跃时归档删除 worktree已结束的定时任务已结束的竞技场分支保留含有以下内容的 worktree任何本地文件未提交或未推送的改动未提交的改动编辑定时任务名称和提示词为必填项频率每分钟每小时每天 9:00工作日 9:00每周一 9:00每月 1 日 9:00每月最后一天 9:00自定义 Cron固定间隔仅由事件触发间隔时区目标每次新建智能体已有智能体（心跳）智能体请选择接收提示词的智能体提供方模型模式思考强度最大运行次数运行位置当前工作区每次新建工作区每次新建 worktree完成后归档运行前检查退出码 0 运行智能体，2 跳过本次运行检查超时静默运行仅在智能体请求时通知你Webhook关闭事件Webhook 运行上限达到后暂停该计划地址保存计划后显示仅限本机；外部发送方需先为守护进程开启隧道密钥显示一次重新生成请立即复制，之后不会再显示已显示过；重新生成会替换它已复制拉取请求触发条件有任何变化被合并收到评审或评论有新的 CI 结果由事件触发时，请选择 Webhook 或拉取请求事件触发已结束已暂停运行中失败已跳过静默已提醒已中断启动中正常无响应状态已停止由应用管理在应用外启动用户服务远程主机重启正在重启…停止启动退出后保持运行关闭 Kaji 后智能体继续工作资源警告内存、磁盘或 CPU 不足时在侧边栏提醒。管理内置守护进程下次启动时生效智能体运行时确认退出退出会停止运行中的智能体时需再按一次保持电脑唤醒关闭开启智能体运行时正在保持电脑唤醒运行中的工作更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。空闲、此功能需要更新版本的后台守护进程。请更新或重启守护进程后重试。每日更新重启次数当天超过此次数的守护进程重启会推迟到第二天。守护进程空闲后立即重启此应用需要重启守护进程才能完整工作正在等待运行中的工作结束…正在重启守护进程…上次未能启动；点击“立即重启”再试一次立即重启关闭立即重启守护进程？立即重启会停止以下工作：保留守护进程并退出作为登录服务运行由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用运行中的守护进程负载均衡器客户端和工作进程只连接负载均衡器，由它为每个连接选择守护进程承担所有工作，没有负载均衡器活动排空中更新中等待中失败负载均衡器把所有工作分配到这里负载均衡器不再分配工作到这里，脚本结束后退出正在启动，就绪后负载均衡器会把工作分配到这里最近一次更换守护进程更新此守护进程由启动它的应用更新这不是官方发布版本，不会自动更新正在检查新版本已是最新版本自动更新已关闭已选择本地构建，将保持不变即将进行首次检查立即更新排空回退停止脚本要排空此守护进程吗？负载均衡器会把所有工作转到同版本的新守护进程。智能体、终端和脚本继续运行，已有连接会重新连接。负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。智能体、终端和脚本继续运行，但数据库保持新版本修改后的状态。日志查看日志守护进程日志暂无日志刷新复制日志已复制打开复制守护进程报告守护进程报告已复制命令行工具未安装此版本未包含安装卸载已安装 kaji 命令更新方式自动仅提醒关闭发布渠道稳定版测试版配对链接SSHAnyTLSAnyTLS 服务器或链接AnyTLS 密码证书指纹（仅自签名证书需要）电脑的内网地址配对链接或守护进程密码SSH 主机SSH 端口守护进程端口守护进程密码显示密码隐藏密码SSH 配置主机安装 / 启动 Kaji正在设置…作为服务运行完成设置不支持该主机的操作系统或 CPU没有适用于该主机平台的 Kaji：请在 config.yaml 中设置 remote_install.url_template无法获取适用于该主机的 Kaji 正式版：请检查网络，或在 config.yaml 中设置 remote_install.url_template主机无法下载 Kaji主机的 sshd 禁止 TCP 转发（AllowTcpForwarding）主机密钥已变更：如属预期，请从 known_hosts 删除旧密钥SSH 无法验证主机密钥：请在终端里用 ssh 连接一次，查看原因SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置无法连接主机主机上有更新会打断的工作，未更新其守护进程主机上的 Kaji 比这台电脑上的新，请先更新这台电脑上的 Kaji设置 Kaji 失败代理和终端会继续运行此编辑器无法通过 SSH 打开文件夹此主机上的工作区无法通过 SSH 访问其他主机已连接设备本设备断开目录、git:owner/repo、Git URL 或 npm:包名插件来源运行已安装的插件已安装的插件是受信任且未沙箱化的代码，会在守护进程所在主机上运行。已安装内置运行中启动中失败已停止已关闭详情重新加载插件已重新加载插件已安装最近输出暂无输出钩子可在智能体收到前改写或取消每条提示。可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的智能体不会请求权限。可让空闲的智能体继续工作，最多连续 3 轮。检查更新更新已是最新有可用更新插件已更新仅 Git 和 npm 来源支持更新配色主题默认操作由智能体打开重置视口复制浏览器主机名智能体浏览器工具允许智能体通过 browser_* MCP 工具打开、读取和操作浏览器标签页用量上限重置后自动继续Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续自动发送审查结果审查智能体发现问题并结束后，在被审查的智能体空闲时自动把结果发给它。仓库 kaji.yaml 中的 review.auto_send 优先自动压缩上下文回合结束后若代理的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作自动压缩阈值自动压缩说明摘要必须保留的内容静音取消静音已静音正在转写…语音模式交给语音助手智能体语音助手提供商语言本地语音模型下载重试删除已安装使用中状态机示例备注编排技能未安装已是最新有可用更新安装更新卸载移除保留没有可归档的智能体调整消息顺序移到队首上移下移移到队尾队列已更新，请确认顺序后重试。已从队列撤回恢复到草稿展开消息收起消息编辑该消息已在发送中等待发送分享到 Kaji主机现有智能体新智能体工作区消息搜索智能体没有匹配的智能体主机离线。消息会先等待，连接后自动发送。丢弃发送移除文件此版本的 Kaji 无法接收分享的文件暂存提示词暂存的提示词删除暂存的提示词替换当前草稿？输入框中已有草稿，替换后这段文字将被丢弃。替换发送选项更多…更多对话操作在后台启动发送并新建智能体引导进行中的回合消息已发送附件无法加入进行中的回合，消息已排队恢复提示词以文本粘贴引用在提示词中引用复制提示词链接已复制提示词链接已保存的提示词新建提示词编辑恢复默认内置本主机仓库已修改名称小写字母、数字和连字符标题描述模板变量字段添加字段移除字段标签类型选项，用逗号分隔默认值必填文本多行文本选项是或否数字新智能体设置提示词启动智能体时使用；留空则沿用输入框的选择沿用输入框的选择插入运行请先打开一个工作区再运行提示词另存为提示词…该提示词将从本主机删除，所有客户端都会失去它。你对这个内置提示词的修改将被丢弃。该链接的提示词只包含隐藏字符该链接指向的仓库无法识别请先打开一个项目再使用该提示词链接输入框全局不在输入时列表注意力槽审阅派发栏下一行上一行打开该行选择该行静音或取消静音转到派发栏完成并转到下一个详细程度聊天显示聊天中显示多少智能体的工作完整折叠工具调用折叠轮次聊天大纲显示用于在提示词之间跳转的大纲已思考并查看轮次详情已重置可能已用完已达上限模型账号已达到用量上限取消重置后继续立即继续详情用量已恢复，已自动继续目标目标已暂停目标受阻目标已达上限目标等待用量恢复已达轮数上限，提高上限后可继续。已达 token 预算，提高预算后可继续。暂停继续清除目标先选择一个智能体再设置目标/goal 不能带附件/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标撤销关于 Kaji添加项目智能体归档该项目的工作区连同嵌套工作区一起归档归档工作区上一步克隆克隆到文件夹克隆到主机的主目录（~）关闭左侧标签页关闭其他标签页关闭右侧标签页关闭标签页复制文件路径复制恢复命令自定义切换主题放弃放弃未保存的更改？在面板中查找完成专注模式/路径/到/文件夹 或 ~/projects请选择文件夹操作智能体已归档的工作区按项目分组按状态分组文件导航工作区面板侧边栏分组分组与筛选标签页中断智能体在做什么？描述一个任务派发派发并留在主页搜索项目、所有者、路径或分支按仓库所有者分组其他项目没有匹配的项目草稿搜索本地分支默认分支没有匹配的本地分支项目工具项目主机主机所有主机离线智能体工作树其他位置…管理项目…待查看更多操作试用演示上一轮回复回复智能体填写理由并拒绝显示全部分组新建终端切换审阅切换终端工作区标签新建窗口下一步下一个标签页下一个待处理的工作区下一个工作区无项目项目之外没有最近的智能体会话选择主题确认设置选择项目选择默认智能体暂无可用智能体暂时无法获取配对码添加自己的项目，或在下一步试跑示例。首个任务运行示例任务Kaji 演示智能体会在这台主机上创建并总结一个临时项目，无需账号或 API 密钥。运行任务填入示例概括这个项目的用途和运行方法，不要修改任何文件。此任务会使用你的服务商账号，可能产生费用。请先完成设置，在首页确认附件或智能体数量后再发送。默认智能体欢迎使用 Kaji打开在新窗口中打开面板父文件夹用手机上的 Kaji 或 Paseo 扫描配对码，离开电脑也能跟进智能体。已置顶置顶工作区请按键…上一个标签页上一个工作区已停用未安装就绪提供方设置正在读取智能体历史…录制快捷键重新加载智能体重命名搜索仓库或 owner/repo请输入仓库GitHub 仓库全部重置恢复默认该智能体没有可用的恢复命令在文件中显示搜索文件正在搜索文件…搜索快捷键选择全选显示更多跳过根据智能体历史推荐克隆文件夹新建文件夹ClaudeGhostty午夜纯黑主题锌灰取消分配未分配有未提交的更改撤销完成、稍后处理或归档部分本地文件未能检查新功能键盘快捷键主页（原 Bots）保留旧快捷键已复制智能体链接复制智能体链接已归档提及命令和提示词技能Issue 和拉取请求机器人新建机器人新建机器人群组持久化 AI 队友创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。主页工作项记忆与人设访问记忆连接器与权限暂停恢复已暂停巡检建议巡检发现的建议暂无待处理建议，点击「巡检建议」进行只读扫描。采纳忽略需要你确认目前没有需要你处理的问题。进行中等待中计划中已关闭回复并唤醒该机器人...发送回复交给我处理转交机器人关闭给这个机器人发消息...发送新建工作项工作项标题...添加人设 (SOUL.md)记忆 (MEMORY.md)整理记忆记忆已整理记忆已经很整洁，无需改动撤销上次记忆修改记忆主题能力技能 (skills)权限模式执行前询问允许编辑文件自动模式完全自主外部连接器添加连接器轮换密钥新的 Webhook 签名密钥（仅展示一次）谁可以提问仅你可以向此机器人提问。允许访问仅限本人成员发消息，输入 @ 提及机器人或 @all...直接发消息开始多机器人协作，或输入 @ 指定成员 / @all 全员回复。从零创建24 个模板从目录导入全部编码发布支持规划运维使用模板名称标识 (@handle)职责说明源目录路径扫描目录导入机器人（定时任务默认暂停）将会导入保留在原处（永不导入敏感凭证）创建机器人群组机器人启用机器人在侧边栏显示机器人并运行巡检和记忆整理。关闭时不会删除磁盘上的机器人目录。默认权限模式默认巡检间隔默认记忆整理频率每天每周关闭留空则自动生成可选：粘贴来自其他机器人工具的回复...主题标识Markdown 笔记内容...技能标识技能说明 (SKILL.md)...#频道名 或 org/repoU12345 或 @用户名显示名称机器人实时对话新对话派发隔离 Worker开始巡检中…它的事项、建议、连接器和访问规则都会被删除，文件夹保留在磁盘上。群聊记录会被删除，成员机器人保留。清空聊天记录？交给独立 git worktree worker 的编码任务...活跃 Worker机器人目录转交机器人...复制关闭打开完整对话全部机器人已跳过密钥已脱敏行数已保存 SOUL.md已保存 MEMORY.md已恢复上一版 MEMORY.md复制链接管理成员请先创建机器人后再添加成员。机器人设置巡检周期记忆整理群组可选的工作区标题创建隔离 Git Worktree在独立分支上运行此智能体，不影响主工作目录feat/my-task（留空则自动生成）初始提示词（可选）描述此工作区智能体的首个任务...提供商 ID启动命令服务器 ID守护进程版本宿主机器源目录目标目录同步切换提供商移除泳道任务集成通过 gh CLI 从当前活动仓库自动加载。在 Kaji 守护进程主机上配置 LINEAR_API_TOKEN，即可在 GitHub Issues 旁显示 Linear 任务。刷新 Linear 任务在守护进程主机上配置 JIRA_BASE_URL、JIRA_USER 和 JIRA_API_TOKEN，即可显示 Jira 任务。刷新 Jira 任务克隆 GitHub目录Worktree查看项目结构审查 Git 差异测试权限审批流程停止并发送消息已离开队列复制为新草稿已取回草稿有新输出立即发送移除排队消息移除附件PR 标题PR 描述草稿 PR正在读取更改正在读取提交重试没有及时响应此工作区暂无 Git 提交推理当前平台不支持内置 WebViewSTT 接口地址TTS 接口地址推送令牌Webhook 地址文件关闭窗口编辑重做剪切粘贴视图切换全屏群聊设置回复模式主控协作全员回复仅 @提及主控机器人自动分配机器人互转上限关闭@all唤醒群内所有在线机器人回复回复转入单聊清空对话正在回复...主控共享目录智能协作对话工作项共享记忆设置与成员设置只读归档保留历史对话、共享文件与转入单聊，暂停在群内发消息。该群聊已只读归档。可在「设置与成员」中恢复发言，或直接转入任意机器人单聊。群共享记忆 (SHARED_MEMORY.md)群共享文件暂无共享文件。你与群内机器人可将方案、清单或笔记保存在此目录。文件名.md输入共享文档或 Markdown 内容...接力暂无群工作项。机器人在群聊中创建的任务与待确认事项会汇总在此。主机器人主设为主机器人可统筹其他机器人、按需新建专家并直接为你创建和发起群聊。默认主机器人未指定已复制回复朗读从此处分叉回退到此处显示消息跳到最新查看差异调整工作区窗格大小复制 URL交互式终端清除捕获显示或隐藏值删除标签每日安全审查运行测试并报告回归# 群组共享记忆\n\n- 记录本群组所有机器人共享的决策、约定和上下文。例如 npm install正常不可用出错本地记录这台电脑上未登录未安装未报告用量配额登录已过期，请打开智能体或重新登录。提供商限制了读取用量的频率无法从提供商读取用量远程桌面关闭远程桌面拖拽模式：拖动时按住鼠标滚动模式：拖动即滚动滚动拖拽键盘关闭提示正在连接…取消传输文件已传到对方电脑的桌面文件已存到“下载”文件夹正在控制已断开开启远程控制在电脑上请求授权重新连接这台电脑上的 Kaji 需要更新才能远程控制这台电脑不支持远程控制这台电脑没有开启远程控制这台电脑还没有允许屏幕录制或辅助功能输入要发送的文字正在被远程控制断开正在被远程控制允许远程控制已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘允许 Agent 操作这台电脑Agent 和 Bot 可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点屏幕录制辅助功能：鼠标和键盘已允许未允许无需授权请求授权结束远程控制设计新建设计网页应用原型幻灯片项目风格沿用原风格描述你想设计的内容、目标用户和关键操作。描述新版要修改的地方…生成设计生成新版在项目中实现让智能体修改项目代码？手机宽度全宽点选元素运行原型脚本刷新设计编辑 HTML等待智能体生成文件无法预览该 HTML 文件。智能体已停止，未生成该文件重试该文件已不在工作区中。取消选择风格类型设计文件OpenDesign 风格想设计什么？工具暂无 HTML 设计文件后退前进终端工具窗口隐藏终端全部全局搜索审阅为规则执行依据额外说明MCP 服务器提供商还会自行读取 CLAUDE.md 等文件，这里不列出。应用于以下范围的新任务所有主机当前项目当前主机新建规则原规则建议正文理由采纳并用于后续任务拒绝稍后审阅原规则已变化，请重新选择后对比。任务规则停用启用前往相关设置主要任务中断条件预期变化跳转目标验收步骤默认运行中失败只读实测结果或测试记录通过未通过待验收验收交付原稿添加状态历史版本保存验收结果设计或接收人已变化，请重新打开核对。星港地图任务手册自由探索星门广场项目档案馆招募庭院调度观测台钟表工坊信号站制作台CEO，欢迎回到星港。挑个项目，或者去工作室招募团队吧。为下一次任务选择仓库，也可以把新项目加入档案馆。和员工交谈、招募一位专家，或创建协作小组。找到需要你拍板的团队，检查交付后再做决定。和员工对话、审阅变更，或直接动手改进产品。安排下一班工作，或为重复任务设计工作流。连接电脑、配置团队模型，或调整操作偏好。返回星港探索进度星港探索者指令选择目的地交谈主机点击角色或按 F 交谈，WASD 行走，Q/E 转向。前往查看详情产品工作室会话档案资源账本装备小队路线通信七枚失落的星晶走近各地的金色星晶，集齐七枚唤醒飞行伙伴。星晶已拾取星羽加入了队伍跳跃主机工具WASD 移动    Q/E 转向    空格 跳跃    M 地图星港公会的委托要做点什么？先去档案馆选项目，再找露娜组队吧。选定据点选定队长到制作台找肯准备委托听取小队汇报确认派遣小队演练模式会在电脑上创建小队和工作区，不修改项目文件。启动时打开主机工具启动时进入星港下一个上一个月夜庆典晨钟响起再接一单去星门广场找米拉为星港筹备一场月夜庆典。请分工并汇总小队的策划方案。体验月夜庆典委托海滩日落白昼西码头海风湾彩色小屋向西走向东走展开星图庆典灯火已解锁游戏展厅策划演示路线，确定展示重点和体验目标。IP 画廊整理角色立绘、世界观和展陈方案。互动演示制作可操作的演示版本，验证核心体验。发行运营商务会议室咖啡厅品牌前台研发进度台查看当前项目进度和待验收的工作。游戏策划设计玩法、关卡路线和试玩验收标准。角色原画设计角色造型、配色和原画设定。客户端实现操作、玩法和客户端表现并验证。服务端实现服务逻辑，在本地验证接口与数据一致性。测试机房复现问题，执行回归测试，记录结果和风险。3D 与动画制作模型、绑定和动作，检查导出结果。设备实验室验证各设备的输入、画面和性能。构建中心版本验证检查本地安装包、版本与完整性。录音棚编排配音台本、音效和混音方案。试玩区试玩当前版本，和同事讨论体验。导入桌面应用 OAuth JSON选择从 Google Cloud 下载的桌面应用客户端 JSON。前往 Google 授权断开本机连接管理 Google 授权云端硬盘 · 文档 · 表格 · 幻灯片查看文件信息，创建文件或文件夹查看邮件头，管理草稿，确认后发送查看和创建自己日历中的活动请在浏览器中完成授权请选择有效的 Google 桌面应用 OAuth 客户端 JSON。授权未完成或已过期。请重新连接并允许所选权限。无法访问系统安全存储。请检查必填内容、收件人或开始时间。请求失败。重试写入前请先到 Google 核对结果。请检查 Google Cloud 中的 API 启用状态和账号权限。草稿已变更或不可用，请在 Gmail 核实。处理中…暂无记录标题新建文件夹开始时间 · YYYY-MM-DD HH:mm时长（分钟）收件人邮箱邮件主题邮件正文保存到 Gmail 草稿箱核对邮件确认发送邮件已发送已保存到 Gmail 草稿箱已创建 · 在 Google 中打开仅移除本机连接？已有 Google 文件和草稿会保留。Meet 链接可能稍后才会显示在日历里。Kiln + Stage · 建模与动画Stage 导出 MP4在文件夹中查看 MP4NSGo Stage · 影片封面影片封面未找到渲染器，请安装包含 kaji-stage 的桌面版。从模板新建星环街机角色场景打开 GLB查看 3D 模型正在加载模型…无法显示此 GLB，请使用资源内嵌的有效模型。无法读取模型文件。工作区预览上限为 16 MiB。请在设计部打开本机副本。GLB 文件不能超过 128 MiB。当前无法渲染 3D 模型。放大缩小重置视角构建或检查本机文件Kiln 源文件 · GLB · glTF · OBJ · STL请先在本机安装 Kiln，再重新打开建模室。请选择 Kiln 场景、CAD、雕刻、装配源文件或支持的模型。建模需求填入设计派单使用 Kiln 制作该模型。先读 kiln spec scene，在 assets/kiln 的新子目录编写可编辑源文件和材质。检查源文件，导出 GLB 并执行 check、inspect 和 views。交付源文件、GLB、六视图的路径与三角面、材质、绘制次数，不覆盖已有资产。可编辑的 Kiln 源文件、通过检查的 GLB、六视图与模型统计查看源文件打开成果目录另存 GLB重新构建三角面材质绘制次数构建超过 5 分钟。已取消构建六视图验收GLB 已保存本机建模练习模式不会执行真实建模派单。公司立项1F 立项 → 2F 策划 → 4F 美术 → 3F 开发 → 5F 测试、发行、运维、客服、数据 → 1F 财务确认立项并排队长期目标长期目标（选填，结算时增加一次分析）长期目标最多 500 字。结算时总经理会分析一次，计入本轮预算。发布、结算和下轮立项均由你审批。仅结算本轮总经理建议经营轮次目标已达成暂缓立项下一轮计划累计已上报费用下一轮已立项下一轮预算 USD（必填）沿用当前项目、团队和检查命令。批准后立即排队，发布和结算仍需你确认。结算并批准下一轮读取未关闭议题已暂停每日演练公司运营晨会待处理知识库预算公司月预算 · 美元部门月预算 · 美元每日轮次上限今日已用轮次未报价轮次留空取消上限，美元费用在每轮结束后更新。保存预算预算已保存搜索近期决策导出源码 ZIP加入待办已加入待办有项目需要你处理项目复盘已完成暂无待处理事项暂无匹配记录预算暂停负责人冲突受阻进行中待审批提案排队中交给总经理内部交接自动审批，各阶段按设定次数返工。除非预先批准，发布候选和结算由你审批，不自动发布。请选择 Git 项目，填写检查命令，并设置美元预算或轮次上限。总经理审批收回托管停止当前工作，保留已有成果。此项目后续每个阶段都由你审批。已改为逐阶段人工审批等你审批已要求返工经营报告暂无托管项目早会计划经营日报每周复盘当前进展项目预算 USD（或设置轮次上限）请先切换到单个主管，再开启托管。检查通过费用未确认的轮次取消本阶段及后续阶段总经理负责立项，同配置的部门主管优先接单。逐项验收后交接，不自动发布。加入队列排队中暂停排队已暂停恢复排队加急延后撤单交接留言调度异常协作网络财务复盘未计价总经理重启后续接安全断点补齐空缺主管（最多 7 人）项目 / 来源交付部门负责人状态 / 成本项目预算 USD（留空不限额）经营分析平均交付返工财务部人事部行政部核对项目支出、预算差额和缺失凭证核对团队编制，制定招聘和培训计划安排办公资源、采购计划和内部服务主持立项，确定负责人、预算和验收标准查看项目进度和评审结论制定玩法规则、关卡流程和验收标准制作交互原型，标注状态与反馈评估技术风险和实现成本划分版本范围和里程碑整理访谈和试玩证据编写剧情分支和角色对白跟进制作清单与依赖安排迭代和人力排期制定质量门槛与验收用例评审方案，记录取舍和待办试玩原型并收集反馈追踪构建与联调状态优化引擎、内存和渲染管线验证材质、着色器和美术工具实现客户端功能并运行回归测试实现服务端接口并验证容量测量帧时、内存与性能瓶颈开发编辑器与自动化工具验证平台兼容性与输入适配检查流水线和构建产物复现延迟、断线与同步问题联调客户端与服务端接口验证多人联机体验查看美术作品和制作进度绘制镜头分解与演出节奏绘制角色原画与三视图制作场景模型、拓扑和贴图制作粒子特效与技能演出检查渲染队列、采样和成片采集动作，修正骨骼与关键帧绘制界面组件和交互状态整理资源版本和引用关系制作音效并检查混音层次录制对白，检查底噪与电平审看动画节奏和镜头衔接监控验收和发行准备进度按需求验收并记录阻塞缺陷制作商店截图与宣传素材编写自动化测试并复查失败准备候选包、更新说明和回滚方案分析使用数据与目标偏差规划渠道活动与投放素材复现设备问题，起草客服答复核查运行指标和故障恢复流程检查合规要求和发行风险评审上线条件和阻塞项收集玩家反馈和可用性问题桌面宠物暂时隐藏桌面宠物设置…侦察员工匠飞行员创始人Dock 图标冰蓝薄荷日落紫藤午夜原版轮次上限每轮可用轮次，含失败轮次（可选）设计验收开发前执行（可选），例如 kiln check assets/ship.glb美术总监游戏制作人独立质检通过返工需确认试玩评审试玩命令（可选），三方各达 8 分才通过项目信号只读命令，例如 gh issue list --limit 20检查通过的发布由总经理签收预批准轮数按同一预算自动续做的轮数，0–10每阶段返工次数交付到项目项目分支代岗阶段已用轮次部门负责人模型例如 engineering=codex/gpt-6.3-astra, design=claude单轮超时分钟，默认不限检查超时监测信号每隔几小时重读信号，0–168创建草稿 PR推送分支并创建草稿 PR？正在创建草稿 PR…重试创建草稿 PR查看 PR待你执行的外部操作待处理执行中已完成失败已忽略执行按原样执行这条命令？忽略外部操作游戏工作室从玩法策划、研发、美术到发行。软件公司从产品规划、研发、设计到上线。设计公司把客户需求变成品牌、网站和营销活动。内容工作室制作并发布视频、文章和播客。产品展厅规划演示路线，确定重点功能和目标。客户案例整理客户故事、截图和成效。体验沙盒制作可运行的演示，验证核心体验。产品规划产品中心查看路线图进度和评审结论产品管理编写需求、用户故事和验收标准原型设计制作流程原型，标注状态与反馈技术统筹评估技术风险、工作量和系统设计路线图规划划分版本范围和里程碑用户研究整理访谈、反馈和使用数据需求文档撰写规格说明、边界情况和验收要点项目协调跟进需求与跨团队依赖迭代规划安排迭代和人力排期质量规划制定质量门槛与测试用例评审室评审方案，记录取舍和待办创意休息区交流初步想法并收集反馈研发工程研发中枢追踪构建与集成状态平台架构设计公共模块、数据模型和接口设计系统实现公共组件、设计变量和主题前端实现页面和功能并运行回归测试后端服务实现接口并验证容量性能实验室测量延迟、内存和查询性能开发工具开发内部工具与自动化平台适配验证系统、浏览器和设备兼容性构建与持续集成检查流水线和构建产物安全工程检查认证、密钥和依赖安全联调室联调前后端接口结对编程室结对攻克难点并审查代码设计设计展廊查看设计稿和制作进度产品设计梳理用户旅程、页面和流程界面设计设计版式、配色和字体插画与图标绘制插画、图标和空状态动效设计设计转场和微交互设计研究验证设计、对比度和无障碍视频制作制作演示、教程和功能导览视频界面文案撰写界面文案、帮助说明和错误提示资产管理整理资源版本和引用关系声音与触感设计提示音和触感反馈录音棚录制配音，检查底噪与电平演示室审看演示并收集设计意见测试发布发布中枢监控验收和发布准备进度验收测试按需求验收并记录阻塞缺陷应用商店页准备截图、介绍文案和预览视频自动化测试编写自动化测试并复查失败发布管理准备候选版本、更新说明和回滚方案产品分析分析使用数据与目标偏差产品营销规划发布宣传和渠道素材客户支持与设备实验室复现客户和设备问题并起草答复稳定性保障核查服务健康和故障恢复流程合规审核检查隐私、许可和发布风险发布评审评审上线条件和阻塞项内测实验室收集内测反馈和可用性问题提案展厅规划提案流程，确定亮点和目标。获奖作品廊整理过往案例、案例视频和获奖作品。概念实验室快速制作样稿，验证核心创意。策略规划客户中心查看客户项目进度和评审结论客户策略把需求拆成目标、受众和验收标准概念设计构思创意方向和情绪板创意总监确定创意方向、工作量和风险客户规划规划阶段、交付物和里程碑受众研究分析受众、市场和竞品资料品牌叙事撰写品牌故事、语气和口号项目支持跟进客户需求和审批人员调配按项目和截止日期调配人手质量规划制定质量门槛与检查清单提案室预演提案并记录意见工作坊开展工作坊并收集客户意见制作执行制作中枢追踪制作物和交付进度网站开发开发官网、落地页和专题页设计技术制作互动和沉浸式原型前端实现实现页面和组件并运行回归检查内容系统与集成配置内容管理系统、表单和第三方工具性能实验室测量加载时间和页面性能制作工具搭建模板和自动化流程平台适配验证浏览器、设备和邮件客户端构建运维检查流水线和构建产物托管与无障碍检查托管、隐私和无障碍联调室联调内容、代码和埋点原型实验室试用互动原型创意制作作品展廊查看作品和制作进度品牌形象设计标志、配色和品牌规范插画绘制插画、主视觉和图标三维与包装制作产品模型和包装设计动态图形制作标志、标题和社媒短片动效制作实验室检查渲染、打样和印刷输出摄影策划拍摄并修图版式与字体设定网格、字体和页面版式资产管理整理素材版本、授权和引用声音设计制作配乐、音效和混音录音棚录制配音，检查底噪与电平放映室审看成片和节奏验收交付交付中枢监控审批和交付准备进度校对审稿对照需求校对并记录阻塞问题作品集与案例撰写案例介绍和作品集页面自动化质检自动检查链接、设备和埋点交付打包终稿、交接说明和回滚方案活动分析对比活动效果与目标公司营销推广公司作品并开拓新业务客户支持与设备实验室在设备上复现客户问题并起草答复客户运营跟进已上线项目、长期合约和修复品牌合规检查品牌规范、版权和披露要求客户评审评审交付物并记录客户签收反馈实验室收集用户反馈和可用性问题首映厅规划首映片单，确定看点和目标。作品库整理往期系列、片段和高表现作品。样片工作室制作短样片，验证核心形式。编辑部编辑中心查看选题进度和评审结论选题策划确定切入角度、受众和验收标准形式设计设计节目形式、板块和系列结构总导演确定系列方向、人手和风险发布日历安排各期内容和发布日期受众研究分析受众兴趣和往期表现脚本创作撰写脚本、大纲和采访提纲制作助理跟进需求、信源和参考资料排期管理安排拍摄、人员和截止日期质量规划制定文风、准确性和审核要求编剧室拆解故事并记录待办创意休息区交流初步想法并收集反馈内容制作制作中枢追踪稿件、拍摄和交付进度制作流程规划导入、剪辑和交付流程图形模板制作标题、图表和缩略图模板剪辑剪辑正片并对照选题检查流媒体与托管配置订阅源、播放器和托管编码实验室检查码率、格式和播放制作工具搭建模板和自动化流程平台适配核对各平台规格和限制渲染运维检查渲染队列、文件和导出版权管理核清音乐、素材和图片版权审片室审看剪辑版本并记录修改意见直播实验室排练直播并检查设备后期制作作品展廊查看剪辑版本和后期进度分镜设计绘制镜头分解与节奏插画绘制插画、封面和主视觉场景与布景设计布景、背景和场景视觉特效合成特效、标题和转场调色为素材调色并统一镜头拍摄拍摄正片、采访和空镜标题与字幕制作标题、字幕和翻译素材库整理文件版本和引用关系声音设计处理人声、添加音效并平衡混音录音棚录制旁白，检查底噪与电平放映室审看剪辑版本和节奏审核发布发布中枢监控审核和发布准备进度事实核查核实观点、引语和数据并记录阻塞问题频道设计制作缩略图、横幅和社媒卡片自动检查自动检查响度、字幕和元数据内容发布定时发布并准备更正方案受众分析对比播放、互动和目标宣传推广规划渠道、简报和推广社区与设备实验室在设备上检查播放并起草观众回复频道运营监控订阅源、上传和频道状态规范与合规检查诽谤、隐私和披露风险首映评审评审发布条件和阻塞项观众实验室收集观众反应和困惑点选择语言设立公司公司类型楼层每个房间的专员员工使用的语言你的语言不限工作室公司新委托办公室默认团队人数托管单轮超时非托管的单轮不限时集群成员集群并行回合练习办公室开门时间各阶段负责人公司周期招募负责人时使用的名字只有可以管理此主机的设备才能更改公司设置。此主机的守护进程不支持公司设置，更新后即可更改。返回起身实时大屏查看雕塑查看立绘项目看板座位查看部门公司总览近看中央控制室控制室全层总览全部楼层当前楼层全部思考中待处理异常已完成输入指令或实时引导…输入要派发的任务简报…向所有活跃团队广播指令…派发任务全员广播召集会议调岗自动分配独立智能体输入回复…回复批准复检无匹配员工点击 3D 角色或左侧列表成员指令已下达广播已下达已调岗对话已安装启用智能体安装失败。请检查包管理器和权限，或在主机上执行上方命令后刷新。仍未找到 CLI。请检查主机的 PATH，或在提供商设置里指定程序路径。登录检查登录状态已登录未能确认登录状态。请重新登录或测试连接。登录命令已完成。请测试连接以确认模型权限。请在智能体所在的主机上执行请在主机上通过智能体自身的登录流程授权，再测试连接。测试连接向所选模型发送一条简短的测试请求，可能产生费用。连接成功，模型已回复请求失败。请检查登录状态、模型权限和网络后重试。请求超时。请检查网络后重试。回复不符合预期。请检查登录状态和模型权限后重试。模型不可用，请刷新模型列表后重新选择。刷新模型失败。请检查登录状态，或选择已有模型。都市云朵咖啡馆繁花公园像素街机厅灯笼夜市黑胶音乐屋星河天文台电车站点白天夜晚进入回到街上按订单顺序调制饮品浇水会切换这格和上下左右的花，点亮全部九格。每次翻两张，找齐三对图案。买下小吃，刚好花完手里的零钱。从左到右弹出这段旋律。旋转轨道，把三颗星都对准正上方。已盖章再玩一次重试从头再来浓缩牛奶冰块樱桃面包披萨印章印章未能保存到本机。声音不可用任务任务验收处理请求已允许一次已拒绝已回答所有人部门召集会议新分支重新连接重新配对粘贴配对链接电脑添加电脑刚刚刚刚断开继续查看全文回答请求运行命令请求改文件问你一个问题计划等你确认等你验收失败了已始终允许已批准已验收下一个请求团队新对话全部等你进行中新结果失败已延后完成稍后正在工作置顶这里没有内容待发送最后在工作昨天周一周二周三周四周五周六周日丢弃这个任务？发消息拒绝并说明原因等你批准查看改动提交并推送合并让它修检查进行中立即插话排队选择文字存为规则从这里分叉从这条消息分叉？回到这里回到这条消息？照片拍照文件项目文件命令权限暂存草稿发给新智能体本轮改动未提交已暂存隐藏测试忽略空白标为已看自己写说明只提交思考搜索打开网页运行命令派出子智能体今天验收昨天验收上一处下一处模型用时Token费用详情立即发送撤回编辑待发送搜索步骤其他进行中键盘评论提交本月花费给智能体的指令显示全部改动范围没有终端要做什么？开始群发开会连接后发送选择项目选项查找人或智能体新任务查找稍后分支上下文记忆部门改动提交与 PR更早任务单群聊运营招聘新机器人新群聊空闲智能体新智能体导入会话清理份数未推送未提交模型权限全部看板对比已归档分组与筛选选择没有正在对比的内容采用昨天代码智能体连接正在连接局域网重试重新扫描地址移除电脑未设置模型服务接口类型按模型自动选择服务地址API key留空则沿用已保存的 key请输入这个服务的 key请先在提供商设置里配置模型服务，然后刷新。连接地址访问码留空则沿用已保存的访问码请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。在终端里登录已登录未登录无法确认登录状态画布显示名称此工作区中没有正在绘画的集群。无法加载画布。节点运行中排空中更新中失败检查中…CPU内存负载1 分钟平均自动自动选择电脑下一个任务在此运行可以接收任务不接收自动任务：已关闭不接收自动任务：正在重启不接收自动任务：没有响应自动任务接收自动任务Kaji 会在最空闲的电脑上开始任务。这些上限为本机的其他工作保留余量。同时运行的智能体CPU 上限内存上限保留的磁盘空间默认正在打开文档…此文档受密码保护或为旧版 Office 格式，无法显示。此文档没有离线副本。请更新此主机上的 Kaji 以保存 Office 文档。演讲者备注图表（无法显示）图片（无法显示）对象（无法显示）无法显示此幻灯片。无法显示此工作表。工作表值或 =公式编辑文本",
+var textsZhHans = i18n.NewTexts("Kaji扫描电脑上显示的二维码来配对。用于语音输入消息，以及在会话中对话。把你说的话转成文字。连接同一网络中的电脑。简体中文语言跟随系统工作区项目会话历史定时任务自动化插件设置新建工作区打开项目命令中心搜索工作区、会话、项目或操作...搜索…  >动作  @会话  #PR  ,设置  label: host: is:archived没有匹配的命令筛选工作区...暂无工作区打开项目或创建 worktree 以开始使用编程智能体。全部标签清除标签筛选已固定进行中已归档切换侧边栏切换资源管理器本机已连接连接中...已断开尚未连接到守护进程已通过链接配对新主机连接出错添加主机配对设备移除主机使用电池需要更新重启守护进程停止守护进程启动守护进程切换主机对话终端编辑器审阅PR浏览器脚本仓库此工作区没有仓库视图有会话正在这里工作仍然继续会话正在工作，操作未执行文件在此期间有改动，未写入连接已断开。如果未提交的改动不见了，请查看最新的贮藏文件新建标签页关闭标签页向下分屏并排审阅关闭分屏启动中空闲运行中错误已关闭需要确认新建会话停止发送排队回退分叉归档重新生成标题这个标题是你设置的。Kaji 会根据第一条提示重新生成标题，不会保留你的标题。替换标题在其他主机上继续…在其他主机上继续主机没有已连接的主机。请在“设置 → 主机”中添加。移动复制此处的会话将变为只读，并链接到新的会话。此处的会话保持不变。正在统计改动…正在打包改动移动失败移动已取消取消移动重试会话必须空闲，且没有排队或等待回复的内容。会话所在的文件夹不是包含提交的 git 仓库。该仓库没有 origin 远程。包含 Git LFS 文件的仓库只能留在本机。包含 git 子模块的仓库无法移动。请先解决合并冲突。查看镜像到本地检出…镜像到本地检出本地检出此仓库的一个干净检出所在的文件夹选择…正在检查本地检出…实时一次持续跟随会话的提交和改动，直到你停止。修改本地检出会暂停镜像。复制工作区当前的状态。开始镜像实时同步中已应用一次镜像已暂停检测到本地修改改动过大，请先推送分支同步失败暂停继续停止镜像更多工作区操作分屏在外部编辑器中打开标签任务在自动化中打开拒绝检查未通过存在合并冲突落后于基础分支由此会话创建未找到，或当前登录账号无权访问已被限流，稍后重试无法读取状态删除复制新消息会留在队列中，直到上限被调高。调高上限继续一次新上限分钟轮tokens思考过程输出开始对话描述任务、使用 @ 引用文件或输入斜杠命令。让会话在这个工作区中执行任务...提供商模型模式思考深度添加附件语音输入停止语音听写 · 长按进入语音对话会话配置斜杠命令请求权限仅允许一次始终允许拒绝聚焦注意力槽批准，或打开下一个工作区批准下一张上一张回到输入框打开输入理由并发送 = 拒绝并附上理由自动审查未能运行，此操作需要你确认。自动审查从不批准访问凭据或密钥文件。自动审查从不批准写入系统目录。自动审查从不批准以提升权限运行的命令。自动审查不可用，需要审查的操作将请你确认。可在设置中选择审查模型，或切换到完全访问以免被打断（风险更高）。运行有风险的工具前询问只读探索与规划自动批准安全操作，审查其余操作，仅在有风险时询问批准所有编辑和命令统一视图分栏视图未提交已暂存提交全部暂存取消全部暂存暂存取消暂存放弃更改提交输入提交说明...工作区干净添加评审意见作为 PR 评审发布解决重新打开已解决已过时已发送发送意见给新会话发送审阅意见给会话全部清除清除全部批注？显示意见全部本地PR暂无意见输入框引用到输入框已引用到输入框交给会话发给新会话发给…下一个文件上一个文件下一处改动上一处改动审查检查项所有适用的检查项开始审查部分仓库检查项无法读取请选择要审查其改动的会话已并入正在进行的审查正在审查改动…通过需要修改审查会话未给出结论就停止了发送给会话在差异中查看打开审查会话关闭会话空闲时发送审查者提示警告错误分支推送拉取获取全部分支提交历史Pull Request当前分支没有打开的 Pull Request创建 Pull Request检查项已创建 Pull Request文件更改新建文件刷新保存还原未保存从右侧资源管理器选择文件以编辑新建终端清空关闭终端配置方案后退前进刷新移动端视图输入网址（例如 http://localhost:3000）前往运行停止重启当前工作区未配置脚本运行或停止项目让会话配置无法加载 kaji.yaml 中的脚本项目暂无项目没有已归档的工作区添加项目选择一个项目目录路径名称Worktree 初始化命令共享目录工作区清理使用全局规则关闭自定义规则交付方式分支与拉取请求直接推送到主干自定义提示词交付提示词移除项目项目已保存暂无定时任务新建定时任务Cron 表达式提示词暂停恢复立即运行删除暂无会话记录导入通用外观主机提供商对话与分屏终端语音插件快捷键主题模式跟随系统浅色深色界面字号代码字号终端字体系统等宽字体终端字号与代码字号相同深色配色浅色配色Kaji光标方块竖线下划线光标闪烁从其他终端导入导入字体和光标；Ghostty 还会导入配色工作区标签行按 Enter 发送按回车发送消息，Shift+回车换行隐私发送崩溃报告报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。登录 Tailscale退出登录正在连接 Tailscale…在 Tailscale 管理后台批准此设备请先登录电脑所在的 Tailscale 网络。使用 Headscale使用 TailscaleHeadscale 服务器地址在浏览器中继续登录后即可通过 Tailscale 连接手机。Tailscale 未连接主机网络本机网络这个配对链接里没有 Kaji 能连接的地址。请在主机上登录 Tailscale 后重新生成。这不是 Kaji 的配对链接。请扫描 Kaji 的设备配对二维码。扫描二维码配对链接复制链接就绪未安装添加自定义 ACP 提供商安装插件尚未安装插件保存取消创建确认关闭重命名固定取消固定在新窗口打开撤销归档工作区？此工作区有未提交的更改或未推送的提交，归档会移除其 worktree。此工作区有未提交的更改，归档会保留其文件夹和文件不变。正在等待守护进程的配对信息…已复制配对链接确认删除？此操作无法撤销。欢迎使用 Kaji统一原生界面，驾驭 Claude Code、Codex、OpenCode、Cursor、Kimi、Pi 及 ACP 编程智能体。打开项目体验交互式演示工作区连接显示二维码与端到端加密配对链接，供移动端扫码连接新建分支删除工作流用量配置与技能提示词隧道与多机互联会话自动化浏览器与电脑控制均未开启会话代码连接模型与权限工作树与清理集成设备守护进程关于本地更新选择 Kaji 源码…构建并验证仅更新后端（不重启界面）更新应用（重启界面）立即切换后端回退后端正在构建并验证…重启并使用回退原始版本等待任务空闲…正在检查…仅构建可信源码。需要连接由 Kaji 管理的本地服务。已验证已提交版本版本开源许可软件更新检查更新用量与配额实时查看各已启用用量源的限额窗口、计费池与本地守护进程 Token/费用汇总。刷新总会话数总 Token 数已记录费用尚未启用用量源，请在“插件”中开启用量源插件。配额资源没有正在运行的会话、终端或脚本。内存CPU名称其他会话终端脚本结束停止该会话当前的回合及其启动的所有进程。对话会保留。关闭该终端及其中运行的所有进程。停止该脚本及其进程组。内存不足，会话变慢磁盘空间即将耗尽机器负载过高停止隐藏直到恢复1 小时直到明天编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。已保存工作流暂无已保存工作流，请加载示例或自行编写 YAML。示例 YAML审批门控示例YAML 工作流编辑器保存 YAML运行历史暂无运行记录。运行取消等待人工审批会话配置方案保存可复用的提供商、模型、模式、思考强度与系统提示词预设。新建配置方案配置名称（如 Go 代码审查员）系统提示词指令…应用已发现技能从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。当前工作区未发现技能。语音、听写与双工对话语音设置已保存听写提示词并朗读回复。语音识别系统默认服务端（Whisper）本机（X-ASR）支持中文和英文，首次使用会下载模型和运行库。正在准备 X-ASR…X-ASR 已就绪，点击麦克风开始听写。当前平台不支持本机语音识别。双工语音模式（听写自动发送并朗读回复）优先使用麦克风 + 服务端 Whisper STT测试朗读停止播放网络隧道通过 Cloudflare Tunnel 或 Tailscale Funnel 将本地 Kaji 守护进程暴露为 HTTPS。启动隧道停止隧道多机互联与目录同步注册远程 Kaji 守护进程，监控在线状态与延迟并同步工作目录。添加主机全部探测主机名称（如 Mac Studio）守护进程地址（如 http://100.64.0.2:6767）暂未注册远程主机。推送通知管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。发送测试推送Kaji 测试推送通知工作正常。推送设备已注册暂未注册推送设备。插件设置自定义可执行文件路径（可选）全局对话搜索搜索对话，或用 provider:、file:、in:title、after:3d 筛选…输入关键词以搜索历史对话。没有匹配的对话。标题消息工具文件commit: 需要提交尾注（commit trailers），目前不会筛选任何内容在文件中搜索搜索文件内容…区分大小写全字匹配使用正则表达式输入关键词以搜索整个工作区。未找到结果。打开一个工作区以搜索其中的文件。正在搜索…正则表达式无效，已按文本搜索工作区标签新标签名称…为当前工作区分配标签打开的 Pull Requests暂无打开的 Pull Request。刷新 PR新标签页在文件中查找…替换为…替换全部替换显示 Kaji 主窗口退出 Kaji配置提交回答自定义补充说明（可选）…添加附件批准计划并执行提出修改意见输入修改意见…工具调用详情复制输出调用参数执行输出文件变更差异回退会话状态仅回退对话记录仅还原文件（Git 检查点）同时回退对话与文件立即回退已回退对话已回退文件已回退对话与文件子智能体模型浏览器跨提供商搜索模型名称或 ID…导入历史会话恢复会话最近PR 和 issueArena…开始演示稍后…没有可回退到的提示没有可导出的对话已开始新对话按标题、提供商或路径筛选历史会话…实时语音对话正在聆听…正在聆听…请对着麦克风说话语音听写已开启，但此设备不支持系统语音识别思考中…正在播报回复…结束语音静音 / 取消静音切换守护进程主机工作区详情名称状态这个工作区正在进行什么在应用中创建通过命令行创建由会话创建在其他设备上创建由定时任务创建由竞技场运行创建编辑项目快捷键一览仅归档（保留文件）归档并删除 Worktree仍然归档自定义可执行文件路径安装 / 更新安装日志输出附件预览开发者控制台检视 DOM列出链接清空执行在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。跨主机目录同步/本地工作区路径/目标工作区路径远程主机 ID 或名称（留空则本机同步）推送 →← 拉取正在同步…此工作区已归档，恢复后可继续开发。恢复工作区部分文件可能已被删除。在当前对话中查找…导出对话为 Markdown已复制对话 Markdown 到剪贴板展开复制 HTML已复制可视化内容的 HTML另存为…此可视化内容已不可用在浏览器中打开链接？打开工作进程无工作中后台工作空闲运行此会话的进程，由 Kaji 自动启动和结束。此会话当前没有工作进程，需要时会在下一轮启动。状态当前轮次版本进程所连守护进程守护进程是另一个构建。此工作进程完成手头工作后，下一轮会启动新的工作进程。上下文窗口明细输入 Token缓存命中 Token输出 Token预估费用立即压缩上下文正在压缩上下文…已压缩已自动压缩上下文窗口已满，已压缩压缩失败已取消压缩已用对话记录开始新会话此提供方不支持原生压缩改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。用交接开始新会话自动压缩已关闭自动压缩默认（关闭）关闭系统诊断信息复制诊断 JSON已复制诊断报告到剪贴板附加到对话复制相对路径重命名…在访达 / 文件管理器中显示存到这台电脑…存到此设备…松开即可附加文件图片与源码文件将自动上传并附加到当前会话CEO 工作室下班返回工位已下班验收标准怎样判断任务完成？退回修改已退回修改意见写明哪里不符合预期和期望结果交回原团队上次交付工作概况派发任务今日验收待验收当前环节为这个项目选择一名真实负责人全部任务演示交付文件展开报告收起执行中公司总览蜂群成员 · 2–64预算上限 · 美元分组人数 · 如 研发=5,测试=3组长预算或分组人数无效按已上报费用暂停新派单，执行中费用另计提高预算并继续调度增员调组换人撤回返工组名职能任务内容调整并发确认调整前置任务编号 · 逗号分隔恢复派单前版本恢复验收版本在新工作区恢复打开已恢复版本公司项目部门技术上页下页模型轮次平均用时失败率里程碑产品策划项目中心玩法策划原型设计技术统筹版本管理用户研究剧情策划制作助理排期管理质量管理评审室原型体验技术研发研发中枢引擎组技术美术客户端服务端与机房性能实验室工具组平台适配构建运维网络组联调室联机测试美术制作作品展廊分镜设计角色原画场景建模特效组渲染室动作捕捉界面设计资产管理音效组录音棚动画放映测试发行发行中枢验收测试商店素材自动化测试版本发布数据指挥中心市场推广客服与设备实验室在线运维合规审核发布评审玩家体验组长会后自动派单会议纪要项目经验再加组长人数和 1 轮纪要项目资料库持续检查发布工作流会议议题并发数预计模型调用轮次成员数为 2–64，并发数须在 1 到成员数之间。蜂群办公室Kaji 蜂群并行分工与交叉复核多次调用模型，额度消耗较高蜂群消息板交叉复核委托给 AGY并行分工与交叉验证 · 额度消耗较高请启用 Antigravity 插件并安装 agy启动蜂群实时大屏近七日验收最近更新楼层任务Go 堆内存暂无模型用量上报在岗工位楼层总览当前位置渲染帧率 · 近 30 秒尚未派发任务工位容量实时同步同步中已关闭楼层地图项目看板总裁办公室招聘员工员工姓名专业技能形象员工档案保存档案负责人固定工位跨部门交付会议 → 设计 → 研发 → 测试 → 验收 · Git 项目最多 3 名研发并行交接记录地面材质橡木岩板海玻璃绿植中庭布置展览区阅读区咖啡吧存入待办待办任务继续编辑确认删除请先保存这个部门正在编辑的任务。原项目或工作区不可用。验收命令执行检查中未运行检查交付后在工作区执行，例如 go test ./...检查通过检查未通过重新检查个文件从中断处继续服务商 · 留空跟随主管模型 · 可选开发任务待执行待汇总已汇总受阻依赖审查并提交拉取请求与 CI入职日期办公动态自动分配工位工位已满全体员工员工执行中待处理异常员工档案部门管理已验收阶段今日已上报费用（美元）待命待办暂无待处理事项全部产品修改委托部门历史团队装修日光夜间游戏研发中心公司总部产品部研发部发布部设计部会议室休息室前台数据部市场部客服部运维部安全部欢迎回来。各部门正在忙的事都在这里。怎么判断它有没有用？我来定指标、核对埋点并解读数据。要让谁知道它？我来写定位、上线文案和公告草稿，不会对外发布。用户会问什么？我来写常见问题、排障步骤和回复模板。怎么让它稳定运行？我来完善构建、CI、配置和监控，不会部署。哪里可能出问题？我来排查风险，能安全修的直接修，其余按严重程度列出。暂无任务前往这是给谁用的、要什么感觉？我来画流程、界面和视觉细节。今天要定什么？我来召集大家、权衡方案，并记下结论和负责人。歇一会儿。手头没活的同事都在这里，挑一位聊聊。休息中工作中还没有员工。去任意部门招一位负责人吧。我们要为谁解决什么问题？给我一个想法，我来组队。这次要做什么？我来拆任务、招人并检查成果。上线前必须保证什么？我来组织测试和准备发布说明。CEO 指挥台第一视角 · V俯视 · V点击移动或找员工交谈  ·  拖动调整视角  ·  WASD 行走  ·  F 互动招聘上限描述产品目标或提出修改要求委派团队练习目录演示团队 · 仅模拟工作真实员工沿用负责人的权限，可能产生模型费用。委派时聘用沿用当前工作区新产品正在招聘制作中负责人复核中等待 CEO 验收已停止已验收验收里程碑与员工交谈停止任务里程碑产品达成 · 四个部门的里程碑均已验收团队工位直接在选中目录工作新建独立工作树等待交接委派第一个任务，开启公司的第一段历程。会话调度主页更多空间会话调度大盘与看板统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。活跃任务流看板视图清理并行竞技场运行中待确认待评审已完成活跃端口并行 Worktree 对比组采纳胜出分支进入工作区已合并不活跃本地改动占用大结论大小活动名称统计磁盘占用立即执行规则全选工作区结论最近活动大小可回收Git原因没有可清理的 worktree已归档删除归档保留今天无改动PR 已合并长期不活跃已结束的定时任务已结束的竞技场分支手动选择主检出目录此项目已关闭清理未开启任何清理规则已置顶没有匹配的规则最近一小时内有活动会话运行中终端正在执行命令初始化运行中定时任务进行中另一个工作区正在使用此目录PR 尚未合并有未推送的提交有主检出目录中没有的本地文件Git 状态未知已归档工作区已不存在重试保留的分支Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于该分支上的提交将会丢失。待办进行中待评审已完成添加卡片标题提示词附加文件开始打开对话退回需要修改什么？通过编辑更多操作需要你处理运行中空闲启动中左移右移项目看板新建看板自动运行同时进行的卡片数看板设置名称提供方模型基准分支卡片通过时归档其工作区活跃优先排序隐藏自动化创建的工作区隐藏命令行创建的工作区隐藏其他设备创建的工作区折叠嵌套工作区展开嵌套工作区按项目分组搜索显示分支来源按标题筛选管理标签…嵌套子工作区按项目分组？待批准有提问额度通知并行 Worktree 竞技场请输入提示词以启动竞技场请先创建或选择一个基础工作区将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。基准工作区 / 仓库输入要让多个并行会话同时攻关的需求或修复任务…添加赛道并发启动所有赛道已保存工作区环境变量设计模式点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。捕获当前元素输入希望会话修改的视觉或交互细节…发送给会话端口未检测到正在监听的 TCP 端口预览工作区环境变量 (.env)自动注入到当前工作区的终端与脚本进程中。添加变量变量名变量值同步写入 .env 文件密钥以环境变量注入会话、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。遮盖发生在 Kaji 内。会话打印出的值仍会被模型看到，因为提供方会先收到输出。暂无密钥添加密钥替换SECRET_NAME值输入时显示值仅限大写字母、数字和下划线过短的值会在任何出现之处被遮盖，包括普通单词。所有工作区项目工作区向右拆分向下拆分关闭窗格与下一个窗格互换均分窗格放大窗格已放大重置终端复制全部输出已复制松开以插入路径已退出重新启动连接已断开Issues暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）创建 Worktree将失败检查交给会话修复访问控制已连接的客户端当前会话已配对设备暂无已配对设备在线离线撤销访问邀请设备所有者完全控制，包括访问权限与守护进程设置操作者运行会话、编辑文件和终端、管理工作区与自动化只读查看工作区、会话和守护进程状态自定义创建邀请复制链接已复制邀请链接待使用的邀请取消邀请当前会话无权管理访问本机直连桌面应用移动应用浏览器命令行MCP 客户端外部智能体（MCP）没有已连接的外部智能体连接外部智能体（MCP）…名称笔记本上的 Claude Code只读查看工作区、会话、定时任务和对话受监督还可启动、发消息和停止在执行危险工具前请求批准的会话完全访问还可管理工作区、终端、定时任务和跳过批准的会话登录有效期创建登录监听地址隧道网络地址上的明文 http 会以未加密方式发送令牌。请使用隧道或回环地址。请立即复制命令：令牌只显示一次。Claude CodeCodex CLI在运行 Codex 的 shell 中保持导出 KAJI_MCP_TOKEN其他 MCP 客户端复制命令已复制已过期正在创建工作区…正在启动会话…正在发送提示词…加载更早的消息正在载入消息正在更新消息正在重新连接无法刷新会话历史记录。重试跳转到提示词还没有提示词标记为已读标记为未读待处理草稿进行中稍后处理已处理完成都处理完了现在没有需要你处理的事。稍后处理1 小时后3 小时后今晚明天下周无限期自定义…立即取回稍后处理至时间请选择一年内的未来时间。需要权限有问题待回答失败等待用量限制重置待审阅运行中正在写代码正在跑测试正在编译正在阅读正在执行命令等待中已推迟空闲静音通知取消静音保留在列表中，但不发通知1 小时直到明天始终通知已静音颜色无紫罗兰天蓝翠绿橙色粉色靛蓝青色红色琥珀蓝色通知启用通知在此设备上接收来自会话和终端的通知此设备上的所有通知均已暂停播放声音收到通知时播放声音提示音系统默认风铃铃声轻响选择文件…试听无法播放该提示音音量测试通知发送已发送未显示Kaji 通知已开启会话和终端会像这样通知你。事件会话需要权限审批、计划与提问会话出错当会话因错误停止时会话需要处理会话已完成当会话完成一轮回复时终端等待输入当终端中的智能体等待输入时终端命令完成当终端中的智能体完成时静音工作区的请求工作区或会话静音时，权限请求和提问仍会通知系统权限已允许已在系统设置中拒绝请在“系统设置 › 通知”中为 Kaji 打开通知。此平台不支持允许无法连接守护进程，请打开会话处理。该请求已被处理或已变更。智能体显示运行中或等待你处理的会话。实时活动在锁屏上显示运行中会话的标题在锁屏上批准显示较短的命令，并提供“仅允许一次”和“拒绝”显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效等待批准等待回答已完成正在发送…未确认，请打开 Kaji 处理。Kaji 运行时有效没有运行中的会话会话工具为会话提供 Kaji 工具由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。编排会话、消息队列和提供商工作区工作区、脚本和终端定时任务拉取请求电脑操作浏览器可视化回复会话在对话中展示的图表、表格和示意图跟随主会话默认提供商详情启用已停用可更新已是最新版本无法确定更新状态更新刷新模型检查更新诊断移除在选择器中显示的模型复制ACP 智能体筛选智能体添加已添加请输入配置方案名称MCP 服务器必须是 JSON 对象编辑配置方案编辑配置方案描述模型模式思考强度MCP 服务器（JSON）任务后台任务Shell监视心跳后台停止正在停止…归档已完成打开归档移除分离分离子智能体？父会话运行中空闲等待重置已完成失败已取消等待审批暂无活动打开子智能体记录旁聊旁聊在旁聊中提问添加到对话在主视图中打开就这段对话提问快速提个问题，会话会继续工作。旁聊还没有回答先打开一个会话，再开始旁聊先打开一个会话，再压缩对话AnyTLS 服务器断开了连接，请检查 AnyTLS 密码。旁聊正在等待你的回答在分屏中打开切换会话分屏交换在主视图中打开取消分屏还没有消息。给这个会话发消息没有可以并排打开的其他会话Worktree 初始化运行中已完成失败待批准正在初始化此 worktree…Worktree 初始化失败。此仓库的初始化命令需经你批准后才会运行。详情运行初始化已链接已跳过：位于仓库之外已跳过：主检出中不存在已跳过：不是目录已跳过：未被 git 忽略已跳过：Worktree 中已存在已跳过：无法创建链接重新运行待批准的命令此工作区的 worktree 文件夹已不存在。此工作区已归档，其 worktree 已被移除。恢复 worktree工作区文件夹已不存在。此工作区所属的项目已不存在。源仓库已不存在，无法恢复 worktree。合并压缩合并变基合并自动压缩合并自动合并（合并提交）自动变基合并关闭自动合并已开启自动合并已关闭自动合并提交钩子失败推送被拒绝合并因冲突而暂停变基因冲突而暂停拣选因冲突而暂停存在未解决的冲突补充说明（可选）发送给交给会话修复重命名分支归档工作区交付交付这些工作？会话：新会话交付中批准作答停止让会话解决审阅改动提交并推送提交…发布把失败的 check 交给会话合并归档合并方式压缩合并合并提交变基合并Stash强制推送更多交付操作不是 git 仓库HEAD 处于分离状态需要先 rebase草稿无法合并已是最新没有改动没有 remote尚未推送在默认分支上已经打开正在提交…正在推送…正在合并…正在拉取…正在 rebase…正在 stash…已推送已提交已拉取已 rebase已 stash执行 Ship 主操作查看完整输出输出提交改动重整提交查看提交重整改动了代码重置到之前的 HEAD保留重置到之前的 HEAD？已保留重写后的提交基准分支关闭提交差异失败的任务此检查没有可用的失败任务日志在浏览器中打开将日志交给会话评审暂无评审或评论分支 vs base隐藏空白更改二进制文件不显示文件过大，无法显示差异超出大小上限，部分文件仅显示统计最近一轮轮次进行中还没有带检查点的会话轮次该轮次的检查点已不在仓库中共享工作树：本轮期间其他会话也在此运行，其改动也包含在内隐藏测试文件顺序顺序：目录树顺序：重要性应用更新后的文件顺序较大的生成文件改动未加载改动前改动后改动太多，此文件未加载加载差异只有测试文件有改动已更改的文件复制路径在编辑器中打开查看此版本只读，这次改动之后的内容已查看已变更折叠文件展开文件展开或折叠文件夹查看本轮改动动态还没有评审或评论正在加载动态…检查项添加到对话检出已过时已批准要求修改已评论回复输入回复（Markdown）发送回复标记为已解决重新打开评审评审总结（Markdown）评论批准请求修改提交评审评审已提交允许运行脚本打开的 Merge Requests暂无打开的 Merge Request。创建 Merge Request在此对话中运行看板卡片生成正在生成…生成提交说明提交说明（留空则自动生成）Pull Request 标题（留空则自动生成）描述你的改动（留空则自动生成）元数据生成用于生成工作区标题、分支名、提交说明和 Pull Request 草稿的模型与指令模型选择自动手动Kaji 会选择一个可用的快速模型选择 Kaji 使用的模型模型只使用这个模型。失败时 Kaji 不会改用其他模型选择模型指令应用于此主机上生成的所有元数据示例：使用简体中文。标题和提交说明的措辞保持一致。无法更新元数据生成设置自动审查当 Kaji 的安全规则无法自行批准时，用于审查自动模式下会话工具请求的模型。自动时使用元数据生成的模型审查模型小而快的模型能让审查在 10 秒限制内完成自动无法更新自动审查设置上限等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji session limits 为单个会话单独设置。单轮时长上限超过后停止本轮单轮费用上限超过后停止本轮每个会话的费用上限达到后暂停该会话的下一轮，直到你调高上限子代理轮数预算用于其他会话创建且未指定预算的会话，用到 80% 时会提醒它子代理 token 预算子代理费用预算关闭磁盘上的文件已更改文件已从磁盘删除本地内容已保留。请选择要保留的版本。打开的副本已保留。覆盖重新加载预览源码在文件中显示这是二进制文件，无法显示。此设备不支持网页预览。新建文件夹创建副本筛选文件...没有匹配的文件终端已完成终端等待输入智能体运行中智能体已完成智能体等待输入重命名终端终端名称在终端中查找查找无匹配下一个匹配上一个匹配从配置新建终端启动聊天会话空白终端终端智能体钩子显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。工作区清理已合并的 PRPR 合并后立即删除对应的 worktree不活跃的工作区关闭不活跃时归档删除 worktree已结束的定时任务已结束的竞技场分支保留含有以下内容的 worktree任何本地文件未提交或未推送的改动未提交的改动编辑定时任务名称和提示词为必填项频率每分钟每小时每天 9:00工作日 9:00每周一 9:00每月 1 日 9:00每月最后一天 9:00自定义 Cron固定间隔仅由事件触发间隔时区目标每次新建会话已有会话（心跳）会话请选择接收提示词的会话提供方模型模式思考强度最大运行次数运行位置当前工作区每次新建工作区每次新建 worktree完成后归档运行前检查退出码 0 运行会话，2 跳过本次运行检查超时静默运行仅在会话请求时通知你Webhook关闭事件Webhook 运行上限达到后暂停该计划地址保存计划后显示仅限本机；外部发送方需先为守护进程开启隧道密钥显示一次重新生成请立即复制，之后不会再显示已显示过；重新生成会替换它已复制拉取请求触发条件有任何变化被合并收到评审或评论有新的 CI 结果由事件触发时，请选择 Webhook 或拉取请求事件触发已结束已暂停运行中失败已跳过静默已提醒已中断启动中正常无响应状态已停止由应用管理在应用外启动用户服务远程主机重启正在重启…停止启动退出后保持运行关闭 Kaji 后会话继续工作资源警告内存、磁盘或 CPU 不足时在侧边栏提醒。管理内置守护进程下次启动时生效会话运行时确认退出退出会停止运行中的会话时需再按一次保持电脑唤醒关闭开启会话运行时正在保持电脑唤醒运行中的工作更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。空闲、此功能需要更新版本的后台守护进程。请更新或重启守护进程后重试。每日更新重启次数当天超过此次数的守护进程重启会推迟到第二天。守护进程空闲后立即重启此应用需要重启守护进程才能完整工作正在等待运行中的工作结束…正在重启守护进程…上次未能启动；点击“立即重启”再试一次立即重启关闭立即重启守护进程？立即重启会停止以下工作：保留守护进程并退出作为登录服务运行由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用运行中的守护进程负载均衡器客户端和工作进程只连接负载均衡器，由它为每个连接选择守护进程承担所有工作，没有负载均衡器活动排空中更新中等待中失败负载均衡器把所有工作分配到这里负载均衡器不再分配工作到这里，脚本结束后退出正在启动，就绪后负载均衡器会把工作分配到这里最近一次更换守护进程更新此守护进程由启动它的应用更新这不是官方发布版本，不会自动更新正在检查新版本已是最新版本自动更新已关闭已选择本地构建，将保持不变即将进行首次检查立即更新排空回退停止脚本要排空此守护进程吗？负载均衡器会把所有工作转到同版本的新守护进程。会话、终端和脚本继续运行，已有连接会重新连接。负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。日志查看日志守护进程日志暂无日志刷新复制日志已复制打开复制守护进程报告守护进程报告已复制命令行工具未安装此版本未包含安装卸载已安装 kaji 命令更新方式自动仅提醒关闭发布渠道稳定版测试版配对链接SSHAnyTLSAnyTLS 服务器或链接AnyTLS 密码证书指纹（仅自签名证书需要）电脑的内网地址配对链接或守护进程密码SSH 主机SSH 端口守护进程端口守护进程密码显示密码隐藏密码SSH 配置主机安装 / 启动 Kaji正在设置…作为服务运行完成设置不支持该主机的操作系统或 CPU没有适用于该主机平台的 Kaji：请在 config.yaml 中设置 remote_install.url_template无法获取适用于该主机的 Kaji 正式版：请检查网络，或在 config.yaml 中设置 remote_install.url_template主机无法下载 Kaji主机的 sshd 禁止 TCP 转发（AllowTcpForwarding）主机密钥已变更：如属预期，请从 known_hosts 删除旧密钥SSH 无法验证主机密钥：请在终端里用 ssh 连接一次，查看原因SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置无法连接主机主机上有更新会打断的工作，未更新其守护进程主机上的 Kaji 比这台电脑上的新，请先更新这台电脑上的 Kaji设置 Kaji 失败会话和终端会继续运行此编辑器无法通过 SSH 打开文件夹此主机上的工作区无法通过 SSH 访问其他主机已连接设备本设备断开目录、git:owner/repo、Git URL 或 npm:包名插件来源运行已安装的插件已安装的插件是受信任且未沙箱化的代码，会在守护进程所在主机上运行。已安装内置运行中启动中失败已停止已关闭详情重新加载插件已重新加载插件已安装最近输出暂无输出钩子可在会话收到前改写或取消每条提示。可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的会话不会请求权限。可让空闲的会话继续工作，最多连续 3 轮。检查更新更新已是最新有可用更新插件已更新仅 Git 和 npm 来源支持更新配色主题默认操作由会话打开重置视口复制浏览器主机名会话浏览器工具允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页用量上限重置后自动继续Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续自动发送审查结果审查会话发现问题并结束后，在被审查的会话空闲时自动把结果发给它。仓库 kaji.yaml 中的 review.auto_send 优先自动压缩上下文回合结束后若会话的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作自动压缩阈值自动压缩说明摘要必须保留的内容静音取消静音已静音正在转写…语音模式交给语音助手会话语音助手提供商语言本地语音模型下载重试删除已安装使用中状态机示例备注编排技能未安装已是最新有可用更新安装更新卸载移除保留没有可归档的会话调整消息顺序移到队首上移下移移到队尾队列已更新，请确认顺序后重试。已从队列撤回恢复到草稿展开消息收起消息编辑该消息已在发送中等待发送分享到 Kaji主机现有会话新会话工作区消息搜索会话没有匹配的会话主机离线。消息会先等待，连接后自动发送。丢弃发送移除文件此版本的 Kaji 无法接收分享的文件暂存提示词暂存的提示词删除暂存的提示词替换当前草稿？输入框中已有草稿，替换后这段文字将被丢弃。替换发送选项更多…更多对话操作在后台启动发送并新建会话引导进行中的回合消息已发送附件无法加入进行中的回合，消息已排队恢复提示词以文本粘贴引用在提示词中引用复制提示词链接已复制提示词链接已保存的提示词新建提示词编辑恢复默认内置本主机仓库已修改名称小写字母、数字和连字符标题描述模板变量字段添加字段移除字段标签类型选项，用逗号分隔默认值必填文本多行文本选项是或否数字新会话设置提示词启动会话时使用；留空则沿用输入框的选择沿用输入框的选择插入运行请先打开一个工作区再运行提示词另存为提示词…该提示词将从本主机删除，所有客户端都会失去它。你对这个内置提示词的修改将被丢弃。该链接的提示词只包含隐藏字符该链接指向的仓库无法识别请先打开一个项目再使用该提示词链接输入框全局不在输入时列表注意力槽审阅派发栏下一行上一行打开该行选择该行静音或取消静音转到派发栏完成并转到下一个详细程度聊天显示聊天中显示多少会话的工作完整折叠工具调用折叠轮次聊天大纲显示用于在提示词之间跳转的大纲已思考并查看轮次详情已重置可能已用完已达上限模型账号已达到用量上限取消重置后继续立即继续详情用量已恢复，已自动继续目标目标已暂停目标受阻目标已达上限目标等待用量恢复已达轮数上限，提高上限后可继续。已达 token 预算，提高预算后可继续。暂停继续清除目标先选择一个会话再设置目标/goal 不能带附件/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标撤销关于 Kaji添加项目会话归档该项目的工作区连同嵌套工作区一起归档归档工作区上一步克隆克隆到文件夹克隆到主机的主目录（~）关闭左侧标签页关闭其他标签页关闭右侧标签页关闭标签页复制文件路径复制恢复命令自定义切换主题放弃放弃未保存的更改？在面板中查找完成专注模式/路径/到/文件夹 或 ~/projects请选择文件夹操作会话已归档的工作区按项目分组按状态分组文件导航工作区面板侧边栏分组分组与筛选标签页中断会话在做什么？描述一个任务派发派发并留在主页搜索项目、所有者、路径或分支按仓库所有者分组其他项目没有匹配的项目草稿搜索本地分支默认分支没有匹配的本地分支项目工具项目主机主机所有主机离线智能体工作树其他位置…管理项目…待查看更多操作试用演示上一轮回复回复会话填写理由并拒绝显示全部分组新建终端切换审阅切换终端工作区标签新建窗口下一步下一个标签页下一个待处理的工作区下一个工作区无项目项目之外没有最近的会话选择主题确认设置选择项目选择默认智能体暂无可用智能体暂时无法获取配对码添加自己的项目，或在下一步试跑示例。首个任务运行示例任务Kaji 演示智能体会在这台主机上创建并总结一个临时项目，无需账号或 API 密钥。运行任务填入示例概括这个项目的用途和运行方法，不要修改任何文件。此任务会使用你的服务商账号，可能产生费用。请先完成设置，在首页确认附件或会话数量后再发送。默认智能体欢迎使用 Kaji打开在新窗口中打开面板父文件夹用手机上的 Kaji 或 Paseo 扫描配对码，离开电脑也能跟进会话。已置顶置顶工作区请按键…上一个标签页上一个工作区已停用未安装就绪提供方设置正在读取会话历史…录制快捷键重新加载会话重命名搜索仓库或 owner/repo请输入仓库GitHub 仓库全部重置恢复默认该会话没有可用的恢复命令在文件中显示搜索文件正在搜索文件…搜索快捷键选择全选显示更多跳过根据会话历史推荐克隆文件夹新建文件夹ClaudeGhostty午夜纯黑主题锌灰取消分配未分配有未提交的更改撤销完成、稍后处理或归档部分本地文件未能检查新功能键盘快捷键主页（原 Bots）保留旧快捷键已复制会话链接复制会话链接已归档提及命令和提示词技能Issue 和拉取请求机器人新建机器人新建机器人群组持久化 AI 队友创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。主页工作项记忆与人设访问记忆连接器与权限暂停恢复已暂停巡检建议巡检发现的建议暂无待处理建议，点击「巡检建议」进行只读扫描。采纳忽略需要你确认目前没有需要你处理的问题。进行中等待中计划中已关闭回复并唤醒该机器人...发送回复交给我处理转交机器人关闭给这个机器人发消息...发送新建工作项工作项标题...添加人设 (SOUL.md)记忆 (MEMORY.md)整理记忆记忆已整理记忆已经很整洁，无需改动撤销上次记忆修改记忆主题能力技能 (skills)权限模式执行前询问允许编辑文件自动模式完全自主外部连接器添加连接器轮换密钥新的 Webhook 签名密钥（仅展示一次）谁可以提问仅你可以向此机器人提问。允许访问仅限本人成员发消息，输入 @ 提及机器人或 @all...直接发消息开始多机器人协作，或输入 @ 指定成员 / @all 全员回复。从零创建24 个模板从目录导入全部编码发布支持规划运维使用模板名称标识 (@handle)职责说明源目录路径扫描目录导入机器人（定时任务默认暂停）将会导入保留在原处（永不导入敏感凭证）创建机器人群组机器人启用机器人在侧边栏显示机器人并运行巡检和记忆整理。关闭时不会删除磁盘上的机器人目录。默认权限模式默认巡检间隔默认记忆整理频率每天每周关闭留空则自动生成可选：粘贴来自其他机器人工具的回复...主题标识Markdown 笔记内容...技能标识技能说明 (SKILL.md)...#频道名 或 org/repoU12345 或 @用户名显示名称机器人实时对话新对话派发隔离 Worker开始巡检中…它的事项、建议、连接器和访问规则都会被删除，文件夹保留在磁盘上。群聊记录会被删除，成员机器人保留。清空聊天记录？交给独立 git worktree worker 的编码任务...活跃 Worker机器人目录转交机器人...复制关闭打开完整对话全部机器人已跳过密钥已脱敏行数已保存 SOUL.md已保存 MEMORY.md已恢复上一版 MEMORY.md复制链接管理成员请先创建机器人后再添加成员。机器人设置巡检周期记忆整理群组可选的工作区标题创建隔离 Git Worktree在独立分支上运行此会话，不影响主工作目录feat/my-task（留空则自动生成）初始提示词（可选）描述此工作区会话的首个任务...提供商 ID启动命令服务器 ID守护进程版本宿主机器源目录目标目录同步切换提供商移除泳道任务集成通过 gh CLI 从当前活动仓库自动加载。在 Kaji 守护进程主机上配置 LINEAR_API_TOKEN，即可在 GitHub Issues 旁显示 Linear 任务。刷新 Linear 任务在守护进程主机上配置 JIRA_BASE_URL、JIRA_USER 和 JIRA_API_TOKEN，即可显示 Jira 任务。刷新 Jira 任务克隆 GitHub目录Worktree查看项目结构审查 Git 差异测试权限审批流程停止并发送消息已离开队列复制为新草稿已取回草稿有新输出立即发送移除排队消息移除附件PR 标题PR 描述草稿 PR正在读取更改正在读取提交重试没有及时响应此工作区暂无 Git 提交推理当前平台不支持内置 WebViewSTT 接口地址TTS 接口地址推送令牌Webhook 地址文件关闭窗口编辑重做剪切粘贴视图切换全屏群聊设置回复模式主控协作全员回复仅 @提及主控机器人自动分配机器人互转上限关闭@all唤醒群内所有在线机器人回复回复转入单聊清空对话正在回复...主控共享目录智能协作对话工作项共享记忆设置与成员设置只读归档保留历史对话、共享文件与转入单聊，暂停在群内发消息。该群聊已只读归档。可在「设置与成员」中恢复发言，或直接转入任意机器人单聊。群共享记忆 (SHARED_MEMORY.md)群共享文件暂无共享文件。你与群内机器人可将方案、清单或笔记保存在此目录。文件名.md输入共享文档或 Markdown 内容...接力暂无群工作项。机器人在群聊中创建的任务与待确认事项会汇总在此。主机器人主设为主机器人可统筹其他机器人、按需新建专家并直接为你创建和发起群聊。默认主机器人未指定已复制回复朗读从此处分叉回退到此处显示消息跳到最新查看差异调整工作区窗格大小复制 URL交互式终端清除捕获显示或隐藏值删除标签每日安全审查运行测试并报告回归# 群组共享记忆\n\n- 记录本群组所有机器人共享的决策、约定和上下文。例如 npm install正常不可用出错本地记录这台电脑上未登录未安装未报告用量配额登录已过期，请打开会话或重新登录。提供商限制了读取用量的频率无法从提供商读取用量远程桌面关闭远程桌面拖拽模式：拖动时按住鼠标滚动模式：拖动即滚动滚动拖拽键盘关闭提示正在连接…取消传输文件已传到对方电脑的桌面文件已存到“下载”文件夹正在控制已断开开启远程控制在电脑上请求授权重新连接这台电脑上的 Kaji 需要更新才能远程控制这台电脑不支持远程控制这台电脑没有开启远程控制这台电脑还没有允许屏幕录制或辅助功能输入要发送的文字正在被远程控制断开正在被远程控制允许远程控制已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘允许会话操作这台电脑会话和 Bot 可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点屏幕录制辅助功能：鼠标和键盘已允许未允许无需授权请求授权结束远程控制设计新建设计网页应用原型幻灯片项目风格沿用原风格描述你想设计的内容、目标用户和关键操作。描述新版要修改的地方…生成设计生成新版在项目中实现让会话修改项目代码？手机宽度全宽点选元素运行原型脚本刷新设计编辑 HTML等待会话生成文件无法预览该 HTML 文件。会话已停止，未生成该文件重试该文件已不在工作区中。取消选择风格类型设计文件OpenDesign 风格想设计什么？工具暂无 HTML 设计文件Logo产品名称、用途和风格。参考图片请写出它在工作区中的路径。显示页面显示图标导出图标这个页面里没有可以制作成图标的 Logo。程序坞任务栏绘图区域必须是 0 0 1024 1024。背景层缺失或为空。图形层缺失或为空。背景没有铺满整个正方形。图形碰到了边缘或圆角。图形超出了所有 Android 手机都会显示的范围。16 px 时图形与背景几乎无法区分。后退前进终端工具窗口隐藏终端全部全局搜索审阅为规则执行依据额外说明MCP 服务器提供商还会自行读取 CLAUDE.md 等文件，这里不列出。应用于以下范围的新任务所有主机当前项目当前主机新建规则原规则建议正文理由采纳并用于后续任务拒绝稍后审阅原规则已变化，请重新选择后对比。任务规则停用启用前往相关设置主要任务中断条件预期变化跳转目标验收步骤默认运行中失败只读实测结果或测试记录通过未通过待验收验收交付原稿添加状态历史版本保存验收结果设计或接收人已变化，请重新打开核对。星港地图任务手册自由探索星门广场项目档案馆招募庭院调度观测台钟表工坊信号站制作台CEO，欢迎回到星港。挑个项目，或者去工作室招募团队吧。为下一次任务选择仓库，也可以把新项目加入档案馆。和员工交谈、招募一位专家，或创建协作小组。找到需要你拍板的团队，检查交付后再做决定。和员工对话、审阅变更，或直接动手改进产品。安排下一班工作，或为重复任务设计工作流。连接电脑、配置团队模型，或调整操作偏好。返回星港探索进度星港探索者指令选择目的地交谈主机点击角色或按 F 交谈，WASD 行走，Q/E 转向。前往查看详情产品工作室会话档案资源账本装备小队路线通信七枚失落的星晶走近各地的金色星晶，集齐七枚唤醒飞行伙伴。星晶已拾取星羽加入了队伍跳跃主机工具WASD 移动    Q/E 转向    空格 跳跃    M 地图星港公会的委托要做点什么？先去档案馆选项目，再找露娜组队吧。选定据点选定队长到制作台找肯准备委托听取小队汇报确认派遣小队演练模式会在电脑上创建小队和工作区，不修改项目文件。启动时打开主机工具启动时进入星港下一个上一个月夜庆典晨钟响起再接一单去星门广场找米拉为星港筹备一场月夜庆典。请分工并汇总小队的策划方案。体验月夜庆典委托海滩日落白昼西码头海风湾彩色小屋向西走向东走展开星图庆典灯火已解锁游戏展厅策划演示路线，确定展示重点和体验目标。IP 画廊整理角色立绘、世界观和展陈方案。互动演示制作可操作的演示版本，验证核心体验。发行运营商务会议室咖啡厅品牌前台研发进度台查看当前项目进度和待验收的工作。游戏策划设计玩法、关卡路线和试玩验收标准。角色原画设计角色造型、配色和原画设定。客户端实现操作、玩法和客户端表现并验证。服务端实现服务逻辑，在本地验证接口与数据一致性。测试机房复现问题，执行回归测试，记录结果和风险。3D 与动画制作模型、绑定和动作，检查导出结果。设备实验室验证各设备的输入、画面和性能。构建中心版本验证检查本地安装包、版本与完整性。录音棚编排配音台本、音效和混音方案。试玩区试玩当前版本，和同事讨论体验。导入桌面应用 OAuth JSON选择从 Google Cloud 下载的桌面应用客户端 JSON。前往 Google 授权断开本机连接管理 Google 授权云端硬盘 · 文档 · 表格 · 幻灯片查看文件信息，创建文件或文件夹查看邮件头，管理草稿，确认后发送查看和创建自己日历中的活动请在浏览器中完成授权请选择有效的 Google 桌面应用 OAuth 客户端 JSON。授权未完成或已过期。请重新连接并允许所选权限。无法访问系统安全存储。请检查必填内容、收件人或开始时间。请求失败。重试写入前请先到 Google 核对结果。请检查 Google Cloud 中的 API 启用状态和账号权限。草稿已变更或不可用，请在 Gmail 核实。处理中…暂无记录标题新建文件夹开始时间 · YYYY-MM-DD HH:mm时长（分钟）收件人邮箱邮件主题邮件正文保存到 Gmail 草稿箱核对邮件确认发送邮件已发送已保存到 Gmail 草稿箱已创建 · 在 Google 中打开仅移除本机连接？已有 Google 文件和草稿会保留。Meet 链接可能稍后才会显示在日历里。Kiln + Stage · 建模与动画Stage 导出 MP4在文件夹中查看 MP4NSGo Stage · 影片封面影片封面未找到渲染器，请安装包含 kaji-stage 的桌面版。从模板新建星环街机角色场景打开 GLB查看 3D 模型正在加载模型…无法显示此 GLB，请使用资源内嵌的有效模型。无法读取模型文件。工作区预览上限为 16 MiB。请在设计部打开本机副本。GLB 文件不能超过 128 MiB。当前无法渲染 3D 模型。放大缩小重置视角构建或检查本机文件Kiln 源文件 · GLB · glTF · OBJ · STL请先在本机安装 Kiln，再重新打开建模室。请选择 Kiln 场景、CAD、雕刻、装配源文件或支持的模型。建模需求填入设计派单使用 Kiln 制作该模型。先读 kiln spec scene，在 assets/kiln 的新子目录编写可编辑源文件和材质。检查源文件，导出 GLB 并执行 check、inspect 和 views。交付源文件、GLB、六视图的路径与三角面、材质、绘制次数，不覆盖已有资产。可编辑的 Kiln 源文件、通过检查的 GLB、六视图与模型统计查看源文件打开成果目录另存 GLB重新构建三角面材质绘制次数构建超过 5 分钟。已取消构建六视图验收GLB 已保存本机建模练习模式不会执行真实建模派单。公司立项1F 立项 → 2F 策划 → 4F 美术 → 3F 开发 → 5F 测试、发行、运维、客服、数据 → 1F 财务确认立项并排队长期目标长期目标（选填，结算时增加一次分析）长期目标最多 500 字。结算时总经理会分析一次，计入本轮预算。发布、结算和下轮立项均由你审批。仅结算本轮总经理建议经营轮次目标已达成暂缓立项下一轮计划累计已上报费用下一轮已立项下一轮预算 USD（必填）沿用当前项目、团队和检查命令。批准后立即排队，发布和结算仍需你确认。结算并批准下一轮读取未关闭议题已暂停每日演练公司运营晨会待处理知识库预算公司月预算 · 美元部门月预算 · 美元每日轮次上限今日已用轮次未报价轮次留空取消上限，美元费用在每轮结束后更新。保存预算预算已保存搜索近期决策导出源码 ZIP加入待办已加入待办有项目需要你处理项目复盘已完成暂无待处理事项暂无匹配记录预算暂停负责人冲突受阻进行中待审批提案排队中交给总经理内部交接自动审批，各阶段按设定次数返工。除非预先批准，发布候选和结算由你审批，不自动发布。请选择 Git 项目，填写检查命令，并设置美元预算或轮次上限。总经理审批收回托管停止当前工作，保留已有成果。此项目后续每个阶段都由你审批。已改为逐阶段人工审批等你审批已要求返工经营报告暂无托管项目早会计划经营日报每周复盘当前进展项目预算 USD（或设置轮次上限）请先切换到单个主管，再开启托管。检查通过费用未确认的轮次取消本阶段及后续阶段总经理负责立项，同配置的部门主管优先接单。逐项验收后交接，不自动发布。加入队列排队中暂停排队已暂停恢复排队加急延后撤单交接留言调度异常协作网络财务复盘未计价总经理重启后续接安全断点补齐空缺主管（最多 7 人）项目 / 来源交付部门负责人状态 / 成本项目预算 USD（留空不限额）经营分析平均交付返工财务部人事部行政部核对项目支出、预算差额和缺失凭证核对团队编制，制定招聘和培训计划安排办公资源、采购计划和内部服务主持立项，确定负责人、预算和验收标准查看项目进度和评审结论制定玩法规则、关卡流程和验收标准制作交互原型，标注状态与反馈评估技术风险和实现成本划分版本范围和里程碑整理访谈和试玩证据编写剧情分支和角色对白跟进制作清单与依赖安排迭代和人力排期制定质量门槛与验收用例评审方案，记录取舍和待办试玩原型并收集反馈追踪构建与联调状态优化引擎、内存和渲染管线验证材质、着色器和美术工具实现客户端功能并运行回归测试实现服务端接口并验证容量测量帧时、内存与性能瓶颈开发编辑器与自动化工具验证平台兼容性与输入适配检查流水线和构建产物复现延迟、断线与同步问题联调客户端与服务端接口验证多人联机体验查看美术作品和制作进度绘制镜头分解与演出节奏绘制角色原画与三视图制作场景模型、拓扑和贴图制作粒子特效与技能演出检查渲染队列、采样和成片采集动作，修正骨骼与关键帧绘制界面组件和交互状态整理资源版本和引用关系制作音效并检查混音层次录制对白，检查底噪与电平审看动画节奏和镜头衔接监控验收和发行准备进度按需求验收并记录阻塞缺陷制作商店截图与宣传素材编写自动化测试并复查失败准备候选包、更新说明和回滚方案分析使用数据与目标偏差规划渠道活动与投放素材复现设备问题，起草客服答复核查运行指标和故障恢复流程检查合规要求和发行风险评审上线条件和阻塞项收集玩家反馈和可用性问题桌面宠物暂时隐藏桌面宠物设置…侦察员工匠飞行员创始人Dock 图标冰蓝薄荷日落紫藤午夜原版轮次上限每轮可用轮次，含失败轮次（可选）设计验收开发前执行（可选），例如 kiln check assets/ship.glb美术总监游戏制作人独立质检通过返工需确认试玩评审试玩命令（可选），三方各达 8 分才通过项目信号只读命令，例如 gh issue list --limit 20检查通过的发布由总经理签收预批准轮数按同一预算自动续做的轮数，0–10每阶段返工次数交付到项目项目分支代岗阶段已用轮次部门负责人模型例如 engineering=codex/gpt-6.3-astra, design=claude单轮超时分钟，默认不限检查超时监测信号每隔几小时重读信号，0–168创建草稿 PR推送分支并创建草稿 PR？正在创建草稿 PR…重试创建草稿 PR查看 PR待你执行的外部操作待处理执行中已完成失败已忽略执行按原样执行这条命令？忽略外部操作游戏工作室从玩法策划、研发、美术到发行。软件公司从产品规划、研发、设计到上线。设计公司把客户需求变成品牌、网站和营销活动。内容工作室制作并发布视频、文章和播客。产品展厅规划演示路线，确定重点功能和目标。客户案例整理客户故事、截图和成效。体验沙盒制作可运行的演示，验证核心体验。产品规划产品中心查看路线图进度和评审结论产品管理编写需求、用户故事和验收标准原型设计制作流程原型，标注状态与反馈技术统筹评估技术风险、工作量和系统设计路线图规划划分版本范围和里程碑用户研究整理访谈、反馈和使用数据需求文档撰写规格说明、边界情况和验收要点项目协调跟进需求与跨团队依赖迭代规划安排迭代和人力排期质量规划制定质量门槛与测试用例评审室评审方案，记录取舍和待办创意休息区交流初步想法并收集反馈研发工程研发中枢追踪构建与集成状态平台架构设计公共模块、数据模型和接口设计系统实现公共组件、设计变量和主题前端实现页面和功能并运行回归测试后端服务实现接口并验证容量性能实验室测量延迟、内存和查询性能开发工具开发内部工具与自动化平台适配验证系统、浏览器和设备兼容性构建与持续集成检查流水线和构建产物安全工程检查认证、密钥和依赖安全联调室联调前后端接口结对编程室结对攻克难点并审查代码设计设计展廊查看设计稿和制作进度产品设计梳理用户旅程、页面和流程界面设计设计版式、配色和字体插画与图标绘制插画、图标和空状态动效设计设计转场和微交互设计研究验证设计、对比度和无障碍视频制作制作演示、教程和功能导览视频界面文案撰写界面文案、帮助说明和错误提示资产管理整理资源版本和引用关系声音与触感设计提示音和触感反馈录音棚录制配音，检查底噪与电平演示室审看演示并收集设计意见测试发布发布中枢监控验收和发布准备进度验收测试按需求验收并记录阻塞缺陷应用商店页准备截图、介绍文案和预览视频自动化测试编写自动化测试并复查失败发布管理准备候选版本、更新说明和回滚方案产品分析分析使用数据与目标偏差产品营销规划发布宣传和渠道素材客户支持与设备实验室复现客户和设备问题并起草答复稳定性保障核查服务健康和故障恢复流程合规审核检查隐私、许可和发布风险发布评审评审上线条件和阻塞项内测实验室收集内测反馈和可用性问题提案展厅规划提案流程，确定亮点和目标。获奖作品廊整理过往案例、案例视频和获奖作品。概念实验室快速制作样稿，验证核心创意。策略规划客户中心查看客户项目进度和评审结论客户策略把需求拆成目标、受众和验收标准概念设计构思创意方向和情绪板创意总监确定创意方向、工作量和风险客户规划规划阶段、交付物和里程碑受众研究分析受众、市场和竞品资料品牌叙事撰写品牌故事、语气和口号项目支持跟进客户需求和审批人员调配按项目和截止日期调配人手质量规划制定质量门槛与检查清单提案室预演提案并记录意见工作坊开展工作坊并收集客户意见制作执行制作中枢追踪制作物和交付进度网站开发开发官网、落地页和专题页设计技术制作互动和沉浸式原型前端实现实现页面和组件并运行回归检查内容系统与集成配置内容管理系统、表单和第三方工具性能实验室测量加载时间和页面性能制作工具搭建模板和自动化流程平台适配验证浏览器、设备和邮件客户端构建运维检查流水线和构建产物托管与无障碍检查托管、隐私和无障碍联调室联调内容、代码和埋点原型实验室试用互动原型创意制作作品展廊查看作品和制作进度品牌形象设计标志、配色和品牌规范插画绘制插画、主视觉和图标三维与包装制作产品模型和包装设计动态图形制作标志、标题和社媒短片动效制作实验室检查渲染、打样和印刷输出摄影策划拍摄并修图版式与字体设定网格、字体和页面版式资产管理整理素材版本、授权和引用声音设计制作配乐、音效和混音录音棚录制配音，检查底噪与电平放映室审看成片和节奏验收交付交付中枢监控审批和交付准备进度校对审稿对照需求校对并记录阻塞问题作品集与案例撰写案例介绍和作品集页面自动化质检自动检查链接、设备和埋点交付打包终稿、交接说明和回滚方案活动分析对比活动效果与目标公司营销推广公司作品并开拓新业务客户支持与设备实验室在设备上复现客户问题并起草答复客户运营跟进已上线项目、长期合约和修复品牌合规检查品牌规范、版权和披露要求客户评审评审交付物并记录客户签收反馈实验室收集用户反馈和可用性问题首映厅规划首映片单，确定看点和目标。作品库整理往期系列、片段和高表现作品。样片工作室制作短样片，验证核心形式。编辑部编辑中心查看选题进度和评审结论选题策划确定切入角度、受众和验收标准形式设计设计节目形式、板块和系列结构总导演确定系列方向、人手和风险发布日历安排各期内容和发布日期受众研究分析受众兴趣和往期表现脚本创作撰写脚本、大纲和采访提纲制作助理跟进需求、信源和参考资料排期管理安排拍摄、人员和截止日期质量规划制定文风、准确性和审核要求编剧室拆解故事并记录待办创意休息区交流初步想法并收集反馈内容制作制作中枢追踪稿件、拍摄和交付进度制作流程规划导入、剪辑和交付流程图形模板制作标题、图表和缩略图模板剪辑剪辑正片并对照选题检查流媒体与托管配置订阅源、播放器和托管编码实验室检查码率、格式和播放制作工具搭建模板和自动化流程平台适配核对各平台规格和限制渲染运维检查渲染队列、文件和导出版权管理核清音乐、素材和图片版权审片室审看剪辑版本并记录修改意见直播实验室排练直播并检查设备后期制作作品展廊查看剪辑版本和后期进度分镜设计绘制镜头分解与节奏插画绘制插画、封面和主视觉场景与布景设计布景、背景和场景视觉特效合成特效、标题和转场调色为素材调色并统一镜头拍摄拍摄正片、采访和空镜标题与字幕制作标题、字幕和翻译素材库整理文件版本和引用关系声音设计处理人声、添加音效并平衡混音录音棚录制旁白，检查底噪与电平放映室审看剪辑版本和节奏审核发布发布中枢监控审核和发布准备进度事实核查核实观点、引语和数据并记录阻塞问题频道设计制作缩略图、横幅和社媒卡片自动检查自动检查响度、字幕和元数据内容发布定时发布并准备更正方案受众分析对比播放、互动和目标宣传推广规划渠道、简报和推广社区与设备实验室在设备上检查播放并起草观众回复频道运营监控订阅源、上传和频道状态规范与合规检查诽谤、隐私和披露风险首映评审评审发布条件和阻塞项观众实验室收集观众反应和困惑点选择语言设立公司公司类型楼层每个房间的专员员工使用的语言你的语言不限工作室公司新委托办公室默认团队人数托管单轮超时非托管的单轮不限时集群成员集群并行回合练习办公室开门时间各阶段负责人公司周期招募负责人时使用的名字只有可以管理此主机的设备才能更改公司设置。此主机的守护进程不支持公司设置，更新后即可更改。返回起身实时大屏查看雕塑查看立绘项目看板座位查看部门公司总览近看中央控制室控制室全层总览全部楼层当前楼层全部思考中待处理异常已完成输入指令或实时引导…输入要派发的任务简报…向所有活跃团队广播指令…派发任务全员广播召集会议调岗自动分配独立会话输入回复…回复批准复检无匹配员工点击 3D 角色或左侧列表成员指令已下达广播已下达已调岗对话已安装启用智能体安装失败。请检查包管理器和权限，或在主机上执行上方命令后刷新。仍未找到 CLI。请检查主机的 PATH，或在提供商设置里指定程序路径。登录检查登录状态已登录未能确认登录状态。请重新登录或测试连接。登录命令已完成。请测试连接以确认模型权限。请在智能体所在的主机上执行请在主机上通过智能体自身的登录流程授权，再测试连接。测试连接向所选模型发送一条简短的测试请求，可能产生费用。连接成功，模型已回复请求失败。请检查登录状态、模型权限和网络后重试。请求超时。请检查网络后重试。回复不符合预期。请检查登录状态和模型权限后重试。模型不可用，请刷新模型列表后重新选择。刷新模型失败。请检查登录状态，或选择已有模型。都市云朵咖啡馆繁花公园像素街机厅灯笼夜市黑胶音乐屋星河天文台电车站点白天夜晚进入回到街上按订单顺序调制饮品浇水会切换这格和上下左右的花，点亮全部九格。每次翻两张，找齐三对图案。买下小吃，刚好花完手里的零钱。从左到右弹出这段旋律。旋转轨道，把三颗星都对准正上方。已盖章再玩一次重试从头再来浓缩牛奶冰块樱桃面包披萨印章印章未能保存到本机。声音不可用任务任务验收处理请求已允许一次已拒绝已回答所有人部门召集会议新分支重新连接重新配对粘贴配对链接电脑添加电脑刚刚刚刚断开继续查看全文回答请求运行命令请求改文件问你一个问题计划等你确认等你验收失败了已始终允许已批准已验收下一个请求团队新对话全部等你进行中新结果失败已延后完成稍后正在工作置顶这里没有内容待发送最后在工作昨天周一周二周三周四周五周六周日丢弃这个任务？发消息拒绝并说明原因等你批准查看改动提交并推送合并让它修检查进行中立即插话排队选择文字存为规则从这里分叉从这条消息分叉？回到这里回到这条消息？照片拍照文件项目文件命令权限暂存草稿发给新会话本轮改动未提交已暂存隐藏测试忽略空白标为已看自己写说明只提交思考搜索打开网页运行命令派出子智能体今天验收昨天验收上一处下一处模型用时Token费用详情立即发送撤回编辑待发送搜索步骤其他进行中键盘评论提交本月花费给会话的指令显示全部改动范围没有终端要做什么？开始群发开会连接后发送选择项目选项查找人或会话新任务查找稍后分支上下文记忆部门改动提交与 PR更早任务单群聊运营招聘新机器人新群聊空闲会话新会话导入会话清理份数未推送未提交模型权限全部看板对比已归档分组与筛选选择没有正在对比的内容采用昨天代码会话连接正在连接局域网重试重新扫描地址移除电脑未设置模型服务接口类型按模型自动选择服务地址API key留空则沿用已保存的 key请输入这个服务的 key请先在提供商设置里配置模型服务，然后刷新。连接地址访问码留空则沿用已保存的访问码请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。在终端里登录已登录未登录无法确认登录状态画布显示名称此工作区中没有正在绘画的集群。无法加载画布。节点运行中排空中更新中失败检查中…CPU内存负载1 分钟平均自动自动选择电脑下一个任务在此运行可以接收任务不接收自动任务：已关闭不接收自动任务：正在重启不接收自动任务：没有响应不接收自动任务：守护进程需要更新不接收自动任务：未与当前电脑连接Kaji 会查找最新版本，负载均衡器会把所有工作转到该版本。会话、终端和脚本继续运行，已有连接会重新连接。自动任务接收自动任务Kaji 会在最空闲的电脑上开始任务。这些上限为本机的其他工作保留余量。同时运行的会话CPU 上限内存上限保留的磁盘空间默认正在打开文档…此文档受密码保护或为旧版 Office 格式，无法显示。此文档没有离线副本。请更新此主机上的 Kaji 以保存 Office 文档。演讲者备注图表（无法显示）图片（无法显示）对象（无法显示）无法显示此幻灯片。无法显示此工作表。工作表值或 =公式编辑文本",
 	[]uint16{
 		4, 45, 54, 30, 33, 12, 6, 12, 9, 6, 12, 12, 9, 6, 6, 15,
-		12, 12, 48, 70, 21, 18, 15, 64, 12, 18, 9, 9, 9, 15, 21, 6,
+		12, 12, 45, 67, 21, 18, 15, 64, 12, 18, 9, 9, 9, 15, 21, 6,
 		9, 12, 9, 27, 30, 12, 12, 12, 12, 12, 12, 18, 18, 18, 12, 6,
-		6, 9, 6, 2, 9, 6, 6, 30, 30, 12, 39, 39, 78, 6, 15, 15,
-		12, 12, 12, 9, 6, 9, 6, 9, 12, 15, 6, 6, 6, 6, 6, 6,
+		6, 9, 6, 2, 9, 6, 6, 30, 27, 12, 36, 39, 78, 6, 15, 15,
+		12, 12, 12, 9, 6, 9, 6, 9, 12, 12, 6, 6, 6, 6, 6, 6,
 		18, 107, 12, 27, 24, 6, 68, 6, 6, 60, 30, 21, 18, 12, 15, 12,
 		6, 63, 59, 32, 51, 44, 27, 6, 24, 21, 12, 48, 9, 27, 6, 6,
-		96, 33, 12, 6, 9, 15, 15, 21, 33, 12, 6, 6, 12, 21, 6, 27,
-		6, 6, 21, 6, 15, 18, 21, 21, 45, 27, 18, 6, 6, 54, 12, 12,
-		9, 6, 3, 6, 12, 6, 12, 60, 48, 9, 6, 6, 12, 12, 12, 12,
+		93, 33, 12, 6, 9, 15, 15, 21, 33, 12, 6, 6, 12, 21, 6, 27,
+		6, 6, 21, 6, 15, 18, 21, 18, 45, 27, 18, 6, 6, 54, 12, 12,
+		9, 6, 3, 6, 12, 6, 12, 60, 45, 9, 6, 6, 12, 12, 12, 12,
 		34, 12, 12, 12, 15, 12, 6, 18, 36, 6, 9, 9, 15, 6, 45, 54,
 		54, 45, 57, 159, 33, 21, 72, 27, 12, 12, 9, 9, 6, 12, 18, 6,
-		12, 12, 6, 21, 15, 18, 22, 6, 12, 9, 9, 9, 15, 12, 30, 12,
-		21, 12, 6, 6, 2, 12, 9, 18, 21, 15, 18, 9, 15, 15, 15, 15,
-		6, 9, 24, 12, 33, 39, 30, 21, 6, 12, 42, 18, 18, 21, 6, 24,
+		12, 12, 6, 21, 15, 18, 22, 6, 12, 9, 9, 9, 15, 9, 27, 12,
+		21, 12, 6, 6, 2, 12, 9, 18, 21, 12, 15, 9, 15, 15, 15, 15,
+		6, 9, 24, 12, 33, 36, 30, 21, 6, 12, 39, 15, 18, 18, 6, 21,
 		9, 6, 6, 6, 6, 6, 6, 6, 12, 12, 12, 40, 19, 9, 22, 6,
 		6, 12, 6, 6, 6, 9, 45, 12, 6, 12, 12, 6, 6, 6, 15, 46,
-		6, 6, 6, 6, 30, 21, 18, 35, 6, 12, 27, 12, 18, 12, 6, 24,
+		6, 6, 6, 6, 30, 21, 15, 35, 6, 12, 27, 12, 18, 12, 6, 24,
 		12, 15, 18, 6, 15, 12, 21, 21, 18, 15, 12, 15, 18, 18, 14, 9,
 		6, 6, 12, 6, 18, 6, 6, 6, 6, 9, 15, 6, 6, 6, 9, 12,
 		12, 6, 6, 12, 12, 12, 18, 12, 21, 12, 12, 4, 6, 6, 6, 9,
 		12, 21, 50, 18, 16, 42, 6, 18, 166, 16, 12, 25, 41, 47, 16, 16,
 		25, 21, 47, 19, 12, 12, 104, 33, 42, 15, 12, 12, 6, 9, 29, 12,
 		18, 6, 6, 6, 6, 6, 9, 6, 12, 18, 6, 18, 87, 81, 42, 21,
-		15, 24, 17, 106, 12, 30, 6, 72, 12, 6, 9, 6, 15, 9, 21, 18,
-		24, 12, 9, 6, 6, 15, 18, 6, 6, 12, 6, 12, 21, 15, 36, 30,
+		15, 24, 17, 106, 12, 30, 6, 72, 12, 6, 9, 6, 15, 9, 21, 15,
+		24, 12, 6, 6, 6, 15, 18, 6, 6, 12, 6, 12, 21, 15, 36, 30,
 		18, 12, 24, 15, 6, 12, 21, 15, 24, 45, 9, 15, 6, 12, 12, 12,
-		15, 103, 6, 12, 13, 15, 69, 6, 6, 51, 6, 3, 6, 6, 9, 6,
-		6, 6, 81, 48, 33, 30, 24, 18, 6, 6, 12, 8, 12, 158, 18, 65,
-		11, 18, 23, 11, 12, 21, 6, 6, 18, 21, 87, 18, 40, 24, 6, 15,
+		15, 103, 6, 12, 13, 15, 69, 6, 6, 48, 6, 3, 6, 6, 6, 6,
+		6, 6, 78, 48, 33, 27, 24, 18, 6, 6, 12, 8, 12, 158, 18, 65,
+		11, 18, 23, 11, 12, 21, 6, 6, 18, 18, 87, 18, 40, 24, 6, 15,
 		99, 33, 30, 21, 33, 12, 12, 22, 17, 66, 21, 48, 42, 57, 45, 12,
 		12, 12, 91, 12, 12, 27, 84, 12, 12, 32, 50, 27, 12, 77, 18, 11,
 		27, 21, 27, 12, 42, 18, 71, 39, 24, 6, 6, 6, 6, 80, 18, 21,
 		15, 12, 21, 42, 18, 48, 15, 42, 15, 18, 30, 23, 31, 9, 12, 21,
 		12, 6, 12, 21, 11, 6, 12, 36, 12, 21, 18, 21, 18, 12, 12, 12,
-		18, 21, 21, 34, 27, 12, 15, 15, 24, 12, 15, 39, 18, 12, 6, 12,
-		8, 12, 9, 27, 24, 18, 51, 18, 15, 39, 63, 21, 21, 12, 21, 24,
-		15, 6, 6, 33, 18, 21, 18, 24, 21, 24, 12, 15, 27, 24, 12, 30,
+		18, 18, 21, 34, 27, 12, 15, 15, 24, 12, 15, 39, 18, 12, 6, 12,
+		8, 12, 9, 27, 24, 18, 51, 18, 15, 39, 63, 12, 21, 12, 21, 24,
+		15, 6, 6, 33, 18, 21, 15, 24, 21, 24, 12, 15, 27, 24, 12, 30,
 		15, 18, 12, 18, 10, 12, 6, 6, 79, 21, 22, 22, 52, 10, 10, 15,
 		51, 15, 33, 27, 24, 37, 6, 11, 32, 12, 30, 30, 6, 12, 3, 9,
-		12, 6, 63, 72, 6, 12, 6, 6, 18, 111, 21, 12, 18, 12, 12, 21,
+		12, 6, 60, 69, 6, 12, 6, 6, 18, 111, 21, 12, 18, 12, 12, 21,
 		24, 9, 15, 33, 12, 15, 33, 33, 99, 24, 21, 12, 18, 6, 18, 17,
-		33, 15, 18, 12, 36, 21, 18, 24, 69, 13, 6, 12, 9, 12, 27, 12,
+		33, 15, 18, 12, 36, 21, 18, 24, 60, 13, 6, 12, 9, 12, 27, 12,
 		9, 12, 42, 15, 12, 12, 12, 12, 9, 12, 42, 12, 6, 12, 12, 6,
 		9, 12, 22, 22, 37, 6, 27, 57, 21, 6, 6, 6, 6, 6, 6, 6,
 		6, 12, 12, 12, 34, 21, 18, 21, 21, 6, 6, 6, 6, 6, 6, 12,
@@ -8880,85 +8938,85 @@ var textsZhHans = i18n.NewTexts("Kaji扫描电脑上显示的二维码来配对�
 		6, 6, 18, 12, 9, 9, 9, 9, 9, 9, 6, 9, 9, 9, 9, 9,
 		54, 78, 90, 75, 86, 102, 12, 6, 81, 87, 69, 9, 9, 57, 72, 63,
 		72, 13, 17, 11, 85, 12, 39, 12, 12, 31, 66, 15, 21, 9, 12, 9,
-		18, 17, 9, 9, 15, 15, 12, 9, 52, 12, 27, 21, 12, 57, 15, 6,
-		6, 6, 30, 88, 15, 12, 6, 15, 9, 9, 9, 9, 12, 25, 18, 15,
+		18, 17, 9, 9, 15, 15, 12, 9, 52, 12, 27, 21, 12, 57, 12, 6,
+		6, 6, 27, 88, 15, 12, 6, 15, 9, 9, 9, 9, 12, 25, 18, 15,
 		9, 9, 12, 9, 6, 6, 6, 6, 18, 18, 6, 9, 6, 12, 6, 9,
 		3, 6, 27, 9, 6, 6, 6, 6, 9, 12, 15, 24, 27, 12, 15, 24,
-		27, 9, 21, 27, 18, 24, 18, 21, 39, 15, 21, 42, 16, 9, 21, 6,
+		27, 9, 21, 27, 15, 24, 18, 21, 39, 15, 21, 42, 16, 9, 21, 6,
 		15, 115, 6, 9, 9, 9, 12, 6, 9, 12, 6, 12, 6, 21, 6, 6,
 		12, 15, 9, 6, 9, 6, 6, 6, 6, 12, 12, 24, 12, 6, 9, 6,
 		12, 33, 18, 33, 33, 36, 21, 21, 15, 6, 6, 6, 6, 15, 15, 18,
-		18, 9, 9, 6, 6, 25, 36, 42, 103, 24, 72, 12, 24, 30, 12, 95,
-		18, 54, 18, 6, 38, 6, 28, 60, 12, 9, 9, 24, 6, 151, 111, 12,
+		18, 9, 9, 6, 6, 25, 36, 42, 103, 24, 69, 12, 24, 30, 12, 92,
+		18, 51, 15, 6, 38, 6, 28, 60, 12, 9, 9, 24, 6, 148, 108, 12,
 		12, 6, 11, 3, 18, 39, 69, 15, 6, 9, 12, 12, 12, 24, 12, 12,
-		9, 12, 18, 9, 21, 9, 12, 15, 6, 87, 15, 36, 12, 21, 12, 15,
-		21, 6, 6, 12, 12, 9, 54, 9, 69, 6, 48, 9, 12, 12, 21, 18,
-		12, 30, 6, 6, 12, 12, 9, 9, 13, 24, 33, 33, 6, 27, 6, 51,
-		9, 81, 12, 72, 15, 12, 12, 6, 99, 48, 11, 9, 56, 20, 6, 15,
-		9, 24, 24, 24, 21, 18, 18, 18, 36, 6, 18, 18, 15, 15, 9, 6,
+		9, 12, 18, 9, 21, 9, 12, 15, 6, 87, 15, 33, 12, 21, 12, 15,
+		21, 6, 6, 12, 12, 9, 54, 9, 66, 6, 45, 9, 12, 12, 21, 18,
+		12, 30, 6, 6, 12, 12, 9, 9, 13, 24, 33, 33, 6, 27, 6, 48,
+		9, 78, 12, 69, 15, 12, 12, 6, 99, 48, 11, 9, 56, 20, 6, 15,
+		9, 24, 21, 24, 21, 18, 18, 18, 33, 6, 18, 18, 15, 15, 9, 6,
 		9, 12, 9, 6, 15, 36, 12, 11, 11, 6, 6, 6, 9, 12, 12, 15,
 		6, 36, 12, 18, 6, 24, 9, 9, 15, 15, 12, 12, 18, 9, 9, 6,
 		12, 12, 36, 8, 12, 6, 15, 6, 3, 9, 6, 6, 6, 6, 6, 6,
-		6, 6, 6, 6, 12, 54, 39, 12, 27, 9, 12, 6, 6, 6, 15, 6,
-		24, 6, 12, 6, 9, 9, 20, 42, 6, 21, 24, 15, 30, 21, 18, 33,
-		18, 39, 18, 33, 24, 66, 12, 9, 27, 62, 18, 6, 54, 36, 9, 48,
-		12, 45, 18, 69, 135, 12, 12, 9, 15, 36, 20, 27, 15, 30, 126, 6,
-		36, 9, 27, 12, 12, 12, 9, 15, 57, 18, 6, 15, 6, 9, 9, 18,
+		6, 6, 6, 6, 12, 51, 39, 12, 27, 9, 12, 6, 6, 6, 15, 6,
+		24, 6, 12, 6, 9, 9, 20, 39, 6, 18, 24, 12, 27, 18, 15, 30,
+		18, 39, 18, 33, 24, 63, 12, 9, 27, 62, 18, 6, 51, 36, 9, 45,
+		12, 42, 18, 69, 135, 12, 12, 9, 15, 36, 20, 24, 12, 27, 123, 6,
+		33, 9, 27, 12, 12, 12, 9, 15, 54, 15, 6, 15, 6, 9, 9, 18,
 		24, 6, 12, 12, 6, 6, 30, 6, 13, 15, 6, 9, 27, 34, 18, 18,
 		6, 6, 6, 12, 23, 6, 12, 5, 6, 6, 6, 6, 15, 15, 6, 6,
-		6, 6, 21, 12, 9, 6, 12, 9, 6, 9, 12, 12, 24, 6, 6, 18,
-		15, 21, 21, 48, 21, 42, 42, 60, 30, 18, 21, 6, 21, 12, 18, 27,
-		42, 18, 9, 9, 6, 9, 30, 27, 60, 6, 15, 9, 30, 33, 24, 29,
+		6, 6, 21, 9, 9, 6, 12, 9, 6, 9, 12, 12, 24, 6, 6, 18,
+		15, 21, 21, 45, 21, 39, 39, 60, 30, 18, 18, 6, 21, 12, 18, 24,
+		39, 18, 9, 9, 6, 9, 30, 27, 60, 6, 15, 9, 30, 33, 24, 29,
 		33, 30, 12, 18, 49, 52, 15, 33, 42, 48, 6, 12, 12, 18, 30, 18,
-		18, 21, 21, 18, 15, 24, 24, 24, 24, 24, 9, 21, 15, 15, 6, 21,
-		18, 9, 6, 6, 6, 16, 12, 15, 9, 6, 31, 6, 6, 12, 12, 12,
+		18, 21, 21, 18, 15, 24, 24, 24, 24, 24, 9, 18, 15, 15, 6, 21,
+		18, 9, 6, 6, 6, 15, 12, 15, 9, 6, 31, 6, 6, 12, 12, 12,
 		12, 5, 12, 18, 17, 23, 16, 6, 12, 12, 12, 13, 12, 18, 12, 15,
 		15, 15, 15, 16, 15, 9, 9, 9, 10, 9, 21, 18, 6, 12, 12, 12,
-		21, 23, 6, 26, 27, 12, 18, 15, 42, 21, 24, 6, 21, 14, 18, 24,
+		21, 23, 6, 26, 27, 12, 18, 15, 42, 21, 21, 6, 21, 14, 18, 24,
 		27, 54, 12, 6, 9, 36, 39, 84, 12, 12, 18, 18, 30, 36, 9, 9,
 		33, 12, 27, 18, 12, 21, 15, 36, 9, 9, 12, 12, 24, 18, 6, 24,
 		21, 9, 15, 6, 9, 9, 12, 9, 6, 26, 12, 18, 12, 6, 26, 6,
 		6, 12, 12, 15, 18, 24, 32, 20, 33, 6, 15, 18, 39, 46, 45, 15,
-		95, 12, 6, 6, 41, 27, 6, 63, 12, 6, 45, 75, 33, 12, 147, 12,
-		55, 6, 30, 6, 309, 18, 21, 18, 21, 27, 60, 21, 80, 22, 21, 6,
+		95, 12, 6, 6, 41, 27, 6, 63, 12, 6, 45, 75, 33, 12, 144, 12,
+		55, 6, 30, 6, 311, 18, 21, 18, 21, 27, 60, 21, 80, 22, 21, 6,
 		27, 24, 54, 27, 6, 12, 6, 6, 18, 39, 33, 15, 12, 15, 21, 15,
-		18, 18, 18, 21, 15, 12, 18, 6, 9, 15, 15, 21, 6, 15, 12, 21,
+		18, 18, 18, 21, 15, 12, 18, 6, 9, 15, 15, 21, 6, 12, 12, 21,
 		130, 15, 15, 42, 21, 6, 12, 6, 15, 24, 27, 36, 18, 30, 18, 18,
-		30, 6, 9, 9, 11, 14, 14, 17, 23, 14, 12, 18, 6, 6, 6, 21,
-		27, 9, 36, 9, 6, 6, 12, 18, 12, 15, 21, 21, 15, 15, 50, 12,
-		12, 33, 7, 6, 6, 20, 24, 6, 21, 63, 6, 12, 12, 39, 39, 9,
+		30, 6, 9, 9, 11, 14, 14, 17, 23, 14, 12, 18, 6, 6, 6, 18,
+		24, 6, 33, 9, 6, 6, 12, 18, 12, 15, 21, 21, 15, 15, 47, 12,
+		12, 30, 7, 6, 6, 20, 24, 6, 21, 63, 6, 12, 12, 39, 39, 9,
 		12, 12, 15, 9, 21, 19, 54, 12, 9, 9, 9, 6, 9, 6, 9, 9,
-		9, 6, 9, 6, 9, 15, 18, 12, 12, 6, 15, 6, 6, 21, 36, 12,
-		53, 24, 21, 30, 54, 18, 6, 6, 18, 24, 18, 90, 6, 3, 93, 24,
+		9, 6, 9, 6, 9, 15, 18, 12, 12, 6, 15, 6, 6, 21, 33, 12,
+		53, 24, 21, 27, 51, 18, 6, 6, 15, 24, 18, 90, 6, 3, 93, 24,
 		66, 33, 51, 39, 27, 57, 12, 6, 27, 36, 27, 24, 99, 24, 15, 90,
 		42, 6, 9, 9, 9, 6, 45, 66, 66, 18, 18, 42, 48, 21, 18, 21,
-		39, 24, 12, 6, 6, 12, 30, 141, 180, 6, 12, 18, 12, 6, 6, 15,
+		39, 24, 12, 6, 6, 12, 30, 138, 177, 6, 12, 18, 12, 6, 6, 15,
 		6, 24, 27, 15, 9, 18, 6, 6, 21, 12, 6, 9, 6, 12, 9, 9,
 		12, 3, 6, 25, 13, 42, 21, 33, 10, 10, 18, 18, 12, 12, 16, 20,
 		15, 18, 6, 6, 40, 97, 125, 23, 56, 73, 81, 62, 18, 63, 80, 18,
 		30, 44, 47, 12, 15, 9, 6, 48, 12, 24, 99, 9, 6, 9, 9, 6,
-		9, 9, 6, 12, 21, 15, 12, 12, 6, 54, 120, 60, 12, 6, 12, 15,
-		15, 34, 12, 6, 6, 18, 12, 24, 24, 84, 33, 94, 24, 149, 21, 121,
-		18, 18, 27, 6, 12, 9, 15, 39, 21, 6, 18, 6, 6, 6, 9, 9,
-		15, 6, 12, 9, 12, 15, 6, 6, 6, 6, 6, 27, 18, 12, 6, 6,
-		12, 45, 18, 15, 12, 12, 6, 24, 12, 14, 6, 15, 12, 9, 6, 15,
-		24, 60, 6, 6, 12, 45, 15, 18, 24, 21, 63, 6, 12, 9, 18, 15,
-		24, 24, 15, 54, 15, 15, 6, 21, 21, 24, 21, 15, 6, 12, 6, 9,
+		9, 9, 6, 12, 21, 15, 12, 12, 6, 51, 117, 57, 12, 6, 12, 15,
+		15, 34, 12, 6, 6, 15, 12, 24, 21, 81, 33, 94, 24, 143, 21, 121,
+		18, 18, 27, 6, 12, 9, 15, 36, 21, 6, 18, 6, 6, 6, 9, 9,
+		15, 6, 12, 9, 12, 15, 6, 6, 6, 6, 6, 24, 18, 12, 6, 6,
+		12, 45, 18, 15, 12, 12, 6, 24, 12, 14, 6, 12, 9, 9, 6, 12,
+		21, 60, 6, 6, 12, 45, 15, 18, 24, 21, 63, 6, 12, 9, 18, 15,
+		21, 24, 15, 54, 15, 15, 6, 21, 21, 24, 21, 15, 6, 12, 6, 9,
 		6, 9, 6, 33, 6, 6, 6, 6, 6, 12, 12, 6, 6, 24, 9, 6,
-		6, 12, 6, 9, 6, 18, 69, 24, 6, 6, 45, 21, 69, 51, 42, 36,
+		6, 12, 6, 9, 6, 15, 66, 24, 6, 6, 45, 21, 69, 51, 42, 36,
 		51, 9, 6, 15, 6, 12, 6, 9, 9, 9, 12, 12, 21, 15, 24, 12,
-		12, 39, 6, 18, 12, 12, 45, 9, 3, 18, 9, 15, 12, 33, 6, 15,
-		12, 6, 33, 6, 15, 12, 18, 24, 48, 49, 6, 6, 12, 39, 21, 73,
-		6, 11, 12, 9, 27, 33, 15, 9, 6, 18, 34, 21, 21, 21, 15, 18,
-		18, 9, 12, 6, 27, 18, 6, 12, 36, 18, 6, 9, 21, 15, 15, 6,
-		6, 15, 15, 15, 9, 15, 3, 12, 18, 6, 21, 42, 24, 12, 21, 6,
+		12, 36, 6, 18, 12, 12, 45, 9, 3, 18, 9, 15, 12, 33, 6, 15,
+		12, 6, 33, 6, 15, 12, 18, 24, 48, 49, 6, 6, 12, 36, 21, 73,
+		6, 11, 12, 6, 27, 33, 15, 9, 6, 18, 34, 21, 21, 21, 15, 18,
+		18, 9, 12, 6, 27, 18, 6, 12, 36, 18, 6, 6, 21, 15, 15, 6,
+		6, 15, 15, 15, 9, 12, 3, 12, 18, 6, 21, 42, 24, 12, 21, 6,
 		18, 12, 27, 12, 6, 6, 6, 12, 6, 9, 9, 15, 15, 9, 12, 12,
-		9, 6, 15, 21, 18, 12, 12, 12, 15, 12, 9, 18, 30, 18, 9, 42,
-		12, 12, 12, 21, 21, 27, 54, 12, 18, 106, 12, 12, 72, 63, 75, 15,
-		17, 6, 21, 6, 12, 85, 9, 15, 12, 18, 18, 9, 9, 6, 15, 30,
-		15, 21, 9, 26, 15, 13, 12, 12, 39, 18, 12, 21, 15, 6, 6, 12,
-		6, 27, 6, 9, 15, 6, 7, 6, 6, 6, 6, 12, 9, 21, 36, 30,
-		9, 15, 20, 18, 24, 21, 9, 6, 18, 6, 21, 9, 15, 21, 19, 98,
+		9, 6, 12, 21, 18, 12, 12, 12, 15, 12, 9, 18, 30, 18, 9, 33,
+		12, 12, 12, 21, 21, 27, 54, 12, 18, 106, 12, 12, 72, 63, 72, 15,
+		17, 6, 21, 6, 12, 82, 9, 15, 12, 18, 18, 9, 9, 6, 15, 27,
+		15, 18, 9, 26, 15, 13, 12, 12, 36, 18, 12, 21, 15, 6, 6, 12,
+		6, 24, 6, 9, 15, 6, 7, 6, 6, 6, 6, 12, 9, 21, 36, 30,
+		9, 15, 20, 18, 21, 18, 9, 6, 18, 6, 21, 9, 15, 21, 19, 98,
 		6, 9, 15, 6, 6, 18, 6, 6, 9, 12, 21, 69, 6, 6, 15, 39,
 		9, 9, 9, 9, 30, 12, 15, 15, 6, 30, 6, 15, 18, 6, 16, 18,
 		12, 15, 36, 24, 12, 21, 12, 15, 18, 12, 12, 15, 15, 12, 48, 15,
@@ -8966,7 +9024,7 @@ var textsZhHans = i18n.NewTexts("Kaji扫描电脑上显示的二维码来配对�
 		6, 16, 12, 15, 12, 45, 12, 45, 21, 9, 15, 111, 18, 18, 24, 6,
 		6, 6, 21, 54, 12, 24, 12, 26, 23, 21, 12, 21, 9, 19, 6, 12,
 		96, 51, 21, 51, 13, 15, 18, 6, 6, 18, 15, 15, 15, 17, 19, 28,
-		12, 12, 42, 15, 12, 12, 6, 24, 25, 63, 39, 27, 45, 12, 12, 12,
+		12, 12, 42, 15, 12, 12, 6, 24, 25, 60, 39, 27, 42, 12, 12, 12,
 		18, 12, 9, 12, 6, 15, 12, 12, 50, 106, 20, 105, 18, 13, 6, 8,
 		18, 17, 24, 15, 21, 18, 15, 12, 12, 18, 12, 9, 9, 9, 18, 18,
 		6, 18, 29, 6, 35, 16, 16, 12, 14, 6, 12, 6, 6, 6, 6, 6,
@@ -8974,79 +9032,81 @@ var textsZhHans = i18n.NewTexts("Kaji扫描电脑上显示的二维码来配对�
 		15, 6, 12, 12, 6, 9, 12, 15, 6, 12, 78, 111, 34, 15, 93, 12,
 		40, 6, 93, 12, 3, 18, 84, 18, 9, 15, 6, 15, 15, 12, 12, 12,
 		27, 10, 15, 12, 18, 12, 18, 27, 93, 18, 6, 9, 6, 12, 24, 9,
-		21, 54, 39, 30, 12, 18, 36, 30, 6, 6, 6, 12, 15, 12, 36, 36,
-		12, 9, 18, 24, 12, 54, 33, 36, 54, 24, 21, 6, 21, 18, 93, 31,
+		21, 51, 39, 30, 12, 18, 36, 30, 6, 6, 6, 12, 15, 12, 36, 36,
+		12, 9, 18, 24, 12, 54, 33, 36, 54, 24, 21, 6, 21, 18, 93, 30,
 		95, 12, 30, 9, 9, 12, 12, 18, 6, 12, 6, 12, 9, 12, 15, 60,
-		33, 12, 12, 18, 33, 12, 6, 12, 18, 12, 11, 27, 30, 39, 6, 33,
-		12, 6, 6, 12, 17, 18, 6, 24, 6, 6, 18, 12, 6, 12, 15, 12,
-		12, 13, 68, 33, 12, 12, 12, 12, 9, 12, 6, 27, 6, 12, 48, 12,
-		6, 6, 18, 12, 12, 12, 12, 12, 6, 9, 6, 6, 27, 6, 9, 9,
-		12, 6, 12, 12, 18, 54, 12, 12, 12, 12, 15, 12, 15, 12, 9, 9,
-		78, 72, 63, 63, 63, 60, 60, 12, 12, 15, 6, 15, 6, 6, 57, 6,
-		12, 15, 12, 12, 6, 6, 6, 6, 21, 63, 15, 21, 6, 12, 54, 21,
-		69, 12, 12, 18, 12, 18, 18, 78, 27, 21, 9, 9, 12, 12, 12, 24,
-		78, 24, 6, 6, 6, 9, 9, 12, 9, 9, 12, 21, 12, 57, 9, 48,
-		12, 54, 12, 15, 9, 12, 15, 48, 12, 51, 12, 45, 9, 51, 9, 63,
-		12, 60, 12, 54, 15, 45, 12, 12, 45, 9, 45, 9, 45, 29, 61, 20,
-		18, 20, 45, 45, 48, 39, 30, 62, 69, 33, 51, 62, 64, 52, 12, 12,
-		6, 15, 32, 18, 15, 12, 12, 25, 12, 12, 15, 28, 33, 65, 50, 31,
-		16, 25, 26, 12, 63, 15, 12, 6, 6, 10, 16, 21, 61, 27, 70, 33,
-		31, 6, 6, 12, 27, 43, 56, 75, 12, 18, 294, 76, 15, 18, 10, 12,
-		9, 6, 12, 24, 15, 15, 13, 12, 45, 12, 115, 21, 12, 54, 29, 105,
-		15, 15, 12, 15, 12, 15, 21, 18, 31, 102, 24, 21, 21, 12, 6, 9,
-		9, 6, 25, 25, 18, 18, 15, 60, 12, 15, 18, 16, 12, 15, 24, 21,
-		21, 18, 12, 15, 6, 9, 9, 6, 9, 15, 135, 83, 15, 12, 87, 30,
-		12, 15, 12, 18, 12, 12, 12, 12, 43, 48, 12, 24, 30, 105, 12, 9,
-		12, 9, 12, 6, 6, 6, 12, 12, 12, 12, 9, 9, 27, 36, 15, 12,
-		9, 15, 37, 12, 12, 6, 9, 9, 9, 48, 48, 48, 54, 33, 48, 42,
-		33, 30, 27, 33, 27, 27, 33, 36, 27, 27, 36, 39, 42, 36, 36, 33,
-		36, 30, 36, 33, 24, 33, 33, 30, 36, 33, 36, 39, 33, 33, 33, 36,
-		33, 33, 36, 33, 36, 45, 33, 33, 39, 39, 33, 30, 36, 12, 12, 21,
-		9, 6, 9, 9, 11, 6, 6, 6, 6, 6, 6, 12, 48, 12, 63, 12,
-		15, 12, 6, 6, 9, 12, 54, 12, 46, 39, 15, 45, 21, 15, 12, 12,
-		12, 21, 53, 12, 21, 12, 12, 37, 15, 33, 24, 21, 9, 27, 9, 9,
-		9, 6, 9, 6, 30, 6, 12, 15, 45, 12, 45, 12, 54, 15, 42, 12,
-		51, 12, 39, 12, 48, 12, 12, 36, 12, 42, 12, 42, 12, 45, 15, 30,
-		12, 36, 12, 48, 12, 30, 12, 27, 12, 33, 9, 36, 15, 33, 12, 12,
-		27, 12, 42, 12, 42, 6, 42, 12, 27, 15, 36, 12, 30, 12, 42, 21,
-		30, 12, 36, 9, 21, 15, 33, 6, 12, 30, 12, 36, 12, 30, 15, 33,
-		12, 24, 12, 36, 12, 42, 12, 48, 12, 33, 15, 30, 9, 36, 9, 33,
-		12, 12, 33, 12, 36, 15, 42, 15, 36, 12, 48, 12, 33, 12, 33, 30,
-		42, 15, 39, 12, 36, 12, 30, 15, 36, 12, 45, 15, 51, 15, 42, 12,
-		12, 39, 12, 45, 12, 30, 12, 39, 12, 36, 12, 36, 12, 36, 12, 27,
-		12, 36, 12, 33, 9, 27, 9, 36, 12, 12, 30, 12, 36, 12, 30, 12,
-		42, 21, 51, 15, 33, 12, 30, 12, 42, 12, 30, 18, 33, 9, 30, 15,
-		18, 12, 12, 27, 12, 36, 6, 33, 15, 33, 12, 42, 15, 36, 6, 21,
-		15, 36, 12, 36, 12, 30, 9, 36, 9, 21, 12, 12, 33, 12, 39, 18,
-		36, 15, 36, 6, 42, 12, 27, 12, 36, 30, 45, 12, 45, 12, 42, 12,
-		36, 15, 36, 9, 45, 9, 48, 15, 39, 9, 12, 33, 12, 42, 12, 42,
-		9, 36, 12, 33, 12, 33, 12, 36, 12, 36, 12, 36, 12, 39, 9, 27,
-		15, 33, 12, 12, 36, 12, 36, 12, 39, 6, 33, 18, 36, 15, 30, 12,
-		30, 12, 30, 12, 36, 12, 36, 9, 39, 15, 27, 12, 12, 33, 12, 27,
-		6, 33, 15, 30, 12, 30, 6, 30, 6, 30, 15, 30, 9, 33, 12, 42,
-		9, 36, 9, 27, 12, 12, 33, 12, 51, 12, 39, 12, 39, 12, 33, 12,
-		30, 12, 30, 24, 45, 12, 39, 15, 36, 12, 30, 15, 30, 12, 12, 12,
-		6, 21, 21, 12, 6, 9, 6, 9, 9, 18, 18, 27, 12, 18, 27, 18,
-		45, 63, 72, 6, 6, 12, 12, 12, 12, 6, 12, 12, 6, 15, 9, 12,
-		12, 12, 6, 9, 9, 6, 9, 30, 33, 36, 12, 12, 12, 6, 12, 15,
-		15, 6, 6, 6, 15, 37, 15, 15, 9, 6, 9, 15, 93, 90, 6, 18,
-		9, 60, 63, 39, 78, 12, 72, 30, 72, 42, 72, 57, 69, 6, 15, 12,
-		15, 12, 15, 15, 12, 6, 6, 6, 12, 27, 66, 39, 45, 33, 48, 9,
-		12, 6, 12, 6, 6, 6, 6, 6, 6, 6, 30, 15, 6, 6, 6, 12,
-		15, 9, 9, 9, 6, 12, 9, 12, 12, 18, 6, 12, 6, 12, 6, 12,
-		6, 18, 15, 18, 18, 12, 9, 15, 9, 9, 15, 6, 9, 6, 6, 9,
-		9, 6, 9, 6, 6, 12, 6, 18, 9, 15, 6, 6, 6, 6, 6, 6,
-		6, 6, 21, 9, 21, 12, 12, 15, 6, 9, 15, 12, 6, 12, 12, 15,
-		24, 12, 21, 6, 6, 6, 12, 6, 6, 12, 18, 12, 9, 9, 12, 12,
-		12, 15, 9, 6, 6, 12, 12, 18, 12, 12, 9, 9, 6, 6, 5, 6,
-		6, 12, 6, 6, 9, 12, 15, 6, 6, 6, 12, 21, 12, 12, 12, 15,
-		6, 6, 6, 15, 12, 6, 21, 9, 6, 6, 6, 9, 6, 6, 6, 12,
-		6, 9, 6, 6, 6, 12, 9, 6, 9, 12, 12, 6, 6, 9, 9, 6,
-		6, 6, 6, 6, 9, 15, 6, 27, 6, 6, 6, 9, 6, 12, 9, 6,
-		12, 6, 12, 9, 12, 12, 21, 12, 7, 31, 28, 63, 6, 6, 9, 36,
-		70, 18, 9, 9, 24, 6, 12, 45, 21, 6, 9, 9, 9, 6, 12, 3,
-		6, 6, 14, 6, 18, 27, 18, 33, 36, 36, 12, 18, 98, 24, 10, 12,
-		21, 6, 21, 68, 30, 56, 15, 24, 24, 24, 27, 27, 9, 14, 12,
+		33, 12, 12, 18, 30, 12, 6, 12, 18, 12, 11, 24, 30, 36, 6, 33,
+		12, 6, 6, 12, 17, 18, 6, 24, 4, 84, 12, 12, 12, 53, 9, 9,
+		38, 27, 27, 36, 33, 60, 45, 6, 6, 18, 12, 6, 12, 15, 12, 12,
+		13, 68, 33, 12, 12, 12, 12, 9, 12, 6, 27, 6, 12, 48, 12, 6,
+		6, 18, 12, 12, 12, 12, 12, 6, 9, 6, 6, 27, 6, 9, 9, 12,
+		6, 12, 12, 18, 54, 12, 12, 12, 12, 15, 12, 15, 12, 9, 9, 78,
+		72, 63, 63, 63, 60, 60, 12, 12, 15, 6, 15, 6, 6, 57, 6, 12,
+		15, 12, 12, 6, 6, 6, 6, 21, 63, 15, 21, 6, 12, 54, 21, 69,
+		12, 12, 18, 12, 18, 18, 78, 27, 21, 9, 9, 12, 12, 12, 24, 78,
+		24, 6, 6, 6, 9, 9, 12, 9, 9, 12, 21, 12, 57, 9, 48, 12,
+		54, 12, 15, 9, 12, 15, 48, 12, 51, 12, 45, 9, 51, 9, 63, 12,
+		60, 12, 54, 15, 45, 12, 12, 45, 9, 45, 9, 45, 29, 61, 20, 18,
+		20, 45, 45, 48, 39, 30, 62, 69, 33, 51, 62, 64, 52, 12, 12, 6,
+		15, 32, 18, 15, 12, 12, 25, 12, 12, 15, 28, 33, 65, 50, 31, 16,
+		25, 26, 12, 63, 15, 12, 6, 6, 10, 16, 21, 61, 27, 70, 33, 31,
+		6, 6, 12, 27, 43, 56, 75, 12, 18, 294, 76, 15, 18, 10, 12, 9,
+		6, 12, 24, 15, 15, 13, 12, 45, 12, 115, 21, 12, 54, 29, 105, 15,
+		15, 12, 15, 12, 15, 21, 18, 31, 102, 24, 21, 21, 12, 6, 9, 9,
+		6, 25, 25, 18, 18, 15, 60, 12, 15, 18, 16, 12, 15, 24, 21, 21,
+		18, 12, 15, 6, 9, 9, 6, 9, 15, 135, 83, 15, 12, 87, 30, 12,
+		15, 12, 18, 12, 12, 12, 12, 43, 48, 12, 24, 30, 105, 12, 9, 12,
+		9, 12, 6, 6, 6, 12, 12, 12, 12, 9, 9, 27, 36, 15, 12, 9,
+		15, 37, 12, 12, 6, 9, 9, 9, 48, 48, 48, 54, 33, 48, 42, 33,
+		30, 27, 33, 27, 27, 33, 36, 27, 27, 36, 39, 42, 36, 36, 33, 36,
+		30, 36, 33, 24, 33, 33, 30, 36, 33, 36, 39, 33, 33, 33, 36, 33,
+		33, 36, 33, 36, 45, 33, 33, 39, 39, 33, 30, 36, 12, 12, 21, 9,
+		6, 9, 9, 11, 6, 6, 6, 6, 6, 6, 12, 48, 12, 63, 12, 15,
+		12, 6, 6, 9, 12, 54, 12, 46, 39, 15, 45, 21, 15, 12, 12, 12,
+		21, 53, 12, 21, 12, 12, 37, 15, 33, 24, 21, 9, 27, 9, 9, 9,
+		6, 9, 6, 30, 6, 12, 15, 45, 12, 45, 12, 54, 15, 42, 12, 51,
+		12, 39, 12, 48, 12, 12, 36, 12, 42, 12, 42, 12, 45, 15, 30, 12,
+		36, 12, 48, 12, 30, 12, 27, 12, 33, 9, 36, 15, 33, 12, 12, 27,
+		12, 42, 12, 42, 6, 42, 12, 27, 15, 36, 12, 30, 12, 42, 21, 30,
+		12, 36, 9, 21, 15, 33, 6, 12, 30, 12, 36, 12, 30, 15, 33, 12,
+		24, 12, 36, 12, 42, 12, 48, 12, 33, 15, 30, 9, 36, 9, 33, 12,
+		12, 33, 12, 36, 15, 42, 15, 36, 12, 48, 12, 33, 12, 33, 30, 42,
+		15, 39, 12, 36, 12, 30, 15, 36, 12, 45, 15, 51, 15, 42, 12, 12,
+		39, 12, 45, 12, 30, 12, 39, 12, 36, 12, 36, 12, 36, 12, 27, 12,
+		36, 12, 33, 9, 27, 9, 36, 12, 12, 30, 12, 36, 12, 30, 12, 42,
+		21, 51, 15, 33, 12, 30, 12, 42, 12, 30, 18, 33, 9, 30, 15, 18,
+		12, 12, 27, 12, 36, 6, 33, 15, 33, 12, 42, 15, 36, 6, 21, 15,
+		36, 12, 36, 12, 30, 9, 36, 9, 21, 12, 12, 33, 12, 39, 18, 36,
+		15, 36, 6, 42, 12, 27, 12, 36, 30, 45, 12, 45, 12, 42, 12, 36,
+		15, 36, 9, 45, 9, 48, 15, 39, 9, 12, 33, 12, 42, 12, 42, 9,
+		36, 12, 33, 12, 33, 12, 36, 12, 36, 12, 36, 12, 39, 9, 27, 15,
+		33, 12, 12, 36, 12, 36, 12, 39, 6, 33, 18, 36, 15, 30, 12, 30,
+		12, 30, 12, 36, 12, 36, 9, 39, 15, 27, 12, 12, 33, 12, 27, 6,
+		33, 15, 30, 12, 30, 6, 30, 6, 30, 15, 30, 9, 33, 12, 42, 9,
+		36, 9, 27, 12, 12, 33, 12, 51, 12, 39, 12, 39, 12, 33, 12, 30,
+		12, 30, 24, 45, 12, 39, 15, 36, 12, 30, 15, 30, 12, 12, 12, 6,
+		21, 21, 12, 6, 9, 6, 9, 9, 18, 18, 27, 12, 18, 27, 18, 45,
+		63, 72, 6, 6, 12, 12, 12, 12, 6, 12, 12, 6, 15, 9, 12, 12,
+		12, 6, 9, 9, 6, 9, 30, 33, 36, 12, 12, 12, 6, 12, 12, 15,
+		6, 6, 6, 15, 37, 15, 15, 9, 6, 9, 15, 93, 90, 6, 18, 9,
+		60, 63, 39, 78, 12, 72, 30, 72, 42, 72, 57, 69, 6, 15, 12, 15,
+		12, 15, 15, 12, 6, 6, 6, 12, 27, 66, 39, 45, 33, 48, 9, 12,
+		6, 12, 6, 6, 6, 6, 6, 6, 6, 30, 15, 6, 6, 6, 12, 15,
+		9, 9, 9, 6, 12, 9, 12, 12, 18, 6, 12, 6, 12, 6, 12, 6,
+		18, 15, 18, 18, 12, 9, 15, 9, 9, 15, 6, 9, 6, 6, 9, 9,
+		6, 9, 6, 6, 12, 6, 18, 9, 15, 6, 6, 6, 6, 6, 6, 6,
+		6, 21, 9, 21, 12, 12, 15, 6, 9, 15, 12, 6, 12, 12, 15, 24,
+		12, 21, 6, 6, 6, 12, 6, 6, 12, 15, 12, 9, 9, 12, 12, 12,
+		15, 9, 6, 6, 12, 12, 18, 12, 12, 9, 9, 6, 6, 5, 6, 6,
+		12, 6, 6, 9, 12, 15, 6, 6, 6, 12, 18, 12, 12, 12, 15, 6,
+		6, 6, 15, 12, 6, 18, 9, 6, 6, 6, 9, 6, 6, 6, 12, 6,
+		9, 6, 6, 6, 12, 9, 6, 6, 9, 12, 6, 6, 9, 9, 6, 6,
+		6, 6, 6, 9, 15, 6, 27, 6, 6, 6, 6, 6, 12, 9, 6, 12,
+		6, 12, 9, 12, 12, 21, 12, 7, 31, 28, 63, 6, 6, 9, 36, 70,
+		18, 9, 9, 24, 6, 12, 45, 21, 6, 9, 9, 9, 6, 12, 3, 6,
+		6, 14, 6, 18, 27, 18, 33, 36, 36, 48, 48, 149, 12, 18, 98, 21,
+		10, 12, 21, 6, 21, 68, 30, 56, 15, 24, 24, 24, 27, 27, 9, 14,
+		12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -9127,36 +9187,36 @@ func init() {
 		i18n.MessageSpec{Key: "machineMemory", Params: []i18n.Param{{Name: "available", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineDisk", Params: []i18n.Param{{Name: "free", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineIdle", Params: []i18n.Param{{Name: "duration", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "machineAgentsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "repositoryAgentDesc", Params: []i18n.Param{{Name: "agents", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "machineSessionsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "repositorySessionDesc", Params: []i18n.Param{{Name: "sessions", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryOutsideWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryNoWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentForked", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionForked", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "titleRegenerateConfirmTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveHostOffline", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "agentMoveCommits", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "agentMoveProject", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveSkipped", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "agentMoveAddProject", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveStartMove", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveStartCopy", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveSending", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveImporting", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveProgress", Params: []i18n.Param{{Name: "sent", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}, {Name: "rate", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveDone", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveDoneBranch", Params: []i18n.Param{{Name: "branch", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveOpen", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveBlockMoved", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveBlockTooLarge", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveBlockTooManyFiles", Params: []i18n.Param{{Name: "files", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveBlockHostOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveBlockProviderMissing", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveBlockProjectMissing", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveBlockBranchDiverged", Params: []i18n.Param{{Name: "branch", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMovedBanner", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveProposalMove", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentMoveProposalCopy", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveHostOffline", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "sessionMoveCommits", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "sessionMoveProject", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveSkipped", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "sessionMoveAddProject", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveStartMove", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveStartCopy", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveSending", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveImporting", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveProgress", Params: []i18n.Param{{Name: "sent", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}, {Name: "rate", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveDone", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveDoneBranch", Params: []i18n.Param{{Name: "branch", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveOpen", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveBlockMoved", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveBlockTooLarge", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveBlockTooManyFiles", Params: []i18n.Param{{Name: "files", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveBlockHostOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveBlockProviderMissing", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveBlockProjectMissing", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveBlockBranchDiverged", Params: []i18n.Param{{Name: "branch", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMovedBanner", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveProposalMove", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionMoveProposalCopy", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceMirrorSource", Params: []i18n.Param{{Name: "workspace", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceMirrorBranch", Params: []i18n.Param{{Name: "branch", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceMirrorTo", Params: []i18n.Param{{Name: "dir", Kind: i18n.ParamString}}},
@@ -9166,13 +9226,13 @@ func init() {
 		i18n.MessageSpec{Key: "workspaceBoardStatus", Params: []i18n.Param{{Name: "status", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceStatusMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "workspaceAutomations", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "agentPRUnresolvedThreads", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "agentPRFailureCLIMissing", Params: []i18n.Param{{Name: "cli", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentPRFailureNotAuthenticated", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentWorkingFor", Params: []i18n.Param{{Name: "duration", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentWorkedFor", Params: []i18n.Param{{Name: "duration", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentTurnStalled", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentTurnStalledTools", Params: []i18n.Param{{Name: "tools", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionPRUnresolvedThreads", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "sessionPRFailureCLIMissing", Params: []i18n.Param{{Name: "cli", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionPRFailureNotAuthenticated", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionWorkingFor", Params: []i18n.Param{{Name: "duration", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionWorkedFor", Params: []i18n.Param{{Name: "duration", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionTurnStalled", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionTurnStalledTools", Params: []i18n.Param{{Name: "tools", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitTimeNotice", Params: []i18n.Param{{Name: "left", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitCostNotice", Params: []i18n.Param{{Name: "left", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitTimeStopped", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -9192,7 +9252,7 @@ func init() {
 		i18n.MessageSpec{Key: "promptCanceledByPluginNoReason", Params: []i18n.Param{{Name: "plugin", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "diffNotesClearDescription", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "diffComments", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "diffSendTo", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "diffSendTo", Params: []i18n.Param{{Name: "session", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitPRThreadsUnresolved", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "reviewProgress", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "reviewSummary", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -9215,7 +9275,7 @@ func init() {
 		i18n.MessageSpec{Key: "resourcesProcesses", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "resourcesEndTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "profileAppliedToAgent", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnInvalid", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
@@ -9229,7 +9289,7 @@ func init() {
 		i18n.MessageSpec{Key: "voiceAudioInvalid", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "voicePlaybackFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceNestedUnder", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "workspaceCreatedByNamedAgent", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "workspaceCreatedByNamedSession", Params: []i18n.Param{{Name: "session", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerCustomAdded", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerInstallRunning", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerInstalled", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}}},
@@ -9278,7 +9338,7 @@ func init() {
 		i18n.MessageSpec{Key: "inboxSnoozedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "inboxWakeTomorrow", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "inboxWakeDate", Params: []i18n.Param{{Name: "month", Kind: i18n.ParamString}, {Name: "day", Kind: i18n.ParamString}, {Name: "time", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "attentionWaitingAgents", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "attentionWaitingSessions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "attentionWaitingLock", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sidebarNewWhileFrozen", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "homeNewWhileFrozen", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -9311,8 +9371,8 @@ func init() {
 		i18n.MessageSpec{Key: "gitShipTargetBranch", Params: []i18n.Param{{Name: "branch", Kind: i18n.ParamString}, {Name: "base", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitShipTargetBranchUpdate", Params: []i18n.Param{{Name: "branch", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitShipTargetCustom", Params: []i18n.Param{{Name: "prompt", Kind: i18n.ParamString}, {Name: "branch", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "gitShipAgent", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "gitShipSent", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "gitShipSession", Params: []i18n.Param{{Name: "session", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "gitShipSent", Params: []i18n.Param{{Name: "session", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shipRebase", Params: []i18n.Param{{Name: "upstream", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shipCommitPushPR", Params: []i18n.Param{{Name: "cr", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shipPushPR", Params: []i18n.Param{{Name: "cr", Kind: i18n.ParamString}}},
@@ -9324,7 +9384,7 @@ func init() {
 		i18n.MessageSpec{Key: "shipResultMerged", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shipFailed", Params: []i18n.Param{{Name: "step", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shipCommitFileToggle", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "gitRestackSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "gitRestackSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "session", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitRestackDone", Params: []i18n.Param{{Name: "from", Kind: i18n.ParamString}, {Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "gitRestackPushed", Params: []i18n.Param{{Name: "branch", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitRestackMismatchDetail", Params: []i18n.Param{{Name: "head", Kind: i18n.ParamString}}},
@@ -9360,7 +9420,7 @@ func init() {
 		i18n.MessageSpec{Key: "schedulesRuntimeWaiting", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesRuntimeDeferred", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesDeferredBadge", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "schedulesDeferredAgentRunning", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesDeferredSessionRunning", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesDeferredUserActive", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesDeferredUsageLimit", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesDeferredDaemonRestart", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
@@ -9385,7 +9445,7 @@ func init() {
 		i18n.MessageSpec{Key: "daemonUpdateFailed", Params: []i18n.Param{{Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonUpdateRolledBack", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonUpdateLog", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "quitGuardAgentsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "quitGuardSessionsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "quitGuardPressAgain", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterUptime", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterWorkers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -9418,7 +9478,7 @@ func init() {
 		i18n.MessageSpec{Key: "workflowsStatesCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "skillsBundleConfirmRemove", Params: []i18n.Param{{Name: "skills", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsBundleFolders", Params: []i18n.Param{{Name: "folders", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trayOutboxCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxAttachmentCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxSendFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -9481,8 +9541,8 @@ func init() {
 		i18n.MessageSpec{Key: "shellLinesAdded", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellLinesDeleted", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeShowMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "homeAgentCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "homeMoreAgents", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "homeSessionCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "homeMoreSessions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeWakes", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellSelectedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellSessionCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -9506,16 +9566,16 @@ func init() {
 		i18n.MessageSpec{Key: "arenaLanesHeading", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}, {Name: "max", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "diffReadFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitCommitsReadFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "agentStopFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionStopFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "headerOpenInEditor", Params: []i18n.Param{{Name: "editor", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "rewindGitCheckpoint", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "eventAgentFinished", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "eventAgentErrored", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "eventAgentNeedsPermission", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "eventAgentClosed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "eventAgentQuestion", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "eventAgentReply", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "eventAgentMessage", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "eventSessionFinished", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "eventSessionErrored", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "eventSessionNeedsPermission", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "eventSessionClosed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "eventSessionQuestion", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "eventSessionReply", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "eventSessionMessage", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventPluginContinue", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventLockGranted", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventLockLost", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -9532,6 +9592,11 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopBeingControlledBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsRemoteDesktopAsksOnHost", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "designTooLarge", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "logoSkipped", Params: []i18n.Param{{Name: "formats", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "logoLoose", Params: []i18n.Param{{Name: "part", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "logoUnsupported", Params: []i18n.Param{{Name: "part", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "logoExternal", Params: []i18n.Param{{Name: "part", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "logoBroken", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioDeskDailyPractice", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioRepairsHint", Params: []i18n.Param{{Name: "max", Kind: i18n.ParamString}, {Name: "repairs", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioTurnMinutesHint", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -9636,8 +9701,12 @@ func init() {
 		i18n.MessageSpec{Key: "placementMemory", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementDisk", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementUsed", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "placementAgents", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "max", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "placementSessions", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "max", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "placementLimits", Params: []i18n.Param{{Name: "cpu", Kind: i18n.ParamString}, {Name: "memory", Kind: i18n.ParamString}, {Name: "disk", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "nodeDrainTitle", Params: []i18n.Param{{Name: "pid", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "nodeRollBackTitle", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "nodeUpdateTitle", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "officeTooLarge", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "officeOpenFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "officeSlide", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}}},
@@ -9693,11 +9762,11 @@ func Supply(lang string, t Translation) {
 	if t.MachineIdle != nil {
 		s.MachineIdle = t.MachineIdle
 	}
-	if t.MachineAgentsRunning != nil {
-		s.MachineAgentsRunning = t.MachineAgentsRunning
+	if t.MachineSessionsRunning != nil {
+		s.MachineSessionsRunning = t.MachineSessionsRunning
 	}
-	if t.RepositoryAgentDesc != nil {
-		s.RepositoryAgentDesc = t.RepositoryAgentDesc
+	if t.RepositorySessionDesc != nil {
+		s.RepositorySessionDesc = t.RepositorySessionDesc
 	}
 	if t.RepositoryOutsideWorkspace != nil {
 		s.RepositoryOutsideWorkspace = t.RepositoryOutsideWorkspace
@@ -9705,83 +9774,83 @@ func Supply(lang string, t Translation) {
 	if t.RepositoryNoWorkspace != nil {
 		s.RepositoryNoWorkspace = t.RepositoryNoWorkspace
 	}
-	if t.AgentForked != nil {
-		s.AgentForked = t.AgentForked
+	if t.SessionForked != nil {
+		s.SessionForked = t.SessionForked
 	}
 	if t.TitleRegenerateConfirmTitle != nil {
 		s.TitleRegenerateConfirmTitle = t.TitleRegenerateConfirmTitle
 	}
-	if t.AgentMoveHostOffline != nil {
-		s.AgentMoveHostOffline = t.AgentMoveHostOffline
+	if t.SessionMoveHostOffline != nil {
+		s.SessionMoveHostOffline = t.SessionMoveHostOffline
 	}
-	if t.AgentMoveFiles != nil {
-		s.AgentMoveFiles = t.AgentMoveFiles
+	if t.SessionMoveFiles != nil {
+		s.SessionMoveFiles = t.SessionMoveFiles
 	}
-	if t.AgentMoveCommits != nil {
-		s.AgentMoveCommits = t.AgentMoveCommits
+	if t.SessionMoveCommits != nil {
+		s.SessionMoveCommits = t.SessionMoveCommits
 	}
-	if t.AgentMoveProject != nil {
-		s.AgentMoveProject = t.AgentMoveProject
+	if t.SessionMoveProject != nil {
+		s.SessionMoveProject = t.SessionMoveProject
 	}
-	if t.AgentMoveSkipped != nil {
-		s.AgentMoveSkipped = t.AgentMoveSkipped
+	if t.SessionMoveSkipped != nil {
+		s.SessionMoveSkipped = t.SessionMoveSkipped
 	}
-	if t.AgentMoveAddProject != nil {
-		s.AgentMoveAddProject = t.AgentMoveAddProject
+	if t.SessionMoveAddProject != nil {
+		s.SessionMoveAddProject = t.SessionMoveAddProject
 	}
-	if t.AgentMoveStartMove != nil {
-		s.AgentMoveStartMove = t.AgentMoveStartMove
+	if t.SessionMoveStartMove != nil {
+		s.SessionMoveStartMove = t.SessionMoveStartMove
 	}
-	if t.AgentMoveStartCopy != nil {
-		s.AgentMoveStartCopy = t.AgentMoveStartCopy
+	if t.SessionMoveStartCopy != nil {
+		s.SessionMoveStartCopy = t.SessionMoveStartCopy
 	}
-	if t.AgentMoveSending != nil {
-		s.AgentMoveSending = t.AgentMoveSending
+	if t.SessionMoveSending != nil {
+		s.SessionMoveSending = t.SessionMoveSending
 	}
-	if t.AgentMoveImporting != nil {
-		s.AgentMoveImporting = t.AgentMoveImporting
+	if t.SessionMoveImporting != nil {
+		s.SessionMoveImporting = t.SessionMoveImporting
 	}
-	if t.AgentMoveProgress != nil {
-		s.AgentMoveProgress = t.AgentMoveProgress
+	if t.SessionMoveProgress != nil {
+		s.SessionMoveProgress = t.SessionMoveProgress
 	}
-	if t.AgentMoveDone != nil {
-		s.AgentMoveDone = t.AgentMoveDone
+	if t.SessionMoveDone != nil {
+		s.SessionMoveDone = t.SessionMoveDone
 	}
-	if t.AgentMoveDoneBranch != nil {
-		s.AgentMoveDoneBranch = t.AgentMoveDoneBranch
+	if t.SessionMoveDoneBranch != nil {
+		s.SessionMoveDoneBranch = t.SessionMoveDoneBranch
 	}
-	if t.AgentMoveOpen != nil {
-		s.AgentMoveOpen = t.AgentMoveOpen
+	if t.SessionMoveOpen != nil {
+		s.SessionMoveOpen = t.SessionMoveOpen
 	}
-	if t.AgentMoveBlockMoved != nil {
-		s.AgentMoveBlockMoved = t.AgentMoveBlockMoved
+	if t.SessionMoveBlockMoved != nil {
+		s.SessionMoveBlockMoved = t.SessionMoveBlockMoved
 	}
-	if t.AgentMoveBlockTooLarge != nil {
-		s.AgentMoveBlockTooLarge = t.AgentMoveBlockTooLarge
+	if t.SessionMoveBlockTooLarge != nil {
+		s.SessionMoveBlockTooLarge = t.SessionMoveBlockTooLarge
 	}
-	if t.AgentMoveBlockTooManyFiles != nil {
-		s.AgentMoveBlockTooManyFiles = t.AgentMoveBlockTooManyFiles
+	if t.SessionMoveBlockTooManyFiles != nil {
+		s.SessionMoveBlockTooManyFiles = t.SessionMoveBlockTooManyFiles
 	}
-	if t.AgentMoveBlockHostOffline != nil {
-		s.AgentMoveBlockHostOffline = t.AgentMoveBlockHostOffline
+	if t.SessionMoveBlockHostOffline != nil {
+		s.SessionMoveBlockHostOffline = t.SessionMoveBlockHostOffline
 	}
-	if t.AgentMoveBlockProviderMissing != nil {
-		s.AgentMoveBlockProviderMissing = t.AgentMoveBlockProviderMissing
+	if t.SessionMoveBlockProviderMissing != nil {
+		s.SessionMoveBlockProviderMissing = t.SessionMoveBlockProviderMissing
 	}
-	if t.AgentMoveBlockProjectMissing != nil {
-		s.AgentMoveBlockProjectMissing = t.AgentMoveBlockProjectMissing
+	if t.SessionMoveBlockProjectMissing != nil {
+		s.SessionMoveBlockProjectMissing = t.SessionMoveBlockProjectMissing
 	}
-	if t.AgentMoveBlockBranchDiverged != nil {
-		s.AgentMoveBlockBranchDiverged = t.AgentMoveBlockBranchDiverged
+	if t.SessionMoveBlockBranchDiverged != nil {
+		s.SessionMoveBlockBranchDiverged = t.SessionMoveBlockBranchDiverged
 	}
-	if t.AgentMovedBanner != nil {
-		s.AgentMovedBanner = t.AgentMovedBanner
+	if t.SessionMovedBanner != nil {
+		s.SessionMovedBanner = t.SessionMovedBanner
 	}
-	if t.AgentMoveProposalMove != nil {
-		s.AgentMoveProposalMove = t.AgentMoveProposalMove
+	if t.SessionMoveProposalMove != nil {
+		s.SessionMoveProposalMove = t.SessionMoveProposalMove
 	}
-	if t.AgentMoveProposalCopy != nil {
-		s.AgentMoveProposalCopy = t.AgentMoveProposalCopy
+	if t.SessionMoveProposalCopy != nil {
+		s.SessionMoveProposalCopy = t.SessionMoveProposalCopy
 	}
 	if t.WorkspaceMirrorSource != nil {
 		s.WorkspaceMirrorSource = t.WorkspaceMirrorSource
@@ -9810,26 +9879,26 @@ func Supply(lang string, t Translation) {
 	if t.WorkspaceAutomations != nil {
 		s.WorkspaceAutomations = t.WorkspaceAutomations
 	}
-	if t.AgentPRUnresolvedThreads != nil {
-		s.AgentPRUnresolvedThreads = t.AgentPRUnresolvedThreads
+	if t.SessionPRUnresolvedThreads != nil {
+		s.SessionPRUnresolvedThreads = t.SessionPRUnresolvedThreads
 	}
-	if t.AgentPRFailureCLIMissing != nil {
-		s.AgentPRFailureCLIMissing = t.AgentPRFailureCLIMissing
+	if t.SessionPRFailureCLIMissing != nil {
+		s.SessionPRFailureCLIMissing = t.SessionPRFailureCLIMissing
 	}
-	if t.AgentPRFailureNotAuthenticated != nil {
-		s.AgentPRFailureNotAuthenticated = t.AgentPRFailureNotAuthenticated
+	if t.SessionPRFailureNotAuthenticated != nil {
+		s.SessionPRFailureNotAuthenticated = t.SessionPRFailureNotAuthenticated
 	}
-	if t.AgentWorkingFor != nil {
-		s.AgentWorkingFor = t.AgentWorkingFor
+	if t.SessionWorkingFor != nil {
+		s.SessionWorkingFor = t.SessionWorkingFor
 	}
-	if t.AgentWorkedFor != nil {
-		s.AgentWorkedFor = t.AgentWorkedFor
+	if t.SessionWorkedFor != nil {
+		s.SessionWorkedFor = t.SessionWorkedFor
 	}
-	if t.AgentTurnStalled != nil {
-		s.AgentTurnStalled = t.AgentTurnStalled
+	if t.SessionTurnStalled != nil {
+		s.SessionTurnStalled = t.SessionTurnStalled
 	}
-	if t.AgentTurnStalledTools != nil {
-		s.AgentTurnStalledTools = t.AgentTurnStalledTools
+	if t.SessionTurnStalledTools != nil {
+		s.SessionTurnStalledTools = t.SessionTurnStalledTools
 	}
 	if t.TurnLimitTimeNotice != nil {
 		s.TurnLimitTimeNotice = t.TurnLimitTimeNotice
@@ -9957,8 +10026,8 @@ func Supply(lang string, t Translation) {
 	if t.ProfileApplied != nil {
 		s.ProfileApplied = t.ProfileApplied
 	}
-	if t.ProfileAppliedToAgent != nil {
-		s.ProfileAppliedToAgent = t.ProfileAppliedToAgent
+	if t.ProfileAppliedToSession != nil {
+		s.ProfileAppliedToSession = t.ProfileAppliedToSession
 	}
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
@@ -9999,8 +10068,8 @@ func Supply(lang string, t Translation) {
 	if t.WorkspaceNestedUnder != nil {
 		s.WorkspaceNestedUnder = t.WorkspaceNestedUnder
 	}
-	if t.WorkspaceCreatedByNamedAgent != nil {
-		s.WorkspaceCreatedByNamedAgent = t.WorkspaceCreatedByNamedAgent
+	if t.WorkspaceCreatedByNamedSession != nil {
+		s.WorkspaceCreatedByNamedSession = t.WorkspaceCreatedByNamedSession
 	}
 	if t.ProviderCustomAdded != nil {
 		s.ProviderCustomAdded = t.ProviderCustomAdded
@@ -10146,8 +10215,8 @@ func Supply(lang string, t Translation) {
 	if t.InboxWakeDate != nil {
 		s.InboxWakeDate = t.InboxWakeDate
 	}
-	if t.AttentionWaitingAgents != nil {
-		s.AttentionWaitingAgents = t.AttentionWaitingAgents
+	if t.AttentionWaitingSessions != nil {
+		s.AttentionWaitingSessions = t.AttentionWaitingSessions
 	}
 	if t.AttentionWaitingLock != nil {
 		s.AttentionWaitingLock = t.AttentionWaitingLock
@@ -10245,8 +10314,8 @@ func Supply(lang string, t Translation) {
 	if t.GitShipTargetCustom != nil {
 		s.GitShipTargetCustom = t.GitShipTargetCustom
 	}
-	if t.GitShipAgent != nil {
-		s.GitShipAgent = t.GitShipAgent
+	if t.GitShipSession != nil {
+		s.GitShipSession = t.GitShipSession
 	}
 	if t.GitShipSent != nil {
 		s.GitShipSent = t.GitShipSent
@@ -10392,8 +10461,8 @@ func Supply(lang string, t Translation) {
 	if t.SchedulesDeferredBadge != nil {
 		s.SchedulesDeferredBadge = t.SchedulesDeferredBadge
 	}
-	if t.SchedulesDeferredAgentRunning != nil {
-		s.SchedulesDeferredAgentRunning = t.SchedulesDeferredAgentRunning
+	if t.SchedulesDeferredSessionRunning != nil {
+		s.SchedulesDeferredSessionRunning = t.SchedulesDeferredSessionRunning
 	}
 	if t.SchedulesDeferredUserActive != nil {
 		s.SchedulesDeferredUserActive = t.SchedulesDeferredUserActive
@@ -10467,8 +10536,8 @@ func Supply(lang string, t Translation) {
 	if t.DaemonUpdateLog != nil {
 		s.DaemonUpdateLog = t.DaemonUpdateLog
 	}
-	if t.QuitGuardAgentsRunning != nil {
-		s.QuitGuardAgentsRunning = t.QuitGuardAgentsRunning
+	if t.QuitGuardSessionsRunning != nil {
+		s.QuitGuardSessionsRunning = t.QuitGuardSessionsRunning
 	}
 	if t.QuitGuardPressAgain != nil {
 		s.QuitGuardPressAgain = t.QuitGuardPressAgain
@@ -10566,8 +10635,8 @@ func Supply(lang string, t Translation) {
 	if t.SkillsBundleFolders != nil {
 		s.SkillsBundleFolders = t.SkillsBundleFolders
 	}
-	if t.AgentArchivedToast != nil {
-		s.AgentArchivedToast = t.AgentArchivedToast
+	if t.SessionArchivedToast != nil {
+		s.SessionArchivedToast = t.SessionArchivedToast
 	}
 	if t.TrayOutboxCount != nil {
 		s.TrayOutboxCount = t.TrayOutboxCount
@@ -10755,11 +10824,11 @@ func Supply(lang string, t Translation) {
 	if t.HomeShowMore != nil {
 		s.HomeShowMore = t.HomeShowMore
 	}
-	if t.HomeAgentCount != nil {
-		s.HomeAgentCount = t.HomeAgentCount
+	if t.HomeSessionCount != nil {
+		s.HomeSessionCount = t.HomeSessionCount
 	}
-	if t.HomeMoreAgents != nil {
-		s.HomeMoreAgents = t.HomeMoreAgents
+	if t.HomeMoreSessions != nil {
+		s.HomeMoreSessions = t.HomeMoreSessions
 	}
 	if t.HomeWakes != nil {
 		s.HomeWakes = t.HomeWakes
@@ -10830,8 +10899,8 @@ func Supply(lang string, t Translation) {
 	if t.GitCommitsReadFailed != nil {
 		s.GitCommitsReadFailed = t.GitCommitsReadFailed
 	}
-	if t.AgentStopFailed != nil {
-		s.AgentStopFailed = t.AgentStopFailed
+	if t.SessionStopFailed != nil {
+		s.SessionStopFailed = t.SessionStopFailed
 	}
 	if t.HeaderOpenInEditor != nil {
 		s.HeaderOpenInEditor = t.HeaderOpenInEditor
@@ -10839,26 +10908,26 @@ func Supply(lang string, t Translation) {
 	if t.RewindGitCheckpoint != nil {
 		s.RewindGitCheckpoint = t.RewindGitCheckpoint
 	}
-	if t.EventAgentFinished != nil {
-		s.EventAgentFinished = t.EventAgentFinished
+	if t.EventSessionFinished != nil {
+		s.EventSessionFinished = t.EventSessionFinished
 	}
-	if t.EventAgentErrored != nil {
-		s.EventAgentErrored = t.EventAgentErrored
+	if t.EventSessionErrored != nil {
+		s.EventSessionErrored = t.EventSessionErrored
 	}
-	if t.EventAgentNeedsPermission != nil {
-		s.EventAgentNeedsPermission = t.EventAgentNeedsPermission
+	if t.EventSessionNeedsPermission != nil {
+		s.EventSessionNeedsPermission = t.EventSessionNeedsPermission
 	}
-	if t.EventAgentClosed != nil {
-		s.EventAgentClosed = t.EventAgentClosed
+	if t.EventSessionClosed != nil {
+		s.EventSessionClosed = t.EventSessionClosed
 	}
-	if t.EventAgentQuestion != nil {
-		s.EventAgentQuestion = t.EventAgentQuestion
+	if t.EventSessionQuestion != nil {
+		s.EventSessionQuestion = t.EventSessionQuestion
 	}
-	if t.EventAgentReply != nil {
-		s.EventAgentReply = t.EventAgentReply
+	if t.EventSessionReply != nil {
+		s.EventSessionReply = t.EventSessionReply
 	}
-	if t.EventAgentMessage != nil {
-		s.EventAgentMessage = t.EventAgentMessage
+	if t.EventSessionMessage != nil {
+		s.EventSessionMessage = t.EventSessionMessage
 	}
 	if t.EventPluginContinue != nil {
 		s.EventPluginContinue = t.EventPluginContinue
@@ -10907,6 +10976,21 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DesignTooLarge != nil {
 		s.DesignTooLarge = t.DesignTooLarge
+	}
+	if t.LogoSkipped != nil {
+		s.LogoSkipped = t.LogoSkipped
+	}
+	if t.LogoLoose != nil {
+		s.LogoLoose = t.LogoLoose
+	}
+	if t.LogoUnsupported != nil {
+		s.LogoUnsupported = t.LogoUnsupported
+	}
+	if t.LogoExternal != nil {
+		s.LogoExternal = t.LogoExternal
+	}
+	if t.LogoBroken != nil {
+		s.LogoBroken = t.LogoBroken
 	}
 	if t.StudioDeskDailyPractice != nil {
 		s.StudioDeskDailyPractice = t.StudioDeskDailyPractice
@@ -11220,11 +11304,23 @@ func Supply(lang string, t Translation) {
 	if t.PlacementUsed != nil {
 		s.PlacementUsed = t.PlacementUsed
 	}
-	if t.PlacementAgents != nil {
-		s.PlacementAgents = t.PlacementAgents
+	if t.PlacementSessions != nil {
+		s.PlacementSessions = t.PlacementSessions
 	}
 	if t.PlacementQueued != nil {
 		s.PlacementQueued = t.PlacementQueued
+	}
+	if t.PlacementLimits != nil {
+		s.PlacementLimits = t.PlacementLimits
+	}
+	if t.NodeDrainTitle != nil {
+		s.NodeDrainTitle = t.NodeDrainTitle
+	}
+	if t.NodeRollBackTitle != nil {
+		s.NodeRollBackTitle = t.NodeRollBackTitle
+	}
+	if t.NodeUpdateTitle != nil {
+		s.NodeUpdateTitle = t.NodeUpdateTitle
 	}
 	if t.OfficeTooLarge != nil {
 		s.OfficeTooLarge = t.OfficeTooLarge
@@ -11274,7 +11370,7 @@ func (msgs Messages) NSCameraUsageDescription() string {
 	return msgs.text(textNSCameraUsageDescription)
 }
 
-// NSMicrophoneUsageDescription says "Dictate messages and talk to your agents."
+// NSMicrophoneUsageDescription says "Dictate messages and talk in your sessions."
 // in the language the app shows under cx.
 //
 // Why the system asks for this permission (iOS and macOS).
@@ -11406,7 +11502,7 @@ func CommandCenter(cx *core.Scope) string { return textFor(cx, textCommandCenter
 // CommandCenter is the package's CommandCenter in the language of msgs.
 func (msgs Messages) CommandCenter() string { return msgs.text(textCommandCenter) }
 
-// CommandSearchPlaceholder says "Search workspaces, agents, projects, or actions..."
+// CommandSearchPlaceholder says "Search workspaces, sessions, projects, or actions..."
 // in the language the app shows under cx.
 func CommandSearchPlaceholder(cx *core.Scope) string {
 	return textFor(cx, textCommandSearchPlaceholder)
@@ -11417,7 +11513,7 @@ func (msgs Messages) CommandSearchPlaceholder() string {
 	return msgs.text(textCommandSearchPlaceholder)
 }
 
-// CommandSearchPrefixes says "Search…  >actions  @agents  #PRs  ,settings  label: host: is:archived"
+// CommandSearchPrefixes says "Search…  >actions  @sessions  #PRs  ,settings  label: host: is:archived"
 // in the language the app shows under cx.
 //
 // The command center's placeholder, which names the prefixes that narrow a search.
@@ -11856,38 +11952,38 @@ func (msgs Messages) MachineIdle(duration string) string {
 	}
 }
 
-// MachineAgentsRunning says "{count, plural, one {# agent running} other {# agents running}}"
+// MachineSessionsRunning says "{count, plural, one {# session running} other {# sessions running}}"
 // in the language the app shows under cx.
-func MachineAgentsRunning(cx *core.Scope, count int) string {
-	return For(cx).MachineAgentsRunning(count)
+func MachineSessionsRunning(cx *core.Scope, count int) string {
+	return For(cx).MachineSessionsRunning(count)
 }
 
-// MachineAgentsRunning is the package's MachineAgentsRunning in the language of msgs.
-func (msgs Messages) MachineAgentsRunning(count int) string {
+// MachineSessionsRunning is the package's MachineSessionsRunning in the language of msgs.
+func (msgs Messages) MachineSessionsRunning(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineAgentsRunning(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineSessionsRunning(count))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "machineAgentsRunning", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "machineSessionsRunning", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].MachineAgentsRunning; f != nil {
+				if f := (*s)[lang].MachineSessionsRunning; f != nil {
 					return f(count)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "machineAgentsRunning", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "machineSessionsRunning", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].MachineAgentsRunning; f != nil {
+				if f := (*s)[Source].MachineSessionsRunning; f != nil {
 					return f(count)
 				}
 			}
@@ -11898,16 +11994,16 @@ func (msgs Messages) MachineAgentsRunning(count int) string {
 			switch i18n.Cardinal("en", float64(count)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agent running")
+				b.WriteString(" session running")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agents running")
+				b.WriteString(" sessions running")
 			}
 			return b.String()
 		case "ja":
-			return i18n.FormatNumber("ja", float64(count)) + " 件のエージェントが実行中"
+			return i18n.FormatNumber("ja", float64(count)) + " 件のセッションが実行中"
 		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个智能体运行中"
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个会话运行中"
 		}
 	}
 }
@@ -12010,73 +12106,77 @@ func RepositoryUnavailable(cx *core.Scope) string { return textFor(cx, textRepos
 // RepositoryUnavailable is the package's RepositoryUnavailable in the language of msgs.
 func (msgs Messages) RepositoryUnavailable() string { return msgs.text(textRepositoryUnavailable) }
 
-// RepositoryAgentTitle says "An agent is working here"
+// RepositorySessionTitle says "A session is working here"
 // in the language the app shows under cx.
-func RepositoryAgentTitle(cx *core.Scope) string { return textFor(cx, textRepositoryAgentTitle) }
+func RepositorySessionTitle(cx *core.Scope) string { return textFor(cx, textRepositorySessionTitle) }
 
-// RepositoryAgentTitle is the package's RepositoryAgentTitle in the language of msgs.
-func (msgs Messages) RepositoryAgentTitle() string { return msgs.text(textRepositoryAgentTitle) }
+// RepositorySessionTitle is the package's RepositorySessionTitle in the language of msgs.
+func (msgs Messages) RepositorySessionTitle() string { return msgs.text(textRepositorySessionTitle) }
 
-// RepositoryAgentDesc says "{agents} is running in this checkout. This changes its files or history."
+// RepositorySessionDesc says "{sessions} is running in this checkout. This changes its files or history."
 // in the language the app shows under cx.
-func RepositoryAgentDesc(cx *core.Scope, agents string) string {
-	return For(cx).RepositoryAgentDesc(agents)
+func RepositorySessionDesc(cx *core.Scope, sessions string) string {
+	return For(cx).RepositorySessionDesc(sessions)
 }
 
-// RepositoryAgentDesc is the package's RepositoryAgentDesc in the language of msgs.
-func (msgs Messages) RepositoryAgentDesc(agents string) string {
+// RepositorySessionDesc is the package's RepositorySessionDesc in the language of msgs.
+func (msgs Messages) RepositorySessionDesc(sessions string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RepositoryAgentDesc(agents))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RepositorySessionDesc(sessions))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "repositoryAgentDesc", agents); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "repositorySessionDesc", sessions); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].RepositoryAgentDesc; f != nil {
-					return f(agents)
+				if f := (*s)[lang].RepositorySessionDesc; f != nil {
+					return f(sessions)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "repositoryAgentDesc", agents); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "repositorySessionDesc", sessions); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].RepositoryAgentDesc; f != nil {
-					return f(agents)
+				if f := (*s)[Source].RepositorySessionDesc; f != nil {
+					return f(sessions)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return msgs.arg(agents) + " is running in this checkout. This changes its files or history."
+			return msgs.arg(sessions) + " is running in this checkout. This changes its files or history."
 		case "ja":
-			return agents + " がこのチェックアウトで実行中です。この操作はファイルまたは履歴を変更します。"
+			return sessions + " がこのチェックアウトで実行中です。この操作はファイルまたは履歴を変更します。"
 		case "zh-Hans":
-			return agents + " 正在此检出中运行，这个操作会改动它的文件或历史。"
+			return sessions + " 正在此检出中运行，这个操作会改动它的文件或历史。"
 		}
 	}
 }
 
-// RepositoryAgentContinue says "Continue anyway"
+// RepositorySessionContinue says "Continue anyway"
 // in the language the app shows under cx.
-func RepositoryAgentContinue(cx *core.Scope) string { return textFor(cx, textRepositoryAgentContinue) }
+func RepositorySessionContinue(cx *core.Scope) string {
+	return textFor(cx, textRepositorySessionContinue)
+}
 
-// RepositoryAgentContinue is the package's RepositoryAgentContinue in the language of msgs.
-func (msgs Messages) RepositoryAgentContinue() string { return msgs.text(textRepositoryAgentContinue) }
+// RepositorySessionContinue is the package's RepositorySessionContinue in the language of msgs.
+func (msgs Messages) RepositorySessionContinue() string {
+	return msgs.text(textRepositorySessionContinue)
+}
 
-// RepositoryAgentHeld says "Held back while an agent is working"
+// RepositorySessionHeld says "Held back while a session is working"
 // in the language the app shows under cx.
-func RepositoryAgentHeld(cx *core.Scope) string { return textFor(cx, textRepositoryAgentHeld) }
+func RepositorySessionHeld(cx *core.Scope) string { return textFor(cx, textRepositorySessionHeld) }
 
-// RepositoryAgentHeld is the package's RepositoryAgentHeld in the language of msgs.
-func (msgs Messages) RepositoryAgentHeld() string { return msgs.text(textRepositoryAgentHeld) }
+// RepositorySessionHeld is the package's RepositorySessionHeld in the language of msgs.
+func (msgs Messages) RepositorySessionHeld() string { return msgs.text(textRepositorySessionHeld) }
 
 // RepositoryFileChanged says "The file changed meanwhile, so it was left alone"
 // in the language the app shows under cx.
@@ -12228,141 +12328,145 @@ func PaneSplitClose(cx *core.Scope) string { return textFor(cx, textPaneSplitClo
 // PaneSplitClose is the package's PaneSplitClose in the language of msgs.
 func (msgs Messages) PaneSplitClose() string { return msgs.text(textPaneSplitClose) }
 
-// AgentStatusInitializing says "Starting"
+// SessionStatusInitializing says "Starting"
 // in the language the app shows under cx.
-func AgentStatusInitializing(cx *core.Scope) string { return textFor(cx, textAgentStatusInitializing) }
+func SessionStatusInitializing(cx *core.Scope) string {
+	return textFor(cx, textSessionStatusInitializing)
+}
 
-// AgentStatusInitializing is the package's AgentStatusInitializing in the language of msgs.
-func (msgs Messages) AgentStatusInitializing() string { return msgs.text(textAgentStatusInitializing) }
+// SessionStatusInitializing is the package's SessionStatusInitializing in the language of msgs.
+func (msgs Messages) SessionStatusInitializing() string {
+	return msgs.text(textSessionStatusInitializing)
+}
 
-// AgentStatusIdle says "Idle"
+// SessionStatusIdle says "Idle"
 // in the language the app shows under cx.
-func AgentStatusIdle(cx *core.Scope) string { return textFor(cx, textAgentStatusIdle) }
+func SessionStatusIdle(cx *core.Scope) string { return textFor(cx, textSessionStatusIdle) }
 
-// AgentStatusIdle is the package's AgentStatusIdle in the language of msgs.
-func (msgs Messages) AgentStatusIdle() string { return msgs.text(textAgentStatusIdle) }
+// SessionStatusIdle is the package's SessionStatusIdle in the language of msgs.
+func (msgs Messages) SessionStatusIdle() string { return msgs.text(textSessionStatusIdle) }
 
-// AgentStatusRunning says "Running"
+// SessionStatusRunning says "Running"
 // in the language the app shows under cx.
-func AgentStatusRunning(cx *core.Scope) string { return textFor(cx, textAgentStatusRunning) }
+func SessionStatusRunning(cx *core.Scope) string { return textFor(cx, textSessionStatusRunning) }
 
-// AgentStatusRunning is the package's AgentStatusRunning in the language of msgs.
-func (msgs Messages) AgentStatusRunning() string { return msgs.text(textAgentStatusRunning) }
+// SessionStatusRunning is the package's SessionStatusRunning in the language of msgs.
+func (msgs Messages) SessionStatusRunning() string { return msgs.text(textSessionStatusRunning) }
 
-// AgentStatusError says "Error"
+// SessionStatusError says "Error"
 // in the language the app shows under cx.
-func AgentStatusError(cx *core.Scope) string { return textFor(cx, textAgentStatusError) }
+func SessionStatusError(cx *core.Scope) string { return textFor(cx, textSessionStatusError) }
 
-// AgentStatusError is the package's AgentStatusError in the language of msgs.
-func (msgs Messages) AgentStatusError() string { return msgs.text(textAgentStatusError) }
+// SessionStatusError is the package's SessionStatusError in the language of msgs.
+func (msgs Messages) SessionStatusError() string { return msgs.text(textSessionStatusError) }
 
-// AgentStatusClosed says "Closed"
+// SessionStatusClosed says "Closed"
 // in the language the app shows under cx.
-func AgentStatusClosed(cx *core.Scope) string { return textFor(cx, textAgentStatusClosed) }
+func SessionStatusClosed(cx *core.Scope) string { return textFor(cx, textSessionStatusClosed) }
 
-// AgentStatusClosed is the package's AgentStatusClosed in the language of msgs.
-func (msgs Messages) AgentStatusClosed() string { return msgs.text(textAgentStatusClosed) }
+// SessionStatusClosed is the package's SessionStatusClosed in the language of msgs.
+func (msgs Messages) SessionStatusClosed() string { return msgs.text(textSessionStatusClosed) }
 
-// AgentStatusAttention says "Needs attention"
+// SessionStatusAttention says "Needs attention"
 // in the language the app shows under cx.
-func AgentStatusAttention(cx *core.Scope) string { return textFor(cx, textAgentStatusAttention) }
+func SessionStatusAttention(cx *core.Scope) string { return textFor(cx, textSessionStatusAttention) }
 
-// AgentStatusAttention is the package's AgentStatusAttention in the language of msgs.
-func (msgs Messages) AgentStatusAttention() string { return msgs.text(textAgentStatusAttention) }
+// SessionStatusAttention is the package's SessionStatusAttention in the language of msgs.
+func (msgs Messages) SessionStatusAttention() string { return msgs.text(textSessionStatusAttention) }
 
-// AgentNew says "New agent"
+// SessionNew says "New session"
 // in the language the app shows under cx.
-func AgentNew(cx *core.Scope) string { return textFor(cx, textAgentNew) }
+func SessionNew(cx *core.Scope) string { return textFor(cx, textSessionNew) }
 
-// AgentNew is the package's AgentNew in the language of msgs.
-func (msgs Messages) AgentNew() string { return msgs.text(textAgentNew) }
+// SessionNew is the package's SessionNew in the language of msgs.
+func (msgs Messages) SessionNew() string { return msgs.text(textSessionNew) }
 
-// AgentStop says "Stop"
+// SessionStop says "Stop"
 // in the language the app shows under cx.
-func AgentStop(cx *core.Scope) string { return textFor(cx, textAgentStop) }
+func SessionStop(cx *core.Scope) string { return textFor(cx, textSessionStop) }
 
-// AgentStop is the package's AgentStop in the language of msgs.
-func (msgs Messages) AgentStop() string { return msgs.text(textAgentStop) }
+// SessionStop is the package's SessionStop in the language of msgs.
+func (msgs Messages) SessionStop() string { return msgs.text(textSessionStop) }
 
-// AgentSend says "Send"
+// SessionSend says "Send"
 // in the language the app shows under cx.
-func AgentSend(cx *core.Scope) string { return textFor(cx, textAgentSend) }
+func SessionSend(cx *core.Scope) string { return textFor(cx, textSessionSend) }
 
-// AgentSend is the package's AgentSend in the language of msgs.
-func (msgs Messages) AgentSend() string { return msgs.text(textAgentSend) }
+// SessionSend is the package's SessionSend in the language of msgs.
+func (msgs Messages) SessionSend() string { return msgs.text(textSessionSend) }
 
-// AgentQueue says "Queue"
+// SessionQueue says "Queue"
 // in the language the app shows under cx.
-func AgentQueue(cx *core.Scope) string { return textFor(cx, textAgentQueue) }
+func SessionQueue(cx *core.Scope) string { return textFor(cx, textSessionQueue) }
 
-// AgentQueue is the package's AgentQueue in the language of msgs.
-func (msgs Messages) AgentQueue() string { return msgs.text(textAgentQueue) }
+// SessionQueue is the package's SessionQueue in the language of msgs.
+func (msgs Messages) SessionQueue() string { return msgs.text(textSessionQueue) }
 
-// AgentRewind says "Rewind"
+// SessionRewind says "Rewind"
 // in the language the app shows under cx.
-func AgentRewind(cx *core.Scope) string { return textFor(cx, textAgentRewind) }
+func SessionRewind(cx *core.Scope) string { return textFor(cx, textSessionRewind) }
 
-// AgentRewind is the package's AgentRewind in the language of msgs.
-func (msgs Messages) AgentRewind() string { return msgs.text(textAgentRewind) }
+// SessionRewind is the package's SessionRewind in the language of msgs.
+func (msgs Messages) SessionRewind() string { return msgs.text(textSessionRewind) }
 
-// AgentFork says "Fork"
+// SessionFork says "Fork"
 // in the language the app shows under cx.
-func AgentFork(cx *core.Scope) string { return textFor(cx, textAgentFork) }
+func SessionFork(cx *core.Scope) string { return textFor(cx, textSessionFork) }
 
-// AgentFork is the package's AgentFork in the language of msgs.
-func (msgs Messages) AgentFork() string { return msgs.text(textAgentFork) }
+// SessionFork is the package's SessionFork in the language of msgs.
+func (msgs Messages) SessionFork() string { return msgs.text(textSessionFork) }
 
-// AgentForked says "Forked agent: {title}"
+// SessionForked says "Forked session: {title}"
 // in the language the app shows under cx.
-func AgentForked(cx *core.Scope, title string) string { return For(cx).AgentForked(title) }
+func SessionForked(cx *core.Scope, title string) string { return For(cx).SessionForked(title) }
 
-// AgentForked is the package's AgentForked in the language of msgs.
-func (msgs Messages) AgentForked(title string) string {
+// SessionForked is the package's SessionForked in the language of msgs.
+func (msgs Messages) SessionForked(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentForked(title))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionForked(title))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentForked", title); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionForked", title); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentForked; f != nil {
+				if f := (*s)[lang].SessionForked; f != nil {
 					return f(title)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentForked", title); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionForked", title); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentForked; f != nil {
+				if f := (*s)[Source].SessionForked; f != nil {
 					return f(title)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Forked agent: " + msgs.arg(title)
+			return "Forked session: " + msgs.arg(title)
 		case "ja":
-			return "エージェントをフォークしました: " + title
+			return "セッションをフォークしました: " + title
 		case "zh-Hans":
-			return "已分叉智能体：" + title
+			return "已分叉会话：" + title
 		}
 	}
 }
 
-// AgentArchive says "Archive"
+// SessionArchive says "Archive"
 // in the language the app shows under cx.
-func AgentArchive(cx *core.Scope) string { return textFor(cx, textAgentArchive) }
+func SessionArchive(cx *core.Scope) string { return textFor(cx, textSessionArchive) }
 
-// AgentArchive is the package's AgentArchive in the language of msgs.
-func (msgs Messages) AgentArchive() string { return msgs.text(textAgentArchive) }
+// SessionArchive is the package's SessionArchive in the language of msgs.
+func (msgs Messages) SessionArchive() string { return msgs.text(textSessionArchive) }
 
 // TitleRegenerate says "Regenerate title"
 // in the language the app shows under cx.
@@ -12436,66 +12540,66 @@ func TitleRegenerateConfirm(cx *core.Scope) string { return textFor(cx, textTitl
 // TitleRegenerateConfirm is the package's TitleRegenerateConfirm in the language of msgs.
 func (msgs Messages) TitleRegenerateConfirm() string { return msgs.text(textTitleRegenerateConfirm) }
 
-// AgentMoveAction says "Continue on host…"
+// SessionMoveAction says "Continue on host…"
 // in the language the app shows under cx.
-func AgentMoveAction(cx *core.Scope) string { return textFor(cx, textAgentMoveAction) }
+func SessionMoveAction(cx *core.Scope) string { return textFor(cx, textSessionMoveAction) }
 
-// AgentMoveAction is the package's AgentMoveAction in the language of msgs.
-func (msgs Messages) AgentMoveAction() string { return msgs.text(textAgentMoveAction) }
+// SessionMoveAction is the package's SessionMoveAction in the language of msgs.
+func (msgs Messages) SessionMoveAction() string { return msgs.text(textSessionMoveAction) }
 
-// AgentMoveTitle says "Continue on another host"
+// SessionMoveTitle says "Continue on another host"
 // in the language the app shows under cx.
-func AgentMoveTitle(cx *core.Scope) string { return textFor(cx, textAgentMoveTitle) }
+func SessionMoveTitle(cx *core.Scope) string { return textFor(cx, textSessionMoveTitle) }
 
-// AgentMoveTitle is the package's AgentMoveTitle in the language of msgs.
-func (msgs Messages) AgentMoveTitle() string { return msgs.text(textAgentMoveTitle) }
+// SessionMoveTitle is the package's SessionMoveTitle in the language of msgs.
+func (msgs Messages) SessionMoveTitle() string { return msgs.text(textSessionMoveTitle) }
 
-// AgentMoveHost says "Host"
+// SessionMoveHost says "Host"
 // in the language the app shows under cx.
-func AgentMoveHost(cx *core.Scope) string { return textFor(cx, textAgentMoveHost) }
+func SessionMoveHost(cx *core.Scope) string { return textFor(cx, textSessionMoveHost) }
 
-// AgentMoveHost is the package's AgentMoveHost in the language of msgs.
-func (msgs Messages) AgentMoveHost() string { return msgs.text(textAgentMoveHost) }
+// SessionMoveHost is the package's SessionMoveHost in the language of msgs.
+func (msgs Messages) SessionMoveHost() string { return msgs.text(textSessionMoveHost) }
 
-// AgentMoveNoHosts says "No connected hosts. Add one under Settings → Hosts."
+// SessionMoveNoHosts says "No connected hosts. Add one under Settings → Hosts."
 // in the language the app shows under cx.
-func AgentMoveNoHosts(cx *core.Scope) string { return textFor(cx, textAgentMoveNoHosts) }
+func SessionMoveNoHosts(cx *core.Scope) string { return textFor(cx, textSessionMoveNoHosts) }
 
-// AgentMoveNoHosts is the package's AgentMoveNoHosts in the language of msgs.
-func (msgs Messages) AgentMoveNoHosts() string { return msgs.text(textAgentMoveNoHosts) }
+// SessionMoveNoHosts is the package's SessionMoveNoHosts in the language of msgs.
+func (msgs Messages) SessionMoveNoHosts() string { return msgs.text(textSessionMoveNoHosts) }
 
-// AgentMoveHostOffline says "{name} (offline)"
+// SessionMoveHostOffline says "{name} (offline)"
 // in the language the app shows under cx.
-func AgentMoveHostOffline(cx *core.Scope, name string) string {
-	return For(cx).AgentMoveHostOffline(name)
+func SessionMoveHostOffline(cx *core.Scope, name string) string {
+	return For(cx).SessionMoveHostOffline(name)
 }
 
-// AgentMoveHostOffline is the package's AgentMoveHostOffline in the language of msgs.
-func (msgs Messages) AgentMoveHostOffline(name string) string {
+// SessionMoveHostOffline is the package's SessionMoveHostOffline in the language of msgs.
+func (msgs Messages) SessionMoveHostOffline(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveHostOffline(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveHostOffline(name))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveHostOffline", name); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveHostOffline", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveHostOffline; f != nil {
+				if f := (*s)[lang].SessionMoveHostOffline; f != nil {
 					return f(name)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveHostOffline", name); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveHostOffline", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveHostOffline; f != nil {
+				if f := (*s)[Source].SessionMoveHostOffline; f != nil {
 					return f(name)
 				}
 			}
@@ -12511,71 +12615,71 @@ func (msgs Messages) AgentMoveHostOffline(name string) string {
 	}
 }
 
-// AgentMoveModeMove says "Move"
+// SessionMoveModeMove says "Move"
 // in the language the app shows under cx.
-func AgentMoveModeMove(cx *core.Scope) string { return textFor(cx, textAgentMoveModeMove) }
+func SessionMoveModeMove(cx *core.Scope) string { return textFor(cx, textSessionMoveModeMove) }
 
-// AgentMoveModeMove is the package's AgentMoveModeMove in the language of msgs.
-func (msgs Messages) AgentMoveModeMove() string { return msgs.text(textAgentMoveModeMove) }
+// SessionMoveModeMove is the package's SessionMoveModeMove in the language of msgs.
+func (msgs Messages) SessionMoveModeMove() string { return msgs.text(textSessionMoveModeMove) }
 
-// AgentMoveModeCopy says "Copy"
+// SessionMoveModeCopy says "Copy"
 // in the language the app shows under cx.
-func AgentMoveModeCopy(cx *core.Scope) string { return textFor(cx, textAgentMoveModeCopy) }
+func SessionMoveModeCopy(cx *core.Scope) string { return textFor(cx, textSessionMoveModeCopy) }
 
-// AgentMoveModeCopy is the package's AgentMoveModeCopy in the language of msgs.
-func (msgs Messages) AgentMoveModeCopy() string { return msgs.text(textAgentMoveModeCopy) }
+// SessionMoveModeCopy is the package's SessionMoveModeCopy in the language of msgs.
+func (msgs Messages) SessionMoveModeCopy() string { return msgs.text(textSessionMoveModeCopy) }
 
-// AgentMoveModeMoveHint says "This agent becomes read-only here and links to the new one."
+// SessionMoveModeMoveHint says "This session becomes read-only here and links to the new one."
 // in the language the app shows under cx.
-func AgentMoveModeMoveHint(cx *core.Scope) string { return textFor(cx, textAgentMoveModeMoveHint) }
+func SessionMoveModeMoveHint(cx *core.Scope) string { return textFor(cx, textSessionMoveModeMoveHint) }
 
-// AgentMoveModeMoveHint is the package's AgentMoveModeMoveHint in the language of msgs.
-func (msgs Messages) AgentMoveModeMoveHint() string { return msgs.text(textAgentMoveModeMoveHint) }
+// SessionMoveModeMoveHint is the package's SessionMoveModeMoveHint in the language of msgs.
+func (msgs Messages) SessionMoveModeMoveHint() string { return msgs.text(textSessionMoveModeMoveHint) }
 
-// AgentMoveModeCopyHint says "This agent stays here unchanged."
+// SessionMoveModeCopyHint says "This session stays here unchanged."
 // in the language the app shows under cx.
-func AgentMoveModeCopyHint(cx *core.Scope) string { return textFor(cx, textAgentMoveModeCopyHint) }
+func SessionMoveModeCopyHint(cx *core.Scope) string { return textFor(cx, textSessionMoveModeCopyHint) }
 
-// AgentMoveModeCopyHint is the package's AgentMoveModeCopyHint in the language of msgs.
-func (msgs Messages) AgentMoveModeCopyHint() string { return msgs.text(textAgentMoveModeCopyHint) }
+// SessionMoveModeCopyHint is the package's SessionMoveModeCopyHint in the language of msgs.
+func (msgs Messages) SessionMoveModeCopyHint() string { return msgs.text(textSessionMoveModeCopyHint) }
 
-// AgentMoveEstimating says "Measuring changes…"
+// SessionMoveEstimating says "Measuring changes…"
 // in the language the app shows under cx.
-func AgentMoveEstimating(cx *core.Scope) string { return textFor(cx, textAgentMoveEstimating) }
+func SessionMoveEstimating(cx *core.Scope) string { return textFor(cx, textSessionMoveEstimating) }
 
-// AgentMoveEstimating is the package's AgentMoveEstimating in the language of msgs.
-func (msgs Messages) AgentMoveEstimating() string { return msgs.text(textAgentMoveEstimating) }
+// SessionMoveEstimating is the package's SessionMoveEstimating in the language of msgs.
+func (msgs Messages) SessionMoveEstimating() string { return msgs.text(textSessionMoveEstimating) }
 
-// AgentMoveFiles says "{count, plural, one {# file} other {# files}}"
+// SessionMoveFiles says "{count, plural, one {# file} other {# files}}"
 // in the language the app shows under cx.
-func AgentMoveFiles(cx *core.Scope, count int) string { return For(cx).AgentMoveFiles(count) }
+func SessionMoveFiles(cx *core.Scope, count int) string { return For(cx).SessionMoveFiles(count) }
 
-// AgentMoveFiles is the package's AgentMoveFiles in the language of msgs.
-func (msgs Messages) AgentMoveFiles(count int) string {
+// SessionMoveFiles is the package's SessionMoveFiles in the language of msgs.
+func (msgs Messages) SessionMoveFiles(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveFiles(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveFiles(count))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveFiles", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveFiles", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveFiles; f != nil {
+				if f := (*s)[lang].SessionMoveFiles; f != nil {
 					return f(count)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveFiles", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveFiles", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveFiles; f != nil {
+				if f := (*s)[Source].SessionMoveFiles; f != nil {
 					return f(count)
 				}
 			}
@@ -12612,36 +12716,36 @@ func (msgs Messages) AgentMoveFiles(count int) string {
 	}
 }
 
-// AgentMoveCommits says "{count, plural, one {# unpushed commit} other {# unpushed commits}}"
+// SessionMoveCommits says "{count, plural, one {# unpushed commit} other {# unpushed commits}}"
 // in the language the app shows under cx.
-func AgentMoveCommits(cx *core.Scope, count int) string { return For(cx).AgentMoveCommits(count) }
+func SessionMoveCommits(cx *core.Scope, count int) string { return For(cx).SessionMoveCommits(count) }
 
-// AgentMoveCommits is the package's AgentMoveCommits in the language of msgs.
-func (msgs Messages) AgentMoveCommits(count int) string {
+// SessionMoveCommits is the package's SessionMoveCommits in the language of msgs.
+func (msgs Messages) SessionMoveCommits(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveCommits(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveCommits(count))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveCommits", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveCommits", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveCommits; f != nil {
+				if f := (*s)[lang].SessionMoveCommits; f != nil {
 					return f(count)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveCommits", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveCommits", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveCommits; f != nil {
+				if f := (*s)[Source].SessionMoveCommits; f != nil {
 					return f(count)
 				}
 			}
@@ -12679,36 +12783,36 @@ func (msgs Messages) AgentMoveCommits(count int) string {
 	}
 }
 
-// AgentMoveProject says "Into {name}"
+// SessionMoveProject says "Into {name}"
 // in the language the app shows under cx.
-func AgentMoveProject(cx *core.Scope, name string) string { return For(cx).AgentMoveProject(name) }
+func SessionMoveProject(cx *core.Scope, name string) string { return For(cx).SessionMoveProject(name) }
 
-// AgentMoveProject is the package's AgentMoveProject in the language of msgs.
-func (msgs Messages) AgentMoveProject(name string) string {
+// SessionMoveProject is the package's SessionMoveProject in the language of msgs.
+func (msgs Messages) SessionMoveProject(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProject(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveProject(name))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveProject", name); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveProject", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveProject; f != nil {
+				if f := (*s)[lang].SessionMoveProject; f != nil {
 					return f(name)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveProject", name); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveProject", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveProject; f != nil {
+				if f := (*s)[Source].SessionMoveProject; f != nil {
 					return f(name)
 				}
 			}
@@ -12724,36 +12828,36 @@ func (msgs Messages) AgentMoveProject(name string) string {
 	}
 }
 
-// AgentMoveSkipped says "{count, plural, one {# untracked entry stays behind} other {# untracked entries stay behind}}"
+// SessionMoveSkipped says "{count, plural, one {# untracked entry stays behind} other {# untracked entries stay behind}}"
 // in the language the app shows under cx.
-func AgentMoveSkipped(cx *core.Scope, count int) string { return For(cx).AgentMoveSkipped(count) }
+func SessionMoveSkipped(cx *core.Scope, count int) string { return For(cx).SessionMoveSkipped(count) }
 
-// AgentMoveSkipped is the package's AgentMoveSkipped in the language of msgs.
-func (msgs Messages) AgentMoveSkipped(count int) string {
+// SessionMoveSkipped is the package's SessionMoveSkipped in the language of msgs.
+func (msgs Messages) SessionMoveSkipped(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveSkipped(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveSkipped(count))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveSkipped", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveSkipped", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveSkipped; f != nil {
+				if f := (*s)[lang].SessionMoveSkipped; f != nil {
 					return f(count)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveSkipped", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveSkipped", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveSkipped; f != nil {
+				if f := (*s)[Source].SessionMoveSkipped; f != nil {
 					return f(count)
 				}
 			}
@@ -12791,38 +12895,38 @@ func (msgs Messages) AgentMoveSkipped(count int) string {
 	}
 }
 
-// AgentMoveAddProject says "Clone the repository on {host}"
+// SessionMoveAddProject says "Clone the repository on {host}"
 // in the language the app shows under cx.
-func AgentMoveAddProject(cx *core.Scope, host string) string {
-	return For(cx).AgentMoveAddProject(host)
+func SessionMoveAddProject(cx *core.Scope, host string) string {
+	return For(cx).SessionMoveAddProject(host)
 }
 
-// AgentMoveAddProject is the package's AgentMoveAddProject in the language of msgs.
-func (msgs Messages) AgentMoveAddProject(host string) string {
+// SessionMoveAddProject is the package's SessionMoveAddProject in the language of msgs.
+func (msgs Messages) SessionMoveAddProject(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveAddProject(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveAddProject(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveAddProject", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveAddProject", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveAddProject; f != nil {
+				if f := (*s)[lang].SessionMoveAddProject; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveAddProject", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveAddProject", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveAddProject; f != nil {
+				if f := (*s)[Source].SessionMoveAddProject; f != nil {
 					return f(host)
 				}
 			}
@@ -12838,36 +12942,38 @@ func (msgs Messages) AgentMoveAddProject(host string) string {
 	}
 }
 
-// AgentMoveStartMove says "Move to {host}"
+// SessionMoveStartMove says "Move to {host}"
 // in the language the app shows under cx.
-func AgentMoveStartMove(cx *core.Scope, host string) string { return For(cx).AgentMoveStartMove(host) }
+func SessionMoveStartMove(cx *core.Scope, host string) string {
+	return For(cx).SessionMoveStartMove(host)
+}
 
-// AgentMoveStartMove is the package's AgentMoveStartMove in the language of msgs.
-func (msgs Messages) AgentMoveStartMove(host string) string {
+// SessionMoveStartMove is the package's SessionMoveStartMove in the language of msgs.
+func (msgs Messages) SessionMoveStartMove(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveStartMove(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveStartMove(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveStartMove", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveStartMove", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveStartMove; f != nil {
+				if f := (*s)[lang].SessionMoveStartMove; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveStartMove", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveStartMove", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveStartMove; f != nil {
+				if f := (*s)[Source].SessionMoveStartMove; f != nil {
 					return f(host)
 				}
 			}
@@ -12883,36 +12989,38 @@ func (msgs Messages) AgentMoveStartMove(host string) string {
 	}
 }
 
-// AgentMoveStartCopy says "Copy to {host}"
+// SessionMoveStartCopy says "Copy to {host}"
 // in the language the app shows under cx.
-func AgentMoveStartCopy(cx *core.Scope, host string) string { return For(cx).AgentMoveStartCopy(host) }
+func SessionMoveStartCopy(cx *core.Scope, host string) string {
+	return For(cx).SessionMoveStartCopy(host)
+}
 
-// AgentMoveStartCopy is the package's AgentMoveStartCopy in the language of msgs.
-func (msgs Messages) AgentMoveStartCopy(host string) string {
+// SessionMoveStartCopy is the package's SessionMoveStartCopy in the language of msgs.
+func (msgs Messages) SessionMoveStartCopy(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveStartCopy(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveStartCopy(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveStartCopy", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveStartCopy", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveStartCopy; f != nil {
+				if f := (*s)[lang].SessionMoveStartCopy; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveStartCopy", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveStartCopy", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveStartCopy; f != nil {
+				if f := (*s)[Source].SessionMoveStartCopy; f != nil {
 					return f(host)
 				}
 			}
@@ -12928,43 +13036,43 @@ func (msgs Messages) AgentMoveStartCopy(host string) string {
 	}
 }
 
-// AgentMovePreparing says "Packing changes"
+// SessionMovePreparing says "Packing changes"
 // in the language the app shows under cx.
-func AgentMovePreparing(cx *core.Scope) string { return textFor(cx, textAgentMovePreparing) }
+func SessionMovePreparing(cx *core.Scope) string { return textFor(cx, textSessionMovePreparing) }
 
-// AgentMovePreparing is the package's AgentMovePreparing in the language of msgs.
-func (msgs Messages) AgentMovePreparing() string { return msgs.text(textAgentMovePreparing) }
+// SessionMovePreparing is the package's SessionMovePreparing in the language of msgs.
+func (msgs Messages) SessionMovePreparing() string { return msgs.text(textSessionMovePreparing) }
 
-// AgentMoveSending says "Sending to {host}"
+// SessionMoveSending says "Sending to {host}"
 // in the language the app shows under cx.
-func AgentMoveSending(cx *core.Scope, host string) string { return For(cx).AgentMoveSending(host) }
+func SessionMoveSending(cx *core.Scope, host string) string { return For(cx).SessionMoveSending(host) }
 
-// AgentMoveSending is the package's AgentMoveSending in the language of msgs.
-func (msgs Messages) AgentMoveSending(host string) string {
+// SessionMoveSending is the package's SessionMoveSending in the language of msgs.
+func (msgs Messages) SessionMoveSending(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveSending(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveSending(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveSending", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveSending", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveSending; f != nil {
+				if f := (*s)[lang].SessionMoveSending; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveSending", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveSending", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveSending; f != nil {
+				if f := (*s)[Source].SessionMoveSending; f != nil {
 					return f(host)
 				}
 			}
@@ -12980,36 +13088,38 @@ func (msgs Messages) AgentMoveSending(host string) string {
 	}
 }
 
-// AgentMoveImporting says "Setting up on {host}"
+// SessionMoveImporting says "Setting up on {host}"
 // in the language the app shows under cx.
-func AgentMoveImporting(cx *core.Scope, host string) string { return For(cx).AgentMoveImporting(host) }
+func SessionMoveImporting(cx *core.Scope, host string) string {
+	return For(cx).SessionMoveImporting(host)
+}
 
-// AgentMoveImporting is the package's AgentMoveImporting in the language of msgs.
-func (msgs Messages) AgentMoveImporting(host string) string {
+// SessionMoveImporting is the package's SessionMoveImporting in the language of msgs.
+func (msgs Messages) SessionMoveImporting(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveImporting(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveImporting(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveImporting", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveImporting", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveImporting; f != nil {
+				if f := (*s)[lang].SessionMoveImporting; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveImporting", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveImporting", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveImporting; f != nil {
+				if f := (*s)[Source].SessionMoveImporting; f != nil {
 					return f(host)
 				}
 			}
@@ -13025,38 +13135,38 @@ func (msgs Messages) AgentMoveImporting(host string) string {
 	}
 }
 
-// AgentMoveProgress says "{sent} / {total} · avg {rate}/s"
+// SessionMoveProgress says "{sent} / {total} · avg {rate}/s"
 // in the language the app shows under cx.
-func AgentMoveProgress(cx *core.Scope, sent string, total string, rate string) string {
-	return For(cx).AgentMoveProgress(sent, total, rate)
+func SessionMoveProgress(cx *core.Scope, sent string, total string, rate string) string {
+	return For(cx).SessionMoveProgress(sent, total, rate)
 }
 
-// AgentMoveProgress is the package's AgentMoveProgress in the language of msgs.
-func (msgs Messages) AgentMoveProgress(sent string, total string, rate string) string {
+// SessionMoveProgress is the package's SessionMoveProgress in the language of msgs.
+func (msgs Messages) SessionMoveProgress(sent string, total string, rate string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProgress(sent, total, rate))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveProgress(sent, total, rate))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveProgress", sent, total, rate); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveProgress", sent, total, rate); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveProgress; f != nil {
+				if f := (*s)[lang].SessionMoveProgress; f != nil {
 					return f(sent, total, rate)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveProgress", sent, total, rate); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveProgress", sent, total, rate); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveProgress; f != nil {
+				if f := (*s)[Source].SessionMoveProgress; f != nil {
 					return f(sent, total, rate)
 				}
 			}
@@ -13072,36 +13182,36 @@ func (msgs Messages) AgentMoveProgress(sent string, total string, rate string) s
 	}
 }
 
-// AgentMoveDone says "Continued on {host}"
+// SessionMoveDone says "Continued on {host}"
 // in the language the app shows under cx.
-func AgentMoveDone(cx *core.Scope, host string) string { return For(cx).AgentMoveDone(host) }
+func SessionMoveDone(cx *core.Scope, host string) string { return For(cx).SessionMoveDone(host) }
 
-// AgentMoveDone is the package's AgentMoveDone in the language of msgs.
-func (msgs Messages) AgentMoveDone(host string) string {
+// SessionMoveDone is the package's SessionMoveDone in the language of msgs.
+func (msgs Messages) SessionMoveDone(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveDone(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveDone(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveDone", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveDone", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveDone; f != nil {
+				if f := (*s)[lang].SessionMoveDone; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveDone", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveDone", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveDone; f != nil {
+				if f := (*s)[Source].SessionMoveDone; f != nil {
 					return f(host)
 				}
 			}
@@ -13117,38 +13227,38 @@ func (msgs Messages) AgentMoveDone(host string) string {
 	}
 }
 
-// AgentMoveDoneBranch says "Branch {branch}"
+// SessionMoveDoneBranch says "Branch {branch}"
 // in the language the app shows under cx.
-func AgentMoveDoneBranch(cx *core.Scope, branch string) string {
-	return For(cx).AgentMoveDoneBranch(branch)
+func SessionMoveDoneBranch(cx *core.Scope, branch string) string {
+	return For(cx).SessionMoveDoneBranch(branch)
 }
 
-// AgentMoveDoneBranch is the package's AgentMoveDoneBranch in the language of msgs.
-func (msgs Messages) AgentMoveDoneBranch(branch string) string {
+// SessionMoveDoneBranch is the package's SessionMoveDoneBranch in the language of msgs.
+func (msgs Messages) SessionMoveDoneBranch(branch string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveDoneBranch(branch))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveDoneBranch(branch))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveDoneBranch", branch); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveDoneBranch", branch); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveDoneBranch; f != nil {
+				if f := (*s)[lang].SessionMoveDoneBranch; f != nil {
 					return f(branch)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveDoneBranch", branch); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveDoneBranch", branch); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveDoneBranch; f != nil {
+				if f := (*s)[Source].SessionMoveDoneBranch; f != nil {
 					return f(branch)
 				}
 			}
@@ -13164,57 +13274,57 @@ func (msgs Messages) AgentMoveDoneBranch(branch string) string {
 	}
 }
 
-// AgentMoveFailed says "Move failed"
+// SessionMoveFailed says "Move failed"
 // in the language the app shows under cx.
-func AgentMoveFailed(cx *core.Scope) string { return textFor(cx, textAgentMoveFailed) }
+func SessionMoveFailed(cx *core.Scope) string { return textFor(cx, textSessionMoveFailed) }
 
-// AgentMoveFailed is the package's AgentMoveFailed in the language of msgs.
-func (msgs Messages) AgentMoveFailed() string { return msgs.text(textAgentMoveFailed) }
+// SessionMoveFailed is the package's SessionMoveFailed in the language of msgs.
+func (msgs Messages) SessionMoveFailed() string { return msgs.text(textSessionMoveFailed) }
 
-// AgentMoveCanceled says "Move canceled"
+// SessionMoveCanceled says "Move canceled"
 // in the language the app shows under cx.
-func AgentMoveCanceled(cx *core.Scope) string { return textFor(cx, textAgentMoveCanceled) }
+func SessionMoveCanceled(cx *core.Scope) string { return textFor(cx, textSessionMoveCanceled) }
 
-// AgentMoveCanceled is the package's AgentMoveCanceled in the language of msgs.
-func (msgs Messages) AgentMoveCanceled() string { return msgs.text(textAgentMoveCanceled) }
+// SessionMoveCanceled is the package's SessionMoveCanceled in the language of msgs.
+func (msgs Messages) SessionMoveCanceled() string { return msgs.text(textSessionMoveCanceled) }
 
-// AgentMoveCancel says "Cancel move"
+// SessionMoveCancel says "Cancel move"
 // in the language the app shows under cx.
-func AgentMoveCancel(cx *core.Scope) string { return textFor(cx, textAgentMoveCancel) }
+func SessionMoveCancel(cx *core.Scope) string { return textFor(cx, textSessionMoveCancel) }
 
-// AgentMoveCancel is the package's AgentMoveCancel in the language of msgs.
-func (msgs Messages) AgentMoveCancel() string { return msgs.text(textAgentMoveCancel) }
+// SessionMoveCancel is the package's SessionMoveCancel in the language of msgs.
+func (msgs Messages) SessionMoveCancel() string { return msgs.text(textSessionMoveCancel) }
 
-// AgentMoveOpen says "Open on {host}"
+// SessionMoveOpen says "Open on {host}"
 // in the language the app shows under cx.
-func AgentMoveOpen(cx *core.Scope, host string) string { return For(cx).AgentMoveOpen(host) }
+func SessionMoveOpen(cx *core.Scope, host string) string { return For(cx).SessionMoveOpen(host) }
 
-// AgentMoveOpen is the package's AgentMoveOpen in the language of msgs.
-func (msgs Messages) AgentMoveOpen(host string) string {
+// SessionMoveOpen is the package's SessionMoveOpen in the language of msgs.
+func (msgs Messages) SessionMoveOpen(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveOpen(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveOpen(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveOpen", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveOpen", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveOpen; f != nil {
+				if f := (*s)[lang].SessionMoveOpen; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveOpen", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveOpen", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveOpen; f != nil {
+				if f := (*s)[Source].SessionMoveOpen; f != nil {
 					return f(host)
 				}
 			}
@@ -13230,138 +13340,146 @@ func (msgs Messages) AgentMoveOpen(host string) string {
 	}
 }
 
-// AgentMoveRetry says "Try again"
+// SessionMoveRetry says "Try again"
 // in the language the app shows under cx.
-func AgentMoveRetry(cx *core.Scope) string { return textFor(cx, textAgentMoveRetry) }
+func SessionMoveRetry(cx *core.Scope) string { return textFor(cx, textSessionMoveRetry) }
 
-// AgentMoveRetry is the package's AgentMoveRetry in the language of msgs.
-func (msgs Messages) AgentMoveRetry() string { return msgs.text(textAgentMoveRetry) }
+// SessionMoveRetry is the package's SessionMoveRetry in the language of msgs.
+func (msgs Messages) SessionMoveRetry() string { return msgs.text(textSessionMoveRetry) }
 
-// AgentMoveBlockBusy says "The agent must be idle with nothing queued or waiting for an answer."
+// SessionMoveBlockBusy says "The session must be idle with nothing queued or waiting for an answer."
 // in the language the app shows under cx.
-func AgentMoveBlockBusy(cx *core.Scope) string { return textFor(cx, textAgentMoveBlockBusy) }
+func SessionMoveBlockBusy(cx *core.Scope) string { return textFor(cx, textSessionMoveBlockBusy) }
 
-// AgentMoveBlockBusy is the package's AgentMoveBlockBusy in the language of msgs.
-func (msgs Messages) AgentMoveBlockBusy() string { return msgs.text(textAgentMoveBlockBusy) }
+// SessionMoveBlockBusy is the package's SessionMoveBlockBusy in the language of msgs.
+func (msgs Messages) SessionMoveBlockBusy() string { return msgs.text(textSessionMoveBlockBusy) }
 
-// AgentMoveBlockMoved says "This agent already moved to {host}."
+// SessionMoveBlockMoved says "This session already moved to {host}."
 // in the language the app shows under cx.
-func AgentMoveBlockMoved(cx *core.Scope, host string) string {
-	return For(cx).AgentMoveBlockMoved(host)
+func SessionMoveBlockMoved(cx *core.Scope, host string) string {
+	return For(cx).SessionMoveBlockMoved(host)
 }
 
-// AgentMoveBlockMoved is the package's AgentMoveBlockMoved in the language of msgs.
-func (msgs Messages) AgentMoveBlockMoved(host string) string {
+// SessionMoveBlockMoved is the package's SessionMoveBlockMoved in the language of msgs.
+func (msgs Messages) SessionMoveBlockMoved(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockMoved(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveBlockMoved(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveBlockMoved", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveBlockMoved", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveBlockMoved; f != nil {
+				if f := (*s)[lang].SessionMoveBlockMoved; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveBlockMoved", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveBlockMoved", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveBlockMoved; f != nil {
+				if f := (*s)[Source].SessionMoveBlockMoved; f != nil {
 					return f(host)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "This agent already moved to " + msgs.arg(host) + "."
+			return "This session already moved to " + msgs.arg(host) + "."
 		case "ja":
-			return "このエージェントはすでに " + host + " に移動しています。"
+			return "このセッションはすでに " + host + " に移動しています。"
 		case "zh-Hans":
-			return "此代理已移动到 " + host + "。"
+			return "此会话已移动到 " + host + "。"
 		}
 	}
 }
 
-// AgentMoveBlockNotRepo says "The agent's folder is not a git repository with commits."
+// SessionMoveBlockNotRepo says "The session's folder is not a git repository with commits."
 // in the language the app shows under cx.
-func AgentMoveBlockNotRepo(cx *core.Scope) string { return textFor(cx, textAgentMoveBlockNotRepo) }
+func SessionMoveBlockNotRepo(cx *core.Scope) string { return textFor(cx, textSessionMoveBlockNotRepo) }
 
-// AgentMoveBlockNotRepo is the package's AgentMoveBlockNotRepo in the language of msgs.
-func (msgs Messages) AgentMoveBlockNotRepo() string { return msgs.text(textAgentMoveBlockNotRepo) }
+// SessionMoveBlockNotRepo is the package's SessionMoveBlockNotRepo in the language of msgs.
+func (msgs Messages) SessionMoveBlockNotRepo() string { return msgs.text(textSessionMoveBlockNotRepo) }
 
-// AgentMoveBlockNoRemote says "The repository has no origin remote."
+// SessionMoveBlockNoRemote says "The repository has no origin remote."
 // in the language the app shows under cx.
-func AgentMoveBlockNoRemote(cx *core.Scope) string { return textFor(cx, textAgentMoveBlockNoRemote) }
-
-// AgentMoveBlockNoRemote is the package's AgentMoveBlockNoRemote in the language of msgs.
-func (msgs Messages) AgentMoveBlockNoRemote() string { return msgs.text(textAgentMoveBlockNoRemote) }
-
-// AgentMoveBlockLFS says "Repositories with Git LFS files stay on this host."
-// in the language the app shows under cx.
-func AgentMoveBlockLFS(cx *core.Scope) string { return textFor(cx, textAgentMoveBlockLFS) }
-
-// AgentMoveBlockLFS is the package's AgentMoveBlockLFS in the language of msgs.
-func (msgs Messages) AgentMoveBlockLFS() string { return msgs.text(textAgentMoveBlockLFS) }
-
-// AgentMoveBlockSubmodules says "Repositories with git submodules cannot move."
-// in the language the app shows under cx.
-func AgentMoveBlockSubmodules(cx *core.Scope) string {
-	return textFor(cx, textAgentMoveBlockSubmodules)
+func SessionMoveBlockNoRemote(cx *core.Scope) string {
+	return textFor(cx, textSessionMoveBlockNoRemote)
 }
 
-// AgentMoveBlockSubmodules is the package's AgentMoveBlockSubmodules in the language of msgs.
-func (msgs Messages) AgentMoveBlockSubmodules() string {
-	return msgs.text(textAgentMoveBlockSubmodules)
+// SessionMoveBlockNoRemote is the package's SessionMoveBlockNoRemote in the language of msgs.
+func (msgs Messages) SessionMoveBlockNoRemote() string {
+	return msgs.text(textSessionMoveBlockNoRemote)
 }
 
-// AgentMoveBlockConflicts says "Resolve the merge conflicts first."
+// SessionMoveBlockLFS says "Repositories with Git LFS files stay on this host."
 // in the language the app shows under cx.
-func AgentMoveBlockConflicts(cx *core.Scope) string { return textFor(cx, textAgentMoveBlockConflicts) }
+func SessionMoveBlockLFS(cx *core.Scope) string { return textFor(cx, textSessionMoveBlockLFS) }
 
-// AgentMoveBlockConflicts is the package's AgentMoveBlockConflicts in the language of msgs.
-func (msgs Messages) AgentMoveBlockConflicts() string { return msgs.text(textAgentMoveBlockConflicts) }
+// SessionMoveBlockLFS is the package's SessionMoveBlockLFS in the language of msgs.
+func (msgs Messages) SessionMoveBlockLFS() string { return msgs.text(textSessionMoveBlockLFS) }
 
-// AgentMoveBlockTooLarge says "{size} of changes is over the {limit} limit. Push the branch first."
+// SessionMoveBlockSubmodules says "Repositories with git submodules cannot move."
 // in the language the app shows under cx.
-func AgentMoveBlockTooLarge(cx *core.Scope, size string, limit string) string {
-	return For(cx).AgentMoveBlockTooLarge(size, limit)
+func SessionMoveBlockSubmodules(cx *core.Scope) string {
+	return textFor(cx, textSessionMoveBlockSubmodules)
 }
 
-// AgentMoveBlockTooLarge is the package's AgentMoveBlockTooLarge in the language of msgs.
-func (msgs Messages) AgentMoveBlockTooLarge(size string, limit string) string {
+// SessionMoveBlockSubmodules is the package's SessionMoveBlockSubmodules in the language of msgs.
+func (msgs Messages) SessionMoveBlockSubmodules() string {
+	return msgs.text(textSessionMoveBlockSubmodules)
+}
+
+// SessionMoveBlockConflicts says "Resolve the merge conflicts first."
+// in the language the app shows under cx.
+func SessionMoveBlockConflicts(cx *core.Scope) string {
+	return textFor(cx, textSessionMoveBlockConflicts)
+}
+
+// SessionMoveBlockConflicts is the package's SessionMoveBlockConflicts in the language of msgs.
+func (msgs Messages) SessionMoveBlockConflicts() string {
+	return msgs.text(textSessionMoveBlockConflicts)
+}
+
+// SessionMoveBlockTooLarge says "{size} of changes is over the {limit} limit. Push the branch first."
+// in the language the app shows under cx.
+func SessionMoveBlockTooLarge(cx *core.Scope, size string, limit string) string {
+	return For(cx).SessionMoveBlockTooLarge(size, limit)
+}
+
+// SessionMoveBlockTooLarge is the package's SessionMoveBlockTooLarge in the language of msgs.
+func (msgs Messages) SessionMoveBlockTooLarge(size string, limit string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockTooLarge(size, limit))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveBlockTooLarge(size, limit))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveBlockTooLarge", size, limit); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveBlockTooLarge", size, limit); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveBlockTooLarge; f != nil {
+				if f := (*s)[lang].SessionMoveBlockTooLarge; f != nil {
 					return f(size, limit)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveBlockTooLarge", size, limit); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveBlockTooLarge", size, limit); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveBlockTooLarge; f != nil {
+				if f := (*s)[Source].SessionMoveBlockTooLarge; f != nil {
 					return f(size, limit)
 				}
 			}
@@ -13377,38 +13495,38 @@ func (msgs Messages) AgentMoveBlockTooLarge(size string, limit string) string {
 	}
 }
 
-// AgentMoveBlockTooManyFiles says "{files} is over the limit of {limit}."
+// SessionMoveBlockTooManyFiles says "{files} is over the limit of {limit}."
 // in the language the app shows under cx.
-func AgentMoveBlockTooManyFiles(cx *core.Scope, files string, limit string) string {
-	return For(cx).AgentMoveBlockTooManyFiles(files, limit)
+func SessionMoveBlockTooManyFiles(cx *core.Scope, files string, limit string) string {
+	return For(cx).SessionMoveBlockTooManyFiles(files, limit)
 }
 
-// AgentMoveBlockTooManyFiles is the package's AgentMoveBlockTooManyFiles in the language of msgs.
-func (msgs Messages) AgentMoveBlockTooManyFiles(files string, limit string) string {
+// SessionMoveBlockTooManyFiles is the package's SessionMoveBlockTooManyFiles in the language of msgs.
+func (msgs Messages) SessionMoveBlockTooManyFiles(files string, limit string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockTooManyFiles(files, limit))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveBlockTooManyFiles(files, limit))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveBlockTooManyFiles", files, limit); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveBlockTooManyFiles", files, limit); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveBlockTooManyFiles; f != nil {
+				if f := (*s)[lang].SessionMoveBlockTooManyFiles; f != nil {
 					return f(files, limit)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveBlockTooManyFiles", files, limit); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveBlockTooManyFiles", files, limit); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveBlockTooManyFiles; f != nil {
+				if f := (*s)[Source].SessionMoveBlockTooManyFiles; f != nil {
 					return f(files, limit)
 				}
 			}
@@ -13424,38 +13542,38 @@ func (msgs Messages) AgentMoveBlockTooManyFiles(files string, limit string) stri
 	}
 }
 
-// AgentMoveBlockHostOffline says "{host} is offline."
+// SessionMoveBlockHostOffline says "{host} is offline."
 // in the language the app shows under cx.
-func AgentMoveBlockHostOffline(cx *core.Scope, host string) string {
-	return For(cx).AgentMoveBlockHostOffline(host)
+func SessionMoveBlockHostOffline(cx *core.Scope, host string) string {
+	return For(cx).SessionMoveBlockHostOffline(host)
 }
 
-// AgentMoveBlockHostOffline is the package's AgentMoveBlockHostOffline in the language of msgs.
-func (msgs Messages) AgentMoveBlockHostOffline(host string) string {
+// SessionMoveBlockHostOffline is the package's SessionMoveBlockHostOffline in the language of msgs.
+func (msgs Messages) SessionMoveBlockHostOffline(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockHostOffline(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveBlockHostOffline(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveBlockHostOffline", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveBlockHostOffline", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveBlockHostOffline; f != nil {
+				if f := (*s)[lang].SessionMoveBlockHostOffline; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveBlockHostOffline", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveBlockHostOffline", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveBlockHostOffline; f != nil {
+				if f := (*s)[Source].SessionMoveBlockHostOffline; f != nil {
 					return f(host)
 				}
 			}
@@ -13471,38 +13589,38 @@ func (msgs Messages) AgentMoveBlockHostOffline(host string) string {
 	}
 }
 
-// AgentMoveBlockProviderMissing says "{provider} is not available on {host}."
+// SessionMoveBlockProviderMissing says "{provider} is not available on {host}."
 // in the language the app shows under cx.
-func AgentMoveBlockProviderMissing(cx *core.Scope, provider string, host string) string {
-	return For(cx).AgentMoveBlockProviderMissing(provider, host)
+func SessionMoveBlockProviderMissing(cx *core.Scope, provider string, host string) string {
+	return For(cx).SessionMoveBlockProviderMissing(provider, host)
 }
 
-// AgentMoveBlockProviderMissing is the package's AgentMoveBlockProviderMissing in the language of msgs.
-func (msgs Messages) AgentMoveBlockProviderMissing(provider string, host string) string {
+// SessionMoveBlockProviderMissing is the package's SessionMoveBlockProviderMissing in the language of msgs.
+func (msgs Messages) SessionMoveBlockProviderMissing(provider string, host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockProviderMissing(provider, host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveBlockProviderMissing(provider, host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveBlockProviderMissing", provider, host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveBlockProviderMissing", provider, host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveBlockProviderMissing; f != nil {
+				if f := (*s)[lang].SessionMoveBlockProviderMissing; f != nil {
 					return f(provider, host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveBlockProviderMissing", provider, host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveBlockProviderMissing", provider, host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveBlockProviderMissing; f != nil {
+				if f := (*s)[Source].SessionMoveBlockProviderMissing; f != nil {
 					return f(provider, host)
 				}
 			}
@@ -13518,38 +13636,38 @@ func (msgs Messages) AgentMoveBlockProviderMissing(provider string, host string)
 	}
 }
 
-// AgentMoveBlockProjectMissing says "{host} has no project with this repository."
+// SessionMoveBlockProjectMissing says "{host} has no project with this repository."
 // in the language the app shows under cx.
-func AgentMoveBlockProjectMissing(cx *core.Scope, host string) string {
-	return For(cx).AgentMoveBlockProjectMissing(host)
+func SessionMoveBlockProjectMissing(cx *core.Scope, host string) string {
+	return For(cx).SessionMoveBlockProjectMissing(host)
 }
 
-// AgentMoveBlockProjectMissing is the package's AgentMoveBlockProjectMissing in the language of msgs.
-func (msgs Messages) AgentMoveBlockProjectMissing(host string) string {
+// SessionMoveBlockProjectMissing is the package's SessionMoveBlockProjectMissing in the language of msgs.
+func (msgs Messages) SessionMoveBlockProjectMissing(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockProjectMissing(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveBlockProjectMissing(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveBlockProjectMissing", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveBlockProjectMissing", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveBlockProjectMissing; f != nil {
+				if f := (*s)[lang].SessionMoveBlockProjectMissing; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveBlockProjectMissing", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveBlockProjectMissing", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveBlockProjectMissing; f != nil {
+				if f := (*s)[Source].SessionMoveBlockProjectMissing; f != nil {
 					return f(host)
 				}
 			}
@@ -13565,83 +13683,83 @@ func (msgs Messages) AgentMoveBlockProjectMissing(host string) string {
 	}
 }
 
-// AgentMoveBlockBranchDiverged says "{branch} on {host} has commits this agent lacks."
+// SessionMoveBlockBranchDiverged says "{branch} on {host} has commits this session lacks."
 // in the language the app shows under cx.
-func AgentMoveBlockBranchDiverged(cx *core.Scope, branch string, host string) string {
-	return For(cx).AgentMoveBlockBranchDiverged(branch, host)
+func SessionMoveBlockBranchDiverged(cx *core.Scope, branch string, host string) string {
+	return For(cx).SessionMoveBlockBranchDiverged(branch, host)
 }
 
-// AgentMoveBlockBranchDiverged is the package's AgentMoveBlockBranchDiverged in the language of msgs.
-func (msgs Messages) AgentMoveBlockBranchDiverged(branch string, host string) string {
+// SessionMoveBlockBranchDiverged is the package's SessionMoveBlockBranchDiverged in the language of msgs.
+func (msgs Messages) SessionMoveBlockBranchDiverged(branch string, host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockBranchDiverged(branch, host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveBlockBranchDiverged(branch, host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveBlockBranchDiverged", branch, host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveBlockBranchDiverged", branch, host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveBlockBranchDiverged; f != nil {
+				if f := (*s)[lang].SessionMoveBlockBranchDiverged; f != nil {
 					return f(branch, host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveBlockBranchDiverged", branch, host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveBlockBranchDiverged", branch, host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveBlockBranchDiverged; f != nil {
+				if f := (*s)[Source].SessionMoveBlockBranchDiverged; f != nil {
 					return f(branch, host)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return msgs.arg(branch) + " on " + msgs.arg(host) + " has commits this agent lacks."
+			return msgs.arg(branch) + " on " + msgs.arg(host) + " has commits this session lacks."
 		case "ja":
-			return host + " の " + branch + " には、このエージェントにないコミットがあります。"
+			return host + " の " + branch + " には、このセッションにないコミットがあります。"
 		case "zh-Hans":
-			return host + " 上的 " + branch + " 含有此代理没有的提交。"
+			return host + " 上的 " + branch + " 含有此会话没有的提交。"
 		}
 	}
 }
 
-// AgentMovedBanner says "Moved to {host}. This conversation is read-only here."
+// SessionMovedBanner says "Moved to {host}. This conversation is read-only here."
 // in the language the app shows under cx.
-func AgentMovedBanner(cx *core.Scope, host string) string { return For(cx).AgentMovedBanner(host) }
+func SessionMovedBanner(cx *core.Scope, host string) string { return For(cx).SessionMovedBanner(host) }
 
-// AgentMovedBanner is the package's AgentMovedBanner in the language of msgs.
-func (msgs Messages) AgentMovedBanner(host string) string {
+// SessionMovedBanner is the package's SessionMovedBanner in the language of msgs.
+func (msgs Messages) SessionMovedBanner(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMovedBanner(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMovedBanner(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMovedBanner", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMovedBanner", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMovedBanner; f != nil {
+				if f := (*s)[lang].SessionMovedBanner; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMovedBanner", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMovedBanner", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMovedBanner; f != nil {
+				if f := (*s)[Source].SessionMovedBanner; f != nil {
 					return f(host)
 				}
 			}
@@ -13657,106 +13775,110 @@ func (msgs Messages) AgentMovedBanner(host string) string {
 	}
 }
 
-// AgentMoveProposalMove says "The agent asks to continue on {host}."
+// SessionMoveProposalMove says "The session asks to continue on {host}."
 // in the language the app shows under cx.
-func AgentMoveProposalMove(cx *core.Scope, host string) string {
-	return For(cx).AgentMoveProposalMove(host)
+func SessionMoveProposalMove(cx *core.Scope, host string) string {
+	return For(cx).SessionMoveProposalMove(host)
 }
 
-// AgentMoveProposalMove is the package's AgentMoveProposalMove in the language of msgs.
-func (msgs Messages) AgentMoveProposalMove(host string) string {
+// SessionMoveProposalMove is the package's SessionMoveProposalMove in the language of msgs.
+func (msgs Messages) SessionMoveProposalMove(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProposalMove(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveProposalMove(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveProposalMove", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveProposalMove", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveProposalMove; f != nil {
+				if f := (*s)[lang].SessionMoveProposalMove; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveProposalMove", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveProposalMove", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveProposalMove; f != nil {
+				if f := (*s)[Source].SessionMoveProposalMove; f != nil {
 					return f(host)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "The agent asks to continue on " + msgs.arg(host) + "."
+			return "The session asks to continue on " + msgs.arg(host) + "."
 		case "ja":
-			return "エージェントが " + host + " で続けることを求めています。"
+			return "セッションが " + host + " で続けることを求めています。"
 		case "zh-Hans":
-			return "代理请求在 " + host + " 上继续。"
+			return "会话请求在 " + host + " 上继续。"
 		}
 	}
 }
 
-// AgentMoveProposalCopy says "The agent asks to copy itself to {host}."
+// SessionMoveProposalCopy says "The session asks to copy itself to {host}."
 // in the language the app shows under cx.
-func AgentMoveProposalCopy(cx *core.Scope, host string) string {
-	return For(cx).AgentMoveProposalCopy(host)
+func SessionMoveProposalCopy(cx *core.Scope, host string) string {
+	return For(cx).SessionMoveProposalCopy(host)
 }
 
-// AgentMoveProposalCopy is the package's AgentMoveProposalCopy in the language of msgs.
-func (msgs Messages) AgentMoveProposalCopy(host string) string {
+// SessionMoveProposalCopy is the package's SessionMoveProposalCopy in the language of msgs.
+func (msgs Messages) SessionMoveProposalCopy(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProposalCopy(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionMoveProposalCopy(host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentMoveProposalCopy", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionMoveProposalCopy", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentMoveProposalCopy; f != nil {
+				if f := (*s)[lang].SessionMoveProposalCopy; f != nil {
 					return f(host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentMoveProposalCopy", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionMoveProposalCopy", host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentMoveProposalCopy; f != nil {
+				if f := (*s)[Source].SessionMoveProposalCopy; f != nil {
 					return f(host)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "The agent asks to copy itself to " + msgs.arg(host) + "."
+			return "The session asks to copy itself to " + msgs.arg(host) + "."
 		case "ja":
-			return "エージェントが " + host + " へのコピーを求めています。"
+			return "セッションが " + host + " へのコピーを求めています。"
 		case "zh-Hans":
-			return "代理请求将自身复制到 " + host + "。"
+			return "会话请求将自身复制到 " + host + "。"
 		}
 	}
 }
 
-// AgentMoveProposalReview says "Review"
+// SessionMoveProposalReview says "Review"
 // in the language the app shows under cx.
-func AgentMoveProposalReview(cx *core.Scope) string { return textFor(cx, textAgentMoveProposalReview) }
+func SessionMoveProposalReview(cx *core.Scope) string {
+	return textFor(cx, textSessionMoveProposalReview)
+}
 
-// AgentMoveProposalReview is the package's AgentMoveProposalReview in the language of msgs.
-func (msgs Messages) AgentMoveProposalReview() string { return msgs.text(textAgentMoveProposalReview) }
+// SessionMoveProposalReview is the package's SessionMoveProposalReview in the language of msgs.
+func (msgs Messages) SessionMoveProposalReview() string {
+	return msgs.text(textSessionMoveProposalReview)
+}
 
 // WorkspaceMirrorAction says "Mirror to local checkout…"
 // in the language the app shows under cx.
@@ -13912,7 +14034,7 @@ func WorkspaceMirrorModeOnce(cx *core.Scope) string { return textFor(cx, textWor
 // WorkspaceMirrorModeOnce is the package's WorkspaceMirrorModeOnce in the language of msgs.
 func (msgs Messages) WorkspaceMirrorModeOnce() string { return msgs.text(textWorkspaceMirrorModeOnce) }
 
-// WorkspaceMirrorModeLiveHint says "Follows the agent's commits and edits until you stop it. Editing the checkout pauses it."
+// WorkspaceMirrorModeLiveHint says "Follows the session's commits and edits until you stop it. Editing the checkout pauses it."
 // in the language the app shows under cx.
 func WorkspaceMirrorModeLiveHint(cx *core.Scope) string {
 	return textFor(cx, textWorkspaceMirrorModeLiveHint)
@@ -14451,56 +14573,56 @@ func (msgs Messages) WorkspaceAutomationsOpen() string {
 	return msgs.text(textWorkspaceAutomationsOpen)
 }
 
-// AgentMoveProposalDismiss says "Decline"
+// SessionMoveProposalDismiss says "Decline"
 // in the language the app shows under cx.
-func AgentMoveProposalDismiss(cx *core.Scope) string {
-	return textFor(cx, textAgentMoveProposalDismiss)
+func SessionMoveProposalDismiss(cx *core.Scope) string {
+	return textFor(cx, textSessionMoveProposalDismiss)
 }
 
-// AgentMoveProposalDismiss is the package's AgentMoveProposalDismiss in the language of msgs.
-func (msgs Messages) AgentMoveProposalDismiss() string {
-	return msgs.text(textAgentMoveProposalDismiss)
+// SessionMoveProposalDismiss is the package's SessionMoveProposalDismiss in the language of msgs.
+func (msgs Messages) SessionMoveProposalDismiss() string {
+	return msgs.text(textSessionMoveProposalDismiss)
 }
 
-// AgentPRChecksFailed says "Checks failed"
+// SessionPRChecksFailed says "Checks failed"
 // in the language the app shows under cx.
-func AgentPRChecksFailed(cx *core.Scope) string { return textFor(cx, textAgentPRChecksFailed) }
+func SessionPRChecksFailed(cx *core.Scope) string { return textFor(cx, textSessionPRChecksFailed) }
 
-// AgentPRChecksFailed is the package's AgentPRChecksFailed in the language of msgs.
-func (msgs Messages) AgentPRChecksFailed() string { return msgs.text(textAgentPRChecksFailed) }
+// SessionPRChecksFailed is the package's SessionPRChecksFailed in the language of msgs.
+func (msgs Messages) SessionPRChecksFailed() string { return msgs.text(textSessionPRChecksFailed) }
 
-// AgentPRUnresolvedThreads says "{count, plural, one {# unresolved thread} other {# unresolved threads}}"
+// SessionPRUnresolvedThreads says "{count, plural, one {# unresolved thread} other {# unresolved threads}}"
 // in the language the app shows under cx.
-func AgentPRUnresolvedThreads(cx *core.Scope, count int) string {
-	return For(cx).AgentPRUnresolvedThreads(count)
+func SessionPRUnresolvedThreads(cx *core.Scope, count int) string {
+	return For(cx).SessionPRUnresolvedThreads(count)
 }
 
-// AgentPRUnresolvedThreads is the package's AgentPRUnresolvedThreads in the language of msgs.
-func (msgs Messages) AgentPRUnresolvedThreads(count int) string {
+// SessionPRUnresolvedThreads is the package's SessionPRUnresolvedThreads in the language of msgs.
+func (msgs Messages) SessionPRUnresolvedThreads(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentPRUnresolvedThreads(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionPRUnresolvedThreads(count))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentPRUnresolvedThreads", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionPRUnresolvedThreads", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentPRUnresolvedThreads; f != nil {
+				if f := (*s)[lang].SessionPRUnresolvedThreads; f != nil {
 					return f(count)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentPRUnresolvedThreads", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionPRUnresolvedThreads", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentPRUnresolvedThreads; f != nil {
+				if f := (*s)[Source].SessionPRUnresolvedThreads; f != nil {
 					return f(count)
 				}
 			}
@@ -14538,59 +14660,59 @@ func (msgs Messages) AgentPRUnresolvedThreads(count int) string {
 	}
 }
 
-// AgentPRConflict says "Merge conflict"
+// SessionPRConflict says "Merge conflict"
 // in the language the app shows under cx.
-func AgentPRConflict(cx *core.Scope) string { return textFor(cx, textAgentPRConflict) }
+func SessionPRConflict(cx *core.Scope) string { return textFor(cx, textSessionPRConflict) }
 
-// AgentPRConflict is the package's AgentPRConflict in the language of msgs.
-func (msgs Messages) AgentPRConflict() string { return msgs.text(textAgentPRConflict) }
+// SessionPRConflict is the package's SessionPRConflict in the language of msgs.
+func (msgs Messages) SessionPRConflict() string { return msgs.text(textSessionPRConflict) }
 
-// AgentPRBehind says "Behind the base branch"
+// SessionPRBehind says "Behind the base branch"
 // in the language the app shows under cx.
-func AgentPRBehind(cx *core.Scope) string { return textFor(cx, textAgentPRBehind) }
+func SessionPRBehind(cx *core.Scope) string { return textFor(cx, textSessionPRBehind) }
 
-// AgentPRBehind is the package's AgentPRBehind in the language of msgs.
-func (msgs Messages) AgentPRBehind() string { return msgs.text(textAgentPRBehind) }
+// SessionPRBehind is the package's SessionPRBehind in the language of msgs.
+func (msgs Messages) SessionPRBehind() string { return msgs.text(textSessionPRBehind) }
 
-// AgentPRCreated says "Opened by this agent"
+// SessionPRCreated says "Opened by this session"
 // in the language the app shows under cx.
-func AgentPRCreated(cx *core.Scope) string { return textFor(cx, textAgentPRCreated) }
+func SessionPRCreated(cx *core.Scope) string { return textFor(cx, textSessionPRCreated) }
 
-// AgentPRCreated is the package's AgentPRCreated in the language of msgs.
-func (msgs Messages) AgentPRCreated() string { return msgs.text(textAgentPRCreated) }
+// SessionPRCreated is the package's SessionPRCreated in the language of msgs.
+func (msgs Messages) SessionPRCreated() string { return msgs.text(textSessionPRCreated) }
 
-// AgentPRFailureCLIMissing says "Install {cli} to follow this change request"
+// SessionPRFailureCLIMissing says "Install {cli} to follow this change request"
 // in the language the app shows under cx.
-func AgentPRFailureCLIMissing(cx *core.Scope, cli string) string {
-	return For(cx).AgentPRFailureCLIMissing(cli)
+func SessionPRFailureCLIMissing(cx *core.Scope, cli string) string {
+	return For(cx).SessionPRFailureCLIMissing(cli)
 }
 
-// AgentPRFailureCLIMissing is the package's AgentPRFailureCLIMissing in the language of msgs.
-func (msgs Messages) AgentPRFailureCLIMissing(cli string) string {
+// SessionPRFailureCLIMissing is the package's SessionPRFailureCLIMissing in the language of msgs.
+func (msgs Messages) SessionPRFailureCLIMissing(cli string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentPRFailureCLIMissing(cli))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionPRFailureCLIMissing(cli))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentPRFailureCLIMissing", cli); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionPRFailureCLIMissing", cli); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentPRFailureCLIMissing; f != nil {
+				if f := (*s)[lang].SessionPRFailureCLIMissing; f != nil {
 					return f(cli)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentPRFailureCLIMissing", cli); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionPRFailureCLIMissing", cli); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentPRFailureCLIMissing; f != nil {
+				if f := (*s)[Source].SessionPRFailureCLIMissing; f != nil {
 					return f(cli)
 				}
 			}
@@ -14606,38 +14728,38 @@ func (msgs Messages) AgentPRFailureCLIMissing(cli string) string {
 	}
 }
 
-// AgentPRFailureNotAuthenticated says "Sign in with {command} to follow this change request"
+// SessionPRFailureNotAuthenticated says "Sign in with {command} to follow this change request"
 // in the language the app shows under cx.
-func AgentPRFailureNotAuthenticated(cx *core.Scope, command string) string {
-	return For(cx).AgentPRFailureNotAuthenticated(command)
+func SessionPRFailureNotAuthenticated(cx *core.Scope, command string) string {
+	return For(cx).SessionPRFailureNotAuthenticated(command)
 }
 
-// AgentPRFailureNotAuthenticated is the package's AgentPRFailureNotAuthenticated in the language of msgs.
-func (msgs Messages) AgentPRFailureNotAuthenticated(command string) string {
+// SessionPRFailureNotAuthenticated is the package's SessionPRFailureNotAuthenticated in the language of msgs.
+func (msgs Messages) SessionPRFailureNotAuthenticated(command string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentPRFailureNotAuthenticated(command))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionPRFailureNotAuthenticated(command))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentPRFailureNotAuthenticated", command); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionPRFailureNotAuthenticated", command); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentPRFailureNotAuthenticated; f != nil {
+				if f := (*s)[lang].SessionPRFailureNotAuthenticated; f != nil {
 					return f(command)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentPRFailureNotAuthenticated", command); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionPRFailureNotAuthenticated", command); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentPRFailureNotAuthenticated; f != nil {
+				if f := (*s)[Source].SessionPRFailureNotAuthenticated; f != nil {
 					return f(command)
 				}
 			}
@@ -14653,77 +14775,81 @@ func (msgs Messages) AgentPRFailureNotAuthenticated(command string) string {
 	}
 }
 
-// AgentPRFailureNotFound says "Not found, or no access with the signed-in account"
+// SessionPRFailureNotFound says "Not found, or no access with the signed-in account"
 // in the language the app shows under cx.
-func AgentPRFailureNotFound(cx *core.Scope) string { return textFor(cx, textAgentPRFailureNotFound) }
-
-// AgentPRFailureNotFound is the package's AgentPRFailureNotFound in the language of msgs.
-func (msgs Messages) AgentPRFailureNotFound() string { return msgs.text(textAgentPRFailureNotFound) }
-
-// AgentPRFailureRateLimited says "Rate limited; retrying later"
-// in the language the app shows under cx.
-func AgentPRFailureRateLimited(cx *core.Scope) string {
-	return textFor(cx, textAgentPRFailureRateLimited)
+func SessionPRFailureNotFound(cx *core.Scope) string {
+	return textFor(cx, textSessionPRFailureNotFound)
 }
 
-// AgentPRFailureRateLimited is the package's AgentPRFailureRateLimited in the language of msgs.
-func (msgs Messages) AgentPRFailureRateLimited() string {
-	return msgs.text(textAgentPRFailureRateLimited)
+// SessionPRFailureNotFound is the package's SessionPRFailureNotFound in the language of msgs.
+func (msgs Messages) SessionPRFailureNotFound() string {
+	return msgs.text(textSessionPRFailureNotFound)
 }
 
-// AgentPRFailureError says "Status could not be read"
+// SessionPRFailureRateLimited says "Rate limited; retrying later"
 // in the language the app shows under cx.
-func AgentPRFailureError(cx *core.Scope) string { return textFor(cx, textAgentPRFailureError) }
-
-// AgentPRFailureError is the package's AgentPRFailureError in the language of msgs.
-func (msgs Messages) AgentPRFailureError() string { return msgs.text(textAgentPRFailureError) }
-
-// AgentDelete says "Delete"
-// in the language the app shows under cx.
-func AgentDelete(cx *core.Scope) string { return textFor(cx, textAgentDelete) }
-
-// AgentDelete is the package's AgentDelete in the language of msgs.
-func (msgs Messages) AgentDelete() string { return msgs.text(textAgentDelete) }
-
-// AgentCopyMessage says "Copy"
-// in the language the app shows under cx.
-func AgentCopyMessage(cx *core.Scope) string { return textFor(cx, textAgentCopyMessage) }
-
-// AgentCopyMessage is the package's AgentCopyMessage in the language of msgs.
-func (msgs Messages) AgentCopyMessage() string { return msgs.text(textAgentCopyMessage) }
-
-// AgentWorkingFor says "Working for {duration}"
-// in the language the app shows under cx.
-func AgentWorkingFor(cx *core.Scope, duration string) string {
-	return For(cx).AgentWorkingFor(duration)
+func SessionPRFailureRateLimited(cx *core.Scope) string {
+	return textFor(cx, textSessionPRFailureRateLimited)
 }
 
-// AgentWorkingFor is the package's AgentWorkingFor in the language of msgs.
-func (msgs Messages) AgentWorkingFor(duration string) string {
+// SessionPRFailureRateLimited is the package's SessionPRFailureRateLimited in the language of msgs.
+func (msgs Messages) SessionPRFailureRateLimited() string {
+	return msgs.text(textSessionPRFailureRateLimited)
+}
+
+// SessionPRFailureError says "Status could not be read"
+// in the language the app shows under cx.
+func SessionPRFailureError(cx *core.Scope) string { return textFor(cx, textSessionPRFailureError) }
+
+// SessionPRFailureError is the package's SessionPRFailureError in the language of msgs.
+func (msgs Messages) SessionPRFailureError() string { return msgs.text(textSessionPRFailureError) }
+
+// SessionDelete says "Delete"
+// in the language the app shows under cx.
+func SessionDelete(cx *core.Scope) string { return textFor(cx, textSessionDelete) }
+
+// SessionDelete is the package's SessionDelete in the language of msgs.
+func (msgs Messages) SessionDelete() string { return msgs.text(textSessionDelete) }
+
+// SessionCopyMessage says "Copy"
+// in the language the app shows under cx.
+func SessionCopyMessage(cx *core.Scope) string { return textFor(cx, textSessionCopyMessage) }
+
+// SessionCopyMessage is the package's SessionCopyMessage in the language of msgs.
+func (msgs Messages) SessionCopyMessage() string { return msgs.text(textSessionCopyMessage) }
+
+// SessionWorkingFor says "Working for {duration}"
+// in the language the app shows under cx.
+func SessionWorkingFor(cx *core.Scope, duration string) string {
+	return For(cx).SessionWorkingFor(duration)
+}
+
+// SessionWorkingFor is the package's SessionWorkingFor in the language of msgs.
+func (msgs Messages) SessionWorkingFor(duration string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentWorkingFor(duration))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionWorkingFor(duration))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentWorkingFor", duration); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionWorkingFor", duration); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentWorkingFor; f != nil {
+				if f := (*s)[lang].SessionWorkingFor; f != nil {
 					return f(duration)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentWorkingFor", duration); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionWorkingFor", duration); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentWorkingFor; f != nil {
+				if f := (*s)[Source].SessionWorkingFor; f != nil {
 					return f(duration)
 				}
 			}
@@ -14739,36 +14865,38 @@ func (msgs Messages) AgentWorkingFor(duration string) string {
 	}
 }
 
-// AgentWorkedFor says "Worked for {duration}"
+// SessionWorkedFor says "Worked for {duration}"
 // in the language the app shows under cx.
-func AgentWorkedFor(cx *core.Scope, duration string) string { return For(cx).AgentWorkedFor(duration) }
+func SessionWorkedFor(cx *core.Scope, duration string) string {
+	return For(cx).SessionWorkedFor(duration)
+}
 
-// AgentWorkedFor is the package's AgentWorkedFor in the language of msgs.
-func (msgs Messages) AgentWorkedFor(duration string) string {
+// SessionWorkedFor is the package's SessionWorkedFor in the language of msgs.
+func (msgs Messages) SessionWorkedFor(duration string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentWorkedFor(duration))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionWorkedFor(duration))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentWorkedFor", duration); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionWorkedFor", duration); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentWorkedFor; f != nil {
+				if f := (*s)[lang].SessionWorkedFor; f != nil {
 					return f(duration)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentWorkedFor", duration); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionWorkedFor", duration); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentWorkedFor; f != nil {
+				if f := (*s)[Source].SessionWorkedFor; f != nil {
 					return f(duration)
 				}
 			}
@@ -14784,40 +14912,40 @@ func (msgs Messages) AgentWorkedFor(duration string) string {
 	}
 }
 
-// AgentTurnStalled says "No progress for {minutes} min — turn stopped"
+// SessionTurnStalled says "No progress for {minutes} min — turn stopped"
 // in the language the app shows under cx.
 //
 // Error shown when the stall watchdog stops a running turn that produced no events.
-func AgentTurnStalled(cx *core.Scope, minutes string) string {
-	return For(cx).AgentTurnStalled(minutes)
+func SessionTurnStalled(cx *core.Scope, minutes string) string {
+	return For(cx).SessionTurnStalled(minutes)
 }
 
-// AgentTurnStalled is the package's AgentTurnStalled in the language of msgs.
-func (msgs Messages) AgentTurnStalled(minutes string) string {
+// SessionTurnStalled is the package's SessionTurnStalled in the language of msgs.
+func (msgs Messages) SessionTurnStalled(minutes string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentTurnStalled(minutes))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionTurnStalled(minutes))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentTurnStalled", minutes); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionTurnStalled", minutes); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentTurnStalled; f != nil {
+				if f := (*s)[lang].SessionTurnStalled; f != nil {
 					return f(minutes)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentTurnStalled", minutes); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionTurnStalled", minutes); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentTurnStalled; f != nil {
+				if f := (*s)[Source].SessionTurnStalled; f != nil {
 					return f(minutes)
 				}
 			}
@@ -14833,40 +14961,40 @@ func (msgs Messages) AgentTurnStalled(minutes string) string {
 	}
 }
 
-// AgentTurnStalledTools says "Still running: {tools}"
+// SessionTurnStalledTools says "Still running: {tools}"
 // in the language the app shows under cx.
 //
 // Lists the tools that were in flight when a stalled turn was stopped.
-func AgentTurnStalledTools(cx *core.Scope, tools string) string {
-	return For(cx).AgentTurnStalledTools(tools)
+func SessionTurnStalledTools(cx *core.Scope, tools string) string {
+	return For(cx).SessionTurnStalledTools(tools)
 }
 
-// AgentTurnStalledTools is the package's AgentTurnStalledTools in the language of msgs.
-func (msgs Messages) AgentTurnStalledTools(tools string) string {
+// SessionTurnStalledTools is the package's SessionTurnStalledTools in the language of msgs.
+func (msgs Messages) SessionTurnStalledTools(tools string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentTurnStalledTools(tools))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionTurnStalledTools(tools))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentTurnStalledTools", tools); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionTurnStalledTools", tools); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentTurnStalledTools; f != nil {
+				if f := (*s)[lang].SessionTurnStalledTools; f != nil {
 					return f(tools)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentTurnStalledTools", tools); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionTurnStalledTools", tools); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentTurnStalledTools; f != nil {
+				if f := (*s)[Source].SessionTurnStalledTools; f != nil {
 					return f(tools)
 				}
 			}
@@ -15334,35 +15462,35 @@ func TurnLimitUnitTokens(cx *core.Scope) string { return textFor(cx, textTurnLim
 // TurnLimitUnitTokens is the package's TurnLimitUnitTokens in the language of msgs.
 func (msgs Messages) TurnLimitUnitTokens() string { return msgs.text(textTurnLimitUnitTokens) }
 
-// AgentReasoning says "Thinking"
+// SessionReasoning says "Thinking"
 // in the language the app shows under cx.
-func AgentReasoning(cx *core.Scope) string { return textFor(cx, textAgentReasoning) }
+func SessionReasoning(cx *core.Scope) string { return textFor(cx, textSessionReasoning) }
 
-// AgentReasoning is the package's AgentReasoning in the language of msgs.
-func (msgs Messages) AgentReasoning() string { return msgs.text(textAgentReasoning) }
+// SessionReasoning is the package's SessionReasoning in the language of msgs.
+func (msgs Messages) SessionReasoning() string { return msgs.text(textSessionReasoning) }
 
-// AgentToolOutput says "Output"
+// SessionToolOutput says "Output"
 // in the language the app shows under cx.
-func AgentToolOutput(cx *core.Scope) string { return textFor(cx, textAgentToolOutput) }
+func SessionToolOutput(cx *core.Scope) string { return textFor(cx, textSessionToolOutput) }
 
-// AgentToolOutput is the package's AgentToolOutput in the language of msgs.
-func (msgs Messages) AgentToolOutput() string { return msgs.text(textAgentToolOutput) }
+// SessionToolOutput is the package's SessionToolOutput in the language of msgs.
+func (msgs Messages) SessionToolOutput() string { return msgs.text(textSessionToolOutput) }
 
-// AgentNoMessages says "Start a conversation"
+// SessionNoMessages says "Start a conversation"
 // in the language the app shows under cx.
-func AgentNoMessages(cx *core.Scope) string { return textFor(cx, textAgentNoMessages) }
+func SessionNoMessages(cx *core.Scope) string { return textFor(cx, textSessionNoMessages) }
 
-// AgentNoMessages is the package's AgentNoMessages in the language of msgs.
-func (msgs Messages) AgentNoMessages() string { return msgs.text(textAgentNoMessages) }
+// SessionNoMessages is the package's SessionNoMessages in the language of msgs.
+func (msgs Messages) SessionNoMessages() string { return msgs.text(textSessionNoMessages) }
 
-// AgentNoMessagesHint says "Describe a task, reference files with @, or run a slash command."
+// SessionNoMessagesHint says "Describe a task, reference files with @, or run a slash command."
 // in the language the app shows under cx.
-func AgentNoMessagesHint(cx *core.Scope) string { return textFor(cx, textAgentNoMessagesHint) }
+func SessionNoMessagesHint(cx *core.Scope) string { return textFor(cx, textSessionNoMessagesHint) }
 
-// AgentNoMessagesHint is the package's AgentNoMessagesHint in the language of msgs.
-func (msgs Messages) AgentNoMessagesHint() string { return msgs.text(textAgentNoMessagesHint) }
+// SessionNoMessagesHint is the package's SessionNoMessagesHint in the language of msgs.
+func (msgs Messages) SessionNoMessagesHint() string { return msgs.text(textSessionNoMessagesHint) }
 
-// ComposerPlaceholder says "Ask an agent to work on this workspace..."
+// ComposerPlaceholder says "Ask a session to work on this workspace..."
 // in the language the app shows under cx.
 func ComposerPlaceholder(cx *core.Scope) string { return textFor(cx, textComposerPlaceholder) }
 
@@ -15427,14 +15555,14 @@ func ComposerMicHint(cx *core.Scope) string { return textFor(cx, textComposerMic
 // ComposerMicHint is the package's ComposerMicHint in the language of msgs.
 func (msgs Messages) ComposerMicHint() string { return msgs.text(textComposerMicHint) }
 
-// ComposerAgentConfig says "Agent configuration"
+// ComposerSessionConfig says "Session configuration"
 // in the language the app shows under cx.
 //
 // The composer chip and its menu that pick the provider, model, mode, thinking effort, options and profile.
-func ComposerAgentConfig(cx *core.Scope) string { return textFor(cx, textComposerAgentConfig) }
+func ComposerSessionConfig(cx *core.Scope) string { return textFor(cx, textComposerSessionConfig) }
 
-// ComposerAgentConfig is the package's ComposerAgentConfig in the language of msgs.
-func (msgs Messages) ComposerAgentConfig() string { return msgs.text(textComposerAgentConfig) }
+// ComposerSessionConfig is the package's ComposerSessionConfig in the language of msgs.
+func (msgs Messages) ComposerSessionConfig() string { return msgs.text(textComposerSessionConfig) }
 
 // ComposerCommands says "Slash commands"
 // in the language the app shows under cx.
@@ -16189,14 +16317,14 @@ func DiffSendNotesTo(cx *core.Scope) string { return textFor(cx, textDiffSendNot
 // DiffSendNotesTo is the package's DiffSendNotesTo in the language of msgs.
 func (msgs Messages) DiffSendNotesTo() string { return msgs.text(textDiffSendNotesTo) }
 
-// DiffSendNotesNewAgent says "New agent"
+// DiffSendNotesNewSession says "New session"
 // in the language the app shows under cx.
-func DiffSendNotesNewAgent(cx *core.Scope) string { return textFor(cx, textDiffSendNotesNewAgent) }
+func DiffSendNotesNewSession(cx *core.Scope) string { return textFor(cx, textDiffSendNotesNewSession) }
 
-// DiffSendNotesNewAgent is the package's DiffSendNotesNewAgent in the language of msgs.
-func (msgs Messages) DiffSendNotesNewAgent() string { return msgs.text(textDiffSendNotesNewAgent) }
+// DiffSendNotesNewSession is the package's DiffSendNotesNewSession in the language of msgs.
+func (msgs Messages) DiffSendNotesNewSession() string { return msgs.text(textDiffSendNotesNewSession) }
 
-// DiffSendNotesShortcut says "Send comments to agent"
+// DiffSendNotesShortcut says "Send comments to session"
 // in the language the app shows under cx.
 func DiffSendNotesShortcut(cx *core.Scope) string { return textFor(cx, textDiffSendNotesShortcut) }
 
@@ -16415,64 +16543,64 @@ func DiffCommentQuoted(cx *core.Scope) string { return textFor(cx, textDiffComme
 // DiffCommentQuoted is the package's DiffCommentQuoted in the language of msgs.
 func (msgs Messages) DiffCommentQuoted() string { return msgs.text(textDiffCommentQuoted) }
 
-// DiffThreadToAgent says "To agent"
+// DiffThreadToSession says "To session"
 // in the language the app shows under cx.
-func DiffThreadToAgent(cx *core.Scope) string { return textFor(cx, textDiffThreadToAgent) }
+func DiffThreadToSession(cx *core.Scope) string { return textFor(cx, textDiffThreadToSession) }
 
-// DiffThreadToAgent is the package's DiffThreadToAgent in the language of msgs.
-func (msgs Messages) DiffThreadToAgent() string { return msgs.text(textDiffThreadToAgent) }
+// DiffThreadToSession is the package's DiffThreadToSession in the language of msgs.
+func (msgs Messages) DiffThreadToSession() string { return msgs.text(textDiffThreadToSession) }
 
-// DiffSendTo says "Send to {agent}"
+// DiffSendTo says "Send to {session}"
 // in the language the app shows under cx.
-func DiffSendTo(cx *core.Scope, agent string) string { return For(cx).DiffSendTo(agent) }
+func DiffSendTo(cx *core.Scope, session string) string { return For(cx).DiffSendTo(session) }
 
 // DiffSendTo is the package's DiffSendTo in the language of msgs.
-func (msgs Messages) DiffSendTo(agent string) string {
+func (msgs Messages) DiffSendTo(session string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffSendTo(agent))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffSendTo(session))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "diffSendTo", agent); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "diffSendTo", session); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[lang].DiffSendTo; f != nil {
-					return f(agent)
+					return f(session)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "diffSendTo", agent); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "diffSendTo", session); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[Source].DiffSendTo; f != nil {
-					return f(agent)
+					return f(session)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Send to " + msgs.arg(agent)
+			return "Send to " + msgs.arg(session)
 		case "ja":
-			return agent + " に送信"
+			return session + " に送信"
 		case "zh-Hans":
-			return "发给 " + agent
+			return "发给 " + session
 		}
 	}
 }
 
-// DiffSendToNewAgent says "Send to new agent"
+// DiffSendToNewSession says "Send to new session"
 // in the language the app shows under cx.
-func DiffSendToNewAgent(cx *core.Scope) string { return textFor(cx, textDiffSendToNewAgent) }
+func DiffSendToNewSession(cx *core.Scope) string { return textFor(cx, textDiffSendToNewSession) }
 
-// DiffSendToNewAgent is the package's DiffSendToNewAgent in the language of msgs.
-func (msgs Messages) DiffSendToNewAgent() string { return msgs.text(textDiffSendToNewAgent) }
+// DiffSendToNewSession is the package's DiffSendToNewSession in the language of msgs.
+func (msgs Messages) DiffSendToNewSession() string { return msgs.text(textDiffSendToNewSession) }
 
 // DiffSendToChoose says "Send to…"
 // in the language the app shows under cx.
@@ -16578,55 +16706,55 @@ func (msgs Messages) GitPRThreadsUnresolved(count int) string {
 	}
 }
 
-// DiffReviewAgent says "Review"
+// DiffReviewSession says "Review"
 // in the language the app shows under cx.
-func DiffReviewAgent(cx *core.Scope) string { return textFor(cx, textDiffReviewAgent) }
+func DiffReviewSession(cx *core.Scope) string { return textFor(cx, textDiffReviewSession) }
 
-// DiffReviewAgent is the package's DiffReviewAgent in the language of msgs.
-func (msgs Messages) DiffReviewAgent() string { return msgs.text(textDiffReviewAgent) }
+// DiffReviewSession is the package's DiffReviewSession in the language of msgs.
+func (msgs Messages) DiffReviewSession() string { return msgs.text(textDiffReviewSession) }
 
-// DiffReviewAgentChecks says "Checks"
+// DiffReviewSessionChecks says "Checks"
 // in the language the app shows under cx.
-func DiffReviewAgentChecks(cx *core.Scope) string { return textFor(cx, textDiffReviewAgentChecks) }
+func DiffReviewSessionChecks(cx *core.Scope) string { return textFor(cx, textDiffReviewSessionChecks) }
 
-// DiffReviewAgentChecks is the package's DiffReviewAgentChecks in the language of msgs.
-func (msgs Messages) DiffReviewAgentChecks() string { return msgs.text(textDiffReviewAgentChecks) }
+// DiffReviewSessionChecks is the package's DiffReviewSessionChecks in the language of msgs.
+func (msgs Messages) DiffReviewSessionChecks() string { return msgs.text(textDiffReviewSessionChecks) }
 
-// DiffReviewAgentAllChecks says "All applicable checks"
+// DiffReviewSessionAllChecks says "All applicable checks"
 // in the language the app shows under cx.
-func DiffReviewAgentAllChecks(cx *core.Scope) string {
-	return textFor(cx, textDiffReviewAgentAllChecks)
+func DiffReviewSessionAllChecks(cx *core.Scope) string {
+	return textFor(cx, textDiffReviewSessionAllChecks)
 }
 
-// DiffReviewAgentAllChecks is the package's DiffReviewAgentAllChecks in the language of msgs.
-func (msgs Messages) DiffReviewAgentAllChecks() string {
-	return msgs.text(textDiffReviewAgentAllChecks)
+// DiffReviewSessionAllChecks is the package's DiffReviewSessionAllChecks in the language of msgs.
+func (msgs Messages) DiffReviewSessionAllChecks() string {
+	return msgs.text(textDiffReviewSessionAllChecks)
 }
 
-// DiffReviewAgentRun says "Run review"
+// DiffReviewSessionRun says "Run review"
 // in the language the app shows under cx.
-func DiffReviewAgentRun(cx *core.Scope) string { return textFor(cx, textDiffReviewAgentRun) }
+func DiffReviewSessionRun(cx *core.Scope) string { return textFor(cx, textDiffReviewSessionRun) }
 
-// DiffReviewAgentRun is the package's DiffReviewAgentRun in the language of msgs.
-func (msgs Messages) DiffReviewAgentRun() string { return msgs.text(textDiffReviewAgentRun) }
+// DiffReviewSessionRun is the package's DiffReviewSessionRun in the language of msgs.
+func (msgs Messages) DiffReviewSessionRun() string { return msgs.text(textDiffReviewSessionRun) }
 
-// DiffReviewAgentChecksSkipped says "Some repository checks could not be read"
+// DiffReviewSessionChecksSkipped says "Some repository checks could not be read"
 // in the language the app shows under cx.
-func DiffReviewAgentChecksSkipped(cx *core.Scope) string {
-	return textFor(cx, textDiffReviewAgentChecksSkipped)
+func DiffReviewSessionChecksSkipped(cx *core.Scope) string {
+	return textFor(cx, textDiffReviewSessionChecksSkipped)
 }
 
-// DiffReviewAgentChecksSkipped is the package's DiffReviewAgentChecksSkipped in the language of msgs.
-func (msgs Messages) DiffReviewAgentChecksSkipped() string {
-	return msgs.text(textDiffReviewAgentChecksSkipped)
+// DiffReviewSessionChecksSkipped is the package's DiffReviewSessionChecksSkipped in the language of msgs.
+func (msgs Messages) DiffReviewSessionChecksSkipped() string {
+	return msgs.text(textDiffReviewSessionChecksSkipped)
 }
 
-// ReviewNeedsAgent says "Select an agent whose changes to review"
+// ReviewNeedsSession says "Select a session whose changes to review"
 // in the language the app shows under cx.
-func ReviewNeedsAgent(cx *core.Scope) string { return textFor(cx, textReviewNeedsAgent) }
+func ReviewNeedsSession(cx *core.Scope) string { return textFor(cx, textReviewNeedsSession) }
 
-// ReviewNeedsAgent is the package's ReviewNeedsAgent in the language of msgs.
-func (msgs Messages) ReviewNeedsAgent() string { return msgs.text(textReviewNeedsAgent) }
+// ReviewNeedsSession is the package's ReviewNeedsSession in the language of msgs.
+func (msgs Messages) ReviewNeedsSession() string { return msgs.text(textReviewNeedsSession) }
 
 // ReviewAttached says "Added to the review already running"
 // in the language the app shows under cx.
@@ -16870,12 +16998,12 @@ func ReviewStopped(cx *core.Scope) string { return textFor(cx, textReviewStopped
 // ReviewStopped is the package's ReviewStopped in the language of msgs.
 func (msgs Messages) ReviewStopped() string { return msgs.text(textReviewStopped) }
 
-// ReviewSendToAgent says "Send to agent"
+// ReviewSendToSession says "Send to session"
 // in the language the app shows under cx.
-func ReviewSendToAgent(cx *core.Scope) string { return textFor(cx, textReviewSendToAgent) }
+func ReviewSendToSession(cx *core.Scope) string { return textFor(cx, textReviewSendToSession) }
 
-// ReviewSendToAgent is the package's ReviewSendToAgent in the language of msgs.
-func (msgs Messages) ReviewSendToAgent() string { return msgs.text(textReviewSendToAgent) }
+// ReviewSendToSession is the package's ReviewSendToSession in the language of msgs.
+func (msgs Messages) ReviewSendToSession() string { return msgs.text(textReviewSendToSession) }
 
 // ReviewOpenInDiff says "Open in diff"
 // in the language the app shows under cx.
@@ -16898,7 +17026,7 @@ func ReviewDismiss(cx *core.Scope) string { return textFor(cx, textReviewDismiss
 // ReviewDismiss is the package's ReviewDismiss in the language of msgs.
 func (msgs Messages) ReviewDismiss() string { return msgs.text(textReviewDismiss) }
 
-// ReviewSendPending says "Sends when the agent is idle"
+// ReviewSendPending says "Sends when the session is idle"
 // in the language the app shows under cx.
 func ReviewSendPending(cx *core.Scope) string { return textFor(cx, textReviewSendPending) }
 
@@ -17632,7 +17760,7 @@ func (msgs Messages) SidebarScriptsRunning(names string) string {
 	}
 }
 
-// ScriptsConfigure says "Let an agent set them up"
+// ScriptsConfigure says "Let a session set them up"
 // in the language the app shows under cx.
 func ScriptsConfigure(cx *core.Scope) string { return textFor(cx, textScriptsConfigure) }
 
@@ -18687,12 +18815,16 @@ func SettingsTunnelsHub(cx *core.Scope) string { return textFor(cx, textSettings
 // SettingsTunnelsHub is the package's SettingsTunnelsHub in the language of msgs.
 func (msgs Messages) SettingsTunnelsHub() string { return msgs.text(textSettingsTunnelsHub) }
 
-// SettingsAgentAutomation says "Agent automation"
+// SettingsSessionAutomation says "Session automation"
 // in the language the app shows under cx.
-func SettingsAgentAutomation(cx *core.Scope) string { return textFor(cx, textSettingsAgentAutomation) }
+func SettingsSessionAutomation(cx *core.Scope) string {
+	return textFor(cx, textSettingsSessionAutomation)
+}
 
-// SettingsAgentAutomation is the package's SettingsAgentAutomation in the language of msgs.
-func (msgs Messages) SettingsAgentAutomation() string { return msgs.text(textSettingsAgentAutomation) }
+// SettingsSessionAutomation is the package's SettingsSessionAutomation in the language of msgs.
+func (msgs Messages) SettingsSessionAutomation() string {
+	return msgs.text(textSettingsSessionAutomation)
+}
 
 // SettingsComputerAccess says "Browser & computer access"
 // in the language the app shows under cx.
@@ -18755,12 +18887,12 @@ func (msgs Messages) SettingsEnabledCount(count string) string {
 	}
 }
 
-// SettingsGroupAgents says "Agents"
+// SettingsGroupSessions says "Sessions"
 // in the language the app shows under cx.
-func SettingsGroupAgents(cx *core.Scope) string { return textFor(cx, textSettingsGroupAgents) }
+func SettingsGroupSessions(cx *core.Scope) string { return textFor(cx, textSettingsGroupSessions) }
 
-// SettingsGroupAgents is the package's SettingsGroupAgents in the language of msgs.
-func (msgs Messages) SettingsGroupAgents() string { return msgs.text(textSettingsGroupAgents) }
+// SettingsGroupSessions is the package's SettingsGroupSessions in the language of msgs.
+func (msgs Messages) SettingsGroupSessions() string { return msgs.text(textSettingsGroupSessions) }
 
 // SettingsGroupCode says "Code"
 // in the language the app shows under cx.
@@ -19126,7 +19258,7 @@ func UsageTabResources(cx *core.Scope) string { return textFor(cx, textUsageTabR
 // UsageTabResources is the package's UsageTabResources in the language of msgs.
 func (msgs Messages) UsageTabResources() string { return msgs.text(textUsageTabResources) }
 
-// ResourcesEmpty says "No agents, terminals or scripts are running."
+// ResourcesEmpty says "No sessions, terminals or scripts are running."
 // in the language the app shows under cx.
 func ResourcesEmpty(cx *core.Scope) string { return textFor(cx, textResourcesEmpty) }
 
@@ -19161,12 +19293,12 @@ func ResourcesOther(cx *core.Scope) string { return textFor(cx, textResourcesOth
 // ResourcesOther is the package's ResourcesOther in the language of msgs.
 func (msgs Messages) ResourcesOther() string { return msgs.text(textResourcesOther) }
 
-// ResourcesKindAgent says "Agent"
+// ResourcesKindSession says "Session"
 // in the language the app shows under cx.
-func ResourcesKindAgent(cx *core.Scope) string { return textFor(cx, textResourcesKindAgent) }
+func ResourcesKindSession(cx *core.Scope) string { return textFor(cx, textResourcesKindSession) }
 
-// ResourcesKindAgent is the package's ResourcesKindAgent in the language of msgs.
-func (msgs Messages) ResourcesKindAgent() string { return msgs.text(textResourcesKindAgent) }
+// ResourcesKindSession is the package's ResourcesKindSession in the language of msgs.
+func (msgs Messages) ResourcesKindSession() string { return msgs.text(textResourcesKindSession) }
 
 // ResourcesKindTerminal says "Terminal"
 // in the language the app shows under cx.
@@ -19288,12 +19420,12 @@ func (msgs Messages) ResourcesEndTitle(name string) string {
 	}
 }
 
-// ResourcesEndAgent says "Stops the agent's running turn and every process it started. The conversation stays."
+// ResourcesEndSession says "Stops the session's running turn and every process it started. The conversation stays."
 // in the language the app shows under cx.
-func ResourcesEndAgent(cx *core.Scope) string { return textFor(cx, textResourcesEndAgent) }
+func ResourcesEndSession(cx *core.Scope) string { return textFor(cx, textResourcesEndSession) }
 
-// ResourcesEndAgent is the package's ResourcesEndAgent in the language of msgs.
-func (msgs Messages) ResourcesEndAgent() string { return msgs.text(textResourcesEndAgent) }
+// ResourcesEndSession is the package's ResourcesEndSession in the language of msgs.
+func (msgs Messages) ResourcesEndSession() string { return msgs.text(textResourcesEndSession) }
 
 // ResourcesEndTerminal says "Closes the terminal and every process running in it."
 // in the language the app shows under cx.
@@ -19309,7 +19441,7 @@ func ResourcesEndScript(cx *core.Scope) string { return textFor(cx, textResource
 // ResourcesEndScript is the package's ResourcesEndScript in the language of msgs.
 func (msgs Messages) ResourcesEndScript() string { return msgs.text(textResourcesEndScript) }
 
-// PressureMemoryTitle says "Memory is slowing agents down"
+// PressureMemoryTitle says "Memory is slowing sessions down"
 // in the language the app shows under cx.
 func PressureMemoryTitle(cx *core.Scope) string { return textFor(cx, textPressureMemoryTitle) }
 
@@ -19449,7 +19581,7 @@ func WorkflowsGateWaiting(cx *core.Scope) string { return textFor(cx, textWorkfl
 // WorkflowsGateWaiting is the package's WorkflowsGateWaiting in the language of msgs.
 func (msgs Messages) WorkflowsGateWaiting() string { return msgs.text(textWorkflowsGateWaiting) }
 
-// ProfilesTitle says "Agent Profiles"
+// ProfilesTitle says "Session Profiles"
 // in the language the app shows under cx.
 func ProfilesTitle(cx *core.Scope) string { return textFor(cx, textProfilesTitle) }
 
@@ -19540,49 +19672,49 @@ func (msgs Messages) ProfileApplied(name string) string {
 	}
 }
 
-// ProfileAppliedToAgent says "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new agents."
+// ProfileAppliedToSession says "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new sessions."
 // in the language the app shows under cx.
-func ProfileAppliedToAgent(cx *core.Scope, name string) string {
-	return For(cx).ProfileAppliedToAgent(name)
+func ProfileAppliedToSession(cx *core.Scope, name string) string {
+	return For(cx).ProfileAppliedToSession(name)
 }
 
-// ProfileAppliedToAgent is the package's ProfileAppliedToAgent in the language of msgs.
-func (msgs Messages) ProfileAppliedToAgent(name string) string {
+// ProfileAppliedToSession is the package's ProfileAppliedToSession in the language of msgs.
+func (msgs Messages) ProfileAppliedToSession(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProfileAppliedToAgent(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProfileAppliedToSession(name))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "profileAppliedToAgent", name); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "profileAppliedToSession", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].ProfileAppliedToAgent; f != nil {
+				if f := (*s)[lang].ProfileAppliedToSession; f != nil {
 					return f(name)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "profileAppliedToAgent", name); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "profileAppliedToSession", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].ProfileAppliedToAgent; f != nil {
+				if f := (*s)[Source].ProfileAppliedToSession; f != nil {
 					return f(name)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Applied the model and mode of profile " + msgs.arg(name) + ". Its instructions and MCP servers only reach new agents."
+			return "Applied the model and mode of profile " + msgs.arg(name) + ". Its instructions and MCP servers only reach new sessions."
 		case "ja":
-			return "プロファイル " + name + " のモデルとモードを適用しました。指示と MCP サーバーは新しいエージェントにのみ反映されます。"
+			return "プロファイル " + name + " のモデルとモードを適用しました。指示と MCP サーバーは新しいセッションにのみ反映されます。"
 		case "zh-Hans":
-			return "已应用配置 " + name + " 的模型和模式，其提示词和 MCP 服务器只对新智能体生效。"
+			return "已应用配置 " + name + " 的模型和模式，其提示词和 MCP 服务器只对新会话生效。"
 		}
 	}
 }
@@ -20583,7 +20715,7 @@ func ToolDiffLabel(cx *core.Scope) string { return textFor(cx, textToolDiffLabel
 // ToolDiffLabel is the package's ToolDiffLabel in the language of msgs.
 func (msgs Messages) ToolDiffLabel() string { return msgs.text(textToolDiffLabel) }
 
-// RewindModalTitle says "Rewind Agent"
+// RewindModalTitle says "Rewind Session"
 // in the language the app shows under cx.
 func RewindModalTitle(cx *core.Scope) string { return textFor(cx, textRewindModalTitle) }
 
@@ -21004,7 +21136,7 @@ func (msgs Messages) VoicePlaybackFailed(error_ string) string {
 	}
 }
 
-// VoiceStateThinking says "Agent thinking…"
+// VoiceStateThinking says "Thinking…"
 // in the language the app shows under cx.
 func VoiceStateThinking(cx *core.Scope) string { return textFor(cx, textVoiceStateThinking) }
 
@@ -21132,56 +21264,60 @@ func WorkspaceCreatedByCLI(cx *core.Scope) string { return textFor(cx, textWorks
 // WorkspaceCreatedByCLI is the package's WorkspaceCreatedByCLI in the language of msgs.
 func (msgs Messages) WorkspaceCreatedByCLI() string { return msgs.text(textWorkspaceCreatedByCLI) }
 
-// WorkspaceCreatedByAgent says "Created by an agent"
+// WorkspaceCreatedBySession says "Created by a session"
 // in the language the app shows under cx.
-func WorkspaceCreatedByAgent(cx *core.Scope) string { return textFor(cx, textWorkspaceCreatedByAgent) }
-
-// WorkspaceCreatedByAgent is the package's WorkspaceCreatedByAgent in the language of msgs.
-func (msgs Messages) WorkspaceCreatedByAgent() string { return msgs.text(textWorkspaceCreatedByAgent) }
-
-// WorkspaceCreatedByNamedAgent says "Created by {agent}"
-// in the language the app shows under cx.
-func WorkspaceCreatedByNamedAgent(cx *core.Scope, agent string) string {
-	return For(cx).WorkspaceCreatedByNamedAgent(agent)
+func WorkspaceCreatedBySession(cx *core.Scope) string {
+	return textFor(cx, textWorkspaceCreatedBySession)
 }
 
-// WorkspaceCreatedByNamedAgent is the package's WorkspaceCreatedByNamedAgent in the language of msgs.
-func (msgs Messages) WorkspaceCreatedByNamedAgent(agent string) string {
+// WorkspaceCreatedBySession is the package's WorkspaceCreatedBySession in the language of msgs.
+func (msgs Messages) WorkspaceCreatedBySession() string {
+	return msgs.text(textWorkspaceCreatedBySession)
+}
+
+// WorkspaceCreatedByNamedSession says "Created by {session}"
+// in the language the app shows under cx.
+func WorkspaceCreatedByNamedSession(cx *core.Scope, session string) string {
+	return For(cx).WorkspaceCreatedByNamedSession(session)
+}
+
+// WorkspaceCreatedByNamedSession is the package's WorkspaceCreatedByNamedSession in the language of msgs.
+func (msgs Messages) WorkspaceCreatedByNamedSession(session string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceCreatedByNamedAgent(agent))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceCreatedByNamedSession(session))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "workspaceCreatedByNamedAgent", agent); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "workspaceCreatedByNamedSession", session); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].WorkspaceCreatedByNamedAgent; f != nil {
-					return f(agent)
+				if f := (*s)[lang].WorkspaceCreatedByNamedSession; f != nil {
+					return f(session)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "workspaceCreatedByNamedAgent", agent); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "workspaceCreatedByNamedSession", session); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].WorkspaceCreatedByNamedAgent; f != nil {
-					return f(agent)
+				if f := (*s)[Source].WorkspaceCreatedByNamedSession; f != nil {
+					return f(session)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Created by " + msgs.arg(agent)
+			return "Created by " + msgs.arg(session)
 		case "ja":
-			return agent + " が作成"
+			return session + " が作成"
 		case "zh-Hans":
-			return "由 " + agent + " 创建"
+			return "由 " + session + " 创建"
 		}
 	}
 }
@@ -21965,14 +22101,14 @@ func WorkerIdle(cx *core.Scope) string { return textFor(cx, textWorkerIdle) }
 // WorkerIdle is the package's WorkerIdle in the language of msgs.
 func (msgs Messages) WorkerIdle() string { return msgs.text(textWorkerIdle) }
 
-// WorkerDetail says "The process that runs this agent. Kaji starts and ends it by itself."
+// WorkerDetail says "The process that runs this session. Kaji starts and ends it by itself."
 // in the language the app shows under cx.
 func WorkerDetail(cx *core.Scope) string { return textFor(cx, textWorkerDetail) }
 
 // WorkerDetail is the package's WorkerDetail in the language of msgs.
 func (msgs Messages) WorkerDetail() string { return msgs.text(textWorkerDetail) }
 
-// WorkerNoneDetail says "No worker runs for this agent. Its next turn starts one if it needs it."
+// WorkerNoneDetail says "No worker runs for this session. Its next turn starts one if it needs it."
 // in the language the app shows under cx.
 func WorkerNoneDetail(cx *core.Scope) string { return textFor(cx, textWorkerNoneDetail) }
 
@@ -22843,7 +22979,7 @@ func (msgs Messages) ChatFilesAttached(count int) string {
 	}
 }
 
-// ChatDropFilesHint says "Images and source files will be uploaded to the active agent"
+// ChatDropFilesHint says "Images and source files will be uploaded to the active session"
 // in the language the app shows under cx.
 func ChatDropFilesHint(cx *core.Scope) string { return textFor(cx, textChatDropFilesHint) }
 
@@ -23683,7 +23819,7 @@ func StudioParallel(cx *core.Scope) string { return textFor(cx, textStudioParall
 // StudioParallel is the package's StudioParallel in the language of msgs.
 func (msgs Messages) StudioParallel() string { return msgs.text(textStudioParallel) }
 
-// StudioTurns says "Estimated agent turns"
+// StudioTurns says "Estimated session turns"
 // in the language the app shows under cx.
 func StudioTurns(cx *core.Scope) string { return textFor(cx, textStudioTurns) }
 
@@ -24649,7 +24785,7 @@ func StudioDemo(cx *core.Scope) string { return textFor(cx, textStudioDemo) }
 // StudioDemo is the package's StudioDemo in the language of msgs.
 func (msgs Messages) StudioDemo() string { return msgs.text(textStudioDemo) }
 
-// StudioReal says "Live agents use the lead’s permissions and may incur provider charges."
+// StudioReal says "Live sessions use the lead’s permissions and may incur provider charges."
 // in the language the app shows under cx.
 func StudioReal(cx *core.Scope) string { return textFor(cx, textStudioReal) }
 
@@ -24789,7 +24925,7 @@ func StudioEmpty(cx *core.Scope) string { return textFor(cx, textStudioEmpty) }
 // StudioEmpty is the package's StudioEmpty in the language of msgs.
 func (msgs Messages) StudioEmpty() string { return msgs.text(textStudioEmpty) }
 
-// NavFleet says "Agent Fleet"
+// NavFleet says "Session Fleet"
 // in the language the app shows under cx.
 func NavFleet(cx *core.Scope) string { return textFor(cx, textNavFleet) }
 
@@ -24819,7 +24955,7 @@ func NavSpaces(cx *core.Scope) string { return textFor(cx, textNavSpaces) }
 // NavSpaces is the package's NavSpaces in the language of msgs.
 func (msgs Messages) NavSpaces() string { return msgs.text(textNavSpaces) }
 
-// FleetTitle says "Agent Fleet & Kanban"
+// FleetTitle says "Session Fleet & Kanban"
 // in the language the app shows under cx.
 func FleetTitle(cx *core.Scope) string { return textFor(cx, textFleetTitle) }
 
@@ -25674,12 +25810,16 @@ func (msgs Messages) CleanupKeepRecentlyActive() string {
 	return msgs.text(textCleanupKeepRecentlyActive)
 }
 
-// CleanupKeepAgentRunning says "Agent running"
+// CleanupKeepSessionRunning says "Session running"
 // in the language the app shows under cx.
-func CleanupKeepAgentRunning(cx *core.Scope) string { return textFor(cx, textCleanupKeepAgentRunning) }
+func CleanupKeepSessionRunning(cx *core.Scope) string {
+	return textFor(cx, textCleanupKeepSessionRunning)
+}
 
-// CleanupKeepAgentRunning is the package's CleanupKeepAgentRunning in the language of msgs.
-func (msgs Messages) CleanupKeepAgentRunning() string { return msgs.text(textCleanupKeepAgentRunning) }
+// CleanupKeepSessionRunning is the package's CleanupKeepSessionRunning in the language of msgs.
+func (msgs Messages) CleanupKeepSessionRunning() string {
+	return msgs.text(textCleanupKeepSessionRunning)
+}
 
 // CleanupKeepTerminalRunning says "Terminal running a command"
 // in the language the app shows under cx.
@@ -26537,7 +26677,7 @@ func (msgs Messages) SidebarProjectHint() string { return msgs.text(textSidebarP
 // SidebarStatusApproval says "Approval"
 // in the language the app shows under cx.
 //
-// Status of a sidebar row whose agent waits on a permission prompt.
+// Status of a sidebar row whose session waits on a permission prompt.
 func SidebarStatusApproval(cx *core.Scope) string { return textFor(cx, textSidebarStatusApproval) }
 
 // SidebarStatusApproval is the package's SidebarStatusApproval in the language of msgs.
@@ -26603,7 +26743,7 @@ func ArenaBaseRepo(cx *core.Scope) string { return textFor(cx, textArenaBaseRepo
 // ArenaBaseRepo is the package's ArenaBaseRepo in the language of msgs.
 func (msgs Messages) ArenaBaseRepo() string { return msgs.text(textArenaBaseRepo) }
 
-// ArenaPromptPlaceholder says "Describe the feature or fix to race across parallel worktree agents…"
+// ArenaPromptPlaceholder says "Describe the feature or fix to race across parallel worktree sessions…"
 // in the language the app shows under cx.
 func ArenaPromptPlaceholder(cx *core.Scope) string { return textFor(cx, textArenaPromptPlaceholder) }
 
@@ -26707,7 +26847,7 @@ func BrowserDesignMode(cx *core.Scope) string { return textFor(cx, textBrowserDe
 // BrowserDesignMode is the package's BrowserDesignMode in the language of msgs.
 func (msgs Messages) BrowserDesignMode() string { return msgs.text(textBrowserDesignMode) }
 
-// BrowserDesignHint says "Click any element in the page to capture its selector, HTML, and computed CSS for your agent."
+// BrowserDesignHint says "Click any element in the page to capture its selector, HTML, and computed CSS for your session."
 // in the language the app shows under cx.
 func BrowserDesignHint(cx *core.Scope) string { return textFor(cx, textBrowserDesignHint) }
 
@@ -26736,7 +26876,7 @@ func (msgs Messages) BrowserDesignInstruction() string {
 	return msgs.text(textBrowserDesignInstruction)
 }
 
-// BrowserDesignSend says "Send to Agent"
+// BrowserDesignSend says "Send to Session"
 // in the language the app shows under cx.
 func BrowserDesignSend(cx *core.Scope) string { return textFor(cx, textBrowserDesignSend) }
 
@@ -26813,14 +26953,14 @@ func SecretsTitle(cx *core.Scope) string { return textFor(cx, textSecretsTitle) 
 // SecretsTitle is the package's SecretsTitle in the language of msgs.
 func (msgs Messages) SecretsTitle() string { return msgs.text(textSecretsTitle) }
 
-// SecretsSubtitle says "Injected into agents, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back."
+// SecretsSubtitle says "Injected into sessions, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back."
 // in the language the app shows under cx.
 func SecretsSubtitle(cx *core.Scope) string { return textFor(cx, textSecretsSubtitle) }
 
 // SecretsSubtitle is the package's SecretsSubtitle in the language of msgs.
 func (msgs Messages) SecretsSubtitle() string { return msgs.text(textSecretsSubtitle) }
 
-// SecretsModelNote says "Masking happens in Kaji. A model still sees a value its agent prints, because the provider receives the output first."
+// SecretsModelNote says "Masking happens in Kaji. A model still sees a value its session prints, because the provider receives the output first."
 // in the language the app shows under cx.
 func SecretsModelNote(cx *core.Scope) string { return textFor(cx, textSecretsModelNote) }
 
@@ -27158,12 +27298,12 @@ func GitIssueStartWorktree(cx *core.Scope) string { return textFor(cx, textGitIs
 // GitIssueStartWorktree is the package's GitIssueStartWorktree in the language of msgs.
 func (msgs Messages) GitIssueStartWorktree() string { return msgs.text(textGitIssueStartWorktree) }
 
-// GitChecksSendAgent says "Send Failing Checks to Agent"
+// GitChecksSendSession says "Send Failing Checks to Session"
 // in the language the app shows under cx.
-func GitChecksSendAgent(cx *core.Scope) string { return textFor(cx, textGitChecksSendAgent) }
+func GitChecksSendSession(cx *core.Scope) string { return textFor(cx, textGitChecksSendSession) }
 
-// GitChecksSendAgent is the package's GitChecksSendAgent in the language of msgs.
-func (msgs Messages) GitChecksSendAgent() string { return msgs.text(textGitChecksSendAgent) }
+// GitChecksSendSession is the package's GitChecksSendSession in the language of msgs.
+func (msgs Messages) GitChecksSendSession() string { return msgs.text(textGitChecksSendSession) }
 
 // SettingsAccess says "Access"
 // in the language the app shows under cx.
@@ -27249,7 +27389,7 @@ func AccessPresetOperator(cx *core.Scope) string { return textFor(cx, textAccess
 // AccessPresetOperator is the package's AccessPresetOperator in the language of msgs.
 func (msgs Messages) AccessPresetOperator() string { return msgs.text(textAccessPresetOperator) }
 
-// AccessPresetOperatorDesc says "Run agents, edit files and terminals, manage workspaces and automations"
+// AccessPresetOperatorDesc says "Run sessions, edit files and terminals, manage workspaces and automations"
 // in the language the app shows under cx.
 func AccessPresetOperatorDesc(cx *core.Scope) string {
 	return textFor(cx, textAccessPresetOperatorDesc)
@@ -27267,7 +27407,7 @@ func AccessPresetViewer(cx *core.Scope) string { return textFor(cx, textAccessPr
 // AccessPresetViewer is the package's AccessPresetViewer in the language of msgs.
 func (msgs Messages) AccessPresetViewer() string { return msgs.text(textAccessPresetViewer) }
 
-// AccessPresetViewerDesc says "Read workspaces, agents, and daemon status"
+// AccessPresetViewerDesc says "Read workspaces, sessions, and daemon status"
 // in the language the app shows under cx.
 func AccessPresetViewerDesc(cx *core.Scope) string { return textFor(cx, textAccessPresetViewerDesc) }
 
@@ -27465,7 +27605,7 @@ func AccessMCPPresetRead(cx *core.Scope) string { return textFor(cx, textAccessM
 // AccessMCPPresetRead is the package's AccessMCPPresetRead in the language of msgs.
 func (msgs Messages) AccessMCPPresetRead() string { return msgs.text(textAccessMCPPresetRead) }
 
-// AccessMCPPresetReadDesc says "Inspect workspaces, agents, schedules, and chats"
+// AccessMCPPresetReadDesc says "Inspect workspaces, sessions, schedules, and chats"
 // in the language the app shows under cx.
 func AccessMCPPresetReadDesc(cx *core.Scope) string { return textFor(cx, textAccessMCPPresetReadDesc) }
 
@@ -27483,7 +27623,7 @@ func (msgs Messages) AccessMCPPresetSupervised() string {
 	return msgs.text(textAccessMCPPresetSupervised)
 }
 
-// AccessMCPPresetSupervisedDesc says "Also start, message, and stop agents that ask before risky tools"
+// AccessMCPPresetSupervisedDesc says "Also start, message, and stop sessions that ask before risky tools"
 // in the language the app shows under cx.
 func AccessMCPPresetSupervisedDesc(cx *core.Scope) string {
 	return textFor(cx, textAccessMCPPresetSupervisedDesc)
@@ -27501,7 +27641,7 @@ func AccessMCPPresetFull(cx *core.Scope) string { return textFor(cx, textAccessM
 // AccessMCPPresetFull is the package's AccessMCPPresetFull in the language of msgs.
 func (msgs Messages) AccessMCPPresetFull() string { return msgs.text(textAccessMCPPresetFull) }
 
-// AccessMCPPresetFullDesc says "Also manage workspaces, terminals, schedules, and approval-skipping agents"
+// AccessMCPPresetFullDesc says "Also manage workspaces, terminals, schedules, and approval-skipping sessions"
 // in the language the app shows under cx.
 func AccessMCPPresetFullDesc(cx *core.Scope) string { return textFor(cx, textAccessMCPPresetFullDesc) }
 
@@ -27698,14 +27838,14 @@ func CreatingWorkspace(cx *core.Scope) string { return textFor(cx, textCreatingW
 // CreatingWorkspace is the package's CreatingWorkspace in the language of msgs.
 func (msgs Messages) CreatingWorkspace() string { return msgs.text(textCreatingWorkspace) }
 
-// StartingAgent says "Starting agent…"
+// StartingSession says "Starting session…"
 // in the language the app shows under cx.
 //
-// Create button label while the new workspace's first agent starts.
-func StartingAgent(cx *core.Scope) string { return textFor(cx, textStartingAgent) }
+// Create button label while the new workspace's first session starts.
+func StartingSession(cx *core.Scope) string { return textFor(cx, textStartingSession) }
 
-// StartingAgent is the package's StartingAgent in the language of msgs.
-func (msgs Messages) StartingAgent() string { return msgs.text(textStartingAgent) }
+// StartingSession is the package's StartingSession in the language of msgs.
+func (msgs Messages) StartingSession() string { return msgs.text(textStartingSession) }
 
 // SendingPrompt says "Sending prompt…"
 // in the language the app shows under cx.
@@ -27752,7 +27892,7 @@ func TimelineReconnecting(cx *core.Scope) string { return textFor(cx, textTimeli
 // TimelineReconnecting is the package's TimelineReconnecting in the language of msgs.
 func (msgs Messages) TimelineReconnecting() string { return msgs.text(textTimelineReconnecting) }
 
-// TimelineSyncFailed says "Couldn't refresh agent history."
+// TimelineSyncFailed says "Couldn't refresh session history."
 // in the language the app shows under cx.
 func TimelineSyncFailed(cx *core.Scope) string { return textFor(cx, textTimelineSyncFailed) }
 
@@ -27806,7 +27946,7 @@ func (msgs Messages) InboxNeedsYou() string { return msgs.text(textInboxNeedsYou
 // InboxDrafts says "Drafts"
 // in the language the app shows under cx.
 //
-// Sidebar group of workspaces no agent has worked on yet.
+// Sidebar group of workspaces no session has worked on yet.
 func InboxDrafts(cx *core.Scope) string { return textFor(cx, textInboxDrafts) }
 
 // InboxDrafts is the package's InboxDrafts in the language of msgs.
@@ -28157,7 +28297,7 @@ func (msgs Messages) InboxSnoozeInvalid() string { return msgs.text(textInboxSno
 // AttentionNeedsPermission says "Needs permission"
 // in the language the app shows under cx.
 //
-// Accessibility name of the sidebar status glyph of a workspace whose agent waits on a permission prompt.
+// Accessibility name of the sidebar status glyph of a workspace whose session waits on a permission prompt.
 func AttentionNeedsPermission(cx *core.Scope) string {
 	return textFor(cx, textAttentionNeedsPermission)
 }
@@ -28204,40 +28344,40 @@ func AttentionWorking(cx *core.Scope) string { return textFor(cx, textAttentionW
 // AttentionWorking is the package's AttentionWorking in the language of msgs.
 func (msgs Messages) AttentionWorking() string { return msgs.text(textAttentionWorking) }
 
-// AttentionWaitingAgents says "Waiting for {count, plural, one {# agent} other {# agents}}"
+// AttentionWaitingSessions says "Waiting for {count, plural, one {# session} other {# sessions}}"
 // in the language the app shows under cx.
 //
-// Status of a workspace whose agent ended its turn and goes on when the other agents it waits for are done.
-func AttentionWaitingAgents(cx *core.Scope, count int) string {
-	return For(cx).AttentionWaitingAgents(count)
+// Status of a workspace whose session ended its turn and goes on when the other sessions it waits for are done.
+func AttentionWaitingSessions(cx *core.Scope, count int) string {
+	return For(cx).AttentionWaitingSessions(count)
 }
 
-// AttentionWaitingAgents is the package's AttentionWaitingAgents in the language of msgs.
-func (msgs Messages) AttentionWaitingAgents(count int) string {
+// AttentionWaitingSessions is the package's AttentionWaitingSessions in the language of msgs.
+func (msgs Messages) AttentionWaitingSessions(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttentionWaitingAgents(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttentionWaitingSessions(count))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "attentionWaitingAgents", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "attentionWaitingSessions", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AttentionWaitingAgents; f != nil {
+				if f := (*s)[lang].AttentionWaitingSessions; f != nil {
 					return f(count)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "attentionWaitingAgents", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "attentionWaitingSessions", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AttentionWaitingAgents; f != nil {
+				if f := (*s)[Source].AttentionWaitingSessions; f != nil {
 					return f(count)
 				}
 			}
@@ -28249,16 +28389,16 @@ func (msgs Messages) AttentionWaitingAgents(count int) string {
 			switch i18n.Cardinal("en", float64(count)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agent")
+				b.WriteString(" session")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agents")
+				b.WriteString(" sessions")
 			}
 			return b.String()
 		case "ja":
-			return "エージェント " + i18n.FormatNumber("ja", float64(count)) + " 件を待機中"
+			return "セッション " + i18n.FormatNumber("ja", float64(count)) + " 件を待機中"
 		case "zh-Hans":
-			return "等 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个智能体"
+			return "等 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个会话"
 		}
 	}
 }
@@ -28266,7 +28406,7 @@ func (msgs Messages) AttentionWaitingAgents(count int) string {
 // AttentionWaitingLock says "Waiting for lock {name}"
 // in the language the app shows under cx.
 //
-// Status of a workspace whose agent goes on when it gets the lock called name, which another agent holds.
+// Status of a workspace whose session goes on when it gets the lock called name, which another session holds.
 func AttentionWaitingLock(cx *core.Scope, name string) string {
 	return For(cx).AttentionWaitingLock(name)
 }
@@ -28315,7 +28455,7 @@ func (msgs Messages) AttentionWaitingLock(name string) string {
 // ActivityWriting says "Writing code"
 // in the language the app shows under cx.
 //
-// Status of an agent that changes files. Shown in the narrow workspace list, so keep it short.
+// Status of a session that changes files. Shown in the narrow workspace list, so keep it short.
 func ActivityWriting(cx *core.Scope) string { return textFor(cx, textActivityWriting) }
 
 // ActivityWriting is the package's ActivityWriting in the language of msgs.
@@ -28324,7 +28464,7 @@ func (msgs Messages) ActivityWriting() string { return msgs.text(textActivityWri
 // ActivityTesting says "Running tests"
 // in the language the app shows under cx.
 //
-// Status of an agent that runs tests. Shown in the narrow workspace list, so keep it short.
+// Status of a session that runs tests. Shown in the narrow workspace list, so keep it short.
 func ActivityTesting(cx *core.Scope) string { return textFor(cx, textActivityTesting) }
 
 // ActivityTesting is the package's ActivityTesting in the language of msgs.
@@ -28333,7 +28473,7 @@ func (msgs Messages) ActivityTesting() string { return msgs.text(textActivityTes
 // ActivityBuilding says "Compiling"
 // in the language the app shows under cx.
 //
-// Status of an agent that compiles or bundles. Shown in the narrow workspace list, so keep it short.
+// Status of a session that compiles or bundles. Shown in the narrow workspace list, so keep it short.
 func ActivityBuilding(cx *core.Scope) string { return textFor(cx, textActivityBuilding) }
 
 // ActivityBuilding is the package's ActivityBuilding in the language of msgs.
@@ -28342,7 +28482,7 @@ func (msgs Messages) ActivityBuilding() string { return msgs.text(textActivityBu
 // ActivityReading says "Reading"
 // in the language the app shows under cx.
 //
-// Status of an agent that reads or searches files or pages. Shown in the narrow workspace list, so keep it short.
+// Status of a session that reads or searches files or pages. Shown in the narrow workspace list, so keep it short.
 func ActivityReading(cx *core.Scope) string { return textFor(cx, textActivityReading) }
 
 // ActivityReading is the package's ActivityReading in the language of msgs.
@@ -28351,7 +28491,7 @@ func (msgs Messages) ActivityReading() string { return msgs.text(textActivityRea
 // ActivityCommand says "Running command"
 // in the language the app shows under cx.
 //
-// Status of an agent that runs a shell command that is neither a test nor a build. Shown in the narrow workspace list, so keep it short.
+// Status of a session that runs a shell command that is neither a test nor a build. Shown in the narrow workspace list, so keep it short.
 func ActivityCommand(cx *core.Scope) string { return textFor(cx, textActivityCommand) }
 
 // ActivityCommand is the package's ActivityCommand in the language of msgs.
@@ -28360,7 +28500,7 @@ func (msgs Messages) ActivityCommand() string { return msgs.text(textActivityCom
 // ActivityWaiting says "Waiting"
 // in the language the app shows under cx.
 //
-// Status of an agent that goes on once a subagent, another agent or a command it waits for is done. Shown in the narrow workspace list, so keep it short.
+// Status of a session that goes on once a subagent, another session or a command it waits for is done. Shown in the narrow workspace list, so keep it short.
 func ActivityWaiting(cx *core.Scope) string { return textFor(cx, textActivityWaiting) }
 
 // ActivityWaiting is the package's ActivityWaiting in the language of msgs.
@@ -28695,7 +28835,7 @@ func NotifyEnabled(cx *core.Scope) string { return textFor(cx, textNotifyEnabled
 // NotifyEnabled is the package's NotifyEnabled in the language of msgs.
 func (msgs Messages) NotifyEnabled() string { return msgs.text(textNotifyEnabled) }
 
-// NotifyEnabledDetail says "Receive notifications from agents and terminals on this device"
+// NotifyEnabledDetail says "Receive notifications from sessions and terminals on this device"
 // in the language the app shows under cx.
 func NotifyEnabledDetail(cx *core.Scope) string { return textFor(cx, textNotifyEnabledDetail) }
 
@@ -28821,7 +28961,7 @@ func NotifyTestTitle(cx *core.Scope) string { return textFor(cx, textNotifyTestT
 // NotifyTestTitle is the package's NotifyTestTitle in the language of msgs.
 func (msgs Messages) NotifyTestTitle() string { return msgs.text(textNotifyTestTitle) }
 
-// NotifyTestBody says "Agents and terminals will notify you like this."
+// NotifyTestBody says "Sessions and terminals will notify you like this."
 // in the language the app shows under cx.
 func NotifyTestBody(cx *core.Scope) string { return textFor(cx, textNotifyTestBody) }
 
@@ -28835,69 +28975,73 @@ func NotifyEvents(cx *core.Scope) string { return textFor(cx, textNotifyEvents) 
 // NotifyEvents is the package's NotifyEvents in the language of msgs.
 func (msgs Messages) NotifyEvents() string { return msgs.text(textNotifyEvents) }
 
-// NotifyTitleAgentPermission says "Agent needs permission"
+// NotifyTitleSessionPermission says "Session needs permission"
 // in the language the app shows under cx.
-func NotifyTitleAgentPermission(cx *core.Scope) string {
-	return textFor(cx, textNotifyTitleAgentPermission)
+func NotifyTitleSessionPermission(cx *core.Scope) string {
+	return textFor(cx, textNotifyTitleSessionPermission)
 }
 
-// NotifyTitleAgentPermission is the package's NotifyTitleAgentPermission in the language of msgs.
-func (msgs Messages) NotifyTitleAgentPermission() string {
-	return msgs.text(textNotifyTitleAgentPermission)
+// NotifyTitleSessionPermission is the package's NotifyTitleSessionPermission in the language of msgs.
+func (msgs Messages) NotifyTitleSessionPermission() string {
+	return msgs.text(textNotifyTitleSessionPermission)
 }
 
-// NotifyAgentPermissionDetail says "Approvals, plans, and questions"
+// NotifySessionPermissionDetail says "Approvals, plans, and questions"
 // in the language the app shows under cx.
-func NotifyAgentPermissionDetail(cx *core.Scope) string {
-	return textFor(cx, textNotifyAgentPermissionDetail)
+func NotifySessionPermissionDetail(cx *core.Scope) string {
+	return textFor(cx, textNotifySessionPermissionDetail)
 }
 
-// NotifyAgentPermissionDetail is the package's NotifyAgentPermissionDetail in the language of msgs.
-func (msgs Messages) NotifyAgentPermissionDetail() string {
-	return msgs.text(textNotifyAgentPermissionDetail)
+// NotifySessionPermissionDetail is the package's NotifySessionPermissionDetail in the language of msgs.
+func (msgs Messages) NotifySessionPermissionDetail() string {
+	return msgs.text(textNotifySessionPermissionDetail)
 }
 
-// NotifyAgentErrorLabel says "Agent errored"
+// NotifySessionErrorLabel says "Session errored"
 // in the language the app shows under cx.
-func NotifyAgentErrorLabel(cx *core.Scope) string { return textFor(cx, textNotifyAgentErrorLabel) }
+func NotifySessionErrorLabel(cx *core.Scope) string { return textFor(cx, textNotifySessionErrorLabel) }
 
-// NotifyAgentErrorLabel is the package's NotifyAgentErrorLabel in the language of msgs.
-func (msgs Messages) NotifyAgentErrorLabel() string { return msgs.text(textNotifyAgentErrorLabel) }
+// NotifySessionErrorLabel is the package's NotifySessionErrorLabel in the language of msgs.
+func (msgs Messages) NotifySessionErrorLabel() string { return msgs.text(textNotifySessionErrorLabel) }
 
-// NotifyAgentErrorDetail says "When an agent stops with an error"
+// NotifySessionErrorDetail says "When a session stops with an error"
 // in the language the app shows under cx.
-func NotifyAgentErrorDetail(cx *core.Scope) string { return textFor(cx, textNotifyAgentErrorDetail) }
-
-// NotifyAgentErrorDetail is the package's NotifyAgentErrorDetail in the language of msgs.
-func (msgs Messages) NotifyAgentErrorDetail() string { return msgs.text(textNotifyAgentErrorDetail) }
-
-// NotifyTitleAgentError says "Agent needs attention"
-// in the language the app shows under cx.
-func NotifyTitleAgentError(cx *core.Scope) string { return textFor(cx, textNotifyTitleAgentError) }
-
-// NotifyTitleAgentError is the package's NotifyTitleAgentError in the language of msgs.
-func (msgs Messages) NotifyTitleAgentError() string { return msgs.text(textNotifyTitleAgentError) }
-
-// NotifyTitleAgentFinished says "Agent finished"
-// in the language the app shows under cx.
-func NotifyTitleAgentFinished(cx *core.Scope) string {
-	return textFor(cx, textNotifyTitleAgentFinished)
+func NotifySessionErrorDetail(cx *core.Scope) string {
+	return textFor(cx, textNotifySessionErrorDetail)
 }
 
-// NotifyTitleAgentFinished is the package's NotifyTitleAgentFinished in the language of msgs.
-func (msgs Messages) NotifyTitleAgentFinished() string {
-	return msgs.text(textNotifyTitleAgentFinished)
+// NotifySessionErrorDetail is the package's NotifySessionErrorDetail in the language of msgs.
+func (msgs Messages) NotifySessionErrorDetail() string {
+	return msgs.text(textNotifySessionErrorDetail)
 }
 
-// NotifyAgentFinishedDetail says "When an agent completes a turn"
+// NotifyTitleSessionError says "Session needs attention"
 // in the language the app shows under cx.
-func NotifyAgentFinishedDetail(cx *core.Scope) string {
-	return textFor(cx, textNotifyAgentFinishedDetail)
+func NotifyTitleSessionError(cx *core.Scope) string { return textFor(cx, textNotifyTitleSessionError) }
+
+// NotifyTitleSessionError is the package's NotifyTitleSessionError in the language of msgs.
+func (msgs Messages) NotifyTitleSessionError() string { return msgs.text(textNotifyTitleSessionError) }
+
+// NotifyTitleSessionFinished says "Session finished"
+// in the language the app shows under cx.
+func NotifyTitleSessionFinished(cx *core.Scope) string {
+	return textFor(cx, textNotifyTitleSessionFinished)
 }
 
-// NotifyAgentFinishedDetail is the package's NotifyAgentFinishedDetail in the language of msgs.
-func (msgs Messages) NotifyAgentFinishedDetail() string {
-	return msgs.text(textNotifyAgentFinishedDetail)
+// NotifyTitleSessionFinished is the package's NotifyTitleSessionFinished in the language of msgs.
+func (msgs Messages) NotifyTitleSessionFinished() string {
+	return msgs.text(textNotifyTitleSessionFinished)
+}
+
+// NotifySessionFinishedDetail says "When a session completes a turn"
+// in the language the app shows under cx.
+func NotifySessionFinishedDetail(cx *core.Scope) string {
+	return textFor(cx, textNotifySessionFinishedDetail)
+}
+
+// NotifySessionFinishedDetail is the package's NotifySessionFinishedDetail in the language of msgs.
+func (msgs Messages) NotifySessionFinishedDetail() string {
+	return msgs.text(textNotifySessionFinishedDetail)
 }
 
 // NotifyTitleTerminalNeedsInput says "Terminal needs input"
@@ -28951,7 +29095,7 @@ func NotifyMutedUrgent(cx *core.Scope) string { return textFor(cx, textNotifyMut
 // NotifyMutedUrgent is the package's NotifyMutedUrgent in the language of msgs.
 func (msgs Messages) NotifyMutedUrgent() string { return msgs.text(textNotifyMutedUrgent) }
 
-// NotifyMutedUrgentDetail says "Permission requests and questions still notify when a workspace or agent is muted"
+// NotifyMutedUrgentDetail says "Permission requests and questions still notify when a workspace or session is muted"
 // in the language the app shows under cx.
 func NotifyMutedUrgentDetail(cx *core.Scope) string { return textFor(cx, textNotifyMutedUrgentDetail) }
 
@@ -29008,7 +29152,7 @@ func NotifyPermissionAllow(cx *core.Scope) string { return textFor(cx, textNotif
 // NotifyPermissionAllow is the package's NotifyPermissionAllow in the language of msgs.
 func (msgs Messages) NotifyPermissionAllow() string { return msgs.text(textNotifyPermissionAllow) }
 
-// NotifyActionNotDelivered says "Could not reach the daemon. Open the agent to answer."
+// NotifyActionNotDelivered says "Could not reach the daemon. Open the session to answer."
 // in the language the app shows under cx.
 func NotifyActionNotDelivered(cx *core.Scope) string {
 	return textFor(cx, textNotifyActionNotDelivered)
@@ -29026,34 +29170,38 @@ func NotifyActionStale(cx *core.Scope) string { return textFor(cx, textNotifyAct
 // NotifyActionStale is the package's NotifyActionStale in the language of msgs.
 func (msgs Messages) NotifyActionStale() string { return msgs.text(textNotifyActionStale) }
 
-// WidgetAgentsName says "Agents"
+// WidgetSessionsName says "Sessions"
 // in the language the app shows under cx.
 //
 // The name of the Home Screen widget in the system widget gallery.
-func WidgetAgentsName(cx *core.Scope) string { return textFor(cx, textWidgetAgentsName) }
+func WidgetSessionsName(cx *core.Scope) string { return textFor(cx, textWidgetSessionsName) }
 
-// WidgetAgentsName is the package's WidgetAgentsName in the language of msgs.
-func (msgs Messages) WidgetAgentsName() string { return msgs.text(textWidgetAgentsName) }
+// WidgetSessionsName is the package's WidgetSessionsName in the language of msgs.
+func (msgs Messages) WidgetSessionsName() string { return msgs.text(textWidgetSessionsName) }
 
-// WidgetAgentsDescription says "Agents that are running or waiting for you."
+// WidgetSessionsDescription says "Sessions that are running or waiting for you."
 // in the language the app shows under cx.
 //
 // What the widget shows, in the system widget gallery.
-func WidgetAgentsDescription(cx *core.Scope) string { return textFor(cx, textWidgetAgentsDescription) }
+func WidgetSessionsDescription(cx *core.Scope) string {
+	return textFor(cx, textWidgetSessionsDescription)
+}
 
-// WidgetAgentsDescription is the package's WidgetAgentsDescription in the language of msgs.
-func (msgs Messages) WidgetAgentsDescription() string { return msgs.text(textWidgetAgentsDescription) }
+// WidgetSessionsDescription is the package's WidgetSessionsDescription in the language of msgs.
+func (msgs Messages) WidgetSessionsDescription() string {
+	return msgs.text(textWidgetSessionsDescription)
+}
 
 // LiveActivity says "Live Activity"
 // in the language the app shows under cx.
 //
-// Setting: keep the running agents on the Lock Screen and in the Dynamic Island, as Apple calls it; an ongoing notification on Android.
+// Setting: keep the running sessions on the Lock Screen and in the Dynamic Island, as Apple calls it; an ongoing notification on Android.
 func LiveActivity(cx *core.Scope) string { return textFor(cx, textLiveActivity) }
 
 // LiveActivity is the package's LiveActivity in the language of msgs.
 func (msgs Messages) LiveActivity() string { return msgs.text(textLiveActivity) }
 
-// LiveActivityDetail says "Shows running agents by title on the Lock Screen"
+// LiveActivityDetail says "Shows running sessions by title on the Lock Screen"
 // in the language the app shows under cx.
 func LiveActivityDetail(cx *core.Scope) string { return textFor(cx, textLiveActivityDetail) }
 
@@ -29129,7 +29277,7 @@ func (msgs Messages) LiveUnconfirmed() string { return msgs.text(textLiveUnconfi
 // LiveMore says "{count} more running"
 // in the language the app shows under cx.
 //
-// count is how many other agents run.
+// count is how many other sessions run.
 func LiveMore(cx *core.Scope, count string) string { return For(cx).LiveMore(count) }
 
 // LiveMore is the package's LiveMore in the language of msgs.
@@ -29229,28 +29377,28 @@ func LiveWhileRunning(cx *core.Scope) string { return textFor(cx, textLiveWhileR
 // LiveWhileRunning is the package's LiveWhileRunning in the language of msgs.
 func (msgs Messages) LiveWhileRunning() string { return msgs.text(textLiveWhileRunning) }
 
-// LiveNone says "No agents running"
+// LiveNone says "No sessions running"
 // in the language the app shows under cx.
 func LiveNone(cx *core.Scope) string { return textFor(cx, textLiveNone) }
 
 // LiveNone is the package's LiveNone in the language of msgs.
 func (msgs Messages) LiveNone() string { return msgs.text(textLiveNone) }
 
-// SettingsAgentTools says "Agent tools"
+// SettingsSessionTools says "Session tools"
 // in the language the app shows under cx.
-func SettingsAgentTools(cx *core.Scope) string { return textFor(cx, textSettingsAgentTools) }
+func SettingsSessionTools(cx *core.Scope) string { return textFor(cx, textSettingsSessionTools) }
 
-// SettingsAgentTools is the package's SettingsAgentTools in the language of msgs.
-func (msgs Messages) SettingsAgentTools() string { return msgs.text(textSettingsAgentTools) }
+// SettingsSessionTools is the package's SettingsSessionTools in the language of msgs.
+func (msgs Messages) SettingsSessionTools() string { return msgs.text(textSettingsSessionTools) }
 
-// SettingsKajiTools says "Kaji tools for agents"
+// SettingsKajiTools says "Kaji tools for sessions"
 // in the language the app shows under cx.
 func SettingsKajiTools(cx *core.Scope) string { return textFor(cx, textSettingsKajiTools) }
 
 // SettingsKajiTools is the package's SettingsKajiTools in the language of msgs.
 func (msgs Messages) SettingsKajiTools() string { return msgs.text(textSettingsKajiTools) }
 
-// SettingsKajiToolsDesc says "Agents launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn."
+// SettingsKajiToolsDesc says "Sessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn."
 // in the language the app shows under cx.
 func SettingsKajiToolsDesc(cx *core.Scope) string { return textFor(cx, textSettingsKajiToolsDesc) }
 
@@ -29268,7 +29416,7 @@ func (msgs Messages) SettingsToolGroupOrchestration() string {
 	return msgs.text(textSettingsToolGroupOrchestration)
 }
 
-// SettingsToolGroupOrchestrationDesc says "Agents, queues and providers"
+// SettingsToolGroupOrchestrationDesc says "Sessions, queues and providers"
 // in the language the app shows under cx.
 func SettingsToolGroupOrchestrationDesc(cx *core.Scope) string {
 	return textFor(cx, textSettingsToolGroupOrchestrationDesc)
@@ -29356,7 +29504,7 @@ func (msgs Messages) SettingsToolGroupVisuals() string {
 	return msgs.text(textSettingsToolGroupVisuals)
 }
 
-// SettingsToolGroupVisualsDesc says "Charts, tables and diagrams agents show in the chat"
+// SettingsToolGroupVisualsDesc says "Charts, tables and diagrams sessions show in the chat"
 // in the language the app shows under cx.
 func SettingsToolGroupVisualsDesc(cx *core.Scope) string {
 	return textFor(cx, textSettingsToolGroupVisualsDesc)
@@ -29370,7 +29518,7 @@ func (msgs Messages) SettingsToolGroupVisualsDesc() string {
 // ComposerSubagents says "Subagents: {model}"
 // in the language the app shows under cx.
 //
-// What the agents run that this agent creates; model is a model's name or composerSubagentsFollow.
+// What the sessions run that this session creates; model is a model's name or composerSubagentsFollow.
 func ComposerSubagents(cx *core.Scope, model string) string { return For(cx).ComposerSubagents(model) }
 
 // ComposerSubagents is the package's ComposerSubagents in the language of msgs.
@@ -29414,10 +29562,10 @@ func (msgs Messages) ComposerSubagents(model string) string {
 	}
 }
 
-// ComposerSubagentsFollow says "Same as the main agent"
+// ComposerSubagentsFollow says "Same as the main session"
 // in the language the app shows under cx.
 //
-// The choice that subagents run the same model as the agent that creates them.
+// The choice that subagents run the same model as the session that creates them.
 func ComposerSubagentsFollow(cx *core.Scope) string { return textFor(cx, textComposerSubagentsFollow) }
 
 // ComposerSubagentsFollow is the package's ComposerSubagentsFollow in the language of msgs.
@@ -30010,7 +30158,7 @@ func SubagentDetachTitle(cx *core.Scope) string { return textFor(cx, textSubagen
 // SubagentDetachTitle is the package's SubagentDetachTitle in the language of msgs.
 func (msgs Messages) SubagentDetachTitle() string { return msgs.text(textSubagentDetachTitle) }
 
-// SubagentDetachMessage says "{title} will leave this track and continue as a standalone agent."
+// SubagentDetachMessage says "{title} will leave this track and continue as a standalone session."
 // in the language the app shows under cx.
 func SubagentDetachMessage(cx *core.Scope, title string) string {
 	return For(cx).SubagentDetachMessage(title)
@@ -30048,16 +30196,16 @@ func (msgs Messages) SubagentDetachMessage(title string) string {
 		}
 		switch lang {
 		case "", "en":
-			return msgs.arg(title) + " will leave this track and continue as a standalone agent."
+			return msgs.arg(title) + " will leave this track and continue as a standalone session."
 		case "ja":
-			return title + " はこの一覧から外れ、独立したエージェントとして続行します。"
+			return title + " はこの一覧から外れ、独立したセッションとして続行します。"
 		case "zh-Hans":
-			return title + " 将离开此列表，作为独立智能体继续运行。"
+			return title + " 将离开此列表，作为独立会话继续运行。"
 		}
 	}
 }
 
-// SubagentParent says "Parent agent"
+// SubagentParent says "Parent session"
 // in the language the app shows under cx.
 func SubagentParent(cx *core.Scope) string { return textFor(cx, textSubagentParent) }
 
@@ -30231,7 +30379,7 @@ func SideChatPlaceholder(cx *core.Scope) string { return textFor(cx, textSideCha
 // SideChatPlaceholder is the package's SideChatPlaceholder in the language of msgs.
 func (msgs Messages) SideChatPlaceholder() string { return msgs.text(textSideChatPlaceholder) }
 
-// SideChatEmpty says "Ask a quick question while the agent keeps working."
+// SideChatEmpty says "Ask a quick question while the session keeps working."
 // in the language the app shows under cx.
 func SideChatEmpty(cx *core.Scope) string { return textFor(cx, textSideChatEmpty) }
 
@@ -30245,19 +30393,19 @@ func SideChatNoAnswer(cx *core.Scope) string { return textFor(cx, textSideChatNo
 // SideChatNoAnswer is the package's SideChatNoAnswer in the language of msgs.
 func (msgs Messages) SideChatNoAnswer() string { return msgs.text(textSideChatNoAnswer) }
 
-// SideChatNeedsAgent says "Open an agent to start a side chat"
+// SideChatNeedsSession says "Open a session to start a side chat"
 // in the language the app shows under cx.
-func SideChatNeedsAgent(cx *core.Scope) string { return textFor(cx, textSideChatNeedsAgent) }
+func SideChatNeedsSession(cx *core.Scope) string { return textFor(cx, textSideChatNeedsSession) }
 
-// SideChatNeedsAgent is the package's SideChatNeedsAgent in the language of msgs.
-func (msgs Messages) SideChatNeedsAgent() string { return msgs.text(textSideChatNeedsAgent) }
+// SideChatNeedsSession is the package's SideChatNeedsSession in the language of msgs.
+func (msgs Messages) SideChatNeedsSession() string { return msgs.text(textSideChatNeedsSession) }
 
-// CompactNeedsAgent says "Open an agent to compact its conversation"
+// CompactNeedsSession says "Open a session to compact its conversation"
 // in the language the app shows under cx.
-func CompactNeedsAgent(cx *core.Scope) string { return textFor(cx, textCompactNeedsAgent) }
+func CompactNeedsSession(cx *core.Scope) string { return textFor(cx, textCompactNeedsSession) }
 
-// CompactNeedsAgent is the package's CompactNeedsAgent in the language of msgs.
-func (msgs Messages) CompactNeedsAgent() string { return msgs.text(textCompactNeedsAgent) }
+// CompactNeedsSession is the package's CompactNeedsSession in the language of msgs.
+func (msgs Messages) CompactNeedsSession() string { return msgs.text(textCompactNeedsSession) }
 
 // ConnRelayRemoved says "{host} was paired through a relay, which Kaji no longer supports. Pair it again over Tailscale."
 // in the language the app shows under cx.
@@ -30412,61 +30560,61 @@ func SideChatAwaitingInput(cx *core.Scope) string { return textFor(cx, textSideC
 // SideChatAwaitingInput is the package's SideChatAwaitingInput in the language of msgs.
 func (msgs Messages) SideChatAwaitingInput() string { return msgs.text(textSideChatAwaitingInput) }
 
-// AgentSplitOpen says "Open in split"
+// SessionSplitOpen says "Open in split"
 // in the language the app shows under cx.
-func AgentSplitOpen(cx *core.Scope) string { return textFor(cx, textAgentSplitOpen) }
+func SessionSplitOpen(cx *core.Scope) string { return textFor(cx, textSessionSplitOpen) }
 
-// AgentSplitOpen is the package's AgentSplitOpen in the language of msgs.
-func (msgs Messages) AgentSplitOpen() string { return msgs.text(textAgentSplitOpen) }
+// SessionSplitOpen is the package's SessionSplitOpen in the language of msgs.
+func (msgs Messages) SessionSplitOpen() string { return msgs.text(textSessionSplitOpen) }
 
-// AgentSplitToggle says "Toggle agent split"
+// SessionSplitToggle says "Toggle session split"
 // in the language the app shows under cx.
-func AgentSplitToggle(cx *core.Scope) string { return textFor(cx, textAgentSplitToggle) }
+func SessionSplitToggle(cx *core.Scope) string { return textFor(cx, textSessionSplitToggle) }
 
-// AgentSplitToggle is the package's AgentSplitToggle in the language of msgs.
-func (msgs Messages) AgentSplitToggle() string { return msgs.text(textAgentSplitToggle) }
+// SessionSplitToggle is the package's SessionSplitToggle in the language of msgs.
+func (msgs Messages) SessionSplitToggle() string { return msgs.text(textSessionSplitToggle) }
 
-// AgentSplitSwap says "Swap"
+// SessionSplitSwap says "Swap"
 // in the language the app shows under cx.
-func AgentSplitSwap(cx *core.Scope) string { return textFor(cx, textAgentSplitSwap) }
+func SessionSplitSwap(cx *core.Scope) string { return textFor(cx, textSessionSplitSwap) }
 
-// AgentSplitSwap is the package's AgentSplitSwap in the language of msgs.
-func (msgs Messages) AgentSplitSwap() string { return msgs.text(textAgentSplitSwap) }
+// SessionSplitSwap is the package's SessionSplitSwap in the language of msgs.
+func (msgs Messages) SessionSplitSwap() string { return msgs.text(textSessionSplitSwap) }
 
-// AgentSplitOpenMain says "Open in main view"
+// SessionSplitOpenMain says "Open in main view"
 // in the language the app shows under cx.
-func AgentSplitOpenMain(cx *core.Scope) string { return textFor(cx, textAgentSplitOpenMain) }
+func SessionSplitOpenMain(cx *core.Scope) string { return textFor(cx, textSessionSplitOpenMain) }
 
-// AgentSplitOpenMain is the package's AgentSplitOpenMain in the language of msgs.
-func (msgs Messages) AgentSplitOpenMain() string { return msgs.text(textAgentSplitOpenMain) }
+// SessionSplitOpenMain is the package's SessionSplitOpenMain in the language of msgs.
+func (msgs Messages) SessionSplitOpenMain() string { return msgs.text(textSessionSplitOpenMain) }
 
-// AgentSplitUngroup says "Ungroup"
+// SessionSplitUngroup says "Ungroup"
 // in the language the app shows under cx.
-func AgentSplitUngroup(cx *core.Scope) string { return textFor(cx, textAgentSplitUngroup) }
+func SessionSplitUngroup(cx *core.Scope) string { return textFor(cx, textSessionSplitUngroup) }
 
-// AgentSplitUngroup is the package's AgentSplitUngroup in the language of msgs.
-func (msgs Messages) AgentSplitUngroup() string { return msgs.text(textAgentSplitUngroup) }
+// SessionSplitUngroup is the package's SessionSplitUngroup in the language of msgs.
+func (msgs Messages) SessionSplitUngroup() string { return msgs.text(textSessionSplitUngroup) }
 
-// AgentSplitEmpty says "No messages yet."
+// SessionSplitEmpty says "No messages yet."
 // in the language the app shows under cx.
-func AgentSplitEmpty(cx *core.Scope) string { return textFor(cx, textAgentSplitEmpty) }
+func SessionSplitEmpty(cx *core.Scope) string { return textFor(cx, textSessionSplitEmpty) }
 
-// AgentSplitEmpty is the package's AgentSplitEmpty in the language of msgs.
-func (msgs Messages) AgentSplitEmpty() string { return msgs.text(textAgentSplitEmpty) }
+// SessionSplitEmpty is the package's SessionSplitEmpty in the language of msgs.
+func (msgs Messages) SessionSplitEmpty() string { return msgs.text(textSessionSplitEmpty) }
 
-// AgentSplitPlaceholder says "Message this agent"
+// SessionSplitPlaceholder says "Message this session"
 // in the language the app shows under cx.
-func AgentSplitPlaceholder(cx *core.Scope) string { return textFor(cx, textAgentSplitPlaceholder) }
+func SessionSplitPlaceholder(cx *core.Scope) string { return textFor(cx, textSessionSplitPlaceholder) }
 
-// AgentSplitPlaceholder is the package's AgentSplitPlaceholder in the language of msgs.
-func (msgs Messages) AgentSplitPlaceholder() string { return msgs.text(textAgentSplitPlaceholder) }
+// SessionSplitPlaceholder is the package's SessionSplitPlaceholder in the language of msgs.
+func (msgs Messages) SessionSplitPlaceholder() string { return msgs.text(textSessionSplitPlaceholder) }
 
-// AgentSplitNoOther says "No other agent to open beside this one"
+// SessionSplitNoOther says "No other session to open beside this one"
 // in the language the app shows under cx.
-func AgentSplitNoOther(cx *core.Scope) string { return textFor(cx, textAgentSplitNoOther) }
+func SessionSplitNoOther(cx *core.Scope) string { return textFor(cx, textSessionSplitNoOther) }
 
-// AgentSplitNoOther is the package's AgentSplitNoOther in the language of msgs.
-func (msgs Messages) AgentSplitNoOther() string { return msgs.text(textAgentSplitNoOther) }
+// SessionSplitNoOther is the package's SessionSplitNoOther in the language of msgs.
+func (msgs Messages) SessionSplitNoOther() string { return msgs.text(textSessionSplitNoOther) }
 
 // SetupTitle says "Worktree setup"
 // in the language the app shows under cx.
@@ -31159,7 +31307,7 @@ func GitRecoveryTarget(cx *core.Scope) string { return textFor(cx, textGitRecove
 // GitRecoveryTarget is the package's GitRecoveryTarget in the language of msgs.
 func (msgs Messages) GitRecoveryTarget() string { return msgs.text(textGitRecoveryTarget) }
 
-// GitRecoveryFix says "Fix with agent"
+// GitRecoveryFix says "Fix with session"
 // in the language the app shows under cx.
 func GitRecoveryFix(cx *core.Scope) string { return textFor(cx, textGitRecoveryFix) }
 
@@ -31474,99 +31622,99 @@ func (msgs Messages) GitShipTargetCustom(prompt string, branch string) string {
 	}
 }
 
-// GitShipAgent says "Agent: {agent}"
+// GitShipSession says "Session: {session}"
 // in the language the app shows under cx.
-func GitShipAgent(cx *core.Scope, agent string) string { return For(cx).GitShipAgent(agent) }
+func GitShipSession(cx *core.Scope, session string) string { return For(cx).GitShipSession(session) }
 
-// GitShipAgent is the package's GitShipAgent in the language of msgs.
-func (msgs Messages) GitShipAgent(agent string) string {
+// GitShipSession is the package's GitShipSession in the language of msgs.
+func (msgs Messages) GitShipSession(session string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipAgent(agent))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipSession(session))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "gitShipAgent", agent); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "gitShipSession", session); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].GitShipAgent; f != nil {
-					return f(agent)
+				if f := (*s)[lang].GitShipSession; f != nil {
+					return f(session)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "gitShipAgent", agent); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "gitShipSession", session); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].GitShipAgent; f != nil {
-					return f(agent)
+				if f := (*s)[Source].GitShipSession; f != nil {
+					return f(session)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Agent: " + msgs.arg(agent)
+			return "Session: " + msgs.arg(session)
 		case "ja":
-			return "エージェント：" + agent
+			return "セッション：" + session
 		case "zh-Hans":
-			return "代理：" + agent
+			return "会话：" + session
 		}
 	}
 }
 
-// GitShipNewAgent says "Agent: a new agent"
+// GitShipNewSession says "Session: a new session"
 // in the language the app shows under cx.
-func GitShipNewAgent(cx *core.Scope) string { return textFor(cx, textGitShipNewAgent) }
+func GitShipNewSession(cx *core.Scope) string { return textFor(cx, textGitShipNewSession) }
 
-// GitShipNewAgent is the package's GitShipNewAgent in the language of msgs.
-func (msgs Messages) GitShipNewAgent() string { return msgs.text(textGitShipNewAgent) }
+// GitShipNewSession is the package's GitShipNewSession in the language of msgs.
+func (msgs Messages) GitShipNewSession() string { return msgs.text(textGitShipNewSession) }
 
-// GitShipSent says "Shipping with {agent}"
+// GitShipSent says "Shipping with {session}"
 // in the language the app shows under cx.
-func GitShipSent(cx *core.Scope, agent string) string { return For(cx).GitShipSent(agent) }
+func GitShipSent(cx *core.Scope, session string) string { return For(cx).GitShipSent(session) }
 
 // GitShipSent is the package's GitShipSent in the language of msgs.
-func (msgs Messages) GitShipSent(agent string) string {
+func (msgs Messages) GitShipSent(session string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipSent(agent))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipSent(session))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "gitShipSent", agent); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "gitShipSent", session); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[lang].GitShipSent; f != nil {
-					return f(agent)
+					return f(session)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "gitShipSent", agent); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "gitShipSent", session); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[Source].GitShipSent; f != nil {
-					return f(agent)
+					return f(session)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Shipping with " + msgs.arg(agent)
+			return "Shipping with " + msgs.arg(session)
 		case "ja":
-			return agent + " がシップ中"
+			return session + " がシップ中"
 		case "zh-Hans":
-			return "正在由 " + agent + " 交付"
+			return "正在由 " + session + " 交付"
 		}
 	}
 }
@@ -31599,7 +31747,7 @@ func ShipStop(cx *core.Scope) string { return textFor(cx, textShipStop) }
 // ShipStop is the package's ShipStop in the language of msgs.
 func (msgs Messages) ShipStop() string { return msgs.text(textShipStop) }
 
-// ShipResolve says "Resolve with agent"
+// ShipResolve says "Resolve with session"
 // in the language the app shows under cx.
 func ShipResolve(cx *core.Scope) string { return textFor(cx, textShipResolve) }
 
@@ -31859,7 +32007,7 @@ func (msgs Messages) ShipCreatePRForm(cr string) string {
 	}
 }
 
-// ShipFixChecks says "Send failed checks to agent"
+// ShipFixChecks says "Send failed checks to session"
 // in the language the app shows under cx.
 func ShipFixChecks(cx *core.Scope) string { return textFor(cx, textShipFixChecks) }
 
@@ -32392,39 +32540,39 @@ func GitRestack(cx *core.Scope) string { return textFor(cx, textGitRestack) }
 // GitRestack is the package's GitRestack in the language of msgs.
 func (msgs Messages) GitRestack() string { return msgs.text(textGitRestack) }
 
-// GitRestackSent says "Restacking {count, plural, one {# commit} other {# commits}} with {agent}"
+// GitRestackSent says "Restacking {count, plural, one {# commit} other {# commits}} with {session}"
 // in the language the app shows under cx.
-func GitRestackSent(cx *core.Scope, count int, agent string) string {
-	return For(cx).GitRestackSent(count, agent)
+func GitRestackSent(cx *core.Scope, count int, session string) string {
+	return For(cx).GitRestackSent(count, session)
 }
 
 // GitRestackSent is the package's GitRestackSent in the language of msgs.
-func (msgs Messages) GitRestackSent(count int, agent string) string {
+func (msgs Messages) GitRestackSent(count int, session string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackSent(count, agent))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackSent(count, session))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "gitRestackSent", count, agent); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "gitRestackSent", count, session); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[lang].GitRestackSent; f != nil {
-					return f(count, agent)
+					return f(count, session)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "gitRestackSent", count, agent); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "gitRestackSent", count, session); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[Source].GitRestackSent; f != nil {
-					return f(count, agent)
+					return f(count, session)
 				}
 			}
 		}
@@ -32441,11 +32589,11 @@ func (msgs Messages) GitRestackSent(count int, agent string) string {
 				b.WriteString(" commits")
 			}
 			b.WriteString(" with ")
-			b.WriteString(msgs.arg(agent))
+			b.WriteString(msgs.arg(session))
 			return b.String()
 		case "ja":
 			var b strings.Builder
-			b.WriteString(agent)
+			b.WriteString(session)
 			b.WriteString(" が ")
 			switch i18n.Cardinal("ja", float64(count)) {
 			default:
@@ -32457,7 +32605,7 @@ func (msgs Messages) GitRestackSent(count int, agent string) string {
 		case "zh-Hans":
 			var b strings.Builder
 			b.WriteString("正在由 ")
-			b.WriteString(agent)
+			b.WriteString(session)
 			b.WriteString(" 重整 ")
 			switch i18n.Cardinal("zh-Hans", float64(count)) {
 			default:
@@ -32910,12 +33058,12 @@ func GitOpenInBrowser(cx *core.Scope) string { return textFor(cx, textGitOpenInB
 // GitOpenInBrowser is the package's GitOpenInBrowser in the language of msgs.
 func (msgs Messages) GitOpenInBrowser() string { return msgs.text(textGitOpenInBrowser) }
 
-// GitSendLogsToAgent says "Send logs to agent"
+// GitSendLogsToSession says "Send logs to session"
 // in the language the app shows under cx.
-func GitSendLogsToAgent(cx *core.Scope) string { return textFor(cx, textGitSendLogsToAgent) }
+func GitSendLogsToSession(cx *core.Scope) string { return textFor(cx, textGitSendLogsToSession) }
 
-// GitSendLogsToAgent is the package's GitSendLogsToAgent in the language of msgs.
-func (msgs Messages) GitSendLogsToAgent() string { return msgs.text(textGitSendLogsToAgent) }
+// GitSendLogsToSession is the package's GitSendLogsToSession in the language of msgs.
+func (msgs Messages) GitSendLogsToSession() string { return msgs.text(textGitSendLogsToSession) }
 
 // GitReviews says "Reviews"
 // in the language the app shows under cx.
@@ -33117,7 +33265,7 @@ func (msgs Messages) DiffTurnStat(additions string, deletions string, files int)
 	}
 }
 
-// DiffNoTurns says "No agent turn with a checkpoint yet"
+// DiffNoTurns says "No session turn with a checkpoint yet"
 // in the language the app shows under cx.
 func DiffNoTurns(cx *core.Scope) string { return textFor(cx, textDiffNoTurns) }
 
@@ -33131,7 +33279,7 @@ func DiffCheckpointMissing(cx *core.Scope) string { return textFor(cx, textDiffC
 // DiffCheckpointMissing is the package's DiffCheckpointMissing in the language of msgs.
 func (msgs Messages) DiffCheckpointMissing() string { return msgs.text(textDiffCheckpointMissing) }
 
-// DiffSharedWorktree says "Shared worktree: other agents ran here during this turn, so their edits are included"
+// DiffSharedWorktree says "Shared worktree: other sessions ran here during this turn, so their edits are included"
 // in the language the app shows under cx.
 func DiffSharedWorktree(cx *core.Scope) string { return textFor(cx, textDiffSharedWorktree) }
 
@@ -33943,7 +34091,7 @@ func AutoReviewTitle(cx *core.Scope) string { return textFor(cx, textAutoReviewT
 // AutoReviewTitle is the package's AutoReviewTitle in the language of msgs.
 func (msgs Messages) AutoReviewTitle() string { return msgs.text(textAutoReviewTitle) }
 
-// AutoReviewDescription says "The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation model"
+// AutoReviewDescription says "The model that reviews tool requests of sessions in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation model"
 // in the language the app shows under cx.
 func AutoReviewDescription(cx *core.Scope) string { return textFor(cx, textAutoReviewDescription) }
 
@@ -33985,7 +34133,7 @@ func SettingsLimitsTitle(cx *core.Scope) string { return textFor(cx, textSetting
 // SettingsLimitsTitle is the package's SettingsLimitsTitle in the language of msgs.
 func (msgs Messages) SettingsLimitsTitle() string { return msgs.text(textSettingsLimitsTitle) }
 
-// SettingsLimitsFooter says "Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one agent with kaji agent limits."
+// SettingsLimitsFooter says "Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one session with kaji session limits."
 // in the language the app shows under cx.
 func SettingsLimitsFooter(cx *core.Scope) string { return textFor(cx, textSettingsLimitsFooter) }
 
@@ -34028,22 +34176,26 @@ func (msgs Messages) SettingsLimitsCostDetail() string {
 	return msgs.text(textSettingsLimitsCostDetail)
 }
 
-// SettingsLimitsAgentCost says "Cost cap per agent"
+// SettingsLimitsSessionCost says "Cost cap per session"
 // in the language the app shows under cx.
-func SettingsLimitsAgentCost(cx *core.Scope) string { return textFor(cx, textSettingsLimitsAgentCost) }
-
-// SettingsLimitsAgentCost is the package's SettingsLimitsAgentCost in the language of msgs.
-func (msgs Messages) SettingsLimitsAgentCost() string { return msgs.text(textSettingsLimitsAgentCost) }
-
-// SettingsLimitsAgentCostDetail says "Holds an agent's next turn until you raise its cap"
-// in the language the app shows under cx.
-func SettingsLimitsAgentCostDetail(cx *core.Scope) string {
-	return textFor(cx, textSettingsLimitsAgentCostDetail)
+func SettingsLimitsSessionCost(cx *core.Scope) string {
+	return textFor(cx, textSettingsLimitsSessionCost)
 }
 
-// SettingsLimitsAgentCostDetail is the package's SettingsLimitsAgentCostDetail in the language of msgs.
-func (msgs Messages) SettingsLimitsAgentCostDetail() string {
-	return msgs.text(textSettingsLimitsAgentCostDetail)
+// SettingsLimitsSessionCost is the package's SettingsLimitsSessionCost in the language of msgs.
+func (msgs Messages) SettingsLimitsSessionCost() string {
+	return msgs.text(textSettingsLimitsSessionCost)
+}
+
+// SettingsLimitsSessionCostDetail says "Holds a session's next turn until you raise its cap"
+// in the language the app shows under cx.
+func SettingsLimitsSessionCostDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsLimitsSessionCostDetail)
+}
+
+// SettingsLimitsSessionCostDetail is the package's SettingsLimitsSessionCostDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsSessionCostDetail() string {
+	return msgs.text(textSettingsLimitsSessionCostDetail)
 }
 
 // SettingsLimitsChildTurns says "Subagent turn budget"
@@ -34057,7 +34209,7 @@ func (msgs Messages) SettingsLimitsChildTurns() string {
 	return msgs.text(textSettingsLimitsChildTurns)
 }
 
-// SettingsLimitsChildDetail says "For agents another agent creates without a budget; they are warned at 80%"
+// SettingsLimitsChildDetail says "For sessions another session creates without a budget; they are warned at 80%"
 // in the language the app shows under cx.
 func SettingsLimitsChildDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsLimitsChildDetail)
@@ -34928,7 +35080,7 @@ func NewWsLaunch(cx *core.Scope) string { return textFor(cx, textNewWsLaunch) }
 // NewWsLaunch is the package's NewWsLaunch in the language of msgs.
 func (msgs Messages) NewWsLaunch() string { return msgs.text(textNewWsLaunch) }
 
-// NewWsLaunchChat says "Chat agent"
+// NewWsLaunchChat says "Chat session"
 // in the language the app shows under cx.
 func NewWsLaunchChat(cx *core.Scope) string { return textFor(cx, textNewWsLaunchChat) }
 
@@ -35300,37 +35452,45 @@ func SchedulesTarget(cx *core.Scope) string { return textFor(cx, textSchedulesTa
 // SchedulesTarget is the package's SchedulesTarget in the language of msgs.
 func (msgs Messages) SchedulesTarget() string { return msgs.text(textSchedulesTarget) }
 
-// SchedulesTargetNewAgent says "New agent each run"
+// SchedulesTargetNewSession says "New session each run"
 // in the language the app shows under cx.
-func SchedulesTargetNewAgent(cx *core.Scope) string { return textFor(cx, textSchedulesTargetNewAgent) }
-
-// SchedulesTargetNewAgent is the package's SchedulesTargetNewAgent in the language of msgs.
-func (msgs Messages) SchedulesTargetNewAgent() string { return msgs.text(textSchedulesTargetNewAgent) }
-
-// SchedulesTargetExistingAgent says "Existing agent (heartbeat)"
-// in the language the app shows under cx.
-func SchedulesTargetExistingAgent(cx *core.Scope) string {
-	return textFor(cx, textSchedulesTargetExistingAgent)
+func SchedulesTargetNewSession(cx *core.Scope) string {
+	return textFor(cx, textSchedulesTargetNewSession)
 }
 
-// SchedulesTargetExistingAgent is the package's SchedulesTargetExistingAgent in the language of msgs.
-func (msgs Messages) SchedulesTargetExistingAgent() string {
-	return msgs.text(textSchedulesTargetExistingAgent)
+// SchedulesTargetNewSession is the package's SchedulesTargetNewSession in the language of msgs.
+func (msgs Messages) SchedulesTargetNewSession() string {
+	return msgs.text(textSchedulesTargetNewSession)
 }
 
-// SchedulesAgent says "Agent"
+// SchedulesTargetExistingSession says "Existing session (heartbeat)"
 // in the language the app shows under cx.
-func SchedulesAgent(cx *core.Scope) string { return textFor(cx, textSchedulesAgent) }
+func SchedulesTargetExistingSession(cx *core.Scope) string {
+	return textFor(cx, textSchedulesTargetExistingSession)
+}
 
-// SchedulesAgent is the package's SchedulesAgent in the language of msgs.
-func (msgs Messages) SchedulesAgent() string { return msgs.text(textSchedulesAgent) }
+// SchedulesTargetExistingSession is the package's SchedulesTargetExistingSession in the language of msgs.
+func (msgs Messages) SchedulesTargetExistingSession() string {
+	return msgs.text(textSchedulesTargetExistingSession)
+}
 
-// SchedulesAgentRequired says "Choose the agent to send the prompt to"
+// SchedulesSession says "Session"
 // in the language the app shows under cx.
-func SchedulesAgentRequired(cx *core.Scope) string { return textFor(cx, textSchedulesAgentRequired) }
+func SchedulesSession(cx *core.Scope) string { return textFor(cx, textSchedulesSession) }
 
-// SchedulesAgentRequired is the package's SchedulesAgentRequired in the language of msgs.
-func (msgs Messages) SchedulesAgentRequired() string { return msgs.text(textSchedulesAgentRequired) }
+// SchedulesSession is the package's SchedulesSession in the language of msgs.
+func (msgs Messages) SchedulesSession() string { return msgs.text(textSchedulesSession) }
+
+// SchedulesSessionRequired says "Choose the session to send the prompt to"
+// in the language the app shows under cx.
+func SchedulesSessionRequired(cx *core.Scope) string {
+	return textFor(cx, textSchedulesSessionRequired)
+}
+
+// SchedulesSessionRequired is the package's SchedulesSessionRequired in the language of msgs.
+func (msgs Messages) SchedulesSessionRequired() string {
+	return msgs.text(textSchedulesSessionRequired)
+}
 
 // SchedulesProvider says "Provider"
 // in the language the app shows under cx.
@@ -35417,7 +35577,7 @@ func SchedulesPreRun(cx *core.Scope) string { return textFor(cx, textSchedulesPr
 // SchedulesPreRun is the package's SchedulesPreRun in the language of msgs.
 func (msgs Messages) SchedulesPreRun() string { return msgs.text(textSchedulesPreRun) }
 
-// SchedulesPreRunDetail says "Exit 0 runs the agent, exit 2 skips the run"
+// SchedulesPreRunDetail says "Exit 0 runs the session, exit 2 skips the run"
 // in the language the app shows under cx.
 func SchedulesPreRunDetail(cx *core.Scope) string { return textFor(cx, textSchedulesPreRunDetail) }
 
@@ -35438,7 +35598,7 @@ func SchedulesSilent(cx *core.Scope) string { return textFor(cx, textSchedulesSi
 // SchedulesSilent is the package's SchedulesSilent in the language of msgs.
 func (msgs Messages) SchedulesSilent() string { return msgs.text(textSchedulesSilent) }
 
-// SchedulesSilentDetail says "Notify only when the agent asks for you"
+// SchedulesSilentDetail says "Notify only when the session asks for you"
 // in the language the app shows under cx.
 func SchedulesSilentDetail(cx *core.Scope) string { return textFor(cx, textSchedulesSilentDetail) }
 
@@ -36057,54 +36217,54 @@ func (msgs Messages) SchedulesDeferredBadge(count string) string {
 	}
 }
 
-// SchedulesDeferredAgentRunning says "Agent busy, retry {time}"
+// SchedulesDeferredSessionRunning says "Session busy, retry {time}"
 // in the language the app shows under cx.
-func SchedulesDeferredAgentRunning(cx *core.Scope, time_ string) string {
-	return For(cx).SchedulesDeferredAgentRunning(time_)
+func SchedulesDeferredSessionRunning(cx *core.Scope, time_ string) string {
+	return For(cx).SchedulesDeferredSessionRunning(time_)
 }
 
-// SchedulesDeferredAgentRunning is the package's SchedulesDeferredAgentRunning in the language of msgs.
-func (msgs Messages) SchedulesDeferredAgentRunning(time_ string) string {
+// SchedulesDeferredSessionRunning is the package's SchedulesDeferredSessionRunning in the language of msgs.
+func (msgs Messages) SchedulesDeferredSessionRunning(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredAgentRunning(time_))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredSessionRunning(time_))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesDeferredAgentRunning", time_); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesDeferredSessionRunning", time_); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].SchedulesDeferredAgentRunning; f != nil {
+				if f := (*s)[lang].SchedulesDeferredSessionRunning; f != nil {
 					return f(time_)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesDeferredAgentRunning", time_); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesDeferredSessionRunning", time_); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].SchedulesDeferredAgentRunning; f != nil {
+				if f := (*s)[Source].SchedulesDeferredSessionRunning; f != nil {
 					return f(time_)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Agent busy, retry " + msgs.arg(time_)
+			return "Session busy, retry " + msgs.arg(time_)
 		case "ja":
-			return "エージェントが作業中、" + time_ + " に再試行"
+			return "セッションが作業中、" + time_ + " に再試行"
 		case "zh-Hans":
-			return "智能体忙碌，" + time_ + " 重试"
+			return "会话忙碌，" + time_ + " 重试"
 		}
 	}
 }
 
-// SchedulesDeferredUserActive says "Agent in a conversation, retry {time}"
+// SchedulesDeferredUserActive says "Session in a conversation, retry {time}"
 // in the language the app shows under cx.
 func SchedulesDeferredUserActive(cx *core.Scope, time_ string) string {
 	return For(cx).SchedulesDeferredUserActive(time_)
@@ -36142,11 +36302,11 @@ func (msgs Messages) SchedulesDeferredUserActive(time_ string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "Agent in a conversation, retry " + msgs.arg(time_)
+			return "Session in a conversation, retry " + msgs.arg(time_)
 		case "ja":
-			return "エージェントが会話中、" + time_ + " に再試行"
+			return "セッションが会話中、" + time_ + " に再試行"
 		case "zh-Hans":
-			return "智能体正在对话，" + time_ + " 重试"
+			return "会话正在对话，" + time_ + " 重试"
 		}
 	}
 }
@@ -36435,7 +36595,7 @@ func DaemonKeepRunning(cx *core.Scope) string { return textFor(cx, textDaemonKee
 // DaemonKeepRunning is the package's DaemonKeepRunning in the language of msgs.
 func (msgs Messages) DaemonKeepRunning() string { return msgs.text(textDaemonKeepRunning) }
 
-// DaemonKeepRunningDetail says "Agents keep working when Kaji is closed"
+// DaemonKeepRunningDetail says "Sessions keep working when Kaji is closed"
 // in the language the app shows under cx.
 func DaemonKeepRunningDetail(cx *core.Scope) string { return textFor(cx, textDaemonKeepRunningDetail) }
 
@@ -36478,14 +36638,14 @@ func (msgs Messages) DaemonManageBuiltInDetail() string {
 	return msgs.text(textDaemonManageBuiltInDetail)
 }
 
-// DaemonQuitGuard says "Confirm quit while agents run"
+// DaemonQuitGuard says "Confirm quit while sessions run"
 // in the language the app shows under cx.
 func DaemonQuitGuard(cx *core.Scope) string { return textFor(cx, textDaemonQuitGuard) }
 
 // DaemonQuitGuard is the package's DaemonQuitGuard in the language of msgs.
 func (msgs Messages) DaemonQuitGuard() string { return msgs.text(textDaemonQuitGuard) }
 
-// DaemonQuitGuardDetail says "Quitting asks twice when it would stop running agents"
+// DaemonQuitGuardDetail says "Quitting asks twice when it would stop running sessions"
 // in the language the app shows under cx.
 func DaemonQuitGuardDetail(cx *core.Scope) string { return textFor(cx, textDaemonQuitGuardDetail) }
 
@@ -36513,12 +36673,12 @@ func DaemonKeepAwakeOn(cx *core.Scope) string { return textFor(cx, textDaemonKee
 // DaemonKeepAwakeOn is the package's DaemonKeepAwakeOn in the language of msgs.
 func (msgs Messages) DaemonKeepAwakeOn() string { return msgs.text(textDaemonKeepAwakeOn) }
 
-// DaemonKeepAwakeAgent says "While agents run"
+// DaemonKeepAwakeSession says "While sessions run"
 // in the language the app shows under cx.
-func DaemonKeepAwakeAgent(cx *core.Scope) string { return textFor(cx, textDaemonKeepAwakeAgent) }
+func DaemonKeepAwakeSession(cx *core.Scope) string { return textFor(cx, textDaemonKeepAwakeSession) }
 
-// DaemonKeepAwakeAgent is the package's DaemonKeepAwakeAgent in the language of msgs.
-func (msgs Messages) DaemonKeepAwakeAgent() string { return msgs.text(textDaemonKeepAwakeAgent) }
+// DaemonKeepAwakeSession is the package's DaemonKeepAwakeSession in the language of msgs.
+func (msgs Messages) DaemonKeepAwakeSession() string { return msgs.text(textDaemonKeepAwakeSession) }
 
 // DaemonKeepAwakeActive says "Keeping the computer awake"
 // in the language the app shows under cx.
@@ -36595,7 +36755,7 @@ func DaemonBusyIdle(cx *core.Scope) string { return textFor(cx, textDaemonBusyId
 // DaemonBusyIdle is the package's DaemonBusyIdle in the language of msgs.
 func (msgs Messages) DaemonBusyIdle() string { return msgs.text(textDaemonBusyIdle) }
 
-// DaemonBusyTurns says "{count, plural, one {# running agent} other {# running agents}}"
+// DaemonBusyTurns says "{count, plural, one {# running session} other {# running sessions}}"
 // in the language the app shows under cx.
 func DaemonBusyTurns(cx *core.Scope, count int) string { return For(cx).DaemonBusyTurns(count) }
 
@@ -36635,16 +36795,16 @@ func (msgs Messages) DaemonBusyTurns(count int) string {
 			switch i18n.Cardinal("en", float64(count)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" running agent")
+				b.WriteString(" running session")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" running agents")
+				b.WriteString(" running sessions")
 			}
 			return b.String()
 		case "ja":
-			return "実行中のエージェント " + i18n.FormatNumber("ja", float64(count)) + " 個"
+			return "実行中のセッション " + i18n.FormatNumber("ja", float64(count)) + " 個"
 		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个运行中的智能体"
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个运行中的会话"
 		}
 	}
 }
@@ -36757,7 +36917,7 @@ func (msgs Messages) DaemonBusyWorkflows(count int) string {
 	}
 }
 
-// DaemonBusyMoves says "{count, plural, one {# agent move} other {# agent moves}}"
+// DaemonBusyMoves says "{count, plural, one {# session move} other {# session moves}}"
 // in the language the app shows under cx.
 func DaemonBusyMoves(cx *core.Scope, count int) string { return For(cx).DaemonBusyMoves(count) }
 
@@ -36797,16 +36957,16 @@ func (msgs Messages) DaemonBusyMoves(count int) string {
 			switch i18n.Cardinal("en", float64(count)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agent move")
+				b.WriteString(" session move")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agent moves")
+				b.WriteString(" session moves")
 			}
 			return b.String()
 		case "ja":
-			return "エージェントの移動 " + i18n.FormatNumber("ja", float64(count)) + " 件"
+			return "セッションの移動 " + i18n.FormatNumber("ja", float64(count)) + " 件"
 		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个智能体迁移"
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个会话迁移"
 		}
 	}
 }
@@ -37609,38 +37769,38 @@ func (msgs Messages) DaemonUpdateConfirmStops() string {
 	return msgs.text(textDaemonUpdateConfirmStops)
 }
 
-// QuitGuardAgentsRunning says "{count, plural, one {# agent running} other {# agents running}}"
+// QuitGuardSessionsRunning says "{count, plural, one {# session running} other {# sessions running}}"
 // in the language the app shows under cx.
-func QuitGuardAgentsRunning(cx *core.Scope, count int) string {
-	return For(cx).QuitGuardAgentsRunning(count)
+func QuitGuardSessionsRunning(cx *core.Scope, count int) string {
+	return For(cx).QuitGuardSessionsRunning(count)
 }
 
-// QuitGuardAgentsRunning is the package's QuitGuardAgentsRunning in the language of msgs.
-func (msgs Messages) QuitGuardAgentsRunning(count int) string {
+// QuitGuardSessionsRunning is the package's QuitGuardSessionsRunning in the language of msgs.
+func (msgs Messages) QuitGuardSessionsRunning(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuitGuardAgentsRunning(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuitGuardSessionsRunning(count))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "quitGuardAgentsRunning", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "quitGuardSessionsRunning", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].QuitGuardAgentsRunning; f != nil {
+				if f := (*s)[lang].QuitGuardSessionsRunning; f != nil {
 					return f(count)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "quitGuardAgentsRunning", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "quitGuardSessionsRunning", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].QuitGuardAgentsRunning; f != nil {
+				if f := (*s)[Source].QuitGuardSessionsRunning; f != nil {
 					return f(count)
 				}
 			}
@@ -37651,16 +37811,16 @@ func (msgs Messages) QuitGuardAgentsRunning(count int) string {
 			switch i18n.Cardinal("en", float64(count)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agent running")
+				b.WriteString(" session running")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agents running")
+				b.WriteString(" sessions running")
 			}
 			return b.String()
 		case "ja":
-			return i18n.FormatNumber("ja", float64(count)) + " 個のエージェントが実行中"
+			return i18n.FormatNumber("ja", float64(count)) + " 個のセッションが実行中"
 		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个智能体正在运行"
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个会话正在运行"
 		}
 	}
 }
@@ -38500,7 +38660,7 @@ func ClusterDrainTitle(cx *core.Scope) string { return textFor(cx, textClusterDr
 // ClusterDrainTitle is the package's ClusterDrainTitle in the language of msgs.
 func (msgs Messages) ClusterDrainTitle() string { return msgs.text(textClusterDrainTitle) }
 
-// ClusterDrainActiveText says "The load balancer moves all work to a fresh daemon of the same version. Agents, terminals and scripts go on, and open connections reconnect."
+// ClusterDrainActiveText says "The load balancer moves all work to a fresh daemon of the same version. Sessions, terminals and scripts go on, and open connections reconnect."
 // in the language the app shows under cx.
 func ClusterDrainActiveText(cx *core.Scope) string { return textFor(cx, textClusterDrainActiveText) }
 
@@ -38612,7 +38772,7 @@ func (msgs Messages) ClusterRollBackTitle(version string) string {
 	}
 }
 
-// ClusterRollBackText says "The load balancer moves all work to the previous version, and automatic updates skip the current one. Agents, terminals and scripts go on, but your database stays as the newer version left it."
+// ClusterRollBackText says "The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it."
 // in the language the app shows under cx.
 func ClusterRollBackText(cx *core.Scope) string { return textFor(cx, textClusterRollBackText) }
 
@@ -39282,7 +39442,7 @@ func (msgs Messages) HostUpgradeRunning(host string, version string) string {
 	}
 }
 
-// HostUpgradeKeepsWork says "Its agents and terminals keep running"
+// HostUpgradeKeepsWork says "Its sessions and terminals keep running"
 // in the language the app shows under cx.
 func HostUpgradeKeepsWork(cx *core.Scope) string { return textFor(cx, textHostUpgradeKeepsWork) }
 
@@ -39739,14 +39899,14 @@ func (msgs Messages) PluginsHookPriority(priority string) string {
 	}
 }
 
-// PluginsHookTurnBefore says "Can rewrite or cancel each prompt before the agent receives it."
+// PluginsHookTurnBefore says "Can rewrite or cancel each prompt before the session receives it."
 // in the language the app shows under cx.
 func PluginsHookTurnBefore(cx *core.Scope) string { return textFor(cx, textPluginsHookTurnBefore) }
 
 // PluginsHookTurnBefore is the package's PluginsHookTurnBefore in the language of msgs.
 func (msgs Messages) PluginsHookTurnBefore() string { return msgs.text(textPluginsHookTurnBefore) }
 
-// PluginsHookPermissionBefore says "Can approve or deny tool requests before auto review or you see them. Agents in Full access never ask."
+// PluginsHookPermissionBefore says "Can approve or deny tool requests before auto review or you see them. Sessions in Full access never ask."
 // in the language the app shows under cx.
 func PluginsHookPermissionBefore(cx *core.Scope) string {
 	return textFor(cx, textPluginsHookPermissionBefore)
@@ -39757,7 +39917,7 @@ func (msgs Messages) PluginsHookPermissionBefore() string {
 	return msgs.text(textPluginsHookPermissionBefore)
 }
 
-// PluginsHookTurnAfter says "Can ask an idle agent to continue, at most 3 turns in a row."
+// PluginsHookTurnAfter says "Can ask an idle session to continue, at most 3 turns in a row."
 // in the language the app shows under cx.
 func PluginsHookTurnAfter(cx *core.Scope) string { return textFor(cx, textPluginsHookTurnAfter) }
 
@@ -39835,12 +39995,12 @@ func PluginsActions(cx *core.Scope) string { return textFor(cx, textPluginsActio
 // PluginsActions is the package's PluginsActions in the language of msgs.
 func (msgs Messages) PluginsActions() string { return msgs.text(textPluginsActions) }
 
-// BrowserAgentTab says "Opened by agent"
+// BrowserSessionTab says "Opened by session"
 // in the language the app shows under cx.
-func BrowserAgentTab(cx *core.Scope) string { return textFor(cx, textBrowserAgentTab) }
+func BrowserSessionTab(cx *core.Scope) string { return textFor(cx, textBrowserSessionTab) }
 
-// BrowserAgentTab is the package's BrowserAgentTab in the language of msgs.
-func (msgs Messages) BrowserAgentTab() string { return msgs.text(textBrowserAgentTab) }
+// BrowserSessionTab is the package's BrowserSessionTab in the language of msgs.
+func (msgs Messages) BrowserSessionTab() string { return msgs.text(textBrowserSessionTab) }
 
 // BrowserViewportReset says "Reset viewport"
 // in the language the app shows under cx.
@@ -39856,14 +40016,14 @@ func BrowserCopyHostName(cx *core.Scope) string { return textFor(cx, textBrowser
 // BrowserCopyHostName is the package's BrowserCopyHostName in the language of msgs.
 func (msgs Messages) BrowserCopyHostName() string { return msgs.text(textBrowserCopyHostName) }
 
-// SettingsBrowserTools says "Agent browser tools"
+// SettingsBrowserTools says "Session browser tools"
 // in the language the app shows under cx.
 func SettingsBrowserTools(cx *core.Scope) string { return textFor(cx, textSettingsBrowserTools) }
 
 // SettingsBrowserTools is the package's SettingsBrowserTools in the language of msgs.
 func (msgs Messages) SettingsBrowserTools() string { return msgs.text(textSettingsBrowserTools) }
 
-// SettingsBrowserToolsDetail says "Let agents open, read and control browser tabs through the browser_* MCP tools"
+// SettingsBrowserToolsDetail says "Let sessions open, read and control browser tabs through the browser_* MCP tools"
 // in the language the app shows under cx.
 func SettingsBrowserToolsDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsBrowserToolsDetail)
@@ -39903,7 +40063,7 @@ func SettingsReviewAutoSend(cx *core.Scope) string { return textFor(cx, textSett
 // SettingsReviewAutoSend is the package's SettingsReviewAutoSend in the language of msgs.
 func (msgs Messages) SettingsReviewAutoSend() string { return msgs.text(textSettingsReviewAutoSend) }
 
-// SettingsReviewAutoSendDetail says "When a review agent finishes with findings, send them to the reviewed agent once it is idle. A repository's kaji.yaml review.auto_send overrides this"
+// SettingsReviewAutoSendDetail says "When a review session finishes with findings, send them to the reviewed session once it is idle. A repository's kaji.yaml review.auto_send overrides this"
 // in the language the app shows under cx.
 func SettingsReviewAutoSendDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsReviewAutoSendDetail)
@@ -39921,7 +40081,7 @@ func SettingsAutoCompact(cx *core.Scope) string { return textFor(cx, textSetting
 // SettingsAutoCompact is the package's SettingsAutoCompact in the language of msgs.
 func (msgs Messages) SettingsAutoCompact() string { return msgs.text(textSettingsAutoCompact) }
 
-// SettingsAutoCompactDetail says "Once a finished turn fills an agent's context window to the threshold, compact it with the provider's native /compact before the agent continues"
+// SettingsAutoCompactDetail says "Once a finished turn fills a session's context window to the threshold, compact it with the provider's native /compact before the session continues"
 // in the language the app shows under cx.
 func SettingsAutoCompactDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsAutoCompactDetail)
@@ -39993,7 +40153,7 @@ func VoiceStateTranscribing(cx *core.Scope) string { return textFor(cx, textVoic
 // VoiceStateTranscribing is the package's VoiceStateTranscribing in the language of msgs.
 func (msgs Messages) VoiceStateTranscribing() string { return msgs.text(textVoiceStateTranscribing) }
 
-// VoiceAssistantToggle says "Send voice mode to a voice assistant agent"
+// VoiceAssistantToggle says "Send voice mode to a voice assistant session"
 // in the language the app shows under cx.
 func VoiceAssistantToggle(cx *core.Scope) string { return textFor(cx, textVoiceAssistantToggle) }
 
@@ -40383,38 +40543,38 @@ func (msgs Messages) SkillsBundleFolders(folders string) string {
 	}
 }
 
-// AgentArchivedToast says "Archived {title}"
+// SessionArchivedToast says "Archived {title}"
 // in the language the app shows under cx.
-func AgentArchivedToast(cx *core.Scope, title string) string {
-	return For(cx).AgentArchivedToast(title)
+func SessionArchivedToast(cx *core.Scope, title string) string {
+	return For(cx).SessionArchivedToast(title)
 }
 
-// AgentArchivedToast is the package's AgentArchivedToast in the language of msgs.
-func (msgs Messages) AgentArchivedToast(title string) string {
+// SessionArchivedToast is the package's SessionArchivedToast in the language of msgs.
+func (msgs Messages) SessionArchivedToast(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentArchivedToast(title))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionArchivedToast(title))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentArchivedToast", title); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionArchivedToast", title); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentArchivedToast; f != nil {
+				if f := (*s)[lang].SessionArchivedToast; f != nil {
 					return f(title)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentArchivedToast", title); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionArchivedToast", title); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentArchivedToast; f != nil {
+				if f := (*s)[Source].SessionArchivedToast; f != nil {
 					return f(title)
 				}
 			}
@@ -40430,12 +40590,12 @@ func (msgs Messages) AgentArchivedToast(title string) string {
 	}
 }
 
-// AgentNothingToArchive says "No agent to archive"
+// SessionNothingToArchive says "No session to archive"
 // in the language the app shows under cx.
-func AgentNothingToArchive(cx *core.Scope) string { return textFor(cx, textAgentNothingToArchive) }
+func SessionNothingToArchive(cx *core.Scope) string { return textFor(cx, textSessionNothingToArchive) }
 
-// AgentNothingToArchive is the package's AgentNothingToArchive in the language of msgs.
-func (msgs Messages) AgentNothingToArchive() string { return msgs.text(textAgentNothingToArchive) }
+// SessionNothingToArchive is the package's SessionNothingToArchive in the language of msgs.
+func (msgs Messages) SessionNothingToArchive() string { return msgs.text(textSessionNothingToArchive) }
 
 // QueueOrder says "Reorder message"
 // in the language the app shows under cx.
@@ -40697,19 +40857,19 @@ func ShareHost(cx *core.Scope) string { return textFor(cx, textShareHost) }
 // ShareHost is the package's ShareHost in the language of msgs.
 func (msgs Messages) ShareHost() string { return msgs.text(textShareHost) }
 
-// ShareExistingAgent says "Existing agent"
+// ShareExistingSession says "Existing session"
 // in the language the app shows under cx.
-func ShareExistingAgent(cx *core.Scope) string { return textFor(cx, textShareExistingAgent) }
+func ShareExistingSession(cx *core.Scope) string { return textFor(cx, textShareExistingSession) }
 
-// ShareExistingAgent is the package's ShareExistingAgent in the language of msgs.
-func (msgs Messages) ShareExistingAgent() string { return msgs.text(textShareExistingAgent) }
+// ShareExistingSession is the package's ShareExistingSession in the language of msgs.
+func (msgs Messages) ShareExistingSession() string { return msgs.text(textShareExistingSession) }
 
-// ShareNewAgent says "New agent"
+// ShareNewSession says "New session"
 // in the language the app shows under cx.
-func ShareNewAgent(cx *core.Scope) string { return textFor(cx, textShareNewAgent) }
+func ShareNewSession(cx *core.Scope) string { return textFor(cx, textShareNewSession) }
 
-// ShareNewAgent is the package's ShareNewAgent in the language of msgs.
-func (msgs Messages) ShareNewAgent() string { return msgs.text(textShareNewAgent) }
+// ShareNewSession is the package's ShareNewSession in the language of msgs.
+func (msgs Messages) ShareNewSession() string { return msgs.text(textShareNewSession) }
 
 // ShareWorkspace says "Workspace"
 // in the language the app shows under cx.
@@ -40725,19 +40885,19 @@ func ShareMessage(cx *core.Scope) string { return textFor(cx, textShareMessage) 
 // ShareMessage is the package's ShareMessage in the language of msgs.
 func (msgs Messages) ShareMessage() string { return msgs.text(textShareMessage) }
 
-// ShareSearchAgents says "Search agents"
+// ShareSearchSessions says "Search sessions"
 // in the language the app shows under cx.
-func ShareSearchAgents(cx *core.Scope) string { return textFor(cx, textShareSearchAgents) }
+func ShareSearchSessions(cx *core.Scope) string { return textFor(cx, textShareSearchSessions) }
 
-// ShareSearchAgents is the package's ShareSearchAgents in the language of msgs.
-func (msgs Messages) ShareSearchAgents() string { return msgs.text(textShareSearchAgents) }
+// ShareSearchSessions is the package's ShareSearchSessions in the language of msgs.
+func (msgs Messages) ShareSearchSessions() string { return msgs.text(textShareSearchSessions) }
 
-// ShareNoAgents says "No agents match"
+// ShareNoSessions says "No sessions match"
 // in the language the app shows under cx.
-func ShareNoAgents(cx *core.Scope) string { return textFor(cx, textShareNoAgents) }
+func ShareNoSessions(cx *core.Scope) string { return textFor(cx, textShareNoSessions) }
 
-// ShareNoAgents is the package's ShareNoAgents in the language of msgs.
-func (msgs Messages) ShareNoAgents() string { return msgs.text(textShareNoAgents) }
+// ShareNoSessions is the package's ShareNoSessions in the language of msgs.
+func (msgs Messages) ShareNoSessions() string { return msgs.text(textShareNoSessions) }
 
 // ShareHostOffline says "The host is offline. The message waits and sends when it connects."
 // in the language the app shows under cx.
@@ -41071,7 +41231,7 @@ func ComposerSendBackground(cx *core.Scope) string { return textFor(cx, textComp
 // ComposerSendBackground is the package's ComposerSendBackground in the language of msgs.
 func (msgs Messages) ComposerSendBackground() string { return msgs.text(textComposerSendBackground) }
 
-// ComposerSendAndNew says "Send and start new agent"
+// ComposerSendAndNew says "Send and start new session"
 // in the language the app shows under cx.
 func ComposerSendAndNew(cx *core.Scope) string { return textFor(cx, textComposerSendAndNew) }
 
@@ -41085,12 +41245,12 @@ func ComposerSendSteer(cx *core.Scope) string { return textFor(cx, textComposerS
 // ComposerSendSteer is the package's ComposerSendSteer in the language of msgs.
 func (msgs Messages) ComposerSendSteer() string { return msgs.text(textComposerSendSteer) }
 
-// AgentSteered says "Message sent"
+// SessionSteered says "Message sent"
 // in the language the app shows under cx.
-func AgentSteered(cx *core.Scope) string { return textFor(cx, textAgentSteered) }
+func SessionSteered(cx *core.Scope) string { return textFor(cx, textSessionSteered) }
 
-// AgentSteered is the package's AgentSteered in the language of msgs.
-func (msgs Messages) AgentSteered() string { return msgs.text(textAgentSteered) }
+// SessionSteered is the package's SessionSteered in the language of msgs.
+func (msgs Messages) SessionSteered() string { return msgs.text(textSessionSteered) }
 
 // ComposerSteerQueued says "Attachments cannot join a running turn, so the message was queued"
 // in the language the app shows under cx.
@@ -41261,12 +41421,16 @@ func (msgs Messages) ComposerQuoteClipped(limit string) string {
 	}
 }
 
-// ComposerReferenceAgent says "Reference in prompt"
+// ComposerReferenceSession says "Reference in prompt"
 // in the language the app shows under cx.
-func ComposerReferenceAgent(cx *core.Scope) string { return textFor(cx, textComposerReferenceAgent) }
+func ComposerReferenceSession(cx *core.Scope) string {
+	return textFor(cx, textComposerReferenceSession)
+}
 
-// ComposerReferenceAgent is the package's ComposerReferenceAgent in the language of msgs.
-func (msgs Messages) ComposerReferenceAgent() string { return msgs.text(textComposerReferenceAgent) }
+// ComposerReferenceSession is the package's ComposerReferenceSession in the language of msgs.
+func (msgs Messages) ComposerReferenceSession() string {
+	return msgs.text(textComposerReferenceSession)
+}
 
 // ComposerCopyPromptLink says "Copy prompt link"
 // in the language the app shows under cx.
@@ -41624,14 +41788,14 @@ func SavedPromptTypeNumber(cx *core.Scope) string { return textFor(cx, textSaved
 // SavedPromptTypeNumber is the package's SavedPromptTypeNumber in the language of msgs.
 func (msgs Messages) SavedPromptTypeNumber() string { return msgs.text(textSavedPromptTypeNumber) }
 
-// SavedPromptRunSettings says "New agent settings"
+// SavedPromptRunSettings says "New session settings"
 // in the language the app shows under cx.
 func SavedPromptRunSettings(cx *core.Scope) string { return textFor(cx, textSavedPromptRunSettings) }
 
 // SavedPromptRunSettings is the package's SavedPromptRunSettings in the language of msgs.
 func (msgs Messages) SavedPromptRunSettings() string { return msgs.text(textSavedPromptRunSettings) }
 
-// SavedPromptRunSettingsDetail says "Used when the prompt starts an agent; empty ones keep the composer's choice"
+// SavedPromptRunSettingsDetail says "Used when the prompt starts a session; empty ones keep the composer's choice"
 // in the language the app shows under cx.
 func SavedPromptRunSettingsDetail(cx *core.Scope) string {
 	return textFor(cx, textSavedPromptRunSettingsDetail)
@@ -42380,7 +42544,7 @@ func ChatDisplayLabel(cx *core.Scope) string { return textFor(cx, textChatDispla
 // ChatDisplayLabel is the package's ChatDisplayLabel in the language of msgs.
 func (msgs Messages) ChatDisplayLabel() string { return msgs.text(textChatDisplayLabel) }
 
-// ChatDisplayDescription says "How much of an agent's work the chat shows"
+// ChatDisplayDescription says "How much of a session's work the chat shows"
 // in the language the app shows under cx.
 func ChatDisplayDescription(cx *core.Scope) string { return textFor(cx, textChatDisplayDescription) }
 
@@ -43607,12 +43771,12 @@ func (msgs Messages) GoalAchieved(count int, duration string) string {
 	}
 }
 
-// GoalNeedsAgent says "Select an agent to give it a goal"
+// GoalNeedsSession says "Select a session to give it a goal"
 // in the language the app shows under cx.
-func GoalNeedsAgent(cx *core.Scope) string { return textFor(cx, textGoalNeedsAgent) }
+func GoalNeedsSession(cx *core.Scope) string { return textFor(cx, textGoalNeedsSession) }
 
-// GoalNeedsAgent is the package's GoalNeedsAgent in the language of msgs.
-func (msgs Messages) GoalNeedsAgent() string { return msgs.text(textGoalNeedsAgent) }
+// GoalNeedsSession is the package's GoalNeedsSession in the language of msgs.
+func (msgs Messages) GoalNeedsSession() string { return msgs.text(textGoalNeedsSession) }
 
 // GoalNoAttachments says "/goal does not take attachments"
 // in the language the app shows under cx.
@@ -44222,12 +44386,12 @@ func (msgs Messages) ShellAddSelected(count int) string {
 	}
 }
 
-// ShellAgent says "Agent"
+// ShellSession says "Session"
 // in the language the app shows under cx.
-func ShellAgent(cx *core.Scope) string { return textFor(cx, textShellAgent) }
+func ShellSession(cx *core.Scope) string { return textFor(cx, textShellSession) }
 
-// ShellAgent is the package's ShellAgent in the language of msgs.
-func (msgs Messages) ShellAgent() string { return msgs.text(textShellAgent) }
+// ShellSession is the package's ShellSession in the language of msgs.
+func (msgs Messages) ShellSession() string { return msgs.text(textShellSession) }
 
 // ShellArchiveCountTitle says "{count, plural, one {Archive # workspace?} other {Archive # workspaces?}}"
 // in the language the app shows under cx.
@@ -44631,12 +44795,12 @@ func ShellGroupActions(cx *core.Scope) string { return textFor(cx, textShellGrou
 // ShellGroupActions is the package's ShellGroupActions in the language of msgs.
 func (msgs Messages) ShellGroupActions() string { return msgs.text(textShellGroupActions) }
 
-// ShellGroupAgent says "Agent"
+// ShellGroupSession says "Session"
 // in the language the app shows under cx.
-func ShellGroupAgent(cx *core.Scope) string { return textFor(cx, textShellGroupAgent) }
+func ShellGroupSession(cx *core.Scope) string { return textFor(cx, textShellGroupSession) }
 
-// ShellGroupAgent is the package's ShellGroupAgent in the language of msgs.
-func (msgs Messages) ShellGroupAgent() string { return msgs.text(textShellGroupAgent) }
+// ShellGroupSession is the package's ShellGroupSession in the language of msgs.
+func (msgs Messages) ShellGroupSession() string { return msgs.text(textShellGroupSession) }
 
 // ShellGroupArchived says "Archived workspaces"
 // in the language the app shows under cx.
@@ -44701,12 +44865,12 @@ func ShellGroupTabs(cx *core.Scope) string { return textFor(cx, textShellGroupTa
 // ShellGroupTabs is the package's ShellGroupTabs in the language of msgs.
 func (msgs Messages) ShellGroupTabs() string { return msgs.text(textShellGroupTabs) }
 
-// ShellInterruptAgent says "Interrupt agent"
+// ShellInterruptSession says "Interrupt session"
 // in the language the app shows under cx.
-func ShellInterruptAgent(cx *core.Scope) string { return textFor(cx, textShellInterruptAgent) }
+func ShellInterruptSession(cx *core.Scope) string { return textFor(cx, textShellInterruptSession) }
 
-// ShellInterruptAgent is the package's ShellInterruptAgent in the language of msgs.
-func (msgs Messages) ShellInterruptAgent() string { return msgs.text(textShellInterruptAgent) }
+// ShellInterruptSession is the package's ShellInterruptSession in the language of msgs.
+func (msgs Messages) ShellInterruptSession() string { return msgs.text(textShellInterruptSession) }
 
 // ShellLinesAdded says "{count, plural, one {# line added} other {# lines added}}"
 // in the language the app shows under cx.
@@ -44845,13 +45009,13 @@ func (msgs Messages) ShellLinesDeleted(count int) string {
 // HomeDispatchLead says "In"
 // in the language the app shows under cx.
 //
-// Words before the project and host pickers of Home's dispatch bar, which read: In [project] · [host], what should the agent do?
+// Words before the project and host pickers of Home's dispatch bar, which read: In [project] · [host], what should the session do?
 func HomeDispatchLead(cx *core.Scope) string { return textFor(cx, textHomeDispatchLead) }
 
 // HomeDispatchLead is the package's HomeDispatchLead in the language of msgs.
 func (msgs Messages) HomeDispatchLead() string { return msgs.text(textHomeDispatchLead) }
 
-// HomeDispatchTrail says "what should the agent do?"
+// HomeDispatchTrail says "what should the session do?"
 // in the language the app shows under cx.
 //
 // Words after the project and host pickers of Home's dispatch bar.
@@ -45057,12 +45221,12 @@ func (msgs Messages) HomeShowMore(count int) string {
 	}
 }
 
-// HomeAgentConfig says "Agent"
+// HomeSessionConfig says "Agent"
 // in the language the app shows under cx.
-func HomeAgentConfig(cx *core.Scope) string { return textFor(cx, textHomeAgentConfig) }
+func HomeSessionConfig(cx *core.Scope) string { return textFor(cx, textHomeSessionConfig) }
 
-// HomeAgentConfig is the package's HomeAgentConfig in the language of msgs.
-func (msgs Messages) HomeAgentConfig() string { return msgs.text(textHomeAgentConfig) }
+// HomeSessionConfig is the package's HomeSessionConfig in the language of msgs.
+func (msgs Messages) HomeSessionConfig() string { return msgs.text(textHomeSessionConfig) }
 
 // HomeWorktree says "Worktree"
 // in the language the app shows under cx.
@@ -45073,38 +45237,38 @@ func HomeWorktree(cx *core.Scope) string { return textFor(cx, textHomeWorktree) 
 // HomeWorktree is the package's HomeWorktree in the language of msgs.
 func (msgs Messages) HomeWorktree() string { return msgs.text(textHomeWorktree) }
 
-// HomeAgentCount says "{count, plural, one {# agent} other {# agents}}"
+// HomeSessionCount says "{count, plural, one {# session} other {# sessions}}"
 // in the language the app shows under cx.
 //
-// How many agents a dispatched task starts; more than one runs them side by side in an arena.
-func HomeAgentCount(cx *core.Scope, count int) string { return For(cx).HomeAgentCount(count) }
+// How many sessions a dispatched task starts; more than one runs them side by side in an arena.
+func HomeSessionCount(cx *core.Scope, count int) string { return For(cx).HomeSessionCount(count) }
 
-// HomeAgentCount is the package's HomeAgentCount in the language of msgs.
-func (msgs Messages) HomeAgentCount(count int) string {
+// HomeSessionCount is the package's HomeSessionCount in the language of msgs.
+func (msgs Messages) HomeSessionCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeAgentCount(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeSessionCount(count))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "homeAgentCount", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "homeSessionCount", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].HomeAgentCount; f != nil {
+				if f := (*s)[lang].HomeSessionCount; f != nil {
 					return f(count)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "homeAgentCount", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "homeSessionCount", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].HomeAgentCount; f != nil {
+				if f := (*s)[Source].HomeSessionCount; f != nil {
 					return f(count)
 				}
 			}
@@ -45115,10 +45279,10 @@ func (msgs Messages) HomeAgentCount(count int) string {
 			switch i18n.Cardinal("en", float64(count)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agent")
+				b.WriteString(" session")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agents")
+				b.WriteString(" sessions")
 			}
 			return b.String()
 		case "ja":
@@ -45126,7 +45290,7 @@ func (msgs Messages) HomeAgentCount(count int) string {
 			switch i18n.Cardinal("ja", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("ja", float64(count)))
-				b.WriteString(" エージェント")
+				b.WriteString(" セッション")
 			}
 			return b.String()
 		case "zh-Hans":
@@ -45134,7 +45298,7 @@ func (msgs Messages) HomeAgentCount(count int) string {
 			switch i18n.Cardinal("zh-Hans", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 个智能体")
+				b.WriteString(" 个会话")
 			}
 			return b.String()
 		}
@@ -45158,44 +45322,44 @@ func (msgs Messages) HomeManageProjects() string { return msgs.text(textHomeMana
 // HomeReady says "Ready"
 // in the language the app shows under cx.
 //
-// Home section of workspaces whose agent finished and the user has not looked yet.
+// Home section of workspaces whose session finished and the user has not looked yet.
 func HomeReady(cx *core.Scope) string { return textFor(cx, textHomeReady) }
 
 // HomeReady is the package's HomeReady in the language of msgs.
 func (msgs Messages) HomeReady() string { return msgs.text(textHomeReady) }
 
-// HomeMoreAgents says "{count, plural, one {+# agent} other {+# agents}}"
+// HomeMoreSessions says "{count, plural, one {+# session} other {+# sessions}}"
 // in the language the app shows under cx.
 //
-// Toggle that shows the other agents of a workspace that also wait on the user.
-func HomeMoreAgents(cx *core.Scope, count int) string { return For(cx).HomeMoreAgents(count) }
+// Toggle that shows the other sessions of a workspace that also wait on the user.
+func HomeMoreSessions(cx *core.Scope, count int) string { return For(cx).HomeMoreSessions(count) }
 
-// HomeMoreAgents is the package's HomeMoreAgents in the language of msgs.
-func (msgs Messages) HomeMoreAgents(count int) string {
+// HomeMoreSessions is the package's HomeMoreSessions in the language of msgs.
+func (msgs Messages) HomeMoreSessions(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeMoreAgents(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeMoreSessions(count))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "homeMoreAgents", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "homeMoreSessions", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].HomeMoreAgents; f != nil {
+				if f := (*s)[lang].HomeMoreSessions; f != nil {
 					return f(count)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "homeMoreAgents", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "homeMoreSessions", count); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].HomeMoreAgents; f != nil {
+				if f := (*s)[Source].HomeMoreSessions; f != nil {
 					return f(count)
 				}
 			}
@@ -45207,11 +45371,11 @@ func (msgs Messages) HomeMoreAgents(count int) string {
 			case i18n.One:
 				b.WriteString("+")
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agent")
+				b.WriteString(" session")
 			default:
 				b.WriteString("+")
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" agents")
+				b.WriteString(" sessions")
 			}
 			return b.String()
 		case "ja":
@@ -45220,7 +45384,7 @@ func (msgs Messages) HomeMoreAgents(count int) string {
 			default:
 				b.WriteString("+")
 				b.WriteString(i18n.FormatNumber("ja", float64(count)))
-				b.WriteString(" エージェント")
+				b.WriteString(" セッション")
 			}
 			return b.String()
 		case "zh-Hans":
@@ -45229,7 +45393,7 @@ func (msgs Messages) HomeMoreAgents(count int) string {
 			default:
 				b.WriteString("+")
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 个智能体")
+				b.WriteString(" 个会话")
 			}
 			return b.String()
 		}
@@ -45253,7 +45417,7 @@ func (msgs Messages) HomeTryDemo() string { return msgs.text(textHomeTryDemo) }
 // HomeLastTurn says "Last turn"
 // in the language the app shows under cx.
 //
-// Heading of the detail pane's summary of the agent's last turn.
+// Heading of the detail pane's summary of the session's last turn.
 func HomeLastTurn(cx *core.Scope) string { return textFor(cx, textHomeLastTurn) }
 
 // HomeLastTurn is the package's HomeLastTurn in the language of msgs.
@@ -45266,7 +45430,7 @@ func HomeReply(cx *core.Scope) string { return textFor(cx, textHomeReply) }
 // HomeReply is the package's HomeReply in the language of msgs.
 func (msgs Messages) HomeReply() string { return msgs.text(textHomeReply) }
 
-// HomeReplyPlaceholder says "Reply to the agent"
+// HomeReplyPlaceholder says "Reply to the session"
 // in the language the app shows under cx.
 func HomeReplyPlaceholder(cx *core.Scope) string { return textFor(cx, textHomeReplyPlaceholder) }
 
@@ -45404,7 +45568,7 @@ func ShellNoProject(cx *core.Scope) string { return textFor(cx, textShellNoProje
 // ShellNoProject is the package's ShellNoProject in the language of msgs.
 func (msgs Messages) ShellNoProject() string { return msgs.text(textShellNoProject) }
 
-// ShellNoSuggestions says "No recent agent sessions outside your projects"
+// ShellNoSuggestions says "No recent sessions outside your projects"
 // in the language the app shows under cx.
 func ShellNoSuggestions(cx *core.Scope) string { return textFor(cx, textShellNoSuggestions) }
 
@@ -45517,7 +45681,7 @@ func ShellOnboardCharges(cx *core.Scope) string { return textFor(cx, textShellOn
 // ShellOnboardCharges is the package's ShellOnboardCharges in the language of msgs.
 func (msgs Messages) ShellOnboardCharges() string { return msgs.text(textShellOnboardCharges) }
 
-// ShellOnboardReviewDraft says "Finish setup to review attachments or multiple agents on Home before sending."
+// ShellOnboardReviewDraft says "Finish setup to review attachments or multiple sessions on Home before sending."
 // in the language the app shows under cx.
 func ShellOnboardReviewDraft(cx *core.Scope) string { return textFor(cx, textShellOnboardReviewDraft) }
 
@@ -45570,7 +45734,7 @@ func ShellParentFolder(cx *core.Scope) string { return textFor(cx, textShellPare
 // ShellParentFolder is the package's ShellParentFolder in the language of msgs.
 func (msgs Messages) ShellParentFolder() string { return msgs.text(textShellParentFolder) }
 
-// ShellPhoneHint says "Scan the pairing code with Kaji or Paseo on your phone to follow your agents away from your desk."
+// ShellPhoneHint says "Scan the pairing code with Kaji or Paseo on your phone to follow your sessions away from your desk."
 // in the language the app shows under cx.
 func ShellPhoneHint(cx *core.Scope) string { return textFor(cx, textShellPhoneHint) }
 
@@ -45640,7 +45804,7 @@ func ShellProviderSettings(cx *core.Scope) string { return textFor(cx, textShell
 // ShellProviderSettings is the package's ShellProviderSettings in the language of msgs.
 func (msgs Messages) ShellProviderSettings() string { return msgs.text(textShellProviderSettings) }
 
-// ShellReadingHistory says "Reading agent history…"
+// ShellReadingHistory says "Reading session history…"
 // in the language the app shows under cx.
 func ShellReadingHistory(cx *core.Scope) string { return textFor(cx, textShellReadingHistory) }
 
@@ -45654,12 +45818,12 @@ func ShellRecordShortcut(cx *core.Scope) string { return textFor(cx, textShellRe
 // ShellRecordShortcut is the package's ShellRecordShortcut in the language of msgs.
 func (msgs Messages) ShellRecordShortcut() string { return msgs.text(textShellRecordShortcut) }
 
-// ShellReloadAgent says "Reload agent"
+// ShellReloadSession says "Reload session"
 // in the language the app shows under cx.
-func ShellReloadAgent(cx *core.Scope) string { return textFor(cx, textShellReloadAgent) }
+func ShellReloadSession(cx *core.Scope) string { return textFor(cx, textShellReloadSession) }
 
-// ShellReloadAgent is the package's ShellReloadAgent in the language of msgs.
-func (msgs Messages) ShellReloadAgent() string { return msgs.text(textShellReloadAgent) }
+// ShellReloadSession is the package's ShellReloadSession in the language of msgs.
+func (msgs Messages) ShellReloadSession() string { return msgs.text(textShellReloadSession) }
 
 // ShellRename says "Rename"
 // in the language the app shows under cx.
@@ -45703,7 +45867,7 @@ func ShellResetShortcut(cx *core.Scope) string { return textFor(cx, textShellRes
 // ShellResetShortcut is the package's ShellResetShortcut in the language of msgs.
 func (msgs Messages) ShellResetShortcut() string { return msgs.text(textShellResetShortcut) }
 
-// ShellResumeUnavailable says "This agent has no resume command"
+// ShellResumeUnavailable says "This session has no resume command"
 // in the language the app shows under cx.
 func ShellResumeUnavailable(cx *core.Scope) string { return textFor(cx, textShellResumeUnavailable) }
 
@@ -46042,7 +46206,7 @@ func (msgs Messages) ShellStepOf(step string, total string) string {
 	}
 }
 
-// ShellSuggested says "Suggested from agent history"
+// ShellSuggested says "Suggested from session history"
 // in the language the app shows under cx.
 func ShellSuggested(cx *core.Scope) string { return textFor(cx, textShellSuggested) }
 
@@ -46558,29 +46722,33 @@ func ShellKeepLegacyKeys(cx *core.Scope) string { return textFor(cx, textShellKe
 // ShellKeepLegacyKeys is the package's ShellKeepLegacyKeys in the language of msgs.
 func (msgs Messages) ShellKeepLegacyKeys() string { return msgs.text(textShellKeepLegacyKeys) }
 
-// ComposerAgentLinkCopied says "Agent link copied"
+// ComposerSessionLinkCopied says "Session link copied"
 // in the language the app shows under cx.
-func ComposerAgentLinkCopied(cx *core.Scope) string { return textFor(cx, textComposerAgentLinkCopied) }
-
-// ComposerAgentLinkCopied is the package's ComposerAgentLinkCopied in the language of msgs.
-func (msgs Messages) ComposerAgentLinkCopied() string { return msgs.text(textComposerAgentLinkCopied) }
-
-// ComposerCopyAgentLink says "Copy agent link"
-// in the language the app shows under cx.
-func ComposerCopyAgentLink(cx *core.Scope) string { return textFor(cx, textComposerCopyAgentLink) }
-
-// ComposerCopyAgentLink is the package's ComposerCopyAgentLink in the language of msgs.
-func (msgs Messages) ComposerCopyAgentLink() string { return msgs.text(textComposerCopyAgentLink) }
-
-// ComposerAgentRefArchived says "Archived"
-// in the language the app shows under cx.
-func ComposerAgentRefArchived(cx *core.Scope) string {
-	return textFor(cx, textComposerAgentRefArchived)
+func ComposerSessionLinkCopied(cx *core.Scope) string {
+	return textFor(cx, textComposerSessionLinkCopied)
 }
 
-// ComposerAgentRefArchived is the package's ComposerAgentRefArchived in the language of msgs.
-func (msgs Messages) ComposerAgentRefArchived() string {
-	return msgs.text(textComposerAgentRefArchived)
+// ComposerSessionLinkCopied is the package's ComposerSessionLinkCopied in the language of msgs.
+func (msgs Messages) ComposerSessionLinkCopied() string {
+	return msgs.text(textComposerSessionLinkCopied)
+}
+
+// ComposerCopySessionLink says "Copy session link"
+// in the language the app shows under cx.
+func ComposerCopySessionLink(cx *core.Scope) string { return textFor(cx, textComposerCopySessionLink) }
+
+// ComposerCopySessionLink is the package's ComposerCopySessionLink in the language of msgs.
+func (msgs Messages) ComposerCopySessionLink() string { return msgs.text(textComposerCopySessionLink) }
+
+// ComposerSessionRefArchived says "Archived"
+// in the language the app shows under cx.
+func ComposerSessionRefArchived(cx *core.Scope) string {
+	return textFor(cx, textComposerSessionRefArchived)
+}
+
+// ComposerSessionRefArchived is the package's ComposerSessionRefArchived in the language of msgs.
+func (msgs Messages) ComposerSessionRefArchived() string {
+	return msgs.text(textComposerSessionRefArchived)
 }
 
 // ComposerSuggestMentions says "Mentions"
@@ -47378,12 +47546,12 @@ func (msgs Messages) BotsAccessNamePlaceholder() string {
 	return msgs.text(textBotsAccessNamePlaceholder)
 }
 
-// BotsHomeAgentTitle says "Live bot session"
+// BotsHomeSessionTitle says "Live bot session"
 // in the language the app shows under cx.
-func BotsHomeAgentTitle(cx *core.Scope) string { return textFor(cx, textBotsHomeAgentTitle) }
+func BotsHomeSessionTitle(cx *core.Scope) string { return textFor(cx, textBotsHomeSessionTitle) }
 
-// BotsHomeAgentTitle is the package's BotsHomeAgentTitle in the language of msgs.
-func (msgs Messages) BotsHomeAgentTitle() string { return msgs.text(textBotsHomeAgentTitle) }
+// BotsHomeSessionTitle is the package's BotsHomeSessionTitle in the language of msgs.
+func (msgs Messages) BotsHomeSessionTitle() string { return msgs.text(textBotsHomeSessionTitle) }
 
 // BotsNewChat says "New chat"
 // in the language the app shows under cx.
@@ -47692,7 +47860,7 @@ func NewWsWorktreeTitle(cx *core.Scope) string { return textFor(cx, textNewWsWor
 // NewWsWorktreeTitle is the package's NewWsWorktreeTitle in the language of msgs.
 func (msgs Messages) NewWsWorktreeTitle() string { return msgs.text(textNewWsWorktreeTitle) }
 
-// NewWsWorktreeDetail says "Run this agent on a separate branch without touching your main checkout"
+// NewWsWorktreeDetail says "Run this session on a separate branch without touching your main checkout"
 // in the language the app shows under cx.
 func NewWsWorktreeDetail(cx *core.Scope) string { return textFor(cx, textNewWsWorktreeDetail) }
 
@@ -47713,7 +47881,7 @@ func NewWsInitialPrompt(cx *core.Scope) string { return textFor(cx, textNewWsIni
 // NewWsInitialPrompt is the package's NewWsInitialPrompt in the language of msgs.
 func (msgs Messages) NewWsInitialPrompt() string { return msgs.text(textNewWsInitialPrompt) }
 
-// NewWsInitialPromptPlaceholder says "Describe the first task for this workspace's agent..."
+// NewWsInitialPromptPlaceholder says "Describe the first task for this workspace's session..."
 // in the language the app shows under cx.
 func NewWsInitialPromptPlaceholder(cx *core.Scope) string {
 	return textFor(cx, textNewWsInitialPromptPlaceholder)
@@ -47902,7 +48070,7 @@ func ProjectsCloneGitHub(cx *core.Scope) string { return textFor(cx, textProject
 // ProjectsCloneGitHub is the package's ProjectsCloneGitHub in the language of msgs.
 func (msgs Messages) ProjectsCloneGitHub() string { return msgs.text(textProjectsCloneGitHub) }
 
-// FleetLaneApprovalSummary says "{total, plural, one {# agent} other {# agents}} · {attn} needs approval"
+// FleetLaneApprovalSummary says "{total, plural, one {# session} other {# sessions}} · {attn} needs approval"
 // in the language the app shows under cx.
 func FleetLaneApprovalSummary(cx *core.Scope, total int, attn string) string {
 	return For(cx).FleetLaneApprovalSummary(total, attn)
@@ -47944,24 +48112,24 @@ func (msgs Messages) FleetLaneApprovalSummary(total int, attn string) string {
 			switch i18n.Cardinal("en", float64(total)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
-				b.WriteString(" agent")
+				b.WriteString(" session")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
-				b.WriteString(" agents")
+				b.WriteString(" sessions")
 			}
 			b.WriteString(" · ")
 			b.WriteString(msgs.arg(attn))
 			b.WriteString(" needs approval")
 			return b.String()
 		case "ja":
-			return i18n.FormatNumber("ja", float64(total)) + " エージェント · " + attn + " 件承認待ち"
+			return i18n.FormatNumber("ja", float64(total)) + " セッション · " + attn + " 件承認待ち"
 		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(total)) + " 个智能体 · " + attn + " 个待确认"
+			return i18n.FormatNumber("zh-Hans", float64(total)) + " 个会话 · " + attn + " 个待确认"
 		}
 	}
 }
 
-// FleetLaneRunningSummary says "{total, plural, one {# agent} other {# agents}} · {running} running"
+// FleetLaneRunningSummary says "{total, plural, one {# session} other {# sessions}} · {running} running"
 // in the language the app shows under cx.
 func FleetLaneRunningSummary(cx *core.Scope, total int, running string) string {
 	return For(cx).FleetLaneRunningSummary(total, running)
@@ -48003,24 +48171,24 @@ func (msgs Messages) FleetLaneRunningSummary(total int, running string) string {
 			switch i18n.Cardinal("en", float64(total)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
-				b.WriteString(" agent")
+				b.WriteString(" session")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
-				b.WriteString(" agents")
+				b.WriteString(" sessions")
 			}
 			b.WriteString(" · ")
 			b.WriteString(msgs.arg(running))
 			b.WriteString(" running")
 			return b.String()
 		case "ja":
-			return i18n.FormatNumber("ja", float64(total)) + " エージェント · " + running + " 件実行中"
+			return i18n.FormatNumber("ja", float64(total)) + " セッション · " + running + " 件実行中"
 		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(total)) + " 个智能体 · " + running + " 个运行中"
+			return i18n.FormatNumber("zh-Hans", float64(total)) + " 个会话 · " + running + " 个运行中"
 		}
 	}
 }
 
-// FleetLaneIdleSummary says "{total, plural, one {# agent} other {# agents}} · idle"
+// FleetLaneIdleSummary says "{total, plural, one {# session} other {# sessions}} · idle"
 // in the language the app shows under cx.
 func FleetLaneIdleSummary(cx *core.Scope, total int) string {
 	return For(cx).FleetLaneIdleSummary(total)
@@ -48062,17 +48230,17 @@ func (msgs Messages) FleetLaneIdleSummary(total int) string {
 			switch i18n.Cardinal("en", float64(total)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
-				b.WriteString(" agent")
+				b.WriteString(" session")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
-				b.WriteString(" agents")
+				b.WriteString(" sessions")
 			}
 			b.WriteString(" · idle")
 			return b.String()
 		case "ja":
-			return i18n.FormatNumber("ja", float64(total)) + " エージェント · 待機中"
+			return i18n.FormatNumber("ja", float64(total)) + " セッション · 待機中"
 		case "zh-Hans":
-			return i18n.FormatNumber("zh-Hans", float64(total)) + " 个智能体 · 空闲"
+			return i18n.FormatNumber("zh-Hans", float64(total)) + " 个会话 · 空闲"
 		}
 	}
 }
@@ -48357,47 +48525,49 @@ func GitReadRetry(cx *core.Scope) string { return textFor(cx, textGitReadRetry) 
 // GitReadRetry is the package's GitReadRetry in the language of msgs.
 func (msgs Messages) GitReadRetry() string { return msgs.text(textGitReadRetry) }
 
-// AgentStopFailed says "Couldn't stop the agent: {reason}"
+// SessionStopFailed says "Couldn't stop the session: {reason}"
 // in the language the app shows under cx.
-func AgentStopFailed(cx *core.Scope, reason string) string { return For(cx).AgentStopFailed(reason) }
+func SessionStopFailed(cx *core.Scope, reason string) string {
+	return For(cx).SessionStopFailed(reason)
+}
 
-// AgentStopFailed is the package's AgentStopFailed in the language of msgs.
-func (msgs Messages) AgentStopFailed(reason string) string {
+// SessionStopFailed is the package's SessionStopFailed in the language of msgs.
+func (msgs Messages) SessionStopFailed(reason string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentStopFailed(reason))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionStopFailed(reason))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentStopFailed", reason); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionStopFailed", reason); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].AgentStopFailed; f != nil {
+				if f := (*s)[lang].SessionStopFailed; f != nil {
 					return f(reason)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentStopFailed", reason); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionStopFailed", reason); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].AgentStopFailed; f != nil {
+				if f := (*s)[Source].SessionStopFailed; f != nil {
 					return f(reason)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Couldn't stop the agent: " + msgs.arg(reason)
+			return "Couldn't stop the session: " + msgs.arg(reason)
 		case "ja":
-			return "エージェントを停止できませんでした: " + reason
+			return "セッションを停止できませんでした: " + reason
 		case "zh-Hans":
-			return "无法停止智能体：" + reason
+			return "无法停止会话：" + reason
 		}
 	}
 }
@@ -48946,36 +49116,38 @@ func ChatRewindToHere(cx *core.Scope) string { return textFor(cx, textChatRewind
 // ChatRewindToHere is the package's ChatRewindToHere in the language of msgs.
 func (msgs Messages) ChatRewindToHere() string { return msgs.text(textChatRewindToHere) }
 
-// EventAgentFinished says "{name} finished"
+// EventSessionFinished says "{name} finished"
 // in the language the app shows under cx.
-func EventAgentFinished(cx *core.Scope, name string) string { return For(cx).EventAgentFinished(name) }
+func EventSessionFinished(cx *core.Scope, name string) string {
+	return For(cx).EventSessionFinished(name)
+}
 
-// EventAgentFinished is the package's EventAgentFinished in the language of msgs.
-func (msgs Messages) EventAgentFinished(name string) string {
+// EventSessionFinished is the package's EventSessionFinished in the language of msgs.
+func (msgs Messages) EventSessionFinished(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventAgentFinished(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventSessionFinished(name))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventAgentFinished", name); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventSessionFinished", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].EventAgentFinished; f != nil {
+				if f := (*s)[lang].EventSessionFinished; f != nil {
 					return f(name)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventAgentFinished", name); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventSessionFinished", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].EventAgentFinished; f != nil {
+				if f := (*s)[Source].EventSessionFinished; f != nil {
 					return f(name)
 				}
 			}
@@ -48991,36 +49163,38 @@ func (msgs Messages) EventAgentFinished(name string) string {
 	}
 }
 
-// EventAgentErrored says "{name} did not finish"
+// EventSessionErrored says "{name} did not finish"
 // in the language the app shows under cx.
-func EventAgentErrored(cx *core.Scope, name string) string { return For(cx).EventAgentErrored(name) }
+func EventSessionErrored(cx *core.Scope, name string) string {
+	return For(cx).EventSessionErrored(name)
+}
 
-// EventAgentErrored is the package's EventAgentErrored in the language of msgs.
-func (msgs Messages) EventAgentErrored(name string) string {
+// EventSessionErrored is the package's EventSessionErrored in the language of msgs.
+func (msgs Messages) EventSessionErrored(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventAgentErrored(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventSessionErrored(name))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventAgentErrored", name); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventSessionErrored", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].EventAgentErrored; f != nil {
+				if f := (*s)[lang].EventSessionErrored; f != nil {
 					return f(name)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventAgentErrored", name); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventSessionErrored", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].EventAgentErrored; f != nil {
+				if f := (*s)[Source].EventSessionErrored; f != nil {
 					return f(name)
 				}
 			}
@@ -49036,38 +49210,38 @@ func (msgs Messages) EventAgentErrored(name string) string {
 	}
 }
 
-// EventAgentNeedsPermission says "{name} needs permission"
+// EventSessionNeedsPermission says "{name} needs permission"
 // in the language the app shows under cx.
-func EventAgentNeedsPermission(cx *core.Scope, name string) string {
-	return For(cx).EventAgentNeedsPermission(name)
+func EventSessionNeedsPermission(cx *core.Scope, name string) string {
+	return For(cx).EventSessionNeedsPermission(name)
 }
 
-// EventAgentNeedsPermission is the package's EventAgentNeedsPermission in the language of msgs.
-func (msgs Messages) EventAgentNeedsPermission(name string) string {
+// EventSessionNeedsPermission is the package's EventSessionNeedsPermission in the language of msgs.
+func (msgs Messages) EventSessionNeedsPermission(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventAgentNeedsPermission(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventSessionNeedsPermission(name))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventAgentNeedsPermission", name); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventSessionNeedsPermission", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].EventAgentNeedsPermission; f != nil {
+				if f := (*s)[lang].EventSessionNeedsPermission; f != nil {
 					return f(name)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventAgentNeedsPermission", name); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventSessionNeedsPermission", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].EventAgentNeedsPermission; f != nil {
+				if f := (*s)[Source].EventSessionNeedsPermission; f != nil {
 					return f(name)
 				}
 			}
@@ -49083,36 +49257,36 @@ func (msgs Messages) EventAgentNeedsPermission(name string) string {
 	}
 }
 
-// EventAgentClosed says "{name} was closed"
+// EventSessionClosed says "{name} was closed"
 // in the language the app shows under cx.
-func EventAgentClosed(cx *core.Scope, name string) string { return For(cx).EventAgentClosed(name) }
+func EventSessionClosed(cx *core.Scope, name string) string { return For(cx).EventSessionClosed(name) }
 
-// EventAgentClosed is the package's EventAgentClosed in the language of msgs.
-func (msgs Messages) EventAgentClosed(name string) string {
+// EventSessionClosed is the package's EventSessionClosed in the language of msgs.
+func (msgs Messages) EventSessionClosed(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventAgentClosed(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventSessionClosed(name))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventAgentClosed", name); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventSessionClosed", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].EventAgentClosed; f != nil {
+				if f := (*s)[lang].EventSessionClosed; f != nil {
 					return f(name)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventAgentClosed", name); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventSessionClosed", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].EventAgentClosed; f != nil {
+				if f := (*s)[Source].EventSessionClosed; f != nil {
 					return f(name)
 				}
 			}
@@ -49128,36 +49302,38 @@ func (msgs Messages) EventAgentClosed(name string) string {
 	}
 }
 
-// EventAgentQuestion says "{name} asks"
+// EventSessionQuestion says "{name} asks"
 // in the language the app shows under cx.
-func EventAgentQuestion(cx *core.Scope, name string) string { return For(cx).EventAgentQuestion(name) }
+func EventSessionQuestion(cx *core.Scope, name string) string {
+	return For(cx).EventSessionQuestion(name)
+}
 
-// EventAgentQuestion is the package's EventAgentQuestion in the language of msgs.
-func (msgs Messages) EventAgentQuestion(name string) string {
+// EventSessionQuestion is the package's EventSessionQuestion in the language of msgs.
+func (msgs Messages) EventSessionQuestion(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventAgentQuestion(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventSessionQuestion(name))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventAgentQuestion", name); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventSessionQuestion", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].EventAgentQuestion; f != nil {
+				if f := (*s)[lang].EventSessionQuestion; f != nil {
 					return f(name)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventAgentQuestion", name); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventSessionQuestion", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].EventAgentQuestion; f != nil {
+				if f := (*s)[Source].EventSessionQuestion; f != nil {
 					return f(name)
 				}
 			}
@@ -49173,36 +49349,36 @@ func (msgs Messages) EventAgentQuestion(name string) string {
 	}
 }
 
-// EventAgentReply says "{name} replied"
+// EventSessionReply says "{name} replied"
 // in the language the app shows under cx.
-func EventAgentReply(cx *core.Scope, name string) string { return For(cx).EventAgentReply(name) }
+func EventSessionReply(cx *core.Scope, name string) string { return For(cx).EventSessionReply(name) }
 
-// EventAgentReply is the package's EventAgentReply in the language of msgs.
-func (msgs Messages) EventAgentReply(name string) string {
+// EventSessionReply is the package's EventSessionReply in the language of msgs.
+func (msgs Messages) EventSessionReply(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventAgentReply(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventSessionReply(name))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventAgentReply", name); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventSessionReply", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].EventAgentReply; f != nil {
+				if f := (*s)[lang].EventSessionReply; f != nil {
 					return f(name)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventAgentReply", name); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventSessionReply", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].EventAgentReply; f != nil {
+				if f := (*s)[Source].EventSessionReply; f != nil {
 					return f(name)
 				}
 			}
@@ -49218,36 +49394,38 @@ func (msgs Messages) EventAgentReply(name string) string {
 	}
 }
 
-// EventAgentMessage says "Message from {name}"
+// EventSessionMessage says "Message from {name}"
 // in the language the app shows under cx.
-func EventAgentMessage(cx *core.Scope, name string) string { return For(cx).EventAgentMessage(name) }
+func EventSessionMessage(cx *core.Scope, name string) string {
+	return For(cx).EventSessionMessage(name)
+}
 
-// EventAgentMessage is the package's EventAgentMessage in the language of msgs.
-func (msgs Messages) EventAgentMessage(name string) string {
+// EventSessionMessage is the package's EventSessionMessage in the language of msgs.
+func (msgs Messages) EventSessionMessage(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventAgentMessage(name))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EventSessionMessage(name))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventAgentMessage", name); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "eventSessionMessage", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].EventAgentMessage; f != nil {
+				if f := (*s)[lang].EventSessionMessage; f != nil {
 					return f(name)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventAgentMessage", name); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "eventSessionMessage", name); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].EventAgentMessage; f != nil {
+				if f := (*s)[Source].EventSessionMessage; f != nil {
 					return f(name)
 				}
 			}
@@ -49746,7 +49924,7 @@ func UsageErrorNoQuota(cx *core.Scope) string { return textFor(cx, textUsageErro
 // UsageErrorNoQuota is the package's UsageErrorNoQuota in the language of msgs.
 func (msgs Messages) UsageErrorNoQuota() string { return msgs.text(textUsageErrorNoQuota) }
 
-// UsageErrorExpired says "Sign-in expired. Open the agent or sign in again."
+// UsageErrorExpired says "Sign-in expired. Open the session or sign in again."
 // in the language the app shows under cx.
 func UsageErrorExpired(cx *core.Scope) string { return textFor(cx, textUsageErrorExpired) }
 
@@ -50317,26 +50495,26 @@ func (msgs Messages) SettingsRemoteDesktopDetail() string {
 	return msgs.text(textSettingsRemoteDesktopDetail)
 }
 
-// SettingsAgentComputerUse says "Let agents control this computer"
+// SettingsSessionComputerUse says "Let sessions control this computer"
 // in the language the app shows under cx.
-func SettingsAgentComputerUse(cx *core.Scope) string {
-	return textFor(cx, textSettingsAgentComputerUse)
+func SettingsSessionComputerUse(cx *core.Scope) string {
+	return textFor(cx, textSettingsSessionComputerUse)
 }
 
-// SettingsAgentComputerUse is the package's SettingsAgentComputerUse in the language of msgs.
-func (msgs Messages) SettingsAgentComputerUse() string {
-	return msgs.text(textSettingsAgentComputerUse)
+// SettingsSessionComputerUse is the package's SettingsSessionComputerUse in the language of msgs.
+func (msgs Messages) SettingsSessionComputerUse() string {
+	return msgs.text(textSettingsSessionComputerUse)
 }
 
-// SettingsAgentComputerUseDetail says "Agents and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does"
+// SettingsSessionComputerUseDetail says "Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does"
 // in the language the app shows under cx.
-func SettingsAgentComputerUseDetail(cx *core.Scope) string {
-	return textFor(cx, textSettingsAgentComputerUseDetail)
+func SettingsSessionComputerUseDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsSessionComputerUseDetail)
 }
 
-// SettingsAgentComputerUseDetail is the package's SettingsAgentComputerUseDetail in the language of msgs.
-func (msgs Messages) SettingsAgentComputerUseDetail() string {
-	return msgs.text(textSettingsAgentComputerUseDetail)
+// SettingsSessionComputerUseDetail is the package's SettingsSessionComputerUseDetail in the language of msgs.
+func (msgs Messages) SettingsSessionComputerUseDetail() string {
+	return msgs.text(textSettingsSessionComputerUseDetail)
 }
 
 // SettingsRemoteDesktopScreen says "Screen recording"
@@ -50543,7 +50721,7 @@ func DesignImplement(cx *core.Scope) string { return textFor(cx, textDesignImple
 // DesignImplement is the package's DesignImplement in the language of msgs.
 func (msgs Messages) DesignImplement() string { return msgs.text(textDesignImplement) }
 
-// DesignConfirm says "Ask the agent to change project code?"
+// DesignConfirm says "Ask the session to change project code?"
 // in the language the app shows under cx.
 func DesignConfirm(cx *core.Scope) string { return textFor(cx, textDesignConfirm) }
 
@@ -50592,7 +50770,7 @@ func DesignSource(cx *core.Scope) string { return textFor(cx, textDesignSource) 
 // DesignSource is the package's DesignSource in the language of msgs.
 func (msgs Messages) DesignSource() string { return msgs.text(textDesignSource) }
 
-// DesignWaiting says "Waiting for the agent’s file"
+// DesignWaiting says "Waiting for the session’s file"
 // in the language the app shows under cx.
 func DesignWaiting(cx *core.Scope) string { return textFor(cx, textDesignWaiting) }
 
@@ -50606,7 +50784,7 @@ func DesignInvalid(cx *core.Scope) string { return textFor(cx, textDesignInvalid
 // DesignInvalid is the package's DesignInvalid in the language of msgs.
 func (msgs Messages) DesignInvalid() string { return msgs.text(textDesignInvalid) }
 
-// DesignStopped says "The agent stopped without this file"
+// DesignStopped says "The session stopped without this file"
 // in the language the app shows under cx.
 func DesignStopped(cx *core.Scope) string { return textFor(cx, textDesignStopped) }
 
@@ -50727,6 +50905,336 @@ func DesignNoFiles(cx *core.Scope) string { return textFor(cx, textDesignNoFiles
 
 // DesignNoFiles is the package's DesignNoFiles in the language of msgs.
 func (msgs Messages) DesignNoFiles() string { return msgs.text(textDesignNoFiles) }
+
+// DesignLogo says "Logo"
+// in the language the app shows under cx.
+func DesignLogo(cx *core.Scope) string { return textFor(cx, textDesignLogo) }
+
+// DesignLogo is the package's DesignLogo in the language of msgs.
+func (msgs Messages) DesignLogo() string { return msgs.text(textDesignLogo) }
+
+// DesignLogoBrief says "Product name, purpose and style. Name reference pictures by their path in the workspace."
+// in the language the app shows under cx.
+func DesignLogoBrief(cx *core.Scope) string { return textFor(cx, textDesignLogoBrief) }
+
+// DesignLogoBrief is the package's DesignLogoBrief in the language of msgs.
+func (msgs Messages) DesignLogoBrief() string { return msgs.text(textDesignLogoBrief) }
+
+// DesignLogoPage says "Show page"
+// in the language the app shows under cx.
+func DesignLogoPage(cx *core.Scope) string { return textFor(cx, textDesignLogoPage) }
+
+// DesignLogoPage is the package's DesignLogoPage in the language of msgs.
+func (msgs Messages) DesignLogoPage() string { return msgs.text(textDesignLogoPage) }
+
+// DesignLogoIcons says "Show icons"
+// in the language the app shows under cx.
+func DesignLogoIcons(cx *core.Scope) string { return textFor(cx, textDesignLogoIcons) }
+
+// DesignLogoIcons is the package's DesignLogoIcons in the language of msgs.
+func (msgs Messages) DesignLogoIcons() string { return msgs.text(textDesignLogoIcons) }
+
+// DesignLogoExport says "Export icons"
+// in the language the app shows under cx.
+func DesignLogoExport(cx *core.Scope) string { return textFor(cx, textDesignLogoExport) }
+
+// DesignLogoExport is the package's DesignLogoExport in the language of msgs.
+func (msgs Messages) DesignLogoExport() string { return msgs.text(textDesignLogoExport) }
+
+// DesignLogoNone says "This page has no logo that icons can be made from."
+// in the language the app shows under cx.
+func DesignLogoNone(cx *core.Scope) string { return textFor(cx, textDesignLogoNone) }
+
+// DesignLogoNone is the package's DesignLogoNone in the language of msgs.
+func (msgs Messages) DesignLogoNone() string { return msgs.text(textDesignLogoNone) }
+
+// LogoDock says "Dock"
+// in the language the app shows under cx.
+func LogoDock(cx *core.Scope) string { return textFor(cx, textLogoDock) }
+
+// LogoDock is the package's LogoDock in the language of msgs.
+func (msgs Messages) LogoDock() string { return msgs.text(textLogoDock) }
+
+// LogoTaskbar says "Taskbar"
+// in the language the app shows under cx.
+func LogoTaskbar(cx *core.Scope) string { return textFor(cx, textLogoTaskbar) }
+
+// LogoTaskbar is the package's LogoTaskbar in the language of msgs.
+func (msgs Messages) LogoTaskbar() string { return msgs.text(textLogoTaskbar) }
+
+// LogoSkipped says "Not exported: {formats}"
+// in the language the app shows under cx.
+func LogoSkipped(cx *core.Scope, formats string) string { return For(cx).LogoSkipped(formats) }
+
+// LogoSkipped is the package's LogoSkipped in the language of msgs.
+func (msgs Messages) LogoSkipped(formats string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LogoSkipped(formats))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "logoSkipped", formats); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LogoSkipped; f != nil {
+					return f(formats)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "logoSkipped", formats); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LogoSkipped; f != nil {
+					return f(formats)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Not exported: " + msgs.arg(formats)
+		case "ja":
+			return "書き出されません：" + formats
+		case "zh-Hans":
+			return "不会导出：" + formats
+		}
+	}
+}
+
+// LogoBadCanvas says "The drawing area must be 0 0 1024 1024."
+// in the language the app shows under cx.
+func LogoBadCanvas(cx *core.Scope) string { return textFor(cx, textLogoBadCanvas) }
+
+// LogoBadCanvas is the package's LogoBadCanvas in the language of msgs.
+func (msgs Messages) LogoBadCanvas() string { return msgs.text(textLogoBadCanvas) }
+
+// LogoNoBackground says "The background layer is missing or empty."
+// in the language the app shows under cx.
+func LogoNoBackground(cx *core.Scope) string { return textFor(cx, textLogoNoBackground) }
+
+// LogoNoBackground is the package's LogoNoBackground in the language of msgs.
+func (msgs Messages) LogoNoBackground() string { return msgs.text(textLogoNoBackground) }
+
+// LogoNoForeground says "The mark’s layer is missing or empty."
+// in the language the app shows under cx.
+func LogoNoForeground(cx *core.Scope) string { return textFor(cx, textLogoNoForeground) }
+
+// LogoNoForeground is the package's LogoNoForeground in the language of msgs.
+func (msgs Messages) LogoNoForeground() string { return msgs.text(textLogoNoForeground) }
+
+// LogoLoose says "{part} is outside the background and mark layers."
+// in the language the app shows under cx.
+func LogoLoose(cx *core.Scope, part string) string { return For(cx).LogoLoose(part) }
+
+// LogoLoose is the package's LogoLoose in the language of msgs.
+func (msgs Messages) LogoLoose(part string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LogoLoose(part))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "logoLoose", part); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LogoLoose; f != nil {
+					return f(part)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "logoLoose", part); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LogoLoose; f != nil {
+					return f(part)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(part) + " is outside the background and mark layers."
+		case "ja":
+			return part + " が背景とマークのレイヤーの外にあります。"
+		case "zh-Hans":
+			return part + " 不在背景层或图形层中。"
+		}
+	}
+}
+
+// LogoUnsupported says "{part} cannot be used in icon files."
+// in the language the app shows under cx.
+func LogoUnsupported(cx *core.Scope, part string) string { return For(cx).LogoUnsupported(part) }
+
+// LogoUnsupported is the package's LogoUnsupported in the language of msgs.
+func (msgs Messages) LogoUnsupported(part string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LogoUnsupported(part))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "logoUnsupported", part); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LogoUnsupported; f != nil {
+					return f(part)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "logoUnsupported", part); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LogoUnsupported; f != nil {
+					return f(part)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(part) + " cannot be used in icon files."
+		case "ja":
+			return part + " はアイコンファイルでは使えません。"
+		case "zh-Hans":
+			return "图标文件不支持 " + part + "。"
+		}
+	}
+}
+
+// LogoExternal says "{part} refers to something outside the drawing."
+// in the language the app shows under cx.
+func LogoExternal(cx *core.Scope, part string) string { return For(cx).LogoExternal(part) }
+
+// LogoExternal is the package's LogoExternal in the language of msgs.
+func (msgs Messages) LogoExternal(part string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LogoExternal(part))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "logoExternal", part); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LogoExternal; f != nil {
+					return f(part)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "logoExternal", part); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LogoExternal; f != nil {
+					return f(part)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(part) + " refers to something outside the drawing."
+		case "ja":
+			return part + " が図の外部を参照しています。"
+		case "zh-Hans":
+			return part + " 引用了图形以外的内容。"
+		}
+	}
+}
+
+// LogoBroken says "The drawing cannot be read: {reason}"
+// in the language the app shows under cx.
+func LogoBroken(cx *core.Scope, reason string) string { return For(cx).LogoBroken(reason) }
+
+// LogoBroken is the package's LogoBroken in the language of msgs.
+func (msgs Messages) LogoBroken(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LogoBroken(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "logoBroken", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LogoBroken; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "logoBroken", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LogoBroken; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The drawing cannot be read: " + msgs.arg(reason)
+		case "ja":
+			return "図を読み込めません：" + reason
+		case "zh-Hans":
+			return "无法读取图形：" + reason
+		}
+	}
+}
+
+// LogoSeeThrough says "The background does not fill the square."
+// in the language the app shows under cx.
+func LogoSeeThrough(cx *core.Scope) string { return textFor(cx, textLogoSeeThrough) }
+
+// LogoSeeThrough is the package's LogoSeeThrough in the language of msgs.
+func (msgs Messages) LogoSeeThrough() string { return msgs.text(textLogoSeeThrough) }
+
+// LogoCut says "The mark reaches the edge or the rounded corners."
+// in the language the app shows under cx.
+func LogoCut(cx *core.Scope) string { return textFor(cx, textLogoCut) }
+
+// LogoCut is the package's LogoCut in the language of msgs.
+func (msgs Messages) LogoCut() string { return msgs.text(textLogoCut) }
+
+// LogoOutsideSafe says "The mark leaves the area that every Android phone shows."
+// in the language the app shows under cx.
+func LogoOutsideSafe(cx *core.Scope) string { return textFor(cx, textLogoOutsideSafe) }
+
+// LogoOutsideSafe is the package's LogoOutsideSafe in the language of msgs.
+func (msgs Messages) LogoOutsideSafe() string { return msgs.text(textLogoOutsideSafe) }
+
+// LogoFaint says "At 16 px the mark hardly stands out from the background."
+// in the language the app shows under cx.
+func LogoFaint(cx *core.Scope) string { return textFor(cx, textLogoFaint) }
+
+// LogoFaint is the package's LogoFaint in the language of msgs.
+func (msgs Messages) LogoFaint() string { return msgs.text(textLogoFaint) }
 
 // NavigationBack says "Back"
 // in the language the app shows under cx.
@@ -53501,7 +54009,7 @@ func (msgs Messages) StudioLevel5LoungePitch() string { return msgs.text(textStu
 // PetTitle says "Desktop pet"
 // in the language the app shows under cx.
 //
-// The setting that shows a small character on the desktop that acts out what the agents are doing.
+// The setting that shows a small character on the desktop that acts out what the sessions are doing.
 func PetTitle(cx *core.Scope) string { return textFor(cx, textPetTitle) }
 
 // PetTitle is the package's PetTitle in the language of msgs.
@@ -57618,7 +58126,7 @@ func (msgs Messages) ShellOnboardHeadcount(count int) string {
 	}
 }
 
-// ShellOnboardWorkLanguage says "Agents write in"
+// ShellOnboardWorkLanguage says "Sessions write in"
 // in the language the app shows under cx.
 func ShellOnboardWorkLanguage(cx *core.Scope) string {
 	return textFor(cx, textShellOnboardWorkLanguage)
@@ -58079,7 +58587,7 @@ func StudioControlAutoRoom(cx *core.Scope) string { return textFor(cx, textStudi
 // StudioControlAutoRoom is the package's StudioControlAutoRoom in the language of msgs.
 func (msgs Messages) StudioControlAutoRoom() string { return msgs.text(textStudioControlAutoRoom) }
 
-// StudioControlStandalone says "Agent"
+// StudioControlStandalone says "Session"
 // in the language the app shows under cx.
 func StudioControlStandalone(cx *core.Scope) string { return textFor(cx, textStudioControlStandalone) }
 
@@ -59385,7 +59893,7 @@ func (msgs Messages) PhoneAlwaysAllowAsk(tool string) string {
 	}
 }
 
-// PhoneAlwaysAllowScope says "This agent will not ask again before it uses {tool}, whatever it runs with it."
+// PhoneAlwaysAllowScope says "This session will not ask again before it uses {tool}, whatever it runs with it."
 // in the language the app shows under cx.
 func PhoneAlwaysAllowScope(cx *core.Scope, tool string) string {
 	return For(cx).PhoneAlwaysAllowScope(tool)
@@ -59423,11 +59931,11 @@ func (msgs Messages) PhoneAlwaysAllowScope(tool string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "This agent will not ask again before it uses " + msgs.arg(tool) + ", whatever it runs with it."
+			return "This session will not ask again before it uses " + msgs.arg(tool) + ", whatever it runs with it."
 		case "ja":
-			return "このエージェントは今後、内容にかかわらず " + tool + " を使う前に確認しません。"
+			return "このセッションは今後、内容にかかわらず " + tool + " を使う前に確認しません。"
 		case "zh-Hans":
-			return "此后这个智能体使用 " + tool + " 前不再询问，无论用它执行什么。"
+			return "此后这个会话使用 " + tool + " 前不再询问，无论用它执行什么。"
 		}
 	}
 }
@@ -60897,7 +61405,7 @@ func PhThreadStash(cx *core.Scope) string { return textFor(cx, textPhThreadStash
 // PhThreadStash is the package's PhThreadStash in the language of msgs.
 func (msgs Messages) PhThreadStash() string { return msgs.text(textPhThreadStash) }
 
-// PhThreadSendNew says "Send to a new agent"
+// PhThreadSendNew says "Send to a new session"
 // in the language the app shows under cx.
 func PhThreadSendNew(cx *core.Scope) string { return textFor(cx, textPhThreadSendNew) }
 
@@ -61562,7 +62070,7 @@ func PhThreadCommandRan(cx *core.Scope) string { return textFor(cx, textPhThread
 // PhThreadCommandRan is the package's PhThreadCommandRan in the language of msgs.
 func (msgs Messages) PhThreadCommandRan() string { return msgs.text(textPhThreadCommandRan) }
 
-// PhThreadSubagent says "Started an agent"
+// PhThreadSubagent says "Started a session"
 // in the language the app shows under cx.
 func PhThreadSubagent(cx *core.Scope) string { return textFor(cx, textPhThreadSubagent) }
 
@@ -61956,7 +62464,7 @@ func PhOpsMonthSpend(cx *core.Scope) string { return textFor(cx, textPhOpsMonthS
 // PhOpsMonthSpend is the package's PhOpsMonthSpend in the language of msgs.
 func (msgs Messages) PhOpsMonthSpend() string { return msgs.text(textPhOpsMonthSpend) }
 
-// PhThreadBrief says "Instructions for the agent"
+// PhThreadBrief says "Instructions for the session"
 // in the language the app shows under cx.
 func PhThreadBrief(cx *core.Scope) string { return textFor(cx, textPhThreadBrief) }
 
@@ -62222,7 +62730,7 @@ func PhWorkOptions(cx *core.Scope) string { return textFor(cx, textPhWorkOptions
 // PhWorkOptions is the package's PhWorkOptions in the language of msgs.
 func (msgs Messages) PhWorkOptions() string { return msgs.text(textPhWorkOptions) }
 
-// PhWorkFind says "Find a person or an agent"
+// PhWorkFind says "Find a person or a session"
 // in the language the app shows under cx.
 func PhWorkFind(cx *core.Scope) string { return textFor(cx, textPhWorkFind) }
 
@@ -62348,19 +62856,19 @@ func PhWorkFree(cx *core.Scope) string { return textFor(cx, textPhWorkFree) }
 // PhWorkFree is the package's PhWorkFree in the language of msgs.
 func (msgs Messages) PhWorkFree() string { return msgs.text(textPhWorkFree) }
 
-// PhWorkAgents says "Agents"
+// PhWorkSessions says "Sessions"
 // in the language the app shows under cx.
-func PhWorkAgents(cx *core.Scope) string { return textFor(cx, textPhWorkAgents) }
+func PhWorkSessions(cx *core.Scope) string { return textFor(cx, textPhWorkSessions) }
 
-// PhWorkAgents is the package's PhWorkAgents in the language of msgs.
-func (msgs Messages) PhWorkAgents() string { return msgs.text(textPhWorkAgents) }
+// PhWorkSessions is the package's PhWorkSessions in the language of msgs.
+func (msgs Messages) PhWorkSessions() string { return msgs.text(textPhWorkSessions) }
 
-// PhWorkNewAgent says "New agent"
+// PhWorkNewSession says "New session"
 // in the language the app shows under cx.
-func PhWorkNewAgent(cx *core.Scope) string { return textFor(cx, textPhWorkNewAgent) }
+func PhWorkNewSession(cx *core.Scope) string { return textFor(cx, textPhWorkNewSession) }
 
-// PhWorkNewAgent is the package's PhWorkNewAgent in the language of msgs.
-func (msgs Messages) PhWorkNewAgent() string { return msgs.text(textPhWorkNewAgent) }
+// PhWorkNewSession is the package's PhWorkNewSession in the language of msgs.
+func (msgs Messages) PhWorkNewSession() string { return msgs.text(textPhWorkNewSession) }
 
 // PhWorkImport says "Import a session"
 // in the language the app shows under cx.
@@ -62923,12 +63431,12 @@ func PhSettingsCode(cx *core.Scope) string { return textFor(cx, textPhSettingsCo
 // PhSettingsCode is the package's PhSettingsCode in the language of msgs.
 func (msgs Messages) PhSettingsCode() string { return msgs.text(textPhSettingsCode) }
 
-// PhSettingsAgents says "Agents"
+// PhSettingsSessions says "Sessions"
 // in the language the app shows under cx.
-func PhSettingsAgents(cx *core.Scope) string { return textFor(cx, textPhSettingsAgents) }
+func PhSettingsSessions(cx *core.Scope) string { return textFor(cx, textPhSettingsSessions) }
 
-// PhSettingsAgents is the package's PhSettingsAgents in the language of msgs.
-func (msgs Messages) PhSettingsAgents() string { return msgs.text(textPhSettingsAgents) }
+// PhSettingsSessions is the package's PhSettingsSessions in the language of msgs.
+func (msgs Messages) PhSettingsSessions() string { return msgs.text(textPhSettingsSessions) }
 
 // PhSettingsConnection says "Connection"
 // in the language the app shows under cx.
@@ -64535,7 +65043,7 @@ func PlacementRestarting(cx *core.Scope) string { return textFor(cx, textPlaceme
 // PlacementRestarting is the package's PlacementRestarting in the language of msgs.
 func (msgs Messages) PlacementRestarting() string { return msgs.text(textPlacementRestarting) }
 
-// PlacementFull says "No automatic tasks: {max} agents run already"
+// PlacementFull says "No automatic tasks: {max} sessions run already"
 // in the language the app shows under cx.
 func PlacementFull(cx *core.Scope, max_ string) string { return For(cx).PlacementFull(max_) }
 
@@ -64571,11 +65079,11 @@ func (msgs Messages) PlacementFull(max_ string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "No automatic tasks: " + msgs.arg(max_) + " agents run already"
+			return "No automatic tasks: " + msgs.arg(max_) + " sessions run already"
 		case "ja":
-			return "自動タスクなし：すでに " + max_ + " 件のエージェントが実行中"
+			return "自動タスクなし：すでに " + max_ + " 件のセッションが実行中"
 		case "zh-Hans":
-			return "不接收自动任务：已有 " + max_ + " 个智能体在运行"
+			return "不接收自动任务：已有 " + max_ + " 个会话在运行"
 		}
 	}
 }
@@ -64767,49 +65275,49 @@ func (msgs Messages) PlacementUsed(percent string) string {
 	}
 }
 
-// PlacementAgents says "{running} of {max} agents"
+// PlacementSessions says "{running} of {max} sessions"
 // in the language the app shows under cx.
-func PlacementAgents(cx *core.Scope, running string, max_ string) string {
-	return For(cx).PlacementAgents(running, max_)
+func PlacementSessions(cx *core.Scope, running string, max_ string) string {
+	return For(cx).PlacementSessions(running, max_)
 }
 
-// PlacementAgents is the package's PlacementAgents in the language of msgs.
-func (msgs Messages) PlacementAgents(running string, max_ string) string {
+// PlacementSessions is the package's PlacementSessions in the language of msgs.
+func (msgs Messages) PlacementSessions(running string, max_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PlacementAgents(running, max_))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PlacementSessions(running, max_))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "placementAgents", running, max_); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "placementSessions", running, max_); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].PlacementAgents; f != nil {
+				if f := (*s)[lang].PlacementSessions; f != nil {
 					return f(running, max_)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "placementAgents", running, max_); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "placementSessions", running, max_); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].PlacementAgents; f != nil {
+				if f := (*s)[Source].PlacementSessions; f != nil {
 					return f(running, max_)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return msgs.arg(running) + " of " + msgs.arg(max_) + " agents"
+			return msgs.arg(running) + " of " + msgs.arg(max_) + " sessions"
 		case "ja":
-			return "エージェント " + running + " / " + max_
+			return "セッション " + running + " / " + max_
 		case "zh-Hans":
-			return "智能体 " + running + "/" + max_
+			return "会话 " + running + "/" + max_
 		}
 	}
 }
@@ -64859,6 +65367,213 @@ func (msgs Messages) PlacementQueued(count string) string {
 	}
 }
 
+// PlacementOutdated says "No automatic tasks: its daemon needs an update"
+// in the language the app shows under cx.
+func PlacementOutdated(cx *core.Scope) string { return textFor(cx, textPlacementOutdated) }
+
+// PlacementOutdated is the package's PlacementOutdated in the language of msgs.
+func (msgs Messages) PlacementOutdated() string { return msgs.text(textPlacementOutdated) }
+
+// PlacementNotLinked says "No automatic tasks: not linked to the current computer"
+// in the language the app shows under cx.
+func PlacementNotLinked(cx *core.Scope) string { return textFor(cx, textPlacementNotLinked) }
+
+// PlacementNotLinked is the package's PlacementNotLinked in the language of msgs.
+func (msgs Messages) PlacementNotLinked() string { return msgs.text(textPlacementNotLinked) }
+
+// PlacementLimits says "Limits: CPU {cpu}, memory {memory}, {disk} disk free"
+// in the language the app shows under cx.
+func PlacementLimits(cx *core.Scope, cpu string, memory string, disk string) string {
+	return For(cx).PlacementLimits(cpu, memory, disk)
+}
+
+// PlacementLimits is the package's PlacementLimits in the language of msgs.
+func (msgs Messages) PlacementLimits(cpu string, memory string, disk string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PlacementLimits(cpu, memory, disk))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "placementLimits", cpu, memory, disk); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PlacementLimits; f != nil {
+					return f(cpu, memory, disk)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "placementLimits", cpu, memory, disk); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PlacementLimits; f != nil {
+					return f(cpu, memory, disk)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Limits: CPU " + msgs.arg(cpu) + ", memory " + msgs.arg(memory) + ", " + msgs.arg(disk) + " disk free"
+		case "ja":
+			return "上限：CPU " + cpu + "、メモリ " + memory + "、ディスクの空き " + disk
+		case "zh-Hans":
+			return "上限：CPU " + cpu + "，内存 " + memory + "，保留磁盘 " + disk
+		}
+	}
+}
+
+// NodeDrainTitle says "Drain the daemon with PID {pid} on {host}?"
+// in the language the app shows under cx.
+func NodeDrainTitle(cx *core.Scope, pid string, host string) string {
+	return For(cx).NodeDrainTitle(pid, host)
+}
+
+// NodeDrainTitle is the package's NodeDrainTitle in the language of msgs.
+func (msgs Messages) NodeDrainTitle(pid string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NodeDrainTitle(pid, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "nodeDrainTitle", pid, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NodeDrainTitle; f != nil {
+					return f(pid, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "nodeDrainTitle", pid, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NodeDrainTitle; f != nil {
+					return f(pid, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Drain the daemon with PID " + msgs.arg(pid) + " on " + msgs.arg(host) + "?"
+		case "ja":
+			return host + " のデーモン（PID " + pid + "）を入れ替えますか？"
+		case "zh-Hans":
+			return "要排空 " + host + " 上 PID 为 " + pid + " 的守护进程吗？"
+		}
+	}
+}
+
+// NodeRollBackTitle says "Roll back {host} to v{version}?"
+// in the language the app shows under cx.
+func NodeRollBackTitle(cx *core.Scope, host string, version string) string {
+	return For(cx).NodeRollBackTitle(host, version)
+}
+
+// NodeRollBackTitle is the package's NodeRollBackTitle in the language of msgs.
+func (msgs Messages) NodeRollBackTitle(host string, version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NodeRollBackTitle(host, version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "nodeRollBackTitle", host, version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NodeRollBackTitle; f != nil {
+					return f(host, version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "nodeRollBackTitle", host, version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NodeRollBackTitle; f != nil {
+					return f(host, version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Roll back " + msgs.arg(host) + " to v" + msgs.arg(version) + "?"
+		case "ja":
+			return host + " を v" + version + " に戻しますか？"
+		case "zh-Hans":
+			return "要将 " + host + " 回退到 v" + version + " 吗？"
+		}
+	}
+}
+
+// NodeUpdateTitle says "Update the daemon on {host} now?"
+// in the language the app shows under cx.
+func NodeUpdateTitle(cx *core.Scope, host string) string { return For(cx).NodeUpdateTitle(host) }
+
+// NodeUpdateTitle is the package's NodeUpdateTitle in the language of msgs.
+func (msgs Messages) NodeUpdateTitle(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NodeUpdateTitle(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "nodeUpdateTitle", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NodeUpdateTitle; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "nodeUpdateTitle", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NodeUpdateTitle; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Update the daemon on " + msgs.arg(host) + " now?"
+		case "ja":
+			return host + " のデーモンを今すぐ更新しますか？"
+		case "zh-Hans":
+			return "要立即更新 " + host + " 上的守护进程吗？"
+		}
+	}
+}
+
+// NodeUpdateText says "Kaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect."
+// in the language the app shows under cx.
+func NodeUpdateText(cx *core.Scope) string { return textFor(cx, textNodeUpdateText) }
+
+// NodeUpdateText is the package's NodeUpdateText in the language of msgs.
+func (msgs Messages) NodeUpdateText() string { return msgs.text(textNodeUpdateText) }
+
 // SettingsPlacement says "Automatic tasks"
 // in the language the app shows under cx.
 func SettingsPlacement(cx *core.Scope) string { return textFor(cx, textSettingsPlacement) }
@@ -64884,12 +65599,16 @@ func (msgs Messages) SettingsPlacementAcceptDetail() string {
 	return msgs.text(textSettingsPlacementAcceptDetail)
 }
 
-// SettingsPlacementAgents says "Agents at once"
+// SettingsPlacementSessions says "Sessions at once"
 // in the language the app shows under cx.
-func SettingsPlacementAgents(cx *core.Scope) string { return textFor(cx, textSettingsPlacementAgents) }
+func SettingsPlacementSessions(cx *core.Scope) string {
+	return textFor(cx, textSettingsPlacementSessions)
+}
 
-// SettingsPlacementAgents is the package's SettingsPlacementAgents in the language of msgs.
-func (msgs Messages) SettingsPlacementAgents() string { return msgs.text(textSettingsPlacementAgents) }
+// SettingsPlacementSessions is the package's SettingsPlacementSessions in the language of msgs.
+func (msgs Messages) SettingsPlacementSessions() string {
+	return msgs.text(textSettingsPlacementSessions)
+}
 
 // SettingsPlacementCPU says "CPU limit"
 // in the language the app shows under cx.

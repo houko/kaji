@@ -21,8 +21,8 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 			d.sendSessionReply(client, protocol.MsgBackgroundWorkListResp, sm.RequestID, nil, err)
 			return true
 		}
-		items, err := d.agents.ListBackgroundWork(req.AgentID)
-		d.sendSessionReply(client, protocol.MsgBackgroundWorkListResp, sm.RequestID, protocol.BackgroundWorkListResponse{AgentID: req.AgentID, Items: items}, err)
+		items, err := d.sessions.ListBackgroundWork(req.SessionID)
+		d.sendSessionReply(client, protocol.MsgBackgroundWorkListResp, sm.RequestID, protocol.BackgroundWorkListResponse{SessionID: req.SessionID, Items: items}, err)
 		return true
 
 	case protocol.MsgBackgroundWorkStopReq:
@@ -31,8 +31,8 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 			d.sendSessionReply(client, protocol.MsgBackgroundWorkStopResp, sm.RequestID, nil, err)
 			return true
 		}
-		err := d.agents.StopBackgroundWork(ctx, req)
-		d.sendSessionReply(client, protocol.MsgBackgroundWorkStopResp, sm.RequestID, protocol.BackgroundWorkStopResponse{AgentID: req.AgentID, ItemID: req.ItemID, Stopped: err == nil}, err)
+		err := d.sessions.StopBackgroundWork(ctx, req)
+		d.sendSessionReply(client, protocol.MsgBackgroundWorkStopResp, sm.RequestID, protocol.BackgroundWorkStopResponse{SessionID: req.SessionID, ItemID: req.ItemID, Stopped: err == nil}, err)
 		return true
 
 	case protocol.MsgProviderSubagentsListReq:
@@ -41,8 +41,8 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 			d.sendSessionReply(client, protocol.MsgProviderSubagentsListResp, sm.RequestID, nil, err)
 			return true
 		}
-		subs, err := d.agents.ListProviderSubagents(req)
-		d.sendSessionReply(client, protocol.MsgProviderSubagentsListResp, sm.RequestID, protocol.ProviderSubagentListResponse{ParentAgentID: req.ParentAgentID, Subagents: subs}, err)
+		subs, err := d.sessions.ListProviderSubagents(req)
+		d.sendSessionReply(client, protocol.MsgProviderSubagentsListResp, sm.RequestID, protocol.ProviderSubagentListResponse{ParentSessionID: req.ParentSessionID, Subagents: subs}, err)
 		return true
 
 	case protocol.MsgProviderSubagentTimelineReq:
@@ -51,7 +51,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 			d.sendSessionReply(client, protocol.MsgProviderSubagentTimelineResp, sm.RequestID, nil, err)
 			return true
 		}
-		resp, err := d.agents.FetchProviderSubagentTimeline(req)
+		resp, err := d.sessions.FetchProviderSubagentTimeline(req)
 		d.sendSessionReply(client, protocol.MsgProviderSubagentTimelineResp, sm.RequestID, resp, err)
 		return true
 
@@ -61,18 +61,18 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 			d.sendSessionReply(client, protocol.MsgProviderSubagentsDismissResp, sm.RequestID, nil, err)
 			return true
 		}
-		ag, err := d.agents.DismissProviderSubagents(req)
+		ag, err := d.sessions.DismissProviderSubagents(req)
 		d.sendSessionReply(client, protocol.MsgProviderSubagentsDismissResp, sm.RequestID, ag, err)
 		return true
 
-	case protocol.MsgAgentDetachReq:
-		var req protocol.DetachAgentRequest
+	case protocol.MsgSessionDetachReq:
+		var req protocol.DetachSessionRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentDetachResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionDetachResp, sm.RequestID, nil, err)
 			return true
 		}
-		ag, err := d.agents.Detach(req.AgentID)
-		d.sendSessionReply(client, protocol.MsgAgentDetachResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.Detach(req.SessionID)
+		d.sendSessionReply(client, protocol.MsgSessionDetachResp, sm.RequestID, ag, err)
 		return true
 
 	case protocol.MsgArchiveFinishedSubagentsReq:
@@ -81,7 +81,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 			d.sendSessionReply(client, protocol.MsgArchiveFinishedSubagentsResp, sm.RequestID, nil, err)
 			return true
 		}
-		resp, err := d.agents.ArchiveFinishedSubagents(req.ParentAgentID)
+		resp, err := d.sessions.ArchiveFinishedSubagents(req.ParentSessionID)
 		d.sendSessionReply(client, protocol.MsgArchiveFinishedSubagentsResp, sm.RequestID, resp, err)
 		return true
 	}

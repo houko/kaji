@@ -1,4 +1,4 @@
-// Package workerlink is how a daemon reaches its worker processes, which run agents and terminals and outlive it.
+// Package workerlink is how a daemon reaches its worker processes, which run sessions and terminals and outlive it.
 package workerlink
 
 import (

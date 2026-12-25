@@ -42,7 +42,7 @@ func chatSearchSheet(cx *core.Scope, app *state.AppState) core.Node {
 				})
 			}},
 			core.Each(app.ChatSearchResults.Get, func(m protocol.ChatSearchMatch) string {
-				return fmt.Sprintf("%s:%d:%s:%s", m.AgentID, m.Sequence, m.MatchKind, m.Path)
+				return fmt.Sprintf("%s:%d:%s:%s", m.SessionID, m.Sequence, m.MatchKind, m.Path)
 			}, func(cx *core.Scope, item func() protocol.ChatSearchMatch, _ func() int) core.Node {
 				return chatMatchRow(cx, app, places.Get, item)
 			}),
@@ -64,9 +64,9 @@ func chatMatchRow(cx *core.Scope, app *state.AppState, places func() map[string]
 	shown := func(text func() string, tint func() core.Color, lines int) core.Node {
 		return core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(text, phone.TypeBody, tint, lines) }}
 	}
-	return searchRow{TestID: "chat-search-result-" + m.AgentID + "-" + strconv.FormatInt(m.Sequence, 10),
+	return searchRow{TestID: "chat-search-result-" + m.SessionID + "-" + strconv.FormatInt(m.Sequence, 10),
 		Mark:   theme.ProviderMark{Provider: m.Provider, Extends: app.ProviderExtends(m.Provider), Size: 20},
-		Title:  func() string { return item().AgentTitle },
+		Title:  func() string { return item().SessionTitle },
 		Aside:  func() string { return searchDate(cx, item().Timestamp) },
 		Lines:  []core.Node{shown(place, colors.Faint, 1), shown(line, colors.Muted, 2)},
 		Detail: func() string { return strings.Trim(place()+", "+line(), ", ") },

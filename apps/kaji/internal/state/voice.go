@@ -34,24 +34,24 @@ const dictationChunkSamples = 1600
 // SpeechState holds client-side streaming dictation, voice-mode routing, and the local model list.
 type SpeechState struct {
 	Phase       *core.Signal[string]
-	UseAgent    *core.Signal[bool]
+	UseSession  *core.Signal[bool]
 	LocalModels *core.Signal[[]protocol.LocalSpeechModel]
 	LocalStatus *core.Signal[string]
 	startLocal  func()
 	stopLocal   func(commit bool)
 
-	mu           sync.Mutex
-	utterance    *utteranceStream
-	epoch        int // counts the ends of dictation, so that what a recording hears later is dropped (UI goroutine)
-	voiceAgentID string
-	polling      bool
+	mu             sync.Mutex
+	utterance      *utteranceStream
+	epoch          int // counts the ends of dictation, so that what a recording hears later is dropped (UI goroutine)
+	voiceSessionID string
+	polling        bool
 }
 
 func newSpeechState(cx *core.Scope) *SpeechState {
 	return &SpeechState{
 		Phase:       core.NewSignal(cx, VoicePhaseIdle),
 		LocalStatus: core.NewSignal(cx, ""),
-		UseAgent:    core.NewSignal(cx, false),
+		UseSession:  core.NewSignal(cx, false),
 		LocalModels: core.NewSignalFunc(cx, []protocol.LocalSpeechModel(nil), nil),
 	}
 }
@@ -63,22 +63,22 @@ func (sp *SpeechState) CancelLocalDictation() {
 	}
 }
 
-// VoiceAgentID returns the hidden voice-mode orchestration agent, if one is known.
-func (sp *SpeechState) VoiceAgentID() string {
+// VoiceSessionID returns the hidden voice-mode orchestration session, if one is known.
+func (sp *SpeechState) VoiceSessionID() string {
 	sp.mu.Lock()
 	defer sp.mu.Unlock()
-	return sp.voiceAgentID
+	return sp.voiceSessionID
 }
 
-// trackVoiceAgent records the voice-mode orchestration agent and reports whether a snapshot belongs to it, so agent lists can hide it.
-func (s *AppState) trackVoiceAgent(a protocol.AgentSnapshot) bool {
-	if a.Labels[protocol.VoiceAgentLabel] == "" {
+// trackVoiceSession records the voice-mode orchestration session and reports whether a snapshot belongs to it, so session lists can hide it.
+func (s *AppState) trackVoiceSession(a protocol.SessionSnapshot) bool {
+	if a.Labels[protocol.VoiceSessionLabel] == "" {
 		return false
 	}
 	if !a.Archived {
 		s.Speech.mu.Lock()
-		if s.Speech.voiceAgentID == "" {
-			s.Speech.voiceAgentID = a.ID
+		if s.Speech.voiceSessionID == "" {
+			s.Speech.voiceSessionID = a.ID
 		}
 		s.Speech.mu.Unlock()
 	}
@@ -262,7 +262,7 @@ func (s *AppState) finishTranscript(draft *dictationDraft, text string, err erro
 	s.deliverTranscript(draft, text)
 }
 
-// deliverTranscript writes a final transcript into the composer, or in voice mode submits it to the selected agent or the voice assistant agent.
+// deliverTranscript writes a final transcript into the composer, or in voice mode submits it to the selected session or the voice assistant session.
 func (s *AppState) deliverTranscript(draft *dictationDraft, text string) {
 	text = strings.TrimSpace(text)
 	if text == "" || !draft.live() {
@@ -276,7 +276,7 @@ func (s *AppState) deliverTranscript(draft *dictationDraft, text string) {
 		return
 	}
 	s.Speech.Phase.Set(VoicePhaseWaiting)
-	if s.Speech.UseAgent.GetUntracked() {
+	if s.Speech.UseSession.GetUntracked() {
 		s.SendVoiceUtterance(text)
 		return
 	}
@@ -284,8 +284,8 @@ func (s *AppState) deliverTranscript(draft *dictationDraft, text string) {
 	s.SendPrompt(s.ComposerDraft.GetUntracked())
 }
 
-// voiceTurnEnded leaves the waiting phase once the agent a voice utterance went to finishes, fails, or is canceled.
-func (s *AppState) voiceTurnEnded(ev protocol.AgentStreamEvent) {
+// voiceTurnEnded leaves the waiting phase once the session a voice utterance went to finishes, fails, or is canceled.
+func (s *AppState) voiceTurnEnded(ev protocol.SessionStreamEvent) {
 	switch ev.Type {
 	case protocol.StreamTurnCompleted, protocol.StreamTurnFailed, protocol.StreamTurnCanceled:
 	default:
@@ -294,7 +294,7 @@ func (s *AppState) voiceTurnEnded(ev protocol.AgentStreamEvent) {
 	if s.Speech.Phase.GetUntracked() != VoicePhaseWaiting {
 		return
 	}
-	if ev.AgentID != s.SelectedAgentID.GetUntracked() && ev.AgentID != s.Speech.VoiceAgentID() {
+	if ev.SessionID != s.SelectedSessionID.GetUntracked() && ev.SessionID != s.Speech.VoiceSessionID() {
 		return
 	}
 	s.finishUtteranceUI()
@@ -305,7 +305,7 @@ func wrapSpokenInput(text string) string {
 	return "<spoken-input>\n" + text + "\n</spoken-input>\n<instruction>This message was spoken by the user. Reply in concise plain language because your reply is read aloud.</instruction>"
 }
 
-// SendVoiceUtterance routes a voice-mode utterance to the workspace's hidden voice assistant agent, creating it on first use.
+// SendVoiceUtterance routes a voice-mode utterance to the workspace's hidden voice assistant session, creating it on first use.
 func (s *AppState) SendVoiceUtterance(text string) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
@@ -314,16 +314,16 @@ func (s *AppState) SendVoiceUtterance(text string) {
 		s.finishUtteranceUI()
 		return
 	}
-	req := protocol.VoiceAgentEnsureRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd}
+	req := protocol.VoiceSessionEnsureRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		ag, err := cl.EnsureVoiceAgent(ctx, req)
+		ag, err := cl.EnsureVoiceSession(ctx, req)
 		if err == nil {
 			s.Speech.mu.Lock()
-			s.Speech.voiceAgentID = ag.ID
+			s.Speech.voiceSessionID = ag.ID
 			s.Speech.mu.Unlock()
-			_, err = cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: wrapSpokenInput(text), Queue: true})
+			_, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: wrapSpokenInput(text), Queue: true})
 		}
 		if err != nil {
 			s.Scope.Post(func() {

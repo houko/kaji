@@ -54,7 +54,7 @@ func (w Workspace) IsSnoozed(now time.Time) bool {
 // IsSnoozeIndefinite reports whether a stored wake time means "until woken".
 func IsSnoozeIndefinite(t *time.Time) bool { return t != nil && !t.Before(SnoozeIndefinite) }
 
-// PreviewMaxRunes is how much of a message AgentSnapshot.LastUserText and LastAssistantText keep.
+// PreviewMaxRunes is how much of a message SessionSnapshot.LastUserText and LastAssistantText keep.
 const PreviewMaxRunes = 280
 
 // PreviewText is s on one line, whitespace runs collapsed, cut to PreviewMaxRunes with an ellipsis.

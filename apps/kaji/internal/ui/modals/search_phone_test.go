@@ -23,7 +23,7 @@ import (
 // TestSearchSheetsOnPhone finds a conversation, a line in a file and a model, imports a session into the workspace the list was opened for, and reads the context and the diagnostics, each from the sheet a phone shows. The phone is a small one in large text, where every control is still a full target on the screen.
 func TestSearchSheetsOnPhone(t *testing.T) {
 	t.Setenv("KAJI_METADATA_GENERATION", "manual")
-	// Discovery runs the agents installed on this computer, which write into the home folder below while the test removes it.
+	// Discovery runs the sessions installed on this computer, which write into the home folder below while the test removes it.
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	// The providers look for sessions there.
 	// The tools the daemon looks up may still write to their home when the test ends, which t.TempDir would fail it for.
@@ -49,7 +49,7 @@ func TestSearchSheetsOnPhone(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, "main.go"), []byte("package main\n\nfunc harbor() {}\n// Harbor\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	first, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: folder, Title: "refresh", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Fix the login"}, InitialPrompt: "Why does the lighthouse answer twice?"})
+	first, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: folder, Title: "refresh", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Fix the login"}, InitialPrompt: "Why does the lighthouse answer twice?"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestSearchSheetsOnPhone(t *testing.T) {
 		}}
 	}, nsgotest.Size(320, 640), nsgotest.Idiom(core.IdiomPhone), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", FontScale: 1.3, SafeArea: core.Edges{Top: 20}}))
 	app.WaitUntil(10*time.Second, func() bool {
-		return st.ConnStatus.GetUntracked() == "connected" && len(st.Workspaces.GetUntracked()) == 2 && len(st.Agents.GetUntracked()) == 1 && len(st.Providers.GetUntracked()) > 0
+		return st.ConnStatus.GetUntracked() == "connected" && len(st.Workspaces.GetUntracked()) == 2 && len(st.Sessions.GetUntracked()) == 1 && len(st.Providers.GetUntracked()) > 0
 	})
 	shown := func(name string) {
 		t.Helper()
@@ -93,15 +93,15 @@ func TestSearchSheetsOnPhone(t *testing.T) {
 	app.Press("id:chat-search-input-close")
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:chat-search-input").Text == "" })
 	app.Type("id:chat-search-input", "lighthouse")
-	agent := first.Agent.ID
-	row := "id:chat-search-result-" + agent + "-1"
+	session := first.Session.ID
+	row := "id:chat-search-result-" + session + "-1"
 	app.WaitFor(row, 5*time.Second)
 	app.WaitFor(row+" >> text:Why does the lighthouse answer twice?", 3*time.Second)
 	shown("chat")
 	app.Press(row)
 	app.WaitForGone("id:chat-search-dialog", 3*time.Second)
-	if got := st.SelectedAgentID.GetUntracked(); got != agent {
-		t.Fatalf("the match opened agent %q, want %q", got, agent)
+	if got := st.SelectedSessionID.GetUntracked(); got != session {
+		t.Fatalf("the match opened session %q, want %q", got, session)
 	}
 
 	// The line in a file, with the case ignored until it is asked for.
@@ -146,9 +146,9 @@ func TestSearchSheetsOnPhone(t *testing.T) {
 
 	// A list closed without a choice leaves the workspace alone and forgets what it was opened for; a session chosen leads to the workspace it was opened for.
 	list := func() {
-		st.Sessions.Set([]protocol.ProviderSessionSummary{
-			{Provider: "demo", SessionID: "s1", Cwd: "/srv/harbor", Title: "Move the buoys", UpdatedAt: time.Now().Add(-49 * time.Hour)},
-			{Provider: "demo", SessionID: "s2", Cwd: "/srv/pier", UpdatedAt: time.Now()},
+		st.ProviderSessions.Set([]protocol.ProviderSessionSummary{
+			{Provider: "demo", ProviderSessionID: "s1", Cwd: "/srv/harbor", Title: "Move the buoys", UpdatedAt: time.Now().Add(-49 * time.Hour)},
+			{Provider: "demo", ProviderSessionID: "s2", Cwd: "/srv/pier", UpdatedAt: time.Now()},
 		})
 	}
 	open := func() {
@@ -181,11 +181,11 @@ func TestSearchSheetsOnPhone(t *testing.T) {
 	if got := st.SelectedWorkspaceID.GetUntracked(); got != second.Workspace.ID {
 		t.Fatalf("the import leads to workspace %q, want %q", got, second.Workspace.ID)
 	}
-	agents, err := cl.ListAgents(ctx, "", true)
+	sessions, err := cl.ListSessions(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range agents {
+	for _, a := range sessions {
 		if a.Title == "Move the buoys" && a.WorkspaceID == second.Workspace.ID {
 			return
 		}

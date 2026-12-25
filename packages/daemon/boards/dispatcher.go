@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package boards runs Kanban boards that dispatch work (Alma's boards with agent chats): a card started from To do gets its own worktree workspace and agent, the agent's finished turn moves the card to review with its last words, review sends it back or accepts it, and a board's auto-run keeps a fixed number of cards in progress.
+// Package boards runs Kanban boards that dispatch work (Alma's boards with session chats): a card started from To do gets its own worktree workspace and session, the session's finished turn moves the card to review with its last words, review sends it back or accepts it, and a board's auto-run keeps a fixed number of cards in progress.
 package boards
 
 import (
@@ -8,18 +8,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
+	"math/bits"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// autoRunTick is how often auto-run looks for room without a card or agent change, so a cap that frees up elsewhere (the schedule runner's) is noticed.
+// autoRunTick is how often auto-run looks for room without a card or session change, so a cap that frees up elsewhere (the schedule runner's) is noticed.
 const autoRunTick = time.Minute
 
 // closeTimeout is how long Close waits for the card auto-run is starting. A closing daemon has stopped git by then.
@@ -29,14 +29,14 @@ const closeTimeout = 2 * time.Minute
 type Ops interface {
 	// ProjectExists reports whether a project is registered.
 	ProjectExists(projectID string) bool
-	// StartWorkspace creates the card's worktree workspace in the board's project, with card.WorkspaceID as its ID and card.Title as its title, and its agent with card.AgentID as its ID, which runs the card's prompt and attachments with the card's (else the board's) provider settings.
+	// StartWorkspace creates the card's worktree workspace in the board's project, with card.WorkspaceID as its ID and card.Title as its title, and its session with card.SessionID as its ID, which runs the card's prompt and attachments with the card's (else the board's) provider settings.
 	StartWorkspace(ctx context.Context, board protocol.Board, card protocol.BoardCard) error
-	// Agent returns an agent's snapshot.
-	Agent(agentID string) (protocol.AgentSnapshot, bool)
-	// SendMessage sends an agent a prompt, queued behind a running turn.
-	SendMessage(agentID, text string, attachments []protocol.AgentAttachment) error
-	// LastReply is the agent's latest reply as markdown.
-	LastReply(agentID string) string
+	// Session returns a session's snapshot.
+	Session(sessionID string) (protocol.SessionSnapshot, bool)
+	// SendMessage sends a session a prompt, queued behind a running turn.
+	SendMessage(sessionID, text string, attachments []protocol.SessionAttachment) error
+	// LastReply is the session's latest reply as markdown.
+	LastReply(sessionID string) string
 	// ArchiveWorkspace archives a workspace through the normal archive path, keeping its branch and worktree.
 	ArchiveWorkspace(workspaceID string) error
 	// MirrorWorkspaceStatus shows a card's column on the workspace started for it.
@@ -44,14 +44,14 @@ type Ops interface {
 	// DefaultProvider is the provider of a card when neither it nor its board names one.
 	DefaultProvider() string
 	// ProviderModes lists the modes a provider offers, none when they are not known.
-	ProviderModes(providerID string) []protocol.AgentMode
+	ProviderModes(providerID string) []protocol.SessionMode
 	// ScheduleCapReached reports that the schedule runner holds every global run slot, which pauses auto-run.
 	ScheduleCapReached() bool
 	// Changed broadcasts a board change to clients.
 	Changed(protocol.BoardChanged)
 }
 
-// Dispatcher keeps boards and cards in the store and moves cards as their agents work.
+// Dispatcher keeps boards and cards in the store and moves cards as their sessions work.
 type Dispatcher struct {
 	store *store.Store
 	ops   Ops
@@ -78,7 +78,7 @@ func New(st *store.Store, ops Ops) *Dispatcher {
 	}
 }
 
-// Start runs the auto-run loop: on every card or agent change and once a minute it starts the top To do cards of each auto-run board while it has room.
+// Start runs the auto-run loop: on every card or session change and once a minute it starts the top To do cards of each auto-run board while it has room.
 func (d *Dispatcher) Start() {
 	go func() {
 		defer close(d.done)
@@ -196,7 +196,7 @@ func (d *Dispatcher) fitCards(old, now protocol.Board) ([]protocol.BoardCard, er
 			continue
 		}
 		mode := c.ModeID
-		if len(modes) > 0 && protocol.ResolveAgentMode(modes, mode) == "" {
+		if len(modes) > 0 && protocol.ResolveSessionMode(modes, mode) == "" {
 			mode = ""
 		}
 		if c.Model == "" && mode == c.ModeID {
@@ -212,7 +212,7 @@ func (d *Dispatcher) fitCards(old, now protocol.Board) ([]protocol.BoardCard, er
 	return changed, nil
 }
 
-// DeleteBoard deletes a board and its cards; their workspaces and agents stay.
+// DeleteBoard deletes a board and its cards; their workspaces and sessions stay.
 func (d *Dispatcher) DeleteBoard(boardID string) error {
 	d.mu.Lock()
 	if _, err := d.board(boardID); err != nil {
@@ -287,7 +287,7 @@ func (d *Dispatcher) Card(cardID string) (protocol.BoardCard, error) {
 	return d.withNeedsYou(c), nil
 }
 
-// UpsertCard adds a card last in To do (no ID) or edits a card's title, prompt, attachments and agent overrides.
+// UpsertCard adds a card last in To do (no ID) or edits a card's title, prompt, attachments and session overrides.
 func (d *Dispatcher) UpsertCard(c protocol.BoardCard) (protocol.BoardCard, error) {
 	c, err := protocol.NormalizeBoardCard(c)
 	if err != nil {
@@ -331,7 +331,7 @@ func (d *Dispatcher) UpsertCard(c protocol.BoardCard) (protocol.BoardCard, error
 	return d.withNeedsYou(saved), nil
 }
 
-// DeleteCard deletes a card; its workspace and agent stay.
+// DeleteCard deletes a card; its workspace and session stay.
 func (d *Dispatcher) DeleteCard(cardID string) error {
 	d.mu.Lock()
 	c, err := d.card(cardID)
@@ -386,7 +386,7 @@ func (d *Dispatcher) MoveCard(req protocol.BoardCardMoveRequest) (protocol.Board
 	return d.withNeedsYou(saved), nil
 }
 
-// StartCard starts a To do card: in its own worktree workspace and agent, or with req.AgentID in that agent's chat. The card enters in progress at once; a failed start returns it to To do with the error.
+// StartCard starts a To do card: in its own worktree workspace and session, or with req.SessionID in that session's chat. The card enters in progress at once; a failed start returns it to To do with the error.
 func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartRequest) (protocol.BoardCard, error) {
 	d.mu.Lock()
 	c, err := d.card(req.CardID)
@@ -403,12 +403,12 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 		d.mu.Unlock()
 		return protocol.BoardCard{}, err
 	}
-	var linked protocol.AgentSnapshot
-	if req.AgentID != "" {
-		ag, ok := d.ops.Agent(req.AgentID)
+	var linked protocol.SessionSnapshot
+	if req.SessionID != "" {
+		ag, ok := d.ops.Session(req.SessionID)
 		if !ok || ag.Archived {
 			d.mu.Unlock()
-			return protocol.BoardCard{}, fmt.Errorf("agent %q not found", req.AgentID)
+			return protocol.BoardCard{}, fmt.Errorf("session %q not found", req.SessionID)
 		}
 		linked = ag
 	}
@@ -421,10 +421,10 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 	c.Status, c.Order, c.Error, c.LastMessage = protocol.BoardInProgress, order, "", ""
 	c.StartedAt, c.FinishedAt = &now, nil
 	if linked.ID != "" {
-		c.AgentID, c.WorkspaceID = linked.ID, linked.WorkspaceID
+		c.SessionID, c.WorkspaceID = linked.ID, linked.WorkspaceID
 	} else {
 		// The IDs are chosen up front and saved with the card, so a turn that settles before the creation returns already finds its card.
-		c.WorkspaceID, c.AgentID = "ws-"+uuid.NewString()[:8], "ag-"+uuid.NewString()[:8]
+		c.WorkspaceID, c.SessionID = "ws-"+uuid.NewString()[:8], "se-"+uuid.NewString()[:8]
 	}
 	started, err := d.store.SaveBoardCard(c)
 	d.mu.Unlock()
@@ -456,7 +456,7 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 	}
 	cur.Status, cur.Error, cur.StartedAt = protocol.BoardTodo, runErr.Error(), nil
 	if linked.ID == "" {
-		cur.WorkspaceID, cur.AgentID = "", ""
+		cur.WorkspaceID, cur.SessionID = "", ""
 	}
 	if order, err := d.firstOrder(cur.BoardID, protocol.BoardTodo, cur.ID); err == nil {
 		cur.Order = order
@@ -469,7 +469,7 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 	return protocol.BoardCard{}, runErr
 }
 
-// SendBack returns a card to in progress and sends its agent a message; the card moves first, so the turn the message starts settles it into review again. A failed send puts the card back where it was.
+// SendBack returns a card to in progress and sends its session a message; the card moves first, so the turn the message starts settles it into review again. A failed send puts the card back where it was.
 func (d *Dispatcher) SendBack(req protocol.BoardCardSendBackRequest) (protocol.BoardCard, error) {
 	msg := strings.TrimSpace(req.Message)
 	if msg == "" {
@@ -481,9 +481,9 @@ func (d *Dispatcher) SendBack(req protocol.BoardCardSendBackRequest) (protocol.B
 		d.mu.Unlock()
 		return protocol.BoardCard{}, err
 	}
-	if prev.AgentID == "" {
+	if prev.SessionID == "" {
 		d.mu.Unlock()
-		return protocol.BoardCard{}, errors.New("the card has no agent: start it first")
+		return protocol.BoardCard{}, errors.New("the card has no session: start it first")
 	}
 	c := prev
 	if c.Status != protocol.BoardInProgress {
@@ -499,7 +499,7 @@ func (d *Dispatcher) SendBack(req protocol.BoardCardSendBackRequest) (protocol.B
 		return protocol.BoardCard{}, err
 	}
 	// The message goes out with the card unlocked: a turn that settles right away takes the lock to move the card.
-	if err := d.ops.SendMessage(c.AgentID, msg, nil); err != nil {
+	if err := d.ops.SendMessage(c.SessionID, msg, nil); err != nil {
 		d.mu.Lock()
 		if cur, cerr := d.card(c.ID); cerr == nil && cur.Status == protocol.BoardInProgress {
 			cur.Status, cur.Order, cur.Error, cur.FinishedAt = prev.Status, prev.Order, prev.Error, prev.FinishedAt
@@ -552,28 +552,28 @@ func (d *Dispatcher) Accept(req protocol.BoardCardAcceptRequest) (protocol.Board
 	return d.withNeedsYou(saved), nil
 }
 
-// TurnSettled moves the cards an agent runs when its turn ends without more input waiting: a finished turn puts an in-progress card in review with the agent's last words, a failed one keeps it in progress with the error.
-func (d *Dispatcher) TurnSettled(ev agent.TurnSettled) {
+// TurnSettled moves the cards a session runs when its turn ends without more input waiting: a finished turn puts an in-progress card in review with the session's last words, a failed one keeps it in progress with the error.
+func (d *Dispatcher) TurnSettled(ev session.TurnSettled) {
 	if ev.Continues {
 		return
 	}
-	cards, err := d.store.BoardCardsForAgent(ev.Agent.ID)
+	cards, err := d.store.BoardCardsForSession(ev.Session.ID)
 	if err != nil || len(cards) == 0 {
 		return
 	}
 	reply := ""
 	if !ev.Failed {
-		reply = protocol.BoardCardLastMessage(d.ops.LastReply(ev.Agent.ID))
+		reply = protocol.BoardCardLastMessage(d.ops.LastReply(ev.Session.ID))
 	}
 	var changed []protocol.BoardCard
 	d.mu.Lock()
 	for _, stale := range cards {
 		c, err := d.card(stale.ID)
-		if err != nil || c.AgentID != ev.Agent.ID || (c.Status != protocol.BoardInProgress && c.Status != protocol.BoardInReview) {
+		if err != nil || c.SessionID != ev.Session.ID || (c.Status != protocol.BoardInProgress && c.Status != protocol.BoardInReview) {
 			continue
 		}
 		if ev.Failed {
-			c.Error = nonEmpty(ev.Agent.LastError, "the agent's turn failed")
+			c.Error = nonEmpty(ev.Session.LastError, "the session's turn failed")
 		} else {
 			c.Error = ""
 			if reply != "" {
@@ -681,7 +681,7 @@ func PickAutoRun(cards []protocol.BoardCard, concurrency int) (protocol.BoardCar
 
 // --- Helpers ---
 
-func boardColumnRank(s protocol.WorkspaceBoardStatus) int {
+func boardColumnRank(s protocol.WorkspaceBoardStatus) int32 {
 	switch s {
 	case protocol.BoardTodo:
 		return 0
@@ -696,11 +696,227 @@ func boardColumnRank(s protocol.WorkspaceBoardStatus) int {
 	}
 }
 
+type cardSortKey struct {
+	order   float64
+	rank    int32
+	origIdx int32
+}
+
+const (
+	sortCardsStackCap = 64
+	sortCardsPoolMax  = 16384
+)
+
+var cardSortKeyPool = sync.Pool{
+	New: func() any {
+		s := make([]cardSortKey, 0, 256)
+		return &s
+	},
+}
+
+func cardKeyLess(cards []protocol.BoardCard, a, b cardSortKey) bool {
+	if a.order < b.order {
+		return true
+	}
+	if a.order > b.order {
+		return false
+	}
+	aNaN := a.order != a.order
+	bNaN := b.order != b.order
+	if aNaN != bNaN {
+		return aNaN
+	}
+	if c := cards[a.origIdx].CreatedAt.Compare(cards[b.origIdx].CreatedAt); c != 0 {
+		return c < 0
+	}
+	return a.origIdx < b.origIdx
+}
+
+func insertionSortCardKeys(keys []cardSortKey, cards []protocol.BoardCard) {
+	for i := 1; i < len(keys); i++ {
+		cur := keys[i]
+		j := i - 1
+		for j >= 0 && cardKeyLess(cards, cur, keys[j]) {
+			keys[j+1] = keys[j]
+			j--
+		}
+		keys[j+1] = cur
+	}
+}
+
+func siftDownCardKeys(keys []cardSortKey, cards []protocol.BoardCard, lo, hi int) {
+	root := lo
+	for {
+		child := 2*root + 1
+		if child >= hi {
+			break
+		}
+		if child+1 < hi && cardKeyLess(cards, keys[child], keys[child+1]) {
+			child++
+		}
+		if !cardKeyLess(cards, keys[root], keys[child]) {
+			return
+		}
+		keys[root], keys[child] = keys[child], keys[root]
+		root = child
+	}
+}
+
+func heapSortCardKeys(keys []cardSortKey, cards []protocol.BoardCard) {
+	n := len(keys)
+	for i := (n - 1) / 2; i >= 0; i-- {
+		siftDownCardKeys(keys, cards, i, n)
+	}
+	for i := n - 1; i > 0; i-- {
+		keys[0], keys[i] = keys[i], keys[0]
+		siftDownCardKeys(keys, cards, 0, i)
+	}
+}
+
+func introSortCardKeys(keys []cardSortKey, cards []protocol.BoardCard, limit int) {
+	for len(keys) > 16 {
+		if limit == 0 {
+			heapSortCardKeys(keys, cards)
+			return
+		}
+		limit--
+		// Median-of-three pivot selection.
+		mid := len(keys) / 2
+		last := len(keys) - 1
+		if cardKeyLess(cards, keys[mid], keys[0]) {
+			keys[0], keys[mid] = keys[mid], keys[0]
+		}
+		if cardKeyLess(cards, keys[last], keys[0]) {
+			keys[0], keys[last] = keys[last], keys[0]
+		}
+		if cardKeyLess(cards, keys[last], keys[mid]) {
+			keys[mid], keys[last] = keys[last], keys[mid]
+		}
+		pivot := keys[mid]
+		i, j := 0, last
+		for {
+			for cardKeyLess(cards, keys[i], pivot) {
+				i++
+			}
+			for cardKeyLess(cards, pivot, keys[j]) {
+				j--
+			}
+			if i >= j {
+				break
+			}
+			keys[i], keys[j] = keys[j], keys[i]
+			i++
+			j--
+		}
+		// Recurse on smaller partition, tail-loop on larger partition to bound stack depth.
+		if j+1 < len(keys)-(j+1) {
+			introSortCardKeys(keys[:j+1], cards, limit)
+			keys = keys[j+1:]
+		} else {
+			introSortCardKeys(keys[j+1:], cards, limit)
+			keys = keys[:j+1]
+		}
+	}
+	if len(keys) > 1 {
+		insertionSortCardKeys(keys, cards)
+	}
+}
+
 // SortCards orders cards by column, then Order, then age.
 func SortCards(cards []protocol.BoardCard) {
-	slices.SortStableFunc(cards, func(a, b protocol.BoardCard) int {
-		return cmp.Or(cmp.Compare(boardColumnRank(a.Status), boardColumnRank(b.Status)), cmp.Compare(a.Order, b.Order), a.CreatedAt.Compare(b.CreatedAt))
-	})
+	n := len(cards)
+	if n <= 1 {
+		return
+	}
+	var stackKeys [sortCardsStackCap]cardSortKey
+	var pooled *[]cardSortKey
+	var keys []cardSortKey
+	if n <= sortCardsStackCap {
+		keys = stackKeys[:n]
+	} else {
+		pooled = cardSortKeyPool.Get().(*[]cardSortKey)
+		if cap(*pooled) < n {
+			*pooled = make([]cardSortKey, n)
+		} else {
+			*pooled = (*pooled)[:n]
+		}
+		keys = *pooled
+		defer func() {
+			if cap(*pooled) <= sortCardsPoolMax {
+				cardSortKeyPool.Put(pooled)
+			}
+		}()
+	}
+
+	var counts [4]int
+	sorted := true
+	var prevRank int32
+	var prevOrder float64
+	for i := range cards {
+		r := boardColumnRank(cards[i].Status)
+		ord := cards[i].Order
+		counts[r]++
+		if i > 0 && sorted {
+			if prevRank > r {
+				sorted = false
+			} else if prevRank == r {
+				c := cmp.Compare(prevOrder, ord)
+				if c > 0 || (c == 0 && cards[i-1].CreatedAt.Compare(cards[i].CreatedAt) > 0) {
+					sorted = false
+				}
+			}
+		}
+		prevRank = r
+		prevOrder = ord
+	}
+	if sorted {
+		return
+	}
+
+	// Partition keys directly into the 4 column buckets in O(N) so sorting only compares within each column.
+	var offsets [4]int
+	offsets[1] = counts[0]
+	offsets[2] = offsets[1] + counts[1]
+	offsets[3] = offsets[2] + counts[2]
+	cursor := offsets
+	for i := range cards {
+		r := boardColumnRank(cards[i].Status)
+		pos := cursor[r]
+		cursor[r] = pos + 1
+		keys[pos] = cardSortKey{
+			order:   cards[i].Order,
+			rank:    r,
+			origIdx: int32(i),
+		}
+	}
+
+	for col := 0; col < 4; col++ {
+		if counts[col] > 1 {
+			bucket := keys[offsets[col] : offsets[col]+counts[col]]
+			introSortCardKeys(bucket, cards, 2*bits.Len(uint(len(bucket))))
+		}
+	}
+
+	// Apply permutation in-place via cycle decomposition so each BoardCard is copied at most once.
+	for i := range keys {
+		src := int(keys[i].origIdx)
+		if src < 0 || src == i {
+			keys[i].origIdx = -1
+			continue
+		}
+		tmp := cards[i]
+		cur := i
+		for {
+			next := int(keys[cur].origIdx)
+			keys[cur].origIdx = -1
+			if next == i {
+				cards[cur] = tmp
+				break
+			}
+			cards[cur] = cards[next]
+			cur = next
+		}
+	}
 }
 
 func (d *Dispatcher) board(id string) (protocol.Board, error) {
@@ -769,9 +985,9 @@ func (d *Dispatcher) firstOrder(boardID string, status protocol.WorkspaceBoardSt
 
 func (d *Dispatcher) withNeedsYou(c protocol.BoardCard) protocol.BoardCard {
 	c.NeedsYou = false
-	if c.AgentID != "" {
-		if ag, ok := d.ops.Agent(c.AgentID); ok {
-			c.NeedsYou = protocol.AgentNeedsInput(ag)
+	if c.SessionID != "" {
+		if ag, ok := d.ops.Session(c.SessionID); ok {
+			c.NeedsYou = protocol.SessionNeedsInput(ag)
 		}
 	}
 	return c

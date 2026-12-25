@@ -57,7 +57,7 @@ type TunnelProviderContribution struct {
 	Description string `json:"description,omitempty"`
 }
 
-// ToolContribution is an agent tool definition; execution stays in the plugin process.
+// ToolContribution is a session tool definition; execution stays in the plugin process.
 type ToolContribution struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
@@ -422,7 +422,7 @@ func (p *pluginProcess) handle(msg processMessage) {
 		}
 		_ = p.send(map[string]any{"type": "notification.result", "requestId": msg.RequestID, "result": result})
 	case "timeline.append":
-		var req protocol.AgentTimelineAppendRequest
+		var req protocol.SessionTimelineAppendRequest
 		err := json.Unmarshal(msg.Item, &req)
 		if err == nil {
 			req.PluginID = p.pluginID
@@ -434,7 +434,7 @@ func (p *pluginProcess) handle(msg processMessage) {
 		}
 		_ = p.send(map[string]any{"type": "timeline.append.result", "requestId": msg.RequestID})
 	case "workspace.labels.set":
-		// Amp plugins label threads; a Kaji plugin labels workspaces through the same daemon path as agents and the CLI.
+		// Amp plugins label threads; a Kaji plugin labels workspaces through the same daemon path as sessions and the CLI.
 		var req protocol.WorkspaceLabelsEditRequest
 		err := json.Unmarshal(msg.Labels, &req)
 		var res protocol.WorkspaceLabelsEditResponse

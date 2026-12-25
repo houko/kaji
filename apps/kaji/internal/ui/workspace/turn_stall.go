@@ -14,7 +14,7 @@ func timelineErrorText(cx *core.Scope, item protocol.TimelineItem) string {
 	if item.ErrorCode != protocol.ErrorCodeTurnStalled || item.Stall == nil {
 		return item.Text
 	}
-	return locales.AgentTurnStalled(cx, strconv.Itoa(item.Stall.Minutes))
+	return locales.SessionTurnStalled(cx, strconv.Itoa(item.Stall.Minutes))
 }
 
 // timelineErrorDetail is the secondary line of a timeline error row: the tools a stalled turn left running, or "" when there is none.
@@ -22,5 +22,5 @@ func timelineErrorDetail(cx *core.Scope, item protocol.TimelineItem) string {
 	if item.ErrorCode != protocol.ErrorCodeTurnStalled || item.Stall == nil || len(item.Stall.InFlightTools) == 0 {
 		return ""
 	}
-	return locales.AgentTurnStalledTools(cx, strings.Join(item.Stall.InFlightTools, ", "))
+	return locales.SessionTurnStalledTools(cx, strings.Join(item.Stall.InFlightTools, ", "))
 }

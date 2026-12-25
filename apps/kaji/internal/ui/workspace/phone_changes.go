@@ -39,7 +39,7 @@ type phoneChanges struct {
 	focusing *core.Signal[bool]
 	// split shows the old and the new lines side by side, for a phone held sideways.
 	split *core.Signal[bool]
-	// Each is a sheet: what to compare, the files, what else to do, committing, all comments, one of them, whom to send them to, and a review by an agent.
+	// Each is a sheet: what to compare, the files, what else to do, committing, all comments, one of them, whom to send them to, and a review by a session.
 	scopes, list, menu, commit, comments, comment, targets, review *core.Signal[bool]
 	// chosen is the comment its sheet is about, and reply the answer to its thread.
 	chosen, reply *core.Signal[string]
@@ -260,7 +260,7 @@ func (c *phoneChanges) empty(cx *core.Scope) core.Node {
 	}}
 }
 
-// shared says that the turn's changes hold other agents' work too.
+// shared says that the turn's changes hold other sessions' work too.
 func (c *phoneChanges) shared(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return diffSharesWorktree(c.app) }, Then: func(cx *core.Scope) core.Node {
 		return phoneNotice{TestID: "diff-shared-worktree", Icon: lucide.Users, Tint: c.colors.Waiting, Text: func() string { return locales.DiffSharedWorktree(cx) }}
@@ -422,13 +422,13 @@ func (c *phoneChanges) fold(cx *core.Scope, s basediff.Separator) core.Node {
 	}}
 }
 
-// noteFace is who wrote a comment: the user, or the agent that reviewed.
+// noteFace is who wrote a comment: the user, or the session that reviewed.
 func (c *phoneChanges) noteFace(cx *core.Scope, note func() protocol.ReviewNote) core.Node {
-	return core.Show{When: func() bool { return note().AuthorAgentID == "" }, Then: func(*core.Scope) core.Node {
+	return core.Show{When: func() bool { return note().AuthorSessionID == "" }, Then: func(*core.Scope) core.Node {
 		return phone.FaceAvatar{Size: 26, Face: func() string { return phone.Owner }}
 	}, Else: func(*core.Scope) core.Node {
 		provider := func() string {
-			if a := c.app.Agent(note().AuthorAgentID); a != nil {
+			if a := c.app.Session(note().AuthorSessionID); a != nil {
 				return a.Provider
 			}
 			return ""
@@ -528,7 +528,7 @@ func (c *phoneChanges) writing(cx *core.Scope) core.Node {
 // recipient names who gets the comments (tracked).
 func (c *phoneChanges) recipient() string { return phone.RowName(threadRow(c.app)) }
 
-// dock is the page's one step on, beside committing. What the agent asks takes its place, and the keyboard does while a comment is written.
+// dock is the page's one step on, beside committing. What the session asks takes its place, and the keyboard does while a comment is written.
 func (c *phoneChanges) dock(cx *core.Scope) core.Node {
 	app := c.app
 	unsent := func() int { return len(app.ReviewNotes.Unsent()) }
@@ -551,7 +551,7 @@ func (c *phoneChanges) dock(cx *core.Scope) core.Node {
 						return core.View{Style: core.Style{FlexGrow: 2, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{commit(cx, phone.Secondary)}}
 					}},
 					core.View{Style: core.Style{FlexGrow: 3, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{core.Show{When: func() bool { return unsent() > 0 }, Then: func(cx *core.Scope) core.Node {
-						return phone.Button{TestID: "btn-send-review", Kind: phone.Primary, Grow: true, Text: func() string { return locales.PhThreadSendComments(cx, unsent()) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { app.ReviewNotes.SendUnsent(app.SelectedAgentID.GetUntracked()) }}
+						return phone.Button{TestID: "btn-send-review", Kind: phone.Primary, Grow: true, Text: func() string { return locales.PhThreadSendComments(cx, unsent()) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { app.ReviewNotes.SendUnsent(app.SelectedSessionID.GetUntracked()) }}
 					}, Else: func(cx *core.Scope) core.Node {
 						ship := c.ship.button(cx)
 						ship.Grow = true
@@ -585,7 +585,7 @@ func (c *phoneChanges) sheets(cx *core.Scope) core.Node {
 		phone.Sheet{TestID: "diff-comments", Open: c.comments.Get, OnClose: close(c.comments), Title: func() string { return locales.DiffComments(cx, len(app.ReviewNotes.Comments())) }, Children: []core.Node{core.Func(c.commentRows)}},
 		phone.Sheet{TestID: "diff-comment-sheet", Open: c.comment.Get, OnClose: close(c.comment), Title: func() string { return c.one().Location() }, Children: []core.Node{core.Func(c.commentActions)}},
 		phone.Sheet{TestID: "diff-targets", Open: c.targets.Get, OnClose: close(c.targets), Title: saying(cx, locales.DiffSendNotesTo), Children: []core.Node{core.Func(c.targetRows)}},
-		phone.Sheet{TestID: "diff-review-sheet", Open: c.review.Get, OnClose: close(c.review), Title: saying(cx, locales.DiffReviewAgentChecks), Children: []core.Node{core.Func(c.reviewRows)}},
+		phone.Sheet{TestID: "diff-review-sheet", Open: c.review.Get, OnClose: close(c.review), Title: saying(cx, locales.DiffReviewSessionChecks), Children: []core.Node{core.Func(c.reviewRows)}},
 		phoneConfirm(cx, "diff-discard", c.discarding, func(cx *core.Scope) string { return locales.PhThreadDiscardAsk(cx, path.Base(c.about.Get())) }, locales.DiffDiscard, func() { c.onFile((*client.Client).DiscardFiles) }),
 	}
 }
@@ -617,7 +617,7 @@ func (c *phoneChanges) scopeRows(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return len(app.DiffReview.Turns.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, saying(cx, locales.DiffTurnsGroup), nil),
-				core.Each(app.DiffReview.Turns.Get, func(t state.TurnDiff) string { return t.TurnID }, func(cx *core.Scope, t func() state.TurnDiff, _ func() int) core.Node {
+				core.EachFunc(app.DiffReview.Turns.Get, func(t state.TurnDiff) string { return t.TurnID }, equalTurnDiff, func(cx *core.Scope, t func() state.TurnDiff, _ func() int) core.Node {
 					id := core.Untracked(cx, t).TurnID
 					r := row("turn-"+id, func() string { return locales.DiffTurnOption(cx, strconv.Itoa(t().Number), t().Prompt) }, protocol.DiffModeTurn, id)
 					r.Value = func() string {
@@ -727,9 +727,9 @@ func (c *phoneChanges) menuRows(cx *core.Scope) core.Node {
 		core.View{Style: core.Style{Height: core.Pt(8)}, StyleFunc: theme.Filled(c.colors.Background)},
 		phone.Actions(cx,
 			closing(c.menu, phone.ActionRow{TestID: "diff-all-comments", Icon: lucide.MessageSquare, Text: func() string { return locales.DiffComments(cx, len(notes.Comments())) }, Push: true, OnPress: func() { c.comments.Set(true) }}),
-			closing(c.menu, phone.ActionRow{TestID: "btn-review-agent", Icon: lucide.ScanSearch, Text: saying(cx, locales.DiffReviewAgentRun), Push: true, Disabled: func() bool {
-				a := app.SelectedAgent()
-				return a == nil || a.SideChatOf != "" || protocol.IsReviewAgent(*a) || a.Archived || offline()
+			closing(c.menu, phone.ActionRow{TestID: "btn-review-session", Icon: lucide.ScanSearch, Text: saying(cx, locales.DiffReviewSessionRun), Push: true, Disabled: func() bool {
+				a := app.SelectedSession()
+				return a == nil || a.SideChatOf != "" || protocol.IsReviewSession(*a) || a.Archived || offline()
 			}, OnPress: func() {
 				app.Reviews.LoadChecks()
 				c.review.Set(true)
@@ -785,7 +785,7 @@ func (c *phoneChanges) commentRows(cx *core.Scope) core.Node {
 				return locales.DiffCommentsEmpty(cx)
 			}, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(12, 0)}), colors.Muted, 0))
 		}},
-		core.Each(notes.Comments, func(m state.ReviewComment) string { return m.ID() }, func(cx *core.Scope, item func() state.ReviewComment, _ func() int) core.Node {
+		core.EachFunc(notes.Comments, func(m state.ReviewComment) string { return m.ID() }, equalReviewComment, func(cx *core.Scope, item func() state.ReviewComment, _ func() int) core.Node {
 			id := core.Untracked(cx, item).ID()
 			return core.Group{base.Button{TestID: "review-comment-" + id, LabelFunc: func() string { return item().Location() + ", " + item().Body() }, OnPress: func(core.PressEvent) { c.show(id) },
 				Style: core.Style{Gap: 2, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(10, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
@@ -901,22 +901,22 @@ func (c *phoneChanges) commentActions(cx *core.Scope) core.Node {
 			}},
 		),
 		core.Show{When: thread, Then: func(cx *core.Scope) core.Node {
-			return phone.Actions(cx, closing(c.comment, phone.ActionRow{TestID: "btn-pr-thread-agent", Icon: lucide.Send, Text: func() string { return locales.DiffSendTo(cx, c.recipient()) }, Disabled: busy, OnPress: func() { notes.SendThread(id()) }}))
+			return phone.Actions(cx, closing(c.comment, phone.ActionRow{TestID: "btn-pr-thread-session", Icon: lucide.Send, Text: func() string { return locales.DiffSendTo(cx, c.recipient()) }, Disabled: busy, OnPress: func() { notes.SendThread(id()) }}))
 		}, Else: func(cx *core.Scope) core.Node {
 			return phone.Actions(cx, closing(c.comment, phone.ActionRow{TestID: "review-comment-delete", Icon: lucide.Trash, Danger: true, Text: saying(cx, locales.ActionDelete), Disabled: busy, OnPress: func() { notes.Delete(id()) }}))
 		}},
 	}
 }
 
-// targetRows is whom the open comments can go to: an agent of the workspace, a new one, or the pull request.
+// targetRows is whom the open comments can go to: a session of the workspace, a new one, or the pull request.
 func (c *phoneChanges) targetRows(cx *core.Scope) core.Node {
 	app, notes := c.app, c.app.ReviewNotes
 	return core.Group{
-		core.Each(notes.TargetAgents, func(a protocol.AgentSnapshot) string { return a.ID }, func(cx *core.Scope, a func() protocol.AgentSnapshot, _ func() int) core.Node {
+		core.EachFunc(notes.TargetSessions, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
 			id, provider := core.Untracked(cx, a).ID, func() string { return a().Provider }
-			return core.Group{closing(c.targets, phone.ActionRow{TestID: "review-send-agent-" + id, Leading: phone.TileAvatar{Size: 24, Tint: func() core.Color { return theme.ProviderFill(provider(), app.ProviderExtends(provider())) }, Provider: provider, Extends: func() string { return app.ProviderExtends(provider()) }}, Text: func() string { return cmp.Or(a().Title, a().Provider) }, Checked: func() bool { return app.SelectedAgentID.Get() == id }, OnPress: func() { notes.SendTo(id) }}), phone.Hairline(cx, 50)}
+			return core.Group{closing(c.targets, phone.ActionRow{TestID: "review-send-session-" + id, Leading: phone.TileAvatar{Size: 24, Tint: func() core.Color { return theme.ProviderFill(provider(), app.ProviderExtends(provider())) }, Provider: provider, Extends: func() string { return app.ProviderExtends(provider()) }}, Text: func() string { return cmp.Or(a().Title, a().Provider) }, Checked: func() bool { return app.SelectedSessionID.Get() == id }, OnPress: func() { notes.SendTo(id) }}), phone.Hairline(cx, 50)}
 		}),
-		phone.Actions(cx, closing(c.targets, phone.ActionRow{TestID: "review-send-new-agent", Icon: lucide.Plus, Text: func() string { return locales.DiffSendNotesNewAgent(cx) }, OnPress: func() { notes.SendTo("") }})),
+		phone.Actions(cx, closing(c.targets, phone.ActionRow{TestID: "review-send-new-session", Icon: lucide.Plus, Text: func() string { return locales.DiffSendNotesNewSession(cx) }, OnPress: func() { notes.SendTo("") }})),
 		core.Show{When: notes.CanPostPRReview, Then: func(cx *core.Scope) core.Node {
 			return phone.Actions(cx, closing(c.targets, phone.ActionRow{TestID: "review-send-pr-review", Icon: lucide.GitPullRequest, Text: func() string { return locales.DiffPostPRReview(cx) }, Disabled: c.posting.Get, OnPress: func() {
 				if pr := core.Untracked(cx, notes.PR); pr != nil {
@@ -928,20 +928,20 @@ func (c *phoneChanges) targetRows(cx *core.Scope) core.Node {
 	}
 }
 
-// reviewRows picks what another agent checks the changes for.
+// reviewRows picks what another session checks the changes for.
 func (c *phoneChanges) reviewRows(cx *core.Scope) core.Node {
 	reviews := c.app.Reviews
 	return core.Group{
-		phone.Actions(cx, phone.ActionRow{TestID: "review-check-all", Text: func() string { return locales.DiffReviewAgentAllChecks(cx) }, Checked: func() bool { return len(reviews.Picked.Get()) == 0 }, OnPress: func() { reviews.Picked.Set(nil) }}),
+		phone.Actions(cx, phone.ActionRow{TestID: "review-check-all", Text: func() string { return locales.DiffReviewSessionAllChecks(cx) }, Checked: func() bool { return len(reviews.Picked.Get()) == 0 }, OnPress: func() { reviews.Picked.Set(nil) }}),
 		core.Each(reviews.Checks.Get, func(k protocol.ReviewCheck) string { return k.Name }, func(cx *core.Scope, k func() protocol.ReviewCheck, _ func() int) core.Node {
 			name := core.Untracked(cx, k).Name
 			return core.Group{phone.ActionRow{TestID: "review-check-" + name, Text: func() string { return name }, Checked: func() bool { return slices.Contains(reviews.Picked.Get(), name) }, OnPress: func() { reviews.TogglePicked(name) }}, phone.Hairline(cx, phone.Inset)}
 		}),
 		phone.Pad(8,
 			core.Show{When: func() bool { return reviews.ChecksError.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-				return phone.Label(func() string { return locales.DiffReviewAgentChecksSkipped(cx) }, phone.TypeMeta, c.colors.Waiting, 0)
+				return phone.Label(func() string { return locales.DiffReviewSessionChecksSkipped(cx) }, phone.TypeMeta, c.colors.Waiting, 0)
 			}},
-			phone.Button{TestID: "review-run", Kind: phone.Primary, Text: func() string { return locales.DiffReviewAgentRun(cx) }, OnPress: func() {
+			phone.Button{TestID: "review-run", Kind: phone.Primary, Text: func() string { return locales.DiffReviewSessionRun(cx) }, OnPress: func() {
 				c.review.Set(false)
 				reviews.StartFromDiff()
 			}},

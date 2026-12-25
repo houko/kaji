@@ -17,14 +17,14 @@ const (
 	TerminalActivityIdle    = "idle"
 )
 
-// Hook activity states posted by `kaji hooks <agent> <event>` to the daemon's terminal activity endpoint.
+// Hook activity states posted by `kaji hooks <session> <event>` to the daemon's terminal activity endpoint.
 const (
 	HookActivityRunning    = "running"
 	HookActivityIdle       = "idle"
 	HookActivityNeedsInput = "needs-input"
 )
 
-// TerminalActivity is what an agent running in a terminal last reported through its hooks. A nil activity is unknown: a plain shell has no indicator.
+// TerminalActivity is what a session running in a terminal last reported through its hooks. A nil activity is unknown: a plain shell has no indicator.
 type TerminalActivity struct {
 	State           string `json:"state"`
 	AttentionReason string `json:"attentionReason,omitempty"`

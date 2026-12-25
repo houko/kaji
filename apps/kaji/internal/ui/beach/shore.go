@@ -2,6 +2,7 @@ package beach
 
 import (
 	"math"
+	"slices"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo/core"
@@ -20,15 +21,33 @@ type shore struct {
 
 var (
 	sandPebbleCos   [360]float32
+	sandPebbleX     [360]float32
+	sandPebbleZ     [360]float32
+	seaRippleQ      [155]float32
+	seaRippleU      [155]float32
 	palmLeafSinPi   [13]float32
 	palmLeafSin268  [13]float32
 	palmNotchSinPi  [13]float32
 	palmNotchSin268 [13]float32
+	palmFrondCos    [12]float32
+	palmFrondSin    [12]float32
+	palmFrondLen    [12]float32
+	palmFrondDroop  [12]float32
+	parasolCos      [17]float32
+	parasolSin      [17]float32
+	starCos         [5]float32
+	starSin         [5]float32
 )
 
 func init() {
 	for i := range sandPebbleCos {
 		sandPebbleCos[i] = cos(float32(i))
+		sandPebbleX[i] = float32((i*71)%359)/10 - 18
+		sandPebbleZ[i] = float32((i*127)%331) / 65
+	}
+	for i := range seaRippleQ {
+		seaRippleQ[i] = float32((i*97)%157) / 157
+		seaRippleU[i] = float32((i*43)%151) / 151
 	}
 	for j := 0; j <= 12; j++ {
 		u := float32(j) / 12
@@ -37,6 +56,23 @@ func init() {
 		un := u - .046
 		palmNotchSinPi[j] = sin(un * math.Pi)
 		palmNotchSin268[j] = sin(2.68 * un)
+	}
+	for i := range 12 {
+		a := float32(i)*math.Pi/6 + .16
+		palmFrondCos[i] = cos(a)
+		palmFrondSin[i] = sin(a)
+		palmFrondLen[i] = .52 + .11*sin(7*a)
+		palmFrondDroop[i] = .45 + .32*cos(5*a)
+	}
+	for i := range 17 {
+		a := float32(i-8) * math.Pi / 8
+		parasolCos[i] = 1.28 * cos(a)
+		parasolSin[i] = 1.28 * sin(a)
+	}
+	for k := range 5 {
+		a := float32(k+1) * math.Pi * 2 / 5
+		starCos[k] = cos(a)
+		starSin[k] = sin(a)
 	}
 }
 
@@ -57,16 +93,33 @@ func (s shore) project(x, y, z float32) xy {
 	return xy{X: (1 + p.X*inv) * s.w * .5, Y: (1 - p.Y*inv) * s.h * .5}
 }
 
+// fillRect fills a rectangle directly without triggering Drawing.FillRect's path-preservation tracker.
+func (s shore) fillRect(x, y, w, h float32) {
+	s.BeginPath().Rect(x, y, w, h).Fill()
+}
+
 func (s shore) oval(c core.Color, x, y, rx, ry float32) {
 	s.SetFillColor(c).BeginPath().Ellipse(x, y, rx, ry).Fill()
 }
 
+func (s shore) pathPoly3(a, b, d xy) {
+	s.MoveTo(a.X, a.Y).LineTo(b.X, b.Y).LineTo(d.X, d.Y).ClosePath()
+}
+
+func (s shore) pathPoly4(a, b, d, e xy) {
+	s.MoveTo(a.X, a.Y).LineTo(b.X, b.Y).LineTo(d.X, d.Y).LineTo(e.X, e.Y).ClosePath()
+}
+
 func (s shore) poly3(c core.Color, a, b, d xy) {
-	s.SetFillColor(c).BeginPath().MoveTo(a.X, a.Y).LineTo(b.X, b.Y).LineTo(d.X, d.Y).ClosePath().Fill()
+	s.SetFillColor(c).BeginPath()
+	s.pathPoly3(a, b, d)
+	s.Fill()
 }
 
 func (s shore) poly4(c core.Color, a, b, d, e xy) {
-	s.SetFillColor(c).BeginPath().MoveTo(a.X, a.Y).LineTo(b.X, b.Y).LineTo(d.X, d.Y).LineTo(e.X, e.Y).ClosePath().Fill()
+	s.SetFillColor(c).BeginPath()
+	s.pathPoly4(a, b, d, e)
+	s.Fill()
 }
 
 func (s shore) poly5(c core.Color, a, b, d, e, f xy) {
@@ -81,7 +134,11 @@ func gradient(top, bottom float32, a, b, c core.Color) *core.CanvasGradient {
 	return core.CanvasLinear(0, top, 0, bottom, core.GradientStop{Color: a}, core.GradientStop{Offset: .58, Color: b}, core.GradientStop{Offset: 1, Color: c})
 }
 
+// estimatedBeachOps is the steady-state DrawOp count for a full frame; pre-growing avoids slice doubling on cold frames and is a no-op on pooled drawings.
+const estimatedBeachOps = 5800
+
 func draw(d *core.Drawing, w, h float32, visitor walk, t float32, dusk bool) {
+	d.Ops = slices.Grow(d.Ops, estimatedBeachOps)
 	cam := visitor.camera(w, h)
 	sy, cy := sin(visitor.yaw), cos(visitor.yaw)
 	s := shore{Drawing: d, matrix: cam.ViewProj(), pos: cam.Pos, yaw: visitor.yaw, sinYaw: sy, cosYaw: cy, w: w, h: h, t: t, dusk: dusk}
@@ -102,66 +159,126 @@ func draw(d *core.Drawing, w, h float32, visitor walk, t float32, dusk bool) {
 // All distant features follow the camera, with slower parallax than the foreground.
 func (s shore) sky() float32 {
 	h, w, sea := s.h, s.w, s.horizon
-	s.SetFillGradient(gradient(0, sea, s.color(0x4bb3d8, 0x62568f), s.color(0x94e0ed, 0xf08479), s.color(0xfff4cf, 0xffd78d))).FillRect(0, 0, w, sea+1)
+	s.SetFillGradient(gradient(0, sea, s.color(0x4bb3d8, 0x62568f), s.color(0x94e0ed, 0xf08479), s.color(0xfff4cf, 0xffd78d)))
+	s.fillRect(0, 0, w, sea+1)
 	x := w*.64 - s.pos.X*h*.006 - h*s.sinYaw
 	y := sea - h*.158
 	if s.dusk {
 		y = sea - h*.043
 	}
 	radius := min(h, w*1.5) * .056
-	s.SetFillGradient(core.CanvasRadial(x, y, 0, x, y, h*.28, core.GradientStop{Color: core.RGBA(0xfff9ae, .78)}, core.GradientStop{Offset: 1, Color: core.RGBA(0xffe78c, 0)})).FillRect(0, 0, w, sea)
+	s.SetFillGradient(core.CanvasRadial(x, y, 0, x, y, h*.28, core.GradientStop{Color: core.RGBA(0xfff9ae, .78)}, core.GradientStop{Offset: 1, Color: core.RGBA(0xffe78c, 0)}))
+	s.fillRect(0, 0, w, sea)
 	s.oval(core.RGB(0xfffbd9), x, y, radius, radius)
+	cloudLight := s.color(0xfffef0, 0xffcba3)
+	cloudShade := s.color(0xe1f5ea, 0xf7a88f)
+	minHW := min(h, w*.86)
 	for i := range 8 {
 		u := float32(i)
 		cx := w*(u*.193-.13) + h*(.03*sin(.048*s.t+u)-s.pos.X*.008-s.sinYaw)
 		cy := sea - h*(.067+.132*(.5+.5*sin(u*2.88)))
-		size := min(h, w*.86) * (.038 + .024*cos(u*2.7))
-		s.Save().Translate(cx, cy).Scale(size, size)
-		s.SetFillColor(s.color(0xfffef0, 0xffcba3)).BeginPath().MoveTo(-2, 0).QuadTo(-1.9, -.3, -1.25, -.26).CubicTo(-1.23, -.62, -.94, -.84, -.62, -.73).CubicTo(-.49, -1.65, .72, -1.38, .63, -.51).QuadTo(1, -.7, 1.18, -.24).QuadTo(1.73, -.3, 2.1, 0).ClosePath().Fill()
-		s.SetFillColor(s.color(0xe1f5ea, 0xf7a88f)).BeginPath().MoveTo(-1.68, 0).QuadTo(-.5, -.12, .23, -.59).QuadTo(.06, -.29, .81, -.34).LineTo(1.56, 0).Fill()
-		s.Restore()
+		sz := minHW * (.038 + .024*cos(u*2.7))
+		s.SetFillColor(cloudLight).BeginPath().
+			MoveTo(cx-2*sz, cy).
+			QuadTo(cx-1.9*sz, cy-.3*sz, cx-1.25*sz, cy-.26*sz).
+			CubicTo(cx-1.23*sz, cy-.62*sz, cx-.94*sz, cy-.84*sz, cx-.62*sz, cy-.73*sz).
+			CubicTo(cx-.49*sz, cy-1.65*sz, cx+.72*sz, cy-1.38*sz, cx+.63*sz, cy-.51*sz).
+			QuadTo(cx+sz, cy-.7*sz, cx+1.18*sz, cy-.24*sz).
+			QuadTo(cx+1.73*sz, cy-.3*sz, cx+2.1*sz, cy).
+			ClosePath().Fill()
+		s.SetFillColor(cloudShade).BeginPath().
+			MoveTo(cx-1.68*sz, cy).
+			QuadTo(cx-.5*sz, cy-.12*sz, cx+.23*sz, cy-.59*sz).
+			QuadTo(cx+.06*sz, cy-.29*sz, cx+.81*sz, cy-.34*sz).
+			LineTo(cx+1.56*sz, cy).
+			Fill()
 	}
+	// Batch all 5 birds into a single same-color path without Save/Restore transforms.
+	s.SetFillColor(s.color(0x275464, 0x473353)).BeginPath()
+	drift := .11*sin(s.t*.08) - s.pos.X*.009 - s.sinYaw
 	for i := range 5 {
 		f := float32(i)
-		x := w*.4 + h*(.061*f-.1+.11*sin(s.t*.08)-s.pos.X*.009-s.sinYaw)
-		y := h * (.16 + .027*sin(3*f) + .013*sin(.6*s.t+f))
+		bx := w*.4 + h*(.061*f-.1+drift)
+		by := h * (.16 + .027*sin(3*f) + .013*sin(.6*s.t+f))
 		k := h * (.009 + .005*cos(2*f))
-		flap := .42 + .26*sin(s.t*3+2*f)
-		s.Save().Translate(x, y).Scale(k, k)
-		s.SetFillColor(s.color(0x275464, 0x473353)).BeginPath().MoveTo(-1, -flap).QuadTo(-.34, -flap, 0, -.1).QuadTo(.38, -flap, 1, -flap).QuadTo(.27, -flap*.55, 0, .19).ClosePath().Fill()
-		s.Restore()
+		flap := (.42 + .26*sin(s.t*3+2*f)) * k
+		s.MoveTo(bx-k, by-flap).
+			QuadTo(bx-.34*k, by-flap, bx, by-.1*k).
+			QuadTo(bx+.38*k, by-flap, bx+k, by-flap).
+			QuadTo(bx+.27*k, by-flap*.55, bx, by+.19*k).
+			ClosePath()
 	}
+	s.Fill()
 	return x
 }
 
 func (s shore) sea(sun float32) {
 	h, w, y := s.h, s.w, s.horizon
-	s.SetFillGradient(gradient(y, h*.72, s.color(0x1685ad, 0x64588e), s.color(0x1dc8c1, 0xc07b94), s.color(0xacedd4, 0xffc6a1))).FillRect(0, y, w, h-y)
+	s.SetFillGradient(gradient(y, h*.72, s.color(0x1685ad, 0x64588e), s.color(0x1dc8c1, 0xc07b94), s.color(0xacedd4, 0xffc6a1)))
+	s.fillRect(0, y, w, h-y)
 	// Headlands on opposite sides of the mouth of the bay.
+	bushCol := s.color(0x306d72, 0x453b63)
 	for _, side := range [2]float32{-1, 1} {
 		ox := w*(.5+side*.32) - s.pos.X*h*.012 - h*s.sinYaw
 		s.Save().Translate(ox, y).Scale(-side*min(h, w*.84), min(h, w*.84))
 		s.SetFillColor(s.color(0x63abb2, 0x77628c)).BeginPath().MoveTo(-4, 0).LineTo(-4, -.1).LineTo(-.17, -.118).LineTo(-.125, -.092).LineTo(-.065, -.106).LineTo(.02, -.057).LineTo(.065, -.055).LineTo(.165, 0).ClosePath().Fill()
 		s.SetFillColor(s.color(0x327c81, 0x544973)).BeginPath().MoveTo(-4, .009).LineTo(-4, -.06).LineTo(-.2, -.104).LineTo(-.082, -.083).LineTo(-.039, -.051).LineTo(.002, -.048).LineTo(.049, -.012).LineTo(.084, .006).Fill()
+		s.SetFillColor(bushCol).BeginPath()
 		for j := range 13 {
 			v := float32(j)
-			s.oval(s.color(0x306d72, 0x453b63), .08-.025*v, .008, .027, .013+.009*sin(v*4))
+			s.Ellipse(.08-.025*v, .008, .027, .013+.009*sin(v*4))
 		}
+		s.Fill()
 		if side > 0 {
 			s.poly4(core.RGB(0xfff6d5), xy{X: -.06, Y: -.046}, xy{X: -.047, Y: -.145}, xy{X: -.026, Y: -.145}, xy{X: -.014, Y: -.046})
-			s.SetFillColor(core.RGB(0xe55942)).FillRect(-.052, -.112, .031, .022).FillRect(-.055, -.15, .037, .008)
-			s.SetFillColor(core.RGB(0x283952)).FillRect(-.05, -.169, .027, .019)
-			s.SetFillColor(core.RGB(0xffeb9b)).FillRect(-.045, -.165, .017, .014)
+			s.SetFillColor(core.RGB(0xe55942)).BeginPath().Rect(-.052, -.112, .031, .022).Rect(-.055, -.15, .037, .008).Fill()
+			s.SetFillColor(core.RGB(0x283952))
+			s.fillRect(-.05, -.169, .027, .019)
+			s.SetFillColor(core.RGB(0xffeb9b))
+			s.fillRect(-.045, -.165, .017, .014)
 			s.poly3(core.RGB(0xcd4036), xy{X: -.056, Y: -.169}, xy{X: -.036, Y: -.184}, xy{X: -.017, Y: -.169})
 		}
 		s.Restore()
 	}
-	for i := range 155 {
+	// Group sea ripples by exact RGBA color (alpha quantized to uint8) into one path per distinct alpha.
+	var (
+		ripHead [64]int16
+		ripCol  [64]core.Color
+		ripNext [155]int16
+		ripX    [155]float32
+		ripY    [155]float32
+		ripRX   [155]float32
+		ripRY   [155]float32
+	)
+	for b := range ripHead {
+		ripHead[b] = -1
+	}
+	for i := 154; i >= 0; i-- {
 		f := float32(i)
-		q := float32((i*97)%157) / 157
-		x := w*float32(i*43%151)/151 + h*.016*sin(.87*s.t+f) - s.pos.X*q*h*.025
+		q := seaRippleQ[i]
+		qq := q * q
+		ripX[i] = w*seaRippleU[i] + h*.016*sin(.87*s.t+f) - s.pos.X*q*h*.025
+		ripY[i] = y + h*qq*.31
+		ripRX[i] = h * (.004 + .05*qq)
+		ripRY[i] = h * (.0006 + .001*q)
 		col := core.RGBA(0xffffff, .14+.1*sin(2*s.t+f))
-		s.oval(col, x, y+h*q*q*.31, h*(.004+.05*q*q), h*(.0006+.001*q))
+		// Alpha for 0.04..0.24 is in [10, 62]; mask keeps indexing bounds-safe.
+		bucket := int(uint8(col)) & 63
+		ripCol[bucket] = col
+		ripNext[i] = ripHead[bucket]
+		ripHead[bucket] = int16(i)
+	}
+	for b := range ripHead {
+		idx := ripHead[b]
+		if idx < 0 {
+			continue
+		}
+		s.SetFillColor(ripCol[b]).BeginPath()
+		for idx >= 0 {
+			s.Ellipse(ripX[idx], ripY[idx], ripRX[idx], ripRY[idx])
+			idx = ripNext[idx]
+		}
+		s.Fill()
 	}
 	for i := range 74 {
 		f := float32(i)
@@ -176,12 +293,14 @@ func (s shore) sea(sun float32) {
 	scale := h * 3.2 / (s.pos.Z + 13)
 	s.oval(core.RGBA(0x155367, .26), p.X, p.Y+scale*.02, scale*.45, scale*.048)
 	s.Save().Translate(p.X, p.Y).Scale(scale, scale).Rotate(.038 * sin(s.t*1.3))
-	s.SetFillColor(core.RGB(0x613943)).FillRect(-.035, -1.09, .014, 1)
+	s.SetFillColor(core.RGB(0x613943))
+	s.fillRect(-.035, -1.09, .014, 1)
 	s.SetFillColor(core.RGB(0xfff7de)).BeginPath().MoveTo(-.055, -1.05).QuadTo(-.39, -.56, -.47, -.21).LineTo(-.055, -.18).Fill()
 	s.SetFillColor(core.RGB(0xf4563f)).BeginPath().MoveTo(.006, -.96).QuadTo(.16, -.48, .42, -.23).QuadTo(.21, -.16, .006, -.18).Fill()
 	s.poly4(core.RGB(0xffb04a), xy{X: .006, Y: -.41}, xy{X: .247, Y: -.45}, xy{X: .307, Y: -.36}, xy{X: .006, Y: -.31})
 	s.poly4(core.RGB(0x243d54), xy{X: -.47, Y: -.11}, xy{X: .55, Y: -.13}, xy{X: .35}, xy{X: -.36})
-	s.SetFillColor(core.RGB(0xfff5de)).FillRect(-.49, -.13, 1.04, .04)
+	s.SetFillColor(core.RGB(0xfff5de))
+	s.fillRect(-.49, -.13, 1.04, .04)
 	s.Restore()
 }
 
@@ -225,24 +344,32 @@ func (s shore) sand() {
 		}
 		s.LineTo(w, h).LineTo(0, h).ClosePath().Fill()
 	}
-	pebbleCol := core.RGBA(0xc2764a, .26)
+	// Batch all visible sand pebbles into one single-color path.
+	s.SetFillColor(core.RGBA(0xc2764a, .26)).BeginPath()
+	maxZ := s.pos.Z - .2
+	hScale := h * .018
 	for i := range 360 {
-		x := float32((i*71)%359)/10 - 18
-		z := float32(i*127%331) / 65
-		if z > s.pos.Z-.2 {
+		z := sandPebbleZ[i]
+		if z > maxZ {
 			continue
 		}
-		p := s.project(x, 0, z)
+		p := s.project(sandPebbleX[i], 0, z)
 		if p.X < 0 || p.X > w || p.Y > h {
 			continue
 		}
-		r := h * .018 / (s.pos.Z - z)
-		s.oval(pebbleCol, p.X, p.Y, r*(1+sandPebbleCos[i]*.72), .29*r)
+		r := hScale / (s.pos.Z - z)
+		s.Ellipse(p.X, p.Y, r*(1+sandPebbleCos[i]*.72), .29*r)
 	}
+	s.Fill()
 }
 
 // The stars and scallop shells sit in the sand, so walking towards the water leaves them behind.
 func (s shore) tideline() {
+	shadowCol := core.RGBA(0x8a4232, .19)
+	armCol := s.color(0xec6746, 0xc54e53)
+	dotCol := core.RGB(0xffbd77)
+	shellCol := s.color(0xfff6dc, 0xffdfb6)
+	ribCol := core.RGB(0xf6ae82)
 	for i := range 16 {
 		x := float32(i)*1.77 - 13.75
 		z := float32(1.36) + .97*sin(float32(i)*2.1)
@@ -252,19 +379,32 @@ func (s shore) tideline() {
 		}
 		r := s.h * .17 / (s.pos.Z - z)
 		s.Save().Translate(p.X, p.Y).Scale(r, r*.62).Rotate(x)
-		s.oval(core.RGBA(0x8a4232, .19), .08, .13, .89, .71)
+		s.oval(shadowCol, .08, .13, .89, .71)
 		if i%3 == 0 {
-			for range 5 {
-				s.Rotate(math.Pi * 2 / 5)
-				s.SetFillColor(s.color(0xec6746, 0xc54e53)).BeginPath().MoveTo(0, .2).LineTo(-.34, -.23).QuadTo(-.06, -1.72, .32, -.25).Fill()
-				s.oval(core.RGB(0xffbd77), 0, -.46, .085, .094)
+			// Batch all 5 rotated starfish arms into one path, then all 5 dots into one path.
+			s.SetFillColor(armCol).BeginPath()
+			for k := range 5 {
+				c, sn := starCos[k], starSin[k]
+				s.MoveTo(-.2*sn, .2*c).
+					LineTo(-.34*c+.23*sn, -.34*sn-.23*c).
+					QuadTo(-.06*c+1.72*sn, -.06*sn-1.72*c, .32*c+.25*sn, .32*sn-.25*c).
+					ClosePath()
 			}
+			s.Fill()
+			s.SetFillColor(dotCol).BeginPath()
+			for k := range 5 {
+				c, sn := starCos[k], starSin[k]
+				s.Ellipse(.46*sn, -.46*c, .089, .089)
+			}
+			s.Fill()
 		} else {
-			s.SetFillColor(s.color(0xfff6dc, 0xffdfb6)).BeginPath().MoveTo(0, .68).LineTo(-.73, -.14).QuadTo(-.64, -1.28, .7, -.36).LineTo(.74, -.04).Fill()
+			s.SetFillColor(shellCol).BeginPath().MoveTo(0, .68).LineTo(-.73, -.14).QuadTo(-.64, -1.28, .7, -.36).LineTo(.74, -.04).Fill()
+			s.SetStrokeColor(ribCol).SetLineWidth(.066).BeginPath()
 			for k := -2; k <= 2; k++ {
 				u := float32(k) * .22
-				s.line(core.RGB(0xf6ae82), .066, xy{Y: .57}, xy{X: u, Y: -.5 + u*u})
+				s.MoveTo(0, .57).LineTo(u, -.5+u*u)
 			}
+			s.Stroke()
 		}
 		s.Restore()
 	}

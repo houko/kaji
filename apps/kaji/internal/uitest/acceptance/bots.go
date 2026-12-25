@@ -25,20 +25,19 @@ import (
 // acceptBotsWait polls the daemon until cond holds, failing the test after timeout.
 func acceptBotsWait(t *testing.T, app *nsgotest.App, what string, cond func(ctx context.Context) bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	ok := fixture.Poll(10*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		ok := cond(ctx)
+		done := cond(ctx)
 		cancel()
-		if ok {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("daemon never reached: %s", what)
+		if done {
+			return true
 		}
 		app.Advance(100 * time.Millisecond)
 		app.Settle()
-		time.Sleep(50 * time.Millisecond)
+		return false
+	})
+	if !ok {
+		t.Fatalf("daemon never reached: %s", what)
 	}
 }
 
@@ -481,7 +480,7 @@ func AcceptBots(t *testing.T) {
 			return strings.Contains(m.Content, "please draft the release notes")
 		})
 	})
-	// Clearing stops and archives the member agents first, which can take longer than the UI wait under load.
+	// Clearing stops and archives the member sessions first, which can take longer than the UI wait under load.
 	app.WaitForGone("id:bot-group-messages >> text:/please draft the release notes/", 5*time.Second)
 
 	// Deleting the group asks first.
@@ -492,7 +491,7 @@ func AcceptBots(t *testing.T) {
 		gs, err := cl.ListBotGroups(ctx)
 		return err == nil && len(gs) == 0
 	})
-	// Deleting stops and archives the member agents first, as clearing does.
+	// Deleting stops and archives the member sessions first, as clearing does.
 	app.WaitForGone("id:sidebar-bot-group-"+group.ID, 5*time.Second)
 
 	// ---- Settings > Bots ----

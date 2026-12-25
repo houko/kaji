@@ -323,3 +323,74 @@ func BenchmarkRunLookAroundDedup(b *testing.B) {
 		}
 	}
 }
+
+func TestReadMemorySnapshotUnixStatInvalidation(t *testing.T) {
+	dir := t.TempDir()
+	if err := EnsureBotFiles(dir, "# Soul v1\n", "# Mem v1\n"); err != nil {
+		t.Fatal(err)
+	}
+	// Create an empty skill directory with no SKILL.md yet.
+	emptySkillDir := filepath.Join(dir, "skills", "pending-skill")
+	if err := os.MkdirAll(emptySkillDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	snap1, err := ReadMemorySnapshot("b1", dir)
+	if err != nil || snap1.Soul != "# Soul v1\n" || len(snap1.Skills) != 0 {
+		t.Fatalf("initial snap=%+v err=%v", snap1, err)
+	}
+	// External edit to SOUL.md (bypassing WriteSoul) must invalidate immediately.
+	if err := os.WriteFile(filepath.Join(dir, soulFileName), []byte("# Soul v2 updated\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snap2, err := ReadMemorySnapshot("b1", dir)
+	if err != nil || snap2.Soul != "# Soul v2 updated\n" {
+		t.Fatalf("after soul edit: %q err=%v", snap2.Soul, err)
+	}
+	// Creating SKILL.md inside previously empty skill subdir must invalidate immediately.
+	if err := os.WriteFile(filepath.Join(emptySkillDir, "SKILL.md"), []byte("# New Skill\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snap3, err := ReadMemorySnapshot("b1", dir)
+	if err != nil || len(snap3.Skills) != 1 || snap3.Skills[0].Slug != "pending-skill" {
+		t.Fatalf("after skill create: %+v err=%v", snap3.Skills, err)
+	}
+	// Deleting SKILL.md must invalidate immediately.
+	if err := os.Remove(filepath.Join(emptySkillDir, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	snap4, err := ReadMemorySnapshot("b1", dir)
+	if err != nil || len(snap4.Skills) != 0 {
+		t.Fatalf("after skill remove: %+v err=%v", snap4.Skills, err)
+	}
+}
+
+func TestRedactSecretLinesFastPathParity(t *testing.T) {
+	clean := "Note: step 1 = build\n- Normal engineering text with dashes-and_underscores and keywords like kayak.\n"
+	got, n := RedactSecretLines(clean)
+	if n != 0 || got != strings.TrimSpace(clean) {
+		t.Fatalf("clean text unexpectedly modified: n=%d got=%q", n, got)
+	}
+	secrets := []string{
+		"sk-ant-1234567890abcdef1234567890",
+		"SK-1234567890abcdef1234567890",
+		"xoxb-123456789012-abcdef",
+		"ghp_0123456789abcdef0123456789",
+		"gho_0123456789abcdef0123456789",
+		"github_pat_0123456789abcdef0123456789",
+		"lin_api_0123456789abcdef0123456789",
+		"AKIAIOSFODNN7EXAMPLE",
+		"akiaiosfodnn7example",
+		"api_key = supersecretvalue123",
+		"access-token: supersecretvalue123",
+		"client_secret: supersecretvalue123",
+		"password = mylongpassword123",
+		"Bearer : eyJhbGciOiJIUzI1NiJ9",
+		"-----BEGIN EC PRIVATE KEY-----\nabc\n-----END EC PRIVATE KEY-----",
+	}
+	for _, s := range secrets {
+		_, redacted := RedactSecretLines("ok line\n" + s + "\nok line 2")
+		if redacted == 0 {
+			t.Fatalf("secret was not redacted: %q", s)
+		}
+	}
+}

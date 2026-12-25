@@ -78,14 +78,14 @@ func TestChangeRequestStatusMergeState(t *testing.T) {
 	}
 }
 
-func TestAgentPRRefNeedsAttention(t *testing.T) {
+func TestSessionPRRefNeedsAttention(t *testing.T) {
 	no := false
-	open := func(mod func(*ChangeRequestStatus)) AgentPRRef {
+	open := func(mod func(*ChangeRequestStatus)) SessionPRRef {
 		st := ChangeRequestStatus{State: "open", ChecksState: "passed"}
 		mod(&st)
-		return AgentPRRef{Status: &st}
+		return SessionPRRef{Status: &st}
 	}
-	if (AgentPRRef{}).NeedsAttention() || open(func(*ChangeRequestStatus) {}).NeedsAttention() {
+	if (SessionPRRef{}).NeedsAttention() || open(func(*ChangeRequestStatus) {}).NeedsAttention() {
 		t.Fatal("a ref without status or a healthy open PR needs no attention")
 	}
 	for name, mod := range map[string]func(*ChangeRequestStatus){

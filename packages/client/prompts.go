@@ -32,7 +32,7 @@ func (c *Client) RenderPrompt(ctx context.Context, req protocol.PromptRenderRequ
 	return out, err
 }
 
-// RunPrompt renders a saved prompt and sends it to an agent, or starts a new agent with it.
+// RunPrompt renders a saved prompt and sends it to a session, or starts a new session with it.
 func (c *Client) RunPrompt(ctx context.Context, req protocol.PromptRunRequest) (protocol.PromptRunResponse, error) {
 	var out protocol.PromptRunResponse
 	err := c.Call(ctx, protocol.MsgPromptRunReq, req, &out)

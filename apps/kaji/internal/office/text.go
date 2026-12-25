@@ -1,7 +1,7 @@
 package office
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -34,7 +34,18 @@ type Paragraph struct {
 
 // Text is the paragraph without its formatting.
 func (p *Paragraph) Text() string {
+	switch len(p.Runs) {
+	case 0:
+		return ""
+	case 1:
+		return p.Runs[0].Text
+	}
+	total := 0
+	for _, r := range p.Runs {
+		total += len(r.Text)
+	}
 	var b strings.Builder
+	b.Grow(total)
 	for _, r := range p.Runs {
 		b.WriteString(r.Text)
 	}
@@ -73,24 +84,155 @@ type piece struct {
 
 func (p piece) plain() bool { return p.el.Tag == "t" }
 
+// proseShared holds reusable scratch buffers and slabs shared across all parts of a single Load.
+type proseShared struct {
+	runBuf     []byte
+	rawScratch []byte
+	paraSlab   []Paragraph
+	runSlab    []Run
+}
+
 // prose reads and changes the paragraphs of one part. Word (w:) and PowerPoint (a:) write runs alike: r elements with an rPr and a t.
 type prose struct {
-	doc   *Document
-	part  string
-	edits Edits
-	count int
-	word  bool
+	doc       *Document
+	part      string
+	keyPrefix string
+	edits     Edits
+	count     int
+	word      bool
+	pieceBuf  []piece
+	shared    *proseShared
+}
+
+func (w *prose) pool() *proseShared {
+	if w.shared == nil {
+		w.shared = &proseShared{}
+	}
+	return w.shared
+}
+
+func (w *prose) allocParagraph(key string) *Paragraph {
+	sh := w.pool()
+	if len(sh.paraSlab) == 0 {
+		sh.paraSlab = make([]Paragraph, 64)
+	}
+	p := &sh.paraSlab[0]
+	sh.paraSlab = sh.paraSlab[1:]
+	p.Key = key
+	return p
+}
+
+func (w *prose) copyRuns(src []Run) []Run {
+	n := len(src)
+	if n == 0 {
+		return nil
+	}
+	sh := w.pool()
+	if len(sh.runSlab) < n {
+		sh.runSlab = make([]Run, max(128, n))
+	}
+	out := sh.runSlab[:n:n]
+	sh.runSlab = sh.runSlab[n:]
+	copy(out, src)
+	return out
+}
+
+func (w *prose) nextKey() string {
+	if w.keyPrefix == "" {
+		w.keyPrefix = w.part + "#"
+	}
+	var buf [96]byte
+	out := append(buf[:0], w.keyPrefix...)
+	out = strconv.AppendInt(out, int64(w.count), 10)
+	w.count++
+	return string(out)
+}
+
+// runAcc merges adjacent text fragments with identical formatting into Run slices
+// using a reusable byte buffer to avoid per-run strings.Builder reallocations.
+type runAcc struct {
+	w      *prose
+	sh     *proseShared
+	runs   []Run
+	cur    Run
+	hasCur bool
+	inline [8]Run
+}
+
+func (w *prose) newRunAcc() runAcc {
+	sh := w.pool()
+	sh.runBuf = sh.runBuf[:0]
+	var a runAcc
+	a.w = w
+	a.sh = sh
+	a.runs = a.inline[:0]
+	return a
+}
+
+func (a *runAcc) add(look Run, text string) {
+	if text == "" {
+		return
+	}
+	if a.hasCur && a.cur == look {
+		a.sh.runBuf = append(a.sh.runBuf, text...)
+		return
+	}
+	a.flush()
+	a.cur = look
+	a.hasCur = true
+	a.sh.runBuf = append(a.sh.runBuf[:0], text...)
+}
+
+func (a *runAcc) addRaw(look Run, raw []byte, isCData bool) {
+	if len(raw) == 0 {
+		return
+	}
+	if !a.hasCur || a.cur != look {
+		a.flush()
+		a.cur = look
+		a.hasCur = true
+		a.sh.runBuf = a.sh.runBuf[:0]
+	}
+	if isCData {
+		a.sh.runBuf = append(a.sh.runBuf, raw...)
+	} else {
+		a.sh.runBuf = xmlAppendUnescaped(a.sh.runBuf, raw)
+	}
+}
+
+func (a *runAcc) flush() {
+	if !a.hasCur {
+		return
+	}
+	if len(a.sh.runBuf) > 0 {
+		a.cur.Text = string(a.sh.runBuf)
+		a.runs = append(a.runs, a.cur)
+		a.sh.runBuf = a.sh.runBuf[:0]
+	}
+	a.hasCur = false
+}
+
+func (a *runAcc) finish() []Run {
+	a.flush()
+	return a.w.copyRuns(a.runs)
 }
 
 // runHolders are the elements in a Word paragraph whose runs are part of its text. Deleted and moved-away text (del, moveFrom) is not.
 var runHolders = map[string]bool{"hyperlink": true, "ins": true, "moveTo": true, "smartTag": true, "sdt": true, "sdtContent": true, "fldSimple": true, "customXml": true, "dir": true, "bdo": true}
 
-func (w *prose) pieces(p *etree.Element) []piece {
-	var out []piece
-	for _, c := range p.ChildElements() {
+func (w *prose) piecesInto(out []piece, p *etree.Element) []piece {
+	for _, tok := range p.Child {
+		c, ok := tok.(*etree.Element)
+		if !ok {
+			continue
+		}
 		switch {
 		case c.Tag == "r":
-			for _, t := range c.ChildElements() {
+			for _, ttok := range c.Child {
+				t, ok := ttok.(*etree.Element)
+				if !ok {
+					continue
+				}
 				switch {
 				case t.Tag == "t":
 					out = append(out, piece{t, c, t.Text()})
@@ -103,39 +245,47 @@ func (w *prose) pieces(p *etree.Element) []piece {
 		case !w.word && c.Tag == "br":
 			out = append(out, piece{c, c, "\n"})
 		case w.word && runHolders[c.Tag]:
-			out = append(out, w.pieces(c)...)
+			out = w.piecesInto(out, c)
 		}
 	}
 	return out
 }
 
+func (w *prose) pieces(p *etree.Element) []piece {
+	return w.piecesInto(nil, p)
+}
+
 // paragraph reads p after applying its edit. Paragraphs are numbered in the order they are read, which edits do not change.
 func (w *prose) paragraph(p *etree.Element) *Paragraph {
-	key := fmt.Sprintf("%s#%d", w.part, w.count)
-	w.count++
-	if text, ok := w.edits[key]; ok {
-		w.setText(p, text)
-		w.doc.pkg.changed[w.part] = true
+	key := w.nextKey()
+	if len(w.edits) > 0 {
+		if text, ok := w.edits[key]; ok {
+			w.setText(p, text)
+			w.doc.pkg.changed[w.part] = true
+		}
 	}
-	out := &Paragraph{Key: key}
-	for _, pc := range w.pieces(p) {
+	out := w.allocParagraph(key)
+	pcs := w.piecesInto(w.pieceBuf[:0], p)
+	w.pieceBuf = pcs
+	acc := w.newRunAcc()
+	for _, pc := range pcs {
 		if pc.text == "" {
 			continue
 		}
-		look := w.look(child(pc.run, "rPr"))
-		if n := len(out.Runs); n > 0 {
-			last := out.Runs[n-1]
-			last.Text = ""
-			if last == look {
-				out.Runs[n-1].Text += pc.text
-				continue
-			}
-		}
-		look.Text = pc.text
-		out.Runs = append(out.Runs, look)
+		acc.add(w.look(child(pc.run, "rPr")), pc.text)
 	}
+	out.Runs = acc.finish()
+	clear(pcs)
 	w.doc.texts[key] = out
 	return out
+}
+
+func wordFlagOn(e *etree.Element) bool {
+	switch attr(e, "val") {
+	case "0", "false", "off", "none":
+		return false
+	}
+	return true
 }
 
 func (w *prose) look(pr *etree.Element) Run {
@@ -143,29 +293,56 @@ func (w *prose) look(pr *etree.Element) Run {
 		return Run{}
 	}
 	if !w.word {
-		on := func(name string) bool { v := attr(pr, name); return v == "1" || v == "true" }
-		strike := attr(pr, "strike")
-		underline := attr(pr, "u")
-		return Run{Bold: on("b"), Italic: on("i"), Underline: underline != "" && underline != "none", Strike: strike != "" && strike != "noStrike", Color: rgb(attr(child(pr, "solidFill", "srgbClr"), "val"))}
-	}
-	on := func(name string) bool {
-		e := child(pr, name)
-		if e == nil {
-			return false
+		var r Run
+		for _, a := range pr.Attr {
+			switch a.Key {
+			case "b":
+				r.Bold = a.Value == "1" || a.Value == "true"
+			case "i":
+				r.Italic = a.Value == "1" || a.Value == "true"
+			case "u":
+				r.Underline = a.Value != "" && a.Value != "none"
+			case "strike":
+				r.Strike = a.Value != "" && a.Value != "noStrike"
+			}
 		}
-		switch attr(e, "val") {
-		case "0", "false", "off", "none":
-			return false
+		if clr := child(pr, "solidFill", "srgbClr"); clr != nil {
+			r.Color = rgb(attr(clr, "val"))
 		}
-		return true
+		return r
 	}
-	return Run{Bold: on("b"), Italic: on("i"), Underline: on("u"), Strike: on("strike"), Color: rgb(attr(child(pr, "color"), "val"))}
+	var r Run
+	for _, tok := range pr.Child {
+		c, ok := tok.(*etree.Element)
+		if !ok {
+			continue
+		}
+		switch c.Tag {
+		case "b":
+			r.Bold = wordFlagOn(c)
+		case "i":
+			r.Italic = wordFlagOn(c)
+		case "u":
+			r.Underline = wordFlagOn(c)
+		case "strike":
+			r.Strike = wordFlagOn(c)
+		case "color":
+			r.Color = rgb(attr(c, "val"))
+		}
+	}
+	return r
 }
 
 // rgb returns v when it is a color as RRGGBB, else "".
 func rgb(v string) string {
-	if len(v) != 6 || strings.Trim(v, "0123456789abcdefABCDEF") != "" {
+	if len(v) != 6 {
 		return ""
+	}
+	for i := range 6 {
+		c := v[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return ""
+		}
 	}
 	return v
 }
@@ -359,8 +536,7 @@ func difference(old, next string) (from, to int, added string) {
 
 // size reads the width and height attributes of e, in EMU.
 func size(e *etree.Element, width, height string) (float64, float64) {
-	var w, h float64
-	_, _ = fmt.Sscan(attr(e, width), &w)
-	_, _ = fmt.Sscan(attr(e, height), &h)
+	w, _ := strconv.ParseFloat(attr(e, width), 64)
+	h, _ := strconv.ParseFloat(attr(e, height), 64)
 	return w / emuPerPoint, h / emuPerPoint
 }
