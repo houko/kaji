@@ -31,7 +31,7 @@ kaji usage                  # provider usage snapshots
 
 The daemon home is `$KAJI_HOME`, `~/.kaji` by default, or the `--home` flag.
 
-- `config.yaml`: daemon settings (listen address, providers, speech)
+- `config.yaml`: daemon settings (listen address, providers, speech, event webhook)
 - `kaji.db`: SQLite store for agents, timelines, workspaces, schedules, workflows, and plugins
 - `kaji.pid`: the running daemon's PID, listen address, and version
 - `skills.json`: the orchestration skill selection

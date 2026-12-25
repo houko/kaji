@@ -114,9 +114,11 @@ type Daemon struct {
 	mcp       *mcp.Server
 	prompts   *prompts.Library
 	// reviews runs the review agent (see handlers_review.go).
-	reviews       *review.Runner
-	watcher       *workspaceWatcher
-	resources     *resources.Monitor
+	reviews   *review.Runner
+	watcher   *workspaceWatcher
+	resources *resources.Monitor
+	// eventHooks sends agent and host events to the configured webhook (see event_hooks.go).
+	eventHooks    *eventHooks
 	remoteDesktop *remotedesktop.Service
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
@@ -445,6 +447,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.startLocks()
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
+	d.startEventHooks()
 	d.startResources()
 	d.startRemoteDesktop(workerBin)
 	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source string) (string, error) {
@@ -568,6 +571,9 @@ func (d *Daemon) Close() {
 	}
 	d.clients = make(map[string]*wsClient)
 	d.mu.Unlock()
+	if d.eventHooks != nil {
+		d.eventHooks.close()
+	}
 	if d.agents != nil {
 		d.agents.CaptureRunningForRestart()
 	}
@@ -2087,7 +2093,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	// --- Daemon Config & Pairing ---
 	case protocol.MsgDaemonStatusReq:
-		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, map[string]any{
+		status := map[string]any{
 			"serverId":       d.cfgMgr.ServerID(),
 			"version":        Version,
 			"channel":        BuildChannel(),
@@ -2104,7 +2110,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			"serviceManaged": d.opts.ServiceManaged,
 			"logPath":        d.cfgMgr.LogPath(),
 			"keepAwake":      d.awake.Status(),
-		}, nil)
+			"draining":       d.restartHeld(),
+		}
+		if d.agentWorkers != nil {
+			status["workers"] = d.agentWorkers.Count()
+		}
+		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, status, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
@@ -2118,9 +2129,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash := c.PasswordHash
+			passHash, webhook := c.PasswordHash, c.EventWebhook
 			*c = next
-			c.PasswordHash = passHash
+			c.PasswordHash, c.EventWebhook = passHash, webhook
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)

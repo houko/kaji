@@ -161,3 +161,14 @@ func TestIsSameOrDescendant(t *testing.T) {
 		}
 	}
 }
+
+func TestFailureReason(t *testing.T) {
+	failed := protocol.AgentSnapshot{Status: protocol.AgentStatusError, LastError: "not signed in\nrun\tlogin first"}
+	if got := failureReason(failed); got != "not signed in run login first" {
+		t.Fatalf("reason = %q", got)
+	}
+	failed.Status = protocol.AgentStatusRunning
+	if got := failureReason(failed); got != "" {
+		t.Fatalf("a running agent shows the error %q", got)
+	}
+}
