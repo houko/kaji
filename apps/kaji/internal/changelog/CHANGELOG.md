@@ -18,6 +18,10 @@ Agents you manage are now called sessions.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - On phones, the message field of a conversation shows again while you are not writing in it.
 
+### Workspaces
+
+- A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
+
 ## 0.1.1 - 2026-12-25
 
 What changed since the first release.

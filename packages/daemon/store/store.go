@@ -448,6 +448,22 @@ func (s *Store) loadSequences() {
 func (s *Store) SaveProject(p protocol.Project) (protocol.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveProject(p)
+}
+
+// UpdateProject is UpdateWorkspace for a project.
+func (s *Store) UpdateProject(id string, change func(*protocol.Project) bool) (protocol.Project, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok, err := s.GetProject(id)
+	if err != nil || !ok || !change(&p) {
+		return p, false, err
+	}
+	saved, err := s.saveProject(p)
+	return saved, err == nil, err
+}
+
+func (s *Store) saveProject(p protocol.Project) (protocol.Project, error) {
 	now := time.Now().UTC()
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = now
