@@ -82,7 +82,7 @@ func (d *Daemon) unlinkedSharedPaths(ctx context.Context, p protocol.Project) []
 	return out
 }
 
-// removableWorktree returns the main checkout of ws when removing its worktree would delete files. Other kinds, worktrees already gone from disk, and worktrees another active workspace still uses (startWorktreeRemoval keeps those) have nothing to lose.
+// removableWorktree returns the main checkout of ws when removing its worktree would delete files. Other kinds, worktrees already gone from disk, worktrees another active workspace still uses (startWorktreeRemoval keeps those), and what git left of one it has already given up have nothing to lose.
 func (d *Daemon) removableWorktree(ctx context.Context, ws protocol.Workspace) (main string, ok bool) {
 	if ws.Kind != protocol.WorkspaceKindWorktree {
 		return "", false
@@ -91,6 +91,9 @@ func (d *Daemon) removableWorktree(ctx context.Context, ws protocol.Workspace) (
 		return "", false
 	}
 	if d.worktreeUsedByOtherWorkspace(ws) {
+		return "", false
+	}
+	if ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial && git.WorktreeForgotten(ws.Cwd) {
 		return "", false
 	}
 	if main, ok = d.git.MainRepoRoot(ctx, ws.Cwd); !ok {

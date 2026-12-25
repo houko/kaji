@@ -77,9 +77,31 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 	liveTerms := make(map[string]string)
 	var gen uint64
 	reconciled := false
+	var lastSessionsPtr uintptr
+	var lastSessionsLen int
+	var lastUpsertSeq uint64
 	cx.Effect(func() {
 		sessions, terminals := s.Sessions.Get(), s.Terminals.Get()
 		cx.Untrack(func() {
+			sPtr := sliceDataPtr(sessions)
+			delta := &s.lastSessionUpsert
+			if reconciled && len(terminals) == 0 && len(liveTerms) == 0 &&
+				delta.seq == lastUpsertSeq+1 &&
+				sPtr == lastSessionsPtr && len(sessions) == lastSessionsLen &&
+				sPtr == delta.listPtr && len(sessions) == delta.listLen {
+				lastUpsertSeq = delta.seq
+				if delta.prevRetireKind != delta.newRetireKind {
+					prev := liveSessions[delta.id]
+					if prev.kind != "" && prev.kind != delta.newRetireKind {
+						id := protocol.SessionNotificationID(delta.id)
+						cx.CloseNotification(id)
+						s.Toasts.Dismiss(id)
+						delete(s.permissionActions, id)
+					}
+					liveSessions[delta.id] = liveEntry{kind: delta.newRetireKind, gen: gen}
+				}
+				return
+			}
 			reconcile := !reconciled && len(sessions) > 0
 			reconciled = reconciled || reconcile
 			gen++
@@ -111,6 +133,9 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 					delete(liveSessions, id)
 				}
 			}
+			lastSessionsPtr = sPtr
+			lastSessionsLen = len(sessions)
+			lastUpsertSeq = delta.seq
 			if len(terminals) > 0 {
 				for i := range terminals {
 					t := &terminals[i]

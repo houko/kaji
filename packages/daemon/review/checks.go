@@ -115,6 +115,7 @@ type RepoConfig struct {
 }
 
 type cachedRepoCfg struct {
+	path string
 	meta fastFileMeta
 	cfg  RepoConfig
 	err  error
@@ -131,11 +132,25 @@ type cachedCheckStamp struct {
 	meta fastFileMeta
 }
 
+type checkDirKey struct {
+	dir string
+	sub string
+}
+
 type cachedCheckDir struct {
+	dirPath string
 	dirMeta fastFileMeta
 	files   []cachedCheckStamp
 	checks  []protocol.ReviewCheck
 	err     error
+}
+
+type cachedLoadedChecks struct {
+	dir1      *cachedCheckDir
+	dir2      *cachedCheckDir
+	cfgChecks []checkMeta
+	out       []protocol.ReviewCheck
+	err       error
 }
 
 var (
@@ -146,7 +161,10 @@ var (
 	checkFileCache   = map[string]cachedCheckFile{}
 
 	checkDirCacheMu sync.RWMutex
-	checkDirCache   = map[string]*cachedCheckDir{}
+	checkDirCache   = map[checkDirKey]*cachedCheckDir{}
+
+	loadChecksCacheMu sync.RWMutex
+	loadChecksCache   = map[string]*cachedLoadedChecks{}
 )
 
 const maxReviewCacheEntries = 512
@@ -156,18 +174,40 @@ func LoadRepoConfig(dir string) (RepoConfig, error) {
 	if dir == "" {
 		return RepoConfig{}, nil
 	}
+	repoConfigCacheMu.RLock()
+	cached, ok := repoConfigCache[dir]
+	repoConfigCacheMu.RUnlock()
+	if ok {
+		meta := fastStat(cached.path)
+		if cached.meta == meta {
+			return cached.cfg, cached.err
+		}
+		if !meta.exists {
+			repoConfigCacheMu.Lock()
+			if cur, exists := repoConfigCache[dir]; exists && cur.path == cached.path {
+				repoConfigCache[dir] = cachedRepoCfg{path: cached.path}
+			}
+			repoConfigCacheMu.Unlock()
+			return RepoConfig{}, nil
+		}
+		return loadRepoConfigSlow(dir, cached.path, meta)
+	}
+
 	p := filepath.Join(dir, "kaji.yaml")
 	meta := fastStat(p)
 	if !meta.exists {
+		repoConfigCacheMu.Lock()
+		if len(repoConfigCache) >= maxReviewCacheEntries {
+			clear(repoConfigCache)
+		}
+		repoConfigCache[dir] = cachedRepoCfg{path: p}
+		repoConfigCacheMu.Unlock()
 		return RepoConfig{}, nil
 	}
-	repoConfigCacheMu.RLock()
-	cached, ok := repoConfigCache[p]
-	repoConfigCacheMu.RUnlock()
-	if ok && cached.meta == meta {
-		return cached.cfg, cached.err
-	}
+	return loadRepoConfigSlow(dir, p, meta)
+}
 
+func loadRepoConfigSlow(dir, p string, meta fastFileMeta) (RepoConfig, error) {
 	b, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
 		return RepoConfig{}, nil
@@ -189,26 +229,101 @@ func LoadRepoConfig(dir string) (RepoConfig, error) {
 	if len(repoConfigCache) >= maxReviewCacheEntries {
 		clear(repoConfigCache)
 	}
-	repoConfigCache[p] = cachedRepoCfg{meta: meta, cfg: cfg, err: parseErr}
+	repoConfigCache[dir] = cachedRepoCfg{path: p, meta: meta, cfg: cfg, err: parseErr}
 	repoConfigCacheMu.Unlock()
 	return cfg, parseErr
 }
 
+func cloneCheckMetas(in []checkMeta) []checkMeta {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]checkMeta, len(in))
+	for i, m := range in {
+		if s, ok := m.Globs.([]any); ok {
+			m.Globs = slices.Clone(s)
+		}
+		out[i] = m
+	}
+	return out
+}
+
+func checkMetasEqual(a, b []checkMeta) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := &a[i], &b[i]
+		if x.Name != y.Name ||
+			x.Description != y.Description ||
+			x.Severity != y.Severity ||
+			x.SeverityDefault != y.SeverityDefault ||
+			x.Provider != y.Provider ||
+			x.Model != y.Model ||
+			x.Body != y.Body {
+			return false
+		}
+		switch gx := x.Globs.(type) {
+		case nil:
+			if y.Globs != nil {
+				return false
+			}
+		case string:
+			gy, ok := y.Globs.(string)
+			if !ok || gx != gy {
+				return false
+			}
+		case []any:
+			gy, ok := y.Globs.([]any)
+			if !ok || len(gx) != len(gy) {
+				return false
+			}
+			for j := range gx {
+				sx, ok1 := gx[j].(string)
+				sy, ok2 := gy[j].(string)
+				if !ok1 || !ok2 || sx != sy {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // LoadChecks returns the checks a checkout's reviews can apply, merged by name with the later source winning: the built-in check, .agents/checks/*.md (Amp's format), .kaji/checks/*.md, then the `review.checks` list of kaji.yaml. A check that does not parse or validate is left out and reported in the returned error, which joins every problem; the rest are still returned, sorted by name and capped at protocol.ReviewChecksMax.
 func LoadChecks(dir string, cfg RepoConfig) ([]protocol.ReviewCheck, error) {
-	byName := make(map[string]protocol.ReviewCheck, 1+len(cfg.Checks)+16)
-	byName[protocol.ReviewDefaultCheck] = DefaultCheck()
-	var errs []error
+	var d1, d2 *cachedCheckDir
+	var c1, c2 []protocol.ReviewCheck
+	var err1, err2 error
 	if dir != "" {
-		for _, sub := range []string{SessionsChecksDir, KajiChecksDir} {
-			checks, err := readCheckDir(dir, sub)
-			if err != nil {
-				errs = append(errs, err)
-			}
-			for _, c := range checks {
-				byName[c.Name] = c
+		c1, err1, d1 = readCheckDir(dir, SessionsChecksDir)
+		c2, err2, d2 = readCheckDir(dir, KajiChecksDir)
+		if d1 != nil && d2 != nil {
+			loadChecksCacheMu.RLock()
+			cached := loadChecksCache[dir]
+			loadChecksCacheMu.RUnlock()
+			if cached != nil && cached.dir1 == d1 && cached.dir2 == d2 && checkMetasEqual(cfg.Checks, cached.cfgChecks) {
+				return slices.Clone(cached.out), cached.err
 			}
 		}
+	}
+
+	byName := make(map[string]protocol.ReviewCheck, 1+len(cfg.Checks)+len(c1)+len(c2))
+	byName[protocol.ReviewDefaultCheck] = DefaultCheck()
+	var errs []error
+	if err1 != nil {
+		errs = append(errs, err1)
+	}
+	for _, c := range c1 {
+		byName[c.Name] = c
+	}
+	if err2 != nil {
+		errs = append(errs, err2)
+	}
+	for _, c := range c2 {
+		byName[c.Name] = c
 	}
 	for i, m := range cfg.Checks {
 		c, err := m.check("kaji.yaml")
@@ -229,7 +344,22 @@ func LoadChecks(dir string, cfg RepoConfig) ([]protocol.ReviewCheck, error) {
 		errs = append(errs, fmt.Errorf("%d checks declared, only the first %d by name are used", len(out), protocol.ReviewChecksMax))
 		out = out[:protocol.ReviewChecksMax]
 	}
-	return out, errors.Join(errs...)
+	joinedErr := errors.Join(errs...)
+	if dir != "" && d1 != nil && d2 != nil {
+		loadChecksCacheMu.Lock()
+		if len(loadChecksCache) >= maxReviewCacheEntries {
+			clear(loadChecksCache)
+		}
+		loadChecksCache[dir] = &cachedLoadedChecks{
+			dir1:      d1,
+			dir2:      d2,
+			cfgChecks: cloneCheckMetas(cfg.Checks),
+			out:       slices.Clone(out),
+			err:       joinedErr,
+		}
+		loadChecksCacheMu.Unlock()
+	}
+	return out, joinedErr
 }
 
 func (c *cachedCheckDir) valid(dirMeta fastFileMeta) bool {
@@ -245,27 +375,39 @@ func (c *cachedCheckDir) valid(dirMeta fastFileMeta) bool {
 }
 
 // readCheckDir parses the <name>.md check files of one directory of the checkout; the front matter's name, when given, replaces the file name.
-func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error) {
-	dirPath := filepath.Join(dir, filepath.FromSlash(sub))
-	dirMeta := fastStat(dirPath)
-	if !dirMeta.exists {
-		return nil, nil
+func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error, *cachedCheckDir) {
+	key := checkDirKey{dir: dir, sub: sub}
+	checkDirCacheMu.RLock()
+	cached := checkDirCache[key]
+	checkDirCacheMu.RUnlock()
+
+	var dirPath string
+	if cached != nil {
+		dirPath = cached.dirPath
+	} else {
+		dirPath = filepath.Join(dir, filepath.FromSlash(sub))
 	}
-	if dirMeta.isDir {
-		checkDirCacheMu.RLock()
-		cached := checkDirCache[dirPath]
-		checkDirCacheMu.RUnlock()
-		if cached != nil && cached.valid(dirMeta) {
-			return cached.checks, cached.err
+	dirMeta := fastStat(dirPath)
+	if cached != nil && cached.valid(dirMeta) {
+		return cached.checks, cached.err, cached
+	}
+	if !dirMeta.exists {
+		neg := &cachedCheckDir{dirPath: dirPath}
+		checkDirCacheMu.Lock()
+		if len(checkDirCache) >= maxReviewCacheEntries {
+			clear(checkDirCache)
 		}
+		checkDirCache[key] = neg
+		checkDirCacheMu.Unlock()
+		return nil, nil, neg
 	}
 
 	entries, err := os.ReadDir(dirPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, err, nil
 	}
 	var out []protocol.ReviewCheck
 	var errs []error
@@ -293,14 +435,14 @@ func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error) {
 			continue
 		}
 		checkFileCacheMu.RLock()
-		cached, ok := checkFileCache[fullPath]
+		cachedFile, ok := checkFileCache[fullPath]
 		checkFileCacheMu.RUnlock()
-		if ok && cached.meta == meta {
-			if cached.err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", source, cached.err))
+		if ok && cachedFile.meta == meta {
+			if cachedFile.err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", source, cachedFile.err))
 				continue
 			}
-			out = append(out, cached.check)
+			out = append(out, cachedFile.check)
 			continue
 		}
 		b, err := os.ReadFile(fullPath)
@@ -322,20 +464,23 @@ func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error) {
 		out = append(out, c)
 	}
 	joinedErr := errors.Join(errs...)
+	var rec *cachedCheckDir
 	if dirMeta.isDir {
-		checkDirCacheMu.Lock()
-		if len(checkDirCache) >= maxReviewCacheEntries {
-			clear(checkDirCache)
-		}
-		checkDirCache[dirPath] = &cachedCheckDir{
+		rec = &cachedCheckDir{
+			dirPath: dirPath,
 			dirMeta: dirMeta,
 			files:   stamps,
 			checks:  out,
 			err:     joinedErr,
 		}
+		checkDirCacheMu.Lock()
+		if len(checkDirCache) >= maxReviewCacheEntries {
+			clear(checkDirCache)
+		}
+		checkDirCache[key] = rec
 		checkDirCacheMu.Unlock()
 	}
-	return out, joinedErr
+	return out, joinedErr, rec
 }
 
 // parseCheckFile reads a check Markdown file: optional YAML front matter with its name, description, severity, globs, provider and model, then the criteria.
@@ -375,7 +520,13 @@ const (
 )
 
 func hasGlobMeta(s string) bool {
-	return strings.ContainsAny(s, "*?[{\\")
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '*', '?', '[', '{', '\\':
+			return true
+		}
+	}
+	return false
 }
 
 func compileGlob(g string) compiledGlob {
@@ -457,7 +608,8 @@ func (cg compiledGlob) match(file, base string) bool {
 	}
 }
 
-// smallStringSet is a zero-allocation inline string set for small cardinalities (e.g. unique file extensions or top-level directories in a diff) that spills to a map only when exceeding its inline capacity.
+// smallStringSet is a zero-allocation inline string set for small cardinalities
+// (e.g. unique file extensions or directories in a diff) that spills to a map only when exceeding its inline capacity.
 type smallStringSet struct {
 	inline [24]string
 	n      int
@@ -469,8 +621,16 @@ func (s *smallStringSet) add(v string) {
 		s.more[v] = struct{}{}
 		return
 	}
+	vl := len(v)
+	var last byte
+	if vl > 0 {
+		last = v[vl-1]
+	}
 	for i := 0; i < s.n; i++ {
-		if s.inline[i] == v {
+		e := s.inline[i]
+		// Reject same-length sibling directories (e.g. "packages/daemon/mod00" vs ".../mod01")
+		// in one byte check before calling memequal over their shared prefix.
+		if len(e) == vl && (vl == 0 || e[vl-1] == last) && e == v {
 			return
 		}
 	}
@@ -491,8 +651,14 @@ func (s *smallStringSet) has(v string) bool {
 		_, ok := s.more[v]
 		return ok
 	}
+	vl := len(v)
+	var last byte
+	if vl > 0 {
+		last = v[vl-1]
+	}
 	for i := 0; i < s.n; i++ {
-		if s.inline[i] == v {
+		e := s.inline[i]
+		if len(e) == vl && (vl == 0 || e[vl-1] == last) && e == v {
 			return true
 		}
 	}

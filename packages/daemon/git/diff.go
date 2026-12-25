@@ -201,21 +201,16 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 		return s.diffWithOptionsUncached(ctx, cwd, topLevel, mode, opts)
 	}
 	key := diffOptionsFlightKey(topLevel, mode, opts)
-	runCtx := context.WithoutCancel(ctx)
-	ch := s.diffFlight.DoChan(key, func() (any, error) {
-		return s.diffWithOptionsUncached(runCtx, topLevel, topLevel, mode, opts)
+	val, err := s.diffFlight.do(ctx, key, func(ctx context.Context) (any, error) {
+		return s.diffWithOptionsUncached(ctx, topLevel, topLevel, mode, opts)
 	})
-	select {
-	case res := <-ch:
-		out := res.Val.(protocol.CheckoutDiffResponse)
-		out.Cwd = cwd
-		if out.Files != nil {
-			out.Files = slices.Clone(out.Files)
-		}
-		return out, res.Err
-	case <-ctx.Done():
-		return resp, ctx.Err()
+	out, ok := val.(protocol.CheckoutDiffResponse)
+	if !ok {
+		return resp, err
 	}
+	out.Cwd = cwd
+	out.Files = slices.Clone(out.Files)
+	return out, err
 }
 
 func (s *Service) diffWithOptionsUncached(ctx context.Context, respCwd, cwd string, mode protocol.CheckoutDiffMode, opts DiffOptions) (protocol.CheckoutDiffResponse, error) {
