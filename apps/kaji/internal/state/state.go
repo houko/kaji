@@ -2312,27 +2312,7 @@ func (s *AppState) ExportActiveConversationMarkdown() string {
 	if ag == nil {
 		return ""
 	}
-	return conversationMarkdown(*ag, s.TimelineSignal(ag.ID).GetUntracked())
-}
-
-// conversationMarkdown formats a session's timeline rows into Markdown, or "" when there are none.
-func conversationMarkdown(ag protocol.SessionSnapshot, rows []protocol.TimelineRow) string {
-	if len(rows) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "# %s (%s)\n\n", ag.Title, ag.Provider)
-	for _, r := range rows {
-		switch r.Item.Type {
-		case protocol.TimelineUserMessage:
-			fmt.Fprintf(&b, "## User\n\n%s\n\n", r.Item.Text)
-		case protocol.TimelineAssistantMessage:
-			fmt.Fprintf(&b, "## Assistant\n\n%s\n\n", r.Item.Text)
-		case protocol.TimelineToolCall:
-			fmt.Fprintf(&b, "> Tool `%s` (%s)\n\n", r.Item.ToolName, r.Item.ToolStatus)
-		}
-	}
-	return b.String()
+	return protocol.ConversationMarkdown(*ag, s.TimelineSignal(ag.ID).GetUntracked())
 }
 
 func (s *AppState) StopActiveSession() { s.abortSession(s.SelectedSessionID.GetUntracked()) }

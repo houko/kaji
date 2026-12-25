@@ -196,6 +196,8 @@ type Daemon struct {
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
 	moves   sessionMoves
+	// stopDatabaseCopies ends the daily copies of the database.
+	stopDatabaseCopies func()
 	// searchBackfill indexes timelines older than the session search index.
 	searchBackfill searchBackfill
 	// mirrors runs this host's mirrors of connected hosts' workspaces; mirrorSrc serves this host's workspaces to their mirrors.
@@ -543,6 +545,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
 	d.startSearchBackfill()
+	d.stopDatabaseCopies = startDatabaseCopies(cfgMgr.HomeDir())
 
 	addr := opts.ListenAddr
 	if addr == "" {
@@ -772,6 +775,10 @@ func (d *Daemon) Close() {
 	}
 	d.stopWorkspaceCleanup()
 	d.stopSearchBackfill()
+	if d.stopDatabaseCopies != nil {
+		d.stopDatabaseCopies()
+		d.stopDatabaseCopies = nil
+	}
 	d.lifecycle.stopAll()
 	if d.awake != nil {
 		d.awake.Close()
