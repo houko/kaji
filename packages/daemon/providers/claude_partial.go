@@ -15,9 +15,9 @@ func claudeCommand(bin string, prefix []string) string {
 	return strings.Join(append([]string{bin}, prefix...), "\x00")
 }
 
-// refusedPartial reports whether the exited process is a release that does not know claudePartialFlag, and remembers it for the next sessions.
+// refusedPartial reports whether the exited process is a release that does not know claudePartialFlag, and remembers it for the next sessions. Such a release exits before it says anything; one that worked may have carried out the prompt, so its turn must not be started again whatever its last words are.
 func (s *claudeSession) refusedPartial() bool {
-	if !strings.Contains(s.stderr.String(), claudePartialFlag) {
+	if s.spoke || !strings.Contains(s.stderr.String(), claudePartialFlag) {
 		return false
 	}
 	store := &s.provider.sessions

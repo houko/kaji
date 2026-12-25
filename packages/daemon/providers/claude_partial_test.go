@@ -343,3 +343,32 @@ done
 		t.Fatalf("compaction: %v", err)
 	}
 }
+
+// A process that breaks down in the middle of a turn can name the flag in its last words, as when it prints its command line.
+func TestClaudeCrashNamingTheFlagDoesNotSendThePromptAgain(t *testing.T) {
+	dir := t.TempDir()
+	bin, prompts := filepath.Join(dir, "claude"), filepath.Join(dir, "prompts")
+	script := `#!/bin/sh
+read -r line
+echo prompt >> "$PROMPT_LOG"
+echo '{"type":"assistant","session_id":"s1","message":{"id":"m1","content":[{"type":"text","text":"Deleting"}]}}'
+echo "fatal: out of memory in claude $*" >&2
+exit 1
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PROMPT_LOG", prompts)
+	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
+	t.Cleanup(func() { cl.CloseSession("ag-1") })
+	sink := newRecordingSink()
+	_, err := cl.RunTurn(t.Context(), TurnRequest{AgentID: "ag-1", Cwd: dir, Prompt: "hi", AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		return protocol.PermissionAllowOnce, nil
+	}}, sink)
+	if err == nil || !strings.Contains(err.Error(), "out of memory") {
+		t.Fatalf("error %v", err)
+	}
+	if b, _ := os.ReadFile(prompts); strings.Count(string(b), "prompt") != 1 || sink.said() != "Deleting" {
+		t.Fatalf("prompts sent: %q, shown %q", b, sink.said())
+	}
+}

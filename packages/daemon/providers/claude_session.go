@@ -133,6 +133,8 @@ type claudeSession struct {
 
 	// live is the reply being written (see claude_partial.go); only the read loop uses it.
 	live claudeLiveMessage
+	// spoke is set once the process sent a frame; only the read loop uses it.
+	spoke bool
 }
 
 type lockedBuffer struct {
@@ -718,6 +720,7 @@ func (s *claudeSession) currentTurn() *claudeTurn {
 }
 
 func (s *claudeSession) handle(ev map[string]any) {
+	s.spoke = true
 	if sid, _ := ev["session_id"].(string); sid != "" {
 		s.mu.Lock()
 		s.sessionID = sid
