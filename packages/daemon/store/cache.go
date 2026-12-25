@@ -659,6 +659,9 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 		cp := *a.AutoCompact
 		a.AutoCompact = &cp
 	}
+	if a.PermissionRules != nil {
+		a.PermissionRules = slices.Clone(a.PermissionRules)
+	}
 	if a.MutedUntil != nil {
 		a.MutedUntil = cloneTimePtr(a.MutedUntil)
 	}

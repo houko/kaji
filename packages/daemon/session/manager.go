@@ -52,9 +52,8 @@ type liveSession struct {
 	// handover is open while a message taken from the queue has not started its turn yet: the session already reads as idle although that work is still to come. Waiters hold on until it closes.
 	handover chan struct{}
 	// withdrawn holds, by ID, a channel for every queued message that was withdrawn or whose sender waits for it; withdrawing the message closes it.
-	withdrawn   map[string]chan struct{}
-	alwaysAllow map[string]bool
-	env         map[string]string
+	withdrawn map[string]chan struct{}
+	env       map[string]string
 	// deleted stops late provider callbacks (background work, subagents) from writing a deleted session back to the store.
 	deleted   bool
 	createEnv map[string]string // session.create.before env, used by the first launch only
@@ -199,7 +198,6 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			snap:            a,
 			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
-			alwaysAllow:     make(map[string]bool),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
 		}
@@ -469,7 +467,6 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string) (
 		env:             copyStringMap(req.Config.Env),
 		permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 		questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
-		alwaysAllow:     make(map[string]bool),
 		createEnv:       createEnv,
 	}
 	m.mu.Lock()
@@ -1219,9 +1216,13 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	req = sink.redactPermission(req)
 	la.mu.Lock()
 	auto := la.snap.Mode == protocol.SessionModeAuto
-	alwaysAllowed := la.alwaysAllow[req.ToolName]
+	rules, cwd := la.snap.PermissionRules, la.snap.Cwd
 	la.mu.Unlock()
-	if !auto && alwaysAllowed {
+	grant := grantOf(rules, req, cwd)
+	if !auto && grant == commandGranted {
+		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
+	}
+	if !auto && grant == toolGranted {
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
 	}
 	// Plugins see only the requests that would otherwise reach auto mode's review or the user.
@@ -1234,7 +1235,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	}
 	if auto {
 		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.
-		resp, review, done := m.autoReviewPermission(ctx, la, sink, req, alwaysAllowed)
+		resp, review, done := m.autoReviewPermission(ctx, la, sink, req, grant)
 		if done {
 			return resp, nil
 		}
@@ -1244,6 +1245,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		}
 		req.AutoReview = review
 	}
+	req.AlwaysRules = autoreview.CommandRules(req, cwd)
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
 	la.permWaiters[req.ID] = ch
@@ -1274,9 +1276,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
 	case resp := <-ch:
 		if resp.Decision == protocol.PermissionAllowAlways {
-			la.mu.Lock()
-			la.alwaysAllow[req.ToolName] = true
-			la.mu.Unlock()
+			resp.Decision = m.addPermissionRules(la, req, resp.Scope)
 		}
 		return resp, nil
 	}

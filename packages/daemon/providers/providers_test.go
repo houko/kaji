@@ -730,7 +730,7 @@ func TestCodexAppServerInteractiveApprovalAndQuestion(t *testing.T) {
 	if !askedPerm || !askedQ {
 		t.Fatalf("expected both permission (%v) and question (%v) callbacks", askedPerm, askedQ)
 	}
-	if sink.assistant != "codex-app-ok decision=acceptForSession answer=Staging" {
+	if sink.assistant != "codex-app-ok decision=accept answer=Staging" {
 		t.Fatalf("unexpected codex app-server output: %q", sink.assistant)
 	}
 	if sink.reasoning != "app-server-reasoning" {

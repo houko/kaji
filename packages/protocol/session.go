@@ -195,6 +195,48 @@ const (
 	PermissionDeny        PermissionDecision = "deny"
 )
 
+// What an allow_always answer covers from then on. PermissionScopeTool is every later use of the tool, whatever it runs, and what an answer without a scope means. PermissionScopeCommand is the rules the request offers as AlwaysRules, and the tool when it offers none.
+const (
+	PermissionScopeTool    = "tool"
+	PermissionScopeCommand = "command"
+)
+
+// PermissionRule is something the user allowed for the rest of a session. It covers either Tool, whatever it runs, or Command, whichever tool runs it: what a shell command does, such as "go test" or "git commit", with any arguments, or with Exact that one command text.
+type PermissionRule struct {
+	ID      string `json:"id,omitempty"`
+	Tool    string `json:"tool,omitempty"`
+	Command string `json:"command,omitempty"`
+	Exact   bool   `json:"exact,omitempty"`
+}
+
+const (
+	MsgSessionPermissionRuleRemoveReq  = "session.permission_rule.remove.request"
+	MsgSessionPermissionRuleRemoveResp = "session.permission_rule.remove.response"
+)
+
+// PermissionRuleRemoveRequest takes back one of a session's PermissionRules, or all of them without a RuleID.
+type PermissionRuleRemoveRequest struct {
+	SessionID string `json:"sessionId"`
+	RuleID    string `json:"ruleId,omitempty"`
+}
+
+// PermissionRuleRemoveResponse returns the session after the change.
+type PermissionRuleRemoveResponse struct {
+	Session SessionSnapshot `json:"session"`
+}
+
+// PermissionRulesText is the commands of rules in one line, e.g. "go vet, go test".
+func PermissionRulesText(rules []PermissionRule) string {
+	var b strings.Builder
+	for i, r := range rules {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(r.Command)
+	}
+	return b.String()
+}
+
 // SessionPermissionRequest represents a pending tool approval from a running session.
 type SessionPermissionRequest struct {
 	ID          string         `json:"id"`
@@ -210,6 +252,8 @@ type SessionPermissionRequest struct {
 	Decision    string         `json:"decision,omitempty"`
 	// AutoReview is set when auto mode handed the request to the user, with the reviewer's reason or its unavailability.
 	AutoReview *AutoReview `json:"autoReview,omitempty"`
+	// AlwaysRules are what an allow_always answer with PermissionScopeCommand adds to the session's PermissionRules.
+	AlwaysRules []PermissionRule `json:"alwaysRules,omitempty"`
 }
 
 // SessionQuestionOption represents a selectable choice in a structured session question.
@@ -355,6 +399,8 @@ type SessionSnapshot struct {
 	MoveProposal *SessionMoveProposal `json:"moveProposal,omitempty"`
 	// AutoCompact overrides the daemon's auto-compact default for this session; nil follows it.
 	AutoCompact *AutoCompactSetting `json:"autoCompact,omitempty"`
+	// PermissionRules are what the user allowed for the rest of the session.
+	PermissionRules []PermissionRule `json:"permissionRules,omitempty"`
 	// CompactionCount is how many times the session's provider context was compacted.
 	CompactionCount int `json:"compactionCount,omitempty"`
 	// Muted silences this session's notifications as Workspace.Muted does a workspace's; MutedUntil ends the mute (nil: until unmuted).
