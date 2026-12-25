@@ -119,45 +119,6 @@ func copyFileRegular(src, dst string) error {
 	return err
 }
 
-// CloneRepo clones a GitHub `owner/repo` shorthand or complete Git URL into targetDir.
-func (s *Service) CloneRepo(ctx context.Context, repo, targetDir, proto string) (string, error) {
-	repo = strings.TrimSpace(repo)
-	if repo == "" {
-		return "", errors.New("repository cannot be empty")
-	}
-	cloneURL := repo
-	if !strings.Contains(repo, "://") && !strings.HasPrefix(repo, "git@") {
-		if strings.EqualFold(proto, "ssh") {
-			cloneURL = "git@github.com:" + strings.TrimSuffix(repo, ".git") + ".git"
-		} else {
-			cloneURL = "https://github.com/" + strings.TrimSuffix(repo, ".git") + ".git"
-		}
-	}
-	if targetDir == "" {
-		base := strings.TrimSuffix(filepath.Base(strings.TrimRight(repo, "/")), ".git")
-		if base == "" || base == "." {
-			base = "repo"
-		}
-		wd, _ := os.Getwd()
-		targetDir = filepath.Join(wd, base)
-	}
-	abs, err := filepath.Abs(targetDir)
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		return "", err
-	}
-	tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(tctx, "git", "clone", cloneURL, abs)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("git clone: %s", strings.TrimSpace(string(out)))
-	}
-	return abs, nil
-}
-
 // ListGitHubPRs lists GitHub pull requests for cwd via `gh pr list`.
 func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]protocol.PullRequestInfo, error) {
 	if _, err := exec.LookPath("gh"); err != nil {
