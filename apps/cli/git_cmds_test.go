@@ -405,9 +405,12 @@ func TestGenerateNeedsAModel(t *testing.T) {
 	}
 
 	answerMetadata(t, c, agent, `{"message":"Add new.txt"}`)
-	c.run(&map[string]any{}, commit...)
+	hash := runCLICapture(t, c.addr, append(commit, "-o", "table", "-q")...)
 	if got := testGit(t, repo, "log", "-1", "--format=%s"); got != "Add new.txt" {
 		t.Fatalf("committed %q", got)
+	}
+	if head := testGit(t, repo, "rev-parse", "HEAD"); hash != head+"\n" {
+		t.Errorf("commit -q printed %q, want %s", hash, head)
 	}
 	answerMetadata(t, c, agent, `{"title":"Generated","body":"By a model."}`)
 	c.run(&map[string]any{}, append(pr, "--title", "Mine")...)

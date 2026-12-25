@@ -401,6 +401,10 @@ func TestArenaCLI(t *testing.T) {
 	}
 
 	winner, loser := res.Lanes[0].Workspace, res.Lanes[1].Workspace
+	ids := runCLICapture(t, c.addr, "arena", "launch", "Write it", "--cwd", repo, "--agent", "demo", "--agent", "demo", "-o", "table", "-q")
+	if got := strings.Fields(ids); len(got) != 2 || !strings.HasPrefix(got[0], "ws-") {
+		t.Errorf("arena launch -q printed %q", ids)
+	}
 	if err := os.WriteFile(filepath.Join(winner.Cwd, "answer.txt"), []byte("left\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
