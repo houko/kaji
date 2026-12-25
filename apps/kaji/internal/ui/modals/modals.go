@@ -17,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
@@ -348,6 +349,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 	errVal := core.NewSignal(cx, "")
 	method := core.NewSignal(cx, "pairing")
 	tailnetReady := core.NewSignal(cx, false)
+	anyTLS := newAnyTLSForm(cx)
 	type scanResult struct {
 		link, host string
 		tailnet    bool
@@ -396,6 +398,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			scanned.Set(scanResult{})
 			urlVal.Set("")
 			errVal.Set("")
+			anyTLS.reset()
 			return
 		}
 		if app.ScanOnOpen {
@@ -417,6 +420,11 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		var err error
 		if method.GetUntracked() == state.HostTransportSSH {
 			err = app.AddSSHHost(strings.TrimSpace(nameVal.GetUntracked()), sshTarget.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()), daemonPassword.GetUntracked())
+		} else if method.GetUntracked() == state.HostTransportAnyTLS {
+			err = app.AddAnyTLSHost(anyTLS.host(strings.TrimSpace(nameVal.GetUntracked())))
+		} else if link := strings.TrimSpace(urlVal.GetUntracked()); anytls.IsURI(link) {
+			anyTLS.server.Set(link)
+			err = app.AddAnyTLSHost(anyTLS.host(strings.TrimSpace(nameVal.GetUntracked())))
 		} else {
 			input := scanned.GetUntracked().link
 			if input == "" {
@@ -450,6 +458,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		sshPort.Set("")
 		daemonPort.Set("")
 		daemonPassword.Set("")
+		anyTLS.reset()
 		added()
 	}
 
@@ -458,7 +467,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			name: nameVal, link: urlVal, err: errVal, tailnetReady: tailnetReady,
 			scanned: func() (string, string) { r := scanned.Get(); return r.link, r.host },
 			forget:  func() { scanned.Set(scanResult{}) },
-			scan:    scan, submit: submit, added: &added, read: &read,
+			scan:    scan, submit: submit, added: &added, read: &read, anyTLS: anyTLS,
 		})
 	}
 	return motion.Dialog{
@@ -477,8 +486,15 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
 				Children: []core.Node{
 					core.Show{
-						When: func() bool { return state.SSHHostsSupported() },
+						When: func() bool { return state.SSHHostsSupported() || anytls.Supported },
 						Then: func(cx *core.Scope) core.Node {
+							methods := []ui.Option[string]{{Value: "pairing", LabelFunc: func() string { return locales.HostMethodPairing(cx) }, TestID: "add-host-method-pairing"}}
+							if state.SSHHostsSupported() {
+								methods = append(methods, ui.Option[string]{Value: state.HostTransportSSH, LabelFunc: func() string { return locales.HostMethodSSH(cx) }, TestID: "add-host-method-ssh"})
+							}
+							if anytls.Supported {
+								methods = append(methods, ui.Option[string]{Value: state.HostTransportAnyTLS, LabelFunc: func() string { return locales.HostMethodAnyTLS(cx) }, TestID: "add-host-method-anytls"})
+							}
 							return motion.Tabs[string]{
 								TestID:    "add-host-method",
 								LabelFunc: func() string { return locales.HostAdd(cx) },
@@ -491,10 +507,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 										app.LoadSSHConfigHosts()
 									}
 								},
-								Options: []ui.Option[string]{
-									{Value: "pairing", LabelFunc: func() string { return locales.HostMethodPairing(cx) }, TestID: "add-host-method-pairing"},
-									{Value: state.HostTransportSSH, LabelFunc: func() string { return locales.HostMethodSSH(cx) }, TestID: "add-host-method-ssh"},
-								},
+								Options: methods,
 							}
 						},
 					},
@@ -512,23 +525,27 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 							return sshHostFields(cx, app, errVal, sshTarget, sshPort, daemonPort, daemonPassword)
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return core.Show{When: func() bool { return scanned.Get().link != "" }, Then: func(cx *core.Scope) core.Node {
-								return modalFieldErr(cx, func() string { return scanned.Get().host }, errVal.Get, core.Group{})
+							return core.Show{When: func() bool { return method.Get() == state.HostTransportAnyTLS }, Then: func(cx *core.Scope) core.Node {
+								return anyTLSHostFields(cx, anyTLS, errVal)
 							}, Else: func(cx *core.Scope) core.Node {
-								return modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
-									motion.Input{
-										TestID:      "add-host-url",
-										Value:       urlVal.Get,
-										OnChange:    urlVal.Set,
-										Placeholder: "kaji://pair?offer=... or ws://host:6767/ws",
-										LabelFunc:   func() string { return locales.SettingsPairingCode(cx) },
-									})
+								return core.Show{When: func() bool { return scanned.Get().link != "" }, Then: func(cx *core.Scope) core.Node {
+									return modalFieldErr(cx, func() string { return scanned.Get().host }, errVal.Get, core.Group{})
+								}, Else: func(cx *core.Scope) core.Node {
+									return modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
+										motion.Input{
+											TestID:      "add-host-url",
+											Value:       urlVal.Get,
+											OnChange:    urlVal.Set,
+											Placeholder: "kaji://pair?offer=... or ws://host:6767/ws",
+											LabelFunc:   func() string { return locales.SettingsPairingCode(cx) },
+										})
+								}}
 							}}
 						},
 					},
 					core.Show{
 						When: func() bool {
-							return app.AddHostOpen.Get() && method.Get() != state.HostTransportSSH && tailnet.Supported && (scanned.Get().link == "" || scanned.Get().tailnet)
+							return app.AddHostOpen.Get() && method.Get() == "pairing" && tailnet.Supported && (scanned.Get().link == "" || scanned.Get().tailnet)
 						},
 						Then: func(cx *core.Scope) core.Node {
 							tailnetReady.Set(false)
@@ -541,7 +558,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
-						When: func() bool { return cx.Env().CanScanCode() && method.Get() != state.HostTransportSSH },
+						When: func() bool { return cx.Env().CanScanCode() && method.Get() == "pairing" },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.Action{
 								TextFunc: func() string { return locales.SettingsPairingScan(cx) },

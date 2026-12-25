@@ -13,6 +13,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // LocalAuthToken returns the explicit --token, or the local credential published by the daemon that owns the target address in this KAJI_HOME.
@@ -38,13 +39,13 @@ func SignalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// ResolveWSURL returns the WebSocket URL the CLI dials (used for display and the hooks endpoint).
+// ResolveWSURL returns the WebSocket URL the CLI dials, for display: without the password of an AnyTLS server.
 func ResolveWSURL() string {
 	t, err := resolveDaemonTarget()
 	if err != nil {
 		return localWSURL()
 	}
-	return t.URL
+	return anytls.Redact(t.URL)
 }
 
 func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Client, error) {
