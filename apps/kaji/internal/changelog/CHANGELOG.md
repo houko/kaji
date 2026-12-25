@@ -16,6 +16,7 @@ What changed since the first release.
 - Claude Code's replies appear while they are written.
 - An agent profile takes effect in full: its instructions, model, mode and tools reach every new agent started with it, from the app, the command line or another agent.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
+- Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
 - A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
 - A message sent into a running turn that the agent did not read goes out with its next turn.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.

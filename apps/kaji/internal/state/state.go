@@ -1669,10 +1669,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 	if preferred := s.Shell.preferredAgent(wsID); preferred != "" {
 		foundAgent = preferred
 	}
-	s.SelectedAgentID.Set(foundAgent)
-	if foundAgent != "" {
-		s.LoadTimeline(foundAgent)
-	}
+	s.SelectAgent(foundAgent)
 	s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 	s.RefreshWorkspaceEnv(ws.ID)
 	s.RefreshComposerCommands()
@@ -1687,6 +1684,12 @@ func (s *AppState) SelectAgent(agentID string) {
 		s.SelectedProfileID.Set("")
 		for _, a := range s.Agents.GetUntracked() {
 			if a.ID == agentID {
+				if a.Provider != s.ComposerProvider.GetUntracked() {
+					// What was chosen for another provider says nothing about this one.
+					s.ComposerModel.Set("")
+					s.ComposerMode.Set("default")
+					s.ComposerThinking.Set("medium")
+				}
 				s.ComposerProvider.Set(a.Provider)
 				if a.Model != "" {
 					s.ComposerModel.Set(a.Model)
