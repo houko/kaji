@@ -37,8 +37,14 @@ func (s *Store) SaveProfile(p protocol.SessionProfile) (protocol.SessionProfile,
 		INSERT INTO session_profiles(id, data, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
 	`, p.ID, string(b), p.UpdatedAt.UnixNano())
+	if err == nil {
+		s.profileChanges.Add(1)
+	}
 	return p, err
 }
+
+// ProfileChanges is a number that changes with every saved or deleted session profile, for those who keep the list in memory. Read it before ListProfiles, so a write in between is noticed the next time.
+func (s *Store) ProfileChanges() uint64 { return s.profileChanges.Load() }
 
 func (s *Store) ListProfiles() ([]protocol.SessionProfile, error) {
 	rows, err := s.roDB().Query(`SELECT data FROM session_profiles ORDER BY updated_at DESC`)
@@ -64,6 +70,9 @@ func (s *Store) DeleteProfile(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM session_profiles WHERE id = ?`, id)
+	if err == nil {
+		s.profileChanges.Add(1)
+	}
 	return err
 }
 

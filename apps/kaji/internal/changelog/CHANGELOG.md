@@ -58,6 +58,7 @@ Agents you manage are now called sessions.
 - Screen readers say the folder and state of files, subagents, scripts and folder suggestions, and TalkBack says which workspaces are picked while several are being edited.
 - The settings and their search offer only what a phone has, without the chat display, the chat outline, the interface size and "Press Enter to send".
 - The settings search finds the voice endpoints and the daemon's details by their names in Japanese and Chinese.
+- A session profile you add, change or delete works in new sessions at once, not only after the daemon starts again.
 
 ## 0.1.1 - 2026-12-25
 

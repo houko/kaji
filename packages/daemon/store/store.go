@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -32,6 +33,8 @@ type Store struct {
 	wsSeq      int64
 	sessionSeq int64
 	labelSeq   int64
+	// profileChanges counts the writes to session_profiles (see ProfileChanges).
+	profileChanges atomic.Uint64
 	// searchFTS is set when SQLite offers the FTS5 trigram index the session search uses (see search_index.go).
 	searchFTS bool
 	// toldUnreadable holds the rows already logged as unreadable (see damage.go).
