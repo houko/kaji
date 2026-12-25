@@ -33,6 +33,20 @@ func FindProvider(ctx context.Context, cl *client.Client, id string) (protocol.P
 	return protocol.ProviderSnapshotEntry{}, fmt.Errorf("unknown provider %q (see kaji provider ls)", id)
 }
 
+// CheckProviderReady rejects a provider that is switched off, not installed or not set up, on which every turn fails.
+func CheckProviderReady(p protocol.ProviderSnapshotEntry) error {
+	if !p.Enabled {
+		return fmt.Errorf("provider %q is disabled in settings", p.Provider)
+	}
+	if p.Status != protocol.ProviderStatusUnavailable && p.Status != protocol.ProviderStatusError {
+		return nil
+	}
+	if p.Error != "" {
+		return fmt.Errorf("provider %q is not ready: %s", p.Provider, p.Error)
+	}
+	return fmt.Errorf("provider %q is not installed or not set up on the daemon's computer (see kaji provider ls)", p.Provider)
+}
+
 // CheckProviderMode rejects a mode the provider does not list.
 func CheckProviderMode(p protocol.ProviderSnapshotEntry, mode string) error {
 	if mode == "" || len(p.Modes) == 0 || slices.ContainsFunc(p.Modes, func(m protocol.AgentMode) bool { return m.ID == mode }) {

@@ -63,6 +63,7 @@ What changed since the first release.
 - `kaji hub sync` compares files by content, never deletes what it leaves out, and changes nothing when its source is missing or cannot be read.
 - `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
 - `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
+- A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
 - Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer`, `tunnel expose --local-host` and `push add --device-token`.
 
 ### Everything else

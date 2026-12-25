@@ -49,6 +49,8 @@ func newAgentPromptsCmd() *cobra.Command {
 	}
 }
 
+var errNotAPrompt = errors.New("--to must be a position listed by kaji agent prompts")
+
 func newAgentRewindCmd() *cobra.Command {
 	var to int64
 	var mode string
@@ -63,21 +65,24 @@ func newAgentRewindCmd() *cobra.Command {
 				return fmt.Errorf("unknown --mode %q (use conversation, files or both)", mode)
 			}
 			if to <= 0 {
-				return errors.New("--to must be a position listed by kaji agent prompts")
+				return errNotAPrompt
 			}
 			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				a, err := cmdutil.ResolveAgent(ctx, cl, args[0])
 				if err != nil {
 					return err
 				}
-				if !yes {
-					question, err := rewindQuestion(ctx, cl, a, to, mode)
-					if err != nil {
-						return err
-					}
-					if !cmdutil.Confirm(question) {
-						return errors.New("rewind canceled (pass --yes to skip the question)")
-					}
+				// The daemon also goes back to a reply, which the app offers beside each one, so a mistyped position has to be caught here.
+				res, err := cl.ListTimelinePrompts(ctx, a.ID)
+				if err != nil {
+					return err
+				}
+				i := slices.IndexFunc(res.Prompts, func(p protocol.TimelinePrompt) bool { return p.Seq == to })
+				if i < 0 {
+					return errNotAPrompt
+				}
+				if !yes && !cmdutil.Confirm(rewindQuestion(a, res.Prompts[i], mode)) {
+					return errors.New("rewind canceled (pass --yes to skip the question)")
 				}
 				a, err = cl.RewindAgent(ctx, protocol.RewindAgentRequest{AgentID: a.ID, ToSequence: to, RewindFiles: mode != "conversation", Mode: mode})
 				if err != nil {
@@ -97,23 +102,13 @@ func newAgentRewindCmd() *cobra.Command {
 	return cmd
 }
 
-func rewindQuestion(ctx context.Context, cl *client.Client, a protocol.AgentSnapshot, to int64, mode string) (string, error) {
-	res, err := cl.ListTimelinePrompts(ctx, a.ID)
-	if err != nil {
-		return "", err
-	}
-	target := fmt.Sprintf("position %d", to)
-	for _, p := range res.Prompts {
-		if p.Seq == to {
-			target = fmt.Sprintf("before %q", p.Preview)
-		}
-	}
+func rewindQuestion(a protocol.AgentSnapshot, to protocol.TimelinePrompt, mode string) string {
 	what := map[string]string{
 		"conversation": "This removes the conversation from there on.",
 		"files":        "This overwrites the files in " + a.Cwd + ".",
 		"both":         "This removes the conversation from there on and overwrites the files in " + a.Cwd + ".",
 	}[mode]
-	return fmt.Sprintf("Rewind %s (%s) to %s? %s", a.ID, cmdutil.OrDash(a.Title), target, what), nil
+	return fmt.Sprintf("Rewind %s (%s) to before %q? %s", a.ID, cmdutil.OrDash(a.Title), to.Preview, what)
 }
 
 func newAgentForkCmd() *cobra.Command {

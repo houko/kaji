@@ -39,10 +39,7 @@ func NewOpenCmd() *cobra.Command {
 			cl, dialErr := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if dialErr == nil {
 				defer cl.Close()
-				// The daemon may run on another computer, so it decides whether the directory exists. Creating the workspace alone does not check that.
-				if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: abs}); err != nil {
-					return err
-				}
+				// The daemon may run on another computer, so it decides whether the directory exists.
 				if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: abs}); err != nil {
 					return err
 				}

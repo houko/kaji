@@ -456,7 +456,7 @@ func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
 	return saved, nil
 }
 
-// Update replaces the user-editable fields of a schedule; run bookkeeping (RunCount, LastRun*, Completed, Deferred) stays daemon-owned. A schedule that ended because its agent or directory was gone starts again when it gets another one, unless it also reached its limits. Pausing drops a deferred or waiting run.
+// Update replaces the user-editable fields of a schedule; run bookkeeping (RunCount, LastRun*, Completed, Deferred) stays daemon-owned. A schedule that ended because its agent or directory was gone starts again when it gets another one, or once the directory is back, unless it also reached its limits. Pausing drops a deferred or waiting run.
 func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 	r.mu.Lock()
 	cur, ok, err := r.load(sc.ID)
@@ -476,7 +476,7 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 	sc.LastRunAt = cur.LastRunAt
 	sc.LastStatus = cur.LastStatus
 	retargeted := sc.TargetAgentID != cur.TargetAgentID || !sc.TargetsAgent() && sc.Cwd != cur.Cwd
-	sc.Completed = cur.Completed && (!retargeted || r.shouldComplete(sc))
+	sc.Completed = cur.Completed && (!retargeted && !r.directoryBack(cur) || r.shouldComplete(sc))
 	if sc.Completed && cur.Paused != sc.Paused {
 		r.mu.Unlock()
 		return cur, ErrScheduleCompleted
@@ -710,6 +710,12 @@ func (r *Runner) shouldComplete(sc protocol.Schedule) bool {
 	return sc.MaxRuns > 0 && sc.RunCount >= sc.MaxRuns
 }
 
+// directoryBack reports whether a completed schedule ended because its directory was gone, which exists again.
+func (r *Runner) directoryBack(sc protocol.Schedule) bool {
+	runs, err := r.store.ListScheduleRuns(sc.ID, 1)
+	return err == nil && len(runs) == 1 && !sc.TargetsAgent() && runs[0].Error == errCwdGone(sc.Cwd).Error() && checkRunCwd(sc.Cwd) == nil
+}
+
 // complete marks a schedule terminal and removes it from the cadence.
 func (r *Runner) complete(id string) {
 	r.mu.Lock()
@@ -814,9 +820,13 @@ func checkRunCwd(cwd string) error {
 		return nil
 	}
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
-		return errTargetGone{fmt.Sprintf("working directory %s no longer exists", cwd)}
+		return errCwdGone(cwd)
 	}
 	return nil
+}
+
+func errCwdGone(cwd string) errTargetGone {
+	return errTargetGone{fmt.Sprintf("working directory %s no longer exists", cwd)}
 }
 
 // start takes a run slot, records a running run and launches it; the turn is awaited in the background and finish() settles the schedule. A scheduled run whose heartbeat agent is busy is deferred, and one past the concurrency cap waits for a slot; both return a zero run and no error. With takeEvent the run takes the schedule's oldest queued event once it holds its slot, so a deferred or waiting run leaves the event queued; an event-only schedule with no queued event starts nothing.

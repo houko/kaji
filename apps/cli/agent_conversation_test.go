@@ -196,7 +196,18 @@ func TestCLIAgentRewindForkAndSideChat(t *testing.T) {
 
 	f.fails("unknown --mode", "agent", "rewind", id, "--to", at(1), "--mode", "sideways", "-y")
 	f.fails("--to must be", "agent", "rewind", id, "--to", "0", "-y")
-	f.fails("no longer in the active timeline", "agent", "rewind", id, "--to", "99999", "-y")
+	f.fails("--to must be", "agent", "rewind", id, "--to", "99999", "-y")
+
+	// A position between two prompts must not cost the running turn or the prompts after it.
+	f.ok(nil, "send", id, "--no-wait", "please hang forever")
+	f.until("the turn to start", func() bool { return f.agent(id).Status == protocol.AgentStatusRunning && len(f.prompts(id)) == 4 })
+	for _, mode := range []string{"conversation", "files", "both"} {
+		f.fails("--to must be", "agent", "rewind", id, "--to", strconv.FormatInt(listed[1].Seq+1, 10), "--mode", mode, "-y")
+	}
+	if a := f.agent(id); a.Status != protocol.AgentStatusRunning || len(f.prompts(id)) != 4 {
+		t.Fatalf("refused rewinds left the agent %s with %d prompts", a.Status, len(f.prompts(id)))
+	}
+	f.ok(nil, "agent", "rewind", id, "--to", strconv.FormatInt(f.prompts(id)[3].Seq, 10), "-y")
 
 	write("four\n")
 	f.ok(nil, "agent", "rewind", id, "--to", at(2), "--mode", "files", "-y")
@@ -634,6 +645,30 @@ func TestCLIFailedTurnsExitWithAnError(t *testing.T) {
 	if res.Status != "canceled" || strings.Contains(res.Message, "beta") {
 		t.Fatalf("wait for a stopped turn = %+v", res)
 	}
+
+	// The daemon reads a wait of 0 ms as its own default, so less than one is not cut to that.
+	f.ok(nil, "send", id, "--no-wait", "please hang forever")
+	f.failsWith(&res, "did not finish within", "wait", id, "--timeout", "900us")
+	if res.Status != "timeout" || res.AgentID != id {
+		t.Fatalf("a wait of less than a millisecond = %+v", res)
+	}
+	stopped = make(chan struct{})
+	go func() {
+		defer close(stopped)
+		f.until("the message to be queued", func() bool { return len(f.agent(id).QueuedMessages) == 1 })
+		_ = f.cl.AbortAgent(f.ctx, id)
+	}()
+	f.failsWith(&res, "still in its queue", "send", id, "after the stop")
+	<-stopped
+	queue := f.agent(id).QueuedMessages
+	if res.Status != "queued" || len(queue) != 1 || !strings.Contains(res.Message, "kaji agent queue send-now "+id+" "+queue[0].ID) {
+		t.Fatalf("send to an agent that was stopped = %+v, queue %+v", res, queue)
+	}
+	f.ok(nil, "agent", "queue", "send-now", id, queue[0].ID)
+	f.ok(&res, "wait", id)
+	if !strings.Contains(res.Message, "after the stop") {
+		t.Fatalf("the reply to the queued message = %+v", res)
+	}
 	f.ok(&res, "send", id, "overflow context")
 	if res.Status != "idle" || !strings.Contains(res.Message, "overflow context") {
 		t.Fatalf("the reply to a prompt that overflowed = %+v", res)
@@ -645,9 +680,22 @@ func TestCLIRunIsRefusedBeforeItCreatesAnything(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "app")
 	testGit(t, t.TempDir(), "init", "-q", "-b", "main", repo)
 	testGit(t, repo, "commit", "-q", "--allow-empty", "-m", "Start")
+	cfg, err := f.cl.GetDaemonConfig(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Providers == nil {
+		cfg.Providers = map[string]protocol.ProviderUserConf{}
+	}
+	cfg.Providers["claude"] = protocol.ProviderUserConf{Disabled: true}
+	if _, err := f.cl.SetDaemonConfig(f.ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
 	before := f.workspaces()
 	for want, args := range map[string][]string{
 		"unknown provider":       {"--provider", "nope", "--worktree", "feat/leak"},
+		"disabled in settings":   {"--provider", "claude", "--worktree", "feat/leak"},
+		"not installed":          {"--provider", "kaji", "--worktree", "feat/leak"},
 		"has no model":           {"--provider", "demo/none"},
 		"has no mode":            {"--provider", "demo", "--mode", "bogus"},
 		"has no thinking option": {"--provider", "demo", "--thinking", "bogus"},
@@ -656,6 +704,13 @@ func TestCLIRunIsRefusedBeforeItCreatesAnything(t *testing.T) {
 	} {
 		f.fails(want, append([]string{"run", "--cwd", repo, "hello"}, args...)...)
 	}
+	plain := t.TempDir()
+	missing := filepath.Join(plain, "nosuch")
+	f.fails("not a Git repository", "run", "--provider", "demo", "--cwd", plain, "--worktree", "feat/zz", "hello")
+	f.fails("not a Git repository", "workspace", "create", "--path", plain, "--isolation", "worktree", "--new-branch", "b4")
+	f.fails("does not exist", "run", "--provider", "demo", "--cwd", missing, "hello")
+	f.fails("does not exist", "run", "--provider", "demo", "--cwd", missing, "--worktree", "feat/zz", "hello")
+	f.fails("does not exist", "workspace", "create", "--path", missing)
 	if n := f.workspaces(); n != before {
 		t.Fatalf("refused runs left %d workspaces", n-before)
 	}
@@ -687,6 +742,7 @@ func TestCLIRunDirectoryAndKey(t *testing.T) {
 	if a := f.agent(f.run("--workspace", ws, "--cwd", "sub", "hello")); a.WorkspaceID != ws || a.Cwd != want {
 		t.Fatalf("run --workspace --cwd works in %q, want %q", a.Cwd, want)
 	}
+	f.fails("does not exist", "run", "--provider", "demo", "--workspace", ws, "--cwd", "nosuch", "hello")
 	if a := f.agent(f.run("--workspace", ws, "hello")); a.Cwd != f.agent(lead).Cwd {
 		t.Fatalf("run --workspace works in %q", a.Cwd)
 	}
@@ -723,6 +779,13 @@ func TestCLIScheduleChecksWhatItRuns(t *testing.T) {
 		f.ok(&list, "schedule", "ls")
 		return len(list) == 1 && list[0].Completed
 	})
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(&sc, "schedule", "update", sc.ID, "--cwd", dir)
+	if sc.Completed || sc.NextRunAt == nil {
+		t.Fatalf("the schedule whose directory is back = %+v", sc)
+	}
 	f.ok(&sc, "schedule", "update", sc.ID, "--cwd", t.TempDir())
 	if sc.Completed || sc.NextRunAt == nil {
 		t.Fatalf("the corrected schedule = %+v", sc)

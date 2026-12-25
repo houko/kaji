@@ -82,9 +82,10 @@ func (w *agentWatch) drain() ([]watchEvent, error) {
 
 // waitOutcome is the result of waiting for an agent, using Paseo's run/wait status vocabulary.
 type waitOutcome struct {
-	Status      string // completed | timeout | permission | question | error | canceled
+	Status      string // completed | timeout | permission | question | error | canceled | queued
 	Agent       protocol.AgentSnapshot
 	LastMessage string
+	QueuedID    string // the message that still waits in the agent's queue, with the status queued
 }
 
 // waitChunk is the per-RPC wait window; long or unlimited waits are split into chunks so no single request outlives the client's RPC deadline.
@@ -121,7 +122,8 @@ func waitForAgent(ctx context.Context, cl *client.Client, w *agentWatch, agentID
 				}
 			}
 			cctx, ccancel := context.WithTimeout(wctx, chunk+30*time.Second)
-			res, err := cl.WaitForFinish(cctx, agentID, int(chunk/time.Millisecond))
+			// Rounded up, because the daemon reads 0 as its own default of a minute.
+			res, err := cl.WaitForFinish(cctx, agentID, int((chunk+time.Millisecond-1)/time.Millisecond))
 			ccancel()
 			if err == nil && !res.TimedOut && res.Agent.WaitingOn != nil && blockedOn(res.Agent) == "" {
 				select {

@@ -2176,14 +2176,20 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	}
 }
 
+func requireDirectory(path string) error {
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return fmt.Errorf("directory %q does not exist", path)
+	}
+	return nil
+}
+
 func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRequest) (protocol.Project, error) {
 	abs, err := filepath.Abs(req.Path)
 	if err != nil {
 		return protocol.Project{}, err
 	}
-	info, err := os.Stat(abs)
-	if err != nil || !info.IsDir() {
-		return protocol.Project{}, fmt.Errorf("directory %q does not exist", abs)
+	if err := requireDirectory(abs); err != nil {
+		return protocol.Project{}, err
 	}
 	if existing, ok, _ := d.store.FindProjectByPath(abs); ok {
 		return existing, nil
@@ -2261,17 +2267,27 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	if err != nil {
 		return protocol.Workspace{}, creationRejectedError{err}
 	}
+	// A worktree is made from the project's checkout, so the request's own directory may be gone then.
+	source := absCwd
+	if req.CreateWorktree && proj != nil {
+		source = proj.Path
+	}
+	if err := requireDirectory(source); err != nil {
+		return protocol.Workspace{}, creationRejectedError{err}
+	}
+	// Asked now, because a project may have become a repository after it was added. Whoever asked for a worktree must not get an agent that edits the directory itself.
+	if req.CreateWorktree && !d.git.IsGitRepo(ctx, source) {
+		return protocol.Workspace{}, creationRejectedError{fmt.Errorf("%s is not a Git repository, which a worktree needs", source)}
+	}
 	if proj == nil {
-		if p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd}); err == nil {
-			proj = &p
+		p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd})
+		if err != nil {
+			return protocol.Workspace{}, creationRejectedError{err}
 		}
+		proj = &p
 	}
 	if req.ParentWorkspaceID != "" {
-		projectID := ""
-		if proj != nil {
-			projectID = proj.ID
-		}
-		if err := validateWorkspaceParent(d.store.GetWorkspace, wsID, req.ParentWorkspaceID, projectID); err != nil {
+		if err := validateWorkspaceParent(d.store.GetWorkspace, wsID, req.ParentWorkspaceID, proj.ID); err != nil {
 			return protocol.Workspace{}, creationRejectedError{err}
 		}
 	}
@@ -2286,8 +2302,7 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		}
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource
-	// The project may have become a repository after it was added.
-	if req.CreateWorktree && proj != nil && (proj.IsGitRepo || d.git.IsGitRepo(ctx, proj.Path)) {
+	if req.CreateWorktree {
 		wt, err := d.createWorkspaceWorktree(ctx, proj.Path, req, baseBranch)
 		if err != nil {
 			return protocol.Workspace{}, err
@@ -2337,13 +2352,9 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 			ws.CreatorAgentID = req.CallerAgentID
 		}
 	}
-	if proj != nil {
-		ws.ProjectID = proj.ID
-		if kind == protocol.WorkspaceKindWorktree {
-			ws.OriginalWorkDir = proj.Path
-		}
-	}
+	ws.ProjectID = proj.ID
 	if kind == protocol.WorkspaceKindWorktree {
+		ws.OriginalWorkDir = proj.Path
 		d.prepareWorktreeLifecycle(&ws, proj)
 	}
 	savedWS, err := d.store.SaveWorkspace(ws)

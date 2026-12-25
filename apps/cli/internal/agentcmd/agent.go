@@ -548,7 +548,7 @@ func describeWait(out waitOutcome, agentID string, timeout time.Duration) WaitRe
 	case "canceled":
 		r.Message = "The agent was stopped before it finished."
 	case "queued":
-		r.Message = fmt.Sprintf("The agent stopped before running the queued message. Send it again with `kaji send %s`.", agentID)
+		r.Message = fmt.Sprintf("The agent stopped before running the message, which is still in its queue. Run it with `kaji agent queue send-now %s %s`.", agentID, out.QueuedID)
 	}
 	return r
 }
@@ -712,8 +712,8 @@ func waitForSentMessage(ctx context.Context, cl *client.Client, w *agentWatch, a
 			continue
 		}
 		if snap.Status != protocol.AgentStatusRunning {
-			// The earlier turn was stopped without dispatching the queue, so this message will not run on its own.
-			return waitOutcome{Status: "queued", Agent: snap}, nil
+			// The earlier turn was stopped without dispatching the queue, so this message only runs once the agent gets work again.
+			return waitOutcome{Status: "queued", Agent: snap, QueuedID: queuedID}, nil
 		}
 	}
 }

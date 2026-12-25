@@ -552,3 +552,31 @@ func TestRewindFilesRefusesATurnWithoutItsOwnCheckpoint(t *testing.T) {
 		t.Fatalf("the file holds %q, want the files of the second turn", b)
 	}
 }
+
+// A conversation can be continued elsewhere after its directory is gone, but no new one starts there.
+func TestAgentWhoseDirectoryIsGone(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
+	dir := filepath.Join(t.TempDir(), "work")
+	create := func(from *protocol.AgentPersistenceHandle) (protocol.AgentSnapshot, error) {
+		return mgr.Create(protocol.CreateAgentRequest{Cwd: dir, Config: protocol.AgentConfig{Provider: "plain"}, ResumeFrom: from})
+	}
+	if _, err := create(nil); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("an agent in a missing directory: %v", err)
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ag, err := create(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Fork(protocol.ForkAgentRequest{AgentID: ag.ID}); err != nil {
+		t.Fatalf("fork: %v", err)
+	}
+	if _, err := create(&protocol.AgentPersistenceHandle{Provider: "plain", SessionID: "old"}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+}
