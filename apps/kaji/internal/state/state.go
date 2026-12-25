@@ -552,6 +552,9 @@ type AppState struct {
 	// cfgSave orders the saves of DaemonConfig edits; see UpdateDaemonConfigLabeled.
 	cfgSave    daemonConfigSave
 	cfgSaveSeq uint64
+	// providerReads counts the providers read one at a time, and providerReadAt holds the count at each one's last read (UI goroutine only).
+	providerReads  uint64
+	providerReadAt map[string]uint64
 	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
 	cfgReadHost string
 	cfgWaiting  []waitingConfigEdit
@@ -1420,7 +1423,7 @@ func (s *AppState) refreshAll(done func()) {
 	wsSince := s.workspaceWrites.count.Load()
 	agSince := s.agentWrites.count.Load()
 	plugSince := s.pluginPushes
-	providersSince := s.providerPushes
+	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadAgentPRRefs()
 	s.loadRunningScripts(cl)
 	go func() {
@@ -1495,7 +1498,7 @@ func (s *AppState) refreshAll(done func()) {
 					s.Agents.Set(s.mergeAgentSnapshot(merged, agSince))
 				}
 				if provErr == nil && len(provs) > 0 && providersSince == s.providerPushes {
-					s.Providers.Set(provs)
+					s.setProviders(provs, providerReads)
 				}
 				if cmdErr == nil {
 					s.Commands.Set(cmds)
