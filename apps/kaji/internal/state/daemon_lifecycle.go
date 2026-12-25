@@ -443,6 +443,10 @@ func (s *AppState) resolvePendingAgentLink() {
 		return
 	}
 	if s.ServerInfo.GetUntracked().ServerID != link.ServerID {
+		// The app dials the computer it starts on from a goroutine of its own. A link's dial that gets ahead of that one is replaced by it, and the link dials only once.
+		if s.ActiveHostID.GetUntracked() != "" && s.dialed.GetUntracked().ID == "" {
+			return
+		}
 		if h, ok := s.agentLinkHost(link.ServerID); ok && link.dialed == "" && h.ID != s.ActiveHostID.GetUntracked() {
 			link.dialed = h.ID
 			go s.ConnectHost(h)
@@ -472,6 +476,7 @@ func (s *AppState) WatchPendingAgentLinks(cx *core.Scope) {
 		}
 		_, _, _ = s.Agents.Get(), s.ServerInfo.Get(), s.RemoteAgents.Get()
 		_, _, _ = s.ActiveHostID.Get(), s.SelectedWorkspaceID.Get(), s.SelectedAgentID.Get()
+		_ = s.dialed.Get()
 		cx.Untrack(s.resolvePendingAgentLink)
 	})
 }
