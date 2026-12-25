@@ -176,7 +176,7 @@ func newWorkspaceEnvCmd() *cobra.Command {
 			for i, a := range args {
 				name, value, ok := strings.Cut(a, "=")
 				if name = strings.TrimSpace(name); !ok || name == "" {
-					return nil, fmt.Errorf("%q is not NAME=value", a)
+					return nil, fmt.Errorf("variable %d is not NAME=value", i+1)
 				}
 				env[name], names[i] = value, name
 			}
@@ -184,6 +184,9 @@ func newWorkspaceEnvCmd() *cobra.Command {
 		}),
 		newWorkspaceEnvEditCmd("unset <workspace-id> <NAME...>", "Remove variables", func(env map[string]string, args []string) ([]string, error) {
 			for _, name := range args {
+				if strings.Contains(name, "=") {
+					return nil, errors.New("give only the names of the variables to unset, without =value")
+				}
 				if _, ok := env[name]; !ok {
 					return nil, fmt.Errorf("%s is not set in Kaji for this workspace; to remove it from .env pass --dotenv", name)
 				}
@@ -287,7 +290,7 @@ func findLabel(ctx context.Context, cl *client.Client, name string) (protocol.Wo
 	case 1:
 		return matches[0], list, nil
 	}
-	return protocol.WorkspaceLabel{}, nil, fmt.Errorf("%d labels are called %q; name one by its ID from kaji workspace label ls", len(matches), name)
+	return protocol.WorkspaceLabel{}, nil, fmt.Errorf("%d labels are called %q; name one by its ID from kaji workspace label ls%s", len(matches), name, cmdutil.OnArg())
 }
 
 func newLabelListCmd() *cobra.Command {

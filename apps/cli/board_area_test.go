@@ -374,7 +374,7 @@ settings:
 		t.Fatalf("settings after the call = %v, %v", got, err)
 	}
 	c.refused("JSON object", "plugin", "call", "helper", "status", "--params", "null")
-	c.refused("want key=value", "plugin", "call", "helper", "status", "loose")
+	c.refused("not key=value", "plugin", "call", "helper", "status", "loose")
 }
 
 func TestArenaCLI(t *testing.T) {

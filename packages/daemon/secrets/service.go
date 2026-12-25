@@ -72,7 +72,8 @@ func ValidateSet(req protocol.SecretSetRequest) error {
 		return err
 	}
 	if !protocol.ValidSecretName(req.Name) {
-		return fmt.Errorf("secret name %q must be upper-case letters, digits and underscores, not starting with a digit", req.Name)
+		// The name is left out: this goes to the log, and a mistyped name can hold the value.
+		return errors.New("a secret's name must be upper-case letters, digits and underscores, not starting with a digit")
 	}
 	if len(req.Value) < protocol.MinSecretValueLen {
 		return fmt.Errorf("secret value must be at least %d characters", protocol.MinSecretValueLen)

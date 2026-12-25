@@ -45,6 +45,7 @@ func NewProviderCmd() *cobra.Command {
 		},
 	})
 	addProviderCatalogCommands(cmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 

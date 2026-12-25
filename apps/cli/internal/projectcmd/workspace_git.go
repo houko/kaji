@@ -239,7 +239,7 @@ func newCleanupDeleteBranchesCmd() *cobra.Command {
 					}
 				}
 				if !found {
-					return fmt.Errorf("no cleanup kept a branch of %s, or it has moved, was deleted or is in use again (see kaji workspace cleanup kept-branches)", id)
+					return fmt.Errorf("no cleanup kept a branch of %s, or it has moved, was deleted or is in use again (see kaji workspace cleanup kept-branches%s)", id, cmdutil.OnArg())
 				}
 			}
 			if !yes && !cmdutil.Confirm(fmt.Sprintf("Delete %s with commits that are not merged?", strings.Join(names, ", "))) {

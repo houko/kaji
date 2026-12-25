@@ -49,7 +49,10 @@ func newAgentPromptsCmd() *cobra.Command {
 	}
 }
 
-var errNotAPrompt = errors.New("--to must be a position listed by kaji agent prompts")
+// errNotAPrompt refuses a position given with flag that no prompt of the agent has.
+func errNotAPrompt(flag string) error {
+	return fmt.Errorf("--%s must be a position listed by kaji agent prompts%s", flag, cmdutil.OnArg())
+}
 
 func newAgentRewindCmd() *cobra.Command {
 	var to int64
@@ -65,7 +68,7 @@ func newAgentRewindCmd() *cobra.Command {
 				return fmt.Errorf("unknown --mode %q (use conversation, files or both)", mode)
 			}
 			if to <= 0 {
-				return errNotAPrompt
+				return errNotAPrompt("to")
 			}
 			var a protocol.AgentSnapshot
 			var prompt protocol.TimelinePrompt
@@ -81,7 +84,7 @@ func newAgentRewindCmd() *cobra.Command {
 				}
 				i := slices.IndexFunc(res.Prompts, func(p protocol.TimelinePrompt) bool { return p.Seq == to })
 				if i < 0 {
-					return errNotAPrompt
+					return errNotAPrompt("to")
 				}
 				prompt = res.Prompts[i]
 				return nil
@@ -131,7 +134,7 @@ func newAgentForkCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("at") && at <= 0 {
-				return errors.New("--at must be a position listed by kaji agent prompts")
+				return errNotAPrompt("at")
 			}
 			return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
 				a, err := cmdutil.ResolveAgent(ctx, cl, args[0])

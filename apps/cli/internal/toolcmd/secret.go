@@ -30,6 +30,9 @@ func NewSecretCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := checkSecretName(args[0]); err != nil {
+				return err
+			}
 			value, err := ReadSecretValue(os.Stdin, os.Stderr, args[0])
 			if err != nil {
 				return err
@@ -39,7 +42,7 @@ func NewSecretCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(info, func() {
+				cmdutil.PrintOutputIDs(info, []string{info.Name}, func() {
 					fmt.Printf("Saved %s secret %s\n", info.Scope, info.Name)
 					if info.Short {
 						fmt.Fprintf(os.Stderr, "Warning: values shorter than %d characters are masked wherever they appear, including normal words.\n", protocol.ShortSecretValueLen)
@@ -89,6 +92,9 @@ func NewSecretCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := checkSecretName(args[0]); err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				ok, err := cl.DeleteSecret(ctx, sc, id, args[0])
 				if err != nil {
@@ -106,6 +112,14 @@ func NewSecretCmd() *cobra.Command {
 
 	cmd.AddCommand(setCmd, lsCmd, rmCmd)
 	return cmd
+}
+
+// checkSecretName refuses a name the daemon would. The message does not repeat it, because a mistyped command can hold the value there, as NAME=value does.
+func checkSecretName(name string) error {
+	if !protocol.ValidSecretName(name) {
+		return errors.New("a secret's name has only upper-case letters, digits and underscores and does not start with a digit; its value is not an argument, kaji secret set reads it from standard input or a prompt")
+	}
+	return nil
 }
 
 // secretScopeFlags picks the daemon scope, or a project or workspace with --project or --workspace.
