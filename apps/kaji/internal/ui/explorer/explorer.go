@@ -91,14 +91,35 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}()
 	}
 	setExpanded := func(open bool, dirs ...string) {
-		for _, rel := range dirs {
-			expanded.Update(func(prev map[string]bool) map[string]bool {
-				if open {
-					return withKey(prev, rel)
+		if len(dirs) == 0 {
+			return
+		}
+		expanded.Update(func(prev map[string]bool) map[string]bool {
+			changed := false
+			for _, rel := range dirs {
+				if prev[rel] != open {
+					changed = true
+					break
 				}
-				return withoutKey(prev, rel)
-			})
-			if open {
+			}
+			if !changed {
+				return prev
+			}
+			next := make(map[string]bool, len(prev)+len(dirs))
+			for k, v := range prev {
+				next[k] = v
+			}
+			for _, rel := range dirs {
+				if open {
+					next[rel] = true
+				} else {
+					delete(next, rel)
+				}
+			}
+			return next
+		})
+		if open {
+			for _, rel := range dirs {
 				loadDir(rel)
 			}
 		}
@@ -143,20 +164,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	})
 
 	rows := core.NewMemoFunc(cx, func() []treeRow {
-		all := listings.Get()
-		open := expanded.Get()
-		var out []treeRow
-		var walk func(dir string, depth int)
-		walk = func(dir string, depth int) {
-			for _, e := range all[dir] {
-				out = append(out, treeRow{Entry: e, Depth: depth})
-				if rowOpen(e, open) {
-					walk(e.Path, depth+1)
-				}
-			}
-		}
-		walk("", 0)
-		return out
+		return buildTreeRows(listings.Get(), expanded.Get())
 	}, nil)
 
 	// Workspace-wide filter backed by the daemon's ranked search, debounced while typing.
@@ -213,12 +221,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 			expandSelf := strings.HasSuffix(target, "/")
 			target = strings.TrimSuffix(target, "/")
 			parts := strings.Split(target, "/")
+			dirs := make([]string, 0, len(parts))
 			for i := 1; i < len(parts); i++ {
-				setExpanded(true, strings.Join(parts[:i], "/"))
+				dirs = append(dirs, strings.Join(parts[:i], "/"))
 			}
 			if expandSelf {
-				setExpanded(true, target)
+				dirs = append(dirs, target)
 			}
+			setExpanded(true, dirs...)
 			revealTarget.Set(target)
 		})
 	})
@@ -951,9 +961,64 @@ func rowDirs(e protocol.FileEntry) []string {
 	return dirs
 }
 
+// buildTreeRows flattens the visible directory tree into rows with pre-allocated capacity.
+func buildTreeRows(all map[string][]protocol.FileEntry, open map[string]bool) []treeRow {
+	capOut := len(all[""])
+	for dir := range open {
+		capOut += len(all[dir])
+	}
+	out := make([]treeRow, 0, capOut)
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		for _, e := range all[dir] {
+			out = append(out, treeRow{Entry: e, Depth: depth})
+			if rowOpen(e, open) {
+				walk(e.Path, depth+1)
+			}
+		}
+	}
+	walk("", 0)
+	return out
+}
+
 // rowOpen reports whether a row shows what is inside it: a folder with every folder merged into its row expanded.
 func rowOpen(e protocol.FileEntry, expanded map[string]bool) bool {
-	return e.IsDir && !slices.ContainsFunc(rowDirs(e), func(dir string) bool { return !expanded[dir] })
+	if !e.IsDir || !expanded[e.Path] {
+		return false
+	}
+	if !strings.ContainsRune(e.Name, '/') {
+		return true
+	}
+	cur := e.Path
+	for i := 0; i < len(e.Name); i++ {
+		if e.Name[i] == '/' {
+			cur = parentDir(cur)
+			if !expanded[cur] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// rowHasDir reports whether target equals e.Path or any ancestor folder merged into e's row, without allocating.
+func rowHasDir(e protocol.FileEntry, target string) bool {
+	if target == e.Path {
+		return true
+	}
+	if !strings.ContainsRune(e.Name, '/') {
+		return false
+	}
+	cur := e.Path
+	for i := 0; i < len(e.Name); i++ {
+		if e.Name[i] == '/' {
+			cur = parentDir(cur)
+			if cur == target {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type rowDeps struct {
@@ -985,7 +1050,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 
 	// Scroll a revealed row into view once it is laid out.
 	cx.Effect(func() {
-		if target := d.revealTarget.Get(); target == "" || !slices.Contains(rowDirs(e), target) {
+		if target := d.revealTarget.Get(); target == "" || !rowHasDir(e, target) {
 			return
 		}
 		cx.Untrack(func() {
@@ -996,7 +1061,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 				if content, ok := d.contentRef.Bounds(); ok {
 					d.scrollRef.ScrollTo(core.Point{Y: max(page.Origin.Y-content.Origin.Y-48, 0)}, true)
 				}
-				if slices.Contains(rowDirs(e), d.revealTarget.GetUntracked()) {
+				if rowHasDir(e, d.revealTarget.GetUntracked()) {
 					d.revealTarget.Set("")
 				}
 			})
@@ -1012,7 +1077,9 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	if strings.Contains(e.Name, "/") {
 		ellipsize = core.EllipsizeHead
 	}
-	isOpen := func() bool { return d.open(e) }
+	isOpen := core.NewMemo(cx, func() bool { return d.open(e) }).Get
+	isSelected := core.NewMemo(cx, func() bool { return !e.IsDir && app.OpenFilePath.Get() == e.Path }).Get
+	menuOpen := core.NewMemo(cx, func() bool { return d.openMenuPath.Get() == e.Path }).Get
 	return core.View{
 		Ref:   rowRef,
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
@@ -1032,7 +1099,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 					MinWidth:       core.Pt(0),
 				},
 				StyleFunc: func() core.Style {
-					if !e.IsDir && app.OpenFilePath.Get() == e.Path {
+					if isSelected() {
 						return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
 					}
 					return core.Style{Color: colors.Muted()}
@@ -1072,7 +1139,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 			},
 			motion.Menu{
 				TestID: "explorer-menu-" + e.Name,
-				Open:   func() bool { return d.openMenuPath.Get() == e.Path },
+				Open:   menuOpen,
 				OnOpenChange: func(open bool, _ base.Reason) {
 					if open {
 						d.openMenuPath.Set(e.Path)

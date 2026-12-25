@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -71,17 +72,20 @@ func workspaceRestacks(ctx context.Context, cl *client.Client, workspaceID strin
 	if err != nil {
 		return nil, err
 	}
-	var out []protocol.Restack
-	for _, a := range sessions {
+	if len(sessions) == 0 {
+		return nil, nil
+	}
+	fetchOne := func(ctx context.Context, sessionID string) ([]protocol.Restack, error) {
+		var items []protocol.Restack
 		var after int64
 		for {
-			page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: a.ID, AfterSequence: after, Limit: 1000})
+			page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessionID, AfterSequence: after, Limit: 1000})
 			if err != nil {
 				return nil, err
 			}
 			for _, row := range page.Rows {
 				if r := row.Item.Restack; row.Item.Type == protocol.TimelineRestack && r != nil && r.WorkspaceID == workspaceID {
-					out = append(out, *r)
+					items = append(items, *r)
 				}
 			}
 			if !page.HasMore || len(page.Rows) == 0 {
@@ -89,6 +93,52 @@ func workspaceRestacks(ctx context.Context, cl *client.Client, workspaceID strin
 			}
 			after = page.Rows[len(page.Rows)-1].Sequence
 		}
+		return items, nil
+	}
+	if len(sessions) == 1 {
+		return fetchOne(ctx, sessions[0].ID)
+	}
+	perSession := make([][]protocol.Restack, len(sessions))
+	errCh := make(chan error, 1)
+	fetchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	workers := min(len(sessions), 8)
+	jobs := make(chan int, len(sessions))
+	for i := range sessions {
+		jobs <- i
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				if fetchCtx.Err() != nil {
+					return
+				}
+				items, ferr := fetchOne(fetchCtx, sessions[idx].ID)
+				if ferr != nil {
+					select {
+					case errCh <- ferr:
+					default:
+					}
+					cancel()
+					return
+				}
+				perSession[idx] = items
+			}
+		}()
+	}
+	wg.Wait()
+	select {
+	case ferr := <-errCh:
+		return nil, ferr
+	default:
+	}
+	var out []protocol.Restack
+	for _, items := range perSession {
+		out = append(out, items...)
 	}
 	return out, nil
 }
@@ -143,43 +193,98 @@ type keptBranch struct {
 
 // keptBranches lists the branches the recorded cleanup runs kept that are still there as they were: not deleted, moved or in use by their restored workspace since.
 func keptBranches(ctx context.Context, cl *client.Client) ([]keptBranch, error) {
-	rep, err := cl.WorkspaceCleanupReport(ctx)
-	if err != nil {
-		return nil, err
+	var (
+		rep      protocol.WorkspaceCleanupReport
+		active   []protocol.Workspace
+		projects []protocol.Project
+		repErr   error
+		actErr   error
+		projErr  error
+		wg       sync.WaitGroup
+	)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		rep, repErr = cl.WorkspaceCleanupReport(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		active, actErr = cl.ListWorkspaces(ctx, false)
+	}()
+	go func() {
+		defer wg.Done()
+		projects, projErr = cl.ListProjects(ctx)
+	}()
+	wg.Wait()
+	if repErr != nil {
+		return nil, repErr
 	}
-	active, err := cl.ListWorkspaces(ctx, false)
-	if err != nil {
-		return nil, err
+	if actErr != nil {
+		return nil, actErr
 	}
-	projects, err := cl.ListProjects(ctx)
-	if err != nil {
-		return nil, err
+	if projErr != nil {
+		return nil, projErr
 	}
-	paths := map[string]string{}
+
+	paths := make(map[string]string, len(projects))
 	for _, p := range projects {
 		paths[p.ID] = p.Path
 	}
-	out := []keptBranch{}
-	seen := map[string]bool{}
+	seen := make(map[string]bool, len(active))
 	for _, ws := range active {
 		seen[ws.ID] = true
 	}
+	type candidate struct {
+		row protocol.WorkspaceCleanupRunRow
+		dir string
+	}
+	var cands []candidate
 	for _, run := range rep.Runs {
 		for _, row := range run.KeptBranches() {
 			if seen[row.WorkspaceID] {
 				continue
 			}
 			seen[row.WorkspaceID] = true
-			commit := row.BranchCommit
-			if dir := paths[row.ProjectID]; dir != "" {
-				if check, err := cl.ValidateBranch(ctx, dir, row.BranchKept); err == nil && check.Error == "" {
-					if !check.Exists || check.IsRemote || (commit != "" && check.Commit != commit) {
-						continue
+			cands = append(cands, candidate{row: row, dir: paths[row.ProjectID]})
+		}
+	}
+	if len(cands) == 0 {
+		return []keptBranch{}, nil
+	}
+	results := make([]keptBranch, len(cands))
+	keep := make([]bool, len(cands))
+	workers := min(len(cands), 8)
+	jobs := make(chan int, len(cands))
+	for i := range cands {
+		jobs <- i
+	}
+	close(jobs)
+	var checkWG sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		checkWG.Add(1)
+		go func() {
+			defer checkWG.Done()
+			for idx := range jobs {
+				c := cands[idx]
+				commit := c.row.BranchCommit
+				if c.dir != "" {
+					if check, err := cl.ValidateBranch(ctx, c.dir, c.row.BranchKept); err == nil && check.Error == "" {
+						if !check.Exists || check.IsRemote || (commit != "" && check.Commit != commit) {
+							continue
+						}
+						commit = check.Commit
 					}
-					commit = check.Commit
 				}
+				results[idx] = keptBranch{WorkspaceID: c.row.WorkspaceID, Title: c.row.Title, Branch: c.row.BranchKept, Reason: c.row.BranchError, Commit: commit}
+				keep[idx] = true
 			}
-			out = append(out, keptBranch{WorkspaceID: row.WorkspaceID, Title: row.Title, Branch: row.BranchKept, Reason: row.BranchError, Commit: commit})
+		}()
+	}
+	checkWG.Wait()
+	out := make([]keptBranch, 0, len(cands))
+	for i, ok := range keep {
+		if ok {
+			out = append(out, results[i])
 		}
 	}
 	return out, nil

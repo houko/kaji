@@ -112,26 +112,21 @@ func newRootCmd() *cobra.Command {
 	registerExtendedCommands(root)
 	root.AddCommand(daemoncmd.NewRootDaemonAliases()...)
 	root.AddCommand(toolcmd.NewMetadataCmd(), daemoncmd.NewVersionCmd())
-	rejectUnknownSubcommands(root)
-	rejectExtraArguments(root)
+	configureSubcommandValidation(root)
 	return root
 }
 
-// rejectExtraArguments makes a command whose usage line names no argument fail when it is given one, instead of ignoring it.
-func rejectExtraArguments(parent *cobra.Command) {
+// configureSubcommandValidation rejects unknown subcommands of command groups and rejects extra arguments on leaf commands whose usage line names none, in one tree traversal.
+func configureSubcommandValidation(parent *cobra.Command) {
 	for _, cmd := range parent.Commands() {
-		rejectExtraArguments(cmd)
-		if !cmd.HasSubCommands() && cmd.Args == nil && !strings.Contains(cmd.Use, " ") {
-			cmd.Args = cobra.NoArgs
+		configureSubcommandValidation(cmd)
+		if !cmd.HasSubCommands() {
+			if cmd.Args == nil && !strings.Contains(cmd.Use, " ") {
+				cmd.Args = cobra.NoArgs
+			}
+			continue
 		}
-	}
-}
-
-// rejectUnknownSubcommands makes a mistyped subcommand of a command group fail. Cobra checks only the root and otherwise prints help with exit code 0.
-func rejectUnknownSubcommands(parent *cobra.Command) {
-	for _, cmd := range parent.Commands() {
-		rejectUnknownSubcommands(cmd)
-		if !cmd.HasSubCommands() || cmd.Runnable() {
+		if cmd.Runnable() {
 			continue
 		}
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {

@@ -50,6 +50,23 @@ func (m *MockProvider) Capabilities() protocol.AgentCapabilityFlags {
 	}
 }
 
+var defaultMockModels = []protocol.AgentModelDefinition{
+	{
+		Provider:               "demo",
+		ID:                     "kaji-fast",
+		Label:                  "Kaji Demo Fast",
+		IsDefault:              true,
+		IsSelectable:           true,
+		ContextWindowMaxTokens: demoContextWindow,
+		ThinkingOptions: []protocol.AgentSelectOption{
+			{ID: "low", Label: "Low"},
+			{ID: "medium", Label: "Medium", IsDefault: true},
+			{ID: "high", Label: "High"},
+		},
+		DefaultThinkingOptionID: "medium",
+	},
+}
+
 func (m *MockProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "demo",
@@ -62,22 +79,7 @@ func (m *MockProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEn
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
 		ModelsComplete: true,
-		Models: []protocol.AgentModelDefinition{
-			{
-				Provider:               "demo",
-				ID:                     "kaji-fast",
-				Label:                  "Kaji Demo Fast",
-				IsDefault:              true,
-				IsSelectable:           true,
-				ContextWindowMaxTokens: demoContextWindow,
-				ThinkingOptions: []protocol.AgentSelectOption{
-					{ID: "low", Label: "Low"},
-					{ID: "medium", Label: "Medium", IsDefault: true},
-					{ID: "high", Label: "High"},
-				},
-				DefaultThinkingOptionID: "medium",
-			},
-		},
+		Models:         defaultMockModels,
 	}
 }
 

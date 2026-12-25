@@ -65,10 +65,13 @@ func (r *Runner) NoteUserInput(sessionID string) {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for id, at := range r.userInput {
-		if now.Sub(at) >= userActiveWindow {
-			delete(r.userInput, id)
+	if len(r.userInput) > 64 && (r.lastUserInputPrune.IsZero() || now.Sub(r.lastUserInputPrune) >= userActiveWindow || now.Before(r.lastUserInputPrune)) {
+		for id, at := range r.userInput {
+			if now.Sub(at) >= userActiveWindow {
+				delete(r.userInput, id)
+			}
 		}
+		r.lastUserInputPrune = now
 	}
 	r.userInput[sessionID] = now
 }
@@ -229,6 +232,7 @@ func (r *Runner) deferRun(scheduleID, reason string) {
 	sc.Deferred = &d
 	saved, err := r.store.SaveSchedule(sc)
 	if err == nil {
+		r.deferred[scheduleID] = struct{}{}
 		r.fillNextRunLocked(&saved)
 	}
 	r.mu.Unlock()
@@ -263,6 +267,7 @@ func (r *Runner) clearDeferral(scheduleID string) {
 	sc.Deferred = nil
 	saved, err := r.store.SaveSchedule(sc)
 	if err == nil {
+		delete(r.deferred, scheduleID)
 		r.fillNextRunLocked(&saved)
 	}
 	r.mu.Unlock()
@@ -280,22 +285,28 @@ func (r *Runner) Runtime() protocol.ScheduleRuntimeSnapshot {
 		MaxConcurrentRuns: r.maxRunsLocked(),
 		Waiting:           slices.Clone(r.waiting),
 	}
-	for id, f := range r.inflight {
-		snap.InFlight = append(snap.InFlight, protocol.ScheduleInFlightRun{ScheduleID: id, RunID: f.runID, SessionID: f.sessionID, Phase: f.phase, StartedAt: f.startedAt})
+	if len(r.inflight) > 0 {
+		snap.InFlight = make([]protocol.ScheduleInFlightRun, 0, len(r.inflight))
+		for id, f := range r.inflight {
+			snap.InFlight = append(snap.InFlight, protocol.ScheduleInFlightRun{ScheduleID: id, RunID: f.runID, SessionID: f.sessionID, Phase: f.phase, StartedAt: f.startedAt})
+		}
+	}
+	if len(r.deferred) > 0 {
+		snap.Deferred = make([]string, 0, len(r.deferred))
+		for id := range r.deferred {
+			snap.Deferred = append(snap.Deferred, id)
+		}
 	}
 	r.mu.Unlock()
-	slices.SortFunc(snap.InFlight, func(a, b protocol.ScheduleInFlightRun) int {
-		if c := a.StartedAt.Compare(b.StartedAt); c != 0 {
-			return c
-		}
-		return strings.Compare(a.ScheduleID, b.ScheduleID)
-	})
-	if list, err := r.store.ListSchedules(); err == nil {
-		for _, sc := range list {
-			if sc.Deferred != nil && !sc.Paused && !sc.Completed {
-				snap.Deferred = append(snap.Deferred, sc.ID)
+	if len(snap.InFlight) > 1 {
+		slices.SortFunc(snap.InFlight, func(a, b protocol.ScheduleInFlightRun) int {
+			if c := a.StartedAt.Compare(b.StartedAt); c != 0 {
+				return c
 			}
-		}
+			return strings.Compare(a.ScheduleID, b.ScheduleID)
+		})
+	}
+	if len(snap.Deferred) > 1 {
 		slices.Sort(snap.Deferred)
 	}
 	return snap
@@ -325,6 +336,14 @@ func (r *Runner) reconcile(now time.Time, slept bool) {
 	if err != nil {
 		return
 	}
+	r.mu.Lock()
+	clear(r.deferred)
+	for _, sc := range list {
+		if sc.Deferred != nil && !sc.Paused && !sc.Completed {
+			r.deferred[sc.ID] = struct{}{}
+		}
+	}
+	r.mu.Unlock()
 	for _, sc := range list {
 		switch {
 		case sc.Paused || sc.Completed:

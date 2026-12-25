@@ -107,12 +107,13 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		snap.Extends = p.conf.Extends
 		snap.Source = "custom"
 	}
-	if p.routed {
-		p.describeEveryAPI(&snap)
-	}
 	snap.Enabled = !p.conf.Disabled
+	launchResolved := false
+	launchOK := false
 	if len(p.launch.Command) > 0 {
-		bin, _, ok := p.launch.resolve("", "")
+		bin, ok := p.launch.resolveBinary("", "")
+		launchResolved = true
+		launchOK = ok
 		snap.BinaryPath = bin
 		snap.Version = ""
 		if ok {
@@ -125,6 +126,9 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 			snap.Status = protocol.ProviderStatusUnavailable
 			snap.Error = err.Error()
 		}
+	}
+	if p.routed {
+		p.describeEveryAPI(&snap, launchResolved, launchOK)
 	}
 
 	cat, errText := inProject, ""
@@ -152,27 +156,52 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		snap.CatalogError = errText
 	}
 
-	describe := func(string) (protocol.AgentModelDefinition, bool) { return protocol.AgentModelDefinition{}, false }
-	if d, ok := p.base.(ModelDescriber); ok {
-		describe = d.DescribeModel
-	}
-	snap.Models = applyProfileModels(snap.Models, p.conf.Models, p.conf.AdditionalModels, describe)
-	if id := p.conf.DefaultModel; id != "" && len(p.conf.Models) == 0 && findModel(snap.Models, id) == nil {
-		if md, ok := describe(id); ok {
-			snap.Models = append(snap.Models, md)
+	hasOverrides := len(p.conf.Models) > 0 || len(p.conf.AdditionalModels) > 0
+	if hasOverrides || p.conf.DefaultModel != "" {
+		describe := func(string) (protocol.AgentModelDefinition, bool) { return protocol.AgentModelDefinition{}, false }
+		if d, ok := p.base.(ModelDescriber); ok {
+			describe = d.DescribeModel
+		}
+		if hasOverrides {
+			snap.Models = applyProfileModels(snap.Models, p.conf.Models, p.conf.AdditionalModels, describe)
+		} else if len(snap.Models) > 0 {
+			snap.Models = append([]protocol.AgentModelDefinition(nil), snap.Models...)
+		}
+		if id := p.conf.DefaultModel; id != "" && len(p.conf.Models) == 0 && findModel(snap.Models, id) == nil {
+			if md, ok := describe(id); ok {
+				snap.Models = append(snap.Models, md)
+			}
+		}
+		if len(p.conf.Models) > 0 {
+			// The user's own list may leave out models that the provider runs.
+			snap.ModelsComplete = false
+		}
+		for i := range snap.Models {
+			snap.Models[i].Provider = p.id
+			if p.conf.DefaultModel != "" {
+				snap.Models[i].IsDefault = snap.Models[i].ID == p.conf.DefaultModel
+			}
+		}
+	} else {
+		needCopy := false
+		for i := range snap.Models {
+			if snap.Models[i].Provider != p.id {
+				needCopy = true
+				break
+			}
+		}
+		if needCopy {
+			models := make([]protocol.AgentModelDefinition, len(snap.Models))
+			copy(models, snap.Models)
+			for i := range models {
+				models[i].Provider = p.id
+			}
+			snap.Models = models
 		}
 	}
-	if len(p.conf.Models) > 0 {
-		// The user's own list may leave out models that the provider runs.
-		snap.ModelsComplete = false
+	if len(p.conf.ShownModels) > 0 {
+		snap.ShownModels = append([]string(nil), p.conf.ShownModels...)
 	}
-	for i := range snap.Models {
-		snap.Models[i].Provider = p.id
-		if p.conf.DefaultModel != "" {
-			snap.Models[i].IsDefault = snap.Models[i].ID == p.conf.DefaultModel
-		}
-	}
-	snap.ShownModels = append([]string(nil), p.conf.ShownModels...)
 	if p.conf.DefaultModeID != "" && hasMode(snap.Modes, p.conf.DefaultModeID) {
 		snap.DefaultModeID = p.conf.DefaultModeID
 	}
@@ -201,12 +230,13 @@ func applyProfileModels(base []protocol.AgentModelDefinition, models, additional
 	}
 	var out []protocol.AgentModelDefinition
 	if len(models) > 0 {
-		out = make([]protocol.AgentModelDefinition, 0, len(models))
+		out = make([]protocol.AgentModelDefinition, 0, len(models)+len(additional))
 		for _, m := range models {
 			out = append(out, profileModelDefinition(m, known(m.ID)))
 		}
-	} else {
-		out = append(out, base...)
+	} else if len(base) > 0 {
+		out = make([]protocol.AgentModelDefinition, len(base), len(base)+len(additional))
+		copy(out, base)
 	}
 	for _, m := range additional {
 		replaced := false
@@ -222,26 +252,38 @@ func applyProfileModels(base []protocol.AgentModelDefinition, models, additional
 		}
 	}
 	hasDefault := false
-	for _, m := range append(append([]protocol.ProviderProfileModel(nil), models...), additional...) {
+	for _, m := range models {
 		if m.IsDefault {
 			hasDefault = true
 			break
+		}
+	}
+	if !hasDefault {
+		for _, m := range additional {
+			if m.IsDefault {
+				hasDefault = true
+				break
+			}
 		}
 	}
 	if hasDefault {
 		for i := range out {
 			out[i].IsDefault = false
 		}
-		for _, m := range append(append([]protocol.ProviderProfileModel(nil), models...), additional...) {
-			if !m.IsDefault {
-				continue
-			}
-			for i := range out {
-				if out[i].ID == m.ID {
-					out[i].IsDefault = true
+		markDefaults := func(src []protocol.ProviderProfileModel) {
+			for _, m := range src {
+				if !m.IsDefault {
+					continue
+				}
+				for i := range out {
+					if out[i].ID == m.ID {
+						out[i].IsDefault = true
+					}
 				}
 			}
 		}
+		markDefaults(models)
+		markDefaults(additional)
 	}
 	return out
 }

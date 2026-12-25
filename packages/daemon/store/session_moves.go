@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS session_moves (
 	data TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_session_moves_updated ON session_moves(updated_at DESC);
 CREATE TABLE IF NOT EXISTS session_imports (
 	copy_id TEXT PRIMARY KEY,
 	data TEXT NOT NULL,
@@ -63,19 +64,19 @@ func (s *Store) SaveSessionMove(m protocol.SessionMoveSnapshot) error {
 
 // ListSessionMoves returns the newest outgoing moves first, at most limit of them.
 func (s *Store) ListSessionMoves(limit int) ([]protocol.SessionMoveSnapshot, error) {
-	rows, err := s.db.Query(`SELECT data FROM session_moves ORDER BY updated_at DESC LIMIT ?`, limit)
+	rows, err := s.roDB().Query(`SELECT data FROM session_moves ORDER BY updated_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.SessionMoveSnapshot
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var m protocol.SessionMoveSnapshot
-		if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		if err := json.Unmarshal(raw, &m); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

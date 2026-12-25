@@ -160,13 +160,9 @@ func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error)
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
-	var copied []protocol.TimelineRow
-	for _, it := range in.Items {
-		row, err := m.store.AppendTimelineRow(created.ID, created.Epoch, it)
-		if err != nil {
-			return created, err
-		}
-		copied = append(copied, row)
+	copied, err := m.store.AppendTimelineRows(created.ID, created.Epoch, in.Items)
+	if err != nil {
+		return created, err
 	}
 
 	budget := m.handoffBudgetTokens(created.Provider, created.Model)

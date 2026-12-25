@@ -15,15 +15,11 @@ type TurnSettled struct {
 }
 
 func (m *Manager) broadcastTurnSettled(ev TurnSettled) {
-	m.mu.RLock()
-	ls := make([]Listener, 0, len(m.listeners))
-	for _, l := range m.listeners {
-		if l.OnTurnSettled != nil {
-			ls = append(ls, l)
-		}
+	ls := m.listenerSnap.Load()
+	if ls == nil || len(ls.onTurnSettled) == 0 {
+		return
 	}
-	m.mu.RUnlock()
-	for _, l := range ls {
-		l.OnTurnSettled(ev)
+	for _, fn := range ls.onTurnSettled {
+		fn(ev)
 	}
 }

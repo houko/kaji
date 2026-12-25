@@ -68,65 +68,53 @@ type WorkspaceName struct {
 	Branch string `json:"branch"`
 }
 
-var commitMessageSchema = Schema{
-	Name: "CommitMessage",
-	JSON: map[string]any{
-		"type":                 "object",
-		"additionalProperties": false,
-		"required":             []string{"message"},
-		"properties": map[string]any{
-			"message": map[string]any{
-				"type":        "string",
-				"minLength":   1,
-				"maxLength":   72,
-				"description": "Concise git commit message, imperative mood, no trailing period.",
-			},
+var commitMessageSchema = newStaticSchema("CommitMessage", map[string]any{
+	"type":                 "object",
+	"additionalProperties": false,
+	"required":             []string{"message"},
+	"properties": map[string]any{
+		"message": map[string]any{
+			"type":        "string",
+			"minLength":   1,
+			"maxLength":   72,
+			"description": "Concise git commit message, imperative mood, no trailing period.",
 		},
 	},
-}
+})
 
-var pullRequestSchema = Schema{
-	Name: "PullRequest",
-	JSON: map[string]any{
-		"type":                 "object",
-		"additionalProperties": false,
-		"required":             []string{"title", "body"},
-		"properties": map[string]any{
-			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 72},
-			"body":  map[string]any{"type": "string", "minLength": 1},
-		},
+var pullRequestSchema = newStaticSchema("PullRequest", map[string]any{
+	"type":                 "object",
+	"additionalProperties": false,
+	"required":             []string{"title", "body"},
+	"properties": map[string]any{
+		"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 72},
+		"body":  map[string]any{"type": "string", "minLength": 1},
 	},
-}
+})
 
-var workspaceNameSchema = Schema{
-	Name: "BranchName",
-	JSON: map[string]any{
-		"type":                 "object",
-		"additionalProperties": false,
-		"required":             []string{"title", "branch"},
-		"properties": map[string]any{
-			"title":  map[string]any{"type": "string", "minLength": 1, "maxLength": 80},
-			"branch": map[string]any{"type": "string", "minLength": 1, "maxLength": 100},
-		},
+var workspaceNameSchema = newStaticSchema("BranchName", map[string]any{
+	"type":                 "object",
+	"additionalProperties": false,
+	"required":             []string{"title", "branch"},
+	"properties": map[string]any{
+		"title":  map[string]any{"type": "string", "minLength": 1, "maxLength": 80},
+		"branch": map[string]any{"type": "string", "minLength": 1, "maxLength": 100},
 	},
-}
+})
 
-var sessionTitleSchema = Schema{
-	Name: "SessionTitle",
-	JSON: map[string]any{
-		"type":                 "object",
-		"additionalProperties": false,
-		"required":             []string{"title"},
-		"properties": map[string]any{
-			"title": map[string]any{
-				"type":        "string",
-				"minLength":   minSessionTitleChars,
-				"maxLength":   maxSessionTitleChars,
-				"description": "Short title for the conversation, in the language of the user prompt, with no trailing punctuation.",
-			},
+var sessionTitleSchema = newStaticSchema("SessionTitle", map[string]any{
+	"type":                 "object",
+	"additionalProperties": false,
+	"required":             []string{"title"},
+	"properties": map[string]any{
+		"title": map[string]any{
+			"type":        "string",
+			"minLength":   minSessionTitleChars,
+			"maxLength":   maxSessionTitleChars,
+			"description": "Short title for the conversation, in the language of the user prompt, with no trailing punctuation.",
 		},
 	},
-}
+})
 
 // Bounds of a generated session title in characters, after trailing punctuation is dropped.
 const (
@@ -278,8 +266,15 @@ func sessionTitleSeed(prompt, reply string) string {
 	if reply == "" {
 		return seed
 	}
-	if runes := []rune(reply); len(runes) > maxTitleReplyChars {
-		reply = string(runes[:maxTitleReplyChars]) + "…"
+	if len(reply) > maxTitleReplyChars {
+		n := 0
+		for i := range reply {
+			if n == maxTitleReplyChars {
+				reply = reply[:i] + "…"
+				break
+			}
+			n++
+		}
 	}
 	return seed + "\n\n<session-reply>\n" + reply + "\n</session-reply>"
 }

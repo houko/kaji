@@ -260,7 +260,7 @@ func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 			if err != nil {
 				continue
 			}
-			tabs = append(tabs, OpenFileTab{Path: res.Path, Language: res.Language, Content: res.Content, Original: res.Content})
+			tabs = append(tabs, openFileTabFrom(res))
 		}
 		app.Scope.Post(func() {
 			delete(sh.pendingRestore, wsID)
@@ -280,6 +280,9 @@ func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 				app.OpenFileLang.Set(t.Language)
 				app.OpenFileContent.Set(t.Content)
 				app.OpenFileOriginal.Set(t.Original)
+			}
+			for _, t := range tabs {
+				app.subscribeOpenFile(cl, cwd, t.Path)
 			}
 		})
 	}()

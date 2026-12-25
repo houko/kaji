@@ -28,6 +28,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -111,7 +112,8 @@ type OpenFileTab struct {
 	Revision       string
 	Kind           string // text | image | binary
 	Binary         bool
-	ImageData      []byte // image tabs: raw bytes for the preview
+	Data           []byte // image and Office tabs: the file's bytes, nil until they are loaded
+	DataError      string // why Data could not be loaded
 	SubscriptionID string
 	DiskState      string // "" | DiskChanged | DiskDeleted
 	DiskRevision   string // revision found on disk while DiskState is DiskChanged
@@ -120,6 +122,9 @@ type OpenFileTab struct {
 }
 
 func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
+
+// Office reports whether the tab shows an Office document. Its Content is then not the file's text but the edits made since Data was loaded (office.Edits), so that unsaved changes, Revert and conflicts work as they do for text.
+func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) != "" }
 
 // LiveTerminal holds an attached NSGo terminal.Terminal backed by a daemon TerminalConn.
 type LiveTerminal struct {

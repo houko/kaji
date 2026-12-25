@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -302,24 +303,39 @@ func newLabelListCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				list, err := cl.ListLabels(ctx)
-				if err != nil {
-					return err
+				var (
+					list       []protocol.WorkspaceLabel
+					workspaces []protocol.Workspace
+					listErr    error
+					wsErr      error
+					wg         sync.WaitGroup
+				)
+				wg.Add(2)
+				go func() {
+					defer wg.Done()
+					list, listErr = cl.ListLabels(ctx)
+				}()
+				go func() {
+					defer wg.Done()
+					workspaces, wsErr = cl.ListWorkspaces(ctx, false)
+				}()
+				wg.Wait()
+				if listErr != nil {
+					return listErr
 				}
-				workspaces, err := cl.ListWorkspaces(ctx, false)
-				if err != nil {
-					return err
+				if wsErr != nil {
+					return wsErr
 				}
 				cmdutil.PrintOutput(list, func() {
+					counts := make(map[string]int, len(list))
+					for _, w := range workspaces {
+						for _, id := range w.LabelIDs {
+							counts[id]++
+						}
+					}
 					rows := make([][]string, len(list))
 					for i, l := range list {
-						n := 0
-						for _, w := range workspaces {
-							if slices.Contains(w.LabelIDs, l.ID) {
-								n++
-							}
-						}
-						rows[i] = []string{l.ID, l.Name, cmdutil.OrDash(l.Color), fmt.Sprint(n)}
+						rows[i] = []string{l.ID, l.Name, cmdutil.OrDash(l.Color), fmt.Sprint(counts[l.ID])}
 					}
 					cmdutil.PrintTable([]string{"LABEL ID", "NAME", "COLOR", "WORKSPACES"}, rows)
 				})

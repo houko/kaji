@@ -99,6 +99,8 @@ type ServerFeatures struct {
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
+	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
+	SaveFileData bool `json:"saveFileData,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

@@ -464,7 +464,11 @@ func (t *Table) drain() {
 	defer t.mu.Unlock()
 	for len(t.notices) > 0 && !t.closed {
 		n := t.notices[0]
+		t.notices[0] = notice{}
 		t.notices = t.notices[1:]
+		if len(t.notices) == 0 {
+			t.notices = nil
+		}
 		if n.granted != "" {
 			if l := t.locks[n.granted]; l == nil || l.Holder.SessionID != n.sessionID || !l.Holder.Untold {
 				// Given up again before the message went out.

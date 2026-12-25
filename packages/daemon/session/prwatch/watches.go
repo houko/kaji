@@ -52,6 +52,7 @@ type group struct {
 	Snapshot     protocol.ChangeRequestStatus `json:"snapshot"`
 	SeenActivity []string                     `json:"seenActivity"`
 	Watchers     []watcher                    `json:"watchers"`
+	seenSet      map[string]struct{}          `json:"-"`
 }
 
 type digest struct {
@@ -390,13 +391,19 @@ func (w *Watches) withdrawLocked(sessionID string, matches func(string) bool) bo
 
 // describeUpdate lists what changed between the stored status and next: newly failed checks (all failures again on a new head), checks turning green, a merge conflict appearing or clearing, the branch falling behind its base, unseen activity, and closure.
 func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []string) {
-	changes, seen := diffStatus(g.Snapshot, g.SeenActivity, next)
-	texts := make([]string, 0, len(changes))
-	for _, c := range changes {
-		texts = append(texts, c.text)
+	if g.seenSet == nil && len(g.SeenActivity) > 0 {
+		g.seenSet = make(map[string]struct{}, len(g.SeenActivity))
+		for _, id := range g.SeenActivity {
+			g.seenSet[id] = struct{}{}
+		}
 	}
-	if len(texts) == 0 {
-		texts = nil
+	changes, seen := diffStatusWithSet(g.Snapshot, g.SeenActivity, g.seenSet, next)
+	if len(changes) == 0 {
+		return nil, seen
+	}
+	texts := make([]string, len(changes))
+	for i, c := range changes {
+		texts[i] = c.text
 	}
 	return texts, seen
 }
@@ -409,22 +416,40 @@ type statusChange struct {
 
 // diffStatus is the status diff shared by session watches and schedule PR triggers: it compares the previous status and seen activity with next and returns the changes plus the updated seen activity.
 func diffStatus(prev protocol.ChangeRequestStatus, seenActivity []string, next protocol.ChangeRequestSnapshot) ([]statusChange, []string) {
-	failed := make(map[string]bool)
-	for _, c := range prev.Checks {
-		if c.State == "failed" {
-			failed[c.ID] = true
+	var seen map[string]struct{}
+	if len(next.Activity) > 0 && len(seenActivity) > 0 {
+		seen = make(map[string]struct{}, len(seenActivity))
+		for _, id := range seenActivity {
+			seen[id] = struct{}{}
 		}
 	}
-	seen := make(map[string]bool, len(seenActivity))
-	seenList := append([]string(nil), seenActivity...)
-	for _, id := range seenActivity {
-		seen[id] = true
-	}
+	return diffStatusWithSet(prev, seenActivity, seen, next)
+}
+
+func diffStatusWithSet(prev protocol.ChangeRequestStatus, seenActivity []string, seen map[string]struct{}, next protocol.ChangeRequestSnapshot) ([]statusChange, []string) {
+	var failed map[string]struct{}
+	failedBuilt := false
 	var changes []statusChange
 	add := func(kind, text string) { changes = append(changes, statusChange{kind: kind, text: text}) }
 	for _, c := range next.Checks {
-		if c.State != "failed" || (next.HeadSha == prev.HeadSha && failed[c.ID]) {
+		if c.State != "failed" {
 			continue
+		}
+		if next.HeadSha == prev.HeadSha {
+			if !failedBuilt {
+				failedBuilt = true
+				if len(prev.Checks) > 0 {
+					failed = make(map[string]struct{})
+					for _, pc := range prev.Checks {
+						if pc.State == "failed" {
+							failed[pc.ID] = struct{}{}
+						}
+					}
+				}
+			}
+			if _, ok := failed[c.ID]; ok {
+				continue
+			}
 		}
 		line := fmt.Sprintf("Check failed on %s: %q", next.HeadSha, c.Name)
 		if c.URL != "" {
@@ -447,8 +472,13 @@ func diffStatus(prev protocol.ChangeRequestStatus, seenActivity []string, next p
 			add("", fmt.Sprintf("Branch is behind the base branch on %s; update it before merging.", next.HeadSha))
 		}
 	}
+	seenList := seenActivity
+	var addedSeen map[string]struct{}
 	for _, a := range next.Activity {
-		if seen[a.ID] {
+		if _, ok := seen[a.ID]; ok {
+			continue
+		}
+		if _, ok := addedSeen[a.ID]; ok {
 			continue
 		}
 		msg := a.Message
@@ -456,7 +486,12 @@ func diffStatus(prev protocol.ChangeRequestStatus, seenActivity []string, next p
 			msg = fmt.Sprintf("New %s: %s", a.Kind, a.URL)
 		}
 		add(protocol.PRChangeReview, msg)
-		seen[a.ID] = true
+		if addedSeen == nil {
+			addedSeen = make(map[string]struct{})
+			seenList = make([]string, len(seenActivity), len(seenActivity)+4)
+			copy(seenList, seenActivity)
+		}
+		addedSeen[a.ID] = struct{}{}
 		seenList = append(seenList, a.ID)
 	}
 	if next.State != "open" {
@@ -498,8 +533,14 @@ func (w *Watches) apply(url string, snap protocol.ChangeRequestSnapshot) {
 		return
 	}
 	recipients := append([]watcher(nil), g.Watchers...)
+	oldSeenLen := len(g.SeenActivity)
 	g.Snapshot = snap.ChangeRequestStatus
 	g.SeenActivity = seen
+	if g.seenSet != nil {
+		for _, id := range seen[oldSeenLen:] {
+			g.seenSet[id] = struct{}{}
+		}
+	}
 	if snap.State != "open" {
 		g.Watchers = nil
 		w.dropIfEmptyLocked(g)

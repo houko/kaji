@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -113,12 +114,53 @@ type RepoConfig struct {
 	AutoSend *bool                  `yaml:"auto_send"`
 }
 
+type cachedRepoCfg struct {
+	info os.FileInfo
+	cfg  RepoConfig
+	err  error
+}
+
+type cachedCheckFile struct {
+	info  os.FileInfo
+	check protocol.ReviewCheck
+	err   error
+}
+
+var (
+	repoConfigCacheMu sync.RWMutex
+	repoConfigCache   = map[string]cachedRepoCfg{}
+
+	checkFileCacheMu sync.RWMutex
+	checkFileCache   = map[string]cachedCheckFile{}
+)
+
+const maxReviewCacheEntries = 512
+
+func sameFileStamp(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
 // LoadRepoConfig reads the `review` section of the checkout's kaji.yaml; a checkout without one gives an empty config.
 func LoadRepoConfig(dir string) (RepoConfig, error) {
 	if dir == "" {
 		return RepoConfig{}, nil
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "kaji.yaml"))
+	p := filepath.Join(dir, "kaji.yaml")
+	info, err := os.Stat(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return RepoConfig{}, nil
+	}
+	if err != nil {
+		return RepoConfig{}, err
+	}
+	repoConfigCacheMu.RLock()
+	cached, ok := repoConfigCache[p]
+	repoConfigCacheMu.RUnlock()
+	if ok && sameFileStamp(info, cached.info) {
+		return cached.cfg, cached.err
+	}
+
+	b, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
 		return RepoConfig{}, nil
 	}
@@ -128,13 +170,20 @@ func LoadRepoConfig(dir string) (RepoConfig, error) {
 	var doc struct {
 		Review *RepoConfig `yaml:"review"`
 	}
+	var cfg RepoConfig
+	var parseErr error
 	if err := yaml.Unmarshal(b, &doc); err != nil {
-		return RepoConfig{}, fmt.Errorf("failed to parse kaji.yaml review section: %w", err)
+		parseErr = fmt.Errorf("failed to parse kaji.yaml review section: %w", err)
+	} else if doc.Review != nil {
+		cfg = *doc.Review
 	}
-	if doc.Review == nil {
-		return RepoConfig{}, nil
+	repoConfigCacheMu.Lock()
+	if len(repoConfigCache) >= maxReviewCacheEntries {
+		clear(repoConfigCache)
 	}
-	return *doc.Review, nil
+	repoConfigCache[p] = cachedRepoCfg{info: info, cfg: cfg, err: parseErr}
+	repoConfigCacheMu.Unlock()
+	return cfg, parseErr
 }
 
 // LoadChecks returns the checks a checkout's reviews can apply, merged by name with the later source winning: the built-in check, .agents/checks/*.md (Amp's format), .kaji/checks/*.md, then the `review.checks` list of kaji.yaml. A check that does not parse or validate is left out and reported in the returned error, which joins every problem; the rest are still returned, sorted by name and capped at protocol.ReviewChecksMax.
@@ -205,12 +254,30 @@ func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error) {
 			errs = append(errs, fmt.Errorf("%s: not a regular file of at most %d bytes", source, maxCheckFileBytes))
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(source)))
+		fullPath := filepath.Join(dir, filepath.FromSlash(source))
+		checkFileCacheMu.RLock()
+		cached, ok := checkFileCache[fullPath]
+		checkFileCacheMu.RUnlock()
+		if ok && sameFileStamp(info, cached.info) {
+			if cached.err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", source, cached.err))
+				continue
+			}
+			out = append(out, cached.check)
+			continue
+		}
+		b, err := os.ReadFile(fullPath)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", source, err))
 			continue
 		}
 		c, err := parseCheckFile(strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())), b, source)
+		checkFileCacheMu.Lock()
+		if len(checkFileCache) >= maxReviewCacheEntries {
+			clear(checkFileCache)
+		}
+		checkFileCache[fullPath] = cachedCheckFile{info: info, check: c, err: err}
+		checkFileCacheMu.Unlock()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", source, err))
 			continue
@@ -236,20 +303,132 @@ func parseCheckFile(name string, content []byte, source string) (protocol.Review
 	return meta.check(source)
 }
 
+type compiledGlob struct {
+	raw      string
+	hasSlash bool
+	kind     globKind
+	affix    string // suffix for globBaseSuffix/globDirSuffix, exact literal for globExact
+	prefix   string // prefix+"/" for globDirPrefix / globDirSuffix
+}
+
+type globKind uint8
+
+const (
+	globDoublestar globKind = iota
+	globAny                 // "*" or "**"
+	globBaseSuffix          // "*.go" (no slash, leading '*', literal remainder)
+	globBasePrefix          // "Dockerfile*" (no slash, trailing '*', literal prefix)
+	globExact               // no metacharacters
+	globDirPrefix           // "api/**" (literal prefix followed by "/**")
+	globDirSuffix           // "api/**/*.go" (literal prefix followed by "/**/*" + literal suffix)
+)
+
+func hasGlobMeta(s string) bool {
+	return strings.ContainsAny(s, "*?[{\\")
+}
+
+func compileGlob(g string) compiledGlob {
+	cg := compiledGlob{raw: g, hasSlash: strings.IndexByte(g, '/') >= 0}
+	if g == "**" || g == "*" {
+		cg.kind = globAny
+		return cg
+	}
+	if !cg.hasSlash {
+		if len(g) > 1 && g[0] == '*' && !hasGlobMeta(g[1:]) {
+			cg.kind = globBaseSuffix
+			cg.affix = g[1:]
+			return cg
+		}
+		if len(g) > 1 && g[len(g)-1] == '*' && !hasGlobMeta(g[:len(g)-1]) {
+			cg.kind = globBasePrefix
+			cg.affix = g[:len(g)-1]
+			return cg
+		}
+		if !hasGlobMeta(g) {
+			cg.kind = globExact
+			cg.affix = g
+			return cg
+		}
+		return cg
+	}
+	if prefix, ok := strings.CutSuffix(g, "/**"); ok && prefix != "" && !hasGlobMeta(prefix) {
+		cg.kind = globDirPrefix
+		cg.prefix = prefix + "/"
+		return cg
+	}
+	if prefix, rest, ok := strings.Cut(g, "/**/*"); ok && prefix != "" && rest != "" && !hasGlobMeta(prefix) && !hasGlobMeta(rest) && strings.IndexByte(rest, '/') < 0 {
+		cg.kind = globDirSuffix
+		cg.prefix = prefix + "/"
+		cg.affix = rest
+		return cg
+	}
+	if !hasGlobMeta(g) {
+		cg.kind = globExact
+		cg.affix = g
+		return cg
+	}
+	return cg
+}
+
+func fastBase(p string) string {
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+func (cg compiledGlob) match(file, base string) bool {
+	switch cg.kind {
+	case globAny:
+		return true
+	case globBaseSuffix:
+		return strings.HasSuffix(base, cg.affix)
+	case globBasePrefix:
+		return strings.HasPrefix(base, cg.affix)
+	case globExact:
+		if cg.hasSlash {
+			return file == cg.affix
+		}
+		return file == cg.affix || base == cg.affix
+	case globDirPrefix:
+		return strings.HasPrefix(file, cg.prefix) || file == cg.prefix[:len(cg.prefix)-1]
+	case globDirSuffix:
+		return strings.HasPrefix(file, cg.prefix) && strings.HasSuffix(base, cg.affix)
+	default:
+		if !cg.hasSlash {
+			ok, _ := doublestar.Match(cg.raw, base)
+			return ok
+		}
+		ok, _ := doublestar.Match(cg.raw, file)
+		return ok
+	}
+}
+
 // Applies reports whether c covers any of the changed files: a check without globs covers every file, and a pattern without a slash also matches a file's base name, so "*.go" covers Go files in every directory.
 func Applies(c protocol.ReviewCheck, files []string) bool {
 	if len(c.Globs) == 0 {
 		return true
 	}
+	if len(files) == 0 {
+		return false
+	}
+	var stackBuf [8]compiledGlob
+	globs := stackBuf[:0]
+	if len(c.Globs) > len(stackBuf) {
+		globs = make([]compiledGlob, 0, len(c.Globs))
+	}
+	for _, g := range c.Globs {
+		cg := compileGlob(g)
+		if cg.kind == globAny {
+			return true
+		}
+		globs = append(globs, cg)
+	}
 	for _, f := range files {
-		for _, g := range c.Globs {
-			if ok, _ := doublestar.Match(g, f); ok {
+		base := fastBase(f)
+		for _, cg := range globs {
+			if cg.match(f, base) {
 				return true
-			}
-			if !strings.Contains(g, "/") {
-				if ok, _ := doublestar.Match(g, path.Base(f)); ok {
-					return true
-				}
 			}
 		}
 	}
@@ -269,7 +448,8 @@ func Select(all []protocol.ReviewCheck, names []string, files []string) ([]proto
 	}
 	var out []protocol.ReviewCheck
 	for _, n := range names {
-		i := slices.IndexFunc(all, func(c protocol.ReviewCheck) bool { return c.Name == strings.TrimSpace(n) })
+		trimmed := strings.TrimSpace(n)
+		i := slices.IndexFunc(all, func(c protocol.ReviewCheck) bool { return c.Name == trimmed })
 		if i < 0 {
 			return nil, fmt.Errorf("no review check named %q", n)
 		}

@@ -169,7 +169,7 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 	kids := []core.Node{base.Button{TestID: r.TestID, LabelFunc: label, OnPress: func(core.PressEvent) { r.OnPress() }, OnLongPress: func(core.PressEvent) { hold() },
 		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 9, Left: Inset}},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
+			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: focusRingNeg2}
 		},
 		Children: []core.Node{
 			r.Avatar,

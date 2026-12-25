@@ -103,11 +103,12 @@ type liveSession struct {
 // Manager owns the lifecycle state machine, timeline persistence, permission prompts,
 // prompt queues, and event fan-out for all coding agents on the daemon.
 type Manager struct {
-	mu        sync.RWMutex
-	store     *store.Store
-	registry  *providers.Registry
-	sessions  map[string]*liveSession
-	listeners map[string]Listener
+	mu           sync.RWMutex
+	store        *store.Store
+	registry     *providers.Registry
+	sessions     map[string]*liveSession
+	listeners    map[string]Listener
+	listenerSnap atomic.Pointer[listenerSnapshot]
 	receipts  *messageReceipts
 	orch      *orchestration
 	profiles  *profiles.Manager
@@ -238,62 +239,81 @@ func (m *Manager) HasUnreadable(workspaceID string) bool {
 	return false
 }
 
+type listenerSnapshot struct {
+	onUpdate      []func(protocol.SessionSnapshot)
+	onStream      []func(protocol.SessionStreamEvent)
+	onDeleted     []func(string)
+	onAttention   []func(AttentionSignal)
+	onTurnSettled []func(TurnSettled)
+}
+
+func (m *Manager) rebuildListenerSnapshotLocked() {
+	snap := &listenerSnapshot{}
+	for _, l := range m.listeners {
+		if l.OnSessionUpdate != nil {
+			snap.onUpdate = append(snap.onUpdate, l.OnSessionUpdate)
+		}
+		if l.OnStreamEvent != nil {
+			snap.onStream = append(snap.onStream, l.OnStreamEvent)
+		}
+		if l.OnDeleted != nil {
+			snap.onDeleted = append(snap.onDeleted, l.OnDeleted)
+		}
+		if l.OnAttention != nil {
+			snap.onAttention = append(snap.onAttention, l.OnAttention)
+		}
+		if l.OnTurnSettled != nil {
+			snap.onTurnSettled = append(snap.onTurnSettled, l.OnTurnSettled)
+		}
+	}
+	m.listenerSnap.Store(snap)
+}
+
 func (m *Manager) Subscribe(id string, l Listener) func() {
 	m.mu.Lock()
 	m.listeners[id] = l
+	m.rebuildListenerSnapshotLocked()
 	m.mu.Unlock()
 	return func() {
 		m.mu.Lock()
 		delete(m.listeners, id)
+		m.rebuildListenerSnapshotLocked()
 		m.mu.Unlock()
 	}
 }
 
 func (m *Manager) broadcastUpdate(snap protocol.SessionSnapshot) {
-	m.mu.RLock()
-	ls := make([]Listener, 0, len(m.listeners))
-	for _, l := range m.listeners {
-		if l.OnSessionUpdate != nil {
-			ls = append(ls, l)
-		}
+	ls := m.listenerSnap.Load()
+	if ls == nil || len(ls.onUpdate) == 0 {
+		return
 	}
-	m.mu.RUnlock()
-	for _, l := range ls {
-		l.OnSessionUpdate(snap)
+	for _, fn := range ls.onUpdate {
+		fn(snap)
 	}
 }
 
 func (m *Manager) broadcastStream(ev protocol.SessionStreamEvent) {
 	m.noteTurnProgress(ev.SessionID)
+	ls := m.listenerSnap.Load()
+	if ls == nil || len(ls.onStream) == 0 {
+		return
+	}
 	if ev.Row != nil {
 		// The sink keeps the full streaming text in memory; subscribers get the same bounded row the store holds.
-		bounded := protocol.BoundTimelineRow(*ev.Row)
-		ev.Row = &bounded
+		ev.Row = protocol.BoundTimelineRowPtr(ev.Row)
 	}
-	m.mu.RLock()
-	ls := make([]Listener, 0, len(m.listeners))
-	for _, l := range m.listeners {
-		if l.OnStreamEvent != nil {
-			ls = append(ls, l)
-		}
-	}
-	m.mu.RUnlock()
-	for _, l := range ls {
-		l.OnStreamEvent(ev)
+	for _, fn := range ls.onStream {
+		fn(ev)
 	}
 }
 
 func (m *Manager) broadcastDeleted(sessionID string) {
-	m.mu.RLock()
-	ls := make([]Listener, 0, len(m.listeners))
-	for _, l := range m.listeners {
-		if l.OnDeleted != nil {
-			ls = append(ls, l)
-		}
+	ls := m.listenerSnap.Load()
+	if ls == nil || len(ls.onDeleted) == 0 {
+		return
 	}
-	m.mu.RUnlock()
-	for _, l := range ls {
-		l.OnDeleted(sessionID)
+	for _, fn := range ls.onDeleted {
+		fn(sessionID)
 	}
 }
 
@@ -465,9 +485,13 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string) (
 					log.Printf("session %s: read history of %s session %s: %v", saved.ID, providerID, req.ResumeFrom.ProviderSessionID, herr)
 				}
 				if herr == nil && len(histItems) > 0 {
-					for _, item := range histItems {
-						if row, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, item); err == nil {
-							saved.LastSequence = row.Sequence
+					if rows, err := m.store.AppendTimelineRows(saved.ID, saved.Epoch, histItems); err == nil && len(rows) > 0 {
+						saved.LastSequence = rows[len(rows)-1].Sequence
+					} else if err != nil {
+						for _, item := range histItems {
+							if row, aerr := m.store.AppendTimelineRow(saved.ID, saved.Epoch, item); aerr == nil {
+								saved.LastSequence = row.Sequence
+							}
 						}
 					}
 					if updated, err := m.store.SaveSession(saved); err == nil {
@@ -1908,20 +1932,25 @@ type managerSink struct {
 	reasoningText streamedText
 	assistantText streamedText
 	// textTimer passes on the text that is held back (see stream_text.go), and over is set once the turn ended or was left to another daemon.
-	textTimer *time.Timer
-	over      bool
-	tools     map[string]*protocol.TimelineRow
+	textTimer   *time.Timer
+	timerActive bool
+	timerDue    time.Time
+	over        bool
+	tools       map[string]*protocol.TimelineRow
 	// doing is what each running tool call does, and lingerTimer clears the activity a while after the last one (see live_activity.go).
 	doing       map[string]protocol.ActivityKind
 	lingerTimer *time.Timer
-	// earlier holds the rows a turn taken up again after a daemon restart already has, in order (see reattach.go).
-	earlier []protocol.TimelineRow
-	// shown is the text those rows had, by sequence.
-	shown map[int64]string
+	// earlier holds the rows a turn taken up again after a daemon restart already has, indexed for O(1) FIFO matching (see reattach.go).
+	earlier *earlierRows
+	// shownLen is the byte length of the text those rows had, by sequence.
+	shownLen map[int64]int
 	// red masks the workspace's secrets before anything is stored or broadcast; the streams hold back streamed text that could be the start of a value (see secrets.go).
 	red             *secrets.Redactor
 	reasoningStream *secrets.Stream
 	assistantStream *secrets.Stream
+	// outputMarked and toolUseMarked avoid re-locking la.mu on every streamed delta/tool call.
+	outputMarked  atomic.Bool
+	toolUseMarked atomic.Bool
 }
 
 func (s *managerSink) updateLastSeq(seq int64) {
@@ -1935,7 +1964,10 @@ func (s *managerSink) updateLastSeq(seq int64) {
 func (s *managerSink) OnReasoningDelta(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.appendReasoningLocked(s.reasoning().Write(text))
+	if s.red != nil {
+		text = s.reasoning().Write(text)
+	}
+	s.appendReasoningLocked(text)
 }
 
 // appendReasoningLocked adds redacted reasoning text to the turn's reasoning row.
@@ -1947,7 +1979,10 @@ func (s *managerSink) OnAssistantDelta(text string) {
 	s.markOutput()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.appendAssistantLocked(s.assistant().Write(text))
+	if s.red != nil {
+		text = s.assistant().Write(text)
+	}
+	s.appendAssistantLocked(text)
 }
 
 // appendAssistantLocked adds redacted reply text to the current assistant row, opening one when there is none.
@@ -1964,6 +1999,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	detail = s.red.RedactDetail(detail)
 	// Reset assistant row so prose after a tool call begins a fresh message block.
 	if row := s.assistantText.row; row != nil {
+		s.assistantText.syncRowText()
 		row.Item.Streaming = false
 		_ = s.mgr.store.UpdateTimelineRow(*row)
 		s.assistantText = streamedText{}
@@ -2073,6 +2109,7 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 	s.flushStreamsLocked()
 	s.over = true
 	if row := s.reasoningText.row; row != nil && row.Item.Streaming {
+		s.reasoningText.syncRowText()
 		row.Item.Streaming = false
 		_ = s.mgr.store.UpdateTimelineRow(*row)
 		rowCopy := *row
@@ -2090,6 +2127,7 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 	}
 	s.la.mu.Unlock()
 	if row := s.assistantText.row; row != nil {
+		s.assistantText.syncRowText()
 		row.Item.Streaming = false
 		row.Item.TurnDurationMs = durationMs
 		row.Item.TurnModel = model

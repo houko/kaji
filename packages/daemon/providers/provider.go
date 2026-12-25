@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -464,19 +465,25 @@ func (r *Registry) Get(id string) (Provider, bool) {
 }
 
 func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEntry {
+	endBatch := beginPathLookupBatch()
+	defer endBatch()
+
 	r.mu.RLock()
-	order := append([]string(nil), r.order...)
-	provs := make([]Provider, 0, len(order))
-	for _, id := range order {
+	provs := make([]Provider, 0, len(r.order))
+	for _, id := range r.order {
 		provs = append(provs, r.providers[id])
 	}
 	r.mu.RUnlock()
 
-	out := make([]protocol.ProviderSnapshotEntry, 0, len(provs))
-	for _, p := range provs {
+	out := make([]protocol.ProviderSnapshotEntry, len(provs))
+	for i, p := range provs {
 		snap := p.Snapshot(ctx)
-		r.decorate(&snap)
-		out = append(out, snap)
+		if pp, ok := p.(*profileProvider); ok {
+			decorateWithKind(pp.kind, &snap)
+		} else {
+			r.decorate(&snap)
+		}
+		out[i] = snap
 	}
 	return out
 }
@@ -519,29 +526,182 @@ func (r *Registry) ListAllSessions(ctx context.Context, cwd string) []protocol.P
 	return out
 }
 
+type pathDirStamp struct {
+	dir     string
+	exists  bool
+	modNano int64
+}
+
+type lookPathEntry struct {
+	path string
+	ok   bool
+}
+
+var (
+	pathCacheMu     sync.RWMutex
+	pathCacheEnv    string
+	pathCacheDirs   []pathDirStamp
+	pathCacheByName = make(map[string]lookPathEntry)
+	pathBatchDepth  atomic.Int32
+)
+
+func scanPathDirStamps(pathEnv string) []pathDirStamp {
+	rawDirs := filepath.SplitList(pathEnv)
+	stamps := make([]pathDirStamp, 0, len(rawDirs))
+	seen := make(map[string]bool, len(rawDirs))
+	for _, d := range rawDirs {
+		if d == "" {
+			d = "."
+		}
+		if seen[d] {
+			continue
+		}
+		seen[d] = true
+		meta := fastStat(d)
+		if meta.exists && meta.isDir {
+			stamps = append(stamps, pathDirStamp{dir: d, exists: true, modNano: meta.modNano})
+		} else {
+			stamps = append(stamps, pathDirStamp{dir: d, exists: false})
+		}
+	}
+	return stamps
+}
+
+func pathDirsUnchanged(dirs []pathDirStamp) bool {
+	for _, d := range dirs {
+		meta := fastStat(d.dir)
+		exists := meta.exists && meta.isDir
+		if exists != d.exists {
+			return false
+		}
+		if exists && meta.modNano != d.modNano {
+			return false
+		}
+	}
+	return true
+}
+
+// validatePathCache ensures pathCacheByName matches the current PATH and every PATH directory's modification time.
+func validatePathCache(pathEnv string) {
+	pathCacheMu.RLock()
+	sameEnv := pathCacheEnv == pathEnv && pathCacheDirs != nil
+	dirs := pathCacheDirs
+	pathCacheMu.RUnlock()
+
+	if sameEnv && pathDirsUnchanged(dirs) {
+		return
+	}
+	freshDirs := scanPathDirStamps(pathEnv)
+	pathCacheMu.Lock()
+	pathCacheEnv = pathEnv
+	pathCacheDirs = freshDirs
+	clear(pathCacheByName)
+	pathCacheMu.Unlock()
+}
+
+// beginPathLookupBatch validates PATH directory timestamps once for a batch of provider lookups (such as Registry.Snapshots).
+func beginPathLookupBatch() func() {
+	validatePathCache(os.Getenv("PATH"))
+	pathBatchDepth.Add(1)
+	return func() {
+		pathBatchDepth.Add(-1)
+	}
+}
+
+func lookPathCached(name string) (string, bool) {
+	if name == "" {
+		return "", false
+	}
+	if strings.ContainsRune(name, '/') || strings.ContainsRune(name, filepath.Separator) {
+		p, err := exec.LookPath(name)
+		return p, err == nil
+	}
+	pathEnv := os.Getenv("PATH")
+	if pathBatchDepth.Load() > 0 {
+		pathCacheMu.RLock()
+		if pathCacheEnv == pathEnv {
+			if e, hit := pathCacheByName[name]; hit {
+				pathCacheMu.RUnlock()
+				return e.path, e.ok
+			}
+		}
+		pathCacheMu.RUnlock()
+	} else {
+		validatePathCache(pathEnv)
+		pathCacheMu.RLock()
+		if pathCacheEnv == pathEnv {
+			if e, hit := pathCacheByName[name]; hit {
+				pathCacheMu.RUnlock()
+				if !e.ok {
+					return "", false
+				}
+				if fi, err := os.Stat(e.path); err == nil && !fi.IsDir() {
+					return e.path, true
+				}
+			} else {
+				pathCacheMu.RUnlock()
+			}
+		} else {
+			pathCacheMu.RUnlock()
+		}
+	}
+
+	p, err := exec.LookPath(name)
+	entry := lookPathEntry{path: p, ok: err == nil}
+	pathCacheMu.Lock()
+	if pathCacheEnv != pathEnv {
+		pathCacheEnv = pathEnv
+		pathCacheDirs = scanPathDirStamps(pathEnv)
+		clear(pathCacheByName)
+	}
+	pathCacheByName[name] = entry
+	pathCacheMu.Unlock()
+	return entry.path, entry.ok
+}
+
 func lookupBinary(preferred, fallback string) (string, bool) {
 	if preferred != "" {
-		if path, err := exec.LookPath(preferred); err == nil {
+		if path, ok := lookPathCached(preferred); ok {
 			return path, true
 		}
 	}
 	if fallback == "" {
 		return "", false
 	}
-	if path, err := exec.LookPath(fallback); err == nil {
+	if path, ok := lookPathCached(fallback); ok {
 		return path, true
 	}
 	return "", false
 }
 
+type cachedBinaryStamp struct {
+	dev     uint64
+	ino     uint64
+	size    int64
+	modNano int64
+	stamp   string
+}
+
 var (
-	verCacheMu sync.RWMutex
-	verCache   = make(map[string]string)
-	verProbing = make(map[string]bool)
+	verCacheMu     sync.RWMutex
+	verCache       = make(map[string]string)
+	verProbing     = make(map[string]bool)
+	binaryStampMu  sync.RWMutex
+	binaryStampMap = make(map[string]cachedBinaryStamp)
 )
 
 // binaryStamp identifies the installed file behind bin by its resolved path and modification time, so a version cached under it does not outlive an upgrade made outside Kaji.
 func binaryStamp(bin string) string {
+	meta := fastStat(bin)
+	if !meta.exists {
+		return bin
+	}
+	binaryStampMu.RLock()
+	cached, ok := binaryStampMap[bin]
+	binaryStampMu.RUnlock()
+	if ok && cached.dev == meta.dev && cached.ino == meta.ino && cached.size == meta.size && cached.modNano == meta.modNano {
+		return cached.stamp
+	}
 	real, err := filepath.EvalSymlinks(bin)
 	if err != nil {
 		return bin
@@ -550,7 +710,17 @@ func binaryStamp(bin string) string {
 	if err != nil {
 		return bin
 	}
-	return bin + "\x00" + real + "\x00" + st.ModTime().String()
+	stamp := bin + "\x00" + real + "\x00" + st.ModTime().String()
+	binaryStampMu.Lock()
+	binaryStampMap[bin] = cachedBinaryStamp{
+		dev:     meta.dev,
+		ino:     meta.ino,
+		size:    meta.size,
+		modNano: meta.modNano,
+		stamp:   stamp,
+	}
+	binaryStampMu.Unlock()
+	return stamp
 }
 
 // probeBinaryVersion returns a cached binary version immediately without blocking RPC responses,
@@ -597,17 +767,33 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 	return ""
 }
 
-func defaultModes() []protocol.SessionMode {
-	return []protocol.SessionMode{
-		{ID: "default", Label: "Default", Description: "Ask before running risky tools"},
-		{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
-		autoMode,
-		{ID: "full-access", Label: "Full access", Description: "Auto-approve edits and commands"},
-	}
+var defaultSessionModes = []protocol.SessionMode{
+	{ID: "default", Label: "Default", Description: "Ask before running risky tools"},
+	{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
+	autoMode,
+	{ID: "full-access", Label: "Full access", Description: "Auto-approve edits and commands"},
 }
 
+func defaultModes() []protocol.SessionMode {
+	return defaultSessionModes
+}
+
+type cachedISOSecond struct {
+	sec int64
+	str string
+}
+
+var lastISOSecond atomic.Pointer[cachedISOSecond]
+
 func nowISO() string {
-	return time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC()
+	sec := now.Unix()
+	if c := lastISOSecond.Load(); c != nil && c.sec == sec {
+		return c.str
+	}
+	s := now.Format(time.RFC3339)
+	lastISOSecond.Store(&cachedISOSecond{sec: sec, str: s})
+	return s
 }
 
 func appendAttachmentsToPrompt(prompt string, attachments []protocol.SessionAttachment) string {

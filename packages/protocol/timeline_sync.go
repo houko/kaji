@@ -115,10 +115,16 @@ var SubscribableSessionEvents = []string{
 
 // IsSubscribableSessionEvent reports whether eventType is gated by session.events.set_subscription.
 func IsSubscribableSessionEvent(eventType string) bool {
-	for _, e := range SubscribableSessionEvents {
-		if e == eventType {
-			return true
-		}
+	switch eventType {
+	case MsgProjectUpdateEvent,
+		MsgTerminalUpdateEvent,
+		MsgScriptUpdateEvent,
+		MsgCheckoutStatusEvent,
+		MsgScheduleUpdateEvent,
+		MsgScheduleRuntimeSnapshot,
+		MsgWorkflowUpdateEvent,
+		MsgHookActivityEvent:
+		return true
 	}
 	return false
 }

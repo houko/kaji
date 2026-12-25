@@ -117,9 +117,9 @@ const SnapshotScript = `(() => {
     if (element.closest('fieldset[disabled]')) return true;
     return element.closest('[aria-disabled="true"]') !== null;
   }
-  function isActionable(element, role) {
+  function isActionable(element, role, visibility) {
     if (!role || !ACTIONABLE_ROLES.has(role)) return false;
-    if (visibilityFor(element) !== 'box') return false;
+    if (visibility !== 'box') return false;
     if (inheritedDisabled(element)) return false;
     return true;
   }
@@ -160,6 +160,7 @@ const SnapshotScript = `(() => {
   }
   let nodeCount = 0, refCount = 0, iframeCount = 0, maxDepth = 0, truncated = false, textBudget = MAX_TEXT_LENGTH;
   const runtime = ensureRuntime();
+  const refsList = [];
   function countNode(depth) {
     if (nodeCount >= MAX_NODES) { truncated = true; return false; }
     nodeCount += 1;
@@ -197,13 +198,16 @@ const SnapshotScript = `(() => {
     if (!role && children.length === 0) return null;
     const node = role ? { kind: 'role', role: role || 'generic', name, attributes: stateAttributes(domNode, role), children: [] } : { kind: 'group', children: [] };
     node.children = children;
-    if (role && isActionable(domNode, role) && refCount < MAX_REFS) {
+    const actionable = role ? isActionable(domNode, role, visibility) : false;
+    if (actionable && refCount < MAX_REFS) {
       const ref = '@e' + (refCount + 1);
       refCount += 1;
       runtime.refs.set(ref, domNode);
+      const fingerprint = fingerprintFor(domNode, role, name);
       node.ref = ref;
-      node.fingerprint = fingerprintFor(domNode, role, name);
-    } else if (role && isActionable(domNode, role)) {
+      node.fingerprint = fingerprint;
+      refsList.push({ ref, fingerprint });
+    } else if (actionable) {
       truncated = true;
     }
     return node;
@@ -219,10 +223,7 @@ const SnapshotScript = `(() => {
     url: location.href,
     title: document.title,
     root,
-    refs: Array.from(runtime.refs.entries()).map(([ref, element]) => {
-      const role = roleFor(element) || 'generic';
-      return { ref, fingerprint: fingerprintFor(element, role, nameFor(element, role)) };
-    }),
+    refs: refsList,
     truncated,
     stats: { nodeCount, refCount, textLength: 0, iframeCount, maxDepth }
   };
@@ -286,10 +287,19 @@ func ParseSnapshot(resultJSON string) (Snapshot, error) {
 	if raw.Marker != snapshotMarker {
 		return Snapshot{}, fmt.Errorf("parse snapshot: page returned no snapshot")
 	}
-	lines := renderNode(raw.Root, 0)
+	var b strings.Builder
+	est := raw.Stats.NodeCount * 40
+	if est > maxRenderedTextLength+1024 {
+		est = maxRenderedTextLength + 1024
+	}
+	if est > 0 {
+		b.Grow(est)
+	}
+	hasLine := false
+	renderNodeTo(&b, &raw.Root, 0, &hasLine)
 	text := "- document"
-	if len(lines) > 0 {
-		text = strings.Join(lines, "\n")
+	if hasLine {
+		text = b.String()
 	}
 	text, truncated := capRendered(text, raw.Truncated)
 	refs := make(map[string]Fingerprint, len(raw.Refs))
@@ -309,38 +319,81 @@ func ParseSnapshot(resultJSON string) (Snapshot, error) {
 	}, nil
 }
 
-func renderNode(n snapshotNode, depth int) []string {
+const indentSpaces = "                                                                "
+
+func writeIndent(b *strings.Builder, depth int) {
+	n := depth * 2
+	for n > len(indentSpaces) {
+		b.WriteString(indentSpaces)
+		n -= len(indentSpaces)
+	}
+	if n > 0 {
+		b.WriteString(indentSpaces[:n])
+	}
+}
+
+func renderNodeTo(b *strings.Builder, n *snapshotNode, depth int, hasLine *bool) {
 	if n.Kind == "group" {
-		var out []string
-		for _, c := range n.Children {
-			out = append(out, renderNode(c, depth)...)
+		for i := range n.Children {
+			renderNodeTo(b, &n.Children[i], depth, hasLine)
 		}
-		return out
+		return
 	}
-	indent := strings.Repeat("  ", depth)
+	if *hasLine {
+		b.WriteByte('\n')
+	}
+	*hasLine = true
+	writeIndent(b, depth)
 	if n.Kind == "text" {
-		return []string{indent + "- text: " + jsonString(n.Text)}
-	}
-	attrs := append([]string(nil), n.Attributes...)
-	if n.Ref != "" {
-		attrs = append(attrs, "ref="+n.Ref)
+		b.WriteString("- text: ")
+		writeJSONString(b, n.Text)
+		return
 	}
 	role := n.Role
 	if role == "" {
 		role = "generic"
 	}
-	line := indent + "- " + role
+	b.WriteString("- ")
+	b.WriteString(role)
 	if n.Name != "" {
-		line += " " + jsonString(n.Name)
+		b.WriteByte(' ')
+		writeJSONString(b, n.Name)
 	}
-	if len(attrs) > 0 {
-		line += " [" + strings.Join(attrs, " ") + "]"
+	if len(n.Attributes) > 0 || n.Ref != "" {
+		b.WriteString(" [")
+		for i, a := range n.Attributes {
+			if i > 0 {
+				b.WriteByte(' ')
+			}
+			b.WriteString(a)
+		}
+		if n.Ref != "" {
+			if len(n.Attributes) > 0 {
+				b.WriteByte(' ')
+			}
+			b.WriteString("ref=")
+			b.WriteString(n.Ref)
+		}
+		b.WriteByte(']')
 	}
-	out := []string{line}
-	for _, c := range n.Children {
-		out = append(out, renderNode(c, depth+1)...)
+	for i := range n.Children {
+		renderNodeTo(b, &n.Children[i], depth+1, hasLine)
 	}
-	return out
+}
+
+// writeJSONString appends json.Marshal(s) directly to b without allocation for common ASCII strings.
+func writeJSONString(b *strings.Builder, s string) {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c >= 0x7f || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			raw, _ := json.Marshal(s)
+			b.Write(raw)
+			return
+		}
+	}
+	b.WriteByte('"')
+	b.WriteString(s)
+	b.WriteByte('"')
 }
 
 func capRendered(snapshot string, alreadyTruncated bool) (string, bool) {

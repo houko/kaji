@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -43,9 +42,11 @@ func NewSearchCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				var ids []string
+				ids := make([]string, 0, len(res.Rows))
+				seen := make(map[string]struct{}, len(res.Rows))
 				for _, r := range res.Rows {
-					if !slices.Contains(ids, r.SessionID) {
+					if _, dup := seen[r.SessionID]; !dup {
+						seen[r.SessionID] = struct{}{}
 						ids = append(ids, r.SessionID)
 					}
 				}
@@ -69,9 +70,11 @@ func NewSearchCmd() *cobra.Command {
 					fmt.Fprintln(os.Stderr, "warning:", w)
 				}
 			}
-			var ids []string
+			ids := make([]string, 0, len(res.Matches))
+			seen := make(map[string]struct{}, len(res.Matches))
 			for _, m := range res.Matches {
-				if !slices.Contains(ids, m.SessionID) {
+				if _, dup := seen[m.SessionID]; !dup {
+					seen[m.SessionID] = struct{}{}
 					ids = append(ids, m.SessionID)
 				}
 			}

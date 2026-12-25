@@ -122,11 +122,23 @@ type tailBuffer struct {
 }
 
 func (b *tailBuffer) Write(p []byte) (int, error) {
-	b.buf = append(b.buf, p...)
-	if over := len(b.buf) - b.limit; over > 0 {
+	if b.limit <= 0 {
+		return len(p), nil
+	}
+	if len(p) >= b.limit {
+		if cap(b.buf) < b.limit {
+			b.buf = make([]byte, b.limit)
+		} else {
+			b.buf = b.buf[:b.limit]
+		}
+		copy(b.buf, p[len(p)-b.limit:])
+		return len(p), nil
+	}
+	if over := len(b.buf) + len(p) - b.limit; over > 0 {
 		n := copy(b.buf, b.buf[over:])
 		b.buf = b.buf[:n]
 	}
+	b.buf = append(b.buf, p...)
 	return len(p), nil
 }
 

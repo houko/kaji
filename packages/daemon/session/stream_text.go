@@ -3,6 +3,7 @@
 package session
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,9 +19,17 @@ const (
 // streamedText is a reasoning or reply row that provider text goes to.
 type streamedText struct {
 	row             *protocol.TimelineRow
-	unsent          string // the end of the row's text the clients do not have
+	textBuf         strings.Builder
+	unsentBuf       strings.Builder
 	unsaved         bool
 	sentAt, savedAt time.Time
+}
+
+// syncRowText materializes the accumulated builder text onto row.Item.Text only when it changed.
+func (t *streamedText) syncRowText() {
+	if t.row != nil && len(t.row.Item.Text) != t.textBuf.Len() {
+		t.row.Item.Text = t.textBuf.String()
+	}
 }
 
 // appendTextLocked adds text to t, opening a row of type typ when there is none.
@@ -34,11 +43,13 @@ func (s *managerSink) appendTextLocked(t *streamedText, typ protocol.TimelineIte
 		if err != nil {
 			return
 		}
-		*t = streamedText{row: &row, unsent: text, savedAt: time.Now()}
+		*t = streamedText{row: &row, savedAt: time.Now()}
+		t.textBuf.WriteString(text)
+		t.unsentBuf.WriteString(text)
 		s.updateLastSeq(row.Sequence)
 	} else {
-		t.row.Item.Text += text
-		t.unsent += text
+		t.textBuf.WriteString(text)
+		t.unsentBuf.WriteString(text)
 		t.unsaved = true
 	}
 	// Nothing ends the text of a turn that is over, so it does not wait.
@@ -48,25 +59,33 @@ func (s *managerSink) appendTextLocked(t *streamedText, typ protocol.TimelineIte
 // passOnTextLocked sends and saves the text that is due, or all of it, and comes back for the rest.
 func (s *managerSink) passOnTextLocked(all bool) {
 	now := time.Now()
-	wait := time.Duration(-1)
+	var earliestDue time.Time
 	due := func(since time.Time, interval time.Duration) bool {
-		left := interval - now.Sub(since)
-		if all || left <= 0 {
+		if all {
 			return true
 		}
-		if wait < 0 || left < wait {
-			wait = left
+		target := since.Add(interval)
+		if !now.Before(target) {
+			return true
+		}
+		if earliestDue.IsZero() || target.Before(earliestDue) {
+			earliestDue = target
 		}
 		return false
 	}
-	for _, t := range []*streamedText{&s.reasoningText, &s.assistantText} {
+	tracks := [2]*streamedText{&s.reasoningText, &s.assistantText}
+	for _, t := range tracks {
 		if t.unsaved && due(t.savedAt, textSaveInterval) {
+			t.syncRowText()
 			t.unsaved, t.savedAt = false, now
 			_ = s.mgr.store.UpdateTimelineRow(*t.row)
 		}
-		if t.unsent != "" && due(t.sentAt, textSendInterval) {
-			row, text := *t.row, t.unsent
-			t.unsent, t.sentAt = "", now
+		if t.unsentBuf.Len() > 0 && due(t.sentAt, textSendInterval) {
+			t.syncRowText()
+			row := *t.row
+			text := t.unsentBuf.String()
+			t.unsentBuf.Reset()
+			t.sentAt = now
 			s.mgr.broadcastStream(protocol.SessionStreamEvent{
 				Type:      protocol.StreamTimeline,
 				SessionID: s.sessionID,
@@ -77,16 +96,32 @@ func (s *managerSink) passOnTextLocked(all bool) {
 			})
 		}
 	}
-	switch {
-	case wait < 0:
-		if s.textTimer != nil {
+	if earliestDue.IsZero() {
+		if s.timerActive && s.textTimer != nil {
 			s.textTimer.Stop()
+			s.timerActive = false
 		}
-	case s.textTimer == nil:
-		s.textTimer = time.AfterFunc(wait, func() { s.passOnText(false) })
-	default:
+		return
+	}
+	// Avoid resetting the timer on every token when it is already armed for this or an earlier deadline.
+	if s.timerActive && !earliestDue.Before(s.timerDue) {
+		return
+	}
+	wait := max(earliestDue.Sub(now), 0)
+	s.timerActive = true
+	s.timerDue = earliestDue
+	if s.textTimer == nil {
+		s.textTimer = time.AfterFunc(wait, s.onTextTimer)
+	} else {
 		s.textTimer.Reset(wait)
 	}
+}
+
+func (s *managerSink) onTextTimer() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.timerActive = false
+	s.passOnTextLocked(false)
 }
 
 func (s *managerSink) passOnText(all bool) {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/bits"
 	"os"
 	"slices"
 	"strconv"
@@ -232,10 +233,8 @@ func bestMatches(entries []readEntry, termCount, n int) []int {
 	}
 	df := make([]int, termCount)
 	for _, e := range entries {
-		for i := range termCount {
-			if e.terms&(1<<i) != 0 {
-				df[i]++
-			}
+		for mask := e.terms; mask != 0; mask &= mask - 1 {
+			df[bits.TrailingZeros64(mask)]++
 		}
 	}
 	idf := make([]float64, termCount)
@@ -252,10 +251,8 @@ func bestMatches(entries []readEntry, termCount, n int) []int {
 			continue
 		}
 		var s float64
-		for t := range termCount {
-			if e.terms&(1<<t) != 0 {
-				s += idf[t]
-			}
+		for mask := e.terms; mask != 0; mask &= mask - 1 {
+			s += idf[bits.TrailingZeros64(mask)]
 		}
 		hits = append(hits, scored{i, s})
 	}
@@ -289,7 +286,8 @@ func (m *Manager) entryLines(sessionID string, entries []readEntry, idxs []int) 
 		from, to := entries[idxs[i]].seq, entries[idxs[j]].seq
 		after := from - 1
 		for after < to {
-			rows, more, _, err := m.store.FetchTimeline(sessionID, after, 1000, false)
+			limit := int(min(to-after, 1000))
+			rows, more, _, err := m.store.FetchTimeline(sessionID, after, limit, false)
 			if err != nil {
 				return nil, err
 			}
@@ -466,21 +464,31 @@ func (m *Manager) readLocalSession(ctx context.Context, sessionID string, req pr
 	}
 
 	pinned := map[int]bool{}
+	lines := make(map[int64]string, len(base))
 	var shown map[int64]string
 	modelReq := SessionReadModelRequest{Cwd: readCwd(snap), Provider: req.Provider, Model: req.Model}
 	var reply SessionReadReply
 	for round := 1; round <= protocol.SessionReadMaxRounds; round++ {
 		res.Rounds = round
-		want := make([]int, 0, len(base)+len(pinned))
+		var missing []int
 		for i := range base {
-			want = append(want, i)
+			if _, ok := lines[entries[i].seq]; !ok {
+				missing = append(missing, i)
+			}
 		}
 		for i := range pinned {
-			want = append(want, i)
+			if _, ok := lines[entries[i].seq]; !ok {
+				missing = append(missing, i)
+			}
 		}
-		lines, err := m.entryLines(sessionID, entries, want)
-		if err != nil {
-			return protocol.SessionReadResult{}, err
+		if len(missing) > 0 {
+			fetched, err := m.entryLines(sessionID, entries, missing)
+			if err != nil {
+				return protocol.SessionReadResult{}, err
+			}
+			for seq, line := range fetched {
+				lines[seq] = line
+			}
 		}
 		chosen, truncated := budgetWindows(entries, pinned, base, lines, maxChars)
 		res.Truncated = res.Truncated || truncated

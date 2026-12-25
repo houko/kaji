@@ -113,10 +113,7 @@ func promptPreview(text string) string {
 	if nl := strings.IndexByte(line, '\n'); nl >= 0 {
 		line = strings.TrimSpace(line[:nl])
 	}
-	if r := []rune(line); len(r) > promptPreviewRunes {
-		return string(r[:promptPreviewRunes]) + "…"
-	}
-	return line
+	return clip(line, promptPreviewRunes)
 }
 
 // boundTimelineRows bounds rows read from storage, which may predate item bounding.

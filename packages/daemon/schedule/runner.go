@@ -58,7 +58,10 @@ type Runner struct {
 	// waiting lists the schedules whose due run waits for a free slot, in the order they came due.
 	waiting []string
 	// userInput records when someone last sent each session a message, so a heartbeat does not cut into a conversation.
-	userInput map[string]time.Time
+	userInput          map[string]time.Time
+	lastUserInputPrune time.Time
+	// deferred tracks active schedules with a non-nil Deferred state so Runtime() avoids scanning SQLite.
+	deferred map[string]struct{}
 	// limits reads the daemon's schedules settings; nil uses the defaults.
 	limits func() protocol.SchedulesConfig
 	// onRuntime hears every change of the run slots, waiting runs and deferrals.
@@ -98,6 +101,7 @@ func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Sche
 		expiry:    make(map[string]*time.Timer),
 		inflight:  make(map[string]*inflightRun),
 		userInput: make(map[string]time.Time),
+		deferred:  make(map[string]struct{}),
 		onUpdate:  onUpdate,
 		ctx:       ctx,
 		cancel:    cancel,
@@ -113,6 +117,9 @@ func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Sche
 		sc = r.recoverLocked(sc)
 		if sc.Paused || sc.Completed {
 			continue
+		}
+		if sc.Deferred != nil {
+			r.deferred[sc.ID] = struct{}{}
 		}
 		_ = r.registerLocked(sc)
 	}
@@ -263,8 +270,28 @@ func (r *Runner) List() ([]protocol.Schedule, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if len(r.entries) == 0 {
+		for i := range list {
+			list[i].NextRunAt = nil
+		}
+		return list, nil
+	}
+	// Snapshot cron entries once (O(N)) instead of calling r.cron.Entry(eid) per schedule (O(N^2)).
+	all := r.cron.Entries()
+	nextByID := make(map[cron.EntryID]time.Time, len(all))
+	for i := range all {
+		if !all[i].Next.IsZero() {
+			nextByID[all[i].ID] = all[i].Next
+		}
+	}
 	for i := range list {
-		r.fillNextRunLocked(&list[i])
+		list[i].NextRunAt = nil
+		if eid, ok := r.entries[list[i].ID]; ok {
+			if next, hasNext := nextByID[eid]; hasNext {
+				t := next
+				list[i].NextRunAt = &t
+			}
+		}
 	}
 	return list, nil
 }
@@ -385,6 +412,31 @@ func (s anchoredEvery) Next(t time.Time) time.Time {
 	return s.anchor.Add(n * s.every)
 }
 
+type cronSpecKey struct {
+	expr string
+	tz   string
+}
+
+var (
+	tzCache       sync.Map // string -> *time.Location
+	cronCacheMu   sync.RWMutex
+	cronSpecCache = make(map[cronSpecKey]cron.Schedule)
+)
+
+const maxCronSpecCacheEntries = 2048
+
+func loadLocationCached(tz string) (*time.Location, error) {
+	if v, ok := tzCache.Load(tz); ok {
+		return v.(*time.Location), nil
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return nil, err
+	}
+	tzCache.Store(tz, loc)
+	return loc, nil
+}
+
 // scheduleSpec resolves the cadence into a robfig schedule: a fixed interval for EveryMs, else Cron evaluated in Timezone. A monthly cron on one fixed day ("M H D * *") runs on the last day of months shorter than D instead of skipping them.
 func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 	if sc.EveryMs > 0 {
@@ -397,15 +449,25 @@ func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 		}
 		return anchoredEvery{anchor: anchor, every: sc.Every().Truncate(time.Second)}, nil
 	}
-	if strings.TrimSpace(sc.Cron) == "" {
+	cronExpr := strings.TrimSpace(sc.Cron)
+	if cronExpr == "" {
 		return nil, errors.New("schedule requires a cron expression or an interval")
 	}
 	if strings.Contains(sc.Cron, "TZ=") {
 		return nil, errors.New("set the timezone field instead of a CRON_TZ prefix")
 	}
+	tz := strings.TrimSpace(sc.Timezone)
+	key := cronSpecKey{expr: sc.Cron, tz: tz}
+	cronCacheMu.RLock()
+	if cached, ok := cronSpecCache[key]; ok {
+		cronCacheMu.RUnlock()
+		return cached, nil
+	}
+	cronCacheMu.RUnlock()
+
 	spec, loc := sc.Cron, time.Local
-	if tz := strings.TrimSpace(sc.Timezone); tz != "" {
-		l, err := time.LoadLocation(tz)
+	if tz != "" {
+		l, err := loadLocationCached(tz)
 		if err != nil {
 			return nil, fmt.Errorf("invalid timezone %q: %w", tz, err)
 		}
@@ -415,10 +477,17 @@ func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid cron expression %q: %w", sc.Cron, err)
 	}
+	var result cron.Schedule = parsed
 	if monthly, ok := protocol.ParseMonthlyCron(sc.Cron, loc); ok {
-		return monthly, nil
+		result = monthly
 	}
-	return parsed, nil
+	cronCacheMu.Lock()
+	if len(cronSpecCache) >= maxCronSpecCacheEntries {
+		clear(cronSpecCache)
+	}
+	cronSpecCache[key] = result
+	cronCacheMu.Unlock()
+	return result, nil
 }
 
 func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
@@ -498,8 +567,14 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 	}
 	r.unregisterCadenceLocked(saved.ID)
 	if !idle {
+		if saved.Deferred != nil {
+			r.deferred[saved.ID] = struct{}{}
+		} else {
+			delete(r.deferred, saved.ID)
+		}
 		_ = r.registerLocked(saved)
 	} else {
+		delete(r.deferred, saved.ID)
 		r.removePRTriggerLocked(saved.ID)
 		r.dropWaitingLocked(saved.ID)
 		// A paused schedule takes no events, and the ones that waited for it are dropped rather than run on resume.
@@ -557,6 +632,7 @@ func (r *Runner) Delete(id string) error {
 	r.mu.Lock()
 	r.unregisterLocked(id)
 	r.dropWaitingLocked(id)
+	delete(r.deferred, id)
 	_ = r.store.ClearScheduleTriggers(id)
 	_ = r.store.DeleteWebhookEndpoint(protocol.WebhookTargetSchedule, id)
 	r.mu.Unlock()
@@ -674,6 +750,7 @@ func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, b
 		if sc.Webhook.MaxRuns > 0 && sc.Webhook.Dispatched >= sc.Webhook.MaxRuns {
 			sc.Paused = true
 			sc.Deferred = nil
+			delete(r.deferred, sc.ID)
 			r.unregisterLocked(sc.ID)
 			r.dropWaitingLocked(sc.ID)
 			_ = r.store.ClearScheduleTriggers(sc.ID)
@@ -726,6 +803,7 @@ func (r *Runner) complete(id string) {
 	}
 	sc.Completed = true
 	sc.Deferred = nil
+	delete(r.deferred, id)
 	r.unregisterLocked(id)
 	r.dropWaitingLocked(id)
 	_ = r.store.ClearScheduleTriggers(id)
@@ -1202,6 +1280,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	sc.LastStatus = status
 	// Whatever its outcome, a settled run ends the deferral; a deferral left behind would be retried on every reconcile tick.
 	sc.Deferred = nil
+	delete(r.deferred, scheduleID)
 	if status != protocol.ScheduleRunSkipped {
 		sc.RunCount++
 	}

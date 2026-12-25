@@ -470,7 +470,7 @@ func (f *phoneFiles) file(cx *core.Scope) core.Node {
 			}), phone.IconButton{TestID: "editor-tab-close", Icon: lucide.X, Size: 19, Label: saying(cx, locales.ShellCloseTab), OnPress: func() { app.Shell.RequestCloseFiles([]string{app.OpenFilePath.GetUntracked()}) }})
 		}},
 		f.notices(cx),
-		core.Show{When: app.PaneFindOpen.Get, Then: f.find},
+		core.Show{When: func() bool { return app.PaneFindOpen.Get() && !officeOpen(app) }, Then: f.find},
 		editorSurface(cx, app),
 	}}
 }
@@ -556,6 +556,8 @@ func (f *phoneFiles) fileRows(cx *core.Scope) core.Node {
 	clean := func() bool { return !tab().Dirty() }
 	revert := row("editor-revert", lucide.Undo2, locales.EditorRevert, func() { app.UpdateOpenFileContent(app.OpenFileOriginal.GetUntracked()) })
 	revert.Disabled = clean
+	find := row("editor-find-toggle", lucide.Search, locales.EditorFindPlaceholder, func() { app.PaneFindOpen.Set(true) })
+	find.Disabled = func() bool { return officeOpen(app) }
 	return core.Group{
 		core.Show{When: func() bool {
 			t := tab()
@@ -570,7 +572,7 @@ func (f *phoneFiles) fileRows(cx *core.Scope) core.Node {
 			})
 		}},
 		phone.Actions(cx,
-			row("editor-find-toggle", lucide.Search, locales.EditorFindPlaceholder, func() { app.PaneFindOpen.Set(true) }),
+			find,
 			row("editor-attach", lucide.Paperclip, locales.ExplorerAttachChat, func() { f.attach(cx, protocol.FileEntry{Path: app.OpenFilePath.GetUntracked()}) }),
 			row("editor-copy-path", lucide.Copy, locales.ExplorerCopyPath, func() { cx.SetClipboard(app.OpenFilePath.GetUntracked()); cx.PlayHaptic(core.HapticLight) }),
 			row("editor-reveal-in-files", lucide.FolderOpen, locales.EditorRevealInFiles, func() {

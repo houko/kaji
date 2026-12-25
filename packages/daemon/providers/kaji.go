@@ -72,6 +72,12 @@ func (p *KajiProvider) Capabilities() protocol.AgentCapabilityFlags {
 // SupportsSteering reports that a running turn takes further messages.
 func (p *KajiProvider) SupportsSteering() bool { return true }
 
+var kajiModes = []protocol.SessionMode{
+	{ID: "default", Label: "Default", Description: "Ask before every command and tool"},
+	autoMode,
+	{ID: "full-access", Label: "Full access", Description: "Run commands and tools without asking"},
+}
+
 func (p *KajiProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
 	status := protocol.ProviderStatusUnavailable
 	if newKajiService(p.conf.Env, p.conf.Options).configured() {
@@ -87,11 +93,7 @@ func (p *KajiProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry 
 		FetchedAt:     nowISO(),
 		DefaultModeID: autoMode.ID,
 		// There is no plan mode: with a shell as its only tool, read-only could not be kept.
-		Modes: []protocol.SessionMode{
-			{ID: "default", Label: "Default", Description: "Ask before every command and tool"},
-			autoMode,
-			{ID: "full-access", Label: "Full access", Description: "Run commands and tools without asking"},
-		},
+		Modes: kajiModes,
 	}
 }
 

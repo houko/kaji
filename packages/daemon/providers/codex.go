@@ -50,16 +50,22 @@ func (c *CodexProvider) Capabilities() protocol.AgentCapabilityFlags {
 	}
 }
 
+var defaultCodexEffortOptions = []protocol.AgentSelectOption{
+	{ID: "low", Label: "Low"},
+	{ID: "medium", Label: "Medium", IsDefault: true},
+	{ID: "high", Label: "High"},
+}
+
+var defaultCodexModels = []protocol.AgentModelDefinition{
+	{Provider: "codex", ID: "gpt-6.3-astra", Label: "GPT-6.3-Astra", IsDefault: true, IsSelectable: true, ThinkingOptions: defaultCodexEffortOptions, DefaultThinkingOptionID: "medium"},
+	{Provider: "codex", ID: "gpt-6-luna", Label: "GPT-6-Luna", IsSelectable: true, ThinkingOptions: defaultCodexEffortOptions, DefaultThinkingOptionID: "medium"},
+}
+
 func (c *CodexProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	bin, ok := lookupBinary(c.conf.BinaryPath, "codex")
 	status := protocol.ProviderStatusUnavailable
 	if ok {
 		status = protocol.ProviderStatusReady
-	}
-	effort := []protocol.AgentSelectOption{
-		{ID: "low", Label: "Low"},
-		{ID: "medium", Label: "Medium", IsDefault: true},
-		{ID: "high", Label: "High"},
 	}
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "codex",
@@ -75,11 +81,8 @@ func (c *CodexProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
-		Models: []protocol.AgentModelDefinition{
-			{Provider: "codex", ID: "gpt-6.3-astra", Label: "GPT-6.3-Astra", IsDefault: true, IsSelectable: true, ThinkingOptions: effort, DefaultThinkingOptionID: "medium"},
-			{Provider: "codex", ID: "gpt-6-luna", Label: "GPT-6-Luna", IsSelectable: true, ThinkingOptions: effort, DefaultThinkingOptionID: "medium"},
-		},
-		Controls: codexControls(nil, true),
+		Models:         defaultCodexModels,
+		Controls:       codexControls(nil, true),
 	}
 }
 
@@ -158,6 +161,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	var result TurnResult
+	var lastText strings.Builder
 	var resMu sync.Mutex
 	var threadID string
 	var turnID string
@@ -368,7 +372,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if delta := firstString(params, "delta", "text"); delta != "" {
 				sink.OnAssistantDelta(delta)
 				resMu.Lock()
-				result.LastText += delta
+				lastText.WriteString(delta)
 				resMu.Unlock()
 			}
 		case "item/reasoning/summaryTextDelta":
@@ -429,9 +433,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				if msg.Method == "item/completed" {
 					if txt := firstString(item, "text"); txt != "" {
 						resMu.Lock()
-						already := result.LastText != ""
+						already := lastText.Len() > 0
 						if !already {
-							result.LastText = txt
+							lastText.WriteString(txt)
 						}
 						resMu.Unlock()
 						if !already {
@@ -731,6 +735,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	case err := <-turnDone:
 		endSteering()
 		resMu.Lock()
+		result.LastText = lastText.String()
 		out := result
 		resMu.Unlock()
 		// A turn that completed was signaled before the output ended, so an app-server that is gone here left its turn unfinished, even one that had begun to answer.
@@ -739,6 +744,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		endSteering()
 		resMu.Lock()
 		tidCopy, turnCopy := threadID, turnID
+		result.LastText = lastText.String()
 		out := result
 		resMu.Unlock()
 		if tidCopy != "" && turnCopy != "" {
@@ -857,6 +863,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	var result TurnResult
 	seenTools := make(map[string]bool)
 	lines := stdiorpc.NewLineReader(stdout)
+	var lastText strings.Builder
 	// EveryAPI prints a banner on stdout before Codex starts.
 	banner := everyAPITool(req.Launch.Command) != ""
 	for raw := range lines.Lines() {
@@ -872,7 +879,8 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		banner = false
 		if err != nil {
 			sink.OnAssistantDelta(line + "\n")
-			result.LastText += line + "\n"
+			lastText.WriteString(line)
+			lastText.WriteByte('\n')
 			continue
 		}
 		if tid, _ := ev["thread_id"].(string); tid != "" {
@@ -892,7 +900,8 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 			case "agent_message":
 				if txt, _ := item["text"].(string); txt != "" && typ == "item.completed" {
 					sink.OnAssistantDelta(txt)
-					result.LastText = txt
+					lastText.Reset()
+					lastText.WriteString(txt)
 				}
 			case "command_execution":
 				cmdStr, _ := item["command"].(string)
@@ -988,6 +997,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 			}
 		}
 	}
+	result.LastText = lastText.String()
 	if readErr := lines.Err(); readErr != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()

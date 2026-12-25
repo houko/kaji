@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -80,8 +81,47 @@ func RequestKind(cx *core.Scope, req state.ControlRequest) string {
 
 // editsFiles reports whether tool, by the names the providers give theirs, changes the file it asks about.
 func editsFiles(tool string) bool {
-	tool = strings.ToLower(tool)
-	return slices.ContainsFunc([]string{"edit", "write", "patch", "filechange"}, func(s string) bool { return strings.Contains(tool, s) })
+	return containsASCIIFold(tool, "edit") ||
+		containsASCIIFold(tool, "write") ||
+		containsASCIIFold(tool, "patch") ||
+		containsASCIIFold(tool, "filechange")
+}
+
+// containsASCIIFold reports whether s contains the lowercase ASCII substring needle, ignoring ASCII case.
+func containsASCIIFold(s, needle string) bool {
+	n := len(needle)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := needle[0]
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != first {
+			continue
+		}
+		matched := true
+		for j := 1; j < n; j++ {
+			b := s[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != needle[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
 }
 
 func requestIcon(kind state.ControlRequestKind) Icon {
@@ -115,14 +155,41 @@ const joiner = "\u2060"
 // unbroken is command so that a line breaks at its spaces only: a break after the hyphen of "-count" reads as another flag. One word longer than a line still breaks, as it has to.
 func unbroken(command string) string {
 	var b strings.Builder
-	runes := []rune(command)
-	for i, r := range runes {
-		b.WriteRune(r)
-		word := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_'
-		if i+1 < len(runes) && !word && !isSpace(r) && !isSpace(runes[i+1]) {
-			b.WriteString(joiner)
+	lastCopied := 0
+	for i := 0; i < len(command); {
+		var r rune
+		var size int
+		if c := command[i]; c < utf8.RuneSelf {
+			r, size = rune(c), 1
+		} else {
+			r, size = utf8.DecodeRuneInString(command[i:])
 		}
+		next := i + size
+		if next < len(command) {
+			word := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_'
+			if !word && !isSpace(r) {
+				var nr rune
+				if nc := command[next]; nc < utf8.RuneSelf {
+					nr = rune(nc)
+				} else {
+					nr, _ = utf8.DecodeRuneInString(command[next:])
+				}
+				if !isSpace(nr) {
+					if b.Len() == 0 {
+						b.Grow(len(command) + 16)
+					}
+					b.WriteString(command[lastCopied:next])
+					b.WriteString(joiner)
+					lastCopied = next
+				}
+			}
+		}
+		i = next
 	}
+	if lastCopied == 0 {
+		return command
+	}
+	b.WriteString(command[lastCopied:])
 	return b.String()
 }
 

@@ -33,8 +33,9 @@ func NewLibrary(st *store.Store, gitSvc *git.Service, am *session.Manager, confi
 
 // Merge resolves prompts of the three scopes by name, repository over daemon over built-in, recording on each winner the scopes it shadows; the result is sorted by name.
 func Merge(repo, daemon, builtin []protocol.SavedPrompt) []protocol.SavedPrompt {
-	byName := map[string]protocol.SavedPrompt{}
-	var names []string
+	capHint := len(builtin) + len(daemon) + len(repo)
+	byName := make(map[string]protocol.SavedPrompt, capHint)
+	names := make([]string, 0, capHint)
 	for _, layer := range [][]protocol.SavedPrompt{builtin, daemon, repo} {
 		for _, p := range layer {
 			prev, seen := byName[p.Name]

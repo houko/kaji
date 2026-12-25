@@ -32,16 +32,12 @@ func (m *Manager) broadcastAttention(sig AttentionSignal) {
 	if !raisesAttention(sig.Session) {
 		return
 	}
-	m.mu.RLock()
-	ls := make([]Listener, 0, len(m.listeners))
-	for _, l := range m.listeners {
-		if l.OnAttention != nil {
-			ls = append(ls, l)
-		}
+	ls := m.listenerSnap.Load()
+	if ls == nil || len(ls.onAttention) == 0 {
+		return
 	}
-	m.mu.RUnlock()
-	for _, l := range ls {
-		l.OnAttention(sig)
+	for _, fn := range ls.onAttention {
+		fn(sig)
 	}
 }
 

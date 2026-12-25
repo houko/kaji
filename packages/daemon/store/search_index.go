@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,8 @@ CREATE TABLE IF NOT EXISTS session_files (
 	PRIMARY KEY (session_id, path, turn_seq)
 );
 CREATE INDEX IF NOT EXISTS idx_session_files_path ON session_files(path, ts DESC);
+CREATE INDEX IF NOT EXISTS idx_session_files_session_turn ON session_files(session_id, turn_seq);
+CREATE INDEX IF NOT EXISTS idx_session_files_session_ts ON session_files(session_id, ts DESC, turn_seq DESC);
 CREATE TABLE IF NOT EXISTS store_meta (
 	key TEXT PRIMARY KEY,
 	value TEXT NOT NULL
@@ -115,25 +118,198 @@ func searchEntry(item protocol.TimelineItem) (kind, text string) {
 	return "", ""
 }
 
-// toolFilePath is the file an edit or write tool call changed, relative to the session's directory when it lies inside it; "" for other calls and for calls that failed.
-func toolFilePath(item protocol.TimelineItem, cwd string) string {
+// isToolFileCandidate reports whether item is a non-failed edit/write tool call with a file path.
+func isToolFileCandidate(item protocol.TimelineItem) bool {
 	d := item.Detail
 	if item.Type != protocol.TimelineToolCall || d == nil || d.FilePath == "" {
-		return ""
+		return false
 	}
 	if d.Type != protocol.ToolDetailEdit && d.Type != protocol.ToolDetailWrite {
+		return false
+	}
+	return item.ToolStatus != protocol.ToolCallFailed && item.ToolStatus != protocol.ToolCallCanceled
+}
+
+// toolFilePath is the file an edit or write tool call changed, relative to the session's directory when it lies inside it; "" for other calls and for calls that failed.
+func toolFilePath(item protocol.TimelineItem, cwd string) string {
+	if !isToolFileCandidate(item) {
 		return ""
 	}
-	if item.ToolStatus == protocol.ToolCallFailed || item.ToolStatus == protocol.ToolCallCanceled {
-		return ""
-	}
-	p := d.FilePath
+	p := item.Detail.FilePath
 	if filepath.IsAbs(p) && cwd != "" {
 		if rel, err := filepath.Rel(cwd, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			p = rel
 		}
 	}
 	return protocol.CleanSearchPath(filepath.ToSlash(p))
+}
+
+func (s *Store) sessionWorkspaceAndCwd(q sqlRunner, sessionID string) (workspaceID, cwd string, ok bool, err error) {
+	if s.cache != nil {
+		if am, found := s.cache.getAgentMeta(sessionID); found && (am.workspaceID != "" || am.cwd != "") {
+			return am.workspaceID, am.cwd, true, nil
+		}
+	}
+	err = q.QueryRow(`SELECT workspace_id, cwd FROM sessions WHERE id = ?`, sessionID).Scan(&workspaceID, &cwd)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	return workspaceID, cwd, true, nil
+}
+
+// indexNewTimelineRow indexes a freshly appended row (no prior entries can exist for seq, so DELETEs are skipped).
+func (s *Store) indexNewTimelineRow(tx *sql.Tx, sessionID string, seq int64, ts time.Time, item protocol.TimelineItem, kind, normText string, needsFile bool) error {
+	if normText != "" {
+		var err error
+		if s.stmts != nil && s.stmts.insertSearchText != nil {
+			ins := tx.Stmt(s.stmts.insertSearchText)
+			_, err = ins.Exec(sessionID, seq, kind, normText, ts.UnixNano())
+			_ = ins.Close()
+		} else {
+			_, err = tx.Exec(`INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`, sessionID, seq, kind, normText, ts.UnixNano())
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if !needsFile {
+		return nil
+	}
+	workspaceID, cwd, ok, err := s.sessionWorkspaceAndCwd(tx, sessionID)
+	if err != nil || !ok {
+		return err
+	}
+	p := toolFilePath(item, cwd)
+	if p == "" {
+		return nil
+	}
+	if s.stmts != nil && s.stmts.insertAgentFile != nil {
+		ins := tx.Stmt(s.stmts.insertAgentFile)
+		_, err = ins.Exec(sessionID, workspaceID, p, seq, ts.UnixNano(), protocol.SessionFileSourceTool)
+		_ = ins.Close()
+		return err
+	}
+	_, err = tx.Exec(`
+		INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(session_id, path, turn_seq) DO NOTHING
+	`, sessionID, workspaceID, p, seq, ts.UnixNano(), protocol.SessionFileSourceTool)
+	return err
+}
+
+// indexUpdatedTimelineRow updates search & file index entries for an existing timeline row, skipping FTS5 deletes/inserts when the normalized text did not change.
+func (s *Store) indexUpdatedTimelineRow(tx *sql.Tx, sessionID string, seq int64, ts time.Time, retired bool, item protocol.TimelineItem, oldType string) error {
+	var wantKind, wantText string
+	if !retired {
+		if k, raw := searchEntry(item); k != "" {
+			if norm := protocol.NormalizeSearchText(raw); norm != "" {
+				wantKind, wantText = k, norm
+			}
+		}
+	}
+	// Check existing search entry via PK lookup to avoid redundant FTS5 trigram rebuilds
+	// (e.g. tool call completion updating only ToolStatus/Output, which are not indexed).
+	var curKind, curText string
+	var selErr error
+	if s.stmts != nil && s.stmts.selectSearchText != nil {
+		sel := tx.Stmt(s.stmts.selectSearchText)
+		selErr = sel.QueryRow(sessionID, seq, protocol.SearchKindTitle).Scan(&curKind, &curText)
+		_ = sel.Close()
+	} else {
+		selErr = tx.QueryRow(`SELECT kind, text FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`, sessionID, seq, protocol.SearchKindTitle).Scan(&curKind, &curText)
+	}
+	hasExisting := selErr == nil
+	if selErr != nil && !errors.Is(selErr, sql.ErrNoRows) {
+		return selErr
+	}
+	if !hasExisting || curKind != wantKind || curText != wantText {
+		if hasExisting && curKind == wantKind && wantText != "" {
+			// In-place UPDATE fires session_search_text_au once without PK B-tree delete+reinsert.
+			var err error
+			if s.stmts != nil && s.stmts.updateSearchText != nil {
+				upd := tx.Stmt(s.stmts.updateSearchText)
+				_, err = upd.Exec(wantText, ts.UnixNano(), sessionID, seq, wantKind)
+				_ = upd.Close()
+			} else {
+				_, err = tx.Exec(`UPDATE session_search_text SET text = ?, ts = ? WHERE session_id = ? AND seq = ? AND kind = ?`, wantText, ts.UnixNano(), sessionID, seq, wantKind)
+			}
+			if err != nil {
+				return err
+			}
+		} else {
+			if hasExisting {
+				var err error
+				if s.stmts != nil && s.stmts.deleteSearchText != nil {
+					del := tx.Stmt(s.stmts.deleteSearchText)
+					_, err = del.Exec(sessionID, seq, protocol.SearchKindTitle)
+					_ = del.Close()
+				} else {
+					_, err = tx.Exec(`DELETE FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`, sessionID, seq, protocol.SearchKindTitle)
+				}
+				if err != nil {
+					return err
+				}
+			}
+			if wantText != "" {
+				var err error
+				if s.stmts != nil && s.stmts.insertSearchText != nil {
+					ins := tx.Stmt(s.stmts.insertSearchText)
+					_, err = ins.Exec(sessionID, seq, wantKind, wantText, ts.UnixNano())
+					_ = ins.Close()
+				} else {
+					_, err = tx.Exec(`INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`, sessionID, seq, wantKind, wantText, ts.UnixNano())
+				}
+				if err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	// Only touch session_files when the row could have or create an edit/write file entry.
+	wasTool := oldType == string(protocol.TimelineToolCall)
+	isTool := item.Type == protocol.TimelineToolCall
+	if !wasTool && !isTool {
+		return nil
+	}
+	mayHaveToolFile := !isTool || item.Detail == nil || item.Detail.Type == protocol.ToolDetailEdit || item.Detail.Type == protocol.ToolDetailWrite
+	if wasTool && mayHaveToolFile {
+		var err error
+		if s.stmts != nil && s.stmts.deleteAgentFileTool != nil {
+			del := tx.Stmt(s.stmts.deleteAgentFileTool)
+			_, err = del.Exec(sessionID, seq, protocol.SessionFileSourceTool)
+			_ = del.Close()
+		} else {
+			_, err = tx.Exec(`DELETE FROM session_files WHERE session_id = ? AND turn_seq = ? AND source = ?`, sessionID, seq, protocol.SessionFileSourceTool)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if retired || !isToolFileCandidate(item) {
+		return nil
+	}
+	workspaceID, cwd, ok, err := s.sessionWorkspaceAndCwd(tx, sessionID)
+	if err != nil || !ok {
+		return err
+	}
+	p := toolFilePath(item, cwd)
+	if p == "" {
+		return nil
+	}
+	if s.stmts != nil && s.stmts.insertAgentFile != nil {
+		ins := tx.Stmt(s.stmts.insertAgentFile)
+		_, err = ins.Exec(sessionID, workspaceID, p, seq, ts.UnixNano(), protocol.SessionFileSourceTool)
+		_ = ins.Close()
+		return err
+	}
+	_, err = tx.Exec(`
+		INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(session_id, path, turn_seq) DO NOTHING
+	`, sessionID, workspaceID, p, seq, ts.UnixNano(), protocol.SessionFileSourceTool)
+	return err
 }
 
 // indexTimelineRow replaces a row's index entries: its searchable text and, for an edit or write tool call, the file it changed. A retired row only loses its entries.
@@ -154,7 +330,7 @@ func indexTimelineRow(q sqlRunner, sessionID string, seq int64, ts time.Time, re
 			}
 		}
 	}
-	if item.Type != protocol.TimelineToolCall || item.Detail == nil || item.Detail.FilePath == "" {
+	if !isToolFileCandidate(item) {
 		return nil
 	}
 	var workspaceID, cwd string
@@ -175,18 +351,104 @@ func indexTimelineRow(q sqlRunner, sessionID string, seq int64, ts time.Time, re
 	return err
 }
 
-// writeSearchTitle keeps a session's title row (its title, its workspace's title and branch) in step, writing only when the text changed.
-func writeSearchTitle(q sqlRunner, sessionID, sessionTitle, workspaceID string, created time.Time) error {
-	parts := []string{sessionTitle}
-	if workspaceID != "" {
-		var wsTitle, branch sql.NullString
-		err := q.QueryRow(`SELECT json_extract(data, '$.title'), json_extract(data, '$.branch') FROM workspaces WHERE id = ? AND json_valid(data)`, workspaceID).Scan(&wsTitle, &branch)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+func normalizeSessionTitleText(sessionTitle, wsTitle, wsBranch string) string {
+	if wsTitle == "" && wsBranch == "" {
+		return protocol.NormalizeSearchText(sessionTitle)
+	}
+	return protocol.NormalizeSearchText(sessionTitle + " " + wsTitle + " " + wsBranch)
+}
+
+func (s *Store) workspaceTitleBranch(workspaceID string) (string, string, error) {
+	if workspaceID == "" {
+		return "", "", nil
+	}
+	if s.cache != nil {
+		if m, ok := s.cache.getWorkspaceMeta(workspaceID); ok {
+			return m.title, m.branch, nil
+		}
+	}
+	var wsTitle, branch sql.NullString
+	err := s.db.QueryRow(`SELECT json_extract(data, '$.title'), json_extract(data, '$.branch') FROM workspaces WHERE id = ? AND json_valid(data)`, workspaceID).Scan(&wsTitle, &branch)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", "", err
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setWorkspaceMeta(workspaceID, wsTitleMeta{title: wsTitle.String, branch: branch.String})
+	}
+	return wsTitle.String, branch.String, nil
+}
+
+// writeSearchTitleCached keeps a session's title row in step using cached metadata to skip redundant SQL queries when the normalized title text is unchanged.
+func (s *Store) writeSearchTitleCached(sessionID, sessionTitle, workspaceID, cwd string, created time.Time) error {
+	wsTitle, wsBranch, err := s.workspaceTitleBranch(workspaceID)
+	if err != nil {
+		return err
+	}
+	text := normalizeSessionTitleText(sessionTitle, wsTitle, wsBranch)
+	if s.cache != nil {
+		if am, ok := s.cache.getAgentMeta(sessionID); ok && am.hasTitle && am.searchTitle == text {
+			return nil
+		}
+	}
+	if err := writeSearchTitleDirect(s.db, sessionID, text, created); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		s.cache.setAgentSearchTitle(sessionID, workspaceID, cwd, text)
+		s.cache.invalidateSearch()
+	}
+	return nil
+}
+
+// writeSessionSearchTitlesForWorkspace refreshes the title rows of every session in workspaceID using already-known workspace title and branch inside a single transaction.
+func (s *Store) writeSessionSearchTitlesForWorkspace(workspaceID, wsTitle, wsBranch string) error {
+	rows, err := s.db.Query(`SELECT data FROM sessions WHERE workspace_id = ?`, workspaceID)
+	if err != nil {
+		return err
+	}
+	var sessions []protocol.SessionSnapshot
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			rows.Close()
 			return err
 		}
-		parts = append(parts, wsTitle.String, branch.String)
+		var a protocol.SessionSnapshot
+		if json.Unmarshal(raw, &a) == nil {
+			sessions = append(sessions, a)
+		}
 	}
-	text := protocol.NormalizeSearchText(strings.Join(parts, " "))
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(sessions) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, a := range sessions {
+		text := normalizeSessionTitleText(a.Title, wsTitle, wsBranch)
+		if err := writeSearchTitleDirect(tx, a.ID, text, a.CreatedAt); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		for _, a := range sessions {
+			s.cache.setAgentSearchTitle(a.ID, a.WorkspaceID, a.Cwd, normalizeSessionTitleText(a.Title, wsTitle, wsBranch))
+		}
+		s.cache.invalidateSearch()
+	}
+	return nil
+}
+
+func writeSearchTitleDirect(q sqlRunner, sessionID, text string, created time.Time) error {
 	var cur string
 	err := q.QueryRow(`SELECT text FROM session_search_text WHERE session_id = ? AND seq = 0 AND kind = ?`, sessionID, protocol.SearchKindTitle).Scan(&cur)
 	switch {
@@ -205,6 +467,19 @@ func writeSearchTitle(q sqlRunner, sessionID, sessionTitle, workspaceID string, 
 	return err
 }
 
+// writeSearchTitle keeps a session's title row (its title, its workspace's title and branch) in step, writing only when the text changed.
+func writeSearchTitle(q sqlRunner, sessionID, sessionTitle, workspaceID string, created time.Time) error {
+	var wsTitle, branch sql.NullString
+	if workspaceID != "" {
+		err := q.QueryRow(`SELECT json_extract(data, '$.title'), json_extract(data, '$.branch') FROM workspaces WHERE id = ? AND json_valid(data)`, workspaceID).Scan(&wsTitle, &branch)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	text := normalizeSessionTitleText(sessionTitle, wsTitle.String, branch.String)
+	return writeSearchTitleDirect(q, sessionID, text, created)
+}
+
 // writeSessionSearchTitles refreshes the title rows of every session in a workspace, or of every session when workspaceID is empty.
 func writeSessionSearchTitles(q sqlRunner, workspaceID string) error {
 	query, args := `SELECT data FROM sessions`, []any{}
@@ -218,13 +493,13 @@ func writeSessionSearchTitles(q sqlRunner, workspaceID string) error {
 	}
 	var sessions []protocol.SessionSnapshot
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			rows.Close()
 			return err
 		}
 		var a protocol.SessionSnapshot
-		if json.Unmarshal([]byte(raw), &a) == nil {
+		if json.Unmarshal(raw, &a) == nil {
 			sessions = append(sessions, a)
 		}
 	}
@@ -232,8 +507,22 @@ func writeSessionSearchTitles(q sqlRunner, workspaceID string) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	wsCache := make(map[string]wsTitleMeta)
 	for _, a := range sessions {
-		if err := writeSearchTitle(q, a.ID, a.Title, a.WorkspaceID, a.CreatedAt); err != nil {
+		var wm wsTitleMeta
+		if a.WorkspaceID != "" {
+			var ok bool
+			if wm, ok = wsCache[a.WorkspaceID]; !ok {
+				var wsTitle, branch sql.NullString
+				err := q.QueryRow(`SELECT json_extract(data, '$.title'), json_extract(data, '$.branch') FROM workspaces WHERE id = ? AND json_valid(data)`, a.WorkspaceID).Scan(&wsTitle, &branch)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+				wm = wsTitleMeta{title: wsTitle.String, branch: branch.String}
+				wsCache[a.WorkspaceID] = wm
+			}
+		}
+		if err := writeSearchTitleDirect(q, a.ID, normalizeSessionTitleText(a.Title, wm.title, wm.branch), a.CreatedAt); err != nil {
 			return err
 		}
 	}
@@ -252,17 +541,34 @@ func (s *Store) RecordSessionFiles(sessionID string, turnSeq int64, ts time.Time
 		return err
 	}
 	defer tx.Rollback()
+	var workspaceID string
+	err = tx.QueryRow(`
+		SELECT a.workspace_id FROM sessions a
+		WHERE a.id = ? AND EXISTS(SELECT 1 FROM timeline_rows t WHERE t.session_id = a.id AND t.seq = ? AND t.retired = 0)
+	`, sessionID, turnSeq).Scan(&workspaceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var ins *sql.Stmt
+	if s.stmts != nil && s.stmts.insertAgentFile != nil {
+		ins = tx.Stmt(s.stmts.insertAgentFile)
+	} else {
+		ins, err = tx.Prepare(`INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
+		if err != nil {
+			return err
+		}
+	}
+	defer ins.Close()
+	tsNano := ts.UnixNano()
 	for _, raw := range paths {
 		p := protocol.CleanSearchPath(raw)
 		if p == "" {
 			continue
 		}
-		if _, err := tx.Exec(`
-			INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source)
-			SELECT a.id, a.workspace_id, ?, ?, ?, ? FROM sessions a
-			WHERE a.id = ? AND EXISTS(SELECT 1 FROM timeline_rows t WHERE t.session_id = a.id AND t.seq = ? AND t.retired = 0)
-			ON CONFLICT(session_id, path, turn_seq) DO NOTHING
-		`, p, turnSeq, ts.UnixNano(), source, sessionID, turnSeq); err != nil {
+		if _, err := ins.Exec(sessionID, workspaceID, p, turnSeq, tsNano, source); err != nil {
 			return err
 		}
 	}
@@ -292,85 +598,150 @@ type SearchHit struct {
 	Timestamp time.Time
 }
 
+func appendSessionIDClause(col string, sessionIDs []string, where []string, args []any) ([]string, []any, error) {
+	if len(sessionIDs) == 1 {
+		return append(where, col+` = ?`), append(args, sessionIDs[0]), nil
+	}
+	if len(sessionIDs) <= 8 {
+		where = append(where, col+` IN (?`+strings.Repeat(`,?`, len(sessionIDs)-1)+`)`)
+		for _, id := range sessionIDs {
+			args = append(args, id)
+		}
+		return where, args, nil
+	}
+	ids, err := json.Marshal(sessionIDs)
+	if err != nil {
+		return where, args, err
+	}
+	return append(where, col+` IN (SELECT value FROM json_each(?))`), append(args, string(ids)), nil
+}
+
+func prefixUpperBound(prefix string) (string, bool) {
+	b := []byte(prefix)
+	for i := len(b) - 1; i >= 0; i-- {
+		if b[i] < 0xff {
+			b[i]++
+			return string(b[:i+1]), true
+		}
+	}
+	return "", false
+}
+
 // SearchText returns the entries matching q: entries of sessions whose title matches come first, title entries before others, then newest first. hasMore reports matches past the page.
 func (s *Store) SearchText(q SearchTextQuery) ([]SearchHit, bool, error) {
 	if len(q.SessionIDs) == 0 || (len(q.Terms) == 0 && len(q.Exclude) == 0) {
 		return nil, false, nil
 	}
-	ids, err := json.Marshal(q.SessionIDs)
-	if err != nil {
-		return nil, false, err
+	limit := q.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
 	}
-	where := []string{`s.session_id IN (SELECT value FROM json_each(?))`}
-	args := []any{string(ids)}
-	if len(q.Kinds) > 0 {
-		where = append(where, `s.kind IN (`+strings.TrimSuffix(strings.Repeat("?,", len(q.Kinds)), ",")+`)`)
-		for _, k := range q.Kinds {
-			args = append(args, k)
+	var (
+		cacheHash uint64
+		cacheKey  string
+		cacheGen  uint64
+	)
+	if s.cache != nil {
+		cacheHash, cacheKey = buildSearchCacheKey(q, limit)
+		if hits, hasMore, hit, gen := s.cache.getSearchResult(cacheHash, cacheKey); hit {
+			return hits, hasMore, nil
+		} else {
+			cacheGen = gen
 		}
 	}
 	var trigrams []string
 	for _, t := range q.Terms {
-		where = append(where, `instr(s.text, ?) > 0`)
-		args = append(args, t)
 		// Trigram FTS needs three characters; shorter terms (two-character CJK words) are matched by instr over the rows the other filters leave.
 		if utf8.RuneCountInString(t) >= 3 {
 			trigrams = append(trigrams, `"`+strings.ReplaceAll(t, `"`, `""`)+`"`)
 		}
 	}
-	if s.searchFTS && len(trigrams) > 0 {
-		where = append(where, `s.rowid IN (SELECT rowid FROM session_search_fts WHERE session_search_fts MATCH ?)`)
-		args = append(args, strings.Join(trigrams, " AND "))
+	useFTS := s.searchFTS && len(trigrams) > 0
+	if useFTS && len(q.Terms) == 1 && len(q.Exclude) == 0 && s.stmts != nil && s.stmts.searchTextFTSSingleTerm != nil {
+		out, hasMore, err := s.searchTextFTSSingle(q, trigrams[0], limit)
+		if err == nil && s.cache != nil {
+			s.cache.setSearchResult(cacheHash, cacheKey, cacheGen, out, hasMore)
+		}
+		return out, hasMore, err
 	}
-	for _, t := range q.Exclude {
-		where = append(where, `instr(s.text, ?) = 0`)
-		args = append(args, t)
-	}
-	if !q.After.IsZero() {
-		where = append(where, `s.ts >= ?`)
-		args = append(args, q.After.UnixNano())
-	}
-	if !q.Before.IsZero() {
-		where = append(where, `s.ts < ?`)
-		args = append(args, q.Before.UnixNano())
-	}
-	limit := q.Limit
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	args = append(args, limit+1, max(q.Offset, 0))
-	// The page is sorted and cut before the timeline rows are joined, so a broad query does not carry every hit's item JSON through the sort.
-	rows, err := s.db.Query(`
-		WITH hits AS MATERIALIZED (
-			SELECT s.session_id, s.seq, s.kind, s.ts FROM session_search_text s WHERE `+strings.Join(where, " AND ")+`
-		), page AS (
-			SELECT h.session_id, h.seq, h.kind, h.ts, titled.session_id IS NOT NULL AS titled
-			FROM hits h
-			LEFT JOIN (SELECT DISTINCT session_id FROM hits WHERE kind = 'title') titled ON titled.session_id = h.session_id
-			ORDER BY titled DESC, h.kind = 'title' DESC, h.ts DESC, h.seq DESC
-			LIMIT ? OFFSET ?
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	{
+		var (
+			from  string
+			where []string
+			args  []any
 		)
-		SELECT p.session_id, p.seq, p.kind, p.ts, COALESCE(t.item_json, '')
-		FROM page p
-		LEFT JOIN timeline_rows t ON p.kind != 'title' AND t.session_id = p.session_id AND t.seq = p.seq
-		ORDER BY p.titled DESC, p.kind = 'title' DESC, p.ts DESC, p.seq DESC
-	`, args...)
+		if useFTS {
+			// Drive from the FTS5 trigram index first so broad session lists only touch matching rowids.
+			from = `session_search_fts f CROSS JOIN session_search_text s ON s.rowid = f.rowid`
+			where = append(where, `session_search_fts MATCH ?`)
+			args = append(args, strings.Join(trigrams, " AND "))
+		} else {
+			from = `session_search_text s`
+		}
+		where, args, err = appendSessionIDClause("s.session_id", q.SessionIDs, where, args)
+		if err != nil {
+			return nil, false, err
+		}
+		if len(q.Kinds) > 0 {
+			where = append(where, `s.kind IN (`+strings.TrimSuffix(strings.Repeat("?,", len(q.Kinds)), ",")+`)`)
+			for _, k := range q.Kinds {
+				args = append(args, k)
+			}
+		}
+		for _, t := range q.Terms {
+			where = append(where, `instr(s.text, ?) > 0`)
+			args = append(args, t)
+		}
+		for _, t := range q.Exclude {
+			where = append(where, `instr(s.text, ?) = 0`)
+			args = append(args, t)
+		}
+		if !q.After.IsZero() {
+			where = append(where, `s.ts >= ?`)
+			args = append(args, q.After.UnixNano())
+		}
+		if !q.Before.IsZero() {
+			where = append(where, `s.ts < ?`)
+			args = append(args, q.Before.UnixNano())
+		}
+		args = append(args, limit+1, max(q.Offset, 0))
+		// The page is sorted and cut before the timeline rows are joined, so a broad query does not carry every hit's item JSON through the sort.
+		rows, err = s.roDB().Query(`
+			WITH hits AS MATERIALIZED (
+				SELECT s.session_id, s.seq, s.kind, s.ts FROM `+from+` WHERE `+strings.Join(where, " AND ")+`
+			), page AS (
+				SELECT h.session_id, h.seq, h.kind, h.ts, titled.session_id IS NOT NULL AS titled
+				FROM hits h
+				LEFT JOIN (SELECT DISTINCT session_id FROM hits WHERE kind = 'title') titled ON titled.session_id = h.session_id
+				ORDER BY titled DESC, h.kind = 'title' DESC, h.ts DESC, h.seq DESC
+				LIMIT ? OFFSET ?
+			)
+			SELECT p.session_id, p.seq, p.kind, p.ts, COALESCE(t.item_json, '')
+			FROM page p
+			LEFT JOIN timeline_rows t ON p.kind != 'title' AND t.session_id = p.session_id AND t.seq = p.seq
+			ORDER BY p.titled DESC, p.kind = 'title' DESC, p.ts DESC, p.seq DESC
+		`, args...)
+	}
 	if err != nil {
 		return nil, false, err
 	}
 	defer rows.Close()
-	var out []SearchHit
+	out := make([]SearchHit, 0, min(limit+1, 32))
+	var itemJSON string
 	for rows.Next() {
 		var h SearchHit
 		var ts int64
-		var itemJSON string
 		if err := rows.Scan(&h.SessionID, &h.Seq, &h.Kind, &ts, &itemJSON); err != nil {
 			return nil, false, err
 		}
 		h.Timestamp = time.Unix(0, ts).UTC()
-		if itemJSON != "" {
+		if len(itemJSON) > 0 {
 			var item protocol.TimelineItem
-			if err := json.Unmarshal([]byte(itemJSON), &item); err != nil {
+			if err := json.Unmarshal(stringBytes(itemJSON), &item); err != nil {
 				return nil, false, err
 			}
 			h.ItemType = string(item.Type)
@@ -385,6 +756,169 @@ func (s *Store) SearchText(q SearchTextQuery) ([]SearchHit, bool, error) {
 	hasMore := len(out) > limit
 	if hasMore {
 		out = out[:limit]
+	}
+	if s.cache != nil {
+		s.cache.setSearchResult(cacheHash, cacheKey, cacheGen, out, hasMore)
+	}
+	return out, hasMore, nil
+}
+
+// searchTextFTSSingle runs the common single-term FTS5 search without SQLite CTE materialization,
+// json_each, or temporary B-trees: FTS5 yields candidate rowids directly, filtering/ranking/pagination
+// happen in Go, and timeline_rows item_json is fetched by PK only for the final page.
+func (s *Store) searchTextFTSSingle(q SearchTextQuery, trigram string, limit int) ([]SearchHit, bool, error) {
+	rows, err := s.stmts.searchTextFTSSingleTerm.Query(trigram, q.Terms[0])
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+
+	var singleSession string
+	var allowedSessions map[string]struct{}
+	if len(q.SessionIDs) == 1 {
+		singleSession = q.SessionIDs[0]
+	} else {
+		allowedSessions = make(map[string]struct{}, len(q.SessionIDs))
+		for _, id := range q.SessionIDs {
+			allowedSessions[id] = struct{}{}
+		}
+	}
+	var hasAfter, hasBefore bool
+	var afterNano, beforeNano int64
+	if !q.After.IsZero() {
+		hasAfter = true
+		afterNano = q.After.UnixNano()
+	}
+	if !q.Before.IsZero() {
+		hasBefore = true
+		beforeNano = q.Before.UnixNano()
+	}
+	filterKinds := len(q.Kinds) > 0
+
+	type rawHit struct {
+		sessionID string
+		seq       int64
+		kind      string
+		ts        int64
+	}
+	var hits []rawHit
+	var titled map[string]struct{}
+
+	for rows.Next() {
+		var h rawHit
+		if err := rows.Scan(&h.sessionID, &h.seq, &h.kind, &h.ts); err != nil {
+			return nil, false, err
+		}
+		if singleSession != "" {
+			if h.sessionID != singleSession {
+				continue
+			}
+		} else if _, ok := allowedSessions[h.sessionID]; !ok {
+			continue
+		}
+		if filterKinds && !slices.Contains(q.Kinds, h.kind) {
+			continue
+		}
+		if hasAfter && h.ts < afterNano {
+			continue
+		}
+		if hasBefore && h.ts >= beforeNano {
+			continue
+		}
+		if h.kind == protocol.SearchKindTitle {
+			if titled == nil {
+				titled = make(map[string]struct{}, 4)
+			}
+			titled[h.sessionID] = struct{}{}
+		}
+		hits = append(hits, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	if len(hits) == 0 {
+		return nil, false, nil
+	}
+
+	if len(hits) > 1 {
+		slices.SortFunc(hits, func(a, b rawHit) int {
+			if titled != nil {
+				_, at := titled[a.sessionID]
+				_, bt := titled[b.sessionID]
+				if at != bt {
+					if at {
+						return -1
+					}
+					return 1
+				}
+			}
+			aTitle := a.kind == protocol.SearchKindTitle
+			bTitle := b.kind == protocol.SearchKindTitle
+			if aTitle != bTitle {
+				if aTitle {
+					return -1
+				}
+				return 1
+			}
+			if a.ts != b.ts {
+				if a.ts > b.ts {
+					return -1
+				}
+				return 1
+			}
+			if a.seq != b.seq {
+				if a.seq > b.seq {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+	}
+
+	offset := max(q.Offset, 0)
+	if offset >= len(hits) {
+		return nil, false, nil
+	}
+	hits = hits[offset:]
+	hasMore := len(hits) > limit
+	if hasMore {
+		hits = hits[:limit]
+	}
+
+	out := make([]SearchHit, len(hits))
+	for i, h := range hits {
+		out[i] = SearchHit{
+			SessionID: h.sessionID,
+			Seq:       h.seq,
+			Kind:      h.kind,
+			Timestamp: time.Unix(0, h.ts).UTC(),
+		}
+		if h.kind == protocol.SearchKindTitle {
+			continue
+		}
+		var itemJSON string
+		var qErr error
+		if s.stmts != nil && s.stmts.selectTimelineItemJSON != nil {
+			qErr = s.stmts.selectTimelineItemJSON.QueryRow(h.sessionID, h.seq).Scan(&itemJSON)
+		} else {
+			qErr = s.roDB().QueryRow(`SELECT item_json FROM timeline_rows WHERE session_id = ? AND seq = ?`, h.sessionID, h.seq).Scan(&itemJSON)
+		}
+		if errors.Is(qErr, sql.ErrNoRows) {
+			continue
+		}
+		if qErr != nil {
+			return nil, false, qErr
+		}
+		if len(itemJSON) > 0 {
+			var item protocol.TimelineItem
+			if err := json.Unmarshal(stringBytes(itemJSON), &item); err != nil {
+				return nil, false, err
+			}
+			out[i].ItemType = string(item.Type)
+			_, raw := searchEntry(item)
+			out[i].Snippet = protocol.SearchSnippet(raw, q.Terms, 140)
+		}
 	}
 	return out, hasMore, nil
 }
@@ -402,13 +936,9 @@ func (s *Store) SessionFiles(q SessionFilesQuery) ([]protocol.SessionFileTouch, 
 	if len(q.SessionIDs) == 0 || len(q.Patterns) == 0 {
 		return nil, nil
 	}
-	ids, err := json.Marshal(q.SessionIDs)
-	if err != nil {
-		return nil, err
-	}
-	where := []string{`session_id IN (SELECT value FROM json_each(?))`}
-	args := []any{string(ids)}
-	// Patterns that all sit under a literal directory narrow the scan; one that may match anywhere (a bare name or glob) reads every row.
+	var where []string
+	var args []any
+	// Patterns that all sit under a literal directory narrow the scan via B-tree range lookup on idx_session_files_path.
 	var prefixes []string
 	for _, p := range q.Patterns {
 		prefix := protocol.SearchPathPrefix(p)
@@ -421,10 +951,20 @@ func (s *Store) SessionFiles(q SessionFilesQuery) ([]protocol.SessionFileTouch, 
 	if len(prefixes) > 0 {
 		var ors []string
 		for _, prefix := range prefixes {
-			ors = append(ors, `substr(path, 1, ?) = ?`)
-			args = append(args, len(prefix), prefix)
+			if upper, ok := prefixUpperBound(prefix); ok {
+				ors = append(ors, `(path >= ? AND path < ?)`)
+				args = append(args, prefix, upper)
+			} else {
+				ors = append(ors, `substr(path, 1, ?) = ?`)
+				args = append(args, len(prefix), prefix)
+			}
 		}
 		where = append(where, `(`+strings.Join(ors, " OR ")+`)`)
+	}
+	var err error
+	where, args, err = appendSessionIDClause("session_id", q.SessionIDs, where, args)
+	if err != nil {
+		return nil, err
 	}
 	if !q.After.IsZero() {
 		where = append(where, `ts >= ?`)
@@ -434,13 +974,14 @@ func (s *Store) SessionFiles(q SessionFilesQuery) ([]protocol.SessionFileTouch, 
 		where = append(where, `ts < ?`)
 		args = append(args, q.Before.UnixNano())
 	}
-	rows, err := s.db.Query(`SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE `+strings.Join(where, " AND ")+` ORDER BY ts DESC, turn_seq DESC`, args...)
+	rows, err := s.roDB().Query(`SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE `+strings.Join(where, " AND ")+` ORDER BY ts DESC, turn_seq DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	seen := make(map[[2]string]bool)
-	var out []protocol.SessionFileTouch
+	seen := make(map[[2]string]bool, 64)
+	out := make([]protocol.SessionFileTouch, 0, 64)
+	compiled := compilePathPatterns(q.Patterns)
 	for rows.Next() {
 		var r protocol.SessionFileTouch
 		var ts int64
@@ -448,7 +989,7 @@ func (s *Store) SessionFiles(q SessionFilesQuery) ([]protocol.SessionFileTouch, 
 			return nil, err
 		}
 		key := [2]string{r.SessionID, r.Path}
-		if seen[key] || !matchesAnyPath(q.Patterns, r.Path) {
+		if seen[key] || !matchCompiledPatterns(compiled, r.Path) {
 			continue
 		}
 		seen[key] = true
@@ -458,9 +999,43 @@ func (s *Store) SessionFiles(q SessionFilesQuery) ([]protocol.SessionFileTouch, 
 	return out, rows.Err()
 }
 
-func matchesAnyPath(patterns []string, p string) bool {
-	for _, pattern := range patterns {
-		if protocol.MatchSearchPath(pattern, p) {
+type compiledPathPattern struct {
+	raw        string
+	dirPrefix  string // non-empty for pure "<dir>/**" or "<dir>/" patterns (fast HasPrefix check)
+	exactMatch string // non-empty for patterns without glob characters
+}
+
+func compilePathPatterns(patterns []string) []compiledPathPattern {
+	out := make([]compiledPathPattern, 0, len(patterns))
+	for _, raw := range patterns {
+		clean := protocol.CleanSearchPath(raw)
+		if clean == "" {
+			continue
+		}
+		cp := compiledPathPattern{raw: clean}
+		if strings.HasSuffix(clean, "/**") {
+			base := strings.TrimSuffix(clean, "**")
+			if !strings.ContainsAny(base, "*?[{\\") {
+				cp.dirPrefix = base
+			}
+		} else if !strings.ContainsAny(clean, "*?[{\\") && strings.Contains(clean, "/") {
+			cp.exactMatch = clean
+			cp.dirPrefix = strings.TrimSuffix(clean, "/") + "/"
+		}
+		out = append(out, cp)
+	}
+	return out
+}
+
+func matchCompiledPatterns(patterns []compiledPathPattern, p string) bool {
+	for _, pat := range patterns {
+		if pat.dirPrefix != "" {
+			if strings.HasPrefix(p, pat.dirPrefix) || (pat.exactMatch != "" && p == pat.exactMatch) {
+				return true
+			}
+			continue
+		}
+		if protocol.MatchSearchPath(pat.raw, p) {
 			return true
 		}
 	}
@@ -593,5 +1168,14 @@ func (s *Store) indexBackfillRows(cursor int64) (last int64, finished bool, diff
 			return 0, false, nil, err
 		}
 	}
-	return last, finished, diffs, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, false, nil, err
+	}
+	if s.cache != nil {
+		if finished {
+			s.cache.invalidateSearchTitles()
+		}
+		s.cache.invalidateSearch()
+	}
+	return last, finished, diffs, nil
 }

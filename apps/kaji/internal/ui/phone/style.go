@@ -3,6 +3,7 @@ package phone
 
 import (
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -146,23 +147,48 @@ func Label(text func() string, style core.Style, tint func() core.Color, lines i
 	return core.Text{ContentFunc: text, Style: style, StyleFunc: theme.Colored(tint), MaxLines: lines}
 }
 
+var asciiInitials = [128]string{
+	'0': "0", '1': "1", '2': "2", '3': "3", '4': "4", '5': "5", '6': "6", '7': "7", '8': "8", '9': "9",
+	'A': "A", 'B': "B", 'C': "C", 'D': "D", 'E': "E", 'F': "F", 'G': "G", 'H': "H", 'I': "I", 'J': "J",
+	'K': "K", 'L': "L", 'M': "M", 'N': "N", 'O': "O", 'P': "P", 'Q': "Q", 'R': "R", 'S': "S", 'T': "T",
+	'U': "U", 'V': "V", 'W': "W", 'X': "X", 'Y': "Y", 'Z': "Z",
+	'a': "A", 'b': "B", 'c': "C", 'd': "D", 'e': "E", 'f': "F", 'g': "G", 'h': "H", 'i': "I", 'j': "J",
+	'k': "K", 'l': "L", 'm': "M", 'n': "N", 'o': "O", 'p': "P", 'q': "Q", 'r': "R", 's': "S", 't': "T",
+	'u': "U", 'v': "V", 'w': "W", 'x': "X", 'y': "Y", 'z': "Z",
+}
+
 // Initial is the letter an avatar shows for a name: its first, or its last character for a Chinese, Japanese or Korean name, whose first is the family's or a diminutive.
 func Initial(name string) string {
-	var first, last rune
-	for _, r := range name {
-		if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
+	for i := 0; i < len(name); {
+		b := name[i]
+		if b < utf8.RuneSelf {
+			if s := asciiInitials[b]; s != "" {
+				return s
+			}
+			i++
 			continue
 		}
-		if first == 0 {
-			first = r
+		r, size := utf8.DecodeRuneInString(name[i:])
+		if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
+			i += size
+			continue
 		}
-		last = r
+		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
+			// Scan backwards to find the last letter or number without walking the middle.
+			for j := len(name); j > i; {
+				lr, ls := utf8.DecodeLastRuneInString(name[:j])
+				if unicode.IsLetter(lr) || unicode.IsNumber(lr) {
+					return name[j-ls : j]
+				}
+				j -= ls
+			}
+			return name[i : i+size]
+		}
+		up := unicode.ToUpper(r)
+		if up == r {
+			return name[i : i+size]
+		}
+		return string(up)
 	}
-	if first == 0 {
-		return ""
-	}
-	if unicode.In(first, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
-		return string(last)
-	}
-	return string(unicode.ToUpper(first))
+	return ""
 }

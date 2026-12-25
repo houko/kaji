@@ -83,8 +83,9 @@ func (m *Manager) joinFinishGroup(callerID string, sessionIDs []string) (groupID
 	for _, id := range sessionIDs {
 		sub := store.FinishSubscription{ID: "fs-" + uuid.NewString()[:8], CallerSessionID: callerID, ChildSessionID: id, CreatedAt: time.Now().UTC()}
 		known := false
-		for _, cur := range m.orch.subs {
-			if cur.CallerSessionID == callerID && cur.ChildSessionID == id {
+		for subID := range m.orch.subsByChild[id] {
+			cur := m.orch.subs[subID]
+			if cur.CallerSessionID == callerID {
 				sub, known = cur, true
 				break
 			}
@@ -93,7 +94,7 @@ func (m *Manager) joinFinishGroup(callerID string, sessionIDs []string) (groupID
 			left[sub.GroupID] = true
 		}
 		sub.GroupID = groupID
-		m.orch.subs[sub.ID] = sub
+		m.orch.putSubLocked(sub)
 		joined = append(joined, sub)
 		added[sub.ID] = !known
 	}
@@ -158,7 +159,7 @@ func (m *Manager) deliverGathered(groupID string) {
 		group = append(group, sub)
 	}
 	for _, sub := range group {
-		delete(m.orch.subs, sub.ID)
+		m.orch.deleteSubLocked(sub.ID)
 	}
 	m.orch.mu.Unlock()
 	if len(group) == 0 {

@@ -21,6 +21,7 @@ describe("kaji-site /models proxy worker", () => {
 
     expect(res.status).toBe(301);
     expect(res.headers.get("Location")).toBe("/models/?asset=award");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=3600");
     expect(assetsFetch).not.toHaveBeenCalled();
   });
 
@@ -151,6 +152,44 @@ describe("kaji-site /models proxy worker", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400, stale-while-revalidate=604800");
     expect(res.headers.get("Content-Length")).toBe("12600616");
+  });
+
+  it("returns 304 Not Modified on edge cache hit when If-None-Match matches cached ETag", async () => {
+    const { env } = createEnv();
+    const store = new Map<string, Response>();
+    Object.defineProperty(globalThis, "caches", {
+      configurable: true,
+      value: {
+        default: {
+          match: vi.fn(async (req: RequestInfo | URL) => {
+            const key = req instanceof Request ? req.url : String(req);
+            return store.get(key)?.clone();
+          }),
+          put: vi.fn(async (req: RequestInfo | URL, res: Response) => {
+            const key = req instanceof Request ? req.url : String(req);
+            store.set(key, res);
+          }),
+        },
+      },
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("glb-bytes", {
+        status: 200,
+        headers: { "Content-Type": "model/gltf-binary", ETag: '"abc123"' },
+      }),
+    );
+
+    const url = "https://kaji.yldm.ai/models/preview/studio/cast/01-Tide.glb";
+    await worker.fetch(new Request(url), env);
+
+    const notModified = await worker.fetch(new Request(url, { headers: { "If-None-Match": 'W/"abc123"' } }), env);
+    expect(notModified.status).toBe(304);
+    expect(notModified.headers.get("X-Models-Cache")).toBe("HIT");
+    expect(notModified.headers.get("ETag")).toBe('"abc123"');
+    expect(notModified.headers.get("Cache-Control")).toBe("public, max-age=86400, stale-while-revalidate=604800");
+    expect(await notModified.text()).toBe("");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it("returns 502 when upstream fetch throws", async () => {

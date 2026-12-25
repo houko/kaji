@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -237,34 +238,71 @@ func newBoardDeleteCmd() *cobra.Command {
 }
 
 // card finds a card on --board, else on any board of the project.
-func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string) (protocol.BoardCard, []protocol.BoardCard, error) {
+func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string) (protocol.Board, protocol.BoardCard, []protocol.BoardCard, error) {
 	boardIDs := []string{t.boardID}
 	if boardIDs[0] == "" {
 		projectID, err := t.project(ctx, cl)
 		if err != nil {
-			return protocol.BoardCard{}, nil, err
+			return protocol.Board{}, protocol.BoardCard{}, nil, err
 		}
 		list, err := cl.ListBoards(ctx, projectID)
 		if err != nil {
-			return protocol.BoardCard{}, nil, err
+			return protocol.Board{}, protocol.BoardCard{}, nil, err
 		}
 		boardIDs = boardIDs[:0]
 		for _, b := range list {
 			boardIDs = append(boardIDs, b.ID)
 		}
 	}
-	for _, id := range boardIDs {
-		res, err := cl.ListBoardCards(ctx, id)
+	if len(boardIDs) == 0 {
+		return protocol.Board{}, protocol.BoardCard{}, nil, fmt.Errorf("card %s is not on this project's boards; pass the --project or --board it belongs to", cardID)
+	}
+	if len(boardIDs) == 1 {
+		res, err := cl.ListBoardCards(ctx, boardIDs[0])
 		if err != nil {
-			return protocol.BoardCard{}, nil, err
+			return protocol.Board{}, protocol.BoardCard{}, nil, err
 		}
 		for _, c := range res.Cards {
 			if c.ID == cardID {
-				return c, res.Cards, nil
+				return res.Board, c, res.Cards, nil
+			}
+		}
+		return protocol.Board{}, protocol.BoardCard{}, nil, fmt.Errorf("card %s is not on this project's boards; pass the --project or --board it belongs to", cardID)
+	}
+	type boardResult struct {
+		res protocol.BoardCardListResponse
+		err error
+	}
+	results := make([]boardResult, len(boardIDs))
+	workers := min(len(boardIDs), 8)
+	jobs := make(chan int, len(boardIDs))
+	for i := range boardIDs {
+		jobs <- i
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				res, err := cl.ListBoardCards(ctx, boardIDs[idx])
+				results[idx] = boardResult{res: res, err: err}
+			}
+		}()
+	}
+	wg.Wait()
+	for _, r := range results {
+		if r.err != nil {
+			return protocol.Board{}, protocol.BoardCard{}, nil, r.err
+		}
+		for _, c := range r.res.Cards {
+			if c.ID == cardID {
+				return r.res.Board, c, r.res.Cards, nil
 			}
 		}
 	}
-	return protocol.BoardCard{}, nil, fmt.Errorf("card %s is not on this project's boards; pass the --project or --board it belongs to", cardID)
+	return protocol.Board{}, protocol.BoardCard{}, nil, fmt.Errorf("card %s is not on this project's boards; pass the --project or --board it belongs to", cardID)
 }
 
 func newBoardShowCmd() *cobra.Command {
@@ -275,7 +313,7 @@ func newBoardShowCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				c, _, err := target.card(ctx, cl, args[0])
+				_, c, _, err := target.card(ctx, cl, args[0])
 				if err != nil {
 					return err
 				}
@@ -340,7 +378,7 @@ func newBoardEditCmd() *cobra.Command {
 				return err
 			}
 			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
-				c, _, err := target.card(ctx, cl, args[0])
+				board, c, _, err := target.card(ctx, cl, args[0])
 				if err != nil {
 					return err
 				}
@@ -350,14 +388,10 @@ func newBoardEditCmd() *cobra.Command {
 				if changed("prompt") {
 					c.Prompt = want.Prompt
 				}
-				res, err := cl.ListBoardCards(ctx, c.BoardID)
-				if err != nil {
-					return err
-				}
 				provider := ""
 				want.Provider = strings.ToLower(strings.TrimSpace(want.Provider))
 				if changed("provider") {
-					if provider, err = providerChange(ctx, cl, c.Provider, want.Provider, res.Board.Provider); err != nil {
+					if provider, err = providerChange(ctx, cl, c.Provider, want.Provider, board.Provider); err != nil {
 						return err
 					}
 					c.Provider = want.Provider
@@ -379,14 +413,14 @@ func newBoardEditCmd() *cobra.Command {
 						}
 					}
 				}
-				if err := checkBoardChoice(ctx, cl, res.Board.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID}, want.Provider, c.Provider, res.Board.Provider); err != nil {
+				if err := checkBoardChoice(ctx, cl, board.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID}, want.Provider, c.Provider, board.Provider); err != nil {
 					return err
 				}
 				if clearAttachments {
 					c.Attachments = nil
 				}
 				if len(files) > 0 {
-					added, err := attachToBoard(ctx, cl, res.Board, files)
+					added, err := attachToBoard(ctx, cl, board, files)
 					if err != nil {
 						return err
 					}
@@ -432,7 +466,7 @@ func newBoardMoveCmd() *cobra.Command {
 				position := top || before != "" || after != ""
 				var cards []protocol.BoardCard
 				if position || target != (boardTarget{}) {
-					if _, cards, err = target.card(ctx, cl, args[0]); err != nil {
+					if _, _, cards, err = target.card(ctx, cl, args[0]); err != nil {
 						return err
 					}
 				}

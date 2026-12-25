@@ -61,14 +61,20 @@ func BuildContextHandoff(rows []protocol.TimelineRow, opts ContextHandoffOptions
 
 	scope := rows
 	if opts.Mode == HandoffDelta {
-		scope = nil
-		for _, r := range rows {
-			if r.Sequence > opts.SinceSeq {
-				scope = append(scope, r)
+		// Timeline rows are ascending by Sequence; skip prefix without copying.
+		idx, _ := slices.BinarySearchFunc(rows, opts.SinceSeq+1, func(r protocol.TimelineRow, seq int64) int {
+			switch {
+			case r.Sequence < seq:
+				return -1
+			case r.Sequence > seq:
+				return 1
+			default:
+				return 0
 			}
-		}
+		})
+		scope = rows[idx:]
 	}
-	var entries []handoffEntry
+	entries := make([]handoffEntry, 0, len(scope))
 	for _, r := range scope {
 		if text := handoffEntryText(r.Item); text != "" {
 			entries = append(entries, handoffEntry{seq: r.Sequence, text: text})
@@ -109,7 +115,13 @@ func fitHandoffEntries(entries []handoffEntry, opts ContextHandoffOptions, budge
 				first := e
 				first.text = clipMiddle(first.text, budget/4)
 				pinned = append(pinned, first)
-				rest = append(append([]handoffEntry(nil), entries[:i]...), entries[i+1:]...)
+				if i == 0 {
+					rest = entries[1:]
+				} else {
+					rest = make([]handoffEntry, 0, len(entries)-1)
+					rest = append(rest, entries[:i]...)
+					rest = append(rest, entries[i+1:]...)
+				}
 				break
 			}
 		}
@@ -206,7 +218,7 @@ func handoffEntryText(item protocol.TimelineItem) string {
 		}
 		return formatToolEntry(item)
 	case protocol.TimelineError:
-		if text := strings.Join(strings.Fields(item.Text), " "); text != "" {
+		if text := collapseSpaces(item.Text); text != "" {
 			return "[Error] " + truncateRunes(text, maxHandoffErrorChars)
 		}
 	case protocol.TimelineGoalTurn, protocol.TimelineGoalAchieved:
@@ -222,7 +234,7 @@ func attachmentRefs(atts []protocol.SessionAttachment) string {
 		if name == "" {
 			name = a.Path
 		}
-		name = truncateRunes(strings.Join(strings.Fields(name), " "), maxHandoffAttachmentName)
+		name = truncateRunes(collapseSpaces(name), maxHandoffAttachmentName)
 		kind := a.Type
 		if kind == "" {
 			kind = "attachment"
@@ -252,40 +264,71 @@ func toolOutcome(item protocol.TimelineItem) string {
 	return "ok"
 }
 
+// collapseSpaces trims and collapses runs of whitespace to single ASCII spaces, returning s without allocating when it is already normalized.
+func collapseSpaces(s string) string {
+	n := len(s)
+	if n == 0 {
+		return ""
+	}
+	clean := true
+	prevSpace := true
+	for i := range n {
+		b := s[i]
+		if b >= 0x80 {
+			clean = false
+			break
+		}
+		if b == ' ' {
+			if prevSpace {
+				clean = false
+				break
+			}
+			prevSpace = true
+		} else if b == '\t' || b == '\n' || b == '\r' || b == '\v' || b == '\f' {
+			clean = false
+			break
+		} else {
+			prevSpace = false
+		}
+	}
+	if clean && !prevSpace {
+		return s
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
 // handoffWorkState lists the files changed and commands run in rows, deduplicated and newest kept when over the caps or budget bytes, in the order they last happened.
 func handoffWorkState(rows []protocol.TimelineRow, budget int) string {
-	type fact struct {
-		line string
-		at   int
-	}
-	files := map[string]fact{}
-	commands := map[string]fact{}
-	for i, r := range rows {
+	seenFiles := make(map[string]struct{}, maxWorkStateFiles)
+	seenCommands := make(map[string]struct{}, maxWorkStateCommands)
+	fileFacts := make([]string, 0, maxWorkStateFiles)
+	commandFacts := make([]string, 0, maxWorkStateCommands)
+
+	// Walk newest-first so we collect deduplicated entries already in descending order and stop once both caps are full.
+	for i := len(rows) - 1; i >= 0; i-- {
+		if len(fileFacts) >= maxWorkStateFiles && len(commandFacts) >= maxWorkStateCommands {
+			break
+		}
+		r := rows[i]
 		d := r.Item.Detail
 		if r.Item.Type != protocol.TimelineToolCall || d == nil {
 			continue
 		}
-		if d.FilePath != "" && (d.Type == protocol.ToolDetailEdit || d.Type == protocol.ToolDetailWrite) && r.Item.ToolStatus != protocol.ToolCallFailed && r.Item.ToolStatus != protocol.ToolCallCanceled {
-			files[d.FilePath] = fact{line: "- " + truncateRunes(d.FilePath, maxToolSummaryChars), at: i}
+		if len(fileFacts) < maxWorkStateFiles && d.FilePath != "" && (d.Type == protocol.ToolDetailEdit || d.Type == protocol.ToolDetailWrite) && r.Item.ToolStatus != protocol.ToolCallFailed && r.Item.ToolStatus != protocol.ToolCallCanceled {
+			if _, ok := seenFiles[d.FilePath]; !ok {
+				seenFiles[d.FilePath] = struct{}{}
+				fileFacts = append(fileFacts, "- "+truncateRunes(d.FilePath, maxToolSummaryChars))
+			}
 		}
-		if cmd := strings.Join(strings.Fields(d.Command), " "); cmd != "" {
-			line := "- " + clipMiddle(cmd, maxToolSummaryChars) + " (" + toolOutcome(r.Item) + ")"
-			commands[cmd] = fact{line: line, at: i}
+		if len(commandFacts) < maxWorkStateCommands && d.Command != "" {
+			if cmd := collapseSpaces(d.Command); cmd != "" {
+				if _, ok := seenCommands[cmd]; !ok {
+					seenCommands[cmd] = struct{}{}
+					commandFacts = append(commandFacts, "- "+clipMiddle(cmd, maxToolSummaryChars)+" ("+toolOutcome(r.Item)+")")
+				}
+			}
 		}
 	}
-	newestFirst := func(m map[string]fact, limit int) []fact {
-		out := make([]fact, 0, len(m))
-		for _, f := range m {
-			out = append(out, f)
-		}
-		slices.SortFunc(out, func(a, b fact) int { return b.at - a.at })
-		if len(out) > limit {
-			out = out[:limit]
-		}
-		return out
-	}
-	fileFacts := newestFirst(files, maxWorkStateFiles)
-	commandFacts := newestFirst(commands, maxWorkStateCommands)
 	if len(fileFacts) == 0 && len(commandFacts) == 0 {
 		return ""
 	}
@@ -294,14 +337,14 @@ func handoffWorkState(rows []protocol.TimelineRow, budget int) string {
 	const filesTitle = "\nChanged files:"
 	const commandsTitle = "\nCommands run:"
 	remaining := budget - len(title) - len(filesTitle) - len(commandsTitle)
-	take := func(facts []fact) []string {
+	take := func(facts []string) []string {
 		var lines []string
-		for _, f := range facts {
-			if len(f.line)+1 > remaining {
+		for _, line := range facts {
+			if len(line)+1 > remaining {
 				break
 			}
-			lines = append(lines, f.line)
-			remaining -= len(f.line) + 1
+			lines = append(lines, line)
+			remaining -= len(line) + 1
 		}
 		for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
 			lines[i], lines[j] = lines[j], lines[i]

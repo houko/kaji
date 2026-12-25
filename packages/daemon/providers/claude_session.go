@@ -55,6 +55,7 @@ type claudeTurn struct {
 	req            TurnRequest
 	sink           EventSink
 	result         TurnResult
+	lastText       strings.Builder
 	done           chan struct{}
 	err            error
 	autonomousDone func(TurnResult, error)
@@ -620,6 +621,9 @@ func (c *ClaudeProvider) sessionsForget(s *claudeSession) {
 // finishTurn settles turn; only the read loop calls it.
 func (s *claudeSession) finishTurn(turn *claudeTurn, err error) {
 	s.live = claudeLiveMessage{}
+	if turn.lastText.Len() > 0 {
+		turn.result.LastText = turn.lastText.String()
+	}
 	s.mu.Lock()
 	if s.turn == turn {
 		s.turn = nil
@@ -880,7 +884,7 @@ func (s *claudeSession) dispatch(turn *claudeTurn, typ string, ev map[string]any
 				if rest := s.live.rest(msgID, btype, t); rest != "" {
 					turn.sink.OnAssistantDelta(rest)
 				}
-				turn.result.LastText += t
+				turn.lastText.WriteString(t)
 			}
 		case typ == "assistant" && btype == "tool_use":
 			id, _ := block["id"].(string)

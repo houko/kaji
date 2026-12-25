@@ -19,6 +19,9 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 	pickerReady := core.NewSignal(cx, false)
 	cx.Effect(func() { g.html.Get(); run.Get(); pickerReady.Set(false) })
 	ready := func() bool { return g.html.Get() != "" && g.problem.Get() == "" }
+	submitted := core.NewMemo(cx, func() bool {
+		return app.NewDelivery(source, g.html.Get()).Submitted
+	})
 	wide := core.NewSignal(cx, false)
 	spacious := core.NewSignal(cx, false)
 	return core.View{Style: fill, OnLayout: func(b core.Bounds) { wide.Set(b.Size.Width >= 610); spacious.Set(b.Size.Width >= 800) }, Children: []core.Node{
@@ -61,7 +64,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 					return core.Text{TestID: "design-picker-ready", ContentFunc: func() string { return locales.DesignPick(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
 				}},
 				labelled(wide.Get, motion.Action{TestID: "design-implement", Size: ui.SizeSmall, Icon: lucide.ArrowUpRight, LabelFunc: func() string {
-					if app.NewDelivery(source, g.html.Get()).Submitted {
+					if submitted.Get() {
 						return locales.DeliveryReview(cx)
 					}
 					return locales.DesignImplement(cx)
