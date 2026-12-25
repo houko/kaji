@@ -1,0 +1,30 @@
+package usageview
+
+import (
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func TestHistoryBars(t *testing.T) {
+	days := protocol.UsageHistoryDays(time.Now(), 3)
+	bars := historyBars(&state.UsageHistoryView{Starts: days, History: protocol.UsageHistory{Rows: []protocol.UsageHistoryRow{
+		// The daemon answers in its own time zone.
+		{Start: days[0].UTC(), Provider: "codex", Turns: 1, InputTokens: 40, OutputTokens: 10},
+		{Start: days[2].UTC(), Provider: "codex", Turns: 1, InputTokens: 90, CachedInputTokens: 5000},
+		{Start: days[2].UTC(), Provider: "claude", Turns: 2, InputTokens: 100, OutputTokens: 10},
+	}}})
+	if len(bars) != 3 || bars[0].Share != .25 || bars[1].Turns != 0 || bars[1].Share != 0 || bars[2].Share != 1 || bars[2].Tokens() != 200 || bars[2].Turns != 3 {
+		t.Fatalf("bars = %+v", bars)
+	}
+}
+
+func TestCompactTokens(t *testing.T) {
+	for n, want := range map[int64]string{0: "0", 940: "940", 999: "999", 1000: "1.0k", 12_449: "12.4k", 99_960: "100k", 999_400: "999k", 999_600: "1.0M", 3_140_000: "3.1M", 2_000_000_000: "2.0B"} {
+		if got := CompactTokens(n); got != want {
+			t.Errorf("%d = %q, want %q", n, got, want)
+		}
+	}
+}

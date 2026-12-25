@@ -15,6 +15,7 @@ Agents you manage are now called sessions.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
 - Token counts now cover every request of a turn and list cached input on its own, so the token budgets of goals and child sessions count what the agent really used; budgets of Codex sessions run out sooner than before.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
+- The Usage window has a History tab with the tokens and spend of past turns by day, model and project, deleted sessions included; `kaji usage history` shows the same, and total tokens now count every turn from this version on.
 
 ## 0.1.1 - 2026-12-25
 
