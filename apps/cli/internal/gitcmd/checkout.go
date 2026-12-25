@@ -142,7 +142,7 @@ func NewCheckoutCmd() *cobra.Command {
 				var resp protocol.CommitDiffResponse
 				var err error
 				if commitPath != "" {
-					resp, err = cl.CommitFileDiff(ctx, cwd, args[0], commitPath)
+					resp, err = cl.CommitFileDiff(ctx, cwd, args[0], commitPath, "")
 				} else {
 					resp, err = cl.CommitDiff(ctx, cwd, args[0])
 				}

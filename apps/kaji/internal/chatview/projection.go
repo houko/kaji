@@ -76,6 +76,8 @@ type Entry struct {
 	Summary Summary
 	// Loading reports whether a group still has a call running.
 	Loading bool
+	// FirstReply and LastReply mark the replies that open and close what a turn shows of them: the first carries the speaker, the last the actions.
+	FirstReply, LastReply bool
 }
 
 // deliveredPromptTools are the tool calls the daemon projects from prompts it delivered, which start a turn as a user message does (Paseo protocol/timeline-turn.ts).
@@ -384,6 +386,12 @@ func Project(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, 
 
 // ProjectReading preserves the identity of a reader's open log while the enclosing turn completes. held reports the finished turns that stay as they were while they ran, by the sequences of their prompt and of their last row.
 func ProjectReading(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
+	out := project(rows, display, latestTurnOpen, expanded, pinned, held)
+	markReplies(out)
+	return out
+}
+
+func project(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
 	visible := make([]protocol.TimelineRow, 0, len(rows))
 	for _, r := range rows {
 		if !hiddenByApproval(r) {
@@ -406,6 +414,33 @@ func LastSequence(entries []Entry) int64 {
 		return 0
 	}
 	return entries[len(entries)-1].rep().Sequence
+}
+
+// markReplies sets FirstReply and LastReply. The summary row a folded turn leaves has no row of its own and belongs to the turn it follows.
+func markReplies(entries []Entry) {
+	var prev *protocol.TimelineRow
+	last := -1
+	end := func() {
+		if last >= 0 {
+			entries[last].LastReply = true
+		}
+		last = -1
+	}
+	for i := range entries {
+		row := entries[i].rep()
+		if row == nil {
+			continue
+		}
+		if isTurnBoundary(prev, row) {
+			end()
+		}
+		prev = row
+		if isReply(entries[i]) {
+			entries[i].FirstReply = last < 0
+			last = i
+		}
+	}
+	end()
 }
 
 // Prompts returns the user messages of a timeline, oldest first, for the outline rail.
