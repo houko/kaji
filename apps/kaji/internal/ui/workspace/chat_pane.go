@@ -337,7 +337,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 func sentPicture(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment) core.Node {
 	return motion.Button{
 		TestID:    "sent-picture",
-		LabelFunc: func() string { return nonEmpty(att.Name, filepath.Base(att.Path)) },
+		LabelFunc: func() string { return pictureName(cx, att) },
 		OnPress:   func(core.PressEvent) { app.LightboxAttachment.Set(&att) },
 		Style:     core.Style{CornerRadius: 8, Overflow: core.Hidden, FlexShrink: core.NoShrink},
 		Children:  []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pt(120), Height: core.Pt(80)}, core.Cover)},

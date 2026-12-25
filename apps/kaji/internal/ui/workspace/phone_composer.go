@@ -644,6 +644,14 @@ func IsPicture(att protocol.AgentAttachment) bool {
 	return att.Type == "image" || strings.HasPrefix(strings.ToLower(att.MimeType), "image/")
 }
 
+// pictureName is what assistive technology calls a picture. A client may send one without its name, or its data alone.
+func pictureName(cx *core.Scope, att protocol.AgentAttachment) string {
+	if att.Name == "" && att.Path == "" {
+		return locales.LightboxTitle(cx)
+	}
+	return cmp.Or(att.Name, path.Base(att.Path))
+}
+
 // HostImage is a picture an attachment carries, or keeps in the workspace.
 func HostImage(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment, style core.Style, fit core.ResizeMode) core.Node {
 	colors := phone.ColorsOf(cx)
@@ -656,8 +664,8 @@ func HostImage(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment
 	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil && att.Path != "" && len(data.GetUntracked()) == 0 {
 		hostImageData(cx, app, ws.Cwd, att.Path, data.Set)
 	}
-	return core.Show{When: func() bool { return len(data.Get()) > 0 }, Then: func(*core.Scope) core.Node {
-		return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: fit, Style: style, Label: att.Name}
+	return core.Show{When: func() bool { return len(data.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: fit, Style: style, LabelFunc: func() string { return pictureName(cx, att) }}
 	}, Else: func(*core.Scope) core.Node {
 		return core.View{Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{theme.Icon(lucide.Image, 22, colors.Faint)}}
 	}}

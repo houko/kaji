@@ -448,7 +448,7 @@ func phoneBubble(cx *core.Scope, text func() string, above func(*core.Scope) cor
 func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment) core.Node {
 	colors := phone.ColorsOf(cx)
 	if att.Type == "image" {
-		return base.Button{TestID: "thread-image", LabelFunc: func() string { return att.Name }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phone.Pressed(cx),
+		return base.Button{TestID: "thread-image", LabelFunc: func() string { return pictureName(cx, att) }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phone.Pressed(cx),
 			Children: []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
 	}
 	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
