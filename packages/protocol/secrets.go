@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Write-only secrets (Amp's secret redaction, Alma's write-only API keys): values the daemon keeps encrypted, injects into agents, terminals and scripts as environment variables and masks as [REDACTED:NAME] wherever they would show. No message ever carries a value back to a client: there is no get, and lists and replies carry names only.
+// Write-only secrets (Amp's secret redaction, Alma's write-only API keys): values the daemon keeps encrypted, injects into sessions, terminals and scripts as environment variables and masks as [REDACTED:NAME] wherever they would show. No message ever carries a value back to a client: there is no get, and lists and replies carry names only.
 const (
 	MsgSecretListReq    = "secret.list.request"
 	MsgSecretListResp   = "secret.list.response"

@@ -22,7 +22,7 @@ type PromptAction int
 const (
 	// PromptInsert renders the prompt into the composer on screen.
 	PromptInsert PromptAction = iota
-	// PromptRun sends the prompt to the agent on screen, or starts an agent with it from a new-agent draft.
+	// PromptRun sends the prompt to the session on screen, or starts a session with it from a new-session draft.
 	PromptRun
 )
 
@@ -271,14 +271,14 @@ func byteAt(s string, i int) byte {
 	return s[i]
 }
 
-// run sends the form's prompt to the agent on screen, or starts an agent in the selected workspace with the composer's provider, model, mode and thinking level as defaults for those the prompt leaves out.
+// run sends the form's prompt to the session on screen, or starts a session in the selected workspace with the composer's provider, model, mode and thinking level as defaults for those the prompt leaves out.
 func (p *PromptsState) run(form PromptForm) {
 	s := p.app
 	req := protocol.PromptRunRequest{Name: form.Prompt.Name, Fields: form.Values}
-	if agentID := s.SelectedAgentID.GetUntracked(); agentID != "" {
-		req.AgentID = agentID
+	if sessionID := s.SelectedSessionID.GetUntracked(); sessionID != "" {
+		req.SessionID = sessionID
 	} else {
-		req.NewAgent = true
+		req.NewSession = true
 		req.WorkspaceID = s.SelectedWorkspaceID.GetUntracked()
 		req.ProfileID = s.SelectedProfileID.GetUntracked()
 		req.Defaults = protocol.PromptRunSettings{
@@ -304,9 +304,9 @@ func (p *PromptsState) run(form PromptForm) {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.upsertAgent(res.Agent)
-			if res.Created && s.SelectedWorkspaceID.GetUntracked() == res.Agent.WorkspaceID {
-				s.SelectAgent(res.Agent.ID)
+			s.upsertSession(res.Session)
+			if res.Created && s.SelectedWorkspaceID.GetUntracked() == res.Session.WorkspaceID {
+				s.SelectSession(res.Session.ID)
 			}
 		})
 	}()

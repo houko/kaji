@@ -196,9 +196,9 @@ func DefaultStudioHireLook(room string, staff []StudioEmployee) int {
 }
 
 type StudioStep struct {
-	Room    string `json:"room"`
-	AgentID string `json:"agentId"`
-	Report  string `json:"report,omitempty"`
+	Room      string `json:"room"`
+	SessionID string `json:"sessionId"`
+	Report    string `json:"report,omitempty"`
 }
 
 type StudioHire struct {
@@ -212,13 +212,13 @@ type StudioHire struct {
 	Department string `json:"department,omitempty"`
 	Role       string `json:"role"`
 	Task       string `json:"task"`
-	AgentID    string `json:"agentId,omitempty"`
+	SessionID  string `json:"sessionId,omitempty"`
 	Report     string `json:"report,omitempty"`
 }
 
 // StudioCharge records only the provider-reported increase for one settled turn.
 type StudioCharge struct {
-	AgentID   string    `json:"agentId,omitempty"`
+	SessionID string    `json:"sessionId,omitempty"`
 	Model     string    `json:"model,omitempty"`
 	Provider  string    `json:"provider,omitempty"`
 	ElapsedMS int64     `json:"elapsedMs,omitempty"`
@@ -303,7 +303,7 @@ type StudioTask struct {
 	DependsOn   []int  `json:"dependsOn,omitempty"`
 	Status      string `json:"status"`
 	EmployeeID  string `json:"employeeId,omitempty"`
-	AgentID     string `json:"agentId,omitempty"`
+	SessionID   string `json:"sessionId,omitempty"`
 	WorkspaceID string `json:"workspaceId,omitempty"`
 	Branch      string `json:"branch,omitempty"`
 	Base        string `json:"base,omitempty"`

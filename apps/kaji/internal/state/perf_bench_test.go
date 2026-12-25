@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func makeBenchTimeline(agentID string, turns, rowsPerTurn int) []protocol.TimelineRow {
+func makeBenchTimeline(sessionID string, turns, rowsPerTurn int) []protocol.TimelineRow {
 	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	rows := make([]protocol.TimelineRow, 0, turns*rowsPerTurn)
 	var seq int64 = 1
@@ -20,7 +20,7 @@ func makeBenchTimeline(agentID string, turns, rowsPerTurn int) []protocol.Timeli
 			endRef = ""
 		}
 		rows = append(rows, protocol.TimelineRow{
-			AgentID:   agentID,
+			SessionID: sessionID,
 			Epoch:     1,
 			Sequence:  seq,
 			Timestamp: t0.Add(time.Duration(seq) * time.Second),
@@ -45,7 +45,7 @@ func makeBenchTimeline(agentID string, turns, rowsPerTurn int) []protocol.Timeli
 				item = protocol.TimelineItem{Type: protocol.TimelineReasoning, TurnID: turnID, Text: "Analyzing dependencies..."}
 			}
 			rows = append(rows, protocol.TimelineRow{
-				AgentID:   agentID,
+				SessionID: sessionID,
 				Epoch:     1,
 				Sequence:  seq,
 				Timestamp: t0.Add(time.Duration(seq) * time.Second),
@@ -54,7 +54,7 @@ func makeBenchTimeline(agentID string, turns, rowsPerTurn int) []protocol.Timeli
 			seq++
 		}
 		rows = append(rows, protocol.TimelineRow{
-			AgentID:   agentID,
+			SessionID: sessionID,
 			Epoch:     1,
 			Sequence:  seq,
 			Timestamp: t0.Add(time.Duration(seq) * time.Second),
@@ -70,7 +70,7 @@ func makeBenchTimeline(agentID string, turns, rowsPerTurn int) []protocol.Timeli
 	return rows
 }
 
-func makeBenchFleet(nProjects, nWorkspaces, nAgents int) ([]protocol.Project, []protocol.Workspace, []protocol.AgentSnapshot) {
+func makeBenchFleet(nProjects, nWorkspaces, nSessions int) ([]protocol.Project, []protocol.Workspace, []protocol.SessionSnapshot) {
 	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	projects := make([]protocol.Project, nProjects)
 	for i := 0; i < nProjects; i++ {
@@ -109,46 +109,46 @@ func makeBenchFleet(nProjects, nWorkspaces, nAgents int) ([]protocol.Project, []
 			UpdatedAt:         t0.Add(-time.Duration(i) * time.Second),
 		}
 	}
-	agents := make([]protocol.AgentSnapshot, nAgents)
-	for i := 0; i < nAgents; i++ {
+	sessions := make([]protocol.SessionSnapshot, nSessions)
+	for i := 0; i < nSessions; i++ {
 		wsIdx := i % nWorkspaces
 		wsID := workspaces[wsIdx].ID
 		var parentID string
 		if i >= nWorkspaces {
-			parentID = fmt.Sprintf("ag-%d", i-nWorkspaces)
+			parentID = fmt.Sprintf("se-%d", i-nWorkspaces)
 		}
-		status := protocol.AgentStatusIdle
+		status := protocol.SessionStatusIdle
 		attn := false
 		reason := ""
-		var perms []protocol.AgentPermissionRequest
-		var quests []protocol.AgentQuestionRequest
+		var perms []protocol.SessionPermissionRequest
+		var quests []protocol.SessionQuestionRequest
 		switch i % 10 {
 		case 0:
-			status = protocol.AgentStatusRunning
+			status = protocol.SessionStatusRunning
 			attn = true
 			reason = protocol.AttentionPermission
-			perms = []protocol.AgentPermissionRequest{{ID: fmt.Sprintf("perm-%d", i), ToolName: "Bash", Command: "go test ./...", CreatedAt: t0.Add(time.Duration(i) * time.Second)}}
+			perms = []protocol.SessionPermissionRequest{{ID: fmt.Sprintf("perm-%d", i), ToolName: "Bash", Command: "go test ./...", CreatedAt: t0.Add(time.Duration(i) * time.Second)}}
 		case 1:
-			status = protocol.AgentStatusRunning
+			status = protocol.SessionStatusRunning
 			attn = true
 			reason = "question:clarify"
-			quests = []protocol.AgentQuestionRequest{{ID: fmt.Sprintf("q-%d", i), Title: "Choose option", CreatedAt: t0.Add(time.Duration(i) * time.Second)}}
+			quests = []protocol.SessionQuestionRequest{{ID: fmt.Sprintf("q-%d", i), Title: "Choose option", CreatedAt: t0.Add(time.Duration(i) * time.Second)}}
 		case 2:
-			status = protocol.AgentStatusError
+			status = protocol.SessionStatusError
 			attn = true
 			reason = protocol.AttentionError
 		case 3, 4:
-			status = protocol.AgentStatusRunning
+			status = protocol.SessionStatusRunning
 		case 5, 6:
-			status = protocol.AgentStatusIdle
+			status = protocol.SessionStatusIdle
 			attn = true
 			reason = protocol.AttentionFinished
 		}
-		agents[i] = protocol.AgentSnapshot{
-			ID:                 fmt.Sprintf("ag-%d", i),
+		sessions[i] = protocol.SessionSnapshot{
+			ID:                 fmt.Sprintf("se-%d", i),
 			WorkspaceID:        wsID,
-			ParentAgentID:      parentID,
-			Title:              fmt.Sprintf("Agent %d", i),
+			ParentSessionID:    parentID,
+			Title:              fmt.Sprintf("Session %d", i),
 			Provider:           "claude",
 			Model:              "claude-sonnet",
 			Status:             status,
@@ -156,14 +156,14 @@ func makeBenchFleet(nProjects, nWorkspaces, nAgents int) ([]protocol.Project, []
 			AttentionReason:    reason,
 			PendingPermissions: perms,
 			PendingQuestions:   quests,
-			LastAssistantText:  fmt.Sprintf("Summary output for agent %d in workspace %s", i, wsID),
+			LastAssistantText:  fmt.Sprintf("Summary output for session %d in workspace %s", i, wsID),
 			LastSequence:       int64(20 + i%50),
 			Epoch:              1,
 			Sequence:           int64(i + 1),
 			UpdatedAt:          t0.Add(time.Duration(i) * time.Second),
 		}
 	}
-	return projects, workspaces, agents
+	return projects, workspaces, sessions
 }
 
 func newBenchAppState(b *testing.B) (*AppState, *core.Scope) {
@@ -179,13 +179,13 @@ func newBenchAppState(b *testing.B) (*AppState, *core.Scope) {
 
 func BenchmarkStreamDeltaIngest_2000Rows(b *testing.B) {
 	s, _ := newBenchAppState(b)
-	agentID := "ag-0"
-	base := makeBenchTimeline(agentID, 100, 20) // 2,000 rows
+	sessionID := "se-0"
+	base := makeBenchTimeline(sessionID, 100, 20) // 2,000 rows
 	lastSeq := base[len(base)-1].Sequence
-	s.SelectedAgentID.Set(agentID)
-	s.TimelineSignal(agentID).Set(base)
+	s.SelectedSessionID.Set(sessionID)
+	s.TimelineSignal(sessionID).Set(base)
 	s.tsync.mu.Lock()
-	s.tsync.windows[agentID] = &timelineWindow{
+	s.tsync.windows[sessionID] = &timelineWindow{
 		epoch:         1,
 		endSeq:        lastSeq,
 		unsettledFrom: lastSeq,
@@ -200,9 +200,9 @@ func BenchmarkStreamDeltaIngest_2000Rows(b *testing.B) {
 		// Alternate between streaming chunks updating the active tail row (95%)
 		// and occasional new row appends/settles (5%)
 		row := protocol.TimelineRow{
-			AgentID:  agentID,
-			Epoch:    1,
-			Sequence: lastSeq,
+			SessionID: sessionID,
+			Epoch:     1,
+			Sequence:  lastSeq,
 			Item: protocol.TimelineItem{
 				Type:      protocol.TimelineAssistantMessage,
 				TurnID:    "turn-99",
@@ -210,10 +210,10 @@ func BenchmarkStreamDeltaIngest_2000Rows(b *testing.B) {
 				Streaming: i%20 != 19,
 			},
 		}
-		s.applyStreamEvent(protocol.AgentStreamEvent{
-			Type:    protocol.StreamTimeline,
-			AgentID: agentID,
-			Row:     &row,
+		s.applyStreamEvent(protocol.SessionStreamEvent{
+			Type:      protocol.StreamTimeline,
+			SessionID: sessionID,
+			Row:       &row,
 		})
 	}
 }
@@ -222,13 +222,13 @@ func BenchmarkStreamDeltaIngest_5000DeltasBatch(b *testing.B) {
 	for n := 0; n < b.N; n++ {
 		b.StopTimer()
 		s, cx := newBenchAppState(b)
-		agentID := "ag-0"
-		base := makeBenchTimeline(agentID, 100, 20) // 2,000 rows
+		sessionID := "se-0"
+		base := makeBenchTimeline(sessionID, 100, 20) // 2,000 rows
 		lastSeq := base[len(base)-1].Sequence
-		s.SelectedAgentID.Set(agentID)
-		s.TimelineSignal(agentID).Set(base)
+		s.SelectedSessionID.Set(sessionID)
+		s.TimelineSignal(sessionID).Set(base)
 		s.tsync.mu.Lock()
-		s.tsync.windows[agentID] = &timelineWindow{
+		s.tsync.windows[sessionID] = &timelineWindow{
 			epoch:         1,
 			endSeq:        lastSeq,
 			unsettledFrom: lastSeq,
@@ -243,9 +243,9 @@ func BenchmarkStreamDeltaIngest_5000DeltasBatch(b *testing.B) {
 			if i > 0 && i%250 == 0 {
 				// Settle previous row and append next row
 				settled := protocol.TimelineRow{
-					AgentID:  agentID,
-					Epoch:    1,
-					Sequence: lastSeq,
+					SessionID: sessionID,
+					Epoch:     1,
+					Sequence:  lastSeq,
 					Item: protocol.TimelineItem{
 						Type:      protocol.TimelineAssistantMessage,
 						TurnID:    "turn-99",
@@ -253,14 +253,14 @@ func BenchmarkStreamDeltaIngest_5000DeltasBatch(b *testing.B) {
 						Streaming: false,
 					},
 				}
-				s.applyStreamEvent(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, AgentID: agentID, Row: &settled})
+				s.applyStreamEvent(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: sessionID, Row: &settled})
 				lastSeq++
 				seq = lastSeq
 			}
 			row := protocol.TimelineRow{
-				AgentID:  agentID,
-				Epoch:    1,
-				Sequence: seq,
+				SessionID: sessionID,
+				Epoch:     1,
+				Sequence:  seq,
 				Item: protocol.TimelineItem{
 					Type:      protocol.TimelineAssistantMessage,
 					TurnID:    "turn-99",
@@ -268,7 +268,7 @@ func BenchmarkStreamDeltaIngest_5000DeltasBatch(b *testing.B) {
 					Streaming: streaming,
 				},
 			}
-			s.applyStreamEvent(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, AgentID: agentID, Row: &row})
+			s.applyStreamEvent(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: sessionID, Row: &row})
 		}
 		b.StopTimer()
 		cx.Dispose()
@@ -277,46 +277,46 @@ func BenchmarkStreamDeltaIngest_5000DeltasBatch(b *testing.B) {
 
 func BenchmarkSubagentStreamDeltaIngest_1000Rows(b *testing.B) {
 	s, _ := newBenchAppState(b)
-	base := makeBenchTimeline("ag-0", 50, 20) // 1,000 rows
+	base := makeBenchTimeline("se-0", 50, 20) // 1,000 rows
 	lastSeq := base[len(base)-1].Sequence
-	s.SubagentTimelineSignal("ag-0", "sub-1").Set(base)
+	s.SubagentTimelineSignal("se-0", "sub-1").Set(base)
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		row := protocol.TimelineRow{
-			AgentID:  "ag-0",
-			Epoch:    1,
-			Sequence: lastSeq,
+			SessionID: "se-0",
+			Epoch:     1,
+			Sequence:  lastSeq,
 			Item: protocol.TimelineItem{
 				Type:      protocol.TimelineAssistantMessage,
 				Text:      "Subagent token...",
 				Streaming: true,
 			},
 		}
-		s.applyStreamEvent(protocol.AgentStreamEvent{
+		s.applyStreamEvent(protocol.SessionStreamEvent{
 			Type:       protocol.StreamTimeline,
-			AgentID:    "ag-0",
+			SessionID:  "se-0",
 			SubagentID: "sub-1",
 			Row:        &row,
 		})
 	}
 }
 
-func BenchmarkUpsertAgent_200WS_500Agents(b *testing.B) {
+func BenchmarkUpsertSession_200WS_500Sessions(b *testing.B) {
 	s, _ := newBenchAppState(b)
-	projects, workspaces, agents := makeBenchFleet(10, 200, 500)
+	projects, workspaces, sessions := makeBenchFleet(10, 200, 500)
 	s.Projects.Set(projects)
 	s.Workspaces.Set(workspaces)
-	s.Agents.Set(agents)
+	s.Sessions.Set(sessions)
 	s.SelectedWorkspaceID.Set("ws-0")
-	s.SelectedAgentID.Set("ag-0")
+	s.SelectedSessionID.Set("se-0")
 	// Mark 50 workspaces completed
 	marks := make(map[string]string, 50)
 	host := s.ActiveHostID.GetUntracked()
 	for i := 100; i < 150; i++ {
 		wsID := fmt.Sprintf("ws-%d", i)
-		if stamp, ok := completionStamp(wsID, agents); ok {
+		if stamp, ok := completionStamp(wsID, sessions); ok {
 			marks[hostDraftKey(host, wsID)] = stamp
 		}
 	}
@@ -325,23 +325,23 @@ func BenchmarkUpsertAgent_200WS_500Agents(b *testing.B) {
 	_ = s.Home.Sections.Get()
 	_ = s.Slot.Cards.Get()
 
-	target := agents[250]
+	target := sessions[250]
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		target.Sequence++
 		target.LastSequence++
 		target.UpdatedAt = target.UpdatedAt.Add(time.Millisecond)
-		s.upsertAgent(target)
+		s.upsertSession(target)
 	}
 }
 
-func BenchmarkSidebarSections_ProjectGrouped_200WS_500Agents(b *testing.B) {
+func BenchmarkSidebarSections_ProjectGrouped_200WS_500Sessions(b *testing.B) {
 	s, _ := newBenchAppState(b)
-	projects, workspaces, agents := makeBenchFleet(10, 200, 500)
+	projects, workspaces, sessions := makeBenchFleet(10, 200, 500)
 	s.Projects.Set(projects)
 	s.Workspaces.Set(workspaces)
-	s.Agents.Set(agents)
+	s.Sessions.Set(sessions)
 	_ = s.Shell.SidebarGrouping.Set(SidebarGroupProject)
 	_ = s.Shell.SidebarNested.Set(true)
 	s.SidebarActiveFirst.Set(true)
@@ -357,12 +357,12 @@ func BenchmarkSidebarSections_ProjectGrouped_200WS_500Agents(b *testing.B) {
 	}
 }
 
-func BenchmarkInboxSections_200WS_500Agents(b *testing.B) {
+func BenchmarkInboxSections_200WS_500Sessions(b *testing.B) {
 	s, _ := newBenchAppState(b)
-	projects, workspaces, agents := makeBenchFleet(10, 200, 500)
+	projects, workspaces, sessions := makeBenchFleet(10, 200, 500)
 	s.Projects.Set(projects)
 	s.Workspaces.Set(workspaces)
-	s.Agents.Set(agents)
+	s.Sessions.Set(sessions)
 	_ = s.Shell.SidebarGrouping.Set(SidebarGroupStatus)
 	_ = s.Shell.HiddenProvenance.Set([]string{SidebarHideAutomation})
 	// Mark idle workspaces completed
@@ -370,7 +370,7 @@ func BenchmarkInboxSections_200WS_500Agents(b *testing.B) {
 	host := s.ActiveHostID.GetUntracked()
 	for i := 0; i < 200; i++ {
 		wsID := fmt.Sprintf("ws-%d", i)
-		if stamp, ok := completionStamp(wsID, agents); ok {
+		if stamp, ok := completionStamp(wsID, sessions); ok {
 			marks[hostDraftKey(host, wsID)] = stamp
 		}
 	}
@@ -386,12 +386,12 @@ func BenchmarkInboxSections_200WS_500Agents(b *testing.B) {
 	}
 }
 
-func BenchmarkBuildInbox_WithQuery_200WS_500Agents(b *testing.B) {
-	_, workspaces, agents := makeBenchFleet(10, 200, 500)
+func BenchmarkBuildInbox_WithQuery_200WS_500Sessions(b *testing.B) {
+	_, workspaces, sessions := makeBenchFleet(10, 200, 500)
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	in := InboxInput{
 		Workspaces: workspaces,
-		Agents:     agents,
+		Sessions:   sessions,
 		Query:      "summary output",
 		Now:        now,
 	}
@@ -405,58 +405,58 @@ func BenchmarkBuildInbox_WithQuery_200WS_500Agents(b *testing.B) {
 	}
 }
 
-func BenchmarkHomeView_200WS_500Agents(b *testing.B) {
-	_, workspaces, agents := makeBenchFleet(10, 200, 500)
+func BenchmarkHomeView_200WS_500Sessions(b *testing.B) {
+	_, workspaces, sessions := makeBenchFleet(10, 200, 500)
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	ranking := RankWorkspaces(workspaces, agents, now)
+	ranking := RankWorkspaces(workspaces, sessions, now)
 	sections := HomeSections(ranking)
 	expanded := []string{HomeMoreKey(HomeNeedsYou), HomeMoreKey(HomeReady)}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		view := HomeView(sections, ranking, agents, nil, expanded)
+		view := HomeView(sections, ranking, sessions, nil, expanded)
 		if len(view) == 0 {
 			b.Fatal("expected home view")
 		}
 	}
 }
 
-func BenchmarkRankWorkspaces_200WS_500Agents(b *testing.B) {
-	_, workspaces, agents := makeBenchFleet(10, 200, 500)
+func BenchmarkRankWorkspaces_200WS_500Sessions(b *testing.B) {
+	_, workspaces, sessions := makeBenchFleet(10, 200, 500)
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		ranked := RankWorkspaces(workspaces, agents, now)
+		ranked := RankWorkspaces(workspaces, sessions, now)
 		if len(ranked) != len(workspaces) {
 			b.Fatal("unexpected length")
 		}
 	}
 }
 
-func BenchmarkBadgeCount_200WS_500Agents(b *testing.B) {
-	_, workspaces, agents := makeBenchFleet(10, 200, 500)
+func BenchmarkBadgeCount_200WS_500Sessions(b *testing.B) {
+	_, workspaces, sessions := makeBenchFleet(10, 200, 500)
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if BadgeCount(workspaces, agents, now) == 0 {
+		if BadgeCount(workspaces, sessions, now) == 0 {
 			b.Fatal("expected non-zero badge count")
 		}
 	}
 }
 
-func BenchmarkBuildControlList_200WS_500Agents(b *testing.B) {
-	_, workspaces, agents := makeBenchFleet(10, 200, 500)
+func BenchmarkBuildControlList_200WS_500Sessions(b *testing.B) {
+	_, workspaces, sessions := makeBenchFleet(10, 200, 500)
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	clock := NewTurnClock()
 	in := ControlInput{
 		Origin:     "local",
 		Workspaces: workspaces,
-		Agents:     agents,
+		Sessions:   sessions,
 		Clock:      clock,
 		Now:        now,
 	}
@@ -474,12 +474,12 @@ func BenchmarkBuildControlList_200WS_500Agents(b *testing.B) {
 	}
 }
 
-func BenchmarkSwitchWorkspace_200WS_500Agents(b *testing.B) {
+func BenchmarkSwitchWorkspace_200WS_500Sessions(b *testing.B) {
 	s, _ := newBenchAppState(b)
-	projects, workspaces, agents := makeBenchFleet(10, 200, 500)
+	projects, workspaces, sessions := makeBenchFleet(10, 200, 500)
 	s.Projects.Set(projects)
 	s.Workspaces.Set(workspaces)
-	s.Agents.Set(agents)
+	s.Sessions.Set(sessions)
 	s.SelectWorkspace("ws-0")
 
 	b.ReportAllocs()

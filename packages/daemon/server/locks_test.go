@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func TestAgentLocksAcrossWorktreesAndRestart(t *testing.T) {
+func TestSessionLocksAcrossWorktreesAndRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	repo := filepath.Join(t.TempDir(), "app")
@@ -39,7 +39,7 @@ func TestAgentLocksAcrossWorktreesAndRestart(t *testing.T) {
 	}
 	d, cl := start()
 	create := func(cwd string) string {
-		ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: cwd, Config: protocol.AgentConfig{Provider: "demo"}})
+		ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: cwd, Config: protocol.SessionConfig{Provider: "demo"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -47,11 +47,11 @@ func TestAgentLocksAcrossWorktreesAndRestart(t *testing.T) {
 	}
 	a, b := create(repo), create(other)
 
-	first, err := cl.AcquireAgentLock(ctx, protocol.AgentLockRequest{AgentID: a, Reason: "merge"})
+	first, err := cl.AcquireSessionLock(ctx, protocol.SessionLockRequest{SessionID: a, Reason: "merge"})
 	if err != nil || !first.Acquired {
 		t.Fatalf("first: %+v %v", first, err)
 	}
-	second, err := cl.AcquireAgentLock(ctx, protocol.AgentLockRequest{AgentID: b})
+	second, err := cl.AcquireSessionLock(ctx, protocol.SessionLockRequest{SessionID: b})
 	if err != nil || second.Acquired || second.Position != 1 || second.Lock.Repo != first.Lock.Repo {
 		t.Fatalf("a worktree shares the lock of its repository: %+v %v", second, err)
 	}
@@ -60,16 +60,16 @@ func TestAgentLocksAcrossWorktreesAndRestart(t *testing.T) {
 	d.Close()
 	_, cl = start()
 	defer cl.Close()
-	list, err := cl.ListAgentLocks(ctx)
-	if err != nil || len(list) != 1 || list[0].Holder.AgentID != a || list[0].Holder.Reason != "merge" || len(list[0].Queue) != 1 {
+	list, err := cl.ListSessionLocks(ctx)
+	if err != nil || len(list) != 1 || list[0].Holder.SessionID != a || list[0].Holder.Reason != "merge" || len(list[0].Queue) != 1 {
 		t.Fatalf("after a restart: %+v %v", list, err)
 	}
 
-	if _, err := cl.ArchiveAgent(ctx, a, true); err != nil {
+	if _, err := cl.ArchiveSession(ctx, a, true); err != nil {
 		t.Fatal(err)
 	}
 	for {
-		tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: b, Limit: 50})
+		tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: b, Limit: 50})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,14 +78,14 @@ func TestAgentLocksAcrossWorktreesAndRestart(t *testing.T) {
 		}
 		if ctx.Err() != nil {
 			raw, _ := json.Marshal(tl.Rows)
-			t.Fatalf("the waiting agent was not woken: %s", raw)
+			t.Fatalf("the waiting session was not woken: %s", raw)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if list, err = cl.ListAgentLocks(ctx); err != nil || len(list) != 1 || list[0].Holder.AgentID != b {
+	if list, err = cl.ListSessionLocks(ctx); err != nil || len(list) != 1 || list[0].Holder.SessionID != b {
 		t.Fatalf("after archiving the holder: %+v %v", list, err)
 	}
-	res, err := cl.ReleaseAgentLock(ctx, protocol.AgentLockRequest{Cwd: repo})
+	res, err := cl.ReleaseSessionLock(ctx, protocol.SessionLockRequest{Cwd: repo})
 	if err != nil || !res.Released || res.Next != nil {
 		t.Fatalf("user release: %+v %v", res, err)
 	}

@@ -101,9 +101,9 @@ func TestCLIContract(t *testing.T) {
 	testGit(t, repo, "remote", "remove", "origin")
 	testGit(t, repo, "switch", "-q", "-c", "work")
 	var run struct {
-		AgentID string `json:"agentId"`
+		SessionID string `json:"sessionId"`
 	}
-	if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "run", "--provider", "demo", "--cwd", dir, "hello")), &run); err != nil || run.AgentID == "" {
+	if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "run", "--provider", "demo", "--cwd", dir, "hello")), &run); err != nil || run.SessionID == "" {
 		t.Fatalf("run: %+v %v", run, err)
 	}
 	for _, args := range [][]string{
@@ -111,7 +111,7 @@ func TestCLIContract(t *testing.T) {
 		{"host", "rm", host.ID},
 		{"checkout", "merge-from-base", "--cwd", repo, "--base", "main"},
 		{"checkout", "rename-branch", "--cwd", repo, "renamed"},
-		{"stop", strings.TrimPrefix(run.AgentID, "ag-")[:6]},
+		{"stop", strings.TrimPrefix(run.SessionID, "se-")[:6]},
 	} {
 		if out := runCLICapture(t, d.Addr(), args...); !json.Valid([]byte(out)) {
 			t.Errorf("kaji %v prints no JSON: %s", args, out)
@@ -276,14 +276,14 @@ func TestAttachJSON(t *testing.T) {
 	}
 	defer d.Close()
 	var run struct {
-		AgentID string `json:"agentId"`
+		SessionID string `json:"sessionId"`
 	}
-	if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "hello")), &run); err != nil || run.AgentID == "" {
+	if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "hello")), &run); err != nil || run.SessionID == "" {
 		t.Fatalf("run: %+v %v", run, err)
 	}
 	// attach follows until the connection ends.
 	time.AfterFunc(2*time.Second, func() { d.Close() })
-	out, _ := runCLI(t, "--host", d.Addr(), "--json", "attach", run.AgentID)
+	out, _ := runCLI(t, "--host", d.Addr(), "--json", "attach", run.SessionID)
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	for _, line := range lines {
 		if !json.Valid([]byte(line)) {

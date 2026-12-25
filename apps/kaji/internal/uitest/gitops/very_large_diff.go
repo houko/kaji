@@ -67,15 +67,15 @@ func VeryLargeDiff(t *testing.T) {
 		write(f.name, table(f.rows, 125))
 	}
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           repo,
-		Title:         "Raise prices",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Raise prices"},
-		InitialPrompt: "Summarize this workspace",
+		Cwd:            repo,
+		Title:          "Raise prices",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Raise prices"},
+		InitialPrompt:  "Summarize this workspace",
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, res.Session.ID, 20000); err != nil {
 		t.Fatal(err)
 	}
 	wsID := res.Workspace.ID

@@ -61,7 +61,7 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		return nil
 	}
 	if env.Type == protocol.EnvelopeHello {
-		d.send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ServerID: "fake"})
+		d.send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake"})
 		return nil
 	}
 	var sm protocol.SessionMessage
@@ -86,10 +86,10 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 	case protocol.MsgCheckoutBranchesReq:
 		reply.Data, _ = json.Marshal([]string{"branch-" + name})
 	case protocol.MsgProfileListReq:
-		reply.Data, _ = json.Marshal([]protocol.AgentProfile{{ID: "reviewer"}})
+		reply.Data, _ = json.Marshal([]protocol.SessionProfile{{ID: "reviewer"}})
 	case protocol.MsgWorkflowListReq:
 		reply.Data, _ = json.Marshal([]protocol.WorkflowSpec{{ID: "release"}})
-	case protocol.MsgAbortAgentReq:
+	case protocol.MsgAbortSessionReq:
 		reply.Data = []byte(`{"aborted":true}`)
 	default:
 		reply.Type, reply.Error = protocol.MsgRPCError, "not supported"
@@ -173,7 +173,7 @@ func startSurfaceApp(t *testing.T) (*nsgotest.App, *AppState, *surfaceDaemon) {
 	s.client = cl
 	s.mu.Unlock()
 	s.Workspaces.Set([]protocol.Workspace{{ID: "a", Cwd: "/a"}, {ID: "b", Cwd: "/b"}, {ID: "empty", Cwd: "/empty"}})
-	s.Agents.Set([]protocol.AgentSnapshot{{ID: "agent-a", WorkspaceID: "a", Status: protocol.AgentStatusRunning}})
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-a", WorkspaceID: "a", Status: protocol.SessionStatusRunning}})
 	app.Settle()
 	return app, s, d
 }
@@ -358,7 +358,7 @@ func TestFailedRefreshKeepsProfilesAndWorkflows(t *testing.T) {
 func TestStopThatFailsSaysSo(t *testing.T) {
 	app, s, d := startSurfaceApp(t)
 	s.SelectWorkspace("a")
-	d.fail("the agent does not answer", protocol.MsgAbortAgentReq)
-	s.StopActiveAgent()
-	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:the agent does not answer") })
+	d.fail("the session does not answer", protocol.MsgAbortSessionReq)
+	s.StopActiveSession()
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:the session does not answer") })
 }

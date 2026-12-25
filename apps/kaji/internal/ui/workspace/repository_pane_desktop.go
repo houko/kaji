@@ -40,7 +40,7 @@ type repositoryPane struct {
 	// open is the view of the workspace whose repository tab is open, kept while another tab shows, and failed why its repository could not be read.
 	open   *core.Signal[*openRepository]
 	failed *core.Signal[string]
-	// holds are the operations waiting for the user to let them run beside an agent, the first one asked about.
+	// holds are the operations waiting for the user to let them run beside a session, the first one asked about.
 	holds *core.Signal[[]*repositoryHold]
 	// layout is the view's own state as JSON.
 	layout *core.Persisted[string]
@@ -54,7 +54,7 @@ type openRepository struct {
 	top, prefix string
 	// begun is the write of the view that was let run, by its number.
 	begun uint64
-	// consented is until when, and beside which agents, the user let operations run.
+	// consented is until when, and beside which sessions, the user let operations run.
 	consentedUntil time.Time
 	consentedNames []string
 }
@@ -149,7 +149,7 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 		r.view.SetLanguage(language)
 		r.host.setLanguage(language)
 	})
-	// The daemon watches the checkout, so what an agent, a terminal or the Git pane does to it arrives as its status.
+	// The daemon watches the checkout, so what a session, a terminal or the Git pane does to it arrives as its status.
 	seen := core.NewMemoFunc(cx, func() protocol.CheckoutStatus {
 		st := app.CheckoutStatus.Get()
 		if st == nil {
@@ -157,12 +157,14 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 		}
 		return protocol.CheckoutStatus{HeadSHA: st.HeadSHA, Branch: st.Branch, Upstream: st.Upstream, Ahead: st.Ahead, Behind: st.Behind, StagedCount: st.StagedCount, ModifiedCount: st.ModifiedCount, Untracked: st.Untracked, Additions: st.Additions, Deletions: st.Deletions, ConflictFiles: st.ConflictFiles, Operation: st.Operation}
 	}, sameCheckout)
-	pending := 0
+	var stopReload func() bool
 	reload := func() {
-		pending++
-		mine := pending
-		cx.AfterFunc(repositoryReloadDelay, func() {
-			if mine == pending && r.top != "" {
+		if stopReload != nil {
+			stopReload()
+		}
+		stopReload = cx.AfterFunc(repositoryReloadDelay, func() {
+			stopReload = nil
+			if r.top != "" {
 				r.view.Reload()
 			}
 		})
@@ -215,7 +217,7 @@ func repositoryTop(ctx context.Context, h host.Host, cwd string) (top, prefix st
 	return top, strings.TrimSuffix(prefix, "\n"), nil
 }
 
-// repositoryWorktrees are the top directories of the worktrees of the repository at top. Without them an agent in one inside the checkout is taken to work in the checkout, which only asks once too often.
+// repositoryWorktrees are the top directories of the worktrees of the repository at top. Without them a session in one inside the checkout is taken to work in the checkout, which only asks once too often.
 func repositoryWorktrees(ctx context.Context, h host.Host, top string) []string {
 	var out strings.Builder
 	if code, err := h.Run(ctx, host.Command{Name: "git", Args: []string{"worktree", "list", "--porcelain"}, Dir: top, Stdout: &out}); err != nil || code != 0 {
@@ -230,7 +232,7 @@ func repositoryWorktrees(ctx context.Context, h host.Host, top string) []string 
 	return trees
 }
 
-// hold lets a change of the checkout at dir, or of the workspace's own when dir is empty, be made at once while no agent works there, and otherwise once the user agrees, which waited reports. A write of the view that has begun is not held again: stopped halfway, it could leave the user's changes in a stash.
+// hold lets a change of the checkout at dir, or of the workspace's own when dir is empty, be made at once while no session works there, and otherwise once the user agrees, which waited reports. A write of the view that has begun is not held again: stopped halfway, it could leave the user's changes in a stash.
 func (p *repositoryPane) hold(ctx context.Context, r *openRepository, dir string) (waited bool, err error) {
 	listCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	worktrees := repositoryWorktrees(listCtx, r.host, dir)
@@ -261,7 +263,7 @@ func (p *repositoryPane) hold(ctx context.Context, r *openRepository, dir string
 		if dir == "" || dir == r.top || dir == r.workspace.Cwd {
 			id, tops = r.workspace.ID, []string{r.top, r.namedTop()}
 		}
-		h.names = p.app.AgentsWorkingIn(id, tops, worktrees)
+		h.names = p.app.SessionsWorkingIn(id, tops, worktrees)
 		if len(h.names) == 0 || time.Now().Before(r.consentedUntil) && slices.Equal(h.names, r.consentedNames) {
 			r.begun = writing
 			h.answer(true)
@@ -287,7 +289,7 @@ func (p *repositoryPane) hold(ctx context.Context, r *openRepository, dir string
 	select {
 	case run := <-answered:
 		if !run {
-			return asked, errors.New(r.host.messages().RepositoryAgentHeld())
+			return asked, errors.New(r.host.messages().RepositorySessionHeld())
 		}
 		return asked, nil
 	case <-ctx.Done():
@@ -424,7 +426,7 @@ func (p *repositoryPane) node(cx *core.Scope) core.Node {
 	}
 }
 
-// holdDialog asks before an operation changes a checkout an agent is working in.
+// holdDialog asks before an operation changes a checkout a session is working in.
 func (p *repositoryPane) holdDialog(cx *core.Scope) core.Node {
 	asked := func() *repositoryHold {
 		if holds := p.holds.Get(); len(holds) > 0 {
@@ -444,12 +446,12 @@ func (p *repositoryPane) holdDialog(cx *core.Scope) core.Node {
 		}
 	})
 	return motion.AlertDialog{
-		TestID:    "repository-agent-confirm",
+		TestID:    "repository-session-confirm",
 		Open:      func() bool { return asked() != nil },
-		TitleFunc: func() string { return locales.RepositoryAgentTitle(cx) },
+		TitleFunc: func() string { return locales.RepositorySessionTitle(cx) },
 		DescriptionFunc: func() string {
 			if h := asked(); h != nil {
-				return locales.RepositoryAgentDesc(cx, strings.Join(h.names, ", "))
+				return locales.RepositorySessionDesc(cx, strings.Join(h.names, ", "))
 			}
 			return ""
 		},
@@ -460,7 +462,7 @@ func (p *repositoryPane) holdDialog(cx *core.Scope) core.Node {
 		},
 		Actions: []ui.AlertAction{
 			{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { answer(false) }},
-			{TestID: "repository-agent-confirm-run", TextFunc: func() string { return locales.RepositoryAgentContinue(cx) }, Role: core.AlertDestructive, Variant: ui.ButtonDanger, OnPress: func() { answer(true) }},
+			{TestID: "repository-session-confirm-run", TextFunc: func() string { return locales.RepositorySessionContinue(cx) }, Role: core.AlertDestructive, Variant: ui.ButtonDanger, OnPress: func() { answer(true) }},
 		},
 	}
 }

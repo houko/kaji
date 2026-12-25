@@ -6,7 +6,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// writeLog numbers the local writes of one kind of entity (upsertWorkspace, upsertAgent), so a list read from the daemon can tell which entries changed after it was read. count is read from any goroutine; last is used on the scope's goroutine only.
+// writeLog numbers the local writes of one kind of entity (upsertWorkspace, upsertSession), so a list read from the daemon can tell which entries changed after it was read. count is read from any goroutine; last is used on the scope's goroutine only.
 type writeLog struct {
 	count atomic.Uint64
 	last  map[string]uint64 // entity ID -> count at its latest write
@@ -51,15 +51,15 @@ func (s *AppState) mergeWorkspaceSnapshot(fetched []protocol.Workspace, since ui
 	return append(created, out...)
 }
 
-// mergeAgentSnapshot returns fetched, an agent list read after agent write number since and already merged entry by entry, with the agents written locally since then and missing from it put first, where upsertAgent puts a new one. RefreshAll reads the agents before its other requests, so an agent created or pushed while those run is not in the list it applies, and replacing the list would drop it until the next refresh.
-func (s *AppState) mergeAgentSnapshot(fetched []protocol.AgentSnapshot, since uint64) []protocol.AgentSnapshot {
+// mergeSessionSnapshot returns fetched, a session list read after session write number since and already merged entry by entry, with the sessions written locally since then and missing from it put first, where upsertSession puts a new one. RefreshAll reads the sessions before its other requests, so a session created or pushed while those run is not in the list it applies, and replacing the list would drop it until the next refresh.
+func (s *AppState) mergeSessionSnapshot(fetched []protocol.SessionSnapshot, since uint64) []protocol.SessionSnapshot {
 	listed := make(map[string]bool, len(fetched))
 	for _, a := range fetched {
 		listed[a.ID] = true
 	}
-	var created []protocol.AgentSnapshot
-	for _, a := range s.Agents.GetUntracked() {
-		if !listed[a.ID] && s.agentWrites.last[a.ID] > since {
+	var created []protocol.SessionSnapshot
+	for _, a := range s.Sessions.GetUntracked() {
+		if !listed[a.ID] && s.sessionWrites.last[a.ID] > since {
 			created = append(created, a)
 		}
 	}

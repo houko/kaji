@@ -84,8 +84,8 @@ func SecretsRedactionVisual(t *testing.T) {
 	assertNoSecretOnScreen(t, app, daemonValue, workspaceValue)
 	app.Screenshot("secrets-03-workspace-env")
 
-	// 3. An agent prints the injected value; its timeline shows a lock chip in its place.
-	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.ID, Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Title: "Check token"}, Prompt: "echo $DEMO_TOKEN"})
+	// 3. A session prints the injected value; its timeline shows a lock chip in its place.
+	ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: dir, Config: protocol.SessionConfig{Provider: "demo", Title: "Check token"}, Prompt: "echo $DEMO_TOKEN"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,8 +93,8 @@ func SecretsRedactionVisual(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.ShowDocument(app, "chat")
-	app.WaitFor("id:agent-tab-"+ag.ID, 5*time.Second)
-	app.Press("id:agent-tab-" + ag.ID)
+	app.WaitFor("id:session-tab-"+ag.ID, 5*time.Second)
+	app.Press("id:session-tab-" + ag.ID)
 	app.WaitFor("id:redacted-chip-DEMO_TOKEN", 10*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Settle()

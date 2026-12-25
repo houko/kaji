@@ -15,7 +15,7 @@ import (
 )
 
 // timelineHistoryStart is the transcript's first child while older history exists: a button that loads the previous page of whole turns. chat.Conversation has no hook for the scroll reaching the transcript's start, so older history loads on demand instead of on scroll.
-func timelineHistoryStart(cx *core.Scope, app *state.AppState, agentID func() string, view func() *state.TimelineView) core.Node {
+func timelineHistoryStart(cx *core.Scope, app *state.AppState, sessionID func() string, view func() *state.TimelineView) core.Node {
 	return core.Show{
 		When: func() bool {
 			v := view()
@@ -36,7 +36,7 @@ func timelineHistoryStart(cx *core.Scope, app *state.AppState, agentID func() st
 						Variant:  ui.ButtonGhost,
 						Size:     ui.SizeSmall,
 						Busy:     loading,
-						OnPress:  func() { app.LoadOlderTimeline(core.Untracked(cx, agentID)) },
+						OnPress:  func() { app.LoadOlderTimeline(core.Untracked(cx, sessionID)) },
 					},
 				},
 			}
@@ -45,7 +45,7 @@ func timelineHistoryStart(cx *core.Scope, app *state.AppState, agentID func() st
 }
 
 // timelineSyncStatus floats over the top of the conversation while its host is offline, while a behind chat catches up, and after a catch-up failed, where it offers a retry. A host that does not come back by itself says why, with what may bring it back.
-func timelineSyncStatus(cx *core.Scope, app *state.AppState, agentID func() string, view func() *state.TimelineView) core.Node {
+func timelineSyncStatus(cx *core.Scope, app *state.AppState, sessionID func() string, view func() *state.TimelineView) core.Node {
 	colors := ui.ColorsOf(cx)
 	status := func() state.TimelineSyncStatus {
 		v := view()
@@ -142,7 +142,7 @@ func timelineSyncStatus(cx *core.Scope, app *state.AppState, agentID func() stri
 										Variant: ui.ButtonGhost,
 										Size:    ui.SizeSmall,
 										OnPress: func() {
-											run := func() { app.RetryTimelineSync(core.Untracked(cx, agentID)) }
+											run := func() { app.RetryTimelineSync(core.Untracked(cx, sessionID)) }
 											cx.Untrack(func() {
 												if problem() != "" {
 													_, run = shellkit.ConnRemedy(cx, app)
@@ -162,7 +162,7 @@ func timelineSyncStatus(cx *core.Scope, app *state.AppState, agentID func() stri
 }
 
 // timelinePromptsSubmenu lists the chat's human prompts in the chat header's ⋯, which loads them as it opens; choosing one loads history back to it and scrolls there.
-func timelinePromptsSubmenu(cx *core.Scope, app *state.AppState, agentID func() string, view func() *state.TimelineView) core.Node {
+func timelinePromptsSubmenu(cx *core.Scope, app *state.AppState, sessionID func() string, view func() *state.TimelineView) core.Node {
 	prompts := func() []protocol.TimelinePrompt {
 		if v := view(); v != nil {
 			return v.Prompts.Get()
@@ -189,7 +189,7 @@ func timelinePromptsSubmenu(cx *core.Scope, app *state.AppState, agentID func() 
 					return motion.MenuItem{
 						TestID:   fmt.Sprintf("timeline-prompt-%d", item().Seq),
 						TextFunc: func() string { return item().Preview },
-						OnSelect: func() { app.JumpToTimelinePrompt(core.Untracked(cx, agentID), item().Seq) },
+						OnSelect: func() { app.JumpToTimelinePrompt(core.Untracked(cx, sessionID), item().Seq) },
 					}
 				}),
 		},

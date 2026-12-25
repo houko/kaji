@@ -24,7 +24,7 @@ func TestFind(t *testing.T) {
 			t.Fatalf("Find(%q) = %+v, %v; want %s", ref, p, err, wantID)
 		}
 	}
-	save := func(p protocol.AgentProfile) protocol.AgentProfile {
+	save := func(p protocol.SessionProfile) protocol.SessionProfile {
 		t.Helper()
 		saved, err := m.SaveProfile(p)
 		if err != nil {
@@ -36,7 +36,7 @@ func TestFind(t *testing.T) {
 	find(" code reviewer ", "builtin-reviewer", "")
 
 	// An edited built-in profile replaces the original.
-	save(protocol.AgentProfile{ID: "builtin-reviewer", Name: "Code Reviewer", Provider: "claude", SystemPrompt: "Mine."})
+	save(protocol.SessionProfile{ID: "builtin-reviewer", Name: "Code Reviewer", Provider: "claude", SystemPrompt: "Mine."})
 	find("builtin-reviewer", "builtin-reviewer", "Mine.")
 	list, err := m.ListProfiles()
 	if err != nil {
@@ -54,9 +54,9 @@ func TestFind(t *testing.T) {
 	}
 
 	// The user's own profile wins over a built-in one with its name, and two of the user's need an ID.
-	own := save(protocol.AgentProfile{Name: "Architect", Provider: "demo"})
+	own := save(protocol.SessionProfile{Name: "Architect", Provider: "demo"})
 	find("architect", own.ID, "")
-	twin := save(protocol.AgentProfile{Name: "architect", Provider: "demo"})
+	twin := save(protocol.SessionProfile{Name: "architect", Provider: "demo"})
 	if _, err := m.Find("Architect"); err == nil || !strings.Contains(err.Error(), own.ID) || !strings.Contains(err.Error(), twin.ID) {
 		t.Fatalf("an ambiguous name must list the IDs: %v", err)
 	}

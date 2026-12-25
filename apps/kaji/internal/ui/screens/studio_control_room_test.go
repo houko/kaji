@@ -19,7 +19,7 @@ func TestBuildControlRosterUnified(t *testing.T) {
 		{
 			ID:          "job-eng",
 			BotID:       "emp-ken",
-			AgentID:     "ag-ken",
+			SessionID:   "se-ken",
 			WorkspaceID: "ws-1",
 			Title:       "Refactor telemetry pipeline",
 			Status:      protocol.BotItemInProgress,
@@ -30,13 +30,13 @@ func TestBuildControlRosterUnified(t *testing.T) {
 				Level:    1,
 				Lead:     "Ken",
 				Phase:    "building",
-				ActiveID: "ag-ken",
+				ActiveID: "se-ken",
 			},
 		},
 		{
 			ID:          "job-done",
 			BotID:       "emp-mira",
-			AgentID:     "ag-mira",
+			SessionID:   "se-mira",
 			WorkspaceID: "ws-1",
 			Title:       "Launch plan",
 			Status:      protocol.BotItemClosed,
@@ -51,56 +51,56 @@ func TestBuildControlRosterUnified(t *testing.T) {
 		},
 	}
 	bots := []protocol.Bot{
-		{ID: "emp-ken", Name: "Ken", Provider: "codex", HomeAgentID: "ag-ken"},
+		{ID: "emp-ken", Name: "Ken", Provider: "codex", HomeSessionID: "se-ken"},
 		{ID: "bot-lounge", Name: "Scout", Provider: "claude", Purpose: "QA"},
 	}
-	agents := []protocol.AgentSnapshot{
-		{ID: "ag-ken", Title: "Ken agent", Status: protocol.AgentStatusRunning, Provider: "codex", UpdatedAt: now},
+	sessions := []protocol.SessionSnapshot{
+		{ID: "se-ken", Title: "Ken session", Status: protocol.SessionStatusRunning, Provider: "codex", UpdatedAt: now},
 		{
-			ID:        "ag-standalone-perm",
+			ID:        "se-standalone-perm",
 			Title:     "Hotfix runner",
-			Status:    protocol.AgentStatusRunning,
+			Status:    protocol.SessionStatusRunning,
 			Provider:  "claude",
 			Model:     "opus",
 			UpdatedAt: now,
-			PendingPermissions: []protocol.AgentPermissionRequest{
-				{ID: "perm-1", AgentID: "ag-standalone-perm", ToolName: "Bash", Command: "git push"},
+			PendingPermissions: []protocol.SessionPermissionRequest{
+				{ID: "perm-1", SessionID: "se-standalone-perm", ToolName: "Bash", Command: "git push"},
 			},
 		},
 		{
-			ID:        "ag-standalone-err",
+			ID:        "se-standalone-err",
 			Title:     "Broken deploy",
-			Status:    protocol.AgentStatusError,
+			Status:    protocol.SessionStatusError,
 			LastError: "exit status 1",
 			Provider:  "codex",
 			UpdatedAt: now,
 		},
 		{
-			ID:        "ag-archived",
+			ID:        "se-archived",
 			Title:     "Old session",
-			Status:    protocol.AgentStatusIdle,
+			Status:    protocol.SessionStatusIdle,
 			Archived:  true,
 			UpdatedAt: now,
 		},
 		{
-			ID:         "ag-sidechat",
+			ID:         "se-sidechat",
 			Title:      "Side chat",
-			Status:     protocol.AgentStatusRunning,
-			SideChatOf: "ag-ken",
+			Status:     protocol.SessionStatusRunning,
+			SideChatOf: "se-ken",
 			UpdatedAt:  now,
 		},
 	}
 
-	list := buildControlRoster(staff, items, bots, agents, officeFloors{}, 5, now)
+	list := buildControlRoster(staff, items, bots, sessions, officeFloors{}, 5, now)
 	if len(list) != 6 {
-		t.Fatalf("expected 6 unified employees (3 staff + 1 lounge bot + 2 standalone agents), got %d: %+v", len(list), list)
+		t.Fatalf("expected 6 unified employees (3 staff + 1 lounge bot + 2 standalone sessions), got %d: %+v", len(list), list)
 	}
 	// Urgency sort order: Error first, then Attention, then Working, then Celebrating, then Idle.
-	if list[0].Status != ctrlError || !list[0].Standalone || list[0].AgentID != "ag-standalone-err" {
-		t.Fatalf("expected standalone error agent first, got %+v", list[0])
+	if list[0].Status != ctrlError || !list[0].Standalone || list[0].SessionID != "se-standalone-err" {
+		t.Fatalf("expected standalone error session first, got %+v", list[0])
 	}
-	if list[1].Status != ctrlAttention || len(list[1].Permissions) != 1 || list[1].AgentID != "ag-standalone-perm" {
-		t.Fatalf("expected standalone permission agent second, got %+v", list[1])
+	if list[1].Status != ctrlAttention || len(list[1].Permissions) != 1 || list[1].SessionID != "se-standalone-perm" {
+		t.Fatalf("expected standalone permission session second, got %+v", list[1])
 	}
 	if list[2].Status != ctrlWorking || list[2].EmployeeID != "emp-ken" || list[2].Level != 1 {
 		t.Fatalf("expected working Ken on 2F third, got %+v", list[2])
@@ -142,7 +142,7 @@ func TestEnrichFloorStatuses(t *testing.T) {
 		Phase:     "building",
 		Active:    0,
 		Names:     [4]string{"Ken", "Ada", "Bo", "Cy"},
-		Keys:      [4]string{"ag-run", "ag-perm", "ag-err", "ag-init"},
+		Keys:      [4]string{"se-run", "se-perm", "se-err", "se-init"},
 		Employees: [4]string{"emp-0", "emp-1", "emp-2", "emp-3"},
 	}
 	floor[1] = studio.Crew{
@@ -166,14 +166,14 @@ func TestEnrichFloorStatuses(t *testing.T) {
 			Studio:    &protocol.StudioMission{Room: "product", Phase: "review"},
 		},
 	}
-	agents := []protocol.AgentSnapshot{
-		{ID: "ag-run", Status: protocol.AgentStatusRunning},
-		{ID: "ag-perm", Status: protocol.AgentStatusRunning, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p1"}}},
-		{ID: "ag-err", Status: protocol.AgentStatusError, LastError: "boom"},
-		{ID: "ag-init", Status: protocol.AgentStatusInitializing},
+	sessions := []protocol.SessionSnapshot{
+		{ID: "se-run", Status: protocol.SessionStatusRunning},
+		{ID: "se-perm", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1"}}},
+		{ID: "se-err", Status: protocol.SessionStatusError, LastError: "boom"},
+		{ID: "se-init", Status: protocol.SessionStatusInitializing},
 	}
 
-	enrichFloorStatuses(&floor, items, agents, now)
+	enrichFloorStatuses(&floor, items, sessions, now)
 
 	want := [4]string{studio.SeatWorking, studio.SeatAttention, studio.SeatError, studio.SeatThinking}
 	if floor[0].SeatStatuses != want {
@@ -188,17 +188,17 @@ func TestEnrichFloorStatuses(t *testing.T) {
 }
 
 func TestPlanControlCommandAndReassignPayload(t *testing.T) {
-	// Running agent -> live steer.
-	p1 := planControlCommand(controlEmployee{AgentID: "ag-1", Room: "engineering", Level: 0, Status: ctrlWorking}, "focus on tests")
-	if p1.Route != routeSteer || p1.AgentID != "ag-1" || p1.BeamKind != "command" {
+	// Running session -> live steer.
+	p1 := planControlCommand(controlEmployee{SessionID: "se-1", Room: "engineering", Level: 0, Status: ctrlWorking}, "focus on tests")
+	if p1.Route != routeSteer || p1.SessionID != "se-1" || p1.BeamKind != "command" {
 		t.Fatalf("expected routeSteer, got %+v", p1)
 	}
-	// Idle agent -> direct agent message.
-	p2 := planControlCommand(controlEmployee{AgentID: "ag-2", Room: "ops", Level: 1, Status: ctrlIdle}, "check logs")
-	if p2.Route != routeAgent || p2.AgentID != "ag-2" {
-		t.Fatalf("expected routeAgent, got %+v", p2)
+	// Idle session -> direct session message.
+	p2 := planControlCommand(controlEmployee{SessionID: "se-2", Room: "ops", Level: 1, Status: ctrlIdle}, "check logs")
+	if p2.Route != routeSession || p2.SessionID != "se-2" {
+		t.Fatalf("expected routeSession, got %+v", p2)
 	}
-	// Active mission without direct agent -> StudioControl note.
+	// Active mission without direct session -> StudioControl note.
 	p3 := planControlCommand(controlEmployee{HasMission: true, MissionID: "m-1", MissionStatus: protocol.BotItemInProgress, Room: "design", Level: 0, Status: ctrlThinking}, "use dark palette")
 	if p3.Route != routeMissionNote || p3.MissionID != "m-1" {
 		t.Fatalf("expected routeMissionNote, got %+v", p3)

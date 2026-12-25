@@ -92,11 +92,11 @@ func (a FaceAvatar) Render(cx *core.Scope) core.Node {
 	}})
 }
 
-// TileAvatar is an agent: its provider's mark in white on the color of its project.
+// TileAvatar is a session: its provider's mark in white on the color of its project.
 type TileAvatar struct {
 	// Project is the project's name or id, which picks the color, "" for none.
 	Project func() string
-	// Provider and Extends name the agent's provider and the one it is built on.
+	// Provider and Extends name the session's provider and the one it is built on.
 	Provider, Extends func() string
 	// Tint replaces the project's color, for a provider that stands for itself (theme.ProviderFill).
 	Tint   func() core.Color
@@ -128,7 +128,7 @@ func (a TileAvatar) Render(cx *core.Scope) core.Node {
 	}, Children: []core.Node{theme.IconOf(mark, size*52/100, func() core.Color { return core.RGB(0xFFFFFF) })}})
 }
 
-// avatar puts a status dot on the corner of what draws a person or an agent.
+// avatar puts a status dot on the corner of what draws a person or a session.
 func avatar(cx *core.Scope, size core.Points, of func() Badge, behind func() core.Color, face core.Node) core.Node {
 	kids := []core.Node{face}
 	if of != nil {

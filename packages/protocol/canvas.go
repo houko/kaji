@@ -1,6 +1,6 @@
 package protocol
 
-// A canvas is a picture the workers of a swarm paint together, each with a pointer of its own. The daemon of the agent that started the swarm moves the pointers and streams what changes to the clients that watch.
+// A canvas is a picture the workers of a swarm paint together, each with a pointer of its own. The daemon of the session that started the swarm moves the pointers and streams what changes to the clients that watch.
 
 const (
 	MsgCanvasWatchReq    = "canvas.watch.request"
@@ -11,18 +11,18 @@ const (
 	MsgCanvasFrameEvent = "canvas.frame"
 )
 
-// LabelCanvas names the agent whose canvas an agent works on: itself for the lead, the lead for a painter.
+// LabelCanvas names the session whose canvas a session works on: itself for the lead, the lead for a painter.
 const LabelCanvas = "kaji.canvas"
 
-// CanvasRequest names a canvas by the agent it belongs to.
+// CanvasRequest names a canvas by the session it belongs to.
 type CanvasRequest struct {
-	AgentID string `json:"agentId"`
+	SessionID string `json:"sessionId"`
 }
 
-// CanvasFrameEvent is one frame of an agent's canvas.
+// CanvasFrameEvent is one frame of a session's canvas.
 type CanvasFrameEvent struct {
-	AgentID string      `json:"agentId"`
-	Frame   CanvasFrame `json:"frame"`
+	SessionID string      `json:"sessionId"`
+	Frame     CanvasFrame `json:"frame"`
 }
 
 // Pointer states in CanvasFrame.Cursors.
@@ -46,11 +46,11 @@ type CanvasStroke struct {
 // CanvasWorker is a painter as viewers see it.
 type CanvasWorker struct {
 	ID int `json:"id"`
-	// AgentID is the painting agent.
-	AgentID string `json:"agentId,omitempty"`
-	Name    string `json:"name"`
-	Color   string `json:"color"`
-	Gone    bool   `json:"gone,omitempty"`
+	// SessionID is the painting session.
+	SessionID string `json:"sessionId,omitempty"`
+	Name      string `json:"name"`
+	Color     string `json:"color"`
+	Gone      bool   `json:"gone,omitempty"`
 }
 
 // CanvasLine starts a line in a frame; its points follow in Ink of this frame and later ones.

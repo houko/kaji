@@ -102,12 +102,12 @@ func TestKeepUsageFresh(t *testing.T) {
 	expect(0, "back after a minute")
 	leave()
 	pass(6 * time.Minute)
-	// A running agent moves the time of its snapshot, not that of the whole reading.
+	// A running session moves the time of its snapshot, not that of the whole reading.
 	pushed := usageResettingAt(later)[0]
 	pushed.FetchedAt = s.Scope.Now()
 	s.UpsertUsageSnapshot(pushed)
 	comeBack()
-	expect(1, "back after a while, with a window an agent just reported")
+	expect(1, "back after a while, with a window a session just reported")
 }
 
 // The usage of one computer's accounts is not shown for another.

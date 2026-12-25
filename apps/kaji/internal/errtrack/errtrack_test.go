@@ -111,7 +111,7 @@ func checkPrivate(t *testing.T, report string) {
 func TestCrash(t *testing.T) {
 	switch os.Getenv("ERRTRACK_TEST_CRASH") {
 	case "panic":
-		// The value holds a stack like the runtime's, as an agent's terminal output may.
+		// The value holds a stack like the runtime's, as a session's terminal output may.
 		panic(fmt.Errorf("%s\n\ngoroutine 1 [running]:\nmika.secret(0x1)\n\t/Users/mika/secret-project/main.go:7 +0x1d", planted))
 	case "runtime":
 		var m map[string]int

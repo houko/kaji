@@ -14,20 +14,24 @@ import (
 // WaitScheduleRun polls the daemon until the schedule's newest run is no longer running.
 func WaitScheduleRun(t *testing.T, cl *client.Client, scheduleID string, count int) protocol.ScheduleRun {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
+	var lastRuns []protocol.ScheduleRun
+	var settled protocol.ScheduleRun
+	ok := Poll(20*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		runs, err := cl.ScheduleRuns(ctx, scheduleID, 10)
 		cancel()
 		if err != nil {
 			t.Fatal(err)
 		}
+		lastRuns = runs
 		if len(runs) >= count && runs[0].Status != protocol.ScheduleRunRunning {
-			return runs[0]
+			settled = runs[0]
+			return true
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("schedule %s did not settle run %d: %+v", scheduleID, count, runs)
-		}
-		time.Sleep(100 * time.Millisecond)
+		return false
+	})
+	if !ok {
+		t.Fatalf("schedule %s did not settle run %d: %+v", scheduleID, count, lastRuns)
 	}
+	return settled
 }

@@ -17,7 +17,22 @@ type archive struct {
 	zip     *zip.Reader
 	files   map[string]*zip.File
 	parsed  map[string]*etree.Document
+	rels    map[string]map[string]link
 	changed map[string]bool
+}
+
+func checkZipSize(data []byte) error {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return err
+	}
+	var total uint64
+	for _, f := range zr.File {
+		if total += f.UncompressedSize64; f.UncompressedSize64 > maxUnpacked || total > maxUnpacked {
+			return ErrTooLarge
+		}
+	}
+	return nil
 }
 
 func openArchive(data []byte) (*archive, error) {
@@ -25,7 +40,13 @@ func openArchive(data []byte) (*archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &archive{zip: zr, files: map[string]*zip.File{}, parsed: map[string]*etree.Document{}, changed: map[string]bool{}}
+	a := &archive{
+		zip:     zr,
+		files:   make(map[string]*zip.File, len(zr.File)),
+		parsed:  map[string]*etree.Document{},
+		rels:    map[string]map[string]link{},
+		changed: map[string]bool{},
+	}
 	total := uint64(0)
 	for _, f := range zr.File {
 		// The reader fails an entry that unpacks to more than its header says.
@@ -47,6 +68,17 @@ func (a *archive) read(name string) ([]byte, error) {
 		return nil, err
 	}
 	defer r.Close()
+	if sz := f.UncompressedSize64; sz > 0 && sz <= maxUnpacked {
+		buf := make([]byte, int(sz))
+		n, err := io.ReadFull(io.LimitReader(r, maxUnpacked), buf)
+		if err == nil {
+			return buf, nil
+		}
+		if err == io.ErrUnexpectedEOF || err == io.EOF {
+			return buf[:n], nil
+		}
+		return nil, err
+	}
 	return io.ReadAll(io.LimitReader(r, maxUnpacked))
 }
 
@@ -100,15 +132,25 @@ type link struct{ kind, target string }
 
 // links returns the relationships of part by ID, external ones left out. The package itself is the part "".
 func (a *archive) links(part string) map[string]link {
-	out := map[string]link{}
-	root, err := a.xml(path.Join(path.Dir(part), "_rels", path.Base("/"+part)+".rels"))
-	if part == "" {
-		root, err = a.xml("_rels/.rels")
+	if cached, ok := a.rels[part]; ok {
+		return cached
 	}
+	out := map[string]link{}
+	relPart := "_rels/.rels"
+	if part != "" {
+		relPart = path.Join(path.Dir(part), "_rels", path.Base("/"+part)+".rels")
+	}
+	root, err := a.xml(relPart)
 	if err != nil {
+		a.rels[part] = out
 		return out
 	}
-	for _, r := range root.ChildElements() {
+	baseDir := path.Dir(part)
+	for _, tok := range root.Child {
+		r, ok := tok.(*etree.Element)
+		if !ok {
+			continue
+		}
 		if strings.EqualFold(r.SelectAttrValue("TargetMode", ""), "External") {
 			continue
 		}
@@ -116,10 +158,11 @@ func (a *archive) links(part string) map[string]link {
 		if strings.HasPrefix(target, "/") {
 			target = strings.TrimPrefix(path.Clean(target), "/")
 		} else {
-			target = path.Join(path.Dir(part), target)
+			target = path.Join(baseDir, target)
 		}
 		out[r.SelectAttrValue("Id", "")] = link{path.Base(r.SelectAttrValue("Type", "")), target}
 	}
+	a.rels[part] = out
 	return out
 }
 
@@ -149,8 +192,8 @@ func child(e *etree.Element, names ...string) *etree.Element {
 			return nil
 		}
 		var next *etree.Element
-		for _, c := range e.ChildElements() {
-			if c.Tag == name {
+		for _, tok := range e.Child {
+			if c, ok := tok.(*etree.Element); ok && c.Tag == name {
 				next = c
 				break
 			}
@@ -186,16 +229,20 @@ func relAttr(e *etree.Element, name string) string {
 
 // find returns the elements named name under e in document order, without the fallbacks that repeat content for older programs. It does not look inside the elements named in closed.
 func find(e *etree.Element, name string, closed ...string) []*etree.Element {
-	var out []*etree.Element
-	for _, c := range e.ChildElements() {
-		if c.Tag == "Fallback" {
+	return findInto(nil, e, name, closed)
+}
+
+func findInto(out []*etree.Element, e *etree.Element, name string, closed []string) []*etree.Element {
+	for _, tok := range e.Child {
+		c, ok := tok.(*etree.Element)
+		if !ok || c.Tag == "Fallback" {
 			continue
 		}
 		if c.Tag == name {
 			out = append(out, c)
 		}
-		if !slices.Contains(closed, c.Tag) {
-			out = append(out, find(c, name, closed...)...)
+		if len(closed) == 0 || !slices.Contains(closed, c.Tag) {
+			out = findInto(out, c, name, closed)
 		}
 	}
 	return out

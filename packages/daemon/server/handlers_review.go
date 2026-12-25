@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleReviewRPC serves the review agent: start or join a review, list a workspace's reviews and checks, send a finished review's findings to the reviewed agent and dismiss its card.
+// handleReviewRPC serves the review session: start or join a review, list a workspace's reviews and checks, send a finished review's findings to the reviewed session and dismiss its card.
 func (d *Daemon) handleReviewRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgReviewRunReq:
@@ -73,7 +73,7 @@ func (h reviewHost) ListReviewNotes(workspaceID string) ([]protocol.ReviewNote, 
 	return update.Notes, err
 }
 
-func (h reviewHost) SaveAgentReviewNotes(workspaceID string, notes []protocol.ReviewNote) error {
+func (h reviewHost) SaveSessionReviewNotes(workspaceID string, notes []protocol.ReviewNote) error {
 	update, err := h.d.saveReviewNotes(protocol.ReviewNoteUpsertRequest{WorkspaceID: workspaceID, Notes: notes}, true)
 	if err != nil {
 		return err
@@ -91,7 +91,7 @@ func (h reviewHost) MarkReviewNotesSent(workspaceID string, ids []string) error 
 	return nil
 }
 
-func (h reviewHost) ProviderModes(ctx context.Context, provider string) []protocol.AgentMode {
+func (h reviewHost) ProviderModes(ctx context.Context, provider string) []protocol.SessionMode {
 	p, ok := h.d.providers.Get(provider)
 	if !ok {
 		return nil

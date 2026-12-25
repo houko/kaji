@@ -41,8 +41,8 @@ const (
 
 // livePress is what a button of the activity carries: the exact request it answers and what the user read, as the lists may have moved on by the time it is pressed.
 type livePress struct {
-	Allow                     bool
-	Server, Agent, Permission string
+	Allow                       bool
+	Server, Session, Permission string
 	// Asked is when the request was made, in Unix nanoseconds, and Operation the digest of the command shown.
 	Asked     int64
 	Operation string
@@ -56,7 +56,7 @@ func encodeLivePress(p livePress) string {
 	if p.Allow {
 		decision = "allow"
 	}
-	parts := []string{decision, p.Server, p.Agent, p.Permission, strconv.FormatInt(p.Asked, 36), p.Operation, p.Lang}
+	parts := []string{decision, p.Server, p.Session, p.Permission, strconv.FormatInt(p.Asked, 36), p.Operation, p.Lang}
 	for i := range parts {
 		parts[i] = url.PathEscape(parts[i])
 	}
@@ -75,7 +75,7 @@ func parseLivePress(id string) (livePress, bool) {
 		}
 	}
 	asked, err := strconv.ParseInt(parts[4], 36, 64)
-	return livePress{Allow: parts[0] == "allow", Server: parts[1], Agent: parts[2], Permission: parts[3], Asked: asked, Operation: parts[5], Lang: parts[6]}, err == nil
+	return livePress{Allow: parts[0] == "allow", Server: parts[1], Session: parts[2], Permission: parts[3], Asked: asked, Operation: parts[5], Lang: parts[6]}, err == nil
 }
 
 func liveDigest(op string) string {
@@ -83,13 +83,13 @@ func liveDigest(op string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:12])
 }
 
-func livePermissionKey(server, agent, permission string) string {
-	return server + "/" + agent + "/" + permission
+func livePermissionKey(server, session, permission string) string {
+	return server + "/" + session + "/" + permission
 }
 
 // matches reports whether a, read from its computer after the press, still asks what the button showed. Allow once also needs it to be the only request, as the button was offered for it alone.
-func (p livePress) matches(a protocol.AgentSnapshot) bool {
-	if a.ID != p.Agent {
+func (p livePress) matches(a protocol.SessionSnapshot) bool {
+	if a.ID != p.Session {
 		return false
 	}
 	for _, r := range a.PendingPermissions {
@@ -154,7 +154,7 @@ func answerLivePress(activity *widget.Activity, p livePress) {
 	// The system started the app for the press without a window, where it has neither the computer's address nor its credential: say so, and let the tap open the request.
 	_ = activity.Update(widget.ActivityContent{
 		Title: "Kaji", Body: locales.In(p.Lang).LiveUnconfirmed(), Symbol: "exclamationmark.triangle.fill", Tint: liveColor(AttentionFailed),
-		URL: BuildAgentDeepLink(p.Server, p.Agent), Stale: time.Now().Add(liveStale),
+		URL: BuildSessionDeepLink(p.Server, p.Session), Stale: time.Now().Add(liveStale),
 	})
 }
 
@@ -199,11 +199,11 @@ func (l *LiveState) clearUnconfirmed() {
 	}
 }
 
-// answer sends p's decision to the computer that runs the agent, once it has read there that the request is still the one the user saw. It returns when the activity shows the outcome.
+// answer sends p's decision to the computer that runs the session, once it has read there that the request is still the one the user saw. It returns when the activity shows the outcome.
 func (l *LiveState) answer(p livePress) {
 	ctx, cancel := context.WithTimeout(context.Background(), livePressDeadline)
 	defer cancel()
-	key := livePermissionKey(p.Server, p.Agent, p.Permission)
+	key := livePermissionKey(p.Server, p.Session, p.Permission)
 	if l.begin(ctx, key) {
 		l.settle(key, l.deliver(ctx, p))
 	}
@@ -259,9 +259,9 @@ func (l *LiveState) deliver(ctx context.Context, p livePress) livePhase {
 			return liveUnconfirmed
 		}
 		if target.call != nil {
-			var a protocol.AgentSnapshot
+			var a protocol.SessionSnapshot
 			read, cancel := context.WithTimeout(ctx, 4*time.Second)
-			err := target.call(read, protocol.MsgFetchAgentReq, map[string]string{"agentId": p.Agent}, &a)
+			err := target.call(read, protocol.MsgFetchSessionReq, map[string]string{"sessionId": p.Session}, &a)
 			cancel()
 			if err == nil {
 				if !p.matches(a) {
@@ -290,11 +290,11 @@ func (l *LiveState) decide(ctx context.Context, target liveTarget, p livePress) 
 	if p.Allow {
 		dec = protocol.PermissionAllowOnce
 	}
-	if target.call(ctx, protocol.MsgPermissionRespReq, protocol.PermissionResponseRequest{AgentID: p.Agent, PermissionID: p.Permission, Decision: dec}, nil) != nil {
+	if target.call(ctx, protocol.MsgPermissionRespReq, protocol.PermissionResponseRequest{SessionID: p.Session, PermissionID: p.Permission, Decision: dec}, nil) != nil {
 		return liveUnconfirmed
 	}
-	var a protocol.AgentSnapshot
-	if target.call(ctx, protocol.MsgFetchAgentReq, map[string]string{"agentId": p.Agent}, &a) == nil {
+	var a protocol.SessionSnapshot
+	if target.call(ctx, protocol.MsgFetchSessionReq, map[string]string{"sessionId": p.Session}, &a) == nil {
 		l.onUI(ctx, func() { target.apply(a) })
 	}
 	return liveIdle
@@ -304,22 +304,22 @@ func (l *LiveState) decide(ctx context.Context, target liveTarget, p livePress) 
 type liveTarget struct {
 	// call is nil while the computer is not connected.
 	call func(ctx context.Context, msgType string, req, out any) error
-	// apply puts an agent read from the computer in the lists.
-	apply func(a protocol.AgentSnapshot)
+	// apply puts a session read from the computer in the lists.
+	apply func(a protocol.SessionSnapshot)
 	// active is set for the computer the app shows, which it can dial again; the others reconnect by themselves.
 	active bool
 }
 
-// currentAgent reports whether a, read from its computer, is not older than the one listed. The computer may have pushed the turn's end before the reply to a read made during the turn is applied, and nothing would correct the list after that.
-func currentAgent(list []protocol.AgentSnapshot, a protocol.AgentSnapshot) bool {
-	i := slices.IndexFunc(list, func(x protocol.AgentSnapshot) bool { return x.ID == a.ID })
+// currentSession reports whether a, read from its computer, is not older than the one listed. The computer may have pushed the turn's end before the reply to a read made during the turn is applied, and nothing would correct the list after that.
+func currentSession(list []protocol.SessionSnapshot, a protocol.SessionSnapshot) bool {
+	i := slices.IndexFunc(list, func(x protocol.SessionSnapshot) bool { return x.ID == a.ID })
 	return i < 0 || list[i].Sequence <= a.Sequence
 }
 
 // target finds the computer with server ID server among the active one and the remote ones. It runs on the UI goroutine.
 func (l *LiveState) target(server string) liveTarget {
 	s := l.app
-	for _, h := range s.RemoteAgents.GetUntracked() {
+	for _, h := range s.RemoteSessions.GetUntracked() {
 		if h.ServerID != server || h.Status == RemoteOffline || server == s.ServerInfo.GetUntracked().ServerID {
 			continue
 		}
@@ -327,25 +327,25 @@ func (l *LiveState) target(server string) liveTarget {
 			call: func(ctx context.Context, msgType string, req, out any) error {
 				return s.callRemoteHost(ctx, h, msgType, req, out)
 			},
-			apply: func(a protocol.AgentSnapshot) {
+			apply: func(a protocol.SessionSnapshot) {
 				s.updateRemoteHost(h.ID, func(rh *RemoteHost) {
-					if !currentAgent(rh.Agents, a) {
+					if !currentSession(rh.Sessions, a) {
 						return
 					}
-					next := append([]protocol.AgentSnapshot(nil), rh.Agents...)
+					next := append([]protocol.SessionSnapshot(nil), rh.Sessions...)
 					for i := range next {
 						if next[i].ID == a.ID {
 							next[i] = a
 						}
 					}
-					rh.Agents = next
+					rh.Sessions = next
 				})
 			},
 		}
 	}
-	t := liveTarget{active: s.ServerInfo.GetUntracked().ServerID == server || s.ActiveHostID.GetUntracked() == server, apply: func(a protocol.AgentSnapshot) {
-		if currentAgent(s.Agents.GetUntracked(), a) {
-			s.upsertAgent(a)
+	t := liveTarget{active: s.ServerInfo.GetUntracked().ServerID == server || s.ActiveHostID.GetUntracked() == server, apply: func(a protocol.SessionSnapshot) {
+		if currentSession(s.Sessions.GetUntracked(), a) {
+			s.upsertSession(a)
 		}
 	}}
 	cl := s.Client()

@@ -11,17 +11,17 @@ import (
 )
 
 func TestQuietIDsAndYAML(t *testing.T) {
-	list := []protocol.AgentSnapshot{{ID: "ag-1"}, {ID: "ag-2"}}
-	if got := quietIDs(list); strings.Join(got, ",") != "ag-1,ag-2" {
+	list := []protocol.SessionSnapshot{{ID: "se-1"}, {ID: "se-2"}}
+	if got := quietIDs(list); strings.Join(got, ",") != "se-1,se-2" {
 		t.Fatalf("quietIDs(list) = %v", got)
 	}
-	if got := quietIDs(map[string]any{"agentId": "ag-9", "status": "reloaded"}); len(got) != 1 || got[0] != "ag-9" {
+	if got := quietIDs(map[string]any{"sessionId": "se-9", "status": "reloaded"}); len(got) != 1 || got[0] != "se-9" {
 		t.Fatalf("quietIDs(map) = %v", got)
 	}
-	if got := quietIDs(protocol.AgentReloadResponse{Agent: protocol.AgentSnapshot{ID: "ag-3"}}); len(got) != 1 || got[0] != "ag-3" {
+	if got := quietIDs(protocol.SessionReloadResponse{Session: protocol.SessionSnapshot{ID: "se-3"}}); len(got) != 1 || got[0] != "se-3" {
 		t.Fatalf("quietIDs(nested) = %v", got)
 	}
-	b, err := ToYAML(protocol.AgentSnapshot{ID: "ag-1", ThinkingOption: "high"})
+	b, err := ToYAML(protocol.SessionSnapshot{ID: "se-1", ThinkingOption: "high"})
 	if err != nil {
 		t.Fatal(err)
 	}

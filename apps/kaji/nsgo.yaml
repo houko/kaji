@@ -1,7 +1,7 @@
 name: Kaji
 id: dev.yldm.kaji
 # MAJOR.MINOR.PATCH.BUILD. A merge to main is released with the next BUILD, without waiting for tests, which is not written back here. Raise one of the others here, with BUILD 0, for a release with its own changelog entry.
-version: 0.1.1.0
+version: 0.2.0.0
 
 release:
   github: yldm-ai/kaji
@@ -54,7 +54,7 @@ web:
 apple:
   info:
     NSCameraUsageDescription: Scan the code your computer shows to pair with it.
-    NSMicrophoneUsageDescription: Dictate messages and talk to your agents.
+    NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
     NSSpeechRecognitionUsageDescription: Turn what you say into text.
     NSLocalNetworkUsageDescription: Connect to your computer on the same network.
   # Links, text, screenshots and files shared from other apps open the share sheet (internal/ui/modals/share_target.go).
@@ -62,10 +62,10 @@ apple:
 
 # The iPhone and Android Home Screen widget and the Live Activity (internal/state/live_*.go). An iOS device build needs the app group group.dev.yldm.kaji and a profile for dev.yldm.kaji.widgets.
 widgets:
-  - kind: agents
+  - kind: sessions
     platforms: [ios, android]
-    name: widgetAgentsName
-    description: widgetAgentsDescription
+    name: widgetSessionsName
+    description: widgetSessionsDescription
     families: [small, medium]
 
 live_activities:

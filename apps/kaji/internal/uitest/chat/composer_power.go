@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ComposerPowerTools covers the composer power tools: the prompt stash and its restore confirmation, starting an agent in the background, quoting a selected response, referencing another agent, the send options menu and large pastes.
+// ComposerPowerTools covers the composer power tools: the prompt stash and its restore confirmation, starting a session in the background, quoting a selected response, referencing another session, the send options menu and large pastes.
 func ComposerPowerTools(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 
@@ -24,7 +24,7 @@ func ComposerPowerTools(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	composerText := func() string { return app.Find("id:agent-composer-input").Text }
+	composerText := func() string { return app.Find("id:session-composer-input").Text }
 	waitComposer := func(want string) {
 		t.Helper()
 		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
@@ -34,8 +34,8 @@ func ComposerPowerTools(t *testing.T) {
 	}
 
 	// 1. Stash: the shortcut sets the draft aside, and Send's ▾ lists it.
-	app.Type("id:agent-composer", "Draft the release notes for 2.0")
-	app.Focus("id:agent-composer-input")
+	app.Type("id:session-composer", "Draft the release notes for 2.0")
+	app.Focus("id:session-composer-input")
 	app.Key("mod+shift+s")
 	waitComposer("")
 	app.Press("id:composer-send-options")
@@ -46,7 +46,7 @@ func ComposerPowerTools(t *testing.T) {
 	// 2. Restoring over a draft asks first, then replaces it and empties the stash.
 	app.Key("escape")
 	app.WaitForGone("id:composer-stash-entry-0", 3*time.Second)
-	app.Type("id:agent-composer", "Something else")
+	app.Type("id:session-composer", "Something else")
 	app.Press("id:composer-send-options")
 	app.Press("id:composer-stash-entry-0")
 	app.WaitFor("id:replace-draft-dialog", 3*time.Second)
@@ -61,19 +61,19 @@ func ComposerPowerTools(t *testing.T) {
 	}
 	app.Key("escape")
 	app.WaitForGone("id:composer-stash-prompt", 3*time.Second)
-	app.Clear("id:agent-composer")
+	app.Clear("id:session-composer")
 
-	// 3. Start in background: the agent is created and started while the composer stays on a fresh new-agent draft.
-	fixture.NewAgentDraft(app)
+	// 3. Start in background: the session is created and started while the composer stays on a fresh new-session draft.
+	fixture.NewSessionDraft(app)
 	waitComposer("")
-	app.Type("id:agent-composer", "Background task: list the TODO comments")
-	app.Focus("id:agent-composer-input")
+	app.Type("id:session-composer", "Background task: list the TODO comments")
+	app.Focus("id:session-composer-input")
 	app.Key("mod+shift+enter")
 	waitComposer("")
-	// The new agent's tab and the toast name it, while the composer stays on the new-agent draft.
+	// The new session's tab and the toast name it, while the composer stays on the new-session draft.
 	app.WaitFor("text:/Background task: list the TODO/ >> nth=0", 5*time.Second)
 	if app.Exists("id:chat-more") {
-		t.Fatal("a background start opened the new agent")
+		t.Fatal("a background start opened the new session")
 	}
 	app.Settle()
 	app.Screenshot("composer-power/04-background-started")
@@ -82,18 +82,18 @@ func ComposerPowerTools(t *testing.T) {
 	fixture.ExpireToasts(app)
 	app.WaitForGone("id:composer-background-start", 3*time.Second)
 
-	// 4. @agent: a suggestion references another agent by identity.
+	// 4. @session: a suggestion references another session by identity.
 	app.Press("text:Inspect the demo")
 	app.WaitFor("id:chat-more", 3*time.Second)
-	app.Type("id:agent-composer", "Compare with @Background")
+	app.Type("id:session-composer", "Compare with @Background")
 	app.WaitFor("text:@Background task: list the TODO comments", 3*time.Second)
 	app.Press("text:@Background task: list the TODO comments")
-	app.WaitFor("id:composer-context-attachment-agent_ref", 3*time.Second)
-	if !strings.Contains(composerText(), "@agent:ag-") {
-		t.Fatalf("composer = %q, want the agent mention", composerText())
+	app.WaitFor("id:composer-context-attachment-session_ref", 3*time.Second)
+	if !strings.Contains(composerText(), "@session:se-") {
+		t.Fatalf("composer = %q, want the session mention", composerText())
 	}
 	app.Settle()
-	app.Screenshot("composer-power/05-agent-ref")
+	app.Screenshot("composer-power/05-session-ref")
 
 	// 5. Send's ▾ beside Send.
 	app.Press("id:composer-send-options")
@@ -112,9 +112,9 @@ func ComposerPowerTools(t *testing.T) {
 	app.WaitFor("id:composer-context-attachment-response_quote", 3*time.Second)
 
 	// 7. A large paste becomes a text file attachment and stays out of the draft.
-	app.Clear("id:agent-composer")
+	app.Clear("id:session-composer")
 	big := strings.Repeat("2026-12-01T10:00:00Z INFO demo log line\n", 1000)
-	app.Paste("id:agent-composer-input", core.PasteEvent{Text: big})
+	app.Paste("id:session-composer-input", core.PasteEvent{Text: big})
 	app.WaitFor("text:/pasted-[0-9a-f]+\\.txt/ >> nth=0", 5*time.Second)
 	if got := composerText(); got != "" {
 		t.Fatalf("a large paste reached the draft (%d bytes)", len(got))
@@ -122,7 +122,7 @@ func ComposerPowerTools(t *testing.T) {
 	app.WaitFor("text:/^pasted-[0-9a-f]+\\.txt$/", 5*time.Second)
 }
 
-// AttachmentsSentAlone covers a prompt that is only a file: Send takes it from an existing agent's composer and from a new agent's, which is named after the file, and Send's ▾ starts one in the background.
+// AttachmentsSentAlone covers a prompt that is only a file: Send takes it from an existing session's composer and from a new session's, which is named after the file, and Send's ▾ starts one in the background.
 func AttachmentsSentAlone(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 
@@ -132,45 +132,45 @@ func AttachmentsSentAlone(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	attach := func(name string) {
 		t.Helper()
-		app.Paste("id:agent-composer-input", core.PasteEvent{Files: []core.PastedFile{{Name: name, MIME: "text/plain", Data: []byte("exit status 1\n")}}})
-		app.WaitFor("id:agent-composer >> text:"+name, 5*time.Second)
+		app.Paste("id:session-composer-input", core.PasteEvent{Files: []core.PastedFile{{Name: name, MIME: "text/plain", Data: []byte("exit status 1\n")}}})
+		app.WaitFor("id:session-composer >> text:"+name, 5*time.Second)
 	}
 	paste := func(name string) {
 		t.Helper()
 		attach(name)
-		app.Focus("id:agent-composer-input")
+		app.Focus("id:session-composer-input")
 		app.Key("enter")
 		app.WaitFor("id:user-message >> text:"+name, 8*time.Second)
-		app.WaitForGone("id:agent-composer >> text:"+name, 3*time.Second)
+		app.WaitForGone("id:session-composer >> text:"+name, 3*time.Second)
 	}
 
 	paste("build-log.txt")
 	app.Settle()
 	app.Screenshot("attachments-alone/01-sent")
 
-	fixture.NewAgentDraft(app)
+	fixture.NewSessionDraft(app)
 	paste("crash-report.txt")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	agents, err := fixture.DialTestDaemon(t, d).ListAgents(ctx, "", false)
+	sessions, err := fixture.DialTestDaemon(t, d).ListSessions(ctx, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(agents, func(a protocol.AgentSnapshot) bool { return a.Title == "crash-report.txt" })
+	i := slices.IndexFunc(sessions, func(a protocol.SessionSnapshot) bool { return a.Title == "crash-report.txt" })
 	if i < 0 {
-		t.Fatalf("no agent is named after its file: %+v", agents)
+		t.Fatalf("no session is named after its file: %+v", sessions)
 	}
-	app.WaitFor("id:agent-tab-"+agents[i].ID, 5*time.Second)
+	app.WaitFor("id:session-tab-"+sessions[i].ID, 5*time.Second)
 	app.Settle()
-	app.Screenshot("attachments-alone/02-new-agent")
+	app.Screenshot("attachments-alone/02-new-session")
 
 	// Send's ▾ takes a file alone too.
-	fixture.NewAgentDraft(app)
+	fixture.NewSessionDraft(app)
 	attach("trace.txt")
 	app.Press("id:composer-send-options")
 	app.WaitFor("id:composer-send-background", 3*time.Second)
 	app.Press("id:composer-send-background")
-	app.WaitForGone("id:agent-composer >> text:trace.txt", 3*time.Second)
+	app.WaitForGone("id:session-composer >> text:trace.txt", 3*time.Second)
 	app.WaitFor("id:composer-background-start", 5*time.Second)
 }
 
@@ -182,7 +182,7 @@ func ComposerPromptLinks(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	composerText := func() string { return app.Find("id:agent-composer-input").Text }
+	composerText := func() string { return app.Find("id:session-composer-input").Text }
 	waitComposer := func(want string) {
 		t.Helper()
 		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
@@ -191,7 +191,7 @@ func ComposerPromptLinks(t *testing.T) {
 		}
 	}
 
-	// An agent link with a prompt prefills that agent's composer, asking before it replaces a draft.
+	// A session link with a prompt prefills that session's composer, asking before it replaces a draft.
 	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -199,28 +199,28 @@ func ComposerPromptLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cl.Close()
-	agents, err := cl.ListAgents(ctx, "", false)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("agents = %+v, %v; want the demo agent", agents, err)
+	sessions, err := cl.ListSessions(ctx, "", false)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("sessions = %+v, %v; want the demo agent", sessions, err)
 	}
 	app.WaitFor("id:chat-more", 3*time.Second)
-	app.Type("id:agent-composer", "my own notes")
-	app.OpenLinks(state.BuildPromptLink(state.PromptLink{ServerID: cl.ServerInfo().ServerID, AgentID: agents[0].ID, Prompt: "Also check CI"}))
+	app.Type("id:session-composer", "my own notes")
+	app.OpenLinks(state.BuildPromptLink(state.PromptLink{ServerID: cl.ServerInfo().ServerID, SessionID: sessions[0].ID, Prompt: "Also check CI"}))
 	app.WaitFor("id:replace-draft-dialog", 3*time.Second)
 	if got := composerText(); got != "my own notes" {
 		t.Fatalf("the link replaced the draft before asking: %q", got)
 	}
 	app.Press("id:replace-draft-confirm")
 	waitComposer("Also check CI")
-	app.Clear("id:agent-composer")
-	fixture.NewAgentDraft(app)
+	app.Clear("id:session-composer")
+	fixture.NewSessionDraft(app)
 	waitComposer("")
 
-	// A new-agent link prefills the draft without sending it, stripped of a hidden character; an unknown provider leaves the composer's own. The link opens once: a second handling would offer its draft again after it is cleared below.
+	// A new-session link prefills the draft without sending it, stripped of a hidden character; an unknown provider leaves the composer's own. The link opens once: a second handling would offer its draft again after it is cleared below.
 	app.OpenLinks("kaji://new?prompt=Review%20the%20README%E2%80%8D%20for%20typos&provider=nonexistent")
 	waitComposer("Review the README for typos")
 	if app.Exists("id:chat-more") {
-		t.Fatal("a prompt link opened an agent")
+		t.Fatal("a prompt link opened a session")
 	}
 	stripped := 0
 	for _, text := range app.Texts() {
@@ -231,7 +231,7 @@ func ComposerPromptLinks(t *testing.T) {
 	if stripped != 1 {
 		t.Fatalf("the hidden character notice shows %d times, want once", stripped)
 	}
-	app.Clear("id:agent-composer")
+	app.Clear("id:session-composer")
 
 	// Each link is handled once: a link handled twice offered its prompt again after the composer was cleared.
 	refused := func() int { return len(app.Query("text:This link names a repository Kaji cannot read")) }
@@ -244,10 +244,10 @@ func ComposerPromptLinks(t *testing.T) {
 
 	// Paste as text inserts the clipboard however large it is.
 	app.Clipboard = "inline text"
-	app.Focus("id:agent-composer-input")
+	app.Focus("id:session-composer-input")
 	app.Key("mod+shift+v")
 	waitComposer("inline text")
-	app.Clear("id:agent-composer")
+	app.Clear("id:session-composer")
 
 	// A sent message's menu copies a prompt link for it.
 	app.Press("text:Inspect the demo")

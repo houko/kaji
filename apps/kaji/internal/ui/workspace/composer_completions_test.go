@@ -29,8 +29,8 @@ func TestCompletions(t *testing.T) {
 	skills = append(skills, protocol.AgentSkill{Name: "pdf"})
 	src := completionSources{
 		Files: files,
-		Agents: func(q string) []state.AgentRefCandidate {
-			return []state.AgentRefCandidate{{Ref: "a1", Title: "Main audit " + q}}
+		Sessions: func(q string) []state.SessionRefCandidate {
+			return []state.SessionRefCandidate{{Ref: "a1", Title: "Main audit " + q}}
 		},
 		Commands: commands,
 		Prompts: func(q string) []protocol.SavedPrompt {
@@ -65,7 +65,7 @@ func TestCompletions(t *testing.T) {
 		src     completionSources
 		want    map[completionKind]int
 	}{
-		{name: "@ lists files and agents only, files never crowded out by 20 commands", trigger: triggerMention, query: "main", src: src, want: map[completionKind]int{completionFile: completionFiles, completionAgent: 1}},
+		{name: "@ lists files and sessions only, files never crowded out by 20 commands", trigger: triggerMention, query: "main", src: src, want: map[completionKind]int{completionFile: completionFiles, completionSession: 1}},
 		{name: "@ files match their path", trigger: triggerMention, query: "readme", src: completionSources{Files: files}, want: map[completionKind]int{completionFile: 1}},
 		{name: "/ lists commands, saved prompts and the forge items its words find", trigger: triggerSlash, query: "main", src: src, want: map[completionKind]int{completionCommand: completionCommands, completionPrompt: 2, completionForgeItem: 1}},
 		{name: "/issue leads to the forge's items, up to their cap", trigger: triggerSlash, query: "iss", src: completionSources{Forge: manyForge}, want: map[completionKind]int{completionForgeItem: completionSlashKaji}},
@@ -95,7 +95,7 @@ func TestCompletions(t *testing.T) {
 			if k := kinds(got); !maps.Equal(k, tt.want) {
 				t.Fatalf("completions(%q, %q) kinds = %v, want %v", tt.trigger, tt.query, k, tt.want)
 			}
-			// Each list keeps its kinds in order: files before agents, commands before saved prompts.
+			// Each list keeps its kinds in order: files before sessions, commands before saved prompts.
 			if !slices.IsSortedFunc(got, func(a, b completion) int { return int(a.Kind) - int(b.Kind) }) {
 				t.Fatalf("completions(%q, %q) out of order: %v", tt.trigger, tt.query, kinds(got))
 			}

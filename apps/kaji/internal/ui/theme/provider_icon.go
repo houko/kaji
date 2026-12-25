@@ -84,10 +84,10 @@ func ProviderFill(provider, extends string) core.Color {
 	return ProviderNeutral
 }
 
-// demoProvider is the built-in demo agent, drawn with Kaji's own mark like the Kaji agent itself.
+// demoProvider is the built-in demo agent, drawn with Kaji's own mark like the Kaji session itself.
 const demoProvider = "demo"
 
-// ProviderIconSVG returns the brand mark for a provider: its own AI Logo mark, else the mark of a same-named AI Logo entry, else the mark of the provider it extends, else a neutral bot icon. Unknown ids never leave a gap. Dark picks the colors of Kaji's own mark, which the demo agent and the Kaji agent wear, for a dark surface.
+// ProviderIconSVG returns the brand mark for a provider: its own AI Logo mark, else the mark of a same-named AI Logo entry, else the mark of the provider it extends, else a neutral bot icon. Unknown ids never leave a gap. Dark picks the colors of Kaji's own mark, which the demo agent and the Kaji session wear, for a dark surface.
 func ProviderIconSVG(provider, extends string, dark bool) *core.SVG {
 	for _, id := range []string{provider, extends} {
 		if isDemo(id) || strings.EqualFold(strings.TrimSpace(id), protocol.KajiAgentProviderID) {
@@ -100,7 +100,7 @@ func ProviderIconSVG(provider, extends string, dark bool) *core.SVG {
 	return lucide.Bot()
 }
 
-// ProviderMonoSVG is a provider's mark in one color, for a tile whose fill already tells agents apart, or its ProviderIconSVG where it has no such mark.
+// ProviderMonoSVG is a provider's mark in one color, for a tile whose fill already tells sessions apart, or its ProviderIconSVG where it has no such mark.
 func ProviderMonoSVG(provider, extends string) *core.SVG {
 	for _, id := range []string{provider, extends} {
 		id = strings.ToLower(strings.TrimSpace(id))

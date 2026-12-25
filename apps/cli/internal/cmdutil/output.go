@@ -134,7 +134,7 @@ func ToYAML(v any) ([]byte, error) {
 }
 
 // quietKeys are the fields that identify a result, the most specific first: a script's ID names it, its workspace only says where it runs.
-var quietKeys = []string{"id", "scriptId", "agentId", "requestId", "permissionId", "terminalId", "pluginId", "mirrorId", "runId", "winnerWorkspaceId", "workspaceId", "projectId"}
+var quietKeys = []string{"id", "scriptId", "sessionId", "requestId", "permissionId", "terminalId", "pluginId", "mirrorId", "runId", "winnerWorkspaceId", "workspaceId", "projectId"}
 
 // quietListKeys identify an entry of a list that has none of quietKeys. A single result with such a field is often text the user asked for, such as a file.
 var quietListKeys = []string{"groupId", "hash", "seq", "token", "identifier", "number", "path", "name"}
@@ -320,7 +320,7 @@ func buildQuietStructPlan(t reflect.Type) *quietStructPlan {
 			p.primary = append(p.primary, makeQuietField(f))
 		}
 	}
-	for _, k := range []string{"agent", "workspace", "project"} {
+	for _, k := range []string{"session", "workspace", "project"} {
 		if f, ok := fields[k]; ok {
 			nf := quietNestedField{index: f.index, omitEmpty: f.omitEmpty}
 			nt := f.typ
@@ -604,7 +604,7 @@ func pickQuietFromMap(m map[string]any, isListElem bool) (string, bool) {
 		return "", false
 	}
 	if id == "" {
-		for _, nested := range []string{"agent", "workspace", "project"} {
+		for _, nested := range []string{"session", "workspace", "project"} {
 			inner, ok := m[nested]
 			if !ok || inner == nil {
 				continue
@@ -632,7 +632,7 @@ func pickQuietFromMap(m map[string]any, isListElem bool) (string, bool) {
 					if plan.fallback {
 						return "", false
 					}
-					// Only "id" is checked inside nested agent/workspace/project.
+					// Only "id" is checked inside nested session/workspace/project.
 					fields, _ := collectJSONFields(rv.Type())
 					if idf, has := fields["id"]; has {
 						if idv, exists := fieldByIndexSafe(rv, idf.index); exists && (!idf.omitEmpty || !isJSONEmpty(idv)) {
@@ -798,7 +798,7 @@ func quietIDsViaJSON(v any) []string {
 		if id := pick(m, quietKeys); id != "" {
 			return id
 		}
-		for _, nested := range []string{"agent", "workspace", "project"} {
+		for _, nested := range []string{"session", "workspace", "project"} {
 			if inner, ok := m[nested].(map[string]any); ok {
 				if id := pick(inner, []string{"id"}); id != "" {
 					return id

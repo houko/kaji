@@ -15,7 +15,7 @@ func TestEnvPasswordProtectsMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	resp, err := http.Post("http://"+d.Addr()+"/mcp/agents", "application/json", nil)
+	resp, err := http.Post("http://"+d.Addr()+"/mcp/sessions", "application/json", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

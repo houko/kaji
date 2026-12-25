@@ -1,6 +1,6 @@
 package protocol
 
-// Agent visuals: self-contained HTML pages an agent publishes with the render_visual tool. The daemon stores each one in its workspace and appends a TimelineVisual item, and clients read the page through file.read so remote, web and mobile clients show it too.
+// Session visuals: self-contained HTML pages a session publishes with the render_visual tool. The daemon stores each one in its workspace and appends a TimelineVisual item, and clients read the page through file.read so remote, web and mobile clients show it too.
 
 // VisualsDir is the workspace-relative directory that holds published visuals.
 const VisualsDir = ".kaji/visuals"

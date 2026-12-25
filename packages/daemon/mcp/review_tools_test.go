@@ -6,16 +6,16 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/review"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TestReviewToolsListedToReviewers lists run_review to every agent, and add_review_note and finish_review only to reviewer agents and clients outside any agent.
+// TestReviewToolsListedToReviewers lists run_review to every session, and add_review_note and finish_review only to reviewer sessions and clients outside any session.
 func TestReviewToolsListedToReviewers(t *testing.T) {
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -24,7 +24,7 @@ func TestReviewToolsListedToReviewers(t *testing.T) {
 	t.Cleanup(func() { st.Close() })
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
 	reg.Register(providers.NewMockProvider())
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,11 +32,11 @@ func TestReviewToolsListedToReviewers(t *testing.T) {
 	gitSvc := git.NewService()
 	lib := prompts.NewLibrary(st, gitSvc, am, cfg)
 	srv := NewServer(st, am, gitSvc, ExtendedDeps{Prompts: lib, Reviews: review.NewRunner(st, am, gitSvc, lib, cfg, nil), Config: cfg})
-	writer, err := am.Create(protocol.CreateAgentRequest{Config: protocol.AgentConfig{Provider: "demo"}})
+	writer, err := am.Create(protocol.CreateSessionRequest{Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewer, err := am.Create(protocol.CreateAgentRequest{Config: protocol.AgentConfig{Provider: "demo", ParentAgentID: writer.ID, Labels: map[string]string{protocol.ReviewAgentLabel: "1"}}})
+	reviewer, err := am.Create(protocol.CreateSessionRequest{Config: protocol.SessionConfig{Provider: "demo", ParentSessionID: writer.ID, Labels: map[string]string{protocol.ReviewSessionLabel: "1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

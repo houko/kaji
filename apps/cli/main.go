@@ -11,13 +11,13 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/automationcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/gitcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/lab"
 	"github.com/yldm-ai/kaji/apps/cli/internal/projectcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/uicmd"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -69,19 +69,19 @@ func newRootCmd() *cobra.Command {
 	}
 	cmdutil.RootFlagChanged = func(name string) bool { return root.PersistentFlags().Changed(name) }
 
-	// Top-level Docker-style shortcuts, which reach a connected host as the agent group does
+	// Top-level Docker-style shortcuts, which reach a connected host as the session group does
 	for _, cmd := range []*cobra.Command{
-		agentcmd.NewRunCmd(),
-		agentcmd.NewListAgentsCmd("ls"),
-		agentcmd.NewSendCmd(),
-		agentcmd.NewStopCmd(),
-		agentcmd.NewWaitCmd(),
-		agentcmd.NewAttachCmd(),
-		agentcmd.NewInspectCmd(),
-		agentcmd.NewImportCmd(),
-		agentcmd.NewDeleteAgentCmd(),
-		agentcmd.NewArchiveAgentCmd(),
-		agentcmd.NewLogsCmd(),
+		sessioncmd.NewRunCmd(),
+		sessioncmd.NewListSessionsCmd("ls"),
+		sessioncmd.NewSendCmd(),
+		sessioncmd.NewStopCmd(),
+		sessioncmd.NewWaitCmd(),
+		sessioncmd.NewAttachCmd(),
+		sessioncmd.NewInspectCmd(),
+		sessioncmd.NewImportCmd(),
+		sessioncmd.NewDeleteSessionCmd(),
+		sessioncmd.NewArchiveSessionCmd(),
+		sessioncmd.NewLogsCmd(),
 	} {
 		cmdutil.AddOnFlag(cmd)
 		root.AddCommand(cmd)
@@ -92,18 +92,18 @@ func newRootCmd() *cobra.Command {
 		newStudioCmd(),
 		newDaemonCmd(),
 		daemoncmd.NewDemoCmd(),
-		agentcmd.NewAgentCmd(),
+		sessioncmd.NewSessionCmd(),
 		projectcmd.NewProjectCmd(),
 		projectcmd.NewWorkspaceCmd(),
 		toolcmd.NewTerminalCmd(),
 		automationcmd.NewScheduleCmd(),
 		toolcmd.NewProviderCmd(),
 		projectcmd.NewPermitCmd(),
-		agentcmd.NewQuestionCmd(),
+		sessioncmd.NewQuestionCmd(),
 		toolcmd.NewKilnCmd(),
 		toolcmd.NewGoogleCmd(),
 		toolcmd.NewPluginCmd(),
-		agentcmd.NewCreationCmd(),
+		sessioncmd.NewCreationCmd(),
 		gitcmd.NewForgeCmd(),
 		gitcmd.NewFileCmd(),
 		toolcmd.NewPromptCmd(),

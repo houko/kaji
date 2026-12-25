@@ -18,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startSheets mounts the sheets about workspaces and agents on a phone that shows the computer at url.
+// startSheets mounts the sheets about workspaces and sessions on a phone that shows the computer at url.
 func startSheets(t *testing.T, url string, size core.Size, scale float32) (*nsgotest.App, *state.AppState) {
 	t.Helper()
 	var st *state.AppState
@@ -27,7 +27,7 @@ func startSheets(t *testing.T, url string, size core.Size, scale float32) (*nsgo
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
 		st.CompactLayout.Set(true)
 		return core.View{Style: phone.Fill, Children: []core.Node{
-			workspaceRenameDialog(cx, st), labelManagerDialog(cx, st), snoozeCustomDialog(cx, st), archiveConfirmDialog(cx, st), bulkArchiveDialog(cx, st), dirtyCloseDialog(cx, st), resourceEndDialog(cx, st), titleRegenerateDialog(cx, st), agentMoveDialog(cx, st), workspaceMirrorDialog(cx, st),
+			workspaceRenameDialog(cx, st), labelManagerDialog(cx, st), snoozeCustomDialog(cx, st), archiveConfirmDialog(cx, st), bulkArchiveDialog(cx, st), dirtyCloseDialog(cx, st), resourceEndDialog(cx, st), titleRegenerateDialog(cx, st), sessionMoveDialog(cx, st), workspaceMirrorDialog(cx, st),
 		}}
 	}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(core.IdiomPhone), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", FontScale: scale}))
 	return app, st
@@ -130,11 +130,11 @@ func TestWorkspaceSheetsFitSmallPhone(t *testing.T) {
 	app, st := startSheets(t, "ws://127.0.0.1:1", core.Size{Width: width, Height: 640}, 1.3)
 	worktree := protocol.Workspace{ID: "w", Title: "Refresh the tokens of every session that is still open", Kind: protocol.WorkspaceKindWorktree, CheckoutStatus: &protocol.CheckoutStatus{Dirty: true, Ahead: 2}}
 	host := protocol.ConnectedHost{ID: "h", Name: "Workstation in the office", Status: "online"}
-	move := protocol.AgentMoveSnapshot{ID: "m", AgentID: "a", HostName: host.Name}
+	move := protocol.SessionMoveSnapshot{ID: "m", SessionID: "a", HostName: host.Name}
 	sending, done := move, move
-	sending.Phase, sending.TotalBytes, sending.SentBytes = protocol.AgentMoveSending, 1<<20, 1<<19
-	done.Phase, done.Result = protocol.AgentMoveDone, &protocol.AgentImportResult{ServerID: "s", AgentID: "b", Branch: "feat/refresh"}
-	mv := st.AgentMove
+	sending.Phase, sending.TotalBytes, sending.SentBytes = protocol.SessionMoveSending, 1<<20, 1<<19
+	done.Phase, done.Result = protocol.SessionMoveDone, &protocol.SessionImportResult{ServerID: "s", SessionID: "b", Branch: "feat/refresh"}
+	mv := st.SessionMove
 	for _, tc := range []struct {
 		name, dialog string
 		open, shut   func()
@@ -154,17 +154,17 @@ func TestWorkspaceSheetsFitSmallPhone(t *testing.T) {
 			st.Shell.DirtyClose.Set(&state.DirtyCloseRequest{Dirty: []string{"/work/main.go", "/work/session/refresh.go"}})
 		}, func() { st.Shell.DirtyClose.Set(nil) }, []string{"dirty-close-discard"}},
 		{"end", "resource-end-dialog", func() {
-			st.Resources.EndTarget.Set(&protocol.ResourceUsage{ID: "r", Name: "Refresh the tokens", Kind: protocol.ResourceKindAgent})
+			st.Resources.EndTarget.Set(&protocol.ResourceUsage{ID: "r", Name: "Refresh the tokens", Kind: protocol.ResourceKindSession})
 		}, func() { st.Resources.EndTarget.Set(nil) }, []string{"resource-end-confirm"}},
 		{"title", "title-regenerate-dialog", func() { st.Titles.Pending.Set(&state.TitleRegeneration{WorkspaceID: "w", Title: worktree.Title}) }, func() { st.Titles.Pending.Set(nil) }, []string{"title-regenerate-confirm"}},
-		{"move", "agent-move-dialog", func() {
+		{"move", "session-move-dialog", func() {
 			st.HubHosts.Set([]protocol.ConnectedHost{host, {ID: "o", Name: "Laptop", Status: "offline"}})
 			mv.HostID.Set("h")
-			mv.AgentID.Set("a")
-			mv.Estimate.Set(&protocol.AgentMoveEstimate{AgentID: "a", HostID: "h", Files: 3, Bytes: 2048, Commits: 1, Branch: "feat/refresh", Blockers: []protocol.AgentMoveBlocker{{Code: protocol.AgentMoveBlockProjectMissing}}})
-		}, mv.Close, []string{"agent-move-host-h", "agent-move-host-o", "agent-move-mode-copy", "agent-move-add-project", "agent-move-start"}},
-		{"moving", "agent-move-dialog", func() { mv.AgentID.Set("a"); mv.Move.Set(&sending) }, mv.Close, []string{"agent-move-cancel"}},
-		{"moved", "agent-move-dialog", func() { mv.AgentID.Set("a"); mv.Move.Set(&done) }, mv.Close, []string{"agent-move-open"}},
+			mv.SessionID.Set("a")
+			mv.Estimate.Set(&protocol.SessionMoveEstimate{SessionID: "a", HostID: "h", Files: 3, Bytes: 2048, Commits: 1, Branch: "feat/refresh", Blockers: []protocol.SessionMoveBlocker{{Code: protocol.SessionMoveBlockProjectMissing}}})
+		}, mv.Close, []string{"session-move-host-h", "session-move-host-o", "session-move-mode-copy", "session-move-add-project", "session-move-start"}},
+		{"moving", "session-move-dialog", func() { mv.SessionID.Set("a"); mv.Move.Set(&sending) }, mv.Close, []string{"session-move-cancel"}},
+		{"moved", "session-move-dialog", func() { mv.SessionID.Set("a"); mv.Move.Set(&done) }, mv.Close, []string{"session-move-open"}},
 		{"mirror", "workspace-mirror-dialog", func() {
 			st.Mirror.Source.Set(&state.MirrorSource{ServerID: "s", HostName: host.Name, Workspace: worktree})
 			st.Mirror.Target.Set("/work/kaji")
@@ -191,15 +191,15 @@ func TestWorkspaceSheetsFitSmallPhone(t *testing.T) {
 	}
 	app.Post(func() {
 		mv.Move.Set(nil)
-		mv.AgentID.Set("a")
+		mv.SessionID.Set("a")
 		mv.HostID.Set("h")
-		mv.Estimate.Set(&protocol.AgentMoveEstimate{AgentID: "a", HostID: "h", Blockers: []protocol.AgentMoveBlocker{{Code: protocol.AgentMoveBlockProjectMissing}}})
+		mv.Estimate.Set(&protocol.SessionMoveEstimate{SessionID: "a", HostID: "h", Blockers: []protocol.SessionMoveBlocker{{Code: protocol.SessionMoveBlockProjectMissing}}})
 	})
-	app.WaitFor("id:agent-move-add-project", 3*time.Second)
-	app.Press("id:agent-move-add-project")
+	app.WaitFor("id:session-move-add-project", 3*time.Second)
+	app.Press("id:session-move-add-project")
 	if !mv.AddProject.GetUntracked() || !core.Untracked(st.Scope, mv.CanStart) {
 		t.Error("pressing the row does not clone the repository on the other computer")
 	}
-	app.Press("id:agent-move-mode-copy")
-	app.WaitFor("id:agent-move-start >> text:Copy to "+host.Name, 3*time.Second)
+	app.Press("id:session-move-mode-copy")
+	app.WaitFor("id:session-move-start >> text:Copy to "+host.Name, 3*time.Second)
 }

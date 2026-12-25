@@ -221,7 +221,7 @@ func TestPhoneOverlaysGiveWayToAPage(t *testing.T) {
 	s.UsageOpen.Set(true)
 	wantPhone(t, s, "usage", MobileTabControl, "settings", "usage")
 	openWorkspace(s, "ws-1")
-	wantPhone(t, s, "an agent from usage", MobileTabControl, "settings", "usage", "thread")
+	wantPhone(t, s, "a session from usage", MobileTabControl, "settings", "usage", "thread")
 	back(t, s)
 	wantPhone(t, s, "back to usage", MobileTabControl, "settings", "usage")
 	back(t, s)

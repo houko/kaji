@@ -13,36 +13,36 @@ var controlNow = time.Date(2026, 12, 23, 9, 41, 0, 0, time.UTC)
 
 func minutesAgo(n int) time.Time { return controlNow.Add(-time.Duration(n) * time.Minute) }
 
-func controlAgent(id, ws string, minutes int, change ...func(*protocol.AgentSnapshot)) protocol.AgentSnapshot {
-	a := protocol.AgentSnapshot{ID: id, WorkspaceID: ws, Status: protocol.AgentStatusIdle, UpdatedAt: minutesAgo(minutes)}
+func controlSession(id, ws string, minutes int, change ...func(*protocol.SessionSnapshot)) protocol.SessionSnapshot {
+	a := protocol.SessionSnapshot{ID: id, WorkspaceID: ws, Status: protocol.SessionStatusIdle, UpdatedAt: minutesAgo(minutes)}
 	for _, c := range change {
 		c(&a)
 	}
 	return a
 }
 
-func asksAgo(id string, minutes int) func(*protocol.AgentSnapshot) {
-	return func(a *protocol.AgentSnapshot) {
-		a.PendingPermissions = append(a.PendingPermissions, protocol.AgentPermissionRequest{ID: id, AgentID: a.ID, Command: "go test ./...", CreatedAt: minutesAgo(minutes)})
+func asksAgo(id string, minutes int) func(*protocol.SessionSnapshot) {
+	return func(a *protocol.SessionSnapshot) {
+		a.PendingPermissions = append(a.PendingPermissions, protocol.SessionPermissionRequest{ID: id, SessionID: a.ID, Command: "go test ./...", CreatedAt: minutesAgo(minutes)})
 	}
 }
 
-func unread(reason string, minutes int) func(*protocol.AgentSnapshot) {
-	return func(a *protocol.AgentSnapshot) {
+func unread(reason string, minutes int) func(*protocol.SessionSnapshot) {
+	return func(a *protocol.SessionSnapshot) {
 		at := minutesAgo(minutes)
 		a.AttentionRequired, a.AttentionReason, a.AttentionTimestamp = true, reason, &at
 		if reason == protocol.AttentionError {
-			a.Status = protocol.AgentStatusError
+			a.Status = protocol.SessionStatusError
 		}
 	}
 }
 
-func working(a *protocol.AgentSnapshot) {
-	a.Status, a.ActiveTurnID = protocol.AgentStatusRunning, "turn-"+a.ID
+func working(a *protocol.SessionSnapshot) {
+	a.Status, a.ActiveTurnID = protocol.SessionStatusRunning, "turn-"+a.ID
 }
 
-func childOf(parent string) func(*protocol.AgentSnapshot) {
-	return func(a *protocol.AgentSnapshot) { a.ParentAgentID = parent }
+func childOf(parent string) func(*protocol.SessionSnapshot) {
+	return func(a *protocol.SessionSnapshot) { a.ParentSessionID = parent }
 }
 
 func controlSpaces(ids ...string) []protocol.Workspace {
@@ -77,26 +77,26 @@ func wantKeys(t *testing.T, what string, got []ControlRow, want ...string) {
 }
 
 func TestControlClassifies(t *testing.T) {
-	limit := func(a *protocol.AgentSnapshot) {
+	limit := func(a *protocol.SessionSnapshot) {
 		reset := controlNow.Add(time.Hour)
-		a.Status, a.UsageLimit = protocol.AgentStatusError, &protocol.AgentUsageLimit{RunID: "r", AutoResume: true, ResetAt: &reset}
+		a.Status, a.UsageLimit = protocol.SessionStatusError, &protocol.SessionUsageLimit{RunID: "r", AutoResume: true, ResetAt: &reset}
 	}
 	for _, tt := range []struct {
-		name   string
-		agent  protocol.AgentSnapshot
-		kind   AttentionKind
-		filter ControlFilter
+		name    string
+		session protocol.SessionSnapshot
+		kind    AttentionKind
+		filter  ControlFilter
 	}{
-		{"asks for a permission", controlAgent("a", "w", 5, working, asksAgo("p", 5)), AttentionPermission, ControlWaiting},
-		{"asks before its request has arrived", controlAgent("a", "w", 5, unread(protocol.AttentionPermission, 5)), AttentionPermission, ControlWaiting},
-		{"works", controlAgent("a", "w", 5, working), AttentionWorking, ControlRunning},
-		{"finished, unread", controlAgent("a", "w", 5, unread(protocol.AttentionFinished, 5)), AttentionReady, ControlNew},
-		{"failed, unread", controlAgent("a", "w", 5, unread(protocol.AttentionError, 5)), AttentionFailed, ControlFailed},
-		{"failed, read", controlAgent("a", "w", 5, func(a *protocol.AgentSnapshot) { a.Status = protocol.AgentStatusError }), AttentionIdle, ControlAll},
-		{"stopped by a usage limit", controlAgent("a", "w", 5, limit), AttentionUsageLimited, ControlFailed},
-		{"read", controlAgent("a", "w", 5), AttentionIdle, ControlAll},
+		{"asks for a permission", controlSession("a", "w", 5, working, asksAgo("p", 5)), AttentionPermission, ControlWaiting},
+		{"asks before its request has arrived", controlSession("a", "w", 5, unread(protocol.AttentionPermission, 5)), AttentionPermission, ControlWaiting},
+		{"works", controlSession("a", "w", 5, working), AttentionWorking, ControlRunning},
+		{"finished, unread", controlSession("a", "w", 5, unread(protocol.AttentionFinished, 5)), AttentionReady, ControlNew},
+		{"failed, unread", controlSession("a", "w", 5, unread(protocol.AttentionError, 5)), AttentionFailed, ControlFailed},
+		{"failed, read", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.Status = protocol.SessionStatusError }), AttentionIdle, ControlAll},
+		{"stopped by a usage limit", controlSession("a", "w", 5, limit), AttentionUsageLimited, ControlFailed},
+		{"read", controlSession("a", "w", 5), AttentionIdle, ControlAll},
 	} {
-		rows := buildControl(ControlInput{Workspaces: controlSpaces("w"), Agents: []protocol.AgentSnapshot{tt.agent}})
+		rows := buildControl(ControlInput{Workspaces: controlSpaces("w"), Sessions: []protocol.SessionSnapshot{tt.session}})
 		if len(rows) != 1 || rows[0].Kind != tt.kind {
 			t.Fatalf("%s: rows = %+v, want one of kind %v", tt.name, rows, tt.kind)
 		}
@@ -111,24 +111,24 @@ func TestControlClassifies(t *testing.T) {
 func TestControlRowsAreWorkspaces(t *testing.T) {
 	rows := buildControl(ControlInput{
 		Workspaces: append(controlSpaces("w1", "w2", "child", "empty"), protocol.Workspace{ID: "old", Archived: true}),
-		Agents: []protocol.AgentSnapshot{
-			controlAgent("lead", "w1", 9),
-			controlAgent("sub", "w1", 1, childOf("lead"), working, asksAgo("p1", 2)),
-			controlAgent("far", "child", 1, childOf("sub"), asksAgo("p2", 4)),
-			controlAgent("side", "w1", 1, childOf("lead"), func(a *protocol.AgentSnapshot) { a.SideChatOf = "lead" }),
-			controlAgent("other", "w2", 3),
-			controlAgent("second", "w2", 2, working),
-			controlAgent("gone", "w2", 1, asksAgo("p3", 1), func(a *protocol.AgentSnapshot) { a.Archived = true }),
-			controlAgent("archived", "old", 1, asksAgo("p4", 1)),
+		Sessions: []protocol.SessionSnapshot{
+			controlSession("lead", "w1", 9),
+			controlSession("sub", "w1", 1, childOf("lead"), working, asksAgo("p1", 2)),
+			controlSession("far", "child", 1, childOf("sub"), asksAgo("p2", 4)),
+			controlSession("side", "w1", 1, childOf("lead"), func(a *protocol.SessionSnapshot) { a.SideChatOf = "lead" }),
+			controlSession("other", "w2", 3),
+			controlSession("second", "w2", 2, working),
+			controlSession("gone", "w2", 1, asksAgo("p3", 1), func(a *protocol.SessionSnapshot) { a.Archived = true }),
+			controlSession("archived", "old", 1, asksAgo("p4", 1)),
 		},
 	})
-	// An empty workspace has no conversation, and one whose agents all answer to another's is part of that one.
+	// An empty workspace has no conversation, and one whose sessions all answer to another's is part of that one.
 	wantKeys(t, "rows", rows, "workspace:w1", "workspace:w2")
-	if r := rows[0]; r.Agent.ID != "lead" || len(r.Requests) != 2 || r.Requests[0].Card.Permission.ID != "p2" || !slices.Equal(r.workspaces, []string{"w1", "child"}) {
-		t.Fatalf("the parent should ask for its sub-agents, the oldest first: agent %s, workspaces %v, requests %+v", r.Agent.ID, r.workspaces, r.Requests)
+	if r := rows[0]; r.Session.ID != "lead" || len(r.Requests) != 2 || r.Requests[0].Card.Permission.ID != "p2" || !slices.Equal(r.workspaces, []string{"w1", "child"}) {
+		t.Fatalf("the parent should ask for its sub-agents, the oldest first: session %s, workspaces %v, requests %+v", r.Session.ID, r.workspaces, r.Requests)
 	}
-	if r := rows[1]; r.Kind != AttentionWorking || r.Agent.ID != "second" {
-		t.Fatalf("the agent that works should carry the row, got %v %s", r.Kind, r.Agent.ID)
+	if r := rows[1]; r.Kind != AttentionWorking || r.Session.ID != "second" {
+		t.Fatalf("the session that works should carry the row, got %v %s", r.Kind, r.Session.ID)
 	}
 }
 
@@ -143,30 +143,30 @@ func controlMission(id, ws, phase string, status protocol.BotItemStatus, minutes
 func TestControlMissionAbsorbsItsWork(t *testing.T) {
 	in := ControlInput{
 		Workspaces: append(controlSpaces("main", "task", "seat"), protocol.Workspace{ID: "under", ParentWorkspaceID: "main"}),
-		Agents: []protocol.AgentSnapshot{
-			controlAgent("lead", "main", 20),
-			controlAgent("tester", "task", 6, unread(protocol.AttentionFinished, 6)),
-			controlAgent("hire", "seat", 5, working, asksAgo("p1", 5)),
-			controlAgent("helper", "under", 4, working),
+		Sessions: []protocol.SessionSnapshot{
+			controlSession("lead", "main", 20),
+			controlSession("tester", "task", 6, unread(protocol.AttentionFinished, 6)),
+			controlSession("hire", "seat", 5, working, asksAgo("p1", 5)),
+			controlSession("helper", "under", 4, working),
 		},
 		Missions: []protocol.BotItem{controlMission("m1", "main", "building", protocol.BotItemInProgress, 12, func(it *protocol.BotItem) {
-			it.AgentID, it.Studio.ActiveID = "lead", "lead"
-			it.Studio.Hires = []protocol.StudioHire{{AgentID: "hire"}}
-			it.Studio.Tasks = []protocol.StudioTask{{WorkspaceID: "task", AgentID: "tester"}}
+			it.SessionID, it.Studio.ActiveID = "lead", "lead"
+			it.Studio.Hires = []protocol.StudioHire{{SessionID: "hire"}}
+			it.Studio.Tasks = []protocol.StudioTask{{WorkspaceID: "task", SessionID: "tester"}}
 		})},
 		Staff: []protocol.StudioEmployee{{ID: "ken", Name: "Ken", Look: 3}},
 	}
 	rows := buildControl(in)
 	wantKeys(t, "rows", rows, "mission:m1")
 	r := rows[0]
-	if r.Kind != AttentionPermission || len(r.Requests) != 1 || r.Requests[0].Card.Agent.ID != "hire" || r.Staff.Look != 3 {
+	if r.Kind != AttentionPermission || len(r.Requests) != 1 || r.Requests[0].Card.Session.ID != "hire" || r.Staff.Look != 3 {
 		t.Fatalf("the mission should ask for its seats as its lead: %+v", r)
 	}
 
 	// Without the request the mission says how it goes, not the seat that finished its part.
-	in.Agents[2].PendingPermissions = nil
-	if r := buildControl(in)[0]; r.Kind != AttentionWorking || r.Agent.ID != "lead" {
-		t.Fatalf("kind %v of %s, want the lead at work", r.Kind, r.Agent.ID)
+	in.Sessions[2].PendingPermissions = nil
+	if r := buildControl(in)[0]; r.Kind != AttentionWorking || r.Session.ID != "lead" {
+		t.Fatalf("kind %v of %s, want the lead at work", r.Kind, r.Session.ID)
 	}
 	for _, tt := range []struct {
 		phase  string
@@ -193,7 +193,7 @@ func TestControlMissionAbsorbsItsWork(t *testing.T) {
 func TestControlMissionsThatShareAWorkspace(t *testing.T) {
 	in := ControlInput{
 		Workspaces: controlSpaces("w"),
-		Agents:     []protocol.AgentSnapshot{controlAgent("a", "w", 12)},
+		Sessions:   []protocol.SessionSnapshot{controlSession("a", "w", 12)},
 		Missions: []protocol.BotItem{
 			controlMission("done", "w", "review", protocol.BotItemClosed, 300),
 			controlMission("failed", "w", "stopped", protocol.BotItemNeedsYou, 200),
@@ -211,9 +211,9 @@ func TestControlMissionsThatShareAWorkspace(t *testing.T) {
 	if r := rows[0]; r.Kind != AttentionIdle || r.Staff.Name != "Ken" || r.Staff.Look != protocol.DefaultStudioLeadLook("engineering", "Ken") {
 		t.Fatalf("row = %+v", r)
 	}
-	// What was unread when the order was accepted went with it. What its agent does later counts.
+	// What was unread when the order was accepted went with it. What its session does later counts.
 	at := minutesAgo(400)
-	in.Agents[0].AttentionRequired, in.Agents[0].AttentionReason, in.Agents[0].AttentionTimestamp, in.Agents[0].UpdatedAt = true, protocol.AttentionFinished, &at, at
+	in.Sessions[0].AttentionRequired, in.Sessions[0].AttentionReason, in.Sessions[0].AttentionTimestamp, in.Sessions[0].UpdatedAt = true, protocol.AttentionFinished, &at, at
 	if r := buildControl(in)[0]; r.Kind != AttentionIdle {
 		t.Fatalf("kind = %v, want idle", r.Kind)
 	}
@@ -225,14 +225,14 @@ func TestControlMissionsThatShareAWorkspace(t *testing.T) {
 	wantKeys(t, "rows after Done", buildControl(in))
 }
 
-func TestControlBotAbsorbsItsHomeAgent(t *testing.T) {
+func TestControlBotAbsorbsItsHomeSession(t *testing.T) {
 	rows := buildControl(ControlInput{
 		Workspaces: controlSpaces("home", "worktree"),
-		Agents: []protocol.AgentSnapshot{
-			controlAgent("bot-agent", "home", 5, unread(protocol.AttentionFinished, 5)),
-			controlAgent("worker", "worktree", 2, childOf("bot-agent"), working),
+		Sessions: []protocol.SessionSnapshot{
+			controlSession("bot-session", "home", 5, unread(protocol.AttentionFinished, 5)),
+			controlSession("worker", "worktree", 2, childOf("bot-session"), working),
 		},
-		Bots:  []protocol.Bot{{ID: "b1", Name: "Luna", HomeAgentID: "bot-agent"}, {ID: "b2", HomeAgentID: "never-started"}},
+		Bots:  []protocol.Bot{{ID: "b1", Name: "Luna", HomeSessionID: "bot-session"}, {ID: "b2", HomeSessionID: "never-started"}},
 		Staff: []protocol.StudioEmployee{{ID: "b1", Name: "Luna", Look: 2}},
 	})
 	wantKeys(t, "rows", rows, "bot:b1")
@@ -247,11 +247,11 @@ func TestControlSnoozeAndDone(t *testing.T) {
 	spaces[0].SnoozedUntil, spaces[1].SnoozedUntil, spaces[3].Pinned = &later, &past, true
 	rows := buildControl(ControlInput{
 		Workspaces: spaces, Completed: map[string]bool{"done": true},
-		Agents: []protocol.AgentSnapshot{
-			controlAgent("a", "snoozed", 1, asksAgo("p1", 1)),
-			controlAgent("b", "woken", 2, asksAgo("p2", 2)),
-			controlAgent("c", "done", 3),
-			controlAgent("d", "pinned", 90),
+		Sessions: []protocol.SessionSnapshot{
+			controlSession("a", "snoozed", 1, asksAgo("p1", 1)),
+			controlSession("b", "woken", 2, asksAgo("p2", 2)),
+			controlSession("c", "done", 3),
+			controlSession("d", "pinned", 90),
 		},
 	})
 	wantKeys(t, "rows", rows, "workspace:snoozed", "workspace:woken", "workspace:pinned")
@@ -272,10 +272,10 @@ func TestControlSnoozeAndDone(t *testing.T) {
 
 func TestControlHosts(t *testing.T) {
 	remote := func(id string, status RemoteHostStatus, minutes int) RemoteHost {
-		return RemoteHost{ID: id, ServerID: "srv-" + id, Status: status, Workspaces: controlSpaces("w"), Agents: []protocol.AgentSnapshot{controlAgent("a", "w", minutes, asksAgo("p", minutes))}}
+		return RemoteHost{ID: id, ServerID: "srv-" + id, Status: status, Workspaces: controlSpaces("w"), Sessions: []protocol.SessionSnapshot{controlSession("a", "w", minutes, asksAgo("p", minutes))}}
 	}
 	rows := buildControl(ControlInput{
-		Workspaces: controlSpaces("w"), Agents: []protocol.AgentSnapshot{controlAgent("a", "w", 3, asksAgo("p", 3))},
+		Workspaces: controlSpaces("w"), Sessions: []protocol.SessionSnapshot{controlSession("a", "w", 3, asksAgo("p", 3))},
 		Remote:    []RemoteHost{remote("online", RemoteOnline, 8), remote("away", RemoteOffline, 9)},
 		Missions:  []protocol.BotItem{controlMission("m", "w", "building", protocol.BotItemInProgress, 1)},
 		Completed: map[string]bool{"w": true},
@@ -295,12 +295,12 @@ func TestControlHosts(t *testing.T) {
 func TestControlDeckAndThreads(t *testing.T) {
 	spaces := controlSpaces("two", "one", "look", "run", "pin")
 	spaces[4].Pinned = true
-	rows := buildControl(ControlInput{Workspaces: spaces, Agents: []protocol.AgentSnapshot{
-		controlAgent("a", "two", 1, asksAgo("a-new", 2), asksAgo("a-old", 30)),
-		controlAgent("b", "one", 1, asksAgo("b", 10)),
-		controlAgent("c", "look", 1, unread(protocol.AttentionPermission, 40)),
-		controlAgent("d", "run", 1, working),
-		controlAgent("e", "pin", 500),
+	rows := buildControl(ControlInput{Workspaces: spaces, Sessions: []protocol.SessionSnapshot{
+		controlSession("a", "two", 1, asksAgo("a-new", 2), asksAgo("a-old", 30)),
+		controlSession("b", "one", 1, asksAgo("b", 10)),
+		controlSession("c", "look", 1, unread(protocol.AttentionPermission, 40)),
+		controlSession("d", "run", 1, working),
+		controlSession("e", "pin", 500),
 	}})
 	deck := ControlDeck(rows)
 	if len(deck) != 2 || deck[0].Card.Permission.ID != "a-old" || deck[1].Card.Permission.ID != "b" {
@@ -322,17 +322,17 @@ func TestControlDeckAndThreads(t *testing.T) {
 }
 
 func TestControlOrderFollowsTurnEvents(t *testing.T) {
-	in := ControlInput{Workspaces: controlSpaces("a", "b", "c"), Clock: NewTurnClock(), Agents: []protocol.AgentSnapshot{
-		controlAgent("a", "a", 10, working), controlAgent("b", "b", 20, working), controlAgent("c", "c", 30, unread(protocol.AttentionFinished, 30)),
+	in := ControlInput{Workspaces: controlSpaces("a", "b", "c"), Clock: NewTurnClock(), Sessions: []protocol.SessionSnapshot{
+		controlSession("a", "a", 10, working), controlSession("b", "b", 20, working), controlSession("c", "c", 30, unread(protocol.AttentionFinished, 30)),
 	}}
 	wantKeys(t, "at first", buildControl(in), "workspace:a", "workspace:b", "workspace:c")
 
 	// Output moves the snapshot's time, not the row.
-	in.Agents[1].UpdatedAt = minutesAgo(2)
+	in.Sessions[1].UpdatedAt = minutesAgo(2)
 	wantKeys(t, "while b writes", buildControl(in), "workspace:a", "workspace:b", "workspace:c")
 
 	// Reading a result forgets when it came, and does not move the row either.
-	in.Agents[2].AttentionRequired, in.Agents[2].AttentionTimestamp, in.Agents[2].UpdatedAt = false, nil, minutesAgo(1)
+	in.Sessions[2].AttentionRequired, in.Sessions[2].AttentionTimestamp, in.Sessions[2].UpdatedAt = false, nil, minutesAgo(1)
 	rows := buildControl(in)
 	wantKeys(t, "after reading c", rows, "workspace:a", "workspace:b", "workspace:c")
 	if !rows[2].At.Equal(minutesAgo(30)) {
@@ -340,12 +340,12 @@ func TestControlOrderFollowsTurnEvents(t *testing.T) {
 	}
 
 	// Asking, finishing and the user's own message do.
-	asksAgo("p", 1)(&in.Agents[1])
+	asksAgo("p", 1)(&in.Sessions[1])
 	wantKeys(t, "after b asks", buildControl(in), "workspace:b", "workspace:a", "workspace:c")
-	in.Agents[2].LastUserText, in.Agents[2].UpdatedAt = "and the tests", controlNow
+	in.Sessions[2].LastUserText, in.Sessions[2].UpdatedAt = "and the tests", controlNow
 	wantKeys(t, "after the user writes to c", buildControl(in), "workspace:c", "workspace:b", "workspace:a")
 	// Answering is not an event.
-	in.Agents[1].PendingPermissions, in.Agents[1].UpdatedAt = nil, controlNow.Add(time.Minute)
+	in.Sessions[1].PendingPermissions, in.Sessions[1].UpdatedAt = nil, controlNow.Add(time.Minute)
 	wantKeys(t, "after b is answered", buildControl(in), "workspace:c", "workspace:b", "workspace:a")
 
 	held := HoldControl(buildControl(in), []ControlRow{{Key: "workspace:new"}, {Key: "workspace:a"}, {Key: "workspace:c"}})
@@ -359,9 +359,9 @@ func TestControlAnswerIsHeldAndOffersTheNext(t *testing.T) {
 	s.CompactLayout = core.NewSignal(cx, true)
 	s.ActiveHostID, s.SelectedWorkspaceID, s.ConnStatus = core.NewSignal(cx, "local"), core.NewSignal(cx, "one"), core.NewSignal(cx, "connected")
 	s.Workspaces = core.NewSignalFunc(cx, controlSpaces("one", "two"), nil)
-	first, second := controlAgent("a", "one", 5, asksAgo("p1", 5)), controlAgent("b", "two", 3, asksAgo("p2", 3))
-	s.Agents = core.NewSignalFunc(cx, []protocol.AgentSnapshot{first, second}, nil)
-	s.RemoteAgents = core.NewSignalFunc(cx, map[string]RemoteHost{}, nil)
+	first, second := controlSession("a", "one", 5, asksAgo("p1", 5)), controlSession("b", "two", 3, asksAgo("p2", 3))
+	s.Sessions = core.NewSignalFunc(cx, []protocol.SessionSnapshot{first, second}, nil)
+	s.RemoteSessions = core.NewSignalFunc(cx, map[string]RemoteHost{}, nil)
 	s.ServerInfo = core.NewSignalFunc(cx, protocol.ServerInfoPayload{}, nil)
 	s.Bots = &BotsState{app: s, Bots: core.NewSignalFunc(cx, []protocol.Bot(nil), nil)}
 	s.Shell = &ShellUIState{app: s, Studio: core.NewSignal[*StudioState](cx, nil), completions: core.NewPersisted(cx, "test.completed", map[string]string{}, core.PersistOptions{})}
@@ -386,7 +386,7 @@ func TestControlAnswerIsHeldAndOffersTheNext(t *testing.T) {
 		t.Fatalf("a request takes one answer, sent %d", sent)
 	}
 	first.PendingPermissions = nil
-	s.Agents.Set([]protocol.AgentSnapshot{first, second})
+	s.Sessions.Set([]protocol.SessionSnapshot{first, second})
 	if h, ok := c.Held(req.Key); !ok || h.Outcome != "Allowed once" || c.Deck.Get()[0].Key != req.Key || len(c.Requests()) != 1 {
 		t.Fatal("the answered card should show its outcome although the host has taken the answer")
 	}
@@ -424,24 +424,24 @@ func TestControlAnswerIsHeldAndOffersTheNext(t *testing.T) {
 	wantKeys(t, "rows while the host is away", c.Threads(), "workspace:two", "workspace:one")
 }
 
-func TestMissionOfAgent(t *testing.T) {
+func TestMissionOfSession(t *testing.T) {
 	now := time.Now()
 	staff := []protocol.StudioEmployee{{ID: "lead", Name: "Nao"}, {ID: "eng", Name: "Mina"}, {ID: "qa", Name: "Rin"}}
 	missions := []protocol.BotItem{
-		{ID: "old", BotID: "lead", AgentID: "a-lead", UpdatedAt: now.Add(-time.Hour), Studio: &protocol.StudioMission{
-			Hires: []protocol.StudioHire{{EmployeeID: "eng", AgentID: "a-eng"}, {EmployeeID: "gone", AgentID: "a-gone"}},
+		{ID: "old", BotID: "lead", SessionID: "a-lead", UpdatedAt: now.Add(-time.Hour), Studio: &protocol.StudioMission{
+			Hires: []protocol.StudioHire{{EmployeeID: "eng", SessionID: "a-eng"}, {EmployeeID: "gone", SessionID: "a-gone"}},
 		}},
-		{ID: "new", BotID: "boss", AgentID: "a-boss", UpdatedAt: now, Studio: &protocol.StudioMission{Lead: "Ken", Room: "product",
-			Tasks: []protocol.StudioTask{{EmployeeID: "qa", AgentID: "a-qa"}, {EmployeeID: "lead", AgentID: "a-lead"}, {EmployeeID: "qa"}},
+		{ID: "new", BotID: "boss", SessionID: "a-boss", UpdatedAt: now, Studio: &protocol.StudioMission{Lead: "Ken", Room: "product",
+			Tasks: []protocol.StudioTask{{EmployeeID: "qa", SessionID: "a-qa"}, {EmployeeID: "lead", SessionID: "a-lead"}, {EmployeeID: "qa"}},
 		}},
-		{ID: "chore", AgentID: "a-chore", UpdatedAt: now},
+		{ID: "chore", SessionID: "a-chore", UpdatedAt: now},
 	}
-	for agent, want := range map[string][2]string{
+	for session, want := range map[string][2]string{
 		"a-eng": {"old", "Mina"}, "a-qa": {"new", "Rin"}, "a-lead": {"new", "Nao"}, "a-boss": {"new", "Ken"}, "a-gone": {}, "a-chore": {}, "a-none": {}, "": {},
 	} {
-		it, who, ok := MissionOfAgent(missions, agent, staff)
+		it, who, ok := MissionOfSession(missions, session, staff)
 		if ok != (want[0] != "") || ok && (it.ID != want[0] || who.Name != want[1]) {
-			t.Errorf("MissionOfAgent(%q) = %q %q %v, want %v", agent, it.ID, who.Name, ok, want)
+			t.Errorf("MissionOfSession(%q) = %q %q %v, want %v", session, it.ID, who.Name, ok, want)
 		}
 	}
 }

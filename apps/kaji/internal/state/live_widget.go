@@ -12,36 +12,36 @@ import (
 
 const (
 	// LiveWidgetKind is the kind of nsgo.yaml's Home Screen widget.
-	LiveWidgetKind = "agents"
+	LiveWidgetKind = "sessions"
 	// liveWidgetRefresh is how old the time a widget shows may grow while the app runs.
 	liveWidgetRefresh = 5 * time.Minute
-	// liveWidgetRows is how many agents a medium widget lists.
+	// liveWidgetRows is how many sessions a medium widget lists.
 	liveWidgetRows = 3
 )
 
-// publishWidget shows v in the widgets: titles and states, never what an agent was asked to run. A second entry replaces it once it is no longer current, as nothing else tells the widget that the app stopped running.
+// publishWidget shows v in the widgets: titles and states, never what a session was asked to run. A second entry replaces it once it is no longer current, as nothing else tells the widget that the app stopped running.
 func (l *LiveState) publishWidget(v liveView) {
 	if !widget.Available() {
 		return
 	}
 	if v.none {
-		if len(l.widgetShown) > 0 || l.widgetAt.IsZero() {
+		if len(l.widgetShown) > 0 || l.hasWidgetKey || l.widgetAt.IsZero() {
 			_ = widget.Update(LiveWidgetKind)
-			l.widgetShown, l.widgetAt = nil, v.now
+			l.widgetShown, l.hasWidgetKey, l.widgetAt = nil, false, v.now
 		}
 		return
 	}
 	if !v.ready {
 		return
 	}
-	var list []liveAgent
-	for _, a := range v.agents {
+	var list []liveSession
+	for _, a := range v.sessions {
 		if a.active() {
 			list = append(list, a)
 		}
 	}
 	if len(list) == 0 && v.unsure {
-		// Agents ran on a computer that is gone: that none runs is not known, so the last timeline goes stale instead.
+		// Sessions ran on a computer that is gone: that none runs is not known, so the last timeline goes stale instead.
 		return
 	}
 	confirmed := v.confirmed
@@ -50,25 +50,47 @@ func (l *LiveState) publishWidget(v liveView) {
 			confirmed = a.Confirmed
 		}
 	}
+	key := makeLiveWidgetKey(v, list)
+	if l.hasWidgetKey && key == l.widgetKey && confirmed.Sub(l.widgetAt) < liveWidgetRefresh && (v.visible || !confirmed.After(l.widgetAt)) {
+		return
+	}
 	// What it shows apart from the time tells whether anything changed.
 	bare := []widget.Entry{l.widgetEntry(v, list, "", false)}
 	if reflect.DeepEqual(bare, l.widgetShown) && confirmed.Sub(l.widgetAt) < liveWidgetRefresh && (v.visible || !confirmed.After(l.widgetAt)) {
+		l.widgetKey, l.hasWidgetKey = key, true
 		return
 	}
 	asOf := liveClock(v.words, confirmed)
 	stale := l.widgetEntry(v, list, asOf, true)
 	stale.Date = confirmed.Add(liveStale)
 	if widget.Update(LiveWidgetKind, l.widgetEntry(v, list, asOf, false), stale) == nil {
-		l.widgetShown, l.widgetAt = bare, confirmed
+		l.widgetShown, l.widgetKey, l.hasWidgetKey, l.widgetAt = bare, key, true, confirmed
 	}
 }
 
+func makeLiveWidgetKey(v liveView, list []liveSession) liveWidgetKey {
+	key := liveWidgetKey{lang: v.lang, count: len(list)}
+	for i := 0; i < len(list) && i < liveWidgetRows; i++ {
+		a := list[i]
+		since := a.timer(v.now)
+		key.rows[i] = liveWidgetRowKey{
+			serverID:      a.ServerID,
+			id:            a.ID,
+			title:         a.Title,
+			kind:          a.Kind,
+			timerUnixNano: since.UnixNano(),
+			hasTimer:      !since.IsZero(),
+		}
+	}
+	return key
+}
+
 // widgetEntry is the widget at one time; a stale one keeps the titles and says when they were true, without colors or running clocks.
-func (l *LiveState) widgetEntry(v liveView, list []liveAgent, asOf string, stale bool) widget.Entry {
+func (l *LiveState) widgetEntry(v liveView, list []liveSession, asOf string, stale bool) widget.Entry {
 	small, medium := l.widgetSmall(v, list, asOf, stale), l.widgetMedium(v, list, asOf, stale)
 	e := widget.Entry{View: small, Families: map[widget.Family]widget.View{widget.Small: small, widget.Medium: medium}}
 	if len(list) > 0 {
-		e.URL = BuildAgentDeepLink(list[0].ServerID, list[0].ID)
+		e.URL = BuildSessionDeepLink(list[0].ServerID, list[0].ID)
 	}
 	return e
 }
@@ -103,7 +125,7 @@ func liveEmpty(words locales.Messages, asOf string) widget.View {
 	}}
 }
 
-func (l *LiveState) widgetSmall(v liveView, list []liveAgent, asOf string, stale bool) widget.View {
+func (l *LiveState) widgetSmall(v liveView, list []liveSession, asOf string, stale bool) widget.View {
 	if len(list) == 0 {
 		return liveEmpty(v.words, asOf)
 	}
@@ -123,7 +145,7 @@ func (l *LiveState) widgetSmall(v liveView, list []liveAgent, asOf string, stale
 	return widget.Column{Style: widget.Style{Gap: 5, AlignItems: widget.AlignStart, FillWidth: true, FillHeight: true}, Children: append(views, widget.Row{Style: widget.Style{FillWidth: true}, Children: last})}
 }
 
-func (l *LiveState) widgetMedium(v liveView, list []liveAgent, asOf string, stale bool) widget.View {
+func (l *LiveState) widgetMedium(v liveView, list []liveSession, asOf string, stale bool) widget.View {
 	if len(list) == 0 {
 		return liveEmpty(v.words, asOf)
 	}
@@ -139,7 +161,7 @@ func (l *LiveState) widgetMedium(v liveView, list []liveAgent, asOf string, stal
 		if since := a.timer(v.now); !stale && !since.IsZero() {
 			row = append(row, liveTimer(since, 64))
 		}
-		rows = append(rows, widget.Row{Style: widget.Style{Gap: 8, FillWidth: true, Link: BuildAgentDeepLink(a.ServerID, a.ID)}, Children: row})
+		rows = append(rows, widget.Row{Style: widget.Style{Gap: 8, FillWidth: true, Link: BuildSessionDeepLink(a.ServerID, a.ID)}, Children: row})
 	}
 	foot := []widget.View{liveCaptionFill(asOf, widget.AlignEnd)}
 	if n := len(list) - liveWidgetRows; n > 0 {

@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// Kanban boards that dispatch work (Alma's boards with agent chats): a project's board holds cards in the Fleet board's columns; starting a card creates its own worktree workspace and agent, the agent's finished turn puts the card in review with its last words, and auto-run keeps a fixed number of cards in progress.
+// Kanban boards that dispatch work (Alma's boards with session chats): a project's board holds cards in the Fleet board's columns; starting a card creates its own worktree workspace and session, the session's finished turn puts the card in review with its last words, and auto-run keeps a fixed number of cards in progress.
 const (
 	MsgBoardListReq          = "board.list.request"
 	MsgBoardListResp         = "board.list.response"
@@ -38,9 +38,9 @@ const (
 
 // Board limits.
 const (
-	// MaxBoardCardPromptRunes bounds the prompt a card starts its agent with.
+	// MaxBoardCardPromptRunes bounds the prompt a card starts its session with.
 	MaxBoardCardPromptRunes = 20000
-	// MaxBoardCardLastMessageRunes bounds the agent's last words kept on a card in review.
+	// MaxBoardCardLastMessageRunes bounds the session's last words kept on a card in review.
 	MaxBoardCardLastMessageRunes = 2000
 	// MinBoardAutoRunConcurrency, MaxBoardAutoRunConcurrency and DefaultBoardAutoRunConcurrency bound how many cards auto-run keeps in progress.
 	MinBoardAutoRunConcurrency     = 1
@@ -64,7 +64,7 @@ func (a BoardAutoRun) EffectiveConcurrency() int {
 	return min(max(a.Concurrency, MinBoardAutoRunConcurrency), MaxBoardAutoRunConcurrency)
 }
 
-// Board is a project's Kanban board. Provider, Model, ModeID and ThinkingOptionID configure the agents its cards start unless a card overrides them; BaseBranch is the branch card worktrees branch off (empty: the project's default branch). ArchiveOnAccept archives a card's workspace when the card is accepted.
+// Board is a project's Kanban board. Provider, Model, ModeID and ThinkingOptionID configure the sessions its cards start unless a card overrides them; BaseBranch is the branch card worktrees branch off (empty: the project's default branch). ArchiveOnAccept archives a card's workspace when the card is accepted.
 type Board struct {
 	ID               string       `json:"id"`
 	ProjectID        string       `json:"projectId"`
@@ -79,20 +79,20 @@ type Board struct {
 	CreatedAt        time.Time    `json:"createdAt,omitzero"`
 }
 
-// BoardCard is one planned piece of work. Status is a Fleet board column (todo, in_progress, in_review or done); Order sorts cards within their column, lowest first, and is fractional so a card can go between two others. Provider, Model and ModeID override the board's (empty: the board's). WorkspaceID and AgentID are set once the card started, LastMessage holds the agent's last words when the card went to review, and Error the reason the card failed to start or its agent's last turn failed. NeedsYou is derived when the card is read: its agent waits on a permission or a question.
+// BoardCard is one planned piece of work. Status is a Fleet board column (todo, in_progress, in_review or done); Order sorts cards within their column, lowest first, and is fractional so a card can go between two others. Provider, Model and ModeID override the board's (empty: the board's). WorkspaceID and SessionID are set once the card started, LastMessage holds the session's last words when the card went to review, and Error the reason the card failed to start or its session's last turn failed. NeedsYou is derived when the card is read: its session waits on a permission or a question.
 type BoardCard struct {
 	ID          string               `json:"id"`
 	BoardID     string               `json:"boardId"`
 	Title       string               `json:"title"`
 	Prompt      string               `json:"prompt,omitempty"`
-	Attachments []AgentAttachment    `json:"attachments,omitempty"`
+	Attachments []SessionAttachment  `json:"attachments,omitempty"`
 	Status      WorkspaceBoardStatus `json:"status"`
 	Order       float64              `json:"order"`
 	Provider    string               `json:"provider,omitempty"`
 	Model       string               `json:"model,omitempty"`
 	ModeID      string               `json:"modeId,omitempty"`
 	WorkspaceID string               `json:"workspaceId,omitempty"`
-	AgentID     string               `json:"agentId,omitempty"`
+	SessionID   string               `json:"sessionId,omitempty"`
 	LastMessage string               `json:"lastMessage,omitempty"`
 	Error       string               `json:"error,omitempty"`
 	NeedsYou    bool                 `json:"needsYou,omitempty"`
@@ -102,7 +102,7 @@ type BoardCard struct {
 	FinishedAt  *time.Time           `json:"finishedAt,omitempty"`
 }
 
-// Started reports whether the card has its agent, or is getting one.
+// Started reports whether the card has its session, or is getting one.
 func (c BoardCard) Started() bool { return c.StartedAt != nil }
 
 // BoardChanged is the MsgBoardChangedEvent payload: the board as it now is, the cards that changed and the IDs of cards deleted. Deleted is set when the whole board was deleted.
@@ -141,7 +141,7 @@ type BoardCardListResponse struct {
 	Cards []BoardCard `json:"cards"`
 }
 
-// BoardCardUpsertRequest adds a card to To do (no ID) or edits a card's title, prompt, attachments and agent overrides; status, order and run state change only through their own requests.
+// BoardCardUpsertRequest adds a card to To do (no ID) or edits a card's title, prompt, attachments and session overrides; status, order and run state change only through their own requests.
 type BoardCardUpsertRequest struct {
 	Card BoardCard `json:"card"`
 }
@@ -157,16 +157,16 @@ type BoardCardMoveRequest struct {
 	Order  *float64             `json:"order,omitempty"`
 }
 
-// BoardCardStartRequest starts a To do card in its own worktree workspace and agent. With AgentID the card runs in that existing agent's chat instead: Send sends it the card's prompt, otherwise the caller puts the prompt in the agent's composer itself and the card only follows the agent.
+// BoardCardStartRequest starts a To do card in its own worktree workspace and session. With SessionID the card runs in that existing session's chat instead: Send sends it the card's prompt, otherwise the caller puts the prompt in the session's composer itself and the card only follows the session.
 type BoardCardStartRequest struct {
-	CardID  string `json:"cardId"`
-	AgentID string `json:"agentId,omitempty"`
-	Send    bool   `json:"send,omitempty"`
-	// Mode is set by the daemon, never the client: the mode a supervised caller's ceiling pins the new agent to, over the card's and board's.
+	CardID    string `json:"cardId"`
+	SessionID string `json:"sessionId,omitempty"`
+	Send      bool   `json:"send,omitempty"`
+	// Mode is set by the daemon, never the client: the mode a supervised caller's ceiling pins the new session to, over the card's and board's.
 	Mode string `json:"-"`
 }
 
-// BoardCardSendBackRequest sends a card in review back to its agent with Message and returns it to in progress.
+// BoardCardSendBackRequest sends a card in review back to its session with Message and returns it to in progress.
 type BoardCardSendBackRequest struct {
 	CardID  string `json:"cardId"`
 	Message string `json:"message"`
@@ -212,7 +212,7 @@ func NormalizeBoardCard(c BoardCard) (BoardCard, error) {
 	return c, nil
 }
 
-// BoardCardRunPrompt is what a card's agent is asked: the prompt, or the title for a card without one.
+// BoardCardRunPrompt is what a card's session is asked: the prompt, or the title for a card without one.
 func BoardCardRunPrompt(c BoardCard) string {
 	if p := strings.TrimSpace(c.Prompt); p != "" {
 		return p
@@ -220,8 +220,8 @@ func BoardCardRunPrompt(c BoardCard) string {
 	return c.Title
 }
 
-// BoardCardAgentConfig is the agent a card starts: the card's provider, model and mode over the board's, else defaultProvider. The board's model, mode and thinking settings belong to the board's provider, so a card on another provider does not inherit them.
-func BoardCardAgentConfig(b Board, c BoardCard, defaultProvider string) AgentConfig {
+// BoardCardSessionConfig is the session a card starts: the card's provider, model and mode over the board's, else defaultProvider. The board's model, mode and thinking settings belong to the board's provider, so a card on another provider does not inherit them.
+func BoardCardSessionConfig(b Board, c BoardCard, defaultProvider string) SessionConfig {
 	provider := c.Provider
 	if provider == "" {
 		provider = b.Provider
@@ -229,7 +229,7 @@ func BoardCardAgentConfig(b Board, c BoardCard, defaultProvider string) AgentCon
 	if provider == "" {
 		provider = defaultProvider
 	}
-	cfg := AgentConfig{Provider: provider, Model: c.Model, Mode: c.ModeID, Title: c.Title}
+	cfg := SessionConfig{Provider: provider, Model: c.Model, Mode: c.ModeID, Title: c.Title}
 	if c.Provider == "" || c.Provider == b.Provider {
 		if cfg.Model == "" {
 			cfg.Model = b.Model
@@ -242,7 +242,7 @@ func BoardCardAgentConfig(b Board, c BoardCard, defaultProvider string) AgentCon
 	return cfg
 }
 
-// BoardCardLastMessage cuts an agent's reply to MaxBoardCardLastMessageRunes, keeping its end, where agents put their conclusion.
+// BoardCardLastMessage cuts a session's reply to MaxBoardCardLastMessageRunes, keeping its end, where sessions put their conclusion.
 func BoardCardLastMessage(s string) string {
 	s = strings.TrimSpace(s)
 	if n := utf8.RuneCountInString(s); n > MaxBoardCardLastMessageRunes {

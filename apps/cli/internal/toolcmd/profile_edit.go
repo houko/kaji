@@ -18,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// profileEditCommands show, create, change and delete the profiles that `kaji run --profile` starts agents from.
+// profileEditCommands show, create, change and delete the profiles that `kaji run --profile` starts sessions from.
 func profileEditCommands() []*cobra.Command {
 	showCmd := &cobra.Command{
 		Use:   "show <profile>",
@@ -38,7 +38,7 @@ func profileEditCommands() []*cobra.Command {
 	var createFlags profileFlags
 	createCmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create a profile to start agents from with kaji run --profile",
+		Short: "Create a profile to start sessions from with kaji run --profile",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := strings.TrimSpace(args[0])
@@ -49,7 +49,7 @@ func profileEditCommands() []*cobra.Command {
 				if err := checkProfileName(ctx, cl, name, ""); err != nil {
 					return err
 				}
-				p := protocol.AgentProfile{Name: name}
+				p := protocol.SessionProfile{Name: name}
 				if err := createFlags.apply(ctx, cmd, cl, &p); err != nil {
 					return err
 				}
@@ -64,7 +64,7 @@ func profileEditCommands() []*cobra.Command {
 	var newName string
 	updateCmd := &cobra.Command{
 		Use:   "update <profile>",
-		Short: "Change a profile; agents that exist already keep what they were created with",
+		Short: "Change a profile; sessions that exist already keep what they were created with",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !slices.ContainsFunc([]string{"name", "provider", "model", "mode", "thinking", "option", "description", "system-prompt", "system-prompt-file", "mcp-file"}, cmd.Flags().Changed) {
@@ -146,14 +146,14 @@ func (o *profileFlags) register(cmd *cobra.Command) {
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID")
 	f.StringArrayVar(&o.options, "option", nil, "Provider option key=value, on or off for a toggle; key= takes it out (repeatable; see kaji provider models --options)")
 	f.StringVar(&o.description, "description", "", "What the profile is for")
-	f.StringVar(&o.systemPrompt, "system-prompt", "", "Instructions an agent of the profile starts with")
+	f.StringVar(&o.systemPrompt, "system-prompt", "", "Instructions a session of the profile starts with")
 	f.StringVar(&o.systemPromptFile, "system-prompt-file", "", "Read the instructions from a UTF-8 text file")
 	f.StringVar(&o.mcpFile, "mcp-file", "", `JSON file with the MCP servers of the profile, as {"mcpServers": {"name": {"command": ...}}}; an empty object removes them`)
 	cmd.MarkFlagsMutuallyExclusive("system-prompt", "system-prompt-file")
 }
 
 // apply puts the flags that were given into p and checks the result against the provider's catalog.
-func (o *profileFlags) apply(ctx context.Context, cmd *cobra.Command, cl *client.Client, p *protocol.AgentProfile) error {
+func (o *profileFlags) apply(ctx context.Context, cmd *cobra.Command, cl *client.Client, p *protocol.SessionProfile) error {
 	changed := cmd.Flags().Changed
 	set := func(flag string, target *string, value string) {
 		if changed(flag) {
@@ -253,7 +253,7 @@ func readMcpServers(path string) (map[string]protocol.McpServerConfig, error) {
 	return servers, nil
 }
 
-func saveProfile(ctx context.Context, cl *client.Client, p protocol.AgentProfile, done string) error {
+func saveProfile(ctx context.Context, cl *client.Client, p protocol.SessionProfile, done string) error {
 	saved, err := cl.SaveProfile(ctx, p)
 	if err != nil {
 		return err
@@ -262,7 +262,7 @@ func saveProfile(ctx context.Context, cl *client.Client, p protocol.AgentProfile
 	return nil
 }
 
-func printProfile(p protocol.AgentProfile) {
+func printProfile(p protocol.SessionProfile) {
 	kind := "own"
 	if p.Builtin {
 		kind = "built-in"

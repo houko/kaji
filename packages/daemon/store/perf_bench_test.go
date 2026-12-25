@@ -35,7 +35,7 @@ func seedRichTimeline(b *testing.B, st *Store, agentID, wsID string, turns, tool
 	}); err != nil {
 		b.Fatal(err)
 	}
-	if _, err := st.SaveAgent(protocol.AgentSnapshot{
+	if _, err := st.SaveSession(protocol.SessionSnapshot{
 		ID:          agentID,
 		WorkspaceID: wsID,
 		Cwd:         "/repo/worktree",
@@ -317,7 +317,7 @@ func BenchmarkTimelineHeadSeqAndHasAfter(b *testing.B) {
 	}
 }
 
-func BenchmarkSaveAgent_UnchangedTitle(b *testing.B) {
+func BenchmarkSaveSession_UnchangedTitle(b *testing.B) {
 	st := openBenchStore(b)
 	ws, err := st.SaveWorkspace(protocol.Workspace{
 		ID:     "ws-1",
@@ -328,13 +328,13 @@ func BenchmarkSaveAgent_UnchangedTitle(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	ag, err := st.SaveAgent(protocol.AgentSnapshot{
+	ag, err := st.SaveSession(protocol.SessionSnapshot{
 		ID:          "ag-1",
 		WorkspaceID: ws.ID,
 		Cwd:         ws.Cwd,
 		Title:       "Refactor store",
 		Provider:    "claude",
-		Status:      protocol.AgentStatusRunning,
+		Status:      protocol.SessionStatusRunning,
 	})
 	if err != nil {
 		b.Fatal(err)
@@ -343,7 +343,7 @@ func BenchmarkSaveAgent_UnchangedTitle(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		ag.LastSequence = int64(i)
-		if _, err := st.SaveAgent(ag); err != nil {
+		if _, err := st.SaveSession(ag); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -368,11 +368,11 @@ func BenchmarkSaveWorkspace_ManyAgents(b *testing.B) {
 			targetWS = ws
 		}
 		for a := 0; a < 20; a++ {
-			if _, err := st.SaveAgent(protocol.AgentSnapshot{
+			if _, err := st.SaveSession(protocol.SessionSnapshot{
 				ID:          fmt.Sprintf("ag-%02d-%02d", w, a),
 				WorkspaceID: ws.ID,
 				Cwd:         ws.Cwd,
-				Title:       fmt.Sprintf("Agent %02d-%02d", w, a),
+				Title:       fmt.Sprintf("Session %02d-%02d", w, a),
 				Provider:    "claude",
 			}); err != nil {
 				b.Fatal(err)
@@ -413,14 +413,14 @@ func BenchmarkGetWorkspace(b *testing.B) {
 	}
 }
 
-func BenchmarkGetAgent(b *testing.B) {
+func BenchmarkGetSession(b *testing.B) {
 	st := openBenchStore(b)
 	for i := 0; i < 200; i++ {
-		if _, err := st.SaveAgent(protocol.AgentSnapshot{
+		if _, err := st.SaveSession(protocol.SessionSnapshot{
 			ID:          fmt.Sprintf("ag-%03d", i),
 			WorkspaceID: "ws-1",
 			Cwd:         "/repo/ws-1",
-			Title:       fmt.Sprintf("Agent %03d", i),
+			Title:       fmt.Sprintf("Session %03d", i),
 			Provider:    "claude",
 		}); err != nil {
 			b.Fatal(err)
@@ -429,22 +429,22 @@ func BenchmarkGetAgent(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		ag, ok, err := st.GetAgent("ag-100")
+		ag, ok, err := st.GetSession("ag-100")
 		if err != nil || !ok || ag.ID != "ag-100" {
 			b.Fatalf("ok=%v err=%v", ok, err)
 		}
 	}
 }
 
-func BenchmarkListAgents_ByWorkspace(b *testing.B) {
+func BenchmarkListSessions_ByWorkspace(b *testing.B) {
 	st := openBenchStore(b)
 	for w := 0; w < 50; w++ {
 		for a := 0; a < 10; a++ {
-			if _, err := st.SaveAgent(protocol.AgentSnapshot{
+			if _, err := st.SaveSession(protocol.SessionSnapshot{
 				ID:          fmt.Sprintf("ag-%02d-%02d", w, a),
 				WorkspaceID: fmt.Sprintf("ws-%02d", w),
 				Cwd:         "/repo",
-				Title:       fmt.Sprintf("Agent %d", a),
+				Title:       fmt.Sprintf("Session %d", a),
 				Archived:    a >= 5,
 			}); err != nil {
 				b.Fatal(err)
@@ -454,7 +454,7 @@ func BenchmarkListAgents_ByWorkspace(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		list, err := st.ListAgents("ws-25", false)
+		list, err := st.ListSessions("ws-25", false)
 		if err != nil || len(list) != 5 {
 			b.Fatalf("len=%d err=%v", len(list), err)
 		}
@@ -567,19 +567,19 @@ func BenchmarkSaveBotItem(b *testing.B) {
 
 func BenchmarkSearchText_FTS(b *testing.B) {
 	st := openBenchStore(b)
-	agentIDs := make([]string, 0, 40)
+	sessionIDs := make([]string, 0, 40)
 	for a := 0; a < 40; a++ {
 		agID := fmt.Sprintf("ag-%02d", a)
-		agentIDs = append(agentIDs, agID)
-		if _, err := st.SaveAgent(protocol.AgentSnapshot{
+		sessionIDs = append(sessionIDs, agID)
+		if _, err := st.SaveSession(protocol.SessionSnapshot{
 			ID:       agID,
-			Title:    fmt.Sprintf("Agent work %02d", a),
+			Title:    fmt.Sprintf("Session work %02d", a),
 			Provider: "claude",
 		}); err != nil {
 			b.Fatal(err)
 		}
 		for m := 0; m < 50; m++ {
-			txt := fmt.Sprintf("Standard log message number %d for agent %02d processing routine work.", m, a)
+			txt := fmt.Sprintf("Standard log message number %d for session %02d processing routine work.", m, a)
 			if a == 17 && m == 25 {
 				txt = "Found critical deadlock in websocket reconnection handshake handler."
 			}
@@ -592,9 +592,9 @@ func BenchmarkSearchText_FTS(b *testing.B) {
 		}
 	}
 	q := SearchTextQuery{
-		AgentIDs: agentIDs,
-		Terms:    []string{protocol.NormalizeSearchText("reconnection")},
-		Limit:    20,
+		SessionIDs: sessionIDs,
+		Terms:      []string{protocol.NormalizeSearchText("reconnection")},
+		Limit:      20,
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -606,14 +606,14 @@ func BenchmarkSearchText_FTS(b *testing.B) {
 	}
 }
 
-func BenchmarkAgentFiles_Prefix(b *testing.B) {
+func BenchmarkSessionFiles_Prefix(b *testing.B) {
 	st := openBenchStore(b)
-	agentIDs := make([]string, 0, 30)
+	sessionIDs := make([]string, 0, 30)
 	now := time.Now().UTC()
 	for a := 0; a < 30; a++ {
 		agID := fmt.Sprintf("ag-%02d", a)
-		agentIDs = append(agentIDs, agID)
-		if _, err := st.SaveAgent(protocol.AgentSnapshot{
+		sessionIDs = append(sessionIDs, agID)
+		if _, err := st.SaveSession(protocol.SessionSnapshot{
 			ID:          agID,
 			WorkspaceID: "ws-1",
 			Cwd:         "/repo",
@@ -636,18 +636,18 @@ func BenchmarkAgentFiles_Prefix(b *testing.B) {
 			}
 			paths = append(paths, fmt.Sprintf("%s/file_%02d_%03d.go", dir, a, f))
 		}
-		if err := st.RecordAgentFiles(agID, row.Sequence, now, paths, protocol.AgentFileSourceDiff); err != nil {
+		if err := st.RecordSessionFiles(agID, row.Sequence, now, paths, protocol.SessionFileSourceDiff); err != nil {
 			b.Fatal(err)
 		}
 	}
-	q := AgentFilesQuery{
-		AgentIDs: agentIDs,
-		Patterns: []string{"packages/daemon/store/**"},
+	q := SessionFilesQuery{
+		SessionIDs: sessionIDs,
+		Patterns:   []string{"packages/daemon/store/**"},
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		got, err := st.AgentFiles(q)
+		got, err := st.SessionFiles(q)
 		if err != nil || len(got) != 150 {
 			b.Fatalf("got=%d err=%v", len(got), err)
 		}
@@ -733,21 +733,21 @@ func TestExplainQueryPlans(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{"ListTimelinePrompts", `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND item_type = 'user_message' ORDER BY seq ASC`, []any{"ag-1"}},
-		{"TurnRows", `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND turn_id = ? ORDER BY seq ASC`, []any{"ag-1", "t1"}},
-		{"TurnRows_WithNotEmpty", `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND turn_id != '' AND turn_id = ? AND +retired = 0 ORDER BY seq ASC`, []any{"ag-1", "t1"}},
-		{"FindTimelineByItemID", `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND item_id = ? ORDER BY seq DESC LIMIT 1`, []any{"ag-1", "i1"}},
-		{"FindTimelineByItemID_WithNotEmpty", `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND item_id != '' AND item_id = ? ORDER BY seq DESC LIMIT 1`, []any{"ag-1", "i1"}},
-		{"FirstUserItem", `SELECT item_json FROM timeline_rows WHERE agent_id = ? AND item_type = 'user_message' ORDER BY seq ASC LIMIT 1`, []any{"ag-1"}},
-		{"FirstExchangeReplies_WithNotEmpty", `SELECT item_json FROM timeline_rows WHERE agent_id = ? AND turn_id != '' AND turn_id = ? AND item_type = 'assistant_message' ORDER BY seq ASC`, []any{"ag-1", "t1"}},
-		{"ListAgentsByWSActive", `SELECT id, workspace_id, cwd, data FROM agents WHERE workspace_id = ? AND archived = 0 ORDER BY updated_at DESC`, []any{"ws-1"}},
+		{"ListTimelinePrompts", `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND item_type = 'user_message' ORDER BY seq ASC`, []any{"ag-1"}},
+		{"TurnRows", `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND turn_id = ? ORDER BY seq ASC`, []any{"ag-1", "t1"}},
+		{"TurnRows_WithNotEmpty", `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND turn_id != '' AND turn_id = ? AND +retired = 0 ORDER BY seq ASC`, []any{"ag-1", "t1"}},
+		{"FindTimelineByItemID", `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND item_id = ? ORDER BY seq DESC LIMIT 1`, []any{"ag-1", "i1"}},
+		{"FindTimelineByItemID_WithNotEmpty", `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND item_id != '' AND item_id = ? ORDER BY seq DESC LIMIT 1`, []any{"ag-1", "i1"}},
+		{"FirstUserItem", `SELECT item_json FROM timeline_rows WHERE session_id = ? AND item_type = 'user_message' ORDER BY seq ASC LIMIT 1`, []any{"ag-1"}},
+		{"FirstExchangeReplies_WithNotEmpty", `SELECT item_json FROM timeline_rows WHERE session_id = ? AND turn_id != '' AND turn_id = ? AND item_type = 'assistant_message' ORDER BY seq ASC`, []any{"ag-1", "t1"}},
+		{"ListSessionsByWSActive", `SELECT id, workspace_id, cwd, data FROM sessions WHERE workspace_id = ? AND archived = 0 ORDER BY updated_at DESC`, []any{"ws-1"}},
 		{"ListWorkspacesActive", `SELECT id, project_id, cwd, data FROM workspaces WHERE archived = 0 ORDER BY updated_at DESC`, nil},
 		{"ListBotItemCounts", `SELECT bot_id, SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), COUNT(*) FROM bot_items WHERE status != 'closed' GROUP BY bot_id`, nil},
 		{"ListBotSugCounts", `SELECT bot_id, COUNT(*) FROM bot_suggestions WHERE status = 'open' GROUP BY bot_id`, nil},
 		{"MaxBotItemNum", `SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`, []any{"b1"}},
-		{"SearchTextFTS", `WITH hits AS MATERIALIZED (SELECT s.agent_id, s.seq, s.kind, s.ts FROM agent_search_fts f CROSS JOIN agent_search_text s ON s.rowid = f.rowid WHERE agent_search_fts MATCH ? AND s.agent_id IN (?,?) AND instr(s.text, ?) > 0), page AS (SELECT h.agent_id, h.seq, h.kind, h.ts, titled.agent_id IS NOT NULL AS titled FROM hits h LEFT JOIN (SELECT DISTINCT agent_id FROM hits WHERE kind = 'title') titled ON titled.agent_id = h.agent_id ORDER BY titled DESC, h.kind = 'title' DESC, h.ts DESC, h.seq DESC LIMIT ? OFFSET ?) SELECT p.agent_id, p.seq, p.kind, p.ts, COALESCE(t.item_json, '') FROM page p LEFT JOIN timeline_rows t ON p.kind != 'title' AND t.agent_id = p.agent_id AND t.seq = p.seq ORDER BY p.titled DESC, p.kind = 'title' DESC, p.ts DESC, p.seq DESC`, []any{`"reconnection"`, "ag-1", "ag-2", "reconnection", 21, 0}},
-		{"AgentFilesPrefix", `SELECT agent_id, workspace_id, path, turn_seq, ts, source FROM agent_files WHERE ((path >= ? AND path < ?)) AND agent_id IN (?,?) ORDER BY ts DESC, turn_seq DESC`, []any{"packages/daemon/store/", "packages/daemon/store0", "ag-1", "ag-2"}},
-		{"DeleteAgentFileTool", `DELETE FROM agent_files WHERE agent_id = ? AND turn_seq = ? AND source = ?`, []any{"ag-1", 1, "tool"}},
+		{"SearchTextFTS", `WITH hits AS MATERIALIZED (SELECT s.session_id, s.seq, s.kind, s.ts FROM session_search_fts f CROSS JOIN session_search_text s ON s.rowid = f.rowid WHERE session_search_fts MATCH ? AND s.session_id IN (?,?) AND instr(s.text, ?) > 0), page AS (SELECT h.session_id, h.seq, h.kind, h.ts, titled.session_id IS NOT NULL AS titled FROM hits h LEFT JOIN (SELECT DISTINCT session_id FROM hits WHERE kind = 'title') titled ON titled.session_id = h.session_id ORDER BY titled DESC, h.kind = 'title' DESC, h.ts DESC, h.seq DESC LIMIT ? OFFSET ?) SELECT p.session_id, p.seq, p.kind, p.ts, COALESCE(t.item_json, '') FROM page p LEFT JOIN timeline_rows t ON p.kind != 'title' AND t.session_id = p.session_id AND t.seq = p.seq ORDER BY p.titled DESC, p.kind = 'title' DESC, p.ts DESC, p.seq DESC`, []any{`"reconnection"`, "ag-1", "ag-2", "reconnection", 21, 0}},
+		{"SessionFilesPrefix", `SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE ((path >= ? AND path < ?)) AND session_id IN (?,?) ORDER BY ts DESC, turn_seq DESC`, []any{"packages/daemon/store/", "packages/daemon/store0", "ag-1", "ag-2"}},
+		{"DeleteSessionFileTool", `DELETE FROM session_files WHERE session_id = ? AND turn_seq = ? AND source = ?`, []any{"ag-1", 1, "tool"}},
 	}
 	for _, q := range queries {
 		rows, err := st.roDB().Query("EXPLAIN QUERY PLAN "+q.sql, q.args...)
@@ -777,15 +777,15 @@ func TestLegacyTimelineColumnsMigrationAndCacheInvalidation(t *testing.T) {
 	}
 	if _, err := rawStore.db.Exec(`
 		CREATE TABLE timeline_rows (
-			agent_id TEXT NOT NULL,
+			session_id TEXT NOT NULL,
 			epoch INTEGER NOT NULL,
 			seq INTEGER NOT NULL,
 			retired INTEGER NOT NULL DEFAULT 0,
 			ts INTEGER NOT NULL,
 			item_json TEXT NOT NULL,
-			PRIMARY KEY (agent_id, seq)
+			PRIMARY KEY (session_id, seq)
 		);
-		INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json) VALUES
+		INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json) VALUES
 			('ag-legacy', 1, 1, 0, 1000, '{"type":"user_message","id":"u1","turnId":"t1","text":"hello legacy"}'),
 			('ag-legacy', 1, 2, 0, 2000, '{"type":"assistant_message","id":"a1","turnId":"t1","text":"hi back"}'),
 			('ag-legacy', 1, 3, 0, 3000, '{"type":"user_message","id":"u2","turnId":"t2","text":"second"}');
@@ -825,15 +825,15 @@ func TestLegacyTimelineColumnsMigrationAndCacheInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SaveAgent(protocol.AgentSnapshot{ID: "ag-1", WorkspaceID: "ws-1", Cwd: "/repo", Title: "Task"}); err != nil {
+	if _, err := st.SaveSession(protocol.SessionSnapshot{ID: "ag-1", WorkspaceID: "ws-1", Cwd: "/repo", Title: "Task"}); err != nil {
 		t.Fatal(err)
 	}
 	ws.Title = "Zephyr"
 	if _, err := st.SaveWorkspace(ws); err != nil {
 		t.Fatal(err)
 	}
-	hits, _, err := st.SearchText(SearchTextQuery{AgentIDs: []string{"ag-1"}, Terms: []string{"zephyr"}})
-	if err != nil || len(hits) != 1 || hits[0].AgentID != "ag-1" {
+	hits, _, err := st.SearchText(SearchTextQuery{SessionIDs: []string{"ag-1"}, Terms: []string{"zephyr"}})
+	if err != nil || len(hits) != 1 || hits[0].SessionID != "ag-1" {
 		t.Fatalf("renamed workspace title not propagated to agent search index: %+v err=%v", hits, err)
 	}
 
