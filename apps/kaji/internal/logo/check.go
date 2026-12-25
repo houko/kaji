@@ -22,7 +22,7 @@ const (
 // Formats are all of them, in the order they are shown.
 var Formats = []Format{MacOS, IOS, Android, Windows, Web}
 
-// Problem is what is wrong with a concept.
+// Problem is what is wrong with a concept. The ones before SeeThrough leave no picture that could be shown.
 type Problem int
 
 const (
