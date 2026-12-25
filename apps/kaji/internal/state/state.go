@@ -1118,6 +1118,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.dialed.Set(shown)
 		s.shownDial = seq
 		s.connStopped = false
+		if attempt == 0 {
+			s.sshJoinDialing(host.ID)
+		}
 		// While the app keeps trying by itself, a failure stays on screen with its reason until the host answers.
 		if attempt == 0 || s.ConnStatus.GetUntracked() != "error" {
 			s.ConnStatus.Set("connecting")
@@ -1154,6 +1157,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				return
 			}
 			s.connFailed(seq, "", dialReason(dialErr), attempt, false)
+			if s.shownDial == seq {
+				s.sshJoinFailed(host, "", dialErr, dialErr)
+			}
 		})
 		return
 	}
@@ -1360,6 +1366,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			help := cmp.Or(s.protocolHelp(host, err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
+			s.sshJoinFailed(host, help, err, cause)
 			s.offerSSHSetup(host)
 			if saved, ok := s.savedHost(host.ID); restore && ok {
 				go s.ConnectHost(saved)
@@ -1404,6 +1411,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.ConnHelp.Set("")
 		s.RefusedHostID.Set("")
 		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
+		s.sshJoinConnected(host.ID)
 		s.resubscribeOpenFiles()
 	})
 	if host.IsLocal {

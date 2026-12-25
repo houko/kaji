@@ -112,6 +112,8 @@ func ConnectedHostsVisualAcceptance(t *testing.T) {
 	app.Press("id:add-host-method-ssh")
 	app.WaitFor("id:add-host-ssh-target", 3*time.Second)
 	app.Type("id:add-host-ssh-target", "dev@build-box")
+	app.Press("id:add-host-ssh-advanced")
+	app.WaitFor("id:add-host-ssh-daemon-password", 3*time.Second)
 	app.Type("id:add-host-ssh-daemon-password", "example-secret")
 	app.Settle()
 	app.Screenshot("connected-hosts/add-host-ssh")

@@ -4209,6 +4209,14 @@ hostHidePassword:
   message: "隐藏密码"
 hostSSHConfigHost:
   message: "SSH 配置主机"
+hostSSHAdvanced:
+  message: "高级"
+hostSSHPasswordRefused:
+  message: "守护进程密码缺失或不正确"
+hostSSHInstallKey:
+  message: "或者把你的公钥装到主机上："
+hostSSHNoPublicKey:
+  message: "这台电脑的 ~/.ssh 里没有公钥，先生成一个："
 hostSetupInstall:
   message: "安装 / 启动 Kaji"
 hostSetupRunning:

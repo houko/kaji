@@ -4209,6 +4209,14 @@ hostHidePassword:
   message: "パスワードを隠す"
 hostSSHConfigHost:
   message: "SSH 設定のホスト"
+hostSSHAdvanced:
+  message: "詳細設定"
+hostSSHPasswordRefused:
+  message: "デーモンのパスワードがないか、間違っています"
+hostSSHInstallKey:
+  message: "または、公開鍵をホストに登録します:"
+hostSSHNoPublicKey:
+  message: "このコンピューターの ~/.ssh に公開鍵がありません。先に作成してください:"
 hostSetupInstall:
   message: "Kaji をインストール / 起動"
 hostSetupRunning:

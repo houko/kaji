@@ -4275,6 +4275,14 @@ hostHidePassword:
   message: "Hide password"
 hostSSHConfigHost:
   message: "SSH config host"
+hostSSHAdvanced:
+  message: "Advanced"
+hostSSHPasswordRefused:
+  message: "The daemon password is missing or wrong"
+hostSSHInstallKey:
+  message: "Or install your public key on the host:"
+hostSSHNoPublicKey:
+  message: "There is no public key in ~/.ssh on this computer. Create one first:"
 hostSetupInstall:
   message: "Install / start Kaji"
 hostSetupRunning:

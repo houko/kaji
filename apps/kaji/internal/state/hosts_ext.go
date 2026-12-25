@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -200,7 +201,7 @@ func (s *AppState) shutdownHostExt() {
 	}
 }
 
-// AddSSHHost saves a host reached over SSH and connects to it; password is the remote daemon's password (sent verbatim as the auth token, as the daemon compares it), not an SSH login password, since the SSH leg uses the system client's keys and session.
+// AddSSHHost saves a host reached over SSH, one that is saved already only once, and connects to it; password is the remote daemon's password (sent verbatim as the auth token, as the daemon compares it), not an SSH login password, since the SSH leg uses the system client's keys and agent.
 func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int, password string) error {
 	t, err := sshtunnel.ParseURI(target)
 	if err != nil {
@@ -215,7 +216,8 @@ func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int, pass
 	if t, err = t.Normalize(); err != nil {
 		return err
 	}
-	if strings.TrimSpace(name) == "" {
+	named := strings.TrimSpace(name) != ""
+	if !named {
 		name = t.Host
 	}
 	host := HostEntry{
@@ -228,6 +230,17 @@ func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int, pass
 		SSHTarget:  t.Host,
 		SSHPort:    t.SSHPort,
 		DaemonPort: t.DaemonPort,
+	}
+	hosts := s.Hosts.GetUntracked()
+	if i := slices.IndexFunc(hosts, func(h HostEntry) bool { return h.Transport == HostTransportSSH && h.sshTarget() == t }); i >= 0 {
+		known := hosts[i]
+		if named {
+			known.Name = host.Name
+		}
+		if password != "" {
+			known.Token, known.HasCredential = password, false
+		}
+		host = known
 	}
 	s.saveAndConnectHost(host)
 	return nil
