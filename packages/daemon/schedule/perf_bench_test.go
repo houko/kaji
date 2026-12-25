@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -294,4 +295,29 @@ func TestWebhookMayContainCredentialParity(t *testing.T) {
 	if mayContainCredential("72d3162e-cc78-11e3-81ab-4c9367dc0958") {
 		t.Fatal("expected UUID not to trigger credential regex")
 	}
+}
+
+func TestWebhookSignVerifyPooledHMACConcurrency(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	ts := now.Unix()
+	var wg sync.WaitGroup
+	for g := range 8 {
+		wg.Add(1)
+		go func(gid int) {
+			defer wg.Done()
+			secret := fmt.Sprintf("secret-key-%d", gid%4)
+			for i := range 100 {
+				payload := []byte(fmt.Sprintf(`{"g":%d,"i":%d}`, gid, i))
+				name, sig := SignWebhook(protocol.WebhookPresetGenericHMAC, secret, payload, ts)
+				h := http.Header{}
+				h.Set(name, sig)
+				h.Set(WebhookTimestampHeader(protocol.WebhookPresetGenericHMAC), strconv.FormatInt(ts, 10))
+				if err := VerifyWebhook(protocol.WebhookPresetGenericHMAC, secret, h, payload, now); err != nil {
+					t.Errorf("verify failed: %v", err)
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
 }

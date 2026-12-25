@@ -410,6 +410,18 @@ func (w *word) scanDocument(part string) error {
 		return err
 	}
 	defer release()
+	sh := w.pool()
+	sh.useArena = true
+	if est := len(data) / 8; est > 1024 {
+		sh.textArena = make([]byte, 0, est)
+	}
+	if estP := len(data) / 256; estP > 64 {
+		sh.paraSlab = make([]Paragraph, estP)
+		sh.keyArena = make([]byte, 0, estP*(len(part)+5))
+		sh.keyPatches = make([]keyPatch, 0, estP)
+		sh.runSlab = make([]Run, estP*2)
+		sh.textPatches = make([]runTextPatch, 0, estP*2)
+	}
 	sc := newXMLScanner(data)
 	// Find root element.
 	sawRoot := false
@@ -439,7 +451,7 @@ func (w *word) scanDocument(part string) error {
 				if ck == xmlStart {
 					if string(cname) == "body" && !sawBody {
 						sawBody = true
-						w.doc.Blocks = w.scanWordBlocks(&sc)
+						w.doc.Blocks = w.scanWordBlocksCap(&sc, max(16, len(data)/256))
 					} else {
 						sc.skipElement()
 					}
@@ -455,11 +467,19 @@ func (w *word) scanDocument(part string) error {
 	if !sawBody {
 		return ErrNotDocument
 	}
+	sh.finalizeArena()
 	return nil
 }
 
 func (w *word) scanWordBlocks(sc *xmlScanner) []Block {
+	return w.scanWordBlocksCap(sc, 0)
+}
+
+func (w *word) scanWordBlocksCap(sc *xmlScanner, capHint int) []Block {
 	var out []Block
+	if capHint > 0 {
+		out = make([]Block, 0, capHint)
+	}
 	for {
 		kind, name, _, _ := sc.next()
 		if kind == xmlEOF || kind == xmlEnd {
@@ -494,15 +514,13 @@ func wordFlagOnRaw(attrs []byte) bool {
 }
 
 func (w *word) scanWordParagraph(sc *xmlScanner, out *[]Block) {
-	key := w.nextKey()
-	p := w.allocParagraph(key)
+	p := w.allocParagraphNextKey()
 	acc := w.newRunAcc()
 	var align, numID, level, styleID string
 	var media []Block
 	w.scanWordParaChildren(sc, &acc, &align, &numID, &level, &styleID, &media, true)
 	p.Runs = acc.finish()
 	w.describeValues(p, align, numID, level, styleID)
-	w.doc.texts[key] = p
 	if len(media) == 0 || len(p.Runs) > 0 {
 		*out = append(*out, Block{Paragraph: p})
 	}
