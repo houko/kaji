@@ -49,6 +49,13 @@ func (m *ReadMarks) Set(sessionID string, seq int64) {
 	m.schedulePersist()
 }
 
+// Enter ends the visit place still has of another session's conversation, also when the one it shows now has nothing to read.
+func (m *ReadMarks) Enter(place, sessionID string) {
+	if v := m.visits[place]; v.Session != sessionID || v.Host != m.app.ActiveHostID.GetUntracked() {
+		delete(m.visits, place)
+	}
+}
+
 // Open is the visit of the session's conversation as place shows it with last as its last row. It is the visit before when that was the same session's and nothing has arrived since, as after a look at another page.
 func (m *ReadMarks) Open(place, sessionID string, last int64) ReadVisit {
 	v := ReadVisit{Host: m.app.ActiveHostID.GetUntracked(), Session: sessionID, Read: m.At(sessionID), Opened: last}

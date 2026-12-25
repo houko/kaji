@@ -36,7 +36,7 @@ func startReading(t *testing.T) *readingScene {
 				cx.Untrack(func() { app.ConnStatus.Set("connected") })
 			}
 		})
-		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", Status: protocol.SessionStatusIdle}, {ID: "b", Status: protocol.SessionStatusIdle}})
+		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", Status: protocol.SessionStatusIdle}, {ID: "b", Status: protocol.SessionStatusIdle}, {ID: "empty", Status: protocol.SessionStatusIdle}})
 		// Every row shows, as no turn folds.
 		_ = app.Chat.Display.Set(string(chatview.DisplayFull))
 		conversation := newSessionConversation(cx, app, app.SelectedSessionID.Get, chat.NewConversationState(cx))
@@ -134,6 +134,14 @@ func TestUnreadLineStaysWhileTheSessionIsOpen(t *testing.T) {
 	s.open("b")
 	s.open("a")
 	s.line("opened again without news", "")
+
+	s.open("b")
+	s.set("a", 1, 18)
+	s.open("a")
+	s.line("opened with news again", "Reply 17 of a.")
+	s.open("empty")
+	s.open("a")
+	s.line("back from a conversation with nothing in it", "")
 }
 
 func TestUnreadLineSkipsTheUsersOwnMessages(t *testing.T) {

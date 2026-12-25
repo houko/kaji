@@ -41,6 +41,9 @@ func (r *readingPlace) follow(cx *core.Scope, place string, shown func() bool) {
 	cx.Effect(func() {
 		if h, id := app.ActiveHostID.Get(), c.sessionID(); h != host || id != session {
 			open, host, session = false, h, id
+			if id != "" {
+				app.Chat.Read.Enter(place, id)
+			}
 		}
 		if !shown() || session == "" {
 			open = false
