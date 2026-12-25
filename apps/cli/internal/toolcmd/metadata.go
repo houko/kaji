@@ -5,7 +5,6 @@ package toolcmd
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -20,8 +19,9 @@ func NewMetadataCmd() *cobra.Command {
 		Use:   "commit-message",
 		Short: "Draft a commit message for the staged (or all uncommitted) changes",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
+			cwd, err := cmdutil.WorkingDir(cwd)
+			if err != nil {
+				return err
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.MetadataRequestTimeout)
 			defer cancel()
@@ -44,8 +44,9 @@ func NewMetadataCmd() *cobra.Command {
 		Use:   "pr",
 		Short: "Draft a pull request title and body from the diff against the base branch",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
+			cwd, err := cmdutil.WorkingDir(cwd)
+			if err != nil {
+				return err
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.MetadataRequestTimeout)
 			defer cancel()

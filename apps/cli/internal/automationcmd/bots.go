@@ -147,6 +147,11 @@ func newBotCreateCmd() *cobra.Command {
 			if len(args) > 0 {
 				req.Name = strings.TrimSpace(args[0])
 			}
+			if req.MemoryUpkeep != "" {
+				if err := checkMemoryUpkeep(req.MemoryUpkeep); err != nil {
+					return err
+				}
+			}
 			if noLookAround {
 				v := false
 				req.LookAroundEnabled = &v
@@ -262,13 +267,24 @@ func newBotInspectCmd() *cobra.Command {
 }
 
 func newBotSetCmd() *cobra.Command {
-	var name, purpose, provider, model, permission string
+	var name, purpose, provider, model, permission, upkeep string
+	var lookAroundHours int
+	var noLookAround bool
 	cmd := &cobra.Command{
 		Use:   "set <bot-id-or-handle>",
-		Short: "Change a bot's name, purpose, model or permission mode",
+		Short: "Change a bot's name, purpose, model, permission mode, Look Around or memory upkeep",
 		Long:  "Change only the settings passed as flags. The head of a Studio department works with the provider and model of its bot.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("look-around-hours") && lookAroundHours <= 0 {
+				return errors.New("--look-around-hours must be at least 1; use --no-look-around to turn it off")
+			}
+			frequency := protocol.BotMemoryUpkeepFrequency(strings.TrimSpace(upkeep))
+			if cmd.Flags().Changed("memory-upkeep") {
+				if err := checkMemoryUpkeep(frequency); err != nil {
+					return err
+				}
+			}
 			req := protocol.BotUpdateRequest{BotID: args[0]}
 			edited := false
 			for flag, set := range map[string]func(){
@@ -280,6 +296,15 @@ func newBotSetCmd() *cobra.Command {
 					mode := protocol.BotPermissionMode(permission)
 					req.PermissionMode = &mode
 				},
+				"look-around-hours": func() {
+					enabled := true
+					req.LookAroundEnabled, req.LookAroundHours = &enabled, &lookAroundHours
+				},
+				"no-look-around": func() {
+					enabled := !noLookAround
+					req.LookAroundEnabled = &enabled
+				},
+				"memory-upkeep": func() { req.MemoryUpkeep = &frequency },
 			} {
 				if cmd.Flags().Changed(flag) {
 					set()
@@ -295,7 +320,11 @@ func newBotSetCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(b, func() {
-					fmt.Printf("%s  @%s  %s  %s/%s  %s\n", b.ID, b.Handle, b.Name, cmdutil.OrDash(b.Provider), cmdutil.OrDash(b.Model), b.PermissionMode)
+					lookAround := "off"
+					if b.LookAroundEnabled {
+						lookAround = fmt.Sprintf("every %dh", b.LookAroundHours)
+					}
+					fmt.Printf("%s  @%s  %s  %s/%s  %s  look around: %s  memory upkeep: %s\n", b.ID, b.Handle, b.Name, cmdutil.OrDash(b.Provider), cmdutil.OrDash(b.Model), b.PermissionMode, lookAround, b.MemoryUpkeep)
 				})
 				return nil
 			})
@@ -307,7 +336,20 @@ func newBotSetCmd() *cobra.Command {
 	f.StringVar(&provider, "provider", "", "Agent provider")
 	f.StringVar(&model, "model", "", "Model")
 	f.StringVar(&permission, "permission", "", "Permission mode: ask, accept_edits, auto, full")
+	f.IntVar(&lookAroundHours, "look-around-hours", 0, "Look around every so many hours, turning Look Around on")
+	f.BoolVar(&noLookAround, "no-look-around", false, "Turn the periodic Look Around off")
+	f.StringVar(&upkeep, "memory-upkeep", "", "Memory upkeep frequency: daily, weekly, off")
+	cmd.MarkFlagsMutuallyExclusive("look-around-hours", "no-look-around")
 	return cmd
+}
+
+// checkMemoryUpkeep refuses a frequency the daemon would store and never act on.
+func checkMemoryUpkeep(f protocol.BotMemoryUpkeepFrequency) error {
+	switch f {
+	case protocol.BotMemoryUpkeepDaily, protocol.BotMemoryUpkeepWeekly, protocol.BotMemoryUpkeepOff:
+		return nil
+	}
+	return fmt.Errorf("--memory-upkeep must be daily, weekly or off, not %q", f)
 }
 
 func newBotPauseCmd(pause bool) *cobra.Command {
@@ -404,11 +446,18 @@ func newBotWorkerCmd() *cobra.Command {
 			if strings.TrimSpace(prompt) == "" {
 				return errors.New("--prompt is required")
 			}
-			return cmdutil.WithClient(60*time.Second, func(ctx context.Context, cl *client.Client) error {
+			dir := strings.TrimSpace(cwd)
+			if dir != "" {
+				var err error
+				if dir, err = cmdutil.WorkingDir(dir); err != nil {
+					return err
+				}
+			}
+			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.SpawnBotWorker(ctx, protocol.BotWorkerSpawnRequest{
 					BotID:     args[0],
 					ProjectID: strings.TrimSpace(projectID),
-					Cwd:       strings.TrimSpace(cwd),
+					Cwd:       dir,
 					Title:     strings.TrimSpace(title),
 					Branch:    strings.TrimSpace(branch),
 					Prompt:    prompt,
@@ -918,6 +967,9 @@ func newBotGroupCmd() *cobra.Command {
 		Short: "Create a bot group with member bots",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := checkGroupRouting(routing); err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				g, err := cl.UpsertBotGroup(ctx, protocol.BotGroup{
 					Name:         args[0],
@@ -1109,7 +1161,7 @@ func newBotGroupCmd() *cobra.Command {
 	memoryCmd.Flags().StringVar(&memSet, "set", "", "Replace SHARED_MEMORY.md with the given text")
 	memoryCmd.Flags().StringVar(&memAppend, "append", "", "Append a shared note to SHARED_MEMORY.md")
 
-	cmd.AddCommand(lsCmd, createCmd, deleteCmd, messagesCmd, sendCmd, stopCmd, clearCmd, continueCmd, memoryCmd)
+	cmd.AddCommand(lsCmd, createCmd, newBotGroupSetCmd(), deleteCmd, messagesCmd, sendCmd, stopCmd, clearCmd, continueCmd, memoryCmd, newBotGroupFileCmd())
 	return cmd
 }
 

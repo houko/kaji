@@ -3,10 +3,14 @@
 package uicmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,14 +18,76 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // App is a running Kaji desktop app. Home is its own Kaji home, or "" for the default one.
 type App struct {
 	Name, Home, Channel string
+	// Daemon is the URL of the daemon the app was started with, or "" when it uses the one of its home.
+	Daemon string
+	Bundle string
 	// CLI is the kaji-cli in the app bundle.
 	CLI string
 	PID int
+}
+
+func (a App) home() (string, error) {
+	if a.Home != "" {
+		return a.Home, nil
+	}
+	// The app never sees this shell's KAJI_HOME.
+	dir, err := os.UserHomeDir()
+	return filepath.Join(dir, ".kaji"), err
+}
+
+// serverID identifies the daemon the app uses. It is empty when that daemon does not answer.
+func (a App) serverID(ctx context.Context) string {
+	home, err := a.home()
+	if err != nil {
+		return ""
+	}
+	if a.Daemon == "" {
+		if inst, ok, err := control.Find(home); err == nil && ok && inst.Healthy {
+			return inst.ServerID
+		}
+		return ""
+	}
+	cl := client.New(client.Options{URL: a.Daemon, ClientType: protocol.ClientCLI, AuthToken: config.ReadLocalCredentialForTarget(home, a.Daemon)}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		return ""
+	}
+	defer cl.Close()
+	return cl.ServerInfo().ServerID
+}
+
+// BundleFor returns the bundle of the running desktop app that uses the daemon serverID, or "" when none does.
+func BundleFor(ctx context.Context, serverID string) string {
+	apps, err := Apps()
+	if err != nil || serverID == "" {
+		return ""
+	}
+	return bundleFor(apps, func(a App) bool { return a.serverID(ctx) == serverID })
+}
+
+func bundleFor(apps []App, uses func(App) bool) string {
+	var found string
+	var others []string
+	for _, a := range apps {
+		if !uses(a) {
+			others = append(others, a.Bundle)
+		} else if strings.HasSuffix(a.Bundle, ".app") {
+			found = a.Bundle
+		}
+	}
+	// macOS opens a folder in a bundle, not in a process, so it may pick the other app started from the same one.
+	if slices.Contains(others, found) {
+		return ""
+	}
+	return found
 }
 
 type options struct {
@@ -89,7 +155,7 @@ func Command() *cobra.Command {
 		root.AddCommand(cmd)
 		return cmd
 	}
-	add("windows", "List visible Kaji windows in front-to-back order, with the daemon each app uses", cobra.NoArgs, false)
+	add("windows", "List visible Kaji windows in front-to-back order, with the daemon each app uses; panels such as the desktop pet need --window", cobra.NoArgs, false)
 	tree := add("tree", "List accessible controls, their bounds and supported actions", cobra.NoArgs, true)
 	tree.Flags().BoolVar(&o.values, "values", false, "Include non-password control values")
 	wait := add("wait", "Wait for a matching control to appear", cobra.NoArgs, true)

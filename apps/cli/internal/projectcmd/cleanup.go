@@ -105,6 +105,7 @@ func addWorkspaceCleanupCommands(cmd *cobra.Command) {
 			})
 		},
 	})
+	cleanup.AddCommand(newCleanupKeptBranchesCmd(), newCleanupDeleteBranchesCmd())
 	cmd.AddCommand(cleanup)
 
 	var spaceProject string
