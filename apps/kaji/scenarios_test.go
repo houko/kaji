@@ -92,13 +92,14 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 	automation.WorkflowsSkillsVisualAcceptance(t)
 }
 
-func TestKajiComposerPowerTools(t *testing.T)     { chat.ComposerPowerTools(t) }
-func TestKajiComposerPromptLinks(t *testing.T)    { chat.ComposerPromptLinks(t) }
-func TestKajiNativeCompaction(t *testing.T)       { chat.NativeCompaction(t) }
-func TestKajiSideChats(t *testing.T)              { chat.SideChats(t) }
-func TestKajiTimelineHistoryWindow(t *testing.T)  { chat.TimelineHistoryWindow(t) }
-func TestKajiRewindRestoresPrompt(t *testing.T)   { chat.RewindRestoresPrompt(t) }
-func TestKajiTurnFoldWaitsForReader(t *testing.T) { chat.TurnFoldWaitsForReader(t) }
+func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) }
+func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
+func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
+func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
+func TestKajiUnreadHistoryIsNotEmpty(t *testing.T) { chat.UnreadHistoryIsNotEmpty(t) }
+func TestKajiTimelineHistoryWindow(t *testing.T)   { chat.TimelineHistoryWindow(t) }
+func TestKajiRewindRestoresPrompt(t *testing.T)    { chat.RewindRestoresPrompt(t) }
+func TestKajiTurnFoldWaitsForReader(t *testing.T)  { chat.TurnFoldWaitsForReader(t) }
 func TestKajiComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 	chat.ComposerSubmenuSurvivesProviderRefresh(t)
 }
