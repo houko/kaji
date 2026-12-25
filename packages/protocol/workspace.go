@@ -1,6 +1,8 @@
 package protocol
 
 import (
+	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -502,6 +504,34 @@ type SlashCommand struct {
 // DefaultSwarmMaxLoad is the DaemonConfig.SwarmMaxLoad of a daemon that sets none.
 const DefaultSwarmMaxLoad = 85
 
+// How large a swarm may be. The defaults hold until the user raises them, up to the ceilings; the session that leads a swarm cannot.
+const (
+	DefaultSwarmMaxTasks   = 32
+	MaxSwarmTasks          = 200
+	DefaultSwarmMaxWorkers = 8
+	MaxSwarmWorkers        = 64
+)
+
+// SwarmTaskCap is the most tasks a swarm this daemon leads may have.
+func (c DaemonConfig) SwarmTaskCap() int { return cmp.Or(c.SwarmMaxTasks, DefaultSwarmMaxTasks) }
+
+// SwarmWorkerCap is the most workers of a swarm this daemon leads that may run at once.
+func (c DaemonConfig) SwarmWorkerCap() int { return cmp.Or(c.SwarmMaxWorkers, DefaultSwarmMaxWorkers) }
+
+// ValidateSwarmSettings checks the limits of swarms.
+func ValidateSwarmSettings(c DaemonConfig) error {
+	if c.SwarmMaxLoad < 0 {
+		return fmt.Errorf("swarm_max_load must be a percentage above 0, or 0 for the default of %d", DefaultSwarmMaxLoad)
+	}
+	if n := c.SwarmMaxTasks; n != 0 && (n < 2 || n > MaxSwarmTasks) {
+		return fmt.Errorf("swarm_max_tasks must be 2 to %d, or 0 for the default of %d", MaxSwarmTasks, DefaultSwarmMaxTasks)
+	}
+	if n := c.SwarmMaxWorkers; n < 0 || n > MaxSwarmWorkers {
+		return fmt.Errorf("swarm_max_workers must be 1 to %d, or 0 for the default of %d", MaxSwarmWorkers, DefaultSwarmMaxWorkers)
+	}
+	return nil
+}
+
 // DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.
 type DaemonConfig struct {
 	ListenAddr       string                      `json:"listenAddr" yaml:"listen_addr"`
@@ -563,6 +593,10 @@ type DaemonConfig struct {
 	ChildSessionModel ChildSessionModel `json:"childSessionModel" yaml:"child_session_model,omitempty"`
 	// SwarmMaxLoad is the share of a host's cores, in percent, up to which a swarm this daemon leads starts further workers there; 0 means DefaultSwarmMaxLoad.
 	SwarmMaxLoad int `json:"swarmMaxLoad,omitempty" yaml:"swarm_max_load,omitempty"`
+	// SwarmMaxTasks is the most tasks of a swarm this daemon leads; 0 means DefaultSwarmMaxTasks. Read it through SwarmTaskCap.
+	SwarmMaxTasks int `json:"swarmMaxTasks,omitempty" yaml:"swarm_max_tasks,omitempty"`
+	// SwarmMaxWorkers is the most workers of such a swarm that run at once, on all hosts together; 0 means DefaultSwarmMaxWorkers. Read it through SwarmWorkerCap.
+	SwarmMaxWorkers int `json:"swarmMaxWorkers,omitempty" yaml:"swarm_max_workers,omitempty"`
 	// UsageLimitAutoResume continues a session automatically when the account usage limit its turn hit resets; on by default, and each session's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
 	// AutoCompact compacts a session's provider context once a finished turn used its threshold share of the context window; off by default, and each session can override it.
