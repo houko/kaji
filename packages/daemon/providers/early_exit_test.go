@@ -51,7 +51,7 @@ func TestEarlyExitSaysWhy(t *testing.T) {
 	}
 	claude := func(bin string) Provider { return NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin}) }
 	// Claude keeps an interactive session only for a caller that answers permission requests.
-	ask := func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+	ask := func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 		return protocol.PermissionDeny, nil
 	}
 	codexSteps := []string{
@@ -91,7 +91,7 @@ func TestEarlyExitSaysWhy(t *testing.T) {
 				p := tc.make(exitAfter(t, tc.replies, end.stderr, end.code))
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
-				_, err := p.RunTurn(ctx, TurnRequest{AgentID: "a", Cwd: t.TempDir(), Prompt: "hi", AskPermission: ask}, newRecordingSink())
+				_, err := p.RunTurn(ctx, TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi", AskPermission: ask}, newRecordingSink())
 				if err == nil || !strings.Contains(err.Error(), end.want) {
 					t.Fatalf("err = %v, want it to say %q", err, end.want)
 				}
@@ -121,7 +121,7 @@ func TestCodexExitMidAnswerFails(t *testing.T) {
 		}
 	}
 	writeScript(t, bin, strings.Join(lines, "\n"))
-	res, err := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin}).RunTurn(t.Context(), TurnRequest{AgentID: "a", Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
+	res, err := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin}).RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
 	if err == nil || err.Error() != "out of memory" || res.LastText != "Half an ans" {
 		t.Fatalf("text = %q, err = %v", res.LastText, err)
 	}
@@ -137,7 +137,7 @@ func TestEarlyExitWithSurvivingChild(t *testing.T) {
 	writeScript(t, bin, strings.Replace(string(body), "#!/bin/sh\n", "#!/bin/sh\nsleep 20 </dev/null >/dev/null &\n", 1))
 	start := time.Now()
 	p := NewACPProvider(ACPProviderSpec{ID: "fake", Label: "Fake", Command: "fake", Args: []string{"acp"}}, protocol.ProviderUserConf{BinaryPath: bin})
-	_, err = p.RunTurn(t.Context(), TurnRequest{AgentID: "a", Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
+	_, err = p.RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
 	if err == nil || err.Error() != "not signed in" {
 		t.Fatalf("err = %v", err)
 	}

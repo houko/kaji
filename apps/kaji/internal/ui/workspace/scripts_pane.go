@@ -169,13 +169,13 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Gap: 10},
 								Children: []core.Node{
-									core.Each(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string {
+									core.EachFunc(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string {
 										k := sc.WorkspaceID + "/" + sc.ScriptID
 										if sc.StartedAt != nil {
 											k += sc.StartedAt.Format(time.RFC3339Nano)
 										}
 										return k
-									},
+									}, equalScriptStatus,
 										func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
 											instance := item()
 											hidden := core.NewSignal(cx, false)

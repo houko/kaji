@@ -26,54 +26,244 @@ type Remote struct {
 	SCP bool
 }
 
+const (
+	scpUserChar = 1 << 0 // [a-zA-Z0-9-._~]
+	scpHostChar = 1 << 1 // [a-zA-Z0-9._-]
+	scpPathChar = 1 << 2 // [a-zA-Z0-9./._-]
+)
+
+var scpCharTable = func() [256]uint8 {
+	var t [256]uint8
+	for c := 'a'; c <= 'z'; c++ {
+		t[c] = scpUserChar | scpHostChar | scpPathChar
+	}
+	for c := 'A'; c <= 'Z'; c++ {
+		t[c] = scpUserChar | scpHostChar | scpPathChar
+	}
+	for c := '0'; c <= '9'; c++ {
+		t[c] = scpUserChar | scpHostChar | scpPathChar
+	}
+	t['-'] = scpUserChar | scpHostChar | scpPathChar
+	t['.'] = scpUserChar | scpHostChar | scpPathChar
+	t['_'] = scpUserChar | scpHostChar | scpPathChar
+	t['~'] = scpUserChar
+	t['/'] = scpPathChar
+	return t
+}()
+
+func isGitTransport(scheme string) bool {
+	switch scheme {
+	case "https", "http", "ssh", "git", "git+ssh", "file", "ftp", "ftps", "rsync":
+		return true
+	}
+	return false
+}
+
+func isGitTransportFold(scheme string) bool {
+	switch len(scheme) {
+	case 3:
+		return strings.EqualFold(scheme, "ssh") || strings.EqualFold(scheme, "git") || strings.EqualFold(scheme, "ftp")
+	case 4:
+		return strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "file") || strings.EqualFold(scheme, "ftps")
+	case 5:
+		return strings.EqualFold(scheme, "https") || strings.EqualFold(scheme, "rsync")
+	case 7:
+		return strings.EqualFold(scheme, "git+ssh")
+	}
+	return false
+}
+
+func normalizeHostFast(host string) string {
+	host = strings.TrimSpace(host)
+	for len(host) > 0 && host[len(host)-1] == '.' {
+		host = host[:len(host)-1]
+	}
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		if c >= 'A' && c <= 'Z' || c >= 0x80 {
+			return protocol.NormalizeForgeHost(host)
+		}
+	}
+	return host
+}
+
+func trimRepoPath(p string) string {
+	p = strings.Trim(p, "/")
+	p = strings.TrimSuffix(p, ".git")
+	return strings.Trim(p, "/")
+}
+
+// matchScp matches giturls.ParseScp without regexp allocations:
+// ^([a-zA-Z0-9-._~]+@)?([a-zA-Z0-9._-]+):([a-zA-Z0-9./._-]+)
+func matchScp(raw string) (user, host, repoPath string, ok bool) {
+	if len(raw) == 0 || len(raw) > 2048 {
+		return "", "", "", false
+	}
+	colon := strings.IndexByte(raw, ':')
+	if colon <= 0 || colon+1 >= len(raw) {
+		return "", "", "", false
+	}
+	left := raw[:colon]
+	if at := strings.IndexByte(left, '@'); at >= 0 {
+		if at == 0 || at+1 >= len(left) {
+			return "", "", "", false
+		}
+		user = left[:at]
+		for i := 0; i < len(user); i++ {
+			if scpCharTable[user[i]]&scpUserChar == 0 {
+				return "", "", "", false
+			}
+		}
+		host = left[at+1:]
+	} else {
+		host = left
+	}
+	for i := 0; i < len(host); i++ {
+		if scpCharTable[host[i]]&scpHostChar == 0 {
+			return "", "", "", false
+		}
+	}
+	right := raw[colon+1:]
+	pathEnd := 0
+	for pathEnd < len(right) && scpCharTable[right[pathEnd]]&scpPathChar != 0 {
+		pathEnd++
+	}
+	if pathEnd == 0 {
+		return "", "", "", false
+	}
+	return user, host, right[:pathEnd], true
+}
+
+func parseFastTransport(raw string, sep int) (Remote, bool, bool) {
+	scheme := raw[:sep]
+	if !isGitTransport(scheme) {
+		if !isGitTransportFold(scheme) {
+			return Remote{}, false, true
+		}
+		return Remote{}, false, false
+	}
+	if scheme == "file" {
+		return Remote{}, false, false
+	}
+	rest := raw[sep+3:]
+	for i := 0; i < len(rest); i++ {
+		c := rest[i]
+		if c <= 0x20 || c >= 0x7f || c == '%' || c == '[' || c == ']' || c == '?' || c == '#' || c == '\\' {
+			return Remote{}, false, false
+		}
+	}
+	authority, urlPath, _ := strings.Cut(rest, "/")
+	user := ""
+	hostport := authority
+	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		userinfo := authority[:at]
+		hostport = authority[at+1:]
+		user, _, _ = strings.Cut(userinfo, ":")
+	}
+	host := hostport
+	port := ""
+	if colon := strings.IndexByte(hostport, ':'); colon >= 0 {
+		host = hostport[:colon]
+		port = hostport[colon+1:]
+		for i := 0; i < len(port); i++ {
+			if port[i] < '0' || port[i] > '9' {
+				return Remote{}, false, false
+			}
+		}
+	}
+	host = normalizeHostFast(host)
+	if host == "" {
+		return Remote{}, false, true
+	}
+	return Remote{
+		Scheme: scheme,
+		User:   user,
+		Host:   host,
+		Port:   port,
+		Path:   trimRepoPath(urlPath),
+	}, true, true
+}
+
 // Parse parses raw as a git remote URL. It accepts every transport URL git understands, scp-like addresses with or without a user, file:// URLs and local paths; ok is false for an empty or unparseable remote and for a network URL without a host.
 func Parse(raw string) (Remote, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return Remote{}, false
 	}
-	// A "://" URL must use a git transport; giturls would otherwise read it as an scp address or a local path.
-	parse := giturls.Parse
-	if strings.Contains(raw, "://") {
-		parse = giturls.ParseTransport
-	}
-	u, err := parse(raw)
-	if err != nil {
-		return Remote{}, false
-	}
-	scp := !strings.Contains(raw, "://") && u.Scheme == "ssh"
-	// A Windows drive path such as C:/src/repo matches the scp syntax with a one-letter host; git itself treats it as a local path.
-	if scp && u.User == nil && len(u.Hostname()) == 1 {
-		u = &url.URL{Scheme: "file", Path: raw}
-		scp = false
-	}
-	if u.Scheme == "file" {
-		p := strings.TrimSuffix(strings.TrimRight(filepath.Clean(filepath.FromSlash(u.Path)), `/\`), ".git")
-		if p == "" || p == "." {
+	sep := strings.Index(raw, "://")
+	if sep >= 0 {
+		if r, ok, handled := parseFastTransport(raw, sep); handled {
+			return r, ok
+		}
+		u, err := giturls.ParseTransport(raw)
+		if err != nil {
 			return Remote{}, false
 		}
-		return Remote{Scheme: "file", Path: p}, true
+		return remoteFromURL(u, false)
 	}
-	r := Remote{Scheme: u.Scheme, Host: protocol.NormalizeForgeHost(u.Hostname()), Port: u.Port(), SCP: scp}
+	// No "://" — check whether raw begins with a known transport scheme followed by ":" (e.g. "git:acme/repo").
+	if colon := strings.IndexByte(raw, ':'); colon > 0 && isGitTransportFold(raw[:colon]) {
+		u, err := giturls.Parse(raw)
+		if err != nil {
+			return Remote{}, false
+		}
+		return remoteFromURL(u, u.Scheme == "ssh")
+	}
+	if user, host, repoPath, ok := matchScp(raw); ok {
+		// A Windows drive path such as C:/src/repo matches the scp syntax with a one-letter host; git itself treats it as a local path.
+		if user == "" && len(host) == 1 {
+			return parseLocalPath(raw)
+		}
+		normHost := normalizeHostFast(host)
+		if normHost == "" {
+			return Remote{}, false
+		}
+		return Remote{
+			Scheme: "ssh",
+			User:   user,
+			Host:   normHost,
+			Path:   trimRepoPath(repoPath),
+			SCP:    true,
+		}, true
+	}
+	return parseLocalPath(raw)
+}
+
+func parseLocalPath(raw string) (Remote, bool) {
+	p := strings.TrimSuffix(strings.TrimRight(filepath.Clean(filepath.FromSlash(raw)), `/\`), ".git")
+	if p == "" || p == "." {
+		return Remote{}, false
+	}
+	return Remote{Scheme: "file", Path: p}, true
+}
+
+func remoteFromURL(u *url.URL, scp bool) (Remote, bool) {
+	if u.Scheme == "file" {
+		return parseLocalPath(u.Path)
+	}
+	r := Remote{Scheme: u.Scheme, Host: normalizeHostFast(u.Hostname()), Port: u.Port(), SCP: scp}
 	if u.User != nil {
 		r.User = u.User.Username()
 	}
 	if r.Host == "" {
 		return Remote{}, false
 	}
-	r.Path = strings.Trim(strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git"), "/")
+	r.Path = trimRepoPath(u.Path)
 	return r, true
 }
 
 // IsURL reports whether s is unambiguously a git remote rather than a local path or shorthand: a URL with a git transport scheme, or an scp-like address with an explicit user (git@host:owner/name).
 func IsURL(s string) bool {
 	s = strings.TrimSpace(s)
-	if strings.Contains(s, "://") {
+	if sep := strings.Index(s, "://"); sep >= 0 {
+		if r, ok, handled := parseFastTransport(s, sep); handled {
+			return ok && r.Host != ""
+		}
 		u, err := giturls.ParseTransport(s)
 		return err == nil && (u.Host != "" || u.Scheme == "file")
 	}
-	u, err := giturls.ParseScp(s)
-	return err == nil && u.User != nil
+	user, _, _, ok := matchScp(s)
+	return ok && user != ""
 }
 
 // Local reports whether r is a repository on the local filesystem.
@@ -136,12 +326,25 @@ func family(scheme string) string {
 	return scheme
 }
 
-var defaultPorts = map[string]string{"ssh": "22", "git+ssh": "22", "http": "80", "https": "443", "git": "9418"}
-
 // effectivePort returns the port with the scheme's default folded to "", so ssh://host:22/x equals host:x.
 func (r Remote) effectivePort() string {
-	if r.Port == defaultPorts[r.Scheme] {
-		return ""
+	switch r.Scheme {
+	case "ssh", "git+ssh":
+		if r.Port == "22" {
+			return ""
+		}
+	case "http":
+		if r.Port == "80" {
+			return ""
+		}
+	case "https":
+		if r.Port == "443" {
+			return ""
+		}
+	case "git":
+		if r.Port == "9418" {
+			return ""
+		}
 	}
 	return r.Port
 }

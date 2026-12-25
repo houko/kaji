@@ -176,7 +176,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																	Variant:  ui.ButtonGhost,
 																	OnPress:  func() { openAddProject(state.AddProjectFolder) },
 																}),
-															// Folders the user already ran agents in (Paseo project-suggestions in the projects empty state).
+															// Folders the user already ran sessions in (Paseo project-suggestions in the projects empty state).
 															motion.FormSection{
 																TitleFunc: func() string { return locales.ShellSuggested(cx) },
 																Children: []core.Node{
@@ -195,7 +195,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 										Children: []core.Node{
 											core.Show{When: func() bool { return !detailShown() && isCompact.Get() }, Then: func(cx *core.Scope) core.Node {
-												return phone.Column("archive-shelf", core.Each(app.Projects.Get, func(p protocol.Project) string { return p.ID }, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+												return phone.Column("archive-shelf", core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, equalProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
 													return phone.Lined(cx, phone.Row{
 														TestID: "projects-row-" + item().ID,
 														Avatar: phone.Avatar{Name: func() string { return item().Name }, Logo: lucide.Folder},
@@ -216,7 +216,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 														}
 														return core.Style{}
 													}, Children: []core.Node{
-														core.Each(app.Projects.Get, func(p protocol.Project) string { return p.ID }, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+														core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, equalProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
 															selected := func() bool { return app.SelectedProjID.Get() == item().ID }
 															return motion.Button{TestID: "projects-row-" + item().ID, LabelFunc: func() string { return item().Name }, Selected: selected, OnPress: func(core.PressEvent) {
 																app.SelectedProjID.Set(item().ID)

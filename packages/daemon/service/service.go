@@ -35,7 +35,7 @@ type Spec struct {
 	Listen string
 	// LogPath receives the daemon's stdout and stderr; `kaji daemon logs` reads it.
 	LogPath string
-	// PathEnv is the explicit PATH the daemon (and the agents it spawns) runs with.
+	// PathEnv is the explicit PATH the daemon (and the sessions it spawns) runs with.
 	PathEnv string
 }
 

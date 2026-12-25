@@ -1,6 +1,8 @@
 package theme
 
 import (
+	"sync"
+
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -57,18 +59,27 @@ var DarkVariants = []DarkVariant{
 // sidebarRole names the palette color SidebarSurface reads when a variant sets one.
 const sidebarRole = "kajiSidebar"
 
-// VariantTheme returns the theme for a dark variant name, or nil for the default look.
-func VariantTheme(name string) *core.Theme {
-	var v *DarkVariant
-	for i := range DarkVariants {
-		if DarkVariants[i].Name == name {
-			v = &DarkVariants[i]
-		}
-	}
-	if v == nil {
-		return nil
-	}
-	t := core.DefaultTheme()
+var (
+	defaultThemeOnce sync.Once
+	defaultThemeBase *core.Theme
+
+	variantThemesOnce sync.Once
+	variantThemeCache map[string]*core.Theme
+
+	campusThemesOnce sync.Once
+	campusBaseTheme  *core.Theme
+	campusCache      map[string]*core.Theme
+)
+
+func baseDefaultTheme() *core.Theme {
+	defaultThemeOnce.Do(func() {
+		defaultThemeBase = core.DefaultTheme()
+	})
+	return defaultThemeBase
+}
+
+func buildVariantTheme(v *DarkVariant) *core.Theme {
+	t := baseDefaultTheme().Clone()
 	fg := core.RGB(0xfafafa)
 	p := &t.Dark
 	p.Background, p.Surface = v.Surface0, v.Surface0
@@ -81,21 +92,38 @@ func VariantTheme(name string) *core.Theme {
 	p.Selection = v.Accent.Faded(0.28)
 	p.Focus = v.AccentBright.Faded(0.8)
 	p.Scrollbar = v.Surface4
-	for role, c := range map[string]core.Color{
-		"inset": v.Surface1, "raised": v.Surface2, "field": v.Surface1, "fieldBorder": v.BorderAccent,
-		"line": v.Border, "faint": v.ForegroundFaint, "accentFill": v.AccentFill,
-		"light": fg, "onLight": v.Surface0, "track": v.Surface3, "knob": fg, "down": v.Destructive,
-		sidebarRole: v.SurfaceSidebar,
-	} {
-		p.SetColor(role, c)
-	}
+	p.SetColor("inset", v.Surface1)
+	p.SetColor("raised", v.Surface2)
+	p.SetColor("field", v.Surface1)
+	p.SetColor("fieldBorder", v.BorderAccent)
+	p.SetColor("line", v.Border)
+	p.SetColor("faint", v.ForegroundFaint)
+	p.SetColor("accentFill", v.AccentFill)
+	p.SetColor("light", fg)
+	p.SetColor("onLight", v.Surface0)
+	p.SetColor("track", v.Surface3)
+	p.SetColor("knob", fg)
+	p.SetColor("down", v.Destructive)
+	p.SetColor(sidebarRole, v.SurfaceSidebar)
 	return t
 }
 
-// CampusTheme applies the world's mineral and paper palette to every
-// journal, sheet and native control. Explicit user themes still win.
-func CampusTheme(variant string) *core.Theme {
-	t := core.DefaultTheme().Clone()
+// VariantTheme returns the theme for a dark variant name, or nil for the default look.
+func VariantTheme(name string) *core.Theme {
+	if name == "" {
+		return nil
+	}
+	variantThemesOnce.Do(func() {
+		variantThemeCache = make(map[string]*core.Theme, len(DarkVariants))
+		for i := range DarkVariants {
+			variantThemeCache[DarkVariants[i].Name] = buildVariantTheme(&DarkVariants[i])
+		}
+	})
+	return variantThemeCache[name]
+}
+
+func buildCampusBase() *core.Theme {
+	t := baseDefaultTheme().Clone()
 	t.Radius = 12
 	p := &t.Light
 	p.Background, p.Surface = core.RGB(0xe4ddcc), core.RGB(0xfaf2db)
@@ -104,13 +132,15 @@ func CampusTheme(variant string) *core.Theme {
 	p.Accent, p.AccentText = core.RGB(0x006963), core.RGB(0xffffff)
 	p.AccentHover, p.AccentPressed = core.RGB(0x005952), core.RGB(0x004947)
 	p.Focus, p.Selection = core.RGB(0x13887a), core.RGB(0xcce9da)
-	for role, c := range map[string]uint32{"inset": 0xefe5cc, "raised": 0xfff4db, "field": 0xfff8e9, "fieldBorder": 0xbcbca9, "line": 0xd6c6a0, "faint": 0x626f7c, "accentFill": 0x006963, sidebarRole: 0xe3d7ba} {
-		p.SetColor(role, core.RGB(c))
-	}
-	if custom := VariantTheme(variant); custom != nil {
-		t.Dark = custom.Dark
-		return t
-	}
+	p.SetColor("inset", core.RGB(0xefe5cc))
+	p.SetColor("raised", core.RGB(0xfff4db))
+	p.SetColor("field", core.RGB(0xfff8e9))
+	p.SetColor("fieldBorder", core.RGB(0xbcbca9))
+	p.SetColor("line", core.RGB(0xd6c6a0))
+	p.SetColor("faint", core.RGB(0x626f7c))
+	p.SetColor("accentFill", core.RGB(0x006963))
+	p.SetColor(sidebarRole, core.RGB(0xe3d7ba))
+
 	p = &t.Dark
 	p.Background, p.Surface = core.RGB(0x091429), core.RGB(0x10243f)
 	p.SurfaceHover, p.SurfacePressed = core.RGB(0x253f56), core.RGB(0x34516a)
@@ -118,8 +148,32 @@ func CampusTheme(variant string) *core.Theme {
 	p.Accent, p.AccentText = core.RGB(0xffda90), core.RGB(0x102039)
 	p.AccentHover, p.AccentPressed = core.RGB(0xffe6b8), core.RGB(0xe6b976)
 	p.Focus, p.Selection = core.RGB(0x81decf), core.RGB(0x24535e)
-	for role, c := range map[string]uint32{"inset": 0x172e4b, "raised": 0x213c5c, "field": 0x0a1a31, "fieldBorder": 0x4a5e70, "line": 0x2c4a68, "faint": 0xa1afbd, "accentFill": 0xffda90, sidebarRole: 0x0a1a31} {
-		p.SetColor(role, core.RGB(c))
-	}
+	p.SetColor("inset", core.RGB(0x172e4b))
+	p.SetColor("raised", core.RGB(0x213c5c))
+	p.SetColor("field", core.RGB(0x0a1a31))
+	p.SetColor("fieldBorder", core.RGB(0x4a5e70))
+	p.SetColor("line", core.RGB(0x2c4a68))
+	p.SetColor("faint", core.RGB(0xa1afbd))
+	p.SetColor("accentFill", core.RGB(0xffda90))
+	p.SetColor(sidebarRole, core.RGB(0x0a1a31))
 	return t
+}
+
+// CampusTheme applies the world's mineral and paper palette to every
+// journal, sheet and native control. Explicit user themes still win.
+func CampusTheme(variant string) *core.Theme {
+	campusThemesOnce.Do(func() {
+		campusBaseTheme = buildCampusBase()
+		campusCache = make(map[string]*core.Theme, len(DarkVariants))
+		for i := range DarkVariants {
+			name := DarkVariants[i].Name
+			t := campusBaseTheme.Clone()
+			t.Dark = VariantTheme(name).Dark
+			campusCache[name] = t
+		}
+	})
+	if t := campusCache[variant]; t != nil {
+		return t
+	}
+	return campusBaseTheme
 }

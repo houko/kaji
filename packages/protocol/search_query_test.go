@@ -5,6 +5,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
 )
 
 func TestParseSearchQuery(t *testing.T) {
@@ -23,7 +28,7 @@ func TestParseSearchQuery(t *testing.T) {
 		{name: "accents and width fold", query: "Café ＡＢＣ", want: SearchQuery{Terms: []string{"cafe", "abc"}}},
 		{name: "kana voicing marks stay", query: "が", want: SearchQuery{Terms: []string{"が"}}},
 		{name: "in", query: "in:title in:messages in:tools foo", want: SearchQuery{Terms: []string{"foo"}, Kinds: []string{SearchKindTitle, SearchKindMessage, SearchKindTool}}},
-		{name: "agent fields", query: "provider:Claude model:opus status:running status:attention parent:ag-1", want: SearchQuery{Providers: []string{"claude"}, Models: []string{"opus"}, Statuses: []string{"running", "attention"}, Parents: []string{"ag-1"}}},
+		{name: "session fields", query: "provider:Claude model:opus status:running status:attention parent:se-1", want: SearchQuery{Providers: []string{"claude"}, Models: []string{"opus"}, Statuses: []string{"running", "attention"}, Parents: []string{"se-1"}}},
 		{name: "workspace fields", query: `workspace:"Payments API" project:kaji label:urgent pinned:true`, want: SearchQuery{Workspaces: []string{"Payments API"}, Projects: []string{"kaji"}, Labels: []string{"urgent"}, Pinned: &yes}},
 		{name: "pinned false", query: "pinned:false", want: SearchQuery{Pinned: &no}},
 		{name: "archived", query: "archived:any", want: SearchQuery{Archived: SearchArchivedAny}},
@@ -103,5 +108,31 @@ func TestSearchSnippet(t *testing.T) {
 	}
 	if got := SearchSnippet("short   text", []string{"zzz"}, 40); got != "short text" {
 		t.Fatalf("no match keeps the start: %q", got)
+	}
+}
+
+func TestNormalizeSearchTextParity(t *testing.T) {
+	ref := transform.Chain(norm.NFKD, runes.Remove(runes.Predicate(isFoldedMark)), norm.NFC, cases.Fold())
+	inputs := []string{
+		"",
+		"   \t\n  ",
+		"plain ascii already clean",
+		"  Mixed   CASE\tASCII\n  ",
+		"Café résumé naïve",
+		"日本語テスト がぎぐげご ぱぴぷぺぽ ＡＢＣ１２３",
+		"Straße ÜBER ΩMEGA İstanbul",
+		"e\u0301 \u3000 fullwidth\u00a0space  end",
+		strings.Repeat("Café résumé naïve 日本語テスト がぎぐげご ＡＢＣ１２３  whitespace\t\n", 10),
+	}
+	for _, in := range inputs {
+		ref.Reset()
+		folded, _, err := transform.String(ref, in)
+		if err != nil {
+			t.Fatalf("ref transform(%q): %v", in, err)
+		}
+		want := strings.Join(strings.Fields(folded), " ")
+		if got := NormalizeSearchText(in); got != want {
+			t.Errorf("NormalizeSearchText(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

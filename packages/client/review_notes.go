@@ -34,7 +34,7 @@ func (c *Client) ResolveReviewNotes(ctx context.Context, workspaceID string, ids
 	return out, err
 }
 
-// MarkReviewNotesSent records that notes went to an agent.
+// MarkReviewNotesSent records that notes went to a session.
 func (c *Client) MarkReviewNotesSent(ctx context.Context, workspaceID string, ids []string) (protocol.ReviewNotesUpdate, error) {
 	var out protocol.ReviewNotesUpdate
 	err := c.Call(ctx, protocol.MsgReviewNoteMarkSentReq, protocol.ReviewNoteMarkSentRequest{WorkspaceID: workspaceID, IDs: ids}, &out)

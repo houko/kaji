@@ -113,19 +113,19 @@ func compactionSummary(cx *core.Scope, d protocol.CompactionDetail, streaming bo
 	return strings.Join(parts, " · ")
 }
 
-// contextMeterMenu is the chat header's context ring: how full the agent's context window is, amber within ten points of its auto-compact threshold. Its menu opens the context window's breakdown, compacts now, and sets whether and at which threshold the agent compacts by itself, overriding the daemon default.
+// contextMeterMenu is the chat header's context ring: how full the session's context window is, amber within ten points of its auto-compact threshold. Its menu opens the context window's breakdown, compacts now, and sets whether and at which threshold the session compacts by itself, overriding the daemon default.
 func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	fraction := func() float64 {
-		ag := app.SelectedAgent()
+		ag := app.SelectedSession()
 		if ag == nil {
 			return -1
 		}
 		return ag.Usage.ContextFraction()
 	}
 	nearThreshold := func() bool {
-		on, threshold := app.AutoCompactOf(app.SelectedAgent())
+		on, threshold := app.AutoCompactOf(app.SelectedSession())
 		f := fraction()
 		return on && f >= 0 && f*100 >= float64(threshold-10)
 	}
@@ -145,13 +145,13 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 		return "—"
 	}
 	override := func() *protocol.AutoCompactSetting {
-		if ag := app.SelectedAgent(); ag != nil {
+		if ag := app.SelectedSession(); ag != nil {
 			return ag.AutoCompact
 		}
 		return nil
 	}
 	set := func(setting *protocol.AutoCompactSetting) {
-		app.SetAgentAutoCompact(app.SelectedAgentID.GetUntracked(), setting)
+		app.SetSessionAutoCompact(app.SelectedSessionID.GetUntracked(), setting)
 	}
 	items := []core.Node{
 		motion.MenuItem{
@@ -159,7 +159,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 			Icon:     lucide.Gauge,
 			TextFunc: func() string { return locales.ContextWindowTitle(cx) },
 			Trailing: theme.Textf(func() string {
-				ag := app.SelectedAgent()
+				ag := app.SelectedSession()
 				if ag == nil || ag.Usage == nil || ag.Usage.ContextWindowMaxTokens <= 0 {
 					return ""
 				}
@@ -171,12 +171,12 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 			TestID:   "auto-compact-now",
 			Icon:     lucide.FoldVertical,
 			TextFunc: func() string { return locales.ContextCompactNow(cx) },
-			OnSelect: func() { app.CompactAgent(app.SelectedAgentID.GetUntracked(), "") },
+			OnSelect: func() { app.CompactSession(app.SelectedSessionID.GetUntracked(), "") },
 		},
 		ui.MenuSeparator{},
-		// The auto-compact group's heading says where the agent compacts and how often it has.
+		// The auto-compact group's heading says where the session compacts and how often it has.
 		core.Dynamic(func(cx *core.Scope) core.Node {
-			ag := app.SelectedAgent()
+			ag := app.SelectedSession()
 			on, threshold := app.AutoCompactOf(ag)
 			text := locales.ContextAutoCompactOff(cx)
 			if on {
@@ -215,7 +215,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 				if o == nil || !o.Enabled {
 					return false
 				}
-				_, threshold := app.AutoCompactOf(app.SelectedAgent())
+				_, threshold := app.AutoCompactOf(app.SelectedSession())
 				return threshold == percent
 			},
 			OnSelect: func() { set(&protocol.AutoCompactSetting{Enabled: true, ThresholdPercent: percent}) },
@@ -257,8 +257,8 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// compactHandoffCard is the attention slot's card that offers a fresh session seeded with the chat history when /compact found agent agentID's provider unable to compact natively.
-func compactHandoffCard(cx *core.Scope, app *state.AppState, agentID string) core.Node {
+// compactHandoffCard is the attention slot's card that offers a fresh session seeded with the chat history when /compact found session sessionID's provider unable to compact natively.
+func compactHandoffCard(cx *core.Scope, app *state.AppState, sessionID string) core.Node {
 	colors := ui.ColorsOf(cx)
 	offer := app.Compaction.HandoffOffer
 	return core.View{
@@ -290,7 +290,7 @@ func compactHandoffCard(cx *core.Scope, app *state.AppState, agentID string) cor
 						Size:     ui.SizeSmall,
 						OnPress: func() {
 							offer.Set("")
-							app.StartFreshWithHandoff(agentID)
+							app.StartFreshWithHandoff(sessionID)
 						},
 					},
 				},

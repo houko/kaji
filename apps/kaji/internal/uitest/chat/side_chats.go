@@ -18,15 +18,15 @@ import (
 )
 
 // SideChats lists the daemon's side chats, archived ones included.
-func sideChats(t *testing.T, cl *client.Client) []protocol.AgentSnapshot {
+func sideChats(t *testing.T, cl *client.Client) []protocol.SessionSnapshot {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	all, err := cl.ListAgents(ctx, "", true)
+	all, err := cl.ListSessions(ctx, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []protocol.AgentSnapshot
+	var out []protocol.SessionSnapshot
 	for _, a := range all {
 		if a.SideChatOf != "" {
 			out = append(out, a)
@@ -35,7 +35,7 @@ func sideChats(t *testing.T, cl *client.Client) []protocol.AgentSnapshot {
 	return out
 }
 
-// SideChats covers side chats: /btw opens one beside the agent without adding an agent tab or a subagent, Add to chat brings its answer into the parent's composer as a chip, the parent lists it in a composer track, and closing an empty side chat deletes it.
+// SideChats covers side chats: /btw opens one beside the session without adding a session tab or a subagent, Add to chat brings its answer into the parent's composer as a chip, the parent lists it in a composer track, and closing an empty side chat deletes it.
 func SideChats(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -54,16 +54,16 @@ func SideChats(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	// The agent tabs and the chat header's ⋯ are in the tools, so the check that a side chat gets no agent tab looks at a shown strip.
+	// The session tabs and the chat header's ⋯ are in the tools, so the check that a side chat gets no session tab looks at a shown strip.
 	fixture.ShowTools(app)
 
 	// 1. /btw opens the side chat in the split pane and sends the question there.
-	app.Type("id:agent-composer", "/btw Which files did you inspect?")
+	app.Type("id:session-composer", "/btw Which files did you inspect?")
 	app.Key("enter")
 	app.WaitFor("id:split-pane-host >> id:pane-side-chat", 5*time.Second)
 	app.WaitFor("id:side-chat-conversation >> text:Which files did you inspect? >> nth=0", 5*time.Second)
 	app.WaitFor("id:side-chat-conversation >> text:/Analysis for/ >> nth=0", 10*time.Second)
-	var side protocol.AgentSnapshot
+	var side protocol.SessionSnapshot
 	app.WaitUntil(5*time.Second, func() bool {
 		list := sideChats(t, cl)
 		if len(list) == 1 {
@@ -71,13 +71,13 @@ func SideChats(t *testing.T) {
 		}
 		return len(list) == 1
 	})
-	if side.ID == "" || side.ParentAgentID != side.SideChatOf {
+	if side.ID == "" || side.ParentSessionID != side.SideChatOf {
 		t.Fatalf("unexpected side chat: %+v", side)
 	}
 
-	// It is neither an agent tab nor a subagent; the parent lists it in its own track.
-	if app.Exists("id:agent-tab-" + side.ID) {
-		t.Fatal("the side chat got an agent tab")
+	// It is neither a session tab nor a subagent; the parent lists it in its own track.
+	if app.Exists("id:session-tab-" + side.ID) {
+		t.Fatal("the side chat got a session tab")
 	}
 	if app.Exists("id:track-pill-subagents") {
 		t.Fatal("the side chat is listed as a subagent")
@@ -89,7 +89,7 @@ func SideChats(t *testing.T) {
 	// 2. Add to chat, enabled once the answer has finished streaming, puts it into the parent's composer as a quoted chip.
 	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:side-chat-add-to-chat") })
 	app.Press("id:side-chat-add-to-chat")
-	app.WaitFor("id:agent-composer >> id:composer-context-attachment-side_chat_result", 3*time.Second)
+	app.WaitFor("id:session-composer >> id:composer-context-attachment-side_chat_result", 3*time.Second)
 	app.Settle()
 	app.Screenshot("side-chats/02-add-to-chat")
 
@@ -112,7 +112,7 @@ func SideChats(t *testing.T) {
 	app.Press("id:chat-more")
 	app.Press("id:chat-more-side-chat")
 	app.WaitFor("id:pane-side-chat", 5*time.Second)
-	app.WaitFor("text:Ask a quick question while the agent keeps working.", 3*time.Second)
+	app.WaitFor("text:Ask a quick question while the session keeps working.", 3*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return len(sideChats(t, cl)) == 2 })
 	app.Press("id:side-chat-close")
 	app.WaitForGone("id:pane-side-chat", 3*time.Second)

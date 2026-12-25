@@ -46,7 +46,7 @@ func (o *OpenCodeProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return caps
 }
 
-var openCodeModes = []protocol.AgentMode{
+var openCodeModes = []protocol.SessionMode{
 	{ID: "build", Label: "Build", Description: "Full coding and editing access"},
 	{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
 	autoMode,
@@ -172,8 +172,8 @@ func (o *OpenCodeProvider) FetchCatalogIn(ctx context.Context, launch LaunchOver
 
 // Compact runs OpenCode's /compact command, which answers the prompt once the summary is stored.
 func (o *OpenCodeProvider) Compact(ctx context.Context, req CompactRequest, sink EventSink) (TurnResult, error) {
-	if req.Resume == nil || req.Resume.SessionID == "" {
-		return TurnResult{}, errors.New("this agent has no OpenCode session to compact yet")
+	if req.Resume == nil || req.Resume.ProviderSessionID == "" {
+		return TurnResult{}, errors.New("this session has no OpenCode session to compact yet")
 	}
 	turn := req.TurnRequest
 	turn.Prompt = compactCommand(req.Instructions)
@@ -212,7 +212,7 @@ func (o *OpenCodeProvider) openSession(ctx context.Context, cwd string, onNotify
 }
 
 // ListSessions lists the latest OpenCode sessions, those of cwd when it is set, without the child sessions its subagents ran in.
-func (o *OpenCodeProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (o *OpenCodeProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	if _, ok := lookupBinary(o.conf.BinaryPath, "opencode"); !ok {
 		return nil, nil
 	}
@@ -248,7 +248,7 @@ func (o *OpenCodeProvider) ListSessions(ctx context.Context, cwd string) ([]prot
 		if _, child := s.Meta["opencode/child-session"]; child || s.SessionID == "" {
 			continue
 		}
-		out = append(out, protocol.ProviderSessionSummary{Provider: "opencode", SessionID: s.SessionID, Cwd: s.Cwd, Title: s.Title, UpdatedAt: s.UpdatedAt})
+		out = append(out, protocol.ProviderSessionSummary{Provider: "opencode", ProviderSessionID: s.SessionID, Cwd: s.Cwd, Title: s.Title, UpdatedAt: s.UpdatedAt})
 		if len(out) == 25 {
 			break
 		}
@@ -257,8 +257,8 @@ func (o *OpenCodeProvider) ListSessions(ctx context.Context, cwd string) ([]prot
 }
 
 // ReadSessionHistory rebuilds a session's timeline from the conversation session/load streams.
-func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error) {
-	if strings.TrimSpace(sessionID) == "" {
+func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, providerSessionID, cwd string) ([]protocol.TimelineItem, error) {
+	if strings.TrimSpace(providerSessionID) == "" {
 		return nil, nil
 	}
 	var mu sync.Mutex
@@ -277,7 +277,7 @@ func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, sessionID, cw
 	if cwd == "" {
 		cwd = probeDir()
 	}
-	if _, err := rpc.Call(ctx, "session/load", map[string]any{"sessionId": sessionID, "cwd": cwd, "mcpServers": []any{}}); err != nil {
+	if _, err := rpc.Call(ctx, "session/load", map[string]any{"sessionId": providerSessionID, "cwd": cwd, "mcpServers": []any{}}); err != nil {
 		return nil, err
 	}
 	mu.Lock()

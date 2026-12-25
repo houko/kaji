@@ -34,7 +34,7 @@ func (c *Client) InspectWorkspaceArchive(ctx context.Context, workspaceID string
 	return out, err
 }
 
-// RestoreWorkspace recreates a missing worktree when needed and unarchives the workspace with its agents.
+// RestoreWorkspace recreates a missing worktree when needed and unarchives the workspace with its sessions.
 func (c *Client) RestoreWorkspace(ctx context.Context, workspaceID string) (protocol.WorkspaceRecoveryRestoreResponse, error) {
 	var out protocol.WorkspaceRecoveryRestoreResponse
 	err := c.Call(ctx, protocol.MsgWorkspaceRecoveryRestoreReq, protocol.WorkspaceRecoveryRequest{WorkspaceID: workspaceID}, &out)

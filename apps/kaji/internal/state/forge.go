@@ -43,7 +43,7 @@ func forgeRefKey(kind string, number int) string {
 	return kind + ":" + strconv.Itoa(number)
 }
 
-func forgeAttachmentRefKey(a protocol.AgentAttachment) string {
+func forgeAttachmentRefKey(a protocol.SessionAttachment) string {
 	kind := protocol.ForgeItemIssue
 	if a.Type == protocol.AttachmentForgeChangeRequest {
 		kind = protocol.ForgeItemChangeRequest
@@ -51,13 +51,13 @@ func forgeAttachmentRefKey(a protocol.AgentAttachment) string {
 	return forgeRefKey(kind, a.Number)
 }
 
-// AttachmentKey identifies a pending attachment: forge items by kind and number, agent references by agent, review comments by comment, quoted responses and side chat answers by source and text, files by path.
-func AttachmentKey(a protocol.AgentAttachment) string {
+// AttachmentKey identifies a pending attachment: forge items by kind and number, session references by session, review comments by comment, quoted responses and side chat answers by source and text, files by path.
+func AttachmentKey(a protocol.SessionAttachment) string {
 	switch {
 	case protocol.IsForgeAttachment(a):
 		return "forge:" + forgeAttachmentRefKey(a)
-	case a.Type == protocol.AttachmentAgentRef:
-		return "agent:" + a.Path
+	case a.Type == protocol.AttachmentSessionRef:
+		return "session:" + a.Path
 	case a.Type == protocol.AttachmentReviewComment:
 		return "review:" + a.Path
 	case a.Type == protocol.AttachmentResponseQuote, a.Type == protocol.AttachmentSideChatResult:
@@ -67,7 +67,7 @@ func AttachmentKey(a protocol.AgentAttachment) string {
 }
 
 // ForgeAttachmentLabel is the chip text for a forge attachment, e.g. "!9 Cool the engine".
-func ForgeAttachmentLabel(a protocol.AgentAttachment) string {
+func ForgeAttachmentLabel(a protocol.SessionAttachment) string {
 	def := protocol.LookupForgeDefinition(a.Forge)
 	prefix := def.IssuePrefix
 	if a.Type == protocol.AttachmentForgeChangeRequest {
@@ -100,15 +100,15 @@ func (s *AppState) AttachForgeItem(it protocol.ForgeItem) {
 		}
 	}
 	delete(s.ForgeComposer.removed, forgeAttachmentRefKey(att))
-	next := append(append([]protocol.AgentAttachment(nil), cur...), att)
+	next := append(append([]protocol.SessionAttachment(nil), cur...), att)
 	s.PendingAttachments.Set(next)
 }
 
 // RemovePendingAttachment detaches one pending attachment. A detached forge item is remembered so auto-attachment does not bring it back while its URL is still in the draft.
-func (s *AppState) RemovePendingAttachment(att protocol.AgentAttachment) {
+func (s *AppState) RemovePendingAttachment(att protocol.SessionAttachment) {
 	key := AttachmentKey(att)
 	cur := s.PendingAttachments.GetUntracked()
-	next := make([]protocol.AgentAttachment, 0, len(cur))
+	next := make([]protocol.SessionAttachment, 0, len(cur))
 	for _, a := range cur {
 		if AttachmentKey(a) != key {
 			next = append(next, a)
@@ -118,8 +118,8 @@ func (s *AppState) RemovePendingAttachment(att protocol.AgentAttachment) {
 	if protocol.IsForgeAttachment(att) {
 		s.ForgeComposer.removed[forgeAttachmentRefKey(att)] = true
 	}
-	if att.Type == protocol.AttachmentAgentRef {
-		s.Chat.removedAgentRefs[att.Path] = true
+	if att.Type == protocol.AttachmentSessionRef {
+		s.Chat.removedSessionRefs[att.Path] = true
 	}
 }
 
@@ -184,10 +184,10 @@ func (s *AppState) UpdateComposerDraft(v string) {
 		return
 	}
 	v = s.Prompts.takeMention(v)
-	v = s.rewriteAgentLinks(s.ComposerDraft.GetUntracked(), v)
+	v = s.rewriteSessionLinks(s.ComposerDraft.GetUntracked(), v)
 	s.ComposerDraft.Set(v)
 	s.ScheduleForgeAutoAttach()
-	s.attachMentionedAgents(v)
+	s.attachMentionedSessions(v)
 }
 
 // ScheduleForgeAutoAttach debounces draft edits, then attaches every issue / change request URL of the workspace's repository found in the draft, as Paseo's composer does for pasted forge URLs.
@@ -267,8 +267,8 @@ func (s *AppState) runForgeAutoAttach() {
 	}
 }
 
-// LoadAgentPRRefs fetches the change requests linked to every agent; later changes arrive as agent.pr_refs.update events.
-func (s *AppState) LoadAgentPRRefs() {
+// LoadSessionPRRefs fetches the change requests linked to every session; later changes arrive as session.pr_refs.update events.
+func (s *AppState) LoadSessionPRRefs() {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -276,34 +276,34 @@ func (s *AppState) LoadAgentPRRefs() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		refs, err := cl.ListAgentPRRefs(ctx, "")
+		refs, err := cl.ListSessionPRRefs(ctx, "")
 		if err != nil {
 			return
 		}
-		byAgent := map[string][]protocol.AgentPRRef{}
+		bySession := map[string][]protocol.SessionPRRef{}
 		for _, r := range refs {
-			byAgent[r.AgentID] = append(byAgent[r.AgentID], r)
+			bySession[r.SessionID] = append(bySession[r.SessionID], r)
 		}
-		s.Scope.Post(func() { s.AgentPRRefs.Set(byAgent) })
+		s.Scope.Post(func() { s.SessionPRRefs.Set(bySession) })
 	}()
 }
 
-func (s *AppState) applyAgentPRRefs(update protocol.AgentPRRefsUpdate) {
-	next := make(map[string][]protocol.AgentPRRef, len(s.AgentPRRefs.GetUntracked())+1)
-	for id, refs := range s.AgentPRRefs.GetUntracked() {
+func (s *AppState) applySessionPRRefs(update protocol.SessionPRRefsUpdate) {
+	next := make(map[string][]protocol.SessionPRRef, len(s.SessionPRRefs.GetUntracked())+1)
+	for id, refs := range s.SessionPRRefs.GetUntracked() {
 		next[id] = refs
 	}
 	if len(update.Refs) == 0 {
-		delete(next, update.AgentID)
+		delete(next, update.SessionID)
 	} else {
-		next[update.AgentID] = update.Refs
+		next[update.SessionID] = update.Refs
 	}
-	s.AgentPRRefs.Set(next)
+	s.SessionPRRefs.Set(next)
 }
 
-// AgentPRRefsFor returns the change requests linked to one agent (tracked).
-func (s *AppState) AgentPRRefsFor(agentID string) []protocol.AgentPRRef {
-	return s.AgentPRRefs.Get()[agentID]
+// SessionPRRefsFor returns the change requests linked to one session (tracked).
+func (s *AppState) SessionPRRefsFor(sessionID string) []protocol.SessionPRRef {
+	return s.SessionPRRefs.Get()[sessionID]
 }
 
 // forgeWrite runs a change request write against the selected workspace's checkout and reports the outcome to done on the UI thread.

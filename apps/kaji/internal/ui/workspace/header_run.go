@@ -73,7 +73,7 @@ func headerRun(cx *core.Scope, app *state.AppState) core.Node {
 					return lucide.Play()
 				}, nil, nil),
 				Children: []core.Node{
-					core.Each(scripts, func(st protocol.ScriptStatus) string { return fmt.Sprint(st.ScriptID, st.Running) }, func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
+					core.EachFunc(scripts, func(st protocol.ScriptStatus) string { return fmt.Sprint(st.ScriptID, st.Running) }, equalScriptStatus, func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
 						st := core.Untracked(cx, item)
 						text, icon := locales.ScriptsRunNamed, lucide.Play
 						if st.Running {

@@ -10,11 +10,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func TestCreateAgentFromProfile(t *testing.T) {
+func TestCreateSessionFromProfile(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
 	prompt := "Fix the smallest thing. " + strings.Repeat("Then check it again. ", 40)
-	if _, err := srv.deps.Profiles.SaveProfile(protocol.AgentProfile{
-		Name: "Fixer", Provider: "demo", Model: "kaji-fast", Mode: protocol.AgentModeFullAccess, SystemPrompt: prompt,
+	if _, err := srv.deps.Profiles.SaveProfile(protocol.SessionProfile{
+		Name: "Fixer", Provider: "demo", Model: "kaji-fast", Mode: protocol.SessionModeFullAccess, SystemPrompt: prompt,
 		McpServers: map[string]protocol.McpServerConfig{"docs": {Type: "http", URL: "https://docs.example.com/mcp", Headers: map[string]string{"Authorization": "Bearer profile-secret"}}},
 	}); err != nil {
 		t.Fatal(err)
@@ -30,35 +30,35 @@ func TestCreateAgentFromProfile(t *testing.T) {
 		t.Fatalf("list_profiles = %s", raw)
 	}
 
-	var created agentSummary
-	call(t, owner, "create_agent", map[string]any{"profile": "fixer", "cwd": dir}, &created)
-	if created.Profile != "Fixer" || created.Provider != "demo" || created.Model != "kaji-fast" || created.Mode != protocol.AgentModeFullAccess {
-		t.Fatalf("agent from the profile = %+v", created)
+	var created sessionSummary
+	call(t, owner, "create_session", map[string]any{"profile": "fixer", "cwd": dir}, &created)
+	if created.Profile != "Fixer" || created.Provider != "demo" || created.Model != "kaji-fast" || created.Mode != protocol.SessionModeFullAccess {
+		t.Fatalf("session from the profile = %+v", created)
 	}
-	if msg := callErr(t, owner, "create_agent", map[string]any{"profile": "fixr", "cwd": dir}); !strings.Contains(msg, "Fixer") || !strings.Contains(msg, "Architect") {
+	if msg := callErr(t, owner, "create_session", map[string]any{"profile": "fixr", "cwd": dir}); !strings.Contains(msg, "Fixer") || !strings.Contains(msg, "Architect") {
 		t.Fatalf("an unknown profile must name the available ones: %s", msg)
 	}
 
-	// Neither an outside client nor an agent gets more authority through a profile than it has.
+	// Neither an outside client nor a session gets more authority through a profile than it has.
 	supervised := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientSupervised))
-	call(t, supervised, "create_agent", map[string]any{"profile": "Fixer", "cwd": dir}, &created)
-	if created.Mode != protocol.AgentModeDefault {
-		t.Fatalf("a supervised client started an agent in %s", created.Mode)
+	call(t, supervised, "create_session", map[string]any{"profile": "Fixer", "cwd": dir}, &created)
+	if created.Mode != protocol.SessionModeDefault {
+		t.Fatalf("a supervised client started a session in %s", created.Mode)
 	}
-	parent, err := am.Create(protocol.CreateAgentRequest{Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Mode: protocol.AgentModePlan}})
+	parent, err := am.Create(protocol.CreateSessionRequest{Cwd: dir, Config: protocol.SessionConfig{Provider: "demo", Mode: protocol.SessionModePlan}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	call(t, connect(t, srv, parent.ID), "create_agent", map[string]any{"profile": "Fixer"}, &created)
-	if created.Mode != protocol.AgentModePlan || created.ParentAgentID != parent.ID {
-		t.Fatalf("a planning agent started %+v", created)
+	call(t, connect(t, srv, parent.ID), "create_session", map[string]any{"profile": "Fixer"}, &created)
+	if created.Mode != protocol.SessionModePlan || created.ParentSessionID != parent.ID {
+		t.Fatalf("a planning session started %+v", created)
 	}
 	// A lower mode of the profile stays.
-	if _, err := srv.deps.Profiles.SaveProfile(protocol.AgentProfile{Name: "Planner", Provider: "demo", Mode: protocol.AgentModePlan}); err != nil {
+	if _, err := srv.deps.Profiles.SaveProfile(protocol.SessionProfile{Name: "Planner", Provider: "demo", Mode: protocol.SessionModePlan}); err != nil {
 		t.Fatal(err)
 	}
-	call(t, supervised, "create_agent", map[string]any{"profile": "Planner", "cwd": dir}, &created)
-	if created.Mode != protocol.AgentModePlan {
+	call(t, supervised, "create_session", map[string]any{"profile": "Planner", "cwd": dir}, &created)
+	if created.Mode != protocol.SessionModePlan {
 		t.Fatalf("the profile's plan mode became %s", created.Mode)
 	}
 }

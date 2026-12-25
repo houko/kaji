@@ -194,7 +194,7 @@ func TestNSGoBotTurn(t *testing.T) {
 	if res.Model != "Studio Large" {
 		t.Errorf("model = %q, want the name of the bot's", res.Model)
 	}
-	if res.Persistence == nil || res.Persistence.SessionID != "bot" || res.Persistence.Provider != protocol.NSGoBotProviderID {
+	if res.Persistence == nil || res.Persistence.ProviderSessionID != "bot" || res.Persistence.Provider != protocol.NSGoBotProviderID {
 		t.Errorf("persistence = %+v", res.Persistence)
 	}
 }
@@ -212,7 +212,7 @@ func TestNSGoBotTurnProblems(t *testing.T) {
 	if err := run(TurnRequest{Prompt: "Name this branch"}); !errors.Is(err, errNSGoBotOwnConversation) {
 		t.Errorf("a request of Kaji's own: err = %v", err)
 	}
-	picture := []protocol.AgentAttachment{{Type: "image", Name: "a.png", Path: "/tmp/a.png", MimeType: "image/png"}}
+	picture := []protocol.SessionAttachment{{Type: "image", Name: "a.png", Path: "/tmp/a.png", MimeType: "image/png"}}
 	if err := run(TurnRequest{Prompt: "Look", Attachments: picture, Background: noBackground{}}); !errors.Is(err, errNSGoBotFiles) {
 		t.Errorf("a file: err = %v", err)
 	}
@@ -356,7 +356,7 @@ func TestNSGoBotDroppedMessage(t *testing.T) {
 func TestNSGoBotHistory(t *testing.T) {
 	b := nsgobottest.Start(t, nil)
 	p := nsgoBotTestProvider(t, b)
-	if list, err := p.ListSessions(nsgoBotContext(t), "/work"); err != nil || len(list) != 0 {
+	if list, err := p.ListProviderSessions(nsgoBotContext(t), "/work"); err != nil || len(list) != 0 {
 		t.Fatalf("sessions of a new bot = %+v, %v", list, err)
 	}
 	turn := b.Begin("What is there?")
@@ -364,8 +364,8 @@ func TestNSGoBotHistory(t *testing.T) {
 	b.Say(turn, "s2", "One file.")
 	b.Finish(turn, "")
 	b.Begin("Still running")
-	list, err := p.ListSessions(nsgoBotContext(t), "/work")
-	if err != nil || len(list) != 1 || list[0].SessionID != "bot" || list[0].Cwd != "/work" || list[0].Title != "Still running" {
+	list, err := p.ListProviderSessions(nsgoBotContext(t), "/work")
+	if err != nil || len(list) != 1 || list[0].ProviderSessionID != "bot" || list[0].Cwd != "/work" || list[0].Title != "Still running" {
 		t.Fatalf("sessions = %+v, %v", list, err)
 	}
 	items, err := p.ReadSessionHistory(nsgoBotContext(t), "bot", "/work")

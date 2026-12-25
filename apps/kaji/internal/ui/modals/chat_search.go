@@ -57,26 +57,79 @@ func chatSearchSuggestions(query string, providers, labels []string) []chatSearc
 		}
 		return out
 	}
-	values := protocol.SearchFieldValues(field)
+	var values []string
 	switch field {
 	case "provider":
 		values = providers
 	case "label":
 		values = labels
+	default:
+		values = protocol.SearchFieldValues(field)
 	}
 	lp := strings.ToLower(strings.Trim(partial, `"`))
-	out := make([]chatSearchSuggestion, 0, min(len(values), maxChatSearchSuggestions))
+	var matched [maxChatSearchSuggestions]string
+	var quoted [maxChatSearchSuggestions]bool
+	count := 0
+	totalBytes := 0
+	prefixLen := len(before) + len(field) + 1
 	for _, v := range values {
 		if !hasPrefixFoldLower(v, lp) || equalFoldLower(v, lp) {
 			continue
 		}
-		if strings.ContainsFunc(v, unicode.IsSpace) {
-			v = `"` + v + `"`
+		hasSpace := false
+		for i := 0; i < len(v); i++ {
+			if v[i] >= 0x80 {
+				hasSpace = strings.ContainsFunc(v, unicode.IsSpace)
+				break
+			}
+			if v[i] == ' ' || v[i] == '\t' || v[i] == '\n' || v[i] == '\r' {
+				hasSpace = true
+				break
+			}
 		}
-		out = append(out, chatSearchSuggestion{label: field + ":" + v, query: before + field + ":" + v + " "})
-		if len(out) == maxChatSearchSuggestions {
+		matched[count] = v
+		quoted[count] = hasSpace
+		totalBytes += prefixLen + len(v) + 1
+		if hasSpace {
+			totalBytes += 2
+		}
+		count++
+		if count == maxChatSearchSuggestions {
 			break
 		}
+	}
+	if count == 0 {
+		return nil
+	}
+	var sb strings.Builder
+	sb.Grow(totalBytes)
+	for i := range count {
+		sb.WriteString(before)
+		sb.WriteString(field)
+		sb.WriteByte(':')
+		if quoted[i] {
+			sb.WriteByte('"')
+			sb.WriteString(matched[i])
+			sb.WriteByte('"')
+		} else {
+			sb.WriteString(matched[i])
+		}
+		sb.WriteByte(' ')
+	}
+	packed := sb.String()
+	out := make([]chatSearchSuggestion, count)
+	off := 0
+	for i := range count {
+		n := prefixLen + len(matched[i]) + 1
+		if quoted[i] {
+			n += 2
+		}
+		qStr := packed[off : off+n]
+		out[i] = chatSearchSuggestion{
+			label: qStr[len(before) : n-1],
+			query: qStr,
+		}
+		off += n
 	}
 	return out
 }
@@ -146,7 +199,7 @@ func openChatMatch(app *state.AppState, m protocol.ChatSearchMatch) {
 	if m.WorkspaceID != "" {
 		app.SelectWorkspace(m.WorkspaceID)
 	}
-	app.SelectAgent(m.AgentID)
+	app.SelectSession(m.SessionID)
 	app.ActivePane.Set(state.PaneChat)
 }
 

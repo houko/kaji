@@ -74,7 +74,7 @@ func startFakeKilnDaemonWithState(t *testing.T, st *fakeKilnDaemonState) string 
 				st.mu.Lock()
 				feats := st.features
 				st.mu.Unlock()
-				info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "fake-kiln", Features: feats})
+				info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake-kiln", Features: feats})
 				sendEnv(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
 			case protocol.EnvelopePing:
 				sendEnv(protocol.Envelope{Type: protocol.EnvelopePong, Timestamp: env.Timestamp})

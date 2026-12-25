@@ -14,7 +14,7 @@ const (
 	ScriptHealthUnhealthy = "unhealthy"
 )
 
-// Schedule isolation modes for new-agent runs.
+// Schedule isolation modes for new-session runs.
 const (
 	ScheduleIsolationNone     = ""
 	ScheduleIsolationLocal    = "local"
@@ -26,25 +26,25 @@ const (
 	ScheduleRunRunning   = "running"
 	ScheduleRunCompleted = "completed"
 	ScheduleRunFailed    = "failed"
-	// ScheduleRunSkipped is a run whose pre-run gate exited 2: no agent started and nothing notifies.
+	// ScheduleRunSkipped is a run whose pre-run gate exited 2: no session started and nothing notifies.
 	ScheduleRunSkipped = "skipped"
 	// ScheduleRunInterrupted is a run the daemon was still working on when it stopped or crashed; unlike a failure, nothing in the run itself went wrong.
 	ScheduleRunInterrupted = "interrupted"
 )
 
-// Reasons a due run of a heartbeat schedule was deferred instead of prompting its target agent (ScheduleDeferral.LastReason).
+// Reasons a due run of a heartbeat schedule was deferred instead of prompting its target session (ScheduleDeferral.LastReason).
 const (
-	// ScheduleDeferAgentRunning: the target agent was working on a turn.
-	ScheduleDeferAgentRunning = "agent-running"
-	// ScheduleDeferUserActive: someone sent the target agent a message within the last minute.
+	// ScheduleDeferSessionRunning: the target session was working on a turn.
+	ScheduleDeferSessionRunning = "session-running"
+	// ScheduleDeferUserActive: someone sent the target session a message within the last minute.
 	ScheduleDeferUserActive = "user-active"
-	// ScheduleDeferUsageLimit: the target agent waits for its account usage limit to reset.
+	// ScheduleDeferUsageLimit: the target session waits for its account usage limit to reset.
 	ScheduleDeferUsageLimit = "usage-limit"
 	// ScheduleDeferDaemonRestart: the daemon was settling for an update restart.
 	ScheduleDeferDaemonRestart = "daemon-restart"
 )
 
-// ScheduleDeferral tracks consecutive deferred runs of a schedule (Cindy's consecutiveDeferrals), so a schedule that keeps finding its agent busy is visible. It is cleared when a run reaches its agent.
+// ScheduleDeferral tracks consecutive deferred runs of a schedule (Cindy's consecutiveDeferrals), so a schedule that keeps finding its session busy is visible. It is cleared when a run reaches its session.
 type ScheduleDeferral struct {
 	Count      int       `json:"count"`
 	Since      time.Time `json:"since"`
@@ -80,7 +80,7 @@ const (
 const (
 	// ScheduleRunPhaseGating: the run's pre-run check is deciding whether it runs.
 	ScheduleRunPhaseGating = "gating"
-	// ScheduleRunPhaseRunning: the run's agent is working.
+	// ScheduleRunPhaseRunning: the run's session is working.
 	ScheduleRunPhaseRunning = "running"
 )
 
@@ -100,14 +100,14 @@ type ScheduleRuntimeSnapshot struct {
 type ScheduleInFlightRun struct {
 	ScheduleID string    `json:"scheduleId"`
 	RunID      string    `json:"runId"`
-	AgentID    string    `json:"agentId,omitempty"`
+	SessionID  string    `json:"sessionId,omitempty"`
 	Phase      string    `json:"phase"`
 	StartedAt  time.Time `json:"startedAt"`
 }
 
 // SchedulesConfig is DaemonConfig.Schedules: how many schedule runs work at once and how long their turns may go without progress.
 type SchedulesConfig struct {
-	// MaxConcurrentRuns caps the schedule runs working at once; due runs past the cap wait for a slot in the order they came due. Only schedule runs take slots: agents started by people, by other agents or by workflows do not count. 0 uses DefaultScheduleMaxConcurrentRuns.
+	// MaxConcurrentRuns caps the schedule runs working at once; due runs past the cap wait for a slot in the order they came due. Only schedule runs take slots: sessions started by people, by other sessions or by workflows do not count. 0 uses DefaultScheduleMaxConcurrentRuns.
 	MaxConcurrentRuns int `json:"maxConcurrentRuns" yaml:"max_concurrent_runs"`
 	// StallMinutes is the turn stall limit of schedule runs, overriding turn_stall_minutes for their turns; 0 follows turn_stall_minutes.
 	StallMinutes int `json:"stallMinutes" yaml:"stall_minutes"`
@@ -139,8 +139,8 @@ func (c SchedulesConfig) Validate() error {
 	return nil
 }
 
-// TargetsAgent reports whether each run prompts an existing agent (heartbeat) instead of creating one.
-func (s Schedule) TargetsAgent() bool { return strings.TrimSpace(s.TargetAgentID) != "" }
+// TargetsSession reports whether each run prompts an existing session (heartbeat) instead of creating one.
+func (s Schedule) TargetsSession() bool { return strings.TrimSpace(s.TargetSessionID) != "" }
 
 // Every returns the interval cadence, or 0 for cron schedules.
 func (s Schedule) Every() time.Duration { return time.Duration(s.EveryMs) * time.Millisecond }

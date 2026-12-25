@@ -100,11 +100,11 @@ func TestBotGroupSetCLI(t *testing.T) {
 	}
 	var sent protocol.BotGroupSendResponse
 	c.run(&sent, "bot", "group", "send", g.ID, "@ann @bob hello")
-	waitUntil(t, "the members' sessions", func() bool { return len(group().MemberAgents) == 2 })
-	sessions := group().MemberAgents
+	waitUntil(t, "the members' sessions", func() bool { return len(group().MemberSessions) == 2 })
+	sessions := group().MemberSessions
 
 	c.run(&g, "bot", "group", "set", g.ID, "--name", "Release desk", "--routing", "mention_only", "--max-hops", "0", "--read-only")
-	if got := group(); got.Name != "Release desk" || got.Description != "Triage" || got.RoutingMode != protocol.BotGroupRoutingMentionOnly || !got.DisableAutoHandoff || !got.ReadOnly || got.LeadBotID != ids["Ann"] || len(got.MemberBotIDs) != 2 || got.MemberAgents[ids["Ann"]] != sessions[ids["Ann"]] || got.Dir == "" {
+	if got := group(); got.Name != "Release desk" || got.Description != "Triage" || got.RoutingMode != protocol.BotGroupRoutingMentionOnly || !got.DisableAutoHandoff || !got.ReadOnly || got.LeadBotID != ids["Ann"] || len(got.MemberBotIDs) != 2 || got.MemberSessions[ids["Ann"]] != sessions[ids["Ann"]] || got.Dir == "" {
 		t.Fatalf("group after the first change = %+v", got)
 	}
 	c.run(&g, "bot", "group", "set", g.ID, "--description", "", "--max-hops", "6", "--read-only=false", "--add-member", "@cid", "--remove-member", "ann", "--lead", "cid")
@@ -112,10 +112,10 @@ func TestBotGroupSetCLI(t *testing.T) {
 	if got.Description != "" || got.DisableAutoHandoff || got.MaxAutoHops != 6 || got.ReadOnly || got.LeadBotID != ids["Cid"] || !slices.Equal(got.MemberBotIDs, []string{ids["Bob"], ids["Cid"]}) {
 		t.Fatalf("group after the second change = %+v", got)
 	}
-	if _, stays := got.MemberAgents[ids["Ann"]]; stays || got.MemberAgents[ids["Bob"]] != sessions[ids["Bob"]] {
-		t.Fatalf("sessions after a bot left = %v, before %v", got.MemberAgents, sessions)
+	if _, stays := got.MemberSessions[ids["Ann"]]; stays || got.MemberSessions[ids["Bob"]] != sessions[ids["Bob"]] {
+		t.Fatalf("sessions after a bot left = %v, before %v", got.MemberSessions, sessions)
 	}
-	if a, err := cl.GetAgent(t.Context(), sessions[ids["Ann"]]); err != nil || !a.Archived {
+	if a, err := cl.GetSession(t.Context(), sessions[ids["Ann"]]); err != nil || !a.Archived {
 		t.Fatalf("the session of the bot that left = %+v, %v", a, err)
 	}
 

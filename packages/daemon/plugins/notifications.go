@@ -129,9 +129,9 @@ func validateOpenTarget(o protocol.PluginNotificationOpen) (protocol.PluginNotif
 	var out protocol.PluginNotificationOpen
 	var err error
 	switch o.Type {
-	case "agent":
-		out.Type = "agent"
-		out.AgentID, err = validateOpenID(o.AgentID, "open.agentId")
+	case "session":
+		out.Type = "session"
+		out.SessionID, err = validateOpenID(o.SessionID, "open.sessionId")
 	case "workspace":
 		out.Type = "workspace"
 		out.WorkspaceID, err = validateOpenID(o.WorkspaceID, "open.workspaceId")

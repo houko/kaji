@@ -349,7 +349,7 @@ func (h *daemonHost) WriteFile(ctx context.Context, path string, data []byte, pe
 	a, done := newAllowance(ctx)
 	defer done()
 	if !h.isTemp(path) {
-		// The view writes whole files, so a write takes back what an agent did to the file while the user was being asked.
+		// The view writes whole files, so a write takes back what a session did to the file while the user was being asked.
 		before, beforeErr := h.ReadFile(a, path)
 		waited, err := h.ask(a, "")
 		if err != nil {

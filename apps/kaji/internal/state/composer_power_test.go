@@ -48,27 +48,27 @@ func newComposerTestStateOn(backend mapBackend, post func(func())) *AppState {
 		Toasts:              ui.NewToaster(cx),
 		Hosts:               core.NewSignalFunc(cx, []HostEntry{{ID: "local", Name: "Local", IsLocal: true}}, nil),
 		ActiveHostID:        core.NewSignal(cx, "local"),
-		SelectedAgentID:     core.NewSignal(cx, ""),
+		SelectedSessionID:   core.NewSignal(cx, ""),
 		SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 		ComposerDraft:       core.NewSignal(cx, ""),
-		PendingAttachments:  core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
+		PendingAttachments:  core.NewSignalFunc(cx, []protocol.SessionAttachment(nil), nil),
 		ComposerProvider:    core.NewSignal(cx, ""),
 		ComposerModel:       core.NewSignal(cx, ""),
 		ComposerMode:        core.NewSignal(cx, ""),
 		ComposerThinking:    core.NewSignal(cx, ""),
 		ComposerOptions:     core.NewSignalFunc(cx, map[string]any(nil), nil),
-		Profiles:            core.NewSignalFunc(cx, []protocol.AgentProfile(nil), nil),
+		Profiles:            core.NewSignalFunc(cx, []protocol.SessionProfile(nil), nil),
 		SelectedProfileID:   core.NewSignal(cx, ""),
-		Agents:              core.NewSignalFunc(cx, []protocol.AgentSnapshot(nil), nil),
+		Sessions:            core.NewSignalFunc(cx, []protocol.SessionSnapshot(nil), nil),
 		Workspaces:          core.NewSignalFunc(cx, []protocol.Workspace(nil), nil),
 		Providers:           core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
 		SplitPane:           core.NewSignal(cx, PaneKind("")),
-		SplitAgentID:        core.NewSignal(cx, ""),
+		SplitSessionID:      core.NewSignal(cx, ""),
 		SplitDraft:          core.NewSignal(cx, ""),
-		SplitAttachments:    core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
+		SplitAttachments:    core.NewSignalFunc(cx, []protocol.SessionAttachment(nil), nil),
 		HubHosts:            core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
 		ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
-		RemoteAgents:        core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
+		RemoteSessions:      core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
 	}
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.Chat = newChatUXState(cx, s)
@@ -89,18 +89,18 @@ func addDictationTestState(s *AppState) {
 func TestQueueRecoveryDoesNotMergeDraftOrAttachments(t *testing.T) {
 	disk := mapBackend{}
 	s := newComposerTestState(disk)
-	s.SelectedAgentID.Set("agent")
-	key := s.Chat.AgentDraftKey("agent")
-	a := protocol.AgentAttachment{Name: "old.md", Path: "old"}
-	b := protocol.AgentAttachment{Name: "new.md", Path: "new"}
+	s.SelectedSessionID.Set("session")
+	key := s.Chat.SessionDraftKey("session")
+	a := protocol.SessionAttachment{Name: "old.md", Path: "old"}
+	b := protocol.SessionAttachment{Name: "new.md", Path: "new"}
 	s.ComposerDraft.Set("new")
-	s.PendingAttachments.Set([]protocol.AgentAttachment{b})
-	s.Chat.recoverQueued(key, protocol.QueuedMessage{Text: "old", Attachments: []protocol.AgentAttachment{a}})
+	s.PendingAttachments.Set([]protocol.SessionAttachment{b})
+	s.Chat.recoverQueued(key, protocol.QueuedMessage{Text: "old", Attachments: []protocol.SessionAttachment{a}})
 	if s.ComposerDraft.GetUntracked() != "new" || len(s.PendingAttachments.GetUntracked()) != 1 || s.PendingAttachments.GetUntracked()[0] != b {
 		t.Fatal("editing a queued item overwrote another draft")
 	}
 	s = newComposerTestState(disk)
-	s.SelectedAgentID.Set("agent")
+	s.SelectedSessionID.Set("session")
 	saved := s.Chat.Recovered(key)
 	if len(saved) != 1 || saved[0].Text != "old" || saved[0].Attachments[0] != a {
 		t.Fatal("recovery lost its own attachments")
@@ -120,9 +120,9 @@ func TestQueueRecoveryDoesNotMergeDraftOrAttachments(t *testing.T) {
 func TestPromptStashPersistsAndRestores(t *testing.T) {
 	backend := mapBackend{}
 	s := newComposerTestState(backend)
-	file := protocol.AgentAttachment{Type: "uploaded_file", Name: "spec.md", Path: ".kaji/uploads/spec.md", MimeType: "text/markdown"}
+	file := protocol.SessionAttachment{Type: "uploaded_file", Name: "spec.md", Path: ".kaji/uploads/spec.md", MimeType: "text/markdown"}
 	s.ComposerDraft.Set("Refactor the parser\nthen add tests")
-	s.PendingAttachments.Set([]protocol.AgentAttachment{file})
+	s.PendingAttachments.Set([]protocol.SessionAttachment{file})
 	if !s.Chat.StashComposer() {
 		t.Fatal("stash refused a composer with content")
 	}
@@ -160,9 +160,9 @@ func TestPromptStashPersistsAndRestores(t *testing.T) {
 
 func TestOfferDraftAsksBeforeDroppingAttachments(t *testing.T) {
 	s := newComposerTestState(mapBackend{})
-	file := protocol.AgentAttachment{Type: "uploaded_file", Name: "log.txt", Path: ".kaji/uploads/log.txt", MimeType: "text/plain"}
+	file := protocol.SessionAttachment{Type: "uploaded_file", Name: "log.txt", Path: ".kaji/uploads/log.txt", MimeType: "text/plain"}
 	s.ComposerDraft.Set("Also check CI")
-	s.PendingAttachments.Set([]protocol.AgentAttachment{file})
+	s.PendingAttachments.Set([]protocol.SessionAttachment{file})
 	// The same text without the draft's attachment would drop it, so the user is asked.
 	s.Chat.OfferDraft(s.Chat.ActiveDraftKey(), ComposerDraftEntry{Text: "Also check CI"}, "")
 	if s.Chat.PendingReplacement.GetUntracked() == nil || len(s.PendingAttachments.GetUntracked()) != 1 {
@@ -199,11 +199,11 @@ func TestPromptStashRefusesWhenFull(t *testing.T) {
 	}
 }
 
-func TestLargePasteIsSuppressedAndAgentMentionsAttach(t *testing.T) {
+func TestLargePasteIsSuppressedAndSessionMentionsAttach(t *testing.T) {
 	s := newComposerTestState(mapBackend{})
-	s.Agents.Set([]protocol.AgentSnapshot{
-		{ID: "ag-1", Title: "Login fix", WorkspaceID: "ws-1"},
-		{ID: "ag-2", Title: "Old", WorkspaceID: "ws-1", Archived: true},
+	s.Sessions.Set([]protocol.SessionSnapshot{
+		{ID: "se-1", Title: "Login fix", WorkspaceID: "ws-1"},
+		{ID: "se-2", Title: "Old", WorkspaceID: "ws-1", Archived: true},
 	})
 	s.ComposerDraft.Set("see ")
 	big := strings.Repeat("log line\n", LargePasteBytes/8)
@@ -213,32 +213,32 @@ func TestLargePasteIsSuppressedAndAgentMentionsAttach(t *testing.T) {
 		t.Fatalf("a large paste reached the draft (%d bytes)", len(got))
 	}
 
-	s.UpdateComposerDraft("compare with @agent:ag-1 and @agent:ag-missing ")
+	s.UpdateComposerDraft("compare with @session:se-1 and @session:se-missing ")
 	atts := s.PendingAttachments.GetUntracked()
-	if len(atts) != 1 || atts[0].Type != protocol.AttachmentAgentRef || atts[0].Path != "ag-1" || atts[0].Name != "Login fix" {
-		t.Fatalf("attachments = %+v, want a reference to the known agent only", atts)
+	if len(atts) != 1 || atts[0].Type != protocol.AttachmentSessionRef || atts[0].Path != "se-1" || atts[0].Name != "Login fix" {
+		t.Fatalf("attachments = %+v, want a reference to the known session only", atts)
 	}
 	s.RemovePendingAttachment(atts[0])
-	s.UpdateComposerDraft("compare with @agent:ag-1 and more")
+	s.UpdateComposerDraft("compare with @session:se-1 and more")
 	if n := len(s.PendingAttachments.GetUntracked()); n != 0 {
 		t.Fatal("a detached reference came back while its mention stayed")
 	}
-	if got := s.AgentRefCandidates("login"); len(got) != 1 || got[0].Ref != "ag-1" {
+	if got := s.SessionRefCandidates("login"); len(got) != 1 || got[0].Ref != "se-1" {
 		t.Fatalf("candidates = %+v", got)
 	}
 }
 
 func TestAttachResponseQuoteClipsAndDedupes(t *testing.T) {
 	s := newComposerTestState(mapBackend{})
-	s.SelectedAgentID.Set("ag-1")
-	s.Agents.Set([]protocol.AgentSnapshot{{ID: "ag-1", Title: "Refactor"}})
-	s.AttachResponseQuote("ag-1", "msg-1", strings.Repeat("é", protocol.ResponseQuoteMaxChars+10))
-	s.AttachResponseQuote("ag-1", "msg-1", strings.Repeat("é", protocol.ResponseQuoteMaxChars+10))
+	s.SelectedSessionID.Set("se-1")
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", Title: "Refactor"}})
+	s.AttachResponseQuote("se-1", "msg-1", strings.Repeat("é", protocol.ResponseQuoteMaxChars+10))
+	s.AttachResponseQuote("se-1", "msg-1", strings.Repeat("é", protocol.ResponseQuoteMaxChars+10))
 	atts := s.PendingAttachments.GetUntracked()
 	if len(atts) != 1 || atts[0].Type != protocol.AttachmentResponseQuote || atts[0].Path != "msg-1" || len([]rune(atts[0].Data)) != protocol.ResponseQuoteMaxChars {
 		t.Fatalf("quotes = %d %+v", len(atts), atts)
 	}
-	s.AttachResponseQuote("ag-1", "msg-1", "another part")
+	s.AttachResponseQuote("se-1", "msg-1", "another part")
 	if n := len(s.PendingAttachments.GetUntracked()); n != 2 {
 		t.Fatalf("a second excerpt of the same message was not attached (%d)", n)
 	}
@@ -257,12 +257,12 @@ func TestParsePromptLink(t *testing.T) {
 		{"kaji://new?prompt=a%E2%80%8Bb%F3%A0%81%81c%E2%80%AEd", &PromptLink{Prompt: "abcd", Hidden: 3}, nil},
 		{"kaji://new?prompt=%F0%9F%91%A8%E2%80%8D%F0%9F%92%BB%20ok%E2%80%8Dx", &PromptLink{Prompt: "👨‍💻 okx", Hidden: 1}, nil},
 		{"kaji://new?prompt=line%0D%0Anext", &PromptLink{Prompt: "line\nnext"}, nil},
-		{"kaji://h/srv-1/agent/ag-9?prompt=Also%20check%20CI", &PromptLink{Prompt: "Also check CI", ServerID: "srv-1", AgentID: "ag-9"}, nil},
+		{"kaji://h/srv-1/session/se-9?prompt=Also%20check%20CI", &PromptLink{Prompt: "Also check CI", ServerID: "srv-1", SessionID: "se-9"}, nil},
 		{"kaji://new?prompt=" + strings.Repeat("x", PromptLinkMaxChars+1), nil, ErrPromptLinkTooLong},
 		{"kaji://new?prompt=%E2%80%8B%E2%80%8B", nil, ErrPromptLinkOnlyHidden},
 		{"kaji://new?prompt=Hi&repo=not%20a%20repo", nil, ErrPromptLinkRepo},
 		{"kaji://new?prompt=Hi&repo=a/b/c", nil, ErrPromptLinkRepo},
-		{"kaji://h/srv-1/agent/ag-9", nil, nil},
+		{"kaji://h/srv-1/session/se-9", nil, nil},
 		{"kaji://pair?offer=x", nil, nil},
 		{"https://example.com/new?prompt=x", nil, nil},
 		{"paseo://new?prompt=x", nil, nil},
@@ -282,7 +282,7 @@ func TestParsePromptLink(t *testing.T) {
 func TestBuildPromptLinkRoundTrips(t *testing.T) {
 	for _, l := range []PromptLink{
 		{Prompt: "Fix it & ship\nplease", Repo: "acme/rocket", Provider: "claude", Model: "opus"},
-		{Prompt: "Look again", ServerID: "srv 1", AgentID: "ag-9"},
+		{Prompt: "Look again", ServerID: "srv 1", SessionID: "se-9"},
 	} {
 		raw := BuildPromptLink(l)
 		got, err := ParsePromptLink(raw)
@@ -325,11 +325,11 @@ func TestPickPromptLinkWorkspace(t *testing.T) {
 func TestQueueMoveUsesStableIDs(t *testing.T) {
 	rows := []protocol.QueuedMessage{{ID: "a", Text: "same"}, {ID: "b", Text: "same"}, {ID: "c"}}
 	for _, tc := range []struct{ from, to, want string }{{"a", "c", "bca"}, {"c", "a", "cab"}, {"b", "c", "acb"}, {"b", "b", ""}, {"gone", "b", ""}, {"b", "gone", ""}} {
-		req, ok := queueMove("agent", rows, tc.from, tc.to)
+		req, ok := queueMove("session", rows, tc.from, tc.to)
 		if ok != (tc.want != "") || strings.Join(req.MessageIDs, "") != tc.want {
 			t.Fatalf("%s to %s: %+v", tc.from, tc.to, req)
 		}
-		if ok && (strings.Join(req.ExpectedIDs, "") != "abc" || req.AgentID != "agent") {
+		if ok && (strings.Join(req.ExpectedIDs, "") != "abc" || req.SessionID != "session") {
 			t.Fatalf("lost original order: %+v", req)
 		}
 	}

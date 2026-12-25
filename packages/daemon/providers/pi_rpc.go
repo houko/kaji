@@ -139,8 +139,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	args := append(prefix, p.spec.Args...)
 	args = append(args, piModelRoleArgs(req.Options)...)
 	rpcTimeout := time.Duration(optionInt(req.Options, "rpcTimeoutMs")) * time.Millisecond
-	if req.Resume != nil && req.Resume.SessionID != "" {
-		args = append(args, "--session", req.Resume.SessionID)
+	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		args = append(args, "--session", req.Resume.ProviderSessionID)
 	}
 	if req.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", req.SystemPrompt)
@@ -168,7 +168,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start %s: %w", p.spec.ID, err)
 	}
-	trackHarness(cmd, req.AgentID)
+	trackHarness(cmd, req.SessionID)
 	defer untrackHarness(cmd)
 
 	var (
@@ -446,10 +446,10 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			}
 			if sid != "" {
 				resMu.Lock()
-				result.Persistence = &protocol.AgentPersistenceHandle{
-					Provider:  p.spec.ID,
-					SessionID: sid,
-					Metadata:  map[string]any{"sessionId": st.SessionID, "sessionFile": st.SessionFile},
+				result.Persistence = &protocol.SessionPersistenceHandle{
+					Provider:          p.spec.ID,
+					ProviderSessionID: sid,
+					Metadata:          map[string]any{"sessionId": st.SessionID, "sessionFile": st.SessionFile},
 				}
 				resMu.Unlock()
 			}
@@ -527,7 +527,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				ContextUsage *piContextUsage `json:"contextUsage"`
 			}
 			if json.Unmarshal(statsResp.Data, &st) == nil && (st.Tokens.Input > 0 || st.Tokens.Output > 0 || st.Cost > 0 || st.ContextUsage != nil) {
-				u := protocol.AgentUsage{
+				u := protocol.SessionUsage{
 					InputTokens:  st.Tokens.Input,
 					OutputTokens: st.Tokens.Output,
 					TotalCostUSD: st.Cost,
@@ -578,7 +578,7 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 
 	decision := protocol.PermissionAllowOnce
 	if req.AskPermission != nil && (method == "confirm" || method == "select" || strings.Contains(strings.ToLower(method), "permission")) {
-		d, err := req.AskPermission(ctx, protocol.AgentPermissionRequest{
+		d, err := req.AskPermission(ctx, protocol.SessionPermissionRequest{
 			ToolName:    title,
 			Description: desc,
 			Input:       raw,
@@ -605,9 +605,9 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 	_ = sendJSON(resp)
 }
 
-func buildPiPromptAndImages(prompt string, attachments []protocol.AgentAttachment) (string, []map[string]any) {
+func buildPiPromptAndImages(prompt string, attachments []protocol.SessionAttachment) (string, []map[string]any) {
 	var images []map[string]any
-	var textAttachments []protocol.AgentAttachment
+	var textAttachments []protocol.SessionAttachment
 	for _, a := range attachments {
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
 			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
@@ -629,7 +629,7 @@ func buildPiPromptAndImages(prompt string, attachments []protocol.AgentAttachmen
 	return text, images
 }
 
-func (p *PiRPCProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (p *PiRPCProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, nil
@@ -658,11 +658,11 @@ func (p *PiRPCProvider) ListSessions(ctx context.Context, cwd string) ([]protoco
 			title = p.spec.Label + " " + strings.TrimSuffix(d.Name(), ".jsonl")
 		}
 		out = append(out, protocol.ProviderSessionSummary{
-			Provider:  p.spec.ID,
-			SessionID: path,
-			Cwd:       sessCwd,
-			Title:     title,
-			UpdatedAt: info.ModTime().UTC(),
+			Provider:          p.spec.ID,
+			ProviderSessionID: path,
+			Cwd:               sessCwd,
+			Title:             title,
+			UpdatedAt:         info.ModTime().UTC(),
 		})
 		return nil
 	})

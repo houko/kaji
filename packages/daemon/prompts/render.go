@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package prompts is the daemon's saved prompt library (Alma prompt apps, Amp's editable built-in prompts): it resolves a prompt by name across the repository, the daemon and the built-in prompts, renders its Handlebars template with the prompt's fields and the workspace's git variables, and sends the result to an agent.
+// Package prompts is the daemon's saved prompt library (Alma prompt apps, Amp's editable built-in prompts): it resolves a prompt by name across the repository, the daemon and the built-in prompts, renders its Handlebars template with the prompt's fields and the workspace's git variables, and sends the result to a session.
 package prompts
 
 import (

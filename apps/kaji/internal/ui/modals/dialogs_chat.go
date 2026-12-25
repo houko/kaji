@@ -246,8 +246,8 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Variant:  ui.ButtonPrimary,
 										Size:     ui.SizeSmall,
 										OnPress: func() {
-											if ag := app.SelectedAgent(); ag != nil {
-												app.RewindAgentWithMode(ag.ID, row.Sequence, mode.GetUntracked())
+											if ag := app.SelectedSession(); ag != nil {
+												app.RewindSessionWithMode(ag.ID, row.Sequence, mode.GetUntracked())
 											}
 										},
 									},

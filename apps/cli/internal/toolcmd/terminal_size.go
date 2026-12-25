@@ -17,7 +17,7 @@ import (
 // maxTerminalSide bounds a terminal's columns and rows: the daemon keeps a screen of that size in memory.
 const maxTerminalSide = 1000
 
-// terminalState says what a terminal does: what the agent in it reported, else whether a command runs, else how the shell ended.
+// terminalState says what a terminal does: what the session in it reported, else whether a command runs, else how the shell ended.
 func terminalState(t protocol.TerminalInfo) string {
 	switch {
 	case t.ExitCode != nil:

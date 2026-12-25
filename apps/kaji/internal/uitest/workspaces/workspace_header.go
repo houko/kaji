@@ -21,15 +21,15 @@ import (
 
 // WorkspaceHeader covers the single-row location bar, document strip, keyboard navigation, split actions, explorer, and attention while reviewing.
 func WorkspaceHeader(t *testing.T) {
-	app, cl, agent := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
+	app, cl, session := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	app.WaitUntil(10*time.Second, func() bool {
-		a, err := cl.GetAgent(ctx, agent.ID)
-		return err == nil && a.Status == protocol.AgentStatusIdle
+		a, err := cl.GetSession(ctx, session.ID)
+		return err == nil && a.Status == protocol.SessionStatusIdle
 	})
 
-	// The branch menu shows once the surface refresh reads the checkout status, which lands after the agent goes idle.
+	// The branch menu shows once the surface refresh reads the checkout status, which lands after the session goes idle.
 	app.WaitFor("id:ws-header >> id:btn-branch-switcher", 5*time.Second)
 
 	// 1. The header is a single row: every control sits inside its one line.
@@ -44,8 +44,8 @@ func WorkspaceHeader(t *testing.T) {
 		}
 	}
 
-	// 2. The central strip owns the agents and the documents. The workspace menu never doubles as a tool picker.
-	app.WaitFor("id:workspace-documents >> id:agent-tab-"+agent.ID, 3*time.Second)
+	// 2. The central strip owns the sessions and the documents. The workspace menu never doubles as a tool picker.
+	app.WaitFor("id:workspace-documents >> id:session-tab-"+session.ID, 3*time.Second)
 	if app.Exists("id:ws-header >> id:workspace-documents") {
 		t.Fatal("documents inside title bar")
 	}
@@ -82,7 +82,7 @@ func WorkspaceHeader(t *testing.T) {
 	app.Screenshot("explorer/after")
 	app.Press("id:explorer-changes-link")
 	app.WaitFor("id:pane-diff", 3*time.Second)
-	app.Press("id:agent-tab-" + agent.ID)
+	app.Press("id:session-tab-" + session.ID)
 	app.WaitFor("id:pane-chat", 3*time.Second)
 
 	// 3. mod+j opens the terminal as a temporary tab; closing the tab removes it and goes back to the chat.
@@ -126,23 +126,23 @@ func WorkspaceHeader(t *testing.T) {
 	// 7. A permission request while Review shows lands in the attention slot above the composer, which stays under every pane.
 	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agent.ID, Text: "Run shell verification with permission"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: session.ID, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:attention-slot >> id:permission-card", 10*time.Second)
 	app.WaitFor("id:pane-diff", 3*time.Second)
-	app.WaitFor("id:agent-composer", 3*time.Second)
+	app.WaitFor("id:session-composer", 3*time.Second)
 	app.Settle()
 	app.Screenshot("ws-header/after-review-with-slot")
 	app.Press("id:attention-slot >> id:perm-allow-once")
 	app.WaitForGone("id:attention-slot >> id:permission-card", 10*time.Second)
 	app.WaitUntil(15*time.Second, func() bool {
-		a, err := cl.GetAgent(ctx, agent.ID)
-		return err == nil && a.Status == protocol.AgentStatusIdle
+		a, err := cl.GetSession(ctx, session.ID)
+		return err == nil && a.Status == protocol.SessionStatusIdle
 	})
 
 	// 5. mod+g runs Ship's primary action from any pane: on the default branch with changes it asks before pushing.
-	cwd := agent.Cwd
+	cwd := session.Cwd
 	fixture.RunGitT(t, cwd, "config", "user.name", "Kaji")
 	fixture.RunGitT(t, cwd, "config", "user.email", "kaji@example.com")
 	origin := filepath.Join(t.TempDir(), "origin.git")
@@ -171,7 +171,7 @@ func WorkspaceHeader(t *testing.T) {
 	app.WaitFor("id:ws-row-"+second.Workspace.ID, 5*time.Second)
 	app.Press("id:ws-row-" + second.Workspace.ID)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.Press("id:ws-row-" + agent.WorkspaceID)
+	app.Press("id:ws-row-" + session.WorkspaceID)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	if app.Exists("id:ws-tab-" + second.Workspace.ID) {
 		t.Fatal("the workspace tab row shows with the setting off")
@@ -181,9 +181,9 @@ func WorkspaceHeader(t *testing.T) {
 	app.WaitFor("id:settings-show-workspace-tabs", 3*time.Second)
 	app.Press("id:settings-show-workspace-tabs")
 	fixture.LeaveSettings(app)
-	app.Press("id:ws-row-" + agent.WorkspaceID)
+	app.Press("id:ws-row-" + session.WorkspaceID)
 	app.WaitFor("id:ws-tab-"+second.Workspace.ID, 3*time.Second)
-	app.WaitFor("id:ws-tab-"+agent.WorkspaceID, 3*time.Second)
+	app.WaitFor("id:ws-tab-"+session.WorkspaceID, 3*time.Second)
 }
 
 // WorkspaceStatusBar covers the one status bar under the workspace header: with a mirror into a worktree whose setup waits for approval, the bar shows the setup with its own buttons and a "+1" that lists the mirror with its buttons.

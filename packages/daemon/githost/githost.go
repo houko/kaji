@@ -702,28 +702,26 @@ func replaceFile(root *os.Root, name string, data []byte, perm fs.FileMode) erro
 	return err
 }
 
-var readPartBufPool = sync.Pool{
+var readPartSlicePool = sync.Pool{
 	New: func() any {
-		b := new(bytes.Buffer)
-		b.Grow(32 << 10)
-		return b
+		b := make([]byte, protocol.GitHostPartBytes+1)
+		return &b
 	},
 }
 
-func getReadBuf(want int) *bytes.Buffer {
-	b := readPartBufPool.Get().(*bytes.Buffer)
-	b.Reset()
-	if b.Cap() < want {
-		b.Grow(want)
+func readPartAt(file *os.File, offset int64, dst []byte) (int, error) {
+	total := 0
+	for total < len(dst) {
+		n, err := file.ReadAt(dst[total:], offset+int64(total))
+		total += n
+		if err == io.EOF {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
+		}
 	}
-	return b
-}
-
-func putReadBuf(b *bytes.Buffer) {
-	if b.Cap() <= protocol.GitHostPartBytes+4096 {
-		b.Reset()
-		readPartBufPool.Put(b)
-	}
+	return total, nil
 }
 
 // readPart reads the part of a file at the request's offset. Only regular files are read: a pipe or a device would never end.
@@ -759,38 +757,35 @@ func readPart(root *os.Root, name string, req protocol.GitHostFileRequest) (resp
 	if req.Offset < 0 || req.Offset > protocol.MaxGitHostFileBytes {
 		return protocol.GitHostFileResponse{}, errors.New("invalid offset")
 	}
+	bp := readPartSlicePool.Get().(*[]byte)
+	defer readPartSlicePool.Put(bp)
+	buf := *bp
 	if req.Offset == 0 && len(req.Known) > 0 {
 		if resp.Size <= protocol.GitHostPartBytes {
-			// Single-pass read using a pooled buffer for files that fit in one part.
-			buf := getReadBuf(int(resp.Size) + 512)
-			_, readErr := buf.ReadFrom(io.NewSectionReader(file, 0, protocol.GitHostPartBytes+1))
+			// Single-pass read using a pooled fixed-size slice for files that fit in one part.
+			n, readErr := readPartAt(file, 0, buf[:protocol.GitHostPartBytes+1])
 			if readErr != nil {
-				putReadBuf(buf)
 				return protocol.GitHostFileResponse{}, readErr
 			}
-			raw := buf.Bytes()
-			if len(raw) <= protocol.GitHostPartBytes {
+			if n <= protocol.GitHostPartBytes {
+				raw := buf[:n]
 				sum := sha256.Sum256(raw)
 				if bytes.Equal(sum[:], req.Known) {
-					putReadBuf(buf)
 					resp.Same = true
 					return resp, nil
 				}
-				resp.More = len(raw) == protocol.GitHostPartBytes
+				resp.More = n == protocol.GitHostPartBytes
 				packed, isPacked := protocol.PackGitHostOutput(raw)
 				if isPacked {
 					resp.Data, resp.Packed = packed, true
-					putReadBuf(buf)
 				} else {
 					resp.Data = bytes.Clone(raw)
-					putReadBuf(buf)
 				}
 				return resp, nil
 			}
-			putReadBuf(buf)
 		}
 		sum := sha256.New()
-		if _, err := io.Copy(sum, io.NewSectionReader(file, 0, protocol.MaxGitHostFileBytes+1)); err != nil {
+		if _, err := io.CopyBuffer(sum, io.NewSectionReader(file, 0, protocol.MaxGitHostFileBytes+1), buf[:32<<10]); err != nil {
 			return protocol.GitHostFileResponse{}, err
 		}
 		if bytes.Equal(sum.Sum(nil), req.Known) {
@@ -798,18 +793,14 @@ func readPart(root *os.Root, name string, req protocol.GitHostFileRequest) (resp
 			return resp, nil
 		}
 	}
-	want := min(max(resp.Size-req.Offset, 0), int64(protocol.GitHostPartBytes))
-	buf := getReadBuf(int(want) + 512)
-	_, err = buf.ReadFrom(io.NewSectionReader(file, req.Offset, protocol.GitHostPartBytes))
-	raw := buf.Bytes()
-	resp.More = len(raw) == protocol.GitHostPartBytes
+	n, err := readPartAt(file, req.Offset, buf[:protocol.GitHostPartBytes])
+	raw := buf[:n]
+	resp.More = n == protocol.GitHostPartBytes
 	packed, isPacked := protocol.PackGitHostOutput(raw)
 	if isPacked {
 		resp.Data, resp.Packed = packed, true
-		putReadBuf(buf)
 	} else {
 		resp.Data = bytes.Clone(raw)
-		putReadBuf(buf)
 	}
 	return resp, err
 }

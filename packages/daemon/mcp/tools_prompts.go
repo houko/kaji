@@ -14,16 +14,16 @@ import (
 )
 
 type listPromptsInput struct {
-	WorkspaceID string `json:"workspaceId,omitempty" jsonschema:"Workspace whose repository prompts to include; from an agent, omission means your own workspace"`
+	WorkspaceID string `json:"workspaceId,omitempty" jsonschema:"Workspace whose repository prompts to include; from a session, omission means your own workspace"`
 }
 
 type runPromptInput struct {
 	Name               string            `json:"name" jsonschema:"Saved prompt name from list_prompts"`
-	AgentID            string            `json:"agentId,omitempty" jsonschema:"Agent to send the prompt to; from an agent, omission means yourself (queued until your current turn ends)"`
-	WorkspaceID        string            `json:"workspaceId,omitempty" jsonschema:"With newAgent: workspace to start the agent in; from an agent, omission means your own workspace"`
-	NewAgent           bool              `json:"newAgent,omitempty" jsonschema:"Start a new agent with the prompt and its provider, model and mode instead of messaging an existing one"`
+	SessionID          string            `json:"sessionId,omitempty" jsonschema:"Session to send the prompt to; from a session, omission means yourself (queued until your current turn ends)"`
+	WorkspaceID        string            `json:"workspaceId,omitempty" jsonschema:"With newSession: workspace to start the session in; from a session, omission means your own workspace"`
+	NewSession         bool              `json:"newSession,omitempty" jsonschema:"Start a new session with the prompt and its provider, model and mode instead of messaging an existing one"`
 	Fields             map[string]string `json:"fields,omitempty" jsonschema:"Values of the prompt's fields by name; bool fields take true or false"`
-	ActiveTurnBehavior string            `json:"activeTurnBehavior,omitempty" jsonschema:"For another running agent: queue (default), steer or interrupt"`
+	ActiveTurnBehavior string            `json:"activeTurnBehavior,omitempty" jsonschema:"For another running session: queue (default), steer or interrupt"`
 }
 
 // promptSummary is a saved prompt as list_prompts shows it: enough to pick one and fill its fields, without the template.
@@ -35,13 +35,13 @@ type promptSummary struct {
 	Fields      []protocol.PromptField `json:"fields,omitempty"`
 }
 
-// registerPromptTools adds list_prompts and run_prompt, which let an agent or outside client send the saved prompts people pick in the composer.
+// registerPromptTools adds list_prompts and run_prompt, which let a session or outside client send the saved prompts people pick in the composer.
 func (s *Server) registerPromptTools(c *catalog) {
 	lib := s.deps.Prompts
 	if lib == nil {
 		return
 	}
-	am := s.agents
+	am := s.sessions
 	ownWorkspace := func(id string) string {
 		if id == "" && c.caller != "" {
 			if snap, ok := am.Get(c.caller); ok {
@@ -76,23 +76,23 @@ func (s *Server) registerPromptTools(c *catalog) {
 
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "run_prompt",
-		Description: "Render a saved prompt from list_prompts with its fields and send it to an agent: yourself (it waits until your current turn ends), another agent, or with newAgent a new agent started with the prompt's settings. Returns the agent and the text it got",
+		Description: "Render a saved prompt from list_prompts with its fields and send it to a session: yourself (it waits until your current turn ends), another session, or with newSession a new session started with the prompt's settings. Returns the session and the text it got",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in runPromptInput) (*sdkmcp.CallToolResult, any, error) {
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
 			return nil, nil, errors.New("name is required")
 		}
-		run := protocol.PromptRunRequest{Name: name, AgentID: strings.TrimSpace(in.AgentID), WorkspaceID: ownWorkspace(in.WorkspaceID), NewAgent: in.NewAgent, Fields: in.Fields, ActiveTurnBehavior: in.ActiveTurnBehavior}
-		if run.NewAgent {
-			run.AgentID = ""
-		} else if run.AgentID == "" {
+		run := protocol.PromptRunRequest{Name: name, SessionID: strings.TrimSpace(in.SessionID), WorkspaceID: ownWorkspace(in.WorkspaceID), NewSession: in.NewSession, Fields: in.Fields, ActiveTurnBehavior: in.ActiveTurnBehavior}
+		if run.NewSession {
+			run.SessionID = ""
+		} else if run.SessionID == "" {
 			if c.caller == "" {
-				return nil, nil, fmt.Errorf("agentId or newAgent is required: %w", errCallerOnly)
+				return nil, nil, fmt.Errorf("sessionId or newSession is required: %w", errCallerOnly)
 			}
-			run.AgentID = c.caller
+			run.SessionID = c.caller
 		}
-		if run.AgentID != "" {
-			if err := c.checkAgentMode(am, run.AgentID); err != nil {
+		if run.SessionID != "" {
+			if err := c.checkSessionMode(am, run.SessionID); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -100,6 +100,6 @@ func (s *Server) registerPromptTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonTextResult(map[string]any{"agent": summarize(res.Agent), "text": res.Text, "created": res.Created}), nil, nil
+		return jsonTextResult(map[string]any{"session": summarize(res.Session), "text": res.Text, "created": res.Created}), nil, nil
 	})
 }

@@ -141,7 +141,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								When: isEmpty,
 								Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) },
 								Else: func(cx *core.Scope) core.Node {
-									return core.Each(sections.Get, func(sec state.SidebarSection) string { return sec.Key },
+									return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, equalSidebarSection,
 										func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
 											return sidebarSection(cx, app, item, lv)
 										})
@@ -347,7 +347,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	isCursor := func() bool { return lv.idx.isCursor(wsID) }
 
 	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace an empty circle.
-	summary := core.NewMemo(cx, func() wsAgentSummary { return lv.idx.summaryFor(wsID) }).Get
+	summary := core.NewMemo(cx, func() wsSessionSummary { return lv.idx.summaryFor(wsID) }).Get
 	bucket := core.NewMemo(cx, func() string { return summary().bucket }).Get
 	kind := core.NewMemo(cx, func() state.AttentionKind {
 		return kindFromSummary(item(), summary(), time.Now())
@@ -463,9 +463,9 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		trigger = treeRow(cx, app, item, nest, trigger)
 	}
 	trigger = withLabelChips(cx, app, item, nest, trigger)
-	// The row's agent can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent agent in the split (its menu's Add to split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
+	// The row's session can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent session in the split (its menu's Add to split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
 	if lv.onDismiss == nil {
-		trigger = agentDragSource(cx, app, item, lv.idx, trigger)
+		trigger = sessionDragSource(cx, app, item, lv.idx, trigger)
 	}
 	return ui.ContextMenu{
 		Trigger:  trigger,
@@ -503,21 +503,21 @@ func statusGlyph(cx *core.Scope, testID string, kind func() state.AttentionKind)
 	}
 }
 
-// rowActivity says what the agents of a working workspace do, or "" when that is not known or the row's last place already says what they wait for.
+// rowActivity says what the sessions of a working workspace do, or "" when that is not known or the row's last place already says what they wait for.
 func rowActivity(cx *core.Scope, idx *sidebarIndex, w protocol.Workspace, kind state.AttentionKind) string {
 	if kind != state.AttentionWorking {
 		return ""
 	}
-	wsAgents := idx.agentsFor(w.ID)
-	top := state.RankWorkspace(w, wsAgents, cx.Now()).Top
-	doing := theme.WorkingLabel(cx, wsAgents, w.ID, top)
+	wsSessions := idx.sessionsFor(w.ID)
+	top := state.RankWorkspace(w, wsSessions, cx.Now()).Top
+	doing := theme.WorkingLabel(cx, wsSessions, w.ID, top)
 	if doing == theme.WaitingLabel(cx, top) {
 		return ""
 	}
 	return doing
 }
 
-// rowDetails is the line under a row's title with what its agents do, its branch and where it came from, the last two while the list's Display options show them. The activity stands here and not beside the time, where it would take the title's room.
+// rowDetails is the line under a row's title with what its sessions do, its branch and where it came from, the last two while the list's Display options show them. The activity stands here and not beside the time, where it would take the title's room.
 func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, idx *sidebarIndex) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
@@ -599,8 +599,8 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	}
 }
 
-// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other agents or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
-func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsAgentSummary, idx *sidebarIndex) core.Node {
+// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
+func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary, idx *sidebarIndex) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
 	wsID := core.Untracked(cx, item).ID
@@ -621,7 +621,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
-func rowStatusTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Workspace, st wsAgentSummary, idx *sidebarIndex, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
+func rowStatusTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Workspace, st wsSessionSummary, idx *sidebarIndex, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
 	if !w.Archived && app.Shell.IsCompleted(w.ID) {
 		return locales.InboxDone(cx)
 	}
@@ -638,9 +638,9 @@ func rowStatusTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Wo
 		return shellkit.SnoozedLabel(cx, w)
 	}
 	if kind == state.AttentionWorking {
-		wsAgents := idx.agentsFor(w.ID)
-		ranked := state.RankWorkspace(w, wsAgents, now)
-		if waits := theme.WaitingLabel(cx, ranked.Top); waits != "" && theme.WorkingLabel(cx, wsAgents, w.ID, ranked.Top) == waits {
+		wsSessions := idx.sessionsFor(w.ID)
+		ranked := state.RankWorkspace(w, wsSessions, now)
+		if waits := theme.WaitingLabel(cx, ranked.Top); waits != "" && theme.WorkingLabel(cx, wsSessions, w.ID, ranked.Top) == waits {
 			return waits
 		}
 		if since := st.workingSince; !since.IsZero() {
@@ -660,12 +660,12 @@ func rowStatusTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Wo
 	return age(now.Sub(since))
 }
 
-// rowStatusText names what a workspace waits on while it waits on the user, on other agents or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
+// rowStatusText names what a workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
 func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
-	return rowStatusTextWith(cx, app, w, app.Agents.Get(), kind, now, age)
+	return rowStatusTextWith(cx, app, w, app.Sessions.Get(), kind, now, age)
 }
 
-func rowStatusTextWith(cx *core.Scope, app *state.AppState, w protocol.Workspace, agents []protocol.AgentSnapshot, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
+func rowStatusTextWith(cx *core.Scope, app *state.AppState, w protocol.Workspace, sessions []protocol.SessionSnapshot, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
 	if !w.Archived && app.Shell.IsCompleted(w.ID) {
 		return locales.InboxDone(cx)
 	}
@@ -681,12 +681,12 @@ func rowStatusTextWith(cx *core.Scope, app *state.AppState, w protocol.Workspace
 	case state.AttentionSnoozed:
 		return shellkit.SnoozedLabel(cx, w)
 	}
-	ranked := state.RankWorkspace(w, agents, now)
+	ranked := state.RankWorkspace(w, sessions, now)
 	if kind == state.AttentionWorking {
-		if waits := theme.WaitingLabel(cx, ranked.Top); waits != "" && theme.WorkingLabel(cx, agents, w.ID, ranked.Top) == waits {
+		if waits := theme.WaitingLabel(cx, ranked.Top); waits != "" && theme.WorkingLabel(cx, sessions, w.ID, ranked.Top) == waits {
 			return waits
 		}
-		if since := state.WorkingSince(agents, w.ID); !since.IsZero() {
+		if since := state.WorkingSince(sessions, w.ID); !since.IsZero() {
 			return age(app.HostTime(now).Sub(since))
 		}
 	}
@@ -763,13 +763,13 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			Then: func(cx *core.Scope) core.Node {
 				return motion.MenuItem{
 					TestID:   "ws-menu-archive-" + item().ID,
-					TextFunc: func() string { return locales.AgentArchive(cx) },
+					TextFunc: func() string { return locales.SessionArchive(cx) },
 					Icon:     lucide.Archive,
 					OnSelect: func() { sh.ConfirmArchiveWorkspace(item(), false) },
 				}
 			},
 		},
-		agentRefMenuItems(cx, app, item, idx),
+		sessionRefMenuItems(cx, app, item, idx),
 		core.Show{
 			When: func() bool {
 				return app.ActiveNav.Get() == state.NavWorkspace && app.CanOpenWorkspaceInSplit(item().ID)
@@ -777,7 +777,7 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			Then: func(cx *core.Scope) core.Node {
 				return motion.MenuItem{
 					TestID:   "ws-menu-split-" + item().ID,
-					TextFunc: func() string { return locales.AgentSplitOpen(cx) },
+					TextFunc: func() string { return locales.SessionSplitOpen(cx) },
 					Icon:     lucide.Columns2,
 					OnSelect: func() { app.OpenWorkspaceInSplit(item().ID) },
 				}
@@ -907,14 +907,14 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 	}
 }
 
-// hasSettledAgent reports whether the workspace has a root agent that finished or failed, which Mark as unread can bring back.
-func hasSettledAgent(app *state.AppState, wsID string) bool {
-	for _, a := range app.Agents.Get() {
-		if a.WorkspaceID != wsID || a.Archived || a.ParentAgentID != "" {
+// hasSettledSession reports whether the workspace has a root session that finished or failed, which Mark as unread can bring back.
+func hasSettledSession(app *state.AppState, wsID string) bool {
+	for _, a := range app.Sessions.Get() {
+		if a.WorkspaceID != wsID || a.Archived || a.ParentSessionID != "" {
 			continue
 		}
 		switch a.Status {
-		case protocol.AgentStatusIdle, protocol.AgentStatusClosed, protocol.AgentStatusError:
+		case protocol.SessionStatusIdle, protocol.SessionStatusClosed, protocol.SessionStatusError:
 			return true
 		}
 	}
@@ -943,7 +943,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	sh := app.Shell
 	rows := func() []protocol.Workspace { return item().Workspaces }
 	nested := item().Depth != nil
-	var list core.Node = core.Each(rows, func(w protocol.Workspace) string { return w.ID },
+	var list core.Node = core.EachFunc(rows, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
 		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
 			var nest func() treeSlot
 			if nested {
@@ -1085,7 +1085,7 @@ func selectionBar(cx *core.Scope, app *state.AppState, order func() []string) co
 	}
 }
 
-// splitDragPreview follows the pointer while a sidebar row is dragged towards the agent split.
+// splitDragPreview follows the pointer while a sidebar row is dragged towards the session split.
 func splitDragPreview(cx *core.Scope, title string) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{

@@ -49,7 +49,7 @@ func silentWorker(t *testing.T, named bool) (host *agentworker.Host, meta string
 		<-ended
 	})
 	meta = filepath.Join(dir, "a.json")
-	b, _ := json.Marshal(obj{"agentId": "a", "socketPath": socket, "build": "old", "pid": cmd.Process.Pid})
+	b, _ := json.Marshal(obj{"sessionId": "a", "socketPath": socket, "build": "old", "pid": cmd.Process.Pid})
 	if err := os.WriteFile(meta, b, 0o600); err != nil {
 		t.Fatal(err)
 	}

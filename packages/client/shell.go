@@ -7,7 +7,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ListProjectSuggestions asks the host for folders the user already ran agents in, grouped by repository root.
+// ListProjectSuggestions asks the host for folders the user already ran sessions in, grouped by repository root.
 func (c *Client) ListProjectSuggestions(ctx context.Context, req protocol.ProjectSuggestionsRequest) (protocol.ProjectSuggestionsResponse, error) {
 	var out protocol.ProjectSuggestionsResponse
 	return out, c.Call(ctx, protocol.MsgProjectSuggestReq, req, &out)

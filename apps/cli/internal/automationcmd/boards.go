@@ -76,7 +76,7 @@ func (t boardTarget) board(ctx context.Context, cl *client.Client) (protocol.Boa
 
 // NewBoardCmd plans and dispatches work on a project's Kanban board (Alma's `alma board`).
 func NewBoardCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "board", Short: "Plan work as Kanban cards that start their own worktree and agent"}
+	cmd := &cobra.Command{Use: "board", Short: "Plan work as Kanban cards that start their own worktree and session"}
 	cmd.AddCommand(newBoardLsCmd(), newBoardCardsCmd(), newBoardAddCmd(), newBoardStartCmd(), newBoardSendBackCmd(), newBoardAcceptCmd(), newBoardAutoRunCmd())
 	cmd.AddCommand(boardEditCmds()...)
 	cmdutil.AddOnFlag(cmd)
@@ -195,16 +195,16 @@ func newBoardAddCmd() *cobra.Command {
 	}
 	target.bind(cmd)
 	f := cmd.Flags()
-	f.StringVar(&card.Prompt, "prompt", "", "What the card's agent is asked to do (default: the title)")
+	f.StringVar(&card.Prompt, "prompt", "", "What the card's session is asked to do (default: the title)")
 	f.StringVar(&card.Provider, "provider", "", "Agent provider for this card (default: the board's)")
 	f.StringVar(&card.Model, "model", "", "Model for this card (default: the board's)")
-	f.StringVar(&card.ModeID, "mode", "", "Agent mode for this card (default: the board's)")
+	f.StringVar(&card.ModeID, "mode", "", "Session mode for this card (default: the board's)")
 	attach.Bind(f)
 	return cmd
 }
 
 // attachToBoard uploads files into the board's project, whose directory outlives the worktree a card is worked on in.
-func attachToBoard(ctx context.Context, cl *client.Client, b protocol.Board, files []cmdutil.LocalFile) ([]protocol.AgentAttachment, error) {
+func attachToBoard(ctx context.Context, cl *client.Client, b protocol.Board, files []cmdutil.LocalFile) ([]protocol.SessionAttachment, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
@@ -228,21 +228,21 @@ func projectDir(ctx context.Context, cl *client.Client, projectID string) (strin
 }
 
 func newBoardStartCmd() *cobra.Command {
-	var agentRef string
+	var sessionRef string
 	cmd := &cobra.Command{
 		Use:   "start <card>",
-		Short: "Start a To do card in its own worktree workspace and agent, or in an existing agent's chat",
+		Short: "Start a To do card in its own worktree workspace and session, or in an existing session's chat",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Starting creates a worktree, which may take longer than a plain request.
 			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				req := protocol.BoardCardStartRequest{CardID: args[0]}
-				if agentRef != "" {
-					ag, err := cmdutil.ResolveAgent(ctx, cl, agentRef)
+				if sessionRef != "" {
+					ag, err := cmdutil.ResolveSession(ctx, cl, sessionRef)
 					if err != nil {
 						return err
 					}
-					req.AgentID, req.Send = ag.ID, true
+					req.SessionID, req.Send = ag.ID, true
 				}
 				saved, err := cl.StartBoardCard(ctx, req)
 				if err != nil {
@@ -253,14 +253,14 @@ func newBoardStartCmd() *cobra.Command {
 			})
 		},
 	}
-	refVar(cmd.Flags(), &agentRef, "agent", "Run the card in this existing agent's chat instead of a new worktree and agent")
+	refVar(cmd.Flags(), &sessionRef, "session", "Run the card in this existing session's chat instead of a new worktree and session")
 	return cmd
 }
 
 func newBoardSendBackCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "send-back <card> <message>",
-		Short: "Send a card's agent a message and return the card to in progress",
+		Short: "Send a card's session a message and return the card to in progress",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {

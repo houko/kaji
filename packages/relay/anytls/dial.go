@@ -36,20 +36,22 @@ type pool struct {
 }
 
 var (
-	poolsMu sync.Mutex
+	poolsMu sync.RWMutex
 	pools   = map[Target]*pool{}
 )
 
 func poolFor(t Target) *pool {
+	poolsMu.RLock()
+	p := pools[t]
+	poolsMu.RUnlock()
+	if p != nil {
+		return p
+	}
 	poolsMu.Lock()
 	defer poolsMu.Unlock()
-	p := pools[t]
+	p = pools[t]
 	if p == nil {
-		pad, err := parsePadding(initialPadding)
-		if err != nil {
-			panic(err)
-		}
-		p = &pool{target: t, pad: pad}
+		p = &pool{target: t, pad: defaultPadding}
 		pools[t] = p
 	}
 	return p

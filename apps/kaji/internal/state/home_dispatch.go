@@ -18,7 +18,7 @@ import (
 // Only persist explicit composer selections. Provider credentials and environment overrides never belong in a draft.
 type HomeDispatch struct {
 	Rules                                                     []protocol.AppliedRule
-	Attachments                                               []protocol.AgentAttachment
+	Attachments                                               []protocol.SessionAttachment
 	Key, HostID, HostName, ProjectID, ProjectName, Path, Text string
 	Provider, Model, Mode, Thinking                           string
 	Worktree                                                  bool
@@ -38,7 +38,7 @@ type dispatchBook struct {
 	Arenas      map[string]protocol.ArenaLaunchRequest
 	Selected    map[string]string
 	Drafts      map[string]string
-	Attachments map[string][]protocol.AgentAttachment
+	Attachments map[string][]protocol.SessionAttachment
 	Records     []HomeDispatch
 	Restored    map[string]HomeDispatch
 }
@@ -62,7 +62,7 @@ func (b dispatchBook) copy() dispatchBook {
 	}
 	b.Attachments = maps.Clone(b.Attachments)
 	if b.Attachments == nil {
-		b.Attachments = map[string][]protocol.AgentAttachment{}
+		b.Attachments = map[string][]protocol.SessionAttachment{}
 	}
 	b.Selected = maps.Clone(b.Selected)
 	b.Drafts = maps.Clone(b.Drafts)
@@ -235,7 +235,7 @@ func RepairSetting(message string, stage protocol.CreationStage) string {
 		return SettingsModels
 	case strings.Contains(msg, "worktree"):
 		return SettingsWorktrees
-	case stage == protocol.CreationStageAgent:
+	case stage == protocol.CreationStageSession:
 		return SettingsProviders
 	case stage == protocol.CreationStageWorkspace:
 		return SettingsWorktrees
@@ -297,8 +297,8 @@ func (h *HomeState) progress(snap protocol.CreationSnapshot) {
 	r.Revision = snap.Revision
 	switch snap.Phase {
 	case protocol.CreationWorkspaceReady:
-		r.Stage = protocol.CreationStageAgent
-	case protocol.CreationAgentReady, protocol.CreationPromptStarted:
+		r.Stage = protocol.CreationStageSession
+	case protocol.CreationSessionReady, protocol.CreationPromptStarted:
 		r.Stage = protocol.CreationStagePrompt
 	case protocol.CreationFailed:
 		r.Stage = snap.FailedStage
@@ -306,8 +306,8 @@ func (h *HomeState) progress(snap protocol.CreationSnapshot) {
 	h.save(b)
 }
 
-func (r HomeDispatch) config() protocol.AgentConfig {
-	return protocol.AgentConfig{Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
+func (r HomeDispatch) config() protocol.SessionConfig {
+	return protocol.SessionConfig{Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
 }
 
 func (r HomeDispatch) arena() protocol.ArenaLaunchRequest {
@@ -346,7 +346,7 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 				if r.Automatic {
 					placement = &protocol.PlacementRequest{}
 				}
-				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Placement: placement, InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialAgent: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
+				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Placement: placement, InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialSession: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
 			}
 			return err
 		})
@@ -385,16 +385,16 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 				}
 			} else {
 				s.upsertWorkspace(one.Workspace)
-				if one.Agent != nil {
-					s.upsertAgent(*one.Agent)
+				if one.Session != nil {
+					s.upsertSession(*one.Session)
 				}
 				if open {
 					s.SelectWorkspace(one.Workspace.ID)
-					if one.Agent != nil {
-						s.SelectAgent(one.Agent.ID)
+					if one.Session != nil {
+						s.SelectSession(one.Session.ID)
 					}
-				} else if one.Agent != nil {
-					s.notifyBackgroundStart(*one.Agent)
+				} else if one.Session != nil {
+					s.notifyBackgroundStart(*one.Session)
 				}
 			}
 			s.RefreshAll()

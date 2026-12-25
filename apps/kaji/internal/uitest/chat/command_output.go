@@ -91,14 +91,14 @@ func CommandOutputEnd(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: testsPrompt, InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: testsPrompt}, InitialPrompt: testsPrompt})
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: testsPrompt, InitialSession: &protocol.SessionConfig{Provider: "demo", Title: testsPrompt}, InitialPrompt: testsPrompt})
 	if err != nil || res.Agent == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 
-	const output = "id:agent-conversation >> id:tool-log"
+	const output = "id:session-conversation >> id:tool-log"
 	say := func(text string) {
 		t.Helper()
 		select {
@@ -121,11 +121,11 @@ func CommandOutputEnd(t *testing.T) {
 	}
 
 	// 1. Opened while the command runs, the output shows its last line and goes on with it.
-	app.WaitFor("id:agent-conversation >> id:tool-inspect-bash", 8*time.Second)
+	app.WaitFor("id:session-conversation >> id:tool-inspect-bash", 8*time.Second)
 	say(passedTests(0, 60))
 	app.WaitUntil(8*time.Second, func() bool {
 		if !app.Exists(output) {
-			app.Press("id:agent-conversation >> label:/^Bash/ >> nth=0")
+			app.Press("id:session-conversation >> label:/^Bash/ >> nth=0")
 		}
 		return app.Exists(output)
 	})

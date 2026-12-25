@@ -2,55 +2,86 @@ package studio
 
 import (
 	"image"
-	"image/color"
 	"math"
 	"math/rand"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 )
 
+var surfaceMapCache sync.Map // map[string]*scenemodel.Texture
+
 // Small, shared tileable surfaces. Keep the room palette and the evening tint in the material multiplier.
 func surfaceMap(kind string) *scenemodel.Texture {
+	if cached, ok := surfaceMapCache.Load(kind); ok {
+		return cached.(*scenemodel.Texture)
+	}
+	tex := buildSurfaceMap(kind)
+	actual, _ := surfaceMapCache.LoadOrStore(kind, tex)
+	return actual.(*scenemodel.Texture)
+}
+
+func buildSurfaceMap(kind string) *scenemodel.Texture {
 	const size = 512
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	pix := img.Pix
+	stride := img.Stride
 	rng := rand.New(rand.NewSource(97))
-	for y := range size {
-		grain := 0
-		if kind == "satin" {
-			grain = rng.Intn(15) - 7
-		}
+	switch kind {
+	case "satin":
+		var colBase [size]int
 		for x := range size {
-			value := 245 + rng.Intn(10)
-			switch kind {
-			case "satin":
-				// A single broad reflection crosses the pair. Keep horizontal grain finer than the panel edges.
-				u := float64(x) / size
-				value = int(181+32*math.Exp(-42*(u-.33)*(u-.33))+15*math.Exp(-75*(u-.86)*(u-.86))) + grain + rng.Intn(7) - 3
-				img.SetRGBA(x, y, color.RGBA{R: uint8(value + 4), G: uint8(value + 12), B: uint8(value - 6), A: 255})
-				continue
-			case "woven":
-				// Twill reverses at each rib. The broad lozenge remains visible when the yarns mip away.
+			u := float64(x) / size
+			colBase[x] = int(181 + 32*math.Exp(-42*(u-.33)*(u-.33)) + 15*math.Exp(-75*(u-.86)*(u-.86)))
+		}
+		for y := range size {
+			grain := rng.Intn(15) - 7
+			row := pix[y*stride:]
+			for x := range size {
+				_ = rng.Intn(10)
+				value := colBase[x] + grain + rng.Intn(7) - 3
+				off := x * 4
+				row[off] = uint8(value + 4)
+				row[off+1] = uint8(value + 12)
+				row[off+2] = uint8(value - 6)
+				row[off+3] = 255
+			}
+		}
+	case "woven":
+		for y := range size {
+			row := pix[y*stride:]
+			dy := absf(float32(y%128) - 64)
+			for x := range size {
+				_ = rng.Intn(10)
 				warp := x
 				if x/16%2 != 0 {
 					warp = -x
 				}
-				value = 218 + rng.Intn(17)
+				value := 218 + rng.Intn(17)
 				if (y+warp)&3 < 2 {
 					value += 15
 				}
-				diamond := absf(float32(x%128)-64) + absf(float32(y%128)-64)
+				diamond := absf(float32(x%128)-64) + dy
 				if diamond < 44 || diamond > 84 {
 					value -= 9
 				}
 				if absf(diamond-64) < 2 {
 					value -= 15
 				}
-			case "parquet":
-				// Bookmatched oak. Cut the grain with each slat so it changes direction at the mitres.
+				c := uint8(min(255, value))
+				off := x * 4
+				row[off], row[off+1], row[off+2], row[off+3] = c, c, c, 255
+			}
+		}
+	case "parquet":
+		for y := range size {
+			row := pix[y*stride:]
+			for x := range size {
+				_ = rng.Intn(10)
 				lane, u := x/128, x%128
 				if lane%2 == 1 {
 					u = 127 - u
@@ -58,31 +89,67 @@ func surfaceMap(kind string) *scenemodel.Texture {
 				v := (y + 512 - u) % 512
 				board := float64(lane*16 + v/32)
 				grain := float64(v%32)*.97 + 3*math.Sin(float64(u)*.049+board) + 1.7*math.Sin(float64(u)*.13+board)
-				value = 218 + int(12*math.Sin(board*7.7)+5*math.Sin(grain)+3*math.Sin(grain*2.5)) + rng.Intn(9)
+				value := 218 + int(12*math.Sin(board*7.7)+5*math.Sin(grain)+3*math.Sin(grain*2.5)) + rng.Intn(9)
 				if v%32 == 0 || u == 0 {
 					value -= 45
 				} else if v%32 == 1 || u == 127 {
 					value += 18
 				}
-			case "oak":
-				grain := float64(y)*.64 + 2*math.Sin(float64(x)*math.Pi/128) + math.Sin(float64(x+y)*math.Pi/32)
-				value = 225 + int(12*math.Sin(grain)+6*math.Sin(3*grain)) + rng.Intn(12)
-			case "stone":
-				// Honed stone slabs with fine mineral veins and a chamfer on the grout line.
-				u, v := float64(x)*math.Pi/256, float64(y)*math.Pi/256
+				c := uint8(min(255, value))
+				off := x * 4
+				row[off], row[off+1], row[off+2], row[off+3] = c, c, c, 255
+			}
+		}
+	case "oak":
+		var sinX [size]float64
+		for x := range size {
+			sinX[x] = 2 * math.Sin(float64(x)*math.Pi/128)
+		}
+		for y := range size {
+			row := pix[y*stride:]
+			yTerm := float64(y) * .64
+			for x := range size {
+				_ = rng.Intn(10)
+				grain := yTerm + sinX[x] + math.Sin(float64(x+y)*math.Pi/32)
+				value := 225 + int(12*math.Sin(grain)+6*math.Sin(3*grain)) + rng.Intn(12)
+				c := uint8(min(255, value))
+				off := x * 4
+				row[off], row[off+1], row[off+2], row[off+3] = c, c, c, 255
+			}
+		}
+	case "stone":
+		for y := range size {
+			row := pix[y*stride:]
+			v := float64(y) * math.Pi / 256
+			sin4v := 3 * math.Sin(4*v)
+			yEdge := y % 256
+			for x := range size {
+				_ = rng.Intn(10)
+				u := float64(x) * math.Pi / 256
 				seam := math.Sin(2*u + 3*v + .45*math.Sin(7*u-v) + .14*math.Sin(24*v+3*u))
-				value = 236 + rng.Intn(12) + int(5*math.Cos(u-2*v)+3*math.Sin(4*v))
+				value := 236 + rng.Intn(12) + int(5*math.Cos(u-2*v)+sin4v)
 				if math.Abs(seam) < .038 {
 					value -= 12
 				}
-				if x%256 < 2 || y%256 < 2 {
+				xEdge := x % 256
+				if xEdge < 2 || yEdge < 2 {
 					value = 197
-				} else if x%256 == 2 || y%256 == 2 {
+				} else if xEdge == 2 || yEdge == 2 {
 					value = 255
 				}
+				c := uint8(min(255, value))
+				off := x * 4
+				row[off], row[off+1], row[off+2], row[off+3] = c, c, c, 255
 			}
-			c := uint8(min(255, value))
-			img.SetRGBA(x, y, color.RGBA{R: c, G: c, B: c, A: 255})
+		}
+	default:
+		for y := range size {
+			row := pix[y*stride:]
+			for x := range size {
+				c := uint8(min(255, 245+rng.Intn(10)))
+				off := x * 4
+				row[off], row[off+1], row[off+2], row[off+3] = c, c, c, 255
+			}
 		}
 	}
 	tex := &scenemodel.Texture{Name: "finish-" + kind, Image: img, Mipmaps: true}

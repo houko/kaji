@@ -3,7 +3,9 @@ package city
 import (
 	"fmt"
 
+	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
@@ -16,12 +18,60 @@ type cameraView struct {
 }
 
 func (v cameraView) walker() walker { return walker{pos: v.pos, yaw: v.yaw, tilt: v.tilt} }
-func (v cameraView) project(p vec) (float32, float32, bool) {
+func (v cameraView) camera() *scene3d.Camera {
 	if v.width <= 0 || v.height <= 0 {
+		return nil
+	}
+	return v.walker().camera(v.width / v.height)
+}
+
+// viewProj builds the camera's view-projection matrix on the stack with zero heap allocations,
+// avoiding per-point ViewProj recomputation inside Camera.WorldToScreen.
+func (v cameraView) viewProj() (math3d.Mat4, bool) {
+	if v.width <= 0 || v.height <= 0 {
+		return math3d.Mat4{}, false
+	}
+	aspect := v.width / v.height
+	pos := v.pos.Add(vec{Y: eye})
+	cam := scene3d.Camera{
+		Pos:        pos,
+		Rot:        math3d.QuatIdentity(),
+		Projection: scene3d.PerspectiveProjection(min(1.58, 1.07+max(0, 1-aspect)*.89), aspect, .045, 155),
+		LayerMask:  scene3d.LayerAll,
+	}
+	st, ct := sin(v.tilt), cos(v.tilt)
+	cam.LookAt(pos.Add(vec{X: sin(v.yaw) * ct, Y: st, Z: -cos(v.yaw) * ct}), vec{Y: 1})
+	return cam.ViewProj(), true
+}
+
+func (v cameraView) projectVP(vp math3d.Mat4, p vec) (float32, float32, bool) {
+	clip := vp.MulVec4(p.Vec4(1))
+	if clip.W <= 1e-6 {
 		return 0, 0, false
 	}
-	xy, _, visible := v.walker().camera(v.width/v.height).WorldToScreen(p, v.width, v.height)
+	invW := 1 / clip.W
+	ndcX := clip.X * invW
+	ndcY := clip.Y * invW
+	ndcZ := clip.Z * invW
+	sx := (ndcX + 1) * 0.5 * v.width
+	sy := (1 - ndcY) * 0.5 * v.height
+	inView := ndcX >= -1 && ndcX <= 1 && ndcY >= -1 && ndcY <= 1 && ndcZ >= 0 && ndcZ <= 1
+	return sx, sy, inView
+}
+
+func (v cameraView) projectWith(cam *scene3d.Camera, p vec) (float32, float32, bool) {
+	if cam == nil {
+		return 0, 0, false
+	}
+	xy, _, visible := cam.WorldToScreen(p, v.width, v.height)
 	return xy.X, xy.Y, visible
+}
+func (v cameraView) project(p vec) (float32, float32, bool) {
+	vp, ok := v.viewProj()
+	if !ok {
+		return 0, 0, false
+	}
+	return v.projectVP(vp, p)
 }
 
 func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night bool, campus *CampusLink) core.Node {

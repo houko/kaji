@@ -129,15 +129,21 @@ func BuiltinCatalog() []protocol.PluginManifest {
 
 // SeedBuiltins ensures all built-in plugins exist in storage without overwriting user toggle state.
 func (m *Manager) SeedBuiltins() {
-	existing, _ := m.store.ListPlugins()
+	existing, _ := m.listPlugins()
 	seen := make(map[string]bool, len(existing))
 	for _, p := range existing {
 		seen[p.ID] = true
 	}
+	added := false
 	for _, b := range BuiltinCatalog() {
 		if !seen[b.ID] {
-			_ = m.store.SavePlugin(b)
+			if err := m.store.SavePlugin(b); err == nil {
+				added = true
+			}
 		}
+	}
+	if added {
+		m.invalidatePluginCache()
 	}
 }
 
@@ -146,7 +152,7 @@ func (m *Manager) SyncProviders(reg *providers.Registry, cfg protocol.DaemonConf
 	if reg == nil {
 		return
 	}
-	list, err := m.store.ListPlugins()
+	list, err := m.listPlugins()
 	if err != nil {
 		return
 	}
@@ -226,16 +232,8 @@ func (m *Manager) isPluginProvider(id string) bool {
 
 // IsEnabled checks whether a plugin ID is currently enabled.
 func (m *Manager) IsEnabled(id string) bool {
-	list, err := m.store.ListPlugins()
-	if err != nil {
-		return false
-	}
-	for _, p := range list {
-		if p.ID == id {
-			return m.active(p)
-		}
-	}
-	return false
+	p, ok := m.get(id)
+	return ok && m.active(p)
 }
 
 func (m *Manager) GetSettings(pluginID string) (map[string]any, error) {

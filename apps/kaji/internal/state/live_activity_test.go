@@ -23,22 +23,22 @@ import (
 
 var liveNow = time.Date(2026, 5, 4, 9, 0, 0, 0, time.UTC)
 
-func liveAsk(id, command string) protocol.AgentPermissionRequest {
-	return protocol.AgentPermissionRequest{ID: id, ToolName: "Bash", Command: command, CreatedAt: liveNow.Add(-time.Minute)}
+func liveAsk(id, command string) protocol.SessionPermissionRequest {
+	return protocol.SessionPermissionRequest{ID: id, ToolName: "Bash", Command: command, CreatedAt: liveNow.Add(-time.Minute)}
 }
 
-// A conversation shows once, with the most urgent state among its agents; what the user put away does not show.
-func TestLiveAgentsOf(t *testing.T) {
-	running := func(id, parent, ws string) protocol.AgentSnapshot {
-		return protocol.AgentSnapshot{ID: id, Title: "Title " + id, ParentAgentID: parent, WorkspaceID: ws, Status: protocol.AgentStatusRunning, UpdatedAt: liveNow}
+// A conversation shows once, with the most urgent state among its sessions; what the user put away does not show.
+func TestLiveSessionsOf(t *testing.T) {
+	running := func(id, parent, ws string) protocol.SessionSnapshot {
+		return protocol.SessionSnapshot{ID: id, Title: "Title " + id, ParentSessionID: parent, WorkspaceID: ws, Status: protocol.SessionStatusRunning, UpdatedAt: liveNow}
 	}
 	child := running("child", "lead", "w1")
-	child.PendingPermissions = []protocol.AgentPermissionRequest{liveAsk("p1", "ls")}
+	child.PendingPermissions = []protocol.SessionPermissionRequest{liveAsk("p1", "ls")}
 	helper := running("helper", "quiet", "w1")
-	quiet := protocol.AgentSnapshot{ID: "quiet", Title: "Quiet lead", WorkspaceID: "w1"}
+	quiet := protocol.SessionSnapshot{ID: "quiet", Title: "Quiet lead", WorkspaceID: "w1"}
 	later := liveNow.Add(time.Hour)
-	list := liveAgentsOf("srv", []protocol.Workspace{{ID: "w1"}, {ID: "w2", SnoozedUntil: &later}, {ID: "w3", Muted: true}},
-		[]protocol.AgentSnapshot{running("lead", "", "w1"), child, quiet, helper, running("away", "", "w2"), running("muted", "", "w3"), {ID: "idle", WorkspaceID: "w1"}}, liveNow)
+	list := liveSessionsOf("srv", []protocol.Workspace{{ID: "w1"}, {ID: "w2", SnoozedUntil: &later}, {ID: "w3", Muted: true}},
+		[]protocol.SessionSnapshot{running("lead", "", "w1"), child, quiet, helper, running("away", "", "w2"), running("muted", "", "w3"), {ID: "idle", WorkspaceID: "w1"}}, liveNow)
 	sortLive(list)
 	var got []string
 	for _, a := range list {
@@ -46,33 +46,33 @@ func TestLiveAgentsOf(t *testing.T) {
 	}
 	want := []string{`lead "Title child" 0 child false`, `quiet "Quiet lead" 5 helper false`, `muted "Title muted" 5 muted true`}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("live agents:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		t.Fatalf("live sessions:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
 // The timer runs from the turn's start as the computer says it, and not at all when it does not: a request, a message or a reconnection during a turn says nothing about its start.
-func TestLiveAgentsSince(t *testing.T) {
+func TestLiveSessionsSince(t *testing.T) {
 	began := liveNow.Add(-40 * time.Minute)
-	since := func(a protocol.AgentSnapshot) time.Time {
+	since := func(a protocol.SessionSnapshot) time.Time {
 		t.Helper()
-		list := liveAgentsOf("srv", nil, []protocol.AgentSnapshot{a}, liveNow)
+		list := liveSessionsOf("srv", nil, []protocol.SessionSnapshot{a}, liveNow)
 		if len(list) != 1 {
-			t.Fatalf("live agents: %+v", list)
+			t.Fatalf("live sessions: %+v", list)
 		}
 		return list[0].Since
 	}
-	a := protocol.AgentSnapshot{ID: "a", Status: protocol.AgentStatusRunning, ActiveTurnID: "t1", TurnStartedAt: &began, UpdatedAt: liveNow}
+	a := protocol.SessionSnapshot{ID: "a", Status: protocol.SessionStatusRunning, ActiveTurnID: "t1", TurnStartedAt: &began, UpdatedAt: liveNow}
 	if got := since(a); !got.Equal(began) {
 		t.Fatalf("since %v, want the turn's start %v", got, began)
 	}
 	ahead := liveNow.Add(time.Minute)
 	a.TurnStartedAt = &ahead
-	if got := (liveAgent{Kind: AttentionWorking, Since: since(a)}).timer(liveNow); !got.Equal(liveNow) {
+	if got := (liveSession{Kind: AttentionWorking, Since: since(a)}).timer(liveNow); !got.Equal(liveNow) {
 		t.Fatalf("a computer whose clock runs ahead has the timer count down to %v", got)
 	}
 	a.TurnStartedAt = nil
 	asking := a
-	asking.PendingPermissions = []protocol.AgentPermissionRequest{liveAsk("p1", "ls")}
+	asking.PendingPermissions = []protocol.SessionPermissionRequest{liveAsk("p1", "ls")}
 	if got := since(asking); !got.Equal(asking.PendingPermissions[0].CreatedAt) {
 		t.Fatalf("a request waits since %v", got)
 	}
@@ -84,23 +84,23 @@ func TestLiveAgentsSince(t *testing.T) {
 // A press answers only the request it was drawn for: not another one, not one whose command changed, and with Allow once not one that came with company.
 func TestLivePressMatches(t *testing.T) {
 	ask := liveAsk("p1", "git status")
-	press := livePress{Allow: true, Server: "srv", Agent: "a1", Permission: "p1", Asked: ask.CreatedAt.UnixNano(), Operation: liveDigest("git status")}
+	press := livePress{Allow: true, Server: "srv", Session: "a1", Permission: "p1", Asked: ask.CreatedAt.UnixNano(), Operation: liveDigest("git status")}
 	if back, ok := parseLivePress(encodeLivePress(press)); !ok || back != press {
 		t.Fatalf("the press came back as %+v", back)
 	}
 	deny := press
 	deny.Allow = false
-	snap := func(asks ...protocol.AgentPermissionRequest) protocol.AgentSnapshot {
-		return protocol.AgentSnapshot{ID: "a1", PendingPermissions: asks}
+	snap := func(asks ...protocol.SessionPermissionRequest) protocol.SessionSnapshot {
+		return protocol.SessionSnapshot{ID: "a1", PendingPermissions: asks}
 	}
 	again := ask
 	again.CreatedAt = ask.CreatedAt.Add(time.Second)
 	asked := snap(ask)
-	asked.PendingQuestions = []protocol.AgentQuestionRequest{{ID: "q1"}}
+	asked.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q1"}}
 	other := snap(ask)
 	other.ID = "a2"
 	for name, c := range map[string]struct {
-		agent       protocol.AgentSnapshot
+		session     protocol.SessionSnapshot
 		allow, deny bool
 	}{
 		"same":            {snap(ask), true, true},
@@ -110,10 +110,10 @@ func TestLivePressMatches(t *testing.T) {
 		"asked again":     {snap(again), false, false},
 		"two requests":    {snap(ask, liveAsk("p2", "ls")), false, true},
 		"and a question":  {asked, false, true},
-		"another agent":   {other, false, false},
+		"another session": {other, false, false},
 	} {
-		if press.matches(c.agent) != c.allow || deny.matches(c.agent) != c.deny {
-			t.Errorf("%s: allow %v, deny %v", name, press.matches(c.agent), deny.matches(c.agent))
+		if press.matches(c.session) != c.allow || deny.matches(c.session) != c.deny {
+			t.Errorf("%s: allow %v, deny %v", name, press.matches(c.session), deny.matches(c.session))
 		}
 	}
 	for _, id := range []string{"", "x", "allow/srv/a1/p1", "always/srv/a1/p1/1/x/en", "allow/srv//p1/1/x/en", "allow/srv/a1/p1/!/x/en"} {
@@ -155,8 +155,8 @@ func liveButtons(c widget.ActivityContent) []string {
 func TestLiveContent(t *testing.T) {
 	l := &LiveState{}
 	v := liveView{words: locales.In("en"), lang: "zh-Hans", now: liveNow}
-	agent := func(command string) liveAgent {
-		return liveAgent{ServerID: "srv-" + strings.Repeat("0", 32), ID: strings.Repeat("a", 36), Title: strings.Repeat("字", liveTitleRunes), Kind: AttentionPermission, Since: liveNow, Confirmed: liveNow, Asker: protocol.AgentSnapshot{ID: strings.Repeat("a", 36), PendingPermissions: []protocol.AgentPermissionRequest{liveAsk(strings.Repeat("p", 36), command)}}}
+	session := func(command string) liveSession {
+		return liveSession{ServerID: "srv-" + strings.Repeat("0", 32), ID: strings.Repeat("a", 36), Title: strings.Repeat("字", liveTitleRunes), Kind: AttentionPermission, Since: liveNow, Confirmed: liveNow, Asker: protocol.SessionSnapshot{ID: strings.Repeat("a", 36), PendingPermissions: []protocol.SessionPermissionRequest{liveAsk(strings.Repeat("p", 36), command)}}}
 	}
 	says := func(c widget.ActivityContent) string {
 		t.Helper()
@@ -167,24 +167,24 @@ func TestLiveContent(t *testing.T) {
 		return string(b)
 	}
 	secret := "deploy --token private"
-	c := l.content(v, agent(secret), 2)
+	c := l.content(v, session(secret), 2)
 	if s := says(c); strings.Contains(s, "deploy") || len(liveButtons(c)) != 0 || !strings.Contains(s, "2 more running") || !strings.Contains(c.Body, "as of ") {
 		t.Fatalf("content before opting in: %s", s)
 	}
 	v.approvals = true
-	c = l.content(v, agent(secret), 2)
+	c = l.content(v, session(secret), 2)
 	if s := says(c); !strings.Contains(s, "Bash - "+secret) || len(liveButtons(c)) != 2 {
 		t.Fatalf("content after opting in, %d bytes: %s", len(s), s)
 	}
 	// JSON escapes these to six bytes each, and then the content may do without the buttons.
-	says(l.content(v, agent(strings.Repeat("<", 40)), 12))
+	says(l.content(v, session(strings.Repeat("<", 40)), 12))
 	for _, longest := range []string{strings.Repeat("字", 16), strings.Repeat("x", 33)} {
-		if c := l.content(v, agent(longest), 12); len(liveButtons(c)) != 2 {
+		if c := l.content(v, session(longest), 12); len(liveButtons(c)) != 2 {
 			t.Fatalf("a command of one line cannot be allowed: %s", says(c))
 		}
 	}
 	for _, hidden := range []string{"rm -rf build", "ls\nrm x", "ls \u202egnp.exe", strings.Repeat("x", 34), strings.Repeat("漢", 17)} {
-		c := l.content(v, agent(hidden), 0)
+		c := l.content(v, session(hidden), 0)
 		if b, _ := json.Marshal(hidden); len(liveButtons(c)) != 0 || strings.Contains(says(c), strings.Trim(string(b), `"`)) {
 			t.Errorf("%q can be allowed at a glance", hidden)
 		}
@@ -192,19 +192,19 @@ func TestLiveContent(t *testing.T) {
 	// What the line cannot say in full is not offered: what is done to a file, what another tool makes of its argument, and why auto mode wants the user to look.
 	flagged := liveAsk("p1", "cat notes.md")
 	flagged.AutoReview = &protocol.AutoReview{Decision: protocol.AutoReviewAsk, Source: protocol.AutoReviewSourcePolicy, Reason: protocol.AutoReviewCodeCredentialPath}
-	for name, p := range map[string]protocol.AgentPermissionRequest{
+	for name, p := range map[string]protocol.SessionPermissionRequest{
 		"a write":     {ID: "p1", ToolName: "Write", FilePath: "notes.md", CreatedAt: liveNow},
 		"an MCP path": {ID: "p1", ToolName: "mcp__github__delete_file", FilePath: "notes.md", CreatedAt: liveNow},
 		"an MCP tool": {ID: "p1", ToolName: "mcp__shop__order", Command: "notes.md", CreatedAt: liveNow},
 		"a flagged":   flagged,
 	} {
-		a := agent("")
-		a.Asker.PendingPermissions = []protocol.AgentPermissionRequest{p}
+		a := session("")
+		a.Asker.PendingPermissions = []protocol.SessionPermissionRequest{p}
 		if c := l.content(v, a, 0); len(liveButtons(c)) != 0 || strings.Contains(says(c), "notes.md") {
 			t.Errorf("%s request can be allowed at a glance: %s", name, says(c))
 		}
 	}
-	sending := agent("ls")
+	sending := session("ls")
 	sending.Answer = liveSending
 	if c := l.content(v, sending, 0); len(liveButtons(c)) != 0 || !strings.Contains(c.Body, "Sending") {
 		t.Fatalf("an answer on its way: %+v", c)
@@ -242,24 +242,24 @@ func TestLiveContent(t *testing.T) {
 			t.Errorf("%+v can make the activity taller than iOS shows", v)
 		}
 	}
-	c = l.content(v, agent("git status"), 2)
+	c = l.content(v, session("git status"), 2)
 	bounded(c.LockScreen)
 	if center, ok := c.Center.(widget.Text); !ok || center.Style.FontSize == 0 || center.Style.MaxLines == 0 {
 		t.Errorf("%+v can make the Dynamic Island taller than iOS shows", c.Center)
 	}
 	bounded(c.Bottom)
-	unknown := agent("git status")
+	unknown := session("git status")
 	unknown.Since = time.Time{}
 	if c := l.content(v, unknown, 0); !c.Timer.IsZero() || strings.Contains(says(c), `"timer"`) {
 		t.Fatalf("a timer without a start: %s", says(c))
 	}
 	l.android = true
 	// Its title keeps, in the one line it has, when the computer said so and until when the buttons work.
-	c = l.content(v, agent("git status"), 0)
+	c = l.content(v, session("git status"), 0)
 	if rest := " · " + liveNow.Local().Format("15:04") + " · while Kaji runs"; c.Body != "Bash - git status" || len(liveButtons(c)) != 2 || c.LockScreen != nil || !strings.HasPrefix(c.Title, "字") || !strings.HasSuffix(c.Title, rest) || liveColumns.StringWidth(c.Title) > liveCommandWidth {
 		t.Fatalf("Android content: %+v", c)
 	}
-	if c := l.content(v, agent(strings.Repeat("x", 34)), 0); len(liveButtons(c)) != 0 {
+	if c := l.content(v, session(strings.Repeat("x", 34)), 0); len(liveButtons(c)) != 0 {
 		t.Fatal("Android offers to allow a command its one line cuts")
 	}
 }
@@ -322,22 +322,22 @@ func (l *liveTest) start(storage map[string]string, before, after func(cx *core.
 	})
 }
 
-func (l *liveTest) ask(title string) protocol.AgentSnapshot {
+func (l *liveTest) ask(title string) protocol.SessionSnapshot {
 	l.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	res, err := l.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: l.t.TempDir(), Title: title, InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: title}, InitialPrompt: "Run shell verification with permission"})
-	if err != nil || res.Agent == nil {
+	res, err := l.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: l.t.TempDir(), Title: title, InitialSession: &protocol.SessionConfig{Provider: "demo", Title: title}, InitialPrompt: "Run shell verification with permission"})
+	if err != nil || res.Session == nil {
 		l.t.Fatalf("create workspace: %v", err)
 	}
-	return *res.Agent
+	return *res.Session
 }
 
 func (l *liveTest) pending(id string) int {
 	l.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	a, err := l.cl.GetAgent(ctx, id)
+	a, err := l.cl.GetSession(ctx, id)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func (l *liveTest) press(p widget.ActivityPress) {
 	})
 }
 
-// The activity follows a real daemon's agents: one activity for all, with titles alone until the user opts in, and Allow once answers the request it shows, once.
+// The activity follows a real daemon's sessions: one activity for all, with titles alone until the user opts in, and Allow once answers the request it shows, once.
 func TestLiveActivityApproves(t *testing.T) {
 	l := startLiveTest(t, nil)
 	// The one that has waited longest shows, so the first asks before the second starts.
@@ -386,7 +386,7 @@ func TestLiveActivityApproves(t *testing.T) {
 	if len(l.app.LiveActivities()) != 1 || len(liveButtons(c)) != 0 || strings.Contains(fmt.Sprintf("%+v", c), "git status") {
 		t.Fatalf("before opting in: %+v", c)
 	}
-	if link := ParseAgentDeepLink(c.URL); link == nil || link.AgentID != first.ID || link.ServerID != l.state.ServerInfo.GetUntracked().ServerID {
+	if link := ParseSessionDeepLink(c.URL); link == nil || link.SessionID != first.ID || link.ServerID != l.state.ServerInfo.GetUntracked().ServerID {
 		t.Fatalf("a tap opens %q", c.URL)
 	}
 
@@ -405,13 +405,13 @@ func TestLiveActivityApproves(t *testing.T) {
 
 	l.press(widget.ActivityPress{Activity: r.Activity, Action: allow})
 	if l.pending(first.ID) != 0 || l.pending(second.ID) != 1 {
-		t.Fatalf("after Allow once the first agent waits on %d requests, the second on %d", l.pending(first.ID), l.pending(second.ID))
+		t.Fatalf("after Allow once the first session waits on %d requests, the second on %d", l.pending(first.ID), l.pending(second.ID))
 	}
 	l.app.WaitUntil(10*time.Second, func() bool { _, c := l.last(); return c.Title == "Tidy the changelog" && len(liveButtons(c)) == 2 })
 	// Pressed twice, it does not reach the request that shows now.
 	l.press(widget.ActivityPress{Activity: r.Activity, Action: allow})
 	if l.pending(second.ID) != 1 {
-		t.Fatal("a second press answered the other agent")
+		t.Fatal("a second press answered the other session")
 	}
 
 	_, c = l.last()
@@ -425,7 +425,7 @@ func TestLiveActivityApproves(t *testing.T) {
 	}
 }
 
-// An answer that does not reach the computer says so, and never that the agent goes on.
+// An answer that does not reach the computer says so, and never that the session goes on.
 func TestLiveActivityUnconfirmed(t *testing.T) {
 	l := startLiveTest(t, map[string]string{"kaji.liveActivityApprovals": `{"version":0,"value":true}`})
 	l.ask("Check the build")
@@ -440,52 +440,52 @@ func TestLiveActivityUnconfirmed(t *testing.T) {
 	after, _ := l.last()
 	for _, ch := range after.Changes[len(r.Changes):] {
 		if strings.Contains(ch.Content.Body, "Working") {
-			t.Fatalf("the activity claims the agent works: %+v", ch.Content)
+			t.Fatalf("the activity claims the session works: %+v", ch.Content)
 		}
 	}
 }
 
-// An agent read during its turn does not replace the one its computer pushed since, on the active computer or beside it.
-func TestLivePressKeepsNewerAgents(t *testing.T) {
+// A session read during its turn does not replace the one its computer pushed since, on the active computer or beside it.
+func TestLivePressKeepsNewerSessions(t *testing.T) {
 	l := startLiveTest(t, nil)
-	now := protocol.AgentSnapshot{ID: "a1", Status: protocol.AgentStatusIdle, Sequence: 1 << 40}
+	now := protocol.SessionSnapshot{ID: "a1", Status: protocol.SessionStatusIdle, Sequence: 1 << 40}
 	old := now
-	old.Status, old.Sequence = protocol.AgentStatusRunning, now.Sequence-1
-	status := func(list []protocol.AgentSnapshot) protocol.AgentStatus {
-		if i := slices.IndexFunc(list, func(a protocol.AgentSnapshot) bool { return a.ID == "a1" }); i >= 0 {
+	old.Status, old.Sequence = protocol.SessionStatusRunning, now.Sequence-1
+	status := func(list []protocol.SessionSnapshot) protocol.SessionStatus {
+		if i := slices.IndexFunc(list, func(a protocol.SessionSnapshot) bool { return a.ID == "a1" }); i >= 0 {
 			return list[i].Status
 		}
 		return ""
 	}
 	l.app.Post(func() {
 		s := l.state
-		s.upsertAgent(now)
-		s.RemoteAgents.Set(map[string]RemoteHost{"far": {ID: "far", ServerID: "far-server", Agents: []protocol.AgentSnapshot{now}}})
+		s.upsertSession(now)
+		s.RemoteSessions.Set(map[string]RemoteHost{"far": {ID: "far", ServerID: "far-server", Sessions: []protocol.SessionSnapshot{now}}})
 		for _, server := range []string{s.ServerInfo.GetUntracked().ServerID, "far-server"} {
 			s.Live.target(server).apply(old)
 		}
 	})
 	l.app.Settle()
-	if a, b := status(l.state.Agents.GetUntracked()), status(l.state.RemoteAgents.GetUntracked()["far"].Agents); a != protocol.AgentStatusIdle || b != protocol.AgentStatusIdle {
-		t.Fatalf("an older reply left the agents %q and %q", a, b)
+	if a, b := status(l.state.Sessions.GetUntracked()), status(l.state.RemoteSessions.GetUntracked()["far"].Sessions); a != protocol.SessionStatusIdle || b != protocol.SessionStatusIdle {
+		t.Fatalf("an older reply left the sessions %q and %q", a, b)
 	}
 }
 
-// A press that starts the app has no window to answer through: the activity says so and opens the agent.
+// A press that starts the app has no window to answer through: the activity says so and opens the session.
 func TestLivePressWithoutWindow(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node { return core.View{} }, nsgotest.LiveActivities(true))
 	a, err := widget.StartActivity(LiveActivityKind, widget.ActivityContent{Title: "Check the build"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	HandleLivePress(widget.ActivityPress{Activity: a, Action: encodeLivePress(livePress{Allow: true, Server: "srv", Agent: "a1", Permission: "p1", Asked: 1, Operation: "x", Lang: "ja"})})
+	HandleLivePress(widget.ActivityPress{Activity: a, Action: encodeLivePress(livePress{Allow: true, Server: "srv", Session: "a1", Permission: "p1", Asked: 1, Operation: "x", Lang: "ja"})})
 	got := app.LiveActivities()[0].Changes
-	if last := got[len(got)-1].Content; len(got) != 2 || last.Body != locales.In("ja").LiveUnconfirmed() || last.URL != "kaji://h/srv/agent/a1" || len(liveButtons(last)) != 0 {
+	if last := got[len(got)-1].Content; len(got) != 2 || last.Body != locales.In("ja").LiveUnconfirmed() || last.URL != "kaji://h/srv/session/a1" || len(liveButtons(last)) != 0 {
 		t.Fatalf("the activity shows %+v", last)
 	}
 }
 
-// The activity follows the notification settings: off while they are, and without muted agents unless their prompts may still notify. The widget is the user's own and lists them all, by title.
+// The activity follows the notification settings: off while they are, and without muted sessions unless their prompts may still notify. The widget is the user's own and lists them all, by title.
 func TestLiveActivityFollowsSettings(t *testing.T) {
 	l := startLiveTest(t, map[string]string{"kaji.liveActivity": `{"version":0,"value":false}`})
 	a := l.ask("Check the build")
@@ -503,7 +503,7 @@ func TestLiveActivityFollowsSettings(t *testing.T) {
 	l.app.WaitUntil(5*time.Second, func() bool { r, _ := l.last(); return r.Activity != nil && r.End == nil })
 
 	mute := func(muted bool) {
-		if err := l.cl.Call(t.Context(), protocol.MsgAgentMuteSetReq, protocol.AgentMuteRequest{AgentID: a.ID, Muted: muted}, nil); err != nil {
+		if err := l.cl.Call(t.Context(), protocol.MsgSessionMuteSetReq, protocol.SessionMuteRequest{SessionID: a.ID, Muted: muted}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -518,7 +518,7 @@ func TestLiveActivityFollowsSettings(t *testing.T) {
 	mute(true)
 	l.app.WaitUntil(10*time.Second, func() bool { r, _ := l.last(); return r.End != nil })
 	if r, _ := l.last(); r.End.Final != nil {
-		t.Fatalf("a muted agent left %+v", r.End.Final)
+		t.Fatalf("a muted session left %+v", r.End.Final)
 	}
 	urgent(true)
 	l.app.WaitUntil(10*time.Second, func() bool { r, _ := l.last(); return r.End == nil })
@@ -570,7 +570,7 @@ func (l *liveTest) pressAway(p widget.ActivityPress) (settled func() bool) {
 	}
 }
 
-// A computer beside the active one that drops keeps its agent on the activity, with the time it last vouched for it, and says when an answer did not reach it. The widget never takes its silence for no agents.
+// A computer beside the active one that drops keeps its session on the activity, with the time it last vouched for it, and says when an answer did not reach it. The widget never takes its silence for no sessions.
 func TestLiveActivityLinkedComputerDrops(t *testing.T) {
 	l := startLiveTest(t, map[string]string{"kaji.liveActivityApprovals": `{"version":0,"value":true}`})
 	far := startLiveDaemon(t)
@@ -581,7 +581,7 @@ func TestLiveActivityLinkedComputerDrops(t *testing.T) {
 	a := far.ask("Check the build")
 	l.app.WaitUntil(20*time.Second, func() bool { _, c := l.last(); return c.Title == "Check the build" && len(liveButtons(c)) == 2 })
 	r, before := l.last()
-	if link := ParseAgentDeepLink(before.URL); link == nil || link.AgentID != a.ID {
+	if link := ParseSessionDeepLink(before.URL); link == nil || link.SessionID != a.ID {
 		t.Fatalf("a tap opens %q", before.URL)
 	}
 	if got := l.state.Live.memory.GetUntracked().Hosts; len(got) != 1 || got[far.cl.ServerInfo().ServerID] != "far" {
@@ -589,7 +589,7 @@ func TestLiveActivityLinkedComputerDrops(t *testing.T) {
 	}
 	far.d.Close()
 	l.app.WaitUntil(10*time.Second, func() bool {
-		h, ok := l.state.RemoteAgents.GetUntracked()["far"]
+		h, ok := l.state.RemoteSessions.GetUntracked()["far"]
 		return ok && h.Status == RemoteOffline
 	})
 	// The active computer goes on vouching for its own lists, and only for those.
@@ -617,7 +617,7 @@ func TestLiveActivityLinkedComputerDrops(t *testing.T) {
 	}
 	l.lifecycle(core.LifecycleActive)
 	l.app.WaitUntil(5*time.Second, func() bool { r, _ := l.last(); return r.End != nil })
-	if shown := fmt.Sprintf("%+v", l.app.Widgets()[LiveWidgetKind]); strings.Contains(shown, "No agents running") || !strings.Contains(shown, "Check the build") {
+	if shown := fmt.Sprintf("%+v", l.app.Widgets()[LiveWidgetKind]); strings.Contains(shown, "No sessions running") || !strings.Contains(shown, "Check the build") {
 		t.Fatalf("the widget says %s", shown)
 	}
 }
@@ -661,7 +661,7 @@ func startLeft(t *testing.T, title string) {
 	}
 }
 
-// After a start, a computer whose agents an earlier run followed and that has not answered is not taken for one without agents: the activity stays while it may still answer, and the widget does not say that none runs as long as it is saved.
+// After a start, a computer whose sessions an earlier run followed and that has not answered is not taken for one without sessions: the activity stays while it may still answer, and the widget does not say that none runs as long as it is saved.
 func TestLiveActivityAwaitsTheOtherComputers(t *testing.T) {
 	l := startLiveDaemon(t)
 	l.start(map[string]string{"kaji.liveActivityMemory": `{"version":0,"value":{"hosts":{"far-server":"host-12345678"}}}`},
@@ -670,18 +670,18 @@ func TestLiveActivityAwaitsTheOtherComputers(t *testing.T) {
 			l.state.Hosts.Set(append(slices.Clone(l.state.Hosts.GetUntracked()), HostEntry{ID: "host-12345678", Name: "Build box", URL: "ws://127.0.0.1:1/ws"}))
 		})
 	l.app.Advance(liveRefresh)
-	if r, c := l.last(); len(l.app.LiveActivities()) != 1 || r.End != nil || c.Title != "Check the build" || l.widgetSays("No agents running") {
+	if r, c := l.last(); len(l.app.LiveActivities()) != 1 || r.End != nil || c.Title != "Check the build" || l.widgetSays("No sessions running") {
 		t.Fatalf("before the other computer answered: %+v, widget %+v", r, l.app.Widgets())
 	}
 	l.app.Advance(liveHold + liveRefresh)
-	if r, _ := l.last(); r.End == nil || l.widgetSays("No agents running") {
+	if r, _ := l.last(); r.End == nil || l.widgetSays("No sessions running") {
 		t.Fatalf("while the other computer is out of reach: %+v, widget %+v", r, l.app.Widgets())
 	}
 	if got := l.state.Live.memory.GetUntracked().Hosts["far-server"]; got != "host-12345678" {
 		t.Fatalf("the next run is told of host %q", got)
 	}
 	l.app.Post(func() { l.state.Hosts.Set(l.state.Hosts.GetUntracked()[:1]) })
-	l.app.WaitUntil(5*time.Second, func() bool { return l.widgetSays("No agents running") })
+	l.app.WaitUntil(5*time.Second, func() bool { return l.widgetSays("No sessions running") })
 }
 
 // The buttons of an Android notification reach only the run that posted it, so the next one takes it away, also when Android lists it late, and posts its own.
@@ -781,8 +781,8 @@ func TestLiveAnswerExpiresAsItBegins(t *testing.T) {
 	}
 }
 
-// A link to an agent on a computer added by address, which the app knows by the host's own ID until it has answered, opens after a cold start: once the computer answers beside the last used one, or at once, and without the last used one, when the activity followed it before.
-func TestAgentLinkOpensAfterAColdStart(t *testing.T) {
+// A link to a session on a computer added by address, which the app knows by the host's own ID until it has answered, opens after a cold start: once the computer answers beside the last used one, or at once, and without the last used one, when the activity followed it before.
+func TestSessionLinkOpensAfterAColdStart(t *testing.T) {
 	for name, followed := range map[string]bool{"answers": false, "followed before": true} {
 		t.Run(name, func(t *testing.T) {
 			l, far := startLiveDaemon(t), startLiveDaemon(t)
@@ -794,37 +794,37 @@ func TestAgentLinkOpensAfterAColdStart(t *testing.T) {
 			}
 			l.start(storage, nil, func(cx *core.Scope) {
 				l.state.Hosts.Set(append(slices.Clone(l.state.Hosts.GetUntracked()), HostEntry{ID: "host-12345678", Name: "Build box", URL: far.d.WSURL()}))
-				l.state.WatchPendingAgentLinks(cx)
-				l.state.OpenAgentDeepLink(AgentDeepLink{ServerID: server, AgentID: a.ID})
+				l.state.WatchPendingSessionLinks(cx)
+				l.state.OpenSessionDeepLink(SessionDeepLink{ServerID: server, SessionID: a.ID})
 			})
-			l.app.WaitUntil(20*time.Second, func() bool { return l.state.SelectedAgentID.GetUntracked() == a.ID })
-			if host := l.state.ActiveHostID.GetUntracked(); host != "host-12345678" || l.state.Lifecycle.pendingAgentLink.GetUntracked() != nil {
-				t.Fatalf("opened on host %q, link still waiting: %v", host, l.state.Lifecycle.pendingAgentLink.GetUntracked() != nil)
+			l.app.WaitUntil(20*time.Second, func() bool { return l.state.SelectedSessionID.GetUntracked() == a.ID })
+			if host := l.state.ActiveHostID.GetUntracked(); host != "host-12345678" || l.state.Lifecycle.pendingSessionLink.GetUntracked() != nil {
+				t.Fatalf("opened on host %q, link still waiting: %v", host, l.state.Lifecycle.pendingSessionLink.GetUntracked() != nil)
 			}
 		})
 	}
 }
 
-// A link that found no agent does not pull the user back later: it goes when they open something else, and after a while.
-func TestAgentLinkGivesUp(t *testing.T) {
+// A link that found no session does not pull the user back later: it goes when they open something else, and after a while.
+func TestSessionLinkGivesUp(t *testing.T) {
 	l := startLiveDaemon(t)
-	l.start(nil, nil, func(cx *core.Scope) { l.state.WatchPendingAgentLinks(cx) })
-	waits := func() bool { return l.state.Lifecycle.pendingAgentLink.GetUntracked() != nil }
+	l.start(nil, nil, func(cx *core.Scope) { l.state.WatchPendingSessionLinks(cx) })
+	waits := func() bool { return l.state.Lifecycle.pendingSessionLink.GetUntracked() != nil }
 	open := func() {
-		l.app.Post(func() { l.state.OpenAgentDeepLink(AgentDeepLink{ServerID: "elsewhere", AgentID: "a1"}) })
+		l.app.Post(func() { l.state.OpenSessionDeepLink(SessionDeepLink{ServerID: "elsewhere", SessionID: "a1"}) })
 		l.app.Settle()
 		if !waits() {
 			t.Fatal("the link does not wait for its computer")
 		}
 	}
 	open()
-	l.app.Post(func() { l.state.SelectedAgentID.Set("another") })
+	l.app.Post(func() { l.state.SelectedSessionID.Set("another") })
 	l.app.Settle()
 	if waits() {
-		t.Fatal("the link outlasts the user's choice of another agent")
+		t.Fatal("the link outlasts the user's choice of another session")
 	}
 	open()
-	l.app.Advance(agentLinkWait + time.Second)
+	l.app.Advance(sessionLinkWait + time.Second)
 	if waits() {
 		t.Fatal("the link waits for good")
 	}
@@ -910,22 +910,22 @@ func BenchmarkNewDelivery_CachedHTML64KB(b *testing.B) {
 	}
 }
 
-func BenchmarkLiveAgentsOf_200WS_500Agents(b *testing.B) {
+func BenchmarkLiveSessionsOf_200WS_500Sessions(b *testing.B) {
 	now := time.Now().UTC()
 	workspaces := make([]protocol.Workspace, 200)
 	for i := range workspaces {
 		workspaces[i] = protocol.Workspace{ID: fmt.Sprintf("ws-%03d", i)}
 	}
-	agents := make([]protocol.AgentSnapshot, 500)
-	for i := range agents {
-		status := protocol.AgentStatusIdle
+	sessions := make([]protocol.SessionSnapshot, 500)
+	for i := range sessions {
+		status := protocol.SessionStatusIdle
 		if i%50 == 0 {
-			status = protocol.AgentStatusRunning
+			status = protocol.SessionStatusRunning
 		}
-		agents[i] = protocol.AgentSnapshot{
-			ID:          fmt.Sprintf("ag-%03d", i),
+		sessions[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("se-%03d", i),
 			WorkspaceID: fmt.Sprintf("ws-%03d", i%200),
-			Title:       fmt.Sprintf("Agent %d", i),
+			Title:       fmt.Sprintf("Session %d", i),
 			Provider:    "claude",
 			Status:      status,
 		}
@@ -933,7 +933,7 @@ func BenchmarkLiveAgentsOf_200WS_500Agents(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		got := liveAgentsOf("srv-1", workspaces, agents, now)
+		got := liveSessionsOf("srv-1", workspaces, sessions, now)
 		if len(got) != 10 {
 			b.Fatalf("len=%d", len(got))
 		}

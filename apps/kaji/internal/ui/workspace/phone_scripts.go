@@ -153,13 +153,13 @@ func (s *phoneScripts) scripts(cx *core.Scope) core.Node {
 			}})
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
-		return core.Each(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string {
+		return core.EachFunc(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string {
 			key := sc.WorkspaceID + "/" + sc.ScriptID
 			if sc.StartedAt != nil {
 				key += sc.StartedAt.Format(time.RFC3339Nano)
 			}
 			return key
-		}, func(cx *core.Scope, sc func() protocol.ScriptStatus, _ func() int) core.Node {
+		}, equalScriptStatus, func(cx *core.Scope, sc func() protocol.ScriptStatus, _ func() int) core.Node {
 			run := core.Untracked(cx, sc)
 			lamp := core.View{Style: core.Style{Width: core.Pt(18), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{phone.Swatch(func() core.Color {
 				switch {

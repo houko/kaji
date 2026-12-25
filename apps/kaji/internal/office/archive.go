@@ -8,9 +8,19 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/beevik/etree"
 )
+
+const maxPooledZipBuf = 4 << 20
+
+var zipBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 32<<10)
+		return &b
+	},
+}
 
 // archive is the zip package of a document. Parts are parsed when asked for, and only those marked changed are written anew: every other entry is copied as it is.
 type archive struct {
@@ -82,6 +92,44 @@ func (a *archive) read(name string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r, maxUnpacked))
 }
 
+// readPooled reads a zip part into a pooled buffer for transient streaming scans.
+// Callers must invoke release when finished and must not retain slices aliasing the returned buffer.
+func (a *archive) readPooled(name string) (data []byte, release func(), err error) {
+	f := a.files[name]
+	if f == nil {
+		return nil, nil, fmt.Errorf("the document has no part %s", name)
+	}
+	sz := f.UncompressedSize64
+	if sz == 0 || sz > maxPooledZipBuf {
+		b, err := a.read(name)
+		return b, func() {}, err
+	}
+	r, err := f.Open()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer r.Close()
+	bp := zipBufPool.Get().(*[]byte)
+	buf := *bp
+	want := int(sz)
+	if cap(buf) < want {
+		buf = make([]byte, want)
+	} else {
+		buf = buf[:want]
+	}
+	n, err := io.ReadFull(io.LimitReader(r, maxUnpacked), buf)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		*bp = buf[:0]
+		zipBufPool.Put(bp)
+		return nil, nil, err
+	}
+	*bp = buf[:n]
+	return buf[:n], func() {
+		*bp = (*bp)[:0]
+		zipBufPool.Put(bp)
+	}, nil
+}
+
 // xml returns the root element of a part.
 func (a *archive) xml(name string) (*etree.Element, error) {
 	doc := a.parsed[name]
@@ -140,27 +188,41 @@ func (a *archive) links(part string) map[string]link {
 	if part != "" {
 		relPart = path.Join(path.Dir(part), "_rels", path.Base("/"+part)+".rels")
 	}
-	root, err := a.xml(relPart)
+	data, release, err := a.readPooled(relPart)
 	if err != nil {
 		a.rels[part] = out
 		return out
 	}
+	defer release()
 	baseDir := path.Dir(part)
-	for _, tok := range root.Child {
-		r, ok := tok.(*etree.Element)
-		if !ok {
-			continue
+	sc := newXMLScanner(data)
+	depth := 0
+	for {
+		kind, name, attrs, _ := sc.next()
+		if kind == xmlEOF {
+			break
 		}
-		if strings.EqualFold(r.SelectAttrValue("TargetMode", ""), "External") {
-			continue
+		switch kind {
+		case xmlStart:
+			depth++
+			if depth == 2 && string(name) == "Relationship" {
+				if mode, ok := xmlAttrRaw(attrs, "TargetMode", false); ok && equalFoldASCII(mode, "External") {
+					continue
+				}
+				target := xmlAttr(attrs, "Target")
+				if strings.HasPrefix(target, "/") {
+					target = strings.TrimPrefix(path.Clean(target), "/")
+				} else {
+					target = path.Join(baseDir, target)
+				}
+				out[xmlAttr(attrs, "Id")] = link{path.Base(xmlAttr(attrs, "Type")), target}
+			}
+		case xmlEnd:
+			depth--
 		}
-		target := r.SelectAttrValue("Target", "")
-		if strings.HasPrefix(target, "/") {
-			target = strings.TrimPrefix(path.Clean(target), "/")
-		} else {
-			target = path.Join(baseDir, target)
-		}
-		out[r.SelectAttrValue("Id", "")] = link{path.Base(r.SelectAttrValue("Type", "")), target}
+	}
+	if sc.err != nil {
+		out = map[string]link{}
 	}
 	a.rels[part] = out
 	return out

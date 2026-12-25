@@ -123,7 +123,7 @@ func TestBoundTimelineItemReplacesDataURL(t *testing.T) {
 	item := TimelineItem{
 		Type: TimelineUserMessage,
 		Text: "see attachment",
-		Attachments: []AgentAttachment{{
+		Attachments: []SessionAttachment{{
 			Data: "data:image/png;base64," + strings.Repeat("A", 2*1024*1024),
 		}},
 	}
@@ -143,7 +143,7 @@ func TestBoundTimelineItemReplacesBase64AttachmentWhole(t *testing.T) {
 	item := TimelineItem{
 		Type:        TimelineUserMessage,
 		Text:        "screenshot",
-		Attachments: []AgentAttachment{{Type: "image", MimeType: "image/png", Data: strings.Repeat("QUJD", 512*1024)}},
+		Attachments: []SessionAttachment{{Type: "image", MimeType: "image/png", Data: strings.Repeat("QUJD", 512*1024)}},
 	}
 	got := BoundTimelineItem(item)
 	if !strings.HasPrefix(got.Attachments[0].Data, "…[truncated ") || got.Attachments[0].MimeType != "image/png" {
@@ -220,8 +220,8 @@ func TestBoundTimelineItemFittingMediumToolCallAndComplexFallback(t *testing.T) 
 
 func TestBoundTimelineRowPtrZeroAllocOnFittingAndCopyOnOversized(t *testing.T) {
 	fit := TimelineRow{
-		AgentID:  "ag-1",
-		Sequence: 7,
+		SessionID: "ag-1",
+		Sequence:  7,
 		Item: TimelineItem{
 			Type:   TimelineAssistantMessage,
 			ID:     "msg-7",
@@ -243,8 +243,8 @@ func TestBoundTimelineRowPtrZeroAllocOnFittingAndCopyOnOversized(t *testing.T) {
 
 	bigOut := strings.Repeat("x", 2*TimelineToolCallBudget)
 	over := TimelineRow{
-		AgentID:  "ag-1",
-		Sequence: 8,
+		SessionID: "ag-1",
+		Sequence:  8,
 		Item: TimelineItem{
 			Type:       TimelineToolCall,
 			ID:         "tc-8",

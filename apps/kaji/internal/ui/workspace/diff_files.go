@@ -138,7 +138,7 @@ func diffGitOp(app *state.AppState) gitOp {
 	}
 }
 
-// diffScopeSelect picks what the Review pane compares, remembered per workspace: the branch against its base with uncommitted edits (the default), the latest agent turn or one earlier turn, the uncommitted changes, the index, or the branch's commits (t3code's DiffPanel scope picker).
+// diffScopeSelect picks what the Review pane compares, remembered per workspace: the branch against its base with uncommitted edits (the default), the latest session turn or one earlier turn, the uncommitted changes, the index, or the branch's commits (t3code's DiffPanel scope picker).
 func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
 	return motion.Select[string]{
 		TestID: "diff-mode-select",
@@ -195,7 +195,7 @@ func turnStatLabel(cx *core.Scope, t state.TurnDiff) string {
 	return locales.DiffTurnStat(cx, strconv.Itoa(t.Stat.Additions), strconv.Itoa(t.Stat.Deletions), t.Stat.Files)
 }
 
-// diffSharesWorktree reports whether the turn shown ran beside another agent in the same checkout (tracked).
+// diffSharesWorktree reports whether the turn shown ran beside another session in the same checkout (tracked).
 func diffSharesWorktree(app *state.AppState) bool {
 	if app.DiffMode.Get() != protocol.DiffModeTurn {
 		return false
@@ -204,7 +204,7 @@ func diffSharesWorktree(app *state.AppState) bool {
 	return t != nil && t.Stat != nil && t.Stat.SharedWorktree
 }
 
-// diffSharedWorktreeHint warns that a turn diff includes other agents' edits, when another agent ran in the same checkout during the turn.
+// diffSharedWorktreeHint warns that a turn diff includes other sessions' edits, when another session ran in the same checkout during the turn.
 func diffSharedWorktreeHint(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{

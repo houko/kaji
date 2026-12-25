@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Host status and resource pressure: a read-only per-machine status queried when hosts are listed (Cindy device-link machineStatus.ts), the memory and CPU each agent, terminal and script process tree uses (Orca resource manager), and the host pressure notice pushed when memory, disk or CPU runs short (T3 Code resourceTelemetry).
+// Host status and resource pressure: a read-only per-machine status queried when hosts are listed (Cindy device-link machineStatus.ts), the memory and CPU each session, terminal and script process tree uses (Orca resource manager), and the host pressure notice pushed when memory, disk or CPU runs short (T3 Code resourceTelemetry).
 const (
 	MsgMachineStatusReq      = "machine.status.request"
 	MsgMachineStatusResp     = "machine.status.response"
@@ -17,7 +17,7 @@ const (
 	MsgHostPressureEvent     = "host.pressure"
 )
 
-// MachineStatus reports facts about the daemon's machine; the client or agent decides how to use them. A nil field is unknown on this platform or could not be read; it is never faked.
+// MachineStatus reports facts about the daemon's machine; the client or session decides how to use them. A nil field is unknown on this platform or could not be read; it is never faked.
 type MachineStatus struct {
 	Cores int `json:"cores"`
 	// CPUBusyPercent is the share of all cores busy since the host's previous reading, a window of a quarter second to about a minute.
@@ -30,9 +30,9 @@ type MachineStatus struct {
 	Disks           []DiskStatus `json:"disks,omitempty"`
 	OnBattery       *bool        `json:"onBattery"`
 	// IdleSeconds is the time since the last keyboard or mouse input, which tells whether someone is using the machine.
-	IdleSeconds   *int64    `json:"idleSeconds"`
-	RunningAgents int       `json:"runningAgents"`
-	CollectedAt   time.Time `json:"collectedAt"`
+	IdleSeconds     *int64    `json:"idleSeconds"`
+	RunningSessions int       `json:"runningSessions"`
+	CollectedAt     time.Time `json:"collectedAt"`
 }
 
 // Disk roles: the volume holding the user's home directory and any other volume holding workspaces.
@@ -83,7 +83,7 @@ func ParseMachineStatus(raw json.RawMessage) (MachineStatus, error) {
 	decode("memoryAvailable", &out.MemoryAvailable)
 	decode("onBattery", &out.OnBattery)
 	decode("idleSeconds", &out.IdleSeconds)
-	decode("runningAgents", &out.RunningAgents)
+	decode("runningSessions", &out.RunningSessions)
 	decode("collectedAt", &out.CollectedAt)
 	if v, ok := fields["disks"]; ok {
 		var disks []json.RawMessage
@@ -106,12 +106,12 @@ func IsUnsupportedRPCError(err error) bool {
 
 // Resource owner kinds: what started a process tree.
 const (
-	ResourceKindAgent    = "agent"
+	ResourceKindSession  = "session"
 	ResourceKindTerminal = "terminal"
 	ResourceKindScript   = "script"
 )
 
-// ResourceUsage is the memory and CPU of one process tree Kaji started for an agent, terminal or script.
+// ResourceUsage is the memory and CPU of one process tree Kaji started for a session, terminal or script.
 type ResourceUsage struct {
 	Kind        string `json:"kind"`
 	ID          string `json:"id"`
@@ -163,7 +163,7 @@ type HostPressureEvent struct {
 	Pressure *HostPressure `json:"pressure"`
 }
 
-// ResourcesEndRequest stops one resource owner through its own kill path (agent stop, terminal kill, script stop). Kind, ID and WorkspaceID name the owner as the snapshot listed it, and PID must still be its root process.
+// ResourcesEndRequest stops one resource owner through its own kill path (session stop, terminal kill, script stop). Kind, ID and WorkspaceID name the owner as the snapshot listed it, and PID must still be its root process.
 type ResourcesEndRequest struct {
 	Kind        string `json:"kind"`
 	ID          string `json:"id"`

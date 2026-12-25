@@ -12,7 +12,7 @@ import (
 
 func TestCLIProfileEditAndBrief(t *testing.T) {
 	f := newConversationFixture(t)
-	find := func(id string) *protocol.AgentProfile {
+	find := func(id string) *protocol.SessionProfile {
 		t.Helper()
 		list, err := f.cl.ListProfiles(f.ctx)
 		if err != nil {
@@ -32,7 +32,7 @@ func TestCLIProfileEditAndBrief(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var p protocol.AgentProfile
+	var p protocol.SessionProfile
 	f.ok(&p, "profile", "create", "Careful", "--provider", "demo/kaji-fast", "--mode", "plan", "--thinking", "high", "--system-prompt-file", prompt, "--mcp-file", mcp)
 	if s := find(p.ID); s == nil || s.Provider != "demo" || s.Model != "kaji-fast" || s.Mode != "plan" || s.ThinkingOption != "high" || s.SystemPrompt != "Review it twice." || s.McpServers["docs"].Type != "http" {
 		t.Fatalf("created profile = %+v", s)
@@ -41,15 +41,15 @@ func TestCLIProfileEditAndBrief(t *testing.T) {
 	f.fails("nosuch", "profile", "create", "Other", "--provider", "demo/nosuch")
 
 	id := f.run("--profile", "Careful", "--cwd", t.TempDir(), "hello")
-	if a := f.agent(id); a.Model != "kaji-fast" || a.Mode != "plan" {
-		t.Fatalf("the agent of the profile runs %s in %s", a.Model, a.Mode)
+	if a := f.session(id); a.Model != "kaji-fast" || a.Mode != "plan" {
+		t.Fatalf("the session of the profile runs %s in %s", a.Model, a.Mode)
 	}
 	var brief struct {
-		AgentID     string `json:"agentId"`
+		SessionID   string `json:"sessionId"`
 		ProfileName string `json:"profileName"`
 	}
-	f.ok(&brief, "agent", "brief", id)
-	if brief.AgentID != id || brief.ProfileName != "Careful" {
+	f.ok(&brief, "session", "brief", id)
+	if brief.SessionID != id || brief.ProfileName != "Careful" {
 		t.Fatalf("brief = %+v", brief)
 	}
 
@@ -62,7 +62,7 @@ func TestCLIProfileEditAndBrief(t *testing.T) {
 	f.ok(nil, "profile", "create", "Other", "--provider", "demo")
 	f.fails("exists", "profile", "update", "Other", "--name", "quick")
 	f.ok(nil, "profile", "update", "Other", "--name", "other")
-	var shown protocol.AgentProfile
+	var shown protocol.SessionProfile
 	f.ok(&shown, "profile", "show", "Quick")
 	if shown.ID != p.ID || shown.Mode != "default" {
 		t.Fatalf("shown profile = %+v", shown)
@@ -71,5 +71,5 @@ func TestCLIProfileEditAndBrief(t *testing.T) {
 	if s := find(p.ID); s != nil {
 		t.Fatalf("delete left %+v", s)
 	}
-	f.fails("unknown agent profile", "profile", "delete", "Quick")
+	f.fails("unknown session profile", "profile", "delete", "Quick")
 }

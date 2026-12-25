@@ -51,7 +51,7 @@ type ompExtension struct {
 	hostCalls map[string]context.CancelFunc
 	forms     map[string]context.CancelFunc
 	tasks     map[string]*ompTaskCard
-	lastUsage protocol.AgentUsage
+	lastUsage protocol.SessionUsage
 	stopPoll  chan struct{}
 	pollDone  chan struct{}
 }
@@ -122,7 +122,7 @@ func (e *ompExtension) pollUsage(s *piRPCSession) {
 }
 
 // ompUsageFromStats maps get_session_stats to agent usage; it reports false when the stats carry nothing.
-func ompUsageFromStats(data json.RawMessage) (protocol.AgentUsage, bool) {
+func ompUsageFromStats(data json.RawMessage) (protocol.SessionUsage, bool) {
 	var st struct {
 		Tokens struct {
 			Input     float64 `json:"input"`
@@ -136,9 +136,9 @@ func ompUsageFromStats(data json.RawMessage) (protocol.AgentUsage, bool) {
 		} `json:"contextUsage"`
 	}
 	if json.Unmarshal(data, &st) != nil {
-		return protocol.AgentUsage{}, false
+		return protocol.SessionUsage{}, false
 	}
-	u := protocol.AgentUsage{
+	u := protocol.SessionUsage{
 		InputTokens:       int(st.Tokens.Input),
 		OutputTokens:      int(st.Tokens.Output),
 		CachedInputTokens: int(st.Tokens.CacheRead),
@@ -152,7 +152,7 @@ func ompUsageFromStats(data json.RawMessage) (protocol.AgentUsage, bool) {
 			u.ContextWindowUsed = int(*st.ContextUsage.Tokens)
 		}
 	}
-	return u, u != protocol.AgentUsage{}
+	return u, u != protocol.SessionUsage{}
 }
 
 func (e *ompExtension) handleEvent(s *piRPCSession, typ string, raw map[string]any) bool {
@@ -465,9 +465,9 @@ func (e *ompExtension) form(s *piRPCSession, raw map[string]any, html string) {
 	} else if len(questions) > 0 {
 		title = strings.SplitN(questions[0].Question, "\n", 2)[0]
 	}
-	ans, err := s.req.AskQuestion(ctx, protocol.AgentQuestionRequest{
+	ans, err := s.req.AskQuestion(ctx, protocol.SessionQuestionRequest{
 		ID:        "omp-form-" + id,
-		AgentID:   s.req.AgentID,
+		SessionID: s.req.SessionID,
 		Kind:      "question",
 		Title:     title,
 		Questions: questions,

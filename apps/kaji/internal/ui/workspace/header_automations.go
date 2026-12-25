@@ -18,7 +18,7 @@ import (
 func headerAutomations(cx *core.Scope, app *state.AppState) core.Node {
 	open := core.NewSignal(cx, false)
 	schedules := core.NewMemoFunc(cx, func() []protocol.Schedule {
-		return state.WorkspaceSchedules(app.Schedules.Get(), app.Agents.Get(), app.SelectedWorkspaceID.Get())
+		return state.WorkspaceSchedules(app.Schedules.Get(), app.Sessions.Get(), app.SelectedWorkspaceID.Get())
 	}, nil)
 	count := func() string { return strconv.Itoa(len(schedules.Get())) }
 	return core.Show{

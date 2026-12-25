@@ -610,3 +610,69 @@ func BenchmarkScriptLogWriterWithSecrets(b *testing.B) {
 		}
 	}
 }
+
+func TestScriptLogWriterImmutableTailAndSlabRollover(t *testing.T) {
+	var captured []string
+	m := NewManager(func(st protocol.ScriptStatus) {
+		captured = append(captured, st.OutputTail)
+	})
+	red := secrets.NewRedactor(map[string]string{"TOKEN": "secret-val-12345"})
+	m.SetOutputRedactor(func(string) *secrets.Redactor { return red })
+	rs := &runningScript{
+		status: protocol.ScriptStatus{WorkspaceID: "ws", ScriptID: "dev", Running: true},
+	}
+	w := &scriptLogWriter{m: m, rs: rs}
+
+	// Write > 100 KiB across multiple slab rollovers and verify every captured snapshot stays immutable.
+	var expectedCopies []string
+	for i := 0; i < 2000; i++ {
+		line := "line-" + strconv.Itoa(i) + " tok=secret-val-12345 payload-padding-0123456789\n"
+		if _, err := w.Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+		if i%250 == 0 {
+			expectedCopies = append(expectedCopies, strings.Clone(captured[len(captured)-1]))
+		}
+	}
+	for idx, want := range expectedCopies {
+		got := captured[idx*250]
+		if got != want {
+			t.Fatalf("captured snapshot %d was mutated after later writes", idx*250)
+		}
+		if strings.Contains(got, "secret-val-12345") {
+			t.Fatalf("snapshot %d leaked secret", idx*250)
+		}
+	}
+	rs.mu.Lock()
+	wantTail := m.outputTail(rs)
+	rs.mu.Unlock()
+	if gotTail := captured[len(captured)-1]; gotTail != wantTail {
+		t.Fatalf("final incremental tail diverged from outputTail (len %d vs %d)", len(gotTail), len(wantTail))
+	}
+}
+
+func BenchmarkScriptLogWriterWithOnUpdate(b *testing.B) {
+	var lastLen int
+	m := NewManager(func(st protocol.ScriptStatus) {
+		lastLen = len(st.OutputTail)
+	})
+	rs := &runningScript{
+		status: protocol.ScriptStatus{WorkspaceID: "ws", ScriptID: "dev", Running: true},
+	}
+	w := &scriptLogWriter{m: m, rs: rs}
+	seed := []byte(strings.Repeat("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n", 600))
+	_, _ = w.Write(seed)
+	chunk := []byte("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n")
+
+	b.SetBytes(int64(len(chunk)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := w.Write(chunk); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if lastLen == 0 {
+		b.Fatal("expected non-empty tail")
+	}
+}

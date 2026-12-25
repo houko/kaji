@@ -15,7 +15,7 @@ import (
 // autoCompactThresholdChoices are the daemon-wide auto-compact thresholds settings offers, within protocol's 50 to 95 percent.
 var autoCompactThresholdChoices = []int{50, 60, 70, 75, 80, 85, 90, 95}
 
-// settingsAutoCompact edits the daemon's auto-compact default: whether agents compact their context natively once a finished turn reaches the threshold, the threshold, and the instructions every automatic compaction gets. Each agent can override it from the chat header.
+// settingsAutoCompact edits the daemon's auto-compact default: whether sessions compact their context natively once a finished turn reaches the threshold, the threshold, and the instructions every automatic compaction gets. Each session can override it from the chat header.
 func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 	cfg := func() protocol.AutoCompactConfig { return app.DaemonConfig.Get().AutoCompact }
 	edit := func(fn func(*protocol.AutoCompactConfig)) {

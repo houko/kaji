@@ -21,10 +21,10 @@ func TestBackgroundWorkAndSubagentRPCs(t *testing.T) {
 	defer d.Close()
 
 	var mu sync.Mutex
-	var subagentRows []protocol.AgentStreamEvent
+	var subagentRows []protocol.SessionStreamEvent
 	// Broadcast delivery: subagent rows stream during the first turn, before an owned timeline subscription could be attached.
 	cl := client.New(client.Options{URL: d.WSURL(), BroadcastDelivery: true}, client.EventHandlers{
-		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
+		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
 			if ev.Type == protocol.StreamSubagentTimeline {
 				mu.Lock()
 				subagentRows = append(subagentRows, ev)
@@ -40,7 +40,7 @@ func TestBackgroundWorkAndSubagentRPCs(t *testing.T) {
 	defer cl.Close()
 
 	cwd := t.TempDir()
-	parent, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: "ws", Cwd: cwd, Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "Keep the watcher running in the background"})
+	parent, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: "ws", Cwd: cwd, Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "Keep the watcher running in the background"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestBackgroundWorkAndSubagentRPCs(t *testing.T) {
 		t.Fatalf("list subagents = %+v, %v", subs, err)
 	}
 	sub := subs.Subagents[0]
-	tl, err := cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentAgentID: parent.ID, SubagentID: sub.ID})
+	tl, err := cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentSessionID: parent.ID, SubagentID: sub.ID})
 	if err != nil || len(tl.Rows) == 0 {
 		t.Fatalf("subagent timeline = %+v, %v", tl, err)
 	}
@@ -82,7 +82,7 @@ func TestBackgroundWorkAndSubagentRPCs(t *testing.T) {
 		t.Fatal("subagent timeline rows were not streamed to clients")
 	}
 
-	child, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: "ws", Cwd: cwd, Config: protocol.AgentConfig{Provider: "demo", ParentAgentID: parent.ID, Title: "child"}})
+	child, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: "ws", Cwd: cwd, Config: protocol.SessionConfig{Provider: "demo", ParentSessionID: parent.ID, Title: "child"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,16 +90,16 @@ func TestBackgroundWorkAndSubagentRPCs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.ArchivedAgentIDs) != 1 || res.ArchivedAgentIDs[0] != child.ID || len(res.DismissedSubagentIDs) != 1 {
+	if len(res.ArchivedSessionIDs) != 1 || res.ArchivedSessionIDs[0] != child.ID || len(res.DismissedSubagentIDs) != 1 {
 		t.Fatalf("archive finished = %+v", res)
 	}
 
-	other, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: "ws", Cwd: cwd, Config: protocol.AgentConfig{Provider: "demo", ParentAgentID: parent.ID, Title: "other"}})
+	other, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: "ws", Cwd: cwd, Config: protocol.SessionConfig{Provider: "demo", ParentSessionID: parent.ID, Title: "other"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	detached, err := cl.DetachAgent(ctx, other.ID)
-	if err != nil || detached.ParentAgentID != "" {
+	detached, err := cl.DetachSession(ctx, other.ID)
+	if err != nil || detached.ParentSessionID != "" {
 		t.Fatalf("detach = %+v, %v", detached, err)
 	}
 }
