@@ -193,6 +193,25 @@ func TestClassifyLink(t *testing.T) {
 	}
 }
 
+func TestClassifyDocumentLink(t *testing.T) {
+	const root, doc = "/work/app", "docs/guide/intro.md"
+	for href, want := range map[string]Link{
+		"shot.png":                    {Kind: LinkFile, Path: "docs/guide/shot.png"},
+		"./img/a%20b.png":             {Kind: LinkFile, Path: "docs/guide/img/a b.png"},
+		"../../README.md#L12":         {Kind: LinkFile, Path: "README.md", Line: 12},
+		"/assets/logo.png":            {Kind: LinkFile, Path: "assets/logo.png"},
+		"/work/app/assets/logo.png":   {Kind: LinkFile, Path: "assets/logo.png"},
+		"../../../secret.txt":         {},
+		"/../secret.txt":              {Kind: LinkFile, Path: "secret.txt"},
+		"#usage":                      {},
+		"https://example.com/a/b.png": {Kind: LinkExternal, URL: "https://example.com/a/b.png"},
+	} {
+		if got := ClassifyDocumentLink(href, doc, root); got != want {
+			t.Errorf("ClassifyDocumentLink(%q) = %+v, want %+v", href, got, want)
+		}
+	}
+}
+
 func TestImageSource(t *testing.T) {
 	if remote, _ := ImageSource("https://example.com/x.png", "/w"); remote == "" {
 		t.Error("https image should load remotely")
