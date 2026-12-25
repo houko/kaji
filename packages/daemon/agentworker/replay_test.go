@@ -93,3 +93,48 @@ func TestMessagesTheWorkerDidNotTakeComeBackWithTheTurn(t *testing.T) {
 		})
 	}
 }
+
+// lateReturn is a context whose derived contexts, once the turn was sent, end only after the daemon let go of its workers: a request waits there before it returns its error.
+type lateReturn struct {
+	context.Context
+	done, sent, detached chan struct{}
+}
+
+func (c lateReturn) Done() <-chan struct{} { return c.done }
+
+// AfterFunc is what the context package asks of a foreign context it derives from; it calls the function it gets back when the derived context ends.
+func (c lateReturn) AfterFunc(func()) func() bool {
+	return func() bool {
+		select {
+		case <-c.sent:
+			<-c.detached
+		default:
+		}
+		return true
+	}
+}
+
+// A daemon that closes before it hears that the worker took a turn leaves the turn to the worker instead of running it a second time.
+func TestTurnBeingStartedIsLeftToItsWorker(t *testing.T) {
+	ctx := lateReturn{context.Background(), make(chan struct{}), make(chan struct{}), make(chan struct{})}
+	host := fakeWorker(t, func(_ *stdiorpc.Conn, r *stdiorpc.Request) {
+		switch r.Method {
+		case "attach":
+			_ = r.Reply(obj{"wire": 2, "build": "old", "background": []obj{{"ID": "shell-1"}}}, nil)
+		case "turn.start":
+			close(ctx.sent)
+		default:
+			_ = r.Reply(obj{}, nil)
+		}
+	})
+	go func() {
+		<-ctx.sent
+		host.Detach()
+		close(ctx.detached)
+	}()
+	claude := &inDaemon{}
+	_, err := host.Wrap(claude, providers.Adapter{Kind: "claude"}).RunTurn(ctx, providers.TurnRequest{SessionID: "a", TurnID: "turn-1", Detachable: true}, nil)
+	if !errors.Is(err, providers.ErrTurnDetached) || claude.turns != 0 {
+		t.Fatalf("the turn must be left to the worker: %v, run %d times in the daemon", err, claude.turns)
+	}
+}

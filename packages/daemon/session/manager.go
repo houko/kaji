@@ -1466,6 +1466,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	la.snap = saved
 	waiters := la.finishChans
 	la.finishChans = nil
+	followers := m.subsForChild(saved.ID)
 	handedOver := func() {}
 	if nextQueued != nil {
 		handedOver = la.beginHandoverLocked()
@@ -1535,7 +1536,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	for _, ch := range waiters {
 		close(ch)
 	}
-	m.notifyFinishSettled(saved, turnID, turnErr, continues)
+	m.notifyFinishSettled(saved, followers, turnID, turnErr, continues)
 	var turnUsage *protocol.SessionUsage
 	if res != nil && res.Usage != nil {
 		copy := *res.Usage

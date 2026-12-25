@@ -329,6 +329,35 @@ func TestFinishNotificationReachesCaller(t *testing.T) {
 	}
 }
 
+// A session reads as settled a moment before its followers are told. A caller that gives it more work in that moment asks about the end of that work.
+func TestSubscriptionMadeAsATurnEndsHearsTheNextOne(t *testing.T) {
+	mgr, _, _ := newOrchestrationManager(t)
+	lead, child := createChild(t, mgr, "", "Lead"), createChild(t, mgr, "", "Alpha")
+	told := make(chan struct{}, 2)
+	mgr.Subscribe("caller", Listener{
+		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
+			if snap.ID == child.ID && snap.Status == protocol.SessionStatusIdle && snap.LastAssistantText == "done: first" {
+				mgr.SubscribeFinish(lead.ID, child.ID)
+			}
+		},
+		OnTurnSettled: func(ev TurnSettled) {
+			if ev.Session.ID == child.ID {
+				told <- struct{}{}
+			}
+		},
+	})
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: child.ID, Text: "first"})
+	<-told
+	if rows := finishRows(t, mgr, lead.ID); len(rows) != 0 {
+		t.Fatalf("the lead was told about the turn before it asked: %q", rows[0].Item.Detail.Output)
+	}
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: child.ID, Text: "second"})
+	<-told
+	if rows := finishRows(t, mgr, lead.ID); len(rows) != 1 || !strings.Contains(rows[0].Item.Detail.Output, "done: second") {
+		t.Fatalf("the lead heard %+v about the work it gave", rows)
+	}
+}
+
 func TestPermissionNoticeKeepsSubscription(t *testing.T) {
 	mgr, _, _ := newOrchestrationManager(t)
 	parent, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "scripted"}})
