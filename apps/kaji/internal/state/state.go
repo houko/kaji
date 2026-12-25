@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -2422,8 +2423,8 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	s.CreateWorkspaceInPane(req, "", nil)
 }
 
-// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed.
-func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func()) {
+// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed; it reports whether to go there, else a notice offers it.
+func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func() bool) {
 	s.applyCreationRules(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
@@ -2449,20 +2450,34 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 			if resp.Agent != nil {
 				s.upsertAgent(*resp.Agent)
 			}
-			s.NewWorkspaceOpen.Set(false)
-			if onCreated != nil {
-				onCreated()
+			show := func() {
+				s.NewWorkspaceOpen.Set(false)
+				terminal := s.readyTerminalLaunch(key)
+				s.SelectWorkspace(resp.Workspace.ID)
+				if resp.Agent != nil {
+					s.SelectAgent(resp.Agent.ID)
+				}
+				if terminal {
+					s.ActivePane.Set(PaneTerminal)
+				} else if pane != "" {
+					s.ActivePane.Set(pane)
+				}
 			}
-			terminal := s.readyTerminalLaunch(key)
-			s.SelectWorkspace(resp.Workspace.ID)
-			if resp.Agent != nil {
-				s.SelectAgent(resp.Agent.ID)
+			if onCreated == nil || onCreated() {
+				show()
+				return
 			}
-			if terminal {
-				s.ActivePane.Set(PaneTerminal)
-			} else if pane != "" {
-				s.ActivePane.Set(pane)
-			}
+			host := s.ActiveHostID.GetUntracked()
+			s.Toasts.Show(ui.ToastContent{
+				Type:   ui.ToastSuccess,
+				Title:  locales.ShellFolderCreated(s.Scope, cmp.Or(resp.Workspace.Title, resp.Workspace.ID)),
+				Action: locales.ShellOpen(s.Scope),
+				OnAction: func() {
+					if host == s.ActiveHostID.GetUntracked() {
+						show()
+					}
+				},
+			})
 		})
 		s.RefreshAll()
 	}()

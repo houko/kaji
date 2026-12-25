@@ -87,8 +87,11 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	providerVal := core.NewSignal(cx, app.DefaultNewAgentProvider())
 	// providerChosen and worktreeChosen are set once the user picks a provider or flips the worktree switch; until then the dialog follows the create-agent preferences and the project's last choice.
 	providerChosen, worktreeChosen := false, false
+	// closed counts how often the dialog was closed. Closing it leaves a creation, which may take many minutes, to run on its own.
+	closed := 0
 	cx.Effect(func() {
 		if !app.NewWorkspaceOpen.Get() {
+			closed++
 			providerChosen, worktreeChosen = false, false
 			app.Shell.NewWorkspaceLaunch.Set(launchChat)
 			return
@@ -198,20 +201,28 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			InitialAgent:   initAgent,
 			InitialPrompt:  prompt,
 		}
-		// A creation that fails leaves the form as it is for another try.
-		clearForm := func() {
-			pathVal.Set("")
-			titleVal.Set("")
-			branchVal.Set("")
-			promptVal.Set("")
-			worktreeChosen = false
-			useWorktree.Set(false)
-			launchVal.Set(launchChat)
+		typed := func() [4]string {
+			return [4]string{pathVal.GetUntracked(), titleVal.GetUntracked(), branchVal.GetUntracked(), promptVal.GetUntracked()}
+		}
+		submitted, since := typed(), closed
+		// A creation that fails leaves the form as it is for another try. One that ends after the user went on to the next task leaves that task's text alone, and a dialog they opened for it too.
+		created := func() bool {
+			reopened := closed != since && app.NewWorkspaceOpen.GetUntracked()
+			if typed() == submitted {
+				pathVal.Set("")
+				titleVal.Set("")
+				branchVal.Set("")
+				promptVal.Set("")
+				worktreeChosen = false
+				useWorktree.Set(false)
+				launchVal.Set(launchChat)
+			}
+			return !reopened
 		}
 		if profileID, ok := strings.CutPrefix(launch, state.LaunchTerminalPrefix); ok {
-			app.CreateWorkspaceWithTerminal(req, profileID, clearForm)
+			app.CreateWorkspaceWithTerminal(req, profileID, created)
 		} else {
-			app.CreateWorkspaceInPane(req, state.PaneKind(launch), clearForm)
+			app.CreateWorkspaceInPane(req, state.PaneKind(launch), created)
 		}
 	}
 
