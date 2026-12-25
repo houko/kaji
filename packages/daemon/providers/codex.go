@@ -92,7 +92,8 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 	// Prefer the interactive `codex app-server` JSON-RPC transport unless explicitly disabled.
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_CODEX_TRANSPORT"))) != "exec" {
 		res, fallback, err := c.runAppServerTurn(ctx, bin, prefix, req, sink, nil)
-		if !fallback {
+		// EveryAPI's launcher failing (signed out, no route) would only fail the same way again; report what it said.
+		if !fallback || everyAPITool(req.Launch.Command) != "" {
 			return res, err
 		}
 	}
@@ -533,11 +534,24 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}()
 
 	// 1. Handshake (`initialize` + `initialized`). If this fails, fall back cleanly to `codex exec`.
-	initCtx, cancelInit := context.WithTimeout(ctx, 8*time.Second)
+	initTimeout := 8 * time.Second
+	routed := everyAPITool(req.Launch.Command) != ""
+	if routed {
+		// EveryAPI fetches its model catalog before it starts Codex.
+		initTimeout = 30 * time.Second
+	}
+	initCtx, cancelInit := context.WithTimeout(ctx, initTimeout)
 	defer cancelInit()
 	if _, err := callRPC(initCtx, "initialize", map[string]any{
 		"clientInfo": map[string]any{"name": "kaji", "version": "0.1.0"},
 	}); err != nil {
+		if routed && errors.Is(err, io.EOF) {
+			// Wait ends the copy into stderrBuf, so it can be read.
+			_ = cmd.Wait()
+			if msg := strings.TrimSpace(stderrBuf.String()); msg != "" {
+				err = errors.New(msg)
+			}
+		}
 		return TurnResult{}, true, err
 	}
 	_ = conn.Notify("initialized", nil)
@@ -854,13 +868,20 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	var result TurnResult
 	seenTools := make(map[string]bool)
 	lines := stdiorpc.NewLineReader(stdout)
+	// EveryAPI prints a banner on stdout before Codex starts.
+	banner := everyAPITool(req.Launch.Command) != ""
 	for raw := range lines.Lines() {
 		line := strings.TrimSpace(string(raw))
 		if line == "" {
 			continue
 		}
 		var ev map[string]any
-		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+		err := json.Unmarshal([]byte(line), &ev)
+		if err != nil && banner {
+			continue
+		}
+		banner = false
+		if err != nil {
 			sink.OnAssistantDelta(line + "\n")
 			result.LastText += line + "\n"
 			continue

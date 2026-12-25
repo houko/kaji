@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +37,8 @@ type ACPProviderSpec struct {
 	ForceJSONRPC bool
 	// Vendor names the agent whose own tool calls and notifications Kaji translates (see acpVendors); empty keeps the generic mapping. It is a name rather than functions because worker processes build the provider from this spec.
 	Vendor string
+	// AuthMethod is the ACP authentication method requested after the handshake, for an agent whose credentials come with its launch; empty leaves the agent to its own sign-in.
+	AuthMethod string
 }
 
 // ACPProvider runs an Agent Client Protocol (JSON-RPC 2.0 over stdio) coding agent subprocess,
@@ -111,7 +114,7 @@ func (p *ACPProvider) launch(l LaunchOverride) (bin string, args []string, env [
 	for k, v := range p.spec.Env {
 		extra[k] = v
 	}
-	env = LaunchOverride{Env: l.Env}.environ(extra)
+	env = LaunchOverride{Env: l.Env, ShimDir: l.ShimDir}.environ(extra)
 	return bin, args, env, ok
 }
 
@@ -237,7 +240,18 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	})
 	if err != nil {
 		stop()
+		// A launcher that gave up before the agent started (EveryAPI signed out) says why on stderr only.
+		if msg := strings.TrimSpace(stderrBuf.String()); msg != "" && errors.Is(err, io.EOF) {
+			err = errors.New(msg)
+		}
 		return result, err
+	}
+
+	if p.spec.AuthMethod != "" {
+		if _, err := call("authenticate", map[string]any{"methodId": p.spec.AuthMethod}); err != nil {
+			stop()
+			return result, err
+		}
 	}
 
 	mcpList := buildACPMcpServers(req.McpServers)

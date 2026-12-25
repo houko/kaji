@@ -2627,6 +2627,8 @@ sendingPrompt:
   message: 正在发送提示词…
 timelineLoadOlder:
   message: 加载更早的消息
+timelineLoading:
+  message: 正在载入消息
 timelineUpdating:
   message: 正在更新消息
 timelineReconnecting:
