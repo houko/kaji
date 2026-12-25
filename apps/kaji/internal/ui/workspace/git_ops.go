@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -38,6 +37,8 @@ type gitOps struct {
 	ship *shipOps
 	// commitSeq counts the commits chosen, so the diff of one chosen earlier does not replace a later one's.
 	commitSeq int
+	// commitLoads holds the paths of the commit's files being loaded on request.
+	commitLoads *core.Signal[map[string]bool]
 }
 
 func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *ui.Selection) *gitOps {
@@ -47,6 +48,7 @@ func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 		showRename:   app.Ship.RenameOpen,
 		renameText:   core.NewSignal(cx, ""),
 		commitDiff:   core.NewSignal[*protocol.CommitDiffResponse](cx, nil),
+		commitLoads:  core.NewSignalFunc(cx, map[string]bool{}, nil),
 		checkOpen:    core.NewSignal(cx, false),
 		checkLoading: core.NewSignal(cx, false),
 		checkName:    core.NewSignal(cx, ""),
@@ -516,7 +518,7 @@ func (g *gitOps) renameForm(cx *core.Scope) core.Node {
 	}
 }
 
-// commitDiffPanel shows the selected commit's patch beneath the graph.
+// commitDiffPanel shows the selected commit's files beneath the graph.
 func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Reveal{
@@ -584,18 +586,13 @@ func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.N
 							},
 						},
 					},
-					uidiff.View{
-						TestID: "git-commit-diff-viewer",
-						Patch: func() string {
-							if d := cd(); d != nil {
-								return d.Patch
-							}
-							return ""
-						},
-						UnifiedFunc: func() bool { return true },
-						FontSize:    core.Points(g.app.CodeSize.Get()),
-						Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-					},
+					// Each commit starts at its first file.
+					core.Each(func() []string {
+						if d := cd(); d != nil {
+							return []string{d.Sha}
+						}
+						return nil
+					}, func(sha string) string { return sha }, func(cx *core.Scope, _ func() string, _ func() int) core.Node { return g.commitFilesView(cx) }),
 				},
 			}
 		},
