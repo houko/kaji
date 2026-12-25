@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -14,6 +15,9 @@ import (
 
 // repeatToolTextLimit bounds the tool's name in the stop's text: some agents use a call's whole title as its name.
 const repeatToolTextLimit = 80
+
+// repeatPause is the pause between two calls after which the count starts again: a stuck model calls again at once, one that waits for something lets time pass.
+const repeatPause = 30 * time.Second
 
 // repeatGuard finds a turn whose model is stuck: it makes one tool call over and over and gets the same result each time. The stall watchdog does not see this, since every call counts as progress (Alma's repeatGuard).
 // Only calls whose input and result Kaji knows in full count, so a provider that reports less is never stopped by mistake. Any other call in between starts the count again.
@@ -24,10 +28,20 @@ type repeatGuard struct {
 	inputs map[string]*protocol.ToolCallDetail
 	last   [sha256.Size]byte
 	run    int
+	// ended is when the last call finished.
+	ended time.Time
 }
 
-// started keeps the input of a call.
-func (g *repeatGuard) started(callID string, d *protocol.ToolCallDetail) {
+// started notes a new call. The pause ends here rather than when the call finishes, so a slow call that is repeated at once still counts.
+func (g *repeatGuard) started(callID string, d *protocol.ToolCallDetail, now time.Time) {
+	if now.Sub(g.ended) > repeatPause {
+		g.run = 0
+	}
+	g.input(callID, d)
+}
+
+// input keeps the input of a running call.
+func (g *repeatGuard) input(callID string, d *protocol.ToolCallDetail) {
 	if g.max <= 0 || d == nil || d.Command == "" && len(d.RawInput) == 0 {
 		return
 	}
@@ -38,10 +52,11 @@ func (g *repeatGuard) started(callID string, d *protocol.ToolCallDetail) {
 }
 
 // finished counts a finished call and reports whether the turn has now made it max times in a row.
-func (g *repeatGuard) finished(callID, tool string, status protocol.ToolCallStatus, d *protocol.ToolCallDetail) bool {
+func (g *repeatGuard) finished(callID, tool string, status protocol.ToolCallStatus, d *protocol.ToolCallDetail, now time.Time) bool {
 	if g.max <= 0 {
 		return false
 	}
+	g.ended = now
 	in := g.inputs[callID]
 	delete(g.inputs, callID)
 	if in == nil || d == nil || d.Output == "" && d.ExitCode == nil {
@@ -72,6 +87,9 @@ var repeatableWords = set("wait sleep poll monitor watch status activity output 
 // waitsOrActs reports a call that may repeat with the same result without the model being stuck.
 func waitsOrActs(tool string, in *protocol.ToolCallDetail) bool {
 	if callActivity(tool, in) == protocol.ActivityWaiting || strings.HasSuffix(tool, "read_session") {
+		return true
+	}
+	if in.Command != "" && asksOutside(in.Command, 0) {
 		return true
 	}
 	// A name with spaces is a title that quotes the call's input.

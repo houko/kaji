@@ -2053,7 +2053,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 		return
 	}
 	s.tools[callID] = &row
-	s.repeat.started(callID, detail)
+	s.repeat.started(callID, detail, time.Now())
 	s.updateLastSeq(row.Sequence)
 	rowCopy := row
 	s.mgr.broadcastStream(protocol.SessionStreamEvent{
@@ -2076,8 +2076,8 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	finished := isFinished(status) && !isFinished(row.Item.ToolStatus)
 	row.Item.ToolStatus = status
 	detail = s.red.RedactDetail(detail)
-	s.repeat.started(callID, detail)
-	if finished && s.repeat.finished(callID, row.Item.ToolName, status, detail) {
+	s.repeat.input(callID, detail)
+	if finished && s.repeat.finished(callID, row.Item.ToolName, status, detail, time.Now()) {
 		// Stopping waits for the provider, which calls this from its own stream.
 		go s.mgr.stopRepeatingTurn(s.la, s.sessionID, s.turnID, protocol.TurnRepeat{Tool: clip(row.Item.ToolName, repeatToolTextLimit), Calls: s.repeat.run})
 	}

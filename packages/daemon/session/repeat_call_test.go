@@ -45,6 +45,9 @@ func TestRepeatGuardCountsOnlyIdenticalCallsInARow(t *testing.T) {
 		{"unknown input", same(call{"edit", &protocol.ToolCallDetail{Type: protocol.ToolDetailEdit, FilePath: "a.go"}, out("ok")}), false},
 		{"unknown result", same(call{"search", mcp(map[string]any{"q": "x"}), out("")}), false},
 		{"polling command", same(call{"Bash", shell("sleep 30; gh pr checks 12"), out("pending")}), false},
+		{"asks a service", same(call{"Bash", shell("gh pr checks 12"), out("build pending")}), false},
+		{"asks a service through a shell", same(call{"shell", shell(`bash -lc "cd app && gh run view 9 --json status | jq .status"`), out("in_progress")}), false},
+		{"names a service's tool", same(call{"Bash", shell("grep gh pr.txt"), out("gh")}), true},
 		{"background output", same(call{"BashOutput", &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, RawInput: map[string]any{"bash_id": "1"}}, out("running")}), false},
 		{"wait for a session", same(call{"mcp__kaji__wait_for_session", mcp(map[string]any{"id": "se-1"}), out("still running")}), false},
 		{"read a session", same(call{"mcp__kaji__read_session", mcp(map[string]any{"id": "se-1"}), out("working")}), false},
@@ -52,12 +55,12 @@ func TestRepeatGuardCountsOnlyIdenticalCallsInARow(t *testing.T) {
 		{"title that names a file", same(call{"cat status.go", shell("cat status.go"), out("package x")}), true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			g := repeatGuard{max: 4}
+			g, now := repeatGuard{max: 4}, time.Now()
 			stopped := 0
 			for i := range 12 {
 				call, id := c.call(i), fmt.Sprint(i)
-				g.started(id, call.in)
-				if g.finished(id, call.tool, protocol.ToolCallCompleted, call.out) && stopped == 0 {
+				g.started(id, call.in, now)
+				if g.finished(id, call.tool, protocol.ToolCallCompleted, call.out, now) && stopped == 0 {
 					stopped = i + 1
 				}
 			}
@@ -69,13 +72,37 @@ func TestRepeatGuardCountsOnlyIdenticalCallsInARow(t *testing.T) {
 			}
 		})
 	}
-	off := repeatGuard{}
+	off, now := repeatGuard{}, time.Now()
 	for i := range 50 {
 		id := fmt.Sprint(i)
-		off.started(id, shell("ls"))
-		if off.finished(id, "Bash", protocol.ToolCallCompleted, out("a")) {
+		off.started(id, shell("ls"), now)
+		if off.finished(id, "Bash", protocol.ToolCallCompleted, out("a"), now) {
 			t.Fatal("stopped while off")
 		}
+	}
+
+	for _, c := range []struct {
+		name       string
+		runs, wait time.Duration
+		stop       bool
+	}{
+		{"called again at once", time.Second, 5 * time.Second, true},
+		{"slow call, called again at once", 5 * time.Minute, 5 * time.Second, true},
+		{"looked again after a pause", time.Second, repeatPause + time.Second, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g, now, stopped := repeatGuard{max: 4}, time.Now(), false
+			for i := range 12 {
+				id := fmt.Sprint(i)
+				g.started(id, shell("tail -1 build.log"), now)
+				now = now.Add(c.runs)
+				stopped = g.finished(id, "Bash", protocol.ToolCallCompleted, out("compiling"), now) || stopped
+				now = now.Add(c.wait)
+			}
+			if stopped != c.stop {
+				t.Errorf("stopped = %v, want %v", stopped, c.stop)
+			}
+		})
 	}
 }
 
