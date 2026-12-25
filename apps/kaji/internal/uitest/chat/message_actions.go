@@ -44,6 +44,7 @@ func MessageActions(t *testing.T) {
 	before := app.Find(typo).WindowFrame()
 	app.Hover(typo)
 	app.WaitFor("id:sent-time", 3*time.Second)
+	app.Advance(time.Second)
 	app.Settle()
 	app.Screenshot("message-actions/hover")
 	if now := app.Find(typo).WindowFrame(); now != before {
