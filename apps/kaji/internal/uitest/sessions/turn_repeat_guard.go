@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TurnRepeatGuard stops a demo turn that runs one failing command over and over and shows what it repeated, in every language of the app.
+// TurnRepeatGuard stops a demo turn that runs one failing command over and over and shows what it repeated.
 func TurnRepeatGuard(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
