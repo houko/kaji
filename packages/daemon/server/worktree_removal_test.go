@@ -206,6 +206,55 @@ func TestWorktreeRemovalThatStopsHalfwayIsFinishedByARetry(t *testing.T) {
 	}
 }
 
+func TestRestoreCompletesAWorktreeWhoseRemovalBrokeOff(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a directory whose files cannot be deleted")
+	}
+	f := newRemovalFixture(t, "true")
+	docs := filepath.Join(f.ws.Cwd, "docs")
+	kept := map[string]string{"guide.md": "edited\n", "mine.txt": "mine\n"}
+	for name, body := range kept {
+		if err := os.WriteFile(filepath.Join(docs, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(docs, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(docs, 0o755) })
+	f.archive(true)
+	if got := f.failure(time.Time{}); !got.Partial {
+		t.Fatalf("failure = %+v, want it to say files may be gone", got)
+	}
+	if err := os.Chmod(docs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// A worktree elsewhere that took the branch is in the way, and the note about the removal stays.
+	taken := filepath.Join(t.TempDir(), "taken")
+	lifecycleGit(t, f.repo, "worktree", "add", taken, "feat/cart")
+	if _, err := f.cl.RestoreWorkspace(f.ctx, f.ws.ID); err == nil || !strings.Contains(err.Error(), "already checked out") {
+		t.Fatalf("restoring while another worktree has the branch: %v", err)
+	}
+	if got := f.current(); !got.Archived || got.WorktreeRemovalError == nil || !got.WorktreeRemovalError.Partial {
+		t.Fatalf("a refused restore left %+v", got)
+	}
+	lifecycleGit(t, f.repo, "worktree", "remove", taken)
+
+	res, err := f.cl.RestoreWorkspace(f.ctx, f.ws.ID)
+	if err != nil || res.Action != protocol.RecoveryRestore || res.Workspace.Archived || res.Workspace.WorktreeRemovalError != nil {
+		t.Fatalf("restore = %+v, %v", res, err)
+	}
+	lifecycleGit(t, f.ws.Cwd, "diff", "--quiet", "feat/cart", "--", "README.md", "paseo.json")
+	for name, body := range kept {
+		if b, err := os.ReadFile(filepath.Join(docs, name)); err != nil || string(b) != body {
+			t.Fatalf("%s holds %q, %v", name, b, err)
+		}
+	}
+	f.archive(true)
+	f.removed()
+}
+
 func TestWorktreeRemovalOfAWorktreeAlreadyGoneIsNoFailure(t *testing.T) {
 	f := newRemovalFixture(t, "exit 1")
 	f.archive(true)

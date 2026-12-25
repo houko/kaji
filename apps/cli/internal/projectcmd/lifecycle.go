@@ -154,7 +154,7 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 	})
 	cmd.AddCommand(&cobra.Command{
 		Use:   "restore <workspace-id>",
-		Short: "Unarchive a workspace, recreating its worktree on its branch when the directory is gone",
+		Short: "Unarchive a workspace, recreating its worktree on its branch when the directory is gone or a removal left only part of it",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {

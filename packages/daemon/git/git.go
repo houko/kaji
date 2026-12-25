@@ -869,8 +869,8 @@ func (s *Service) WorktreeStart(ctx context.Context, repoRoot, branch, baseBranc
 	return commit
 }
 
-// AddWorktree creates a new git worktree on branch, which starts from the revision start (HEAD when empty) unless it exists already.
-func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targetDir string) (string, error) {
+// AddWorktree creates a new git worktree on branch, which starts from the revision start (HEAD when empty) unless it exists already. flags are more options for git worktree add.
+func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targetDir string, flags ...string) (string, error) {
 	if branch == "" {
 		branch = AutoBranchName("workspace")
 	}
@@ -885,13 +885,13 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 	// Check if branch already exists.
 	_, existsErr := runGit(ctx, repoRoot, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
 	if existsErr == nil {
-		if err := s.addWorktree(ctx, repoRoot, targetDir, branch, false, targetDir, branch); err != nil {
+		if err := s.addWorktree(ctx, repoRoot, targetDir, branch, false, slices.Concat(flags, []string{targetDir, branch})...); err != nil {
 			return "", err
 		}
 		return targetDir, nil
 	}
 	newBranch := branchMissing(ctx, repoRoot, branch)
-	args := []string{"-b", branch}
+	args := slices.Concat(flags, []string{"-b", branch})
 	if _, remoteBranch, _ := strings.Cut(start, "/"); remoteBranch != branch {
 		// A start like origin/main would become the upstream, which the new branch must not be pushed to.
 		args = append(args, "--no-track")
@@ -970,7 +970,7 @@ func (s *Service) refuseLosingCommits(ctx context.Context, repoRoot, worktreeDir
 	return nil
 }
 
-// PartialRemovalError is a removal of a worktree that failed after files of it may have been deleted. git no longer removes what is left, FinishWorktreeRemoval does.
+// PartialRemovalError is a removal of a worktree that failed after files of it may have been deleted. git no longer removes what is left, FinishWorktreeRemoval does, and RestorePartialWorktree makes it whole again.
 type PartialRemovalError struct{ Err error }
 
 func (e *PartialRemovalError) Error() string { return e.Err.Error() }
