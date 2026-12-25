@@ -18,8 +18,8 @@ import (
 const (
 	// maxRunTime ends a command that never does, above the few minutes a Git view allows a fetch.
 	maxRunTime = 15 * time.Minute
-	// unreadTime ends a run whose output nobody asks for any more.
-	unreadTime = 2 * time.Minute
+	// keepRead and keepChange are how long the answer of a command that ended waits for a client that lost its connection. What became of a change is worth more than output that can be asked for again.
+	keepRead, keepChange = 15 * time.Minute, 12 * time.Hour
 	// maxOutputBytes and maxStderrBytes bound what one command may write.
 	maxOutputBytes = 256 << 20
 	maxStderrBytes = 1 << 20
@@ -29,11 +29,23 @@ const (
 	flushTime = 15 * time.Millisecond
 )
 
-var errTooMuchOutput = errors.New("the command wrote too much output")
+// unreadTime is how long a command waits for its output to be read before it goes on without a reader. Tests shorten it.
+var unreadTime = 2 * time.Minute
+
+var (
+	errTooMuchOutput = errors.New("the command wrote too much output")
+	errUnread        = errors.New("nobody read the command's output")
+	errNotRunning    = errors.New("the command is not running")
+)
 
 // run is a command whose output is read in parts. The command waits while a full part is unread.
 type run struct {
+	id string
+	// change is what the command changes in the repository, such as "git rebase", or "" for one that only reads.
+	change string
 	cancel context.CancelFunc
+	// expiry forgets the run some time after its end. Service.mu guards it.
+	expiry *time.Timer
 
 	mu             sync.Mutex
 	stdout, stderr bytes.Buffer
@@ -43,13 +55,17 @@ type run struct {
 	exited, done bool
 	code         int
 	err          error
+	// sent counts the parts answered, and last is the newest of them. unread is set once the output is thrown away for want of a reader.
+	sent   int
+	last   protocol.GitHostRunPart
+	unread bool
 	// changed is closed and replaced whenever a reader or the writer may go on.
 	changed chan struct{}
 	lastUse time.Time
 }
 
-func newRun(cancel context.CancelFunc) *run {
-	return &run{cancel: cancel, changed: make(chan struct{}), lastUse: time.Now()}
+func newRun(id, change string, cancel context.CancelFunc) *run {
+	return &run{id: id, change: change, cancel: cancel, changed: make(chan struct{}), lastUse: time.Now()}
 }
 
 // signal wakes everyone waiting; the caller holds mu.
@@ -77,6 +93,10 @@ func (w stdoutWriter) Write(p []byte) (int, error) {
 			r.cancel()
 			return total, errTooMuchOutput
 		}
+		if r.unread {
+			r.mu.Unlock()
+			return total + len(p), nil
+		}
 		n := min(len(p), protocol.GitHostPartBytes-r.stdout.Len())
 		if r.exited {
 			// Waiting holds back a running program. One that has ended has only the pipe's content left, which must not depend on how fast the client reads.
@@ -94,11 +114,24 @@ func (w stdoutWriter) Write(p []byte) (int, error) {
 		r.mu.Unlock()
 		select {
 		case <-changed:
+		case <-time.After(unreadTime):
+			r.goOnUnread()
 		case <-w.ctx.Done():
 			return total, w.ctx.Err()
 		}
 	}
 	return total, nil
+}
+
+// goOnUnread lets a command that waited unreadTime for a reader run on without one, since stopping it could leave a change half made. Its reader, if it comes back, is told.
+func (r *run) goOnUnread() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if time.Since(r.lastUse) >= unreadTime && r.err == nil {
+		r.unread, r.err = true, errUnread
+		r.stdout.Reset()
+		r.signal()
+	}
 }
 
 type stderrWriter struct{ r *run }
@@ -118,7 +151,7 @@ func (w stderrWriter) Write(p []byte) (int, error) {
 // start runs cmd, which was made with ctx, until it ends.
 func (r *run) start(ctx context.Context, cmd *exec.Cmd) {
 	cmd.Stderr = stderrWriter{r}
-	ownGroup(cmd)
+	stopWithChildren(cmd)
 	cmd.WaitDelay = killDelay
 	err := r.runWithPipe(ctx, cmd)
 	r.mu.Lock()
@@ -153,6 +186,8 @@ func (r *run) runWithPipe(ctx context.Context, cmd *exec.Cmd) error {
 	if err != nil {
 		return err
 	}
+	release := adoptChildren(cmd)
+	defer release()
 	copied := make(chan struct{})
 	go func() {
 		defer close(copied)
@@ -160,7 +195,7 @@ func (r *run) runWithPipe(ctx context.Context, cmd *exec.Cmd) error {
 	}()
 	err = cmd.Wait()
 	if ctx.Err() != nil {
-		killGroup(cmd)
+		killChildren(cmd)
 	}
 	r.mu.Lock()
 	r.exited = true
@@ -174,13 +209,22 @@ func (r *run) runWithPipe(ctx context.Context, cmd *exec.Cmd) error {
 	return err
 }
 
-// next waits for more output or the command's end and returns it.
-func (r *run) next(ctx context.Context) (protocol.GitHostRunPart, error) {
+// next waits for more output or the command's end and returns it as the part of that number. The part answered last is answered again, as the connection may have been lost with it on the way.
+func (r *run) next(ctx context.Context, number int) (protocol.GitHostRunPart, error) {
 	var flush <-chan time.Time
 	flushed := false
 	for {
 		r.mu.Lock()
 		r.lastUse = time.Now()
+		if number < 0 || number < r.sent-1 || number > r.sent || r.last.Done && number == r.sent {
+			r.mu.Unlock()
+			return protocol.GitHostRunPart{}, errNotRunning
+		}
+		if number == r.sent-1 {
+			last := r.last
+			r.mu.Unlock()
+			return last, nil
+		}
 		pending := r.stdout.Len() > 0 || r.stderr.Len() > 0
 		if r.done || r.stdout.Len() >= protocol.GitHostPartBytes || pending && flushed {
 			stdout := bytes.Clone(r.stdout.Next(protocol.GitHostPartBytes))
@@ -193,6 +237,7 @@ func (r *run) next(ctx context.Context) (protocol.GitHostRunPart, error) {
 			}
 			part.Stdout, part.Packed = protocol.PackGitHostOutput(stdout)
 			r.stderr.Reset()
+			r.sent, r.last = r.sent+1, part
 			r.signal()
 			r.mu.Unlock()
 			return part, nil
@@ -210,11 +255,4 @@ func (r *run) next(ctx context.Context) (protocol.GitHostRunPart, error) {
 			return protocol.GitHostRunPart{}, ctx.Err()
 		}
 	}
-}
-
-// unread reports whether nobody has asked for the run's output for unreadTime although some is waiting or the run has ended.
-func (r *run) unread(now time.Time) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return now.Sub(r.lastUse) > unreadTime && (r.done || r.stdout.Len() > 0 || r.stderr.Len() > 0)
 }

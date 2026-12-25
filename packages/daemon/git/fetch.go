@@ -105,7 +105,11 @@ func fetchUnattended(ctx context.Context, cwd, remote, refspec string) error {
 
 // unattendedGitEnv is gitEnv for a command that talks to a remote with nobody there to answer: git, its askpass programs, Git Credential Manager and ssh fail instead of prompting. Stored credentials, ssh keys and the user's own ssh command still apply.
 func unattendedGitEnv(ctx context.Context, cwd string) []string {
-	env := gitEnv("GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "GCM_INTERACTIVE=never")
+	return append(gitEnv("GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "GCM_INTERACTIVE=never"), UnattendedSSH(ctx, cwd)...)
+}
+
+// UnattendedSSH is the environment that keeps the ssh git runs in cwd from asking anything, with the user's own ssh command otherwise unchanged.
+func UnattendedSSH(ctx context.Context, cwd string) []string {
 	ssh := os.Getenv("GIT_SSH_COMMAND")
 	if ssh == "" {
 		ssh = strings.TrimSpace(runGitOut(ctx, cwd, "config", "--get", "core.sshCommand"))
@@ -113,9 +117,9 @@ func unattendedGitEnv(ctx context.Context, cwd string) []string {
 	if ssh == "" {
 		// GIT_SSH names a program that git starts without extra options, and GIT_SSH_COMMAND would replace it.
 		if os.Getenv("GIT_SSH") != "" {
-			return env
+			return nil
 		}
 		ssh = "ssh"
 	}
-	return append(env, "GIT_SSH_COMMAND="+ssh+" -o BatchMode=yes")
+	return []string{"GIT_SSH_COMMAND=" + ssh + " -o BatchMode=yes"}
 }

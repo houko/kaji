@@ -6,10 +6,13 @@ package githost
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -30,7 +35,13 @@ const (
 	maxRuns, maxWaiting = 6, 64
 	// maxTempDirs bounds the temporary directories one client holds.
 	maxTempDirs = 16
+	// maxAnswered is how many commands that ended are remembered after their end was answered, in case the answer was lost with the connection.
+	maxAnswered = 64
+	// writeGap is how long after a change the next command of the same operation may follow.
+	writeGap = 3 * time.Second
 )
+
+var errClosed = errors.New("the connection is closed")
 
 // programs are the commands a Git view runs.
 var programs = []string{"git", "git-lfs", "gh", "glab"}
@@ -40,15 +51,35 @@ var homebrewDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
 
 var tempPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}\*?$`)
 
+// Options connect a Service to the daemon.
+type Options struct {
+	// Workspace returns the directory of a workspace that can be worked in.
+	Workspace func(id string) (string, error)
+	// Refuse, unless nil, says why no change of a repository may begin now, such as before a restart. One that is under way goes on.
+	Refuse func() error
+	// Changed, unless nil, is called after ActiveWork changed.
+	Changed func()
+}
+
 // Service serves every client; New makes one.
 type Service struct {
-	// workspace returns the directory of a workspace that can be worked in.
-	workspace func(id string) (string, error)
+	Options
+	// ctx ends the runs, which outlive the connections that started them, as the daemon closes.
+	ctx     context.Context
+	cancel  context.CancelFunc
+	running sync.WaitGroup
 
 	mu      sync.Mutex
 	closed  bool
 	scopes  map[string]cachedScope
 	clients map[string]*clientState
+	// runs are the commands by the ID their client chose. One that ended stays for a client that has yet to hear so: answered holds those that were told, the oldest first, of which maxAnswered are kept.
+	runs     map[string]*run
+	answered []*run
+	// cancelled are the runs cancelled last, of which some may have yet to begin, as requests are served side by side.
+	cancelled []string
+	// changing are the runs that change a repository, until writeGap after their end.
+	changing map[*run]struct{}
 }
 
 type cachedScope struct {
@@ -56,20 +87,20 @@ type cachedScope struct {
 	at time.Time
 }
 
-// clientState is what one connection holds.
+// clientState is what one connection holds. Its fields but slots are guarded by Service.mu.
 type clientState struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	slots  chan struct{}
-	// The rest is guarded by Service.mu. cancelled holds the runs cancelled before they began, as requests are served side by side.
-	runs      map[string]*run
-	cancelled []string
-	temps     []alias
+	slots chan struct{}
+	// released is set once the connection has ended. Its commands go on, active of them, and its temporary directories go with the last.
+	released bool
+	active   int
+	temps    []alias
 }
 
-// New serves the workspaces that workspace finds.
-func New(workspace func(id string) (string, error)) *Service {
-	return &Service{workspace: workspace, scopes: map[string]cachedScope{}, clients: map[string]*clientState{}}
+// New makes a Service.
+func New(options Options) *Service {
+	s := &Service{Options: options, scopes: map[string]cachedScope{}, clients: map[string]*clientState{}, runs: map[string]*run{}, changing: map[*run]struct{}{}}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	return s
 }
 
 // client returns the state of the connection id, made at its first request. ctx is the connection's.
@@ -77,50 +108,92 @@ func (s *Service) client(ctx context.Context, id string) (*clientState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || ctx.Err() != nil {
-		return nil, errors.New("the connection is closed")
+		return nil, errClosed
 	}
 	c := s.clients[id]
 	if c == nil {
-		c = &clientState{slots: make(chan struct{}, maxRuns), runs: map[string]*run{}}
-		c.ctx, c.cancel = context.WithCancel(ctx)
+		c = &clientState{slots: make(chan struct{}, maxRuns)}
 		s.clients[id] = c
 	}
 	return c, nil
 }
 
-// ReleaseClient stops a connection's commands and removes its temporary directories. The connection's context has ended by then, so no request brings the client back.
+// ReleaseClient lets go of a connection that ended. Its commands run on, as stopping one could leave the user's changes in a stash or a rebase half done, and what they need of its temporary directories stays until then. The connection's context has ended by now, so no request brings the client back.
 func (s *Service) ReleaseClient(id string) {
 	s.mu.Lock()
 	c := s.clients[id]
 	delete(s.clients, id)
 	var temps []alias
 	if c != nil {
-		temps, c.temps = c.temps, nil
-		c.cancel()
+		c.released = true
+		temps = c.leftTemps()
 	}
 	s.mu.Unlock()
+	removeAll(temps)
+}
+
+// leftTemps takes the temporary directories that nobody needs any more; the caller holds Service.mu.
+func (c *clientState) leftTemps() []alias {
+	if !c.released || c.active > 0 {
+		return nil
+	}
+	temps := c.temps
+	c.temps = nil
+	return temps
+}
+
+func removeAll(temps []alias) {
 	for _, temp := range temps {
 		_ = os.RemoveAll(temp.real)
 	}
 }
 
-// Close releases every client.
+// Close stops the commands, waits a moment for them to clean up after themselves, and releases every client.
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.closed = true
-	ids := make([]string, 0, len(s.clients))
-	for id := range s.clients {
-		ids = append(ids, id)
+	ids := slices.Collect(maps.Keys(s.clients))
+	for _, r := range s.runs {
+		if r.expiry != nil {
+			r.expiry.Stop()
+		}
 	}
 	s.mu.Unlock()
+	s.cancel()
+	stopped := make(chan struct{})
+	go func() {
+		s.running.Wait()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2*killDelay + time.Second):
+	}
 	for _, id := range ids {
 		s.ReleaseClient(id)
 	}
 }
 
+// ActiveWork lists the commands that change a repository, which a restart of the daemon would cut short. It counts them for a moment longer than they run, as an operation of a Git view is often several.
+func (s *Service) ActiveWork() []protocol.DaemonBusyWork {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	work := make([]protocol.DaemonBusyWork, 0, len(s.changing))
+	for r := range s.changing {
+		work = append(work, protocol.DaemonBusyWork{Kind: protocol.BusyWorkGit, ID: r.id, Title: r.change})
+	}
+	return work
+}
+
+func (s *Service) changed() {
+	if s.Changed != nil {
+		s.Changed()
+	}
+}
+
 // inScope calls check with the workspace's scope, and once more with a fresh one if it refuses: a worktree may have been added since.
 func (s *Service) inScope(ctx context.Context, workspaceID string, check func(*scope) error) error {
-	cwd, err := s.workspace(workspaceID)
+	cwd, err := s.Workspace(workspaceID)
 	if err != nil {
 		return err
 	}
@@ -181,12 +254,12 @@ func program(requested string) (name, path string, err error) {
 	return name, path, nil
 }
 
-// checkRun refuses a command outside the policy or the workspace's repository, and returns the directory it starts in.
-func checkRun(sc *scope, name string, req protocol.GitHostRunRequest) (start string, err error) {
+// checkRun refuses a command outside the policy or the workspace's repository. It returns the directory the command starts in and what it changes in the repository, such as "git rebase", or "" if it only reads.
+func checkRun(sc *scope, name string, req protocol.GitHostRunRequest) (start, change string, err error) {
 	start = sc.cwd
 	if req.Dir != "" {
 		if start, err = sc.dir(req.Dir); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	// Each -C moves the directory that later relative paths start from.
@@ -204,21 +277,30 @@ func checkRun(sc *scope, name string, req protocol.GitHostRunRequest) (start str
 	beside := func(target string) error { return sc.newWorktree(dir, target) }
 	switch name {
 	case "git":
-		err = checkGit(req.Args, inside, beside)
+		change, err = checkGit(req.Args, inside, beside)
 	case "git-lfs":
-		err = checkGit(append([]string{"lfs"}, req.Args...), inside, beside)
+		change, err = checkGit(append([]string{"lfs"}, req.Args...), inside, beside)
 	default:
-		err = checkHosting(name, req.Args, inside)
+		change, err = checkHosting(name, req.Args, inside)
 	}
-	return start, err
+	return start, change, err
 }
 
-// Run starts a command for the connection clientID, whose context is ctx, and returns the first part of its output.
+// Run starts a command for the connection clientID, whose context is ctx, and returns the first part of its output. A client that lost its connection before that answer asks again, and gets it without a second start.
 func (s *Service) Run(ctx context.Context, clientID string, req protocol.GitHostRunRequest) (protocol.GitHostRunPart, error) {
 	var none protocol.GitHostRunPart
 	c, err := s.client(ctx, clientID)
 	if err != nil {
 		return none, err
+	}
+	if req.RunID == "" {
+		return none, errors.New("the run needs an ID of its own")
+	}
+	s.mu.Lock()
+	begun := s.runs[req.RunID]
+	s.mu.Unlock()
+	if begun != nil {
+		return s.next(ctx, begun, 0)
 	}
 	if len(req.Stdin) > protocol.MaxGitHostInputBytes {
 		return none, errors.New("the command's input is too large")
@@ -230,39 +312,34 @@ func (s *Service) Run(ctx context.Context, clientID string, req protocol.GitHost
 	if err := checkEnv(req.Env, func(script string) bool { _, ok := s.temp(c, script); return ok }); err != nil {
 		return none, err
 	}
-	var dir string
+	var dir, change string
 	if err := s.inScope(ctx, req.WorkspaceID, func(sc *scope) (err error) {
-		dir, err = checkRun(sc, name, req)
+		dir, change, err = checkRun(sc, name, req)
 		return err
 	}); err != nil {
 		return none, err
 	}
-
-	runCtx, cancel := context.WithTimeout(c.ctx, maxRunTime)
-	r := newRun(cancel)
-	s.mu.Lock()
-	switch {
-	case req.RunID == "" || c.runs[req.RunID] != nil:
-		err = errors.New("the run needs an ID of its own")
-	case slices.Contains(c.cancelled, req.RunID):
-		err = errors.New("the command was cancelled")
-	case len(c.runs) >= maxRuns+maxWaiting:
-		err = errors.New("too many Git commands are running")
-	default:
-		c.runs[req.RunID] = r
+	env := append(environ(), req.Env...)
+	if reachesRemote(change) {
+		env = append(env, remoteEnv(ctx, runtime.GOOS, dir)...)
 	}
-	s.mu.Unlock()
-	if err != nil {
+
+	runCtx, cancel := context.WithTimeout(s.ctx, maxRunTime)
+	r := newRun(req.RunID, change, cancel)
+	if err := s.begin(c, r); err != nil {
 		cancel()
 		return none, err
 	}
-
+	if change != "" {
+		s.changed()
+	}
 	cmd := exec.CommandContext(runCtx, path, req.Args...)
-	cmd.Dir, cmd.Env = dir, append(environ(), req.Env...)
+	cmd.Dir, cmd.Env = dir, env
 	if req.Stdin != nil {
 		cmd.Stdin = bytes.NewReader(req.Stdin)
 	}
 	go func() {
+		defer s.running.Done()
 		defer cancel()
 		select {
 		case c.slots <- struct{}{}:
@@ -270,83 +347,114 @@ func (s *Service) Run(ctx context.Context, clientID string, req protocol.GitHost
 		case <-runCtx.Done():
 		}
 		r.start(runCtx, cmd)
+		s.ended(c, r)
 	}()
-	go s.reap(c, req.RunID, r)
-	return s.next(ctx, c, req.RunID, r)
+	return s.next(ctx, r, 0)
 }
 
-// reap ends a run whose client stopped reading without cancelling it.
-func (s *Service) reap(c *clientState, id string, r *run) {
-	tick := time.NewTicker(unreadTime / 4)
-	defer tick.Stop()
-	for {
-		select {
-		case <-c.ctx.Done():
-			return
-		case now := <-tick.C:
-			s.mu.Lock()
-			current := c.runs[id] == r
-			s.mu.Unlock()
-			if !current {
-				return
-			}
-			if r.unread(now) {
-				s.forget(c, id, r)
-				return
+// begin takes r in as a command of c.
+func (s *Service) begin(c *clientState, r *run) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.closed || c.released:
+		return errClosed
+	case s.runs[r.id] != nil:
+		return errors.New("the run needs an ID of its own")
+	case slices.Contains(s.cancelled, r.id):
+		return errors.New("the command was cancelled")
+	case c.active >= maxRuns+maxWaiting:
+		return errors.New("too many Git commands are running")
+	}
+	if r.change != "" {
+		if len(s.changing) == 0 && s.Refuse != nil {
+			if err := s.Refuse(); err != nil {
+				return err
 			}
 		}
+		s.changing[r] = struct{}{}
 	}
+	s.runs[r.id] = r
+	c.active++
+	s.running.Add(1)
+	return nil
 }
 
-func (s *Service) forget(c *clientState, id string, r *run) {
-	r.cancel()
+// ended lets go of what r held of its client and keeps its answer for a while.
+func (s *Service) ended(c *clientState, r *run) {
+	keep := keepRead
+	if r.change != "" {
+		keep = keepChange
+	}
 	s.mu.Lock()
-	if c.runs[id] == r {
-		delete(c.runs, id)
+	c.active--
+	temps := c.leftTemps()
+	if !s.closed {
+		r.expiry = time.AfterFunc(keep, func() { s.forget(r) })
 	}
 	s.mu.Unlock()
+	removeAll(temps)
+	if r.change == "" {
+		return
+	}
+	time.AfterFunc(writeGap, func() {
+		s.mu.Lock()
+		delete(s.changing, r)
+		closed := s.closed
+		s.mu.Unlock()
+		if !closed {
+			s.changed()
+		}
+	})
 }
 
-func (s *Service) next(ctx context.Context, c *clientState, id string, r *run) (protocol.GitHostRunPart, error) {
-	part, err := r.next(ctx)
-	if err != nil || part.Done {
-		s.forget(c, id, r)
+func (s *Service) forget(r *run) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.runs[r.id] == r {
+		delete(s.runs, r.id)
+	}
+}
+
+func (s *Service) next(ctx context.Context, r *run, number int) (protocol.GitHostRunPart, error) {
+	part, err := r.next(ctx, number)
+	if err == nil && part.Done {
+		s.mu.Lock()
+		if !slices.Contains(s.answered, r) {
+			s.answered = append(s.answered, r)
+			if len(s.answered) > maxAnswered {
+				delete(s.runs, s.answered[0].id)
+				s.answered = slices.Delete(s.answered, 0, 1)
+			}
+		}
+		s.mu.Unlock()
 	}
 	return part, err
 }
 
-// Read returns the next part of a run's output.
-func (s *Service) Read(ctx context.Context, clientID, runID string) (protocol.GitHostRunPart, error) {
+// Read returns the part of a run's output with that number, on whichever connection asks for it.
+func (s *Service) Read(ctx context.Context, runID string, number int) (protocol.GitHostRunPart, error) {
 	s.mu.Lock()
-	var r *run
-	c := s.clients[clientID]
-	if c != nil {
-		r = c.runs[runID]
-	}
+	r := s.runs[runID]
 	s.mu.Unlock()
 	if r == nil {
-		return protocol.GitHostRunPart{}, errors.New("the command is not running")
+		return protocol.GitHostRunPart{}, errNotRunning
 	}
-	return s.next(ctx, c, runID, r)
+	return s.next(ctx, r, number)
 }
 
 // Cancel stops a run, whose Read then answers that it was cancelled, or keeps it from starting.
-func (s *Service) Cancel(ctx context.Context, clientID, runID string) error {
-	c, err := s.client(ctx, clientID)
-	if err != nil {
-		return err
-	}
+func (s *Service) Cancel(runID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if r := c.runs[runID]; r != nil {
+	if r := s.runs[runID]; r != nil {
 		r.cancel()
-		delete(c.runs, runID)
-		return nil
+		delete(s.runs, runID)
 	}
-	if len(c.cancelled) >= maxRuns+maxWaiting {
-		c.cancelled = c.cancelled[1:]
+	if len(s.cancelled) >= 4*(maxRuns+maxWaiting) {
+		s.cancelled = s.cancelled[1:]
 	}
-	c.cancelled = append(c.cancelled, runID)
+	s.cancelled = append(s.cancelled, runID)
 	return nil
 }
 
@@ -374,7 +482,7 @@ func (s *Service) File(ctx context.Context, clientID string, req protocol.GitHos
 		return resp, err
 	}
 	// The workspace must still be there, also for a program or a temporary directory.
-	if _, err := s.workspace(req.WorkspaceID); err != nil {
+	if _, err := s.Workspace(req.WorkspaceID); err != nil {
 		return resp, err
 	}
 	switch req.Op {
@@ -412,7 +520,7 @@ func access(at place, req protocol.GitHostFileRequest) (resp protocol.GitHostFil
 	perm := fs.FileMode(req.Mode).Perm()
 	switch req.Op {
 	case protocol.GitHostRead:
-		resp.Data, resp.More, resp.Size, err = readPart(root, at.rel, req.Offset)
+		return readPart(root, at.rel, req)
 	case protocol.GitHostStat, protocol.GitHostLstat:
 		stat := root.Stat
 		if req.Op == protocol.GitHostLstat {
@@ -444,7 +552,9 @@ func access(at place, req protocol.GitHostFileRequest) (resp protocol.GitHostFil
 		if info, statErr := root.Stat(at.rel); statErr == nil && !info.Mode().IsRegular() {
 			return resp, fmt.Errorf("%s is not a file", req.Path)
 		}
-		err = root.WriteFile(at.rel, req.Data, perm)
+		if real, err = filepath.Rel(at.root, real); err == nil {
+			err = replaceFile(root, real, req.Data, perm)
+		}
 	default:
 		err = fmt.Errorf("unknown file operation %q", req.Op)
 	}
@@ -455,28 +565,84 @@ func errOwnedByGit(path string) error {
 	return fmt.Errorf("%s belongs to git, which alone writes there", path)
 }
 
-// readPart reads the part of a file at offset. Only regular files are read: a pipe or a device would never end.
-func readPart(root *os.Root, name string, offset int64) (data []byte, more bool, size int64, err error) {
+// replaceFile gives the file name the content data, or makes it with perm. The file has either its old content or all of the new at any moment, also when the disk is full or the daemon ends in between, as what it held may be nowhere else.
+func replaceFile(root *os.Root, name string, data []byte, perm fs.FileMode) error {
+	old, err := root.Stat(name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if old != nil {
+		// A file that may not be written is not replaced either.
+		file, err := root.OpenFile(name, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		_ = file.Close()
+	}
+	temp := filepath.Join(filepath.Dir(name), ".kaji-"+uuid.NewString()[:8])
+	file, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		// The folder may be closed to new files while the file itself is not.
+		return root.WriteFile(name, data, perm)
+	}
+	_, err = file.Write(data)
+	if err == nil && old != nil {
+		err = file.Chmod(old.Mode())
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = root.Rename(temp, name)
+	}
+	if err != nil {
+		_ = root.Remove(temp)
+	}
+	return err
+}
+
+// readPart reads the part of a file at the request's offset. Only regular files are read: a pipe or a device would never end.
+func readPart(root *os.Root, name string, req protocol.GitHostFileRequest) (resp protocol.GitHostFileResponse, err error) {
 	info, err := root.Stat(name)
 	if err != nil {
-		return nil, false, 0, err
+		return resp, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, false, 0, fmt.Errorf("%s is not a file", name)
-	}
-	if info.Size() > protocol.MaxGitHostFileBytes {
-		return nil, false, 0, fmt.Errorf("%s is too large", name)
-	}
-	if offset < 0 || offset > protocol.MaxGitHostFileBytes {
-		return nil, false, 0, errors.New("invalid offset")
+		return resp, fmt.Errorf("%s is not a file", name)
 	}
 	file, err := root.Open(name)
 	if err != nil {
-		return nil, false, 0, err
+		return resp, err
 	}
 	defer file.Close()
-	data, err = io.ReadAll(io.NewSectionReader(file, offset, protocol.GitHostPartBytes))
-	return data, len(data) == protocol.GitHostPartBytes, info.Size(), err
+	resp.Size = info.Size()
+	if resp.Size > protocol.MaxGitHostInputBytes {
+		start := make([]byte, 512)
+		n, _ := file.ReadAt(start, 0)
+		if resp.Size > protocol.MaxGitHostFileBytes || !strings.HasPrefix(http.DetectContentType(start[:n]), "image/") {
+			return protocol.GitHostFileResponse{}, fmt.Errorf("%s is too large", name)
+		}
+	}
+	if req.Offset < 0 || req.Offset > protocol.MaxGitHostFileBytes {
+		return protocol.GitHostFileResponse{}, errors.New("invalid offset")
+	}
+	if req.Offset == 0 && len(req.Known) > 0 {
+		sum := sha256.New()
+		if _, err := io.Copy(sum, io.NewSectionReader(file, 0, protocol.MaxGitHostFileBytes+1)); err != nil {
+			return protocol.GitHostFileResponse{}, err
+		}
+		if bytes.Equal(sum.Sum(nil), req.Known) {
+			resp.Same = true
+			return resp, nil
+		}
+	}
+	data, err := io.ReadAll(io.NewSectionReader(file, req.Offset, protocol.GitHostPartBytes))
+	resp.More = len(data) == protocol.GitHostPartBytes
+	resp.Data, resp.Packed = protocol.PackGitHostOutput(data)
+	return resp, err
 }
 
 func (s *Service) mkdirTemp(c *clientState, pattern string) (string, error) {
@@ -491,8 +657,8 @@ func (s *Service) mkdirTemp(c *clientState, pattern string) (string, error) {
 	if err == nil {
 		s.mu.Lock()
 		switch {
-		case c.ctx.Err() != nil:
-			err = c.ctx.Err()
+		case c.released:
+			err = errClosed
 		case len(c.temps) >= maxTempDirs:
 			err = errors.New("too many temporary directories")
 		default:

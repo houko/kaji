@@ -141,6 +141,8 @@ repositoryAgentHeld:
   message: "Held back while an agent is working"
 repositoryFileChanged:
   message: "The file changed meanwhile, so it was left alone"
+repositoryStashLeft:
+  message: "The connection was lost. If your changes are missing, look in the newest stash."
 repositoryOutsideWorkspace:
   message: "{path} is outside this workspace's folder"
 repositoryNoWorkspace:
@@ -3950,6 +3952,8 @@ daemonBusyKilnJobs:
   message: "{count, plural, one {# Kiln job} other {# Kiln jobs}}"
 daemonBusyOAuthFlows:
   message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
+daemonBusyGitCommands:
+  message: "{count, plural, one {# Git command} other {# Git commands}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:

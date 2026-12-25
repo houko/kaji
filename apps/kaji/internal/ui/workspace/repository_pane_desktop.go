@@ -106,7 +106,10 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 				_ = p.layout.Set(string(data))
 			}
 		},
-		OnWrite:      func(string, string) { app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch) },
+		OnWrite: func(string, string) {
+			r.host.endWrite()
+			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+		},
 		OpenFile:     func(path string) error { p.openPath(r, path); return nil },
 		RevealFile:   func(path string) { p.reveal(r, path) },
 		OpenWorktree: p.openWorktree,
@@ -229,7 +232,9 @@ func repositoryWorktrees(ctx context.Context, h host.Host, top string) []string 
 
 // hold lets a change of the checkout at dir, or of the workspace's own when dir is empty, be made at once while no agent works there, and otherwise once the user agrees, which waited reports. A write of the view that has begun is not held again: stopped halfway, it could leave the user's changes in a stash.
 func (p *repositoryPane) hold(ctx context.Context, r *openRepository, dir string) (waited bool, err error) {
-	worktrees := repositoryWorktrees(ctx, r.host, dir)
+	listCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	worktrees := repositoryWorktrees(listCtx, r.host, dir)
+	cancel()
 	answered, asked := make(chan bool, 1), false
 	h := &repositoryHold{answer: func(run bool) {
 		select {

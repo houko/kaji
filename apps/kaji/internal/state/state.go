@@ -958,6 +958,16 @@ func (s *AppState) Client() *client.Client {
 	return s.client
 }
 
+// HostClient is the connection to the host hostID, or nil while the app has none to it.
+func (s *AppState) HostClient(hostID string) *client.Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil || s.clientHostID != hostID {
+		return nil
+	}
+	return s.client
+}
+
 // WaitClient waits up to timeout for an active daemon client connection (used by goroutine actions invoked during startup).
 func (s *AppState) WaitClient(timeout time.Duration) *client.Client {
 	deadline := time.Now().Add(timeout)

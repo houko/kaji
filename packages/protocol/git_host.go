@@ -9,6 +9,8 @@ import (
 // The git host RPCs run git, git-lfs, gh and glab for one workspace's repository and access its files, for a client that shows a full Git view of a checkout on the daemon's machine. They need the same permission as opening a terminal (workspace.write). The daemon runs only the commands such a view uses, and confines paths to the workspace's repository, its worktrees and temporary directories it made for the client. Daemons that answer them advertise ServerFeatures.GitHost.
 const (
 	// MsgGitHostRunReq starts a program (GitHostRunRequest) and answers with the first part of its output (GitHostRunPart); while a part is not Done, MsgGitHostReadReq answers with the next one. The program waits while parts are not read, so output of any size needs little memory and never fills the socket.
+	//
+	// A program does not end with the connection that started it, only on MsgGitHostCancelReq or at the daemon's own limit. A client that lost its connection asks the same daemon again for the answer it misses, on the next one: the same run request does not start the program twice.
 	MsgGitHostRunReq     = "git_host.run.request"
 	MsgGitHostRunResp    = "git_host.run.response"
 	MsgGitHostReadReq    = "git_host.read.request"
@@ -24,8 +26,8 @@ const (
 	GitHostPartBytes = 256 << 10
 	// MaxGitHostInputBytes bounds a program's standard input and a written file, which travel in one request.
 	MaxGitHostInputBytes = 8 << 20
-	// MaxGitHostFileBytes bounds a file read.
-	MaxGitHostFileBytes = 64 << 20
+	// MaxGitHostFileBytes bounds a picture read. Other files are bounded by MaxGitHostInputBytes, above which a Git view neither shows nor writes them.
+	MaxGitHostFileBytes = 32 << 20
 )
 
 // GitHostRunRequest runs Program in Dir, a path on the daemon's machine. The client picks RunID, so it can cancel a run whose first answer has not come.
@@ -44,6 +46,8 @@ type GitHostRunRequest struct {
 // GitHostRunID names a run to read from or cancel.
 type GitHostRunID struct {
 	RunID string `json:"runId"`
+	// Part is how many parts of the output the reader has. The daemon keeps the last one it sent until the next is asked for, as its answer may have been lost with the connection.
+	Part int `json:"part,omitempty"`
 }
 
 // GitHostRunPart is the next part of a run's output, and how the run ended when Done.
@@ -69,7 +73,7 @@ const (
 	GitHostLstat    GitHostFileOp = "lstat"
 	GitHostReadlink GitHostFileOp = "readlink"
 	GitHostMkdirAll GitHostFileOp = "mkdir_all"
-	// GitHostMkdirTemp makes a temporary directory named by the pattern in Path. GitHostRemoveAll removes only such directories, and the daemon removes what is left when the client disconnects.
+	// GitHostMkdirTemp makes a temporary directory named by the pattern in Path. GitHostRemoveAll removes only such directories, and the daemon removes what is left when the client disconnects and no command of it runs any more.
 	GitHostMkdirTemp GitHostFileOp = "mkdir_temp"
 	GitHostRemoveAll GitHostFileOp = "remove_all"
 )
@@ -80,8 +84,10 @@ type GitHostFileRequest struct {
 	Op          GitHostFileOp `json:"op"`
 	Path        string        `json:"path"`
 	// Offset is where a GitHostRead starts.
-	Offset int64  `json:"offset,omitempty"`
-	Data   []byte `json:"data,omitempty"`
+	Offset int64 `json:"offset,omitempty"`
+	// Known is the SHA-256 of the content the client read before. A GitHostRead from the start answers Same instead of sending that content again.
+	Known []byte `json:"known,omitempty"`
+	Data  []byte `json:"data,omitempty"`
 	// Mode holds the permission bits of what is created.
 	Mode uint32 `json:"mode,omitempty"`
 }
@@ -92,6 +98,10 @@ type GitHostFileResponse struct {
 	// Path is what GitHostLookPath, GitHostReadlink and GitHostMkdirTemp return.
 	Path string `json:"path,omitempty"`
 	Data []byte `json:"data,omitempty"`
+	// Packed means Data is compressed; UnpackGitHostOutput restores it.
+	Packed bool `json:"packed,omitempty"`
+	// Same means the file still has the content the request's Known names.
+	Same bool `json:"same,omitempty"`
 	// More means a GitHostRead goes on after Data.
 	More bool `json:"more,omitempty"`
 	// Mode is the file's fs.FileMode, type bits included.

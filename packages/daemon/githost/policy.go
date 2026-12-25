@@ -11,29 +11,76 @@ import (
 	"strings"
 )
 
-// What a client may run. Whoever holds workspace.write can also open a terminal, so this is not what keeps strangers out: it keeps this request to what a Git view does, so that it cannot be used as a general command runner by mistake or by a client with a bug. In particular it refuses every option that makes git run another command or work on files outside the repository.
+// What a client may run. Whoever holds workspace.write can also open a terminal, so this is not what keeps strangers out: it keeps this request to what a Git view does, so that it cannot be used as a general command runner by mistake or by a client with a bug. In particular no option passes that makes git run another command or work on files outside the repository: each command has a list of those it takes, spelled out in full.
 
-// gitCommands are the git commands a Git view uses.
-var gitCommands = []string{
-	"add", "am", "apply", "bisect", "blame", "branch", "cat-file", "checkout", "cherry-pick", "clean", "commit", "commit-tree", "config", "diff", "diff-tree", "fetch", "for-each-ref", "format-patch", "hash-object", "lfs", "log", "ls-files", "ls-tree", "merge", "merge-base", "pull", "push", "rebase", "remote", "replay", "reset", "restore", "rev-list", "rev-parse", "revert", "rm", "show", "show-ref", "stash", "status", "submodule", "switch", "symbolic-ref", "tag", "update-index", "update-ref", "worktree",
+// gitCommand is what a Git view uses of a git command. The lists are separated by spaces.
+type gitCommand struct {
+	// actions, unless empty, are what its first argument may be.
+	actions string
+	// options are those without a value or with one after "=", and values those followed by one, which a short option may also have attached.
+	options, values string
+	// input are the options that name a file, which must be "-", standard input.
+	input string
+	// reads marks a command that changes nothing, and readActions the first arguments with which others do not.
+	reads       bool
+	readActions string
 }
 
-// gitActions are the actions allowed of the commands that take one as their first argument.
-var gitActions = map[string][]string{
-	"am":        {"--continue", "--abort", "--skip"},
-	"bisect":    {"start", "good", "bad", "skip", "reset"},
-	"lfs":       {"version", "track", "untrack", "ls-files", "status", "locks", "lock", "unlock", "pull", "fetch", "prune"},
-	"submodule": {"status", "init", "update", "sync", "add", "deinit"},
-	"worktree":  {"list", "add", "remove", "prune", "lock", "unlock"},
+// gitCommands are the git commands a Git view uses, but for git config, which checkConfig knows.
+var gitCommands = map[string]gitCommand{
+	"add":          {options: "--all -A --update -u --intent-to-add -N --force -f"},
+	"am":           {actions: "--continue --abort --skip", options: "--continue --abort --skip"},
+	"apply":        {options: "--check --cached --index --3way --reverse -R --recount --unidiff-zero --whitespace"},
+	"bisect":       {actions: "start good bad skip reset"},
+	"blame":        {options: "--porcelain --line-porcelain -w -M -C", reads: true},
+	"branch":       {options: "--delete -d -D --move -m --no-track --track --set-upstream-to --unset-upstream --force -f"},
+	"cat-file":     {options: "-e -p -s -t", reads: true},
+	"checkout":     {options: "--quiet --ours --theirs --detach --track --no-track", values: "-b"},
+	"cherry-pick":  {options: "--quiet --no-commit -x --continue --abort --skip", values: "-m"},
+	"clean":        {options: "--force -f --quiet -d -x"},
+	"commit":       {options: "--quiet --amend --only --no-edit --allow-empty --cleanup --signoff", values: "-m --message", input: "-F --file"},
+	"commit-tree":  {values: "-p -m", input: "-F"},
+	"diff":         {options: "--cached --staged --name-only --name-status --numstat --stat --diff-filter --no-color --text --binary -z -M", reads: true},
+	"diff-tree":    {options: "--root --no-commit-id --name-only --name-status --numstat -r -p -z -M", reads: true},
+	"fetch":        {options: "--all --prune --quiet --tags"},
+	"for-each-ref": {options: "--format --count --sort --merged --no-merged --contains --points-at", reads: true},
+	"format-patch": {options: "--stdout --max-count", reads: true},
+	"hash-object":  {options: "--stdin -w"},
+	"lfs":          {actions: "version track untrack ls-files status locks lock unlock pull fetch prune", options: "--json --force -l --long -s --size", readActions: "version ls-files status locks"},
+	"log":          {options: "--all --branches --remotes --tags --date-order --topo-order --reverse --follow --no-merges --first-parent --format --pretty --decorate-refs --regexp-ignore-case --grep --author --since --until --max-count -g -z", values: "-n -G", reads: true},
+	"ls-files":     {options: "--cached --others --deleted --modified --unmerged --stage --exclude-standard -z", reads: true},
+	"ls-tree":      {options: "--name-only --long -l -r -z", reads: true},
+	"merge":        {options: "--quiet --no-edit --no-autostash --autostash --squash --no-commit --no-ff --ff-only --abort --continue", values: "-m"},
+	"merge-base":   {options: "--is-ancestor --all", reads: true},
+	"pull":         {options: "--quiet --no-edit --rebase --no-rebase --autostash --no-autostash --ff-only --prune"},
+	"push":         {options: "--quiet --tags --force-with-lease --set-upstream -u --delete"},
+	"rebase":       {options: "--quiet --interactive --root --autostash --no-autostash --update-refs --continue --abort --skip"},
+	"remote":       {options: "-v", readActions: "-v"},
+	"replay":       {options: "--ref-action", values: "--onto"},
+	"reset":        {options: "--soft --mixed --hard --merge --keep --quiet"},
+	"restore":      {options: "--staged --worktree --source --quiet"},
+	"rev-list":     {options: "--all --count --left-right --not --branches --remotes --tags --max-count", reads: true},
+	"rev-parse":    {options: "--verify --quiet --short --abbrev-ref --symbolic-full-name --show-toplevel --show-prefix --absolute-git-dir --git-common-dir --path-format", reads: true},
+	"revert":       {options: "--quiet --no-commit --no-edit --continue --abort --skip", values: "-m"},
+	"rm":           {options: "--cached --force -f --ignore-unmatch --quiet -r"},
+	"show":         {options: "--no-patch --stat --name-only --name-status --format --pretty -z", reads: true},
+	"show-ref":     {options: "--verify --quiet", reads: true},
+	"stash":        {options: "--quiet --include-untracked -u --staged --keep-index --index --format -p", values: "--message -m", readActions: "list show"},
+	"status":       {options: "--porcelain --short --branch --untracked-files --ignored -z", reads: true},
+	"submodule":    {actions: "status init update sync add deinit", options: "--init --recursive --force -f", readActions: "status"},
+	"switch":       {options: "--quiet --discard-changes --detach --track --no-track", values: "--create -c"},
+	"symbolic-ref": {options: "--quiet --short"},
+	"tag":          {options: "--annotate -a --delete -d --cleanup", values: "-m --message", input: "-F --file"},
+	"update-index": {options: "--add --remove --cacheinfo"},
+	"update-ref":   {options: "-d", values: "-m"},
+	"worktree":     {actions: "list add remove prune lock unlock", options: "--porcelain -z --quiet --force -f --detach --track --no-track", values: "-b -B --reason", readActions: "list"},
 }
 
-// deniedGitOptions run another command, or read or write files outside the repository.
-var deniedGitOptions = []string{
-	"--exec", "--exec-path", "--upload-pack", "--receive-pack", "--ext-diff", "--textconv", "--open-files-in-pager", "--no-index", "--output", "--output-directory", "--git-dir", "--work-tree", "--separate-git-dir", "--unsafe-paths", "--pathspec-from-file", "--contents", "--template", "--reference", "--config", "--config-env", "--global", "--system", "--edit", "--editor", "--exclude-from",
-}
+// remoteCommands may talk to a remote, over ssh for one.
+var remoteCommands = []string{"git fetch", "git lfs", "git pull", "git push", "git remote", "git submodule"}
 
-// shortenedLookalikes are options of their own that a denied one begins with.
-var shortenedLookalikes = []string{"--path", "--text"}
+// reachesRemote reports whether the command that makes change, as checkGit calls it, may talk to a remote.
+func reachesRemote(change string) bool { return slices.Contains(remoteCommands, change) }
 
 // writableConfig are the settings a Git view changes; others, such as core.fsmonitor or an alias, can name a command.
 var writableConfig = regexp.MustCompile(`^(user\.(name|email)|gitflow\.(branch|prefix)\.[a-z]+)$`)
@@ -59,179 +106,165 @@ var allowedEnv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_
 // pathCheck reports why a path is outside what a command may use.
 type pathCheck func(path string) error
 
-// checkGit refuses a git command line outside the policy. dir checks a directory the command would work in, newWorktree one it would create.
-func checkGit(args []string, dir, newWorktree pathCheck) error {
+// checkGit refuses a git command line outside the policy. dir checks a directory the command would work in, newWorktree one it would create. change names a command that changes something, such as "git rebase", and is empty for one that only reads.
+func checkGit(args []string, dir, newWorktree pathCheck) (change string, err error) {
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		switch args[0] {
 		case "--no-optional-locks", "--literal-pathspecs", "--no-pager":
 			args = args[1:]
 		case "-C":
 			if len(args) < 2 {
-				return errors.New("git -C needs a directory")
+				return "", errors.New("git -C needs a directory")
 			}
 			if err := dir(args[1]); err != nil {
-				return err
+				return "", err
 			}
 			args = args[2:]
 		default:
-			return fmt.Errorf("git option %s is not allowed", args[0])
+			return "", fmt.Errorf("git option %s is not allowed", args[0])
 		}
 	}
 	if len(args) == 0 {
-		return errors.New("no git command")
+		return "", errors.New("no git command")
 	}
-	command, args := args[0], args[1:]
-	if !slices.Contains(gitCommands, command) {
-		return fmt.Errorf("git %s is not allowed", command)
+	name, args := args[0], args[1:]
+	change = "git " + name
+	if name == "config" {
+		reads, err := checkConfig(args, dir)
+		if reads {
+			change = ""
+		}
+		return change, err
 	}
-	if actions := gitActions[command]; actions != nil && (len(args) == 0 || !slices.Contains(actions, args[0])) {
-		return fmt.Errorf("this git %s command is not allowed", command)
+	command, ok := gitCommands[name]
+	if !ok {
+		return "", fmt.Errorf("git %s is not allowed", name)
 	}
-	options, paths := splitArgs(args)
-	for i, arg := range options {
-		if !strings.HasPrefix(arg, "--") {
-			continue
-		}
-		name, value, assigned := strings.Cut(arg, "=")
-		// A message is read from standard input, and .gitmodules is the one other file a view reads settings from.
-		if name == "--file" {
-			if !assigned && i+1 < len(options) {
-				value = options[i+1]
-			}
-			if value == "-" || command == "config" && filepath.Base(value) == ".gitmodules" && dir(filepath.Dir(value)) == nil {
-				continue
-			}
-			return fmt.Errorf("git %s %s is not allowed", command, arg)
-		}
-		// git takes any unambiguous beginning of an option for the option.
-		if !slices.Contains(shortenedLookalikes, name) && slices.ContainsFunc(deniedGitOptions, func(denied string) bool { return strings.HasPrefix(denied, name) }) {
-			return fmt.Errorf("git %s %s is not allowed", command, name)
-		}
+	first := ""
+	if len(args) > 0 {
+		first = args[0]
 	}
-	switch command {
-	case "config":
-		return checkConfig(options)
-	case "commit", "tag":
-		for i, arg := range options {
-			if shortOption(arg, "Ft") && (i+1 >= len(options) || options[i+1] != "-") {
-				return fmt.Errorf("git %s %s is not allowed", command, arg)
-			}
-		}
-	case "rebase":
-		if slices.ContainsFunc(options, func(arg string) bool { return shortOption(arg, "x") }) {
-			return errors.New("git rebase --exec is not allowed")
-		}
-	case "ls-files":
-		if slices.ContainsFunc(options, func(arg string) bool { return shortOption(arg, "X") }) {
-			return errors.New("git ls-files -X is not allowed")
-		}
+	if command.actions != "" && !listed(command.actions, first) {
+		return "", fmt.Errorf("this git %s command is not allowed", name)
+	}
+	operands, paths, err := command.split(name, args)
+	if err != nil {
+		return "", err
+	}
+	switch name {
 	case "diff":
 		// Outside paths turn git diff into a plain diff of any two files.
-		for _, arg := range append(positional(options), paths...) {
+		for _, arg := range append(slices.Clone(operands), paths...) {
 			if filepath.IsAbs(arg) || strings.HasPrefix(filepath.ToSlash(filepath.Clean(arg)), "../") {
-				return fmt.Errorf("git diff %s is outside the repository", arg)
+				return "", fmt.Errorf("git diff %s is outside the repository", arg)
 			}
 		}
 	case "hash-object", "apply":
-		if len(positional(options)) > 0 || len(paths) > 0 || command == "hash-object" && !slices.Contains(options, "--stdin") {
-			return fmt.Errorf("git %s reads standard input only", command)
+		if len(operands) > 0 || len(paths) > 0 || name == "hash-object" && !slices.Contains(args, "--stdin") {
+			return "", fmt.Errorf("git %s reads standard input only", name)
 		}
 	case "format-patch":
-		if !slices.Contains(options, "--stdout") {
-			return errors.New("git format-patch writes standard output only")
+		if !slices.Contains(args, "--stdout") {
+			return "", errors.New("git format-patch writes standard output only")
 		}
 	case "worktree":
-		if args[0] == "add" {
-			target := worktreeTarget(args[1:])
-			if target == "" {
-				return errors.New("git worktree add needs a directory")
+		if first == "add" {
+			if len(operands) < 2 {
+				return "", errors.New("git worktree add needs a directory")
 			}
-			return newWorktree(target)
+			if err := newWorktree(operands[1]); err != nil {
+				return "", err
+			}
 		}
 	}
-	return nil
-}
-
-// splitArgs separates what precedes "--" from the paths after it.
-func splitArgs(args []string) (options, paths []string) {
-	if i := slices.Index(args, "--"); i >= 0 {
-		return args[:i], args[i+1:]
+	if command.reads || listed(command.readActions, first) || name == "remote" && first == "" || name == "symbolic-ref" && len(operands) == 1 {
+		change = ""
 	}
-	return args, nil
+	return change, nil
 }
 
-func positional(args []string) []string {
-	var out []string
-	for _, arg := range args {
-		if !strings.HasPrefix(arg, "-") {
-			out = append(out, arg)
-		}
-	}
-	return out
+// listed reports whether name is one of list, which spaces separate.
+func listed(list, name string) bool {
+	return slices.Contains(strings.Fields(list), name)
 }
 
-// shortOption reports whether arg is a cluster of short options holding one of letters.
-func shortOption(arg, letters string) bool {
-	return len(arg) > 1 && arg[0] == '-' && arg[1] != '-' && strings.ContainsAny(arg[1:], letters)
-}
-
-// worktreeTarget is the directory git worktree add creates.
-func worktreeTarget(args []string) string {
+// split takes the options of git name from args and returns what is left, and the paths after "--". It refuses options outside the command's lists, also shortened ones, which git would take for the option they begin.
+func (c gitCommand) split(name string, args []string) (operands, paths []string, err error) {
 	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return operands, args[i+1:], nil
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			operands = append(operands, arg)
+			continue
+		}
+		option, value, attached := strings.Cut(arg, "=")
+		if arg[1] != '-' {
+			option, value, attached = arg[:2], arg[2:], len(arg) > 2
+		}
 		switch {
-		case args[i] == "-b" || args[i] == "-B":
-			i++
-		case !strings.HasPrefix(args[i], "-"):
-			return args[i]
+		case listed(c.options, option) && (arg[1] == '-' || !attached):
+			continue
+		case !listed(c.values, option) && !listed(c.input, option):
+			return nil, nil, fmt.Errorf("git %s %s is not allowed", name, option)
+		}
+		if !attached {
+			if i++; i >= len(args) {
+				return nil, nil, fmt.Errorf("git %s %s needs a value", name, option)
+			}
+			value = args[i]
+		}
+		if listed(c.input, option) && value != "-" {
+			return nil, nil, fmt.Errorf("git %s %s reads standard input only", name, option)
 		}
 	}
-	return ""
+	return operands, nil, nil
 }
 
-// checkConfig allows reading settings, and changing those of writableConfig in the repository.
-func checkConfig(options []string) error {
-	read, file := false, false
+// checkConfig allows reading settings, also those of a .gitmodules file, and changing those of writableConfig in the repository.
+func checkConfig(options []string, dir pathCheck) (reads bool, err error) {
+	file := false
 	var rest []string
 	for i := 0; i < len(options); i++ {
 		switch options[i] {
 		case "--get", "--get-regexp", "--get-all":
-			read = true
+			reads = true
 		case "--file":
 			file = true
-			i++
+			if i++; i >= len(options) || filepath.Base(options[i]) != ".gitmodules" || dir(filepath.Dir(options[i])) != nil {
+				return false, errors.New("git config reads no other file than .gitmodules")
+			}
 		case "--local", "--path", "--unset":
 		default:
 			if strings.HasPrefix(options[i], "-") {
-				return fmt.Errorf("git config %s is not allowed", options[i])
+				return false, fmt.Errorf("git config %s is not allowed", options[i])
 			}
 			rest = append(rest, options[i])
 		}
 	}
-	if read {
-		return nil
+	if !reads && (file || len(rest) == 0 || !writableConfig.MatchString(rest[0])) {
+		return false, errors.New("this git setting cannot be changed here")
 	}
-	if file || len(rest) == 0 || !writableConfig.MatchString(rest[0]) {
-		return errors.New("this git setting cannot be changed here")
-	}
-	return nil
+	return reads, nil
 }
 
-// checkHosting refuses a gh or glab command line outside the policy.
-func checkHosting(program string, args []string, dir pathCheck) error {
+// checkHosting refuses a gh or glab command line outside the policy, and names one that creates something.
+func checkHosting(program string, args []string, dir pathCheck) (change string, err error) {
 	if len(args) < 2 {
-		return fmt.Errorf("this %s command is not allowed", program)
+		return "", fmt.Errorf("this %s command is not allowed", program)
 	}
 	command := args[0] + " " + args[1]
 	allowed, ok := hostingCommands[program][command]
 	if !ok {
-		return fmt.Errorf("%s %s is not allowed", program, command)
+		return "", fmt.Errorf("%s %s is not allowed", program, command)
 	}
 	for i := 2; i < len(args); i++ {
 		if !strings.HasPrefix(args[i], "-") {
 			continue
 		}
 		if !slices.Contains(allowed, args[i]) {
-			return fmt.Errorf("%s %s %s is not allowed", program, command, args[i])
+			return "", fmt.Errorf("%s %s %s is not allowed", program, command, args[i])
 		}
 		switch args[i] {
 		case "--draft", "--closed", "--merged", "--all", "--yes", "--public", "--private":
@@ -241,14 +274,17 @@ func checkHosting(program string, args []string, dir pathCheck) error {
 		i++
 		if args[i-1] == "--source" {
 			if i >= len(args) {
-				return errors.New("--source needs a directory")
+				return "", errors.New("--source needs a directory")
 			}
 			if err := dir(args[i]); err != nil {
-				return err
+				return "", err
 			}
 		}
 	}
-	return nil
+	if args[1] == "create" {
+		change = program + " " + command
+	}
+	return change, nil
 }
 
 // checkEnv refuses variables outside allowedEnv; script reports whether a path is in one of the client's temporary directories.

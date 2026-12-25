@@ -38,14 +38,14 @@ func (d *Daemon) handleGitHostRPC(ctx context.Context, client *wsClient, sm prot
 		var part protocol.GitHostRunPart
 		err := json.Unmarshal(sm.Data, &req)
 		if err == nil {
-			part, err = d.gitHost.Read(ctx, client.id, req.RunID)
+			part, err = d.gitHost.Read(ctx, req.RunID, req.Part)
 		}
 		d.sendSessionReply(client, protocol.MsgGitHostReadResp, sm.RequestID, part, err)
 	case protocol.MsgGitHostCancelReq:
 		var req protocol.GitHostRunID
 		err := json.Unmarshal(sm.Data, &req)
 		if err == nil {
-			err = d.gitHost.Cancel(ctx, client.id, req.RunID)
+			err = d.gitHost.Cancel(req.RunID)
 		}
 		d.sendSessionReply(client, protocol.MsgGitHostCancelResp, sm.RequestID, map[string]bool{"cancelled": err == nil}, err)
 	case protocol.MsgGitHostFileReq:

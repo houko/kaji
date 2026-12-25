@@ -304,7 +304,16 @@ func Start(opts Options) (*Daemon, error) {
 		startedAt:        time.Now().UTC(),
 		instanceLock:     lock,
 	}
-	d.gitHost = githost.New(d.gitHostWorkspace)
+	d.gitHost = githost.New(githost.Options{
+		Workspace: d.gitHostWorkspace,
+		Refuse: func() error {
+			if d.restartHeld() {
+				return errRestartHold
+			}
+			return nil
+		},
+		Changed: d.busyChanged,
+	})
 	d.openLog()
 	d.git.Log = d.log
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)

@@ -65,7 +65,7 @@ func (s *AppState) AgentsWorkingIn(wsID string, tops, worktrees []string) []stri
 	}
 	var names []string
 	for _, a := range s.Agents.GetUntracked() {
-		if a.Archived || a.Status != protocol.AgentStatusRunning && a.Status != protocol.AgentStatusInitializing {
+		if a.Archived || !protocol.AgentWorking(a) {
 			continue
 		}
 		if wsID != "" && a.WorkspaceID == wsID || inside(checkoutPath(a.Cwd)) {

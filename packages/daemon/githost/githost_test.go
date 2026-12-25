@@ -5,14 +5,20 @@ package githost
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -35,6 +41,15 @@ func writeT(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func waitUntil(t *testing.T, failure string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal(failure)
+		}
 	}
 }
 
@@ -61,12 +76,12 @@ func newFixture(t *testing.T) fixture {
 	gitT(t, f.repo, "worktree", "add", "-q", f.linked, "-b", "fix")
 	writeT(t, filepath.Join(f.outside, "secret.txt"), "secret\n")
 	gitT(t, f.outside, "init", "-q")
-	f.s = New(func(id string) (string, error) {
+	f.s = New(Options{Workspace: func(id string) (string, error) {
 		if id != "ws" {
 			return "", errors.New("workspace not found")
 		}
 		return f.repo, nil
-	})
+	}})
 	t.Cleanup(f.s.Close)
 	return f
 }
@@ -79,11 +94,11 @@ func (f fixture) run(req protocol.GitHostRunRequest) (stdout, stderr string, cod
 		req.Program = "git"
 	}
 	if req.RunID == "" {
-		req.RunID = "run"
+		req.RunID = uuid.NewString()
 	}
 	var out, errOut bytes.Buffer
 	part, err := f.s.Run(f.ctx, "client", req)
-	for {
+	for received := 1; ; received++ {
 		if err != nil {
 			return "", "", -1, err
 		}
@@ -99,7 +114,7 @@ func (f fixture) run(req protocol.GitHostRunRequest) (stdout, stderr string, cod
 		if part.Done {
 			return out.String(), errOut.String(), part.ExitCode, nil
 		}
-		part, err = f.s.Read(f.ctx, "client", req.RunID)
+		part, err = f.s.Read(f.ctx, req.RunID, received)
 	}
 }
 
@@ -148,12 +163,13 @@ func TestCommandPolicy(t *testing.T) {
 		"apply --cached --whitespace=nowarn -", "blame --porcelain HEAD -- a.txt",
 		"config --get user.name", "config --path --get commit.template", "show-ref --verify --quiet refs/heads/main", "diff --text", "config --local user.name Name", "config --file " + f.repo + "/.gitmodules --get-regexp x",
 		"diff --no-color -- a.txt", "diff HEAD~1 HEAD", "worktree add --quiet -b new " + filepath.Join(f.base, "repos", "app-new") + " HEAD",
+		"commit --quiet --amend -m -", "commit --quiet --amend --message=--output", "for-each-ref --no-merged=HEAD --format=%(refname) refs/heads", "log --date-order -z --regexp-ignore-case -Gx --all", "log -g --all -n 5 --since=2026-01-01 --no-merges HEAD --", "worktree list --porcelain -z", "commit-tree HEAD^{tree} -p HEAD -F -",
 		"-C " + f.linked + " merge --ff-only main", "lfs ls-files", "submodule update --init", "stash push --include-untracked",
 	} {
 		if args == "apply --cached --whitespace=nowarn -" {
 			args = "apply --cached --whitespace=nowarn"
 		}
-		if _, err := checkRun(sc, "git", protocol.GitHostRunRequest{Args: strings.Fields(args)}); err != nil {
+		if _, _, err := checkRun(sc, "git", protocol.GitHostRunRequest{Args: strings.Fields(args)}); err != nil {
 			t.Errorf("git %s: %v", args, err)
 		}
 	}
@@ -164,9 +180,25 @@ func TestCommandPolicy(t *testing.T) {
 		"fetch --upload-pack=ls origin", "fetch --upload-p ls origin", "push --receive-pack=ls origin", "diff --no-index a b", "diff --ext-diff", "diff " + f.outside + "/secret.txt a.txt", "diff -- ../../private/secret.txt a.txt",
 		"log --output=/tmp/x", "commit -F " + f.outside + "/secret.txt", "commit --file=" + f.outside + "/secret.txt", "commit -aF" + f.outside + "/secret.txt", "hash-object -w " + f.outside + "/secret.txt", "apply x.patch", "format-patch HEAD~1",
 		"add --pathspec-from-file=/tmp/x", "blame --contents /tmp/x a.txt", "worktree add " + f.base + "/elsewhere", "worktree add ../../elsewhere", "worktree move a b", "grep -O x",
+		"commit --allow-empty --fil=" + f.outside + "/secret.txt", "merge --no-ff -F " + f.outside + "/secret.txt fix", "commit-tree HEAD^{tree} -F " + f.outside + "/secret.txt", "tag -a x -F" + f.outside + "/secret.txt", "format-patch --stdout --signature-file=" + f.outside + "/secret.txt -1",
+		"worktree add --lock --reason ../ok " + f.base + "/elsewhere", "worktree add --reason ../ok " + f.base + "/elsewhere", "log --out=/tmp/x", "commit -m", "config --file " + f.outside + "/secret.txt --get x",
 	} {
-		if _, err := checkRun(sc, "git", protocol.GitHostRunRequest{Args: strings.Fields(args)}); err == nil {
+		if _, _, err := checkRun(sc, "git", protocol.GitHostRunRequest{Args: strings.Fields(args)}); err == nil {
 			t.Errorf("git %s was allowed", args)
+		}
+	}
+	// A message may look like an option.
+	for _, message := range []string{"- Fix the parser", "--output of the parser", "--"} {
+		if _, _, err := checkRun(sc, "git", protocol.GitHostRunRequest{Args: []string{"commit", "--quiet", "--amend", "-m", message}}); err != nil {
+			t.Errorf("message %q: %v", message, err)
+		}
+	}
+	for args, want := range map[string]string{
+		"status": "", "log": "", "config --get x": "", "stash list": "", "worktree list": "", "submodule status": "", "symbolic-ref HEAD": "", "remote -v": "", "remote": "",
+		"config --local user.name x": "git config", "stash push": "git stash", "stash": "git stash", "worktree prune": "git worktree", "symbolic-ref HEAD refs/heads/x": "git symbolic-ref", "remote prune origin": "git remote", "rebase --continue": "git rebase", "fetch --all": "git fetch",
+	} {
+		if _, change, err := checkRun(sc, "git", protocol.GitHostRunRequest{Args: strings.Fields(args)}); err != nil || change != want {
+			t.Errorf("git %s changes %q, %v; want %q", args, change, err, want)
 		}
 	}
 	for args, allowed := range map[string]bool{
@@ -179,7 +211,7 @@ func TestCommandPolicy(t *testing.T) {
 		"repo create n --source /": false,
 		"repo create n --private --source " + f.repo + " --remote origin": true,
 	} {
-		if _, err := checkRun(sc, "gh", protocol.GitHostRunRequest{Args: strings.Fields(args)}); (err == nil) != allowed {
+		if _, _, err := checkRun(sc, "gh", protocol.GitHostRunRequest{Args: strings.Fields(args)}); (err == nil) != allowed {
 			t.Errorf("gh %s: %v", args, err)
 		}
 	}
@@ -215,9 +247,10 @@ func TestEnvironment(t *testing.T) {
 		}
 	}
 	f.s.ReleaseClient("client")
-	if _, err := os.Stat(temp.Path); !os.IsNotExist(err) {
-		t.Fatalf("the temporary directory outlived its client: %v", err)
-	}
+	waitUntil(t, "the temporary directory outlived its client", func() bool {
+		_, err := os.Stat(temp.Path)
+		return os.IsNotExist(err)
+	})
 }
 
 func TestFilesStayInRepository(t *testing.T) {
@@ -317,7 +350,7 @@ func TestSlowReaderGetsAllOutput(t *testing.T) {
 	gitT(t, f.repo, "add", ".")
 	part, err := f.s.Run(f.ctx, "client", protocol.GitHostRunRequest{WorkspaceID: "ws", RunID: "run", Program: "git", Args: []string{"cat-file", "blob", ":big.txt"}})
 	var got strings.Builder
-	for {
+	for received := 1; ; received++ {
 		if err != nil || part.Error != "" {
 			t.Fatal(err, part.Error)
 		}
@@ -330,7 +363,7 @@ func TestSlowReaderGetsAllOutput(t *testing.T) {
 			break
 		}
 		time.Sleep(killDelay + 500*time.Millisecond)
-		part, err = f.s.Read(f.ctx, "client", "run")
+		part, err = f.s.Read(f.ctx, "run", received)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -383,17 +416,11 @@ func TestCancel(t *testing.T) {
 		_, _, _, err := f.run(protocol.GitHostRunRequest{RunID: "slow", Args: []string{"commit", "--allow-empty", "-m", "x"}})
 		done <- err
 	}()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		if data, _ := os.ReadFile(pidFile); len(data) > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the hook did not start")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := f.s.Cancel(f.ctx, "client", "slow"); err != nil {
+	waitUntil(t, "the hook did not start", func() bool {
+		data, _ := os.ReadFile(pidFile)
+		return len(data) > 0
+	})
+	if err := f.s.Cancel("slow"); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -414,10 +441,308 @@ func TestCancel(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	// The cancellation may overtake the request it is for.
-	if err := f.s.Cancel(f.ctx, "client", "early"); err != nil {
+	if err := f.s.Cancel("early"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := f.run(protocol.GitHostRunRequest{RunID: "early", Args: []string{"status"}}); err == nil {
 		t.Fatal("a cancelled command ran")
+	}
+}
+
+// wait has the repository run a hook that writes its process ID to the file started, beside the repository, and goes on once the file go is there.
+func (f fixture) wait(t *testing.T, hook string) (started func(), release func()) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell hook")
+	}
+	gitT(t, f.repo, "config", "user.name", "Test")
+	gitT(t, f.repo, "config", "user.email", "test@example.com")
+	path := filepath.Join(f.repo, ".git", "hooks", hook)
+	writeT(t, path, "#!/bin/sh\necho $$ > '"+f.base+"/started'\nwhile [ ! -e '"+f.base+"/go' ]; do sleep 0.05; done\n")
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	release = func() { writeT(t, filepath.Join(f.base, "go"), "") }
+	t.Cleanup(release)
+	return func() {
+		t.Helper()
+		waitUntil(t, "the hook did not start", func() bool {
+			data, _ := os.ReadFile(filepath.Join(f.base, "started"))
+			return len(data) > 0
+		})
+	}, release
+}
+
+// TestRunOutlivesItsConnection ends the connection in the middle of a commit, whose client asks for the answer on its next one.
+func TestRunOutlivesItsConnection(t *testing.T) {
+	f := newFixture(t)
+	started, release := f.wait(t, "pre-commit")
+	temp, err := f.file(protocol.GitHostMkdirTemp, "onegit-rebase-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := protocol.GitHostRunRequest{WorkspaceID: "ws", RunID: "commit", Program: "git", Args: []string{"commit", "--quiet", "--allow-empty", "-m", "second"}}
+	connection, end := context.WithCancel(f.ctx)
+	lost := make(chan error, 1)
+	go func() {
+		_, err := f.s.Run(connection, "client", req)
+		lost <- err
+	}()
+	started()
+	end()
+	if err := <-lost; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the lost request = %v", err)
+	}
+	f.s.ReleaseClient("client")
+	if _, err := os.Stat(temp.Path); err != nil {
+		t.Fatalf("the running command lost its temporary directory: %v", err)
+	}
+	release()
+	for range 2 {
+		part, err := f.s.Run(f.ctx, "next", req)
+		if err != nil || !part.Done || part.ExitCode != 0 || part.Error != "" {
+			t.Fatalf("the answer on the next connection = %+v, %v", part, err)
+		}
+	}
+	if got := gitT(t, f.repo, "log", "--format=%s"); got != "second\nfirst" {
+		t.Fatalf("history = %q", got)
+	}
+	waitUntil(t, "the temporary directory outlived the command", func() bool {
+		_, err := os.Stat(temp.Path)
+		return os.IsNotExist(err)
+	})
+}
+
+func TestLostPartIsAnsweredAgain(t *testing.T) {
+	f := newFixture(t)
+	want := strings.Repeat("0123456789abcdef", 40<<10)
+	writeT(t, filepath.Join(f.repo, "big.txt"), want)
+	gitT(t, f.repo, "add", ".")
+	part, err := f.s.Run(f.ctx, "client", protocol.GitHostRunRequest{WorkspaceID: "ws", RunID: "run", Program: "git", Args: []string{"cat-file", "blob", ":big.txt"}})
+	var got strings.Builder
+	received := 0
+	for {
+		if err != nil || part.Error != "" {
+			t.Fatal(err, part.Error)
+		}
+		data, err := protocol.UnpackGitHostOutput(part.Stdout, part.Packed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := f.s.Read(f.ctx, "run", received)
+		if err != nil || !bytes.Equal(again.Stdout, part.Stdout) || again.Done != part.Done {
+			t.Fatalf("part %d asked for again: %d bytes of %d, %v", received, len(again.Stdout), len(part.Stdout), err)
+		}
+		received++
+		got.Write(data)
+		if part.Done {
+			break
+		}
+		part, err = f.s.Read(f.ctx, "run", received)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got.String() != want || received < 3 {
+		t.Fatalf("%d bytes of %d in %d parts", got.Len(), len(want), received)
+	}
+	for _, number := range []int{-1, 0, received} {
+		if _, err := f.s.Read(f.ctx, "run", number); err == nil {
+			t.Errorf("part %d of %d was answered", number, received)
+		}
+	}
+}
+
+// TestCommandGoesOnUnread checks that a command whose output nobody reads any more is not stopped.
+func TestCommandGoesOnUnread(t *testing.T) {
+	was := unreadTime
+	unreadTime = 50 * time.Millisecond
+	f := newFixture(t)
+	t.Cleanup(func() {
+		f.s.Close()
+		unreadTime = was
+	})
+	writeT(t, filepath.Join(f.repo, "big.txt"), strings.Repeat("0123456789abcdef", 200<<10))
+	gitT(t, f.repo, "add", ".")
+	if _, err := f.s.Run(f.ctx, "client", protocol.GitHostRunRequest{WorkspaceID: "ws", RunID: "run", Program: "git", Args: []string{"cat-file", "blob", ":big.txt"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.s.mu.Lock()
+	r := f.s.runs["run"]
+	f.s.mu.Unlock()
+	waitUntil(t, "the command still waits for a reader", func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.done
+	})
+	if part, err := f.s.Read(f.ctx, "run", 1); err != nil || !part.Done || part.Error == "" {
+		t.Fatalf("the late reader got %+v, %v", part, err)
+	}
+}
+
+// TestChangesHoldBackARestart covers what the daemon asks before it restarts.
+func TestChangesHoldBackARestart(t *testing.T) {
+	f := newFixture(t)
+	started, release := f.wait(t, "pre-commit")
+	var mu sync.Mutex
+	var refusal error
+	refuse := func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		refusal = err
+	}
+	f.s.Refuse = func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		return refusal
+	}
+	var changes atomic.Int32
+	f.s.Changed = func() { changes.Add(1) }
+	if _, _, _, err := f.run(protocol.GitHostRunRequest{Args: []string{"status"}}); err != nil || len(f.s.ActiveWork()) != 0 || changes.Load() != 0 {
+		t.Fatalf("reading counts as work: %v, %v", err, f.s.ActiveWork())
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, _, err := f.run(protocol.GitHostRunRequest{RunID: "commit", Args: []string{"commit", "--allow-empty", "-m", "x"}})
+		done <- err
+	}()
+	started()
+	if work := f.s.ActiveWork(); len(work) != 1 || work[0] != (protocol.DaemonBusyWork{Kind: protocol.BusyWorkGit, ID: "commit", Title: "git commit"}) || changes.Load() != 1 {
+		t.Fatalf("work = %+v after %d changes", work, changes.Load())
+	}
+	// What follows the commit belongs to the same operation.
+	refuse(errors.New("restarting"))
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, code, err := f.run(protocol.GitHostRunRequest{Args: []string{"tag", "v1"}}); err != nil || code != 0 {
+		t.Fatalf("the operation's next command: %d, %v", code, err)
+	}
+	waitUntil(t, "the work never ended", func() bool { return len(f.s.ActiveWork()) == 0 && changes.Load() == 4 })
+	if _, _, _, err := f.run(protocol.GitHostRunRequest{Args: []string{"tag", "v2"}}); err == nil || err.Error() != "restarting" {
+		t.Fatalf("a new change before a restart: %v", err)
+	}
+	if _, _, code, err := f.run(protocol.GitHostRunRequest{Args: []string{"status"}}); err != nil || code != 0 {
+		t.Fatalf("reading before a restart: %d, %v", code, err)
+	}
+}
+
+// TestCloseLeavesNoLock closes the service, as the daemon's end does, while git holds the index.
+func TestCloseLeavesNoLock(t *testing.T) {
+	f := newFixture(t)
+	started, _ := f.wait(t, "wait")
+	writeT(t, filepath.Join(f.repo, ".gitattributes"), "*.slow filter=wait\n")
+	gitT(t, f.repo, "config", "filter.wait.clean", "'"+filepath.Join(f.repo, ".git", "hooks", "wait")+"'")
+	writeT(t, filepath.Join(f.repo, "a.slow"), "text\n")
+	go func() { _, _, _, _ = f.run(protocol.GitHostRunRequest{Args: []string{"add", "--all"}}) }()
+	started()
+	lock := filepath.Join(f.repo, ".git", "index.lock")
+	if _, err := os.Stat(lock); err != nil {
+		t.Fatalf("git does not hold the lock the test is about: %v", err)
+	}
+	f.s.Close()
+	if _, err := os.Stat(lock); !os.IsNotExist(err) {
+		t.Fatalf("the lock outlived the service: %v", err)
+	}
+}
+
+func TestReadSparesTheTransfer(t *testing.T) {
+	f := newFixture(t)
+	path := filepath.Join(f.repo, "a.txt")
+	read := func(path, known string) (protocol.GitHostFileResponse, error) {
+		sum := sha256.Sum256([]byte(known))
+		return f.s.File(f.ctx, "client", protocol.GitHostFileRequest{WorkspaceID: "ws", Op: protocol.GitHostRead, Path: path, Known: sum[:]})
+	}
+	if resp, err := read(path, "one\n"); err != nil || !resp.Same || resp.Data != nil {
+		t.Fatalf("known content = %+v, %v", resp, err)
+	}
+	if resp, err := read(path, "two\n"); err != nil || resp.Same || string(resp.Data) != "one\n" {
+		t.Fatalf("other content = %+v, %v", resp, err)
+	}
+	text := strings.Repeat("0123456789abcdef", 4<<10)
+	writeT(t, path, text)
+	if resp, err := f.file(protocol.GitHostRead, path); err != nil || !resp.Packed || len(resp.Data) > len(text)/4 {
+		t.Fatalf("text travels as %d bytes, %v", len(resp.Data), err)
+	}
+	big := strings.Repeat("\x00", protocol.MaxGitHostInputBytes)
+	writeT(t, filepath.Join(f.repo, "build.bin"), big+"x")
+	if _, err := f.file(protocol.GitHostRead, filepath.Join(f.repo, "build.bin")); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("a large build output: %v", err)
+	}
+	writeT(t, filepath.Join(f.repo, "photo.png"), "\x89PNG\x0d\x0a\x1a\x0a"+big)
+	if resp, err := f.file(protocol.GitHostRead, filepath.Join(f.repo, "photo.png")); err != nil || !resp.More {
+		t.Fatalf("a large picture: %v", err)
+	}
+}
+
+// TestWriteReplacesTheFile checks that a file is replaced as a whole, not emptied first, and stays what it was otherwise.
+func TestWriteReplacesTheFile(t *testing.T) {
+	f := newFixture(t)
+	path := filepath.Join(f.repo, "run.sh")
+	writeT(t, path, "old\n")
+	if err := os.Chmod(path, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := path
+	if runtime.GOOS != "windows" {
+		link = filepath.Join(f.repo, "link.sh")
+		if err := os.Symlink("run.sh", link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.file(protocol.GitHostWrite, link, []byte("new\n")...); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Lstat(path)
+	if err != nil || after.Mode() != before.Mode() || os.SameFile(before, after) {
+		t.Fatalf("the file is %v after %v, %v", after.Mode(), before.Mode(), err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "new\n" {
+		t.Fatalf("content = %q, %v", data, err)
+	}
+	if info, err := os.Lstat(link); err != nil || link != path && info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link became %v, %v", info.Mode(), err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(f.repo, ".kaji-*")); len(left) > 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		return
+	}
+	// A folder closed to new files does not keep a file in it from being written, and a file closed to writing stays as it is.
+	if err := os.Chmod(f.repo, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.file(protocol.GitHostWrite, path, []byte("newer\n")...)
+	_ = os.Chmod(f.repo, 0o755)
+	if data, _ := os.ReadFile(path); err != nil || string(data) != "newer\n" {
+		t.Fatalf("in a closed folder: %q, %v", data, err)
+	}
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.file(protocol.GitHostWrite, path, 'x'); err == nil {
+		t.Fatal("a read-only file was replaced")
+	}
+}
+
+func TestRemoteCommandsAskNothing(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("GIT_SSH_COMMAND", "")
+	t.Setenv("GIT_SSH", "")
+	gitT(t, f.repo, "config", "core.sshCommand", "ssh -i key")
+	if got := remoteEnv(f.ctx, "windows", f.repo); !slices.Equal(got, []string{"GIT_SSH_COMMAND=ssh -i key -o BatchMode=yes"}) {
+		t.Fatalf("on Windows: %q", got)
+	}
+	if got := remoteEnv(f.ctx, "linux", f.repo); len(got) != 0 {
+		t.Fatalf("elsewhere: %q", got)
+	}
+	if !reachesRemote("git fetch") || reachesRemote("git commit") || reachesRemote("") {
+		t.Fatal("the wrong commands are taken to reach a remote")
 	}
 }
