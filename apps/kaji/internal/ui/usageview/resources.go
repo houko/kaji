@@ -52,13 +52,13 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 		_ = app.ServerInfo.Get()
 		cx.Untrack(res.RefreshSnapshot)
 	})
-	groups := func() []state.ResourceGroup {
+	groups := core.NewMemoFunc(cx, func() []state.ResourceGroup {
 		snap := res.Snapshot.Get()
 		if snap == nil {
 			return nil
 		}
 		return state.GroupResourceUsage(snap.Usage, app.Workspaces.Get(), app.Projects.Get(), res.Sort.Get())
-	}
+	}, nil).Get
 	return core.View{
 		TestID: "usage-resources",
 		Style:  core.Style{Gap: 14},
