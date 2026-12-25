@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/scripts"
 	"github.com/yldm-ai/kaji/packages/daemon/workflows"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -351,6 +352,26 @@ func (d *Daemon) prepareRestart(wait time.Duration) protocol.DaemonPrepareRestar
 		}
 	}
 }
+
+// Drain closes the daemon for its successor once nothing runs that this would cut short, and keeps the scripts it started running, which the successor adopts (see scripts.Manager.Adopt). Turns and terminals go on in their worker processes. A daemon that stays busy for wait goes on as before, and Ready is false.
+func (d *Daemon) Drain(wait time.Duration) protocol.DaemonPrepareRestartResponse {
+	resp := d.prepareRestart(wait)
+	if !resp.Ready {
+		return resp
+	}
+	d.scripts.HandOver()
+	d.mu.Lock()
+	d.draining = true
+	d.mu.Unlock()
+	d.Close()
+	return resp
+}
+
+// OwnScripts returns the scripts this daemon started, for the daemon that took over from it.
+func (d *Daemon) OwnScripts() []scripts.Snapshot { return d.scripts.Own() }
+
+// StopScripts ends the scripts a drained daemon kept.
+func (d *Daemon) StopScripts() { d.scripts.StopOwn() }
 
 func (d *Daemon) armRestartHoldGrace() {
 	g := &d.gate

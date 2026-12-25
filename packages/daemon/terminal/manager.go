@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -69,6 +70,7 @@ type Manager struct {
 	nextSlot       uint8
 	onUpdate       func(protocol.TerminalInfo)
 	workerBin      string
+	workerLink     workerlink.Dialer
 	workerBaseArgs []string
 	stateDir       string
 	activityURL    string
@@ -82,6 +84,13 @@ func NewManager(onUpdate func(protocol.TerminalInfo)) *Manager {
 		nextSlot: 1,
 		onUpdate: onUpdate,
 	}
+}
+
+// SetWorkerLink sets how detached PTY workers are reached; by default directly. Call it before RestoreDetached.
+func (m *Manager) SetWorkerLink(link workerlink.Dialer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.workerLink = link
 }
 
 // SetWorkerLauncher enables detached PTY workers that survive daemon restarts.
@@ -195,7 +204,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	if m.nextSlot == 0 {
 		m.nextSlot = 1
 	}
-	workerBin := m.workerBin
+	workerBin, workerLink := m.workerBin, m.workerLink
 	workerArgs := append([]string(nil), m.workerBaseArgs...)
 	stateDir := m.stateDir
 	activityURL := m.activityURL
@@ -244,7 +253,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		err  error
 	)
 	if workerBin != "" && stateDir != "" {
-		proc, err = spawnDetachedWorker(workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: named})
+		proc, err = spawnDetachedWorker(workerLink, workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: named})
 	}
 	if proc == nil {
 		proc, err = startPTY(shell, args, req.Cwd, env, rows, cols)

@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
@@ -50,6 +51,8 @@ type runningScript struct {
 	stopped   chan struct{} // closed once the process group is gone
 	failures  int
 	startedAt time.Time
+	// adopted marks a script another daemon started and waits for (see Adopt).
+	adopted bool
 }
 
 // Manager discovers workspace scripts (kaji.yaml / paseo.json / package.json) and runs them with service port allocation, peer service env, process-group shutdown and health probes.
@@ -71,6 +74,15 @@ type Manager struct {
 	redactor func(workspaceID string) *secrets.Redactor
 	// workspaceDir finds a workspace's directory, "" when there is none.
 	workspaceDir func(workspaceID string) string
+	// handedOver stops updates and redaction: another daemon shows the scripts now, and the store behind both is closed.
+	handedOver atomic.Bool
+}
+
+// notify tells the daemon about a script's new state.
+func (m *Manager) notify(st protocol.ScriptStatus) {
+	if m.onUpdate != nil && !m.handedOver.Load() {
+		m.onUpdate(st)
+	}
 }
 
 // SetOutputRedactor installs the masking applied to every script's output. Call it before any script starts.
@@ -91,6 +103,10 @@ func (m *Manager) secretsOf(rs *runningScript) *secrets.Redactor {
 
 // outputTail is the end of a script's output as clients see it, secrets masked. The caller holds rs.mu.
 func (m *Manager) outputTail(rs *runningScript) string {
+	if m.handedOver.Load() {
+		// Nobody sees it: the daemon that adopted the script reads the output itself and redacts it.
+		return ""
+	}
 	return tailString(m.secretsOf(rs).Redact(rs.output.String()), 4000)
 }
 
@@ -422,7 +438,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	if IsService(*target) && port > 0 {
 		rs.status.Health = protocol.ScriptHealthPending
 	}
-	writer := &scriptLogWriter{m: m, rs: rs, onUpdate: m.onUpdate}
+	writer := &scriptLogWriter{m: m, rs: rs}
 	cmd.Stdout = writer
 	cmd.Stderr = writer
 
@@ -438,9 +454,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	m.mu.Lock()
 	m.running[key] = rs
 	m.mu.Unlock()
-	if m.onUpdate != nil {
-		m.onUpdate(rs.status)
-	}
+	m.notify(rs.status)
 	if rs.status.Health != "" {
 		m.monitorOnce.Do(func() { go m.monitor() })
 	}
@@ -464,9 +478,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		rs.status.OutputTail = m.outputTail(rs)
 		st := rs.status
 		rs.mu.Unlock()
-		if m.onUpdate != nil {
-			m.onUpdate(st)
-		}
+		m.notify(st)
 	}()
 
 	rs.mu.Lock()
@@ -789,11 +801,18 @@ func (m *Manager) planServicePort(workspaceID, cwd, scriptID string, configs []p
 }
 
 // StopAll terminates every running script and waits for their process groups to exit.
-func (m *Manager) StopAll() {
+func (m *Manager) StopAll() { m.stopMatching(func(*runningScript) bool { return true }) }
+
+// StopOwn is StopAll for the scripts this manager started, leaving adopted ones to the daemon that adopted them next.
+func (m *Manager) StopOwn() { m.stopMatching(func(rs *runningScript) bool { return !rs.adopted }) }
+
+func (m *Manager) stopMatching(match func(*runningScript) bool) {
 	m.mu.RLock()
 	list := make([]*runningScript, 0, len(m.running))
 	for _, rs := range m.running {
-		list = append(list, rs)
+		if match(rs) {
+			list = append(list, rs)
+		}
 	}
 	m.mu.RUnlock()
 	waits := make([]<-chan struct{}, 0, len(list))
@@ -848,8 +867,8 @@ func (m *Manager) pollHealth() {
 			ctx, cancel := context.WithTimeout(context.Background(), healthProbeTimeout*2)
 			ok := m.probe(ctx, cfg, port)
 			cancel()
-			if st, changed := rs.recordProbe(ok); changed && m.onUpdate != nil {
-				m.onUpdate(st)
+			if st, changed := rs.recordProbe(ok); changed {
+				m.notify(st)
 			}
 		}(rs)
 	}
@@ -905,9 +924,8 @@ func probeService(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
 }
 
 type scriptLogWriter struct {
-	m        *Manager
-	rs       *runningScript
-	onUpdate func(protocol.ScriptStatus)
+	m  *Manager
+	rs *runningScript
 }
 
 func (w *scriptLogWriter) Write(p []byte) (int, error) {
@@ -920,9 +938,7 @@ func (w *scriptLogWriter) Write(p []byte) (int, error) {
 	w.rs.status.OutputTail = w.m.outputTail(w.rs)
 	st := w.rs.status
 	w.rs.mu.Unlock()
-	if w.onUpdate != nil {
-		w.onUpdate(st)
-	}
+	w.m.notify(st)
 	return len(p), nil
 }
 

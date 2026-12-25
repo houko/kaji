@@ -25,6 +25,7 @@ func newDaemonCmd() *cobra.Command {
 
 	var listen, webUIDir string
 	var desktopManaged, serviceManaged, webUI, practice bool
+	var member daemoncmd.MemberFlags
 	runCmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run the Kaji daemon in the foreground",
@@ -32,9 +33,15 @@ func newDaemonCmd() *cobra.Command {
 			if listen == "" {
 				listen = os.Getenv("KAJI_LISTEN")
 			}
+			if member.Base == "" && !desktopManaged && !practice && daemoncmd.ClusterSupported {
+				return daemoncmd.RunDaemon(listen, serviceManaged, webUI, webUIDir)
+			}
 			webHandler, err := resolveWebUI(webUI, webUIDir)
 			if err != nil {
 				return err
+			}
+			if member.Base != "" {
+				return daemoncmd.RunDaemonMember(member, listen, serviceManaged, webHandler)
 			}
 			return daemoncmd.RunDaemonForeground(listen, desktopManaged, serviceManaged, webHandler, practice)
 		},
@@ -45,6 +52,7 @@ func newDaemonCmd() *cobra.Command {
 	_ = runCmd.Flags().MarkHidden("desktop-managed")
 	runCmd.Flags().BoolVar(&serviceManaged, "service-managed", false, "Mark the daemon as run by launchd or systemd (`kaji daemon service install`)")
 	_ = runCmd.Flags().MarkHidden("service-managed")
+	member.Register(runCmd.Flags())
 	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the bundled web UI at the daemon's HTTP origin ($KAJI_WEB_UI_ENABLED)")
 	runCmd.Flags().StringVar(&webUIDir, "web-ui-dir", "", "Serve the web UI from this `nsgo build -target web` directory ($KAJI_WEB_UI_DIR)")
 

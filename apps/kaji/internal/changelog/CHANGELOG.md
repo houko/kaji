@@ -77,6 +77,9 @@ What changed since the first release.
 - The app reaches a computer at home through your own AnyTLS server, without a VPN or another app.
 - An older Kaji no longer replaces a newer daemon.
 - An SSH host you connect to for the first time is no longer reported as having changed its key.
+- A daemon that runs without the desktop app, on a Mac or Linux computer, installs new releases by itself while agents, terminals and scripts go on.
+- Settings shows the daemons of a computer with what each still runs, and updates, drains or rolls them back; `kaji cluster` does the same in a terminal.
+- An agent's ⋯ menu shows the worker process that runs it, with its version, what it does and its daemon; `kaji inspect` shows the same.
 - The host menu marks each computer that waits for you, and Settings names the computer a switch changes.
 - The desktop says why a computer does not answer and offers to try again.
 - Linux runs the daemon and the command line; the desktop app is for macOS and Windows.

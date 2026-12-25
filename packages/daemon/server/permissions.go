@@ -92,6 +92,7 @@ var inboundPermissions = map[string]permissionRequirement{
 
 	// Background work and provider subagents
 	protocol.MsgBackgroundWorkListReq:       reqReadOrHub,
+	protocol.MsgAgentWorkerReq:              reqWorkspaceRead,
 	protocol.MsgBackgroundWorkStopReq:       reqWorkspaceWrite,
 	protocol.MsgProviderSubagentsListReq:    reqReadOrHub,
 	protocol.MsgProviderSubagentTimelineReq: reqReadOrHub,
@@ -410,6 +411,11 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgKeepAwakeGetReq:                 reqDaemonRead,
 	protocol.MsgKeepAwakeSetReq:                 reqDaemonManage,
 	protocol.MsgDaemonBusyReq:                   reqDaemonRead,
+	protocol.MsgClusterStatusReq:                reqDaemonRead,
+	protocol.MsgHostLoadReq:                     reqDaemonRead,
+	protocol.MsgPlacementStatusReq:              reqDaemonRead,
+	protocol.MsgHostReserveReq:                  reqWorkspaceManage,
+	protocol.MsgClusterActionReq:                reqDaemonManage,
 	protocol.MsgDaemonPrepareRestartReq:         reqDaemonManage,
 	protocol.MsgDaemonPrepareRestartCancelReq:   reqDaemonManage,
 	protocol.MsgUnsubscribeReq:                  reqNone,
@@ -516,6 +522,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgPermissionResEvent:            reqWorkspaceRead,
 	protocol.MsgCheckoutStatusEvent:           reqWorkspaceRead,
 	protocol.MsgAgentPRRefsEvent:              reqWorkspaceRead,
+	protocol.MsgAgentWorkerEvent:              reqWorkspaceRead,
 	protocol.MsgTerminalUpdateEvent:           reqWorkspaceRead,
 	protocol.MsgScriptUpdateEvent:             reqWorkspaceRead,
 	protocol.MsgWorkspaceSetupProgressEvent:   reqWorkspaceRead,

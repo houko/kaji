@@ -9,12 +9,41 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
+
+// Latest returns the version of the newest published release. It reads where GitHub's page for it redirects, which needs no API access and has no hourly limit.
+func Latest(ctx context.Context) (string, error) {
+	return latest(ctx, "https://github.com/"+Repository+"/releases/latest")
+}
+
+func latest(ctx context.Context, page string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, page, nil)
+	if err != nil {
+		return "", err
+	}
+	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	to, err := resp.Location()
+	if err != nil {
+		return "", fmt.Errorf("newest kaji release: %s", resp.Status)
+	}
+	tag := Version(path.Base(to.Path))
+	if tag == "" {
+		return "", fmt.Errorf("newest kaji release: unexpected address %s", to)
+	}
+	return tag[1:], nil
+}
 
 // ForHost returns the release source of SSH host setup: it fetches the signed CLI of version for the host's platform into home's cache. It is nil for a development version, which has no release.
 func ForHost(home, version string) func(context.Context, sshtunnel.Platform) (*sshtunnel.LocalBinary, error) {

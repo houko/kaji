@@ -36,6 +36,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
 	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
+	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/plugins"
 	"github.com/yldm-ai/kaji/packages/daemon/power"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
@@ -53,9 +54,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/terminal"
 	"github.com/yldm-ai/kaji/packages/daemon/tunnels"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
+	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 	"github.com/yldm-ai/kaji/packages/daemon/workflows"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"golang.org/x/sync/singleflight"
 )
 
 var Version = "0.1.0.1"
@@ -69,12 +72,26 @@ type Options struct {
 	DesktopManaged bool
 	// ServiceManaged marks a daemon launched by launchd or systemd from `kaji daemon service install`.
 	ServiceManaged bool
-	WebUIHandler   http.Handler // optional embedded web client handler
+	// Listener takes the daemon's connections instead of a TCP port of its own; clients reach it at PublicAddr through the balancer process BalancerPID (see package cluster).
+	Listener    net.Listener
+	PublicAddr  string
+	BalancerPID int
+	// ClusterStatus reports the daemons behind the same balancer; nil without one.
+	ClusterStatus func() protocol.ClusterStatus
+	// ClusterAction starts an action on them. It returns before the action replaces this daemon.
+	ClusterAction func(protocol.ClusterActionRequest) error
+	// AdoptScripts reads the scripts of draining daemons, which this one shows and controls; nil without a balancer.
+	AdoptScripts scripts.Source
+	// WorkerLink connects to the processes that run agents and terminals; nil without a balancer.
+	WorkerLink   workerlink.Dialer
+	WebUIHandler http.Handler // optional embedded web client handler
 	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
 	ChangeRequestPollInterval time.Duration
 	// ResourceSampleInterval and ResourceThresholds override the host pressure sampler's 15s interval and default thresholds (tests).
 	ResourceSampleInterval time.Duration
 	ResourceThresholds     *resources.Thresholds
+	// MachineLoad overrides the machine status that placement measures (tests).
+	MachineLoad func() protocol.MachineStatus
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
 	// RemoteDesktopVideo replaces the video session's worker process (tests).
@@ -95,12 +112,13 @@ type Daemon struct {
 	files     *files.Service
 	providers *providers.Registry
 	// agentWorkers runs agent sessions in processes that outlive the daemon; nil where they are not available.
-	agentWorkers *agentworker.Host
-	agents       *agent.Manager
-	profiles     *profiles.Manager
-	terminals    *terminal.Manager
-	scripts      *scripts.Manager
-	schedules    *schedule.Runner
+	agentWorkers  *agentworker.Host
+	workerUpdates workerUpdates
+	agents        *agent.Manager
+	profiles      *profiles.Manager
+	terminals     *terminal.Manager
+	scripts       *scripts.Manager
+	schedules     *schedule.Runner
 	// boards keeps the Kanban boards and moves their cards as card agents work (see handlers_boards.go).
 	boards *boards.Dispatcher
 	// bots manages persistent Orca Bots, their memory/soul files, items, groups, Look Around, and webhooks (see handlers_bots.go).
@@ -124,6 +142,8 @@ type Daemon struct {
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
 	remoteVideoTickets *nettunnel.Service
+	gauge              *placement.Gauge
+	placing            singleflight.Group
 	conn               *connectedHostsState // connected clients, host links/routes, network tunnel
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
@@ -197,6 +217,8 @@ type Daemon struct {
 	unsubHook func()
 	startedAt time.Time
 	closed    bool
+	// draining keeps the running scripts when the daemon closes (see Drain).
+	draining bool
 
 	log     *slog.Logger
 	logFile *config.LogFile
@@ -287,6 +309,7 @@ func Start(opts Options) (*Daemon, error) {
 	d := &Daemon{
 		cfgMgr:           cfgMgr,
 		agentWorkers:     workers,
+		gauge:            placement.NewGauge(),
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
@@ -353,6 +376,7 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	if workerBin != "" {
 		d.terminals.SetWorkerLauncher(workerBin, []string{"_pty-worker"}, cfgMgr.HomeDir())
+		d.terminals.SetWorkerLink(opts.WorkerLink)
 		d.terminals.RestoreDetached()
 	}
 	d.scripts = scripts.NewManager(func(st protocol.ScriptStatus) {
@@ -458,6 +482,7 @@ func Start(opts Options) (*Daemon, error) {
 			d.broadcastSessionEvent(protocol.MsgAgentDeletedEvent, map[string]string{"agentId": agentID})
 		},
 	})
+	d.watchAgentWorkers()
 	d.cr.start()
 	d.startLocks()
 	d.scheduleSnoozeWake()
@@ -491,7 +516,10 @@ func Start(opts Options) (*Daemon, error) {
 	if addr == "" {
 		addr = "127.0.0.1:6767"
 	}
-	ln, err := net.Listen("tcp", addr)
+	ln := opts.Listener
+	if ln == nil {
+		ln, err = net.Listen("tcp", addr)
+	}
 	if err != nil {
 		d.logger().Error("daemon listen failed", "addr", addr, "err", err)
 		d.Close()
@@ -499,6 +527,9 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.listener = ln
 	d.listenAddr = ln.Addr().String()
+	if opts.Listener != nil {
+		d.listenAddr = opts.PublicAddr
+	}
 	d.configureAgentTools()
 	d.configureServiceBindHost()
 	d.scripts.SetListenHost(d.listenAddr)
@@ -506,6 +537,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
 	d.startConnectedHosts()
+	d.startPlacement()
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
 	mux.HandleFunc(protocol.WebhookPathPrefix, d.handleScheduleWebhook)
@@ -518,6 +550,12 @@ func Start(opts Options) (*Daemon, error) {
 		mux.Handle("/", opts.WebUIHandler)
 	} else {
 		mux.HandleFunc("/", d.handleIndex)
+	}
+
+	if opts.AdoptScripts != nil {
+		if err := d.scripts.Adopt(opts.AdoptScripts); err != nil {
+			d.logger().Warn("the scripts of draining daemons are not shown", "err", err)
+		}
 	}
 
 	if cred, err := cfgMgr.WriteLocalCredential(); err == nil {
@@ -541,6 +579,7 @@ func Start(opts Options) (*Daemon, error) {
 		ServiceManaged: opts.ServiceManaged,
 		StartedAt:      d.startedAt,
 		Executable:     daemonExecutable(),
+		BalancerPID:    opts.BalancerPID,
 	})
 
 	go func() {
@@ -659,7 +698,7 @@ func (d *Daemon) Close() {
 	if d.awake != nil {
 		d.awake.Close()
 	}
-	if d.scripts != nil {
+	if d.scripts != nil && !d.draining {
 		d.scripts.Close()
 	}
 	if d.terminals != nil {
@@ -671,7 +710,9 @@ func (d *Daemon) Close() {
 		cancel()
 	}
 	if d.cfgMgr != nil {
-		d.cfgMgr.ClearPIDIfOwned(os.Getpid(), d.startedAt)
+		if d.opts.BalancerPID == 0 {
+			d.cfgMgr.ClearPIDIfOwned(os.Getpid(), d.startedAt)
+		}
 		d.cfgMgr.DeleteLocalCredential()
 	}
 	d.stopSnoozeWake()
@@ -1007,6 +1048,9 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			StudioProfile:           true,
 			TerminalsSurviveRestart: d.terminals.SurvivesRestart(),
 			UpdateGate:              true,
+			Cluster:                 true,
+			AgentWorker:             d.agentWorkers != nil,
+			Placement:               true,
 			RemoteDesktop:           true,
 			RemoteDesktopVideo:      d.remoteVideo != nil,
 			ProjectIcons:            true,
@@ -1408,12 +1452,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		req = d.applyIssuePrompt(ctx, req)
 		req.CreatedBy = workspaceCreator(client)
-		if strings.TrimSpace(req.IdempotencyKey) != "" {
-			resp, err := d.createWorkspaceKeyed(ctx, client, req)
-			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, resp, err)
-			return
+		create := d.createWorkspaceHere
+		if req.Placement != nil {
+			create = d.placeWorkspace
 		}
-		resp, err := d.createWorkspace(ctx, req)
+		resp, err := create(ctx, client, req)
 		d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, resp, err)
 
 	case protocol.MsgCreateDemoWorkspaceReq:
@@ -2139,13 +2182,18 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.agentWorkers != nil {
 			status["workers"] = d.agentWorkers.Count()
 		}
+		if d.opts.ClusterStatus != nil {
+			status["cluster"] = d.clusterStatus()
+		}
 		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, status, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		var next protocol.DaemonConfig
+		// A client that predates auto_update or placement sends the config without it, which must not change it.
+		current := d.cfgMgr.Config()
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement}
 		if err := json.Unmarshal(sm.Data, &next); err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
 			return
@@ -2208,7 +2256,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}
@@ -2467,7 +2515,7 @@ func startAgentWorkers(workerBin, home string, opts Options) *agentworker.Host {
 	if workerBin == "" || opts.StudioPractice {
 		return nil
 	}
-	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), Version: Version})
+	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), Version: Version, Link: opts.WorkerLink})
 	if err != nil {
 		log.Printf("agent sessions run in the daemon: %v", err)
 		return nil

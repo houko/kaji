@@ -45,7 +45,13 @@ type client struct {
 	subagents  map[string]bool
 	detached   bool
 	over       bool
-	gone       chan struct{}
+	// unclaimed are the turns of state nobody has taken up or discarded yet.
+	unclaimed map[string]bool
+	// activity is what the worker does, and idleSince when it became idle, as Status shows them.
+	activity  activity
+	idleSince time.Time
+	startedAt time.Time
+	gone      chan struct{}
 }
 
 type clientTurn struct {
@@ -66,7 +72,7 @@ func newClient(h *Host, agentID string, nc net.Conn) *client {
 	c := &client{
 		host: h, agentID: agentID,
 		turns: make(map[string]*clientTurn), discarded: make(map[string]bool), asks: make(map[string]context.CancelFunc),
-		subagents: make(map[string]bool), gone: make(chan struct{}),
+		subagents: make(map[string]bool), unclaimed: make(map[string]bool), gone: make(chan struct{}),
 	}
 	c.cond = sync.NewCond(&c.mu)
 	c.conn = stdiorpc.New(nc, nc, stdiorpc.Options{Name: "agent worker", Handle: c.receive})
@@ -79,10 +85,20 @@ func (c *client) begin() {
 	for _, id := range c.state.Subagents {
 		c.subagents[id] = true
 	}
+	for _, t := range c.state.Turns {
+		c.unclaimed[t.ID] = true
+	}
+	c.activity, c.idleSince, c.startedAt = c.activityLocked(), c.state.IdleSince, processStart(c.state.PID)
 	providers.SetHarnessProcesses(c.agentID, c.state.Harness)
 	go c.run()
 	go func() {
 		<-c.conn.Drained()
+		if !c.isDetached() && c.host.opts.Link.Down() {
+			// The worker goes on, and this daemon is about to end.
+			c.host.Detach()
+			c.detach()
+			return
+		}
 		c.end()
 	}()
 }
@@ -212,9 +228,11 @@ func (c *client) register(ctx context.Context, req providers.TurnRequest, sink p
 	t := newClientTurn(ctx, req, sink)
 	c.mu.Lock()
 	c.turns[t.id] = t
+	delete(c.unclaimed, t.id)
 	c.session = &t.req
 	c.cond.Broadcast()
 	c.mu.Unlock()
+	c.noteActivity()
 	return t
 }
 
@@ -223,8 +241,10 @@ func (c *client) registerResumed(ctx context.Context, req providers.TurnRequest,
 	t := newClientTurn(ctx, req, sink)
 	c.mu.Lock()
 	c.turns[t.id] = t
+	delete(c.unclaimed, t.id)
 	c.cond.Broadcast()
 	c.mu.Unlock()
+	c.noteActivity()
 	return t
 }
 
@@ -259,6 +279,7 @@ func (c *client) unregister(t *clientTurn) {
 	c.mu.Lock()
 	delete(c.turns, t.id)
 	c.mu.Unlock()
+	c.noteActivity()
 }
 
 // wait blocks until the turn's outcome was delivered. Canceling ctx asks the worker to stop the turn, which then reports its cancellation.
@@ -327,8 +348,10 @@ func (c *client) steer(t *clientTurn) (unsent []string) {
 func (c *client) discard(turnID string) {
 	c.mu.Lock()
 	c.discarded[turnID] = true
+	delete(c.unclaimed, turnID)
 	c.cond.Broadcast()
 	c.mu.Unlock()
+	c.noteActivity()
 	c.tell(methodSettle, turnParams{TurnID: turnID})
 }
 
@@ -391,6 +414,7 @@ func (c *client) apply(e entry, turn *clientTurn, session *providers.TurnRequest
 		c.mu.Lock()
 		c.background = len(e.Background)
 		c.mu.Unlock()
+		c.noteActivity()
 		if session.Background != nil {
 			session.Background.OnBackgroundWork(e.Background)
 		}
@@ -403,6 +427,7 @@ func (c *client) apply(e entry, turn *clientTurn, session *providers.TurnRequest
 				c.subagents[ev.ID] = true
 			}
 			c.mu.Unlock()
+			c.noteActivity()
 		}
 		if session.Background != nil {
 			session.Background.OnSubagent(*e.Subagent)
@@ -508,7 +533,9 @@ func (c *client) beginAutonomous(turnID string, session *providers.TurnRequest) 
 	if !ok {
 		c.mu.Lock()
 		c.discarded[turnID] = true
+		delete(c.unclaimed, turnID)
 		c.mu.Unlock()
+		c.noteActivity()
 	}
 	c.tell(methodAnswer, answerParams{AskID: turnID, Accepted: ok})
 }

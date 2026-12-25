@@ -400,6 +400,8 @@ type HomeState struct {
 	// Worktree is whether a dispatched task gets its own worktree; it follows the project's last choice until the user flips it.
 	Worktree       *core.Signal[bool]
 	worktreeChosen bool
+	// Automatic lets the daemon choose the host of a task with its own worktree (Placed).
+	Automatic *core.Persisted[bool]
 	// Count is how many agents a dispatched task starts: more than one launches an arena of that many lanes.
 	Count *core.Signal[int]
 	// Config is the new agent's provider, model and mode; it follows the create-agent preferences until the user picks.
@@ -450,6 +452,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
+		Automatic:      core.NewPersisted(cx, "kaji.home.automatic-host", true, core.PersistOptions{}),
 		Count:          core.NewSignal(cx, 1),
 		Config:         core.NewSignalFunc(cx, protocol.AgentConfig{}, nil),
 		selected:       core.NewSignal(cx, ""),
@@ -1011,6 +1014,32 @@ func (h *HomeState) PickProject(path string) {
 func (h *HomeState) SetWorktree(on bool) {
 	h.worktreeChosen = true
 	h.Worktree.Set(on)
+}
+
+// CanPlace reports whether the active daemon can choose between several hosts (tracked).
+func (h *HomeState) CanPlace() bool {
+	if !h.app.ServerInfo.Get().Features.Placement {
+		return false
+	}
+	p := h.Project()
+	return p != nil && p.IsGitRepo && slices.ContainsFunc(h.app.HubHosts.Get(), func(c protocol.ConnectedHost) bool { return !c.Disabled })
+}
+
+// Placed reports whether the daemon chooses the host of the next task (tracked). A task that works in the project folder itself, or as an arena beside others, stays on the active host.
+func (h *HomeState) Placed() bool {
+	return h.CanPlace() && h.Automatic.Get() && h.Worktree.Get() && h.Count.Get() == 1
+}
+
+// SetAutomatic turns the choice by the daemon on or off. Turning it on gives the task its own worktree, without which it could not leave this host.
+func (h *HomeState) SetAutomatic(on bool) {
+	if err := h.Automatic.Set(on); err != nil {
+		h.app.NotifyError(err.Error())
+		return
+	}
+	if on {
+		h.SetWorktree(true)
+		h.Count.Set(1)
+	}
 }
 
 // SetDefaultProvider starts new tasks with this provider and its saved model preferences. Keep following availability as the host's inventory changes.

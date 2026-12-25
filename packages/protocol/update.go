@@ -87,3 +87,44 @@ func (c UpdateRestartWindowConfig) EffectiveMaxPerDay() int {
 	}
 	return DefaultUpdateRestartsPerDay
 }
+
+// DefaultAutoUpdateMinutes and MinAutoUpdateMinutes are the default and the shortest interval between two looks for a newer release.
+const (
+	DefaultAutoUpdateMinutes = 15
+	MinAutoUpdateMinutes     = 5
+)
+
+// AutoUpdateConfig is DaemonConfig.AutoUpdate.
+type AutoUpdateConfig struct {
+	Enabled bool `json:"enabled" yaml:"enabled"`
+	// IntervalMinutes is the time between two looks for a newer release; 0 uses DefaultAutoUpdateMinutes.
+	IntervalMinutes int `json:"intervalMinutes,omitempty" yaml:"interval_minutes,omitempty"`
+}
+
+// Interval returns the time between two looks for a newer release, never less than MinAutoUpdateMinutes.
+func (c AutoUpdateConfig) Interval() time.Duration {
+	if c.IntervalMinutes <= 0 {
+		return DefaultAutoUpdateMinutes * time.Minute
+	}
+	return time.Duration(max(c.IntervalMinutes, MinAutoUpdateMinutes)) * time.Minute
+}
+
+// Auto-update states.
+const (
+	AutoUpdateChecking   = "checking"   // looks for a release because a client asked for it
+	AutoUpdateOff        = "off"        // disabled in config.yaml
+	AutoUpdatePinned     = "pinned"     // a local build is selected with `kaji daemon swap`
+	AutoUpdateCurrent    = "current"    // the newest release runs
+	AutoUpdateWaiting    = "waiting"    // work runs that no worker process holds; tried again soon
+	AutoUpdateInstalling = "installing" // the newer daemon is downloaded, tried out or taking over
+	AutoUpdateFailed     = "failed"     // the newest release did not work here and is skipped
+	AutoUpdateError      = "error"      // the look for a release failed; tried again later
+)
+
+// AutoUpdateStatus says what a standalone daemon's updater does.
+type AutoUpdateStatus struct {
+	State     string     `json:"state"`
+	Latest    string     `json:"latest,omitempty"`
+	Detail    string     `json:"detail,omitempty"`
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+}

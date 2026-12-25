@@ -332,6 +332,9 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
 		Face: homeChip(cx, "home-host-face", lucide.Server, func() string {
+			if app.Home.Placed() {
+				return locales.HomeAutomatic(cx)
+			}
 			id := app.ActiveHostID.Get()
 			for _, host := range app.Hosts.Get() {
 				if host.ID == id {
@@ -341,12 +344,24 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 			return id
 		}),
 		Children: []core.Node{
+			// The least loaded of the active host and the ones it is connected to.
+			core.Show{When: app.Home.CanPlace, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:   "home-host-automatic",
+					TextFunc: func() string { return locales.HomeAutomatic(cx) },
+					Checked:  app.Home.Placed,
+					OnSelect: func() { app.Home.SetAutomatic(true) },
+				}
+			}},
 			core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 				return motion.MenuItem{
 					TestID:   "home-host-" + item().ID,
 					TextFunc: func() string { return nonEmptyStr(item().Name, item().ID) },
-					Checked:  func() bool { return app.ActiveHostID.Get() == item().ID },
+					Checked:  func() bool { return app.ActiveHostID.Get() == item().ID && !app.Home.Placed() },
 					OnSelect: func() {
+						if core.Untracked(cx, app.Home.CanPlace) {
+							app.Home.SetAutomatic(false)
+						}
 						if host := item(); host.ID != app.ActiveHostID.GetUntracked() {
 							go app.ConnectHost(host)
 						}
