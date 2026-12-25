@@ -181,6 +181,28 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 		return maps[key]
 	}
 	wallPanels := map[string]int{}
+	const (
+		flagChecked uint8 = 1 << iota
+		flagDual
+		flagKiosk
+	)
+	objFlags := make(map[string]uint8, 64)
+	getObjFlags := func(obj string) uint8 {
+		if fl, ok := objFlags[obj]; ok {
+			return fl
+		}
+		fl := flagChecked
+		if n := scene.Objects[obj]; n != nil {
+			if n.FindByName("monitor_dual_bare") != nil {
+				fl |= flagDual
+			}
+			if n.FindByName("kiosk") != nil {
+				fl |= flagKiosk
+			}
+		}
+		objFlags[obj] = fl
+		return fl
+	}
 	officeParts(scene, func(d *scenemodel.Drawable, i int, name string) {
 		p := &d.Parts[i]
 		m := &p.Material
@@ -189,6 +211,12 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 		board := name == "snow" && scale.X > 2 && scale.Y > 1 && strings.HasPrefix(d.Node.Name, "decor.") && (room == "design" || room == "product" || room == "support")
 		parent := d.Node.Parent()
 		isDoor := parent != nil && (parent.Name == "lift0Left" || parent.Name == "lift0Right" || parent.Name == "lift1Left" || parent.Name == "lift1Right")
+		var screenBounds math3d.AABB
+		isScreen := board
+		if !isScreen && (name == "screen" || (name == "screenoff" && (room == "engineering" || room == "data"))) {
+			screenBounds = p.Mesh.Bounds()
+			isScreen = screenBounds.Size().Y*scale.Y > .11
+		}
 		kind := ""
 		switch {
 		case room == "floor" && isDoor:
@@ -211,8 +239,9 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 				u := (v.X - bounds.Min.X) / bounds.Size().X
 				p.Mesh.UVs[j] = math3d.Vec2{X: start + u*.5, Y: (v.Y - bounds.Min.Y) / bounds.Size().Y}
 			}
-		case board || (name == "screen" || (name == "screenoff" && (room == "engineering" || room == "data"))) && p.Mesh.Bounds().Size().Y*scale.Y > .11:
+		case isScreen:
 			content := room
+			flags := getObjFlags(d.Object)
 			if strings.HasPrefix(d.Object, "room_") && d.Node.Name != "screen" && room != "meeting" {
 				// The release countdown uses physical digits.
 				if room == "launch" {
@@ -234,7 +263,7 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 					content = "data"
 				}
 				wallPanels[room]++
-			} else if scene.Objects[d.Object].FindByName("monitor_dual_bare") != nil {
+			} else if flags&flagDual != 0 {
 				content = "data"
 				if room == "data" || room == "product" {
 					content = "engineering"
@@ -244,7 +273,7 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 				content = "gallery"
 			}
 			// The kiosk that stands in for the arcade cabinet plays the company's demo; on a lobby pedestal it shows the product on a device.
-			if scene.Objects[d.Object].FindByName("kiosk") != nil {
+			if flags&flagKiosk != 0 {
 				content = "play"
 				if room == "lobby" {
 					content = "device"
@@ -259,14 +288,16 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 			m.Emissive = vec{}
 			m.Unlit = true
 			// Screen meshes can be atlas-mapped or unwrapped at different rotations.
-			bounds := p.Mesh.Bounds()
-			span := bounds.Size()
+			if board {
+				screenBounds = p.Mesh.Bounds()
+			}
+			span := screenBounds.Size()
 			if span.X <= 0 || span.Y <= 0 {
 				return
 			}
 			p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
 			for j, pos := range p.Mesh.Positions {
-				p.Mesh.UVs[j] = math3d.Vec2{X: (pos.X - bounds.Min.X) / span.X, Y: 1 - (pos.Y-bounds.Min.Y)/span.Y}
+				p.Mesh.UVs[j] = math3d.Vec2{X: (pos.X - screenBounds.Min.X) / span.X, Y: 1 - (pos.Y-screenBounds.Min.Y)/span.Y}
 			}
 		case !gameKind(company) && strings.HasPrefix(d.Object, "room_") && characterArt(d.Node.Name) && m.BaseColorTexture != nil:
 			// Another company type hangs its own posters in the game studio's character art frames, keeping each frame's shape.

@@ -68,3 +68,25 @@ func TestOpenScopeDirectParity(t *testing.T) {
 		t.Fatalf("openScope fallback failed: %v", err)
 	}
 }
+
+func TestWithinPathFastPathParity(t *testing.T) {
+	cases := [][2]string{
+		{"/a/b/c", "/a/b"},
+		{"/a/b", "/a/b"},
+		{"/a/bc", "/a/b"},
+		{"/a", "/a/b"},
+		{"/a/b/c", "/"},
+		{"/", "/"},
+		{"/a/b/..", "/a/b"},
+		{"/a/b/../c", "/a/b"},
+		{"/a/b/", "/a/b"},
+	}
+	for _, tc := range cases {
+		got := within(tc[0], tc[1])
+		rel, err := filepath.Rel(tc[1], tc[0])
+		want := err == nil && filepath.IsLocal(rel)
+		if got != want {
+			t.Errorf("within(%q, %q) = %v, want %v", tc[0], tc[1], got, want)
+		}
+	}
+}

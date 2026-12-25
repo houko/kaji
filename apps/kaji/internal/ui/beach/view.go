@@ -65,6 +65,22 @@ func (w walk) camera(width, height float32) *scene3d.Camera {
 	return cam
 }
 
+// viewProj builds the perspective view-projection matrix on the stack with zero heap allocations.
+func (w walk) viewProj(width, height, sy, cy float32) (math3d.Mat4, point) {
+	pos := w.pos
+	extra := max(0, 1.24*height/width-1) * 6.4
+	pos.Z += extra
+	pos.Y += extra * .32
+	cam := scene3d.Camera{
+		Pos:        pos,
+		Rot:        math3d.QuatIdentity(),
+		Projection: scene3d.PerspectiveProjection(.96, width/height, .05, 400),
+		LayerMask:  scene3d.LayerAll,
+	}
+	cam.LookAt(pos.Add(point{X: sy, Y: -.17 - w.tilt, Z: -cy}), point{Y: 1})
+	return cam.ViewProj(), pos
+}
+
 func (w *walk) tap(x, y, width, height float32) {
 	if width <= 0 || height <= 0 {
 		return

@@ -123,3 +123,50 @@ func TestMatchWorkspaceSymlinksAndNested(t *testing.T) {
 		}
 	}
 }
+
+func TestSortAndDedupeAndLsofParsing(t *testing.T) {
+	raw := []byte("p101\ncnode\nn127.0.0.1:3000 (LISTEN)\nn[::1]:3000\np202\ncgo\nn*:8080\n")
+	parsed := parseLsofPorts(raw)
+	if len(parsed) != 3 {
+		t.Fatalf("parsed %d ports, want 3: %+v", len(parsed), parsed)
+	}
+	deduped := SortAndDedupe(append(parsed, protocol.ListeningPort{Port: 0, PID: 1}))
+	if len(deduped) != 2 || deduped[0].Port != 3000 || deduped[0].PID != 101 || deduped[1].Port != 8080 {
+		t.Fatalf("unexpected deduped: %+v", deduped)
+	}
+	cwds := make(map[int]string)
+	parseLsofCwds([]byte("p101\nn/tmp/app\np202\nn/tmp/api\n"), cwds)
+	if cwds[101] != "/tmp/app" || cwds[202] != "/tmp/api" {
+		t.Fatalf("unexpected cwds: %+v", cwds)
+	}
+}
+
+func BenchmarkSortAndDedupe(b *testing.B) {
+	in := make([]protocol.ListeningPort, 64)
+	for i := range in {
+		in[i] = protocol.ListeningPort{Port: 3000 + (63-i)%32, PID: 1000 + i%16, Process: "node"}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		out := SortAndDedupe(in)
+		if len(out) == 0 {
+			b.Fatal("empty")
+		}
+	}
+}
+
+func BenchmarkParseLsofPorts(b *testing.B) {
+	var raw []byte
+	for i := 0; i < 40; i++ {
+		raw = append(raw, "p12345\ncnode\nn127.0.0.1:3000 (LISTEN)\n"...)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		out := parseLsofPorts(raw)
+		if len(out) != 40 {
+			b.Fatalf("got %d", len(out))
+		}
+	}
+}
