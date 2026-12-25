@@ -198,7 +198,8 @@ func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseReque
 		return "", NewCheckoutError(protocol.CheckoutErrNotAllowed, "Cannot merge a branch into itself")
 	}
 	hasLocal := s.refExists(ctx, cwd, "refs/heads/"+base)
-	if !hasLocal && !s.refExists(ctx, cwd, "refs/remotes/origin/"+base) {
+	origin := strings.TrimSpace(runGitOut(ctx, cwd, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+base))
+	if !hasLocal && origin == "" {
 		return "", NewCheckoutError(protocol.CheckoutErrNotAllowed, "branch not found: "+base)
 	}
 	if req.RequireCleanTarget {
@@ -230,8 +231,8 @@ func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseReque
 		if _, err := runGit(rctx, operationCwd, "checkout", current, "--"); err != nil && s.CurrentBranch(rctx, operationCwd) != current {
 			return err
 		}
-		if failed && !hasLocal {
-			// The checkout made the local branch from origin's.
+		if failed && !hasLocal && s.BranchCommit(rctx, operationCwd, base) == origin {
+			// The checkout made the local branch from origin's. One that has moved since holds a commit that must stay.
 			_, _ = runGit(rctx, operationCwd, "branch", "-D", "--", base)
 		}
 		return nil
@@ -387,6 +388,9 @@ func (s *Service) undoMerge(ctx context.Context, cwd, head, other string, clean 
 	ofGit := errors.As(mergeErr, &ge)
 	left, note := "", ""
 	if now := headCommit(ctx, cwd); now != head {
+		if ofGit && errors.Is(ge.err, context.DeadlineExceeded) && s.mergeMade(ctx, cwd, head, other, ge.args[0]) {
+			return fmt.Errorf("the merge is done, as commit %s in %s, but a hook that git runs after it did not finish: %w", shortID(now), cwd, mergeErr)
+		}
 		left = fmt.Sprintf("; the commit %s, which was made in %s meanwhile, stays", shortID(now), cwd)
 	}
 	// Without a MERGE_HEAD the merge was a squash, whose commit failed, or was stopped. Any other command that fails without a conflict has changed nothing.
@@ -415,6 +419,17 @@ func (s *Service) undoMerge(ctx context.Context, cwd, head, other string, clean 
 		return errors.New(mergeErr.Error() + left + note)
 	}
 	return mergeErr
+}
+
+// mergeMade reports whether git had already committed the merge of other onto head in cwd when it was stopped in command, which is merge, or commit for a squash. Its last hooks run after that.
+func (s *Service) mergeMade(ctx context.Context, cwd, head, other, command string) bool {
+	switch command {
+	case "merge":
+		return s.IsAncestor(ctx, cwd, other, "HEAD")
+	case "commit":
+		return strings.TrimSpace(runGitOut(ctx, cwd, "rev-parse", "HEAD^@")) == head && !s.HasStagedChanges(ctx, cwd)
+	}
+	return false
 }
 
 // changedNames lists the files git diff reports with args, relative to the repository root. A renamed file is listed under both names.
@@ -569,6 +584,20 @@ func (s *Service) RenameBranch(ctx context.Context, cwd, newName string) (string
 // BranchCommit is the commit local branch name points at, or "" when there is no such branch.
 func (s *Service) BranchCommit(ctx context.Context, cwd, name string) string {
 	return strings.TrimSpace(runGitOut(ctx, cwd, "rev-parse", "--verify", "--quiet", "refs/heads/"+name))
+}
+
+// ownWorkRe matches what git logs for a commit made in a checkout. A fast-forward, a reset and a switch take over commits that exist already.
+var ownWorkRe = regexp.MustCompile(`^(?:commit|cherry-pick|revert|am)\b|\((?:pick|reword|squash|fixup|continue)\): |: Merge made by `)
+
+// HasOwnWork reports whether HEAD of the checkout cwd contains a commit that was made there, going by the log git keeps of where HEAD was.
+func (s *Service) HasOwnWork(ctx context.Context, cwd string) bool {
+	for line := range strings.Lines(runGitOut(ctx, cwd, "reflog", "show", "--format=%H %gs", "HEAD", "--")) {
+		commit, action, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if ownWorkRe.MatchString(action) && s.IsAncestor(ctx, cwd, commit, "HEAD") {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateBranch reports whether a branch exists locally or only on origin, after checking it is a well-formed ref name.

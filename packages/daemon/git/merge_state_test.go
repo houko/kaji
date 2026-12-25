@@ -3,6 +3,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -423,5 +424,43 @@ func TestMergeRefusedByAHookSaysSo(t *testing.T) {
 				t.Errorf("%s = %v, want %q", name, err, c.want)
 			}
 		}
+	}
+}
+
+// A hook that runs after the merge can use up the time git has, when the merge is already made.
+func TestMergeMadeBeforeGitWasStoppedIsNotSomeoneElses(t *testing.T) {
+	for name, c := range map[string]struct {
+		command string
+		merge   [][]string
+	}{
+		"merge":  {"merge", [][]string{{"merge", "-q", "--no-edit", "feat"}}},
+		"squash": {"commit", [][]string{{"merge", "-q", "--squash", "feat"}, {"commit", "-q", "-m", "Squash"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := divergedRepo(t, "feat", false)
+			r.git("checkout", "-q", "main")
+			head := r.git("rev-parse", "HEAD")
+			for _, args := range c.merge {
+				r.git(args...)
+			}
+			made := r.git("rev-parse", "HEAD")
+			stopped := &gitCmdError{args: []string{c.command}, err: context.DeadlineExceeded}
+			err := r.svc.undoMerge(r.ctx, r.dir, head, "refs/heads/feat", true, stopped, "")
+			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "the merge is done, as commit "+shortID(made)) || strings.Contains(err.Error(), "meanwhile") {
+				t.Fatalf("error = %v", err)
+			}
+			if got := r.git("rev-parse", "HEAD"); got != made {
+				t.Fatalf("HEAD moved to %s", got)
+			}
+
+			// A commit without the work of the other branch is not the merge.
+			r.git("reset", "-q", "--hard", head)
+			r.git("commit", "-q", "--allow-empty", "-m", "mine")
+			r.write("other.txt", "staged\n")
+			r.git("add", "other.txt")
+			if r.svc.mergeMade(r.ctx, r.dir, head, "refs/heads/feat", c.command) {
+				t.Fatal("someone else's commit counts as the merge")
+			}
+		})
 	}
 }

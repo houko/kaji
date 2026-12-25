@@ -315,3 +315,22 @@ func TestArenaAdoptNeedsABranchInTheRepository(t *testing.T) {
 		t.Fatal("the work was merged into no branch")
 	}
 }
+
+// A lane that fast-forwards to the target has left its start without any work of its own.
+func TestArenaAdoptTellsTakenOverCommitsFromWork(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	lane := launchArena(t, cl, arenaRequest(repo, "demo", "demo", "demo"))[0]
+	commitFile(t, repo, "target.txt")
+	lifecycleGit(t, lane.Cwd, "merge", "-q", "main")
+	if res, err := cl.AdoptArenaWinner(t.Context(), lane.ID, true); err == nil || !strings.Contains(err.Error(), "nothing to merge") {
+		t.Fatalf("adopt a lane that only took over commits: %+v, %v", res, err)
+	}
+	if list, err := cl.ListWorkspaces(t.Context(), false); err != nil || len(list) != 3 {
+		t.Fatalf("the refused adoption left %+v, %v", list, err)
+	}
+	commitFile(t, lane.Cwd, "work.txt")
+	lifecycleGit(t, repo, "merge", "-q", "--ff-only", lane.Branch)
+	if res, err := cl.AdoptArenaWinner(t.Context(), lane.ID, true); err != nil || !strings.Contains(res.Message, "already merged") || len(res.ArchivedIDs) != 2 {
+		t.Fatalf("adopt a lane merged by hand: %+v, %v", res, err)
+	}
+}

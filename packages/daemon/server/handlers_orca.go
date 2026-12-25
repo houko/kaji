@@ -478,7 +478,8 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has %s checked out, which lacks commits of its branch %s: merge one into the other first", winner.Title, branch, winner.Branch)
 		}
 		if d.git.IsAncestor(ctx, targetCwd, "refs/heads/"+branch, "HEAD") {
-			if winner.ArenaStart == "" || d.git.BranchCommit(ctx, targetCwd, branch) == winner.ArenaStart {
+			// A lane that only took over newer commits of the target has left its start as well.
+			if winner.ArenaStart == "" || d.git.BranchCommit(ctx, targetCwd, branch) == winner.ArenaStart || !d.git.HasOwnWork(ctx, winner.Cwd) {
 				return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has nothing to merge: %s has no commit that %s lacks", winner.Title, branch, targetCwd)
 			}
 			// Merged before, by an adoption that kept the other lanes or by hand: the rest of the adoption is still to do.
