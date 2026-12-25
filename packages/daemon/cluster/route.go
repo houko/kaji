@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
@@ -31,6 +32,12 @@ var (
 	replyOK          = []byte("ok \n")
 	replyRefused     = []byte("refused \n")
 	replyEmptyFailed = []byte("failed empty socket\n")
+	routeOKBytes     = []byte(routeOK)
+	routeTimeoutB    = []byte(routeTimeout)
+	routeFailedB     = []byte(routeFailed)
+	emptySocketB     = []byte("empty socket")
+	errEmptySocket   = &workerError{text: "empty socket"}
+	errNoWork        = fmt.Errorf("%w: the load balancer sends this daemon no work", workerlink.ErrDown)
 	routeCopyPool    = sync.Pool{New: func() any { return new([32 * 1024]byte) }}
 )
 
@@ -41,8 +48,10 @@ func WorkerSocket(base string) string { return base + ".wrk" }
 type workerRoutes struct {
 	ln net.Listener
 
+	open      atomic.Bool
+	connCount atomic.Int32
+
 	mu    sync.Mutex
-	open  bool
 	conns map[net.Conn]net.Conn // the member's end to the worker's
 }
 
@@ -68,7 +77,7 @@ func newWorkerRoutes(base string) (*workerRoutes, error) {
 func (r *workerRoutes) allow(open bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.open = open
+	r.open.Store(open)
 	if !open {
 		for c, worker := range r.conns {
 			_ = c.Close()
@@ -83,25 +92,30 @@ func (r *workerRoutes) close() {
 }
 
 func (r *workerRoutes) count() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.conns)
+	return int(r.connCount.Load())
 }
 
 func (r *workerRoutes) allowed() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.open
+	return r.open.Load()
 }
 
 // add registers a connection, unless the member was cut off meanwhile.
 func (r *workerRoutes) add(c, worker net.Conn) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.open {
+	if r.open.Load() {
 		r.conns[c] = worker
+		r.connCount.Store(int32(len(r.conns)))
+		return true
 	}
-	return r.open
+	return false
+}
+
+func (r *workerRoutes) remove(c net.Conn) {
+	r.mu.Lock()
+	delete(r.conns, c)
+	r.connCount.Store(int32(len(r.conns)))
+	r.mu.Unlock()
 }
 
 // readRouteLine reads one newline-terminated socket path from c using a stack buffer in the common case.
@@ -113,7 +127,11 @@ func readRouteLine(c net.Conn) (string, error) {
 		k, err := c.Read(stack[n:])
 		if k > 0 {
 			if idx := bytes.IndexByte(stack[n:n+k], '\n'); idx >= 0 {
-				return string(stack[:n+idx]), nil
+				end := n + idx
+				if end == 0 {
+					return "", nil
+				}
+				return string(stack[:end]), nil
 			}
 			n += k
 		}
@@ -191,11 +209,7 @@ func (r *workerRoutes) serve(c net.Conn) {
 		_, _ = c.Write(replyRefused)
 		return
 	}
-	defer func() {
-		r.mu.Lock()
-		delete(r.conns, c)
-		r.mu.Unlock()
-	}()
+	defer r.remove(c)
 	if _, err := c.Write(replyOK); err != nil {
 		return
 	}
@@ -238,14 +252,18 @@ func (p *prefixConn) Read(b []byte) (int, error) {
 	return p.Conn.Read(b)
 }
 
+func workerLinkDown(err error) (net.Conn, error) {
+	return nil, fmt.Errorf("%w: %v", workerlink.ErrDown, err)
+}
+
 // WorkerLink connects the member with the given base path to workers, through its balancer.
 func WorkerLink(base string) workerlink.Dialer {
 	wrkSock := WorkerSocket(base)
+	dialer := net.Dialer{Timeout: routeDialTimeout}
 	return func(socket string) (net.Conn, error) {
-		down := func(err error) (net.Conn, error) { return nil, fmt.Errorf("%w: %v", workerlink.ErrDown, err) }
-		c, err := net.DialTimeout("unix", wrkSock, routeDialTimeout)
+		c, err := dialer.Dial("unix", wrkSock)
 		if err != nil {
-			return down(err)
+			return workerLinkDown(err)
 		}
 		_ = c.SetDeadline(time.Now().Add(routeReplyTimeout))
 		var wbuf [128]byte
@@ -258,7 +276,7 @@ func WorkerLink(base string) workerlink.Dialer {
 		}
 		if err != nil {
 			_ = c.Close()
-			return down(err)
+			return workerLinkDown(err)
 		}
 		// Read reply in one syscall when it fits in stack buffer; any worker bytes coalesced after '\n' are preserved via prefixConn.
 		var rbuf [256]byte
@@ -282,7 +300,7 @@ func WorkerLink(base string) workerlink.Dialer {
 				}
 				if rerr != nil {
 					_ = c.Close()
-					return down(rerr)
+					return workerLinkDown(rerr)
 				}
 			} else {
 				var chunk [256]byte
@@ -297,7 +315,7 @@ func WorkerLink(base string) workerlink.Dialer {
 				}
 				if rerr != nil {
 					_ = c.Close()
-					return down(rerr)
+					return workerLinkDown(rerr)
 				}
 			}
 		}
@@ -309,15 +327,15 @@ func WorkerLink(base string) workerlink.Dialer {
 			lineBytes = overflow[:nl]
 			extra = overflow[nl+1:]
 		}
-		var kind, text string
+		var kindBytes, textBytes []byte
 		if sp := bytes.IndexByte(lineBytes, ' '); sp >= 0 {
-			kind = string(lineBytes[:sp])
-			text = string(lineBytes[sp+1:])
+			kindBytes = lineBytes[:sp]
+			textBytes = lineBytes[sp+1:]
 		} else {
-			kind = string(lineBytes)
+			kindBytes = lineBytes
 		}
-		switch kind {
-		case routeOK:
+		switch {
+		case bytes.Equal(kindBytes, routeOKBytes):
 			_ = c.SetDeadline(time.Time{})
 			if len(extra) > 0 {
 				rest := make([]byte, len(extra))
@@ -325,11 +343,17 @@ func WorkerLink(base string) workerlink.Dialer {
 				return &prefixConn{Conn: c, rest: rest}, nil
 			}
 			return c, nil
-		case routeTimeout, routeFailed:
+		case bytes.Equal(kindBytes, routeFailedB):
 			_ = c.Close()
-			return nil, &workerError{text: text, timeout: kind == routeTimeout}
+			if bytes.Equal(textBytes, emptySocketB) {
+				return nil, errEmptySocket
+			}
+			return nil, &workerError{text: string(textBytes)}
+		case bytes.Equal(kindBytes, routeTimeoutB):
+			_ = c.Close()
+			return nil, &workerError{text: string(textBytes), timeout: true}
 		}
 		_ = c.Close()
-		return down(errors.New("the load balancer sends this daemon no work"))
+		return nil, errNoWork
 	}
 }
