@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -139,6 +140,8 @@ var SettingsIndex = []SettingEntry{
 	{"notifications.play-sound", SettingsNotifications, locales.Messages.NotifyPlaySound, []string{"sound", "audio"}},
 	{"notifications.sound", SettingsNotifications, locales.Messages.NotifySound, []string{"sound", "audio"}},
 	{"notifications.volume", SettingsNotifications, locales.Messages.NotifyVolume, []string{"sound", "loud"}},
+	{"notifications.live-activity", SettingsNotifications, locales.Messages.LiveActivity, []string{"lock screen", "dynamic island", "ongoing"}},
+	{"notifications.live-approvals", SettingsNotifications, locales.Messages.LiveApprovals, []string{"lock screen", "approve", "permission"}},
 	{"notifications.test", SettingsNotifications, locales.Messages.NotifyTest, []string{"notify", "try"}},
 	{"notifications.event-session-permission", SettingsNotifications, locales.Messages.NotifyTitleSessionPermission, []string{"notify", "approval", "permission"}},
 	{"notifications.event-session-error", SettingsNotifications, locales.Messages.NotifySessionErrorLabel, []string{"notify", "error", "failed"}},
@@ -257,6 +260,19 @@ func HostSettingID(section, host string) string {
 		return section
 	}
 	return section + ".target-" + host
+}
+
+// HasSetting reports whether this device shows the setting with ID id of SettingsIndex.
+func (s *AppState) HasSetting(id string) bool {
+	switch id {
+	case "about.local-update":
+		return s.LocalUpdate != nil
+	case "general.crash-reports":
+		return errtrack.Supported
+	case "notifications.live-activity", "notifications.live-approvals":
+		return s.Live != nil && s.Live.Supported
+	}
+	return true
 }
 
 // SettingByID resolves static settings and machine rows populated after connecting.

@@ -57,6 +57,7 @@ What changed since the first release.
 - A worktree of a large repository has the time it needs, and one that cannot be created says why.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
+- The desktop has a Repository view with staging by line, blame, conflicts, interactive rebase and bisect.
 - Merging into the base branch refuses while that branch's folder has uncommitted changes or an unfinished operation, and a merge that fails is undone in full.
 - Creating a branch or stashing during an unfinished merge is refused instead of dropping the merge.
 - Discarding a file whose name has brackets, such as `[id].tsx`, no longer touches other files.
@@ -128,6 +129,8 @@ What changed since the first release.
 
 ### Everything else
 
+- The iPhone Lock Screen, an Android notification and a Home Screen widget show the agents that run, and can let you allow or deny a short command.
+- A request that auto mode flagged can be allowed only in Kaji itself, not from a notification.
 - Staging, stashing and switching branches in a large repository get the time they need, and closing Kaji or losing the connection meanwhile no longer leaves the repository locked or half changed.
 - A workflow step whose session you stop fails, so the workflow no longer goes on with half an answer.
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.

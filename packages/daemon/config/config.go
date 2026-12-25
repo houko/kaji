@@ -48,10 +48,27 @@ type KeypairFile struct {
 type Manager struct {
 	mu       sync.RWMutex
 	homeDir  string
+	cfgPath  string
+	keyPath  string
+	dbPath   string
+	walPath  string
 	config   protocol.DaemonConfig
 	agentRef string
 	serverID string
 	keypair  relay.KeyPair
+
+	// configSig tracks config.yaml's last known stat signature so UpdateConfig can skip
+	// re-reading password_hash when no external process modified config.yaml.
+	configSig fileSig
+
+	// lastAgentYAML caches the last sealed agent settings YAML and the storage stat signatures
+	// so UpdateConfig for non-agent fields skips opening SQLite when nothing on disk changed.
+	lastAgentYAML string
+	lastAgentSigs agentStorageSigs
+
+	// treeCache caches the stat-validated masked config tree for ReadConfigTree / GetConfigValue.
+	treeCacheMu sync.Mutex
+	treeCache   *cachedConfigTree
 }
 
 // ResolveHomeDir returns the active Kaji home directory.
@@ -106,6 +123,10 @@ func Open(homeDir string) (*Manager, error) {
 	}
 	m := &Manager{
 		homeDir: resolved,
+		cfgPath: filepath.Join(resolved, "config.yaml"),
+		keyPath: filepath.Join(resolved, "secrets.key"),
+		dbPath:  filepath.Join(resolved, "kaji.db"),
+		walPath: filepath.Join(resolved, "kaji.db-wal"),
 		config:  DefaultConfig(),
 	}
 	if err := m.loadOrInitConfig(); err != nil {
@@ -174,10 +195,14 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 
 // savedPasswordHashLocked is the password hash in config.yaml, which `kaji daemon set-password` writes from another process. A daemon that has not reloaded the file must not write its older one back.
 func (m *Manager) savedPasswordHashLocked() string {
+	path := m.configPath()
+	if m.configSig.exists && statFile(path) == m.configSig {
+		return m.config.PasswordHash
+	}
 	var saved struct {
 		PasswordHash string `yaml:"password_hash"`
 	}
-	raw, err := os.ReadFile(m.configPath())
+	raw, err := os.ReadFile(path)
 	if err != nil || yaml.Unmarshal(raw, &saved) != nil {
 		return m.config.PasswordHash
 	}
@@ -223,12 +248,29 @@ func (m *Manager) VerifyPassword(password string) bool {
 	if stored == "" {
 		return true
 	}
-	parts := strings.SplitN(stored, ":", 2)
-	if len(parts) != 2 {
+	saltHex, wantHex, ok := strings.Cut(stored, ":")
+	if !ok {
 		return false
 	}
-	salt, err1 := hex.DecodeString(parts[0])
-	want, err2 := hex.DecodeString(parts[1])
+	// Fast path for standard 16-byte salt + 32-byte SHA-256 digest: stack buffers, zero heap allocs.
+	if len(saltHex) == 32 && len(wantHex) == 64 {
+		var saltBuf [16]byte
+		var wantBuf [32]byte
+		if _, err := hex.Decode(saltBuf[:], []byte(saltHex)); err != nil {
+			return false
+		}
+		if _, err := hex.Decode(wantBuf[:], []byte(wantHex)); err != nil {
+			return false
+		}
+		h := sha256.New()
+		h.Write(saltBuf[:])
+		h.Write([]byte(password))
+		var got [32]byte
+		h.Sum(got[:0])
+		return subtle.ConstantTimeCompare(got[:], wantBuf[:]) == 1
+	}
+	salt, err1 := hex.DecodeString(saltHex)
+	want, err2 := hex.DecodeString(wantHex)
 	if err1 != nil || err2 != nil {
 		return false
 	}
@@ -292,6 +334,9 @@ func (m *Manager) ClearPIDIfOwned(pid int, startedAt time.Time) {
 }
 
 func (m *Manager) configPath() string {
+	if m.cfgPath != "" {
+		return m.cfgPath
+	}
 	return filepath.Join(m.homeDir, "config.yaml")
 }
 
@@ -316,12 +361,14 @@ func (m *Manager) loadOrInitConfig() error {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
 	m.agentRef = ref
+	m.configSig = statFile(path)
 	if protocol.MigrateKajiToolGroups(&cfg) || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0) {
 		if err := m.saveConfigLocked(cfg); err != nil {
 			return fmt.Errorf("migrate %s: %w", path, err)
 		}
 	}
 	m.config = cfg
+	m.invalidateTreeCache()
 	return nil
 }
 
@@ -378,11 +425,7 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 }
 
 func (m *Manager) saveConfigLocked(cfg protocol.DaemonConfig) error {
-	b, err := yaml.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	return m.writeConfig(b)
+	return m.writeDaemonConfig(cfg)
 }
 
 // loadOrInitServerID makes a server ID only when there is none. The paired devices know the daemon by it and by its key pair, so either file is an error when it cannot be read and stays as it is: a new identity would lock all of them out, and the old one could not be brought back.
@@ -446,12 +489,18 @@ func parseKeypair(b []byte) (relay.KeyPair, error) {
 // WriteFileAtomic writes data to a temporary sibling file and atomically renames it into place.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
-		return err
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if mkErr := os.MkdirAll(dir, 0o700); mkErr != nil {
+			return mkErr
+		}
+		tmp, err = os.CreateTemp(dir, ".tmp-*")
+		if err != nil {
+			return err
+		}
 	}
 	tmpName := tmp.Name()
 	cleanup := true
@@ -464,9 +513,12 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		return err
+	// os.CreateTemp creates the file with mode 0600; skip redundant fchmod when perm matches.
+	if perm != 0o600 {
+		if err := tmp.Chmod(perm); err != nil {
+			_ = tmp.Close()
+			return err
+		}
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()

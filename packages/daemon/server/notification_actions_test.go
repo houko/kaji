@@ -48,12 +48,17 @@ func TestBuildNotificationAction(t *testing.T) {
 			t.Errorf("high-risk %q offers %+v", cmd, act)
 		}
 	}
+	flagged := perm
+	flagged.AutoReview = &protocol.AutoReview{Decision: protocol.AutoReviewAsk, Source: protocol.AutoReviewSourcePolicy, Reason: protocol.AutoReviewCodeCredentialPath}
+	if act := buildNotificationAction(waiting([]protocol.SessionPermissionRequest{flagged}, nil), protocol.AttentionPermission); act != nil {
+		t.Fatalf("a request auto mode flagged offers %+v", act)
+	}
 	raw := protocol.SessionPermissionRequest{ID: "p3", ToolName: "mcp__db__query", Input: map[string]any{"sql": "select 1"}}
 	if act := buildNotificationAction(waiting([]protocol.SessionPermissionRequest{raw}, nil), protocol.AttentionPermission); act != nil {
 		t.Fatalf("a permission without a plain operation offers nothing: %+v", act)
 	}
 	long := perm
-	long.Command = strings.Repeat("x", notificationOperationLimit+1)
+	long.Command = strings.Repeat("x", protocol.GlanceableOperationLimit+1)
 	if act := buildNotificationAction(waiting([]protocol.SessionPermissionRequest{long}, nil), protocol.AttentionPermission); act != nil {
 		t.Fatalf("an operation too long to show offers nothing: %+v", act)
 	}

@@ -127,6 +127,26 @@ paneBrowser:
   message: Browser
 paneScripts:
   message: Scripts
+paneRepository:
+  message: "Repository"
+repositoryUnavailable:
+  message: "No repository view for this workspace"
+repositorySessionTitle:
+  message: "A session is working here"
+repositorySessionDesc:
+  message: "{sessions} is running in this checkout. This changes its files or history."
+repositorySessionContinue:
+  message: "Continue anyway"
+repositorySessionHeld:
+  message: "Held back while a session is working"
+repositoryFileChanged:
+  message: "The file changed meanwhile, so it was left alone"
+repositoryStashLeft:
+  message: "The connection was lost. If your changes are missing, look in the newest stash."
+repositoryOutsideWorkspace:
+  message: "{path} is outside this workspace's folder"
+repositoryNoWorkspace:
+  message: "No workspace is open for {path}"
 paneFiles:
   message: Files
 paneNewTab:
@@ -2919,6 +2939,47 @@ notifyActionNotDelivered:
   message: "Could not reach the daemon. Open the session to answer."
 notifyActionStale:
   message: "This request was already handled or has changed."
+widgetSessionsName:
+  message: "Sessions"
+  description: "The name of the Home Screen widget in the system widget gallery."
+widgetSessionsDescription:
+  message: "Sessions that are running or waiting for you."
+  description: "What the widget shows, in the system widget gallery."
+liveActivity:
+  message: "Live Activity"
+  description: "Setting: keep the running sessions on the Lock Screen and in the Dynamic Island, as Apple calls it; an ongoing notification on Android."
+liveActivityDetail:
+  message: "Shows running sessions by title on the Lock Screen"
+liveApprovals:
+  message: "Approve from the Lock Screen"
+liveApprovalsDetail:
+  message: "Shows short commands there, with Allow once and Deny"
+liveApprovalsDetailUnlocked:
+  message: "Shows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runs"
+  description: "Android only, where the system lets anyone holding the phone press the buttons."
+liveWaitingApproval:
+  message: "Waiting for approval"
+liveWaitingAnswer:
+  message: "Waiting for an answer"
+liveFinished:
+  message: "Finished"
+liveSending:
+  message: "Sending…"
+  description: "Shown on the Lock Screen while an Allow once or Deny is on its way to the computer."
+liveUnconfirmed:
+  message: "Not confirmed. Open Kaji to answer."
+  description: "Shown on the Lock Screen when Allow once or Deny did not reach the computer, or it did not reply."
+liveMore:
+  message: "{count} more running"
+  description: "count is how many other sessions run."
+liveAsOf:
+  message: "as of {time}"
+  description: "When the Lock Screen or a widget last heard from the computer; time is a time of day, as 15:04."
+liveWhileRunning:
+  message: "while Kaji runs"
+  description: "In the title of the Android notification that asks to allow a command, after the time: its buttons do nothing once Kaji is closed. Keep it as short as this."
+liveNone:
+  message: "No sessions running"
 settingsSessionTools:
   message: Session tools
 settingsKajiTools:
@@ -3964,6 +4025,8 @@ daemonBusyKilnJobs:
   message: "{count, plural, one {# Kiln job} other {# Kiln jobs}}"
 daemonBusyOAuthFlows:
   message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
+daemonBusyGitCommands:
+  message: "{count, plural, one {# Git command} other {# Git commands}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:

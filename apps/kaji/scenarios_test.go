@@ -203,6 +203,7 @@ func TestKajiMobileNewTask(t *testing.T)                  { mobile.MobileNewTask
 func TestKajiMobileSpaces(t *testing.T)                   { mobile.MobileSpaces(t) }
 func TestKajiMobileSpacesViews(t *testing.T)              { mobile.MobileSpacesViews(t) }
 func TestKajiMobileSettingsPages(t *testing.T)            { mobile.MobileSettingsPages(t) }
+func TestKajiMobileLiveActivitySettings(t *testing.T)     { mobile.MobileLiveActivitySettings(t) }
 func TestKajiMobilePairingAnswers(t *testing.T)           { mobile.MobilePairingAnswers(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }

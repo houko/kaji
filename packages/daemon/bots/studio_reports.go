@@ -17,8 +17,9 @@ func studioReport(now time.Time, period string, items []protocol.BotItem) protoc
 		start = start.AddDate(0, 0, -(int(now.Weekday())+6)%7)
 	}
 	result := protocol.StudioReport{At: now, Period: period}
-	current := map[string]protocol.BotItem{}
-	for _, it := range items {
+	current := make(map[string]int, min(len(items), 64))
+	for i := range items {
+		it := &items[i]
 		m := it.Studio
 		if m == nil || m.ManagerID == "" || m.Cycle == "" {
 			continue
@@ -56,13 +57,19 @@ func studioReport(now time.Time, period string, items []protocol.BotItem) protoc
 				result.Completed++
 			}
 		}
-		old, ok := current[m.Cycle]
-		if !ok || old.Status == protocol.BotItemClosed && (it.Status != protocol.BotItemClosed || m.Stage > old.Studio.Stage) ||
-			old.Status != protocol.BotItemClosed && it.Status != protocol.BotItemClosed && m.Stage < old.Studio.Stage {
-			current[m.Cycle] = it
+		if oldIdx, ok := current[m.Cycle]; !ok {
+			current[m.Cycle] = i
+		} else {
+			old := &items[oldIdx]
+			if old.Status == protocol.BotItemClosed && (it.Status != protocol.BotItemClosed || m.Stage > old.Studio.Stage) ||
+				old.Status != protocol.BotItemClosed && it.Status != protocol.BotItemClosed && m.Stage < old.Studio.Stage {
+				current[m.Cycle] = i
+			}
 		}
 	}
-	for _, it := range current {
+	result.Jobs = make([]protocol.StudioProgress, 0, len(current))
+	for _, idx := range current {
+		it := &items[idx]
 		m := it.Studio
 		detail := cmp.Or(it.WaitReason, m.DecisionReason, it.Summary)
 		if m.Evidence != nil && m.Evidence.Failure != "" {

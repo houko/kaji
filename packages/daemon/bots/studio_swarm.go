@@ -5,9 +5,12 @@ package bots
 import (
 	"errors"
 	"fmt"
+	"math/bits"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -341,96 +344,663 @@ const (
 	lessonRunes   = 850
 )
 
+// asciiWordLower maps ASCII alphanumeric bytes to their lowercase byte and all other bytes to 0.
+var asciiWordLower = func() [256]byte {
+	var t [256]byte
+	for c := byte('a'); c <= 'z'; c++ {
+		t[c] = c
+	}
+	for c := byte('A'); c <= 'Z'; c++ {
+		t[c] = c + ('a' - 'A')
+	}
+	for c := byte('0'); c <= '9'; c++ {
+		t[c] = c
+	}
+	return t
+}()
+
+type asciiLessonTerm struct {
+	word string
+	bit  uint64
+}
+
+type asciiLessonMatcher struct {
+	minLen  int
+	maxLen  int
+	lenMask uint64
+	allMask uint64
+	// bucketStart/bucketEnd index into terms sorted by first byte.
+	bucketStart [128]uint8
+	bucketEnd   [128]uint8
+	terms       [64]asciiLessonTerm
+	nTerms      int
+}
+
+func buildASCIILessonMatcher(rawTerms map[string]bool) (asciiLessonMatcher, bool) {
+	var m asciiLessonMatcher
+	if len(rawTerms) == 0 || len(rawTerms) > 64 {
+		return m, false
+	}
+	m.minLen = 1 << 30
+	var counts [128]uint8
+	for t := range rawTerms {
+		if len(t) == 0 {
+			return m, false
+		}
+		for i := 0; i < len(t); i++ {
+			if t[i] >= utf8.RuneSelf {
+				return m, false
+			}
+		}
+		counts[t[0]]++
+		if len(t) < m.minLen {
+			m.minLen = len(t)
+		}
+		if len(t) > m.maxLen {
+			m.maxLen = len(t)
+		}
+		if len(t) < 64 {
+			m.lenMask |= 1 << uint(len(t))
+		}
+	}
+	var pos [128]uint8
+	var cur uint8
+	for b := 0; b < 128; b++ {
+		m.bucketStart[b] = cur
+		pos[b] = cur
+		cur += counts[b]
+		m.bucketEnd[b] = cur
+	}
+	var bit uint
+	for t := range rawTerms {
+		fb := t[0]
+		p := pos[fb]
+		pos[fb] = p + 1
+		m.terms[p] = asciiLessonTerm{word: t, bit: 1 << bit}
+		bit++
+	}
+	m.nTerms = int(bit)
+	if m.nTerms == 64 {
+		m.allMask = ^uint64(0)
+	} else {
+		m.allMask = (uint64(1) << uint(m.nTerms)) - 1
+	}
+	return m, true
+}
+
+func scanLessonASCII(text string, m *asciiLessonMatcher, mask uint64) uint64 {
+	if mask == m.allMask {
+		return mask
+	}
+	n := len(text)
+	for i := 0; i < n; {
+		b := text[i]
+		if b >= utf8.RuneSelf {
+			return scanLessonASCIIFallback(text, i, m, mask)
+		}
+		lb := asciiWordLower[b]
+		if lb == 0 {
+			i++
+			continue
+		}
+		start := i
+		hasUpper := lb != b
+		i++
+		for i < n {
+			c := text[i]
+			if c >= utf8.RuneSelf {
+				return scanLessonASCIIFallback(text, start, m, mask)
+			}
+			lc := asciiWordLower[c]
+			if lc == 0 {
+				break
+			}
+			if lc != c {
+				hasUpper = true
+			}
+			i++
+		}
+		wlen := i - start
+		if wlen < m.minLen || wlen > m.maxLen {
+			continue
+		}
+		if wlen < 64 && m.lenMask&(1<<uint(wlen)) == 0 {
+			continue
+		}
+		bs, be := m.bucketStart[lb], m.bucketEnd[lb]
+		if bs == be {
+			continue
+		}
+		if !hasUpper {
+			word := text[start:i]
+			for idx := bs; idx < be; idx++ {
+				t := &m.terms[idx]
+				if mask&t.bit == 0 && t.word == word {
+					mask |= t.bit
+					if mask == m.allMask {
+						return mask
+					}
+					break
+				}
+			}
+		} else {
+			for idx := bs; idx < be; idx++ {
+				t := &m.terms[idx]
+				if mask&t.bit != 0 || len(t.word) != wlen {
+					continue
+				}
+				match := true
+				for k := 1; k < wlen; k++ {
+					if asciiWordLower[text[start+k]] != t.word[k] {
+						match = false
+						break
+					}
+				}
+				if match {
+					mask |= t.bit
+					if mask == m.allMask {
+						return mask
+					}
+					break
+				}
+			}
+		}
+	}
+	return mask
+}
+
+// scanLessonASCIIFallback handles texts containing non-ASCII bytes while matching against an ASCII-only query matcher.
+func scanLessonASCIIFallback(text string, from int, m *asciiLessonMatcher, mask uint64) uint64 {
+	termIdx := make(map[string]int, m.nTerms)
+	for i := 0; i < m.nTerms; i++ {
+		termIdx[m.terms[i].word] = bits.TrailingZeros64(m.terms[i].bit)
+	}
+	return scanLessonMask(text[from:], termIdx, mask)
+}
+
+func writeLessonNote(b *strings.Builder, num int, room, title, body1, body2 string, limit int) {
+	var numBuf [24]byte
+	numBytes := strconv.AppendInt(numBuf[:0], int64(num), 10)
+	remaining := limit
+	truncated := false
+	writePart := func(s string) {
+		if truncated || len(s) == 0 {
+			return
+		}
+		// Fast path for ASCII-only strings that fit in remaining runes.
+		if len(s) <= remaining {
+			ascii := true
+			for i := 0; i < len(s); i++ {
+				if s[i] >= utf8.RuneSelf {
+					ascii = false
+					break
+				}
+			}
+			if ascii {
+				b.WriteString(s)
+				remaining -= len(s)
+				return
+			}
+		}
+		for idx := range s {
+			if remaining == 0 {
+				b.WriteString(s[:idx])
+				b.WriteString("…")
+				truncated = true
+				return
+			}
+			remaining--
+		}
+		b.WriteString(s)
+	}
+	writePart("#")
+	writePart(string(numBytes))
+	writePart(" · ")
+	writePart(room)
+	writePart(" / ")
+	writePart(title)
+	writePart(" — ")
+	t1 := strings.TrimSpace(body1)
+	t2 := strings.TrimSpace(body2)
+	if t1 != "" && t2 != "" {
+		writePart(t1)
+		writePart(" ")
+		writePart(t2)
+	} else if t1 != "" {
+		writePart(t1)
+	} else if t2 != "" {
+		writePart(t2)
+	}
+}
+
+func formatLessonNote(num int, room, title, body1, body2 string, limit int) string {
+	var b strings.Builder
+	est := len(room) + len(title) + len(body1) + len(body2) + 24
+	if est > limit+16 {
+		est = limit + 16
+	}
+	b.Grow(est)
+	writeLessonNote(&b, num, room, title, body1, body2, limit)
+	return b.String()
+}
+
 // Keep a stable record of accepted decisions in the assignment so a resumed run sees the same context. The newest records and the ones closest to the brief keep their details; the rest keep their brief and outcome, most relevant first, so a long project does not forget earlier decisions.
 func projectLessons(items []protocol.BotItem, m *protocol.StudioMission, brief string) []string {
+	if m.ProjectID == "" {
+		return nil
+	}
 	type lesson struct {
-		it    protocol.BotItem
-		text  string
+		idx   int
 		score int
 	}
 	query := brief + " " + m.Criteria
 	if m.Mandate != nil {
 		query += " " + m.Mandate.Objective
 	}
-	terms := lessonTerms(query)
-	var all []lesson
-	for _, it := range items {
+	rawTerms := lessonTerms(query)
+	asciiMatcher, useASCII := buildASCIILessonMatcher(rawTerms)
+	var termIdx map[string]int
+	var seenSlice []bool
+	if !useASCII && len(rawTerms) > 0 {
+		termIdx = make(map[string]int, len(rawTerms))
+		idx := 0
+		for t := range rawTerms {
+			termIdx[t] = idx
+			idx++
+		}
+		if len(termIdx) > 64 {
+			seenSlice = make([]bool, len(termIdx))
+		}
+	}
+	all := make([]lesson, 0, len(items))
+	for i := range items {
+		it := &items[i]
 		old := it.Studio
-		if m.ProjectID == "" || old == nil || old.ProjectID != m.ProjectID || old.Phase != "review" || it.Status != protocol.BotItemClosed {
+		if old == nil || old.ProjectID != m.ProjectID || old.Phase != "review" || it.Status != protocol.BotItemClosed {
 			continue
 		}
-		text := strings.TrimSpace(it.Summary + " " + old.Minutes)
-		if text == "" {
+		if strings.TrimSpace(it.Summary) == "" && strings.TrimSpace(old.Minutes) == "" {
 			continue
 		}
 		score := 0
-		for term := range lessonTerms(it.Title + " " + text) {
-			if terms[term] {
-				score++
+		if useASCII {
+			var mask uint64
+			mask = scanLessonASCII(it.Title, &asciiMatcher, mask)
+			mask = scanLessonASCII(it.Summary, &asciiMatcher, mask)
+			mask = scanLessonASCII(old.Minutes, &asciiMatcher, mask)
+			score = bits.OnesCount64(mask)
+		} else if len(termIdx) > 0 {
+			if len(termIdx) <= 64 {
+				var mask uint64
+				mask = scanLessonMask(it.Title, termIdx, mask)
+				mask = scanLessonMask(it.Summary, termIdx, mask)
+				mask = scanLessonMask(old.Minutes, termIdx, mask)
+				score = bits.OnesCount64(mask)
+			} else {
+				clear(seenSlice)
+				score += scanLessonSlice(it.Title, termIdx, seenSlice)
+				score += scanLessonSlice(it.Summary, termIdx, seenSlice)
+				score += scanLessonSlice(old.Minutes, termIdx, seenSlice)
 			}
 		}
-		all = append(all, lesson{it, text, score})
+		all = append(all, lesson{idx: i, score: score})
 	}
 	// Items arrive newest first. Rank the rest by relevance, keeping recency as the tie-break.
 	recent := min(lessonRecent, len(all))
-	rest := slices.Clone(all[recent:])
+	rest := all[recent:]
 	slices.SortStableFunc(rest, func(a, b lesson) int { return b.score - a.score })
-	detailed := append(slices.Clone(all[:recent]), rest[:min(len(rest), lessonDetails-recent)]...)
-	rest = rest[min(len(rest), lessonDetails-recent):]
-	var notes, older []string
-	for _, l := range detailed {
-		notes = append(notes, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", l.it.Number, l.it.Studio.Room, l.it.Title, l.text), lessonRunes))
+	nDetail := min(len(all), lessonDetails)
+	nOlder := min(len(all)-nDetail, lessonTitles)
+	notesCap := nDetail
+	if nOlder > 0 {
+		notesCap++
 	}
-	for _, l := range rest[:min(len(rest), lessonTitles)] {
-		outcome := l.it.Studio.DecisionReason
-		if outcome == "" {
-			outcome = strings.SplitN(strings.TrimSpace(l.it.Summary), "\n", 2)[0]
+	notes := make([]string, 0, notesCap)
+	for i := 0; i < nDetail; i++ {
+		it := &items[all[i].idx]
+		notes = append(notes, formatLessonNote(it.Number, it.Studio.Room, it.Title, it.Summary, it.Studio.Minutes, lessonRunes))
+	}
+	if nOlder > 0 {
+		var older strings.Builder
+		older.Grow(nOlder*160 + len("Earlier accepted work:\n"))
+		older.WriteString("Earlier accepted work:")
+		for i := nDetail; i < nDetail+nOlder; i++ {
+			it := &items[all[i].idx]
+			outcome := it.Studio.DecisionReason
+			if outcome == "" {
+				outcome, _, _ = strings.Cut(strings.TrimSpace(it.Summary), "\n")
+			}
+			older.WriteByte('\n')
+			writeLessonNote(&older, it.Number, it.Studio.Room, it.Title, outcome, "", 200)
 		}
-		older = append(older, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", l.it.Number, l.it.Studio.Room, l.it.Title, outcome), 200))
-	}
-	if len(older) > 0 {
-		notes = append(notes, "Earlier accepted work:\n"+strings.Join(older, "\n"))
+		notes = append(notes, older.String())
 	}
 	return notes
+}
+
+func isCJKScript(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+}
+
+func scanLessonMask(text string, termIdx map[string]int, mask uint64) uint64 {
+	var buf [64]byte
+	wlen := 0
+	var overflow []byte
+	var prev rune
+	n := len(text)
+
+	for i := 0; i < n; {
+		b := text[i]
+		if b < utf8.RuneSelf {
+			prev = 0
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+				if overflow != nil {
+					overflow = append(overflow, b)
+				} else if wlen < len(buf) {
+					buf[wlen] = b
+					wlen++
+				} else {
+					overflow = append(append(overflow, buf[:]...), b)
+				}
+			} else if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+				if overflow != nil {
+					overflow = append(overflow, b)
+				} else if wlen < len(buf) {
+					buf[wlen] = b
+					wlen++
+				} else {
+					overflow = append(append(overflow, buf[:]...), b)
+				}
+			} else {
+				if overflow != nil {
+					if idx, ok := termIdx[string(overflow)]; ok {
+						mask |= 1 << uint(idx)
+					}
+					overflow = overflow[:0]
+					overflow = nil
+					wlen = 0
+				} else if wlen >= 3 {
+					if idx, ok := termIdx[string(buf[:wlen])]; ok {
+						mask |= 1 << uint(idx)
+					}
+					wlen = 0
+				} else {
+					wlen = 0
+				}
+			}
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRuneInString(text[i:])
+		i += w
+		lr := unicode.ToLower(r)
+		switch {
+		case isCJKScript(lr):
+			if overflow != nil {
+				if idx, ok := termIdx[string(overflow)]; ok {
+					mask |= 1 << uint(idx)
+				}
+				overflow = nil
+				wlen = 0
+			} else if wlen >= 3 {
+				if idx, ok := termIdx[string(buf[:wlen])]; ok {
+					mask |= 1 << uint(idx)
+				}
+				wlen = 0
+			} else {
+				wlen = 0
+			}
+			if prev != 0 {
+				var bi [8]byte
+				m := utf8.EncodeRune(bi[:], prev)
+				m += utf8.EncodeRune(bi[m:], lr)
+				if idx, ok := termIdx[string(bi[:m])]; ok {
+					mask |= 1 << uint(idx)
+				}
+			}
+			prev = lr
+		case unicode.IsLetter(lr) || unicode.IsDigit(lr):
+			prev = 0
+			var enc [4]byte
+			m := utf8.EncodeRune(enc[:], lr)
+			if overflow != nil {
+				overflow = append(overflow, enc[:m]...)
+			} else if wlen+m <= len(buf) {
+				copy(buf[wlen:], enc[:m])
+				wlen += m
+			} else {
+				overflow = append(append(overflow, buf[:wlen]...), enc[:m]...)
+			}
+		default:
+			prev = 0
+			if overflow != nil {
+				if idx, ok := termIdx[string(overflow)]; ok {
+					mask |= 1 << uint(idx)
+				}
+				overflow = nil
+				wlen = 0
+			} else if wlen >= 3 {
+				if idx, ok := termIdx[string(buf[:wlen])]; ok {
+					mask |= 1 << uint(idx)
+				}
+				wlen = 0
+			} else {
+				wlen = 0
+			}
+		}
+	}
+	if overflow != nil {
+		if idx, ok := termIdx[string(overflow)]; ok {
+			mask |= 1 << uint(idx)
+		}
+	} else if wlen >= 3 {
+		if idx, ok := termIdx[string(buf[:wlen])]; ok {
+			mask |= 1 << uint(idx)
+		}
+	}
+	return mask
+}
+
+func scanLessonSlice(text string, termIdx map[string]int, seen []bool) int {
+	var buf [64]byte
+	wlen := 0
+	var overflow []byte
+	var prev rune
+	added := 0
+	n := len(text)
+
+	for i := 0; i < n; {
+		b := text[i]
+		if b < utf8.RuneSelf {
+			prev = 0
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+				if overflow != nil {
+					overflow = append(overflow, b)
+				} else if wlen < len(buf) {
+					buf[wlen] = b
+					wlen++
+				} else {
+					overflow = append(append(overflow, buf[:]...), b)
+				}
+			} else if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+				if overflow != nil {
+					overflow = append(overflow, b)
+				} else if wlen < len(buf) {
+					buf[wlen] = b
+					wlen++
+				} else {
+					overflow = append(append(overflow, buf[:]...), b)
+				}
+			} else {
+				if overflow != nil {
+					if idx, ok := termIdx[string(overflow)]; ok && !seen[idx] {
+						seen[idx] = true
+						added++
+					}
+					overflow = nil
+					wlen = 0
+				} else if wlen >= 3 {
+					if idx, ok := termIdx[string(buf[:wlen])]; ok && !seen[idx] {
+						seen[idx] = true
+						added++
+					}
+					wlen = 0
+				} else {
+					wlen = 0
+				}
+			}
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRuneInString(text[i:])
+		i += w
+		lr := unicode.ToLower(r)
+		switch {
+		case isCJKScript(lr):
+			if overflow != nil {
+				if idx, ok := termIdx[string(overflow)]; ok && !seen[idx] {
+					seen[idx] = true
+					added++
+				}
+				overflow = nil
+				wlen = 0
+			} else if wlen >= 3 {
+				if idx, ok := termIdx[string(buf[:wlen])]; ok && !seen[idx] {
+					seen[idx] = true
+					added++
+				}
+				wlen = 0
+			} else {
+				wlen = 0
+			}
+			if prev != 0 {
+				var bi [8]byte
+				m := utf8.EncodeRune(bi[:], prev)
+				m += utf8.EncodeRune(bi[m:], lr)
+				if idx, ok := termIdx[string(bi[:m])]; ok && !seen[idx] {
+					seen[idx] = true
+					added++
+				}
+			}
+			prev = lr
+		case unicode.IsLetter(lr) || unicode.IsDigit(lr):
+			prev = 0
+			var enc [4]byte
+			m := utf8.EncodeRune(enc[:], lr)
+			if overflow != nil {
+				overflow = append(overflow, enc[:m]...)
+			} else if wlen+m <= len(buf) {
+				copy(buf[wlen:], enc[:m])
+				wlen += m
+			} else {
+				overflow = append(append(overflow, buf[:wlen]...), enc[:m]...)
+			}
+		default:
+			prev = 0
+			if overflow != nil {
+				if idx, ok := termIdx[string(overflow)]; ok && !seen[idx] {
+					seen[idx] = true
+					added++
+				}
+				overflow = nil
+				wlen = 0
+			} else if wlen >= 3 {
+				if idx, ok := termIdx[string(buf[:wlen])]; ok && !seen[idx] {
+					seen[idx] = true
+					added++
+				}
+				wlen = 0
+			} else {
+				wlen = 0
+			}
+		}
+	}
+	if overflow != nil {
+		if idx, ok := termIdx[string(overflow)]; ok && !seen[idx] {
+			seen[idx] = true
+			added++
+		}
+	} else if wlen >= 3 {
+		if idx, ok := termIdx[string(buf[:wlen])]; ok && !seen[idx] {
+			seen[idx] = true
+			added++
+		}
+	}
+	return added
 }
 
 // lessonTerms splits text into lowercase words of Latin scripts and character bigrams of scripts written without spaces, which is enough to match a brief against earlier work in any of the app's languages.
 func lessonTerms(text string) map[string]bool {
 	terms := map[string]bool{}
-	var word []rune
+	var buf [64]byte
+	word := buf[:0]
 	var prev rune
+	runeLen := 0
 	flush := func() {
-		if len(word) >= 3 {
+		if runeLen >= 3 {
 			terms[string(word)] = true
 		}
 		word = word[:0]
+		runeLen = 0
 	}
-	for _, r := range strings.ToLower(text) {
+	for i := 0; i < len(text); {
+		b := text[i]
+		if b < utf8.RuneSelf {
+			prev = 0
+			if b >= 'A' && b <= 'Z' {
+				word = append(word, b+('a'-'A'))
+				runeLen++
+			} else if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+				word = append(word, b)
+				runeLen++
+			} else {
+				flush()
+			}
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRuneInString(text[i:])
+		i += w
+		lr := unicode.ToLower(r)
 		switch {
-		case unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul):
+		case isCJKScript(lr):
 			flush()
 			if prev != 0 {
-				terms[string([]rune{prev, r})] = true
+				var bi [8]byte
+				m := utf8.EncodeRune(bi[:], prev)
+				m += utf8.EncodeRune(bi[m:], lr)
+				terms[string(bi[:m])] = true
 			}
-			prev = r
-			continue
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
-			word = append(word, r)
+			prev = lr
+		case unicode.IsLetter(lr) || unicode.IsDigit(lr):
+			prev = 0
+			var enc [4]byte
+			m := utf8.EncodeRune(enc[:], lr)
+			word = append(word, enc[:m]...)
+			runeLen++
 		default:
+			prev = 0
 			flush()
 		}
-		prev = 0
 	}
 	flush()
 	return terms
 }
 
 func excerptRunes(text string, limit int) string {
-	chars := []rune(text)
-	if len(chars) <= limit {
+	if len(text) <= limit {
 		return text
 	}
-	return string(chars[:limit]) + "…"
+	count := 0
+	for idx := range text {
+		if count == limit {
+			return text[:idx] + "…"
+		}
+		count++
+	}
+	return text
 }
 
 // A chair collects one contribution per discipline. Persist each turn before inviting the next lead.

@@ -33,12 +33,16 @@ func (c *CipherState) HasKey() bool {
 
 // EncryptWithAd encrypts plaintext with associated data and increments the nonce.
 func (c *CipherState) EncryptWithAd(ad, plaintext []byte) ([]byte, error) {
+	return c.encryptTo(nil, ad, plaintext)
+}
+
+func (c *CipherState) encryptTo(dst, ad, plaintext []byte) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.cs == nil {
-		return append([]byte(nil), plaintext...), nil
+		return append(dst, plaintext...), nil
 	}
-	out, err := c.cs.Encrypt(nil, ad, plaintext)
+	out, err := c.cs.Encrypt(dst, ad, plaintext)
 	if errors.Is(err, noise.ErrMaxNonce) {
 		return nil, errors.New("noise cipher nonce exhausted")
 	}
@@ -47,12 +51,16 @@ func (c *CipherState) EncryptWithAd(ad, plaintext []byte) ([]byte, error) {
 
 // DecryptWithAd authenticates and decrypts ciphertext with associated data. The nonce only advances when the record authenticates.
 func (c *CipherState) DecryptWithAd(ad, ciphertext []byte) ([]byte, error) {
+	return c.decryptTo(nil, ad, ciphertext)
+}
+
+func (c *CipherState) decryptTo(dst, ad, ciphertext []byte) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.cs == nil {
-		return append([]byte(nil), ciphertext...), nil
+		return append(dst, ciphertext...), nil
 	}
-	plain, err := c.cs.Decrypt(nil, ad, ciphertext)
+	plain, err := c.cs.Decrypt(dst, ad, ciphertext)
 	if errors.Is(err, noise.ErrMaxNonce) {
 		return nil, errors.New("noise cipher nonce exhausted")
 	}

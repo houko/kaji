@@ -46,8 +46,8 @@ type DaemonLifecycle struct {
 
 	CLI *core.Signal[cliinstall.Status]
 
-	// pendingSessionLink is a session deep link waiting for its session to appear.
-	pendingSessionLink *core.Signal[*SessionDeepLink]
+	// pendingSessionLink is a session deep link waiting for its host and its session to appear.
+	pendingSessionLink *core.Signal[*pendingSessionLink]
 
 	// prefMu guards copies of the preferences that launch code reads off the engine goroutine.
 	prefMu sync.Mutex
@@ -77,7 +77,7 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 		LogLines:           core.NewSignalFunc(cx, []string(nil), nil),
 		LogPath:            core.NewSignal(cx, ""),
 		CLI:                core.NewSignalFunc(cx, cliinstall.Status{}, nil),
-		pendingSessionLink: core.NewSignal[*SessionDeepLink](cx, nil),
+		pendingSessionLink: core.NewSignal[*pendingSessionLink](cx, nil),
 	}
 	lc.keep, lc.manage = lc.KeepRunning.Get(), lc.ManageBuiltIn.Get()
 	return lc
@@ -345,6 +345,17 @@ type SessionDeepLink struct {
 	SessionID string
 }
 
+// sessionLinkWait is how long a session deep link waits for its host and its session.
+const sessionLinkWait = time.Minute
+
+// pendingSessionLink is a session deep link that waits, with what the app showed when it came.
+type pendingSessionLink struct {
+	SessionDeepLink
+	host, workspace, session string
+	// dialed is the host connected for the link, "" before there was one to connect.
+	dialed string
+}
+
 // ParseSessionDeepLink parses kaji://h/<serverId>/session/<sessionId> (or the paseo:// form); it returns nil for any other link.
 func ParseSessionDeepLink(raw string) *SessionDeepLink {
 	u, err := url.Parse(strings.TrimSpace(raw))
@@ -377,25 +388,69 @@ func BuildSessionDeepLink(serverID, sessionID string) string {
 	return "kaji://h/" + url.PathEscape(serverID) + "/session/" + url.PathEscape(sessionID)
 }
 
-// OpenSessionDeepLink switches to the link's host when it is a known remote one and opens the session, queuing the link until that session has loaded.
+// OpenSessionDeepLink switches to the link's host and opens the session. The link waits up to sessionLinkWait for a host the app does not know by its server ID yet and for the session to load, unless the user goes elsewhere meanwhile.
 func (s *AppState) OpenSessionDeepLink(link SessionDeepLink) {
-	if s.ServerInfo.GetUntracked().ServerID != link.ServerID {
-		for _, h := range s.Hosts.GetUntracked() {
-			if h.ID == link.ServerID && h.ID != s.ActiveHostID.GetUntracked() {
-				go s.ConnectHost(h)
-				break
-			}
-		}
-	}
-	l := link
-	s.Lifecycle.pendingSessionLink.Set(&l)
+	l := &pendingSessionLink{SessionDeepLink: link, host: s.ActiveHostID.GetUntracked(), workspace: s.SelectedWorkspaceID.GetUntracked(), session: s.SelectedSessionID.GetUntracked()}
+	s.Lifecycle.pendingSessionLink.Set(l)
 	s.resolvePendingSessionLink()
+	// The timer must outlive the handler or effect that opens the link.
+	s.Scope.Run(func() {
+		s.Scope.AfterFunc(sessionLinkWait, func() {
+			if s.Lifecycle.pendingSessionLink.GetUntracked() == l {
+				s.Lifecycle.pendingSessionLink.Set(nil)
+			}
+		})
+	})
 }
 
-// resolvePendingSessionLink opens the queued session once its daemon is connected and the session is known; call it whenever sessions or the server change.
+// sessionLinkHost is the host to connect for a link to server. A paired host is saved under its server ID; one added by address or SSH, and one the active daemon links to, is known by it once it has answered, or from an earlier run whose Live Activity followed it.
+func (s *AppState) sessionLinkHost(server string) (HostEntry, bool) {
+	followed := ""
+	if s.Live != nil {
+		followed = s.Live.memory.GetUntracked().Hosts[server]
+	}
+	for _, h := range s.Hosts.GetUntracked() {
+		if h.ID == server || followed != "" && h.ID == followed {
+			return h, true
+		}
+	}
+	for _, h := range visibleRemoteHosts(s.RemoteSessions.GetUntracked(), s.ServerInfo.GetUntracked().ServerID) {
+		if h.ServerID == server {
+			return s.remoteHostEntry(h)
+		}
+	}
+	return HostEntry{}, false
+}
+
+// overtaken reports whether the user went to another host, workspace or session since the link came.
+func (l *pendingSessionLink) overtaken(s *AppState) bool {
+	host, workspace, session := s.ActiveHostID.GetUntracked(), s.SelectedWorkspaceID.GetUntracked(), s.SelectedSessionID.GetUntracked()
+	if l.host == "" {
+		// The app had no host yet.
+		l.host = host
+	}
+	return host != l.host && host != l.dialed || workspace != "" && workspace != l.workspace || session != "" && session != l.session
+}
+
+// resolvePendingSessionLink connects the queued link's host, once, and opens its session as soon as both are known; call it whenever sessions, hosts or the server change.
 func (s *AppState) resolvePendingSessionLink() {
 	link := s.Lifecycle.pendingSessionLink.GetUntracked()
-	if link == nil || s.ServerInfo.GetUntracked().ServerID != link.ServerID {
+	if link == nil {
+		return
+	}
+	if link.overtaken(s) {
+		s.Lifecycle.pendingSessionLink.Set(nil)
+		return
+	}
+	if s.ServerInfo.GetUntracked().ServerID != link.ServerID {
+		// The app dials the computer it starts on from a goroutine of its own. A link's dial that gets ahead of that one is replaced by it, and the link dials only once.
+		if s.ActiveHostID.GetUntracked() != "" && s.dialed.GetUntracked().ID == "" {
+			return
+		}
+		if h, ok := s.sessionLinkHost(link.ServerID); ok && link.dialed == "" && h.ID != s.ActiveHostID.GetUntracked() {
+			link.dialed = h.ID
+			go s.ConnectHost(h)
+		}
 		return
 	}
 	for _, a := range s.Sessions.GetUntracked() {
@@ -409,16 +464,19 @@ func (s *AppState) resolvePendingSessionLink() {
 	}
 }
 
-// WatchPendingSessionLinks resolves a queued session deep link as soon as its session arrives.
+// WatchPendingSessionLinks resolves a queued session deep link as soon as its host and its session arrive.
 func (s *AppState) WatchPendingSessionLinks(cx *core.Scope) {
 	if target := s.opts.LaunchSession; target != nil {
 		s.opts.LaunchSession = nil
 		s.watchLaunchSession(cx, *target)
 	}
 	cx.Effect(func() {
-		_ = s.Sessions.Get()
-		_ = s.ServerInfo.Get()
-		_ = s.Lifecycle.pendingSessionLink.Get()
+		if s.Lifecycle.pendingSessionLink.Get() == nil {
+			return
+		}
+		_, _, _ = s.Sessions.Get(), s.ServerInfo.Get(), s.RemoteSessions.Get()
+		_, _, _ = s.ActiveHostID.Get(), s.SelectedWorkspaceID.Get(), s.SelectedSessionID.Get()
+		_ = s.dialed.Get()
 		cx.Untrack(s.resolvePendingSessionLink)
 	})
 }

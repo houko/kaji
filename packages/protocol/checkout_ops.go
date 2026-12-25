@@ -189,6 +189,8 @@ type CheckoutDiffSubscribeRequest struct {
 	// FromRef and ToRef select the checkpoints of a DiffModeTurn diff.
 	FromRef string `json:"fromRef,omitempty"`
 	ToRef   string `json:"toRef,omitempty"`
+	// ChangesOnly leaves the files out of every diff sent: the client only wants to know that the diff changed. Daemons that advertise ServerFeatures.GitHost know it.
+	ChangesOnly bool `json:"changesOnly,omitempty"`
 }
 
 type CheckoutDiffSubscribeResponse struct {

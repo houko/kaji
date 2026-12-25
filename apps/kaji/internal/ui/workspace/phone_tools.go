@@ -40,7 +40,8 @@ func phoneTool(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 	switch kind {
 	case state.PaneDiff:
 		return newPhoneChanges(cx, app).render(cx)
-	case state.PaneGit:
+	// A window that narrows with the repository view open shows the commits instead.
+	case state.PaneGit, state.PaneRepository:
 		return phoneGitPage(cx, app)
 	case state.PaneTerminal:
 		return phoneTerminalPage(cx, app)

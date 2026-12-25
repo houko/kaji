@@ -62,13 +62,13 @@ type busyWorkflow struct {
 
 // busyKey is the part of a DaemonBusy whose change is pushed to clients; the terminal count is not.
 type busyKey struct {
-	busy                                                                            bool
-	turns, permissions, schedules, workflows, moves, kilnJobs, oauthFlows, detached int
-	preparing                                                                       bool
+	busy                                                                                         bool
+	turns, permissions, schedules, workflows, moves, kilnJobs, oauthFlows, gitCommands, detached int
+	preparing                                                                                    bool
 }
 
 func keyOf(b protocol.DaemonBusy) busyKey {
-	return busyKey{b.Busy, b.RunningTurns, b.PendingPermissions, b.RunningSchedules, b.RunningWorkflows, b.ActiveMoves, b.KilnJobs, b.OAuthFlows, b.DetachedTurns, b.PreparingRestart}
+	return busyKey{b.Busy, b.RunningTurns, b.PendingPermissions, b.RunningSchedules, b.RunningWorkflows, b.ActiveMoves, b.KilnJobs, b.OAuthFlows, b.GitCommands, b.DetachedTurns, b.PreparingRestart}
 }
 
 // wireUpdateGate feeds the gate the sessions that work on a turn or left subagents running; schedule runs, workflow runs and moves report through their own callbacks (see wireKeepAwake, trackWorkflowRun and publishSessionMove).
@@ -204,10 +204,14 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 		b.OAuthFlows++
 		b.Work = append(b.Work, w)
 	}
+	for _, w := range d.gitHost.ActiveWork() {
+		b.GitCommands++
+		b.Work = append(b.Work, w)
+	}
 	if d.terminals != nil {
 		b.Terminals = len(d.terminals.List(""))
 	}
-	b.Busy = b.RunningTurns+b.RunningSchedules+b.RunningWorkflows+b.ActiveMoves+b.KilnJobs+b.OAuthFlows > 0
+	b.Busy = b.RunningTurns+b.RunningSchedules+b.RunningWorkflows+b.ActiveMoves+b.KilnJobs+b.OAuthFlows+b.GitCommands > 0
 	b.Reasons = busyReasons(b)
 	sort.Slice(b.Work, func(i, j int) bool {
 		if ri, rj := busyWorkRank[b.Work[i].Kind], busyWorkRank[b.Work[j].Kind]; ri != rj {
@@ -218,7 +222,7 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 	return b
 }
 
-// busyWorkRank orders DaemonBusy.Work: turns, then schedule runs, workflow runs, moves, Kiln jobs and OAuth flows.
+// busyWorkRank orders DaemonBusy.Work: turns, then schedule runs, workflow runs, moves, Kiln jobs, OAuth flows and Git commands.
 var busyWorkRank = map[string]int{
 	protocol.BusyWorkTurn:     0,
 	protocol.BusyWorkSchedule: 1,
@@ -226,6 +230,7 @@ var busyWorkRank = map[string]int{
 	protocol.BusyWorkMove:     3,
 	protocol.BusyWorkKiln:     4,
 	protocol.BusyWorkOAuth:    5,
+	protocol.BusyWorkGit:      6,
 }
 
 // busyReasons summarizes the blocking work in English.
@@ -245,6 +250,7 @@ func busyReasons(b protocol.DaemonBusy) []string {
 	add(b.ActiveMoves, "session move", "session moves")
 	add(b.KilnJobs, "kiln job", "kiln jobs")
 	add(b.OAuthFlows, "OAuth flow", "OAuth flows")
+	add(b.GitCommands, "Git command", "Git commands")
 	return out
 }
 

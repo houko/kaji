@@ -21,7 +21,7 @@ func shortcutShell(cx *core.Scope) *state.ShellUIState {
 	return &state.ShellUIState{
 		ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		CanGoBack:         core.NewSignal(cx, false), CanGoForward: core.NewSignal(cx, false),
-		TerminalDock: core.NewSignal(cx, ""), FocusMode: core.NewSignal(cx, false),
+		ShortcutsRebind: core.NewSignal(cx, 0), TerminalDock: core.NewSignal(cx, ""), FocusMode: core.NewSignal(cx, false),
 	}
 }
 
@@ -40,6 +40,7 @@ func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App,
 			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
+			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
 			ScriptRuns:          core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return nil }, nil),
 		}
 		return Bindings(app, func(id string) bool {
@@ -160,6 +161,7 @@ func TestFindKeysAreTheAppsOutsideTextInputs(t *testing.T) {
 			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
+			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
 			ScriptRuns:          core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return nil }, nil),
 		}
 		text := core.NewSignal(cx, "")

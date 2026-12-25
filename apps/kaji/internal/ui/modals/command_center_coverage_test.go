@@ -110,6 +110,11 @@ func paletteRows(t *testing.T) (*nsgotest.App, *state.AppState, func() ([]base.C
 		})
 	}, nsgotest.Idiom(core.IdiomDesktop))
 	ui.Post(func() {
+		app.ServerInfo.Update(func(info protocol.ServerInfoPayload) protocol.ServerInfoPayload {
+			info.Features.GitHost = true
+			info.Access = &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceWrite}}
+			return info
+		})
 		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}})
 		app.SelectedWorkspaceID.Set("ws-1")
 		app.ActiveNav.Set(state.NavWorkspace)

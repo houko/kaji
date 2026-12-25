@@ -5,6 +5,7 @@ package main
 import (
 	"testing"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/gitops"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/hosts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/settings"
@@ -19,3 +20,23 @@ func TestDesktopPetOpensRemoteSession(t *testing.T) {
 }
 
 func TestSSHHostUpgradeVisualAcceptance(t *testing.T) { hosts.SSHHostUpgradeVisualAcceptance(t) }
+
+func TestKajiRepositoryViewVisualAcceptance(t *testing.T) { gitops.RepositoryViewVisualAcceptance(t) }
+
+func TestKajiRepositoryViewHoldsBackBesideSession(t *testing.T) {
+	gitops.RepositoryViewHoldsBackBesideSession(t)
+}
+
+func TestKajiRepositoryViewKeepsUpWithEdits(t *testing.T) { gitops.RepositoryViewKeepsUpWithEdits(t) }
+
+func TestKajiRepositoryViewAsksBeforeWritingBesideSession(t *testing.T) {
+	gitops.RepositoryViewAsksBeforeWritingBesideSession(t)
+}
+
+func TestKajiRepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
+	gitops.RepositoryViewFinishesWriteAfterItsTabCloses(t)
+}
+
+func TestKajiRepositoryViewFinishesWriteAfterReconnect(t *testing.T) {
+	gitops.RepositoryViewFinishesWriteAfterReconnect(t)
+}

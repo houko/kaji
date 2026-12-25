@@ -145,21 +145,38 @@ func (d *Daemon) redeemInvitation(token string, clientType protocol.ClientType) 
 func (c *wsClient) applyAdmission(adm admission, env protocol.Envelope) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.authenticated = true
 	c.clientID = env.ClientID
 	c.clientType = env.ClientType
 	c.appVersion = env.AppVersion
 	c.principalID = adm.principalID
 	c.principalName = adm.principalName
-	c.perms = newSessionPermissions(adm.permissions)
+	c.setAuthLocked(true, newSessionPermissions(adm.permissions))
 	c.issuedCredential = adm.issued
 }
 
+func (c *wsClient) setAuthLocked(authenticated bool, perms sessionPermissions) {
+	c.authenticated = authenticated
+	c.perms = perms
+	c.authFlag.Store(authenticated)
+	if authenticated {
+		c.permBits.Store(uint32(perms))
+	} else {
+		c.permBits.Store(0)
+	}
+}
+
 func (c *wsClient) permissions() sessionPermissions {
+	if p := c.permBits.Load(); p != 0 {
+		return sessionPermissions(p)
+	}
+	if c.authFlag.Load() {
+		return 0
+	}
+	// Fallback for tests that construct wsClient literals directly without calling setAuthLocked.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.authenticated {
-		return nil
+		return 0
 	}
 	return c.perms
 }
@@ -175,7 +192,7 @@ func (c *wsClient) takeIssuedCredential() string {
 
 // binaryFrameAllowed gates terminal input, file transfer and remote desktop frames: input, resize, and uploads need workspace.write; downloads, including workspace mirror parts, need workspace.read; session move parts need workspace.manage, like the session.import request that applies them; remote desktop acks need daemon.manage, like starting the stream.
 func binaryFrameAllowed(perms sessionPermissions, raw []byte) bool {
-	if len(raw) == 0 || perms == nil {
+	if len(raw) == 0 || perms == 0 {
 		return false
 	}
 	if protocol.IsRemoteDesktopOpcode(raw[0]) {
@@ -387,7 +404,7 @@ func (d *Daemon) updatePrincipal(client *wsClient, req protocol.UpdatePrincipalR
 	// Live sessions narrow (or widen) to the new grants immediately.
 	for _, c := range d.sessionsForPrincipal(p.ID) {
 		c.mu.Lock()
-		c.perms = newSessionPermissions(perms)
+		c.setAuthLocked(c.authenticated, newSessionPermissions(perms))
 		c.principalName = p.Name
 		c.mu.Unlock()
 	}
@@ -435,8 +452,7 @@ func (d *Daemon) sessionsForPrincipal(id string) []*wsClient {
 func (d *Daemon) closePrincipalSessions(id, reason string) {
 	for _, c := range d.sessionsForPrincipal(id) {
 		c.mu.Lock()
-		c.authenticated = false
-		c.perms = nil
+		c.setAuthLocked(false, 0)
 		c.mu.Unlock()
 		_ = c.transport.Close(websocket.StatusPolicyViolation, reason)
 	}

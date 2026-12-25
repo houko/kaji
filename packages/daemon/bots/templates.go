@@ -4,6 +4,7 @@ package bots
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -115,8 +116,25 @@ Audit existing workspaces and git worktrees:
 `,
 }
 
+var (
+	builtinTemplatesList []protocol.BotTemplate
+	builtinTemplatesByID map[string]protocol.BotTemplate
+)
+
+func init() {
+	builtinTemplatesList = buildBuiltinTemplates()
+	builtinTemplatesByID = make(map[string]protocol.BotTemplate, len(builtinTemplatesList))
+	for _, t := range builtinTemplatesList {
+		builtinTemplatesByID[t.ID] = t
+	}
+}
+
 // BuiltinTemplates returns all 24 Orca-inspired bot templates across 5 categories.
 func BuiltinTemplates() []protocol.BotTemplate {
+	return slices.Clone(builtinTemplatesList)
+}
+
+func buildBuiltinTemplates() []protocol.BotTemplate {
 	return []protocol.BotTemplate{
 		// --- Coding (7) ---
 		{
@@ -702,9 +720,13 @@ func BuiltinTemplates() []protocol.BotTemplate {
 
 // FindTemplate returns a built-in template by ID.
 func FindTemplate(id string) (protocol.BotTemplate, bool) {
-	needle := strings.TrimSpace(strings.ToLower(id))
-	for _, t := range BuiltinTemplates() {
-		if t.ID == needle {
+	needle := strings.TrimSpace(id)
+	if t, ok := builtinTemplatesByID[needle]; ok {
+		return t, true
+	}
+	lower := strings.ToLower(needle)
+	if lower != needle {
+		if t, ok := builtinTemplatesByID[lower]; ok {
 			return t, true
 		}
 	}

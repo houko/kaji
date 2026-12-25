@@ -120,6 +120,26 @@ paneBrowser:
   message: 浏览器
 paneScripts:
   message: 脚本
+paneRepository:
+  message: "仓库"
+repositoryUnavailable:
+  message: "此工作区没有仓库视图"
+repositorySessionTitle:
+  message: "有会话正在这里工作"
+repositorySessionDesc:
+  message: "{sessions} 正在此检出中运行，这个操作会改动它的文件或历史。"
+repositorySessionContinue:
+  message: "仍然继续"
+repositorySessionHeld:
+  message: "会话正在工作，操作未执行"
+repositoryFileChanged:
+  message: "文件在此期间有改动，未写入"
+repositoryStashLeft:
+  message: "连接已断开。如果未提交的改动不见了，请查看最新的贮藏"
+repositoryOutsideWorkspace:
+  message: "{path} 不在此工作区的文件夹内"
+repositoryNoWorkspace:
+  message: "没有打开 {path} 的工作区"
 paneFiles:
   message: 文件
 paneNewTab:
@@ -2865,6 +2885,38 @@ notifyActionNotDelivered:
   message: "无法连接守护进程，请打开会话处理。"
 notifyActionStale:
   message: "该请求已被处理或已变更。"
+widgetSessionsName:
+  message: "智能体"
+widgetSessionsDescription:
+  message: "显示运行中或等待你处理的会话。"
+liveActivity:
+  message: "实时活动"
+liveActivityDetail:
+  message: "在锁屏上显示运行中会话的标题"
+liveApprovals:
+  message: "在锁屏上批准"
+liveApprovalsDetail:
+  message: "显示较短的命令，并提供“仅允许一次”和“拒绝”"
+liveApprovalsDetailUnlocked:
+  message: "显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效"
+liveWaitingApproval:
+  message: "等待批准"
+liveWaitingAnswer:
+  message: "等待回答"
+liveFinished:
+  message: "已完成"
+liveSending:
+  message: "正在发送…"
+liveUnconfirmed:
+  message: "未确认，请打开 Kaji 处理。"
+liveMore:
+  message: "另有 {count} 个运行中"
+liveAsOf:
+  message: "截至 {time}"
+liveWhileRunning:
+  message: "Kaji 运行时有效"
+liveNone:
+  message: "没有运行中的会话"
 settingsSessionTools:
   message: 会话工具
 settingsKajiTools:
@@ -3907,6 +3959,8 @@ daemonBusyKilnJobs:
   message: "{count} 个 Kiln 任务"
 daemonBusyOAuthFlows:
   message: "{count} 个 OAuth 授权流程"
+daemonBusyGitCommands:
+  message: "{count} 个 Git 命令"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:

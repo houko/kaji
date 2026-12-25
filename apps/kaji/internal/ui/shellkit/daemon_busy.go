@@ -27,6 +27,7 @@ func DaemonBusySummary(cx *core.Scope, app *state.AppState) string {
 		add(b.ActiveMoves, locales.DaemonBusyMoves)
 		add(b.KilnJobs, locales.DaemonBusyKilnJobs)
 		add(b.OAuthFlows, locales.DaemonBusyOAuthFlows)
+		add(b.GitCommands, locales.DaemonBusyGitCommands)
 	} else {
 		add(len(app.RunningSessionTitles()), locales.DaemonBusyTurns)
 	}

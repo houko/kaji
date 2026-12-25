@@ -120,6 +120,26 @@ paneBrowser:
   message: ブラウザ
 paneScripts:
   message: スクリプト
+paneRepository:
+  message: "リポジトリ"
+repositoryUnavailable:
+  message: "このワークスペースにはリポジトリビューがありません"
+repositorySessionTitle:
+  message: "セッションが作業中です"
+repositorySessionDesc:
+  message: "{sessions} がこのチェックアウトで実行中です。この操作はファイルまたは履歴を変更します。"
+repositorySessionContinue:
+  message: "続行する"
+repositorySessionHeld:
+  message: "セッションが作業中のため実行しませんでした"
+repositoryFileChanged:
+  message: "その間にファイルが変更されたため、書き込みませんでした"
+repositoryStashLeft:
+  message: "接続が切れました。未コミットの変更が見当たらない場合は、最新のスタッシュを確認してください"
+repositoryOutsideWorkspace:
+  message: "{path} はこのワークスペースのフォルダーの外にあります"
+repositoryNoWorkspace:
+  message: "{path} を開いているワークスペースはありません"
 paneFiles:
   message: ファイル
 paneNewTab:
@@ -2865,6 +2885,38 @@ notifyActionNotDelivered:
   message: "デーモンに接続できません。セッションを開いて対応してください。"
 notifyActionStale:
   message: "このリクエストはすでに処理されたか、変更されています。"
+widgetSessionsName:
+  message: "エージェント"
+widgetSessionsDescription:
+  message: "実行中または対応待ちのセッションを表示します。"
+liveActivity:
+  message: "ライブアクティビティ"
+liveActivityDetail:
+  message: "実行中のセッションのタイトルをロック画面に表示します"
+liveApprovals:
+  message: "ロック画面で承認"
+liveApprovalsDetail:
+  message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します"
+liveApprovalsDetailUnlocked:
+  message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります"
+liveWaitingApproval:
+  message: "承認待ち"
+liveWaitingAnswer:
+  message: "回答待ち"
+liveFinished:
+  message: "完了"
+liveSending:
+  message: "送信中…"
+liveUnconfirmed:
+  message: "確認できませんでした。Kaji を開いて対応してください。"
+liveMore:
+  message: "ほか {count} 件が実行中"
+liveAsOf:
+  message: "{time} 時点"
+liveWhileRunning:
+  message: "Kaji 実行中のみ"
+liveNone:
+  message: "実行中のセッションはありません"
 settingsSessionTools:
   message: セッションツール
 settingsKajiTools:
@@ -3907,6 +3959,8 @@ daemonBusyKilnJobs:
   message: "Kiln ジョブ {count} 件"
 daemonBusyOAuthFlows:
   message: "OAuth 認証 {count} 件"
+daemonBusyGitCommands:
+  message: "Git コマンド {count} 件"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:

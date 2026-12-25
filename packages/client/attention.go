@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/coder/websocket"
@@ -14,15 +13,7 @@ func (c *Client) SendClientHeartbeat(ctx context.Context, hb protocol.ClientHear
 	if !c.Connected() {
 		return errors.New("not connected")
 	}
-	data, err := protocol.MarshalSessionPayload(hb)
-	if err != nil {
-		return err
-	}
-	smBytes, err := json.Marshal(protocol.SessionMessage{Type: protocol.MsgClientHeartbeat, Data: data})
-	if err != nil {
-		return err
-	}
-	envBytes, err := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: smBytes})
+	envBytes, err := encodeSessionFrame(protocol.MsgClientHeartbeat, "", hb)
 	if err != nil {
 		return err
 	}

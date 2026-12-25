@@ -1,8 +1,9 @@
 package client
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -70,21 +71,25 @@ func (c *Client) DirectoryChanges(ctx context.Context, cursor *protocol.Director
 
 // DirectoryMirror keeps a local copy of the daemon directory up to date through cursor-based sync, so a reconnecting client transfers only what changed while it was away.
 type DirectoryMirror struct {
-	mu         sync.Mutex
-	cursor     *protocol.DirectoryCursor
-	projects   map[string]protocol.Project
-	workspaces map[string]protocol.Workspace
-	sessions   map[string]protocol.SessionSnapshot
-	order      map[string]int64 // id -> position of last upsert, to keep a stable order
-	next       int64
+	mu             sync.Mutex
+	cursor         *protocol.DirectoryCursor
+	projects       map[string]protocol.Project
+	workspaces     map[string]protocol.Workspace
+	sessions       map[string]protocol.SessionSnapshot
+	projectOrder   map[string]int64 // id -> position of first insert, to keep a stable order
+	workspaceOrder map[string]int64
+	sessionOrder   map[string]int64
+	next           int64
 }
 
 func NewDirectoryMirror() *DirectoryMirror {
 	return &DirectoryMirror{
-		projects:   make(map[string]protocol.Project),
-		workspaces: make(map[string]protocol.Workspace),
-		sessions:   make(map[string]protocol.SessionSnapshot),
-		order:      make(map[string]int64),
+		projects:       make(map[string]protocol.Project),
+		workspaces:     make(map[string]protocol.Workspace),
+		sessions:       make(map[string]protocol.SessionSnapshot),
+		projectOrder:   make(map[string]int64),
+		workspaceOrder: make(map[string]int64),
+		sessionOrder:   make(map[string]int64),
 	}
 }
 
@@ -110,43 +115,45 @@ func (m *DirectoryMirror) Apply(resp protocol.DirectoryChangesResponse) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if resp.Mode == protocol.DirectoryModeSnapshot {
-		m.projects = make(map[string]protocol.Project)
-		m.workspaces = make(map[string]protocol.Workspace)
-		m.sessions = make(map[string]protocol.SessionSnapshot)
-		m.order = make(map[string]int64)
+		m.projects = make(map[string]protocol.Project, len(resp.Projects))
+		m.workspaces = make(map[string]protocol.Workspace, len(resp.Workspaces))
+		m.sessions = make(map[string]protocol.SessionSnapshot, len(resp.Sessions))
+		m.projectOrder = make(map[string]int64, len(resp.Projects))
+		m.workspaceOrder = make(map[string]int64, len(resp.Workspaces))
+		m.sessionOrder = make(map[string]int64, len(resp.Sessions))
 	}
 	for _, p := range resp.Projects {
 		if _, ok := m.projects[p.ID]; !ok {
 			m.next++
-			m.order["p:"+p.ID] = m.next
+			m.projectOrder[p.ID] = m.next
 		}
 		m.projects[p.ID] = p
 	}
 	for _, w := range resp.Workspaces {
 		if _, ok := m.workspaces[w.ID]; !ok {
 			m.next++
-			m.order["w:"+w.ID] = m.next
+			m.workspaceOrder[w.ID] = m.next
 		}
 		m.workspaces[w.ID] = w
 	}
 	for _, a := range resp.Sessions {
 		if _, ok := m.sessions[a.ID]; !ok {
 			m.next++
-			m.order["a:"+a.ID] = m.next
+			m.sessionOrder[a.ID] = m.next
 		}
 		m.sessions[a.ID] = a
 	}
 	for _, id := range resp.RemovedProjects {
 		delete(m.projects, id)
-		delete(m.order, "p:"+id)
+		delete(m.projectOrder, id)
 	}
 	for _, id := range resp.RemovedWorkspaces {
 		delete(m.workspaces, id)
-		delete(m.order, "w:"+id)
+		delete(m.workspaceOrder, id)
 	}
 	for _, id := range resp.RemovedSessions {
 		delete(m.sessions, id)
-		delete(m.order, "a:"+id)
+		delete(m.sessionOrder, id)
 	}
 	cur := resp.Cursor
 	m.cursor = &cur
@@ -167,36 +174,36 @@ func (m *DirectoryMirror) Cursor() *protocol.DirectoryCursor {
 func (m *DirectoryMirror) Projects() []protocol.Project {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return orderedValues(m.projects, m.order, "p:")
+	return orderedValues(m.projects, m.projectOrder)
 }
 
 // Workspaces returns mirrored workspaces (archived included, without checkout status) in first-seen order.
 func (m *DirectoryMirror) Workspaces() []protocol.Workspace {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return orderedValues(m.workspaces, m.order, "w:")
+	return orderedValues(m.workspaces, m.workspaceOrder)
 }
 
 // Sessions returns mirrored non-archived sessions in first-seen order.
 func (m *DirectoryMirror) Sessions() []protocol.SessionSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return orderedValues(m.sessions, m.order, "a:")
+	return orderedValues(m.sessions, m.sessionOrder)
 }
 
-func orderedValues[T any](values map[string]T, order map[string]int64, prefix string) []T {
+func orderedValues[T any](values map[string]T, order map[string]int64) []T {
 	type item struct {
 		pos int64
 		v   T
 	}
 	items := make([]item, 0, len(values))
 	for id, v := range values {
-		items = append(items, item{order[prefix+id], v})
+		items = append(items, item{order[id], v})
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].pos < items[j].pos })
+	slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.pos, b.pos) })
 	out := make([]T, len(items))
-	for i, it := range items {
-		out[i] = it.v
+	for i := range items {
+		out[i] = items[i].v
 	}
 	return out
 }

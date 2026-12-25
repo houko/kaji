@@ -6,22 +6,299 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+var subscribableSessionEventsSet = func() map[string]struct{} {
+	m := make(map[string]struct{}, len(protocol.SubscribableSessionEvents))
+	for _, e := range protocol.SubscribableSessionEvents {
+		m[e] = struct{}{}
+	}
+	return m
+}()
+
+func isSubscribableSessionEvent(eventType string) bool {
+	_, ok := subscribableSessionEventsSet[eventType]
+	return ok
+}
+
+type subBucket struct {
+	counts map[*wsClient]int
+	snap   []*wsClient
+}
+
+func (b *subBucket) rebuild() {
+	if len(b.counts) == 0 {
+		b.snap = nil
+		return
+	}
+	snap := make([]*wsClient, 0, len(b.counts))
+	for c := range b.counts {
+		snap = append(snap, c)
+	}
+	b.snap = snap
+}
+
+// subscriptionHub indexes connected clients by ownership mode, timeline session ID, and subscribable event type
+// so broadcastSessionEvent fans out in O(K) over actual subscribers instead of scanning all N clients.
+type subscriptionHub struct {
+	mu         sync.RWMutex
+	legacy     map[*wsClient]struct{}
+	legacySnap atomic.Pointer[[]*wsClient]
+	timelines  map[string]*subBucket // sessionID -> subscribed owned clients
+	events     map[string]*subBucket // eventType -> subscribed owned clients
+}
+
+func (h *subscriptionHub) rebuildLegacyLocked() {
+	if len(h.legacy) == 0 {
+		h.legacySnap.Store(nil)
+		return
+	}
+	snap := make([]*wsClient, 0, len(h.legacy))
+	for c := range h.legacy {
+		snap = append(snap, c)
+	}
+	h.legacySnap.Store(&snap)
+}
+
+func (h *subscriptionHub) addBucketRefLocked(table *map[string]*subBucket, key string, c *wsClient) {
+	if *table == nil {
+		*table = make(map[string]*subBucket)
+	}
+	b := (*table)[key]
+	if b == nil {
+		b = &subBucket{counts: make(map[*wsClient]int)}
+		(*table)[key] = b
+	}
+	b.counts[c]++
+	if b.counts[c] == 1 {
+		b.rebuild()
+	}
+}
+
+func (h *subscriptionHub) removeBucketRefLocked(table map[string]*subBucket, key string, c *wsClient) {
+	b := table[key]
+	if b == nil {
+		return
+	}
+	n := b.counts[c]
+	if n <= 1 {
+		delete(b.counts, c)
+		if len(b.counts) == 0 {
+			delete(table, key)
+		} else {
+			b.rebuild()
+		}
+		return
+	}
+	b.counts[c] = n - 1
+}
+
+func (h *subscriptionHub) addClient(c *wsClient, owned bool, timelines, events map[string]map[string]struct{}) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !owned {
+		if h.legacy == nil {
+			h.legacy = make(map[*wsClient]struct{})
+		}
+		h.legacy[c] = struct{}{}
+		h.rebuildLegacyLocked()
+		return
+	}
+	for _, set := range timelines {
+		for sessionID := range set {
+			h.addBucketRefLocked(&h.timelines, sessionID, c)
+		}
+	}
+	for _, set := range events {
+		for ev := range set {
+			h.addBucketRefLocked(&h.events, ev, c)
+		}
+	}
+}
+
+func (h *subscriptionHub) removeClient(c *wsClient, owned bool, timelines, events map[string]map[string]struct{}) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !owned {
+		if _, ok := h.legacy[c]; ok {
+			delete(h.legacy, c)
+			h.rebuildLegacyLocked()
+		}
+		return
+	}
+	for _, set := range timelines {
+		for sessionID := range set {
+			h.removeBucketRefLocked(h.timelines, sessionID, c)
+		}
+	}
+	for _, set := range events {
+		for ev := range set {
+			h.removeBucketRefLocked(h.events, ev, c)
+		}
+	}
+}
+
+func (h *subscriptionHub) setOwned(c *wsClient, prevOwned, nextOwned bool, timelines, events map[string]map[string]struct{}) {
+	if prevOwned == nextOwned {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if nextOwned {
+		if _, ok := h.legacy[c]; ok {
+			delete(h.legacy, c)
+			h.rebuildLegacyLocked()
+		}
+		for _, set := range timelines {
+			for sessionID := range set {
+				h.addBucketRefLocked(&h.timelines, sessionID, c)
+			}
+		}
+		for _, set := range events {
+			for ev := range set {
+				h.addBucketRefLocked(&h.events, ev, c)
+			}
+		}
+		return
+	}
+	for _, set := range timelines {
+		for sessionID := range set {
+			h.removeBucketRefLocked(h.timelines, sessionID, c)
+		}
+	}
+	for _, set := range events {
+		for ev := range set {
+			h.removeBucketRefLocked(h.events, ev, c)
+		}
+	}
+	if h.legacy == nil {
+		h.legacy = make(map[*wsClient]struct{})
+	}
+	h.legacy[c] = struct{}{}
+	h.rebuildLegacyLocked()
+}
+
+func (h *subscriptionHub) addTimelineSet(c *wsClient, set map[string]struct{}) {
+	if len(set) == 0 {
+		return
+	}
+	h.mu.Lock()
+	for sessionID := range set {
+		h.addBucketRefLocked(&h.timelines, sessionID, c)
+	}
+	h.mu.Unlock()
+}
+
+func (h *subscriptionHub) removeTimelineSet(c *wsClient, set map[string]struct{}) {
+	if len(set) == 0 {
+		return
+	}
+	h.mu.Lock()
+	for sessionID := range set {
+		h.removeBucketRefLocked(h.timelines, sessionID, c)
+	}
+	h.mu.Unlock()
+}
+
+func (h *subscriptionHub) addEventSet(c *wsClient, set map[string]struct{}) {
+	if len(set) == 0 {
+		return
+	}
+	h.mu.Lock()
+	for ev := range set {
+		h.addBucketRefLocked(&h.events, ev, c)
+	}
+	h.mu.Unlock()
+}
+
+func (h *subscriptionHub) removeEventSet(c *wsClient, set map[string]struct{}) {
+	if len(set) == 0 {
+		return
+	}
+	h.mu.Lock()
+	for ev := range set {
+		h.removeBucketRefLocked(h.events, ev, c)
+	}
+	h.mu.Unlock()
+}
+
+func (h *subscriptionHub) legacySnapshot() []*wsClient {
+	if p := h.legacySnap.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+func (h *subscriptionHub) timelineSubscribers(sessionID string) []*wsClient {
+	h.mu.RLock()
+	b := h.timelines[sessionID]
+	var snap []*wsClient
+	if b != nil {
+		snap = b.snap
+	}
+	h.mu.RUnlock()
+	return snap
+}
+
+func (h *subscriptionHub) eventSubscribers(eventType string) []*wsClient {
+	h.mu.RLock()
+	b := h.events[eventType]
+	var snap []*wsClient
+	if b != nil {
+		snap = b.snap
+	}
+	h.mu.RUnlock()
+	return snap
+}
+
+func (h *subscriptionHub) clear() {
+	h.mu.Lock()
+	h.legacy = nil
+	h.legacySnap.Store(nil)
+	h.timelines = nil
+	h.events = nil
+	h.mu.Unlock()
+}
+
 // clientSubscriptions is one socket's owned delivery state (Paseo docs/protocol-compatibility.md "Owned observations"). A socket that advertised ClientCapabilities.OwnedSubscriptions receives session_stream only for sessions in one of its timeline subscriptions and SubscribableSessionEvents only for kinds in one of its event subscriptions: connecting creates no timeline or event demand. Other sockets keep the broadcast delivery they were built for.
 type clientSubscriptions struct {
 	mu        sync.Mutex
+	hub       *subscriptionHub
+	client    *wsClient
 	owned     bool
 	timelines map[string]map[string]struct{} // subscription id -> session ids
 	events    map[string]map[string]struct{} // subscription id -> event types
 }
 
+func (s *clientSubscriptions) attach(hub *subscriptionHub, c *wsClient) {
+	s.mu.Lock()
+	s.hub = hub
+	s.client = c
+	hub.addClient(c, s.owned, s.timelines, s.events)
+	s.mu.Unlock()
+}
+
+func (s *clientSubscriptions) detach() {
+	s.mu.Lock()
+	if s.hub != nil {
+		s.hub.removeClient(s.client, s.owned, s.timelines, s.events)
+		s.hub = nil
+		s.client = nil
+	}
+	s.mu.Unlock()
+}
+
 func (s *clientSubscriptions) setOwned(owned bool) {
 	s.mu.Lock()
+	prev := s.owned
 	s.owned = owned
+	if s.hub != nil {
+		s.hub.setOwned(s.client, prev, owned, s.timelines, s.events)
+	}
 	s.mu.Unlock()
 }
 
@@ -36,6 +313,9 @@ func (s *clientSubscriptions) addTimeline(sessionIDs []string) string {
 		s.timelines = make(map[string]map[string]struct{})
 	}
 	s.timelines[id] = set
+	if s.hub != nil && s.owned {
+		s.hub.addTimelineSet(s.client, set)
+	}
 	s.mu.Unlock()
 	return id
 }
@@ -51,6 +331,9 @@ func (s *clientSubscriptions) addEvents(events []string) string {
 		s.events = make(map[string]map[string]struct{})
 	}
 	s.events[id] = set
+	if s.hub != nil && s.owned {
+		s.hub.addEventSet(s.client, set)
+	}
 	s.mu.Unlock()
 	return id
 }
@@ -58,12 +341,18 @@ func (s *clientSubscriptions) addEvents(events []string) string {
 func (s *clientSubscriptions) release(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.timelines[id]; ok {
+	if set, ok := s.timelines[id]; ok {
 		delete(s.timelines, id)
+		if s.hub != nil && s.owned {
+			s.hub.removeTimelineSet(s.client, set)
+		}
 		return true
 	}
-	if _, ok := s.events[id]; ok {
+	if set, ok := s.events[id]; ok {
 		delete(s.events, id)
+		if s.hub != nil && s.owned {
+			s.hub.removeEventSet(s.client, set)
+		}
 		return true
 	}
 	return false
@@ -84,7 +373,7 @@ func (s *clientSubscriptions) wants(eventType, sessionID string) bool {
 		}
 		return false
 	}
-	if !protocol.IsSubscribableSessionEvent(eventType) {
+	if !isSubscribableSessionEvent(eventType) {
 		return true
 	}
 	for _, set := range s.events {

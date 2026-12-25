@@ -201,6 +201,48 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						})
 					},
 				},
+				core.Show{
+					When: func() bool { return app.HasSetting("notifications.live-activity") },
+					Then: func(cx *core.Scope) core.Node {
+						return settingItem(cx, app, "notifications.live-activity", motion.FormRow{
+							TitleFunc:  func() string { return locales.LiveActivity(cx) },
+							DetailFunc: func() string { return locales.LiveActivityDetail(cx) },
+							Control: motion.Switch{
+								TestID:    "settings-live-activity",
+								LabelFunc: func() string { return locales.LiveActivity(cx) },
+								Disabled:  disabled,
+								Checked:   app.Live.Enabled.Get,
+								OnChange: func(v bool) {
+									_ = app.Live.Enabled.Set(v)
+									if v {
+										requestPermission()
+									}
+								},
+							},
+						})
+					},
+				},
+				core.Show{
+					When: func() bool { return app.HasSetting("notifications.live-activity") },
+					Then: func(cx *core.Scope) core.Node {
+						return settingItem(cx, app, "notifications.live-approvals", motion.FormRow{
+							TitleFunc: func() string { return locales.LiveApprovals(cx) },
+							DetailFunc: func() string {
+								if cx.Env().OS() == core.OSAndroid {
+									return locales.LiveApprovalsDetailUnlocked(cx)
+								}
+								return locales.LiveApprovalsDetail(cx)
+							},
+							Control: motion.Switch{
+								TestID:    "settings-live-approvals",
+								LabelFunc: func() string { return locales.LiveApprovals(cx) },
+								Disabled:  func() bool { return disabled() || !app.Live.Enabled.Get() },
+								Checked:   app.Live.Approvals.Get,
+								OnChange:  func(v bool) { _ = app.Live.Approvals.Set(v) },
+							},
+						})
+					},
+				},
 				settingItem(cx, app, "notifications.test", motion.FormRow{
 					TitleFunc: func() string { return locales.NotifyTest(cx) },
 					Value: func() string {
