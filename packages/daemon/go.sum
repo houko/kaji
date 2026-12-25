@@ -251,8 +251,8 @@ github.com/ncruces/go-strftime v1.1.0 h1:vtPmPWMkb539RGV9WpWT9EwJGvrOCKvMNI4obWL
 github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 h1:zYyBkD/k9seD2A7fsi6Oo2LfFZAehjjQMERAvZLEDnQ=
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S/RLdc7JQKbRpFeM1dOBd8T9ki5s+AY8=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225135647-7d97cba667d7 h1:BVuWwxT406Pb9qtZhTGYhsPPpF1/qQwOI+1oLxJbaZw=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225135647-7d97cba667d7/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225175822-b5a4af0687df h1:9605ph7TTOuN5OHYV6bGnuABJ93HoOalFa9jctj7BNY=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225175822-b5a4af0687df/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 h1:3xG1okppmMEwa9bis8aXF+6De6VIUZwxdO7tpzCvJqw=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924/go.mod h1:EY5WvQQSubuvKayf2dCzUo38emcab79PpwJLntd5bPI=
 github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
@@ -356,7 +356,8 @@ go.opentelemetry.io/otel/metric v1.48.0 h1:cnE2xH39/AzZLwuCs5Z8f0y92kdskuAz25cSU
 go.opentelemetry.io/otel/metric v1.48.0/go.mod h1:sgzQ/mqhJzbrA2xUtO3Bh7bqoDwZxtuE1tXBJfS9Lhw=
 go.opentelemetry.io/otel/sdk v1.48.0 h1:qlsDCB0xHG2Fp0MRlPAIoK/I7aMKKJJJCbLfY7U7uQI=
 go.opentelemetry.io/otel/sdk v1.48.0/go.mod h1:FrKDqW0po4chr9XJ48sR8borRbMZ/ym10xrMWQETzFM=
-go.opentelemetry.io/otel/sdk/metric v1.48.0 h1:zu7cDV8E+M/ZMSHuG4xXp+mJerzJZ9Gvd9PVqzPPa4s=
+go.opentelemetry.io/otel/sdk/metric v1.47.0 h1:lfISg2j93VT6yqdk9OfUaZmw/GfcZqCCV3jdXtsPnKw=
+go.opentelemetry.io/otel/sdk/metric v1.47.0/go.mod h1:ypLp+mW1Nt2x+Szt3b5/i1syodyts49lMOwxpDI3VGw=
 go.opentelemetry.io/otel/trace v1.48.0 h1:iHfNaHEbGEuR+KbEI9A53POz65oqZN4Et+QcRma2iGk=
 go.opentelemetry.io/otel/trace v1.48.0/go.mod h1:bwi5DwkYvU0t4AhGnAkfZ4YJDQosiB0zKnba7+bxvTU=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=

@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -204,6 +205,82 @@ func TestSessionHasOwnWork(t *testing.T) {
 	} {
 		if got := SessionHasOwnWork(tc.snap); got != tc.want {
 			t.Errorf("%s: SessionHasOwnWork = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestPlainMarkdownParityWithRegex(t *testing.T) {
+	refFence := regexp.MustCompile(`(?m)^\s*(?:` + "```" + `|~~~)[^\n]*$`)
+	refImage := regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
+	refLink := regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+	refHeading := regexp.MustCompile(`(?m)^ {0,3}#{1,6}\s+`)
+	refQuote := regexp.MustCompile(`(?m)^ {0,3}>+ ?`)
+	refList := regexp.MustCompile(`(?m)^ {0,3}(?:[*+-]|\d+\.)\s+`)
+	refRule := regexp.MustCompile(`(?m)^ {0,3}(?:[-*_] *){3,}$`)
+	refCode := regexp.MustCompile("`([^`]+)`")
+	refBold := regexp.MustCompile(`\*\*([^*]+)\*\*`)
+	refBoldUnder := regexp.MustCompile(`__([^_]+)__`)
+	refItalic := regexp.MustCompile(`\*([^*\n]+)\*`)
+	refItalicUndr := regexp.MustCompile(`_([^_\n]+)_`)
+	refStrike := regexp.MustCompile(`~~([^~]+)~~`)
+	refAutolink := regexp.MustCompile(`<([^>\n]+)>`)
+
+	refPlainMarkdown := func(text string) string {
+		t := strings.ReplaceAll(text, "\r\n", "\n")
+		t = refFence.ReplaceAllString(t, "")
+		t = refImage.ReplaceAllString(t, "$1")
+		t = refLink.ReplaceAllString(t, "$1")
+		t = refHeading.ReplaceAllString(t, "")
+		t = refQuote.ReplaceAllString(t, "")
+		t = refList.ReplaceAllString(t, "")
+		t = refRule.ReplaceAllString(t, "")
+		t = refCode.ReplaceAllString(t, "$1")
+		t = refBold.ReplaceAllString(t, "$1")
+		t = refBoldUnder.ReplaceAllString(t, "$1")
+		t = refItalic.ReplaceAllString(t, "$1")
+		t = refItalicUndr.ReplaceAllString(t, "$1")
+		t = refStrike.ReplaceAllString(t, "$1")
+		t = refAutolink.ReplaceAllString(t, "$1")
+		return strings.Join(strings.Fields(t), " ")
+	}
+
+	cases := []string{
+		"",
+		"   \t\n  ",
+		"Plain prose without markdown at all.",
+		"# Heading 1\n## Heading 2\n####### Not a heading",
+		"   ### Indented heading\n    #### Too indented",
+		"###\n- list after heading newline",
+		"> quoted\n>> nested quote\n   > indented",
+		"- item 1\n* item 2\n+ item 3\n12. numbered\n12.notlist",
+		"---\n***\n___\n- - -\n*  *  *\n---x\n--",
+		"```go\nfunc main() {}\n```\n~~~python\nprint(1)\n~~~",
+		"![alt text](https://example.com/img.png) and ![](empty.png) and ![broken](no-end",
+		"[click here](https://example.com) and [](empty-label) and [a[b](c)](d)",
+		"Inline `code` and ``empty`` and `multi\nline`",
+		"**bold** and __under__ and ***triple*** and **a*b** and ____",
+		"*italic* and _under_ and *across\nnewline* and a_b_c",
+		"~~struck~~ and ~~a~b~~ and ~single~",
+		"<https://example.com> and <> and <multi\nline>",
+		"Mixed\r\n# Summary\r\n\r\n- Updated **transport** in `packages/relay/transport.go` with [details](https://example.com)\r\n> Note: ~~old~~ *new* path\r\n```\r\ncode block\r\n```\r\n",
+		"![- item](url) exposed list after image",
+		"> - quoted list item",
+		"> ---",
+		"# > heading before quote",
+		"Unicode Café 日本語 **太字** [リンク](https://example.jp)",
+		"-\n    # not a heading after list newline",
+		"###   \n> quoted after heading newline",
+		"* \n   ---",
+		"-   \n\n- second",
+		"[![alt](img.png)](https://example.com)",
+		"Pure ASCII with trailing space   ",
+		"Pure ASCII clean",
+	}
+	for i, tc := range cases {
+		got := PlainMarkdown(tc)
+		want := refPlainMarkdown(tc)
+		if got != want {
+			t.Errorf("case %d (%q):\n got: %q\nwant: %q", i, tc, got, want)
 		}
 	}
 }

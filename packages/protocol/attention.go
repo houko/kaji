@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"math"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -408,22 +410,13 @@ func (p NotificationPreferences) ShouldDeliver(k NotificationKind) bool {
 
 const notificationPreviewLimit = 220
 
-var (
-	mdFence      = regexp.MustCompile(`(?m)^\s*(?:` + "```" + `|~~~)[^\n]*$`)
-	mdImage      = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
-	mdLink       = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
-	mdHeading    = regexp.MustCompile(`(?m)^ {0,3}#{1,6}\s+`)
-	mdQuote      = regexp.MustCompile(`(?m)^ {0,3}>+ ?`)
-	mdList       = regexp.MustCompile(`(?m)^ {0,3}(?:[*+-]|\d+\.)\s+`)
-	mdRule       = regexp.MustCompile(`(?m)^ {0,3}(?:[-*_] *){3,}$`)
-	mdCode       = regexp.MustCompile("`([^`]+)`")
-	mdBold       = regexp.MustCompile(`\*\*([^*]+)\*\*`)
-	mdBoldUnder  = regexp.MustCompile(`__([^_]+)__`)
-	mdItalic     = regexp.MustCompile(`\*([^*\n]+)\*`)
-	mdItalicUndr = regexp.MustCompile(`_([^_\n]+)_`)
-	mdStrike     = regexp.MustCompile(`~~([^~]+)~~`)
-	mdAutolink   = regexp.MustCompile(`<([^>\n]+)>`)
-)
+type plainMDScratch struct {
+	buf []byte
+}
+
+var plainMDPool = sync.Pool{
+	New: func() any { return &plainMDScratch{} },
+}
 
 // NotificationPreview strips markdown, collapses whitespace and truncates text to a notification-sized preview ("" when nothing is left).
 func NotificationPreview(text string) string {
@@ -431,108 +424,823 @@ func NotificationPreview(text string) string {
 	if t == "" {
 		return ""
 	}
-	r := []rune(t)
-	if len(r) <= notificationPreviewLimit {
+	if len(t) <= notificationPreviewLimit || utf8.RuneCountInString(t) <= notificationPreviewLimit {
 		return t
 	}
-	cut := strings.TrimRight(string(r[:notificationPreviewLimit-3]), " ")
+	cutAt := 0
+	fullAt := 0
+	runes := 0
+	for i := range t {
+		if runes == notificationPreviewLimit-3 {
+			cutAt = i
+		}
+		if runes == notificationPreviewLimit {
+			fullAt = i
+			break
+		}
+		runes++
+	}
+	cut := strings.TrimRight(t[:cutAt], " ")
 	if cut == "" {
-		return string(r[:notificationPreviewLimit])
+		return t[:fullAt]
 	}
 	return cut + "..."
 }
 
-// hasLineStartMarkdown scans line starts (after up to 3 leading spaces) for list or rule prefixes
-// so plain prose containing '.' or '-' skips expensive regex passes.
-func hasLineStartMarkdown(t string) (maybeList, maybeRule bool) {
-	for i := 0; i < len(t); {
-		spaces := 0
-		for i < len(t) && t[i] == ' ' && spaces < 3 {
-			i++
-			spaces++
+const (
+	mdFlagCR uint16 = 1 << iota
+	mdFlagTick
+	mdFlagTilde
+	mdFlagBang
+	mdFlagBracket
+	mdFlagHash
+	mdFlagGT
+	mdFlagStar
+	mdFlagUnder
+	mdFlagLT
+	mdFlagLineList
+	mdFlagLineRule
+)
+
+// scanMarkdownFlags detects in a single pass which markdown constructs may be present in s,
+// along with whether s is pure ASCII and whether whitespace collapsing is needed.
+func scanMarkdownFlags(s string) (flags uint16, ascii bool, needsCollapse bool) {
+	ascii = true
+	prevSpace := true
+	atLineStart := true
+	leadSpaces := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			ascii = false
+			atLineStart = false
+			prevSpace = false
+			continue
 		}
-		if i < len(t) {
-			c := t[i]
+		if isASCIISpace(c) {
+			if prevSpace || c != ' ' {
+				needsCollapse = true
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+		if atLineStart {
+			if c == ' ' && leadSpaces < 3 {
+				leadSpaces++
+				continue
+			}
+			atLineStart = false
 			switch {
-			case c == '*' || c == '-':
-				maybeList = true
-				maybeRule = true
+			case c == '-' || c == '*':
+				flags |= mdFlagLineList | mdFlagLineRule
 			case c == '+':
-				maybeList = true
+				flags |= mdFlagLineList
 			case c == '_':
-				maybeRule = true
+				flags |= mdFlagLineRule
 			case c >= '0' && c <= '9':
 				j := i + 1
-				for j < len(t) && t[j] >= '0' && t[j] <= '9' {
+				for j < len(s) && s[j] >= '0' && s[j] <= '9' {
 					j++
 				}
-				if j < len(t) && t[j] == '.' {
-					maybeList = true
+				if j < len(s) && s[j] == '.' {
+					flags |= mdFlagLineList
 				}
 			}
 		}
-		if maybeList && maybeRule {
-			return true, true
+		switch c {
+		case '\n':
+			atLineStart = true
+			leadSpaces = 0
+		case '\r':
+			flags |= mdFlagCR
+		case '`':
+			flags |= mdFlagTick
+		case '~':
+			flags |= mdFlagTilde
+		case '!':
+			flags |= mdFlagBang
+		case '[':
+			flags |= mdFlagBracket
+		case '#':
+			flags |= mdFlagHash
+		case '>':
+			flags |= mdFlagGT
+		case '*':
+			flags |= mdFlagStar
+		case '_':
+			flags |= mdFlagUnder
+		case '<':
+			flags |= mdFlagLT
 		}
-		nl := strings.IndexByte(t[i:], '\n')
+	}
+	if prevSpace {
+		needsCollapse = true
+	}
+	return flags, ascii, needsCollapse
+}
+
+func isRegexSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
+}
+
+// stripCRLFInPlace replaces "\r\n" with "\n" in place.
+func stripCRLFInPlace(b []byte) []byte {
+	w := 0
+	for r := 0; r < len(b); r++ {
+		if b[r] == '\r' && r+1 < len(b) && b[r+1] == '\n' {
+			continue
+		}
+		b[w] = b[r]
+		w++
+	}
+	return b[:w]
+}
+
+// stripFencesInPlace removes lines matching `(?m)^\s*(?:```|~~~)[^\n]*$`.
+func stripFencesInPlace(b []byte) []byte {
+	w := 0
+	i := 0
+	n := len(b)
+	for i < n {
+		// From start of line, skip horizontal/vertical regex whitespace (matching ^\s*).
+		j := i
+		for j < n && isRegexSpace(b[j]) {
+			j++
+		}
+		if j+2 < n && ((b[j] == '`' && b[j+1] == '`' && b[j+2] == '`') || (b[j] == '~' && b[j+1] == '~' && b[j+2] == '~')) {
+			// Skip to end of fence line (before '\n').
+			j += 3
+			for j < n && b[j] != '\n' {
+				j++
+			}
+			i = j
+			continue
+		}
+		// Copy through end of this line (including '\n' if any).
+		nl := bytes.IndexByte(b[i:], '\n')
+		var end int
 		if nl < 0 {
+			end = n
+		} else {
+			end = i + nl + 1
+		}
+		if w != i {
+			copy(b[w:], b[i:end])
+		}
+		w += end - i
+		i = end
+	}
+	return b[:w]
+}
+
+// stripImagesInPlace replaces `![alt](url)` with `alt` using SIMD IndexByte skipping.
+func stripImagesInPlace(b []byte) []byte {
+	w := 0
+	n := len(b)
+	for i := 0; i < n; {
+		off := bytes.IndexByte(b[i:], '!')
+		if off < 0 {
+			if w != i {
+				copy(b[w:], b[i:])
+			}
+			w += n - i
 			break
 		}
-		i += nl + 1
+		pos := i + off
+		if off > 0 {
+			if w != i {
+				copy(b[w:], b[i:pos])
+			}
+			w += off
+		}
+		if pos+1 < n && b[pos+1] == '[' {
+			closeBracket := bytes.IndexByte(b[pos+2:], ']')
+			if closeBracket >= 0 {
+				cbPos := pos + 2 + closeBracket
+				if cbPos+1 < n && b[cbPos+1] == '(' {
+					closeParen := bytes.IndexByte(b[cbPos+2:], ')')
+					if closeParen >= 0 {
+						altStart, altEnd := pos+2, cbPos
+						copy(b[w:], b[altStart:altEnd])
+						w += altEnd - altStart
+						i = cbPos + 2 + closeParen + 1
+						continue
+					}
+				}
+			}
+		}
+		b[w] = '!'
+		w++
+		i = pos + 1
 	}
-	return maybeList, maybeRule
+	return b[:w]
+}
+
+// stripLinksInPlace replaces `[label](url)` with `label` (non-empty label) using SIMD IndexByte skipping.
+func stripLinksInPlace(b []byte) []byte {
+	w := 0
+	n := len(b)
+	for i := 0; i < n; {
+		off := bytes.IndexByte(b[i:], '[')
+		if off < 0 {
+			if w != i {
+				copy(b[w:], b[i:])
+			}
+			w += n - i
+			break
+		}
+		pos := i + off
+		if off > 0 {
+			if w != i {
+				copy(b[w:], b[i:pos])
+			}
+			w += off
+		}
+		closeBracket := bytes.IndexByte(b[pos+1:], ']')
+		if closeBracket > 0 {
+			cbPos := pos + 1 + closeBracket
+			if cbPos+1 < n && b[cbPos+1] == '(' {
+				closeParen := bytes.IndexByte(b[cbPos+2:], ')')
+				if closeParen >= 0 {
+					lblStart, lblEnd := pos+1, cbPos
+					copy(b[w:], b[lblStart:lblEnd])
+					w += lblEnd - lblStart
+					i = cbPos + 2 + closeParen + 1
+					continue
+				}
+			}
+		}
+		b[w] = '['
+		w++
+		i = pos + 1
+	}
+	return b[:w]
+}
+
+// stripHeadingsInPlace removes `(?m)^ {0,3}#{1,6}\s+`.
+func stripHeadingsInPlace(b []byte) []byte {
+	w := 0
+	n := len(b)
+	i := 0
+	for i < n {
+		j := i
+		for j < n && j-i < 3 && b[j] == ' ' {
+			j++
+		}
+		hStart := j
+		for j < n && j-hStart < 6 && b[j] == '#' {
+			j++
+		}
+		if j > hStart && j < n && isRegexSpace(b[j]) {
+			for j < n && isRegexSpace(b[j]) {
+				j++
+			}
+			// If we consumed a newline, we are at a new line start; otherwise advance to next line after copying remainder.
+			if b[j-1] == '\n' {
+				i = j
+				continue
+			}
+			i = j
+		}
+		nl := bytes.IndexByte(b[i:], '\n')
+		var end int
+		if nl < 0 {
+			end = n
+		} else {
+			end = i + nl + 1
+		}
+		if w != i {
+			copy(b[w:], b[i:end])
+		}
+		w += end - i
+		i = end
+	}
+	return b[:w]
+}
+
+// stripQuotesInPlace removes `(?m)^ {0,3}>+ ?`.
+func stripQuotesInPlace(b []byte) []byte {
+	w := 0
+	n := len(b)
+	i := 0
+	for i < n {
+		j := i
+		for j < n && j-i < 3 && b[j] == ' ' {
+			j++
+		}
+		qStart := j
+		for j < n && b[j] == '>' {
+			j++
+		}
+		if j > qStart {
+			if j < n && b[j] == ' ' {
+				j++
+			}
+			i = j
+		}
+		nl := bytes.IndexByte(b[i:], '\n')
+		var end int
+		if nl < 0 {
+			end = n
+		} else {
+			end = i + nl + 1
+		}
+		if w != i {
+			copy(b[w:], b[i:end])
+		}
+		w += end - i
+		i = end
+	}
+	return b[:w]
+}
+
+// stripListsInPlace removes `(?m)^ {0,3}(?:[*+-]|\d+\.)\s+`.
+func stripListsInPlace(b []byte) []byte {
+	w := 0
+	n := len(b)
+	i := 0
+	for i < n {
+		j := i
+		for j < n && j-i < 3 && b[j] == ' ' {
+			j++
+		}
+		matched := false
+		if j < n {
+			c := b[j]
+			if c == '*' || c == '+' || c == '-' {
+				j++
+				matched = true
+			} else if c >= '0' && c <= '9' {
+				for j < n && b[j] >= '0' && b[j] <= '9' {
+					j++
+				}
+				if j < n && b[j] == '.' {
+					j++
+					matched = true
+				}
+			}
+		}
+		if matched && j < n && isRegexSpace(b[j]) {
+			for j < n && isRegexSpace(b[j]) {
+				j++
+			}
+			if b[j-1] == '\n' {
+				i = j
+				continue
+			}
+			i = j
+		}
+		nl := bytes.IndexByte(b[i:], '\n')
+		var end int
+		if nl < 0 {
+			end = n
+		} else {
+			end = i + nl + 1
+		}
+		if w != i {
+			copy(b[w:], b[i:end])
+		}
+		w += end - i
+		i = end
+	}
+	return b[:w]
+}
+
+// stripRulesInPlace removes lines matching `(?m)^ {0,3}(?:[-*_] *){3,}$`.
+func stripRulesInPlace(b []byte) []byte {
+	w := 0
+	n := len(b)
+	i := 0
+	for i < n {
+		nl := bytes.IndexByte(b[i:], '\n')
+		var lineEnd, nextStart int
+		if nl < 0 {
+			lineEnd, nextStart = n, n
+		} else {
+			lineEnd, nextStart = i+nl, i+nl+1
+		}
+		j := i
+		for j < lineEnd && j-i < 3 && b[j] == ' ' {
+			j++
+		}
+		marks := 0
+		valid := true
+		for j < lineEnd {
+			c := b[j]
+			if c == '-' || c == '*' || c == '_' {
+				marks++
+				j++
+				for j < lineEnd && b[j] == ' ' {
+					j++
+				}
+			} else {
+				valid = false
+				break
+			}
+		}
+		if valid && marks >= 3 {
+			// Strip line content, keeping '\n' if present.
+			if lineEnd < nextStart {
+				b[w] = '\n'
+				w++
+			}
+			i = nextStart
+			continue
+		}
+		if w != i {
+			copy(b[w:], b[i:nextStart])
+		}
+		w += nextStart - i
+		i = nextStart
+	}
+	return b[:w]
+}
+
+// stripDelim1InPlace strips `<ch>([^<ch>]+)<ch>` (or also excluding '\n' when noNewline is true)
+// using SIMD IndexByte skipping.
+func stripDelim1InPlace(b []byte, ch byte, noNewline bool) []byte {
+	w := 0
+	n := len(b)
+	for i := 0; i < n; {
+		off := bytes.IndexByte(b[i:], ch)
+		if off < 0 {
+			if w != i {
+				copy(b[w:], b[i:])
+			}
+			w += n - i
+			break
+		}
+		pos := i + off
+		if off > 0 {
+			if w != i {
+				copy(b[w:], b[i:pos])
+			}
+			w += off
+		}
+		closeOff := bytes.IndexByte(b[pos+1:], ch)
+		if closeOff > 0 {
+			end := pos + 1 + closeOff
+			if !noNewline || bytes.IndexByte(b[pos+1:end], '\n') < 0 {
+				copy(b[w:], b[pos+1:end])
+				w += closeOff
+				i = end + 1
+				continue
+			}
+		}
+		b[w] = ch
+		w++
+		i = pos + 1
+	}
+	return b[:w]
+}
+
+// stripDelim2InPlace strips `<ch><ch>([^<ch>]+)<ch><ch>` using SIMD IndexByte skipping.
+func stripDelim2InPlace(b []byte, ch byte) []byte {
+	w := 0
+	n := len(b)
+	for i := 0; i < n; {
+		off := bytes.IndexByte(b[i:], ch)
+		if off < 0 {
+			if w != i {
+				copy(b[w:], b[i:])
+			}
+			w += n - i
+			break
+		}
+		pos := i + off
+		if off > 0 {
+			if w != i {
+				copy(b[w:], b[i:pos])
+			}
+			w += off
+		}
+		if pos+1 < n && b[pos+1] == ch {
+			closeOff := bytes.IndexByte(b[pos+2:], ch)
+			if closeOff > 0 {
+				j := pos + 2 + closeOff
+				if j+1 < n && b[j+1] == ch {
+					copy(b[w:], b[pos+2:j])
+					w += closeOff
+					i = j + 2
+					continue
+				}
+			}
+		}
+		b[w] = ch
+		w++
+		i = pos + 1
+	}
+	return b[:w]
+}
+
+// stripAutolinksInPlace strips `<([^>\n]+)>` using SIMD IndexByte skipping.
+func stripAutolinksInPlace(b []byte) []byte {
+	w := 0
+	n := len(b)
+	for i := 0; i < n; {
+		off := bytes.IndexByte(b[i:], '<')
+		if off < 0 {
+			if w != i {
+				copy(b[w:], b[i:])
+			}
+			w += n - i
+			break
+		}
+		pos := i + off
+		if off > 0 {
+			if w != i {
+				copy(b[w:], b[i:pos])
+			}
+			w += off
+		}
+		closeOff := bytes.IndexByte(b[pos+1:], '>')
+		if closeOff > 0 {
+			end := pos + 1 + closeOff
+			if bytes.IndexByte(b[pos+1:end], '\n') < 0 {
+				copy(b[w:], b[pos+1:end])
+				w += closeOff
+				i = end + 1
+				continue
+			}
+		}
+		b[w] = '<'
+		w++
+		i = pos + 1
+	}
+	return b[:w]
+}
+
+// stripLineBlocksInPlace fuses headings, quotes, lists, and horizontal rules into a single pass
+// over b whenever no heading or list marker consumes a newline; on the rare line where a marker's
+// trailing whitespace crosses a newline, the unmodified tail falls back to the 4 sequential passes
+// so cross-line interactions remain byte-for-byte identical.
+func stripLineBlocksInPlace(b []byte, flags uint16) []byte {
+	doHead := flags&mdFlagHash != 0
+	doQuote := flags&mdFlagGT != 0
+	doList := flags&(mdFlagLineList|mdFlagHash|mdFlagGT|mdFlagBracket) != 0
+	doRule := flags&(mdFlagLineRule|mdFlagHash|mdFlagGT|mdFlagBracket) != 0
+	w := 0
+	n := len(b)
+	for i := 0; i < n; {
+		nl := bytes.IndexByte(b[i:], '\n')
+		var lineEnd, nextStart int
+		if nl < 0 {
+			lineEnd, nextStart = n, n
+		} else {
+			lineEnd, nextStart = i+nl, i+nl+1
+		}
+		cur := i
+		if doHead {
+			j := cur
+			for j < lineEnd && j-cur < 3 && b[j] == ' ' {
+				j++
+			}
+			hStart := j
+			for j < lineEnd && j-hStart < 6 && b[j] == '#' {
+				j++
+			}
+			if j > hStart && j < nextStart && isRegexSpace(b[j]) {
+				for j < lineEnd && isRegexSpace(b[j]) {
+					j++
+				}
+				if j == lineEnd && lineEnd < nextStart {
+					// Heading whitespace crosses '\n'; finish unmodified tail with sequential passes.
+					tail := stripHeadingsInPlace(b[i:])
+					if doQuote {
+						tail = stripQuotesInPlace(tail)
+					}
+					if doList {
+						tail = stripListsInPlace(tail)
+					}
+					if doRule {
+						tail = stripRulesInPlace(tail)
+					}
+					if w != i {
+						copy(b[w:], tail)
+					}
+					return b[:w+len(tail)]
+				}
+				cur = j
+			}
+		}
+		if doQuote {
+			j := cur
+			for j < lineEnd && j-cur < 3 && b[j] == ' ' {
+				j++
+			}
+			qStart := j
+			for j < lineEnd && b[j] == '>' {
+				j++
+			}
+			if j > qStart {
+				if j < lineEnd && b[j] == ' ' {
+					j++
+				}
+				cur = j
+			}
+		}
+		if doList {
+			j := cur
+			for j < lineEnd && j-cur < 3 && b[j] == ' ' {
+				j++
+			}
+			matched := false
+			if j < lineEnd {
+				c := b[j]
+				if c == '*' || c == '+' || c == '-' {
+					j++
+					matched = true
+				} else if c >= '0' && c <= '9' {
+					for j < lineEnd && b[j] >= '0' && b[j] <= '9' {
+						j++
+					}
+					if j < lineEnd && b[j] == '.' {
+						j++
+						matched = true
+					}
+				}
+			}
+			if matched && j < nextStart && isRegexSpace(b[j]) {
+				for j < lineEnd && isRegexSpace(b[j]) {
+					j++
+				}
+				if j == lineEnd && lineEnd < nextStart {
+					// List whitespace crosses '\n'; finish unmodified tail with sequential passes.
+					tail := b[i:]
+					if doHead {
+						tail = stripHeadingsInPlace(tail)
+					}
+					if doQuote {
+						tail = stripQuotesInPlace(tail)
+					}
+					tail = stripListsInPlace(tail)
+					if doRule {
+						tail = stripRulesInPlace(tail)
+					}
+					if w != i {
+						copy(b[w:], tail)
+					}
+					return b[:w+len(tail)]
+				}
+				cur = j
+			}
+		}
+		if doRule {
+			j := cur
+			for j < lineEnd && j-cur < 3 && b[j] == ' ' {
+				j++
+			}
+			marks := 0
+			valid := true
+			for j < lineEnd {
+				c := b[j]
+				if c == '-' || c == '*' || c == '_' {
+					marks++
+					j++
+					for j < lineEnd && b[j] == ' ' {
+						j++
+					}
+				} else {
+					valid = false
+					break
+				}
+			}
+			if valid && marks >= 3 {
+				if lineEnd < nextStart {
+					b[w] = '\n'
+					w++
+				}
+				i = nextStart
+				continue
+			}
+		}
+		if w != cur {
+			copy(b[w:], b[cur:nextStart])
+		}
+		w += nextStart - cur
+		i = nextStart
+	}
+	return b[:w]
+}
+
+// collapseWhitespaceInPlaceASCII collapses ASCII whitespace in-place inside mutable scratch b
+// and returns a fresh string of the exact collapsed length; falls back to Unicode collapsing on non-ASCII.
+func collapseWhitespaceInPlaceASCII(b []byte) string {
+	w := 0
+	inSpace := true
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		if c >= utf8.RuneSelf {
+			// Rare non-ASCII byte: preserve already-collapsed prefix b[:w] and collapse remainder.
+			var sb strings.Builder
+			sb.Grow(w + len(b) - i)
+			sb.Write(b[:w])
+			if w > 0 && inSpace {
+				// Restore a single space separator if the remaining suffix starts with non-space.
+				rem := b[i:]
+				var tmp strings.Builder
+				tmp.Grow(len(rem))
+				writeCollapsedWhitespace(&tmp, string(rem))
+				if tmp.Len() > 0 {
+					sb.WriteByte(' ')
+					sb.WriteString(tmp.String())
+				}
+			} else {
+				writeCollapsedWhitespace(&sb, string(b[i:]))
+			}
+			return sb.String()
+		}
+		if isASCIISpace(c) {
+			inSpace = true
+			continue
+		}
+		if w > 0 && inSpace {
+			b[w] = ' '
+			w++
+		}
+		inSpace = false
+		b[w] = c
+		w++
+	}
+	return string(b[:w])
 }
 
 // PlainMarkdown strips markdown syntax from text and collapses its whitespace, leaving what a one-line preview shows.
 func PlainMarkdown(text string) string {
-	t := text
-	if strings.IndexByte(t, '\r') >= 0 {
-		t = strings.ReplaceAll(t, "\r\n", "\n")
+	if text == "" {
+		return ""
 	}
-	if strings.Contains(t, "```") || strings.Contains(t, "~~~") {
-		t = mdFence.ReplaceAllString(t, "")
+	flags, ascii, needsCollapse := scanMarkdownFlags(text)
+	if flags == 0 {
+		if ascii {
+			if !needsCollapse {
+				return text
+			}
+			sc := plainMDPool.Get().(*plainMDScratch)
+			b := append(sc.buf[:0], text...)
+			out := collapseWhitespaceInPlaceASCII(b)
+			if cap(b) <= maxPooledSearchBytes {
+				sc.buf = b[:0]
+			} else {
+				sc.buf = nil
+			}
+			plainMDPool.Put(sc)
+			return out
+		}
+		return collapseWhitespace(text)
 	}
-	if strings.Contains(t, "![") {
-		t = mdImage.ReplaceAllString(t, "$1")
+	sc := plainMDPool.Get().(*plainMDScratch)
+	b := append(sc.buf[:0], text...)
+	if flags&mdFlagCR != 0 {
+		b = stripCRLFInPlace(b)
 	}
-	if strings.IndexByte(t, '[') >= 0 && strings.Contains(t, "](") {
-		t = mdLink.ReplaceAllString(t, "$1")
+	if flags&(mdFlagTick|mdFlagTilde) != 0 {
+		b = stripFencesInPlace(b)
 	}
-	if strings.IndexByte(t, '#') >= 0 {
-		t = mdHeading.ReplaceAllString(t, "")
+	if flags&mdFlagBracket != 0 {
+		if flags&mdFlagBang != 0 {
+			b = stripImagesInPlace(b)
+		}
+		b = stripLinksInPlace(b)
 	}
-	if strings.IndexByte(t, '>') >= 0 {
-		t = mdQuote.ReplaceAllString(t, "")
+	if flags&(mdFlagHash|mdFlagGT|mdFlagLineList|mdFlagLineRule|mdFlagBracket) != 0 {
+		b = stripLineBlocksInPlace(b, flags)
 	}
-	maybeList, maybeRule := hasLineStartMarkdown(t)
-	if maybeList {
-		t = mdList.ReplaceAllString(t, "")
+	if flags&mdFlagTick != 0 {
+		b = stripDelim1InPlace(b, '`', false)
 	}
-	if maybeRule {
-		t = mdRule.ReplaceAllString(t, "")
+	if flags&mdFlagStar != 0 {
+		b = stripDelim2InPlace(b, '*')
 	}
-	if strings.IndexByte(t, '`') >= 0 {
-		t = mdCode.ReplaceAllString(t, "$1")
+	if flags&mdFlagUnder != 0 {
+		b = stripDelim2InPlace(b, '_')
 	}
-	if strings.Contains(t, "**") {
-		t = mdBold.ReplaceAllString(t, "$1")
+	if flags&mdFlagStar != 0 {
+		b = stripDelim1InPlace(b, '*', true)
 	}
-	if strings.Contains(t, "__") {
-		t = mdBoldUnder.ReplaceAllString(t, "$1")
+	if flags&mdFlagUnder != 0 {
+		b = stripDelim1InPlace(b, '_', true)
 	}
-	if strings.IndexByte(t, '*') >= 0 {
-		t = mdItalic.ReplaceAllString(t, "$1")
+	if flags&mdFlagTilde != 0 {
+		b = stripDelim2InPlace(b, '~')
 	}
-	if strings.IndexByte(t, '_') >= 0 {
-		t = mdItalicUndr.ReplaceAllString(t, "$1")
+	if flags&(mdFlagLT|mdFlagGT) == (mdFlagLT | mdFlagGT) {
+		b = stripAutolinksInPlace(b)
 	}
-	if strings.Contains(t, "~~") {
-		t = mdStrike.ReplaceAllString(t, "$1")
+	var out string
+	if ascii {
+		out = collapseWhitespaceInPlaceASCII(b)
+	} else {
+		out = collapseWhitespaceBytes(b)
 	}
-	if strings.IndexByte(t, '<') >= 0 && strings.IndexByte(t, '>') >= 0 {
-		t = mdAutolink.ReplaceAllString(t, "$1")
+	if cap(b) <= maxPooledSearchBytes {
+		sc.buf = b[:0]
+	} else {
+		sc.buf = nil
 	}
-	return collapseWhitespace(t)
+	plainMDPool.Put(sc)
+	return out
 }
 
 // BuildSessionAttentionNotification renders the notification for a session attention event: the session title, the reason, and a preview of the last assistant message or the pending permission.

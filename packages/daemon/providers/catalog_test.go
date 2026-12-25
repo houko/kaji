@@ -376,6 +376,77 @@ func TestClaudeCommandsSkillsAndSettingsModels(t *testing.T) {
 	}
 }
 
+func TestClaudeModelPicker(t *testing.T) {
+	configDir, managedDir := t.TempDir(), t.TempDir()
+	saved := claudeManagedSettingsDir
+	claudeManagedSettingsDir = managedDir
+	t.Cleanup(func() { claudeManagedSettingsDir = saved })
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	user := filepath.Join(configDir, "settings.json")
+	models := func() (string, []protocol.AgentModelDefinition) {
+		t.Helper()
+		cat, err := NewClaudeProvider(protocol.ProviderUserConf{}).FetchCatalog(context.Background(), LaunchOverride{Env: map[string]string{"CLAUDE_CONFIG_DIR": configDir}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, m := range cat.Models {
+			id := m.ID
+			if m.IsDefault {
+				id += "*"
+			}
+			ids = append(ids, id)
+		}
+		return strings.Join(ids, " "), cat.Models
+	}
+	expect := func(what, want string) []protocol.AgentModelDefinition {
+		t.Helper()
+		got, list := models()
+		if got != want {
+			t.Fatalf("%s: models are %q, want %q", what, got, want)
+		}
+		return list
+	}
+
+	write(user, `{"model":"glm-5.1","modelPicker":{"options":[{"model":"gw/large","label":"Large","description":"For hard work","behavesAs":"claude-opus-5-5"},{"model":"gw/small"},{"label":"no model"},7,{"model":"gw/small","label":"again"},{"model":"sonnet","label":"Ours"}]}}`)
+	list := expect("added to the built-in models", "opus* fable sonnet haiku gw/large gw/small glm-5.1")
+	if m := findModel(list, "gw/large"); m.Label != "Large" || m.Description != "For hard work" || !m.IsSelectable || !hasOption(m.ThinkingOptions, "xhigh") {
+		t.Fatalf("gw/large = %+v", m)
+	}
+	if m := findModel(list, "gw/small"); m.Label != "gw/small" || hasOption(m.ThinkingOptions, "xhigh") || m.DefaultThinkingOptionID != "high" {
+		t.Fatalf("gw/small = %+v", m)
+	}
+	if m := findModel(list, "sonnet"); m.Label != "Sonnet" {
+		t.Fatalf("a listed model that is built in shows twice or renamed: %+v", m)
+	}
+
+	write(user, `{"model":"gw/small","modelPicker":{"replaceBuiltInOptions":true,"options":[{"model":"gw/large"},{"model":"gw/small"},{"model":"opus","label":"Opus here"}]}}`)
+	list = expect("instead of the built-in models", "gw/large gw/small* opus")
+	if m := findModel(list, "opus"); m.Label != "Opus here" || !hasOption(m.ThinkingOptions, "xhigh") {
+		t.Fatalf("opus = %+v", m)
+	}
+	write(user, `{"modelPicker":{"replaceBuiltInOptions":true,"options":[{"label":"no model"}]}}`)
+	expect("a list without any model replaces nothing", "opus* fable sonnet haiku")
+
+	write(user, `{"model":"glm-5.1","modelPicker":{"options":[{"model":"mine"}]}}`)
+	write(filepath.Join(managedDir, "managed-settings.json"), `{"modelPicker":{"options":[{"model":"org/base"}]}}`)
+	expect("the organization's list instead of the user's", "opus* fable sonnet haiku org/base glm-5.1")
+	write(filepath.Join(managedDir, "managed-settings.d", "20-models.json"), `{"modelPicker":{"replaceBuiltInOptions":true,"options":[{"model":"org/a"},{"model":"org/b"}]}}`)
+	write(filepath.Join(managedDir, "managed-settings.d", "30-other.json"), `{"env":{}}`)
+	expect("the last managed file that sets it", "org/a* org/b")
+	if ids := defaultClaudeAliasModels; ids[0].Label != "Opus" || !ids[0].IsDefault {
+		t.Fatalf("the shared list of aliases changed: %+v", ids[0])
+	}
+}
+
 func hasOption(options []protocol.AgentSelectOption, id string) bool {
 	return slices.ContainsFunc(options, func(o protocol.AgentSelectOption) bool { return o.ID == id })
 }
@@ -603,6 +674,20 @@ func TestDiagnosticRunsACPProbe(t *testing.T) {
 	}
 	if strings.Contains(diag.Text, "secret-value") || !strings.Contains(diag.Text, "Environment: RICH_TOKEN") {
 		t.Fatalf("diagnostic must list env names only: %s", diag.Text)
+	}
+}
+
+func TestSnapshotsSayWhichProvidersSteer(t *testing.T) {
+	r := NewRegistry(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{"mine": {Extends: "codex", Label: "My Codex"}}})
+	defer r.Close()
+	got := make(map[string]bool)
+	for _, s := range r.Snapshots(context.Background()) {
+		got[s.Provider] = s.Steers
+	}
+	for id, want := range map[string]bool{"codex": true, "mine": true, protocol.KajiAgentProviderID: true, "claude": false, "gemini": false, "demo": false} {
+		if steers, ok := got[id]; !ok || steers != want {
+			t.Errorf("%s: steers %v (listed %v), want %v", id, steers, ok, want)
+		}
 	}
 }
 

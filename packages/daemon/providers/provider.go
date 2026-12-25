@@ -4,11 +4,13 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -47,6 +49,16 @@ type TurnRequest struct {
 	// LaunchEnv and Wrap are plugin launch-only contributions (session.open.before) applied to the harness process.
 	LaunchEnv map[string]string
 	Wrap      []string
+}
+
+// questionNote is the text typed beside questions, for a provider that knows only answers to its questions. The provider gives it as the answer to those left without one, else adds it to the last answer.
+func questionNote(questions []protocol.SessionQuestionItem, answers map[string]string) string {
+	if slices.ContainsFunc(questions, func(q protocol.SessionQuestionItem) bool {
+		return cmp.Or(q.Header, q.Question) == protocol.QuestionNotes
+	}) {
+		return ""
+	}
+	return strings.TrimSpace(answers[protocol.QuestionNotes])
 }
 
 // EventSink receives real-time normalized events from a provider during a turn.
@@ -574,6 +586,7 @@ func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEnt
 		}
 		snap := p.Snapshot(ctx)
 		if pp, ok := p.(*profileProvider); ok {
+			markSteering(p, &snap)
 			decorateWithKind(pp.kind, &snap)
 		} else {
 			r.decorate(&snap)
@@ -702,6 +715,17 @@ var (
 	batchStampDirty atomic.Bool
 )
 
+// dirSettleTime is how long a folder must have gone unchanged before its modification time vouches for a cached look at it. File systems stamp changes with a clock that moves in steps of up to some milliseconds, so a second change right after the look can leave the same time.
+const dirSettleTime = 100 * time.Millisecond
+
+// settledModNano is modNano, or 0, which matches no folder, when the folder changed too recently to tell the next change by its time.
+func settledModNano(modNano int64) int64 {
+	if time.Since(time.Unix(0, modNano)) < dirSettleTime {
+		return 0
+	}
+	return modNano
+}
+
 func scanPathDirStamps(pathEnv string) []pathDirStamp {
 	rawDirs := filepath.SplitList(pathEnv)
 	stamps := make([]pathDirStamp, 0, len(rawDirs))
@@ -716,7 +740,7 @@ func scanPathDirStamps(pathEnv string) []pathDirStamp {
 		seen[d] = true
 		meta := fastStat(d)
 		if meta.exists && meta.isDir {
-			stamps = append(stamps, pathDirStamp{dir: d, exists: true, modNano: meta.modNano})
+			stamps = append(stamps, pathDirStamp{dir: d, exists: true, modNano: settledModNano(meta.modNano)})
 		} else {
 			stamps = append(stamps, pathDirStamp{dir: d, exists: false})
 		}

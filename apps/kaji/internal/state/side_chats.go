@@ -61,8 +61,7 @@ func (s *AppState) sessionUntracked(id string) *protocol.SessionSnapshot {
 	}
 	list := s.Sessions.GetUntracked()
 	if idx := s.sessionIdx.findSession(list, id); idx >= 0 {
-		cp := list[idx]
-		return &cp
+		return &list[idx]
 	}
 	return nil
 }
@@ -77,6 +76,9 @@ func (s *AppState) AskInSideChat() {
 	text := strings.TrimSpace(s.ComposerDraft.GetUntracked())
 	var attachments []protocol.SessionAttachment
 	if text != "" {
+		if s.Chat.waitsForUpload(s.Chat.ActiveDraftKey()) {
+			return
+		}
 		attachments = append(attachments, s.PendingAttachments.GetUntracked()...)
 		s.ComposerDraft.Set("")
 		s.PendingAttachments.Set(nil)
@@ -210,17 +212,7 @@ func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 }
 
 // StopSideChat interrupts side chat id's running turn.
-func (s *AppState) StopSideChat(id string) {
-	cl := s.Client()
-	if cl == nil || id == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = cl.AbortSession(ctx, id)
-	}()
-}
+func (s *AppState) StopSideChat(id string) { s.abortSession(id) }
 
 // SideChatAnswer is the side chat's latest finished assistant reply in rows, or "".
 func SideChatAnswer(rows []protocol.TimelineRow) string {

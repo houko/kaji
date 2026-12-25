@@ -96,12 +96,33 @@ type idxSpan struct {
 	tail int
 }
 
+// sessionNeedsInputPtr is protocol.SessionNeedsInput taking a pointer to avoid copying ~600-byte SessionSnapshot structs in tight loops.
+func sessionNeedsInputPtr(a *protocol.SessionSnapshot) bool {
+	if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+		return true
+	}
+	return a.AttentionRequired && protocol.AttentionKind(a.AttentionReason) == protocol.AttentionPermission
+}
+
+// sessionWorkingPtr is protocol.SessionWorking taking a pointer to avoid copying ~600-byte SessionSnapshot structs in tight loops.
+func sessionWorkingPtr(a *protocol.SessionSnapshot) bool {
+	if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || a.WaitingOn != nil {
+		return true
+	}
+	for i := range a.ProviderSubagents {
+		if a.ProviderSubagents[i].Status == protocol.ProviderSubagentRunning && !a.ProviderSubagents[i].Dismissed {
+			return true
+		}
+	}
+	return false
+}
+
 // sessionAttentionPtr is SessionAttention taking a pointer to avoid copying 600-byte SessionSnapshot structs in tight loops.
 func sessionAttentionPtr(a *protocol.SessionSnapshot) AttentionKind {
 	switch {
 	case a.Archived:
 		return AttentionIdle
-	case protocol.SessionNeedsInput(*a):
+	case sessionNeedsInputPtr(a):
 		if len(a.PendingPermissions) == 0 && (len(a.PendingQuestions) > 0 || strings.HasPrefix(a.AttentionReason, "question:")) {
 			return AttentionQuestion
 		}
@@ -110,7 +131,7 @@ func sessionAttentionPtr(a *protocol.SessionSnapshot) AttentionKind {
 		return AttentionUsageLimited
 	case a.AttentionRequired && a.AttentionReason == protocol.AttentionError:
 		return AttentionFailed
-	case protocol.SessionWorking(*a):
+	case sessionWorkingPtr(a):
 		return AttentionWorking
 	case a.AttentionRequired:
 		return AttentionReady
@@ -137,13 +158,13 @@ func wsBucketRank(b string) int {
 
 func sessionBucketPtr(a *protocol.SessionSnapshot) string {
 	switch {
-	case protocol.SessionNeedsInput(*a):
+	case sessionNeedsInputPtr(a):
 		return protocol.BucketNeedsInput
 	case a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError:
 		return protocol.BucketWaitingReset
 	case a.AttentionRequired && a.AttentionReason == protocol.AttentionError:
 		return protocol.BucketFailed
-	case protocol.SessionWorking(*a):
+	case sessionWorkingPtr(a):
 		return protocol.BucketRunning
 	case a.AttentionRequired:
 		return protocol.BucketAttention
@@ -192,7 +213,7 @@ func buildWSAgentSummaryIndex(sessions []protocol.SessionSnapshot) *wsSessionSum
 		if k := sessionAttentionPtr(a); k < st.kind {
 			st.kind = k
 		}
-		if protocol.SessionNeedsInput(*a) {
+		if sessionNeedsInputPtr(a) {
 			st.hasAttention = true
 		}
 		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
@@ -205,22 +226,47 @@ func buildWSAgentSummaryIndex(sessions []protocol.SessionSnapshot) *wsSessionSum
 	return &wsSessionSummaryIndex{sessions: sessions, byWS: byWS}
 }
 
-// badgeWSIndex caches non-archived, non-snoozed workspace indices for O(A) zero-alloc badge counting while Workspaces does not change and no snooze wakes. UI goroutine only.
-type badgeWSIndex struct {
-	ptr      uintptr
-	length   int
-	nextWake time.Time
-	hasPast  bool // true if a snooze had already expired when built
-	byID     map[string]int
-	count    int
+// sessionUpsertDelta records the most recent single-session in-place mutation in upsertSession so reactive observers (badge count, notification retirement) can short-circuit in O(1) instead of rescanning all sessions. UI goroutine only.
+type sessionUpsertDelta struct {
+	seq            uint64
+	listPtr        uintptr
+	listLen        int
+	idx            int
+	id             string
+	prevWSID       string
+	newWSID        string
+	prevParentID   string
+	newParentID    string
+	prevBadge      bool
+	newBadge       bool
+	prevRetireKind string
+	newRetireKind  string
 }
 
-func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) int {
+// badgeWSIndex caches non-archived, non-snoozed workspace indices for O(A) zero-alloc badge counting while Workspaces does not change and no snooze wakes, plus an O(1) fast path when a single session upserts in place without changing badge eligibility. UI goroutine only.
+type badgeWSIndex struct {
+	ptr            uintptr
+	length         int
+	nextWake       time.Time
+	hasPast        bool // true if a snooze had already expired when built
+	byID           map[string]int
+	count          int
+	sessPtr        uintptr
+	sessLen        int
+	sessUpsertSeq  uint64
+	lastBadgeCount int
+	hasLastBadge   bool
+}
+
+func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time, delta *sessionUpsertDelta) int {
 	if len(workspaces) == 0 || len(sessions) == 0 {
+		bx.hasLastBadge = false
 		return 0
 	}
 	ptr := sliceDataPtr(workspaces)
-	if bx.ptr != ptr || bx.length != len(workspaces) || bx.byID == nil || (!bx.nextWake.IsZero() && !now.Before(bx.nextWake)) {
+	wsValid := bx.ptr == ptr && bx.length == len(workspaces) && bx.byID != nil && (bx.nextWake.IsZero() || now.Before(bx.nextWake))
+	if !wsValid {
+		bx.hasLastBadge = false
 		if bx.byID == nil {
 			bx.byID = make(map[string]int, len(workspaces))
 		} else {
@@ -252,7 +298,17 @@ func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, sessions []p
 		bx.count = slot
 	}
 	if bx.count == 0 {
+		bx.hasLastBadge = false
 		return 0
+	}
+	sPtr := sliceDataPtr(sessions)
+	if wsValid && bx.hasLastBadge && delta != nil &&
+		delta.seq == bx.sessUpsertSeq+1 &&
+		sPtr == bx.sessPtr && len(sessions) == bx.sessLen &&
+		sPtr == delta.listPtr && len(sessions) == delta.listLen &&
+		delta.prevWSID == delta.newWSID && delta.prevBadge == delta.newBadge {
+		bx.sessUpsertSeq = delta.seq
+		return bx.lastBadgeCount
 	}
 	var stackBits [8]uint64
 	var bits []uint64
@@ -284,6 +340,15 @@ func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, sessions []p
 			}
 		}
 	}
+	bx.sessPtr = sPtr
+	bx.sessLen = len(sessions)
+	if delta != nil {
+		bx.sessUpsertSeq = delta.seq
+	} else {
+		bx.sessUpsertSeq = 0
+	}
+	bx.lastBadgeCount = n
+	bx.hasLastBadge = true
 	return n
 }
 
@@ -343,10 +408,8 @@ func (ix *sessionTreeIndex) reset(sessions []protocol.SessionSnapshot) {
 				} else {
 					ix.childNext = ix.childNext[:n]
 				}
-				for j := range ix.childNext {
-					ix.childNext[j] = -1
-				}
 			}
+			ix.childNext[i] = -1
 			if sp, ok := ix.childSpan[p]; ok {
 				ix.childNext[sp.tail] = i
 				sp.tail = i
@@ -481,67 +544,134 @@ func (px *provenanceIndex) hiddenWorkspace(w protocol.Workspace) bool {
 	return f != "" && containsID(px.hidden, f)
 }
 
-// containsLowerASCII reports whether s contains lowerQuery (which must already be lowercased) case-insensitively. Falls back to strings.ToLower for non-ASCII strings.
-func containsLower(s, lowerQuery string) bool {
-	if lowerQuery == "" {
-		return true
-	}
-	if len(s) < len(lowerQuery) {
-		return false
-	}
-	for i := 0; i < len(lowerQuery); i++ {
-		if lowerQuery[i] >= 0x80 {
-			return strings.Contains(strings.ToLower(s), lowerQuery)
+// hasNonASCIIByte reports whether s contains any byte >= 0x80 using 8-byte SWAR checks.
+func hasNonASCIIByte(s string) bool {
+	i := 0
+	for ; i+8 <= len(s); i += 8 {
+		v := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
+			uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
+		if v&0x8080808080808080 != 0 {
+			return true
 		}
 	}
-	first := lowerQuery[0]
-	var firstUpper byte
-	if first >= 'a' && first <= 'z' {
-		firstUpper = first - 32
-	} else {
-		firstUpper = first
+	for ; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return true
+		}
 	}
-	qlen := len(lowerQuery)
+	return false
+}
+
+// lowerQueryMatcher precomputes ASCII case-insensitive search metadata for a lowercased query so loops over hundreds of workspaces avoid repeating per-query work.
+type lowerQueryMatcher struct {
+	query            string
+	ascii            bool
+	hasUnicodeFoldKS bool // true iff query contains 'k' or 's' (the only ASCII letters that non-ASCII UTF-8 runes fold to under strings.ToLower: U+212A, U+017F)
+	firstLo, firstHi byte
+	lastLo           byte
+}
+
+func newLowerQueryMatcher(lowerQuery string) lowerQueryMatcher {
+	m := lowerQueryMatcher{query: lowerQuery}
+	if lowerQuery == "" {
+		m.ascii = true
+		return m
+	}
+	ascii := true
+	hasKS := false
+	for i := 0; i < len(lowerQuery); i++ {
+		c := lowerQuery[i]
+		if c >= 0x80 {
+			ascii = false
+			break
+		}
+		if c == 'k' || c == 's' {
+			hasKS = true
+		}
+	}
+	m.ascii = ascii
+	m.hasUnicodeFoldKS = hasKS
+	if ascii {
+		first := lowerQuery[0]
+		m.firstLo = first
+		if first >= 'a' && first <= 'z' {
+			m.firstHi = first - 32
+		} else {
+			m.firstHi = first
+		}
+		m.lastLo = lowerQuery[len(lowerQuery)-1]
+	}
+	return m
+}
+
+func (m lowerQueryMatcher) matches(s string) bool {
+	qlen := len(m.query)
+	if qlen == 0 {
+		return true
+	}
+	if len(s) < qlen {
+		return false
+	}
+	if !m.ascii {
+		return strings.Contains(strings.ToLower(s), m.query)
+	}
+	firstLo, firstHi, lastLo := m.firstLo, m.firstHi, m.lastLo
+	q := m.query
 	limit := len(s) - qlen
 	for i := 0; i <= limit; {
 		rem := s[i : limit+1]
 		var idx int
-		if first == firstUpper {
-			idx = strings.IndexByte(rem, first)
+		if firstLo == firstHi {
+			idx = strings.IndexByte(rem, firstLo)
 		} else {
-			iLo := strings.IndexByte(rem, first)
+			iLo := strings.IndexByte(rem, firstLo)
 			switch {
 			case iLo == 0:
 				idx = 0
 			case iLo > 0:
-				if iHi := strings.IndexByte(rem[:iLo], firstUpper); iHi >= 0 {
+				if iHi := strings.IndexByte(rem[:iLo], firstHi); iHi >= 0 {
 					idx = iHi
 				} else {
 					idx = iLo
 				}
 			default:
-				idx = strings.IndexByte(rem, firstUpper)
+				idx = strings.IndexByte(rem, firstHi)
 			}
 		}
 		if idx < 0 {
-			// Check whether s contains any non-ASCII byte that could case-fold to lowerQuery (e.g. U+212A 'K' -> 'k').
-			for k := i; k < len(s); k++ {
-				if s[k] >= 0x80 {
-					return strings.Contains(strings.ToLower(s), lowerQuery)
-				}
+			if m.hasUnicodeFoldKS && hasNonASCIIByte(s[i:]) {
+				return strings.Contains(strings.ToLower(s), q)
 			}
 			return false
 		}
 		i += idx
+		if qlen == 1 {
+			return true
+		}
+		// Quick reject on the last byte before scanning the middle.
+		lc := s[i+qlen-1]
+		if lc >= 'A' && lc <= 'Z' {
+			lc += 32
+		} else if lc >= 0x80 && m.hasUnicodeFoldKS {
+			return strings.Contains(strings.ToLower(s), q)
+		}
+		if lc != lastLo {
+			i++
+			continue
+		}
 		matched := true
-		for j := 1; j < qlen; j++ {
+		for j := 1; j < qlen-1; j++ {
 			c := s[i+j]
 			if c >= 'A' && c <= 'Z' {
 				c += 32
 			} else if c >= 0x80 {
-				return strings.Contains(strings.ToLower(s), lowerQuery)
+				if m.hasUnicodeFoldKS {
+					return strings.Contains(strings.ToLower(s), q)
+				}
+				matched = false
+				break
 			}
-			if c != lowerQuery[j] {
+			if c != q[j] {
 				matched = false
 				break
 			}
@@ -551,5 +681,13 @@ func containsLower(s, lowerQuery string) bool {
 		}
 		i++
 	}
+	if m.hasUnicodeFoldKS && hasNonASCIIByte(s) {
+		return strings.Contains(strings.ToLower(s), q)
+	}
 	return false
+}
+
+// containsLower reports whether s contains lowerQuery (which must already be lowercased) case-insensitively. Falls back to strings.ToLower for non-ASCII strings.
+func containsLower(s, lowerQuery string) bool {
+	return newLowerQueryMatcher(lowerQuery).matches(s)
 }

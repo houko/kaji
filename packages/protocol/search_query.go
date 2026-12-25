@@ -130,23 +130,140 @@ func (q SearchQuery) HasText() bool {
 	return len(q.Terms) > 0 || len(q.Exclude) > 0
 }
 
+func isSearchField(field string) bool {
+	switch field {
+	case "in", "provider", "model", "status", "workspace", "project", "label",
+		"archived", "pinned", "parent", "file", "pr", "after", "before", "commit":
+		return true
+	}
+	return false
+}
+
 // ParseSearchQuery parses a session search query; now anchors relative dates (today, 3d) in its location. Unknown fields stay as literal terms and every token the parser could not use is reported as a warning.
 func ParseSearchQuery(q string, now time.Time) (SearchQuery, []SearchWarning) {
 	out := SearchQuery{Archived: SearchArchivedFalse}
 	var warns []SearchWarning
-	for _, tok := range scanSearchTokens(q) {
+	var tokBuf [16]searchToken
+	toks := scanSearchTokensInto(q, tokBuf[:0])
+	if len(toks) == 0 {
+		return out, nil
+	}
+
+	// Pre-count per-bucket upper bounds so all slice fields share a single backing []string allocation.
+	var (
+		nTerms, nExclude, nKinds, nProviders, nModels, nStatuses int
+		nWorkspaces, nProjects, nLabels, nParents, nFiles, nCommits int
+		fieldNames [16]string
+	)
+	var extraFields []string
+	if len(toks) > len(fieldNames) {
+		extraFields = make([]string, len(toks))
+	}
+	fields := fieldNames[:min(len(toks), len(fieldNames))]
+	if extraFields != nil {
+		fields = extraFields
+	}
+	for i := range toks {
+		tok := &toks[i]
 		if tok.field == "" {
-			out.addTerm(tok.value, tok.neg)
+			if tok.neg {
+				nExclude++
+			} else {
+				nTerms++
+			}
 			continue
 		}
-		field := strings.ToLower(tok.field)
+		f := lowerASCIIFast(tok.field)
+		fields[i] = f
+		if !isSearchField(f) {
+			if tok.neg {
+				nExclude++
+			} else {
+				nTerms++
+			}
+			continue
+		}
+		if tok.neg || strings.TrimSpace(tok.value) == "" {
+			continue
+		}
+		switch f {
+		case "in":
+			nKinds++
+		case "provider":
+			nProviders++
+		case "model":
+			nModels++
+		case "status":
+			nStatuses++
+		case "workspace":
+			nWorkspaces++
+		case "project":
+			nProjects++
+		case "label":
+			nLabels++
+		case "parent":
+			nParents++
+		case "file":
+			nFiles++
+		case "commit":
+			nCommits++
+		}
+	}
+	total := nTerms + nExclude + nKinds + nProviders + nModels + nStatuses +
+		nWorkspaces + nProjects + nLabels + nParents + nFiles + nCommits
+	var slab []string
+	off := 0
+	if total > 0 {
+		slab = make([]string, total)
+	}
+	carve := func(n int) []string {
+		if n == 0 {
+			return nil
+		}
+		s := slab[off : off : off+n]
+		off += n
+		return s
+	}
+	// Pre-sized slices remain nil when empty (exact parity with append(nil, ...)) unless populated.
+	termsBuf := carve(nTerms)
+	excludeBuf := carve(nExclude)
+	kindsBuf := carve(nKinds)
+	providersBuf := carve(nProviders)
+	modelsBuf := carve(nModels)
+	statusesBuf := carve(nStatuses)
+	workspacesBuf := carve(nWorkspaces)
+	projectsBuf := carve(nProjects)
+	labelsBuf := carve(nLabels)
+	parentsBuf := carve(nParents)
+	filesBuf := carve(nFiles)
+	commitsBuf := carve(nCommits)
+
+	addTermInto := func(text string, neg bool) {
+		t := NormalizeSearchText(text)
+		if t == "" {
+			return
+		}
+		if neg {
+			excludeBuf = append(excludeBuf, t)
+		} else {
+			termsBuf = append(termsBuf, t)
+		}
+	}
+
+	for i := range toks {
+		tok := &toks[i]
+		if tok.field == "" {
+			addTermInto(tok.value, tok.neg)
+			continue
+		}
+		field := fields[i]
 		v := strings.TrimSpace(tok.value)
-		if !searchFieldSet[field] {
+		if !isSearchField(field) {
 			// A bare "name:" is still being typed, so it is searched as text without a warning yet.
 			if v != "" {
 				warns = append(warns, SearchWarning{Code: SearchWarnUnknownField, Token: tok.raw})
 			}
-			out.addTerm(strings.TrimPrefix(tok.raw, "-"), tok.neg)
+			addTermInto(strings.TrimPrefix(tok.raw, "-"), tok.neg)
 			continue
 		}
 		if v == "" {
@@ -157,14 +274,155 @@ func ParseSearchQuery(q string, now time.Time) (SearchQuery, []SearchWarning) {
 			warns = append(warns, SearchWarning{Code: SearchWarnInvalidValue, Token: tok.raw})
 			continue
 		}
-		if !out.applyField(field, v, now) {
+		ok := true
+		switch field {
+		case "in":
+			switch lowerASCIIFast(v) {
+			case "title", "titles":
+				kindsBuf = appendUnique(kindsBuf, SearchKindTitle)
+			case "message", "messages":
+				kindsBuf = appendUnique(kindsBuf, SearchKindMessage)
+			case "tool", "tools":
+				kindsBuf = appendUnique(kindsBuf, SearchKindTool)
+			default:
+				ok = false
+			}
+		case "provider":
+			providersBuf = appendUnique(providersBuf, lowerASCIIFast(v))
+		case "model":
+			modelsBuf = appendUnique(modelsBuf, v)
+		case "status":
+			lv := lowerASCIIFast(v)
+			switch lv {
+			case SearchStatusRunning, SearchStatusIdle, SearchStatusError, SearchStatusAttention:
+				statusesBuf = appendUnique(statusesBuf, lv)
+			default:
+				ok = false
+			}
+		case "workspace":
+			workspacesBuf = appendUnique(workspacesBuf, v)
+		case "project":
+			projectsBuf = appendUnique(projectsBuf, v)
+		case "label":
+			labelsBuf = appendUnique(labelsBuf, v)
+		case "archived":
+			lv := lowerASCIIFast(v)
+			switch lv {
+			case SearchArchivedTrue, SearchArchivedFalse, SearchArchivedAny:
+				out.Archived = lv
+			default:
+				ok = false
+			}
+		case "pinned":
+			b, err := strconv.ParseBool(lowerASCIIFast(v))
+			if err != nil {
+				ok = false
+			} else {
+				out.Pinned = &b
+			}
+		case "parent":
+			parentsBuf = appendUnique(parentsBuf, v)
+		case "file":
+			filesBuf = appendUnique(filesBuf, v)
+		case "pr":
+			lv := lowerASCIIFast(v)
+			n := strings.TrimPrefix(lv, "#")
+			if lv != "true" && lv != "false" {
+				if num, err := strconv.Atoi(n); err != nil || num <= 0 {
+					ok = false
+				} else {
+					out.PR = n
+				}
+			} else {
+				out.PR = lv
+			}
+		case "after", "before":
+			t, valid := ParseSearchDate(v, now)
+			if !valid {
+				ok = false
+			} else if field == "after" {
+				out.After = t
+			} else {
+				out.Before = t
+			}
+		case "commit":
+			commitsBuf = appendUnique(commitsBuf, v)
+		}
+		if !ok {
 			warns = append(warns, SearchWarning{Code: SearchWarnInvalidValue, Token: tok.raw})
 		}
 		if field == "commit" {
 			warns = append(warns, SearchWarning{Code: SearchWarnCommitUnindexed, Token: tok.raw})
 		}
 	}
+	if len(termsBuf) > 0 {
+		out.Terms = termsBuf
+	}
+	if len(excludeBuf) > 0 {
+		out.Exclude = excludeBuf
+	}
+	if len(kindsBuf) > 0 {
+		out.Kinds = kindsBuf
+	}
+	if len(providersBuf) > 0 {
+		out.Providers = providersBuf
+	}
+	if len(modelsBuf) > 0 {
+		out.Models = modelsBuf
+	}
+	if len(statusesBuf) > 0 {
+		out.Statuses = statusesBuf
+	}
+	if len(workspacesBuf) > 0 {
+		out.Workspaces = workspacesBuf
+	}
+	if len(projectsBuf) > 0 {
+		out.Projects = projectsBuf
+	}
+	if len(labelsBuf) > 0 {
+		out.Labels = labelsBuf
+	}
+	if len(parentsBuf) > 0 {
+		out.Parents = parentsBuf
+	}
+	if len(filesBuf) > 0 {
+		out.Files = filesBuf
+	}
+	if len(commitsBuf) > 0 {
+		out.Commits = commitsBuf
+	}
 	return out, warns
+}
+
+func lowerASCIIFast(s string) string {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			return strings.ToLower(s)
+		}
+		if c >= 'A' && c <= 'Z' {
+			var buf [64]byte
+			var dst []byte
+			if len(s) <= len(buf) {
+				dst = buf[:len(s)]
+			} else {
+				dst = make([]byte, len(s))
+			}
+			copy(dst, s[:i])
+			for j := i; j < len(s); j++ {
+				cj := s[j]
+				if cj >= utf8.RuneSelf {
+					return strings.ToLower(s)
+				}
+				if cj >= 'A' && cj <= 'Z' {
+					cj += 'a' - 'A'
+				}
+				dst[j] = cj
+			}
+			return string(dst)
+		}
+	}
+	return s
 }
 
 func (q *SearchQuery) addTerm(text string, neg bool) {
@@ -181,7 +439,7 @@ func (q *SearchQuery) addTerm(text string, neg bool) {
 
 // applyField records one field filter, reporting false for a value the field does not take.
 func (q *SearchQuery) applyField(field, v string, now time.Time) bool {
-	lv := strings.ToLower(v)
+	lv := lowerASCIIFast(v)
 	switch field {
 	case "in":
 		var kind string
@@ -260,14 +518,12 @@ func appendUnique(list []string, v string) []string {
 
 // ParseSearchDate reads an after:/before: bound: an ISO date or date-time, today, yesterday, or a span back from now in hours, days or weeks (24h, 3d, 2w). Dates without a time start at midnight in now's location.
 func ParseSearchDate(v string, now time.Time) (time.Time, bool) {
-	v = strings.ToLower(strings.TrimSpace(v))
-	loc := now.Location()
-	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	v = lowerASCIIFast(strings.TrimSpace(v))
 	switch v {
 	case "today":
-		return midnight, true
+		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()), true
 	case "yesterday":
-		return midnight.AddDate(0, 0, -1), true
+		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -1), true
 	}
 	if len(v) >= 2 {
 		if n, err := strconv.Atoi(v[:len(v)-1]); err == nil && n >= 0 {
@@ -284,6 +540,7 @@ func ParseSearchDate(v string, now time.Time) (time.Time, bool) {
 	if t, err := time.Parse(time.RFC3339, strings.ToUpper(v)); err == nil {
 		return t, true
 	}
+	loc := now.Location()
 	for _, layout := range []string{"2006-01-02t15:04:05", "2006-01-02t15:04", "2006-01-02"} {
 		if t, err := time.ParseInLocation(layout, v, loc); err == nil {
 			return t, true
@@ -300,68 +557,120 @@ type searchToken struct {
 	value string
 }
 
+func nextSpaceOrLen(s string, i int) (pos int, isSpace bool, sz int) {
+	if i >= len(s) {
+		return i, false, 0
+	}
+	c := s[i]
+	if c < utf8.RuneSelf {
+		return i, isASCIISpace(c), 1
+	}
+	r, n := utf8.DecodeRuneInString(s[i:])
+	return i, unicode.IsSpace(r), n
+}
+
 func scanSearchTokens(q string) []searchToken {
-	rs := []rune(q)
-	var out []searchToken
-	for i := 0; i < len(rs); {
-		if unicode.IsSpace(rs[i]) {
-			i++
+	return scanSearchTokensInto(q, nil)
+}
+
+func scanSearchTokensInto(q string, out []searchToken) []searchToken {
+	n := len(q)
+	for i := 0; i < n; {
+		if _, sp, sz := nextSpaceOrLen(q, i); sp {
+			i += sz
 			continue
 		}
 		start := i
 		tok := searchToken{}
-		if rs[i] == '-' && i+1 < len(rs) && !unicode.IsSpace(rs[i+1]) && rs[i+1] != '-' {
-			tok.neg = true
-			i++
-		}
-		if rs[i] == '"' {
-			j := i + 1
-			for j < len(rs) && rs[j] != '"' {
-				j++
+		if q[i] == '-' && i+1 < n && q[i+1] != '-' {
+			if _, sp, _ := nextSpaceOrLen(q, i+1); !sp {
+				tok.neg = true
+				i++
 			}
-			tok.value = string(rs[i+1 : j])
-			if j < len(rs) {
-				j++
+		}
+		if q[i] == '"' {
+			j := i + 1
+			if k := strings.IndexByte(q[j:], '"'); k >= 0 {
+				tok.value = q[j : j+k]
+				j = j + k + 1
+			} else {
+				tok.value = q[j:]
+				j = n
 			}
 			i = j
-			tok.raw = string(rs[start:i])
+			tok.raw = q[start:i]
 			out = append(out, tok)
 			continue
 		}
 		j := i
-		for j < len(rs) && !unicode.IsSpace(rs[j]) && rs[j] != ':' {
-			j++
+		for j < n {
+			c := q[j]
+			if c < utf8.RuneSelf {
+				if isASCIISpace(c) || c == ':' {
+					break
+				}
+				j++
+				continue
+			}
+			r, sz := utf8.DecodeRuneInString(q[j:])
+			if unicode.IsSpace(r) {
+				break
+			}
+			j += sz
 		}
-		name := string(rs[i:j])
-		if j < len(rs) && rs[j] == ':' && isSearchFieldName(name) && !(j+2 < len(rs) && rs[j+1] == '/' && rs[j+2] == '/') {
+		name := q[i:j]
+		if j < n && q[j] == ':' && isSearchFieldName(name) && !(j+2 < n && q[j+1] == '/' && q[j+2] == '/') {
 			tok.field = name
 			j++
-			if j < len(rs) && rs[j] == '"' {
+			if j < n && q[j] == '"' {
 				k := j + 1
-				for k < len(rs) && rs[k] != '"' {
-					k++
+				if end := strings.IndexByte(q[k:], '"'); end >= 0 {
+					tok.value = q[k : k+end]
+					j = k + end + 1
+				} else {
+					tok.value = q[k:]
+					j = n
 				}
-				tok.value = string(rs[j+1 : k])
-				if k < len(rs) {
-					k++
-				}
-				j = k
 			} else {
 				k := j
-				for k < len(rs) && !unicode.IsSpace(rs[k]) {
-					k++
+				for k < n {
+					c := q[k]
+					if c < utf8.RuneSelf {
+						if isASCIISpace(c) {
+							break
+						}
+						k++
+						continue
+					}
+					r, sz := utf8.DecodeRuneInString(q[k:])
+					if unicode.IsSpace(r) {
+						break
+					}
+					k += sz
 				}
-				tok.value = string(rs[j:k])
+				tok.value = q[j:k]
 				j = k
 			}
 		} else {
-			for j < len(rs) && !unicode.IsSpace(rs[j]) {
-				j++
+			for j < n {
+				c := q[j]
+				if c < utf8.RuneSelf {
+					if isASCIISpace(c) {
+						break
+					}
+					j++
+					continue
+				}
+				r, sz := utf8.DecodeRuneInString(q[j:])
+				if unicode.IsSpace(r) {
+					break
+				}
+				j += sz
 			}
-			tok.value = string(rs[i:j])
+			tok.value = q[i:j]
 		}
 		i = j
-		tok.raw = string(rs[start:i])
+		tok.raw = q[start:i]
 		out = append(out, tok)
 	}
 	return out
@@ -372,8 +681,9 @@ func isSearchFieldName(s string) bool {
 	if s == "" {
 		return false
 	}
-	for _, r := range s {
-		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
 			return false
 		}
 	}
@@ -623,6 +933,62 @@ func writeCollapsedWhitespace(b *strings.Builder, s string) {
 
 // collapseWhitespace collapses Unicode whitespace runs into single spaces and trims ends in one pass.
 func collapseWhitespace(s string) string {
+	return collapseWhitespaceOwned(s, false)
+}
+
+func collapseWhitespaceOwned(s string, mustCopy bool) string {
+	if s == "" {
+		return ""
+	}
+	// Fast path for pure ASCII: return s with zero allocations when already collapsed and trimmed
+	// (unless mustCopy is set because s aliases a mutable pooled byte slice), otherwise collapse in a single byte copy.
+	ascii := true
+	needsChange := false
+	prevSpace := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+		if isASCIISpace(c) {
+			if prevSpace || c != ' ' {
+				needsChange = true
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+	}
+	if ascii {
+		if prevSpace {
+			needsChange = true
+		}
+		if !needsChange {
+			if mustCopy {
+				return string([]byte(s))
+			}
+			return s
+		}
+		dst := make([]byte, len(s))
+		w := 0
+		inSpace := true
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if isASCIISpace(c) {
+				inSpace = true
+				continue
+			}
+			if w > 0 && inSpace {
+				dst[w] = ' '
+				w++
+			}
+			inSpace = false
+			dst[w] = c
+			w++
+		}
+		return unsafe.String(unsafe.SliceData(dst), w)
+	}
 	var b strings.Builder
 	b.Grow(len(s))
 	writeCollapsedWhitespace(&b, s)
@@ -633,7 +999,7 @@ func collapseWhitespaceBytes(s []byte) string {
 	if len(s) == 0 {
 		return ""
 	}
-	return collapseWhitespace(unsafe.String(unsafe.SliceData(s), len(s)))
+	return collapseWhitespaceOwned(unsafe.String(unsafe.SliceData(s), len(s)), true)
 }
 
 // NormalizeSearchText is the form both the search index and queries are compared in: compatibility-decomposed, accents removed, Unicode case-folded and with whitespace runs collapsed to one space, so "Café" and "cafe" match.
@@ -671,27 +1037,27 @@ func NormalizeSearchText(s string) string {
 		if !needsChange {
 			return s
 		}
-		var b strings.Builder
-		b.Grow(len(s))
+		dst := make([]byte, len(s))
+		w := 0
 		inSpace := true
-		started := false
 		for i := 0; i < len(s); i++ {
 			c := s[i]
 			if isASCIISpace(c) {
 				inSpace = true
 				continue
 			}
-			if started && inSpace {
-				b.WriteByte(' ')
+			if w > 0 && inSpace {
+				dst[w] = ' '
+				w++
 			}
-			started = true
 			inSpace = false
 			if c >= 'A' && c <= 'Z' {
 				c += 'a' - 'A'
 			}
-			b.WriteByte(c)
+			dst[w] = c
+			w++
 		}
-		return b.String()
+		return unsafe.String(unsafe.SliceData(dst), w)
 	}
 
 	sc := getSearchNormScratch()

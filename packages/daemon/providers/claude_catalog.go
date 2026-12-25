@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -199,6 +200,8 @@ var claudeSettingsModelEnvKeys = []string{
 }
 
 type cachedClaudeSettings struct {
+	path          string
+	exists        bool
 	size          int64
 	modNano       int64
 	models        []protocol.AgentModelDefinition
@@ -210,13 +213,115 @@ var (
 	claudeSettingsCache   = make(map[string]cachedClaudeSettings)
 )
 
-func buildMergedClaudeCatalogModels(c *ClaudeProvider, settingsModels []protocol.AgentModelDefinition) []protocol.AgentModelDefinition {
-	if len(settingsModels) == 0 {
+// claudePicker is Claude Code's modelPicker setting (https://code.claude.com/docs/en/settings-reference#modelpicker): the models its own /model menu shows, after the built-in ones or instead of them.
+type claudePicker struct {
+	models  []protocol.AgentModelDefinition
+	replace bool
+}
+
+// parseClaudePicker reads modelPicker from a settings file; nil when the file does not set it. Rows without a model are dropped, as Claude Code does, and a setting without any row replaces nothing.
+func parseClaudePicker(c *ClaudeProvider, settings map[string]any) *claudePicker {
+	raw, ok := settings["modelPicker"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	p := &claudePicker{}
+	rows, _ := raw["options"].([]any)
+	for _, row := range rows {
+		fields, _ := row.(map[string]any)
+		text := func(key string) string {
+			v, _ := fields[key].(string)
+			return strings.TrimSpace(v)
+		}
+		id := text("model")
+		if id == "" || slices.ContainsFunc(p.models, func(m protocol.AgentModelDefinition) bool { return m.ID == id }) {
+			continue
+		}
+		m := protocol.AgentModelDefinition{Provider: "claude", ID: id, Label: id, Description: "From Claude settings.json modelPicker", IsSelectable: true}
+		if i := slices.IndexFunc(claudeAliasModels(), func(a protocol.AgentModelDefinition) bool { return a.ID == id }); i >= 0 {
+			m = claudeAliasModels()[i]
+			m.IsDefault = false
+		}
+		if v := text("label"); v != "" {
+			m.Label = v
+		}
+		if v := text("description"); v != "" {
+			m.Description = v
+		}
+		// behavesAs names the known model whose abilities a gateway's own model has.
+		like := text("behavesAs")
+		if like == "" {
+			like = id
+		}
+		m.ThinkingOptions, m.DefaultThinkingOptionID = claudeThinkingFor(c, like)
+		p.models = append(p.models, m)
+	}
+	p.replace = raw["replaceBuiltInOptions"] == true && len(p.models) > 0
+	return p
+}
+
+// claudeManagedSettingsDir is where an organization puts the settings of Claude Code that go before the user's.
+var claudeManagedSettingsDir = func() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "/Library/Application Support/ClaudeCode"
+	case "windows":
+		return `C:\Program Files\ClaudeCode`
+	}
+	return "/etc/claude-code"
+}()
+
+// readManagedClaudePicker returns modelPicker from the managed settings files, nil when none sets it. Files in managed-settings.d come after managed-settings.json, in alphabetical order, and the last one that sets it counts.
+func readManagedClaudePicker(c *ClaudeProvider) *claudePicker {
+	files, _ := filepath.Glob(filepath.Join(claudeManagedSettingsDir, "managed-settings.d", "*.json"))
+	files = append([]string{filepath.Join(claudeManagedSettingsDir, "managed-settings.json")}, files...)
+	var picker *claudePicker
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil || strings.HasPrefix(filepath.Base(file), ".") {
+			continue
+		}
+		var parsed map[string]any
+		if json.Unmarshal(b, &parsed) != nil {
+			continue
+		}
+		if p := parseClaudePicker(c, parsed); p != nil {
+			picker = p
+		}
+	}
+	return picker
+}
+
+// claudeThinkingFor returns the thinking levels of a model by its family, or the standard ones for a model of no known family.
+func claudeThinkingFor(c *ClaudeProvider, id string) ([]protocol.AgentSelectOption, string) {
+	if known, ok := c.DescribeModel(id); ok {
+		return known.ThinkingOptions, known.DefaultThinkingOptionID
+	}
+	return defaultClaudeStandardThinkingOptions, "high"
+}
+
+func buildMergedClaudeCatalogModels(c *ClaudeProvider, settingsModels []protocol.AgentModelDefinition, picker *claudePicker) []protocol.AgentModelDefinition {
+	if picker != nil && picker.replace {
+		// The list is the whole choice, so a new session starts with the model Claude Code is set to, or else with the first of the list.
+		models := slices.Clone(picker.models)
+		def := 0
+		if len(settingsModels) > 0 {
+			def = max(0, slices.IndexFunc(models, func(m protocol.AgentModelDefinition) bool { return m.ID == settingsModels[0].ID }))
+		}
+		models[def].IsDefault = true
+		return models
+	}
+	if len(settingsModels) == 0 && picker == nil {
 		return claudeAliasModels()
 	}
-	base := claudeAliasModels()
-	models := make([]protocol.AgentModelDefinition, len(base), len(base)+len(settingsModels))
-	copy(models, base)
+	models := slices.Clone(claudeAliasModels())
+	if picker != nil {
+		for _, m := range picker.models {
+			if !slices.ContainsFunc(models, func(o protocol.AgentModelDefinition) bool { return o.ID == m.ID }) {
+				models = append(models, m)
+			}
+		}
+	}
 	for _, sm := range settingsModels {
 		found := false
 		for _, m := range models {
@@ -226,12 +331,7 @@ func buildMergedClaudeCatalogModels(c *ClaudeProvider, settingsModels []protocol
 			}
 		}
 		if !found {
-			if known, ok := c.DescribeModel(sm.ID); ok {
-				sm.ThinkingOptions, sm.DefaultThinkingOptionID = known.ThinkingOptions, known.DefaultThinkingOptionID
-			} else {
-				sm.ThinkingOptions = defaultClaudeStandardThinkingOptions
-				sm.DefaultThinkingOptionID = "high"
-			}
+			sm.ThinkingOptions, sm.DefaultThinkingOptionID = claudeThinkingFor(c, sm.ID)
 			models = append(models, sm)
 		}
 	}
@@ -240,25 +340,30 @@ func buildMergedClaudeCatalogModels(c *ClaudeProvider, settingsModels []protocol
 
 // readClaudeSettingsCatalog returns both the raw settings.json models and the merged catalog model list.
 func readClaudeSettingsCatalog(c *ClaudeProvider, configDir string) ([]protocol.AgentModelDefinition, []protocol.AgentModelDefinition) {
-	p := filepath.Join(configDir, "settings.json")
+	claudeSettingsCacheMu.RLock()
+	cached, ok := claudeSettingsCache[configDir]
+	claudeSettingsCacheMu.RUnlock()
+
+	var p string
+	if ok {
+		p = cached.path
+	} else {
+		p = filepath.Join(configDir, "settings.json")
+	}
 	meta := fastStat(p)
 	if !meta.exists {
-		claudeSettingsCacheMu.RLock()
-		_, existed := claudeSettingsCache[p]
-		claudeSettingsCacheMu.RUnlock()
-		if existed {
-			claudeSettingsCacheMu.Lock()
-			delete(claudeSettingsCache, p)
-			claudeSettingsCacheMu.Unlock()
+		if ok && !cached.exists {
+			return nil, cached.catalogModels
 		}
-		return nil, claudeAliasModels()
+		base := claudeAliasModels()
+		claudeSettingsCacheMu.Lock()
+		claudeSettingsCache[configDir] = cachedClaudeSettings{path: p, exists: false, catalogModels: base}
+		claudeSettingsCacheMu.Unlock()
+		return nil, base
 	}
 	sz := meta.size
 	mt := meta.modNano
-	claudeSettingsCacheMu.RLock()
-	cached, ok := claudeSettingsCache[p]
-	claudeSettingsCacheMu.RUnlock()
-	if ok && cached.size == sz && cached.modNano == mt {
+	if ok && cached.exists && cached.size == sz && cached.modNano == mt {
 		return cached.models, cached.catalogModels
 	}
 
@@ -270,7 +375,7 @@ func readClaudeSettingsCatalog(c *ClaudeProvider, configDir string) ([]protocol.
 	if json.Unmarshal(b, &parsed) != nil {
 		base := claudeAliasModels()
 		claudeSettingsCacheMu.Lock()
-		claudeSettingsCache[p] = cachedClaudeSettings{size: sz, modNano: mt, models: nil, catalogModels: base}
+		claudeSettingsCache[configDir] = cachedClaudeSettings{path: p, exists: true, size: sz, modNano: mt, models: nil, catalogModels: base}
 		claudeSettingsCacheMu.Unlock()
 		return nil, base
 	}
@@ -294,9 +399,9 @@ func readClaudeSettingsCatalog(c *ClaudeProvider, configDir string) ([]protocol.
 			add(env[k], "env."+k)
 		}
 	}
-	merged := buildMergedClaudeCatalogModels(c, out)
+	merged := buildMergedClaudeCatalogModels(c, out, parseClaudePicker(c, parsed))
 	claudeSettingsCacheMu.Lock()
-	claudeSettingsCache[p] = cachedClaudeSettings{size: sz, modNano: mt, models: out, catalogModels: merged}
+	claudeSettingsCache[configDir] = cachedClaudeSettings{path: p, exists: true, size: sz, modNano: mt, models: out, catalogModels: merged}
 	claudeSettingsCacheMu.Unlock()
 	return out, merged
 }
@@ -307,46 +412,109 @@ func readClaudeSettingsModels(configDir string) []protocol.AgentModelDefinition 
 	return models
 }
 
-// FetchCatalog returns the aliases of the Claude model families plus models configured in settings.json.
+// FetchCatalog returns the aliases of the Claude model families plus the models configured in Claude Code's settings. The organization's modelPicker counts instead of the user's, never both.
 func (c *ClaudeProvider) FetchCatalog(_ context.Context, launch LaunchOverride) (ProviderCatalog, error) {
-	_, models := readClaudeSettingsCatalog(c, claudeConfigDir(launch))
+	configured, models := readClaudeSettingsCatalog(c, claudeConfigDir(launch))
+	if managed := readManagedClaudePicker(c); managed != nil {
+		models = buildMergedClaudeCatalogModels(c, configured, managed)
+	}
 	return ProviderCatalog{Models: models, Modes: defaultModes(), Controls: claudeControls()}, nil
 }
 
 // ListCommands scans Claude Code custom commands and skills in the user config dir and the project's .claude dir.
 func (c *ClaudeProvider) ListCommands(_ context.Context, cwd string, launch LaunchOverride) ([]protocol.SlashCommand, error) {
-	var scans [4][]protocol.SlashCommand
 	cfgDir := claudeConfigDir(launch)
-	scans[0] = scanMarkdownCommands(filepath.Join(cfgDir, "commands"))
-	scans[1] = scanSkillDirs(filepath.Join(cfgDir, "skills"))
-	nScans := 2
-	if cwd != "" {
-		projDir := filepath.Join(cwd, ".claude")
-		scans[2] = scanMarkdownCommands(filepath.Join(projDir, "commands"))
-		scans[3] = scanSkillDirs(filepath.Join(projDir, "skills"))
-		nScans = 4
-	}
-	total := 0
-	for i := 0; i < nScans; i++ {
-		total += len(scans[i])
-	}
-	if total == 0 {
-		return nil, nil
-	}
-	seen := make(map[string]struct{}, total)
-	out := make([]protocol.SlashCommand, 0, total)
-	for i := 0; i < nScans; i++ {
-		for _, cmd := range scans[i] {
-			if _, dup := seen[cmd.Name]; !dup {
-				seen[cmd.Name] = struct{}{}
-				out = append(out, cmd)
+	key := claudeCmdListKey{cfgDir: cfgDir, cwd: cwd}
+
+	claudeCmdCacheMu.RLock()
+	cachedList := claudeCmdListCache[key]
+	claudeCmdCacheMu.RUnlock()
+	if cachedList != nil {
+		allValid := true
+		for i := 0; i < cachedList.nDirs; i++ {
+			if !cachedList.scans[i].valid() {
+				allValid = false
+				break
 			}
 		}
+		if allValid {
+			if len(cachedList.merged) == 0 {
+				return nil, nil
+			}
+			return slices.Clone(cachedList.merged), nil
+		}
 	}
-	slices.SortFunc(out, func(a, b protocol.SlashCommand) int {
-		return strings.Compare(a.Name, b.Name)
-	})
-	return out, nil
+
+	var dirPaths [4]string
+	var scans [4]*cachedCommandScan
+	nDirs := 2
+	if cachedList != nil {
+		dirPaths = cachedList.dirPaths
+		nDirs = cachedList.nDirs
+	} else {
+		dirPaths[0] = filepath.Join(cfgDir, "commands")
+		dirPaths[1] = filepath.Join(cfgDir, "skills")
+		if cwd != "" {
+			projDir := filepath.Join(cwd, ".claude")
+			dirPaths[2] = filepath.Join(projDir, "commands")
+			dirPaths[3] = filepath.Join(projDir, "skills")
+			nDirs = 4
+		}
+	}
+	scans[0] = scanMarkdownCommandsCached(dirPaths[0])
+	scans[1] = scanSkillDirsCached(dirPaths[1])
+	if nDirs == 4 {
+		scans[2] = scanMarkdownCommandsCached(dirPaths[2])
+		scans[3] = scanSkillDirsCached(dirPaths[3])
+	}
+
+	total := 0
+	for i := 0; i < nDirs; i++ {
+		total += len(scans[i].cmds)
+	}
+	var out []protocol.SlashCommand
+	if total > 0 {
+		seen := make(map[string]struct{}, total)
+		out = make([]protocol.SlashCommand, 0, total)
+		for i := 0; i < nDirs; i++ {
+			for _, cmd := range scans[i].cmds {
+				if _, dup := seen[cmd.Name]; !dup {
+					seen[cmd.Name] = struct{}{}
+					out = append(out, cmd)
+				}
+			}
+		}
+		slices.SortFunc(out, func(a, b protocol.SlashCommand) int {
+			return strings.Compare(a.Name, b.Name)
+		})
+	}
+	claudeCmdCacheMu.Lock()
+	if len(claudeCmdListCache) >= 128 {
+		clear(claudeCmdListCache)
+	}
+	claudeCmdListCache[key] = &cachedCommandList{
+		dirPaths: dirPaths,
+		scans:    scans,
+		nDirs:    nDirs,
+		merged:   out,
+	}
+	claudeCmdCacheMu.Unlock()
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return slices.Clone(out), nil
+}
+
+type claudeCmdListKey struct {
+	cfgDir string
+	cwd    string
+}
+
+type cachedCommandList struct {
+	dirPaths [4]string
+	scans    [4]*cachedCommandScan
+	nDirs    int
+	merged   []protocol.SlashCommand
 }
 
 type claudeDirStamp struct {
@@ -361,9 +529,10 @@ type claudeFileStamp struct {
 }
 
 type cachedCommandScan struct {
-	dirs  []claudeDirStamp
-	files []claudeFileStamp
-	cmds  []protocol.SlashCommand
+	missingDir string
+	dirs       []claudeDirStamp
+	files      []claudeFileStamp
+	cmds       []protocol.SlashCommand
 }
 
 type cachedFrontmatter struct {
@@ -377,10 +546,18 @@ var (
 	claudeCmdCacheMu    sync.RWMutex
 	claudeMarkdownCache = make(map[string]*cachedCommandScan)
 	claudeSkillDirCache = make(map[string]*cachedCommandScan)
+	claudeCmdListCache  = make(map[claudeCmdListKey]*cachedCommandList)
 	claudeFrontCache    = make(map[string]cachedFrontmatter)
 )
 
 func (c *cachedCommandScan) valid() bool {
+	if c == nil {
+		return false
+	}
+	if c.missingDir != "" {
+		meta := fastStat(c.missingDir)
+		return !meta.exists || !meta.isDir
+	}
 	for i := range c.dirs {
 		d := &c.dirs[i]
 		meta := fastStat(d.path)
@@ -400,20 +577,23 @@ func (c *cachedCommandScan) valid() bool {
 
 // scanMarkdownCommands reads `<dir>/**/<name>.md` command files; subdirectories namespace the command as `dir:name`.
 func scanMarkdownCommands(dir string) []protocol.SlashCommand {
+	return scanMarkdownCommandsCached(dir).cmds
+}
+
+func scanMarkdownCommandsCached(dir string) *cachedCommandScan {
 	claudeCmdCacheMu.RLock()
 	cached := claudeMarkdownCache[dir]
 	claudeCmdCacheMu.RUnlock()
 	if cached != nil && cached.valid() {
-		return cached.cmds
+		return cached
 	}
 
 	if meta := fastStat(dir); !meta.exists || !meta.isDir {
-		if cached != nil {
-			claudeCmdCacheMu.Lock()
-			delete(claudeMarkdownCache, dir)
-			claudeCmdCacheMu.Unlock()
-		}
-		return nil
+		neg := &cachedCommandScan{missingDir: dir}
+		claudeCmdCacheMu.Lock()
+		claudeMarkdownCache[dir] = neg
+		claudeCmdCacheMu.Unlock()
+		return neg
 	}
 
 	var out []protocol.SlashCommand
@@ -425,7 +605,7 @@ func scanMarkdownCommands(dir string) []protocol.SlashCommand {
 		}
 		if d.IsDir() {
 			if dm := fastStat(path); dm.exists && dm.isDir {
-				dirs = append(dirs, claudeDirStamp{path: path, modNano: dm.modNano})
+				dirs = append(dirs, claudeDirStamp{path: path, modNano: settledModNano(dm.modNano)})
 			}
 			return nil
 		}
@@ -443,35 +623,39 @@ func scanMarkdownCommands(dir string) []protocol.SlashCommand {
 		out = append(out, protocol.SlashCommand{Name: "/" + name, Description: desc, Source: "provider", ArgsHint: hint})
 		return nil
 	})
+	rec := &cachedCommandScan{dirs: dirs, files: files, cmds: out}
 	claudeCmdCacheMu.Lock()
-	claudeMarkdownCache[dir] = &cachedCommandScan{dirs: dirs, files: files, cmds: out}
+	claudeMarkdownCache[dir] = rec
 	claudeCmdCacheMu.Unlock()
-	return out
+	return rec
 }
 
 // scanSkillDirs reads `<dir>/<skill>/SKILL.md` skills.
 func scanSkillDirs(dir string) []protocol.SlashCommand {
+	return scanSkillDirsCached(dir).cmds
+}
+
+func scanSkillDirsCached(dir string) *cachedCommandScan {
 	claudeCmdCacheMu.RLock()
 	cached := claudeSkillDirCache[dir]
 	claudeCmdCacheMu.RUnlock()
 	if cached != nil && cached.valid() {
-		return cached.cmds
+		return cached
 	}
 
 	rootMeta := fastStat(dir)
 	if !rootMeta.exists || !rootMeta.isDir {
-		if cached != nil {
-			claudeCmdCacheMu.Lock()
-			delete(claudeSkillDirCache, dir)
-			claudeCmdCacheMu.Unlock()
-		}
-		return nil
+		neg := &cachedCommandScan{missingDir: dir}
+		claudeCmdCacheMu.Lock()
+		claudeSkillDirCache[dir] = neg
+		claudeCmdCacheMu.Unlock()
+		return neg
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return &cachedCommandScan{missingDir: dir}
 	}
-	dirs := []claudeDirStamp{{path: dir, modNano: rootMeta.modNano}}
+	dirs := []claudeDirStamp{{path: dir, modNano: settledModNano(rootMeta.modNano)}}
 	var files []claudeFileStamp
 	var out []protocol.SlashCommand
 	for _, e := range entries {
@@ -480,7 +664,7 @@ func scanSkillDirs(dir string) []protocol.SlashCommand {
 		}
 		subDir := filepath.Join(dir, e.Name())
 		if dm := fastStat(subDir); dm.exists && dm.isDir {
-			dirs = append(dirs, claudeDirStamp{path: subDir, modNano: dm.modNano})
+			dirs = append(dirs, claudeDirStamp{path: subDir, modNano: settledModNano(dm.modNano)})
 		}
 		path := filepath.Join(subDir, "SKILL.md")
 		fm := fastStat(path)
@@ -491,10 +675,11 @@ func scanSkillDirs(dir string) []protocol.SlashCommand {
 		files = append(files, claudeFileStamp{path: path, size: fm.size, modNano: fm.modNano})
 		out = append(out, protocol.SlashCommand{Name: "/" + e.Name(), Description: desc, Source: "provider", ArgsHint: hint})
 	}
+	rec := &cachedCommandScan{dirs: dirs, files: files, cmds: out}
 	claudeCmdCacheMu.Lock()
-	claudeSkillDirCache[dir] = &cachedCommandScan{dirs: dirs, files: files, cmds: out}
+	claudeSkillDirCache[dir] = rec
 	claudeCmdCacheMu.Unlock()
-	return out
+	return rec
 }
 
 func readMarkdownFrontmatterCached(path string) (desc, hint string, size, modNano int64) {

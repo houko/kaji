@@ -27,8 +27,10 @@ type sessionConversation struct {
 	Timeline *core.Memo[[]protocol.TimelineRow]
 	View     *core.Memo[*state.TimelineView]
 	// Prompts are the user messages, for the outline rail.
-	Prompts   *core.Memo[[]protocol.TimelineRow]
-	projected *core.Memo[[]chatview.Entry]
+	Prompts     *core.Memo[[]protocol.TimelineRow]
+	projected   *core.Memo[[]chatview.Entry]
+	projHost    string
+	projSession string
 	// Turns the reader opened, by session and prompt sequence.
 	expandedTurns *core.Signal[map[string]bool]
 	// held names the turns that stay unfolded once they end, as the reader left the end of the transcript.
@@ -95,13 +97,30 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 	})
 	c.projected = core.NewMemoFunc(cx, func() []chatview.Entry {
 		id := sessionID()
+		host := app.ActiveHostID.Get()
+		c.projHost = host
+		c.projSession = id
 		open, held := c.expandedTurns.Get(), c.held.Get()
 		// Find reaches folded turns: while it has a query every turn shows its rows.
 		searching := conv.SearchOpen() && conv.Search().Query() != ""
-		prefix := app.ActiveHostID.Get() + "/" + id + "/"
-		return chatview.ProjectReading(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), func(seq int64) bool {
-			return searching || open[turnKey(app.Chat.SessionDraftKey(id), seq)]
-		}, func(k string) bool { return !searching && open[prefix+k] }, func(host, last int64) bool { return held.holds(id, host, last) })
+		var turnOpen func(int64) bool
+		var groupClosed func(string) bool
+		if searching || len(open) == 0 {
+			turnOpen = func(int64) bool { return searching }
+			groupClosed = func(string) bool { return false }
+		} else {
+			draftKey := app.Chat.SessionDraftKey(id)
+			prefix := host + "/" + id + "/"
+			turnOpen = func(seq int64) bool { return open[turnKey(draftKey, seq)] }
+			groupClosed = func(k string) bool { return open[prefix+k] }
+		}
+		var holdsFn func(int64, int64) bool
+		if held.session == "" || held.session != id {
+			holdsFn = func(int64, int64) bool { return false }
+		} else {
+			holdsFn = func(hostSeq, last int64) bool { return held.holds(id, hostSeq, last) }
+		}
+		return chatview.ProjectReading(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), turnOpen, groupClosed, holdsFn)
 	}, nil)
 	cx.Effect(func() {
 		id, held := sessionID(), heldTurns{}
@@ -114,13 +133,45 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		c.held.Set(held)
 	})
-	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow { return chatview.Prompts(c.Timeline.Get()) }, timelinePromptsEqual)
+	var prevPrompts []protocol.TimelineRow
+	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow {
+		rows := c.Timeline.Get()
+		// Zero-allocation fast path: streaming assistant/tool chunks leave all user prompts unchanged.
+		if prevPrompts != nil {
+			matched := 0
+			same := true
+			for i := range rows {
+				r := &rows[i]
+				if r.Item.Type == protocol.TimelineUserMessage && strings.TrimSpace(r.Item.Text) != "" {
+					if matched >= len(prevPrompts) || prevPrompts[matched].Sequence != r.Sequence || prevPrompts[matched].Item.Text != r.Item.Text {
+						same = false
+						break
+					}
+					matched++
+				}
+			}
+			if same && matched == len(prevPrompts) {
+				return prevPrompts
+			}
+		}
+		prevPrompts = chatview.Prompts(rows)
+		return prevPrompts
+	}, timelinePromptsEqual)
 	return c
+}
+
+type chatEntryKey struct {
+	host    string
+	session string
+	key     string
 }
 
 func timelinePromptsEqual(a, b []protocol.TimelineRow) bool {
 	if len(a) != len(b) {
 		return false
+	}
+	if len(a) == 0 || &a[0] == &b[0] {
+		return true
 	}
 	for i := range a {
 		if a[i].Sequence != b[i].Sequence || a[i].Item.Text != b[i].Item.Text {
@@ -234,7 +285,13 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 								Children: []core.Node{
 									timelineHistoryStart(cx, app, c.sessionID, c.View.Get),
 									ruleBasis(cx, app, c.sessionID),
-									core.EachFunc(c.projected.Get, func(e chatview.Entry) string { return app.ActiveHostID.Get() + "/" + c.sessionID() + "/" + e.Key }, equalChatEntry,
+									core.EachFunc(c.projected.Get, func(e chatview.Entry) chatEntryKey {
+										return chatEntryKey{
+											host:    c.projHost,
+											session: c.projSession,
+											key:     e.Key,
+										}
+									}, equalChatEntry,
 										func(cx *core.Scope, item func() chatview.Entry, _ func() int) core.Node {
 											return c.entryNode(cx, item)
 										}),
@@ -464,6 +521,14 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 			},
 		},
 	}
+}
+
+// uploadChips are the files still on their way into a draft.
+func uploadChips(app *state.AppState, uploads func() []state.ComposerUpload) core.Node {
+	return core.Each(uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
+		up := core.Untracked(cx, item)
+		return ComposerAttachmentChip(cx, protocol.SessionAttachment{Name: up.Name + "…"}, func() { app.Chat.CancelUpload(up.ID) })
+	})
 }
 
 func queueRecovery(cx *core.Scope, app *state.AppState, id func() string) core.Node {

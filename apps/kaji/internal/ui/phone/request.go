@@ -81,6 +81,12 @@ func RequestKind(cx *core.Scope, req state.ControlRequest) string {
 
 // editsFiles reports whether tool, by the names the providers give theirs, changes the file it asks about.
 func editsFiles(tool string) bool {
+	switch tool {
+	case "Edit", "EditFile", "Write", "WriteFile", "ApplyPatch", "FileChange", "MultiEdit", "NotebookEdit":
+		return true
+	case "Bash", "Read", "ReadFile", "Search", "Grep", "Glob", "LS", "WebFetch", "WebSearch", "Task", "Agent":
+		return false
+	}
 	return containsASCIIFold(tool, "edit") ||
 		containsASCIIFold(tool, "write") ||
 		containsASCIIFold(tool, "patch") ||
@@ -152,42 +158,73 @@ func permissionText(p protocol.SessionPermissionRequest) (text string, mono bool
 // joiner forbids a line break and takes no room. Text styles have no option for where lines break: https://github.com/nsgo-dev/nsgo/issues/5479
 const joiner = "\u2060"
 
+// unbrokenCharClass classifies ASCII bytes for unbroken: 0 = punct/break-worthy, 1 = word, 2 = space.
+var unbrokenCharClass = [128]uint8{
+	' ': 2, '\t': 2, '\n': 2, '\r': 2,
+	'0': 1, '1': 1, '2': 1, '3': 1, '4': 1, '5': 1, '6': 1, '7': 1, '8': 1, '9': 1,
+	'A': 1, 'B': 1, 'C': 1, 'D': 1, 'E': 1, 'F': 1, 'G': 1, 'H': 1, 'I': 1, 'J': 1,
+	'K': 1, 'L': 1, 'M': 1, 'N': 1, 'O': 1, 'P': 1, 'Q': 1, 'R': 1, 'S': 1, 'T': 1,
+	'U': 1, 'V': 1, 'W': 1, 'X': 1, 'Y': 1, 'Z': 1, '_': 1,
+	'a': 1, 'b': 1, 'c': 1, 'd': 1, 'e': 1, 'f': 1, 'g': 1, 'h': 1, 'i': 1, 'j': 1,
+	'k': 1, 'l': 1, 'm': 1, 'n': 1, 'o': 1, 'p': 1, 'q': 1, 'r': 1, 's': 1, 't': 1,
+	'u': 1, 'v': 1, 'w': 1, 'x': 1, 'y': 1, 'z': 1,
+}
+
 // unbroken is command so that a line breaks at its spaces only: a break after the hyphen of "-count" reads as another flag. One word longer than a line still breaks, as it has to.
 func unbroken(command string) string {
-	var b strings.Builder
-	lastCopied := 0
-	for i := 0; i < len(command); {
-		var r rune
-		var size int
-		if c := command[i]; c < utf8.RuneSelf {
-			r, size = rune(c), 1
+	n := len(command)
+	if n < 2 {
+		return command
+	}
+	// Count exact insertion points first so strings.Builder allocates once at the exact final size, and return immediately with 0 allocs if none exist.
+	inserts := 0
+	for i := 0; i < n; {
+		c := command[i]
+		var next int
+		var needCheck bool
+		if c < utf8.RuneSelf {
+			next = i + 1
+			needCheck = unbrokenCharClass[c] == 0
 		} else {
-			r, size = utf8.DecodeRuneInString(command[i:])
+			_, size := utf8.DecodeRuneInString(command[i:])
+			next = i + size
+			needCheck = true
 		}
-		next := i + size
-		if next < len(command) {
-			word := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_'
-			if !word && !isSpace(r) {
-				var nr rune
-				if nc := command[next]; nc < utf8.RuneSelf {
-					nr = rune(nc)
-				} else {
-					nr, _ = utf8.DecodeRuneInString(command[next:])
-				}
-				if !isSpace(nr) {
-					if b.Len() == 0 {
-						b.Grow(len(command) + 16)
-					}
-					b.WriteString(command[lastCopied:next])
-					b.WriteString(joiner)
-					lastCopied = next
-				}
+		if needCheck && next < n {
+			nc := command[next]
+			if nc >= utf8.RuneSelf || unbrokenCharClass[nc] != 2 {
+				inserts++
 			}
 		}
 		i = next
 	}
-	if lastCopied == 0 {
+	if inserts == 0 {
 		return command
+	}
+	var b strings.Builder
+	b.Grow(n + inserts*len(joiner))
+	lastCopied := 0
+	for i := 0; i < n; {
+		c := command[i]
+		var next int
+		var needCheck bool
+		if c < utf8.RuneSelf {
+			next = i + 1
+			needCheck = unbrokenCharClass[c] == 0
+		} else {
+			_, size := utf8.DecodeRuneInString(command[i:])
+			next = i + size
+			needCheck = true
+		}
+		if needCheck && next < n {
+			nc := command[next]
+			if nc >= utf8.RuneSelf || unbrokenCharClass[nc] != 2 {
+				b.WriteString(command[lastCopied:next])
+				b.WriteString(joiner)
+				lastCopied = next
+			}
+		}
+		i = next
 	}
 	b.WriteString(command[lastCopied:])
 	return b.String()
@@ -491,7 +528,7 @@ func (c *requestCard) pick(q protocol.SessionQuestionRequest, label string) {
 	})
 }
 
-// question asks one or more questions. One choice of a single question answers at once; a form or a free answer has a send button, which only the conversation has room for.
+// question asks one or more questions. One choice of a single question answers at once; a form or an answer in the user's own words has a send button, which only the conversation has room for.
 func (c *requestCard) question() []core.Node {
 	cx, colors := c.cx, c.colors
 	q := c.Request.Card.DraftQuestion()
@@ -526,9 +563,27 @@ func (c *requestCard) question() []core.Node {
 	}
 
 	var asked, form []core.Node
-	free := len(q.Questions) == 0
+	var open []int
 	for i, item := range q.Questions {
-		free = free || len(item.Options) == 0
+		if len(item.Options) == 0 {
+			open = append(open, i)
+		}
+	}
+	typed := func(i int) string { return c.App.QuestionAnswerOf(q).Picked[state.QuestionAnswerKey(q.Questions[i])] }
+	notes := func() string { return c.App.QuestionAnswerOf(q).Notes }
+	// What has no options needs words.
+	missing := func() bool {
+		return len(q.Questions) == 0 && strings.TrimSpace(notes()) == "" || slices.ContainsFunc(open, func(i int) bool { return strings.TrimSpace(typed(i)) == "" })
+	}
+	send := c.guarded(func() {
+		if !core.Untracked(cx, missing) {
+			c.answer(locales.PhoneAnswered(cx), false, func() bool { return c.App.ApproveCard(c.Request.Card, false) })
+		}
+	})
+	field := func(id string, value func() string, write func(string), send func()) core.Node {
+		return Field{TestID: c.TestID + id, Value: value, OnChange: write, OnSubmit: send, Multiline: true, Disabled: c.off, Placeholder: func() string { return locales.StudioControlReplyPlaceholder(cx) }}
+	}
+	for i, item := range q.Questions {
 		if len(q.Questions) == 1 {
 			// The question stays readable while its answer shows.
 			asked = append(asked, title(item, 0))
@@ -536,6 +591,9 @@ func (c *requestCard) question() []core.Node {
 			form = append(form, title(item, 0))
 		}
 		if len(item.Options) == 0 {
+			if len(q.Questions) > 1 {
+				form = append(form, field(fmt.Sprintf("-reply-input-%d", i), func() string { return typed(i) }, func(v string) { c.App.SetQuestionAnswer(q, i, v) }, send))
+			}
 			continue
 		}
 		key := state.QuestionAnswerKey(item)
@@ -557,25 +615,33 @@ func (c *requestCard) question() []core.Node {
 	if len(q.Questions) == 0 && q.Title != "" {
 		asked = append(asked, Label(func() string { return q.Title }, TypeTask, colors.Text, 0))
 	}
-	if options == nil {
-		reply := func() string { return c.App.QuestionAnswerOf(q).Notes }
-		write := func(v string) { c.App.SetQuestionNotes(q, v) }
-		if len(q.Questions) == 1 && free && !q.Questions[0].MultiSelect {
-			// A free answer goes under its question's own key, which every provider reads.
-			key := state.QuestionAnswerKey(q.Questions[0])
-			reply = func() string { return c.App.QuestionAnswerOf(q).Picked[key] }
-			write = func(v string) { c.App.PickQuestionOption(q, 0, v) }
-		}
-		empty := func() bool { return free && strings.TrimSpace(reply()) == "" }
-		send := c.guarded(func() {
-			if !core.Untracked(cx, empty) {
-				c.answer(locales.PhoneAnswered(cx), false, func() bool { return c.App.ApproveCard(c.Request.Card, false) })
+	label := func() string { return locales.StudioControlReply(cx) }
+	reply := func(value func() string, write func(string), off func() bool, send func()) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8}, Children: []core.Node{
+			field("-reply-input", value, write, send),
+			SendButton(cx, c.TestID+"-reply-send", label, off, send),
+		}}
+	}
+	wordless := len(q.Questions) > 0 && !slices.ContainsFunc(q.Questions, func(item protocol.SessionQuestionItem) bool { return !item.OptionsOnly })
+	off := func() bool { return c.off() || missing() }
+	switch {
+	case options != nil && wordless:
+	case options != nil:
+		// None of the options may fit. The words stay apart from the pick, which starts at the first option.
+		own := core.NewSignal(cx, "")
+		words := func() string { return strings.TrimSpace(own.Get()) }
+		form = append(form, reply(own.Get, own.Set, func() bool { return c.off() || words() == "" }, c.guarded(func() {
+			if text := core.Untracked(cx, words); text != "" {
+				c.pick(q, text)
 			}
-		})
-		form = append(form, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8}, Children: []core.Node{
-			Field{TestID: c.TestID + "-reply-input", Value: reply, OnChange: write, OnSubmit: send, Multiline: true, Disabled: c.off, Placeholder: func() string { return locales.StudioControlReplyPlaceholder(cx) }},
-			SendButton(cx, c.TestID+"-reply-send", func() string { return locales.StudioControlReply(cx) }, func() bool { return c.off() || empty() }, send),
-		}})
+		})))
+	case wordless || len(open) > 0 && len(q.Questions) > 1:
+		// Each question has its options or its own field, and the answers go together.
+		form = append(form, buttonRow(Equal(cx, Button{TestID: c.TestID + "-reply-send", Kind: Primary, Text: label, Disabled: off, OnPress: send})))
+	case len(open) > 0:
+		form = append(form, reply(func() string { return typed(0) }, func(v string) { c.App.SetQuestionAnswer(q, 0, v) }, off, send))
+	default:
+		form = append(form, reply(notes, func(v string) { c.App.SetQuestionNotes(q, v) }, off, send))
 	}
 	return append(asked, c.answers(core.View{Style: core.Style{Gap: 10}, Children: form}))
 }

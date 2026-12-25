@@ -18,20 +18,27 @@ import (
 
 // repoLayout holds the static path layout of a git work tree resolved from a single `git rev-parse` call.
 type repoLayout struct {
-	topLevel  string
-	commonDir string
-	gitDir    string
-	dirInRepo string
-	mainRoot  string
+	topLevel      string
+	commonDir     string
+	gitDir        string
+	dirInRepo     string
+	mainRoot      string
+	headPath      string
+	reftablePath  string
+	rootAttrsPath string
+	infoAttrsPath string
+	configPath    string
+	mainHeadPath  string
+	worktreesPath string
 }
 
 type cachedRepoLayout struct {
-	layout        repoLayout
-	cwdInfo       os.FileInfo
-	gitEntryPath  string
-	gitEntryInfo  os.FileInfo
-	gitEntryIsDir bool
-	intermediates []string
+	layout              repoLayout
+	cwdID               fastFileIdentity
+	gitEntryPath        string
+	gitEntryID          fastFileIdentity
+	gitEntryIsDir       bool
+	intermediateDotGits []string
 }
 
 const maxCachedLayouts = 1024
@@ -41,22 +48,23 @@ type repoLayoutCache struct {
 	entries map[string]*cachedRepoLayout
 }
 
-func (c *repoLayoutCache) get(absCwd string) (repoLayout, bool) {
+func (c *repoLayoutCache) get(absCwd string) (repoLayout, fastFileIdentity, bool) {
 	c.mu.RLock()
 	e := c.entries[absCwd]
 	c.mu.RUnlock()
 	if e == nil {
-		return repoLayout{}, false
+		return repoLayout{}, fastFileIdentity{}, false
 	}
-	if !e.valid(absCwd) {
+	headID, ok := e.valid(absCwd)
+	if !ok {
 		c.mu.Lock()
 		if c.entries[absCwd] == e {
 			delete(c.entries, absCwd)
 		}
 		c.mu.Unlock()
-		return repoLayout{}, false
+		return repoLayout{}, fastFileIdentity{}, false
 	}
-	return e.layout, true
+	return e.layout, headID, true
 }
 
 func (c *repoLayoutCache) set(absCwd string, e *cachedRepoLayout) {
@@ -70,39 +78,71 @@ func (c *repoLayoutCache) set(absCwd string, e *cachedRepoLayout) {
 	c.mu.Unlock()
 }
 
-// valid verifies that the cached layout still matches the filesystem without spawning git.
-func (e *cachedRepoLayout) valid(absCwd string) bool {
-	cwdInfo, err := os.Stat(absCwd)
-	if err != nil || !os.SameFile(cwdInfo, e.cwdInfo) {
-		return false
+// valid verifies that the cached layout still matches the filesystem without spawning git,
+// returning the stat identity of headPath so callers can validate HEAD without re-statting.
+func (e *cachedRepoLayout) valid(absCwd string) (fastFileIdentity, bool) {
+	cwdID := fastStatIdentity(absCwd)
+	if !cwdID.sameFile(e.cwdID) {
+		return fastFileIdentity{}, false
 	}
-	gitInfo, err := os.Lstat(e.gitEntryPath)
-	if err != nil || !os.SameFile(gitInfo, e.gitEntryInfo) {
-		return false
+	gitID, _ := fastLstatIdentity(e.gitEntryPath)
+	if !gitID.sameFile(e.gitEntryID) {
+		return fastFileIdentity{}, false
 	}
+	var headID fastFileIdentity
 	if e.gitEntryIsDir {
-		if !gitInfo.IsDir() {
-			return false
+		if !gitID.isDir {
+			return fastFileIdentity{}, false
 		}
-		if _, err := os.Stat(filepath.Join(e.layout.gitDir, "HEAD")); err != nil {
-			return false
+		headID = fastStatIdentity(e.layout.headPath)
+		if !headID.exists {
+			return fastFileIdentity{}, false
 		}
 	} else {
 		// Linked worktree / submodule .git file: verify size and mtime in case gitdir: was rewritten.
-		if gitInfo.IsDir() || gitInfo.Size() != e.gitEntryInfo.Size() || !gitInfo.ModTime().Equal(e.gitEntryInfo.ModTime()) {
-			return false
+		if gitID.isDir || gitID.size != e.gitEntryID.size || gitID.modNano != e.gitEntryID.modNano {
+			return fastFileIdentity{}, false
 		}
-		if _, err := os.Stat(filepath.Join(e.layout.gitDir, "HEAD")); err != nil {
-			return false
+		headID = fastStatIdentity(e.layout.headPath)
+		if !headID.exists {
+			return fastFileIdentity{}, false
 		}
 	}
 	// Ensure no intermediate directory between absCwd and topLevel gained a nested .git.
-	for _, dir := range e.intermediates {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); !errors.Is(err, fs.ErrNotExist) {
-			return false
+	for _, dotGit := range e.intermediateDotGits {
+		if _, notExist := fastLstatIdentity(dotGit); !notExist {
+			return fastFileIdentity{}, false
 		}
 	}
-	return true
+	return headID, true
+}
+
+// cleanAbsFast returns cwd without allocating when it is already a clean absolute Unix path.
+func cleanAbsFast(cwd string) (string, error) {
+	if filepath.Separator == '/' && len(cwd) > 0 && cwd[0] == '/' {
+		if len(cwd) == 1 {
+			return cwd, nil
+		}
+		if cwd[len(cwd)-1] != '/' {
+			clean := true
+			for i := 1; i < len(cwd); i++ {
+				if cwd[i] == '/' && cwd[i-1] == '/' {
+					clean = false
+					break
+				}
+				if cwd[i] == '.' && cwd[i-1] == '/' {
+					if i+1 == len(cwd) || cwd[i+1] == '/' || (cwd[i+1] == '.' && (i+2 == len(cwd) || cwd[i+2] == '/')) {
+						clean = false
+						break
+					}
+				}
+			}
+			if clean {
+				return cwd, nil
+			}
+		}
+	}
+	return filepath.Abs(cwd)
 }
 
 func hasGitEnvOverrides() bool {
@@ -129,56 +169,64 @@ func hasAncestorDotGit(absCwd string) (found bool, insideDotGit bool) {
 }
 
 func (s *Service) repoLayout(ctx context.Context, cwd string) (repoLayout, bool) {
+	layout, _, ok := s.repoLayoutWithHeadID(ctx, cwd)
+	return layout, ok
+}
+
+func (s *Service) repoLayoutWithHeadID(ctx context.Context, cwd string) (repoLayout, fastFileIdentity, bool) {
 	if cwd == "" {
-		return repoLayout{}, false
+		return repoLayout{}, fastFileIdentity{}, false
 	}
 	if hasGitEnvOverrides() {
-		return probeRepoLayout(ctx, cwd)
+		l, ok := probeRepoLayout(ctx, cwd)
+		return l, fastFileIdentity{}, ok
 	}
-	absCwd, err := filepath.Abs(cwd)
+	absCwd, err := cleanAbsFast(cwd)
 	if err != nil {
-		return probeRepoLayout(ctx, cwd)
+		l, ok := probeRepoLayout(ctx, cwd)
+		return l, fastFileIdentity{}, ok
 	}
-	if layout, ok := s.layouts.get(absCwd); ok {
-		return layout, true
+	if layout, headID, ok := s.layouts.get(absCwd); ok {
+		return layout, headID, true
 	}
 	// Fast negative path: outside any git repo there is no ".git" in any ancestor.
 	if found, insideDotGit := hasAncestorDotGit(absCwd); !found {
-		return repoLayout{}, false
+		return repoLayout{}, fastFileIdentity{}, false
 	} else if insideDotGit {
-		return probeRepoLayout(ctx, cwd)
+		l, ok := probeRepoLayout(ctx, cwd)
+		return l, fastFileIdentity{}, ok
 	}
 	layout, ok := probeRepoLayout(ctx, cwd)
 	if !ok {
-		return repoLayout{}, false
+		return repoLayout{}, fastFileIdentity{}, false
 	}
 	// Build a stat-validated cache entry.
-	cwdInfo, err1 := os.Stat(absCwd)
+	cwdID := fastStatIdentity(absCwd)
 	gitEntryPath := filepath.Join(layout.topLevel, ".git")
-	gitEntryInfo, err2 := os.Lstat(gitEntryPath)
-	if err1 == nil && err2 == nil {
-		var intermediates []string
+	gitEntryID, _ := fastLstatIdentity(gitEntryPath)
+	if cwdID.exists && gitEntryID.exists {
+		var intermediateDotGits []string
 		realCwd := realPath(absCwd)
 		realTop := realPath(layout.topLevel)
 		for d := realCwd; d != realTop; {
-			intermediates = append(intermediates, d)
+			intermediateDotGits = append(intermediateDotGits, filepath.Join(d, ".git"))
 			parent := filepath.Dir(d)
 			if parent == d {
-				intermediates = nil
+				intermediateDotGits = nil
 				break
 			}
 			d = parent
 		}
 		s.layouts.set(absCwd, &cachedRepoLayout{
-			layout:        layout,
-			cwdInfo:       cwdInfo,
-			gitEntryPath:  gitEntryPath,
-			gitEntryInfo:  gitEntryInfo,
-			gitEntryIsDir: gitEntryInfo.IsDir(),
-			intermediates: intermediates,
+			layout:              layout,
+			cwdID:               cwdID,
+			gitEntryPath:        gitEntryPath,
+			gitEntryID:          gitEntryID,
+			gitEntryIsDir:       gitEntryID.isDir,
+			intermediateDotGits: intermediateDotGits,
 		})
 	}
-	return layout, true
+	return layout, fastStatIdentity(layout.headPath), true
 }
 
 func probeRepoLayout(ctx context.Context, cwd string) (repoLayout, bool) {
@@ -200,11 +248,18 @@ func probeRepoLayout(ctx context.Context, cwd string) (repoLayout, bool) {
 		mainRoot = filepath.Dir(commonDir)
 	}
 	return repoLayout{
-		topLevel:  topLevel,
-		commonDir: commonDir,
-		gitDir:    gitDir,
-		dirInRepo: dirInRepo,
-		mainRoot:  mainRoot,
+		topLevel:      topLevel,
+		commonDir:     commonDir,
+		gitDir:        gitDir,
+		dirInRepo:     dirInRepo,
+		mainRoot:      mainRoot,
+		headPath:      filepath.Join(gitDir, "HEAD"),
+		reftablePath:  filepath.Join(commonDir, "reftable"),
+		rootAttrsPath: filepath.Join(topLevel, ".gitattributes"),
+		infoAttrsPath: filepath.Join(commonDir, "info", "attributes"),
+		configPath:    filepath.Join(commonDir, "config"),
+		mainHeadPath:  filepath.Join(commonDir, "HEAD"),
+		worktreesPath: filepath.Join(commonDir, "worktrees"),
 	}, true
 }
 
@@ -213,10 +268,11 @@ func isFilesRefBackend(layout repoLayout) bool {
 	if layout.commonDir == "" || layout.gitDir == "" {
 		return false
 	}
-	if _, err := os.Stat(filepath.Join(layout.commonDir, "reftable")); err == nil {
-		return false
+	rp := layout.reftablePath
+	if rp == "" {
+		rp = filepath.Join(layout.commonDir, "reftable")
 	}
-	return true
+	return !fastStat(rp).exists
 }
 
 func isHexOID(s string) bool {
@@ -232,16 +288,24 @@ func isHexOID(s string) bool {
 	return true
 }
 
+func readHeadPath(layout repoLayout) string {
+	if layout.headPath != "" {
+		return layout.headPath
+	}
+	return filepath.Join(layout.gitDir, "HEAD")
+}
+
 // readDirectCurrentBranch reads HEAD directly from gitDir when the files ref backend is in use.
 func readDirectCurrentBranch(layout repoLayout) (branch string, ok bool) {
 	if !isFilesRefBackend(layout) {
 		return "", false
 	}
-	b, err := os.ReadFile(filepath.Join(layout.gitDir, "HEAD"))
-	if err != nil {
+	var buf [256]byte
+	n, readOK, _ := readSmallFile(readHeadPath(layout), buf[:])
+	if !readOK {
 		return "", false
 	}
-	s := strings.TrimSpace(string(b))
+	s := strings.TrimSpace(string(buf[:n]))
 	if name, cut := strings.CutPrefix(s, "ref: refs/heads/"); cut {
 		return name, true
 	}
@@ -260,8 +324,9 @@ func readDirectRefExists(layout repoLayout, ref string) (exists bool, ok bool) {
 		return false, false
 	}
 	loose := filepath.Join(layout.commonDir, filepath.FromSlash(ref))
-	if b, err := os.ReadFile(loose); err == nil {
-		s := strings.TrimSpace(string(b))
+	var buf [256]byte
+	if n, readOK, notExist := readSmallFile(loose, buf[:]); readOK {
+		s := strings.TrimSpace(string(buf[:n]))
 		if strings.HasPrefix(s, "ref: ") {
 			// Symref: let git resolve it.
 			return false, false
@@ -270,15 +335,15 @@ func readDirectRefExists(layout repoLayout, ref string) (exists bool, ok bool) {
 			return true, true
 		}
 		return false, false
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	} else if !notExist {
 		return false, false
 	}
 	packedPath := filepath.Join(layout.commonDir, "packed-refs")
-	info, err := os.Stat(packedPath)
-	if errors.Is(err, fs.ErrNotExist) {
+	meta := fastStat(packedPath)
+	if !meta.exists {
 		return false, true
 	}
-	if err != nil || info.Size() > maxDirectPackedRefsBytes {
+	if meta.size > maxDirectPackedRefsBytes {
 		return false, false
 	}
 	data, err := os.ReadFile(packedPath)
@@ -313,8 +378,9 @@ func readDirectDefaultBranch(layout repoLayout) (string, bool) {
 		return "", false
 	}
 	// 1. refs/remotes/origin/HEAD (symrefs are always loose in the files backend).
-	if b, err := os.ReadFile(filepath.Join(layout.commonDir, "refs", "remotes", "origin", "HEAD")); err == nil {
-		if branch, cut := strings.CutPrefix(strings.TrimSpace(string(b)), "ref: refs/remotes/origin/"); cut && branch != "" {
+	var buf [256]byte
+	if n, readOK, _ := readSmallFile(filepath.Join(layout.commonDir, "refs", "remotes", "origin", "HEAD"), buf[:]); readOK {
+		if branch, cut := strings.CutPrefix(strings.TrimSpace(string(buf[:n])), "ref: refs/remotes/origin/"); cut && branch != "" {
 			return branch, true
 		}
 	}
@@ -340,11 +406,12 @@ func readDirectHeadOrEmptyTree(layout repoLayout) (string, bool) {
 	if !isFilesRefBackend(layout) {
 		return "", false
 	}
-	b, err := os.ReadFile(filepath.Join(layout.gitDir, "HEAD"))
-	if err != nil {
+	var buf [256]byte
+	n, readOK, _ := readSmallFile(readHeadPath(layout), buf[:])
+	if !readOK {
 		return "", false
 	}
-	s := strings.TrimSpace(string(b))
+	s := strings.TrimSpace(string(buf[:n]))
 	if ref, cut := strings.CutPrefix(s, "ref: "); cut {
 		exists, ok := readDirectRefExists(layout, ref)
 		if !ok {
@@ -369,32 +436,163 @@ func readDirectRefOID(layout repoLayout, ref string) (string, bool) {
 	return readDirectRefOIDUnchecked(layout, ref)
 }
 
-func readDirectRefOIDUnchecked(layout repoLayout, ref string) (string, bool) {
-	if !strings.HasPrefix(ref, "refs/") {
+type cachedHeadEntry struct {
+	id       fastFileIdentity
+	isRef    bool
+	refName  string // e.g. "refs/heads/main"
+	refPath  string // e.g. "<commonDir>/refs/heads/main"
+	branch   string // e.g. "main"
+	oid      string // lowercase hex when detached
+}
+
+type cachedLooseRefEntry struct {
+	id      fastFileIdentity
+	isSym   bool
+	symRef  string
+	oid     string
+}
+
+type cachedWTMeta struct {
+	metaDir    string
+	gitdirPath string
+	headPath   string
+	wtPathID   fastFileIdentity
+	wtPath     string
+}
+
+type cachedWTListEntry struct {
+	dirID fastFileIdentity
+	items []cachedWTMeta
+}
+
+var (
+	headFileCacheMu  sync.RWMutex
+	headFileCache    = make(map[string]cachedHeadEntry, 32)
+	looseRefCacheMu  sync.RWMutex
+	looseRefCache    = make(map[string]cachedLooseRefEntry, 64)
+	wtListCacheMu    sync.RWMutex
+	wtListCache      = make(map[string]cachedWTListEntry, 16)
+	wtGitdirCacheMu  sync.RWMutex
+	wtGitdirCache    = make(map[string]struct {
+		id     fastFileIdentity
+		wtPath string
+	}, 32)
+)
+
+func parseHeadEntry(commonDir, headFile string, id fastFileIdentity) (cachedHeadEntry, bool) {
+	if id.exists {
+		headFileCacheMu.RLock()
+		cached, hit := headFileCache[headFile]
+		headFileCacheMu.RUnlock()
+		if hit && cached.id.sameVersion(id) {
+			return cached, true
+		}
+	}
+	var buf [256]byte
+	n, readOK, _ := readSmallFile(headFile, buf[:])
+	if !readOK {
+		return cachedHeadEntry{}, false
+	}
+	trimmed := bytes.TrimSpace(buf[:n])
+	var entry cachedHeadEntry
+	entry.id = id
+	if target, cut := bytes.CutPrefix(trimmed, []byte("ref: ")); cut {
+		target = bytes.TrimSpace(target)
+		if !bytes.HasPrefix(target, []byte("refs/")) {
+			return cachedHeadEntry{}, false
+		}
+		refName := string(target)
+		entry.isRef = true
+		entry.refName = refName
+		entry.refPath = filepath.Join(commonDir, filepath.FromSlash(refName))
+		if bname, ok := strings.CutPrefix(refName, "refs/heads/"); ok {
+			entry.branch = bname
+		}
+	} else {
+		s := string(trimmed)
+		if !isHexOID(s) {
+			return cachedHeadEntry{}, false
+		}
+		entry.oid = strings.ToLower(s)
+	}
+	if id.exists && id.sameVersion(id) {
+		headFileCacheMu.Lock()
+		if len(headFileCache) >= 256 {
+			clear(headFileCache)
+		}
+		headFileCache[headFile] = entry
+		headFileCacheMu.Unlock()
+	}
+	return entry, true
+}
+
+func readLooseRefFileCached(loosePath string) (cachedLooseRefEntry, bool, bool) {
+	id, notExist := fastLstatIdentity(loosePath)
+	if notExist {
+		return cachedLooseRefEntry{}, false, true
+	}
+	if id.exists && !id.isDir {
+		looseRefCacheMu.RLock()
+		cached, hit := looseRefCache[loosePath]
+		looseRefCacheMu.RUnlock()
+		if hit && cached.id.sameVersion(id) {
+			return cached, true, false
+		}
+	}
+	var buf [256]byte
+	n, readOK, ne := readSmallFile(loosePath, buf[:])
+	if !readOK {
+		return cachedLooseRefEntry{}, false, ne
+	}
+	trimmed := bytes.TrimSpace(buf[:n])
+	var entry cachedLooseRefEntry
+	entry.id = id
+	if next, cut := bytes.CutPrefix(trimmed, []byte("ref: ")); cut {
+		entry.isSym = true
+		entry.symRef = string(bytes.TrimSpace(next))
+	} else {
+		s := string(trimmed)
+		if !isHexOID(s) {
+			return cachedLooseRefEntry{}, false, false
+		}
+		entry.oid = strings.ToLower(s)
+	}
+	if id.exists && id.sameVersion(id) {
+		looseRefCacheMu.Lock()
+		if len(looseRefCache) >= 512 {
+			clear(looseRefCache)
+		}
+		looseRefCache[loosePath] = entry
+		looseRefCacheMu.Unlock()
+	}
+	return entry, true, false
+}
+
+func readDirectRefOIDAtPath(layout repoLayout, curRef, prejoinedPath string) (string, bool) {
+	if !strings.HasPrefix(curRef, "refs/") {
 		return "", false
 	}
-	cur := ref
+	cur := curRef
 	for depth := 0; depth < 4; depth++ {
-		loose := filepath.Join(layout.commonDir, filepath.FromSlash(cur))
-		if b, err := os.ReadFile(loose); err == nil {
-			s := strings.TrimSpace(string(b))
-			if next, cut := strings.CutPrefix(s, "ref: "); cut {
-				cur = strings.TrimSpace(next)
+		loose := prejoinedPath
+		if depth > 0 || loose == "" {
+			loose = filepath.Join(layout.commonDir, filepath.FromSlash(cur))
+		}
+		if entry, readOK, notExist := readLooseRefFileCached(loose); readOK {
+			if entry.isSym {
+				cur = entry.symRef
 				if !strings.HasPrefix(cur, "refs/") {
 					return "", false
 				}
 				continue
 			}
-			if isHexOID(s) {
-				return strings.ToLower(s), true
-			}
-			return "", false
-		} else if !errors.Is(err, fs.ErrNotExist) {
+			return entry.oid, true
+		} else if !notExist {
 			return "", false
 		}
 		packedPath := filepath.Join(layout.commonDir, "packed-refs")
-		info, err := os.Stat(packedPath)
-		if err != nil || info.Size() > maxDirectPackedRefsBytes {
+		meta := fastStat(packedPath)
+		if !meta.exists || meta.size > maxDirectPackedRefsBytes {
 			return "", false
 		}
 		data, err := os.ReadFile(packedPath)
@@ -425,10 +623,18 @@ func readDirectRefOIDUnchecked(layout repoLayout, ref string) (string, bool) {
 	return "", false
 }
 
+func readDirectRefOIDUnchecked(layout repoLayout, ref string) (string, bool) {
+	return readDirectRefOIDAtPath(layout, ref, "")
+}
+
 // readDirectCommitOID resolves a full hex OID, HEAD, full ref, or local branch name directly
 // from .git files without spawning git. It returns ok=false for expressions (e.g. HEAD~1),
 // short SHAs, or reftable repos so the caller falls back to git.
 func readDirectCommitOID(layout repoLayout, ref string) (string, bool) {
+	return readDirectCommitOIDWithHeadID(layout, ref, fastFileIdentity{})
+}
+
+func readDirectCommitOIDWithHeadID(layout repoLayout, ref string, headID fastFileIdentity) (string, bool) {
 	if isHexOID(ref) {
 		return strings.ToLower(ref), true
 	}
@@ -436,57 +642,72 @@ func readDirectCommitOID(layout repoLayout, ref string) (string, bool) {
 		return "", false
 	}
 	if ref == "HEAD" {
-		b, err := os.ReadFile(filepath.Join(layout.gitDir, "HEAD"))
-		if err != nil {
+		hp := readHeadPath(layout)
+		if !headID.exists {
+			headID = fastStatIdentity(hp)
+		}
+		entry, ok := parseHeadEntry(layout.commonDir, hp, headID)
+		if !ok {
 			return "", false
 		}
-		s := strings.TrimSpace(string(b))
-		if target, cut := strings.CutPrefix(s, "ref: "); cut {
-			return readDirectRefOID(layout, strings.TrimSpace(target))
+		if entry.isRef {
+			return readDirectRefOIDAtPath(layout, entry.refName, entry.refPath)
 		}
-		if isHexOID(s) {
-			return strings.ToLower(s), true
-		}
-		return "", false
+		return entry.oid, true
 	}
 	if strings.HasPrefix(ref, "refs/") {
-		return readDirectRefOID(layout, ref)
+		return readDirectRefOIDUnchecked(layout, ref)
 	}
 	if strings.ContainsAny(ref, "^~:@{}\\ ") {
 		return "", false
 	}
-	return readDirectRefOID(layout, "refs/heads/"+ref)
+	return readDirectRefOIDUnchecked(layout, "refs/heads/"+ref)
 }
 
 func readDirectHeadAndBranch(layout repoLayout, headFile string) (headOID, branch string, ok bool) {
-	b, err := os.ReadFile(headFile)
-	if err != nil {
+	id := fastStatIdentity(headFile)
+	entry, ok := parseHeadEntry(layout.commonDir, headFile, id)
+	if !ok {
 		return "", "", false
 	}
-	s := strings.TrimSpace(string(b))
-	if target, cut := strings.CutPrefix(s, "ref: "); cut {
-		target = strings.TrimSpace(target)
-		oid, resolved := readDirectRefOIDUnchecked(layout, target)
+	if entry.isRef {
+		oid, resolved := readDirectRefOIDAtPath(layout, entry.refName, entry.refPath)
 		if !resolved {
 			return "", "", false
 		}
-		if bname, isHead := strings.CutPrefix(target, "refs/heads/"); isHead {
-			return oid, bname, true
-		}
-		return oid, "", true
+		return oid, entry.branch, true
 	}
-	if isHexOID(s) {
-		return strings.ToLower(s), "", true
-	}
-	return "", "", false
+	return entry.oid, "", true
 }
 
-// isBareConfig reports whether commonDir/config explicitly sets bare = true.
-func isBareConfig(commonDir string) (bare bool, ok bool) {
-	b, err := os.ReadFile(filepath.Join(commonDir, "config"))
+type bareConfigEntry struct {
+	meta fastFileMeta
+	bare bool
+}
+
+var (
+	bareConfigMu    sync.RWMutex
+	bareConfigCache = make(map[string]bareConfigEntry, 16)
+)
+
+// isBareConfig reports whether commonDir/config explicitly sets bare = true,
+// caching the result keyed by the config file's stat metadata.
+func isBareConfig(cfgPath string) (bare bool, ok bool) {
+	meta := fastStat(cfgPath)
+	if !meta.exists {
+		return false, false
+	}
+	bareConfigMu.RLock()
+	cached, hit := bareConfigCache[cfgPath]
+	bareConfigMu.RUnlock()
+	if hit && cached.meta == meta {
+		return cached.bare, true
+	}
+	b, err := os.ReadFile(cfgPath)
 	if err != nil {
 		return false, false
 	}
+	isBare := false
 	for len(b) > 0 {
 		line := b
 		if i := bytes.IndexByte(b, '\n'); i >= 0 {
@@ -503,10 +724,51 @@ func isBareConfig(commonDir string) (bare bool, ok bool) {
 			continue
 		}
 		if bytes.EqualFold(bytes.TrimSpace(k), []byte("bare")) && bytes.EqualFold(bytes.TrimSpace(v), []byte("true")) {
-			return true, true
+			isBare = true
+			break
 		}
 	}
-	return false, true
+	bareConfigMu.Lock()
+	if len(bareConfigCache) >= 128 {
+		clear(bareConfigCache)
+	}
+	bareConfigCache[cfgPath] = bareConfigEntry{meta: meta, bare: isBare}
+	bareConfigMu.Unlock()
+	return isBare, true
+}
+
+func readWorktreePathCached(gitdirPath string) (string, bool) {
+	id := fastStatIdentity(gitdirPath)
+	if id.exists && !id.isDir {
+		wtGitdirCacheMu.RLock()
+		cached, hit := wtGitdirCache[gitdirPath]
+		wtGitdirCacheMu.RUnlock()
+		if hit && cached.id.sameVersion(id) {
+			return cached.wtPath, true
+		}
+	}
+	var gdBuf [512]byte
+	n, readOK, _ := readSmallFile(gitdirPath, gdBuf[:])
+	if !readOK {
+		return "", false
+	}
+	gd := strings.TrimSpace(string(gdBuf[:n]))
+	if !filepath.IsAbs(gd) || filepath.Base(gd) != ".git" {
+		return "", false
+	}
+	wtPath := filepath.Clean(filepath.Dir(gd))
+	if id.exists && id.sameVersion(id) {
+		wtGitdirCacheMu.Lock()
+		if len(wtGitdirCache) >= 256 {
+			clear(wtGitdirCache)
+		}
+		wtGitdirCache[gitdirPath] = struct {
+			id     fastFileIdentity
+			wtPath string
+		}{id: id, wtPath: wtPath}
+		wtGitdirCacheMu.Unlock()
+	}
+	return wtPath, true
 }
 
 // readDirectWorktrees reads the worktree list directly from .git metadata when using the
@@ -517,46 +779,96 @@ func readDirectWorktrees(layout repoLayout) ([]protocol.WorktreeEntry, bool) {
 	if !isFilesRefBackend(layout) || layout.mainRoot == "" || filepath.Base(layout.commonDir) != ".git" {
 		return nil, false
 	}
-	if filepath.Clean(layout.commonDir) != filepath.Clean(filepath.Join(layout.mainRoot, ".git")) {
-		return nil, false
+	if len(layout.commonDir) != len(layout.mainRoot)+5 || !strings.HasPrefix(layout.commonDir, layout.mainRoot) || layout.commonDir[len(layout.mainRoot)] != filepath.Separator || layout.commonDir[len(layout.mainRoot)+1:] != ".git" {
+		if filepath.Clean(layout.commonDir) != filepath.Clean(filepath.Join(layout.mainRoot, ".git")) {
+			return nil, false
+		}
 	}
-	bare, ok := isBareConfig(layout.commonDir)
+	cfgPath := layout.configPath
+	if cfgPath == "" {
+		cfgPath = filepath.Join(layout.commonDir, "config")
+	}
+	bare, ok := isBareConfig(cfgPath)
 	if !ok || bare {
 		return nil, false
 	}
-	mainHead, mainBranch, ok := readDirectHeadAndBranch(layout, filepath.Join(layout.commonDir, "HEAD"))
+	mainHeadPath := layout.mainHeadPath
+	if mainHeadPath == "" {
+		mainHeadPath = filepath.Join(layout.commonDir, "HEAD")
+	}
+	mainHead, mainBranch, ok := readDirectHeadAndBranch(layout, mainHeadPath)
 	if !ok {
 		return nil, false
 	}
-	entries := []protocol.WorktreeEntry{{
+	wtRoot := layout.worktreesPath
+	if wtRoot == "" {
+		wtRoot = filepath.Join(layout.commonDir, "worktrees")
+	}
+	dirID, notExist := fastLstatIdentity(wtRoot)
+	if notExist {
+		return []protocol.WorktreeEntry{{
+			Path:   layout.mainRoot,
+			Head:   mainHead,
+			Branch: mainBranch,
+			Main:   true,
+		}}, true
+	}
+	if !dirID.exists || !dirID.isDir {
+		return nil, false
+	}
+	var metas []cachedWTMeta
+	wtListCacheMu.RLock()
+	cachedList, hit := wtListCache[wtRoot]
+	wtListCacheMu.RUnlock()
+	if hit && cachedList.dirID.sameDirVersion(dirID) {
+		metas = cachedList.items
+	} else {
+		dirs, err := os.ReadDir(wtRoot)
+		if errors.Is(err, fs.ErrNotExist) {
+			return []protocol.WorktreeEntry{{
+				Path:   layout.mainRoot,
+				Head:   mainHead,
+				Branch: mainBranch,
+				Main:   true,
+			}}, true
+		}
+		if err != nil {
+			return nil, false
+		}
+		metas = make([]cachedWTMeta, 0, len(dirs))
+		for _, d := range dirs {
+			if !d.IsDir() {
+				return nil, false
+			}
+			metaDir := filepath.Join(wtRoot, d.Name())
+			metas = append(metas, cachedWTMeta{
+				metaDir:    metaDir,
+				gitdirPath: filepath.Join(metaDir, "gitdir"),
+				headPath:   filepath.Join(metaDir, "HEAD"),
+			})
+		}
+		if dirID.sameDirVersion(dirID) {
+			wtListCacheMu.Lock()
+			if len(wtListCache) >= 64 {
+				clear(wtListCache)
+			}
+			wtListCache[wtRoot] = cachedWTListEntry{dirID: dirID, items: metas}
+			wtListCacheMu.Unlock()
+		}
+	}
+	entries := make([]protocol.WorktreeEntry, 1, 1+len(metas))
+	entries[0] = protocol.WorktreeEntry{
 		Path:   layout.mainRoot,
 		Head:   mainHead,
 		Branch: mainBranch,
 		Main:   true,
-	}}
-	wtRoot := filepath.Join(layout.commonDir, "worktrees")
-	dirs, err := os.ReadDir(wtRoot)
-	if errors.Is(err, fs.ErrNotExist) {
-		return entries, true
 	}
-	if err != nil {
-		return nil, false
-	}
-	for _, d := range dirs {
-		if !d.IsDir() {
+	for i := range metas {
+		wtPath, ok := readWorktreePathCached(metas[i].gitdirPath)
+		if !ok {
 			return nil, false
 		}
-		metaDir := filepath.Join(wtRoot, d.Name())
-		gdBytes, err := os.ReadFile(filepath.Join(metaDir, "gitdir"))
-		if err != nil {
-			return nil, false
-		}
-		gd := strings.TrimSpace(string(gdBytes))
-		if !filepath.IsAbs(gd) || filepath.Base(gd) != ".git" {
-			return nil, false
-		}
-		wtPath := filepath.Clean(filepath.Dir(gd))
-		wtHead, wtBranch, ok := readDirectHeadAndBranch(layout, filepath.Join(metaDir, "HEAD"))
+		wtHead, wtBranch, ok := readDirectHeadAndBranch(layout, metas[i].headPath)
 		if !ok {
 			return nil, false
 		}

@@ -147,7 +147,15 @@ func TestPluginHookDirCacheFreshness(t *testing.T) {
 	if parts := mgr.participants(HookSessionTurnBefore); len(parts) != 1 {
 		t.Fatalf("expected 1 participant after adding script, got %d", len(parts))
 	}
+	before, err := os.Stat(hooksDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(script); err != nil {
+		t.Fatal(err)
+	}
+	// A file system whose clock moves in larger steps gives both changes the same time.
+	if err := os.Chtimes(hooksDir, before.ModTime(), before.ModTime()); err != nil {
 		t.Fatal(err)
 	}
 	if parts := mgr.participants(HookSessionTurnBefore); len(parts) != 0 {

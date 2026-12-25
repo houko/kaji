@@ -149,3 +149,35 @@ func TestValidPathParity(t *testing.T) {
 		}
 	}
 }
+
+func TestCopyEscapedHTMLParity(t *testing.T) {
+	specials := []byte{'&', '\'', '"', '<', '>'}
+	for _, n := range []int{0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33} {
+		base := strings.Repeat("A", n)
+		cases := []string{base}
+		for _, sp := range specials {
+			for _, pos := range []int{0, n / 2, max(0, n-1)} {
+				if n == 0 {
+					cases = append(cases, string(sp))
+					continue
+				}
+				b := []byte(base)
+				b[pos] = sp
+				cases = append(cases, string(b))
+			}
+		}
+		cases = append(cases, base+`日本語 & <tag attr="1" '2'>`+base)
+		for _, src := range cases {
+			want := html.EscapeString(src)
+			gotLen := escapedHTMLLen(src)
+			if gotLen != len(want) {
+				t.Fatalf("escapedHTMLLen(%q) = %d, want %d", src, gotLen, len(want))
+			}
+			buf := make([]byte, gotLen)
+			end := copyEscapedHTML(buf, 0, src)
+			if end != gotLen || string(buf) != want {
+				t.Fatalf("copyEscapedHTML(%q) = %q (end=%d), want %q", src, string(buf), end, want)
+			}
+		}
+	}
+}

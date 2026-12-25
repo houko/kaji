@@ -9,7 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
+	"unicode/utf8"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
@@ -201,14 +204,92 @@ type entryFullWire struct {
 	Harness    []providers.HarnessProcess         `json:"harness,omitempty"`
 }
 
+const hexDigits = "0123456789abcdef"
+
+// appendJSONString appends s as a JSON string literal matching encoding/json escaping rules.
+func appendJSONString(dst []byte, s string) []byte {
+	dst = append(dst, '"')
+	start := 0
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			if b >= 0x20 && b != '"' && b != '\\' && b != '<' && b != '>' && b != '&' {
+				i++
+				continue
+			}
+			if start < i {
+				dst = append(dst, s[start:i]...)
+			}
+			switch b {
+			case '\\', '"':
+				dst = append(dst, '\\', b)
+			case '\n':
+				dst = append(dst, '\\', 'n')
+			case '\r':
+				dst = append(dst, '\\', 'r')
+			case '\t':
+				dst = append(dst, '\\', 't')
+			default:
+				dst = append(dst, '\\', 'u', '0', '0', hexDigits[b>>4], hexDigits[b&0x0f])
+			}
+			i++
+			start = i
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			if start < i {
+				dst = append(dst, s[start:i]...)
+			}
+			dst = append(dst, "\ufffd"...)
+			i += size
+			start = i
+			continue
+		}
+		if r == '\u2028' || r == '\u2029' {
+			if start < i {
+				dst = append(dst, s[start:i]...)
+			}
+			dst = append(dst, '\\', 'u', '2', '0', '2', hexDigits[r&0x0f])
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	if start < len(s) {
+		dst = append(dst, s[start:]...)
+	}
+	return append(dst, '"')
+}
+
+func hotEntryJSONCap(e *entry) int {
+	kind := e.Kind.wireString()
+	// Fixed JSON keys + punctuation for seq/kind/turnId/text is ~48 bytes plus headroom for escapes.
+	return 64 + len(kind) + len(e.TurnID) + len(e.Text) + len(e.Text)/8
+}
+
+func appendHotEntryJSON(buf []byte, e *entry) []byte {
+	buf = append(buf, `{"seq":`...)
+	buf = strconv.AppendUint(buf, e.Seq, 10)
+	buf = append(buf, `,"kind":"`...)
+	buf = append(buf, e.Kind.wireString()...)
+	buf = append(buf, '"')
+	if e.TurnID != "" {
+		buf = append(buf, `,"turnId":`...)
+		buf = appendJSONString(buf, e.TurnID)
+	}
+	if e.Text != "" {
+		buf = append(buf, `,"text":`...)
+		buf = appendJSONString(buf, e.Text)
+	}
+	return append(buf, '}')
+}
+
 func (e entry) MarshalJSON() ([]byte, error) {
 	if e.extra == nil {
-		return json.Marshal(entryHotWire{
-			Seq:    e.Seq,
-			Kind:   e.Kind.wireString(),
-			TurnID: e.TurnID,
-			Text:   e.Text,
-		})
+		buf := make([]byte, 0, hotEntryJSONCap(&e))
+		return appendHotEntryJSON(buf, &e), nil
 	}
 	x := e.extra
 	return json.Marshal(entryFullWire{
@@ -237,7 +318,207 @@ func (e entry) MarshalJSON() ([]byte, error) {
 	})
 }
 
+func skipJSONWS(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// readHotJSONString decodes a JSON string starting at b[i] == '"', supporting plain strings
+// and common single-character escapes without reflection; returns ok=false on \u escapes or malformed input
+// so the caller falls back to encoding/json.
+func readHotJSONString(b []byte, i int) (s string, next int, ok bool) {
+	if i >= len(b) || b[i] != '"' {
+		return "", i, false
+	}
+	i++
+	start := i
+	hasEsc := false
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			if !hasEsc {
+				if start == i {
+					return "", i + 1, true
+				}
+				return string(b[start:i]), i + 1, true
+			}
+			break
+		}
+		if c == '\\' {
+			hasEsc = true
+			if i+1 >= len(b) {
+				return "", i, false
+			}
+			switch b[i+1] {
+			case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+				i += 2
+				continue
+			default:
+				return "", i, false
+			}
+		}
+		if c < 0x20 || c >= utf8.RuneSelf {
+			if c < 0x20 {
+				return "", i, false
+			}
+			r, sz := utf8.DecodeRune(b[i:])
+			if r == utf8.RuneError && sz == 1 {
+				return "", i, false
+			}
+			i += sz
+			continue
+		}
+		i++
+	}
+	if i >= len(b) || b[i] != '"' {
+		return "", i, false
+	}
+	end := i
+	out := make([]byte, 0, end-start)
+	for j := start; j < end; {
+		if b[j] == '\\' {
+			switch b[j+1] {
+			case '"', '\\', '/':
+				out = append(out, b[j+1])
+			case 'b':
+				out = append(out, '\b')
+			case 'f':
+				out = append(out, '\f')
+			case 'n':
+				out = append(out, '\n')
+			case 'r':
+				out = append(out, '\r')
+			case 't':
+				out = append(out, '\t')
+			}
+			j += 2
+			continue
+		}
+		out = append(out, b[j])
+		j++
+	}
+	return unsafe.String(unsafe.SliceData(out), len(out)), end + 1, true
+}
+
+// unmarshalEntryHotFast decodes a hot streaming entry JSON object containing only seq/kind/turnId/text
+// directly without reflection or allocating entryFullWire. Returns false for any extra field or complex escape.
+func (e *entry) unmarshalEntryHotFast(data []byte) bool {
+	i := skipJSONWS(data, 0)
+	if i >= len(data) || data[i] != '{' {
+		return false
+	}
+	i = skipJSONWS(data, i+1)
+	var seq uint64
+	var kind entryKind
+	var turnID, text string
+	if i < len(data) && data[i] == '}' {
+		i = skipJSONWS(data, i+1)
+		if i != len(data) {
+			return false
+		}
+		*e = entry{}
+		return true
+	}
+	for {
+		if i >= len(data) || data[i] != '"' {
+			return false
+		}
+		i++
+		kStart := i
+		for i < len(data) && data[i] != '"' {
+			if data[i] == '\\' || data[i] < 0x20 {
+				return false
+			}
+			i++
+		}
+		if i >= len(data) {
+			return false
+		}
+		key := unsafe.String(unsafe.SliceData(data[kStart:i]), i-kStart)
+		i = skipJSONWS(data, i+1)
+		if i >= len(data) || data[i] != ':' {
+			return false
+		}
+		i = skipJSONWS(data, i+1)
+		switch key {
+		case "seq":
+			nStart := i
+			var val uint64
+			for i < len(data) && data[i] >= '0' && data[i] <= '9' {
+				d := uint64(data[i] - '0')
+				if val > (1<<64-1-d)/10 {
+					return false
+				}
+				val = val*10 + d
+				i++
+			}
+			if i == nStart {
+				return false
+			}
+			if i < len(data) && (data[i] == '.' || data[i] == 'e' || data[i] == 'E') {
+				return false
+			}
+			seq = val
+		case "kind":
+			if i >= len(data) || data[i] != '"' {
+				return false
+			}
+			i++
+			vStart := i
+			for i < len(data) && data[i] != '"' {
+				if data[i] == '\\' || data[i] < 0x20 {
+					return false
+				}
+				i++
+			}
+			if i >= len(data) {
+				return false
+			}
+			kind = parseEntryKind(unsafe.String(unsafe.SliceData(data[vStart:i]), i-vStart))
+			i++
+		case "turnId":
+			v, next, ok := readHotJSONString(data, i)
+			if !ok {
+				return false
+			}
+			turnID = v
+			i = next
+		case "text":
+			v, next, ok := readHotJSONString(data, i)
+			if !ok {
+				return false
+			}
+			text = v
+			i = next
+		default:
+			return false
+		}
+		i = skipJSONWS(data, i)
+		if i >= len(data) {
+			return false
+		}
+		if data[i] == ',' {
+			i = skipJSONWS(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			i = skipJSONWS(data, i+1)
+			if i != len(data) {
+				return false
+			}
+			*e = entry{Seq: seq, Kind: kind, TurnID: turnID, Text: text}
+			return true
+		}
+		return false
+	}
+}
+
 func (e *entry) UnmarshalJSON(data []byte) error {
+	if e.unmarshalEntryHotFast(data) {
+		return nil
+	}
 	var w entryFullWire
 	if err := json.Unmarshal(data, &w); err != nil {
 		return err
@@ -273,6 +554,310 @@ func (e *entry) UnmarshalJSON(data []byte) error {
 	} else {
 		e.extra = nil
 	}
+	return nil
+}
+
+// entryBatch encodes and decodes a slice of worker log entries over the daemon-worker wire
+// in a single buffer pass, avoiding per-element encoding/json reflection and allocations on
+// hot streaming text batches while preserving byte-for-byte JSON parity with []entry.
+type entryBatch []entry
+
+func (b entryBatch) MarshalJSON() ([]byte, error) {
+	if b == nil {
+		return []byte("null"), nil
+	}
+	if len(b) == 0 {
+		return []byte("[]"), nil
+	}
+	est := 2 + len(b)
+	for i := range b {
+		if b[i].extra == nil {
+			est += hotEntryJSONCap(&b[i])
+		} else {
+			est += 256
+		}
+	}
+	buf := make([]byte, 0, est)
+	buf = append(buf, '[')
+	for i := range b {
+		if i > 0 {
+			buf = append(buf, ',')
+		}
+		if b[i].extra == nil {
+			buf = appendHotEntryJSON(buf, &b[i])
+			continue
+		}
+		raw, err := b[i].MarshalJSON()
+		if err != nil {
+			return nil, err
+		}
+		buf = append(buf, raw...)
+	}
+	buf = append(buf, ']')
+	return buf, nil
+}
+
+// readHotJSONStringIntoSlab decodes a JSON string starting at data[i] == '"' into *slab,
+// avoiding a separate heap allocation per string. When intern != nil and the decoded string
+// matches *intern, it returns *intern without writing to *slab.
+func readHotJSONStringIntoSlab(data []byte, i int, slab *[]byte, intern *string) (s string, next int, ok bool) {
+	if i >= len(data) || data[i] != '"' {
+		return "", i, false
+	}
+	i++
+	start := i
+	hasEsc := false
+	for i < len(data) {
+		c := data[i]
+		if c == '"' {
+			if !hasEsc {
+				if start == i {
+					return "", i + 1, true
+				}
+				raw := data[start:i]
+				if intern != nil && *intern != "" && len(*intern) == len(raw) && string(raw) == *intern {
+					return *intern, i + 1, true
+				}
+				off := len(*slab)
+				*slab = append(*slab, raw...)
+				v := unsafe.String(unsafe.SliceData((*slab)[off:]), len(raw))
+				if intern != nil {
+					*intern = v
+				}
+				return v, i + 1, true
+			}
+			break
+		}
+		if c == '\\' {
+			hasEsc = true
+			if i+1 >= len(data) {
+				return "", i, false
+			}
+			switch data[i+1] {
+			case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+				i += 2
+				continue
+			default:
+				return "", i, false
+			}
+		}
+		if c < 0x20 || c >= utf8.RuneSelf {
+			if c < 0x20 {
+				return "", i, false
+			}
+			r, sz := utf8.DecodeRune(data[i:])
+			if r == utf8.RuneError && sz == 1 {
+				return "", i, false
+			}
+			i += sz
+			continue
+		}
+		i++
+	}
+	if i >= len(data) || data[i] != '"' {
+		return "", i, false
+	}
+	end := i
+	off := len(*slab)
+	for j := start; j < end; {
+		if data[j] == '\\' {
+			switch data[j+1] {
+			case '"', '\\', '/':
+				*slab = append(*slab, data[j+1])
+			case 'b':
+				*slab = append(*slab, '\b')
+			case 'f':
+				*slab = append(*slab, '\f')
+			case 'n':
+				*slab = append(*slab, '\n')
+			case 'r':
+				*slab = append(*slab, '\r')
+			case 't':
+				*slab = append(*slab, '\t')
+			}
+			j += 2
+			continue
+		}
+		*slab = append(*slab, data[j])
+		j++
+	}
+	n := len(*slab) - off
+	if n == 0 {
+		return "", end + 1, true
+	}
+	v := unsafe.String(unsafe.SliceData((*slab)[off:]), n)
+	if intern != nil {
+		if *intern != "" && *intern == v {
+			*slab = (*slab)[:off]
+			return *intern, end + 1, true
+		}
+		*intern = v
+	}
+	return v, end + 1, true
+}
+
+func unmarshalHotEntryAt(data []byte, i int, slab *[]byte, lastTurnID *string) (entry, int, bool) {
+	if i >= len(data) || data[i] != '{' {
+		return entry{}, i, false
+	}
+	i = skipJSONWS(data, i+1)
+	if i < len(data) && data[i] == '}' {
+		return entry{}, i + 1, true
+	}
+	var seq uint64
+	var kind entryKind
+	var turnID, text string
+	for {
+		if i >= len(data) || data[i] != '"' {
+			return entry{}, i, false
+		}
+		i++
+		kStart := i
+		for i < len(data) && data[i] != '"' {
+			if data[i] == '\\' || data[i] < 0x20 {
+				return entry{}, i, false
+			}
+			i++
+		}
+		if i >= len(data) {
+			return entry{}, i, false
+		}
+		key := unsafe.String(unsafe.SliceData(data[kStart:i]), i-kStart)
+		i = skipJSONWS(data, i+1)
+		if i >= len(data) || data[i] != ':' {
+			return entry{}, i, false
+		}
+		i = skipJSONWS(data, i+1)
+		switch key {
+		case "seq":
+			nStart := i
+			var val uint64
+			for i < len(data) && data[i] >= '0' && data[i] <= '9' {
+				d := uint64(data[i] - '0')
+				if val > (1<<64-1-d)/10 {
+					return entry{}, i, false
+				}
+				val = val*10 + d
+				i++
+			}
+			if i == nStart {
+				return entry{}, i, false
+			}
+			if i < len(data) && (data[i] == '.' || data[i] == 'e' || data[i] == 'E') {
+				return entry{}, i, false
+			}
+			seq = val
+		case "kind":
+			if i >= len(data) || data[i] != '"' {
+				return entry{}, i, false
+			}
+			i++
+			vStart := i
+			for i < len(data) && data[i] != '"' {
+				if data[i] == '\\' || data[i] < 0x20 {
+					return entry{}, i, false
+				}
+				i++
+			}
+			if i >= len(data) {
+				return entry{}, i, false
+			}
+			kind = parseEntryKind(unsafe.String(unsafe.SliceData(data[vStart:i]), i-vStart))
+			i++
+		case "turnId":
+			v, next, ok := readHotJSONStringIntoSlab(data, i, slab, lastTurnID)
+			if !ok {
+				return entry{}, i, false
+			}
+			turnID = v
+			i = next
+		case "text":
+			v, next, ok := readHotJSONStringIntoSlab(data, i, slab, nil)
+			if !ok {
+				return entry{}, i, false
+			}
+			text = v
+			i = next
+		default:
+			return entry{}, i, false
+		}
+		i = skipJSONWS(data, i)
+		if i >= len(data) {
+			return entry{}, i, false
+		}
+		if data[i] == ',' {
+			i = skipJSONWS(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			return entry{Seq: seq, Kind: kind, TurnID: turnID, Text: text}, i + 1, true
+		}
+		return entry{}, i, false
+	}
+}
+
+func (b *entryBatch) unmarshalFast(data []byte) bool {
+	i := skipJSONWS(data, 0)
+	if i >= len(data) {
+		return false
+	}
+	if data[i] == 'n' && i+4 <= len(data) && string(data[i:i+4]) == "null" {
+		if skipJSONWS(data, i+4) == len(data) {
+			*b = nil
+			return true
+		}
+		return false
+	}
+	if data[i] != '[' {
+		return false
+	}
+	i = skipJSONWS(data, i+1)
+	if i < len(data) && data[i] == ']' {
+		if skipJSONWS(data, i+1) == len(data) {
+			*b = entryBatch{}
+			return true
+		}
+		return false
+	}
+	// Estimate slice capacity and pre-size the string slab so decoded texts never reallocate.
+	estCap := min(max(len(data)/64, 8), 256)
+	out := make([]entry, 0, estCap)
+	slab := make([]byte, 0, len(data))
+	var lastTurnID string
+	for {
+		e, next, ok := unmarshalHotEntryAt(data, i, &slab, &lastTurnID)
+		if !ok {
+			return false
+		}
+		out = append(out, e)
+		i = skipJSONWS(data, next)
+		if i >= len(data) {
+			return false
+		}
+		if data[i] == ',' {
+			i = skipJSONWS(data, i+1)
+			continue
+		}
+		if data[i] == ']' {
+			if skipJSONWS(data, i+1) != len(data) {
+				return false
+			}
+			*b = out
+			return true
+		}
+		return false
+	}
+}
+
+func (b *entryBatch) UnmarshalJSON(data []byte) error {
+	if b.unmarshalFast(data) {
+		return nil
+	}
+	var out []entry
+	if err := json.Unmarshal(data, &out); err != nil {
+		return err
+	}
+	*b = out
 	return nil
 }
 

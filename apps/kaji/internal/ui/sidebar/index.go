@@ -21,6 +21,10 @@ type wsSessionSummary struct {
 	latestAt        time.Time           // max UpdatedAt across all sessions in workspace
 	waitingSince    time.Time           // waitingSince of winning session when kind.NeedsUser()
 	workingSince    time.Time           // earliest TurnStartedAt of running/initializing session
+	activity        protocol.ActivityKind
+	hasWaitingOn    bool
+	waitingLock     string
+	waitingCount    int
 	rowSessionID    string
 	rowSessionTitle string
 	hasSettled      bool
@@ -34,13 +38,15 @@ type wsSummaryEntry struct {
 }
 
 type wsBuildTrack struct {
-	tail       int
-	winAt      time.Time
-	hasWin     bool
-	bestRootAt time.Time
-	hasRoot    bool
-	fallAt     time.Time
-	hasFall    bool
+	tail         int
+	winIdx       int
+	winAt        time.Time
+	hasWin       bool
+	bestRootAt   time.Time
+	hasRoot      bool
+	fallAt       time.Time
+	hasFall      bool
+	workingWaits bool
 }
 
 var wsBuildTrackPool = sync.Pool{
@@ -75,15 +81,56 @@ func bucketRankOf(b string) int {
 	}
 }
 
+func sessionNeedsInputPtr(a *protocol.SessionSnapshot) bool {
+	if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+		return true
+	}
+	return a.AttentionRequired && protocol.AttentionKind(a.AttentionReason) == protocol.AttentionPermission
+}
+
+func sessionWorkingPtr(a *protocol.SessionSnapshot) bool {
+	if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || a.WaitingOn != nil {
+		return true
+	}
+	for i := range a.ProviderSubagents {
+		if a.ProviderSubagents[i].Status == protocol.ProviderSubagentRunning && !a.ProviderSubagents[i].Dismissed {
+			return true
+		}
+	}
+	return false
+}
+
+func sessionActivityPtr(a *protocol.SessionSnapshot) protocol.ActivityKind {
+	switch {
+	case a.Archived || a.Status == protocol.SessionStatusClosed:
+		return protocol.ActivityIdle
+	case sessionNeedsInputPtr(a), a.WaitingOn != nil, a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError:
+		return protocol.ActivityWaiting
+	case a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing:
+		switch a.Activity {
+		case protocol.ActivityTesting, protocol.ActivityBuilding, protocol.ActivityWriting, protocol.ActivityWaiting,
+			protocol.ActivityCommand, protocol.ActivityReading, protocol.ActivityWorking, protocol.ActivityIdle:
+			return a.Activity
+		}
+		return protocol.ActivityWorking
+	}
+	for i := range a.ProviderSubagents {
+		if a.ProviderSubagents[i].Status == protocol.ProviderSubagentRunning && !a.ProviderSubagents[i].Dismissed {
+			return protocol.ActivityWaiting
+		}
+	}
+	return protocol.ActivityIdle
+}
+
 func sessionBucketPtr(a *protocol.SessionSnapshot) string {
 	switch {
-	case protocol.SessionNeedsInput(*a):
+	case sessionNeedsInputPtr(a):
 		return protocol.BucketNeedsInput
 	case a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError:
 		return protocol.BucketWaitingReset
 	case a.AttentionRequired && a.AttentionReason == protocol.AttentionError:
 		return protocol.BucketFailed
-	case protocol.SessionWorking(*a):
+	case sessionWorkingPtr(a):
 		return protocol.BucketRunning
 	case a.AttentionRequired:
 		return protocol.BucketAttention
@@ -95,7 +142,7 @@ func sessionAttentionPtr(a *protocol.SessionSnapshot) state.AttentionKind {
 	switch {
 	case a.Archived:
 		return state.AttentionIdle
-	case protocol.SessionNeedsInput(*a):
+	case sessionNeedsInputPtr(a):
 		if len(a.PendingPermissions) == 0 && (len(a.PendingQuestions) > 0 || strings.HasPrefix(a.AttentionReason, "question:")) {
 			return state.AttentionQuestion
 		}
@@ -104,7 +151,7 @@ func sessionAttentionPtr(a *protocol.SessionSnapshot) state.AttentionKind {
 		return state.AttentionUsageLimited
 	case a.AttentionRequired && a.AttentionReason == protocol.AttentionError:
 		return state.AttentionFailed
-	case protocol.SessionWorking(*a):
+	case sessionWorkingPtr(a):
 		return state.AttentionWorking
 	case a.AttentionRequired:
 		return state.AttentionReady
@@ -117,7 +164,6 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 		return sessionIndex{}
 	}
 	n := len(all)
-	wsNext := make([]int, n)
 	capHint := n/2 + 1
 	byWS := make(map[string]int, capHint)
 	entries := make([]wsSummaryEntry, 0, capHint)
@@ -129,8 +175,8 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 		wsBuildTrackPool.Put(trackPtr)
 	}()
 
+	var wsNext []int
 	for i := range all {
-		wsNext[i] = -1
 		a := &all[i]
 		wsID := a.WorkspaceID
 		idx, ok := byWS[wsID]
@@ -143,12 +189,13 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 					bucket:       protocol.BucketDone,
 					bucketRank:   5,
 					kind:         state.AttentionIdle,
+					activity:     protocol.ActivityIdle,
 					scheduleOnly: true,
 					hasAny:       true,
 				},
 			})
-			tracks = append(tracks, wsBuildTrack{tail: i})
-		} else {
+			tracks = append(tracks, wsBuildTrack{tail: i, winIdx: -1})
+		} else if wsNext != nil {
 			tr := &tracks[idx]
 			wsNext[tr.tail] = i
 			tr.tail = i
@@ -189,9 +236,17 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 				e.bucketRank = r
 			}
 			k := sessionAttentionPtr(a)
+			if k == state.AttentionWorking {
+				if act := sessionActivityPtr(a); act == protocol.ActivityWaiting {
+					tr.workingWaits = true
+				} else {
+					e.activity = protocol.MoreTelling(e.activity, act)
+				}
+			}
 			if k < e.kind || (k == e.kind && k != state.AttentionIdle && (!tr.hasWin || a.UpdatedAt.After(tr.winAt))) {
 				e.kind = k
 				tr.hasWin = true
+				tr.winIdx = i
 				tr.winAt = a.UpdatedAt
 				if k.NeedsUser() {
 					if a.AttentionRequired && a.AttentionTimestamp != nil {
@@ -208,7 +263,62 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 			}
 		}
 	}
-	return sessionIndex{all: all, wsNext: wsNext, byWS: byWS, entries: entries}
+	for idx := range entries {
+		e := &entries[idx].summary
+		tr := &tracks[idx]
+		if tr.workingWaits && e.activity == protocol.ActivityIdle {
+			e.activity = protocol.ActivityWaiting
+		}
+		if e.kind == state.AttentionWorking && tr.winIdx >= 0 {
+			top := &all[tr.winIdx]
+			if top.ParentSessionID != "" {
+				// Walk parent chain within this workspace (rare: only when a child session is the working winner).
+				wsID := top.WorkspaceID
+				curIdx := tr.winIdx
+				var seen [8]int
+				seen[0] = curIdx
+				nSeen := 1
+				for {
+					pid := all[curIdx].ParentSessionID
+					if pid == "" {
+						break
+					}
+					pIdx := -1
+					for j := entries[idx].head; j < n; j++ {
+						if all[j].WorkspaceID == wsID && !all[j].Archived && all[j].ID == pid {
+							pIdx = j
+							break
+						}
+					}
+					if pIdx < 0 {
+						break
+					}
+					dup := false
+					for k := 0; k < nSeen; k++ {
+						if seen[k] == pIdx {
+							dup = true
+							break
+						}
+					}
+					if dup {
+						break
+					}
+					if nSeen < len(seen) {
+						seen[nSeen] = pIdx
+						nSeen++
+					}
+					curIdx = pIdx
+				}
+				top = &all[curIdx]
+			}
+			if w := top.WaitingOn; w != nil {
+				e.hasWaitingOn = true
+				e.waitingLock = w.Lock
+				e.waitingCount = len(w.SessionIDs) + w.Subagents
+			}
+		}
+	}
+	return sessionIndex{all: all, byWS: byWS, entries: entries}
 }
 
 func (ix sessionIndex) sessionsFor(wsID string) []protocol.SessionSnapshot {
@@ -217,13 +327,11 @@ func (ix sessionIndex) sessionsFor(wsID string) []protocol.SessionSnapshot {
 		return nil
 	}
 	head := ix.entries[idx].head
-	n := 0
-	for i := head; i >= 0; i = ix.wsNext[i] {
-		n++
-	}
-	out := make([]protocol.SessionSnapshot, 0, n)
-	for i := head; i >= 0; i = ix.wsNext[i] {
-		out = append(out, ix.all[i])
+	var out []protocol.SessionSnapshot
+	for i := head; i < len(ix.all); i++ {
+		if ix.all[i].WorkspaceID == wsID {
+			out = append(out, ix.all[i])
+		}
 	}
 	return out
 }

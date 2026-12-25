@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -247,7 +248,9 @@ type museTurn struct {
 	lastText string
 	usage    protocol.SessionUsage
 	hasUsage bool
-	outcomes chan museTurnOutcome
+	// base is the session's token count before this turn, unknown (nil) on a session Kaji resumes without having counted it; total is the latest one.
+	base, total *protocol.SessionUsage
+	outcomes    chan museTurnOutcome
 	// compactions hears compaction items that settled, and compaction records the one a requested compaction produced (see muse_compact.go).
 	compactions    chan msp.Item
 	compaction     *protocol.CompactionDetail
@@ -300,6 +303,10 @@ func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink,
 		Metadata:          map[string]any{"model": model, "thinkingOption": req.ThinkingOption},
 	}}
 
+	t.base = &protocol.SessionUsage{}
+	if resumed {
+		t.base = museTokenBase(req.Resume)
+	}
 	go t.consume()
 	if resumed {
 		if err := t.reconfigure(sess); err != nil {
@@ -311,10 +318,7 @@ func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink,
 	if compact {
 		err := t.compact()
 		t.mu.Lock()
-		if t.hasUsage {
-			u := t.usage
-			result.Usage = &u
-		}
+		t.settleUsageLocked(&result)
 		result.Compaction = t.compaction
 		t.mu.Unlock()
 		return result, err
@@ -371,12 +375,37 @@ func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink,
 
 	t.mu.Lock()
 	result.LastText = t.lastText
+	t.settleUsageLocked(&result)
+	t.mu.Unlock()
+	return result, runErr
+}
+
+// museTokensKey keeps the session's token count in the persistence handle. Muse reports only counts over the whole session, and nothing it answers on resuming one says where the count stands.
+const museTokensKey = "tokens"
+
+// museTokenBase reads the count kept under museTokensKey, nil when there is none.
+func museTokenBase(h *protocol.SessionPersistenceHandle) *protocol.SessionUsage {
+	kept, ok := h.Metadata[museTokensKey]
+	if !ok {
+		return nil
+	}
+	raw, _ := json.Marshal(kept)
+	var u protocol.SessionUsage
+	if json.Unmarshal(raw, &u) != nil {
+		return nil
+	}
+	return &u
+}
+
+// settleUsageLocked puts the turn's usage into result and the session's token count into its handle. Caller holds t.mu.
+func (t *museTurn) settleUsageLocked(result *TurnResult) {
 	if t.hasUsage {
 		u := t.usage
 		result.Usage = &u
 	}
-	t.mu.Unlock()
-	return result, runErr
+	if total := cmp.Or(t.total, t.base); total != nil {
+		result.Persistence.Metadata[museTokensKey] = *total
+	}
 }
 
 // open starts or resumes the Muse session.
@@ -630,13 +659,16 @@ func (t *museTurn) notify(n msp.Notification) {
 			return
 		}
 		t.mu.Lock()
-		t.usage.InputTokens = int(u.Cumulative.PromptTokens)
-		t.usage.OutputTokens = int(u.Cumulative.OutputTokens)
+		total := protocol.SessionUsage{InputTokens: int(u.Cumulative.PromptTokens), OutputTokens: int(u.Cumulative.OutputTokens)}
 		if u.Cumulative.CacheReadTokens != nil {
-			t.usage.CachedInputTokens = int(*u.Cumulative.CacheReadTokens)
-		} else if u.Usage != nil && u.Usage.CachedTokens != nil {
-			t.usage.CachedInputTokens = int(*u.Usage.CachedTokens)
+			total.CachedInputTokens = int(*u.Cumulative.CacheReadTokens)
 		}
+		if t.base == nil {
+			t.base = &total
+		}
+		t.total = &total
+		used := tokensSince(*t.base, total)
+		t.usage.InputTokens, t.usage.CachedInputTokens, t.usage.OutputTokens = used.InputTokens, used.CachedInputTokens, used.OutputTokens
 		if u.Cumulative.Cost != nil && !u.Cumulative.Cost.Partial {
 			t.usage.TotalCostUSD = u.Cumulative.Cost.USD
 		}
@@ -914,7 +946,7 @@ func (t *museTurn) permission(a msp.Approval) {
 	}
 }
 
-// museChoice picks the Muse action for a Kaji decision: allow once, allow for the session (or persistently), or deny, falling back to abort.
+// museChoice picks the Muse action for a Kaji decision. Both approvals take the single grant, since Kaji itself remembers "always" for the session, then a grant for the session; a wider one is left to "always" with nothing narrower on offer. A denial falls back to abort.
 func museChoice(choices []msp.Choice, d protocol.PermissionDecision) (string, bool) {
 	find := func(match func(msp.Choice) bool) (string, bool) {
 		for _, c := range choices {
@@ -924,14 +956,17 @@ func museChoice(choices []msp.Choice, d protocol.PermissionDecision) (string, bo
 		}
 		return "", false
 	}
-	switch d {
-	case protocol.PermissionAllowAlways:
-		if id, ok := find(func(c msp.Choice) bool { return strings.HasPrefix(c.Decision, "approved") && c.Scope != "once" }); ok {
+	if d == protocol.PermissionAllowOnce || d == protocol.PermissionAllowAlways {
+		if id, ok := find(func(c msp.Choice) bool { return c.Decision == "approved" && c.Scope == "once" }); ok {
 			return id, true
 		}
-		fallthrough
-	case protocol.PermissionAllowOnce:
-		return find(func(c msp.Choice) bool { return c.Decision == "approved" && c.Scope == "once" })
+		if id, ok := find(func(c msp.Choice) bool { return strings.HasPrefix(c.Decision, "approved") && c.Scope == "session" }); ok {
+			return id, true
+		}
+		if d == protocol.PermissionAllowAlways {
+			return find(func(c msp.Choice) bool { return strings.HasPrefix(c.Decision, "approved") })
+		}
+		return "", false
 	}
 	if id, ok := find(func(c msp.Choice) bool { return c.Decision == "denied" && c.Scope == "once" }); ok {
 		return id, true
@@ -970,10 +1005,18 @@ func (t *museTurn) question(q msp.Question) {
 		return
 	}
 	answers := make([]map[string]any, 0, len(q.Questions))
-	for _, item := range q.Questions {
+	note := questionNote(qr.Questions, ans.Answers)
+	noted := note == ""
+	for i, item := range q.Questions {
 		text, ok := ans.Answers[item.Header]
 		if !ok {
 			text = ans.Answers[item.Question]
+		}
+		if strings.TrimSpace(text) == "" {
+			text, noted = note, true
+		} else if !noted && i == len(q.Questions)-1 {
+			answers = append(answers, map[string]any{"questionId": item.ID, "freeText": text + "\n" + note})
+			continue
 		}
 		has := func(label string) bool {
 			for _, o := range item.Options {

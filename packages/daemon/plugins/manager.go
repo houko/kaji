@@ -537,6 +537,9 @@ func hookDirScripts(pluginPath string) map[string]string {
 	return scripts
 }
 
+// hookDirSettleTime is how long a hooks folder must have gone unchanged before its scripts are cached. File systems stamp changes with a clock that moves in steps of up to some milliseconds, so a second change right after the look can leave the same time.
+const hookDirSettleTime = 100 * time.Millisecond
+
 func hookDirScriptsAt(hooksDir string) map[string]string {
 	scripts, _ := hookDirCachedAt(hooksDir)
 	return scripts
@@ -599,6 +602,9 @@ func hookDirCachedAt(hooksDir string) (map[string]string, []protocol.PluginHook)
 				active = append(active, protocol.PluginHook{Name: name, Priority: protocol.DefaultPluginHookPriority})
 			}
 		}
+	}
+	if time.Since(time.Unix(0, mt)) < hookDirSettleTime {
+		return scripts, active
 	}
 	hookDirCacheMu.Lock()
 	hookDirCache[hooksDir] = cachedHookDir{modTimeNano: mt, scripts: scripts, activeHooks: active}

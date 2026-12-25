@@ -413,6 +413,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	la.snap = saved
 	waiters := la.finishChans
 	la.finishChans = nil
+	followers := m.subsForChild(saved.ID)
 	handedOver := func() {}
 	if next != nil {
 		handedOver = la.beginHandoverLocked()
@@ -433,7 +434,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	for _, ch := range waiters {
 		close(ch)
 	}
-	m.notifyFinishSettled(saved, turnID, compactErr, next != nil || goalNext)
+	m.notifyFinishSettled(saved, followers, turnID, compactErr, next != nil || goalNext)
 
 	switch {
 	case next != nil:

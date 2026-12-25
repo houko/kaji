@@ -3,7 +3,6 @@ package workspace
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strconv"
@@ -299,14 +298,41 @@ func paneLoading(id string, tint func() core.Color, label func() string) core.No
 
 // orderDiffFiles lists files in the order the stack shows them (state.OrderedPaths): the paths of order first, then the file tree's order, generated files last, keeping a path's staged and unstaged entries together.
 func orderDiffFiles(files []protocol.CheckoutDiffFile, order []string) []protocol.CheckoutDiffFile {
-	byPath := make(map[string][]protocol.CheckoutDiffFile, len(files))
-	for _, f := range files {
-		p := strings.Trim(f.Path, "/")
-		byPath[p] = append(byPath[p], f)
+	if len(files) <= 1 {
+		return files
+	}
+	firstIdx := make(map[string]int, len(files))
+	var nextIdx []int
+	for i := range files {
+		p := strings.Trim(files[i].Path, "/")
+		if prev, exists := firstIdx[p]; !exists {
+			firstIdx[p] = i
+		} else {
+			if nextIdx == nil {
+				nextIdx = make([]int, len(files))
+				for j := range nextIdx {
+					nextIdx[j] = -1
+				}
+			}
+			cur := prev
+			for nextIdx[cur] >= 0 {
+				cur = nextIdx[cur]
+			}
+			nextIdx[cur] = i
+		}
 	}
 	out := make([]protocol.CheckoutDiffFile, 0, len(files))
 	for _, p := range state.OrderedPaths(files, order) {
-		out = append(out, byPath[strings.Trim(p, "/")]...)
+		idx, ok := firstIdx[strings.Trim(p, "/")]
+		if !ok {
+			continue
+		}
+		out = append(out, files[idx])
+		if nextIdx != nil {
+			for idx = nextIdx[idx]; idx >= 0; idx = nextIdx[idx] {
+				out = append(out, files[idx])
+			}
+		}
 	}
 	return out
 }
@@ -490,18 +516,34 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		}
 	}
 
-	nodes := core.NewMemoFunc(cx, func() []*state.DiffTreeNode { return state.BuildDiffTree(files()) }, nil)
-	byKey := core.NewMemoFunc(cx, func() map[string]*state.DiffTreeNode {
-		m := map[string]*state.DiffTreeNode{}
-		var walk func(ns []*state.DiffTreeNode)
-		walk = func(ns []*state.DiffTreeNode) {
-			for _, n := range ns {
-				m[n.Key] = n
-				walk(n.Children)
+	type diffTreeIndex struct {
+		roots     []*state.DiffTreeNode
+		rootKeys  []any
+		byKey     map[string]*state.DiffTreeNode
+		childKeys map[string][]any
+	}
+	treeIdx := core.NewMemoFunc(cx, func() diffTreeIndex {
+		roots := state.BuildDiffTree(files())
+		ix := diffTreeIndex{
+			roots:     roots,
+			rootKeys:  make([]any, len(roots)),
+			byKey:     make(map[string]*state.DiffTreeNode, len(roots)*2+4),
+			childKeys: make(map[string][]any, len(roots)+4),
+		}
+		var walk func(ns []*state.DiffTreeNode, dst []any)
+		walk = func(ns []*state.DiffTreeNode, dst []any) {
+			for i, n := range ns {
+				dst[i] = n.Key
+				ix.byKey[n.Key] = n
+				if len(n.Children) > 0 {
+					ck := make([]any, len(n.Children))
+					walk(n.Children, ck)
+					ix.childKeys[n.Key] = ck
+				}
 			}
 		}
-		walk(nodes.Get())
-		return m
+		walk(roots, ix.rootKeys)
+		return ix
 	}, nil)
 	closedDirs := core.NewSignalFunc(cx, map[string]bool{}, nil)
 	motion.Reflow(cx, func() { closedDirs.Get() })
@@ -527,16 +569,9 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		}
 		cx.Untrack(func() { reveal(p) })
 	})
-	keysOf := func(ns []*state.DiffTreeNode) []any {
-		out := make([]any, len(ns))
-		for i, n := range ns {
-			out[i] = n.Key
-		}
-		return out
-	}
 	node := func(key any) *state.DiffTreeNode {
 		k, _ := key.(string)
-		return byKey.Get()[k]
+		return treeIdx.Get().byKey[k]
 	}
 
 	tree := ui.Tree{
@@ -544,12 +579,10 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		Label:       locales.DiffChangedFiles(cx),
 		ToggleLabel: locales.DiffToggleFolder(cx),
 		Selection:   selection,
-		Roots:       func() []any { return keysOf(nodes.Get()) },
+		Roots:       func() []any { return treeIdx.Get().rootKeys },
 		Children: func(key any) []any {
-			if n := node(key); n != nil {
-				return keysOf(n.Children)
-			}
-			return nil
+			k, _ := key.(string)
+			return treeIdx.Get().childKeys[k]
 		},
 		Expanded: func(key any) bool { k, _ := key.(string); return !closedDirs.Get()[k] },
 		OnExpand: func(key any, expanded bool) {
@@ -574,36 +607,51 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			return ""
 		},
 		Row: func(cx *core.Scope, item ui.TreeItem) core.Node {
-			cur := func() *state.DiffTreeNode {
-				if n := node(item.Key()); n != nil {
-					return n
-				}
-				return &state.DiffTreeNode{}
+			type treeRowMeta struct {
+				name      string
+				dir       bool
+				status    string
+				additions int
+				deletions int
+				generated bool
 			}
+			cur := core.NewMemo(cx, func() treeRowMeta {
+				if n := node(item.Key()); n != nil {
+					return treeRowMeta{
+						name:      n.Name,
+						dir:       n.Dir,
+						status:    n.Status,
+						additions: n.Additions,
+						deletions: n.Deletions,
+						generated: n.Generated,
+					}
+				}
+				return treeRowMeta{}
+			}).Get
 			return core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					theme.IconOf(func() *core.SVG {
-						if cur().Dir {
+						if cur().dir {
 							return lucide.Folder()
 						}
 						return lucide.File()
 					}, 13, colors.Muted),
-					core.Text{ContentFunc: func() string { return cur().Name }, MaxLines: 1,
+					core.Text{ContentFunc: func() string { return cur().name }, MaxLines: 1,
 						Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc: func() core.Style {
-							if cur().Generated {
+							if cur().generated {
 								return core.Style{Color: colors.Muted()}
 							}
 							return core.Style{Color: colors.Text()}
 						}},
-					diffCounts(cx, func() int { return cur().Additions }, func() int { return cur().Deletions }),
+					diffCounts(cx, func() int { return cur().additions }, func() int { return cur().deletions }),
 					core.Show{
-						When: func() bool { return !cur().Dir },
+						When: func() bool { return !cur().dir },
 						Then: func(cx *core.Scope) core.Node {
-							return core.Text{ContentFunc: func() string { return diffStatusLetter(cur().Status) },
+							return core.Text{ContentFunc: func() string { return diffStatusLetter(cur().status) },
 								Style:     core.Style{FontFamily: ui.Mono, FontSize: 10.5, FontWeight: core.FontWeightSemibold, Width: core.Pt(10)},
-								StyleFunc: func() core.Style { return core.Style{Color: diffStatusColor(cx, cur().Status)} }}
+								StyleFunc: func() core.Style { return core.Style{Color: diffStatusColor(cx, cur().status)} }}
 						},
 					},
 				},
@@ -625,7 +673,13 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		})
 		return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, wsID, item, runGitOp, notes, hooks)}}
 	}
-	sectionKey := func(f protocol.CheckoutDiffFile) string { return fmt.Sprintf("%v:%s", f.Staged, f.Path) }
+	type diffSectionKey struct {
+		staged bool
+		path   string
+	}
+	sectionKey := func(f protocol.CheckoutDiffFile) diffSectionKey {
+		return diffSectionKey{staged: f.Staged, path: f.Path}
+	}
 	// j and k step through the files in the stack's order, selecting each in the tree.
 	hooks.nav.file = func(step int) bool {
 		fs := files()

@@ -62,6 +62,7 @@ type cachedTimelineView struct {
 	headSeq      int64
 	hasLower     bool
 	readEntries  []cachedReadEntry
+	baseEntries  []readEntry
 	actLines     []string
 	termPostings map[string][]int
 	bytes        int
@@ -187,7 +188,7 @@ func lowerASCIIFast(s string) string {
 	return s
 }
 
-func appendRowsToView(rows []protocol.TimelineRow, withLower bool, readEntries []cachedReadEntry, actLines []string, bytes int) ([]cachedReadEntry, []string, int) {
+func appendRowsToView(rows []protocol.TimelineRow, withLower bool, readEntries []cachedReadEntry, baseEntries []readEntry, actLines []string, bytes int) ([]cachedReadEntry, []readEntry, []string, int) {
 	for i := range rows {
 		r := &rows[i]
 		comp := r.Item.Type == protocol.TimelineCompaction
@@ -221,9 +222,10 @@ func appendRowsToView(rows []protocol.TimelineRow, withLower bool, readEntries [
 				}
 			}
 			readEntries = append(readEntries, entry)
+			baseEntries = append(baseEntries, readEntry{seq: r.Sequence, compaction: comp})
 		}
 	}
-	return readEntries, actLines, bytes
+	return readEntries, baseEntries, actLines, bytes
 }
 
 func (v *cachedTimelineView) ensureLower() {
@@ -285,7 +287,7 @@ func (m *Manager) getTimelineView(agentID string, epoch int, needLower bool) (*c
 			v.mu.Lock()
 			if v.epoch == epoch && v.headSeq == vHead {
 				oldLen := len(v.readEntries)
-				v.readEntries, v.actLines, v.bytes = appendRowsToView(delta, v.hasLower, v.readEntries, v.actLines, v.bytes)
+				v.readEntries, v.baseEntries, v.actLines, v.bytes = appendRowsToView(delta, v.hasLower, v.readEntries, v.baseEntries, v.actLines, v.bytes)
 				v.headSeq = headSeq
 				if len(v.termPostings) > 0 && len(v.readEntries) > oldLen {
 					// Keep cached postings coherent by scanning only the newly appended entries.
@@ -332,7 +334,16 @@ func (m *Manager) getTimelineView(agentID string, epoch int, needLower bool) (*c
 			return nil, ferr
 		}
 		if len(rows) > 0 {
-			v.readEntries, v.actLines, v.bytes = appendRowsToView(rows, needLower, v.readEntries, v.actLines, v.bytes)
+			if cap(v.readEntries) == 0 {
+				initCap := len(rows)
+				if more {
+					initCap = len(rows) * 4
+				}
+				v.readEntries = make([]cachedReadEntry, 0, initCap)
+				v.baseEntries = make([]readEntry, 0, initCap)
+				v.actLines = make([]string, 0, initCap)
+			}
+			v.readEntries, v.baseEntries, v.actLines, v.bytes = appendRowsToView(rows, needLower, v.readEntries, v.baseEntries, v.actLines, v.bytes)
 			after = rows[len(rows)-1].Sequence
 		}
 		if !more || len(rows) == 0 {

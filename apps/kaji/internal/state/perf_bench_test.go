@@ -610,3 +610,345 @@ func TestPass3StateParity(t *testing.T) {
 		t.Fatal("expected expanded remote sub-row in HomeView")
 	}
 }
+
+func TestPass4StateParity(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	// 1. sessionNeedsInputPtr and sessionWorkingPtr parity vs protocol helpers.
+	samples := []protocol.SessionSnapshot{
+		{ID: "s0", Status: protocol.SessionStatusIdle},
+		{ID: "s1", Status: protocol.SessionStatusRunning},
+		{ID: "s2", Status: protocol.SessionStatusInitializing},
+		{ID: "s3", Status: protocol.SessionStatusIdle, WaitingOn: &protocol.SessionWaitingOn{Lock: "build"}},
+		{ID: "s4", Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "sub1", Status: protocol.ProviderSubagentRunning}}},
+		{ID: "s5", Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "sub2", Status: protocol.ProviderSubagentRunning, Dismissed: true}}},
+		{ID: "s6", Status: protocol.SessionStatusIdle, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1"}}},
+		{ID: "s7", Status: protocol.SessionStatusIdle, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q1"}}},
+		{ID: "s8", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionPermission},
+		{ID: "s9", Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError},
+		{ID: "s10", Status: protocol.SessionStatusRunning, Archived: true},
+	}
+	for i := range samples {
+		a := &samples[i]
+		if got, want := sessionNeedsInputPtr(a), protocol.SessionNeedsInput(*a); got != want {
+			t.Errorf("sessionNeedsInputPtr(%s) = %v, want %v", a.ID, got, want)
+		}
+		if got, want := sessionWorkingPtr(a), protocol.SessionWorking(*a); got != want {
+			t.Errorf("sessionWorkingPtr(%s) = %v, want %v", a.ID, got, want)
+		}
+		if got, want := sessionAttentionPtr(a), SessionAttention(*a); got != want {
+			t.Errorf("sessionAttentionPtr(%s) = %v, want %v", a.ID, got, want)
+		}
+		if got, want := sessionBucketPtr(a), protocol.SessionStateBucket(*a); got != want {
+			t.Errorf("sessionBucketPtr(%s) = %v, want %v", a.ID, got, want)
+		}
+	}
+
+	// 2. BadgeCount parity across >64 workspaces (multi-word bitset) + pooled scratch reuse.
+	_, workspaces, sessions := makeBenchFleet(10, 150, 400)
+	wantBadge := 0
+	for _, r := range RankWorkspaces(workspaces, sessions, t0) {
+		if !r.Workspace.Archived && r.Kind <= AttentionUsageLimited {
+			wantBadge++
+		}
+	}
+	for range 3 {
+		if got := BadgeCount(workspaces, sessions, t0); got != wantBadge {
+			t.Fatalf("BadgeCount = %d, want %d", got, wantBadge)
+		}
+	}
+
+	// 3. upsertSession O(1) incremental fast path for badgeWSIndex & initNotificationRetirement.
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	initialCount := s.Home.WaitingCount()
+	// Update non-attention field in place -> O(1) fast path keeps badge count exact.
+	s0 := sessions[3]
+	s0.Sequence++
+	s0.LastSequence++
+	s.upsertSession(s0)
+	if got := s.Home.WaitingCount(); got != initialCount {
+		t.Fatalf("WaitingCount after non-attention upsert = %d, want %d", got, initialCount)
+	}
+	// Flip an idle workspace's session to permission-waiting -> badge count increases by 1.
+	var idleIdx int = -1
+	for i := range workspaces {
+		if workspaces[i].Archived || workspaces[i].IsSnoozed(time.Now()) {
+			continue
+		}
+		wsHasWaiting := false
+		sessIdx := -1
+		for j := range sessions {
+			if sessions[j].WorkspaceID == workspaces[i].ID && !sessions[j].Archived {
+				if sessIdx < 0 {
+					sessIdx = j
+				}
+				if SessionAttention(sessions[j]) <= AttentionUsageLimited {
+					wsHasWaiting = true
+				}
+			}
+		}
+		if !wsHasWaiting && sessIdx >= 0 {
+			idleIdx = sessIdx
+			break
+		}
+	}
+	if idleIdx < 0 {
+		t.Fatal("expected an idle non-archived workspace")
+	}
+	flipped := s.Sessions.GetUntracked()[idleIdx]
+	flipped.AttentionRequired = true
+	flipped.AttentionReason = protocol.AttentionPermission
+	flipped.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "perm-new", CreatedAt: time.Now()}}
+	s.upsertSession(flipped)
+	if got := s.Home.WaitingCount(); got != initialCount+1 {
+		t.Fatalf("WaitingCount after permission upsert = %d, want %d", got, initialCount+1)
+	}
+	// Clear attention -> badge count returns to initialCount.
+	flipped.AttentionRequired = false
+	flipped.AttentionReason = ""
+	flipped.PendingPermissions = nil
+	s.upsertSession(flipped)
+	if got := s.Home.WaitingCount(); got != initialCount {
+		t.Fatalf("WaitingCount after clearing permission = %d, want %d", got, initialCount)
+	}
+
+	// 4. lowerQueryMatcher & hasNonASCIIByte SWAR parity.
+	longASCII := strings.Repeat("abcdef0123456789", 4)
+	longUnicode := longASCII + "日本語" + longASCII
+	if hasNonASCIIByte(longASCII) {
+		t.Fatal("hasNonASCIIByte(longASCII) = true, want false")
+	}
+	if !hasNonASCIIByte(longUnicode) {
+		t.Fatal("hasNonASCIIByte(longUnicode) = false, want true")
+	}
+	for _, hay := range []string{"", "Summary Output", longASCII + "Kelvin \u212a end", longASCII + "Long \u017f end", longUnicode} {
+		for _, q := range []string{"", "summary", "k", "s", "end", "f012345", "日本語", "missing"} {
+			got := newLowerQueryMatcher(q).matches(hay)
+			want := strings.Contains(strings.ToLower(hay), q)
+			if got != want {
+				t.Errorf("lowerQueryMatcher(%q).matches(%q) = %v, want %v", q, hay, got, want)
+			}
+		}
+	}
+
+	// 5. sameTurnDiffs pointer fast path and content diff.
+	turns := []TurnDiff{{TurnID: "t1", Number: 1, Prompt: "hi", FromRef: "a", ToRef: "b"}}
+	if !sameTurnDiffs(turns, turns) {
+		t.Fatal("sameTurnDiffs identical slice = false")
+	}
+	cloned := append([]TurnDiff(nil), turns...)
+	if !sameTurnDiffs(turns, cloned) {
+		t.Fatal("sameTurnDiffs cloned slice = false")
+	}
+	cloned[0].ToRef = "c"
+	if sameTurnDiffs(turns, cloned) {
+		t.Fatal("sameTurnDiffs mutated slice = true")
+	}
+
+	// 6. SubagentTimelineSignal struct key prevents delimiter collision.
+	sigA := s.SubagentTimelineSignal("a\x00b", "c")
+	sigB := s.SubagentTimelineSignal("a", "b\x00c")
+	if sigA == sigB {
+		t.Fatal("SubagentTimelineSignal collided on NUL-containing IDs")
+	}
+}
+
+func BenchmarkSearchMatches_ASCII(b *testing.B) {
+	_, workspaces, _ := makeBenchFleet(10, 200, 0)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		matched := 0
+		for i := range workspaces {
+			w := &workspaces[i]
+			if SearchMatches("feat/task-15 workspace", w.Title, w.Branch, w.Cwd, w.Comment) {
+				matched++
+			}
+		}
+		if matched == 0 {
+			b.Fatal("expected matches")
+		}
+	}
+}
+
+func BenchmarkSearchMatches_Unicode(b *testing.B) {
+	fields := [][3]string{
+		{"Café API review", "feat/cafe-1", "修复搜索和缓存"},
+		{"Task cleanup", "feat/task-2", "Regular English summary"},
+		{"Résumé builder", "feat/resume", "日本語テキスト"},
+		{"Dashboard perf", "perf/ui", "Zero alloc search"},
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		matched := 0
+		for i := range fields {
+			if SearchMatches("CAFE 搜索", fields[i][0], fields[i][1], fields[i][2]) {
+				matched++
+			}
+		}
+		if matched != 1 {
+			b.Fatalf("matched = %d, want 1", matched)
+		}
+	}
+}
+
+func BenchmarkWorkspaceSearchMatches_200WS_500Sessions(b *testing.B) {
+	projects, workspaces, sessions := makeBenchFleet(10, 200, 500)
+	projName := make(map[string]string, len(projects))
+	for _, p := range projects {
+		projName[p.ID] = p.Name
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		matched := 0
+		for i := range workspaces {
+			w := workspaces[i]
+			if WorkspaceSearchMatches("claude-sonnet ws-15", w, projName[w.ProjectID], sessions) {
+				matched++
+			}
+		}
+		if matched == 0 {
+			b.Fatal("expected matches")
+		}
+	}
+}
+
+func BenchmarkSidebarSections_ProjectWithQuery_200WS_500Sessions(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	projects, workspaces, sessions := makeBenchFleet(10, 200, 500)
+	s.Projects.Set(projects)
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	_ = s.Shell.SidebarGrouping.Set(SidebarGroupProject)
+	s.SidebarFilter.Set("claude-sonnet ws-1")
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		secs := s.Shell.sidebarSectionsProject()
+		if len(secs) == 0 {
+			b.Fatal("expected sections")
+		}
+	}
+}
+
+func BenchmarkBuildWorkspaceTimelineSections_200WS(b *testing.B) {
+	_, workspaces, _ := makeBenchFleet(10, 200, 0)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	for i := range workspaces {
+		workspaces[i].UpdatedAt = now.Add(-time.Duration(i*3) * time.Hour)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		secs := BuildWorkspaceTimelineSections(workspaces, now)
+		if len(secs) == 0 {
+			b.Fatal("expected timeline sections")
+		}
+	}
+}
+
+func TestPass5StateParity(t *testing.T) {
+	now := time.Date(2026, 12, 10, 15, 30, 0, 0, time.Local)
+
+	// 1. BuildWorkspaceTimelineSections bucket & order parity.
+	wss := []protocol.Workspace{
+		{ID: "w-earlier", UpdatedAt: now.AddDate(0, 0, -10)},
+		{ID: "w-today-1", UpdatedAt: now.Add(-2 * time.Hour)},
+		{ID: "w-today-2", UpdatedAt: now.Add(-10 * time.Minute)},
+		{ID: "w-yest", UpdatedAt: now.AddDate(0, 0, -1)},
+		{ID: "w-week", UpdatedAt: now.AddDate(0, 0, -4)},
+		{ID: "w-zero"},
+	}
+	secs := BuildWorkspaceTimelineSections(wss, now)
+	if len(secs) != 4 {
+		t.Fatalf("got %d timeline sections, want 4", len(secs))
+	}
+	if secs[0].Name != TimelineToday || len(secs[0].Workspaces) != 2 || secs[0].Workspaces[0].ID != "w-today-2" || secs[0].Workspaces[1].ID != "w-today-1" {
+		t.Fatalf("unexpected Today section: %+v", secs[0])
+	}
+	if secs[1].Name != TimelineYesterday || len(secs[1].Workspaces) != 1 || secs[1].Workspaces[0].ID != "w-yest" {
+		t.Fatalf("unexpected Yesterday section: %+v", secs[1])
+	}
+	if secs[2].Name != TimelineWeek || len(secs[2].Workspaces) != 1 || secs[2].Workspaces[0].ID != "w-week" {
+		t.Fatalf("unexpected Week section: %+v", secs[2])
+	}
+	if secs[3].Name != TimelineEarlier || len(secs[3].Workspaces) != 2 || secs[3].Workspaces[0].ID != "w-earlier" || secs[3].Workspaces[1].ID != "w-zero" {
+		t.Fatalf("unexpected Earlier section: %+v", secs[3])
+	}
+
+	// 2. AttentionSlotState.Cards O(1) upsert fast path & topology change invalidation.
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	_, workspaces, sessions := makeBenchFleet(4, 20, 40)
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	s.SelectedWorkspaceID.Set("ws-0")
+	s.SelectedSessionID.Set("se-0")
+	cards0 := s.Slot.Cards.Get()
+	// Upsert an unrelated session -> fast path keeps cards unchanged.
+	other := sessions[15]
+	other.Sequence++
+	s.upsertSession(other)
+	cards1 := s.Slot.Cards.Get()
+	if len(cards1) != len(cards0) {
+		t.Fatalf("cards changed on unrelated upsert: %d vs %d", len(cards1), len(cards0))
+	}
+	// Move that session into ws-0 with a new permission -> must invalidate fast path and appear in cards.
+	other.WorkspaceID = "ws-0"
+	other.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "perm-moved", CreatedAt: now}}
+	s.upsertSession(other)
+	cards2 := s.Slot.Cards.Get()
+	if len(cards2) != len(cards0)+1 {
+		t.Fatalf("cards after move into selected ws = %d, want %d", len(cards2), len(cards0)+1)
+	}
+
+	// 3. CanComplete parity vs completionStamp.
+	for i := range workspaces {
+		id := workspaces[i].ID
+		got := s.Shell.CanComplete(id)
+		_, ok := completionStamp(id, s.Sessions.GetUntracked())
+		want := ok && !s.Shell.IsCompleted(id)
+		if got != want {
+			t.Errorf("CanComplete(%s) = %v, want %v", id, got, want)
+		}
+	}
+
+	// 4. ReviewNotes.Anchored cache hit on unrelated file update and invalidation on noted file update.
+	files := []protocol.CheckoutDiffFile{
+		{Path: "a.go", Status: "modified", NewContent: "line1\nanchor\nline3\n"},
+		{Path: "b.go", Status: "modified", NewContent: "other1\nother2\n"},
+	}
+	s.DiffFiles.Set(files)
+	s.ReviewNotes.apply(protocol.ReviewNotesUpdate{
+		WorkspaceID: "ws-0",
+		Notes:       []protocol.ReviewNote{{ID: "n1", WorkspaceID: "ws-0", File: "a.go", Side: protocol.ReviewNoteSideNew, StartLine: 1, EndLine: 1, AnchorText: "anchor", Body: "check"}},
+	})
+	a1 := s.ReviewNotes.Anchored()
+	if len(a1) != 1 || a1[0].StartLine != 1 {
+		t.Fatalf("initial anchored = %+v", a1)
+	}
+	// Mutate unrelated b.go -> anchored slice must stay identical.
+	files2 := append([]protocol.CheckoutDiffFile(nil), files...)
+	files2[1].NewContent = "other1\nchanged\n"
+	s.DiffFiles.Set(files2)
+	a2 := s.ReviewNotes.Anchored()
+	if len(a2) != 1 || a2[0].StartLine != 1 {
+		t.Fatalf("anchored after unrelated edit = %+v", a2)
+	}
+	// Mutate noted a.go so anchor shifts down by 1 line -> must re-anchor.
+	files3 := append([]protocol.CheckoutDiffFile(nil), files2...)
+	files3[0].NewContent = "inserted\nline1\nanchor\nline3\n"
+	s.DiffFiles.Set(files3)
+	a3 := s.ReviewNotes.Anchored()
+	if len(a3) != 1 || a3[0].StartLine != 2 {
+		t.Fatalf("anchored after noted file edit = %+v, want StartLine=2", a3)
+	}
+}

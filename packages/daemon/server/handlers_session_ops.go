@@ -78,6 +78,19 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		}
 		d.sendSessionReply(client, protocol.MsgSessionAutoCompactSetResp, sm.RequestID, protocol.SessionAutoCompactSetResponse{Session: snap}, nil)
 		return true
+	case protocol.MsgSessionPermissionRuleRemoveReq:
+		var req protocol.PermissionRuleRemoveRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgSessionPermissionRuleRemoveResp, sm.RequestID, nil, err)
+			return true
+		}
+		snap, err := d.sessions.RemovePermissionRule(req)
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgSessionPermissionRuleRemoveResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgSessionPermissionRuleRemoveResp, sm.RequestID, protocol.PermissionRuleRemoveResponse{Session: snap}, nil)
+		return true
 	case protocol.MsgSessionSideChatCreateReq:
 		var req protocol.SideChatCreateRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

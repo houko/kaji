@@ -143,13 +143,49 @@ func (m *Monitor) readMachine(ctx context.Context) protocol.MachineStatus {
 	return st
 }
 
+type powerValues struct {
+	onBattery   bool
+	idleSeconds int64
+}
+
 // readPower reads whether the machine runs on battery and how long nobody used it, nil where that is unknown.
 func readPower(ctx context.Context) (onBattery *bool, idleSeconds *int64) {
-	if v, ok := readOnBattery(ctx); ok {
-		onBattery = &v
+	if readPowerConcurrent() {
+		var (
+			wg      sync.WaitGroup
+			idleVal int64
+			idleOK  bool
+		)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			idleVal, idleOK = readIdleSeconds(ctx)
+		}()
+		battVal, battOK := readOnBattery(ctx)
+		wg.Wait()
+		if !battOK && !idleOK {
+			return nil, nil
+		}
+		vals := &powerValues{onBattery: battVal, idleSeconds: idleVal}
+		if battOK {
+			onBattery = &vals.onBattery
+		}
+		if idleOK {
+			idleSeconds = &vals.idleSeconds
+		}
+		return onBattery, idleSeconds
 	}
-	if v, ok := readIdleSeconds(ctx); ok {
-		idleSeconds = &v
+	battVal, battOK := readOnBattery(ctx)
+	idleVal, idleOK := readIdleSeconds(ctx)
+	if !battOK && !idleOK {
+		return nil, nil
+	}
+	vals := &powerValues{onBattery: battVal, idleSeconds: idleVal}
+	if battOK {
+		onBattery = &vals.onBattery
+	}
+	if idleOK {
+		idleSeconds = &vals.idleSeconds
 	}
 	return onBattery, idleSeconds
 }

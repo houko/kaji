@@ -34,7 +34,7 @@ func DefaultThresholds() Thresholds {
 }
 
 // pressureKinds is the preference order when several kinds are active at one severity.
-var pressureKinds = []string{protocol.PressureDisk, protocol.PressureMemory, protocol.PressureCPU}
+var pressureKinds = [3]string{protocol.PressureDisk, protocol.PressureMemory, protocol.PressureCPU}
 
 // heaviestLimit is how many process trees the notice names.
 const heaviestLimit = 3
@@ -49,15 +49,11 @@ type kindState struct {
 // pressureTracker applies hysteresis per pressure kind across samples.
 type pressureTracker struct {
 	th    Thresholds
-	kinds map[string]*kindState
+	kinds [3]kindState
 }
 
 func newPressureTracker(th Thresholds) *pressureTracker {
-	t := &pressureTracker{th: th, kinds: map[string]*kindState{}}
-	for _, k := range pressureKinds {
-		t.kinds[k] = &kindState{}
-	}
-	return t
+	return &pressureTracker{th: th}
 }
 
 // reading is one kind's verdict on a sample; a kind without data exits.
@@ -93,10 +89,18 @@ func (t *pressureTracker) read(kind string, m protocol.MachineStatus) reading {
 	return reading{exit: true}
 }
 
+type pressureBundle struct {
+	pressure protocol.HostPressure
+	severeAt time.Time
+	heaviest [heaviestLimit]protocol.ResourceUsage
+}
+
 // observe folds one sample into every kind and returns the single notice to show, or nil when the host is fine.
 func (t *pressureTracker) observe(now time.Time, m protocol.MachineStatus, usage []protocol.ResourceUsage) *protocol.HostPressure {
-	for _, kind := range pressureKinds {
-		st, r := t.kinds[kind], t.read(kind, m)
+	pickIdx := -1
+	for i, kind := range pressureKinds {
+		st := &t.kinds[i]
+		r := t.read(kind, m)
 		if !st.active {
 			if !r.enter {
 				st.streak = 0
@@ -122,74 +126,99 @@ func (t *pressureTracker) observe(now time.Time, m protocol.MachineStatus, usage
 		case !r.severe:
 			st.severeSince = nil
 		}
-	}
-	var pick string
-	for _, kind := range pressureKinds {
-		st := t.kinds[kind]
-		if !st.active {
-			continue
-		}
-		if pick == "" || (st.severeSince != nil && t.kinds[pick].severeSince == nil) {
-			pick = kind
+		if pickIdx < 0 || (st.severeSince != nil && t.kinds[pickIdx].severeSince == nil) {
+			pickIdx = i
 		}
 	}
-	if pick == "" {
+	if pickIdx < 0 {
 		return nil
 	}
-	st := t.kinds[pick]
-	p := &protocol.HostPressure{Kind: pick, Severity: protocol.PressureWarning, Since: st.since, Heaviest: heaviest(pick, usage)}
+	pick := pressureKinds[pickIdx]
+	st := &t.kinds[pickIdx]
+	bundle := new(pressureBundle)
+	bundle.pressure.Kind = pick
+	bundle.pressure.Severity = protocol.PressureWarning
+	bundle.pressure.Since = st.since
+	bundle.pressure.Heaviest = fillHeaviest(pick, usage, &bundle.heaviest)
 	if st.severeSince != nil {
-		at := *st.severeSince
-		p.Severity, p.SevereSince = protocol.PressureSevere, &at
+		bundle.severeAt = *st.severeSince
+		bundle.pressure.Severity = protocol.PressureSevere
+		bundle.pressure.SevereSince = &bundle.severeAt
 	}
-	return p
+	return &bundle.pressure
+}
+
+var emptyHeaviest = []protocol.ResourceUsage{}
+
+// fillHeaviest writes the heaviest process trees into dst and returns the populated sub-slice.
+// Disk use is not attributed to processes (returns nil).
+func fillHeaviest(kind string, usage []protocol.ResourceUsage, dst *[heaviestLimit]protocol.ResourceUsage) []protocol.ResourceUsage {
+	switch kind {
+	case protocol.PressureMemory:
+		var weights [heaviestLimit]uint64
+		count := 0
+		for i := range usage {
+			w := usage[i].MemoryBytes
+			if w == 0 || (count == heaviestLimit && w <= weights[heaviestLimit-1]) {
+				continue
+			}
+			pos := count
+			if pos == heaviestLimit {
+				pos = heaviestLimit - 1
+			} else {
+				count++
+			}
+			for pos > 0 && w > weights[pos-1] {
+				dst[pos] = dst[pos-1]
+				weights[pos] = weights[pos-1]
+				pos--
+			}
+			dst[pos] = usage[i]
+			weights[pos] = w
+		}
+		if count == 0 {
+			return emptyHeaviest
+		}
+		return dst[:count:count]
+	case protocol.PressureCPU:
+		var weights [heaviestLimit]float64
+		count := 0
+		for i := range usage {
+			w := usage[i].CPUPercent
+			if w <= 0 || (count == heaviestLimit && w <= weights[heaviestLimit-1]) {
+				continue
+			}
+			pos := count
+			if pos == heaviestLimit {
+				pos = heaviestLimit - 1
+			} else {
+				count++
+			}
+			for pos > 0 && w > weights[pos-1] {
+				dst[pos] = dst[pos-1]
+				weights[pos] = weights[pos-1]
+				pos--
+			}
+			dst[pos] = usage[i]
+			weights[pos] = w
+		}
+		if count == 0 {
+			return emptyHeaviest
+		}
+		return dst[:count:count]
+	default:
+		return nil
+	}
 }
 
 // heaviest returns the process trees using the most of the scarce resource. Disk use is not attributed to processes.
 func heaviest(kind string, usage []protocol.ResourceUsage) []protocol.ResourceUsage {
-	isMem := false
-	switch kind {
-	case protocol.PressureMemory:
-		isMem = true
-	case protocol.PressureCPU:
-	default:
-		return nil
-	}
 	var top [heaviestLimit]protocol.ResourceUsage
-	var weights [heaviestLimit]float64
-	count := 0
-	for i := range usage {
-		u := usage[i]
-		var w float64
-		if isMem {
-			w = float64(u.MemoryBytes)
-		} else {
-			w = u.CPUPercent
-		}
-		if w <= 0 {
-			continue
-		}
-		if count == heaviestLimit && w <= weights[heaviestLimit-1] {
-			continue
-		}
-		pos := count
-		if pos == heaviestLimit {
-			pos = heaviestLimit - 1
-		} else {
-			count++
-		}
-		for pos > 0 && w > weights[pos-1] {
-			top[pos] = top[pos-1]
-			weights[pos] = weights[pos-1]
-			pos--
-		}
-		top[pos] = u
-		weights[pos] = w
+	res := fillHeaviest(kind, usage, &top)
+	if len(res) == 0 {
+		return res
 	}
-	if count == 0 {
-		return []protocol.ResourceUsage{}
-	}
-	out := make([]protocol.ResourceUsage, count)
-	copy(out, top[:count])
+	out := make([]protocol.ResourceUsage, len(res))
+	copy(out, res)
 	return out
 }

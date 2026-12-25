@@ -68,13 +68,13 @@ type DeliveryReceipt struct {
 }
 
 type orchestration struct {
-	mu           sync.Mutex
+	mu           sync.RWMutex
 	secret       []byte
 	tools        RuntimeTools
 	launch       map[string]store.SessionLaunchConfig
 	subs         map[string]store.FinishSubscription
-	subsByChild  map[string]map[string]struct{}
-	subsByCaller map[string]map[string]struct{}
+	subsByChild  map[string][]string
+	subsByCaller map[string][]string
 	// following holds the subscriptions whose remote child is being followed (see swarm.go); remotePoll is the constant remotePollInterval, shorter in tests.
 	following   map[string]bool
 	remotePoll  time.Duration
@@ -104,8 +104,8 @@ func newOrchestration() *orchestration {
 		secret:       secret,
 		launch:       make(map[string]store.SessionLaunchConfig),
 		subs:         make(map[string]store.FinishSubscription),
-		subsByChild:  make(map[string]map[string]struct{}),
-		subsByCaller: make(map[string]map[string]struct{}),
+		subsByChild:  make(map[string][]string),
+		subsByCaller: make(map[string][]string),
 		timers:       make(map[string]*time.Timer),
 		followLimit:  FollowLimit,
 		following:    make(map[string]bool),
@@ -467,11 +467,6 @@ func (m *Manager) Deliver(req protocol.SendSessionMessageRequest) (DeliveryRecei
 		src = &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindMessage, SessionID: sender.ID, Title: sender.Title}
 		m.markReported(sender, target.ID)
 	}
-	// Subscribe before dispatch so a turn that ends at once is still reported; a message that is not delivered takes its subscription back.
-	subID := ""
-	if src != nil && req.NotifyOnFinish {
-		subID = m.SubscribeFinish(src.SessionID, target.ID)
-	}
 
 	running := target.Status == protocol.SessionStatusRunning || target.Status == protocol.SessionStatusInitializing
 	canSteer := m.providerCanSteer(target.Provider)
@@ -489,9 +484,6 @@ func (m *Manager) Deliver(req protocol.SendSessionMessageRequest) (DeliveryRecei
 		}
 		return m.deliverMessage(req, messageID, src)
 	})
-	if err != nil && subID != "" {
-		m.dropSubscription(subID)
-	}
 	receipt.Session = snap
 	if err == nil && src != nil {
 		// Each delivery allocates its own src, and a queued entry keeps that pointer, so pointer identity finds this message's entry.
@@ -542,6 +534,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved
+		m.followMessage(req, src)
 	}
 	la.mu.Unlock()
 	if err != nil {
@@ -660,40 +653,62 @@ func formatSessionMessage(id string, src *protocol.SessionMessageSource, text st
 	return b.String()
 }
 
+// splitSessionMessage returns the body and the message-id of a text formatSessionMessage made. For any other text id is empty.
+func splitSessionMessage(text string) (body, id string) {
+	at := strings.LastIndex(text, "\n\n<kaji-message ")
+	if at < 0 {
+		return text, ""
+	}
+	_, id, _ = strings.Cut(text[at:], ` message-id="`)
+	id, _, _ = strings.Cut(id, `"`)
+	return text[:at], id
+}
+
 var xmlAttrReplacer = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
 
 func escapeXMLAttr(s string) string {
 	return xmlAttrReplacer.Replace(s)
 }
 
+func addSubID(m map[string][]string, key, id string) {
+	ids := m[key]
+	for _, existing := range ids {
+		if existing == id {
+			return
+		}
+	}
+	m[key] = append(ids, id)
+}
+
+func removeSubID(m map[string][]string, key, id string) {
+	ids := m[key]
+	for i, existing := range ids {
+		if existing == id {
+			ids[i] = ids[len(ids)-1]
+			ids[len(ids)-1] = ""
+			ids = ids[:len(ids)-1]
+			if len(ids) == 0 {
+				delete(m, key)
+			} else {
+				m[key] = ids
+			}
+			return
+		}
+	}
+}
+
 func (o *orchestration) putSubLocked(sub store.FinishSubscription) {
 	if prev, ok := o.subs[sub.ID]; ok {
 		if prev.ChildSessionID != sub.ChildSessionID {
-			if m := o.subsByChild[prev.ChildSessionID]; m != nil {
-				delete(m, sub.ID)
-				if len(m) == 0 {
-					delete(o.subsByChild, prev.ChildSessionID)
-				}
-			}
+			removeSubID(o.subsByChild, prev.ChildSessionID, sub.ID)
 		}
 		if prev.CallerSessionID != sub.CallerSessionID {
-			if m := o.subsByCaller[prev.CallerSessionID]; m != nil {
-				delete(m, sub.ID)
-				if len(m) == 0 {
-					delete(o.subsByCaller, prev.CallerSessionID)
-				}
-			}
+			removeSubID(o.subsByCaller, prev.CallerSessionID, sub.ID)
 		}
 	}
 	o.subs[sub.ID] = sub
-	if o.subsByChild[sub.ChildSessionID] == nil {
-		o.subsByChild[sub.ChildSessionID] = make(map[string]struct{})
-	}
-	o.subsByChild[sub.ChildSessionID][sub.ID] = struct{}{}
-	if o.subsByCaller[sub.CallerSessionID] == nil {
-		o.subsByCaller[sub.CallerSessionID] = make(map[string]struct{})
-	}
-	o.subsByCaller[sub.CallerSessionID][sub.ID] = struct{}{}
+	addSubID(o.subsByChild, sub.ChildSessionID, sub.ID)
+	addSubID(o.subsByCaller, sub.CallerSessionID, sub.ID)
 }
 
 func (o *orchestration) deleteSubLocked(id string) {
@@ -702,18 +717,8 @@ func (o *orchestration) deleteSubLocked(id string) {
 		return
 	}
 	delete(o.subs, id)
-	if m := o.subsByChild[sub.ChildSessionID]; m != nil {
-		delete(m, id)
-		if len(m) == 0 {
-			delete(o.subsByChild, sub.ChildSessionID)
-		}
-	}
-	if m := o.subsByCaller[sub.CallerSessionID]; m != nil {
-		delete(m, id)
-		if len(m) == 0 {
-			delete(o.subsByCaller, sub.CallerSessionID)
-		}
-	}
+	removeSubID(o.subsByChild, sub.ChildSessionID, id)
+	removeSubID(o.subsByCaller, sub.CallerSessionID, id)
 }
 
 // ---- finish subscriptions ----
@@ -725,7 +730,9 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	}
 	groupID := ""
 	m.orch.mu.Lock()
-	for id := range m.orch.subsByChild[childID] {
+	ids := m.orch.subsByChild[childID]
+	for i := len(ids) - 1; i >= 0; i-- {
+		id := ids[i]
 		sub := m.orch.subs[id]
 		if sub.CallerSessionID == callerID {
 			// More work for a gathered child keeps its group waiting for it.
@@ -733,6 +740,10 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 			m.orch.deleteSubLocked(id)
 			m.stopFollowTimerLocked(id)
 			_ = m.store.DeleteFinishSubscription(id)
+			ids = m.orch.subsByChild[childID]
+			if i > len(ids) {
+				i = len(ids)
+			}
 		}
 	}
 	sub := store.FinishSubscription{
@@ -748,32 +759,42 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	return sub.ID
 }
 
+// followMessage subscribes the sender of a message that asked for it. It runs under the recipient's lock as the message joins its work: before that the end of an earlier turn would use the subscription up, and later the message's own turn could already be over.
+func (m *Manager) followMessage(req protocol.SendSessionMessageRequest, src *protocol.SessionMessageSource) {
+	if src != nil && req.NotifyOnFinish {
+		m.SubscribeFinish(src.SessionID, req.SessionID)
+	}
+}
+
 // FinishSubscriptions lists the subscriptions where sessionID is the caller.
 func (m *Manager) FinishSubscriptions(callerID string) []store.FinishSubscription {
-	m.orch.mu.Lock()
-	defer m.orch.mu.Unlock()
+	m.orch.mu.RLock()
+	defer m.orch.mu.RUnlock()
 	ids := m.orch.subsByCaller[callerID]
 	if len(ids) == 0 {
 		return nil
 	}
 	out := make([]store.FinishSubscription, 0, len(ids))
-	for id := range ids {
+	for _, id := range ids {
 		out = append(out, m.orch.subs[id])
 	}
 	return out
 }
 
 func (m *Manager) subsForChild(childID string) []store.FinishSubscription {
-	m.orch.mu.Lock()
-	defer m.orch.mu.Unlock()
+	m.orch.mu.RLock()
+	defer m.orch.mu.RUnlock()
 	ids := m.orch.subsByChild[childID]
 	if len(ids) == 0 {
 		return nil
 	}
 	var out []store.FinishSubscription
-	for id := range ids {
+	for _, id := range ids {
 		sub := m.orch.subs[id]
 		if !sub.Done {
+			if out == nil {
+				out = make([]store.FinishSubscription, 0, len(ids))
+			}
 			out = append(out, sub)
 		}
 	}
@@ -864,7 +885,7 @@ func (m *Manager) markReported(child protocol.SessionSnapshot, callerID string) 
 func (m *Manager) markTurnReported(childID, callerID, turnID string) {
 	m.orch.mu.Lock()
 	var changed []store.FinishSubscription
-	for id := range m.orch.subsByChild[childID] {
+	for _, id := range m.orch.subsByChild[childID] {
 		sub := m.orch.subs[id]
 		if sub.CallerSessionID == callerID {
 			sub.ReportedTurnID = turnID
@@ -901,12 +922,15 @@ type finishNotice struct {
 	work string
 }
 
-// notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes.
-func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, turnID string, turnErr error, pendingWork bool) {
+// notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes. followers are the subscriptions there were as the child read as settled: whoever saw that and gave the child more work subscribed to the end of that work, not to this one.
+func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, followers []store.FinishSubscription, turnID string, turnErr error, pendingWork bool) {
 	if !pendingWork {
 		m.releaseSwarmWorker(child)
 	}
 	for _, sub := range m.subsForChild(child.ID) {
+		if !slices.ContainsFunc(followers, func(f store.FinishSubscription) bool { return f.ID == sub.ID }) {
+			continue
+		}
 		switch {
 		case errors.Is(turnErr, context.Canceled) && pendingWork:
 			// The turn was replaced by queued work (an interrupt); keep watching silently.

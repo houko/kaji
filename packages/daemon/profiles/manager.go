@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/frontmatter"
@@ -18,10 +19,54 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+const (
+	maxSkillsCacheEntries = 32
+	maxSkillFileCache     = 512
+)
+
+type skillsCacheKey struct {
+	workspaceCwd string
+	homeDir      string
+}
+
+type statFingerprint struct {
+	path    string
+	exists  bool
+	isDir   bool
+	size    int64
+	modTime int64
+}
+
+type skillsCacheEntry struct {
+	checks []statFingerprint
+	skills []protocol.AgentSkill
+}
+
+type cachedSkillFile struct {
+	size    int64
+	modTime int64
+	name    string
+	desc    string
+	content string
+}
+
 // Manager handles reusable Session Profiles (stored in SQLite + built-in presets)
 // and Agent Skills discovery from workspace/user SKILL.md directories.
 type Manager struct {
 	store *store.Store
+
+	profMu    sync.RWMutex
+	profValid bool
+	// profChanges is the store's ProfileChanges the list was read at. The daemon has several managers of one store, and each has to see what another one saved.
+	profChanges       uint64
+	profList          []protocol.SessionProfile
+	profByID          map[string]int
+	profCustomByName  map[string][]int
+	profBuiltinByName map[string][]int
+
+	skillsMu       sync.RWMutex
+	skillsCache    map[skillsCacheKey]*skillsCacheEntry
+	skillFileCache map[string]cachedSkillFile
 }
 
 func NewManager(st *store.Store) *Manager {
@@ -145,30 +190,100 @@ func builtinProfileIndex(id string) int {
 	return -1
 }
 
-func (m *Manager) ListProfiles() ([]protocol.SessionProfile, error) {
+func (m *Manager) ensureProfilesLoaded() error {
+	m.profMu.RLock()
+	if m.profValid && m.profChanges == m.store.ProfileChanges() {
+		m.profMu.RUnlock()
+		return nil
+	}
+	m.profMu.RUnlock()
+
+	m.profMu.Lock()
+	defer m.profMu.Unlock()
+	if m.profValid && m.profChanges == m.store.ProfileChanges() {
+		return nil
+	}
+	changes := m.store.ProfileChanges()
 	custom, err := m.store.ListProfiles()
 	if err != nil {
+		return err
+	}
+	var out []protocol.SessionProfile
+	if len(custom) == 0 {
+		out = make([]protocol.SessionProfile, len(defaultBuiltinProfiles))
+		copy(out, defaultBuiltinProfiles[:])
+	} else {
+		// An edited built-in profile is saved under the built-in's ID and takes its place, so an ID always names one profile.
+		var edited uint8
+		for i := range custom {
+			if idx := builtinProfileIndex(custom[i].ID); idx >= 0 {
+				edited |= 1 << idx
+			}
+		}
+		out = make([]protocol.SessionProfile, 0, len(defaultBuiltinProfiles)-bits.OnesCount8(edited)+len(custom))
+		for i := range defaultBuiltinProfiles {
+			if edited&(1<<i) == 0 {
+				out = append(out, defaultBuiltinProfiles[i])
+			}
+		}
+		out = append(out, custom...)
+	}
+
+	byID := make(map[string]int, len(out))
+	customByName := make(map[string][]int, len(custom))
+	builtinByName := make(map[string][]int, len(defaultBuiltinProfiles))
+	for i := range out {
+		p := &out[i]
+		byID[p.ID] = i
+		key := strings.ToLower(strings.TrimSpace(p.Name))
+		if p.Builtin {
+			builtinByName[key] = append(builtinByName[key], i)
+		} else {
+			customByName[key] = append(customByName[key], i)
+		}
+	}
+	m.profList = out
+	m.profByID = byID
+	m.profCustomByName = customByName
+	m.profBuiltinByName = builtinByName
+	m.profValid, m.profChanges = true, changes
+	return nil
+}
+
+func (m *Manager) ListProfiles() ([]protocol.SessionProfile, error) {
+	if err := m.ensureProfilesLoaded(); err != nil {
 		return nil, err
 	}
-	if len(custom) == 0 {
-		out := make([]protocol.SessionProfile, len(defaultBuiltinProfiles))
-		copy(out, defaultBuiltinProfiles[:])
-		return out, nil
+	m.profMu.RLock()
+	out := slices.Clone(m.profList)
+	m.profMu.RUnlock()
+	return out, nil
+}
+
+// lookupNameMap looks up a lowercased ref in a map without allocating for short ASCII strings.
+func lookupNameMap(index map[string][]int, ref string) []int {
+	if len(index) == 0 {
+		return nil
 	}
-	// An edited built-in profile is saved under the built-in's ID and takes its place, so an ID always names one profile.
-	var edited uint8
-	for i := range custom {
-		if idx := builtinProfileIndex(custom[i].ID); idx >= 0 {
-			edited |= 1 << idx
+	if len(ref) <= 64 {
+		var buf [64]byte
+		ascii := true
+		for i := 0; i < len(ref); i++ {
+			c := ref[i]
+			if c >= 0x80 {
+				ascii = false
+				break
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[i] = c
+		}
+		if ascii {
+			return index[string(buf[:len(ref)])]
 		}
 	}
-	out := make([]protocol.SessionProfile, 0, len(defaultBuiltinProfiles)-bits.OnesCount8(edited)+len(custom))
-	for i := range defaultBuiltinProfiles {
-		if edited&(1<<i) == 0 {
-			out = append(out, defaultBuiltinProfiles[i])
-		}
-	}
-	return append(out, custom...), nil
+	return index[strings.ToLower(ref)]
 }
 
 // Find returns the profile ref names: the one with that ID, else the one with that name, ignoring case. The user's own profile wins over a built-in one with the same name.
@@ -177,62 +292,40 @@ func (m *Manager) Find(ref string) (protocol.SessionProfile, error) {
 	if ref == "" {
 		return protocol.SessionProfile{}, errors.New("a session profile name or ID is required")
 	}
-	list, err := m.ListProfiles()
-	if err != nil {
+	if err := m.ensureProfilesLoaded(); err != nil {
 		return protocol.SessionProfile{}, err
 	}
-	var (
-		customMatch  protocol.SessionProfile
-		builtinMatch protocol.SessionProfile
-		customCount  int
-		builtinCount int
-	)
-	for i := range list {
-		p := &list[i]
-		if p.ID == ref {
-			return *p, nil
-		}
-		if !strings.EqualFold(strings.TrimSpace(p.Name), ref) {
-			continue
-		}
-		if p.Builtin {
-			if builtinCount == 0 {
-				builtinMatch = *p
-			}
-			builtinCount++
-		} else {
-			if customCount == 0 {
-				customMatch = *p
-			}
-			customCount++
-		}
+	m.profMu.RLock()
+	defer m.profMu.RUnlock()
+
+	if idx, ok := m.profByID[ref]; ok {
+		return m.profList[idx], nil
 	}
-	if customCount == 1 {
-		return customMatch, nil
+	customIdxs := lookupNameMap(m.profCustomByName, ref)
+	if len(customIdxs) == 1 {
+		return m.profList[customIdxs[0]], nil
 	}
-	if customCount == 0 {
-		if builtinCount == 1 {
-			return builtinMatch, nil
+	if len(customIdxs) == 0 {
+		builtinIdxs := lookupNameMap(m.profBuiltinByName, ref)
+		if len(builtinIdxs) == 1 {
+			return m.profList[builtinIdxs[0]], nil
 		}
-		if builtinCount == 0 {
-			names := make([]string, len(list))
-			for i := range list {
-				names[i] = list[i].Name
+		if len(builtinIdxs) == 0 {
+			names := make([]string, len(m.profList))
+			for i := range m.profList {
+				names[i] = m.profList[i].Name
 			}
 			return protocol.SessionProfile{}, fmt.Errorf("unknown session profile %q (available: %s)", ref, strings.Join(names, ", "))
 		}
-	}
-	wantBuiltin := customCount == 0
-	count := customCount
-	if wantBuiltin {
-		count = builtinCount
-	}
-	ids := make([]string, 0, count)
-	for i := range list {
-		p := &list[i]
-		if p.Builtin == wantBuiltin && strings.EqualFold(strings.TrimSpace(p.Name), ref) {
-			ids = append(ids, p.ID)
+		ids := make([]string, len(builtinIdxs))
+		for i, idx := range builtinIdxs {
+			ids[i] = m.profList[idx].ID
 		}
+		return protocol.SessionProfile{}, fmt.Errorf("several session profiles are named %q; name one by its ID (%s)", ref, strings.Join(ids, ", "))
+	}
+	ids := make([]string, len(customIdxs))
+	for i, idx := range customIdxs {
+		ids[i] = m.profList[idx].ID
 	}
 	return protocol.SessionProfile{}, fmt.Errorf("several session profiles are named %q; name one by its ID (%s)", ref, strings.Join(ids, ", "))
 }
@@ -251,11 +344,32 @@ func (m *Manager) DeleteProfile(id string) error {
 
 // DiscoverSkills scans workspace and user skill folders (*.md / SKILL.md) and includes built-in orchestration skills.
 func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
-	seen := make(map[string]struct{}, 16)
-	out := make([]protocol.AgentSkill, 0, 16)
+	home, homeErr := os.UserHomeDir()
+	homeKey := ""
+	if homeErr == nil {
+		homeKey = home
+	}
+	cacheKey := skillsCacheKey{workspaceCwd: workspaceCwd, homeDir: homeKey}
+
+	m.skillsMu.RLock()
+	entry := m.skillsCache[cacheKey]
+	m.skillsMu.RUnlock()
+	if entry != nil && checksMatch(entry.checks) {
+		return slices.Clone(entry.skills)
+	}
+
+	seen := make(map[string]struct{}, 24)
+	out := make([]protocol.AgentSkill, 0, 24)
+	checks := make([]statFingerprint, 0, 32)
+	var updatedFiles map[string]cachedSkillFile
 
 	scanDir := func(root, source string) {
 		if root == "" {
+			return
+		}
+		fp := statPath(root)
+		checks = append(checks, fp)
+		if !fp.exists || !fp.isDir {
 			return
 		}
 		entries, err := os.ReadDir(root)
@@ -270,20 +384,50 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 			if _, ok := seen[dirName]; ok {
 				continue
 			}
-			skillFile := filepath.Join(root, dirName, "SKILL.md")
-			b, err := os.ReadFile(skillFile)
-			if err != nil {
+			subDir := root + string(filepath.Separator) + dirName
+			skillFile := subDir + string(filepath.Separator) + "SKILL.md"
+			sfp := statPath(skillFile)
+			if !sfp.exists || sfp.isDir {
+				// Track this directory so adding a SKILL.md inside it invalidates the cache.
+				checks = append(checks, statPath(subDir))
 				continue
 			}
+
+			m.skillsMu.RLock()
+			cached, ok := m.skillFileCache[skillFile]
+			m.skillsMu.RUnlock()
+			var name, desc, content string
+			if ok && cached.size == sfp.size && cached.modTime == sfp.modTime {
+				name, desc, content = cached.name, cached.desc, cached.content
+			} else {
+				b, err := os.ReadFile(skillFile)
+				if err != nil {
+					checks = append(checks, statPath(subDir))
+					continue
+				}
+				name, desc = parseSkillFrontmatterBytes(dirName, b)
+				content = string(b)
+				if updatedFiles == nil {
+					updatedFiles = make(map[string]cachedSkillFile, 8)
+				}
+				updatedFiles[skillFile] = cachedSkillFile{
+					size:    sfp.size,
+					modTime: sfp.modTime,
+					name:    name,
+					desc:    desc,
+					content: content,
+				}
+			}
+
+			checks = append(checks, sfp)
 			seen[dirName] = struct{}{}
-			name, desc := parseSkillFrontmatterBytes(dirName, b)
 			out = append(out, protocol.AgentSkill{
 				ID:          source + ":" + dirName,
 				Name:        name,
 				Description: desc,
 				Source:      source,
 				Path:        skillFile,
-				Content:     string(b),
+				Content:     content,
 			})
 		}
 	}
@@ -293,7 +437,7 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 		scanDir(filepath.Join(workspaceCwd, ".claude", "skills"), "workspace")
 		scanDir(filepath.Join(workspaceCwd, "skills"), "workspace")
 	}
-	if home, err := os.UserHomeDir(); err == nil {
+	if homeErr == nil {
 		scanDir(filepath.Join(home, ".agents", "skills"), "user")
 		scanDir(filepath.Join(home, ".claude", "skills"), "user")
 		scanDir(filepath.Join(home, ".kaji", "skills"), "user")
@@ -314,7 +458,28 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 		}
 		return cmp.Compare(a.Name, b.Name)
 	})
-	return out
+
+	newEntry := &skillsCacheEntry{checks: checks, skills: out}
+	m.skillsMu.Lock()
+	if m.skillsCache == nil {
+		m.skillsCache = make(map[skillsCacheKey]*skillsCacheEntry, 4)
+	} else if len(m.skillsCache) >= maxSkillsCacheEntries {
+		clear(m.skillsCache)
+	}
+	m.skillsCache[cacheKey] = newEntry
+	if len(updatedFiles) > 0 {
+		if m.skillFileCache == nil {
+			m.skillFileCache = make(map[string]cachedSkillFile, len(updatedFiles))
+		} else if len(m.skillFileCache)+len(updatedFiles) > maxSkillFileCache {
+			clear(m.skillFileCache)
+		}
+		for k, v := range updatedFiles {
+			m.skillFileCache[k] = v
+		}
+	}
+	m.skillsMu.Unlock()
+
+	return slices.Clone(out)
 }
 
 // parseSkillFrontmatterBytes returns a SKILL.md's `name` and `description` front matter values, falling back to the directory name and the first body line.

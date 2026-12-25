@@ -94,3 +94,38 @@ func BenchmarkPressedStyle(b *testing.B) {
 		b.Fatal("unexpected nil")
 	}
 }
+
+func TestPass4PhoneParity(t *testing.T) {
+	// 1. Initial CJK & ASCII fast-path parity.
+	cases := [][2]string{
+		{"张伟", "伟"},
+		{"小明正在调试性能瓶颈", "颈"},
+		{"タロウ", "ウ"},
+		{"홍길동", "동"},
+		{"  「张伟」 ", "伟"},
+		{"  build-pipeline", "B"},
+		{"élan", "É"},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := Initial(tc[0]); got != tc[1] {
+			t.Errorf("Initial(%q) = %q, want %q", tc[0], got, tc[1])
+		}
+	}
+
+	// 2. editsFiles fast-switch parity vs containsASCIIFold.
+	for _, tool := range []string{"", "Bash", "Read", "ReadFile", "Edit", "EditFile", "Write", "WriteFile", "ApplyPatch", "FileChange", "TodoWrite", "Search", "custom_PATCH_v2", "my_editor", "READ"} {
+		want := containsASCIIFold(tool, "edit") || containsASCIIFold(tool, "write") || containsASCIIFold(tool, "patch") || containsASCIIFold(tool, "filechange")
+		if got := editsFiles(tool); got != want {
+			t.Errorf("editsFiles(%q) = %v, want %v", tool, got, want)
+		}
+	}
+
+	// 3. unbroken two-pass exact pre-size parity.
+	if got := unbroken("echo hello world"); got != "echo hello world" {
+		t.Errorf("unbroken plain = %q", got)
+	}
+	if got := unbroken("-count=1"); got != "-"+joiner+"count="+joiner+"1" {
+		t.Errorf("unbroken flags = %q", got)
+	}
+}

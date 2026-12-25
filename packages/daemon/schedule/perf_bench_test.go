@@ -321,3 +321,62 @@ func TestWebhookSignVerifyPooledHMACConcurrency(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestExtractWebhookEventFastPathParity(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	ghHeaders := http.Header{}
+	ghHeaders.Set("X-GitHub-Event", "pull_request")
+	ghHeaders.Set("X-GitHub-Delivery", "deliv-1")
+
+	ghCases := []struct {
+		name string
+		body string
+		want protocol.ScheduleRunTrigger
+	}{
+		{
+			name: "escaped_sender_fallback",
+			body: `{"action":"opened","pull_request":{"number":7,"head":{"sha":"abc123"}},"repository":{"full_name":"acme/widgets"},"sender":{"login":"octo\ncat"}}`,
+			want: protocol.ScheduleRunTrigger{Source: protocol.ScheduleTriggerWebhook, Event: "pull_request", Action: "opened", DeliveryID: "deliv-1", Repository: "acme/widgets", Number: 7, Sender: "octo cat", HeadSha: "abc123", ReceivedAt: now},
+		},
+		{
+			name: "duplicate_key_last_wins",
+			body: `{"action":"opened","action":"synchronized","number":1,"number":99,"repository":{"full_name":"a/b"},"sender":{"login":"u"},"after":"sha1"}`,
+			want: protocol.ScheduleRunTrigger{Source: protocol.ScheduleTriggerWebhook, Event: "pull_request", Action: "synchronized", DeliveryID: "deliv-1", Repository: "a/b", Number: 99, Sender: "u", HeadSha: "sha1", ReceivedAt: now},
+		},
+		{
+			name: "malformed_trailing_garbage",
+			body: `{"action":"opened","repository":{"full_name":"a/b"}} trailing`,
+			want: protocol.ScheduleRunTrigger{Source: protocol.ScheduleTriggerWebhook, Event: "pull_request", DeliveryID: "deliv-1", ReceivedAt: now},
+		},
+		{
+			name: "null_nested_objects",
+			body: `{"action":"closed","repository":null,"sender":null,"check_suite":{"head_sha":"s1","pull_requests":[]},"after":"s2"}`,
+			want: protocol.ScheduleRunTrigger{Source: protocol.ScheduleTriggerWebhook, Event: "pull_request", Action: "closed", DeliveryID: "deliv-1", HeadSha: "s1", ReceivedAt: now},
+		},
+		{
+			name: "credential_redacted",
+			body: `{"action":"opened","sender":{"login":"ghp_0123456789abcdefABCDEF"},"repository":{"full_name":"acme/app"}}`,
+			want: protocol.ScheduleRunTrigger{Source: protocol.ScheduleTriggerWebhook, Event: "pull_request", Action: "opened", DeliveryID: "deliv-1", Repository: "acme/app", Sender: "[redacted]", ReceivedAt: now},
+		},
+	}
+	for _, tc := range ghCases {
+		t.Run("github/"+tc.name, func(t *testing.T) {
+			got := ExtractWebhookEvent(protocol.WebhookPresetGitHub, ghHeaders, []byte(tc.body), now)
+			if got != tc.want {
+				t.Fatalf("got %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+
+	glHeaders := http.Header{}
+	glHeaders.Set("X-Gitlab-Event-UUID", "gl-uuid-1")
+	glBody := []byte(`{"object_kind":"merge_request","user":{"username":"dev"},"project":{"path_with_namespace":"grp/svc"},"object_attributes":{"iid":19,"status":"opened","last_commit":{"id":"deadbeef"}}}`)
+	gotGL := ExtractWebhookEvent(protocol.WebhookPresetGitLabToken, glHeaders, glBody, now)
+	wantGL := protocol.ScheduleRunTrigger{
+		Source: protocol.ScheduleTriggerWebhook, Event: "merge_request", Action: "opened",
+		DeliveryID: "gl-uuid-1", Repository: "grp/svc", Number: 19, Sender: "dev", HeadSha: "deadbeef", ReceivedAt: now,
+	}
+	if gotGL != wantGL {
+		t.Fatalf("gitlab got %+v, want %+v", gotGL, wantGL)
+	}
+}

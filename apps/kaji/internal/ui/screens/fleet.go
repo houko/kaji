@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -40,8 +40,20 @@ type fleetWSStats struct {
 	rank         int // 0=needsInput, 1=running/initializing, 2=other active session, 3=none
 }
 
-func buildFleetSessionStats(sessions []protocol.SessionSnapshot) map[string]fleetWSStats {
-	out := make(map[string]fleetWSStats, len(sessions)/2+1)
+var fleetStatsScratchPool = sync.Pool{
+	New: func() any {
+		return make(map[string]fleetWSStats, 64)
+	},
+}
+
+func fleetSessionNeedsInputPtr(a *protocol.SessionSnapshot) bool {
+	if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+		return true
+	}
+	return a.AttentionRequired && protocol.AttentionKind(a.AttentionReason) == protocol.AttentionPermission
+}
+
+func fillFleetSessionStats(out map[string]fleetWSStats, sessions []protocol.SessionSnapshot) {
 	for i := range sessions {
 		a := &sessions[i]
 		if a.Archived {
@@ -52,7 +64,7 @@ func buildFleetSessionStats(sessions []protocol.SessionSnapshot) map[string]flee
 			st.rank = 3
 		}
 		st.total++
-		if protocol.SessionNeedsInput(*a) {
+		if fleetSessionNeedsInputPtr(a) {
 			st.attention++
 			st.rank = 0
 		}
@@ -71,6 +83,11 @@ func buildFleetSessionStats(sessions []protocol.SessionSnapshot) map[string]flee
 		}
 		out[a.WorkspaceID] = st
 	}
+}
+
+func buildFleetSessionStats(sessions []protocol.SessionSnapshot) map[string]fleetWSStats {
+	out := make(map[string]fleetWSStats, len(sessions)/2+1)
+	fillFleetSessionStats(out, sessions)
 	return out
 }
 
@@ -180,32 +197,79 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 
-	wsSessionStats := core.NewMemoFunc(cx, func() map[string]fleetWSStats {
-		return buildFleetSessionStats(app.Sessions.Get())
-	}, maps.Equal)
+	type fleetStatsSnapshot struct {
+		rev  uint64
+		byWS map[string]fleetWSStats
+	}
+	var prevSnap fleetStatsSnapshot
+	wsSessionStatsSnap := core.NewMemoFunc(cx, func() fleetStatsSnapshot {
+		sessions := app.Sessions.Get()
+		if prevSnap.byWS == nil {
+			prevSnap = fleetStatsSnapshot{rev: 1, byWS: buildFleetSessionStats(sessions)}
+			return prevSnap
+		}
+		scratch := fleetStatsScratchPool.Get().(map[string]fleetWSStats)
+		fillFleetSessionStats(scratch, sessions)
+		if maps.Equal(scratch, prevSnap.byWS) {
+			clear(scratch)
+			fleetStatsScratchPool.Put(scratch)
+			return prevSnap
+		}
+		next := make(map[string]fleetWSStats, len(scratch))
+		maps.Copy(next, scratch)
+		clear(scratch)
+		fleetStatsScratchPool.Put(scratch)
+		prevSnap = fleetStatsSnapshot{rev: prevSnap.rev + 1, byWS: next}
+		return prevSnap
+	}, func(a, b fleetStatsSnapshot) bool { return a.rev == b.rev })
+	wsSessionStats := func() map[string]fleetWSStats { return wsSessionStatsSnap.Get().byWS }
 
 	activeWorkspaces := core.NewMemoFunc(cx, func() []protocol.Workspace {
 		all := app.Workspaces.Get()
-		out := make([]protocol.Workspace, 0, len(all))
+		stats := wsSessionStats()
+		type wsRankKey struct {
+			idx  int
+			rank int
+			sec  int64
+			nsec int32
+		}
+		keys := make([]wsRankKey, 0, len(all))
 		for i := range all {
-			if !all[i].Archived {
-				out = append(out, all[i])
+			if all[i].Archived {
+				continue
 			}
+			r := 3
+			if st, ok := stats[all[i].ID]; ok {
+				r = st.rank
+			}
+			t := all[i].UpdatedAt
+			keys = append(keys, wsRankKey{idx: i, rank: r, sec: t.Unix(), nsec: int32(t.Nanosecond())})
 		}
-		stats := wsSessionStats.Get()
-		rank := func(id string) int {
-			if st, ok := stats[id]; ok {
-				return st.rank
+		slices.SortStableFunc(keys, func(a, b wsRankKey) int {
+			if a.rank != b.rank {
+				if a.rank < b.rank {
+					return -1
+				}
+				return 1
 			}
-			return 3
-		}
-		sort.SliceStable(out, func(i, j int) bool {
-			ri, rj := rank(out[i].ID), rank(out[j].ID)
-			if ri != rj {
-				return ri < rj
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
+				return 1
 			}
-			return out[i].UpdatedAt.After(out[j].UpdatedAt)
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
 		})
+		out := make([]protocol.Workspace, len(keys))
+		for i, k := range keys {
+			out[i] = all[k.idx]
+		}
 		return out
 	}, fleetWorkspacesEqual)
 
@@ -233,7 +297,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 	kpiCounts := core.NewMemo(cx, func() fleetKPI {
 		var k fleetKPI
-		stats := wsSessionStats.Get()
+		stats := wsSessionStats()
 		for _, st := range stats {
 			k.attention += st.attention
 			k.running += st.running
@@ -498,10 +562,10 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return app.FleetViewMode.Get() == "kanban" },
 								Then: func(cx *core.Scope) core.Node {
-									return fleetKanbanBoard(cx, app, activeWorkspaces.Get, wsSessionStats.Get, isCompact.Get)
+									return fleetKanbanBoard(cx, app, activeWorkspaces.Get, wsSessionStats, isCompact.Get)
 								},
 								Else: func(cx *core.Scope) core.Node {
-									return fleetActiveLanes(cx, app, activeWorkspaces.Get, wsSessionStats.Get)
+									return fleetActiveLanes(cx, app, activeWorkspaces.Get, wsSessionStats)
 								},
 							},
 						},

@@ -38,7 +38,7 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 	}
 	rows := []phone.ActionRow{
 		action("message-copy", lucide.Copy, locales.ActionCopy, func() {
-			cx.SetClipboard(item.Text)
+			cx.SetClipboard(phoneMessageCopyText(item))
 			cx.PlayHaptic(core.HapticLight)
 		}),
 		action("message-select", lucide.TextCursorInput, locales.PhThreadSelectText, func() { t.selecting.show(row) }),
@@ -59,7 +59,7 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 		rows = append(rows, action("message-details", lucide.Info, locales.PhThreadDetails, func() { t.details.show(row) }))
 	}
 	for i, link := range extractFileLinkTokens(item.Text) {
-		rows = append(rows, phone.ActionRow{TestID: "message-file-" + strconv.Itoa(i), Icon: lucide.FileCode, Text: func() string { return link }, Push: true, OnPress: func() { app.OpenFileLink(link) }})
+		rows = append(rows, phone.ActionRow{TestID: "message-file-" + strconv.Itoa(i), Icon: lucide.FileCode, Text: func() string { return link }, CutStart: true, Push: true, OnPress: func() { app.OpenFileLink(link) }})
 	}
 	return rows
 }

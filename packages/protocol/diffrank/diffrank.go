@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -161,78 +162,156 @@ func IsTestPath(p string) bool {
 	return dirHasTestSegment(dir)
 }
 
-// testSubjectFromBase is the base name of the source file a test covers: foo.go for foo_test.go, foo.ts for foo.test.ts or foo.spec.ts, foo.py for test_foo.py or foo_test.py, and the test's own name for a test in a tests folder.
-func testSubjectFromBase(base string) string {
+const (
+	dirFlagTest uint8 = 1 << iota
+	dirFlagDoc
+	dirFlagInterface
+	dirFlagCmd
+)
+
+// scanDirFlags inspects all slash-separated segments of dir in a single pass.
+func scanDirFlags(dir string) uint8 {
+	var flags uint8
+	for start := 0; start < len(dir); {
+		end := start
+		for end < len(dir) && dir[end] != '/' && dir[end] != '\\' {
+			end++
+		}
+		seg := dir[start:end]
+		switch len(seg) {
+		case 3:
+			if seg == "cmd" {
+				flags |= dirFlagCmd
+			} else if equalFoldASCII(seg, "doc") {
+				flags |= dirFlagDoc
+			}
+		case 4:
+			if equalFoldASCII(seg, "test") {
+				flags |= dirFlagTest
+			} else if equalFoldASCII(seg, "docs") {
+				flags |= dirFlagDoc
+			}
+		case 5:
+			if equalFoldASCII(seg, "tests") {
+				flags |= dirFlagTest
+			} else if equalFoldASCII(seg, "proto") {
+				flags |= dirFlagInterface
+			}
+		case 9:
+			if equalFoldASCII(seg, "__tests__") {
+				flags |= dirFlagTest
+			}
+		case 10:
+			if equalFoldASCII(seg, "migrations") {
+				flags |= dirFlagInterface
+			}
+		}
+		start = end + 1
+	}
+	return flags
+}
+
+// testSubjectBuf writes the source base name for test file base into buf (when it fits)
+// and returns a string view for immediate map lookup without allocating.
+func testSubjectBuf(base string, buf *[128]byte) string {
 	ext := pathExt(base)
 	stem := base[:len(base)-len(ext)]
-	if s, ok := strings.CutSuffix(stem, ".test"); ok {
-		return s + ext
+	var s string
+	var matched bool
+	if trimmed, ok := strings.CutSuffix(stem, ".test"); ok {
+		s, matched = trimmed, true
+	} else if trimmed, ok := strings.CutSuffix(stem, ".spec"); ok {
+		s, matched = trimmed, true
+	} else if trimmed, ok := strings.CutSuffix(stem, "_test"); ok {
+		s, matched = trimmed, true
+	} else if trimmed, ok := strings.CutPrefix(stem, "test_"); ok {
+		s, matched = trimmed, true
 	}
-	if s, ok := strings.CutSuffix(stem, ".spec"); ok {
-		return s + ext
+	if !matched {
+		return base
 	}
-	if s, ok := strings.CutSuffix(stem, "_test"); ok {
-		return s + ext
+	need := len(s) + len(ext)
+	if need <= len(buf) {
+		copy(buf[:len(s)], s)
+		copy(buf[len(s):need], ext)
+		return unsafe.String(&buf[0], need)
 	}
-	if s, ok := strings.CutPrefix(stem, "test_"); ok {
-		return s + ext
-	}
-	return base
+	return s + ext
 }
 
-func isDocSplit(dir, base string) bool {
-	ext := pathExt(base)
-	if equalFoldASCII(ext, ".md") || equalFoldASCII(ext, ".mdx") || equalFoldASCII(ext, ".rst") || equalFoldASCII(ext, ".adoc") || equalFoldASCII(ext, ".txt") {
-		return true
+func isDocExt(ext string) bool {
+	switch len(ext) {
+	case 3:
+		return equalFoldASCII(ext, ".md")
+	case 4:
+		return equalFoldASCII(ext, ".mdx") || equalFoldASCII(ext, ".rst") || equalFoldASCII(ext, ".txt")
+	case 5:
+		return equalFoldASCII(ext, ".adoc")
 	}
-	return dirHasSegment2(dir, "docs", "doc")
+	return false
 }
 
-func isInterfaceSplit(dir, base string) bool {
-	ext := pathExt(base)
-	if equalFoldASCII(ext, ".proto") || equalFoldASCII(ext, ".graphql") || equalFoldASCII(ext, ".gql") ||
-		equalFoldASCII(ext, ".thrift") || equalFoldASCII(ext, ".avsc") || equalFoldASCII(ext, ".avdl") ||
-		equalFoldASCII(ext, ".fbs") || equalFoldASCII(ext, ".capnp") || equalFoldASCII(ext, ".smithy") ||
-		hasSuffixFoldASCII(base, ".d.ts") {
-		return true
+func isInterfaceExt(ext string) bool {
+	switch len(ext) {
+	case 4:
+		return equalFoldASCII(ext, ".gql") || equalFoldASCII(ext, ".fbs")
+	case 5:
+		return equalFoldASCII(ext, ".avsc") || equalFoldASCII(ext, ".avdl")
+	case 6:
+		return equalFoldASCII(ext, ".proto") || equalFoldASCII(ext, ".capnp")
+	case 7:
+		return equalFoldASCII(ext, ".thrift") || equalFoldASCII(ext, ".smithy")
+	case 8:
+		return equalFoldASCII(ext, ".graphql")
 	}
-	if hasPrefixFoldASCII(base, "openapi") || hasPrefixFoldASCII(base, "swagger") || containsFoldASCII(base, "schema") {
-		return true
-	}
-	return dirHasSegment2(dir, "migrations", "proto")
+	return false
 }
 
-func isEntrySplit(dir, base string) bool {
-	ext := pathExt(base)
-	stem := base[:len(base)-len(ext)]
-	if equalFoldASCII(stem, "main") || equalFoldASCII(stem, "index") || equalFoldASCII(stem, "app") || equalFoldASCII(stem, "server") || equalFoldASCII(stem, "cli") {
-		return true
+func isEntryStem(stem string) bool {
+	switch len(stem) {
+	case 3:
+		return equalFoldASCII(stem, "app") || equalFoldASCII(stem, "cli")
+	case 4:
+		return equalFoldASCII(stem, "main")
+	case 5:
+		return equalFoldASCII(stem, "index")
+	case 6:
+		return equalFoldASCII(stem, "server")
 	}
-	return dirHasExactSegment(dir, "cmd")
+	return false
 }
 
 func tierOfSplit(generated bool, dir, base string) int {
-	switch {
-	case generated:
+	if generated {
 		return tierGenerated
-	case hasSuffixFoldASCII(base, "_test.go") || containsFoldASCII(base, ".test.") || containsFoldASCII(base, ".spec.") || dirHasTestSegment(dir):
+	}
+	if hasSuffixFoldASCII(base, "_test.go") || containsFoldASCII(base, ".test.") || containsFoldASCII(base, ".spec.") {
 		return tierTest
-	case isDocSplit(dir, base):
+	}
+	dflags := scanDirFlags(dir)
+	if dflags&dirFlagTest != 0 {
+		return tierTest
+	}
+	ext := pathExt(base)
+	if isDocExt(ext) || dflags&dirFlagDoc != 0 {
 		return tierDocs
-	case isInterfaceSplit(dir, base):
+	}
+	if isInterfaceExt(ext) || hasSuffixFoldASCII(base, ".d.ts") || hasPrefixFoldASCII(base, "openapi") || hasPrefixFoldASCII(base, "swagger") || containsFoldASCII(base, "schema") || dflags&dirFlagInterface != 0 {
 		return tierInterface
-	case isEntrySplit(dir, base):
+	}
+	stem := base[:len(base)-len(ext)]
+	if isEntryStem(stem) || dflags&dirFlagCmd != 0 {
 		return tierEntry
 	}
 	return tierSource
 }
 
 type rankedFile struct {
-	path  string
-	dir   string
-	base  string
-	tier  int
-	lines int
+	path    string
+	dir     string
+	base    string
+	lines   int32
+	origIdx int32
 }
 
 // Heuristic orders files by tier; within a tier the larger change comes first, then the path. Each test follows the source file it covers when that file changed too.
@@ -241,36 +320,63 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	if n == 0 {
 		return []string{}
 	}
-	ranked := make([]rankedFile, n)
-	sourceCount := 0
-	testCount := 0
+	const numTiers = tierGenerated + 1
+	var tiersBuf [256]uint8
+	var tiers []uint8
+	if n <= len(tiersBuf) {
+		tiers = tiersBuf[:n]
+	} else {
+		tiers = make([]uint8, n)
+	}
+	var tierCounts [numTiers]int
 	for i, f := range files {
 		dir, base := splitDirBase(f.Path)
-		tier := tierOfSplit(f.Generated, dir, base)
-		switch tier {
-		case tierEntry, tierSource, tierInterface:
-			sourceCount++
-		case tierTest:
-			testCount++
-		}
-		ranked[i] = rankedFile{
-			path:  f.Path,
-			dir:   dir,
-			base:  base,
-			tier:  tier,
-			lines: f.Additions + f.Deletions,
+		t := uint8(tierOfSplit(f.Generated, dir, base))
+		tiers[i] = t
+		tierCounts[t]++
+	}
+	var tierStart [numTiers]int
+	var tierWrite [numTiers]int
+	off := 0
+	for t := range numTiers {
+		tierStart[t] = off
+		tierWrite[t] = off
+		off += tierCounts[t]
+	}
+
+	ranked := make([]rankedFile, n)
+	for i, f := range files {
+		t := tiers[i]
+		dir, base := splitDirBase(f.Path)
+		pos := tierWrite[t]
+		tierWrite[t] = pos + 1
+		ranked[pos] = rankedFile{
+			path:    f.Path,
+			dir:     dir,
+			base:    base,
+			lines:   int32(f.Additions + f.Deletions),
+			origIdx: int32(i),
 		}
 	}
-	slices.SortStableFunc(ranked, func(a, b rankedFile) int {
-		if a.tier != b.tier {
-			return cmp.Compare(a.tier, b.tier)
-		}
+	// Sort each tier bucket independently using total order (lines desc, path asc, origIdx asc).
+	cmpBucket := func(a, b rankedFile) int {
 		if a.lines != b.lines {
 			return cmp.Compare(b.lines, a.lines)
 		}
-		return cmp.Compare(a.path, b.path)
-	})
+		if a.path != b.path {
+			return cmp.Compare(a.path, b.path)
+		}
+		return cmp.Compare(a.origIdx, b.origIdx)
+	}
+	for t := range numTiers {
+		if tierCounts[t] > 1 {
+			s := tierStart[t]
+			slices.SortFunc(ranked[s:s+tierCounts[t]], cmpBucket)
+		}
+	}
 
+	sourceCount := tierCounts[tierEntry] + tierCounts[tierSource] + tierCounts[tierInterface]
+	testCount := tierCounts[tierTest]
 	if testCount == 0 || sourceCount == 0 {
 		out := make([]string, n)
 		for i := range ranked {
@@ -279,63 +385,68 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 		return out
 	}
 
-	// Because ranked is sorted by ascending tier:
+	// Because ranked is bucketed by ascending tier:
 	//   [0, sourceCount)                      = tierEntry, tierSource, tierInterface
 	//   [sourceCount, sourceCount+testCount)  = tierTest
 	//   [sourceCount+testCount, n)            = tierDocs, tierGenerated
 	// Pair each test with a changed source of the same name, preferring one in the same folder.
-	type dirBaseKey struct {
-		dir  string
-		base string
-	}
-	firstByBase := make(map[string]int, sourceCount)
-	firstByDirBase := make(map[dirBaseKey]int, sourceCount)
-	for i := 0; i < sourceCount; i++ {
+	// A single map byBase + compact int32 linked list eliminates the second 32-byte-key dirBase map.
+	links := make([]int32, 4*sourceCount+testCount)
+	baseTail := links[:sourceCount]
+	sameBaseNext := links[sourceCount : 2*sourceCount]
+	head := links[2*sourceCount : 3*sourceCount]
+	tail := links[3*sourceCount : 4*sourceCount]
+	next := links[4*sourceCount:]
+
+	byBase := make(map[string]int32, sourceCount)
+	for i := range sourceCount {
 		f := &ranked[i]
-		// Normalize base/dir for path.Base / path.Dir parity when paths have leading/trailing slashes.
 		b := f.base
-		d := f.dir
 		if b == "" {
 			b = path.Base(f.path)
-			d = path.Dir(f.path)
+			f.base = b
+			f.dir = path.Dir(f.path)
 		}
-		if _, exists := firstByBase[b]; !exists {
-			firstByBase[b] = i
-		}
-		k := dirBaseKey{dir: d, base: b}
-		if _, exists := firstByDirBase[k]; !exists {
-			firstByDirBase[k] = i
+		if first, exists := byBase[b]; !exists {
+			byBase[b] = int32(i)
+			baseTail[i] = int32(i)
+		} else {
+			prevTail := baseTail[first]
+			sameBaseNext[prevTail] = int32(i + 1)
+			baseTail[first] = int32(i)
 		}
 	}
 
-	// Flat singly-linked lists attach paired tests to their source index without per-source slice allocations.
-	// Stored indices are 1-based so 0 means empty.
-	links := make([]int, 2*sourceCount+testCount)
-	head := links[:sourceCount]
-	tail := links[sourceCount : 2*sourceCount]
-	next := links[2*sourceCount:]
 	paired := make([]bool, testCount)
 	testEnd := sourceCount + testCount
 	anyPaired := false
+	var subjBuf [128]byte
 	for i := sourceCount; i < testEnd; i++ {
 		f := &ranked[i]
-		subj := testSubjectFromBase(f.base)
-		srcIdx, ok := firstByDirBase[dirBaseKey{dir: f.dir, base: subj}]
-		if !ok {
-			srcIdx, ok = firstByBase[subj]
-		}
+		subj := testSubjectBuf(f.base, &subjBuf)
+		first, ok := byBase[subj]
 		if !ok {
 			continue
+		}
+		srcIdx := int(first)
+		if ranked[srcIdx].dir != f.dir {
+			for cur := sameBaseNext[srcIdx]; cur != 0; cur = sameBaseNext[cur-1] {
+				cand := int(cur - 1)
+				if ranked[cand].dir == f.dir {
+					srcIdx = cand
+					break
+				}
+			}
 		}
 		anyPaired = true
 		ti := i - sourceCount
 		paired[ti] = true
 		if head[srcIdx] == 0 {
-			head[srcIdx] = i + 1
-			tail[srcIdx] = i + 1
+			head[srcIdx] = int32(i + 1)
+			tail[srcIdx] = int32(i + 1)
 		} else {
-			next[tail[srcIdx]-1-sourceCount] = i + 1
-			tail[srcIdx] = i + 1
+			next[int(tail[srcIdx])-1-sourceCount] = int32(i + 1)
+			tail[srcIdx] = int32(i + 1)
 		}
 	}
 
@@ -348,9 +459,9 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	}
 
 	out := make([]string, 0, n)
-	for i := 0; i < sourceCount; i++ {
+	for i := range sourceCount {
 		out = append(out, ranked[i].path)
-		for cur := head[i]; cur != 0; cur = next[cur-1-sourceCount] {
+		for cur := head[i]; cur != 0; cur = next[int(cur)-1-sourceCount] {
 			out = append(out, ranked[cur-1].path)
 		}
 	}

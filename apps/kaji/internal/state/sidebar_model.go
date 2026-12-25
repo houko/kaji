@@ -4,11 +4,26 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+type projectSearchScratch struct {
+	wsSpan  map[string]idxSpan
+	nextIdx []int
+}
+
+var projectSearchScratchPool = sync.Pool{
+	New: func() any {
+		return &projectSearchScratch{
+			wsSpan: make(map[string]idxSpan, 64),
+		}
+	},
+}
 
 // SidebarSection is one group of rows of the sidebar or of Home. Kind is "inbox" for a section of the status list, "pinned" or "project" when grouped by project, "home" on Home; Key identifies it for collapsing ("inbox:needs", "project:<id>"); Name is the status list's section or the project's name.
 type SidebarSection struct {
@@ -160,7 +175,7 @@ func (sh *ShellUIState) sidebarView() string {
 
 // sidebarSectionsNow is the sidebar's rows by section (tracked): the status list (InboxSections), or the workspaces grouped by project, Paseo's sidebar-workspace-list, when the user groups by project. By project, the filters, Show archived and Active-first apply, and a project's workspaces nest under their parents while SidebarNested is on.
 func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
-	if sh.GroupingNow() != SidebarGroupProject {
+	if sh.GroupingNow() == SidebarGroupStatus {
 		return sh.InboxSections()
 	}
 	if sh.projectSections != nil {
@@ -190,25 +205,59 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 		projName[projects[i].ID] = projects[i].Name
 	}
 
+	matcher := NewSearchMatcher(query)
+	hasQuery := !matcher.Empty()
+	var queryWSSpan map[string]idxSpan
+	var queryNextIdx []int
+	if hasQuery && len(sessions) > 0 {
+		sc := projectSearchScratchPool.Get().(*projectSearchScratch)
+		defer func() {
+			clear(sc.wsSpan)
+			projectSearchScratchPool.Put(sc)
+		}()
+		queryWSSpan = sc.wsSpan
+		if cap(sc.nextIdx) < len(sessions) {
+			sc.nextIdx = make([]int, len(sessions))
+		} else {
+			sc.nextIdx = sc.nextIdx[:len(sessions)]
+		}
+		queryNextIdx = sc.nextIdx
+		for i := range sessions {
+			queryNextIdx[i] = -1
+			a := &sessions[i]
+			if a.Archived {
+				continue
+			}
+			wsID := a.WorkspaceID
+			if sp, ok := queryWSSpan[wsID]; ok {
+				queryNextIdx[sp.tail] = i
+				sp.tail = i
+				queryWSSpan[wsID] = sp
+			} else {
+				queryWSSpan[wsID] = idxSpan{head: i, tail: i}
+			}
+		}
+	}
+
 	var pinned, regular []protocol.Workspace
 	for i := range all {
-		w := all[i]
+		w := &all[i]
 		if w.Archived != showArch {
 			continue
 		}
 		if labelID != "" && !containsID(w.LabelIDs, labelID) {
 			continue
 		}
-		if query != "" && !workspaceMatchesProjectQuery(w, query, projName[w.ProjectID], sessions) {
+		if hasQuery && !matcher.matchesWorkspaceIndexed(w, projName[w.ProjectID], sessions, queryWSSpan, queryNextIdx) {
 			continue
 		}
-		if prov.hiddenWorkspace(w) {
+		if prov.hiddenWorkspace(*w) {
 			continue
 		}
 		if w.Pinned {
-			pinned = append(pinned, w)
+			pinned = append(pinned, *w)
 		} else {
-			regular = append(regular, w)
+			regular = append(regular, *w)
 		}
 	}
 	if activeFirst && len(regular) > 1 {
@@ -225,7 +274,7 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 			if ok && cur == 0 {
 				continue
 			}
-			if protocol.SessionNeedsInput(*a) {
+			if sessionNeedsInputPtr(a) {
 				urgencyByWS[wsID] = 0
 				continue
 			}
@@ -254,6 +303,9 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 	var out []SidebarSection
 	if len(pinned) > 0 {
 		out = append(out, SidebarSection{Kind: "pinned", Key: "pinned", Workspaces: pinned})
+	}
+	if sh.GroupingNow() == SidebarGroupTimeline {
+		return append(out, BuildWorkspaceTimelineSections(regular, time.Now())...)
 	}
 	index := make(map[string]int, len(projects)+1)
 	for _, w := range regular {

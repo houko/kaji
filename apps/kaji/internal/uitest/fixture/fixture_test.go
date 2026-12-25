@@ -78,6 +78,35 @@ func TestFastGitInitAndOrigin(t *testing.T) {
 	}
 	RunGitT(t, dir, "fsck", "--strict")
 
+	// Fast git config & remote add write .git/config directly and match real git behavior.
+	RunGitT(t, dir, "config", "user.name", "Mira Chen")
+	RunGitT(t, dir, "config", "user.email", "mira@example.com")
+	RunGitT(t, dir, "remote", "add", "origin", "https://github.com/acme/widgets.git")
+	if got := ShipGitOutput(t, dir, "config", "--get", "user.name"); got != "Mira Chen" {
+		t.Fatalf("user.name = %q, want Mira Chen", got)
+	}
+	if got := ShipGitOutput(t, dir, "config", "--get", "user.email"); got != "mira@example.com" {
+		t.Fatalf("user.email = %q, want mira@example.com", got)
+	}
+	if got := ShipGitOutput(t, dir, "remote", "get-url", "origin"); got != "https://github.com/acme/widgets.git" {
+		t.Fatalf("origin = %q", got)
+	}
+
+	// Custom branch init works without spawning git.
+	devRepo := filepath.Join(t.TempDir(), "dev-repo")
+	if err := os.MkdirAll(devRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	RunGitT(t, devRepo, "init", "-q", "-b", "develop")
+	if err := os.WriteFile(filepath.Join(devRepo, "a.txt"), []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	RunGitT(t, devRepo, "add", "-A")
+	RunGitT(t, devRepo, "commit", "-q", "-m", "init")
+	if branch := ShipGitOutput(t, devRepo, "rev-parse", "--abbrev-ref", "HEAD"); branch != "develop" {
+		t.Fatalf("branch = %q, want develop", branch)
+	}
+
 	// InitRepoWithOrigin links a bare origin and working checkout cleanly.
 	root := t.TempDir()
 	origin := filepath.Join(root, "origin.git")
@@ -136,6 +165,33 @@ func BenchmarkSubprocessGitInit(b *testing.B) {
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			b.Fatalf("git init: %s (%v)", out, err)
+		}
+	}
+}
+
+func BenchmarkFastGitConfigAndRemote(b *testing.B) {
+	dir := filepath.Join(b.TempDir(), "repo")
+	if err := materializeGitTemplate(dir, false); err != nil {
+		b.Fatal(err)
+	}
+	baseCfg, err := os.ReadFile(filepath.Join(dir, ".git", "config"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if err := os.WriteFile(filepath.Join(dir, ".git", "config"), baseCfg, 0o644); err != nil {
+			b.Fatal(err)
+		}
+		if ok, err := tryFastGit(dir, []string{"config", "user.name", "Mira Chen"}); !ok || err != nil {
+			b.Fatalf("config user.name: ok=%v err=%v", ok, err)
+		}
+		if ok, err := tryFastGit(dir, []string{"config", "user.email", "mira@example.com"}); !ok || err != nil {
+			b.Fatalf("config user.email: ok=%v err=%v", ok, err)
+		}
+		if ok, err := tryFastGit(dir, []string{"remote", "add", "origin", "https://github.com/acme/widgets.git"}); !ok || err != nil {
+			b.Fatalf("remote add: ok=%v err=%v", ok, err)
 		}
 	}
 }

@@ -39,7 +39,70 @@ func (s *Service) Observe(obs Observation) (protocol.UsageSnapshot, bool) {
 	}
 	next.FetchedAt = time.Now().UTC()
 	s.cached[idx] = next
+	s.updateResetMetaOnObserveLocked(snap.Metrics, obs.Windows)
 	return next, true
+}
+
+// updateResetMetaOnObserveLocked keeps cached earliest-reset metadata coherent after Observe
+// without forcing the next Snapshot() to upgrade to an exclusive lock and rescan all providers.
+func (s *Service) updateResetMetaOnObserveLocked(prevMetrics, obsWindows []protocol.UsageMetric) {
+	if !s.resetMetaValid {
+		return
+	}
+	// If any observed window changed a reset time that was our cached minimum, invalidate to recompute.
+	hasNewReset := false
+	for i := range obsWindows {
+		if obsWindows[i].ResetAt != "" {
+			hasNewReset = true
+			break
+		}
+	}
+	if !hasNewReset {
+		return
+	}
+	if s.hasNextReset {
+		for i := range prevMetrics {
+			ra := prevMetrics[i].ResetAt
+			if ra == "" {
+				continue
+			}
+			if sec, ok := parseRFC3339UTCSecond(ra); ok {
+				if sec == s.nextResetUTCSec {
+					s.resetMetaValid = false
+					return
+				}
+			} else {
+				s.resetMetaValid = false
+				return
+			}
+		}
+	}
+	cachedSec := s.cachedAt.Unix()
+	for i := range obsWindows {
+		ra := obsWindows[i].ResetAt
+		if ra == "" {
+			continue
+		}
+		if sec, ok := parseRFC3339UTCSecond(ra); ok {
+			if sec > cachedSec && (!s.hasNextReset || sec < s.nextResetUTCSec) {
+				s.hasNextReset = true
+				s.nextResetUTCSec = sec
+				s.nextResetAt = time.Unix(sec, 0).UTC()
+				if !s.nextResetIsUTC {
+					s.nextResetIsUTC = true
+				}
+			}
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, ra); err == nil {
+			if at.After(s.cachedAt) && (!s.hasNextReset || at.Before(s.nextResetAt)) {
+				s.hasNextReset = true
+				s.nextResetAt = at
+				s.nextResetUTCSec = at.Unix()
+				s.nextResetIsUTC = false
+			}
+		}
+	}
 }
 
 func (s *Service) findCachedIndexLocked(provider string) int {
