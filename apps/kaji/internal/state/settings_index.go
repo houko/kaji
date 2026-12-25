@@ -98,7 +98,7 @@ type SettingEntry struct {
 	Keywords []string
 }
 
-// literalTitle is the title of a row that shows a fixed English title.
+// literalTitle is the title of a row that shows a product's name, the same in every language.
 func literalTitle(title string) func(locales.Messages) string {
 	return func(locales.Messages) string { return title }
 }
@@ -153,8 +153,8 @@ var SettingsIndex = []SettingEntry{
 	{"voice.mode", SettingsVoice, locales.Messages.VoiceModeToggle, []string{"voice", "speech"}},
 	{"voice.server-stt", SettingsVoice, locales.Messages.VoiceRecognition, []string{"whisper", "dictation", "stt", "x-asr", "nsgo-voice"}},
 	{"voice.assistant", SettingsVoice, locales.Messages.VoiceAssistantToggle, []string{"voice", "assistant", "session"}},
-	{"voice.stt-endpoint", SettingsVoice, literalTitle("STT Endpoint"), []string{"openai", "whisper", "transcription"}},
-	{"voice.tts-endpoint", SettingsVoice, literalTitle("TTS Endpoint"), []string{"openai", "speech"}},
+	{"voice.stt-endpoint", SettingsVoice, locales.Messages.VoiceSTTEndpoint, []string{"openai", "whisper", "transcription"}},
+	{"voice.tts-endpoint", SettingsVoice, locales.Messages.VoiceTTSEndpoint, []string{"openai", "speech"}},
 	{"voice.name", SettingsVoice, locales.Messages.SettingsVoice, []string{"alloy", "nova", "tts"}},
 	{"voice.language", SettingsVoice, locales.Messages.VoiceLanguage, []string{"speech", "language"}},
 	{"voice.assistant-provider", SettingsVoice, locales.Messages.VoiceAssistantProvider, []string{"voice", "provider"}},
@@ -230,9 +230,9 @@ var SettingsIndex = []SettingEntry{
 	{"hub.directory-sync", SettingsTunnels, locales.Messages.DirSyncTitle, []string{"hub", "sync", "source", "target"}},
 	{"push.register-device", SettingsTunnels, locales.Messages.PushTitle, []string{"push", "expo", "webhook", "token", "device"}},
 
-	{"daemon.server-id", SettingsDaemon, literalTitle("Server ID"), []string{"daemon", "id"}},
-	{"daemon.version", SettingsDaemon, literalTitle("Daemon version"), []string{"daemon", "version"}},
-	{"daemon.host-machine", SettingsDaemon, literalTitle("Host machine"), []string{"daemon", "hostname", "os"}},
+	{"daemon.server-id", SettingsDaemon, locales.Messages.DaemonServerId, []string{"daemon", "id"}},
+	{"daemon.version", SettingsDaemon, locales.Messages.DaemonVersionLabel, []string{"daemon", "version"}},
+	{"daemon.host-machine", SettingsDaemon, locales.Messages.DaemonHostMachine, []string{"daemon", "hostname", "os"}},
 	{"daemon.status", SettingsDaemon, locales.Messages.DaemonStatus, []string{"daemon", "restart", "stop", "pid"}},
 	{"daemon.cluster", SettingsDaemon, locales.Messages.ClusterUpdates, []string{"daemon", "cluster", "update", "drain", "roll back", "version"}},
 	{"daemon.cli", SettingsDaemon, locales.Messages.CliToolTitle, []string{"cli", "command line", "install"}},

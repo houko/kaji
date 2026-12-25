@@ -26,7 +26,7 @@ type BrowserTab struct {
 	WorkspaceID string
 	// Seq numbers tabs in opening order; test IDs use it.
 	Seq int
-	// SourceURL is what the tab's web view was asked to load; URL is where it is now.
+	// SourceURL is what the tab's web view was asked to load; URL is where it is now. They differ for a server of another computer, which the web view reaches through a forward.
 	SourceURL    string
 	URL          string
 	Title        string
@@ -37,6 +37,9 @@ type BrowserTab struct {
 	ViewportW int
 	ViewportH int
 	BySession bool
+	// HostID is the computer whose servers the tab has shown through a forward. Away says that the app is connected to another one, so the tab has no web view.
+	HostID string
+	Away   bool
 }
 
 // Label is the tab's strip label: its title, else its host.
@@ -77,6 +80,9 @@ type BrowserState struct {
 	seq     int
 	refs    map[string]*core.Ref
 	waiters map[string][]chan core.WebNavigation
+	// forwards maps a tab ID to what its web view reaches another computer's servers through.
+	forwards map[string][]shownForward
+	host     string // the computer of the last hostChanged
 
 	refStore browserauto.RefStore
 	tabLocks sync.Map // tab ID -> *sync.Mutex
@@ -97,6 +103,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		instanceID: instance,
 		refs:       map[string]*core.Ref{},
 		waiters:    map[string][]chan core.WebNavigation{},
+		forwards:   map[string][]shownForward{},
 	}
 }
 
@@ -156,11 +163,11 @@ func (b *BrowserState) OpenTab(workspaceID, rawURL string, activate, bySession b
 		ID:          uuid.NewString(),
 		WorkspaceID: workspaceID,
 		Seq:         b.seq,
-		SourceURL:   rawURL,
 		URL:         rawURL,
 		BySession:   bySession,
-		Loading:     rawURL != "",
 	}
+	t.SourceURL, t.HostID = b.source(t.ID, rawURL)
+	t.Loading = t.SourceURL != ""
 	if t.URL == "" {
 		t.URL = "about:blank"
 	}
@@ -198,6 +205,7 @@ func (b *BrowserState) CloseTab(id string) {
 		}
 		return out
 	})
+	b.dropForwards(id)
 	b.refStore.Clear(id)
 	b.tabLocks.Delete(id)
 	if b.Active.GetUntracked()[tab.WorkspaceID] == id {
@@ -231,14 +239,10 @@ func (b *BrowserState) Navigate(id, rawURL string) {
 	}
 	b.refStore.Clear(id)
 	ref := b.refs[id]
-	b.updateTab(id, func(t *BrowserTab) {
-		t.URL = rawURL
-		t.SourceURL = rawURL
-		t.Loading = true
-	})
+	b.load(id, rawURL)
 	// The web view reloads by itself when SourceURL changes; the same source needs an explicit load.
-	if tab.SourceURL == rawURL && ref != nil {
-		ref.Load(core.WebSrc(rawURL))
+	if now, _ := b.Tab(id); tab.SourceURL == now.SourceURL && now.SourceURL != "" && ref != nil {
+		ref.Load(core.WebSrc(now.SourceURL))
 	}
 }
 
@@ -272,6 +276,7 @@ func (b *BrowserState) WebViewRef(id string) *core.Ref { return b.refs[id] }
 
 // NoteNavigation records a tab's navigation state from its web view.
 func (b *BrowserState) NoteNavigation(id string, nav core.WebNavigation) {
+	nav.URL = b.PageURL(id, nav.URL)
 	b.updateTab(id, func(t *BrowserTab) {
 		if nav.URL != "" {
 			if nav.URL != t.URL {
@@ -659,6 +664,12 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		t, _ := onUI(b, time.Second, func() BrowserTab { t, _ := b.Tab(id); return t })
 		return t
 	}
+	pageURL := func(raw string) string {
+		if u, answered := onUI(b, time.Second, func() string { return b.PageURL(id, raw) }); answered {
+			return u
+		}
+		return raw
+	}
 
 	switch cmd.Command {
 	case protocol.BrowserCmdSnapshot:
@@ -674,7 +685,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		t := currentTab()
 		return ok(protocol.BrowserAutomationResult{
 			WorkspaceID: t.WorkspaceID,
-			URL:         snap.URL,
+			URL:         pageURL(snap.URL),
 			Title:       snap.Title,
 			Format:      "aria-yaml",
 			Snapshot:    snap.Text,
@@ -898,7 +909,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 				Text string `json:"text"`
 			}
 			if err := b.evalInto(id, browserauto.PageTextScript, 3*time.Second, &page); err == nil {
-				if cmd.URL != "" && strings.Contains(page.URL, cmd.URL) {
+				if cmd.URL != "" && strings.Contains(pageURL(page.URL), cmd.URL) {
 					return ok(protocol.BrowserAutomationResult{Matched: "url"})
 				}
 				if cmd.Text != "" && strings.Contains(page.Text, cmd.Text) {

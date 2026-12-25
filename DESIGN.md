@@ -132,7 +132,7 @@ Swiping left shows two actions (Done and Snooze; Stop and Snooze while running).
 
 **Decision card** (`RequestCard`), one component in three places. Deck: who asks and what they work on, what it asks in orange, up to 4 lines of the command, Deny and Allow once. Conversation: the whole request, opened from 12 lines on, then "Always allow" as a text row that asks for confirmation. Dock, at the foot of a tool: as the deck, without the head.
 - A command breaks at spaces only. Longer than the deck shows, Allow becomes View all, which opens the conversation at the request.
-- A question's options are secondary buttons, side by side when two short ones fit, else stacked. Several questions or a free answer: one button Answer, which opens the conversation.
+- A question's options are secondary buttons, side by side when two short ones fit, else stacked. Several questions or a free answer: one button Answer, which opens the conversation. There a field under the options takes an answer of one's own, unless the agent takes its options only, and each open question of a form has its own field.
 - Plan: View, Approve. Finished mission: View, Accept.
 - The answer's outcome takes the buttons' place for 700ms, then the next card comes and ignores taps for 400ms. When the host refuses, the buttons return with a toast. Everything is disabled while the computer is away.
 - Two or more in the deck: the next two avatars and a chevron at the right go to the next one, as swiping left does. Oldest first.

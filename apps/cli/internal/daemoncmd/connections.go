@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -279,41 +278,8 @@ func NewForwardCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			go func() {
-				<-ctx.Done()
-				_ = ln.Close()
-			}()
 			fmt.Printf("Forwarding %s -> %s through the daemon. Press Ctrl+C to stop.\n", ln.Addr(), args[1])
-			for {
-				local, err := ln.Accept()
-				if err != nil {
-					if ctx.Err() != nil {
-						return nil
-					}
-					return err
-				}
-				go func() {
-					defer local.Close()
-					octx, ocancel := context.WithTimeout(ctx, 15*time.Second)
-					remote, err := nt.Dial(octx, destHost, destPort)
-					ocancel()
-					if err != nil {
-						fmt.Fprintf(os.Stderr, "forward: %v\n", err)
-						return
-					}
-					defer remote.Close()
-					done := make(chan struct{})
-					go func() {
-						_, _ = io.Copy(remote, local)
-						if cw, ok := remote.(interface{ CloseWrite() error }); ok {
-							_ = cw.CloseWrite()
-						}
-						close(done)
-					}()
-					_, _ = io.Copy(local, remote)
-					<-done
-				}()
-			}
+			return client.Forward(ctx, ln, func(ctx context.Context) (net.Conn, error) { return nt.Dial(ctx, destHost, destPort) }, func(err error) { fmt.Fprintf(os.Stderr, "forward: %v\n", err) })
 		},
 	}
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1", "Local address to listen on")
