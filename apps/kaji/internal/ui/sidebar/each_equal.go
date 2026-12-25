@@ -99,6 +99,7 @@ func equalCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 		a.Behind == b.Behind &&
 		a.Dirty == b.Dirty &&
 		a.StagedCount == b.StagedCount &&
+		a.ChangedFiles == b.ChangedFiles &&
 		a.ModifiedCount == b.ModifiedCount &&
 		a.Untracked == b.Untracked &&
 		a.Additions == b.Additions &&

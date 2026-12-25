@@ -48,7 +48,7 @@ const (
 // readPathScopes classifies every request a read-only session may send. An unclassified one is refused, and TestReadOnlyRequestsCheckTheirPaths fails for it.
 var readPathScopes = scopesByRequest(map[readPathScope][]string{
 	readCwd: {
-		protocol.MsgCheckoutStatusReq, protocol.MsgCheckoutDiffReq, protocol.MsgCheckoutDiffRankReq, protocol.MsgCheckoutDiffSubscribeReq, protocol.MsgCheckoutCommitsReq, protocol.MsgCheckoutBranchesReq,
+		protocol.MsgCheckoutStatusReq, protocol.MsgCheckoutDiffReq, protocol.MsgCheckoutDiffRankReq, protocol.MsgCheckoutDiffSubscribeReq, protocol.MsgCheckoutCommitsReq, protocol.MsgCheckoutBranchesReq, protocol.MsgFolderRepositoriesReq,
 		protocol.MsgCheckoutCommitDiffReq, protocol.MsgCheckoutCommitFileDiffReq, protocol.MsgCheckoutCheckDetailsReq, protocol.MsgPullRequestTimelineReq, protocol.MsgValidateBranchReq, protocol.MsgWorktreeListReq,
 		protocol.MsgForgePRListReq, protocol.MsgForgePRChecksReq, protocol.MsgForgePRTimelineReq, protocol.MsgForgeIssueListReq, protocol.MsgForgeInfoReq, protocol.MsgForgeSearchReq, protocol.MsgForgeItemReq,
 		protocol.MsgFileSearchReq,

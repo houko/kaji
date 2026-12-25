@@ -1896,6 +1896,12 @@ func (c *Client) CheckoutBranches(ctx context.Context, cwd string) ([]string, er
 	return out, c.Call(ctx, protocol.MsgCheckoutBranchesReq, map[string]string{"cwd": cwd}, &out)
 }
 
+// FolderRepositories lists the git repositories below cwd, and none when cwd is inside a repository; protocol.IsUnsupportedRPCError(err) means the daemon predates it.
+func (c *Client) FolderRepositories(ctx context.Context, cwd string) (protocol.FolderRepositories, error) {
+	var out protocol.FolderRepositories
+	return out, c.Call(ctx, protocol.MsgFolderRepositoriesReq, protocol.FolderRepositoriesRequest{Cwd: cwd}, &out)
+}
+
 func (c *Client) SwitchBranch(ctx context.Context, cwd, branch string, create bool) error {
 	return c.Call(ctx, protocol.MsgCheckoutSwitchReq, map[string]any{"cwd": cwd, "branch": branch, "create": create}, nil)
 }

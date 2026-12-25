@@ -323,6 +323,8 @@ type AppState struct {
 	OpenFileContent  *core.Signal[string]
 	OpenFileOriginal *core.Signal[string]
 	FileViewerPrefs  *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
+	// FolderRepositories are the git repositories below the open workspace while its folder is none itself.
+	FolderRepositories *core.Signal[protocol.FolderRepositories]
 	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
 	MergeMethod       *core.Persisted[string]
 	RevealFilePath    *core.Signal[string] // explorer reveal request, cleared once handled
@@ -687,6 +689,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		OpenFileContent:      core.NewSignal(cx, ""),
 		OpenFileOriginal:     core.NewSignal(cx, ""),
 		CheckoutStatus:       core.NewSignal[*protocol.CheckoutStatus](cx, nil),
+		FolderRepositories:   core.NewSignalFunc(cx, protocol.FolderRepositories{}, nil),
 		DiffMode:             core.NewSignal(cx, protocol.DiffModeAll),
 		DiffUnified:          core.NewSignal(cx, false),
 		DiffFiles:            core.NewSignalFunc(cx, []protocol.CheckoutDiffFile(nil), nil),
@@ -1265,6 +1268,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		OnCheckoutStatus: func(cwd string, status protocol.CheckoutStatus) {
 			s.Scope.Post(func() {
 				s.noteCheckoutStatus(cwd, status)
+				s.noteFolderRepository(cwd, status)
 				ws := s.SelectedWorkspace()
 				if ws != nil && filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
 					s.setCheckoutStatus(status)
@@ -1803,6 +1807,9 @@ func (s *AppState) swapWorkspaceSession(prev, next string) {
 	if s.CheckoutStatus.GetUntracked() != nil {
 		s.CheckoutStatus.Set(nil)
 	}
+	if len(s.FolderRepositories.GetUntracked().Repositories) > 0 {
+		s.FolderRepositories.Set(protocol.FolderRepositories{})
+	}
 	if len(s.GitBranches.GetUntracked()) > 0 {
 		s.GitBranches.Set(nil)
 	}
@@ -1894,10 +1901,14 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		}
 	})
 	read(func(ctx context.Context) func() {
-		st, err := cl.CheckoutStatus(ctx, cwd, baseBranch)
+		st, repositories, listed, err := readCheckout(ctx, cl, cwd, baseBranch)
 		return func() {
-			if err == nil {
-				s.setCheckoutStatus(st)
+			if err != nil {
+				return
+			}
+			s.setCheckoutStatus(st)
+			if listed && (len(repositories.Repositories) > 0 || len(s.FolderRepositories.GetUntracked().Repositories) > 0) {
+				s.FolderRepositories.Set(repositories)
 			}
 		}
 	})

@@ -18,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
-// surfaceDaemon is a relay.Transport to a daemon with two worktrees of one repository, /a and /b, and /empty, where there is nothing, that fails or keeps back the requests it is told to.
+// surfaceDaemon is a relay.Transport to a daemon with two worktrees of one repository, /a and /b, /empty, where there is nothing, and /folder, which holds the repositories api and web, that fails or keeps back the requests it is told to.
 type surfaceDaemon struct {
 	toClient chan []byte
 	done     chan struct{}
@@ -78,7 +78,16 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 	case protocol.MsgFileListReq:
 		reply.Data, _ = json.Marshal([]protocol.FileEntry{{Name: name + ".txt", Path: name + ".txt"}})
 	case protocol.MsgCheckoutStatusReq:
-		reply.Data, _ = json.Marshal(protocol.CheckoutStatus{Cwd: req.Cwd, IsGitRepo: true, Branch: "branch-" + name})
+		st := protocol.CheckoutStatus{Cwd: req.Cwd, IsGitRepo: true, Branch: "branch-" + name}
+		if name == "folder" {
+			st = protocol.CheckoutStatus{Cwd: req.Cwd}
+		}
+		reply.Data, _ = json.Marshal(st)
+	case protocol.MsgFolderRepositoriesReq:
+		at := func(path, branch string) protocol.FolderRepository {
+			return protocol.FolderRepository{Path: path, Status: protocol.CheckoutStatus{Cwd: req.Cwd + "/" + path, IsGitRepo: true, Branch: branch}}
+		}
+		reply.Data, _ = json.Marshal(protocol.FolderRepositories{Cwd: req.Cwd, Repositories: []protocol.FolderRepository{at("api", "main"), at("web", "next")}})
 	case protocol.MsgCheckoutDiffReq:
 		reply.Data, _ = json.Marshal(protocol.CheckoutDiffResponse{Cwd: req.Cwd, Files: []protocol.CheckoutDiffFile{{Path: name + ".txt", Status: "modified"}}})
 	case protocol.MsgCheckoutCommitsReq:

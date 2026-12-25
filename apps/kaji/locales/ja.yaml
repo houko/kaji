@@ -962,6 +962,16 @@ hostConnect:
   message: 接続
 hostPairSubtitle:
   message: モバイル端末用の QR コードと E2EE ペアリングリンクを表示
+folderRepositories:
+  message: "{count, plural, other {リポジトリ # 件}}"
+folderRepositoriesIncomplete:
+  message: フォルダーが大きいため、ほかにもリポジトリがある可能性があります。
+folderRepositoryChanged:
+  message: "{count, plural, other {変更ファイル # 件}}"
+folderRepositoryAhead:
+  message: "{count, plural, other {未プッシュのコミット # 件}}"
+folderRepositoryBehind:
+  message: "{count, plural, other {未プルのコミット # 件}}"
 gitNewBranch:
   message: 新しいブランチ
 actionDelete:

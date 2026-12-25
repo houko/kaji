@@ -1,0 +1,154 @@
+package git
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+// folderRepo makes a repository with one commit at path below root.
+func folderRepo(t *testing.T, root, path string) string {
+	t.Helper()
+	dir := filepath.Join(root, filepath.FromSlash(path))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, dir, "init", "-q", "-b", "main")
+	mustGit(t, dir, "config", "user.email", "test@kaji.dev")
+	mustGit(t, dir, "config", "user.name", "Kaji Test")
+	writeFolderFile(t, dir, "a.txt", "one\n")
+	writeFolderFile(t, dir, "b.txt", "one\n")
+	mustGit(t, dir, "add", ".")
+	mustGit(t, dir, "commit", "-q", "-m", "first")
+	return dir
+}
+
+func writeFolderFile(t *testing.T, dir, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func folderPaths(t *testing.T, s *Service, dir string) ([]string, bool) {
+	t.Helper()
+	res, err := s.FolderRepositories(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Repositories == nil {
+		t.Fatal("the list is null for a client that reads it as an array")
+	}
+	paths := []string{}
+	for _, r := range res.Repositories {
+		paths = append(paths, r.Path)
+	}
+	return paths, res.Incomplete
+}
+
+func TestFolderRepositories(t *testing.T) {
+	root := t.TempDir()
+	web := folderRepo(t, root, "web")
+	folderRepo(t, root, "services/billing")
+	folderRepo(t, root, "a/b/deep")
+	folderRepo(t, root, "a/b/c/too-deep")
+	folderRepo(t, root, "node_modules/clone")
+	folderRepo(t, root, "vendor/clone")
+	folderRepo(t, root, ".cache/clone")
+	folderRepo(t, root, "web/tools")
+	outside := folderRepo(t, t.TempDir(), "elsewhere")
+	if err := os.Symlink(outside, filepath.Join(root, "linked")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	// A linked worktree has a file for its .git.
+	mustGit(t, web, "worktree", "add", "-q", "-b", "feature", filepath.Join(root, "web-feature"))
+
+	// One file staged and then changed again counts once.
+	writeFolderFile(t, web, "a.txt", "two\n")
+	mustGit(t, web, "add", "a.txt")
+	writeFolderFile(t, web, "a.txt", "three\n")
+	writeFolderFile(t, web, "new.txt", "new\n")
+
+	s := NewService()
+	res, err := s.FolderRepositories(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, r := range res.Repositories {
+		paths = append(paths, r.Path)
+	}
+	if want := []string{"a/b/deep", "services/billing", "web", "web-feature"}; !slices.Equal(paths, want) || res.Incomplete {
+		t.Fatalf("repositories %v (incomplete %v), want %v", paths, res.Incomplete, want)
+	}
+	st := res.Repositories[2].Status
+	// web/tools is a repository of its own inside web, which git reports as one untracked entry.
+	if !st.IsGitRepo || st.Branch != "main" || st.ChangedFiles != 3 || st.Cwd != web {
+		t.Fatalf("status of web = %+v", st)
+	}
+	if b := res.Repositories[3].Status.Branch; b != "feature" {
+		t.Fatalf("branch of the worktree = %q", b)
+	}
+}
+
+func TestFolderRepositoriesCountsUpstream(t *testing.T) {
+	root := t.TempDir()
+	origin := folderRepo(t, t.TempDir(), "origin")
+	mustGit(t, root, "clone", "-q", origin, "app")
+	app := filepath.Join(root, "app")
+	mustGit(t, app, "config", "user.email", "test@kaji.dev")
+	mustGit(t, app, "config", "user.name", "Kaji Test")
+	writeFolderFile(t, app, "a.txt", "mine\n")
+	mustGit(t, app, "commit", "-qam", "mine")
+	writeFolderFile(t, origin, "b.txt", "theirs\n")
+	mustGit(t, origin, "commit", "-qam", "theirs")
+	writeFolderFile(t, origin, "b.txt", "theirs again\n")
+	mustGit(t, origin, "commit", "-qam", "theirs again")
+	mustGit(t, app, "fetch", "-q")
+	res, err := NewService().FolderRepositories(context.Background(), root)
+	if err != nil || len(res.Repositories) != 1 {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if st := res.Repositories[0].Status; st.Ahead != 1 || st.Behind != 2 || st.Dirty {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+// A folder inside a repository belongs to it, so the app shows that one.
+func TestFolderRepositoriesInsideRepository(t *testing.T) {
+	root := t.TempDir()
+	repo := folderRepo(t, root, "repo")
+	folderRepo(t, repo, "packages/nested")
+	for _, dir := range []string{repo, filepath.Join(repo, "packages")} {
+		if paths, _ := folderPaths(t, NewService(), dir); len(paths) != 0 {
+			t.Fatalf("%s lists %v", dir, paths)
+		}
+	}
+}
+
+func TestFolderRepositoriesLimits(t *testing.T) {
+	root := t.TempDir()
+	for i := range folderRepositoriesMax + 2 {
+		if err := os.MkdirAll(filepath.Join(root, fmt.Sprintf("r%02d", i), ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, incomplete, err := foldersWithGit(context.Background(), root)
+	if err != nil || len(found) != folderRepositoriesMax || !incomplete {
+		t.Fatalf("%d found, incomplete %v, %v", len(found), incomplete, err)
+	}
+	if paths, _ := folderPaths(t, NewService(), t.TempDir()); len(paths) != 0 {
+		t.Fatalf("an empty folder lists %v", paths)
+	}
+	if _, err := NewService().FolderRepositories(context.Background(), filepath.Join(root, "gone")); err == nil {
+		t.Fatal("a folder that is not there gave no error")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := NewService().FolderRepositories(ctx, root); err == nil {
+		t.Fatal("a search that was called off gave no error")
+	}
+}

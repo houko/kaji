@@ -130,6 +130,7 @@ type CheckoutStatus struct {
 	StagedCount   int              `json:"stagedCount,omitempty"`
 	ModifiedCount int              `json:"modifiedCount,omitempty"`
 	Untracked     int              `json:"untrackedCount,omitempty"`
+	ChangedFiles  int              `json:"changedFiles,omitempty"` // files that are staged, modified, untracked or in conflict, each once; 0 from an older daemon
 	Additions     int              `json:"additions,omitempty"`
 	Deletions     int              `json:"deletions,omitempty"`
 	PullRequest   *PullRequestInfo `json:"pullRequest,omitempty"`

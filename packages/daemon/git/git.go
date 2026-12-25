@@ -407,6 +407,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					st.Behind, _ = strconv.Atoi(strings.TrimPrefix(parts[1], "-"))
 				}
 			case strings.HasPrefix(line, "1 ") || strings.HasPrefix(line, "2 "):
+				st.ChangedFiles++
 				fields := strings.Fields(line)
 				if len(fields) >= 2 && len(fields[1]) == 2 {
 					xy := fields[1]
@@ -422,6 +423,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					i++
 				}
 			case strings.HasPrefix(line, "? "):
+				st.ChangedFiles++
 				st.Untracked++
 				p := line[2:]
 				if strings.HasSuffix(p, "/") {
@@ -430,6 +432,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					untrackedPaths = append(untrackedPaths, p)
 				}
 			case strings.HasPrefix(line, "u "):
+				st.ChangedFiles++
 				// u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
 				if fields := strings.SplitN(line, " ", 11); len(fields) == 11 {
 					st.ConflictFiles = append(st.ConflictFiles, fields[10])
