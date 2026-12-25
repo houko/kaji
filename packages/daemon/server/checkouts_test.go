@@ -59,6 +59,33 @@ printf '{"number":9,"title":"%s","state":"OPEN","headRefName":"x","baseRefName":
 	}
 }
 
+// At most checkoutReads roots are read at once, and the ones still waiting give up when the daemon stops.
+func TestWatcherReadsStopWithTheDaemon(t *testing.T) {
+	w, err := newWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) { t.Error("reported after the watcher was closed") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range checkoutReads {
+		w.reads <- struct{}{}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.refresh(t.TempDir())
+	}()
+	select {
+	case <-done:
+		t.Fatal("a read did not wait for its turn")
+	case <-time.After(100 * time.Millisecond):
+	}
+	w.Close()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a waiting read outlived the watcher")
+	}
+}
+
 // A status read that git could not finish says less than there is, so the last report and what a list already carries both stand.
 func TestUnfinishedStatusIsNotReported(t *testing.T) {
 	if runtime.GOOS == "windows" {

@@ -650,7 +650,11 @@ func (w *workspaceWatcher) refresh(root string) {
 }
 
 func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
-	w.reads <- struct{}{}
+	select {
+	case w.reads <- struct{}{}:
+	case <-w.stop:
+		return protocol.CheckoutStatus{}, context.Canceled
+	}
 	defer func() { <-w.reads }()
 	ctx, cancel := context.WithTimeout(context.Background(), w.readTimeout)
 	defer cancel()

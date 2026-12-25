@@ -192,21 +192,24 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 			pr, err = s.lookupGitHubPR(ctx, cwd)
 			pr = stampPR(pr, "github")
 		}
-		key := filepath.Clean(cwd)
-		switch {
-		case err != nil:
-			if known, ok := s.foundPRs.Load(key); ok && known.(foundPR).branch == st.Branch {
-				last := known.(foundPR).pr
-				pr = &last
-			}
-		case pr == nil:
-			s.foundPRs.Delete(key)
-		default:
-			s.foundPRs.Store(key, foundPR{branch: st.Branch, pr: *pr})
+		if err == nil {
+			s.noteFoundPR(cwd, st.Branch, pr)
+		} else if known, ok := s.foundPRs.Load(filepath.Clean(cwd)); ok && known.(foundPR).branch == st.Branch {
+			last := known.(foundPR).pr
+			pr = stampPR(&last, "github")
 		}
 		st.PullRequest = pr
 	}
 	return st, nil
+}
+
+// noteFoundPR records what the forge answered about branch, checked out at cwd: its pull request, or nil when it has none.
+func (s *Service) noteFoundPR(cwd, branch string, pr *protocol.PullRequestInfo) {
+	if pr == nil {
+		s.foundPRs.Delete(filepath.Clean(cwd))
+		return
+	}
+	s.foundPRs.Store(filepath.Clean(cwd), foundPR{branch: branch, pr: *pr})
 }
 
 // LocalStatus is Status without the forge lookup: branch, ahead/behind, working tree counts and diff stats, read from git alone.

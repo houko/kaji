@@ -111,4 +111,14 @@ func TestMergeWorkspaceSnapshotTakesOnlyTheStatusOfAPush(t *testing.T) {
 	if got[0].CheckoutStatus.Dirty {
 		t.Error("an older push replaced the status of the list")
 	}
+
+	// A record the daemon sends after a rename carries the status it once stored.
+	s.upsertWorkspace(protocol.Workspace{ID: "a", Title: "renamed", Cwd: "/w/a", BaseBranch: "develop", CheckoutStatus: status(0, false)})
+	if a := s.workspaceByID("a"); a.Title != "renamed" || !a.CheckoutStatus.Dirty || a.CheckoutStatus.BaseBranch != "develop" {
+		t.Errorf("after a rename the row is %+v with status %+v", *a, *a.CheckoutStatus)
+	}
+	got = s.mergeWorkspaceSnapshot([]protocol.Workspace{{ID: "a", Title: "new", Cwd: "/w/a", CheckoutStatus: status(3*time.Second, false)}}, since)
+	if len(got) != 1 || got[0].Title != "renamed" || got[0].CheckoutStatus.Dirty {
+		t.Errorf("a rename during the read merged into %+v with status %+v", got[0], *got[0].CheckoutStatus)
+	}
 }

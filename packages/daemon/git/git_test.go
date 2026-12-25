@@ -184,6 +184,16 @@ func TestStatusKeepsThePullRequestWhileTheForgeIsSilent(t *testing.T) {
 		t.Errorf("pull request %d came back", n)
 	}
 
+	// The poller waits longer for GitHub than a status does, so its answer may be the only one.
+	gh(found)
+	if _, err := svc.PullRequestForCheckout(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	gh(offline)
+	if n := number(); n != 7 {
+		t.Errorf("the status has pull request %d after the poller found 7", n)
+	}
+
 	gh(found)
 	number()
 	if _, err := runGit(ctx, repo, "checkout", "-q", "-b", "feat/eight"); err != nil {

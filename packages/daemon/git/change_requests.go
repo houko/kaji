@@ -1246,6 +1246,7 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 			}
 			return nil, &RateLimitError{Host: host, ResetAt: time.Now().Add(time.Minute)}
 		case strings.Contains(msg, "no pull requests found"):
+			s.noteFoundPR(cwd, "", nil)
 			return nil, nil
 		}
 		return nil, err
@@ -1290,6 +1291,8 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 	for _, c := range raw.StatusCheckRollup {
 		pr.Checks = append(pr.Checks, protocol.CICheck{Name: c.Name, Status: strings.ToLower(c.Status), Conclusion: strings.ToLower(c.Conclusion), URL: c.DetailsURL})
 	}
+	// A status gives gh less time than this lookup has, so on a slow connection this is the only answer there is.
+	s.noteFoundPR(cwd, s.CurrentBranch(ctx, cwd), pr)
 	return pr, nil
 }
 
