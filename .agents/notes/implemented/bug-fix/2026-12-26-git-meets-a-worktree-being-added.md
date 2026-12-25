@@ -18,7 +18,7 @@ Before git creates or deletes a branch or a worktree, it reads the records of al
 
 ## Consequences
 
-- A record that stays broken, for example after a full disk, makes creating a worktree fail about 1.5 seconds later than before, with git's own message.
+- A record that stays broken, for example after a full disk, makes creating a worktree fail a few seconds later than before, with git's own message. Newer versions of git have created the branch by then, and it stays, because no git can delete it until the record is repaired. The error says that something was left.
 - The message is recognized by its text, like the other failures of git.
 
 ## Verification

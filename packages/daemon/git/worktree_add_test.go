@@ -178,7 +178,10 @@ func TestWorktreeAddWaitsForAnotherOneBeingWritten(t *testing.T) {
 		dir := filepath.Join(r.root, "wt")
 		start := time.Now()
 		err := r.svc.addWorktree(r.ctx, r.dir, dir, "feat/new", true, "-b", "feat/new", dir, "main")
-		wantAddError(t, err, "commondir")
+		var failed *WorktreeAddError
+		if !errors.As(err, &failed) || !strings.Contains(err.Error(), "commondir") {
+			t.Fatalf("error = %v, want a WorktreeAddError that names the file", err)
+		}
 		if d := time.Since(start); d > 20*time.Second {
 			t.Errorf("gave up after %v", d)
 		}
@@ -186,8 +189,9 @@ func TestWorktreeAddWaitsForAnotherOneBeingWritten(t *testing.T) {
 		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("the directory is still there: %v", err)
 		}
-		if localBranchExists(r.ctx, r.dir, "feat/new") {
-			t.Error("the branch is still there")
+		// Newer versions of git create the branch before they give up, and nothing can delete it while the record is broken.
+		if localBranchExists(r.ctx, r.dir, "feat/new") && !failed.Left {
+			t.Error("the branch is still there and the error does not say that something was left")
 		}
 	})
 }
