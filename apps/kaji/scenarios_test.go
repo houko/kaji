@@ -125,6 +125,7 @@ func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileT
 func TestKajiReviewCommentColumn(t *testing.T)            { gitops.ReviewCommentColumn(t) }
 func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreadsMovedToReview(t) }
 func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
+func TestKajiDiffImages(t *testing.T)                     { gitops.DiffImages(t) }
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
 func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNumbers(t) }
 func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory(t) }
@@ -333,6 +334,7 @@ func TestKajiMotionIsolation(t *testing.T)    { acceptance.MotionIsolation(t) }
 func TestKajiPaneNavigation(t *testing.T)     { acceptance.PaneNavigation(t) }
 func TestKajiDesktopNavigation(t *testing.T)  { acceptance.DesktopNavigation(t) }
 func TestKajiTerminalSplits(t *testing.T)     { acceptance.TerminalSplits(t) }
+func TestKajiTerminalLook(t *testing.T)       { acceptance.TerminalLook(t) }
 func TestKajiIdleScreens(t *testing.T)        { navigation.IdleScreens(t) }
 func TestKajiStudioTeam(t *testing.T)         { navigation.StudioTeam(t) }
 func TestKajiStudioFloors(t *testing.T)       { navigation.StudioFloors(t) }

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
-	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -206,9 +205,9 @@ func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
 
 // terminalSettings are Kaji's look and language (tracked).
 func terminalSettings(cx *core.Scope, s *AppState) workspace.Settings {
-	return workspace.Settings{
-		AppColors: true, DarkColors: terminal.DarkTheme(), LightColors: terminal.LightTheme(), Cursor: workspace.CursorBlock,
-		FontSize: float64(s.CodeSize.Get()),
+	st := workspace.Settings{
+		AppColors: true,
+		FontSize:  float64(s.CodeSize.Get()),
 		Strings: workspace.Strings{
 			CatTerminal: locales.PaneTerminal(cx), NewTab: locales.TerminalNew(cx), Close: locales.TerminalClosePane(cx),
 			SplitRight: locales.TerminalSplitRight(cx), SplitDown: locales.TerminalSplitDown(cx), SwapNextPane: locales.TerminalSwapNext(cx), BalanceSplits: locales.TerminalBalance(cx),
@@ -219,6 +218,8 @@ func terminalSettings(cx *core.Scope, s *AppState) workspace.Settings {
 			Exited: locales.TerminalExited(cx), Restart: locales.TerminalRestart(cx), ConnectionLost: locales.TerminalConnectionLost(cx), Reconnecting: locales.TimelineReconnecting(cx), Reconnect: locales.PhoneReconnect(cx),
 		},
 	}
+	s.TerminalLook.Get().apply(&st)
+	return st
 }
 
 // View is the panes of the active tab.
