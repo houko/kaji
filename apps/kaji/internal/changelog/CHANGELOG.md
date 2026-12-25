@@ -21,6 +21,7 @@ What changed since the first release.
 - The sidebar and the conversation show how long an agent's turn has run.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
 - A turn that ends while you read back stays unfolded until you are at the end again.
+- An agent that archives a workspace stops what runs in it and leaves a worktree with unsaved work to you, and the scripts it starts get the same port and variables as yours.
 - The steps an agent works on stay open until its turn ends.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - A picture or a file can be sent without a message.
@@ -47,6 +48,7 @@ What changed since the first release.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
 - A file on another computer can be saved to this one.
+- Kaji says when a worktree could not be deleted, and tries again when you ask.
 
 ### Hosts
 

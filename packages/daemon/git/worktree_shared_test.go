@@ -147,6 +147,48 @@ func TestRemoveWorktreeNeverReachesSharedTargets(t *testing.T) {
 	}
 }
 
+// A removal may be cut short while git still looks for work that would be lost, so finishing it looks again unless it is forced.
+func TestFinishWorktreeRemovalKeepsWork(t *testing.T) {
+	r := newTestRepo(t)
+	r.write(".gitignore", "build/\n")
+	r.write("a.txt", "a\n")
+	r.write("b.txt", "b\n")
+	r.commitAll("files")
+	for _, tc := range []struct {
+		name   string
+		change func(dir string)
+		force  bool
+		kept   bool
+	}{
+		{"new file, nothing deleted yet", func(dir string) { r.writeIn(dir, "draft.txt", "mine\n") }, false, true},
+		{"changed file, another deleted", func(dir string) { r.writeIn(dir, "a.txt", "mine\n"); _ = os.Remove(filepath.Join(dir, "b.txt")) }, false, true},
+		{"changed file, forced", func(dir string) { r.writeIn(dir, "a.txt", "mine\n") }, true, false},
+		{"only build output left", func(dir string) {
+			r.writeIn(dir, "build/out.o", "o\n")
+			for _, name := range []string{".gitignore", "a.txt"} {
+				_ = os.Remove(filepath.Join(dir, name))
+			}
+		}, false, false},
+		{"git's file is gone", func(dir string) { _ = os.Remove(filepath.Join(dir, ".git")) }, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(r.root, "wt")
+			_ = os.RemoveAll(dir)
+			r.git("worktree", "prune")
+			r.git("worktree", "add", "--detach", dir)
+			tc.change(dir)
+			err := r.svc.FinishWorktreeRemoval(r.ctx, r.dir, dir, tc.force)
+			var partial *PartialRemovalError
+			if tc.kept != errors.As(err, &partial) || !tc.kept && err != nil {
+				t.Fatalf("error = %v", err)
+			}
+			if _, statErr := os.Stat(dir); tc.kept != (statErr == nil) {
+				t.Fatalf("the worktree: %v", statErr)
+			}
+		})
+	}
+}
+
 func TestArchiveWorktreeToleratesSharedLinksAndRefusesAtRiskFiles(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := context.Background()
@@ -235,5 +277,17 @@ func TestAtRiskLocalFilesBudgetsMakeResultUnknown(t *testing.T) {
 	full := atRiskLocalFiles(ctx, f.wt, f.main, defaultAtRiskBudget)
 	if full.Unknown || full.Total != 1 || full.Unsaved[0] != "dumps/" {
 		t.Fatalf("expected the dumps directory at risk and big.db saved, got %+v", full)
+	}
+}
+
+func TestFinishWorktreeRemovalLeavesARepository(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("a.txt", "a\n")
+	r.commitAll("files")
+	if err := r.svc.FinishWorktreeRemoval(r.ctx, r.dir, r.dir, true); err == nil {
+		t.Fatal("the main checkout counts as a worktree")
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "a.txt")); err != nil {
+		t.Fatal(err)
 	}
 }

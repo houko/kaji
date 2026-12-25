@@ -127,6 +127,8 @@ type Manager struct {
 	titleGen atomic.Pointer[TitleGenerator]
 	// secrets supplies workspace secrets for provider env and output redaction (see secrets.go).
 	secrets atomic.Pointer[SecretSource]
+	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
+	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
 	// reading serves read_agent and references to agents on connected hosts (see read_agent.go).
 	reading agentReading
 	// turnHold keeps new turns from starting while the daemon settles for a restart (see restart_hold.go).
@@ -992,7 +994,7 @@ func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPro
 		ThinkingOption: snap.ThinkingOption,
 		SystemPrompt:   sysPrompt,
 		McpServers:     m.turnMcpServers(snap),
-		Env:            mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, agentEnv), turnEnv(snap)),
+		Env:            mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, m.withWorktreeEnv(snap.WorkspaceID, agentEnv)), turnEnv(snap)),
 		Resume:         snap.Persistence,
 		Options:        snap.ProviderOptions,
 		Background:     &agentReporter{m: m, agentID: snap.ID, provider: snap.Provider},
