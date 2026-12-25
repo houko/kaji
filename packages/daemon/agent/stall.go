@@ -75,6 +75,8 @@ type turnWatchdog struct {
 	minutes int
 	// settled is closed when the turn finishes.
 	settled chan struct{}
+	// finish settles the turn with the watchdog's error when its provider does not return.
+	finish func(error)
 	// counter and lastProgress are guarded by turnStallWatch.mu.
 	counter      stallCounter
 	lastProgress time.Time
@@ -124,6 +126,15 @@ func orDefault(d, def time.Duration) time.Duration {
 
 // watchTurn starts the stall watchdog of a turn that just started; override is the sender's per-turn limit in minutes.
 func (m *Manager) watchTurn(la *liveAgent, agentID, turnID string, override *int) {
+	m.watchTurnWith(la, agentID, turnID, override, func(cause error) { m.finishTurn(la, turnID, nil, cause) })
+}
+
+// watchCompaction is watchTurn for a compaction, which holds the agent's turn slot but settles through finishCompaction.
+func (m *Manager) watchCompaction(la *liveAgent, agentID, turnID string, row protocol.TimelineRow, startedAt time.Time) {
+	m.watchTurnWith(la, agentID, turnID, nil, func(cause error) { m.finishCompaction(la, turnID, row, startedAt, nil, cause) })
+}
+
+func (m *Manager) watchTurnWith(la *liveAgent, agentID, turnID string, override *int, finish func(error)) {
 	m.stall.mu.Lock()
 	defer m.stall.mu.Unlock()
 	minutes := protocol.DefaultTurnStallMinutes
@@ -148,6 +159,7 @@ func (m *Manager) watchTurn(la *liveAgent, agentID, turnID string, override *int
 		turnID:       turnID,
 		minutes:      minutes,
 		settled:      make(chan struct{}),
+		finish:       finish,
 		counter:      newStallCounter(limit, slice, orDefault(m.stall.suspendGap, turnStallSuspendGap), now),
 		lastProgress: now,
 	}
@@ -211,11 +223,11 @@ func (m *Manager) stallPaused(la *liveAgent, agentID string) bool {
 // abortStalledTurn stops a stalled turn with its stall error.
 func (m *Manager) abortStalledTurn(la *liveAgent, w *turnWatchdog, grace time.Duration) {
 	stallErr := &turnStalledError{minutes: w.minutes, tools: m.inFlightToolNames(w.agentID, w.turnID)}
-	m.stopTurn(la, w.agentID, w.turnID, w.settled, func() { m.settleTurnWatch(w.agentID, w.turnID) }, grace, stallErr)
+	m.stopTurn(la, w.agentID, w.turnID, w.settled, func() { m.settleTurnWatch(w.agentID, w.turnID) }, w.finish, grace, stallErr)
 }
 
-// stopTurn ends a turn a watchdog gave up on, so it settles with cause however the provider returns: it aborts the turn like the user would, and if the provider has not returned after the grace period it closes the provider session so the next send starts fresh, then settles the turn itself. settled closes when the turn finishes; settle releases the watchdog when the turn is already gone.
-func (m *Manager) stopTurn(la *liveAgent, agentID, turnID string, settled <-chan struct{}, settle func(), grace time.Duration, cause error) {
+// stopTurn ends a turn a watchdog gave up on, so it settles with cause however the provider returns: it aborts the turn like the user would, and if the provider has not returned after the grace period it closes the provider session so the next send starts fresh, then settles the turn itself with finish. settled closes when the turn finishes; settle releases the watchdog when the turn is already gone.
+func (m *Manager) stopTurn(la *liveAgent, agentID, turnID string, settled <-chan struct{}, settle func(), finish func(error), grace time.Duration, cause error) {
 	la.mu.Lock()
 	if la.deleted || la.snap.ActiveTurnID != turnID {
 		la.mu.Unlock()
@@ -244,7 +256,7 @@ func (m *Manager) stopTurn(la *liveAgent, agentID, turnID string, settled <-chan
 		return
 	}
 	m.releaseProviderSession(agentID, providerID)
-	m.finishTurn(la, turnID, nil, cause)
+	finish(cause)
 }
 
 // inFlightToolRows returns the tool rows of the turn that never finished, newest first.

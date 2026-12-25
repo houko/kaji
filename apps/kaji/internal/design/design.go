@@ -41,7 +41,21 @@ func ValidPath(name string) bool {
 		(path.Dir(name) == "." || path.Dir(name) == "designs") && strings.EqualFold(path.Ext(name), ".html")
 }
 
+// KindOf returns the kind in the name Generate gave a design, or "" for any other file.
+func KindOf(name string) string {
+	kind, _, _ := strings.Cut(path.Base(name), "-")
+	switch kind {
+	case Web, App, Slides:
+		return kind
+	}
+	return ""
+}
+
 func (b Brief) Generate() Request {
+	// A revision keeps the format of its source, whatever the composer was last set to.
+	if kind := KindOf(b.Source); kind != "" {
+		b.Kind = kind
+	}
 	target := "designs/" + b.Kind + "-" + strings.ToLower(rand.Text()[:12]) + ".html"
 	var p strings.Builder
 	if ValidPath(b.Source) {
