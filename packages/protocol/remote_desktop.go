@@ -62,7 +62,15 @@ type RemoteDisplay struct {
 	Height  int     `json:"height"`
 	Scale   float64 `json:"scale"`
 	Primary bool    `json:"primary,omitempty"`
+	// Name is what a device is called; the machine's own displays have none.
+	Name string `json:"name,omitempty"`
 }
+
+// FirstDeviceDisplayID is the least RemoteDisplay.ID of a device: a phone, tablet or emulator attached to the machine, which is shown and operated as a display of its own. X and Y are 0 and the size is in the device's pixels.
+const FirstDeviceDisplayID = 1000
+
+// IsDevice reports whether d is a device rather than one of the machine's own displays.
+func (d RemoteDisplay) IsDevice() bool { return d.ID >= FirstDeviceDisplayID }
 
 // RemoteDesktopSession is a client controlling the machine.
 type RemoteDesktopSession struct {

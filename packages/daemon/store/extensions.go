@@ -37,11 +37,17 @@ func (s *Store) SaveProfile(p protocol.SessionProfile) (protocol.SessionProfile,
 		INSERT INTO session_profiles(id, data, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
 	`, p.ID, string(b), p.UpdatedAt.UnixNano())
+	if err == nil {
+		s.profileChanges.Add(1)
+	}
 	return p, err
 }
 
+// ProfileChanges is a number that changes with every saved or deleted session profile, for those who keep the list in memory. Read it before ListProfiles, so a write in between is noticed the next time.
+func (s *Store) ProfileChanges() uint64 { return s.profileChanges.Load() }
+
 func (s *Store) ListProfiles() ([]protocol.SessionProfile, error) {
-	rows, err := s.db.Query(`SELECT data FROM session_profiles ORDER BY updated_at DESC`)
+	rows, err := s.roDB().Query(`SELECT data FROM session_profiles ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +70,9 @@ func (s *Store) DeleteProfile(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM session_profiles WHERE id = ?`, id)
+	if err == nil {
+		s.profileChanges.Add(1)
+	}
 	return err
 }
 
@@ -71,7 +80,7 @@ func (s *Store) DeleteProfile(id string) error {
 
 func (s *Store) GetPluginSettings(pluginID string) (map[string]any, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT data FROM plugin_settings WHERE plugin_id = ?`, pluginID).Scan(&raw)
+	err := s.roDB().QueryRow(`SELECT data FROM plugin_settings WHERE plugin_id = ?`, pluginID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return map[string]any{}, nil
 	}
@@ -257,9 +266,9 @@ func (s *Store) ListWorkflowRuns(workflowID string, limit int) ([]protocol.Workf
 		err  error
 	)
 	if workflowID != "" {
-		rows, err = s.db.Query(`SELECT data FROM workflow_runs WHERE workflow_id = ? ORDER BY started_at DESC LIMIT ?`, workflowID, limit)
+		rows, err = s.roDB().Query(`SELECT data FROM workflow_runs WHERE workflow_id = ? ORDER BY started_at DESC LIMIT ?`, workflowID, limit)
 	} else {
-		rows, err = s.db.Query(`SELECT data FROM workflow_runs ORDER BY started_at DESC LIMIT ?`, limit)
+		rows, err = s.roDB().Query(`SELECT data FROM workflow_runs ORDER BY started_at DESC LIMIT ?`, limit)
 	}
 	if err != nil {
 		return nil, err
@@ -300,7 +309,7 @@ func (s *Store) SaveConnectedHost(h protocol.ConnectedHost) (protocol.ConnectedH
 }
 
 func (s *Store) ListConnectedHosts() ([]protocol.ConnectedHost, error) {
-	rows, err := s.db.Query(`SELECT data FROM connected_hosts ORDER BY updated_at DESC`)
+	rows, err := s.roDB().Query(`SELECT data FROM connected_hosts ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +355,7 @@ func (s *Store) SavePushDevice(d protocol.PushDevice) (protocol.PushDevice, erro
 }
 
 func (s *Store) ListPushDevices() ([]protocol.PushDevice, error) {
-	rows, err := s.db.Query(`SELECT data FROM push_devices ORDER BY registered_at DESC`)
+	rows, err := s.roDB().Query(`SELECT data FROM push_devices ORDER BY registered_at DESC`)
 	if err != nil {
 		return nil, err
 	}

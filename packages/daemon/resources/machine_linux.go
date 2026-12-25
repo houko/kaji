@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+func readPowerConcurrent() bool { return false }
+
 func readOnBattery(context.Context) (bool, bool) {
 	dirs, err := filepath.Glob("/sys/class/power_supply/*")
 	if err != nil {
