@@ -18,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
-// surfaceDaemon is a relay.Transport to a daemon with two worktrees of one repository, /a and /b, that fails or keeps back the requests it is told to.
+// surfaceDaemon is a relay.Transport to a daemon with two worktrees of one repository, /a and /b, and /empty, where there is nothing, that fails or keeps back the requests it is told to.
 type surfaceDaemon struct {
 	toClient chan []byte
 	done     chan struct{}
@@ -93,6 +93,9 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		reply.Data = []byte(`{"aborted":true}`)
 	default:
 		reply.Type, reply.Error = protocol.MsgRPCError, "not supported"
+	}
+	if name == "empty" && reply.Error == "" {
+		reply.Data = []byte("null")
 	}
 	d.mu.Lock()
 	d.asked[sm.Type]++
@@ -169,7 +172,7 @@ func startSurfaceApp(t *testing.T) (*nsgotest.App, *AppState, *surfaceDaemon) {
 	s.mu.Lock()
 	s.client = cl
 	s.mu.Unlock()
-	s.Workspaces.Set([]protocol.Workspace{{ID: "a", Cwd: "/a"}, {ID: "b", Cwd: "/b"}})
+	s.Workspaces.Set([]protocol.Workspace{{ID: "a", Cwd: "/a"}, {ID: "b", Cwd: "/b"}, {ID: "empty", Cwd: "/empty"}})
 	s.Agents.Set([]protocol.AgentSnapshot{{ID: "agent-a", WorkspaceID: "a", Status: protocol.AgentStatusRunning}})
 	app.Settle()
 	return app, s, d
@@ -293,13 +296,36 @@ func TestFailedFirstReadIsNotEmpty(t *testing.T) {
 	if s.DiffReview.Error.GetUntracked() != nil || s.GitHistory.Error.GetUntracked() != "" {
 		t.Fatal("the failure stayed after the retry")
 	}
-	// The changes of one scope do not stand in for another that could not be read.
+	// The changes of one scope do not stand in for another that could not be read, and are not on screen any more.
+	was, _ := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: "/a"})
 	d.fail("busy", protocol.MsgCheckoutDiffReq)
 	s.DiffReview.ChooseMode(protocol.DiffModeStaged, "")
 	s.RefreshWorkspaceSurface("a", "/a", "")
 	app.WaitUntil(5*time.Second, func() bool { return s.DiffReview.Error.GetUntracked() != nil })
 	if got := surfaceShows(s); got != [5]string{"a", "a", "-", "a", "a"} {
 		t.Fatalf("after another scope failed %v showed", got)
+	}
+	if s.DiffReview.Shows(was) {
+		t.Fatal("the changes taken off the screen count as shown")
+	}
+}
+
+// A checkout that had no changes and no commits is still said to have none when a refresh fails.
+func TestFailedRefreshKeepsAnEmptyAnswer(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	s.SelectWorkspace("empty")
+	app.WaitUntil(5*time.Second, func() bool {
+		return !s.DiffReview.Loading.GetUntracked() && !s.GitHistory.Loading.GetUntracked()
+	})
+	d.fail("busy", surfaceReads...)
+	s.RefreshWorkspaceSurface("empty", "/empty", "")
+	app.WaitUntil(5*time.Second, func() bool { return d.times(protocol.MsgCheckoutBranchesReq) == 2 })
+	settleAnswers(app)
+	if e := s.DiffReview.Error.GetUntracked(); e != nil {
+		t.Errorf("no changes became %q", e.Message)
+	}
+	if e := s.GitHistory.Error.GetUntracked(); e != "" {
+		t.Errorf("no commits became %q", e)
 	}
 }
 

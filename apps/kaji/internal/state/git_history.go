@@ -60,6 +60,7 @@ func (h *GitHistoryState) Retry() {
 
 // clear forgets the history shown, which another one is about to replace.
 func (h *GitHistoryState) clear() {
+	h.of = historyScope{}
 	h.app.GitCommits.Set(nil)
 	h.Error.Set("")
 	h.Loading.Set(true)
@@ -71,7 +72,7 @@ func (h *GitHistoryState) reread() {
 	}
 }
 
-// applyFirst shows the first page of history sc, keeping the pages below it that are still its continuation. A read that failed leaves the commits of sc shown, and says why when there are none.
+// applyFirst shows the first page of history sc, keeping the pages below it that are still its continuation. A read that failed leaves what an earlier one found, and says why when there was none.
 func (h *GitHistoryState) applyFirst(sc historyScope, page []protocol.GitCommit, err error) {
 	if sc != h.scope(sc.cwd) {
 		// Read for the other choice of branches; the read for this one is on its way.
@@ -83,7 +84,8 @@ func (h *GitHistoryState) applyFirst(sc historyScope, page []protocol.GitCommit,
 		loaded = h.app.GitCommits.GetUntracked()
 	}
 	if err != nil {
-		if len(loaded) == 0 {
+		if sc != h.of {
+			h.of = historyScope{}
 			h.app.GitCommits.Set(nil)
 			h.Error.Set(locales.GitCommitsReadFailed(h.app.Scope, h.app.failureReason(err)))
 		}

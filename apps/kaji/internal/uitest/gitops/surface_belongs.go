@@ -210,8 +210,5 @@ func GitSurfaceBelongsToWorkspace(t *testing.T) {
 	app.Press("id:git-commits-retry")
 	app.WaitFor("id:git-commit-graph >> text:chore: start the shop", 10*time.Second)
 	fixture.ShowDocument(app, "diff")
-	if app.Exists("id:diff-retry") {
-		app.Press("id:diff-retry")
-	}
 	app.WaitFor(file, 10*time.Second)
 }

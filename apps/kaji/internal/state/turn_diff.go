@@ -256,12 +256,13 @@ func (d *DiffReviewState) Shows(req protocol.CheckoutDiffRequest) bool {
 	return reflect.DeepEqual(d.of, req)
 }
 
-// ReadFailed records that req could not be answered. Files it has shown before stay; without any, the pane says why instead of that nothing changed.
+// ReadFailed records that req could not be answered. An answer it had before stays on screen; without one, the pane says why instead of that nothing changed.
 func (d *DiffReviewState) ReadFailed(req protocol.CheckoutDiffRequest, err error) {
 	d.Loading.Set(false)
-	if d.Shows(req) && len(d.app.DiffFiles.GetUntracked()) > 0 {
+	if d.Shows(req) {
 		return
 	}
+	d.of = protocol.CheckoutDiffRequest{}
 	d.app.DiffFiles.Set(nil)
 	d.Error.Set(&protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: locales.DiffReadFailed(d.app.Scope, d.app.failureReason(err))})
 }
