@@ -1043,13 +1043,14 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		}
 	}
 
+	shown := host // host.URL is still filled in below, while the interface runs this
 	s.Scope.Post(func() {
 		// Dials run on their own goroutines, so an older one can get here after the one that replaced it.
 		if seq < s.shownDial {
 			return
 		}
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
-		if s.ActiveHostID.GetUntracked() != host.ID {
+		if s.ActiveHostID.GetUntracked() != shown.ID {
 			s.ConnHelp.Set("")
 			s.ConnError.Set("")
 			s.RefusedHostID.Set("")
@@ -1062,8 +1063,8 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		}
 		s.PairingOffer.Set(nil)
 		s.PairingLink.Set("")
-		s.ActiveHostID.Set(host.ID)
-		s.dialed.Set(host)
+		s.ActiveHostID.Set(shown.ID)
+		s.dialed.Set(shown)
 		s.shownDial = seq
 		s.connStopped = false
 		// While the app keeps trying by itself, a failure stays on screen with its reason until the host answers.
