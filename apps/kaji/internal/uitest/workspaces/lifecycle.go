@@ -578,6 +578,8 @@ func ConfirmedArchiveUndo(t *testing.T) {
 	app.WaitFor("id:archive-confirm-dialog", 10*time.Second)
 	app.Press("id:archive-confirm-delete")
 	app.WaitFor("text:Undo", 10*time.Second)
+	// The waits below may move the clock past the toast's five seconds; the pointer over it holds its timeout.
+	app.Hover("text:Undo")
 	app.WaitForGone(row, 5*time.Second)
 	app.WaitFor("id:agent-conversation >> text:Run shell verification with permission >> nth=0", 5*time.Second)
 	app.Settle()
