@@ -91,7 +91,7 @@ func newWorkspaceRestackCmd() *cobra.Command {
 					r := resp.Restack
 					fmt.Printf("Restacking %s: %d commits since %s, sent to %s (%s)\n", r.Branch, r.OldCommits, cmdutil.ShortRev(r.MergeBase), resp.Agent.Title, resp.Agent.ID)
 					fmt.Printf("Old head %s saved as %s\n", cmdutil.ShortRev(r.OldHead), r.BackupRef)
-					fmt.Printf("See the result with: kaji workspace restacks %s\n", r.WorkspaceID)
+					fmt.Printf("See the result with: kaji workspace restacks %s\n", r.WorkspaceID+cmdutil.OnArg())
 				})
 				return nil
 			})
