@@ -23,7 +23,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -840,12 +839,6 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 	syncDst := core.NewSignal(cx, "")
 	syncHost := core.NewSignal(cx, "")
 	syncStatus := core.NewSignal(cx, "")
-	// Machine status is read when the list is shown, and again as hosts connect.
-	cx.Effect(func() {
-		_ = app.ConnStatus.Get()
-		_ = app.RemoteWorkspaces.Get()
-		cx.Untrack(app.Resources.RefreshHostMachines)
-	})
 
 	runDirSync := func(direction string) {
 		cl := app.Client()
@@ -876,6 +869,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.Group{
+		settingItem(cx, app, "hosts.nodes", settingsNodes(cx, app)),
 		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsHosts),
 			Children: []core.Node{
@@ -887,17 +881,8 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 							return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), settingsHostRow(cx, app, "settings-hosts-"+h.ID, item, true, func() { settingsOpenDetail(app, settingsHostPage+h.ID) }))
 						}
 						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), motion.FormRow{
-							Title: h.Name,
-							DetailFunc: func() string {
-								hm, ok := app.Resources.Machines.Get()[h.ID]
-								switch {
-								case ok && hm.Status != nil:
-									return h.URL + "\n" + usageview.MachineSummary(cx, *hm.Status)
-								case ok && hm.NeedsUpdate:
-									return h.URL + "\n" + locales.MachineNeedsUpdate(cx)
-								}
-								return h.URL
-							},
+							Title:  h.Name,
+							Detail: h.URL,
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
