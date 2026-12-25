@@ -93,6 +93,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 }
 
 func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) }
+func TestKajiAttachmentsSentAlone(t *testing.T)    { chat.AttachmentsSentAlone(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
@@ -147,6 +148,7 @@ func TestKajiUpdateChannel(t *testing.T)                   { hosts.UpdateChannel
 func TestKajiUpdateChannelNeedsAnAppcast(t *testing.T)     { hosts.UpdateChannelNeedsAnAppcast(t) }
 func TestKajiHostResourcesVisualAcceptance(t *testing.T)   { hosts.HostResourcesVisualAcceptance(t) }
 func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) { hosts.KeepAgentsAliveVisualAcceptance(t) }
+func TestKajiQuitAsksAboutSubagents(t *testing.T)          { hosts.QuitAsksAboutSubagents(t) }
 func TestKajiNoticesPopoverClosesWithBell(t *testing.T)    { hosts.NoticesPopoverClosesWithBell(t) }
 func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	hosts.LiveWorkspaceMirrorVisualAcceptance(t)
@@ -312,6 +314,7 @@ func TestKajiWorktreeSharedDirsAtRiskVisual(t *testing.T) {
 func TestKajiWorktreeLifecycleVisualAcceptance(t *testing.T) {
 	workspaces.WorktreeLifecycleVisualAcceptance(t)
 }
+func TestKajiWorktreeRemovalTold(t *testing.T) { workspaces.WorktreeRemovalTold(t) }
 
 func TestKajiOutsideAgentMCPAccess(t *testing.T) { agents.OutsideAgentMCPAccess(t) }
 
