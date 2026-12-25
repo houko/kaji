@@ -70,6 +70,7 @@ func TestTimelineWriterStreamsWithoutDuplicates(t *testing.T) {
 	send(asst, "Hel", "Hel")
 	send(asst, "Hello", "lo")
 	send(asst, "Hello", "") // finalize snapshot must not reprint
+	send(protocol.TimelineRow{Sequence: 4, Retired: true, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage}}, "[Steer] taken back", "")
 	tool := protocol.TimelineRow{Sequence: 6, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Bash", ToolStatus: protocol.ToolCallRunning}}
 	tw.handle(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, Row: &tool})
 	tw.handle(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, Row: &tool})

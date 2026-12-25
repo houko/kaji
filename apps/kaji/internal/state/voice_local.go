@@ -38,7 +38,7 @@ func (s *AppState) initLocalVoice(cx *core.Scope) {
 				return
 			}
 			in.Cancel()
-			run.rollback(s)
+			run.draft.undo()
 			reset()
 		}
 		stop := func(commit bool) {
@@ -59,8 +59,7 @@ func (s *AppState) initLocalVoice(cx *core.Scope) {
 				return
 			}
 			ctx, cancel := context.WithCancel(parent)
-			draft := s.ComposerDraft.GetUntracked()
-			r := &localDictation{cancel: cancel, base: draft, preview: draft, voiceMode: s.VoiceModeEnabled.GetUntracked(), target: s.Chat.ActiveDraftKey()}
+			r := &localDictation{cancel: cancel, draft: s.newDictationDraft()}
 			run = r
 			starting = true
 			s.Speech.stopLocal = stop
@@ -143,28 +142,14 @@ func (s *AppState) initLocalVoice(cx *core.Scope) {
 }
 
 type localDictation struct {
-	cancel             context.CancelFunc
-	base, preview      string
-	target             string
-	voiceMode, started bool
+	cancel  context.CancelFunc
+	draft   *dictationDraft
+	started bool
 }
 
-// Only overwrite the preview this recording still owns. A user edit, send or conversation switch takes precedence.
+// current reports whether the recording may go on (tracked).
 func (r *localDictation) current(s *AppState) bool {
-	return !s.VoiceMuted.Get() && s.Chat.draftKey() == r.target && s.ComposerDraft.Get() == r.preview
-}
-
-func (r *localDictation) rollback(s *AppState) {
-	draft := s.Chat.Draft(r.target)
-	if draft.Text != r.preview || r.preview == r.base {
-		return
-	}
-	if text, _ := s.Chat.live(r.target); text != nil {
-		text.Set(r.base)
-	} else {
-		draft.Text = r.base
-		s.Chat.put(r.target, draft)
-	}
+	return !s.VoiceMuted.Get() && r.draft.live()
 }
 
 func (r *localDictation) partial(s *AppState, text string, level float32) {
@@ -172,20 +157,13 @@ func (r *localDictation) partial(s *AppState, text string, level float32) {
 	s.Speech.LocalStatus.Set("")
 	s.Speech.Phase.Set(VoicePhaseListening)
 	s.VoiceLevel.Set(level)
-	s.VoiceLiveTranscript.Set(text)
-	if !r.voiceMode {
-		r.preview = r.base
-		if text != "" {
-			r.preview = strings.TrimSpace(r.base + " " + text)
-		}
-		s.ComposerDraft.Set(r.preview)
-	}
+	s.partialTranscript(r.draft, text)
 }
 
 func (r *localDictation) commit(s *AppState, text string) {
 	if strings.TrimSpace(text) == "" {
-		r.rollback(s)
+		r.draft.undo()
 		return
 	}
-	s.deliverTranscript(r.base, text, r.voiceMode)
+	s.deliverTranscript(r.draft, text)
 }

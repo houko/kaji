@@ -2,12 +2,15 @@ package state
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 // Bind the keychain entry to the endpoint as well as the host ID. Editing a saved address must not redirect a credential.
@@ -150,6 +153,36 @@ func helloRefused(err error) bool {
 	return slices.ContainsFunc([]string{"authentication", "password required", "device credential", "invitation"}, func(s string) bool { return strings.Contains(text, s) })
 }
 
+// dialNeedsUser reports whether dialing host again cannot help before the user does something: the computer does not take the credential, or ssh, whose words cause carries, cannot sign in or found another host key. The credential of this computer's own daemon is read again for each dial, so a refusal there can pass by itself.
+func dialNeedsUser(host HostEntry, err, cause error) bool {
+	var mismatch *protocol.ProtocolMismatchError
+	if host.IsLocal || errors.As(err, &mismatch) {
+		return false
+	}
+	if helloRefused(err) {
+		return true
+	}
+	if host.Transport != HostTransportSSH {
+		return false
+	}
+	code, _ := sshtunnel.ClassifySSHFailure(cause.Error())
+	return code == sshtunnel.ErrAuthFailed || code == sshtunnel.ErrHostKeyChanged
+}
+
+// sshHelp says what brings an SSH host back when ssh itself failed for a reason the user can fix, or "".
+func (s *AppState) sshHelp(host HostEntry, cause error) string {
+	if host.Transport != HostTransportSSH {
+		return ""
+	}
+	switch code, _ := sshtunnel.ClassifySSHFailure(cause.Error()); code {
+	case sshtunnel.ErrAuthFailed:
+		return locales.HostSetupErrAuth(s.Scope)
+	case sshtunnel.ErrHostKeyChanged:
+		return locales.HostSetupErrHostKey(s.Scope)
+	}
+	return ""
+}
+
 // abandonPairing gives up pairing host again after its computer refused the code of dial seq, and reports whether there was such a pairing.
 func (s *AppState) abandonPairing(host HostEntry, seq uint64) bool {
 	s.mu.Lock()
@@ -174,7 +207,10 @@ func (s *AppState) savedHost(id string) (HostEntry, bool) {
 func (s *AppState) DialedHost() HostEntry { return s.dialed.Get() }
 
 // Reconnect dials the current computer again.
-func (s *AppState) Reconnect() {
+func (s *AppState) Reconnect() { s.redial(0) }
+
+// redial dials the current computer again; attempt is 0 when the user asks for it.
+func (s *AppState) redial(attempt int) {
 	id := s.ActiveHostID.GetUntracked()
 	host, saved := s.savedHost(id)
 	s.mu.Lock()
@@ -184,6 +220,6 @@ func (s *AppState) Reconnect() {
 		host = s.dialed.GetUntracked()
 	}
 	if id != "" && host.ID == id {
-		go s.ConnectHost(host)
+		go s.connectHostAttempt(host, attempt)
 	}
 }
