@@ -21,14 +21,14 @@ func (s *AppState) TrackWorkspaceTab(workspaceID string) {
 	if workspaceID == "" {
 		return
 	}
-	s.OpenWorkspaceTabs.Update(func(tabs []string) []string {
-		for _, id := range tabs {
-			if id == workspaceID {
-				return tabs
-			}
-		}
-		return append(append([]string(nil), tabs...), workspaceID)
-	})
+	tabs := s.OpenWorkspaceTabs.GetUntracked()
+	if slices.Contains(tabs, workspaceID) {
+		return
+	}
+	next := make([]string, len(tabs)+1)
+	copy(next, tabs)
+	next[len(tabs)] = workspaceID
+	s.OpenWorkspaceTabs.Set(next)
 }
 
 // CloseWorkspaceTab removes a workspace from the open workspace tab bar.

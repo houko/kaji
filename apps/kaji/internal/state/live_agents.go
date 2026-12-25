@@ -55,10 +55,11 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 		wsFlagAway
 	)
 	var (
-		wsFlags map[string]uint8
-		live    map[string]protocol.SessionSnapshot
-		at      map[string]int
-		out     []liveSession
+		wsFlagsBuilt bool
+		wsFlags      map[string]uint8
+		liveIdx      map[string]int
+		at           map[string]int
+		out          []liveSession
 	)
 	for i := range sessions {
 		a := &sessions[i]
@@ -69,8 +70,8 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 		if kind == AttentionIdle {
 			continue
 		}
-		if wsFlags == nil && len(workspaces) > 0 {
-			wsFlags = make(map[string]uint8, len(workspaces))
+		if !wsFlagsBuilt && len(workspaces) > 0 {
+			wsFlagsBuilt = true
 			for j := range workspaces {
 				w := &workspaces[j]
 				var f uint8
@@ -81,11 +82,17 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 					f |= wsFlagAway
 				}
 				if f != 0 {
+					if wsFlags == nil {
+						wsFlags = make(map[string]uint8, 8)
+					}
 					wsFlags[w.ID] = f
 				}
 			}
 		}
-		flags := wsFlags[a.WorkspaceID]
+		var flags uint8
+		if wsFlags != nil {
+			flags = wsFlags[a.WorkspaceID]
+		}
 		if flags&wsFlagAway != 0 {
 			continue
 		}
@@ -99,22 +106,67 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 		case a.TurnStartedAt != nil:
 			since = *a.TurnStartedAt
 		}
-		top := *a
+		top := a
 		if a.ParentSessionID != "" {
-			if live == nil {
-				live = make(map[string]protocol.SessionSnapshot, len(sessions))
+			if liveIdx == nil {
+				liveIdx = make(map[string]int, len(sessions))
 				for j := range sessions {
 					if !sessions[j].Archived {
-						live[sessions[j].ID] = sessions[j]
+						liveIdx[sessions[j].ID] = j
 					}
 				}
 			}
-			top = topSession(live, top)
+			cur := i
+			var visited [8]int
+			visited[0] = i
+			nVis := 1
+			var overflow map[int]struct{}
+			for {
+				pid := sessions[cur].ParentSessionID
+				if pid == "" {
+					break
+				}
+				pIdx, ok := liveIdx[pid]
+				if !ok {
+					break
+				}
+				seen := false
+				if overflow != nil {
+					_, seen = overflow[pIdx]
+					if !seen {
+						overflow[pIdx] = struct{}{}
+					}
+				} else {
+					for j := 0; j < nVis; j++ {
+						if visited[j] == pIdx {
+							seen = true
+							break
+						}
+					}
+					if !seen {
+						if nVis < len(visited) {
+							visited[nVis] = pIdx
+							nVis++
+						} else {
+							overflow = make(map[int]struct{}, 16)
+							for j := 0; j < nVis; j++ {
+								overflow[visited[j]] = struct{}{}
+							}
+							overflow[pIdx] = struct{}{}
+						}
+					}
+				}
+				if seen {
+					break
+				}
+				cur = pIdx
+			}
+			top = &sessions[cur]
 		}
 		it := liveSession{
 			ServerID: serverID,
 			ID:       top.ID,
-			Title:    liveTitleWithKind(a, &top, kind),
+			Title:    liveTitleWithKind(a, top, kind),
 			Kind:     kind,
 			Since:    since,
 			Muted:    flags&wsFlagMuted != 0 || a.IsMuted(now) || (top.ID != a.ID && top.IsMuted(now)),

@@ -320,8 +320,12 @@ func (d *DiffReviewState) Retry() {
 // clear forgets the diff shown, which another one is about to replace.
 func (d *DiffReviewState) clear() {
 	d.of = protocol.CheckoutDiffRequest{}
-	d.app.DiffFiles.Set(nil)
-	d.Error.Set(nil)
+	if len(d.app.DiffFiles.GetUntracked()) > 0 {
+		d.app.DiffFiles.Set(nil)
+	}
+	if d.Error.GetUntracked() != nil {
+		d.Error.Set(nil)
+	}
 	d.Loading.Set(true)
 }
 
