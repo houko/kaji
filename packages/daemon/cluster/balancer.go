@@ -40,6 +40,9 @@ const (
 	scriptsTimeout = 3 * time.Second
 	// trialPeriod is how long a new daemon counts as unproven: when it crashes within it, the previous one comes back.
 	trialPeriod = 10 * time.Minute
+	// maxCrashes is how many times within crashPeriod a crashed daemon is started again. After that the balancer ends too, for the service manager to deal with.
+	maxCrashes  = 5
+	crashPeriod = 10 * time.Minute
 	// maxSocketPath keeps socket paths within the limit of the platform with the shortest one (104 bytes on macOS).
 	maxSocketPath = 92
 )
@@ -119,6 +122,8 @@ type Balancer struct {
 		binary, previous string
 		until            time.Time
 	}
+	// crashes are the times of the crashes within the last crashPeriod after which the same daemon was started again. Guarded by change.
+	crashes []time.Time
 	// ready is the binary that passed its readiness check last, so one that waits for a busy daemon does not repeat it every time. Guarded by change.
 	ready string
 	// lost delivers an active member that ended.
@@ -251,7 +256,15 @@ func (b *Balancer) goOn(ctx context.Context, m *member) error {
 	b.trial.binary = ""
 	b.mu.Unlock()
 	if previous == "" {
-		return crash
+		// Nothing else may be there to start it again, and the turns and terminals in the workers wait for a daemon.
+		now := time.Now()
+		b.crashes = slices.DeleteFunc(b.crashes, func(at time.Time) bool { return now.Sub(at) > crashPeriod })
+		if len(b.crashes) >= maxCrashes {
+			return crash
+		}
+		b.crashes = append(b.crashes, now)
+		b.opts.Log.Error("the daemon crashed; starting it again", "err", crash)
+		return b.launch(ctx, m.binary)
 	}
 	b.opts.Log.Error("the new daemon crashed; going back to the previous one", "err", crash, "binary", previous)
 	if b.opts.RolledBack != nil {
