@@ -467,11 +467,6 @@ func (m *Manager) Deliver(req protocol.SendSessionMessageRequest) (DeliveryRecei
 		src = &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindMessage, SessionID: sender.ID, Title: sender.Title}
 		m.markReported(sender, target.ID)
 	}
-	// Subscribe before dispatch so a turn that ends at once is still reported; a message that is not delivered takes its subscription back.
-	subID := ""
-	if src != nil && req.NotifyOnFinish {
-		subID = m.SubscribeFinish(src.SessionID, target.ID)
-	}
 
 	running := target.Status == protocol.SessionStatusRunning || target.Status == protocol.SessionStatusInitializing
 	canSteer := m.providerCanSteer(target.Provider)
@@ -489,9 +484,6 @@ func (m *Manager) Deliver(req protocol.SendSessionMessageRequest) (DeliveryRecei
 		}
 		return m.deliverMessage(req, messageID, src)
 	})
-	if err != nil && subID != "" {
-		m.dropSubscription(subID)
-	}
 	receipt.Session = snap
 	if err == nil && src != nil {
 		// Each delivery allocates its own src, and a queued entry keeps that pointer, so pointer identity finds this message's entry.
@@ -542,6 +534,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved
+		m.followMessage(req, src)
 	}
 	la.mu.Unlock()
 	if err != nil {
@@ -746,6 +739,13 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(sub)
 	return sub.ID
+}
+
+// followMessage subscribes the sender of a message that asked for it. It runs under the recipient's lock as the message joins its work: before that the end of an earlier turn would use the subscription up, and later the message's own turn could already be over.
+func (m *Manager) followMessage(req protocol.SendSessionMessageRequest, src *protocol.SessionMessageSource) {
+	if src != nil && req.NotifyOnFinish {
+		m.SubscribeFinish(src.SessionID, req.SessionID)
+	}
 }
 
 // FinishSubscriptions lists the subscriptions where sessionID is the caller.

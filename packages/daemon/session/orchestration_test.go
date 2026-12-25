@@ -4,6 +4,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -354,6 +355,34 @@ func TestSubscriptionMadeAsATurnEndsHearsTheNextOne(t *testing.T) {
 	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: child.ID, Text: "second"})
 	<-told
 	if rows := finishRows(t, mgr, lead.ID); len(rows) != 1 || !strings.Contains(rows[0].Item.Detail.Output, "done: second") {
+		t.Fatalf("the lead heard %+v about the work it gave", rows)
+	}
+}
+
+// A message may reach its session late, as when a session on another computer it refers to is looked up first. A turn that ends meanwhile is not the work its sender asked about.
+func TestSubscriptionOfAMessageOnItsWayHearsItsOwnTurn(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	lead, child := createChild(t, mgr, "", "Lead"), createChild(t, mgr, "", "Alpha")
+	told := make(chan struct{}, 2)
+	mgr.Subscribe("caller", Listener{OnTurnSettled: func(ev TurnSettled) {
+		if ev.Session.ID == child.ID {
+			told <- struct{}{}
+		}
+	}})
+	sp.gate(child.ID)
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: child.ID, Text: "first"})
+	waitStarted(t, sp, child.ID)
+	mgr.SetRemoteSessions(&fakeHosts{local: "kaji-self", reply: func(string, any, any) error {
+		sp.release(child.ID)
+		<-told
+		return errors.New("not connected")
+	}})
+	if _, err := mgr.Deliver(protocol.SendSessionMessageRequest{SessionID: child.ID, Text: "second", SourceSessionID: lead.ID, NotifyOnFinish: true,
+		Attachments: []protocol.SessionAttachment{{Type: protocol.AttachmentSessionRef, Path: protocol.SessionRef("kaji-other", "se-far")}}}); err != nil {
+		t.Fatal(err)
+	}
+	<-told
+	if rows := finishRows(t, mgr, lead.ID); len(rows) != 1 || strings.Contains(rows[0].Item.Detail.Output, "done: first") {
 		t.Fatalf("the lead heard %+v about the work it gave", rows)
 	}
 }
