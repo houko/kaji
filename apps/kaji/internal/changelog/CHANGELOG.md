@@ -20,6 +20,7 @@ Agents you manage are now called sessions.
 - A message sent into a running turn that was not read there no longer stays in the chat twice when the app was away meanwhile.
 - A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
 - The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
+- When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
