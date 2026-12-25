@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -576,7 +577,9 @@ func TestCLIAgentMoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	proxy, release = slowProxy(t, other.Addr())
-	defer close(release)
+	var released sync.Once
+	reopen := func() { released.Do(func() { close(release) }) }
+	defer reopen()
 	if _, err = f.cl.AddHubHost(f.ctx, protocol.ConnectedHost{Name: "Second Server", URL: strings.Replace(other.WSURL(), other.Addr(), proxy, 1)}); err != nil {
 		t.Fatal(err)
 	}
@@ -590,6 +593,7 @@ func TestCLIAgentMoves(t *testing.T) {
 		i := slices.IndexFunc(list, func(m protocol.AgentMoveSnapshot) bool { return m.ID != mv.ID && m.Phase == protocol.AgentMoveSending })
 		return i >= 0 && f.cl.CancelAgentMove(f.ctx, list[i].ID) == nil
 	})
+	reopen()
 	if err := <-copied; err == nil || !strings.Contains(err.Error(), "was canceled") {
 		t.Fatalf("a canceled copy ended with %v", err)
 	}
