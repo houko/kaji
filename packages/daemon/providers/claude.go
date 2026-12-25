@@ -64,7 +64,7 @@ func (c *ClaudeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshot
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
-		Models:         claudeManifestModels(),
+		Models:         claudeAliasModels(),
 		Controls:       claudeControls(),
 	}
 }
@@ -121,6 +121,11 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 		args = append(args, "--permission-mode", "plan")
 	case "full-access":
 		args = append(args, "--permission-mode", "bypassPermissions")
+	default:
+		// EveryAPI's saved dangerous mode adds --dangerously-skip-permissions to a launch that names no permission mode.
+		if everyAPITool(req.Launch.Command) == "claude" {
+			args = append(args, "--permission-mode", "default")
+		}
 	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)

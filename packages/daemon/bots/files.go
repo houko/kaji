@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -56,7 +57,7 @@ func EnsureBotFiles(dir, soul, initialMemory string) error {
 	}
 	soulPath := filepath.Join(dir, soulFileName)
 	if _, err := os.Stat(soulPath); errors.Is(err, os.ErrNotExist) {
-		if err := os.WriteFile(soulPath, []byte(soul), 0o600); err != nil {
+		if err := config.WriteFileAtomic(soulPath, []byte(soul), 0o600); err != nil {
 			return err
 		}
 	}
@@ -65,7 +66,7 @@ func EnsureBotFiles(dir, soul, initialMemory string) error {
 		if initialMemory == "" {
 			initialMemory = "# Memory\n\n- Long-term facts, owner preferences, and learned context live here.\n"
 		}
-		if err := os.WriteFile(memPath, []byte(initialMemory), 0o600); err != nil {
+		if err := config.WriteFileAtomic(memPath, []byte(initialMemory), 0o600); err != nil {
 			return err
 		}
 	}
@@ -149,7 +150,7 @@ func WriteSoul(dir, content string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, soulFileName), []byte(content), 0o600)
+	return config.WriteFileAtomic(filepath.Join(dir, soulFileName), []byte(content), 0o600)
 }
 
 // WriteMemory writes MEMORY.md, optionally saving the previous copy and diff summary for Undo.
@@ -164,12 +165,12 @@ func WriteMemory(dir, content string, saveBackup bool) (string, error) {
 	}
 	diffSummary := computeLineDiffSummary(prev, content)
 	if saveBackup && prev != content {
-		if err := os.WriteFile(filepath.Join(dir, memoryPrevFileName), []byte(prev), 0o600); err != nil {
+		if err := config.WriteFileAtomic(filepath.Join(dir, memoryPrevFileName), []byte(prev), 0o600); err != nil {
 			return "", err
 		}
-		_ = os.WriteFile(filepath.Join(dir, memoryDiffFileName), []byte(diffSummary), 0o600)
+		_ = config.WriteFileAtomic(filepath.Join(dir, memoryDiffFileName), []byte(diffSummary), 0o600)
 	}
-	if err := os.WriteFile(memPath, []byte(content), 0o600); err != nil {
+	if err := config.WriteFileAtomic(memPath, []byte(content), 0o600); err != nil {
 		return "", err
 	}
 	return diffSummary, nil
@@ -185,7 +186,7 @@ func UndoMemory(dir string) error {
 		}
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, memoryFileName), data, 0o600); err != nil {
+	if err := config.WriteFileAtomic(filepath.Join(dir, memoryFileName), data, 0o600); err != nil {
 		return err
 	}
 	_ = os.Remove(prevPath)
@@ -210,7 +211,7 @@ func WriteMemoryTopic(dir, rawSlug, content string) (string, error) {
 		}
 		return slug, nil
 	}
-	return slug, os.WriteFile(target, []byte(content), 0o600)
+	return slug, config.WriteFileAtomic(target, []byte(content), 0o600)
 }
 
 // WriteSkill creates or updates skills/<slug>/SKILL.md inside the bot folder.
@@ -229,7 +230,7 @@ func WriteSkill(dir, rawSlug, content string) (string, error) {
 	if err := os.MkdirAll(skillDir, 0o700); err != nil {
 		return "", err
 	}
-	return slug, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o600)
+	return slug, config.WriteFileAtomic(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o600)
 }
 
 func computeLineDiffSummary(before, after string) string {

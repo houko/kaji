@@ -261,7 +261,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[gr
 							Children: []core.Node{
 								core.Text{
 									ContentFunc: func() string { return strconv.Itoa(badgeFn()) },
-									Style:       core.Style{FontSize: 10.5, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
+									Style:       core.Style{FontSize: 10.5, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.OnAccent),
 								},
 							},
 						}

@@ -334,19 +334,21 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		if err := sess.Prompt(ctx, prompt); err != nil {
 			return turn.result(info.Cursor), err
 		}
+		turn.undelivered = nil
 		late, err := turn.wait(ctx, sess)
 		if err != nil {
 			return turn.result(info.Cursor), err
 		}
-		if late == "" {
+		if len(late) == 0 {
 			return turn.result(info.Cursor), nil
 		}
+		turn.undelivered = late
 		// The message arrived as the agent was finishing, so it gets an answer of its own.
 		// The run is over but may not have let go of the session yet; Abort returns once it has.
 		if err := sess.Abort(ctx); err != nil {
 			return turn.result(info.Cursor), err
 		}
-		prompt = agent.Prompt{Text: late}
+		prompt = agent.Prompt{Text: strings.Join(late, "\n\n")}
 	}
 }
 
@@ -356,6 +358,8 @@ type kajiTurn struct {
 	sink    EventSink
 	stop    context.CancelFunc
 	settled chan bool // whether the run was aborted
+	// undelivered are the messages sent during the turn that the agent did not get.
+	undelivered []string
 
 	mu       sync.Mutex
 	tools    map[string]*protocol.ToolCallDetail
@@ -369,10 +373,15 @@ type kajiTurn struct {
 }
 
 // wait returns once the agent settles. late holds messages that came too late for the run.
-func (t *kajiTurn) wait(ctx context.Context, sess agent.Session) (late string, err error) {
+func (t *kajiTurn) wait(ctx context.Context, sess agent.Session) (late []string, err error) {
 	steerer, _ := sess.(agent.Steerer)
 	steer := t.req.SteerCh
 	var missed []string
+	defer func() {
+		if err != nil {
+			t.undelivered = missed
+		}
+	}()
 	for {
 		select {
 		case text, ok := <-steer:
@@ -390,18 +399,18 @@ func (t *kajiTurn) wait(ctx context.Context, sess agent.Session) (late string, e
 			actx, cancel := context.WithTimeout(context.Background(), kajiAbortTimeout)
 			defer cancel()
 			_ = sess.Abort(actx)
-			return "", ctx.Err()
+			return nil, ctx.Err()
 		case <-t.settled:
 			if err := ctx.Err(); err != nil {
-				return "", err
+				return nil, err
 			}
 			t.mu.Lock()
 			failure := t.failure
 			t.mu.Unlock()
 			if failure != "" {
-				return "", errors.New(failure)
+				return nil, errors.New(failure)
 			}
-			return strings.Join(missed, "\n\n"), nil
+			return missed, nil
 		}
 	}
 }
@@ -414,6 +423,7 @@ func (t *kajiTurn) result(cursor string) TurnResult {
 		Persistence: &protocol.AgentPersistenceHandle{Provider: protocol.KajiAgentProviderID, SessionID: cursor},
 		Usage:       &usage,
 		LastText:    t.lastText,
+		Undelivered: t.undelivered,
 	}
 }
 

@@ -30,6 +30,10 @@ type profileProvider struct {
 	turns  Provider
 	conf   protocol.ProviderUserConf
 	launch LaunchOverride
+	// launchErr is why the launch cannot work here at all.
+	launchErr error
+	// routed marks a built-in EveryAPI profile, which runs the adapter of the provider it extends.
+	routed bool
 
 	// ctx is the owning registry's lifetime; probes stop when it is canceled.
 	ctx         context.Context
@@ -98,6 +102,9 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 		snap.Extends = p.conf.Extends
 		snap.Source = "custom"
 	}
+	if p.routed {
+		p.describeEveryAPI(&snap)
+	}
 	snap.Enabled = !p.conf.Disabled
 	if len(p.launch.Command) > 0 {
 		bin, _, ok := p.launch.resolve("", "")
@@ -108,6 +115,10 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 			snap.Version = probeBinaryVersion(ctx, bin)
 		} else {
 			snap.Status = protocol.ProviderStatusUnavailable
+		}
+		if err := p.everyAPIProblem(ok); err != nil {
+			snap.Status = protocol.ProviderStatusUnavailable
+			snap.Error = err.Error()
 		}
 	}
 
@@ -129,7 +140,16 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 		snap.CatalogError = errText
 	}
 
-	snap.Models = applyProfileModels(snap.Models, p.conf.Models, p.conf.AdditionalModels)
+	describe := func(string) (protocol.AgentModelDefinition, bool) { return protocol.AgentModelDefinition{}, false }
+	if d, ok := p.base.(ModelDescriber); ok {
+		describe = d.DescribeModel
+	}
+	snap.Models = applyProfileModels(snap.Models, p.conf.Models, p.conf.AdditionalModels, describe)
+	if id := p.conf.DefaultModel; id != "" && len(p.conf.Models) == 0 && findModel(snap.Models, id) == nil {
+		if md, ok := describe(id); ok {
+			snap.Models = append(snap.Models, md)
+		}
+	}
 	for i := range snap.Models {
 		snap.Models[i].Provider = p.id
 		if p.conf.DefaultModel != "" {
@@ -152,13 +172,22 @@ func hasMode(modes []protocol.AgentMode, id string) bool {
 	return false
 }
 
-// applyProfileModels replaces the model list with `models` when set, then merges `additional_models` by id (updating discovered entries in place).
-func applyProfileModels(base []protocol.AgentModelDefinition, models, additional []protocol.ProviderProfileModel) []protocol.AgentModelDefinition {
+// applyProfileModels replaces the model list with `models` when set, then merges `additional_models` by id (updating discovered entries in place). describe fills in models that base does not list.
+func applyProfileModels(base []protocol.AgentModelDefinition, models, additional []protocol.ProviderProfileModel, describe func(string) (protocol.AgentModelDefinition, bool)) []protocol.AgentModelDefinition {
+	known := func(id string) *protocol.AgentModelDefinition {
+		if m := findModel(base, id); m != nil {
+			return m
+		}
+		if m, ok := describe(id); ok {
+			return &m
+		}
+		return nil
+	}
 	var out []protocol.AgentModelDefinition
 	if len(models) > 0 {
 		out = make([]protocol.AgentModelDefinition, 0, len(models))
 		for _, m := range models {
-			out = append(out, profileModelDefinition(m, findModel(base, m.ID)))
+			out = append(out, profileModelDefinition(m, known(m.ID)))
 		}
 	} else {
 		out = append(out, base...)
@@ -173,7 +202,7 @@ func applyProfileModels(base []protocol.AgentModelDefinition, models, additional
 			}
 		}
 		if !replaced {
-			out = append(out, profileModelDefinition(m, findModel(base, m.ID)))
+			out = append(out, profileModelDefinition(m, known(m.ID)))
 		}
 	}
 	hasDefault := false
@@ -326,6 +355,9 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	if p.conf.Disabled {
 		return TurnResult{}, fmt.Errorf("provider %q is disabled in settings", p.id)
 	}
+	if p.launchErr != nil {
+		return TurnResult{}, p.launchErr
+	}
 	req.Launch = p.launch
 	req.Options = MergeProviderOptions(p.conf.Options, req.Options)
 	res, err := p.turns.RunTurn(ctx, req, sink)
@@ -337,7 +369,7 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 
 func (p *profileProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	// A derived profile shares its base provider's session store; listing it again would duplicate every session. Each bot has a conversation of its own.
-	if p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID {
+	if p.routed || p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID {
 		return nil, nil
 	}
 	list, err := p.base.ListSessions(ctx, cwd)
