@@ -120,6 +120,26 @@ paneBrowser:
   message: ブラウザ
 paneScripts:
   message: スクリプト
+paneRepository:
+  message: "リポジトリ"
+repositoryUnavailable:
+  message: "このワークスペースにはリポジトリビューがありません"
+repositoryAgentTitle:
+  message: "エージェントが作業中です"
+repositoryAgentDesc:
+  message: "{agents} がこのチェックアウトで実行中です。この操作はファイルまたは履歴を変更します。"
+repositoryAgentContinue:
+  message: "続行する"
+repositoryAgentHeld:
+  message: "エージェントが作業中のため実行しませんでした"
+repositoryFileChanged:
+  message: "その間にファイルが変更されたため、書き込みませんでした"
+repositoryStashLeft:
+  message: "接続が切れました。未コミットの変更が見当たらない場合は、最新のスタッシュを確認してください"
+repositoryOutsideWorkspace:
+  message: "{path} はこのワークスペースのフォルダーの外にあります"
+repositoryNoWorkspace:
+  message: "{path} を開いているワークスペースはありません"
 paneFiles:
   message: ファイル
 paneNewTab:
@@ -3907,6 +3927,8 @@ daemonBusyKilnJobs:
   message: "Kiln ジョブ {count} 件"
 daemonBusyOAuthFlows:
   message: "OAuth 認証 {count} 件"
+daemonBusyGitCommands:
+  message: "Git コマンド {count} 件"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:

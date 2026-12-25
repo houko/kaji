@@ -51,6 +51,14 @@ func (d *Daemon) computeSubscribedDiff(ctx context.Context, req protocol.Checkou
 	return d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace, FromRef: req.FromRef, ToRef: req.ToRef})
 }
 
+// answer is what the subscriber is sent of its diff.
+func (s *checkoutDiffSub) answer(diff protocol.CheckoutDiffResponse) protocol.CheckoutDiffResponse {
+	if s.req.ChangesOnly {
+		diff.Files = nil
+	}
+	return diff
+}
+
 // subscribeCheckoutDiff registers a subscription, returns the initial diff, and starts watching its checkout.
 func (d *Daemon) subscribeCheckoutDiff(ctx context.Context, client *wsClient, req protocol.CheckoutDiffSubscribeRequest) (protocol.CheckoutDiffSubscribeResponse, error) {
 	if req.Cwd == "" {
@@ -95,7 +103,7 @@ func (d *Daemon) subscribeCheckoutDiff(ctx context.Context, client *wsClient, re
 	if startTicker {
 		go d.runDiffFallbackRefresh()
 	}
-	return protocol.CheckoutDiffSubscribeResponse{SubscriptionID: sub.id, Diff: diff}, nil
+	return protocol.CheckoutDiffSubscribeResponse{SubscriptionID: sub.id, Diff: sub.answer(diff)}, nil
 }
 
 func (d *Daemon) unsubscribeCheckoutDiff(client *wsClient, id string) bool {
@@ -146,7 +154,7 @@ func (d *Daemon) refreshCheckoutDiffs(root string) {
 		}
 		reg.mu.Unlock()
 		if changed {
-			d.sendSessionReply(s.client, protocol.MsgCheckoutDiffUpdateEvent, "", protocol.CheckoutDiffUpdate{SubscriptionID: s.id, Diff: diff}, nil)
+			d.sendSessionReply(s.client, protocol.MsgCheckoutDiffUpdateEvent, "", protocol.CheckoutDiffUpdate{SubscriptionID: s.id, Diff: s.answer(diff)}, nil)
 		}
 	}
 }

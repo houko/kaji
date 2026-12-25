@@ -772,6 +772,10 @@ func buildBaseCommandItems(cx *core.Scope, app *state.AppState) []base.CommandIt
 		icon, label := shellkit.PaneMeta(cx, k)
 		out = append(out, base.CommandItem{ID: "pane:" + string(k), Label: label(), Group: panes, Icon: icon()})
 	}
+	if app.RepositoryPaneAvailable() {
+		icon, label := shellkit.PaneMeta(cx, state.PaneRepository)
+		out = append(out, base.CommandItem{ID: "pane:" + string(state.PaneRepository), Label: label(), Keywords: []string{"git", "rebase", "bisect", "blame"}, Group: panes, Icon: icon()})
+	}
 	if app.CanvasAgent() != "" {
 		icon, label := shellkit.PaneMeta(cx, state.PaneCanvas)
 		out = append(out, base.CommandItem{ID: "pane:" + string(state.PaneCanvas), Label: label(), Group: panes, Icon: icon()})
@@ -1296,6 +1300,7 @@ var commandShortcuts = map[string]string{
 	"nav:settings":           "settings.open",
 	"pane:chat":              "pane.chat",
 	"pane:terminal":          "pane.terminal",
+	"pane:repository":        "pane.repository",
 	"pane:editor":            "pane.editor",
 	"pane:diff":              "pane.diff",
 	"pane:git":               "pane.git",

@@ -308,7 +308,7 @@ func (sh *ShellUIState) preferredAgent(wsID string) string {
 // ToolPane reports whether the workspace shows k as a closable tab once opened.
 func ToolPane(k PaneKind) bool {
 	switch k {
-	case PaneDesign, PaneDiff, PaneGit, PaneTerminal, PaneEditor, PaneBrowser, PaneScripts, PaneCanvas:
+	case PaneDesign, PaneDiff, PaneGit, PaneTerminal, PaneEditor, PaneBrowser, PaneScripts, PaneRepository, PaneCanvas:
 		return true
 	}
 	return false

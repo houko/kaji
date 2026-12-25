@@ -386,6 +386,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgScriptOutputReq:       reqWorkspaceRead,
 	protocol.MsgScriptStartReq:        reqWorkspaceWrite,
 	protocol.MsgScriptStopReq:         reqWorkspaceWrite,
+	protocol.MsgGitHostRunReq:         reqWorkspaceWrite,
+	protocol.MsgGitHostReadReq:        reqWorkspaceWrite,
+	protocol.MsgGitHostCancelReq:      reqWorkspaceWrite,
+	protocol.MsgGitHostFileReq:        reqWorkspaceWrite,
 
 	// Daemon and access
 	protocol.MsgDaemonStatusReq:                 reqDaemonRead,

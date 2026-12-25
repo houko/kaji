@@ -120,6 +120,26 @@ paneBrowser:
   message: 浏览器
 paneScripts:
   message: 脚本
+paneRepository:
+  message: "仓库"
+repositoryUnavailable:
+  message: "此工作区没有仓库视图"
+repositoryAgentTitle:
+  message: "有智能体正在这里工作"
+repositoryAgentDesc:
+  message: "{agents} 正在此检出中运行，这个操作会改动它的文件或历史。"
+repositoryAgentContinue:
+  message: "仍然继续"
+repositoryAgentHeld:
+  message: "智能体正在工作，操作未执行"
+repositoryFileChanged:
+  message: "文件在此期间有改动，未写入"
+repositoryStashLeft:
+  message: "连接已断开。如果未提交的改动不见了，请查看最新的贮藏"
+repositoryOutsideWorkspace:
+  message: "{path} 不在此工作区的文件夹内"
+repositoryNoWorkspace:
+  message: "没有打开 {path} 的工作区"
 paneFiles:
   message: 文件
 paneNewTab:
@@ -3907,6 +3927,8 @@ daemonBusyKilnJobs:
   message: "{count} 个 Kiln 任务"
 daemonBusyOAuthFlows:
   message: "{count} 个 OAuth 授权流程"
+daemonBusyGitCommands:
+  message: "{count} 个 Git 命令"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:

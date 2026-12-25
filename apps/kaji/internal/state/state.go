@@ -74,6 +74,8 @@ const (
 	PaneBrowser  PaneKind = "browser"
 	PaneScripts  PaneKind = "scripts"
 	PaneDesign   PaneKind = "design"
+	// PaneRepository shows the whole repository: history, line staging, blame, conflicts, interactive rebase and bisect. Only desktop windows have it (RepositoryPaneAvailable).
+	PaneRepository PaneKind = "repository"
 	// PaneCanvas shows the picture a swarm paints, live (see canvas.go).
 	PaneCanvas PaneKind = "canvas"
 	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
@@ -974,6 +976,16 @@ func (s *AppState) dialing(seq uint64) bool {
 func (s *AppState) Client() *client.Client {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.client
+}
+
+// HostClient is the connection to the host hostID, or nil while the app has none to it.
+func (s *AppState) HostClient(hostID string) *client.Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil || s.clientHostID != hostID {
+		return nil
+	}
 	return s.client
 }
 
