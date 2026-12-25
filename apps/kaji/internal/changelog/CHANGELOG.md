@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- A session that found out something lasting about a project can offer it as a rule for later sessions; it applies only after you review and adopt it.
 - Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.
 - Sidebar and inbox search now accepts multiple words, accents and agent identity fields consistently across desktop, phone and remote-host workspaces.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.

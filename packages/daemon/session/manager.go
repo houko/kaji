@@ -88,6 +88,8 @@ type liveSession struct {
 	waitCheck *time.Timer
 	// titleTried is set once this daemon run tried to generate the session's title after a turn (see titles.go).
 	titleTried bool
+	// ruleTexts are the rules the session proposed in this daemon run, so that it does not offer one again that the user declined (see rules.go).
+	ruleTexts []string
 	// reattaching is set after a daemon restart until everything the agent's worker did meanwhile is applied; prompts wait in the queue until then, and reattachHeld records that one did (see reattach.go).
 	reattaching  bool
 	reattachHeld bool

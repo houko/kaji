@@ -30,6 +30,8 @@ const (
 	SlotMoveProposal
 	// SlotMoved is the selected session, moved to another host and read-only here.
 	SlotMoved
+	// SlotRuleProposal is a rule for the project's later sessions that a session offers, once it is at rest.
+	SlotRuleProposal
 )
 
 // SlotCard is one card of the attention slot: what waits, the session that waits (the zero session for the workspace's git recovery), and since when.
@@ -264,6 +266,9 @@ func slotCardsFromIndices(wsID, selectedID string, sessions []protocol.SessionSn
 		if (moved && a.ID == selectedID) || (!moved && a.MoveProposal != nil) {
 			nCards++
 		}
+		if len(a.RuleProposals) > 0 && a.ActiveTurnID == "" {
+			nCards++
+		}
 	}
 	if failure != nil && failure.WorkspaceID == wsID {
 		nCards++
@@ -298,6 +303,10 @@ func slotCardsFromIndices(wsID, selectedID string, sessions []protocol.SessionSn
 			out = append(out, SlotCard{Key: "moved:" + a.ID, Kind: SlotMoved, Session: *a, Since: a.UpdatedAt})
 		case !moved && a.MoveProposal != nil:
 			out = append(out, SlotCard{Key: "move:" + a.ID, Kind: SlotMoveProposal, Session: *a, Since: a.UpdatedAt})
+		}
+		// One at a time, and not while the session works: nothing waits for the answer.
+		if len(a.RuleProposals) > 0 && a.ActiveTurnID == "" {
+			out = append(out, SlotCard{Key: "rule:" + a.RuleProposals[0].ID, Kind: SlotRuleProposal, Session: *a, Since: a.RuleProposals[0].CreatedAt})
 		}
 	}
 	if failure != nil && failure.WorkspaceID == wsID {

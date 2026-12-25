@@ -358,8 +358,9 @@ func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLi
 
 func TestKajiAddProjectReadyForATask(t *testing.T) { workspaces.AddProjectReadyForATask(t) }
 
-func TestKajiRuleReview(t *testing.T) { workspaces.RuleReview(t) }
-func TestKajiDesign(t *testing.T)     { workspaces.Design(t) }
+func TestKajiRuleReview(t *testing.T)   { workspaces.RuleReview(t) }
+func TestKajiRuleProposal(t *testing.T) { sessions.RuleProposal(t) }
+func TestKajiDesign(t *testing.T)       { workspaces.Design(t) }
 
 func TestKajiDesignLive(t *testing.T) { workspaces.DesignLive(t) }
 

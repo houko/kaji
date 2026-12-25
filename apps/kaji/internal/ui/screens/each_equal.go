@@ -407,6 +407,7 @@ func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.LastAssistantText == b.LastAssistantText &&
 		a.SideChatOf == b.SideChatOf &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
+		slices.Equal(a.RuleProposals, b.RuleProposals) &&
 		equalPtr(a.AutoCompact, b.AutoCompact) &&
 		a.CompactionCount == b.CompactionCount &&
 		a.Muted == b.Muted &&

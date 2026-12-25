@@ -353,6 +353,8 @@ type SessionSnapshot struct {
 	SideChatOf string `json:"sideChatOf,omitempty"`
 	// MoveProposal is a move to another host the session asked for, waiting on the user's confirmation.
 	MoveProposal *SessionMoveProposal `json:"moveProposal,omitempty"`
+	// RuleProposals are rules for the project's later sessions that the session offers, waiting on the user, oldest first.
+	RuleProposals []RuleProposal `json:"ruleProposals,omitempty"`
 	// AutoCompact overrides the daemon's auto-compact default for this session; nil follows it.
 	AutoCompact *AutoCompactSetting `json:"autoCompact,omitempty"`
 	// CompactionCount is how many times the session's provider context was compacted.

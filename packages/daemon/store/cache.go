@@ -625,7 +625,8 @@ func sessionCacheable(a *protocol.SessionSnapshot) bool {
 		a.UsageLimit == nil &&
 		a.Goal == nil &&
 		a.Limits == nil &&
-		a.MoveProposal == nil
+		a.MoveProposal == nil &&
+		len(a.RuleProposals) == 0
 }
 
 func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
