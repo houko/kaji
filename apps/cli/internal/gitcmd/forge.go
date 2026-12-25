@@ -19,9 +19,13 @@ func NewForgeCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "forge", Short: "Inspect pull/merge requests and issues on the repository's forge"}
 	var cwd string
 	cmd.PersistentFlags().StringVar(&cwd, "cwd", "", "Repository path (default: current directory)")
+	cmdutil.AddOnFlag(cmd)
 
 	withClient := func(timeout time.Duration, fn func(ctx context.Context, cl *client.Client, dir string) error) error {
-		dir := checkoutDir(cwd)
+		dir, err := checkoutDir(cwd)
+		if err != nil {
+			return err
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})

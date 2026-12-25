@@ -48,3 +48,18 @@ func TestDeepestWorkspaceFor(t *testing.T) {
 		t.Fatal("unrelated directory matched")
 	}
 }
+
+func TestWorkingDirOnHost(t *testing.T) {
+	FlagOn = "box"
+	defer func() { FlagOn = "" }()
+	for _, dir := range []string{"/srv/app", `C:\src\app`, "c:/src/app", `\\nas\src`} {
+		if got, err := WorkingDir(dir); err != nil || got != dir {
+			t.Errorf("WorkingDir(%q) = %q %v", dir, got, err)
+		}
+	}
+	for _, dir := range []string{"", ".", "app", "~/app", "C:app"} {
+		if got, err := WorkingDir(dir); err == nil {
+			t.Errorf("WorkingDir(%q) = %q", dir, got)
+		}
+	}
+}

@@ -5,8 +5,10 @@ package cmdutil
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/coder/websocket"
@@ -14,6 +16,7 @@ import (
 	"github.com/spf13/pflag"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // FlagOn names the connected host a command acts on through the daemon it dials; empty means that daemon itself.
@@ -22,6 +25,20 @@ var FlagOn string
 // AddOnFlag gives a command group --on. Only a group whose every command goes through DialClient may have it: a command that acts on this computer would ignore it.
 func AddOnFlag(cmd *cobra.Command) {
 	NamedVar(cmd.PersistentFlags(), &FlagOn, "on", "Act on this connected host (ID or name, see kaji host ls) through the daemon")
+}
+
+// OnArg is the --on of the running command with a leading space, for a command it suggests; empty without --on.
+func OnArg() string { return OnHostArg(FlagOn) }
+
+// OnHostArg is the --on that points a suggested command at host, with a leading space; empty for the daemon itself.
+func OnHostArg(host string) string {
+	if host == "" {
+		return ""
+	}
+	if quoted, err := syntax.Quote(host, syntax.LangPOSIX); err == nil {
+		host = quoted
+	}
+	return " --on " + host
 }
 
 // NamedVar adds a flag that names what a command acts on. It refuses a blank value, as an unset shell variable gives, which would otherwise pass for leaving the flag out and make the command act on something else.
@@ -43,11 +60,19 @@ func (v *namedValue) Set(s string) error {
 	return nil
 }
 
-// WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A path for a connected host is sent as written, because this computer's directories mean nothing there.
+var windowsPath = regexp.MustCompile(`^(?:[A-Za-z]:[\\/]|\\\\)`)
+
+// IsWindowsPath reports whether p is an absolute path of a Windows computer, whatever this one runs.
+func IsWindowsPath(p string) bool { return windowsPath.MatchString(p) }
+
+// WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A path for a connected host is sent as written and has to be absolute, because this computer's directories mean nothing there.
 func WorkingDir(explicit string) (string, error) {
 	if FlagOn != "" {
 		if explicit == "" {
 			return "", errors.New("--on needs a directory or workspace of that host, this computer's current directory means nothing there")
+		}
+		if !strings.HasPrefix(explicit, "/") && !IsWindowsPath(explicit) {
+			return "", fmt.Errorf("--on needs an absolute path of that host, not %q", explicit)
 		}
 		return explicit, nil
 	}

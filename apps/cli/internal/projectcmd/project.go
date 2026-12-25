@@ -354,7 +354,7 @@ func respondPermissions(agentRef, reqID string, all bool, build func(last bool) 
 			req.AgentID = a.ID
 			req.PermissionID = p.ID
 			if err := cl.ResolvePermission(ctx, req); err != nil {
-				return fmt.Errorf("respond to %s: %w (use \"kaji permit ls\" to check whether it is still pending)", p.ID, err)
+				return fmt.Errorf("respond to %s: %w (use \"kaji permit ls%s\" to check whether it is still pending)", p.ID, err, cmdutil.OnArg())
 			}
 			results = append(results, permitResult{RequestID: p.ID, AgentID: a.ID, Tool: p.ToolName, Result: result})
 		}
@@ -452,5 +452,6 @@ func NewPermitCmd() *cobra.Command {
 	denyCmd.Flags().BoolVar(&interrupt, "interrupt", false, "Stop the agent after denial")
 
 	cmd.AddCommand(lsCmd, allowCmd, denyCmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

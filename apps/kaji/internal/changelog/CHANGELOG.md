@@ -74,6 +74,7 @@ What changed since the first release.
 - `kaji checkout`, `kaji pr` and `kaji review` do what the Git pane does: stage, discard, commit, stash, pull, push, and open, answer and review pull requests.
 - `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, and marks it read or unread; `kaji profile` creates and edits agent profiles.
 - `kaji file`, `kaji script` and `kaji machine` read and change a workspace's files, follow its scripts and show a computer's load and ports.
+- `--on <host>` lets `kaji run`, `send`, `permit`, `question`, `checkout`, `pr` and most other commands act on a connected computer, also one with a password, and `kaji host waiting` prints the command that answers each agent.
 - `kaji workspace` pins, colors and labels workspaces and sets their environment; `kaji board` edits whole boards, and `kaji arena` starts and settles an arena.
 - `kaji run`, `kaji send` and board cards take pictures and other files with `--image` and `--file`, with or without text, and every agent can now open them.
 - `kaji workspace create --issue` starts an agent on a GitHub, Linear or Jira issue in a worktree of its own.

@@ -303,11 +303,15 @@ func newCheckoutDiscardCmd(cwd *string) *cobra.Command {
 				return err
 			}
 			if !yes {
+				dir, err := checkoutDir(*cwd)
+				if err != nil {
+					return err
+				}
 				what := "the unstaged changes of " + strings.Join(args, ", ")
 				if all {
 					what = "every unstaged change and untracked file"
 				}
-				if !cmdutil.Confirm(fmt.Sprintf("Discard %s in %s? This cannot be undone.", what, checkoutDir(*cwd))) {
+				if !cmdutil.Confirm(fmt.Sprintf("Discard %s in %s? This cannot be undone.", what, dir)) {
 					return errors.New("discard canceled")
 				}
 			}

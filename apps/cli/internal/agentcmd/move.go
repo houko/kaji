@@ -115,7 +115,7 @@ func newAgentMoveCmd(mode string) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&host, "to", "", "Destination connected host (id, serverId or name)")
+	cmd.Flags().StringVar(&host, "to", "", "Destination (id, serverId or name), a connected host of the computer the agent runs on")
 	cmd.Flags().BoolVar(&addProject, "add-project", false, "Clone the repository on the destination when no project there has it")
 	cmd.Flags().BoolVar(&detach, "detach", false, "Return once the transfer starts instead of waiting for it")
 	_ = cmd.MarkFlagRequired("to")

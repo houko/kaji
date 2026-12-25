@@ -69,11 +69,8 @@ func newRootCmd() *cobra.Command {
 	}
 	cmdutil.RootFlagChanged = func(name string) bool { return root.PersistentFlags().Changed(name) }
 
-	// Top-level Docker-style shortcuts
-	root.AddCommand(
-		lab.Command(),
-		uicmd.Command(),
-		newStudioCmd(),
+	// Top-level Docker-style shortcuts, which reach a connected host as the agent group does
+	for _, cmd := range []*cobra.Command{
 		agentcmd.NewRunCmd(),
 		agentcmd.NewListAgentsCmd("ls"),
 		agentcmd.NewSendCmd(),
@@ -85,6 +82,14 @@ func newRootCmd() *cobra.Command {
 		agentcmd.NewDeleteAgentCmd(),
 		agentcmd.NewArchiveAgentCmd(),
 		agentcmd.NewLogsCmd(),
+	} {
+		cmdutil.AddOnFlag(cmd)
+		root.AddCommand(cmd)
+	}
+	root.AddCommand(
+		lab.Command(),
+		uicmd.Command(),
+		newStudioCmd(),
 		newDaemonCmd(),
 		daemoncmd.NewDemoCmd(),
 		agentcmd.NewAgentCmd(),
