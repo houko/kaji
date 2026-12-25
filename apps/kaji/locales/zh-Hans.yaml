@@ -5682,6 +5682,14 @@ designWaiting:
   message: "等待智能体生成文件"
 designInvalid:
   message: "无法预览该 HTML 文件。"
+designStopped:
+  message: "智能体已停止，未生成该文件"
+designRetry:
+  message: "重试"
+designMissing:
+  message: "该文件已不在工作区中。"
+designTooLarge:
+  message: "超过 {limit} 的 HTML 文件无法预览。"
 designClear:
   message: "取消选择"
 designStyle:

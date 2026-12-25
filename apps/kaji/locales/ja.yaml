@@ -5682,6 +5682,14 @@ designWaiting:
   message: "ファイルを待機中"
 designInvalid:
   message: "この HTML はプレビューできません。"
+designStopped:
+  message: "エージェントはこのファイルを作らずに停止しました"
+designRetry:
+  message: "やり直す"
+designMissing:
+  message: "このファイルはワークスペースにありません。"
+designTooLarge:
+  message: "{limit} を超える HTML はプレビューできません。"
 designClear:
   message: "選択を解除"
 designStyle:

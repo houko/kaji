@@ -291,6 +291,7 @@ type AppState struct {
 	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
 	Chat         *ChatUXState
 	designs      map[designKey]*DesignDraft
+	fileWatches  map[string]func(protocol.FileVersion) // by subscription
 	Instructions *core.Persisted[InstructionBook]
 	Deliveries   *core.Persisted[map[string]DesignDelivery]
 	// Outbox holds messages written while their host is disconnected (outbox.go).

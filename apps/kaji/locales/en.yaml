@@ -5765,6 +5765,14 @@ designWaiting:
   message: "Waiting for the agent’s file"
 designInvalid:
   message: "Cannot preview this HTML file."
+designStopped:
+  message: "The agent stopped without this file"
+designRetry:
+  message: "Try again"
+designMissing:
+  message: "This file is no longer in the workspace."
+designTooLarge:
+  message: "HTML files over {limit} cannot be previewed."
 designClear:
   message: "Clear selection"
 designStyle:
