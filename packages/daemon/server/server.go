@@ -373,7 +373,9 @@ func Start(opts Options) (*Daemon, error) {
 	d.deploys = deploy.New(deploy.Options{
 		Workspace: d.gitHostWorkspace,
 		Secrets:   d.secrets.Env,
-		Redactor:  d.secretRedactor,
+		Redactor: func(workspaceID string) *secrets.Redactor {
+			return d.secrets.Redactor(workspaceID, deploy.ServerNames...)
+		},
 		Refuse: func() error {
 			if d.restartHeld() {
 				return errRestartHold

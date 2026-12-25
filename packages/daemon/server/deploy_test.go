@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,11 +16,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/nsgo-dev/nsgo-deployer"
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/deploy/deploytest"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 const deployFile = `app: {name: web, image: "example.com/web:1", secrets: [API_KEY]}
@@ -165,6 +168,53 @@ func TestDeployRequests(t *testing.T) {
 	}
 	if _, err := cl.DeployStatus(ctx, deployTargetReq("nowhere", "prod")); err == nil {
 		t.Fatal("an unknown workspace")
+	}
+}
+
+// What a client sends back and what a person checks before a deploy is shown as it is, also if a secret happens to have the same value.
+func TestDeployNamesAreNotMasked(t *testing.T) {
+	target := &deploytest.Target{
+		Current: deployer.Status{State: deployer.Running, Release: "release-2"},
+		Known:   []deployer.Release{{ID: "release-2", Current: true}, {ID: "release-1"}},
+		Changes: []deployer.Change{{Action: deployer.Update, Resource: "container/storefront", Fields: []deployer.FieldChange{{Path: "image", New: "registry.example.com/storefront:1 the-password"}}}},
+	}
+	d, cl, ctx := startDeployDaemon(t, target)
+	ws, _, err := d.store.GetWorkspace("ws-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const file = `app: {name: storefront, image: "registry.example.com/storefront:1"}
+targets: {prod: {dockerhost: {host: box.example.com, user: deploy}}}
+`
+	if err := os.WriteFile(filepath.Join(ws.Cwd, protocol.DeployFile), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{
+		"DEPLOY_SSH_HOST": "box.example.com", "REGISTRY_SERVER": "registry.example.com", "DEPLOY_SSH_PASSWORD": "the-password",
+		"DB_USER": "deploy", "DB_NAME": "storefront", "TAG": "release-1",
+	} {
+		if _, err := d.secrets.Set(protocol.SecretSetRequest{Scope: protocol.SecretScopeWorkspace, ScopeID: ws.ID, Name: name, Value: value}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := cl.DeployProject(ctx, ws.ID)
+	if err != nil || p.App != "storefront" || p.Image != "registry.example.com/[REDACTED:DB_NAME]:1" || len(p.Targets) != 1 || p.Targets[0].Destination != "Docker on deploy@box.example.com:22" {
+		t.Fatalf("project = %+v, %v", p, err)
+	}
+	remote := cl.DeployTarget(ws.ID, p.Targets[0])
+	if _, err := remote.Status(ctx, p.App); err != nil {
+		t.Fatal(err)
+	}
+	releases, err := remote.Releases(ctx, p.App)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.PlanRollback(ctx, p.App, releases[1].ID); err != nil || target.Planned()[0].Rollback != "release-1" {
+		t.Fatalf("planned %+v, %v", target.Planned(), err)
+	}
+	plan, err := cl.DeployPlan(ctx, protocol.DeployPlanRequest{DeployTargetRequest: deployTargetReq(ws.ID, "prod"), Kind: protocol.DeployPlanDestroy})
+	if err != nil || plan.App != "storefront" || plan.Destination != p.Targets[0].Destination || plan.Changes[0].Fields[0].New != "registry.example.com/[REDACTED:DB_NAME]:1 [REDACTED:DEPLOY_SSH_PASSWORD]" {
+		t.Fatalf("plan = %+v, %v", plan, err)
 	}
 }
 
@@ -337,6 +387,98 @@ func TestDeployCancel(t *testing.T) {
 	}
 	if err := cl.Call(ctx, protocol.MsgDeployApplyReq, protocol.DeployApplyRequest{WorkspaceID: "ws-1", Target: "prod", PlanID: plan.ID, RunID: "early"}, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("an apply after its cancel: %v", err)
+	}
+}
+
+// stallingTransport is a connection whose other side is gone once stalled closes. That is noticed only once dropped closes, and until then what is written goes nowhere.
+type stallingTransport struct {
+	relay.Transport
+	stalled, dropped chan struct{}
+}
+
+func (s stallingTransport) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
+	type frame struct {
+		typ  websocket.MessageType
+		data []byte
+		err  error
+	}
+	got := make(chan frame, 1)
+	go func() {
+		typ, data, err := s.Transport.Read(ctx)
+		got <- frame{typ, data, err}
+	}()
+	select {
+	case f := <-got:
+		return f.typ, f.data, f.err
+	case <-s.stalled:
+		<-s.dropped
+		return 0, nil, io.EOF
+	}
+}
+
+func (s stallingTransport) Write(ctx context.Context, typ websocket.MessageType, data []byte) error {
+	select {
+	case <-s.stalled:
+		return nil
+	default:
+		return s.Transport.Write(ctx, typ, data)
+	}
+}
+
+// A stop on a connection that is dead without anyone knowing yet reaches the daemon on the next one, and nobody hears of a stop before.
+func TestDeployCancelOnDeadConnection(t *testing.T) {
+	target, _, _ := gatedDeploy(nil)
+	d, _, ctx := startDeployDaemon(t, target)
+	// stopped starts an apply, lets its connection die and stops it.
+	stopped := func(next func() (*client.Client, error)) (said chan string, done chan error, drop func()) {
+		t.Helper()
+		dead, dropped := make(chan struct{}), make(chan struct{})
+		first := dialTestClient(t, ctx, client.Options{Dialer: func(ctx context.Context) (relay.Transport, error) {
+			transport, err := client.DialTransport(ctx, d.WSURL())
+			return stallingTransport{transport, dead, dropped}, err
+		}}, client.EventHandlers{})
+		remote := client.NewDeployTarget(func(_ context.Context, lost *client.Client) (*client.Client, error) {
+			if lost == nil {
+				return first, nil
+			}
+			return next()
+		}, "ws-1", protocol.DeployTarget{Name: "prod"})
+		p, err := remote.Plan(ctx, deployer.App{Name: "web"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		applyCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		said, done = make(chan string, 10), make(chan error, 1)
+		go func() { done <- p.Apply(applyCtx, func(e deployer.Event) { said <- e.Message }) }()
+		<-said
+		close(dead)
+		return said, done, func() { close(dropped) }
+	}
+
+	said, done, drop := stopped(func() (*client.Client, error) {
+		return dialTestClient(t, ctx, client.Options{URL: d.WSURL()}, client.EventHandlers{}), nil
+	})
+	select {
+	case err := <-done:
+		t.Fatalf("the apply ended with %v although the daemon was not told", err)
+	case <-time.After(6 * time.Second): // longer than one try to tell it
+	}
+	if !d.daemonBusy().Busy {
+		t.Fatal("the daemon stopped without being told")
+	}
+	drop()
+	if err := <-done; !errors.Is(err, context.Canceled) || errors.Is(err, client.ErrDeployNotStopped) {
+		t.Fatalf("the apply ended with %v", err)
+	}
+	if got := <-said; got != "gave back the lease" || d.daemonBusy().Busy {
+		t.Fatalf("said %q, busy %+v", got, d.daemonBusy())
+	}
+
+	_, done, drop = stopped(func() (*client.Client, error) { return nil, errors.New("offline") })
+	drop()
+	if err := <-done; !errors.Is(err, client.ErrDeployNotStopped) || !d.daemonBusy().Busy {
+		t.Fatalf("without a way to the daemon the apply ended with %v", err)
 	}
 }
 

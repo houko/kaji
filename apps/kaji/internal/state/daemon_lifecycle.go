@@ -24,7 +24,7 @@ type DaemonLifecycle struct {
 	KeepRunning *core.Persisted[bool]
 	// ManageBuiltIn lets the app start and stop its own daemon; off, it only connects to one already running.
 	ManageBuiltIn *core.Persisted[bool]
-	// QuitGuard asks for a second quit request when quitting would stop sessions running on the local daemon.
+	// QuitGuard asks for a second quit request when quitting would stop sessions or deploys running on the local daemon.
 	QuitGuard *core.Persisted[bool]
 	// KeepAwake is the active host's keep-awake mode and whether it holds its computer awake now.
 	KeepAwake *core.Signal[protocol.KeepAwakeStatus]

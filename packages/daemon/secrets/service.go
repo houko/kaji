@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -250,8 +252,8 @@ func (s *Service) Env(workspaceID string) (map[string]string, error) {
 	return env, errors.Join(errs...)
 }
 
-// Redactor is the redactor for a workspace's secrets, nil while it has none. It masks every value in scope, a weaker scope's value hidden by a stronger one of the same name included, since that value may still be printed from elsewhere.
-func (s *Service) Redactor(workspaceID string) *Redactor {
+// Redactor is the redactor for a workspace's secrets, nil while it has none. It masks every value in scope, a weaker scope's value hidden by a stronger one of the same name included, since that value may still be printed from elsewhere. It leaves the values of the names in except as they are.
+func (s *Service) Redactor(workspaceID string, except ...string) *Redactor {
 	key := workspaceID
 	var projectID string
 	if workspaceID != "" {
@@ -259,6 +261,9 @@ func (s *Service) Redactor(workspaceID string) *Redactor {
 			projectID = ws.ProjectID
 			key = projectID + "/" + workspaceID
 		}
+	}
+	if len(except) > 0 {
+		key += "\x00" + strings.Join(except, "\x00")
 	}
 	s.mu.RLock()
 	r, ok := s.redactors[key]
@@ -279,6 +284,9 @@ func (s *Service) Redactor(workspaceID string) *Redactor {
 			continue
 		}
 		for _, row := range rows {
+			if slices.Contains(except, row.Name) {
+				continue
+			}
 			ad := appendAdditionalData(adBuf[:0], row.Scope, row.ScopeID, row.Name)
 			if v, err := sl.open(row.Nonce, row.Ciphertext, ad); err == nil {
 				values = append(values, namedValue{name: row.Name, value: v})

@@ -19,9 +19,14 @@ const (
 	deployCallLimit = 150 * time.Second
 	// deployStopLimit is how long an apply that was stopped has to say what it did until then.
 	deployStopLimit = 20 * time.Second
-	// deployReconnectLimit is how long a stop that found no connection waits for one.
-	deployReconnectLimit = 20 * time.Minute
+	// deployToldLimit is how long the daemon has to answer that it stops a run. Without an answer the connection may be dead, and nobody noticed yet.
+	deployToldLimit = 5 * time.Second
+	// deployReachLimit is how long a stop tries to reach the daemon.
+	deployReachLimit = 20 * time.Minute
 )
+
+// ErrDeployNotStopped is how an apply ends that was to stop, if the daemon could not be told or did not say that it has stopped.
+var ErrDeployNotStopped = errors.New("the daemon did not confirm that it stopped, so it may still make the changes")
 
 // deploySentinels are the deployer's errors by the code they cross the wire as. A plan that expired is out of date as well, and the way on is the same.
 var deploySentinels = map[string]error{
@@ -48,8 +53,8 @@ func deployError(e *protocol.DeployError) error {
 	return e
 }
 
-func deployCall[T any](ctx context.Context, c *Client, msgType string, req any) (out T, err error) {
-	ctx, cancel := context.WithTimeout(ctx, deployCallLimit)
+func deployCall[T any](ctx context.Context, limit time.Duration, c *Client, msgType string, req any) (out T, err error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	err = c.Call(ctx, msgType, req, &out)
 	return out, err
@@ -57,23 +62,23 @@ func deployCall[T any](ctx context.Context, c *Client, msgType string, req any) 
 
 // DeployProject returns the deploy targets of a workspace.
 func (c *Client) DeployProject(ctx context.Context, workspaceID string) (protocol.DeployProject, error) {
-	return deployCall[protocol.DeployProject](ctx, c, protocol.MsgDeployProjectReq, protocol.DeployProjectRequest{WorkspaceID: workspaceID})
+	return deployCall[protocol.DeployProject](ctx, deployCallLimit, c, protocol.MsgDeployProjectReq, protocol.DeployProjectRequest{WorkspaceID: workspaceID})
 }
 
 // DeployStatus returns what runs on a target.
 func (c *Client) DeployStatus(ctx context.Context, req protocol.DeployTargetRequest) (protocol.DeployStatus, error) {
-	return deployCall[protocol.DeployStatus](ctx, c, protocol.MsgDeployStatusReq, req)
+	return deployCall[protocol.DeployStatus](ctx, deployCallLimit, c, protocol.MsgDeployStatusReq, req)
 }
 
 // DeployReleases lists the releases of a target, newest first.
 func (c *Client) DeployReleases(ctx context.Context, req protocol.DeployTargetRequest) ([]protocol.DeployRelease, error) {
-	out, err := deployCall[protocol.DeployReleases](ctx, c, protocol.MsgDeployReleasesReq, req)
+	out, err := deployCall[protocol.DeployReleases](ctx, deployCallLimit, c, protocol.MsgDeployReleasesReq, req)
 	return out.Releases, err
 }
 
 // DeployPlan makes a plan and changes nothing. The daemon keeps it for DeployApplyOver.
 func (c *Client) DeployPlan(ctx context.Context, req protocol.DeployPlanRequest) (protocol.DeployPlan, error) {
-	return deployCall[protocol.DeployPlan](ctx, c, protocol.MsgDeployPlanReq, req)
+	return deployCall[protocol.DeployPlan](ctx, deployCallLimit, c, protocol.MsgDeployPlanReq, req)
 }
 
 // deployRun reads a run of the daemon to its end, over as many connections as that takes.
@@ -83,12 +88,19 @@ type deployRun struct {
 	id      string
 	// lost is set once there is no connection to be had.
 	lost bool
+	// ended is set once the daemon said how the run ended.
+	ended bool
 }
 
 // next asks for a part until it has the answer. Asking again is safe, as the daemon neither starts a run twice nor forgets the last part.
 func (r *deployRun) next(ctx context.Context, msgType string, req any) (protocol.DeployPart, error) {
+	return r.ask(ctx, deployCallLimit, msgType, req)
+}
+
+// ask is next with a limit for one try.
+func (r *deployRun) ask(ctx context.Context, limit time.Duration, msgType string, req any) (protocol.DeployPart, error) {
 	for {
-		part, err := deployCall[protocol.DeployPart](ctx, r.cl, msgType, req)
+		part, err := deployCall[protocol.DeployPart](ctx, limit, r.cl, msgType, req)
 		switch {
 		case err == nil || ctx.Err() != nil:
 			return part, err
@@ -113,6 +125,7 @@ func (r *deployRun) read(ctx context.Context, part protocol.DeployPart, received
 			return received, nil
 		}
 		if part.Done {
+			r.ended = true
 			if part.Error != nil {
 				return received, deployError(part.Error)
 			}
@@ -126,30 +139,17 @@ func (r *deployRun) read(ctx context.Context, part protocol.DeployPart, received
 	}
 }
 
-// stop ends the run although ctx, which it was read in, has ended. Without a connection it does so as soon as there is one, and returns false.
-func (r *deployRun) stop(ctx context.Context) bool {
-	ctx = context.WithoutCancel(ctx)
-	call := func(cl *Client) error {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		return cl.Call(ctx, protocol.MsgDeployCancelReq, protocol.DeployRunID{RunID: r.id}, nil)
-	}
-	err := call(r.cl)
-	if errors.Is(err, ErrConnectionLost) {
-		go func() {
-			ctx, cancel := context.WithTimeout(ctx, deployReconnectLimit)
-			defer cancel()
-			if next, err := r.cl.reconnected(ctx, r.connect); err == nil {
-				_ = call(next)
-			}
-		}()
-	}
-	return err == nil
+// stop ends the run although ctx, which it was read in, has ended. It tells the daemon until that answers, on the next connection if this one is lost.
+func (r *deployRun) stop(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deployReachLimit)
+	defer cancel()
+	_, err := r.ask(ctx, deployToldLimit, protocol.MsgDeployCancelReq, protocol.DeployRunID{RunID: r.id})
+	return err
 }
 
 // DeployApplyOver makes the changes of a plan and calls emit for each event, never concurrently. req.RunID is chosen here.
 //
-// The daemon goes on when the connection is lost, and the rest is read on the next one that connect finds. Once ctx ends, the daemon stops where it is, and what it did until then is still emitted. If connect gives up, the deploy goes on without a reader, and the error says so.
+// The daemon goes on when the connection is lost, and the rest is read on the next one that connect finds. Once ctx ends, the daemon stops where it is, and what it did until then is still emitted. This returns once it has stopped, which takes as long as the daemon cannot be reached, or with ErrDeployNotStopped. If connect gives up before, the deploy goes on without a reader, and the error says so.
 func DeployApplyOver(ctx context.Context, connect GitHostConnect, req protocol.DeployApplyRequest, emit func(protocol.DeployEvent)) error {
 	cl, err := connect(ctx, nil)
 	if err != nil {
@@ -169,21 +169,30 @@ func DeployApplyOver(ctx context.Context, connect GitHostConnect, req protocol.D
 		received, err = r.read(ctx, part, 1, take)
 	}
 	switch {
-	case err == nil || ctx.Err() == nil && !r.lost:
+	case err == nil || r.ended || ctx.Err() == nil && !r.lost:
 		return err
 	case ctx.Err() == nil:
 		return fmt.Errorf("lost the connection to the daemon, which finishes the deploy if it still runs; check the status before you deploy again: %w", err)
-	case r.stop(ctx):
-		rest, cancel := context.WithTimeout(context.WithoutCancel(ctx), deployStopLimit)
-		defer cancel()
-		// The part after the last received one is asked for again, as its answer was cut off.
-		if part, err := r.next(rest, protocol.MsgDeployReadReq, protocol.DeployRunID{RunID: r.id, Part: received}); err == nil {
-			// It may have ended by itself just before.
-			if _, err := r.read(rest, part, received+1, take); err == nil || !errors.Is(err, context.DeadlineExceeded) && !r.lost {
-				return err
-			}
-		}
 	}
+	r.lost = false // as connect also gave up if ctx ended while it waited
+	if err := r.stop(ctx); err != nil {
+		return fmt.Errorf("%w: %w", ErrDeployNotStopped, err)
+	}
+	rest, cancel := context.WithTimeout(context.WithoutCancel(ctx), deployStopLimit)
+	defer cancel()
+	// The part after the last received one is asked for again, as its answer was cut off.
+	part, err = r.next(rest, protocol.MsgDeployReadReq, protocol.DeployRunID{RunID: r.id, Part: received})
+	if err == nil {
+		_, err = r.read(rest, part, received+1, take)
+	}
+	switch {
+	case r.ended:
+		// It may have ended by itself just before.
+		return err
+	case rest.Err() != nil || r.lost:
+		return ErrDeployNotStopped
+	}
+	// The daemon was told before the run began, and does not begin it any more.
 	return ctx.Err()
 }
 
@@ -211,7 +220,8 @@ func DeployLogsOver(ctx context.Context, connect GitHostConnect, req protocol.De
 			})
 		}
 		if !ended && !r.lost {
-			r.stop(ctx)
+			// Logs that nobody reads end by themselves, so telling the daemon once is enough.
+			_, _ = deployCall[struct{}](context.WithoutCancel(ctx), deployToldLimit, r.cl, protocol.MsgDeployCancelReq, protocol.DeployRunID{RunID: r.id})
 		}
 		if err != nil && wanted {
 			yield(protocol.DeployLogLine{}, err)

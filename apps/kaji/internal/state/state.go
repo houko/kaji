@@ -76,6 +76,8 @@ const (
 	PaneDesign   PaneKind = "design"
 	// PaneRepository shows the whole repository: history, line staging, blame, conflicts, interactive rebase and bisect. Only desktop windows have it (RepositoryPaneAvailable).
 	PaneRepository PaneKind = "repository"
+	// PaneDeploy plans and makes deploys of the workspace and shows what runs (DeployPaneAvailable, see deploy.go).
+	PaneDeploy PaneKind = "deploy"
 	// PaneCanvas shows the picture a swarm paints, live (see canvas.go).
 	PaneCanvas PaneKind = "canvas"
 	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
@@ -521,6 +523,8 @@ type AppState struct {
 
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
 	Mirror *MirrorState
+	// Deploys holds what the Deploy tabs show and the applies under way (deploy.go).
+	Deploys *DeployState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
@@ -870,6 +874,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.SessionMove = newSessionMoveState(cx, s)
 	s.Mirror = newMirrorState(cx, s)
+	s.Deploys = newDeployState(cx, s)
 	s.initSessionSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initLocalVoice(cx)

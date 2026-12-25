@@ -532,6 +532,8 @@ func PaneMeta(cx *core.Scope, k state.PaneKind) (func() *core.SVG, func() string
 		return lucide.PencilRuler, func() string { return locales.PaneDesign(cx) }
 	case state.PaneRepository:
 		return lucide.GitGraph, func() string { return locales.PaneRepository(cx) }
+	case state.PaneDeploy:
+		return lucide.CloudUpload, func() string { return locales.PaneDeploy(cx) }
 	case state.PaneCanvas:
 		return lucide.Palette, func() string { return locales.PaneCanvas(cx) }
 	case state.PaneSideChat:

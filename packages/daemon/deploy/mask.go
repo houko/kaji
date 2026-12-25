@@ -26,6 +26,8 @@ import (
 const maxLineBytes = 64 << 10
 
 // mask makes text from project files, platforms and apps fit to leave the daemon. The values it hides are the workspace's secrets and what was added, which can be credentials that Kaji does not store.
+//
+// The names of the app, its targets and its releases do not go through it, as a client sends them back, and neither does the destination: a person has to see which server a plan changes, and two of them must not look the same. None of these is a credential, although a secret such as a user's name can have the same value. They are only made printable.
 type mask struct {
 	// workspace is asked every time, as a secret can be added while an app's logs are followed.
 	workspace func() *secrets.Redactor

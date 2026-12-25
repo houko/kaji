@@ -52,7 +52,7 @@ type Options struct {
 	Workspace func(id string) (string, error)
 	// Secrets returns the values of the secrets a workspace has in Kaji.
 	Secrets func(workspaceID string) (map[string]string, error)
-	// Redactor masks those secrets.
+	// Redactor masks those secrets except ServerNames.
 	Redactor func(workspaceID string) *secrets.Redactor
 	// Refuse, unless nil, says why no apply may begin now, such as before a restart. One that is under way goes on.
 	Refuse func() error
@@ -215,7 +215,7 @@ func (s *Service) Project(workspaceID string) (protocol.DeployProject, error) {
 	if err != nil {
 		return protocol.DeployProject{}, m.error(err)
 	}
-	out := protocol.DeployProject{Found: true, App: m.line(f.App.Name), Image: m.line(f.App.Image)}
+	out := protocol.DeployProject{Found: true, App: f.App.Name, Image: m.line(f.App.Image)}
 	for _, name := range f.TargetNames() {
 		t := f.Targets[name]
 		var opened deployer.Target
@@ -225,7 +225,7 @@ func (s *Service) Project(workspaceID string) (protocol.DeployProject, error) {
 				opened = target
 			}
 		}
-		out.Targets = append(out.Targets, protocol.DeployTarget{Name: name, Platform: t.Platform(), Destination: m.line(t.Destination(opened))})
+		out.Targets = append(out.Targets, protocol.DeployTarget{Name: name, Platform: t.Platform(), Destination: printable(t.Destination(opened), "")})
 	}
 	return out, nil
 }
@@ -243,7 +243,7 @@ func (s *Service) Status(ctx context.Context, req protocol.DeployTargetRequest) 
 		return protocol.DeployStatus{}, o.mask.error(answerInTime(ctx, err))
 	}
 	return protocol.DeployStatus{
-		State: protocol.DeployState(st.State), Release: o.mask.line(st.Release), Image: o.mask.line(st.Image), Ready: st.Ready, Wanted: st.Wanted,
+		State: protocol.DeployState(st.State), Release: printable(st.Release, ""), Image: o.mask.line(st.Image), Ready: st.Ready, Wanted: st.Wanted,
 		URLs: o.mask.lines(st.URLs), Problems: o.mask.lines(st.Problems), NewerFailed: st.NewerFailed,
 	}, nil
 }
@@ -263,7 +263,7 @@ func (s *Service) Releases(ctx context.Context, req protocol.DeployTargetRequest
 	out := protocol.DeployReleases{Releases: make([]protocol.DeployRelease, 0, len(releases))}
 	for _, r := range releases {
 		out.Releases = append(out.Releases, protocol.DeployRelease{
-			ID: o.mask.line(r.ID), Image: o.mask.line(r.Image), Time: r.Time, Current: r.Current, Healthy: r.Healthy, NoRollback: o.mask.line(r.NoRollback),
+			ID: printable(r.ID, ""), Image: o.mask.line(r.Image), Time: r.Time, Current: r.Current, Healthy: r.Healthy, NoRollback: o.mask.line(r.NoRollback),
 		})
 	}
 	return out, nil
@@ -306,9 +306,9 @@ func (s *Service) Plan(ctx context.Context, req protocol.DeployPlanRequest) (pro
 	}
 	p := &plan{
 		id: uuid.NewString(), place: place{req.WorkspaceID, req.Target}, plan: made, mask: o.mask,
-		title: o.mask.line(verb + " " + o.app.Name + " → " + req.Target), expires: time.Now().Add(s.planTTL),
+		title: verb + " " + o.app.Name + " → " + req.Target, expires: time.Now().Add(s.planTTL),
 	}
-	out := protocol.DeployPlan{ID: p.id, Kind: req.Kind, App: o.mask.line(o.app.Name), Destination: o.mask.line(o.destination), ExpiresAt: p.expires}
+	out := protocol.DeployPlan{ID: p.id, Kind: req.Kind, App: o.app.Name, Destination: printable(o.destination, ""), ExpiresAt: p.expires}
 	if req.Kind == protocol.DeployPlanDeploy {
 		out.Warnings = o.mask.lines(o.warnings)
 	}

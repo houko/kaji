@@ -25,6 +25,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		daemoncmd.NewOnboardCmd(),
 		projectcmd.NewOpenCmd(),
 		projectcmd.NewScriptCmd(),
+		projectcmd.NewDeployCmd(),
 		toolcmd.NewSpeechCmd(),
 		sessioncmd.NewUsageCmd(),
 		gitcmd.NewWorktreeCmd(),

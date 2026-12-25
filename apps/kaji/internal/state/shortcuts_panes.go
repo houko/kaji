@@ -18,6 +18,7 @@ var paneShortcuts = []ShortcutAction{
 	{ID: "pane.scripts", Default: "mod+alt+7", Group: ShortcutGroupPanes, Run: showPane(PaneScripts)},
 	{ID: "pane.design", Default: "mod+alt+8", Group: ShortcutGroupPanes, Run: showPane(PaneDesign)},
 	{ID: "pane.repository", Default: "mod+alt+9", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.RepositoryPaneAvailable() }, Run: showPane(PaneRepository)},
+	{ID: "pane.deploy", Default: "mod+alt+0", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.DeployPaneAvailable() }, Run: showPane(PaneDeploy)},
 	{ID: "pane.review.toggle", Default: "mod+d", Group: ShortcutGroupPanes, Run: togglePane(PaneDiff)},
 	{ID: "pane.terminal.toggle", Default: "mod+j", Group: ShortcutGroupPanes, Run: togglePane(PaneTerminal)},
 

@@ -35,6 +35,9 @@ const (
 // own are the credentials of the person who deploys, which no app may get.
 var own = []string{flyToken, railwayProject, railwayAccount, registryPass, sshPassphrase, sshPassword}
 
+// ServerNames are the secrets that name the server a password is for. They are no credentials, and hidden they would make two servers look the same to the person who confirms a plan.
+var ServerNames = []string{sshPasswordHost, registryServer}
+
 // railwayCheckAge is how long a Railway login that worked is not checked again, as a client asks for the status every few seconds while a deploy runs.
 const railwayCheckAge = 10 * time.Minute
 
@@ -115,7 +118,9 @@ func (s *Service) openInto(ctx context.Context, o *opened, req protocol.DeployTa
 		return fmt.Errorf("a secret of this workspace cannot be read: %w", err)
 	}
 	for name, value := range stored {
-		o.mask.add(name, value)
+		if !slices.Contains(ServerNames, name) {
+			o.mask.add(name, value)
+		}
 	}
 	fromKaji := source(func(name string) (string, bool) { value, ok := stored[name]; return value, ok })
 	all := sources{fromKaji, os.LookupEnv}

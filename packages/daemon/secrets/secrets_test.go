@@ -114,6 +114,9 @@ func TestLayeringByScope(t *testing.T) {
 	if got != "[REDACTED:TOKEN] [REDACTED:TOKEN] [REDACTED:TOKEN]" {
 		t.Fatalf("redacted = %q", got)
 	}
+	if got := svc.Redactor(ws.ID, "TOKEN").Redact("daemon-value-1 workspace-value-1 daemon-only-1"); got != "daemon-value-1 workspace-value-1 [REDACTED:ONLY_DAEMON]" {
+		t.Fatalf("redacted except TOKEN = %q", got)
+	}
 	if _, err := svc.Delete(protocol.SecretScopeWorkspace, ws.ID, "TOKEN"); err != nil {
 		t.Fatal(err)
 	}
