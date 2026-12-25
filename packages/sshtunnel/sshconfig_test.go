@@ -144,3 +144,38 @@ func TestSplitConfigLine(t *testing.T) {
 		t.Fatalf("comment parsed as %q", k)
 	}
 }
+
+func TestReadConfigHostsCacheInvalidatesOnEdit(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	home := t.TempDir()
+	cfg := filepath.Join(home, ".ssh", "config")
+	inc := filepath.Join(home, ".ssh", "config.d", "a.conf")
+	writeFile(t, cfg, "Include config.d/*.conf\nHost box1\n")
+	writeFile(t, inc, "Host inc1\n")
+
+	first, err := ReadConfigHosts(cfg, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Hosts) != 2 {
+		t.Fatalf("expected 2 hosts, got %+v", first.Hosts)
+	}
+	// Mutating returned slice must not corrupt cached entry.
+	first.Hosts[0].Alias = "mutated"
+	cached, err := ReadConfigHosts(cfg, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cached.Hosts[0].Alias == "mutated" {
+		t.Fatal("cache leaked mutable slice")
+	}
+	// Adding a host to the included file must invalidate the cache.
+	writeFile(t, inc, "Host inc1 inc2\n")
+	updated, err := ReadConfigHosts(cfg, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Hosts) != 3 {
+		t.Fatalf("expected 3 hosts after edit, got %+v", updated.Hosts)
+	}
+}

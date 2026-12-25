@@ -9,9 +9,10 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -59,9 +60,74 @@ func ReadConfigHosts(path, home string) (ConfigHosts, error) {
 	return readConfigHosts(path, home, path)
 }
 
+type sshConfigCacheKey struct {
+	path       string
+	home       string
+	configFile string
+}
+
+type watchedStat struct {
+	path    string
+	exists  bool
+	modTime time.Time
+	size    int64
+}
+
+type sshConfigCacheEntry struct {
+	pathEnv   string
+	localUser string
+	watched   []watchedStat
+	result    ConfigHosts
+}
+
+var (
+	sshConfigCacheMu sync.Mutex
+	sshConfigCache   = make(map[sshConfigCacheKey]*sshConfigCacheEntry)
+)
+
+func statSnapshot(p string) watchedStat {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return watchedStat{path: p, exists: false}
+	}
+	return watchedStat{path: p, exists: true, modTime: fi.ModTime(), size: fi.Size()}
+}
+
+func watchedUnchanged(watched []watchedStat) bool {
+	for _, w := range watched {
+		cur := statSnapshot(w.path)
+		if cur.exists != w.exists || cur.size != w.size || !cur.modTime.Equal(w.modTime) {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneConfigHosts(c ConfigHosts) ConfigHosts {
+	return ConfigHosts{
+		Hosts:       slices.Clone(c.Hosts),
+		Diagnostics: slices.Clone(c.Diagnostics),
+	}
+}
+
 // readConfigHosts enumerates the aliases of the config at path and resolves each through `ssh -G`, passing -F configFile when it is set. ssh cannot list aliases, so the enumeration reads Host lines itself; every value comes from ssh.
 func readConfigHosts(path, home, configFile string) (ConfigHosts, error) {
-	r := &configReader{home: home, seen: make(map[string]bool), known: make(map[string]bool)}
+	pathEnv := os.Getenv("PATH")
+	local := localUserName()
+	key := sshConfigCacheKey{path: path, home: home, configFile: configFile}
+
+	sshConfigCacheMu.Lock()
+	cached := sshConfigCache[key]
+	sshConfigCacheMu.Unlock()
+	if cached != nil && cached.pathEnv == pathEnv && cached.localUser == local && watchedUnchanged(cached.watched) {
+		return cloneConfigHosts(cached.result), nil
+	}
+
+	r := &configReader{home: home, seen: make(map[string]bool), known: make(map[string]bool), watchedSeen: make(map[string]bool)}
+	if configFile == "" {
+		r.watch("/etc/ssh/ssh_config")
+	}
+	r.watch(path)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return ConfigHosts{}, nil
 	}
@@ -72,7 +138,6 @@ func readConfigHosts(path, home, configFile string) (ConfigHosts, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), sshResolveTimeout)
 	defer cancel()
 	bin, lookErr := exec.LookPath("ssh")
-	local := localUserName()
 	var g errgroup.Group
 	g.SetLimit(sshResolveParallelism)
 	for i, alias := range r.order {
@@ -88,6 +153,18 @@ func readConfigHosts(path, home, configFile string) (ConfigHosts, error) {
 		})
 	}
 	_ = g.Wait()
+
+	sshConfigCacheMu.Lock()
+	if len(sshConfigCache) > 64 {
+		clear(sshConfigCache)
+	}
+	sshConfigCache[key] = &sshConfigCacheEntry{
+		pathEnv:   pathEnv,
+		localUser: local,
+		watched:   r.watched,
+		result:    cloneConfigHosts(out),
+	}
+	sshConfigCacheMu.Unlock()
 	return out, nil
 }
 
@@ -126,49 +203,96 @@ func resolveConfigHost(ctx context.Context, bin, configFile, alias, localUser st
 // parseSSHG reads the hostname, user and port of `ssh -G` output, one lowercase "keyword value" pair per line.
 func parseSSHG(out []byte) ConfigHost {
 	var h ConfigHost
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
-	for sc.Scan() {
-		key, value, ok := strings.Cut(strings.TrimSpace(sc.Text()), " ")
-		if !ok {
+	for len(out) > 0 {
+		var line []byte
+		if nl := bytes.IndexByte(out, '\n'); nl >= 0 {
+			line = out[:nl]
+			out = out[nl+1:]
+		} else {
+			line = out
+			out = nil
+		}
+		line = bytes.TrimSpace(line)
+		if len(line) < 6 {
 			continue
 		}
-		value = strings.TrimSpace(value)
-		switch key {
-		case "hostname":
-			h.HostName = value
-		case "user":
-			h.User = value
-		case "port":
-			if n, err := strconv.Atoi(value); err == nil && n > 0 && n <= 65535 {
-				h.Port = n
+		switch line[0] {
+		case 'h':
+			if bytes.HasPrefix(line, []byte("hostname ")) {
+				h.HostName = string(bytes.TrimSpace(line[9:]))
+			}
+		case 'u':
+			if bytes.HasPrefix(line, []byte("user ")) {
+				h.User = string(bytes.TrimSpace(line[5:]))
+			}
+		case 'p':
+			if bytes.HasPrefix(line, []byte("port ")) {
+				val := bytes.TrimSpace(line[5:])
+				if n, ok := parsePortBytes(val); ok {
+					h.Port = n
+				}
 			}
 		}
 	}
 	return h
 }
 
+func parsePortBytes(b []byte) (int, bool) {
+	if len(b) == 0 || len(b) > 5 {
+		return 0, false
+	}
+	n := 0
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	if n <= 0 || n > 65535 {
+		return 0, false
+	}
+	return n, true
+}
+
+var (
+	localUserOnce sync.Once
+	localUserVal  string
+)
+
 // localUserName is the account ssh falls back to when no User applies; Windows names carry a DOMAIN\ prefix that ssh drops.
 func localUserName() string {
-	u, err := user.Current()
-	if err != nil {
-		return ""
-	}
-	name := u.Username
-	if i := strings.LastIndex(name, `\`); i >= 0 {
-		name = name[i+1:]
-	}
-	return name
+	localUserOnce.Do(func() {
+		u, err := user.Current()
+		if err != nil {
+			return
+		}
+		name := u.Username
+		if i := strings.LastIndex(name, `\`); i >= 0 {
+			name = name[i+1:]
+		}
+		localUserVal = name
+	})
+	return localUserVal
 }
 
 type configReader struct {
-	home  string
-	seen  map[string]bool
-	order []string
-	known map[string]bool
-	diags []ConfigDiagnostic
+	home        string
+	seen        map[string]bool
+	order       []string
+	known       map[string]bool
+	diags       []ConfigDiagnostic
+	watchedSeen map[string]bool
+	watched     []watchedStat
 	// unconditional is true at top level, inside `Host *` and inside `Match all`, where an Include applies to every host.
 	unconditional bool
+}
+
+func (r *configReader) watch(p string) {
+	if r.watchedSeen[p] {
+		return
+	}
+	r.watchedSeen[p] = true
+	r.watched = append(r.watched, statSnapshot(p))
 }
 
 func (r *configReader) diag(file string, line int, format string, args ...any) {
@@ -184,6 +308,7 @@ func (r *configReader) display(p string) string {
 }
 
 func (r *configReader) readFile(path string, depth int, top bool) error {
+	r.watch(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if top {
@@ -232,7 +357,9 @@ func (r *configReader) readFile(path string, depth int, top bool) error {
 				continue
 			}
 			for _, pattern := range args {
-				matches, err := filepath.Glob(r.expandInclude(pattern))
+				expanded := r.expandInclude(pattern)
+				r.watch(filepath.Dir(expanded))
+				matches, err := filepath.Glob(expanded)
 				if err != nil {
 					r.diag(path, line, "Include pattern %q is invalid", pattern)
 					continue
@@ -270,7 +397,7 @@ func (r *configReader) expandInclude(p string) string {
 // splitConfigLine returns the lowercased keyword and its arguments; `keyword=value`, double quotes and # comments follow ssh_config(5).
 func splitConfigLine(s string) (string, []string) {
 	s = strings.TrimSpace(s)
-	if s == "" || strings.HasPrefix(s, "#") {
+	if s == "" || s[0] == '#' {
 		return "", nil
 	}
 	end := strings.IndexAny(s, " \t=")
@@ -279,7 +406,27 @@ func splitConfigLine(s string) (string, []string) {
 	}
 	keyword := strings.ToLower(s[:end])
 	rest := strings.TrimLeft(s[end:], " \t")
-	rest = strings.TrimPrefix(rest, "=")
+	if len(rest) > 0 && rest[0] == '=' {
+		rest = rest[1:]
+	}
+	// Fast path when rest has no quotes: slice arguments directly from rest with zero Builder allocations.
+	if strings.IndexByte(rest, '"') < 0 {
+		var args []string
+		for i := 0; i < len(rest); {
+			for i < len(rest) && (rest[i] == ' ' || rest[i] == '\t') {
+				i++
+			}
+			if i >= len(rest) || rest[i] == '#' {
+				break
+			}
+			start := i
+			for i < len(rest) && rest[i] != ' ' && rest[i] != '\t' {
+				i++
+			}
+			args = append(args, rest[start:i])
+		}
+		return keyword, args
+	}
 	var args []string
 	var cur strings.Builder
 	inQuote, have := false, false

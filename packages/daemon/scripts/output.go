@@ -21,7 +21,7 @@ func (m *Manager) Output(req protocol.ScriptOutputRequest) (protocol.ScriptOutpu
 	}
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	kept := rs.output.String()
+	kept := string(rs.output)
 	first := rs.written - int64(len(kept))
 	asked := min(max(req.Offset, 0), rs.written)
 	red := m.secretsOf(rs)
