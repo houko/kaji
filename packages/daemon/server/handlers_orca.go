@@ -55,13 +55,10 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, nil, err)
 			return true
 		}
-		merged := d.mergedWorkspaceEnv(ws.ID, ws.Cwd)
-		dotEnvPath, dotEnvError := "", ""
-		if ws.Cwd != "" {
-			dotEnvPath = filepath.Join(ws.Cwd, ".env")
-			if _, err := readDotEnvFile(dotEnvPath); err != nil {
-				dotEnvError = err.Error()
-			}
+		merged, _, dotEnvPath, dotEnvErr := mergeWorkspaceEnvWith(&ws, ws.Cwd)
+		dotEnvError := ""
+		if dotEnvErr != nil {
+			dotEnvError = dotEnvErr.Error()
 		}
 		d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, protocol.WorkspaceEnvResponse{
 			WorkspaceID: ws.ID,
@@ -205,10 +202,10 @@ func (d *Daemon) setWorkspaceEnv(req protocol.WorkspaceEnvRequest) (protocol.Wor
 	if err != nil {
 		return protocol.WorkspaceEnvResponse{}, err
 	}
-	current := d.mergedWorkspaceEnv(ws.ID, ws.Cwd)
+	current, inFile, dotEnvPath, readErr := mergeWorkspaceEnvWith(&ws, ws.Cwd)
 	wanted := req.Env
 	if len(req.Names) > 0 {
-		wanted = map[string]string{}
+		wanted = make(map[string]string, len(current)+len(req.Names))
 		if req.SyncDotEnv {
 			maps.Copy(wanted, current)
 		} else {
@@ -235,21 +232,18 @@ func (d *Daemon) setWorkspaceEnv(req protocol.WorkspaceEnvRequest) (protocol.Wor
 		clean[k] = v
 	}
 	kept := clean
-	dotEnvPath := ""
 	var dotEnvErr error
-	if ws.Cwd != "" {
-		dotEnvPath = filepath.Join(ws.Cwd, ".env")
-		if req.SyncDotEnv {
-			var inFile map[string]string
-			if inFile, dotEnvErr = readDotEnvFile(dotEnvPath); dotEnvErr == nil {
-				dotEnvErr = writeDotEnvFile(dotEnvPath, clean)
-			}
-			// A second copy here would win over later edits of the file.
-			if dotEnvErr == nil {
-				kept = nil
-			} else {
-				maps.DeleteFunc(kept, func(k, v string) bool { cur, ok := inFile[k]; return ok && cur == v })
-			}
+	var finalEnv map[string]string
+	if ws.Cwd != "" && req.SyncDotEnv {
+		if dotEnvErr = readErr; dotEnvErr == nil {
+			dotEnvErr = writeDotEnvFile(dotEnvPath, clean)
+		}
+		// A second copy here would win over later edits of the file.
+		if dotEnvErr == nil {
+			kept = nil
+			finalEnv = clean
+		} else {
+			maps.DeleteFunc(kept, func(k, v string) bool { cur, ok := inFile[k]; return ok && cur == v })
 		}
 	}
 	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.Env = kept })
@@ -259,7 +253,31 @@ func (d *Daemon) setWorkspaceEnv(req protocol.WorkspaceEnvRequest) (protocol.Wor
 	if dotEnvErr != nil {
 		return protocol.WorkspaceEnvResponse{}, fmt.Errorf("the variables are saved, but .env is not: %w", dotEnvErr)
 	}
-	return protocol.WorkspaceEnvResponse{WorkspaceID: saved.ID, Env: d.mergedWorkspaceEnv(saved.ID, saved.Cwd), DotEnvPath: dotEnvPath}, nil
+	if finalEnv == nil {
+		finalEnv = make(map[string]string, len(inFile)+len(saved.Env))
+		maps.Copy(finalEnv, inFile)
+		maps.Copy(finalEnv, saved.Env)
+	}
+	return protocol.WorkspaceEnvResponse{WorkspaceID: saved.ID, Env: finalEnv, DotEnvPath: dotEnvPath}, nil
+}
+
+// mergeWorkspaceEnvWith merges a workspace's .env file and saved Env overrides in a single disk read and without re-fetching ws from the store.
+func mergeWorkspaceEnvWith(ws *protocol.Workspace, cwd string) (merged, dotEnv map[string]string, dotEnvPath string, dotEnvErr error) {
+	if cwd == "" && ws != nil {
+		cwd = ws.Cwd
+	}
+	if cwd != "" {
+		dotEnvPath = filepath.Join(cwd, ".env")
+		dotEnv, dotEnvErr = readDotEnvFile(dotEnvPath)
+	}
+	var wsEnv map[string]string
+	if ws != nil {
+		wsEnv = ws.Env
+	}
+	merged = make(map[string]string, len(dotEnv)+len(wsEnv))
+	maps.Copy(merged, dotEnv)
+	maps.Copy(merged, wsEnv)
+	return merged, dotEnv, dotEnvPath, dotEnvErr
 }
 
 // changeWorkspace changes the latest saved record of a workspace and announces it, so that changes of different fields made at the same time all last. change runs under the store lock and must not call the store.
@@ -279,24 +297,13 @@ func (d *Daemon) changeWorkspace(id string, change func(ws *protocol.Workspace))
 }
 
 func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {
-	merged := make(map[string]string)
-	if cwd == "" && workspaceID != "" {
-		if ws, ok, _ := d.store.GetWorkspace(workspaceID); ok {
-			cwd = ws.Cwd
-		}
-	}
-	if cwd != "" {
-		for k, v := range parseDotEnvFile(filepath.Join(cwd, ".env")) {
-			merged[k] = v
-		}
-	}
+	var ws *protocol.Workspace
 	if workspaceID != "" {
-		if ws, ok, _ := d.store.GetWorkspace(workspaceID); ok {
-			for k, v := range ws.Env {
-				merged[k] = v
-			}
+		if found, ok, _ := d.store.GetWorkspace(workspaceID); ok {
+			ws = &found
 		}
 	}
+	merged, _, _, _ := mergeWorkspaceEnvWith(ws, cwd)
 	return merged
 }
 

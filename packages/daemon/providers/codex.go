@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -348,6 +349,26 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	handleNotification := func(msg *stdiorpc.Request) {
+		// Fast zero-reflection path for high-frequency token streaming deltas.
+		switch msg.Method {
+		case "item/agentMessage/delta":
+			if delta, ok := fastExtractCodexDelta(msg.Params); ok {
+				if delta != "" {
+					sink.OnAssistantDelta(delta)
+					resMu.Lock()
+					lastText.WriteString(delta)
+					resMu.Unlock()
+				}
+				return
+			}
+		case "item/reasoning/summaryTextDelta":
+			if delta, ok := fastExtractCodexDelta(msg.Params); ok {
+				if delta != "" {
+					sink.OnReasoningDelta(delta)
+				}
+				return
+			}
+		}
 		var params map[string]any
 		_ = json.Unmarshal(msg.Params, &params)
 		switch msg.Method {
@@ -794,6 +815,88 @@ func codexDeveloperInstructions(ctx context.Context, call func(context.Context, 
 	return strings.TrimSpace(resp.Config.DeveloperInstructions + "\n\n" + req.SystemPrompt)
 }
 
+// fastExtractCodexDelta extracts the "delta" (preferred) or "text" string field from a
+// Codex app-server delta notification JSON object without reflection or map allocations.
+func fastExtractCodexDelta(raw []byte) (string, bool) {
+	i := skipJSONWS(raw, 0)
+	if i >= len(raw) || raw[i] != '{' {
+		return "", false
+	}
+	i = skipJSONWS(raw, i+1)
+	var deltaVal, textVal string
+	var hasDelta, hasText bool
+	for i < len(raw) && raw[i] != '}' {
+		kStart, kEnd, next, ok := scanSimpleJSONString(raw, i)
+		if !ok {
+			return "", false
+		}
+		i = skipJSONWS(raw, next)
+		if i >= len(raw) || raw[i] != ':' {
+			return "", false
+		}
+		i = skipJSONWS(raw, i+1)
+		switch string(raw[kStart:kEnd]) {
+		case "delta":
+			if i < len(raw) && raw[i] == '"' {
+				s, vnext, vok := readFastJSONString(raw, i)
+				if !vok {
+					return "", false
+				}
+				deltaVal = s
+				hasDelta = true
+				i = vnext
+			} else {
+				var sok bool
+				i, sok = skipJSONValue(raw, i, 0)
+				if !sok {
+					return "", false
+				}
+			}
+		case "text":
+			if i < len(raw) && raw[i] == '"' {
+				s, vnext, vok := readFastJSONString(raw, i)
+				if !vok {
+					return "", false
+				}
+				textVal = s
+				hasText = true
+				i = vnext
+			} else {
+				var sok bool
+				i, sok = skipJSONValue(raw, i, 0)
+				if !sok {
+					return "", false
+				}
+			}
+		default:
+			var sok bool
+			i, sok = skipJSONValue(raw, i, 0)
+			if !sok {
+				return "", false
+			}
+		}
+		i = skipJSONWS(raw, i)
+		if i < len(raw) && raw[i] == ',' {
+			i = skipJSONWS(raw, i+1)
+			if i >= len(raw) || raw[i] == '}' {
+				return "", false
+			}
+		} else if i >= len(raw) || raw[i] != '}' {
+			return "", false
+		}
+	}
+	if i >= len(raw) || raw[i] != '}' || skipJSONWS(raw, i+1) != len(raw) {
+		return "", false
+	}
+	if hasDelta && deltaVal != "" {
+		return deltaVal, true
+	}
+	if hasText {
+		return textVal, true
+	}
+	return "", true
+}
+
 func codexPermissionDecision(decision protocol.PermissionDecision) string {
 	switch decision {
 	case protocol.PermissionAllowAlways:
@@ -867,17 +970,18 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	// EveryAPI prints a banner on stdout before Codex starts.
 	banner := everyAPITool(req.Launch.Command) != ""
 	for raw := range lines.Lines() {
-		line := strings.TrimSpace(string(raw))
-		if line == "" {
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) == 0 {
 			continue
 		}
 		var ev map[string]any
-		err := json.Unmarshal([]byte(line), &ev)
+		err := json.Unmarshal(trimmed, &ev)
 		if err != nil && banner {
 			continue
 		}
 		banner = false
 		if err != nil {
+			line := string(trimmed)
 			sink.OnAssistantDelta(line + "\n")
 			lastText.WriteString(line)
 			lastText.WriteByte('\n')

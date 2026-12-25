@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -27,8 +28,12 @@ type wsSessionSummary struct {
 	hasAny          bool
 }
 
-type wsEntry struct {
-	head       int
+type wsSummaryEntry struct {
+	head    int
+	summary wsSessionSummary
+}
+
+type wsBuildTrack struct {
 	tail       int
 	winAt      time.Time
 	hasWin     bool
@@ -36,14 +41,21 @@ type wsEntry struct {
 	hasRoot    bool
 	fallAt     time.Time
 	hasFall    bool
-	summary    wsSessionSummary
 }
 
-// sessionIndex indexes sessions by workspace using a single flat linked list and one per-workspace map (zero SessionSnapshot copies) so unchanged rows skip reactive updates.
+var wsBuildTrackPool = sync.Pool{
+	New: func() any {
+		s := make([]wsBuildTrack, 0, 128)
+		return &s
+	},
+}
+
+// sessionIndex indexes sessions by workspace using a single flat linked list, compact map[string]int, and flat wsSummaryEntry slice (zero SessionSnapshot copies, minimal map bucket overhead) so unchanged rows skip reactive updates.
 type sessionIndex struct {
-	all    []protocol.SessionSnapshot
-	wsNext []int
-	byWS   map[string]wsEntry
+	all     []protocol.SessionSnapshot
+	wsNext  []int
+	byWS    map[string]int
+	entries []wsSummaryEntry
 }
 
 func bucketRankOf(b string) int {
@@ -106,17 +118,27 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 	}
 	n := len(all)
 	wsNext := make([]int, n)
-	byWS := make(map[string]wsEntry, n/2+1)
+	capHint := n/2 + 1
+	byWS := make(map[string]int, capHint)
+	entries := make([]wsSummaryEntry, 0, capHint)
+
+	trackPtr := wsBuildTrackPool.Get().(*[]wsBuildTrack)
+	tracks := (*trackPtr)[:0]
+	defer func() {
+		*trackPtr = tracks[:0]
+		wsBuildTrackPool.Put(trackPtr)
+	}()
 
 	for i := range all {
 		wsNext[i] = -1
 		a := &all[i]
 		wsID := a.WorkspaceID
-		e, ok := byWS[wsID]
+		idx, ok := byWS[wsID]
 		if !ok {
-			e = wsEntry{
+			idx = len(entries)
+			byWS[wsID] = idx
+			entries = append(entries, wsSummaryEntry{
 				head: i,
-				tail: i,
 				summary: wsSessionSummary{
 					bucket:       protocol.BucketDone,
 					bucketRank:   5,
@@ -124,79 +146,83 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 					scheduleOnly: true,
 					hasAny:       true,
 				},
-			}
+			})
+			tracks = append(tracks, wsBuildTrack{tail: i})
 		} else {
-			wsNext[e.tail] = i
-			e.tail = i
+			tr := &tracks[idx]
+			wsNext[tr.tail] = i
+			tr.tail = i
 		}
-		if a.UpdatedAt.After(e.summary.latestAt) {
-			e.summary.latestAt = a.UpdatedAt
+		e := &entries[idx].summary
+		tr := &tracks[idx]
+		if a.UpdatedAt.After(e.latestAt) {
+			e.latestAt = a.UpdatedAt
 		}
 		if a.Labels[protocol.LabelScheduleRun] == "" {
-			e.summary.scheduleOnly = false
+			e.scheduleOnly = false
 		}
 		// Match rowSessionFrom: prefer newest non-archived root session, else newest session overall.
-		if !e.hasFall || a.UpdatedAt.After(e.fallAt) {
-			e.hasFall = true
-			e.fallAt = a.UpdatedAt
-			if !e.hasRoot {
-				e.summary.rowSessionID = a.ID
-				e.summary.rowSessionTitle = a.Title
+		if !tr.hasFall || a.UpdatedAt.After(tr.fallAt) {
+			tr.hasFall = true
+			tr.fallAt = a.UpdatedAt
+			if !tr.hasRoot {
+				e.rowSessionID = a.ID
+				e.rowSessionTitle = a.Title
 			}
 		}
 		if !a.Archived {
 			if a.ParentSessionID == "" {
-				if !e.hasRoot || a.UpdatedAt.After(e.bestRootAt) {
-					e.hasRoot = true
-					e.bestRootAt = a.UpdatedAt
-					e.summary.rowSessionID = a.ID
-					e.summary.rowSessionTitle = a.Title
+				if !tr.hasRoot || a.UpdatedAt.After(tr.bestRootAt) {
+					tr.hasRoot = true
+					tr.bestRootAt = a.UpdatedAt
+					e.rowSessionID = a.ID
+					e.rowSessionTitle = a.Title
 				}
 				switch a.Status {
 				case protocol.SessionStatusIdle, protocol.SessionStatusClosed, protocol.SessionStatusError:
-					e.summary.hasSettled = true
+					e.hasSettled = true
 				}
 			}
 			b := sessionBucketPtr(a)
-			if r := bucketRankOf(b); r < e.summary.bucketRank {
-				e.summary.bucket = b
-				e.summary.bucketRank = r
+			if r := bucketRankOf(b); r < e.bucketRank {
+				e.bucket = b
+				e.bucketRank = r
 			}
 			k := sessionAttentionPtr(a)
-			if k < e.summary.kind || (k == e.summary.kind && k != state.AttentionIdle && (!e.hasWin || a.UpdatedAt.After(e.winAt))) {
-				e.summary.kind = k
-				e.hasWin = true
-				e.winAt = a.UpdatedAt
+			if k < e.kind || (k == e.kind && k != state.AttentionIdle && (!tr.hasWin || a.UpdatedAt.After(tr.winAt))) {
+				e.kind = k
+				tr.hasWin = true
+				tr.winAt = a.UpdatedAt
 				if k.NeedsUser() {
 					if a.AttentionRequired && a.AttentionTimestamp != nil {
-						e.summary.waitingSince = *a.AttentionTimestamp
+						e.waitingSince = *a.AttentionTimestamp
 					} else {
-						e.summary.waitingSince = a.UpdatedAt
+						e.waitingSince = a.UpdatedAt
 					}
 				}
 			}
 			if (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing) && a.TurnStartedAt != nil {
-				if e.summary.workingSince.IsZero() || a.TurnStartedAt.Before(e.summary.workingSince) {
-					e.summary.workingSince = *a.TurnStartedAt
+				if e.workingSince.IsZero() || a.TurnStartedAt.Before(e.workingSince) {
+					e.workingSince = *a.TurnStartedAt
 				}
 			}
 		}
-		byWS[wsID] = e
 	}
-	return sessionIndex{all: all, wsNext: wsNext, byWS: byWS}
+	return sessionIndex{all: all, wsNext: wsNext, byWS: byWS, entries: entries}
 }
 
 func (ix sessionIndex) sessionsFor(wsID string) []protocol.SessionSnapshot {
-	e, ok := ix.byWS[wsID]
+	idx, ok := ix.byWS[wsID]
 	if !ok {
 		return nil
 	}
+	head := ix.entries[idx].head
 	n := 0
-	for i := e.head; i >= 0; i = ix.wsNext[i] {
+	for i := head; i >= 0; i = ix.wsNext[i] {
 		n++
 	}
 	out := make([]protocol.SessionSnapshot, 0, n)
-	for i := e.head; i >= 0; i = ix.wsNext[i] {
+	for i := head; i >= 0; i = ix.wsNext[i] {
 		out = append(out, ix.all[i])
 	}
 	return out
@@ -209,7 +235,7 @@ func (ix sessionIndex) provenanceOf(w protocol.Workspace) protocol.WorkspaceProv
 	if w.CreatedBy != "" {
 		return w.CreatedBy
 	}
-	if e, ok := ix.byWS[w.ID]; ok && e.summary.hasAny && e.summary.scheduleOnly {
+	if idx, ok := ix.byWS[w.ID]; ok && ix.entries[idx].summary.hasAny && ix.entries[idx].summary.scheduleOnly {
 		return protocol.ProvenanceSchedule
 	}
 	return protocol.ProvenanceUser
@@ -294,8 +320,9 @@ func newSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 }
 
 func (idx *sidebarIndex) summaryFor(wsID string) wsSessionSummary {
-	if e, ok := idx.sessions.Get().byWS[wsID]; ok {
-		return e.summary
+	ix := idx.sessions.Get()
+	if i, ok := ix.byWS[wsID]; ok {
+		return ix.entries[i].summary
 	}
 	return wsSessionSummary{bucket: protocol.BucketDone, bucketRank: 5, kind: state.AttentionIdle}
 }
@@ -305,7 +332,11 @@ func (idx *sidebarIndex) sessionsFor(wsID string) []protocol.SessionSnapshot {
 }
 
 func (idx *sidebarIndex) hasSettled(wsID string) bool {
-	return idx.sessions.Get().byWS[wsID].summary.hasSettled
+	ix := idx.sessions.Get()
+	if i, ok := ix.byWS[wsID]; ok {
+		return ix.entries[i].summary.hasSettled
+	}
+	return false
 }
 
 func (idx *sidebarIndex) hasActiveDescendant(wsID string) bool {

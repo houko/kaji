@@ -533,7 +533,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 				OnQueryChange: onQuery,
 				Filter:        filter,
 				Header:        core.Group{tabs, digitKeys, slotKeys, toggleKey},
-				RenderItem:    func(e base.CommandEntry) core.Node { return commandRow(cx, e) },
+				Row:           commandRow,
 				Placeholder:   placeholder,
 				EmptyText:     locales.CommandNoResults(cx),
 				LoadingText:   locales.ShellSearchingFiles(cx),
@@ -589,29 +589,203 @@ func searchTabs(cx *core.Scope, app *state.AppState, current func() paletteScope
 	}}
 }
 
-// commandRow draws a palette row as ui.CommandRow does; a Needs you row leads with the digit that opens it.
-func commandRow(cx *core.Scope, e base.CommandEntry) core.Node {
-	if !strings.HasPrefix(e.ID, "needs:") {
-		return ui.CommandRow(cx, e)
-	}
+type commandLeadingSlot struct {
+	icon core.Icon
+	ok   bool
+}
+
+type commandTrailingSlot struct {
+	text core.Text
+	ok   bool
+}
+
+// commandRow draws a recycled palette row matching ui.CommandRow; a Needs you row leads with the digit that opens it.
+func commandRow(cx *core.Scope, row base.CommandRow) core.Node {
 	colors := ui.ColorsOf(cx)
-	digit := e.ShortcutLabel
-	e.ShortcutLabel = ""
-	return core.View{
-		TestID: "cc-needs-" + e.Shortcut,
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+	isNeeds := core.NewMemo(cx, func() bool { return strings.HasPrefix(row.Entry().ID, "needs:") })
+	testID := core.NewMemo(cx, func() string {
+		e := row.Entry()
+		if !strings.HasPrefix(e.ID, "needs:") {
+			return ""
+		}
+		return "cc-needs-" + e.Shortcut
+	})
+	digit := core.NewMemo(cx, func() string {
+		e := row.Entry()
+		if !strings.HasPrefix(e.ID, "needs:") {
+			return ""
+		}
+		return e.ShortcutLabel
+	})
+	label := core.NewMemo(cx, func() string { return row.Entry().Label })
+	desc := core.NewMemo(cx, func() string { return row.Entry().Description })
+	hasDesc := core.NewMemo(cx, func() bool { return desc.Get() != "" })
+	leadingSlot := core.NewMemoFunc(cx, func() commandLeadingSlot {
+		switch v := row.Entry().Leading.(type) {
+		case core.Icon:
+			return commandLeadingSlot{icon: v, ok: true}
+		case *core.Icon:
+			if v != nil {
+				return commandLeadingSlot{icon: *v, ok: true}
+			}
+		}
+		return commandLeadingSlot{}
+	}, func(a, b commandLeadingSlot) bool {
+		return !a.ok && !b.ok
+	})
+	hasLeading := core.NewMemo(cx, func() bool { return leadingSlot.Get().ok })
+	icon := core.NewMemo(cx, func() *core.SVG {
+		e := row.Entry()
+		if e.Leading != nil {
+			return nil
+		}
+		return e.Icon
+	})
+	hasIcon := core.NewMemo(cx, func() bool { return icon.Get() != nil })
+	trailingSlot := core.NewMemoFunc(cx, func() commandTrailingSlot {
+		switch v := row.Entry().Trailing.(type) {
+		case core.Text:
+			return commandTrailingSlot{text: v, ok: true}
+		case *core.Text:
+			if v != nil {
+				return commandTrailingSlot{text: *v, ok: true}
+			}
+		}
+		return commandTrailingSlot{}
+	}, func(a, b commandTrailingSlot) bool {
+		return !a.ok && !b.ok
+	})
+	shortcut := core.NewMemo(cx, func() string {
+		e := row.Entry()
+		if strings.HasPrefix(e.ID, "needs:") {
+			return ""
+		}
+		return e.ShortcutLabel
+	})
+	hasShortcut := core.NewMemo(cx, func() bool { return shortcut.Get() != "" })
+
+	digitBadge := core.View{
+		Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 4, BorderWidth: 1},
+		StyleFunc: func() core.Style {
+			if !isNeeds.Get() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{BorderColor: colors.Line()}
+		},
 		Children: []core.Node{
-			core.View{
-				Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 4, BorderWidth: 1},
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColor: colors.Line()}
+			core.Text{ContentFunc: digit.Get, Style: ui.TypeCaption.Merge(core.Style{FontWeight: core.FontWeightMedium}), StyleFunc: theme.Colored(colors.Muted)},
+		},
+	}
+	leading := core.View{
+		Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		StyleFunc: func() core.Style {
+			if !hasLeading.Get() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVGFunc: func() *core.SVG {
+					s := leadingSlot.Get()
+					if !s.ok {
+						return nil
+					}
+					if s.icon.SVGFunc != nil {
+						return s.icon.SVGFunc()
+					}
+					return s.icon.SVG
 				},
-				Children: []core.Node{
-					core.Text{Content: digit, Style: ui.TypeCaption.Merge(core.Style{FontWeight: core.FontWeightMedium}), StyleFunc: theme.Colored(colors.Muted)},
+				LabelFunc: func() string {
+					s := leadingSlot.Get()
+					if !s.ok {
+						return ""
+					}
+					if s.icon.LabelFunc != nil {
+						return s.icon.LabelFunc()
+					}
+					return s.icon.Label
+				},
+				StyleFunc: func() core.Style {
+					s := leadingSlot.Get()
+					if !s.ok {
+						return core.Style{Display: core.DisplayNone}
+					}
+					st := s.icon.Style
+					if s.icon.StyleFunc != nil {
+						st = st.Merge(s.icon.StyleFunc())
+					}
+					return st
 				},
 			},
-			ui.CommandRow(cx, e),
 		},
+	}
+	glyph := core.Icon{
+		SVGFunc: icon.Get,
+		Style:   core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink, Color: core.ColorText},
+		StyleFunc: func() core.Style {
+			if !hasIcon.Get() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		},
+	}
+	text := core.View{
+		Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.Text{ContentFunc: label.Get, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorText})},
+			core.Text{
+				ContentFunc: desc.Get,
+				MaxLines:    1,
+				Style:       ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
+				StyleFunc: func() core.Style {
+					if !hasDesc.Get() {
+						return core.Style{Display: core.DisplayNone}
+					}
+					return core.Style{}
+				},
+			},
+		},
+	}
+	trailing := core.Text{
+		ContentFunc: func() string {
+			s := trailingSlot.Get()
+			if !s.ok {
+				return ""
+			}
+			if s.text.ContentFunc != nil {
+				return s.text.ContentFunc()
+			}
+			return s.text.Content
+		},
+		MaxLines: 1,
+		StyleFunc: func() core.Style {
+			s := trailingSlot.Get()
+			if !s.ok {
+				return core.Style{Display: core.DisplayNone}
+			}
+			st := s.text.Style
+			if s.text.StyleFunc != nil {
+				st = st.Merge(s.text.StyleFunc())
+			}
+			return st
+		},
+	}
+	shortcutText := core.Text{
+		ContentFunc: shortcut.Get,
+		MaxLines:    1,
+		Style:       ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink, Color: core.ColorTextMuted}),
+		StyleFunc: func() core.Style {
+			if !hasShortcut.Get() || !cx.Env().HardwareKeyboard() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		},
+	}
+	return core.View{
+		TestIDFunc: testID.Get,
+		Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Children:   []core.Node{digitBadge, leading, glyph, text, trailing, shortcutText},
 	}
 }
 
