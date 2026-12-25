@@ -96,7 +96,7 @@ What changed since the first release.
 - `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
 - A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
 - `kaji run`, `kaji workspace create`, `kaji worktree create`, `kaji pr checkout` and `kaji arena` wait as long as a large repository needs for its worktree, and `kaji pr checkout --prompt` checks its agent before it creates anything.
-- A fork's pull request checked out with `--pr-number` runs no setup or scripts until you trust it, and a branch you already have is never overwritten.
+- A fork's pull request checked out with `--pr-number` or by a workflow gets no local files and runs no setup or scripts until you trust it, and a branch you already have is never overwritten.
 - Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer` and `tunnel expose --local-host`.
 - `kaji agent update` moves an agent to another provider or model, and `--option key=value` on `kaji run`, `kaji agent update` and `kaji profile` sets the options that `kaji provider models --options` lists.
 - `kaji agent goal show` and `kaji agent inspect` show an agent's goal, and `inspect` also its usage limit and background work.
@@ -106,6 +106,7 @@ What changed since the first release.
 ### Everything else
 
 - Staging, stashing and switching branches in a large repository get the time they need, and closing Kaji or losing the connection meanwhile no longer leaves the repository locked or half changed.
+- A workflow step whose agent you stop fails, so the workflow no longer goes on with half an answer.
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.
 - Dictation keeps what you type meanwhile, and stops when you send or open another conversation.
 - The terminal splits into nested panes.
