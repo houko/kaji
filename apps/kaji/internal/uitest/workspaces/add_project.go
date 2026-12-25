@@ -61,8 +61,12 @@ func AddProjectReadyForATask(t *testing.T) {
 	fixture.ExpireToasts(app)
 	app.Settle()
 	app.Screenshot("add-project/clone-folder-in-use")
-	if entries, err := os.ReadDir(home); err != nil || len(entries) != 1 {
-		t.Fatalf("the refused clone left %v (%v)", entries, err)
+	// The daemon keeps folders of its own in the home folder, so look for what a clone could leave.
+	if left, err := filepath.Glob(filepath.Join(home, ".kaji-clone-*")); err != nil || len(left) != 0 {
+		t.Fatalf("the refused clone left %v (%v)", left, err)
+	}
+	if entries, err := os.ReadDir(taken); err != nil || len(entries) != 1 {
+		t.Fatalf("the refused clone changed the folder in use: %v (%v)", entries, err)
 	}
 	if err := os.RemoveAll(taken); err != nil {
 		t.Fatal(err)
