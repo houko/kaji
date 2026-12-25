@@ -458,6 +458,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 		sh.writeByte(1)
 		sh.hashValue(reflect.ValueOf(a.MoveProposal).Elem(), false)
 	}
+	sh.hashValue(reflect.ValueOf(a.RuleProposals), false)
 	if a.AutoCompact == nil {
 		sh.writeByte(0)
 	} else {

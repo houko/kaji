@@ -5984,6 +5984,10 @@ searchScopeAll:
   message: "全部"
 searchEverywhere:
   message: "全局搜索"
+ruleProposalTitle:
+  message: "要设为此项目后续会话的规则吗？"
+ruleProposalDecline:
+  message: "不需要"
 taskRuleReview:
   message: "审阅为规则"
 taskRuleBasis:

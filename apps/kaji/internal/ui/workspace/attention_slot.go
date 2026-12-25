@@ -195,6 +195,8 @@ func slotCardBody(cx *core.Scope, app *state.AppState, c state.SlotCard, focused
 		return sessionMoveProposalCard(cx, app, c.Session.ID)
 	case state.SlotMoved:
 		return sessionMovedCard(cx, app, c.Session.ID)
+	case state.SlotRuleProposal:
+		return ruleProposalCard(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "rule:"))
 	}
 	return core.Group{}
 }

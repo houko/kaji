@@ -6083,6 +6083,10 @@ searchScopeAll:
   message: "All"
 searchEverywhere:
   message: "Search everywhere"
+ruleProposalTitle:
+  message: "Rule for later sessions in this project?"
+ruleProposalDecline:
+  message: "Not needed"
 taskRuleReview:
   message: "Review as rule"
 taskRuleBasis:

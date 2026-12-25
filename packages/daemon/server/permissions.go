@@ -178,6 +178,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSessionTitleRegenerateReq:   reqWorkspaceWrite,
 	protocol.MsgWorkspaceTitleRegenerateReq: reqWorkspaceManage,
 
+	protocol.MsgSessionRuleProposalResolveReq: reqWorkspaceWrite,
+
 	protocol.MsgCheckoutMergeToBaseReq:     reqWorkspaceWrite,
 	protocol.MsgCheckoutMergeFromBaseReq:   reqWorkspaceWrite,
 	protocol.MsgCheckoutRenameBranchReq:    reqWorkspaceWrite,

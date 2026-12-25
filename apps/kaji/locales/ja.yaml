@@ -5984,6 +5984,10 @@ searchScopeAll:
   message: "すべて"
 searchEverywhere:
   message: "どこでも検索"
+ruleProposalTitle:
+  message: "このプロジェクトの今後のセッション用のルールにしますか？"
+ruleProposalDecline:
+  message: "不要"
 taskRuleReview:
   message: "ルールとして確認"
 taskRuleBasis:
