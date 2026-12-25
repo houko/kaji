@@ -346,6 +346,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateSecrets(); err != nil {
 		return err
 	}
+	if err := s.migrateMcpServers(); err != nil {
+		return err
+	}
 	if err := s.migrateReviewRuns(); err != nil {
 		return err
 	}
@@ -562,6 +565,9 @@ func (s *Store) DeleteProject(id string) error {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM secrets WHERE scope = 'project' AND scope_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM mcp_servers WHERE scope = 'project' AND scope_id = ?`, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

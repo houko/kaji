@@ -134,6 +134,8 @@ type Manager struct {
 	secrets atomic.Pointer[SecretSource]
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
 	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
+	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
+	sharedMcp atomic.Pointer[func(workspaceID string) map[string]protocol.McpServerConfig]
 	// reading serves read_session and references to sessions on connected hosts (see read_session.go).
 	reading sessionReading
 	// timelineViews caches rendered read/activity lines per session, validated by headSeq/epoch (see timeline_view.go).
