@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -150,8 +149,7 @@ type InboxInput struct {
 
 // BuildInbox projects workspaces into the sidebar's status list through the attention ranking (RankWorkspaces), the sidebar's one list. A workspace without sessions that no automation works on is a Draft, and a pinned one stays in Pinned whatever its state, until either is archived or snoozed. Needs you is always present, so its empty state can show; the other sections only when they have rows. Needs you, Failed and Ready list by rank: the longest waiting first within a kind, then idle workspaces most recently active first. Drafts and Working list the most recently active first, Pinned by rank, Snoozed the next to wake first, Done the most recently archived first.
 func BuildInbox(in InboxInput) []SidebarSection {
-	query := strings.ToLower(strings.TrimSpace(in.Query))
-	queryHasSpace := strings.IndexByte(query, ' ') >= 0
+	query := in.Query
 
 	sc := inboxScratchPool.Get().(*inboxScratch)
 	defer func() {
@@ -205,11 +203,7 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		}
 		if query != "" {
 			preview := previewBest[w.ID].text
-			matched := containsLower(w.Title, query) || containsLower(w.Branch, query) || containsLower(w.Cwd, query) || containsLower(preview, query)
-			if !matched && queryHasSpace {
-				matched = strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+preview), query)
-			}
-			if !matched {
+			if !SearchMatches(query, w.Title, w.Branch, w.Cwd, preview) {
 				continue
 			}
 		}
