@@ -28,7 +28,9 @@ const (
 	watchDegradedPoll  = 5 * time.Second
 	watchCanaryTimeout = 3 * time.Second
 	watchTick          = time.Second
-	watchCanaryPrefix  = "kaji-watch-canary-"
+	// watchReadTimeout bounds one status read. A read cut off by it reports nothing, so a large repository on a busy computer needs enough of it.
+	watchReadTimeout  = 20 * time.Second
+	watchCanaryPrefix = "kaji-watch-canary-"
 )
 
 // workspaceWatcher observes workspace trees and their Git metadata (including the real gitdir and common dir of linked worktrees) via fsnotify and emits debounced CheckoutStatus updates whenever files or refs change on disk. Every root also gets a periodic rescan, and roots whose watcher is unavailable (capped tree, failed watch, or a canary event that never arrived) are polled instead.
@@ -48,8 +50,11 @@ type workspaceWatcher struct {
 	// entries holds the roots in which something was created, removed or renamed since their last report. Those are reported even when Git's answer is the same, as it is in a folder without a repository, for ignored files, and when a change was undone.
 	entries    map[string]bool
 	lastStatus map[string]string
-	closed     bool
-	stop       chan struct{}
+	// reads bounds how many roots are read at once: at daemon start every root is due.
+	reads       chan struct{}
+	readTimeout time.Duration
+	closed      bool
+	stop        chan struct{}
 	// onTouch runs after every debounced change of a root, even when its status is unchanged, so live diff subscriptions see edits that keep the same counts.
 	onTouch func(root string)
 	// onDirty runs as soon as a root may have changed, ahead of the debounce, and again right before its status is read, so what is cached about the root is dropped before a client hears of the change and asks for it.
@@ -166,6 +171,8 @@ func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status p
 		missed:      make(map[string]bool),
 		entries:     make(map[string]bool),
 		lastStatus:  make(map[string]string),
+		reads:       make(chan struct{}, checkoutReads),
+		readTimeout: watchReadTimeout,
 		stop:        make(chan struct{}),
 	}
 	go ww.loop()
@@ -711,10 +718,16 @@ func (w *workspaceWatcher) refresh(root string) {
 		}
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	w.dirty(root)
-	st := w.git.Status(ctx, root, "")
+	st, err := w.read(root)
+	if err != nil {
+		// Nothing is known of what changed: the last report stands until the next rescan.
+		if moved {
+			w.mu.Lock()
+			w.entries[root] = true
+			w.mu.Unlock()
+		}
+		return
+	}
 
 	// Deduplicate identical snapshots (ignoring UpdatedAt) so benign FS touches and safety rescans never spam clients.
 	norm := st
@@ -739,6 +752,19 @@ func (w *workspaceWatcher) refresh(root string) {
 		return
 	}
 	w.onChange(root, st)
+}
+
+func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
+	select {
+	case w.reads <- struct{}{}:
+	case <-w.stop:
+		return protocol.CheckoutStatus{}, context.Canceled
+	}
+	defer func() { <-w.reads }()
+	ctx, cancel := context.WithTimeout(context.Background(), w.readTimeout)
+	defer cancel()
+	w.dirty(root)
+	return w.git.ReadStatus(ctx, root, "")
 }
 
 // hasPathPrefix reports whether path is root or inside it.

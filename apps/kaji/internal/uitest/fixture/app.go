@@ -5,7 +5,6 @@ package fixture
 import (
 	"context"
 	"maps"
-	"os/exec"
 	"testing"
 	"time"
 
@@ -103,17 +102,12 @@ func SessionAttention(t *testing.T, cl *client.Client, sessionID string) protoco
 
 func RunGitT(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	if ok, err := tryFastGitInit(dir, args); err != nil {
+	if ok, err := tryFastGit(dir, args); err != nil {
 		t.Fatalf("git %v: %v", args, err)
 	} else if ok {
 		return
 	}
-	fullArgs := make([]string, 0, len(fastGitConfigArgs)+len(args))
-	fullArgs = append(fullArgs, fastGitConfigArgs...)
-	fullArgs = append(fullArgs, args...)
-	cmd := exec.Command("git", fullArgs...)
-	cmd.Dir = dir
-	cmd.Env = fastGitEnv(true)
+	cmd := FastGitCommand(dir, true, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %s (%v)", args, out, err)
 	}

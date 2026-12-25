@@ -1025,22 +1025,8 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 // foldsForm tells that disks here take the composed and the decomposed spelling of an accented letter for the same name, as those of a Mac do whether or not they tell upper from lower case.
 const foldsForm = runtime.GOOS == "darwin"
 
-var foldsCaseByDev sync.Map // map[uint64]bool
-
-// foldsCase reports whether the disk that holds dir, or would, takes names that differ only in case for the same file. It asks the folder itself, whose parent may be on another disk, and goes up only while that is the same one.
+// foldsCase reports whether the disk that holds dir, or would, takes names that differ only in case for the same file. It asks the folder itself, whose parent may be on another disk, and goes up only while that is the same one. The answer is not kept: a disk can tell case apart in some folders only, and another disk can get the number of one that was removed.
 func foldsCase(dir string) bool {
-	if dev, ok := diskDeviceID(dir); ok {
-		if cached, hit := foldsCaseByDev.Load(dev); hit {
-			return cached.(bool)
-		}
-		res := probeFoldsCase(dir)
-		foldsCaseByDev.Store(dev, res)
-		return res
-	}
-	return probeFoldsCase(dir)
-}
-
-func probeFoldsCase(dir string) bool {
 	child := ""
 	for {
 		if folds, known := foldsNames(dir, child); known {

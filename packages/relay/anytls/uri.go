@@ -52,20 +52,54 @@ func queryUnescapeFast(s string) (string, error) {
 
 // ParseURI reads `anytls://password@server[:port]/?daemon=host[:port][&sni=name][&pinSHA256=hex]`: the URI AnyTLS clients share, with the address of the daemon added. The password may be missing, as in the form the app stores, and so may the daemon, which Check catches. Errors never quote the URI, which holds the password.
 func ParseURI(raw string) (Target, error) {
-	if !IsURI(raw) {
+	trimmed := trimASCIISpace(raw)
+	if len(trimmed) < len(Scheme) || !strings.EqualFold(trimmed[:len(Scheme)], Scheme) {
 		return Target{}, errNotAnyTLS
 	}
-	u, err := url.Parse(strings.TrimSpace(raw))
+	if t, err, handled := parseURIFast(trimmed[len(Scheme):]); handled {
+		return t, err
+	}
+	u, err := url.Parse(trimmed)
 	if err != nil || (u.Path != "" && u.Path != "/") {
 		return Target{}, errInvalidAnyTLS
 	}
-	var sni, pin, daemon string
+	sni, pin, daemon, ok := parseAnyTLSQuery(u.RawQuery)
+	if !ok {
+		return Target{}, errInvalidAnyTLS
+	}
+	t := Target{Server: u.Host, SNI: sni, PinSHA256: pin, Daemon: daemon}
+	if u.User != nil {
+		// A password with an unescaped colon is split in two by the URL syntax.
+		t.Password = u.User.Username()
+		if rest, ok := u.User.Password(); ok {
+			t.Password += ":" + rest
+		}
+	}
+	return t.Normalize()
+}
+
+func trimASCIISpace(s string) string {
+	start := 0
+	for start < len(s) && (s[start] == ' ' || s[start] == '\t' || s[start] == '\n' || s[start] == '\r') {
+		start++
+	}
+	end := len(s)
+	for end > start && (s[end-1] == ' ' || s[end-1] == '\t' || s[end-1] == '\n' || s[end-1] == '\r') {
+		end--
+	}
+	if start < end && (s[start] >= 0x80 || s[end-1] >= 0x80) {
+		return strings.TrimSpace(s[start:end])
+	}
+	return s[start:end]
+}
+
+func parseAnyTLSQuery(rawQuery string) (sni, pin, daemon string, ok bool) {
 	var hasSNI, hasPin, hasDaemon bool
-	for rest := u.RawQuery; rest != ""; {
+	for rest := rawQuery; rest != ""; {
 		var part string
 		part, rest, _ = strings.Cut(rest, "&")
 		if strings.IndexByte(part, ';') >= 0 {
-			return Target{}, errInvalidAnyTLS
+			return "", "", "", false
 		}
 		if part == "" {
 			continue
@@ -73,11 +107,11 @@ func ParseURI(raw string) (Target, error) {
 		rawK, rawV, _ := strings.Cut(part, "=")
 		k, err := queryUnescapeFast(rawK)
 		if err != nil {
-			return Target{}, errInvalidAnyTLS
+			return "", "", "", false
 		}
 		v, err := queryUnescapeFast(rawV)
 		if err != nil {
-			return Target{}, errInvalidAnyTLS
+			return "", "", "", false
 		}
 		switch k {
 		case "sni":
@@ -94,15 +128,83 @@ func ParseURI(raw string) (Target, error) {
 			}
 		}
 	}
-	t := Target{Server: u.Host, SNI: sni, PinSHA256: pin, Daemon: daemon}
-	if u.User != nil {
-		// A password with an unescaped colon is split in two by the URL syntax.
-		t.Password = u.User.Username()
-		if rest, ok := u.User.Password(); ok {
-			t.Password += ":" + rest
+	return sni, pin, daemon, true
+}
+
+func parseURIFast(rest string) (Target, error, bool) {
+	// Reject control bytes, non-ASCII, or backslash; let url.Parse handle any %-escaped authority.
+	fragIdx := len(rest)
+	queryIdx := -1
+	slashIdx := -1
+	atIdx := -1
+	for i := 0; i < len(rest); i++ {
+		c := rest[i]
+		if c < 0x20 || c >= 0x7f || c == '\\' {
+			return Target{}, nil, false
+		}
+		if c == '#' {
+			fragIdx = i
+			break
+		}
+		if queryIdx < 0 {
+			if c == '?' {
+				queryIdx = i
+				continue
+			}
+			if slashIdx < 0 {
+				if c == '/' {
+					slashIdx = i
+					continue
+				}
+				if c == '%' || c == ' ' {
+					return Target{}, nil, false
+				}
+				if c == '@' {
+					atIdx = i
+				}
+			}
 		}
 	}
-	return t.Normalize()
+	// If there is a fragment, make sure it contains no control chars (url.Parse rejects them).
+	for i := fragIdx + 1; i < len(rest); i++ {
+		if rest[i] < 0x20 || rest[i] == 0x7f {
+			return Target{}, nil, false
+		}
+	}
+	beforeFrag := rest[:fragIdx]
+	var rawQuery string
+	beforeQuery := beforeFrag
+	if queryIdx >= 0 {
+		beforeQuery = beforeFrag[:queryIdx]
+		rawQuery = beforeFrag[queryIdx+1:]
+	}
+	authority := beforeQuery
+	if slashIdx >= 0 {
+		authority = beforeQuery[:slashIdx]
+		if slashIdx+1 < len(beforeQuery) {
+			return Target{}, errInvalidAnyTLS, true
+		}
+	}
+	var password, host string
+	if atIdx >= 0 {
+		password = authority[:atIdx]
+		host = authority[atIdx+1:]
+		// If password contains '@' or '[' or ']', defer to url.Parse for exact RFC validation.
+		for i := 0; i < len(password); i++ {
+			if password[i] == '@' || password[i] == '[' || password[i] == ']' {
+				return Target{}, nil, false
+			}
+		}
+	} else {
+		host = authority
+	}
+	sni, pin, daemon, ok := parseAnyTLSQuery(rawQuery)
+	if !ok {
+		return Target{}, errInvalidAnyTLS, true
+	}
+	t := Target{Server: host, Password: password, SNI: sni, PinSHA256: pin, Daemon: daemon}
+	norm, err := t.Normalize()
+	return norm, err, true
 }
 
 func normalizePinSHA256(raw string) (string, error) {
@@ -186,6 +288,60 @@ func DaemonAddress(wsURL string) string {
 	if !strings.HasPrefix(wsURL, "ws://") {
 		return ""
 	}
+	rest := wsURL[len("ws://"):]
+	authEnd := len(rest)
+	fallback := false
+	for i := 0; i < len(rest); i++ {
+		c := rest[i]
+		if c < 0x20 || c >= 0x7f || c == '\\' {
+			fallback = true
+			break
+		}
+		if authEnd == len(rest) {
+			if c == '/' || c == '?' || c == '#' {
+				authEnd = i
+				continue
+			}
+			if c == '@' || c == '%' || c == ' ' {
+				fallback = true
+				break
+			}
+		}
+	}
+	if !fallback {
+		hostport := rest[:authEnd]
+		var host string
+		if len(hostport) > 0 && hostport[0] == '[' {
+			closeIdx := strings.IndexByte(hostport, ']')
+			if closeIdx < 0 {
+				fallback = true
+			} else {
+				host = hostport[1:closeIdx]
+				tail := hostport[closeIdx+1:]
+				if tail != "" {
+					if tail[0] != ':' || !allDigits(tail[1:]) {
+						fallback = true
+					}
+				}
+			}
+		} else if colon := strings.IndexByte(hostport, ':'); colon >= 0 {
+			host = hostport[:colon]
+			if !allDigits(hostport[colon+1:]) {
+				fallback = true
+			}
+		} else {
+			host = hostport
+		}
+		if !fallback {
+			if host == "" || strings.EqualFold(host, "localhost") {
+				return ""
+			}
+			if addr, err := netip.ParseAddr(host); err == nil && (addr.IsLoopback() || addr.IsUnspecified()) {
+				return ""
+			}
+			return hostport
+		}
+	}
 	u, err := url.Parse(wsURL)
 	if err != nil || u.Scheme != "ws" {
 		return ""
@@ -198,6 +354,15 @@ func DaemonAddress(wsURL string) string {
 		return ""
 	}
 	return u.Host
+}
+
+func allDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func hostPort(address string, port int, what string) (string, error) {

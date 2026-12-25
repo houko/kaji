@@ -188,3 +188,80 @@ func TestSelectIndexParity(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadChecksCacheInvalidatesOnYAMLAndMissingDirs(t *testing.T) {
+	dir := t.TempDir()
+	// Prime caches when kaji.yaml and check dirs do not exist.
+	cfg, err := LoadRepoConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks, err := LoadChecks(dir, cfg)
+	if err != nil || len(checks) != 1 {
+		t.Fatalf("initial checks=%+v err=%v", checks, err)
+	}
+	// Create kaji.yaml; LoadRepoConfig and LoadChecks must reflect it immediately.
+	yamlPath := filepath.Join(dir, "kaji.yaml")
+	if err := os.WriteFile(yamlPath, []byte("review:\n  checks:\n    - name: y1\n      body: First rule.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = LoadRepoConfig(dir)
+	if err != nil || len(cfg.Checks) != 1 {
+		t.Fatalf("after yaml create: cfg=%+v err=%v", cfg, err)
+	}
+	checks, err = LoadChecks(dir, cfg)
+	if err != nil || len(checks) != 2 {
+		t.Fatalf("after yaml create checks=%+v err=%v", checks, err)
+	}
+	// Create previously missing .kaji/checks dir; negative dir cache must invalidate immediately.
+	checkPath := filepath.Join(dir, ".kaji", "checks", "fresh.md")
+	if err := os.MkdirAll(filepath.Dir(checkPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(checkPath, []byte("Fresh check.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	checks, err = LoadChecks(dir, cfg)
+	if err != nil || len(checks) != 3 {
+		t.Fatalf("after creating .kaji/checks: checks=%+v err=%v", checks, err)
+	}
+	// Deleting kaji.yaml must invalidate repo config cache immediately.
+	if err := os.Remove(yamlPath); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = LoadRepoConfig(dir)
+	if err != nil || len(cfg.Checks) != 0 {
+		t.Fatalf("after yaml delete: cfg=%+v err=%v", cfg, err)
+	}
+}
+
+func TestSmallStringSetSpillToMapParity(t *testing.T) {
+	checks := []protocol.ReviewCheck{
+		{Name: "ext-45", Globs: []string{"*.e45"}, Body: "b"},
+		{Name: "dir-45", Globs: []string{"d45/**"}, Body: "b"},
+		{Name: "nested-45", Globs: []string{"d45/sub45/**/*.e45"}, Body: "b"},
+		{Name: "miss", Globs: []string{"*.nope", "missing/**"}, Body: "b"},
+	}
+	files := make([]string, 0, 50)
+	for i := range 50 {
+		files = append(files, fmt.Sprintf("d%02d/sub%02d/file%02d.e%02d", i, i, i, i))
+	}
+	got, err := Select(checks, nil, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []protocol.ReviewCheck
+	for _, c := range checks {
+		if Applies(c, files) {
+			want = append(want, c)
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d checks, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i].Name != want[i].Name {
+			t.Fatalf("got[%d]=%q want %q", i, got[i].Name, want[i].Name)
+		}
+	}
+}

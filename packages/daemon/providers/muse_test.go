@@ -214,14 +214,23 @@ func TestMuseProviderListSessions(t *testing.T) {
 }
 
 func TestMuseChoiceAndModes(t *testing.T) {
-	choices := []msp.Choice{
-		{ChoiceID: "a1", Decision: "approved", Scope: "once"},
-		{ChoiceID: "as", Decision: "approvedForSession", Scope: "session"},
-		{ChoiceID: "ab", Decision: "abort", Scope: "once"},
-	}
-	for d, want := range map[protocol.PermissionDecision]string{protocol.PermissionAllowOnce: "a1", protocol.PermissionAllowAlways: "as", protocol.PermissionDeny: "ab"} {
-		if got, ok := museChoice(choices, d); !ok || got != want {
-			t.Errorf("museChoice(%s) = %q, want %q", d, got, want)
+	saved := msp.Choice{ChoiceID: "ap", Decision: "approvedForProject", Scope: "project"}
+	session := msp.Choice{ChoiceID: "as", Decision: "approvedForSession", Scope: "session"}
+	once := msp.Choice{ChoiceID: "a1", Decision: "approved", Scope: "once"}
+	abort := msp.Choice{ChoiceID: "ab", Decision: "abort", Scope: "once"}
+	for _, c := range []struct {
+		name               string
+		choices            []msp.Choice
+		once, always, deny string
+	}{
+		{"all", []msp.Choice{saved, session, once, abort}, "a1", "a1", "ab"},
+		{"no once", []msp.Choice{saved, session, abort}, "as", "as", "ab"},
+		{"only saved", []msp.Choice{saved, abort}, "", "ap", "ab"},
+	} {
+		for d, want := range map[protocol.PermissionDecision]string{protocol.PermissionAllowOnce: c.once, protocol.PermissionAllowAlways: c.always, protocol.PermissionDeny: c.deny} {
+			if got, ok := museChoice(c.choices, d); ok != (want != "") || got != want {
+				t.Errorf("%s: museChoice(%s) = %q, want %q", c.name, d, got, want)
+			}
 		}
 	}
 	if museApprovalMode("full-access") != "allowAll" || museApprovalMode("promptUnmatched") != "promptUnmatched" || museApprovalMode("") != "onRequest" {

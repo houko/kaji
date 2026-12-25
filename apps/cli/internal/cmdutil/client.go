@@ -13,6 +13,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
@@ -31,8 +32,8 @@ func LocalAuthToken(wsURL string) string {
 // RequestTimeout bounds short request/response commands.
 const RequestTimeout = 15 * time.Second
 
-// WorktreeTimeout bounds commands that create a worktree. The daemon gives git half an hour to check out a large repository.
-const WorktreeTimeout = 35 * time.Minute
+// WorktreeTimeout bounds commands that create a worktree.
+const WorktreeTimeout = protocol.WorktreeTimeout
 
 // MergeTimeout bounds commands that merge. The daemon gives git two minutes each to merge, to undo a merge that failed and to return to the branch.
 const MergeTimeout = 7 * time.Minute

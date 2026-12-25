@@ -30,6 +30,10 @@ func (d Dialer) Down() bool {
 	c, err := d("")
 	if err == nil {
 		_ = c.Close()
+		return false
+	}
+	if err == ErrDown {
+		return true
 	}
 	return errors.Is(err, ErrDown)
 }

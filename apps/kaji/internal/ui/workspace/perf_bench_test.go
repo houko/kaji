@@ -40,7 +40,7 @@ func startBenchReviewHost(b *testing.B, update protocol.ReviewNotesUpdate) strin
 			switch env.Type {
 			case protocol.EnvelopeHello:
 				out.Type = protocol.EnvelopeStatus
-				out.Payload, _ = json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "host"})
+				out.Payload, _ = json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "host"})
 			case protocol.EnvelopeSession:
 				var sm protocol.SessionMessage
 				if json.Unmarshal(env.Payload, &sm) != nil || sm.RequestID == "" {
@@ -465,5 +465,42 @@ func TestCachedAnnotationsByFileParity(t *testing.T) {
 	byFile2 := cachedAnnotationsByFile(updated)
 	if len(byFile2) != 1 || len(byFile2["c.go"]) != 1 || byFile2["c.go"][0].ID != "n4" {
 		t.Fatalf("cache invalidation mismatch: %+v", byFile2)
+	}
+}
+
+func TestPass4WorkspaceParity(t *testing.T) {
+	// 1. orderDiffFiles preserves staged + unstaged pairs under the same path.
+	files := []protocol.CheckoutDiffFile{
+		{Path: "b.go", Staged: false},
+		{Path: "a.go", Staged: true},
+		{Path: "a.go", Staged: false},
+		{Path: "gen.pb.go", Generated: true},
+	}
+	ordered := orderDiffFiles(files, nil)
+	if len(ordered) != 4 || ordered[0].Path != "a.go" || !ordered[0].Staged || ordered[1].Path != "a.go" || ordered[1].Staged || ordered[2].Path != "b.go" || ordered[3].Path != "gen.pb.go" {
+		t.Fatalf("unexpected orderDiffFiles: %+v", ordered)
+	}
+
+	// 2. isFileLinkPathByte table parity across all 256 byte values.
+	for c := 0; c < 256; c++ {
+		b := byte(c)
+		want := (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '.' || b == '/' || b == '-'
+		if got := isFileLinkPathByte(b); got != want {
+			t.Errorf("isFileLinkPathByte(%d) = %v, want %v", c, got, want)
+		}
+	}
+
+	// 3. SWAR isASCIIString parity.
+	for _, s := range []string{"", "short", strings.Repeat("abcdefgh", 5), strings.Repeat("abcdefgh", 4) + "é", "日本語" + strings.Repeat("a", 16)} {
+		want := true
+		for i := 0; i < len(s); i++ {
+			if s[i] >= 0x80 {
+				want = false
+				break
+			}
+		}
+		if got := isASCIIString(s); got != want {
+			t.Errorf("isASCIIString(%q) = %v, want %v", s, got, want)
+		}
 	}
 }

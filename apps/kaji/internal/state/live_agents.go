@@ -3,10 +3,27 @@ package state
 import (
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+type liveSessionsScratch struct {
+	wsFlags map[string]uint8
+	liveIdx map[string]int
+	at      map[string]int
+}
+
+var liveSessionsScratchPool = sync.Pool{
+	New: func() any {
+		return &liveSessionsScratch{
+			wsFlags: make(map[string]uint8, 32),
+			liveIdx: make(map[string]int, 128),
+			at:      make(map[string]int, 32),
+		}
+	},
+}
 
 // liveTitleRunes bounds a title, as ActivityKit refuses content past 4 KB.
 const liveTitleRunes = 48
@@ -54,13 +71,25 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 		wsFlagMuted uint8 = 1 << iota
 		wsFlagAway
 	)
-	var (
-		wsFlagsBuilt bool
-		wsFlags      map[string]uint8
-		liveIdx      map[string]int
-		at           map[string]int
-		out          []liveSession
-	)
+	sc := liveSessionsScratchPool.Get().(*liveSessionsScratch)
+	wsFlagsBuilt := false
+	liveIdxBuilt := false
+	wsFlags := sc.wsFlags
+	liveIdx := sc.liveIdx
+	at := sc.at
+	defer func() {
+		if len(wsFlags) > 0 {
+			clear(wsFlags)
+		}
+		if len(liveIdx) > 0 {
+			clear(liveIdx)
+		}
+		if len(at) > 0 {
+			clear(at)
+		}
+		liveSessionsScratchPool.Put(sc)
+	}()
+	var out []liveSession
 	for i := range sessions {
 		a := &sessions[i]
 		if a.Archived {
@@ -82,15 +111,12 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 					f |= wsFlagAway
 				}
 				if f != 0 {
-					if wsFlags == nil {
-						wsFlags = make(map[string]uint8, 8)
-					}
 					wsFlags[w.ID] = f
 				}
 			}
 		}
 		var flags uint8
-		if wsFlags != nil {
+		if len(wsFlags) > 0 {
 			flags = wsFlags[a.WorkspaceID]
 		}
 		if flags&wsFlagAway != 0 {
@@ -108,8 +134,8 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 		}
 		top := a
 		if a.ParentSessionID != "" {
-			if liveIdx == nil {
-				liveIdx = make(map[string]int, len(sessions))
+			if !liveIdxBuilt {
+				liveIdxBuilt = true
 				for j := range sessions {
 					if !sessions[j].Archived {
 						liveIdx[sessions[j].ID] = j
@@ -163,25 +189,30 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 			}
 			top = &sessions[cur]
 		}
-		it := liveSession{
-			ServerID: serverID,
-			ID:       top.ID,
-			Title:    liveTitleWithKind(a, top, kind),
-			Kind:     kind,
-			Since:    since,
-			Muted:    flags&wsFlagMuted != 0 || a.IsMuted(now) || (top.ID != a.ID && top.IsMuted(now)),
-			Asker:    *a,
+		if out == nil {
+			out = make([]liveSession, 0, min(len(sessions), 32))
 		}
-		if at == nil {
-			at = make(map[string]int, 4)
-		}
-		i, listed := at[top.ID]
-		switch {
-		case !listed:
+		if idx, listed := at[top.ID]; !listed {
 			at[top.ID] = len(out)
-			out = append(out, it)
-		case it.Kind < out[i].Kind || it.Kind == out[i].Kind && a.ID == top.ID:
-			out[i] = it
+			out = append(out, liveSession{
+				ServerID: serverID,
+				ID:       top.ID,
+				Title:    liveTitleWithKind(a, top, kind),
+				Kind:     kind,
+				Since:    since,
+				Muted:    flags&wsFlagMuted != 0 || a.IsMuted(now) || (top.ID != a.ID && top.IsMuted(now)),
+				Asker:    *a,
+			})
+		} else if kind < out[idx].Kind || kind == out[idx].Kind && a.ID == top.ID {
+			out[idx] = liveSession{
+				ServerID: serverID,
+				ID:       top.ID,
+				Title:    liveTitleWithKind(a, top, kind),
+				Kind:     kind,
+				Since:    since,
+				Muted:    flags&wsFlagMuted != 0 || a.IsMuted(now) || (top.ID != a.ID && top.IsMuted(now)),
+				Asker:    *a,
+			}
 		}
 	}
 	return out
