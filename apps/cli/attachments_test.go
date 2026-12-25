@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,9 @@ func (lookingProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry 
 		Models: []protocol.AgentModelDefinition{{Provider: "looking", ID: "look", Label: "Look", IsDefault: true}}}
 }
 func (p lookingProvider) RunTurn(_ context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	if strings.HasPrefix(r.AgentID, "metadata-") {
+		return providers.TurnResult{}, errors.New("metadata turns are not scripted")
+	}
 	p.turns <- r
 	sink.OnAssistantDelta("Seen.")
 	return providers.TurnResult{LastText: "Seen."}, nil
