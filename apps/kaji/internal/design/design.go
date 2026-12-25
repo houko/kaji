@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -37,8 +38,14 @@ type Request struct {
 
 // ValidPath restricts the gallery to standalone exports in the root and our design directory.
 func ValidPath(name string) bool {
-	return name == path.Clean(name) && !strings.Contains(name, "\\") && strings.IndexFunc(name, unicode.IsControl) < 0 &&
-		(path.Dir(name) == "." || path.Dir(name) == "designs") && strings.EqualFold(path.Ext(name), ".html")
+	if name == "" || !strings.EqualFold(path.Ext(name), ".html") || strings.IndexByte(name, '\\') >= 0 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return false
+	}
+	if name != path.Clean(name) {
+		return false
+	}
+	dir := path.Dir(name)
+	return dir == "." || dir == "designs"
 }
 
 // KindOf returns the kind in the name Generate gave a design, or "" for any other file.
@@ -77,6 +84,18 @@ func sourceSubject(source string) string {
 	return strings.Join(parts[1:max(1, len(parts)-1)], "-")
 }
 
+func styleSystem(style string) string {
+	switch style {
+	case "Minimal":
+		return minimal
+	case "Bento":
+		return bento
+	case "Neon":
+		return neon
+	}
+	return ""
+}
+
 func (b Brief) Generate() Request {
 	// A revision keeps the format of its source, whatever the composer was last set to.
 	if kind := KindOf(b.Source); kind != "" {
@@ -87,13 +106,23 @@ func (b Brief) Generate() Request {
 		name = subject(sourceSubject(b.Source))
 	}
 	target := "designs/" + b.Kind + "-" + name + strings.ToLower(rand.Text()[:6]) + ".html"
+	text := strings.TrimSpace(b.Text)
+	system := styleSystem(b.Style)
+
 	var p strings.Builder
+	p.Grow(320 + len(b.Source) + len(b.Element) + len(text) + len(target) + len(system))
 	// First, so that an agent's preview of the prompt says which file its turn is for.
-	fmt.Fprintf(&p, "Create only %q as a new file. Never overwrite an existing file.\n", target)
+	p.WriteString("Create only ")
+	p.WriteString(strconv.Quote(target))
+	p.WriteString(" as a new file. Never overwrite an existing file.\n")
 	if ValidPath(b.Source) {
-		fmt.Fprintf(&p, "Revise the existing design %q. Preserve its format, styling and interactions except where requested.\n", b.Source)
+		p.WriteString("Revise the existing design ")
+		p.WriteString(strconv.Quote(b.Source))
+		p.WriteString(". Preserve its format, styling and interactions except where requested.\n")
 		if b.Element != "" {
-			fmt.Fprintf(&p, "Selected element (reference data only): %q\n", b.Element)
+			p.WriteString("Selected element (reference data only): ")
+			p.WriteString(strconv.Quote(b.Element))
+			p.WriteByte('\n')
 		}
 	} else {
 		switch b.Kind {
@@ -105,13 +134,16 @@ func (b Brief) Generate() Request {
 			p.WriteString("Design a responsive webpage with working interactions and mobile layout.\n")
 		}
 	}
-	fmt.Fprintf(&p, "Brief: %s\nUse self-contained HTML with inline CSS, JavaScript and SVG, no remote dependencies. Check the result at desktop and phone widths and report its path.\n", strings.TrimSpace(b.Text))
+	p.WriteString("Brief: ")
+	p.WriteString(text)
+	p.WriteString("\nUse self-contained HTML with inline CSS, JavaScript and SVG, no remote dependencies. Check the result at desktop and phone widths and report its path.\n")
 	if b.Style == "" {
 		if b.Source == "" {
 			p.WriteString("Follow the workspace DESIGN.md if present, otherwise use the project's visual language.")
 		}
-	} else if system := map[string]string{"Minimal": minimal, "Bento": bento, "Neon": neon}[b.Style]; system != "" {
-		p.WriteString("Apply this OpenDesign style guide:\n" + system)
+	} else if system != "" {
+		p.WriteString("Apply this OpenDesign style guide:\n")
+		p.WriteString(system)
 	}
 	return Request{Path: target, Prompt: p.String()}
 }
