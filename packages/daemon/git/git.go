@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,18 +32,56 @@ import (
 type Service struct {
 	// Log receives what the service works around without failing the caller.
 	Log *slog.Logger
+	// Home is the daemon's Kaji home, whose files are not opened as content of a checkout around it (see ownFile).
+	Home string
 
 	fetches singleflight.Group
 	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
 	fetchedMu sync.Mutex
 	fetchedAt map[string]time.Time
 	signIns   signInCache
+	layouts   repoLayoutCache
+
+	commitDiffs      commitDiffCache
+	commitDiffFlight singleflight.Group
+	statusFlight     singleflight.Group
+	diffFlight       singleflight.Group
+	worktreeFlight   singleflight.Group
+	cleanupFlight    singleflight.Group
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
 
-// gitTimeout bounds a git command whose caller set no deadline.
-var gitTimeout = 20 * time.Second
+var (
+	// gitTimeout bounds a git command whose caller set no deadline.
+	gitTimeout = 20 * time.Second
+	// worktreeRemoveTimeout bounds the removal of a worktree whose caller set no deadline. One with build output holds hundreds of thousands of files.
+	worktreeRemoveTimeout = 10 * time.Minute
+	// gitGrace is how long git has to stop after it was asked to, and how long a process a hook left running may hold on to git's output.
+	gitGrace = 5 * time.Second
+)
+
+// execGit runs git once. The end of ctx asks git and what it started to stop, so git removes its locks, and kills what is still there after gitGrace.
+func execGit(ctx context.Context, cwd string, env []string, args ...string) (string, *gitCmdError) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = cwd
+	cmd.Env = env
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = gitGrace
+	stopWithChildren(cmd)
+	err := cmd.Run()
+	// ErrWaitDelay is a git that succeeded, while a process its hook left in the background still holds the output.
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
+		return stdout.String(), nil
+	}
+	if ctx.Err() != nil {
+		killChildren(cmd)
+		err = ctx.Err()
+	}
+	return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
+}
 
 func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 	if _, ok := ctx.Deadline(); !ok {
@@ -51,25 +90,19 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 		defer cancel()
 	}
 	for attempt := 1; ; attempt++ {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir = cwd
-		cmd.Env = gitEnv()
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-		err := cmd.Run()
+		out, err := execGit(ctx, cwd, gitEnv(), args...)
 		if err == nil {
-			return stdout.String(), nil
+			return out, nil
 		}
 		// Another git process holds the index lock for a moment, such as a diff refreshing the index, which git does whenever it can take the lock. git exits before changing anything or running hooks when it cannot take the lock, so the command can run again.
-		if attempt < indexLockAttempts && strings.Contains(stderr.String(), "index.lock") && ctx.Err() == nil {
+		if attempt < indexLockAttempts && strings.Contains(err.stderr, "index.lock") && ctx.Err() == nil {
 			select {
 			case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
 				continue
 			case <-ctx.Done():
 			}
 		}
-		return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
+		return out, err
 	}
 }
 
@@ -93,6 +126,9 @@ func (e *gitCmdError) Error() string {
 	if msg == "" {
 		msg = strings.TrimSpace(e.stdout)
 	}
+	if errors.Is(e.err, context.DeadlineExceeded) {
+		msg = strings.TrimSuffix("it took too long and was stopped: "+msg, ": ")
+	}
 	if msg == "" {
 		msg = e.err.Error()
 	}
@@ -108,17 +144,28 @@ func (e *gitCmdError) output() string {
 
 // IsGitRepo reports whether cwd sits inside a git work tree.
 func (s *Service) IsGitRepo(ctx context.Context, cwd string) bool {
-	out, err := runGit(ctx, cwd, "rev-parse", "--is-inside-work-tree")
-	return err == nil && strings.TrimSpace(out) == "true"
+	_, ok := s.repoLayout(ctx, cwd)
+	return ok
 }
 
 // RepoRoot returns the top-level directory of the git repository containing cwd.
 func (s *Service) RepoRoot(ctx context.Context, cwd string) (string, error) {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		return layout.topLevel, nil
+	}
 	out, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
+}
+
+// DirInRepo returns the path of cwd below the root of its repository, with slashes, and "" at the root or outside a repository.
+func (s *Service) DirInRepo(ctx context.Context, cwd string) string {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		return layout.dirInRepo
+	}
+	return ""
 }
 
 // RemoteURL returns the origin remote URL if configured.
@@ -142,19 +189,42 @@ func (s *Service) BranchRemote(ctx context.Context, cwd, branch string) string {
 
 // DefaultBranch guesses the repository's default branch (origin/HEAD -> main -> master -> current).
 func (s *Service) DefaultBranch(ctx context.Context, cwd string) string {
-	if out, err := runGit(ctx, cwd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
-		branch := strings.TrimPrefix(strings.TrimSpace(out), "origin/")
-		if branch != "" {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		if branch, ok := readDirectDefaultBranch(layout); ok {
 			return branch
 		}
 	}
-	for _, candidate := range []string{"main", "master"} {
-		if _, err := runGit(ctx, cwd, "show-ref", "--verify", "--quiet", "refs/heads/"+candidate); err == nil {
-			return candidate
+	return s.defaultBranchViaGit(ctx, cwd)
+}
+
+func (s *Service) defaultBranchViaGit(ctx context.Context, cwd string) string {
+	if out, err := runGit(ctx, cwd, "for-each-ref", "--format=%(refname)%09%(symref)", "refs/remotes/origin/HEAD", "refs/heads/main", "refs/heads/master"); err == nil {
+		var hasMain, hasMaster bool
+		for line := range strings.SplitSeq(out, "\n") {
+			ref, sym, _ := strings.Cut(line, "\t")
+			switch ref {
+			case "refs/remotes/origin/HEAD":
+				if branch, ok := strings.CutPrefix(strings.TrimSpace(sym), "refs/remotes/origin/"); ok && branch != "" {
+					return branch
+				}
+			case "refs/heads/main":
+				hasMain = true
+			case "refs/heads/master":
+				hasMaster = true
+			}
+		}
+		if hasMain {
+			return "main"
+		}
+		if hasMaster {
+			return "master"
 		}
 	}
-	if out, err := runGit(ctx, cwd, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-		return strings.TrimSpace(out)
+	if branch := s.CurrentBranch(ctx, cwd); branch != "" {
+		return branch
+	}
+	if headCommit(ctx, cwd) != "" {
+		return "HEAD"
 	}
 	return "main"
 }
@@ -183,15 +253,49 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 		Cwd:       cwd,
 		UpdatedAt: time.Now().UTC(),
 	}
-	if !s.IsGitRepo(ctx, cwd) {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
 		return st
 	}
-	st.IsGitRepo = true
+	if ctx.Err() != nil {
+		return s.localStatusUncached(ctx, cwd, layout, baseBranch)
+	}
+	key := filepath.Clean(cwd) + "\x00" + baseBranch
+	runCtx := context.WithoutCancel(ctx)
+	ch := s.statusFlight.DoChan(key, func() (any, error) {
+		return s.localStatusUncached(runCtx, cwd, layout, baseBranch), nil
+	})
+	select {
+	case res := <-ch:
+		out := res.Val.(protocol.CheckoutStatus)
+		out.Cwd = cwd
+		if len(out.ConflictFiles) > 0 {
+			out.ConflictFiles = slices.Clone(out.ConflictFiles)
+		}
+		return out
+	case <-ctx.Done():
+		return st
+	}
+}
+
+func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout repoLayout, baseBranch string) protocol.CheckoutStatus {
+	st := protocol.CheckoutStatus{
+		Cwd:       cwd,
+		UpdatedAt: time.Now().UTC(),
+		IsGitRepo: true,
+		Dir:       layout.dirInRepo,
+	}
 	if baseBranch == "" {
-		baseBranch = s.DefaultBranch(ctx, cwd)
+		if branch, ok := readDirectDefaultBranch(layout); ok {
+			baseBranch = branch
+		} else {
+			baseBranch = s.defaultBranchViaGit(ctx, cwd)
+		}
 	}
 	st.BaseBranch = baseBranch
 
+	var untrackedPaths []string
+	hasUntrackedDir := false
 	out, err := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
 	if err == nil {
 		lines := strings.Split(out, "\x00")
@@ -229,6 +333,12 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 				}
 			case strings.HasPrefix(line, "? "):
 				st.Untracked++
+				p := line[2:]
+				if strings.HasSuffix(p, "/") {
+					hasUntrackedDir = true
+				} else if !hasUntrackedDir && layout.dirInRepo == "" {
+					untrackedPaths = append(untrackedPaths, p)
+				}
 			case strings.HasPrefix(line, "u "):
 				// u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
 				if fields := strings.SplitN(line, " ", 11); len(fields) == 11 {
@@ -243,19 +353,38 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 		st.Operation = s.pausedOperation(ctx, cwd)
 	}
 
-	// Shortstat against HEAD for quick +add/-del indicator in sidebar.
-	head := "HEAD"
-	if st.HeadSHA == "" {
-		head = emptyTreeObjectID
+	needTrackedNumstat := st.StagedCount > 0 || st.ModifiedCount > 0 || len(st.ConflictFiles) > 0
+	needUntracked := st.Untracked > 0
+
+	var trackedAdd, trackedDel, untrackedAdd int
+	var wg sync.WaitGroup
+	if needTrackedNumstat {
+		head := "HEAD"
+		if st.HeadSHA == "" {
+			head = emptyTreeObjectID
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", head, "--numstat"); err == nil {
+				trackedAdd, trackedDel = parseNumstatTotals(statOut)
+			}
+		}()
 	}
-	if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", head, "--numstat"); err == nil {
-		add, del := parseNumstatTotals(statOut)
-		st.Additions += add
-		st.Deletions += del
+	if needUntracked {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if !hasUntrackedDir && layout.dirInRepo == "" && len(untrackedPaths) > 0 {
+				untrackedAdd = s.countUntrackedPathLines(ctx, cwd, untrackedPaths)
+			} else {
+				untrackedAdd = s.untrackedLines(ctx, cwd)
+			}
+		}()
 	}
-	if st.Untracked > 0 {
-		st.Additions += untrackedLines(ctx, cwd)
-	}
+	wg.Wait()
+	st.Additions += trackedAdd + untrackedAdd
+	st.Deletions += trackedDel
 	return st
 }
 
@@ -266,13 +395,17 @@ const (
 )
 
 // untrackedLines counts the lines of the files git does not track and .gitignore does not exclude, by the rules of untrackedFiles: binary and too large ones have none. git diff HEAD leaves these files out.
-func untrackedLines(ctx context.Context, cwd string) int {
+func (s *Service) untrackedLines(ctx context.Context, cwd string) int {
 	out, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return 0
 	}
+	return s.countUntrackedPathLines(ctx, cwd, nulList(out))
+}
+
+func (s *Service) countUntrackedPathLines(ctx context.Context, cwd string, paths []string) int {
 	lines, files, left := 0, 0, int64(untrackedMaxBytes)
-	for rel := range strings.SplitSeq(out, "\x00") {
+	for _, rel := range paths {
 		if rel == "" {
 			continue
 		}
@@ -280,12 +413,12 @@ func untrackedLines(ctx context.Context, cwd string) int {
 			break
 		}
 		name := filepath.Join(cwd, rel)
-		info, err := os.Stat(name)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > perFileDiffMaxBytes || info.Size() > left {
+		info, err := os.Lstat(name)
+		if err != nil || info.Mode().Type()&^os.ModeSymlink != 0 || info.Size() > perFileDiffMaxBytes || info.Size() > left {
 			continue
 		}
 		left -= info.Size()
-		if raw, err := os.ReadFile(name); err == nil && !isBinaryContent(raw) {
+		if raw, err := s.readUntracked(cwd, rel); err == nil && !isBinaryContent(raw) {
 			lines += countLines(raw)
 		}
 	}
@@ -337,6 +470,74 @@ func readWorkingFile(absPath string) ([]byte, error) {
 	return os.ReadFile(absPath)
 }
 
+// ownFile reports whether path, in the checkout at root, is in the daemon's own home, which the checkout then holds. Closing any file of the process drops the locks SQLite has on it, so after reading kaji.db the next other process to close it, such as the CLI, deletes the write-ahead log still in use, and with it what was saved. A checkout inside the home, such as a bot's, is not affected.
+func (s *Service) ownFile(root, path string) bool {
+	if s.Home == "" {
+		return false
+	}
+	home, err := os.Stat(s.Home)
+	if err != nil {
+		return false
+	}
+	root = filepath.Clean(root)
+	for dir := filepath.Dir(path); within(root, dir); dir = filepath.Dir(dir) {
+		// Not a comparison of names, which can differ in case or by a link.
+		if info, err := os.Stat(dir); err == nil && os.SameFile(info, home) {
+			return true
+		}
+		if dir == root {
+			break
+		}
+	}
+	return false
+}
+
+// readUntracked is readWorkingFile for the untracked file rel of the checkout at root, except that it leaves the daemon's own files alone.
+func (s *Service) readUntracked(root, rel string) ([]byte, error) {
+	path := filepath.Join(root, rel)
+	if s.ownFile(root, path) {
+		return nil, errOwnFile
+	}
+	return readWorkingFile(path)
+}
+
+var errOwnFile = errors.New("the file belongs to Kaji itself")
+
+// homeIn lists the daemon's home relative to the checkout at root, "." when it is the root itself: by the name it goes by and, where that is a link, by the one it leads to. The list is empty when the home lies elsewhere.
+func (s *Service) homeIn(root string) []string {
+	top, err := os.Stat(root)
+	if err != nil || s.Home == "" {
+		return nil
+	}
+	var names []string
+	for _, home := range []string{filepath.Clean(s.Home), realPath(s.Home)} {
+		for dir := home; ; dir = filepath.Dir(dir) {
+			if info, err := os.Stat(dir); err == nil && os.SameFile(info, top) {
+				if rel, err := filepath.Rel(dir, home); err == nil && !slices.Contains(names, filepath.ToSlash(rel)) {
+					names = append(names, filepath.ToSlash(rel))
+				}
+				break
+			}
+			if dir == filepath.Dir(dir) {
+				break
+			}
+		}
+	}
+	return names
+}
+
+// exceptPaths are the pathspecs that leave out names, which are relative to the root of the checkout.
+func exceptPaths(names []string) []string {
+	specs := make([]string, len(names))
+	for i, name := range names {
+		specs[i] = ":(exclude,top,literal,icase)" + name
+	}
+	return specs
+}
+
+// ignorePattern escapes a path for a gitignore pattern.
+var ignorePattern = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, " ", `\ `)
+
 func readWorktreeFile(absPath string) string {
 	b, err := readWorkingFile(absPath)
 	if err != nil {
@@ -363,6 +564,10 @@ func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsReque
 	}
 	out, err := runGit(ctx, cwd, args...)
 	if err != nil {
+		if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
+			// Nothing has been committed yet.
+			return nil, nil
+		}
 		return nil, err
 	}
 	var commits []protocol.GitCommit
@@ -456,17 +661,32 @@ func (s *Service) Branches(ctx context.Context, cwd string) ([]string, error) {
 	return branches, nil
 }
 
-// SwitchBranch switches to an existing branch or creates a new branch.
+// SwitchBranch switches to an existing branch or creates a new branch. A name that only a remote branch has makes the local branch that tracks it.
 func (s *Service) SwitchBranch(ctx context.Context, cwd, branch string, create bool) error {
+	// The files, LFS downloads and hook of a large repository take as long here as for a new worktree. A client that goes away does not stop git halfway.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), worktreeAddTimeout)
+	defer cancel()
 	if create {
-		_, err := runGit(ctx, cwd, "checkout", "-b", branch)
+		// Not checkout -b, which drops a merge, cherry-pick or revert in progress without a word.
+		_, err := runGit(ctx, cwd, "switch", "-c", branch)
 		return err
 	}
 	if strings.HasPrefix(branch, "-") && branch != "-" {
 		return fmt.Errorf("invalid branch name %q", branch)
 	}
-	// Without the separator git takes a name that is no branch as a file and throws away its changes.
-	_, err := runGit(ctx, cwd, "checkout", branch, "--")
+	// Not checkout, which takes a name that is no branch as a file and throws away its changes, and leaves the branch for a tag, a commit or a remote branch.
+	_, err := runGit(ctx, cwd, "switch", branch)
+	if err != nil && strings.Contains(err.Error(), "a branch is expected") {
+		// git takes a tag before the branch of that name that only a remote has.
+		if remote := strings.Fields(runGitOut(ctx, cwd, "for-each-ref", "--format=%(refname)", "refs/remotes/*/"+branch)); len(remote) == 1 && branch != "HEAD" {
+			_, err := runGit(ctx, cwd, "switch", "-c", branch, "--track", remote[0])
+			return err
+		}
+		if _, name, ok := strings.Cut(branch, "/"); ok && s.refExists(ctx, cwd, "refs/remotes/"+branch) {
+			return fmt.Errorf("%s is the remote's branch: switch to %s, which follows it", branch, name)
+		}
+		return fmt.Errorf("%s is a tag or a commit, not a branch", branch)
+	}
 	return err
 }
 
@@ -480,42 +700,67 @@ func literalPaths(paths []string) []string {
 }
 
 func (s *Service) Stage(ctx context.Context, cwd string, paths []string) error {
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
 	if len(paths) == 0 {
-		_, err := runGit(ctx, cwd, "add", "-A")
+		_, err := runGit(mctx, cwd, "add", "-A")
 		return err
 	}
 	args := append([]string{"add", "--"}, literalPaths(paths)...)
-	_, err := runGit(ctx, cwd, args...)
+	_, err := runGit(mctx, cwd, args...)
 	return err
 }
 
 func (s *Service) Unstage(ctx context.Context, cwd string, paths []string) error {
-	if len(paths) == 0 {
-		_, err := runGit(ctx, cwd, "reset")
-		return err
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	// Everything is named too, because a reset without a path also ends a merge or cherry-pick in progress.
+	specs := []string{":/"}
+	if len(paths) > 0 {
+		specs = literalPaths(paths)
 	}
 	// HEAD is left out because it does not resolve before the first commit.
-	args := append([]string{"reset", "--"}, literalPaths(paths)...)
-	_, err := runGit(ctx, cwd, args...)
+	_, err := runGit(mctx, cwd, append([]string{"reset", "--"}, specs...)...)
 	return err
 }
 
-// Discard throws away the unstaged changes of the named files and folders and deletes the untracked ones, everything below cwd when none is named. A name that matches nothing fails before anything is touched.
+// Discard throws away the unstaged changes of the named files and folders and deletes the untracked ones, everything below cwd when none is named. A name that matches nothing fails before anything is touched. The daemon's own home stays as it is, and naming it fails.
 func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error {
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
 	all := len(paths) == 0
 	if all {
 		paths = []string{"."}
 	}
+	root, err := s.RepoRoot(ctx, cwd)
+	if err != nil {
+		return err
+	}
+	home := s.homeIn(root)
+	except := exceptPaths(home)
+	var ignore []string
+	for _, name := range home {
+		ignore = append(ignore, "-e", "/"+ignorePattern.Replace(name))
+	}
+	for _, p := range paths {
+		path := realPath(p)
+		if !filepath.IsAbs(p) {
+			path = filepath.Join(realPath(cwd), p)
+		}
+		if len(home) > 0 && s.ownFile(root, filepath.Join(path, "file")) {
+			return fmt.Errorf("%s belongs to Kaji itself, which is using it; nothing was discarded", path)
+		}
+	}
 	var tracked, untracked []string
 	for _, spec := range literalPaths(paths) {
-		known, err := runGit(ctx, cwd, "ls-files", "-z", "--", spec)
+		known, err := runGit(ctx, cwd, append([]string{"ls-files", "-z", "--", spec}, except...)...)
 		if err != nil {
 			return err
 		}
 		if known != "" {
 			tracked = append(tracked, spec)
 		}
-		would, err := runGit(ctx, cwd, "clean", "-nd", "--", spec)
+		would, err := runGit(ctx, cwd, slices.Concat([]string{"clean", "-nd"}, ignore, []string{"--", spec})...)
 		if err != nil {
 			return err
 		}
@@ -526,12 +771,12 @@ func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error
 		}
 	}
 	if len(tracked) > 0 {
-		if _, err := runGit(ctx, cwd, append([]string{"checkout", "--"}, tracked...)...); err != nil {
+		if _, err := runGit(ctx, cwd, slices.Concat([]string{"checkout", "--"}, tracked, except)...); err != nil {
 			return err
 		}
 	}
 	if len(untracked) > 0 {
-		if _, err := runGit(ctx, cwd, append([]string{"clean", "-fd", "--"}, untracked...)...); err != nil {
+		if _, err := runGit(ctx, cwd, slices.Concat([]string{"clean", "-fd"}, ignore, []string{"--"}, untracked)...); err != nil {
 			return err
 		}
 	}
@@ -551,7 +796,10 @@ func (s *Service) Commit(ctx context.Context, cwd, message string) error {
 	return nil
 }
 
-// Push pushes the current branch, setting origin as upstream when it has none. A rejection or pre-push hook failure becomes PUSH_REJECTED.
+// renamedUpstreamText is how git refuses to push a branch whose upstream has another name.
+const renamedUpstreamText = "upstream branch of your current branch does not match"
+
+// Push pushes the current branch, setting its upstream when it has none or one of another name, as a renamed branch does. A rejection or pre-push hook failure becomes PUSH_REJECTED.
 func (s *Service) Push(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
@@ -560,17 +808,61 @@ func (s *Service) Push(ctx context.Context, cwd string) error {
 			_, err2 := runGit(mctx, cwd, "push", "-u", "origin", "HEAD")
 			return pushFailure(err2)
 		}
+		if strings.Contains(err.Error(), renamedUpstreamText) {
+			_, err2 := runGit(mctx, cwd, "push", "-u", s.BranchRemote(mctx, cwd, s.CurrentBranch(mctx, cwd)), "HEAD")
+			return pushFailure(err2)
+		}
 		return pushFailure(err)
 	}
 	return nil
 }
 
-// ForcePush pushes the current branch over its upstream with --force-with-lease, which git refuses when the remote branch moved since this checkout last fetched it. A rejection becomes PUSH_REJECTED.
+// ForcePush pushes the current branch over its upstream with --force-with-lease, which git refuses when the remote branch moved since this checkout last fetched it. Kaji fetches by itself, so --force-if-includes also refuses commits that were fetched but never part of the branch. A rejection becomes PUSH_REJECTED.
 func (s *Service) ForcePush(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	_, err := runGit(mctx, cwd, "push", "--force-with-lease")
+	args := []string{"push", "--force-with-lease", "--force-if-includes"}
+	if branch, dest, tip := renamedPushTarget(mctx, cwd); dest != "" {
+		// git looks for the fetched commits in the reflog of the local branch named like the remote one, which is not the branch pushed here.
+		if !everInBranch(mctx, cwd, branch, tip) {
+			return &protocol.CheckoutError{Code: protocol.CheckoutErrPushRejected, Message: behindRemoteMessage}
+		}
+		args = []string{"push", "--force-with-lease=" + dest + ":" + tip}
+	}
+	_, err := runGit(mctx, cwd, args...)
+	if err != nil && strings.Contains(err.Error(), "unknown option `force-if-includes") {
+		// git before 2.30 has only the lease.
+		_, err = runGit(mctx, cwd, "push", "--force-with-lease")
+	}
 	return pushFailure(err)
+}
+
+// renamedPushTarget returns the current branch, the remote ref it is pushed to and the commit its upstream has that ref at, when git pushes it under another name: a checked out pull request (configurePullRequestRemotes), or any branch with push.default=upstream. dest is empty otherwise.
+func renamedPushTarget(ctx context.Context, cwd string) (branch, dest, tip string) {
+	config := func(key string) string {
+		return strings.TrimSpace(runGitOut(ctx, cwd, "config", "--get", key))
+	}
+	branch = currentBranch(ctx, cwd)
+	upstream := config("branch." + branch + ".merge")
+	if branch == "" || upstream == "" || upstream == "refs/heads/"+branch {
+		return branch, "", ""
+	}
+	if mode := config("push.default"); mode != "upstream" && mode != "tracking" && config("remote."+config("branch."+branch+".pushRemote")+".push") != "HEAD:"+upstream {
+		return branch, "", ""
+	}
+	tip, err := revParse(ctx, cwd, "@{upstream}")
+	if err != nil {
+		return branch, "", ""
+	}
+	return branch, upstream, tip
+}
+
+// everInBranch reports whether commit is or was part of the local branch, which its reflog tells after a rewrite.
+func everInBranch(ctx context.Context, cwd, branch, commit string) bool {
+	ref := "refs/heads/" + branch
+	had := strings.Fields(runGitOut(ctx, cwd, "rev-list", "--walk-reflogs", "--max-count=1000", ref, "--"))
+	missing, err := runGit(ctx, cwd, append([]string{"rev-list", "--max-count=1", commit, "--not", ref}, had...)...)
+	return err == nil && strings.TrimSpace(missing) == ""
 }
 
 func (s *Service) Pull(ctx context.Context, cwd string) error {
@@ -588,23 +880,73 @@ func (s *Service) PullRebase(ctx context.Context, cwd string) error {
 	return err
 }
 
-// Stash runs git stash push / pop / list.
+// branchStash is the newest stash made on the branch that cwd has checked out, or "" when there are no stashes at all. All worktrees of a repository share their stashes, so the newest one can be the work of another.
+func branchStash(ctx context.Context, cwd string) (string, error) {
+	out, err := runGit(ctx, cwd, "stash", "list", "--format=%gs")
+	if err != nil || out == "" {
+		return "", err
+	}
+	branch := currentBranch(ctx, cwd)
+	if branch == "" {
+		branch = "(no branch)"
+	}
+	stashes := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	for i, subject := range stashes {
+		made, ok := strings.CutPrefix(subject, "WIP on ")
+		if !ok {
+			if made, ok = strings.CutPrefix(subject, "On "); !ok {
+				continue
+			}
+		}
+		made, _, _ = strings.Cut(made, ": ")
+		// git before 2.36 writes only what follows the last slash.
+		if made == branch || strings.HasSuffix(branch, "/"+made) && !localBranchExists(ctx, cwd, made) {
+			return fmt.Sprintf("stash@{%d}", i), nil
+		}
+	}
+	return "", fmt.Errorf("no stash was made on the current branch. The newest is %q; `git stash pop stash@{0}` applies it here anyway", stashes[0])
+}
+
+// Stash runs git stash push / pop / list. Push leaves the daemon's own home out and refuses while a merge, rebase, cherry-pick or revert is unfinished, which git would drop, and pop takes the newest stash of the current branch.
 func (s *Service) Stash(ctx context.Context, cwd, action, message string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "pop":
-		before := unmergedFiles(ctx, cwd)
-		out, err := runGit(ctx, cwd, "stash", "pop")
-		if files := unmergedFiles(ctx, cwd); err != nil && len(before) == 0 && len(files) > 0 {
+		mctx, cancel := withMutationTimeout(ctx)
+		defer cancel()
+		before := unmergedFiles(mctx, cwd)
+		args := []string{"stash", "pop"}
+		if entry, err := branchStash(mctx, cwd); err != nil {
+			return "", err
+		} else if entry != "" {
+			args = append(args, entry)
+		}
+		out, err := runGit(mctx, cwd, args...)
+		if files := unmergedFiles(context.WithoutCancel(ctx), cwd); err != nil && len(before) == 0 && len(files) > 0 {
 			return out, &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: "The stash conflicts with the current files, which now hold conflict markers. The stash entry is kept", ConflictFiles: files}
 		}
 		return out, err
 	case "list":
 		return runGit(ctx, cwd, "stash", "list")
 	default:
+		mctx, cancel := withMutationTimeout(ctx)
+		defer cancel()
+		args := []string{"stash", "push", "-u"}
 		if strings.TrimSpace(message) != "" {
-			return runGit(ctx, cwd, "stash", "push", "-u", "-m", message)
+			args = append(args, "-m", message)
 		}
-		return runGit(ctx, cwd, "stash", "push", "-u")
+		root, err := s.RepoRoot(mctx, cwd)
+		if err != nil {
+			return "", err
+		}
+		if err := refuseUnfinished(mctx, cwd); err != nil {
+			return "", err
+		}
+		if home := s.homeIn(root); slices.Contains(home, ".") {
+			return "", fmt.Errorf("%s belongs to Kaji itself, which is using it; nothing was stashed", root)
+		} else if len(home) > 0 {
+			args = append(append(args, "--", ":/"), exceptPaths(home)...)
+		}
+		return runGit(mctx, cwd, args...)
 	}
 }
 
@@ -618,6 +960,7 @@ func (s *Service) WorktreeStart(ctx context.Context, repoRoot, branch, baseBranc
 	if baseBranch == "" || baseBranch == "HEAD" || s.LocalBranchExists(ctx, repoRoot, branch) || s.RemoteURL(ctx, repoRoot) == "" {
 		return baseBranch
 	}
+	s.fetchMissingCommit(ctx, repoRoot, baseBranch)
 	local, remote := "refs/heads/"+baseBranch, "refs/remotes/origin/"+baseBranch
 	hasLocal := s.refExists(ctx, repoRoot, local)
 	if !hasLocal && !s.refExists(ctx, repoRoot, remote) && s.resolvesToCommit(ctx, repoRoot, baseBranch) {
@@ -638,8 +981,17 @@ func (s *Service) WorktreeStart(ctx context.Context, repoRoot, branch, baseBranc
 	return commit
 }
 
-// AddWorktree creates a new git worktree on branch, which starts from the revision start (HEAD when empty) unless it exists already.
-func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targetDir string) (string, error) {
+// WorktreeStartCommit is the commit of WorktreeStart for a new branch from baseBranch, empty when there is none.
+func (s *Service) WorktreeStartCommit(ctx context.Context, repoRoot, baseBranch string) string {
+	commit, err := revParse(ctx, repoRoot, s.WorktreeStart(ctx, repoRoot, "", baseBranch)+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	return commit
+}
+
+// AddWorktree creates a new git worktree on branch, which starts from the revision start (HEAD when empty) unless it exists already. flags are more options for git worktree add.
+func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targetDir string, flags ...string) (string, error) {
 	if branch == "" {
 		branch = AutoBranchName("workspace")
 	}
@@ -654,15 +1006,20 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 	// Check if branch already exists.
 	_, existsErr := runGit(ctx, repoRoot, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
 	if existsErr == nil {
-		if err := s.addWorktree(ctx, repoRoot, targetDir, branch, false, targetDir, branch); err != nil {
+		if err := s.addWorktree(ctx, repoRoot, targetDir, branch, false, slices.Concat(flags, []string{targetDir, branch})...); err != nil {
 			return "", err
 		}
 		return targetDir, nil
 	}
 	newBranch := branchMissing(ctx, repoRoot, branch)
-	args := []string{"-b", branch, targetDir}
+	args := slices.Concat(flags, []string{"-b", branch})
+	if _, remoteBranch, _ := strings.Cut(start, "/"); remoteBranch != branch {
+		// A start like origin/main would become the upstream, which the new branch must not be pushed to.
+		args = append(args, "--no-track")
+	}
+	args = append(args, targetDir)
 	if start != "" {
-		args = append(args, start)
+		args = append(args, s.branchRef(ctx, repoRoot, start))
 	}
 	if err := s.addWorktree(ctx, repoRoot, targetDir, branch, newBranch, args...); err != nil {
 		return "", err
@@ -670,9 +1027,20 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 	return targetDir, nil
 }
 
-// RemoveWorktree removes a git worktree cleanly. Shared directory links are unlinked first so even a forced removal never deletes what they point at in the main checkout, and are put back when git refuses the removal.
+// RemoveWorktree removes a git worktree cleanly. Shared directory links are unlinked first so even a forced removal never deletes what they point at in the main checkout, and are put back when git refuses the removal. Commits that only a detached HEAD holds need force like uncommitted files do.
 // Once git had begun to delete files it fails with a *PartialRemovalError.
 func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
+	if _, ok := ctx.Deadline(); !ok {
+		// A client that goes away would leave the worktree half deleted.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), worktreeRemoveTimeout)
+		defer cancel()
+	}
+	if !force {
+		if err := s.refuseLosingCommits(ctx, repoRoot, worktreeDir); err != nil {
+			return err
+		}
+	}
 	links, err := s.unlinkSharedDirectories(ctx, worktreeDir)
 	if err != nil {
 		return err
@@ -697,7 +1065,33 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 	return nil
 }
 
-// PartialRemovalError is a removal of a worktree that failed after files of it may have been deleted. git no longer removes what is left, FinishWorktreeRemoval does.
+// refuseLosingCommits fails when the worktree at worktreeDir has a detached HEAD with commits no branch or tag holds. git removes it without a word, and the reflog that still names them with it.
+func (s *Service) refuseLosingCommits(ctx context.Context, repoRoot, worktreeDir string) error {
+	entries, err := s.ListWorktrees(ctx, repoRoot)
+	if err != nil {
+		return err
+	}
+	abs := worktreeDir
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(repoRoot, abs)
+	}
+	for _, e := range entries {
+		// git takes the last part of a worktree's path as its name too.
+		if e.Main || e.Branch != "" || !samePath(e.Path, abs) && !strings.HasSuffix(e.Path, "/"+filepath.ToSlash(worktreeDir)) {
+			continue
+		}
+		out, err := runGit(ctx, repoRoot, "rev-list", "--max-count=1", e.Head, "--not", "--branches", "--remotes", "--tags")
+		if err != nil {
+			return err
+		}
+		if commit := strings.TrimSpace(out); commit != "" {
+			return fmt.Errorf("worktree %s has no branch checked out, and no branch or tag holds its commit %.12s; create a branch there or remove it with force", filepath.Base(e.Path), commit)
+		}
+	}
+	return nil
+}
+
+// PartialRemovalError is a removal of a worktree that failed after files of it may have been deleted. git no longer removes what is left, FinishWorktreeRemoval does, and RestorePartialWorktree makes it whole again.
 type PartialRemovalError struct{ Err error }
 
 func (e *PartialRemovalError) Error() string { return e.Err.Error() }
@@ -896,7 +1290,7 @@ func (s *Service) MergePR(ctx context.Context, cwd string, number int) error {
 	return s.MergePRWithMethod(ctx, cwd, number, protocol.MergeMethodSquash)
 }
 
-// MergeBranch merges branch into the currently checked-out branch of cwd (used by Arena Winner Adoption). It refuses while another operation is unfinished there or tracked files have uncommitted changes, and a failed merge leaves cwd as it was.
+// MergeBranch merges branch into the currently checked-out branch of cwd (used by Arena Winner Adoption). It refuses while no branch is checked out or another operation is unfinished there or tracked files have uncommitted changes, and a failed merge leaves cwd as it was.
 func (s *Service) MergeBranch(ctx context.Context, cwd, branch string) (string, error) {
 	if strings.TrimSpace(branch) == "" {
 		return "", errors.New("branch is required")
@@ -904,12 +1298,15 @@ func (s *Service) MergeBranch(ctx context.Context, cwd, branch string) (string, 
 	if err := s.readyToMerge(ctx, cwd); err != nil {
 		return "", err
 	}
-	head := headCommit(ctx, cwd)
+	if s.CurrentBranch(ctx, cwd) == "" {
+		return "", fmt.Errorf("%s has no branch checked out, so no branch would get the work: check out the one to merge into first", cwd)
+	}
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	out, err := runGit(mctx, cwd, "merge", "--no-edit", branch)
+	head := headCommit(mctx, cwd)
+	out, err := runGit(mctx, cwd, "merge", "--no-edit", mergeName(mctx, cwd, "refs/heads/"+branch))
 	if err != nil {
-		err = undoMerge(ctx, cwd, head, true, err, "merge conflict")
+		err = s.undoMerge(ctx, cwd, head, "refs/heads/"+branch, true, err, "merge conflict")
 		var conflict *protocol.CheckoutError
 		if errors.As(err, &conflict) && len(conflict.ConflictFiles) > 0 {
 			conflict.Message += " in " + strings.Join(conflict.ConflictFiles, ", ")

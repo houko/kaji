@@ -137,7 +137,7 @@ func newBotCreateCmd() *cobra.Command {
 				Handle:          strings.TrimSpace(handle),
 				Purpose:         strings.TrimSpace(purpose),
 				TemplateID:      strings.TrimSpace(templateID),
-				Provider:        strings.TrimSpace(provider),
+				Provider:        strings.ToLower(strings.TrimSpace(provider)),
 				Model:           strings.TrimSpace(model),
 				PermissionMode:  protocol.BotPermissionMode(strings.TrimSpace(perm)),
 				LookAroundHours: lookAroundHours,
@@ -152,11 +152,22 @@ func newBotCreateCmd() *cobra.Command {
 					return err
 				}
 			}
+			if req.PermissionMode != "" {
+				if err := checkBotPermission(req.PermissionMode); err != nil {
+					return err
+				}
+			}
+			if cmd.Flags().Changed("look-around-hours") && lookAroundHours <= 0 {
+				return errLookAroundHours
+			}
 			if noLookAround {
 				v := false
 				req.LookAroundEnabled = &v
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
+				if err := cmdutil.CheckProviderAndModel(ctx, cl, req.Provider, req.Model, ""); err != nil {
+					return err
+				}
 				b, err := cl.CreateBot(ctx, req)
 				if err != nil {
 					return err
@@ -273,11 +284,23 @@ func newBotSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set <bot-id-or-handle>",
 		Short: "Change a bot's name, purpose, model, permission mode, Look Around or memory upkeep",
-		Long:  "Change only the settings passed as flags. The head of a Studio department works with the provider and model of its bot.",
+		Long:  "Change only the settings passed as flags. Another provider also clears the model, unless --model is given too. The head of a Studio department works with the provider and model of its bot.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("look-around-hours") && lookAroundHours <= 0 {
-				return errors.New("--look-around-hours must be at least 1; use --no-look-around to turn it off")
+				return errLookAroundHours
+			}
+			provider, model = strings.ToLower(strings.TrimSpace(provider)), strings.TrimSpace(model)
+			for flag, value := range map[string]string{"name": strings.TrimSpace(name), "provider": provider} {
+				if cmd.Flags().Changed(flag) && value == "" {
+					return fmt.Errorf("--%s must not be empty", flag)
+				}
+			}
+			mode := protocol.BotPermissionMode(strings.TrimSpace(permission))
+			if cmd.Flags().Changed("permission") {
+				if err := checkBotPermission(mode); err != nil {
+					return err
+				}
 			}
 			frequency := protocol.BotMemoryUpkeepFrequency(strings.TrimSpace(upkeep))
 			if cmd.Flags().Changed("memory-upkeep") {
@@ -288,14 +311,11 @@ func newBotSetCmd() *cobra.Command {
 			req := protocol.BotUpdateRequest{BotID: args[0]}
 			edited := false
 			for flag, set := range map[string]func(){
-				"name":     func() { req.Name = &name },
-				"purpose":  func() { req.Purpose = &purpose },
-				"provider": func() { req.Provider = &provider },
-				"model":    func() { req.Model = &model },
-				"permission": func() {
-					mode := protocol.BotPermissionMode(permission)
-					req.PermissionMode = &mode
-				},
+				"name":       func() { req.Name = &name },
+				"purpose":    func() { req.Purpose = &purpose },
+				"provider":   func() { req.Provider = &provider },
+				"model":      func() { req.Model = &model },
+				"permission": func() { req.PermissionMode = &mode },
 				"look-around-hours": func() {
 					enabled := true
 					req.LookAroundEnabled, req.LookAroundHours = &enabled, &lookAroundHours
@@ -314,7 +334,16 @@ func newBotSetCmd() *cobra.Command {
 			if !edited {
 				return errors.New("nothing to change; pass at least one setting flag")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
+				if provider != "" || model != "" {
+					b, err := cl.GetBot(ctx, req.BotID)
+					if err != nil {
+						return err
+					}
+					if err := cmdutil.CheckProviderAndModel(ctx, cl, cmdutil.FirstNonEmpty(provider, b.Provider), model, b.Dir); err != nil {
+						return err
+					}
+				}
 				b, err := cl.UpdateBot(ctx, req)
 				if err != nil {
 					return err
@@ -341,6 +370,17 @@ func newBotSetCmd() *cobra.Command {
 	f.StringVar(&upkeep, "memory-upkeep", "", "Memory upkeep frequency: daily, weekly, off")
 	cmd.MarkFlagsMutuallyExclusive("look-around-hours", "no-look-around")
 	return cmd
+}
+
+var errLookAroundHours = errors.New("--look-around-hours must be at least 1; use --no-look-around to turn it off")
+
+// checkBotPermission refuses a permission mode the daemon would store and treat as ask.
+func checkBotPermission(m protocol.BotPermissionMode) error {
+	switch m {
+	case protocol.BotPermAsk, protocol.BotPermAcceptEdits, protocol.BotPermAuto, protocol.BotPermFull:
+		return nil
+	}
+	return fmt.Errorf("--permission must be ask, accept_edits, auto or full, not %q", m)
 }
 
 // checkMemoryUpkeep refuses a frequency the daemon would store and never act on.
@@ -1380,6 +1420,14 @@ func newBotConnectorCmd() *cobra.Command {
 	return cmd
 }
 
+// importFolder is the bot folder to send to the daemon. An empty one stays empty: --reply alone describes a bot too.
+func importFolder(arg string) (string, error) {
+	if arg == "" {
+		return "", nil
+	}
+	return cmdutil.WorkingDir(arg)
+}
+
 func newBotImportCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "import", Short: "Safely import a bot from another tool's folder (skips secrets, pauses schedules)"}
 
@@ -1389,9 +1437,13 @@ func newBotImportCmd() *cobra.Command {
 		Short: "Inspect a bot folder read-only and preview what comes over vs stays behind",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			folder, err := importFolder(args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				plan, err := cl.ScanBotImport(ctx, protocol.BotImportScanRequest{
-					SourceDir:   args[0],
+					SourceDir:   folder,
 					PastedReply: scanReply,
 				})
 				if err != nil {
@@ -1421,9 +1473,13 @@ func newBotImportCmd() *cobra.Command {
 		Short: "Create a bot from a scanned folder (all imported schedules start paused)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			folder, err := importFolder(args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.ApplyBotImport(ctx, protocol.BotImportApplyRequest{
-					SourceDir:   args[0],
+					SourceDir:   folder,
 					PastedReply: applyReply,
 					Name:        strings.TrimSpace(applyName),
 					Handle:      strings.TrimSpace(applyHandle),

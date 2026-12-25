@@ -41,7 +41,7 @@ func automaticModeEnabled() bool {
 // ResolveCandidates builds the ordered candidate list. A non-empty configured list is Manual mode: only those entries, in order. Otherwise Automatic mode: the built-in defaults matched against ready providers, then the current selection; with KAJI_METADATA_GENERATION=manual Automatic mode has no candidates. Duplicates are removed.
 func ResolveCandidates(snapshots []protocol.ProviderSnapshotEntry, cfg protocol.MetadataGenerationConfig, current *Candidate) []Candidate {
 	byProvider := make(map[string]protocol.ProviderSnapshotEntry, len(snapshots))
-	var ready []protocol.ProviderSnapshotEntry
+	ready := make([]protocol.ProviderSnapshotEntry, 0, len(snapshots))
 	for _, s := range snapshots {
 		if !s.Enabled || s.Provider == demoProviderID {
 			continue
@@ -52,8 +52,8 @@ func ResolveCandidates(snapshots []protocol.ProviderSnapshotEntry, cfg protocol.
 		}
 	}
 
-	var out []Candidate
 	if len(cfg.Providers) > 0 {
+		out := make([]Candidate, 0, len(cfg.Providers))
 		for _, p := range cfg.Providers {
 			if c, ok := resolveConfigured(Candidate{Provider: p.Provider, Model: p.Model, ThinkingOptionID: p.ThinkingOptionID}, byProvider); ok {
 				out = append(out, c)
@@ -65,6 +65,7 @@ func ResolveCandidates(snapshots []protocol.ProviderSnapshotEntry, cfg protocol.
 		return nil
 	}
 
+	out := make([]Candidate, 0, len(defaultModelOrder)+1)
 	for _, d := range defaultModelOrder {
 		if c, ok := resolveBySubstring(ready, d); ok {
 			out = append(out, c)
@@ -105,16 +106,54 @@ func resolveConfigured(c Candidate, byProvider map[string]protocol.ProviderSnaps
 }
 
 func resolveBySubstring(entries []protocol.ProviderSnapshotEntry, d defaultCandidate) (Candidate, bool) {
-	needle := strings.ToLower(d.modelSubstring)
+	needle := d.modelSubstring
 	for _, e := range entries {
 		for i := range e.Models {
 			m := &e.Models[i]
-			if strings.Contains(strings.ToLower(m.ID), needle) || strings.Contains(strings.ToLower(m.Label), needle) {
+			if containsFoldASCII(m.ID, needle) || containsFoldASCII(m.Label, needle) {
 				return Candidate{Provider: e.Provider, Model: m.ID, ThinkingOptionID: resolveThinking(m, d.thinkingOptionID)}, true
 			}
 		}
 	}
 	return Candidate{}, false
+}
+
+// containsFoldASCII reports whether s contains lowerNeedle (which must be lowercase ASCII)
+// under ASCII case folding, without allocating lowercase copies.
+func containsFoldASCII(s, lowerNeedle string) bool {
+	nLen := len(lowerNeedle)
+	if nLen == 0 {
+		return true
+	}
+	if len(s) < nLen {
+		return false
+	}
+	first := lowerNeedle[0]
+	limit := len(s) - nLen
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != first {
+			continue
+		}
+		matched := true
+		for j := 1; j < nLen; j++ {
+			b := s[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != lowerNeedle[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
 }
 
 func findModel(models []protocol.AgentModelDefinition, id string) *protocol.AgentModelDefinition {

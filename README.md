@@ -24,6 +24,8 @@ To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version
 
 Kaji has no desktop app for Linux. A Linux computer runs the daemon and your agents, and you work with it from Kaji on a Mac or Windows PC. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
 
+The daemon updates itself, see [Updates](#standalone-daemons).
+
 Run the daemon as a normal user. Claude Code refuses `full-access` mode as root unless `IS_SANDBOX=1` is set. Set it only in a VM or container you can throw away, since the agent then runs any command as root without asking: `kaji-cli run --provider claude --mode full-access --env IS_SANDBOX=1 "<task>"` sets it for one agent until the daemon restarts. For all Claude agents, permanently, add it to `config.yaml` in the Kaji home (`~/.kaji` by default) and run `kaji-cli daemon reload`:
 
 ```yaml
@@ -99,9 +101,47 @@ Events arrive one at a time and in order. One that fails is tried up to five tim
 
 ### Updates
 
-In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running agent turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts and CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
+In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running agent turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
 
 `kaji daemon swap <binary>` and `kaji daemon upgrade --from <repo>` select a local daemon build for a home. The app keeps using it until the CLI it ships with is newer. `kaji daemon swap --bundled` returns to the daemon of the running app right away (macOS).
+
+#### Standalone daemons
+
+A daemon that runs without the desktop app on macOS or Linux, as a service, over SSH or with `kaji daemon start`, installs new releases by itself. It looks for one every 15 minutes, checks its signature and tries it out in an empty home. Then it rolls it in, the way Kubernetes updates a deployment, and does the same for every later version:
+
+1. The load balancer starts the new daemon beside the old one, and the new one proves on a copy of your database that it can work with it. Until then, the old one is not touched.
+2. The old daemon hands over, the new one passes a health check, and the load balancer sends it all work.
+3. The old daemon drains and is removed.
+
+Nothing has to stop for that:
+
+- `kaji daemon run` is a small load balancer that holds the address and starts the daemons behind it. Clients and workers only talk to the load balancer, and it alone decides which daemon each connection goes to: the newest healthy one. Connections that arrive during the change wait for it, and open ones reconnect.
+- Running agent turns and terminals live in worker processes of their own. The load balancer takes them from the old daemon and connects them to the new one, so a worker never has two. Each agent's next turn runs on the new version.
+- Running scripts stay with the daemon that started them. It gets no more work and leaves when the last one ends. Until then, the new daemon shows and stops them.
+- Work that only the daemon itself can finish, such as an agent move, a Kiln job or a turn without a worker, is not cut short. The update waits for it, and the daemon takes new work as usual until then.
+- A new daemon that does not come up, or that crashes within ten minutes, is replaced by the previous version, which the load balancer starts again. That release is then skipped.
+
+**Settings → Daemon → Running daemons** in the app shows the daemons of the connected computer: version, state, uptime, workers, running agents and terminals, and which one the load balancer sends all work to. It also updates, drains and rolls back. On a server without the app, or for another host with `--host`, use the CLI:
+
+```sh
+kaji cluster ls            # the daemons, the last rollout and the updater
+kaji cluster roll          # look for a newer release now and roll it in
+kaji cluster drain <pid>   # move all work from the active daemon to a fresh one, or stop the scripts of a draining one so that it leaves
+kaji cluster rollback      # go back to the previous version; auto-update skips the current one
+```
+
+Workers start and end by themselves, so they have no list. The ⋯ menu of an agent's chat shows the worker of that agent live: version, state, current turn, process and the daemon it is attached to. `kaji inspect <agent>` prints the same.
+
+A rollback, and a drain that stops scripts, ask first unless you pass `--yes`. A rollback keeps the database as the newer version left it, and is refused when the previous version cannot read it.
+
+`kaji daemon logs` has the details. To turn automatic updates off or change the interval (at least 5 minutes):
+
+```sh
+kaji daemon config set auto_update.enabled false
+kaji daemon config set auto_update.interval_minutes 60
+```
+
+Only official releases update themselves: not a build of your own, the Docker image, a daemon pinned with `kaji daemon swap`, or a daemon on Windows. Public tunnel addresses of scripts close when the daemon changes. The balancer itself is updated the next time the service starts.
 
 ### Crash reports
 
@@ -241,3 +281,18 @@ make check
 go run ./apps/cli daemon run
 go run ./apps/cli run --provider demo "Summarize this repository"
 ```
+
+### Tests and releases
+
+**Every merge to `main` is released, and no test runs on GitHub before it.** Pull requests start no tests either; they only get a `conflict` label while they do not merge. Run the tests that cover your change before you merge, on your computer with the commands above or on GitHub:
+
+```sh
+gh workflow run ci.yml --ref <branch>      # backend, CLI, Docker image and stage companion; on main also the desktop app
+gh workflow run site.yml --ref <branch>    # website; with -f deploy=true on main it is also deployed
+```
+
+A merge starts `release-on-main.yml`, which tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it. Releases are published one at a time and in order. When several merges arrive during a release, only the newest one waits and contains the others, so some tags have no release. Desktop apps offer the new version, and standalone daemons [replace themselves](#standalone-daemons) with it.
+
+When a release fails, nothing is published and all daemons stay as they are. Fix the cause with another merge, or run `gh workflow run release-on-main.yml` if a merge is not needed and the commit has no tag yet. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main`: daemons only move to higher versions.
+
+A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.

@@ -6,6 +6,7 @@ What changed since the first release.
 
 - Running turns go on through a restart or an upgrade of the daemon.
 - Kaji has an agent of its own that needs no other program, only a model service.
+- The models of a service you just saved for that agent stay listed.
 - The phone app is rebuilt around conversations.
 - Remote desktops are shown as video, on iPhone and iPad too.
 - An optional desktop pet shows what your agents are doing.
@@ -21,12 +22,18 @@ What changed since the first release.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
+- The workspace list, the phone and `kaji ls` show live whether an agent is writing code, running tests, compiling, waiting or idle, and `kaji ls --watch` keeps the list up to date.
+- Workspaces in the sidebar no longer change places each time an agent turns to something else.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
 - A turn that ends while you read back stays unfolded until you are at the end again.
 - An agent that archives a workspace stops what runs in it and leaves a worktree with unsaved work to you, and the scripts it starts get the same port and variables as yours.
 - The steps an agent works on stay open until its turn ends.
+- `/swarm` splits a task among parallel workers, each in its own worktree on the least loaded of your computers, and brings their results back into the conversation. The number of workers follows the work and how busy the computers are.
+- A swarm can paint a picture together: open Canvas in its workspace to watch every worker's pointer draw, live.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - A picture or a file can be sent without a message.
+- Files you send to an agent stay out of Git, so they are not committed with its changes and do not keep a worktree from being archived.
+- Files with very long names can be sent to an agent.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
 - An agent whose subagents still run in the background keeps the computer awake, holds back an update that waits for idle, and counts when you quit.
 - An agent that waits for other agents or for a lock no longer counts as finished, so its notification comes when there is something to look at.
@@ -43,12 +50,15 @@ What changed since the first release.
 - Renaming a file no longer replaces another file of that name.
 - The review shows every changed file, or says why it does not and offers to load it.
 - The file list follows every file that comes and goes, in folders without Git and for ignored files too.
+- Going to another workspace clears the changes and the branch of the one you left at once, and changes that could not be read say why instead of counting as none.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
 - A worktree of a large repository has the time it needs, and one that cannot be created says why.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
+- The desktop has a Repository view with staging by line, blame, conflicts, interactive rebase and bisect.
 - Merging into the base branch refuses while that branch's folder has uncommitted changes or an unfinished operation, and a merge that fails is undone in full.
+- Creating a branch or stashing during an unfinished merge is refused instead of dropping the merge.
 - Discarding a file whose name has brackets, such as `[id].tsx`, no longer touches other files.
 - An arena keeps its other entries when the chosen one has nothing to merge, and starts only in a Git repository.
 - Pull says how many commits it brings, checked when the Git pane opens.
@@ -56,9 +66,13 @@ What changed since the first release.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
 - A file on another computer can be saved to this one.
+- Excel, Word and PowerPoint files (.xlsx, .docx and .pptx) open in the editor, where you can change their cells and text and save them.
 - A workspace whose worktree could not be removed says why and tries again when you ask, and the worktree's uncommitted changes are never deleted unasked.
+- A force push is refused when it would remove commits you never took in, and removing a worktree asks first when its commits are on no branch.
 - Variables written to `.env` live there alone, so later edits of the file count. Changing one leaves the other lines as they are, and a `.env` that cannot be read is not touched.
 - In a design preview, links to a section of the page work instead of loading Kaji in its place, and a long file name no longer covers the toolbar.
+- A design appears as soon as the agent writes it and follows later edits, pages up to 16 MB can be previewed, and a turn that ends without its file says so and can be tried again.
+- Design files are named after what they show, and the open one can be saved to your device from the file menu.
 
 ### Hosts
 
@@ -66,6 +80,10 @@ What changed since the first release.
 - The app reaches a computer at home through your own AnyTLS server, without a VPN or another app.
 - An older Kaji no longer replaces a newer daemon.
 - An SSH host you connect to for the first time is no longer reported as having changed its key.
+- A daemon that runs without the desktop app, on a Mac or Linux computer, installs new releases by itself while agents, terminals and scripts go on.
+- The full output of a running script stays readable after the daemon updated itself.
+- Settings shows the daemons of a computer with what each still runs, and updates, drains or rolls them back; `kaji cluster` does the same in a terminal.
+- An agent's ⋯ menu shows the worker process that runs it, with its version, what it does and its daemon; `kaji inspect` shows the same.
 - The host menu marks each computer that waits for you, and Settings names the computer a switch changes.
 - The desktop says why a computer does not answer and offers to try again.
 - Linux runs the daemon and the command line; the desktop app is for macOS and Windows.
@@ -79,24 +97,45 @@ What changed since the first release.
 ### Command line
 
 - `kaji checkout`, `kaji pr` and `kaji review` do what the Git pane does: stage, discard, commit, stash, pull, push, and open, answer and review pull requests.
-- `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, and marks it read or unread; `kaji profile` creates and edits agent profiles.
+- `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, marks finished agents as read, and marks the latest one of a workspace as unread; `kaji profile` creates and edits agent profiles.
 - `kaji file`, `kaji script` and `kaji machine` read and change a workspace's files, follow its scripts and show a computer's load and ports.
-- `--on <host>` lets `kaji run`, `send`, `permit`, `question`, `checkout`, `pr` and most other commands act on a connected computer, also one with a password, and `kaji host waiting` prints the command that answers each agent.
+- `--on <host>` lets `kaji run`, `send`, `permit`, `question`, `checkout`, `pr`, `board`, `provider` and most other commands act on a connected computer, also one with a password, and `kaji host waiting` prints the command that answers each agent.
 - `kaji workspace` pins, colors and labels workspaces and sets their environment; `kaji board` edits whole boards, and `kaji arena` starts and settles an arena.
 - `kaji run`, `kaji send` and board cards take pictures and other files with `--image` and `--file`, with or without text, and every agent can now open them.
 - `kaji workspace create --issue` starts an agent on a GitHub, Linear or Jira issue in a worktree of its own.
 - `kaji usage` shows every limit with the time it resets, and why and when a reading failed.
 - `kaji bot group set` changes a group's members, lead and rules, and `kaji bot set` changes how often a bot looks around and tidies its memory.
-- `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read.
+- `kaji script logs --follow` keeps printing a script's output until it ends, and `kaji workspace setup-status` shows the output of a setup command that failed.
+- `kaji workspace recovery` and `kaji workspace ls --all` say why an archived workspace's worktree is still there and how to try again.
+- Restoring a workspace whose worktree was only partly deleted brings the missing files back and keeps the ones still there.
+- `kaji daemon` and `kaji onboard` heed `$KAJI_HOST`, and what only works on this computer, such as `start`, `swap`, `config` and `set-password`, refuses to run for another one.
+- `kaji daemon set-password` takes effect in the running daemon at once, the password is no longer lost when another setting is saved, and it can be read from a prompt.
+- `kaji host` and `kaji hub status` no longer print the stored passwords, `kaji host add` completes an address such as `192.168.1.20:6767` and refuses what is none, and an unreachable host says why.
+- `kaji workspace env`, `kaji secret` and `kaji plugin settings` no longer repeat a value in an error message.
+- `kaji workspace env set` and `unset` running at the same time keep each other's variables.
+- `kaji secret` refuses an empty `--project` or `--workspace` instead of acting on the whole daemon.
+- `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read, or the target cannot be written.
 - `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
-- `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
+- `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time. `kaji send` also ends with an error, not with the answer to another message, when its message was withdrawn from the queue.
 - A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
-- Commands that create a worktree wait as long as a large repository needs, and `kaji pr checkout --prompt` checks its agent before it creates anything.
-- Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer`, `tunnel expose --local-host` and `push add --device-token`.
+- `kaji run`, `kaji workspace create`, `kaji worktree create`, `kaji pr checkout` and `kaji arena` wait as long as a large repository needs for its worktree, and `kaji pr checkout --prompt` checks its agent before it creates anything.
+- `kaji run` and `kaji workspace create` say so when a branch is in use elsewhere and the workspace gets a new one.
+- `kaji run`, `kaji workspace create` and `kaji worktree create` refuse options that do not fit together, and a pull request number that is none, instead of ignoring them.
+- A fork's pull request checked out with `--pr-number` or by a workflow gets no local files and runs no setup or scripts until you trust it, and a branch you already have is never overwritten.
+- Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer` and `tunnel expose --local-host`.
+- `kaji agent update` moves an agent to another provider or model, and `--option key=value` on `kaji run`, `kaji agent update` and `kaji profile` sets the options that `kaji provider models --options` lists.
+- `kaji agent goal show` and `kaji agent inspect` show an agent's goal, and `inspect` also its usage limit and background work.
+- `kaji run`, `kaji schedule`, `kaji board` and `kaji arena` accept a model the provider runs without listing it, and refuse one it does not have before anything is created.
+- `kaji bot`, `kaji board` and `kaji studio` refuse a provider or model that does not exist, and a bot that moves to another provider no longer keeps the old model.
+- A relative path given to a `kaji` command means the folder in the current directory, also when that does not exist, and is refused for a daemon on another computer.
 - The daemon can post to a webhook when an agent starts, finishes, fails, needs an answer or turns idle and when the computer runs short of CPU, memory or disk; set it with `kaji daemon config set event_webhook.url`.
 
 ### Everything else
 
+- The iPhone Lock Screen, an Android notification and a Home Screen widget show the agents that run, and can let you allow or deny a short command.
+- A request that auto mode flagged can be allowed only in Kaji itself, not from a notification.
+- Staging, stashing and switching branches in a large repository get the time they need, and closing Kaji or losing the connection meanwhile no longer leaves the repository locked or half changed.
+- A workflow step whose agent you stop fails, so the workflow no longer goes on with half an answer.
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.
 - Dictation keeps what you type meanwhile, and stops when you send or open another conversation.
 - The terminal splits into nested panes.
@@ -105,9 +144,11 @@ What changed since the first release.
 - The workspace header runs the project and opens its page, and the workspace list marks each workspace with a running script.
 - A broken `kaji.yaml` is reported with the line or the script at fault, and its `servicePort` and `healthUrl` take effect.
 - A damaged record no longer keeps Kaji from starting, a damaged pairing key is reported instead of replaced, and an update keeps a copy of the database.
+- Searching, copying or watching a folder that holds Kaji's own data no longer makes Kaji lose what it saves afterwards.
 - Kaji Studio can be run from the command line and shows which computer it is connected to.
 - Buttons and status words are easier to read, in light and in every dark variant.
 - Crash reports can be sent to the developers. This is off until you turn it on.
+- A dialog that opens right after you add an item no longer stays invisible while it blocks the window.
 
 ## 0.1.0 - 2026-12-02
 

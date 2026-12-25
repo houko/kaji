@@ -80,7 +80,7 @@ func TestWorktreeAddThatRunsOutOfTimeLeavesNothing(t *testing.T) {
 			r := newTestRepo(t)
 			r.hook(script)
 			setDuration(t, &worktreeAddTimeout, 2*time.Second)
-			setDuration(t, &worktreeAddGrace, time.Second)
+			setDuration(t, &gitGrace, time.Second)
 			dir := filepath.Join(r.root, "wt")
 			start := time.Now()
 			_, err := r.svc.CreateWorktree(r.ctx, r.dir, "feat/slow", "main", dir)
@@ -105,7 +105,7 @@ func TestWorktreeAddThatRunsOutOfTimeLeavesNothing(t *testing.T) {
 func TestWorktreeAddDoesNotWaitForWhatItsHookLeftRunning(t *testing.T) {
 	r := newTestRepo(t)
 	r.hook("sleep 30 &")
-	setDuration(t, &worktreeAddGrace, 200*time.Millisecond)
+	setDuration(t, &gitGrace, 200*time.Millisecond)
 	start := time.Now()
 	if _, err := r.svc.CreateWorktree(r.ctx, r.dir, "feat/index", "main", filepath.Join(r.root, "wt")); err != nil {
 		t.Fatal(err)

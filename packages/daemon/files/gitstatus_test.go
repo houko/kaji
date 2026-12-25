@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func runGit(t *testing.T, dir string, args ...string) {
@@ -179,6 +181,36 @@ func TestChangesInvalidateGitStatus(t *testing.T) {
 	svc.InvalidateGitStatus(repo)
 	if got := marks(t, svc, web, ""); got != "a.txt=M | new.txt=A" {
 		t.Fatalf("after staging: %s", got)
+	}
+}
+
+// Attachments are no part of the project: "commit all" must not take them along, and a worktree with nothing else in it counts as clean.
+func TestAttachmentsStayOutOfGit(t *testing.T) {
+	repo := commitFiles(t, "apps/web/a.txt")
+	web := filepath.Join(repo, "apps", "web")
+	svc := NewService()
+	for _, name := range []string{"one.txt", "two.txt"} {
+		if err := svc.WriteBytes(web, protocol.AttachmentUploadPath(name), []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status := func() string {
+		out, err := exec.Command("git", "-C", repo, "status", "--porcelain", "--untracked-files=all").CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return string(out)
+	}
+	if got := status(); got != "" {
+		t.Fatalf("attachments show in git: %s", got)
+	}
+
+	// Every other file still does.
+	if err := svc.WriteBytes(web, ".kaji/notes.txt", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); got != "?? apps/web/.kaji/notes.txt\n" {
+		t.Fatalf("status: %q", got)
 	}
 }
 

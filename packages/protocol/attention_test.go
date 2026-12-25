@@ -146,6 +146,43 @@ func TestAgentAndWorkspaceStateBuckets(t *testing.T) {
 	}
 }
 
+func TestGlanceablePermission(t *testing.T) {
+	agent := func(cmds ...string) AgentSnapshot {
+		var a AgentSnapshot
+		for i, c := range cmds {
+			a.PendingPermissions = append(a.PendingPermissions, AgentPermissionRequest{ID: string(rune('a' + i)), Command: c})
+		}
+		return a
+	}
+	if p, op, ok := GlanceablePermission(agent("go test ./...")); !ok || p.ID != "a" || op != "go test ./..." {
+		t.Fatalf("a plain command: %+v %q %v", p, op, ok)
+	}
+	question := agent("ls")
+	question.PendingQuestions = []AgentQuestionRequest{{ID: "q"}}
+	for name, a := range map[string]AgentSnapshot{"none": agent(), "two": agent("ls", "ls"), "with a question": question, "no operation": agent(""), "high risk": agent("sudo ls"), "too long": agent(strings.Repeat("x", GlanceableOperationLimit+1))} {
+		if _, _, ok := GlanceablePermission(a); ok {
+			t.Errorf("%s: answerable at a glance", name)
+		}
+	}
+	for _, cmd := range []string{"rm -rf build", "rm -v -rf build", "rm build -rf", "rm --recursive build", "rm '-rf' build", "/bin/rm -Rv build", "find . -delete", "find . -name x -exec rm {} +", "git -C web reset --hard", "git reset HEAD~1 --hard", "git -C web clean -xdf", "git clean --force", "git -C web push --force", "git push -uf origin main", "git push origin +main", "chmod 777 -R .", "chown --recursive me ."} {
+		if _, _, ok := GlanceablePermission(agent(cmd)); ok {
+			t.Errorf("%q is answerable at a glance", cmd)
+		}
+	}
+	for _, cmd := range []string{"rm build.log", "rm my-report.txt", "docker run --rm alpine tar -xf a.tar", "find . -name rm", "git -C web status", "git push origin fix-force", "git reset file.go", "git clean -n", "chmod +x run.sh", "cat main.go"} {
+		if _, _, ok := GlanceablePermission(agent(cmd)); !ok {
+			t.Errorf("%q is not answerable at a glance", cmd)
+		}
+	}
+	for source, want := range map[AutoReviewSource]bool{AutoReviewSourcePolicy: false, AutoReviewSourceModel: false, AutoReviewSourceUnavailable: true} {
+		a := agent("cat ~/.aws/credentials")
+		a.PendingPermissions[0].AutoReview = &AutoReview{Decision: AutoReviewAsk, Source: source}
+		if _, _, ok := GlanceablePermission(a); ok != want {
+			t.Errorf("a request auto mode handed over by %s: answerable at a glance is %v", source, ok)
+		}
+	}
+}
+
 func TestAgentHasOwnWork(t *testing.T) {
 	sub := func(status ProviderSubagentStatus, dismissed bool) []ProviderSubagent {
 		return []ProviderSubagent{{ID: "s", Status: status, Background: true, Dismissed: dismissed}}

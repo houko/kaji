@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -38,10 +39,19 @@ type PiRPCProviderSpec struct {
 	Extension func() piRPCExtension
 }
 
+var defaultPiThinkingOptions = []protocol.AgentSelectOption{
+	{ID: "off", Label: "Off"},
+	{ID: "low", Label: "Low"},
+	{ID: "medium", Label: "Medium", IsDefault: true},
+	{ID: "high", Label: "High"},
+	{ID: "max", Label: "Max"},
+}
+
 // PiRPCProvider speaks Pi / OMP's native JSONL-RPC protocol over stdio (`--mode rpc`).
 type PiRPCProvider struct {
-	spec PiRPCProviderSpec
-	conf protocol.ProviderUserConf
+	spec          PiRPCProviderSpec
+	conf          protocol.ProviderUserConf
+	defaultModels []protocol.AgentModelDefinition
 	// sessionDir overrides where sessions started outside Kaji are imported from (providers.<id>.options.sessionDir).
 	sessionDir string
 }
@@ -53,7 +63,13 @@ func NewPiRPCProvider(spec PiRPCProviderSpec, conf protocol.ProviderUserConf) *P
 	if spec.SessionDirName == "" {
 		spec.SessionDirName = "." + spec.ID
 	}
-	return &PiRPCProvider{spec: spec, conf: conf}
+	defaultModels := spec.Models
+	if len(defaultModels) == 0 {
+		defaultModels = []protocol.AgentModelDefinition{
+			{Provider: spec.ID, ID: "default", Label: spec.Label + " Default", IsDefault: true, IsSelectable: true, ThinkingOptions: defaultPiThinkingOptions, DefaultThinkingOptionID: "medium"},
+		}
+	}
+	return &PiRPCProvider{spec: spec, conf: conf, defaultModels: defaultModels}
 }
 
 func (p *PiRPCProvider) ID() string { return p.spec.ID }
@@ -78,18 +94,9 @@ func (p *PiRPCProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 	if ok {
 		status = protocol.ProviderStatusReady
 	}
-	thinking := []protocol.AgentSelectOption{
-		{ID: "off", Label: "Off"},
-		{ID: "low", Label: "Low"},
-		{ID: "medium", Label: "Medium", IsDefault: true},
-		{ID: "high", Label: "High"},
-		{ID: "max", Label: "Max"},
-	}
 	models := p.spec.Models
 	if len(models) == 0 {
-		models = []protocol.AgentModelDefinition{
-			{Provider: p.spec.ID, ID: "default", Label: p.spec.Label + " Default", IsDefault: true, IsSelectable: true, ThinkingOptions: thinking, DefaultThinkingOptionID: "medium"},
-		}
+		models = p.defaultModels
 	}
 	return protocol.ProviderSnapshotEntry{
 		Provider:       p.spec.ID,
@@ -170,6 +177,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		pendingMu sync.Mutex
 		pending   = make(map[string]chan piRPCResponse)
 		result    TurnResult
+		lastText  strings.Builder
 		resMu     sync.Mutex
 		turnDone  = make(chan error, 1)
 		seenTools = make(map[string]bool)
@@ -301,7 +309,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 					if delta != "" {
 						sink.OnAssistantDelta(delta)
 						resMu.Lock()
-						result.LastText += delta
+						lastText.WriteString(delta)
 						resMu.Unlock()
 					}
 				case "thinking_delta":
@@ -317,7 +325,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 							sink.OnNotice("error", errMsg)
 						}
 						resMu.Lock()
-						empty := result.LastText == ""
+						empty := lastText.Len() == 0
 						resMu.Unlock()
 						if empty {
 							if blocks, ok := msg["content"].([]any); ok {
@@ -327,7 +335,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 										if txt, _ := m["text"].(string); txt != "" {
 											sink.OnAssistantDelta(txt)
 											resMu.Lock()
-											result.LastText += txt
+											lastText.WriteString(txt)
 											resMu.Unlock()
 										}
 									}
@@ -536,6 +544,9 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	runErr = exitError(runErr)
 	_ = stdin.Close()
 	<-readDone
+	resMu.Lock()
+	result.LastText = lastText.String()
+	resMu.Unlock()
 	waitErr := waitHarness(cmd)
 	if runErr != nil {
 		return result, runErr
@@ -599,7 +610,7 @@ func buildPiPromptAndImages(prompt string, attachments []protocol.AgentAttachmen
 	var textAttachments []protocol.AgentAttachment
 	for _, a := range attachments {
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
+			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
 				images = append(images, map[string]any{
 					"type":     "image",
 					"mimeType": a.MimeType,

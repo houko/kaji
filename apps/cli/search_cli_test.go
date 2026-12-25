@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,6 +36,12 @@ func TestCLISearchQueryAndFile(t *testing.T) {
 	}
 	if len(res.Matches) == 0 || res.Matches[0].MatchKind != protocol.SearchKindTitle || len(res.Warnings) != 1 {
 		t.Fatalf("search result: %+v", res)
+	}
+	if out, err := runCLI(t, "--host", host, "search", "greeting", "-q"); err != nil || out != res.Matches[0].AgentID+"\n" {
+		t.Fatalf("search -q = %q %v", out, err)
+	}
+	if out, err := runCLI(t, "--host", host, "provider", "ls", "-q"); err != nil || !slices.Contains(strings.Split(out, "\n"), "demo") {
+		t.Fatalf("provider ls -q = %q %v", out, err)
 	}
 	if out, err := runCLI(t, "--host", host, "search", "provider:codex", "greeting"); err != nil || !strings.Contains(out, "No matches.") {
 		t.Fatalf("provider filter: %q %v", out, err)

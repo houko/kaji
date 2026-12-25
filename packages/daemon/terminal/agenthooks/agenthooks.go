@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -36,7 +35,7 @@ var Providers = []*Provider{claudeProvider, codexProvider, opencodeProvider}
 // Lookup returns the provider with id.
 func Lookup(id string) *Provider {
 	for _, p := range Providers {
-		if p.ID == strings.ToLower(id) {
+		if strings.EqualFold(p.ID, id) {
 			return p
 		}
 	}
@@ -173,17 +172,30 @@ func UninstallAll(o Options) error {
 	return errors.Join(errs...)
 }
 
-var safeToken = regexp.MustCompile(`^[A-Za-z0-9_./:-]+$`)
+func isSafeToken(v string) bool {
+	if len(v) == 0 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		ok := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '_' || c == '.' || c == '/' || c == ':' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
 
 func shellToken(v string) string {
-	if safeToken.MatchString(v) {
+	if isSafeToken(v) {
 		return v
 	}
 	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
 }
 
 func windowsToken(v string) string {
-	if safeToken.MatchString(v) {
+	if isSafeToken(v) {
 		return v
 	}
 	return `"` + strings.ReplaceAll(v, `"`, `\"`) + `"`

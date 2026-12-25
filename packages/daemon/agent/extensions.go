@@ -28,14 +28,12 @@ func (m *Manager) ListSubagents(parentAgentID string) []protocol.AgentSnapshot {
 
 // RemoveQueuedMessage withdraws a pending follow-up prompt from an agent's queue.
 func (m *Manager) RemoveQueuedMessage(agentID, messageID string) (protocol.AgentSnapshot, error) {
-	return m.editQueue(agentID, func(snap protocol.AgentSnapshot) ([]protocol.QueuedMessage, error) {
+	return m.withdrawQueued(agentID, messageID, func(snap protocol.AgentSnapshot) (int, error) {
 		i := queueIndex(snap.QueuedMessages, messageID)
 		if i < 0 {
-			return nil, fmt.Errorf("queued message %q not found", messageID)
+			return -1, fmt.Errorf("queued message %q not found", messageID)
 		}
-		next := make([]protocol.QueuedMessage, 0, len(snap.QueuedMessages)-1)
-		next = append(next, snap.QueuedMessages[:i]...)
-		return append(next, snap.QueuedMessages[i+1:]...), nil
+		return i, nil
 	})
 }
 

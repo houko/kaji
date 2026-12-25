@@ -21,6 +21,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-agio/agent"
 	"github.com/nsgo-dev/nsgo-agio/agent/builtin"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -71,6 +72,12 @@ func (p *KajiProvider) Capabilities() protocol.AgentCapabilityFlags {
 // SupportsSteering reports that a running turn takes further messages.
 func (p *KajiProvider) SupportsSteering() bool { return true }
 
+var kajiModes = []protocol.AgentMode{
+	{ID: "default", Label: "Default", Description: "Ask before every command and tool"},
+	autoMode,
+	{ID: "full-access", Label: "Full access", Description: "Run commands and tools without asking"},
+}
+
 func (p *KajiProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
 	status := protocol.ProviderStatusUnavailable
 	if newKajiService(p.conf.Env, p.conf.Options).configured() {
@@ -86,11 +93,7 @@ func (p *KajiProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry 
 		FetchedAt:     nowISO(),
 		DefaultModeID: autoMode.ID,
 		// There is no plan mode: with a shell as its only tool, read-only could not be kept.
-		Modes: []protocol.AgentMode{
-			{ID: "default", Label: "Default", Description: "Ask before every command and tool"},
-			autoMode,
-			{ID: "full-access", Label: "Full access", Description: "Run commands and tools without asking"},
-		},
+		Modes: kajiModes,
 	}
 }
 
@@ -618,7 +621,7 @@ func kajiPrompt(text string, attachments []protocol.AgentAttachment) agent.Promp
 	var rest []protocol.AgentAttachment
 	for _, a := range attachments {
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10<<20 {
+			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10<<20 {
 				p.Images = append(p.Images, agent.Image{Path: a.Path, MimeType: a.MimeType, Data: base64.StdEncoding.EncodeToString(b)})
 				continue
 			}

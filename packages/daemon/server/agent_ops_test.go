@@ -136,4 +136,20 @@ func TestCreateWorkspaceChecksOutPullRequest(t *testing.T) {
 	if got := gitRun(ws.Cwd, "rev-parse", "HEAD"); got != prHead {
 		t.Fatalf("worktree HEAD = %s, want PR head %s", got, prHead)
 	}
+	// Nothing says whose head it is, so its setup waits for trust.
+	if ws.UntrustedSource == nil || ws.UntrustedSource.Number != 7 {
+		t.Fatalf("untrusted source = %+v", ws.UntrustedSource)
+	}
+	gitRun(ws.Cwd, "commit", "--allow-empty", "-m", "mine")
+	mine := gitRun(ws.Cwd, "rev-parse", "HEAD")
+	if _, err := cl.ArchiveWorktree(ctx, protocol.WorktreeArchiveRequest{RepoRoot: repo, Name: "pr-7"}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, CreateWorktree: true, PRNumber: 7})
+	if err != nil || again.Workspace.Branch != "pr-7-1" {
+		t.Fatalf("second checkout = %+v, %v", again.Workspace, err)
+	}
+	if got := gitRun(repo, "rev-parse", "pr-7"); got != mine {
+		t.Fatalf("pr-7 was moved to %s, want %s", got, mine)
+	}
 }

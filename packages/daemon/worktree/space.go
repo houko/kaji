@@ -4,11 +4,13 @@ package worktree
 
 import (
 	"context"
-	"errors"
-	"io/fs"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
@@ -27,74 +29,171 @@ var DefaultSpaceBudget = SpaceBudget{Deadline: 20 * time.Second, MaxEntries: 1_0
 // maxSpaceEntries caps the top-level entries a measurement returns.
 const maxSpaceEntries = 12
 
-var errSpaceBudget = errors.New("space budget exhausted")
-
-// MeasureSpace walks dir with filepath.WalkDir and sums file sizes per top-level entry. Links are counted as links and never followed, so shared directories linked from the main checkout cost nothing. Directories named in git.RegenerableDirNames, at any depth, count as reclaimable. The walk stops at the budget or when ctx ends and then reports Partial.
+// MeasureSpace walks dir and sums file sizes per top-level entry. Links are counted as links and never followed, so shared directories linked from the main checkout cost nothing. Directories named in git.RegenerableDirNames, at any depth, count as reclaimable. The walk stops at the budget or when ctx ends and then reports Partial.
 func MeasureSpace(ctx context.Context, dir string, budget SpaceBudget) protocol.WorkspaceSpaceUsage {
 	usage := protocol.WorkspaceSpaceUsage{Path: dir, ScannedAt: time.Now().UTC()}
+	var cancel context.CancelFunc
 	if budget.Deadline > 0 {
-		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, budget.Deadline)
-		defer cancel()
+	} else {
+		ctx, cancel = context.WithCancel(ctx)
 	}
-	top := map[string]*protocol.WorkspaceSpaceEntry{}
-	entries := 0
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if path == dir {
-			return err
-		}
-		entries++
-		if budget.MaxEntries > 0 && entries > budget.MaxEntries {
-			return errSpaceBudget
-		}
-		if entries%256 == 0 && ctx.Err() != nil {
-			return errSpaceBudget
-		}
-		rel, relErr := filepath.Rel(dir, path)
-		if relErr != nil {
-			return nil
-		}
-		segments := strings.Split(filepath.ToSlash(rel), "/")
-		name := segments[0]
-		entry := top[name]
-		if entry == nil {
-			entry = &protocol.WorkspaceSpaceEntry{Name: name}
-			top[name] = entry
-		}
-		if len(segments) == 1 && d != nil && d.IsDir() {
-			entry.Dir = true
-			entry.Reclaimable = git.IsRegenerableDirName(name)
-		}
-		if err != nil {
-			// An unreadable directory is skipped rather than failing the whole measurement.
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
-			return nil
-		}
-		info, infoErr := d.Info()
-		if infoErr != nil {
-			return nil
-		}
-		size := info.Size()
-		entry.Bytes += size
-		usage.TotalBytes += size
-		if entry.Reclaimable || underRegenerableDir(segments) {
-			usage.ReclaimableBytes += size
-		}
-		return nil
-	})
-	if errors.Is(err, errSpaceBudget) {
-		usage.Partial = true
-	} else if err != nil {
+	defer cancel()
+
+	topDirEntries, err := os.ReadDir(dir)
+	if err != nil {
 		usage.Error = err.Error()
+		return usage
 	}
-	list := make([]protocol.WorkspaceSpaceEntry, 0, len(top))
-	for _, e := range top {
-		list = append(list, *e)
+
+	type topCounter struct {
+		name        string
+		isDir       bool
+		reclaimable bool
+		bytes       atomic.Int64
+		reclaim     atomic.Int64
+	}
+
+	var (
+		entriesCount atomic.Int64
+		budgetHit    atomic.Bool
+		maxEntries   = int64(budget.MaxEntries)
+	)
+	claimEntry := func() bool {
+		if budgetHit.Load() || ctx.Err() != nil {
+			budgetHit.Store(true)
+			return false
+		}
+		if maxEntries > 0 && entriesCount.Add(1) > maxEntries {
+			budgetHit.Store(true)
+			cancel()
+			return false
+		}
+		return true
+	}
+
+	workers := min(max(runtime.GOMAXPROCS(0), 2), 8)
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+
+	var walkDir func(path string, tc *topCounter, underReclaimable bool, depth int)
+	walkDir = func(path string, tc *topCounter, underReclaimable bool, depth int) {
+		if budgetHit.Load() || ctx.Err() != nil {
+			budgetHit.Store(true)
+			return
+		}
+		list, rerr := os.ReadDir(path)
+		if rerr != nil {
+			// An unreadable directory is skipped rather than failing the whole measurement.
+			return
+		}
+		var localBytes, localReclaim int64
+		for i, d := range list {
+			if i&63 == 0 && (budgetHit.Load() || ctx.Err() != nil) {
+				budgetHit.Store(true)
+				break
+			}
+			if !claimEntry() {
+				break
+			}
+			typ := d.Type()
+			if typ&os.ModeSymlink != 0 {
+				continue
+			}
+			if d.IsDir() {
+				childPath := filepath.Join(path, d.Name())
+				childReclaim := underReclaimable || git.IsRegenerableDirName(d.Name())
+				if depth <= 2 {
+					select {
+					case sem <- struct{}{}:
+						wg.Add(1)
+						go func(p string, c *topCounter, rec bool, dep int) {
+							defer func() {
+								<-sem
+								wg.Done()
+							}()
+							walkDir(p, c, rec, dep)
+						}(childPath, tc, childReclaim, depth+1)
+						continue
+					default:
+					}
+				}
+				walkDir(childPath, tc, childReclaim, depth+1)
+				continue
+			}
+			info, ierr := d.Info()
+			if ierr != nil {
+				continue
+			}
+			sz := info.Size()
+			localBytes += sz
+			if underReclaimable {
+				localReclaim += sz
+			}
+		}
+		if localBytes > 0 {
+			tc.bytes.Add(localBytes)
+		}
+		if localReclaim > 0 {
+			tc.reclaim.Add(localReclaim)
+		}
+	}
+
+	counters := make([]*topCounter, 0, len(topDirEntries))
+	for _, d := range topDirEntries {
+		if !claimEntry() {
+			break
+		}
+		name := d.Name()
+		typ := d.Type()
+		tc := &topCounter{name: name}
+		if d.IsDir() {
+			tc.isDir = true
+			tc.reclaimable = git.IsRegenerableDirName(name)
+		}
+		counters = append(counters, tc)
+
+		if typ&os.ModeSymlink != 0 {
+			continue
+		}
+		if d.IsDir() {
+			childPath := filepath.Join(dir, name)
+			select {
+			case sem <- struct{}{}:
+				wg.Add(1)
+				go func(p string, c *topCounter, rec bool) {
+					defer func() {
+						<-sem
+						wg.Done()
+					}()
+					walkDir(p, c, rec, 1)
+				}(childPath, tc, tc.reclaimable)
+			default:
+				walkDir(childPath, tc, tc.reclaimable, 1)
+			}
+			continue
+		}
+		if info, ierr := d.Info(); ierr == nil {
+			tc.bytes.Add(info.Size())
+		}
+	}
+	wg.Wait()
+
+	if budgetHit.Load() {
+		usage.Partial = true
+	}
+
+	list := make([]protocol.WorkspaceSpaceEntry, 0, len(counters))
+	for _, tc := range counters {
+		b := tc.bytes.Load()
+		usage.TotalBytes += b
+		usage.ReclaimableBytes += tc.reclaim.Load()
+		list = append(list, protocol.WorkspaceSpaceEntry{
+			Name:        tc.name,
+			Bytes:       b,
+			Dir:         tc.isDir,
+			Reclaimable: tc.reclaimable,
+		})
 	}
 	slices.SortFunc(list, func(a, b protocol.WorkspaceSpaceEntry) int {
 		if a.Bytes != b.Bytes {
@@ -110,17 +209,4 @@ func MeasureSpace(ctx context.Context, dir string, budget SpaceBudget) protocol.
 	}
 	usage.Entries = list
 	return usage
-}
-
-// underRegenerableDir reports whether a worktree-relative path lies inside a regenerable directory below the top level (packages/web/node_modules/...).
-func underRegenerableDir(segments []string) bool {
-	if len(segments) < 3 {
-		return false
-	}
-	for _, seg := range segments[1 : len(segments)-1] {
-		if git.IsRegenerableDirName(seg) {
-			return true
-		}
-	}
-	return false
 }

@@ -3,6 +3,7 @@ package shellkit
 import (
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -26,6 +27,7 @@ func DaemonBusySummary(cx *core.Scope, app *state.AppState) string {
 		add(b.ActiveMoves, locales.DaemonBusyMoves)
 		add(b.KilnJobs, locales.DaemonBusyKilnJobs)
 		add(b.OAuthFlows, locales.DaemonBusyOAuthFlows)
+		add(b.GitCommands, locales.DaemonBusyGitCommands)
 	} else {
 		add(len(app.RunningAgentTitles()), locales.DaemonBusyTurns)
 	}
@@ -63,11 +65,32 @@ func DaemonBusyWorkList(cx *core.Scope, app *state.AppState) string {
 	return strings.Join(lines, "\n")
 }
 
+type homePrefixCache struct {
+	envHome string
+	home    string
+	prefix  string
+}
+
+var cachedHomePrefix atomic.Pointer[homePrefixCache]
+
 // TildePath shortens a path under the home directory to ~/..., keeping the account name off the screen.
 func TildePath(p string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" || !strings.HasPrefix(p, home+string(os.PathSeparator)) {
+	envHome := os.Getenv("HOME")
+	c := cachedHomePrefix.Load()
+	if c == nil || c.envHome != envHome {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			home = ""
+		}
+		prefix := ""
+		if home != "" {
+			prefix = home + string(os.PathSeparator)
+		}
+		c = &homePrefixCache{envHome: envHome, home: home, prefix: prefix}
+		cachedHomePrefix.Store(c)
+	}
+	if c.prefix == "" || !strings.HasPrefix(p, c.prefix) {
 		return p
 	}
-	return "~" + p[len(home):]
+	return "~" + p[len(c.home):]
 }

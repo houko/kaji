@@ -198,13 +198,17 @@ func (m *Manager) BackfillSearchIndex(ctx context.Context) error {
 
 // searchCandidates returns the agents in scope that pass the query's field filters, keyed by ID.
 func (m *Manager) searchCandidates(q protocol.SearchQuery, scope string) (map[string]protocol.AgentSnapshot, error) {
-	workspaces, err := m.store.ListWorkspaces(true)
-	if err != nil {
-		return nil, err
-	}
-	wsByID := make(map[string]protocol.Workspace, len(workspaces))
-	for _, w := range workspaces {
-		wsByID[w.ID] = w
+	var wsByID map[string]protocol.Workspace
+	needWorkspaces := len(q.Workspaces) > 0 || len(q.Projects) > 0 || len(q.Labels) > 0 || q.Pinned != nil || q.PR != ""
+	if needWorkspaces {
+		workspaces, err := m.store.ListWorkspaces(true)
+		if err != nil {
+			return nil, err
+		}
+		wsByID = make(map[string]protocol.Workspace, len(workspaces))
+		for _, w := range workspaces {
+			wsByID[w.ID] = w
+		}
 	}
 	projectIDs, err := m.searchProjectIDs(q.Projects)
 	if err != nil {
@@ -225,14 +229,19 @@ func (m *Manager) searchCandidates(q protocol.SearchQuery, scope string) (map[st
 			prNumbers[r.AgentID] = append(prNumbers[r.AgentID], r.Number)
 		}
 	}
+	normModels := normalizeSearchValues(q.Models)
+	normWorkspaces := normalizeSearchValues(q.Workspaces)
 	out := make(map[string]protocol.AgentSnapshot)
 	for _, a := range m.List(scope, true) {
-		ws := wsByID[a.WorkspaceID]
+		var ws protocol.Workspace
+		if wsByID != nil {
+			ws = wsByID[a.WorkspaceID]
+		}
 		if !searchArchivedMatches(q.Archived, a.Archived) ||
 			!anyEqualFold(q.Providers, a.Provider) ||
-			!searchModelMatches(q.Models, a.Model) ||
+			!searchNormalizedModelMatches(normModels, a.Model) ||
 			!searchStatusMatches(q.Statuses, a) ||
-			!searchWorkspaceMatches(q.Workspaces, ws) ||
+			!searchNormalizedWorkspaceMatches(q.Workspaces, normWorkspaces, ws) ||
 			(projectIDs != nil && !projectIDs[a.ProjectID] && !projectIDs[ws.ProjectID]) ||
 			(labelIDs != nil && !slices.ContainsFunc(ws.LabelIDs, func(id string) bool { return labelIDs[id] })) ||
 			(q.Pinned != nil && ws.Pinned != *q.Pinned) ||
@@ -243,6 +252,17 @@ func (m *Manager) searchCandidates(q protocol.SearchQuery, scope string) (map[st
 		out[a.ID] = a
 	}
 	return out, nil
+}
+
+func normalizeSearchValues(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = protocol.NormalizeSearchText(v)
+	}
+	return out
 }
 
 // searchProjectIDs resolves project: values (an ID or a name) to project IDs; nil when the query has no project filter.
@@ -303,12 +323,12 @@ func anyEqualFold(values []string, v string) bool {
 	return slices.ContainsFunc(values, func(w string) bool { return strings.EqualFold(w, v) })
 }
 
-func searchModelMatches(values []string, model string) bool {
-	if len(values) == 0 {
+func searchNormalizedModelMatches(normValues []string, model string) bool {
+	if len(normValues) == 0 {
 		return true
 	}
 	m := protocol.NormalizeSearchText(model)
-	return slices.ContainsFunc(values, func(v string) bool { return strings.Contains(m, protocol.NormalizeSearchText(v)) })
+	return slices.ContainsFunc(normValues, func(v string) bool { return strings.Contains(m, v) })
 }
 
 func searchStatusMatches(values []string, a protocol.AgentSnapshot) bool {
@@ -330,15 +350,21 @@ func searchStatusMatches(values []string, a protocol.AgentSnapshot) bool {
 	})
 }
 
-// searchWorkspaceMatches matches workspace: values against the workspace ID or the start of its title.
-func searchWorkspaceMatches(values []string, ws protocol.Workspace) bool {
-	if len(values) == 0 {
+// searchNormalizedWorkspaceMatches matches workspace: values against the workspace ID or the start of its title.
+func searchNormalizedWorkspaceMatches(rawValues, normValues []string, ws protocol.Workspace) bool {
+	if len(rawValues) == 0 {
 		return true
 	}
+	if ws.ID == "" {
+		return false
+	}
 	title := protocol.NormalizeSearchText(ws.Title)
-	return slices.ContainsFunc(values, func(v string) bool {
-		return ws.ID != "" && (ws.ID == v || strings.HasPrefix(title, protocol.NormalizeSearchText(v)))
-	})
+	for i, v := range rawValues {
+		if ws.ID == v || strings.HasPrefix(title, normValues[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // searchPRMatches checks pr: against the workspace's checked-out change request and the change requests the agent opened or mentioned.

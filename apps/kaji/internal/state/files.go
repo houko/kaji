@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -118,7 +120,7 @@ func (s *AppState) updateOpenTab(path string, fn func(*OpenFileTab)) (OpenFileTa
 	return OpenFileTab{}, false
 }
 
-// subscribeOpenFile asks the daemon to push changes for an open tab and loads image bytes for image tabs.
+// subscribeOpenFile asks the daemon to push changes for an open tab and loads the bytes of image and Office tabs.
 func (s *AppState) subscribeOpenFile(cl *client.Client, cwd, path string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -142,28 +144,62 @@ func (s *AppState) subscribeOpenFile(cl *client.Client, cwd, path string) {
 			s.applyFileVersion(path, sub.Initial)
 		})
 	}()
-	s.loadImageData(cl, cwd, path)
+	for _, t := range s.OpenFiles.GetUntracked() {
+		if t.Path == path {
+			s.loadTabData(cl, cwd, t)
+		}
+	}
 }
 
-func (s *AppState) loadImageData(cl *client.Client, cwd, path string) {
-	if !isImagePath(path) {
+// loadTabData loads the bytes an image or Office tab shows.
+func (s *AppState) loadTabData(cl *client.Client, cwd string, t OpenFileTab) {
+	doc := t.Office()
+	if !doc && !isImagePath(t.Path) || doc && t.Data != nil {
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		data, err := cl.DownloadFile(ctx, cwd, path)
-		if err != nil {
-			return
-		}
+	set := func(data []byte, problem string) {
 		s.Scope.Post(func() {
 			if !s.workspaceSelected(cwd) {
 				return
 			}
-			s.ViewedFiles.PutImage(s.ActiveHostID.GetUntracked(), cwd, path, data)
-			s.updateOpenTab(path, func(t *OpenFileTab) { t.ImageData = data })
+			if data != nil {
+				s.ViewedFiles.PutImage(s.ActiveHostID.GetUntracked(), cwd, t.Path, data)
+			}
+			s.updateOpenTab(t.Path, func(cur *OpenFileTab) {
+				// Edits of a document are saved over the revision its bytes are of, so the two must belong together.
+				if !doc || cur.Revision == t.Revision {
+					cur.Data, cur.DataError = data, problem
+				}
+			})
 		})
+	}
+	if doc && t.Size > protocol.MaxFileDownloadBytes {
+		set(nil, locales.OfficeTooLarge(s.Scope, FormatBytes(protocol.MaxFileDownloadBytes)))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		data, err := cl.DownloadFile(ctx, cwd, t.Path)
+		if err == nil && doc {
+			var v protocol.FileVersion
+			if v, err = cl.FileVersion(ctx, cwd, t.Path); err == nil && v.Status == protocol.FileVersionReady && v.Revision != t.Revision {
+				// The file changed since the tab read it.
+				s.Scope.Post(func() { s.reloadOpenFile(t.Path, true) })
+				return
+			}
+		}
+		if err == nil {
+			set(data, "")
+		} else if doc {
+			set(nil, err.Error())
+		}
 	}()
+}
+
+// SetOfficeEdits makes edits (office.Edits.String) the unsaved state of the Office document open at path.
+func (s *AppState) SetOfficeEdits(path, edits string) {
+	s.updateOpenTab(path, func(t *OpenFileTab) { t.Content = edits })
 }
 
 func isImagePath(path string) bool {
@@ -232,15 +268,57 @@ func (s *AppState) openOfflineCopy(host, cwd, path string, cause error) {
 				return
 			}
 			tab := openFileTabFrom(res)
-			tab.ImageData = img
+			tab.Data = img
 			tab.OfflineAt = at
 			s.showOpenFileTab(tab)
 		})
 	}()
 }
 
-// applyFileUpdate routes a pushed file.update to the tab that subscribed.
+// WatchFile calls changed on the graph goroutine with the version of cwd/path now on disk, which may be missing, and with every later one until stop. A watch ends with cl's connection.
+func (s *AppState) WatchFile(cl *client.Client, cwd, path string, changed func(protocol.FileVersion)) (stop func()) {
+	id, stopped := "", false
+	unsubscribe := func(id string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = cl.UnsubscribeFile(ctx, id)
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		sub, err := cl.SubscribeFile(ctx, cwd, path)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			if stopped {
+				go unsubscribe(sub.SubscriptionID)
+				return
+			}
+			id = sub.SubscriptionID
+			if s.fileWatches == nil {
+				s.fileWatches = make(map[string]func(protocol.FileVersion))
+			}
+			s.fileWatches[id] = changed
+			changed(sub.Initial)
+		})
+	}()
+	return func() {
+		stopped = true
+		if id != "" {
+			delete(s.fileWatches, id)
+			go unsubscribe(id)
+			id = ""
+		}
+	}
+}
+
+// applyFileUpdate routes a pushed file.update to the watch or the tab that subscribed.
 func (s *AppState) applyFileUpdate(ev protocol.FileUpdatePayload) {
+	if changed := s.fileWatches[ev.SubscriptionID]; changed != nil {
+		changed(ev.Version)
+		return
+	}
 	for _, t := range s.OpenFiles.GetUntracked() {
 		if t.SubscriptionID != "" && t.SubscriptionID == ev.SubscriptionID {
 			s.applyFileVersion(t.Path, ev.Version)
@@ -326,7 +404,9 @@ func (s *AppState) reloadOpenFile(path string, onlyIfClean bool) {
 				t.SubscriptionID = sub
 			})
 		})
-		s.loadImageData(cl, cwd, path)
+		t := openFileTabFrom(res)
+		t.Path = path
+		s.loadTabData(cl, cwd, t)
 	}()
 }
 
@@ -344,13 +424,22 @@ func (s *AppState) saveOpenFiles(paths []string, summary bool) {
 	}
 	type job struct {
 		path, content, expected string
-		legacy                  bool // no revision known: a daemon without versioned saves
+		legacy                  bool   // no revision known: a daemon without versioned saves
+		data                    []byte // an Office document's file, which content are the edits of
 	}
+	timeout := 20 * time.Second
 	var jobs []job
 	for _, t := range s.OpenFiles.GetUntracked() {
 		for _, p := range paths {
-			if t.Path != p || t.Binary {
+			if t.Path != p || t.Binary && !t.Office() {
 				continue
+			}
+			if t.Office() {
+				// Writing a document again changes its bytes even without edits.
+				if t.Data == nil || !t.Dirty() && t.DiskState == "" {
+					continue
+				}
+				timeout = 5 * time.Minute
 			}
 			expected := t.Revision
 			switch t.DiskState {
@@ -359,7 +448,11 @@ func (s *AppState) saveOpenFiles(paths []string, summary bool) {
 			case DiskDeleted:
 				expected = ""
 			}
-			jobs = append(jobs, job{t.Path, t.Content, expected, t.Revision == "" && t.DiskState == ""})
+			j := job{path: t.Path, content: t.Content, expected: expected, legacy: t.Revision == "" && t.DiskState == ""}
+			if t.Office() {
+				j.data = t.Data
+			}
+			jobs = append(jobs, j)
 		}
 	}
 	if len(jobs) == 0 {
@@ -367,13 +460,17 @@ func (s *AppState) saveOpenFiles(paths []string, summary bool) {
 	}
 	cwd := ws.Cwd
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		saved := 0
 		for _, j := range jobs {
 			var res protocol.FileSaveResult
 			var err error
-			if j.legacy {
+			if j.data != nil {
+				if res, err = saveOffice(ctx, cl, cwd, j.path, j.data, j.content, j.expected); errors.Is(err, client.ErrSaveFileDataUnsupported) {
+					err = errors.New(locales.OfficeHostTooOld(s.Scope))
+				}
+			} else if j.legacy {
 				err = cl.WriteFile(ctx, cwd, j.path, j.content)
 				res.Status = protocol.FileSaveWritten
 			} else {
@@ -419,6 +516,23 @@ func (s *AppState) saveOpenFiles(paths []string, summary bool) {
 		}
 		s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 	}()
+}
+
+// saveOffice applies edits to the document in data and writes it to path.
+func saveOffice(ctx context.Context, cl *client.Client, cwd, path string, data []byte, edits, expected string) (protocol.FileSaveResult, error) {
+	parsed, err := office.ParseEdits(edits)
+	if err != nil {
+		return protocol.FileSaveResult{}, err
+	}
+	doc, err := office.Load(path, data, parsed)
+	if err != nil {
+		return protocol.FileSaveResult{}, fmt.Errorf("%s: %w", path, err)
+	}
+	out, err := doc.Bytes()
+	if err != nil {
+		return protocol.FileSaveResult{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return cl.SaveFileData(ctx, cwd, path, out, expected)
 }
 
 func (s *AppState) applyConflict(path string, v protocol.FileVersion) {

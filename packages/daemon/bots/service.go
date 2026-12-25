@@ -317,8 +317,9 @@ func (s *Service) ListBots() ([]protocol.Bot, error) {
 			list[i].ActiveWorkers = workersByBot[list[i].ID]
 		}
 	}
+	pid := s.primaryBotID()
 	for i := range list {
-		s.enrichBot(&list[i])
+		list[i].IsPrimary = pid != "" && list[i].ID == pid
 	}
 	return list, nil
 }
@@ -541,7 +542,12 @@ func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error)
 			b.AvatarColor = strings.TrimSpace(*req.AvatarColor)
 		}
 		if req.Provider != nil && strings.TrimSpace(*req.Provider) != "" {
-			b.Provider = strings.TrimSpace(*req.Provider)
+			provider := strings.TrimSpace(*req.Provider)
+			if provider != b.Provider {
+				// Models belong to a provider.
+				b.Model = ""
+			}
+			b.Provider = provider
 		}
 		if req.Model != nil {
 			b.Model = strings.TrimSpace(*req.Model)
@@ -594,6 +600,7 @@ func (s *Service) DeleteBot(idOrHandle string, removeFiles bool) error {
 	}
 	if removeFiles && b.Dir != "" {
 		_ = os.RemoveAll(b.Dir)
+		invalidateMemorySnapshotCache(b.Dir)
 	}
 	s.emitBot(nil, b.ID, true)
 	return nil
@@ -1322,6 +1329,42 @@ func (s *Service) AddSuggestion(sug protocol.BotSuggestion) (protocol.BotSuggest
 	return saved, true, nil
 }
 
+// addSuggestionDedup records a suggestion using a pre-loaded set of lowercased existing titles
+// to avoid repeating GetBot + ListBotSuggestions SQLite scans inside Look Around loops.
+func (s *Service) addSuggestionDedup(botID string, sug protocol.BotSuggestion, seenTitles map[string]struct{}, now time.Time) (protocol.BotSuggestion, bool, error) {
+	title := strings.TrimSpace(sug.Title)
+	if title == "" {
+		return protocol.BotSuggestion{}, false, errors.New("suggestion title is required")
+	}
+	key := strings.ToLower(title)
+	if _, exists := seenTitles[key]; exists {
+		return protocol.BotSuggestion{}, false, nil
+	}
+	if sug.ID == "" {
+		sug.ID = "sug-" + uuid.NewString()[:8]
+	}
+	sug.BotID = botID
+	sug.Title = title
+	sug.Reason = strings.TrimSpace(sug.Reason)
+	sug.ActionPrompt = strings.TrimSpace(sug.ActionPrompt)
+	if sug.ActionPrompt == "" {
+		sug.ActionPrompt = title
+	}
+	sug.Status = protocol.BotSuggestionOpen
+	if sug.CreatedAt.IsZero() {
+		sug.CreatedAt = now
+	}
+	saved, err := s.deps.Store.SaveBotSuggestion(sug)
+	if err != nil {
+		return protocol.BotSuggestion{}, false, err
+	}
+	seenTitles[key] = struct{}{}
+	if s.deps.OnSuggestion != nil {
+		s.deps.OnSuggestion(saved)
+	}
+	return saved, true, nil
+}
+
 // RunLookAround performs a read-only inspection pass combining fast workspace/item
 // checks with an ephemeral read-only (plan mode, kaji.bot_role=look_around) LLM scan.
 func (s *Service) RunLookAround(ctx context.Context, idOrHandle string) (protocol.BotLookAroundResult, error) {
@@ -1336,11 +1379,18 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 	if err != nil {
 		return protocol.BotLookAroundResult{}, err
 	}
-	beforeOpen, _ := s.deps.Store.ListBotSuggestions(b.ID, false)
-	beforeIDs := make(map[string]bool, len(beforeOpen))
-	for _, ex := range beforeOpen {
-		beforeIDs[ex.ID] = true
+	allExisting, _ := s.deps.Store.ListBotSuggestions(b.ID, true)
+	seenTitles := make(map[string]struct{}, len(allExisting))
+	beforeIDs := make(map[string]bool, len(allExisting))
+	var openSugs []protocol.BotSuggestion
+	for _, ex := range allExisting {
+		seenTitles[strings.ToLower(strings.TrimSpace(ex.Title))] = struct{}{}
+		if ex.Status == protocol.BotSuggestionOpen {
+			beforeIDs[ex.ID] = true
+			openSugs = append(openSugs, ex)
+		}
 	}
+	addedLocal := false
 
 	// 1. Fast read-only scan of agents waiting for attention.
 	if s.deps.Agents != nil {
@@ -1351,13 +1401,16 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 			}
 			if ag.AttentionRequired {
 				title := fmt.Sprintf("Follow up on %s", firstNonEmpty(ag.Title, ag.ID))
-				_, _, _ = s.AddSuggestion(protocol.BotSuggestion{
+				if saved, added, err := s.addSuggestionDedup(b.ID, protocol.BotSuggestion{
 					BotID:        b.ID,
 					Title:        title,
 					Reason:       firstNonEmpty(ag.AttentionReason, "Agent is waiting on owner attention"),
 					ActionPrompt: fmt.Sprintf("Review agent %s (%s) and prepare a concise recommendation.", ag.ID, ag.Title),
 					CreatedAt:    now,
-				})
+				}, seenTitles, now); err == nil && added {
+					openSugs = append(openSugs, saved)
+					addedLocal = true
+				}
 			}
 		}
 	}
@@ -1372,32 +1425,40 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 			continue
 		}
 		if item.Status == protocol.BotItemWaiting && b.IsPrimary && now.Sub(item.UpdatedAt) >= time.Duration(max(1, b.LookAroundHours))*time.Hour {
-			_, _, _ = s.AddSuggestion(protocol.BotSuggestion{
+			if saved, added, err := s.addSuggestionDedup(b.ID, protocol.BotSuggestion{
 				BotID: b.ID, ItemID: item.ID, CreatedAt: now,
 				Title:        fmt.Sprintf("Check blocker on #%d: %s", item.Number, item.Title),
 				Reason:       firstNonEmpty(item.WaitReason, "Waiting for an update"),
 				ActionPrompt: "Check whether the blocker has cleared using read-only evidence. Update the same item with the result and next step. If still blocked, keep it waiting with a reason. Ask before any external action.",
-			})
+			}, seenTitles, now); err == nil && added {
+				openSugs = append(openSugs, saved)
+				addedLocal = true
+			}
 			continue
 		}
 		if item.Status != protocol.BotItemPlanned {
 			continue
 		}
 		title := fmt.Sprintf("Start planned item #%d: %s", item.Number, item.Title)
-		_, _, _ = s.AddSuggestion(protocol.BotSuggestion{
+		if saved, added, err := s.addSuggestionDedup(b.ID, protocol.BotSuggestion{
 			BotID:        b.ID,
 			Title:        title,
 			Reason:       "Planned item has no active worker yet",
 			ActionPrompt: "Begin the attached planned work within the approved scope and record progress on this same item.",
 			ItemID:       item.ID,
 			CreatedAt:    now,
-		})
+		}, seenTitles, now); err == nil && added {
+			openSugs = append(openSugs, saved)
+			addedLocal = true
+		}
 	}
 
 	// The read-only plan agent is archived automatically once its inspection turn finishes.
 	var scanAgentID string
+	ranLLM := false
 	if s.deps.Agents != nil && !b.Paused {
 		scanAgentID = s.runLLMLookAround(ctx, b)
+		ranLLM = true
 	}
 
 	saved, err := s.updateBot(b.ID, func(b *protocol.Bot) { b.LastLookAroundAt = &now })
@@ -1406,7 +1467,10 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 	}
 	s.emitBot(&saved, saved.ID, false)
 
-	allOpen, _ := s.deps.Store.ListBotSuggestions(b.ID, false)
+	allOpen := openSugs
+	if ranLLM || addedLocal {
+		allOpen, _ = s.deps.Store.ListBotSuggestions(b.ID, false)
+	}
 	newCount := 0
 	for _, sug := range allOpen {
 		if !beforeIDs[sug.ID] {

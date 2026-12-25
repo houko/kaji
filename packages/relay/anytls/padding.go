@@ -98,9 +98,15 @@ func (p *padding) authPadding() int {
 	return 0
 }
 
+// zeroPadding is a read-only zero buffer shared by waste padding frames to avoid per-packet allocations.
+var zeroPadding [maxPiece]byte
+
 // split cuts the frames of packet number n into the writes the scheme asks for.
 func (p *padding) split(n int, data []byte) [][]byte {
-	var out [][]byte
+	return p.splitInto(n, data, nil)
+}
+
+func (p *padding) splitInto(n int, data []byte, out [][]byte) [][]byte {
 	if n < p.stop {
 		for _, s := range p.packets[n] {
 			if s.check {
@@ -120,7 +126,7 @@ func (p *padding) split(n int, data []byte) [][]byte {
 			// Too little data left: a waste frame fills the write up, when there is room for its header.
 			w := data[:len(data):len(data)]
 			if fill := size - len(data) - headerSize; fill >= 0 {
-				w = appendFrame(w, cmdWaste, 0, make([]byte, fill))
+				w = appendFrame(w, cmdWaste, 0, zeroPadding[:fill])
 			}
 			if len(w) > 0 {
 				out = append(out, w)

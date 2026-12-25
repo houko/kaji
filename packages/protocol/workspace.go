@@ -83,6 +83,8 @@ type Workspace struct {
 	UpdatedAt       time.Time            `json:"updatedAt"`
 	ArchivedAt      *time.Time           `json:"archivedAt,omitempty"`
 	OriginalWorkDir string               `json:"originalWorkDir,omitempty"`
+	// ArenaStart is the commit the arena lane started from, which tells a lane without a commit of its own from one that is merged already.
+	ArenaStart string `json:"arenaStart,omitempty"`
 	// ArchivedAgentIDs records the agents archived together with the workspace so undo can restore them.
 	ArchivedAgentIDs []string `json:"archivedAgentIds,omitempty"`
 	// WorktreeRemovalError is why the worktree of this archived workspace is still on disk although it was to be deleted; nil once it is gone or the workspace is restored.
@@ -118,6 +120,7 @@ type Workspace struct {
 type CheckoutStatus struct {
 	Cwd           string           `json:"cwd"`
 	IsGitRepo     bool             `json:"isGitRepo"`
+	Dir           string           `json:"dir,omitempty"` // where Cwd is below the repository root, "" at the root itself; diffs and ConflictFiles name files from the root
 	Branch        string           `json:"branch,omitempty"`
 	BaseBranch    string           `json:"baseBranch,omitempty"`
 	Upstream      string           `json:"upstream,omitempty"`
@@ -335,6 +338,25 @@ type ScriptStatus struct {
 	Service bool `json:"service,omitempty"`
 }
 
+// ScriptOutputRequest asks for what a script's current or last run wrote from Offset on: 0 at first, then Next of the last answer.
+type ScriptOutputRequest struct {
+	WorkspaceID string `json:"workspaceId"`
+	// Cwd names the directory of a run that belongs to no workspace.
+	Cwd      string `json:"cwd,omitempty"`
+	ScriptID string `json:"scriptId"`
+	Offset   int64  `json:"offset,omitempty"`
+}
+
+// ScriptOutputResponse is a piece of a script's output with its secrets masked. The end of a running script's output is held back while it could be the start of a secret.
+type ScriptOutputResponse struct {
+	// Status is the run's state, without its output. Another StartedAt than before means that Offset belongs to an earlier run.
+	Status ScriptStatus `json:"status"`
+	Output string       `json:"output,omitempty"`
+	// Skipped is how many bytes after Offset are missing, because the daemon keeps only the latest output.
+	Skipped int64 `json:"skipped,omitempty"`
+	Next    int64 `json:"next"`
+}
+
 // mainScriptNames are the scripts that run a project when none is a service and none has run yet, the most telling first.
 var mainScriptNames = []string{"run", "dev", "start"}
 
@@ -477,6 +499,9 @@ type SlashCommand struct {
 	Template    string `json:"template,omitempty" yaml:"template,omitempty"` // optional prompt template (supports {{args}})
 }
 
+// DefaultSwarmMaxLoad is the DaemonConfig.SwarmMaxLoad of a daemon that sets none.
+const DefaultSwarmMaxLoad = 85
+
 // DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.
 type DaemonConfig struct {
 	ListenAddr       string                      `json:"listenAddr" yaml:"listen_addr"`
@@ -534,6 +559,8 @@ type DaemonConfig struct {
 	ChildAgentDefaultBudget ChildBudget `json:"childAgentDefaultBudget" yaml:"child_agent_default_budget,omitempty"`
 	// ChildAgentModel is what an agent runs that another agent creates without naming a provider or a model; without a provider it runs what its creator runs.
 	ChildAgentModel ChildAgentModel `json:"childAgentModel" yaml:"child_agent_model,omitempty"`
+	// SwarmMaxLoad is the share of a host's cores, in percent, up to which a swarm this daemon leads starts further workers there; 0 means DefaultSwarmMaxLoad.
+	SwarmMaxLoad int `json:"swarmMaxLoad,omitempty" yaml:"swarm_max_load,omitempty"`
 	// UsageLimitAutoResume continues an agent automatically when the account usage limit its turn hit resets; on by default, and each agent's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
 	// AutoCompact compacts an agent's provider context once a finished turn used its threshold share of the context window; off by default, and each agent can override it.
@@ -548,6 +575,10 @@ type DaemonConfig struct {
 	Schedules SchedulesConfig `json:"schedules" yaml:"schedules"`
 	// UpdateRestartWindow caps how often the desktop app restarts its daemon to update it.
 	UpdateRestartWindow UpdateRestartWindowConfig `json:"updateRestartWindow" yaml:"update_restart_window,omitempty"`
+	// AutoUpdate lets a standalone daemon replace itself with newer releases; on by default. The desktop app updates its own daemon.
+	AutoUpdate AutoUpdateConfig `json:"autoUpdate" yaml:"auto_update"`
+	// Placement caps what automatic placement may start on this machine.
+	Placement PlacementConfig `json:"placement" yaml:"placement,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// EventWebhook is where the daemon posts what its agents and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.

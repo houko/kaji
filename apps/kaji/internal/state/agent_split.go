@@ -92,10 +92,10 @@ func (s *AppState) Agent(id string) *protocol.AgentSnapshot {
 	if id == "" {
 		return nil
 	}
-	for _, a := range s.Agents.Get() {
-		if a.ID == id {
-			return &a
-		}
+	list := s.Agents.Get()
+	if idx := s.agentIdx.findAgent(list, id); idx >= 0 {
+		cp := list[idx]
+		return &cp
 	}
 	return nil
 }

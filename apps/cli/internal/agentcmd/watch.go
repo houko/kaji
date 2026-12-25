@@ -77,7 +77,7 @@ func (w *agentWatch) drain() ([]watchEvent, error) {
 
 // waitOutcome is the result of waiting for an agent, using Paseo's run/wait status vocabulary.
 type waitOutcome struct {
-	Status      string // completed | timeout | permission | question | error | canceled | queued
+	Status      string // completed | timeout | permission | question | error | canceled | queued | withdrawn
 	Agent       protocol.AgentSnapshot
 	LastMessage string
 	QueuedID    string // the message that still waits in the agent's queue, with the status queued
@@ -89,8 +89,8 @@ const waitChunk = 10 * time.Minute
 // waitingPoll is how often an agent that ended its turn to wait for others is looked at again.
 const waitingPoll = 500 * time.Millisecond
 
-// waitForAgent blocks until the agent's work ends (a turn that ends to wait for other agents, background subagents or a lock is not the end), it asks for permission or an answer, or the timeout expires (0 means no limit). onEvent, when set, receives every stream event for the agent while waiting.
-func waitForAgent(ctx context.Context, cl *client.Client, w *agentWatch, agentID string, timeout time.Duration, onEvent func(protocol.AgentStreamEvent)) (waitOutcome, error) {
+// waitForAgent blocks until the agent's work ends (a turn that ends to wait for other agents, background subagents or a lock is not the end), it asks for permission or an answer, or the timeout expires (0 means no limit). With queuedID, the ID a sent message has in the agent's queue, it also ends once that message is withdrawn. onEvent, when set, receives every stream event for the agent while waiting.
+func waitForAgent(ctx context.Context, cl *client.Client, w *agentWatch, agentID, queuedID string, timeout time.Duration, onEvent func(protocol.AgentStreamEvent)) (waitOutcome, error) {
 	var deadline time.Time
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
@@ -118,9 +118,9 @@ func waitForAgent(ctx context.Context, cl *client.Client, w *agentWatch, agentID
 			}
 			cctx, ccancel := context.WithTimeout(wctx, chunk+30*time.Second)
 			// Rounded up, because the daemon reads 0 as its own default of a minute.
-			res, err := cl.WaitForFinish(cctx, agentID, int((chunk+time.Millisecond-1)/time.Millisecond))
+			res, err := cl.WaitForQueuedMessage(cctx, agentID, queuedID, int((chunk+time.Millisecond-1)/time.Millisecond))
 			ccancel()
-			if err == nil && !res.TimedOut && res.Agent.WaitingOn != nil && blockedOn(res.Agent) == "" {
+			if err == nil && !res.TimedOut && !res.Withdrawn && res.Agent.WaitingOn != nil && blockedOn(res.Agent) == "" {
 				select {
 				case <-wctx.Done():
 					return
@@ -183,6 +183,8 @@ func flushWatch(w *agentWatch, agentID string, onEvent func(protocol.AgentStream
 func classifyWait(res protocol.WaitForFinishResponse) waitOutcome {
 	out := waitOutcome{Agent: res.Agent, LastMessage: res.LastMessage}
 	switch blocked := blockedOn(res.Agent); {
+	case res.Withdrawn:
+		out.Status = "withdrawn"
 	case blocked != "":
 		out.Status = blocked
 	case res.TimedOut:

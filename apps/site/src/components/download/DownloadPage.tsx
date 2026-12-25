@@ -8,7 +8,7 @@ import {
   useLatestRelease,
   type Platform,
 } from "../../data/releases";
-import { BrandMark } from "../brand/BrandMarks";
+import { PlatformMark } from "../brand/PlatformMarks";
 import { PageHeader } from "../layout/PageHeader";
 import { useSite } from "../layout/SiteContext";
 import { pill } from "../ui/Button";
@@ -17,10 +17,25 @@ import { usePlatform } from "./usePlatform";
 
 const PLATFORMS: Platform[] = ["macos", "windows", "linux"];
 
+const megabyteFormatters = new Map<string, Intl.NumberFormat>();
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
 function megabytes(bytes: number, language: string): string {
-  return new Intl.NumberFormat(language, { style: "unit", unit: "megabyte", maximumFractionDigits: 0 }).format(
-    bytes / 1_000_000,
-  );
+  let formatter = megabyteFormatters.get(language);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(language, { style: "unit", unit: "megabyte", maximumFractionDigits: 0 });
+    megabyteFormatters.set(language, formatter);
+  }
+  return formatter.format(bytes / 1_000_000);
+}
+
+function formatReleaseDate(iso: string, language: string): string {
+  let formatter = dateFormatters.get(language);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(language, { dateStyle: "long" });
+    dateFormatters.set(language, formatter);
+  }
+  return formatter.format(new Date(iso));
 }
 
 export function DownloadPage() {
@@ -39,10 +54,7 @@ export function DownloadPage() {
               </a>
               {release.published_at ? (
                 <span className="block">
-                  {t.download.released.replace(
-                    "{date}",
-                    new Intl.DateTimeFormat(locale.code, { dateStyle: "long" }).format(new Date(release.published_at)),
-                  )}
+                  {t.download.released.replace("{date}", formatReleaseDate(release.published_at, locale.code))}
                 </span>
               ) : null}
             </>
@@ -63,7 +75,7 @@ export function DownloadPage() {
                 className={`flex flex-col rounded-2xl bg-white p-7 shadow-day ${mine ? "outline-3 outline-azure" : ""}`}
               >
                 <div className="flex items-center gap-3">
-                  <BrandMark id={platform} className="size-7" />
+                  <PlatformMark id={platform} className="size-7" />
                   <h2 className="text-2xl font-semibold">{text.name}</h2>
                   {mine ? (
                     <span className="ml-auto rounded-full bg-ice px-3 py-1 text-sm font-semibold text-royal">
@@ -117,7 +129,7 @@ export function DownloadPage() {
               {CLI_FILES.map((file) => (
                 <li key={file.platform}>
                   <a href={file.url} className={pill("ghost-day", "md")}>
-                    <BrandMark id={file.platform} className="size-4" />
+                    <PlatformMark id={file.platform} className="size-4" />
                     {file.name}
                   </a>
                 </li>
