@@ -32,6 +32,13 @@ func (c *Client) RefreshProvider(ctx context.Context, provider string) (protocol
 	return out, err
 }
 
+// ProviderInDirectory returns a provider with the models and modes it reports for a session in cwd, where the configuration of a project can add its own. An older daemon answers with those outside any project.
+func (c *Client) ProviderInDirectory(ctx context.Context, provider, cwd string) (protocol.ProviderSnapshotEntry, error) {
+	var out protocol.ProviderSnapshotEntry
+	err := c.Call(ctx, protocol.MsgProviderRefreshReq, protocol.ProviderTargetRequest{Provider: provider, Cwd: cwd}, &out)
+	return out, err
+}
+
 // ProviderDiagnostic returns a provider's installation and catalog diagnostics.
 func (c *Client) ProviderDiagnostic(ctx context.Context, provider string) (protocol.ProviderDiagnostic, error) {
 	var out protocol.ProviderDiagnostic

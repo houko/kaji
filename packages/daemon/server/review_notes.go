@@ -3,13 +3,17 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -85,6 +89,21 @@ func (d *Daemon) listReviewNotes(workspaceID string) (protocol.ReviewNotesUpdate
 	return d.anchoredReviewNotesLocked(workspaceID)
 }
 
+// reviewNotesRoot is the directory that the notes of a workspace at cwd name files from, as its diff does, and where cwd is below it: the repository root, or cwd itself outside git.
+func (d *Daemon) reviewNotesRoot(cwd string) (root, dir string) {
+	root, err := d.git.RepoRoot(context.Background(), cwd)
+	if err != nil {
+		return cwd, ""
+	}
+	// git resolves the links in the root's path.
+	if real, err := filepath.EvalSymlinks(cwd); err == nil {
+		if rel, err := files.InWorkspace(root, real); err == nil {
+			dir = rel
+		}
+	}
+	return root, dir
+}
+
 // anchoredReviewNotesLocked loads a workspace's notes and follows each new-side note's lines in the file as it now is on disk, storing the lines of the notes that moved. Old-side text depends on what the diff compares against, so those notes keep their lines here and the client places them in the diff it shows. A file that is gone marks its notes outdated; binary or oversized files leave them as they are.
 func (d *Daemon) anchoredReviewNotesLocked(workspaceID string) (protocol.ReviewNotesUpdate, error) {
 	ws, ok, err := d.store.GetWorkspace(workspaceID)
@@ -104,13 +123,14 @@ func (d *Daemon) anchoredReviewNotesLocked(workspaceID string) (protocol.ReviewN
 		skip    bool
 	}
 	texts := map[string]fileText{}
+	root, _ := d.reviewNotesRoot(ws.Cwd)
 	for i, n := range notes {
 		if n.OnOldSide() || n.AnchorText == "" {
 			continue
 		}
 		ft, seen := texts[n.File]
 		if !seen {
-			res, err := d.files.Read(ws.Cwd, n.File)
+			res, err := d.files.Read(root, n.File)
 			switch {
 			case err != nil:
 				ft.missing = true
@@ -151,7 +171,8 @@ func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromRevie
 	}
 	d.reviewNotesMu.Lock()
 	defer d.reviewNotesMu.Unlock()
-	if _, ok, err := d.store.GetWorkspace(req.WorkspaceID); err != nil || !ok {
+	ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+	if err != nil || !ok {
 		if err == nil {
 			err = errors.New("workspace not found")
 		}
@@ -159,7 +180,18 @@ func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromRevie
 	}
 	for _, n := range req.Notes {
 		n.WorkspaceID = req.WorkspaceID
-		n.File = strings.TrimSpace(n.File)
+		// The diff finds a file's notes by its name in git.
+		if n.File = strings.TrimSpace(n.File); n.File != "" {
+			n.File = path.Clean(n.File)
+		}
+		if filepath.IsAbs(n.File) {
+			root, dir := d.reviewNotesRoot(ws.Cwd)
+			if rel, err := files.InWorkspace(ws.Cwd, n.File); err == nil {
+				n.File = path.Join(dir, rel)
+			} else if rel, err := files.InWorkspace(root, n.File); err == nil {
+				n.File = rel
+			}
+		}
 		n.Body = strings.TrimSpace(n.Body)
 		if n.File == "" || n.Body == "" {
 			return protocol.ReviewNotesUpdate{}, errors.New("a review note needs a file and a body")

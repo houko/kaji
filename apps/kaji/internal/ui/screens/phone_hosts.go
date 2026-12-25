@@ -33,6 +33,8 @@ func settingsHostVia(cx *core.Scope, h state.HostEntry) string {
 		return "SSH"
 	case h.Transport == protocol.SessionTransportTailscale:
 		return "Tailscale"
+	case h.Transport == state.HostTransportAnyTLS:
+		return "AnyTLS"
 	case h.OnLAN():
 		return locales.PhSettingsLan(cx)
 	}
@@ -50,6 +52,9 @@ func settingsHostAddress(app *state.AppState, h state.HostEntry) string {
 	}
 	if h.SSHTarget != "" {
 		return h.SSHTarget
+	}
+	if h.Transport == state.HostTransportAnyTLS {
+		return h.Address()
 	}
 	if u, err := url.Parse(h.URL); err == nil {
 		return u.Host
@@ -255,7 +260,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 					return settingsLine{Title: func() string { return locales.ProjectsName(cx) }, Below: []core.Node{ui.Input{TestID: "settings-host-name", Value: name.Get, OnChange: func(v string) { name.Set(v); app.RenameHost(id, v) }, LabelFunc: func() string { return locales.ProjectsName(cx) }, Style: core.Style{Width: core.Pct(100), MinHeight: core.Pt(phone.Target), FontSize: 16}.Merge(phone.Rounded(phone.RadiusButton))}}}
 				}},
 				core.Show{When: func() bool { return host().SSHTarget != "" || host().URL != "" }, Then: func(cx *core.Scope) core.Node {
-					return settingsLine{Title: func() string { return locales.PhSettingsAddress(cx) }, Detail: func() string { return cmp.Or(host().SSHTarget, host().URL) }}
+					return settingsLine{Title: func() string { return locales.PhSettingsAddress(cx) }, Detail: func() string { return cmp.Or(host().SSHTarget, host().Address()) }}
 				}},
 				core.Show{When: func() bool { return machine() != "" }, Then: func(cx *core.Scope) core.Node {
 					return settingsLine{Title: func() string { return locales.UsageTabResources(cx) }, Detail: func() string { return strings.TrimSpace(machine()) }}

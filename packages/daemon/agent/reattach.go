@@ -111,6 +111,7 @@ func (m *Manager) resumeTurn(la *liveAgent, snap protocol.AgentSnapshot, sysProm
 	if strings.HasPrefix(turnID, compactTurnPrefix) {
 		for _, row := range rows {
 			if row.Item.Type == protocol.TimelineCompaction && row.Item.Compaction != nil {
+				m.watchCompaction(la, snap.ID, turnID, row, startedAt)
 				go func() {
 					res, err := host.ResumeTurn(ctx, req, sink)
 					m.endCompaction(la, snap, sink, row, startedAt, res, err)
@@ -209,22 +210,147 @@ func (m *Manager) leaveTurn(agentID, turnID string) {
 	m.turnLimitsReturned(agentID, turnID)
 }
 
+type notifRowKey struct {
+	severity string
+	text     string
+}
+
+type earlierQueue struct {
+	rows []protocol.TimelineRow
+	head int
+}
+
+func (q *earlierQueue) push(row protocol.TimelineRow) {
+	q.rows = append(q.rows, row)
+}
+
+func (q *earlierQueue) pop() (protocol.TimelineRow, bool) {
+	if q == nil || q.head >= len(q.rows) {
+		return protocol.TimelineRow{}, false
+	}
+	row := q.rows[q.head]
+	q.rows[q.head] = protocol.TimelineRow{}
+	q.head++
+	if q.head == len(q.rows) {
+		q.rows = nil
+		q.head = 0
+	}
+	return row, true
+}
+
+// earlierRows indexes previously stored rows of a resumed turn by event key for O(1) FIFO matching.
+type earlierRows struct {
+	// byToolCall stores the first row for each CallID inline (avoiding per-call queue allocations in the common unique-CallID case); duplicate CallIDs spill into byToolCallExtra.
+	byToolCall      map[string]protocol.TimelineRow
+	byToolCallExtra map[string]*earlierQueue
+	byNotif         map[notifRowKey]*earlierQueue
+	byType          map[protocol.TimelineItemType]*earlierQueue
+}
+
+func newEarlierRows(rows []protocol.TimelineRow) *earlierRows {
+	if len(rows) == 0 {
+		return nil
+	}
+	er := &earlierRows{}
+	for _, r := range rows {
+		switch r.Item.Type {
+		case protocol.TimelineToolCall:
+			if er.byToolCall == nil {
+				er.byToolCall = make(map[string]protocol.TimelineRow, len(rows))
+			}
+			if _, exists := er.byToolCall[r.Item.CallID]; !exists {
+				er.byToolCall[r.Item.CallID] = r
+				continue
+			}
+			if er.byToolCallExtra == nil {
+				er.byToolCallExtra = make(map[string]*earlierQueue)
+			}
+			q := er.byToolCallExtra[r.Item.CallID]
+			if q == nil {
+				q = &earlierQueue{}
+				er.byToolCallExtra[r.Item.CallID] = q
+			}
+			q.push(r)
+		case protocol.TimelineNotification:
+			if er.byNotif == nil {
+				er.byNotif = make(map[notifRowKey]*earlierQueue)
+			}
+			k := notifRowKey{severity: r.Item.Severity, text: r.Item.Text}
+			q := er.byNotif[k]
+			if q == nil {
+				q = &earlierQueue{}
+				er.byNotif[k] = q
+			}
+			q.push(r)
+		default:
+			if er.byType == nil {
+				er.byType = make(map[protocol.TimelineItemType]*earlierQueue)
+			}
+			q := er.byType[r.Item.Type]
+			if q == nil {
+				q = &earlierQueue{}
+				er.byType[r.Item.Type] = q
+			}
+			q.push(r)
+		}
+	}
+	return er
+}
+
+func (er *earlierRows) take(item protocol.TimelineItem) (protocol.TimelineRow, bool) {
+	if er == nil {
+		return protocol.TimelineRow{}, false
+	}
+	switch item.Type {
+	case protocol.TimelineToolCall:
+		row, ok := er.byToolCall[item.CallID]
+		if !ok {
+			return protocol.TimelineRow{}, false
+		}
+		if q := er.byToolCallExtra[item.CallID]; q != nil {
+			if next, hasNext := q.pop(); hasNext {
+				er.byToolCall[item.CallID] = next
+				if q.rows == nil {
+					delete(er.byToolCallExtra, item.CallID)
+				}
+				return row, true
+			}
+			delete(er.byToolCallExtra, item.CallID)
+		}
+		delete(er.byToolCall, item.CallID)
+		return row, true
+	case protocol.TimelineNotification:
+		k := notifRowKey{severity: item.Severity, text: item.Text}
+		row, ok := er.byNotif[k].pop()
+		if ok && er.byNotif[k].rows == nil {
+			delete(er.byNotif, k)
+		}
+		return row, ok
+	default:
+		row, ok := er.byType[item.Type].pop()
+		if ok && er.byType[item.Type].rows == nil {
+			delete(er.byType, item.Type)
+		}
+		return row, ok
+	}
+}
+
 // resume makes the sink continue with the rows its turn already has.
 func (s *managerSink) resume(rows []protocol.TimelineRow) {
-	s.earlier = append([]protocol.TimelineRow(nil), rows...)
-	s.shown = make(map[int64]string)
+	s.earlier = newEarlierRows(rows)
+	if len(rows) == 0 {
+		s.shownLen = nil
+		return
+	}
+	s.shownLen = make(map[int64]int, len(rows))
 	for _, r := range rows {
-		s.shown[r.Sequence] = r.Item.Text
+		s.shownLen[r.Sequence] = len(r.Item.Text)
 	}
 }
 
 // addRowLocked stores a row of the turn, or takes the row over that the same event produced before a daemon restart.
 func (s *managerSink) addRowLocked(item protocol.TimelineItem) (protocol.TimelineRow, error) {
-	for i, row := range s.earlier {
-		if !sameEvent(row.Item, item) {
-			continue
-		}
-		s.earlier = append(s.earlier[:i:i], s.earlier[i+1:]...)
+	if row, ok := s.earlier.take(item); ok {
 		if item.Type == protocol.TimelineAssistantMessage || item.Type == protocol.TimelineReasoning {
 			row.Item.Text = item.Text
 			row.Item.Streaming = item.Streaming
@@ -235,23 +361,9 @@ func (s *managerSink) addRowLocked(item protocol.TimelineItem) (protocol.Timelin
 	return s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, item)
 }
 
-// sameEvent reports whether an earlier row is what item would become. Events repeat in their original order, so the first match is the right one.
-func sameEvent(earlier, item protocol.TimelineItem) bool {
-	if earlier.Type != item.Type {
-		return false
-	}
-	switch item.Type {
-	case protocol.TimelineToolCall:
-		return earlier.CallID == item.CallID
-	case protocol.TimelineNotification:
-		return earlier.Severity == item.Severity && earlier.Text == item.Text
-	}
-	return true
-}
-
 // newTextLocked returns the part of text, just added to row, that clients have not received before a restart.
 func (s *managerSink) newTextLocked(row *protocol.TimelineRow, text string) string {
-	known := len(s.shown[row.Sequence])
+	known := s.shownLen[row.Sequence]
 	total := len(row.Item.Text)
 	switch {
 	case known >= total:

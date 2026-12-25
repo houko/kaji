@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/files"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	xhtml "golang.org/x/net/html"
 )
 
@@ -182,7 +183,7 @@ func (in *visualInliner) dataURI(src, path string) (string, error) {
 	if in.bytes+int(info.Size()) > visualMaxImageBytes {
 		return "", fmt.Errorf("inlined images exceed %d bytes", visualMaxImageBytes)
 	}
-	data, err := os.ReadFile(real)
+	data, err := store.ReadFile(real)
 	if err != nil {
 		return "", fmt.Errorf("image %q: %w", src, err)
 	}

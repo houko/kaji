@@ -31,30 +31,30 @@ const (
 	MsgProjectUpdateEvent = "project_update"
 
 	// Workspaces & Labels
-	MsgFetchWorkspacesReq   = "fetch_workspaces_request"
-	MsgFetchWorkspacesResp  = "fetch_workspaces_response"
-	MsgCreateWorkspaceReq     = "workspace.create.request"
-	MsgCreateWorkspaceResp    = "workspace.create.response"
+	MsgFetchWorkspacesReq      = "fetch_workspaces_request"
+	MsgFetchWorkspacesResp     = "fetch_workspaces_response"
+	MsgCreateWorkspaceReq      = "workspace.create.request"
+	MsgCreateWorkspaceResp     = "workspace.create.response"
 	MsgCreateDemoWorkspaceReq  = "workspace.create_demo.request"
 	MsgCreateDemoWorkspaceResp = "workspace.create_demo.response"
-	MsgRenameWorkspaceReq   = "workspace.title.set.request"
-	MsgRenameWorkspaceResp  = "workspace.title.set.response"
-	MsgPinWorkspaceReq      = "workspace.pin.set.request"
-	MsgPinWorkspaceResp     = "workspace.pin.set.response"
-	MsgArchiveWorkspaceReq  = "workspace.archive.request"
-	MsgArchiveWorkspaceResp = "workspace.archive.response"
-	MsgUndoArchiveReq       = "workspace.archive.undo.request"
-	MsgUndoArchiveResp      = "workspace.archive.undo.response"
-	MsgWorkspaceUpdateEvent = "workspace_update"
-	MsgLabelListReq         = "workspace.label.list.request"
-	MsgLabelListResp        = "workspace.label.list.response"
-	MsgLabelAssignReq       = "workspace.label.assignment.set.request"
-	MsgLabelAssignResp      = "workspace.label.assignment.set.response"
-	MsgLabelUpdateReq       = "workspace.label.update.request"
-	MsgLabelUpdateResp      = "workspace.label.update.response"
-	MsgLabelDeleteReq       = "workspace.label.delete.request"
-	MsgLabelDeleteResp      = "workspace.label.delete.response"
-	MsgLabelUpdateEvent     = "workspace_label_update"
+	MsgRenameWorkspaceReq      = "workspace.title.set.request"
+	MsgRenameWorkspaceResp     = "workspace.title.set.response"
+	MsgPinWorkspaceReq         = "workspace.pin.set.request"
+	MsgPinWorkspaceResp        = "workspace.pin.set.response"
+	MsgArchiveWorkspaceReq     = "workspace.archive.request"
+	MsgArchiveWorkspaceResp    = "workspace.archive.response"
+	MsgUndoArchiveReq          = "workspace.archive.undo.request"
+	MsgUndoArchiveResp         = "workspace.archive.undo.response"
+	MsgWorkspaceUpdateEvent    = "workspace_update"
+	MsgLabelListReq            = "workspace.label.list.request"
+	MsgLabelListResp           = "workspace.label.list.response"
+	MsgLabelAssignReq          = "workspace.label.assignment.set.request"
+	MsgLabelAssignResp         = "workspace.label.assignment.set.response"
+	MsgLabelUpdateReq          = "workspace.label.update.request"
+	MsgLabelUpdateResp         = "workspace.label.update.response"
+	MsgLabelDeleteReq          = "workspace.label.delete.request"
+	MsgLabelDeleteResp         = "workspace.label.delete.response"
+	MsgLabelUpdateEvent        = "workspace_label_update"
 
 	// Agents & Timeline
 	MsgFetchAgentsReq     = "fetch_agents_request"
@@ -126,13 +126,13 @@ const (
 	// MsgCheckoutFetchUpstreamReq brings what the checked-out branch pulls from up to date, unless that was done in the last minutes.
 	MsgCheckoutFetchUpstreamReq  = "checkout.fetch_upstream.request"
 	MsgCheckoutFetchUpstreamResp = "checkout.fetch_upstream.response"
-	MsgCheckoutStashReq     = "checkout.stash.request"
-	MsgCheckoutStashResp    = "checkout.stash.response"
-	MsgCheckoutPRCreateReq  = "checkout.forge.pr.create.request"
-	MsgCheckoutPRCreateResp = "checkout.forge.pr.create.response"
-	MsgCheckoutPRMergeReq   = "checkout.forge.pr.merge.request"
-	MsgCheckoutPRMergeResp  = "checkout.forge.pr.merge.response"
-	MsgCheckoutStatusEvent  = "checkout_status_update"
+	MsgCheckoutStashReq          = "checkout.stash.request"
+	MsgCheckoutStashResp         = "checkout.stash.response"
+	MsgCheckoutPRCreateReq       = "checkout.forge.pr.create.request"
+	MsgCheckoutPRCreateResp      = "checkout.forge.pr.create.response"
+	MsgCheckoutPRMergeReq        = "checkout.forge.pr.merge.request"
+	MsgCheckoutPRMergeResp       = "checkout.forge.pr.merge.response"
+	MsgCheckoutStatusEvent       = "checkout_status_update"
 
 	// Files
 	MsgFileListReq    = "file.list.request"
@@ -172,6 +172,9 @@ const (
 	// MsgScriptRunningReq lists the scripts that run in every workspace, without their output.
 	MsgScriptRunningReq  = "script.running.request"
 	MsgScriptRunningResp = "script.running.response"
+	// MsgScriptOutputReq reads a script's output from an offset on, to follow it.
+	MsgScriptOutputReq  = "script.output.request"
+	MsgScriptOutputResp = "script.output.response"
 
 	// Schedules
 	MsgScheduleListReq     = "schedule.list.request"
@@ -243,7 +246,7 @@ type CreateWorkspaceRequest struct {
 	WorktreeAction string                       `json:"worktreeAction,omitempty"`
 	RefName        string                       `json:"refName,omitempty"`
 	CheckoutSource *ChangeRequestCheckoutSource `json:"checkoutSource,omitempty"`
-	// PRNumber checks out the head of this pull request into the new worktree (requires CreateWorktree).
+	// PRNumber checks out the head of this pull request into the new worktree (requires CreateWorktree), like a CheckoutSource without a forge.
 	PRNumber int `json:"prNumber,omitempty"`
 	// WorktreeSlug overrides the managed worktree directory slug (requires CreateWorktree).
 	WorktreeSlug string `json:"worktreeSlug,omitempty"`
@@ -255,9 +258,15 @@ type CreateWorkspaceRequest struct {
 	CreatedBy WorkspaceProvenance `json:"-"`
 	// Issue starts the workspace from a forge or tracker issue: the daemon renders the repository's issue prompt (the git-ignored .kaji/issue-prompt override, else worktree.issuePrompt, else the default) into an empty InitialPrompt and derives an empty BranchName and Title from the issue.
 	Issue *ForgeIssue `json:"issue,omitempty"`
+	// Placement lets the daemon create the workspace on the least loaded host instead of its own; nil creates it here. CreateWorkspaceResponse.Host names the host when it is another one.
+	Placement *PlacementRequest `json:"placement,omitempty"`
+	// Reservation is the HostReserveResponse.ID this workspace uses up.
+	Reservation string `json:"reservation,omitempty"`
 }
 
 type CreateWorkspaceResponse struct {
+	// Host is the connected host that has the workspace and the agent; nil for the daemon that answers.
+	Host      *PlacedHost    `json:"host,omitempty"`
 	Workspace Workspace      `json:"workspace"`
 	Agent     *AgentSnapshot `json:"agent,omitempty"`
 	// Creation is set when the request carried an idempotencyKey.
@@ -374,12 +383,18 @@ type ForkAgentRequest struct {
 type WaitForFinishRequest struct {
 	AgentID   string `json:"agentId"`
 	TimeoutMs int    `json:"timeoutMs,omitempty"`
+	// QueuedMessageID is the message in the agent's queue whose sender waits. Once it is withdrawn the wait ends with Withdrawn, because no turn will answer it.
+	QueuedMessageID string `json:"queuedMessageId,omitempty"`
 }
 
 type WaitForFinishResponse struct {
 	Agent       AgentSnapshot `json:"agent"`
 	LastMessage string        `json:"lastMessage,omitempty"`
 	TimedOut    bool          `json:"timedOut,omitempty"`
+	// Canceled is set when the turn was stopped before it finished; LastMessage is then what it said until then.
+	Canceled bool `json:"canceled,omitempty"`
+	// Withdrawn is set when the message named by QueuedMessageID was taken out of the queue without being run.
+	Withdrawn bool `json:"withdrawn,omitempty"`
 }
 
 type CheckoutDiffRequest struct {
@@ -404,6 +419,8 @@ type CheckoutDiffResponse struct {
 	Truncated bool `json:"truncated,omitempty"`
 	// Error is a typed failure of the comparison itself, such as CHECKPOINT_MISSING for a turn diff.
 	Error *CheckoutError `json:"error,omitempty"`
+	// Problem says which part of the request could not be followed: a directory outside git, a base branch that does not exist, which compares with HEAD instead, or paths nothing has. Files still hold what there is to show.
+	Problem string `json:"problem,omitempty"`
 }
 
 type FileReadResponse struct {

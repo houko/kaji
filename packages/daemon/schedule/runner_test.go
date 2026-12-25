@@ -4,6 +4,8 @@ package schedule
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -397,5 +399,119 @@ func TestHeartbeatWithArchivedTargetCanStillBePausedAndEdited(t *testing.T) {
 	paused.TargetAgentID = other.ID
 	if _, err := f.runner.Update(paused); err == nil || !strings.Contains(err.Error(), "archived") {
 		t.Fatalf("expected archived retarget to fail, got %v", err)
+	}
+}
+
+func TestScheduleNeedsAnExistingDirectory(t *testing.T) {
+	f := newFixture(t)
+	gone := filepath.Join(t.TempDir(), "work")
+	base := protocol.Schedule{Name: "hourly", EveryMs: time.Hour.Milliseconds(), Prompt: "hello", Provider: "demo", Cwd: gone}
+	if _, err := f.runner.Create(base); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("a schedule for a missing directory: %v", err)
+	}
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := f.runner.Create(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	sc.Name = "renamed"
+	if sc, err = f.runner.Update(sc); err != nil {
+		t.Fatalf("a schedule whose directory is gone must stay editable: %v", err)
+	}
+	if run, err := f.runner.RunOnce(sc.ID); err != nil || run.Status != protocol.ScheduleRunFailed || !strings.Contains(run.Error, "no longer exists") {
+		t.Fatalf("a run in a missing directory = %+v, %v", run, err)
+	}
+	sc = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.Completed })
+
+	sc.Prompt = "hello again"
+	if sc, err = f.runner.Update(sc); err != nil || !sc.Completed {
+		t.Fatalf("an unrelated change revived the schedule: %+v, %v", sc, err)
+	}
+	sc.Cwd = filepath.Join(gone, "typo")
+	if _, err := f.runner.Update(sc); err == nil {
+		t.Fatal("a missing directory was accepted by an update")
+	}
+	sc.Cwd = t.TempDir()
+	if sc, err = f.runner.Update(sc); err != nil || sc.Completed || sc.NextRunAt == nil {
+		t.Fatalf("the corrected directory did not revive the schedule: %+v, %v", sc, err)
+	}
+}
+
+func TestScheduleStartsAgainOnceItsDirectoryIsBack(t *testing.T) {
+	f := newFixture(t)
+	dir := filepath.Join(t.TempDir(), "work")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := f.runner.Create(protocol.Schedule{EveryMs: time.Hour.Milliseconds(), Prompt: "hello", Provider: "demo", Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runner.RunOnce(sc.ID); err != nil {
+		t.Fatal(err)
+	}
+	sc = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.Completed })
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if sc, err = f.runner.Update(sc); err != nil || sc.Completed || sc.NextRunAt == nil {
+		t.Fatalf("the directory that is back did not revive the schedule: %+v, %v", sc, err)
+	}
+	if run, err := f.runner.RunOnce(sc.ID); err != nil || run.Status == protocol.ScheduleRunFailed {
+		t.Fatalf("a run in the directory = %+v, %v", run, err)
+	}
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 2 })
+
+	// A schedule that ended for another reason stays ended, although its directory exists.
+	sc, _ = f.runner.Get(sc.ID)
+	sc.Completed = true
+	if _, err := f.st.SaveSchedule(sc); err != nil {
+		t.Fatal(err)
+	}
+	sc.Name = "renamed"
+	if sc, err = f.runner.Update(sc); err != nil || !sc.Completed {
+		t.Fatalf("an unrelated change revived the schedule: %+v, %v", sc, err)
+	}
+}
+
+// A run someone stopped did not do its work, and its agent holds what it did until then.
+func TestStoppedRunFailsAndKeepsItsAgent(t *testing.T) {
+	for _, silent := range []bool{false, true} {
+		f := newFixture(t)
+		ws := &fakeWorkspaces{dir: t.TempDir()}
+		f.runner.SetWorkspaceOps(ws)
+		sc, err := f.runner.Create(protocol.Schedule{
+			Cron: "0 0 1 1 *", Prompt: "hang forever", Provider: "demo", Cwd: ws.dir, Silent: silent,
+			Isolation: protocol.ScheduleIsolationLocal, ArchiveOnFinish: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := f.runner.RunOnce(sc.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.abortAndWait(t, run.AgentID)
+		f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+		if got := f.runs(t, sc.ID)[0]; got.Status != protocol.ScheduleRunFailed || !strings.Contains(got.Error, "stopped") {
+			t.Fatalf("silent %v: run = %+v", silent, got)
+		}
+		if snap, _ := f.agents.Get(run.AgentID); snap.Archived {
+			t.Fatalf("silent %v: the stopped agent was archived", silent)
+		}
+		ws.mu.Lock()
+		archived := len(ws.archived)
+		ws.mu.Unlock()
+		if archived != 0 {
+			t.Fatalf("silent %v: the stopped run's workspace was archived", silent)
+		}
 	}
 }

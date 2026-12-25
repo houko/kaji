@@ -294,12 +294,12 @@ func (c *wsClient) waitOutboundBelow(limit int64) bool {
 	deadline := time.Now().Add(mirrorSendStall)
 	for {
 		c.mu.Lock()
-		closed, queued := c.closed, c.bufBytes
+		closed := c.closed
 		c.mu.Unlock()
 		if closed {
 			return false
 		}
-		if queued < limit {
+		if c.bufBytes.Load() < limit {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -725,7 +725,7 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 		d.pauseMirrorFor(m.ID, protocol.MirrorPauseLocalChanges, err)
 		return
 	}
-	branch, skipped, applyErr := d.git.ApplyMirror(ctx, m.TargetDir, pkg.Git, files[protocol.AgentMovePartBundle], files[protocol.AgentMovePartPatch], files[protocol.AgentMovePartUntracked])
+	branch, skipped, applyErr := d.git.ApplyMirror(ctx, m.TargetDir, pkg.Git, m.HeadSHA, files[protocol.AgentMovePartBundle], files[protocol.AgentMovePartPatch], files[protocol.AgentMovePartUntracked])
 	// Whatever the apply wrote is the mirror's own, even when it failed halfway, so the next sync may replace it.
 	hctx, hcancel := context.WithTimeout(context.WithoutCancel(ctx), agentMoveGitTimeout)
 	statusHash, hashErr := d.git.WorkingStateHash(hctx, m.TargetDir)
@@ -887,6 +887,9 @@ func (d *Daemon) startMirror(ctx context.Context, req protocol.MirrorStartReques
 	if busy := d.mirrorOf(checkout.Top); busy != nil {
 		return protocol.MirrorSnapshot{}, fmt.Errorf("%s already mirrors %s; stop that mirror first", checkout.Top, busy.WorkspaceTitle)
 	}
+	if err := d.git.CheckMirrorBranch(gctx, checkout.Top, snap.MirrorBranch, info.Git.HeadSHA); err != nil {
+		return protocol.MirrorSnapshot{}, err
+	}
 	if req.DryRun {
 		return snap, nil
 	}
@@ -930,8 +933,17 @@ func (d *Daemon) mirrorOf(top string) *protocol.MirrorSnapshot {
 	return nil
 }
 
-// errMirrorLocalChanges refuses resuming or restoring a checkout the user edited.
+// errMirrorLocalChanges refuses resuming or restoring a checkout with uncommitted changes.
 var errMirrorLocalChanges = errors.New("the checkout has local changes; commit, stash or discard them first")
+
+// mirrorMovedError refuses resuming a clean checkout that is not at the commit or branch the mirror left it at, and says how to go back without losing commits.
+func mirrorMovedError(branch, head string) error {
+	back := "git checkout -B " + branch + " " + head
+	if branch == "" {
+		back = "git checkout " + head
+	}
+	return fmt.Errorf("the checkout has new commits or another branch since the mirror last wrote it; keep commits of your own with `git branch <name>`, then go back with `%s`", back)
+}
 
 // pauseMirror pauses a mirror, or resumes it once its checkout holds nothing but the mirror's own state: exactly what it last applied, or a clean checkout at the mirrored commit.
 func (d *Daemon) pauseMirror(ctx context.Context, req protocol.MirrorPauseRequest) (protocol.MirrorSnapshot, error) {
@@ -969,11 +981,17 @@ func (d *Daemon) pauseMirror(ctx context.Context, req protocol.MirrorPauseReques
 		if err != nil {
 			return protocol.MirrorSnapshot{}, err
 		}
-		applied := rec.Mirror.AppliedAt != nil
-		if !clean || (applied && (head != rec.Mirror.HeadSHA || branch != rec.Mirror.MirrorBranch)) || (!applied && (head != rec.Mirror.OriginalHead || branch != rec.Mirror.OriginalBranch)) {
+		wantBranch, wantHead := rec.Mirror.OriginalBranch, rec.Mirror.OriginalHead
+		if rec.Mirror.AppliedAt != nil {
+			wantBranch, wantHead = rec.Mirror.MirrorBranch, rec.Mirror.HeadSHA
+		}
+		if !clean || head != wantHead || branch != wantBranch {
 			d.updateMirror(req.MirrorID, func(r *store.MirrorRecord) {
 				r.Mirror.State, r.Mirror.PauseReason, r.Mirror.Error = protocol.MirrorPaused, protocol.MirrorPauseLocalChanges, ""
 			})
+			if clean {
+				return protocol.MirrorSnapshot{}, mirrorMovedError(wantBranch, wantHead)
+			}
 			return protocol.MirrorSnapshot{}, errMirrorLocalChanges
 		}
 		// The user discarded the mirror's changes: the clean checkout at the mirrored commit is the new baseline, and the next sync fetches everything again.
@@ -1051,7 +1069,8 @@ func (d *Daemon) stopMirror(ctx context.Context, req protocol.MirrorStopRequest)
 // restoreMirrorCheckout switches a mirror's checkout back to where it was before the mirror started, refusing while it has local changes.
 func (d *Daemon) restoreMirrorCheckout(ctx context.Context, rec store.MirrorRecord) error {
 	m := rec.Mirror
-	gctx, cancel := context.WithTimeout(ctx, agentMoveGitTimeout)
+	// A client that goes away would leave the checkout half restored.
+	gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentMoveGitTimeout)
 	defer cancel()
 	same, err := d.checkoutUnchanged(gctx, rec)
 	if err != nil {

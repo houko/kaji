@@ -110,9 +110,7 @@ func (s *Service) MirrorSourceInfo(ctx context.Context, cwd string) (protocol.Ag
 	if g.RemoteURL == "" {
 		return g, errors.New("the repository has no origin remote")
 	}
-	if out, err := runGit(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-		g.Branch = strings.TrimSpace(out)
-	}
+	g.Branch = currentBranch(ctx, top)
 	return g, nil
 }
 
@@ -150,9 +148,7 @@ func (s *Service) CheckMirrorTarget(ctx context.Context, dir, remoteURL string) 
 	if out, err := runGit(ctx, c.Top, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
 		c.Head = strings.TrimSpace(out)
 	}
-	if out, err := runGit(ctx, c.Top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-		c.Branch = strings.TrimSpace(out)
-	}
+	c.Branch = currentBranch(ctx, c.Top)
 	return c, nil
 }
 
@@ -165,10 +161,7 @@ func (s *Service) MirrorTargetState(ctx context.Context, top string) (head, bran
 	if out, err := runGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
 		head = strings.TrimSpace(out)
 	}
-	if out, err := runGit(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-		branch = strings.TrimSpace(out)
-	}
-	return head, branch, strings.TrimSpace(status) == "", nil
+	return head, currentBranch(ctx, top), strings.TrimSpace(status) == "", nil
 }
 
 // MirrorBranchName returns the local branch a mirror of sourceBranch checks out in repo: kaji-mirror/<sourceBranch>, or kaji-mirror/detached for a detached source or a name git rejects.
@@ -182,16 +175,55 @@ func (s *Service) MirrorBranchName(ctx context.Context, repo, sourceBranch strin
 	return protocol.MirrorBranchPrefix + "detached"
 }
 
-// ApplyMirror makes the checkout at top equal the mirrored workspace: it brings in the commits (from bundle, or the remote when bundle is ""), discards what the previous apply left in the working tree, points the mirror branch at the source HEAD and checks it out, then applies the tracked changes (patchFile) and untracked files (tarFile), either of which may be "". The caller has checked that the working tree holds nothing but the previous apply; ignored files are kept. It returns the branch and the untracked entries it left out.
-func (s *Service) ApplyMirror(ctx context.Context, top string, g protocol.AgentMoveGit, bundle, patchFile, tarFile string) (string, []protocol.AgentMoveSkipped, error) {
+// mirrorHeadKey is the git setting that records the commit a mirror last put on branch; git drops it when the branch is deleted.
+func mirrorHeadKey(branch string) string { return "branch." + branch + ".kajiMirrorHead" }
+
+// CheckMirrorBranch refuses a mirror branch that moving would take commits from: ones on no other branch, remote or tag, which no mirror put there. known names further commits that came from the source.
+func (s *Service) CheckMirrorBranch(ctx context.Context, top, branch string, known ...string) error {
+	tip, err := runGit(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	if err != nil {
+		// The branch does not exist yet.
+		return nil
+	}
+	if recorded, err := runGit(ctx, top, "config", "--get", mirrorHeadKey(branch)); err == nil {
+		known = append(known, strings.TrimSpace(recorded))
+	}
+	args := []string{"rev-list", "--max-count=1", strings.TrimSpace(tip), "--not", "--exclude=" + branch, "--branches", "--remotes", "--tags"}
+	for _, sha := range known {
+		if sha == "" {
+			continue
+		}
+		if _, err := runGit(ctx, top, "cat-file", "-e", sha+"^{commit}"); err == nil {
+			args = append(args, sha)
+		}
+	}
+	own, err := runGit(ctx, top, args...)
+	if err != nil {
+		return err
+	}
+	if own = strings.TrimSpace(own); own != "" {
+		return fmt.Errorf("the branch %s has commits that no other branch has, such as %.9s, and mirroring would drop them; keep them on a branch of your own first: git branch <name> %s", branch, own, branch)
+	}
+	return nil
+}
+
+// ApplyMirror makes the checkout at top equal the mirrored workspace: it brings in the commits (from bundle, or the remote when bundle is ""), discards what the previous apply left in the working tree, points the mirror branch at the source HEAD and checks it out, then applies the tracked changes (patchFile) and untracked files (tarFile), either of which may be "". The caller has checked that the working tree holds nothing but the previous apply, whose commit was applied; ignored files are kept. A mirror branch with commits of the user's own is refused before anything changes. It returns the branch and the untracked entries it left out.
+func (s *Service) ApplyMirror(ctx context.Context, top string, g protocol.AgentMoveGit, applied, bundle, patchFile, tarFile string) (string, []protocol.AgentMoveSkipped, error) {
 	if _, err := s.fetchMoveCommits(ctx, top, g, bundle); err != nil {
 		return "", nil, err
 	}
 	branch := s.MirrorBranchName(ctx, top, g.Branch)
+	if err := s.CheckMirrorBranch(ctx, top, branch, applied, g.HeadSHA); err != nil {
+		return "", nil, err
+	}
 	if err := discardWorkingTree(ctx, top); err != nil {
 		return "", nil, err
 	}
 	if _, err := runGit(ctx, top, "checkout", "--quiet", "--no-track", "-B", branch, g.HeadSHA); err != nil {
+		return "", nil, err
+	}
+	// Without the record the commits of an unpushed source would look like the user's own once the source rewrites them.
+	if _, err := runGit(ctx, top, "config", mirrorHeadKey(branch), g.HeadSHA); err != nil {
 		return "", nil, err
 	}
 	skipped, err := s.ApplyMoveChanges(ctx, top, patchFile, tarFile)

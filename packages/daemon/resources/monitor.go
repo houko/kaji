@@ -16,8 +16,10 @@ import (
 const (
 	// DefaultInterval is how often the pressure sampler runs.
 	DefaultInterval = 15 * time.Second
-	// machineCacheTTL bounds how often an on-demand machine status is recomputed.
-	machineCacheTTL = 5 * time.Second
+	// machineCacheTTL bounds how often an on-demand machine status is recomputed. It is just under the second at which clients ask while they show it live.
+	machineCacheTTL = 900 * time.Millisecond
+	// powerCacheTTL bounds the battery and input idle readings, which run external commands on macOS.
+	powerCacheTTL = 5 * time.Second
 	// toolTimeout bounds each external command (pmset, ioreg) and each pressure sample.
 	toolTimeout = 5 * time.Second
 	// cpuMarkTTL drops the previous CPU reading of processes that were not seen for this long, so a reused PID never inherits it.
@@ -66,6 +68,12 @@ type Monitor struct {
 	machineMu sync.Mutex
 	machine   protocol.MachineStatus
 	machineAt time.Time
+	// onBattery and idleSeconds are the readings of powerAt.
+	onBattery   *bool
+	idleSeconds *int64
+	powerAt     time.Time
+	// load is the last answer of Load.
+	load protocol.MachineStatus
 
 	mu       sync.Mutex
 	tracker  *pressureTracker
@@ -86,20 +94,38 @@ func New(src Sources, opts Options) *Monitor {
 	return &Monitor{src: src, opts: opts, sys: hostProvider{}, marks: map[int]cpuMark{}, tracker: newPressureTracker(th)}
 }
 
-// MachineStatus returns the full machine status, recomputed at most every few seconds. Only the first CPU reading, or one after a minute without readings, waits a quarter second for a second counter reading.
+// MachineStatus returns the full machine status, recomputed at most about once a second, its battery and input idle readings every few seconds. Only the first CPU reading, or one after a minute without readings, waits a quarter second for a second counter reading.
 func (m *Monitor) MachineStatus(ctx context.Context) protocol.MachineStatus {
 	m.machineMu.Lock()
 	defer m.machineMu.Unlock()
 	if !m.machineAt.IsZero() && time.Since(m.machineAt) < machineCacheTTL {
 		return m.machine
 	}
-	st := m.readMachine(ctx, true)
+	st := m.readMachine(ctx)
+	if time.Since(m.powerAt) >= powerCacheTTL {
+		m.onBattery, m.idleSeconds = readPower(ctx)
+		m.powerAt = time.Now()
+	}
+	st.OnBattery, st.IdleSeconds = m.onBattery, m.idleSeconds
 	m.machine, m.machineAt = st, time.Now()
 	return st
 }
 
-// readMachine reads every field; withPower false skips the battery and input idle readings, which run external commands on macOS, since the sampler must stay cheap. The CPU reading is a counter read, so the sampler also keeps its baseline fresh.
-func (m *Monitor) readMachine(ctx context.Context, withPower bool) protocol.MachineStatus {
+// Load is MachineStatus without the battery and input idle readings, cheap enough to be asked every few seconds for good.
+func (m *Monitor) Load(ctx context.Context) protocol.MachineStatus {
+	m.machineMu.Lock()
+	defer m.machineMu.Unlock()
+	if m.machine.CollectedAt.After(m.load.CollectedAt) {
+		m.load = m.machine
+	}
+	if time.Since(m.load.CollectedAt) >= machineCacheTTL {
+		m.load = m.readMachine(ctx)
+	}
+	return m.load
+}
+
+// readMachine reads every field but those of readPower, which run external commands on macOS: the sampler and clients that ask every second must stay cheap. The CPU reading is a counter read, so the sampler also keeps its baseline fresh.
+func (m *Monitor) readMachine(ctx context.Context) protocol.MachineStatus {
 	st := protocol.MachineStatus{Cores: runtime.NumCPU(), CollectedAt: time.Now().UTC()}
 	if v, ok := readLoad1(ctx); ok {
 		st.Load1 = &v
@@ -111,18 +137,21 @@ func (m *Monitor) readMachine(ctx context.Context, withPower bool) protocol.Mach
 		st.MemoryTotal, st.MemoryAvailable = &total, &avail
 	}
 	st.Disks = m.readDisks()
-	if withPower {
-		if v, ok := readOnBattery(ctx); ok {
-			st.OnBattery = &v
-		}
-		if v, ok := readIdleSeconds(ctx); ok {
-			st.IdleSeconds = &v
-		}
-	}
 	if m.src.RunningAgents != nil {
 		st.RunningAgents = m.src.RunningAgents()
 	}
 	return st
+}
+
+// readPower reads whether the machine runs on battery and how long nobody used it, nil where that is unknown.
+func readPower(ctx context.Context) (onBattery *bool, idleSeconds *int64) {
+	if v, ok := readOnBattery(ctx); ok {
+		onBattery = &v
+	}
+	if v, ok := readIdleSeconds(ctx); ok {
+		idleSeconds = &v
+	}
+	return onBattery, idleSeconds
 }
 
 // readDisks reports the home volume and every other volume holding an active workspace, each once.
@@ -160,7 +189,17 @@ func (m *Monitor) Usage(ctx context.Context) ([]protocol.ResourceUsage, error) {
 	}
 	m.sampleMu.Lock()
 	defer m.sampleMu.Unlock()
-	procs, err := m.sys.processes(ctx)
+	var (
+		procs []procInfo
+		err   error
+	)
+	if tp, ok := m.sys.(interface {
+		processesForOwners(context.Context, []Owner) ([]procInfo, error)
+	}); ok {
+		procs, err = tp.processesForOwners(ctx, owners)
+	} else {
+		procs, err = m.sys.processes(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +308,7 @@ func (m *Monitor) loop(ctx context.Context, done chan struct{}) {
 func (m *Monitor) sample(ctx context.Context) {
 	sctx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
-	machine := m.readMachine(sctx, false)
+	machine := m.readMachine(sctx)
 	usage, err := m.Usage(sctx)
 	if err != nil || ctx.Err() != nil {
 		return

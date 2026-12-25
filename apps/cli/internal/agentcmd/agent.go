@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/structured"
@@ -29,6 +31,10 @@ type RunResult struct {
 	Provider string `json:"provider"`
 	Cwd      string `json:"cwd"`
 	Title    string `json:"title"`
+	// Host is the connected host the run went to, for --on of later commands; empty for the daemon itself.
+	Host string `json:"host,omitempty"`
+	// Error says why the run did not finish.
+	Error string `json:"error,omitempty"`
 }
 
 func toRunResult(a protocol.AgentSnapshot, status string) RunResult {
@@ -38,7 +44,7 @@ func toRunResult(a protocol.AgentSnapshot, status string) RunResult {
 			status = "running"
 		}
 	}
-	return RunResult{AgentID: a.ID, Status: status, Provider: a.Provider, Cwd: a.Cwd, Title: a.Title}
+	return RunResult{AgentID: a.ID, Status: status, Provider: a.Provider, Cwd: a.Cwd, Title: a.Title, Host: cmdutil.FlagOn}
 }
 
 func printRunResult(r RunResult) {
@@ -46,6 +52,9 @@ func printRunResult(r RunResult) {
 		cmdutil.PrintTable([]string{"AGENT ID", "STATUS", "PROVIDER", "CWD", "TITLE"}, [][]string{{r.AgentID, r.Status, r.Provider, r.Cwd, cmdutil.OrDash(r.Title)}})
 	})
 }
+
+// onAuto is the --on of a run whose host the daemon chooses.
+const onAuto = "auto"
 
 type runOptions struct {
 	provider, model, mode, thinking, title, cwd string
@@ -55,7 +64,8 @@ type runOptions struct {
 	worktreeMode, worktreeSlug, newBranch       string
 	base, branch                                string
 	prNumber                                    int
-	images, env, labels                         []string
+	env, labels, options                        []string
+	attach                                      cmdutil.AttachFlags
 	waitTimeout, outputSchema                   string
 	idempotencyKey                              string
 }
@@ -63,12 +73,16 @@ type runOptions struct {
 func NewRunCmd() *cobra.Command {
 	var o runOptions
 	cmd := &cobra.Command{
-		Use:   "run <prompt>",
+		Use:   "run [prompt]",
 		Short: "Create an agent with a task and wait for it to finish",
-		Args:  cobra.MinimumNArgs(1),
+		Long:  "Create an agent with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. An agent that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the agent in a new worktree on the least loaded host that has the project and room for it, see kaji cluster load. The prompt may be left out when --image or --file gives the agent something to look at.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prompt := strings.TrimSpace(strings.Join(args, " "))
-			if prompt == "" {
+			files, err := o.attach.Read()
+			if err != nil {
+				return err
+			}
+			if prompt == "" && (len(args) > 0 || len(files) == 0) {
 				return errors.New("a prompt is required")
 			}
 			// The hidden legacy --wait flag still works: --wait=false behaves like --no-wait.
@@ -91,6 +105,9 @@ func NewRunCmd() *cobra.Command {
 			if cmd.Flags().Changed("thinking") && strings.TrimSpace(o.thinking) == "" {
 				return errors.New("--thinking cannot be empty")
 			}
+			if err := cmdutil.CheckPRNumber(cmd.Flags(), o.prNumber); err != nil {
+				return err
+			}
 			isolation := o.newWorkspace
 			newBranch := o.newBranch
 			if o.legacyWorktree != "" {
@@ -102,23 +119,35 @@ func NewRunCmd() *cobra.Command {
 					newBranch = o.legacyWorktree
 				}
 			}
+			placed := cmdutil.FlagOn == onAuto
+			if placed {
+				if o.workspace != "" || o.profile != "" {
+					return errors.New("--on auto cannot be combined with --workspace or --profile, which belong to one host")
+				}
+				if isolation == "" {
+					isolation = "worktree"
+				}
+				// The directory is this daemon's until it has chosen a host.
+				cmdutil.FlagOn = ""
+			}
 			if o.workspace != "" && isolation != "" {
 				return errors.New("--workspace cannot be combined with --new-workspace or --worktree")
 			}
-			cwd := o.cwd
-			if cwd == "" {
-				cwd, _ = os.Getwd()
+			cwd := ""
+			if o.cwd != "" || o.workspace == "" {
+				if cwd, err = cmdutil.WorkingDir(o.cwd); err != nil {
+					return err
+				}
 			}
-			wsReq, err := cmdutil.WorkspaceRequest(cwd, "", isolation, o.worktreeMode, o.worktreeSlug, newBranch, o.base, o.branch, o.prNumber)
+			wsReq, err := cmdutil.WorkspaceRequest("--new-workspace", "--worktree-mode", cwd, "", isolation, o.worktreeMode, o.worktreeSlug, newBranch, o.base, o.branch, o.prNumber)
 			if err != nil {
 				return err
 			}
 			wsReq.IdempotencyKey = o.idempotencyKey
 			wsReq.Subscribe = o.idempotencyKey != ""
-			provider, model := o.provider, o.model
-			if strings.Contains(provider, "/") && model == "" {
-				parts := strings.SplitN(provider, "/", 2)
-				provider, model = parts[0], parts[1]
+			provider, model := cmdutil.SplitProviderModel(o.provider)
+			if o.model != "" {
+				model = o.model
 			}
 			mode := o.mode
 			if o.profile != "" {
@@ -129,10 +158,6 @@ func NewRunCmd() *cobra.Command {
 				if !cmd.Flags().Changed("mode") {
 					mode = ""
 				}
-			}
-			images, err := loadImageAttachments(o.images)
-			if err != nil {
-				return err
 			}
 			labels, err := parseKeyValues("--label", o.labels)
 			if err != nil {
@@ -158,9 +183,9 @@ func NewRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer cl.Close()
+			defer func() { _ = cl.Close() }()
 
-			rctx, rcancel := context.WithTimeout(ctx, 2*time.Minute)
+			rctx, rcancel := context.WithTimeout(ctx, cmdutil.WorktreeTimeout)
 			defer rcancel()
 			var ws protocol.Workspace
 			// From inside an agent (or a workspace terminal), run creates a subagent in the same workspace unless a workspace is named or a new one is requested.
@@ -169,30 +194,6 @@ func NewRunCmd() *cobra.Command {
 			if o.workspace == "" && isolation == "" {
 				target, targeted = resolveRunTarget(rctx, cl)
 			}
-			if workspaceID := o.workspace; workspaceID != "" {
-				if ws, err = cmdutil.FindWorkspace(rctx, cl, workspaceID); err != nil {
-					return err
-				}
-				fmt.Fprintf(os.Stderr, "Using workspace %s\n", ws.ID)
-			} else if targeted {
-				// An explicit --cwd wins; otherwise the daemon uses the caller's or the workspace's directory.
-				ws.ID = target.workspaceID
-				if o.cwd != "" {
-					ws.Cwd = cwd
-				}
-			} else {
-				resp, err := cl.CreateWorkspace(rctx, wsReq)
-				if err != nil {
-					return err
-				}
-				ws = resp.Workspace
-				label := ws.Title
-				if ws.Branch != "" && ws.Branch != ws.Title {
-					label += " (" + ws.Branch + ")"
-				}
-				fmt.Fprintf(os.Stderr, "Created workspace %s - %s\n", ws.ID, label)
-			}
-
 			if target.callerAgentID != "" && !cmd.Flags().Changed("provider") {
 				// The daemon gives a subagent its caller's provider and model.
 				provider = ""
@@ -207,53 +208,123 @@ func NewRunCmd() *cobra.Command {
 				Labels:         labels,
 				Env:            env,
 			}
+			dir, where := cwd, target
+			if o.workspace != "" {
+				where.workspaceID = o.workspace
+			}
+			if o.cwd == "" && where != (runTarget{}) {
+				if dir, err = where.dir(rctx, cl); err != nil {
+					return err
+				}
+			}
+			// Checked before the workspace is created, so that a refused run leaves none behind.
+			if cfg.ProviderOptions, err = checkRunConfig(rctx, cl, cfg, dir, target.callerAgentID, cmd.Flags().Changed("mode"), o.options); err != nil {
+				return err
+			}
+			if workspaceID := o.workspace; workspaceID != "" {
+				if ws, err = cmdutil.FindWorkspace(rctx, cl, workspaceID); err != nil {
+					return err
+				}
+				if cwd != "" {
+					ws.Cwd = cwd
+				}
+				fmt.Fprintf(os.Stderr, "Using workspace %s\n", ws.ID)
+			} else if targeted {
+				// An explicit --cwd wins; otherwise the daemon uses the caller's or the workspace's directory.
+				ws.ID = target.workspaceID
+				if o.cwd != "" {
+					ws.Cwd = cwd
+				}
+			} else {
+				if placed {
+					if !cl.ServerInfo().Features.Placement {
+						return fmt.Errorf("the daemon %s is too old for --on auto; update it first", cl.ServerInfo().Version)
+					}
+					wsReq.Placement = &protocol.PlacementRequest{Provider: provider}
+				}
+				resp, err := cl.CreateWorkspace(rctx, wsReq)
+				if err != nil {
+					return err
+				}
+				ws = resp.Workspace
+				where := ""
+				if resp.Host != nil {
+					// The rest of the run, and the commands it suggests, go to that host.
+					cmdutil.FlagOn, where = resp.Host.ID, " on "+resp.Host.Name
+					remote, err := cmdutil.DialClient(rctx, handlers)
+					if err != nil {
+						return fmt.Errorf("workspace %s was created%s, which cannot be reached now: %w", ws.ID, where, err)
+					}
+					_ = cl.Close()
+					cl = remote
+				}
+				label := ws.Title
+				if ws.Branch != "" && ws.Branch != ws.Title {
+					label += " (" + ws.Branch + ")"
+				}
+				fmt.Fprintf(os.Stderr, "Created workspace %s - %s%s\n", ws.ID, label, where)
+				cmdutil.NoteOtherBranch(wsReq, ws)
+				cmdutil.WarnUntrusted(ws)
+			}
+
+			var attachments []protocol.AgentAttachment
+			if len(files) > 0 {
+				dir := ws.Cwd
+				if dir == "" {
+					if dir, err = target.dir(rctx, cl); err != nil {
+						return err
+					}
+				}
+				if attachments, err = cmdutil.Upload(rctx, cl, dir, files); err != nil {
+					return err
+				}
+			}
 			createAgent := func(p string) (protocol.AgentSnapshot, error) {
-				return cl.CreateAgent(rctx, protocol.CreateAgentRequest{
+				req := protocol.CreateAgentRequest{
 					WorkspaceID:    ws.ID,
 					Cwd:            ws.Cwd,
 					Config:         cfg,
 					Prompt:         p,
-					Attachments:    images,
+					Attachments:    attachments,
 					CallerAgentID:  target.callerAgentID,
 					NotifyOnFinish: target.callerAgentID != "" && !wait,
-				})
+					IdempotencyKey: o.idempotencyKey,
+				}
+				if p != "" {
+					return cl.CreateAgent(rctx, req)
+				}
+				// The daemon drops the attachments of a creation without a prompt, so they follow as the agent's first message, which the key keeps from being sent twice.
+				req.Attachments = nil
+				ag, err := cl.CreateAgent(rctx, req)
+				if err != nil {
+					return ag, err
+				}
+				return cl.SendMessage(rctx, protocol.SendAgentMessageRequest{AgentID: ag.ID, Attachments: attachments, ClientMessageID: o.idempotencyKey})
 			}
 
 			if schema != nil {
 				var agentSnap protocol.AgentSnapshot
 				caller := func(cctx context.Context, p string) (string, error) {
+					var queuedID string
+					var err error
 					if agentSnap.ID == "" {
-						a, err := createAgent(p)
-						if err != nil {
+						if agentSnap, err = createAgent(p); err != nil {
 							return "", err
 						}
-						agentSnap = a
-					} else if _, err := cl.SendMessage(cctx, protocol.SendAgentMessageRequest{AgentID: agentSnap.ID, Text: p}); err != nil {
+						queuedID = queuedMessageID(agentSnap, "", p)
+					} else if _, queuedID, err = sendMessage(cctx, cl, protocol.SendAgentMessageRequest{AgentID: agentSnap.ID, Text: p}); err != nil {
 						return "", err
 					}
-					out, err := waitForAgent(cctx, cl, watch, agentSnap.ID, waitTimeout, nil)
+					out, err := waitForSentMessage(cctx, cl, watch, agentSnap.ID, queuedID, waitTimeout, nil)
 					if err != nil {
 						return "", err
 					}
-					switch out.Status {
-					case "timeout":
-						return "", errors.New("timed out waiting for structured output")
-					case "permission":
-						return "", errors.New("agent is waiting for permission before producing structured output")
-					case "question":
-						return "", errors.New("agent asked a question before producing structured output, see kaji question ls")
-					case "error":
-						return "", fmt.Errorf("agent failed before producing structured output: %s", cmdutil.OrDash(out.Agent.LastError))
+					if out.Status != "completed" {
+						return "", fmt.Errorf("no structured output from agent %s: %s", agentSnap.ID, describeWait(out, agentSnap.ID, waitTimeout).Message)
 					}
 					msg := strings.TrimSpace(out.LastMessage)
 					if msg == "" {
-						rows, err := fetchAllTimeline(cctx, cl, agentSnap.ID)
-						if err == nil {
-							msg = lastAssistantMessage(rows)
-						}
-					}
-					if msg == "" {
-						return "", errors.New("agent finished without a structured output message")
+						return "", fmt.Errorf("agent %s finished without a structured output message", agentSnap.ID)
 					}
 					return msg, nil
 				}
@@ -285,7 +356,7 @@ func NewRunCmd() *cobra.Command {
 			if stream {
 				tw = newTimelineWriter(os.Stderr, "text", false, true)
 			}
-			out, err := waitForAgent(ctx, cl, watch, ag.ID, waitTimeout, func(ev protocol.AgentStreamEvent) {
+			out, err := waitForSentMessage(ctx, cl, watch, ag.ID, queuedMessageID(ag, "", prompt), waitTimeout, func(ev protocol.AgentStreamEvent) {
 				if tw != nil {
 					tw.handle(ev)
 				}
@@ -296,8 +367,13 @@ func NewRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			printRunResult(toRunResult(out.Agent, out.Status))
-			return nil
+			result := toRunResult(out.Agent, out.Status)
+			failure := describeWait(out, ag.ID, waitTimeout).failure()
+			if failure != nil {
+				result.Error = failure.Error()
+			}
+			printRunResult(result)
+			return failure
 		},
 	}
 	f := cmd.Flags()
@@ -306,8 +382,9 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.model, "model", "", "Model ID")
 	f.StringVar(&o.mode, "mode", "default", "Execution mode (default, plan, full-access)")
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID for this run")
+	f.StringArrayVar(&o.options, "option", nil, "Provider option key=value, on or off for a toggle (repeatable; see kaji provider models --options)")
 	f.StringVar(&o.title, "title", "", "Agent title")
-	f.StringVar(&o.cwd, "cwd", "", "Working directory (default: current)")
+	f.StringVar(&o.cwd, "cwd", "", "Working directory (default: current, or that of the workspace or agent the run belongs to)")
 	f.BoolVar(&o.noWait, "no-wait", false, "Return immediately without waiting for completion")
 	f.BoolVar(&o.legacyWait, "wait", true, "Wait for completion (default)")
 	_ = f.MarkHidden("wait")
@@ -316,11 +393,11 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.legacyWorktree, "worktree", "", "Create a git worktree on this branch (alias for --new-workspace worktree --new-branch)")
 	f.StringVar(&o.worktreeMode, "worktree-mode", "", "Worktree mode: branch-off, checkout-branch or checkout-pr")
 	f.StringVar(&o.worktreeSlug, "worktree-slug", "", "Managed worktree directory slug")
-	f.StringVar(&o.newBranch, "new-branch", "", "New branch name (branch-off)")
+	f.StringVar(&o.newBranch, "new-branch", "", "New branch name (branch-off), or a name for the checked-out branch (checkout-pr)")
 	f.StringVar(&o.base, "base", "", "Base ref (branch-off)")
 	f.StringVar(&o.branch, "branch", "", "Existing branch (checkout-branch)")
 	f.IntVar(&o.prNumber, "pr-number", 0, "Pull request number (checkout-pr)")
-	f.StringArrayVar(&o.images, "image", nil, "Attach an image to the prompt (repeatable)")
+	o.attach.Bind(f)
 	f.StringArrayVar(&o.env, "env", nil, "Environment variable KEY=VALUE for the agent process (repeatable)")
 	f.StringArrayVar(&o.labels, "label", nil, "Label key=value (repeatable)")
 	f.StringVar(&o.waitTimeout, "wait-timeout", "", "Maximum time to wait (e.g. 30s, 5m, 1h). Default: no limit")
@@ -369,7 +446,7 @@ func filterAgents(list []protocol.AgentSnapshot, activeWorkspaces map[string]boo
 		if o.thinking != "" && a.ThinkingOption != o.thinking {
 			continue
 		}
-		if o.status != "" && string(a.Status) != o.status {
+		if o.status != "" && agentState(a) != o.status {
 			continue
 		}
 		if o.cwd != "" && !isSameOrDescendant(o.cwd, a.Cwd) {
@@ -403,6 +480,9 @@ func filterAgents(list []protocol.AgentSnapshot, activeWorkspaces map[string]boo
 }
 
 func isSameOrDescendant(root, path string) bool {
+	if filepath.Separator == '/' && cmdutil.IsWindowsPath(root) {
+		root, path = strings.ReplaceAll(root, `\`, "/"), strings.ReplaceAll(path, `\`, "/")
+	}
 	root = filepath.Clean(root)
 	path = filepath.Clean(path)
 	if root == path {
@@ -412,8 +492,59 @@ func isSameOrDescendant(root, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// listAgents returns the agents the options ask for, each with its Activity filled in as protocol.AgentActivity reads it, so structured output says waiting and idle too.
+func listAgents(ctx context.Context, cl *client.Client, o agentListOptions, labelFilter map[string]string) ([]protocol.AgentSnapshot, error) {
+	list, err := cl.ListAgents(ctx, "", true)
+	if err != nil {
+		return nil, err
+	}
+	var active map[string]bool
+	if !o.global && !o.all {
+		wss, err := cl.ListWorkspaces(ctx, false)
+		if err != nil {
+			return nil, err
+		}
+		active = make(map[string]bool, len(wss))
+		for _, w := range wss {
+			if !w.Archived {
+				active[w.ID] = true
+			}
+		}
+	}
+	agents := filterAgents(list, active, o, labelFilter)
+	for i := range agents {
+		agents[i].Activity = protocol.AgentActivity(agents[i])
+	}
+	return agents, nil
+}
+
+func printAgentList(agents []protocol.AgentSnapshot, all bool) {
+	cmdutil.PrintOutput(agents, func() {
+		if len(agents) == 0 {
+			fmt.Println("No agents found.")
+			return
+		}
+		rows := make([][]string, 0, len(agents))
+		for _, a := range agents {
+			row := []string{a.ID, agentState(a), activityLabels[a.Activity], a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)))}
+			if all {
+				row = append(row, strconv.FormatBool(a.Archived))
+			}
+			row = append(row, cmdutil.OrDash(failureReason(a)))
+			rows = append(rows, row)
+		}
+		headers := []string{"AGENT ID", "STATUS", "ACTIVITY", "PROVIDER", "MODEL", "TITLE", "TURN"}
+		if all {
+			headers = append(headers, "ARCHIVED")
+		}
+		headers = append(headers, "ERROR")
+		cmdutil.PrintTable(headers, rows)
+	})
+}
+
 func NewListAgentsCmd(name string) *cobra.Command {
 	var o agentListOptions
+	var watch bool
 	cmd := &cobra.Command{
 		Use:   name,
 		Short: "List agents (excludes archived agents and agents in archived workspaces by default)",
@@ -426,9 +557,18 @@ func NewListAgentsCmd(name string) *cobra.Command {
 				return err
 			}
 			if o.cwd != "" {
-				if abs, err := filepath.Abs(o.cwd); err == nil {
-					o.cwd = abs
+				if o.cwd, err = cmdutil.WorkingDir(o.cwd); err != nil {
+					return err
 				}
+			}
+			load := func(ctx context.Context, cl *client.Client) ([]protocol.AgentSnapshot, error) {
+				return listAgents(ctx, cl, o, labelFilter)
+			}
+			show := func(agents []protocol.AgentSnapshot) { printAgentList(agents, o.all) }
+			if watch {
+				ctx, stop := cmdutil.SignalContext()
+				defer stop()
+				return watchAgentList(ctx, load, show)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
 			defer cancel()
@@ -437,51 +577,20 @@ func NewListAgentsCmd(name string) *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			list, err := cl.ListAgents(ctx, "", true)
+			agents, err := load(ctx, cl)
 			if err != nil {
 				return err
 			}
-			var active map[string]bool
-			if !o.global && !o.all {
-				wss, err := cl.ListWorkspaces(ctx, false)
-				if err != nil {
-					return err
-				}
-				active = make(map[string]bool, len(wss))
-				for _, w := range wss {
-					if !w.Archived {
-						active[w.ID] = true
-					}
-				}
-			}
-			agents := filterAgents(list, active, o, labelFilter)
-			cmdutil.PrintOutput(agents, func() {
-				if len(agents) == 0 {
-					fmt.Println("No agents found.")
-					return
-				}
-				rows := make([][]string, 0, len(agents))
-				for _, a := range agents {
-					row := []string{a.ID, string(a.Status), a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title)}
-					if o.all {
-						row = append(row, strconv.FormatBool(a.Archived))
-					}
-					rows = append(rows, row)
-				}
-				headers := []string{"AGENT ID", "STATUS", "PROVIDER", "MODEL", "TITLE"}
-				if o.all {
-					headers = append(headers, "ARCHIVED")
-				}
-				cmdutil.PrintTable(headers, rows)
-			})
+			show(agents)
 			return nil
 		},
 	}
+	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "Keep the list up to date until interrupted")
 	cmd.Flags().BoolVarP(&o.all, "all", "a", false, "Include archived agents and agents in archived workspaces")
 	cmd.Flags().BoolVarP(&o.global, "global", "g", false, "Include agents outside active workspaces")
 	cmd.Flags().StringArrayVar(&o.labels, "label", nil, "Filter by label key=value (repeatable)")
 	cmd.Flags().StringVar(&o.thinking, "thinking", "", "Filter by thinking option ID")
-	cmd.Flags().StringVar(&o.status, "status", "", "Filter by status (running, idle, error, ...)")
+	cmd.Flags().StringVar(&o.status, "status", "", "Filter by status (running, idle, waiting, error, ...); an idle agent that still waits for others counts as waiting")
 	cmd.Flags().StringVar(&o.cwd, "cwd", "", "Only agents in this directory or below")
 	return cmd
 }
@@ -494,14 +603,29 @@ type WaitResult struct {
 	Message string `json:"message"`
 }
 
+// failure is the error a command ends with when the wait did not end with the agent's answer; an agent that asks for something has not failed.
+func (r WaitResult) failure() error {
+	switch r.Status {
+	case "idle", "permission", "question":
+		return nil
+	case "error":
+		return fmt.Errorf("the agent's turn failed: %s", r.Message)
+	}
+	return errors.New(r.Message)
+}
+
 func describeWait(out waitOutcome, agentID string, timeout time.Duration) WaitResult {
 	r := WaitResult{AgentID: agentID, Status: out.Status}
+	// The commands below have to reach the agent where this one did.
+	agentID += cmdutil.OnArg()
 	switch out.Status {
 	case "completed":
 		r.Status = "idle"
 		r.Message = out.LastMessage
 	case "timeout":
-		if timeout > 0 {
+		if on := waitingLabel(out.Agent.WaitingOn); on != "" {
+			r.Message = fmt.Sprintf("Agent still waits for %s. Run `kaji wait %s` again to keep waiting.", on, agentID)
+		} else if timeout > 0 {
 			r.Message = fmt.Sprintf("Agent did not finish within %s. Run `kaji wait %s` again to keep waiting.", timeout, agentID)
 		} else {
 			r.Message = fmt.Sprintf("Agent wait timed out. Run `kaji wait %s` again to keep waiting.", agentID)
@@ -513,19 +637,31 @@ func describeWait(out waitOutcome, agentID string, timeout time.Duration) WaitRe
 			r.Message = fmt.Sprintf("Agent is waiting for permission: %s (%s). Use `kaji permit allow %s %s`.", p.ToolName, p.ID, agentID, p.ID)
 		}
 	case "question":
-		r.Message = fmt.Sprintf("Agent asked a question. See `kaji question ls`, then use `kaji question answer %s <answer>`.", agentID)
+		r.Message = fmt.Sprintf("Agent asked a question. See `kaji question ls%s`, then use `kaji question answer %s <answer>`.", cmdutil.OnArg(), agentID)
 		if q := out.Agent.PendingQuestions; len(q) > 0 && q[0].Kind == planQuestion {
-			r.Message = fmt.Sprintf("Agent is waiting for approval of its plan. See `kaji question ls`, then use `kaji question approve %s`.", agentID)
+			r.Message = fmt.Sprintf("Agent is waiting for approval of its plan. See `kaji question ls%s`, then use `kaji question approve %s`.", cmdutil.OnArg(), agentID)
 		}
 	case "error":
 		r.Message = cmdutil.OrDash(out.Agent.LastError)
+	case "canceled":
+		r.Message = "The agent was stopped before it finished."
 	case "queued":
-		r.Message = fmt.Sprintf("The agent stopped before running the queued message. Send it again with `kaji send %s`.", agentID)
+		r.Message = fmt.Sprintf("The agent has not run the message, which is still in its queue. Run it with `kaji agent queue send-now %s %s`.", agentID, out.QueuedID)
+		if out.Agent.Status == protocol.AgentStatusError && out.Agent.LastError != "" {
+			r.Message = fmt.Sprintf("The agent's turn before the message failed (%s), and the message is still in its queue. Run it with `kaji agent queue send-now %s %s`.", cmdutil.OneLine(out.Agent.LastError, 200), agentID, out.QueuedID)
+		}
+	case "withdrawn":
+		r.Message = "The message was withdrawn from the agent's queue, so the agent did not run it."
 	}
 	return r
 }
 
-func printWaitResult(r WaitResult) {
+// finishWait prints how a wait ended and returns the error the command ends with. A failure is printed for scripts only, since a person reads it from the error.
+func finishWait(r WaitResult) error {
+	failure := r.failure()
+	if failure != nil && !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
+		return failure
+	}
 	cmdutil.PrintOutput(r, func() {
 		if r.Status == "idle" {
 			fmt.Println(r.Message)
@@ -533,9 +669,11 @@ func printWaitResult(r WaitResult) {
 		}
 		fmt.Printf("[%s] %s\n", r.Status, r.Message)
 	})
+	return failure
 }
 
-func readPromptInput(args []string, promptFlag, promptFile string) (string, error) {
+// readPromptInput reads the message from the one place that gives it. With attachments there may be none.
+func readPromptInput(args []string, promptFlag, promptFile string, attached bool) (string, error) {
 	sources := 0
 	var text string
 	if len(args) > 0 {
@@ -554,6 +692,9 @@ func readPromptInput(args []string, promptFlag, promptFile string) (string, erro
 		}
 		text = string(b)
 	}
+	if sources == 0 && attached {
+		return "", nil
+	}
 	if sources != 1 {
 		return "", errors.New("provide exactly one of a prompt argument, --prompt or --prompt-file")
 	}
@@ -565,18 +706,19 @@ func readPromptInput(args []string, promptFlag, promptFile string) (string, erro
 
 func NewSendCmd() *cobra.Command {
 	var promptFlag, promptFile, timeoutFlag, messageID, behavior string
-	var images []string
+	var attach cmdutil.AttachFlags
 	var noWait, notify bool
 	cmd := &cobra.Command{
 		Use:   "send <agent-id> [message]",
 		Short: "Send a follow-up prompt to an agent and wait for it to finish",
+		Long:  "Send a follow-up prompt to an agent, wait for it to finish and print the answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout, and when the message was withdrawn from the agent's queue. The message may be left out when --image or --file gives the agent something to look at.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			text, err := readPromptInput(args[1:], promptFlag, promptFile)
+			files, err := attach.Read()
 			if err != nil {
 				return err
 			}
-			attachments, err := loadImageAttachments(images)
+			text, err := readPromptInput(args[1:], promptFlag, promptFile, len(files) > 0)
 			if err != nil {
 				return err
 			}
@@ -584,10 +726,13 @@ func NewSendCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if notify && cmdutil.FlagOn != "" {
+				return errors.New("--notify cannot be used with --on: the connected host does not know the agent running this command")
+			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
 			watch := newAgentWatch()
-			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout+cmdutil.UploadTimeout(files))
 			cl, err := cmdutil.DialClient(dctx, watch.handlers())
 			if err != nil {
 				dcancel()
@@ -599,8 +744,13 @@ func NewSendCmd() *cobra.Command {
 				dcancel()
 				return err
 			}
+			attachments, err := cmdutil.Upload(dctx, cl, ag.Cwd, files)
+			if err != nil {
+				dcancel()
+				return err
+			}
 			caller := cmdutil.ResolveCallerAgentID(dctx, cl)
-			sent, err := cl.SendMessage(dctx, protocol.SendAgentMessageRequest{
+			sent, queuedID, err := sendMessage(dctx, cl, protocol.SendAgentMessageRequest{
 				AgentID:            ag.ID,
 				Text:               text,
 				Attachments:        attachments,
@@ -615,29 +765,23 @@ func NewSendCmd() *cobra.Command {
 			}
 			if noWait {
 				status := "sent"
-				if len(sent.QueuedMessages) > 0 {
+				if queuedID != "" {
 					status = "queued"
 				}
 				r := WaitResult{AgentID: sent.ID, Status: status}
 				cmdutil.PrintOutput(r, func() { fmt.Printf("Sent to %s (%s)\n", sent.ID, status) })
 				return nil
 			}
-			queuedID := ""
-			if n := len(sent.QueuedMessages); n > 0 {
-				// SendMessage appends to the queue under the agent lock, so the newest entry is this message.
-				queuedID = sent.QueuedMessages[n-1].ID
-			}
-			out, err := waitForSentMessage(ctx, cl, watch, ag.ID, queuedID, timeout)
+			out, err := waitForSentMessage(ctx, cl, watch, ag.ID, queuedID, timeout, nil)
 			if err != nil {
 				return err
 			}
-			printWaitResult(describeWait(out, ag.ID, timeout))
-			return nil
+			return finishWait(describeWait(out, ag.ID, timeout))
 		},
 	}
 	cmd.Flags().StringVar(&promptFlag, "prompt", "", "Message text")
 	cmd.Flags().StringVar(&promptFile, "prompt-file", "", "Read the message from a UTF-8 text file")
-	cmd.Flags().StringArrayVar(&images, "image", nil, "Attach an image (repeatable)")
+	attach.Bind(cmd.Flags())
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return immediately without waiting for completion")
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
 	cmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; resending with the same ID delivers the message only once")
@@ -646,12 +790,33 @@ func NewSendCmd() *cobra.Command {
 	return cmd
 }
 
-// waitForSentMessage waits for the turn that answers a just-sent message. When the agent was busy the daemon queued the message (queuedID), so the first finish belongs to the earlier turn; it keeps waiting until the queued message has been dispatched and its own turn has ended. The timeout covers the whole wait (0 means no limit).
-func waitForSentMessage(ctx context.Context, cl *client.Client, w *agentWatch, agentID, queuedID string, timeout time.Duration) (waitOutcome, error) {
+// sendMessage sends a message and returns the agent with the ID the message has in the agent's queue, "" when the agent took it at once. Every message gets a client message ID, by which it is told from the others in the queue.
+func sendMessage(ctx context.Context, cl *client.Client, req protocol.SendAgentMessageRequest) (protocol.AgentSnapshot, string, error) {
+	if strings.TrimSpace(req.ClientMessageID) == "" {
+		req.ClientMessageID = uuid.NewString()
+	}
+	sent, err := cl.SendMessage(ctx, req)
+	return sent, queuedMessageID(sent, req.ClientMessageID, req.Text), err
+}
+
+// queuedMessageID finds a message in the agent's queue by its client message ID, or by its text where that ID is not known: the caller has none for the first prompt of a new agent, to which the daemon gives one of its own when the run has an idempotency key, and an older daemon drops that of a steered or interrupting message.
+func queuedMessageID(a protocol.AgentSnapshot, clientMessageID, text string) string {
+	clientMessageID = protocol.NormalizeClientMessageID(clientMessageID)
+	for _, q := range slices.Backward(a.QueuedMessages) {
+		if clientMessageID != "" && q.ClientMessageID == clientMessageID || (clientMessageID == "" || q.ClientMessageID == "") && strings.TrimSpace(q.Text) == strings.TrimSpace(text) {
+			return q.ID
+		}
+	}
+	return ""
+}
+
+// waitForSentMessage waits for the turn that answers a just-sent message. When the agent could not take it at once the daemon queued the message (queuedID), so the first finish belongs to the earlier turn; it keeps waiting until the queued message has been dispatched and its own turn has ended, or until the daemon says that the message was withdrawn. The timeout covers the whole wait (0 means no limit), and onEvent, when set, receives the agent's stream events meanwhile.
+func waitForSentMessage(ctx context.Context, cl *client.Client, w *agentWatch, agentID, queuedID string, timeout time.Duration, onEvent func(protocol.AgentStreamEvent)) (waitOutcome, error) {
 	var deadline time.Time
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
 	}
+	dispatched := queuedID == ""
 	for {
 		remaining := timeout
 		if !deadline.IsZero() {
@@ -664,8 +829,8 @@ func waitForSentMessage(ctx context.Context, cl *client.Client, w *agentWatch, a
 				return waitOutcome{Status: "timeout", Agent: snap}, nil
 			}
 		}
-		out, err := waitForAgent(ctx, cl, w, agentID, remaining, nil)
-		if err != nil || out.Status != "completed" || queuedID == "" {
+		out, err := waitForAgent(ctx, cl, w, agentID, queuedID, remaining, onEvent)
+		if err != nil || out.Status != "completed" && out.Status != "canceled" && out.Status != "error" || dispatched {
 			return out, err
 		}
 		snap, err := cl.GetAgent(ctx, agentID)
@@ -673,13 +838,13 @@ func waitForSentMessage(ctx context.Context, cl *client.Client, w *agentWatch, a
 			return waitOutcome{}, err
 		}
 		if !hasQueuedMessage(snap, queuedID) {
-			// The message left the queue when the earlier turn finished: wait once more for its own turn (this returns at once if that turn already ended).
-			queuedID = ""
+			// The message left the queue: wait once more for its own turn. This returns at once if that turn already ended or the message was withdrawn.
+			dispatched = true
 			continue
 		}
 		if snap.Status != protocol.AgentStatusRunning {
-			// The earlier turn was stopped without dispatching the queue, so this message will not run on its own.
-			return waitOutcome{Status: "queued", Agent: snap}, nil
+			// The earlier turn was stopped or failed without dispatching the queue, or the agent may not start turns now, so this message only runs once the agent gets work again.
+			return waitOutcome{Status: "queued", Agent: snap, QueuedID: queuedID}, nil
 		}
 	}
 }
@@ -698,6 +863,7 @@ func NewWaitCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "wait <agent-id>",
 		Short: "Wait for an agent to become idle",
+		Long:  "Wait for an agent to become idle and print its answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			timeout, err := cmdutil.ParseDurationFlag("--timeout", timeoutFlag)
@@ -719,15 +885,13 @@ func NewWaitCmd() *cobra.Command {
 				return err
 			}
 			if status := blockedOn(ag); status != "" {
-				printWaitResult(describeWait(waitOutcome{Status: status, Agent: ag}, ag.ID, timeout))
-				return nil
+				return finishWait(describeWait(waitOutcome{Status: status, Agent: ag}, ag.ID, timeout))
 			}
-			out, err := waitForAgent(ctx, cl, watch, ag.ID, timeout, nil)
+			out, err := waitForAgent(ctx, cl, watch, ag.ID, "", timeout, nil)
 			if err != nil {
 				return err
 			}
-			printWaitResult(describeWait(out, ag.ID, timeout))
-			return nil
+			return finishWait(describeWait(out, ag.ID, timeout))
 		},
 	}
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "", "Maximum wait time (e.g. 30s, 5m, or seconds). Default: no limit")
@@ -765,6 +929,9 @@ func NewLogsCmd() *cobra.Command {
 			watch := newAgentWatch()
 			handlers := client.EventHandlers{}
 			if follow {
+				if err := cmdutil.ValidateStreamFormat("logs --follow"); err != nil {
+					return err
+				}
 				handlers = watch.handlers()
 			}
 			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
@@ -817,6 +984,7 @@ func NewLogsCmd() *cobra.Command {
 				if r.Item.Type == protocol.TimelineToolCall {
 					tw.toolStatus[r.Sequence] = r.Item.ToolStatus
 				}
+				tw.printed[r.Sequence] = tw.rendering(r.Item)
 			}
 			notice := os.Stdout
 			if jsonMode {
@@ -866,6 +1034,9 @@ func NewAttachCmd() *cobra.Command {
 		Short: "Attach to an agent's live output stream",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := cmdutil.ValidateStreamFormat("attach"); err != nil {
+				return err
+			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
 			watch := newAgentWatch()
@@ -925,6 +1096,20 @@ type agentInspect struct {
 	AvailableModes     []protocol.AgentMode              `json:"availableModes,omitempty"`
 	PendingPermissions []protocol.AgentPermissionRequest `json:"pendingPermissions,omitempty"`
 	QueuedMessages     int                               `json:"queuedMessages"`
+	ProfileName        string                            `json:"profileName,omitempty"`
+	SideChatOf         string                            `json:"sideChatOf,omitempty"`
+	TurnStartedAt      *time.Time                        `json:"turnStartedAt,omitempty"`
+	Activity           protocol.ActivityKind             `json:"activity"`
+	WaitingOn          *protocol.AgentWaitingOn          `json:"waitingOn,omitempty"`
+	AttentionReason    string                            `json:"attentionReason,omitempty"`
+	AutoCompact        *protocol.AutoCompactSetting      `json:"autoCompact,omitempty"`
+	CompactionCount    int                               `json:"compactionCount,omitempty"`
+	MoveProposal       *protocol.AgentMoveProposal       `json:"moveProposal,omitempty"`
+	ProviderOptions    map[string]any                    `json:"providerOptions,omitempty"`
+	Goal               *protocol.AgentGoal               `json:"goal,omitempty"`
+	UsageLimit         *protocol.AgentUsageLimit         `json:"usageLimit,omitempty"`
+	BackgroundWork     []protocol.BackgroundWorkItem     `json:"backgroundWork,omitempty"`
+	Worker             *protocol.AgentWorker             `json:"worker,omitempty"`
 	Persistence        *protocol.AgentPersistenceHandle  `json:"persistence,omitempty"`
 	CreatedAt          time.Time                         `json:"createdAt"`
 	UpdatedAt          time.Time                         `json:"updatedAt"`
@@ -954,6 +1139,51 @@ func formatCost(usd float64) string {
 	}
 }
 
+// usageLimitLabel says when an agent stopped by its account usage limit goes on; "" when none stopped it.
+func usageLimitLabel(l *protocol.AgentUsageLimit) string {
+	switch {
+	case l == nil:
+		return ""
+	case l.ResetAt == nil:
+		return "reached, no reset time known"
+	case l.AutoResume:
+		return "reached, continues at " + l.ResetAt.Local().Format(time.RFC3339)
+	}
+	return "reached, resets at " + l.ResetAt.Local().Format(time.RFC3339)
+}
+
+// workerRows describe the process that runs the agent's sessions.
+func workerRows(w *protocol.AgentWorker, now time.Time) [][]string {
+	if w == nil {
+		return [][]string{{"Worker", "none; a turn starts one"}}
+	}
+	since := func(at *time.Time) string {
+		if at == nil {
+			return ""
+		}
+		return " for " + max(now.Sub(*at), 0).Round(time.Second).String()
+	}
+	process := fmt.Sprintf("PID %d", w.PID)
+	if w.StartedAt != nil {
+		process += ", started " + w.StartedAt.Format(time.RFC3339)
+	}
+	state := w.State
+	switch w.State {
+	case protocol.WorkerRunning:
+		state += since(w.TurnStartedAt)
+	case protocol.WorkerIdle:
+		state += since(w.IdleSince)
+	}
+	build := w.Build
+	if w.Outdated {
+		build += " (the next turn starts a worker of the daemon's build)"
+	}
+	return [][]string{
+		{"Worker", state}, {"Worker turn", cmdutil.OrDash(w.TurnID)}, {"Worker process", process}, {"Worker build", build},
+		{"Worker daemon", fmt.Sprintf("%s, PID %d", w.DaemonVersion, w.DaemonPID)},
+	}
+}
+
 func NewInspectCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "inspect <agent-id>",
@@ -977,6 +1207,9 @@ func NewInspectCmd() *cobra.Command {
 				Cwd: a.Cwd, WorkspaceID: a.WorkspaceID, ParentAgentID: a.ParentAgentID, Labels: a.Labels,
 				LastError: a.LastError, Usage: a.Usage, PendingPermissions: a.PendingPermissions,
 				QueuedMessages: len(a.QueuedMessages), Persistence: a.Persistence,
+				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, TurnStartedAt: a.TurnStartedAt, Activity: protocol.AgentActivity(a), WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
+				AutoCompact: a.AutoCompact, CompactionCount: a.CompactionCount, MoveProposal: a.MoveProposal,
+				ProviderOptions: a.ProviderOptions, Goal: a.Goal, UsageLimit: a.UsageLimit, BackgroundWork: a.BackgroundWork,
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 			}
 			if info.Thinking == "" {
@@ -988,12 +1221,39 @@ func NewInspectCmd() *cobra.Command {
 			if p, ok := providerEntry(ctx, cl, a.Provider); ok {
 				info.AvailableModes = p.Modes
 			}
+			if cl.ServerInfo().Features.AgentWorker {
+				st, err := cl.AgentWorker(ctx, a.ID)
+				if err != nil {
+					return err
+				}
+				info.Worker = st.Worker
+			}
 			cmdutil.PrintOutput(info, func() {
 				rows := [][]string{
 					{"Id", info.ID}, {"Name", cmdutil.OrDash(info.Title)}, {"Provider", info.Provider},
 					{"Model", info.Model}, {"Thinking", info.Thinking}, {"Mode", info.Mode},
-					{"Status", info.Status}, {"Archived", strconv.FormatBool(info.Archived)},
+					{"Status", agentState(a)}, {"Activity", activityLabels[info.Activity]}, {"Archived", strconv.FormatBool(info.Archived)},
 					{"Cwd", info.Cwd}, {"Workspace", cmdutil.OrDash(info.WorkspaceID)}, {"Parent", cmdutil.OrDash(info.ParentAgentID)},
+				}
+				for _, row := range [][]string{
+					{"Turn", turnElapsed(a)}, {"WaitingFor", waitingLabel(a.WaitingOn)}, {"Unread", info.AttentionReason}, {"Profile", info.ProfileName}, {"SideChatOf", info.SideChatOf},
+					{"Options", cmdutil.OptionsLabel(info.ProviderOptions)}, {"Goal", goalLabel(info.Goal)}, {"UsageLimit", usageLimitLabel(info.UsageLimit)},
+				} {
+					if row[1] != "" {
+						rows = append(rows, row)
+					}
+				}
+				if a.WaitingOn != nil && len(a.WaitingOn.AgentIDs) > 0 {
+					rows = append(rows, []string{"WaitsForAgents", strings.Join(a.WaitingOn.AgentIDs, ", ")})
+				}
+				if p := info.MoveProposal; p != nil {
+					rows = append(rows, []string{"AsksToMove", strings.TrimSpace(cmdutil.FirstNonEmpty(p.HostName, p.HostID) + " " + p.Reason)})
+				}
+				for _, w := range info.BackgroundWork {
+					rows = append(rows, []string{"Background", strings.TrimSpace(w.ID + " " + w.Kind + " " + cmdutil.OneLine(cmdutil.FirstNonEmpty(w.Description, w.Command), 120))})
+				}
+				if info.CompactionCount > 0 {
+					rows = append(rows, []string{"Compactions", strconv.Itoa(info.CompactionCount)})
 				}
 				if len(info.Labels) > 0 {
 					keys := make([]string, 0, len(info.Labels))
@@ -1029,6 +1289,9 @@ func NewInspectCmd() *cobra.Command {
 				}
 				if info.Persistence != nil {
 					rows = append(rows, []string{"Session", info.Persistence.Provider + ":" + info.Persistence.SessionID})
+				}
+				if cl.ServerInfo().Features.AgentWorker {
+					rows = append(rows, workerRows(info.Worker, time.Now())...)
 				}
 				rows = append(rows,
 					[]string{"CreatedAt", info.CreatedAt.Format(time.RFC3339)},
@@ -1077,7 +1340,7 @@ func NewDeleteAgentCmd() *cobra.Command {
 				}
 				root := ""
 				if cwd != "" {
-					if root, err = filepath.Abs(cwd); err != nil {
+					if root, err = cmdutil.WorkingDir(cwd); err != nil {
 						return err
 					}
 				}
@@ -1213,12 +1476,13 @@ func newModeCmd() *cobra.Command {
 }
 
 func newUpdateAgentCmd() *cobra.Command {
-	var name, thinking string
-	var labels []string
+	var name, provider, model, thinking string
+	var labels, options []string
 	var resetName bool
 	cmd := &cobra.Command{
 		Use:   "update <agent-id>",
-		Short: "Update an agent's name, thinking option or labels",
+		Short: "Update an agent's name, provider, model, thinking option, provider options or labels",
+		Long:  "Update an agent's name, provider, model, thinking option, provider options or labels. An agent that changes its provider keeps its conversation, takes the new provider's default model unless --model names one, and keeps its mode when the new provider has it. While a turn runs, the change applies to the next one.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req := protocol.UpdateAgentRequest{ResetTitle: resetName}
@@ -1237,15 +1501,30 @@ func newUpdateAgentCmd() *cobra.Command {
 				}
 				req.ThinkingOption = strings.TrimSpace(thinking)
 			}
+			if cmd.Flags().Changed("provider") {
+				if req.Provider, req.Model = cmdutil.SplitProviderModel(provider); req.Provider == "" {
+					return errors.New("--provider cannot be empty")
+				}
+			}
+			if cmd.Flags().Changed("model") {
+				if req.Model = strings.TrimSpace(model); req.Model == "" {
+					return errors.New("--model cannot be empty")
+				}
+			}
+			timeout := cmdutil.RequestTimeout
+			runs := req.Provider != "" || req.Model != "" || req.ThinkingOption != "" || len(options) > 0
+			if runs {
+				timeout = cmdutil.ProviderCheckTimeout
+			}
 			lbls, err := parseKeyValues("--label", labels)
 			if err != nil {
 				return err
 			}
 			req.Labels = lbls
-			if req.Title == "" && !req.ResetTitle && req.ThinkingOption == "" && len(req.Labels) == 0 {
-				return errors.New("nothing to update: pass --name, --reset-name, --thinking or --label")
+			if req.Title == "" && !req.ResetTitle && !runs && len(req.Labels) == 0 {
+				return errors.New("nothing to update: pass --name, --reset-name, --provider, --model, --thinking, --option or --label")
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if err != nil {
@@ -1257,6 +1536,11 @@ func newUpdateAgentCmd() *cobra.Command {
 				return err
 			}
 			req.AgentID = a.ID
+			if runs {
+				if err := checkAgentChange(ctx, cl, a, &req, options); err != nil {
+					return err
+				}
+			}
 			saved, err := cl.UpdateAgent(ctx, req)
 			if err != nil {
 				return err
@@ -1267,9 +1551,61 @@ func newUpdateAgentCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&name, "name", "", "New display name")
 	cmd.Flags().BoolVar(&resetName, "reset-name", false, "Go back to the name cut from the first prompt, which Kaji may regenerate")
+	cmd.Flags().StringVar(&provider, "provider", "", "Provider or provider/model to go on with (see kaji provider ls)")
+	cmd.Flags().StringVar(&model, "model", "", "Model ID (see kaji provider models)")
 	cmd.Flags().StringVar(&thinking, "thinking", "", "Thinking option ID")
+	cmd.Flags().StringArrayVar(&options, "option", nil, "Provider option key=value, on or off for a toggle; key= takes it away (repeatable; see kaji provider models --options)")
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "Add or set label key=value (repeatable or comma-separated; key= removes it)")
 	return cmd
+}
+
+// checkAgentChange checks the provider, model, thinking option and provider options of req against the catalog and adds what goes with them: on another provider its default model, and its default mode when it does not have the agent's; on another model its default thinking option when it does not have the agent's.
+func checkAgentChange(ctx context.Context, cl *client.Client, a protocol.AgentSnapshot, req *protocol.UpdateAgentRequest, options []string) error {
+	switched := req.Provider != "" && req.Provider != a.Provider
+	p, err := cmdutil.FindProvider(ctx, cl, cmdutil.FirstNonEmpty(req.Provider, a.Provider))
+	if err != nil {
+		return err
+	}
+	if switched {
+		if err := cmdutil.CheckProviderReady(p); err != nil {
+			return err
+		}
+	}
+	needsDefaults := switched || req.Model != ""
+	if needsDefaults {
+		// The defaults below come from the catalog, and the models known before it is there are only guesses.
+		p = cmdutil.WithCatalog(ctx, cl, p)
+	}
+	choice := cmdutil.ProviderChoice{Model: req.Model, Thinking: req.ThinkingOption, Options: options, RemoveOptions: true, Dir: a.Cwd, CatalogAsked: needsDefaults}
+	if !switched {
+		choice.CurrentModel = a.Model
+	}
+	if req.ProviderOptions, err = cmdutil.CheckProviderChoice(ctx, cl, p, choice); err != nil {
+		return err
+	}
+	if !needsDefaults {
+		return nil
+	}
+	i := slices.IndexFunc(p.Models, func(m protocol.AgentModelDefinition) bool {
+		if req.Model == "" {
+			return m.IsDefault && !p.CatalogPending
+		}
+		return m.ID == req.Model || slices.Contains(m.Aliases, req.Model)
+	})
+	if i >= 0 {
+		m := p.Models[i]
+		req.Model = cmdutil.FirstNonEmpty(req.Model, m.ID)
+		if req.ThinkingOption == "" && a.ThinkingOption != "" {
+			req.ThinkingOption = m.DefaultThinkingOptionID
+			if slices.ContainsFunc(m.ThinkingOptions, func(o protocol.AgentSelectOption) bool { return o.ID == a.ThinkingOption }) {
+				req.ThinkingOption = a.ThinkingOption
+			}
+		}
+	}
+	if switched && a.Mode != "" && len(p.Modes) > 0 && protocol.ResolveAgentMode(p.Modes, a.Mode) == "" {
+		req.Mode = cmdutil.FirstNonEmpty(p.DefaultModeID, p.Modes[0].ID)
+	}
+	return nil
 }
 
 func NewImportCmd() *cobra.Command {
@@ -1291,11 +1627,8 @@ func NewImportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if cwd == "" {
-				cwd, _ = os.Getwd()
-			}
-			if abs, err := filepath.Abs(cwd); err == nil {
-				cwd = abs
+			if cwd, err = cmdutil.WorkingDir(cwd); err != nil {
+				return err
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
@@ -1431,5 +1764,7 @@ func NewAgentCmd() *cobra.Command {
 	)
 	cmd.AddCommand(newAgentBackgroundCmd(), newAgentSubagentsCmd(), newAgentGoalCmd(), newAgentCompactCmd(), newAgentTitleCmd(), newAgentReadCmd(), newAgentMuteCmd())
 	cmd.AddCommand(newAgentMoveCmd(protocol.AgentMoveModeMove), newAgentMoveCmd(protocol.AgentMoveModeCopy))
+	cmd.AddCommand(newAgentPromptsCmd(), newAgentRewindCmd(), newAgentForkCmd(), newAgentSideChatCmd(), newAgentQueueCmd(), newAgentAutoCompactCmd(), newAgentMarkReadCmd(), newAgentMarkUnreadCmd(), newAgentMovesCmd(), newAgentBriefCmd(), newAgentPreferencesCmd())
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

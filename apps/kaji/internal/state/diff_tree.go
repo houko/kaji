@@ -30,7 +30,8 @@ type DiffTreeNode struct {
 // BuildDiffTree arranges changed files into a folder tree: generated entries after the others, then folders before files, each sorted by name, and a chain of folders that each hold only one folder compacted into one row ("internal/ui/workspace"), as t3code's diff file tree shows them.
 func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 	root := &DiffTreeNode{Dir: true}
-	dirs := map[string]*DiffTreeNode{"": root}
+	dirs := make(map[string]*DiffTreeNode, len(files)/2+2)
+	dirs[""] = root
 	var dirOf func(p string) *DiffTreeNode
 	dirOf = func(p string) *DiffTreeNode {
 		if d, ok := dirs[p]; ok {
@@ -43,13 +44,17 @@ func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 		up.Children = append(up.Children, d)
 		return d
 	}
-	seen := map[string]bool{}
-	for _, f := range files {
+	seen := make(map[string]struct{}, len(files))
+	for i := range files {
+		f := &files[i]
 		p := strings.Trim(f.Path, "/")
-		if p == "" || seen[p] {
+		if p == "" {
 			continue
 		}
-		seen[p] = true
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
 		parent, name := path.Split(p)
 		dir := dirOf(strings.TrimSuffix(parent, "/"))
 		dir.Children = append(dir.Children, &DiffTreeNode{Key: "f:" + p, Name: name, Path: p, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions, Generated: f.Generated})
@@ -82,14 +87,54 @@ func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 			if a.Dir != b.Dir {
 				return a.Dir
 			}
-			if la, lb := strings.ToLower(a.Name), strings.ToLower(b.Name); la != lb {
-				return la < lb
+			if cmp := compareFoldASCII(a.Name, b.Name); cmp != 0 {
+				return cmp < 0
 			}
 			return a.Name < b.Name
 		})
 	}
 	finish(root)
 	return root.Children
+}
+
+// compareFoldASCII compares a and b case-insensitively like strings.Compare(strings.ToLower(a), strings.ToLower(b)), with zero allocations for ASCII strings.
+func compareFoldASCII(a, b string) int {
+	n := min(len(a), len(b))
+	for i := 0; i < n; i++ {
+		ca, cb := a[i], b[i]
+		if ca >= 0x80 || cb >= 0x80 {
+			return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+		}
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			if ca < cb {
+				return -1
+			}
+			return 1
+		}
+	}
+	for i := n; i < len(a); i++ {
+		if a[i] >= 0x80 {
+			return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+		}
+	}
+	for i := n; i < len(b); i++ {
+		if b[i] >= 0x80 {
+			return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+		}
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	return 0
 }
 
 // DiffTreeFiles lists the tree's files in the order the tree shows them, which is the order the pane stacks their diffs in.

@@ -49,10 +49,19 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 	}
 	rewindConversation := mode == "conversation" || mode == "both"
 
+	// A rewind that cannot be done is refused before it stops the running turn or touches the queue.
+	if _, _, _, err := m.rewindTarget(req, mode); err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+
 	la.mu.Lock()
 	if la.rewinding {
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, errors.New("a rewind of this agent is already in progress")
+	}
+	if err := movePromptErrLocked(la); err != nil {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, err
 	}
 	la.rewinding = true
 	la.mu.Unlock()
@@ -62,19 +71,10 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 		return protocol.AgentSnapshot{}, err
 	}
 
-	rows, err := m.activeTimeline(req.AgentID)
+	// The stopped turn may have added rows since the first look.
+	rows, target, checkpoint, err := m.rewindTarget(req, mode)
 	if err != nil {
 		return protocol.AgentSnapshot{}, err
-	}
-	var target *protocol.TimelineRow
-	for i := range rows {
-		if rows[i].Sequence == req.ToSequence {
-			target = &rows[i]
-			break
-		}
-	}
-	if target == nil && req.ToSequence > 0 {
-		return protocol.AgentSnapshot{}, errors.New("rewind target is no longer in the active timeline")
 	}
 
 	la.mu.Lock()
@@ -116,11 +116,9 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 		}
 	}
 
-	if mode == "files" || mode == "both" {
-		if ref := checkpointForRewind(rows, req.ToSequence); ref != "" {
-			if err := RestoreGitCheckpoint(snap.Cwd, ref); err != nil {
-				return protocol.AgentSnapshot{}, err
-			}
+	if checkpoint != "" {
+		if err := RestoreGitCheckpoint(snap.Cwd, checkpoint); err != nil {
+			return protocol.AgentSnapshot{}, err
 		}
 	}
 
@@ -138,6 +136,8 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 
 	la.mu.Lock()
 	if rewindConversation {
+		// The stopped turn is no longer part of the conversation.
+		la.lastTurnCanceled = false
 		switch {
 		case native:
 			la.snap.Persistence = nativeHandle
@@ -158,6 +158,41 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 	}
 	m.broadcastUpdate(saved)
 	return saved, nil
+}
+
+// rewindTarget finds what a rewind goes back to: the active timeline, the row at the requested position (nil for the start of the conversation) and, unless only the conversation is rewound, the file checkpoint to restore.
+func (m *Manager) rewindTarget(req protocol.RewindAgentRequest, mode string) (rows []protocol.TimelineRow, target *protocol.TimelineRow, checkpoint string, err error) {
+	if rows, err = m.activeTimeline(req.AgentID); err != nil {
+		return nil, nil, "", err
+	}
+	for i := range rows {
+		if rows[i].Sequence == req.ToSequence {
+			target = &rows[i]
+			break
+		}
+	}
+	if target == nil && req.ToSequence > 0 {
+		return nil, nil, "", errors.New("rewind target is no longer in the active timeline")
+	}
+	if mode != "conversation" {
+		if target != nil && isSteerRow(target.Item) {
+			// Checkpoints are taken when a turn starts, so none holds the files as they were when this message arrived.
+			start := int64(0)
+			for _, r := range rows {
+				if r.Sequence >= target.Sequence {
+					break
+				}
+				if opensTurn(r.Item) {
+					start = r.Sequence
+				}
+			}
+			return nil, nil, "", fmt.Errorf("files can only go back to the start of a turn, and this message was sent into a running one: rewind to the prompt that started it, at position %d, or rewind only the conversation", start)
+		}
+		if checkpoint = checkpointForRewind(rows, req.ToSequence); checkpoint == "" {
+			return nil, nil, "", errors.New("there is no file checkpoint to restore: Kaji takes one when a turn starts in a Git repository, and has none for this point")
+		}
+	}
+	return rows, target, checkpoint, nil
 }
 
 // Fork clones an agent's active timeline up to AtSequence into a new independent agent. Its first turn starts a new provider session seeded with the copied chat history, so the fork continues the conversation it shows.
@@ -187,7 +222,7 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 		// A fork named after its original is the user's only if the original's title was.
 		title, titleSource = orig.Title+" (fork)", orig.TitleSource
 	}
-	forked, err := m.Create(protocol.CreateAgentRequest{
+	forked, err := m.create(protocol.CreateAgentRequest{
 		WorkspaceID: orig.WorkspaceID,
 		Cwd:         orig.Cwd,
 		Config: protocol.AgentConfig{
@@ -200,20 +235,20 @@ func (m *Manager) Fork(req protocol.ForkAgentRequest) (protocol.AgentSnapshot, e
 			ParentAgentID:  orig.ID,
 			Rules:          orig.Rules,
 		},
-	})
+	}, "")
 	if err != nil {
 		return protocol.AgentSnapshot{}, err
 	}
-	var copied []protocol.TimelineRow
+	toCopy := make([]protocol.TimelineItem, 0, len(rows))
 	for _, r := range rows {
 		if req.AtSequence > 0 && r.Sequence > req.AtSequence {
 			break
 		}
-		row, err := m.store.AppendTimelineRow(forked.ID, forked.Epoch, r.Item)
-		if err != nil {
-			return forked, err
-		}
-		copied = append(copied, row)
+		toCopy = append(toCopy, r.Item)
+	}
+	copied, err := m.store.AppendTimelineRows(forked.ID, forked.Epoch, toCopy)
+	if err != nil {
+		return forked, err
 	}
 	pinForkedCheckpoints(forked.Cwd, forked.ID, copied)
 
@@ -294,11 +329,22 @@ func isTurnContent(t protocol.TimelineItemType) bool {
 	return false
 }
 
-// checkpointForRewind picks the git checkpoint at or right after toSeq, or else the latest one before it.
+// opensTurn reports whether a row is the prompt that started a turn, which carries the turn's start checkpoint when there is one.
+func opensTurn(item protocol.TimelineItem) bool {
+	switch item.Type {
+	case protocol.TimelineUserMessage, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
+		return !isSteerRow(item)
+	case protocol.TimelineToolCall:
+		return strings.HasPrefix(item.CallID, agentMessageCallPrefix) && !isSteerRow(item)
+	}
+	return false
+}
+
+// checkpointForRewind picks the git checkpoint holding the files as they were at toSeq: the one of the turn that starts there or next, or inside the last turn the one that turn started with. It returns "" when that turn has none, because the checkpoint of any other turn holds other files.
 func checkpointForRewind(rows []protocol.TimelineRow, toSeq int64) string {
 	ref := ""
 	for _, r := range rows {
-		if r.Item.CheckpointRef == "" {
+		if !opensTurn(r.Item) {
 			continue
 		}
 		ref = r.Item.CheckpointRef
@@ -374,15 +420,14 @@ func (m *Manager) endRewind(la *liveAgent) {
 	snapID := la.snap.ID
 	defer la.beginHandoverLocked()()
 	la.mu.Unlock()
-	if isCompactionSource(next.Source) {
-		// A compaction asked for during the rewind compacts the rewound session rather than reaching the provider as a prompt.
-		if _, err := m.sendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text}, next.Source); err != nil {
-			log.Printf("agent %s: compaction queued during rewind: %v", snapID, err)
-		}
-		return
-	}
-	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: snapID, Text: next.Text, Attachments: next.Attachments}); err != nil {
-		log.Printf("agent %s: send prompt queued during rewind: %v", snapID, err)
+	// The message already holds its delivery receipt, so it is dispatched directly.
+	if _, err := m.deliverPrompt(protocol.SendAgentMessageRequest{
+		AgentID:          snapID,
+		Text:             next.Text,
+		Attachments:      next.Attachments,
+		TurnStallMinutes: next.TurnStallMinutes,
+	}, next.ClientMessageID, next.Source, true); err != nil {
+		log.Printf("agent %s: send message queued during rewind: %v", snapID, err)
 	}
 }
 
@@ -514,7 +559,7 @@ func formatToolEntry(item protocol.TimelineItem) string {
 			summary = item.Detail.FilePath
 		}
 	}
-	summary = strings.Join(strings.Fields(summary), " ")
+	summary = collapseSpaces(summary)
 	if len(summary) > maxToolSummaryChars {
 		summary = truncateRunes(summary, maxToolSummaryChars-3) + "..."
 	}

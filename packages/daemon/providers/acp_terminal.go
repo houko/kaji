@@ -19,7 +19,8 @@ import (
 type acpTerminal struct {
 	cmd       *exec.Cmd
 	mu        sync.Mutex
-	output    string
+	buf       []byte
+	head      int
 	truncated bool
 	limit     int
 	exitCode  *int
@@ -28,17 +29,27 @@ type acpTerminal struct {
 	done      chan struct{}
 }
 
+func (t *acpTerminal) outputString() string {
+	return string(t.buf[t.head:])
+}
+
 func (t *acpTerminal) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.output += string(p)
-	if t.limit > 0 && len(t.output) > t.limit {
-		start := len(t.output) - t.limit
-		for start < len(t.output) && !utf8.RuneStart(t.output[start]) {
+	t.buf = append(t.buf, p...)
+	if t.limit > 0 && len(t.buf)-t.head > t.limit {
+		start := len(t.buf) - t.limit
+		for start < len(t.buf) && !utf8.RuneStart(t.buf[start]) {
 			start++
 		}
-		t.output = t.output[start:]
+		t.head = start
 		t.truncated = true
+		if t.head >= t.limit {
+			remaining := len(t.buf) - t.head
+			copy(t.buf, t.buf[t.head:])
+			t.buf = t.buf[:remaining]
+			t.head = 0
+		}
 	}
 	return len(p), nil
 }
@@ -105,7 +116,7 @@ func (ts *acpTerminals) handle(method string, raw json.RawMessage, reply func(re
 	switch method {
 	case "terminal/output":
 		term.mu.Lock()
-		res := map[string]any{"output": term.output, "truncated": term.truncated}
+		res := map[string]any{"output": term.outputString(), "truncated": term.truncated}
 		if st := term.exitStatus(); st != nil {
 			res["exitStatus"] = st
 		}

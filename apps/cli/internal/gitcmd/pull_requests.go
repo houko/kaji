@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -19,9 +18,6 @@ import (
 func worktreeCreateRequest(cwd, mode, branch, newBranch, base string, prNumber int) (protocol.WorktreeCreateRequest, error) {
 	req := protocol.WorktreeCreateRequest{RepoRoot: cwd}
 	var prSource *protocol.ChangeRequestCheckoutSource
-	if prNumber < 0 {
-		return req, errors.New("--pr-number must be positive")
-	}
 	if prNumber > 0 {
 		prSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Forge: "github", Number: prNumber}
 	}
@@ -30,22 +26,37 @@ func worktreeCreateRequest(cwd, mode, branch, newBranch, base string, prNumber i
 		if prSource != nil {
 			return req, errors.New("--pr-number needs --mode checkout-pr or branch-off")
 		}
+		if newBranch != "" {
+			return req, errors.New("--new-branch needs --mode branch-off or checkout-pr; without --mode, --branch names the branch to create")
+		}
 		req.Branch, req.BaseBranch = branch, base
 	case "branch-off":
 		if newBranch == "" {
 			return req, errors.New("--new-branch is required for --mode branch-off")
+		}
+		if branch != "" {
+			return req, errors.New("--branch is not used with --mode branch-off")
+		}
+		if base != "" && prSource != nil {
+			return req, errors.New("--base is not used with --pr-number, whose head the branch starts from")
 		}
 		req.Action, req.Branch, req.RefName, req.CheckoutSource = protocol.WorktreeActionBranchOff, newBranch, base, prSource
 	case "checkout-branch":
 		if branch == "" {
 			return req, errors.New("--branch is required for --mode checkout-branch")
 		}
+		if newBranch != "" || base != "" || prSource != nil {
+			return req, errors.New("--new-branch, --base and --pr-number are not used with --mode checkout-branch")
+		}
 		req.Action, req.RefName = protocol.WorktreeActionCheckout, branch
 	case "checkout-pr":
 		if prSource == nil {
 			return req, errors.New("--pr-number is required for --mode checkout-pr")
 		}
-		req.Action, req.CheckoutSource = protocol.WorktreeActionCheckout, prSource
+		if branch != "" || base != "" {
+			return req, errors.New("--branch and --base are not used with --mode checkout-pr; --new-branch names its local branch")
+		}
+		req.Action, req.Branch, req.CheckoutSource = protocol.WorktreeActionCheckout, newBranch, prSource
 	default:
 		return req, fmt.Errorf("invalid --mode %q: expected branch-off, checkout-branch, or checkout-pr", mode)
 	}
@@ -67,12 +78,6 @@ func NewPRCmd() *cobra.Command {
 		defer cl.Close()
 		return fn(ctx, cl)
 	}
-	resolveCwd := func() string {
-		if cwd == "" {
-			cwd, _ = os.Getwd()
-		}
-		return cwd
-	}
 
 	checkoutCmd := &cobra.Command{
 		Use:   "checkout <number>",
@@ -83,12 +88,16 @@ func NewPRCmd() *cobra.Command {
 			if err != nil || n <= 0 {
 				return fmt.Errorf("invalid pull request number %q", args[0])
 			}
+			dir, err := cmdutil.WorkingDir(cwd)
+			if err != nil {
+				return err
+			}
 			action := protocol.WorktreeActionCheckout
 			if branchOff {
 				action = protocol.WorktreeActionBranchOff
 			}
 			req := protocol.CreateWorkspaceRequest{
-				Cwd:            resolveCwd(),
+				Cwd:            dir,
 				Title:          fmt.Sprintf("PR #%d", n),
 				CreateWorktree: true,
 				WorktreeAction: action,
@@ -98,18 +107,26 @@ func NewPRCmd() *cobra.Command {
 				req.InitialPrompt = prompt
 				req.InitialAgent = &protocol.AgentConfig{Provider: provider}
 			}
-			return withClient(3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+				if req.InitialAgent != nil {
+					p, err := cmdutil.FindProvider(ctx, cl, provider)
+					if err != nil {
+						return err
+					}
+					if err := cmdutil.CheckProviderReady(p); err != nil {
+						return err
+					}
+					req.InitialAgent.Provider = p.Provider
+				}
 				resp, err := cl.CreateWorkspace(ctx, req)
 				if err != nil {
 					return err
 				}
+				ws := resp.Workspace
 				cmdutil.PrintOutput(resp, func() {
-					ws := resp.Workspace
 					fmt.Printf("Workspace %s on %s at %s\n", ws.ID, ws.Branch, ws.Cwd)
-					if ws.UntrustedSource != nil {
-						fmt.Printf("Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", ws.UntrustedSource.Number, ws.UntrustedSource.HeadRepository, ws.ID)
-					}
 				})
+				cmdutil.WarnUntrusted(ws)
 				return nil
 			})
 		},
@@ -148,8 +165,12 @@ func NewPRCmd() *cobra.Command {
 				}
 				n = v
 			}
+			dir, err := cmdutil.WorkingDir(cwd)
+			if err != nil {
+				return err
+			}
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				tl, err := cl.PRTimeline(ctx, resolveCwd(), n)
+				tl, err := cl.PRTimeline(ctx, dir, n)
 				if err != nil {
 					return err
 				}
@@ -233,6 +254,8 @@ func NewPRCmd() *cobra.Command {
 	watchesCmd.Flags().StringVar(&agentID, "agent", "", "Only this agent's watches")
 
 	cmd.AddCommand(checkoutCmd, trustCmd, timelineCmd, watchCmd, unwatchCmd, watchesCmd)
+	cmd.AddCommand(newPRCreateCmd(), newPRReplyCmd(), newPRResolveCmd(), newPRReviewCmd(), newPRRefsCmd())
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
@@ -263,7 +286,10 @@ func printPRTimeline(tl protocol.PRTimeline) {
 		if th.IsResolved {
 			state = "resolved"
 		}
-		fmt.Printf("%s%s [%s]\n", indent, loc, state)
+		if th.IsOutdated {
+			state += ", outdated"
+		}
+		fmt.Printf("%s%s [%s] thread %s\n", indent, loc, state, th.ID)
 		for _, c := range th.Comments {
 			printItem(indent+"  ", c)
 		}

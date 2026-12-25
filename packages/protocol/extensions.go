@@ -2,6 +2,9 @@ package protocol
 
 import "time"
 
+// GitCloneTimeout bounds a clone on the host. Whoever asks for one waits a little longer, to hear how it ended.
+const GitCloneTimeout = 30 * time.Minute
+
 // Extended session message types covering Search, Queue, Profiles, Skills,
 // GitHub Forge, Usage, Workflows, Tunnels, Hub, Directory Sync, Push, Speech/Voice,
 // Browser automation, and Plugin RPC/Settings.
@@ -472,6 +475,10 @@ type DirectorySyncResult struct {
 	DryRun   bool     `json:"dryRun,omitempty"`
 	Remote   bool     `json:"remote,omitempty"`
 	HostName string   `json:"hostName,omitempty"`
+	// LeftOut names the source's files that the target has no place for: at or behind a link or special file, or beside a file whose name its disk does not tell from theirs.
+	LeftOut []string `json:"leftOut,omitempty"`
+	// TargetReadError is the first part of the target that could not be read, whose extra files are neither named nor deleted.
+	TargetReadError string `json:"targetReadError,omitempty"`
 }
 
 type DirSyncFileMeta struct {
@@ -489,6 +496,16 @@ type DirSyncManifestRequest struct {
 
 type DirSyncManifestResponse struct {
 	Files []DirSyncFileMeta `json:"files,omitempty"`
+	// Found tells an empty directory from one that does not exist. Older daemons never set it.
+	Found bool `json:"found,omitempty"`
+	// LeftOut names the links, special files, excluded entries and files of the host's own Kaji database that are not in Files.
+	LeftOut []string `json:"leftOut,omitempty"`
+	// FoldsCase tells that the disk takes names that differ only in case for the same file.
+	FoldsCase bool `json:"foldsCase,omitempty"`
+	// FoldsForm tells that the disk takes the composed and the decomposed spelling of an accented letter for the same name.
+	FoldsForm bool `json:"foldsForm,omitempty"`
+	// ReadError is the first part of the directory that could not be read, so Files is incomplete.
+	ReadError string `json:"readError,omitempty"`
 }
 
 type DirSyncReadRequest struct {
@@ -510,7 +527,8 @@ type DirSyncApplyRequest struct {
 	Dir         string               `json:"dir"`
 	Files       []DirSyncFilePayload `json:"files,omitempty"`
 	DeletePaths []string             `json:"deletePaths,omitempty"`
-	DryRun      bool                 `json:"dryRun,omitempty"`
+	// DryRun only checks whether the changes can be made; the files need no content then. Older daemons check the paths alone.
+	DryRun bool `json:"dryRun,omitempty"`
 }
 
 type DirSyncApplyResponse struct {
@@ -626,12 +644,16 @@ type WorkspaceEnvRequest struct {
 	WorkspaceID string            `json:"workspaceId"`
 	Env         map[string]string `json:"env,omitempty"`
 	SyncDotEnv  bool              `json:"syncDotEnv,omitempty"`
+	// Names limits a change to these variables: one that Env has gets its value, any other is removed, and what else was set stays. Older daemons ignore it and make the variables exactly Env, so Env still has to hold them all.
+	Names []string `json:"names,omitempty"`
 }
 
 type WorkspaceEnvResponse struct {
 	WorkspaceID string            `json:"workspaceId"`
 	Env         map[string]string `json:"env"`
 	DotEnvPath  string            `json:"dotEnvPath,omitempty"`
+	// DotEnvError says why Env lacks the variables of a .env file that is there but could not be read.
+	DotEnvError string `json:"dotEnvError,omitempty"`
 	// Secrets names the secrets in effect for the workspace, which processes get over Env; never their values.
 	Secrets []SecretInfo `json:"secrets,omitempty"`
 }
@@ -680,6 +702,8 @@ type ArenaLaneFailure struct {
 	Index int    `json:"index"`
 	Label string `json:"label"`
 	Error string `json:"error"`
+	// Final marks a failure that launching again with the same key only repeats.
+	Final bool `json:"final,omitempty"`
 }
 
 type ArenaLaunchResponse struct {

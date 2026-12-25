@@ -403,9 +403,15 @@ func truncateExcerpt(s string, maxChars int) string {
 	if maxChars <= 0 {
 		return ""
 	}
-	runes := []rune(s)
-	if len(runes) <= maxChars {
+	if len(s) <= maxChars {
 		return s
 	}
-	return string(runes[:maxChars]) + "…"
+	count := 0
+	for idx := range s {
+		if count == maxChars {
+			return s[:idx] + "…"
+		}
+		count++
+	}
+	return s
 }

@@ -1,6 +1,10 @@
 package protocol
 
-import "time"
+import (
+	"slices"
+	"strings"
+	"time"
+)
 
 // WorkspaceKind distinguishes plain directories, local checkouts, and git worktrees.
 type WorkspaceKind string
@@ -79,6 +83,8 @@ type Workspace struct {
 	UpdatedAt       time.Time            `json:"updatedAt"`
 	ArchivedAt      *time.Time           `json:"archivedAt,omitempty"`
 	OriginalWorkDir string               `json:"originalWorkDir,omitempty"`
+	// ArenaStart is the commit the arena lane started from, which tells a lane without a commit of its own from one that is merged already.
+	ArenaStart string `json:"arenaStart,omitempty"`
 	// ArchivedAgentIDs records the agents archived together with the workspace so undo can restore them.
 	ArchivedAgentIDs []string `json:"archivedAgentIds,omitempty"`
 	// WorktreeRemovalError is why the worktree of this archived workspace is still on disk although it was to be deleted; nil once it is gone or the workspace is restored.
@@ -114,6 +120,7 @@ type Workspace struct {
 type CheckoutStatus struct {
 	Cwd           string           `json:"cwd"`
 	IsGitRepo     bool             `json:"isGitRepo"`
+	Dir           string           `json:"dir,omitempty"` // where Cwd is below the repository root, "" at the root itself; diffs and ConflictFiles name files from the root
 	Branch        string           `json:"branch,omitempty"`
 	BaseBranch    string           `json:"baseBranch,omitempty"`
 	Upstream      string           `json:"upstream,omitempty"`
@@ -312,21 +319,69 @@ type ScriptConfig struct {
 
 // ScriptStatus tracks a running workspace script.
 type ScriptStatus struct {
-	ScriptID    string     `json:"scriptId"`
-	WorkspaceID string     `json:"workspaceId"`
-	Name        string     `json:"name"`
-	Command     string     `json:"command"`
-	Running     bool       `json:"running"`
-	Healthy     bool       `json:"healthy,omitempty"`
-	PID         int        `json:"pid,omitempty"`
-	Port        int        `json:"port,omitempty"`
-	ExitCode    *int       `json:"exitCode,omitempty"`
-	OutputTail  string     `json:"outputTail,omitempty"`
-	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	ScriptID    string `json:"scriptId"`
+	WorkspaceID string `json:"workspaceId"`
+	// Cwd is the directory of a run that belongs to no workspace.
+	Cwd        string     `json:"cwd,omitempty"`
+	Name       string     `json:"name"`
+	Command    string     `json:"command"`
+	Running    bool       `json:"running"`
+	Healthy    bool       `json:"healthy,omitempty"`
+	PID        int        `json:"pid,omitempty"`
+	Port       int        `json:"port,omitempty"`
+	ExitCode   *int       `json:"exitCode,omitempty"`
+	OutputTail string     `json:"outputTail,omitempty"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	// Health is the TCP probe state of a running service: "pending" | "healthy" | "unhealthy" (empty when not running).
 	Health string `json:"health,omitempty"`
 	// Service marks a long-running server rather than a script that ends by itself.
 	Service bool `json:"service,omitempty"`
+}
+
+// ScriptOutputRequest asks for what a script's current or last run wrote from Offset on: 0 at first, then Next of the last answer.
+type ScriptOutputRequest struct {
+	WorkspaceID string `json:"workspaceId"`
+	// Cwd names the directory of a run that belongs to no workspace.
+	Cwd      string `json:"cwd,omitempty"`
+	ScriptID string `json:"scriptId"`
+	Offset   int64  `json:"offset,omitempty"`
+}
+
+// ScriptOutputResponse is a piece of a script's output with its secrets masked. The end of a running script's output is held back while it could be the start of a secret.
+type ScriptOutputResponse struct {
+	// Status is the run's state, without its output. Another StartedAt than before means that Offset belongs to an earlier run.
+	Status ScriptStatus `json:"status"`
+	Output string       `json:"output,omitempty"`
+	// Skipped is how many bytes after Offset are missing, because the daemon keeps only the latest output.
+	Skipped int64 `json:"skipped,omitempty"`
+	Next    int64 `json:"next"`
+}
+
+// mainScriptNames are the scripts that run a project when none is a service and none has run yet, the most telling first.
+var mainScriptNames = []string{"run", "dev", "start"}
+
+// MainScript is the one of list that runs the project: its first service, else the script run last, else one named as such. It is false when list has none.
+func MainScript(list []ScriptStatus) (ScriptStatus, bool) {
+	if i := slices.IndexFunc(list, func(st ScriptStatus) bool { return st.Service }); i >= 0 {
+		return list[i], true
+	}
+	last := -1
+	for i, st := range list {
+		if st.StartedAt != nil && (last < 0 || st.StartedAt.After(*list[last].StartedAt)) {
+			last = i
+		}
+	}
+	if last >= 0 {
+		return list[last], true
+	}
+	for _, name := range mainScriptNames {
+		if i := slices.IndexFunc(list, func(st ScriptStatus) bool {
+			return strings.EqualFold(st.ScriptID, name) || strings.EqualFold(st.Name, name)
+		}); i >= 0 {
+			return list[i], true
+		}
+	}
+	return ScriptStatus{}, false
 }
 
 // Schedule defines a scheduled coding agent task run on a cron or interval cadence, by webhook or PR triggers, or both.
@@ -444,6 +499,9 @@ type SlashCommand struct {
 	Template    string `json:"template,omitempty" yaml:"template,omitempty"` // optional prompt template (supports {{args}})
 }
 
+// DefaultSwarmMaxLoad is the DaemonConfig.SwarmMaxLoad of a daemon that sets none.
+const DefaultSwarmMaxLoad = 85
+
 // DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.
 type DaemonConfig struct {
 	ListenAddr       string                      `json:"listenAddr" yaml:"listen_addr"`
@@ -501,6 +559,8 @@ type DaemonConfig struct {
 	ChildAgentDefaultBudget ChildBudget `json:"childAgentDefaultBudget" yaml:"child_agent_default_budget,omitempty"`
 	// ChildAgentModel is what an agent runs that another agent creates without naming a provider or a model; without a provider it runs what its creator runs.
 	ChildAgentModel ChildAgentModel `json:"childAgentModel" yaml:"child_agent_model,omitempty"`
+	// SwarmMaxLoad is the share of a host's cores, in percent, up to which a swarm this daemon leads starts further workers there; 0 means DefaultSwarmMaxLoad.
+	SwarmMaxLoad int `json:"swarmMaxLoad,omitempty" yaml:"swarm_max_load,omitempty"`
 	// UsageLimitAutoResume continues an agent automatically when the account usage limit its turn hit resets; on by default, and each agent's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
 	// AutoCompact compacts an agent's provider context once a finished turn used its threshold share of the context window; off by default, and each agent can override it.
@@ -515,8 +575,14 @@ type DaemonConfig struct {
 	Schedules SchedulesConfig `json:"schedules" yaml:"schedules"`
 	// UpdateRestartWindow caps how often the desktop app restarts its daemon to update it.
 	UpdateRestartWindow UpdateRestartWindowConfig `json:"updateRestartWindow" yaml:"update_restart_window,omitempty"`
+	// AutoUpdate lets a standalone daemon replace itself with newer releases; on by default. The desktop app updates its own daemon.
+	AutoUpdate AutoUpdateConfig `json:"autoUpdate" yaml:"auto_update"`
+	// Placement caps what automatic placement may start on this machine.
+	Placement PlacementConfig `json:"placement" yaml:"placement,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
+	// EventWebhook is where the daemon posts what its agents and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
+	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 }
 
 // ChildAgentModel is a provider with one of its models and thinking levels, each its own default when empty.
@@ -543,12 +609,14 @@ type ProviderUserConf struct {
 	// KajiTools limits the Kaji MCP tools injected into this provider's agents.
 	KajiTools *KajiToolsPolicy `json:"kajiTools,omitempty" yaml:"kaji_tools,omitempty"`
 
-	Disabled         bool                   `json:"disabled,omitempty" yaml:"disabled,omitempty"`
-	Extends          string                 `json:"extends,omitempty" yaml:"extends,omitempty"` // built-in provider id or "acp"
-	Label            string                 `json:"label,omitempty" yaml:"label,omitempty"`
-	Description      string                 `json:"description,omitempty" yaml:"description,omitempty"`
-	Command          []string               `json:"command,omitempty" yaml:"command,omitempty"` // full argv replacing the default launch command
-	Env              map[string]string      `json:"env,omitempty" yaml:"env,omitempty"`
+	Disabled    bool              `json:"disabled,omitempty" yaml:"disabled,omitempty"`
+	Extends     string            `json:"extends,omitempty" yaml:"extends,omitempty"` // built-in provider id or "acp"
+	Label       string            `json:"label,omitempty" yaml:"label,omitempty"`
+	Description string            `json:"description,omitempty" yaml:"description,omitempty"`
+	Command     []string          `json:"command,omitempty" yaml:"command,omitempty"` // full argv replacing the default launch command
+	Env         map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
+	// HasSecret tells a client, which never gets Env, that one of ProviderSecretEnvs is saved. The daemon ignores it in what it is sent.
+	HasSecret        bool                   `json:"hasSecret,omitempty" yaml:"-"`
 	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
 	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
 	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each agent's providerOptions

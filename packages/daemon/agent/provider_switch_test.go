@@ -146,8 +146,13 @@ func TestProviderSwitchDuringTurnWaitsForTheTurnToEnd(t *testing.T) {
 	if err != nil || !ok || parked.Persistence.SessionID != "session-1" {
 		t.Fatalf("expected the session alpha returned at the end of its turn to be parked, got %+v ok=%v err=%v", parked, ok, err)
 	}
-	rows := activeRows(t, mgr, ag.ID)
-	if last := rows[len(rows)-1]; last.Item.Type != protocol.TimelineProviderSwitch || parked.ParkedSeq != rows[len(rows)-2].Sequence {
+	// The agent is idle a moment before the switch is recorded.
+	var rows []protocol.TimelineRow
+	waitFor(t, "the switch row", func() bool {
+		rows = activeRows(t, mgr, ag.ID)
+		return rows[len(rows)-1].Item.Type == protocol.TimelineProviderSwitch
+	})
+	if last := rows[len(rows)-1]; parked.ParkedSeq != rows[len(rows)-2].Sequence {
 		t.Fatalf("expected the switch row after the turn and the parked session to have seen the whole turn, got last=%+v parkedSeq=%d", last.Item, parked.ParkedSeq)
 	}
 
@@ -254,5 +259,23 @@ func TestActivityRangePagesBySequence(t *testing.T) {
 	}
 	if act.UpdateCount != 2 || !strings.Contains(act.Content, "reply") || !strings.HasSuffix(act.Content, "[User] three") || act.NextSinceSeq != 0 {
 		t.Fatalf("unexpected bounded page: %+v", act)
+	}
+}
+
+func TestProviderSwitchLeavesTheOldProvidersModel(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "alpha"}, &windowProvider{recordingProvider: recordingProvider{id: "beta"}, window: 1000})
+	ag, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "alpha", Model: "opus", ThinkingOption: "max", Mode: "plan"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap := switchProvider(t, mgr, ag.ID, "alpha"); snap.Model != "opus" || snap.ThinkingOption != "max" {
+		t.Fatalf("naming the same provider changed %q, %q", snap.Model, snap.ThinkingOption)
+	}
+	if snap := switchProvider(t, mgr, ag.ID, "beta"); snap.Model != "" || snap.ThinkingOption != "" || snap.Mode != "plan" {
+		t.Fatalf("on the new provider: model %q, thinking %q, mode %q", snap.Model, snap.ThinkingOption, snap.Mode)
+	}
+	snap, err := mgr.Update(protocol.UpdateAgentRequest{AgentID: ag.ID, Provider: "alpha", Model: "sonnet", ThinkingOption: "low"})
+	if err != nil || snap.Model != "sonnet" || snap.ThinkingOption != "low" {
+		t.Fatalf("a switch with a model of its own: %q, %q, %v", snap.Model, snap.ThinkingOption, err)
 	}
 }

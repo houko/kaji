@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -38,10 +39,19 @@ type PiRPCProviderSpec struct {
 	Extension func() piRPCExtension
 }
 
+var defaultPiThinkingOptions = []protocol.AgentSelectOption{
+	{ID: "off", Label: "Off"},
+	{ID: "low", Label: "Low"},
+	{ID: "medium", Label: "Medium", IsDefault: true},
+	{ID: "high", Label: "High"},
+	{ID: "max", Label: "Max"},
+}
+
 // PiRPCProvider speaks Pi / OMP's native JSONL-RPC protocol over stdio (`--mode rpc`).
 type PiRPCProvider struct {
-	spec PiRPCProviderSpec
-	conf protocol.ProviderUserConf
+	spec          PiRPCProviderSpec
+	conf          protocol.ProviderUserConf
+	defaultModels []protocol.AgentModelDefinition
 	// sessionDir overrides where sessions started outside Kaji are imported from (providers.<id>.options.sessionDir).
 	sessionDir string
 }
@@ -53,7 +63,13 @@ func NewPiRPCProvider(spec PiRPCProviderSpec, conf protocol.ProviderUserConf) *P
 	if spec.SessionDirName == "" {
 		spec.SessionDirName = "." + spec.ID
 	}
-	return &PiRPCProvider{spec: spec, conf: conf}
+	defaultModels := spec.Models
+	if len(defaultModels) == 0 {
+		defaultModels = []protocol.AgentModelDefinition{
+			{Provider: spec.ID, ID: "default", Label: spec.Label + " Default", IsDefault: true, IsSelectable: true, ThinkingOptions: defaultPiThinkingOptions, DefaultThinkingOptionID: "medium"},
+		}
+	}
+	return &PiRPCProvider{spec: spec, conf: conf, defaultModels: defaultModels}
 }
 
 func (p *PiRPCProvider) ID() string { return p.spec.ID }
@@ -78,18 +94,9 @@ func (p *PiRPCProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 	if ok {
 		status = protocol.ProviderStatusReady
 	}
-	thinking := []protocol.AgentSelectOption{
-		{ID: "off", Label: "Off"},
-		{ID: "low", Label: "Low"},
-		{ID: "medium", Label: "Medium", IsDefault: true},
-		{ID: "high", Label: "High"},
-		{ID: "max", Label: "Max"},
-	}
 	models := p.spec.Models
 	if len(models) == 0 {
-		models = []protocol.AgentModelDefinition{
-			{Provider: p.spec.ID, ID: "default", Label: p.spec.Label + " Default", IsDefault: true, IsSelectable: true, ThinkingOptions: thinking, DefaultThinkingOptionID: "medium"},
-		}
+		models = p.defaultModels
 	}
 	return protocol.ProviderSnapshotEntry{
 		Provider:       p.spec.ID,
@@ -156,6 +163,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
+	cmd.WaitDelay = harnessExitGrace
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start %s: %w", p.spec.ID, err)
@@ -169,6 +177,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		pendingMu sync.Mutex
 		pending   = make(map[string]chan piRPCResponse)
 		result    TurnResult
+		lastText  strings.Builder
 		resMu     sync.Mutex
 		turnDone  = make(chan error, 1)
 		seenTools = make(map[string]bool)
@@ -191,6 +200,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		return err
 	}
 
+	readDone := make(chan struct{})
 	call := func(cmdType string, fields map[string]any) (piRPCResponse, error) {
 		id := fmt.Sprintf("kaji-%d", nextID.Add(1))
 		ch := make(chan piRPCResponse, 1)
@@ -207,7 +217,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			payload[k] = v
 		}
 		if err := sendJSON(payload); err != nil {
-			return piRPCResponse{}, err
+			// Pi no longer reads: it is gone, whether or not the end of its output was seen yet.
+			return piRPCResponse{}, fmt.Errorf("%w: %w", io.EOF, err)
 		}
 		callCtx := ctx
 		// Pi answers prompt and compact only once the work is done, so the RPC timeout bounds neither.
@@ -216,8 +227,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			callCtx, cancel = context.WithTimeout(ctx, rpcTimeout)
 			defer cancel()
 		}
-		select {
-		case resp, ok := <-ch:
+		answer := func(resp piRPCResponse, ok bool) (piRPCResponse, error) {
 			if !ok {
 				return piRPCResponse{}, io.EOF
 			}
@@ -225,14 +235,25 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				return resp, fmt.Errorf("%s %s: %s", p.spec.ID, cmdType, resp.Error)
 			}
 			return resp, nil
+		}
+		select {
+		case resp, ok := <-ch:
+			return answer(resp, ok)
 		case <-callCtx.Done():
 			return piRPCResponse{}, callCtx.Err()
+		case <-readDone:
+			// The answer may have been the last thing Pi wrote. A call registered after the output ended has a channel nobody closes.
+			select {
+			case resp, ok := <-ch:
+				return answer(resp, ok)
+			default:
+				return piRPCResponse{}, io.EOF
+			}
 		}
 	}
 
 	extSession := &piRPCSession{ctx: ctx, req: req, sink: sink, call: call, send: sendJSON}
 
-	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
 		defer func() {
@@ -243,7 +264,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			}
 			pendingMu.Unlock()
 			select {
-			case turnDone <- nil:
+			case turnDone <- io.EOF:
 			default:
 			}
 		}()
@@ -288,7 +309,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 					if delta != "" {
 						sink.OnAssistantDelta(delta)
 						resMu.Lock()
-						result.LastText += delta
+						lastText.WriteString(delta)
 						resMu.Unlock()
 					}
 				case "thinking_delta":
@@ -304,7 +325,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 							sink.OnNotice("error", errMsg)
 						}
 						resMu.Lock()
-						empty := result.LastText == ""
+						empty := lastText.Len() == 0
 						resMu.Unlock()
 						if empty {
 							if blocks, ok := msg["content"].([]any); ok {
@@ -314,7 +335,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 										if txt, _ := m["text"].(string); txt != "" {
 											sink.OnAssistantDelta(txt)
 											resMu.Lock()
-											result.LastText += txt
+											lastText.WriteString(txt)
 											resMu.Unlock()
 										}
 									}
@@ -408,6 +429,10 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 	}()
 
+	exitError := func(err error) error {
+		return harnessExitError(ctx, p.spec.Label, err, cmd, readDone, &stderrBuf)
+	}
+
 	// 1. Query session state so we record sessionId / sessionFile immediately.
 	if stResp, err := call("get_state", nil); err == nil && len(stResp.Data) > 0 {
 		var st struct {
@@ -454,6 +479,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		// 3-4. Compact the session; Pi answers once the compaction is saved.
 		resp, err := call("compact", piCompactFields(compact.Instructions))
 		if err != nil {
+			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
 			<-readDone
@@ -472,6 +498,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 
 		if _, err := call("prompt", promptFields); err != nil {
+			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
 			<-readDone
@@ -514,9 +541,13 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 	}
 
+	runErr = exitError(runErr)
 	_ = stdin.Close()
 	<-readDone
-	waitErr := cmd.Wait()
+	resMu.Lock()
+	result.LastText = lastText.String()
+	resMu.Unlock()
+	waitErr := waitHarness(cmd)
 	if runErr != nil {
 		return result, runErr
 	}
@@ -579,7 +610,7 @@ func buildPiPromptAndImages(prompt string, attachments []protocol.AgentAttachmen
 	var textAttachments []protocol.AgentAttachment
 	for _, a := range attachments {
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
+			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
 				images = append(images, map[string]any{
 					"type":     "image",
 					"mimeType": a.MimeType,

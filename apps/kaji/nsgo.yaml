@@ -1,6 +1,6 @@
 name: Kaji
 id: dev.yldm.kaji
-# MAJOR.MINOR.PATCH.BUILD. Every commit on main that passes CI is released with the next BUILD, which is not written back here. Raise one of the others here, with BUILD 0, for a release with its own changelog entry.
+# MAJOR.MINOR.PATCH.BUILD. A merge to main is released with the next BUILD, without waiting for tests, which is not written back here. Raise one of the others here, with BUILD 0, for a release with its own changelog entry.
 version: 0.1.1.0
 
 release:
@@ -59,6 +59,17 @@ apple:
     NSLocalNetworkUsageDescription: Connect to your computer on the same network.
   # Links, text, screenshots and files shared from other apps open the share sheet (internal/ui/modals/share_target.go).
   share_types: [public.plain-text, public.url, public.image, public.movie, public.data]
+
+# The iPhone and Android Home Screen widget and the Live Activity (internal/state/live_*.go). An iOS device build needs the app group group.dev.yldm.kaji and a profile for dev.yldm.kaji.widgets.
+widgets:
+  - kind: agents
+    platforms: [ios, android]
+    name: widgetAgentsName
+    description: widgetAgentsDescription
+    families: [small, medium]
+
+live_activities:
+  enabled: true
 
 android:
   permissions:

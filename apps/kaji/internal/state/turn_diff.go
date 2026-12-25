@@ -3,6 +3,7 @@ package state
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -29,6 +31,23 @@ type TurnDiff struct {
 
 // Running reports that the turn has no end checkpoint yet.
 func (t TurnDiff) Running() bool { return t.ToRef == "" }
+
+func sameTurnDiffs(a, b []TurnDiff) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := a[i], b[i]
+		if x.TurnID != y.TurnID || x.Number != y.Number || x.PromptSeq != y.PromptSeq ||
+			x.Prompt != y.Prompt || x.FromRef != y.FromRef || x.ToRef != y.ToRef {
+			return false
+		}
+		if (x.Stat == nil) != (y.Stat == nil) || (x.Stat != nil && *x.Stat != *y.Stat) {
+			return false
+		}
+	}
+	return true
+}
 
 // TurnDiffs lists the turns of an agent's timeline that have a start checkpoint, newest first. A turn without an end checkpoint is listed only when it is the latest, since only the running turn can still be compared with the working tree.
 func TurnDiffs(rows []protocol.TimelineRow) []TurnDiff {
@@ -120,6 +139,10 @@ type DiffReviewState struct {
 	TurnID *core.Signal[string]
 	// Error is the typed failure of the last diff, such as CHECKPOINT_MISSING; nil when it loaded.
 	Error *core.Signal[*protocol.CheckoutError]
+	// Loading is true from the selection of a workspace until its diff has been read.
+	Loading *core.Signal[bool]
+	// of is the request DiffFiles answers.
+	of protocol.CheckoutDiffRequest
 	// HideTests leaves test files out of the tree and the stacked diffs.
 	HideTests *core.Persisted[bool]
 	// Turns are the selected agent's turns with checkpoints, newest first.
@@ -146,6 +169,7 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 		app:       s,
 		TurnID:    core.NewSignal(cx, ""),
 		Error:     core.NewSignal[*protocol.CheckoutError](cx, nil),
+		Loading:   core.NewSignal(cx, false),
 		HideTests: core.NewPersisted(cx, "kaji.diffHideTests", false, core.PersistOptions{}),
 		collapsed: core.NewPersisted(cx, "kaji.diffCollapsed", map[string]DiffCollapsedScope{}, core.PersistOptions{}),
 		viewed:    core.NewPersisted(cx, "kaji.diffViewed", map[string]DiffViewedMark{}, core.PersistOptions{}),
@@ -165,13 +189,38 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 			s.DiffMode.Set(mode)
 		})
 	})
+	var (
+		cachedAgent         string
+		cachedApplySeq      uint64
+		cachedCheckpointSeq uint64
+		cachedTurns         []TurnDiff
+	)
 	d.Turns = core.NewMemoFunc(cx, func() []TurnDiff {
 		agentID := s.SelectedAgentID.Get()
 		if agentID == "" {
+			cachedAgent = ""
+			cachedTurns = nil
 			return nil
 		}
-		return TurnDiffs(s.TimelineSignal(agentID).Get())
-	}, nil)
+		rows := s.TimelineSignal(agentID).Get()
+		if meta := s.timelineMeta[agentID]; meta != nil && agentID == cachedAgent &&
+			meta.applySeq != cachedApplySeq && meta.checkpointSeq == cachedCheckpointSeq &&
+			meta.slicePtr == sliceDataPtr(rows) && meta.sliceLen == len(rows) {
+			cachedApplySeq = meta.applySeq
+			return cachedTurns
+		}
+		turns := TurnDiffs(rows)
+		cachedAgent = agentID
+		cachedTurns = turns
+		if meta := s.timelineMeta[agentID]; meta != nil {
+			cachedApplySeq = meta.applySeq
+			cachedCheckpointSeq = meta.checkpointSeq
+		} else {
+			cachedApplySeq = 0
+			cachedCheckpointSeq = 0
+		}
+		return turns
+	}, sameTurnDiffs)
 	// A turn that disappears, by a rewind or a switch to another agent, hands the scope back to the latest turn.
 	cx.Effect(func() {
 		turns := d.Turns.Get()
@@ -234,6 +283,46 @@ func (d *DiffReviewState) Request(req protocol.CheckoutDiffRequest) (protocol.Ch
 	}
 	req.FromRef, req.ToRef = t.FromRef, t.ToRef
 	return req, true
+}
+
+// Show puts the answer to req on screen.
+func (d *DiffReviewState) Show(req protocol.CheckoutDiffRequest, resp protocol.CheckoutDiffResponse) {
+	d.of = req
+	d.Loading.Set(false)
+	d.app.DiffFiles.Set(resp.Files)
+	d.Error.Set(resp.Error)
+}
+
+// Shows reports whether the answer to req is on screen.
+func (d *DiffReviewState) Shows(req protocol.CheckoutDiffRequest) bool {
+	return reflect.DeepEqual(d.of, req)
+}
+
+// ReadFailed records that req could not be answered. An answer it had before stays on screen; without one, the pane says why instead of that nothing changed.
+func (d *DiffReviewState) ReadFailed(req protocol.CheckoutDiffRequest, err error) {
+	d.Loading.Set(false)
+	if d.Shows(req) {
+		return
+	}
+	d.of = protocol.CheckoutDiffRequest{}
+	d.app.DiffFiles.Set(nil)
+	d.Error.Set(&protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: locales.DiffReadFailed(d.app.Scope, d.app.failureReason(err))})
+}
+
+// Retry reads the diff again after it failed.
+func (d *DiffReviewState) Retry() {
+	d.clear()
+	if ws := core.Untracked(d.app.Scope, d.app.SelectedWorkspace); ws != nil {
+		d.app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+	}
+}
+
+// clear forgets the diff shown, which another one is about to replace.
+func (d *DiffReviewState) clear() {
+	d.of = protocol.CheckoutDiffRequest{}
+	d.app.DiffFiles.Set(nil)
+	d.Error.Set(nil)
+	d.Loading.Set(true)
 }
 
 // OpenTurn shows one turn's changes in the diff pane, as the chat's turn chip does; "" opens the latest turn.

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,10 +21,30 @@ import (
 
 // ListWorktrees parses `git worktree list --porcelain` for a repository.
 func (s *Service) ListWorktrees(ctx context.Context, cwd string) ([]protocol.WorktreeEntry, error) {
-	if !s.IsGitRepo(ctx, cwd) {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
 		return nil, errors.New("not a git repository")
 	}
-	out, err := runGit(ctx, cwd, "worktree", "list", "--porcelain")
+	if ctx.Err() != nil {
+		return s.listWorktreesUncached(ctx, cwd)
+	}
+	runCtx := context.WithoutCancel(ctx)
+	ch := s.worktreeFlight.DoChan(layout.commonDir, func() (any, error) {
+		return s.listWorktreesUncached(runCtx, layout.topLevel)
+	})
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return slices.Clone(res.Val.([]protocol.WorktreeEntry)), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *Service) listWorktreesUncached(ctx context.Context, cwd string) ([]protocol.WorktreeEntry, error) {
+	out, err := runGit(ctx, cwd, "--no-optional-locks", "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +108,9 @@ func (s *Service) ApplyWorktreeInclude(ctx context.Context, repoRoot, worktreeDi
 		}
 		src := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		dst := filepath.Join(worktreeDir, filepath.FromSlash(rel))
+		if s.ownFile(repoRoot, src) {
+			continue
+		}
 		if err := copyFileRegular(src, dst); err == nil {
 			copied = append(copied, rel)
 		}
@@ -114,45 +138,6 @@ func copyFileRegular(src, dst string) error {
 	defer out.Close()
 	_, err = io.Copy(out, in)
 	return err
-}
-
-// CloneRepo clones a GitHub `owner/repo` shorthand or complete Git URL into targetDir.
-func (s *Service) CloneRepo(ctx context.Context, repo, targetDir, proto string) (string, error) {
-	repo = strings.TrimSpace(repo)
-	if repo == "" {
-		return "", errors.New("repository cannot be empty")
-	}
-	cloneURL := repo
-	if !strings.Contains(repo, "://") && !strings.HasPrefix(repo, "git@") {
-		if strings.EqualFold(proto, "ssh") {
-			cloneURL = "git@github.com:" + strings.TrimSuffix(repo, ".git") + ".git"
-		} else {
-			cloneURL = "https://github.com/" + strings.TrimSuffix(repo, ".git") + ".git"
-		}
-	}
-	if targetDir == "" {
-		base := strings.TrimSuffix(filepath.Base(strings.TrimRight(repo, "/")), ".git")
-		if base == "" || base == "." {
-			base = "repo"
-		}
-		wd, _ := os.Getwd()
-		targetDir = filepath.Join(wd, base)
-	}
-	abs, err := filepath.Abs(targetDir)
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		return "", err
-	}
-	tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(tctx, "git", "clone", cloneURL, abs)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("git clone: %s", strings.TrimSpace(string(out)))
-	}
-	return abs, nil
 }
 
 // ListGitHubPRs lists GitHub pull requests for cwd via `gh pr list`.
@@ -224,23 +209,15 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 
 // SearchGitHubRepos searches GitHub repositories via `gh search repos`.
 func (s *Service) SearchGitHubRepos(ctx context.Context, query string, limit int) ([]protocol.ForgeRepoSummary, error) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil, errors.New("gh CLI not found on PATH")
-	}
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
 	}
-	if limit <= 0 || limit > 30 {
-		limit = 15
-	}
-	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(tctx, "gh", "search", "repos", query, "--limit", strconv.Itoa(limit),
+	limit = pageLimit(limit, 15, 30)
+	out, err := runGHTimeout(ctx, "", 10*time.Second, "search", "repos", query, "--limit", strconv.Itoa(limit),
 		"--json", "fullName,description,url,isPrivate,stargazersCount,updatedAt")
-	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("gh search repos: %w", err)
+		return nil, err
 	}
 	var raw []struct {
 		FullName        string `json:"fullName"`
@@ -270,21 +247,14 @@ func (s *Service) SearchGitHubRepos(ctx context.Context, query string, limit int
 
 // PRChecks fetches detailed CI checks for the current branch or specified GitHub PR number.
 func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protocol.PullRequestInfo, error) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil, errors.New("gh CLI not found on PATH")
-	}
-	tctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
 	args := []string{"pr", "view"}
 	if number > 0 {
 		args = append(args, strconv.Itoa(number))
 	}
 	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,author,statusCheckRollup")
-	cmd := exec.CommandContext(tctx, "gh", args...)
-	cmd.Dir = cwd
-	out, err := cmd.Output()
+	out, err := runGHTimeout(ctx, cwd, 8*time.Second, args...)
 	if err != nil {
-		return nil, fmt.Errorf("gh pr view: %w", err)
+		return nil, err
 	}
 	var raw struct {
 		Number           int    `json:"number"`

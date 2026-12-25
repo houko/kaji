@@ -258,12 +258,16 @@ func resolveUniqueLocalBranchName(ctx context.Context, cwd, candidate string) (s
 	}
 }
 
-// fetchFirstAvailableRef fetches the first of refs that a remote serves into destination and returns that remote's name.
+// fetchFirstAvailableRef fetches remoteRef from the first of remotes that serves it into destination and returns that remote's name. A destination of Kaji's own is overwritten, a branch never is.
 func fetchFirstAvailableRef(ctx context.Context, cwd string, remotes []string, remoteRef, destination string) (string, error) {
+	spec := remoteRef + ":" + destination
+	if !strings.HasPrefix(destination, "refs/heads/") {
+		spec = "+" + spec
+	}
 	var lastErr error
 	for _, remote := range remotes {
 		fctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		_, err := runGit(fctx, cwd, "fetch", remote, "+"+remoteRef+":"+destination, "--force")
+		_, err := runGit(fctx, cwd, "fetch", remote, spec)
 		cancel()
 		if err == nil {
 			return remote, nil
@@ -287,7 +291,7 @@ func ensureLocalBranch(ctx context.Context, cwd, branch string) error {
 		return nil
 	}
 	fctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	_, err := runGit(fctx, cwd, "fetch", "origin", branch+":"+branch)
+	_, err := runGit(fctx, cwd, "fetch", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
 	cancel()
 	if err == nil {
 		return nil
@@ -375,8 +379,8 @@ func (s *Service) CreateWorktreeFromRequest(ctx context.Context, req protocol.Wo
 			return protocol.WorktreeCreateResult{}, err
 		}
 		branch := req.Branch
-		if out, err := runGit(ctx, path, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-			branch = strings.TrimSpace(out)
+		if b := s.CurrentBranch(ctx, path); b != "" {
+			branch = b
 		}
 		return protocol.WorktreeCreateResult{Path: path, Branch: branch, BaseBranch: base}, nil
 	default:
@@ -410,7 +414,7 @@ func (s *Service) checkoutBranchWorktree(ctx context.Context, req protocol.Workt
 		return protocol.WorktreeCreateResult{}, err
 	}
 	if local != branch {
-		args = append(args, "-b", local, "--no-track", dir, branch)
+		args = append(args, "-b", local, "--no-track", dir, "refs/heads/"+branch)
 	} else {
 		args = append(args, dir, branch)
 	}
@@ -480,6 +484,8 @@ func (s *Service) markUntrusted(ctx context.Context, repoRoot, dir string, src *
 	if src == nil {
 		return nil
 	}
+	// The worktree is there now, so a client that goes away must not leave it without its origin.
+	ctx = context.WithoutCancel(ctx)
 	if err := s.SetCheckoutUntrustedSource(ctx, dir, src); err != nil {
 		_, _ = runGit(ctx, repoRoot, "worktree", "remove", "--force", dir)
 		return fmt.Errorf("record untrusted checkout: %w", err)
@@ -487,12 +493,49 @@ func (s *Service) markUntrusted(ctx context.Context, repoRoot, dir string, src *
 	return nil
 }
 
+// checkoutPullRequestWorktree checks out a change request. One whose source names no forge may also be a merge request, or a pull request that gh cannot look up.
 func (s *Service) checkoutPullRequestWorktree(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (protocol.WorktreeCreateResult, error) {
+	anyForge := req.CheckoutSource.Forge == ""
+	if anyForge {
+		if info := s.ForgeInfo(ctx, req.RepoRoot); info != nil && info.ID != "github" {
+			return s.checkoutUnresolvedChangeRequest(ctx, req, number)
+		}
+	}
 	target, err := s.PRCheckoutTarget(ctx, req.RepoRoot, number)
+	if err != nil && anyForge {
+		res, fetchErr := s.checkoutUnresolvedChangeRequest(ctx, req, number)
+		if fetchErr != nil {
+			return res, fmt.Errorf("%w (looking it up: %w)", fetchErr, err)
+		}
+		return res, nil
+	}
 	if err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
 	return s.checkoutPullRequestTarget(ctx, req, target)
+}
+
+// checkoutUnresolvedChangeRequest checks out the head of a change request nothing is known about beyond its number. It may come from a fork, so the checkout is untrusted.
+func (s *Service) checkoutUnresolvedChangeRequest(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (protocol.WorktreeCreateResult, error) {
+	local, forge, err := s.FetchPullRequestHead(ctx, req.RepoRoot, number, req.Branch)
+	if err != nil {
+		return protocol.WorktreeCreateResult{}, err
+	}
+	dir := req.TargetDir
+	if dir == "" {
+		dir = defaultWorktreeDir(req.RepoRoot, local)
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return protocol.WorktreeCreateResult{}, err
+	}
+	if err := s.addWorktree(ctx, req.RepoRoot, dir, local, true, dir, local); err != nil {
+		return protocol.WorktreeCreateResult{}, err
+	}
+	untrusted := &protocol.UntrustedWorkspaceSource{Kind: "change_request", Forge: forge, Number: number, HeadRepository: PullRequestCheckoutTarget{}.HeadRepository()}
+	if err := s.markUntrusted(ctx, req.RepoRoot, dir, untrusted); err != nil {
+		return protocol.WorktreeCreateResult{}, err
+	}
+	return protocol.WorktreeCreateResult{Path: dir, Branch: local, BaseBranch: req.BaseBranch, UntrustedSource: untrusted}, nil
 }
 
 // checkoutPullRequestTarget fetches refs/pull/<n>/head into a local branch, adds a worktree on it, and wires push and upstream so commits land on the PR's head branch (in the fork, for a fork's PR).
@@ -636,7 +679,7 @@ func (s *Service) branchOffPullRequestWorktree(ctx context.Context, req protocol
 	return protocol.WorktreeCreateResult{Path: dir, Branch: branch, BaseBranch: base, UntrustedSource: untrusted}, nil
 }
 
-// ArchiveWorktree removes a worktree's directory and keeps its branch. A worktree with uncommitted or untracked changes, or with gitignored files the main checkout has no copy of, is refused unless force is set, so archiving never loses work by default. The latter refusal is a *protocol.AtRiskLocalFilesError.
+// ArchiveWorktree removes a worktree's directory and keeps its branch. A worktree with uncommitted or untracked changes, with commits only its detached HEAD holds, or with gitignored files the main checkout has no copy of, is refused unless force is set, so archiving never loses work by default. The last refusal is a *protocol.AtRiskLocalFilesError.
 func (s *Service) ArchiveWorktree(ctx context.Context, repoRoot, name string, force bool) (protocol.WorktreeArchiveResult, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -682,6 +725,11 @@ func (s *Service) ArchiveWorktree(ctx context.Context, repoRoot, name string, fo
 		return protocol.WorktreeArchiveResult{}, err
 	}
 	return protocol.WorktreeArchiveResult{Path: match.Path, Branch: match.Branch, RemovedDirectory: true}, nil
+}
+
+// WorktreeDirty reports whether a worktree has work that is not committed, not counting its shared directory links.
+func (s *Service) WorktreeDirty(ctx context.Context, worktreeDir, mainCheckout string) (bool, error) {
+	return s.dirtyIgnoringSharedLinks(ctx, worktreeDir, mainCheckout)
 }
 
 // dirtyIgnoringSharedLinks reports uncommitted or untracked changes in a worktree, not counting shared directory links, which removal unlinks without touching their targets.

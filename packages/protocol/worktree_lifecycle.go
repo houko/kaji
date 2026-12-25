@@ -73,6 +73,13 @@ type WorktreeSharedDirectory struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// ProjectUpdateResponse is the saved project.
+type ProjectUpdateResponse struct {
+	Project
+	// UnlinkedPaths are the shared paths that a worktree made now would get no link to.
+	UnlinkedPaths []WorktreeSharedDirectory `json:"unlinkedPaths,omitempty"`
+}
+
 // Reasons a shared directory entry is not linked into a worktree.
 const (
 	SharedDirSkipUnsafe       = "unsafe_path"
@@ -159,10 +166,12 @@ type WorkspaceArchiveInspectRequest struct {
 	WorkspaceID string `json:"workspaceId"`
 }
 
-// WorkspaceArchiveInspection answers workspace.archive.inspect: what archiving a worktree workspace with removal would delete beyond git's own changes.
+// WorkspaceArchiveInspection answers workspace.archive.inspect: what archiving a worktree workspace with removal would delete.
 type WorkspaceArchiveInspection struct {
 	WorkspaceID string           `json:"workspaceId"`
 	LocalFiles  AtRiskLocalFiles `json:"localFiles"`
+	// UncommittedChanges is set when the worktree holds work git has not committed; removing it is refused without force.
+	UncommittedChanges bool `json:"uncommittedChanges,omitempty"`
 }
 
 // WorktreeRemovalError is a deletion of an archived workspace's worktree that failed. Archiving the workspace again with removeWorktree tries it again.
@@ -194,6 +203,8 @@ type WorkspaceRecoveryState struct {
 	// Reason is one of workspace_not_found, workspace_not_archived, project_not_found, project_directory_missing, workspace_directory_missing.
 	Reason  string `json:"reason,omitempty"`
 	Message string `json:"message,omitempty"`
+	// WorktreeRemovalError is why the archived workspace's worktree is still on disk although it was to be deleted.
+	WorktreeRemovalError *WorktreeRemovalError `json:"worktreeRemovalError,omitempty"`
 }
 
 const (

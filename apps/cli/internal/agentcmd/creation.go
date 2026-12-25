@@ -28,7 +28,7 @@ func NewCreationCmd() *cobra.Command {
 			}
 			timeout := 10 * time.Second
 			if follow {
-				timeout = 10 * time.Minute
+				timeout = cmdutil.WorktreeTimeout
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()
@@ -38,7 +38,7 @@ func NewCreationCmd() *cobra.Command {
 					if snap.Kind != kind || snap.IdempotencyKey != args[1] {
 						return
 					}
-					if !cmdutil.FlagJSONOut {
+					if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
 						printCreationProgress(snap)
 					}
 					if snap.Phase.Terminal() {
@@ -62,7 +62,7 @@ func NewCreationCmd() *cobra.Command {
 			}
 			fromEvent := false
 			if follow && !snap.Phase.Terminal() {
-				if !cmdutil.FlagJSONOut {
+				if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
 					printCreationProgress(*snap)
 				}
 				select {
@@ -83,6 +83,7 @@ func NewCreationCmd() *cobra.Command {
 	}
 	status.Flags().BoolVarP(&follow, "follow", "f", false, "Wait until the creation completes or fails")
 	cmd.AddCommand(status)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 

@@ -29,7 +29,7 @@ func TestFinishedTurnHandsBackTheMessagesNobodyRead(t *testing.T) {
 	if err := json.Unmarshal(raw, &log); err != nil {
 		t.Fatal(err)
 	}
-	if len(log) != 1 || log[0].Result == nil || !slices.Equal(log[0].Result.Undelivered, []string{"one", "two", "three"}) {
+	if len(log) != 1 || log[0].result() == nil || !slices.Equal(log[0].result().Undelivered, []string{"one", "two", "three"}) {
 		t.Fatalf("log = %s", raw)
 	}
 	if err := w.steer(steerParams{TurnID: turn.id, Text: "four"}); err == nil {

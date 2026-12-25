@@ -7,16 +7,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"github.com/yldm-ai/kaji/packages/daemon/ports"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"mvdan.cc/sh/v3/syntax"
 )
 
 // handleOrcaSessionRPC implements Orca-inspired ADE backend RPCs:
@@ -32,24 +34,12 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgWorkspaceBoardStatusResp, sm.RequestID, nil, err)
 			return true
 		}
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			if err == nil {
-				err = fmt.Errorf("workspace %q not found", req.WorkspaceID)
-			}
-			d.sendSessionReply(client, protocol.MsgWorkspaceBoardStatusResp, sm.RequestID, nil, err)
-			return true
-		}
 		switch req.Status {
 		case protocol.BoardTodo, protocol.BoardInProgress, protocol.BoardInReview, protocol.BoardDone:
-			ws.BoardStatus = req.Status
 		default:
-			ws.BoardStatus = protocol.BoardInProgress
+			req.Status = protocol.BoardInProgress
 		}
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.changeWorkspace(req.WorkspaceID, func(ws *protocol.Workspace) { ws.BoardStatus = req.Status })
 		d.sendSessionReply(client, protocol.MsgWorkspaceBoardStatusResp, sm.RequestID, saved, err)
 		return true
 
@@ -66,14 +56,18 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			return true
 		}
 		merged := d.mergedWorkspaceEnv(ws.ID, ws.Cwd)
-		dotEnvPath := ""
+		dotEnvPath, dotEnvError := "", ""
 		if ws.Cwd != "" {
 			dotEnvPath = filepath.Join(ws.Cwd, ".env")
+			if _, err := readDotEnvFile(dotEnvPath); err != nil {
+				dotEnvError = err.Error()
+			}
 		}
 		d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, protocol.WorkspaceEnvResponse{
 			WorkspaceID: ws.ID,
 			Env:         merged,
 			DotEnvPath:  dotEnvPath,
+			DotEnvError: dotEnvError,
 			Secrets:     d.effectiveSecretNames(client, ws.ID),
 		}, nil)
 		return true
@@ -84,41 +78,11 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, err)
 			return true
 		}
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			if err == nil {
-				err = fmt.Errorf("workspace %q not found", req.WorkspaceID)
-			}
-			d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, err)
-			return true
+		env, err := d.setWorkspaceEnv(req)
+		if err == nil {
+			env.Secrets = d.effectiveSecretNames(client, env.WorkspaceID)
 		}
-		clean := make(map[string]string, len(req.Env))
-		for k, v := range req.Env {
-			k = strings.TrimSpace(k)
-			if k != "" {
-				clean[k] = v
-			}
-		}
-		ws.Env = clean
-		saved, err := d.store.SaveWorkspace(ws)
-		if err != nil {
-			d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, err)
-			return true
-		}
-		dotEnvPath := ""
-		if saved.Cwd != "" {
-			dotEnvPath = filepath.Join(saved.Cwd, ".env")
-			if req.SyncDotEnv {
-				_ = writeDotEnvFile(dotEnvPath, clean)
-			}
-		}
-		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, protocol.WorkspaceEnvResponse{
-			WorkspaceID: saved.ID,
-			Env:         clean,
-			DotEnvPath:  dotEnvPath,
-			Secrets:     d.effectiveSecretNames(client, saved.ID),
-		}, nil)
+		d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, env, err)
 		return true
 
 	// --- Live Listening Ports Scanner ---
@@ -227,6 +191,93 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 	return d.handleWorkspaceShellRPC(ctx, client, sm)
 }
 
+// envEdits serializes changes of variables, so two made at the same time both last, also in a .env file that two workspaces share.
+var envEdits sync.Mutex
+
+// setWorkspaceEnv gives a workspace the variables of req, or changes only req.Names, in Kaji or with SyncDotEnv in its .env file.
+func (d *Daemon) setWorkspaceEnv(req protocol.WorkspaceEnvRequest) (protocol.WorkspaceEnvResponse, error) {
+	envEdits.Lock()
+	defer envEdits.Unlock()
+	ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+	if err == nil && !ok {
+		err = fmt.Errorf("workspace %q not found", req.WorkspaceID)
+	}
+	if err != nil {
+		return protocol.WorkspaceEnvResponse{}, err
+	}
+	current := d.mergedWorkspaceEnv(ws.ID, ws.Cwd)
+	wanted := req.Env
+	if len(req.Names) > 0 {
+		wanted = map[string]string{}
+		if req.SyncDotEnv {
+			maps.Copy(wanted, current)
+		} else {
+			maps.Copy(wanted, ws.Env)
+		}
+		for _, name := range req.Names {
+			if value, ok := req.Env[name]; ok {
+				wanted[name] = value
+			} else {
+				delete(wanted, name)
+			}
+		}
+	}
+	clean := make(map[string]string, len(wanted))
+	for k, v := range wanted {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			continue
+		}
+		// A bad name that is there already must not block every other change.
+		if _, known := current[k]; !known && !envNameRe.MatchString(k) {
+			return protocol.WorkspaceEnvResponse{}, fmt.Errorf("%q is not a valid variable name: use letters, digits and _, and no digit first", k)
+		}
+		clean[k] = v
+	}
+	kept := clean
+	dotEnvPath := ""
+	var dotEnvErr error
+	if ws.Cwd != "" {
+		dotEnvPath = filepath.Join(ws.Cwd, ".env")
+		if req.SyncDotEnv {
+			var inFile map[string]string
+			if inFile, dotEnvErr = readDotEnvFile(dotEnvPath); dotEnvErr == nil {
+				dotEnvErr = writeDotEnvFile(dotEnvPath, clean)
+			}
+			// A second copy here would win over later edits of the file.
+			if dotEnvErr == nil {
+				kept = nil
+			} else {
+				maps.DeleteFunc(kept, func(k, v string) bool { cur, ok := inFile[k]; return ok && cur == v })
+			}
+		}
+	}
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.Env = kept })
+	if err != nil {
+		return protocol.WorkspaceEnvResponse{}, err
+	}
+	if dotEnvErr != nil {
+		return protocol.WorkspaceEnvResponse{}, fmt.Errorf("the variables are saved, but .env is not: %w", dotEnvErr)
+	}
+	return protocol.WorkspaceEnvResponse{WorkspaceID: saved.ID, Env: d.mergedWorkspaceEnv(saved.ID, saved.Cwd), DotEnvPath: dotEnvPath}, nil
+}
+
+// changeWorkspace changes the latest saved record of a workspace and announces it, so that changes of different fields made at the same time all last. change runs under the store lock and must not call the store.
+func (d *Daemon) changeWorkspace(id string, change func(ws *protocol.Workspace)) (protocol.Workspace, error) {
+	saved, ok, err := d.store.UpdateWorkspace(id, func(ws *protocol.Workspace) bool {
+		change(ws)
+		return true
+	})
+	if err != nil {
+		return saved, err
+	}
+	if !ok {
+		return saved, fmt.Errorf("workspace %q not found", id)
+	}
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	return saved, nil
+}
+
 func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {
 	merged := make(map[string]string)
 	if cwd == "" && workspaceID != "" {
@@ -249,36 +300,30 @@ func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {
 	return merged
 }
 
+var envNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 // parseDotEnvFile reads a workspace .env file with dotenv rules: `export` prefixes, inline `# comments`, single and double quotes, `\n` escapes and multi-line values in double quotes. A missing or malformed file contributes no variables.
 func parseDotEnvFile(path string) map[string]string {
-	env, err := godotenv.Read(path)
-	if err != nil {
-		return nil
-	}
+	env, _ := readDotEnvFile(path)
 	return env
 }
 
-// writeDotEnvFile writes env as a .env file that parseDotEnvFile reads back, keeping it private to the owner. A value a POSIX shell reads literally (no spaces, quotes, `$`, `#` or escapes) is written bare, as .env files are often sourced by shells; any other value gets godotenv's escaped double-quoted form.
-func writeDotEnvFile(path string, env map[string]string) error {
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
+// readDotEnvFile is parseDotEnvFile for callers that must know whether the file was understood. A missing file is no error.
+func readDotEnvFile(path string) (map[string]string, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	sort.Strings(keys)
-	var b strings.Builder
-	for _, k := range keys {
-		v := env[k]
-		if q, err := syntax.Quote(v, syntax.LangPOSIX); err == nil && q == v {
-			fmt.Fprintf(&b, "%s=%s\n", k, v)
-			continue
-		}
-		line, err := godotenv.Marshal(map[string]string{k: v})
-		if err != nil {
-			return err
-		}
-		b.WriteString(line + "\n")
+	if err != nil {
+		return nil, err
 	}
-	return os.WriteFile(path, []byte(b.String()), 0o600)
+	env, err := godotenv.UnmarshalBytes(b)
+	// godotenv reads a last line that has neither a separator nor a newline as a variable without a name.
+	if _, nameless := env[""]; err != nil || nameless {
+		// godotenv's error quotes the rest of the file, secrets included.
+		return nil, errors.New(".env has a line that is not NAME=value or has an unclosed quote")
+	}
+	return env, nil
 }
 
 func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunchRequest) (protocol.ArenaLaunchResponse, error) {
@@ -319,9 +364,23 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 	if baseTitle == "" {
 		baseTitle = filepath.Base(baseCwd)
 	}
-	isGit := d.git.IsGitRepo(ctx, baseCwd)
-	if isGit && baseBranch == "" {
+	// The lanes branch off the project's checkout, or off baseCwd, which becomes a project of its own.
+	repo := baseCwd
+	if proj, ok, _ := d.store.GetProject(projectID); ok {
+		repo = proj.Path
+	}
+	if !d.git.IsGitRepo(ctx, repo) {
+		return protocol.ArenaLaunchResponse{}, fmt.Errorf("%s is not a Git repository, and an arena gives each agent its own worktree", repo)
+	}
+	if baseBranch == "" {
 		baseBranch = d.git.DefaultBranch(ctx, baseCwd)
+	}
+	// Checked before any lane exists: a lane without an agent could not be started with a corrected provider under the same key.
+	for i, slot := range req.Slots {
+		slot.Provider = nonEmptyStr(strings.TrimSpace(slot.Provider), "demo")
+		if _, ok := d.providers.Get(slot.Provider); !ok {
+			return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d: unknown provider %q", i+1, slot.Provider)
+		}
 	}
 
 	key := strings.TrimSpace(req.IdempotencyKey)
@@ -352,12 +411,12 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 		}
 		branch := fmt.Sprintf("arena/%s-%d", groupID[len("arena-"):], i+1)
 
-		laneResp, err := d.createGroupedWorkspace(ctx, nil, protocol.CreateWorkspaceRequest{
+		lane := protocol.CreateWorkspaceRequest{
 			IdempotencyKey: fmt.Sprintf("%s-%d", groupID, i+1),
 			ProjectID:      projectID,
 			Cwd:            baseCwd,
 			Title:          fmt.Sprintf("%s · %s", baseTitle, label),
-			CreateWorktree: isGit,
+			CreateWorktree: true,
 			BranchName:     branch,
 			BaseBranch:     baseBranch,
 			InitialAgent: &protocol.AgentConfig{
@@ -369,12 +428,20 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 				Title:          label,
 			},
 			InitialPrompt: prompt, InitialAttachments: req.Attachments,
-		}, groupID)
+		}
+		// What the base workspace adds may change before a rerun: it can be renamed, or opened only after a launch from its folder.
+		asked := lane
+		asked.ProjectID, asked.Title, asked.BaseBranch = "", strings.TrimSpace(req.Title), strings.TrimSpace(req.BaseBranch)
+		laneResp, err := d.createGroupedWorkspace(ctx, nil, lane, asked, groupID)
+		if conflict := (creationKeyConflictError{}); errors.As(err, &conflict) {
+			return protocol.ArenaLaunchResponse{}, fmt.Errorf("the idempotency key %s belongs to an arena that was launched with another prompt, folder or set of agents: use another key", key)
+		}
 		if err != nil {
 			if !keyed {
 				return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d (%s): %w", i+1, label, err)
 			}
-			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: err.Error()})
+			final := laneResp.Creation != nil && laneResp.Creation.OutcomeUnknown
+			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: err.Error(), Final: final})
 			continue
 		}
 		// Replays must not roll back a rename, an archive or the agent's live state.
@@ -383,7 +450,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 			return protocol.ArenaLaunchResponse{}, lookupErr
 		}
 		if !ok {
-			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: "created workspace is no longer available"})
+			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: "created workspace is no longer available", Final: true})
 			continue
 		}
 		if laneResp.Agent != nil {
@@ -427,17 +494,48 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 
 	// If this is a real git worktree with an original repository root, merge the winning branch back.
 	if winner.Kind == protocol.WorkspaceKindWorktree && targetCwd != "" && winner.Branch != "" {
-		if _, err := d.git.MergeBranch(ctx, targetCwd, winner.Branch); err != nil {
-			return protocol.ArenaAdoptResponse{}, fmt.Errorf("merge winning branch %q into %s: %w", winner.Branch, targetCwd, err)
+		if !isDir(winner.Cwd) {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has no folder any more, %s is gone: recreate it with kaji workspace restore %s first", winner.Title, winner.Cwd, winner.ID)
 		}
-		resp.Message = fmt.Sprintf("Merged %s into %s", winner.Branch, filepath.Base(targetCwd))
+		// Merging takes commits only, and archiving the other lanes leaves nothing to compare with.
+		dirty, err := d.git.WorktreeDirty(ctx, winner.Cwd, targetCwd)
+		if err != nil {
+			return protocol.ArenaAdoptResponse{}, err
+		}
+		if dirty {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has uncommitted changes, which would not be merged: commit them first", winner.Title)
+		}
+		// The agent may have switched to a branch of its own or renamed the lane's, so the branch to merge is the one checked out.
+		branch := d.git.CurrentBranch(ctx, winner.Cwd)
+		if branch == "" {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has no branch checked out in %s: check out the one to merge first", winner.Title, winner.Cwd)
+		}
+		if branch != winner.Branch && d.git.LocalBranchExists(ctx, targetCwd, winner.Branch) && !d.git.IsAncestor(ctx, targetCwd, "refs/heads/"+winner.Branch, "refs/heads/"+branch) {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has %s checked out, which lacks commits of its branch %s: merge one into the other first", winner.Title, branch, winner.Branch)
+		}
+		if d.git.IsAncestor(ctx, targetCwd, "refs/heads/"+branch, "HEAD") {
+			// A lane that only took over newer commits of the target has left its start as well.
+			if winner.ArenaStart == "" || d.git.BranchCommit(ctx, targetCwd, branch) == winner.ArenaStart || !d.git.HasOwnWork(ctx, winner.Cwd) {
+				return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has nothing to merge: %s has no commit that %s lacks", winner.Title, branch, targetCwd)
+			}
+			if d.git.CurrentBranch(ctx, targetCwd) == "" {
+				return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has %s merged into a commit, but no branch checked out that would keep it: check out the one to merge into first", targetCwd, branch)
+			}
+			// Merged before, by an adoption that kept the other lanes or by hand: the rest of the adoption is still to do.
+			resp.Message = fmt.Sprintf("%s was already merged into %s", branch, filepath.Base(targetCwd))
+		} else {
+			if _, err := d.git.MergeBranch(ctx, targetCwd, branch); err != nil {
+				return protocol.ArenaAdoptResponse{}, fmt.Errorf("merge winning branch %q into %s: %w", branch, targetCwd, err)
+			}
+			resp.Message = fmt.Sprintf("Merged %s into %s", branch, filepath.Base(targetCwd))
+		}
+		resp.MergedBranch = branch
 	} else {
 		resp.Message = fmt.Sprintf("Adopted %s as winner", winner.Title)
 	}
 
-	winner.BoardStatus = protocol.BoardDone
-	if saved, err := d.store.SaveWorkspace(winner); err == nil {
-		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	if _, err := d.changeWorkspace(winner.ID, func(ws *protocol.Workspace) { ws.BoardStatus = protocol.BoardDone }); err != nil {
+		d.logger().Warn("arena winner not moved to done", "workspace", winner.ID, "err", err)
 	}
 
 	// Optionally archive competing workspaces in the same Arena group.

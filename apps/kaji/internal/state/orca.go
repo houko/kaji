@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -41,21 +42,27 @@ func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.Workspac
 	if ws.BoardStatus != "" {
 		return ws.BoardStatus
 	}
-	hasRunning := false
-	hasAttention := false
-	hasCompleted := false
-	for _, a := range s.Agents.GetUntracked() {
-		if a.WorkspaceID != ws.ID || a.Archived {
-			continue
+	var hasRunning, hasAttention, hasCompleted bool
+	if s.wsAgentSummary != nil && s.Scope != nil {
+		idx := core.Untracked(s.Scope, s.wsAgentSummary.Get)
+		if st, ok := idx.byWS[ws.ID]; ok {
+			hasAttention, hasRunning, hasCompleted = st.hasAttention, st.hasRunning, st.hasCompleted
 		}
-		if protocol.AgentNeedsInput(a) {
-			hasAttention = true
-		}
-		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
-			hasRunning = true
-		}
-		if a.LastSequence > 0 && a.Status == protocol.AgentStatusIdle {
-			hasCompleted = true
+	} else {
+		for i := range s.Agents.GetUntracked() {
+			a := &s.Agents.GetUntracked()[i]
+			if a.WorkspaceID != ws.ID || a.Archived {
+				continue
+			}
+			if protocol.AgentNeedsInput(*a) {
+				hasAttention = true
+			}
+			if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+				hasRunning = true
+			}
+			if a.LastSequence > 0 && a.Status == protocol.AgentStatusIdle {
+				hasCompleted = true
+			}
 		}
 	}
 	if hasAttention {
@@ -147,19 +154,37 @@ func (s *AppState) RefreshWorkspaceEnv(workspaceID string) {
 	}()
 }
 
-// SaveWorkspaceEnv persists per-workspace environment variables and optionally syncs .env on disk.
-func (s *AppState) SaveWorkspaceEnv(workspaceID string, env map[string]string, syncDotEnv bool) {
+// SaveWorkspaceEnv gives the workspace's variable key a value, or removes it when value is nil. It keeps the variables in Kaji, or writes them to the .env file with syncDotEnv.
+func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *string, syncDotEnv bool) {
 	cl := s.Client()
-	if cl == nil || workspaceID == "" {
+	if cl == nil || ws.ID == "" {
 		return
 	}
+	env := map[string]string{}
+	maps.Copy(env, ws.Env)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if syncDotEnv {
+			// An older daemon replaces the file, so start from what it holds now, not from what the pane last showed.
+			cur, err := cl.GetWorkspaceEnv(ctx, ws.ID)
+			if err != nil {
+				s.Scope.Post(func() { s.NotifyError(err.Error()) })
+				return
+			}
+			clear(env)
+			maps.Copy(env, cur.Env)
+		}
+		if value != nil {
+			env[key] = *value
+		} else {
+			delete(env, key)
+		}
 		resp, err := cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{
-			WorkspaceID: workspaceID,
+			WorkspaceID: ws.ID,
 			Env:         env,
 			SyncDotEnv:  syncDotEnv,
+			Names:       []string{key},
 		})
 		if err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })

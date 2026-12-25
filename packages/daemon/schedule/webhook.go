@@ -51,8 +51,33 @@ type webhookSignature struct {
 	tolerance       time.Duration
 }
 
+type pathStep struct {
+	key   string
+	index int // -1 when not indexing an array
+}
+
+func parseJSONPath(path string) []pathStep {
+	parts := strings.Split(path, ".")
+	steps := make([]pathStep, len(parts))
+	for i, part := range parts {
+		key, idx := part, -1
+		if open := strings.IndexByte(part, '['); open > 0 && strings.HasSuffix(part, "]") {
+			if n, err := strconv.Atoi(part[open+1 : len(part)-1]); err == nil && n >= 0 {
+				key = part[:open]
+				idx = n
+			}
+		}
+		steps[i] = pathStep{key: key, index: idx}
+	}
+	return steps
+}
+
 // webhookSource is where one field is read: a request header or a dotted JSON path in the body such as "pull_request.head.sha" or "check_suite.pull_requests[0].number".
-type webhookSource struct{ header, body string }
+type webhookSource struct {
+	header string
+	body   string
+	steps  []pathStep
+}
 
 type webhookPreset struct {
 	id        string
@@ -75,7 +100,7 @@ const (
 )
 
 func fromHeader(h string) webhookSource { return webhookSource{header: h} }
-func fromBody(p string) webhookSource   { return webhookSource{body: p} }
+func fromBody(p string) webhookSource   { return webhookSource{body: p, steps: parseJSONPath(p)} }
 
 var webhookPresets = map[string]webhookPreset{
 	protocol.WebhookPresetGitHub: {
@@ -161,17 +186,27 @@ func VerifyWebhook(preset, secret string, h http.Header, payload []byte, now tim
 		if math.Abs(now.Sub(time.Unix(sec, 0)).Seconds()) > sig.tolerance.Seconds() {
 			return errWebhookStale
 		}
-		mac.Write([]byte(ts + "."))
+		mac.Write([]byte(ts))
+		mac.Write([]byte{'.'})
 	}
 	mac.Write(payload)
+	var sum [sha256.Size]byte
+	expected := mac.Sum(sum[:0])
+	if len(got) == sha256.Size*2 {
+		var want [sha256.Size]byte
+		if _, err := hex.Decode(want[:], []byte(got)); err != nil || !hmac.Equal(expected, want[:]) {
+			return errWebhookBadSignature
+		}
+		return nil
+	}
 	want, err := hex.DecodeString(got)
-	if err != nil || !hmac.Equal(mac.Sum(nil), want) {
+	if err != nil || !hmac.Equal(expected, want) {
 		return errWebhookBadSignature
 	}
 	return nil
 }
 
-// SignWebhook computes the signature header value a sender using preset would send; tests use it to sign their deliveries. timestamp is ignored by presets that do not sign one.
+// SignWebhook computes the signature header value a sender using preset would send; the daemon signs its own event webhook with it. timestamp is ignored by presets that do not sign one.
 func SignWebhook(preset, secret string, payload []byte, timestamp int64) (headerName, value string) {
 	p := webhookPresets[preset]
 	if p.signature.token {
@@ -179,10 +214,18 @@ func SignWebhook(preset, secret string, payload []byte, timestamp int64) (header
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	if p.signature.timestampHeader != "" {
-		mac.Write([]byte(strconv.FormatInt(timestamp, 10) + "."))
+		var tsBuf [32]byte
+		tsBytes := strconv.AppendInt(tsBuf[:0], timestamp, 10)
+		tsBytes = append(tsBytes, '.')
+		mac.Write(tsBytes)
 	}
 	mac.Write(payload)
-	return p.signature.header, p.signature.prefix + hex.EncodeToString(mac.Sum(nil))
+	var sum [sha256.Size]byte
+	digest := mac.Sum(sum[:0])
+	var out [64 + sha256.Size*2]byte
+	n := copy(out[:], p.signature.prefix)
+	hex.Encode(out[n:n+sha256.Size*2], digest)
+	return p.signature.header, string(out[:n+sha256.Size*2])
 }
 
 // WebhookTimestampHeader names the header that carries the signed timestamp of preset, or "" when it signs none.
@@ -194,7 +237,7 @@ func WebhookTimestampHeader(preset string) string {
 func ExtractWebhookEvent(preset string, h http.Header, payload []byte, now time.Time) protocol.ScheduleRunTrigger {
 	p := webhookPresets[preset]
 	var doc any
-	if json.Unmarshal(payload, &doc) != nil {
+	if len(payload) > 0 && json.Unmarshal(payload, &doc) != nil {
 		doc = nil
 	}
 	read := func(name string) string {
@@ -203,7 +246,10 @@ func ExtractWebhookEvent(preset string, h http.Header, payload []byte, now time.
 			if src.header != "" {
 				v = h.Get(src.header)
 			} else {
-				v = jsonPathString(doc, src.body)
+				v = jsonPathSteps(doc, src.steps)
+			}
+			if v == "" {
+				continue
 			}
 			if v = cleanWebhookValue(v); v != "" {
 				return v
@@ -237,28 +283,25 @@ func IsWebhookPing(preset string, t protocol.ScheduleRunTrigger) bool {
 	return false
 }
 
-var jsonPathIndex = regexp.MustCompile(`^([A-Za-z0-9_]+)\[(\d{1,3})\]$`)
-
 // jsonPathString resolves a dotted path with optional [n] indexes to a string, number or boolean value.
 func jsonPathString(doc any, path string) string {
+	return jsonPathSteps(doc, parseJSONPath(path))
+}
+
+func jsonPathSteps(doc any, steps []pathStep) string {
 	cur := doc
-	for _, part := range strings.Split(path, ".") {
-		key, idx := part, -1
-		if m := jsonPathIndex.FindStringSubmatch(part); m != nil {
-			key = m[1]
-			idx, _ = strconv.Atoi(m[2])
-		}
+	for _, st := range steps {
 		obj, ok := cur.(map[string]any)
 		if !ok {
 			return ""
 		}
-		cur = obj[key]
-		if idx >= 0 {
+		cur = obj[st.key]
+		if st.index >= 0 {
 			arr, ok := cur.([]any)
-			if !ok || idx >= len(arr) {
+			if !ok || st.index >= len(arr) {
 				return ""
 			}
-			cur = arr[idx]
+			cur = arr[st.index]
 		}
 	}
 	switch v := cur.(type) {
@@ -278,17 +321,59 @@ func jsonPathString(doc any, path string) string {
 // credentialValue matches values that look like credentials (bearer and basic authorization, GitHub, GitLab, Slack, OpenAI-style and AWS keys), which are redacted before anything reaches a prompt or the run history.
 var credentialValue = regexp.MustCompile(`(?i)\b(?:bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{8,}|\b(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|AKIA)[A-Za-z0-9_-]{8,}`)
 
+// mayContainCredential is an exact necessary-condition pre-filter for credentialValue:
+// every match is at least 11 bytes long and contains whitespace, '_', '-', or case-insensitive "ak".
+func mayContainCredential(v string) bool {
+	if len(v) < 11 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		switch c {
+		case ' ', '\t', '_', '-':
+			return true
+		case 'a', 'A':
+			if i+1 < len(v) && (v[i+1] == 'k' || v[i+1] == 'K') {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // cleanWebhookValue makes one sender-supplied value safe to show and to put into a prompt: a single line without control characters, credentials redacted, at most webhookFieldLimit runes.
 func cleanWebhookValue(v string) string {
-	v = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
-			return ' '
+	if v == "" {
+		return ""
+	}
+	needsMap := false
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c < 0x20 || c >= 0x7f {
+			needsMap = true
+			break
 		}
-		return r
-	}, v)
-	v = strings.TrimSpace(credentialValue.ReplaceAllString(v, "[redacted]"))
-	if r := []rune(v); len(r) > webhookFieldLimit {
-		v = string(r[:webhookFieldLimit]) + "…"
+	}
+	if needsMap {
+		v = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+				return ' '
+			}
+			return r
+		}, v)
+	}
+	if mayContainCredential(v) {
+		v = credentialValue.ReplaceAllString(v, "[redacted]")
+	}
+	v = strings.TrimSpace(v)
+	if len(v) > webhookFieldLimit {
+		count := 0
+		for idx := range v {
+			if count == webhookFieldLimit {
+				return v[:idx] + "…"
+			}
+			count++
+		}
 	}
 	return v
 }
@@ -359,6 +444,7 @@ type WebhookAdmission struct {
 	mu        sync.Mutex
 	global    *rate.Limiter
 	endpoints map[string]*rate.Limiter
+	lastSweep time.Time
 	now       func() time.Time
 }
 
@@ -377,11 +463,14 @@ func (a *WebhookAdmission) Allow(endpointID string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
-	for id, l := range a.endpoints {
-		// A full bucket is the state a new one starts in, so an idle endpoint needs no entry.
-		if id != endpointID && l.TokensAt(now) >= float64(l.Burst()) {
-			delete(a.endpoints, id)
+	if a.lastSweep.IsZero() || now.Sub(a.lastSweep) >= time.Minute || now.Before(a.lastSweep) {
+		for id, l := range a.endpoints {
+			// A full bucket is the state a new one starts in, so an idle endpoint needs no entry.
+			if id != endpointID && l.TokensAt(now) >= float64(l.Burst()) {
+				delete(a.endpoints, id)
+			}
 		}
+		a.lastSweep = now
 	}
 	l := a.endpoints[endpointID]
 	if l == nil {

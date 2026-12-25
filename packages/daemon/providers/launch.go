@@ -37,6 +37,14 @@ func (l LaunchOverride) resolve(confBinary, defaultBinary string) (bin string, p
 	return path, nil, found
 }
 
+// resolveBinary resolves only the executable path without cloning prefix arguments.
+func (l LaunchOverride) resolveBinary(confBinary, defaultBinary string) (bin string, ok bool) {
+	if len(l.Command) > 0 {
+		return lookupBinary(expandHome(l.Command[0]), "")
+	}
+	return lookupBinary(confBinary, defaultBinary)
+}
+
 // apply adds the profile environment on top of the command's environment (or the daemon's when unset).
 func (l LaunchOverride) apply(cmd *exec.Cmd) {
 	if len(l.Env) > 0 {

@@ -3,12 +3,10 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -95,20 +93,8 @@ func RestoreGitCheckpoint(cwd, ref string) error {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(ref) == "" {
 		return errors.New("checkpoint ref unavailable for this turn")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	// Overlay mode keeps files the checkpoint lacks; restoring only the worktree keeps a checkpoint's untracked files untracked instead of staging them.
-	cmd := exec.CommandContext(ctx, "git", "restore", "--source="+ref, "--worktree", "--overlay", "--", ".")
-	cmd.Dir = cwd
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return fmt.Errorf("restore checkpoint %s: %s", ref[:min(8, len(ref))], msg)
+	if err := git.RestoreSnapshot(context.Background(), cwd, ref); err != nil {
+		return fmt.Errorf("restore checkpoint %s: %w", ref[:min(8, len(ref))], err)
 	}
 	return nil
 }

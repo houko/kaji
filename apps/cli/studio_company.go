@@ -39,7 +39,7 @@ func newStudioOrderCmd() *cobra.Command {
 			if o.Heads, err = protocol.ParseStudioHeads(strings.Join(heads, ",")); err != nil {
 				return err
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				b, err := cl.GetBot(ctx, bot)
 				if err != nil {
 					return err
@@ -47,6 +47,13 @@ func newStudioOrderCmd() *cobra.Command {
 				o.BotID = b.ID
 				if o.ProjectID, err = studioProject(ctx, cl, project); err != nil {
 					return err
+				}
+				for room, head := range o.Heads {
+					head.Provider = strings.ToLower(head.Provider)
+					if err := cmdutil.CheckProviderAndModel(ctx, cl, head.Provider, head.Model, ""); err != nil {
+						return err
+					}
+					o.Heads[room] = head
 				}
 				item, err := cl.StudioOrder(ctx, o)
 				if err != nil {
@@ -96,14 +103,7 @@ func studioProject(ctx context.Context, cl *client.Client, explicit string) (str
 		}
 		return matchProject(projects, explicit)
 	}
-	ws, err := cmdutil.ResolveCurrentWorkspace(ctx, cl, "")
-	if err != nil {
-		return "", fmt.Errorf("%w, or pass --project", err)
-	}
-	if ws.ProjectID == "" {
-		return "", fmt.Errorf("workspace %s has no project; pass --project", ws.ID)
-	}
-	return ws.ProjectID, nil
+	return cmdutil.CurrentProjectID(ctx, cl)
 }
 
 // matchProject finds a project by ID, directory or name.
@@ -285,16 +285,22 @@ func newStudioOperationsCmd() *cobra.Command {
 					today := op.Ledger.Days[op.Today]
 					month, daily := studioLimitText(op.Limits)
 					fmt.Printf("Today:  %d turns (limit: %s)\n", today, daily)
-					fmt.Printf("Month:  $%.2f, %d turns (limit: %s)\n", op.Ledger.Total.USD, op.Ledger.Total.Turns, month)
-					if len(op.Attention) == 0 {
-						return
+					fmt.Printf("Month:  $%.2f, %d turns%s (limit: %s)\n", op.Ledger.Total.USD, op.Ledger.Total.Turns, studioUnpriced(op.Ledger.Total), month)
+					printStudioDepartments(op)
+					printStudioFindings("", op.Attention)
+					// Minutes lists all open work; what needs the owner is already above.
+					attentionIDs := make(map[string]struct{}, len(op.Attention))
+					for _, a := range op.Attention {
+						attentionIDs[a.ItemID] = struct{}{}
 					}
-					rows := make([][]string, 0, len(op.Attention))
-					for _, f := range op.Attention {
-						rows = append(rows, []string{f.ItemID, f.Kind, cmdutil.FirstLine(f.Title), cmdutil.FirstLine(f.Detail)})
+					underWay := make([]protocol.StudioFinding, 0, len(op.Minutes))
+					for _, f := range op.Minutes {
+						if _, shown := attentionIDs[f.ItemID]; !shown {
+							underWay = append(underWay, f)
+						}
 					}
-					fmt.Println()
-					cmdutil.PrintTable([]string{"ITEM", "KIND", "TITLE", "DETAIL"}, rows)
+					printStudioFindings("Under way", underWay)
+					printStudioFindings("Knowledge", op.Knowledge)
 				})
 				return nil
 			})

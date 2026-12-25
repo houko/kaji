@@ -207,6 +207,10 @@ func (m *Manager) SetGoal(req protocol.AgentGoalSetRequest) (protocol.AgentSnaps
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q is archived or closed", req.AgentID)
 	}
+	if err := movePromptErrLocked(la); err != nil {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, err
+	}
 	la.snap.Goal = &protocol.AgentGoal{
 		Objective:       objective,
 		Status:          protocol.GoalActive,
@@ -531,7 +535,7 @@ func (m *Manager) recordGoalAchieved(snap protocol.AgentSnapshot, turnID string,
 
 // turnReplyText joins the assistant replies of turn turnID, where the goal verdict is read from.
 func (m *Manager) turnReplyText(agentID, turnID string) string {
-	rows, _, err := m.store.FetchTimelineTail(agentID, 500, false)
+	rows, err := m.store.TurnRows(agentID, turnID)
 	if err != nil {
 		return ""
 	}
@@ -559,6 +563,9 @@ func goalRowLine(item protocol.TimelineItem, limit int) string {
 
 // markToolUse records that the running turn called a tool.
 func (s *managerSink) markToolUse() {
+	if s.toolUseMarked.Load() || !s.toolUseMarked.CompareAndSwap(false, true) {
+		return
+	}
 	s.la.mu.Lock()
 	s.la.goal.toolUse = true
 	s.la.mu.Unlock()

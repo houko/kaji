@@ -5,6 +5,7 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,10 +31,10 @@ var (
 	pushRejectedRe = regexp.MustCompile(`(?i)\[rejected\]|\[remote rejected\]|updates were rejected|non-fast-forward|fetch first|hook declined|pre-push|failed to push some refs`)
 	pushHookRe     = regexp.MustCompile(`(?i)\b(?:pre-push|prepush|husky|lefthook)\b|hook declined to push`)
 	lintOutputRe   = regexp.MustCompile(`(?i)\b(?:eslint|oxlint|lint-staged|golangci-lint|lint)\b`)
-	behindRemoteRe = regexp.MustCompile(`(?i)non-fast-forward|fetch first|tip of your current branch is behind`)
+	behindRemoteRe = regexp.MustCompile(`(?i)non-fast-forward|fetch first|tip of your current branch is behind|remote ref updated since checkout`)
 )
 
-// commitFailure classifies a failed `git commit`: unmerged paths become MERGE_CONFLICT with the paused operation, a failure a commit hook caused becomes COMMIT_HOOK_FAILED with the output tail, and anything else is returned unchanged.
+// commitFailure classifies a failed `git commit`: unmerged paths become MERGE_CONFLICT with the paused operation, a failure a commit hook caused becomes COMMIT_HOOK_FAILED with the output tail, and anything else keeps what git said.
 func (s *Service) commitFailure(ctx context.Context, cwd string, err error) error {
 	var ge *gitCmdError
 	if !errors.As(err, &ge) {
@@ -77,6 +78,8 @@ func pushFailure(err error) error {
 	return err
 }
 
+const behindRemoteMessage = "Push rejected: the remote branch has commits this branch does not have"
+
 func classifyPushOutput(output string) *protocol.CheckoutError {
 	output = strings.TrimSpace(output)
 	if pushUnreachableRe.MatchString(output) || !pushRejectedRe.MatchString(output) {
@@ -89,7 +92,7 @@ func classifyPushOutput(output string) *protocol.CheckoutError {
 	case pushHookRe.MatchString(output):
 		msg = "Pre-push hook failed"
 	case behindRemoteRe.MatchString(output):
-		msg = "Push rejected: the remote branch has commits this branch does not have"
+		msg = behindRemoteMessage
 	}
 	tail, truncated := tailLog(output)
 	return &protocol.CheckoutError{Code: protocol.CheckoutErrPushRejected, Message: msg, Output: tail, OutputTruncated: truncated}
@@ -111,21 +114,48 @@ func (s *Service) hasCommitHook(ctx context.Context, cwd string) bool {
 
 // conflictState reports the unmerged paths of cwd and the operation that left them: merge (MERGE_HEAD), rebase (rebase-merge or rebase-apply) or cherry-pick (CHERRY_PICK_HEAD).
 func (s *Service) conflictState(ctx context.Context, cwd string) (protocol.GitOperation, []string) {
-	out, err := runGit(ctx, cwd, "diff", "--name-only", "--diff-filter=U")
-	if err != nil {
-		return "", nil
-	}
-	var files []string
-	for _, l := range strings.Split(out, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			files = append(files, l)
-		}
-	}
+	files := unmergedFiles(ctx, cwd)
 	if len(files) == 0 {
 		return "", nil
 	}
-	sort.Strings(files)
 	return s.pausedOperation(ctx, cwd), files
+}
+
+// unmergedFiles lists the files of cwd with unresolved conflicts, relative to the repository root.
+func unmergedFiles(ctx context.Context, cwd string) []string {
+	files := nulList(runGitOut(ctx, cwd, "diff", "--name-only", "--diff-filter=U", "-z"))
+	sort.Strings(files)
+	return files
+}
+
+// nulList splits the output of a git command run with -z, which prints names as they are; without it git quotes and escapes unusual ones.
+func nulList(out string) []string {
+	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 })
+}
+
+// unfinishedOperation names the merge, rebase, cherry-pick or revert that waits in cwd to be finished or aborted, or is "" when there is none.
+func unfinishedOperation(ctx context.Context, cwd string) (string, error) {
+	markers := []struct{ file, name string }{
+		{"rebase-merge", "rebase"}, {"rebase-apply", "rebase"}, {"MERGE_HEAD", "merge"}, {"CHERRY_PICK_HEAD", "cherry-pick"}, {"REVERT_HEAD", "revert"}, {"sequencer", "cherry-pick or revert"},
+	}
+	args := []string{"rev-parse"}
+	for _, m := range markers {
+		args = append(args, "--git-path", m.file)
+	}
+	paths := gitPaths(ctx, cwd, args)
+	if len(paths) != len(markers) {
+		return "", fmt.Errorf("cannot tell whether a merge is in progress in %s", cwd)
+	}
+	for i, p := range paths {
+		if _, err := os.Stat(p); err == nil {
+			return markers[i].name, nil
+		}
+	}
+	// A squash merge or a stash with conflicts leaves no marker.
+	if len(unmergedFiles(ctx, cwd)) > 0 {
+		return "merge with unresolved conflicts", nil
+	}
+	return "", nil
 }
 
 // pausedOperation names the history operation in progress in cwd, or "" when there is none.

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -31,6 +30,10 @@ func NewMirrorCmd() *cobra.Command {
 		Long:  "Checks out the agent's commit on a kaji-mirror/<branch> branch of the local checkout and copies its uncommitted and untracked (not ignored) files. Live mirrors follow every change until Ctrl-C or `kaji mirror stop`, and pause when the checkout is edited locally; --apply copies once.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := cmdutil.WorkingDir(args[1])
+			if err != nil {
+				return err
+			}
 			// A live mirror runs until interrupted.
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
@@ -56,10 +59,6 @@ func NewMirrorCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			dir, err := filepath.Abs(args[1])
-			if err != nil {
-				return err
-			}
 			req := protocol.MirrorStartRequest{SourceHostID: host, TargetDir: dir, Mode: protocol.MirrorModeLive}
 			// Agent and workspace IDs carry their kind in the prefix.
 			if strings.HasPrefix(args[0], "ag-") {
@@ -118,10 +117,10 @@ func NewMirrorCmd() *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().StringVar(&host, "host", "", "Connected host the workspace is on (id, serverId or name); optional with one online host")
+	cmd.Flags().StringVar(&host, "from", "", "Connected host the workspace is on (id, serverId or name); optional with one online host")
 	cmd.Flags().BoolVar(&apply, "apply", false, "Copy the workspace once instead of following it")
 	cmd.Flags().BoolVar(&detach, "detach", false, "Leave the mirror running in the daemon and return at once")
-	cmd.AddCommand(newMirrorListCmd(), newMirrorStopCmd())
+	cmd.AddCommand(newMirrorListCmd(), newMirrorStopCmd(), newMirrorPauseCmd(true), newMirrorPauseCmd(false))
 	return cmd
 }
 

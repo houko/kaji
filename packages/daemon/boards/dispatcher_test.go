@@ -74,6 +74,12 @@ func (o *recordingOps) MirrorWorkspaceStatus(workspaceID, _ string, status proto
 	})
 }
 
+func (o *recordingOps) DefaultProvider() string { return "claude" }
+
+func (o *recordingOps) ProviderModes(string) []protocol.AgentMode {
+	return []protocol.AgentMode{{ID: "default"}, {ID: "full-access"}}
+}
+
 func (o *recordingOps) ScheduleCapReached() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -190,6 +196,48 @@ func TestDispatcherFailedStartReturnsCardToTodo(t *testing.T) {
 	}
 }
 
+func TestDispatcherProviderChangeFitsTheCardsThatFollowTheBoard(t *testing.T) {
+	d, _, b := newTestDispatcher(t)
+	add := func(c protocol.BoardCard) protocol.BoardCard {
+		t.Helper()
+		c.BoardID = b.ID
+		saved, err := d.UpsertCard(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	follows := add(protocol.BoardCard{Title: "Follows", Model: "opus", ModeID: "plan"})
+	keeps := add(protocol.BoardCard{Title: "Keeps its mode", Model: "opus", ModeID: "full-access"})
+	own := add(protocol.BoardCard{Title: "Own provider", Provider: "claude", Model: "opus", ModeID: "plan"})
+	started := add(protocol.BoardCard{Title: "Started", Model: "opus"})
+	if _, err := d.StartCard(t.Context(), protocol.BoardCardStartRequest{CardID: started.ID}); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(what string, want map[string][2]string) {
+		t.Helper()
+		for id, w := range want {
+			c, err := d.Card(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Model != w[0] || c.ModeID != w[1] {
+				t.Errorf("%s: %q has model %q and mode %q, want %v", what, c.Title, c.Model, c.ModeID, w)
+			}
+		}
+	}
+
+	// The board had no provider, so its cards ran on the default one already.
+	if _, err := d.UpsertBoard(protocol.Board{ID: b.ID, Name: b.Name, Provider: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	expect("on the same provider", map[string][2]string{follows.ID: {"opus", "plan"}, keeps.ID: {"opus", "full-access"}})
+	if _, err := d.UpsertBoard(protocol.Board{ID: b.ID, Name: b.Name, Provider: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	expect("on another provider", map[string][2]string{follows.ID: {"", ""}, keeps.ID: {"", "full-access"}, own.ID: {"opus", "plan"}, started.ID: {"opus", ""}})
+}
+
 func TestDispatcherAutoRunKeepsConcurrency(t *testing.T) {
 	d, ops, b := newTestDispatcher(t)
 	var ids []string
@@ -283,5 +331,28 @@ func TestLateMirrorKeepsTheCardsColumn(t *testing.T) {
 	d.mirror(review)
 	if ws, _, _ := ops.st.GetWorkspace(started.WorkspaceID); ws.BoardStatus != protocol.BoardDone {
 		t.Fatalf("the workspace of an accepted card shows %q", ws.BoardStatus)
+	}
+}
+
+func TestLeavingDoneClearsTheFinishTime(t *testing.T) {
+	d, _, b := newTestDispatcher(t)
+	c, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "Ship"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	move := func(to protocol.WorkspaceBoardStatus) protocol.BoardCard {
+		t.Helper()
+		moved, err := d.MoveCard(protocol.BoardCardMoveRequest{CardID: c.ID, Status: to})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return moved
+	}
+	done := move(protocol.BoardDone)
+	if again := move(protocol.BoardDone); done.FinishedAt == nil || again.FinishedAt == nil || !again.FinishedAt.Equal(*done.FinishedAt) {
+		t.Fatalf("finish time in Done: %v, then %v", done.FinishedAt, again.FinishedAt)
+	}
+	if back := move(protocol.BoardTodo); back.FinishedAt != nil {
+		t.Fatalf("a card in To do finished at %v", back.FinishedAt)
 	}
 }

@@ -20,10 +20,14 @@ Kaji is a local daemon that runs and supervises coding agents (Claude Code, Code
 - `list_agent_queue` `{ agentId }` lists waiting messages with their IDs and positions (0 runs next).
 - `update_queued_message` `{ agentId, messageId, text }`, `remove_queued_message` `{ agentId, messageId }`, `move_queued_message` `{ agentId, messageId, position }`, `merge_queued_messages` `{ agentId, messageIds }` and `send_queued_now` `{ agentId, messageId }` fix a queue you own: your children's whole queue, or the messages you sent elsewhere.
 - `ask_parent` `{ question }` (only for agents created by another agent) asks your parent and ends your turn; `reply` `{ questionId, answer }` answers a child's question and resumes it.
+- `ask_advisor` `{ question, advisors? }` asks a stronger model for advice when you cannot decide: a choice, a plan before you build it, or a problem you are stuck on. It gets your conversation, so ask only the question; the advice arrives as a message, and later questions go to the same advisor. `advisors` names the profiles to ask (default `Advisor`, which runs Claude); name several, such as `["Advisor", "GPT Advisor", "Gemini Advisor"]`, to get independent opinions of different models in one message. The user picks their models in those profiles.
 - `acquire_lock` `{ resource?, cwd?, reason?, noWait? }`, `release_lock` `{ resource?, cwd? }` and `list_locks` let agents take turns on the repository or a named resource. See Locks.
 - `wait_for_agent` `{ agent_id, timeout_ms? }` blocks until the current turn finishes and returns the last message; you get no finish message about an end you waited for. Use it only for a short wait, about as long as the default timeout of 30 seconds. See Waiting.
 - `stop_agent` `{ agent_id }` aborts the running turn. You get no message about an agent you stop, archive or delete yourself.
 - `gather_agents` `{ agentIds }` turns the finish messages of several agents into one that arrives when all of them are done. Use it when you fan work out and need every result before you go on: start the agents, gather them, and end your turn.
+- `swarm` `{ tasks: [{ title, prompt, host? }], maxWorkers?, provider?, model?, modeId?, budget?, canvas? }` splits work into 2 to 200 tasks for parallel workers, each in its own worktree off your current commit, on the least loaded of this computer and the connected hosts that have the repository. Give as many tasks as the work has: workers are added while the computers have room, and the rest of the tasks wait. One message brings every worker's last response and branch when all are done; branches from other hosts are fetched into your repository. Commit before you call it, since workers do not see uncommitted changes, and push that commit if other hosts should take part. Then end your turn, and merge the branches when the message arrives.
+- `update_swarm` `{ add?, maxWorkers?, cancelQueue? }` adds tasks to your running swarm, caps its workers or drops the tasks that have not started; without arguments it tells how far the swarm is.
+- `swarm` with `canvas: { width?, height?, clear? }` lets the workers paint one picture together. Each holds a pointer the user sees move. Give each task a region in pixels, a layer (0 back to 9 front) and the colors, and say what the neighbors paint. Workers use `canvas_draw` and `canvas_look`; you look at the result with `canvas_look` and can start another round on the same picture.
 - `subscribe_change_request` `{ url }` watches a pull request: a message wakes you when its checks fail or pass and when it gets comments, reviews, an approval or is closed. `unsubscribe_change_request` `{ url }` stops the watch.
 - `git_status` `{ cwd }` returns branch, dirty state, and diff summary.
 - `search_chats` `{ query, workspace_id?, limit?, offset? }` searches agent titles, messages, tool calls and touched files. Terms and `"phrases"` must all appear, `-term` excludes; fields narrow: `in:title|messages|tools`, `provider:`, `model:`, `status:running|idle|error|attention`, `workspace:`, `project:`, `label:`, `archived:true|false|any`, `pinned:true`, `parent:<agentId>`, `file:<path or glob>`, `pr:true|false|<number>`, `after:` / `before:` (ISO date, `today`, `yesterday`, `24h`, `3d`, `2w`).
@@ -65,7 +69,7 @@ Call `list_profiles` first and pick the profile whose `description` and `instruc
 
 ```bash
 kaji ls                                  # agents
-kaji run --provider claude --cwd . "Task" # start an agent; --wait streams until the turn ends
+kaji run --provider claude --cwd . "Task" # start an agent and wait until its turn ends; --no-wait returns at once
 kaji run --profile "Code Reviewer" "Task" # start an agent from a profile
 kaji send <agent-id> "Follow-up"
 kaji wait <agent-id>
@@ -84,7 +88,7 @@ kaji workflow ls | apply <file.yaml> | run <id> | runs | cancel <run-id> | appro
 kaji skill status | install | uninstall
 ```
 
-Add `--json` to any command for machine-readable output. `kaji run --worktree <branch>` creates an isolated git worktree for the agent.
+`kaji run`, `kaji send` and `kaji wait` exit with an error when the turn failed, was stopped or timed out, so `&&` after them stops there. Add `--json` to any command for machine-readable output. `kaji run --worktree <branch>` creates an isolated git worktree for the agent.
 
 ## Run commands
 
@@ -115,7 +119,7 @@ scripts:
 - Never write a secret into the file. Name the variable and ask the user to add it under Secrets; Kaji passes it to scripts.
 - `autoStart` is not supported: nothing starts until the user or an agent starts it.
 
-After every change call `list_workspace_scripts` `{ workspaceId }` or run `kaji script ls`. A file that cannot be used is reported as an error, and none of its scripts are listed until you fix it. `start_workspace_script` and `stop_workspace_script` `{ workspaceId, scriptName }` run and stop a script.
+After every change call `list_workspace_scripts` `{ workspaceId }` or run `kaji script ls`. A file that cannot be used is reported as an error, and none of its scripts are listed until you fix it. `start_workspace_script` and `stop_workspace_script` `{ workspaceId, scriptName }` run and stop a script. In a shell, `kaji script start <id> --wait` returns once a service answers, or once any other script ends, and fails when it does.
 
 ## Isolation
 

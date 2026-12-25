@@ -435,3 +435,55 @@ func TestCompactInstructionsRoundTrip(t *testing.T) {
 		t.Fatal("compactInstructions")
 	}
 }
+
+// Whoever waits for a prompt that overflowed gets the answer to that prompt, not the reply before it.
+func TestWaitForFinishLastsUntilTheOverflowedPromptIsAnswered(t *testing.T) {
+	mgr := newCompactionManager(t)
+	ag := createAgent(t, mgr, "demo", "hello")
+	waitAgent(t, mgr, ag.ID, idleAfter(0))
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "overflow context with the logs"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	res, err := mgr.WaitForFinish(ctx, ag.ID)
+	if err != nil || res.TimedOut || res.Canceled || !strings.Contains(res.LastMessage, "overflow context with the logs") {
+		t.Fatalf("wait ended with %q (canceled %v, timed out %v), %v", res.LastMessage, res.Canceled, res.TimedOut, err)
+	}
+}
+
+func TestWaitAfterCompactingAStoppedAgent(t *testing.T) {
+	mgr := newCompactionManager(t)
+	ag := createAgent(t, mgr, "demo", "first")
+	waitAgent(t, mgr, ag.ID, idleAfter(0))
+	wait := func() protocol.WaitForFinishResponse {
+		t.Helper()
+		res, err := mgr.WaitForFinish(t.Context(), ag.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	stop := func() {
+		t.Helper()
+		if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "hang forever"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := mgr.Abort(ag.ID); err != nil {
+			t.Fatal(err)
+		}
+		if res := wait(); !res.Canceled {
+			t.Fatalf("stopped turn = %+v", res)
+		}
+	}
+	stop()
+	if resp, err := mgr.Compact(protocol.AgentCompactRequest{AgentID: ag.ID}); err != nil || resp.Unsupported {
+		t.Fatalf("compact = %+v, %v", resp, err)
+	}
+	res := wait()
+	if res.Canceled || res.LastMessage != "" || res.Agent.CompactionCount != 1 {
+		t.Fatalf("after the compaction: canceled %v, message %q, compactions %d", res.Canceled, res.LastMessage, res.Agent.CompactionCount)
+	}
+	// The next stopped turn is reported again.
+	stop()
+}

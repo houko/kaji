@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // branchFetchTimeout bounds a fetch nobody waits for, so a remote that does not answer holds its callers up no longer than this.
@@ -25,19 +27,25 @@ func (s *Service) FetchBranch(ctx context.Context, repoRoot, branch string) erro
 // upstreamFetchInterval is how long FetchUpstream trusts its last fetch of a branch.
 const upstreamFetchInterval = 5 * time.Minute
 
-// FetchUpstream brings the remote-tracking branch that the branch checked out in cwd pulls from up to date, as FetchBranch does, unless that was done less than upstreamFetchInterval ago. It reports whether the tracking branch moved. A detached checkout, and a branch without an upstream on a remote, have nothing to fetch.
-func (s *Service) FetchUpstream(ctx context.Context, cwd string) (moved bool, err error) {
+// FetchUpstream brings the remote-tracking branch that the branch checked out in cwd pulls from up to date, as FetchBranch does, unless that was done less than upstreamFetchInterval ago. The answer says whether the tracking branch moved, or why nothing was fetched: a detached checkout, and a branch without an upstream on a remote, have nothing to fetch.
+func (s *Service) FetchUpstream(ctx context.Context, cwd string) (protocol.CheckoutFetchUpstreamResponse, error) {
+	var resp protocol.CheckoutFetchUpstreamResponse
 	head, err := runGit(ctx, cwd, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil {
-		return false, nil
+		resp.Skipped = protocol.FetchSkippedDetached
+		if !s.IsGitRepo(ctx, cwd) {
+			resp.Skipped = protocol.FetchSkippedNotGitRepo
+		}
+		return resp, nil
 	}
 	out, err := runGit(ctx, cwd, "for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)", strings.TrimSpace(head))
 	if err != nil {
-		return false, err
+		return resp, err
 	}
 	fields := strings.Split(strings.TrimSpace(out), "\x00")
 	if len(fields) != 3 || fields[0] == "" || !strings.HasPrefix(fields[1], "refs/heads/") || !strings.HasPrefix(fields[2], "refs/remotes/") {
-		return false, nil
+		resp.Skipped = protocol.FetchSkippedNoUpstream
+		return resp, nil
 	}
 	remote, from, to := fields[0], fields[1], fields[2]
 	repo := s.repoKey(ctx, cwd)
@@ -46,11 +54,12 @@ func (s *Service) FetchUpstream(ctx context.Context, cwd string) (moved bool, er
 	fresh := time.Since(s.fetchedAt[key]) < upstreamFetchInterval
 	s.fetchedMu.Unlock()
 	if fresh {
-		return false, nil
+		resp.Skipped = protocol.FetchSkippedRecent
+		return resp, nil
 	}
 	before := runGitOut(ctx, cwd, "rev-parse", "--verify", "--quiet", to)
 	if err := s.fetchRef(ctx, cwd, repo, remote, from, to); err != nil {
-		return false, err
+		return resp, err
 	}
 	s.fetchedMu.Lock()
 	if s.fetchedAt == nil {
@@ -58,7 +67,8 @@ func (s *Service) FetchUpstream(ctx context.Context, cwd string) (moved bool, er
 	}
 	s.fetchedAt[key] = time.Now()
 	s.fetchedMu.Unlock()
-	return runGitOut(ctx, cwd, "rev-parse", "--verify", "--quiet", to) != before, nil
+	resp.Moved = runGitOut(ctx, cwd, "rev-parse", "--verify", "--quiet", to) != before
+	return resp, nil
 }
 
 // repoKey names the repository of a checkout, the same for all its worktrees.
@@ -105,7 +115,11 @@ func fetchUnattended(ctx context.Context, cwd, remote, refspec string) error {
 
 // unattendedGitEnv is gitEnv for a command that talks to a remote with nobody there to answer: git, its askpass programs, Git Credential Manager and ssh fail instead of prompting. Stored credentials, ssh keys and the user's own ssh command still apply.
 func unattendedGitEnv(ctx context.Context, cwd string) []string {
-	env := gitEnv("GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "GCM_INTERACTIVE=never")
+	return append(gitEnv("GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "GCM_INTERACTIVE=never"), UnattendedSSH(ctx, cwd)...)
+}
+
+// UnattendedSSH is the environment that keeps the ssh git runs in cwd from asking anything, with the user's own ssh command otherwise unchanged.
+func UnattendedSSH(ctx context.Context, cwd string) []string {
 	ssh := os.Getenv("GIT_SSH_COMMAND")
 	if ssh == "" {
 		ssh = strings.TrimSpace(runGitOut(ctx, cwd, "config", "--get", "core.sshCommand"))
@@ -113,9 +127,9 @@ func unattendedGitEnv(ctx context.Context, cwd string) []string {
 	if ssh == "" {
 		// GIT_SSH names a program that git starts without extra options, and GIT_SSH_COMMAND would replace it.
 		if os.Getenv("GIT_SSH") != "" {
-			return env
+			return nil
 		}
 		ssh = "ssh"
 	}
-	return append(env, "GIT_SSH_COMMAND="+ssh+" -o BatchMode=yes")
+	return []string{"GIT_SSH_COMMAND=" + ssh + " -o BatchMode=yes"}
 }

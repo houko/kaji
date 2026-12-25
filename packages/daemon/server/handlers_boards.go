@@ -169,7 +169,7 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 		ws = saved
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}
-	cfg := protocol.BoardCardAgentConfig(b, c, o.d.cfgMgr.Config().DefaultProvider)
+	cfg := protocol.BoardCardAgentConfig(b, c, o.DefaultProvider())
 	if _, err := o.d.agents.Create(protocol.CreateAgentRequest{
 		AgentID:     c.AgentID,
 		WorkspaceID: ws.ID,
@@ -222,6 +222,16 @@ func (o boardOps) MirrorWorkspaceStatus(workspaceID, cardID string, status proto
 	if err == nil && ok {
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}
+}
+
+func (o boardOps) DefaultProvider() string { return o.d.cfgMgr.Config().DefaultProvider }
+
+func (o boardOps) ProviderModes(providerID string) []protocol.AgentMode {
+	p, ok := o.d.providers.Get(providerID)
+	if !ok {
+		return nil
+	}
+	return p.Snapshot(context.Background()).Modes
 }
 
 func (o boardOps) ScheduleCapReached() bool {

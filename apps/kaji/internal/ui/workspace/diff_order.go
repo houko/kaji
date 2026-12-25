@@ -49,6 +49,18 @@ func orderedDiffFiles(app *state.AppState, files []protocol.CheckoutDiffFile) []
 	return orderDiffFiles(files, order)
 }
 
+func diffFilesEqual(a, b []protocol.CheckoutDiffFile) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // visibleDiffFiles are the diff's files in the stack's order, loaded diffs swapped in and test files left out while Hide tests is on.
 func visibleDiffFiles(cx *core.Scope, app *state.AppState, loads *generatedLoads) *core.Memo[[]protocol.CheckoutDiffFile] {
 	return core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
@@ -63,7 +75,7 @@ func visibleDiffFiles(cx *core.Scope, app *state.AppState, loads *generatedLoads
 			files = kept
 		}
 		return orderedDiffFiles(app, files)
-	}, nil)
+	}, diffFilesEqual)
 }
 
 // diffOrderSelect switches the stack between the file tree's order and the importance order (Amp's smart diff file ordering).

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -31,14 +30,8 @@ func lockRequest(args []string, cwd string) (protocol.AgentLockRequest, error) {
 		}
 		return protocol.AgentLockRequest{Resource: args[0]}, nil
 	}
-	if cwd == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			return protocol.AgentLockRequest{}, err
-		}
-		cwd = wd
-	}
-	return protocol.AgentLockRequest{Cwd: cwd}, nil
+	dir, err := cmdutil.WorkingDir(cwd)
+	return protocol.AgentLockRequest{Cwd: dir}, err
 }
 
 func lockAgentLabel(c protocol.AgentLockClaim) string {
@@ -98,7 +91,11 @@ func newLockAcquireCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() { fmt.Println(res.Guidance) })
+				var held []string
+				if res.Acquired {
+					held = []string{res.Lock.Name}
+				}
+				cmdutil.PrintOutputIDs(res, held, func() { fmt.Println(res.Guidance) })
 				if res.Acquired {
 					return nil
 				}
@@ -138,7 +135,11 @@ func newLockReleaseCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() {
+				var released []string
+				if res.Released {
+					released = []string{res.Name}
+				}
+				cmdutil.PrintOutputIDs(res, released, func() {
 					switch {
 					case !res.Released:
 						fmt.Printf("There was no lock on %s to release\n", res.Name)

@@ -1,0 +1,78 @@
+package screens
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// daemonPlacementSection sets how much of the active host's machine automatically placed tasks may use.
+func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
+	caps := func() protocol.PlacementConfig { return app.DaemonConfig.Get().Placement }
+	edit := func(change func(*protocol.PlacementConfig)) {
+		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { change(&cfg.Placement) }, nil)
+	}
+	offline := func() bool { return app.ConnStatus.Get() != "connected" }
+	limit := func(id string, title func(*core.Scope) string, field func(*protocol.PlacementConfig) *int, def func() string, format func(int) string, choices ...int) core.Node {
+		value := func() int {
+			c := caps()
+			return *field(&c)
+		}
+		return settingItem(cx, app, "daemon.placement-"+id, motion.FormRow{
+			TitleFunc: func() string { return title(cx) },
+			Disabled:  func() bool { return offline() || caps().Disabled },
+			Control: core.Dynamic(func(cx *core.Scope) core.Node {
+				// A value from config.yaml may not be among the choices.
+				list := slices.Clone(choices)
+				if v := value(); v != 0 && !slices.Contains(list, v) {
+					list = append(list, v)
+					slices.Sort(list)
+				}
+				options := []ui.Option[int]{{Value: 0, LabelFunc: def}}
+				for _, v := range list {
+					options = append(options, ui.Option[int]{Value: v, LabelFunc: func() string { return format(v) }})
+				}
+				return motion.Select[int]{
+					TestID:   "settings-placement-" + id,
+					Value:    value,
+					Disabled: func() bool { return offline() || caps().Disabled },
+					OnChange: func(v int) { edit(func(c *protocol.PlacementConfig) { *field(c) = v }) },
+					Options:  options,
+				}
+			}),
+		})
+	}
+	percent := func(v int) string { return nodePercent(float64(v)) }
+	space := func(v int) string { return state.FormatBytes(uint64(v) << 30) }
+	or := func(v string) func() string {
+		return func() string { return locales.SettingsPlacementDefault(cx) + " (" + v + ")" }
+	}
+	return core.Show{
+		When: func() bool { return app.ServerInfo.Get().Features.Placement },
+		Then: func(cx *core.Scope) core.Node {
+			return motion.FormSection{TestID: "settings-placement", TitleFunc: sectionTitle(cx, locales.SettingsPlacement), Children: []core.Node{
+				settingItem(cx, app, "daemon.placement", motion.FormRow{
+					TitleFunc:  func() string { return locales.SettingsPlacementAccept(cx) },
+					DetailFunc: func() string { return locales.SettingsPlacementAcceptDetail(cx) },
+					Control: motion.Switch{
+						TestID:    "settings-placement-accept",
+						Checked:   func() bool { return !caps().Disabled },
+						OnChange:  func(on bool) { edit(func(c *protocol.PlacementConfig) { c.Disabled = !on }) },
+						Disabled:  offline,
+						LabelFunc: func() string { return locales.SettingsPlacementAccept(cx) },
+					},
+				}),
+				limit("agents", locales.SettingsPlacementAgents, func(c *protocol.PlacementConfig) *int { return &c.MaxSessions }, func() string { return locales.SettingsPlacementDefault(cx) }, strconv.Itoa, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32),
+				limit("cpu", locales.SettingsPlacementCPU, func(c *protocol.PlacementConfig) *int { return &c.MaxCPUPercent }, or(percent(protocol.DefaultPlacementMaxCPUPercent)), percent, 30, 40, 50, 60, 70, 90, 100),
+				limit("memory", locales.SettingsPlacementMemory, func(c *protocol.PlacementConfig) *int { return &c.MaxMemoryPercent }, or(percent(protocol.DefaultPlacementMaxMemoryPercent)), percent, 40, 50, 60, 70, 80, 90),
+				limit("disk", locales.SettingsPlacementDisk, func(c *protocol.PlacementConfig) *int { return &c.MinFreeDiskGB }, or(space(protocol.DefaultPlacementMinFreeDiskGB)), space, 2, 5, 20, 50, 100),
+			}}
+		},
+	}
+}

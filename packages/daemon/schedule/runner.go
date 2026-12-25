@@ -58,7 +58,10 @@ type Runner struct {
 	// waiting lists the schedules whose due run waits for a free slot, in the order they came due.
 	waiting []string
 	// userInput records when someone last sent each agent a message, so a heartbeat does not cut into a conversation.
-	userInput map[string]time.Time
+	userInput          map[string]time.Time
+	lastUserInputPrune time.Time
+	// deferred tracks active schedules with a non-nil Deferred state so Runtime() avoids scanning SQLite.
+	deferred map[string]struct{}
 	// limits reads the daemon's schedules settings; nil uses the defaults.
 	limits func() protocol.SchedulesConfig
 	// onRuntime hears every change of the run slots, waiting runs and deferrals.
@@ -98,6 +101,7 @@ func NewRunner(st *store.Store, am *agent.Manager, onUpdate func(protocol.Schedu
 		expiry:    make(map[string]*time.Timer),
 		inflight:  make(map[string]*inflightRun),
 		userInput: make(map[string]time.Time),
+		deferred:  make(map[string]struct{}),
 		onUpdate:  onUpdate,
 		ctx:       ctx,
 		cancel:    cancel,
@@ -113,6 +117,9 @@ func NewRunner(st *store.Store, am *agent.Manager, onUpdate func(protocol.Schedu
 		sc = r.recoverLocked(sc)
 		if sc.Paused || sc.Completed {
 			continue
+		}
+		if sc.Deferred != nil {
+			r.deferred[sc.ID] = struct{}{}
 		}
 		_ = r.registerLocked(sc)
 	}
@@ -263,8 +270,28 @@ func (r *Runner) List() ([]protocol.Schedule, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if len(r.entries) == 0 {
+		for i := range list {
+			list[i].NextRunAt = nil
+		}
+		return list, nil
+	}
+	// Snapshot cron entries once (O(N)) instead of calling r.cron.Entry(eid) per schedule (O(N^2)).
+	all := r.cron.Entries()
+	nextByID := make(map[cron.EntryID]time.Time, len(all))
+	for i := range all {
+		if !all[i].Next.IsZero() {
+			nextByID[all[i].ID] = all[i].Next
+		}
+	}
 	for i := range list {
-		r.fillNextRunLocked(&list[i])
+		list[i].NextRunAt = nil
+		if eid, ok := r.entries[list[i].ID]; ok {
+			if next, hasNext := nextByID[eid]; hasNext {
+				t := next
+				list[i].NextRunAt = &t
+			}
+		}
 	}
 	return list, nil
 }
@@ -295,20 +322,11 @@ func (r *Runner) fillNextRunLocked(sc *protocol.Schedule) {
 }
 
 func (r *Runner) load(id string) (protocol.Schedule, bool, error) {
-	list, err := r.store.ListSchedules()
-	if err != nil {
-		return protocol.Schedule{}, false, err
-	}
-	for _, sc := range list {
-		if sc.ID == id {
-			return sc, true, nil
-		}
-	}
-	return protocol.Schedule{}, false, nil
+	return r.store.GetSchedule(id)
 }
 
-// validate normalizes user-editable fields and rejects invalid cadence, timezone, limits or targets. keptTarget is the target already stored for the schedule: it is not re-checked, so a schedule whose agent was archived can still be paused, renamed or deleted.
-func (r *Runner) validate(sc *protocol.Schedule, keptTarget string) error {
+// validate normalizes user-editable fields and rejects invalid cadence, timezone, limits or targets. kept is the stored schedule, or the zero one for a new schedule: its target agent and directory are not re-checked, so a schedule whose agent was archived or whose directory is gone can still be paused, renamed or deleted.
+func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	sc.Prompt = strings.TrimSpace(sc.Prompt)
 	sc.Name = strings.TrimSpace(sc.Name)
 	sc.Cron = strings.TrimSpace(sc.Cron)
@@ -347,7 +365,7 @@ func (r *Runner) validate(sc *protocol.Schedule, keptTarget string) error {
 	}
 	if sc.TargetsAgent() {
 		snap, ok := r.agents.Get(sc.TargetAgentID)
-		if sc.TargetAgentID != keptTarget {
+		if sc.TargetAgentID != kept.TargetAgentID {
 			if !ok {
 				return fmt.Errorf("agent %q not found", sc.TargetAgentID)
 			}
@@ -361,6 +379,10 @@ func (r *Runner) validate(sc *protocol.Schedule, keptTarget string) error {
 		}
 		if ok && sc.Cwd == "" {
 			sc.Cwd = snap.Cwd
+		}
+	} else if sc.Cwd != kept.Cwd || kept.TargetsAgent() {
+		if err := checkRunCwd(sc.Cwd); err != nil {
+			return fmt.Errorf("%s does not exist or is not a directory", sc.Cwd)
 		}
 	}
 	return nil
@@ -381,6 +403,31 @@ func (s anchoredEvery) Next(t time.Time) time.Time {
 	return s.anchor.Add(n * s.every)
 }
 
+type cronSpecKey struct {
+	expr string
+	tz   string
+}
+
+var (
+	tzCache       sync.Map // string -> *time.Location
+	cronCacheMu   sync.RWMutex
+	cronSpecCache = make(map[cronSpecKey]cron.Schedule)
+)
+
+const maxCronSpecCacheEntries = 2048
+
+func loadLocationCached(tz string) (*time.Location, error) {
+	if v, ok := tzCache.Load(tz); ok {
+		return v.(*time.Location), nil
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return nil, err
+	}
+	tzCache.Store(tz, loc)
+	return loc, nil
+}
+
 // scheduleSpec resolves the cadence into a robfig schedule: a fixed interval for EveryMs, else Cron evaluated in Timezone. A monthly cron on one fixed day ("M H D * *") runs on the last day of months shorter than D instead of skipping them.
 func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 	if sc.EveryMs > 0 {
@@ -393,15 +440,25 @@ func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 		}
 		return anchoredEvery{anchor: anchor, every: sc.Every().Truncate(time.Second)}, nil
 	}
-	if strings.TrimSpace(sc.Cron) == "" {
+	cronExpr := strings.TrimSpace(sc.Cron)
+	if cronExpr == "" {
 		return nil, errors.New("schedule requires a cron expression or an interval")
 	}
 	if strings.Contains(sc.Cron, "TZ=") {
 		return nil, errors.New("set the timezone field instead of a CRON_TZ prefix")
 	}
+	tz := strings.TrimSpace(sc.Timezone)
+	key := cronSpecKey{expr: sc.Cron, tz: tz}
+	cronCacheMu.RLock()
+	if cached, ok := cronSpecCache[key]; ok {
+		cronCacheMu.RUnlock()
+		return cached, nil
+	}
+	cronCacheMu.RUnlock()
+
 	spec, loc := sc.Cron, time.Local
-	if tz := strings.TrimSpace(sc.Timezone); tz != "" {
-		l, err := time.LoadLocation(tz)
+	if tz != "" {
+		l, err := loadLocationCached(tz)
 		if err != nil {
 			return nil, fmt.Errorf("invalid timezone %q: %w", tz, err)
 		}
@@ -411,17 +468,24 @@ func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid cron expression %q: %w", sc.Cron, err)
 	}
+	var result cron.Schedule = parsed
 	if monthly, ok := protocol.ParseMonthlyCron(sc.Cron, loc); ok {
-		return monthly, nil
+		result = monthly
 	}
-	return parsed, nil
+	cronCacheMu.Lock()
+	if len(cronSpecCache) >= maxCronSpecCacheEntries {
+		clear(cronSpecCache)
+	}
+	cronSpecCache[key] = result
+	cronCacheMu.Unlock()
+	return result, nil
 }
 
 func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
 	if sc.ID == "" {
 		sc.ID = "sched-" + uuid.NewString()[:8]
 	}
-	if err := r.validate(&sc, ""); err != nil {
+	if err := r.validate(&sc, protocol.Schedule{}); err != nil {
 		return sc, err
 	}
 	if sc.ExpiresAt != nil && !sc.ExpiresAt.After(r.now()) {
@@ -452,7 +516,7 @@ func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
 	return saved, nil
 }
 
-// Update replaces the user-editable fields of a schedule; run bookkeeping (RunCount, LastRun*, Completed, Deferred) stays daemon-owned. Pausing drops a deferred or waiting run.
+// Update replaces the user-editable fields of a schedule; run bookkeeping (RunCount, LastRun*, Completed, Deferred) stays daemon-owned. A schedule that ended because its agent or directory was gone starts again when it gets another one, or once the directory is back, unless it also reached its limits. Pausing drops a deferred or waiting run.
 func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 	r.mu.Lock()
 	cur, ok, err := r.load(sc.ID)
@@ -463,19 +527,20 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 		}
 		return sc, err
 	}
-	if err := r.validate(&sc, cur.TargetAgentID); err != nil {
+	if err := r.validate(&sc, cur); err != nil {
 		r.mu.Unlock()
 		return sc, err
-	}
-	if cur.Completed && cur.Paused != sc.Paused {
-		r.mu.Unlock()
-		return cur, ErrScheduleCompleted
 	}
 	sc.CreatedAt = cur.CreatedAt
 	sc.RunCount = cur.RunCount
 	sc.LastRunAt = cur.LastRunAt
 	sc.LastStatus = cur.LastStatus
-	sc.Completed = cur.Completed
+	retargeted := sc.TargetAgentID != cur.TargetAgentID || !sc.TargetsAgent() && sc.Cwd != cur.Cwd
+	sc.Completed = cur.Completed && (!retargeted && !r.directoryBack(cur) || r.shouldComplete(sc))
+	if sc.Completed && cur.Paused != sc.Paused {
+		r.mu.Unlock()
+		return cur, ErrScheduleCompleted
+	}
 	sc.Deferred = cur.Deferred
 	idle := sc.Paused || sc.Completed
 	if idle {
@@ -493,8 +558,14 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 	}
 	r.unregisterCadenceLocked(saved.ID)
 	if !idle {
+		if saved.Deferred != nil {
+			r.deferred[saved.ID] = struct{}{}
+		} else {
+			delete(r.deferred, saved.ID)
+		}
 		_ = r.registerLocked(saved)
 	} else {
+		delete(r.deferred, saved.ID)
 		r.removePRTriggerLocked(saved.ID)
 		r.dropWaitingLocked(saved.ID)
 		// A paused schedule takes no events, and the ones that waited for it are dropped rather than run on resume.
@@ -552,6 +623,7 @@ func (r *Runner) Delete(id string) error {
 	r.mu.Lock()
 	r.unregisterLocked(id)
 	r.dropWaitingLocked(id)
+	delete(r.deferred, id)
 	_ = r.store.ClearScheduleTriggers(id)
 	_ = r.store.DeleteWebhookEndpoint(protocol.WebhookTargetSchedule, id)
 	r.mu.Unlock()
@@ -669,6 +741,7 @@ func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, b
 		if sc.Webhook.MaxRuns > 0 && sc.Webhook.Dispatched >= sc.Webhook.MaxRuns {
 			sc.Paused = true
 			sc.Deferred = nil
+			delete(r.deferred, sc.ID)
 			r.unregisterLocked(sc.ID)
 			r.dropWaitingLocked(sc.ID)
 			_ = r.store.ClearScheduleTriggers(sc.ID)
@@ -705,6 +778,12 @@ func (r *Runner) shouldComplete(sc protocol.Schedule) bool {
 	return sc.MaxRuns > 0 && sc.RunCount >= sc.MaxRuns
 }
 
+// directoryBack reports whether a completed schedule ended because its directory was gone, which exists again.
+func (r *Runner) directoryBack(sc protocol.Schedule) bool {
+	runs, err := r.store.ListScheduleRuns(sc.ID, 1)
+	return err == nil && len(runs) == 1 && !sc.TargetsAgent() && runs[0].Error == errCwdGone(sc.Cwd).Error() && checkRunCwd(sc.Cwd) == nil
+}
+
 // complete marks a schedule terminal and removes it from the cadence.
 func (r *Runner) complete(id string) {
 	r.mu.Lock()
@@ -715,6 +794,7 @@ func (r *Runner) complete(id string) {
 	}
 	sc.Completed = true
 	sc.Deferred = nil
+	delete(r.deferred, id)
 	r.unregisterLocked(id)
 	r.dropWaitingLocked(id)
 	_ = r.store.ClearScheduleTriggers(id)
@@ -809,9 +889,13 @@ func checkRunCwd(cwd string) error {
 		return nil
 	}
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
-		return errTargetGone{fmt.Sprintf("working directory %s no longer exists", cwd)}
+		return errCwdGone(cwd)
 	}
 	return nil
+}
+
+func errCwdGone(cwd string) errTargetGone {
+	return errTargetGone{fmt.Sprintf("working directory %s no longer exists", cwd)}
 }
 
 // start takes a run slot, records a running run and launches it; the turn is awaited in the background and finish() settles the schedule. A scheduled run whose heartbeat agent is busy is deferred, and one past the concurrency cap waits for a slot; both return a zero run and no error. With takeEvent the run takes the schedule's oldest queued event once it holds its slot, so a deferred or waiting run leaves the event queued; an event-only schedule with no queued event starts nothing.
@@ -909,8 +993,7 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 			return run
 		}
 		_, gone := err.(errTargetGone)
-		r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", err.Error(), gone)
-		return run
+		return r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", err.Error(), gone)
 	}
 	run.AgentID = agentID
 	_ = r.store.SaveScheduleRun(run)
@@ -1118,7 +1201,7 @@ func (r *Runner) launchNewAgent(sc protocol.Schedule, run *protocol.ScheduleRun,
 	return ag.ID, nil
 }
 
-// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot.
+// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot. So does a turn someone stopped or interrupted, whose agent is kept because its work is not done.
 func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) {
 	waitRes, err := r.agents.WaitForFinish(r.ctx, run.AgentID)
 	for err == nil && waitRes.Agent.Status == protocol.AgentStatusError && r.agents.WaitForResume(r.ctx, run.AgentID) {
@@ -1133,6 +1216,8 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		status, summary, errText = protocol.ScheduleRunFailed, "", err.Error()
 	case waitRes.Agent.Status == protocol.AgentStatusError:
 		status, summary, errText = protocol.ScheduleRunFailed, "", waitRes.Agent.LastError
+	case waitRes.Canceled:
+		status, summary, errText = protocol.ScheduleRunFailed, "", "the agent was stopped before the run finished"
 	}
 	switch {
 	case sc.Silent:
@@ -1142,7 +1227,7 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		if archived && run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
 		}
-	case sc.ArchiveOnFinish && !sc.TargetsAgent():
+	case sc.ArchiveOnFinish && !sc.TargetsAgent() && !waitRes.Canceled:
 		_, _ = r.agents.Archive(run.AgentID, true)
 		if run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
@@ -1157,8 +1242,8 @@ func (r *Runner) runNotified(runID string) bool {
 	return err == nil && ok && run.Notified
 }
 
-// finish persists the run outcome and advances schedule bookkeeping; scheduled runs may complete the schedule. A skipped run does not count toward MaxRuns.
-func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, summary, errText string, targetGone bool) {
+// finish persists the run outcome, which it returns, and advances schedule bookkeeping; scheduled runs may complete the schedule. A skipped run does not count toward MaxRuns.
+func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, summary, errText string, targetGone bool) protocol.ScheduleRun {
 	fin := r.now()
 	run.Status = status
 	run.Summary = summary
@@ -1179,13 +1264,14 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 		// Deleted while the run was in flight.
 		r.mu.Unlock()
 		r.releaseSlot()
-		return
+		return run
 	}
 	started := run.StartedAt
 	sc.LastRunAt = &started
 	sc.LastStatus = status
 	// Whatever its outcome, a settled run ends the deferral; a deferral left behind would be retried on every reconcile tick.
 	sc.Deferred = nil
+	delete(r.deferred, scheduleID)
 	if status != protocol.ScheduleRunSkipped {
 		sc.RunCount++
 	}
@@ -1206,6 +1292,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	r.releaseSlot()
 	// The next queued event, if any, starts now that the run's slot is free.
 	go r.drain(scheduleID)
+	return run
 }
 
 func (r *Runner) notify(sc protocol.Schedule) {

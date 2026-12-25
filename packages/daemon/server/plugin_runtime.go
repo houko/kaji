@@ -257,7 +257,7 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 		SourceCheckout: repoRoot,
 	})
 	if err != nil {
-		return "", "", err
+		return "", "", creationRejectedError{err}
 	}
 	// A worktree manager gets the revision git would start from as its base, so its worktrees are as fresh as git's.
 	start := d.git.WorktreeStart(ctx, repoRoot, req.Branch, req.BaseRef)
@@ -273,8 +273,8 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 		}
 		d.recordWorktreeOwner(wtDir, ownerID)
 	} else {
-		wtDir, err = d.git.AddWorktree(ctx, repoRoot, req.Branch, start, req.Path)
-		if err != nil {
+		// It removes what it made when it fails, and says so in its error. A worktree still at the path is another creation's.
+		if wtDir, err = d.git.AddWorktree(ctx, repoRoot, req.Branch, start, req.Path); err != nil {
 			return "", "", err
 		}
 	}
@@ -283,7 +283,9 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 	}
 	d.shareWorktreeDirectories(ctx, repoRoot, wtDir)
 	if err := d.plugins.WorktreeCreateAfter(ctx, plugins.WorktreeInfo{Path: wtDir, Branch: req.Branch, BaseRef: req.BaseRef, SourceCheckout: repoRoot}); err != nil {
-		_ = d.removeWorktreeWithPlugins(ctx, repoRoot, wtDir, true)
+		if d.removeWorktreeWithPlugins(ctx, repoRoot, wtDir, true) == nil {
+			err = creationRejectedError{err}
+		}
 		return "", "", err
 	}
 	return wtDir, req.Branch, nil

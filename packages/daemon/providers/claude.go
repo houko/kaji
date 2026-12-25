@@ -147,6 +147,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	defer untrackHarness(cmd)
 
 	var result TurnResult
+	var lastText strings.Builder
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
@@ -180,7 +181,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 				case "text":
 					if t, _ := block["text"].(string); t != "" {
 						sink.OnAssistantDelta(t)
-						result.LastText += t
+						lastText.WriteString(t)
 					}
 				case "tool_use":
 					id, _ := block["id"].(string)
@@ -225,6 +226,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 		}
 	}
 
+	result.LastText = lastText.String()
 	if err := cmd.Wait(); err != nil {
 		msg := strings.TrimSpace(stderrBuf.String())
 		if msg == "" {

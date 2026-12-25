@@ -39,6 +39,7 @@ func NewPluginCmd() *cobra.Command {
 		},
 	})
 	addPluginRuntimeCommands(cmd)
+	cmd.AddCommand(newPluginShowCmd(), newPluginSettingsCmd(), newPluginCallCmd(), newPluginRunCmd())
 	return cmd
 }
 
@@ -110,11 +111,9 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			source := args[0]
 			if src, err := plugins.ParseSource(source); err == nil && src.Kind == "directory" {
-				abs, err := filepath.Abs(src.Path)
-				if err != nil {
+				if source, err = cmdutil.WorkingDir(src.Path); err != nil {
 					return err
 				}
-				source = abs
 			}
 			return withPluginClient(10*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				p, err := cl.InstallPluginSource(ctx, protocol.PluginSourceInstallRequest{Source: source, ID: installID, Ref: installRef})
@@ -173,41 +172,47 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 			if updRef != "" && updVersion != "" {
 				return errors.New("choose --ref or --version, not both")
 			}
-			return withPluginClient(20*time.Minute, func(ctx context.Context, cl *client.Client) error {
-				previews, err := cl.PreviewPluginUpdates(ctx, protocol.PluginUpdatePreviewRequest{PluginID: id, Ref: updRef, Version: updVersion})
-				if err != nil {
-					return err
+			var previews []protocol.PluginUpdatePreview
+			err := withPluginClient(20*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				var err error
+				previews, err = cl.PreviewPluginUpdates(ctx, protocol.PluginUpdatePreviewRequest{PluginID: id, Ref: updRef, Version: updVersion})
+				return err
+			})
+			if err != nil {
+				return err
+			}
+			var proposals []protocol.PluginUpdateProposal
+			for _, pv := range previews {
+				if pv.Proposal != nil {
+					proposals = append(proposals, *pv.Proposal)
 				}
-				var proposals []protocol.PluginUpdateProposal
+			}
+			if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
 				for _, pv := range previews {
-					if pv.Proposal != nil {
-						proposals = append(proposals, *pv.Proposal)
+					line := fmt.Sprintf("%-28s %-12s", pv.PluginID, pv.Outcome)
+					if pv.Outcome == "available" {
+						line += fmt.Sprintf(" %s -> %s", cmdutil.ShortRev(pv.Current), cmdutil.ShortRev(pv.Target))
 					}
-				}
-				if !cmdutil.FlagJSONOut {
-					for _, pv := range previews {
-						line := fmt.Sprintf("%-28s %-12s", pv.PluginID, pv.Outcome)
-						if pv.Outcome == "available" {
-							line += fmt.Sprintf(" %s -> %s", cmdutil.ShortRev(pv.Current), cmdutil.ShortRev(pv.Target))
-						}
-						if pv.Error != "" {
-							line += " " + pv.Error
-						}
-						fmt.Println(line)
+					if pv.Error != "" {
+						line += " " + pv.Error
 					}
+					fmt.Println(line)
 				}
-				explicit := updRef != "" || updVersion != ""
-				if updCheck || len(proposals) == 0 {
-					if cmdutil.FlagJSONOut {
-						cmdutil.PrintOutput(previews, func() {})
-					}
-					return nil
+			}
+			explicit := updRef != "" || updVersion != ""
+			if updCheck || len(proposals) == 0 {
+				if cmdutil.StructuredOutput() || cmdutil.FlagQuiet {
+					cmdutil.PrintOutput(previews, func() {})
 				}
-				if !updYes && !explicit {
-					if !cmdutil.Confirm(fmt.Sprintf("Apply %d update(s)?", len(proposals))) {
-						return errors.New("update declined")
-					}
+				return nil
+			}
+			// The question waits for a person, so the connection is opened again after it.
+			if !updYes && !explicit {
+				if !cmdutil.Confirm(fmt.Sprintf("Apply %d update(s)?", len(proposals))) {
+					return errors.New("update declined")
 				}
+			}
+			return withPluginClient(20*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				results, err := cl.ApplyPluginUpdates(ctx, proposals)
 				if err != nil {
 					return err

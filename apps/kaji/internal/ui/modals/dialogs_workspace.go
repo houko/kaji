@@ -40,11 +40,9 @@ func modelBrowserEntries(app *state.AppState, query string) []modelBrowserEntry 
 		if pName == "" {
 			pName = p.Provider
 		}
+		pMatch := q == "" || containsFoldLower(pName, q)
 		for _, m := range p.Models {
-			if q != "" &&
-				!strings.Contains(strings.ToLower(m.Label), q) &&
-				!strings.Contains(strings.ToLower(m.ID), q) &&
-				!strings.Contains(strings.ToLower(pName), q) {
+			if !pMatch && !containsFoldLower(m.Label, q) && !containsFoldLower(m.ID, q) {
 				continue
 			}
 			out = append(out, modelBrowserEntry{
@@ -192,13 +190,16 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // importableSessions are the sessions of the host's providers that answer query (tracked).
 func importableSessions(app *state.AppState, query string) []protocol.ProviderSessionSummary {
+	sessions := app.Sessions.Get()
 	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return sessions
+	}
 	var out []protocol.ProviderSessionSummary
-	for _, s := range app.Sessions.Get() {
-		if q != "" &&
-			!strings.Contains(strings.ToLower(s.Title), q) &&
-			!strings.Contains(strings.ToLower(s.Provider), q) &&
-			!strings.Contains(strings.ToLower(s.Cwd), q) {
+	for _, s := range sessions {
+		if !containsFoldLower(s.Title, q) &&
+			!containsFoldLower(s.Provider, q) &&
+			!containsFoldLower(s.Cwd, q) {
 			continue
 		}
 		out = append(out, s)
@@ -714,21 +715,28 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	query := core.NewSignal(cx, "")
 	// Rows follow the live bindings, overrides included, and filter by action name or key (Paseo keyboard/shortcut-help-search.ts).
-	visible := func() []state.ShortcutAction {
+	visible := core.NewMemoFunc(cx, func() []state.ShortcutAction {
 		q := strings.ToLower(strings.TrimSpace(query.Get()))
-		var out []state.ShortcutAction
+		hasSpace := strings.ContainsRune(q, ' ')
+		out := make([]state.ShortcutAction, 0, len(state.ShortcutActions))
 		for _, a := range state.ShortcutActions {
 			combo := app.Shell.ShortcutCombo(a.ID)
 			if combo == "" {
 				continue
 			}
-			if q != "" && !strings.Contains(strings.ToLower(shortcuts.Label(cx, a.ID)+" "+shortcuts.Display(cx, combo)+" "+combo), q) {
-				continue
+			if q != "" {
+				lbl := shortcuts.Label(cx, a.ID)
+				disp := shortcuts.Display(cx, combo)
+				if !containsFoldLower(lbl, q) && !containsFoldLower(disp, q) && !containsFoldLower(combo, q) {
+					if !hasSpace || !containsFoldLower(lbl+" "+disp+" "+combo, q) {
+						continue
+					}
+				}
 			}
 			out = append(out, a)
 		}
 		return out
-	}
+	}, nil).Get
 	return motion.Dialog{
 		TestID:    "shortcuts-dialog",
 		Open:      app.ShortcutsDialogOpen.Get,

@@ -124,16 +124,11 @@ func (m *Manager) List() ([]protocol.PluginManifest, error) {
 }
 
 func (m *Manager) get(id string) (protocol.PluginManifest, bool) {
-	list, err := m.store.ListPlugins()
+	p, ok, err := m.store.GetPlugin(id)
 	if err != nil {
 		return protocol.PluginManifest{}, false
 	}
-	for _, p := range list {
-		if p.ID == id {
-			return p, true
-		}
-	}
-	return protocol.PluginManifest{}, false
+	return p, ok
 }
 
 // Get returns one installed plugin with its runtime status.
@@ -444,6 +439,10 @@ func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd str
 				if res.Prompt == "" && strings.TrimSpace(stdout) != "" {
 					res.Prompt = strings.TrimSpace(stdout)
 				}
+				if said := strings.TrimSpace(stderr + "\n" + stdout); execErr != nil && said != "" {
+					// Callers get either a result or an error, so the error has to carry what the script said.
+					execErr = fmt.Errorf("%w: %s", execErr, said)
+				}
 				return res, execErr
 			}
 			return res, nil
@@ -451,6 +450,9 @@ func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd str
 	}
 	return protocol.PluginCommandResult{}, fmt.Errorf("plugin slash command %q not found", commandName)
 }
+
+// ScriptTimeout stops a hook or command script whose caller sets no deadline of its own.
+const ScriptTimeout = 15 * time.Second
 
 func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, cwd, args, hookName string, payload any) (string, string, int, error) {
 	root, err := filepath.Abs(p.Path)
@@ -473,9 +475,11 @@ func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, 
 	runCtx := ctx
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
-		runCtx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		runCtx, cancel = context.WithTimeout(ctx, ScriptTimeout)
 		defer cancel()
 	}
+	deadline, _ := runCtx.Deadline()
+	limit := time.Until(deadline)
 
 	var cmd *exec.Cmd
 	ext := strings.ToLower(filepath.Ext(full))
@@ -518,6 +522,9 @@ func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, 
 			exitCode = ee.ExitCode()
 		} else {
 			exitCode = 1
+		}
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("the script was stopped at its time limit of %s", limit.Round(100*time.Millisecond))
 		}
 	}
 	return strings.TrimSpace(outBuf.String()), strings.TrimSpace(errBuf.String()), exitCode, err

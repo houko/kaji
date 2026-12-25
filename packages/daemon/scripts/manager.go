@@ -3,7 +3,6 @@
 package scripts
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -20,8 +19,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
@@ -37,25 +38,82 @@ const (
 	stopForceTimeout     = 2 * time.Second
 )
 
+const (
+	maxScriptOutputBytes = 32 * 1024
+	maxScriptTailBytes   = 4000
+)
+
 type runningScript struct {
-	mu        sync.Mutex
-	status    protocol.ScriptStatus
-	config    protocol.ScriptConfig
-	output    bytes.Buffer
-	exited    chan struct{}
-	stopOnce  sync.Once
-	stopped   chan struct{} // closed once the process group is gone
-	failures  int
-	startedAt time.Time
+	mu           sync.Mutex
+	status       protocol.ScriptStatus
+	config       protocol.ScriptConfig
+	output       []byte
+	written      int64 // bytes written so far, of which output holds the last
+	tailRedactor *secrets.Redactor
+	tailStream   *secrets.Stream
+	redactedTail []byte
+	plain        bool // started in a directory without naming a workspace
+	exited       chan struct{}
+	stopOnce     sync.Once
+	stopped      chan struct{} // closed once the process group is gone
+	failures     int
+	startedAt    time.Time
+	// adopted marks a script another daemon started and waits for (see Adopt).
+	adopted bool
+}
+
+func (rs *runningScript) appendOutputLocked(p []byte) {
+	rs.written += int64(len(p))
+	if len(p) >= maxScriptOutputBytes {
+		if cap(rs.output) < maxScriptOutputBytes {
+			rs.output = make([]byte, maxScriptOutputBytes)
+		} else {
+			rs.output = rs.output[:maxScriptOutputBytes]
+		}
+		copy(rs.output, p[len(p)-maxScriptOutputBytes:])
+		return
+	}
+	total := len(rs.output) + len(p)
+	if total <= maxScriptOutputBytes {
+		rs.output = append(rs.output, p...)
+		return
+	}
+	drop := total - maxScriptOutputBytes
+	keep := len(rs.output) - drop
+	copy(rs.output, rs.output[drop:])
+	rs.output = append(rs.output[:keep], p...)
+}
+
+func appendCappedBytes(dst []byte, src string, maxLen int) []byte {
+	if len(src) == 0 {
+		return dst
+	}
+	if len(src) >= maxLen {
+		if cap(dst) < maxLen {
+			dst = make([]byte, maxLen)
+		} else {
+			dst = dst[:maxLen]
+		}
+		copy(dst, src[len(src)-maxLen:])
+		return dst
+	}
+	total := len(dst) + len(src)
+	if total <= maxLen {
+		return append(dst, src...)
+	}
+	drop := total - maxLen
+	keep := len(dst) - drop
+	copy(dst, dst[drop:])
+	return append(dst[:keep], src...)
 }
 
 // Manager discovers workspace scripts (kaji.yaml / paseo.json / package.json) and runs them with service port allocation, peer service env, process-group shutdown and health probes.
 type Manager struct {
 	mu       sync.RWMutex
-	running  map[string]*runningScript // key: workspaceID + ":" + scriptID
+	running  map[string]*runningScript // key: scopeOf(workspace, directory) + ":" + scriptID
 	ports    map[string]int            // reserved service ports, stable across restarts; same key as running
 	onUpdate func(protocol.ScriptStatus)
-	// servicePlans holds each workspace's planned service ports (workspaceID -> scriptID -> port), so peers see stable PASEO_SERVICE_* values.
+	// servicePlans holds each scope's planned service ports (scope -> scriptID -> port), so peers see stable PASEO_SERVICE_* values.
 	servicePlans map[string]map[string]int
 	bindHost     string
 	listenHost   string
@@ -64,20 +122,133 @@ type Manager struct {
 	closeOnce   sync.Once
 	done        chan struct{}
 	probe       func(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
-	// redact masks a workspace's secrets in script output before it leaves the manager; nil passes output through.
-	redact func(workspaceID, text string) string
+	// redactor finds what masks a workspace's secrets in script output before it leaves the manager; nil passes output through.
+	redactor func(workspaceID string) *secrets.Redactor
+	// workspaceDir finds a workspace's directory, "" when there is none.
+	workspaceDir func(workspaceID string) string
+	// handedOver stops updates and redaction: another daemon shows the scripts now, and the store behind both is closed.
+	handedOver atomic.Bool
 }
 
-// SetOutputRedactor installs the masking applied to every script's output tail. Call it before any script starts.
-func (m *Manager) SetOutputRedactor(redact func(workspaceID, text string) string) { m.redact = redact }
+// notify tells the daemon about a script's new state.
+func (m *Manager) notify(st protocol.ScriptStatus) {
+	if m.onUpdate != nil && !m.handedOver.Load() {
+		m.onUpdate(st)
+	}
+}
+
+// SetOutputRedactor installs the masking applied to every script's output. Call it before any script starts.
+func (m *Manager) SetOutputRedactor(redactor func(workspaceID string) *secrets.Redactor) {
+	m.redactor = redactor
+}
+
+// SetWorkspaceDir installs the lookup of a workspace's directory, without which no script of a directory is handed over to a workspace. Call it before any script starts.
+func (m *Manager) SetWorkspaceDir(dir func(workspaceID string) string) { m.workspaceDir = dir }
+
+// secretsOf is the redactor of the script's workspace, which passes text through when it is nil. The caller holds rs.mu.
+func (m *Manager) secretsOf(rs *runningScript) *secrets.Redactor {
+	if m.redactor == nil {
+		return nil
+	}
+	return m.redactor(rs.status.WorkspaceID)
+}
 
 // outputTail is the end of a script's output as clients see it, secrets masked. The caller holds rs.mu.
 func (m *Manager) outputTail(rs *runningScript) string {
-	out := rs.output.String()
-	if m.redact != nil {
-		out = m.redact(rs.status.WorkspaceID, out)
+	if m.handedOver.Load() {
+		// Nobody sees it: the daemon that adopted the script reads the output itself and redacts it.
+		return ""
 	}
-	return tailString(out, 4000)
+	red := m.secretsOf(rs)
+	if red == nil {
+		b := rs.output
+		if len(b) > maxScriptTailBytes {
+			b = b[len(b)-maxScriptTailBytes:]
+		}
+		return string(b)
+	}
+	return strings.Clone(tailString(red.Redact(string(rs.output)), maxScriptTailBytes))
+}
+
+// outputTailIncremental updates the cached redacted tail with the newly written chunk p instead of re-redacting the entire 32 KiB ring on every Write. The caller holds rs.mu.
+func (m *Manager) outputTailIncremental(rs *runningScript, p []byte) string {
+	if m.handedOver.Load() {
+		return ""
+	}
+	red := m.secretsOf(rs)
+	if red == nil {
+		rs.tailRedactor = nil
+		rs.tailStream = nil
+		rs.redactedTail = nil
+		b := rs.output
+		if len(b) > maxScriptTailBytes {
+			b = b[len(b)-maxScriptTailBytes:]
+		}
+		return string(b)
+	}
+	if rs.tailRedactor != red || rs.tailStream == nil {
+		rs.tailRedactor = red
+		rs.tailStream = red.NewStream()
+		rs.redactedTail = rs.redactedTail[:0]
+		if len(rs.output) > 0 {
+			rs.redactedTail = appendCappedBytes(rs.redactedTail, rs.tailStream.Write(string(rs.output)), maxScriptTailBytes)
+		}
+		return string(rs.redactedTail)
+	}
+	if len(p) > 0 {
+		rs.redactedTail = appendCappedBytes(rs.redactedTail, rs.tailStream.Write(string(p)), maxScriptTailBytes)
+	}
+	return string(rs.redactedTail)
+}
+
+// scopeOf is what a script ID is unique in: the workspace, or the directory for one that is no workspace.
+func scopeOf(workspaceID, cwd string) string {
+	if workspaceID != "" || cwd == "" {
+		return workspaceID
+	}
+	if real, err := filepath.EvalSymlinks(cwd); err == nil {
+		return real
+	}
+	return filepath.Clean(cwd)
+}
+
+// workspaceScope is scopeOf for a request. Scripts started in a directory before it became this workspace are handed over to it, or nobody could see or stop them anymore. A request may also name a workspace and a directory that is not the workspace's; the scripts of that directory stay its own.
+func (m *Manager) workspaceScope(workspaceID, cwd string) string {
+	scope, dir := scopeOf(workspaceID, cwd), scopeOf("", cwd)
+	if scope == dir || dir == "" || m.workspaceDir == nil || scopeOf("", m.workspaceDir(workspaceID)) != dir {
+		return scope
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for key, rs := range m.running {
+		id, ok := strings.CutPrefix(key, dir+":")
+		if !ok || rs.config.ID != id {
+			continue
+		}
+		if own := m.running[scope+":"+id]; own != nil && own.alive() {
+			continue
+		}
+		rs.mu.Lock()
+		rs.status.WorkspaceID, rs.status.Cwd = workspaceID, ""
+		rs.mu.Unlock()
+		delete(m.running, key)
+		m.running[scope+":"+id] = rs
+		if port, ok := m.ports[key]; ok {
+			delete(m.ports, key)
+			m.ports[scope+":"+id] = port
+		}
+	}
+	if plan := m.servicePlans[dir]; plan != nil && m.servicePlans[scope] == nil {
+		delete(m.servicePlans, dir)
+		m.servicePlans[scope] = plan
+	}
+	return scope
+}
+
+func (rs *runningScript) alive() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.status.Running
 }
 
 func NewManager(onUpdate func(protocol.ScriptStatus)) *Manager {
@@ -229,6 +400,7 @@ func IsService(sc protocol.ScriptConfig) bool {
 // ListStatuses lists the workspace's scripts with their state. When they cannot be read it returns the error along with the scripts still running, so those can be watched and stopped while the file is broken.
 func (m *Manager) ListStatuses(workspaceID, cwd string) ([]protocol.ScriptStatus, error) {
 	configs, err := m.Discover(cwd)
+	scope := m.workspaceScope(workspaceID, cwd)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	status := func(rs *runningScript) protocol.ScriptStatus {
@@ -240,11 +412,8 @@ func (m *Manager) ListStatuses(workspaceID, cwd string) ([]protocol.ScriptStatus
 	}
 	out := make([]protocol.ScriptStatus, 0, len(configs))
 	if err != nil {
-		for key, rs := range m.running {
-			if !strings.HasPrefix(key, workspaceID+":") {
-				continue
-			}
-			if st := status(rs); st.Running {
+		for _, rs := range m.running {
+			if st := status(rs); st.Running && scopeOf(st.WorkspaceID, st.Cwd) == scope {
 				out = append(out, st)
 			}
 		}
@@ -252,7 +421,7 @@ func (m *Manager) ListStatuses(workspaceID, cwd string) ([]protocol.ScriptStatus
 		return out, err
 	}
 	for _, sc := range configs {
-		key := workspaceID + ":" + sc.ID
+		key := scope + ":" + sc.ID
 		if rs, ok := m.running[key]; ok {
 			out = append(out, status(rs))
 			continue
@@ -288,7 +457,8 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		return protocol.ScriptStatus{}, fmt.Errorf("script %q not found", scriptID)
 	}
 	// A restart must release the old process group (and its port) before the new one binds.
-	<-m.stop(workspaceID, scriptID)
+	scope := m.workspaceScope(workspaceID, cwd)
+	<-m.stop(scope, scriptID)
 
 	// Typed services get Paseo's planned ports and PASEO_* peer env first, so the generic port plan below reuses those ports.
 	var paseoEnv map[string]string
@@ -299,7 +469,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		}
 	}
 	m.mu.Lock()
-	ports := m.planPortsLocked(workspaceID, configs)
+	ports := m.planPortsLocked(scope, configs)
 	listenHost := m.listenHost
 	m.mu.Unlock()
 	port := ports[target.ID]
@@ -344,6 +514,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		exited:    make(chan struct{}),
 		stopped:   make(chan struct{}),
 		startedAt: now,
+		plain:     workspaceID == "",
 		status: protocol.ScriptStatus{
 			ScriptID:    target.ID,
 			WorkspaceID: workspaceID,
@@ -358,7 +529,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	if IsService(*target) && port > 0 {
 		rs.status.Health = protocol.ScriptHealthPending
 	}
-	writer := &scriptLogWriter{m: m, rs: rs, onUpdate: m.onUpdate}
+	writer := &scriptLogWriter{m: m, rs: rs}
 	cmd.Stdout = writer
 	cmd.Stderr = writer
 
@@ -367,13 +538,14 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	}
 	rs.status.PID = cmd.Process.Pid
 
-	key := workspaceID + ":" + scriptID
+	if workspaceID == "" {
+		rs.status.Cwd = scope
+	}
+	key := scope + ":" + scriptID
 	m.mu.Lock()
 	m.running[key] = rs
 	m.mu.Unlock()
-	if m.onUpdate != nil {
-		m.onUpdate(rs.status)
-	}
+	m.notify(rs.status)
 	if rs.status.Health != "" {
 		m.monitorOnce.Do(func() { go m.monitor() })
 	}
@@ -397,9 +569,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		rs.status.OutputTail = m.outputTail(rs)
 		st := rs.status
 		rs.mu.Unlock()
-		if m.onUpdate != nil {
-			m.onUpdate(st)
-		}
+		m.notify(st)
 	}()
 
 	rs.mu.Lock()
@@ -408,8 +578,8 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	return st, nil
 }
 
-// planPortsLocked assigns every service of the workspace a port before any of them starts, so each one can be told its peers' ports (Paseo's planned service ports).
-func (m *Manager) planPortsLocked(workspaceID string, configs []protocol.ScriptConfig) map[string]int {
+// planPortsLocked assigns every service of the scope a port before any of them starts, so each one can be told its peers' ports (Paseo's planned service ports).
+func (m *Manager) planPortsLocked(scope string, configs []protocol.ScriptConfig) map[string]int {
 	out := make(map[string]int, len(configs))
 	used := make(map[int]bool)
 	for _, sc := range configs {
@@ -418,12 +588,12 @@ func (m *Manager) planPortsLocked(workspaceID string, configs []protocol.ScriptC
 			used[sc.ServicePort] = true
 		}
 	}
-	plan := m.servicePlans[workspaceID]
+	plan := m.servicePlans[scope]
 	for _, sc := range configs {
 		if _, ok := out[sc.ID]; ok {
 			continue
 		}
-		key := workspaceID + ":" + sc.ID
+		key := scope + ":" + sc.ID
 		if p := plan[sc.ID]; p > 0 && !used[p] {
 			m.ports[key] = p
 			out[sc.ID] = p
@@ -506,21 +676,46 @@ func sortedKeys(m map[string]string) []string {
 }
 
 // Stop requests graceful termination (SIGTERM to the process group, SIGKILL after a grace period) and returns without waiting.
-func (m *Manager) Stop(workspaceID, scriptID string) error {
+func (m *Manager) Stop(workspaceID, cwd, scriptID string) error {
+	if workspaceID == "" && cwd == "" {
+		return m.stopPlain(scriptID)
+	}
+	scope := m.workspaceScope(workspaceID, cwd)
 	m.mu.RLock()
-	_, ok := m.running[workspaceID+":"+scriptID]
+	_, ok := m.running[scope+":"+scriptID]
 	m.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("script %q has not been started in this workspace", scriptID)
 	}
-	m.stop(workspaceID, scriptID)
+	m.stop(scope, scriptID)
 	return nil
 }
 
-// StopRun targets the captured process instance. An old log view cannot stop a newer invocation with the same script ID.
-func (m *Manager) StopRun(workspaceID, scriptID string, started time.Time) error {
+// stopPlain stops a script started without a workspace for a request that does not say in which directory, as the command line up to 0.1.1 sends it.
+func (m *Manager) stopPlain(scriptID string) error {
+	var found []*runningScript
 	m.mu.RLock()
-	rs := m.running[workspaceID+":"+scriptID]
+	for _, rs := range m.running {
+		if rs.plain && rs.config.ID == scriptID && rs.alive() {
+			found = append(found, rs)
+		}
+	}
+	m.mu.RUnlock()
+	switch len(found) {
+	case 0:
+		return fmt.Errorf("script %q has not been started in this workspace", scriptID)
+	case 1:
+		found[0].terminate()
+		return nil
+	}
+	return fmt.Errorf("script %q runs in %d directories; name the directory to stop it in", scriptID, len(found))
+}
+
+// StopRun targets the captured process instance. An old log view cannot stop a newer invocation with the same script ID.
+func (m *Manager) StopRun(workspaceID, cwd, scriptID string, started time.Time) error {
+	scope := m.workspaceScope(workspaceID, cwd)
+	m.mu.RLock()
+	rs := m.running[scope+":"+scriptID]
 	m.mu.RUnlock()
 	if rs == nil {
 		return fmt.Errorf("script %q is no longer running", scriptID)
@@ -536,9 +731,9 @@ func (m *Manager) StopRun(workspaceID, scriptID string, started time.Time) error
 }
 
 // stop begins terminating a script and returns a channel closed once its process group is gone.
-func (m *Manager) stop(workspaceID, scriptID string) <-chan struct{} {
+func (m *Manager) stop(scope, scriptID string) <-chan struct{} {
 	m.mu.RLock()
-	rs, ok := m.running[workspaceID+":"+scriptID]
+	rs, ok := m.running[scope+":"+scriptID]
 	m.mu.RUnlock()
 	if !ok {
 		done := make(chan struct{})
@@ -630,10 +825,11 @@ func (m *Manager) planServicePort(workspaceID, cwd, scriptID string, configs []p
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	plan := m.servicePlans[workspaceID]
+	scope := scopeOf(workspaceID, cwd)
+	plan := m.servicePlans[scope]
 	if plan == nil {
 		plan = make(map[string]int)
-		m.servicePlans[workspaceID] = plan
+		m.servicePlans[scope] = plan
 	}
 	reserved := func(except string) map[int]bool {
 		out := make(map[int]bool, len(plan))
@@ -696,11 +892,18 @@ func (m *Manager) planServicePort(workspaceID, cwd, scriptID string, configs []p
 }
 
 // StopAll terminates every running script and waits for their process groups to exit.
-func (m *Manager) StopAll() {
+func (m *Manager) StopAll() { m.stopMatching(func(*runningScript) bool { return true }) }
+
+// StopOwn is StopAll for the scripts this manager started, leaving adopted ones to the daemon that adopted them next.
+func (m *Manager) StopOwn() { m.stopMatching(func(rs *runningScript) bool { return !rs.adopted }) }
+
+func (m *Manager) stopMatching(match func(*runningScript) bool) {
 	m.mu.RLock()
 	list := make([]*runningScript, 0, len(m.running))
 	for _, rs := range m.running {
-		list = append(list, rs)
+		if match(rs) {
+			list = append(list, rs)
+		}
 	}
 	m.mu.RUnlock()
 	waits := make([]<-chan struct{}, 0, len(list))
@@ -755,8 +958,8 @@ func (m *Manager) pollHealth() {
 			ctx, cancel := context.WithTimeout(context.Background(), healthProbeTimeout*2)
 			ok := m.probe(ctx, cfg, port)
 			cancel()
-			if st, changed := rs.recordProbe(ok); changed && m.onUpdate != nil {
-				m.onUpdate(st)
+			if st, changed := rs.recordProbe(ok); changed {
+				m.notify(st)
 			}
 		}(rs)
 	}
@@ -812,23 +1015,17 @@ func probeService(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
 }
 
 type scriptLogWriter struct {
-	m        *Manager
-	rs       *runningScript
-	onUpdate func(protocol.ScriptStatus)
+	m  *Manager
+	rs *runningScript
 }
 
 func (w *scriptLogWriter) Write(p []byte) (int, error) {
 	w.rs.mu.Lock()
-	w.rs.output.Write(p)
-	if w.rs.output.Len() > 32*1024 {
-		w.rs.output.Next(w.rs.output.Len() - 32*1024)
-	}
-	w.rs.status.OutputTail = w.m.outputTail(w.rs)
+	w.rs.appendOutputLocked(p)
+	w.rs.status.OutputTail = w.m.outputTailIncremental(w.rs, p)
 	st := w.rs.status
 	w.rs.mu.Unlock()
-	if w.onUpdate != nil {
-		w.onUpdate(st)
-	}
+	w.m.notify(st)
 	return len(p), nil
 }
 
