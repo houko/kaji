@@ -3671,6 +3671,8 @@ editorRevealInFiles:
   message: ファイルで表示
 editorBinaryFile:
   message: バイナリファイルのため表示できません。
+editorTableEmpty:
+  message: このファイルは空です。
 editorWebPreviewUnavailable:
   message: このデバイスでは Web プレビューを利用できません。
 editorOfflineCopy:
