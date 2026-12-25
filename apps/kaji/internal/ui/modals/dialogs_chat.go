@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -277,18 +278,15 @@ func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 				When: func() bool { return app.LightboxAttachment.Get() != nil },
 				Then: func(cx *core.Scope) core.Node {
 					att := app.LightboxAttachment.Get()
-					isImg := strings.HasPrefix(strings.ToLower(att.MimeType), "image/")
+					isImg := workspace.IsPicture(*att)
 					return core.View{
 						StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(380), core.Pt(640)),
 						Children: []core.Node{
 							theme.Text(att.Name, 13.5, ui.Semibold, colors.Text),
 							core.Show{
-								When: func() bool { return isImg && att.Path != "" },
+								When: func() bool { return isImg },
 								Then: func(cx *core.Scope) core.Node {
-									return core.Image{
-										Source: core.ImageSource{URI: "file://" + att.Path},
-										Style:  core.Style{Height: core.Pt(320), Width: core.Pct(100), CornerRadius: 8},
-									}
+									return workspace.HostImage(cx, app, *att, core.Style{Height: core.Pt(320), Width: core.Pct(100), CornerRadius: 8}, core.Contain)
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.View{
