@@ -43,7 +43,7 @@ func TestBotPageSaysThatItsTurnWasCutShort(t *testing.T) {
 				s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 				s.Bots.Bots.Set([]protocol.Bot{bot})
 				s.Bots.SelectedBotID.Set(bot.ID)
-				s.Agents.Set([]protocol.SessionSnapshot{controlTalk("a", 10)})
+				s.Sessions.Set([]protocol.SessionSnapshot{controlTalk("a", 10)})
 				s.TimelineSignal("agent-a").Set(rows)
 				if !c.phone {
 					return botHomeTab(cx, s)
@@ -64,12 +64,12 @@ func TestCutTurnIsExplainedInTheUsersLanguage(t *testing.T) {
 		a := controlTalk("a", 10, controlDone(protocol.AttentionError))
 		a.LastError = lastError
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			home := state.HomeRow{Workspace: protocol.Workspace{ID: "a"}, Kind: state.AttentionFailed, Agent: a}
+			home := state.HomeRow{Workspace: protocol.Workspace{ID: "a"}, Kind: state.AttentionFailed, Session: a}
 			if got := home.Summary(cx); got != want {
 				t.Errorf("the row on Home says %q, want %q", got, want)
 			}
 			for _, owner := range []state.ControlRow{{}, {Owner: state.ControlMission}} {
-				owner.Kind, owner.Agent = state.AttentionFailed, a
+				owner.Kind, owner.Session = state.AttentionFailed, a
 				if got := (controlRowState{cx: cx, controlPage: &controlPage{app: s}, row: func() state.ControlRow { return owner }}).preview(); got != want {
 					t.Errorf("the row on Control says %q, want %q", got, want)
 				}
@@ -78,7 +78,7 @@ func TestCutTurnIsExplainedInTheUsersLanguage(t *testing.T) {
 				t.Errorf("the Studio control room says %q, want %q", got, want)
 			}
 			contact := workContact{workTeam: workTeam{app: s}, row: func() state.ControlRow {
-				return state.ControlRow{Workspace: home.Workspace, Kind: state.AttentionFailed, Agent: a}
+				return state.ControlRow{Workspace: home.Workspace, Kind: state.AttentionFailed, Session: a}
 			}}
 			return core.View{Children: []core.Node{homeLastTurn(cx, func() state.HomeRow { return home }), contact.current(cx)}}
 		}, nsgotest.Environment(core.Environment{Locale: "ja"}))

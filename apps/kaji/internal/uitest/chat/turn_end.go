@@ -26,7 +26,7 @@ func TurnEnds(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: harborDir(t), Title: "Watch the build", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Watch the build"}, InitialPrompt: "Follow the build log, hang forever"})
-		if err != nil || res.Agent == nil {
+		if err != nil || res.Session == nil {
 			t.Fatalf("create workspace: %v", err)
 		}
 		fixture.RevealRow(app, res.Workspace.ID)
@@ -59,14 +59,14 @@ func TurnEnds(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: harborDir(t), Title: "Watch the build", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Watch the build"}, InitialPrompt: "Follow the build log, hang forever"})
-		if err != nil || res.Agent == nil {
+		if err != nil || res.Session == nil {
 			t.Fatalf("create workspace: %v", err)
 		}
 		fixture.PressMobileTab(app, "tab-spaces")
 		fixture.RevealRow(app, res.Workspace.ID)
 		app.Press("id:ws-row-" + res.Workspace.ID)
 		app.WaitFor("text:Follow the build log, hang forever", 10*time.Second)
-		if err := cl.AbortSession(ctx, res.Agent.ID); err != nil {
+		if err := cl.AbortSession(ctx, res.Session.ID); err != nil {
 			t.Fatal(err)
 		}
 		app.WaitFor("text:/^Stopped after /", 8*time.Second)
