@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -184,6 +186,49 @@ func TestLocalSyncComparesContentAndKeepsWhatItLeavesOut(t *testing.T) {
 	slices.Sort(res.Deleted)
 	if !slices.Equal(res.Updated, []string{"a"}) || !slices.Equal(res.Deleted, []string{"extra", "sub/extra"}) || res.Skipped != 1 {
 		t.Errorf("result = %+v", res)
+	}
+}
+
+// Kaji's home is below both folders in turn. Its database is neither read nor replaced, and everything else is synced.
+func TestSyncLeavesTheOwnDatabaseAlone(t *testing.T) {
+	src := writeTree(t, map[string]string{"a": "A", ".kaji/config.yaml": "new"})
+	dst := writeTree(t, map[string]string{".kaji/kaji.db": "another daemon's"})
+	st, err := store.Open(filepath.Join(src, ".kaji"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	res, err := syncLocal(t, src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"a": "A", ".kaji/config.yaml": "new", ".kaji/kaji.db": "another daemon's"}
+	if got := readTree(t, dst); !maps.Equal(got, want) {
+		t.Errorf("target = %v, want %v", got, want)
+	}
+
+	database := filepath.Join(src, ".kaji", "kaji.db")
+	before, err := os.Stat(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err = syncLocal(t, dst, src); err != nil || !slices.Contains(res.LeftOut, ".kaji/kaji.db") || len(res.Deleted) != 0 {
+		t.Errorf("sync over the home: %+v, %v", res, err)
+	}
+	m := NewManager(nil)
+	if _, err := m.ReadSyncFiles(protocol.DirSyncReadRequest{Dir: src, Paths: []string{".kaji/kaji.db"}}); !errors.Is(err, store.ErrOwnFile) {
+		t.Errorf("read = %v, want it refused", err)
+	}
+	for _, req := range []protocol.DirSyncApplyRequest{
+		{Dir: src, Files: []protocol.DirSyncFilePayload{{RelPath: ".kaji/kaji.db"}}},
+		{Dir: src, DeletePaths: []string{".kaji/kaji.db"}},
+	} {
+		if _, err := m.ApplySyncBatch(req); !errors.Is(err, store.ErrOwnFile) {
+			t.Errorf("apply %+v = %v, want it refused", req, err)
+		}
+	}
+	if after, err := os.Stat(database); err != nil || !os.SameFile(before, after) || after.Size() != before.Size() {
+		t.Errorf("the database was changed: %v", err)
 	}
 }
 

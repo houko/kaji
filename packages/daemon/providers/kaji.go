@@ -21,6 +21,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-agio/agent"
 	"github.com/nsgo-dev/nsgo-agio/agent/builtin"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -618,7 +619,7 @@ func kajiPrompt(text string, attachments []protocol.AgentAttachment) agent.Promp
 	var rest []protocol.AgentAttachment
 	for _, a := range attachments {
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10<<20 {
+			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10<<20 {
 				p.Images = append(p.Images, agent.Image{Path: a.Path, MimeType: a.MimeType, Data: base64.StdEncoding.EncodeToString(b)})
 				continue
 			}

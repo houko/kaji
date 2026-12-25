@@ -418,7 +418,7 @@ func (m *Manager) BuildManifest(dir string, extraExcludes []string) (protocol.Di
 	return scanSyncDir(dir, extraExcludes, false)
 }
 
-// scanSyncDir lists the files of dir with their hashes. A directory that does not exist is an empty manifest without Found. With followLinks a link to a file counts as that file; any other link or special file is left out.
+// scanSyncDir lists the files of dir with their hashes. A directory that does not exist is an empty manifest without Found. With followLinks a link to a file counts as that file; any other link or special file is left out, and so is Kaji's own database.
 func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol.DirSyncManifestResponse, error) {
 	var out protocol.DirSyncManifestResponse
 	root, err := syncRoot(dir)
@@ -471,7 +471,7 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 			}
 		}
 		rel = filepath.ToSlash(rel)
-		if !info.Mode().IsRegular() {
+		if !info.Mode().IsRegular() || store.OwnFile(p) {
 			out.LeftOut = append(out.LeftOut, rel)
 			return nil
 		}
@@ -560,7 +560,7 @@ func (m *Manager) ReadSyncFiles(req protocol.DirSyncReadRequest) ([]protocol.Dir
 		if err != nil {
 			continue
 		}
-		data, err := os.ReadFile(full)
+		data, err := store.ReadFile(full)
 		if err != nil {
 			return nil, err
 		}
@@ -805,7 +805,7 @@ func confineSyncPath(root, rel string) (string, error) {
 	return filepath.Join(root, clean), nil
 }
 
-// syncTargetPath returns where rel is below root. It refuses a path that goes through a link or special file, behind which a change would reach something outside root.
+// syncTargetPath returns where rel is below root. It refuses a path that goes through a link or special file, behind which a change would reach something outside root, and Kaji's own database.
 func syncTargetPath(root, rel string) (string, error) {
 	full, err := confineSyncPath(root, rel)
 	if err != nil {
@@ -822,6 +822,9 @@ func syncTargetPath(root, rel string) (string, error) {
 		if at != root && !info.IsDir() && !info.Mode().IsRegular() {
 			return "", fmt.Errorf("sync path %q goes through a link or special file in the target", rel)
 		}
+	}
+	if store.OwnFile(full) {
+		return "", fmt.Errorf("%s: %w", rel, store.ErrOwnFile)
 	}
 	return full, nil
 }

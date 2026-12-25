@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -27,7 +28,7 @@ const (
 	contentSearchLeadRunes = 80
 )
 
-// ContentSearch searches the text of every file under root for req.Query, line by line, in path order (T3 Code WorkspaceSearchIndex.searchContents). It walks with the same Git-ignore aware walk as Search, skips binary files and files over 2 MB, and stops at req.Limit matching lines with Truncated set. An invalid regular expression is searched as a literal and reported in RegexError.
+// ContentSearch searches the text of every file under root for req.Query, line by line, in path order (T3 Code WorkspaceSearchIndex.searchContents). It walks with the same Git-ignore aware walk as Search, skips binary files, files over 2 MB and Kaji's own database, and stops at req.Limit matching lines with Truncated set. An invalid regular expression is searched as a literal and reported in RegexError.
 func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.FileContentSearchRequest) (protocol.FileContentSearchResponse, error) {
 	out := protocol.FileContentSearchResponse{Matches: []protocol.FileContentMatch{}}
 	if root == "" {
@@ -58,7 +59,7 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 		if err != nil || info.Size() > contentSearchMaxFileSize || info.Size() == 0 {
 			return nil
 		}
-		data, err := os.ReadFile(filepath.Join(absRoot, filepath.FromSlash(rel)))
+		data, err := store.ReadFile(filepath.Join(absRoot, filepath.FromSlash(rel)))
 		if err != nil || bytes.IndexByte(data[:min(len(data), contentSearchSniffBytes)], 0) >= 0 || (literal && !re.Match(data)) {
 			return nil
 		}

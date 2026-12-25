@@ -15,8 +15,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Reading kaji.db for a diff would drop the daemon's locks on it, and the next process that opens and closes it would then delete the write-ahead log with what was saved last.
-func TestDiffAroundTheHomeKeepsTheDatabase(t *testing.T) {
+// Reading kaji.db for a diff, a search or a sync would drop the daemon's locks on it, and the next process that opens and closes it would then delete the write-ahead log with what was saved last.
+func TestReadsAroundTheHomeKeepTheDatabase(t *testing.T) {
 	const homeEnv = "KAJI_TEST_OPEN_HOME"
 	if home := os.Getenv(homeEnv); home != "" {
 		st, err := store.OpenSecrets(home)
@@ -53,6 +53,15 @@ func TestDiffAroundTheHomeKeepsTheDatabase(t *testing.T) {
 	}
 	if _, err := cl.CheckoutStatus(t.Context(), home, ""); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := cl.SearchFileContents(t.Context(), protocol.FileContentSearchRequest{Cwd: home, Query: "zzqq"}); err != nil {
+		t.Fatal(err)
+	}
+	if man, err := cl.DirSyncManifest(t.Context(), protocol.DirSyncManifestRequest{Dir: home}); err != nil || !slices.Contains(man.LeftOut, "kaji.db") {
+		t.Fatalf("manifest = %+v, %v", man, err)
+	}
+	if _, err := cl.DownloadFile(t.Context(), home, "kaji.db"); err == nil {
+		t.Fatal("the database was sent")
 	}
 	other := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
 	other.Env = append(os.Environ(), homeEnv+"="+home)
