@@ -2,6 +2,7 @@ package state
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -20,6 +21,24 @@ type completionPosition struct {
 	Failure  string
 }
 
+func canCompleteFromIndices(sessions []protocol.SessionSnapshot, indices []int) bool {
+	if len(indices) == 0 {
+		return false
+	}
+	hasLive := false
+	for _, idx := range indices {
+		a := &sessions[idx]
+		if a.Archived {
+			continue
+		}
+		if sessionWorkingPtr(a) || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
+			return false
+		}
+		hasLive = true
+	}
+	return hasLive
+}
+
 func completionStampFromIndices(sessions []protocol.SessionSnapshot, indices []int) (string, bool) {
 	if len(indices) == 0 {
 		return "", false
@@ -30,7 +49,7 @@ func completionStampFromIndices(sessions []protocol.SessionSnapshot, indices []i
 		if a.Archived {
 			continue
 		}
-		if protocol.SessionWorking(*a) || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
+		if sessionWorkingPtr(a) || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
 			return "", false
 		}
 		tree[a.ID] = completionPosition{a.Epoch, a.LastSequence, a.Status, a.LastError}
@@ -39,7 +58,8 @@ func completionStampFromIndices(sessions []protocol.SessionSnapshot, indices []i
 		return "", false
 	}
 	data, _ := json.Marshal(tree)
-	return fmt.Sprintf("%x", sha256.Sum256(data)), true
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), true
 }
 
 // A completion belongs to the settled session tree. Reading, pinning and renaming do not change its timeline.
@@ -112,7 +132,12 @@ func (sh *ShellUIState) computeCompletedSet() map[string]bool {
 	if len(sessions) == 0 {
 		return nil
 	}
-	ix := buildSessionTreeIndex(sessions)
+	var ix *sessionTreeIndex
+	if sh.app.sessionTree != nil {
+		ix = sh.app.sessionTree.Get()
+	} else {
+		ix = buildSessionTreeIndex(sessions)
+	}
 	out := make(map[string]bool, len(candidates))
 	var scratch []int
 	for _, id := range candidates {
@@ -140,8 +165,17 @@ func (sh *ShellUIState) IsCompleted(id string) bool {
 }
 
 func (sh *ShellUIState) CanComplete(id string) bool {
+	if sh.IsCompleted(id) {
+		return false
+	}
+	if sh.app.sessionTree != nil {
+		ix := sh.app.sessionTree.Get()
+		var buf [16]int
+		indices := ix.scopeIndices(id, buf[:0])
+		return canCompleteFromIndices(ix.sessions, indices)
+	}
 	_, ok := completionStamp(id, sh.app.Sessions.Get())
-	return ok && !sh.IsCompleted(id)
+	return ok
 }
 
 func (sh *ShellUIState) ReopenTask(id string) {

@@ -8,7 +8,7 @@ import (
 )
 
 func TestWorkspaceTimelineSectionUsesCalendarBoundaries(t *testing.T) {
-	zone := time.FixedZone("JST", 9*60*60)
+	zone := time.Local
 	now := time.Date(2026, time.December, 26, 1, 0, 0, 0, zone)
 	tests := []struct {
 		name string
@@ -30,7 +30,7 @@ func TestWorkspaceTimelineSectionUsesCalendarBoundaries(t *testing.T) {
 }
 
 func TestBuildWorkspaceTimelineSectionsSortsRowsAndOmitsEmptyGroups(t *testing.T) {
-	zone := time.FixedZone("JST", 9*60*60)
+	zone := time.Local
 	now := time.Date(2026, time.December, 26, 1, 0, 0, 0, zone)
 	rows := []protocol.Workspace{
 		{ID: "old", UpdatedAt: now.AddDate(0, 0, -8)},

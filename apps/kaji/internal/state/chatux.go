@@ -119,7 +119,13 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 			u.claimLegacy(key)
 			e := u.drafts[key]
 			s.ComposerDraft.Set(e.Text)
-			s.PendingAttachments.Set(append([]protocol.SessionAttachment(nil), e.Attachments...))
+			if len(e.Attachments) > 0 || len(atts) > 0 {
+				var nextAtts []protocol.SessionAttachment
+				if len(e.Attachments) > 0 {
+					nextAtts = append([]protocol.SessionAttachment(nil), e.Attachments...)
+				}
+				s.PendingAttachments.Set(nextAtts)
+			}
 			return
 		}
 		u.put(key, ComposerDraftEntry{Text: text, Attachments: atts})
@@ -164,9 +170,9 @@ func (u *ChatUXState) live(key string) (*core.Signal[string], *core.Signal[[]pro
 func (u *ChatUXState) draftKey() string {
 	host := u.app.ActiveHostID.Get()
 	if id := u.app.SelectedSessionID.Get(); id != "" {
-		return hostDraftKey(host, "session:"+id)
+		return host + "/session:" + id
 	}
-	return hostDraftKey(host, "new:"+u.app.SelectedWorkspaceID.Get())
+	return host + "/new:" + u.app.SelectedWorkspaceID.Get()
 }
 
 // hostDraftKey scopes a composer key to the host its session or workspace lives on, as Alma keeps drafts per computer: sessions and workspaces of two hosts never share a draft.

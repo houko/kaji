@@ -183,3 +183,33 @@ func TestPhoneCopyButtonIsClearOfTheCode(t *testing.T) {
 		}
 	}
 }
+
+// TestPhoneThreadOpensChangesWithoutLines has a picture as the only change of the checkout, which adds and removes no lines.
+func TestPhoneThreadOpensChangesWithoutLines(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, loginTurn(), PhoneView)
+	show := func(st protocol.CheckoutStatus) {
+		st.Cwd, st.IsGitRepo = "/work", true
+		s.state.CheckoutStatus.Set(&st)
+		s.Settle()
+	}
+	show(protocol.CheckoutStatus{})
+	if s.Exists("id:thread-diff") {
+		t.Fatal("a checkout without changes offers to show them")
+	}
+	show(protocol.CheckoutStatus{Dirty: true, ModifiedCount: 2, Additions: 3, Deletions: 1})
+	if got := s.Find("id:thread-diff").Props.Label; got != "View changes, +3 −1" {
+		t.Errorf("the button is called %q", got)
+	}
+	show(protocol.CheckoutStatus{Dirty: true, ModifiedCount: 1})
+	if !s.Exists("id:thread-diff") {
+		t.Fatal("no way to the changes of a picture")
+	}
+	if got := s.Find("id:thread-diff").Props.Label; got != "View changes" {
+		t.Errorf("the button is called %q", got)
+	}
+	s.Press("id:thread-diff")
+	s.Settle()
+	if pane := s.state.ActivePane.GetUntracked(); pane != state.PaneDiff {
+		t.Errorf("the button opened %q", pane)
+	}
+}
