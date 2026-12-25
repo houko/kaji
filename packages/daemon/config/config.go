@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -69,8 +70,7 @@ type Manager struct {
 	lastAgentSigs agentStorageSigs
 
 	// treeCache caches the stat-validated masked config tree for ReadConfigTree / GetConfigValue.
-	treeCacheMu sync.Mutex
-	treeCache   *cachedConfigTree
+	treeCache atomic.Pointer[cachedConfigTree]
 }
 
 // ResolveHomeDir returns the active Kaji home directory.

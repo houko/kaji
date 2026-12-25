@@ -3,10 +3,15 @@
 package boards
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"math"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -354,5 +359,65 @@ func TestLeavingDoneClearsTheFinishTime(t *testing.T) {
 	}
 	if back := move(protocol.BoardTodo); back.FinishedAt != nil {
 		t.Fatalf("a card in To do finished at %v", back.FinishedAt)
+	}
+}
+
+func TestSortCardsParityAndStability(t *testing.T) {
+	refSort := func(in []protocol.BoardCard) []protocol.BoardCard {
+		out := slices.Clone(in)
+		slices.SortStableFunc(out, func(a, b protocol.BoardCard) int {
+			return cmp.Or(cmp.Compare(boardColumnRank(a.Status), boardColumnRank(b.Status)), cmp.Compare(a.Order, b.Order), a.CreatedAt.Compare(b.CreatedAt))
+		})
+		return out
+	}
+
+	base := time.Unix(1_800_000_000, 0).UTC()
+	statuses := []protocol.WorkspaceBoardStatus{
+		protocol.BoardDone,
+		protocol.BoardInReview,
+		protocol.BoardTodo,
+		protocol.BoardInProgress,
+		protocol.WorkspaceBoardStatus("unknown"),
+	}
+
+	// Build 150 cards (> sortCardsStackCap) covering ties in Order, ties in CreatedAt, NaN, and all columns.
+	cards := make([]protocol.BoardCard, 150)
+	for i := range cards {
+		ord := float64((i * 17) % 13)
+		if i == 11 || i == 77 {
+			ord = math.NaN()
+		}
+		cards[i] = protocol.BoardCard{
+			ID:        fmt.Sprintf("card-%03d", i),
+			Status:    statuses[i%len(statuses)],
+			Order:     ord,
+			CreatedAt: base.Add(time.Duration((i*7)%9) * time.Second),
+		}
+	}
+
+	want := refSort(cards)
+	got := slices.Clone(cards)
+	SortCards(got)
+	for i := range want {
+		if got[i].ID != want[i].ID {
+			t.Fatalf("index %d: got %s, want %s", i, got[i].ID, want[i].ID)
+		}
+	}
+
+	// Calling SortCards on an already-sorted slice must be a no-op and preserve exact order.
+	already := slices.Clone(got)
+	SortCards(already)
+	for i := range want {
+		if already[i].ID != want[i].ID {
+			t.Fatalf("already-sorted index %d: got %s, want %s", i, already[i].ID, want[i].ID)
+		}
+	}
+
+	// Edge cases: empty and 1 card.
+	SortCards(nil)
+	one := []protocol.BoardCard{{ID: "only"}}
+	SortCards(one)
+	if one[0].ID != "only" {
+		t.Fatalf("single card mutated: %+v", one)
 	}
 }

@@ -69,8 +69,9 @@ type sshConfigCacheKey struct {
 type watchedStat struct {
 	path    string
 	exists  bool
-	modTime time.Time
+	modNano int64
 	size    int64
+	ino     uint64
 }
 
 type sshConfigCacheEntry struct {
@@ -85,18 +86,10 @@ var (
 	sshConfigCache   = make(map[sshConfigCacheKey]*sshConfigCacheEntry)
 )
 
-func statSnapshot(p string) watchedStat {
-	fi, err := os.Stat(p)
-	if err != nil {
-		return watchedStat{path: p, exists: false}
-	}
-	return watchedStat{path: p, exists: true, modTime: fi.ModTime(), size: fi.Size()}
-}
-
 func watchedUnchanged(watched []watchedStat) bool {
 	for _, w := range watched {
 		cur := statSnapshot(w.path)
-		if cur.exists != w.exists || cur.size != w.size || !cur.modTime.Equal(w.modTime) {
+		if cur.exists != w.exists || cur.size != w.size || cur.modNano != w.modNano || cur.ino != w.ino {
 			return false
 		}
 	}
@@ -200,6 +193,18 @@ func resolveConfigHost(ctx context.Context, bin, configFile, alias, localUser st
 	return h, nil
 }
 
+func trimASCIISpace(b []byte) []byte {
+	start := 0
+	for start < len(b) && (b[start] == ' ' || b[start] == '\t' || b[start] == '\r') {
+		start++
+	}
+	end := len(b)
+	for end > start && (b[end-1] == ' ' || b[end-1] == '\t' || b[end-1] == '\r') {
+		end--
+	}
+	return b[start:end]
+}
+
 // parseSSHG reads the hostname, user and port of `ssh -G` output, one lowercase "keyword value" pair per line.
 func parseSSHG(out []byte) ConfigHost {
 	var h ConfigHost
@@ -212,22 +217,27 @@ func parseSSHG(out []byte) ConfigHost {
 			line = out
 			out = nil
 		}
-		line = bytes.TrimSpace(line)
 		if len(line) < 6 {
 			continue
 		}
+		if line[0] == ' ' || line[0] == '\t' {
+			line = trimASCIISpace(line)
+			if len(line) < 6 {
+				continue
+			}
+		}
 		switch line[0] {
 		case 'h':
-			if bytes.HasPrefix(line, []byte("hostname ")) {
-				h.HostName = string(bytes.TrimSpace(line[9:]))
+			if len(line) > 9 && string(line[:9]) == "hostname " {
+				h.HostName = string(trimASCIISpace(line[9:]))
 			}
 		case 'u':
-			if bytes.HasPrefix(line, []byte("user ")) {
-				h.User = string(bytes.TrimSpace(line[5:]))
+			if len(line) > 5 && string(line[:5]) == "user " {
+				h.User = string(trimASCIISpace(line[5:]))
 			}
 		case 'p':
-			if bytes.HasPrefix(line, []byte("port ")) {
-				val := bytes.TrimSpace(line[5:])
+			if len(line) > 5 && string(line[:5]) == "port " {
+				val := trimASCIISpace(line[5:])
 				if n, ok := parsePortBytes(val); ok {
 					h.Port = n
 				}
@@ -394,38 +404,124 @@ func (r *configReader) expandInclude(p string) string {
 	return p
 }
 
+func lowerConfigKeyword(kw string) string {
+	switch kw {
+	case "Host", "HOST", "host":
+		return "host"
+	case "HostName", "Hostname", "HOSTNAME", "hostname":
+		return "hostname"
+	case "User", "USER", "user":
+		return "user"
+	case "Port", "PORT", "port":
+		return "port"
+	case "Match", "MATCH", "match":
+		return "match"
+	case "Include", "INCLUDE", "include":
+		return "include"
+	case "IdentityFile", "identityfile":
+		return "identityfile"
+	case "ServerAliveInterval", "serveraliveinterval":
+		return "serveraliveinterval"
+	case "ProxyJump", "proxyjump":
+		return "proxyjump"
+	case "ProxyCommand", "proxycommand":
+		return "proxycommand"
+	case "ForwardAgent", "forwardagent":
+		return "forwardagent"
+	}
+	hasUpper := false
+	for i := 0; i < len(kw); i++ {
+		if kw[i] >= 'A' && kw[i] <= 'Z' || kw[i] >= 0x80 {
+			hasUpper = true
+			break
+		}
+	}
+	if !hasUpper {
+		return kw
+	}
+	return strings.ToLower(kw)
+}
+
 // splitConfigLine returns the lowercased keyword and its arguments; `keyword=value`, double quotes and # comments follow ssh_config(5).
 func splitConfigLine(s string) (string, []string) {
-	s = strings.TrimSpace(s)
+	start := 0
+	for start < len(s) && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n') {
+		start++
+	}
+	endTrim := len(s)
+	for endTrim > start && (s[endTrim-1] == ' ' || s[endTrim-1] == '\t' || s[endTrim-1] == '\r' || s[endTrim-1] == '\n') {
+		endTrim--
+	}
+	s = s[start:endTrim]
 	if s == "" || s[0] == '#' {
 		return "", nil
 	}
-	end := strings.IndexAny(s, " \t=")
-	if end < 0 {
-		return strings.ToLower(s), nil
+	end := 0
+	for end < len(s) && s[end] != ' ' && s[end] != '\t' && s[end] != '=' {
+		end++
 	}
-	keyword := strings.ToLower(s[:end])
-	rest := strings.TrimLeft(s[end:], " \t")
-	if len(rest) > 0 && rest[0] == '=' {
-		rest = rest[1:]
+	if end == len(s) {
+		return lowerConfigKeyword(s), nil
 	}
-	// Fast path when rest has no quotes: slice arguments directly from rest with zero Builder allocations.
+	keyword := lowerConfigKeyword(s[:end])
+	i := end
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	if i < len(s) && s[i] == '=' {
+		i++
+	}
+	rest := s[i:]
+	// Fast path when rest has no quotes: count tokens first for a single slice allocation.
 	if strings.IndexByte(rest, '"') < 0 {
-		var args []string
-		for i := 0; i < len(rest); {
-			for i < len(rest) && (rest[i] == ' ' || rest[i] == '\t') {
-				i++
+		count := 0
+		for p := 0; p < len(rest); {
+			for p < len(rest) && (rest[p] == ' ' || rest[p] == '\t') {
+				p++
 			}
-			if i >= len(rest) || rest[i] == '#' {
+			if p >= len(rest) || rest[p] == '#' {
 				break
 			}
-			start := i
-			for i < len(rest) && rest[i] != ' ' && rest[i] != '\t' {
-				i++
+			count++
+			for p < len(rest) && rest[p] != ' ' && rest[p] != '\t' {
+				p++
 			}
-			args = append(args, rest[start:i])
+		}
+		if count == 0 {
+			return keyword, nil
+		}
+		args := make([]string, 0, count)
+		for p := 0; p < len(rest); {
+			for p < len(rest) && (rest[p] == ' ' || rest[p] == '\t') {
+				p++
+			}
+			if p >= len(rest) || rest[p] == '#' {
+				break
+			}
+			tokStart := p
+			for p < len(rest) && rest[p] != ' ' && rest[p] != '\t' {
+				p++
+			}
+			args = append(args, rest[tokStart:p])
 		}
 		return keyword, args
+	}
+	// Fast path for a single cleanly quoted argument (e.g. IdentityFile "~/my keys/id_ed25519").
+	p := 0
+	for p < len(rest) && (rest[p] == ' ' || rest[p] == '\t') {
+		p++
+	}
+	if p < len(rest) && rest[p] == '"' {
+		if closeRel := strings.IndexByte(rest[p+1:], '"'); closeRel >= 0 {
+			after := p + 1 + closeRel + 1
+			q := after
+			for q < len(rest) && (rest[q] == ' ' || rest[q] == '\t') {
+				q++
+			}
+			if q == len(rest) || rest[q] == '#' {
+				return keyword, []string{rest[p+1 : p+1+closeRel]}
+			}
+		}
 	}
 	var args []string
 	var cur strings.Builder
