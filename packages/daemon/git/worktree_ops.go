@@ -100,9 +100,10 @@ func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBra
 		}
 	}
 
-	// Run LocalStatus and rev-list --count concurrently since resolvedBase is already known.
+	// Run localStatus and rev-list --count concurrently since resolvedBase is already known.
 	var (
 		st       protocol.CheckoutStatus
+		readErr  error
 		countOut string
 		countErr error
 		wg       sync.WaitGroup
@@ -110,7 +111,7 @@ func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBra
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		st = s.LocalStatus(ctx, cwd, resolvedBase)
+		st, readErr = s.localStatus(ctx, cwd, resolvedBase)
 	}()
 	go func() {
 		defer wg.Done()
@@ -119,7 +120,7 @@ func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBra
 	wg.Wait()
 
 	out := WorktreeCleanupState{Status: st}
-	if !st.IsGitRepo || countErr != nil {
+	if !st.IsGitRepo || readErr != nil || countErr != nil {
 		return out
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(countOut))

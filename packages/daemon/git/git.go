@@ -389,7 +389,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 			}
 		}
 	}
-	st.Dirty = st.StagedCount > 0 || st.ModifiedCount > 0 || st.Untracked > 0
+	st.Dirty = st.StagedCount > 0 || st.ModifiedCount > 0 || st.Untracked > 0 || len(st.ConflictFiles) > 0
 	if len(st.ConflictFiles) > 0 {
 		sort.Strings(st.ConflictFiles)
 		st.Operation = s.pausedOperation(ctx, cwd)

@@ -65,6 +65,7 @@ What changed since the first release.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
 - A workspace keeps its pull request while GitHub does not answer.
+- The automatic cleanup keeps a worktree with unsolved conflicts, and one whose changes git cannot read.
 - A file on another computer can be saved to this one.
 - Excel, Word and PowerPoint files (.xlsx, .docx and .pptx) open in the editor, where you can change their cells and text and save them.
 - A workspace whose worktree could not be removed says why and tries again when you ask, and the worktree's uncommitted changes are never deleted unasked.
