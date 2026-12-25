@@ -8,7 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
+	"math/bits"
 	"strings"
 	"sync"
 	"time"
@@ -681,7 +681,7 @@ func PickAutoRun(cards []protocol.BoardCard, concurrency int) (protocol.BoardCar
 
 // --- Helpers ---
 
-func boardColumnRank(s protocol.WorkspaceBoardStatus) int {
+func boardColumnRank(s protocol.WorkspaceBoardStatus) int32 {
 	switch s {
 	case protocol.BoardTodo:
 		return 0
@@ -696,11 +696,227 @@ func boardColumnRank(s protocol.WorkspaceBoardStatus) int {
 	}
 }
 
+type cardSortKey struct {
+	order   float64
+	rank    int32
+	origIdx int32
+}
+
+const (
+	sortCardsStackCap = 64
+	sortCardsPoolMax  = 16384
+)
+
+var cardSortKeyPool = sync.Pool{
+	New: func() any {
+		s := make([]cardSortKey, 0, 256)
+		return &s
+	},
+}
+
+func cardKeyLess(cards []protocol.BoardCard, a, b cardSortKey) bool {
+	if a.order < b.order {
+		return true
+	}
+	if a.order > b.order {
+		return false
+	}
+	aNaN := a.order != a.order
+	bNaN := b.order != b.order
+	if aNaN != bNaN {
+		return aNaN
+	}
+	if c := cards[a.origIdx].CreatedAt.Compare(cards[b.origIdx].CreatedAt); c != 0 {
+		return c < 0
+	}
+	return a.origIdx < b.origIdx
+}
+
+func insertionSortCardKeys(keys []cardSortKey, cards []protocol.BoardCard) {
+	for i := 1; i < len(keys); i++ {
+		cur := keys[i]
+		j := i - 1
+		for j >= 0 && cardKeyLess(cards, cur, keys[j]) {
+			keys[j+1] = keys[j]
+			j--
+		}
+		keys[j+1] = cur
+	}
+}
+
+func siftDownCardKeys(keys []cardSortKey, cards []protocol.BoardCard, lo, hi int) {
+	root := lo
+	for {
+		child := 2*root + 1
+		if child >= hi {
+			break
+		}
+		if child+1 < hi && cardKeyLess(cards, keys[child], keys[child+1]) {
+			child++
+		}
+		if !cardKeyLess(cards, keys[root], keys[child]) {
+			return
+		}
+		keys[root], keys[child] = keys[child], keys[root]
+		root = child
+	}
+}
+
+func heapSortCardKeys(keys []cardSortKey, cards []protocol.BoardCard) {
+	n := len(keys)
+	for i := (n - 1) / 2; i >= 0; i-- {
+		siftDownCardKeys(keys, cards, i, n)
+	}
+	for i := n - 1; i > 0; i-- {
+		keys[0], keys[i] = keys[i], keys[0]
+		siftDownCardKeys(keys, cards, 0, i)
+	}
+}
+
+func introSortCardKeys(keys []cardSortKey, cards []protocol.BoardCard, limit int) {
+	for len(keys) > 16 {
+		if limit == 0 {
+			heapSortCardKeys(keys, cards)
+			return
+		}
+		limit--
+		// Median-of-three pivot selection.
+		mid := len(keys) / 2
+		last := len(keys) - 1
+		if cardKeyLess(cards, keys[mid], keys[0]) {
+			keys[0], keys[mid] = keys[mid], keys[0]
+		}
+		if cardKeyLess(cards, keys[last], keys[0]) {
+			keys[0], keys[last] = keys[last], keys[0]
+		}
+		if cardKeyLess(cards, keys[last], keys[mid]) {
+			keys[mid], keys[last] = keys[last], keys[mid]
+		}
+		pivot := keys[mid]
+		i, j := 0, last
+		for {
+			for cardKeyLess(cards, keys[i], pivot) {
+				i++
+			}
+			for cardKeyLess(cards, pivot, keys[j]) {
+				j--
+			}
+			if i >= j {
+				break
+			}
+			keys[i], keys[j] = keys[j], keys[i]
+			i++
+			j--
+		}
+		// Recurse on smaller partition, tail-loop on larger partition to bound stack depth.
+		if j+1 < len(keys)-(j+1) {
+			introSortCardKeys(keys[:j+1], cards, limit)
+			keys = keys[j+1:]
+		} else {
+			introSortCardKeys(keys[j+1:], cards, limit)
+			keys = keys[:j+1]
+		}
+	}
+	if len(keys) > 1 {
+		insertionSortCardKeys(keys, cards)
+	}
+}
+
 // SortCards orders cards by column, then Order, then age.
 func SortCards(cards []protocol.BoardCard) {
-	slices.SortStableFunc(cards, func(a, b protocol.BoardCard) int {
-		return cmp.Or(cmp.Compare(boardColumnRank(a.Status), boardColumnRank(b.Status)), cmp.Compare(a.Order, b.Order), a.CreatedAt.Compare(b.CreatedAt))
-	})
+	n := len(cards)
+	if n <= 1 {
+		return
+	}
+	var stackKeys [sortCardsStackCap]cardSortKey
+	var pooled *[]cardSortKey
+	var keys []cardSortKey
+	if n <= sortCardsStackCap {
+		keys = stackKeys[:n]
+	} else {
+		pooled = cardSortKeyPool.Get().(*[]cardSortKey)
+		if cap(*pooled) < n {
+			*pooled = make([]cardSortKey, n)
+		} else {
+			*pooled = (*pooled)[:n]
+		}
+		keys = *pooled
+		defer func() {
+			if cap(*pooled) <= sortCardsPoolMax {
+				cardSortKeyPool.Put(pooled)
+			}
+		}()
+	}
+
+	var counts [4]int
+	sorted := true
+	var prevRank int32
+	var prevOrder float64
+	for i := range cards {
+		r := boardColumnRank(cards[i].Status)
+		ord := cards[i].Order
+		counts[r]++
+		if i > 0 && sorted {
+			if prevRank > r {
+				sorted = false
+			} else if prevRank == r {
+				c := cmp.Compare(prevOrder, ord)
+				if c > 0 || (c == 0 && cards[i-1].CreatedAt.Compare(cards[i].CreatedAt) > 0) {
+					sorted = false
+				}
+			}
+		}
+		prevRank = r
+		prevOrder = ord
+	}
+	if sorted {
+		return
+	}
+
+	// Partition keys directly into the 4 column buckets in O(N) so sorting only compares within each column.
+	var offsets [4]int
+	offsets[1] = counts[0]
+	offsets[2] = offsets[1] + counts[1]
+	offsets[3] = offsets[2] + counts[2]
+	cursor := offsets
+	for i := range cards {
+		r := boardColumnRank(cards[i].Status)
+		pos := cursor[r]
+		cursor[r] = pos + 1
+		keys[pos] = cardSortKey{
+			order:   cards[i].Order,
+			rank:    r,
+			origIdx: int32(i),
+		}
+	}
+
+	for col := 0; col < 4; col++ {
+		if counts[col] > 1 {
+			bucket := keys[offsets[col] : offsets[col]+counts[col]]
+			introSortCardKeys(bucket, cards, 2*bits.Len(uint(len(bucket))))
+		}
+	}
+
+	// Apply permutation in-place via cycle decomposition so each BoardCard is copied at most once.
+	for i := range keys {
+		src := int(keys[i].origIdx)
+		if src < 0 || src == i {
+			keys[i].origIdx = -1
+			continue
+		}
+		tmp := cards[i]
+		cur := i
+		for {
+			next := int(keys[cur].origIdx)
+			keys[cur].origIdx = -1
+			if next == i {
+				cards[cur] = tmp
+				break
+			}
+			cards[cur] = cards[next]
+			cur = next
+		}
+	}
 }
 
 func (d *Dispatcher) board(id string) (protocol.Board, error) {

@@ -243,3 +243,22 @@ func TestTailFileChunkedMatchesExactTail(t *testing.T) {
 		t.Fatalf("unexpected tail: len=%d first=%q last=%q", len(got), got[0], got[len(got)-1])
 	}
 }
+
+func TestNormalizeLoopbackTargetEdgeCases(t *testing.T) {
+	cases := map[string]string{
+		"ws://localhost:6767/ws":      "localhost:6767",
+		"wss://127.0.0.1:6767/ws?x=1": "localhost:6767",
+		"http://[::1]:6767/health":    "localhost:6767",
+		"0.0.0.0:6767":                "localhost:6767",
+		"sub.localhost:8080":          "localhost:8080",
+		"ws://EXAMPLE.COM:9000/ws":    "example.com:9000",
+		"ws://user@localhost:6767/ws": "localhost:6767",
+		"":                            "",
+		"not-a-host-port":             "",
+	}
+	for in, want := range cases {
+		if got := normalizeLoopbackTarget(in); got != want {
+			t.Errorf("normalizeLoopbackTarget(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
