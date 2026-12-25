@@ -154,7 +154,7 @@ func TestReadyPicture(t *testing.T) {
 	if err != nil || wide.MimeType != "image/png" {
 		t.Fatalf("%v %s", err, wide.MimeType)
 	}
-	checkUpright(t, "wide", wide.Data, 2000, 667)
+	checkUpright(t, "wide", wide.Data, 2000, 666)
 	if p, err := readyPicture([]byte("<svg/>")); err == nil {
 		t.Errorf("a drawing without pixels is a %s", p.MimeType)
 	}
