@@ -146,6 +146,27 @@ kaji daemon config set auto_update.interval_minutes 60
 
 Only official releases update themselves: not a build of your own, the Docker image, a daemon pinned with `kaji daemon swap`, or a daemon on Windows. Public tunnel addresses of scripts close when the daemon changes. The balancer itself is updated the next time the service starts.
 
+#### Rolling out merges without CI
+
+If you develop Kaji, `kaji rollout` brings every merge to your computers without waiting for CI or a release:
+
+```sh
+kaji rollout watch --repo ~/src/kaji   # roll out what is merged from now on, until you stop it
+kaji rollout now --repo ~/src/kaji     # roll out the newest commit once, also when it failed before
+kaji rollout status                    # the last rollout and what each host runs
+```
+
+`watch` looks at `main` of the remote `origin` every 30 seconds; the checkout itself is not touched. It needs git, Go and the local daemon, and for each new commit it does this:
+
+1. It waits until nothing was merged for two minutes, at most ten minutes, and takes the newest commit (`--quiet-period`, `--max-wait`).
+2. It builds the `kaji` command for all platforms and starts the one for this computer in an empty home. A commit that does not build or start reaches no host.
+3. It gives the build to the local daemon and then to one host after the other that you added over SSH. The load balancer there rolls it in as described above. The next host follows when the new daemon stayed healthy for 30 seconds (`--soak`).
+4. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
+
+A host that is busy or out of reach is tried again every minute. Hosts that were not added over SSH, run Windows, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
+
+The source, the last three builds and the state are in `rollouts` in the Kaji home; `--dir` puts them on another disk. Pass the same `--dir` to all three commands. A rolled-out build does not update itself to releases: to return to them, install a release that is as new or newer.
+
 ### Crash reports
 
 Kaji collects no usage statistics. Crash reports are off until you turn on **Settings → General → Privacy → Send crash reports** in the desktop app. While it is on, release builds of the desktop app report to [Sentry](https://sentry.io) (Functional Software, Inc.):
