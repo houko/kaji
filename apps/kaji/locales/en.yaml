@@ -8093,6 +8093,18 @@ forgeAccountSignedOut:
   message: "Not signed in"
 forgeAccountUnknown:
   message: "Sign-in could not be checked"
+paneCanvas:
+  message: "Canvas"
+canvasPainting:
+  message: "{count, plural, one {# painter at work} other {# painters at work}}"
+canvasLeft:
+  message: "{count, plural, one {# done} other {# done}}"
+canvasNames:
+  message: "Show names"
+canvasNone:
+  message: "No swarm is painting in this workspace."
+canvasFailed:
+  message: "The canvas could not be loaded."
 nodesTitle:
   message: "Nodes"
 nodeActive:
