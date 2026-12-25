@@ -124,3 +124,42 @@ func BenchmarkEncodeRects8Dirty(b *testing.B) {
 		}
 	}
 }
+
+func TestScaleBox2xAndBilinearParity(t *testing.T) {
+	// Odd destination width tests the 2-pixel unroll tail in scaleBox2xRGBA.
+	src := makePatternRGBA(130, 66)
+	dst := image.NewRGBA(image.Rect(0, 0, 65, 33))
+	scaleBox2xRGBA(dst, src)
+	for y := 0; y < 33; y++ {
+		for x := 0; x < 65; x++ {
+			o00 := src.PixOffset(x*2, y*2)
+			o01 := src.PixOffset(x*2+1, y*2)
+			o10 := src.PixOffset(x*2, y*2+1)
+			o11 := src.PixOffset(x*2+1, y*2+1)
+			do := dst.PixOffset(x, y)
+			for c := 0; c < 4; c++ {
+				want := uint8((int(src.Pix[o00+c]) + int(src.Pix[o01+c]) + int(src.Pix[o10+c]) + int(src.Pix[o11+c]) + 2) >> 2)
+				if got := dst.Pix[do+c]; got != want {
+					t.Fatalf("scaleBox2x (%d,%d) ch%d: got %d want %d", x, y, c, got, want)
+				}
+			}
+		}
+	}
+
+	// Verify changedRects on 1080p unchanged, small dirty, and keyframe threshold.
+	prev := makePatternRGBA(1920, 1080)
+	cur := image.NewRGBA(prev.Bounds())
+	copy(cur.Pix, prev.Pix)
+	if rects, key := changedRects(prev, cur); key || len(rects) != 0 {
+		t.Fatalf("unchanged: got key=%v rects=%v", key, rects)
+	}
+	paintRect(cur, image.Rect(128, 128, 256, 256), 9)
+	rects, key := changedRects(prev, cur)
+	if key || len(rects) != 1 || rects[0] != image.Rect(128, 128, 256, 256) {
+		t.Fatalf("single dirty block: got key=%v rects=%v", key, rects)
+	}
+	paintRect(cur, image.Rect(0, 0, 1920, 900), 3)
+	if rects, key := changedRects(prev, cur); !key || len(rects) != 1 || rects[0] != prev.Bounds() {
+		t.Fatalf("mostly dirty keyframe: got key=%v rects=%v", key, rects)
+	}
+}

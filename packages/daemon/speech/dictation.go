@@ -263,7 +263,6 @@ func (m *DictationManager) Start(owner string, req protocol.DictationStartReques
 	}
 	if inputRate != dictationSampleRate {
 		st.resampler = newPCM16Resampler(inputRate, dictationSampleRate)
-		st.scratchResampled, st.scratchResampledPtr = getScratchPCM()
 	}
 	m.mu.Lock()
 	m.streams[id] = st
@@ -311,10 +310,10 @@ func (m *DictationManager) Chunk(msg protocol.DictationChunkMessage) bool {
 				return true
 			}
 			if st.resampler != nil {
-				st.scratchResampled = st.resampler.processInto(st.scratchResampled, samples)
-				samples = st.scratchResampled
+				m.appendResampledLocked(st, samples)
+			} else {
+				m.appendLocked(st, samples)
 			}
-			m.appendLocked(st, samples)
 			putB64Buf(bp)
 			st.nextSeq++
 			st.ackSeq = st.nextSeq - 1
@@ -343,10 +342,10 @@ func (m *DictationManager) Chunk(msg protocol.DictationChunkMessage) bool {
 				}
 				delete(st.received, st.nextSeq)
 				if st.resampler != nil {
-					st.scratchResampled = st.resampler.processInto(st.scratchResampled, samples)
-					samples = st.scratchResampled
+					m.appendResampledLocked(st, samples)
+				} else {
+					m.appendLocked(st, samples)
 				}
-				m.appendLocked(st, samples)
 				st.nextSeq++
 				st.ackSeq = st.nextSeq - 1
 			}
@@ -443,6 +442,23 @@ func samplesFor(d time.Duration) int {
 	return int(d.Seconds() * dictationSampleRate)
 }
 
+func (m *DictationManager) appendResampledLocked(st *dictationStream, in []int16) {
+	if len(in) == 0 {
+		return
+	}
+	prevLen := len(st.pending)
+	var peak int
+	st.pending, peak = st.resampler.appendWithPeak(st.pending, in)
+	added := len(st.pending) - prevLen
+	if added == 0 {
+		return
+	}
+	if m.debugDir != "" {
+		st.debugAudio = append(st.debugAudio, st.pending[prevLen:]...)
+	}
+	m.afterAppendLocked(st, added, peak)
+}
+
 func (m *DictationManager) appendLocked(st *dictationStream, samples []int16) {
 	if len(samples) == 0 {
 		return
@@ -451,7 +467,10 @@ func (m *DictationManager) appendLocked(st *dictationStream, samples []int16) {
 	if m.debugDir != "" {
 		st.debugAudio = append(st.debugAudio, samples...)
 	}
-	peak := peakAbs(samples)
+	m.afterAppendLocked(st, len(samples), peakAbs(samples))
+}
+
+func (m *DictationManager) afterAppendLocked(st *dictationStream, added, peak int) {
 	if peak > st.peakSinceCommit {
 		st.peakSinceCommit = peak
 	}
@@ -459,7 +478,7 @@ func (m *DictationManager) appendLocked(st *dictationStream, samples []int16) {
 		st.heardSpeech = true
 		st.trailingSilence = 0
 	} else {
-		st.trailingSilence += len(samples)
+		st.trailingSilence += added
 	}
 	if st.finishRequested {
 		return
