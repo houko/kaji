@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mcpview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/secretsview"
@@ -424,6 +425,18 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																				},
 																			},
 																		},
+																		mcpview.Section(cx, app, mcpview.Options{
+																			TestID: "projects-mcp",
+																			Title:  func() string { return locales.McpTitle(cx) },
+																			Scope:  protocol.SecretScopeProject,
+																			ScopeID: func() string {
+																				if p := selectedProj.Get(); p != nil {
+																					return p.ID
+																				}
+																				return ""
+																			},
+																			Footer: func() string { return locales.McpProjectSubtitle(cx) },
+																		}),
 																		secretsview.Section(cx, app, secretsview.Options{
 																			TestID: "projects-secrets",
 																			Scope:  protocol.SecretScopeProject,

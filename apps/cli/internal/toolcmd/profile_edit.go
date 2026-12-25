@@ -183,7 +183,7 @@ func (o *profileFlags) apply(ctx context.Context, cmd *cobra.Command, cl *client
 		p.SystemPrompt = strings.TrimSpace(string(b))
 	}
 	if changed("mcp-file") {
-		servers, err := readMcpServers(o.mcpFile)
+		servers, err := readMcpServers(o.mcpFile, "--mcp-file")
 		if err != nil {
 			return err
 		}
@@ -223,24 +223,25 @@ func (o *profileFlags) apply(ctx context.Context, cmd *cobra.Command, cl *client
 	return nil
 }
 
-func readMcpServers(path string) (map[string]protocol.McpServerConfig, error) {
+// readMcpServers reads the servers of a JSON file; what names the file in its errors.
+func readMcpServers(path, what string) (map[string]protocol.McpServerConfig, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read --mcp-file: %w", err)
+		return nil, fmt.Errorf("read %s: %w", what, err)
 	}
 	var file struct {
 		McpServers *map[string]protocol.McpServerConfig `json:"mcpServers"`
 	}
 	if err := json.Unmarshal(b, &file); err != nil {
-		return nil, fmt.Errorf("--mcp-file %s: %w", path, err)
+		return nil, fmt.Errorf("%s %s: %w", what, path, err)
 	}
 	if file.McpServers == nil {
-		return nil, fmt.Errorf(`--mcp-file %s has no "mcpServers" object`, path)
+		return nil, fmt.Errorf(`%s %s has no "mcpServers" object`, what, path)
 	}
 	servers := *file.McpServers
 	for name, s := range servers {
 		if (s.Command == "") == (s.URL == "") {
-			return nil, fmt.Errorf("--mcp-file %s: server %q needs either a command or a url", path, name)
+			return nil, fmt.Errorf("%s %s: server %q needs either a command or a url", what, path, name)
 		}
 		if s.Type == "" {
 			s.Type = "stdio"
