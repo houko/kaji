@@ -17,7 +17,7 @@ concurrency:
 jobs:
   tag:
     if: github.repository == 'yldm-ai/kaji' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: write
