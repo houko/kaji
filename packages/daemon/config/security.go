@@ -10,17 +10,35 @@ import (
 
 // HostnamePolicy merges config.yaml `hostnames` with the KAJI_HOSTNAMES / PASEO_HOSTNAMES / PASEO_ALLOWED_HOSTS environment overrides. allowAny is true when any source says "true" or "*"; patterns are the extra allowed hostnames on top of the built-in loopback/IP defaults.
 func (m *Manager) HostnamePolicy() (allowAny bool, patterns []string) {
-	cfg := m.Config()
-	sources := [][]string{cfg.Hostnames}
-	for _, key := range []string{"KAJI_HOSTNAMES", "PASEO_HOSTNAMES", "PASEO_ALLOWED_HOSTS"} {
-		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
-			sources = append(sources, splitList(v))
-			break
+	m.mu.RLock()
+	cfgHosts := m.config.Hostnames
+	m.mu.RUnlock()
+
+	for _, raw := range cfgHosts {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			continue
+		}
+		if v == "*" || strings.EqualFold(v, "true") {
+			return true, nil
+		}
+		if !slices.Contains(patterns, v) {
+			patterns = append(patterns, v)
 		}
 	}
-	for _, src := range sources {
-		for _, raw := range src {
-			v := strings.TrimSpace(raw)
+	for _, key := range [3]string{"KAJI_HOSTNAMES", "PASEO_HOSTNAMES", "PASEO_ALLOWED_HOSTS"} {
+		envVal := strings.TrimSpace(os.Getenv(key))
+		if envVal == "" {
+			continue
+		}
+		for rest := envVal; rest != ""; {
+			var part string
+			if comma := strings.IndexByte(rest, ','); comma >= 0 {
+				part, rest = rest[:comma], rest[comma+1:]
+			} else {
+				part, rest = rest, ""
+			}
+			v := strings.TrimSpace(part)
 			if v == "" {
 				continue
 			}
@@ -31,27 +49,42 @@ func (m *Manager) HostnamePolicy() (allowAny bool, patterns []string) {
 				patterns = append(patterns, v)
 			}
 		}
+		break
 	}
 	return false, patterns
 }
 
 // CORSAllowedOrigins merges config.yaml `cors_allowed_origins` with the KAJI_CORS_ORIGINS / PASEO_CORS_ORIGINS environment overrides.
 func (m *Manager) CORSAllowedOrigins() []string {
-	out := make([]string, 0)
-	add := func(vals []string) {
-		for _, raw := range vals {
-			v := strings.TrimSpace(raw)
+	m.mu.RLock()
+	cfgOrigins := m.config.CORSAllowedOrigins
+	m.mu.RUnlock()
+
+	out := make([]string, 0, len(cfgOrigins))
+	for _, raw := range cfgOrigins {
+		v := strings.TrimSpace(raw)
+		if v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	for _, key := range [2]string{"KAJI_CORS_ORIGINS", "PASEO_CORS_ORIGINS"} {
+		envVal := strings.TrimSpace(os.Getenv(key))
+		if envVal == "" {
+			continue
+		}
+		for rest := envVal; rest != ""; {
+			var part string
+			if comma := strings.IndexByte(rest, ','); comma >= 0 {
+				part, rest = rest[:comma], rest[comma+1:]
+			} else {
+				part, rest = rest, ""
+			}
+			v := strings.TrimSpace(part)
 			if v != "" && !slices.Contains(out, v) {
 				out = append(out, v)
 			}
 		}
-	}
-	add(m.Config().CORSAllowedOrigins)
-	for _, key := range []string{"KAJI_CORS_ORIGINS", "PASEO_CORS_ORIGINS"} {
-		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
-			add(splitList(v))
-			break
-		}
+		break
 	}
 	return out
 }
@@ -61,9 +94,8 @@ func (m *Manager) PasswordConfigured() bool {
 	if os.Getenv("KAJI_PASSWORD") != "" || os.Getenv("PASEO_PASSWORD") != "" {
 		return true
 	}
-	return m.Config().PasswordHash != ""
-}
-
-func splitList(v string) []string {
-	return strings.Split(v, ",")
+	m.mu.RLock()
+	hasHash := m.config.PasswordHash != ""
+	m.mu.RUnlock()
+	return hasHash
 }

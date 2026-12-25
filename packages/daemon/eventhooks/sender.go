@@ -63,9 +63,24 @@ type bytesReadCloser struct {
 func (*bytesReadCloser) Close() error { return nil }
 
 var (
-	hdrContentTypeJSON = []string{"application/json"}
-	hdrUserAgentKaji   = []string{"Kaji"}
+	hdrContentTypeJSON      = []string{"application/json"}
+	hdrUserAgentKaji        = []string{"Kaji"}
+	genericTimestampHeader  = schedule.WebhookTimestampHeader(protocol.WebhookPresetGenericHMAC)
+	postScratchPool         = sync.Pool{
+		New: func() any {
+			return &postScratch{
+				hdr: make(http.Header, 4),
+			}
+		},
+	}
 )
+
+type postScratch struct {
+	req     http.Request
+	body    bytesReadCloser
+	hdr     http.Header
+	sigVals [2]string
+}
 
 type delivery struct {
 	id, eventType string
@@ -207,31 +222,34 @@ func (s *Sender) post(d delivery) error {
 	if err != nil {
 		return backoff.Permanent(errors.New("invalid URL"))
 	}
-	req := *tmpl
-	var body bytesReadCloser
-	body.Reset(d.body)
-	req.Body = &body
-	req.ContentLength = int64(len(d.body))
+	sc := postScratchPool.Get().(*postScratch)
+	defer func() {
+		sc.body.Reset(nil)
+		sc.req = http.Request{}
+		clear(sc.hdr)
+		sc.sigVals[0], sc.sigVals[1] = "", ""
+		postScratchPool.Put(sc)
+	}()
 
-	hdrCap := 2
-	if cfg.Secret != "" {
-		hdrCap = 4
-	}
-	hdr := make(http.Header, hdrCap)
+	sc.req = *tmpl
+	sc.body.Reset(d.body)
+	sc.req.Body = &sc.body
+	sc.req.ContentLength = int64(len(d.body))
+
+	hdr := sc.hdr
 	hdr["Content-Type"] = hdrContentTypeJSON
 	hdr["User-Agent"] = hdrUserAgentKaji
 	if cfg.Secret != "" {
 		const preset = protocol.WebhookPresetGenericHMAC
 		ts := time.Now().Unix()
 		name, sig := schedule.SignWebhook(preset, cfg.Secret, d.body, ts)
-		var sigVals [2]string
-		sigVals[0] = sig
-		sigVals[1] = strconv.FormatInt(ts, 10)
-		hdr[name] = sigVals[0:1:1]
-		hdr[schedule.WebhookTimestampHeader(preset)] = sigVals[1:2:2]
+		sc.sigVals[0] = sig
+		sc.sigVals[1] = strconv.FormatInt(ts, 10)
+		hdr[name] = sc.sigVals[0:1:1]
+		hdr[genericTimestampHeader] = sc.sigVals[1:2:2]
 	}
-	req.Header = hdr
-	resp, err := s.client.Do(&req)
+	sc.req.Header = hdr
+	resp, err := s.client.Do(&sc.req)
 	if err != nil {
 		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err

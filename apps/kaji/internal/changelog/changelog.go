@@ -52,38 +52,40 @@ func Latest() string {
 	return embeddedLatest
 }
 
+func flushBody(doc string, cur *Release, hasSec *bool, sec *Section, bodyStart, bodyEnd *int, bodyHasCR *bool) {
+	var body string
+	if *bodyStart >= 0 && *bodyEnd >= *bodyStart {
+		raw := doc[*bodyStart:*bodyEnd]
+		if *bodyHasCR {
+			raw = strings.ReplaceAll(raw, "\r\n", "\n")
+		}
+		body = strings.Trim(raw, "\n")
+	}
+	if *hasSec {
+		sec.Body = body
+		if cur.Sections == nil {
+			cur.Sections = make([]Section, 0, 4)
+		}
+		cur.Sections = append(cur.Sections, *sec)
+		*hasSec = false
+		*sec = Section{}
+	} else {
+		cur.Highlights = body
+	}
+	*bodyStart, *bodyEnd, *bodyHasCR = -1, -1, false
+}
+
 // Parse reads a CHANGELOG.md: a "##" heading starts a release and a "###" heading a section in it; everything else is carried through verbatim. Fenced code is tracked so a heading-like line inside it stays text.
 func Parse(doc string) []Release {
-	var out []Release
-	var cur *Release
-	var sec *Section
+	out := make([]Release, 0, 4)
+	hasCur := false
+	var cur Release
+	hasSec := false
+	var sec Section
 	fence := ""
 	bodyStart := -1
 	bodyEnd := -1
 	bodyHasCR := false
-
-	flush := func() {
-		if cur == nil {
-			bodyStart, bodyEnd, bodyHasCR = -1, -1, false
-			return
-		}
-		var body string
-		if bodyStart >= 0 && bodyEnd >= bodyStart {
-			raw := doc[bodyStart:bodyEnd]
-			if bodyHasCR {
-				raw = strings.ReplaceAll(raw, "\r\n", "\n")
-			}
-			body = strings.Trim(raw, "\n")
-		}
-		if sec != nil {
-			sec.Body = body
-			cur.Sections = append(cur.Sections, *sec)
-			sec = nil
-		} else {
-			cur.Highlights = body
-		}
-		bodyStart, bodyEnd, bodyHasCR = -1, -1, false
-	}
 
 	pos := 0
 	for {
@@ -105,7 +107,41 @@ func Parse(doc string) []Release {
 		}
 		line := doc[lineStart:lineEnd]
 
-		appendLine := func() {
+		if fence != "" {
+			if strings.HasPrefix(strings.TrimSpace(line), fence) {
+				fence = ""
+			}
+			if bodyStart < 0 {
+				bodyStart = lineStart
+			}
+			bodyEnd = lineEnd
+			if hasCR {
+				bodyHasCR = true
+			}
+		} else if f, ok := matchFenceOpen(line); ok {
+			fence = f
+			if bodyStart < 0 {
+				bodyStart = lineStart
+			}
+			bodyEnd = lineEnd
+			if hasCR {
+				bodyHasCR = true
+			}
+		} else if title, ok := matchHeading(line, 3); ok && hasCur {
+			flushBody(doc, &cur, &hasSec, &sec, &bodyStart, &bodyEnd, &bodyHasCR)
+			sec = Section{Title: strings.TrimSpace(title)}
+			hasSec = true
+		} else if heading, ok := matchHeading(line, 2); ok {
+			if hasCur {
+				flushBody(doc, &cur, &hasSec, &sec, &bodyStart, &bodyEnd, &bodyHasCR)
+				out = append(out, cur)
+			} else {
+				bodyStart, bodyEnd, bodyHasCR = -1, -1, false
+			}
+			version, date := splitHeading(heading)
+			cur = Release{Version: version, Date: date}
+			hasCur = true
+		} else {
 			if bodyStart < 0 {
 				bodyStart = lineStart
 			}
@@ -115,36 +151,17 @@ func Parse(doc string) []Release {
 			}
 		}
 
-		if fence != "" {
-			if strings.HasPrefix(strings.TrimSpace(line), fence) {
-				fence = ""
-			}
-			appendLine()
-		} else if f, ok := matchFenceOpen(line); ok {
-			fence = f
-			appendLine()
-		} else if title, ok := matchHeading(line, 3); ok && cur != nil {
-			flush()
-			sec = &Section{Title: strings.TrimSpace(title)}
-		} else if heading, ok := matchHeading(line, 2); ok {
-			flush()
-			if cur != nil {
-				out = append(out, *cur)
-			}
-			version, date := splitHeading(heading)
-			cur = &Release{Version: version, Date: date}
-		} else {
-			appendLine()
-		}
-
 		if nl < 0 {
 			break
 		}
 		pos = nextPos
 	}
-	flush()
-	if cur != nil {
-		out = append(out, *cur)
+	if hasCur {
+		flushBody(doc, &cur, &hasSec, &sec, &bodyStart, &bodyEnd, &bodyHasCR)
+		out = append(out, cur)
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

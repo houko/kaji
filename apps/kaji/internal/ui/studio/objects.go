@@ -116,13 +116,16 @@ func (w *world) seatPosition() vec {
 	return r.at(r.Seats[w.seatUse.slot].Pos)
 }
 
-func (w *world) ensurePickables() []pickableEntry {
+func (w *world) ensurePickables() *officeScene {
 	s := w.officeNodes()
 	if s.pickablesReady {
-		return s.pickables
+		return s
 	}
 	s.pickablesReady = true
-	entries := make([]pickableEntry, 0, len(w.built.Drawables)/2)
+	byRoom := make(map[string][]pickableEntry, 16)
+	var roomOrder []string
+	var dynEntries []pickableEntry
+	total := 0
 	for _, d := range w.built.Drawables {
 		id, ok := officeRoom(d.Object)
 		// Upholstery buttons and trim sit on the interactive mesh. Let the ray reach the underlying chair, panel or equipment.
@@ -144,35 +147,68 @@ func (w *world) ensurePickables() []pickableEntry {
 				}
 			}
 		}
-		bounds := d.Node.WorldBounds()
-		inv, invOK := d.Node.WorldMatrix().Inverse()
-		parts := make([]pickablePart, len(d.Parts))
-		for i, p := range d.Parts {
-			texName := ""
-			hasTex := p.Material.BaseColorTexture != nil
-			if hasTex {
-				texName = p.Material.BaseColorTexture.Name
-			}
-			parts[i] = pickablePart{
-				mesh:       p.Mesh,
-				meshBounds: p.Mesh.Bounds(),
-				texName:    texName,
-				hasTex:     hasTex,
-			}
-		}
-		entries = append(entries, pickableEntry{
+		entry := pickableEntry{
 			drawable: d,
 			room:     id,
 			station:  station,
 			dynamic:  dyn,
-			bounds:   bounds,
-			invWorld: inv,
-			invOK:    invOK,
-			parts:    parts,
-		})
+			bounds:   d.Node.WorldBounds(),
+		}
+		total++
+		if dyn {
+			dynEntries = append(dynEntries, entry)
+			continue
+		}
+		if _, seen := byRoom[id]; !seen {
+			roomOrder = append(roomOrder, id)
+		}
+		byRoom[id] = append(byRoom[id], entry)
+	}
+	entries := make([]pickableEntry, 0, total)
+	groups := make([]pickableGroup, 0, len(roomOrder))
+	for _, rm := range roomOrder {
+		items := byRoom[rm]
+		start := len(entries)
+		box := items[0].bounds
+		for i := range items {
+			entries = append(entries, items[i])
+			box = box.Union(items[i].bounds)
+		}
+		groups = append(groups, pickableGroup{room: rm, box: box, start: start, end: len(entries)})
+	}
+	dynIdx := make([]int, 0, len(dynEntries))
+	for i := range dynEntries {
+		dynIdx = append(dynIdx, len(entries))
+		entries = append(entries, dynEntries[i])
 	}
 	s.pickables = entries
-	return entries
+	s.pickableGroups = groups
+	s.pickableDynamic = dynIdx
+	return s
+}
+
+func (e *pickableEntry) ensureParts() []pickablePart {
+	if e.partsReady {
+		return e.parts
+	}
+	e.partsReady = true
+	d := e.drawable
+	parts := make([]pickablePart, len(d.Parts))
+	for i, p := range d.Parts {
+		texName := ""
+		hasTex := p.Material.BaseColorTexture != nil
+		if hasTex {
+			texName = p.Material.BaseColorTexture.Name
+		}
+		parts[i] = pickablePart{
+			mesh:       p.Mesh,
+			meshBounds: p.Mesh.Bounds(),
+			texName:    texName,
+			hasTex:     hasTex,
+		}
+	}
+	e.parts = parts
+	return parts
 }
 
 // A click tests visible triangles only. Keep the original ray parameter when moving into model space.
@@ -187,9 +223,9 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 	floorPlan := f.storey()
 	var picked *scene3d.Node
 	var room, kind string
-	entries := w.ensurePickables()
-	for idx := range entries {
-		e := &entries[idx]
+	s := w.ensurePickables()
+	entries := s.pickables
+	testEntry := func(e *pickableEntry) {
 		d := e.drawable
 		id := e.room
 		station := e.station
@@ -198,7 +234,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 			var found bool
 			r, found = floorPlan.room(id)
 			if !found || (!r.upper && !island(*r) && id != "lobby" && id != "meeting") {
-				continue
+				return
 			}
 		}
 		bounds := e.bounds
@@ -207,18 +243,26 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		}
 		near, _, hit := ray.IntersectAABB(bounds)
 		if !hit || near >= limit || !d.Node.EffectiveVisible() || !d.Node.EffectiveEnabled() {
-			continue
+			return
 		}
-		mat, ok := e.invWorld, e.invOK
+		var mat math3d.Mat4
+		var ok bool
 		if e.dynamic {
 			mat, ok = d.Node.WorldMatrix().Inverse()
+		} else {
+			if !e.invReady {
+				e.invWorld, e.invOK = d.Node.WorldMatrix().Inverse()
+				e.invReady = true
+			}
+			mat, ok = e.invWorld, e.invOK
 		}
 		if !ok {
-			continue
+			return
 		}
 		local := math3d.Ray{Origin: mat.TransformPoint(ray.Origin), Dir: mat.TransformDir(ray.Dir)}
-		for pi := range e.parts {
-			pp := &e.parts[pi]
+		parts := e.ensureParts()
+		for pi := range parts {
+			pp := &parts[pi]
 			live := pp.hasTex && (pp.texName == "studio-wall0" || id == "lobby" && pp.texName == "studio-build")
 			review := station && pp.hasTex && pp.texName == "studio-review"
 			if station && !review && !live && (f.Upper || id == "meeting" && !pp.hasTex) {
@@ -272,6 +316,19 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 				}
 			}
 		}
+	}
+	for gi := range s.pickableGroups {
+		g := &s.pickableGroups[gi]
+		near, _, hit := ray.IntersectAABB(g.box)
+		if !hit || near >= limit {
+			continue
+		}
+		for idx := g.start; idx < g.end; idx++ {
+			testEntry(&entries[idx])
+		}
+	}
+	for _, idx := range s.pickableDynamic {
+		testEntry(&entries[idx])
 	}
 	at := ray.At(limit)
 	if picked != nil && kind == "" {
