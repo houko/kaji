@@ -220,6 +220,22 @@ func (e *Error) dataText() string {
 	return text
 }
 
+type pooledLineEncoder struct {
+	buf bytes.Buffer
+	enc *json.Encoder
+}
+
+var lineEncoderPool = sync.Pool{
+	New: func() any {
+		pe := &pooledLineEncoder{}
+		pe.buf.Grow(1024)
+		pe.enc = json.NewEncoder(&pe.buf)
+		return pe
+	},
+}
+
+const maxPooledLineBufCap = 256 << 10
+
 // lineStream is a jsonrpc2.ObjectStream of newline-delimited JSON with no cap on line length. It skips lines that are not JSON-RPC messages and records the failure that ends reading.
 type lineStream struct {
 	w         io.WriteCloser
@@ -227,7 +243,8 @@ type lineStream struct {
 	onInvalid func(line []byte, err error)
 
 	// next is the read error that came with the last decoded message, returned by the following read.
-	next error
+	next    error
+	lineBuf []byte
 
 	mu      sync.Mutex
 	err     error
@@ -235,12 +252,25 @@ type lineStream struct {
 	once    sync.Once
 }
 
+func (s *lineStream) readLine() ([]byte, error) {
+	frag, err := s.r.ReadSlice('\n')
+	if err != bufio.ErrBufferFull {
+		return frag, err
+	}
+	s.lineBuf = append(s.lineBuf[:0], frag...)
+	for err == bufio.ErrBufferFull {
+		frag, err = s.r.ReadSlice('\n')
+		s.lineBuf = append(s.lineBuf, frag...)
+	}
+	return s.lineBuf, err
+}
+
 func (s *lineStream) ReadObject(v any) error {
 	for {
 		var line []byte
 		err := s.next
 		if err == nil {
-			line, err = s.r.ReadBytes('\n')
+			line, err = s.readLine()
 		}
 		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
 			uerr := json.Unmarshal(trimmed, v)
@@ -251,7 +281,7 @@ func (s *lineStream) ReadObject(v any) error {
 			// A failed decode can leave v half filled, which would misroute the next message decoded into it.
 			reflect.ValueOf(v).Elem().SetZero()
 			if s.onInvalid != nil {
-				s.onInvalid(trimmed, uerr)
+				s.onInvalid(bytes.Clone(trimmed), uerr)
 			}
 		}
 		if err != nil {
@@ -266,12 +296,21 @@ func (s *lineStream) ReadObject(v any) error {
 }
 
 func (s *lineStream) WriteObject(v any) error {
-	b, err := json.Marshal(v)
+	pe := lineEncoderPool.Get().(*pooledLineEncoder)
+	pe.buf.Reset()
+	err := pe.enc.Encode(v)
 	if err != nil {
+		if pe.buf.Cap() <= maxPooledLineBufCap {
+			lineEncoderPool.Put(pe)
+		}
 		return err
 	}
-	if _, err = s.w.Write(append(b, '\n')); err != nil {
-		return &peerGoneError{err}
+	_, werr := s.w.Write(pe.buf.Bytes())
+	if pe.buf.Cap() <= maxPooledLineBufCap {
+		lineEncoderPool.Put(pe)
+	}
+	if werr != nil {
+		return &peerGoneError{werr}
 	}
 	return nil
 }

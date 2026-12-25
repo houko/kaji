@@ -130,6 +130,8 @@ What changed since the first release.
 
 ### Everything else
 
+- The iPhone Lock Screen, an Android notification and a Home Screen widget show the agents that run, and can let you allow or deny a short command.
+- A request that auto mode flagged can be allowed only in Kaji itself, not from a notification.
 - Staging, stashing and switching branches in a large repository get the time they need, and closing Kaji or losing the connection meanwhile no longer leaves the repository locked or half changed.
 - A workflow step whose agent you stop fails, so the workflow no longer goes on with half an answer.
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.

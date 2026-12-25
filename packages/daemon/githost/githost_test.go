@@ -338,7 +338,11 @@ func TestLargeOutputArrivesInParts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		data, more = append(data, resp.Data...), resp.More
+		part, err := protocol.UnpackGitHostOutput(resp.Data, resp.Packed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, more = append(data, part...), resp.More
 	}
 	if string(data) != want {
 		t.Fatalf("read %d bytes of %d", len(data), len(want))

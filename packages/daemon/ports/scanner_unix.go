@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -36,12 +37,7 @@ func scanPlatform(ctx context.Context, hints []WorkspaceHint) []protocol.Listeni
 			}
 		}
 		cwds := resolvePIDCwds(tctx, pidSet)
-		for i := range ports {
-			if cwd, ok := cwds[ports[i].PID]; ok {
-				ports[i].Cwd = cwd
-				ports[i].WorkspaceID = MatchWorkspace(cwd, hints)
-			}
-		}
+		assignWorkspaces(ports, cwds, hints)
 	}
 	return SortAndDedupe(ports)
 }
@@ -163,11 +159,17 @@ func resolvePIDCwds(ctx context.Context, pidSet map[int]struct{}) map[int]string
 		return cwds
 	}
 	// Fast path on Linux: /proc/<pid>/cwd
-	var remaining []string
-	for pid := range pidSet {
-		if target, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid)); err == nil && target != "" {
-			cwds[pid] = target
-		} else {
+	remaining := make([]string, 0, len(pidSet))
+	if runtime.GOOS == "linux" {
+		for pid := range pidSet {
+			if target, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil && target != "" {
+				cwds[pid] = target
+			} else {
+				remaining = append(remaining, strconv.Itoa(pid))
+			}
+		}
+	} else {
+		for pid := range pidSet {
 			remaining = append(remaining, strconv.Itoa(pid))
 		}
 	}

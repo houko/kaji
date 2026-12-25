@@ -3,8 +3,8 @@
 package scripts
 
 import (
+	"bytes"
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -45,7 +45,7 @@ func (m *Manager) Own() []Snapshot {
 		if !rs.adopted {
 			st := rs.status
 			st.OutputTail = ""
-			out = append(out, Snapshot{Status: st, Config: rs.config, Output: append([]byte(nil), rs.output.Bytes()...)})
+			out = append(out, Snapshot{Status: st, Config: rs.config, Output: bytes.Clone(rs.output)})
 		}
 		rs.mu.Unlock()
 	}
@@ -72,7 +72,7 @@ func (m *Manager) Adopt(src Source) error {
 		if st.StartedAt != nil {
 			rs.startedAt = *st.StartedAt
 		}
-		rs.output.Write(snap.Output)
+		rs.output = snap.Output
 		m.running[key] = rs
 		adopted[key] = rs
 		probed = probed || st.Health != ""
@@ -140,9 +140,8 @@ func (m *Manager) follow(src Source, adopted map[string]*runningScript) {
 func (m *Manager) apply(rs *runningScript, snap Snapshot, found bool) (ended bool) {
 	rs.mu.Lock()
 	changed := false
-	if found && string(snap.Output) != rs.output.String() {
-		rs.output.Reset()
-		rs.output.Write(snap.Output)
+	if found && !bytes.Equal(snap.Output, rs.output) {
+		rs.output = snap.Output
 		changed = true
 	}
 	ended = !found || !snap.Status.Running
@@ -151,7 +150,7 @@ func (m *Manager) apply(rs *runningScript, snap Snapshot, found bool) (ended boo
 		rs.status.Running, rs.status.Healthy, rs.status.Health = false, false, ""
 		rs.status.ExitCode = snap.Status.ExitCode
 		if !found {
-			fmt.Fprintf(&rs.output, "\n[kaji] lost the daemon that ran this script\n")
+			rs.output = append(rs.output, "\n[kaji] lost the daemon that ran this script\n"...)
 		}
 		close(rs.exited)
 	}

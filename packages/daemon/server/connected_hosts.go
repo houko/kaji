@@ -151,15 +151,7 @@ func (d *Daemon) stopConnectedHosts() {
 
 // sendEvent pushes one session event to a single client.
 func (d *Daemon) sendEvent(c *wsClient, eventType string, data any) {
-	raw, err := protocol.MarshalSessionPayload(data)
-	if err != nil {
-		return
-	}
-	smBytes, err := json.Marshal(protocol.SessionMessage{Type: eventType, Data: raw})
-	if err != nil {
-		return
-	}
-	envBytes, err := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: smBytes})
+	envBytes, err := marshalSessionEvent(eventType, data)
 	if err != nil {
 		return
 	}
@@ -198,22 +190,14 @@ func (c *wsClient) summary(current *wsClient) protocol.ConnectedClient {
 
 // connectedClientsSnapshot lists authenticated sessions ordered current first, then oldest first. CLI and MCP sessions are hidden unless includeInternal, except the current session and host links.
 func (d *Daemon) connectedClientsSnapshot(current *wsClient, includeInternal bool) protocol.ConnectedClientsSnapshot {
-	d.mu.RLock()
-	list := make([]*wsClient, 0, len(d.clients))
-	for _, c := range d.clients {
-		list = append(list, c)
-	}
-	d.mu.RUnlock()
-	out := protocol.ConnectedClientsSnapshot{Sessions: []protocol.ConnectedClient{}}
+	list := d.clientsSnapshot()
+	out := protocol.ConnectedClientsSnapshot{Sessions: make([]protocol.ConnectedClient, 0, len(list))}
 	for _, c := range list {
 		if !c.isAuthenticated() {
 			continue
 		}
 		s := c.summary(current)
-		c.mu.Lock()
-		internal := c.internal()
-		c.mu.Unlock()
-		if internal && !includeInternal && !s.IsCurrentSession && !s.ViaHostLink {
+		if (s.ClientType == protocol.ClientCLI || s.ClientType == protocol.ClientMCP) && !includeInternal && !s.IsCurrentSession && !s.ViaHostLink {
 			continue
 		}
 		out.Sessions = append(out.Sessions, s)
@@ -242,22 +226,106 @@ func (d *Daemon) notifyClientsChanged() {
 		d.conn.notifyMu.Lock()
 		d.conn.notifyTimer = nil
 		d.conn.notifyMu.Unlock()
-		d.mu.RLock()
-		list := make([]*wsClient, 0, len(d.clients))
-		for _, c := range d.clients {
-			list = append(list, c)
-		}
-		d.mu.RUnlock()
-		for _, c := range list {
-			c.mu.Lock()
-			observe := c.clientsSub
-			includeInternal := c.clientsSubAll
-			c.mu.Unlock()
-			if observe {
-				d.sendEvent(c, protocol.MsgDaemonClientsChanged, d.connectedClientsSnapshot(c, includeInternal))
-			}
-		}
+		d.flushClientsChanged()
 	})
+}
+
+// flushClientsChanged computes the sorted authenticated session list once and projects per-observer snapshots without O(M*N) locking or sorting.
+func (d *Daemon) flushClientsChanged() {
+	list := d.clientsSnapshot()
+	if len(list) == 0 {
+		return
+	}
+	type observer struct {
+		client          *wsClient
+		includeInternal bool
+	}
+	var observers []observer
+	for _, c := range list {
+		c.mu.Lock()
+		observe := c.clientsSub
+		includeInternal := c.clientsSubAll
+		c.mu.Unlock()
+		if observe {
+			observers = append(observers, observer{client: c, includeInternal: includeInternal})
+		}
+	}
+	if len(observers) == 0 {
+		return
+	}
+
+	type baseEntry struct {
+		client   *wsClient
+		summary  protocol.ConnectedClient
+		internal bool
+	}
+	entries := make([]baseEntry, 0, len(list))
+	for _, c := range list {
+		if !c.isAuthenticated() {
+			continue
+		}
+		s := c.summary(nil)
+		entries = append(entries, baseEntry{
+			client:   c,
+			summary:  s,
+			internal: s.ClientType == protocol.ClientCLI || s.ClientType == protocol.ClientMCP,
+		})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].summary.ConnectedAt.Before(entries[j].summary.ConnectedAt)
+	})
+
+	// Pre-marshal each ConnectedClient summary once as raw JSON so per-observer frames
+	// assemble in O(N) byte copies instead of re-marshaling N structs per observer.
+	rawNormal := make([][]byte, len(entries))
+	rawCurrent := make([][]byte, len(entries))
+	entryIndex := make(map[*wsClient]int, len(entries))
+	for i := range entries {
+		entryIndex[entries[i].client] = i
+		rawNormal[i], _ = json.Marshal(entries[i].summary)
+	}
+
+	const framePrefix = `{"type":"session","payload":{"type":"` + protocol.MsgDaemonClientsChanged + `","data":{"sessions":[`
+	const frameSuffix = `]}}}`
+
+	for _, obs := range observers {
+		curIdx, hasCur := entryIndex[obs.client]
+		if hasCur && rawCurrent[curIdx] == nil {
+			s := entries[curIdx].summary
+			s.IsCurrentSession = true
+			rawCurrent[curIdx], _ = json.Marshal(s)
+		}
+		// Estimate output size to avoid buffer growth reallocations.
+		est := len(framePrefix) + len(frameSuffix)
+		for i, e := range entries {
+			if e.internal && !obs.includeInternal && !(hasCur && i == curIdx) && !e.summary.ViaHostLink {
+				continue
+			}
+			est += len(rawNormal[i]) + 1
+		}
+		buf := make([]byte, 0, est)
+		buf = append(buf, framePrefix...)
+		first := true
+		if hasCur {
+			buf = append(buf, rawCurrent[curIdx]...)
+			first = false
+		}
+		for i, e := range entries {
+			if hasCur && i == curIdx {
+				continue
+			}
+			if e.internal && !obs.includeInternal && !e.summary.ViaHostLink {
+				continue
+			}
+			if !first {
+				buf = append(buf, ',')
+			}
+			buf = append(buf, rawNormal[i]...)
+			first = false
+		}
+		buf = append(buf, frameSuffix...)
+		obs.client.enqueue(websocket.MessageText, buf)
+	}
 }
 
 func (d *Daemon) disconnectClients(current *wsClient, req protocol.DisconnectClientRequest) (int, error) {

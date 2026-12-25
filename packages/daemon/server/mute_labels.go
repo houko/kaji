@@ -210,9 +210,13 @@ func (d *Daemon) finishedNotificationText(n *protocol.AttentionNotification, ag 
 	var ws *protocol.Workspace
 	if w, ok, err := d.store.GetWorkspace(ag.WorkspaceID); err == nil && ok {
 		ws = &w
-		if strings.TrimSpace(w.Title) != "" {
-			n.Title = protocol.WorkspaceAgentTitle(w.Title, ag.Title)
-		}
+	}
+	d.finishedNotificationTextWithWorkspace(n, ag, ws, assistant)
+}
+
+func (d *Daemon) finishedNotificationTextWithWorkspace(n *protocol.AttentionNotification, ag protocol.AgentSnapshot, ws *protocol.Workspace, assistant string) {
+	if ws != nil && strings.TrimSpace(ws.Title) != "" {
+		n.Title = protocol.WorkspaceAgentTitle(ws.Title, ag.Title)
 	}
 	if body := protocol.FinishedNotificationBody(ws, d.agents.TurnStartedAt(ag.ID), assistant); body != "" {
 		n.Body = body

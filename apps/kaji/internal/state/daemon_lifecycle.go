@@ -48,8 +48,8 @@ type DaemonLifecycle struct {
 
 	CLI *core.Signal[cliinstall.Status]
 
-	// pendingAgentLink is an agent deep link waiting for its agent to appear.
-	pendingAgentLink *core.Signal[*AgentDeepLink]
+	// pendingAgentLink is an agent deep link waiting for its host and its agent to appear.
+	pendingAgentLink *core.Signal[*pendingAgentLink]
 
 	// prefMu guards copies of the preferences that launch code reads off the engine goroutine.
 	prefMu sync.Mutex
@@ -80,7 +80,7 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 		LogLines:         core.NewSignalFunc(cx, []string(nil), nil),
 		LogPath:          core.NewSignal(cx, ""),
 		CLI:              core.NewSignalFunc(cx, cliinstall.Status{}, nil),
-		pendingAgentLink: core.NewSignal[*AgentDeepLink](cx, nil),
+		pendingAgentLink: core.NewSignal[*pendingAgentLink](cx, nil),
 	}
 	lc.keep, lc.manage = lc.KeepRunning.Get(), lc.ManageBuiltIn.Get()
 	return lc
@@ -348,6 +348,17 @@ type AgentDeepLink struct {
 	AgentID  string
 }
 
+// agentLinkWait is how long an agent deep link waits for its host and its agent.
+const agentLinkWait = time.Minute
+
+// pendingAgentLink is an agent deep link that waits, with what the app showed when it came.
+type pendingAgentLink struct {
+	AgentDeepLink
+	host, workspace, agent string
+	// dialed is the host connected for the link, "" before there was one to connect.
+	dialed string
+}
+
 // ParseAgentDeepLink parses kaji://h/<serverId>/agent/<agentId> (or the paseo:// form); it returns nil for any other link.
 func ParseAgentDeepLink(raw string) *AgentDeepLink {
 	u, err := url.Parse(strings.TrimSpace(raw))
@@ -380,25 +391,65 @@ func BuildAgentDeepLink(serverID, agentID string) string {
 	return "kaji://h/" + url.PathEscape(serverID) + "/agent/" + url.PathEscape(agentID)
 }
 
-// OpenAgentDeepLink switches to the link's host when it is a known remote one and opens the agent, queuing the link until that agent has loaded.
+// OpenAgentDeepLink switches to the link's host and opens the agent. The link waits up to agentLinkWait for a host the app does not know by its server ID yet and for the agent to load, unless the user goes elsewhere meanwhile.
 func (s *AppState) OpenAgentDeepLink(link AgentDeepLink) {
-	if s.ServerInfo.GetUntracked().ServerID != link.ServerID {
-		for _, h := range s.Hosts.GetUntracked() {
-			if h.ID == link.ServerID && h.ID != s.ActiveHostID.GetUntracked() {
-				go s.ConnectHost(h)
-				break
-			}
-		}
-	}
-	l := link
-	s.Lifecycle.pendingAgentLink.Set(&l)
+	l := &pendingAgentLink{AgentDeepLink: link, host: s.ActiveHostID.GetUntracked(), workspace: s.SelectedWorkspaceID.GetUntracked(), agent: s.SelectedAgentID.GetUntracked()}
+	s.Lifecycle.pendingAgentLink.Set(l)
 	s.resolvePendingAgentLink()
+	// The timer must outlive the handler or effect that opens the link.
+	s.Scope.Run(func() {
+		s.Scope.AfterFunc(agentLinkWait, func() {
+			if s.Lifecycle.pendingAgentLink.GetUntracked() == l {
+				s.Lifecycle.pendingAgentLink.Set(nil)
+			}
+		})
+	})
 }
 
-// resolvePendingAgentLink opens the queued agent once its daemon is connected and the agent is known; call it whenever agents or the server change.
+// agentLinkHost is the host to connect for a link to server. A paired host is saved under its server ID; one added by address or SSH, and one the active daemon links to, is known by it once it has answered, or from an earlier run whose Live Activity followed it.
+func (s *AppState) agentLinkHost(server string) (HostEntry, bool) {
+	followed := ""
+	if s.Live != nil {
+		followed = s.Live.memory.GetUntracked().Hosts[server]
+	}
+	for _, h := range s.Hosts.GetUntracked() {
+		if h.ID == server || followed != "" && h.ID == followed {
+			return h, true
+		}
+	}
+	for _, h := range visibleRemoteHosts(s.RemoteAgents.GetUntracked(), s.ServerInfo.GetUntracked().ServerID) {
+		if h.ServerID == server {
+			return s.remoteHostEntry(h)
+		}
+	}
+	return HostEntry{}, false
+}
+
+// overtaken reports whether the user went to another host, workspace or agent since the link came.
+func (l *pendingAgentLink) overtaken(s *AppState) bool {
+	host, workspace, agent := s.ActiveHostID.GetUntracked(), s.SelectedWorkspaceID.GetUntracked(), s.SelectedAgentID.GetUntracked()
+	if l.host == "" {
+		// The app had no host yet.
+		l.host = host
+	}
+	return host != l.host && host != l.dialed || workspace != "" && workspace != l.workspace || agent != "" && agent != l.agent
+}
+
+// resolvePendingAgentLink connects the queued link's host, once, and opens its agent as soon as both are known; call it whenever agents, hosts or the server change.
 func (s *AppState) resolvePendingAgentLink() {
 	link := s.Lifecycle.pendingAgentLink.GetUntracked()
-	if link == nil || s.ServerInfo.GetUntracked().ServerID != link.ServerID {
+	if link == nil {
+		return
+	}
+	if link.overtaken(s) {
+		s.Lifecycle.pendingAgentLink.Set(nil)
+		return
+	}
+	if s.ServerInfo.GetUntracked().ServerID != link.ServerID {
+		if h, ok := s.agentLinkHost(link.ServerID); ok && link.dialed == "" && h.ID != s.ActiveHostID.GetUntracked() {
+			link.dialed = h.ID
+			go s.ConnectHost(h)
+		}
 		return
 	}
 	for _, a := range s.Agents.GetUntracked() {
@@ -412,16 +463,18 @@ func (s *AppState) resolvePendingAgentLink() {
 	}
 }
 
-// WatchPendingAgentLinks resolves a queued agent deep link as soon as its agent arrives.
+// WatchPendingAgentLinks resolves a queued agent deep link as soon as its host and its agent arrive.
 func (s *AppState) WatchPendingAgentLinks(cx *core.Scope) {
 	if target := s.opts.LaunchAgent; target != nil {
 		s.opts.LaunchAgent = nil
 		s.watchLaunchAgent(cx, *target)
 	}
 	cx.Effect(func() {
-		_ = s.Agents.Get()
-		_ = s.ServerInfo.Get()
-		_ = s.Lifecycle.pendingAgentLink.Get()
+		if s.Lifecycle.pendingAgentLink.Get() == nil {
+			return
+		}
+		_, _, _ = s.Agents.Get(), s.ServerInfo.Get(), s.RemoteAgents.Get()
+		_, _, _ = s.ActiveHostID.Get(), s.SelectedWorkspaceID.Get(), s.SelectedAgentID.Get()
 		cx.Untrack(s.resolvePendingAgentLink)
 	})
 }
