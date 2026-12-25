@@ -58,6 +58,8 @@ type hostLink struct {
 	version  string
 	lastSeen *time.Time
 	latency  int64
+	// duplicateOf is the ID of the host this one was refused as a duplicate of.
+	duplicateOf string
 }
 
 // NewLinkManager creates a link manager; onChange is called (from any goroutine) whenever a host's live status changes.
@@ -123,6 +125,16 @@ func (m *LinkManager) Sync() {
 	for id, l := range m.links {
 		h, ok := want[id]
 		if !ok || linkConfigChanged(l.config(), h) {
+			stop = append(stop, l)
+			delete(m.links, id)
+		}
+	}
+	// A refused duplicate gets another try once the host it duplicates is gone, disabled or connects elsewhere.
+	for id, l := range m.links {
+		l.mu.Lock()
+		other := l.duplicateOf
+		l.mu.Unlock()
+		if other != "" && m.links[other] == nil {
 			stop = append(stop, l)
 			delete(m.links, id)
 		}
@@ -214,7 +226,7 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 			_ = cli.Close()
 			l.set(LinkError, fatal)
 			m.notify()
-			// Identity problems need a host update (which restarts the link); do not spend retries on them.
+			// Identity problems need a change of the saved hosts, after which Sync restarts the link; do not spend retries on them.
 			<-ctx.Done()
 			return
 		}
@@ -304,6 +316,10 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 		dup := other.status == LinkOnline && other.serverID == info.ServerID
 		other.mu.Unlock()
 		if dup {
+			// Set before Sync can take the other link away, so it does not miss this one.
+			l.mu.Lock()
+			l.duplicateOf = id
+			l.mu.Unlock()
 			m.mu.Unlock()
 			return fmt.Sprintf("duplicate of connected host %q", other.config().Name)
 		}
@@ -423,9 +439,12 @@ func (m *LinkManager) Client(ref string) (*client.Client, protocol.ConnectedHost
 		return nil, h, fmt.Errorf("%w: %s is disabled", ErrHostNotConnected, h.Name)
 	}
 	l.mu.Lock()
-	cli := l.cli
+	cli, reason := l.cli, l.err
 	l.mu.Unlock()
 	if cli == nil || !cli.Connected() {
+		if reason != "" {
+			return nil, h, fmt.Errorf("%w: %s: %s", ErrHostNotConnected, h.Name, reason)
+		}
 		return nil, h, fmt.Errorf("%w: %s", ErrHostNotConnected, h.Name)
 	}
 	return cli, h, nil

@@ -83,12 +83,13 @@ func newHostUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			saved.AuthToken = ""
 			cmdutil.PrintOutput(saved, func() { fmt.Printf("Updated host %s (%s): %s\n", saved.ID, saved.Name, saved.Status) })
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&name, "label", "", "Display label")
-	cmd.Flags().StringVar(&url, "url", "", "Direct WebSocket URL")
+	cmd.Flags().StringVar(&url, "url", "", "Address of the host: host:port, or a ws://, wss:// or ssh:// URL")
 	cmd.Flags().StringVar(&token, "auth-token", "", "Auth token")
 	cmd.Flags().BoolVar(&disable, "disable", false, "Stop the persistent link to this host")
 	cmd.Flags().BoolVar(&enable, "enable", false, "Resume the persistent link to this host")

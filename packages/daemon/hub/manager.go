@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -47,9 +48,11 @@ func (m *Manager) ListHosts() ([]protocol.ConnectedHost, error) {
 }
 
 func (m *Manager) AddHost(h protocol.ConnectedHost) (protocol.ConnectedHost, error) {
-	if strings.TrimSpace(h.URL) == "" {
-		return protocol.ConnectedHost{}, errors.New("host url is required")
+	address, err := hostURL(h.URL)
+	if err != nil {
+		return protocol.ConnectedHost{}, err
 	}
+	h.URL = address
 	if strings.TrimSpace(h.ID) == "" {
 		h.ID = "host-" + uuid.NewString()[:8]
 	}
@@ -60,6 +63,43 @@ func (m *Manager) AddHost(h protocol.ConnectedHost) (protocol.ConnectedHost, err
 		h.Status = "unknown"
 	}
 	return m.store.SaveConnectedHost(h)
+}
+
+// hostURL completes the address of a connected host to the URL its link dials: host:port, as --host takes it, and an http:// address become ws://host:port/ws. An error does not repeat the address, which can hold a credential and would reach the log.
+func hostURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("host url is required")
+	}
+	if strings.HasPrefix(raw, "ssh://") {
+		if _, err := sshtunnel.ParseURI(raw); err != nil {
+			return "", errors.New("the ssh:// address of the host is not valid; it looks like ssh://user@host:22?daemonPort=6767")
+		}
+		return raw, nil
+	}
+	bare := !strings.Contains(raw, "://")
+	if bare {
+		raw = "ws://" + raw
+	}
+	u, err := url.Parse(raw)
+	invalid := errors.New("a host needs an address such as 192.168.1.20:6767, or a ws://, wss:// or ssh:// URL")
+	// A name alone says neither the port nor that it is an address at all.
+	if err != nil || u.Hostname() == "" || bare && u.Port() == "" {
+		return "", invalid
+	}
+	switch u.Scheme {
+	case "http":
+		u.Scheme = "ws"
+	case "https":
+		u.Scheme = "wss"
+	case "ws", "wss":
+	default:
+		return "", invalid
+	}
+	if u.Path == "" || u.Path == "/" {
+		u.Path = "/ws"
+	}
+	return u.String(), nil
 }
 
 func (m *Manager) RemoveHost(id string) error {

@@ -38,6 +38,7 @@ func NewHostCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			hideHostPasswords(hosts)
 			cmdutil.PrintOutput(hosts, func() {
 				if len(hosts) == 0 {
 					fmt.Println("No remote hosts registered.")
@@ -62,7 +63,7 @@ func NewHostCmd() *cobra.Command {
 	var sshFlags sshTargetFlags
 	var bootstrap, asService bool
 	addCmd := &cobra.Command{
-		Use:   "add <url-or-pairing-link> | --ssh <ssh-host>",
+		Use:   "add <address-or-pairing-link> | --ssh <ssh-host>",
 		Short: "Register a remote Kaji daemon host, directly or over SSH (optionally installing kaji there first with --bootstrap)",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if sshHost != "" {
@@ -115,6 +116,7 @@ func NewHostCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			saved.AuthToken = ""
 			cmdutil.PrintOutput(saved, func() { fmt.Printf("Added host %s (%s)\n", saved.ID, saved.Name) })
 			return nil
 		},
@@ -141,6 +143,7 @@ func NewHostCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			hideHostPasswords(hosts)
 			cmdutil.PrintOutput(hosts, func() {
 				for _, h := range hosts {
 					fmt.Printf("%-14s %-8s %4dms  %s\n", h.ID, h.Status, h.LatencyMs, h.Name)
@@ -174,6 +177,13 @@ func NewHostCmd() *cobra.Command {
 	return cmd
 }
 
+// hideHostPasswords takes the stored passwords out of hosts that are printed. The daemon has to send them, because the desktop app signs in to a host with them.
+func hideHostPasswords(hosts []protocol.ConnectedHost) {
+	for i := range hosts {
+		hosts[i].AuthToken = ""
+	}
+}
+
 func NewHubCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "hub", Short: "Multi-host hub status and directory sync"}
 
@@ -190,6 +200,7 @@ func NewHubCmd() *cobra.Command {
 			defer cl.Close()
 			st, _ := cl.DaemonStatus(ctx)
 			hosts, _ := cl.ListHubHosts(ctx)
+			hideHostPasswords(hosts)
 			tuns, _ := cl.TunnelStatus(ctx)
 			out := map[string]any{"daemon": st, "hosts": hosts, "tunnels": tuns}
 			cmdutil.PrintOutput(out, func() {
@@ -275,7 +286,7 @@ func NewOnboardCmd() *cobra.Command {
 		Use:   "onboard",
 		Short: "Configure Kaji daemon settings and display pairing link",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := config.Open(cmdutil.FlagHome)
+			mgr, err := OpenLocalConfig("onboard")
 			if err != nil {
 				return err
 			}
@@ -300,6 +311,8 @@ func NewOnboardCmd() *cobra.Command {
 				}
 				started = &res
 				out["daemon"] = map[string]any{"spawned": res.Spawned, "pid": res.Instance.PID, "logPath": res.LogPath}
+			} else if _, _, err := ApplyConfig(mgr.HomeDir()); err != nil {
+				return err
 			}
 			var link string
 			if started != nil {
