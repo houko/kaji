@@ -270,9 +270,9 @@ func SettingsDisclosure(t *testing.T) {
 		t.Fatalf("the rim lies at %v, its row at %v", rim, item)
 	}
 	app.Screenshot("settings/opened-in-folded-group")
-	was := st.DaemonConfig.GetUntracked().UsageLimitAutoResume
+	was := fixture.ReadState(app, func() bool { return st.DaemonConfig.GetUntracked().UsageLimitAutoResume })
 	app.Press("id:settings-usage-limit-auto-resume-switch")
-	app.WaitUntil(5*time.Second, func() bool { return st.DaemonConfig.GetUntracked().UsageLimitAutoResume != was })
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.DaemonConfig.GetUntracked().UsageLimitAutoResume != was })
 	app.Advance(1500 * time.Millisecond)
 	app.WaitForGone("id:settings-highlight", 3*time.Second)
 	app.Settle()
