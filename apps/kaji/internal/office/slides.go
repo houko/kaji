@@ -29,7 +29,11 @@ func (d *Document) loadSlides(edits Edits) error {
 		return nil
 	}
 	number := 0
-	for _, id := range ids.ChildElements() {
+	for _, tok := range ids.Child {
+		id, ok := tok.(*etree.Element)
+		if !ok {
+			continue
+		}
 		l, ok := links[relAttr(id, "id")]
 		if !ok {
 			continue
@@ -69,7 +73,11 @@ func (d *Document) slide(part string, edits Edits) ([]Block, error) {
 
 func (s *slide) shapes(parent *etree.Element) []Block {
 	var out []Block
-	for _, e := range parent.ChildElements() {
+	for _, tok := range parent.Child {
+		e, ok := tok.(*etree.Element)
+		if !ok {
+			continue
+		}
 		switch e.Tag {
 		case "sp":
 			out = append(out, s.shape(e)...)
@@ -86,12 +94,11 @@ func (s *slide) shapes(parent *etree.Element) []Block {
 			}
 		case "graphicFrame":
 			data := child(e, "graphic", "graphicData")
-			switch {
-			case child(data, "tbl") != nil:
-				out = append(out, Block{Table: s.table(child(data, "tbl"))})
-			case child(data, "chart") != nil:
+			if tbl := child(data, "tbl"); tbl != nil {
+				out = append(out, Block{Table: s.table(tbl)})
+			} else if child(data, "chart") != nil {
 				out = append(out, Block{Other: "chart"})
-			default:
+			} else {
 				out = append(out, Block{Other: "object"})
 			}
 		}
@@ -119,8 +126,9 @@ func (s *slide) shape(sp *etree.Element) []Block {
 func (s *slide) paragraphs(body *etree.Element, title, outline bool) []Block {
 	var out []Block
 	numbered := 0
-	for _, e := range body.ChildElements() {
-		if e.Tag != "p" {
+	for _, tok := range body.Child {
+		e, ok := tok.(*etree.Element)
+		if !ok || e.Tag != "p" {
 			continue
 		}
 		p := s.paragraph(e)
@@ -128,20 +136,39 @@ func (s *slide) paragraphs(body *etree.Element, title, outline bool) []Block {
 		if title {
 			p.Heading = 1
 		}
-		switch attr(pr, "algn") {
-		case "ctr":
-			p.Align = "center"
-		case "r":
-			p.Align = "right"
-		}
-		p.Level, _ = strconv.Atoi(attr(pr, "lvl"))
-		p.Level = min(max(p.Level, 0), 8)
-		switch auto := child(pr, "buAutoNum"); {
-		case auto != nil:
-			numbered++
-			p.Marker = strconv.Itoa(numbered) + "."
-		case child(pr, "buNone") != nil || len(p.Runs) == 0:
-		case child(pr, "buChar") != nil || outline:
+		if pr != nil {
+			switch attr(pr, "algn") {
+			case "ctr":
+				p.Align = "center"
+			case "r":
+				p.Align = "right"
+			}
+			if lvl := attr(pr, "lvl"); lvl != "" {
+				p.Level, _ = strconv.Atoi(lvl)
+				p.Level = min(max(p.Level, 0), 8)
+			}
+			var hasAuto, hasNone, hasChar bool
+			for _, ptok := range pr.Child {
+				if pc, ok := ptok.(*etree.Element); ok {
+					switch pc.Tag {
+					case "buAutoNum":
+						hasAuto = true
+					case "buNone":
+						hasNone = true
+					case "buChar":
+						hasChar = true
+					}
+				}
+			}
+			switch {
+			case hasAuto:
+				numbered++
+				p.Marker = strconv.Itoa(numbered) + "."
+			case hasNone || len(p.Runs) == 0:
+			case hasChar || outline:
+				p.Marker = "•"
+			}
+		} else if outline && len(p.Runs) > 0 {
 			p.Marker = "•"
 		}
 		out = append(out, Block{Paragraph: p})
@@ -153,16 +180,17 @@ func (s *slide) table(tbl *etree.Element) *Table {
 	t := &Table{}
 	for _, tr := range find(tbl, "tr") {
 		var row []TableCell
-		for _, tc := range tr.ChildElements() {
+		for _, tok := range tr.Child {
+			tc, ok := tok.(*etree.Element)
 			// A cell that a wider one to its left covers stays in the file, and keeps its paragraphs' numbers.
-			if tc.Tag != "tc" {
+			if !ok || tc.Tag != "tc" {
 				continue
 			}
 			var blocks []Block
 			if body := child(tc, "txBody"); body != nil {
 				blocks = s.paragraphs(body, false, false)
 			}
-			if attr(tc, "hMerge") == "1" || attr(tc, "hMerge") == "true" {
+			if hm := attr(tc, "hMerge"); hm == "1" || hm == "true" {
 				continue
 			}
 			span, _ := strconv.Atoi(attr(tc, "gridSpan"))

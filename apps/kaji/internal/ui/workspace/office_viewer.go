@@ -73,11 +73,12 @@ func officeNotice(cx *core.Scope, testID, text string) core.Node {
 
 // officeView is one open document. The edits live in its tab (state.OpenFileTab.Content); the view shows them at once and works out what follows from them, such as formulas, when typing rests.
 type officeView struct {
-	app    *state.AppState
-	path   string
-	data   []byte
-	colors ui.Colors
-	edits  *core.Memo[string]
+	app         *state.AppState
+	path        string
+	data        []byte
+	colors      ui.Colors
+	edits       *core.Memo[string]
+	parsedEdits *core.Memo[office.Edits]
 	// base is the document without edits, which tells what a cell or paragraph held; its structure is that of every later one, as edits only change text.
 	base    *core.Signal[*office.Document]
 	shown   *core.Signal[officeShown]
@@ -87,8 +88,9 @@ type officeView struct {
 
 // officeShown is a document with the edits it was loaded with.
 type officeShown struct {
-	doc   *office.Document
-	edits string
+	doc    *office.Document
+	edits  string
+	parsed office.Edits
 }
 
 func newOfficeView(cx *core.Scope, app *state.AppState, t state.OpenFileTab) *officeView {
@@ -101,10 +103,14 @@ func newOfficeView(cx *core.Scope, app *state.AppState, t state.OpenFileTab) *of
 		}
 		return ""
 	})
+	v.parsedEdits = core.NewMemoFunc(cx, func() office.Edits {
+		e, _ := office.ParseEdits(v.edits.Get())
+		return e
+	}, nil)
 	v.base = core.NewSignal[*office.Document](cx, nil)
-	v.shown = core.NewSignal(cx, officeShown{})
+	v.shown = core.NewSignalFunc(cx, officeShown{}, func(a, b officeShown) bool { return a.doc == b.doc && a.edits == b.edits })
 	v.failure = core.NewSignal(cx, "")
-	v.load(cx, "", func(doc *office.Document, err error) {
+	v.load(cx, "", func(doc *office.Document, _ office.Edits, err error) {
 		if err != nil {
 			v.failure.Set(officeProblem(cx, err))
 			return
@@ -135,14 +141,14 @@ func officeProblem(cx *core.Scope, err error) string {
 	return locales.OfficeOpenFailed(cx, err.Error())
 }
 
-func (v *officeView) load(cx *core.Scope, edits string, done func(*office.Document, error)) {
+func (v *officeView) load(cx *core.Scope, edits string, done func(*office.Document, office.Edits, error)) {
 	go func() {
 		parsed, err := office.ParseEdits(edits)
 		var doc *office.Document
 		if err == nil {
 			doc, err = office.Load(v.path, v.data, parsed)
 		}
-		cx.Post(func() { done(doc, err) })
+		cx.Post(func() { done(doc, parsed, err) })
 	}()
 }
 
@@ -153,20 +159,19 @@ func (v *officeView) refresh(cx *core.Scope) {
 		return
 	}
 	v.busy = true
-	v.load(cx, want, func(doc *office.Document, err error) {
+	v.load(cx, want, func(doc *office.Document, parsed office.Edits, err error) {
 		v.busy = false
 		if err != nil {
 			v.app.NotifyError(officeProblem(cx, err))
 			return
 		}
-		v.shown.Set(officeShown{doc, want})
+		v.shown.Set(officeShown{doc: doc, edits: want, parsed: parsed})
 		v.refresh(cx)
 	})
 }
 
 func (v *officeView) current() office.Edits {
-	e, _ := office.ParseEdits(v.edits.Get())
-	return e
+	return v.parsedEdits.Get()
 }
 
 // text is what the editor of key holds (tracked).
@@ -185,8 +190,7 @@ func (v *officeView) pending(key string) (string, bool) {
 		return "", false
 	}
 	text, edited := v.current()[key]
-	before, _ := office.ParseEdits(shown.edits)
-	old, was := before[key]
+	old, was := shown.parsed[key]
 	if edited == was && text == old {
 		return "", false
 	}
@@ -404,14 +408,35 @@ func numberAlign(text string) string {
 	return ""
 }
 
-func hexColor(hex string) (core.Color, bool) {
-	n, err := strconv.ParseUint(hex, 16, 32)
-	return core.RGB(uint32(n)), err == nil && len(hex) == 6
+func parseHexRGB(hex string) (uint32, bool) {
+	if len(hex) != 6 {
+		return 0, false
+	}
+	var v uint32
+	for i := range 6 {
+		c := hex[i]
+		var d uint32
+		switch {
+		case c >= '0' && c <= '9':
+			d = uint32(c - '0')
+		case c >= 'a' && c <= 'f':
+			d = uint32(c - 'a' + 10)
+		case c >= 'A' && c <= 'F':
+			d = uint32(c - 'A' + 10)
+		default:
+			return 0, false
+		}
+		v = v<<4 | d
+	}
+	return v, true
 }
 
-// brightness is how light a color as RRGGBB looks, from 0 to 1.
-func brightness(hex string) float64 {
-	n, _ := strconv.ParseUint(hex, 16, 32)
+func hexColor(hex string) (core.Color, bool) {
+	n, ok := parseHexRGB(hex)
+	return core.RGB(n), ok
+}
+
+func rgbBrightness(n uint32) float64 {
 	return (0.299*float64(n>>16&0xff) + 0.587*float64(n>>8&0xff) + 0.114*float64(n&0xff)) / 255
 }
 
@@ -419,13 +444,17 @@ func brightness(hex string) float64 {
 func (v *officeView) ink(cx *core.Scope, hex, fill string) core.Color {
 	paper := 1.0
 	if fill != "" {
-		paper = brightness(fill)
+		if fn, ok := parseHexRGB(fill); ok {
+			paper = rgbBrightness(fn)
+		} else {
+			paper = 0
+		}
 	} else if cx.Dark() {
 		paper = 0.1
 	}
-	if c, ok := hexColor(hex); ok {
-		if d := brightness(hex) - paper; d > 0.3 || d < -0.3 {
-			return c
+	if n, ok := parseHexRGB(hex); ok {
+		if d := rgbBrightness(n) - paper; d > 0.3 || d < -0.3 {
+			return core.RGB(n)
 		}
 	}
 	switch {

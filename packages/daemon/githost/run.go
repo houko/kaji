@@ -81,6 +81,12 @@ type stdoutWriter struct {
 
 func (w stdoutWriter) Write(p []byte) (int, error) {
 	r, total := w.r, 0
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for len(p) > 0 {
 		r.mu.Lock()
 		if r.done {
@@ -112,9 +118,15 @@ func (w stdoutWriter) Write(p []byte) (int, error) {
 		}
 		changed := r.changed
 		r.mu.Unlock()
+		if timer == nil {
+			timer = time.NewTimer(unreadTime)
+		} else {
+			timer.Reset(unreadTime)
+		}
 		select {
 		case <-changed:
-		case <-time.After(unreadTime):
+			timer.Stop()
+		case <-timer.C:
 			r.goOnUnread()
 		case <-w.ctx.Done():
 			return total, w.ctx.Err()
@@ -211,7 +223,13 @@ func (r *run) runWithPipe(ctx context.Context, cmd *exec.Cmd) error {
 
 // next waits for more output or the command's end and returns it as the part of that number. The part answered last is answered again, as the connection may have been lost with it on the way.
 func (r *run) next(ctx context.Context, number int) (protocol.GitHostRunPart, error) {
+	var flushTimer *time.Timer
 	var flush <-chan time.Time
+	defer func() {
+		if flushTimer != nil {
+			flushTimer.Stop()
+		}
+	}()
 	flushed := false
 	for {
 		r.mu.Lock()
@@ -245,7 +263,8 @@ func (r *run) next(ctx context.Context, number int) (protocol.GitHostRunPart, er
 		changed := r.changed
 		r.mu.Unlock()
 		if pending && flush == nil {
-			flush = time.After(flushTime)
+			flushTimer = time.NewTimer(flushTime)
+			flush = flushTimer.C
 		}
 		select {
 		case <-changed:

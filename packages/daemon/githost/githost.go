@@ -69,17 +69,27 @@ type Service struct {
 	cancel  context.CancelFunc
 	running sync.WaitGroup
 
-	mu      sync.Mutex
-	closed  bool
-	scopes  map[string]cachedScope
-	clients map[string]*clientState
+	mu          sync.Mutex
+	closed      bool
+	scopes      map[string]cachedScope
+	scopeFlight map[string]*scopeCall
+	clients     map[string]*clientState
 	// runs are the commands by the ID their client chose. One that ended stays for a client that has yet to hear so: answered holds those that were told, the oldest first, of which maxAnswered are kept.
-	runs     map[string]*run
-	answered []*run
+	runs        map[string]*run
+	answered    []*run
+	answeredSet map[*run]struct{}
 	// cancelled are the runs cancelled last, of which some may have yet to begin, as requests are served side by side.
-	cancelled []string
+	cancelled    []string
+	cancelledSet map[string]struct{}
 	// changing are the runs that change a repository, until writeGap after their end.
 	changing map[*run]struct{}
+}
+
+type scopeCall struct {
+	done chan struct{}
+	cwd  string
+	sc   *scope
+	err  error
 }
 
 type cachedScope struct {
@@ -98,7 +108,16 @@ type clientState struct {
 
 // New makes a Service.
 func New(options Options) *Service {
-	s := &Service{Options: options, scopes: map[string]cachedScope{}, clients: map[string]*clientState{}, runs: map[string]*run{}, changing: map[*run]struct{}{}}
+	s := &Service{
+		Options:      options,
+		scopes:       map[string]cachedScope{},
+		scopeFlight:  map[string]*scopeCall{},
+		clients:      map[string]*clientState{},
+		runs:         map[string]*run{},
+		answeredSet:  map[*run]struct{}{},
+		cancelledSet: map[string]struct{}{},
+		changing:     map[*run]struct{}{},
+	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	return s
 }
@@ -203,21 +222,59 @@ func (s *Service) inScope(ctx context.Context, workspaceID string, check func(*s
 	if ok && time.Since(cached.at) < scopeAge && cached.asked == cwd && check(cached.scope) == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	fresh, err := openScope(ctx, cwd)
+	fresh, err := s.refreshScope(ctx, workspaceID, cwd)
 	if err != nil {
 		return err
 	}
+	return check(fresh)
+}
+
+// refreshScope coalesces concurrent openScope calls for the same workspace so bursts of parallel git requests spawn only one set of git discovery subprocesses.
+func (s *Service) refreshScope(ctx context.Context, workspaceID, cwd string) (*scope, error) {
 	s.mu.Lock()
-	for id, old := range s.scopes {
-		if time.Since(old.at) > scopeAge {
-			delete(s.scopes, id)
+	if call := s.scopeFlight[workspaceID]; call != nil && call.cwd == cwd {
+		s.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.sc, call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 	}
-	s.scopes[workspaceID] = cachedScope{fresh, time.Now()}
+	call := &scopeCall{done: make(chan struct{}), cwd: cwd}
+	s.scopeFlight[workspaceID] = call
 	s.mu.Unlock()
-	return check(fresh)
+
+	openCtx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+	fresh, err := openScope(openCtx, cwd)
+	cancel()
+
+	call.sc, call.err = fresh, err
+	s.mu.Lock()
+	if s.scopeFlight[workspaceID] == call {
+		delete(s.scopeFlight, workspaceID)
+	}
+	if err == nil {
+		now := time.Now()
+		for id, old := range s.scopes {
+			if now.Sub(old.at) > scopeAge {
+				delete(s.scopes, id)
+			}
+		}
+		s.scopes[workspaceID] = cachedScope{fresh, now}
+	}
+	close(call.done)
+	s.mu.Unlock()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return fresh, err
+}
+
+var lookPathCache struct {
+	mu      sync.RWMutex
+	pathEnv string
+	found   map[string]string
 }
 
 // lookPath finds one of programs as Run runs it.
@@ -225,17 +282,38 @@ func lookPath(name string) (string, error) {
 	if !slices.Contains(programs, name) {
 		return "", fmt.Errorf("%s is not allowed", name)
 	}
-	if path, err := exec.LookPath(name); err == nil && filepath.IsAbs(path) {
-		return path, nil
+	pathEnv := os.Getenv("PATH")
+	lookPathCache.mu.RLock()
+	if lookPathCache.pathEnv == pathEnv && lookPathCache.found != nil {
+		if p, ok := lookPathCache.found[name]; ok {
+			lookPathCache.mu.RUnlock()
+			return p, nil
+		}
 	}
-	if runtime.GOOS != "windows" {
+	lookPathCache.mu.RUnlock()
+
+	var resolved string
+	if p, err := exec.LookPath(name); err == nil && filepath.IsAbs(p) {
+		resolved = p
+	} else if runtime.GOOS != "windows" {
 		for _, dir := range homebrewDirs {
-			if path, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
-				return path, nil
+			if p, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+				resolved = p
+				break
 			}
 		}
 	}
-	return "", fs.ErrNotExist
+	if resolved == "" {
+		return "", fs.ErrNotExist
+	}
+	lookPathCache.mu.Lock()
+	if lookPathCache.pathEnv != pathEnv || lookPathCache.found == nil {
+		lookPathCache.pathEnv = pathEnv
+		lookPathCache.found = make(map[string]string, len(programs))
+	}
+	lookPathCache.found[name] = resolved
+	lookPathCache.mu.Unlock()
+	return resolved, nil
 }
 
 // program resolves what a request names: a program, or the path lookPath answered for it.
@@ -359,12 +437,13 @@ func (s *Service) Run(ctx context.Context, clientID string, req protocol.GitHost
 func (s *Service) begin(c *clientState, r *run) (*run, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	_, isCancelled := s.cancelledSet[r.id]
 	switch {
 	case s.closed || c.released:
 		return nil, errClosed
 	case s.runs[r.id] != nil:
 		return s.runs[r.id], nil
-	case slices.Contains(s.cancelled, r.id):
+	case isCancelled:
 		return nil, errors.New("the command was cancelled")
 	case c.active >= maxRuns+maxWaiting:
 		return nil, errors.New("too many Git commands are running")
@@ -423,11 +502,16 @@ func (s *Service) next(ctx context.Context, r *run, number int) (protocol.GitHos
 	part, err := r.next(ctx, number)
 	if err == nil && part.Done {
 		s.mu.Lock()
-		if !slices.Contains(s.answered, r) {
+		if _, seen := s.answeredSet[r]; !seen {
+			s.answeredSet[r] = struct{}{}
 			s.answered = append(s.answered, r)
 			if len(s.answered) > maxAnswered {
-				delete(s.runs, s.answered[0].id)
-				s.answered = slices.Delete(s.answered, 0, 1)
+				evicted := s.answered[0]
+				delete(s.runs, evicted.id)
+				delete(s.answeredSet, evicted)
+				copy(s.answered, s.answered[1:])
+				s.answered[len(s.answered)-1] = nil
+				s.answered = s.answered[:len(s.answered)-1]
 			}
 		}
 		s.mu.Unlock()
@@ -454,10 +538,16 @@ func (s *Service) Cancel(runID string) error {
 		r.cancel()
 		delete(s.runs, runID)
 	}
-	if len(s.cancelled) >= 4*(maxRuns+maxWaiting) {
-		s.cancelled = s.cancelled[1:]
+	if _, already := s.cancelledSet[runID]; !already {
+		if len(s.cancelled) >= 4*(maxRuns+maxWaiting) {
+			delete(s.cancelledSet, s.cancelled[0])
+			copy(s.cancelled, s.cancelled[1:])
+			s.cancelled[len(s.cancelled)-1] = runID
+		} else {
+			s.cancelled = append(s.cancelled, runID)
+		}
+		s.cancelledSet[runID] = struct{}{}
 	}
-	s.cancelled = append(s.cancelled, runID)
 	return nil
 }
 
@@ -612,6 +702,30 @@ func replaceFile(root *os.Root, name string, data []byte, perm fs.FileMode) erro
 	return err
 }
 
+var readPartBufPool = sync.Pool{
+	New: func() any {
+		b := new(bytes.Buffer)
+		b.Grow(32 << 10)
+		return b
+	},
+}
+
+func getReadBuf(want int) *bytes.Buffer {
+	b := readPartBufPool.Get().(*bytes.Buffer)
+	b.Reset()
+	if b.Cap() < want {
+		b.Grow(want)
+	}
+	return b
+}
+
+func putReadBuf(b *bytes.Buffer) {
+	if b.Cap() <= protocol.GitHostPartBytes+4096 {
+		b.Reset()
+		readPartBufPool.Put(b)
+	}
+}
+
 // readPart reads the part of a file at the request's offset. Only regular files are read: a pipe or a device would never end.
 func readPart(root *os.Root, name string, req protocol.GitHostFileRequest) (resp protocol.GitHostFileResponse, err error) {
 	info, err := root.Stat(name)
@@ -629,9 +743,9 @@ func readPart(root *os.Root, name string, req protocol.GitHostFileRequest) (resp
 	resp.Size = info.Size()
 	if resp.Size > protocol.MaxGitHostBinaryBytes {
 		// git looks for a zero byte in as much of a file to call it binary.
-		start := make([]byte, 8000)
-		n, _ := file.ReadAt(start, 0)
-		start = start[:n]
+		var sniff [8000]byte
+		n, _ := file.ReadAt(sniff[:], 0)
+		start := sniff[:n]
 		limit := int64(protocol.MaxGitHostInputBytes)
 		if strings.HasPrefix(http.DetectContentType(start), "image/") {
 			limit = protocol.MaxGitHostFileBytes
@@ -646,6 +760,35 @@ func readPart(root *os.Root, name string, req protocol.GitHostFileRequest) (resp
 		return protocol.GitHostFileResponse{}, errors.New("invalid offset")
 	}
 	if req.Offset == 0 && len(req.Known) > 0 {
+		if resp.Size <= protocol.GitHostPartBytes {
+			// Single-pass read using a pooled buffer for files that fit in one part.
+			buf := getReadBuf(int(resp.Size) + 512)
+			_, readErr := buf.ReadFrom(io.NewSectionReader(file, 0, protocol.GitHostPartBytes+1))
+			if readErr != nil {
+				putReadBuf(buf)
+				return protocol.GitHostFileResponse{}, readErr
+			}
+			raw := buf.Bytes()
+			if len(raw) <= protocol.GitHostPartBytes {
+				sum := sha256.Sum256(raw)
+				if bytes.Equal(sum[:], req.Known) {
+					putReadBuf(buf)
+					resp.Same = true
+					return resp, nil
+				}
+				resp.More = len(raw) == protocol.GitHostPartBytes
+				packed, isPacked := protocol.PackGitHostOutput(raw)
+				if isPacked {
+					resp.Data, resp.Packed = packed, true
+					putReadBuf(buf)
+				} else {
+					resp.Data = bytes.Clone(raw)
+					putReadBuf(buf)
+				}
+				return resp, nil
+			}
+			putReadBuf(buf)
+		}
 		sum := sha256.New()
 		if _, err := io.Copy(sum, io.NewSectionReader(file, 0, protocol.MaxGitHostFileBytes+1)); err != nil {
 			return protocol.GitHostFileResponse{}, err
@@ -655,9 +798,19 @@ func readPart(root *os.Root, name string, req protocol.GitHostFileRequest) (resp
 			return resp, nil
 		}
 	}
-	data, err := io.ReadAll(io.NewSectionReader(file, req.Offset, protocol.GitHostPartBytes))
-	resp.More = len(data) == protocol.GitHostPartBytes
-	resp.Data, resp.Packed = protocol.PackGitHostOutput(data)
+	want := min(max(resp.Size-req.Offset, 0), int64(protocol.GitHostPartBytes))
+	buf := getReadBuf(int(want) + 512)
+	_, err = buf.ReadFrom(io.NewSectionReader(file, req.Offset, protocol.GitHostPartBytes))
+	raw := buf.Bytes()
+	resp.More = len(raw) == protocol.GitHostPartBytes
+	packed, isPacked := protocol.PackGitHostOutput(raw)
+	if isPacked {
+		resp.Data, resp.Packed = packed, true
+		putReadBuf(buf)
+	} else {
+		resp.Data = bytes.Clone(raw)
+		putReadBuf(buf)
+	}
 	return resp, err
 }
 
