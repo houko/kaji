@@ -16,7 +16,7 @@ import (
 
 // --- Notification mute (Alma tab mute, Amp thread mute) ---
 
-// MuteMenu is the mute entry of a workspace row's or an agent tab's menu: Unmute while muted, else a submenu of mute lengths headed by what mute does, which is what sets it apart from snooze. Each choice's end is taken when it is chosen.
+// MuteMenu is the mute entry of a workspace row's or a session tab's menu: Unmute while muted, else a submenu of mute lengths headed by what mute does, which is what sets it apart from snooze. Each choice's end is taken when it is chosen.
 func MuteMenu(cx *core.Scope, testID string, muted func() bool, set func(muted bool, until *time.Time)) core.Node {
 	return core.Show{
 		When: muted,
@@ -58,7 +58,7 @@ func MuteMenu(cx *core.Scope, testID string, muted func() bool, set func(muted b
 	}
 }
 
-// MutedGlyph marks a muted workspace or agent with a bell-off icon whose tooltip says until when.
+// MutedGlyph marks a muted workspace or session with a bell-off icon whose tooltip says until when.
 func MutedGlyph(cx *core.Scope, testID string, until func() *time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
 	return ui.Tooltip{

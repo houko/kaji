@@ -24,11 +24,11 @@ type swarmHost struct {
 	id     string
 	name   string
 	status protocol.MachineStatus
-	// placed counts the workers placed there that its CPU and load readings may not show yet, and warming how many of them already are among its running agents.
+	// placed counts the workers placed there that its CPU and load readings may not show yet, and warming how many of them already are among its running sessions.
 	placed, warming int
 	// given counts the workers of this swarm placed there in this round.
 	given int
-	// cost is the share of a core one worker counts for, 0 for a whole one, and painters how many of the running agents count for that little.
+	// cost is the share of a core one worker counts for, 0 for a whole one, and painters how many of the running sessions count for that little.
 	cost     float64
 	painters int
 	// memory is what one worker needs there.
@@ -39,11 +39,11 @@ type swarmHost struct {
 	skip string
 }
 
-// load is the share of the host's cores that are taken: the busiest of its CPU reading, its load average and one core for every running agent, which may be waiting for its model now and compile a moment later, plus one core for every worker already placed there that they do not show. Painters count less, see cost.
+// load is the share of the host's cores that are taken: the busiest of its CPU reading, its load average and one core for every running session, which may be waiting for its model now and compile a moment later, plus one core for every worker already placed there that they do not show. Painters count less, see cost.
 func (h *swarmHost) load() float64 {
 	cores := float64(max(h.status.Cores, 1))
 	placed := float64(h.placed) * h.share()
-	busy := float64(h.status.RunningAgents) - float64(min(h.painters, h.status.RunningAgents))*(1-h.share()) + float64(h.placed-h.warming)*h.share()
+	busy := float64(h.status.RunningSessions) - float64(min(h.painters, h.status.RunningSessions))*(1-h.share()) + float64(h.placed-h.warming)*h.share()
 	if p := h.status.CPUBusyPercent; p != nil {
 		busy = max(busy, *p/100*cores+placed)
 	}
@@ -54,6 +54,17 @@ func (h *swarmHost) load() float64 {
 }
 
 func (h *swarmHost) share() float64 { return cmp.Or(h.cost, 1) }
+
+// isFull reports whether one more worker does not fit without formatting a reason string.
+func (h *swarmHost) isFull() bool {
+	if m := h.status.MemoryAvailable; m != nil && *m < uint64(h.placed+1)*cmp.Or(h.memory, swarmWorkerMemory) {
+		return true
+	}
+	if d, ok := h.status.LowestDiskFree(); ok && d.Free < swarmMinDisk {
+		return true
+	}
+	return false
+}
 
 // full says why one more worker does not fit, "" when it does.
 func (h *swarmHost) full() string {
@@ -68,32 +79,47 @@ func (h *swarmHost) full() string {
 
 // room reports whether one more worker fits and leaves the host at or below maxLoad.
 func (h *swarmHost) room(maxLoad float64) bool {
-	return h.skip == "" && h.full() == "" && h.load()+h.share()/float64(max(h.status.Cores, 1)) <= maxLoad+1e-9
+	return h.skip == "" && !h.isFull() && h.load()+h.share()/float64(max(h.status.Cores, 1)) <= maxLoad+1e-9
 }
 
 // placeWithRoom is placeWorker among the hosts with room for one more worker; nil when none has any.
 func placeWithRoom(hosts []*swarmHost, maxLoad float64) *swarmHost {
-	var free []*swarmHost
+	var best *swarmHost
+	var bestLoad float64
 	for _, h := range hosts {
-		if h.room(maxLoad) {
-			free = append(free, h)
+		if h.skip != "" || h.isFull() {
+			continue
+		}
+		load := h.load()
+		if load+h.share()/float64(max(h.status.Cores, 1)) > maxLoad+1e-9 {
+			continue
+		}
+		if best == nil || load < bestLoad {
+			best, bestLoad = h, load
 		}
 	}
-	return placeWorker(free)
+	if best != nil {
+		best.placed++
+	}
+	return best
 }
 
 // placeWorker gives one worker to the host with the lowest load after the workers already placed, preferring hosts with room for it; ties go to the earlier host, which is this one first. It returns nil when no host takes workers.
 func placeWorker(hosts []*swarmHost) *swarmHost {
 	var best *swarmHost
+	var bestFull bool
+	var bestLoad float64
 	for _, h := range hosts {
 		if h.skip != "" {
 			continue
 		}
+		full := h.isFull()
+		load := h.load()
 		switch {
 		case best == nil,
-			best.full() != "" && h.full() == "",
-			(best.full() == "") == (h.full() == "") && h.load() < best.load():
-			best = h
+			bestFull && !full,
+			bestFull == full && load < bestLoad:
+			best, bestFull, bestLoad = h, full, load
 		}
 	}
 	if best != nil {

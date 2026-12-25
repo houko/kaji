@@ -169,3 +169,35 @@ func TestReadJSONTokenFieldCacheInvalidation(t *testing.T) {
 		t.Fatalf("after remove = %q, want empty", got)
 	}
 }
+
+func TestParseAntigravityUsageFastMatchesSlow(t *testing.T) {
+	payloads := [][]byte{
+		[]byte(`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Group A Models","buckets":[{"id":"a1","name":"5h Limit Remaining","window":"5h","remaining_fraction":0.25,"reset_time":"2026-12-30T12:00:00Z"},{"id":"a2","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.8,"reset_time":"1970-01-01T00:00:00Z"},{"id":"a3","name":"Extra Remaining","window":"monthly","disabled":true}]},{"name":"Group B","buckets":[{"id":"b1","name":"Weekly Remaining","window":"weekly","remaining_fraction":null,"disabled":false},{"id":"b2","name":"Weekly Remaining","window":"weekly","remaining_fraction":0.5,"reset_time":"2027-01-04T00:00:00Z"}]}]}}}`),
+		[]byte(`{"status":"ERROR","error":"GEMINI_API_KEY billing"}`),
+		[]byte(`{"status":"SUCCESS"}`),
+	}
+	for i, p := range payloads {
+		fast, ok, err := parseAntigravityUsageFast(p)
+		if !ok {
+			t.Fatalf("case %d: expected fast path hit", i)
+		}
+		slow, slowErr := parseAntigravityUsageSlow(p)
+		if (err != nil) != (slowErr != nil) {
+			t.Fatalf("case %d: err mismatch fast=%v slow=%v", i, err, slowErr)
+		}
+		if err != nil {
+			if err.Error() != slowErr.Error() {
+				t.Fatalf("case %d: err msg mismatch %q vs %q", i, err.Error(), slowErr.Error())
+			}
+			continue
+		}
+		if len(fast) != len(slow) {
+			t.Fatalf("case %d: len mismatch %d vs %d", i, len(fast), len(slow))
+		}
+		for j := range fast {
+			if fast[j] != slow[j] {
+				t.Fatalf("case %d metric %d mismatch:\nfast=%+v\nslow=%+v", i, j, fast[j], slow[j])
+			}
+		}
+	}
+}

@@ -106,7 +106,7 @@ func TestSingleHostReceivesRequestAndContext(t *testing.T) {
 	b.Register(h.client("Kaji"))
 	resp := b.Execute(context.Background(), ExecuteInput{
 		Command:     protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdSnapshot, BrowserID: tabA},
-		AgentID:     "agent-1",
+		SessionID:   "session-1",
 		Cwd:         "/work",
 		WorkspaceID: "ws-1",
 	})
@@ -114,7 +114,7 @@ func TestSingleHostReceivesRequestAndContext(t *testing.T) {
 		t.Fatalf("unexpected response %+v", resp)
 	}
 	got := h.requests()[0]
-	if got.AgentID != "agent-1" || got.Cwd != "/work" || got.WorkspaceID != "ws-1" {
+	if got.SessionID != "session-1" || got.Cwd != "/work" || got.WorkspaceID != "ws-1" {
 		t.Fatalf("request lost caller context: %+v", got)
 	}
 	if b.PendingCount() != 0 {

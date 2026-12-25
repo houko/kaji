@@ -200,8 +200,8 @@ func (f orderForm) options(cx *core.Scope, w *workCompose) core.Node {
 				return f.candidate().Name + " · " + f.candidate().Provider
 			}, Push: true, OnPress: func() { sheet.Set(leads) }},
 			core.Show{When: func() bool { return f.lead.Get() == "new" }, Then: func(cx *core.Scope) core.Node {
-				return homeConfigPicker(cx, app, func(_ func() *core.SVG, agent, model func() string) core.Node {
-					return phone.MenuRow{TestID: "studio-lead-model", Icon: lucide.Cpu, Text: say(locales.PhWorkModel), Value: func() string { return agent() + " · " + model() }}
+				return homeConfigPicker(cx, app, func(_ func() *core.SVG, session, model func() string) core.Node {
+					return phone.MenuRow{TestID: "studio-lead-model", Icon: lucide.Cpu, Text: say(locales.PhWorkModel), Value: func() string { return session() + " · " + model() }}
 				})
 			}},
 		),

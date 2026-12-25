@@ -64,7 +64,7 @@ func buildHostIndex(hosts []protocol.ConnectedHost) *hostIndex {
 	return idx
 }
 
-// LinkManager keeps one persistent daemon link per enabled connected host (Paseo server/connected-hosts): it reconnects with capped backoff, pins the destination serverId on first contact, refuses self, duplicate and changed identities until the host is updated, and forwards calls for routed APIs and agent delegation.
+// LinkManager keeps one persistent daemon link per enabled connected host (Paseo server/connected-hosts): it reconnects with capped backoff, pins the destination serverId on first contact, refuses self, duplicate and changed identities until the host is updated, and forwards calls for routed APIs and session delegation.
 type LinkManager struct {
 	store         *store.Store
 	localServerID string

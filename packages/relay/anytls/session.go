@@ -12,9 +12,11 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -42,6 +44,7 @@ const (
 )
 
 func appendFrame(b []byte, cmd byte, stream uint32, data []byte) []byte {
+	b = slices.Grow(b, headerSize+len(data))
 	b = append(b, cmd)
 	b = binary.BigEndian.AppendUint32(b, stream)
 	b = binary.BigEndian.AppendUint16(b, uint16(len(data)))
@@ -65,6 +68,7 @@ type session struct {
 	mu        sync.Mutex
 	err       error
 	stream    *stream
+	active    atomic.Pointer[stream]
 	lastID    uint32
 	v2        bool
 	confirmed bool // the server has opened a stream, so it took the password
@@ -114,21 +118,58 @@ func (s *session) writeLocked(frames []byte) error {
 	return nil
 }
 
-// writeFrame formats one frame into the session's reusable write buffer and sends it.
-func (s *session) writeFrame(cmd byte, id uint32, payload []byte) error {
+// writeData frames payload into <= (16 KiB - headerSize) PSH frames and sends them.
+// Once past the padding schedule, frames for a single Write call (up to 64 KiB of payload per flush)
+// are coalesced into one writeBuf and one conn.Write while keeping wire framing identical.
+func (s *session) writeData(id uint32, payload []byte) (int, error) {
+	const maxChunk = 16<<10 - headerSize
+	const maxBatchPayload = 64 << 10
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	need := headerSize + len(payload)
+	if s.packet < s.pad.stop {
+		n := min(len(payload), maxChunk)
+		need := headerSize + n
+		if cap(s.writeBuf) < need {
+			s.writeBuf = make([]byte, need)
+		} else {
+			s.writeBuf = s.writeBuf[:need]
+		}
+		s.writeBuf[0] = cmdPSH
+		binary.BigEndian.PutUint32(s.writeBuf[1:5], id)
+		binary.BigEndian.PutUint16(s.writeBuf[5:7], uint16(n))
+		copy(s.writeBuf[headerSize:], payload[:n])
+		if err := s.writeLocked(s.writeBuf); err != nil {
+			return 0, err
+		}
+		return n, nil
+	}
+	batch := payload
+	if len(batch) > maxBatchPayload {
+		batch = batch[:maxBatchPayload]
+	}
+	frames := (len(batch) + maxChunk - 1) / maxChunk
+	need := len(batch) + frames*headerSize
 	if cap(s.writeBuf) < need {
 		s.writeBuf = make([]byte, need)
 	} else {
 		s.writeBuf = s.writeBuf[:need]
 	}
-	s.writeBuf[0] = cmd
-	binary.BigEndian.PutUint32(s.writeBuf[1:5], id)
-	binary.BigEndian.PutUint16(s.writeBuf[5:7], uint16(len(payload)))
-	copy(s.writeBuf[headerSize:], payload)
-	return s.writeLocked(s.writeBuf)
+	off := 0
+	for rem := batch; len(rem) > 0; {
+		n := min(len(rem), maxChunk)
+		s.writeBuf[off] = cmdPSH
+		binary.BigEndian.PutUint32(s.writeBuf[off+1:off+5], id)
+		binary.BigEndian.PutUint16(s.writeBuf[off+5:off+7], uint16(n))
+		copy(s.writeBuf[off+headerSize:], rem[:n])
+		off += headerSize + n
+		rem = rem[n:]
+	}
+	s.packet++
+	if _, err := s.conn.Write(s.writeBuf[:off]); err != nil {
+		s.fail(s.explain(err))
+		return 0, s.failure()
+	}
+	return len(batch), nil
 }
 
 // failure is what ended the session first, or nil.
@@ -147,6 +188,7 @@ func (s *session) fail(err error) {
 	s.err = err
 	st := s.stream
 	s.stream = nil
+	s.active.Store(nil)
 	close(s.done)
 	s.mu.Unlock()
 	_ = s.conn.Close()
@@ -218,7 +260,10 @@ func (s *session) handle(cmd byte, id uint32, data []byte) error {
 		s.mu.Unlock()
 		st.openOnce.Do(func() { close(st.opened) })
 	case cmdHeartRequest:
-		return s.control(appendFrame(nil, cmdHeartResponse, id, nil))
+		var frame [headerSize]byte
+		frame[0] = cmdHeartResponse
+		binary.BigEndian.PutUint32(frame[1:5], id)
+		return s.control(frame[:])
 	case cmdAlert:
 		return fmt.Errorf("the AnyTLS server refused the connection: %s", printable(data))
 	case cmdUpdatePadding:
@@ -261,10 +306,8 @@ func printable(data []byte) string {
 }
 
 func (s *session) current(id uint32) *stream {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.stream != nil && s.stream.id == id {
-		return s.stream
+	if st := s.active.Load(); st != nil && st.id == id {
+		return st
 	}
 	return nil
 }
@@ -284,6 +327,7 @@ func (s *session) open(ctx context.Context, address string) (net.Conn, error) {
 	s.lastID++
 	st := &stream{Conn: near, feed: feed, id: s.lastID, s: s, opened: make(chan struct{}), ended: make(chan struct{})}
 	s.stream = st
+	s.active.Store(st)
 	s.mu.Unlock()
 
 	var frames []byte
@@ -362,18 +406,20 @@ type stream struct {
 	id       uint32
 	s        *session
 
-	opened   chan struct{}
-	openOnce sync.Once
-	ended    chan struct{}
-	endOnce  sync.Once
-	err      error // set before ended is closed
-	once     sync.Once
+	opened    chan struct{}
+	openOnce  sync.Once
+	ended     chan struct{}
+	endedFlag atomic.Bool
+	endOnce   sync.Once
+	err       error // set before ended is closed
+	once      sync.Once
 }
 
 // end stops the reading side: what has arrived was read already, as the pipe holds nothing back.
 func (st *stream) end(err error) {
 	st.endOnce.Do(func() {
 		st.err = err
+		st.endedFlag.Store(true)
 		close(st.ended)
 		_ = st.feed.Close()
 	})
@@ -394,14 +440,11 @@ func (st *stream) Write(b []byte) (int, error) {
 		if st.s.current(st.id) == nil {
 			return total, net.ErrClosed
 		}
-		select {
-		case <-st.ended:
+		if st.endedFlag.Load() {
 			return total, io.ErrClosedPipe
-		default:
 		}
-		// Leaves room for the header, so that a frame fits one TLS record.
-		n := min(len(b), 16<<10-headerSize)
-		if err := st.s.writeFrame(cmdPSH, st.id, b[:n]); err != nil {
+		n, err := st.s.writeData(st.id, b)
+		if err != nil {
 			return total, err
 		}
 		total += n
@@ -413,17 +456,13 @@ func (st *stream) Write(b []byte) (int, error) {
 // Close ends the stream and gives its session back.
 func (st *stream) Close() error {
 	st.once.Do(func() {
-		remote := false
-		select {
-		case <-st.ended:
-			remote = true
-		default:
-		}
+		remote := st.endedFlag.Load()
 		s := st.s
 		s.mu.Lock()
 		mine := s.stream == st
 		if mine {
 			s.stream = nil
+			s.active.Store(nil)
 		}
 		s.mu.Unlock()
 		st.end(net.ErrClosed)
@@ -434,7 +473,10 @@ func (st *stream) Close() error {
 		// A write deadline belongs to the stream, not to the next one.
 		_ = s.conn.SetWriteDeadline(time.Time{})
 		go func() {
-			if !remote && s.control(appendFrame(nil, cmdFIN, st.id, nil)) != nil {
+			var frame [headerSize]byte
+			frame[0] = cmdFIN
+			binary.BigEndian.PutUint32(frame[1:5], st.id)
+			if !remote && s.control(frame[:]) != nil {
 				return
 			}
 			s.onIdle(s)

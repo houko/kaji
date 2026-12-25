@@ -40,7 +40,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		mcpClientDialog(cx, r.App),
 		archiveConfirmDialog(cx, r.App),
 		resourceEndDialog(cx, r.App),
-		agentMoveDialog(cx, r.App),
+		sessionMoveDialog(cx, r.App),
 		titleRegenerateDialog(cx, r.App),
 		workspaceMirrorDialog(cx, r.App),
 		replaceDraftDialog(cx, r.App),
@@ -85,8 +85,8 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	useWorktree := core.NewSignal(cx, false)
 	branchVal := core.NewSignal(cx, "")
 	promptVal := core.NewSignal(cx, "")
-	providerVal := core.NewSignal(cx, app.DefaultNewAgentProvider())
-	// providerChosen and worktreeChosen are set once the user picks a provider or flips the worktree switch; until then the dialog follows the create-agent preferences and the project's last choice.
+	providerVal := core.NewSignal(cx, app.DefaultNewSessionProvider())
+	// providerChosen and worktreeChosen are set once the user picks a provider or flips the worktree switch; until then the dialog follows the create-session preferences and the project's last choice.
 	providerChosen, worktreeChosen := false, false
 	cx.Effect(func() {
 		if !app.NewWorkspaceOpen.Get() {
@@ -96,7 +96,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		app.Providers.Get()
 		if !providerChosen {
-			providerVal.Set(app.DefaultNewAgentProvider())
+			providerVal.Set(app.DefaultNewSessionProvider())
 		}
 	})
 	cx.Effect(func() {
@@ -179,7 +179,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			app.NotifyError(locales.ShellFolderRequired(cx))
 			return
 		}
-		var initAgent *protocol.AgentConfig
+		var initSession *protocol.SessionConfig
 		var launch string
 		cx.Untrack(func() { launch = effectiveLaunch() })
 		var prompt string
@@ -187,8 +187,8 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			prompt = strings.TrimSpace(promptVal.GetUntracked())
 		}
 		if prompt != "" {
-			cfg := app.NewAgentConfig(providerVal.GetUntracked())
-			initAgent = &cfg
+			cfg := app.NewSessionConfig(providerVal.GetUntracked())
+			initSession = &cfg
 		}
 		app.RememberProjectWorktree(cwd, useWorktree.GetUntracked())
 		req := protocol.CreateWorkspaceRequest{
@@ -196,7 +196,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			Title:          strings.TrimSpace(titleVal.GetUntracked()),
 			CreateWorktree: useWorktree.GetUntracked(),
 			BranchName:     strings.TrimSpace(branchVal.GetUntracked()),
-			InitialAgent:   initAgent,
+			InitialSession: initSession,
 			InitialPrompt:  prompt,
 		}
 		// A creation that fails leaves the form as it is for another try.
@@ -330,13 +330,13 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // workspaceCreationLabel names the step a keyed workspace creation is running.
 func workspaceCreationLabel(cx *core.Scope, snap *protocol.CreationSnapshot) string {
-	if snap == nil || snap.AgentID == "" {
+	if snap == nil || snap.SessionID == "" {
 		return locales.CreatingWorkspace(cx)
 	}
 	switch snap.Phase {
 	case protocol.CreationWorkspaceReady:
-		return locales.StartingAgent(cx)
-	case protocol.CreationAgentReady, protocol.CreationPromptStarted, protocol.CreationCompleted:
+		return locales.StartingSession(cx)
+	case protocol.CreationSessionReady, protocol.CreationPromptStarted, protocol.CreationCompleted:
 		return locales.SendingPrompt(cx)
 	default:
 		return locales.CreatingWorkspace(cx)
@@ -776,7 +776,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			{
 				TestID:   "archive-confirm-delete",
-				TextFunc: func() string { return locales.AgentArchive(cx) },
+				TextFunc: func() string { return locales.SessionArchive(cx) },
 				Variant:  ui.ButtonPrimary,
 				OnPress:  archiveKeep,
 			},

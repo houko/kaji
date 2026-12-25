@@ -169,7 +169,7 @@ func splitNUL(data []byte, atEOF bool) (int, []byte, error) {
 	return 0, nil, nil
 }
 
-// inUploads reports whether a path is an attachment directory or inside one. Attachments are copies the user sent to an agent, so losing them with a worktree loses no work.
+// inUploads reports whether a path is an attachment directory or inside one. Attachments are copies the user sent to a session, so losing them with a worktree loses no work.
 func inUploads(p string) bool {
 	return strings.Contains("/"+strings.Trim(filepath.ToSlash(p), "/")+"/", "/"+protocol.AttachmentUploadDir+"/")
 }

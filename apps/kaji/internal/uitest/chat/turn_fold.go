@@ -27,7 +27,7 @@ const stepsPerTurn = 12
 // longPrompts are what longTurns works on; anything else it is asked, such as a title, it leaves to the demo agent.
 var longPrompts = []string{"Parsing", "Writing", "Indexing", "Cleanup"}
 
-// longTurns is an agent whose turns run stepsPerTurn commands, saying what each is for, and answer once finish lets them.
+// longTurns is a session whose turns run stepsPerTurn commands, saying what each is for, and answer once finish lets them.
 type longTurns struct {
 	*providers.MockProvider
 	finish chan struct{}
@@ -63,7 +63,7 @@ func (p longTurns) RunTurn(ctx context.Context, r providers.TurnRequest, sink pr
 	return providers.TurnResult{LastText: text}, nil
 }
 
-// TurnFoldWaitsForReader covers a turn that ends while the reader is above the end of the transcript: its rows stay as they are and nothing moves, through a next turn too, and the turns fold once the reader is back at the end, by scrolling or with the jump button, which the transcript then stays at. Opening another agent and coming back leaves nothing unfolded.
+// TurnFoldWaitsForReader covers a turn that ends while the reader is above the end of the transcript: its rows stay as they are and nothing moves, through a next turn too, and the turns fold once the reader is back at the end, by scrolling or with the jump button, which the transcript then stays at. Opening another session and coming back leaves nothing unfolded.
 func TurnFoldWaitsForReader(t *testing.T) {
 	finish := make(chan struct{})
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{longTurns{providers.NewMockProvider(), finish}}})
@@ -87,15 +87,15 @@ func TurnFoldWaitsForReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Faster import", InitialAgent: &protocol.AgentConfig{Provider: "long-turns", Title: "Speed up the import"}, InitialPrompt: "Parsing"})
-	if err != nil || res.Agent == nil {
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Faster import", InitialSession: &protocol.SessionConfig{Provider: "long-turns", Title: "Speed up the import"}, InitialPrompt: "Parsing"})
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	agent := res.Agent.ID
+	session := res.Session.ID
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 
-	const chat = "id:agent-conversation"
+	const chat = "id:session-conversation"
 	app.WaitFor(chat, 5*time.Second)
 	folds := func() int { return len(app.Query(chat + " >> id:turn-summary")) }
 	transcript := func() *nsgotest.View { return app.Find(chat).Children[0] }
@@ -107,7 +107,7 @@ func TurnFoldWaitsForReader(t *testing.T) {
 		t.Helper()
 		app.WaitFor(fmt.Sprintf("%s >> text:/%s, step %d of/", chat, prompt, stepsPerTurn), 8*time.Second)
 	}
-	// end lets the running turn answer and waits until the app shows the agent as idle.
+	// end lets the running turn answer and waits until the app shows the session as idle.
 	end := func(prompt string) {
 		t.Helper()
 		select {
@@ -117,15 +117,15 @@ func TurnFoldWaitsForReader(t *testing.T) {
 		}
 		app.WaitFor(fmt.Sprintf("%s >> text:%s is done.", chat, prompt), 8*time.Second)
 		fixture.WaitState(t, app, 8*time.Second, func() bool {
-			return slices.ContainsFunc(st.Agents.GetUntracked(), func(a protocol.AgentSnapshot) bool {
-				return a.ID == agent && a.Status == protocol.AgentStatusIdle
+			return slices.ContainsFunc(st.Sessions.GetUntracked(), func(a protocol.SessionSnapshot) bool {
+				return a.ID == session && a.Status == protocol.SessionStatusIdle
 			})
 		})
 		app.Settle()
 	}
 	send := func(prompt string) {
 		t.Helper()
-		if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agent, Text: prompt}); err != nil {
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: session, Text: prompt}); err != nil {
 			t.Fatal(err)
 		}
 		running(prompt)
@@ -198,21 +198,21 @@ func TurnFoldWaitsForReader(t *testing.T) {
 	app.Press(chat + " >> role:button Jump to latest")
 	foldedAtEnd(3)
 
-	// 5. Another agent and back: the turn the reader left unfolded is folded.
+	// 5. Another session and back: the turn the reader left unfolded is folded.
 	send("Cleanup")
 	readUp()
 	end("Cleanup")
 	if n := folds(); n != 3 {
 		t.Fatalf("%d folded turns while the reader is above the end, want 3", n)
 	}
-	other, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: res.Workspace.ID, Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Title: "Review the import"}})
+	other, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: res.Workspace.ID, Cwd: dir, Config: protocol.SessionConfig{Provider: "demo", Title: "Review the import"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:agent-tab-"+other.ID, 5*time.Second)
-	app.Press("id:agent-tab-" + other.ID)
+	app.WaitFor("id:session-tab-"+other.ID, 5*time.Second)
+	app.Press("id:session-tab-" + other.ID)
 	app.WaitForGone(chat+" >> text:Cleanup is done.", 5*time.Second)
-	app.Press("id:agent-tab-" + agent)
+	app.Press("id:session-tab-" + session)
 	app.WaitFor(chat+" >> text:Cleanup is done.", 5*time.Second)
 	app.WaitUntil(3*time.Second, func() bool { return folds() == 4 })
 }

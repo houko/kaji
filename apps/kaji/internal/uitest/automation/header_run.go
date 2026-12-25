@@ -18,7 +18,7 @@ import (
 
 // HeaderRun runs a workspace's service from its header, opens its menu, stops it with the keyboard, and finds it in the command center and marked in the sidebar.
 func HeaderRun(t *testing.T) {
-	app, cl, agent := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
+	app, cl, session := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	const wait = 8 * time.Second
@@ -30,10 +30,10 @@ func HeaderRun(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	t.Cleanup(up.Close)
 	config := fmt.Sprintf("scripts:\n  - id: test\n    name: tests\n    command: sleep 60\n  - id: web\n    name: dev server\n    command: sleep 60\n    healthUrl: %s\n", up.URL)
-	if err := os.WriteFile(filepath.Join(agent.Cwd, "kaji.yaml"), []byte(config), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(session.Cwd, "kaji.yaml"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run, stop, mark := "id:ws-header >> label:Run dev server", "id:ws-header >> label:Stop dev server", "id:ws-running-"+agent.WorkspaceID
+	run, stop, mark := "id:ws-header >> label:Run dev server", "id:ws-header >> label:Stop dev server", "id:ws-running-"+session.WorkspaceID
 
 	app.WaitFor(run, wait)
 	if app.Exists(mark) || app.Exists("id:ws-run-open") {
@@ -59,7 +59,7 @@ func HeaderRun(t *testing.T) {
 	app.WaitFor(mark, wait)
 	app.Settle()
 	app.Screenshot("header-run/03-elsewhere")
-	app.Press("id:ws-row-" + agent.WorkspaceID)
+	app.Press("id:ws-row-" + session.WorkspaceID)
 	app.WaitFor(stop, wait)
 
 	app.Key("mod+alt+r")

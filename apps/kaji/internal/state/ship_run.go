@@ -63,7 +63,7 @@ type ShipOp func(ctx context.Context, cl *client.Client, ws protocol.Workspace, 
 type ShipState struct {
 	app  *AppState
 	runs *core.Signal[map[string]ShipRun]
-	// reviewed maps an agent to the latest turn of it the Review pane has shown, kept across restarts so a reviewed turn does not ask for review again.
+	// reviewed maps a session to the latest turn of it the Review pane has shown, kept across restarts so a reviewed turn does not ask for review again.
 	reviewed *core.Persisted[map[string]ShipReviewedTurn]
 	// CommitOpen shows the Commit… dialog; PRFormOpen and RenameOpen the change request form and the branch rename form of the PR pane.
 	CommitOpen *core.Signal[bool]
@@ -74,7 +74,7 @@ type ShipState struct {
 	seq          int
 }
 
-// ShipReviewedTurn is the latest turn of an agent the Review pane has shown, and when, for pruning the oldest.
+// ShipReviewedTurn is the latest turn of a session the Review pane has shown, and when, for pruning the oldest.
 type ShipReviewedTurn struct {
 	TurnID string `json:"turnId"`
 	At     int64  `json:"at"`
@@ -113,42 +113,42 @@ func newShipState(cx *core.Scope, s *AppState) *ShipState {
 			cx.Untrack(sh.Dismiss)
 		}
 	})
-	// Showing the Review pane reviews the selected agent's latest turn.
+	// Showing the Review pane reviews the selected session's latest turn.
 	cx.Effect(func() {
 		if s.ActivePane.Get() != PaneDiff && s.SplitPane.Get() != PaneDiff {
 			return
 		}
-		agentID := s.SelectedAgentID.Get()
+		sessionID := s.SelectedSessionID.Get()
 		turns := s.DiffReview.Turns.Get()
-		if agentID == "" || len(turns) == 0 || turns[0].Running() {
+		if sessionID == "" || len(turns) == 0 || turns[0].Running() {
 			return
 		}
 		turnID := turns[0].TurnID
 		cx.Untrack(func() {
 			cur := sh.reviewed.Get()
-			if cur[agentID].TurnID == turnID {
+			if cur[sessionID].TurnID == turnID {
 				return
 			}
 			out := make(map[string]ShipReviewedTurn, len(cur)+1)
 			for k, v := range cur {
 				out[k] = v
 			}
-			out[agentID] = ShipReviewedTurn{TurnID: turnID, At: time.Now().UnixMilli()}
+			out[sessionID] = ShipReviewedTurn{TurnID: turnID, At: time.Now().UnixMilli()}
 			_ = sh.reviewed.Set(pruneOldest(out, func(v ShipReviewedTurn) int64 { return v.At }))
 		})
 	})
 	return sh
 }
 
-// Unreviewed reports that the selected agent's latest finished turn changed files the Review pane has not shown yet.
+// Unreviewed reports that the selected session's latest finished turn changed files the Review pane has not shown yet.
 func (sh *ShipState) Unreviewed() bool {
-	agentID := sh.app.SelectedAgentID.Get()
+	sessionID := sh.app.SelectedSessionID.Get()
 	turns := sh.app.DiffReview.Turns.Get()
-	if agentID == "" || len(turns) == 0 {
+	if sessionID == "" || len(turns) == 0 {
 		return false
 	}
 	t := turns[0]
-	return !t.Running() && t.Stat != nil && t.Stat.Files > 0 && sh.reviewed.Get()[agentID].TurnID != t.TurnID
+	return !t.Running() && t.Stat != nil && t.Stat.Files > 0 && sh.reviewed.Get()[sessionID].TurnID != t.TurnID
 }
 
 // hasRemote reports that the selected workspace's project was registered with an origin remote, which a branch without an upstream still pushes to.
@@ -161,10 +161,10 @@ func (sh *ShipState) hasRemote(ws *protocol.Workspace) bool {
 	return false
 }
 
-// Pending is what the selected agent of the selected workspace waits on the user for.
+// Pending is what the selected session of the selected workspace waits on the user for.
 func (sh *ShipState) Pending() PendingKind {
 	ws := sh.app.SelectedWorkspace()
-	ag := sh.app.SelectedAgent()
+	ag := sh.app.SelectedSession()
 	switch {
 	case ws == nil || ag == nil || ag.WorkspaceID != ws.ID:
 		return PendingNone
@@ -183,8 +183,8 @@ func (sh *ShipState) Action() (ShipStep, []ShipStep) {
 	if ws == nil || st == nil || st.Cwd != ws.Cwd {
 		return ShipAction(GitState{Unread: true}, PRState{}, PendingNone, false)
 	}
-	ag := sh.app.SelectedAgent()
-	running := ag != nil && ag.WorkspaceID == ws.ID && ag.Status == protocol.AgentStatusRunning
+	ag := sh.app.SelectedSession()
+	running := ag != nil && ag.WorkspaceID == ws.ID && ag.Status == protocol.SessionStatusRunning
 	return ShipAction(NewGitState(st, sh.hasRemote(ws), sh.Unreviewed()), NewPRState(st.PullRequest), sh.Pending(), running)
 }
 

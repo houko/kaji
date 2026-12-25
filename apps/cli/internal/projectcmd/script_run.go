@@ -189,7 +189,7 @@ func waitForScript(ctx context.Context, cl *client.Client, dir string, st protoc
 // scriptOutputBurst is a piece of output after which the next is read at once, because the daemon keeps only the last 32 KiB.
 const scriptOutputBurst = 8 << 10
 
-// followScript prints what a run writes, from what the daemon still has of it, until the run has ended or Ctrl+C. With --json each piece is one line, as in logs --follow of an agent.
+// followScript prints what a run writes, from what the daemon still has of it, until the run has ended or Ctrl+C. With --json each piece is one line, as in logs --follow of a session.
 func followScript(workspaceID, cwd, scriptID string) error {
 	ctx, stop := cmdutil.SignalContext()
 	defer stop()

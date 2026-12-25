@@ -12,6 +12,11 @@ func (m *Manager) Running() []protocol.ScriptStatus {
 	for _, rs := range m.running {
 		rs.mu.Lock()
 		st := rs.status
+		if rs.tailDirty && st.Running && st.PID > 0 {
+			st.OutputTail = m.outputTail(rs)
+			rs.status.OutputTail = st.OutputTail
+			rs.tailDirty = false
+		}
 		rs.mu.Unlock()
 		if st.Running && st.PID > 0 {
 			out = append(out, st)

@@ -8,39 +8,39 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func TestAgentAttention(t *testing.T) {
+func TestSessionAttention(t *testing.T) {
 	reset := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name string
-		a    protocol.AgentSnapshot
+		a    protocol.SessionSnapshot
 		want AttentionKind
 	}{
-		{"permission request", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}}, AttentionPermission},
-		{"permission reason before its request loads", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning, AttentionRequired: true, AttentionReason: "permission:Bash"}, AttentionPermission},
-		{"permission beside a question", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}, PendingQuestions: []protocol.AgentQuestionRequest{{ID: "q"}}}, AttentionPermission},
-		{"question", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning, PendingQuestions: []protocol.AgentQuestionRequest{{ID: "q"}}}, AttentionQuestion},
-		{"plan by reason", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning, AttentionRequired: true, AttentionReason: "question:plan"}, AttentionQuestion},
-		{"unread error", protocol.AgentSnapshot{Status: protocol.AgentStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError}, AttentionFailed},
-		{"usage limit without a reset", protocol.AgentSnapshot{Status: protocol.AgentStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UsageLimit: &protocol.AgentUsageLimit{RunID: "r"}}, AttentionFailed},
-		{"usage limit waiting for its reset", protocol.AgentSnapshot{Status: protocol.AgentStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UsageLimit: &protocol.AgentUsageLimit{RunID: "r", ResetAt: &reset, AutoResume: true}}, AttentionUsageLimited},
-		{"unread finish", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished}, AttentionReady},
-		{"running", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning}, AttentionWorking},
-		{"initializing", protocol.AgentSnapshot{Status: protocol.AgentStatusInitializing}, AttentionWorking},
-		{"waiting for other agents", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, WaitingOn: &protocol.AgentWaitingOn{AgentIDs: []string{"a"}}}, AttentionWorking},
-		{"waiting over an unread finish", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, WaitingOn: &protocol.AgentWaitingOn{Lock: "build"}}, AttentionWorking},
-		{"subagent after the turn", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "s", Status: protocol.ProviderSubagentRunning}}}, AttentionWorking},
-		{"dismissed subagent", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "s", Status: protocol.ProviderSubagentRunning, Dismissed: true}}}, AttentionIdle},
-		{"read idle", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle}, AttentionIdle},
-		{"read error", protocol.AgentSnapshot{Status: protocol.AgentStatusError}, AttentionIdle},
-		{"archived", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning, Archived: true, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}}, AttentionIdle},
+		{"permission request", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}}, AttentionPermission},
+		{"permission reason before its request loads", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, AttentionRequired: true, AttentionReason: "permission:Bash"}, AttentionPermission},
+		{"permission beside a question", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q"}}}, AttentionPermission},
+		{"question", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q"}}}, AttentionQuestion},
+		{"plan by reason", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, AttentionRequired: true, AttentionReason: "question:plan"}, AttentionQuestion},
+		{"unread error", protocol.SessionSnapshot{Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError}, AttentionFailed},
+		{"usage limit without a reset", protocol.SessionSnapshot{Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UsageLimit: &protocol.SessionUsageLimit{RunID: "r"}}, AttentionFailed},
+		{"usage limit waiting for its reset", protocol.SessionSnapshot{Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UsageLimit: &protocol.SessionUsageLimit{RunID: "r", ResetAt: &reset, AutoResume: true}}, AttentionUsageLimited},
+		{"unread finish", protocol.SessionSnapshot{Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished}, AttentionReady},
+		{"running", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning}, AttentionWorking},
+		{"initializing", protocol.SessionSnapshot{Status: protocol.SessionStatusInitializing}, AttentionWorking},
+		{"waiting for other sessions", protocol.SessionSnapshot{Status: protocol.SessionStatusIdle, WaitingOn: &protocol.SessionWaitingOn{SessionIDs: []string{"a"}}}, AttentionWorking},
+		{"waiting over an unread finish", protocol.SessionSnapshot{Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, WaitingOn: &protocol.SessionWaitingOn{Lock: "build"}}, AttentionWorking},
+		{"subagent after the turn", protocol.SessionSnapshot{Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "s", Status: protocol.ProviderSubagentRunning}}}, AttentionWorking},
+		{"dismissed subagent", protocol.SessionSnapshot{Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "s", Status: protocol.ProviderSubagentRunning, Dismissed: true}}}, AttentionIdle},
+		{"read idle", protocol.SessionSnapshot{Status: protocol.SessionStatusIdle}, AttentionIdle},
+		{"read error", protocol.SessionSnapshot{Status: protocol.SessionStatusError}, AttentionIdle},
+		{"archived", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, Archived: true, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}}, AttentionIdle},
 	}
 	for _, c := range cases {
-		if got := AgentAttention(c.a); got != c.want {
+		if got := SessionAttention(c.a); got != c.want {
 			t.Errorf("%s: got %d, want %d", c.name, got, c.want)
 		}
-		// The state bucket classifies the same agent for other parts of the app and must agree.
+		// The state bucket classifies the same session for other parts of the app and must agree.
 		buckets := map[AttentionKind]string{AttentionPermission: protocol.BucketNeedsInput, AttentionQuestion: protocol.BucketNeedsInput, AttentionFailed: protocol.BucketFailed, AttentionUsageLimited: protocol.BucketWaitingReset, AttentionReady: protocol.BucketAttention, AttentionWorking: protocol.BucketRunning, AttentionIdle: protocol.BucketDone}
-		if got := protocol.AgentStateBucket(c.a); !c.a.Archived && got != buckets[c.want] {
+		if got := protocol.SessionStateBucket(c.a); !c.a.Archived && got != buckets[c.want] {
 			t.Errorf("%s: bucket %s, want %s", c.name, got, buckets[c.want])
 		}
 	}
@@ -49,47 +49,47 @@ func TestAgentAttention(t *testing.T) {
 func TestWorkspaceAttention(t *testing.T) {
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	later := now.Add(time.Hour)
-	agent := func(id string, minute int, mut func(*protocol.AgentSnapshot)) protocol.AgentSnapshot {
-		a := protocol.AgentSnapshot{ID: id, WorkspaceID: "ws", Status: protocol.AgentStatusIdle, UpdatedAt: now.Add(time.Duration(minute) * time.Minute)}
+	session := func(id string, minute int, mut func(*protocol.SessionSnapshot)) protocol.SessionSnapshot {
+		a := protocol.SessionSnapshot{ID: id, WorkspaceID: "ws", Status: protocol.SessionStatusIdle, UpdatedAt: now.Add(time.Duration(minute) * time.Minute)}
 		if mut != nil {
 			mut(&a)
 		}
 		return a
 	}
-	permission := func(a *protocol.AgentSnapshot) {
-		a.PendingPermissions = []protocol.AgentPermissionRequest{{ID: "p"}}
+	permission := func(a *protocol.SessionSnapshot) {
+		a.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "p"}}
 	}
-	unread := func(a *protocol.AgentSnapshot) {
+	unread := func(a *protocol.SessionSnapshot) {
 		a.AttentionRequired, a.AttentionReason = true, protocol.AttentionFinished
 	}
-	running := func(a *protocol.AgentSnapshot) { a.Status = protocol.AgentStatusRunning }
-	childOf := func(parent string, then func(*protocol.AgentSnapshot)) func(*protocol.AgentSnapshot) {
-		return func(a *protocol.AgentSnapshot) {
-			a.ParentAgentID = parent
+	running := func(a *protocol.SessionSnapshot) { a.Status = protocol.SessionStatusRunning }
+	childOf := func(parent string, then func(*protocol.SessionSnapshot)) func(*protocol.SessionSnapshot) {
+		return func(a *protocol.SessionSnapshot) {
+			a.ParentSessionID = parent
 			then(a)
 		}
 	}
 	for _, tc := range []struct {
-		name   string
-		ws     protocol.Workspace
-		agents []protocol.AgentSnapshot
-		kind   AttentionKind
-		top    string
-		others int
+		name     string
+		ws       protocol.Workspace
+		sessions []protocol.SessionSnapshot
+		kind     AttentionKind
+		top      string
+		others   int
 	}{
-		{"the most urgent agent wins", protocol.Workspace{ID: "ws"}, []protocol.AgentSnapshot{agent("a", 9, unread), agent("b", 1, permission), agent("c", 5, running)}, AttentionPermission, "b", 1},
-		{"an unread finish outranks a running sibling", protocol.Workspace{ID: "ws"}, []protocol.AgentSnapshot{agent("a", 9, running), agent("b", 1, unread)}, AttentionReady, "b", 0},
-		{"the most recent of equal kind", protocol.Workspace{ID: "ws"}, []protocol.AgentSnapshot{agent("a", 1, unread), agent("b", 5, unread)}, AttentionReady, "b", 1},
-		{"a child waits through its top-level agent", protocol.Workspace{ID: "ws"}, []protocol.AgentSnapshot{agent("root", 1, nil), agent("mid", 2, childOf("root", running)), agent("leaf", 3, childOf("mid", permission)), agent("other", 4, unread)}, AttentionPermission, "root", 1},
-		{"children of one parent count once", protocol.Workspace{ID: "ws"}, []protocol.AgentSnapshot{agent("root", 1, unread), agent("c1", 2, childOf("root", permission)), agent("c2", 3, childOf("root", unread))}, AttentionPermission, "root", 0},
-		{"working", protocol.Workspace{ID: "ws"}, []protocol.AgentSnapshot{agent("a", 1, nil), agent("b", 2, running)}, AttentionWorking, "b", 0},
-		{"idle", protocol.Workspace{ID: "ws"}, []protocol.AgentSnapshot{agent("a", 1, nil)}, AttentionIdle, "", 0},
-		{"snoozed keeps its agent", protocol.Workspace{ID: "ws", SnoozedUntil: &later}, []protocol.AgentSnapshot{agent("a", 1, permission)}, AttentionSnoozed, "a", 0},
-		{"archived", protocol.Workspace{ID: "ws", Archived: true}, []protocol.AgentSnapshot{agent("a", 1, permission)}, AttentionIdle, "", 0},
-		{"other workspaces are ignored", protocol.Workspace{ID: "ws"}, []protocol.AgentSnapshot{agent("a", 1, func(a *protocol.AgentSnapshot) { a.WorkspaceID = "elsewhere"; permission(a) })}, AttentionIdle, "", 0},
+		{"the most urgent session wins", protocol.Workspace{ID: "ws"}, []protocol.SessionSnapshot{session("a", 9, unread), session("b", 1, permission), session("c", 5, running)}, AttentionPermission, "b", 1},
+		{"an unread finish outranks a running sibling", protocol.Workspace{ID: "ws"}, []protocol.SessionSnapshot{session("a", 9, running), session("b", 1, unread)}, AttentionReady, "b", 0},
+		{"the most recent of equal kind", protocol.Workspace{ID: "ws"}, []protocol.SessionSnapshot{session("a", 1, unread), session("b", 5, unread)}, AttentionReady, "b", 1},
+		{"a child waits through its top-level session", protocol.Workspace{ID: "ws"}, []protocol.SessionSnapshot{session("root", 1, nil), session("mid", 2, childOf("root", running)), session("leaf", 3, childOf("mid", permission)), session("other", 4, unread)}, AttentionPermission, "root", 1},
+		{"children of one parent count once", protocol.Workspace{ID: "ws"}, []protocol.SessionSnapshot{session("root", 1, unread), session("c1", 2, childOf("root", permission)), session("c2", 3, childOf("root", unread))}, AttentionPermission, "root", 0},
+		{"working", protocol.Workspace{ID: "ws"}, []protocol.SessionSnapshot{session("a", 1, nil), session("b", 2, running)}, AttentionWorking, "b", 0},
+		{"idle", protocol.Workspace{ID: "ws"}, []protocol.SessionSnapshot{session("a", 1, nil)}, AttentionIdle, "", 0},
+		{"snoozed keeps its session", protocol.Workspace{ID: "ws", SnoozedUntil: &later}, []protocol.SessionSnapshot{session("a", 1, permission)}, AttentionSnoozed, "a", 0},
+		{"archived", protocol.Workspace{ID: "ws", Archived: true}, []protocol.SessionSnapshot{session("a", 1, permission)}, AttentionIdle, "", 0},
+		{"other workspaces are ignored", protocol.Workspace{ID: "ws"}, []protocol.SessionSnapshot{session("a", 1, func(a *protocol.SessionSnapshot) { a.WorkspaceID = "elsewhere"; permission(a) })}, AttentionIdle, "", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			kind, top, others := WorkspaceAttention(tc.ws, tc.agents, now)
+			kind, top, others := WorkspaceAttention(tc.ws, tc.sessions, now)
 			if kind != tc.kind || top.ID != tc.top || others != tc.others {
 				t.Fatalf("got (%d, %q, %d), want (%d, %q, %d)", kind, top.ID, others, tc.kind, tc.top, tc.others)
 			}
@@ -112,18 +112,18 @@ func TestRankWorkspaces(t *testing.T) {
 		{ID: "running-new"},
 		{ID: "asking"},
 	}
-	agents := []protocol.AgentSnapshot{
+	sessions := []protocol.SessionSnapshot{
 		// Finished at -40 and touched since: the wait counts from the attention.
-		{ID: "a1", WorkspaceID: "ready-old", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, AttentionTimestamp: new(at(-40)), UpdatedAt: at(-1)},
-		{ID: "a2", WorkspaceID: "ready-new", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, AttentionTimestamp: new(at(-10)), UpdatedAt: at(-10)},
-		{ID: "a3", WorkspaceID: "running-old", Status: protocol.AgentStatusRunning, UpdatedAt: at(-30)},
-		{ID: "a4", WorkspaceID: "running-new", Status: protocol.AgentStatusRunning, UpdatedAt: at(-3)},
-		{ID: "a5", WorkspaceID: "failed", Status: protocol.AgentStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UpdatedAt: at(-2)},
-		{ID: "a6", WorkspaceID: "asking", Status: protocol.AgentStatusRunning, PendingQuestions: []protocol.AgentQuestionRequest{{ID: "q"}}, UpdatedAt: at(-1)},
-		{ID: "a7", WorkspaceID: "snoozed", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: at(-50)},
+		{ID: "a1", WorkspaceID: "ready-old", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, AttentionTimestamp: new(at(-40)), UpdatedAt: at(-1)},
+		{ID: "a2", WorkspaceID: "ready-new", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, AttentionTimestamp: new(at(-10)), UpdatedAt: at(-10)},
+		{ID: "a3", WorkspaceID: "running-old", Status: protocol.SessionStatusRunning, UpdatedAt: at(-30)},
+		{ID: "a4", WorkspaceID: "running-new", Status: protocol.SessionStatusRunning, UpdatedAt: at(-3)},
+		{ID: "a5", WorkspaceID: "failed", Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UpdatedAt: at(-2)},
+		{ID: "a6", WorkspaceID: "asking", Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q"}}, UpdatedAt: at(-1)},
+		{ID: "a7", WorkspaceID: "snoozed", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: at(-50)},
 	}
 	var got []string
-	for _, r := range RankWorkspaces(workspaces, agents, now) {
+	for _, r := range RankWorkspaces(workspaces, sessions, now) {
 		got = append(got, r.Workspace.ID)
 	}
 	want := []string{"asking", "failed", "ready-old", "ready-new", "running-new", "running-old", "snoozed", "idle-new", "idle-old"}
@@ -157,15 +157,15 @@ func TestBadgeCount(t *testing.T) {
 	later := now.Add(time.Hour)
 	reset := now.Add(2 * time.Hour)
 	workspaces := []protocol.Workspace{{ID: "asking"}, {ID: "limited"}, {ID: "ready"}, {ID: "running"}, {ID: "snoozed", SnoozedUntil: &later}, {ID: "archived", Archived: true}}
-	agents := []protocol.AgentSnapshot{
-		{ID: "a1", WorkspaceID: "asking", Status: protocol.AgentStatusRunning, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}},
-		{ID: "a2", WorkspaceID: "limited", Status: protocol.AgentStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UsageLimit: &protocol.AgentUsageLimit{RunID: "r", ResetAt: &reset, AutoResume: true}},
-		{ID: "a3", WorkspaceID: "ready", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished},
-		{ID: "a4", WorkspaceID: "running", Status: protocol.AgentStatusRunning},
-		{ID: "a5", WorkspaceID: "snoozed", Status: protocol.AgentStatusRunning, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}},
-		{ID: "a6", WorkspaceID: "archived", Status: protocol.AgentStatusRunning, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}},
+	sessions := []protocol.SessionSnapshot{
+		{ID: "a1", WorkspaceID: "asking", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}},
+		{ID: "a2", WorkspaceID: "limited", Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UsageLimit: &protocol.SessionUsageLimit{RunID: "r", ResetAt: &reset, AutoResume: true}},
+		{ID: "a3", WorkspaceID: "ready", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished},
+		{ID: "a4", WorkspaceID: "running", Status: protocol.SessionStatusRunning},
+		{ID: "a5", WorkspaceID: "snoozed", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}},
+		{ID: "a6", WorkspaceID: "archived", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}},
 	}
-	if got := BadgeCount(workspaces, agents, now); got != 2 {
+	if got := BadgeCount(workspaces, sessions, now); got != 2 {
 		t.Fatalf("BadgeCount = %d, want 2 (the permission prompt and the usage limit)", got)
 	}
 }

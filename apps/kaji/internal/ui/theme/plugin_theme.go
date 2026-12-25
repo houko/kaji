@@ -1,6 +1,8 @@
 package theme
 
 import (
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -37,15 +39,21 @@ func PluginTheme(selection string, plugins []protocol.PluginManifest) *core.Them
 	if selection == "" {
 		return nil
 	}
-	for _, p := range plugins {
-		if !p.Enabled || p.Status == protocol.PluginStatusDisabled {
+	pluginID, themeID, ok := strings.Cut(selection, "/")
+	if !ok {
+		return nil
+	}
+	for i := range plugins {
+		p := &plugins[i]
+		if !p.Enabled || p.Status == protocol.PluginStatusDisabled || p.ID != pluginID {
 			continue
 		}
-		for _, t := range p.Themes {
-			if p.ID+"/"+t.ID != selection {
+		for j := range p.Themes {
+			t := &p.Themes[j]
+			if t.ID != themeID {
 				continue
 			}
-			th := core.DefaultTheme().Clone()
+			th := baseDefaultTheme().Clone()
 			applyRoles(&th.Light, t.Light)
 			applyRoles(&th.Dark, t.Dark)
 			return th

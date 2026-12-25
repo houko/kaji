@@ -108,10 +108,13 @@ func (w walker) camera(aspect float32) *scene3d.Camera {
 
 func (w *walker) cancel() {
 	w.goal = street
-	w.route = nil
+	w.route = w.route[:0]
 }
 func (w *walker) visit(v venue, enter bool) {
 	w.cancel()
+	if cap(w.route) < 6 {
+		w.route = make([]vec, 0, 6)
+	}
 	pos := w.pos
 	// Leave the display cases through the doorway before approaching a different venue.
 	if abs(pos.Z) > facade+2.12 {
@@ -181,19 +184,21 @@ func (w *walker) step(dt, dx, dz float32, reduced bool) {
 	for len(w.route) > 0 {
 		to := w.route[0]
 		d := to.Sub(w.pos)
-		if !reduced && d.Len() > dist {
-			d = d.Scale(dist / d.Len())
+		dLen := d.Len()
+		if !reduced && dLen > dist {
+			d = d.Scale(dist / dLen)
+			dLen = dist
 		}
 		old := w.pos
 		w.slide(d)
-		if w.pos.Sub(to).Len() > .01 {
-			if w.pos.Sub(old).Len() < .0001 {
+		if w.pos.Sub(to).LenSq() > .01*.01 {
+			if w.pos.Sub(old).LenSq() < .0001*.0001 {
 				w.cancel()
 			}
 			return
 		}
 		w.pos = to
-		dist -= d.Len()
+		dist -= dLen
 		w.route = w.route[1:]
 		if dist <= .0001 && !reduced && len(w.route) > 0 {
 			return

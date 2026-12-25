@@ -64,10 +64,12 @@ func (h *Handle) ReplaceWith(binary, targetVersion string) (ReplaceResult, error
 	if timeout <= 0 || timeout > HealthTimeout {
 		timeout = HealthTimeout
 	}
-	logPath := ""
-	if mgr, err := config.Open(home); err == nil {
-		logPath = mgr.LogPath()
+	// Nothing could be started again on a home whose config this version refuses, so the running daemon stays.
+	mgr, err := config.Open(home)
+	if err != nil {
+		return ReplaceResult{}, err
 	}
+	logPath := mgr.LogPath()
 
 	prevExe, prevVersion, listenAddr := "", "", addr
 	if inst, ok, err := control.Find(home); err == nil && ok {

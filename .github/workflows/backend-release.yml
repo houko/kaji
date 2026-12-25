@@ -1,5 +1,7 @@
 name: Publish desktop release
 # release-on-main.yml tags main and starts this workflow on the tag; a tag pushed by hand starts it as well.
+#
+# The repository variable KAJI_DESKTOP_TARGETS lists the desktop apps a release builds: macos_arm64, windows_x64, or both separated by a comma. Without it a release builds only the commands for macOS and Linux and carries over the desktop files of the release before it. The Windows command is built with the Windows app.
 on:
   push:
     tags: ['v[0-9]*']
@@ -20,6 +22,8 @@ jobs:
       contents: write
     runs-on: macos-latest
     timeout-minutes: 90
+    env:
+      DESKTOP_TARGETS: ${{ vars.KAJI_DESKTOP_TARGETS }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -29,16 +33,22 @@ jobs:
         with:
           go-version-file: go.work
           cache: false
+      # The NSGo command signs the standalone commands as well, and the workspace does not build it without this module.
       - uses: ./.github/actions/voice
         with:
           token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
-      - name: Verify tag and test release tooling
+      - name: Verify tag and build NSGo
         run: |
           set -euo pipefail
           git merge-base --is-ancestor HEAD origin/main
           # Four numbers: routine updates raise only the last one (v0.1.0.1, v0.1.0.2).
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){3}$ ]]
-          go test ./packages/daemon/backendrelease
+          if [[ ! "$DESKTOP_TARGETS" =~ ^((macos_arm64|windows_x64)(,(macos_arm64|windows_x64))?)?$ ]]; then
+            echo "::error::KAJI_DESKTOP_TARGETS is \"$DESKTOP_TARGETS\". Use macos_arm64, windows_x64, or both separated by a comma."
+            exit 1
+          fi
+          server=github.com/yldm-ai/kaji/packages/daemon/server
+          echo "KAJI_LDFLAGS=-X $server.Version=${GITHUB_REF_NAME#v} -X $server.Channel=release -X $server.Commit=$GITHUB_SHA" >> "$GITHUB_ENV"
           go build -o "$RUNNER_TEMP/nsgo" github.com/nsgo-dev/nsgo/cmd/nsgo
       # The updater installs a Mac update only when the team that signed the running app signed it too.
       - name: Import the macOS signing certificate and the notary key
@@ -74,6 +84,7 @@ jobs:
           echo "authority=$authority" >> "$GITHUB_OUTPUT"
           (umask 077 && printf '%s' "$APPSTORE_API_KEY_P8" | base64 --decode > "$key")
       - name: Build and sign desktop packages with NSGo
+        if: env.DESKTOP_TARGETS != ''
         env:
           IDENTITY: ${{ steps.macos.outputs.identity }}
           NSGO_NOTARY_KEY: ${{ steps.macos.outputs.notary-key }}
@@ -86,16 +97,15 @@ jobs:
           set -euo pipefail
           : "${NSGO_UPDATES_KEY:?Set the secret matching apps/kaji/nsgo.yaml updates.key}"
           version=${GITHUB_REF_NAME#v}
-          server=github.com/yldm-ai/kaji/packages/daemon/server
-          ldflags="-X $server.Version=$version -X $server.Channel=release -X $server.Commit=$GITHUB_SHA"
-          echo "KAJI_LDFLAGS=$ldflags" >> "$GITHUB_ENV"
+          ldflags=$KAJI_LDFLAGS
           # Only the app of a release reports: the commands below are built without it.
           if [[ -n "$SENTRY_DSN" ]]; then
             ldflags+=" -X github.com/yldm-ai/kaji/apps/kaji/internal/errtrack.DSN=$SENTRY_DSN"
           fi
-          "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target macos_arm64,windows_x64 \
+          "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target "$DESKTOP_TARGETS" \
             -ldflags "$ldflags" apps/kaji
       - name: Check the macOS signature and notarization
+        if: contains(env.DESKTOP_TARGETS, 'macos_arm64')
         env:
           AUTHORITY: ${{ steps.macos.outputs.authority }}
         run: |
@@ -111,19 +121,8 @@ jobs:
           dmg="releases/kaji-$version-macos-arm64.dmg"
           xcrun stapler validate "$dmg"
           spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
-      - name: Extract the bundled commands and check the release version
-        run: |
-          set -euo pipefail
-          version=${GITHUB_REF_NAME#v}
-          cd apps/kaji/dist
-          mac="Kaji-$version-macos_arm64/Kaji.app/Contents/MacOS/kaji-cli"
-          protocol=$("$mac" version --json | jq -er --arg v "$version" 'select(.version == $v and .channel == "release") | .protocol | numbers')
-          [[ "$protocol" =~ ^[0-9]+$ ]]
-          echo "KAJI_PROTOCOL=$protocol" >> "$GITHUB_ENV"
-          cp "$mac" releases/kaji-cli-darwin-arm64
-          cp "Kaji-$version-windows_x64/kaji-cli.exe" releases/kaji-cli-windows-amd64.exe
-      # SSH host setup installs these on platforms that have no desktop package.
-      - name: Build the commands for Intel Macs and Linux
+      # SSH host setup installs these, and standalone daemons replace themselves with them.
+      - name: Build the standalone commands
         env:
           IDENTITY: ${{ steps.macos.outputs.identity }}
           NOTARY_KEY: ${{ steps.macos.outputs.notary-key }}
@@ -132,32 +131,50 @@ jobs:
         run: |
           set -euo pipefail
           releases=apps/kaji/dist/releases
-          for platform in darwin/amd64 linux/amd64 linux/arm64; do
-            CGO_ENABLED=0 GOOS=${platform%/*} GOARCH=${platform#*/} go build -trimpath -buildvcs=false -ldflags "$KAJI_LDFLAGS -s -w" \
-              -o "$releases/kaji-cli-${platform/\//-}" ./apps/cli
+          mkdir -p "$releases"
+          platforms=(darwin/arm64 darwin/amd64 linux/amd64 linux/arm64)
+          if [[ "$DESKTOP_TARGETS" == *windows_x64* ]]; then platforms+=(windows/amd64); fi
+          for platform in "${platforms[@]}"; do
+            file="kaji-cli-${platform/\//-}"
+            if [[ "$platform" == windows/* ]]; then file+=.exe; fi
+            CGO_ENABLED=0 GOOS=${platform%/*} GOARCH=${platform#*/} go build -trimpath -buildvcs=false -ldflags "$KAJI_LDFLAGS -s -w" -o "$releases/$file" ./apps/cli
           done
-          mac="$releases/kaji-cli-darwin-amd64"
-          codesign --force --options runtime --timestamp --sign "$IDENTITY" "$mac"
-          codesign --verify --strict --verbose=2 "$mac"
-          ditto -c -k "$mac" "$RUNNER_TEMP/kaji-cli-darwin-amd64.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/kaji-cli-darwin-amd64.zip" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 30m | tee "$RUNNER_TEMP/notary.txt"
+          # macOS keeps the permissions a user gave the command for this identifier, the one NSGo signs the command inside the app with.
+          codesign --force --options runtime --timestamp --identifier dev.yldm.kaji.kaji-cli --sign "$IDENTITY" "$releases/kaji-cli-darwin-arm64"
+          codesign --force --options runtime --timestamp --sign "$IDENTITY" "$releases/kaji-cli-darwin-amd64"
+          mkdir "$RUNNER_TEMP/notarize"
+          for mac in "$releases"/kaji-cli-darwin-*; do
+            codesign --verify --strict --verbose=2 "$mac"
+            cp "$mac" "$RUNNER_TEMP/notarize/"
+          done
+          ditto -c -k "$RUNNER_TEMP/notarize" "$RUNNER_TEMP/kaji-cli-darwin.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/kaji-cli-darwin.zip" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 30m | tee "$RUNNER_TEMP/notary.txt"
           grep -q "status: Accepted" "$RUNNER_TEMP/notary.txt"
+          protocol=$("$releases/kaji-cli-darwin-arm64" version --json | jq -er --arg v "${GITHUB_REF_NAME#v}" 'select(.version == $v and .channel == "release") | .protocol | numbers')
+          [[ "$protocol" =~ ^[0-9]+$ ]]
+          echo "KAJI_PROTOCOL=$protocol" >> "$GITHUB_ENV"
       - name: Sign standalone commands with NSGo
         env:
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         working-directory: apps/kaji/dist/releases
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/nsgo" sign updates -o kaji-backend.yaml -app "dev.yldm.kaji.cli.p$KAJI_PROTOCOL" -version "${GITHUB_REF_NAME#v}" \
-            macos_arm64:binary=kaji-cli-darwin-arm64 macos_x64:binary=kaji-cli-darwin-amd64 windows_x64:binary=kaji-cli-windows-amd64.exe \
-            linux_x64:binary=kaji-cli-linux-amd64 linux_arm64:binary=kaji-cli-linux-arm64
+          commands=(macos_arm64:binary=kaji-cli-darwin-arm64 macos_x64:binary=kaji-cli-darwin-amd64 linux_x64:binary=kaji-cli-linux-amd64 linux_arm64:binary=kaji-cli-linux-arm64)
+          if [[ "$DESKTOP_TARGETS" == *windows_x64* ]]; then commands+=(windows_x64:binary=kaji-cli-windows-amd64.exe); fi
+          "$RUNNER_TEMP/nsgo" sign updates -o kaji-backend.yaml -app "dev.yldm.kaji.cli.p$KAJI_PROTOCOL" -version "${GITHUB_REF_NAME#v}" "${commands[@]}"
       - name: Check the signed update manifest
-        run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64,windows_x64 -channel direct -version "${GITHUB_REF_NAME#v}" apps/kaji'
-      - name: Publish installers and their bundled commands together
+        if: env.DESKTOP_TARGETS != ''
+        run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target "$DESKTOP_TARGETS" -channel direct -version "${GITHUB_REF_NAME#v}" apps/kaji'
+      - name: Publish the commands and installers together
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          carried=$(.github/scripts/carry-desktop.sh "$DESKTOP_TARGETS" apps/kaji/dist/releases)
+          notes=()
+          if [[ -n "$carried" ]]; then
+            notes=(--notes "These desktop installers are of an earlier version, as this release did not build them: ${carried//$'\n'/, }.")
+          fi
           assets=()
           for file in apps/kaji/dist/releases/*; do
             if [[ -f "$file" ]]; then assets+=("$file"); fi
@@ -169,7 +186,7 @@ jobs:
             echo "::warning::$current is newer, so $GITHUB_REF_NAME is not published as the latest release."
             latest=false
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag "--latest=$latest" --generate-notes "${assets[@]}"
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME · $(date -u +%F)" --verify-tag "--latest=$latest" --generate-notes ${notes[@]+"${notes[@]}"} "${assets[@]}"
       - name: Remove the signing keychain and the notary key
         if: always() && steps.macos.outputs.keychain != ''
         env:

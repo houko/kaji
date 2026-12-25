@@ -33,14 +33,14 @@ func TestMuteUntilAndIsMuted(t *testing.T) {
 	if later := hour.Add(time.Second); w.IsMuted(later) || !w.MuteExpired(later) {
 		t.Fatal("an ended mute no longer counts")
 	}
-	if a := (AgentSnapshot{Muted: true}); !a.IsMuted(now) {
-		t.Fatal("an indefinite agent mute is muted")
+	if a := (SessionSnapshot{Muted: true}); !a.IsMuted(now) {
+		t.Fatal("an indefinite session mute is muted")
 	}
 }
 
 func TestShouldDeliverMuted(t *testing.T) {
 	p := DefaultNotificationPreferences()
-	p.Events.AgentFinished = true
+	p.Events.SessionFinished = true
 	if !p.MutedAllowUrgent {
 		t.Fatal("prompts of muted workspaces notify by default")
 	}
@@ -48,10 +48,10 @@ func TestShouldDeliverMuted(t *testing.T) {
 		kind NotificationKind
 		want bool
 	}{
-		{NotificationKind{Kind: "agent", Reason: AttentionFinished}, true},
-		{NotificationKind{Kind: "agent", Reason: AttentionFinished, Muted: true}, false},
-		{NotificationKind{Kind: "agent", Reason: AttentionError, Muted: true}, false},
-		{NotificationKind{Kind: "agent", Reason: AttentionPermission, Muted: true}, true},
+		{NotificationKind{Kind: "session", Reason: AttentionFinished}, true},
+		{NotificationKind{Kind: "session", Reason: AttentionFinished, Muted: true}, false},
+		{NotificationKind{Kind: "session", Reason: AttentionError, Muted: true}, false},
+		{NotificationKind{Kind: "session", Reason: AttentionPermission, Muted: true}, true},
 		{NotificationKind{Kind: "terminal", Reason: TerminalAttentionNeedsInput, Muted: true}, true},
 		{NotificationKind{Kind: "terminal", Reason: TerminalAttentionFinished, Muted: true}, false},
 	}
@@ -61,7 +61,7 @@ func TestShouldDeliverMuted(t *testing.T) {
 		}
 	}
 	p.MutedAllowUrgent = false
-	if p.ShouldDeliver(NotificationKind{Kind: "agent", Reason: AttentionPermission, Muted: true}) {
+	if p.ShouldDeliver(NotificationKind{Kind: "session", Reason: AttentionPermission, Muted: true}) {
 		t.Fatal("MutedAllowUrgent off silences muted prompts")
 	}
 	if !ParseNotificationPreferences([]byte(`{"enabled":true}`)).MutedAllowUrgent || ParseNotificationPreferences([]byte(`{"mutedAllowUrgent":false}`)).MutedAllowUrgent {
@@ -106,10 +106,10 @@ func TestWorkspaceTint(t *testing.T) {
 }
 
 func TestFinishedNotificationText(t *testing.T) {
-	if got := WorkspaceAgentTitle("Payments API", "Fix refunds"); got != "Payments API · Fix refunds" {
+	if got := WorkspaceSessionTitle("Payments API", "Fix refunds"); got != "Payments API · Fix refunds" {
 		t.Fatalf("title: %q", got)
 	}
-	if got := WorkspaceAgentTitle(" ", "Fix refunds"); got != "Fix refunds" {
+	if got := WorkspaceSessionTitle(" ", "Fix refunds"); got != "Fix refunds" {
 		t.Fatalf("title without a workspace: %q", got)
 	}
 	start := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)

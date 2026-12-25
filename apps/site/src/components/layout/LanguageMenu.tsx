@@ -1,6 +1,6 @@
 import { Link, useMatches } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { LOCALES, localizedPath, PAGES, type PagePath } from "../../i18n";
+import { LOCALES, localizedPath, PAGES, type PagePath } from "../../i18n/locale";
 import { CheckIcon, GlobeIcon } from "../ui/icons";
 import { saveLocale, useSite } from "./SiteContext";
 

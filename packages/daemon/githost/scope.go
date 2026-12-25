@@ -43,6 +43,9 @@ func openScope(ctx context.Context, cwd string) (*scope, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s, ok := openScopeDirect(cwd, dir); ok {
+		return s, nil
+	}
 	git := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir, cmd.Env = dir, environ()
@@ -80,6 +83,184 @@ func openScope(ctx context.Context, cwd string) (*scope, error) {
 		}
 	}
 	return s, nil
+}
+
+// openScopeDirect resolves standard Git repositories and linked worktrees directly from
+// the filesystem without spawning git subprocesses, returning (_, false) for non-standard
+// layouts (inside .git, bare repos, symlinked .git, core.worktree) so openScope falls back to git.
+func openScopeDirect(cwd, dir string) (*scope, bool) {
+	if namesGit(dir) {
+		return nil, false
+	}
+	// Walk upward to find the nearest .git directory or gitfile.
+	cur := dir
+	var toplevel, gitDir, commonDir string
+	for {
+		dotGit := filepath.Join(cur, ".git")
+		info, err := os.Lstat(dotGit)
+		if err == nil {
+			if info.Mode()&fs.ModeSymlink != 0 {
+				return nil, false
+			}
+			if info.IsDir() {
+				if _, err := os.Stat(filepath.Join(dotGit, "HEAD")); err != nil {
+					return nil, false
+				}
+				toplevel = cur
+				gitDir = dotGit
+			} else if info.Mode().IsRegular() && info.Size() <= 64<<10 {
+				data, err := os.ReadFile(dotGit)
+				if err != nil {
+					return nil, false
+				}
+				target, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
+				if !ok {
+					return nil, false
+				}
+				target = filepath.FromSlash(strings.TrimSpace(target))
+				if !filepath.IsAbs(target) {
+					target = filepath.Join(cur, target)
+				}
+				realGit, err := filepath.EvalSymlinks(target)
+				if err != nil {
+					return nil, false
+				}
+				if _, err := os.Stat(filepath.Join(realGit, "HEAD")); err != nil {
+					return nil, false
+				}
+				toplevel = cur
+				gitDir = realGit
+			} else {
+				return nil, false
+			}
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, false
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return nil, false
+		}
+		cur = parent
+	}
+
+	// Resolve commondir (linked worktrees store a relative path in <gitdir>/commondir).
+	commonDir = gitDir
+	if data, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+		rel := filepath.FromSlash(strings.TrimSpace(string(data)))
+		if rel != "" {
+			if !filepath.IsAbs(rel) {
+				rel = filepath.Join(gitDir, rel)
+			}
+			realCommon, err := filepath.EvalSymlinks(rel)
+			if err != nil {
+				return nil, false
+			}
+			commonDir = realCommon
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, false
+	}
+
+	// If config mentions core.worktree, defer to git rev-parse.
+	if cfg, err := os.ReadFile(filepath.Join(commonDir, "config")); err == nil {
+		if containsASCIIFold(cfg, "worktree") {
+			return nil, false
+		}
+	}
+
+	s := &scope{
+		asked:   cwd,
+		cwd:     dir,
+		trees:   []string{toplevel},
+		gitDirs: []string{gitDir, commonDir},
+		aliases: make([]alias, 0, 6),
+	}
+	s.aliases = append(s.aliases,
+		alias{toplevel, toplevel},
+		alias{gitDir, gitDir},
+		alias{commonDir, commonDir},
+	)
+	if cleanCwd := filepath.Clean(cwd); cleanCwd != dir && within(dir, toplevel) {
+		s.aliases = append(s.aliases, alias{cleanCwd, dir})
+	} else if within(dir, toplevel) {
+		s.aliases = append(s.aliases, alias{cleanCwd, dir})
+	}
+
+	addTree := func(named string) {
+		named = filepath.Clean(strings.TrimSpace(named))
+		if real, err := filepath.EvalSymlinks(named); err == nil {
+			if real == toplevel {
+				if named != real {
+					s.aliases = append(s.aliases, alias{named, real})
+				}
+				return
+			}
+			s.trees = append(s.trees, real)
+			s.aliases = append(s.aliases, alias{named, real}, alias{real, real})
+		}
+	}
+
+	// Main worktree (when cwd is a linked worktree).
+	if filepath.Base(commonDir) == ".git" {
+		mainTree := filepath.Dir(commonDir)
+		if mainTree != toplevel && ownsTree(commonDir, mainTree) {
+			addTree(mainTree)
+		}
+	}
+
+	// Linked worktrees recorded under <commonDir>/worktrees/*/gitdir.
+	wtRoot := filepath.Join(commonDir, "worktrees")
+	if entries, err := os.ReadDir(wtRoot); err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			gdFile := filepath.Join(wtRoot, entry.Name(), "gitdir")
+			data, err := os.ReadFile(gdFile)
+			if err != nil {
+				continue
+			}
+			gd := filepath.FromSlash(strings.TrimSpace(string(data)))
+			if gd == "" {
+				continue
+			}
+			if !filepath.IsAbs(gd) {
+				gd = filepath.Join(wtRoot, entry.Name(), gd)
+			}
+			tree := filepath.Dir(gd)
+			if ownsTree(commonDir, tree) {
+				addTree(tree)
+			}
+		}
+	}
+	return s, true
+}
+
+func containsASCIIFold(haystack []byte, needle string) bool {
+	n := len(needle)
+	if n == 0 || len(haystack) < n {
+		return false
+	}
+	limit := len(haystack) - n
+	for i := 0; i <= limit; i++ {
+		match := true
+		for j := range n {
+			c := haystack[i+j]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != needle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
 
 // ownsTree reports whether the directory tree is a worktree of the repository at common from its own side too, since the repository's list is a file that can name any directory.
@@ -248,8 +429,9 @@ func remoteEnv(ctx context.Context, goos, dir string) []string {
 
 // environ is the environment of the daemon's git commands for a client, without the variables that would point them at another repository. It asks nothing on a terminal that nobody sees.
 func environ() []string {
-	var env []string
-	for _, entry := range os.Environ() {
+	raw := os.Environ()
+	env := make([]string, 0, len(raw)+5)
+	for _, entry := range raw {
 		switch name, _, _ := strings.Cut(entry, "="); strings.ToUpper(name) {
 		case "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX":
 		default:

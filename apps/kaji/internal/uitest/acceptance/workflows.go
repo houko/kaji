@@ -152,7 +152,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 	app.Press("id:chat-more-search")
 	app.WaitFor("id:chat-search-dialog", 3*time.Second)
 	app.Type("id:chat-search-input", "Analysis")
-	time.Sleep(400 * time.Millisecond)
+	app.WaitFor("id:chat-search-dialog >> text:/Analysis for/", 3*time.Second)
 	app.Settle()
 	app.Screenshot("18-desktop-chat-search")
 	app.Press("id:chat-search-close")
@@ -244,7 +244,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:tool-details-dialog", 2*time.Second)
 
 	// 2. Interactive QuestionFormCard flow
-	app.Type("id:agent-composer", "Please ask a question about storage")
+	app.Type("id:session-composer", "Please ask a question about storage")
 	app.Key("enter")
 	app.WaitFor("id:question-form-card", 5*time.Second)
 	app.Screenshot("27-desktop-question-form-card")
@@ -253,7 +253,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:SQLite WAL", 5*time.Second)
 
 	// 3. Interactive PlanApprovalCard flow
-	app.Type("id:agent-composer", "Create an implementation plan")
+	app.Type("id:session-composer", "Create an implementation plan")
 	app.Key("enter")
 	app.WaitFor("id:plan-approval-card", 5*time.Second)
 	app.Screenshot("28-desktop-plan-approval-card")
@@ -279,9 +279,9 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
 	// The rewound prompt comes back to the composer; clear it for the slash command below.
 	app.WaitUntil(5*time.Second, func() bool {
-		return app.Find("id:agent-composer-input").Text == "Create an implementation plan"
+		return app.Find("id:session-composer-input").Text == "Create an implementation plan"
 	})
-	app.Clear("id:agent-composer")
+	app.Clear("id:session-composer")
 
 	// 6. Keyboard Shortcuts Dialog (Cmd+/)
 	app.Key("mod+/")
@@ -308,7 +308,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:context-window-dialog", 2*time.Second)
 
 	// 9. System Diagnostics Dialog via /diagnostics slash command
-	app.Type("id:agent-composer", "/diagnostics")
+	app.Type("id:session-composer", "/diagnostics")
 	app.Key("enter")
 	app.WaitFor("id:diagnostics-dialog", 3*time.Second)
 	app.Screenshot("35-desktop-diagnostics")
@@ -332,7 +332,7 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Screenshot("37-desktop-arena-launcher")
 	app.Press("id:arena-launch-submit")
 
-	// 2. Agent Fleet Dashboard with live Parallel Worktree Arena comparison + KPI cards
+	// 2. Session Fleet Dashboard with live Parallel Worktree Arena comparison + KPI cards
 	app.WaitFor("id:screen-fleet", 8*time.Second)
 	app.WaitFor("id:fleet-arena-section", 8*time.Second)
 	app.Settle()
@@ -361,7 +361,9 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	// 5. Explorer Live Listening Ports tab
 	app.Press("id:explorer-tab-ports")
 	app.WaitFor("id:explorer-ports-panel", 5*time.Second)
-	time.Sleep(500 * time.Millisecond)
+	if !fixture.Headless() {
+		time.Sleep(500 * time.Millisecond)
+	}
 	app.Settle()
 	app.Screenshot("41-desktop-explorer-ports")
 
@@ -380,7 +382,9 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	app.Press("id:btn-terminal-split-right")
 	app.Advance(time.Second)
 	app.WaitFor("id:split-divider-", 8*time.Second)
-	time.Sleep(800 * time.Millisecond)
+	if !fixture.Headless() {
+		time.Sleep(800 * time.Millisecond)
+	}
 	app.Settle()
 	app.Screenshot("43-desktop-terminal-split")
 }

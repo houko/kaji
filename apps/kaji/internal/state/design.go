@@ -46,14 +46,14 @@ func (s *AppState) SendDesignPrompt(prompt string) {
 	s.dispatchPrompt(prompt, nil, false, sendForeground)
 }
 
-// DesignStopped reports whether the turn that was to write target is over (tracked). A turn is found by its prompt, which names the file at its start, so it does not matter which agent is selected or whether the pane was open.
+// DesignStopped reports whether the turn that was to write target is over (tracked). A turn is found by its prompt, which names the file at its start, so it does not matter which session is selected or whether the pane was open.
 func (s *AppState) DesignStopped(target string) bool {
 	if target == "" {
 		return false
 	}
-	for _, a := range s.Agents.Get() {
+	for _, a := range s.Sessions.Get() {
 		if strings.Contains(a.LastUserText, target) {
-			return (a.Status == protocol.AgentStatusIdle || a.Status == protocol.AgentStatusError || a.Status == protocol.AgentStatusClosed) &&
+			return (a.Status == protocol.SessionStatusIdle || a.Status == protocol.SessionStatusError || a.Status == protocol.SessionStatusClosed) &&
 				a.WaitingOn == nil && len(a.QueuedMessages) == 0 && len(a.PendingPermissions) == 0 && len(a.PendingQuestions) == 0
 		}
 	}

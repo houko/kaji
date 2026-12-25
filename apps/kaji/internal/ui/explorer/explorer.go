@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -149,7 +148,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// The tree reloads whenever the workspace file list refreshes, on checkout status changes, so it stays live while agents edit. That list only fills an empty root: it was read when its refresh started, and refreshes finish out of order, so it can predate entries the explorer itself has listed.
+	// The tree reloads whenever the workspace file list refreshes, on checkout status changes, so it stays live while sessions edit. That list only fills an empty root: it was read when its refresh started, and refreshes finish out of order, so it can predate entries the explorer itself has listed.
 	cx.Effect(func() {
 		files := app.WorkspaceFiles.Get()
 		cx.Untrack(func() {
@@ -390,8 +389,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 		if ws != nil {
 			fullPath = filepath.Join(ws.Cwd, filepath.FromSlash(e.Path))
 		}
-		app.PendingAttachments.Update(func(prev []protocol.AgentAttachment) []protocol.AgentAttachment {
-			return append(append([]protocol.AgentAttachment(nil), prev...), protocol.AgentAttachment{
+		app.PendingAttachments.Update(func(prev []protocol.SessionAttachment) []protocol.SessionAttachment {
+			return append(append([]protocol.SessionAttachment(nil), prev...), protocol.SessionAttachment{
 				Type: "file",
 				Name: e.Name,
 				Path: fullPath,
@@ -953,44 +952,73 @@ func (r treeRow) key() rowKey { return rowKey{r.Entry.Path, r.Entry.Name, r.Dept
 
 // rowDirs lists the folders a row stands for, outermost first. The daemon merges a folder whose only entry is another folder into one row, named "a/b", and all of them expand and collapse together so the tree keeps its shape when one gets a second entry.
 func rowDirs(e protocol.FileEntry) []string {
-	dirs := []string{e.Path}
-	for range strings.Count(e.Name, "/") {
-		dirs = append(dirs, parentDir(dirs[len(dirs)-1]))
+	n := strings.Count(e.Name, "/")
+	dirs := make([]string, n+1)
+	cur := e.Path
+	for i := n; i >= 0; i-- {
+		dirs[i] = cur
+		if i > 0 {
+			cur = parentDir(cur)
+		}
 	}
-	slices.Reverse(dirs)
 	return dirs
 }
 
 // buildTreeRows flattens the visible directory tree into rows with pre-allocated capacity.
 func buildTreeRows(all map[string][]protocol.FileEntry, open map[string]bool) []treeRow {
-	capOut := len(all[""])
-	for dir := range open {
-		capOut += len(all[dir])
+	root := all[""]
+	if len(open) == 0 {
+		out := make([]treeRow, len(root))
+		for i := range root {
+			out[i] = treeRow{Entry: root[i]}
+		}
+		return out
 	}
-	out := make([]treeRow, 0, capOut)
-	var walk func(dir string, depth int)
-	walk = func(dir string, depth int) {
-		for _, e := range all[dir] {
-			out = append(out, treeRow{Entry: e, Depth: depth})
-			if rowOpen(e, open) {
-				walk(e.Path, depth+1)
+	capOut := len(root)
+	if len(all) <= len(open) {
+		for dir, list := range all {
+			if dir != "" && open[dir] {
+				capOut += len(list)
+			}
+		}
+	} else {
+		for dir := range open {
+			if dir != "" {
+				capOut += len(all[dir])
 			}
 		}
 	}
-	walk("", 0)
+	out := make([]treeRow, 0, capOut)
+	return walkTreeRows(out, all, open, "", 0)
+}
+
+func walkTreeRows(out []treeRow, all map[string][]protocol.FileEntry, open map[string]bool, dir string, depth int) []treeRow {
+	entries := all[dir]
+	for i := range entries {
+		e := &entries[i]
+		out = append(out, treeRow{Entry: *e, Depth: depth})
+		if e.IsDir && rowOpenPtr(e, open) {
+			out = walkTreeRows(out, all, open, e.Path, depth+1)
+		}
+	}
 	return out
 }
 
 // rowOpen reports whether a row shows what is inside it: a folder with every folder merged into its row expanded.
 func rowOpen(e protocol.FileEntry, expanded map[string]bool) bool {
+	return rowOpenPtr(&e, expanded)
+}
+
+func rowOpenPtr(e *protocol.FileEntry, expanded map[string]bool) bool {
 	if !e.IsDir || !expanded[e.Path] {
 		return false
 	}
-	if !strings.ContainsRune(e.Name, '/') {
+	idx := strings.IndexByte(e.Name, '/')
+	if idx < 0 {
 		return true
 	}
 	cur := e.Path
-	for i := 0; i < len(e.Name); i++ {
+	for i := idx; i < len(e.Name); i++ {
 		if e.Name[i] == '/' {
 			cur = parentDir(cur)
 			if !expanded[cur] {
@@ -1006,19 +1034,24 @@ func rowHasDir(e protocol.FileEntry, target string) bool {
 	if target == e.Path {
 		return true
 	}
-	if !strings.ContainsRune(e.Name, '/') {
+	if len(target) >= len(e.Path) {
 		return false
 	}
-	cur := e.Path
-	for i := 0; i < len(e.Name); i++ {
-		if e.Name[i] == '/' {
-			cur = parentDir(cur)
-			if cur == target {
-				return true
-			}
+	if len(target) == 0 {
+		idx := strings.IndexByte(e.Name, '/')
+		if idx < 0 {
+			return false
 		}
+		return strings.Count(e.Name[idx:], "/") > strings.Count(e.Path, "/")
 	}
-	return false
+	if e.Path[len(target)] != '/' || !strings.HasPrefix(e.Path, target) {
+		return false
+	}
+	idx := strings.IndexByte(e.Name, '/')
+	if idx < 0 {
+		return false
+	}
+	return strings.Count(e.Path[len(target):], "/") <= strings.Count(e.Name[idx:], "/")
 }
 
 type rowDeps struct {
@@ -1293,7 +1326,7 @@ func withoutKey(m map[string]bool, key string) map[string]bool {
 
 // parentDir is the slash-separated parent of a workspace-relative path, "" at the root.
 func parentDir(rel string) string {
-	if i := strings.LastIndex(rel, "/"); i >= 0 {
+	if i := strings.LastIndexByte(rel, '/'); i >= 0 {
 		return rel[:i]
 	}
 	return ""

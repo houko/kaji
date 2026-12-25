@@ -38,7 +38,7 @@ func (c *controlPage) taskRow(cx *core.Scope, item func() state.HomeDispatch, _ 
 			return phone.ToneRunning
 		},
 		Preview: status,
-		Action: &phone.RowAction{TestID: "control-task-retry-" + key, Text: func() string { return locales.AgentMoveRetry(cx) }, Shown: func() bool { return stopped() && phone.Online(c.app) && h.CanDispatch(item()) },
+		Action: &phone.RowAction{TestID: "control-task-retry-" + key, Text: func() string { return locales.SessionMoveRetry(cx) }, Shown: func() bool { return stopped() && phone.Online(c.app) && h.CanDispatch(item()) },
 			OnPress: c.steady(key, func() { h.RetryDispatch(key) })},
 		OnPress: c.steady(key, func() { c.task.Set(key) }),
 	}
@@ -78,7 +78,7 @@ func (c *controlPage) taskSheet(cx *core.Scope) core.Node {
 					core.Show{When: func() bool { return !h.CanDispatch(task()) && task().ProjectName != "" }, Then: func(cx *core.Scope) core.Node {
 						return phone.ActionRow{TestID: "control-task-project", Icon: lucide.Folder, Text: func() string { return task().ProjectName }, OnPress: func() { h.SetProject(core.Untracked(cx, task).ProjectID) }}
 					}},
-					phone.ActionRow{TestID: "control-task-again", Icon: lucide.RotateCcw, Text: func() string { return locales.AgentMoveRetry(cx) }, Disabled: func() bool { return !able() }, OnPress: func() { id := key(); leave(); h.RetryDispatch(id) }},
+					phone.ActionRow{TestID: "control-task-again", Icon: lucide.RotateCcw, Text: func() string { return locales.SessionMoveRetry(cx) }, Disabled: func() bool { return !able() }, OnPress: func() { id := key(); leave(); h.RetryDispatch(id) }},
 					phone.ActionRow{TestID: "control-task-restore", Icon: lucide.SquarePen, Text: func() string { return locales.ComposerRestorePrompt(cx) }, Disabled: func() bool {
 						return !able() || h.Draft() != "" || h.Uploading() || len(h.Attachments()) > 0
 					}, OnPress: func() {

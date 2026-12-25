@@ -43,18 +43,18 @@ func detached(b protocol.DaemonBusy) bool { return !b.Busy && b.DetachedTurns ==
 
 func TestDaemonIsReplacedWhileATurnRuns(t *testing.T) {
 	f := newFixture(t)
-	id := f.agent("steps")
+	id := f.session("steps")
 	f.awaitLines(id, 3)
 	f.busy("the turn to run in its worker", detached)
 	f.settle()
 	// A prompt sent during the hold waits for the next daemon.
-	if _, err := f.cl.SendMessage(f.ctx, protocol.SendAgentMessageRequest{AgentID: id, Text: "next"}); err != nil {
+	if _, err := f.cl.SendMessage(f.ctx, protocol.SendSessionMessageRequest{SessionID: id, Text: "next"}); err != nil {
 		t.Fatal(err)
 	}
 	f.restart()
 	f.busy("the next daemon to take the turn up", detached)
 	f.release("go-steps")
-	f.await(id, "both turns to end", func(a protocol.AgentSnapshot) bool { return idle(a) && len(f.lines(id)) == len(stepsDone)+2 })
+	f.await(id, "both turns to end", func(a protocol.SessionSnapshot) bool { return idle(a) && len(f.lines(id)) == len(stepsDone)+2 })
 	f.busy("the turns to end", func(b protocol.DaemonBusy) bool { return !b.Busy && b.DetachedTurns == 0 })
 }
 
@@ -101,7 +101,7 @@ func TestWorkflowRunGoesOnAcrossARestart(t *testing.T) {
 id: release
 steps:
   - id: work
-    kind: agent
+    kind: session
     provider: claude
     prompt: steps
   - id: after
@@ -113,7 +113,7 @@ id: release
 initial: work
 states:
   work:
-    kind: agent
+    kind: session
     provider: claude
     prompt: steps
     on:
@@ -136,7 +136,7 @@ states:
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.busy("the agent's turn", detached)
+			f.busy("the session's turn", detached)
 			f.settle()
 			f.restart()
 			f.release("go-steps")
@@ -159,7 +159,7 @@ states:
 
 func TestDaemonThatCannotListenLeavesTheTurnAlone(t *testing.T) {
 	f := newFixture(t)
-	id := f.agent("steps")
+	id := f.session("steps")
 	f.awaitLines(id, 3)
 	f.stop()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

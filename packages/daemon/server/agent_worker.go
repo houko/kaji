@@ -18,18 +18,18 @@ type workerUpdates struct {
 	sent map[string]protocol.AgentWorkerStatus
 }
 
-// agentWorkerStatus describes the process that runs the agent's sessions. A worker this daemon knows is attached to it, as nobody else can reach that worker.
-func (d *Daemon) agentWorkerStatus(agentID string) protocol.AgentWorkerStatus {
-	st := protocol.AgentWorkerStatus{AgentID: agentID}
+// sessionWorkerStatus describes the process that runs the session's sessions. A worker this daemon knows is attached to it, as nobody else can reach that worker.
+func (d *Daemon) sessionWorkerStatus(sessionID string) protocol.AgentWorkerStatus {
+	st := protocol.AgentWorkerStatus{SessionID: sessionID}
 	if d.agentWorkers == nil {
 		return st
 	}
-	w, ok := d.agentWorkers.Status(agentID)
+	w, ok := d.agentWorkers.Status(sessionID)
 	if !ok {
 		return st
 	}
 	w.DaemonPID, w.DaemonVersion = os.Getpid(), Version
-	if snap, ok := d.agents.Get(agentID); ok && w.TurnID != "" && snap.ActiveTurnID == w.TurnID {
+	if snap, ok := d.sessions.Get(sessionID); ok && w.TurnID != "" && snap.ActiveTurnID == w.TurnID {
 		w.TurnStartedAt = snap.TurnStartedAt
 	}
 	st.Worker = &w
@@ -42,36 +42,36 @@ func (d *Daemon) watchAgentWorkers() {
 		return
 	}
 	d.workerUpdates.sent = make(map[string]protocol.AgentWorkerStatus)
-	// The agent may be locked where the worker changed, so the status is read elsewhere. The lock keeps the updates in the order in which they were read.
-	d.agentWorkers.OnChange(func(agentID string) {
+	// The session may be locked where the worker changed, so the status is read elsewhere. The lock keeps the updates in the order in which they were read.
+	d.agentWorkers.OnChange(func(sessionID string) {
 		go func() {
 			u := &d.workerUpdates
 			u.mu.Lock()
 			defer u.mu.Unlock()
-			st := d.agentWorkerStatus(agentID)
-			if reflect.DeepEqual(u.sent[agentID], st) {
+			st := d.sessionWorkerStatus(sessionID)
+			if reflect.DeepEqual(u.sent[sessionID], st) {
 				return
 			}
 			if st.Worker == nil {
-				delete(u.sent, agentID)
+				delete(u.sent, sessionID)
 			} else {
-				u.sent[agentID] = st
+				u.sent[sessionID] = st
 			}
 			d.broadcastSessionEvent(protocol.MsgAgentWorkerEvent, st)
 		}()
 	})
 }
 
-// handleAgentWorkerRPC serves agent.worker.get.
+// handleAgentWorkerRPC serves session.worker.get.
 func (d *Daemon) handleAgentWorkerRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	if sm.Type != protocol.MsgAgentWorkerReq {
 		return false
 	}
 	var req protocol.AgentWorkerRequest
 	err := json.Unmarshal(sm.Data, &req)
-	if _, ok := d.agents.Get(req.AgentID); err == nil && !ok {
-		err = errors.New("agent not found")
+	if _, ok := d.sessions.Get(req.SessionID); err == nil && !ok {
+		err = errors.New("session not found")
 	}
-	d.sendSessionReply(client, protocol.MsgAgentWorkerResp, sm.RequestID, d.agentWorkerStatus(req.AgentID), err)
+	d.sendSessionReply(client, protocol.MsgAgentWorkerResp, sm.RequestID, d.sessionWorkerStatus(req.SessionID), err)
 	return true
 }

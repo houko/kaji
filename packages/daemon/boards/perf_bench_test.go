@@ -75,3 +75,13 @@ func BenchmarkSortCards_500Cards(b *testing.B) {
 		SortCards(buf)
 	}
 }
+
+func BenchmarkSortCards_500Cards_AlreadySorted(b *testing.B) {
+	cards := makeBenchCards(500)
+	SortCards(cards)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		SortCards(cards)
+	}
+}

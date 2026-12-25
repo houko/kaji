@@ -31,9 +31,36 @@ func TimelineItemBudgetFor(t TimelineItemType) int {
 	return TimelineItemBudget
 }
 
+func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
+	if len(item.Attachments) != 0 || len(item.Todos) != 0 || len(item.PluginData) != 0 ||
+		item.Stall != nil || item.Limit != nil || item.Goal != nil ||
+		item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil {
+		return false
+	}
+	// Max structural nodeCost across all remaining scalar/string fields, TurnDiff, TurnUsage and Detail
+	// (without RawInput) is 801 bytes; leave 1024 bytes of headroom.
+	strLen := len(item.Type) + len(item.ID) + len(item.TurnID) + len(item.ProviderMessageID) +
+		len(item.Text) + len(item.CallID) + len(item.ToolName) + len(item.ToolStatus) +
+		len(item.ErrorCode) + len(item.Severity) + len(item.FromProvider) + len(item.ToProvider) +
+		len(item.CheckpointRef) + len(item.EndCheckpointRef) + len(item.TurnModel) +
+		len(item.PluginID) + len(item.Title) + len(item.VisualID)
+	if d := item.Detail; d != nil {
+		if len(d.RawInput) != 0 {
+			return false
+		}
+		strLen += len(d.Type) + len(d.Command) + len(d.Cwd) + len(d.Output) +
+			len(d.FilePath) + len(d.OldString) + len(d.NewString) + len(d.Content) +
+			len(d.Query) + len(d.URL) + len(d.SubAgentID) + len(d.Description)
+	}
+	return strLen <= budget-1024
+}
+
 // BoundTimelineItem returns item unchanged when it fits its budget; otherwise a copy whose largest strings are cut to a shared length with a "…[truncated N]" marker, whose oversized data: URLs are replaced by the marker, and whose arrays drop trailing elements that do not fit. Strings up to 1 KiB stay whole. Bounding an already bounded item returns it unchanged. Budgets count string bytes plus a fixed cost per JSON node, so they bound long strings and long arrays but not wide objects.
 func BoundTimelineItem(item TimelineItem) TimelineItem {
 	budget := TimelineItemBudgetFor(item.Type)
+	if fitsTimelineBudgetFast(&item, budget) {
+		return item
+	}
 
 	// Zero-allocation exact measurement directly on the struct avoids JSON marshaling
 	// on every item that fits (the overwhelming majority) and enables direct struct
@@ -98,6 +125,9 @@ func BoundTimelineRowPtr(row *TimelineRow) *TimelineRow {
 		return nil
 	}
 	budget := TimelineItemBudgetFor(row.Item.Type)
+	if fitsTimelineBudgetFast(&row.Item, budget) {
+		return row
+	}
 	var m directMeasure
 	m.measureItem(&row.Item)
 	if !m.unknownType && !m.tooDeep && m.nodeCost+m.stringTotal <= budget {
@@ -448,7 +478,7 @@ func cutTimelineItemDirect(item *TimelineItem, budget int, m *directMeasure) Tim
 	// "attachments" is first alphabetically among present fields here.
 	if len(out.Attachments) > 0 {
 		remaining -= 11 + boundNodeCost // "attachments": [...]
-		kept := make([]AgentAttachment, 0, len(out.Attachments))
+		kept := make([]SessionAttachment, 0, len(out.Attachments))
 		for i := range out.Attachments {
 			before := remaining
 			a := out.Attachments[i]
@@ -612,6 +642,9 @@ func findStringCapSplit(longLengths []int, shortTotal, available int) int {
 	if rem <= 0 {
 		return 0
 	}
+	if len(longLengths) == 1 {
+		return min(longLengths[0], rem)
+	}
 	low, high := 0, 0
 	sum := 0
 	for _, n := range longLengths {
@@ -698,17 +731,17 @@ func cutBoundString(s string, limit int) string {
 		keep--
 	}
 	// Build into a single fresh allocation so the provider's full output is released.
-	marker := truncatedMarker(len(s) - keep)
+	var markerBuf [40]byte
+	marker := appendTruncatedMarker(markerBuf[:0], len(s)-keep)
 	var b strings.Builder
 	b.Grow(keep + len(marker))
 	b.WriteString(s[:keep])
-	b.WriteString(marker)
+	b.Write(marker)
 	return b.String()
 }
 
-func truncatedMarker(n int) string {
-	var buf [40]byte
-	b := append(buf[:0], "…[truncated "...)
+func appendTruncatedMarker(b []byte, n int) []byte {
+	b = append(b, "…[truncated "...)
 	switch {
 	case n < 1024:
 		b = strconv.AppendInt(b, int64(n), 10)
@@ -720,7 +753,12 @@ func truncatedMarker(n int) string {
 		b = strconv.AppendFloat(b, float64(n)/(1024*1024), 'f', 1, 64)
 		b = append(b, " MB]"...)
 	}
-	return string(b)
+	return b
+}
+
+func truncatedMarker(n int) string {
+	var buf [40]byte
+	return string(appendTruncatedMarker(buf[:0], n))
 }
 
 func sortedKeys(m map[string]any) []string {

@@ -6,7 +6,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// RunReview starts a review agent on an agent's changes, or joins the review of that agent still running.
+// RunReview starts a review session on a session's changes, or joins the review of that session still running.
 func (c *Client) RunReview(ctx context.Context, req protocol.ReviewRunRequest) (protocol.ReviewRunResponse, error) {
 	var out protocol.ReviewRunResponse
 	err := c.Call(ctx, protocol.MsgReviewRunReq, req, &out)
@@ -27,7 +27,7 @@ func (c *Client) ReviewChecks(ctx context.Context, workspaceID string) (protocol
 	return out, err
 }
 
-// SendReview sends a finished review's open findings to the reviewed agent.
+// SendReview sends a finished review's open findings to the reviewed session.
 func (c *Client) SendReview(ctx context.Context, reviewID string) (protocol.ReviewRun, error) {
 	var out protocol.ReviewRun
 	err := c.Call(ctx, protocol.MsgReviewSendReq, protocol.ReviewRunTarget{ReviewID: reviewID}, &out)

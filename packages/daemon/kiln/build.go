@@ -60,7 +60,11 @@ func Binary() string {
 
 func command(ctx context.Context, bin, dir, op string, args ...string) (report, error) {
 	var r report
-	cmd := exec.CommandContext(ctx, bin, append([]string{op, "-json"}, args...)...)
+	cmdArgs := make([]string, 2, 2+len(args))
+	cmdArgs[0] = op
+	cmdArgs[1] = "-json"
+	cmdArgs = append(cmdArgs, args...)
+	cmd := exec.CommandContext(ctx, bin, cmdArgs...)
 	cmd.Dir = dir
 	cmd.WaitDelay = 2 * time.Second
 	raw, err := cmd.Output()
@@ -88,11 +92,33 @@ func command(ctx context.Context, bin, dir, op string, args ...string) (report, 
 	return r, fmt.Errorf("kiln %s · %s", op, r.Error)
 }
 
+type suffixOp struct {
+	suffix string
+	op     string
+}
+
+var buildCommandSuffixes = [...]suffixOp{
+	{".scene.yaml", "export"},
+	{".cad.yaml", "cad"},
+	{".sculpt.yaml", "sculpt"},
+	{".assembly.yaml", "assemble"},
+	{".glb", "inspect"},
+	{".gltf", "inspect"},
+	{".obj", "inspect"},
+	{".stl", "inspect"},
+}
+
+func hasFoldSuffix(s, suffix string) bool {
+	if len(s) < len(suffix) {
+		return false
+	}
+	return strings.EqualFold(s[len(s)-len(suffix):], suffix)
+}
+
 func buildCommand(source string) string {
-	path := strings.ToLower(source)
-	for suffix, op := range map[string]string{".scene.yaml": "export", ".cad.yaml": "cad", ".sculpt.yaml": "sculpt", ".assembly.yaml": "assemble", ".glb": "inspect", ".gltf": "inspect", ".obj": "inspect", ".stl": "inspect"} {
-		if strings.HasSuffix(path, suffix) {
-			return op
+	for _, entry := range buildCommandSuffixes {
+		if hasFoldSuffix(source, entry.suffix) {
+			return entry.op
 		}
 	}
 	return ""

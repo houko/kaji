@@ -43,14 +43,14 @@ func TestMCPClientTokenScopesTools(t *testing.T) {
 	if !strings.HasPrefix(res.Token, mcpTokenPrefix) || res.URLSource != protocol.MCPURLSourceListen || res.Insecure {
 		t.Fatalf("unexpected response: %+v", res)
 	}
-	if res.URL != "http://"+d.Addr()+"/mcp/agents" || !strings.Contains(res.Commands.Claude, res.Token) || !strings.Contains(res.Commands.Codex, res.URL) {
+	if res.URL != "http://"+d.Addr()+"/mcp/sessions" || !strings.Contains(res.Commands.Claude, res.Token) || !strings.Contains(res.Commands.Codex, res.URL) {
 		t.Fatalf("commands do not embed the endpoint and token: %+v", res.Commands)
 	}
 	if exp := res.Principal.ExpiresAt; exp == nil || exp.Sub(time.Now()) < 29*24*time.Hour || exp.Sub(time.Now()) > 31*24*time.Hour {
 		t.Fatalf("sign-ins default to 30 days: %v", exp)
 	}
 
-	cs, err := connectAgentMCP(ctx, res.URL, res.Token)
+	cs, err := connectSessionMCP(ctx, res.URL, res.Token)
 	if err != nil {
 		t.Fatalf("MCP client token rejected: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestMCPClientTokenScopesTools(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names = append(names, tool.Name)
 	}
-	if !slices.Contains(names, "list_agents") || slices.Contains(names, "create_agent") {
+	if !slices.Contains(names, "list_sessions") || slices.Contains(names, "create_session") {
 		t.Fatalf("read-only client got the wrong tools: %v", names)
 	}
 	cs.Close()
@@ -80,7 +80,7 @@ func TestMCPClientTokenScopesTools(t *testing.T) {
 	if err := cl.RevokePrincipal(ctx, res.PrincipalID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := connectAgentMCP(ctx, res.URL, res.Token); err == nil {
+	if _, err := connectSessionMCP(ctx, res.URL, res.Token); err == nil {
 		t.Fatal("a revoked token must be rejected")
 	}
 }
@@ -102,14 +102,14 @@ func TestMCPClientExpiredTokenRejected(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := mcpTestRequest("127.0.0.1:50000", d.Addr())
 	req.Header.Set("Authorization", "Bearer "+token)
-	d.agentMCPHandler().ServeHTTP(rec, req)
+	d.sessionMCPHandler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expired token: got %d", rec.Code)
 	}
 }
 
 func mcpTestRequest(remote, host string) *http.Request {
-	req := httptest.NewRequest(http.MethodPost, "http://"+host+"/mcp/agents", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`))
+	req := httptest.NewRequest(http.MethodPost, "http://"+host+"/mcp/sessions", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`))
 	req.RemoteAddr = remote
 	req.Host = host
 	req.Header.Set("Content-Type", "application/json")
@@ -119,7 +119,7 @@ func mcpTestRequest(remote, host string) *http.Request {
 
 func TestMCPWithoutPasswordRequiresTokenOffLoopback(t *testing.T) {
 	d := startMCPAccessDaemon(t)
-	h := d.agentMCPHandler()
+	h := d.sessionMCPHandler()
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, mcpTestRequest("127.0.0.1:50000", d.Addr()))
@@ -142,7 +142,7 @@ func TestMCPWithoutPasswordRequiresTokenOffLoopback(t *testing.T) {
 		t.Fatalf("a forwarded client without a token must be rejected, got %d", rec.Code)
 	}
 
-	res, err := d.CreateMCPClient(protocol.CreateMCPClientRequest{Name: "LAN agent", Preset: protocol.MCPClientSupervised, ExpiresInDays: 7})
+	res, err := d.CreateMCPClient(protocol.CreateMCPClientRequest{Name: "LAN session", Preset: protocol.MCPClientSupervised, ExpiresInDays: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestMCPWithoutPasswordRequiresTokenOffLoopback(t *testing.T) {
 
 func TestMCPFailedBearerAttemptsAreThrottled(t *testing.T) {
 	d := startMCPAccessDaemon(t)
-	h := d.agentMCPHandler()
+	h := d.sessionMCPHandler()
 	for i := 0; i < mcpAuthMaxFailures; i++ {
 		req := mcpTestRequest("192.168.1.30:50000", "192.168.1.10:6767")
 		req.Header.Set("Authorization", "Bearer "+mcpTokenPrefix+"guess")
@@ -214,12 +214,12 @@ func TestMCPClientIssuerCannotEscalate(t *testing.T) {
 
 func TestInsecureEndpoint(t *testing.T) {
 	cases := map[string]bool{
-		"http://127.0.0.1:6767/mcp/agents":        false,
-		"http://localhost:6767/mcp/agents":        false,
-		"http://[::1]:6767/mcp/agents":            false,
-		"https://kaji.example.com/mcp/agents":     false,
-		"http://192.168.1.10:6767/mcp/agents":     true,
-		"http://studio.tailnet.ts.net/mcp/agents": true,
+		"http://127.0.0.1:6767/mcp/sessions":        false,
+		"http://localhost:6767/mcp/sessions":        false,
+		"http://[::1]:6767/mcp/sessions":            false,
+		"https://kaji.example.com/mcp/sessions":     false,
+		"http://192.168.1.10:6767/mcp/sessions":     true,
+		"http://studio.tailnet.ts.net/mcp/sessions": true,
 	}
 	for in, want := range cases {
 		if got := insecureEndpoint(in); got != want {

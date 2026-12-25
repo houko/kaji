@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -18,17 +19,17 @@ import (
 // DefaultMaxRetries matches Paseo's structured run: the first attempt plus two corrective re-prompts.
 const DefaultMaxRetries = 2
 
-// Caller sends one prompt to the agent and returns its final assistant message.
+// Caller sends one prompt to the session and returns its final assistant message.
 type Caller func(ctx context.Context, prompt string) (string, error)
 
-// ResponseError reports that the agent never produced JSON matching the schema.
+// ResponseError reports that the session never produced JSON matching the schema.
 type ResponseError struct {
 	LastResponse     string
 	ValidationErrors []string
 }
 
 func (e *ResponseError) Error() string {
-	return "agent response did not match the required JSON schema"
+	return "session response did not match the required JSON schema"
 }
 
 // Schema is a parsed JSON Schema ready for validation.
@@ -71,17 +72,20 @@ func firstNonSpaceByte(b []byte) byte {
 
 // ParseSchema parses and resolves a JSON Schema document, which must be a JSON object.
 func ParseSchema(source []byte) (*Schema, error) {
-	if !json.Valid(source) {
-		var dummy any
-		if err := json.Unmarshal(source, &dummy); err != nil {
-			return nil, fmt.Errorf("parse output schema JSON: %w", err)
-		}
-	}
 	if firstNonSpaceByte(source) != '{' {
+		if !json.Valid(source) {
+			var dummy any
+			if err := json.Unmarshal(source, &dummy); err != nil {
+				return nil, fmt.Errorf("parse output schema JSON: %w", err)
+			}
+		}
 		return nil, errors.New("output schema must be a JSON object")
 	}
 	var js jsonschema.Schema
 	if err := json.Unmarshal(source, &js); err != nil {
+		if !json.Valid(source) {
+			return nil, fmt.Errorf("parse output schema JSON: %w", err)
+		}
 		return nil, fmt.Errorf("parse output schema: %w", err)
 	}
 	resolved, err := js.Resolve(nil)
@@ -212,7 +216,7 @@ func extractFencedJSON(text string) (string, bool) {
 	return "", false
 }
 
-// ExtractJSON pulls the JSON payload out of an agent reply: a fenced code block if present, otherwise the first balanced object or array that parses, otherwise the trimmed text.
+// ExtractJSON pulls the JSON payload out of a session reply: a fenced code block if present, otherwise the first balanced object or array that parses, otherwise the trimmed text.
 func ExtractJSON(text string) string {
 	if fenced, ok := extractFencedJSON(text); ok {
 		return fenced
@@ -315,7 +319,7 @@ func balancedJSON(source string, start int) (string, bool) {
 			depth--
 			if depth == 0 {
 				candidate := strings.TrimSpace(source[start : i+1])
-				if json.Valid([]byte(candidate)) {
+				if json.Valid(unsafe.Slice(unsafe.StringData(candidate), len(candidate))) {
 					return candidate, true
 				}
 				return "", false

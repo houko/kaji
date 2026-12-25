@@ -45,7 +45,7 @@ func TestDaemonDiagnosticsAndLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, section := range []string{"Kaji diagnostics", "Daemon process", "Runtime config", "Agents", "Workspaces", "Providers", "Connections", "Tools", "Daemon log tail"} {
+	for _, section := range []string{"Kaji diagnostics", "Daemon process", "Runtime config", "Sessions", "Workspaces", "Providers", "Connections", "Tools", "Daemon log tail"} {
 		if !strings.Contains(report, section) {
 			t.Errorf("diagnostics missing section %q:\n%s", section, report)
 		}

@@ -63,7 +63,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return len(app.OpenFiles.Get()) > 0 },
 										Then: func(cx *core.Scope) core.Node {
-											return core.Each(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path },
+											return core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, equalOpenFileTab,
 												func(cx *core.Scope, item func() state.OpenFileTab, _ func() int) core.Node {
 													active := func() bool { return app.OpenFilePath.Get() == item().Path }
 													chip := core.View{

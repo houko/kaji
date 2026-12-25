@@ -5,6 +5,31 @@ import (
 	"time"
 )
 
+func TestShortDuration(t *testing.T) {
+	cases := []struct {
+		d    time.Duration
+		want string
+	}{
+		{-5 * time.Second, "0s"},
+		{0, "0s"},
+		{15 * time.Second, "15s"},
+		{59 * time.Second, "59s"},
+		{time.Minute, "1m"},
+		{42 * time.Minute, "42m"},
+		{time.Hour, "1h"},
+		{47 * time.Hour, "47h"},
+		{48 * time.Hour, "2d"},
+		{99 * 24 * time.Hour, "99d"},
+		{100 * 24 * time.Hour, "100d"},
+		{365 * 24 * time.Hour, "365d"},
+	}
+	for _, tc := range cases {
+		if got := ShortDuration(tc.d); got != tc.want {
+			t.Errorf("ShortDuration(%v) = %q, want %q", tc.d, got, tc.want)
+		}
+	}
+}
+
 func BenchmarkShortDuration(b *testing.B) {
 	ds := []time.Duration{
 		15 * time.Second,

@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Idle-gated daemon updates (Alma's auto-update-idle-restart): when the app finds its managed daemon at another version, it keeps using it and replaces it only once no agent works, at most update_restart_window.max_per_day times a day, rolling back when the new version does not come up.
+// Idle-gated daemon updates (Alma's auto-update-idle-restart): when the app finds its managed daemon at another version, it keeps using it and replaces it only once no session works, at most update_restart_window.max_per_day times a day, rolling back when the new version does not come up.
 
 // Phases of a DaemonUpdate.
 const (
@@ -133,19 +133,19 @@ func (s *AppState) wakeDaemonUpdate(t time.Time) {
 	}).Stop
 }
 
-// LocalDaemonBusy reports whether the active host's daemon runs work a restart would cut short: its daemon.busy report, or running agents for a daemon that predates it.
+// LocalDaemonBusy reports whether the active host's daemon runs work a restart would cut short: its daemon.busy report, or running sessions for a daemon that predates it.
 func (s *AppState) LocalDaemonBusy() bool {
 	if s.ServerInfo.Get().Features.UpdateGate {
 		return s.Lifecycle.Updates.Busy.Get().Busy
 	}
-	return len(s.RunningAgentTitles()) > 0
+	return len(s.RunningSessionTitles()) > 0
 }
 
-// RunningAgentTitles names the agents working on a turn on the active host.
-func (s *AppState) RunningAgentTitles() []string {
+// RunningSessionTitles names the sessions working on a turn on the active host.
+func (s *AppState) RunningSessionTitles() []string {
 	var out []string
-	for _, a := range s.Agents.Get() {
-		if !a.Archived && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing) {
+	for _, a := range s.Sessions.Get() {
+		if !a.Archived && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing) {
 			out = append(out, a.Title)
 		}
 	}

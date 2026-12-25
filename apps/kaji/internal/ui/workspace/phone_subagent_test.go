@@ -15,19 +15,19 @@ import (
 // TestPhoneSubagentTranscript opens a sub-agent's own timeline, which shows its steps and its words in full and keeps them while it slides out.
 func TestPhoneSubagentTranscript(t *testing.T) {
 	s := startPhone(t, core.Environment{Locale: "en", FontScale: 1.3}, core.Size{Width: 320, Height: 640}, loginTurn(), PhoneView)
-	s.state.Agents.Update(func(all []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+	s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
 		a := all[0]
-		a.ProviderSubagents = []protocol.ProviderSubagent{{ID: "sub", ParentAgentID: "a", Description: "Read the session package", Title: "Explore", Status: protocol.ProviderSubagentCompleted}}
-		return []protocol.AgentSnapshot{a}
+		a.ProviderSubagents = []protocol.ProviderSubagent{{ID: "sub", ParentSessionID: "a", Description: "Read the session package", Title: "Explore", Status: protocol.ProviderSubagentCompleted}}
+		return []protocol.SessionSnapshot{a}
 	})
-	s.state.SubagentViewer().Set(state.SubagentRef{ParentAgentID: "a", SubagentID: "sub"})
+	s.state.SubagentViewer().Set(state.SubagentRef{ParentSessionID: "a", SubagentID: "sub"})
 	s.WaitFor("id:subagent-transcript-dialog >> text:No activity yet", 3*time.Second)
 
 	output := strings.Repeat("line\n", 40) + "FAIL"
 	s.state.SubagentTimelineSignal("a", "sub").Set([]protocol.TimelineRow{
-		{AgentID: "a", Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: "The store is shared,\nso look there first."}},
-		{AgentID: "a", Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Bash", ToolStatus: protocol.ToolCallFailed, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./session", Description: "Run the tests", Output: output}}},
-		{AgentID: "a", Sequence: 3, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "The store keeps one token."}},
+		{SessionID: "a", Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: "The store is shared,\nso look there first."}},
+		{SessionID: "a", Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Bash", ToolStatus: protocol.ToolCallFailed, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./session", Description: "Run the tests", Output: output}}},
+		{SessionID: "a", Sequence: 3, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "The store keeps one token."}},
 	})
 	s.Settle()
 	const sheet = "id:subagent-transcript-dialog >> "

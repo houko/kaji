@@ -13,8 +13,8 @@ import (
 
 // Compact compacts the agent's Pi or OMP session with the RPC compact command ({"type":"compact","customInstructions":...}), which Pi answers once the compaction is saved, with the tokens the context held before. The context window usage afterwards comes from get_session_stats.
 func (p *PiRPCProvider) Compact(ctx context.Context, req CompactRequest, sink EventSink) (TurnResult, error) {
-	if req.Resume == nil || req.Resume.SessionID == "" {
-		return TurnResult{}, errors.New("this agent has no " + p.spec.Label + " session to compact yet")
+	if req.Resume == nil || req.Resume.ProviderSessionID == "" {
+		return TurnResult{}, errors.New("this session has no " + p.spec.Label + " session to compact yet")
 	}
 	return p.run(ctx, req.TurnRequest, sink, &req)
 }
@@ -54,7 +54,7 @@ type piContextUsage struct {
 }
 
 // apply copies the context window figures into u; a nil block leaves u alone.
-func (c *piContextUsage) apply(u *protocol.AgentUsage) {
+func (c *piContextUsage) apply(u *protocol.SessionUsage) {
 	if c == nil {
 		return
 	}

@@ -3,6 +3,7 @@
 package schedule
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -186,15 +187,24 @@ func VerifyWebhook(preset, secret string, h http.Header, payload []byte, now tim
 		if math.Abs(now.Sub(time.Unix(sec, 0)).Seconds()) > sig.tolerance.Seconds() {
 			return errWebhookStale
 		}
-		mac.Write([]byte(ts))
-		mac.Write([]byte{'.'})
+		if len(ts) < 31 {
+			var tsBuf [32]byte
+			n := copy(tsBuf[:], ts)
+			tsBuf[n] = '.'
+			mac.Write(tsBuf[:n+1])
+		} else {
+			mac.Write([]byte(ts))
+			mac.Write([]byte{'.'})
+		}
 	}
 	mac.Write(payload)
 	var sum [sha256.Size]byte
 	expected := mac.Sum(sum[:0])
 	if len(got) == sha256.Size*2 {
+		var gotBuf [sha256.Size * 2]byte
+		copy(gotBuf[:], got)
 		var want [sha256.Size]byte
-		if _, err := hex.Decode(want[:], []byte(got)); err != nil || !hmac.Equal(expected, want[:]) {
+		if _, err := hex.Decode(want[:], gotBuf[:]); err != nil || !hmac.Equal(expected, want[:]) {
 			return errWebhookBadSignature
 		}
 		return nil
@@ -233,8 +243,119 @@ func WebhookTimestampHeader(preset string) string {
 	return webhookPresets[preset].signature.timestampHeader
 }
 
+type jsonScalar string
+
+func (s *jsonScalar) UnmarshalJSON(b []byte) error {
+	if len(b) == 0 || b[0] == 'n' || b[0] == '{' || b[0] == '[' {
+		*s = ""
+		return nil
+	}
+	if b[0] == '"' {
+		if len(b) >= 2 && b[len(b)-1] == '"' && bytes.IndexByte(b[1:len(b)-1], '\\') < 0 {
+			*s = jsonScalar(b[1 : len(b)-1])
+			return nil
+		}
+		var str string
+		if err := json.Unmarshal(b, &str); err != nil {
+			return err
+		}
+		*s = jsonScalar(str)
+		return nil
+	}
+	if b[0] == 't' || b[0] == 'f' {
+		*s = jsonScalar(b)
+		return nil
+	}
+	f, err := strconv.ParseFloat(string(b), 64)
+	if err != nil {
+		return err
+	}
+	if f == math.Trunc(f) && math.Abs(f) < 1e15 {
+		*s = jsonScalar(strconv.FormatInt(int64(f), 10))
+	} else {
+		*s = jsonScalar(strconv.FormatFloat(f, 'f', -1, 64))
+	}
+	return nil
+}
+
+type githubWebhookPayload struct {
+	Action     jsonScalar `json:"action"`
+	Number     jsonScalar `json:"number"`
+	After      jsonScalar `json:"after"`
+	Repository struct {
+		FullName jsonScalar `json:"full_name"`
+	} `json:"repository"`
+	Sender struct {
+		Login jsonScalar `json:"login"`
+	} `json:"sender"`
+	PullRequest struct {
+		Number jsonScalar `json:"number"`
+		Head   struct {
+			SHA jsonScalar `json:"sha"`
+		} `json:"head"`
+	} `json:"pull_request"`
+	Issue struct {
+		Number jsonScalar `json:"number"`
+	} `json:"issue"`
+	CheckSuite struct {
+		HeadSHA      jsonScalar `json:"head_sha"`
+		PullRequests []struct {
+			Number jsonScalar `json:"number"`
+		} `json:"pull_requests"`
+	} `json:"check_suite"`
+	CheckRun struct {
+		HeadSHA      jsonScalar `json:"head_sha"`
+		PullRequests []struct {
+			Number jsonScalar `json:"number"`
+		} `json:"pull_requests"`
+	} `json:"check_run"`
+	WorkflowRun struct {
+		HeadSHA jsonScalar `json:"head_sha"`
+	} `json:"workflow_run"`
+}
+
+func firstCleanScalar(vals ...jsonScalar) string {
+	for _, raw := range vals {
+		if raw == "" {
+			continue
+		}
+		if v := cleanWebhookValue(string(raw)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // ExtractWebhookEvent reads the flat event metadata of a verified delivery. The body is parsed only to pick these fields and is not kept.
 func ExtractWebhookEvent(preset string, h http.Header, payload []byte, now time.Time) protocol.ScheduleRunTrigger {
+	if preset == protocol.WebhookPresetGitHub && len(payload) > 0 {
+		var gh githubWebhookPayload
+		if json.Unmarshal(payload, &gh) == nil {
+			var csPR, crPR jsonScalar
+			if len(gh.CheckSuite.PullRequests) > 0 {
+				csPR = gh.CheckSuite.PullRequests[0].Number
+			}
+			if len(gh.CheckRun.PullRequests) > 0 {
+				crPR = gh.CheckRun.PullRequests[0].Number
+			}
+			t := protocol.ScheduleRunTrigger{
+				Source:     protocol.ScheduleTriggerWebhook,
+				Event:      cleanWebhookValue(h.Get("X-GitHub-Event")),
+				Action:     cleanWebhookValue(string(gh.Action)),
+				DeliveryID: cleanWebhookValue(h.Get("X-GitHub-Delivery")),
+				Repository: cleanWebhookValue(string(gh.Repository.FullName)),
+				Sender:     cleanWebhookValue(string(gh.Sender.Login)),
+				HeadSha:    firstCleanScalar(gh.CheckSuite.HeadSHA, gh.CheckRun.HeadSHA, gh.PullRequest.Head.SHA, gh.WorkflowRun.HeadSHA, gh.After),
+				ReceivedAt: now.UTC(),
+			}
+			if numStr := firstCleanScalar(gh.PullRequest.Number, gh.Issue.Number, csPR, crPR, gh.Number); numStr != "" {
+				if n, err := strconv.Atoi(numStr); err == nil && n > 0 {
+					t.Number = n
+				}
+			}
+			return t
+		}
+	}
 	p := webhookPresets[preset]
 	var doc any
 	if len(payload) > 0 && json.Unmarshal(payload, &doc) != nil {
@@ -322,20 +443,73 @@ func jsonPathSteps(doc any, steps []pathStep) string {
 var credentialValue = regexp.MustCompile(`(?i)\b(?:bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{8,}|\b(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|AKIA)[A-Za-z0-9_-]{8,}`)
 
 // mayContainCredential is an exact necessary-condition pre-filter for credentialValue:
-// every match is at least 11 bytes long and contains whitespace, '_', '-', or case-insensitive "ak".
+// every match contains a known prefix (bearer/basic/token + whitespace, gh[pousr]_, github_pat_, glpat-, xox[abposr]-, sk-, or AKIA).
 func mayContainCredential(v string) bool {
-	if len(v) < 11 {
+	n := len(v)
+	if n < 11 {
 		return false
 	}
-	for i := 0; i < len(v); i++ {
-		c := v[i]
-		switch c {
-		case ' ', '\t', '_', '-':
+	// Check '-' anchored tokens: sk-, glpat-, xox[abposr]-
+	for off := 0; off < n; {
+		idx := strings.IndexByte(v[off:], '-')
+		if idx < 0 {
+			break
+		}
+		i := off + idx
+		if i >= 2 && (v[i-2]|0x20) == 's' && (v[i-1]|0x20) == 'k' {
 			return true
-		case 'a', 'A':
-			if i+1 < len(v) && (v[i+1] == 'k' || v[i+1] == 'K') {
+		}
+		if i >= 5 && strings.EqualFold(v[i-5:i], "glpat") {
+			return true
+		}
+		if i >= 4 && (v[i-4]|0x20) == 'x' && (v[i-3]|0x20) == 'o' && (v[i-2]|0x20) == 'x' {
+			return true
+		}
+		off = i + 1
+	}
+	// Check '_' anchored tokens: gh[pousr]_, github_pat_
+	for off := 0; off < n; {
+		idx := strings.IndexByte(v[off:], '_')
+		if idx < 0 {
+			break
+		}
+		i := off + idx
+		if i >= 3 && (v[i-3]|0x20) == 'g' && (v[i-2]|0x20) == 'h' {
+			switch v[i-1] | 0x20 {
+			case 'p', 'o', 'u', 's', 'r':
 				return true
 			}
+		}
+		if i >= 6 && strings.EqualFold(v[i-6:i], "github") {
+			return true
+		}
+		off = i + 1
+	}
+	// Check whitespace-anchored auth prefixes: bearer/basic/token
+	for i := 5; i < n; i++ {
+		c := v[i]
+		if c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\v' && c != '\f' {
+			continue
+		}
+		if i >= 6 && strings.EqualFold(v[i-6:i], "bearer") {
+			return true
+		}
+		if i >= 5 && (strings.EqualFold(v[i-5:i], "basic") || strings.EqualFold(v[i-5:i], "token")) {
+			return true
+		}
+	}
+	// Check AKIA (case-insensitive) via 'k'/'K'.
+	for _, ch := range [2]byte{'k', 'K'} {
+		for off := 1; off+2 < n; {
+			idx := strings.IndexByte(v[off:], ch)
+			if idx < 0 {
+				break
+			}
+			i := off + idx
+			if i+2 < n && (v[i-1]|0x20) == 'a' && (v[i+1]|0x20) == 'i' && (v[i+2]|0x20) == 'a' {
+				return true
+			}
+			off = i + 1
 		}
 	}
 	return false

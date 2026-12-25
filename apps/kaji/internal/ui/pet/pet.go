@@ -46,14 +46,14 @@ func open(cx *core.Scope, app *state.AppState, reveal func()) *desktop.Window {
 
 func body(cx *core.Scope, app *state.AppState, main *desktop.Window, reveal func()) core.Node {
 	status := watch(cx, app)
-	goTo := func(a state.PetAgent) {
+	goTo := func(a state.PetSession) {
 		main.Focus()
-		app.OpenPetAgent(a, reveal)
+		app.OpenPetSession(a, reveal)
 	}
 	press := func() { goTo(status.GetUntracked().Target) }
 	menu := func() []core.MenuItem {
 		var items []core.MenuItem
-		for _, a := range app.PetAgents(cx.WallTime()) {
+		for _, a := range app.PetSessions(cx.WallTime()) {
 			items = append(items, core.MenuItem{
 				Label: a.Title, Subtitle: theme.AttentionLabel(cx, a.Kind), OnSelect: func() { goTo(a) },
 				Icon: desktop.MenuIcon{SVG: theme.AttentionGlyph(a.Kind)(), Template: true},
@@ -128,7 +128,7 @@ func kindOf(s state.PetStatus) state.AttentionKind {
 	return s.Target.Kind
 }
 
-// watch reads the status as the agents change, and once more when the mood changes by itself.
+// watch reads the status as the sessions change, and once more when the mood changes by itself.
 func watch(cx *core.Scope, app *state.AppState) *core.Memo[state.PetStatus] {
 	due := core.NewSignal(cx, 0)
 	status := core.NewMemo(cx, func() state.PetStatus {
@@ -156,8 +156,9 @@ func badge(cx *core.Scope, status *core.Memo[state.PetStatus], press func(), men
 		StyleFunc: func() core.Style {
 			return core.Style{Background: theme.AttentionColor(kindOf(status.Get()), false, core.RGB(0x6b7280))}
 		},
-		Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-			return core.Icon{SVG: theme.AttentionGlyph(kindOf(status.Get()))(), Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: core.RGB(0xffffff)}}
-		})},
+		Children: []core.Node{core.Icon{
+			SVGFunc: func() *core.SVG { return theme.AttentionGlyph(kindOf(status.Get()))() },
+			Style:   core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: core.RGB(0xffffff)},
+		}},
 	}
 }

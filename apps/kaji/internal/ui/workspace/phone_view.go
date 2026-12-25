@@ -45,7 +45,7 @@ func ofWorkspace(cx *core.Scope, app *state.AppState, page func(*core.Scope) cor
 
 // phoneThread is the conversation of the selected workspace as the phone shows it.
 type phoneThread struct {
-	*agentConversation
+	*sessionConversation
 	colors  phone.Colors
 	entries *core.Memo[[]chatview.PhoneEntry]
 	// held is the turn that keeps its lines although it is done, as the user reads above its end.
@@ -67,16 +67,16 @@ type phoneThread struct {
 
 func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 	t := &phoneThread{
-		agentConversation: newAgentConversation(cx, app, app.SelectedAgentID.Get, chat.NewConversationState(cx)),
-		colors:            phone.ColorsOf(cx),
-		held:              core.NewSignal(cx, int64(0)),
-		menu:              newThreadSheet(cx), selecting: newThreadSheet(cx), rewinding: newThreadSheet(cx), forking: newThreadSheet(cx), ruling: newThreadSheet(cx), details: newThreadSheet(cx),
+		sessionConversation: newSessionConversation(cx, app, app.SelectedSessionID.Get, chat.NewConversationState(cx)),
+		colors:              phone.ColorsOf(cx),
+		held:                core.NewSignal(cx, int64(0)),
+		menu:                newThreadSheet(cx), selecting: newThreadSheet(cx), rewinding: newThreadSheet(cx), forking: newThreadSheet(cx), ruling: newThreadSheet(cx), details: newThreadSheet(cx),
 		steps: core.NewSignal(cx, int64(0)), stepsOpen: core.NewSignal(cx, false), asides: core.NewSignal(cx, false),
 		request: &core.Ref{}, requestBox: core.NewSignal(cx, core.Bounds{}), offset: core.NewSignal(cx, core.Points(0)), height: core.NewSignal(cx, core.Points(0)),
 		answered: core.NewSignalFunc(cx, state.HeldAnswer{}, nil),
 	}
 	t.composer = newPhoneComposer(cx, t)
-	t.files = newTurnFiles(cx, app, t.agentConversation)
+	t.files = newTurnFiles(cx, app, t.sessionConversation)
 	t.entries = core.NewMemoFunc(cx, func() []chatview.PhoneEntry {
 		held := t.held.Get()
 		// Find reaches what a finished turn folded away.
@@ -109,9 +109,9 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 			}
 		}
 	})
-	// Another agent's conversation opens at its end, without the keyboard and without what was open over the last one.
+	// Another session's conversation opens at its end, without the keyboard and without what was open over the last one.
 	cx.Effect(func() {
-		app.SelectedAgentID.Get()
+		app.SelectedSessionID.Get()
 		app.SelectedWorkspaceID.Get()
 		cx.Untrack(func() {
 			for _, s := range []threadSheet{t.menu, t.selecting, t.rewinding, t.forking, t.ruling, t.details} {
@@ -146,7 +146,7 @@ func (t *phoneThread) onTop() bool { return t.app.Shell.PhoneTop().Page == state
 func threadRow(app *state.AppState) state.ControlRow {
 	if r, ok := app.Control.Current(); ok {
 		if studio := app.Shell.Studio.Get(); studio != nil {
-			if it, who, ok := state.MissionOfAgent(studio.Items(), app.SelectedAgentID.Get(), studio.Staff.Get()); ok {
+			if it, who, ok := state.MissionOfSession(studio.Items(), app.SelectedSessionID.Get(), studio.Staff.Get()); ok {
 				r.Mission, r.Staff = it, who
 			}
 		}
@@ -156,8 +156,8 @@ func threadRow(app *state.AppState) state.ControlRow {
 	if ws := app.SelectedWorkspace(); ws != nil {
 		r.Workspace = *ws
 	}
-	if ag := app.SelectedAgent(); ag != nil {
-		r.Agent = *ag
+	if ag := app.SelectedSession(); ag != nil {
+		r.Session = *ag
 	}
 	return r
 }
@@ -170,8 +170,8 @@ func (t *phoneThread) header(cx *core.Scope) core.Node {
 			Title: func() string { return phone.RowName(row()) },
 			Detail: func() string {
 				r := row()
-				// Another agent of the workspace says which it is.
-				if ag := app.SelectedAgent(); ag != nil && ag.ID != r.Agent.ID && strings.TrimSpace(ag.Title) != "" && ag.Title != phone.RowName(r) {
+				// Another session of the workspace says which it is.
+				if ag := app.SelectedSession(); ag != nil && ag.ID != r.Session.ID && strings.TrimSpace(ag.Title) != "" && ag.Title != phone.RowName(r) {
 					return ag.Title
 				}
 				return cmp.Or(phone.RowWork(r), phone.RowPlace(app, r))
@@ -321,7 +321,7 @@ func (n phoneNotice) Render(cx *core.Scope) core.Node {
 	return core.View{TestID: n.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Left: phone.DeckInset, Right: phone.DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: kids}
 }
 
-// phoneNotices are the bars over the conversation, the most pressing first: those of the status bar, a review of the agent's work, and the agent a sub-agent works for.
+// phoneNotices are the bars over the conversation, the most pressing first: those of the status bar, a review of the session's work, and the session a sub-agent works for.
 func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 	notices := core.NewMemoFunc(cx, func() []workspaceNotice {
 		ws := app.SelectedWorkspace()
@@ -448,9 +448,9 @@ func phoneStatusNotice(cx *core.Scope, app *state.AppState, n workspaceNotice) c
 	return phoneNotice{TestID: "archived-workspace-banner", Icon: lucide.Archive, Tint: colors.Muted, Text: func() string { return locales.ArchivedWorkspaceBanner(cx) }, ActionID: "btn-unarchive-workspace", Action: func() string { return locales.ActionUnarchive(cx) }, Run: selected(app.UnarchiveWorkspace)}
 }
 
-// phoneReviewNotice is the review of the agent's changes by another agent: that it runs, and what it found.
+// phoneReviewNotice is the review of the session's changes by another session: that it runs, and what it found.
 func phoneReviewNotice(cx *core.Scope, app *state.AppState) core.Node {
-	current := core.NewMemo(cx, func() *protocol.ReviewRun { return app.Reviews.ForAgent(app.SelectedAgentID.Get()) }).Get
+	current := core.NewMemo(cx, func() *protocol.ReviewRun { return app.Reviews.ForSession(app.SelectedSessionID.Get()) }).Get
 	return core.Show{When: func() bool { return current() != nil }, Then: func(cx *core.Scope) core.Node {
 		colors := phone.ColorsOf(cx)
 		run := func() protocol.ReviewRun {
@@ -497,10 +497,10 @@ func phoneReviewNotice(cx *core.Scope, app *state.AppState) core.Node {
 			return locales.ReviewRunning(cx)
 		}, ActionID: "review-send", Action: func() string {
 			if sends() {
-				return locales.ReviewSendToAgent(cx)
+				return locales.ReviewSendToSession(cx)
 			}
 			return ""
-		}, Run: func() { app.Reviews.SendToAgent(core.Untracked(cx, run).ID) }, OnPress: open, More: func() []phone.ActionRow {
+		}, Run: func() { app.Reviews.SendToSession(core.Untracked(cx, run).ID) }, OnPress: open, More: func() []phone.ActionRow {
 			rows := []phone.ActionRow{{TestID: "review-open-reviewer", Icon: lucide.Bot, Text: func() string { return locales.ReviewOpenReviewer(cx) }, OnPress: func() { app.Reviews.OpenReviewer(core.Untracked(cx, run)) }}}
 			if r := run(); r.Finished() {
 				rows = append(rows, phone.ActionRow{TestID: "review-dismiss", Icon: lucide.X, Text: func() string { return locales.ReviewDismiss(cx) }, OnPress: func() { app.Reviews.Dismiss(r.ID) }})
@@ -510,27 +510,27 @@ func phoneReviewNotice(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
-// phoneParentNotice leads a sub-agent's conversation back to the agent it works for, and can make it independent.
+// phoneParentNotice leads a sub-agent's conversation back to the session it works for, and can make it independent.
 func phoneParentNotice(cx *core.Scope, app *state.AppState) core.Node {
 	parent := core.NewMemo(cx, func() string {
-		if ag := app.SelectedAgent(); ag != nil {
-			return ag.ParentAgentID
+		if ag := app.SelectedSession(); ag != nil {
+			return ag.ParentSessionID
 		}
 		return ""
 	}).Get
 	return core.Show{When: func() bool { return parent() != "" }, Then: func(cx *core.Scope) core.Node {
 		colors := phone.ColorsOf(cx)
 		sure := core.NewSignal(cx, false)
-		// asked is the agent the question is about: a notification can put another one on screen before the answer.
+		// asked is the session the question is about: a notification can put another one on screen before the answer.
 		asked := ""
 		return core.Group{
 			phoneNotice{TestID: "subagent-parent", Icon: lucide.CornerLeftUp, Tint: colors.Muted, Text: func() string {
-				if a := app.Agent(parent()); a != nil && strings.TrimSpace(a.Title) != "" {
+				if a := app.Session(parent()); a != nil && strings.TrimSpace(a.Title) != "" {
 					return a.Title
 				}
 				return locales.SubagentParent(cx)
-			}, OnPress: func() { app.OpenTaskEntry(state.TaskEntry{AgentID: core.Untracked(cx, parent)}) }, ActionID: "subagent-parent-detach", Action: func() string { return locales.SubagentDetach(cx) }, Run: func() {
-				asked = app.SelectedAgentID.GetUntracked()
+			}, OnPress: func() { app.OpenTaskEntry(state.TaskEntry{SessionID: core.Untracked(cx, parent)}) }, ActionID: "subagent-parent-detach", Action: func() string { return locales.SubagentDetach(cx) }, Run: func() {
+				asked = app.SelectedSessionID.GetUntracked()
 				sure.Set(true)
 			}},
 			phoneConfirm(cx, "subagent-parent-detach", sure, locales.SubagentDetachTitle, locales.SubagentDetach, func() { app.DetachSubagent(asked) }),

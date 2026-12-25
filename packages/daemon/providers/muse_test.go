@@ -126,18 +126,18 @@ func runFakeMuseServe() {
 func TestMuseProviderTurnOverMSP(t *testing.T) {
 	p := NewMuseProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "muse")})
 	sink := newRecordingSink()
-	var perm protocol.AgentPermissionRequest
-	var question protocol.AgentQuestionRequest
+	var perm protocol.SessionPermissionRequest
+	var question protocol.SessionQuestionRequest
 	req := TurnRequest{
 		Cwd:          t.TempDir(),
 		Prompt:       "run the tests",
 		SystemPrompt: "be brief",
 		Mode:         "default",
-		AskPermission: func(_ context.Context, r protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		AskPermission: func(_ context.Context, r protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 			perm = r
 			return protocol.PermissionAllowOnce, nil
 		},
-		AskQuestion: func(_ context.Context, r protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		AskQuestion: func(_ context.Context, r protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			question = r
 			return protocol.QuestionAnswerRequest{QuestionID: r.ID, Approved: true, Answers: map[string]string{"Target": "Staging"}}, nil
 		},
@@ -170,7 +170,7 @@ func TestMuseProviderTurnOverMSP(t *testing.T) {
 	if res.Usage == nil || res.Usage.InputTokens != 120 || res.Usage.TotalCostUSD != 0.02 || res.Usage.ContextWindowMaxTokens != 200000 {
 		t.Fatalf("usage = %+v", res.Usage)
 	}
-	if res.Persistence == nil || res.Persistence.SessionID != "muse-s1" || res.Persistence.Metadata["model"] != "muse-large" {
+	if res.Persistence == nil || res.Persistence.ProviderSessionID != "muse-s1" || res.Persistence.Metadata["model"] != "muse-large" {
 		t.Fatalf("persistence = %+v", res.Persistence)
 	}
 	if len(sink.observed) != 1 || sink.observed[0].Provider != "muse" || sink.observed[0].Plan != "Pro" || sink.observed[0].Windows[0].ID != "five_hour" {
@@ -193,7 +193,7 @@ func TestMuseProviderDeniedApprovalFailsTurn(t *testing.T) {
 	_, err := p.RunTurn(context.Background(), TurnRequest{
 		Cwd:    t.TempDir(),
 		Prompt: "x",
-		AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 			return protocol.PermissionDeny, nil
 		},
 	}, newRecordingSink())
@@ -204,11 +204,11 @@ func TestMuseProviderDeniedApprovalFailsTurn(t *testing.T) {
 
 func TestMuseProviderListSessions(t *testing.T) {
 	p := NewMuseProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "muse")})
-	list, err := p.ListSessions(context.Background(), "/work/demo")
+	list, err := p.ListProviderSessions(context.Background(), "/work/demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0].SessionID != "muse-s1" || list[0].Title != "Fix tests" || list[0].Cwd != "/work/demo" {
+	if len(list) != 1 || list[0].ProviderSessionID != "muse-s1" || list[0].Title != "Fix tests" || list[0].Cwd != "/work/demo" {
 		t.Fatalf("sessions = %+v", list)
 	}
 }

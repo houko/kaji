@@ -10,16 +10,16 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func workerBusy(a protocol.AgentSnapshot) bool {
-	return !a.Archived && (a.Status == protocol.AgentStatusInitializing || a.Status == protocol.AgentStatusRunning || a.ActiveTurnID != "" || len(a.QueuedMessages) != 0)
+func workerBusy(a protocol.SessionSnapshot) bool {
+	return !a.Archived && (a.Status == protocol.SessionStatusInitializing || a.Status == protocol.SessionStatusRunning || a.ActiveTurnID != "" || len(a.QueuedMessages) != 0)
 }
 
 func canDelegate(item protocol.BotItem, botID string) bool {
-	return item.BotID == botID && item.Studio == nil && item.AssigneeType == "bot" && item.AgentID == "" &&
+	return item.BotID == botID && item.Studio == nil && item.AssigneeType == "bot" && item.SessionID == "" &&
 		(item.Status == protocol.BotItemPlanned || item.Status == protocol.BotItemInProgress || item.Status == protocol.BotItemWaiting)
 }
 
@@ -43,11 +43,11 @@ func (s *Service) linkWorker(bot protocol.Bot, req protocol.BotWorkerSpawnReques
 	if req.ItemID == "" {
 		summary := s.workerText(workspaceID, req.Prompt)
 		if strings.TrimSpace(req.Title) == "" && summary != "" {
-			title = protocol.DeriveAgentTitle(summary)
+			title = protocol.DeriveSessionTitle(summary)
 		}
 		return s.saveItem(protocol.BotItem{
 			BotID: bot.ID, Title: s.workerText(workspaceID, title), Summary: summary,
-			Status: protocol.BotItemInProgress, AgentID: workerID, WorkspaceID: workspaceID,
+			Status: protocol.BotItemInProgress, SessionID: workerID, WorkspaceID: workspaceID,
 			Comments: []protocol.BotItemComment{start},
 		})
 	}
@@ -55,7 +55,7 @@ func (s *Service) linkWorker(bot protocol.Bot, req protocol.BotWorkerSpawnReques
 		if !canDelegate(*item, bot.ID) {
 			return false
 		}
-		item.AgentID, item.WorkspaceID = workerID, workspaceID
+		item.SessionID, item.WorkspaceID = workerID, workspaceID
 		item.Status, item.WaitReason, item.SuggestedReplies = protocol.BotItemInProgress, "", nil
 		item.Comments = append(item.Comments, start)
 		return true
@@ -70,8 +70,8 @@ func (s *Service) linkWorker(bot protocol.Bot, req protocol.BotWorkerSpawnReques
 	return saved, nil
 }
 
-func (s *Service) handleWorkerTurnSettled(ev agent.TurnSettled) {
-	a := ev.Agent
+func (s *Service) handleWorkerTurnSettled(ev session.TurnSettled) {
+	a := ev.Session
 	if ev.Continues || a.Labels["kaji.bot_role"] != "worker" || a.Labels["kaji.bot_item_id"] == "" {
 		return
 	}
@@ -79,9 +79,9 @@ func (s *Service) handleWorkerTurnSettled(ev agent.TurnSettled) {
 	switch {
 	case ev.Canceled:
 		reason = "Worker canceled"
-	case ev.Failed || a.Status == protocol.AgentStatusError:
+	case ev.Failed || a.Status == protocol.SessionStatusError:
 		reason, detail = "Worker failed", s.workerText(a.WorkspaceID, a.LastError)
-	case a.Archived || a.Status == protocol.AgentStatusClosed:
+	case a.Archived || a.Status == protocol.SessionStatusClosed:
 		reason = "Worker closed"
 	default:
 		detail = s.workerReply(a, ev.TurnID)
@@ -93,7 +93,7 @@ func (s *Service) handleWorkerTurnSettled(ev agent.TurnSettled) {
 }
 
 // Only take the last contiguous assistant reply from the settling turn. A previous turn's answer is not evidence for a retry.
-func (s *Service) workerReply(a protocol.AgentSnapshot, turnID string) string {
+func (s *Service) workerReply(a protocol.SessionSnapshot, turnID string) string {
 	rows, _, err := s.deps.Store.FetchTimelineTail(a.ID, 64, false)
 	if err != nil || len(rows) == 0 {
 		return ""
@@ -119,10 +119,10 @@ func (s *Service) workerReply(a protocol.AgentSnapshot, turnID string) string {
 // Consume the active link once. Only a reviewer can declare the underlying goal complete.
 func (s *Service) finishWorker(itemID, botID, workerID, reason, detail string) {
 	saved, changed, err := s.deps.Store.UpdateBotItem(itemID, func(item *protocol.BotItem) bool {
-		if item.Studio != nil || item.BotID != botID || item.AgentID != workerID || workerID == "" || item.AssigneeType != "bot" || item.Status == protocol.BotItemClosed {
+		if item.Studio != nil || item.BotID != botID || item.SessionID != workerID || workerID == "" || item.AssigneeType != "bot" || item.Status == protocol.BotItemClosed {
 			return false
 		}
-		item.AgentID = ""
+		item.SessionID = ""
 		if item.Status == protocol.BotItemInProgress {
 			item.Status, item.WaitReason = protocol.BotItemNeedsYou, reason
 		}
@@ -140,15 +140,15 @@ func (s *Service) finishWorker(itemID, botID, workerID, reason, detail string) {
 	}
 }
 
-func (s *Service) workerDeleted(agentID string) {
+func (s *Service) workerDeleted(sessionID string) {
 	items, err := s.deps.Store.ListBotItems(protocol.BotItemListRequest{Status: protocol.BotItemInProgress})
 	if err != nil {
-		slog.Error("checking deleted worker", "worker", agentID, "err", err)
+		slog.Error("checking deleted worker", "worker", sessionID, "err", err)
 		return
 	}
 	for _, item := range items {
-		if item.AgentID == agentID && item.Studio == nil {
-			s.finishWorker(item.ID, item.BotID, agentID, "Worker deleted", "")
+		if item.SessionID == sessionID && item.Studio == nil {
+			s.finishWorker(item.ID, item.BotID, sessionID, "Worker deleted", "")
 		}
 	}
 }
@@ -161,21 +161,21 @@ func (s *Service) recoverWorkers() {
 		return
 	}
 	for _, it := range items {
-		if it.AgentID == "" || it.Studio != nil || it.AssigneeType != "bot" {
+		if it.SessionID == "" || it.Studio != nil || it.AssigneeType != "bot" {
 			continue
 		}
-		a, found, err := s.deps.Store.GetAgent(it.AgentID)
+		a, found, err := s.deps.Store.GetSession(it.SessionID)
 		if err != nil {
-			slog.Error("loading worker", "worker", it.AgentID, "err", err)
+			slog.Error("loading worker", "worker", it.SessionID, "err", err)
 			continue
 		}
 		if !found {
-			s.finishWorker(it.ID, it.BotID, it.AgentID, "Worker unavailable after restart", "")
+			s.finishWorker(it.ID, it.BotID, it.SessionID, "Worker unavailable after restart", "")
 			continue
 		}
 		if a.Labels["kaji.bot_item_id"] != it.ID || a.Labels["kaji.bot_id"] != it.BotID || workerBusy(a) {
 			continue
 		}
-		s.handleWorkerTurnSettled(agent.TurnSettled{Agent: a})
+		s.handleWorkerTurnSettled(session.TurnSettled{Session: a})
 	}
 }

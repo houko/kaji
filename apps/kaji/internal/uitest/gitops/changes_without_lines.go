@@ -52,7 +52,7 @@ func ChangesWithoutLines(t *testing.T) {
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
 		Cwd:           repo,
 		Title:         "Update the chart",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Update the chart"},
+		InitialSession:  &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Update the chart"},
 		InitialPrompt: "Summarize this workspace",
 	})
 	if err != nil || res.Agent == nil {

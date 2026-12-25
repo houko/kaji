@@ -175,12 +175,12 @@ func maskedInput(cx *core.Scope, id string, label func() string, password *core.
 	}
 }
 
-// agentMoveDialog is the Continue on host sheet (T3 Code "Continue on another machine", Cindy "Copy to another computer"): pick a connected host and move or copy, see what the move carries and what blocks it, then follow the transfer to its receipt.
-func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
-	mv := app.AgentMove
-	move := func() *protocol.AgentMoveSnapshot {
+// sessionMoveDialog is the Continue on host sheet (T3 Code "Continue on another machine", Cindy "Copy to another computer"): pick a connected host and move or copy, see what the move carries and what blocks it, then follow the transfer to its receipt.
+func sessionMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
+	mv := app.SessionMove
+	move := func() *protocol.SessionMoveSnapshot {
 		m := mv.Move.Get()
-		if m == nil || m.AgentID != mv.AgentID.Get() {
+		if m == nil || m.SessionID != mv.SessionID.Get() {
 			return nil
 		}
 		return m
@@ -197,12 +197,12 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return ""
 	}
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return agentMoveSheet(cx, app, move, hostName)
+		return sessionMoveSheet(cx, app, move, hostName)
 	}
 	return motion.Dialog{
-		TestID:    "agent-move-dialog",
-		Open:      func() bool { return mv.AgentID.Get() != "" },
-		TitleFunc: func() string { return locales.AgentMoveTitle(cx) },
+		TestID:    "session-move-dialog",
+		Open:      func() bool { return mv.SessionID.Get() != "" },
+		TitleFunc: func() string { return locales.SessionMoveTitle(cx) },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(460), core.Pt(520)),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
@@ -215,8 +215,8 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					core.Show{
 						When: func() bool { return move() != nil },
-						Then: func(cx *core.Scope) core.Node { return agentMoveProgress(cx, app, move) },
-						Else: func(cx *core.Scope) core.Node { return agentMoveForm(cx, app, hostName) },
+						Then: func(cx *core.Scope) core.Node { return sessionMoveProgress(cx, app, move) },
+						Else: func(cx *core.Scope) core.Node { return sessionMoveForm(cx, app, hostName) },
 					},
 				},
 			},
@@ -232,9 +232,9 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 							OnPress:  mv.Close,
 						},
 						motion.Action{
-							TestID: "agent-move-start",
+							TestID: "session-move-start",
 							TextFunc: func() string {
-								return agentMoveStartText(cx, mv.Mode.Get() == protocol.AgentMoveModeCopy, hostName())
+								return sessionMoveStartText(cx, mv.Mode.Get() == protocol.SessionMoveModeCopy, hostName())
 							},
 							Icon:     lucide.ArrowRightLeft,
 							Variant:  ui.ButtonPrimary,
@@ -244,53 +244,56 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 				Else: func(cx *core.Scope) core.Node {
-					m := func() protocol.AgentMoveSnapshot {
+					m := func() protocol.SessionMoveSnapshot {
 						if p := move(); p != nil {
 							return *p
 						}
-						return protocol.AgentMoveSnapshot{}
+						return protocol.SessionMoveSnapshot{}
 					}
 					return core.Group{
 						core.Show{
 							When: func() bool { return m().Cancelable() },
 							Then: func(cx *core.Scope) core.Node {
 								return motion.Action{
-									TestID:   "agent-move-cancel",
-									TextFunc: func() string { return locales.AgentMoveCancel(cx) },
+									TestID:   "session-move-cancel",
+									TextFunc: func() string { return locales.SessionMoveCancel(cx) },
 									Variant:  ui.ButtonSecondary,
 									OnPress:  mv.Cancel,
 								}
 							},
 						},
 						core.Show{
-							When: func() bool { p := m().Phase; return p == protocol.AgentMoveFailed || p == protocol.AgentMoveCanceled },
+							When: func() bool {
+								p := m().Phase
+								return p == protocol.SessionMoveFailed || p == protocol.SessionMoveCanceled
+							},
 							Then: func(cx *core.Scope) core.Node {
 								return motion.Action{
-									TestID:   "agent-move-retry",
-									TextFunc: func() string { return locales.AgentMoveRetry(cx) },
+									TestID:   "session-move-retry",
+									TextFunc: func() string { return locales.SessionMoveRetry(cx) },
 									Variant:  ui.ButtonSecondary,
 									OnPress:  mv.Retry,
 								}
 							},
 						},
 						core.Show{
-							When: func() bool { return m().Phase == protocol.AgentMoveDone && m().Result != nil },
+							When: func() bool { return m().Phase == protocol.SessionMoveDone && m().Result != nil },
 							Then: func(cx *core.Scope) core.Node {
 								return motion.Action{
-									TestID:   "agent-move-open",
-									TextFunc: func() string { return locales.AgentMoveOpen(cx, m().HostName) },
+									TestID:   "session-move-open",
+									TextFunc: func() string { return locales.SessionMoveOpen(cx, m().HostName) },
 									Icon:     lucide.ExternalLink,
 									Variant:  ui.ButtonSecondary,
 									OnPress: func() {
 										if r := m().Result; r != nil {
-											mv.OpenMovedAgent(r.ServerID, r.AgentID)
+											mv.OpenMovedSession(r.ServerID, r.SessionID)
 										}
 									},
 								}
 							},
 						},
 						motion.Action{
-							TestID:   "agent-move-close",
+							TestID:   "session-move-close",
 							TextFunc: func() string { return locales.ActionClose(cx) },
 							Variant:  ui.ButtonPrimary,
 							OnPress:  mv.Close,
@@ -302,37 +305,37 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// agentMoveStartText names the button that starts a move or a copy to host.
-func agentMoveStartText(cx *core.Scope, copies bool, host string) string {
+// sessionMoveStartText names the button that starts a move or a copy to host.
+func sessionMoveStartText(cx *core.Scope, copies bool, host string) string {
 	if copies {
-		return locales.AgentMoveStartCopy(cx, host)
+		return locales.SessionMoveStartCopy(cx, host)
 	}
-	return locales.AgentMoveStartMove(cx, host)
+	return locales.SessionMoveStartMove(cx, host)
 }
 
-// agentMoveCounts reports whether e has anything to count, which a checkout that could not be read (not a repository) has not.
-func agentMoveCounts(e protocol.AgentMoveEstimate) bool {
+// sessionMoveCounts reports whether e has anything to count, which a checkout that could not be read (not a repository) has not.
+func sessionMoveCounts(e protocol.SessionMoveEstimate) bool {
 	return e.Files > 0 || e.Bytes > 0 || len(e.Blockers) == 0
 }
 
-// agentMoveSummary says how much a move carries.
-func agentMoveSummary(cx *core.Scope, e protocol.AgentMoveEstimate) string {
-	parts := []string{locales.AgentMoveFiles(cx, e.Files), state.FormatBytes(uint64(max(e.Bytes, 0)))}
+// sessionMoveSummary says how much a move carries.
+func sessionMoveSummary(cx *core.Scope, e protocol.SessionMoveEstimate) string {
+	parts := []string{locales.SessionMoveFiles(cx, e.Files), state.FormatBytes(uint64(max(e.Bytes, 0)))}
 	if e.Commits > 0 {
-		parts = append(parts, locales.AgentMoveCommits(cx, e.Commits))
+		parts = append(parts, locales.SessionMoveCommits(cx, e.Commits))
 	}
 	return strings.Join(parts, " · ")
 }
 
-// agentMoveForm picks the destination and mode and shows the estimate with what blocks the move.
-func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) core.Node {
+// sessionMoveForm picks the destination and mode and shows the estimate with what blocks the move.
+func sessionMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) core.Node {
 	colors := ui.ColorsOf(cx)
-	mv := app.AgentMove
-	est := func() protocol.AgentMoveEstimate {
+	mv := app.SessionMove
+	est := func() protocol.SessionMoveEstimate {
 		if e := mv.Estimate.Get(); e != nil {
 			return *e
 		}
-		return protocol.AgentMoveEstimate{}
+		return protocol.SessionMoveEstimate{}
 	}
 	return core.View{
 		Style: core.Style{Gap: 14},
@@ -340,12 +343,12 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 			core.Show{
 				When: func() bool { return len(mv.Hosts()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return theme.Textf(func() string { return locales.AgentMoveNoHosts(cx) }, 12.5, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.SessionMoveNoHosts(cx) }, 12.5, ui.Regular, colors.Muted)
 				},
 				Else: func(cx *core.Scope) core.Node {
-					return modalField(cx, func() string { return locales.AgentMoveHost(cx) }, "",
+					return modalField(cx, func() string { return locales.SessionMoveHost(cx) }, "",
 						motion.Select[string]{
-							TestID:   "agent-move-host",
+							TestID:   "session-move-host",
 							Value:    mv.HostID.Get,
 							OnChange: mv.SetHost,
 							OptionsFunc: func() []ui.Option[string] {
@@ -353,9 +356,9 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 								for _, h := range mv.Hosts() {
 									label := h.Name
 									if h.Status != "online" {
-										label = locales.AgentMoveHostOffline(cx, h.Name)
+										label = locales.SessionMoveHostOffline(cx, h.Name)
 									}
-									opts = append(opts, ui.Option[string]{Value: h.ID, Label: label, TestID: "agent-move-host-" + h.ID})
+									opts = append(opts, ui.Option[string]{Value: h.ID, Label: label, TestID: "session-move-host-" + h.ID})
 								}
 								return opts
 							},
@@ -366,21 +369,21 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 				Style: core.Style{Gap: 6},
 				Children: []core.Node{
 					motion.Tabs[string]{
-						TestID:    "agent-move-mode",
-						LabelFunc: func() string { return locales.AgentMoveTitle(cx) },
+						TestID:    "session-move-mode",
+						LabelFunc: func() string { return locales.SessionMoveTitle(cx) },
 						Equal:     true,
 						Value:     mv.Mode.Get,
 						OnChange:  mv.Mode.Set,
 						Options: []ui.Option[string]{
-							{Value: protocol.AgentMoveModeMove, LabelFunc: func() string { return locales.AgentMoveModeMove(cx) }, TestID: "agent-move-mode-move"},
-							{Value: protocol.AgentMoveModeCopy, LabelFunc: func() string { return locales.AgentMoveModeCopy(cx) }, TestID: "agent-move-mode-copy"},
+							{Value: protocol.SessionMoveModeMove, LabelFunc: func() string { return locales.SessionMoveModeMove(cx) }, TestID: "session-move-mode-move"},
+							{Value: protocol.SessionMoveModeCopy, LabelFunc: func() string { return locales.SessionMoveModeCopy(cx) }, TestID: "session-move-mode-copy"},
 						},
 					},
 					theme.Textf(func() string {
-						if mv.Mode.Get() == protocol.AgentMoveModeCopy {
-							return locales.AgentMoveModeCopyHint(cx)
+						if mv.Mode.Get() == protocol.SessionMoveModeCopy {
+							return locales.SessionMoveModeCopyHint(cx)
 						}
-						return locales.AgentMoveModeMoveHint(cx)
+						return locales.SessionMoveModeMoveHint(cx)
 					}, 12, ui.Regular, colors.Muted),
 				},
 			},
@@ -391,7 +394,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
 							ui.Spinner{Size: 12},
-							theme.Textf(func() string { return locales.AgentMoveEstimating(cx) }, 12.5, ui.Regular, colors.Muted),
+							theme.Textf(func() string { return locales.SessionMoveEstimating(cx) }, 12.5, ui.Regular, colors.Muted),
 						},
 					}
 				},
@@ -406,18 +409,18 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 				When: func() bool { return mv.Estimate.Get() != nil },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						TestID: "agent-move-estimate",
+						TestID: "session-move-estimate",
 						Style:  core.Style{Gap: 8, Padding: core.All(12), CornerRadius: 8, BorderWidth: 1},
 						StyleFunc: func() core.Style {
 							return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 						},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return agentMoveCounts(est()) },
+								When: func() bool { return sessionMoveCounts(est()) },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
-										TestID:      "agent-move-summary",
-										ContentFunc: func() string { return agentMoveSummary(cx, est()) },
+										TestID:      "session-move-summary",
+										ContentFunc: func() string { return sessionMoveSummary(cx, est()) },
 										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									}
@@ -432,13 +435,13 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 											core.Show{
 												When: func() bool { return est().Branch != "" },
 												Then: func(cx *core.Scope) core.Node {
-													return agentMoveFact(cx, lucide.GitBranch, func() string { return est().Branch })
+													return sessionMoveFact(cx, lucide.GitBranch, func() string { return est().Branch })
 												},
 											},
 											core.Show{
 												When: func() bool { return est().Project != "" },
 												Then: func(cx *core.Scope) core.Node {
-													return agentMoveFact(cx, lucide.FolderGit2, func() string { return locales.AgentMoveProject(cx, est().Project) })
+													return sessionMoveFact(cx, lucide.FolderGit2, func() string { return locales.SessionMoveProject(cx, est().Project) })
 												},
 											},
 										},
@@ -448,23 +451,23 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 							core.Show{
 								When: func() bool { return len(est().Skipped) > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return theme.Textf(func() string { return locales.AgentMoveSkipped(cx, len(est().Skipped)) }, 12, ui.Regular, colors.Muted)
+									return theme.Textf(func() string { return locales.SessionMoveSkipped(cx, len(est().Skipped)) }, 12, ui.Regular, colors.Muted)
 								},
 							},
-							core.Each(func() []protocol.AgentMoveBlocker { return est().Blockers }, func(b protocol.AgentMoveBlocker) string { return b.Code },
-								func(cx *core.Scope, item func() protocol.AgentMoveBlocker, _ func() int) core.Node {
+							core.Each(func() []protocol.SessionMoveBlocker { return est().Blockers }, func(b protocol.SessionMoveBlocker) string { return b.Code },
+								func(cx *core.Scope, item func() protocol.SessionMoveBlocker, _ func() int) core.Node {
 									return core.View{
-										TestID: "agent-move-blocker-" + item().Code,
+										TestID: "session-move-blocker-" + item().Code,
 										Style:  core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 6},
 										Children: []core.Node{
 											theme.Icon(lucide.CircleAlert, 13, func() core.Color {
-												if item().Code == protocol.AgentMoveBlockProjectMissing {
+												if item().Code == protocol.SessionMoveBlockProjectMissing {
 													return colors.Muted()
 												}
 												return colors.Danger()
 											}),
 											core.Text{
-												ContentFunc: func() string { return agentMoveBlockerText(cx, est(), item(), hostName()) },
+												ContentFunc: func() string { return sessionMoveBlockerText(cx, est(), item(), hostName()) },
 												Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
 												StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 											},
@@ -472,13 +475,13 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 									}
 								}),
 							core.Show{
-								When: func() bool { return est().HasBlocker(protocol.AgentMoveBlockProjectMissing) },
+								When: func() bool { return est().HasBlocker(protocol.SessionMoveBlockProjectMissing) },
 								Then: func(cx *core.Scope) core.Node {
 									return motion.Checkbox{
-										TestID:   "agent-move-add-project",
+										TestID:   "session-move-add-project",
 										Checked:  mv.AddProject.Get,
 										OnChange: mv.AddProject.Set,
-										TextFunc: func() string { return locales.AgentMoveAddProject(cx, hostName()) },
+										TextFunc: func() string { return locales.SessionMoveAddProject(cx, hostName()) },
 									}
 								},
 							},
@@ -490,7 +493,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 	}
 }
 
-func agentMoveFact(cx *core.Scope, icon func() *core.SVG, text func() string) core.Node {
+func sessionMoveFact(cx *core.Scope, icon func() *core.SVG, text func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
@@ -501,59 +504,59 @@ func agentMoveFact(cx *core.Scope, icon func() *core.SVG, text func() string) co
 	}
 }
 
-// agentMoveBlockerText says why an agent cannot move, in the user's language.
-func agentMoveBlockerText(cx *core.Scope, est protocol.AgentMoveEstimate, b protocol.AgentMoveBlocker, host string) string {
+// sessionMoveBlockerText says why a session cannot move, in the user's language.
+func sessionMoveBlockerText(cx *core.Scope, est protocol.SessionMoveEstimate, b protocol.SessionMoveBlocker, host string) string {
 	switch b.Code {
-	case protocol.AgentMoveBlockBusy:
-		return locales.AgentMoveBlockBusy(cx)
-	case protocol.AgentMoveBlockMoved:
-		return locales.AgentMoveBlockMoved(cx, b.Detail)
-	case protocol.AgentMoveBlockNotRepo:
-		return locales.AgentMoveBlockNotRepo(cx)
-	case protocol.AgentMoveBlockNoRemote:
-		return locales.AgentMoveBlockNoRemote(cx)
-	case protocol.AgentMoveBlockLFS:
-		return locales.AgentMoveBlockLFS(cx)
-	case protocol.AgentMoveBlockSubmodules:
-		return locales.AgentMoveBlockSubmodules(cx)
-	case protocol.AgentMoveBlockConflicts:
-		return locales.AgentMoveBlockConflicts(cx)
-	case protocol.AgentMoveBlockTooLarge:
-		return locales.AgentMoveBlockTooLarge(cx, state.FormatBytes(uint64(max(est.Bytes, 0))), state.FormatBytes(uint64(est.LimitBytes)))
-	case protocol.AgentMoveBlockTooManyFiles:
-		return locales.AgentMoveBlockTooManyFiles(cx, locales.AgentMoveFiles(cx, est.Files), strconv.Itoa(est.LimitFiles))
-	case protocol.AgentMoveBlockHostOffline:
-		return locales.AgentMoveBlockHostOffline(cx, host)
-	case protocol.AgentMoveBlockProviderMissing:
-		return locales.AgentMoveBlockProviderMissing(cx, b.Detail, host)
-	case protocol.AgentMoveBlockProjectMissing:
-		return locales.AgentMoveBlockProjectMissing(cx, host)
-	case protocol.AgentMoveBlockBranchDiverged:
-		return locales.AgentMoveBlockBranchDiverged(cx, b.Detail, host)
+	case protocol.SessionMoveBlockBusy:
+		return locales.SessionMoveBlockBusy(cx)
+	case protocol.SessionMoveBlockMoved:
+		return locales.SessionMoveBlockMoved(cx, b.Detail)
+	case protocol.SessionMoveBlockNotRepo:
+		return locales.SessionMoveBlockNotRepo(cx)
+	case protocol.SessionMoveBlockNoRemote:
+		return locales.SessionMoveBlockNoRemote(cx)
+	case protocol.SessionMoveBlockLFS:
+		return locales.SessionMoveBlockLFS(cx)
+	case protocol.SessionMoveBlockSubmodules:
+		return locales.SessionMoveBlockSubmodules(cx)
+	case protocol.SessionMoveBlockConflicts:
+		return locales.SessionMoveBlockConflicts(cx)
+	case protocol.SessionMoveBlockTooLarge:
+		return locales.SessionMoveBlockTooLarge(cx, state.FormatBytes(uint64(max(est.Bytes, 0))), state.FormatBytes(uint64(est.LimitBytes)))
+	case protocol.SessionMoveBlockTooManyFiles:
+		return locales.SessionMoveBlockTooManyFiles(cx, locales.SessionMoveFiles(cx, est.Files), strconv.Itoa(est.LimitFiles))
+	case protocol.SessionMoveBlockHostOffline:
+		return locales.SessionMoveBlockHostOffline(cx, host)
+	case protocol.SessionMoveBlockProviderMissing:
+		return locales.SessionMoveBlockProviderMissing(cx, b.Detail, host)
+	case protocol.SessionMoveBlockProjectMissing:
+		return locales.SessionMoveBlockProjectMissing(cx, host)
+	case protocol.SessionMoveBlockBranchDiverged:
+		return locales.SessionMoveBlockBranchDiverged(cx, b.Detail, host)
 	}
 	return b.Detail
 }
 
-// agentMovePhase says what a move is doing.
-func agentMovePhase(cx *core.Scope, s protocol.AgentMoveSnapshot) string {
+// sessionMovePhase says what a move is doing.
+func sessionMovePhase(cx *core.Scope, s protocol.SessionMoveSnapshot) string {
 	switch s.Phase {
-	case protocol.AgentMovePreparing:
-		return locales.AgentMovePreparing(cx)
-	case protocol.AgentMoveSending:
-		return locales.AgentMoveSending(cx, s.HostName)
-	case protocol.AgentMoveImporting:
-		return locales.AgentMoveImporting(cx, s.HostName)
-	case protocol.AgentMoveDone:
-		return locales.AgentMoveDone(cx, s.HostName)
-	case protocol.AgentMoveCanceled:
-		return locales.AgentMoveCanceled(cx)
+	case protocol.SessionMovePreparing:
+		return locales.SessionMovePreparing(cx)
+	case protocol.SessionMoveSending:
+		return locales.SessionMoveSending(cx, s.HostName)
+	case protocol.SessionMoveImporting:
+		return locales.SessionMoveImporting(cx, s.HostName)
+	case protocol.SessionMoveDone:
+		return locales.SessionMoveDone(cx, s.HostName)
+	case protocol.SessionMoveCanceled:
+		return locales.SessionMoveCanceled(cx)
 	}
-	return locales.AgentMoveFailed(cx)
+	return locales.SessionMoveFailed(cx)
 }
 
-// agentMovePercent is how much of a move has been sent.
-func agentMovePercent(s protocol.AgentMoveSnapshot) float32 {
-	if s.Phase == protocol.AgentMoveDone {
+// sessionMovePercent is how much of a move has been sent.
+func sessionMovePercent(s protocol.SessionMoveSnapshot) float32 {
+	if s.Phase == protocol.SessionMoveDone {
 		return 100
 	}
 	if s.TotalBytes <= 0 {
@@ -562,45 +565,45 @@ func agentMovePercent(s protocol.AgentMoveSnapshot) float32 {
 	return 100 * float32(s.SentBytes) / float32(s.TotalBytes)
 }
 
-// agentMoveUncounted reports whether a move is in a phase whose length is not known.
-func agentMoveUncounted(s protocol.AgentMoveSnapshot) bool {
-	return s.Phase == protocol.AgentMovePreparing || s.Phase == protocol.AgentMoveImporting
+// sessionMoveUncounted reports whether a move is in a phase whose length is not known.
+func sessionMoveUncounted(s protocol.SessionMoveSnapshot) bool {
+	return s.Phase == protocol.SessionMovePreparing || s.Phase == protocol.SessionMoveImporting
 }
 
-// agentMoveSpeed says how much has been sent, and how fast.
-func agentMoveSpeed(cx *core.Scope, s protocol.AgentMoveSnapshot) string {
-	return locales.AgentMoveProgress(cx, state.FormatBytes(uint64(s.SentBytes)), state.FormatBytes(uint64(s.TotalBytes)), state.FormatBytes(uint64(s.BytesPerSec)))
+// sessionMoveSpeed says how much has been sent, and how fast.
+func sessionMoveSpeed(cx *core.Scope, s protocol.SessionMoveSnapshot) string {
+	return locales.SessionMoveProgress(cx, state.FormatBytes(uint64(s.SentBytes)), state.FormatBytes(uint64(s.TotalBytes)), state.FormatBytes(uint64(s.BytesPerSec)))
 }
 
-// agentMoveProgress follows a running move ("X / Y · avg Z/s", Cindy task migration) to its receipt or failure.
-func agentMoveProgress(cx *core.Scope, app *state.AppState, move func() *protocol.AgentMoveSnapshot) core.Node {
+// sessionMoveProgress follows a running move ("X / Y · avg Z/s", Cindy task migration) to its receipt or failure.
+func sessionMoveProgress(cx *core.Scope, app *state.AppState, move func() *protocol.SessionMoveSnapshot) core.Node {
 	colors := ui.ColorsOf(cx)
-	m := func() protocol.AgentMoveSnapshot {
+	m := func() protocol.SessionMoveSnapshot {
 		if p := move(); p != nil {
 			return *p
 		}
-		return protocol.AgentMoveSnapshot{}
+		return protocol.SessionMoveSnapshot{}
 	}
 	return core.View{
-		TestID: "agent-move-progress",
+		TestID: "session-move-progress",
 		Style:  core.Style{Gap: 10},
 		Children: []core.Node{
 			core.Text{
-				TestID:      "agent-move-phase",
-				ContentFunc: func() string { return agentMovePhase(cx, m()) },
+				TestID:      "session-move-phase",
+				ContentFunc: func() string { return sessionMovePhase(cx, m()) },
 				Style:       core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold},
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 			},
 			ui.Progress{
-				TestID:        "agent-move-bar",
-				Value:         func() float32 { return agentMovePercent(m()) },
-				Indeterminate: func() bool { return agentMoveUncounted(m()) },
-				LabelFunc:     func() string { return locales.AgentMoveTitle(cx) },
+				TestID:        "session-move-bar",
+				Value:         func() float32 { return sessionMovePercent(m()) },
+				Indeterminate: func() bool { return sessionMoveUncounted(m()) },
+				LabelFunc:     func() string { return locales.SessionMoveTitle(cx) },
 			},
 			core.Show{
 				When: func() bool { return m().TotalBytes > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return theme.Textf(func() string { return agentMoveSpeed(cx, m()) }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return sessionMoveSpeed(cx, m()) }, 12, ui.Regular, colors.Muted)
 				},
 			},
 			core.Show{
@@ -612,26 +615,26 @@ func agentMoveProgress(cx *core.Scope, app *state.AppState, move func() *protoco
 			core.Show{
 				When: func() bool { return m().Result != nil },
 				Then: func(cx *core.Scope) core.Node {
-					res := func() protocol.AgentImportResult {
+					res := func() protocol.SessionImportResult {
 						if r := m().Result; r != nil {
 							return *r
 						}
-						return protocol.AgentImportResult{}
+						return protocol.SessionImportResult{}
 					}
 					return core.View{
-						TestID: "agent-move-receipt",
+						TestID: "session-move-receipt",
 						Style:  core.Style{Gap: 6},
 						Children: []core.Node{
-							agentMoveFact(cx, lucide.GitBranch, func() string { return locales.AgentMoveDoneBranch(cx, res().Branch) }),
+							sessionMoveFact(cx, lucide.GitBranch, func() string { return locales.SessionMoveDoneBranch(cx, res().Branch) }),
 							core.Show{
 								When: func() bool { return len(res().Skipped) > 0 },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 2},
 										Children: []core.Node{
-											theme.Textf(func() string { return locales.AgentMoveSkipped(cx, len(res().Skipped)) }, 12, ui.Medium, colors.Muted),
-											core.Each(func() []protocol.AgentMoveSkipped { return res().Skipped }, func(s protocol.AgentMoveSkipped) string { return s.Path },
-												func(cx *core.Scope, item func() protocol.AgentMoveSkipped, _ func() int) core.Node {
+											theme.Textf(func() string { return locales.SessionMoveSkipped(cx, len(res().Skipped)) }, 12, ui.Medium, colors.Muted),
+											core.Each(func() []protocol.SessionMoveSkipped { return res().Skipped }, func(s protocol.SessionMoveSkipped) string { return s.Path },
+												func(cx *core.Scope, item func() protocol.SessionMoveSkipped, _ func() int) core.Node {
 													return theme.Textf(func() string { return item().Path + " · " + item().Reason }, 11.5, ui.Regular, colors.Muted)
 												}),
 										},

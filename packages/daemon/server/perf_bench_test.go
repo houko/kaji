@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -79,14 +79,14 @@ func newBenchDaemon(b *testing.B) *Daemon {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = st.Close() })
-	am, err := agent.NewManager(st, providers.NewRegistry(cfgMgr.Config()))
+	am, err := session.NewManager(st, providers.NewRegistry(cfgMgr.Config()))
 	if err != nil {
 		b.Fatal(err)
 	}
 	return &Daemon{
 		cfgMgr:     cfgMgr,
 		store:      st,
-		agents:     am,
+		sessions:   am,
 		hub:        hub.NewManager(st),
 		secrets:    secrets.NewService(st, home),
 		listenAddr: "127.0.0.1:6767",
@@ -122,19 +122,19 @@ func BenchmarkBroadcastSessionEvent_AllClients(b *testing.B) {
 		b.Run(fmt.Sprintf("clients=%d", n), func(b *testing.B) {
 			d := newBenchDaemon(b)
 			registerBenchClients(b, d, n, false)
-			ev := protocol.AgentSnapshot{
-				ID:          "ag-bench-1",
+			ev := protocol.SessionSnapshot{
+				ID:          "se-bench-1",
 				WorkspaceID: "ws-bench-1",
 				Title:       "Refactor websocket hub fanout",
 				Provider:    "claude",
 				Model:       "claude-opus-4-6",
-				Status:      protocol.AgentStatusRunning,
+				Status:      protocol.SessionStatusRunning,
 				UpdatedAt:   time.Now().UTC(),
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				d.broadcastSessionEvent(protocol.MsgAgentUpdateEvent, ev)
+				d.broadcastSessionEvent(protocol.MsgSessionUpdateEvent, ev)
 			}
 		})
 	}
@@ -143,16 +143,16 @@ func BenchmarkBroadcastSessionEvent_AllClients(b *testing.B) {
 func BenchmarkBroadcastSessionEvent_OwnedSubscriptions_Selective(b *testing.B) {
 	d := newBenchDaemon(b)
 	clients := registerBenchClients(b, d, 500, true)
-	// Only 2 of 500 clients subscribe to ag-hot; the other 498 subscribe to other agents.
+	// Only 2 of 500 clients subscribe to se-hot; the other 498 subscribe to other sessions.
 	for i, c := range clients {
 		if i < 2 {
-			c.subs.addTimeline([]string{"ag-hot"})
+			c.subs.addTimeline([]string{"se-hot"})
 		} else {
-			c.subs.addTimeline([]string{fmt.Sprintf("ag-other-%d", i)})
+			c.subs.addTimeline([]string{fmt.Sprintf("se-other-%d", i)})
 		}
 	}
-	ev := protocol.AgentStreamEvent{
-		AgentID:   "ag-hot",
+	ev := protocol.SessionStreamEvent{
+		SessionID: "se-hot",
 		TurnID:    "turn-1",
 		Type:      protocol.StreamTimeline,
 		Delta:     "Streaming assistant output chunk with realistic markdown payload.",
@@ -161,7 +161,7 @@ func BenchmarkBroadcastSessionEvent_OwnedSubscriptions_Selective(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
+		d.broadcastSessionEvent(protocol.MsgSessionStreamEvent, ev)
 	}
 }
 
@@ -169,10 +169,10 @@ func BenchmarkBroadcastSessionEvent_OwnedSubscriptions_ZeroSubscribers(b *testin
 	d := newBenchDaemon(b)
 	clients := registerBenchClients(b, d, 500, true)
 	for i, c := range clients {
-		c.subs.addTimeline([]string{fmt.Sprintf("ag-other-%d", i)})
+		c.subs.addTimeline([]string{fmt.Sprintf("se-other-%d", i)})
 	}
-	ev := protocol.AgentStreamEvent{
-		AgentID:   "ag-unwatched",
+	ev := protocol.SessionStreamEvent{
+		SessionID: "se-unwatched",
 		TurnID:    "turn-1",
 		Type:      protocol.StreamTimeline,
 		Delta:     "Streaming assistant output chunk nobody is currently watching.",
@@ -181,14 +181,14 @@ func BenchmarkBroadcastSessionEvent_OwnedSubscriptions_ZeroSubscribers(b *testin
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
+		d.broadcastSessionEvent(protocol.MsgSessionStreamEvent, ev)
 	}
 }
 
 func BenchmarkBroadcastSessionEvent_NoClients(b *testing.B) {
 	d := newBenchDaemon(b)
-	ev := protocol.AgentStreamEvent{
-		AgentID:   "ag-solo",
+	ev := protocol.SessionStreamEvent{
+		SessionID: "se-solo",
 		TurnID:    "turn-1",
 		Type:      protocol.StreamTimeline,
 		Delta:     "Streaming delta when no clients are connected.",
@@ -197,7 +197,7 @@ func BenchmarkBroadcastSessionEvent_NoClients(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
+		d.broadcastSessionEvent(protocol.MsgSessionStreamEvent, ev)
 	}
 }
 
@@ -210,7 +210,7 @@ func BenchmarkSendSessionReply_LargePayload(b *testing.B) {
 	now := time.Now().UTC()
 	for i := range rows {
 		rows[i] = protocol.TimelineRow{
-			AgentID:   "ag-1",
+			SessionID: "se-1",
 			Epoch:     1,
 			Sequence:  int64(i + 1),
 			Timestamp: now,
@@ -223,7 +223,7 @@ func BenchmarkSendSessionReply_LargePayload(b *testing.B) {
 		}
 	}
 	resp := protocol.FetchTimelineResponse{
-		AgentID:      "ag-1",
+		SessionID:    "se-1",
 		Epoch:        1,
 		Rows:         rows,
 		HasMore:      true,
@@ -237,26 +237,26 @@ func BenchmarkSendSessionReply_LargePayload(b *testing.B) {
 	}
 }
 
-func BenchmarkDispatchAgentAttention(b *testing.B) {
+func BenchmarkDispatchSessionAttention(b *testing.B) {
 	d := newBenchDaemon(b)
 	clients := registerBenchClients(b, d, 200, false)
 	now := time.Now().UTC()
 	for i, c := range clients {
 		c.mu.Lock()
 		c.presence = &protocol.ClientHeartbeat{
-			AppVisible:     i%2 == 0,
-			LastActivityAt: now.Add(-time.Duration(i) * time.Second),
-			FocusedAgentID: fmt.Sprintf("ag-other-%d", i),
+			AppVisible:       i%2 == 0,
+			LastActivityAt:   now.Add(-time.Duration(i) * time.Second),
+			FocusedSessionID: fmt.Sprintf("se-other-%d", i),
 		}
 		c.mu.Unlock()
 	}
-	sig := agent.AttentionSignal{
-		Agent: protocol.AgentSnapshot{
-			ID:          "ag-attn-1",
+	sig := session.AttentionSignal{
+		Session: protocol.SessionSnapshot{
+			ID:          "se-attn-1",
 			WorkspaceID: "ws-attn-1",
 			Title:       "Finish migration",
 			Provider:    "claude",
-			Status:      protocol.AgentStatusIdle,
+			Status:      protocol.SessionStatusIdle,
 		},
 		Reason:  protocol.AttentionPermission,
 		Message: "Run go test ./...",
@@ -264,11 +264,11 @@ func BenchmarkDispatchAgentAttention(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		d.dispatchAgentAttention(sig)
+		d.dispatchSessionAttention(sig)
 	}
 }
 
-func makeBenchDirectoryData(nProj, nWS, nAgents int) ([]protocol.Project, []protocol.Workspace, []protocol.AgentSnapshot) {
+func makeBenchDirectoryData(nProj, nWS, nSessions int) ([]protocol.Project, []protocol.Workspace, []protocol.SessionSnapshot) {
 	now := time.Now().UTC()
 	projects := make([]protocol.Project, nProj)
 	for i := range projects {
@@ -297,52 +297,52 @@ func makeBenchDirectoryData(nProj, nWS, nAgents int) ([]protocol.Project, []prot
 			UpdatedAt:  now,
 		}
 	}
-	agents := make([]protocol.AgentSnapshot, nAgents)
-	for i := range agents {
-		agents[i] = protocol.AgentSnapshot{
-			ID:          fmt.Sprintf("ag-%04d", i),
+	sessions := make([]protocol.SessionSnapshot, nSessions)
+	for i := range sessions {
+		sessions[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("se-%04d", i),
 			WorkspaceID: fmt.Sprintf("ws-%03d", i%nWS),
-			Title:       fmt.Sprintf("Agent task %04d", i),
+			Title:       fmt.Sprintf("Session task %04d", i),
 			Provider:    "claude",
 			Model:       "claude-opus-4-6",
 			Cwd:         fmt.Sprintf("/workspace/repo-%03d/wt-%03d", i%nProj, i%nWS),
-			Status:      protocol.AgentStatusIdle,
+			Status:      protocol.SessionStatusIdle,
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		}
 	}
-	return projects, workspaces, agents
+	return projects, workspaces, sessions
 }
 
 func BenchmarkDirectoryChanges_Unchanged(b *testing.B) {
-	projects, workspaces, agents := makeBenchDirectoryData(50, 100, 200)
+	projects, workspaces, sessions := makeBenchDirectoryData(50, 100, 200)
 	ds := newDirectorySync()
-	initResp := ds.read(nil, projects, workspaces, agents)
+	initResp := ds.read(nil, projects, workspaces, sessions)
 	cursor := initResp.Cursor
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		resp := ds.read(&cursor, projects, workspaces, agents)
-		if resp.Mode != protocol.DirectoryModeChanges || len(resp.Agents) != 0 {
-			b.Fatalf("unexpected response: mode=%s agents=%d", resp.Mode, len(resp.Agents))
+		resp := ds.read(&cursor, projects, workspaces, sessions)
+		if resp.Mode != protocol.DirectoryModeChanges || len(resp.Sessions) != 0 {
+			b.Fatalf("unexpected response: mode=%s sessions=%d", resp.Mode, len(resp.Sessions))
 		}
 	}
 }
 
 func BenchmarkDirectoryChanges_OneUpdate(b *testing.B) {
-	projects, workspaces, agents := makeBenchDirectoryData(50, 100, 200)
+	projects, workspaces, sessions := makeBenchDirectoryData(50, 100, 200)
 	ds := newDirectorySync()
-	initResp := ds.read(nil, projects, workspaces, agents)
+	initResp := ds.read(nil, projects, workspaces, sessions)
 	cursor := initResp.Cursor
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		agents[0].Title = fmt.Sprintf("Updated title %d", i)
-		resp := ds.read(&cursor, projects, workspaces, agents)
-		if resp.Mode != protocol.DirectoryModeChanges || len(resp.Agents) != 1 {
-			b.Fatalf("unexpected response: mode=%s agents=%d", resp.Mode, len(resp.Agents))
+		sessions[0].Title = fmt.Sprintf("Updated title %d", i)
+		resp := ds.read(&cursor, projects, workspaces, sessions)
+		if resp.Mode != protocol.DirectoryModeChanges || len(resp.Sessions) != 1 {
+			b.Fatalf("unexpected response: mode=%s sessions=%d", resp.Mode, len(resp.Sessions))
 		}
 		cursor = resp.Cursor
 	}
@@ -468,16 +468,16 @@ func TestSinglePassWireParity(t *testing.T) {
 		{"bool_false", false},
 		{"zero_int", 0},
 		{"empty_string", ""},
-		{"struct", protocol.AgentSnapshot{ID: "ag-1", Title: "Hello"}},
+		{"struct", protocol.SessionSnapshot{ID: "se-1", Title: "Hello"}},
 	}
 	for _, tc := range cases {
 		t.Run("event/"+tc.name, func(t *testing.T) {
-			got, err := marshalSessionEvent(protocol.MsgAgentUpdateEvent, tc.data)
+			got, err := marshalSessionEvent(protocol.MsgSessionUpdateEvent, tc.data)
 			if err != nil {
 				t.Fatal(err)
 			}
 			raw, _ := protocol.MarshalSessionPayload(tc.data)
-			smBytes, _ := json.Marshal(protocol.SessionMessage{Type: protocol.MsgAgentUpdateEvent, Data: raw})
+			smBytes, _ := json.Marshal(protocol.SessionMessage{Type: protocol.MsgSessionUpdateEvent, Data: raw})
 			want, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: smBytes})
 			if string(got) != string(want) {
 				t.Fatalf("wire mismatch:\ngot:  %s\nwant: %s", got, want)
@@ -584,11 +584,11 @@ func TestWatcherForgetDirRemovesDescendants(t *testing.T) {
 }
 
 func TestDirectoryTypedHasherCoversAllFields(t *testing.T) {
-	if !projectTypedFast || !workspaceTypedFast || !agentTypedFast {
-		t.Fatalf("typed fast path disabled: project=%v(%d) workspace=%v(%d) agent=%v(%d)",
+	if !projectTypedFast || !workspaceTypedFast || !sessionTypedFast {
+		t.Fatalf("typed fast path disabled: project=%v(%d) workspace=%v(%d) session=%v(%d)",
 			projectTypedFast, reflect.TypeOf(protocol.Project{}).NumField(),
 			workspaceTypedFast, reflect.TypeOf(protocol.Workspace{}).NumField(),
-			agentTypedFast, reflect.TypeOf(protocol.AgentSnapshot{}).NumField())
+			sessionTypedFast, reflect.TypeOf(protocol.SessionSnapshot{}).NumField())
 	}
 	sh := newStructHasher()
 	verifyAllFields := func(name string, zero any, fpFn func(any) valueFingerprint) {
@@ -654,9 +654,9 @@ func TestDirectoryTypedHasherCoversAllFields(t *testing.T) {
 		w := v.(protocol.Workspace)
 		return sh.hashWorkspace(&w)
 	})
-	verifyAllFields("AgentSnapshot", protocol.AgentSnapshot{}, func(v any) valueFingerprint {
-		a := v.(protocol.AgentSnapshot)
-		return sh.hashAgentSnapshot(&a)
+	verifyAllFields("SessionSnapshot", protocol.SessionSnapshot{}, func(v any) valueFingerprint {
+		a := v.(protocol.SessionSnapshot)
+		return sh.hashSessionSnapshot(&a)
 	})
 }
 
@@ -705,6 +705,132 @@ func TestMarshalSessionReplyWireParity(t *testing.T) {
 			}
 			if string(got) != string(want) {
 				t.Fatalf("wire mismatch:\ngot:  %s\nwant: %s", got, want)
+			}
+		})
+	}
+}
+
+func TestMarshalSessionAttentionFramesParity(t *testing.T) {
+	ts := time.Date(2026, 12, 25, 13, 20, 0, 123456000, time.UTC)
+	cases := []struct {
+		name string
+		ev   protocol.SessionAttentionEvent
+	}{
+		{
+			name: "standard_permission",
+			ev: protocol.SessionAttentionEvent{
+				SessionID:   "se-1",
+				WorkspaceID: "ws-1",
+				Reason:      protocol.AttentionPermission,
+				Timestamp:   ts,
+				Notification: protocol.AttentionNotification{
+					Title: "Session needs permission · Finish migration",
+					Body:  "Run go test ./...",
+					Data: map[string]any{
+						"serverId":       "srv-1",
+						"sessionId":      "se-1",
+						"reason":         "permission",
+						"notificationId": "session:se-1",
+						"workspaceId":    "ws-1",
+					},
+				},
+			},
+		},
+		{
+			name: "muted_with_action_and_special_chars",
+			ev: protocol.SessionAttentionEvent{
+				SessionID: "se-2",
+				Reason:    protocol.AttentionFinished,
+				Timestamp: ts,
+				Muted:     true,
+				Notification: protocol.AttentionNotification{
+					Title: `Done "quoted" <tag> & café`,
+					Body:  "line1\nline2",
+					Data: map[string]any{
+						"z": "last",
+						"a": `first <"&>`,
+					},
+					Action: &protocol.NotificationAction{
+						Kind:      protocol.NotificationActionQuestion,
+						RequestID: "q-1",
+						Options:   []string{"Yes", "No"},
+					},
+				},
+			},
+		},
+		{
+			name: "non_string_data_fallback",
+			ev: protocol.SessionAttentionEvent{
+				SessionID: "se-3",
+				Reason:    protocol.AttentionError,
+				Timestamp: ts,
+				Notification: protocol.AttentionNotification{
+					Title: "Error",
+					Body:  "boom",
+					Data: map[string]any{
+						"count": 42,
+						"k":     "v",
+					},
+				},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotNotify, gotSilent, err := marshalSessionAttentionFrames(&tc.ev, true, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			evNotify := tc.ev
+			evNotify.ShouldNotify = true
+			wantNotify, err := marshalSessionEvent(protocol.MsgSessionAttentionEvent, evNotify)
+			if err != nil {
+				t.Fatal(err)
+			}
+			evSilent := tc.ev
+			evSilent.ShouldNotify = false
+			wantSilent, err := marshalSessionEvent(protocol.MsgSessionAttentionEvent, evSilent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(gotNotify) != string(wantNotify) {
+				t.Fatalf("notify wire mismatch:\n got: %s\nwant: %s", gotNotify, wantNotify)
+			}
+			if string(gotSilent) != string(wantSilent) {
+				t.Fatalf("silent wire mismatch:\n got: %s\nwant: %s", gotSilent, wantSilent)
+			}
+		})
+	}
+}
+
+func TestDecodeRequestPathsParity(t *testing.T) {
+	cases := []struct {
+		name   string
+		raw    string
+		wantOK bool
+	}{
+		{"cwd_path", `{"cwd":"/tmp/ws","path":"main.go"}`, true},
+		{"case_insensitive", `{"CWD":"/tmp/ws","RepoRoot":"/tmp/repo","limit":10,"flag":true}`, true},
+		{"empty_obj", `{}`, true},
+		{"paths_array_fallback", `{"dir":"/tmp/ws","paths":["a.go","b.go"]}`, false},
+		{"escaped_fallback", `{"cwd":"/tmp/a\"b"}`, false},
+		{"nested_fallback", `{"cwd":"/tmp/ws","meta":{"x":1}}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := decodeRequestPaths([]byte(tc.raw))
+			if ok != tc.wantOK {
+				t.Fatalf("ok = %v, want %v", ok, tc.wantOK)
+			}
+			if !ok {
+				return
+			}
+			var want requestPaths
+			if err := json.Unmarshal([]byte(tc.raw), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("mismatch:\n got: %+v\nwant: %+v", got, want)
 			}
 		})
 	}

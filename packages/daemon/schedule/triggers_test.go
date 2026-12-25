@@ -113,7 +113,7 @@ func TestWebhookEventsQueueBehindRunningRun(t *testing.T) {
 	sc, err := f.runner.Create(protocol.Schedule{
 		Name: "queue", Prompt: "p", Provider: "demo", Cwd: dir,
 		Webhook: &protocol.ScheduleWebhookTrigger{Events: []string{"pull_request.opened"}},
-		// The gate holds the first run until the test releases it, then skips every run without starting an agent.
+		// The gate holds the first run until the test releases it, then skips every run without starting a session.
 		PreRun: &protocol.ScheduleHook{Command: "while [ ! -f release ]; do sleep 0.05; done; exit 2", TimeoutMs: 15000},
 	})
 	if err != nil {
@@ -167,7 +167,7 @@ func TestQueuedEventSurvivesRestartButStartedRunIsNotReplayed(t *testing.T) {
 		t.Fatalf("enqueue: %v %v", ok, err)
 	}
 
-	r2, err := NewRunner(f.st, f.agents, nil)
+	r2, err := NewRunner(f.st, f.sessions, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,9 +23,9 @@ func deleted(res sql.Result, err error, what, id string) error {
 	return fmt.Errorf("%s %q not found", what, id)
 }
 
-// --- Agent Profiles ---
+// --- Session Profiles ---
 
-func (s *Store) SaveProfile(p protocol.AgentProfile) (protocol.AgentProfile, error) {
+func (s *Store) SaveProfile(p protocol.SessionProfile) (protocol.SessionProfile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p.UpdatedAt = time.Now().UTC()
@@ -34,25 +34,25 @@ func (s *Store) SaveProfile(p protocol.AgentProfile) (protocol.AgentProfile, err
 		return p, err
 	}
 	_, err = s.db.Exec(`
-		INSERT INTO agent_profiles(id, data, updated_at) VALUES (?, ?, ?)
+		INSERT INTO session_profiles(id, data, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
 	`, p.ID, string(b), p.UpdatedAt.UnixNano())
 	return p, err
 }
 
-func (s *Store) ListProfiles() ([]protocol.AgentProfile, error) {
-	rows, err := s.db.Query(`SELECT data FROM agent_profiles ORDER BY updated_at DESC`)
+func (s *Store) ListProfiles() ([]protocol.SessionProfile, error) {
+	rows, err := s.db.Query(`SELECT data FROM session_profiles ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []protocol.AgentProfile
+	var out []protocol.SessionProfile
 	for rows.Next() {
 		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		var p protocol.AgentProfile
+		var p protocol.SessionProfile
 		if json.Unmarshal([]byte(raw), &p) == nil {
 			out = append(out, p)
 		}
@@ -63,7 +63,7 @@ func (s *Store) ListProfiles() ([]protocol.AgentProfile, error) {
 func (s *Store) DeleteProfile(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM agent_profiles WHERE id = ?`, id)
+	_, err := s.db.Exec(`DELETE FROM session_profiles WHERE id = ?`, id)
 	return err
 }
 

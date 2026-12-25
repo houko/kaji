@@ -140,12 +140,12 @@ func BenchmarkExtractJSON_Noisy(b *testing.B) {
 	}
 }
 
-func BenchmarkAgentTitlePrompt(b *testing.B) {
+func BenchmarkSessionTitlePrompt(b *testing.B) {
 	reply := strings.Repeat("Investigated the hot paths in packages/daemon and found several bottlenecks. ", 200)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		out := AgentTitlePrompt("Optimize daemon performance", reply, "Keep it concise.", nil)
+		out := SessionTitlePrompt("Optimize daemon performance", reply, "Keep it concise.", nil)
 		if len(out) == 0 {
 			b.Fatal("empty")
 		}
@@ -174,5 +174,34 @@ func TestReadProjectInstructionsCacheInvalidation(t *testing.T) {
 	}
 	if ins3 := ReadProjectInstructions(dir); ins3[StyleTitle] != "V2 updated" {
 		t.Fatalf("after edit = %v", ins3)
+	}
+}
+
+func TestSessionTitlePromptParity(t *testing.T) {
+	// Verify SessionTitlePrompt produces exact same output as BuildMetadataPrompt + sessionTitleSeed.
+	cases := []struct {
+		prompt, reply, host string
+		proj                ProjectInstructions
+	}{
+		{"Fix bug", "Found root cause in scheduler.", "Keep it short.", nil},
+		{"", "Only reply text", "", ProjectInstructions{StyleTitle: "Custom style"}},
+		{"Only prompt", "", "", nil},
+		{"", "", "", nil},
+		{"Long ASCII", strings.Repeat("abcdefghij", 300), "Host note", nil},
+		{"Long UTF8", strings.Repeat("性能", 1500), "", nil},
+	}
+	for i, tc := range cases {
+		got := SessionTitlePrompt(tc.prompt, tc.reply, tc.host, tc.proj)
+		want := BuildMetadataPrompt(PromptOptions{
+			Contract:         sessionTitleContract,
+			Styles:           sessionTitleStyles,
+			HostInstructions: tc.host,
+			Project:          tc.proj,
+			After:            "Return JSON only with a single field 'title'.",
+			Trailing:         sessionTitleSeed(tc.prompt, tc.reply),
+		})
+		if got != want {
+			t.Fatalf("case %d mismatch:\ngot:\n%s\nwant:\n%s", i, got, want)
+		}
 	}
 }

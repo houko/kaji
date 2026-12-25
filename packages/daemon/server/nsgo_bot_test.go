@@ -75,12 +75,12 @@ func TestNSGoBotFromTheCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.Workspace.ID, Config: protocol.AgentConfig{Provider: id}, Prompt: "Hello"})
+	session, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.Workspace.ID, Config: protocol.SessionConfig{Provider: id}, Prompt: "Hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for {
-		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agent.ID})
+		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: session.ID})
 		if err != nil {
 			t.Fatal(err)
 		}

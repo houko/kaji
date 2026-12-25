@@ -66,20 +66,20 @@ func newWorkspaceRestacksCmd() *cobra.Command {
 	}
 }
 
-// workspaceRestacks collects the restack cards of the workspace's agents, which is where the daemon reports how a restack ended.
+// workspaceRestacks collects the restack cards of the workspace's sessions, which is where the daemon reports how a restack ended.
 func workspaceRestacks(ctx context.Context, cl *client.Client, workspaceID string) ([]protocol.Restack, error) {
-	agents, err := cl.ListAgents(ctx, workspaceID, true)
+	sessions, err := cl.ListSessions(ctx, workspaceID, true)
 	if err != nil {
 		return nil, err
 	}
-	if len(agents) == 0 {
+	if len(sessions) == 0 {
 		return nil, nil
 	}
-	fetchOne := func(ctx context.Context, agentID string) ([]protocol.Restack, error) {
+	fetchOne := func(ctx context.Context, sessionID string) ([]protocol.Restack, error) {
 		var items []protocol.Restack
 		var after int64
 		for {
-			page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, AfterSequence: after, Limit: 1000})
+			page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessionID, AfterSequence: after, Limit: 1000})
 			if err != nil {
 				return nil, err
 			}
@@ -95,16 +95,16 @@ func workspaceRestacks(ctx context.Context, cl *client.Client, workspaceID strin
 		}
 		return items, nil
 	}
-	if len(agents) == 1 {
-		return fetchOne(ctx, agents[0].ID)
+	if len(sessions) == 1 {
+		return fetchOne(ctx, sessions[0].ID)
 	}
-	perAgent := make([][]protocol.Restack, len(agents))
+	perSession := make([][]protocol.Restack, len(sessions))
 	errCh := make(chan error, 1)
 	fetchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	workers := min(len(agents), 8)
-	jobs := make(chan int, len(agents))
-	for i := range agents {
+	workers := min(len(sessions), 8)
+	jobs := make(chan int, len(sessions))
+	for i := range sessions {
 		jobs <- i
 	}
 	close(jobs)
@@ -117,7 +117,7 @@ func workspaceRestacks(ctx context.Context, cl *client.Client, workspaceID strin
 				if fetchCtx.Err() != nil {
 					return
 				}
-				items, ferr := fetchOne(fetchCtx, agents[idx].ID)
+				items, ferr := fetchOne(fetchCtx, sessions[idx].ID)
 				if ferr != nil {
 					select {
 					case errCh <- ferr:
@@ -126,7 +126,7 @@ func workspaceRestacks(ctx context.Context, cl *client.Client, workspaceID strin
 					cancel()
 					return
 				}
-				perAgent[idx] = items
+				perSession[idx] = items
 			}
 		}()
 	}
@@ -137,7 +137,7 @@ func workspaceRestacks(ctx context.Context, cl *client.Client, workspaceID strin
 	default:
 	}
 	var out []protocol.Restack
-	for _, items := range perAgent {
+	for _, items := range perSession {
 		out = append(out, items...)
 	}
 	return out, nil

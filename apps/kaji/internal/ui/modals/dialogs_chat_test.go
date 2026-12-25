@@ -33,7 +33,7 @@ func TestAttachmentPreviewNamesItsPicture(t *testing.T) {
 		{"", filepath.Join("uploads", "2.png"), "2.png"},
 		{"", "", "Attachment Preview"},
 	} {
-		st.LightboxAttachment.Set(&protocol.AgentAttachment{Type: "image", Name: tc.name, Path: tc.path, MimeType: "image/png", Data: base64.StdEncoding.EncodeToString(data.Bytes())})
+		st.LightboxAttachment.Set(&protocol.SessionAttachment{Type: "image", Name: tc.name, Path: tc.path, MimeType: "image/png", Data: base64.StdEncoding.EncodeToString(data.Bytes())})
 		app.Settle()
 		if len(app.Query("id:attachment-lightbox-dialog >> role:image \""+tc.want+"\"")) != 1 {
 			t.Errorf("no picture called %q for the name %q at %q", tc.want, tc.name, tc.path)
