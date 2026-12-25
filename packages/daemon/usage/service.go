@@ -56,12 +56,19 @@ type Service struct {
 	store        *store.Store
 	pluginFilter func(pluginID string) bool
 	endpoints    Endpoints
-	mu           sync.Mutex
-	cached       []protocol.UsageSnapshot
-	cachedIdx    map[string]int
-	cachedResets []cachedMetricReset
-	cachedAt     time.Time
-	cacheTTL     time.Duration
+	mu                sync.RWMutex
+	cached            []protocol.UsageSnapshot
+	cachedIdx         map[string]int
+	cachedAt          time.Time
+	cacheTTL          time.Duration
+	resetMetaValid    bool
+	resetMetaPtr      *protocol.UsageSnapshot
+	resetMetaLen      int
+	resetMetaCachedAt time.Time
+	hasNextReset      bool
+	nextResetAt       time.Time
+	nextResetUTCSec   int64
+	nextResetIsUTC    bool
 	// accounts holds, by provider, a fingerprint of the credentials the cached reading was made with. A provider without one says nothing about its account, so its reading is never kept past a failed one.
 	accounts map[string]string
 	// keychainBlocked holds the keychain items the system would not hand over without asking the user.
@@ -100,9 +107,9 @@ func (s *Service) SetExternalSources(fn func(context.Context) []protocol.UsageSn
 }
 
 func (s *Service) isSourceEnabled(pluginID string) bool {
-	s.mu.Lock()
+	s.mu.RLock()
 	fn := s.pluginFilter
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if fn == nil {
 		return true
 	}
@@ -131,30 +138,34 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.Us
 	case res := <-done:
 		return slices.Clone(res.Val.([]protocol.UsageSnapshot))
 	case <-ctx.Done():
-		s.mu.Lock()
-		defer s.mu.Unlock()
+		s.mu.RLock()
+		defer s.mu.RUnlock()
 		return slices.Clone(s.cached)
 	}
 }
 
-type cachedMetricReset struct {
-	raw     string
-	unixSec int64
-	valid   bool
-	utcSec  bool
-	at      time.Time
-}
-
-// freshCache returns the cached snapshots, unless they are too old or one of their windows has reset since they were read.
-func (s *Service) freshCache(now time.Time) ([]protocol.UsageSnapshot, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.cached) == 0 || now.Sub(s.cachedAt) >= s.cacheTTL {
-		return nil, false
+// computeResetMetaLocked precomputes the earliest window reset strictly after s.cachedAt
+// so freshCache can validate cache freshness in O(1) under RLock. Caller holds s.mu.Lock().
+func (s *Service) computeResetMetaLocked() {
+	s.resetMetaValid = true
+	s.resetMetaLen = len(s.cached)
+	s.resetMetaCachedAt = s.cachedAt
+	if len(s.cached) > 0 {
+		s.resetMetaPtr = &s.cached[0]
+	} else {
+		s.resetMetaPtr = nil
 	}
+	s.hasNextReset = false
+	s.nextResetIsUTC = false
+	s.nextResetUTCSec = 0
+	s.nextResetAt = time.Time{}
+
 	cachedSec := s.cachedAt.Unix()
-	nowSec := now.Unix()
-	slot := 0
+	allUTC := true
+	var minAt time.Time
+	var minSec int64
+	found := false
+
 	for i := range s.cached {
 		metrics := s.cached[i].Metrics
 		for j := range metrics {
@@ -162,43 +173,87 @@ func (s *Service) freshCache(now time.Time) ([]protocol.UsageSnapshot, bool) {
 			if resetAt == "" {
 				continue
 			}
-			var r cachedMetricReset
-			if slot < len(s.cachedResets) && s.cachedResets[slot].raw == resetAt {
-				r = s.cachedResets[slot]
-			} else {
-				r.raw = resetAt
-				if unixSec, ok := parseRFC3339UTCSecond(resetAt); ok {
-					r.unixSec = unixSec
-					r.valid = true
-					r.utcSec = true
-				} else if at, err := time.Parse(time.RFC3339, resetAt); err == nil {
-					r.at = at
-					r.valid = true
-				}
-				if slot < len(s.cachedResets) {
-					s.cachedResets[slot] = r
-				} else {
-					s.cachedResets = append(s.cachedResets, r)
-				}
-			}
-			slot++
-			if !r.valid {
-				continue
-			}
-			if r.utcSec {
-				if r.unixSec > cachedSec && r.unixSec <= nowSec {
-					return nil, false
+			if unixSec, ok := parseRFC3339UTCSecond(resetAt); ok {
+				if unixSec > cachedSec {
+					if !found || unixSec < minSec {
+						minSec = unixSec
+						minAt = time.Unix(unixSec, 0).UTC()
+						found = true
+					}
 				}
 				continue
 			}
-			// A reset before the reading asks for nothing new: the source answered with it.
-			if r.at.After(s.cachedAt) && !r.at.After(now) {
-				return nil, false
+			if at, err := time.Parse(time.RFC3339, resetAt); err == nil {
+				if at.After(s.cachedAt) {
+					allUTC = false
+					if !found || at.Before(minAt) {
+						minAt = at
+						minSec = at.Unix()
+						found = true
+					}
+				}
 			}
 		}
 	}
-	if slot < len(s.cachedResets) {
-		s.cachedResets = s.cachedResets[:slot]
+	if found {
+		s.hasNextReset = true
+		s.nextResetAt = minAt
+		s.nextResetUTCSec = minSec
+		s.nextResetIsUTC = allUTC
+	}
+}
+
+func (s *Service) resetMetaMatchesLocked() bool {
+	if !s.resetMetaValid || s.resetMetaLen != len(s.cached) || !s.resetMetaCachedAt.Equal(s.cachedAt) {
+		return false
+	}
+	if len(s.cached) == 0 {
+		return s.resetMetaPtr == nil
+	}
+	return s.resetMetaPtr == &s.cached[0]
+}
+
+// freshCache returns the cached snapshots, unless they are too old or one of their windows has reset since they were read.
+func (s *Service) freshCache(now time.Time) ([]protocol.UsageSnapshot, bool) {
+	s.mu.RLock()
+	if len(s.cached) == 0 || now.Sub(s.cachedAt) >= s.cacheTTL {
+		s.mu.RUnlock()
+		return nil, false
+	}
+	if s.resetMetaMatchesLocked() {
+		if s.hasNextReset {
+			if s.nextResetIsUTC {
+				if s.nextResetUTCSec <= now.Unix() {
+					s.mu.RUnlock()
+					return nil, false
+				}
+			} else if !s.nextResetAt.After(now) {
+				s.mu.RUnlock()
+				return nil, false
+			}
+		}
+		out := slices.Clone(s.cached)
+		s.mu.RUnlock()
+		return out, true
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.cached) == 0 || now.Sub(s.cachedAt) >= s.cacheTTL {
+		return nil, false
+	}
+	if !s.resetMetaMatchesLocked() {
+		s.computeResetMetaLocked()
+	}
+	if s.hasNextReset {
+		if s.nextResetIsUTC {
+			if s.nextResetUTCSec <= now.Unix() {
+				return nil, false
+			}
+		} else if !s.nextResetAt.After(now) {
+			return nil, false
+		}
 	}
 	return slices.Clone(s.cached), true
 }
@@ -301,6 +356,7 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 	}
 	s.cachedAt = time.Now().UTC()
 	s.accounts = accounts
+	s.computeResetMetaLocked()
 	s.mu.Unlock()
 	return out
 }
