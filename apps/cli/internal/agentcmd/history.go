@@ -1,0 +1,207 @@
+//go:build !js
+
+package agentcmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func newAgentPromptsCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "prompts <agent-id>",
+		Short: "List the prompts sent to an agent with their timeline positions, which rewind --to and fork --at take",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				a, err := cmdutil.ResolveAgent(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				res, err := cl.ListTimelinePrompts(ctx, a.ID)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(res.Prompts, func() {
+					if len(res.Prompts) == 0 {
+						fmt.Println("No prompts yet.")
+						return
+					}
+					rows := make([][]string, len(res.Prompts))
+					for i, p := range res.Prompts {
+						rows[i] = []string{strconv.FormatInt(p.Seq, 10), p.Timestamp.Local().Format("2006-01-02 15:04:05"), p.Preview}
+					}
+					cmdutil.PrintTable([]string{"POSITION", "SENT", "PROMPT"}, rows)
+				})
+				return nil
+			})
+		},
+	}
+}
+
+func newAgentRewindCmd() *cobra.Command {
+	var to int64
+	var mode string
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "rewind <agent-id> --to <position>",
+		Short: "Take an agent back to an earlier prompt: its conversation, the files of its directory, or both",
+		Long:  "Take an agent back to an earlier point, stopping its running turn. Rewinding the conversation at a prompt removes that prompt and everything after it. Rewinding files restores the Git checkpoint Kaji took when that turn started, which also undoes later changes made by others in the directory and leaves files created since in place. Positions come from kaji agent prompts.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !slices.Contains([]string{"conversation", "files", "both"}, mode) {
+				return fmt.Errorf("unknown --mode %q (use conversation, files or both)", mode)
+			}
+			if to <= 0 {
+				return errors.New("--to must be a position listed by kaji agent prompts")
+			}
+			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				a, err := cmdutil.ResolveAgent(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				if !yes {
+					question, err := rewindQuestion(ctx, cl, a, to, mode)
+					if err != nil {
+						return err
+					}
+					if !cmdutil.Confirm(question) {
+						return errors.New("rewind canceled (pass --yes to skip the question)")
+					}
+				}
+				a, err = cl.RewindAgent(ctx, protocol.RewindAgentRequest{AgentID: a.ID, ToSequence: to, RewindFiles: mode != "conversation", Mode: mode})
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(map[string]any{"agentId": a.ID, "status": "rewound", "mode": mode, "to": to}, func() {
+					fmt.Printf("Rewound %s to %d (%s)\n", a.ID, to, mode)
+				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().Int64Var(&to, "to", 0, "Timeline position to go back to")
+	cmd.Flags().StringVar(&mode, "mode", "conversation", "What to rewind: conversation, files or both")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Rewind without asking for confirmation")
+	_ = cmd.MarkFlagRequired("to")
+	return cmd
+}
+
+func rewindQuestion(ctx context.Context, cl *client.Client, a protocol.AgentSnapshot, to int64, mode string) (string, error) {
+	res, err := cl.ListTimelinePrompts(ctx, a.ID)
+	if err != nil {
+		return "", err
+	}
+	target := fmt.Sprintf("position %d", to)
+	for _, p := range res.Prompts {
+		if p.Seq == to {
+			target = fmt.Sprintf("before %q", p.Preview)
+		}
+	}
+	what := map[string]string{
+		"conversation": "This removes the conversation from there on.",
+		"files":        "This overwrites the files in " + a.Cwd + ".",
+		"both":         "This removes the conversation from there on and overwrites the files in " + a.Cwd + ".",
+	}[mode]
+	return fmt.Sprintf("Rewind %s (%s) to %s? %s", a.ID, cmdutil.OrDash(a.Title), target, what), nil
+}
+
+func newAgentForkCmd() *cobra.Command {
+	var at int64
+	var title string
+	cmd := &cobra.Command{
+		Use:   "fork <agent-id>",
+		Short: "Start a second agent that continues from a copy of an agent's conversation",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("at") && at <= 0 {
+				return errors.New("--at must be a position listed by kaji agent prompts")
+			}
+			return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
+				a, err := cmdutil.ResolveAgent(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				forked, err := cl.ForkAgent(ctx, protocol.ForkAgentRequest{AgentID: a.ID, AtSequence: at, Title: strings.TrimSpace(title)})
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(map[string]any{"agentId": forked.ID, "status": "forked", "forkedFrom": a.ID, "title": forked.Title, "cwd": forked.Cwd}, func() {
+					fmt.Printf("Forked %s as %s (%s)\n", a.ID, forked.ID, forked.Title)
+				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().Int64Var(&at, "at", 0, "Last timeline position to copy (default: the whole conversation)")
+	cmd.Flags().StringVar(&title, "title", "", "Title of the new agent (default: the original's with \"(fork)\")")
+	return cmd
+}
+
+func newAgentSideChatCmd() *cobra.Command {
+	var noWait bool
+	var timeoutFlag string
+	var images []string
+	cmd := &cobra.Command{
+		Use:   "side-chat <agent-id> <question>",
+		Short: "Ask a question in a side chat that knows an agent's conversation, without interrupting the agent",
+		Long:  "Ask a question in a side chat that knows an agent's conversation, without interrupting the agent. The answer is printed. The side chat is an agent of its own that kaji send continues, and it is archived or deleted with its agent.",
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			question := strings.TrimSpace(strings.Join(args[1:], " "))
+			if question == "" {
+				return errors.New("a question is required")
+			}
+			timeout, err := cmdutil.ParseDurationFlag("--timeout", timeoutFlag)
+			if err != nil {
+				return err
+			}
+			attachments, err := loadImageAttachments(images)
+			if err != nil {
+				return err
+			}
+			ctx, stop := cmdutil.SignalContext()
+			defer stop()
+			watch := newAgentWatch()
+			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+			defer dcancel()
+			cl, err := cmdutil.DialClient(dctx, watch.handlers())
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			a, err := cmdutil.ResolveAgent(dctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			side, err := cl.CreateSideChat(dctx, protocol.SideChatCreateRequest{ParentAgentID: a.ID, Prompt: question, Attachments: attachments})
+			if err != nil {
+				return err
+			}
+			if noWait {
+				cmdutil.PrintOutput(WaitResult{AgentID: side.ID, Status: "sent"}, func() { fmt.Printf("Asked in side chat %s\n", side.ID) })
+				return nil
+			}
+			out, err := waitForAgent(ctx, cl, watch, side.ID, timeout, nil)
+			if err != nil {
+				return err
+			}
+			printWaitResult(describeWait(out, side.ID, timeout))
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return the side chat's ID immediately without waiting for the answer")
+	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
+	cmd.Flags().StringArrayVar(&images, "image", nil, "Attach an image (repeatable)")
+	return cmd
+}

@@ -121,10 +121,21 @@ func newAgentSubagentsCmd() *cobra.Command {
 						return
 					}
 					for _, a := range children {
-						fmt.Printf("agent     %-22s %-10s %s\n", a.ID, a.Status, a.Title)
+						kind := "agent"
+						if a.SideChatOf != "" {
+							kind = "side-chat"
+						}
+						line := fmt.Sprintf("%-9s %-22s %-10s %s", kind, a.ID, agentState(a), a.Title)
+						if detail := cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)); detail != "" {
+							line += " (" + detail + ")"
+						}
+						fmt.Println(line)
 					}
 					for _, s := range subs.Subagents {
 						label := strings.TrimSpace(s.Title + " " + s.Description)
+						if s.Background {
+							label += " (background)"
+						}
 						fmt.Printf("%-9s %-22s %-10s %s\n", s.Provider, s.ID, s.Status, label)
 					}
 				})
@@ -191,6 +202,6 @@ func newAgentSubagentsCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.AddCommand(lsCmd, logsCmd, detachCmd, archiveCmd)
+	cmd.AddCommand(lsCmd, logsCmd, detachCmd, archiveCmd, newSubagentsDismissCmd(), newSubagentsModelCmd())
 	return cmd
 }

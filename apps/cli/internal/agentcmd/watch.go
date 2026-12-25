@@ -90,7 +90,10 @@ type waitOutcome struct {
 // waitChunk is the per-RPC wait window; long or unlimited waits are split into chunks so no single request outlives the client's RPC deadline.
 const waitChunk = 10 * time.Minute
 
-// waitForAgent blocks until the agent's turn ends, it asks for permission or an answer, or the timeout expires (0 means no limit). onEvent, when set, receives every stream event for the agent while waiting.
+// waitingPoll is how often an agent that ended its turn to wait for others is looked at again.
+const waitingPoll = 500 * time.Millisecond
+
+// waitForAgent blocks until the agent's work ends (a turn that ends to wait for other agents, background subagents or a lock is not the end), it asks for permission or an answer, or the timeout expires (0 means no limit). onEvent, when set, receives every stream event for the agent while waiting.
 func waitForAgent(ctx context.Context, cl *client.Client, w *agentWatch, agentID string, timeout time.Duration, onEvent func(protocol.AgentStreamEvent)) (waitOutcome, error) {
 	var deadline time.Time
 	if timeout > 0 {
@@ -120,6 +123,14 @@ func waitForAgent(ctx context.Context, cl *client.Client, w *agentWatch, agentID
 			cctx, ccancel := context.WithTimeout(wctx, chunk+30*time.Second)
 			res, err := cl.WaitForFinish(cctx, agentID, int(chunk/time.Millisecond))
 			ccancel()
+			if err == nil && !res.TimedOut && res.Agent.WaitingOn != nil && blockedOn(res.Agent) == "" {
+				select {
+				case <-wctx.Done():
+					return
+				case <-time.After(waitingPoll):
+				}
+				continue
+			}
 			if err != nil || !res.TimedOut {
 				resCh <- rpcResult{res: res, err: err}
 				return

@@ -369,7 +369,7 @@ func filterAgents(list []protocol.AgentSnapshot, activeWorkspaces map[string]boo
 		if o.thinking != "" && a.ThinkingOption != o.thinking {
 			continue
 		}
-		if o.status != "" && string(a.Status) != o.status {
+		if o.status != "" && agentState(a) != o.status {
 			continue
 		}
 		if o.cwd != "" && !isSameOrDescendant(o.cwd, a.Cwd) {
@@ -462,13 +462,13 @@ func NewListAgentsCmd(name string) *cobra.Command {
 				}
 				rows := make([][]string, 0, len(agents))
 				for _, a := range agents {
-					row := []string{a.ID, string(a.Status), a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title)}
+					row := []string{a.ID, agentState(a), a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)))}
 					if o.all {
 						row = append(row, strconv.FormatBool(a.Archived))
 					}
 					rows = append(rows, row)
 				}
-				headers := []string{"AGENT ID", "STATUS", "PROVIDER", "MODEL", "TITLE"}
+				headers := []string{"AGENT ID", "STATUS", "PROVIDER", "MODEL", "TITLE", "TURN"}
 				if o.all {
 					headers = append(headers, "ARCHIVED")
 				}
@@ -481,7 +481,7 @@ func NewListAgentsCmd(name string) *cobra.Command {
 	cmd.Flags().BoolVarP(&o.global, "global", "g", false, "Include agents outside active workspaces")
 	cmd.Flags().StringArrayVar(&o.labels, "label", nil, "Filter by label key=value (repeatable)")
 	cmd.Flags().StringVar(&o.thinking, "thinking", "", "Filter by thinking option ID")
-	cmd.Flags().StringVar(&o.status, "status", "", "Filter by status (running, idle, error, ...)")
+	cmd.Flags().StringVar(&o.status, "status", "", "Filter by status (running, idle, waiting, error, ...); an idle agent that still waits for others counts as waiting")
 	cmd.Flags().StringVar(&o.cwd, "cwd", "", "Only agents in this directory or below")
 	return cmd
 }
@@ -501,7 +501,9 @@ func describeWait(out waitOutcome, agentID string, timeout time.Duration) WaitRe
 		r.Status = "idle"
 		r.Message = out.LastMessage
 	case "timeout":
-		if timeout > 0 {
+		if on := waitingLabel(out.Agent.WaitingOn); on != "" {
+			r.Message = fmt.Sprintf("Agent still waits for %s. Run `kaji wait %s` again to keep waiting.", on, agentID)
+		} else if timeout > 0 {
 			r.Message = fmt.Sprintf("Agent did not finish within %s. Run `kaji wait %s` again to keep waiting.", timeout, agentID)
 		} else {
 			r.Message = fmt.Sprintf("Agent wait timed out. Run `kaji wait %s` again to keep waiting.", agentID)
@@ -925,6 +927,14 @@ type agentInspect struct {
 	AvailableModes     []protocol.AgentMode              `json:"availableModes,omitempty"`
 	PendingPermissions []protocol.AgentPermissionRequest `json:"pendingPermissions,omitempty"`
 	QueuedMessages     int                               `json:"queuedMessages"`
+	ProfileName        string                            `json:"profileName,omitempty"`
+	SideChatOf         string                            `json:"sideChatOf,omitempty"`
+	TurnStartedAt      *time.Time                        `json:"turnStartedAt,omitempty"`
+	WaitingOn          *protocol.AgentWaitingOn          `json:"waitingOn,omitempty"`
+	AttentionReason    string                            `json:"attentionReason,omitempty"`
+	AutoCompact        *protocol.AutoCompactSetting      `json:"autoCompact,omitempty"`
+	CompactionCount    int                               `json:"compactionCount,omitempty"`
+	MoveProposal       *protocol.AgentMoveProposal       `json:"moveProposal,omitempty"`
 	Persistence        *protocol.AgentPersistenceHandle  `json:"persistence,omitempty"`
 	CreatedAt          time.Time                         `json:"createdAt"`
 	UpdatedAt          time.Time                         `json:"updatedAt"`
@@ -977,6 +987,8 @@ func NewInspectCmd() *cobra.Command {
 				Cwd: a.Cwd, WorkspaceID: a.WorkspaceID, ParentAgentID: a.ParentAgentID, Labels: a.Labels,
 				LastError: a.LastError, Usage: a.Usage, PendingPermissions: a.PendingPermissions,
 				QueuedMessages: len(a.QueuedMessages), Persistence: a.Persistence,
+				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, TurnStartedAt: a.TurnStartedAt, WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
+				AutoCompact: a.AutoCompact, CompactionCount: a.CompactionCount, MoveProposal: a.MoveProposal,
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 			}
 			if info.Thinking == "" {
@@ -992,8 +1004,24 @@ func NewInspectCmd() *cobra.Command {
 				rows := [][]string{
 					{"Id", info.ID}, {"Name", cmdutil.OrDash(info.Title)}, {"Provider", info.Provider},
 					{"Model", info.Model}, {"Thinking", info.Thinking}, {"Mode", info.Mode},
-					{"Status", info.Status}, {"Archived", strconv.FormatBool(info.Archived)},
+					{"Status", agentState(a)}, {"Archived", strconv.FormatBool(info.Archived)},
 					{"Cwd", info.Cwd}, {"Workspace", cmdutil.OrDash(info.WorkspaceID)}, {"Parent", cmdutil.OrDash(info.ParentAgentID)},
+				}
+				for _, row := range [][]string{
+					{"Turn", turnElapsed(a)}, {"WaitingFor", waitingLabel(a.WaitingOn)}, {"Unread", info.AttentionReason}, {"Profile", info.ProfileName}, {"SideChatOf", info.SideChatOf},
+				} {
+					if row[1] != "" {
+						rows = append(rows, row)
+					}
+				}
+				if a.WaitingOn != nil && len(a.WaitingOn.AgentIDs) > 0 {
+					rows = append(rows, []string{"WaitsForAgents", strings.Join(a.WaitingOn.AgentIDs, ", ")})
+				}
+				if p := info.MoveProposal; p != nil {
+					rows = append(rows, []string{"AsksToMove", strings.TrimSpace(cmdutil.FirstNonEmpty(p.HostName, p.HostID) + " " + p.Reason)})
+				}
+				if info.CompactionCount > 0 {
+					rows = append(rows, []string{"Compactions", strconv.Itoa(info.CompactionCount)})
 				}
 				if len(info.Labels) > 0 {
 					keys := make([]string, 0, len(info.Labels))
@@ -1431,5 +1459,6 @@ func NewAgentCmd() *cobra.Command {
 	)
 	cmd.AddCommand(newAgentBackgroundCmd(), newAgentSubagentsCmd(), newAgentGoalCmd(), newAgentCompactCmd(), newAgentTitleCmd(), newAgentReadCmd(), newAgentMuteCmd())
 	cmd.AddCommand(newAgentMoveCmd(protocol.AgentMoveModeMove), newAgentMoveCmd(protocol.AgentMoveModeCopy))
+	cmd.AddCommand(newAgentPromptsCmd(), newAgentRewindCmd(), newAgentForkCmd(), newAgentSideChatCmd(), newAgentQueueCmd(), newAgentAutoCompactCmd(), newAgentMarkReadCmd(), newAgentMarkUnreadCmd(), newAgentMovesCmd(), newAgentBriefCmd(), newAgentPreferencesCmd())
 	return cmd
 }
