@@ -2093,7 +2093,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	// --- Daemon Config & Pairing ---
 	case protocol.MsgDaemonStatusReq:
-		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, map[string]any{
+		status := map[string]any{
 			"serverId":       d.cfgMgr.ServerID(),
 			"version":        Version,
 			"channel":        BuildChannel(),
@@ -2110,7 +2110,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			"serviceManaged": d.opts.ServiceManaged,
 			"logPath":        d.cfgMgr.LogPath(),
 			"keepAwake":      d.awake.Status(),
-		}, nil)
+			"draining":       d.restartHeld(),
+		}
+		if d.agentWorkers != nil {
+			status["workers"] = d.agentWorkers.Count()
+		}
+		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, status, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
