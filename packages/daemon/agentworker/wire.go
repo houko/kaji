@@ -342,6 +342,8 @@ type attachState struct {
 	Background []providers.BackgroundWorkInput `json:"background,omitempty"`
 	Subagents  []string                        `json:"subagents,omitempty"`
 	Harness    []providers.HarnessProcess      `json:"harness,omitempty"`
+	// IdleSince is when the last turn ended; zero while one runs, before the first one and from workers that do not say.
+	IdleSince time.Time `json:"idleSince,omitzero"`
 }
 
 type turnState struct {

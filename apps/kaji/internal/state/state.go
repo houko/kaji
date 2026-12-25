@@ -465,6 +465,8 @@ type AppState struct {
 	ForgeComposer *ForgeComposerState
 	// AgentPRRefs maps agent ID to the change requests linked from that agent's output.
 	AgentPRRefs *core.Signal[map[string][]protocol.AgentPRRef]
+	// agentWorkers maps agent ID to the process that runs its sessions (see SelectedAgentWorker).
+	agentWorkers *core.Signal[map[string]protocol.AgentWorkerStatus]
 
 	// Connected hosts: sessions on the active daemon and workspaces of the other saved hosts
 	ConnectedClients *core.Signal[[]protocol.ConnectedClient]
@@ -775,6 +777,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.DiffIgnoreWhitespace = core.NewSignal(cx, false)
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.AgentPRRefs = core.NewSignalFunc(cx, map[string][]protocol.AgentPRRef(nil), nil)
+	s.agentWorkers = core.NewSignalFunc(cx, map[string]protocol.AgentWorkerStatus(nil), nil)
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")

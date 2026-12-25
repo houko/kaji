@@ -1,0 +1,374 @@
+//go:build !js
+
+package server
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/placement"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// placementWait is how long new work waits for a host with room.
+var placementWait = 30 * time.Second
+
+const (
+	// placementRetry is how often it looks again meanwhile.
+	placementRetry = 2 * time.Second
+	// reserveTimeout bounds a host's answer to a reservation, which may fetch the base branch.
+	reserveTimeout = 45 * time.Second
+	// forwardTimeout bounds the creation on another host, whose worktree may be a large checkout.
+	forwardTimeout = 10 * time.Minute
+)
+
+// startPlacement begins to follow the load of this host and of the connected ones.
+func (d *Daemon) startPlacement() {
+	ctx, cancel := context.WithCancel(context.Background())
+	d.conn.placer, d.conn.stopPlacer = placement.NewPlacer(placementSource{d}), cancel
+	go d.conn.placer.Run(ctx)
+}
+
+type placementSource struct{ d *Daemon }
+
+func (s placementSource) Hosts() []placement.Host {
+	name, _ := os.Hostname()
+	self := s.d.cfgMgr.ServerID()
+	out := []placement.Host{{ServerID: self, Name: name, Online: true}}
+	hosts, err := s.d.listHosts()
+	if err != nil {
+		return out
+	}
+	seen := map[string]bool{self: true}
+	for _, h := range hosts {
+		// The same daemon may be saved under several addresses.
+		if h.Disabled || (h.ServerID != "" && seen[h.ServerID]) {
+			continue
+		}
+		seen[h.ServerID] = true
+		out = append(out, placement.Host{ID: h.ID, ServerID: h.ServerID, Name: cmp.Or(h.Name, h.ID), Online: h.Status == "online"})
+	}
+	return out
+}
+
+func (s placementSource) Load(ctx context.Context, id string) (load protocol.HostLoad, err error) {
+	if id == "" {
+		return s.d.hostLoad(ctx), nil
+	}
+	return load, s.d.conn.links.Call(ctx, id, protocol.MsgHostLoadReq, nil, &load)
+}
+
+func (d *Daemon) hostLoad(ctx context.Context) protocol.HostLoad {
+	return d.gauge.Load(d.loadReading(ctx), d.cfgMgr.Config().Placement)
+}
+
+func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
+	var m protocol.MachineStatus
+	if d.opts.MachineLoad != nil {
+		m = d.opts.MachineLoad()
+	} else {
+		m = d.resources.Load(ctx)
+	}
+	r := placement.Reading{Cores: m.Cores, CPUPercent: m.CPUBusyPercent, Draining: d.restartHeld()}
+	// Work that waits for a core does not make the cores busier than 100 percent, but it does raise the load average.
+	if m.Load1 != nil && m.Cores > 0 {
+		perCore := 100 * *m.Load1 / float64(m.Cores)
+		if r.CPUPercent == nil || perCore > *r.CPUPercent {
+			r.CPUPercent = &perCore
+		}
+	}
+	if m.MemoryTotal != nil && m.MemoryAvailable != nil && *m.MemoryTotal > 0 {
+		used := 100 * (1 - float64(*m.MemoryAvailable)/float64(*m.MemoryTotal))
+		r.MemoryTotal, r.MemoryPercent = *m.MemoryTotal, &used
+	}
+	if disk, ok := m.LowestDiskFree(); ok {
+		r.DiskFree = &disk.Free
+	}
+	for _, a := range d.agents.List("", false) {
+		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+			r.Running++
+		}
+		r.Queued += len(a.QueuedMessages)
+	}
+	if d.schedules != nil {
+		r.Queued += len(d.schedules.Runtime().Waiting)
+	}
+	if d.agentWorkers != nil {
+		r.Workers = d.agentWorkers.Count()
+	}
+	return r
+}
+
+// handlePlacementRPC serves host.load.* and placement.*.
+func (d *Daemon) handlePlacementRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+	case protocol.MsgHostLoadReq:
+		d.sendSessionReply(client, protocol.MsgHostLoadResp, sm.RequestID, d.hostLoad(ctx), nil)
+	case protocol.MsgPlacementStatusReq:
+		d.sendSessionReply(client, protocol.MsgPlacementStatusResp, sm.RequestID, d.conn.placer.Status(ctx), nil)
+	case protocol.MsgHostReserveReq:
+		var req protocol.HostReserveRequest
+		var res protocol.HostReserveResponse
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil && req.RemoteURL == "" {
+			err = errors.New("remoteUrl is required")
+		}
+		if err == nil {
+			res, err = d.reserve(ctx, req)
+		}
+		d.sendSessionReply(client, protocol.MsgHostReserveResp, sm.RequestID, res, err)
+	default:
+		return false
+	}
+	return true
+}
+
+// reserve keeps room for a workspace on this host, unless the host cannot do the work or has reached a cap. Without a RemoteURL the project is known to be here.
+func (d *Daemon) reserve(ctx context.Context, req protocol.HostReserveRequest) (res protocol.HostReserveResponse, err error) {
+	refuse := func(reason string) (protocol.HostReserveResponse, error) {
+		return protocol.HostReserveResponse{Reason: reason, Load: d.hostLoad(ctx)}, nil
+	}
+	// A full host answers before it looks at repositories.
+	if load := d.hostLoad(ctx); !load.Accepting {
+		return protocol.HostReserveResponse{Reason: load.Reason, Load: load}, nil
+	}
+	if req.Provider != "" {
+		p, ok := d.providers.Get(req.Provider)
+		if !ok {
+			return refuse(protocol.PlacementNoProvider)
+		}
+		if snap := p.Snapshot(ctx); !snap.Enabled || snap.Status != protocol.ProviderStatusReady {
+			return refuse(protocol.PlacementNoProvider)
+		}
+	}
+	if req.RemoteURL != "" {
+		proj, err := d.findMoveProject(ctx, req.RemoteURL)
+		if err != nil {
+			return res, err
+		}
+		if proj == nil {
+			return refuse(protocol.PlacementNoProject)
+		}
+		if req.BaseCommit == "" || d.git.WorktreeStartCommit(ctx, proj.Path, req.BaseBranch) != req.BaseCommit {
+			return refuse(protocol.PlacementOtherBase)
+		}
+		res.ProjectID = proj.ID
+	}
+	res.ID, res.Load = d.gauge.Reserve(d.loadReading(ctx), d.cfgMgr.Config().Placement)
+	res.Reason = res.Load.Reason
+	if res.ID != "" {
+		res.Reason = ""
+	}
+	return res, nil
+}
+
+// createWorkspaceHere creates a workspace on this host and uses up its reservation.
+func (d *Daemon) createWorkspaceHere(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	if req.Reservation != "" {
+		defer d.gauge.Release(req.Reservation)
+	}
+	if strings.TrimSpace(req.IdempotencyKey) != "" {
+		return d.createWorkspaceKeyed(ctx, client, req)
+	}
+	return d.createWorkspace(ctx, req)
+}
+
+// placeWorkspace creates a workspace on the least loaded host that can do the work.
+func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
+	if err != nil {
+		return protocol.CreateWorkspaceResponse{}, err
+	}
+	// A client that may not manage this daemon may not use its links either. The tools of this daemon have no client.
+	links := client == nil || client.permissions().has(protocol.PermDaemonManage)
+	if key == "" {
+		return d.placeKeyed(ctx, client, req, "", links)
+	}
+	// Two requests with one key must not choose two hosts.
+	resp, err, _ := d.placing.Do(key, func() (any, error) { return d.placeKeyed(ctx, client, req, key, links) })
+	return resp.(protocol.CreateWorkspaceResponse), err
+}
+
+func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest, key string, links bool) (resp protocol.CreateWorkspaceResponse, err error) {
+	want := protocol.HostReserveRequest{Provider: req.Placement.Provider}
+	if req.InitialAgent != nil {
+		want.Provider = cmp.Or(want.Provider, req.InitialAgent.Provider)
+	}
+	req.Placement, req.Reservation = nil, ""
+	if key != "" {
+		r, ok, err := d.store.GetPlacementReceipt(key)
+		if err != nil {
+			return resp, err
+		}
+		if ok && r.HostID == "" {
+			return d.createWorkspaceHere(ctx, client, req)
+		}
+		if ok && !links {
+			return resp, errors.New("this work was placed on another host, which this client may not reach")
+		}
+		if ok {
+			return d.forwardWorkspace(ctx, req, r, "")
+		}
+	}
+	movable := links && d.describeMove(ctx, &req, &want)
+	refused := map[string]string{}
+	deadline := time.Now().Add(placementWait)
+	for {
+		for _, h := range d.conn.placer.Order(ctx) {
+			if h.ID != "" && !movable || lasting(refused[h.ID]) {
+				continue
+			}
+			res, err := d.reserveOn(ctx, h, want)
+			if err != nil {
+				refused[h.ID] = protocol.PlacementNoAnswer
+				d.logger().Warn("host did not answer a reservation", "host", h.Name, "err", err)
+				continue
+			}
+			d.conn.placer.Note(h.ID, res.Load)
+			if res.ID == "" {
+				refused[h.ID] = res.Reason
+				continue
+			}
+			receipt := store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch}
+			if key != "" {
+				if err := d.store.SavePlacementReceipt(key, receipt); err != nil {
+					return resp, err
+				}
+			}
+			d.logger().Info("placed new work", "host", h.Name, "score", res.Load.Score)
+			if h.ID == "" {
+				req.Reservation = res.ID
+				return d.createWorkspaceHere(ctx, client, req)
+			}
+			return d.forwardWorkspace(ctx, req, receipt, res.ID)
+		}
+		st := d.conn.placer.Status(ctx)
+		waits := false
+		for _, h := range st.Hosts {
+			if h.ID == "" || movable {
+				r := cmp.Or(refused[h.ID], h.Reason)
+				waits = waits || !lasting(r) && r != protocol.PlacementOff && r != protocol.PlacementOutdated
+			}
+		}
+		if !waits || time.Now().After(deadline) {
+			return resp, noHostError(st, refused, movable)
+		}
+		select {
+		case <-ctx.Done():
+			return resp, ctx.Err()
+		case <-time.After(placementRetry):
+		}
+	}
+}
+
+// describeMove fills in what another host needs to start the same work, and reports whether another host can: the work has to begin in a new worktree of a project with an origin and to need nothing else from this host.
+func (d *Daemon) describeMove(ctx context.Context, req *protocol.CreateWorkspaceRequest, want *protocol.HostReserveRequest) bool {
+	if !req.CreateWorktree || req.RefName != "" || req.CheckoutSource != nil || req.PRNumber > 0 || req.ParentWorkspaceID != "" || req.WorktreeAction != "" && req.WorktreeAction != protocol.WorktreeActionBranchOff {
+		return false
+	}
+	// Profiles, environment references and uploaded files are this host's.
+	if a := req.InitialAgent; a != nil && (a.ProfileID != "" || len(a.Env) > 0) {
+		return false
+	}
+	for _, a := range req.InitialAttachments {
+		if a.Path != "" {
+			return false
+		}
+	}
+	dir := d.workspaceRequestDir(*req)
+	remote := d.git.RemoteURL(ctx, dir)
+	if remote == "" || req.BranchName != "" && d.git.LocalBranchExists(ctx, dir, req.BranchName) {
+		return false
+	}
+	want.RemoteURL = remote
+	want.BaseBranch = cmp.Or(req.BaseBranch, d.git.DefaultBranch(ctx, dir))
+	want.BaseCommit = d.git.WorktreeStartCommit(ctx, dir, want.BaseBranch)
+	return want.BaseCommit != ""
+}
+
+func (d *Daemon) reserveOn(ctx context.Context, h placement.Host, want protocol.HostReserveRequest) (res protocol.HostReserveResponse, err error) {
+	ctx, cancel := context.WithTimeout(ctx, reserveTimeout)
+	defer cancel()
+	if h.ID == "" {
+		return d.reserve(ctx, protocol.HostReserveRequest{Provider: want.Provider})
+	}
+	return res, d.conn.links.Call(ctx, h.ID, protocol.MsgHostReserveReq, want, &res)
+}
+
+// forwardWorkspace creates the workspace on a connected host.
+func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest, r store.PlacementReceipt, reservation string) (resp protocol.CreateWorkspaceResponse, err error) {
+	if req.IdempotencyKey == "" {
+		req.IdempotencyKey = "placed-" + uuid.NewString()
+	}
+	req.ProjectID, req.Cwd, req.BaseBranch, req.Reservation = r.ProjectID, "", r.BaseBranch, reservation
+	req.Subscribe, req.CallerAgentID, req.Issue = false, "", nil
+	ctx, cancel := context.WithTimeout(ctx, forwardTimeout)
+	defer cancel()
+	if err := d.conn.links.Call(ctx, r.HostID, protocol.MsgCreateWorkspaceReq, req, &resp); err != nil {
+		return resp, fmt.Errorf("the work was sent to %s: %w", cmp.Or(r.HostName, r.HostID), err)
+	}
+	h, _ := d.conn.links.Resolve(r.HostID)
+	resp.Host = &protocol.PlacedHost{ID: r.HostID, ServerID: h.ServerID, Name: cmp.Or(h.Name, r.HostName)}
+	return resp, nil
+}
+
+// lasting reports whether a refusal is about the work itself, which waiting does not change.
+func lasting(reason string) bool {
+	switch reason {
+	case protocol.PlacementNoProject, protocol.PlacementNoProvider, protocol.PlacementOtherBase:
+		return true
+	}
+	return false
+}
+
+func noHostError(st protocol.PlacementStatus, refused map[string]string, movable bool) error {
+	var why []string
+	for _, h := range st.Hosts {
+		reason := "the work can only run on this host"
+		if h.ID == "" || movable {
+			reason = placementReason(cmp.Or(refused[h.ID], h.Reason), h.Load)
+		}
+		why = append(why, h.Name+": "+reason)
+	}
+	return fmt.Errorf("no host has room for new work (%s); choose a host yourself to start it anyway", strings.Join(why, "; "))
+}
+
+func placementReason(reason string, load *protocol.HostLoad) string {
+	var caps protocol.PlacementConfig
+	if load != nil {
+		caps = load.Caps
+	}
+	switch reason {
+	case protocol.PlacementOff:
+		return "takes no automatic work"
+	case protocol.PlacementDraining:
+		return "its daemon is being replaced"
+	case protocol.PlacementSessions:
+		return fmt.Sprintf("runs %d agents, its cap", caps.MaxSessions)
+	case protocol.PlacementCPU:
+		return fmt.Sprintf("CPU is over its cap of %d%%", caps.MaxCPUPercent)
+	case protocol.PlacementMemory:
+		return fmt.Sprintf("memory is over its cap of %d%%", caps.MaxMemoryPercent)
+	case protocol.PlacementDisk:
+		return fmt.Sprintf("less than %d GB of disk space is free", caps.MinFreeDiskGB)
+	case protocol.PlacementOffline:
+		return "offline"
+	case protocol.PlacementOutdated:
+		return "its daemon is too old"
+	case protocol.PlacementNoProject:
+		return "does not have the project"
+	case protocol.PlacementNoProvider:
+		return "the provider is not ready"
+	case protocol.PlacementOtherBase:
+		return "the base branch is at another commit there, for example because commits were not pushed"
+	}
+	return "did not answer"
+}

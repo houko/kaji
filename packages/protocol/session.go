@@ -258,9 +258,15 @@ type CreateWorkspaceRequest struct {
 	CreatedBy WorkspaceProvenance `json:"-"`
 	// Issue starts the workspace from a forge or tracker issue: the daemon renders the repository's issue prompt (the git-ignored .kaji/issue-prompt override, else worktree.issuePrompt, else the default) into an empty InitialPrompt and derives an empty BranchName and Title from the issue.
 	Issue *ForgeIssue `json:"issue,omitempty"`
+	// Placement lets the daemon create the workspace on the least loaded host instead of its own; nil creates it here. CreateWorkspaceResponse.Host names the host when it is another one.
+	Placement *PlacementRequest `json:"placement,omitempty"`
+	// Reservation is the HostReserveResponse.ID this workspace uses up.
+	Reservation string `json:"reservation,omitempty"`
 }
 
 type CreateWorkspaceResponse struct {
+	// Host is the connected host that has the workspace and the agent; nil for the daemon that answers.
+	Host      *PlacedHost    `json:"host,omitempty"`
 	Workspace Workspace      `json:"workspace"`
 	Agent     *AgentSnapshot `json:"agent,omitempty"`
 	// Creation is set when the request carried an idempotencyKey.

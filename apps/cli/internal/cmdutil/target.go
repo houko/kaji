@@ -97,6 +97,10 @@ func targetFromHost(host, token string) (client.Options, error) {
 func localWSURL() string {
 	if cfgMgr, err := config.Open(FlagHome); err == nil {
 		if rec, err := cfgMgr.ReadPID(); err == nil && rec.ListenAddr != "" {
+			if rec.BalancerPID != 0 {
+				// One daemon may be taking over from another, and only the new one publishes the credential this command needs.
+				_, _, _ = control.Find(FlagHome)
+			}
 			return "ws://" + rec.ListenAddr + "/ws"
 		}
 		if addr := cfgMgr.Config().ListenAddr; addr != "" {

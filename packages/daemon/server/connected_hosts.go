@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
+	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 	"github.com/yldm-ai/kaji/packages/relay/tailnet"
@@ -30,6 +31,9 @@ type connectedHostsState struct {
 	links   *hub.LinkManager
 	net     *nettunnel.Service
 	tailnet *tailnet.Node
+
+	placer     *placement.Placer
+	stopPlacer context.CancelFunc
 
 	notifyMu    sync.Mutex
 	notifyTimer *time.Timer
@@ -91,6 +95,10 @@ func (d *Daemon) startConnectedHosts() {
 	d.conn.links.Sync()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
 	d.agents.SetBranchFetcher(d.fetchSwarmBranch)
+	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+		req.CreatedBy = protocol.ProvenanceMCPAgent
+		return d.placeWorkspace(ctx, nil, req)
+	})
 	d.agents.SetRemoteAgents(mcpRemoteHosts{d: d})
 	d.mcp.ResumeSwarms()
 	d.tunnels.OnChange(func(e protocol.TunnelExposure) {
@@ -124,6 +132,9 @@ func (m mcpRemoteHosts) Call(ctx context.Context, serverID, msgType string, req,
 func (d *Daemon) stopConnectedHosts() {
 	if d.conn == nil {
 		return
+	}
+	if d.conn.stopPlacer != nil {
+		d.conn.stopPlacer()
 	}
 	if d.conn.tailnet != nil {
 		d.conn.tailnet.Close()
