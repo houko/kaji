@@ -195,6 +195,29 @@ func TestParseNative(t *testing.T) {
 	}
 }
 
+func TestParseObjCTruncatesToInnermostMaxFrames(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("NSRangeException: out of bounds\n")
+	total := maxFrames + 25
+	for i := range total {
+		fmt.Fprintf(&b, "%-3d AppKit   0x00000001891c4%03x -[NSView step%d] + %d\n", i, i, i, 10+i)
+	}
+	e, ok := parseCrash("objective-c", b.String())
+	if !ok || e.Stacktrace == nil {
+		t.Fatal("parseCrash failed")
+	}
+	if len(e.Stacktrace.Frames) != maxFrames {
+		t.Fatalf("got %d frames, want %d", len(e.Stacktrace.Frames), maxFrames)
+	}
+	// Outermost kept frame is frame (maxFrames-1), innermost is frame 0.
+	if got := e.Stacktrace.Frames[0].Function; got != fmt.Sprintf("-[NSView step%d]", maxFrames-1) {
+		t.Fatalf("first frame = %q, want step%d", got, maxFrames-1)
+	}
+	if got := e.Stacktrace.Frames[maxFrames-1].Function; got != "-[NSView step0]" {
+		t.Fatalf("last frame = %q, want step0", got)
+	}
+}
+
 func TestFailure(t *testing.T) {
 	f := newFakeSentry(t)
 	app.start(f.dsn, "0.1.0.12", 1, nil)

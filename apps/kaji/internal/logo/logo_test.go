@@ -387,3 +387,40 @@ func TestLayersKeepTheirOwnClips(t *testing.T) {
 		near(t, name+" right", m.At(156, 128), color.NRGBA{0x1f, 0x5f, 0x4a, 0xff})
 	}
 }
+
+func TestSafeRadiusSquaredMatchesHypot(t *testing.T) {
+	const safe = float64(androidSafe) / androidShown * probe / 2
+	const limit = safe + 1
+	const limitSq = limit * limit
+	for y := range probe {
+		dy := float64(y) + 0.5 - float64(probe)/2
+		dy2 := dy * dy
+		for x := range probe {
+			dx := float64(x) + 0.5 - float64(probe)/2
+			want := math.Hypot(dx, dy) > limit
+			got := dx*dx+dy2 > limitSq
+			if got != want {
+				t.Fatalf("pixel (%d,%d): squared=%v, hypot=%v", x, y, got, want)
+			}
+		}
+	}
+}
+
+func TestExportSingleWebWithoutWindows(t *testing.T) {
+	// Verify Web favicon.ico builds cleanly when Windows is not in Ready().
+	c := one(t, drawing("WebOnly", ground+mark))
+	c.Issues = []Issue{{Problem: OutsideSafe}}
+	files := unpack(t, c)
+	if len(files["web/favicon.ico"]) == 0 || len(files["windows/app.ico"]) == 0 {
+		t.Fatal("missing expected ico files")
+	}
+	// Also test SeeThrough (only MacOS and Windows ready, no Web).
+	c2 := one(t, drawing("MacWin", `<g data-layer="background"><circle cx="512" cy="512" r="512" fill="#1f5f4a"/></g>`+mark))
+	files2 := unpack(t, c2)
+	if len(files2["macos/AppIcon.icns"]) == 0 || len(files2["windows/app.ico"]) == 0 {
+		t.Fatal("missing macOS or Windows outputs for SeeThrough concept")
+	}
+	if len(files2["web/favicon.ico"]) != 0 || len(files2["ios/AppIcon-1024.png"]) != 0 {
+		t.Fatal("blocked formats should not be exported")
+	}
+}
