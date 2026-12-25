@@ -18,8 +18,9 @@ import (
 
 // Sidebar groupings: the status list (BuildInbox), or the workspaces by project (Paseo sidebar-workspace-list).
 const (
-	SidebarGroupStatus  = "status"
-	SidebarGroupProject = "project"
+	SidebarGroupStatus   = "status"
+	SidebarGroupProject  = "project"
+	SidebarGroupTimeline = "timeline"
 )
 
 // Add-project dialog tabs (Paseo add-project-flow).

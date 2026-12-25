@@ -40,15 +40,24 @@ func panelShows(s *nsgotest.Surface) bool {
 
 // QuickTask covers the panel a system-wide key opens: it has no key until the user records one in Settings, which refuses a key without a modifier; the key shows and hides the panel; the panel shares Home's draft; and sending from it starts the task, hides the panel and leaves the window on the page it was.
 func QuickTask(t *testing.T) {
-	if !fixture.Headless() {
-		t.Skip("presses a key of the operating system")
-	}
 	app, cl, _ := startHomeTestApp(t, 1440, 900, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	app.WaitFor("id:home-dispatch-input", 5*time.Second)
 	app.Type("id:home-dispatch", "hello from")
 	panel := quickTaskSurface(t, app)
+	press := func() {
+		t.Helper()
+		if fixture.Headless() {
+			app.HotKey("mod+alt+shift+k")
+			return
+		}
+		// Only the operating system presses such a key on a target; the command palette runs the same action.
+		app.Key("mod+k")
+		app.WaitFor("id:command-center-palette", 3*time.Second)
+		app.Type("id:command-center-palette >> role:combobox", "Quick task")
+		app.Press("id:command-center-palette >> role:option >> text:Quick task")
+	}
 	if panelShows(panel) {
 		t.Fatal("the panel shows before anyone asked for it")
 	}
@@ -59,20 +68,20 @@ func QuickTask(t *testing.T) {
 	app.Press("id:shortcut-record-task.quick")
 	app.Key("f5")
 	app.WaitFor("id:shortcut-key-task.quick >> text:Press keys…", 3*time.Second)
-	app.Key("mod+alt+space")
+	app.Key("mod+alt+shift+k")
 	app.WaitForGone("id:shortcut-key-task.quick >> text:Press keys…", 3*time.Second)
 	fixture.ExpireToasts(app)
 	app.Screenshot("quick-task/after-settings")
 
-	app.HotKey("mod+alt+space")
+	press()
 	if !panelShows(panel) {
 		t.Fatal("the key did not show the panel")
 	}
-	app.HotKey("mod+alt+space")
+	press()
 	if panelShows(panel) {
 		t.Fatal("the key did not hide the panel again")
 	}
-	app.HotKey("mod+alt+space")
+	press()
 	panel.WaitFor("id:quick-task >> id:home-dispatch-input", 3*time.Second)
 	if got := panel.Find("id:home-dispatch-input").Text; got != "hello from" {
 		t.Fatalf("the panel's draft = %q, want Home's", got)

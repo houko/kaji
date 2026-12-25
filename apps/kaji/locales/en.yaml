@@ -4950,6 +4950,8 @@ shellGroupByProject:
   message: "Group by project"
 shellGroupByStatus:
   message: "Group by status"
+shellGroupByTime:
+  message: "Group by time"
 shellGroupFiles:
   message: "Files"
 shellGroupNavigate:
