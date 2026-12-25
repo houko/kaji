@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -271,18 +272,49 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 
 		lines := stdiorpc.NewLineReader(stdout)
 		for rawLine := range lines.Lines() {
-			line := strings.TrimSpace(string(rawLine))
-			if line == "" {
+			line := bytes.TrimSpace(rawLine)
+			if len(line) == 0 {
 				continue
 			}
+			// Fast zero-reflection path for high-frequency streaming deltas and response frames.
+			if kind, delta, ok := fastParsePiRPCFrame(line); ok {
+				switch kind {
+				case piFrameTextDelta:
+					if delta != "" {
+						sink.OnAssistantDelta(delta)
+						resMu.Lock()
+						lastText.WriteString(delta)
+						resMu.Unlock()
+					}
+					continue
+				case piFrameThinkingDelta:
+					if delta != "" {
+						sink.OnReasoningDelta(delta)
+					}
+					continue
+				case piFrameOtherMessageUpdate:
+					continue
+				case piFrameResponse:
+					var resp piRPCResponse
+					if json.Unmarshal(line, &resp) == nil && resp.ID != "" {
+						pendingMu.Lock()
+						ch := pending[resp.ID]
+						pendingMu.Unlock()
+						if ch != nil {
+							ch <- resp
+						}
+					}
+					continue
+				}
+			}
 			var raw map[string]any
-			if err := json.Unmarshal([]byte(line), &raw); err != nil {
+			if err := json.Unmarshal(line, &raw); err != nil {
 				continue
 			}
 			typ, _ := raw["type"].(string)
 			if typ == "response" {
 				var resp piRPCResponse
-				if json.Unmarshal([]byte(line), &resp) == nil && resp.ID != "" {
+				if json.Unmarshal(line, &resp) == nil && resp.ID != "" {
 					pendingMu.Lock()
 					ch := pending[resp.ID]
 					pendingMu.Unlock()
@@ -710,4 +742,143 @@ func readPiSessionMeta(path string) (cwd string, title string) {
 	}
 	_ = time.Now // keep time import clean if needed
 	return cwd, title
+}
+
+const (
+	piFrameUnknown uint8 = iota
+	piFrameTextDelta
+	piFrameThinkingDelta
+	piFrameOtherMessageUpdate
+	piFrameResponse
+)
+
+// fastParsePiRPCFrame parses high-frequency Pi/OMP JSONL-RPC `message_update` deltas
+// and identifies `response` frames without allocating intermediate map[string]any trees.
+func fastParsePiRPCFrame(raw []byte) (kind uint8, delta string, ok bool) {
+	i := skipJSONWS(raw, 0)
+	if i >= len(raw) || raw[i] != '{' {
+		return piFrameUnknown, "", false
+	}
+	i = skipJSONWS(raw, i+1)
+	var (
+		isMessageUpdate bool
+		evKind          uint8
+		hasEv           bool
+	)
+	for i < len(raw) && raw[i] != '}' {
+		kStart, kEnd, next, kok := scanSimpleJSONString(raw, i)
+		if !kok {
+			return piFrameUnknown, "", false
+		}
+		i = skipJSONWS(raw, next)
+		if i >= len(raw) || raw[i] != ':' {
+			return piFrameUnknown, "", false
+		}
+		i = skipJSONWS(raw, i+1)
+		switch string(raw[kStart:kEnd]) {
+		case "type":
+			vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
+			if !vok {
+				return piFrameUnknown, "", false
+			}
+			switch string(raw[vStart:vEnd]) {
+			case "response":
+				return piFrameResponse, "", true
+			case "message_update":
+				isMessageUpdate = true
+			default:
+				return piFrameUnknown, "", false
+			}
+			i = vnext
+		case "assistantMessageEvent":
+			if hasEv || i >= len(raw) || raw[i] != '{' {
+				return piFrameUnknown, "", false
+			}
+			hasEv = true
+			i = skipJSONWS(raw, i+1)
+			for i < len(raw) && raw[i] != '}' {
+				ekStart, ekEnd, enext, eok := scanSimpleJSONString(raw, i)
+				if !eok {
+					return piFrameUnknown, "", false
+				}
+				i = skipJSONWS(raw, enext)
+				if i >= len(raw) || raw[i] != ':' {
+					return piFrameUnknown, "", false
+				}
+				i = skipJSONWS(raw, i+1)
+				switch string(raw[ekStart:ekEnd]) {
+				case "type":
+					vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
+					if !vok {
+						return piFrameUnknown, "", false
+					}
+					switch string(raw[vStart:vEnd]) {
+					case "text_delta":
+						evKind = piFrameTextDelta
+					case "thinking_delta":
+						evKind = piFrameThinkingDelta
+					default:
+						evKind = piFrameOtherMessageUpdate
+					}
+					i = vnext
+				case "delta":
+					if i < len(raw) && raw[i] == '"' {
+						s, vnext, vok := readFastJSONString(raw, i)
+						if !vok {
+							return piFrameUnknown, "", false
+						}
+						delta = s
+						i = vnext
+					} else {
+						var sok bool
+						i, sok = skipJSONValue(raw, i, 0)
+						if !sok {
+							return piFrameUnknown, "", false
+						}
+					}
+				default:
+					var sok bool
+					i, sok = skipJSONValue(raw, i, 0)
+					if !sok {
+						return piFrameUnknown, "", false
+					}
+				}
+				i = skipJSONWS(raw, i)
+				if i < len(raw) && raw[i] == ',' {
+					i = skipJSONWS(raw, i+1)
+					if i >= len(raw) || raw[i] == '}' {
+						return piFrameUnknown, "", false
+					}
+				} else if i >= len(raw) || raw[i] != '}' {
+					return piFrameUnknown, "", false
+				}
+			}
+			if i >= len(raw) || raw[i] != '}' {
+				return piFrameUnknown, "", false
+			}
+			i++
+		default:
+			var sok bool
+			i, sok = skipJSONValue(raw, i, 0)
+			if !sok {
+				return piFrameUnknown, "", false
+			}
+		}
+		i = skipJSONWS(raw, i)
+		if i < len(raw) && raw[i] == ',' {
+			i = skipJSONWS(raw, i+1)
+			if i >= len(raw) || raw[i] == '}' {
+				return piFrameUnknown, "", false
+			}
+		} else if i >= len(raw) || raw[i] != '}' {
+			return piFrameUnknown, "", false
+		}
+	}
+	if i >= len(raw) || raw[i] != '}' || skipJSONWS(raw, i+1) != len(raw) || !isMessageUpdate {
+		return piFrameUnknown, "", false
+	}
+	if !hasEv || evKind == piFrameUnknown {
+		return piFrameOtherMessageUpdate, "", true
+	}
+	return evKind, delta, true
 }

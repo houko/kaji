@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const spaceDirentBufSize = 16 * 1024
+const spaceDirentBufSize = 64 * 1024
 
 var spaceDirentBufPool = sync.Pool{
 	New: func() any {
@@ -35,6 +35,23 @@ func joinPath(dir, name string) string {
 		return dir + name
 	}
 	return dir + "/" + name
+}
+
+func joinPathBytes(dir string, name []byte) string {
+	needSlash := len(dir) == 0 || dir[len(dir)-1] != '/'
+	n := len(dir) + len(name)
+	if needSlash {
+		n++
+	}
+	b := make([]byte, n)
+	copy(b, dir)
+	off := len(dir)
+	if needSlash {
+		b[off] = '/'
+		off++
+	}
+	copy(b[off:], name)
+	return unsafe.String(unsafe.SliceData(b), n)
 }
 
 func openDirUnix(path string, nofollow bool) (int, error) {
@@ -78,22 +95,43 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 		entriesCount atomic.Int64
 		budgetHit    atomic.Bool
 	)
-	claimEntry := func() bool {
+	workers := min(max(runtime.GOMAXPROCS(0), 2), 16)
+	batchHeadroom := int64(workers) * 32
+
+	claimBatch := func(quota *int64) bool {
+		if *quota > 0 {
+			*quota--
+			return true
+		}
 		if budgetHit.Load() || ctx.Err() != nil {
 			budgetHit.Store(true)
 			return false
 		}
-		if maxEntries > 0 && entriesCount.Add(1) > maxEntries {
+		if maxEntries <= 0 {
+			*quota = 63
+			return true
+		}
+		cur := entriesCount.Load()
+		var take int64 = 1
+		if cur+batchHeadroom < maxEntries {
+			take = 32
+		}
+		if entriesCount.Add(take) > maxEntries {
 			budgetHit.Store(true)
 			cancel()
 			return false
 		}
+		*quota = take - 1
 		return true
 	}
 
-	workers := min(max(runtime.GOMAXPROCS(0), 2), 8)
 	sem := make(chan struct{}, workers)
 	var wg sync.WaitGroup
+
+	type subDirEntry struct {
+		path        string
+		reclaimable bool
+	}
 
 	var walkDir func(path string, tc *spaceTopCounter, underReclaimable bool, depth int)
 	walkDir = func(path string, tc *spaceTopCounter, underReclaimable bool, depth int) {
@@ -112,9 +150,10 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 		var (
 			localBytes   int64
 			localReclaim int64
-			subDirs      []string
+			subDirs      []subDirEntry
 			st           unix.Stat_t
 			iter         int
+			quota        int64
 		)
 		stopped := false
 		for !stopped {
@@ -137,7 +176,7 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 					break
 				}
 				iter++
-				if !claimEntry() {
+				if !claimBatch(&quota) {
 					stopped = true
 					break
 				}
@@ -145,7 +184,12 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 				case unix.DT_LNK:
 					continue
 				case unix.DT_DIR:
-					subDirs = append(subDirs, string(nameBytes))
+					nameStr := unsafe.String(unsafe.SliceData(nameBytes), len(nameBytes))
+					childReclaim := underReclaimable || git.IsRegenerableDirName(nameStr)
+					subDirs = append(subDirs, subDirEntry{
+						path:        joinPathBytes(path, nameBytes),
+						reclaimable: childReclaim,
+					})
 				case unix.DT_REG:
 					nameStr := unsafe.String(unsafe.SliceData(nameBytes), len(nameBytes))
 					if fstatatNoFollow(fd, nameStr, &st) == nil {
@@ -162,7 +206,11 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 						case unix.S_IFLNK:
 							continue
 						case unix.S_IFDIR:
-							subDirs = append(subDirs, string(nameBytes))
+							childReclaim := underReclaimable || git.IsRegenerableDirName(nameStr)
+							subDirs = append(subDirs, subDirEntry{
+								path:        joinPathBytes(path, nameBytes),
+								reclaimable: childReclaim,
+							})
 						default:
 							sz := st.Size
 							localBytes += sz
@@ -188,13 +236,11 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 		if stopped {
 			return
 		}
-		for _, subName := range subDirs {
+		for _, sub := range subDirs {
 			if budgetHit.Load() || ctx.Err() != nil {
 				budgetHit.Store(true)
 				return
 			}
-			childPath := joinPath(path, subName)
-			childReclaim := underReclaimable || git.IsRegenerableDirName(subName)
 			if depth <= 2 {
 				select {
 				case sem <- struct{}{}:
@@ -205,12 +251,12 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 							wg.Done()
 						}()
 						walkDir(p, c, rec, dep)
-					}(childPath, tc, childReclaim, depth+1)
+					}(sub.path, tc, sub.reclaimable, depth+1)
 					continue
 				default:
 				}
 			}
-			walkDir(childPath, tc, childReclaim, depth+1)
+			walkDir(sub.path, tc, sub.reclaimable, depth+1)
 		}
 	}
 
@@ -223,6 +269,7 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 		counters []*spaceTopCounter
 		topSubs  []topSub
 		st       unix.Stat_t
+		topQuota int64
 	)
 	bp := spaceDirentBufPool.Get().(*[]byte)
 	buf := *bp
@@ -241,7 +288,7 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 			if ino == 0 || len(nameBytes) == 0 || isDotOrDotDot(nameBytes) {
 				continue
 			}
-			if !claimEntry() {
+			if !claimBatch(&topQuota) {
 				stopped = true
 				break
 			}

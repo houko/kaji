@@ -148,7 +148,7 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 								d.SetFillColor(core.RGB(0x14283f)).BeginPath().RoundRect(0, 0, 90, 90, 45).Fill()
 								for i := 0; i < 48; i++ {
 									d.Save().Translate(45, 45).Rotate(float32(i) * math.Pi / 24)
-									d.SetFillColor(amber()).FillRect(-.55, -44, 1.1, 4).Restore()
+									d.SetFillColor(amber()).BeginPath().Rect(-.55, -44, 1.1, 4).Fill().Restore()
 								}
 								for i := 0; i < 8; i++ {
 									length := float32(28)
@@ -166,9 +166,9 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 										c = amber()
 									}
 									d.Save().Translate(45+float32(math.Sin(a))*35, 45-float32(math.Cos(a))*35).Rotate(.785)
-									d.SetFillColor(ocean).FillRect(-5, -5, 10, 10).SetFillColor(c).FillRect(-3, -3, 6, 6).Restore()
+									d.SetFillColor(ocean).BeginPath().Rect(-5, -5, 10, 10).Fill().SetFillColor(c).BeginPath().Rect(-3, -3, 6, 6).Fill().Restore()
 								}
-								d.Save().Translate(45, 45).Rotate(.785).SetFillColor(ocean).FillRect(-8, -8, 16, 16).SetFillColor(amber()).FillRect(-5, -5, 10, 10).Restore()
+								d.Save().Translate(45, 45).Rotate(.785).SetFillColor(ocean).BeginPath().Rect(-8, -8, 16, 16).Fill().SetFillColor(amber()).BeginPath().Rect(-5, -5, 10, 10).Fill().Restore()
 							}},
 						}},
 						core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{Padding: core.Symmetric(8, 14), Background: core.RGBA(0x11243a, .75), Gap: 3, CornerRadius: 12}, Children: []core.Node{

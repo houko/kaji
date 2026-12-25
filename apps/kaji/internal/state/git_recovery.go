@@ -148,14 +148,20 @@ func GitFailureFromError(err error) *GitFailure {
 
 // Active is the failure the selected workspace's recovery card shows: conflicts git is stopped on in the checkout first, then the last recorded failure.
 func (g *GitRecoveryState) Active() *GitFailure {
-	ws := g.app.SelectedWorkspace()
+	st := g.app.CheckoutStatus.Get()
+	failures := g.failures.Get()
+	hasConflict := st != nil && len(st.ConflictFiles) > 0
+	if !hasConflict && len(failures) == 0 {
+		return nil
+	}
+	ws := g.app.selectedWorkspaceRef()
 	if ws == nil {
 		return nil
 	}
-	if st := g.app.CheckoutStatus.Get(); st != nil && st.Cwd == ws.Cwd && len(st.ConflictFiles) > 0 {
+	if hasConflict && st.Cwd == ws.Cwd {
 		return &GitFailure{Kind: GitRecoveryConflict, WorkspaceID: ws.ID, Cwd: ws.Cwd, Branch: st.Branch, Operation: st.Operation, ConflictFiles: st.ConflictFiles, Paused: true}
 	}
-	return g.failures.Get()[ws.ID]
+	return failures[ws.ID]
 }
 
 // CanSend reports whether the active failure can go to a session now: no checkout operation is running and, for conflicts, unresolved files remain.

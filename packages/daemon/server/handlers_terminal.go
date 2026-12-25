@@ -125,7 +125,9 @@ func (d *Daemon) handleTerminalSessionRPC(_ context.Context, client *wsClient, s
 			return true
 		}
 		err := d.terminals.WriteInput(req.TerminalID, []byte(req.Data))
-		d.sendSessionReply(client, protocol.MsgTerminalInputResp, sm.RequestID, map[string]int{"bytes": len(req.Data)}, err)
+		d.sendSessionReply(client, protocol.MsgTerminalInputResp, sm.RequestID, struct {
+			Bytes int `json:"bytes"`
+		}{Bytes: len(req.Data)}, err)
 		return true
 
 	case protocol.MsgTerminalFocusReq:
@@ -137,7 +139,7 @@ func (d *Daemon) handleTerminalSessionRPC(_ context.Context, client *wsClient, s
 			return true
 		}
 		cleared, err := d.terminals.ClearAttention(req.TerminalID)
-		d.sendSessionReply(client, protocol.MsgTerminalFocusResp, sm.RequestID, map[string]bool{"cleared": cleared}, err)
+		d.sendSessionReply(client, protocol.MsgTerminalFocusResp, sm.RequestID, rawJSONBool(rawJSONClearedTrue, rawJSONClearedFalse, cleared), err)
 		return true
 	}
 	return false

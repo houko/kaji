@@ -126,7 +126,7 @@ type rowQuerier interface {
 
 // firstUserItem reads a session's first prompt row, retired rows included; ok is false when the session was never prompted or the row is unreadable.
 func firstUserItem(q rowQuerier, sessionID string) (item protocol.TimelineItem, ok bool, err error) {
-	var raw []byte
+	var raw string
 	err = q.QueryRow(`SELECT item_json FROM timeline_rows WHERE session_id = ? AND item_type = 'user_message' ORDER BY seq ASC LIMIT 1`, sessionID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, false, nil
@@ -134,7 +134,7 @@ func firstUserItem(q rowQuerier, sessionID string) (item protocol.TimelineItem, 
 	if err != nil {
 		return item, false, err
 	}
-	if json.Unmarshal(raw, &item) != nil {
+	if unmarshalTimelineItemFast(raw, &item, nil) != nil {
 		return protocol.TimelineItem{}, false, nil
 	}
 	return item, true, nil
@@ -142,7 +142,7 @@ func firstUserItem(q rowQuerier, sessionID string) (item protocol.TimelineItem, 
 
 // FirstExchange returns the text of a session's first prompt and of the assistant reply in the same turn (its streamed chunks joined), retired rows included; both are empty when the session was never prompted.
 func (s *Store) FirstExchange(sessionID string) (prompt, reply string, err error) {
-	var firstRaw []byte
+	var firstRaw string
 	if s.stmts != nil && s.stmts.firstUserItem != nil {
 		err = s.stmts.firstUserItem.QueryRow(sessionID).Scan(&firstRaw)
 	} else {
@@ -155,7 +155,7 @@ func (s *Store) FirstExchange(sessionID string) (prompt, reply string, err error
 		return "", "", err
 	}
 	var first protocol.TimelineItem
-	if json.Unmarshal(firstRaw, &first) != nil {
+	if unmarshalTimelineItemFast(firstRaw, &first, nil) != nil {
 		return "", "", nil
 	}
 	if first.TurnID == "" {
@@ -171,16 +171,32 @@ func (s *Store) FirstExchange(sessionID string) (prompt, reply string, err error
 		return "", "", err
 	}
 	defer rows.Close()
-	var b []byte
-	var itemRaw sql.RawBytes
+	var (
+		firstReply string
+		hasFirst   bool
+		b          strings.Builder
+		itemRaw    string
+	)
 	for rows.Next() {
 		if err := rows.Scan(&itemRaw); err != nil {
 			return "", "", err
 		}
 		var item protocol.TimelineItem
-		if json.Unmarshal(itemRaw, &item) == nil {
-			b = append(b, item.Text...)
+		if unmarshalTimelineItemFast(itemRaw, &item, nil) == nil && item.Text != "" {
+			if !hasFirst {
+				firstReply = item.Text
+				hasFirst = true
+			} else {
+				if b.Len() == 0 {
+					b.Grow(len(firstReply) + len(item.Text))
+					b.WriteString(firstReply)
+				}
+				b.WriteString(item.Text)
+			}
 		}
 	}
-	return first.Text, string(b), rows.Err()
+	if b.Len() > 0 {
+		return first.Text, b.String(), rows.Err()
+	}
+	return first.Text, firstReply, rows.Err()
 }

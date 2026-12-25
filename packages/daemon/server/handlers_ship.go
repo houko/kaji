@@ -8,8 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,7 +21,9 @@ import (
 
 // shipState serializes the restack bookkeeping: a restack is recorded before its prompt is sent and verified when its turn ends, which can happen on the session's goroutine before the request handler has finished.
 type shipState struct {
-	mu sync.Mutex
+	mu              sync.Mutex
+	pendingLoaded   atomic.Bool
+	pendingRestacks atomic.Int32
 }
 
 // handleShipRPC serves Ship and Restack (Amp's Ship button and Restack): shipping a workspace through its delivery policy's prompt, asking its session to restack the branch, and settling a restack whose final tree changed.
@@ -181,24 +183,26 @@ func (d *Daemon) workspaceSession(workspaceID, sessionID string) (*protocol.Sess
 		return &ag, nil
 	}
 	list := d.sessions.List(workspaceID, false)
-	var live []protocol.SessionSnapshot
-	for _, a := range list {
+	bestIdx := -1
+	bestRunning := false
+	for i := range list {
+		a := &list[i]
 		if a.Archived || a.Status == protocol.SessionStatusClosed || a.ParentSessionID != "" {
 			continue
 		}
-		live = append(live, a)
+		running := a.Status == protocol.SessionStatusRunning
+		if bestIdx < 0 ||
+			(running && !bestRunning) ||
+			(running == bestRunning && a.UpdatedAt.After(list[bestIdx].UpdatedAt)) {
+			bestIdx = i
+			bestRunning = running
+		}
 	}
-	if len(live) == 0 {
+	if bestIdx < 0 {
 		return nil, nil
 	}
-	sort.SliceStable(live, func(i, j int) bool {
-		ri, rj := live[i].Status == protocol.SessionStatusRunning, live[j].Status == protocol.SessionStatusRunning
-		if ri != rj {
-			return ri
-		}
-		return live[i].UpdatedAt.After(live[j].UpdatedAt)
-	})
-	return &live[0], nil
+	best := list[bestIdx]
+	return &best, nil
 }
 
 // workspaceBusySession returns a session of the workspace that is running a turn or has prompts queued, or nil when all are idle.
@@ -241,6 +245,9 @@ func (d *Daemon) restackWorkspace(ctx context.Context, req protocol.WorkspaceRes
 	}
 	d.ship.mu.Lock()
 	r, err = d.store.SaveRestack(r)
+	if err == nil {
+		d.ship.pendingRestacks.Add(1)
+	}
 	d.ship.mu.Unlock()
 	if err != nil {
 		d.git.DeleteRestackRef(ctx, r)
@@ -250,6 +257,9 @@ func (d *Daemon) restackWorkspace(ctx context.Context, req protocol.WorkspaceRes
 	if err != nil {
 		d.ship.mu.Lock()
 		_ = d.store.DeleteRestack(r.ID)
+		if d.ship.pendingRestacks.Add(-1) < 0 {
+			d.ship.pendingRestacks.Store(0)
+		}
 		d.ship.mu.Unlock()
 		d.git.DeleteRestackRef(ctx, r)
 		return protocol.WorkspaceRestackResponse{}, err
@@ -346,6 +356,9 @@ func (d *Daemon) settleShipLabel(sessionID string) {
 
 // settleRestacks verifies the pending restacks of sessionID (all sessions when empty) whose restack turn has ended: an unchanged head drops the restack, an unchanged tree records the "Restacked" card, a changed one the mismatch card with the reset and keep actions.
 func (d *Daemon) settleRestacks(sessionID string) {
+	if d.ship.pendingLoaded.Load() && d.ship.pendingRestacks.Load() == 0 {
+		return
+	}
 	d.ship.mu.Lock()
 	defer d.ship.mu.Unlock()
 	pending, err := d.store.ListPendingRestacks()
@@ -353,6 +366,7 @@ func (d *Daemon) settleRestacks(sessionID string) {
 		log.Printf("pending restacks: %v", err)
 		return
 	}
+	remaining := int32(len(pending))
 	for _, r := range pending {
 		if r.SessionID == "" || (sessionID != "" && r.SessionID != sessionID) {
 			continue
@@ -368,6 +382,7 @@ func (d *Daemon) settleRestacks(sessionID string) {
 			// The checkout is gone or no longer a repository, so the rewrite cannot be checked; the backup ref keeps the old head.
 			log.Printf("verify restack %s: %v", r.ID, err)
 			_ = d.store.DeleteRestack(r.ID)
+			remaining--
 			continue
 		}
 		if verified.NewHead == r.OldHead {
@@ -375,6 +390,7 @@ func (d *Daemon) settleRestacks(sessionID string) {
 			log.Printf("restack %s rewrote nothing", r.ID)
 			_ = d.store.DeleteRestack(r.ID)
 			d.git.DeleteRestackRef(context.Background(), r)
+			remaining--
 			continue
 		}
 		verified.TurnID = turnID
@@ -385,8 +401,15 @@ func (d *Daemon) settleRestacks(sessionID string) {
 		}
 		if _, err := d.store.SaveRestack(verified); err != nil {
 			log.Printf("save restack %s: %v", r.ID, err)
+		} else if verified.Status != protocol.RestackPending {
+			remaining--
 		}
 	}
+	if remaining < 0 {
+		remaining = 0
+	}
+	d.ship.pendingRestacks.Store(remaining)
+	d.ship.pendingLoaded.Store(true)
 }
 
 // recoverShipState settles what a restart cut short: ship labels and restacks whose turn ended while the daemon was down. Every session is idle after a restart, so a prompt with a row has finished its turn.

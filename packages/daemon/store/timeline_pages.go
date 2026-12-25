@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"math"
 	"slices"
@@ -99,6 +98,14 @@ func (s *Store) HasTimelineRowsAfter(sessionID string, afterSeq int64) (bool, er
 
 // ListTimelinePrompts returns the active user_message rows, oldest first.
 func (s *Store) ListTimelinePrompts(sessionID string) ([]protocol.TimelineRow, error) {
+	var cacheGen uint64
+	if s.cache != nil {
+		if cached, hit, gen := s.cache.getTimelinePrompts(sessionID); hit {
+			return cached, nil
+		} else {
+			cacheGen = gen
+		}
+	}
 	var (
 		q   *sql.Rows
 		err error
@@ -111,7 +118,11 @@ func (s *Store) ListTimelinePrompts(sessionID string) ([]protocol.TimelineRow, e
 	if err != nil {
 		return nil, err
 	}
-	return scanTimelineRows(sessionID, q, 32)
+	rows, err := scanTimelineRows(sessionID, q, 64)
+	if err == nil && s.cache != nil {
+		s.cache.setTimelinePrompts(sessionID, cacheGen, rows)
+	}
+	return rows, err
 }
 
 // TurnRows returns the active rows of one turn, oldest first.
@@ -250,6 +261,7 @@ func scanTimelineRows(sessionID string, q *sql.Rows, capHint int) ([]protocol.Ti
 		out = make([]protocol.TimelineRow, 0, capHint)
 	}
 	var itemJSON string
+	var slab detailSlab
 	for q.Next() {
 		out = append(out, protocol.TimelineRow{SessionID: sessionID})
 		r := &out[len(out)-1]
@@ -260,7 +272,7 @@ func scanTimelineRows(sessionID string, q *sql.Rows, capHint int) ([]protocol.Ti
 		}
 		r.Retired = retired != 0
 		r.Timestamp = time.Unix(0, tsNano).UTC()
-		if err := json.Unmarshal(stringBytes(itemJSON), &r.Item); err != nil {
+		if err := unmarshalTimelineItemFast(itemJSON, &r.Item, &slab); err != nil {
 			return nil, err
 		}
 	}
