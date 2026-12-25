@@ -44,11 +44,11 @@ func TestWaitForQueuedMessageEndsWhenItIsWithdrawn(t *testing.T) {
 	waitStarted(t, sp, a.ID)
 	queue := func(text string) string {
 		t.Helper()
-		r, err := mgr.Deliver(protocol.SendAgentMessageRequest{AgentID: a.ID, Text: text})
-		if err != nil || r.QueuedMessageID == "" {
-			t.Fatalf("queue %q: %+v, %v", text, r, err)
+		snap, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: a.ID, Text: text})
+		if err != nil || len(snap.QueuedMessages) == 0 || snap.QueuedMessages[len(snap.QueuedMessages)-1].Text != text {
+			t.Fatalf("queue %q: %+v, %v", text, snap.QueuedMessages, err)
 		}
-		return r.QueuedMessageID
+		return snap.QueuedMessages[len(snap.QueuedMessages)-1].ID
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
