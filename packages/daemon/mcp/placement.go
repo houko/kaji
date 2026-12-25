@@ -28,6 +28,9 @@ type swarmHost struct {
 	placed int
 	// given counts the workers of this swarm placed there in this round.
 	given int
+	// cost is the share of a core one worker counts for, 0 for a whole one, and painters how many of the running agents count for that little.
+	cost     float64
+	painters int
 	// memory is what one worker needs there.
 	memory uint64
 	// projectID is the host's project for the repository.
@@ -36,18 +39,20 @@ type swarmHost struct {
 	skip string
 }
 
-// load is the share of the host's cores that are taken: the busiest of its CPU reading, its load average and one core for every running agent, which may be waiting for its model now and compile a moment later, plus one core for every worker already placed there.
+// load is the share of the host's cores that are taken: the busiest of its CPU reading, its load average and one core for every running agent, which may be waiting for its model now and compile a moment later, plus one core for every worker already placed there. Painters count less, see cost.
 func (h *swarmHost) load() float64 {
 	cores := float64(max(h.status.Cores, 1))
-	busy := float64(h.status.RunningAgents)
+	busy := float64(h.status.RunningAgents) - float64(min(h.painters, h.status.RunningAgents))*(1-h.share())
 	if p := h.status.CPUBusyPercent; p != nil {
 		busy = max(busy, *p/100*cores)
 	}
 	if l := h.status.Load1; l != nil {
 		busy = max(busy, *l)
 	}
-	return (busy + float64(h.placed)) / cores
+	return (busy + float64(h.placed)*h.share()) / cores
 }
+
+func (h *swarmHost) share() float64 { return cmp.Or(h.cost, 1) }
 
 // full says why one more worker does not fit, "" when it does.
 func (h *swarmHost) full() string {
@@ -62,7 +67,7 @@ func (h *swarmHost) full() string {
 
 // room reports whether one more worker fits and leaves the host at or below maxLoad.
 func (h *swarmHost) room(maxLoad float64) bool {
-	return h.skip == "" && h.full() == "" && h.load()+1/float64(max(h.status.Cores, 1)) <= maxLoad+1e-9
+	return h.skip == "" && h.full() == "" && h.load()+h.share()/float64(max(h.status.Cores, 1)) <= maxLoad+1e-9
 }
 
 // placeWithRoom is placeWorker among the hosts with room for one more worker; nil when none has any.

@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/agent/prwatch"
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
+	"github.com/yldm-ai/kaji/packages/daemon/canvas"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
@@ -39,6 +40,8 @@ type ExtendedDeps struct {
 	Config func() protocol.DaemonConfig
 	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
 	ChangeRequests *prwatch.Watches
+	// Canvases backs swarms that paint, canvas_look and canvas_draw; nil leaves them out.
+	Canvases *canvas.Boards
 	// Locks backs acquire_lock, release_lock and list_locks; nil leaves them out.
 	Locks *locks.Table
 	// Boards backs the Kanban board tools; nil leaves them out.
@@ -136,7 +139,10 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 
 // ResumeSwarms goes on with the swarms of the previous daemon. It runs once the host links are there.
 func (s *Server) ResumeSwarms() {
-	s.agents.SetSwarmListener(func(swarmID, _ string) { s.swarms.wake(s, swarmID) })
+	s.agents.SetSwarmListener(func(swarmID, childID string) {
+		s.painterDone(childID)
+		s.swarms.wake(s, swarmID)
+	})
 	for _, sw := range s.agents.Swarms() {
 		s.swarms.wake(s, sw.ID)
 	}
@@ -255,6 +261,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerReviewTools(c)
 	s.registerLeadTools(c)
 	s.registerSwarmTool(c)
+	s.registerCanvasTools(c)
 	s.registerLockTools(c)
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)

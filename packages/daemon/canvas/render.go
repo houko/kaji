@@ -20,9 +20,10 @@ func (b *Board) Image() *image.RGBA {
 	for i, l := range b.lines {
 		lines[i] = line{Line: l.Line, points: slices.Clone(l.points)}
 	}
+	width, height := b.width, b.height
 	b.mu.Unlock()
 	slices.SortStableFunc(lines, func(a, b line) int { return a.Layer - b.Layer })
-	img := image.NewRGBA(image.Rect(0, 0, b.Width, b.Height))
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
 	for _, l := range lines {
 		src := image.NewUniform(hex(l.Color))

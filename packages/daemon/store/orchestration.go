@@ -46,6 +46,8 @@ type SwarmTask struct {
 	Prompt string `json:"prompt"`
 	// Host pins the task to a host by serverId or name.
 	Host string `json:"host,omitempty"`
+	// Starting means its worker is being created.
+	Starting bool `json:"starting,omitempty"`
 }
 
 // Swarm is what the workers of one swarm have in common. It lives until the message about all of them is out, so a restarted daemon can start the workers that are still queued.
@@ -107,6 +109,11 @@ CREATE TABLE IF NOT EXISTS finish_subscriptions (
 
 CREATE TABLE IF NOT EXISTS swarms (
 	id TEXT PRIMARY KEY,
+	data TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS canvases (
+	agent_id TEXT PRIMARY KEY,
 	data TEXT NOT NULL
 );
 
@@ -242,6 +249,32 @@ func (s *Store) DeleteSwarm(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM swarms WHERE id = ?`, id)
+	return err
+}
+
+// SaveCanvas inserts or replaces the picture on an agent's canvas.
+func (s *Store) SaveCanvas(agentID string, data []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`INSERT INTO canvases(agent_id, data) VALUES (?, ?) ON CONFLICT(agent_id) DO UPDATE SET data=excluded.data`, agentID, string(data))
+	return err
+}
+
+// LoadCanvas returns the picture on an agent's canvas, nil when it has none.
+func (s *Store) LoadCanvas(agentID string) ([]byte, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM canvases WHERE agent_id = ?`, agentID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return []byte(raw), err
+}
+
+// DeleteCanvas removes the canvas of a deleted agent.
+func (s *Store) DeleteCanvas(agentID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM canvases WHERE agent_id = ?`, agentID)
 	return err
 }
 

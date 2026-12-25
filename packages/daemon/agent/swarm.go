@@ -25,6 +25,8 @@ const (
 	remoteWait = 15 * time.Second
 	// branchFetchTimeout bounds bringing one worker's commits back.
 	branchFetchTimeout = 10 * time.Minute
+	// swarmReleaseDelay leaves a worker's turn time to wind down before its session is released.
+	swarmReleaseDelay = 3 * time.Second
 )
 
 // LabelSwarm marks a swarm worker with the agent that started it. Workers are not offered the swarm tool, so a swarm does not start swarms.
@@ -178,7 +180,7 @@ func (m *Manager) CancelSwarmTasks(queued []store.FinishSubscription) int {
 	for _, sub := range queued {
 		// Without its task PlaceSwarmTask refuses it, so none is dropped and started at once.
 		if m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
-			ok := s.Queued != nil && s.Branch == ""
+			ok := s.Queued != nil && !s.Queued.Starting
 			s.Queued = nil
 			return ok
 		}) {
@@ -209,6 +211,9 @@ func (m *Manager) PlaceSwarmTask(subID string, w SwarmWorker) bool {
 		if sub.Queued == nil {
 			return false
 		}
+		t := *sub.Queued
+		t.Starting = true
+		sub.Queued = &t
 		sub.Branch, sub.Remote = w.Branch, w.Remote
 		if w.Remote != nil {
 			sub.ChildAgentID = protocol.AgentRef(w.Remote.ServerID, w.Remote.AgentID)
@@ -284,8 +289,13 @@ func (m *Manager) loadSwarms(groups map[string]bool) error {
 		for _, sub := range queued {
 			if _, ok := m.Get(sub.ChildAgentID); ok || sub.Remote != nil {
 				m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool { s.Queued = nil; return true })
-			} else if sub.Branch != "" {
-				m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool { s.Branch = ""; return true })
+			} else if sub.Queued.Starting {
+				m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
+					t := *s.Queued
+					t.Starting = false
+					s.Queued, s.Branch = &t, ""
+					return true
+				})
 			}
 		}
 	}
@@ -308,6 +318,25 @@ func (m *Manager) ChildConfig(callerID string, cfg protocol.AgentConfig) (protoc
 		return cfg, ErrNoProvider
 	}
 	return req.Config, nil
+}
+
+// releaseSwarmWorker ends the provider session of a swarm worker that is done, so a large swarm needs memory for the workers at work only. A later message starts the session again from its history.
+func (m *Manager) releaseSwarmWorker(child protocol.AgentSnapshot) {
+	if child.Labels[LabelSwarm] == "" {
+		return
+	}
+	time.AfterFunc(swarmReleaseDelay, func() {
+		now, ok := m.Get(child.ID)
+		if !ok || protocol.AgentWorking(now) || len(now.QueuedMessages) > 0 || len(now.PendingPermissions) > 0 || len(now.BackgroundWork) > 0 {
+			return
+		}
+		for _, s := range now.ProviderSubagents {
+			if !s.Status.Finished() {
+				return
+			}
+		}
+		m.releaseProviderSession(now.ID, now.Provider)
+	})
 }
 
 // followRemotes goes on following every remote child after a restart, once the host links are there.

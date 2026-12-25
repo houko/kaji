@@ -28,6 +28,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
+	"github.com/yldm-ai/kaji/packages/daemon/canvas"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
@@ -141,6 +142,7 @@ type Daemon struct {
 	openPRLatch map[string]string
 	cr          *changeRequestRuntime
 	locks       *locks.Table
+	canvases    *canvas.Boards // pictures painted by swarms
 
 	creationOnce sync.Once
 	creation     *creationService
@@ -230,6 +232,7 @@ type wsClient struct {
 	issuedCredential string
 	subs             clientSubscriptions
 	presence         *protocol.ClientHeartbeat // latest client_heartbeat; nil until the client sends one
+	canvasStops      map[string]func()         // agent ID -> end of the watch of its canvas
 	fileSubs         map[string]func()         // file.subscribe subscription ID -> unsubscribe
 	clientsSub       bool                      // observes daemon.clients.changed
 	clientsSubAll    bool                      // observation includes CLI/MCP sessions
@@ -380,6 +383,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
 	sched.SetPRTriggers(d.cr.triggers)
 	d.locks = d.newLockTable()
+	d.canvases = canvas.NewBoards(st)
 	d.prompts = prompts.NewLibrary(st, d.git, am, cfgMgr.Config)
 	d.reviews = review.NewRunner(st, am, d.git, d.prompts, cfgMgr.Config, reviewHost{d: d})
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
@@ -389,6 +393,7 @@ func Start(opts Options) (*Daemon, error) {
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
 		Locks:          d.locks,
+		Canvases:       d.canvases,
 		Browser:        daemonBrowserTools{d: d},
 		Computer:       daemonComputerTools{d: d},
 		Ops:            daemonOps{d: d},
@@ -437,6 +442,8 @@ func Start(opts Options) (*Daemon, error) {
 		},
 		OnDeleted: func(agentID string) {
 			d.attn.forgetAgent(agentID)
+			d.canvases.Forget(agentID)
+			_ = d.store.DeleteCanvas(agentID)
 			d.retireAgentPush(protocol.AgentSnapshot{ID: agentID})
 			d.broadcastSessionEvent(protocol.MsgAgentDeletedEvent, map[string]string{"agentId": agentID})
 		},
@@ -925,6 +932,10 @@ func (c *wsClient) close() {
 		detaches = append(detaches, fn)
 	}
 	c.fileSubs = nil
+	for _, fn := range c.canvasStops {
+		detaches = append(detaches, fn)
+	}
+	c.canvasStops = nil
 	c.mu.Unlock()
 	for _, fn := range detaches {
 		fn()
@@ -2163,7 +2174,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

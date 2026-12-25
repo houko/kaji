@@ -245,7 +245,9 @@ func (s *Server) newSwarmRound(ctx context.Context, sw store.Swarm) (*swarmRound
 	if r.ws, ok, err = s.st.GetWorkspace(r.caller.WorkspaceID); err != nil || !ok {
 		return nil, fmt.Errorf("the workspace of the swarm's lead cannot be read: %w", cmp.Or(err, errors.New("not found")))
 	}
-	if err := r.findHosts(ctx); err != nil {
+	if sw.Canvas {
+		r.canvasHost(ctx)
+	} else if err := r.findHosts(ctx); err != nil {
 		return nil, err
 	}
 	r.loads = make([]string, len(r.hosts))
@@ -255,6 +257,20 @@ func (s *Server) newSwarmRound(ctx context.Context, sw store.Swarm) (*swarmRound
 		}
 	}
 	return r, nil
+}
+
+// canvasHost offers this computer only, since the canvas is here. A painter waits for its model and its pointer most of the time, so it counts as a quarter of a core.
+func (r *swarmRound) canvasHost(ctx context.Context) {
+	h := &swarmHost{name: "local", memory: swarmPainterMemory, cost: .25}
+	if r.s.deps.MachineStatus != nil {
+		h.status = r.s.deps.MachineStatus(ctx)
+	}
+	for _, a := range r.s.agents.List("", false) {
+		if lead := a.Labels[protocol.LabelCanvas]; lead != "" && lead != a.ID && protocol.AgentWorking(a) {
+			h.painters++
+		}
+	}
+	r.hosts = []*swarmHost{h}
 }
 
 func (r *swarmRound) hostResults() []swarmHostResult {
@@ -361,7 +377,7 @@ func (r *swarmRound) replace(h *swarmHost, err error) *swarmHost {
 func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, host *swarmHost) swarmWorkerResult {
 	t := *sub.Queued
 	out := swarmWorkerResult{Title: t.Title, Host: host.name}
-	for {
+	for !r.sw.Canvas {
 		w, err := r.makeWorkspace(ctx, t, host)
 		if err == nil {
 			out = w
@@ -378,6 +394,9 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 		}
 		out.Error = "its worktree could not be created: " + err.Error()
 		return out
+	}
+	if r.sw.Canvas {
+		out.WorkspaceID = r.caller.WorkspaceID
 	}
 	out.AgentID = sub.ChildAgentID
 	w := agent.SwarmWorker{Branch: out.Branch}
@@ -438,6 +457,10 @@ func (r *swarmRound) startWorker(ctx context.Context, t store.SwarmTask, w swarm
 	cfg.Title = w.Title
 	cfg.Labels = map[string]string{agent.LabelSwarm: r.caller.ID}
 	cfg.SystemPrompt = fmt.Sprintf("You are one of several agents that work on this repository in parallel, each on its own part. You have a git worktree of your own on branch %s. Do only your part. Commit all of your work on that branch: only commits reach the agent that started you. Do not push, merge or switch branches. End with a short report of what you changed, how you checked it and what is left.", w.Branch)
+	if r.sw.Canvas {
+		cfg.Labels[protocol.LabelCanvas] = r.caller.ID
+		cfg.SystemPrompt = painterPrompt
+	}
 	req := protocol.CreateAgentRequest{AgentID: w.AgentID, WorkspaceID: w.WorkspaceID, Config: cfg, Prompt: t.Prompt, Budget: r.sw.Budget}
 	if w.ServerID == "" {
 		req.CallerAgentID = r.caller.ID
@@ -449,6 +472,9 @@ func (r *swarmRound) startWorker(ctx context.Context, t store.SwarmTask, w swarm
 
 // dropWorkspace archives the workspace of a worker that never started, with its untouched worktree.
 func (r *swarmRound) dropWorkspace(ctx context.Context, w swarmWorkerResult) {
+	if r.sw.Canvas {
+		return
+	}
 	if w.ServerID == "" {
 		_, _ = r.s.deps.Ops.ArchiveWorkspace(ctx, w.WorkspaceID, true)
 		return

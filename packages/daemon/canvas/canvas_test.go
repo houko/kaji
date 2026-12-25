@@ -3,93 +3,80 @@
 package canvas
 
 import (
-	"bufio"
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
-	"net/http/httptest"
+	"reflect"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
 
-// start runs fn as a worker's own goroutine and returns once its call is queued.
-func start(t *testing.T, w *Worker, fn func() error) <-chan error {
-	t.Helper()
-	done := make(chan error, 1)
-	go func() { done <- fn() }()
-	for range 2000 {
-		w.b.mu.Lock()
-		n := len(w.jobs)
-		w.b.mu.Unlock()
-		if n > 0 {
-			return done
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatal("the call was not queued")
-	return nil
-}
-
 func join(t *testing.T, b *Board, name string) *Worker {
 	t.Helper()
-	w, err := b.Join(name, "#ff0000")
+	w, err := b.Join("ag-"+name, name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return w
 }
 
-func TestThirtyPointersMoveAtOnce(t *testing.T) {
-	b := NewBoard(1000, 600)
-	frames, stop := b.Watch()
-	defer stop()
-	<-frames
-	var wg sync.WaitGroup
-	for i := range 30 {
-		w := join(t, b, fmt.Sprint("W", i))
-		wg.Go(func() {
-			y := float64(i*20 + 5)
-			if err := w.Draw(context.Background(), Stroke{Color: "#0000ff", Width: 6, Points: []Point{{10, y}, {990, y}}}); err != nil {
-				t.Error(err)
-			}
+func queue(t *testing.T, w *Worker, strokes ...Stroke) <-chan struct{} {
+	t.Helper()
+	done, err := w.Queue(strokes...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return done
+}
+
+func isDone(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+func TestAnyNumberOfPointersMoveAtOnce(t *testing.T) {
+	for _, n := range []int{1, 7, 100} {
+		b := NewBoard(1000, 1000)
+		starts, colors := map[Point]bool{}, map[string]bool{}
+		for i := range n {
+			w := join(t, b, fmt.Sprint(i))
+			starts[w.pos], colors[w.info.Color] = true, true
+			y := float64(i*10 + 5)
+			queue(t, w, Stroke{Color: "#0000ff", Width: 6, Points: []Point{{10, y}, {990, y}}})
 			w.Leave()
-		})
-	}
-	for idle := 1; idle > 0; idle, _ = b.Waiting() {
-		time.Sleep(time.Millisecond)
-	}
-	most := 0
-	for here := 30; here > 0; _, here = b.Waiting() {
-		f := b.Step(Tick)
-		<-frames
-		drawing := 0
-		for _, c := range f.Cursors {
-			if c[3] == stateDraw {
-				drawing++
+		}
+		if len(starts) != n || len(colors) != n {
+			t.Errorf("%d pointers start at %d places in %d colors", n, len(starts), len(colors))
+		}
+		most := 0
+		for _, here := b.Waiting(); here > 0; _, here = b.Waiting() {
+			f := b.Step(Tick)
+			drawing := 0
+			for _, c := range f.Cursors {
+				if c[3] == stateDraw {
+					drawing++
+				}
+			}
+			most = max(most, drawing)
+			if f.T > 10_000 {
+				t.Fatal("they do not finish")
 			}
 		}
-		most = max(most, drawing)
-		if f.T > 20_000 {
-			t.Fatal("they do not finish")
+		if most != n {
+			t.Errorf("at most %d of %d pointers drew at the same time", most, n)
 		}
-		if idle, _ := b.Waiting(); idle > 0 {
-			time.Sleep(time.Millisecond) // let finished ones leave
-		}
-	}
-	wg.Wait()
-	if most != 30 {
-		t.Fatalf("at most %d pointers drew at the same time", most)
-	}
-	img := b.Image()
-	for i := range 30 {
-		if got := img.RGBAAt(500, i*20+5); got != (color.RGBA{0, 0, 255, 255}) {
-			t.Errorf("row %d is %v", i, got)
+		img := b.Image()
+		for i := range n {
+			if got := img.RGBAAt(500, i*10+5); got != (color.RGBA{0, 0, 255, 255}) {
+				t.Errorf("row %d is %v", i, got)
+			}
 		}
 	}
 }
@@ -107,16 +94,13 @@ func TestStrokesOverTheEdgeAreCutOff(t *testing.T) {
 
 func TestLayersOutrankTheOrderOfDrawing(t *testing.T) {
 	b := NewBoard(100, 100)
-	w := join(t, b, "A")
 	at := []Point{{20, 50}, {80, 50}}
-	done := start(t, w, func() error {
-		return w.Draw(context.Background(), Stroke{Color: "#00ff00", Width: 10, Layer: 3, Points: at}, Stroke{Color: "#000000", Width: 40, Points: at})
-	})
+	done := queue(t, join(t, b, "A"), Stroke{Color: "#00ff00", Width: 10, Layer: 3, Points: at}, Stroke{Color: "#000000", Width: 40, Points: at})
 	for range 40 {
 		b.Step(Tick)
 	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	if !isDone(done) {
+		t.Fatal("not done")
 	}
 	img := b.Image()
 	if img.RGBAAt(50, 50) != (color.RGBA{0, 255, 0, 255}) || img.RGBAAt(50, 65) != (color.RGBA{0, 0, 0, 255}) {
@@ -129,9 +113,7 @@ func TestLateViewerSeesTheSamePicture(t *testing.T) {
 	w := join(t, b, "A")
 	early, stop := b.Watch()
 	defer stop()
-	start(t, w, func() error {
-		return w.Draw(context.Background(), Stroke{Color: "#112233", Width: 4, Points: []Point{{10, 10}, {390, 390}, {10, 390}}}, Stroke{Color: "#112233", Width: 4, Points: []Point{{200, 10}}})
-	})
+	queue(t, w, Stroke{Color: "#112233", Width: 4, Points: []Point{{10, 10}, {390, 390}, {10, 390}}}, Stroke{Color: "#112233", Width: 4, Points: []Point{{200, 10}}})
 	for range 9 {
 		b.Step(Tick)
 	}
@@ -152,50 +134,56 @@ func TestLateViewerSeesTheSamePicture(t *testing.T) {
 	if a, z := collect(early), collect(late); a != z || len(a) < 20 {
 		t.Fatalf("early %s\nlate  %s", a, z)
 	}
+	if f := b.Step(Tick); !f.Empty() {
+		t.Fatalf("nothing changes, but %+v", f)
+	}
 }
 
-func TestCancelLiftsThePen(t *testing.T) {
+func TestStopLiftsThePenAndLeaveFinishesFirst(t *testing.T) {
 	b := NewBoard(1000, 1000)
-	w := join(t, b, "A")
-	ctx, cancel := context.WithCancel(context.Background())
-	done := start(t, w, func() error {
-		return w.Draw(ctx, Stroke{Color: "#112233", Width: 4, Points: []Point{{0, 0}, {1000, 1000}}})
-	})
-	for range 20 {
+	long := Stroke{Color: "#112233", Width: 4, Points: []Point{{0, 0}, {1000, 1000}}}
+	stopped, leaver := join(t, b, "A"), join(t, b, "B")
+	first, second := queue(t, stopped, long), queue(t, leaver, long)
+	leaver.Leave()
+	if _, err := leaver.Queue(long); !errors.Is(err, ErrLeft) {
+		t.Fatal(err)
+	}
+	for range 25 {
 		b.Step(Tick)
 	}
-	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
+	stopped.Stop()
+	if !isDone(first) || isDone(second) {
+		t.Fatal("the stopped one goes on, or the other does not")
 	}
-	if f := b.Step(Tick); len(f.Ink) != 0 {
-		t.Fatalf("still drawing: %+v", f.Ink)
+	if f := b.Step(Tick); len(f.Ink) != 1 {
+		t.Fatalf("ink %+v", f.Ink)
 	}
-	w.Leave()
-	if err := w.Draw(context.Background(), Stroke{Color: "#112233", Width: 4, Points: []Point{{1, 1}}}); !errors.Is(err, ErrLeft) {
-		t.Fatal(err)
+	for range 60 {
+		b.Step(Tick)
+	}
+	if _, here := b.Waiting(); !isDone(second) || here != 1 {
+		t.Fatalf("%d pointers are left", here)
 	}
 }
 
 func TestBadStrokesAreRefused(t *testing.T) {
-	b := NewBoard(100, 100)
-	w := join(t, b, "A")
+	w := join(t, NewBoard(100, 100), "A")
 	for want, s := range map[string]Stroke{
 		"color":  {Color: "red", Width: 1, Points: []Point{{1, 1}}},
 		"width":  {Color: "#000000", Points: []Point{{1, 1}}},
 		"layer":  {Color: "#000000", Width: 1, Layer: 10, Points: []Point{{1, 1}}},
 		"points": {Color: "#000000", Width: 1},
 	} {
-		if err := w.Draw(context.Background(), s); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := w.Queue(s); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", want, err)
 		}
 	}
 }
 
-func TestSlowViewerIsDroppedAndTheEventStreamStartsWithThePicture(t *testing.T) {
-	b := NewBoard(100, 100)
-	join(t, b, "</script>")
+func TestSlowViewerIsDropped(t *testing.T) {
+	b := NewBoard(4000, 100)
 	slow, _ := b.Watch()
+	queue(t, join(t, b, "A"), Stroke{Color: "#000000", Width: 1, Points: []Point{{0, 0}, {4000, 0}, {0, 0}}})
 	for range viewerBacklog + 1 {
 		b.Step(Tick)
 	}
@@ -206,23 +194,71 @@ func TestSlowViewerIsDroppedAndTheEventStreamStartsWithThePicture(t *testing.T) 
 	if n != viewerBacklog {
 		t.Fatalf("%d frames", n)
 	}
+}
 
-	srv := httptest.NewServer(b.Handler())
-	defer srv.Close()
-	res, err := srv.Client().Get(srv.URL + "/events")
+type memory map[string][]byte
+
+func (m memory) SaveCanvas(id string, data []byte) error { m[id] = data; return nil }
+func (m memory) LoadCanvas(id string) ([]byte, error)    { return m[id], nil }
+
+func TestBoardsKeepTheirPictures(t *testing.T) {
+	st := memory{}
+	boards := NewBoards(st)
+	if _, err := boards.Get("lead"); !errors.Is(err, ErrNone) {
+		t.Fatal(err)
+	}
+	if err := boards.Open("lead", 10, 10, false); err == nil {
+		t.Fatal("a tiny canvas opened")
+	}
+	if err := boards.Open("lead", 0, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	w, err := boards.Painter("lead", "ag-1", "Sky")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
-	go b.Step(Tick)
-	text, err := bufio.NewReader(res.Body).ReadString('\n')
-	var f Frame
-	if err != nil || json.Unmarshal([]byte(strings.TrimPrefix(text, "data: ")), &f) != nil || f.Width != 100 || len(f.Workers) != 1 {
-		t.Fatalf("%q %v", text, err)
+	if again, _ := boards.Painter("lead", "ag-1", "Sky"); again != w {
+		t.Fatal("a painter got two pointers")
+	}
+	queue(t, w, Stroke{Color: "#aabbcc", Width: 9, Points: []Point{{640, 700}, {700, 650}}})
+	boards.Leave("lead", "ag-1")
+	b, _ := boards.Get("lead")
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		boards.mu.Lock()
+		running := boards.open["lead"].running
+		boards.mu.Unlock()
+		if !running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the clock never stops")
+		}
 	}
 
-	page, err := ReplayPage([]Frame{f})
-	if err != nil || bytes.Contains(page, replaySlot) || bytes.Count(page, []byte("</script>")) != 1 {
-		t.Fatalf("replay page is broken: %v", err)
+	// Another daemon has the same picture, and a second swarm goes on with it.
+	next := NewBoards(st)
+	got, err := next.Get("lead")
+	if err != nil || !reflect.DeepEqual(got.Whole(), b.Whole()) || got.Image().RGBAAt(640, 700) != (color.RGBA{0xaa, 0xbb, 0xcc, 255}) {
+		t.Fatalf("%v\n%+v\n%+v", err, got.Whole(), b.Whole())
+	}
+	if err := next.Open("lead", 0, 0, false); err != nil || len(got.Whole().Lines) != 1 {
+		t.Fatalf("%v: the picture is gone", err)
+	}
+	if w, err := next.Painter("lead", "ag-2", "Sea"); err != nil || w.info.ID != 1 {
+		t.Fatalf("%v %+v", err, w)
+	}
+	frames, stop := got.Watch()
+	defer stop()
+	<-frames
+	if err := next.Open("lead", 500, 400, true); err != nil {
+		t.Fatal(err)
+	}
+	if f := <-frames; f.Width != 500 || len(f.Lines) != 0 || len(f.Workers) != 2 {
+		t.Fatalf("after clearing: %+v", f)
+	}
+	next.Forget("lead")
+	var f Frame
+	if err := json.Unmarshal(st["lead"], &f); err != nil || f.Width != 500 {
+		t.Fatalf("%v %+v", err, f)
 	}
 }

@@ -819,6 +819,9 @@ type finishNotice struct {
 
 // notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes.
 func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID string, turnErr error, pendingWork bool) {
+	if !pendingWork {
+		m.releaseSwarmWorker(child)
+	}
 	for _, sub := range m.subsForChild(child.ID) {
 		switch {
 		case errors.Is(turnErr, context.Canceled) && pendingWork:

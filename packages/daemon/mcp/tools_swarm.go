@@ -11,6 +11,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -38,6 +39,7 @@ type swarmInput struct {
 	Model            string       `json:"model,omitempty" jsonschema:"Optional model ID"`
 	ModeID           string       `json:"modeId,omitempty" jsonschema:"Session mode of the workers, at most your own; omitted: your own"`
 	ThinkingOptionID string       `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
+	Canvas           *canvasInput `json:"canvas,omitempty" jsonschema:"Set it to let the workers paint one picture together instead of changing code. Each gets a pointer on your shared canvas, and the user watches all of them live"`
 	Budget           *budgetInput `json:"budget,omitempty" jsonschema:"What each worker may spend (turns, tokens, costUsd). Omitted: the daemon's default child budget"`
 }
 
@@ -145,10 +147,10 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	if !ok {
 		return swarmResult{}, errCallerOnly
 	}
-	if ws, ok := s.callerWorkspace(c); !ok || ws.ProjectID == "" {
+	if ws, ok := s.callerWorkspace(c); !ok || (ws.ProjectID == "" && in.Canvas == nil) {
 		return swarmResult{}, errors.New("a swarm needs an agent that works in a project's workspace")
 	}
-	sw := store.Swarm{CallerAgentID: caller.ID, RepoDir: caller.Cwd, Budget: in.Budget.budget(), MaxWorkers: in.MaxWorkers}
+	sw := store.Swarm{CallerAgentID: caller.ID, RepoDir: caller.Cwd, Budget: in.Budget.budget(), MaxWorkers: in.MaxWorkers, Canvas: in.Canvas != nil}
 	if sw.Budget != nil {
 		if err := sw.Budget.Validate(); err != nil {
 			return swarmResult{}, err
@@ -157,9 +159,11 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 		// Another host does not know that a worker is somebody's child, so the default is spelled out.
 		sw.Budget = &def
 	}
-	base, err := s.git.SwarmBase(ctx, caller.Cwd)
-	if err != nil {
-		return swarmResult{}, err
+	var base git.SwarmBase
+	if !sw.Canvas {
+		if base, err = s.git.SwarmBase(ctx, caller.Cwd); err != nil {
+			return swarmResult{}, err
+		}
 	}
 	sw.BaseSHA, sw.RemoteURL, sw.Pushed = base.HeadSHA, base.RemoteURL, base.Pushed
 	provider, model := splitProviderModel(in.Provider, in.Model)
@@ -182,6 +186,11 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 		}
 	}
 
+	if sw.Canvas {
+		if err := s.openCanvas(c, *in.Canvas); err != nil {
+			return swarmResult{}, err
+		}
+	}
 	if sw, err = s.agents.OpenSwarm(sw, tasks); err != nil {
 		return swarmResult{}, err
 	}
@@ -210,6 +219,9 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	}
 	if started < len(r.out) {
 		res.Guidance = "Some workers could not be started (see error); do their part yourself or add it again with update_swarm. " + res.Guidance
+	}
+	if sw.Canvas {
+		res.Guidance += " The message tells what each painter did; look at the picture with canvas_look then. Another swarm with canvas goes on with the same picture, for corrections or details."
 	}
 	if base.Dirty {
 		res.Warning = "Your checkout has uncommitted changes, which the workers do not see: they started from baseCommit."

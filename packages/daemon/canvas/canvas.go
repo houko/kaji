@@ -4,7 +4,6 @@
 package canvas
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -12,6 +11,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const (
@@ -21,7 +22,8 @@ const (
 	drawSpeed  = 650.0  // pixels per second with the pen down
 	hoverSpeed = 1300.0 // and with it up
 
-	MaxWorkers = 64
+	// MaxWorkers is above the workers of one swarm, since the pointers of finished painters may still be drawing.
+	MaxWorkers = 128
 	MaxLayer   = 9
 	maxStrokes = 128
 	maxPoints  = 4000
@@ -30,57 +32,20 @@ const (
 	viewerBacklog = 100
 )
 
-// Pointer states, as frames carry them.
 const (
-	stateIdle = iota
-	stateHover
-	stateDraw
+	stateIdle  = protocol.CanvasPointerIdle
+	stateHover = protocol.CanvasPointerMoving
+	stateDraw  = protocol.CanvasPointerDrawing
 )
 
-type Point [2]float64
-
-// Stroke is a line of one color drawn with a round pen. Layers are painted bottom up whatever the order of drawing, so a background painter that is slow never covers the work of a faster one.
-type Stroke struct {
-	Color  string  `json:"color"`
-	Width  float64 `json:"width"`
-	Layer  int     `json:"layer,omitempty"`
-	Points []Point `json:"points"`
-}
-
-// WorkerInfo is a worker as viewers see it.
-type WorkerInfo struct {
-	ID    int    `json:"id"`
-	Name  string `json:"name"`
-	Color string `json:"color"`
-	Gone  bool   `json:"gone,omitempty"`
-}
-
-// Line starts a stroke in a frame; its points follow in Points of this frame and later ones.
-type Line struct {
-	ID     int     `json:"id"`
-	Worker int     `json:"worker"`
-	Color  string  `json:"color"`
-	Width  float64 `json:"width"`
-	Layer  int     `json:"layer"`
-}
-
-// Ink adds points to a line, as x, y pairs.
-type Ink struct {
-	Line   int       `json:"line"`
-	Points []float64 `json:"points"`
-}
-
-// Frame is what changed in one tick. The first frame of a viewer holds the whole picture.
-type Frame struct {
-	T       int64        `json:"t"` // milliseconds on the board's clock
-	Width   int          `json:"width,omitempty"`
-	Height  int          `json:"height,omitempty"`
-	Workers []WorkerInfo `json:"workers,omitempty"`
-	Lines   []Line       `json:"lines,omitempty"`
-	Ink     []Ink        `json:"ink,omitempty"`
-	// Cursors holds id, x, y and state of every pointer that moved or changed state.
-	Cursors [][4]float64 `json:"cursors,omitempty"`
-}
+type (
+	Point      = protocol.CanvasPoint
+	Stroke     = protocol.CanvasStroke
+	WorkerInfo = protocol.CanvasWorker
+	Line       = protocol.CanvasLine
+	Ink        = protocol.CanvasInk
+	Frame      = protocol.CanvasFrame
+)
 
 type line struct {
 	Line
@@ -89,8 +54,9 @@ type line struct {
 
 type job struct {
 	strokes []Stroke
-	pause   time.Duration
-	done    chan struct{}
+	// leave takes the pointer off the board, after what it still had to draw.
+	leave bool
+	done  chan struct{}
 }
 
 // Worker holds one pointer.
@@ -107,25 +73,41 @@ type Worker struct {
 
 // Board is one picture and the pointers on it.
 type Board struct {
-	Width, Height int
-
-	mu      sync.Mutex
-	clock   time.Duration
-	workers []*Worker
-	lines   []*line
-	joined  []WorkerInfo // joined or left since the last frame
-	viewers map[chan Frame]bool
+	mu            sync.Mutex
+	width, height int
+	clock         time.Duration
+	workers       []*Worker
+	lines         []*line
+	joined        []WorkerInfo // joined or left since the last frame
+	viewers       map[chan Frame]bool
 }
 
 func NewBoard(width, height int) *Board {
-	return &Board{Width: width, Height: height, viewers: map[chan Frame]bool{}}
+	return &Board{width: width, height: height, viewers: map[chan Frame]bool{}}
 }
 
-// Join puts a pointer on the board.
-func (b *Board) Join(name, color string) (*Worker, error) {
-	if !colorPattern.MatchString(color) {
-		return nil, fmt.Errorf("color %q is not #rrggbb", color)
+// Size is the size of the picture in pixels.
+func (b *Board) Size() (width, height int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.width, b.height
+}
+
+// Clear empties the picture and gives it a new size. Pointers stay, but drop what they were drawing.
+func (b *Board) Clear(width, height int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.width, b.height, b.lines = width, height, nil
+	for _, w := range b.workers {
+		w.dropJobs()
+		w.pos = Point{min(w.pos[0], float64(width)), min(w.pos[1], float64(height))}
 	}
+	b.joined = nil
+	b.send(b.whole())
+}
+
+// Join puts a pointer on the board, for the agent agentID.
+func (b *Board) Join(agentID, name string) (*Worker, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	here := 0
@@ -138,16 +120,27 @@ func (b *Board) Join(name, color string) (*Worker, error) {
 		return nil, fmt.Errorf("the canvas already has %d workers", MaxWorkers)
 	}
 	id := len(b.workers)
-	// Pointers wait in a row along the bottom.
-	w := &Worker{b: b, info: WorkerInfo{ID: id, Name: name, Color: color}, pos: Point{float64(b.Width) * (float64(id%30) + .5) / 30, float64(b.Height) - 20}}
+	// Pointers start along the bottom. The golden ratio spreads any number of them evenly, over the edge as over the color wheel.
+	_, at := math.Modf(float64(id)*math.Phi + .5)
+	w := &Worker{b: b, info: WorkerInfo{ID: id, AgentID: agentID, Name: name, Color: hue(at)}, pos: Point{round(float64(b.width) * at), float64(b.height) - 20}}
 	b.workers = append(b.workers, w)
 	b.joined = append(b.joined, w.info)
 	return w, nil
 }
 
+// hue is the color at t (0 to 1) around the color wheel, readable on light and dark.
+func hue(t float64) string {
+	c := func(n float64) int {
+		k := math.Mod(n+t*12, 12)
+		return int(math.Round(255 * (.5 - .375*max(-1, min(k-3, 9-k, 1)))))
+	}
+	return fmt.Sprintf("#%02x%02x%02x", c(0), c(8), c(4))
+}
+
 var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
+	width, height := b.Size()
 	if len(strokes) == 0 || len(strokes) > maxStrokes {
 		return nil, fmt.Errorf("draw 1 to %d strokes at a time, not %d", maxStrokes, len(strokes))
 	}
@@ -172,7 +165,7 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 			if math.IsNaN(p[0]+p[1]) || math.IsInf(p[0]+p[1], 0) {
 				return nil, fmt.Errorf("stroke %d: point %d is not a number", i+1, j+1)
 			}
-			s.Points[j] = Point{min(max(p[0], 0), float64(b.Width)), min(max(p[1], 0), float64(b.Height))}
+			s.Points[j] = Point{min(max(p[0], 0), float64(width)), min(max(p[1], 0), float64(height))}
 		}
 		out[i] = s
 	}
@@ -182,61 +175,67 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 // ErrLeft means the worker's pointer is no longer on the board.
 var ErrLeft = errors.New("you left the canvas")
 
-// Draw moves the worker's pointer along the strokes and returns when the last one is done. When ctx ends first the pen is lifted where it is.
-func (w *Worker) Draw(ctx context.Context, strokes ...Stroke) error {
+// Queue lets the worker's pointer draw the strokes after what it has to draw already. The channel closes when they are done or dropped.
+func (w *Worker) Queue(strokes ...Stroke) (<-chan struct{}, error) {
 	strokes, err := w.b.check(strokes)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return w.do(ctx, &job{strokes: strokes})
+	return w.do(&job{strokes: strokes})
 }
 
-// Pause keeps the pointer still for d of the board's time.
-func (w *Worker) Pause(ctx context.Context, d time.Duration) error {
-	return w.do(ctx, &job{pause: d})
+// Pending returns a channel that closes when everything the worker has to draw so far is done.
+func (w *Worker) Pending() <-chan struct{} {
+	w.b.mu.Lock()
+	defer w.b.mu.Unlock()
+	if n := len(w.jobs); n > 0 {
+		return w.jobs[n-1].done
+	}
+	done := make(chan struct{})
+	close(done)
+	return done
 }
 
-func (w *Worker) do(ctx context.Context, j *job) error {
+func (w *Worker) do(j *job) (<-chan struct{}, error) {
 	j.done = make(chan struct{})
 	w.b.mu.Lock()
-	if w.info.Gone {
-		w.b.mu.Unlock()
-		return ErrLeft
+	defer w.b.mu.Unlock()
+	if w.info.Gone || w.leaving() {
+		return nil, ErrLeft
 	}
 	w.jobs = append(w.jobs, j)
-	w.b.mu.Unlock()
-	select {
-	case <-j.done:
-		return nil
-	case <-ctx.Done():
-	}
-	w.b.mu.Lock()
-	defer w.b.mu.Unlock()
-	if i := slices.Index(w.jobs, j); i >= 0 {
-		w.jobs = slices.Delete(w.jobs, i, i+1)
-		if i == 0 {
-			w.stroke, w.point, w.pen = 0, 0, nil
-		}
-	}
-	return ctx.Err()
+	return j.done, nil
 }
 
-// Leave takes the pointer off the board. What it drew stays.
-func (w *Worker) Leave() {
+func (w *Worker) leaving() bool { n := len(w.jobs); return n > 0 && w.jobs[n-1].leave }
+
+// Stop lifts the pen where it is and drops what the worker still had to draw.
+func (w *Worker) Stop() {
 	w.b.mu.Lock()
 	defer w.b.mu.Unlock()
-	if w.info.Gone {
-		return
-	}
-	w.info.Gone = true
+	w.dropJobs()
+}
+
+func (w *Worker) dropJobs() {
+	leaving := w.leaving()
 	for _, j := range w.jobs {
 		close(j.done)
 	}
-	w.jobs, w.pen = nil, nil
+	w.jobs, w.pen, w.stroke, w.point = nil, nil, 0, 0
+	if leaving {
+		w.gone()
+	}
+}
+
+func (w *Worker) gone() {
+	w.info.Gone = true
 	w.b.joined = append(w.b.joined, w.info)
 }
 
-// Waiting reports how many workers on the board have nothing to do, and how many there are.
+// Leave takes the pointer off the board once it has drawn everything. What it drew stays.
+func (w *Worker) Leave() { _, _ = w.do(&job{leave: true}) }
+
+// Waiting reports how many pointers on the board have nothing to do, and how many there are.
 func (b *Board) Waiting() (idle, here int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -250,20 +249,6 @@ func (b *Board) Waiting() (idle, here int) {
 		}
 	}
 	return idle, here
-}
-
-// Run moves the pointers in real time until ctx ends.
-func (b *Board) Run(ctx context.Context) {
-	t := time.NewTicker(Tick)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			b.Step(Tick)
-		}
-	}
 }
 
 // Step moves every pointer by dt, sends the frame to the viewers and returns it.
@@ -283,6 +268,13 @@ func (b *Board) Step(dt time.Duration) Frame {
 			f.Cursors = append(f.Cursors, w.cursor())
 		}
 	}
+	if !f.Empty() {
+		b.send(f)
+	}
+	return f
+}
+
+func (b *Board) send(f Frame) {
 	for ch := range b.viewers {
 		select {
 		case ch <- f:
@@ -291,7 +283,6 @@ func (b *Board) Step(dt time.Duration) Frame {
 			close(ch)
 		}
 	}
-	return f
 }
 
 func (w *Worker) cursor() [4]float64 {
@@ -322,20 +313,18 @@ func (w *Worker) advance(left float64, f *Frame) {
 	w.state = stateIdle
 	for len(w.jobs) > 0 && left > 0 {
 		j := w.jobs[0]
-		if j.pause > 0 {
-			spent := min(j.pause.Seconds(), left)
-			left -= spent
-			j.pause -= time.Duration(math.Ceil(spent * float64(time.Second)))
-			w.state = stateIdle
+		if j.leave {
+			close(j.done)
+			w.jobs = nil
+			w.info.Gone = true
+			f.Workers = append(f.Workers, w.info)
+			return
 		}
-		if j.pause <= 0 && w.stroke >= len(j.strokes) {
+		if w.stroke >= len(j.strokes) {
 			close(j.done)
 			w.jobs = w.jobs[1:]
 			w.stroke, w.point = 0, 0
 			continue
-		}
-		if j.pause > 0 {
-			return
 		}
 		s := j.strokes[w.stroke]
 		speed := drawSpeed
@@ -374,7 +363,27 @@ func (b *Board) Watch() (frames <-chan Frame, stop func()) {
 	ch := make(chan Frame, viewerBacklog)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	f := Frame{T: b.clock.Milliseconds(), Width: b.Width, Height: b.Height}
+	ch <- b.whole()
+	b.viewers[ch] = true
+	return ch, func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.viewers[ch] {
+			delete(b.viewers, ch)
+			close(ch)
+		}
+	}
+}
+
+// Whole is the frame that holds everything.
+func (b *Board) Whole() Frame {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.whole()
+}
+
+func (b *Board) whole() Frame {
+	f := Frame{T: b.clock.Milliseconds(), Width: b.width, Height: b.height}
 	for _, w := range b.workers {
 		f.Workers = append(f.Workers, w.info)
 		if !w.info.Gone {
@@ -389,14 +398,33 @@ func (b *Board) Watch() (frames <-chan Frame, stop func()) {
 		}
 		f.Ink = append(f.Ink, Ink{Line: l.ID, Points: pts})
 	}
-	ch <- f
-	b.viewers[ch] = true
-	return ch, func() {
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		if b.viewers[ch] {
-			delete(b.viewers, ch)
-			close(ch)
+	return f
+}
+
+// restore is a board with the picture of a saved Whole frame. Its painters are gone.
+func restore(f Frame) *Board {
+	b := NewBoard(f.Width, f.Height)
+	b.clock = time.Duration(f.T) * time.Millisecond
+	for _, info := range f.Workers {
+		info.Gone = true
+		b.workers = append(b.workers, &Worker{b: b, info: info})
+	}
+	byID := map[int]*line{}
+	for _, l := range f.Lines {
+		byID[l.ID] = &line{Line: l}
+	}
+	for _, ink := range f.Ink {
+		if l := byID[ink.Line]; l != nil {
+			for i := 0; i+1 < len(ink.Points); i += 2 {
+				l.points = append(l.points, Point{ink.Points[i], ink.Points[i+1]})
+			}
 		}
 	}
+	for _, l := range f.Lines {
+		if l := byID[l.ID]; len(l.points) > 0 {
+			l.ID = len(b.lines)
+			b.lines = append(b.lines, l)
+		}
+	}
+	return b
 }

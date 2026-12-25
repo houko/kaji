@@ -119,6 +119,13 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		return TurnResult{}, errors.New(demoContextOverflowed)
 	}
 
+	if text, err := m.runDemoCanvas(ctx, req, sink); err != nil {
+		return TurnResult{}, err
+	} else if text != "" {
+		sink.OnAssistantDelta(text)
+		return TurnResult{LastText: text}, nil
+	}
+
 	// 1. Stream reasoning.
 	sink.OnReasoningDelta("Inspecting workspace files in " + filepath.Base(req.Cwd) + " and planning minimal changes.")
 	if err := m.sleep(ctx, m.StepDelay); err != nil {
