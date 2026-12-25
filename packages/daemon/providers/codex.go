@@ -545,7 +545,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	if _, err := callRPC(initCtx, "initialize", map[string]any{
 		"clientInfo": map[string]any{"name": "kaji", "version": "0.1.0"},
 	}); err != nil {
-		if routed && errors.Is(err, io.EOF) {
+		if routed && agentGone(err) {
+			_ = cmd.Process.Kill()
 			// Wait ends the copy into stderrBuf, so it can be read.
 			_ = cmd.Wait()
 			if msg := strings.TrimSpace(stderrBuf.String()); msg != "" {

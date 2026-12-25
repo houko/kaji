@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -241,7 +240,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	if err != nil {
 		stop()
 		// A launcher that gave up before the agent started (EveryAPI signed out) says why on stderr only.
-		if msg := strings.TrimSpace(stderrBuf.String()); msg != "" && errors.Is(err, io.EOF) {
+		if msg := strings.TrimSpace(stderrBuf.String()); msg != "" && agentGone(err) {
 			err = errors.New(msg)
 		}
 		return result, err
