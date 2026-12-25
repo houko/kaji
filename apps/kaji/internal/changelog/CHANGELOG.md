@@ -22,6 +22,7 @@ What changed since the first release.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
 - The workspace list, the phone and `kaji ls` show live whether an agent is writing code, running tests, compiling, waiting or idle, and `kaji ls --watch` keeps the list up to date.
+- Workspaces in the sidebar no longer change places each time an agent turns to something else.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
 - A turn that ends while you read back stays unfolded until you are at the end again.
 - An agent that archives a workspace stops what runs in it and leaves a worktree with unsaved work to you, and the scripts it starts get the same port and variables as yours.
@@ -67,6 +68,8 @@ What changed since the first release.
 - A force push is refused when it would remove commits you never took in, and removing a worktree asks first when its commits are on no branch.
 - Variables written to `.env` live there alone, so later edits of the file count. Changing one leaves the other lines as they are, and a `.env` that cannot be read is not touched.
 - In a design preview, links to a section of the page work instead of loading Kaji in its place, and a long file name no longer covers the toolbar.
+- A design appears as soon as the agent writes it and follows later edits, pages up to 16 MB can be previewed, and a turn that ends without its file says so and can be tried again.
+- Design files are named after what they show, and the open one can be saved to your device from the file menu.
 
 ### Hosts
 
