@@ -68,19 +68,45 @@ func (j *journey) objective(d location) string {
 		return label + "  /  " + j.status(d)
 	case state.NavBotHub:
 		if b := a.Bots.SelectedBot(); b != nil {
-			tab := map[state.BotTab]func(*core.Scope) string{state.BotTabHome: locales.BotsTabHome, state.BotTabItems: locales.BotsTabItems, state.BotTabMemory: locales.BotsTabMemory, state.BotTabAccess: locales.BotsTabAccess}[a.Bots.ActiveTab.Get()]
-			if tab != nil {
+			if tab := botTabLabel(a.Bots.ActiveTab.Get()); tab != nil {
 				return b.Name + "  /  " + tab(cx)
 			}
 		}
 		if g := a.Bots.SelectedGroup(); g != nil {
-			tab := map[state.BotGroupTab]func(*core.Scope) string{state.BotGroupTabChat: locales.BotsGroupTabChat, state.BotGroupTabWork: locales.BotsGroupTabWork, state.BotGroupTabMemory: locales.BotsGroupTabMemory, state.BotGroupTabSettings: locales.BotsGroupTabSettings}[a.Bots.ActiveGroupTab.Get()]
-			if tab != nil {
+			if tab := botGroupTabLabel(a.Bots.ActiveGroupTab.Get()); tab != nil {
 				return g.Name + "  /  " + tab(cx)
 			}
 		}
 	}
 	return j.status(d)
+}
+
+func botTabLabel(tab state.BotTab) func(*core.Scope) string {
+	switch tab {
+	case state.BotTabHome:
+		return locales.BotsTabHome
+	case state.BotTabItems:
+		return locales.BotsTabItems
+	case state.BotTabMemory:
+		return locales.BotsTabMemory
+	case state.BotTabAccess:
+		return locales.BotsTabAccess
+	}
+	return nil
+}
+
+func botGroupTabLabel(tab state.BotGroupTab) func(*core.Scope) string {
+	switch tab {
+	case state.BotGroupTabChat:
+		return locales.BotsGroupTabChat
+	case state.BotGroupTabWork:
+		return locales.BotsGroupTabWork
+	case state.BotGroupTabMemory:
+		return locales.BotsGroupTabMemory
+	case state.BotGroupTabSettings:
+		return locales.BotsGroupTabSettings
+	}
+	return nil
 }
 
 // Reserve space for the equipped tool before framing the live guide.
@@ -188,25 +214,59 @@ func (j *journey) ribbon(cx *core.Scope) core.Node {
 	line := func(f func() string, col core.Color, size core.Points) core.Text {
 		return core.Text{ContentFunc: f, MaxLines: 1, Style: core.Style{FontSize: size, Color: col, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)}}
 	}
-	actions := core.Dynamic(func(cx *core.Scope) core.Node {
+	type ribbonActionsKey struct {
+		nav        state.NavSection
+		narrow     bool // w < 885
+		medium     bool // w < 1100
+		sidebar    bool
+		explorer   bool
+		details    bool
+		showMsg    bool
+		msgOpen    bool
+	}
+	actionsKey := core.NewMemo(cx, func() ribbonActionsKey {
 		w := cx.Env().Window().Width
-		if w < 885 && d().nav != state.NavWorkspace {
+		nav := d().nav
+		k := ribbonActionsKey{
+			nav:    nav,
+			narrow: w < 885,
+			medium: w < 1100,
+		}
+		if nav == state.NavWorkspace {
+			k.sidebar = a.SidebarOpen.Get()
+			k.explorer = a.ExplorerOpen.Get()
+			k.details = j.details.Get()
+			pane := a.ActivePane.Get()
+			k.showMsg = pane != state.PaneChat && pane != state.PaneDesign && !k.details
+			if k.showMsg {
+				k.msgOpen = j.message.Get()
+			}
+		}
+		return k
+	})
+	actions := core.Dynamic(func(cx *core.Scope) core.Node {
+		k := actionsKey.Get()
+		if k.narrow && k.nav != state.NavWorkspace {
 			return core.View{}
 		}
-		room := d()
+		room := place(k.nav)
 		var actions []core.Node
 		for i, c := range j.orders(room) {
 			if room.nav == state.NavWorkspace {
-				toggle := func(id string, icon func() *core.SVG, caption func(*core.Scope) string, open *core.Signal[bool]) core.Node {
-					return orb("atelier-"+id, icon, func() string { return caption(cx) }, 34, open.Get(), func() { open.Update(func(on bool) bool { return !on }) })
+				toggle := func(id string, icon func() *core.SVG, caption func(*core.Scope) string, hot bool, open *core.Signal[bool]) core.Node {
+					return orb("atelier-"+id, icon, func() string { return caption(cx) }, 34, hot, func() { open.Update(func(on bool) bool { return !on }) })
 				}
-				actions = append(actions, toggle("tasks", lucide.UsersRound, locales.NavWorkspaces, a.SidebarOpen), toggle("files", lucide.FolderTree, locales.PaneFiles, a.ExplorerOpen), toggle("details", lucide.BookOpen, locales.SkyTools, j.details))
-				if a.ActivePane.Get() != state.PaneChat && a.ActivePane.Get() != state.PaneDesign && !j.details.Get() {
-					actions = append(actions, toggle("message", lucide.MessageCircle, locales.PaneChat, j.message))
+				actions = append(actions,
+					toggle("tasks", lucide.UsersRound, locales.NavWorkspaces, k.sidebar, a.SidebarOpen),
+					toggle("files", lucide.FolderTree, locales.PaneFiles, k.explorer, a.ExplorerOpen),
+					toggle("details", lucide.BookOpen, locales.SkyTools, k.details, j.details),
+				)
+				if k.showMsg {
+					actions = append(actions, toggle("message", lucide.MessageCircle, locales.PaneChat, k.msgOpen, j.message))
 				}
 				break
 			} else {
-				if i >= 2 || (w < 1100 && i >= 1) {
+				if i >= 2 || (k.medium && i >= 1) {
 					break
 				}
 				actions = append(actions, badge(fmt.Sprintf("order-%s-%d", room.room, i), c.icon, func() string { return c.title }, false, c.act))

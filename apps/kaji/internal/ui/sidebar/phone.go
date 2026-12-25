@@ -43,6 +43,7 @@ type phoneList struct {
 	selecting *core.Signal[bool]
 	swipes    *ui.SwipeActionsGroup
 	leave     func()
+	idx       *sidebarIndex
 }
 
 // PhoneView is the compact layout's Spaces page: every workspace of the computer by project, and beside it the boards, the parallel attempts to compare and the archive.
@@ -155,21 +156,123 @@ const (
 // phoneArchived are the archived workspaces by project, the ones archived last first (tracked). The status list has no place for them.
 func phoneArchived(app *state.AppState) []state.SidebarSection {
 	query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
+	queryHasSpace := strings.IndexByte(query, ' ') >= 0
 	label := app.SelectedLabelID.Get()
-	list := slices.DeleteFunc(slices.Clone(app.Workspaces.Get()), func(w protocol.Workspace) bool {
-		return !w.Archived || label != "" && !slices.Contains(w.LabelIDs, label) || !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Comment), query)
-	})
-	slices.SortStableFunc(list, func(a, b protocol.Workspace) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	var out []state.SidebarSection
-	for _, w := range list {
-		key := "project:" + w.ProjectID
-		i := slices.IndexFunc(out, func(s state.SidebarSection) bool { return s.Key == key })
-		if i < 0 {
-			i, out = len(out), append(out, state.SidebarSection{Kind: "project", Key: key, Name: phone.ProjectName(app, w.ProjectID), ProjectID: w.ProjectID})
+	all := app.Workspaces.Get()
+	indices := make([]int, 0, len(all))
+	for i := range all {
+		w := &all[i]
+		if !w.Archived {
+			continue
 		}
-		out[i].Workspaces = append(out[i].Workspaces, w)
+		if label != "" && !slices.Contains(w.LabelIDs, label) {
+			continue
+		}
+		if query != "" {
+			matched := containsFoldASCII(w.Title, query) || containsFoldASCII(w.Branch, query) || containsFoldASCII(w.Comment, query)
+			if !matched && queryHasSpace {
+				matched = strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Comment), query)
+			}
+			if !matched {
+				continue
+			}
+		}
+		indices = append(indices, i)
+	}
+	if len(indices) == 0 {
+		return nil
+	}
+	// Sort lightweight integer indices instead of swapping ~400B Workspace structs.
+	slices.SortStableFunc(indices, func(a, b int) int { return all[b].UpdatedAt.Compare(all[a].UpdatedAt) })
+
+	projects := app.Projects.Get()
+	projNames := make(map[string]string, len(projects))
+	for i := range projects {
+		projNames[projects[i].ID] = projects[i].Name
+	}
+	byProj := make(map[string]int, len(projects)+1)
+	counts := make([]int, 0, len(projects)+1)
+	projIDs := make([]string, 0, len(projects)+1)
+	projSlot := make([]int, len(indices))
+	for pos, wi := range indices {
+		pid := all[wi].ProjectID
+		slot, ok := byProj[pid]
+		if !ok {
+			slot = len(counts)
+			byProj[pid] = slot
+			counts = append(counts, 0)
+			projIDs = append(projIDs, pid)
+		}
+		counts[slot]++
+		projSlot[pos] = slot
+	}
+	// Allocate one flat workspace slab across all project sections instead of growing 50+ slices.
+	slab := make([]protocol.Workspace, len(indices))
+	out := make([]state.SidebarSection, len(counts))
+	off := 0
+	for slot, n := range counts {
+		pid := projIDs[slot]
+		out[slot] = state.SidebarSection{
+			Kind:       "project",
+			Key:        "project:" + pid,
+			Name:       projNames[pid],
+			ProjectID:  pid,
+			Workspaces: slab[off : off : off+n],
+		}
+		off += n
+	}
+	for pos, wi := range indices {
+		slot := projSlot[pos]
+		out[slot].Workspaces = append(out[slot].Workspaces, all[wi])
 	}
 	return out
+}
+
+func containsFoldASCII(s, lowerQuery string) bool {
+	if lowerQuery == "" {
+		return true
+	}
+	if len(s) < len(lowerQuery) {
+		return false
+	}
+	for i := 0; i < len(lowerQuery); i++ {
+		if lowerQuery[i] >= 0x80 {
+			return strings.Contains(strings.ToLower(s), lowerQuery)
+		}
+	}
+	firstLo := lowerQuery[0]
+	firstHi := firstLo
+	if firstLo >= 'a' && firstLo <= 'z' {
+		firstHi = firstLo - ('a' - 'A')
+	}
+	qlen := len(lowerQuery)
+	limit := len(s) - qlen
+	for i := 0; i <= limit; i++ {
+		b := s[i]
+		if b != firstLo && b != firstHi {
+			if b >= 0x80 {
+				return strings.Contains(strings.ToLower(s), lowerQuery)
+			}
+			continue
+		}
+		matched := true
+		for j := 1; j < qlen; j++ {
+			c := s[i+j]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			} else if c >= 0x80 {
+				return strings.Contains(strings.ToLower(s), lowerQuery)
+			}
+			if c != lowerQuery[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
 }
 
 // phoneWorkspaces is the list itself, under what narrows it and over what is done with the chosen rows.
@@ -180,7 +283,7 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 			return phoneArchived(app)
 		}
 		return sh.SidebarSections()
-	}, nil)
+	}, sidebarSectionsEqual)
 	order := core.NewMemoFunc(cx, func() []string {
 		var ids []string
 		for _, sec := range sections.Get() {
@@ -192,16 +295,17 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 			}
 		}
 		return ids
-	}, nil)
+	}, slices.Equal)
 	listFocused := core.NewSignal(cx, false)
 	refreshing := core.NewSignal(cx, false)
-	cursor := core.NewMemoFunc(cx, func() string {
+	cursor := core.NewMemo(cx, func() string {
 		if !listFocused.Get() {
 			return ""
 		}
 		return sh.SidebarCursorRow()
-	}, nil)
-	l := phoneList{order: order.Get, cursor: cursor.Get, selecting: selecting, swipes: &ui.SwipeActionsGroup{}, leave: func() { app.SidebarOpen.Set(false) }}
+	})
+	idx := newSidebarIndex(cx, app, order.Get, cursor.Get)
+	l := phoneList{order: order.Get, cursor: cursor.Get, selecting: selecting, swipes: &ui.SwipeActionsGroup{}, leave: func() { app.SidebarOpen.Set(false) }, idx: idx}
 	// A phone's keyboard or a narrow desktop window holds the list still as the sidebar does.
 	cx.Cleanup(func() { sh.FreezeSidebar(state.FreezePointer|state.FreezeFocus, false) })
 	isEmpty := func() bool {
@@ -371,8 +475,11 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	id := item().ID
 	menuOpen := core.NewSignal(cx, false)
 	now := usageview.MinuteClock(cx)
-	kind := func() state.AttentionKind { return app.WorkspaceAttentionKind(item()) }
-	picked := func() bool { return sh.IsWorkspaceSelected(id) }
+	summary := core.NewMemo(cx, func() wsAgentSummary { return l.idx.summaryFor(id) }).Get
+	kind := core.NewMemo(cx, func() state.AttentionKind {
+		return kindFromSummary(item(), summary(), time.Now())
+	}).Get
+	picked := core.NewMemo(cx, func() bool { return sh.IsWorkspaceSelected(id) }).Get
 	choosing := func() bool { return l.selecting.Get() || sh.SelectionActive() }
 	open := func() {
 		if sh.PressWorkspaceRow(id, core.Modifiers{}, cx.Env().AppleKeys(), core.Untracked(cx, l.order)) {
@@ -388,13 +495,14 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	working := func() bool {
 		return kind() == state.AttentionWorking && !item().Archived && !sh.IsCompleted(id)
 	}
-	stateWord := func() string {
+	stateWord := core.NewMemo(cx, func() string {
 		if working() {
-			_, top, _ := state.WorkspaceAttention(item(), app.Agents.Get(), now.Get())
-			return cmp.Or(theme.WorkingLabel(cx, app.Agents.Get(), id, top), theme.AttentionLabel(cx, state.AttentionWorking))
+			wsAgents := l.idx.agentsFor(id)
+			_, top, _ := state.WorkspaceAttention(item(), wsAgents, now.Get())
+			return cmp.Or(theme.WorkingLabel(cx, wsAgents, id, top), theme.AttentionLabel(cx, state.AttentionWorking))
 		}
-		return rowStatusText(cx, app, item(), kind(), now.Get(), phoneAge(cx, now.Get()))
-	}
+		return rowStatusTextFromSummary(cx, app, item(), summary(), l.idx, kind(), now.Get(), phoneAge(cx, now.Get()))
+	}).Get
 	title := core.NewMemo(cx, func() string { return phone.SpaceName(app, item()) }).Get
 	branch := func() string {
 		if !sh.SidebarShowBranch.Get() {
@@ -424,7 +532,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 			return phone.Label(func() string { return phone.ProjectName(app, item().ProjectID) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink, MaxWidth: core.Pct(45), Margin: core.Edges{Right: 6}, FontWeight: ui.Medium}), colors.Muted, 1)
 		}})
 	}
-	second = append(second, phone.Label(branch, phone.TypeMono.Merge(core.Style{LineHeight: 18, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Faint, 1), phoneRowEnd(cx, app, item))
+	second = append(second, phone.Label(branch, phone.TypeMono.Merge(core.Style{LineHeight: 18, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Faint, 1), phoneRowEnd(cx, app, item, l.idx))
 	row := base.Button{
 		TestID: "ws-row-" + id,
 		LabelFunc: func() string {
@@ -457,7 +565,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	}
 	body := core.View{
 		StyleFunc: func() core.Style {
-			if picked() || l.cursor() == id {
+			if picked() || l.idx.isCursor(id) {
 				return core.Style{Background: colors.Inset()}
 			}
 			return core.Style{Background: colors.Background()}
@@ -481,10 +589,11 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 			phoneSnoozeKey(cx, app, item),
 		},
 	}
+	bucket := core.NewMemo(cx, func() string { return summary().bucket }).Get
 	return ui.ContextMenu{
 		Open: menuOpen.Get, OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
 		Trigger:  phoneSwipe(cx, app, item, l.swipes, choosing, body),
-		Children: rowMenu(cx, app, item, func() string { return app.WorkspaceStateBucket(id) }),
+		Children: rowMenu(cx, app, item, bucket, l.idx),
 	}
 }
 
@@ -531,12 +640,14 @@ func phoneTint(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 }
 
 // phoneRowEnd ends a row's second line: where the workspace came from while the options show it, whether it is muted, and its line counts.
-func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
+func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, idx *sidebarIndex) core.Node {
 	colors := phone.ColorsOf(cx)
 	icon := func(when func() bool, svg func() *core.SVG) core.Node {
 		return core.Show{When: when, Then: func(*core.Scope) core.Node { return theme.IconOf(svg, 14, colors.Faint) }}
 	}
-	provenance := func() protocol.WorkspaceProvenance { return item().Provenance(app.Agents.Get()) }
+	provenance := core.NewMemo(cx, func() protocol.WorkspaceProvenance {
+		return idx.agents.Get().provenanceOf(item())
+	}).Get
 	counts := func() *protocol.CheckoutStatus {
 		if st := item().CheckoutStatus; st != nil && (st.Additions > 0 || st.Deletions > 0) {
 			return st
