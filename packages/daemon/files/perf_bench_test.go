@@ -299,3 +299,35 @@ func TestContentSearchFastLiteralMatchesRegexParity(t *testing.T) {
 		}
 	}
 }
+
+func TestContentSearchRegexPrefilterParity(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "crlf.go"), "package p\r\nfunc TargetAlpha(x int) {}\r\nfunc Other() {}\r\n")
+	writeFile(t, filepath.Join(root, "multi.txt"), "foo bar\nbaz targetBeta(1)\nqux\n")
+	writeFile(t, filepath.Join(root, "badutf8.txt"), "prefix \xff\xfe TargetGamma(2)\n")
+
+	svc := NewService()
+	cases := []protocol.FileContentSearchRequest{
+		{Query: `^func Target\w+\(`, Regex: true},
+		{Query: `^func Target\w+\(`, Regex: true, CaseSensitive: true},
+		{Query: `Target\w+\(\d+\)$`, Regex: true},
+		{Query: `(TargetAlpha|targetBeta)`, Regex: true},
+		{Query: `TargetGamma\(2\)`, Regex: true},
+		{Query: `(?i)other\(\)`, Regex: true},
+	}
+	for _, req := range cases {
+		got, err := svc.ContentSearch(context.Background(), root, req)
+		if err != nil {
+			t.Fatalf("req %+v: %v", req, err)
+		}
+		if len(got.Matches) == 0 {
+			t.Fatalf("req %+v: expected matches, got none", req)
+		}
+		re, _ := contentSearchPattern(req.Query, req.CaseSensitive, req.WholeWord, req.Regex)
+		for _, m := range got.Matches {
+			if !re.MatchString(m.Text) {
+				t.Fatalf("req %+v matched %q which RE2 rejects", req, m.Text)
+			}
+		}
+	}
+}

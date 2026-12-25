@@ -47,25 +47,46 @@ func (a liveAgent) timer(now time.Time) time.Time {
 
 // liveAgentsOf lists the conversations of one host that are not idle, unsorted. A snoozed or archived workspace has none: the user put it away.
 func liveAgentsOf(serverID string, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) []liveAgent {
-	muted, away := map[string]bool{}, map[string]bool{}
-	for _, w := range workspaces {
-		muted[w.ID] = w.IsMuted(now)
-		away[w.ID] = w.Archived || w.IsSnoozed(now)
+	if len(agents) == 0 {
+		return nil
 	}
-	live := map[string]protocol.AgentSnapshot{}
-	for _, a := range agents {
-		if !a.Archived {
-			live[a.ID] = a
-		}
-	}
-	var out []liveAgent
-	at := map[string]int{}
-	for _, a := range agents {
+	const (
+		wsFlagMuted uint8 = 1 << iota
+		wsFlagAway
+	)
+	var (
+		wsFlags map[string]uint8
+		live    map[string]protocol.AgentSnapshot
+		at      map[string]int
+		out     []liveAgent
+	)
+	for i := range agents {
+		a := &agents[i]
 		if a.Archived {
 			continue
 		}
-		kind := AgentAttention(a)
-		if kind == AttentionIdle || away[a.WorkspaceID] {
+		kind := agentAttentionPtr(a)
+		if kind == AttentionIdle {
+			continue
+		}
+		if wsFlags == nil && len(workspaces) > 0 {
+			wsFlags = make(map[string]uint8, len(workspaces))
+			for j := range workspaces {
+				w := &workspaces[j]
+				var f uint8
+				if w.IsMuted(now) {
+					f |= wsFlagMuted
+				}
+				if w.Archived || w.IsSnoozed(now) {
+					f |= wsFlagAway
+				}
+				if f != 0 {
+					wsFlags[w.ID] = f
+				}
+			}
+		}
+		flags := wsFlags[a.WorkspaceID]
+		if flags&wsFlagAway != 0 {
 			continue
 		}
 		// A daemon before 0.1.0.18 does not say when a turn started, and what the app saw of it may be long after.
@@ -78,8 +99,30 @@ func liveAgentsOf(serverID string, workspaces []protocol.Workspace, agents []pro
 		case a.TurnStartedAt != nil:
 			since = *a.TurnStartedAt
 		}
-		top := topAgent(live, a)
-		it := liveAgent{ServerID: serverID, ID: top.ID, Title: liveTitle(a, top), Kind: kind, Since: since, Muted: muted[a.WorkspaceID] || a.IsMuted(now) || top.IsMuted(now), Asker: a}
+		top := *a
+		if a.ParentAgentID != "" {
+			if live == nil {
+				live = make(map[string]protocol.AgentSnapshot, len(agents))
+				for j := range agents {
+					if !agents[j].Archived {
+						live[agents[j].ID] = agents[j]
+					}
+				}
+			}
+			top = topAgent(live, top)
+		}
+		it := liveAgent{
+			ServerID: serverID,
+			ID:       top.ID,
+			Title:    liveTitleWithKind(a, &top, kind),
+			Kind:     kind,
+			Since:    since,
+			Muted:    flags&wsFlagMuted != 0 || a.IsMuted(now) || (top.ID != a.ID && top.IsMuted(now)),
+			Asker:    *a,
+		}
+		if at == nil {
+			at = make(map[string]int, 4)
+		}
 		i, listed := at[top.ID]
 		switch {
 		case !listed:
@@ -94,16 +137,21 @@ func liveAgentsOf(serverID string, workspaces []protocol.Workspace, agents []pro
 
 // liveTitle names the agent that asks, or the conversation when a child of it only works.
 func liveTitle(a, top protocol.AgentSnapshot) string {
-	if !AgentAttention(a).NeedsUser() {
-		a = top
+	return liveTitleWithKind(&a, &top, agentAttentionPtr(&a))
+}
+
+func liveTitleWithKind(a, top *protocol.AgentSnapshot, kind AttentionKind) string {
+	src := a
+	if !kind.NeedsUser() {
+		src = top
 	}
-	if t := strings.TrimSpace(a.Title); t != "" {
+	if t := strings.TrimSpace(src.Title); t != "" {
 		return clipRunes(t, liveTitleRunes)
 	}
 	if t := strings.TrimSpace(top.Title); t != "" {
 		return clipRunes(t, liveTitleRunes)
 	}
-	return nonEmptyString(a.Provider, "Kaji")
+	return nonEmptyString(src.Provider, "Kaji")
 }
 
 // liveHost is what the app last knew of one computer.
@@ -130,7 +178,33 @@ func (h *liveHost) lost(now time.Time) bool {
 // syncHosts brings hosts up to date with the app's lists (tracked). A computer the app is reconnecting to, or switching away from, keeps the lists it had.
 func (l *LiveState) syncHosts(now time.Time) {
 	s := l.app
-	here := map[string]bool{}
+	connected, workspaces, agents := s.ConnStatus.Get() == "connected", s.Workspaces.Get(), s.Agents.Get()
+	server, active := s.ServerInfo.Get().ServerID, s.ActiveHostID.Get()
+	remotes := s.RemoteHosts()
+	// Always read Hosts to preserve reactive signal tracking when saved hosts change.
+	savedHosts := s.Hosts.Get()
+
+	var here map[string]bool
+	singleHere := ""
+	markHere := func(srv string) {
+		if here != nil {
+			here[srv] = true
+			return
+		}
+		if singleHere == "" || singleHere == srv {
+			singleHere = srv
+			return
+		}
+		here = make(map[string]bool, len(remotes)+2)
+		here[singleHere] = true
+		here[srv] = true
+	}
+	isHere := func(srv string) bool {
+		if here != nil {
+			return here[srv]
+		}
+		return srv != "" && srv == singleHere
+	}
 	note := func(server, id string, hub, online bool, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, fetched time.Time) {
 		h := l.hosts[server]
 		if h == nil {
@@ -140,7 +214,7 @@ func (l *LiveState) syncHosts(now time.Time) {
 			h = &liveHost{confirmed: now}
 			l.hosts[server] = h
 		}
-		here[server] = true
+		markHere(server)
 		// Lists are replaced, never edited, so another one is word from the computer, unlike a change of status.
 		if online && (!sameList(h.agents, agents) || !fetched.Equal(h.fetched)) {
 			h.confirmed = now
@@ -148,26 +222,32 @@ func (l *LiveState) syncHosts(now time.Time) {
 		h.id, h.hub, h.workspaces, h.agents, h.fetched = id, hub, workspaces, agents, fetched
 		l.setOnline(h, online, now)
 	}
-	connected, workspaces, agents := s.ConnStatus.Get() == "connected", s.Workspaces.Get(), s.Agents.Get()
-	server, active := s.ServerInfo.Get().ServerID, s.ActiveHostID.Get()
 	if active != "" && server != "" && s.Home.directoryReady {
 		note(server, active, false, connected, workspaces, agents, time.Time{})
 	}
-	for _, h := range s.RemoteHosts() {
+	for _, h := range remotes {
 		if h.ServerID != "" {
 			note(h.ServerID, h.ID, h.Hub, h.Status == RemoteOnline, h.Workspaces, h.Agents, h.Fetched)
 		}
 	}
-	saved := map[string]bool{active: true}
-	for _, h := range s.Hosts.Get() {
-		saved[h.ID] = true
-	}
-	for server, h := range l.hosts {
-		if here[server] {
+	var saved map[string]bool
+	for srv, h := range l.hosts {
+		if isHere(srv) {
 			continue
 		}
-		if h.hub || !saved[h.id] {
-			delete(l.hosts, server)
+		if h.hub {
+			delete(l.hosts, srv)
+			continue
+		}
+		if saved == nil {
+			saved = make(map[string]bool, len(savedHosts)+1)
+			saved[active] = true
+			for _, sh := range savedHosts {
+				saved[sh.ID] = true
+			}
+		}
+		if !saved[h.id] {
+			delete(l.hosts, srv)
 			continue
 		}
 		l.setOnline(h, false, now)

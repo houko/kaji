@@ -25,9 +25,9 @@ func (l *LiveState) publishWidget(v liveView) {
 		return
 	}
 	if v.none {
-		if len(l.widgetShown) > 0 || l.widgetAt.IsZero() {
+		if len(l.widgetShown) > 0 || l.hasWidgetKey || l.widgetAt.IsZero() {
 			_ = widget.Update(LiveWidgetKind)
-			l.widgetShown, l.widgetAt = nil, v.now
+			l.widgetShown, l.hasWidgetKey, l.widgetAt = nil, false, v.now
 		}
 		return
 	}
@@ -50,17 +50,39 @@ func (l *LiveState) publishWidget(v liveView) {
 			confirmed = a.Confirmed
 		}
 	}
+	key := makeLiveWidgetKey(v, list)
+	if l.hasWidgetKey && key == l.widgetKey && confirmed.Sub(l.widgetAt) < liveWidgetRefresh && (v.visible || !confirmed.After(l.widgetAt)) {
+		return
+	}
 	// What it shows apart from the time tells whether anything changed.
 	bare := []widget.Entry{l.widgetEntry(v, list, "", false)}
 	if reflect.DeepEqual(bare, l.widgetShown) && confirmed.Sub(l.widgetAt) < liveWidgetRefresh && (v.visible || !confirmed.After(l.widgetAt)) {
+		l.widgetKey, l.hasWidgetKey = key, true
 		return
 	}
 	asOf := liveClock(v.words, confirmed)
 	stale := l.widgetEntry(v, list, asOf, true)
 	stale.Date = confirmed.Add(liveStale)
 	if widget.Update(LiveWidgetKind, l.widgetEntry(v, list, asOf, false), stale) == nil {
-		l.widgetShown, l.widgetAt = bare, confirmed
+		l.widgetShown, l.widgetKey, l.hasWidgetKey, l.widgetAt = bare, key, true, confirmed
 	}
+}
+
+func makeLiveWidgetKey(v liveView, list []liveAgent) liveWidgetKey {
+	key := liveWidgetKey{lang: v.lang, count: len(list)}
+	for i := 0; i < len(list) && i < liveWidgetRows; i++ {
+		a := list[i]
+		since := a.timer(v.now)
+		key.rows[i] = liveWidgetRowKey{
+			serverID:      a.ServerID,
+			id:            a.ID,
+			title:         a.Title,
+			kind:          a.Kind,
+			timerUnixNano: since.UnixNano(),
+			hasTimer:      !since.IsZero(),
+		}
+	}
+	return key
 }
 
 // widgetEntry is the widget at one time; a stale one keeps the titles and says when they were true, without colors or running clocks.
