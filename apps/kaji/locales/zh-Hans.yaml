@@ -796,6 +796,38 @@ settingsInterfaceSize:
   message: 界面字号
 settingsCodeSize:
   message: 代码字号
+terminalFont:
+  message: "终端字体"
+terminalFontSystem:
+  message: "系统等宽字体"
+terminalFontSize:
+  message: "终端字号"
+terminalFontSizeCode:
+  message: "与代码字号相同"
+terminalDarkTheme:
+  message: "深色配色"
+terminalLightTheme:
+  message: "浅色配色"
+terminalThemeKaji:
+  message: "Kaji"
+terminalCursor:
+  message: "光标"
+terminalCursorBlock:
+  message: "方块"
+terminalCursorBar:
+  message: "竖线"
+terminalCursorUnderline:
+  message: "下划线"
+terminalCursorBlink:
+  message: "光标闪烁"
+terminalImport:
+  message: "从其他终端导入"
+terminalImportDetail:
+  message: "导入字体和光标；Ghostty 还会导入配色"
+terminalImported:
+  message: "已导入 {app} 的外观"
+terminalImportFailed:
+  message: "无法从 {app} 导入：{error}"
 settingsShowWorkspaceTabs:
   message: "工作区标签行"
 settingsEnterToSend:
@@ -3325,6 +3357,12 @@ diffGeneratedFiles:
   message: "{count, plural, other {# 个生成文件}}"
 diffGeneratedDeferred:
   message: 较大的生成文件改动未加载
+diffImageBefore:
+  message: "改动前"
+diffImageAfter:
+  message: "改动后"
+diffImageFailed:
+  message: "图片没有加载成功：{error}"
 diffTooManyDeferred:
   message: 改动太多，此文件未加载
 diffLoadDiff:

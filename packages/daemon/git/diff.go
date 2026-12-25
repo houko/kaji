@@ -7,7 +7,11 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -264,7 +268,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 	// The blob ids stand in for contents left out. git's own id of a working tree file is not used: it is missing for a file changed since it was staged, and names the content after line ending conversion.
 	for i := range kept {
 		f := &kept[i]
-		if !f.Deferred && !f.TooLarge {
+		if !f.Deferred && !f.TooLarge && !isBinaryImage(f) {
 			f.OldBlob, f.NewBlob = "", ""
 		} else if spec.newRef == diffRefWorktree && f.Status != diffStatusDeleted {
 			f.NewBlob = ""
@@ -345,6 +349,52 @@ func (s *Service) BlobText(ctx context.Context, cwd, id string) (string, error) 
 	return runGit(ctx, cwd, "cat-file", "blob", id)
 }
 
+// FileVersion reads the version of path with the given blob id, of at most limit bytes: from the repository, or from the file itself when that is the version and git has not stored it.
+func (s *Service) FileVersion(ctx context.Context, cwd, path, blob string, limit int64) ([]byte, error) {
+	if !blobIDPattern.MatchString(blob) {
+		return nil, errors.New("invalid blob id")
+	}
+	tooLarge := fmt.Errorf("file exceeds %s transfer limit", protocol.FormatBytes(uint64(limit)))
+	if size, err := runGit(ctx, cwd, "cat-file", "-s", blob); err == nil {
+		if n, err := strconv.ParseInt(strings.TrimSpace(size), 10, 64); err != nil || n > limit {
+			return nil, tooLarge
+		}
+		content, err := s.BlobText(ctx, cwd, blob)
+		if strings.HasPrefix(content, "version https://git-lfs.github.com/spec/") {
+			return nil, errors.New("this version is in Git LFS")
+		}
+		return []byte(content), err
+	}
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > limit {
+		return nil, tooLarge
+	}
+	content, err := root.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if blobID(content) != blob {
+		return nil, errors.New("the file has changed since")
+	}
+	return content, nil
+}
+
+// blobIDPattern matches a full SHA-1 or SHA-256 object id.
+var blobIDPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// isBinaryImage reports an image whose two versions a client can ask for, by the blob ids the entry carries.
+func isBinaryImage(f *protocol.CheckoutDiffFile) bool {
+	return f.Binary && protocol.IsImagePath(f.Path)
+}
+
 // blobID is the id git gives content as a blob.
 func blobID(content []byte) string {
 	h := sha1.New()
@@ -380,6 +430,9 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptio
 		}
 		if isBinaryContent(raw) {
 			f.Binary = true
+			if isBinaryImage(&f) {
+				f.NewBlob = blobID(raw)
+			}
 			files = append(files, f)
 			continue
 		}
@@ -435,6 +488,8 @@ func mergeUntrackedIntoAll(tracked, untracked []protocol.CheckoutDiffFile) []pro
 					t.NewBlob = blobID([]byte(u.NewContent))
 				}
 				t.Patch, t.OldContent, t.NewContent = "", "", ""
+			} else if isBinaryImage(&t) {
+				t.NewBlob = u.NewBlob
 			}
 			out[i] = t
 			continue
