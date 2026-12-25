@@ -206,8 +206,8 @@ func projectCardInfo(cx *core.Scope, item func() state.HomeProject) core.Node {
 			if st == nil || st.Additions+st.Deletions == 0 {
 				return core.Group{}
 			}
-			return core.Group{theme.Text("+"+strconv.Itoa(st.Additions), 11, ui.Medium, func() core.Color { return theme.DotSuccess(cx.Dark()) }),
-				theme.Text("−"+strconv.Itoa(st.Deletions), 11, ui.Medium, func() core.Color { return theme.DotDanger(cx.Dark()) })}
+			return core.Group{theme.Text("+"+strconv.Itoa(st.Additions), 11, ui.Medium, func() core.Color { return theme.TextSuccess(cx.Dark()) }),
+				theme.Text("−"+strconv.Itoa(st.Deletions), 11, ui.Medium, func() core.Color { return theme.TextDanger(cx.Dark()) })}
 		}),
 		core.Show{When: func() bool { return item().Draft }, Then: func(cx *core.Scope) core.Node {
 			return theme.Textf(func() string { return locales.HomeDraft(cx) }, 11, ui.Medium, colors.Accent)

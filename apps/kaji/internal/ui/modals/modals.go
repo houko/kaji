@@ -198,18 +198,21 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			InitialAgent:   initAgent,
 			InitialPrompt:  prompt,
 		}
-		if profileID, ok := strings.CutPrefix(launch, state.LaunchTerminalPrefix); ok {
-			app.CreateWorkspaceWithTerminal(req, profileID)
-		} else {
-			app.CreateWorkspaceInPane(req, state.PaneKind(launch))
+		// A creation that fails leaves the form as it is for another try.
+		clearForm := func() {
+			pathVal.Set("")
+			titleVal.Set("")
+			branchVal.Set("")
+			promptVal.Set("")
+			worktreeChosen = false
+			useWorktree.Set(false)
+			launchVal.Set(launchChat)
 		}
-		pathVal.Set("")
-		titleVal.Set("")
-		branchVal.Set("")
-		promptVal.Set("")
-		worktreeChosen = false
-		useWorktree.Set(false)
-		launchVal.Set(launchChat)
+		if profileID, ok := strings.CutPrefix(launch, state.LaunchTerminalPrefix); ok {
+			app.CreateWorkspaceWithTerminal(req, profileID, clearForm)
+		} else {
+			app.CreateWorkspaceInPane(req, state.PaneKind(launch), clearForm)
+		}
 	}
 
 	if cx.Env().Idiom() == core.IdiomPhone {
@@ -729,15 +732,8 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 	archive := func(deleteWorktree bool) {
 		w := app.ArchiveConfirmWS.GetUntracked()
 		app.ArchiveConfirmWS.Set(nil)
-		if w == nil {
-			return
-		}
-		if cl := app.Client(); cl != nil {
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				defer cancel()
-				_, _ = cl.ArchiveWorkspace(ctx, w.ID, deleteWorktree && w.Kind == protocol.WorkspaceKindWorktree, true)
-			}()
+		if w != nil {
+			app.Shell.ArchiveWorkspacesNow([]protocol.Workspace{*w}, deleteWorktree, true)
 		}
 	}
 	archiveKeep := func() { archive(false) }

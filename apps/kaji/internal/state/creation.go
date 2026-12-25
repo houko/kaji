@@ -20,7 +20,13 @@ func newClientMessageID() string {
 	return "cm-" + uuid.NewString()
 }
 
-// callAcrossReconnect runs fn on the daemon client and, when the socket drops before the reply, waits for the reconnect and resends until window elapses. fn must be idempotent (an idempotencyKey or clientMessageId request).
+// creationTimeout is how long a workspace creation is waited for. The daemon answers as soon as it is done or has failed, and gives git thirty minutes for the worktree alone, so giving up any earlier would report a failure for a creation that still succeeds.
+const creationTimeout = 45 * time.Minute
+
+// reconnectTimeout is how long a request waits for the host to come back after the connection dropped.
+const reconnectTimeout = 2 * time.Minute
+
+// callAcrossReconnect runs fn on the daemon client and, when the socket drops before the reply, waits for the reconnect and resends until window elapses or the host stays away for reconnectTimeout. fn must be idempotent (an idempotencyKey or clientMessageId request).
 func (s *AppState) callAcrossReconnect(window time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
 	s.mu.Lock()
 	host := s.clientHostID
@@ -47,12 +53,22 @@ func (s *AppState) callOnHost(host string, window time.Duration, fn func(context
 		if err == nil || !errors.Is(err, client.ErrConnectionLost) {
 			return err
 		}
-		next := s.waitReplacementClient(cl, time.Until(deadline))
+		next := s.waitReplacementClient(cl, min(time.Until(deadline), reconnectTimeout))
 		if next == nil {
 			return err
 		}
 		cl = next
 	}
+}
+
+// requestWorkspace has the daemon create the workspace of req, which carries an idempotency key, and waits for it.
+func (s *AppState) requestWorkspace(req protocol.CreateWorkspaceRequest) (resp protocol.CreateWorkspaceResponse, err error) {
+	err = s.callAcrossReconnect(creationTimeout, func(ctx context.Context, cl *client.Client) error {
+		var err error
+		resp, err = cl.CreateWorkspace(ctx, req)
+		return err
+	})
+	return resp, err
 }
 
 // waitReplacementClient waits for a connected client other than stale.

@@ -201,6 +201,11 @@ func checkOMPUpdate(ctx context.Context, bin string, prefix []string, launch Lau
 }
 
 func (p *profileProvider) resolvedBinary() (bin string, prefix []string, ok bool) {
+	if tool := everyAPITool(p.launch.Command); tool != "" {
+		// EveryAPI starts the tool it finds on PATH; that is the program to check and update.
+		bin, ok = lookupBinary(everyAPIPrograms[tool], "")
+		return bin, nil, ok
+	}
 	if len(p.launch.Command) > 0 {
 		return p.launch.resolve("", "")
 	}

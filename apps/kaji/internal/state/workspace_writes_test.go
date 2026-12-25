@@ -2,6 +2,7 @@ package state
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -52,5 +53,32 @@ func TestMergeAgentSnapshotKeepsAgentsCreatedAfterTheRead(t *testing.T) {
 	// A list read after every write replaces the list as it is: an agent it lacks was deleted.
 	if got := s.mergeAgentSnapshot([]protocol.AgentSnapshot{{ID: "impl"}}, s.agentWrites.count.Load()); len(got) != 1 || got[0].ID != "impl" {
 		t.Fatalf("fresh list merged into %+v", got)
+	}
+}
+
+// A status the daemon pushes reaches every workspace in its folder, open or not: the sidebar counts and the question before an archive read it there.
+func TestPushedStatusReachesTheWorkspaceRow(t *testing.T) {
+	read := time.Now()
+	clean := protocol.CheckoutStatus{Cwd: "/w/a", IsGitRepo: true, BaseBranch: "develop", UpdatedAt: read}
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	s := &AppState{Scope: cx, Workspaces: core.NewSignalFunc(cx, []protocol.Workspace(nil), nil)}
+	s.Workspaces.Set([]protocol.Workspace{
+		{ID: "a", Cwd: "/w/a", Kind: protocol.WorkspaceKindWorktree, BaseBranch: "develop", CheckoutStatus: &clean},
+		{ID: "b", Cwd: "/w/b", Kind: protocol.WorkspaceKindWorktree, CheckoutStatus: &protocol.CheckoutStatus{Cwd: "/w/b", UpdatedAt: read}},
+	})
+	s.noteCheckoutStatus("/w/a/", protocol.CheckoutStatus{Cwd: "/w/a", IsGitRepo: true, BaseBranch: "main", Dirty: true, Additions: 2, UpdatedAt: read.Add(time.Second)})
+	a := s.workspaceByID("a")
+	if st := a.CheckoutStatus; !st.Dirty || st.Additions != 2 || st.BaseBranch != "develop" {
+		t.Errorf("the row has %+v", *st)
+	}
+	if !WorkspaceArchiveRisk(*a).Risky() {
+		t.Error("archiving it would not ask")
+	}
+	if s.workspaceByID("b").CheckoutStatus.Dirty {
+		t.Error("another folder's workspace took the status")
+	}
+	s.noteCheckoutStatus("/w/a", clean)
+	if !s.workspaceByID("a").CheckoutStatus.Dirty {
+		t.Error("an older reading replaced a newer one")
 	}
 }

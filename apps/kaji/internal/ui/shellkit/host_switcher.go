@@ -1,6 +1,8 @@
 package shellkit
 
 import (
+	"cmp"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -23,6 +25,25 @@ func HostStatus(cx *core.Scope, app *state.AppState) string {
 		return locales.HostError(cx)
 	}
 	return locales.HostDisconnected(cx)
+}
+
+// ConnProblem says why the active host does not answer, or "" while it is connected or being dialed (tracked).
+func ConnProblem(cx *core.Scope, app *state.AppState) string {
+	switch {
+	case app.ConnStatus.Get() != "error":
+		return ""
+	case app.ActiveHostNeedsPairing():
+		return cmp.Or(app.ConnHelp.Get(), locales.PhonePairNeeded(cx, app.ActiveHostName()))
+	}
+	return cmp.Or(app.ConnHelp.Get(), app.ConnError.Get(), locales.HostError(cx))
+}
+
+// ConnRemedy is the label of what may bring the active host back, and runs it: pairing it again when nothing else helps, else dialing it once more (tracked).
+func ConnRemedy(cx *core.Scope, app *state.AppState) (label string, run func()) {
+	if app.ActiveHostNeedsPairing() {
+		return locales.PhonePairAgain(cx), app.OpenAddHost
+	}
+	return locales.TimelineSyncRetry(cx), app.Reconnect
 }
 
 // HostDot is the connection to the active host as a colored dot.
@@ -111,6 +132,31 @@ func HostSwitcher(cx *core.Scope, app *state.AppState, testID string, trigger ui
 						OnSelect: connect(h.ID, func() { app.ConnectToHubHost(h) }),
 					}
 				}),
+			core.Show{
+				When: func() bool { return ConnProblem(cx, app) != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return core.Group{
+						ui.MenuSeparator{},
+						core.Text{
+							TestID:      "host-menu-problem",
+							ContentFunc: func() string { return ConnProblem(cx, app) },
+							MaxLines:    4,
+							Style:       core.Style{FontSize: 12, MaxWidth: core.Pt(280), Padding: core.Symmetric(4, 10)},
+							StyleFunc:   theme.Colored(colors.Danger),
+						},
+						motion.MenuItem{
+							TestID:   "host-menu-retry",
+							TextFunc: func() string { label, _ := ConnRemedy(cx, app); return label },
+							Icon:     lucide.RefreshCw,
+							OnSelect: closeThen(func() {
+								var run func()
+								cx.Untrack(func() { _, run = ConnRemedy(cx, app) })
+								run()
+							}),
+						},
+					}
+				},
+			},
 			ui.MenuSeparator{},
 			motion.MenuItem{
 				TestID:   "host-menu-pair",

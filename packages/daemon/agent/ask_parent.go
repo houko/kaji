@@ -136,7 +136,9 @@ func (m *Manager) loadParentQuestions() error {
 		_, askerOK := m.Get(q.AskerAgentID)
 		_, parentOK := m.Get(q.ParentAgentID)
 		if !askerOK || !parentOK {
-			_ = m.store.DeleteParentQuestion(q.ID)
+			if m.Gone(q.AskerAgentID) || m.Gone(q.ParentAgentID) {
+				_ = m.store.DeleteParentQuestion(q.ID)
+			}
 			continue
 		}
 		m.orch.mu.Lock()

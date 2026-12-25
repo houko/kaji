@@ -2627,6 +2627,8 @@ sendingPrompt:
   message: 正在发送提示词…
 timelineLoadOlder:
   message: 加载更早的消息
+timelineLoading:
+  message: 正在载入消息
 timelineUpdating:
   message: 正在更新消息
 timelineReconnecting:
@@ -3375,6 +3377,10 @@ diffCopyPath:
   message: 复制路径
 diffOpenInEditor:
   message: 在编辑器中打开
+diffViewVersion:
+  message: 查看此版本
+diffVersionReadOnly:
+  message: 只读，这次改动之后的内容
 diffViewed:
   message: 已查看
 diffFileChanged:
@@ -4308,7 +4314,7 @@ composerSendAndNew:
 composerSendSteer:
   message: 引导进行中的回合
 agentSteered:
-  message: "已引导进行中的回合"
+  message: "消息已发送"
 composerSteerQueued:
   message: 附件无法加入进行中的回合，消息已排队
 composerBackgroundStarted:
