@@ -7947,3 +7947,39 @@ forgeAccountSignedOut:
   message: "未サインイン"
 forgeAccountUnknown:
   message: "サインインの状態を確認できません"
+nodesTitle:
+  message: "ノード"
+nodeActive:
+  message: "稼働中"
+nodeDraining:
+  message: "停止準備中"
+nodeUpdating:
+  message: "アップデート中"
+nodeFailed:
+  message: "失敗"
+nodeChecking:
+  message: "確認中…"
+nodeUptime:
+  message: "稼働 {duration}"
+nodeSessions:
+  message: "セッション {count} 件"
+nodeWorkers:
+  message: "ワーカー {count} 件"
+nodesActive:
+  message: "{total} 台中 {active} 台が稼働中"
+nodeCPU:
+  message: "CPU"
+nodeMemory:
+  message: "メモリ"
+nodeLoad:
+  message: "負荷"
+nodeCores:
+  message: "{count} コア"
+nodeMemoryOf:
+  message: "{used} / {total}"
+nodeRunning:
+  message: "{count} 件実行中"
+nodeTerminals:
+  message: "ターミナル {count} 件"
+nodeLoadMinute:
+  message: "1 分平均"
