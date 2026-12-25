@@ -27,6 +27,14 @@ func (a fastFileIdentity) sameFile(b fastFileIdentity) bool {
 	return a.exists && b.exists && os.SameFile(a.info, b.info)
 }
 
+func (a fastFileIdentity) sameVersion(b fastFileIdentity) bool {
+	return false
+}
+
+func (a fastFileIdentity) sameDirVersion(b fastFileIdentity) bool {
+	return false
+}
+
 func fastStat(path string) fastFileMeta {
 	info, err := os.Stat(path)
 	if err != nil {

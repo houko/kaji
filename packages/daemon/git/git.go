@@ -43,6 +43,7 @@ type Service struct {
 	layouts   repoLayoutCache
 
 	commitDiffs      commitDiffCache
+	branchDiffs      branchDiffCache
 	mergeBases       oidPairCache
 	ancestors        ancestorCache
 	blobs            blobObjectCache

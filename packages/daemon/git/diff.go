@@ -187,15 +187,35 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 		mode = protocol.DiffModeWorkingTree
 	}
 	resp := protocol.CheckoutDiffResponse{Cwd: cwd, Mode: mode}
-	layout, ok := s.repoLayout(ctx, cwd)
+	layout, headID, ok := s.repoLayoutWithHeadID(ctx, cwd)
 	if !ok {
 		resp.Problem = cwd + " is not a git repository"
 		return resp, nil
 	}
 	topLevel := layout.topLevel
-	opts.Paths = slices.Clone(opts.Paths)
-	for i, p := range opts.Paths {
-		opts.Paths[i] = rootName(p)
+	if len(opts.Paths) > 0 {
+		opts.Paths = slices.Clone(opts.Paths)
+		for i, p := range opts.Paths {
+			opts.Paths[i] = rootName(p)
+		}
+	} else if mode == protocol.DiffModeBranchBase && ctx.Err() == nil {
+		if base, found := s.comparisonBase(ctx, topLevel, opts.BaseRef); found && isHexOID(base) {
+			if headOID, ok := readDirectCommitOIDWithHeadID(layout, "HEAD", headID); ok {
+				bkey := branchDiffKey{
+					commonDir:        layout.commonDir,
+					baseOID:          strings.ToLower(base),
+					headOID:          headOID,
+					ignoreWhitespace: opts.IgnoreWhitespace,
+					loadGenerated:    opts.LoadGenerated,
+					statOnly:         opts.StatOnly,
+				}
+				if cachedFiles, cachedTrunc, hit := s.branchDiffs.get(bkey, layout); hit {
+					resp.Files = cachedFiles
+					resp.Truncated = cachedTrunc
+					return resp, nil
+				}
+			}
+		}
 	}
 	if ctx.Err() != nil {
 		return s.diffWithOptionsUncached(ctx, cwd, topLevel, mode, opts)
@@ -248,6 +268,34 @@ func (s *Service) diffWithOptionsUncached(ctx context.Context, respCwd, cwd stri
 
 	case protocol.DiffModeBranchBase:
 		base := branchBase()
+		layout, headID, hasLayout := s.repoLayoutWithHeadID(ctx, cwd)
+		var (
+			bkey     branchDiffKey
+			canCache bool
+			attrSt   gitAttrStamp
+		)
+		if hasLayout && isHexOID(base) {
+			if headOID, ok := readDirectCommitOIDWithHeadID(layout, "HEAD", headID); ok {
+				bkey = branchDiffKey{
+					commonDir:        layout.commonDir,
+					baseOID:          strings.ToLower(base),
+					headOID:          headOID,
+					pathsKey:         strings.Join(opts.Paths, "\x00"),
+					ignoreWhitespace: ws,
+					loadGenerated:    opts.LoadGenerated,
+					statOnly:         opts.StatOnly,
+				}
+				canCache = true
+				if cachedFiles, cachedTrunc, hit := s.branchDiffs.get(bkey, layout); hit {
+					files = cachedFiles
+					budget.exhausted = cachedTrunc
+					break
+				}
+				if !opts.StatOnly {
+					attrSt = readGitAttrStampLayout(layout)
+				}
+			}
+		}
 		tracked, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", base, "HEAD"}, oldRef: base, newRef: "HEAD"}), ws, budget)
 		if err != nil {
 			if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
@@ -255,6 +303,9 @@ func (s *Service) diffWithOptionsUncached(ctx context.Context, respCwd, cwd stri
 				break
 			}
 			return resp, err
+		}
+		if canCache && ctx.Err() == nil {
+			s.branchDiffs.set(bkey, attrSt, tracked, budget.exhausted)
 		}
 		files = tracked
 
@@ -1379,11 +1430,19 @@ func parseNumstatZ(out string) map[string]numstatEntry {
 
 func countPatchLines(patch string) (int, int) {
 	var add, del int
-	for _, line := range strings.Split(patch, "\n") {
-		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
-			add++
-		} else if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") {
-			del++
+	for len(patch) > 0 {
+		var line string
+		if i := strings.IndexByte(patch, '\n'); i >= 0 {
+			line, patch = patch[:i], patch[i+1:]
+		} else {
+			line, patch = patch, ""
+		}
+		if len(line) > 0 {
+			if line[0] == '+' && !strings.HasPrefix(line, "+++") {
+				add++
+			} else if line[0] == '-' && !strings.HasPrefix(line, "---") {
+				del++
+			}
 		}
 	}
 	return add, del
