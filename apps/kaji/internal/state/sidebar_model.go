@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -125,7 +126,7 @@ func (sh *ShellUIState) sidebarView() string {
 
 // sidebarSectionsNow is the sidebar's rows by section (tracked): the status list (InboxSections), or the workspaces grouped by project, Paseo's sidebar-workspace-list, when the user groups by project. By project, the filters, Show archived and Active-first apply, and a project's workspaces nest under their parents while SidebarNested is on.
 func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
-	if sh.GroupingNow() != SidebarGroupProject {
+	if sh.GroupingNow() == SidebarGroupStatus {
 		return sh.InboxSections()
 	}
 	app := sh.app
@@ -182,6 +183,9 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 	var out []SidebarSection
 	if len(pinned) > 0 {
 		out = append(out, SidebarSection{Kind: "pinned", Key: "pinned", Workspaces: pinned})
+	}
+	if sh.GroupingNow() == SidebarGroupTimeline {
+		return append(out, BuildWorkspaceTimelineSections(regular, time.Now())...)
 	}
 	index := map[string]int{}
 	for _, w := range regular {

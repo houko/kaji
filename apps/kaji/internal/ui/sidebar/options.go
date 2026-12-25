@@ -19,7 +19,7 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 	return listOptionsMenu(cx, app, filterShown, motion.MenuFace{
 		Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink, Margin: core.Edges{Right: 3}},
 		StyleFunc: func() core.Style {
-			if sh.GroupingNow() == state.SidebarGroupProject || len(sh.HiddenProvenance.Get()) > 0 || app.SelectedLabelID.Get() != "" {
+			if sh.GroupingNow() != state.SidebarGroupStatus || len(sh.HiddenProvenance.Get()) > 0 || app.SelectedLabelID.Get() != "" {
 				return core.Style{Background: colors.Now().Selection}
 			}
 			return core.Style{}
@@ -57,6 +57,7 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 		Children: []core.Node{
 			group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
 			group(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
+			group(state.SidebarGroupTimeline, "sidebar-group-timeline", func() string { return "By time" }),
 			ui.MenuSeparator{},
 			toggle("sidebar-show-filter", func() string { return locales.SidebarShowFilter(cx) }, func() bool { return filterShown.Get() || app.SidebarFilter.Get() != "" }, func() {
 				if filterShown.GetUntracked() || app.SidebarFilter.GetUntracked() != "" {

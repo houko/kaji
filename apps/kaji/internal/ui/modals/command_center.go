@@ -700,8 +700,9 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 	mode := sh.GroupingNow()
 	sidebarGroup := locales.ShellGroupSidebar(cx)
 	out = append(out,
-		base.CommandItem{ID: "group:status", Label: locales.ShellGroupByStatus(cx), Group: sidebarGroup, Icon: lucide.Activity(), Checked: mode != state.SidebarGroupProject},
+		base.CommandItem{ID: "group:status", Label: locales.ShellGroupByStatus(cx), Group: sidebarGroup, Icon: lucide.Activity(), Checked: mode == state.SidebarGroupStatus},
 		base.CommandItem{ID: "group:project", Label: locales.ShellGroupByProject(cx), Group: sidebarGroup, Icon: lucide.FolderGit2(), Checked: mode == state.SidebarGroupProject},
+		base.CommandItem{ID: "group:timeline", Label: "By time", Group: sidebarGroup, Icon: lucide.CalendarDays(), Checked: mode == state.SidebarGroupTimeline},
 		base.CommandItem{ID: "sidebar:active-first", Label: locales.SidebarActiveFirst(cx), Group: sidebarGroup, Icon: lucide.Zap(), Checked: app.SidebarActiveFirst.Get()},
 		base.CommandItem{ID: "sidebar:archived", Label: locales.SidebarArchived(cx), Group: sidebarGroup, Icon: lucide.Archive(), Checked: app.ShowArchived.Get()},
 	)

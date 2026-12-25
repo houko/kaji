@@ -870,6 +870,8 @@ func sectionTitle(cx *core.Scope, sec state.SidebarSection) string {
 		return sec.Name
 	case "inbox":
 		return inboxSectionTitle(cx, sec.Name)
+	case "timeline":
+		return sec.Name
 	}
 	return ""
 }
