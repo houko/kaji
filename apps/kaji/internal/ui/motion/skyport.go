@@ -2,6 +2,7 @@ package motion
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -49,6 +50,15 @@ var ringSinCos = func() (pts [12][2]float32) {
 	return pts
 }()
 
+var dialSinCos = func() (pts [64][2]float32) {
+	for i := range pts {
+		a := float64(i) * (math.Pi / 32)
+		s, c := math.Sincos(a)
+		pts[i] = [2]float32{float32(s), float32(c)}
+	}
+	return pts
+}()
+
 func addDiamondPath(d *core.Drawing, x, y, r float32) {
 	h := r * sqrt2
 	d.MoveTo(x, y-h).LineTo(x+h, y).LineTo(x, y+h).LineTo(x-h, y).ClosePath()
@@ -75,6 +85,7 @@ func Sky(tint func() core.Color) core.Node {
 		ringStroke := ui.Alpha(color, .13)
 		ringDiamond := ui.Alpha(color, .5)
 		n := int(w*h/4400) + 9
+		d.Ops = slices.Grow(d.Ops, n+(n/9)*5+210)
 		wx, hy := w/997, h/983
 		// Batch all star-field diamonds into one path, then all stars into one path, avoiding per-star FillRect Path allocations.
 		if n >= 9 {
@@ -138,10 +149,14 @@ func Crest(icon func() *core.SVG, size core.Points, selected func() bool) core.N
 			}
 			d.SetFillColor(fill).BeginPath().Arc(0, 0, r-2, 0, 2*math.Pi, false).Fill()
 			d.SetStrokeColor(trim).SetLineWidth(1.2).BeginPath().Arc(0, 0, r-2, 0, 2*math.Pi, false).Stroke()
-			for i := 0; i < 4; i++ {
-				diamond(d, 0, r-2, min(2, r*.12), trim)
-				d.Rotate(math.Pi / 2)
-			}
+			dm := min(2, r*.12)
+			rad := r - 2
+			d.SetFillColor(trim).BeginPath()
+			addDiamondPath(d, 0, rad, dm)
+			addDiamondPath(d, -rad, 0, dm)
+			addDiamondPath(d, 0, -rad, dm)
+			addDiamondPath(d, rad, 0, dm)
+			d.Fill()
 			d.Restore()
 		}},
 		theme.Icon(icon, size*.47, func() core.Color {
@@ -328,28 +343,39 @@ func Dial(cx *core.Scope, model string) core.Node {
 		}
 		size := min(core.Points(328), cx.Env().Window().Width*.58, cx.Env().Window().Height*.35)
 		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x55ebcf, .42), core.RGBA(0x55ebcf, .22), core.Transparent, core.Transparent)}}, Children: []core.Node{
-			core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, s core.Size) {
-				r := float32(s.Width) * .5
-				d.Save().Translate(r, r)
-				gilt := Gilt()
-				tickColor := core.RGBA(0x7ee2cf, .86)
-				d.SetStrokeColor(ui.Alpha(gilt, .62)).SetLineWidth(1)
-				for _, a := range [3]float32{.74, .88, .94} {
-					d.BeginPath().Arc(0, 0, r*a, 0, 2*math.Pi, false).Stroke()
-				}
-				d.SetFillColor(tickColor)
-				for i := 0; i < 64; i++ {
-					if i%16 == 0 {
-						diamond(d, 0, -r*.91, 6, gilt)
-						d.SetFillColor(tickColor)
-					} else {
-						d.BeginPath().Rect(-1, -r*.94, 2, 4).Fill()
-					}
-					d.Rotate(math.Pi / 32)
-				}
-				d.Restore()
-			}},
+			core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: drawDial},
 			Miniature(model, size, size),
 		}}
 	})
+}
+
+func drawDial(d *core.Drawing, s core.Size) {
+	r := float32(s.Width) * .5
+	d.Save().Translate(r, r)
+	gilt := Gilt()
+	tickColor := core.RGBA(0x7ee2cf, .86)
+	d.SetStrokeColor(ui.Alpha(gilt, .62)).SetLineWidth(1)
+	for _, a := range [3]float32{.74, .88, .94} {
+		d.BeginPath().Arc(0, 0, r*a, 0, 2*math.Pi, false).Stroke()
+	}
+	// Batch all 60 non-cardinal ticks into one path and all 4 cardinal diamonds into one path, avoiding 64 Rotate ops.
+	outer := r * .94
+	inner := outer - 4
+	d.SetStrokeColor(tickColor).SetLineWidth(2).BeginPath()
+	for i := range 64 {
+		if i%16 == 0 {
+			continue
+		}
+		sc := dialSinCos[i]
+		d.MoveTo(sc[0]*outer, -sc[1]*outer).LineTo(sc[0]*inner, -sc[1]*inner)
+	}
+	d.Stroke()
+	card := r * .91
+	d.SetFillColor(gilt).BeginPath()
+	addDiamondPath(d, 0, -card, 6)
+	addDiamondPath(d, card, 0, 6)
+	addDiamondPath(d, 0, card, 6)
+	addDiamondPath(d, -card, 0, 6)
+	d.Fill()
+	d.Restore()
 }

@@ -6,11 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 )
@@ -46,8 +49,10 @@ func openScope(ctx context.Context, cwd string) (*scope, error) {
 	if s, ok := openScopeDirect(cwd, dir); ok {
 		return s, nil
 	}
+	gitCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd := exec.CommandContext(gitCtx, "git", args...)
 		cmd.Dir, cmd.Env = dir, environ()
 		out, err := cmd.Output()
 		return string(out), err
@@ -164,10 +169,8 @@ func openScopeDirect(cwd, dir string) (*scope, bool) {
 	}
 
 	// If config mentions core.worktree, defer to git rev-parse.
-	if cfg, err := os.ReadFile(filepath.Join(commonDir, "config")); err == nil {
-		if containsASCIIFold(cfg, "worktree") {
-			return nil, false
-		}
+	if hasWorktreeConfig(filepath.Join(commonDir, "config")) {
+		return nil, false
 	}
 
 	s := &scope{
@@ -175,16 +178,16 @@ func openScopeDirect(cwd, dir string) (*scope, bool) {
 		cwd:     dir,
 		trees:   []string{toplevel},
 		gitDirs: []string{gitDir, commonDir},
-		aliases: make([]alias, 0, 6),
+		aliases: make([]alias, 0, 4),
 	}
 	s.aliases = append(s.aliases,
 		alias{toplevel, toplevel},
 		alias{gitDir, gitDir},
-		alias{commonDir, commonDir},
 	)
-	if cleanCwd := filepath.Clean(cwd); cleanCwd != dir && within(dir, toplevel) {
-		s.aliases = append(s.aliases, alias{cleanCwd, dir})
-	} else if within(dir, toplevel) {
+	if commonDir != gitDir {
+		s.aliases = append(s.aliases, alias{commonDir, commonDir})
+	}
+	if cleanCwd := filepath.Clean(cwd); cleanCwd != toplevel && within(dir, toplevel) {
 		s.aliases = append(s.aliases, alias{cleanCwd, dir})
 	}
 
@@ -236,6 +239,33 @@ func openScopeDirect(cwd, dir string) (*scope, bool) {
 		}
 	}
 	return s, true
+}
+
+func hasWorktreeConfig(cfgPath string) bool {
+	f, err := os.Open(cfgPath)
+	if err != nil {
+		return false
+	}
+	var buf [1024]byte
+	total := 0
+	for total < len(buf) {
+		n, rErr := f.Read(buf[total:])
+		total += n
+		if rErr == io.EOF {
+			_ = f.Close()
+			return containsASCIIFold(buf[:total], "worktree")
+		}
+		if rErr != nil {
+			_ = f.Close()
+			return false
+		}
+	}
+	_ = f.Close()
+	// Config is >= 1KB; read full file to avoid missing a match across the boundary.
+	if full, rErr := os.ReadFile(cfgPath); rErr == nil {
+		return containsASCIIFold(full, "worktree")
+	}
+	return false
 }
 
 func containsASCIIFold(haystack []byte, needle string) bool {
@@ -295,6 +325,24 @@ func ownsTree(common, tree string) bool {
 
 // within reports whether path is dir or below it.
 func within(path, dir string) bool {
+	if runtime.GOOS != "windows" && len(dir) > 0 && len(path) >= len(dir) && dir[0] == '/' && path[0] == '/' {
+		if !strings.Contains(path, "..") && !strings.Contains(dir, "..") && !strings.Contains(path, "//") && !strings.Contains(dir, "//") {
+			if dir == "/" {
+				return true
+			}
+			d := dir
+			if d[len(d)-1] == '/' {
+				d = d[:len(d)-1]
+			}
+			if len(path) == len(d) {
+				return path == d
+			}
+			if len(path) > len(d) && path[len(d)] == '/' && path[:len(d)] == d {
+				return true
+			}
+			return false
+		}
+	}
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && filepath.IsLocal(rel)
 }

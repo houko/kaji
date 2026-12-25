@@ -225,3 +225,34 @@ func BenchmarkResolveDestinationIP(b *testing.B) {
 		}
 	}
 }
+
+func TestIsBlockedIPBoundaries(t *testing.T) {
+	cases := []struct {
+		ip      string
+		blocked bool
+	}{
+		{"169.254.0.0", true},
+		{"169.254.169.254", true},
+		{"169.254.255.255", true},
+		{"169.253.255.255", false},
+		{"169.255.0.0", false},
+		{"100.100.100.200", true},
+		{"100.100.100.201", false},
+		{"::ffff:169.254.169.254", true},
+		{"::ffff:10.0.0.1", false},
+		{"fe7f::1", false},
+		{"fe80::1", true},
+		{"febf::ffff", true},
+		{"fec0::1", false},
+		{"fd00:ec2::254", true},
+		{"fd00:ec2::253", false},
+		{"127.0.0.1", false},
+		{"::1", false},
+	}
+	for _, tc := range cases {
+		a := netip.MustParseAddr(tc.ip)
+		if got := IsBlockedIP(a); got != tc.blocked {
+			t.Errorf("IsBlockedIP(%s) = %v, want %v", tc.ip, got, tc.blocked)
+		}
+	}
+}

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aymerick/raymond"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -106,6 +108,156 @@ func BenchmarkSplitFrontMatter(b *testing.B) {
 		if !ok || len(front) == 0 || len(body) == 0 {
 			b.Fatal("unexpected split")
 		}
+	}
+}
+
+func BenchmarkMerge(b *testing.B) {
+	builtins := Builtins()
+	daemon := make([]protocol.SavedPrompt, 20)
+	for i := range daemon {
+		daemon[i] = protocol.SavedPrompt{Name: fmt.Sprintf("daemon-%02d", i), Body: "body", Scope: protocol.PromptScopeDaemon}
+	}
+	daemon[0].Name = "review"
+	repo := make([]protocol.SavedPrompt, 20)
+	for i := range repo {
+		repo[i] = protocol.SavedPrompt{Name: fmt.Sprintf("repo-%02d", i), Body: "body", Scope: protocol.PromptScopeRepo}
+	}
+	repo[0].Name = "review"
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		got := Merge(repo, daemon, builtins)
+		if len(got) == 0 {
+			b.Fatal("empty merge")
+		}
+	}
+}
+
+func BenchmarkDiffFileList(b *testing.B) {
+	files := make([]git.DiffStat, 250)
+	for i := range files {
+		files[i] = git.DiffStat{
+			Path:      fmt.Sprintf("packages/daemon/module_%02d/handler_%03d.go", i%10, i),
+			Additions: i*3 + 1,
+			Deletions: i % 17,
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		out := DiffFileList(files)
+		if len(out) == 0 {
+			b.Fatal("empty diff list")
+		}
+	}
+}
+
+func TestFastTemplateParityWithRaymond(t *testing.T) {
+	cases := []struct {
+		name     string
+		prompt   protocol.SavedPrompt
+		values   map[string]string
+		vars     map[string]string
+		wantFast bool
+	}{
+		{
+			name: "if-else-bool-and-strings",
+			prompt: protocol.SavedPrompt{
+				Name: "fix",
+				Body: "Fix {{issue}} on {{branch}}.{{#if urgent}} Urgent!{{else}} Normal.{{/if}}{{#unless quiet}} Loud {{urgent}}{{/unless}} <{{tag}}>",
+				Fields: []protocol.PromptField{
+					{Name: "issue", Required: true},
+					{Name: "urgent", Type: protocol.PromptFieldBool},
+					{Name: "quiet", Type: protocol.PromptFieldBool, Default: "false"},
+					{Name: "tag", Default: "a&b"},
+				},
+			},
+			values:   map[string]string{"issue": "#42 <script>", "urgent": "true"},
+			vars:     map[string]string{"branch": "feat/x"},
+			wantFast: true,
+		},
+		{
+			name: "chained-else-if-and-comments-and-whitespace-strip",
+			prompt: protocol.SavedPrompt{
+				Name: "chain",
+				Body: "{{! comment }}\n{{#if a}}\nA={{a}}\n{{else if b}}\nB={{b}}\n{{else}}\nNONE\n{{/if}}\n{{~#if c~}}C={{{c}}}{{~/if~}}",
+				Fields: []protocol.PromptField{
+					{Name: "a"},
+					{Name: "b"},
+					{Name: "c"},
+				},
+			},
+			values:   map[string]string{"b": "beta", "c": "gamma"},
+			wantFast: true,
+		},
+		{
+			name: "field-overrides-var",
+			prompt: protocol.SavedPrompt{
+				Name:   "override",
+				Body:   "{{x}}|{{missing}}|{{flag}}",
+				Fields: []protocol.PromptField{{Name: "x", Default: "from-field"}, {Name: "flag", Type: protocol.PromptFieldBool, Default: "false"}},
+			},
+			vars:     map[string]string{"x": "from-var"},
+			wantFast: true,
+		},
+		{
+			name: "fallback-log-helper",
+			prompt: protocol.SavedPrompt{
+				Name: "quiet",
+				Body: `a{{log "secret"}}b`,
+			},
+			wantFast: false,
+		},
+		{
+			name: "fallback-with-block",
+			prompt: protocol.SavedPrompt{
+				Name:   "with",
+				Body:   `{{#with x}}yes{{/with}}`,
+				Fields: []protocol.PromptField{{Name: "x", Default: "ok"}},
+			},
+			wantFast: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ct, err := cachedTemplate(tc.prompt.Body)
+			if err != nil {
+				t.Fatalf("cachedTemplate: %v", err)
+			}
+			if (ct.fast != nil) != tc.wantFast {
+				t.Fatalf("fast compiled = %v, want %v", ct.fast != nil, tc.wantFast)
+			}
+			got, err := Render(tc.prompt, tc.values, tc.vars)
+			if err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			// Compare directly against raymond.Exec.
+			ctx := make(map[string]any, len(tc.vars)+len(tc.prompt.Fields))
+			for k, v := range tc.vars {
+				ctx[k] = raymond.SafeString(v)
+			}
+			for _, f := range tc.prompt.Fields {
+				v, ok := tc.values[f.Name]
+				if !ok {
+					v = f.Default
+				}
+				v = strings.TrimSpace(v)
+				if f.EffectiveType() == protocol.PromptFieldBool {
+					ctx[f.Name] = v == "true"
+				} else {
+					ctx[f.Name] = raymond.SafeString(v)
+				}
+			}
+			wantRaw, err := ct.tpl.Exec(ctx)
+			if err != nil {
+				t.Fatalf("raymond Exec: %v", err)
+			}
+			want := strings.TrimSpace(wantRaw)
+			if got != want {
+				t.Fatalf("Render = %q, want %q", got, want)
+			}
+		})
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"math"
 	"net/http"
 	"regexp"
@@ -154,6 +155,39 @@ var (
 	errWebhookStale         = errors.New("webhook timestamp is outside the allowed window")
 )
 
+const maxHMACPools = 64
+
+var (
+	hmacPoolsMu sync.RWMutex
+	hmacPools   = make(map[string]*sync.Pool, 8)
+)
+
+func hmacPoolFor(secret string) *sync.Pool {
+	hmacPoolsMu.RLock()
+	p := hmacPools[secret]
+	hmacPoolsMu.RUnlock()
+	if p != nil {
+		return p
+	}
+	key := []byte(secret)
+	np := &sync.Pool{
+		New: func() any {
+			return hmac.New(sha256.New, key)
+		},
+	}
+	hmacPoolsMu.Lock()
+	if existing := hmacPools[secret]; existing != nil {
+		hmacPoolsMu.Unlock()
+		return existing
+	}
+	if len(hmacPools) >= maxHMACPools {
+		clear(hmacPools)
+	}
+	hmacPools[secret] = np
+	hmacPoolsMu.Unlock()
+	return np
+}
+
 // VerifyWebhook checks a delivery's signature against the endpoint's secret with a constant-time compare.
 func VerifyWebhook(preset, secret string, h http.Header, payload []byte, now time.Time) error {
 	p, ok := webhookPresets[preset]
@@ -177,9 +211,9 @@ func VerifyWebhook(preset, secret string, h http.Header, payload []byte, now tim
 		}
 		return nil
 	}
-	mac := hmac.New(sha256.New, []byte(secret))
+	var ts string
 	if sig.timestampHeader != "" {
-		ts := strings.TrimSpace(h.Get(sig.timestampHeader))
+		ts = strings.TrimSpace(h.Get(sig.timestampHeader))
 		sec, err := strconv.ParseInt(ts, 10, 64)
 		if err != nil {
 			return errWebhookUnsigned
@@ -187,6 +221,11 @@ func VerifyWebhook(preset, secret string, h http.Header, payload []byte, now tim
 		if math.Abs(now.Sub(time.Unix(sec, 0)).Seconds()) > sig.tolerance.Seconds() {
 			return errWebhookStale
 		}
+	}
+	pool := hmacPoolFor(secret)
+	mac := pool.Get().(hash.Hash)
+	mac.Reset()
+	if sig.timestampHeader != "" {
 		if len(ts) < 31 {
 			var tsBuf [32]byte
 			n := copy(tsBuf[:], ts)
@@ -200,6 +239,7 @@ func VerifyWebhook(preset, secret string, h http.Header, payload []byte, now tim
 	mac.Write(payload)
 	var sum [sha256.Size]byte
 	expected := mac.Sum(sum[:0])
+	pool.Put(mac)
 	if len(got) == sha256.Size*2 {
 		var gotBuf [sha256.Size * 2]byte
 		copy(gotBuf[:], got)
@@ -222,7 +262,9 @@ func SignWebhook(preset, secret string, payload []byte, timestamp int64) (header
 	if p.signature.token {
 		return p.signature.header, secret
 	}
-	mac := hmac.New(sha256.New, []byte(secret))
+	pool := hmacPoolFor(secret)
+	mac := pool.Get().(hash.Hash)
+	mac.Reset()
 	if p.signature.timestampHeader != "" {
 		var tsBuf [32]byte
 		tsBytes := strconv.AppendInt(tsBuf[:0], timestamp, 10)
@@ -232,6 +274,7 @@ func SignWebhook(preset, secret string, payload []byte, timestamp int64) (header
 	mac.Write(payload)
 	var sum [sha256.Size]byte
 	digest := mac.Sum(sum[:0])
+	pool.Put(mac)
 	var out [64 + sha256.Size*2]byte
 	n := copy(out[:], p.signature.prefix)
 	hex.Encode(out[n:n+sha256.Size*2], digest)
