@@ -831,6 +831,12 @@ func (c *Client) ArchiveWorkspace(ctx context.Context, id string, removeWorktree
 	return out, c.Call(ctx, protocol.MsgArchiveWorkspaceReq, map[string]any{"workspaceId": id, "removeWorktree": removeWorktree, "force": force}, &out)
 }
 
+// ArchiveWorkspaceWithWorktree archives a workspace and returns once its teardown has run and its worktree is gone, or with an error that says why it stays. An older daemon answers before the removal.
+func (c *Client) ArchiveWorkspaceWithWorktree(ctx context.Context, id string, force bool) (protocol.Workspace, error) {
+	var out protocol.Workspace
+	return out, c.Call(ctx, protocol.MsgArchiveWorkspaceReq, map[string]any{"workspaceId": id, "removeWorktree": true, "force": force, "wait": true}, &out)
+}
+
 func (c *Client) UndoArchiveWorkspace(ctx context.Context, id string) (protocol.Workspace, error) {
 	var out protocol.Workspace
 	return out, c.Call(ctx, protocol.MsgUndoArchiveReq, map[string]string{"workspaceId": id}, &out)

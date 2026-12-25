@@ -5,6 +5,7 @@ package projectcmd
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -83,19 +84,40 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 		Short: "Archive a workspace, stopping its agents, terminals and scripts",
 		Args:  cobra.ExactArgs(1),
 	}
-	removeWorktree := archive.Flags().Bool("remove-worktree", false, "run worktree teardown and remove the worktree directory")
+	removeWorktree := archive.Flags().Bool("remove-worktree", false, "run worktree teardown and remove the worktree directory; refused while it has uncommitted changes or local files at risk")
 	force := archive.Flags().Bool("force", false, "remove the worktree even with uncommitted changes or local files at risk")
-	dryRun := archive.Flags().Bool("dry-run", false, "only list the git-ignored files --remove-worktree would lose because no other checkout has them")
+	dryRun := archive.Flags().Bool("dry-run", false, "only say whether the worktree has uncommitted changes and list the git-ignored files no other checkout has, which --remove-worktree would lose")
 	archive.RunE = func(cmd *cobra.Command, args []string) error {
-		return withLifecycleClient(func(ctx context.Context, cl *client.Client) error {
+		timeout := time.Minute
+		if *removeWorktree {
+			// The teardown commands have a deadline of their own.
+			timeout = 15 * time.Minute
+		}
+		return cmdutil.WithClient(timeout, func(ctx context.Context, cl *client.Client) error {
 			if *dryRun {
 				return printArchiveRisk(ctx, cl, args[0])
 			}
-			ws, err := cl.ArchiveWorkspace(ctx, args[0], *removeWorktree, *force)
+			archive := func() (protocol.Workspace, error) { return cl.ArchiveWorkspace(ctx, args[0], false, *force) }
+			if *removeWorktree {
+				archive = func() (protocol.Workspace, error) { return cl.ArchiveWorkspaceWithWorktree(ctx, args[0], *force) }
+			}
+			ws, err := archive()
 			if err != nil {
 				return err
 			}
 			cmdutil.PrintOutput(ws, func() { fmt.Printf("%-12s archived\n", ws.ID) })
+			if *removeWorktree && ws.Kind == protocol.WorkspaceKindWorktree {
+				list, err := cl.ListWorkspaces(ctx, false)
+				if err != nil {
+					return err
+				}
+				for _, w := range list {
+					if w.Cwd == ws.Cwd {
+						fmt.Fprintf(os.Stderr, "The worktree %s stays, because workspace %s uses it too.\n", ws.Cwd, w.ID)
+						break
+					}
+				}
+			}
 			return nil
 		})
 	}

@@ -561,6 +561,7 @@ func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done f
 				defer cancel()
 				if insp, err := cl.InspectWorkspaceArchive(ctx, w.ID); err == nil {
 					risks[i].LocalFiles = insp.LocalFiles
+					risks[i].Uncommitted = risks[i].Uncommitted || insp.UncommittedChanges
 				}
 			}()
 		}
@@ -633,6 +634,9 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, force
 	}()
 }
 
+// WorktreeRemovalTimeout leaves a repository's teardown commands time to end.
+const WorktreeRemovalTimeout = 15 * time.Minute
+
 // finishArchive closes the undo window of archive batch and removes the worktrees of it that are still archived.
 func (sh *ShellUIState) finishArchive(batch int, worktrees []string, force bool) {
 	app := sh.app
@@ -654,15 +658,15 @@ func (sh *ShellUIState) finishArchive(batch int, worktrees []string, force bool)
 	if cl == nil || len(remove) == 0 {
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		for _, id := range remove {
-			if _, err := cl.ArchiveWorkspace(ctx, id, true, force); err != nil {
+	for _, id := range remove {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), WorktreeRemovalTimeout)
+			defer cancel()
+			if _, err := cl.ArchiveWorkspaceWithWorktree(ctx, id, force); err != nil {
 				app.Scope.Post(func() { app.NotifyError(err.Error()) })
 			}
-		}
-	}()
+		}()
+	}
 }
 
 // UndoLastArchive restores the workspaces the last archive took away while its undo window is open (Paseo workspace.archive.undo).

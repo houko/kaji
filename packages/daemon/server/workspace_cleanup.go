@@ -495,15 +495,21 @@ func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, ru
 	case errors.As(err, &atRisk):
 		row.Outcome, row.Keep = protocol.CleanupKept, protocol.KeepLocalFiles
 		return
+	case errors.Is(err, errUncommittedWorktree):
+		row.Outcome, row.Keep = protocol.CleanupKept, protocol.KeepUncommitted
+		return
 	case err != nil:
 		row.Outcome, row.Error = protocol.CleanupFailed, err.Error()
 		return
 	}
 	if onDisk {
-		d.waitWorktreeRemoval(ws.ID)
+		err := d.waitWorktreeRemoval(ws.ID)
 		if isDir(ws.Cwd) {
 			row.Outcome = protocol.CleanupFailed
-			row.Error = fmt.Sprintf("the workspace was archived but its worktree is still at %s: the teardown failed or git refused to remove it", ws.Cwd)
+			row.Error = fmt.Sprintf("the workspace was archived but its worktree is still at %s", ws.Cwd)
+			if err != nil {
+				row.Error += ": " + err.Error()
+			}
 			return
 		}
 	}
@@ -534,8 +540,8 @@ func (d *Daemon) cleanupDeletableBranch(ws protocol.Workspace) string {
 	return branch
 }
 
-// waitWorktreeRemoval waits for the background teardown and removal archiveWorkspace started.
-func (d *Daemon) waitWorktreeRemoval(workspaceID string) {
+// waitWorktreeRemoval waits for the background teardown and removal archiveWorkspace started and returns why the worktree is still on disk, nil when it is gone or was meant to stay.
+func (d *Daemon) waitWorktreeRemoval(workspaceID string) error {
 	d.lifecycle.mu.Lock()
 	d.lifecycle.ensure()
 	op := d.lifecycle.archives[workspaceID]
@@ -543,6 +549,9 @@ func (d *Daemon) waitWorktreeRemoval(workspaceID string) {
 	if op != nil {
 		<-op.done
 	}
+	d.lifecycle.mu.Lock()
+	defer d.lifecycle.mu.Unlock()
+	return d.lifecycle.removalErrs[workspaceID]
 }
 
 // deleteKeptBranches serves workspace.cleanup.delete_branches: force-delete branches of archived workspaces whose worktree is gone, as the user chose after reviewing them.

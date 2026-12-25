@@ -385,13 +385,16 @@ func newLabelDeleteCmd() *cobra.Command {
 
 // --- archiving ---
 
-// printArchiveRisk lists the git-ignored files only this worktree has, which `workspace archive --remove-worktree` would delete.
+// printArchiveRisk names the uncommitted changes and the git-ignored files only this worktree has, which `workspace archive --remove-worktree` would delete.
 func printArchiveRisk(ctx context.Context, cl *client.Client, workspaceID string) error {
 	res, err := cl.InspectWorkspaceArchive(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
 	cmdutil.PrintOutput(res, func() {
+		if res.UncommittedChanges {
+			fmt.Printf("%-12s has uncommitted changes\n", res.WorkspaceID)
+		}
 		files := res.LocalFiles
 		if !files.Risky() {
 			fmt.Printf("%-12s no git-ignored files at risk\n", res.WorkspaceID)

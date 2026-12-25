@@ -734,9 +734,17 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		if cl := app.Client(); cl != nil {
 			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				ctx, cancel := context.WithTimeout(context.Background(), state.WorktreeRemovalTimeout)
 				defer cancel()
-				_, _ = cl.ArchiveWorkspace(ctx, w.ID, deleteWorktree && w.Kind == protocol.WorkspaceKindWorktree, true)
+				var err error
+				if deleteWorktree && w.Kind == protocol.WorkspaceKindWorktree {
+					_, err = cl.ArchiveWorkspaceWithWorktree(ctx, w.ID, true)
+				} else {
+					_, err = cl.ArchiveWorkspace(ctx, w.ID, false, true)
+				}
+				if err != nil {
+					app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				}
 			}()
 		}
 	}

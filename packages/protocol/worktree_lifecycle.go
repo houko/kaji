@@ -158,10 +158,12 @@ type WorkspaceArchiveInspectRequest struct {
 	WorkspaceID string `json:"workspaceId"`
 }
 
-// WorkspaceArchiveInspection answers workspace.archive.inspect: what archiving a worktree workspace with removal would delete beyond git's own changes.
+// WorkspaceArchiveInspection answers workspace.archive.inspect: what archiving a worktree workspace with removal would delete.
 type WorkspaceArchiveInspection struct {
 	WorkspaceID string           `json:"workspaceId"`
 	LocalFiles  AtRiskLocalFiles `json:"localFiles"`
+	// UncommittedChanges is set when the worktree holds work git has not committed; removing it is refused without force.
+	UncommittedChanges bool `json:"uncommittedChanges,omitempty"`
 }
 
 // WorkspaceRecoveryAction is what restoring a workspace will do.
