@@ -10,6 +10,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 )
 
 type pngEncoderPool struct {
@@ -104,6 +105,51 @@ func putEncodeBuf(buf *bytes.Buffer) {
 	}
 }
 
+func getCanvasNRGBA(width, height int) (*image.NRGBA, *[]byte) {
+	need := width * height * 4
+	var bp *[]byte
+	if v := canvasPixPool.Get(); v != nil {
+		p := v.(*[]byte)
+		if cap(*p) >= need {
+			bp = p
+		} else {
+			canvasPixPool.Put(p)
+		}
+	}
+	if bp == nil {
+		s := make([]byte, need)
+		bp = &s
+	} else {
+		*bp = (*bp)[:need]
+	}
+	return &image.NRGBA{
+		Pix:    *bp,
+		Stride: width * 4,
+		Rect:   image.Rect(0, 0, width, height),
+	}, bp
+}
+
+func blitFrameNRGBA(dst *image.NRGBA, y int, src image.Image) {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if r, ok := src.(*image.NRGBA); ok && w == dst.Rect.Dx() && y >= 0 && y+h <= dst.Rect.Dy() && r.Stride == dst.Stride {
+		srcOff := (b.Min.Y-r.Rect.Min.Y)*r.Stride + (b.Min.X-r.Rect.Min.X)*4
+		dstOff := y * dst.Stride
+		copy(dst.Pix[dstOff:dstOff+h*dst.Stride], r.Pix[srcOff:srcOff+h*r.Stride])
+		return
+	}
+	draw.Draw(dst, image.Rect(0, y, w, y+h), src, b.Min, draw.Src)
+}
+
+func allNRGBA(frames []image.Image) bool {
+	for _, f := range frames {
+		if _, ok := f.(*image.NRGBA); !ok {
+			return false
+		}
+	}
+	return len(frames) > 0
+}
+
 func blitFrame(dst *image.RGBA, y int, src image.Image) {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
@@ -132,38 +178,34 @@ func decodeSegments(segments []Segment) ([]image.Image, error) {
 	}
 	var (
 		wg       sync.WaitGroup
-		mu       sync.Mutex
+		nextIdx  atomic.Int32
+		errOnce  sync.Once
 		firstErr error
-		nextIdx  int
 	)
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
+	runWorker := func() {
+		var rd bytes.Reader
+		for {
+			i := int(nextIdx.Add(1) - 1)
+			if i >= len(segments) {
+				return
+			}
+			rd.Reset(segments[i].PNG)
+			img, err := png.Decode(&rd)
+			if err != nil {
+				errOnce.Do(func() { firstErr = err })
+				return
+			}
+			frames[i] = img
+		}
+	}
+	wg.Add(workers - 1)
+	for w := 1; w < workers; w++ {
 		go func() {
 			defer wg.Done()
-			var rd bytes.Reader
-			for {
-				mu.Lock()
-				if firstErr != nil || nextIdx >= len(segments) {
-					mu.Unlock()
-					return
-				}
-				i := nextIdx
-				nextIdx++
-				mu.Unlock()
-				rd.Reset(segments[i].PNG)
-				img, err := png.Decode(&rd)
-				if err != nil {
-					mu.Lock()
-					if firstErr == nil {
-						firstErr = err
-					}
-					mu.Unlock()
-					return
-				}
-				frames[i] = img
-			}
+			runWorker()
 		}()
 	}
+	runWorker()
 	wg.Wait()
 	if firstErr != nil {
 		return nil, firstErr
@@ -214,18 +256,30 @@ func StitchPNG(segments []Segment, viewportHeight float64) ([]byte, int, int, er
 	scale := float64(first.Dy()) / viewportHeight
 	last := segments[len(segments)-1]
 	height := int(math.Round(last.OffsetY*scale)) + frames[len(frames)-1].Bounds().Dy()
+	estBytes := 0
+	for i := range segments {
+		estBytes += len(segments[i].PNG)
+	}
+	var buf bytes.Buffer
+	buf.Grow(estBytes + estBytes/4 + 1024)
+	if allNRGBA(frames) {
+		canvas, bp := getCanvasNRGBA(first.Dx(), height)
+		defer putCanvas(bp)
+		for i, f := range frames {
+			y := int(math.Round(segments[i].OffsetY * scale))
+			blitFrameNRGBA(canvas, y, f)
+		}
+		if err := fastPNGEncoder.Encode(&buf, canvas); err != nil {
+			return nil, 0, 0, err
+		}
+		return buf.Bytes(), canvas.Bounds().Dx(), canvas.Bounds().Dy(), nil
+	}
 	canvas, bp := getCanvas(first.Dx(), height)
 	defer putCanvas(bp)
 	for i, f := range frames {
 		y := int(math.Round(segments[i].OffsetY * scale))
 		blitFrame(canvas, y, f)
 	}
-	estBytes := 0
-	for i := range segments {
-		estBytes += len(segments[i].PNG)
-	}
-	var buf bytes.Buffer
-	buf.Grow(estBytes + 1024)
 	if err := fastPNGEncoder.Encode(&buf, canvas); err != nil {
 		return nil, 0, 0, err
 	}

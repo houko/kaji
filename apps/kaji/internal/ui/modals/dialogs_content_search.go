@@ -185,6 +185,9 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
+	markStyle := func() core.Style {
+		return core.Style{Background: ui.Alpha(colors.Accent(), 0.28), CornerRadius: 3, Color: colors.Text()}
+	}
 	renderItem := func(e base.CommandEntry) core.Node {
 		m, ok := match(e.ID)
 		if !ok {
@@ -195,7 +198,7 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Children: []core.Node{
 				core.Text{Content: strconv.Itoa(m.Line), MaxLines: 1, Style: ui.TypeCode.Merge(core.Style{Width: core.Pt(40), FlexShrink: core.NoShrink, TextAlign: core.TextAlignRight}), StyleFunc: theme.Colored(colors.Faint)},
-				core.Text{Spans: highlightedLine(cx, m), MaxLines: 1, Style: ui.TypeCode.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(colors.Text)},
+				core.Text{Spans: highlightedLineWithMark(m, markStyle), MaxLines: 1, Style: ui.TypeCode.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(colors.Text)},
 			},
 		}
 	}
@@ -261,18 +264,31 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // highlightedLine splits a match's text into spans, its matched ranges marked and its indentation left out (T3 Code HighlightedSearchLine).
 func highlightedLine(cx *core.Scope, m protocol.FileContentMatch) []core.Span {
+	if len(m.Ranges) == 0 {
+		return highlightedLineWithMark(m, nil)
+	}
+	colors := ui.ColorsOf(cx)
+	return highlightedLineWithMark(m, func() core.Style {
+		return core.Style{Background: ui.Alpha(colors.Accent(), 0.28), CornerRadius: 3, Color: colors.Text()}
+	})
+}
+
+func highlightedLineWithMark(m protocol.FileContentMatch, mark func() core.Style) []core.Span {
 	text := m.Text
 	at := 0
 	for at < len(text) && (text[at] == ' ' || text[at] == '\t') {
 		at++
 	}
-	if len(m.Ranges) > 0 {
-		at = min(at, m.Ranges[0][0])
+	if len(m.Ranges) == 0 {
+		if at >= len(text) {
+			return nil
+		}
+		return []core.Span{{Content: text[at:]}}
 	}
+	at = min(at, m.Ranges[0][0])
 	// Count exact output spans so we never over-allocate large core.Span values.
 	nSpans := 0
 	cur := at
-	hasMark := false
 	for _, r := range m.Ranges {
 		if r[0] < cur || r[1] > len(text) {
 			continue
@@ -281,7 +297,6 @@ func highlightedLine(cx *core.Scope, m protocol.FileContentMatch) []core.Span {
 			nSpans++
 		}
 		nSpans++
-		hasMark = true
 		cur = r[1]
 	}
 	if cur < len(text) {
@@ -289,13 +304,6 @@ func highlightedLine(cx *core.Scope, m protocol.FileContentMatch) []core.Span {
 	}
 	if nSpans == 0 {
 		return nil
-	}
-	var mark func() core.Style
-	if hasMark {
-		colors := ui.ColorsOf(cx)
-		mark = func() core.Style {
-			return core.Style{Background: ui.Alpha(colors.Accent(), 0.28), CornerRadius: 3, Color: colors.Text()}
-		}
 	}
 	spans := make([]core.Span, 0, nSpans)
 	for _, r := range m.Ranges {
