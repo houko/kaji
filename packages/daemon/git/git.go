@@ -900,7 +900,8 @@ const renamedUpstreamText = "upstream branch of your current branch does not mat
 func (s *Service) Push(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	if _, err := runGit(mctx, cwd, "push"); err != nil {
+	// The user's own push.default would decide otherwise: "current" pushes without ever setting an upstream, and "upstream" pushes a branch that tracks the base it started from into that base.
+	if _, err := runGit(mctx, cwd, "-c", "push.default=simple", "push"); err != nil {
 		if strings.Contains(err.Error(), "no upstream") || strings.Contains(err.Error(), "set-upstream") {
 			_, err2 := runGit(mctx, cwd, "push", "-u", "origin", "HEAD")
 			return pushFailure(err2)
