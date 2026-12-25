@@ -17,11 +17,13 @@ What changed since the first release.
 - A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
+- A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
 - A turn that ends while you read back stays unfolded until you are at the end again.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
 - An agent that waits for other agents or for a lock no longer counts as finished, so its notification comes when there is something to look at.
 - Codex keeps its own instructions beside Kaji's.
+- When Claude Code refuses full access because Kaji runs as root, the error says how to go on.
 
 ### Files, review and Git
 
@@ -31,6 +33,7 @@ What changed since the first release.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
 - The commit graph goes back to the first commit and can show all branches.
+- A commit lists its files as a tree, with the changes and the whole text of each.
 - Pull says how many commits it brings, checked when the Git pane opens.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - A file on another computer can be saved to this one.
