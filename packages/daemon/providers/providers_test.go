@@ -501,6 +501,9 @@ func runFakeCodexAppServer(awaitSteer bool) {
 					if t, ok := ans["target"].(map[string]any); ok {
 						if arr, ok := t["answers"].([]any); ok && len(arr) > 0 {
 							questionAnswer, _ = arr[0].(string)
+							for _, more := range arr[1:] {
+								questionAnswer += fmt.Sprintf(" + %v", more)
+							}
 						}
 					}
 				}
@@ -741,6 +744,32 @@ func TestCodexAppServerInteractiveApprovalAndQuestion(t *testing.T) {
 	}
 	if res.Usage == nil || res.Usage.InputTokens != 410 || res.Usage.OutputTokens != 115 {
 		t.Fatalf("unexpected codex usage: %+v", res.Usage)
+	}
+}
+
+// The text typed beside the options answers the question when none was picked, and goes with the option otherwise.
+func TestCodexGetsTheTextTypedBesideAQuestion(t *testing.T) {
+	p := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "codex-app-server")})
+	for want, answers := range map[string]map[string]string{
+		"only the canary":           {"Notes": "only the canary"},
+		"Staging + only the canary": {"Target": "Staging", "Notes": "only the canary"},
+	} {
+		sink := newRecordingSink()
+		_, err := p.RunTurn(context.Background(), TurnRequest{
+			Cwd: t.TempDir(), Prompt: "deploy",
+			AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+				return protocol.PermissionAllowOnce, nil
+			},
+			AskQuestion: func(_ context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+				return protocol.QuestionAnswerRequest{QuestionID: req.ID, Approved: true, Answers: answers}, nil
+			},
+		}, sink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(sink.assistant, " answer="+want) {
+			t.Errorf("%v reached Codex as %q", answers, sink.assistant)
+		}
 	}
 }
 

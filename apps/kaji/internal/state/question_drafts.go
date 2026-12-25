@@ -114,7 +114,7 @@ func (s *AppState) clearQuestionDraft(questionID string) {
 	})
 }
 
-// QuestionAnswer is a pending question's answer as the user builds it: the option picked for each of its questions by answer key (QuestionAnswerKey), comma-joined for a multiple choice, the question the digit keys answer, and the notes, a form's free-text answer or a plan's feedback.
+// QuestionAnswer is a pending question's answer as the user builds it: the option picked or the text typed for each of its questions by answer key (QuestionAnswerKey), comma-joined for a multiple choice, the question the digit keys answer, and the notes, a form's free-text answer or a plan's feedback.
 type QuestionAnswer struct {
 	Picked map[string]string
 	Active int
@@ -189,6 +189,11 @@ func (s *AppState) PickQuestionOption(q protocol.SessionQuestionRequest, index i
 	})
 }
 
+// SetQuestionAnswer sets the typed answer to q's question index.
+func (s *AppState) SetQuestionAnswer(q protocol.SessionQuestionRequest, index int, text string) {
+	s.updateQuestionAnswer(q, func(a *QuestionAnswer) { a.Picked[QuestionAnswerKey(q.Questions[index])] = text })
+}
+
 // PickQuestionDigit picks option n (from 1) of the question q's digit keys answer, and sends the answer when that was a single choice on its last question. It reports whether n named an option.
 func (s *AppState) PickQuestionDigit(q protocol.SessionQuestionRequest, n int) bool {
 	i := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) }).Active
@@ -223,7 +228,7 @@ func (s *AppState) SubmitQuestion(q protocol.SessionQuestionRequest) {
 	}
 	req.Answers = maps.Clone(a.Picked)
 	if notes != "" {
-		req.Answers["Notes"] = notes
+		req.Answers[protocol.QuestionNotes] = notes
 	}
 	req.Attachments = s.QuestionDraftAttachments(q.ID)
 	s.AnswerQuestion(req)

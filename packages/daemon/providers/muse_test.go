@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -101,6 +102,10 @@ func runFakeMuseServe() {
 			reply(req.ID, map[string]any{})
 			answers, _ := req.Params["answers"].([]any)
 			a, _ := answers[0].(map[string]any)
+			answer, ok := a["selectedLabel"].(string)
+			if !ok {
+				answer = fmt.Sprintf("%q", a["freeText"])
+			}
 			note("session/todoListChanged", map[string]any{"sessionId": "muse-s1", "viewCursor": "c2", "items": []any{map[string]any{"text": "Run tests", "status": "completed"}, map[string]any{"text": "Ship", "status": "inProgress", "activeForm": "Shipping"}}})
 			// The count goes on over the session's turns.
 			prompt := 120
@@ -109,7 +114,7 @@ func runFakeMuseServe() {
 			}
 			note("session/tokenUsage", map[string]any{"sessionId": "muse-s1", "cumulative": map[string]any{"promptTokens": prompt, "outputTokens": 40, "cost": map[string]any{"usd": 0.02, "partial": false}}})
 			note("session/contextUsage", map[string]any{"sessionId": "muse-s1", "usedTokens": 160, "windowTokens": 200000})
-			note("item/completed", item("m1", "agentMessage", "completed", 3, map[string]any{"text": "muse-ok" + strings.TrimSpace(" ") + " answer=" + a["selectedLabel"].(string)}))
+			note("item/completed", item("m1", "agentMessage", "completed", 3, map[string]any{"text": "muse-ok" + strings.TrimSpace(" ") + " answer=" + answer}))
 			note("turn/completed", map[string]any{"sessionId": "muse-s1", "turnId": "t1", "terminal": "completed"})
 		case "usage/read":
 			reply(req.ID, map[string]any{"usage": map[string]any{
@@ -180,6 +185,20 @@ func TestMuseProviderTurnOverMSP(t *testing.T) {
 	}
 	if len(sink.observed) != 1 || sink.observed[0].Provider != "muse" || sink.observed[0].Plan != "Pro" || sink.observed[0].Windows[0].ID != "five_hour" {
 		t.Fatalf("observed usage = %+v", sink.observed)
+	}
+
+	// Text typed beside the options is the answer when none was picked, and goes with the option otherwise.
+	for want, answers := range map[string]map[string]string{
+		`"only the canary"`:          {"Notes": "only the canary"},
+		`"Staging\nonly the canary"`: {"Target": "Staging", "Notes": "only the canary"},
+	} {
+		req := req
+		req.AskQuestion = func(_ context.Context, r protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			return protocol.QuestionAnswerRequest{QuestionID: r.ID, Approved: true, Answers: answers}, nil
+		}
+		if res, err := p.RunTurn(context.Background(), req, newRecordingSink()); err != nil || res.LastText != "muse-ok answer="+want {
+			t.Errorf("%v reached Muse as %q, %v", answers, res.LastText, err)
+		}
 	}
 
 	// A second turn resumes the Muse session and does not repeat the system prompt.

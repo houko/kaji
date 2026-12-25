@@ -295,6 +295,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				return
 			}
 			mapped := make(map[string]any, len(qReq.Questions))
+			note := questionNote(qReq.Questions, ans.Answers)
+			noted := note == ""
 			for idx, f := range qReq.Questions {
 				qid := qIDs[idx]
 				val := ans.Answers[qid]
@@ -307,8 +309,15 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				if val == "" {
 					val = ans.Feedback
 				}
+				if val == "" {
+					val, noted = note, true
+				}
+				said := []string{val}
+				if !noted && idx == len(qReq.Questions)-1 {
+					said = append(said, note)
+				}
 				if val != "" {
-					mapped[qid] = map[string]any{"answers": []string{val}}
+					mapped[qid] = map[string]any{"answers": said}
 				}
 			}
 			reply(map[string]any{"answers": mapped})

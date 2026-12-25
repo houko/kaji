@@ -361,11 +361,8 @@ func (c *Client) ExecutePluginCommand(ctx context.Context, req protocol.PluginEx
 	return out, err
 }
 
-func (c *Client) SteerSession(ctx context.Context, sessionID, text string) (protocol.SessionSnapshot, error) {
+func (c *Client) SteerSession(ctx context.Context, req protocol.SteerSessionRequest) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
-	err := c.Call(ctx, protocol.MsgSessionSteerReq, protocol.SteerSessionRequest{
-		SessionID: sessionID,
-		Text:      text,
-	}, &out)
+	err := c.Call(ctx, protocol.MsgSessionSteerReq, req, &out)
 	return out, err
 }

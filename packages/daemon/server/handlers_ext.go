@@ -546,7 +546,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			d.sendSessionReply(client, protocol.MsgSessionSteerResp, sm.RequestID, nil, err)
 			return true
 		}
-		ag, err := d.sessions.Steer(req.SessionID, req.Text)
+		ag, err := d.sessions.Steer(req)
 		d.sendSessionReply(client, protocol.MsgSessionSteerResp, sm.RequestID, ag, err)
 		d.wakeOnUserInput(ag, err, req.Text)
 		return true

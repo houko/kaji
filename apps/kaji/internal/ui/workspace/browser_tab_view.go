@@ -68,11 +68,13 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 			return core.Style{Visibility: core.VisibilityHidden}
 		},
 		Children: []core.Node{
-			core.Show{
-				When: app.BrowserMobileMode.Get,
-				Then: func(*core.Scope) core.Node { return webView(true) },
-				Else: func(*core.Scope) core.Node { return webView(false) },
-			},
+			core.Show{When: func() bool { return !tab().Away }, Then: func(*core.Scope) core.Node {
+				return core.Show{
+					When: app.BrowserMobileMode.Get,
+					Then: func(*core.Scope) core.Node { return webView(true) },
+					Else: func(*core.Scope) core.Node { return webView(false) },
+				}
+			}},
 		},
 	}
 }
