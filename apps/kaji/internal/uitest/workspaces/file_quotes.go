@@ -53,8 +53,7 @@ func FileQuotes(t *testing.T) {
 	app.WaitForGone("id:quote-selection", 3*time.Second)
 
 	fixture.ShowDocument(app, "chat")
-	app.WaitFor("id:composer-context-attachment-file_quote", 5*time.Second)
-	app.WaitFor("id:composer-context-attachment-file_quote >> text:README.md:5-6", 3*time.Second)
+	app.WaitFor("id:composer-context-attachment-file_quote >> text:README.md:5-6", 5*time.Second)
 	app.Settle()
 	app.Screenshot("file-quotes/composer")
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -13,10 +14,10 @@ func newFileQuoteState(t *testing.T, tab OpenFileTab, features protocol.ServerFe
 	t.Helper()
 	s := newComposerTestState(mapBackend{})
 	s.SelectedSessionID.Set("se-1")
-	s.ActivePane.Set(PaneChat)
+	s.ActivePane = core.NewSignal(s.Scope, PaneChat)
 	s.ServerInfo.Set(protocol.ServerInfoPayload{Features: features})
-	s.OpenFiles.Set([]OpenFileTab{tab})
-	s.OpenFilePath.Set(tab.Path)
+	s.OpenFiles = core.NewSignalFunc(s.Scope, []OpenFileTab{tab}, nil)
+	s.OpenFilePath = core.NewSignal(s.Scope, tab.Path)
 	return s
 }
 
