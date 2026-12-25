@@ -266,7 +266,10 @@ func NewHubCmd() *cobra.Command {
 					scope, res.DryRun, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes)
 			})
 			if len(res.LeftOut) > 0 {
-				fmt.Fprintf(os.Stderr, "Left out, because the target has a link, a special file or a file of the same name in another case in their place: %s\n", strings.Join(res.LeftOut, ", "))
+				fmt.Fprintf(os.Stderr, "Left out, because the target has a link, a special file or a file of the same name in another spelling in their place: %s\n", strings.Join(res.LeftOut, ", "))
+			}
+			if delExtra && res.TargetReadError != "" {
+				fmt.Fprintf(os.Stderr, "Part of the target could not be read, so extra files may be left there: %s\n", res.TargetReadError)
 			}
 			return nil
 		},

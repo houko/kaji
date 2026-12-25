@@ -27,6 +27,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Manager manages Connected Hosts (Hub federation), Directory Sync, and Push Notification delivery.
@@ -257,6 +259,13 @@ func (m *Manager) syncLocalDirectory(req protocol.DirectorySyncRequest) (protoco
 	if err != nil || req.DryRun {
 		return res, err
 	}
+	paths := slices.Clone(toDelete)
+	for _, f := range toCopy {
+		paths = append(paths, f.RelPath)
+	}
+	if err := checkSyncTargets(dst, paths); err != nil {
+		return res, fmt.Errorf("nothing was changed: %w", err)
+	}
 	for _, rel := range toDelete {
 		if err := removeSyncFile(dst, rel); err != nil {
 			return res, err
@@ -272,9 +281,17 @@ func (m *Manager) syncLocalDirectory(req protocol.DirectorySyncRequest) (protoco
 
 // planSync compares two manifests by content and records in res what makes the target equal the source. It returns the files to copy and, with deleteExtra, the target's files to delete. Those have to go first: one that became a folder, or that the target's disk takes for the same file under another spelling, is in the place of a copy.
 func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *protocol.DirectorySyncResult) (toCopy []protocol.DirSyncFileMeta, toDelete []string, err error) {
+	res.TargetReadError = to.ReadError
 	// place is what tells one path from another on the target's disk.
 	place := func(p string) string { return p }
-	if to.FoldsCase {
+	switch {
+	case to.FoldsForm && to.FoldsCase:
+		// The Mac's disks also take ß for ss.
+		fold := cases.Fold()
+		place = func(p string) string { return norm.NFD.String(fold.String(norm.NFD.String(p))) }
+	case to.FoldsForm:
+		place = norm.NFD.String
+	case to.FoldsCase:
 		place = strings.ToLower
 	}
 	places := func(paths []string) map[string]bool {
@@ -305,12 +322,37 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		}
 	}
 
+	// kept gives the target's spelling of the folders that a sync leaves there, because something in them stays.
+	kept := map[string]string{}
+	keepAbove := func(p string) {
+		for _, dir := range foldersAbove(p) {
+			kept[place(dir)] = dir
+		}
+	}
+	for _, p := range to.LeftOut {
+		keepAbove(p)
+	}
+	for _, f := range to.Files {
+		if within(sourceLeftOut, f.RelPath) {
+			keepAbove(f.RelPath)
+		}
+	}
+	// inTarget is the path under which the target lists the source file p once it has it.
+	inTarget := func(p string) string {
+		for _, dir := range foldersAbove(p) {
+			if spelled, ok := kept[place(dir)]; ok {
+				return spelled + p[len(dir):]
+			}
+		}
+		return p
+	}
+
 	// Of source files that would share a place, the one the target has already gets it.
 	source := make(map[string]bool, len(from.Files))
 	owner := make(map[string]string, len(from.Files))
 	for _, f := range from.Files {
-		source[f.RelPath] = true
-		if at := place(f.RelPath); owner[at] == "" || target[at].RelPath == f.RelPath {
+		source[inTarget(f.RelPath)] = true
+		if at := place(f.RelPath); owner[at] == "" || target[at].RelPath == inTarget(f.RelPath) {
 			owner[at] = f.RelPath
 		}
 	}
@@ -331,7 +373,7 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 			return nil, nil, fmt.Errorf("nothing was changed: %s is a folder in the source and a file in the target, which only a sync that deletes extra files can replace", target[above[i]].RelPath)
 		}
 		old, exists := target[at]
-		if deleteExtra && old.RelPath != f.RelPath {
+		if deleteExtra && old.RelPath != inTarget(f.RelPath) {
 			// The other spelling is deleted.
 			exists = false
 		}
@@ -423,14 +465,14 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	var out protocol.DirSyncManifestResponse
 	root, err := syncRoot(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		out.FoldsCase = foldsCase(dir)
+		out.FoldsCase, out.FoldsForm = foldsCase(dir), foldsForm
 		return out, nil
 	}
 	if err != nil {
 		return out, err
 	}
 	out.Found = true
-	out.FoldsCase = foldsCase(root)
+	out.FoldsCase, out.FoldsForm = foldsCase(root), foldsForm
 	excludes := append([]string{".git", "node_modules", ".nsgo"}, extraExcludes...)
 	unreadable := func(err error) {
 		// A file that vanished during the scan is gone, not unreadable.
@@ -491,6 +533,9 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	})
 	return out, err
 }
+
+// foldsForm tells that disks here take the composed and the decomposed spelling of an accented letter for the same name, as those of a Mac do whether or not they tell upper from lower case.
+const foldsForm = runtime.GOOS == "darwin"
 
 // foldsCase reports whether the disk that holds dir, or would, takes names that differ only in case for the same file. It asks the folder itself, whose parent may be on another disk, and goes up only while that is the same one.
 func foldsCase(dir string) bool {
@@ -573,23 +618,22 @@ func (m *Manager) ReadSyncFiles(req protocol.DirSyncReadRequest) ([]protocol.Dir
 	return out, nil
 }
 
-// ApplySyncBatch applies a batch of deletions and uploaded files safely inside req.Dir. Every path is checked before the first change, and the deletions go first, as one may be in a file's place.
+// ApplySyncBatch applies a batch of deletions and uploaded files safely inside req.Dir. Everything is checked before the first change, which is all that a dry run does, and the deletions go first, as one may be in a file's place.
 func (m *Manager) ApplySyncBatch(req protocol.DirSyncApplyRequest) (protocol.DirSyncApplyResponse, error) {
 	var resp protocol.DirSyncApplyResponse
 	root := filepath.Clean(req.Dir)
 	if !filepath.IsAbs(root) {
 		return resp, fmt.Errorf("sync directory %q must be an absolute path", req.Dir)
 	}
-	for _, rel := range req.DeletePaths {
-		if _, err := syncTargetPath(root, rel); err != nil {
-			return resp, err
-		}
+	paths := slices.Clone(req.DeletePaths)
+	for _, f := range req.Files {
+		paths = append(paths, f.RelPath)
+	}
+	if err := checkSyncTargets(root, paths); err != nil {
+		return resp, err
 	}
 	contents := make([][]byte, len(req.Files))
 	for i, f := range req.Files {
-		if _, err := syncTargetPath(root, f.RelPath); err != nil {
-			return resp, err
-		}
 		raw, err := base64.StdEncoding.DecodeString(f.ContentBase64)
 		if err != nil {
 			return resp, fmt.Errorf("decode %s: %w", f.RelPath, err)
@@ -635,14 +679,32 @@ const (
 	pullBatchBytes = 512 << 10
 	// syncBatchTimeout leaves a slow connection time for the largest message.
 	syncBatchTimeout = 5 * time.Minute
+	// syncCheckPaths is how many paths a message asks about before the first change.
+	syncCheckPaths = 2000
 )
 
-// transferSync moves files in batches of up to batchBytes from read to apply. The deletions go in a request of their own, as older versions of Kaji write a request's files before they delete.
-func transferSync(ctx context.Context, batchBytes int, files []protocol.DirSyncFileMeta, deletes []string, read func(ctx context.Context, paths []string) ([]protocol.DirSyncFilePayload, error), apply func(ctx context.Context, files []protocol.DirSyncFilePayload, deletes []string) error) error {
+// transferSync moves files in batches of up to batchBytes from read to apply, once apply has found in dry runs that it can make every change. The deletions go in a request of their own, as older versions of Kaji write a request's files before they delete.
+func transferSync(ctx context.Context, batchBytes int, files []protocol.DirSyncFileMeta, deletes []string, read func(ctx context.Context, paths []string) ([]protocol.DirSyncFilePayload, error), apply func(ctx context.Context, req protocol.DirSyncApplyRequest) error) error {
 	limited := func(fn func(ctx context.Context) error) error {
 		ctx, cancel := context.WithTimeout(ctx, syncBatchTimeout)
 		defer cancel()
 		return fn(ctx)
+	}
+	var checks []protocol.DirSyncApplyRequest
+	for chunk := range slices.Chunk(files, syncCheckPaths) {
+		check := protocol.DirSyncApplyRequest{DryRun: true}
+		for _, f := range chunk {
+			check.Files = append(check.Files, protocol.DirSyncFilePayload{RelPath: f.RelPath})
+		}
+		checks = append(checks, check)
+	}
+	for chunk := range slices.Chunk(deletes, syncCheckPaths) {
+		checks = append(checks, protocol.DirSyncApplyRequest{DryRun: true, DeletePaths: chunk})
+	}
+	for _, check := range checks {
+		if err := limited(func(ctx context.Context) error { return apply(ctx, check) }); err != nil {
+			return fmt.Errorf("nothing was changed: %w", err)
+		}
 	}
 	for _, paths := range syncBatches(files, batchBytes) {
 		var payloads []protocol.DirSyncFilePayload
@@ -654,19 +716,25 @@ func transferSync(ctx context.Context, batchBytes int, files []protocol.DirSyncF
 			return err
 		}
 		if len(deletes) > 0 {
-			if err := limited(func(ctx context.Context) error { return apply(ctx, nil, deletes) }); err != nil {
+			if err := limited(func(ctx context.Context) error {
+				return apply(ctx, protocol.DirSyncApplyRequest{DeletePaths: deletes})
+			}); err != nil {
 				return err
 			}
 			deletes = nil
 		}
-		if err := limited(func(ctx context.Context) error { return apply(ctx, payloads, nil) }); err != nil {
+		if err := limited(func(ctx context.Context) error {
+			return apply(ctx, protocol.DirSyncApplyRequest{Files: payloads})
+		}); err != nil {
 			return err
 		}
 	}
 	if len(deletes) == 0 {
 		return nil
 	}
-	return limited(func(ctx context.Context) error { return apply(ctx, nil, deletes) })
+	return limited(func(ctx context.Context) error {
+		return apply(ctx, protocol.DirSyncApplyRequest{DeletePaths: deletes})
+	})
 }
 
 // syncBatches splits files into groups of up to limit bytes, which fit a message each.
@@ -770,8 +838,9 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 				return nil, fmt.Errorf("remote read: %w", err)
 			}
 			return read.Files, nil
-		}, func(_ context.Context, files []protocol.DirSyncFilePayload, deletes []string) error {
-			_, err := m.ApplySyncBatch(protocol.DirSyncApplyRequest{Dir: req.SourceDir, Files: files, DeletePaths: deletes})
+		}, func(_ context.Context, batch protocol.DirSyncApplyRequest) error {
+			batch.Dir = req.SourceDir
+			_, err := m.ApplySyncBatch(batch)
 			return err
 		})
 	}
@@ -791,8 +860,9 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 	}
 	return res, transferSync(ctx, pushBatchBytes, toSend, toDelete, func(_ context.Context, paths []string) ([]protocol.DirSyncFilePayload, error) {
 		return m.ReadSyncFiles(protocol.DirSyncReadRequest{Dir: req.SourceDir, Paths: paths})
-	}, func(ctx context.Context, files []protocol.DirSyncFilePayload, deletes []string) error {
-		_, err := remoteCli.DirSyncApply(ctx, protocol.DirSyncApplyRequest{Dir: req.TargetDir, Files: files, DeletePaths: deletes})
+	}, func(ctx context.Context, batch protocol.DirSyncApplyRequest) error {
+		batch.Dir = req.TargetDir
+		_, err := remoteCli.DirSyncApply(ctx, batch)
 		return err
 	})
 }
@@ -826,6 +896,34 @@ func syncTargetPath(root, rel string) (string, error) {
 	return full, nil
 }
 
+// checkSyncTargets checks that the paths below root can be written or deleted. It creates and removes a file in each folder that would change, or in the one a new folder goes into, as permissions alone do not tell on every system.
+func checkSyncTargets(root string, paths []string) error {
+	checked := map[string]bool{}
+	for _, rel := range paths {
+		full, err := syncTargetPath(root, rel)
+		if err != nil {
+			return err
+		}
+		dir := filepath.Dir(full)
+		for !checked[dir] {
+			checked[dir] = true
+			if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+				// The top of a disk is its own parent, which ends the loop.
+				dir = filepath.Dir(dir)
+				continue
+			}
+			probe, err := os.CreateTemp(dir, ".kaji-sync-*")
+			if err != nil {
+				return fmt.Errorf("%s cannot be written: %w", rel, err)
+			}
+			if err := errors.Join(probe.Close(), os.Remove(probe.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // removeSyncFile deletes the file rel below root and the folders that this leaves empty.
 func removeSyncFile(root, rel string) error {
 	path, err := syncTargetPath(root, rel)
@@ -840,7 +938,7 @@ func removeSyncFile(root, rel string) error {
 	return nil
 }
 
-// writeSyncFile writes the file rel below root, in place of a folder that holds no files if there is one.
+// writeSyncFile writes the file rel below root, in place of a folder that holds no files if there is one. A file that is there is replaced as a whole, even a read-only one, and keeps its mode unless that keeps its owner from reading it.
 func writeSyncFile(root, rel string, content io.Reader, mode os.FileMode) error {
 	path, err := syncTargetPath(root, rel)
 	if err != nil {
@@ -849,17 +947,34 @@ func writeSyncFile(root, rel string, content io.Reader, mode os.FileMode) error 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if info, err := os.Lstat(path); err == nil && info.IsDir() {
+	old, err := os.Lstat(path)
+	exists := err == nil && !old.IsDir()
+	if err == nil && old.IsDir() {
 		if err := removeEmptyFolders(path); err != nil {
 			return err
 		}
 	}
-	out, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	tmp := filepath.Join(filepath.Dir(path), ".kaji-sync-"+uuid.NewString())
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
 	_, err = io.Copy(out, content)
-	return errors.Join(err, out.Close())
+	err = errors.Join(err, out.Close())
+	if err == nil && exists && old.Mode().Perm()&0o400 != 0 {
+		err = os.Chmod(tmp, old.Mode().Perm())
+	}
+	if err == nil && exists && runtime.GOOS == "windows" {
+		// Windows does not move a file over a read-only one.
+		err = os.Chmod(path, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 func removeEmptyFolders(dir string) error {
