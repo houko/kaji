@@ -358,3 +358,58 @@ func TestFastExtractACPTextChunkParity(t *testing.T) {
 		}
 	}
 }
+
+func TestFastExtractACPUsageUpdateParity(t *testing.T) {
+	cases := []struct {
+		raw      string
+		wantOK   bool
+		wantUsed float64
+		wantSize float64
+	}{
+		{raw: `{"update":{"sessionUpdate":"usage_update","used":42000,"size":200000}}`, wantOK: true, wantUsed: 42000, wantSize: 200000},
+		{raw: `{"sessionId":"s-1","update":{"sessionUpdate":"usage_update","size":128000.5,"used":1024.25}}`, wantOK: true, wantUsed: 1024.25, wantSize: 128000.5},
+		{raw: `{"update":{"sessionUpdate":"agent_message_chunk","used":1,"size":2}}`, wantOK: false},
+		{raw: `{"update":{"sessionUpdate":"usage_update","used":100}}`, wantOK: false},
+	}
+	for _, tc := range cases {
+		used, size, ok := fastExtractACPUsageUpdate([]byte(tc.raw))
+		if ok != tc.wantOK || used != tc.wantUsed || size != tc.wantSize {
+			t.Fatalf("raw=%s got (%v,%v,%v) want (%v,%v,%v)", tc.raw, used, size, ok, tc.wantUsed, tc.wantSize, tc.wantOK)
+		}
+	}
+}
+
+func TestRegistrySnapshotsCacheInvalidatesOnBinaryChange(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+
+	reg := NewRegistry(protocol.DaemonConfig{})
+	defer reg.Close()
+	ctx := context.Background()
+
+	find := func(snaps []protocol.ProviderSnapshotEntry, id string) protocol.ProviderSnapshotEntry {
+		for _, s := range snaps {
+			if s.Provider == id {
+				return s
+			}
+		}
+		return protocol.ProviderSnapshotEntry{}
+	}
+
+	// Prime cache without claude binary.
+	if s := find(reg.Snapshots(ctx), "claude"); s.Status == protocol.ProviderStatusReady {
+		t.Fatalf("expected claude unavailable before install, got %+v", s)
+	}
+	// Repeat call hits snapshot cache.
+	if s := find(reg.Snapshots(ctx), "claude"); s.Status == protocol.ProviderStatusReady {
+		t.Fatalf("cached claude unexpectedly ready: %+v", s)
+	}
+	// Add claude binary into PATH dir; cache must invalidate immediately.
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho 2.0.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if s := find(reg.Snapshots(ctx), "claude"); s.Status != protocol.ProviderStatusReady {
+		t.Fatalf("expected claude ready immediately after install, got %+v", s)
+	}
+}

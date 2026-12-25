@@ -6,13 +6,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
-	"os"
-	"path/filepath"
 	"regexp"
+	"regexp/syntax"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -65,6 +64,8 @@ const (
 // lineMatcher abstracts fast literal search vs regexp search with identical semantics.
 type lineMatcher struct {
 	re            *regexp.Regexp
+	preRe         *regexp.Regexp // multiline whole-file prefilter for safe regexes (zero false negatives on valid UTF-8)
+	preLit        *lineMatcher   // required literal substring extracted from regex AST for SIMD whole-file prefiltering
 	literal       bool
 	fastLiteral   bool
 	caseSensitive bool
@@ -73,6 +74,7 @@ type lineMatcher struct {
 	// simple case-folding maps to non-ASCII U+212A (K) / U+017F (ſ); non-ASCII files fall back to re.
 	hasUnicodeFoldRisk bool
 	hasReplacementChar bool
+	hasLineBreak       bool
 	needle             []byte // exact needle (case-sensitive) or lowercase ASCII needle (case-insensitive)
 	anchorIdx          int    // index of rarest byte in needle for SIMD two-cursor scan
 	anchorLo           byte
@@ -105,8 +107,36 @@ func newLineMatcher(query string, caseSensitive, wholeWord, isRegex bool) (lineM
 		caseSensitive:      caseSensitive,
 		wholeWord:          wholeWord,
 		hasReplacementChar: strings.ContainsRune(query, '\uFFFD'),
+		hasLineBreak:       strings.ContainsAny(query, "\r\n"),
 	}
-	if !literal || len(query) == 0 {
+	if !literal {
+		// Compile a safe multiline whole-file prefilter when the regex cannot suffer false negatives
+		// from CRLF stripping or end-of-text/inline-flag interactions.
+		if !strings.Contains(query, "$") &&
+			!strings.Contains(query, `\A`) &&
+			!strings.Contains(query, `\z`) &&
+			!strings.Contains(query, `\Z`) &&
+			!strings.Contains(query, "(?") {
+			expr := query
+			if wholeWord {
+				expr = `\b(?:` + expr + `)\b`
+			}
+			if !caseSensitive {
+				expr = "(?i)" + expr
+			}
+			if preRe, err := regexp.Compile("(?m)" + expr); err == nil {
+				m.preRe = preRe
+			}
+		}
+		if reqLit, litCaseSensitive := extractRequiredRegexLiteral(query, caseSensitive); len(reqLit) >= 2 {
+			lm, _ := newLineMatcher(reqLit, litCaseSensitive, false, false)
+			if lm.fastLiteral {
+				m.preLit = &lm
+			}
+		}
+		return m, regexErr
+	}
+	if len(query) == 0 {
 		return m, regexErr
 	}
 	if caseSensitive {
@@ -310,32 +340,31 @@ func (m *lineMatcher) matchData(data []byte, useFast bool) bool {
 	return m.re.Match(data)
 }
 
-// findLineLocs returns up to contentSearchMaxLineRunes non-empty match ranges on line.
-func (m *lineMatcher) findLineLocs(line []byte, useFast bool) [][2]int {
+// findLineLocs appends up to contentSearchMaxLineRunes non-empty match ranges on line into dst.
+func (m *lineMatcher) findLineLocs(line []byte, useFast bool, dst [][2]int) [][2]int {
+	dst = dst[:0]
 	if useFast {
 		n := len(m.needle)
 		at := m.indexFast(line, 0)
 		if at < 0 {
 			return nil
 		}
-		locs := make([][2]int, 0, 4)
-		for at >= 0 && len(locs) < contentSearchMaxLineRunes {
-			locs = append(locs, [2]int{at, at + n})
+		for at >= 0 && len(dst) < contentSearchMaxLineRunes {
+			dst = append(dst, [2]int{at, at + n})
 			at = m.indexFast(line, at+n)
 		}
-		return locs
+		return dst
 	}
 	rawLocs := m.re.FindAllIndex(line, contentSearchMaxLineRunes)
 	if len(rawLocs) == 0 {
 		return nil
 	}
-	locs := make([][2]int, 0, len(rawLocs))
 	for _, loc := range rawLocs {
 		if loc[1] > loc[0] {
-			locs = append(locs, [2]int{loc[0], loc[1]})
+			dst = append(dst, [2]int{loc[0], loc[1]})
 		}
 	}
-	return locs
+	return dst
 }
 
 // ContentSearch searches the text of every file under root for req.Query, line by line, in path order (T3 Code WorkspaceSearchIndex.searchContents). It walks with the same Git-ignore aware walk as Search, skips binary files, files over 2 MB and Kaji's own database, and stops at req.Limit matching lines with Truncated set. An invalid regular expression is searched as a literal and reported in RegexError.
@@ -364,14 +393,10 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 		return out, err
 	}
 	capped := walk.capped
-
-	// Collect regular files in exact deterministic path order.
-	files := make([]string, 0, len(walk.entries))
-	for i := range walk.entries {
-		e := &walk.entries[i]
-		if !e.isDir && e.isRegular {
-			files = append(files, e.rel)
-		}
+	files := walk.regularFiles
+	if len(files) == 0 {
+		out.Truncated = capped
+		return out, nil
 	}
 
 	workers := min(max(runtime.GOMAXPROCS(0), 2), 8)
@@ -383,49 +408,111 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 		truncated bool
 	}
 
+	if workers <= 1 || len(files) <= 1 {
+		bp := getContentReadBuf()
+		buf := *bp
+		defer func() { putContentReadBuf(bp, buf) }()
+		for i := range files {
+			if i&31 == 0 {
+				if err := ctx.Err(); err != nil {
+					return out, err
+				}
+			}
+			remaining := limit - len(out.Matches)
+			var ms []protocol.FileContentMatch
+			var trunc bool
+			ms, trunc, buf = searchOneFile(files[i], &matcher, remaining, buf)
+			if len(ms) == 0 {
+				continue
+			}
+			if len(out.Matches)+len(ms) > limit {
+				out.Matches = append(out.Matches, ms[:limit-len(out.Matches)]...)
+				out.Truncated = true
+				break
+			}
+			out.Matches = append(out.Matches, ms...)
+			if trunc {
+				out.Truncated = true
+				break
+			}
+		}
+		out.Truncated = out.Truncated || capped
+		return out, nil
+	}
+
+	// Keep one persistent worker pool across all batches so each worker reuses a single read buffer
+	// and avoids spawning goroutines or channels per batch.
+	type batchTask struct {
+		batch     []cachedRegularFile
+		results   []fileResult
+		remaining int
+		nextIdx   atomic.Int64
+		done      sync.WaitGroup
+	}
+
+	numWorkers := min(workers, len(files))
+	taskCh := make(chan *batchTask, numWorkers)
+	var poolWg sync.WaitGroup
+	poolWg.Add(numWorkers)
+	for range numWorkers {
+		go func() {
+			defer poolWg.Done()
+			bp := getContentReadBuf()
+			buf := *bp
+			defer func() { putContentReadBuf(bp, buf) }()
+			for task := range taskCh {
+				n := int64(len(task.batch))
+				for {
+					idx := int(task.nextIdx.Add(1) - 1)
+					if int64(idx) >= n {
+						break
+					}
+					if ctx.Err() != nil {
+						break
+					}
+					var ms []protocol.FileContentMatch
+					var trunc bool
+					ms, trunc, buf = searchOneFile(task.batch[idx], &matcher, task.remaining, buf)
+					task.results[idx] = fileResult{matches: ms, truncated: trunc}
+				}
+				task.done.Done()
+			}
+		}()
+	}
+
+	resultsBuf := make([]fileResult, min(contentSearchBatchSize, len(files)))
+	var task batchTask
 	for start := 0; start < len(files); start += contentSearchBatchSize {
 		if err := ctx.Err(); err != nil {
+			close(taskCh)
+			poolWg.Wait()
 			return out, err
 		}
 		end := min(start+contentSearchBatchSize, len(files))
 		batch := files[start:end]
-		remaining := limit - len(out.Matches)
-		results := make([]fileResult, len(batch))
+		results := resultsBuf[:len(batch)]
+		clear(results)
 
-		numWorkers := min(workers, len(batch))
-		if numWorkers <= 1 {
-			for i, rel := range batch {
-				ms, trunc := searchOneFile(absRoot, rel, &matcher, remaining)
-				results[i] = fileResult{matches: ms, truncated: trunc}
-			}
-		} else {
-			jobs := make(chan int, len(batch))
-			for i := range batch {
-				jobs <- i
-			}
-			close(jobs)
-			var wg sync.WaitGroup
-			wg.Add(numWorkers)
-			for range numWorkers {
-				go func() {
-					defer wg.Done()
-					for idx := range jobs {
-						if ctx.Err() != nil {
-							return
-						}
-						ms, trunc := searchOneFile(absRoot, batch[idx], &matcher, remaining)
-						results[idx] = fileResult{matches: ms, truncated: trunc}
-					}
-				}()
-			}
-			wg.Wait()
+		task.batch = batch
+		task.results = results
+		task.remaining = limit - len(out.Matches)
+		task.nextIdx.Store(0)
+		active := min(numWorkers, len(batch))
+		task.done.Add(active)
+		for range active {
+			taskCh <- &task
 		}
+		task.done.Wait()
+
 		if err := ctx.Err(); err != nil {
+			close(taskCh)
+			poolWg.Wait()
 			return out, err
 		}
 
 		done := false
-		for _, res := range results {
+		for i := range results {
+			res := &results[i]
 			if len(res.matches) == 0 {
 				continue
 			}
@@ -447,89 +534,190 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 			break
 		}
 	}
+	close(taskCh)
+	poolWg.Wait()
 
 	out.Truncated = out.Truncated || capped
 	return out, nil
 }
 
-func searchOneFile(absRoot, rel string, matcher *lineMatcher, maxMatches int) ([]protocol.FileContentMatch, bool) {
-	fullPath := filepath.Join(absRoot, filepath.FromSlash(rel))
-	if store.OwnFile(fullPath) {
-		return nil, false
-	}
-	f, err := os.Open(fullPath)
-	if err != nil {
-		return nil, false
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > contentSearchMaxFileSize {
-		return nil, false
-	}
+var nlByte = []byte{'\n'}
 
-	bp := getContentReadBuf()
-	buf := *bp
-	need := int(info.Size()) + 1
-	if cap(buf) < need {
-		buf = make([]byte, min(need, contentSearchMaxFileSize+1))
-	} else {
-		buf = buf[:cap(buf)]
+func searchOneFile(file cachedRegularFile, matcher *lineMatcher, maxMatches int, buf []byte) ([]protocol.FileContentMatch, bool, []byte) {
+	data, buf, ok := readRegularFileForSearch(file.absPath, buf, contentSearchMaxFileSize)
+	if !ok {
+		return nil, false, buf
 	}
-	defer putContentReadBuf(bp, buf)
-
-	n := 0
-	for {
-		if n == len(buf) {
-			if n > contentSearchMaxFileSize {
-				return nil, false
-			}
-			nextCap := min(max(len(buf)*2, contentReadBufDefaultCap), contentSearchMaxFileSize+1)
-			nb := make([]byte, nextCap)
-			copy(nb, buf[:n])
-			buf = nb
-		}
-		nr, rerr := f.Read(buf[n:])
-		n += nr
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			return nil, false
-		}
-	}
-	if n == 0 || n > contentSearchMaxFileSize {
-		return nil, false
-	}
-	data := buf[:n]
 	if bytes.IndexByte(data[:min(len(data), contentSearchSniffBytes)], 0) >= 0 {
-		return nil, false
+		return nil, false, buf
 	}
-	useFast := matcher.canUseFastForData(data)
-	if !matcher.matchData(data, useFast) {
-		return nil, false
+
+	useFast := false
+	validUTF8 := false
+	firstHit := -1
+	if matcher.fastLiteral {
+		if matcher.caseSensitive || !matcher.hasUnicodeFoldRisk {
+			useFast = true
+		} else if isPureASCII(data) {
+			useFast = true
+			validUTF8 = true
+		}
 	}
+
+	if useFast {
+		firstHit = matcher.indexFast(data, 0)
+		if firstHit < 0 {
+			return nil, false, buf
+		}
+	} else if matcher.literal {
+		if !matcher.re.Match(data) {
+			return nil, false, buf
+		}
+	} else if matcher.preRe != nil || matcher.preLit != nil {
+		if matcher.preLit != nil {
+			pl := matcher.preLit
+			canFast := pl.caseSensitive || !pl.hasUnicodeFoldRisk
+			if !canFast {
+				if isPureASCII(data) {
+					canFast = true
+					validUTF8 = true
+				}
+			}
+			if canFast && pl.indexFast(data, 0) < 0 {
+				return nil, false, buf
+			}
+		}
+		if matcher.preRe != nil {
+			if validUTF8 || isPureASCII(data) || utf8.Valid(data) {
+				validUTF8 = true
+				if !matcher.preRe.Match(data) {
+					return nil, false, buf
+				}
+			}
+		}
+	}
+
+	// Defer OwnFile check until a file actually matches to skip stat overhead on non-matching files.
+	if store.OwnFile(file.absPath) {
+		return nil, false, buf
+	}
+
 	var matches []protocol.FileContentMatch
-	for lineNo := 1; len(data) > 0; lineNo++ {
-		line := data
-		if i := bytes.IndexByte(data, '\n'); i >= 0 {
-			line, data = data[:i], data[i+1:]
+	var locsStack [4][2]int
+
+	// Fast jump-to-match loop for literal searches without line-break or U+FFFD replacement ambiguity.
+	if useFast && !matcher.hasLineBreak && !matcher.hasReplacementChar {
+		lineNo := 1
+		countedTo := 0
+		hit := firstHit
+		for hit >= 0 {
+			lineStart := 0
+			if nl := bytes.LastIndexByte(data[:hit], '\n'); nl >= 0 {
+				lineStart = nl + 1
+			}
+			lineNo += bytes.Count(data[countedTo:lineStart], nlByte)
+			countedTo = lineStart
+
+			lineEnd := len(data)
+			nextScan := len(data)
+			if nl := bytes.IndexByte(data[lineStart:], '\n'); nl >= 0 {
+				lineEnd = lineStart + nl
+				nextScan = lineEnd + 1
+			}
+			line := data[lineStart:lineEnd]
+			if len(line) > 0 && line[len(line)-1] == '\r' {
+				line = line[:len(line)-1]
+			}
+			m, matched := matchLineWith(matcher, line, true, validUTF8, locsStack[:0])
+			if matched {
+				if len(matches) == maxMatches {
+					return matches, true, buf
+				}
+				m.Path, m.Line = file.rel, lineNo
+				matches = append(matches, m)
+			}
+			if nextScan >= len(data) {
+				break
+			}
+			hit = matcher.indexFast(data, nextScan)
+		}
+		return matches, false, buf
+	}
+
+	rest := data
+	for lineNo := 1; len(rest) > 0; lineNo++ {
+		line := rest
+		if i := bytes.IndexByte(rest, '\n'); i >= 0 {
+			line, rest = rest[:i], rest[i+1:]
 		} else {
-			data = nil
+			rest = nil
 		}
 		if len(line) > 0 && line[len(line)-1] == '\r' {
 			line = line[:len(line)-1]
 		}
-		m, ok := matchLineWith(matcher, line, useFast)
-		if !ok {
+		m, matched := matchLineWith(matcher, line, useFast, validUTF8, locsStack[:0])
+		if !matched {
 			continue
 		}
 		if len(matches) == maxMatches {
-			return matches, true
+			return matches, true, buf
 		}
-		m.Path, m.Line = rel, lineNo
+		m.Path, m.Line = file.rel, lineNo
 		matches = append(matches, m)
 	}
-	return matches, false
+	return matches, false, buf
+}
+
+// extractRequiredRegexLiteral inspects the parsed regex AST and returns the longest pure-ASCII
+// literal substring guaranteed to appear in every match (zero false negatives).
+func extractRequiredRegexLiteral(query string, caseSensitive bool) (string, bool) {
+	flags := syntax.Perl
+	if !caseSensitive {
+		flags |= syntax.FoldCase
+	}
+	re, err := syntax.Parse(query, flags)
+	if err != nil {
+		return "", false
+	}
+	re = re.Simplify()
+	var best string
+	var bestCS bool
+	consider := func(node *syntax.Regexp) {
+		if node.Op != syntax.OpLiteral || len(node.Rune) <= len(best) {
+			return
+		}
+		var b strings.Builder
+		b.Grow(len(node.Rune))
+		for _, r := range node.Rune {
+			if r >= utf8.RuneSelf || r == '\r' || r == '\n' {
+				return
+			}
+			b.WriteByte(byte(r))
+		}
+		best = b.String()
+		bestCS = (node.Flags & syntax.FoldCase) == 0
+	}
+	var walk func(n *syntax.Regexp)
+	walk = func(n *syntax.Regexp) {
+		switch n.Op {
+		case syntax.OpLiteral:
+			consider(n)
+		case syntax.OpCapture:
+			if len(n.Sub) == 1 {
+				walk(n.Sub[0])
+			}
+		case syntax.OpConcat:
+			for _, sub := range n.Sub {
+				walk(sub)
+			}
+		case syntax.OpPlus:
+			if len(n.Sub) == 1 {
+				walk(n.Sub[0])
+			}
+		}
+	}
+	walk(re)
+	return best, bestCS
 }
 
 // contentSearchPattern compiles the search: the query as a literal unless isRegex, wrapped in word boundaries for wholeWord and case-folded unless caseSensitive. An invalid regular expression falls back to the literal and returns why it failed.
@@ -558,17 +746,17 @@ func contentSearchPattern(query string, caseSensitive, wholeWord, isRegex bool) 
 
 // matchLineWith finds non-empty matches in line and builds the trimmed match payload.
 // Invalid UTF-8 is replaced before computing ranges so byte offsets remain valid in JSON.
-func matchLineWith(matcher *lineMatcher, line []byte, useFast bool) (protocol.FileContentMatch, bool) {
+func matchLineWith(matcher *lineMatcher, line []byte, useFast, validUTF8 bool, locsBuf [][2]int) (protocol.FileContentMatch, bool) {
 	if useFast && !matcher.hasReplacementChar {
 		// Fast check before validating UTF-8: a literal without U+FFFD cannot start matching after replacement.
 		if matcher.indexFast(line, 0) < 0 {
 			return protocol.FileContentMatch{}, false
 		}
 	}
-	if !utf8.Valid(line) {
+	if !validUTF8 && !utf8.Valid(line) {
 		line = bytes.ToValidUTF8(line, []byte("\uFFFD"))
 	}
-	locs := matcher.findLineLocs(line, useFast)
+	locs := matcher.findLineLocs(line, useFast, locsBuf)
 	if len(locs) == 0 {
 		return protocol.FileContentMatch{}, false
 	}
