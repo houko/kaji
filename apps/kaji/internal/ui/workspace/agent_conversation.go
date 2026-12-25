@@ -232,7 +232,7 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 								Children: []core.Node{
 									timelineHistoryStart(cx, app, c.agentID, c.View.Get),
 									ruleBasis(cx, app, c.agentID),
-									core.Each(c.projected.Get, func(e chatview.Entry) string { return app.ActiveHostID.Get() + "/" + c.agentID() + "/" + e.Key },
+									core.EachFunc(c.projected.Get, func(e chatview.Entry) string { return app.ActiveHostID.Get() + "/" + c.agentID() + "/" + e.Key }, equalChatEntry,
 										func(cx *core.Scope, item func() chatview.Entry, _ func() int) core.Node {
 											return c.entryNode(cx, item)
 										}),
@@ -408,9 +408,9 @@ func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string
 							core.View{
 								Style: core.Style{Gap: 4},
 								Children: []core.Node{
-									core.Each(queued, func(q protocol.QueuedMessage) string {
+									core.EachFunc(queued, func(q protocol.QueuedMessage) string {
 										return app.ActiveHostID.Get() + ":" + agentID() + ":" + q.ID
-									}, func(cx *core.Scope, item func() protocol.QueuedMessage, index func() int) core.Node {
+									}, equalQueuedMessage, func(cx *core.Scope, item func() protocol.QueuedMessage, index func() int) core.Node {
 										return queueRow(cx, app, agentID, queued, item, index)
 									}),
 								},

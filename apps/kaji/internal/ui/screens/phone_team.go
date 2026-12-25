@@ -64,7 +64,7 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 	}).Get
 	list := phone.Column("team-list",
 		core.Show{When: func() bool { return !searching.Get() }, Then: t.tiles},
-		core.Each(rooms, func(r teamRoom) string { return r.Key }, func(cx *core.Scope, room func() teamRoom, _ func() int) core.Node {
+		core.EachFunc(rooms, func(r teamRoom) string { return r.Key }, equalTeamRoom, func(cx *core.Scope, room func() teamRoom, _ func() int) core.Node {
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return room().Name }, nil),
 				core.Each(func() []string { return room().People }, func(id string) string { return id }, func(cx *core.Scope, id func() string, _ func() int) core.Node {
@@ -382,7 +382,7 @@ func (t workTeam) groups(cx *core.Scope) core.Node {
 	add := func() string { return locales.PhWorkNewGroup(cx) }
 	away := func() bool { return !phone.Online(app) }
 	list := phone.Column("team-group-list",
-		core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, func(cx *core.Scope, g func() protocol.BotGroup, _ func() int) core.Node {
+		core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, equalBotGroup, func(cx *core.Scope, g func() protocol.BotGroup, _ func() int) core.Node {
 			active := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot { return app.Bots.GroupActiveAgents(g().ID) }, nil).Get
 			members := func() []protocol.Bot {
 				var out []protocol.Bot

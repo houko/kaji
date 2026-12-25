@@ -51,7 +51,7 @@ func subagentTranscriptSheet(cx *core.Scope, app *state.AppState) core.Node {
 			return phone.Pad(0, phone.Label(func() string { return locales.SubagentTranscriptEmpty(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(12, 0)}), colors.Muted, 0))
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "subagent-transcript", Style: core.Style{Padding: core.Edges{Top: 4, Bottom: 16}}, Children: []core.Node{
-				core.Each(steps, func(s chatview.Step) string { return s.Key }, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
+				core.EachFunc(steps, func(s chatview.Step) string { return s.Key }, equalStep, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
 					return subagentStep(cx, app, step)
 				}),
 			}}

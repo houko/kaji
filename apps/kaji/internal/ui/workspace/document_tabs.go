@@ -173,7 +173,7 @@ func agentTabs(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, nil)
 
-	return core.Each(workspaceAgents.Get, func(a protocol.AgentSnapshot) string { return a.ID },
+	return core.EachFunc(workspaceAgents.Get, func(a protocol.AgentSnapshot) string { return a.ID }, equalAgentSnapshot,
 		func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
 			selected := func() bool { return app.SelectedAgentID.Get() == item().ID }
 			dotCol := func() core.Color {

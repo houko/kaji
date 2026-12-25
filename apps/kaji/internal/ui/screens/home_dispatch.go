@@ -16,7 +16,7 @@ import (
 func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 	return core.Show{When: func() bool { return len(h.Dispatches()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Scroll{TestID: "home-dispatch-records", Style: core.Style{MaxHeight: core.Pt(154)}, Children: []core.Node{
-			core.Each(h.Dispatches, func(r state.HomeDispatch) string { return r.Key }, func(cx *core.Scope, item func() state.HomeDispatch, _ func() int) core.Node {
+			core.EachFunc(h.Dispatches, func(r state.HomeDispatch) string { return r.Key }, equalHomeDispatch, func(cx *core.Scope, item func() state.HomeDispatch, _ func() int) core.Node {
 				key := item().Key
 				colors := ui.ColorsOf(cx)
 				confirm := core.NewSignal(cx, false)

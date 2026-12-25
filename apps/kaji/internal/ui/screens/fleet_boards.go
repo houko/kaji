@@ -203,11 +203,11 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 								}, func() { adding.Set(false) })
 							},
 						},
-						core.Each(cards, func(card protocol.BoardCard) string { return card.ID },
+						core.EachFunc(cards, func(card protocol.BoardCard) string { return card.ID }, equalBoardCard,
 							func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
 								return boardCardView(cx, app, item, prev, next)
 							}),
-						core.Each(items, func(w protocol.Workspace) string { return w.ID },
+						core.EachFunc(items, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
 							func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 								return fleetWorkspaceKanbanCard(cx, app, item, prev, next)
 							}),

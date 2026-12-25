@@ -62,10 +62,10 @@ func botGroupPhoneChat(cx *core.Scope, app *state.AppState, g botGroupPage) core
 	})
 	list := phone.Column("bot-group-messages",
 		core.View{Style: core.Style{Gap: 14, Padding: core.Symmetric(10, 0)}, Children: []core.Node{
-			core.Each(app.Bots.GroupMessages.Get, func(m protocol.BotGroupMessage) string { return m.ID }, func(cx *core.Scope, item func() protocol.BotGroupMessage, _ func() int) core.Node {
+			core.EachFunc(app.Bots.GroupMessages.Get, func(m protocol.BotGroupMessage) string { return m.ID }, equalBotGroupMessage, func(cx *core.Scope, item func() protocol.BotGroupMessage, _ func() int) core.Node {
 				return botGroupPhoneMessage(cx, app, g, item)
 			}),
-			core.Each(g.active.Get, func(ag protocol.AgentSnapshot) string { return ag.ID }, func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+			core.EachFunc(g.active.Get, func(ag protocol.AgentSnapshot) string { return ag.ID }, equalAgentSnapshot, func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
 				return botGroupPhoneTurn(cx, app, item)
 			}),
 		}},
@@ -101,7 +101,7 @@ func botGroupPhoneMembers(cx *core.Scope, app *state.AppState, g botGroupPage) c
 		return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 	}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(0, phone.Inset-9)}, Children: []core.Node{
 		chip("bot-group-mention-all", func() string { return locales.BotsGroupMentionAll(cx) }, func() bool { return false }, func() { g.mention("all") }),
-		core.Each(g.members.Get, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+		core.EachFunc(g.members.Get, func(b protocol.Bot) string { return b.ID }, equalBot, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 			open := app.Bots.SelectedGroup
 			return chip("bot-group-mention-"+item().Handle, func() string {
 				if grp := open(); grp != nil && grp.LeadBotID == item().ID {
@@ -235,7 +235,7 @@ func botGroupPhoneArchive(cx *core.Scope, app *state.AppState, g botGroupPage) c
 		return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 	}, Children: []core.Node{
 		phone.Label(func() string { return locales.BotsGroupReadOnlyBanner(cx) }, phone.TypeBody, colors.Muted, 0),
-		phone.Buttons(core.Each(g.members.Get, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+		phone.Buttons(core.EachFunc(g.members.Get, func(b protocol.Bot) string { return b.ID }, equalBot, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 			return phone.Button{TestID: "bot-group-archive-continue-" + item().Handle, Text: func() string { return item().Name }, LabelFunc: func() string { return locales.BotsGroupContinueDirect(cx) + ", " + item().Name }, Grow: true, OnPress: func() {
 				if open := app.Bots.SelectedGroup(); open != nil {
 					app.Bots.ContinueWithBot(open.ID, item().ID, "")
@@ -359,7 +359,7 @@ func botGroupPhoneSettings(cx *core.Scope, app *state.AppState, g botGroupPage) 
 		core.View{Style: core.Style{Padding: core.Edges{Top: 4, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{botGroupProfileSection(cx, app, g.editName, g.editDesc, g.members, g.update)}},
 		phone.SectionHeader(cx, func() string { return locales.BotsGroupMembers(cx) }, nil),
 		core.View{Children: []core.Node{
-			core.Each(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+			core.EachFunc(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID }, equalBot, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 				in := func() bool {
 					open := app.Bots.SelectedGroup()
 					return open != nil && slices.Contains(open.MemberBotIDs, item().ID)

@@ -241,7 +241,7 @@ func (f *phoneFiles) folder(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "explorer-filter-input", f.query.Get, f.query.Set, saying(cx, locales.ExplorerFilterFiles), f.endSearch)
 		}},
 		phone.Column("explorer-files",
-			core.Each(list, func(e protocol.FileEntry) string { return e.Path }, func(cx *core.Scope, e func() protocol.FileEntry, _ func() int) core.Node { return f.row(cx, e) }),
+			core.EachFunc(list, func(e protocol.FileEntry) string { return e.Path }, equalFileEntry, func(cx *core.Scope, e func() protocol.FileEntry, _ func() int) core.Node { return f.row(cx, e) }),
 			core.Show{When: func() bool {
 				q := strings.TrimSpace(f.query.Get())
 				return q != "" && f.answered.Get() == q && len(f.found.Get()) == 0
@@ -459,7 +459,7 @@ func (f *phoneFiles) file(cx *core.Scope) core.Node {
 		}}},
 		phone.OfflineBar(cx, app),
 		core.Show{When: func() bool { return len(app.OpenFiles.Get()) > 1 }, Then: func(cx *core.Scope) core.Node {
-			return phoneStrip(cx, "editor-tabs", core.Each(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, func(cx *core.Scope, t func() state.OpenFileTab, _ func() int) core.Node {
+			return phoneStrip(cx, "editor-tabs", core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, equalOpenFileTab, func(cx *core.Scope, t func() state.OpenFileTab, _ func() int) core.Node {
 				at := core.Untracked(cx, t).Path
 				return stripTab{TestID: "editor-tab-" + path.Base(at), Text: func() string {
 					if t().Dirty() {
