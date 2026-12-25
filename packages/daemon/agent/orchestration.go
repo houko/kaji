@@ -138,12 +138,14 @@ func (m *Manager) loadOrchestration() error {
 	}
 	groups := make(map[string]bool)
 	for _, sub := range subs {
-		if _, ok := m.Get(sub.CallerAgentID); !ok {
+		if m.Gone(sub.CallerAgentID) || m.Gone(sub.ChildAgentID) {
 			_ = m.store.DeleteFinishSubscription(sub.ID)
 			continue
 		}
+		if _, ok := m.Get(sub.CallerAgentID); !ok {
+			continue
+		}
 		if _, ok := m.Get(sub.ChildAgentID); !ok {
-			_ = m.store.DeleteFinishSubscription(sub.ID)
 			continue
 		}
 		m.orch.mu.Lock()
@@ -478,6 +480,10 @@ func (m *Manager) Deliver(req protocol.SendAgentMessageRequest) (DeliveryReceipt
 		for _, q := range snap.QueuedMessages {
 			if q.Source == src {
 				receipt.QueuedMessageID = q.ID
+				if behavior == protocol.ActiveTurnSteer && canSteer {
+					// The running turn had no room for the message or was just ending.
+					receipt.Guidance = describeAgentMessage(protocol.ActiveTurnQueue, running, canSteer)
+				}
 				break
 			}
 		}

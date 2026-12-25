@@ -74,8 +74,8 @@ type Entry struct {
 	Nested bool
 	// Summary counts the work of a group or a folded turn.
 	Summary Summary
-	// Loading reports whether a group still has a call running.
-	Loading bool
+	// Live marks the group the agent works on now: the last entry of a turn that still runs, between two calls as well.
+	Live bool
 	// FirstReply and LastReply mark the replies that open and close what a turn shows of them: the first carries the speaker, the last the actions.
 	FirstReply, LastReply bool
 }
@@ -213,14 +213,7 @@ func groupToolCalls(rows []protocol.TimelineRow, pinned func(string) bool) []Ent
 			out = append(out, Entry{Kind: EntryRow, Key: rowKey(pending[0].Sequence), Row: pending[0]})
 		default:
 			calls := append([]protocol.TimelineRow(nil), pending...)
-			e := Entry{Kind: EntryToolGroup, Key: "g:" + strconv.FormatInt(calls[0].Sequence, 10), Calls: calls, Summary: Summarize(calls)}
-			for _, c := range calls {
-				if isRunning(c) {
-					e.Loading = true
-					break
-				}
-			}
-			out = append(out, e)
+			out = append(out, Entry{Kind: EntryToolGroup, Key: "g:" + strconv.FormatInt(calls[0].Sequence, 10), Calls: calls, Summary: Summarize(calls)})
 		}
 		pending = pending[:0]
 	}
@@ -402,6 +395,9 @@ func project(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, 
 		return plainEntries(visible)
 	}
 	entries := groupToolCalls(visible, pinned)
+	if last := len(entries) - 1; latestTurnOpen && last >= 0 && entries[last].Kind == EntryToolGroup {
+		entries[last].Live = true
+	}
 	if display != DisplayCollapseTurns {
 		return entries
 	}
@@ -461,18 +457,34 @@ func CurrentStep(rows []protocol.TimelineRow) string {
 		if IsTurnTrigger(r) {
 			break
 		}
-		if !isRunning(r) || r.Item.Type != protocol.TimelineToolCall {
-			continue
+		if isRunning(r) && r.Item.Type == protocol.TimelineToolCall {
+			return stepName(r)
 		}
-		if d := r.Item.Detail; d != nil {
-			for _, s := range []string{d.Command, d.FilePath, d.Query, d.Description, d.URL} {
-				if v := strings.TrimSpace(s); v != "" {
-					first, _, _ := strings.Cut(v, "\n")
-					return r.Item.ToolName + " · " + first
-				}
-			}
-		}
-		return r.Item.ToolName
 	}
 	return ""
+}
+
+// LatestStep is the operation of calls that runs now or, between two, the one that ran last.
+func LatestStep(calls []protocol.TimelineRow) string {
+	if s := CurrentStep(calls); s != "" {
+		return s
+	}
+	for i := len(calls) - 1; i >= 0; i-- {
+		if calls[i].Item.Type == protocol.TimelineToolCall {
+			return stepName(calls[i])
+		}
+	}
+	return ""
+}
+
+func stepName(r protocol.TimelineRow) string {
+	if d := r.Item.Detail; d != nil {
+		for _, s := range []string{d.Command, d.FilePath, d.Query, d.Description, d.URL} {
+			if v := strings.TrimSpace(s); v != "" {
+				first, _, _ := strings.Cut(v, "\n")
+				return r.Item.ToolName + " · " + first
+			}
+		}
+	}
+	return r.Item.ToolName
 }

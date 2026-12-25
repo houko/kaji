@@ -180,7 +180,7 @@ func writeSearchTitle(q sqlRunner, agentID, agentTitle, workspaceID string, crea
 	parts := []string{agentTitle}
 	if workspaceID != "" {
 		var wsTitle, branch sql.NullString
-		err := q.QueryRow(`SELECT json_extract(data, '$.title'), json_extract(data, '$.branch') FROM workspaces WHERE id = ?`, workspaceID).Scan(&wsTitle, &branch)
+		err := q.QueryRow(`SELECT json_extract(data, '$.title'), json_extract(data, '$.branch') FROM workspaces WHERE id = ? AND json_valid(data)`, workspaceID).Scan(&wsTitle, &branch)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
