@@ -119,6 +119,8 @@ func (s *Service) VerifyRestack(ctx context.Context, r protocol.Restack) (protoc
 
 // ResetRestack hard-resets the restacked branch to the old head saved in r.BackupRef. It refuses when the worktree has moved to another branch, when the branch gained commits after the restack, when tracked files have uncommitted changes, and when an untracked file stands where the old head has one, so the reset only ever discards the rewrite it was asked to undo.
 func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
 	if branch := cmp.Or(s.CurrentBranch(ctx, r.Cwd), "HEAD"); branch != r.Branch {
 		return fmt.Errorf("the worktree is on %s now, not the restacked branch %s", branch, r.Branch)
 	}
@@ -165,6 +167,9 @@ func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
 // DeleteRestackRef drops the backup ref of a restack that never reached its agent or rewrote nothing.
 func (s *Service) DeleteRestackRef(ctx context.Context, r protocol.Restack) {
 	if r.BackupRef != "" {
+		// The restack may have failed because its client went away.
+		ctx, cancel := withMutationTimeout(ctx)
+		defer cancel()
 		_, _ = runGit(ctx, r.Cwd, "update-ref", "-d", r.BackupRef, r.OldHead)
 	}
 }

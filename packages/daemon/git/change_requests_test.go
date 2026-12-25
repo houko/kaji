@@ -140,6 +140,15 @@ func TestCreateWorktreeChecksOutForkPullRequestUntrusted(t *testing.T) {
 	if src := svc.CheckoutUntrustedSource(ctx, res.Path); src != nil {
 		t.Fatalf("cleared marker still read: %+v", src)
 	}
+	// A client that is gone by the time the worktree exists.
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := svc.markUntrusted(gone, f.repo, res.Path, res.UntrustedSource); err != nil {
+		t.Fatal(err)
+	}
+	if src := svc.CheckoutUntrustedSource(ctx, res.Path); src == nil {
+		t.Fatal("the origin was not recorded without the client")
+	}
 	if src := svc.CheckoutUntrustedSource(ctx, res2.Path); src == nil {
 		t.Fatal("clearing one worktree's marker cleared another's")
 	}

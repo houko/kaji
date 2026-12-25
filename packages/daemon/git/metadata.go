@@ -162,6 +162,8 @@ func (s *Service) RenameCurrentBranch(ctx context.Context, cwd, name string) err
 	if err := ValidateBranchSlug(name); err != nil {
 		return err
 	}
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
 	_, err := runGit(ctx, cwd, "branch", "-m", name)
 	return err
 }

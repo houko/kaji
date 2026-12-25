@@ -86,6 +86,8 @@ func (s *Service) DeleteMergedBranch(ctx context.Context, repoRoot, branch strin
 	if strings.TrimSpace(branch) == "" || strings.HasPrefix(branch, "-") {
 		return fmt.Errorf("invalid branch name %q", branch)
 	}
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
 	_, err := runGit(ctx, repoRoot, "branch", "-d", "--", branch)
 	return err
 }
@@ -95,6 +97,8 @@ func (s *Service) ForceDeleteBranch(ctx context.Context, repoRoot, branch string
 	if strings.TrimSpace(branch) == "" || strings.HasPrefix(branch, "-") {
 		return fmt.Errorf("invalid branch name %q", branch)
 	}
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
 	_, err := runGit(ctx, repoRoot, "branch", "-D", "--", branch)
 	return err
 }

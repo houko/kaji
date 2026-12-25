@@ -314,6 +314,16 @@ func TestArenaAdoptNeedsABranchInTheRepository(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(repo, "work.txt")); err == nil {
 		t.Fatal("the work was merged into no branch")
 	}
+
+	// Merged there by hand it is in no branch either.
+	lifecycleGit(t, repo, "merge", "-q", lanes[0].Branch)
+	if res, err := cl.AdoptArenaWinner(t.Context(), lanes[0].ID, true); err == nil || !strings.Contains(err.Error(), "no branch checked out") {
+		t.Fatalf("adopt what a detached HEAD has = %+v, %v", res, err)
+	}
+	lifecycleGit(t, repo, "switch", "-q", "main")
+	if res, err := cl.AdoptArenaWinner(t.Context(), lanes[0].ID, true); err != nil || len(res.ArchivedIDs) != 1 {
+		t.Fatalf("adopt into main = %+v, %v", res, err)
+	}
 }
 
 // A lane that fast-forwards to the target has left its start without any work of its own.

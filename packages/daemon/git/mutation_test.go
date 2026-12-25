@@ -5,6 +5,7 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -120,6 +121,7 @@ func TestChangeGoesOnWithoutItsClient(t *testing.T) {
 		r.commitAll("attributes")
 		return r, "touch '" + r.root + "/started'\nwhile [ ! -e '" + r.root + "/go' ]; do sleep 0.05; done\n"
 	}
+	var rewritten protocol.Restack
 	for name, c := range map[string]struct {
 		prepare func(r *testRepo, wait string)
 		run     func(ctx context.Context, r *testRepo) error
@@ -139,6 +141,46 @@ func TestChangeGoesOnWithoutItsClient(t *testing.T) {
 			func(r *testRepo, wait string) { installHook(r.t, r.dir, "post-checkout", wait) },
 			func(ctx context.Context, r *testRepo) error { return r.svc.SwitchBranch(ctx, r.dir, "main", false) },
 			func(r *testRepo) bool { return r.svc.CurrentBranch(r.ctx, r.dir) == "main" },
+		},
+		"rename": {
+			func(r *testRepo, wait string) { installHook(r.t, r.dir, "reference-transaction", wait) },
+			func(ctx context.Context, r *testRepo) error {
+				got, err := r.svc.RenameBranch(ctx, r.dir, "renamed")
+				if err == nil && got != "renamed" {
+					err = fmt.Errorf("the branch is now %q", got)
+				}
+				return err
+			},
+			func(r *testRepo) bool {
+				return r.svc.CurrentBranch(r.ctx, r.dir) == "renamed" && r.git("log", "-1", "--format=%s") == "attributes"
+			},
+		},
+		"rename to a generated name": {
+			func(r *testRepo, wait string) { installHook(r.t, r.dir, "reference-transaction", wait) },
+			func(ctx context.Context, r *testRepo) error { return r.svc.RenameCurrentBranch(ctx, r.dir, "renamed") },
+			func(r *testRepo) bool {
+				return r.svc.CurrentBranch(r.ctx, r.dir) == "renamed" && r.git("log", "-1", "--format=%s") == "attributes"
+			},
+		},
+		"restack reset": {
+			func(r *testRepo, wait string) {
+				r.write("a.slow", "old\n")
+				r.commitAll("slow")
+				rs, err := r.svc.PrepareRestack(r.ctx, r.dir, "main", time.Now())
+				if err != nil {
+					r.t.Fatal(err)
+				}
+				r.write("a.slow", "rewritten\n")
+				r.commitAll("rewrite")
+				if rewritten, err = r.svc.VerifyRestack(r.ctx, rs); err != nil {
+					r.t.Fatal(err)
+				}
+				r.filter("smudge", wait+"cat\n")
+			},
+			func(ctx context.Context, r *testRepo) error { return r.svc.ResetRestack(ctx, rewritten) },
+			func(r *testRepo) bool {
+				return r.read("a.slow") == "old\n" && r.git("rev-parse", "HEAD") == rewritten.OldHead
+			},
 		},
 		"stage": {
 			func(r *testRepo, wait string) { r.write("a.slow", "text\n"); r.filter("clean", wait+"cat\n") },

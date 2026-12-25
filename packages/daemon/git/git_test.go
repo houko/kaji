@@ -257,6 +257,24 @@ func TestSwitchStaysOnABranch(t *testing.T) {
 	if got := r.git("rev-parse", "--abbrev-ref", "feature@{upstream}"); got != "origin/feature" {
 		t.Fatalf("feature follows %q", got)
 	}
+
+	// Nor in the way of one that only the remote has.
+	r = newRemoteRepo(t)
+	r.pushFromOther("feature", "feature.txt")
+	r.git("fetch", "-q", "origin")
+	r.git("tag", "feature")
+	if err := r.svc.SwitchBranch(r.ctx, r.dir, "feature", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.svc.CurrentBranch(r.ctx, r.dir); got != "feature" {
+		t.Fatalf("the switch went to %q", got)
+	}
+	if got := r.git("config", "branch.feature.remote") + " " + r.git("config", "branch.feature.merge"); got != "origin refs/heads/feature" {
+		t.Fatalf("feature follows %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "feature.txt")); err != nil {
+		t.Fatalf("the remote's commit is not checked out: %v", err)
+	}
 }
 
 func TestUnstageAllKeepsTheOperation(t *testing.T) {

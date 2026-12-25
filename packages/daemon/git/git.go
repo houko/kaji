@@ -569,7 +569,8 @@ func (s *Service) SwitchBranch(ctx context.Context, cwd, branch string, create b
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), worktreeAddTimeout)
 	defer cancel()
 	if create {
-		_, err := runGit(ctx, cwd, "checkout", "-b", branch)
+		// Not checkout -b, which drops a merge, cherry-pick or revert in progress without a word.
+		_, err := runGit(ctx, cwd, "switch", "-c", branch)
 		return err
 	}
 	if strings.HasPrefix(branch, "-") && branch != "-" {
@@ -578,6 +579,11 @@ func (s *Service) SwitchBranch(ctx context.Context, cwd, branch string, create b
 	// Not checkout, which takes a name that is no branch as a file and throws away its changes, and leaves the branch for a tag, a commit or a remote branch.
 	_, err := runGit(ctx, cwd, "switch", branch)
 	if err != nil && strings.Contains(err.Error(), "a branch is expected") {
+		// git takes a tag before the branch of that name that only a remote has.
+		if remote := strings.Fields(runGitOut(ctx, cwd, "for-each-ref", "--format=%(refname)", "refs/remotes/*/"+branch)); len(remote) == 1 && branch != "HEAD" {
+			_, err := runGit(ctx, cwd, "switch", "-c", branch, "--track", remote[0])
+			return err
+		}
 		if _, name, ok := strings.Cut(branch, "/"); ok && s.refExists(ctx, cwd, "refs/remotes/"+branch) {
 			return fmt.Errorf("%s is the remote's branch: switch to %s, which follows it", branch, name)
 		}
@@ -803,7 +809,7 @@ func branchStash(ctx context.Context, cwd string) (string, error) {
 	return "", fmt.Errorf("no stash was made on the current branch. The newest is %q; `git stash pop stash@{0}` applies it here anyway", stashes[0])
 }
 
-// Stash runs git stash push / pop / list. Push leaves the daemon's own home out, and pop takes the newest stash of the current branch.
+// Stash runs git stash push / pop / list. Push leaves the daemon's own home out and refuses while a merge, rebase, cherry-pick or revert is unfinished, which git would drop, and pop takes the newest stash of the current branch.
 func (s *Service) Stash(ctx context.Context, cwd, action, message string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "pop":
@@ -832,6 +838,9 @@ func (s *Service) Stash(ctx context.Context, cwd, action, message string) (strin
 		}
 		root, err := s.RepoRoot(mctx, cwd)
 		if err != nil {
+			return "", err
+		}
+		if err := refuseUnfinished(mctx, cwd); err != nil {
 			return "", err
 		}
 		if home := s.homeIn(root); slices.Contains(home, ".") {

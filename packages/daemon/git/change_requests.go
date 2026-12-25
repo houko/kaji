@@ -484,6 +484,8 @@ func (s *Service) markUntrusted(ctx context.Context, repoRoot, dir string, src *
 	if src == nil {
 		return nil
 	}
+	// The worktree is there now, so a client that goes away must not leave it without its origin.
+	ctx = context.WithoutCancel(ctx)
 	if err := s.SetCheckoutUntrustedSource(ctx, dir, src); err != nil {
 		_, _ = runGit(ctx, repoRoot, "worktree", "remove", "--force", dir)
 		return fmt.Errorf("record untrusted checkout: %w", err)

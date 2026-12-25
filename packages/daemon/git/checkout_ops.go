@@ -575,6 +575,8 @@ func (s *Service) RenameBranch(ctx context.Context, cwd, newName string) (string
 	if s.CurrentBranch(ctx, cwd) == "" {
 		return "", NewCheckoutError(protocol.CheckoutErrNotAllowed, errDetachedHead.Error())
 	}
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
 	if _, err := runGit(ctx, cwd, "branch", "-m", newName); err != nil {
 		return "", err
 	}
