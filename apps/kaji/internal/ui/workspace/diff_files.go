@@ -236,40 +236,66 @@ func diffEmptyText(cx *core.Scope, app *state.AppState) string {
 		return app.DiffReview.Error.Get().Message
 	case app.DiffMode.Get() == protocol.DiffModeTurn && app.DiffReview.SelectedTurn() == nil:
 		return locales.DiffNoTurns(cx)
+	case app.DiffReview.Loading.Get():
+		return locales.DiffLoading(cx)
 	case len(app.DiffFiles.Get()) > 0:
 		return locales.DiffOnlyTests(cx)
 	}
 	return locales.DiffNoChanges(cx)
 }
 
-// diffEmptyState explains why the pane shows no file: a turn checkpoint the repository no longer holds, no turn to show, only test files changed while they are hidden, or no changes at all.
+// diffEmptyProblem reports whether something is in the way of the changes, rather than there being none: they could not be read, or there is no turn to show (tracked).
+func diffEmptyProblem(app *state.AppState) bool {
+	return app.DiffReview.Error.Get() != nil || app.DiffMode.Get() == protocol.DiffModeTurn && app.DiffReview.SelectedTurn() == nil
+}
+
+// diffRetryable reports whether reading the changes again may help: a checkpoint that is gone stays gone (tracked).
+func diffRetryable(app *state.AppState) bool {
+	e := app.DiffReview.Error.Get()
+	return e != nil && e.Code != protocol.CheckoutErrCheckpointMissing
+}
+
+// diffEmptyState explains why the pane shows no file: they are still being read or could not be, a turn checkpoint the repository no longer holds, no turn to show, only test files changed while they are hidden, or no changes at all.
 func diffEmptyState(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	problem := func() bool {
-		if app.DiffReview.Error.Get() != nil {
-			return true
-		}
-		return app.DiffMode.Get() == protocol.DiffModeTurn && app.DiffReview.SelectedTurn() == nil
-	}
-	return core.View{
-		TestID: "diff-empty",
-		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(16)},
-		Children: []core.Node{
-			core.Show{When: func() bool { return !problem() }, Then: func(*core.Scope) core.Node { return motion.Dial(cx, "pane-diff") }},
-			theme.IconOf(func() *core.SVG {
-				if problem() {
-					return lucide.TriangleAlert()
-				}
-				return lucide.CircleCheck()
-			}, 24, func() core.Color {
-				if problem() {
-					return theme.StatusWarning(cx.Dark())
-				}
-				return theme.StatusSuccess(cx.Dark())
-			}),
-			theme.Textf(func() string { return diffEmptyText(cx, app) }, 14, ui.Medium, colors.Text),
+	problem := func() bool { return diffEmptyProblem(app) }
+	return core.Show{
+		When: func() bool { return app.DiffReview.Loading.Get() && !problem() },
+		Then: func(cx *core.Scope) core.Node {
+			return paneLoading("diff-loading", colors.Muted, func() string { return diffEmptyText(cx, app) })
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "diff-empty",
+				Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(16)},
+				Children: []core.Node{
+					core.Show{When: func() bool { return !problem() }, Then: func(*core.Scope) core.Node { return motion.Dial(cx, "pane-diff") }},
+					theme.IconOf(func() *core.SVG {
+						if problem() {
+							return lucide.TriangleAlert()
+						}
+						return lucide.CircleCheck()
+					}, 24, func() core.Color {
+						if problem() {
+							return theme.StatusWarning(cx.Dark())
+						}
+						return theme.StatusSuccess(cx.Dark())
+					}),
+					theme.Textf(func() string { return diffEmptyText(cx, app) }, 14, ui.Medium, colors.Text),
+					core.Show{When: func() bool { return diffRetryable(app) }, Then: func(cx *core.Scope) core.Node {
+						return motion.Action{TestID: "diff-retry", TextFunc: func() string { return locales.GitReadRetry(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.DiffReview.Retry}
+					}},
+				},
+			}
 		},
 	}
+}
+
+// paneLoading stands in the middle of a pane for what is still being read; label is read out for it.
+func paneLoading(id string, tint func() core.Color, label func() string) core.Node {
+	return core.View{TestID: id, Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{
+		ui.Spinner{Size: 20, LineWidth: 2, Tint: tint, LabelFunc: label},
+	}}
 }
 
 // orderDiffFiles lists files in the order the stack shows them (state.OrderedPaths): the paths of order first, then the file tree's order, generated files last, keeping a path's staged and unstaged entries together.

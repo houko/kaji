@@ -23,7 +23,6 @@ type recordingOps struct {
 	failStart error
 	capFull   bool
 	limits    []time.Duration // how long each StartWorkspace was given
-	hang      chan struct{}   // when set, StartWorkspace closes it and waits for its context
 	agents    map[string]protocol.AgentSnapshot
 	replies   map[string]string
 	st        *store.Store
@@ -32,11 +31,6 @@ type recordingOps struct {
 func (o *recordingOps) ProjectExists(string) bool { return true }
 
 func (o *recordingOps) StartWorkspace(ctx context.Context, _ protocol.Board, c protocol.BoardCard) error {
-	if o.hang != nil {
-		close(o.hang)
-		<-ctx.Done()
-		return ctx.Err()
-	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if until, ok := ctx.Deadline(); ok {
@@ -301,27 +295,25 @@ func TestLateMirrorKeepsTheCardsColumn(t *testing.T) {
 	}
 }
 
-// A worktree may take longer than a closing daemon waits for it. Its start ends then, so that git stops and takes back what it had checked out.
-func TestCloseEndsAStartItNoLongerWaitsFor(t *testing.T) {
-	d, ops, b := newTestDispatcher(t)
-	d.closeTimeout = 50 * time.Millisecond
-	ops.hang = make(chan struct{})
-	card, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "Large repository"})
+func TestLeavingDoneClearsTheFinishTime(t *testing.T) {
+	d, _, b := newTestDispatcher(t)
+	c, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "Ship"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.SetAutoRun(protocol.BoardAutoRunSetRequest{BoardID: b.ID, Enabled: true, Concurrency: 1}); err != nil {
-		t.Fatal(err)
+	move := func(to protocol.WorkspaceBoardStatus) protocol.BoardCard {
+		t.Helper()
+		moved, err := d.MoveCard(protocol.BoardCardMoveRequest{CardID: c.ID, Status: to})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return moved
 	}
-	d.Start()
-	<-ops.hang
-	d.Close()
-	select {
-	case <-d.done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the start went on after Close")
+	done := move(protocol.BoardDone)
+	if again := move(protocol.BoardDone); done.FinishedAt == nil || again.FinishedAt == nil || !again.FinishedAt.Equal(*done.FinishedAt) {
+		t.Fatalf("finish time in Done: %v, then %v", done.FinishedAt, again.FinishedAt)
 	}
-	if c, _ := d.Card(card.ID); c.Status != protocol.BoardTodo || c.Error == "" {
-		t.Fatalf("the card after its start was ended: %+v", c)
+	if back := move(protocol.BoardTodo); back.FinishedAt != nil {
+		t.Fatalf("a card in To do finished at %v", back.FinishedAt)
 	}
 }

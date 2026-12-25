@@ -397,6 +397,7 @@ func (s *AppState) RefreshProviders() {
 	if cl == nil {
 		return
 	}
+	reads := s.providerReads
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -406,7 +407,7 @@ func (s *AppState) RefreshProviders() {
 				return
 			}
 			if err == nil {
-				s.Providers.Set(provs)
+				s.setProviders(provs, reads)
 			} else if s.Shell.OnboardingOpen.GetUntracked() {
 				s.NotifyError(err.Error())
 			}
@@ -414,8 +415,27 @@ func (s *AppState) RefreshProviders() {
 	}()
 }
 
+// setProviders applies a provider list asked for when providerReads was since. A provider refreshed on its own meanwhile keeps that newer entry, as the list may still lack the models the refresh found.
+func (s *AppState) setProviders(list []protocol.ProviderSnapshotEntry, since uint64) {
+	list = slices.Clone(list)
+	for _, cur := range s.Providers.GetUntracked() {
+		if s.providerReadAt[cur.Provider] <= since {
+			continue
+		}
+		if i := slices.IndexFunc(list, func(p protocol.ProviderSnapshotEntry) bool { return p.Provider == cur.Provider }); i >= 0 {
+			list[i] = cur
+		}
+	}
+	s.Providers.Set(list)
+}
+
 // upsertProvider replaces one provider snapshot in the list.
 func (s *AppState) upsertProvider(p protocol.ProviderSnapshotEntry) {
+	if s.providerReadAt == nil {
+		s.providerReadAt = make(map[string]uint64)
+	}
+	s.providerReads++
+	s.providerReadAt[p.Provider] = s.providerReads
 	list := append([]protocol.ProviderSnapshotEntry(nil), s.Providers.GetUntracked()...)
 	for i := range list {
 		if list[i].Provider == p.Provider {

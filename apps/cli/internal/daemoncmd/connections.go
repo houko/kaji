@@ -183,7 +183,7 @@ func addTunnelExposureCmds(cmd *cobra.Command) {
 		},
 	}
 	expose.Flags().StringVar(&provider, "provider", "cloudflared", "Tunnel provider (cloudflared, tailscale)")
-	expose.Flags().StringVar(&host, "host", "127.0.0.1", "Local host to expose")
+	expose.Flags().StringVar(&host, "local-host", "127.0.0.1", "Local host to expose")
 	expose.Flags().StringVar(&label, "label", "", "Optional label")
 	expose.Flags().StringVar(&id, "id", "", "Optional exposure id (default provider:host:port)")
 

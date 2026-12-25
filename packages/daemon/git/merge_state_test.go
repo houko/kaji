@@ -1,0 +1,273 @@
+//go:build !js
+
+package git
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// checkoutState is everything a refused or failed merge must leave alone: branch, commit, index, files and an operation in progress.
+func checkoutState(t *testing.T, r *testRepo, dir string) string {
+	t.Helper()
+	var b strings.Builder
+	for _, args := range [][]string{{"rev-parse", "--abbrev-ref", "HEAD"}, {"rev-parse", "HEAD"}, {"status", "--porcelain"}, {"diff", "--cached"}, {"diff"}, {"branch", "--format=%(refname) %(objectname)"}} {
+		b.WriteString(r.gitIn(dir, args...) + "\n")
+	}
+	for _, marker := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "SQUASH_MSG"} {
+		path := r.gitIn(dir, "rev-parse", "--path-format=absolute", "--git-path", marker)
+		if _, err := os.Stat(path); err == nil {
+			b.WriteString(marker + "\n")
+		}
+	}
+	return b.String()
+}
+
+// divergedRepo is a repository on feat, which has feat.txt and changed app.txt, while main changed app.txt too when conflicting is set and other.txt always.
+func divergedRepo(t *testing.T, feat string, conflicting bool) *testRepo {
+	t.Helper()
+	r := newTestRepo(t)
+	r.write("notes.txt", "notes\n")
+	r.commitAll("notes")
+	r.git("checkout", "-q", "-b", feat)
+	r.write("feat.txt", "feat\n")
+	r.write("app.txt", "feat side\n")
+	r.commitAll("feat")
+	r.git("checkout", "-q", "main")
+	r.write("other.txt", "other\n")
+	if conflicting {
+		r.write("app.txt", "main side\n")
+	}
+	r.commitAll("main")
+	r.git("checkout", "-q", feat)
+	return r
+}
+
+func TestMergeRefusesDuringAnotherOperation(t *testing.T) {
+	allowDirty := false
+	for _, op := range []string{"merge", "cherry-pick"} {
+		t.Run(op, func(t *testing.T) {
+			r := divergedRepo(t, "feat", true)
+			wt := filepath.Join(r.root, "wt")
+			r.git("worktree", "add", "-q", "-b", "side", wt, "feat")
+			r.writeIn(wt, "side.txt", "side\n")
+			r.gitIn(wt, "add", "-A")
+			r.gitIn(wt, "commit", "-q", "-m", "side")
+
+			// The checkout of main waits in the operation, one file half resolved and another edit staged.
+			r.git("checkout", "-q", "main")
+			if _, err := runGit(r.ctx, r.dir, op, "feat"); err == nil {
+				t.Fatal("expected a conflict")
+			}
+			r.write("app.txt", "half resolved\n")
+			r.write("notes.txt", "staged\n")
+			r.git("add", "notes.txt")
+			before := checkoutState(t, r, r.dir)
+
+			attempts := map[string]func() error{
+				"merge to base from another worktree": func() error {
+					_, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: wt, BaseRef: "main", RequireCleanTarget: true})
+					return err
+				},
+				"merge from base": func() error {
+					return r.svc.MergeFromBase(r.ctx, protocol.MergeFromBaseRequest{Cwd: r.dir, BaseRef: "side", RequireCleanTarget: &allowDirty})
+				},
+				"merge branch": func() error {
+					_, err := r.svc.MergeBranch(r.ctx, r.dir, "side")
+					return err
+				},
+			}
+			for name, attempt := range attempts {
+				if err := attempt(); checkoutCode(err) != protocol.CheckoutErrNotAllowed || !strings.Contains(err.Error(), op) {
+					t.Fatalf("%s = %v, want it refused because of the %s", name, err, op)
+				}
+				if after := checkoutState(t, r, r.dir); after != before {
+					t.Fatalf("%s changed the checkout from\n%s\nto\n%s", name, before, after)
+				}
+			}
+		})
+	}
+}
+
+func TestMergeToBaseRefusesUncommittedChanges(t *testing.T) {
+	for _, strategy := range []string{protocol.MergeMethodMerge, protocol.MergeMethodSquash} {
+		t.Run(strategy, func(t *testing.T) {
+			// The branch name must not read as git reporting a conflict.
+			r := divergedRepo(t, "fix/conflict", false)
+			r.write("notes.txt", "staged\n")
+			r.write("added.txt", "new\n")
+			r.git("add", "-A")
+			before := checkoutState(t, r, r.dir)
+			_, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: "main", Strategy: strategy})
+			if checkoutCode(err) != protocol.CheckoutErrNotAllowed {
+				t.Fatalf("merge with staged changes = %v, want it refused", err)
+			}
+			if after := checkoutState(t, r, r.dir); after != before {
+				t.Fatalf("the checkout changed from\n%s\nto\n%s", before, after)
+			}
+
+			// Staged work in the worktree that has main, which a fast-forward would take along.
+			r = newTestRepo(t)
+			wt := filepath.Join(r.root, "wt")
+			r.git("worktree", "add", "-q", "-b", "feat", wt)
+			r.writeIn(wt, "feat.txt", "feat\n")
+			r.gitIn(wt, "add", "-A")
+			r.gitIn(wt, "commit", "-q", "-m", "feat")
+			r.write("wip.txt", "wip\n")
+			r.git("add", "wip.txt")
+			before = checkoutState(t, r, r.dir)
+			_, err = r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: wt, BaseRef: "main", Strategy: strategy, RequireCleanTarget: true})
+			if checkoutCode(err) != protocol.CheckoutErrNotAllowed || !strings.Contains(err.Error(), "uncommitted changes") {
+				t.Fatalf("merge into a worktree with staged changes = %v, want it refused", err)
+			}
+			if after := checkoutState(t, r, r.dir); after != before {
+				t.Fatalf("the worktree of main changed from\n%s\nto\n%s", before, after)
+			}
+
+			// An untracked file is not at risk.
+			r.git("rm", "-q", "--cached", "wip.txt")
+			if _, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: wt, BaseRef: "main", Strategy: strategy}); err != nil {
+				t.Fatalf("merge next to an untracked file: %v", err)
+			}
+			if got := r.git("status", "--porcelain"); got != "?? wip.txt" {
+				t.Fatalf("status after the merge = %q", got)
+			}
+		})
+	}
+}
+
+func TestMergeToBaseNeedsABranch(t *testing.T) {
+	r := newTestRepo(t)
+	r.git("tag", "v1")
+	r.write("notes.txt", "notes\n")
+	r.commitAll("notes")
+	r.git("checkout", "-q", "-b", "feat")
+	r.write("feat.txt", "feat\n")
+	r.commitAll("feat")
+	before := checkoutState(t, r, r.dir)
+	for _, base := range []string{"notes.txt", "v1", "nope", "HEAD"} {
+		_, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: base})
+		if err == nil || err.Error() != "branch not found: "+base {
+			t.Fatalf("merge into %q = %v, want branch not found", base, err)
+		}
+	}
+	if after := checkoutState(t, r, r.dir); after != before {
+		t.Fatalf("the checkout changed from\n%s\nto\n%s", before, after)
+	}
+	// With unsaved edits, the file of that name kept them.
+	r.write("notes.txt", "edited\n")
+	if _, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: "notes.txt"}); err == nil {
+		t.Fatal("merged into a file")
+	}
+	if got, _ := os.ReadFile(filepath.Join(r.dir, "notes.txt")); string(got) != "edited\n" {
+		t.Fatalf("notes.txt = %q, want the edit kept", got)
+	}
+}
+
+func TestFailedMergeIsUndone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hooks are shell scripts")
+	}
+	for _, elsewhere := range []bool{false, true} {
+		for _, strategy := range []string{protocol.MergeMethodMerge, protocol.MergeMethodSquash} {
+			r := divergedRepo(t, "feat", false)
+			cwd, base := r.dir, r.dir
+			if elsewhere {
+				base = filepath.Join(r.root, "main")
+				r.git("worktree", "add", "-q", base, "main")
+			}
+			// The hook changes a file before it fails, as a formatter does.
+			hook := "echo formatted >> feat.txt\necho 'not today' >&2\nexit 1\n"
+			installHook(t, r.dir, "pre-commit", hook)
+			installHook(t, r.dir, "pre-merge-commit", hook)
+			beforeCwd, beforeBase := checkoutState(t, r, cwd), checkoutState(t, r, base)
+			_, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: cwd, BaseRef: "main", Strategy: strategy})
+			if err == nil || !strings.Contains(err.Error(), "not today") {
+				t.Fatalf("%s with a failing hook = %v", strategy, err)
+			}
+			if after := checkoutState(t, r, base); after != beforeBase {
+				t.Fatalf("%s left the worktree of main at\n%s\nwant\n%s", strategy, after, beforeBase)
+			}
+			if after := checkoutState(t, r, cwd); after != beforeCwd {
+				t.Fatalf("%s left the checkout at\n%s\nwant\n%s", strategy, after, beforeCwd)
+			}
+		}
+	}
+
+	r := divergedRepo(t, "feat", false)
+	installHook(t, r.dir, "pre-merge-commit", "exit 1\n")
+	before := checkoutState(t, r, r.dir)
+	if _, err := r.svc.MergeBranch(r.ctx, r.dir, "main"); err == nil {
+		t.Fatal("the hook did not stop the merge")
+	}
+	if after := checkoutState(t, r, r.dir); after != before {
+		t.Fatalf("merge branch left\n%s\nwant\n%s", after, before)
+	}
+	// Edits the user allowed to stay are still there after the merge is undone.
+	r.write("notes.txt", "edited\n")
+	before = checkoutState(t, r, r.dir)
+	clean := false
+	if err := r.svc.MergeFromBase(r.ctx, protocol.MergeFromBaseRequest{Cwd: r.dir, BaseRef: "main", RequireCleanTarget: &clean}); err == nil {
+		t.Fatal("the hook did not stop the merge")
+	}
+	if after := checkoutState(t, r, r.dir); after != before {
+		t.Fatalf("merge from base left\n%s\nwant\n%s", after, before)
+	}
+}
+
+func TestFailedMergeDropsTheBranchItMade(t *testing.T) {
+	r := newRemoteRepo(t)
+	r.git("checkout", "-q", "-b", "feat")
+	r.write("app.txt", "feat side\n")
+	r.commitAll("feat")
+	r.gitIn(r.other, "checkout", "-q", "main")
+	r.writeIn(r.other, "app.txt", "their side\n")
+	r.gitIn(r.other, "commit", "-q", "-am", "theirs")
+	r.gitIn(r.other, "push", "-q", "origin", "main:release")
+	r.git("fetch", "-q", "origin")
+	if _, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: "release"}); checkoutCode(err) != protocol.CheckoutErrMergeConflict {
+		t.Fatalf("merge = %v, want a conflict", err)
+	}
+	if r.svc.LocalBranchExists(r.ctx, r.dir, "release") || r.svc.CurrentBranch(r.ctx, r.dir) != "feat" {
+		t.Fatalf("the failed merge left %q", r.git("branch"))
+	}
+}
+
+func TestSquashWithNothingToMerge(t *testing.T) {
+	r := divergedRepo(t, "feat", false)
+	squash := protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: "main", Strategy: protocol.MergeMethodSquash}
+	if _, err := r.svc.MergeToBase(r.ctx, squash); err != nil {
+		t.Fatal(err)
+	}
+	before := checkoutState(t, r, r.dir)
+	if _, err := r.svc.MergeToBase(r.ctx, squash); err == nil || err.Error() != "main already has every change of feat" {
+		t.Fatalf("second squash = %v", err)
+	}
+	if after := checkoutState(t, r, r.dir); after != before {
+		t.Fatalf("the checkout changed from\n%s\nto\n%s", before, after)
+	}
+}
+
+func TestStashPopConflictNamesTheFiles(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("app.txt", "stashed\n")
+	if _, err := r.svc.Stash(r.ctx, r.dir, "push", ""); err != nil {
+		t.Fatal(err)
+	}
+	r.write("app.txt", "committed\n")
+	r.commitAll("other edit")
+	_, err := r.svc.Stash(r.ctx, r.dir, "pop", "")
+	var ce *protocol.CheckoutError
+	if !errors.As(err, &ce) || ce.Code != protocol.CheckoutErrMergeConflict || len(ce.ConflictFiles) != 1 || ce.ConflictFiles[0] != "app.txt" || !strings.Contains(ce.Message, "kept") {
+		t.Fatalf("stash pop = %+v", err)
+	}
+	if r.git("stash", "list") == "" {
+		t.Fatal("the stash entry is gone")
+	}
+}

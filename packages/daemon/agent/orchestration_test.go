@@ -611,3 +611,30 @@ func TestTaskRulesPersistAtLaunch(t *testing.T) {
 		t.Fatalf("wrong revision: %+v", reqs)
 	}
 }
+
+// A stopped turn answers nothing, so the reply of an earlier turn must not be passed off as its own.
+func TestWaitForFinishReportsAStoppedTurnWithoutAnOldReply(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	ag := runTurns(t, mgr, "scripted", "first")
+	waitStarted(t, sp, ag.ID)
+	res, err := mgr.WaitForFinish(t.Context(), ag.ID)
+	if err != nil || res.LastMessage != "done: first" || res.Canceled {
+		t.Fatalf("finished turn: %+v, %v", res, err)
+	}
+	sp.gate(ag.ID)
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	waitStarted(t, sp, ag.ID)
+	done := make(chan protocol.WaitForFinishResponse, 1)
+	go func() {
+		res, _ := mgr.WaitForFinish(context.Background(), ag.ID)
+		done <- res
+	}()
+	if err := mgr.Abort(ag.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res := <-done; !res.Canceled || res.LastMessage != "" {
+		t.Fatalf("stopped turn: canceled %v, message %q", res.Canceled, res.LastMessage)
+	}
+}

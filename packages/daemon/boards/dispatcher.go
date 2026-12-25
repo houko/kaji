@@ -22,7 +22,7 @@ import (
 // autoRunTick is how often auto-run looks for room without a card or agent change, so a cap that frees up elsewhere (the schedule runner's) is noticed.
 const autoRunTick = time.Minute
 
-// closeTimeout is how long Close waits for the card auto-run is starting.
+// closeTimeout is how long Close waits for the card auto-run is starting. A closing daemon has stopped git by then.
 const closeTimeout = 2 * time.Minute
 
 // Ops is the daemon surface the dispatcher drives.
@@ -59,26 +59,18 @@ type Dispatcher struct {
 	stop     chan struct{}
 	done     chan struct{}
 	once     sync.Once
-	// starts is the context of auto-run's starts. Close cancels it when it no longer waits.
-	starts       context.Context
-	cancelStarts context.CancelFunc
-	closeTimeout time.Duration
-	now          func() time.Time
+	now      func() time.Time
 }
 
 // New returns a dispatcher; Start runs auto-run.
 func New(st *store.Store, ops Ops) *Dispatcher {
-	starts, cancelStarts := context.WithCancel(context.Background())
 	return &Dispatcher{
-		store:        st,
-		ops:          ops,
-		kick:         make(chan struct{}, 1),
-		stop:         make(chan struct{}),
-		done:         make(chan struct{}),
-		now:          func() time.Time { return time.Now().UTC() },
-		starts:       starts,
-		cancelStarts: cancelStarts,
-		closeTimeout: closeTimeout,
+		store: st,
+		ops:   ops,
+		kick:  make(chan struct{}, 1),
+		stop:  make(chan struct{}),
+		done:  make(chan struct{}),
+		now:   func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -106,9 +98,8 @@ func (d *Dispatcher) Close() {
 	d.once.Do(func() { close(d.stop) })
 	select {
 	case <-d.done:
-	case <-time.After(d.closeTimeout):
+	case <-time.After(closeTimeout):
 	}
-	d.cancelStarts()
 }
 
 // Kick asks auto-run to look for room now.
@@ -332,8 +323,10 @@ func (d *Dispatcher) MoveCard(req protocol.BoardCardMoveRequest) (protocol.Board
 		d.mu.Unlock()
 		return protocol.BoardCard{}, err
 	}
-	now := d.now()
-	if c.Status != req.Status && req.Status == protocol.BoardDone {
+	if req.Status != protocol.BoardDone {
+		c.FinishedAt = nil
+	} else if c.Status != protocol.BoardDone {
+		now := d.now()
 		c.FinishedAt = &now
 	}
 	c.Status, c.Order = req.Status, order
@@ -586,7 +579,7 @@ func (d *Dispatcher) autoRun() {
 				break
 			}
 			tried[next.ID] = true
-			ctx, cancel := context.WithTimeout(d.starts, protocol.WorktreeTimeout)
+			ctx, cancel := context.WithTimeout(context.Background(), protocol.WorktreeTimeout)
 			_, _ = d.StartCard(ctx, protocol.BoardCardStartRequest{CardID: next.ID})
 			cancel()
 		}

@@ -150,6 +150,13 @@ func TestWorktreeRemovalGitRefusalDeletesNothing(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.ws.Cwd, "README.md"), []byte("edited\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.cl.ArchiveWorkspace(f.ctx, f.ws.ID, true, false); err == nil || !strings.Contains(err.Error(), "uncommitted changes") || f.current().Archived {
+		t.Fatalf("archiving uncommitted work with its worktree: %v, %+v", err, f.current())
+	}
+	// The app archives first and deletes the worktree once Undo is gone.
+	if _, err := f.cl.ArchiveWorkspace(f.ctx, f.ws.ID, false, false); err != nil {
+		t.Fatal(err)
+	}
 	f.archive(false)
 	if got := f.failure(time.Time{}); got.Partial || got.Force || !strings.Contains(got.Message, "modified") {
 		t.Fatalf("failure = %+v, want git's refusal with nothing deleted", got)

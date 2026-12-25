@@ -6,6 +6,7 @@ What changed since the first release.
 
 - Running turns go on through a restart or an upgrade of the daemon.
 - Kaji has an agent of its own that needs no other program, only a model service.
+- The models of a service you just saved for that agent stay listed.
 - The phone app is rebuilt around conversations.
 - Remote desktops are shown as video, on iPhone and iPad too.
 - An optional desktop pet shows what your agents are doing.
@@ -17,6 +18,7 @@ What changed since the first release.
 - An agent profile takes effect in full: its instructions, model, mode and tools reach every new agent started with it, from the app, the command line or another agent.
 - A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
 - A message sent into a running turn that the agent did not read goes out with its next turn.
+- An agent that cannot decide can ask an advisor, a stronger model that reads its conversation and the code, or several at once to compare what Claude, GPT and Gemini say; the "Advisor", "GPT Advisor" and "Gemini Advisor" profiles set their models.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
@@ -31,6 +33,7 @@ What changed since the first release.
 - Codex keeps its own instructions beside Kaji's.
 - A conversation that is still loading no longer looks empty.
 - When Claude Code refuses full access because Kaji runs as root, the error says how to go on.
+- An agent program that quits early fails its turn with the reason it gave, `kaji ls` shows why an agent failed, and a compaction that hangs is stopped like any other stuck turn.
 - Claude models are offered as Opus, Fable, Sonnet and Haiku, and your installed Claude Code picks the version, so the list no longer goes out of date.
 - Claude Code, Codex and Antigravity can run through EveryAPI: with its command line tool installed and signed in, pick them like any other agent.
 
@@ -40,20 +43,28 @@ What changed since the first release.
 - Renaming a file no longer replaces another file of that name.
 - The review shows every changed file, or says why it does not and offers to load it.
 - The file list follows every file that comes and goes, in folders without Git and for ignored files too.
+- Going to another workspace clears the changes and the branch of the one you left at once, and changes that could not be read say why instead of counting as none.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
 - A worktree of a large repository has the time it needs, and one that cannot be created says why.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
+- Merging into the base branch refuses while that branch's folder has uncommitted changes or an unfinished operation, and a merge that fails is undone in full.
+- Discarding a file whose name has brackets, such as `[id].tsx`, no longer touches other files.
+- An arena keeps its other entries when the chosen one has nothing to merge, and starts only in a Git repository.
 - Pull says how many commits it brings, checked when the Git pane opens.
+- Cloning a private GitHub repository uses the account of `gh`, a clone that fails says why and leaves nothing behind, and a cloned or new project is ready for its first task.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
 - A file on another computer can be saved to this one.
-- Kaji says when a worktree could not be deleted, and tries again when you ask.
+- A workspace whose worktree could not be removed says why and tries again when you ask, and the worktree's uncommitted changes are never deleted unasked.
+- Variables written to `.env` live there alone, so later edits of the file count. Changing one leaves the other lines as they are, and a `.env` that cannot be read is not touched.
+- In a design preview, links to a section of the page work instead of loading Kaji in its place, and a long file name no longer covers the toolbar.
 
 ### Hosts
 
 - Kaji installs itself over SSH on computers of another platform, and updates them when it connects.
+- The app reaches a computer at home through your own AnyTLS server, without a VPN or another app.
 - An older Kaji no longer replaces a newer daemon.
 - An SSH host you connect to for the first time is no longer reported as having changed its key.
 - The host menu marks each computer that waits for you, and Settings names the computer a switch changes.
@@ -61,8 +72,29 @@ What changed since the first release.
 - Linux runs the daemon and the command line; the desktop app is for macOS and Windows.
 - Files sent to a remote computer show their progress, where they arrived, or why they failed.
 - Asking for screen recording or accessibility opens the right list in System Settings, and Kaji notices when you allow it.
+- `--home` reaches only the daemon of that Kaji home, and says so when none is running.
 - `kaji demo` starts a host with sample work, for a look around from a phone or this computer.
 - A phone says why a computer does not answer.
+- Settings > Hosts shows every computer live: its state, CPU, memory and load, and the sessions and workers it runs.
+
+### Command line
+
+- `kaji checkout`, `kaji pr` and `kaji review` do what the Git pane does: stage, discard, commit, stash, pull, push, and open, answer and review pull requests.
+- `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, and marks it read or unread; `kaji profile` creates and edits agent profiles.
+- `kaji file`, `kaji script` and `kaji machine` read and change a workspace's files, follow its scripts and show a computer's load and ports.
+- `--on <host>` lets `kaji run`, `send`, `permit`, `question`, `checkout`, `pr` and most other commands act on a connected computer, also one with a password, and `kaji host waiting` prints the command that answers each agent.
+- `kaji workspace` pins, colors and labels workspaces and sets their environment; `kaji board` edits whole boards, and `kaji arena` starts and settles an arena.
+- `kaji run`, `kaji send` and board cards take pictures and other files with `--image` and `--file`, with or without text, and every agent can now open them.
+- `kaji workspace create --issue` starts an agent on a GitHub, Linear or Jira issue in a worktree of its own.
+- `kaji usage` shows every limit with the time it resets, and why and when a reading failed.
+- `kaji bot group set` changes a group's members, lead and rules, and `kaji bot set` changes how often a bot looks around and tidies its memory.
+- `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read.
+- `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
+- `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
+- A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
+- Commands that create a worktree wait as long as a large repository needs, and `kaji pr checkout --prompt` checks its agent before it creates anything.
+- Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer`, `tunnel expose --local-host` and `push add --device-token`.
+- The daemon can post to a webhook when an agent starts, finishes, fails, needs an answer or turns idle and when the computer runs short of CPU, memory or disk; set it with `kaji daemon config set event_webhook.url`.
 
 ### Everything else
 
@@ -70,12 +102,14 @@ What changed since the first release.
 - Dictation keeps what you type meanwhile, and stops when you send or open another conversation.
 - The terminal splits into nested panes.
 - The terminal has its own font, colors and cursor under Settings > Appearance, and can take them from Ghostty, Kitty or Alacritty.
+- A setting opened from the command palette stands out for a moment, a switch that is on no longer looks like a chosen row, and checkboxes are square.
 - The workspace header runs the project and opens its page, and the workspace list marks each workspace with a running script.
 - A broken `kaji.yaml` is reported with the line or the script at fault, and its `servicePort` and `healthUrl` take effect.
 - A damaged record no longer keeps Kaji from starting, a damaged pairing key is reported instead of replaced, and an update keeps a copy of the database.
 - Kaji Studio can be run from the command line and shows which computer it is connected to.
 - Buttons and status words are easier to read, in light and in every dark variant.
 - Crash reports can be sent to the developers. This is off until you turn it on.
+- A dialog that opens right after you add an item no longer stays invisible while it blocks the window.
 
 ## 0.1.0 - 2026-12-02
 
