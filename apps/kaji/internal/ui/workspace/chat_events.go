@@ -1,0 +1,160 @@
+package workspace
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// eventText says in words what e, the event of row, is about, or nothing for one this version does not know. Phones say the same.
+func eventText(cx *core.Scope, app *state.AppState, row protocol.TimelineRow, e chatview.Event) string {
+	name := e.Source
+	// A source without a title is named by its ID, which its agent may have a title for by now.
+	if a := app.EventSource(row); a != nil && a.Title != "" && (name == "" || name == a.ID) {
+		name = a.Title
+	}
+	switch e.Name {
+	case "agent_finished":
+		return locales.EventAgentFinished(cx, name)
+	case "agent_errored":
+		return locales.EventAgentErrored(cx, name)
+	case "agent_needs_permission":
+		return locales.EventAgentNeedsPermission(cx, name)
+	case "agent_closed":
+		return locales.EventAgentClosed(cx, name)
+	case "agent_question":
+		return locales.EventAgentQuestion(cx, name)
+	case "agent_reply":
+		return locales.EventAgentReply(cx, name)
+	case "agent_message":
+		return locales.EventAgentMessage(cx, name)
+	case "plugin_continue":
+		return locales.EventPluginContinue(cx, name)
+	case "lock_granted":
+		return locales.EventLockGranted(cx, name)
+	case "lock_lost":
+		return locales.EventLockLost(cx, name)
+	}
+	return ""
+}
+
+func eventIcon(name string) func() *core.SVG {
+	switch name {
+	case "agent_finished":
+		return lucide.CircleCheck
+	case "agent_errored":
+		return lucide.CircleAlert
+	case "agent_needs_permission":
+		return lucide.ShieldQuestionMark
+	case "agent_closed":
+		return lucide.CircleX
+	case "agent_question":
+		return lucide.CircleQuestionMark
+	case "plugin_continue":
+		return lucide.Puzzle
+	case "lock_granted":
+		return lucide.Lock
+	case "lock_lost":
+		return lucide.LockOpen
+	}
+	return lucide.MessageSquareText
+}
+
+// eventRow is one line for something the daemon told the agent about. Pressing it opens the agent it came from, and the arrow the whole message.
+func eventRow(cx *core.Scope, app *state.AppState, agentID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState) core.Node {
+	colors := ui.ColorsOf(cx)
+	event := func() chatview.Event { e, _ := chatview.EventOf(itemFn()); return e }
+	id := core.Untracked(cx, itemFn).Item.ID
+	key := func() string {
+		return app.ActiveHostID.Get() + "/" + agentID() + "/r:" + fmt.Sprint(itemFn().Sequence)
+	}
+	expanded := func() bool { return app.Chat.Disclosure.Get()[key()] && event().Text != "" }
+	toggle := func() {
+		next := !core.Untracked(cx, expanded)
+		setDisclosure(app, core.Untracked(cx, key), next)
+		if next {
+			pinTurn(app, agentID(), itemFn().Sequence)
+			conv.StopFollowing()
+		}
+	}
+	tint := func() core.Color {
+		if event().Name == "agent_errored" {
+			return theme.StatusDanger(cx.Dark())
+		}
+		return colors.Muted()
+	}
+	return core.View{
+		TestID: "event-" + id,
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+				Children: []core.Node{
+					motion.Button{
+						TestID: "event-source-" + id,
+						LabelFunc: func() string {
+							text := eventText(cx, app, itemFn(), event())
+							if app.EventSource(itemFn()) != nil {
+								text += ". " + locales.ShellOpen(cx)
+							}
+							return text
+						},
+						OnPress: func(core.PressEvent) {
+							if app.EventSource(itemFn()) != nil {
+								app.OpenEventSource(agentID(), itemFn())
+							} else if event().Text != "" {
+								toggle()
+							}
+						},
+						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 6), CornerRadius: 6, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+						Children: []core.Node{
+							theme.IconOf(func() *core.SVG { return eventIcon(event().Name)() }, 14, tint),
+							core.Text{ContentFunc: func() string { return eventText(cx, app, itemFn(), event()) }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(func() core.Color {
+								if event().Name == "agent_errored" {
+									return theme.StatusDanger(cx.Dark())
+								}
+								return colors.Text()
+							})},
+							core.Show{When: func() bool { return event().Preview != "" }, Then: func(*core.Scope) core.Node {
+								return core.Text{TestID: "event-preview", ContentFunc: func() string { return event().Preview }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(3), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Muted)}
+							}},
+						},
+					},
+					core.Show{When: func() bool { return strings.TrimSpace(event().Text) != "" }, Then: func(*core.Scope) core.Node {
+						return motion.Button{
+							TestID:    "event-expand-" + id,
+							LabelFunc: func() string { return locales.EventShowMessage(cx) },
+							Expanded:  expanded,
+							OnPress:   func(core.PressEvent) { toggle() },
+							Style:     core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
+							StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+							Children: []core.Node{theme.IconOf(func() *core.SVG {
+								if expanded() {
+									return lucide.ChevronDown()
+								}
+								return lucide.ChevronRight()
+							}, 14, colors.Muted)},
+						}
+					}},
+				},
+			},
+			motion.Reveal{When: expanded, Then: func(cx *core.Scope) core.Node {
+				return core.View{
+					Style:     core.Style{Padding: core.All(10), Margin: core.Edges{Top: 4}, CornerRadius: 8},
+					StyleFunc: theme.Filled(colors.Inset),
+					Children:  []core.Node{selectableToolLog(cx, func() string { return event().Text }, conv)},
+				}
+			}},
+		},
+	}
+}
