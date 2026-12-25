@@ -59,15 +59,19 @@ var templateRe = regexp.MustCompile(`\$?\{\{\s*([^{}]+?)\s*\}\}`)
 const maxCompiledCacheEntries = 4096
 
 type templatePart struct {
-	literal  string
-	isExpr   bool
-	rawKey   string
-	node     exprNode
-	parseErr error
+	literal    string
+	isExpr     bool
+	isPath     bool
+	skipRawVar bool
+	rawKey     string
+	path       pathNode
+	node       exprNode
+	parseErr   error
 }
 
 type compiledTemplate struct {
-	parts []templatePart
+	parts  []templatePart
+	estLen int
 }
 
 var (
@@ -88,25 +92,39 @@ func getCompiledTemplate(s string) *compiledTemplate {
 	} else {
 		parts := make([]templatePart, 0, len(locs)*2+1)
 		last := 0
+		estLen := 0
 		for _, loc := range locs {
 			if loc[0] > last {
-				parts = append(parts, templatePart{literal: s[last:loc[0]]})
+				lit := s[last:loc[0]]
+				parts = append(parts, templatePart{literal: lit})
+				estLen += len(lit)
 			}
 			inner := s[loc[2]:loc[3]]
 			rawKey := strings.TrimSpace(inner)
 			node, err := getCompiledExpr(inner)
-			parts = append(parts, templatePart{
+			tp := templatePart{
 				isExpr:   true,
 				rawKey:   rawKey,
 				node:     node,
 				parseErr: err,
-			})
+			}
+			if pn, ok := node.(pathNode); ok && err == nil {
+				tp.isPath = true
+				tp.path = pn
+				if pn.ns == nsBare || pn.ns == nsEvent {
+					tp.skipRawVar = true
+				}
+			}
+			parts = append(parts, tp)
+			estLen += 8
 			last = loc[1]
 		}
 		if last < len(s) {
-			parts = append(parts, templatePart{literal: s[last:]})
+			lit := s[last:]
+			parts = append(parts, templatePart{literal: lit})
+			estLen += len(lit)
 		}
-		ct = &compiledTemplate{parts: parts}
+		ct = &compiledTemplate{parts: parts, estLen: estLen}
 	}
 	tplCacheMu.Lock()
 	if len(templateCache) >= maxCompiledCacheEntries {
@@ -127,20 +145,27 @@ func renderTemplate(s string, c *evalContext) string {
 		return s
 	}
 	var b strings.Builder
-	b.Grow(len(s))
-	for _, p := range ct.parts {
+	b.Grow(ct.estLen)
+	for i := range ct.parts {
+		p := &ct.parts[i]
 		if !p.isExpr {
 			b.WriteString(p.literal)
 			continue
 		}
-		if v, ok := c.vars[p.rawKey]; ok {
-			b.WriteString(v)
-			continue
+		if !p.skipRawVar && len(c.vars) > 0 {
+			if v, ok := c.vars[p.rawKey]; ok {
+				b.WriteString(v)
+				continue
+			}
 		}
 		if p.parseErr != nil {
 			continue
 		}
-		writeEvalVal(&b, p.node.evalV(c))
+		if p.isPath {
+			writeEvalVal(&b, p.path.evalV(c))
+		} else {
+			writeEvalVal(&b, p.node.evalV(c))
+		}
 	}
 	return b.String()
 }

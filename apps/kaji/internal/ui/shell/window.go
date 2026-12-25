@@ -76,10 +76,10 @@ func selectInitialWorkspace(cx *core.Scope, app *state.AppState, wsID string) {
 	}
 	done := false
 	cx.Effect(func() {
-		list := app.Workspaces.Get()
 		if done {
 			return
 		}
+		list := app.Workspaces.Get()
 		for _, w := range list {
 			if w.ID == wsID {
 				done = true

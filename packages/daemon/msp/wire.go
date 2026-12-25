@@ -4,7 +4,7 @@ package msp
 
 import (
 	"encoding/json"
-	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -61,14 +61,16 @@ func (d Delta) Apply(it Item) (Item, bool) {
 	case field == "output":
 		it.VisibleOutput += d.Delta
 	case strings.HasPrefix(field, "summary."):
-		var idx int
-		if _, err := fmt.Sscanf(field, "summary.%d", &idx); err != nil || idx < 0 {
+		idx, ok := parseSummaryIndex(field[len("summary."):])
+		if !ok {
 			return it, false
 		}
-		summary := append([]string(nil), it.Summary...)
-		for len(summary) <= idx {
-			summary = append(summary, "")
+		newLen := len(it.Summary)
+		if idx >= newLen {
+			newLen = idx + 1
 		}
+		summary := make([]string, newLen)
+		copy(summary, it.Summary)
 		summary[idx] += d.Delta
 		it.Summary = summary
 	default:
@@ -94,15 +96,110 @@ type ToolArgs struct {
 // ParseArgs decodes the item's JSON argument string.
 func (it Item) ParseArgs() (ToolArgs, map[string]any, bool) {
 	var args ToolArgs
-	var raw map[string]any
 	if it.Args == "" {
 		return args, nil, true
 	}
-	if json.Unmarshal([]byte(it.Args), &args) != nil {
+	var raw map[string]any
+	if json.Unmarshal([]byte(it.Args), &raw) != nil {
 		return args, nil, false
 	}
-	_ = json.Unmarshal([]byte(it.Args), &raw)
+	if !extractToolArgs(raw, &args) {
+		return ToolArgs{}, nil, false
+	}
 	return args, raw, true
+}
+
+func parseSummaryIndex(s string) (int, bool) {
+	i := 0
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		i++
+	}
+	if i < len(s) && s[i] == '+' {
+		i++
+	}
+	start := i
+	n := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		if n > (1<<30)/10 {
+			return 0, false
+		}
+		n = n*10 + int(s[i]-'0')
+		i++
+	}
+	if i == start {
+		return 0, false
+	}
+	return n, true
+}
+
+func extractToolArgs(raw map[string]any, args *ToolArgs) bool {
+	var exactMask uint16
+	for k, v := range raw {
+		var dst *string
+		var bit uint16
+		exact := false
+		switch k {
+		case "objective":
+			dst, bit, exact = &args.Objective, 1<<0, true
+		case "role":
+			dst, bit, exact = &args.Role, 1<<1, true
+		case "command":
+			dst, bit, exact = &args.Command, 1<<2, true
+		case "path":
+			dst, bit, exact = &args.Path, 1<<3, true
+		case "find":
+			dst, bit, exact = &args.Find, 1<<4, true
+		case "replace":
+			dst, bit, exact = &args.Replace, 1<<5, true
+		case "content":
+			dst, bit, exact = &args.Content, 1<<6, true
+		case "query":
+			dst, bit, exact = &args.Query, 1<<7, true
+		case "pattern":
+			dst, bit, exact = &args.Pattern, 1<<8, true
+		case "url":
+			dst, bit, exact = &args.URL, 1<<9, true
+		default:
+			switch {
+			case strings.EqualFold(k, "objective"):
+				dst, bit = &args.Objective, 1<<0
+			case strings.EqualFold(k, "role"):
+				dst, bit = &args.Role, 1<<1
+			case strings.EqualFold(k, "command"):
+				dst, bit = &args.Command, 1<<2
+			case strings.EqualFold(k, "path"):
+				dst, bit = &args.Path, 1<<3
+			case strings.EqualFold(k, "find"):
+				dst, bit = &args.Find, 1<<4
+			case strings.EqualFold(k, "replace"):
+				dst, bit = &args.Replace, 1<<5
+			case strings.EqualFold(k, "content"):
+				dst, bit = &args.Content, 1<<6
+			case strings.EqualFold(k, "query"):
+				dst, bit = &args.Query, 1<<7
+			case strings.EqualFold(k, "pattern"):
+				dst, bit = &args.Pattern, 1<<8
+			case strings.EqualFold(k, "url"):
+				dst, bit = &args.URL, 1<<9
+			default:
+				continue
+			}
+		}
+		if v == nil {
+			continue
+		}
+		s, ok := v.(string)
+		if !ok {
+			return false
+		}
+		if exact {
+			*dst = s
+			exactMask |= bit
+		} else if exactMask&bit == 0 {
+			*dst = s
+		}
+	}
+	return true
 }
 
 // Approval is a pending escalation (approval/requested, approval/updated).
@@ -273,11 +370,42 @@ type Patch struct {
 
 // UnifiedDiff renders the patch as a unified diff.
 func (p Patch) UnifiedDiff() string {
-	var b strings.Builder
+	total := 0
 	for _, f := range p.Files {
-		fmt.Fprintf(&b, "--- a/%s\n+++ b/%s\n", f.Path, f.Path)
+		total += len("--- a/\n+++ b/\n") + 2*len(f.Path)
 		for _, h := range f.Hunks {
-			fmt.Fprintf(&b, "@@ -%d,%d +%d,%d @@\n%s\n", h.OldStart, h.OldLines, h.NewStart, h.NewLines, strings.Join(h.Lines, "\n"))
+			total += 32 // "@@ -a,b +c,d @@\n" + trailing "\n"
+			for _, line := range h.Lines {
+				total += len(line) + 1
+			}
+		}
+	}
+	var b strings.Builder
+	b.Grow(total)
+	var numBuf [24]byte
+	for _, f := range p.Files {
+		b.WriteString("--- a/")
+		b.WriteString(f.Path)
+		b.WriteString("\n+++ b/")
+		b.WriteString(f.Path)
+		b.WriteByte('\n')
+		for _, h := range f.Hunks {
+			b.WriteString("@@ -")
+			b.Write(strconv.AppendInt(numBuf[:0], int64(h.OldStart), 10))
+			b.WriteByte(',')
+			b.Write(strconv.AppendInt(numBuf[:0], int64(h.OldLines), 10))
+			b.WriteString(" +")
+			b.Write(strconv.AppendInt(numBuf[:0], int64(h.NewStart), 10))
+			b.WriteByte(',')
+			b.Write(strconv.AppendInt(numBuf[:0], int64(h.NewLines), 10))
+			b.WriteString(" @@\n")
+			for i, line := range h.Lines {
+				if i > 0 {
+					b.WriteByte('\n')
+				}
+				b.WriteString(line)
+			}
+			b.WriteByte('\n')
 		}
 	}
 	return b.String()
@@ -330,13 +458,9 @@ var Efforts = []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultr
 
 // IsEffort reports whether s is a reasoning effort MSP accepts.
 func IsEffort(s string) bool {
-	if s == "none" {
+	switch s {
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra":
 		return true
-	}
-	for _, e := range Efforts {
-		if e == s {
-			return true
-		}
 	}
 	return false
 }

@@ -17,6 +17,8 @@ type CanvasLine struct {
 	Width  float32
 	Layer  int
 	Points [][2]float32
+
+	inline [48][2]float32
 }
 
 // CanvasPointer is a painter's pointer, where the view shows it now.
@@ -37,11 +39,12 @@ type CanvasPicture struct {
 	Layers   [10][]*CanvasLine
 	Pointers []*CanvasPointer // by worker ID; Gone ones have left
 
-	lines    map[int]*CanvasLine
-	queue    []protocol.CanvasFrame
-	qHead    int
-	topLayer int   // highest layer index with at least one line, or -1
-	last     int64 // T of the last frame applied
+	lines      []*CanvasLine
+	extraLines map[int]*CanvasLine
+	queue      []protocol.CanvasFrame
+	qHead      int
+	topLayer   int   // highest layer index with at least one line, or -1
+	last       int64 // T of the last frame applied
 	// lag is the viewer's clock minus the canvas's, in milliseconds.
 	lag   int64
 	known bool
@@ -110,7 +113,6 @@ func (p *CanvasPicture) start(f protocol.CanvasFrame) {
 	*p = CanvasPicture{
 		Width:    float32(f.Width),
 		Height:   float32(f.Height),
-		lines:    make(map[int]*CanvasLine, len(f.Lines)),
 		topLayer: -1,
 		lag:      p.lag,
 		known:    true,
@@ -118,36 +120,127 @@ func (p *CanvasPicture) start(f protocol.CanvasFrame) {
 	p.apply(f)
 }
 
+func (p *CanvasPicture) lineByID(id int) *CanvasLine {
+	if uint(id) < uint(len(p.lines)) {
+		return p.lines[id]
+	}
+	if p.extraLines != nil {
+		return p.extraLines[id]
+	}
+	return nil
+}
+
+func (p *CanvasPicture) putLine(id int, line *CanvasLine) {
+	if id >= 0 && id < 1<<20 && (id < len(p.lines)+4096 || id < 256) {
+		if id >= len(p.lines) {
+			need := id + 1
+			if cap(p.lines) >= need {
+				p.lines = p.lines[:need]
+			} else {
+				next := make([]*CanvasLine, need, max(need, len(p.lines)*2))
+				copy(next, p.lines)
+				p.lines = next
+			}
+		}
+		p.lines[id] = line
+		return
+	}
+	if p.extraLines == nil {
+		p.extraLines = map[int]*CanvasLine{}
+	}
+	p.extraLines[id] = line
+}
+
 func (p *CanvasPicture) apply(f protocol.CanvasFrame) {
 	p.last = f.T
-	for _, w := range f.Workers {
-		for w.ID >= len(p.Pointers) {
-			p.Pointers = append(p.Pointers, &CanvasPointer{CanvasWorker: protocol.CanvasWorker{Gone: true}})
+	if len(f.Workers) > 0 {
+		maxID := -1
+		for _, w := range f.Workers {
+			if w.ID > maxID {
+				maxID = w.ID
+			}
 		}
-		c := p.Pointers[w.ID]
-		c.CanvasWorker, c.Tint = w, CanvasColor(w.Color)
+		if maxID >= len(p.Pointers) {
+			need := maxID + 1 - len(p.Pointers)
+			slab := make([]CanvasPointer, need)
+			oldLen := len(p.Pointers)
+			p.Pointers = slices.Grow(p.Pointers, need)[:maxID+1]
+			for i := range need {
+				slab[i].Gone = true
+				p.Pointers[oldLen+i] = &slab[i]
+			}
+		}
+		for _, w := range f.Workers {
+			c := p.Pointers[w.ID]
+			c.CanvasWorker, c.Tint = w, CanvasColor(w.Color)
+		}
 	}
-	for _, l := range f.Lines {
-		if l.Layer < 0 || l.Layer >= len(p.Layers) {
-			continue
+	if len(f.Lines) > 0 {
+		var layerCounts [10]int
+		validLines := 0
+		maxLineID := -1
+		for _, l := range f.Lines {
+			if l.Layer < 0 || l.Layer >= len(p.Layers) {
+				continue
+			}
+			layerCounts[l.Layer]++
+			validLines++
+			if l.ID > maxLineID && l.ID < 1<<20 {
+				maxLineID = l.ID
+			}
 		}
-		line := &CanvasLine{Color: CanvasColor(l.Color), Width: float32(l.Width), Layer: l.Layer}
-		p.lines[l.ID] = line
-		p.Layers[l.Layer] = append(p.Layers[l.Layer], line)
-		if l.Layer > p.topLayer {
-			p.topLayer = l.Layer
+		if maxLineID >= len(p.lines) && (maxLineID < len(p.lines)+4096 || maxLineID < 256) {
+			need := maxLineID + 1
+			if cap(p.lines) >= need {
+				p.lines = p.lines[:need]
+			} else {
+				next := make([]*CanvasLine, need, max(need, len(p.lines)*2))
+				copy(next, p.lines)
+				p.lines = next
+			}
 		}
-		if w := p.pointer(float64(l.Worker)); w != nil {
-			w.line = line
+		for layer, cnt := range layerCounts {
+			if cnt > 0 {
+				p.Layers[layer] = slices.Grow(p.Layers[layer], cnt)
+			}
+		}
+		lineSlab := make([]CanvasLine, validLines)
+		idx := 0
+		for _, l := range f.Lines {
+			if l.Layer < 0 || l.Layer >= len(p.Layers) {
+				continue
+			}
+			line := &lineSlab[idx]
+			idx++
+			line.Color = CanvasColor(l.Color)
+			line.Width = float32(l.Width)
+			line.Layer = l.Layer
+			line.Points = line.inline[:0]
+			p.putLine(l.ID, line)
+			p.Layers[l.Layer] = append(p.Layers[l.Layer], line)
+			if l.Layer > p.topLayer {
+				p.topLayer = l.Layer
+			}
+			if w := p.pointer(float64(l.Worker)); w != nil {
+				w.line = line
+			}
 		}
 	}
 	for _, ink := range f.Ink {
-		if line := p.lines[ink.Line]; line != nil {
-			n := len(ink.Points) / 2
-			line.Points = slices.Grow(line.Points, n)
-			for i := 0; i+1 < len(ink.Points); i += 2 {
-				line.Points = append(line.Points, [2]float32{float32(ink.Points[i]), float32(ink.Points[i+1])})
+		if line := p.lineByID(ink.Line); line != nil {
+			pts := ink.Points
+			n := len(pts) / 2
+			if n == 0 {
+				continue
 			}
+			if cap(line.Points)-len(line.Points) < n {
+				line.Points = slices.Grow(line.Points, n)
+			}
+			dst := line.Points
+			for i := 0; i+1 < len(pts); i += 2 {
+				dst = append(dst, [2]float32{float32(pts[i]), float32(pts[i+1])})
+			}
+			line.Points = dst
 		}
 	}
 	for _, c := range f.Cursors {

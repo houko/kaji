@@ -41,11 +41,10 @@ type Spec struct {
 
 // Args is the daemon command line.
 func (s Spec) Args() []string {
-	args := []string{s.Binary, "daemon", "run", "--home", s.Home}
 	if s.Listen != "" {
-		args = append(args, "--listen", s.Listen)
+		return []string{s.Binary, "daemon", "run", "--home", s.Home, "--listen", s.Listen, "--service-managed"}
 	}
-	return append(args, "--service-managed")
+	return []string{s.Binary, "daemon", "run", "--home", s.Home, "--service-managed"}
 }
 
 // Status describes the installed service.
@@ -85,16 +84,59 @@ func FilePath(goos, userHome string) string {
 	return ""
 }
 
-func xmlText(s string) string {
-	var b bytes.Buffer
-	_ = xml.EscapeText(&b, []byte(s))
-	return b.String()
+func writeXMLText(b *strings.Builder, s string) {
+	// Fast path for ASCII: escape XML metacharacters directly into b without intermediate allocations,
+	// matching encoding/xml.EscapeText byte-for-byte.
+	last := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x7f || (c < 0x20 && c != '\t' && c != '\n' && c != '\r') {
+			// Fallback to xml.EscapeText for non-ASCII / control characters.
+			if last > 0 {
+				b.WriteString(s[last:i])
+			} else if i > 0 {
+				b.WriteString(s[:i])
+			}
+			var buf bytes.Buffer
+			buf.Grow(len(s) - i + 8)
+			_ = xml.EscapeText(&buf, []byte(s[i:]))
+			b.Write(buf.Bytes())
+			return
+		}
+		var esc string
+		switch c {
+		case '"':
+			esc = "&#34;"
+		case '\'':
+			esc = "&#39;"
+		case '&':
+			esc = "&amp;"
+		case '<':
+			esc = "&lt;"
+		case '>':
+			esc = "&gt;"
+		case '\t':
+			esc = "&#x9;"
+		case '\n':
+			esc = "&#xA;"
+		case '\r':
+			esc = "&#xD;"
+		default:
+			continue
+		}
+		if i > last {
+			b.WriteString(s[last:i])
+		}
+		b.WriteString(esc)
+		last = i + 1
+	}
+	if last < len(s) {
+		b.WriteString(s[last:])
+	}
 }
 
-// RenderPlist renders the launchd LaunchAgent: start at login, restart only after a failed exit, at most every 30 seconds, with an explicit PATH and the daemon log as stdout and stderr. Stopping it leaves the detached terminal and agent workers running, which the next start takes up again.
-func RenderPlist(s Spec) string {
-	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
+const (
+	plistHeader = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -102,11 +144,8 @@ func RenderPlist(s Spec) string {
 	<string>` + Label + `</string>
 	<key>ProgramArguments</key>
 	<array>
-`)
-	for _, a := range s.Args() {
-		b.WriteString("\t\t<string>" + xmlText(a) + "</string>\n")
-	}
-	b.WriteString(`	</array>
+`
+	plistMid1 = `	</array>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
@@ -119,55 +158,187 @@ func RenderPlist(s Spec) string {
 	<key>ExitTimeOut</key>
 	<integer>30</integer>
 	<key>StandardOutPath</key>
-	<string>` + xmlText(s.LogPath) + `</string>
+	<string>`
+	plistMid2 = `</string>
 	<key>StandardErrorPath</key>
-	<string>` + xmlText(s.LogPath) + `</string>
+	<string>`
+	plistMid3 = `</string>
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
-		<string>` + xmlText(s.PathEnv) + `</string>
+		<string>`
+	plistFooter = `</string>
 	</dict>
 </dict>
 </plist>
-`)
+`
+)
+
+// RenderPlist renders the launchd LaunchAgent: start at login, restart only after a failed exit, at most every 30 seconds, with an explicit PATH and the daemon log as stdout and stderr. Stopping it leaves the detached terminal and agent workers running, which the next start takes up again.
+func RenderPlist(s Spec) string {
+	var b strings.Builder
+	b.Grow(len(plistHeader) + len(plistMid1) + len(plistMid2) + len(plistMid3) + len(plistFooter) +
+		len(s.Binary) + len(s.Home) + len(s.Listen) + 2*len(s.LogPath) + len(s.PathEnv) + 256)
+	b.WriteString(plistHeader)
+	writeArg := func(a string) {
+		b.WriteString("\t\t<string>")
+		writeXMLText(&b, a)
+		b.WriteString("</string>\n")
+	}
+	writeArg(s.Binary)
+	writeArg("daemon")
+	writeArg("run")
+	writeArg("--home")
+	writeArg(s.Home)
+	if s.Listen != "" {
+		writeArg("--listen")
+		writeArg(s.Listen)
+	}
+	writeArg("--service-managed")
+	b.WriteString(plistMid1)
+	writeXMLText(&b, s.LogPath)
+	b.WriteString(plistMid2)
+	writeXMLText(&b, s.LogPath)
+	b.WriteString(plistMid3)
+	writeXMLText(&b, s.PathEnv)
+	b.WriteString(plistFooter)
 	return b.String()
+}
+
+func hasSystemdSpecial(a string) bool {
+	for i := 0; i < len(a); i++ {
+		switch a[i] {
+		case ' ', '\t', '"', '\'', '\\', '$', '%', ';':
+			return true
+		}
+	}
+	return false
+}
+
+func needsSystemdQuote(a string) bool {
+	return a == "" || hasSystemdSpecial(a)
+}
+
+func writeSystemdQuoted(b *strings.Builder, a string) {
+	if !needsSystemdQuote(a) {
+		b.WriteString(a)
+		return
+	}
+	b.WriteByte('"')
+	last := 0
+	for i := 0; i < len(a); i++ {
+		var esc string
+		switch a[i] {
+		case '\\':
+			esc = `\\`
+		case '"':
+			esc = `\"`
+		case '$':
+			esc = `$$`
+		case '%':
+			esc = `%%`
+		default:
+			continue
+		}
+		if i > last {
+			b.WriteString(a[last:i])
+		}
+		b.WriteString(esc)
+		last = i + 1
+	}
+	if last < len(a) {
+		b.WriteString(a[last:])
+	}
+	b.WriteByte('"')
 }
 
 // systemdQuote quotes one ExecStart argument when it holds characters systemd would split or expand.
 func systemdQuote(a string) string {
-	if a != "" && !strings.ContainsAny(a, " \t\"'\\$%;") {
+	if !needsSystemdQuote(a) {
 		return a
 	}
-	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `$$`, `%`, `%%`)
-	return `"` + r.Replace(a) + `"`
+	var b strings.Builder
+	b.Grow(len(a) + 4)
+	writeSystemdQuoted(&b, a)
+	return b.String()
 }
 
-// RenderUnit renders the systemd user unit: start after the network, restart on failure every 30 seconds without a start limit, with an explicit PATH and the daemon log as stdout and stderr. One unit per user keeps a single daemon per Kaji home, which the daemon's own instance lock also enforces.
-func RenderUnit(s Spec) string {
-	args := s.Args()
-	quoted := make([]string, len(args))
-	for i, a := range args {
-		quoted[i] = systemdQuote(a)
-	}
-	return `[Unit]
+const (
+	unitHeader = `[Unit]
 Description=Kaji daemon
 After=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStart=` + strings.Join(quoted, " ") + `
-Environment=` + systemdQuote("PATH="+s.PathEnv) + `
+ExecStart=`
+	unitEnvPrefix = "\nEnvironment="
+	unitMid       = `
 Restart=on-failure
 RestartSec=30
 TimeoutStopSec=30
 KillMode=process
-StandardOutput=append:` + s.LogPath + `
-StandardError=append:` + s.LogPath + `
+StandardOutput=append:`
+	unitErrPrefix = "\nStandardError=append:"
+	unitFooter    = `
 
 [Install]
 WantedBy=default.target
 `
+)
+
+// RenderUnit renders the systemd user unit: start after the network, restart on failure every 30 seconds without a start limit, with an explicit PATH and the daemon log as stdout and stderr. One unit per user keeps a single daemon per Kaji home, which the daemon's own instance lock also enforces.
+func RenderUnit(s Spec) string {
+	var b strings.Builder
+	b.Grow(len(unitHeader) + len(unitEnvPrefix) + len(unitMid) + len(unitErrPrefix) + len(unitFooter) +
+		len(s.Binary) + len(s.Home) + len(s.Listen) + 2*len(s.LogPath) + len(s.PathEnv) + 80)
+	b.WriteString(unitHeader)
+	writeSystemdQuoted(&b, s.Binary)
+	b.WriteString(" daemon run --home ")
+	writeSystemdQuoted(&b, s.Home)
+	if s.Listen != "" {
+		b.WriteString(" --listen ")
+		writeSystemdQuoted(&b, s.Listen)
+	}
+	b.WriteString(" --service-managed")
+	b.WriteString(unitEnvPrefix)
+	if !hasSystemdSpecial(s.PathEnv) {
+		b.WriteString("PATH=")
+		b.WriteString(s.PathEnv)
+	} else {
+		b.WriteString(`"PATH=`)
+		last := 0
+		for i := 0; i < len(s.PathEnv); i++ {
+			var esc string
+			switch s.PathEnv[i] {
+			case '\\':
+				esc = `\\`
+			case '"':
+				esc = `\"`
+			case '$':
+				esc = `$$`
+			case '%':
+				esc = `%%`
+			default:
+				continue
+			}
+			if i > last {
+				b.WriteString(s.PathEnv[last:i])
+			}
+			b.WriteString(esc)
+			last = i + 1
+		}
+		if last < len(s.PathEnv) {
+			b.WriteString(s.PathEnv[last:])
+		}
+		b.WriteByte('"')
+	}
+	b.WriteString(unitMid)
+	b.WriteString(s.LogPath)
+	b.WriteString(unitErrPrefix)
+	b.WriteString(s.LogPath)
+	b.WriteString(unitFooter)
+	return b.String()
 }
 
 func run(name string, args ...string) (string, error) {
@@ -256,7 +427,8 @@ func Uninstall() (Status, error) {
 // GetStatus reads whether the service is installed, loaded and running.
 func GetStatus() Status {
 	goos := runtime.GOOS
-	st := Status{Manager: Manager(goos), Supported: Manager(goos) != ""}
+	mgr := Manager(goos)
+	st := Status{Manager: mgr, Supported: mgr != ""}
 	if !st.Supported {
 		return st
 	}

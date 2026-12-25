@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
-	"regexp"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -20,36 +19,62 @@ func serviceTunnelID(workspaceID, scriptID string) string {
 	return serviceTunnelPrefix + workspaceID + ":" + scriptID
 }
 
-var slugUnsafe = regexp.MustCompile(`[^a-z0-9]+`)
-
 func tunnelSlugLabel(v string) string {
-	s := strings.Trim(slugUnsafe.ReplaceAllString(strings.ToLower(v), "-"), "-")
-	if s == "" {
+	var b strings.Builder
+	b.Grow(len(v))
+	pendingDash := false
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			if pendingDash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			pendingDash = false
+			b.WriteByte(c)
+		} else if b.Len() > 0 {
+			pendingDash = true
+		}
+	}
+	if b.Len() == 0 {
 		return "untitled"
 	}
-	return s
+	return b.String()
 }
 
 // serviceTunnelSlug builds "<script>[--<branch>]--<project>", capped at 63 characters with an FNV-1a suffix when longer.
 func serviceTunnelSlug(scriptName, branch, projectName string) string {
-	parts := []string{tunnelSlugLabel(scriptName)}
+	var parts [3]string
+	n := 0
+	parts[n] = tunnelSlugLabel(scriptName)
+	n++
 	if b := strings.TrimSpace(branch); b != "" && b != "main" && b != "master" {
-		parts = append(parts, tunnelSlugLabel(b))
+		parts[n] = tunnelSlugLabel(b)
+		n++
 	}
-	parts = append(parts, tunnelSlugLabel(projectName))
-	combined := strings.Join(parts, "--")
+	parts[n] = tunnelSlugLabel(projectName)
+	n++
+	combined := strings.Join(parts[:n], "--")
 	const maxLen = 63
 	if len(combined) <= maxLen {
 		return combined
 	}
+	const hexDigits = "0123456789abcdef"
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(combined))
-	suffix := fmt.Sprintf("%08x", h.Sum32())
+	sum := h.Sum32()
+	var suffix [8]byte
+	for i := 7; i >= 0; i-- {
+		suffix[i] = hexDigits[sum&0xf]
+		sum >>= 4
+	}
 	prefix := strings.TrimRight(combined[:maxLen-len(suffix)-2], "-")
 	if prefix == "" {
 		prefix = "svc"
 	}
-	return prefix + "--" + suffix
+	return prefix + "--" + string(suffix[:])
 }
 
 func (d *Daemon) openScriptTunnel(req protocol.ScriptTunnelRequest) (protocol.TunnelExposure, error) {
@@ -135,7 +160,7 @@ func (d *Daemon) handleTunnelExposureRPC(_ context.Context, client *wsClient, sm
 			ID string `json:"id"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		d.sendSessionReply(client, protocol.MsgTunnelExposureCloseResp, sm.RequestID, map[string]bool{"closed": d.tunnels.Close(req.ID)}, nil)
+		d.sendSessionReply(client, protocol.MsgTunnelExposureCloseResp, sm.RequestID, rawJSONBool(rawJSONClosedTrue, rawJSONClosedFalse, d.tunnels.Close(req.ID)), nil)
 		return true
 
 	case protocol.MsgScriptTunnelOpenReq:
@@ -149,7 +174,7 @@ func (d *Daemon) handleTunnelExposureRPC(_ context.Context, client *wsClient, sm
 		var req protocol.ScriptTunnelRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		closed := d.tunnels.Close(serviceTunnelID(req.WorkspaceID, req.ScriptID))
-		d.sendSessionReply(client, protocol.MsgScriptTunnelCloseResp, sm.RequestID, map[string]bool{"closed": closed}, nil)
+		d.sendSessionReply(client, protocol.MsgScriptTunnelCloseResp, sm.RequestID, rawJSONBool(rawJSONClosedTrue, rawJSONClosedFalse, closed), nil)
 		return true
 	}
 	return false

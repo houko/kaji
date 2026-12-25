@@ -306,3 +306,55 @@ func TestScoreIsTheTightestCap(t *testing.T) {
 		t.Errorf("score %v, want memory's 68/85", l.Score)
 	}
 }
+
+func TestGaugeStaggeredReservationExpiry(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	g := NewGauge()
+	g.now = c.now
+	cfg := protocol.PlacementConfig{MaxSessions: 3}
+
+	id1, l1 := g.Reserve(idle(), cfg)
+	if id1 == "" || l1.Reserved != 1 || !l1.Accepting {
+		t.Fatalf("first reserve: %q %+v", id1, l1)
+	}
+	c.t = c.t.Add(time.Minute)
+	id2, l2 := g.Reserve(idle(), cfg)
+	if id2 == "" || l2.Reserved != 2 || !l2.Accepting {
+		t.Fatalf("second reserve: %q %+v", id2, l2)
+	}
+	// Advance past first reservation TTL but before second reservation TTL.
+	c.t = c.t.Add(time.Minute + 5*time.Second)
+	l3 := g.Load(idle(), cfg)
+	if l3.Reserved != 1 || !l3.Accepting {
+		t.Fatalf("after first expiry: %+v, want Reserved=1", l3)
+	}
+	// Advance past second reservation TTL.
+	c.t = c.t.Add(time.Minute + 5*time.Second)
+	l4 := g.Load(idle(), cfg)
+	if l4.Reserved != 0 || !l4.Accepting {
+		t.Fatalf("after second expiry: %+v, want Reserved=0", l4)
+	}
+}
+
+func TestPlacerPrunesRemovedHosts(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	f, p := newFake(c, "", "a", "b")
+	f.set("", 0.5, "")
+	f.set("a", 0.2, "")
+	f.set("b", 0.3, "")
+	p.Refresh(t.Context())
+	if len(p.Order(t.Context())) != 3 {
+		t.Fatalf("expected 3 hosts")
+	}
+	// Remove host "a" from source.
+	f.hosts = []Host{f.hosts[0], f.hosts[2]}
+	c.t = c.t.Add(Interval)
+	p.Refresh(t.Context())
+	order := p.Order(t.Context())
+	if len(order) != 2 || order[0].ID != "b" {
+		t.Fatalf("unexpected order after removal: %+v", order)
+	}
+	if _, still := p.readings["a"]; still {
+		t.Fatal("removed host reading was not pruned")
+	}
+}

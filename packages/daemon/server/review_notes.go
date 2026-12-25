@@ -19,58 +19,45 @@ import (
 
 // handleReviewNotesRPC serves the diff review notes (Orca's durable diff comments): list with re-anchoring, upsert, delete, resolve and mark sent. Every change pushes the workspace's notes to all clients.
 func (d *Daemon) handleReviewNotesRPC(client *wsClient, sm protocol.SessionMessage) bool {
-	var respType string
-	var run func() (protocol.ReviewNotesUpdate, error)
+	var (
+		respType string
+		update   protocol.ReviewNotesUpdate
+		err      error
+	)
 	switch sm.Type {
 	case protocol.MsgReviewNoteListReq:
-		var req protocol.ReviewNoteListRequest
 		respType = protocol.MsgReviewNoteListResp
-		run = func() (protocol.ReviewNotesUpdate, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.ReviewNotesUpdate{}, err
-			}
-			return d.listReviewNotes(req.WorkspaceID)
+		var req protocol.ReviewNoteListRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			update, err = d.listReviewNotes(req.WorkspaceID)
 		}
 	case protocol.MsgReviewNoteUpsertReq:
-		var req protocol.ReviewNoteUpsertRequest
 		respType = protocol.MsgReviewNoteUpsertResp
-		run = func() (protocol.ReviewNotesUpdate, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.ReviewNotesUpdate{}, err
-			}
-			return d.saveReviewNotes(req, false)
+		var req protocol.ReviewNoteUpsertRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			update, err = d.saveReviewNotes(req, false)
 		}
 	case protocol.MsgReviewNoteDeleteReq:
-		var req protocol.ReviewNoteDeleteRequest
 		respType = protocol.MsgReviewNoteDeleteResp
-		run = func() (protocol.ReviewNotesUpdate, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.ReviewNotesUpdate{}, err
-			}
-			return d.deleteReviewNotes(req)
+		var req protocol.ReviewNoteDeleteRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			update, err = d.deleteReviewNotes(req)
 		}
 	case protocol.MsgReviewNoteResolveReq:
-		var req protocol.ReviewNoteResolveRequest
 		respType = protocol.MsgReviewNoteResolveResp
-		run = func() (protocol.ReviewNotesUpdate, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.ReviewNotesUpdate{}, err
-			}
-			return d.updateReviewNotes(req.WorkspaceID, req.IDs, func(n *protocol.ReviewNote) { n.Resolved = req.Resolved })
+		var req protocol.ReviewNoteResolveRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			update, err = d.updateReviewNotes(req.WorkspaceID, req.IDs, func(n *protocol.ReviewNote) { n.Resolved = req.Resolved })
 		}
 	case protocol.MsgReviewNoteMarkSentReq:
-		var req protocol.ReviewNoteMarkSentRequest
 		respType = protocol.MsgReviewNoteMarkSentResp
-		run = func() (protocol.ReviewNotesUpdate, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.ReviewNotesUpdate{}, err
-			}
-			return d.markReviewNotesSent(req.WorkspaceID, req.IDs)
+		var req protocol.ReviewNoteMarkSentRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			update, err = d.markReviewNotesSent(req.WorkspaceID, req.IDs)
 		}
 	default:
 		return false
 	}
-	update, err := run()
 	if err != nil {
 		d.sendSessionReply(client, respType, sm.RequestID, nil, err)
 		return true

@@ -241,7 +241,7 @@ func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current, floo
 		}
 		d.Save().Translate(0, cy+9).Scale(side, 1)
 		wallLine(d, core.RGB(edge), 1, 161, 0, 182, 0, 196, -12, 229, -12)
-		d.SetFillColor(core.RGB(edge)).FillRect(158, -3, 6, 6)
+		d.SetFillColor(core.RGB(edge)).BeginPath().Rect(158, -3, 6, 6).Fill()
 		d.Restore()
 		d.SetFillColor(core.RGB(edge)).FillText(fmt.Sprintf("%02dF", i+1), side*214-16, cy-16, core.Font{Size: 16, Weight: core.FontWeightSemibold})
 		d.Restore()

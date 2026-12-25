@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -157,11 +158,13 @@ func Start(opts StartOptions) (StartResult, error) {
 	go func() { exited <- cmd.Wait() }()
 
 	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
 	for time.Now().Before(deadline) {
 		select {
 		case werr := <-exited:
 			return StartResult{}, startFailure(logPath, werr)
-		case <-time.After(100 * time.Millisecond):
+		case <-ticker.C:
 		}
 		rec, err := mgr.ReadPID()
 		if err != nil || rec.PID != pid && rec.BalancerPID != pid {
@@ -258,6 +261,16 @@ func waitGone(inst Instance, timeout time.Duration) bool {
 	}
 }
 
+// healthClient is shared across local /health probes; Proxy is nil so loopback probes skip environment proxy parsing and reuse keep-alive connections.
+var healthClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:               nil,
+		MaxIdleConns:        8,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     30 * time.Second,
+	},
+}
+
 // Healthy reports whether a Kaji daemon answers /health on addr.
 func Healthy(addr string) bool { return probeHealth(addr, "", 400*time.Millisecond) }
 
@@ -266,20 +279,42 @@ func probeHealth(addr, serverID string, timeout time.Duration) bool {
 	if addr == "" {
 		return false
 	}
-	hc := http.Client{Timeout: timeout}
-	resp, err := hc.Get("http://" + addr + "/health")
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/health", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := healthClient.Do(req)
 	if err != nil {
 		return false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return false
+	}
+	var buf [1024]byte
+	n, err := io.ReadFull(resp.Body, buf[:])
+	var raw []byte
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		raw = buf[:n]
+	} else if err != nil {
+		return false
+	} else {
+		rest, rerr := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+		if rerr != nil {
+			return false
+		}
+		raw = make([]byte, n+len(rest))
+		copy(raw, buf[:n])
+		copy(raw[n:], rest)
 	}
 	var body struct {
 		Status   string `json:"status"`
 		ServerID string `json:"serverId"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := json.Unmarshal(raw, &body); err != nil {
 		return false
 	}
 	return body.Status == "ok" && (serverID == "" || body.ServerID == serverID)

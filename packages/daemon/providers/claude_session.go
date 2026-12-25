@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -109,6 +111,8 @@ type claudeSession struct {
 	mu                sync.Mutex
 	providerSessionID string
 	turn              *claudeTurn
+	turnPtr           atomic.Pointer[claudeTurn]
+	turnPtrInit       atomic.Bool
 	lastReq           TurnRequest
 	reporter          BackgroundReporter
 	idleTimer         *time.Timer
@@ -136,6 +140,8 @@ type claudeSession struct {
 	live claudeLiveMessage
 	// spoke is set once the process sent a frame; only the read loop uses it.
 	spoke bool
+	// lastSessionID caches providerSessionID for the read loop so unchanged session_id frames skip locking and string copies.
+	lastSessionID string
 }
 
 type lockedBuffer struct {
@@ -488,7 +494,7 @@ func (s *claudeSession) run(turn *claudeTurn) (TurnResult, error) {
 		s.mu.Unlock()
 		return TurnResult{}, errors.New("claude session is already running a turn")
 	}
-	s.turn = turn
+	s.setTurnLocked(turn)
 	s.lastReq = req
 	if req.Background != nil {
 		s.reporter = req.Background
@@ -525,23 +531,36 @@ func (s *claudeSession) run(turn *claudeTurn) (TurnResult, error) {
 	return turn.result, ctx.Err()
 }
 
+func (s *claudeSession) setTurnLocked(t *claudeTurn) {
+	s.turn = t
+	s.turnPtr.Store(t)
+	s.turnPtrInit.Store(true)
+}
+
 func (s *claudeSession) readLoop(stdout io.Reader) {
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
 			continue
 		}
-		var ev map[string]any
-		if err := json.Unmarshal([]byte(line), &ev); err != nil {
-			continue
-		}
-		s.handle(ev)
+		s.handleRawLine(line)
 	}
 	waitErr := s.cmd.Wait()
 	untrackHarness(s.cmd)
 	s.terminate(waitErr)
+}
+
+func (s *claudeSession) handleRawLine(raw []byte) {
+	if s.tryHandleFastStreamEvent(raw) {
+		return
+	}
+	var ev map[string]any
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		return
+	}
+	s.handle(ev)
 }
 
 // terminate settles everything the process owned once it exits.
@@ -553,7 +572,7 @@ func (s *claudeSession) terminate(waitErr error) {
 	refused := s.refusedPartial()
 	s.mu.Lock()
 	turn := s.turn
-	s.turn = nil
+	s.setTurnLocked(nil)
 	closing := s.closing
 	// Mark the session closed so a turn that acquired it just before the exit is refused instead of waiting forever.
 	s.closing = true
@@ -626,7 +645,7 @@ func (s *claudeSession) finishTurn(turn *claudeTurn, err error) {
 	}
 	s.mu.Lock()
 	if s.turn == turn {
-		s.turn = nil
+		s.setTurnLocked(nil)
 	}
 	if s.providerSessionID != "" {
 		turn.result.Persistence = &protocol.SessionPersistenceHandle{Provider: "claude", ProviderSessionID: s.providerSessionID}
@@ -697,7 +716,7 @@ func (s *claudeSession) activeTurn() *claudeTurn {
 		done(TurnResult{}, nil)
 		return s.currentTurn()
 	}
-	s.turn = turn
+	s.setTurnLocked(turn)
 	if s.idleTimer != nil {
 		s.idleTimer.Stop()
 		s.idleTimer = nil
@@ -723,9 +742,13 @@ func (s *claudeSession) activeTurn() *claudeTurn {
 }
 
 func (s *claudeSession) currentTurn() *claudeTurn {
+	if s.turnPtrInit.Load() {
+		return s.turnPtr.Load()
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.turn
+	t := s.turn
+	s.mu.Unlock()
+	return t
 }
 
 func (s *claudeSession) handle(ev map[string]any) {
