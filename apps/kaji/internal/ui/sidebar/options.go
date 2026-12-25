@@ -57,7 +57,7 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 		Children: []core.Node{
 			group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
 			group(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
-			group(state.SidebarGroupTimeline, "sidebar-group-timeline", func() string { return "By time" }),
+			group(state.SidebarGroupTimeline, "sidebar-group-timeline", func() string { return locales.ShellGroupByTime(cx) }),
 			ui.MenuSeparator{},
 			toggle("sidebar-show-filter", func() string { return locales.SidebarShowFilter(cx) }, func() bool { return filterShown.Get() || app.SidebarFilter.Get() != "" }, func() {
 				if filterShown.GetUntracked() || app.SidebarFilter.GetUntracked() != "" {

@@ -4707,6 +4707,8 @@ shellGroupByProject:
   message: "プロジェクトでグループ化"
 shellGroupByStatus:
   message: "状態でグループ化"
+shellGroupByTime:
+  message: "時間でグループ化"
 shellGroupFiles:
   message: "ファイル"
 shellGroupNavigate:

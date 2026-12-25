@@ -49,7 +49,7 @@ func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], 
 				return phone.Card(cx, "",
 					group(state.SidebarGroupProject, "sidebar-group-project", lucide.FolderGit2, func() string { return locales.ShellGroupByProject(cx) }),
 					group(state.SidebarGroupStatus, "sidebar-group-status", lucide.ListChecks, func() string { return locales.ShellGroupByStatus(cx) }),
-					group(state.SidebarGroupTimeline, "sidebar-group-timeline", lucide.CalendarDays, func() string { return "By time" }),
+					group(state.SidebarGroupTimeline, "sidebar-group-timeline", lucide.CalendarDays, func() string { return locales.ShellGroupByTime(cx) }),
 				)
 			}},
 			core.View{Children: []core.Node{
