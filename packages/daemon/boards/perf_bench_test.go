@@ -3,7 +3,10 @@
 package boards
 
 import (
+	"cmp"
 	"fmt"
+	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -84,4 +87,69 @@ func BenchmarkSortCards_500Cards_AlreadySorted(b *testing.B) {
 	for b.Loop() {
 		SortCards(cards)
 	}
+}
+
+func TestSortCardsParityAndEdgeCases(t *testing.T) {
+	base := time.Unix(1_800_000_000, 0).UTC()
+	refSort := func(in []protocol.BoardCard) []protocol.BoardCard {
+		out := slices.Clone(in)
+		slices.SortStableFunc(out, func(a, b protocol.BoardCard) int {
+			if c := cmp.Compare(boardColumnRank(a.Status), boardColumnRank(b.Status)); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(a.Order, b.Order); c != 0 {
+				return c
+			}
+			return a.CreatedAt.Compare(b.CreatedAt)
+		})
+		return out
+	}
+	assertSameOrder := func(name string, cards []protocol.BoardCard) {
+		t.Helper()
+		want := refSort(cards)
+		got := slices.Clone(cards)
+		SortCards(got)
+		for i := range want {
+			if got[i].ID != want[i].ID {
+				t.Fatalf("%s: index %d got %s (status=%s order=%v), want %s (status=%s order=%v)",
+					name, i, got[i].ID, got[i].Status, got[i].Order, want[i].ID, want[i].Status, want[i].Order)
+			}
+		}
+		// Sorting an already-sorted slice must remain identical.
+		SortCards(got)
+		for i := range want {
+			if got[i].ID != want[i].ID {
+				t.Fatalf("%s (already sorted): index %d got %s, want %s", name, i, got[i].ID, want[i].ID)
+			}
+		}
+	}
+
+	// Small, medium (<=512), and large (>512, exercises non-stack rank path).
+	assertSameOrder("bench500", makeBenchCards(500))
+	assertSameOrder("large700", makeBenchCards(700))
+
+	// Ties on Order + CreatedAt stability + NaN ordering.
+	nan := math.NaN()
+	edge := []protocol.BoardCard{
+		{ID: "c1", Status: protocol.BoardTodo, Order: 10, CreatedAt: base.Add(2 * time.Second)},
+		{ID: "c2", Status: protocol.BoardTodo, Order: 10, CreatedAt: base.Add(1 * time.Second)},
+		{ID: "c3", Status: protocol.BoardTodo, Order: nan, CreatedAt: base.Add(3 * time.Second)},
+		{ID: "c4", Status: protocol.BoardTodo, Order: nan, CreatedAt: base.Add(1 * time.Second)},
+		{ID: "c5", Status: protocol.BoardDone, Order: 5, CreatedAt: base},
+		{ID: "c6", Status: protocol.BoardInProgress, Order: 1, CreatedAt: base},
+		{ID: "c7", Status: protocol.BoardTodo, Order: 10, CreatedAt: base.Add(1 * time.Second)},
+		{ID: "c8", Status: protocol.BoardInReview, Order: -2, CreatedAt: base},
+	}
+	assertSameOrder("edge-ties-nan", edge)
+	// Also test reverse-sorted with equal orders (must NOT blindly reverse equal items).
+	tiesDesc := make([]protocol.BoardCard, 25)
+	for i := range tiesDesc {
+		tiesDesc[i] = protocol.BoardCard{
+			ID:        fmt.Sprintf("t-%02d", i),
+			Status:    protocol.BoardTodo,
+			Order:     float64((25 - i) / 2),
+			CreatedAt: base.Add(time.Duration(i) * time.Second),
+		}
+	}
+	assertSameOrder("ties-desc", tiesDesc)
 }

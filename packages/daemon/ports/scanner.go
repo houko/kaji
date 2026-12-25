@@ -1,10 +1,12 @@
 package ports
 
 import (
+	"cmp"
 	"context"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -15,6 +17,32 @@ type WorkspaceHint struct {
 	Cwd string
 }
 
+type pathArena struct {
+	cur []byte
+}
+
+func (a *pathArena) join(base, comp string) string {
+	if base == "/" {
+		need := 1 + len(comp)
+		if cap(a.cur)-len(a.cur) < need {
+			a.cur = make([]byte, 0, max(2048, need))
+		}
+		start := len(a.cur)
+		a.cur = append(a.cur, '/')
+		a.cur = append(a.cur, comp...)
+		return unsafe.String(unsafe.SliceData(a.cur[start:]), need)
+	}
+	need := len(base) + 1 + len(comp)
+	if cap(a.cur)-len(a.cur) < need {
+		a.cur = make([]byte, 0, max(2048, need))
+	}
+	start := len(a.cur)
+	a.cur = append(a.cur, base...)
+	a.cur = append(a.cur, '/')
+	a.cur = append(a.cur, comp...)
+	return unsafe.String(unsafe.SliceData(a.cur[start:]), need)
+}
+
 // workspaceMatcher pre-resolves workspace hint symlinks once and indexes them by resolved path for O(depth) lookups.
 type workspaceMatcher struct {
 	byCwd    map[string]string
@@ -22,16 +50,20 @@ type workspaceMatcher struct {
 }
 
 func newWorkspaceMatcher(hints []WorkspaceHint) workspaceMatcher {
+	return newWorkspaceMatcherWithCap(hints, len(hints)*2)
+}
+
+func newWorkspaceMatcherWithCap(hints []WorkspaceHint, cacheCap int) workspaceMatcher {
 	if len(hints) == 0 {
 		return workspaceMatcher{}
 	}
-	res := newSymlinkResolver(len(hints) * 2)
+	res := newSymlinkResolver(cacheCap)
 	byCwd := make(map[string]string, len(hints))
 	for _, h := range hints {
 		if h.Cwd == "" {
 			continue
 		}
-		cleanWS := res.resolve(h.Cwd)
+		cleanWS := res.resolve(h.Cwd, true)
 		if _, exists := byCwd[cleanWS]; !exists {
 			byCwd[cleanWS] = h.ID
 		}
@@ -60,24 +92,29 @@ func (m workspaceMatcher) match(processCwd string) string {
 	if processCwd == "" || len(m.byCwd) == 0 {
 		return ""
 	}
-	return m.matchResolved(m.resolver.resolve(processCwd))
+	// resolve into m.resolver.scratch (zero alloc for leaf non-symlinks); matchResolved only reads the string synchronously.
+	return m.matchResolved(m.resolver.resolve(processCwd, false))
 }
 
 type symlinkResolver struct {
-	cache map[string]string
+	cache   map[string]string
+	arena   pathArena
+	scratch [512]byte
 }
 
 func newSymlinkResolver(capHint int) *symlinkResolver {
 	return &symlinkResolver{cache: make(map[string]string, max(capHint, 16))}
 }
 
-func (r *symlinkResolver) resolve(path string) string {
+func (r *symlinkResolver) resolve(path string, cacheLeaf bool) string {
 	clean := filepath.Clean(path)
 	if resolved, ok := r.cache[clean]; ok {
 		return resolved
 	}
-	resolved := resolveSymlinkWithCache(clean, r.cache)
-	r.cache[clean] = resolved
+	resolved := resolveSymlinkWithCache(clean, r.cache, &r.arena, &r.scratch, cacheLeaf)
+	if cacheLeaf {
+		r.cache[clean] = resolved
+	}
 	return resolved
 }
 
@@ -85,7 +122,7 @@ func assignWorkspaces(ports []protocol.ListeningPort, cwds map[int]string, hints
 	if len(ports) == 0 || len(hints) == 0 || len(cwds) == 0 {
 		return
 	}
-	matcher := newWorkspaceMatcher(hints)
+	matcher := newWorkspaceMatcherWithCap(hints, len(hints)*2+16)
 	resolvedByCwd := make(map[string]string, len(cwds))
 	for i := range ports {
 		cwd, ok := cwds[ports[i].PID]
@@ -112,26 +149,30 @@ func MatchWorkspace(processCwd string, hints []WorkspaceHint) string {
 
 // SortAndDedupe normalizes discovered ports in ascending port order.
 func SortAndDedupe(in []protocol.ListeningPort) []protocol.ListeningPort {
-	seen := make(map[[2]int]bool, len(in))
 	out := make([]protocol.ListeningPort, 0, len(in))
 	for _, p := range in {
-		if p.Port <= 0 {
-			continue
+		if p.Port > 0 {
+			out = append(out, p)
 		}
-		key := [2]int{p.Port, p.PID}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, p)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Port != out[j].Port {
-			return out[i].Port < out[j].Port
+	if len(out) <= 1 {
+		return out
+	}
+	slices.SortStableFunc(out, func(a, b protocol.ListeningPort) int {
+		if c := cmp.Compare(a.Port, b.Port); c != 0 {
+			return c
 		}
-		return out[i].PID < out[j].PID
+		return cmp.Compare(a.PID, b.PID)
 	})
-	return out
+	w := 1
+	for i := 1; i < len(out); i++ {
+		if out[i].Port == out[w-1].Port && out[i].PID == out[w-1].PID {
+			continue
+		}
+		out[w] = out[i]
+		w++
+	}
+	return out[:w]
 }
 
 // Scan discovers active local TCP listening ports and tags any that belong to known workspaces.

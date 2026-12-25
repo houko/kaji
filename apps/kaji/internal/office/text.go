@@ -84,12 +84,50 @@ type piece struct {
 
 func (p piece) plain() bool { return p.el.Tag == "t" }
 
-// proseShared holds reusable scratch buffers and slabs shared across all parts of a single Load.
+type keyPatch struct {
+	p          *Paragraph
+	start, end int
+}
+
+type runTextPatch struct {
+	runs       []Run
+	idx        int
+	start, end int
+}
+
+// proseShared holds reusable scratch buffers and slabs shared across all parts of a single Load (or worker).
 type proseShared struct {
-	runBuf     []byte
-	rawScratch []byte
-	paraSlab   []Paragraph
-	runSlab    []Run
+	runBuf      []byte
+	rawScratch  []byte
+	runScratch  []Run
+	spanScratch [][2]int
+	paraSlab    []Paragraph
+	runSlab     []Run
+	useArena    bool
+	keyArena    []byte
+	keyPatches  []keyPatch
+	textArena   []byte
+	textPatches []runTextPatch
+}
+
+// finalizeArena materializes batched arena strings into Paragraph.Key and Run.Text with at most two string allocations.
+func (sh *proseShared) finalizeArena() {
+	if len(sh.keyPatches) > 0 {
+		s := string(sh.keyArena)
+		for _, kp := range sh.keyPatches {
+			kp.p.Key = s[kp.start:kp.end]
+		}
+		sh.keyPatches = sh.keyPatches[:0]
+		sh.keyArena = sh.keyArena[:0]
+	}
+	if len(sh.textPatches) > 0 {
+		s := string(sh.textArena)
+		for _, tp := range sh.textPatches {
+			tp.runs[tp.idx].Text = s[tp.start:tp.end]
+		}
+		sh.textPatches = sh.textPatches[:0]
+		sh.textArena = sh.textArena[:0]
+	}
 }
 
 // prose reads and changes the paragraphs of one part. Word (w:) and PowerPoint (a:) write runs alike: r elements with an rPr and a t.
@@ -114,11 +152,33 @@ func (w *prose) pool() *proseShared {
 func (w *prose) allocParagraph(key string) *Paragraph {
 	sh := w.pool()
 	if len(sh.paraSlab) == 0 {
-		sh.paraSlab = make([]Paragraph, 64)
+		sh.paraSlab = make([]Paragraph, 32)
 	}
 	p := &sh.paraSlab[0]
 	sh.paraSlab = sh.paraSlab[1:]
 	p.Key = key
+	return p
+}
+
+func (w *prose) allocParagraphNextKey() *Paragraph {
+	sh := w.pool()
+	if len(sh.paraSlab) == 0 {
+		sh.paraSlab = make([]Paragraph, 32)
+	}
+	p := &sh.paraSlab[0]
+	sh.paraSlab = sh.paraSlab[1:]
+	if w.keyPrefix == "" {
+		w.keyPrefix = w.part + "#"
+	}
+	if sh.useArena {
+		start := len(sh.keyArena)
+		sh.keyArena = append(sh.keyArena, w.keyPrefix...)
+		sh.keyArena = strconv.AppendInt(sh.keyArena, int64(w.count), 10)
+		sh.keyPatches = append(sh.keyPatches, keyPatch{p: p, start: start, end: len(sh.keyArena)})
+		w.count++
+		return p
+	}
+	p.Key = w.nextKey()
 	return p
 }
 
@@ -129,7 +189,7 @@ func (w *prose) copyRuns(src []Run) []Run {
 	}
 	sh := w.pool()
 	if len(sh.runSlab) < n {
-		sh.runSlab = make([]Run, max(128, n))
+		sh.runSlab = make([]Run, max(64, n))
 	}
 	out := sh.runSlab[:n:n]
 	sh.runSlab = sh.runSlab[n:]
@@ -149,24 +209,20 @@ func (w *prose) nextKey() string {
 }
 
 // runAcc merges adjacent text fragments with identical formatting into Run slices
-// using a reusable byte buffer to avoid per-run strings.Builder reallocations.
+// using reusable buffers in proseShared so runAcc never escapes to the heap.
 type runAcc struct {
 	w      *prose
 	sh     *proseShared
-	runs   []Run
 	cur    Run
 	hasCur bool
-	inline [8]Run
 }
 
 func (w *prose) newRunAcc() runAcc {
 	sh := w.pool()
 	sh.runBuf = sh.runBuf[:0]
-	var a runAcc
-	a.w = w
-	a.sh = sh
-	a.runs = a.inline[:0]
-	return a
+	sh.runScratch = sh.runScratch[:0]
+	sh.spanScratch = sh.spanScratch[:0]
+	return runAcc{w: w, sh: sh}
 }
 
 func (a *runAcc) add(look Run, text string) {
@@ -204,17 +260,33 @@ func (a *runAcc) flush() {
 	if !a.hasCur {
 		return
 	}
-	if len(a.sh.runBuf) > 0 {
-		a.cur.Text = string(a.sh.runBuf)
-		a.runs = append(a.runs, a.cur)
-		a.sh.runBuf = a.sh.runBuf[:0]
+	sh := a.sh
+	if len(sh.runBuf) > 0 {
+		if sh.useArena {
+			start := len(sh.textArena)
+			sh.textArena = append(sh.textArena, sh.runBuf...)
+			sh.spanScratch = append(sh.spanScratch, [2]int{start, len(sh.textArena)})
+			a.cur.Text = ""
+			sh.runScratch = append(sh.runScratch, a.cur)
+		} else {
+			a.cur.Text = string(sh.runBuf)
+			sh.runScratch = append(sh.runScratch, a.cur)
+		}
+		sh.runBuf = sh.runBuf[:0]
 	}
 	a.hasCur = false
 }
 
 func (a *runAcc) finish() []Run {
 	a.flush()
-	return a.w.copyRuns(a.runs)
+	sh := a.sh
+	out := a.w.copyRuns(sh.runScratch)
+	if sh.useArena && len(out) > 0 {
+		for i, sp := range sh.spanScratch {
+			sh.textPatches = append(sh.textPatches, runTextPatch{runs: out, idx: i, start: sp[0], end: sp[1]})
+		}
+	}
+	return out
 }
 
 // runHolders are the elements in a Word paragraph whose runs are part of its text. Deleted and moved-away text (del, moveFrom) is not.
@@ -276,7 +348,9 @@ func (w *prose) paragraph(p *etree.Element) *Paragraph {
 	}
 	out.Runs = acc.finish()
 	clear(pcs)
-	w.doc.texts[key] = out
+	if w.doc.texts != nil {
+		w.doc.texts[key] = out
+	}
 	return out
 }
 

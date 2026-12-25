@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
@@ -44,6 +45,7 @@ func composerTextMax(free, top core.Points, attachments bool) core.Points {
 type phoneComposer struct {
 	t      *phoneThread
 	editor *core.Ref
+	recall chatview.Recall
 	// text is the height of the draft.
 	text    *core.Signal[core.Points]
 	focused *core.Signal[bool]
@@ -168,7 +170,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			}
 			return st
 		}, Children: []core.Node{
-			promptRecall(cx, app, c.t.Timeline.GetUntracked, c.focused.Get),
+			c.promptRecall(cx, app, c.t.Timeline.GetUntracked),
 			core.Show{When: c.focused.Get, Then: func(cx *core.Scope) core.Node {
 				return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
 			}},
@@ -189,6 +191,9 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					c.field(cx, open),
 					core.Show{When: idle, Then: c.mic},
 				}},
+				core.Show{When: func() bool {
+					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && len(app.PendingAttachments.Get()) == 0
+				}, Then: func(cx *core.Scope) core.Node { return c.quickReplies(cx) }},
 				core.Show{When: func() bool { return idle() && app.SelectedSessionRunning() }, Then: func(cx *core.Scope) core.Node { return c.stop(cx, true) }},
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(50)}, Children: []core.Node{
@@ -205,6 +210,28 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			}},
 			c.sheets(cx),
 		}}
+}
+
+// quickReplies exposes Alma's high-frequency follow-ups while the mobile composer is empty. A choice fills the editable draft and leaves sending to the user.
+func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
+	app, colors := c.t.app, c.t.colors
+	phrases := phoneQuickReplyPhrases()
+	return core.Scroll{Behavior: phone.Typing, TestID: "composer-quick-replies", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(44), FlexShrink: core.NoShrink}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: 8, Right: 8}}, Children: []core.Node{
+			core.Each(func() []string { return phrases }, func(phrase string) string { return phrase }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+				return base.Button{TestID: "composer-quick-reply-" + item(), LabelFunc: item, OnPress: func(core.PressEvent) {
+					app.UpdateComposerDraft(item())
+					c.editor.Focus()
+				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(36), Padding: core.Symmetric(0, 11)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
+				}, Children: []core.Node{theme.Icon(lucide.MessageCircle, 15, colors.Muted), phone.Label(item, phone.TypeBody.Merge(core.Style{MaxWidth: core.Pt(220)}), colors.Text, 1)}}
+			}),
+		}},
+	}}
+}
+
+func phoneQuickReplyPhrases() []string {
+	return []string{"Continue", "OK, go ahead", "Commit and push", "Explain that again, simpler", "Stop, don't change anything yet", "Thanks!"}
 }
 
 func (c *phoneComposer) placeholder(cx *core.Scope) string {
@@ -247,21 +274,22 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 		return min(max(composerLine*core.Points(env.FontScale()), c.text.Get()), limit)
 	}
 	var shown []chat.Suggestion
+	input := base.Input{TestID: "session-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, SubmitBehavior: enter, OnSubmit: func(string) { c.send(cx) },
+		LabelFunc: func() string { return locales.PhThreadMessage(cx) }, PlaceholderFunc: func() string { return c.placeholder(cx) },
+		Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
+		OnFocus:             func() { c.focused.Set(true) },
+		OnBlur:              func() { c.focused.Set(false) },
+		OnContentSizeChange: func(s core.Size) { c.text.Set(s.Height) },
+		Style:               core.Style{Padding: core.Edges{}, TextAlignVertical: core.TextAlignVerticalTop, MinWidth: core.Pt(0)}.Merge(phone.TypeComposer),
+		StyleFunc: func() core.Style {
+			st := core.Style{Height: core.Pt(height()), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Waiting()}
+			if !open() {
+				st.FlexGrow, st.FlexShrink, st.FlexBasis = 1, core.Shrink(1), core.Pt(0)
+			}
+			return st
+		}}
 	return core.Group{
-		base.Input{TestID: "session-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, SubmitBehavior: enter, OnSubmit: func(string) { c.send(cx) },
-			LabelFunc: func() string { return locales.PhThreadMessage(cx) }, PlaceholderFunc: func() string { return c.placeholder(cx) },
-			Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
-			OnFocus:             func() { c.focused.Set(true) },
-			OnBlur:              func() { c.focused.Set(false) },
-			OnContentSizeChange: func(s core.Size) { c.text.Set(s.Height) },
-			Style:               core.Style{Padding: core.Edges{}, TextAlignVertical: core.TextAlignVerticalTop, MinWidth: core.Pt(0)}.Merge(phone.TypeComposer),
-			StyleFunc: func() core.Style {
-				st := core.Style{Height: core.Pt(height()), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Waiting()}
-				if !open() {
-					st.FlexGrow, st.FlexShrink, st.FlexBasis = 1, core.Shrink(1), core.Pt(0)
-				}
-				return st
-			}},
+		c.historyInput(cx, app, input),
 		base.SuggestList{Suggest: suggest, Placement: core.PlaceTop, Align: core.AlignStart, Offset: 4, Margin: 8, TestID: "session-composer-suggestions", LabelFunc: func() string { return opened().Label },
 			OnOpen: func() { listed.Set(true) }, OnClose: func() { listed.Set(false) },
 			PopupStyle: core.Style{MaxHeight: core.Pt(236), Padding: core.Symmetric(6, 0), Overflow: core.Hidden, BorderWidth: 1}.Merge(phone.Rounded(phone.RadiusCard)),

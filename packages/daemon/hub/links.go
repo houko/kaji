@@ -74,7 +74,7 @@ type LinkManager struct {
 	links  map[string]*hostLink
 	closed bool
 	// onEvent receives the push events a linked host sends this daemon, with the saved host's ID.
-	onEvent func(hostID string, sm protocol.SessionMessage)
+	onEvent atomic.Pointer[func(hostID string, sm protocol.SessionMessage)]
 	index   atomic.Pointer[hostIndex]
 }
 
@@ -107,17 +107,16 @@ func NewLinkManager(st *store.Store, localServerID string, onChange func()) *Lin
 
 // SetEventHandler registers fn to receive the push events linked hosts send this daemon (from the links' read goroutines), such as workspace.mirror.changed for the mirrors it subscribed to.
 func (m *LinkManager) SetEventHandler(fn func(hostID string, sm protocol.SessionMessage)) {
-	m.mu.Lock()
-	m.onEvent = fn
-	m.mu.Unlock()
+	if fn == nil {
+		m.onEvent.Store(nil)
+		return
+	}
+	m.onEvent.Store(&fn)
 }
 
 func (m *LinkManager) dispatchEvent(hostID string, sm protocol.SessionMessage) {
-	m.mu.Lock()
-	fn := m.onEvent
-	m.mu.Unlock()
-	if fn != nil {
-		fn(hostID, sm)
+	if p := m.onEvent.Load(); p != nil && *p != nil {
+		(*p)(hostID, sm)
 	}
 }
 
@@ -438,7 +437,9 @@ func (m *LinkManager) Overlay(hosts []protocol.ConnectedHost) []protocol.Connect
 
 // Resolve finds a saved host by id, pinned serverId, or name.
 func (m *LinkManager) Resolve(ref string) (protocol.ConnectedHost, bool) {
-	ref = strings.TrimSpace(ref)
+	if len(ref) > 0 && (ref[0] <= ' ' || ref[len(ref)-1] <= ' ') {
+		ref = strings.TrimSpace(ref)
+	}
 	if ref == "" {
 		return protocol.ConnectedHost{}, false
 	}
@@ -457,7 +458,14 @@ func (m *LinkManager) Resolve(ref string) (protocol.ConnectedHost, bool) {
 	if h, ok := idx.byServerID[ref]; ok {
 		return h, true
 	}
-	if h, ok := idx.byName[strings.ToLower(ref)]; ok {
+	nameKey := ref
+	for i := 0; i < len(ref); i++ {
+		if (ref[i] >= 'A' && ref[i] <= 'Z') || ref[i] >= 0x80 {
+			nameKey = strings.ToLower(ref)
+			break
+		}
+	}
+	if h, ok := idx.byName[nameKey]; ok {
 		return h, true
 	}
 	return protocol.ConnectedHost{}, false

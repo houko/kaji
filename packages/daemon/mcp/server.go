@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -100,7 +102,9 @@ type sessionCacheKey struct {
 	principalID    string
 	hasPrincipal   bool
 	principalMode  string
+	permMask       uint64
 	principalPerms string
+	disabledMask   uint64
 	disabledGroups string
 	hasBrowser     bool
 	hasComputer    bool
@@ -117,6 +121,52 @@ type sessionCacheKey struct {
 
 const maxCachedSessionServers = 64
 
+func permBit(p protocol.DaemonPermission) uint64 {
+	switch p {
+	case protocol.PermDaemonRead:
+		return 1 << 0
+	case protocol.PermDaemonManage:
+		return 1 << 1
+	case protocol.PermTunnelManage:
+		return 1 << 2
+	case protocol.PermAccessManage:
+		return 1 << 3
+	case protocol.PermWorkspaceRead:
+		return 1 << 4
+	case protocol.PermWorkspaceWrite:
+		return 1 << 5
+	case protocol.PermWorkspaceManage:
+		return 1 << 6
+	case protocol.PermAutomationManage:
+		return 1 << 7
+	case protocol.PermHubExecute:
+		return 1 << 8
+	default:
+		return 0
+	}
+}
+
+func toolGroupBit(g string) uint64 {
+	switch g {
+	case protocol.KajiToolGroupOrchestration:
+		return 1 << 0
+	case protocol.KajiToolGroupWorkspace:
+		return 1 << 1
+	case protocol.KajiToolGroupSchedules:
+		return 1 << 2
+	case protocol.KajiToolGroupPullRequests:
+		return 1 << 3
+	case protocol.KajiToolGroupBrowser:
+		return 1 << 4
+	case protocol.KajiToolGroupComputer:
+		return 1 << 5
+	case protocol.KajiToolGroupVisuals:
+		return 1 << 6
+	default:
+		return 0
+	}
+}
+
 // Server exposes Kaji's session-to-session orchestration, workspace, terminal, schedule and browser tools over MCP Streamable HTTP. Each MCP session gets its own tool catalog bound to the calling session or outside client principal (if any), so tool policies and identity are fixed at session start; a principal's grants are also re-checked on every call.
 type Server struct {
 	st       *store.Store
@@ -130,8 +180,9 @@ type Server struct {
 	done     chan struct{}
 	stopOnce sync.Once
 
-	sessionMu    sync.RWMutex
-	sessionCache map[sessionCacheKey]*sdkmcp.Server
+	sessionMu      sync.RWMutex
+	sessionCache   map[sessionCacheKey]*sdkmcp.Server
+	toolNamesCache map[sessionCacheKey][]string
 }
 
 type callerKey struct{}
@@ -204,6 +255,8 @@ type catalog struct {
 	deferred       []deferredTool
 	deferredByName map[string]int
 	deferredByGrp  map[string][]int
+	totalGroups    int
+	loadedCount    int
 	mu             sync.Mutex
 	loaded         map[string]bool
 	// principal is the outside client's access principal; nil for in-daemon sessions and the owner.
@@ -240,8 +293,11 @@ func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHand
 	}
 	if c.principal != nil {
 		name, inner := t.Name, h
+		need, permKnown := toolPermissions[name]
+		spec := lookupCwdFieldSpec(reflect.TypeFor[In]())
+		needsCwd := need == protocol.PermWorkspaceRead && (spec.found || spec.useJSON)
 		h = func(ctx context.Context, req *sdkmcp.CallToolRequest, in In) (*sdkmcp.CallToolResult, any, error) {
-			if err := c.authorizeAndCheckReadDir(ctx, name, in); err != nil {
+			if err := authorizeAndCheckReadDirTyped(c, ctx, name, need, permKnown, needsCwd, &in, spec); err != nil {
 				return nil, nil, err
 			}
 			return inner(ctx, req, in)
@@ -271,24 +327,68 @@ func (s *Server) staticSessionCacheKey(cfg protocol.DaemonConfig, principal *pro
 		reviews:        s.deps.Reviews,
 	}
 	if len(cfg.DisabledKajiToolGroups) > 0 {
-		k.disabledGroups = strings.Join(cfg.DisabledKajiToolGroups, "\x00")
+		var mask uint64
+		allKnown := true
+		for _, g := range cfg.DisabledKajiToolGroups {
+			if bit := toolGroupBit(g); bit != 0 {
+				mask |= bit
+			} else {
+				allKnown = false
+			}
+		}
+		k.disabledMask = mask
+		if !allKnown {
+			k.disabledGroups = strings.Join(cfg.DisabledKajiToolGroups, "\x00")
+		}
 	}
 	if principal != nil {
 		k.hasPrincipal = true
 		k.principalID = principal.ID
 		k.principalMode = principal.MaxSessionMode
 		if len(principal.Permissions) > 0 {
-			var b strings.Builder
-			for i, p := range principal.Permissions {
-				if i > 0 {
-					b.WriteByte('\x00')
+			var mask uint64
+			allKnown := true
+			for _, p := range principal.Permissions {
+				if bit := permBit(p); bit != 0 {
+					mask |= bit
+				} else {
+					allKnown = false
 				}
-				b.WriteString(string(p))
 			}
-			k.principalPerms = b.String()
+			k.permMask = mask
+			if !allKnown {
+				var b strings.Builder
+				for i, p := range principal.Permissions {
+					if i > 0 {
+						b.WriteByte('\x00')
+					}
+					b.WriteString(string(p))
+				}
+				k.principalPerms = b.String()
+			}
 		}
 	}
 	return k
+}
+
+func (s *Server) cachedOrBuildToolNames(principal *protocol.AccessPrincipal) []string {
+	cfg := s.config()
+	key := s.staticSessionCacheKey(cfg, principal)
+	s.sessionMu.RLock()
+	if names, ok := s.toolNamesCache[key]; ok {
+		s.sessionMu.RUnlock()
+		return slices.Clone(names)
+	}
+	s.sessionMu.RUnlock()
+
+	_, names := s.buildSessionWithConfig("", principal, cfg, true)
+	s.sessionMu.Lock()
+	if s.toolNamesCache == nil || len(s.toolNamesCache) >= maxCachedSessionServers {
+		s.toolNamesCache = make(map[sessionCacheKey][]string, 8)
+	}
+	s.toolNamesCache[key] = names
+	s.sessionMu.Unlock()
+	return slices.Clone(names)
 }
 
 func (s *Server) cachedOrBuildSession(principal *protocol.AccessPrincipal) *sdkmcp.Server {
@@ -327,14 +427,16 @@ func (s *Server) PrincipalSessionServer(p protocol.AccessPrincipal) *sdkmcp.Serv
 
 // ToolNames lists the tools a session of callerID lists at start; deferred groups are left out.
 func (s *Server) ToolNames(callerID string) []string {
+	if callerID == "" {
+		return s.cachedOrBuildToolNames(nil)
+	}
 	_, names := s.buildSession(callerID, nil, true)
 	return names
 }
 
 // PrincipalToolNames lists the tools an outside client authenticated as p receives.
 func (s *Server) PrincipalToolNames(p protocol.AccessPrincipal) []string {
-	_, names := s.buildSession("", &p, true)
-	return names
+	return s.cachedOrBuildToolNames(&p)
 }
 
 func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincipal, namesOnly bool) (*sdkmcp.Server, []string) {

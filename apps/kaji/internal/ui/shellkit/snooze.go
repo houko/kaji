@@ -1,14 +1,14 @@
 package shellkit
 
 import (
-	"fmt"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"strconv"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -24,7 +24,7 @@ func WakeLabel(cx *core.Scope, t, now time.Time) string {
 	case state.WakeTomorrow:
 		return locales.InboxWakeTomorrow(cx, clock)
 	}
-	return locales.InboxWakeDate(cx, fmt.Sprint(int(t.Month())), fmt.Sprint(t.Day()), clock)
+	return locales.InboxWakeDate(cx, strconv.Itoa(int(t.Month())), strconv.Itoa(t.Day()), clock)
 }
 
 // SnoozedLabel is a snoozed row's wake time, "" when the workspace is not snoozed.

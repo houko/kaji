@@ -2,8 +2,10 @@ package design
 
 import (
 	"html"
+	"path"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestVersionNeverTargetsOriginal(t *testing.T) {
@@ -119,5 +121,31 @@ func TestLogoAsksForReadableMarkup(t *testing.T) {
 	}
 	if _, ok := ConceptOf("svg > g"); ok {
 		t.Error("a picked element counts as a concept")
+	}
+}
+
+func TestValidPathParity(t *testing.T) {
+	ref := func(name string) bool {
+		if name == "" || !strings.EqualFold(path.Ext(name), ".html") || strings.IndexByte(name, '\\') >= 0 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			return false
+		}
+		if name != path.Clean(name) {
+			return false
+		}
+		dir := path.Dir(name)
+		return dir == "." || dir == "designs"
+	}
+	cases := []string{
+		"", ".html", ".HTML", "a.html", "a.HTML", "designs/.html", "designs/a.html",
+		"designs/a.HtMl", "designs/sub/a.html", "designs//a.html", "designs/./a.html",
+		"designs/../a.html", "./a.html", "../a.html", "/a.html", "a\\b.html",
+		"designs/a\\b.html", "a\x00.html", "a\x1f.html", "a\x7f.html", "a\u0085.html",
+		"设计.html", "designs/设计.html", "designs/设计/a.html", "designs/", "designs",
+		"a.htm", "a.htmlx", "designs/web-123456.html",
+	}
+	for _, tc := range cases {
+		if got, want := ValidPath(tc), ref(tc); got != want {
+			t.Errorf("ValidPath(%q) = %v, want %v", tc, got, want)
+		}
 	}
 }

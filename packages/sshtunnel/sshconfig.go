@@ -209,24 +209,17 @@ func trimASCIISpace(b []byte) []byte {
 func parseSSHG(out []byte) ConfigHost {
 	var h ConfigHost
 	for len(out) > 0 {
+		first := out[0]
+		nl := bytes.IndexByte(out, '\n')
 		var line []byte
-		if nl := bytes.IndexByte(out, '\n'); nl >= 0 {
+		if nl >= 0 {
 			line = out[:nl]
 			out = out[nl+1:]
 		} else {
 			line = out
 			out = nil
 		}
-		if len(line) < 6 {
-			continue
-		}
-		if line[0] == ' ' || line[0] == '\t' {
-			line = trimASCIISpace(line)
-			if len(line) < 6 {
-				continue
-			}
-		}
-		switch line[0] {
+		switch first {
 		case 'h':
 			if len(line) > 9 && string(line[:9]) == "hostname " {
 				h.HostName = string(trimASCIISpace(line[9:]))
@@ -237,9 +230,29 @@ func parseSSHG(out []byte) ConfigHost {
 			}
 		case 'p':
 			if len(line) > 5 && string(line[:5]) == "port " {
-				val := trimASCIISpace(line[5:])
-				if n, ok := parsePortBytes(val); ok {
+				if n, ok := parsePortBytes(trimASCIISpace(line[5:])); ok {
 					h.Port = n
+				}
+			}
+		case ' ', '\t':
+			line = trimASCIISpace(line)
+			if len(line) < 6 {
+				continue
+			}
+			switch line[0] {
+			case 'h':
+				if len(line) > 9 && string(line[:9]) == "hostname " {
+					h.HostName = string(trimASCIISpace(line[9:]))
+				}
+			case 'u':
+				if len(line) > 5 && string(line[:5]) == "user " {
+					h.User = string(trimASCIISpace(line[5:]))
+				}
+			case 'p':
+				if len(line) > 5 && string(line[:5]) == "port " {
+					if n, ok := parsePortBytes(trimASCIISpace(line[5:])); ok {
+						h.Port = n
+					}
 				}
 			}
 		}
@@ -317,6 +330,31 @@ func (r *configReader) display(p string) string {
 	return p
 }
 
+func matchRelevantConfigKeyword(line []byte) bool {
+	i := 0
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r') {
+		i++
+	}
+	if i >= len(line) || line[i] == '#' {
+		return false
+	}
+	end := i
+	for end < len(line) && line[end] != ' ' && line[end] != '\t' && line[end] != '=' && line[end] != '\r' {
+		end++
+	}
+	kw := line[i:end]
+	switch len(kw) {
+	case 4:
+		return (kw[0]|0x20) == 'h' && (kw[1]|0x20) == 'o' && (kw[2]|0x20) == 's' && (kw[3]|0x20) == 't'
+	case 5:
+		return (kw[0]|0x20) == 'm' && (kw[1]|0x20) == 'a' && (kw[2]|0x20) == 't' && (kw[3]|0x20) == 'c' && (kw[4]|0x20) == 'h'
+	case 7:
+		return (kw[0]|0x20) == 'i' && (kw[1]|0x20) == 'n' && (kw[2]|0x20) == 'c' && (kw[3]|0x20) == 'l' &&
+			(kw[4]|0x20) == 'u' && (kw[5]|0x20) == 'd' && (kw[6]|0x20) == 'e'
+	}
+	return false
+}
+
 func (r *configReader) readFile(path string, depth int, top bool) error {
 	r.watch(path)
 	data, err := os.ReadFile(path)
@@ -338,7 +376,11 @@ func (r *configReader) readFile(path string, depth int, top bool) error {
 	line := 0
 	for sc.Scan() {
 		line++
-		keyword, args := splitConfigLine(sc.Text())
+		raw := sc.Bytes()
+		if !matchRelevantConfigKeyword(raw) {
+			continue
+		}
+		keyword, args := splitConfigLine(string(raw))
 		if keyword == "" {
 			continue
 		}

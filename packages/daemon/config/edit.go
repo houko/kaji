@@ -31,13 +31,27 @@ func hasFoldPrefix(s string, idx int, lowerPrefix string) bool {
 	return true
 }
 
+var sensitiveStartMask = func() [256]uint8 {
+	var t [256]uint8
+	t['p'], t['P'] = 1, 1
+	t['a'], t['A'] = 2, 2
+	t['t'], t['T'] = 3, 3
+	t['s'], t['S'] = 4, 4
+	return t
+}()
+
 // IsSensitiveKey reports whether a dotted config path names a credential.
 // Equivalent to (?i)password|(?:api|private|access)[_-]?key|token|secret|authorization.
 func IsSensitiveKey(path string) bool {
 	n := len(path)
+	if n < 5 {
+		return false
+	}
 	for i := 0; i < n; i++ {
-		switch toLowerASCII(path[i]) {
-		case 'p':
+		switch sensitiveStartMask[path[i]] {
+		case 0:
+			continue
+		case 1: // p
 			if hasFoldPrefix(path, i, "password") {
 				return true
 			}
@@ -50,7 +64,7 @@ func IsSensitiveKey(path string) bool {
 					return true
 				}
 			}
-		case 'a':
+		case 2: // a
 			if hasFoldPrefix(path, i, "authorization") {
 				return true
 			}
@@ -72,11 +86,11 @@ func IsSensitiveKey(path string) bool {
 					return true
 				}
 			}
-		case 't':
+		case 3: // t
 			if hasFoldPrefix(path, i, "token") {
 				return true
 			}
-		case 's':
+		case 4: // s
 			if hasFoldPrefix(path, i, "secret") {
 				return true
 			}

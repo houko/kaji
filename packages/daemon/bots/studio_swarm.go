@@ -589,20 +589,24 @@ func writeLessonNote(b *strings.Builder, num int, room, title, body1, body2 stri
 		if truncated || len(s) == 0 {
 			return
 		}
-		// Fast path for ASCII-only strings that fit in remaining runes.
-		if len(s) <= remaining {
-			ascii := true
-			for i := 0; i < len(s); i++ {
-				if s[i] >= utf8.RuneSelf {
-					ascii = false
-					break
-				}
-			}
-			if ascii {
-				b.WriteString(s)
-				remaining -= len(s)
+		if remaining == 0 {
+			b.WriteString("…")
+			truncated = true
+			return
+		}
+		// Fast path for pure-ASCII prefix (both fits and truncates without UTF-8 decoding).
+		checkLen := min(len(s), remaining)
+		if isASCIIPrefix(s, checkLen) {
+			if len(s) > remaining {
+				b.WriteString(s[:remaining])
+				b.WriteString("…")
+				truncated = true
+				remaining = 0
 				return
 			}
+			b.WriteString(s)
+			remaining -= len(s)
+			return
 		}
 		for idx := range s {
 			if remaining == 0 {
@@ -744,9 +748,24 @@ func projectLessons(items []protocol.BotItem, m *protocol.StudioMission, brief s
 		notesCap++
 	}
 	notes := make([]string, 0, notesCap)
-	for i := 0; i < nDetail; i++ {
-		it := &items[all[i].idx]
-		notes = append(notes, formatLessonNote(it.Number, it.Studio.Room, it.Title, it.Summary, it.Studio.Minutes, lessonRunes))
+	if nDetail > 0 {
+		var detailArena strings.Builder
+		detailArena.Grow(nDetail * (lessonRunes + 16))
+		var detailSpans [16][2]int
+		spans := detailSpans[:0]
+		if nDetail > len(detailSpans) {
+			spans = make([][2]int, 0, nDetail)
+		}
+		for i := 0; i < nDetail; i++ {
+			it := &items[all[i].idx]
+			start := detailArena.Len()
+			writeLessonNote(&detailArena, it.Number, it.Studio.Room, it.Title, it.Summary, it.Studio.Minutes, lessonRunes)
+			spans = append(spans, [2]int{start, detailArena.Len()})
+		}
+		buf := detailArena.String()
+		for _, sp := range spans {
+			notes = append(notes, buf[sp[0]:sp[1]])
+		}
 	}
 	if nOlder > 0 {
 		var older strings.Builder
@@ -1082,14 +1101,7 @@ func excerptRunes(text string, limit int) string {
 		return text
 	}
 	// Fast path for ASCII prefixes: avoid UTF-8 decoding when the first `limit` bytes are pure ASCII.
-	ascii := true
-	for i := 0; i < limit; i++ {
-		if text[i] >= utf8.RuneSelf {
-			ascii = false
-			break
-		}
-	}
-	if ascii {
+	if isASCIIPrefix(text, limit) {
 		return text[:limit] + "…"
 	}
 	count := 0
@@ -1107,14 +1119,7 @@ func writeExcerptRunes(b *strings.Builder, text string, limit int) (truncated bo
 		b.WriteString(text)
 		return false
 	}
-	ascii := true
-	for i := 0; i < limit; i++ {
-		if text[i] >= utf8.RuneSelf {
-			ascii = false
-			break
-		}
-	}
-	if ascii {
+	if isASCIIPrefix(text, limit) {
 		b.WriteString(text[:limit])
 		b.WriteString("…")
 		return true

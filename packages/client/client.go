@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -492,6 +494,26 @@ func isSimpleJSONString(s string) bool {
 	return true
 }
 
+func isSimpleJSONBytes(b []byte) bool {
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		if c < 0x20 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' || c >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func (pe *pooledClientEncoder) writeJSONBytesAsString(b []byte) error {
+	if isSimpleJSONBytes(b) {
+		pe.buf.WriteByte('"')
+		pe.buf.Write(b)
+		pe.buf.WriteByte('"')
+		return nil
+	}
+	return pe.writeJSONString(unsafe.String(unsafe.SliceData(b), len(b)))
+}
+
 func (pe *pooledClientEncoder) writeJSONString(s string) error {
 	if isSimpleJSONString(s) {
 		pe.buf.WriteByte('"')
@@ -509,24 +531,275 @@ func (pe *pooledClientEncoder) writeJSONString(s string) error {
 	return nil
 }
 
+func (pe *pooledClientEncoder) writeCompactValue(v any) error {
+	switch tv := v.(type) {
+	case json.RawMessage:
+		if len(tv) == 0 {
+			pe.buf.WriteString("null")
+		} else {
+			pe.buf.Write(tv)
+		}
+		return nil
+	case protocol.RemoteDesktopInput:
+		return pe.writeRemoteDesktopInput(tv)
+	case protocol.FetchTimelineRequest:
+		if tv.Cursor == nil {
+			return pe.writeFetchTimelineReq(tv)
+		}
+	case map[string]string:
+		return pe.writeStringMap(tv)
+	case map[string]bool:
+		return pe.writeBoolMap(tv)
+	case map[string]any:
+		if len(tv) <= 16 {
+			return pe.writeAnyMap(tv)
+		}
+	case string:
+		return pe.writeJSONString(tv)
+	case bool:
+		if tv {
+			pe.buf.WriteString("true")
+		} else {
+			pe.buf.WriteString("false")
+		}
+		return nil
+	case int:
+		var nb [24]byte
+		pe.buf.Write(strconv.AppendInt(nb[:0], int64(tv), 10))
+		return nil
+	case int64:
+		var nb [24]byte
+		pe.buf.Write(strconv.AppendInt(nb[:0], tv, 10))
+		return nil
+	case uint64:
+		var nb [24]byte
+		pe.buf.Write(strconv.AppendUint(nb[:0], tv, 10))
+		return nil
+	}
+	if err := pe.enc.Encode(v); err != nil {
+		return err
+	}
+	// json.Encoder.Encode always appends a trailing newline.
+	b := pe.buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		pe.buf.Truncate(len(b) - 1)
+	}
+	return nil
+}
+
+func (pe *pooledClientEncoder) writeRemoteDesktopInput(in protocol.RemoteDesktopInput) error {
+	var nb [32]byte
+	pe.buf.WriteString(`{"streamId":`)
+	pe.buf.Write(strconv.AppendUint(nb[:0], uint64(in.StreamID), 10))
+	pe.buf.WriteString(`,"kind":`)
+	if err := pe.writeJSONString(in.Kind); err != nil {
+		return err
+	}
+	if in.X != 0 {
+		pe.buf.WriteString(`,"x":`)
+		pe.buf.Write(strconv.AppendFloat(nb[:0], in.X, 'g', -1, 64))
+	}
+	if in.Y != 0 {
+		pe.buf.WriteString(`,"y":`)
+		pe.buf.Write(strconv.AppendFloat(nb[:0], in.Y, 'g', -1, 64))
+	}
+	if in.Button != "" {
+		pe.buf.WriteString(`,"button":`)
+		if err := pe.writeJSONString(in.Button); err != nil {
+			return err
+		}
+	}
+	if in.Clicks != 0 {
+		pe.buf.WriteString(`,"clicks":`)
+		pe.buf.Write(strconv.AppendInt(nb[:0], int64(in.Clicks), 10))
+	}
+	if in.DX != 0 {
+		pe.buf.WriteString(`,"dx":`)
+		pe.buf.Write(strconv.AppendInt(nb[:0], int64(in.DX), 10))
+	}
+	if in.DY != 0 {
+		pe.buf.WriteString(`,"dy":`)
+		pe.buf.Write(strconv.AppendInt(nb[:0], int64(in.DY), 10))
+	}
+	if in.Key != "" {
+		pe.buf.WriteString(`,"key":`)
+		if err := pe.writeJSONString(in.Key); err != nil {
+			return err
+		}
+	}
+	if in.Down {
+		pe.buf.WriteString(`,"down":true`)
+	}
+	if in.Up {
+		pe.buf.WriteString(`,"up":true`)
+	}
+	if len(in.Modifiers) > 0 {
+		pe.buf.WriteString(`,"modifiers":[`)
+		for i, mod := range in.Modifiers {
+			if i > 0 {
+				pe.buf.WriteByte(',')
+			}
+			if err := pe.writeJSONString(mod); err != nil {
+				return err
+			}
+		}
+		pe.buf.WriteByte(']')
+	}
+	if in.Text != "" {
+		pe.buf.WriteString(`,"text":`)
+		if err := pe.writeJSONString(in.Text); err != nil {
+			return err
+		}
+	}
+	pe.buf.WriteByte('}')
+	return nil
+}
+
+func (pe *pooledClientEncoder) writeFetchTimelineReq(r protocol.FetchTimelineRequest) error {
+	var nb [24]byte
+	pe.buf.WriteString(`{"sessionId":`)
+	if err := pe.writeJSONString(r.SessionID); err != nil {
+		return err
+	}
+	if r.AfterSequence != 0 {
+		pe.buf.WriteString(`,"afterSequence":`)
+		pe.buf.Write(strconv.AppendInt(nb[:0], r.AfterSequence, 10))
+	}
+	if r.Limit != 0 {
+		pe.buf.WriteString(`,"limit":`)
+		pe.buf.Write(strconv.AppendInt(nb[:0], int64(r.Limit), 10))
+	}
+	if r.IncludeRetired {
+		pe.buf.WriteString(`,"includeRetired":true`)
+	}
+	if r.Direction != "" {
+		pe.buf.WriteString(`,"direction":`)
+		if err := pe.writeJSONString(string(r.Direction)); err != nil {
+			return err
+		}
+	}
+	if r.WholeTurns {
+		pe.buf.WriteString(`,"wholeTurns":true`)
+	}
+	pe.buf.WriteByte('}')
+	return nil
+}
+
+func (pe *pooledClientEncoder) writeStringMap(m map[string]string) error {
+	if m == nil {
+		pe.buf.WriteString("null")
+		return nil
+	}
+	if len(m) == 0 {
+		pe.buf.WriteString("{}")
+		return nil
+	}
+	var stackKeys [16]string
+	var keys []string
+	if len(m) <= len(stackKeys) {
+		keys = stackKeys[:0]
+	} else {
+		keys = make([]string, 0, len(m))
+	}
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	pe.buf.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			pe.buf.WriteByte(',')
+		}
+		if err := pe.writeJSONString(k); err != nil {
+			return err
+		}
+		pe.buf.WriteByte(':')
+		if err := pe.writeJSONString(m[k]); err != nil {
+			return err
+		}
+	}
+	pe.buf.WriteByte('}')
+	return nil
+}
+
+func (pe *pooledClientEncoder) writeBoolMap(m map[string]bool) error {
+	if m == nil {
+		pe.buf.WriteString("null")
+		return nil
+	}
+	if len(m) == 0 {
+		pe.buf.WriteString("{}")
+		return nil
+	}
+	var stackKeys [16]string
+	var keys []string
+	if len(m) <= len(stackKeys) {
+		keys = stackKeys[:0]
+	} else {
+		keys = make([]string, 0, len(m))
+	}
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	pe.buf.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			pe.buf.WriteByte(',')
+		}
+		if err := pe.writeJSONString(k); err != nil {
+			return err
+		}
+		if m[k] {
+			pe.buf.WriteString(":true")
+		} else {
+			pe.buf.WriteString(":false")
+		}
+	}
+	pe.buf.WriteByte('}')
+	return nil
+}
+
+func (pe *pooledClientEncoder) writeAnyMap(m map[string]any) error {
+	if m == nil {
+		pe.buf.WriteString("null")
+		return nil
+	}
+	if len(m) == 0 {
+		pe.buf.WriteString("{}")
+		return nil
+	}
+	var stackKeys [16]string
+	keys := stackKeys[:0]
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	pe.buf.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			pe.buf.WriteByte(',')
+		}
+		if err := pe.writeJSONString(k); err != nil {
+			return err
+		}
+		pe.buf.WriteByte(':')
+		val := m[k]
+		if val == nil {
+			pe.buf.WriteString("null")
+		} else if err := pe.writeCompactValue(val); err != nil {
+			return err
+		}
+	}
+	pe.buf.WriteByte('}')
+	return nil
+}
+
 func (pe *pooledClientEncoder) finishData(data any) ([]byte, error) {
 	if data != nil {
 		pe.buf.WriteString(`,"data":`)
-		if raw, ok := data.(json.RawMessage); ok {
-			if len(raw) == 0 {
-				pe.buf.WriteString("null")
-			} else {
-				pe.buf.Write(raw)
-			}
-		} else {
-			if err := pe.enc.Encode(data); err != nil {
-				return nil, err
-			}
-			// json.Encoder.Encode always appends a trailing newline.
-			b := pe.buf.Bytes()
-			if len(b) > 0 && b[len(b)-1] == '\n' {
-				pe.buf.Truncate(len(b) - 1)
-			}
+		if err := pe.writeCompactValue(data); err != nil {
+			return nil, err
 		}
 	}
 	pe.buf.WriteString(`}}`)
@@ -589,18 +862,25 @@ type pendingFileStream struct {
 	ch chan protocol.FileTransferFrame
 }
 
+type transportHolder struct {
+	tr relay.Transport
+}
+
 // Client is the Go SDK and UI driver for speaking the Kaji/Paseo WebSocket protocol.
 type Client struct {
 	opts     Options
 	handlers EventHandlers
 
-	mu           sync.RWMutex
-	transport    relay.Transport
-	info         protocol.ServerInfoPayload
-	connected    bool
-	closed       bool
-	lost         bool // the read loop ended, so nothing would ever answer a request
-	cancel       context.CancelFunc
+	mu              sync.RWMutex
+	transport       relay.Transport
+	activeTransport atomic.Pointer[transportHolder]
+	info            protocol.ServerInfoPayload
+	connected       bool
+	connectedAtomic atomic.Bool
+	closed          bool
+	lost            bool // the read loop ended, so nothing would ever answer a request
+	lostAtomic      atomic.Bool
+	cancel          context.CancelFunc
 	pendingMu    sync.Mutex
 	pending      map[uint64]*pendingRPC
 	rpcTimers    []*time.Timer
@@ -657,9 +937,11 @@ func (c *Client) Connect(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(context.Background())
 	c.mu.Lock()
 	c.transport = transport
+	c.activeTransport.Store(&transportHolder{tr: transport})
 	c.cancel = cancel
 	c.closed = false
 	c.lost = false
+	c.lostAtomic.Store(false)
 	c.mu.Unlock()
 
 	hello, err := json.Marshal(protocol.Envelope{
@@ -711,6 +993,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		c.mu.Lock()
 		c.info = info
 		c.connected = true
+		c.connectedAtomic.Store(true)
 		c.mu.Unlock()
 		if c.handlers.OnServerInfo != nil {
 			c.handlers.OnServerInfo(info)
@@ -718,6 +1001,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		if err := c.restoreSubscriptions(ctx); err != nil {
 			c.mu.Lock()
 			c.connected = false
+			c.connectedAtomic.Store(false)
 			c.mu.Unlock()
 			cancel()
 			_ = transport.Close(websocket.StatusInternalError, "restore subscriptions")
@@ -741,9 +1025,7 @@ func (c *Client) ServerInfo() protocol.ServerInfoPayload {
 }
 
 func (c *Client) Connected() bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.connected
+	return c.connectedAtomic.Load()
 }
 
 func (c *Client) Close() error {
@@ -754,6 +1036,9 @@ func (c *Client) Close() error {
 	}
 	c.closed = true
 	c.connected = false
+	c.connectedAtomic.Store(false)
+	c.lostAtomic.Store(true)
+	c.activeTransport.Store(nil)
 	transport := c.transport
 	cancel := c.cancel
 	terms := make([]*TerminalConn, 0, len(c.termSlots))
@@ -821,14 +1106,12 @@ func (c *Client) writeRaw(ctx context.Context, msgType websocket.MessageType, da
 
 // writeLocked writes to the socket, which closes when ctx ends first. The caller holds writeMu.
 func (c *Client) writeLocked(ctx context.Context, msgType websocket.MessageType, data []byte) error {
-	c.mu.RLock()
-	transport, lost := c.transport, c.lost
-	c.mu.RUnlock()
+	h := c.activeTransport.Load()
 	// A write to a connection the other side just dropped can still succeed locally.
-	if transport == nil || lost {
+	if h == nil || c.lostAtomic.Load() {
 		return errors.New("not connected")
 	}
-	return transport.Write(ctx, msgType, data)
+	return h.tr.Write(ctx, msgType, data)
 }
 
 func (c *Client) pingLoop(ctx context.Context) {
@@ -871,8 +1154,11 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 			c.mu.Lock()
 			wasConnected := c.connected
 			c.connected = false
+			c.connectedAtomic.Store(false)
 			if c.transport == transport {
 				c.lost = true
+				c.lostAtomic.Store(true)
+				c.activeTransport.Store(nil)
 			}
 			terms := make([]*TerminalConn, 0, len(c.termSlots))
 			for _, tc := range c.termSlots {
@@ -952,7 +1238,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 			}
 			if sm.Type == protocol.MsgSessionStreamEvent {
 				if c.handlers.OnStreamEvent != nil {
-					if json.Unmarshal(sm.Data, &streamEv) == nil {
+					if parseFastStreamEvent(sm.Data, &streamEv) || json.Unmarshal(sm.Data, &streamEv) == nil {
 						ev := streamEv
 						streamEv = protocol.SessionStreamEvent{}
 						c.handlers.OnStreamEvent(ev)
@@ -1902,6 +2188,13 @@ func (c *Client) download(ctx context.Context, begin protocol.FileBeginMeta) ([]
 				return nil, errors.New("connection closed during download")
 			}
 			switch frame.Opcode {
+			case protocol.FileOpBegin:
+				if out == nil && len(frame.Payload) > 0 {
+					var bm protocol.FileBeginMeta
+					if json.Unmarshal(frame.Payload, &bm) == nil && bm.Size > 0 && bm.Size <= protocol.MaxFileDownloadBytes {
+						out = make([]byte, 0, int(bm.Size))
+					}
+				}
 			case protocol.FileOpError:
 				return nil, errors.New(string(frame.Payload))
 			case protocol.FileOpChunk:
