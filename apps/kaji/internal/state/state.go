@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
@@ -92,6 +94,8 @@ type HostEntry struct {
 	SSHTarget  string `json:"sshTarget,omitempty"`
 	SSHPort    int    `json:"sshPort,omitempty"`
 	DaemonPort int    `json:"daemonPort,omitempty"`
+	// TunnelPassword is the password of the AnyTLS server (Transport == HostTransportAnyTLS). The keychain keeps it like Token; URL is the anytls:// URI without it.
+	TunnelPassword string `json:"-"`
 }
 
 // OpenFileTab tracks one open file inside the multi-tab code editor.
@@ -1046,13 +1050,14 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		}
 	}
 
+	shown := host // host.URL is still filled in below, while the interface runs this
 	s.Scope.Post(func() {
 		// Dials run on their own goroutines, so an older one can get here after the one that replaced it.
 		if seq < s.shownDial {
 			return
 		}
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
-		if s.ActiveHostID.GetUntracked() != host.ID {
+		if s.ActiveHostID.GetUntracked() != shown.ID {
 			s.ConnHelp.Set("")
 			s.ConnError.Set("")
 			s.RefusedHostID.Set("")
@@ -1065,8 +1070,8 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		}
 		s.PairingOffer.Set(nil)
 		s.PairingLink.Set("")
-		s.ActiveHostID.Set(host.ID)
-		s.dialed.Set(host)
+		s.ActiveHostID.Set(shown.ID)
+		s.dialed.Set(shown)
 		s.shownDial = seq
 		s.connStopped = false
 		// While the app keeps trying by itself, a failure stays on screen with its reason until the host answers.
@@ -1309,7 +1314,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				return
 			}
 			if help == "" {
-				help = s.sshHelp(host, cause)
+				help = cmp.Or(s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			}
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
@@ -3073,7 +3078,7 @@ func (s *AppState) OpenAddHost() {
 	s.AddHostOpen.Set(true)
 }
 
-// AddHostFromPairing parses a kaji://pair link or direct ws:// URL and connects.
+// AddHostFromPairing parses a kaji://pair link, a direct ws:// URL or an anytls:// link and connects.
 func (s *AppState) AddHostFromPairing(input, customName string) error {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -3091,6 +3096,8 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			URL:   input,
 			Color: "sky",
 		}
+	} else if anytls.IsURI(input) {
+		return s.AddAnyTLSHost(AnyTLSHost{Name: customName, Server: input})
 	} else {
 		offer, err := relay.DecodePairingURL(input)
 		if err != nil {
@@ -3113,6 +3120,15 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			Token:  offer.AuthToken,
 			Color:  "emerald",
 			PubKey: offer.DaemonPublicKey,
+		}
+		if offer.TailnetURL == "" && anytls.IsURI(offer.DirectURL) {
+			t, err := anytls.ParseURI(offer.DirectURL)
+			if err != nil {
+				return err
+			}
+			if err := host.useAnyTLS(t); err != nil {
+				return err
+			}
 		}
 		if offer.TailnetURL != "" {
 			if !tailnet.Supported {
